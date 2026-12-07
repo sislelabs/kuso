@@ -32,8 +32,10 @@ type DepsHandler struct {
 	DB        *db.DB
 	Settings  func() deps.Settings
 	// PRs is nil when no GitHub App is configured.
-	PRs    BumpPRLister
-	Logger *slog.Logger
+	PRs BumpPRLister
+	// Installation resolves repos whose services pin no installation.
+	Installation deps.InstallationResolver
+	Logger       *slog.Logger
 }
 
 func (h *DepsHandler) Mount(r chi.Router) {
@@ -70,7 +72,7 @@ func (h *DepsHandler) ListPRs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "GitHub App not configured")
 		return
 	}
-	plans, err := deps.PlanByProject(ctx, h.Kube)
+	plans, err := deps.PlanByProject(ctx, h.Kube, h.Installation, h.Logger)
 	if err != nil {
 		h.Logger.Error("deps prs: plan", "err", err)
 		writeErr(w, http.StatusInternalServerError, "list projects")
@@ -138,6 +140,10 @@ func (h *DepsHandler) Run(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := decodeJSON(w, r, &body); err != nil && !errors.Is(err, io.EOF) {
 		writeErr(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	if h.PRs == nil {
+		writeErr(w, http.StatusServiceUnavailable, "GitHub App not configured")
 		return
 	}
 	if !h.Settings().Enabled {

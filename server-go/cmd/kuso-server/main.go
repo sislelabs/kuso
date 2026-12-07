@@ -1311,7 +1311,11 @@ func main() {
 					ImageCopier: builds.NewInClusterImageCopier(builds.RegistryHost),
 					// GitHub commit statuses; inert until ghBridge.set.
 					CommitStatuses: ghBridge,
-					DeployVerdicts: database,
+				}
+				// With deploy checks off no verdict ever replaces the
+				// pending deploy check, so bump PRs would never go green.
+				if !verdict.Disabled() {
+					buildPoller.DeployVerdicts = database
 				}
 				// Only a non-nil gate goes into the interface: a nil
 				// *Gate there would read as "gate present" and panic.
@@ -1947,6 +1951,12 @@ func main() {
 					Mint:      ghDeps.Client.MintDepsToken,
 					Identity:  ghDeps.Client.AppBotIdentity,
 					Logger:    logger.With("component", "deps"),
+				}
+				if ghDeps.Cache != nil {
+					depsCache := ghDeps.Cache
+					depsWorker.Installation = func(ctx context.Context, owner, repo string) (int64, error) {
+						return ghpkg.ResolveInstallationForRepo(ctx, depsCache, owner, repo)
+					}
 				}
 				depsRun = depsWorker
 				goSafe(logger, "deps", func() { depsWorker.Run(workCtx) })

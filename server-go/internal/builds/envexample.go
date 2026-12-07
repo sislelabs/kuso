@@ -111,7 +111,7 @@ func (s *Service) ReadEnvExample(ctx context.Context, project, service string) (
 		return nil, fmt.Errorf("%w: %s", ErrInvalid, err.Error())
 	}
 	repoURL = NormalizeRepoURL(repoURL)
-	branch := effectiveDefaultBranch(proj, svcCR)
+	branch := EffectiveDefaultBranch(proj, svcCR)
 	if err := ValidateGitRef(branch); err != nil {
 		return nil, fmt.Errorf("%w: branch: %s", ErrInvalid, err.Error())
 	}

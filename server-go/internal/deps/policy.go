@@ -3,6 +3,7 @@
 package deps
 
 import (
+	"slices"
 	"sort"
 	"strings"
 
@@ -27,6 +28,9 @@ type RepoPolicy struct {
 	// IgnorePaths are the build paths of opted-out services in a repo
 	// that other services keep included.
 	IgnorePaths []string
+	// Labels go on every PR so a previews.requireLabel gate lets the
+	// preview (and its deploy check) run.
+	Labels []string
 }
 
 type Run struct {
@@ -44,11 +48,22 @@ type repoAcc struct {
 	automerge     string
 	enabledPaths  []string
 	disabledPaths []string
+	// unpreviewed: an enabled service would ship a merged bump without a
+	// preview, so nothing but other CI would gate the merge.
+	unpreviewed bool
+	labels      []string
 }
 
 // Plan groups every GitHub-hosted, App-installed service repo into one Run
-// per installation, sorted by installation ID.
-func Plan(projects []kube.KusoProject, services []kube.KusoService) []Run {
+// per installation, sorted by installation ID. resolve finds the
+// installation of a service that pins none, as builds do; nil = such
+// services are left out.
+//
+// A repo automerges only when every enabled service on it gets a preview
+// for a PR into its default branch. Renovate counts a PR with no commit
+// statuses and green check runs as green, so a repo whose bumps get no
+// kuso deploy check would merge on CI alone.
+func Plan(projects []kube.KusoProject, services []kube.KusoService, resolve func(owner, repo string) int64) []Run {
 	byName := make(map[string]*kube.KusoProject, len(projects))
 	for i := range projects {
 		byName[projects[i].Name] = &projects[i]
@@ -82,11 +97,14 @@ func Plan(projects []kube.KusoProject, services []kube.KusoService) []Run {
 			continue
 		}
 		inst := builds.GithubInstallationID(proj, svc)
+		if inst <= 0 && resolve != nil {
+			inst = resolve(owner, repo)
+		}
 		if inst <= 0 {
 			continue
 		}
 
-		k := repoKey{inst, owner, repo}
+		k := repoKey{inst, strings.ToLower(owner), strings.ToLower(repo)}
 		a := acc[k]
 		if a == nil {
 			a = &repoAcc{}
@@ -99,6 +117,12 @@ func Plan(projects []kube.KusoProject, services []kube.KusoService) []Run {
 			continue
 		}
 		a.enabledPaths = append(a.enabledPaths, path)
+		if label := requireLabel(proj); label != "" && !slices.Contains(a.labels, label) {
+			a.labels = append(a.labels, label)
+		}
+		if !getsBumpPreview(proj, svc) {
+			a.unpreviewed = true
+		}
 		if a.automerge == "" || automergeStrictness[automerge] < automergeStrictness[a.automerge] {
 			a.automerge = automerge
 		}
@@ -114,11 +138,17 @@ func Plan(projects []kube.KusoProject, services []kube.KusoService) []Run {
 			r = &Run{InstallationID: k.installation}
 			runs[k.installation] = r
 		}
+		automerge := a.automerge
+		if a.unpreviewed {
+			automerge = AutomergeOff
+		}
+		slices.Sort(a.labels)
 		r.Repos = append(r.Repos, RepoPolicy{
 			Owner:       k.owner,
 			Repo:        k.repo,
-			Automerge:   a.automerge,
+			Automerge:   automerge,
 			IgnorePaths: ignorePaths(a.enabledPaths, a.disabledPaths),
+			Labels:      a.labels,
 		})
 	}
 
@@ -131,6 +161,32 @@ func Plan(projects []kube.KusoProject, services []kube.KusoService) []Run {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].InstallationID < out[j].InstallationID })
 	return out
+}
+
+// getsBumpPreview reports whether a bump PR into svc's default branch gets
+// a preview, by the dispatcher's static gates. Env-group clones never get
+// one and don't deploy production, so they don't count against the repo.
+// A missing base env isn't checked here: the dispatcher posts a failing
+// status for it, which keeps the PR red.
+func getsBumpPreview(proj *kube.KusoProject, svc *kube.KusoService) bool {
+	if env := svc.Labels[kube.LabelEnv]; env != "" && env != "production" {
+		return true
+	}
+	if proj.Spec.Previews == nil || !proj.Spec.Previews.Enabled {
+		return false
+	}
+	if svc.Spec.Previews != nil && svc.Spec.Previews.Disabled {
+		return false
+	}
+	_, ok := github.PreviewTrigger(proj.Spec.Previews, builds.EffectiveDefaultBranch(proj, svc))
+	return ok
+}
+
+func requireLabel(proj *kube.KusoProject) string {
+	if proj.Spec.Previews == nil || !proj.Spec.Previews.Enabled {
+		return ""
+	}
+	return strings.TrimSpace(proj.Spec.Previews.RequireLabel)
 }
 
 // effective merges the service block over the project block field by field.

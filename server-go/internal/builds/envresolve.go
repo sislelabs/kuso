@@ -97,12 +97,12 @@ func (s *Service) resolveEnv(ctx context.Context, ns, project, service, env stri
 	return nil, fmt.Errorf("%w: environment %q of %s/%s", ErrNotFound, env, project, service)
 }
 
-// effectiveDefaultBranch is the branch a service's production env deploys:
+// EffectiveDefaultBranch is the branch a service's production env deploys:
 // the service repo's own default branch, then the project's, then "main".
 // projects.AddService stamps the production env's branch the same way, and
 // github.serviceEffectiveRepo routes webhooks by it. Using the project's
 // branch alone built `main` for a service whose repo deploys `master`.
-func effectiveDefaultBranch(proj *kube.KusoProject, svc *kube.KusoService) string {
+func EffectiveDefaultBranch(proj *kube.KusoProject, svc *kube.KusoService) string {
 	if svc != nil && svc.Spec.Repo != nil && svc.Spec.Repo.DefaultBranch != "" {
 		return svc.Spec.Repo.DefaultBranch
 	}
@@ -112,7 +112,7 @@ func effectiveDefaultBranch(proj *kube.KusoProject, svc *kube.KusoService) strin
 	return "main"
 }
 
-// defaultBranchOf returns effectiveDefaultBranch for project/service
+// defaultBranchOf returns EffectiveDefaultBranch for project/service
 // ("main" when nothing is readable), the same fallback promotion uses.
 func (s *Service) defaultBranchOf(ctx context.Context, project, service string) string {
 	return s.defaultBranchIn(ctx, s.nsFor(ctx, project), project, project+"-"+service)
@@ -149,7 +149,7 @@ func (s *Service) LiveServiceBranches(ctx context.Context, project string) (map[
 		if owner != project {
 			continue
 		}
-		out[strings.TrimPrefix(svcs[i].Name, project+"-")] = effectiveDefaultBranch(proj, &svcs[i])
+		out[strings.TrimPrefix(svcs[i].Name, project+"-")] = EffectiveDefaultBranch(proj, &svcs[i])
 	}
 	return out, nil
 }
@@ -165,7 +165,7 @@ func (s *Service) defaultBranchIn(ctx context.Context, ns, project, fqn string) 
 	if serr != nil {
 		svc = nil
 	}
-	return effectiveDefaultBranch(proj, svc)
+	return EffectiveDefaultBranch(proj, svc)
 }
 
 // envBranch is the branch an env deploys: spec.branch, or the project's

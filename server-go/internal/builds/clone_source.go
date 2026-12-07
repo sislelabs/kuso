@@ -52,7 +52,7 @@ func (s *Service) CloneSource(ctx context.Context, project, service string) (Clo
 	if err := ValidateRepoURL(url); err != nil {
 		return CloneSource{}, fmt.Errorf("%w: %s", ErrInvalid, err.Error())
 	}
-	out := CloneSource{URL: NormalizeRepoURL(url), DefaultBranch: effectiveDefaultBranch(proj, svc), User: "x-access-token"}
+	out := CloneSource{URL: NormalizeRepoURL(url), DefaultBranch: EffectiveDefaultBranch(proj, svc), User: "x-access-token"}
 	if kube.RepoProviderForRef(svc.Spec.Repo) == kube.ProviderGitLab {
 		out.User = "oauth2"
 	}
