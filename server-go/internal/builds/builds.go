@@ -765,6 +765,10 @@ type CreateBuildRequest struct {
 	// set this for callers who can't read those secrets (SEC-1). Never read
 	// from the JSON body.
 	TrackedBranchOnly bool `json:"-"`
+	// CommitStatusContext pins the build's commit status context from the
+	// start (BuildCheckContext for a bump build check). "" = derived from
+	// the build's target envs on the first post.
+	CommitStatusContext string `json:"-"`
 }
 
 // shaRE matches a full 40-char git SHA.
@@ -1308,6 +1312,9 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	}
 	annos[annImageTag] = ImageTag(tagRef)
 	annos[annTriggeredAt] = triggeredAt
+	if req.CommitStatusContext != "" {
+		annos[annCommitStatusContext] = req.CommitStatusContext
+	}
 	if targetGroup != "" {
 		annos[AnnTargetEnv] = targetGroup
 	}
@@ -1834,9 +1841,13 @@ type Poller struct {
 	// DeployVerdicts holds a bump build's deploy check at pending until
 	// its verdict is in (commit_status.go). Optional: nil → off.
 	DeployVerdicts DeployVerdictReader
-	statusMu       sync.Mutex
-	statusPosted   map[string]string // ns/build → key posted, until the informer shows the stamp
-	statusRetry    map[string]statusRetryState
+	// OnBuildCheck hears a bump build check's success or failure once,
+	// after its status was posted. It runs on the posting goroutine, so it
+	// must not block. Optional.
+	OnBuildCheck func(BuildCheckResult)
+	statusMu     sync.Mutex
+	statusPosted map[string]string // ns/build → key posted, until the informer shows the stamp
+	statusRetry  map[string]statusRetryState
 	// detached runs status posts + CI gate checks off the tick goroutine.
 	detached detachedRunner
 

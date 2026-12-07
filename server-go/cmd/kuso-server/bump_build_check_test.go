@@ -1,0 +1,58 @@
+package main
+
+import (
+	"log/slog"
+	"strings"
+	"testing"
+	"time"
+
+	"kuso/server/internal/builds"
+	"kuso/server/internal/notify"
+)
+
+func buildCheckResult(state string) builds.BuildCheckResult {
+	return builds.BuildCheckResult{
+		Project: "p", Service: "web", Branch: "renovate/lodash-4.x", Build: "p-web-abc",
+		Status: builds.CommitStatus{Owner: "acme", Repo: "web", State: state, Description: "Build failed: tsc"},
+	}
+}
+
+func TestBumpBuildChecks_GreenTriggersRenovate(t *testing.T) {
+	tr, em := &fakeTrigger{calls: make(chan string, 4)}, &fakeEmitter{}
+	r := &bumpBuildChecks{logger: slog.New(slog.DiscardHandler), notify: em}
+	r.setDeps(tr)
+	r.react(buildCheckResult("success"))
+	select {
+	case got := <-tr.calls:
+		if got != "acme/web" {
+			t.Fatalf("triggered %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("renovate not triggered")
+	}
+	if len(em.events) != 0 {
+		t.Fatalf("green build check emitted %+v", em.events)
+	}
+}
+
+func TestBumpBuildChecks_RedEmitsFailing(t *testing.T) {
+	tr, em := &fakeTrigger{calls: make(chan string, 4)}, &fakeEmitter{}
+	r := &bumpBuildChecks{logger: slog.New(slog.DiscardHandler), notify: em}
+	r.setDeps(tr)
+	r.react(buildCheckResult("failure"))
+	if len(em.events) != 1 || em.events[0].Type != notify.EventDepsFailing ||
+		!strings.Contains(em.events[0].Body, "renovate/lodash-4.x") || !strings.Contains(em.events[0].Body, "Build failed: tsc") {
+		t.Fatalf("events: %+v", em.events)
+	}
+	select {
+	case got := <-tr.calls:
+		t.Fatalf("red build check triggered %q", got)
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+func TestBumpBuildChecks_NoDepsWorker(t *testing.T) {
+	r := &bumpBuildChecks{logger: slog.New(slog.DiscardHandler)}
+	r.react(buildCheckResult("success"))
+	r.react(buildCheckResult("failure"))
+}
