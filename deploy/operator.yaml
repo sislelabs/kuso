@@ -220,12 +220,16 @@ spec:
             allowPrivilegeEscalation: false
             capabilities:
               drop: ["ALL"]
+          # Liveness and the memory request match platformharden's floors,
+          # which it stamps at boot; anything lower here is reverted.
           livenessProbe:
             httpGet:
               path: /healthz
               port: 8081
             initialDelaySeconds: 15
-            periodSeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 6
           readinessProbe:
             httpGet:
               path: /readyz
@@ -250,4 +254,4 @@ spec:
               memory: 1Gi
             requests:
               cpu: 50m
-              memory: 128Mi
+              memory: 192Mi
