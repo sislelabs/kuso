@@ -44,6 +44,7 @@ import (
 	"kuso/server/internal/crons"
 	"kuso/server/internal/cronwatch"
 	"kuso/server/internal/db"
+	"kuso/server/internal/deps"
 	"kuso/server/internal/drains"
 	"kuso/server/internal/driftrepair"
 	"kuso/server/internal/envisolation"
@@ -1874,6 +1875,7 @@ func main() {
 						serverstate.LoopVulnScan,
 						serverstate.LoopDriftRepair,
 						serverstate.LoopActivatorFailover,
+						serverstate.LoopDeps,
 					)
 				})
 			}()
@@ -1978,6 +1980,24 @@ func main() {
 				}
 				goSafe(logger, "vulnscan-sweep", func() { vulnSweeper.Run(workCtx) })
 				goSafe(logger, "vulnscan-worker", func() { vulnWorker.Run(workCtx) })
+			}
+			// Dependency bumps: Renovate Jobs per GitHub App installation.
+			// Needs the App to mint tokens, so it runs (and is registered)
+			// only when the App is configured; it beats even when the
+			// instance switch is off.
+			if ghDeps != nil && ghDeps.Client != nil && cfgSvc != nil {
+				serverstate.RegisterLoop(serverstate.LoopDeps, deps.TickInterval)
+				depsWorker := &deps.Worker{
+					Kube:      kubeClient,
+					Namespace: *namespace,
+					Image:     deps.ImageFromEnv(),
+					Author:    deps.DefaultAuthor,
+					Settings:  func() deps.Settings { return deps.SettingsFrom(cfgSvc.Settings()) },
+					Mint:      ghDeps.Client.MintDepsToken,
+					Identity:  ghDeps.Client.AppBotIdentity,
+					Logger:    logger.With("component", "deps"),
+				}
+				goSafe(logger, "deps", func() { depsWorker.Run(workCtx) })
 			}
 			// Scale-to-zero scale-down half: sleeps idle sleep-enabled
 			// services (Deployment → 0 replicas) after sleep.afterMinutes

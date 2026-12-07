@@ -1071,6 +1071,8 @@ kuso_manifest "deploy/registry.yaml" \
   | kubectl apply -f - >/dev/null
 kuso_manifest "deploy/vulnscan-egress.yaml" | kubectl apply -f - >/dev/null \
   || warn "deploy/vulnscan-egress.yaml apply failed — vulnerability scans run without an egress policy"
+kuso_manifest "deploy/deps-egress.yaml" | kubectl apply -f - >/dev/null \
+  || warn "deploy/deps-egress.yaml apply failed — dependency updates run without an egress policy"
 # With auth just minted the registry waits for kuso-server to hash the
 # password (section 11), so its readiness is checked after the server.
 if [[ "$REG_MINT" != "1" ]]; then

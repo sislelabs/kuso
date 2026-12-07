@@ -88,3 +88,88 @@ func TestMintRepoScopedToken_EmptyRepoRefusesInstallationWide(t *testing.T) {
 		t.Fatalf("empty repo must be refused before any mint, got err=%v", err)
 	}
 }
+
+func TestMintDepsToken_Scope(t *testing.T) {
+	var gotBody map[string]any
+	var gotPath string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gotPath = r.URL.Path
+		_ = json.NewDecoder(r.Body).Decode(&gotBody)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"token":"ghs_deps","expires_at":"2099-01-01T00:00:00Z"}`))
+	}))
+	defer srv.Close()
+
+	c := testClient(t, srv.URL)
+	tok, err := c.MintDepsToken(context.Background(), 42, []string{"web", "api"})
+	if err != nil || tok != "ghs_deps" {
+		t.Fatalf("MintDepsToken = %q, %v", tok, err)
+	}
+	if !strings.HasSuffix(gotPath, "/app/installations/42/access_tokens") {
+		t.Errorf("unexpected path: %q", gotPath)
+	}
+	repos, _ := gotBody["repositories"].([]any)
+	if len(repos) != 2 || repos[0] != "web" || repos[1] != "api" {
+		t.Fatalf("repositories = %v", gotBody["repositories"])
+	}
+	perms, _ := gotBody["permissions"].(map[string]any)
+	want := map[string]any{"contents": "write", "pull_requests": "write", "statuses": "read", "checks": "read"}
+	if len(perms) != len(want) {
+		t.Fatalf("permissions = %v, want %v", perms, want)
+	}
+	for k, v := range want {
+		if perms[k] != v {
+			t.Fatalf("permissions = %v, want %v", perms, want)
+		}
+	}
+}
+
+func TestMintDepsToken_RefusesUnscoped(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		t.Errorf("unscoped mint reached the token endpoint: %s", r.URL.Path)
+	}))
+	defer srv.Close()
+
+	c := testClient(t, srv.URL)
+	tooMany := make([]string, 501)
+	for i := range tooMany {
+		tooMany[i] = "r"
+	}
+	for _, repos := range [][]string{nil, {""}, tooMany} {
+		if _, err := c.MintDepsToken(context.Background(), 1, repos); err == nil {
+			t.Fatalf("MintDepsToken(%d repos) must fail", len(repos))
+		}
+	}
+}
+
+func TestAppBotIdentity(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls++
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/app"):
+			_, _ = w.Write([]byte(`{"slug":"kuso-app"}`))
+		case strings.HasSuffix(r.URL.Path, "/users/kuso-app[bot]"):
+			_, _ = w.Write([]byte(`{"login":"kuso-app[bot]","id":4242}`))
+		default:
+			t.Errorf("unexpected path %s", r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+
+	c := testClient(t, srv.URL)
+	for i := 0; i < 2; i++ {
+		user, author, err := c.AppBotIdentity(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if user != "kuso-app[bot]" || author != "kuso-app[bot] <4242+kuso-app[bot]@users.noreply.github.com>" {
+			t.Fatalf("identity = %q, %q", user, author)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("API calls = %d, want 2 (cached after first success)", calls)
+	}
+}

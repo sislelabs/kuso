@@ -1,0 +1,375 @@
+package deps
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"kuso/server/internal/kube"
+	"kuso/server/internal/serverstate"
+)
+
+const (
+	TickInterval = time.Minute
+	// repoDebounce absorbs a burst of pushes to one repo into one run.
+	repoDebounce = 5 * time.Minute
+	// launchRetry spaces out retries of a failed daily launch (token mint,
+	// apiserver) instead of retrying every tick.
+	launchRetry = 15 * time.Minute
+
+	annotationStartedAt = "kuso.sislelabs.com/deps-started-at"
+)
+
+var ErrDisabled = errors.New("dependency updates are turned off")
+
+// ImageFromEnv is the Renovate image: KUSO_DEPS_IMAGE or the pinned one.
+func ImageFromEnv() string {
+	if v := os.Getenv("KUSO_DEPS_IMAGE"); v != "" {
+		return v
+	}
+	return RenovateImage
+}
+
+// Worker launches Renovate Jobs, one per GitHub App installation. It keeps
+// no state of its own beyond debounce timers: "ran today" and "still
+// running" are read from the Jobs, so a new leader carries on.
+type Worker struct {
+	Kube      *kube.Client
+	Namespace string
+	Image     string
+	// Author is the commit author when Identity is nil or fails.
+	Author   string
+	Settings func() Settings
+	Mint     func(ctx context.Context, inst int64, repos []string) (string, error)
+	// Identity returns the App's bot login and git author.
+	Identity func(ctx context.Context) (username, gitAuthor string, err error)
+	Now      func() time.Time
+	Logger   *slog.Logger
+	// Beat stamps liveness; nil = the LoopDeps heartbeat.
+	Beat func()
+
+	mu sync.Mutex
+	// repoTriggered is when TriggerRepo last launched each owner/repo.
+	repoTriggered map[string]time.Time
+	// retryAt holds back the daily launch of an installation after a failure.
+	retryAt map[int64]time.Time
+}
+
+func (w *Worker) now() time.Time {
+	if w.Now != nil {
+		return w.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+func (w *Worker) log() *slog.Logger {
+	if w.Logger != nil {
+		return w.Logger
+	}
+	return slog.Default()
+}
+
+func (w *Worker) beat() {
+	if w.Beat != nil {
+		w.Beat()
+		return
+	}
+	serverstate.LoopHeartbeat(serverstate.LoopDeps)
+}
+
+func (w *Worker) settings() Settings {
+	if w.Settings == nil {
+		return Settings{Hour: defaultHourUTC}
+	}
+	return w.Settings()
+}
+
+// Run ticks every minute until ctx ends, beating on every tick.
+func (w *Worker) Run(ctx context.Context) {
+	t := time.NewTicker(TickInterval)
+	defer t.Stop()
+	for {
+		w.tick(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+// tick starts the day's full run for every installation that hasn't had
+// one since today's hour and has nothing running.
+func (w *Worker) tick(ctx context.Context) {
+	defer w.beat()
+	s := w.settings()
+	if !s.Enabled {
+		return
+	}
+	now := w.now()
+	due := time.Date(now.Year(), now.Month(), now.Day(), s.Hour, 0, 0, 0, time.UTC)
+	if now.Before(due) {
+		return
+	}
+
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	jobs, err := w.jobStates(ctx)
+	if err != nil {
+		w.log().Warn("deps: list jobs", "err", err)
+		return
+	}
+	runs, err := w.plan(ctx, "")
+	if err != nil {
+		w.log().Warn("deps: plan", "err", err)
+		return
+	}
+	for _, r := range runs {
+		st := jobs[r.InstallationID]
+		if st.active || !st.lastScheduled.Before(due) || now.Before(w.retryAt[r.InstallationID]) {
+			continue
+		}
+		if err := w.launch(ctx, r, runScheduled); err != nil {
+			w.log().Warn("deps: daily run", "installation", r.InstallationID, "err", err)
+			if w.retryAt == nil {
+				w.retryAt = map[int64]time.Time{}
+			}
+			w.retryAt[r.InstallationID] = now.Add(launchRetry)
+		}
+	}
+}
+
+// RunNow launches a full run for every installation (or only the repos of
+// project, when set) that has no run in progress, and returns how many
+// Jobs it started.
+func (w *Worker) RunNow(ctx context.Context, project string) (int, error) {
+	if !w.settings().Enabled {
+		return 0, ErrDisabled
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	jobs, err := w.jobStates(ctx)
+	if err != nil {
+		return 0, err
+	}
+	runs, err := w.plan(ctx, project)
+	if err != nil {
+		return 0, err
+	}
+	launched := 0
+	var errs []error
+	for _, r := range runs {
+		if jobs[r.InstallationID].active {
+			continue
+		}
+		if err := w.launch(ctx, r, runManual); err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		launched++
+	}
+	return launched, errors.Join(errs...)
+}
+
+// TriggerRepo runs Renovate on one repo, at most once per 5 minutes per
+// repo and never alongside another run of its installation. It blocks on
+// the token mint and Job creation; call it off the request path.
+func (w *Worker) TriggerRepo(ctx context.Context, owner, repo string) {
+	if !w.settings().Enabled {
+		return
+	}
+	key := strings.ToLower(owner + "/" + repo)
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	now := w.now()
+	if last, ok := w.repoTriggered[key]; ok && now.Sub(last) < repoDebounce {
+		return
+	}
+	runs, err := w.plan(ctx, "")
+	if err != nil {
+		w.log().Warn("deps: plan", "repo", key, "err", err)
+		return
+	}
+	var target *Run
+	for _, r := range runs {
+		for _, p := range r.Repos {
+			if strings.ToLower(p.Owner+"/"+p.Repo) == key {
+				target = &Run{InstallationID: r.InstallationID, Repos: []RepoPolicy{p}}
+			}
+		}
+	}
+	if target == nil {
+		return
+	}
+	jobs, err := w.jobStates(ctx)
+	if err != nil {
+		w.log().Warn("deps: list jobs", "err", err)
+		return
+	}
+	if jobs[target.InstallationID].active {
+		return
+	}
+	if err := w.launch(ctx, *target, runRepo); err != nil {
+		w.log().Warn("deps: repo run", "repo", key, "err", err)
+		return
+	}
+	if w.repoTriggered == nil {
+		w.repoTriggered = map[string]time.Time{}
+	}
+	w.repoTriggered[key] = now
+}
+
+func (w *Worker) plan(ctx context.Context, project string) ([]Run, error) {
+	projects, err := w.Kube.ListKusoProjects(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	services, err := w.Kube.ListKusoServices(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	if project != "" {
+		var ps []kube.KusoProject
+		for _, p := range projects {
+			if p.Name == project {
+				ps = append(ps, p)
+			}
+		}
+		var ss []kube.KusoService
+		for _, s := range services {
+			if s.Spec.Project == project {
+				ss = append(ss, s)
+			}
+		}
+		projects, services = ps, ss
+	}
+	return Plan(projects, services), nil
+}
+
+type installationJobs struct {
+	active        bool
+	lastScheduled time.Time
+}
+
+func (w *Worker) jobStates(ctx context.Context) (map[int64]installationJobs, error) {
+	list, err := w.Kube.Clientset.BatchV1().Jobs(w.Namespace).List(ctx, metav1.ListOptions{
+		LabelSelector: "app.kubernetes.io/name=" + appName,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list deps jobs: %w", err)
+	}
+	out := map[int64]installationJobs{}
+	for i := range list.Items {
+		j := &list.Items[i]
+		inst, err := strconv.ParseInt(j.Labels[labelInstallation], 10, 64)
+		if err != nil {
+			continue
+		}
+		st := out[inst]
+		if !jobFinished(j) {
+			st.active = true
+		}
+		if j.Labels[labelRunKind] == runScheduled {
+			if started := jobStartedAt(j); started.After(st.lastScheduled) {
+				st.lastScheduled = started
+			}
+		}
+		out[inst] = st
+	}
+	return out, nil
+}
+
+func jobFinished(j *batchv1.Job) bool {
+	for _, c := range j.Status.Conditions {
+		if (c.Type == batchv1.JobComplete || c.Type == batchv1.JobFailed) && c.Status == corev1.ConditionTrue {
+			return true
+		}
+	}
+	return false
+}
+
+func jobStartedAt(j *batchv1.Job) time.Time {
+	if t, err := time.Parse(time.RFC3339, j.Annotations[annotationStartedAt]); err == nil {
+		return t
+	}
+	return j.CreationTimestamp.Time
+}
+
+// launch mints the token, stores it in a Secret, creates the Job, then
+// hands the Secret to the Job so garbage collection removes both.
+func (w *Worker) launch(ctx context.Context, r Run, kind string) error {
+	author := w.Author
+	if author == "" {
+		author = DefaultAuthor
+	}
+	cfg, err := RenovateConfig(r, author)
+	if err != nil {
+		return fmt.Errorf("render config: %w", err)
+	}
+	repos := make([]string, len(r.Repos))
+	for i, p := range r.Repos {
+		repos[i] = p.Repo
+	}
+	token, err := w.Mint(ctx, r.InstallationID, repos)
+	if err != nil {
+		return fmt.Errorf("mint token: %w", err)
+	}
+	var username, gitAuthor string
+	if w.Identity != nil {
+		if username, gitAuthor, err = w.Identity(ctx); err != nil {
+			w.log().Warn("deps: app bot identity unavailable, committing as the fallback author", "author", author, "err", err)
+			username, gitAuthor = "", ""
+		}
+	}
+
+	now := w.now()
+	name := jobName(r.InstallationID, now)
+	secrets := w.Kube.Clientset.CoreV1().Secrets(w.Namespace)
+	jobsAPI := w.Kube.Clientset.BatchV1().Jobs(w.Namespace)
+	secret, err := secrets.Create(ctx, buildTokenSecret(name, w.Namespace, r.InstallationID, kind, token), metav1.CreateOptions{})
+	if err != nil {
+		return fmt.Errorf("create token secret: %w", err)
+	}
+	spec := buildJob(jobSpec{
+		Name: name, Namespace: w.Namespace, Image: w.Image,
+		InstallationID: r.InstallationID, Kind: kind, Config: cfg,
+		Username: username, GitAuthor: gitAuthor,
+	})
+	spec.Annotations = map[string]string{annotationStartedAt: now.Format(time.RFC3339)}
+	job, err := jobsAPI.Create(ctx, spec, metav1.CreateOptions{})
+	if err != nil {
+		w.deleteSecret(name)
+		return fmt.Errorf("create job: %w", err)
+	}
+	ctrl := false
+	secret.OwnerReferences = []metav1.OwnerReference{{
+		APIVersion: "batch/v1", Kind: "Job", Name: job.Name, UID: job.UID, Controller: &ctrl,
+	}}
+	if _, err := secrets.Update(ctx, secret, metav1.UpdateOptions{}); err != nil {
+		// An unowned token Secret would outlive the Job forever.
+		bg := metav1.DeletePropagationBackground
+		_ = jobsAPI.Delete(context.WithoutCancel(ctx), name, metav1.DeleteOptions{PropagationPolicy: &bg})
+		w.deleteSecret(name)
+		return fmt.Errorf("own token secret: %w", err)
+	}
+	w.log().Info("deps: renovate run started", "job", name, "installation", r.InstallationID, "kind", kind, "repos", len(repos))
+	return nil
+}
+
+func (w *Worker) deleteSecret(name string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := w.Kube.Clientset.CoreV1().Secrets(w.Namespace).Delete(ctx, name, metav1.DeleteOptions{}); err != nil {
+		w.log().Warn("deps: delete token secret", "secret", name, "err", err)
+	}
+}

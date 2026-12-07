@@ -46,6 +46,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_PLATFORM_HARDEN_DISABLED` | off | `true` leaves probe and resource floors of Traefik, cert-manager and the operator alone. |
 | `KUSO_NODEWATCH_EVICT_AFTER` | `60s` | How long a node may be unreachable before its stateless service pods are moved. `off` leaves it to Kubernetes. |
 | `KUSO_VULNSCAN_DISABLED` | off | `true` stops vulnerability scanning and addon image updates. |
+| `KUSO_DEPS_IMAGE` | pinned Renovate release | Image for dependency-update Jobs. |
 | `KUSO_VULN_GATE_FAIL_CLOSED` | off | `true` blocks a gated deploy when its scan fails or times out. |
 | `KUSO_VULN_GATE_ON_TIMEOUT` | allow | `block` stops a gated deploy whose scan did not finish in time. |
 

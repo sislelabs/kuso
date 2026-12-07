@@ -93,6 +93,7 @@ const (
 	LoopDeployCheck    = "deploy-check"
 	LoopVulnScan       = "vulnscan"
 	LoopDriftRepair    = "drift-repair"
+	LoopDeps           = "deps"
 	// LoopActivatorFailover is scaledown.Failover.
 	LoopActivatorFailover = "activator-failover"
 
