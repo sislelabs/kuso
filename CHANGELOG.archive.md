@@ -2,6 +2,11 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.28.1] — 2026-10-03
+
+### 🐛 Bug Fixes
+- Fix deploy lifecycle defects found by the e2e run ([81e340a](https://github.com/sislelabs/kuso/commit/81e340a07fff9306764af4f996b5ade5a3ba759d))
+
 ## [0.28.0] — 2026-10-03
 
 ### ✨ Features

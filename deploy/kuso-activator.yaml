@@ -134,7 +134,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: activator
-          image: ghcr.io/sislelabs/kuso-server-go:v0.56.6
+          image: ghcr.io/sislelabs/kuso-server-go:v0.56.7
           args: ["--activator"]
           securityContext:
             allowPrivilegeEscalation: false
