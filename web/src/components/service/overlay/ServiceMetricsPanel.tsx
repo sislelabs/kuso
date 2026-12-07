@@ -37,8 +37,6 @@ import { unavailableNotice } from "@/features/system-version";
 import { cn } from "@/lib/utils";
 
 const RANGES = ["1h", "6h", "24h", "7d", "30d"] as const;
-// The server keeps CPU/memory history for this long.
-const HISTORY_MAX_MS = 24 * 3_600_000;
 
 interface Props {
   project: string;
@@ -68,8 +66,7 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
   const envName = env?.metadata.name ?? "";
   const pods = useEnvPodMetrics(envName);
   const traffic = useEnvTimeseries(envName, range);
-  const histRange = rangeToMs(range) > HISTORY_MAX_MS ? "24h" : range;
-  const history = useServiceUsageHistory(project, service, envName, histRange);
+  const history = useServiceUsageHistory(project, service, envName, range);
   // null (404: older server) or an error both fall back to the tab's own polls.
   const serverHist = history.isError ? null : (history.data ?? null);
   const historyMissing = history.isSuccess && history.data === null;
@@ -160,7 +157,7 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
   const resGapMs = serverHist ? Math.max(60_000, serverHist.stepSeconds * 1000 * 2.5) : 60_000;
   const replicas = `${podCount} replica${podCount === 1 ? "" : "s"}`;
   const resNote = serverHist
-    ? `last ${rangeLabel(histRange)} · ${replicas} · server-sampled every 30s`
+    ? `last ${rangeLabel(range)} · ${replicas} · server-sampled every 30s`
     : `live · ${replicas} · sampled every 15s while this tab is open`;
 
   // One crosshair time for every chart on the tab.
@@ -429,8 +426,8 @@ function ResourceCharts({
 }) {
   const last = samples[samples.length - 1];
   // The same window as the traffic charts above, so deploy markers and the
-  // shared crosshair line up; usage history stops at 24h.
-  const domain: [number, number] = [now - Math.min(rangeMs, HISTORY_MAX_MS), now];
+  // shared crosshair line up.
+  const domain: [number, number] = [now - rangeMs, now];
   const cpu: Point[] = samples.map((s) => [s.t, s.cpuMillicores]);
   const mem: Point[] = samples.map((s) => [s.t, s.memBytes]);
   const shape = seriesShape(cpu, gapMs, domain);

@@ -31,7 +31,8 @@ func (h *ServiceUsageHandler) Mount(r chi.Router) {
 }
 
 // History is GET .../usage/history?env=<KusoEnvironment name>&range=1h.
-// range accepts the UI's presets and is capped at podusage.Retention.
+// range accepts the UI's presets and is capped at podusage.HistoryRetention;
+// past podusage.Retention it is read from Postgres.
 func (h *ServiceUsageHandler) History(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()
@@ -62,8 +63,17 @@ func (h *ServiceUsageHandler) History(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, fmt.Sprintf("invalid range %q: use a duration like 1h, 6h or 1d", v))
 			return
 		}
-		rng = min(d, podusage.Retention)
+		rng = min(d, podusage.HistoryRetention)
 	}
 	key := podusage.Key{Project: project, Service: kube.ServiceShort(project, service), Env: env}
-	writeJSON(w, http.StatusOK, h.Store.History(key, time.Now(), rng, usageHistoryMaxPoints))
+	if rng > podusage.Retention && h.DB != nil {
+		hist, err := podusage.PersistedHistory(ctx, h.DB, key, time.Now(), rng, usageHistoryMaxPoints)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, "usage history unavailable")
+			return
+		}
+		writeJSON(w, http.StatusOK, hist)
+		return
+	}
+	writeJSON(w, http.StatusOK, h.Store.History(key, time.Now(), min(rng, podusage.Retention), usageHistoryMaxPoints))
 }

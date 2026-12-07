@@ -79,6 +79,29 @@ func (d *DB) EachServiceUsageSince(ctx context.Context, since time.Time, fn func
 	return rows.Err()
 }
 
+// ServiceUsageFor returns one service env's buckets at or after since,
+// oldest first.
+func (d *DB) ServiceUsageFor(ctx context.Context, project, service, env string, since time.Time) ([]ServiceUsage, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT "project","service","env","ts","cpuMilli","memBytes","pods"
+		  FROM "ServiceUsage"
+		 WHERE "project" = $1 AND "service" = $2 AND "env" = $3 AND "ts" >= $4
+		 ORDER BY "ts"`, project, service, env, since.UTC())
+	if err != nil {
+		return nil, fmt.Errorf("service usage for %s/%s/%s: %w", project, service, env, err)
+	}
+	defer rows.Close()
+	var out []ServiceUsage
+	for rows.Next() {
+		var r ServiceUsage
+		if err := rows.Scan(&r.Project, &r.Service, &r.Env, &r.Ts, &r.CPUMilli, &r.MemBytes, &r.Pods); err != nil {
+			return nil, fmt.Errorf("scan service usage: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}
+
 // PruneServiceUsageOlderThan deletes buckets before the cutoff.
 func (d *DB) PruneServiceUsageOlderThan(ctx context.Context, before time.Time) (int64, error) {
 	res, err := d.ExecContext(ctx, `DELETE FROM "ServiceUsage" WHERE "ts" < $1`, before.UTC())
