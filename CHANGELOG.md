@@ -19,6 +19,19 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.55.1] — 2026-12-07
+
+### Other
+- Serve 7d and 30d CPU/memory history from Postgres ([9307079](https://github.com/sislelabs/kuso/commit/9307079522378f77aff4fca0a91ad8450024d705))
+- Request issues:read on the deps token ([2fd70fc](https://github.com/sislelabs/kuso/commit/2fd70fcb191983b33772e55f0229f810575e28ff))
+- Create the Kuso config CR on first settings write ([bbf0cd9](https://github.com/sislelabs/kuso/commit/bbf0cd90d3e1a594cc9a381542fa7d12ab51179c))
+
+### ✨ Features
+- Add the v0.55.0 schema generation ([f5bf177](https://github.com/sislelabs/kuso/commit/f5bf177a39e7ef111316f81fb5981ce7240ff2ea))
+
+### 🐛 Bug Fixes
+- Fix major detection in kuso deps list and stop calling untested bumps green ([c5fea79](https://github.com/sislelabs/kuso/commit/c5fea79865f13e84fc89b2f8340cfd804540bf4d))
+
 ## [0.55.0] — 2026-12-07
 
 ### Other
@@ -2519,11 +2532,6 @@ messages on every release. The format is loosely based on
 
 ### Other
 - Simplify the Variables tab into one list ([fde8787](https://github.com/sislelabs/kuso/commit/fde8787b1a8f4dee7b5b7f1d905ea9bfce087f67))
-
-## [0.27.3] — 2026-09-29
-
-### Other
-- Give cron and run pods public egress, fix instance SQL browser ([a9c5591](https://github.com/sislelabs/kuso/commit/a9c559118ed2567868a031c22a9f355896c36bfc))
 
 
 ---
