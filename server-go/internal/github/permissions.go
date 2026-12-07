@@ -10,12 +10,14 @@ import (
 
 // RequiredInstallationPermissions are the permissions kuso needs that an
 // App created from an older manifest may lack: commit statuses on every
-// build, and checks for the wait-for-CI gate. Editing the App's
+// build, checks for the wait-for-CI gate, and issues for the Renovate
+// deps runs. Editing the App's
 // permissions on GitHub doesn't apply them until each installation
 // accepts, so the installation is what gets checked.
 var RequiredInstallationPermissions = map[string]string{
 	"statuses": "write",
 	"checks":   "read",
+	"issues":   "read",
 }
 
 // PermissionGap is one installation missing required permissions,
@@ -41,6 +43,7 @@ func (c *Client) InstallationPermissionGaps(ctx context.Context) ([]PermissionGa
 			granted := map[string]string{
 				"statuses": ins.GetPermissions().GetStatuses(),
 				"checks":   ins.GetPermissions().GetChecks(),
+				"issues":   ins.GetPermissions().GetIssues(),
 			}
 			var missing []string
 			for perm, level := range RequiredInstallationPermissions {
