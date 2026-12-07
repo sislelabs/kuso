@@ -11,9 +11,12 @@ import (
 const (
 	// BucketInterval is the persisted resolution.
 	BucketInterval = 5 * time.Minute
-	// PersistRetention is how long buckets are kept in Postgres: what
-	// Load and the usage readers use (Retention) plus one prune period.
-	PersistRetention = Retention + time.Hour
+	// HistoryRetention is how far back the usage history endpoint reads,
+	// from Postgres once the range is past the in-memory Retention.
+	HistoryRetention = 30 * 24 * time.Hour
+	// PersistRetention is how long buckets are kept in Postgres:
+	// HistoryRetention plus one prune period.
+	PersistRetention = HistoryRetention + time.Hour
 )
 
 // Persister writes each completed five-minute bucket to Postgres and
@@ -99,4 +102,19 @@ func Buckets(window map[Key][]Sample, start time.Time) []db.ServiceUsage {
 		out = append(out, r)
 	}
 	return out
+}
+
+// PersistedHistory is History read from the five-minute buckets in
+// Postgres, for ranges longer than the Store holds. The bucket still
+// filling (at most BucketInterval) isn't persisted yet.
+func PersistedHistory(ctx context.Context, d *db.DB, k Key, now time.Time, rng time.Duration, maxPoints int) (History, error) {
+	rows, err := d.ServiceUsageFor(ctx, k.Project, k.Service, k.Env, now.Add(-rng))
+	if err != nil {
+		return History{}, err
+	}
+	raw := make([]Sample, len(rows))
+	for i, r := range rows {
+		raw[i] = Sample{T: r.Ts.UnixMilli(), MemBytes: r.MemBytes, CPUMilli: r.CPUMilli, Pods: r.Pods}
+	}
+	return Downsample(raw, BucketInterval, now, rng, maxPoints), nil
 }

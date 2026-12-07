@@ -165,14 +165,6 @@ type History struct {
 // count: averaging memory would hide the short peaks that OOM a pod.
 // Buckets are aligned to the epoch so points don't shift between polls.
 func (st *Store) History(k Key, now time.Time, rng time.Duration, maxPoints int) History {
-	stepMs := SampleInterval.Milliseconds()
-	if maxPoints > 0 {
-		if per := rng.Milliseconds() / int64(maxPoints); per > stepMs {
-			stepMs = (per + stepMs - 1) / stepMs * stepMs
-		}
-	}
-	out := History{StepSeconds: int(stepMs / 1000), Samples: []Point{}}
-
 	st.mu.RLock()
 	s := st.series[k]
 	var raw []Sample
@@ -180,6 +172,21 @@ func (st *Store) History(k Key, now time.Time, rng time.Duration, maxPoints int)
 		raw = s.ordered()
 	}
 	st.mu.RUnlock()
+	return Downsample(raw, SampleInterval, now, rng, maxPoints)
+}
+
+// Downsample is History over samples (oldest first) recorded every base:
+// steps are whole multiples of base, so no point mixes more buckets than
+// its neighbours.
+func Downsample(raw []Sample, base time.Duration, now time.Time, rng time.Duration, maxPoints int) History {
+	baseMs := base.Milliseconds()
+	stepMs := baseMs
+	if maxPoints > 0 {
+		if per := rng.Milliseconds() / int64(maxPoints); per > stepMs {
+			stepMs = (per + stepMs - 1) / stepMs * stepMs
+		}
+	}
+	out := History{StepSeconds: int(stepMs / 1000), Samples: []Point{}}
 	if len(raw) == 0 {
 		return out
 	}
@@ -188,7 +195,7 @@ func (st *Store) History(k Key, now time.Time, rng time.Duration, maxPoints int)
 
 	from := now.Add(-rng).UnixMilli()
 	raw = raw[firstAtOrAfter(raw, from):]
-	if stepMs == SampleInterval.Milliseconds() {
+	if stepMs == baseMs {
 		for _, v := range raw {
 			out.Samples = append(out.Samples, Point{T: v.T, CPUMilli: float64(v.CPUMilli), MemBytes: v.MemBytes, Pods: int(v.Pods)})
 		}
