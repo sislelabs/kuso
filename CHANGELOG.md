@@ -19,6 +19,11 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.56.4] — 2026-12-07
+
+### Other
+- Keep manual deps run requests until they run ([b1110cd](https://github.com/sislelabs/kuso/commit/b1110cd90dfa6ccd504acc5ec8a37ea145e7200a))
+
 ## [0.56.3] — 2026-12-07
 
 ### Other
@@ -2519,12 +2524,6 @@ messages on every release. The format is loosely based on
 
 ### 🧹 Chores
 - Remove July review docs superseded by the consolidated open-findings list ([c034ce7](https://github.com/sislelabs/kuso/commit/c034ce74090ff7ef1b3936575ce3d87cc10d3d9a))
-
-## [0.27.7] — 2026-09-30
-
-### Other
-- Keep live build logs and say when a build log has expired ([8c60ba3](https://github.com/sislelabs/kuso/commit/8c60ba319b6895cc91520cc2cec2bebc122e3661))
-- Let kuso-server read cert-manager Certificates ([ddb9308](https://github.com/sislelabs/kuso/commit/ddb9308a70af6961022ba06b0853a94a7b1cffc0))
 
 
 ---
