@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -24,6 +25,47 @@ type prReporter struct {
 	kube   *kube.Client
 	db     *db.DB
 	logger *slog.Logger
+	// deps starts a Renovate run once a bump PR's check is green; nil
+	// when dependency updates are not configured.
+	deps depsTrigger
+	// notify receives deps.failing; nil = silent.
+	notify verdict.Emitter
+}
+
+type depsTrigger interface {
+	TriggerRepo(ctx context.Context, owner, repo string)
+}
+
+// reactToBump handles a decided verdict on a Renovate bump PR's preview.
+// Green starts a targeted Renovate run so it can automerge now instead of
+// at the next scheduled one; a regression is reported.
+func (r *prReporter) reactToBump(e verdict.Env, v db.DeployVerdict, st builds.CommitStatus) {
+	if !e.Preview || !kube.IsBumpBranch(e.HeadRef) {
+		return
+	}
+	switch {
+	case verdict.CommitState(v.State) == "success":
+		if r.deps == nil || st.Provider == kube.ProviderGitLab || st.Owner == "" || st.Repo == "" {
+			return
+		}
+		safego.Go(r.logger, "deps-trigger", func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			r.deps.TriggerRepo(ctx, st.Owner, st.Repo)
+		})
+	case v.State == verdict.StateRegressed:
+		if r.notify == nil {
+			return
+		}
+		scope := notify.Scope(e.Project, e.Service, e.Group)
+		r.notify.Emit(notify.Event{
+			Type: notify.EventDepsFailing, Severity: "error",
+			Project: e.Project, Service: e.Service, Env: e.Group,
+			URL:   notify.ServiceLink(e.Project, e.Service, "deployments", e.Group),
+			Title: fmt.Sprintf("✗ Dependency bump failing · %s", scope),
+			Body:  fmt.Sprintf("PR #%d (%s) regressed its preview: %s.", e.PRNumber, e.HeadRef, v.Summary),
+		})
+	}
 }
 
 func (r *prReporter) Report(ctx context.Context, e verdict.Env, v db.DeployVerdict) {
@@ -48,6 +90,7 @@ func (r *prReporter) report(ctx context.Context, e verdict.Env, v db.DeployVerdi
 	if err := r.gh.PostCommitStatus(ctx, st); err != nil {
 		r.logger.Info("deploy check commit status not posted", "build", v.Build, "err", err)
 	}
+	r.reactToBump(e, v, st)
 	if v.State == verdict.StateWatching || !e.Preview || e.PRNumber <= 0 {
 		return
 	}

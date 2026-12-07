@@ -517,3 +517,49 @@ func TestPRClosedDuringSetup_LeavesNoPreview(t *testing.T) {
 		})
 	}
 }
+
+func mergedPRBody(headRef string, merged bool) []byte {
+	return []byte(`{
+		"action": "closed", "number": 4,
+		"pull_request": {
+			"head": {"ref": "` + headRef + `", "sha": "` + sha40 + `", "repo": {"full_name": "example/alpha"}},
+			"base": {"ref": "main", "repo": {"full_name": "example/alpha"}},
+			"state": "closed", "merged": ` + strconv.FormatBool(merged) + `, "title": "Update lodash", "author_association": "NONE"
+		},
+		"repository": {"full_name": "example/alpha"}
+	}`)
+}
+
+func TestHandlePullRequest_MergedBumpEmitsMerged(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		name    string
+		head    string
+		merged  bool
+		wantEvt bool
+	}{
+		{"merged bump", "renovate/lodash-4.x", true, true},
+		{"closed unmerged bump", "renovate/lodash-4.x", false, false},
+		{"merged non-bump", "feat/x", true, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			d := newDispatcher(t,
+				seedProj("alpha", "https://github.com/example/alpha", "main", true, 5),
+				seedSvc("alpha", "web"),
+			)
+			rec := &recordingEmitter{}
+			d.Notifier = rec
+			if err := d.Dispatch(context.Background(), "pull_request", mergedPRBody(c.head, c.merged)); err != nil {
+				t.Fatal(err)
+			}
+			if c.wantEvt {
+				if len(rec.events) != 1 || rec.events[0].Type != "deps.merged" || rec.events[0].Project != "alpha" {
+					t.Fatalf("events: %+v", rec.events)
+				}
+			} else if len(rec.events) != 0 {
+				t.Fatalf("unexpected events: %+v", rec.events)
+			}
+		})
+	}
+}

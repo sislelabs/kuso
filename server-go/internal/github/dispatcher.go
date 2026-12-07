@@ -27,6 +27,7 @@ import (
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/metrics"
+	"kuso/server/internal/notify"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/secrets"
 	"kuso/server/internal/spec"
@@ -230,7 +231,8 @@ type prEvent struct {
 	Action      string `json:"action"`
 	Number      int    `json:"number"`
 	PullRequest struct {
-		State string `json:"state"`
+		State  string `json:"state"`
+		Merged bool   `json:"merged"`
 		// GitHub's own timestamps order a late delivery against the close
 		// (null closed_at decodes to the zero time).
 		CreatedAt time.Time `json:"created_at"`
@@ -641,6 +643,9 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 		// retargeted off a trigger branch, or closed after previews were
 		// switched off, still has a preview to remove.
 		if pr.Action == PRActionClosed {
+			if pr.Merged && kube.IsBumpBranch(pr.HeadRef) {
+				d.notifyBumpMerged(proj.Name, pr)
+			}
 			d.teardownPreview(ctx, &proj, svcItems, pr, previewsOn)
 			continue
 		}
@@ -1793,6 +1798,21 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 
 // notifyPreviewRefused reports a preview that was not deployed so the
 // failure is visible outside the server log.
+// notifyBumpMerged reports a merged dependency bump PR, once per project
+// that has a service on the repo.
+func (d *Dispatcher) notifyBumpMerged(project string, pr *PullRequestEvent) {
+	if d.Notifier == nil {
+		return
+	}
+	d.Notifier.Emit(builds.EventEnvelope{
+		Type:     string(notify.EventDepsMerged),
+		Title:    fmt.Sprintf("Dependency bump merged: %s#%d", pr.Repo, pr.Number),
+		Body:     pr.Title,
+		Project:  project,
+		Severity: "info",
+	})
+}
+
 func (d *Dispatcher) notifyPreviewRefused(project, service string, t previewTarget, cause error) {
 	if d.Notifier == nil {
 		return
