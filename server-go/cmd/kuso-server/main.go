@@ -593,6 +593,9 @@ func main() {
 		kc.ProjectNamespace = *namespace
 		secretflow.Install(kc)
 		kubeClient = kc
+		bumpChecks.requestRun = func(ctx context.Context, project, service string) error {
+			return deps.RequestRun(ctx, kc, *namespace, project, service)
+		}
 		// SSH host-key pins for node join must outlive this pod.
 		nodejoin.SetKnownHostStore(&nodejoin.SecretKnownHosts{Client: kc.Clientset, Namespace: *namespace})
 		// Lets the platform-alert fallback page after a restart that

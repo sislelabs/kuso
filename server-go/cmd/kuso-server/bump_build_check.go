@@ -22,6 +22,9 @@ type bumpBuildChecks struct {
 	logger *slog.Logger
 	// notify receives deps.failing; nil = silent.
 	notify verdict.Emitter
+	// requestRun queues a scoped run on the Kuso CR when this replica
+	// doesn't lead the deps worker (deps.RequestRun); nil = drop it.
+	requestRun func(ctx context.Context, project, service string) error
 
 	mu   sync.Mutex
 	deps depsTrigger
@@ -50,13 +53,22 @@ func (b *bumpBuildChecks) react(r builds.BuildCheckResult) {
 		b.mu.Lock()
 		d := b.deps
 		b.mu.Unlock()
-		if d == nil || r.Status.Provider == kube.ProviderGitLab || r.Status.Owner == "" || r.Status.Repo == "" {
+		if r.Status.Provider == kube.ProviderGitLab || r.Status.Owner == "" || r.Status.Repo == "" {
+			return
+		}
+		if d == nil && b.requestRun == nil {
 			return
 		}
 		safego.Go(b.logger, "deps-trigger", func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
-			d.TriggerRepo(ctx, r.Status.Owner, r.Status.Repo)
+			if d != nil {
+				d.TriggerRepo(ctx, r.Status.Owner, r.Status.Repo)
+				return
+			}
+			if err := b.requestRun(ctx, r.Project, r.Service); err != nil {
+				b.logger.Warn("bump build check: queue renovate run", "project", r.Project, "service", r.Service, "err", err)
+			}
 		})
 	case "failure":
 		if b.notify == nil {
