@@ -125,3 +125,13 @@ func assertAutomerge(t *testing.T, repo map[string]any, wantMajor bool) {
 		t.Errorf("%v: nonMajor=%v major=%v, want major=%v", repo["repository"], gotNonMajor, gotMajor, wantMajor)
 	}
 }
+
+func TestRenovateConfigLabels(t *testing.T) {
+	cfg := renderConfig(t, Run{InstallationID: 1, Repos: []RepoPolicy{
+		{Owner: "o", Repo: "labelled", Automerge: "off", Labels: []string{"preview"}},
+	}})
+	repo := cfg["repositories"].([]any)[0].(map[string]any)
+	if repo["repository"] != "o/labelled" || !reflect.DeepEqual(repo["labels"], []any{"preview"}) {
+		t.Errorf("labelled = %#v", repo)
+	}
+}

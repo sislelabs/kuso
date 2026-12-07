@@ -576,12 +576,6 @@ type KusoReleaseSpec struct {
 	Rehearse bool `json:"rehearse,omitempty"`
 }
 
-// KusoServicePreviews carries the per-service preview opt-out + the
-// reviewer-facing flags that turn a preview into a client-review URL.
-// Disabled / ReviewURL are explicit user toggles; nil pointer = all
-// defaults. We don't model "Enabled" here because the source of truth
-// for ON is the project-level toggle — services can only OFF themselves
-// out of it.
 type KusoDependencyUpdates struct {
 	// Enabled nil = inherit (project level: on).
 	Enabled *bool `json:"enabled,omitempty"`
@@ -589,6 +583,12 @@ type KusoDependencyUpdates struct {
 	Automerge string `json:"automerge,omitempty"`
 }
 
+// KusoServicePreviews carries the per-service preview opt-out + the
+// reviewer-facing flags that turn a preview into a client-review URL.
+// Disabled / ReviewURL are explicit user toggles; nil pointer = all
+// defaults. We don't model "Enabled" here because the source of truth
+// for ON is the project-level toggle — services can only OFF themselves
+// out of it.
 type KusoServicePreviews struct {
 	Disabled bool `json:"disabled,omitempty"`
 	// ReviewURL marks this service as a reviewer surface. When true,

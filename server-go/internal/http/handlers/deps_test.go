@@ -154,3 +154,14 @@ func TestDepsHandler_ListScopedToProject(t *testing.T) {
 		t.Fatalf("failing prs = %+v, want #1 (a) and #3 (b)", body.PRs)
 	}
 }
+
+func TestDepsHandler_RunWithoutGithubApp503(t *testing.T) {
+	r := chi.NewRouter()
+	(&DepsHandler{
+		Kube: depsKube(t), Namespace: "kuso", Logger: quietLogger(),
+		Settings: func() deps.Settings { return deps.Settings{Enabled: true, Hour: 3} },
+	}).Mount(r)
+	if rr := depsDo(r, adminClaims, http.MethodPost, "/api/deps/run", `{}`); rr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("no app: %d %s", rr.Code, rr.Body)
+	}
+}

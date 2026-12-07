@@ -661,22 +661,12 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 		// trigger names another one (a trigger naming production falls
 		// back to staging). A service without one gets no preview — see
 		// resolvePreviewBase.
-		requestedBase := ""
-		if len(proj.Spec.Previews.Triggers) > 0 {
-			matched := false
-			for _, t := range proj.Spec.Previews.Triggers {
-				if t.Branch == pr.BaseRef {
-					requestedBase = t.BaseEnv
-					matched = true
-					break
-				}
-			}
-			if !matched {
-				d.Logger.Info("preview skipped: PR base branch not in triggers",
-					"project", proj.Name, "pr", pr.Number,
-					"base", pr.BaseRef)
-				continue
-			}
+		requestedBase, matched := PreviewTrigger(proj.Spec.Previews, pr.BaseRef)
+		if !matched {
+			d.Logger.Info("preview skipped: PR base branch not in triggers",
+				"project", proj.Name, "pr", pr.Number,
+				"base", pr.BaseRef)
+			continue
 		}
 		// SECURITY GATE (fork-PR RCE): a preview env builds the PR's
 		// head SHA and mounts the project's production addon + shared
@@ -1796,8 +1786,6 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	return nil
 }
 
-// notifyPreviewRefused reports a preview that was not deployed so the
-// failure is visible outside the server log.
 // notifyBumpMerged reports a merged dependency bump PR, once per project
 // that has a service on the repo.
 func (d *Dispatcher) notifyBumpMerged(project string, pr *PullRequestEvent) {
@@ -1813,6 +1801,8 @@ func (d *Dispatcher) notifyBumpMerged(project string, pr *PullRequestEvent) {
 	})
 }
 
+// notifyPreviewRefused reports a preview that was not deployed so the
+// failure is visible outside the server log.
 func (d *Dispatcher) notifyPreviewRefused(project, service string, t previewTarget, cause error) {
 	if d.Notifier == nil {
 		return

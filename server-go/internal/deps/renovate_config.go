@@ -18,6 +18,7 @@ type repoOverride struct {
 	Repository   string        `json:"repository"`
 	IgnorePaths  []string      `json:"ignorePaths,omitempty"`
 	PackageRules []packageRule `json:"packageRules,omitempty"`
+	Labels       []string      `json:"labels,omitempty"`
 }
 
 type renovateConfig struct {
@@ -65,7 +66,7 @@ func RenovateConfig(r Run, author string) ([]byte, error) {
 	for _, p := range r.Repos {
 		name := p.Owner + "/" + p.Repo
 		rules := automergeRules(p.Automerge)
-		if len(rules) == 0 && len(p.IgnorePaths) == 0 {
+		if len(rules) == 0 && len(p.IgnorePaths) == 0 && len(p.Labels) == 0 {
 			cfg.Repositories = append(cfg.Repositories, name)
 			continue
 		}
@@ -73,6 +74,7 @@ func RenovateConfig(r Run, author string) ([]byte, error) {
 			Repository:   name,
 			IgnorePaths:  p.IgnorePaths,
 			PackageRules: rules,
+			Labels:       p.Labels,
 		})
 	}
 	return json.Marshal(cfg)

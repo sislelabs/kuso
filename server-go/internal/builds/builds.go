@@ -973,7 +973,7 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	}
 	repoURL = NormalizeRepoURL(repoURL)
 
-	defaultBranch := effectiveDefaultBranch(proj, svcCR)
+	defaultBranch := EffectiveDefaultBranch(proj, svcCR)
 	var targetEnv *kube.KusoEnvironment
 	if req.Env != "" {
 		if targetEnv, err = s.resolveEnv(ctx, ns, project, service, req.Env); err != nil {

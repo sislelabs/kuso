@@ -53,8 +53,11 @@ type Worker struct {
 	Mint     func(ctx context.Context, inst int64, repos []string) (string, error)
 	// Identity returns the App's bot login and git author.
 	Identity func(ctx context.Context) (username, gitAuthor string, err error)
-	Now      func() time.Time
-	Logger   *slog.Logger
+	// Installation resolves the installation of a repo whose services pin
+	// none; nil = those services are left out.
+	Installation InstallationResolver
+	Now          func() time.Time
+	Logger       *slog.Logger
 	// Beat stamps liveness; nil = the LoopDeps heartbeat.
 	Beat func()
 
@@ -239,18 +242,45 @@ func (w *Worker) plan(ctx context.Context, project string) ([]Run, error) {
 	if project != "" {
 		projects, services = onlyProject(projects, services, project)
 	}
-	return Plan(projects, services), nil
+	return Plan(projects, services, w.Installation.bind(ctx, w.log())), nil
+}
+
+// InstallationResolver finds the GitHub App installation that can read
+// owner/repo; 0 = none.
+type InstallationResolver func(ctx context.Context, owner, repo string) (int64, error)
+
+// bind memoises r for one plan and logs lookup errors as "none".
+func (r InstallationResolver) bind(ctx context.Context, log *slog.Logger) func(owner, repo string) int64 {
+	if r == nil {
+		return nil
+	}
+	seen := map[string]int64{}
+	return func(owner, repo string) int64 {
+		key := strings.ToLower(owner + "/" + repo)
+		if id, ok := seen[key]; ok {
+			return id
+		}
+		id, err := r(ctx, owner, repo)
+		if err != nil {
+			log.Warn("deps: resolve installation", "repo", key, "err", err)
+			id = 0
+		}
+		seen[key] = id
+		return id
+	}
 }
 
 // PlanByProject is the plan of each project on its own, keyed by project.
-func PlanByProject(ctx context.Context, kc *kube.Client) (map[string][]Run, error) {
+func PlanByProject(ctx context.Context, kc *kube.Client, resolve InstallationResolver, log *slog.Logger) (map[string][]Run, error) {
 	projects, services, err := listCRs(ctx, kc)
 	if err != nil {
 		return nil, err
 	}
+	bound := resolve.bind(ctx, log)
 	out := make(map[string][]Run, len(projects))
 	for _, p := range projects {
-		out[p.Name] = Plan(onlyProject(projects, services, p.Name))
+		ps, ss := onlyProject(projects, services, p.Name)
+		out[p.Name] = Plan(ps, ss, bound)
 	}
 	return out, nil
 }

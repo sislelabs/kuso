@@ -545,7 +545,7 @@ func lookupBuildTargets(ctx context.Context, kc *kube.Client, ns, homeNS string,
 	if serr != nil {
 		svc = nil
 	}
-	defaultBranch := effectiveDefaultBranch(pp, svc)
+	defaultBranch := EffectiveDefaultBranch(pp, svc)
 	var domainURL string
 	if svc != nil {
 		if d, ok := kube.PublicDomain(svc.Spec.Domains); ok {

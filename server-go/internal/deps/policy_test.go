@@ -20,6 +20,12 @@ func proj(name, repoURL string, inst int64, du *kube.KusoDependencyUpdates) kube
 		p.Spec.GitHub = &kube.KusoProjectGithubSpec{InstallationID: inst}
 	}
 	p.Spec.DependencyUpdates = du
+	p.Spec.Previews = &kube.KusoPreviewsSpec{Enabled: true}
+	return p
+}
+
+func withPreviews(p kube.KusoProject, spec *kube.KusoPreviewsSpec) kube.KusoProject {
+	p.Spec.Previews = spec
 	return p
 }
 
@@ -39,6 +45,7 @@ func TestPlan(t *testing.T) {
 		name     string
 		projects []kube.KusoProject
 		services []kube.KusoService
+		resolve  func(owner, repo string) int64
 		want     []Run
 	}{
 		{
@@ -133,10 +140,119 @@ func TestPlan(t *testing.T) {
 				{InstallationID: 9, Repos: []RepoPolicy{{Owner: "o", Repo: "a", Automerge: "minor"}, {Owner: "o", Repo: "z", Automerge: "minor"}}},
 			},
 		},
+		{
+			name:     "previews off on the project forces automerge off",
+			projects: []kube.KusoProject{withPreviews(proj("p", repoURL, 7, &kube.KusoDependencyUpdates{Automerge: "all"}), &kube.KusoPreviewsSpec{Enabled: false})},
+			services: []kube.KusoService{svc("p", "web", nil, nil)},
+			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "off"}}}},
+		},
+		{
+			name:     "no previews block on the project forces automerge off",
+			projects: []kube.KusoProject{withPreviews(proj("p", repoURL, 7, nil), nil)},
+			services: []kube.KusoService{svc("p", "web", nil, nil)},
+			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "off"}}}},
+		},
+		{
+			name:     "one service with previews disabled forces the shared repo off",
+			projects: []kube.KusoProject{proj("p", repoURL, 7, nil)},
+			services: []kube.KusoService{
+				svc("p", "web", &kube.KusoRepoRef{URL: repoURL, Path: "apps/web"}, nil),
+				func() kube.KusoService {
+					s := svc("p", "api", &kube.KusoRepoRef{URL: repoURL, Path: "apps/api"}, nil)
+					s.Spec.Previews = &kube.KusoServicePreviews{Disabled: true}
+					return s
+				}(),
+			},
+			want: []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "off"}}}},
+		},
+		{
+			name: "previews off in another project sharing the repo forces it off",
+			projects: []kube.KusoProject{
+				proj("a", repoURL, 7, nil),
+				withPreviews(proj("b", repoURL, 7, nil), nil),
+			},
+			services: []kube.KusoService{svc("a", "web", nil, nil), svc("b", "web", nil, nil)},
+			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "off"}}}},
+		},
+		{
+			name: "opted-out service without previews does not block automerge",
+			projects: []kube.KusoProject{
+				proj("a", repoURL, 7, nil),
+				withPreviews(proj("b", repoURL, 7, &kube.KusoDependencyUpdates{Enabled: boolp(false)}), nil),
+			},
+			services: []kube.KusoService{svc("a", "web", nil, nil), svc("b", "web", nil, nil)},
+			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor"}}}},
+		},
+		{
+			name: "triggers missing the default branch force automerge off",
+			projects: []kube.KusoProject{withPreviews(proj("p", repoURL, 7, nil), &kube.KusoPreviewsSpec{
+				Enabled: true, Triggers: []kube.KusoPreviewTrigger{{Branch: "develop"}},
+			})},
+			services: []kube.KusoService{svc("p", "web", nil, nil)},
+			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "off"}}}},
+		},
+		{
+			name: "triggers covering the service default branch keep automerge",
+			projects: []kube.KusoProject{withPreviews(proj("p", repoURL, 7, nil), &kube.KusoPreviewsSpec{
+				Enabled: true, Triggers: []kube.KusoPreviewTrigger{{Branch: "develop"}, {Branch: "master"}},
+			})},
+			services: []kube.KusoService{svc("p", "web", &kube.KusoRepoRef{URL: repoURL, DefaultBranch: "master"}, nil)},
+			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor"}}}},
+		},
+		{
+			name: "requireLabel keeps automerge and labels the PRs",
+			projects: []kube.KusoProject{withPreviews(proj("p", repoURL, 7, nil), &kube.KusoPreviewsSpec{
+				Enabled: true, RequireLabel: " preview ",
+			})},
+			services: []kube.KusoService{svc("p", "web", nil, nil)},
+			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor", Labels: []string{"preview"}}}}},
+		},
+		{
+			name:     "env-group clone service needs no preview",
+			projects: []kube.KusoProject{proj("p", repoURL, 7, nil)},
+			services: []kube.KusoService{
+				svc("p", "web", nil, nil),
+				func() kube.KusoService {
+					s := svc("p", "web-staging", nil, nil)
+					s.Labels = map[string]string{kube.LabelEnv: "staging"}
+					s.Spec.Previews = &kube.KusoServicePreviews{Disabled: true}
+					return s
+				}(),
+			},
+			want: []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor"}}}},
+		},
+		{
+			name: "owner and repo case variants are one repo, lowercased",
+			projects: []kube.KusoProject{
+				proj("a", "https://github.com/O/R", 7, &kube.KusoDependencyUpdates{Automerge: "all"}),
+				proj("b", "https://github.com/o/r", 7, &kube.KusoDependencyUpdates{Automerge: "off"}),
+			},
+			services: []kube.KusoService{svc("a", "web", nil, nil), svc("b", "web", nil, nil)},
+			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "off"}}}},
+		},
+		{
+			name:     "resolver fills in an unpinned installation",
+			projects: []kube.KusoProject{proj("p", "https://github.com/O/R", 0, nil)},
+			services: []kube.KusoService{svc("p", "web", nil, nil)},
+			resolve: func(owner, repo string) int64 {
+				if owner == "O" && repo == "R" {
+					return 5
+				}
+				return 0
+			},
+			want: []Run{{InstallationID: 5, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor"}}}},
+		},
+		{
+			name:     "resolver finding nothing drops the repo",
+			projects: []kube.KusoProject{proj("p", repoURL, 0, nil)},
+			services: []kube.KusoService{svc("p", "web", nil, nil)},
+			resolve:  func(owner, repo string) int64 { return 0 },
+			want:     nil,
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := Plan(tc.projects, tc.services)
+			got := Plan(tc.projects, tc.services, tc.resolve)
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("Plan =\n %+v\nwant\n %+v", got, tc.want)
 			}

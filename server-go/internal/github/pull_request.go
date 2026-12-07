@@ -207,6 +207,21 @@ func (g *githubForge) PostComment(ctx context.Context, body string) error {
 	return g.c.PostPRComment(ctx, g.installationID, g.repo, g.number, body)
 }
 
+// PreviewTrigger reports whether a PR into baseRef passes spec's trigger
+// gate, and the base env the matched trigger names. No triggers = every
+// base branch passes.
+func PreviewTrigger(spec *kube.KusoPreviewsSpec, baseRef string) (baseEnv string, ok bool) {
+	if spec == nil || len(spec.Triggers) == 0 {
+		return "", true
+	}
+	for _, t := range spec.Triggers {
+		if t.Branch == baseRef {
+			return t.BaseEnv, true
+		}
+	}
+	return "", false
+}
+
 // previewGateReason says why pr gets no preview from proj's previews
 // settings (skipDrafts, requireLabel); "" = it passes.
 func previewGateReason(spec *kube.KusoPreviewsSpec, pr *PullRequestEvent) string {

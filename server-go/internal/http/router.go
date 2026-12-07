@@ -760,6 +760,12 @@ func mountAuthenticatedRoutes(
 			if d.Github != nil && d.Github.Client != nil {
 				depsH.PRs = d.Github.Client
 			}
+			if d.Github != nil && d.Github.Cache != nil {
+				cache := d.Github.Cache
+				depsH.Installation = func(ctx context.Context, owner, repo string) (int64, error) {
+					return github.ResolveInstallationForRepo(ctx, cache, owner, repo)
+				}
+			}
 			depsH.Mount(r)
 		}
 		if d.Kube != nil {
