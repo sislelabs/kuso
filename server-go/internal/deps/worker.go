@@ -5,9 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"maps"
 	"os"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -88,9 +86,12 @@ type Worker struct {
 	retryAt map[int64]time.Time
 	// repoQueued holds TriggerRepo calls and run requests that found their
 	// installation busy, keyed to when they were queued; tick runs them
-	// once it's free. Leader-local: a new leader
-	// leaves them to the daily run.
+	// once it's free. Mirrored to the Kuso CR for the next leader.
 	repoQueued map[string]time.Time
+	// queueLoaded: the persisted queue (annotationQueued) was merged in;
+	// savedQueue is what was last written there.
+	queueLoaded bool
+	savedQueue  string
 }
 
 func (w *Worker) now() time.Time {
@@ -150,6 +151,8 @@ func (w *Worker) tick(ctx context.Context) {
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.loadQueueLocked(ctx)
+	defer w.saveQueueLocked(ctx)
 	jobs, err := w.jobStates(ctx)
 	if err != nil {
 		w.log().Warn("deps: list jobs", "err", err)
@@ -166,9 +169,7 @@ func (w *Worker) tick(ctx context.Context) {
 	}
 	// Oldest first: green checks keep re-queueing repos, and map order
 	// would let them starve an earlier request.
-	queued := slices.Collect(maps.Keys(w.repoQueued))
-	slices.SortFunc(queued, func(a, b string) int { return w.repoQueued[a].Compare(w.repoQueued[b]) })
-	for _, key := range queued {
+	for _, key := range w.queuedOldestFirst() {
 		w.triggerRepoLocked(ctx, key, jobs)
 	}
 	due := time.Date(now.Year(), now.Month(), now.Day(), s.Hour, 0, 0, 0, time.UTC)
@@ -206,6 +207,8 @@ func (w *Worker) RunNow(ctx context.Context, project, service string) (int, erro
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.loadQueueLocked(ctx)
+	defer w.saveQueueLocked(ctx)
 	jobs, err := w.jobStates(ctx)
 	if err != nil {
 		return 0, err
@@ -246,6 +249,8 @@ func (w *Worker) TriggerRepo(ctx context.Context, owner, repo string) {
 	if last, ok := w.repoTriggered[key]; ok && w.now().Sub(last) < repoDebounce {
 		return
 	}
+	w.loadQueueLocked(ctx)
+	defer w.saveQueueLocked(ctx)
 	jobs, err := w.jobStates(ctx)
 	if err != nil {
 		w.log().Warn("deps: list jobs", "err", err)
@@ -291,17 +296,6 @@ func (w *Worker) triggerRepoLocked(ctx context.Context, key string, jobs map[int
 		w.repoTriggered = map[string]time.Time{}
 	}
 	w.repoTriggered[key] = now
-}
-
-// queueRepo queues key, keeping its place if it is already queued.
-func (w *Worker) queueRepo(key string) {
-	if _, ok := w.repoQueued[key]; ok {
-		return
-	}
-	if w.repoQueued == nil {
-		w.repoQueued = map[string]time.Time{}
-	}
-	w.repoQueued[key] = w.now()
 }
 
 // planScoped is plan(project) narrowed to the repo service builds from.

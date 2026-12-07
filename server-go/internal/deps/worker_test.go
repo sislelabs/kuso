@@ -647,3 +647,41 @@ func TestTriggerRepo_QueueRunsOldestFirst(t *testing.T) {
 		t.Fatalf("mints = %v, want the earlier ra2 first", tw.mints)
 	}
 }
+
+// A queued repo survives a leader change: the next tenure's Worker loads
+// it from the Kuso CR and runs it, oldest first.
+func TestRepoQueue_SurvivesLeaderChange(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	ctx := context.Background()
+	seedKusoCR(t, tw.Kube, nil)
+	tw.tick(ctx)
+	tw.TriggerRepo(ctx, "o", "ra2")
+	tw.now = tw.now.Add(time.Minute)
+	tw.TriggerRepo(ctx, "o", "ra")
+	u, _ := tw.Kube.Dynamic.Resource(kube.GVRKuso).Namespace(testNS).Get(ctx, "kuso", metav1.GetOptions{})
+	if v := u.GetAnnotations()[annotationQueued]; v != "o/ra2,o/ra" {
+		t.Fatalf("persisted queue = %q, want o/ra2,o/ra", v)
+	}
+
+	next := &Worker{
+		Kube: tw.Kube, Namespace: testNS, Image: "renovate:test", Author: DefaultAuthor,
+		Settings: tw.Settings, Mint: tw.Mint, Now: tw.Now, Beat: tw.Beat,
+	}
+	completeAll(t, cs)
+	tw.mints = nil
+	tw.now = tw.now.Add(time.Minute)
+	next.tick(ctx)
+	if len(tw.mints) != 1 || !slices.Equal(tw.mints[0].repos, []string{"ra2"}) {
+		t.Fatalf("new leader minted %v, want the persisted ra2 first", tw.mints)
+	}
+	completeAll(t, cs)
+	tw.now = tw.now.Add(time.Minute)
+	next.tick(ctx)
+	if len(tw.mints) != 2 || !slices.Equal(tw.mints[1].repos, []string{"ra"}) {
+		t.Fatalf("new leader minted %v, want ra next", tw.mints)
+	}
+	u, _ = tw.Kube.Dynamic.Resource(kube.GVRKuso).Namespace(testNS).Get(ctx, "kuso", metav1.GetOptions{})
+	if v, ok := u.GetAnnotations()[annotationQueued]; ok {
+		t.Fatalf("queue %q still persisted after it drained", v)
+	}
+}
