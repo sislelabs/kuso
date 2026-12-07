@@ -21,11 +21,12 @@ type CreateProjectRequest struct {
 // pointer = "set to zero". The server handles the omitempty
 // semantics on its side via reflection in the patch decoder.
 type UpdateProjectRequest struct {
-	Description *string                `json:"description,omitempty"`
-	BaseDomain  *string                `json:"baseDomain,omitempty"`
-	DefaultRepo *RepoRef               `json:"defaultRepo,omitempty"`
-	GitHub      *GitHubInstallationRef `json:"github,omitempty"`
-	Previews    *PreviewsPatch         `json:"previews,omitempty"`
+	Description       *string                 `json:"description,omitempty"`
+	BaseDomain        *string                 `json:"baseDomain,omitempty"`
+	DefaultRepo       *RepoRef                `json:"defaultRepo,omitempty"`
+	GitHub            *GitHubInstallationRef  `json:"github,omitempty"`
+	Previews          *PreviewsPatch          `json:"previews,omitempty"`
+	DependencyUpdates *DependencyUpdatesPatch `json:"dependencyUpdates,omitempty"`
 	// AlwaysOn=true overrides every per-service sleep config so all
 	// services in this project run with scale-to-zero disabled.
 	AlwaysOn *bool `json:"alwaysOn,omitempty"`
@@ -150,6 +151,16 @@ type PreviewsPatch struct {
 	// for this many days (a notification goes out a day before); 0 keeps
 	// them. Unset on a project means 7.
 	ReclaimAfterDays *int `json:"reclaimAfterDays,omitempty"`
+}
+
+// DependencyUpdatesPatch is the update-time shape of dependencyUpdates on a
+// project or service. Clear drops the block first; any other field is then
+// applied on top, so Clear alone inherits everything.
+type DependencyUpdatesPatch struct {
+	Enabled *bool `json:"enabled,omitempty"`
+	// Automerge is minor | all | off; "" unsets it (inherit).
+	Automerge *string `json:"automerge,omitempty"`
+	Clear     bool    `json:"clear,omitempty"`
 }
 
 // Helpers for building pointer literals tersely. Go 1.21+ has

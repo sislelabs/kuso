@@ -53,6 +53,8 @@ type UpdateProjectRequest struct {
 	DefaultRepo *CreateProjectRepoSpec     `json:"defaultRepo,omitempty"`
 	GitHub      *CreateProjectGithubSpec   `json:"github,omitempty"`
 	Previews    *UpdateProjectPreviewsSpec `json:"previews,omitempty"`
+	// DependencyUpdates sets the project default for dependency bump PRs.
+	DependencyUpdates *DependencyUpdatesPatch `json:"dependencyUpdates,omitempty"`
 	// AlwaysOn overrides per-service sleep config — when true, every
 	// service in the project runs without scale-to-zero regardless of
 	// its own spec.sleep block. Useful for projects where any cold-

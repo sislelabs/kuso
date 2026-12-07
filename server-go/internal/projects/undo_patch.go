@@ -89,6 +89,13 @@ func inversePatch(req PatchServiceRequest, cur kube.KusoServiceSpec) (PatchServi
 			out.Previews.Disabled = cur.Previews.Disabled
 		}
 	}
+	if req.DependencyUpdates != nil {
+		out.DependencyUpdates = &DependencyUpdatesPatch{Clear: true}
+		if d := cur.DependencyUpdates; d != nil {
+			out.DependencyUpdates.Enabled = d.Enabled
+			out.DependencyUpdates.Automerge = new(d.Automerge)
+		}
+	}
 	if req.Static != nil {
 		out.Static = &ServiceStaticSpec{}
 		if s := cur.Static; s != nil {

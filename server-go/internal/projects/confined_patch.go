@@ -16,7 +16,7 @@ var confinedPatchFields = map[string]bool{
 	"Image": true, "Command": true, "Release": true, "PublicEnv": true, "Files": true, "BuildArgs": true, "Dockerfile": true, "WatchPaths": true,
 
 	"Domains": false, "Internal": false, "Runtime": false, "PrivateEgress": false, "PlatformAPIEgress": false, "Stopped": false,
-	"Placement": false, "Volumes": false, "Repo": false, "Previews": false, "Static": false, "Buildpacks": false,
+	"Placement": false, "Volumes": false, "Repo": false, "Previews": false, "DependencyUpdates": false, "Static": false, "Buildpacks": false,
 	"SnapshotBeforeDeploy": false, "StrictBuildSecrets": false, "SecurityContext": false,
 }
 

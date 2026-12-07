@@ -96,6 +96,8 @@ var (
 	projectUpdateBranchEnvsMax  int
 	projectUpdateReclaimDays    int
 	projectUpdateAlwaysOn       string // "on" | "off" | "" (leave alone)
+	projectUpdateDeps           string // "on" | "off" | "" (leave alone)
+	projectUpdateDepsAutomerge  string // "minor" | "all" | "off" | "" (leave alone)
 	projectUpdateIncidentMon    string // "on" | "off" | "" (leave alone)
 	projectUpdateRepoPath       string
 	projectUpdateRepoClear      bool
@@ -210,6 +212,11 @@ installation use --github-installation-clear (sets installationId to 0).`,
 				pv.ReclaimAfterDays = kusoApi.IntPtr(projectUpdateReclaimDays)
 			}
 			req.Previews = pv
+		}
+		if dp, err := dependencyUpdatesFlags(cmd.Flags().Changed, projectUpdateDeps, projectUpdateDepsAutomerge); err != nil {
+			return err
+		} else if dp != nil {
+			req.DependencyUpdates = dp
 		}
 		if cmd.Flags().Changed("always-on") {
 			switch projectUpdateAlwaysOn {
@@ -2300,6 +2307,8 @@ func init() {
 	projectUpdateCmd.Flags().IntVar(&projectUpdateReclaimDays, "previews-reclaim-days", 0, "remove previews and branch environments after this many days without a push, with a notice a day before (default 7, 0 = keep them)")
 	projectUpdateCmd.Flags().StringVar(&projectUpdatePreviewsDomain, "previews-domain", "", "base domain for preview hosts, e.g. example.com (previews become <svc>-pr-N.<domain>); needs wildcard DNS for *.<domain>")
 	projectUpdateCmd.Flags().StringVar(&projectUpdateAlwaysOn, "always-on", "", "force every service to never scale to zero (on|off)")
+	projectUpdateCmd.Flags().StringVar(&projectUpdateDeps, "deps", "", "automated dependency bump PRs for the project's services (on|off)")
+	projectUpdateCmd.Flags().StringVar(&projectUpdateDepsAutomerge, "deps-automerge", "", "which dependency bumps merge themselves once checks pass (minor|all|off)")
 	projectUpdateCmd.Flags().StringVar(&projectUpdateIncidentMon, "incident-monitoring", "", "let the incident-response agent watch this project (on|off)")
 	projectUpdateCmd.Flags().StringVar(&projectUpdateRepoPath, "repo-path", "", "default monorepo subpath new services build from, e.g. apps/api")
 	projectUpdateCmd.Flags().BoolVar(&projectUpdateRepoClear, "repo-clear", false, "remove the project's default repo")

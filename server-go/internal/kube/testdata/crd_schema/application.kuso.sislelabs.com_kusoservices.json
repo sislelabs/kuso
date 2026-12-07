@@ -35,6 +35,22 @@
             },
             "type": "array"
           },
+          "dependencyUpdates": {
+            "properties": {
+              "automerge": {
+                "enum": [
+                  "minor",
+                  "all",
+                  "off"
+                ],
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
           "displayName": {
             "description": "Free-form label shown in the UI (canvas chip,\noverlay header). Decoupled from the CR name + URL\nslug so renaming the visual label is fast and\ndoesn't recreate kube resources. Validation:\nletters / digits / spaces / hyphens, max 60 chars.\nEmpty = UI falls back to the slug.\n",
             "type": "string"

@@ -81,7 +81,7 @@ var serviceConfigFields = map[string]bool{
 	"SubscribedAddons": true, "TCPLiveness": true, "Volumes": true,
 
 	// Who and where it is, not how its pods run.
-	"Project": false, "DisplayName": false, "FromService": false, "Previews": false, "Stopped": false, "Sleep": false, "Uptime": false, "Verify": false,
+	"Project": false, "DisplayName": false, "FromService": false, "Previews": false, "DependencyUpdates": false, "Stopped": false, "Sleep": false, "Uptime": false, "Verify": false,
 	// The ingress in front.
 	"Domains": false, "Internal": false, "RequestLimits": false,
 	// The build and deploy before.

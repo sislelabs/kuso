@@ -387,6 +387,9 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 			return nil, err
 		}
 	}
+	if err := validateDependencyUpdates(req.DependencyUpdates); err != nil {
+		return nil, err
+	}
 	requestLimitsChanged := false
 	existing, err := s.Get(ctx, name)
 	if err != nil {
@@ -525,6 +528,9 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 				}
 				cur.Spec.Previews.ReclaimAfterDays = days
 			}
+		}
+		if req.DependencyUpdates != nil {
+			cur.Spec.DependencyUpdates = applyDependencyUpdates(cur.Spec.DependencyUpdates, req.DependencyUpdates)
 		}
 		if req.AlwaysOn != nil {
 			cur.Spec.AlwaysOn = *req.AlwaysOn

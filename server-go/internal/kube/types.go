@@ -49,6 +49,9 @@ type KusoProjectSpec struct {
 	DefaultRepo *KusoRepoRef           `json:"defaultRepo,omitempty"`
 	GitHub      *KusoProjectGithubSpec `json:"github,omitempty"`
 	Previews    *KusoPreviewsSpec      `json:"previews,omitempty"`
+	// DependencyUpdates is the project default for automated dependency
+	// bump PRs; a service's own block overrides it field by field.
+	DependencyUpdates *KusoDependencyUpdates `json:"dependencyUpdates,omitempty"`
 	// Namespace is the execution namespace for this project's child
 	// resources (KusoService, KusoEnvironment, KusoAddon, KusoBuild,
 	// and the per-service Secrets). The KusoProject CR itself always
@@ -513,6 +516,9 @@ type KusoServiceSpec struct {
 	// internal-only services that don't make sense as throwaway URLs.
 	// Nil = inherit project setting.
 	Previews *KusoServicePreviews `json:"previews,omitempty"`
+	// DependencyUpdates overrides the project's dependency-bump settings
+	// for this service. Nil = inherit.
+	DependencyUpdates *KusoDependencyUpdates `json:"dependencyUpdates,omitempty"`
 	// Release configures a release hook that runs as a Job BEFORE
 	// the new image is promoted onto the env's deployment. Heroku-
 	// style: typically `./bin/migrate` or `npx prisma migrate deploy`.
@@ -576,6 +582,13 @@ type KusoReleaseSpec struct {
 // defaults. We don't model "Enabled" here because the source of truth
 // for ON is the project-level toggle — services can only OFF themselves
 // out of it.
+type KusoDependencyUpdates struct {
+	// Enabled nil = inherit (project level: on).
+	Enabled *bool `json:"enabled,omitempty"`
+	// Automerge is minor | all | off; "" = inherit.
+	Automerge string `json:"automerge,omitempty"`
+}
+
 type KusoServicePreviews struct {
 	Disabled bool `json:"disabled,omitempty"`
 	// ReviewURL marks this service as a reviewer surface. When true,

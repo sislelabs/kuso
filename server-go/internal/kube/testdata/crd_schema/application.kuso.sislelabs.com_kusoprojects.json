@@ -57,6 +57,22 @@
             },
             "type": "object"
           },
+          "dependencyUpdates": {
+            "properties": {
+              "automerge": {
+                "enum": [
+                  "minor",
+                  "all",
+                  "off"
+                ],
+                "type": "string"
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "type": "object"
+          },
           "description": {
             "type": "string"
           },

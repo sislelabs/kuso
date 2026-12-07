@@ -48,7 +48,7 @@ func TestUndoRestoresTheSpecBeforeTheChange(t *testing.T) {
 		"sleep":     {Sleep: &PatchSleepRequest{Enabled: &b, WakeOn: &PatchWakeOnRequest{ExcludePaths: []string{"/x"}}}},
 		"resources": {Resources: &res}, "static": {Static: &ServiceStaticSpec{OutputDir: "dist"}},
 		"repo":     {Repo: &PatchRepoRequest{URL: "https://github.com/o/r", Branch: "dev", Path: "apps/x"}},
-		"previews": {Previews: &PatchPreviewsRequest{Disabled: true}}, "image": {Image: &ServiceImageSpec{Repository: "ghcr.io/a/b", Tag: "v2"}},
+		"previews": {Previews: &PatchPreviewsRequest{Disabled: true}}, "deps": {DependencyUpdates: &DependencyUpdatesPatch{Enabled: &b, Automerge: new("all")}}, "image": {Image: &ServiceImageSpec{Repository: "ghcr.io/a/b", Tag: "v2"}},
 		"dockerfile": {Dockerfile: new("Dockerfile.prod")}, "watch": {WatchPaths: &lst}, "command": {Command: &lst},
 		"release": {Release: &PatchReleaseRequest{Command: lst}}, "flags": {SnapshotBeforeDeploy: &b, WaitForCI: &b, StrictBuildSecrets: &b, AutoDeployPaused: &b, TCPLiveness: &b},
 		"limits": {RequestLimits: &PatchRequestLimits{RatePerSecond: &n}, Uptime: &UpdateUptimeSpec{Disabled: &b}},
