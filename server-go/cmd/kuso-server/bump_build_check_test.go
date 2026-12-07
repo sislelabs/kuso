@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"log/slog"
 	"strings"
 	"testing"
@@ -48,6 +49,25 @@ func TestBumpBuildChecks_RedEmitsFailing(t *testing.T) {
 	case got := <-tr.calls:
 		t.Fatalf("red build check triggered %q", got)
 	case <-time.After(100 * time.Millisecond):
+	}
+}
+
+// The poller and the deps worker can be led by different replicas; a green
+// check there queues the run on the Kuso CR for the worker's leader.
+func TestBumpBuildChecks_GreenWithoutLocalWorkerQueuesRun(t *testing.T) {
+	got := make(chan string, 1)
+	r := &bumpBuildChecks{logger: slog.New(slog.DiscardHandler), requestRun: func(_ context.Context, project, service string) error {
+		got <- project + "/" + service
+		return nil
+	}}
+	r.react(buildCheckResult("success"))
+	select {
+	case v := <-got:
+		if v != "p/web" {
+			t.Fatalf("queued %q", v)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("no run queued")
 	}
 }
 
