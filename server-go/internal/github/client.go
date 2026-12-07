@@ -181,6 +181,9 @@ func (c *Client) MintDepsToken(ctx context.Context, installationID int64, repos 
 			PullRequests: gogithub.String("write"),
 			Statuses:     gogithub.String("read"),
 			Checks:       gogithub.String("read"),
+			// Renovate's repo query always reads the bot's issues; without
+			// this every private repo fails with platform-unknown-error.
+			Issues: gogithub.String("read"),
 		},
 	})
 	if err != nil {

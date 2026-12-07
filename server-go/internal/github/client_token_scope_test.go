@@ -113,7 +113,7 @@ func TestMintDepsToken_Scope(t *testing.T) {
 		t.Fatalf("repositories = %v", gotBody["repositories"])
 	}
 	perms, _ := gotBody["permissions"].(map[string]any)
-	want := map[string]any{"contents": "write", "pull_requests": "write", "statuses": "read", "checks": "read"}
+	want := map[string]any{"contents": "write", "pull_requests": "write", "statuses": "read", "checks": "read", "issues": "read"}
 	if len(perms) != len(want) {
 		t.Fatalf("permissions = %v, want %v", perms, want)
 	}

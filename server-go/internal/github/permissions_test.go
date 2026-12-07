@@ -20,7 +20,7 @@ func TestInstallationPermissionGaps(t *testing.T) {
 			{"id": 2, "account": {"login": "half-org"},
 			 "permissions": {"statuses": "read", "checks": "write"}},
 			{"id": 3, "account": {"login": "good-org"},
-			 "permissions": {"statuses": "write", "checks": "read"}}
+			 "permissions": {"statuses": "write", "checks": "read", "issues": "read"}}
 		]`))
 	}))
 	defer srv.Close()
@@ -30,8 +30,8 @@ func TestInstallationPermissionGaps(t *testing.T) {
 		t.Fatalf("InstallationPermissionGaps: %v", err)
 	}
 	want := []PermissionGap{
-		{InstallationID: 1, Account: "old-org", Missing: []string{"checks:read", "statuses:write"}},
-		{InstallationID: 2, Account: "half-org", Missing: []string{"statuses:write"}},
+		{InstallationID: 1, Account: "old-org", Missing: []string{"checks:read", "issues:read", "statuses:write"}},
+		{InstallationID: 2, Account: "half-org", Missing: []string{"issues:read", "statuses:write"}},
 	}
 	if !reflect.DeepEqual(gaps, want) {
 		t.Fatalf("gaps = %+v\nwant %+v", gaps, want)
