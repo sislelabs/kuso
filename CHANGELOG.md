@@ -19,6 +19,19 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.56.0] — 2026-12-07
+
+### Other
+- Run each installation's repos in chunked Renovate Jobs with more memory ([1f0ff7b](https://github.com/sislelabs/kuso/commit/1f0ff7ba03eeed8eb54d2aadb4c129f84a9f1cef))
+- Queue the Renovate run on the Kuso CR when another replica leads deps ([86d3bf0](https://github.com/sislelabs/kuso/commit/86d3bf0251982d9e6a3f12a36341e433254a76dd))
+- Guard production deploys of merged dependency bumps ([bbd82a1](https://github.com/sislelabs/kuso/commit/bbd82a19df217e21fc00dc8f0cd65e0f1d3a380f))
+- Look up a commit's merged bump PR and open its revert on GitHub ([ed0138f](https://github.com/sislelabs/kuso/commit/ed0138f173b94ab9a49ca6f6952bfd3a9b04344e))
+- Cap bump automerge at minor instead of off for unpreviewed repos ([84582de](https://github.com/sislelabs/kuso/commit/84582de5bc33b7cf4da062faaebb80785efb6d11))
+- Build-check bump PRs for services that get no preview ([20be118](https://github.com/sislelabs/kuso/commit/20be118e5fe92f2d22de8426f8a51bbe336fea49))
+
+### ✨ Features
+- Add the bump build checks design ([ca5b1f7](https://github.com/sislelabs/kuso/commit/ca5b1f71b2ccff90df26f8599e32686a92100f8b))
+
 ## [0.55.1] — 2026-12-07
 
 ### Other
@@ -2527,11 +2540,6 @@ messages on every release. The format is loosely based on
 
 ### 🐛 Bug Fixes
 - Fix the overlay render loop and tidy live-build and backup rows ([e0949e8](https://github.com/sislelabs/kuso/commit/e0949e8c754643fcacf95c01f106764e814596ad))
-
-## [0.27.4] — 2026-09-29
-
-### Other
-- Simplify the Variables tab into one list ([fde8787](https://github.com/sislelabs/kuso/commit/fde8787b1a8f4dee7b5b7f1d905ea9bfce087f67))
 
 
 ---
