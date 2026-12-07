@@ -27,8 +27,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/failures"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/verdict"
 )
 
 const (
@@ -39,6 +41,9 @@ const (
 	// post, so later transitions update the same GitHub status row even
 	// if the service's envs change mid-build.
 	annCommitStatusContext = "kuso.sislelabs.com/commit-status-context"
+	// annDeployCheckPending marks a bump build whose pending deploy check
+	// was posted ("posted") or found already decided ("decided").
+	annDeployCheckPending = "kuso.sislelabs.com/deploy-check-pending"
 
 	// CommitStatusContextPrefix prefixes every context kuso posts. The CI
 	// gate ignores statuses under it so kuso never waits on itself.
@@ -74,6 +79,11 @@ type CommitStatus struct {
 // retried with backoff; they never affect the build.
 type CommitStatusReporter interface {
 	PostCommitStatus(ctx context.Context, s CommitStatus) error
+}
+
+// DeployVerdictReader reads deploy check verdicts (*db.DB).
+type DeployVerdictReader interface {
+	DeployVerdictsByBuild(ctx context.Context, project, service string, builds []string) (map[string][]db.DeployVerdict, error)
 }
 
 type statusRetryState struct {
@@ -302,6 +312,63 @@ func (p *Poller) syncCommitStatuses(ctx context.Context, ns string, builds []kub
 				Patch(sctx, build.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); perr != nil {
 				// The in-memory statusPosted entry still dedupes until restart.
 				p.logger().Warn("stamp commit-status annotation", "build", build.Name, "err", perr)
+			}
+		})
+	}
+	p.syncDeployCheckPending(ctx, ns, builds)
+}
+
+// syncDeployCheckPending posts a pending deploy check for a deployed bump
+// build whose verdict isn't in yet. The build's own status turns green at
+// promotion, before the preview has served long enough to be judged;
+// without this, automerge could read every status as green in that gap.
+// The verdict reporter overwrites it when the check decides.
+func (p *Poller) syncDeployCheckPending(ctx context.Context, ns string, builds []kube.KusoBuild) {
+	if p.DeployVerdicts == nil {
+		return
+	}
+	now := time.Now()
+	for i := range builds {
+		b := &builds[i]
+		a := b.Annotations
+		if buildPhase(b) != "succeeded" || b.Spec.DryRun || a[annNotDeployed] == "true" ||
+			!kube.IsBumpBranch(b.Spec.Branch) || a[annDeployCheckPending] != "" ||
+			finishedBefore(b, now.Add(-commitStatusBackfillWindow)) {
+			continue
+		}
+		build := copyBuild(b)
+		p.goDetached(ctx, "deploy-check/"+ns+"/"+b.Name, func(ctx context.Context) {
+			sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+			defer cancel()
+			short := strings.TrimPrefix(build.Spec.Service, build.Spec.Project+"-")
+			verdicts, err := p.DeployVerdicts.DeployVerdictsByBuild(sctx, build.Spec.Project, short, []string{build.Name})
+			if err != nil {
+				p.logger().Warn("deploy check pending: read verdicts", "build", build.Name, "err", err)
+				return
+			}
+			mark := "posted"
+			for _, v := range verdicts[build.Name] {
+				if v.State != verdict.StateWatching {
+					mark = "decided"
+				}
+			}
+			if mark == "posted" {
+				facts, err := p.Svc.BuildFacts(sctx, ns, build.Name)
+				if err != nil || !facts.HasTarget {
+					return
+				}
+				st := facts.Target
+				st.State, st.Description = "pending", "Waiting for the deploy check"
+				st.TargetPath = buildEventURL(build.Spec.Project, short) + "?tab=deployments"
+				if err := p.CommitStatuses.PostCommitStatus(sctx, st); err != nil {
+					p.logger().Warn("deploy check pending: post", "build", build.Name, "err", err)
+					return
+				}
+			}
+			patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}}}`, annDeployCheckPending, mark)
+			if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
+				Patch(sctx, build.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+				p.logger().Warn("stamp deploy-check-pending annotation", "build", build.Name, "err", err)
 			}
 		})
 	}

@@ -275,6 +275,9 @@ func TestWatcherFailedCheckGoesBackAtOnce(t *testing.T) {
 	if len(r.acts.marked) != 1 || r.acts.marked[0] != "b2" {
 		t.Errorf("build not marked release-failed: %v", r.acts.marked)
 	}
+	if len(*r.reports) != 1 || (*r.reports)[0].State != StateRegressed {
+		t.Errorf("an at-once failure reported %+v, want only the regressed verdict", *r.reports)
+	}
 }
 
 func TestWatcherPreviewReportsWithoutNotifying(t *testing.T) {
@@ -291,7 +294,28 @@ func TestWatcherPreviewReportsWithoutNotifying(t *testing.T) {
 	r.cluster.restarts = 1
 	r.now = r.now.Add(3 * time.Minute)
 	r.tick(e)
-	if len(*r.sent) != 0 || len(*r.reports) != 1 || len(r.acts.reverts) != 0 {
+	if len(*r.sent) != 0 || len(*r.reports) != 2 || len(r.acts.reverts) != 0 {
 		t.Fatalf("preview: events=%d reports=%d reverts=%d", len(*r.sent), len(*r.reports), len(r.acts.reverts))
+	}
+	if (*r.reports)[0].State != StateWatching || (*r.reports)[1].State != StateRegressed {
+		t.Errorf("reports %s then %s, want watching then regressed", (*r.reports)[0].State, (*r.reports)[1].State)
+	}
+}
+
+func TestWatcherStart_ReportsWatching(t *testing.T) {
+	r := newRig(t)
+	r.tick(env("b1", "reg/web:1", r.now.Add(-time.Hour)))
+	r.now = r.now.Add(time.Hour)
+	r.tick(env("b2", "reg/web:2", r.now))
+	if len(*r.reports) != 1 || (*r.reports)[0].State != StateWatching || (*r.reports)[0].Build != "b2" {
+		t.Fatalf("reports %+v, want one watching report for b2", *r.reports)
+	}
+}
+
+func TestEnvOf_HeadRef(t *testing.T) {
+	e := &kube.KusoEnvironment{Spec: kube.KusoEnvironmentSpec{Project: "shop", Service: "shop-web", Image: &kube.KusoImage{},
+		PullRequest: &kube.KusoPullRequest{Number: 7, HeadRef: "renovate/next-15.x"}}}
+	if got := EnvOf(e, nil, time.Time{}, 1); got.HeadRef != "renovate/next-15.x" || got.PRNumber != 7 {
+		t.Fatalf("EnvOf = %+v", got)
 	}
 }
