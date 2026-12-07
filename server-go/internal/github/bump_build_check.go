@@ -73,6 +73,9 @@ func (d *Dispatcher) runBumpBuildChecks(ctx context.Context, proj *kube.KusoProj
 			TriggeredByUser:     pr.Author,
 			CommitMessage:       firstLine(pr.Title),
 			CommitStatusContext: statusCtx,
+			// Renovate labels a PR after opening it, so an opened event
+			// can miss this; its rebases carry the label.
+			BumpMajor: majorBump(pr.Labels, pr.Title, pr.HeadRef),
 		})
 		switch {
 		case errors.Is(err, builds.ErrConflict):

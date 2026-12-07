@@ -140,3 +140,24 @@ func TestBumpBuildCheck_Skipped(t *testing.T) {
 		})
 	}
 }
+
+func TestBumpBuildCheck_MarksMajorBumps(t *testing.T) {
+	t.Parallel()
+	d := newDispatcher(t,
+		seedProj("mono", "https://github.com/example/mono", "main", false, 0),
+		seedSvc("mono", "web"),
+	)
+	pr := bumpPR(&fakeForge{})
+	pr.Action = PRActionSynchronize
+	pr.Labels = []string{"dependencies", "major"}
+	if err := d.handlePullRequest(context.Background(), pr); err != nil {
+		t.Fatal(err)
+	}
+	bs, err := d.Builds.List(context.Background(), "mono", "web")
+	if err != nil || len(bs) != 1 {
+		t.Fatalf("builds = %d, err %v", len(bs), err)
+	}
+	if bs[0].Annotations["kuso.sislelabs.com/bump-major"] != "true" {
+		t.Fatalf("annotations = %v, want the major mark", bs[0].Annotations)
+	}
+}
