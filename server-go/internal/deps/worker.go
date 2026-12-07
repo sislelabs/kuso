@@ -32,6 +32,11 @@ const (
 
 var ErrDisabled = errors.New("dependency updates are turned off")
 
+// ErrCannotPostStatuses means an installation can't post commit statuses,
+// so kuso's deploy check would never reach its PRs and Renovate would
+// merge on CI alone. Such installations don't run.
+var ErrCannotPostStatuses = errors.New("GitHub App installation lacks statuses:write")
+
 // ImageFromEnv is the Renovate image: KUSO_DEPS_IMAGE or the pinned one.
 func ImageFromEnv() string {
 	if v := os.Getenv("KUSO_DEPS_IMAGE"); v != "" {
@@ -56,8 +61,11 @@ type Worker struct {
 	// Installation resolves the installation of a repo whose services pin
 	// none; nil = those services are left out.
 	Installation InstallationResolver
-	Now          func() time.Time
-	Logger       *slog.Logger
+	// StatusesWritable gates each launch on the installation being able to
+	// post the deploy check; nil = no gate.
+	StatusesWritable func(ctx context.Context, inst int64) (bool, error)
+	Now              func() time.Time
+	Logger           *slog.Logger
 	// Beat stamps liveness; nil = the LoopDeps heartbeat.
 	Beat func()
 
@@ -419,6 +427,15 @@ func jobStartedAt(j *batchv1.Job) time.Time {
 // launch mints the token, stores it in a Secret, creates the Job, then
 // hands the Secret to the Job so garbage collection removes both.
 func (w *Worker) launch(ctx context.Context, r Run, kind string) error {
+	if w.StatusesWritable != nil {
+		ok, err := w.StatusesWritable(ctx, r.InstallationID)
+		if err != nil {
+			return fmt.Errorf("check statuses permission: %w", err)
+		}
+		if !ok {
+			return fmt.Errorf("%w: installation %d (grant it in the App settings, then accept on the account)", ErrCannotPostStatuses, r.InstallationID)
+		}
+	}
 	author := w.Author
 	if author == "" {
 		author = DefaultAuthor
