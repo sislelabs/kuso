@@ -204,6 +204,7 @@ func apiv1UpdateToDomain(in apiv1.UpdateProjectRequest) projects.UpdateProjectRe
 		AlwaysOn:           in.AlwaysOn,
 		IncidentMonitoring: in.IncidentMonitoring,
 		ClearDefaultRepo:   in.ClearDefaultRepo,
+		DependencyUpdates:  in.DependencyUpdates,
 	}
 	if in.DefaultRepo != nil {
 		out.DefaultRepo = &projects.CreateProjectRepoSpec{

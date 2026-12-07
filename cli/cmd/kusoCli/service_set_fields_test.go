@@ -74,6 +74,8 @@ func TestApplyServiceSetFields(t *testing.T) {
 		{"snapshot off", []string{"--snapshot-before-deploy=off"}, `{"snapshotBeforeDeploy":false}`},
 		{"previews off", []string{"--previews=off"}, `{"previews":{"disabled":true}}`},
 		{"previews on", []string{"--previews=on"}, `{"previews":{"disabled":false}}`},
+		{"deps off", []string{"--deps=off"}, `{"dependencyUpdates":{"enabled":false}}`},
+		{"deps automerge", []string{"--deps=on", "--deps-automerge", "minor"}, `{"dependencyUpdates":{"enabled":true,"automerge":"minor"}}`},
 		{"build args", []string{"--build-arg", "A=1", "--build-arg", "B=x=y"}, `{"buildArgs":{"A":"1","B":"x=y"}}`},
 		{"build args clear", []string{"--build-args-clear"}, `{"buildArgs":{}}`},
 		{"public env", []string{"--public-env", "NEXT_PUBLIC_A", "--public-env", "NEXT_PUBLIC_B"}, `{"publicEnv":["NEXT_PUBLIC_A","NEXT_PUBLIC_B"]}`},
@@ -104,6 +106,7 @@ func TestApplyServiceSetFieldsErrors(t *testing.T) {
 		argv []string
 	}{
 		{"timeout without hook", []string{"--release-timeout", "60"}},
+		{"bad deps-automerge", []string{"--deps-automerge", "major"}},
 		{"bad timeout", []string{"--release-cmd", "x", "--release-timeout", "0"}},
 		{"clear plus cmd", []string{"--release-clear", "--release-cmd", "x"}},
 		{"empty release cmd", []string{"--release-cmd", ""}},

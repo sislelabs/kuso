@@ -33,6 +33,7 @@ func TestProjectUpdate_BranchEnvAndReclaimFlags(t *testing.T) {
 			path + `{"previews":{"branchEnvs":{"pattern":"agent/*","ttl":"48h"}}}`},
 		{[]string{"--branch-envs", ""}, path + `{"previews":{"branchEnvs":{"pattern":""}}}`},
 		{[]string{"--previews-reclaim-days", "0"}, path + `{"previews":{"reclaimAfterDays":0}}`},
+		{[]string{"--deps", "off", "--deps-automerge", "all"}, path + `{"dependencyUpdates":{"enabled":false,"automerge":"all"}}`},
 	} {
 		resetCmdFlags(projectUpdateCmd)
 		bodies = nil

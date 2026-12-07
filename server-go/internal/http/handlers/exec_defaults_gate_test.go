@@ -37,7 +37,7 @@ var execPatchKeys = map[string]bool{
 	"privateEgress": false, "platformApiEgress": false, "stopped": false, "scale": false,
 	"sleep": false, "placement": false, "volumes": false, // volumes: VolumeExecFields
 	"resources": false,
-	"previews":  false, "watchPaths": false, "snapshotBeforeDeploy": false,
+	"previews":  false, "dependencyUpdates": false, "watchPaths": false, "snapshotBeforeDeploy": false,
 	"waitForCI": false, "strictBuildSecrets": false, "autoDeployPaused": false,
 	"requestLimits": false, "uptime": false, "publicEnv": false, "securityContext": false,
 	"healthcheck": false, "tcpLiveness": false, "verify": false,

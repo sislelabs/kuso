@@ -31,16 +31,17 @@ func esc(s string) string { return url.PathEscape(s) }
 // truth for wire shape. A future field add in api/v1/projects.go
 // flows through to both server and CLI automatically.
 type (
-	CreateProjectRequest  = apiv1.CreateProjectRequest
-	UpdateProjectRequest  = apiv1.UpdateProjectRequest
-	RequestLimitsPatch    = apiv1.RequestLimitsPatch
-	RepoRef               = apiv1.RepoRef
-	GitHubInstallationRef = apiv1.GitHubInstallationRef
-	PreviewsSettings      = apiv1.PreviewsSettings
-	PreviewsPatch         = apiv1.PreviewsPatch
-	BranchEnvsSettings    = apiv1.BranchEnvsSettings
-	Preview               = apiv1.Preview
-	PreviewService        = apiv1.PreviewService
+	CreateProjectRequest   = apiv1.CreateProjectRequest
+	UpdateProjectRequest   = apiv1.UpdateProjectRequest
+	RequestLimitsPatch     = apiv1.RequestLimitsPatch
+	RepoRef                = apiv1.RepoRef
+	GitHubInstallationRef  = apiv1.GitHubInstallationRef
+	PreviewsSettings       = apiv1.PreviewsSettings
+	PreviewsPatch          = apiv1.PreviewsPatch
+	DependencyUpdatesPatch = apiv1.DependencyUpdatesPatch
+	BranchEnvsSettings     = apiv1.BranchEnvsSettings
+	Preview                = apiv1.Preview
+	PreviewService         = apiv1.PreviewService
 
 	// Service + addon DTOs land here from apiv1 so the CLI shares
 	// the canonical wire shape with server-go. Fields appearing in
@@ -235,6 +236,8 @@ type PatchServiceRequest struct {
 	// Previews sets the per-service PR-preview opt-out; {"clear":true}
 	// goes back to inheriting the project setting.
 	Previews *PatchServicePreviewsRequest `json:"previews,omitempty"`
+	// DependencyUpdates sets the per-service dependency-bump opt-out.
+	DependencyUpdates *DependencyUpdatesPatch `json:"dependencyUpdates,omitempty"`
 	// Static / Buildpacks replace their block WHOLESALE server-side, so
 	// callers editing one sub-field must resend the others.
 	Static     *ServiceStatic     `json:"static,omitempty"`

@@ -75,6 +75,14 @@ spec:
                     installationId:
                       type: integer
                       format: int64
+                dependencyUpdates:
+                  type: object
+                  properties:
+                    enabled:
+                      type: boolean
+                    automerge:
+                      type: string
+                      enum: [minor, all, off]
                 previews:
                   type: object
                   properties:

@@ -2754,6 +2754,9 @@ type PatchServiceRequest struct {
 	// when the project toggle is on. Send {"disabled": false} or
 	// previews:null to clear the override.
 	Previews *PatchPreviewsRequest `json:"previews,omitempty"`
+	// DependencyUpdates overrides the project's dependency-bump settings
+	// for this service; Clear goes back to inheriting.
+	DependencyUpdates *DependencyUpdatesPatch `json:"dependencyUpdates,omitempty"`
 	// Static replaces the static-runtime build config wholesale. nil
 	// leaves it alone; a non-nil pointer (even to a zero-valued spec)
 	// resets it. Used by the config-as-code apply to keep runtime=static
@@ -3395,6 +3398,9 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 				}
 				svc.Spec.Previews.Disabled = req.Previews.Disabled
 			}
+		}
+		if req.DependencyUpdates != nil {
+			svc.Spec.DependencyUpdates = applyDependencyUpdates(svc.Spec.DependencyUpdates, req.DependencyUpdates)
 		}
 		if req.Static != nil {
 			// Validate before stamping — the build controller interpolates
@@ -4125,6 +4131,9 @@ func normalizeUptimePath(p string) (string, error) {
 // validatePatchRequest checks a patch without reading anything, and
 // normalizes its domains in place. It returns the normalized watch paths.
 func validatePatchRequest(req *PatchServiceRequest) ([]string, error) {
+	if err := validateDependencyUpdates(req.DependencyUpdates); err != nil {
+		return nil, err
+	}
 	if err := kube.ValidateSecurityContext(req.SecurityContext); err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrInvalid, err.Error())
 	}

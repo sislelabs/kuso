@@ -27,6 +27,8 @@ var (
 	serviceSetRehearse          string // "on" | "off" | "" (leave alone)
 	serviceSetSnapshot          string // "on" | "off" | "" (leave alone)
 	serviceSetPreviews          string // "on" | "off" | "" (leave alone)
+	serviceSetDeps              string // "on" | "off" | "" (leave alone)
+	serviceSetDepsAutomerge     string // "minor" | "all" | "off" | "" (leave alone)
 	serviceSetBuildArgs         []string
 	serviceSetBuildArgsClear    bool
 	serviceSetPublicEnv         []string
@@ -63,6 +65,8 @@ func addServiceSetFieldFlags(cmd *cobra.Command) {
 	f.StringVar(&serviceSetRehearse, "release-rehearse", "", "before a production deploy, run the release hook on a throwaway copy of the Postgres data and deploy only if it passes (on|off)")
 	f.StringVar(&serviceSetSnapshot, "snapshot-before-deploy", "", "snapshot subscribed postgres addons before the release hook runs (on|off)")
 	f.StringVar(&serviceSetPreviews, "previews", "", "PR previews for this service: off opts out, on follows the project setting (on|off)")
+	f.StringVar(&serviceSetDeps, "deps", "", "automated dependency bump PRs for this service (on|off)")
+	f.StringVar(&serviceSetDepsAutomerge, "deps-automerge", "", "which dependency bumps merge themselves once checks pass (minor|all|off)")
 	f.StringArrayVar(&serviceSetBuildArgs, "build-arg", nil, "build-time KEY=VALUE, repeatable; replaces ALL build args (not for secrets)")
 	f.BoolVar(&serviceSetBuildArgsClear, "build-args-clear", false, "remove every build arg")
 	f.StringArrayVar(&serviceSetPublicEnv, "public-env", nil, "env var NAME baked as a placeholder at build and filled at pod start (NEXT_PUBLIC_*), repeatable; replaces the list")
@@ -227,6 +231,12 @@ func applyServiceSetFields(cmd *cobra.Command, req *kusoApi.PatchServiceRequest,
 		req.Previews = &kusoApi.PatchServicePreviewsRequest{Disabled: !on}
 	}
 
+	if dp, err := dependencyUpdatesFlags(changed, serviceSetDeps, serviceSetDepsAutomerge); err != nil {
+		return err
+	} else if dp != nil {
+		req.DependencyUpdates = dp
+	}
+
 	if serviceSetBuildArgsClear {
 		if changed("build-arg") {
 			return fmt.Errorf("--build-args-clear can't be combined with --build-arg")
@@ -332,6 +342,31 @@ func applyServiceSetFields(cmd *cobra.Command, req *kusoApi.PatchServiceRequest,
 		req.Scale.TargetCPU = &v
 	}
 	return nil
+}
+
+// dependencyUpdatesFlags turns --deps / --deps-automerge into a patch, or
+// nil when neither was passed.
+func dependencyUpdatesFlags(changed func(string) bool, deps, automerge string) (*kusoApi.DependencyUpdatesPatch, error) {
+	if !changed("deps") && !changed("deps-automerge") {
+		return nil, nil
+	}
+	p := &kusoApi.DependencyUpdatesPatch{}
+	if changed("deps") {
+		on, err := parseSetOnOff("deps", deps)
+		if err != nil {
+			return nil, err
+		}
+		p.Enabled = &on
+	}
+	if changed("deps-automerge") {
+		switch automerge {
+		case "minor", "all", "off":
+			p.Automerge = &automerge
+		default:
+			return nil, fmt.Errorf("--deps-automerge must be minor|all|off (got %q)", automerge)
+		}
+	}
+	return p, nil
 }
 
 // parseSetOnOff reads an on|off flag value.
