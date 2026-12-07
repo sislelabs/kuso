@@ -30,8 +30,9 @@ failed; `reason` says which.
    for a preview build failure `kuso build why <project> <service> --env preview-pr-<N>`.
 3. Commit and push to the same branch. Don't open a new PR.
 
-The preview rebuilds, the deploy check goes green, and the next run merges the PR.
-Don't merge it by hand unless the user asks.
+The preview rebuilds and the deploy check runs again. Renovate won't merge a branch
+someone else pushed to, so it won't merge this one. Once `kuso deps list` shows the PR
+green, merge it yourself, e.g. `gh pr merge <number> --squash`.
 
 ## Opt out
 
@@ -42,7 +43,13 @@ kuso service set <project> <service> --deps off     # one service; also takes --
 ```
 
 The service setting overrides the project's. When services share a repo, the
-strictest automerge setting among them applies to the repo.
+strictest automerge setting among them applies to the repo. Opting out a service
+that builds from the repo root has no effect while another service on the same repo
+stays enabled.
+
+Bumps merge themselves only when every enabled service on the repo gets a PR
+preview. With previews off for the project or a service, or preview triggers that
+don't cover the deploy branch, bump PRs still open but never merge on their own.
 
 ## Instance switch (admin)
 
