@@ -84,6 +84,10 @@ type Worker struct {
 	repoTriggered map[string]time.Time
 	// retryAt holds back the daily launch of an installation after a failure.
 	retryAt map[int64]time.Time
+	// repoQueued holds TriggerRepo calls that found their installation
+	// busy; tick runs them once it's free. Leader-local: a new leader
+	// leaves them to the daily run.
+	repoQueued map[string]bool
 }
 
 func (w *Worker) now() time.Time {
@@ -157,6 +161,9 @@ func (w *Worker) tick(ctx context.Context) {
 			jobs[inst] = st
 		}
 	}
+	for key := range w.repoQueued {
+		w.triggerRepoLocked(ctx, key, jobs)
+	}
 	due := time.Date(now.Year(), now.Month(), now.Day(), s.Hour, 0, 0, 0, time.UTC)
 	if now.Before(due) {
 		return
@@ -224,10 +231,21 @@ func (w *Worker) TriggerRepo(ctx context.Context, owner, repo string) {
 	key := strings.ToLower(owner + "/" + repo)
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	now := w.now()
-	if last, ok := w.repoTriggered[key]; ok && now.Sub(last) < repoDebounce {
+	if last, ok := w.repoTriggered[key]; ok && w.now().Sub(last) < repoDebounce {
 		return
 	}
+	jobs, err := w.jobStates(ctx)
+	if err != nil {
+		w.log().Warn("deps: list jobs", "err", err)
+		return
+	}
+	w.triggerRepoLocked(ctx, key, jobs)
+}
+
+// triggerRepoLocked launches the run for key (lowercase owner/repo), or
+// queues it while its installation has a Job going. Holds w.mu.
+func (w *Worker) triggerRepoLocked(ctx context.Context, key string, jobs map[int64]installationJobs) {
+	now := w.now()
 	runs, err := w.plan(ctx, "")
 	if err != nil {
 		w.log().Warn("deps: plan", "repo", key, "err", err)
@@ -242,20 +260,24 @@ func (w *Worker) TriggerRepo(ctx context.Context, owner, repo string) {
 		}
 	}
 	if target == nil {
+		delete(w.repoQueued, key)
 		return
 	}
-	jobs, err := w.jobStates(ctx)
-	if err != nil {
-		w.log().Warn("deps: list jobs", "err", err)
+	if st := jobs[target.InstallationID]; st.active {
+		if w.repoQueued == nil {
+			w.repoQueued = map[string]bool{}
+		}
+		w.repoQueued[key] = true
 		return
 	}
-	if jobs[target.InstallationID].active {
-		return
-	}
+	delete(w.repoQueued, key)
 	if err := w.launch(ctx, *target, runRepo, ""); err != nil {
 		w.log().Warn("deps: repo run", "repo", key, "err", err)
 		return
 	}
+	st := jobs[target.InstallationID]
+	st.active = true
+	jobs[target.InstallationID] = st
 	if w.repoTriggered == nil {
 		w.repoTriggered = map[string]time.Time{}
 	}
