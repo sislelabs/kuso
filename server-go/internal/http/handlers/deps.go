@@ -72,7 +72,7 @@ func (h *DepsHandler) ListPRs(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "GitHub App not configured")
 		return
 	}
-	plans, err := deps.PlanByProject(ctx, h.Kube, h.Installation, h.Logger)
+	plans, err := deps.PlanByProject(ctx, h.Kube, names, h.Installation, h.Logger)
 	if err != nil {
 		h.Logger.Error("deps prs: plan", "err", err)
 		writeErr(w, http.StatusInternalServerError, "list projects")
