@@ -32,6 +32,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 | Domains, DNS, certificates | `references/domains.md` |
 | Alerts, uptime checks, log and metrics drains | `references/observability.md` |
 | CVE findings, a `vuln-blocked` build | `references/vulnerabilities.md` |
+| Dependency bump PRs (Renovate): red bumps to fix, opting out, the instance switch | `references/deps.md` |
 | One-click apps | `references/marketplace.md` |
 | Login, which identity the CLI uses (a repo's agent token, `KUSO_AS_ME=1`), MCP server, `-o json`, error codes, what needs `--yes` | `references/setup.md` |
 | A command you don't see here | `references/commands.md` |

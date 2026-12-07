@@ -36,6 +36,8 @@ var clientCoverage = map[string]string{
 	"POST /api/projects/{project}/fixes/{playbook}":                  "cli:fix",
 	"POST /api/projects/{project}/services/{service}/envs/{env}/domains/{host}/reissue": "cli:api",
 	"POST /api/launch/plan": "cli:launch",
+	"GET /api/deps/prs":     "cli:deps list",
+	"POST /api/deps/run":    "cli:deps run",
 	"GET /api/projects/{project}/services/{service}/deploy-checks":     "cli:service verdicts",
 	"GET /api/projects/{project}/services/{service}/fix-brief":         "cli:build why",
 	"POST /api/projects/{project}/services/{service}/secrets/generate": "cli:secret generate",

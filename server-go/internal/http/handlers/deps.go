@@ -1,0 +1,163 @@
+package handlers
+
+import (
+	"cmp"
+	"context"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"slices"
+	"sync"
+
+	"github.com/go-chi/chi/v5"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+
+	"kuso/server/internal/db"
+	"kuso/server/internal/deps"
+	"kuso/server/internal/github"
+	"kuso/server/internal/kube"
+)
+
+// BumpPRLister reads a repo's open Renovate PRs (*github.Client).
+type BumpPRLister interface {
+	ListBumpPRs(ctx context.Context, installationID int64, owner, repo string) ([]github.BumpPR, error)
+}
+
+// DepsHandler serves the dependency-bump surface: open bump PRs and
+// manual run requests.
+type DepsHandler struct {
+	Kube      *kube.Client
+	Namespace string
+	DB        *db.DB
+	Settings  func() deps.Settings
+	// PRs is nil when no GitHub App is configured.
+	PRs    BumpPRLister
+	Logger *slog.Logger
+}
+
+func (h *DepsHandler) Mount(r chi.Router) {
+	r.Get("/api/deps/prs", h.ListPRs)
+	r.Post("/api/deps/run", h.Run)
+}
+
+// depsRepoFetches bounds concurrent GitHub reads per request.
+const depsRepoFetches = 4
+
+type depsRepoError struct {
+	Project string `json:"project"`
+	Repo    string `json:"repo"`
+	Error   string `json:"error"`
+}
+
+// ListPRs lists open bump PRs of the projects the caller can view.
+// ?project= narrows to one project, ?failing=true to red PRs.
+func (h *DepsHandler) ListPRs(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	var names []string
+	if p := r.URL.Query().Get("project"); p != "" {
+		if !requireProjectAccess(ctx, w, h.DB, p, db.ProjectRoleViewer) {
+			return
+		}
+		names = []string{p}
+	} else {
+		var ok bool
+		if names, ok = visibleProjectNames(ctx, w, h.Kube, h.Namespace, h.DB, h.Logger); !ok {
+			return
+		}
+	}
+	if h.PRs == nil {
+		writeErr(w, http.StatusServiceUnavailable, "GitHub App not configured")
+		return
+	}
+	plans, err := deps.PlanByProject(ctx, h.Kube)
+	if err != nil {
+		h.Logger.Error("deps prs: plan", "err", err)
+		writeErr(w, http.StatusInternalServerError, "list projects")
+		return
+	}
+	failingOnly := r.URL.Query().Get("failing") == "true"
+
+	type job struct {
+		project string
+		inst    int64
+		repo    deps.RepoPolicy
+	}
+	var jobs []job
+	for _, p := range names {
+		for _, run := range plans[p] {
+			for _, repo := range run.Repos {
+				jobs = append(jobs, job{p, run.InstallationID, repo})
+			}
+		}
+	}
+	results := make([][]github.BumpPR, len(jobs))
+	errs := make([]error, len(jobs))
+	sem := make(chan struct{}, depsRepoFetches)
+	var wg sync.WaitGroup
+	for i, j := range jobs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			results[i], errs[i] = h.PRs.ListBumpPRs(ctx, j.inst, j.repo.Owner, j.repo.Repo)
+		}()
+	}
+	wg.Wait()
+
+	prs := []github.BumpPR{}
+	repoErrs := []depsRepoError{}
+	for i, j := range jobs {
+		if errs[i] != nil {
+			h.Logger.Warn("deps prs: list", "project", j.project, "repo", j.repo.Owner+"/"+j.repo.Repo, "err", errs[i])
+			repoErrs = append(repoErrs, depsRepoError{j.project, j.repo.Owner + "/" + j.repo.Repo, errs[i].Error()})
+			continue
+		}
+		for _, pr := range results[i] {
+			if failingOnly && pr.State != github.BumpRed {
+				continue
+			}
+			pr.Project = j.project
+			prs = append(prs, pr)
+		}
+	}
+	slices.SortStableFunc(prs, func(a, b github.BumpPR) int { return cmp.Compare(a.Project, b.Project) })
+	writeJSON(w, http.StatusOK, map[string]any{"prs": prs, "errors": repoErrs})
+}
+
+// Run asks the leader's worker for a run of one project's repos, or of
+// every project when project is empty. Instance admins only.
+func (h *DepsHandler) Run(w http.ResponseWriter, r *http.Request) {
+	if !requireAdmin(w, r) {
+		return
+	}
+	ctx := r.Context()
+	var body struct {
+		Project string `json:"project"`
+	}
+	if err := decodeJSON(w, r, &body); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, "invalid body")
+		return
+	}
+	if !h.Settings().Enabled {
+		writeErr(w, http.StatusConflict, deps.ErrDisabled.Error())
+		return
+	}
+	if body.Project != "" {
+		if _, err := h.Kube.GetKusoProject(ctx, h.Namespace, body.Project); apierrors.IsNotFound(err) {
+			writeErr(w, http.StatusNotFound, "project "+body.Project+" not found")
+			return
+		} else if err != nil {
+			h.Logger.Error("deps run: get project", "project", body.Project, "err", err)
+			writeErr(w, http.StatusInternalServerError, "read project")
+			return
+		}
+	}
+	if err := deps.RequestRun(ctx, h.Kube, h.Namespace, body.Project); err != nil {
+		h.Logger.Error("deps run: request", "project", body.Project, "err", err)
+		writeErr(w, http.StatusInternalServerError, "queue run: "+err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"queued": true})
+}

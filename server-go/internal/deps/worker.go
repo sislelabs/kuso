@@ -108,11 +108,13 @@ func (w *Worker) Run(ctx context.Context) {
 	}
 }
 
-// tick starts the day's full run for every installation that hasn't had
-// one since today's hour and has nothing running.
+// tick serves a pending manual run request, then starts the day's full
+// run for every installation that hasn't had one since today's hour and
+// has nothing running.
 func (w *Worker) tick(ctx context.Context) {
 	defer w.beat()
 	s := w.settings()
+	w.consumeRunRequest(ctx, s.Enabled)
 	if !s.Enabled {
 		return
 	}
@@ -230,30 +232,55 @@ func (w *Worker) TriggerRepo(ctx context.Context, owner, repo string) {
 }
 
 func (w *Worker) plan(ctx context.Context, project string) ([]Run, error) {
-	projects, err := w.Kube.ListKusoProjects(ctx, "")
-	if err != nil {
-		return nil, err
-	}
-	services, err := w.Kube.ListKusoServices(ctx, "")
+	projects, services, err := listCRs(ctx, w.Kube)
 	if err != nil {
 		return nil, err
 	}
 	if project != "" {
-		var ps []kube.KusoProject
-		for _, p := range projects {
-			if p.Name == project {
-				ps = append(ps, p)
-			}
-		}
-		var ss []kube.KusoService
-		for _, s := range services {
-			if s.Spec.Project == project {
-				ss = append(ss, s)
-			}
-		}
-		projects, services = ps, ss
+		projects, services = onlyProject(projects, services, project)
 	}
 	return Plan(projects, services), nil
+}
+
+// PlanByProject is the plan of each project on its own, keyed by project.
+func PlanByProject(ctx context.Context, kc *kube.Client) (map[string][]Run, error) {
+	projects, services, err := listCRs(ctx, kc)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string][]Run, len(projects))
+	for _, p := range projects {
+		out[p.Name] = Plan(onlyProject(projects, services, p.Name))
+	}
+	return out, nil
+}
+
+func listCRs(ctx context.Context, kc *kube.Client) ([]kube.KusoProject, []kube.KusoService, error) {
+	projects, err := kc.ListKusoProjects(ctx, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	services, err := kc.ListKusoServices(ctx, "")
+	if err != nil {
+		return nil, nil, err
+	}
+	return projects, services, nil
+}
+
+func onlyProject(projects []kube.KusoProject, services []kube.KusoService, project string) ([]kube.KusoProject, []kube.KusoService) {
+	var ps []kube.KusoProject
+	for _, p := range projects {
+		if p.Name == project {
+			ps = append(ps, p)
+		}
+	}
+	var ss []kube.KusoService
+	for _, s := range services {
+		if s.Spec.Project == project {
+			ss = append(ss, s)
+		}
+	}
+	return ps, ss
 }
 
 type installationJobs struct {

@@ -40,6 +40,7 @@ func fakeCluster(t *testing.T) (*kube.Client, *k8sfake.Clientset) {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList",
 		kube.GVRServices: "KusoServiceList",
+		kube.GVRKuso:     "KusoList",
 	})
 	pa := proj("a", "https://github.com/o/ra", 7, nil)
 	pa.Namespace = testNS
@@ -341,5 +342,92 @@ func TestSettingsFrom(t *testing.T) {
 				t.Fatalf("SettingsFrom = %+v, want %+v", got, c.want)
 			}
 		})
+	}
+}
+
+func seedKusoCR(t *testing.T, kc *kube.Client, annos map[string]string) {
+	t.Helper()
+	u := &unstructured.Unstructured{Object: map[string]any{"spec": map[string]any{}}}
+	u.SetGroupVersionKind(kube.GVRKuso.GroupVersion().WithKind("Kuso"))
+	u.SetName("kuso")
+	u.SetNamespace(testNS)
+	u.SetAnnotations(annos)
+	if _, err := kc.Dynamic.Resource(kube.GVRKuso).Namespace(testNS).Create(context.Background(), u, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func runRequest(t *testing.T, kc *kube.Client) (string, bool) {
+	t.Helper()
+	u, err := kc.Dynamic.Resource(kube.GVRKuso).Namespace(testNS).Get(context.Background(), "kuso", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, ok := u.GetAnnotations()[AnnotationRunRequested]
+	return v, ok
+}
+
+func TestWorkerTick_ConsumesRunRequest(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	tw.now = time.Date(2026, 12, 7, 1, 0, 0, 0, time.UTC) // before the daily hour
+	ctx := context.Background()
+	if err := RequestRun(ctx, tw.Kube, testNS, "a"); err == nil {
+		t.Fatal("RequestRun with no Kuso CR succeeded")
+	}
+	seedKusoCR(t, tw.Kube, map[string]string{"other": "kept"})
+	if err := RequestRun(ctx, tw.Kube, testNS, "a"); err != nil {
+		t.Fatal(err)
+	}
+
+	// A request for every project lands while project a's run launches:
+	// clearing must not swallow it.
+	tw.Mint = func(_ context.Context, inst int64, repos []string) (string, error) {
+		tw.mints = append(tw.mints, mintCall{inst, repos})
+		if len(tw.mints) == 1 {
+			if err := RequestRun(ctx, tw.Kube, testNS, ""); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return "ghs_secret", nil
+	}
+	tw.tick(ctx)
+	if n := len(listJobs(t, cs)); n != 1 || tw.mints[0].inst != 7 {
+		t.Fatalf("jobs = %d, mints = %v, want one run for project a (installation 7)", n, tw.mints)
+	}
+	if v, ok := runRequest(t, tw.Kube); !ok || v != "*" {
+		t.Fatalf("request = %q (present %v), want the newer \"*\" kept", v, ok)
+	}
+
+	completeAll(t, cs)
+	tw.now = tw.now.Add(time.Minute)
+	tw.tick(ctx)
+	if n := len(listJobs(t, cs)); n != 3 {
+		t.Fatalf("jobs = %d, want 3 after the all-projects run", n)
+	}
+	if v, ok := runRequest(t, tw.Kube); ok {
+		t.Fatalf("request %q still present after it ran", v)
+	}
+	u, _ := tw.Kube.Dynamic.Resource(kube.GVRKuso).Namespace(testNS).Get(ctx, "kuso", metav1.GetOptions{})
+	if u.GetAnnotations()["other"] != "kept" {
+		t.Fatalf("annotations = %v, other annotation lost", u.GetAnnotations())
+	}
+
+	completeAll(t, cs)
+	tw.now = tw.now.Add(time.Minute)
+	tw.tick(ctx)
+	if n := len(listJobs(t, cs)); n != 3 {
+		t.Fatalf("jobs = %d after a tick with no request, want 3", n)
+	}
+}
+
+func TestWorkerTick_DisabledClearsRunRequest(t *testing.T) {
+	tw, cs := newTestWorker(t, false)
+	seedKusoCR(t, tw.Kube, map[string]string{AnnotationRunRequested: "*"})
+	tw.tick(context.Background())
+	if n := len(listJobs(t, cs)); n != 0 {
+		t.Fatalf("jobs = %d, want 0 while disabled", n)
+	}
+	if _, ok := runRequest(t, tw.Kube); ok {
+		t.Fatal("request kept while disabled; it would fire whenever the switch is turned on")
 	}
 }
