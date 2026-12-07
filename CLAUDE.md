@@ -99,7 +99,7 @@ When you do shell out to `kubectl`, run it via `ssh -i ~/.ssh/keys/hetzner root@
 **Control plane:**
 - `kuso-server` is a RollingUpdate Deployment, stateless above Postgres; every replica serves API + UI from its own informer cache (`internal/kube/cache.go`). State that must agree across replicas goes in Postgres or a leader-elected worker, never in-process maps.
 - Background singletons run under Lease-based leader election (`kuso-server-singletons`, `kuso-server-cluster-singletons`; `internal/leader/`, wired in `cmd/kuso-server/main.go`). They must be idempotent across re-elections. `KUSO_DISABLE_LEADER_ELECTION=true` is for single-replica installs only.
-- Postgres: bundled CloudNativePG `kuso-postgres` behind `kuso-pgbouncer` (transaction pooling), or external via `KUSO_USE_EXTERNAL_POSTGRES=1`; DSN in `KUSO_DB_DSN`. Each replica's pool caps at 25 conns (`KUSO_DB_MAX_CONNS`): use the shared pool, never per-request connections. New tables go in `internal/db/schema.sql` (applied idempotently on boot); backfills/type changes go in a numbered `internal/db/migrations/NNNN_*.sql`.
+- Postgres: bundled CloudNativePG `kuso-postgres`, reached directly on `kuso-postgres-rw` (not via `kuso-pgbouncer`: its transaction pooling breaks lib/pq's two-round-trip prepared statements), or external via `KUSO_USE_EXTERNAL_POSTGRES=1`; DSN in `KUSO_DB_DSN`. Each replica's pool caps at 25 conns (`KUSO_DB_MAX_CONNS`): use the shared pool, never per-request connections. New tables go in `internal/db/schema.sql` (applied idempotently on boot); backfills/type changes go in a numbered `internal/db/migrations/NNNN_*.sql`.
 - HA addons (`spec.ha`): engine support and the non-HA → HA caveat are in `docs/ADDON_HA.md`.
 
 **Shared primitives:**

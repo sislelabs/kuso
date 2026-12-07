@@ -222,31 +222,13 @@ spec:
                 kubectl -n kuso get secret kuso-postgres-conn -o yaml >&2
                 exit 1
               fi
-              # Wait for PgBouncer too — the DSN we stamp points at it
-              # (kuso-pgbouncer:6432, transaction-pool mode), so kuso-
-              # server can't connect until the pooler is up. Falls
-              # back to the direct rw Service after 60s of waiting so
-              # a broken/disabled PgBouncer doesn't wedge install
-              # forever; operators see the fallback in the log and
-              # know to investigate.
-              pgbouncer_host="kuso-pgbouncer"
-              pgbouncer_port="6432"
-              for i in $(seq 1 12); do
-                if kubectl -n kuso get service "$pgbouncer_host" >/dev/null 2>&1; then
-                  break
-                fi
-                echo "[stamp] waiting for kuso-pgbouncer Service ($i/12)…"
-                sleep 5
-              done
-              if kubectl -n kuso get service "$pgbouncer_host" >/dev/null 2>&1; then
-                host="$pgbouncer_host"
-                port="$pgbouncer_port"
-                echo "[stamp] routing DSN through PgBouncer at $host:$port"
-              else
-                host="kuso-postgres-rw"
-                port="5432"
-                echo "[stamp] PgBouncer not present — falling back to direct rw Service at $host:$port"
-              fi
+              # Direct to the primary, not through kuso-pgbouncer: lib/pq
+              # sends Parse/Describe and Bind/Execute as two round trips,
+              # and in transaction pooling PgBouncer may hand the second
+              # to another server connection ("bind message supplies N
+              # parameters, but prepared statement requires 0").
+              host="kuso-postgres-rw"
+              port="5432"
               dsn="postgres://${user}:${pass}@${host}:${port}/${dbname}?sslmode=disable"
               kubectl -n kuso patch secret kuso-postgres-conn --type=merge \
                 -p "$(printf '{"stringData":{"dsn":"%s","host":"%s","port":"%s","username":"%s","user":"%s","password":"%s","database":"%s"}}' \
