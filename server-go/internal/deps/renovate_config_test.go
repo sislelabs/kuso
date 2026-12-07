@@ -31,6 +31,7 @@ func TestRenovateConfig(t *testing.T) {
 		"schedule":          []any{"before 5am on monday"},
 		"automergeSchedule": []any{"at any time"},
 		"rebaseWhen":        "behind-base-branch",
+		"platformAutomerge": false,
 		"repositories":      []any{"o/r"},
 		"gitAuthor":         "kuso-bot <bot@example.com>",
 		"github-actions":    map[string]any{"enabled": false},
@@ -39,6 +40,9 @@ func TestRenovateConfig(t *testing.T) {
 		if !reflect.DeepEqual(cfg[k], v) {
 			t.Errorf("%s = %#v, want %#v", k, cfg[k], v)
 		}
+	}
+	if _, ok := cfg["ignoreTests"]; ok {
+		t.Error("ignoreTests must be absent")
 	}
 	if _, ok := cfg["enabledManagers"]; ok {
 		t.Error("enabledManagers must be absent")

@@ -21,13 +21,17 @@ type repoOverride struct {
 }
 
 type renovateConfig struct {
-	Onboarding        bool          `json:"onboarding"`
-	RequireConfig     string        `json:"requireConfig"`
-	PlatformCommit    string        `json:"platformCommit"`
-	GitAuthor         string        `json:"gitAuthor,omitempty"`
-	Schedule          []string      `json:"schedule"`
-	AutomergeSchedule []string      `json:"automergeSchedule"`
-	RebaseWhen        string        `json:"rebaseWhen"`
+	Onboarding        bool     `json:"onboarding"`
+	RequireConfig     string   `json:"requireConfig"`
+	PlatformCommit    string   `json:"platformCommit"`
+	GitAuthor         string   `json:"gitAuthor,omitempty"`
+	Schedule          []string `json:"schedule"`
+	AutomergeSchedule []string `json:"automergeSchedule"`
+	RebaseWhen        string   `json:"rebaseWhen"`
+	// PlatformAutomerge must stay false: GitHub native auto-merge only waits
+	// for required checks, which these repos don't have, so it would merge
+	// without kuso's deploy check going green.
+	PlatformAutomerge bool          `json:"platformAutomerge"`
 	GithubActions     managerToggle `json:"github-actions"`
 	PackageRules      []packageRule `json:"packageRules"`
 	// Repositories mixes plain "owner/repo" strings with repoOverride
@@ -47,6 +51,7 @@ func RenovateConfig(r Run, author string) ([]byte, error) {
 		Schedule:          []string{"before 5am on monday"},
 		AutomergeSchedule: []string{"at any time"},
 		RebaseWhen:        "behind-base-branch",
+		PlatformAutomerge: false,
 		GithubActions:     managerToggle{Enabled: false},
 		PackageRules: []packageRule{
 			{MatchUpdateTypes: nonMajorUpdateTypes, GroupName: "all non-major dependencies"},
