@@ -29,8 +29,9 @@ var depsListCmd = &cobra.Command{
 one project.
 
 STATE is green (every check passed), red (a check or kuso's preview build
-or deploy check failed) or waiting (checks still running, or the preview
-deployed but not yet judged). Green bumps merge on the next run when the
+or deploy check failed), waiting (checks still running, or the preview
+deployed but not yet judged) or unchecked (no CI and no preview ran, so
+nothing tested the bump). Green bumps merge on the next run when the
 project allows automerge for that kind of bump.`,
 	Example: `  kuso deps list
   kuso deps list shop --failing -o json`,

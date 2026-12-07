@@ -8,6 +8,7 @@ type packageRule struct {
 	MatchUpdateTypes []string `json:"matchUpdateTypes"`
 	GroupName        string   `json:"groupName,omitempty"`
 	Automerge        *bool    `json:"automerge,omitempty"`
+	AddLabels        []string `json:"addLabels,omitempty"`
 }
 
 type managerToggle struct {
@@ -60,6 +61,8 @@ func RenovateConfig(r Run, author string) ([]byte, error) {
 		GithubActions:     managerToggle{Enabled: false},
 		PackageRules: []packageRule{
 			{MatchUpdateTypes: nonMajorUpdateTypes, GroupName: "all non-major dependencies"},
+			// kuso deps list tells majors by this label.
+			{MatchUpdateTypes: []string{"major"}, AddLabels: []string{"major"}},
 		},
 		Repositories: make([]any, 0, len(r.Repos)),
 	}
