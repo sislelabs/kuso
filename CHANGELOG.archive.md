@@ -2,6 +2,11 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.27.3] — 2026-09-29
+
+### Other
+- Give cron and run pods public egress, fix instance SQL browser ([a9c5591](https://github.com/sislelabs/kuso/commit/a9c559118ed2567868a031c22a9f355896c36bfc))
+
 ## [0.27.2] — 2026-09-28
 
 ### Other
