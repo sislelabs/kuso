@@ -1,0 +1,41 @@
+# Egress policy for dependency-update Jobs (kuso-deps-<installation>-<ts>,
+# created by kuso-server in the kuso namespace). Renovate runs package
+# managers against repos it does not control, so it must not reach
+# anything inside the cluster.
+#
+# Egress-only and selecting only Renovate pods, so it isolates nothing
+# else. Bundled into upgrade-manifests.yaml, so `kuso upgrade` applies it.
+# Allowed:
+#   - DNS to kube-system (CoreDNS);
+#   - the public internet (GitHub, package registries).
+# Denied: RFC1918 / CGNAT / link-local / loopback, so kuso-server, the
+# control-plane Postgres, the registry, tenant pods and the cloud metadata
+# endpoint are unreachable. IPv4 only.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kuso-deps-egress
+  namespace: kuso
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kuso-deps
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - { port: 53, protocol: UDP }
+        - { port: 53, protocol: TCP }
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+              - 169.254.0.0/16
+              - 127.0.0.0/8

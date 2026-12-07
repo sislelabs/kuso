@@ -10,6 +10,7 @@ SANDBOX_APPLIED=(
   server-go
   kuso-activator
   vulnscan-egress
+  deps-egress
   prometheus
   kuso-admission-policy
 )

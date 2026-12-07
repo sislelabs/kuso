@@ -34,6 +34,10 @@ type Client struct {
 
 	mu         sync.Mutex
 	transports map[int64]http.RoundTripper
+
+	botMu     sync.Mutex
+	botUser   string
+	botAuthor string
 }
 
 // NewClient returns a *Client for the given config. Returns (nil, nil)
@@ -152,6 +156,69 @@ func (c *Client) mintRepoToken(ctx context.Context, installationID int64, owner,
 		return "", fmt.Errorf("github: mint repo-scoped token for %s/%s: %w", owner, repo, err)
 	}
 	return tok.GetToken(), nil
+}
+
+// maxTokenRepos is GitHub's cap on the repositories list of an
+// installation access token request.
+const maxTokenRepos = 500
+
+// MintDepsToken mints a token for the Renovate run of one installation,
+// restricted to repos (bare names, same owner) with exactly the
+// permissions Renovate needs to push branches, open PRs and read checks.
+func (c *Client) MintDepsToken(ctx context.Context, installationID int64, repos []string) (string, error) {
+	if len(repos) == 0 || len(repos) > maxTokenRepos {
+		return "", fmt.Errorf("github: deps token needs 1-%d repos, got %d", maxTokenRepos, len(repos))
+	}
+	for _, r := range repos {
+		if r == "" {
+			return "", errors.New("github: deps token repo name is empty")
+		}
+	}
+	tok, _, err := c.App().Apps.CreateInstallationToken(ctx, installationID, &gogithub.InstallationTokenOptions{
+		Repositories: repos,
+		Permissions: &gogithub.InstallationPermissions{
+			Contents:     gogithub.String("write"),
+			PullRequests: gogithub.String("write"),
+			Statuses:     gogithub.String("read"),
+			Checks:       gogithub.String("read"),
+		},
+	})
+	if err != nil {
+		return "", fmt.Errorf("github: mint deps token for installation %d: %w", installationID, err)
+	}
+	return tok.GetToken(), nil
+}
+
+// AppBotIdentity returns the App's bot login ("<slug>[bot]") and the git
+// author GitHub attributes to it, cached after the first success.
+func (c *Client) AppBotIdentity(ctx context.Context) (username, gitAuthor string, err error) {
+	c.botMu.Lock()
+	defer c.botMu.Unlock()
+	if c.botUser != "" {
+		return c.botUser, c.botAuthor, nil
+	}
+	app, _, err := c.App().Apps.Get(ctx, "")
+	if err != nil {
+		return "", "", fmt.Errorf("github: get app: %w", err)
+	}
+	if app.GetSlug() == "" {
+		return "", "", errors.New("github: app has no slug")
+	}
+	login := app.GetSlug() + "[bot]"
+	// GET /users is not an App-JWT endpoint; it is public.
+	pub := gogithub.NewClient(&http.Client{Timeout: apiTimeout})
+	if c.baseURL != "" {
+		if ec, err := pub.WithEnterpriseURLs(c.baseURL, c.baseURL); err == nil {
+			pub = ec
+		}
+	}
+	user, _, err := pub.Users.Get(ctx, login)
+	if err != nil {
+		return "", "", fmt.Errorf("github: get bot user %s: %w", login, err)
+	}
+	c.botUser = login
+	c.botAuthor = fmt.Sprintf("%s <%d+%s@users.noreply.github.com>", login, user.GetID(), login)
+	return c.botUser, c.botAuthor, nil
 }
 
 // installationTransport returns the cached *ghinstallation.Transport for

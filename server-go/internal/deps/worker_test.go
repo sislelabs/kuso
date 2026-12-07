@@ -1,0 +1,345 @@
+package deps
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"sort"
+	"testing"
+	"time"
+
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
+
+	"kuso/server/internal/kube"
+)
+
+const testNS = "kuso"
+
+func toUnstructured(t *testing.T, obj any, kind string, gvr schema.GroupVersionResource) *unstructured.Unstructured {
+	t.Helper()
+	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+	if err != nil {
+		t.Fatalf("to unstructured: %v", err)
+	}
+	u := &unstructured.Unstructured{Object: m}
+	u.SetGroupVersionKind(schema.GroupVersionKind{Group: gvr.Group, Version: gvr.Version, Kind: kind})
+	return u
+}
+
+// fakeCluster seeds two projects on two installations; project "b" keeps
+// its services in its own namespace so the cluster-wide list matters.
+func fakeCluster(t *testing.T) (*kube.Client, *k8sfake.Clientset) {
+	t.Helper()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		kube.GVRProjects: "KusoProjectList",
+		kube.GVRServices: "KusoServiceList",
+	})
+	pa := proj("a", "https://github.com/o/ra", 7, nil)
+	pa.Namespace = testNS
+	pb := proj("b", "https://github.com/q/rb", 9, nil)
+	pb.Namespace = testNS
+	sa := svc("a", "web", nil, nil)
+	sa.Namespace = testNS
+	sa2 := svc("a", "api", &kube.KusoRepoRef{URL: "https://github.com/o/ra2"}, nil)
+	sa2.Namespace = testNS
+	sb := svc("b", "web", nil, nil)
+	sb.Namespace = "kuso-b"
+	for _, p := range []kube.KusoProject{pa, pb} {
+		if err := dyn.Tracker().Create(kube.GVRProjects, toUnstructured(t, &p, "KusoProject", kube.GVRProjects), p.Namespace); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, s := range []kube.KusoService{sa, sa2, sb} {
+		if err := dyn.Tracker().Create(kube.GVRServices, toUnstructured(t, &s, "KusoService", kube.GVRServices), s.Namespace); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cs := k8sfake.NewSimpleClientset()
+	return &kube.Client{Clientset: cs, Dynamic: dyn}, cs
+}
+
+type mintCall struct {
+	inst  int64
+	repos []string
+}
+
+type testWorker struct {
+	*Worker
+	now   time.Time
+	beats int
+	mints []mintCall
+}
+
+func newTestWorker(t *testing.T, enabled bool) (*testWorker, *k8sfake.Clientset) {
+	t.Helper()
+	kc, cs := fakeCluster(t)
+	tw := &testWorker{now: time.Date(2026, 12, 7, 3, 1, 0, 0, time.UTC)}
+	tw.Worker = &Worker{
+		Kube:      kc,
+		Namespace: testNS,
+		Image:     "renovate:test",
+		Author:    DefaultAuthor,
+		Settings:  func() Settings { return Settings{Enabled: enabled, Hour: 3} },
+		Mint: func(_ context.Context, inst int64, repos []string) (string, error) {
+			tw.mints = append(tw.mints, mintCall{inst, repos})
+			return "ghs_secret", nil
+		},
+		Now:  func() time.Time { return tw.now },
+		Beat: func() { tw.beats++ },
+	}
+	return tw, cs
+}
+
+func listJobs(t *testing.T, cs *k8sfake.Clientset) []batchv1.Job {
+	t.Helper()
+	l, err := cs.BatchV1().Jobs(testNS).List(context.Background(), metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Slice(l.Items, func(i, j int) bool { return l.Items[i].Name < l.Items[j].Name })
+	return l.Items
+}
+
+// completeAll marks every Job finished, as the Job controller would.
+func completeAll(t *testing.T, cs *k8sfake.Clientset) {
+	t.Helper()
+	for _, j := range listJobs(t, cs) {
+		j.Status.Conditions = append(j.Status.Conditions, batchv1.JobCondition{Type: batchv1.JobComplete, Status: corev1.ConditionTrue})
+		if _, err := cs.BatchV1().Jobs(testNS).UpdateStatus(context.Background(), &j, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func jobConfig(t *testing.T, j batchv1.Job) map[string]any {
+	t.Helper()
+	for _, e := range j.Spec.Template.Spec.Containers[0].Env {
+		if e.Name == "RENOVATE_CONFIG" {
+			var m map[string]any
+			if err := json.Unmarshal([]byte(e.Value), &m); err != nil {
+				t.Fatal(err)
+			}
+			return m
+		}
+	}
+	t.Fatal("no RENOVATE_CONFIG")
+	return nil
+}
+
+func TestWorkerTick_DisabledLaunchesNothing(t *testing.T) {
+	tw, cs := newTestWorker(t, false)
+	tw.tick(context.Background())
+	if tw.beats != 1 {
+		t.Fatalf("beats = %d, want 1", tw.beats)
+	}
+	if n := len(listJobs(t, cs)); n != 0 {
+		t.Fatalf("jobs = %d, want 0", n)
+	}
+	if len(tw.mints) != 0 {
+		t.Fatalf("minted %d tokens while disabled", len(tw.mints))
+	}
+}
+
+func TestWorkerTick_LaunchesOncePerDay(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	ctx := context.Background()
+
+	tw.now = time.Date(2026, 12, 7, 2, 59, 0, 0, time.UTC)
+	tw.tick(ctx)
+	if n := len(listJobs(t, cs)); n != 0 {
+		t.Fatalf("before the hour: jobs = %d, want 0", n)
+	}
+
+	tw.now = time.Date(2026, 12, 7, 3, 1, 0, 0, time.UTC)
+	tw.tick(ctx)
+	jobs := listJobs(t, cs)
+	if len(jobs) != 2 {
+		t.Fatalf("jobs = %d, want one per installation (2)", len(jobs))
+	}
+	insts := map[string]bool{}
+	for _, j := range jobs {
+		insts[j.Labels[labelInstallation]] = true
+	}
+	if !insts["7"] || !insts["9"] {
+		t.Fatalf("installations = %v", insts)
+	}
+	completeAll(t, cs)
+
+	tw.now = time.Date(2026, 12, 7, 23, 59, 0, 0, time.UTC)
+	tw.tick(ctx)
+	if n := len(listJobs(t, cs)); n != 2 {
+		t.Fatalf("second tick same day: jobs = %d, want 2", n)
+	}
+
+	tw.now = time.Date(2026, 12, 8, 3, 0, 0, 0, time.UTC)
+	tw.tick(ctx)
+	if n := len(listJobs(t, cs)); n != 4 {
+		t.Fatalf("next day: jobs = %d, want 4", n)
+	}
+	if tw.beats != 4 {
+		t.Fatalf("beats = %d, want 4", tw.beats)
+	}
+}
+
+func TestWorkerTick_SkipsActiveJob(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	ctx := context.Background()
+	tw.tick(ctx)
+	if n := len(listJobs(t, cs)); n != 2 {
+		t.Fatalf("jobs = %d, want 2", n)
+	}
+	// Yesterday's run still going at today's hour: nothing new starts.
+	tw.now = tw.now.Add(24 * time.Hour)
+	tw.tick(ctx)
+	if n := len(listJobs(t, cs)); n != 2 {
+		t.Fatalf("active jobs were not skipped: jobs = %d, want 2", n)
+	}
+	if len(tw.mints) != 2 {
+		t.Fatalf("minted %d tokens, want 2", len(tw.mints))
+	}
+}
+
+func TestRunNow_Disabled(t *testing.T) {
+	tw, cs := newTestWorker(t, false)
+	n, err := tw.RunNow(context.Background(), "")
+	if !errors.Is(err, ErrDisabled) {
+		t.Fatalf("err = %v, want ErrDisabled", err)
+	}
+	if n != 0 || len(listJobs(t, cs)) != 0 {
+		t.Fatalf("launched %d jobs while disabled", n)
+	}
+}
+
+func TestRunNow_ProjectScoped(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	n, err := tw.RunNow(context.Background(), "b")
+	if err != nil || n != 1 {
+		t.Fatalf("RunNow = %d, %v; want 1, nil", n, err)
+	}
+	jobs := listJobs(t, cs)
+	if len(jobs) != 1 || jobs[0].Labels[labelInstallation] != "9" {
+		t.Fatalf("jobs = %+v", jobs)
+	}
+}
+
+func TestTriggerRepo_Debounced(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	ctx := context.Background()
+
+	tw.TriggerRepo(ctx, "o", "RA")
+	jobs := listJobs(t, cs)
+	if len(jobs) != 1 {
+		t.Fatalf("jobs = %d, want 1", len(jobs))
+	}
+	got, _ := jobConfig(t, jobs[0])["repositories"].([]any)
+	if len(got) != 1 {
+		t.Fatalf("repositories = %v, want only o/ra", got)
+	}
+	if o, _ := got[0].(map[string]any); o["repository"] != "o/ra" {
+		t.Fatalf("repositories = %v, want only o/ra", got)
+	}
+	if len(tw.mints) != 1 || len(tw.mints[0].repos) != 1 || tw.mints[0].repos[0] != "ra" {
+		t.Fatalf("token scope = %+v, want [ra]", tw.mints)
+	}
+	completeAll(t, cs)
+
+	tw.now = tw.now.Add(4 * time.Minute)
+	tw.TriggerRepo(ctx, "o", "ra")
+	if n := len(listJobs(t, cs)); n != 1 {
+		t.Fatalf("second trigger inside 5 min: jobs = %d, want 1", n)
+	}
+
+	tw.now = tw.now.Add(2 * time.Minute)
+	tw.TriggerRepo(ctx, "o", "ra")
+	if n := len(listJobs(t, cs)); n != 2 {
+		t.Fatalf("trigger after 5 min: jobs = %d, want 2", n)
+	}
+}
+
+func TestTriggerRepo_DisabledOrUnknown(t *testing.T) {
+	tw, cs := newTestWorker(t, false)
+	tw.TriggerRepo(context.Background(), "o", "ra")
+	tw.Settings = func() Settings { return Settings{Enabled: true, Hour: 3} }
+	tw.TriggerRepo(context.Background(), "o", "nope")
+	if n := len(listJobs(t, cs)); n != 0 {
+		t.Fatalf("jobs = %d, want 0", n)
+	}
+}
+
+func TestLaunch_SecretOwnedByJob(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	tw.Identity = func(context.Context) (string, string, error) {
+		return "kuso-app[bot]", "kuso-app[bot] <1+kuso-app[bot]@users.noreply.github.com>", nil
+	}
+	tw.TriggerRepo(context.Background(), "o", "ra")
+	jobs := listJobs(t, cs)
+	if len(jobs) != 1 {
+		t.Fatalf("jobs = %d", len(jobs))
+	}
+	j := jobs[0]
+	secrets, err := cs.CoreV1().Secrets(testNS).List(context.Background(), metav1.ListOptions{})
+	if err != nil || len(secrets.Items) != 1 {
+		t.Fatalf("secrets = %v, %v", secrets, err)
+	}
+	s := secrets.Items[0]
+	if s.Name != j.Name || string(s.Data[tokenKey]) != "ghs_secret" {
+		t.Fatalf("secret %s data %v", s.Name, s.Data)
+	}
+	if len(s.OwnerReferences) != 1 || s.OwnerReferences[0].Kind != "Job" || s.OwnerReferences[0].Name != j.Name {
+		t.Fatalf("secret owner refs = %+v", s.OwnerReferences)
+	}
+	env := map[string]string{}
+	for _, e := range j.Spec.Template.Spec.Containers[0].Env {
+		env[e.Name] = e.Value
+	}
+	if env["RENOVATE_USERNAME"] != "kuso-app[bot]" || env["RENOVATE_GIT_AUTHOR"] == "" {
+		t.Fatalf("identity env missing: %v", env)
+	}
+}
+
+func TestLaunch_JobCreateFailureDeletesSecret(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	// A Job already holding the name makes Create fail.
+	name := jobName(7, tw.now)
+	if _, err := cs.BatchV1().Jobs(testNS).Create(context.Background(), &batchv1.Job{
+		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: testNS},
+	}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	tw.TriggerRepo(context.Background(), "o", "ra")
+	secrets, _ := cs.CoreV1().Secrets(testNS).List(context.Background(), metav1.ListOptions{})
+	if len(secrets.Items) != 0 {
+		t.Fatalf("token secret left behind: %v", secrets.Items[0].Name)
+	}
+}
+
+func TestSettingsFrom(t *testing.T) {
+	cases := []struct {
+		name string
+		spec map[string]any
+		want Settings
+	}{
+		{"missing", nil, Settings{Enabled: false, Hour: 3}},
+		{"garbled", map[string]any{"dependencyUpdates": "yes"}, Settings{Enabled: false, Hour: 3}},
+		{"enabled default hour", map[string]any{"dependencyUpdates": map[string]any{"enabled": true}}, Settings{Enabled: true, Hour: 3}},
+		{"float hour from json", map[string]any{"dependencyUpdates": map[string]any{"enabled": true, "hourUTC": float64(14)}}, Settings{Enabled: true, Hour: 14}},
+		{"int64 hour from unstructured", map[string]any{"dependencyUpdates": map[string]any{"enabled": true, "hourUTC": int64(0)}}, Settings{Enabled: true, Hour: 0}},
+		{"out of range hour", map[string]any{"dependencyUpdates": map[string]any{"enabled": true, "hourUTC": int64(24)}}, Settings{Enabled: true, Hour: 3}},
+		{"fractional hour", map[string]any{"dependencyUpdates": map[string]any{"enabled": true, "hourUTC": 2.5}}, Settings{Enabled: true, Hour: 3}},
+		{"enabled not bool", map[string]any{"dependencyUpdates": map[string]any{"enabled": "true"}}, Settings{Enabled: false, Hour: 3}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := SettingsFrom(c.spec); got != c.want {
+				t.Fatalf("SettingsFrom = %+v, want %+v", got, c.want)
+			}
+		})
+	}
+}

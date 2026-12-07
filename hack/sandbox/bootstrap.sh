@@ -99,6 +99,7 @@ if ! kubectl -n kuso get deployment kuso-registry >/dev/null 2>&1; then
 fi
 manifest registry | kubectl apply -f - >/dev/null
 manifest vulnscan-egress | kubectl apply -f - >/dev/null
+manifest deps-egress | kubectl apply -f - >/dev/null
 
 log "buildkitd"
 # Build daemons skip control-plane nodes unless labelled =on; the sandbox
