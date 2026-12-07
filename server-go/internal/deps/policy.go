@@ -48,8 +48,8 @@ type repoAcc struct {
 	automerge     string
 	enabledPaths  []string
 	disabledPaths []string
-	// unpreviewed: an enabled service would ship a merged bump without a
-	// preview, so nothing but other CI would gate the merge.
+	// unpreviewed: an enabled service gets only a build check on a bump
+	// PR, no preview deploy check.
 	unpreviewed bool
 	labels      []string
 }
@@ -59,10 +59,10 @@ type repoAcc struct {
 // installation of a service that pins none, as builds do; nil = such
 // services are left out.
 //
-// A repo automerges only when every enabled service on it gets a preview
-// for a PR into its default branch. Renovate counts a PR with no commit
-// statuses and green check runs as green, so a repo whose bumps get no
-// kuso deploy check would merge on CI alone.
+// A repo automerges majors only when every enabled service on it gets a
+// preview for a PR into its default branch. A service without one gets a
+// build check instead (github.Dispatcher), which is enough for minor and
+// patch bumps but not for a major.
 func Plan(projects []kube.KusoProject, services []kube.KusoService, resolve func(owner, repo string) int64) []Run {
 	byName := make(map[string]*kube.KusoProject, len(projects))
 	for i := range projects {
@@ -139,8 +139,8 @@ func Plan(projects []kube.KusoProject, services []kube.KusoService, resolve func
 			runs[k.installation] = r
 		}
 		automerge := a.automerge
-		if a.unpreviewed {
-			automerge = AutomergeOff
+		if a.unpreviewed && automerge == AutomergeAll {
+			automerge = AutomergeMinor
 		}
 		slices.Sort(a.labels)
 		r.Repos = append(r.Repos, RepoPolicy{
@@ -163,23 +163,14 @@ func Plan(projects []kube.KusoProject, services []kube.KusoService, resolve func
 	return out
 }
 
-// getsBumpPreview reports whether a bump PR into svc's default branch gets
-// a preview, by the dispatcher's static gates. Env-group clones never get
-// one and don't deploy production, so they don't count against the repo.
-// A missing base env isn't checked here: the dispatcher posts a failing
-// status for it, which keeps the PR red.
+// getsBumpPreview is github.BumpGetsPreview, except that env-group clones
+// count as previewed: they don't deploy production, so they don't count
+// against the repo.
 func getsBumpPreview(proj *kube.KusoProject, svc *kube.KusoService) bool {
 	if env := svc.Labels[kube.LabelEnv]; env != "" && env != "production" {
 		return true
 	}
-	if proj.Spec.Previews == nil || !proj.Spec.Previews.Enabled {
-		return false
-	}
-	if svc.Spec.Previews != nil && svc.Spec.Previews.Disabled {
-		return false
-	}
-	_, ok := github.PreviewTrigger(proj.Spec.Previews, builds.EffectiveDefaultBranch(proj, svc))
-	return ok
+	return github.BumpGetsPreview(proj, svc)
 }
 
 func requireLabel(proj *kube.KusoProject) string {

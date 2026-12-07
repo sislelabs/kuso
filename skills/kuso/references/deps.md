@@ -50,9 +50,11 @@ strictest automerge setting among them applies to the repo. Opting out a service
 that builds from the repo root has no effect while another service on the same repo
 stays enabled.
 
-Bumps merge themselves only when every enabled service on the repo gets a PR
-preview. With previews off for the project or a service, or preview triggers that
-don't cover the deploy branch, bump PRs still open but never merge on their own.
+A service that gets no PR preview (previews off for the project or the service, or
+preview triggers that don't cover the deploy branch) gets a dry-run build of the bump
+instead, posted as `kuso/<service> build check`. Minor and patch bumps merge on a
+green build check; majors merge themselves only when every enabled service on the
+repo gets a preview.
 
 ## Instance switch (admin)
 
