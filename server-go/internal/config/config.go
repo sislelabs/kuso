@@ -227,10 +227,19 @@ func (s *Service) UpdateSettings(ctx context.Context, spec map[string]any) error
 	if err != nil {
 		return fmt.Errorf("list kusoes: %w", err)
 	}
+	var cr *kube.Kuso
 	if len(kusoes) == 0 {
-		return ErrNotFound
+		created, err := s.createSettings(ctx, spec)
+		if err == nil || !apierrors.IsAlreadyExists(err) {
+			return err
+		}
+		// The cache hadn't caught up with a CR created moments ago.
+		if cr, err = s.Kube.GetKuso(ctx, s.Namespace, created); err != nil {
+			return fmt.Errorf("get kuso: %w", err)
+		}
+	} else {
+		cr = &kusoes[0]
 	}
-	cr := &kusoes[0]
 	// Merge top-level keys instead of replacing the spec: a settings
 	// form that sends only the keys it edits used to wipe the rest
 	// (banner, registry, templates). A null value removes a key.
@@ -254,6 +263,26 @@ func (s *Service) UpdateSettings(ctx context.Context, spec map[string]any) error
 		return fmt.Errorf("update kuso: %w", err)
 	}
 	return s.Reload(ctx)
+}
+
+// createSettings makes the singleton CR on installs that never created
+// one, which would otherwise refuse every settings write.
+func (s *Service) createSettings(ctx context.Context, spec map[string]any) (string, error) {
+	clean := make(map[string]any, len(spec))
+	for k, v := range spec {
+		if v != nil {
+			clean[k] = v
+		}
+	}
+	cr := &kube.Kuso{
+		ObjectMeta: objectMeta("kuso", s.Namespace),
+		Spec:       clean,
+	}
+	if _, err := s.Kube.Dynamic.Resource(kube.GVRKuso).Namespace(s.Namespace).
+		Create(ctx, toUnstructuredKuso(cr), metav1Create()); err != nil {
+		return cr.Name, fmt.Errorf("create kuso: %w", err)
+	}
+	return cr.Name, s.Reload(ctx)
 }
 
 // Errors mirroring sibling packages.

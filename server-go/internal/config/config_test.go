@@ -152,3 +152,25 @@ func TestUpdateSettings_MergesTopLevelKeys(t *testing.T) {
 		t.Errorf("registry wiped by an update that didn't mention it: %+v", got)
 	}
 }
+
+// Installs never created the singleton CR, so every settings write on
+// them 404'd ("kuso CR not found") until one was made by hand.
+func TestUpdateSettings_CreatesMissingCR(t *testing.T) {
+	t.Parallel()
+	s := newService(t, nil, false)
+	_ = s.Reload(context.Background())
+	if err := s.UpdateSettings(context.Background(), map[string]any{
+		"dependencyUpdates": map[string]any{"enabled": true},
+		"banner":            nil,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	got := s.Settings()
+	du, _ := got["dependencyUpdates"].(map[string]any)
+	if du["enabled"] != true {
+		t.Errorf("dependencyUpdates = %+v", got["dependencyUpdates"])
+	}
+	if _, ok := got["banner"]; ok {
+		t.Errorf("a null key was written into the new CR: %+v", got)
+	}
+}
