@@ -2,9 +2,11 @@ package builds
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/kube"
@@ -77,5 +79,37 @@ func TestMarkReleaseFailed_RedactsSecretValues(t *testing.T) {
 	}
 	if ev := em.events[0]; strings.Contains(ev.Body+ev.Description, "S3cretPassw0rd") {
 		t.Errorf("notification leaks the secret: %q", ev.Body)
+	}
+}
+
+// Conn identity fields are words that appear all over build logs; only the
+// credentials beside them are scrubbed.
+func TestSecretValuesForBuild_SkipsConnIdentityFields(t *testing.T) {
+	t.Parallel()
+	build := &kube.KusoBuild{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-api-def", Namespace: "kuso"},
+		Spec:       kube.KusoBuildSpec{Project: "alpha", Service: "alpha-api", Ref: "def"},
+	}
+	s := fakeService(t, seedBuild(build))
+	_, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Create(context.Background(), &corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: kube.ServiceSecretName("alpha", "api"), Namespace: "kuso"},
+		Data: map[string][]byte{
+			"POSTGRES_USER":     []byte("postgres"),
+			"POSTGRES_HOST":     []byte("alpha-db-rw.kuso.svc"),
+			"POSTGRES_DB":       []byte("appdata"),
+			"POSTGRES_PASSWORD": []byte("S3cretPassw0rd"),
+			"DATABASE_URL":      []byte("postgres://postgres:S3cretPassw0rd@alpha-db-rw.kuso.svc:5432/appdata"),
+		},
+	}, metav1.CreateOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	vals := s.secretValuesForBuild(context.Background(), "kuso", build)
+	got := redactSecrets("apk add postgresql16-client; pw S3cretPassw0rd", vals)
+	if got != "apk add postgresql16-client; pw [redacted]" {
+		t.Fatalf("redacted = %q", got)
+	}
+	if slices.Contains(vals, "alpha-db-rw.kuso.svc") || slices.Contains(vals, "appdata") {
+		t.Fatalf("identity values kept for scrubbing: %v", vals)
 	}
 }

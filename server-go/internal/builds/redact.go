@@ -2,6 +2,7 @@ package builds
 
 import (
 	"context"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -68,7 +69,10 @@ func (s *Service) secretValuesForBuild(ctx context.Context, ns string, b *kube.K
 		if err != nil {
 			continue
 		}
-		for _, raw := range sec.Data {
+		for k, raw := range sec.Data {
+			if connIdentityKey(k) {
+				continue
+			}
 			v := string(raw)
 			add(v)
 			if strings.Contains(v, "\n") {
@@ -79,6 +83,16 @@ func (s *Service) secretValuesForBuild(ctx context.Context, ns string, b *kube.K
 		}
 	}
 	return out
+}
+
+// connIdentityRE matches the connection fields addon conn Secrets carry
+// beside their credentials (POSTGRES_USER, REDIS_HOST, MYSQL_DB…). Their
+// values are words like "postgres" or "app", and scrubbing them blanked
+// every package name and path containing one.
+var connIdentityRE = regexp.MustCompile(`(?i)(^|_)(HOST|HOSTNAME|PORT|USER|USERNAME|DB|DATABASE|REGION|BUCKET|ENDPOINT)$`)
+
+func connIdentityKey(k string) bool {
+	return connIdentityRE.MatchString(k) && !IsSensitiveBuildEnvKey(k)
 }
 
 func secretKeyRefName(valueFrom map[string]any) string {
