@@ -8,7 +8,7 @@ allowed-tools: Bash(kuso:*), Bash(curl:*), Bash(awk:*), Bash(ssh:*), Read, Edit,
 
 This project is deployed via [kuso](https://github.com/sislelabs/kuso), a self-hosted Kubernetes PaaS. The user has a `kuso` CLI on their PATH and a logged-in session. **Always drive operations through `kuso`, not raw `kubectl`**: the CLI goes through the same auth and permission layers users hit, so what you see is what they see.
 
-This skill is current to **v0.56.0**. Run `kuso version` to see what's on the user's machine. The CLI updates itself and this skill once a day in the background; `kuso self-update` does it now, `KUSO_AUTO_UPDATE=0` turns it off (`references/setup.md`).
+This skill is current to **v0.56.1**. Run `kuso version` to see what's on the user's machine. The CLI updates itself and this skill once a day in the background; `kuso self-update` does it now, `KUSO_AUTO_UPDATE=0` turns it off (`references/setup.md`).
 
 ## Read only what the task needs
 
