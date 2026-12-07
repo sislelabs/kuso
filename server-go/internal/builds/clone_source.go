@@ -65,7 +65,7 @@ func (s *Service) CloneSource(ctx context.Context, project, service string) (Clo
 	if owner == "" {
 		return out, nil
 	}
-	id := githubInstallationID(proj, svc)
+	id := GithubInstallationID(proj, svc)
 	if id == 0 && s.InstallResolver != nil {
 		if got, err := s.InstallResolver.ResolveInstallationForRepo(ctx, owner, repo); err == nil {
 			id = got

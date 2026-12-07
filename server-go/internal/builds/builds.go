@@ -1002,7 +1002,7 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		}
 	}
 
-	installationID := githubInstallationID(proj, svcCR)
+	installationID := GithubInstallationID(proj, svcCR)
 	// A GitHub App installation only applies to github.com repos. Any other
 	// host must never see a GitHub token (git sends it after a 401).
 	if owner, _ := splitGithubURL(repoURL); owner == "" {
@@ -1599,7 +1599,7 @@ func (s *Service) adoptCloneTokenSecret(ctx context.Context, ns, buildName, buil
 // for full SHAs, otherwise the ref verbatim. Exported for the GitHub
 // webhook handler in Phase 6.
 // (ImageTag / buildCRName / shortRef / buildCacheDisabled /
-// githubInstallationID / splitGithubURL moved to refs.go alongside
+// GithubInstallationID / splitGithubURL moved to refs.go alongside
 // containerNames / completedCondition. This file keeps the
 // stateful Service surface; refs.go holds the pure helpers.)
 
