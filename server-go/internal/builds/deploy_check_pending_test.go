@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -139,5 +140,69 @@ func TestDesiredDeployCheck_DecidedStamp(t *testing.T) {
 				t.Errorf("deploy check posts = %+v, want pending posted: %v", posts, wantPost)
 			}
 		})
+	}
+}
+
+func TestDeployCheckTimeout(t *testing.T) {
+	cases := []struct {
+		name     string
+		age      time.Duration
+		verdicts []db.DeployVerdict
+		wantPost bool
+		wantMark string
+	}{
+		{name: "no verdict after 30m posts failure", age: 31 * time.Minute, wantPost: true, wantMark: "timed-out"},
+		{name: "no verdict before 30m waits", age: 29 * time.Minute, wantMark: "posted"},
+		{name: "watching verdict waits", age: 31 * time.Minute, verdicts: []db.DeployVerdict{{Build: "b1", State: "watching"}}, wantMark: "posted"},
+		{name: "decided verdict stamps decided", age: 31 * time.Minute, verdicts: []db.DeployVerdict{{Build: "b1", State: "healthy"}}, wantMark: "decided"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := fakeService(t,
+				seedProject("shop", "main", "https://github.com/acme/shop", 42),
+				seedProductionEnv("shop", "web"),
+				seedPRPreviewEnv("shop", "web", "renovate/next-15.x"),
+				seedBuild(githubBuild("b1", "renovate/next-15.x", "succeeded", map[string]string{
+					annDeployCheckPending:   "posted",
+					annDeployCheckPendingAt: time.Now().Add(-tc.age).UTC().Format(time.RFC3339),
+				})),
+			)
+			rep := &fakeStatusReporter{}
+			verdicts := &fakeDeployVerdicts{rows: map[string][]db.DeployVerdict{}}
+			if tc.verdicts != nil {
+				verdicts.rows["b1"] = tc.verdicts
+			}
+			p := &Poller{Svc: svc, CommitStatuses: rep, DeployVerdicts: verdicts}
+			syncOnce(t, p)
+			syncOnce(t, p)
+
+			posts := deployCheckPosts(rep.snapshot())
+			if tc.wantPost {
+				if len(posts) != 1 || posts[0].State != "failure" || posts[0].Description != "Preview never became ready" {
+					t.Fatalf("posts = %+v, want one failure", posts)
+				}
+			} else if len(posts) != 0 {
+				t.Fatalf("posts = %+v, want none", posts)
+			}
+			b, _ := svc.Kube.GetKusoBuild(context.Background(), "kuso", "b1")
+			if got := b.Annotations[annDeployCheckPending]; got != tc.wantMark {
+				t.Errorf("annotation = %q, want %q", got, tc.wantMark)
+			}
+		})
+	}
+}
+
+func TestDesiredDeployCheck_StampsPendingTime(t *testing.T) {
+	svc := fakeService(t,
+		seedProject("shop", "main", "https://github.com/acme/shop", 42),
+		seedProductionEnv("shop", "web"),
+		seedPRPreviewEnv("shop", "web", "renovate/next-15.x"),
+		seedBuild(githubBuild("b1", "renovate/next-15.x", "succeeded", nil)),
+	)
+	p := &Poller{Svc: svc, CommitStatuses: &fakeStatusReporter{}, DeployVerdicts: &fakeDeployVerdicts{}}
+	syncOnce(t, p)
+	b, _ := svc.Kube.GetKusoBuild(context.Background(), "kuso", "b1")
+	if at, err := time.Parse(time.RFC3339, b.Annotations[annDeployCheckPendingAt]); err != nil || time.Since(at) > time.Minute {
+		t.Errorf("pending-at = %q", b.Annotations[annDeployCheckPendingAt])
 	}
 }
