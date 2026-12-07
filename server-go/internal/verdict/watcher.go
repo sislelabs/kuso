@@ -237,9 +237,10 @@ func (w *Watcher) start(ctx context.Context, e Env, prev db.DeployVerdict, seen 
 		if prev.Guard == GuardReverted && e.Image == prev.PreviousImage {
 			v.Guard, v.GuardDetail = GuardIsRevert, "the guard went back to this version after "+label(prev.Build, prev.Image)+" regressed"
 		}
-	} else if now.Sub(since) > e.Verify.WatchWindow()+staleRollout {
+	} else if now.Sub(since) > e.Verify.WatchWindow()+staleRollout && !(e.Preview && kube.IsBumpBranch(e.HeadRef)) {
 		// A rollout that finished long before kuso first saw the env (the
-		// upgrade that brought deploy checks): recorded, not judged.
+		// upgrade that brought deploy checks): recorded, not judged. A bump
+		// preview is always judged: its pending deploy check gates automerge.
 		v.State = StateBaseline
 	}
 	if v.State == StateWatching {

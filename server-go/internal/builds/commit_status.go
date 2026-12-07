@@ -348,7 +348,9 @@ func (p *Poller) syncDeployCheckPending(ctx context.Context, ns string, builds [
 			}
 			mark := "posted"
 			for _, v := range verdicts[build.Name] {
-				if v.State != verdict.StateWatching {
+				// A baseline row was recorded, not judged: it reports nothing.
+				switch v.State {
+				case verdict.StateHealthy, verdict.StateInconclusive, verdict.StateRegressed:
 					mark = "decided"
 				}
 			}
