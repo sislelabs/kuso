@@ -114,6 +114,27 @@ type Reporter interface {
 	Report(ctx context.Context, env Env, v db.DeployVerdict)
 }
 
+// BumpPR is a merged dependency bump pull request.
+type BumpPR struct {
+	Owner, Repo    string
+	InstallationID int64
+	Number         int
+	Title, URL     string
+	HeadRef        string
+	// NodeID is the GraphQL id a revert is opened against.
+	NodeID string
+}
+
+// Bumps knows which production deploys are the merge of a dependency bump
+// PR. Implemented in cmd/kuso-server over GitHub.
+type Bumps interface {
+	// Origin reports the merged bump PR the build behind v came from.
+	Origin(ctx context.Context, e Env, v db.DeployVerdict) (BumpPR, bool, error)
+	// Regressed is told once the guard has acted on a regressed deploy
+	// of pr; v carries the guard's outcome.
+	Regressed(ctx context.Context, e Env, v db.DeployVerdict, pr BumpPR)
+}
+
 // Emitter is notify.Dispatcher.
 type Emitter interface{ Emit(notify.Event) }
 
@@ -137,6 +158,8 @@ type Watcher struct {
 	SampleEvery int
 	// RequestLog reports whether requests are being collected at all.
 	RequestLog func(ctx context.Context) bool
+	// Bumps is nil without a GitHub App: no deploy counts as a bump.
+	Bumps Bumps
 
 	Checker Checker
 	Now     func() time.Time
@@ -349,7 +372,11 @@ func (w *Watcher) decide(ctx context.Context, e Env, v db.DeployVerdict, checks 
 	}
 	w.Logger.Info("deploy check: verdict", "env", e.key(), "build", v.Build, "state", state, "summary", summary)
 	if state == StateRegressed {
-		v.Guard, v.GuardDetail = w.guard(ctx, e, v, evidence)
+		pr, bump := w.bumpOrigin(ctx, e, v)
+		v.Guard, v.GuardDetail = w.guard(ctx, e, v, evidence, bump)
+		if bump {
+			w.Bumps.Regressed(ctx, e, v, pr)
+		}
 	}
 	if !e.Preview {
 		w.notify(e, v)
@@ -385,15 +412,35 @@ func (w *Watcher) signals(ctx context.Context, e Env, v db.DeployVerdict, end ti
 	return s, nil
 }
 
+// bumpLookupBudget bounds the GitHub lookup inside the tick.
+const bumpLookupBudget = 5 * time.Second
+
+// bumpOrigin reports whether a production deploy is the merge of a bump
+// PR. A failed lookup counts as not a bump: the service's own guard
+// setting decides, and the verdict stands either way.
+func (w *Watcher) bumpOrigin(ctx context.Context, e Env, v db.DeployVerdict) (BumpPR, bool) {
+	if w.Bumps == nil || e.Preview || e.Group != "production" || v.Build == "" {
+		return BumpPR{}, false
+	}
+	ctx, cancel := context.WithTimeout(ctx, bumpLookupBudget)
+	defer cancel()
+	pr, ok, err := w.Bumps.Origin(ctx, e, v)
+	if err != nil {
+		w.Logger.Warn("deploy check: bump lookup", "env", e.key(), "build", v.Build, "err", err)
+		return BumpPR{}, false
+	}
+	return pr, ok
+}
+
 // guard acts on a regressed verdict and says what it did. A failed check
 // always goes back (it gates the release); anything else only with the
-// guard on.
-func (w *Watcher) guard(ctx context.Context, e Env, v db.DeployVerdict, evidence []Evidence) (string, string) {
+// guard on, which a merged dependency bump turns on by itself.
+func (w *Watcher) guard(ctx context.Context, e Env, v db.DeployVerdict, evidence []Evidence, bump bool) (string, string) {
 	checkFailed := false
 	for _, ev := range evidence {
 		checkFailed = checkFailed || ev.Kind == KindCheckFailed
 	}
-	guardOn := e.Verify != nil && e.Verify.Guard
+	guardOn := (e.Verify != nil && e.Verify.Guard) || bump
 	if !checkFailed && !guardOn {
 		return v.Guard, v.GuardDetail
 	}
