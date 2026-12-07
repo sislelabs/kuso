@@ -36,7 +36,9 @@ type PullRequestEvent struct {
 	HeadSHA  string
 	BaseRef  string
 	Draft    bool
-	Labels   []string
+	// Merged is true on a closed event whose PR was merged (GitHub only).
+	Merged bool
+	Labels []string
 	// AddedLabels are the labels a PRActionLabeled event added.
 	AddedLabels []string
 	// Fork is true when the head branch lives in another repo.
@@ -120,6 +122,7 @@ func (p *prEvent) neutral() *PullRequestEvent {
 		HeadSHA:           p.PullRequest.Head.SHA,
 		BaseRef:           p.PullRequest.Base.Ref,
 		Draft:             p.PullRequest.Draft,
+		Merged:            p.PullRequest.Merged,
 		Fork:              isForkPR(p),
 		AuthorTrusted:     strings.EqualFold(p.PullRequest.AuthorAssociation, "OWNER"),
 		AuthorAssociation: p.PullRequest.AuthorAssociation,

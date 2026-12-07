@@ -1,0 +1,78 @@
+package main
+
+import (
+	"context"
+	"log/slog"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"kuso/server/internal/builds"
+	"kuso/server/internal/db"
+	"kuso/server/internal/notify"
+	"kuso/server/internal/verdict"
+)
+
+type fakeTrigger struct{ calls chan string }
+
+func (f *fakeTrigger) TriggerRepo(_ context.Context, owner, repo string) {
+	f.calls <- owner + "/" + repo
+}
+
+type fakeEmitter struct {
+	mu     sync.Mutex
+	events []notify.Event
+}
+
+func (f *fakeEmitter) Emit(e notify.Event) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.events = append(f.events, e)
+}
+
+func bumpReporter() (*prReporter, *fakeTrigger, *fakeEmitter) {
+	tr, em := &fakeTrigger{calls: make(chan string, 4)}, &fakeEmitter{}
+	return &prReporter{logger: slog.New(slog.DiscardHandler), deps: tr, notify: em}, tr, em
+}
+
+func prEnv(headRef string) verdict.Env {
+	return verdict.Env{Project: "p", Service: "web", Group: "pr-7", Preview: true, PRNumber: 7, HeadRef: headRef}
+}
+
+var ghStatus = builds.CommitStatus{Owner: "acme", Repo: "web"}
+
+func TestPRReport_BumpGreenTriggersRenovate(t *testing.T) {
+	r, tr, _ := bumpReporter()
+	r.reactToBump(prEnv("renovate/lodash-4.x"), db.DeployVerdict{State: verdict.StateHealthy}, ghStatus)
+	select {
+	case got := <-tr.calls:
+		if got != "acme/web" {
+			t.Fatalf("triggered %q", got)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("renovate not triggered")
+	}
+}
+
+func TestPRReport_BumpRegressedEmitsFailing(t *testing.T) {
+	r, tr, em := bumpReporter()
+	r.reactToBump(prEnv("renovate/lodash-4.x"), db.DeployVerdict{State: verdict.StateRegressed, Summary: "5xx up"}, ghStatus)
+	if len(em.events) != 1 || em.events[0].Type != notify.EventDepsFailing || !strings.Contains(em.events[0].Body, "#7") {
+		t.Fatalf("events: %+v", em.events)
+	}
+	if len(tr.calls) != 0 {
+		t.Fatal("regressed bump triggered a run")
+	}
+}
+
+func TestPRReport_NonBumpNoTrigger(t *testing.T) {
+	r, tr, em := bumpReporter()
+	for _, s := range []string{verdict.StateHealthy, verdict.StateRegressed} {
+		r.reactToBump(prEnv("feat/x"), db.DeployVerdict{State: s}, ghStatus)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if len(tr.calls) != 0 || len(em.events) != 0 {
+		t.Fatalf("non-bump reacted: %d triggers, %+v", len(tr.calls), em.events)
+	}
+}

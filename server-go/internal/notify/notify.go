@@ -155,6 +155,13 @@ const (
 	EventDeployRegressed EventType = "deploy.regressed"
 )
 
+// Dependency bump PRs (internal/deps): a bump's preview regressed, and a
+// bump PR was merged.
+const (
+	EventDepsFailing EventType = "deps.failing"
+	EventDepsMerged  EventType = "deps.merged"
+)
+
 // EventTypeInfo is one entry of the subscribable-event catalogue served
 // at GET /api/notifications/event-types. The JSON shape is a contract
 // with the web settings UI.
@@ -185,7 +192,9 @@ var EventCatalogue = []EventTypeInfo{
 	{EventDeployRolledBack, "Deploy rolled back", "build", ""},
 	{EventDeployVerified, "Deploy checked: healthy", "build", ""},
 	{EventDeployRegressed, "Deploy checked: regressed", "build", "@here"}, // production only; other envs are warn
-	{EventPodCrashed, "Pod crashed", "runtime", "@here"},                  // production only; other envs are warn
+	{EventDepsFailing, "Dependency bump failing", "build", "@here"},
+	{EventDepsMerged, "Dependency bump merged", "build", ""},
+	{EventPodCrashed, "Pod crashed", "runtime", "@here"}, // production only; other envs are warn
 	{EventPodRecovered, "Pod recovered", "runtime", ""},
 	{EventUptimeDown, "Service down", "runtime", "@here"},
 	{EventUptimeRecovered, "Service back up", "runtime", ""},
