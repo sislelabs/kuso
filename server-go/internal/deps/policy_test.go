@@ -51,6 +51,15 @@ func TestPlan(t *testing.T) {
 			want: []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor", IgnorePaths: []string{"apps/api/**"}}}}},
 		},
 		{
+			name:     "service path without URL borrows only the project URL",
+			projects: []kube.KusoProject{proj("p", repoURL, 7, nil)},
+			services: []kube.KusoService{
+				svc("p", "web", &kube.KusoRepoRef{Path: "apps/web"}, nil),
+				svc("p", "api", &kube.KusoRepoRef{Path: "apps/api"}, off),
+			},
+			want: []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor", IgnorePaths: []string{"apps/api/**"}}}}},
+		},
+		{
 			name:     "repo absent when every service opted out",
 			projects: []kube.KusoProject{proj("p", repoURL, 7, nil)},
 			services: []kube.KusoService{

@@ -62,10 +62,19 @@ func Plan(projects []kube.KusoProject, services []kube.KusoService) []Run {
 			continue
 		}
 		ref := svc.Spec.Repo
-		if ref == nil || ref.URL == "" {
-			ref = proj.Spec.DefaultRepo
+		if (ref == nil || ref.URL == "") && proj.Spec.DefaultRepo != nil {
+			// Mirror builds: borrow only the URL, keep the service's own path.
+			merged := *proj.Spec.DefaultRepo
+			merged.Path = ""
+			if ref != nil {
+				merged.Path = ref.Path
+			}
+			ref = &merged
 		}
-		if ref == nil || kube.RepoProviderForRef(ref) != kube.ProviderGitHub {
+		if ref == nil || ref.URL == "" {
+			continue
+		}
+		if kube.RepoProviderForRef(ref) != kube.ProviderGitHub {
 			continue
 		}
 		owner, repo := github.ParseGithubRepoURL(ref.URL)
