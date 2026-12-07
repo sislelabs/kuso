@@ -19,6 +19,12 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.56.7] — 2026-12-07
+
+### Other
+- Point fresh installs' control-plane DSN at the primary, not PgBouncer ([5634be3](https://github.com/sislelabs/kuso/commit/5634be361795762e15f18c1b0a4fd1393f920ee5))
+- Stop scrubbing addon conn identity fields from build logs ([8addaa1](https://github.com/sislelabs/kuso/commit/8addaa17816debf16d30c445f0b446c4c1121b36))
+
 ## [0.56.6] — 2026-12-07
 
 ### Other
@@ -2507,11 +2513,6 @@ messages on every release. The format is loosely based on
 
 ### Other
 - Reject malformed refs and allow rebuilding an already-built commit ([0487b74](https://github.com/sislelabs/kuso/commit/0487b743576c776b7d54c6f1829b86051e154348))
-
-## [0.28.1] — 2026-10-03
-
-### 🐛 Bug Fixes
-- Fix deploy lifecycle defects found by the e2e run ([81e340a](https://github.com/sislelabs/kuso/commit/81e340a07fff9306764af4f996b5ade5a3ba759d))
 
 
 ---
