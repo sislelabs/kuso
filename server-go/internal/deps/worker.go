@@ -270,21 +270,30 @@ func (r InstallationResolver) bind(ctx context.Context, log *slog.Logger) func(o
 	}
 }
 
-// PlanByProject is the plan of each project on its own, keyed by project.
-func PlanByProject(ctx context.Context, kc *kube.Client, resolve InstallationResolver, log *slog.Logger) (map[string][]Run, error) {
-	projects, services, err := listCRs(ctx, kc)
+// PlanByProject is the plan of each named project on its own, keyed by
+// project. It lists only those projects' services: it runs on a request.
+func PlanByProject(ctx context.Context, kc *kube.Client, names []string, resolve InstallationResolver, log *slog.Logger) (map[string][]Run, error) {
+	projects, err := kc.ListKusoProjects(ctx, "")
 	if err != nil {
 		return nil, err
 	}
 	bound := resolve.bind(ctx, log)
-	out := make(map[string][]Run, len(projects))
-	for _, p := range projects {
-		ps, ss := onlyProject(projects, services, p.Name)
-		out[p.Name] = Plan(ps, ss, bound)
+	out := make(map[string][]Run, len(names))
+	for _, name := range names {
+		ps, _ := onlyProject(projects, nil, name)
+		if len(ps) == 0 {
+			continue
+		}
+		ss, err := kc.ListProjectServices(ctx, "", name)
+		if err != nil {
+			return nil, err
+		}
+		out[name] = Plan(ps, ss, bound)
 	}
 	return out, nil
 }
 
+// listCRs reads every project and service for the leader's worker.
 func listCRs(ctx context.Context, kc *kube.Client) ([]kube.KusoProject, []kube.KusoService, error) {
 	projects, err := kc.ListKusoProjects(ctx, "")
 	if err != nil {

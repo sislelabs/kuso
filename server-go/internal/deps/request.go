@@ -48,9 +48,10 @@ func RequestRun(ctx context.Context, kc *kube.Client, namespace, project string)
 
 // kusoCR returns the config CR's name and its run request ("" when none).
 // It reads the apiserver, not the informer cache: a stale cache would
-// replay a request the worker already cleared.
+// replay a request the worker already cleared. The CR is a singleton, so
+// one item is all there is to read.
 func kusoCR(ctx context.Context, kc *kube.Client, namespace string) (name, request string, err error) {
-	list, err := kc.Dynamic.Resource(kube.GVRKuso).Namespace(namespace).List(ctx, metav1.ListOptions{})
+	list, err := kc.Dynamic.Resource(kube.GVRKuso).Namespace(namespace).List(ctx, metav1.ListOptions{Limit: 1})
 	if err != nil {
 		return "", "", fmt.Errorf("list kusoes: %w", err)
 	}
