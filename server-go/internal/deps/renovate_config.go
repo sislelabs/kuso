@@ -1,0 +1,85 @@
+package deps
+
+import "encoding/json"
+
+var nonMajorUpdateTypes = []string{"minor", "patch", "pin", "digest"}
+
+type packageRule struct {
+	MatchUpdateTypes []string `json:"matchUpdateTypes"`
+	GroupName        string   `json:"groupName,omitempty"`
+	Automerge        *bool    `json:"automerge,omitempty"`
+}
+
+type managerToggle struct {
+	Enabled bool `json:"enabled"`
+}
+
+type repoOverride struct {
+	Repository   string        `json:"repository"`
+	IgnorePaths  []string      `json:"ignorePaths,omitempty"`
+	PackageRules []packageRule `json:"packageRules,omitempty"`
+}
+
+type renovateConfig struct {
+	Onboarding        bool          `json:"onboarding"`
+	RequireConfig     string        `json:"requireConfig"`
+	PlatformCommit    string        `json:"platformCommit"`
+	GitAuthor         string        `json:"gitAuthor,omitempty"`
+	Schedule          []string      `json:"schedule"`
+	AutomergeSchedule []string      `json:"automergeSchedule"`
+	RebaseWhen        string        `json:"rebaseWhen"`
+	GithubActions     managerToggle `json:"github-actions"`
+	PackageRules      []packageRule `json:"packageRules"`
+	// Repositories mixes plain "owner/repo" strings with repoOverride
+	// objects, both of which Renovate's self-hosted config accepts.
+	Repositories []any `json:"repositories"`
+}
+
+// RenovateConfig renders the global config (RENOVATE_CONFIG) for one run.
+// Automerge is expressed only as per-repo packageRules, so an "off" repo
+// with no ignores stays a plain string.
+func RenovateConfig(r Run, author string) ([]byte, error) {
+	cfg := renovateConfig{
+		Onboarding:        false,
+		RequireConfig:     "optional",
+		PlatformCommit:    "enabled",
+		GitAuthor:         author,
+		Schedule:          []string{"before 5am on monday"},
+		AutomergeSchedule: []string{"at any time"},
+		RebaseWhen:        "behind-base-branch",
+		GithubActions:     managerToggle{Enabled: false},
+		PackageRules: []packageRule{
+			{MatchUpdateTypes: nonMajorUpdateTypes, GroupName: "all non-major dependencies"},
+		},
+		Repositories: make([]any, 0, len(r.Repos)),
+	}
+	for _, p := range r.Repos {
+		name := p.Owner + "/" + p.Repo
+		rules := automergeRules(p.Automerge)
+		if len(rules) == 0 && len(p.IgnorePaths) == 0 {
+			cfg.Repositories = append(cfg.Repositories, name)
+			continue
+		}
+		cfg.Repositories = append(cfg.Repositories, repoOverride{
+			Repository:   name,
+			IgnorePaths:  p.IgnorePaths,
+			PackageRules: rules,
+		})
+	}
+	return json.Marshal(cfg)
+}
+
+func automergeRules(automerge string) []packageRule {
+	on := true
+	switch automerge {
+	case AutomergeMinor:
+		return []packageRule{{MatchUpdateTypes: nonMajorUpdateTypes, Automerge: &on}}
+	case AutomergeAll:
+		return []packageRule{
+			{MatchUpdateTypes: nonMajorUpdateTypes, Automerge: &on},
+			{MatchUpdateTypes: []string{"major"}, Automerge: &on},
+		}
+	default:
+		return nil
+	}
+}

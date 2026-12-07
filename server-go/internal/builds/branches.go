@@ -69,7 +69,7 @@ func (s *Service) ListRepoBranches(ctx context.Context, project, service string)
 		}
 	}
 	if owner, repo := splitGithubURL(repoURL); owner != "" {
-		installationID := githubInstallationID(proj, svcCR)
+		installationID := GithubInstallationID(proj, svcCR)
 		if installationID == 0 && s.InstallResolver != nil {
 			if id, rerr := s.InstallResolver.ResolveInstallationForRepo(rctx, owner, repo); rerr == nil && id > 0 {
 				installationID = id

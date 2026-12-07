@@ -120,7 +120,7 @@ func (s *Service) ReadEnvExample(ctx context.Context, project, service string) (
 		return nil, fmt.Errorf("%w: importing .env.example works for github.com repos only", ErrInvalid)
 	}
 
-	installationID := githubInstallationID(proj, svcCR)
+	installationID := GithubInstallationID(proj, svcCR)
 	if installationID == 0 && s.InstallResolver != nil {
 		if id, rerr := s.InstallResolver.ResolveInstallationForRepo(ctx, owner, repo); rerr == nil && id > 0 {
 			installationID = id

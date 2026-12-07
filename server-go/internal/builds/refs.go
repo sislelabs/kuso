@@ -147,7 +147,7 @@ func buildCacheDisabled(proj *kube.KusoProject) bool {
 	return proj.Annotations["kuso.sislelabs.com/build-cache-disabled"] == "true"
 }
 
-// githubInstallationID resolves the GitHub App installation ID to use
+// GithubInstallationID resolves the GitHub App installation ID to use
 // for cloning a service's repo. Service-level wins over project-level
 // so a project linked to org A can host a service whose repo lives
 // in org B (different installations). Falls back to project-level
@@ -163,7 +163,7 @@ func buildCacheDisabled(proj *kube.KusoProject) bool {
 // auto-resolves via the GH-app cache before reaching this fallback,
 // so a project pointed at a private repo whose org has the App
 // installed Just Works without manual installationID plumbing.
-func githubInstallationID(proj *kube.KusoProject, svc *kube.KusoService) int64 {
+func GithubInstallationID(proj *kube.KusoProject, svc *kube.KusoService) int64 {
 	if svc != nil && svc.Spec.Github != nil && svc.Spec.Github.InstallationID > 0 {
 		return svc.Spec.Github.InstallationID
 	}
