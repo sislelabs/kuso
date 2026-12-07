@@ -38,7 +38,11 @@ type renovateConfig struct {
 	// without kuso's deploy check going green.
 	PlatformAutomerge bool          `json:"platformAutomerge"`
 	GithubActions     managerToggle `json:"github-actions"`
-	PackageRules      []packageRule `json:"packageRules"`
+	// Constraints caps npm below 12: npm 12's allow-remote=none default
+	// refuses registry tarballs of bundleDependencies packages (e.g.
+	// @tailwindcss/oxide-wasm32-wasi), failing every lockfile update.
+	Constraints  map[string]string `json:"constraints"`
+	PackageRules []packageRule     `json:"packageRules"`
 	// Repositories mixes plain "owner/repo" strings with repoOverride
 	// objects, both of which Renovate's self-hosted config accepts.
 	Repositories []any `json:"repositories"`
@@ -59,6 +63,7 @@ func RenovateConfig(r Run, author string) ([]byte, error) {
 		RebaseWhen:        "behind-base-branch",
 		PlatformAutomerge: false,
 		GithubActions:     managerToggle{Enabled: false},
+		Constraints:       map[string]string{"npm": "<12"},
 		PackageRules: []packageRule{
 			{MatchUpdateTypes: nonMajorUpdateTypes, GroupName: "all non-major dependencies"},
 			// kuso deps list tells majors by this label.
