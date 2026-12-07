@@ -463,3 +463,21 @@ func TestWorkerTick_DisabledClearsRunRequest(t *testing.T) {
 		t.Fatal("request kept while disabled; it would fire whenever the switch is turned on")
 	}
 }
+
+func TestRunNow_RefusesInstallationThatCannotPostStatuses(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	tw.StatusesWritable = func(_ context.Context, inst int64) (bool, error) { return inst != 7, nil }
+	n, err := tw.RunNow(context.Background(), "", "")
+	if !errors.Is(err, ErrCannotPostStatuses) {
+		t.Fatalf("err = %v, want ErrCannotPostStatuses", err)
+	}
+	jobs := listJobs(t, cs)
+	if n != 1 || len(jobs) != 1 || jobs[0].Labels[labelInstallation] != "9" {
+		t.Fatalf("launched %d (%d jobs), want only installation 9", n, len(jobs))
+	}
+	for _, m := range tw.mints {
+		if m.inst == 7 {
+			t.Fatal("minted a token for installation 7, which can't post statuses")
+		}
+	}
+}

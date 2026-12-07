@@ -1951,6 +1951,8 @@ func main() {
 					Mint:      ghDeps.Client.MintDepsToken,
 					Identity:  ghDeps.Client.AppBotIdentity,
 					Logger:    logger.With("component", "deps"),
+
+					StatusesWritable: ghDeps.Client.StatusesWritable,
 				}
 				if ghDeps.Cache != nil {
 					depsCache := ghDeps.Cache

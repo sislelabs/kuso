@@ -64,6 +64,16 @@ func (c *Client) InstallationPermissionGaps(ctx context.Context) ([]PermissionGa
 	}
 }
 
+// StatusesWritable reports whether installationID may post commit
+// statuses. Without it kuso's deploy check never reaches a PR.
+func (c *Client) StatusesWritable(ctx context.Context, installationID int64) (bool, error) {
+	ins, _, err := c.App().Apps.GetInstallation(ctx, installationID)
+	if err != nil {
+		return false, fmt.Errorf("github: get installation %d: %w", installationID, err)
+	}
+	return permissionCovers(ins.GetPermissions().GetStatuses(), "write"), nil
+}
+
 func permissionCovers(granted, want string) bool {
 	switch want {
 	case "read":

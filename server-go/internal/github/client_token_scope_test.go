@@ -173,3 +173,27 @@ func TestAppBotIdentity(t *testing.T) {
 		t.Fatalf("API calls = %d, want 2 (cached after first success)", calls)
 	}
 }
+
+func TestStatusesWritable(t *testing.T) {
+	for _, c := range []struct {
+		level string
+		want  bool
+	}{{"write", true}, {"read", false}, {"", false}} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if !strings.HasSuffix(r.URL.Path, "/app/installations/42") {
+				t.Errorf("unexpected path: %q", r.URL.Path)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			perms := `{}`
+			if c.level != "" {
+				perms = `{"statuses":"` + c.level + `"}`
+			}
+			_, _ = w.Write([]byte(`{"id":42,"permissions":` + perms + `}`))
+		}))
+		got, err := testClient(t, srv.URL).StatusesWritable(context.Background(), 42)
+		srv.Close()
+		if err != nil || got != c.want {
+			t.Fatalf("statuses=%q: StatusesWritable = %v, %v; want %v", c.level, got, err, c.want)
+		}
+	}
+}
