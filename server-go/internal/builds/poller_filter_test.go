@@ -29,6 +29,8 @@ func TestDoneBuildNeedsPoll(t *testing.T) {
 		{"created long ago, completed recently", mk(old, map[string]string{
 			annCommitStatus: "success", annCompletedAt: now.Add(-10 * time.Minute).Format(time.RFC3339)}), true},
 		{"recent", mk(now.Add(-time.Minute), map[string]string{annCommitStatus: "success"}), true},
+		{"old, deploy check pending", mk(old, map[string]string{annCommitStatus: "success", annDeployCheckPending: "posted"}), true},
+		{"old, deploy check timed out", mk(old, map[string]string{annCommitStatus: "success", annDeployCheckPending: "timed-out"}), false},
 	}
 	for _, tc := range cases {
 		if got := doneBuildNeedsPoll(tc.u, now); got != tc.want {
