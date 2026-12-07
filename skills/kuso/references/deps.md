@@ -20,7 +20,8 @@ kuso deps list [project]             # all open bumps: STATE is green, red or wa
 
 `waiting` means checks are still running, or the preview deployed and its deploy check
 hasn't finished. `red` means a CI check, kuso's preview build or the deploy check
-failed; `reason` says which.
+failed, or the preview didn't become ready within 30 minutes (usually a crash on
+boot); `reason` says which.
 
 ## Fix a red bump
 

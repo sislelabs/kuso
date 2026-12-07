@@ -42,8 +42,15 @@ const (
 	// if the service's envs change mid-build.
 	annCommitStatusContext = "kuso.sislelabs.com/commit-status-context"
 	// annDeployCheckPending marks a bump build whose pending deploy check
-	// was posted ("posted") or found already decided ("decided").
+	// was posted ("posted"), found already decided ("decided"), or failed
+	// because the preview never became ready ("timed-out").
 	annDeployCheckPending = "kuso.sislelabs.com/deploy-check-pending"
+	// annDeployCheckPendingAt is when the pending deploy check was posted.
+	annDeployCheckPendingAt = "kuso.sislelabs.com/deploy-check-pending-at"
+	// deployCheckReadyTimeout is how long a bump preview may take to serve
+	// before its pending deploy check turns red. A preview that crash-loops
+	// never starts a verdict, so nothing else would end the wait.
+	deployCheckReadyTimeout = 30 * time.Minute
 
 	// CommitStatusContextPrefix prefixes every context kuso posts. The CI
 	// gate ignores statuses under it so kuso never waits on itself.
@@ -332,8 +339,20 @@ func (p *Poller) syncDeployCheckPending(ctx context.Context, ns string, builds [
 		b := &builds[i]
 		a := b.Annotations
 		if buildPhase(b) != "succeeded" || b.Spec.DryRun || a[annNotDeployed] == "true" ||
-			!kube.IsBumpBranch(b.Spec.Branch) || a[annDeployCheckPending] != "" ||
-			finishedBefore(b, now.Add(-commitStatusBackfillWindow)) {
+			!kube.IsBumpBranch(b.Spec.Branch) {
+			continue
+		}
+		switch a[annDeployCheckPending] {
+		case "":
+			if finishedBefore(b, now.Add(-commitStatusBackfillWindow)) {
+				continue
+			}
+		case "posted":
+			if at, err := time.Parse(time.RFC3339, a[annDeployCheckPendingAt]); err == nil && now.Sub(at) > deployCheckReadyTimeout {
+				p.timeOutDeployCheck(ctx, ns, copyBuild(b))
+			}
+			continue
+		default:
 			continue
 		}
 		build := copyBuild(b)
@@ -367,12 +386,60 @@ func (p *Poller) syncDeployCheckPending(ctx context.Context, ns string, builds [
 					return
 				}
 			}
-			patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}}}`, annDeployCheckPending, mark)
-			if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-				Patch(sctx, build.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
-				p.logger().Warn("stamp deploy-check-pending annotation", "build", build.Name, "err", err)
+			annos := map[string]string{annDeployCheckPending: mark}
+			if mark == "posted" {
+				annos[annDeployCheckPendingAt] = time.Now().UTC().Format(time.RFC3339)
 			}
+			p.stampDeployCheck(sctx, ns, build.Name, annos)
 		})
+	}
+}
+
+// timeOutDeployCheck turns a bump's pending deploy check red once when no
+// verdict started within deployCheckReadyTimeout. A verdict that lands
+// later still overwrites it through the reporter.
+func (p *Poller) timeOutDeployCheck(ctx context.Context, ns string, build *kube.KusoBuild) {
+	p.goDetached(ctx, "deploy-check-timeout/"+ns+"/"+build.Name, func(ctx context.Context) {
+		sctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+		defer cancel()
+		short := strings.TrimPrefix(build.Spec.Service, build.Spec.Project+"-")
+		verdicts, err := p.DeployVerdicts.DeployVerdictsByBuild(sctx, build.Spec.Project, short, []string{build.Name})
+		if err != nil {
+			p.logger().Warn("deploy check timeout: read verdicts", "build", build.Name, "err", err)
+			return
+		}
+		for _, v := range verdicts[build.Name] {
+			switch v.State {
+			case verdict.StateWatching:
+				return
+			case verdict.StateHealthy, verdict.StateInconclusive, verdict.StateRegressed:
+				p.stampDeployCheck(sctx, ns, build.Name, map[string]string{annDeployCheckPending: "decided"})
+				return
+			}
+		}
+		facts, err := p.Svc.BuildFacts(sctx, ns, build.Name)
+		if err != nil || !facts.HasTarget {
+			return
+		}
+		st := facts.Target
+		st.State, st.Description = "failure", "Preview never became ready"
+		st.TargetPath = buildEventURL(build.Spec.Project, short) + "?tab=deployments"
+		if err := p.CommitStatuses.PostCommitStatus(sctx, st); err != nil {
+			p.logger().Warn("deploy check timeout: post", "build", build.Name, "err", err)
+			return
+		}
+		p.stampDeployCheck(sctx, ns, build.Name, map[string]string{annDeployCheckPending: "timed-out"})
+	})
+}
+
+func (p *Poller) stampDeployCheck(ctx context.Context, ns, build string, annos map[string]string) {
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": annos}})
+	if err != nil {
+		return
+	}
+	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
+		Patch(ctx, build, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+		p.logger().Warn("stamp deploy-check-pending annotation", "build", build, "err", err)
 	}
 }
 
