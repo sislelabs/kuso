@@ -260,7 +260,8 @@ func (w *Watcher) start(ctx context.Context, e Env, prev db.DeployVerdict, seen 
 	}
 	// Only after the checks pass: the reporter posts asynchronously, so a
 	// watching report sent next to an immediate verdict could land last.
-	if w.Reporter != nil {
+	// Only bump previews get it, so normal PRs and deploys don't change.
+	if w.Reporter != nil && e.Preview && kube.IsBumpBranch(e.HeadRef) {
 		w.Reporter.Report(ctx, e, v)
 	}
 }

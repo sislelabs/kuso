@@ -283,7 +283,7 @@ func TestWatcherFailedCheckGoesBackAtOnce(t *testing.T) {
 func TestWatcherPreviewReportsWithoutNotifying(t *testing.T) {
 	r := newRig(t)
 	e := env("b2", "reg/web:2", time.Time{})
-	e.Name, e.Group, e.Preview, e.PRNumber = "shop-web-pr-7", "preview-pr-7", true, 7
+	e.Name, e.Group, e.Preview, e.PRNumber, e.HeadRef = "shop-web-pr-7", "preview-pr-7", true, 7, "renovate/next-15.x"
 	e.Verify = &kube.KusoServiceVerify{Guard: true}
 	base := e
 	base.Build, base.Image, base.ServingSince = "b1", "reg/web:1", r.now.Add(-time.Hour)
@@ -302,13 +302,36 @@ func TestWatcherPreviewReportsWithoutNotifying(t *testing.T) {
 	}
 }
 
+func bumpPreview(build, image string, servingSince time.Time) Env {
+	e := env(build, image, servingSince)
+	e.Name, e.Group, e.Preview, e.PRNumber, e.HeadRef = "shop-web-pr-7", "preview-pr-7", true, 7, "renovate/next-15.x"
+	return e
+}
+
 func TestWatcherStart_ReportsWatching(t *testing.T) {
 	r := newRig(t)
-	r.tick(env("b1", "reg/web:1", r.now.Add(-time.Hour)))
+	r.tick(bumpPreview("b1", "reg/web:1", r.now.Add(-time.Hour)))
 	r.now = r.now.Add(time.Hour)
-	r.tick(env("b2", "reg/web:2", r.now))
+	r.tick(bumpPreview("b2", "reg/web:2", r.now))
 	if len(*r.reports) != 1 || (*r.reports)[0].State != StateWatching || (*r.reports)[0].Build != "b2" {
 		t.Fatalf("reports %+v, want one watching report for b2", *r.reports)
+	}
+}
+
+func TestWatcherStart_NoWatchingReportOutsideBumpPreviews(t *testing.T) {
+	preview := func(build, image string, since time.Time) Env {
+		e := bumpPreview(build, image, since)
+		e.HeadRef = "feature/x"
+		return e
+	}
+	for name, mk := range map[string]func(string, string, time.Time) Env{"production": env, "non-bump preview": preview} {
+		r := newRig(t)
+		r.tick(mk("b1", "reg/web:1", r.now.Add(-time.Hour)))
+		r.now = r.now.Add(time.Hour)
+		r.tick(mk("b2", "reg/web:2", r.now))
+		if len(*r.reports) != 0 {
+			t.Errorf("%s: reports %+v, want none while watching", name, *r.reports)
+		}
 	}
 }
 
