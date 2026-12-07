@@ -2,6 +2,11 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.27.2] — 2026-09-28
+
+### Other
+- Fill project and service into crash-card fix commands ([0eff765](https://github.com/sislelabs/kuso/commit/0eff765e164f672b1ff49259c6d009ad771029b9))
+
 ## [0.27.1] — 2026-09-28
 
 ### Other

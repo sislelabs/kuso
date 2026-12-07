@@ -19,6 +19,49 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.55.0] — 2026-12-07
+
+### Other
+- Note the App permissions dependency bumps need ([a71e049](https://github.com/sislelabs/kuso/commit/a71e049bacb252e0715d56d5810b8308f25700c9))
+- Skip Renovate runs for installations that can't post commit statuses ([918c8e2](https://github.com/sislelabs/kuso/commit/918c8e29060cd47fb90d745e37e6dacc65d35515))
+- Let kuso deps run target one service's repo ([1ea4060](https://github.com/sislelabs/kuso/commit/1ea406029e13817f3dffa3181e2267b096be59cc))
+- Fail the deploy check of a bump rollout the watcher missed ([cffadf2](https://github.com/sislelabs/kuso/commit/cffadf2a56e810a40d103a2d97995125a0ef2a78))
+- Keep a pending bump deploy check in the poll set ([d1d8ca1](https://github.com/sislelabs/kuso/commit/d1d8ca1d77eaf8ad8c19e5e53a2b5612a0226df6))
+- Keep deps off the request-path cluster lists and classify DependencyUpdates ([4a690b1](https://github.com/sislelabs/kuso/commit/4a690b1fc2bfd8d957aa54c32bebbc3e45073d28))
+- Fail a bump's deploy check when its preview never becomes ready ([9091f30](https://github.com/sislelabs/kuso/commit/9091f30d8536e53ea787f23a361eb75a4f23ae52))
+- Judge every bump preview and never count a baseline as decided ([481eeaa](https://github.com/sislelabs/kuso/commit/481eeaac4efdcf22a2cbdc208fd4c611be455fa8))
+- Tell agents to merge a fixed bump PR themselves ([4066933](https://github.com/sislelabs/kuso/commit/406693369960d3c6abf168b9da0f5cf2a27d93f5))
+- Keep bump automerge off for repos whose bumps get no preview ([fb4778b](https://github.com/sislelabs/kuso/commit/fb4778b37b8ccd5d92a9c2ba4f7202857c036b19))
+- Trigger Renovate when a bump preview is green and emit deps.failing and deps.merged ([b642631](https://github.com/sislelabs/kuso/commit/b6426315d06ad4a4b44e4bb4bc70134aefff0a84))
+- Open Renovate PRs all of Monday UTC regardless of the run hour ([56c8cd3](https://github.com/sislelabs/kuso/commit/56c8cd3ce899fe7264fc7ec205887dd89c8455bf))
+- Run Renovate Jobs per GitHub App installation from a leader-elected worker ([1e936a7](https://github.com/sislelabs/kuso/commit/1e936a781292b5f7193cb53fb344c5502b5dee37))
+- Disable platform automerge and keep service paths in Renovate plans ([ad4a9e9](https://github.com/sislelabs/kuso/commit/ad4a9e95d0f8cf36d1fc4361743e458acedea2d8))
+- Plan Renovate runs and render their config from dependency-update policy ([01daf5e](https://github.com/sislelabs/kuso/commit/01daf5e3042df32e6586fd2f91bb756b0cfab168))
+- Cover the at-once verdict ordering for bump previews ([1f37646](https://github.com/sislelabs/kuso/commit/1f3764634baa9d3ab5584e7110109f154cc99923))
+- Send the watching deploy check only for bump previews ([1251130](https://github.com/sislelabs/kuso/commit/12511300d12398d17358f2f865ff5f6c6e941876))
+- Hold the deploy check at pending until a bump preview is decided ([93fdcca](https://github.com/sislelabs/kuso/commit/93fdccaebe4b67023ae2f3ab28e03f9361827ce0))
+- Refuse the registry port to Dockerfile RUN steps ([58ae9ad](https://github.com/sislelabs/kuso/commit/58ae9ade9d7ffe455b8d62c0d5727a4e76557b5d))
+- Keep build pods that run user code off the in-cluster registry ([4a39f81](https://github.com/sislelabs/kuso/commit/4a39f81a4f65b68179431989c949fb517518a328))
+- Keep canvas node controls outside the node's button ([6e146c7](https://github.com/sislelabs/kuso/commit/6e146c7279bcfc3b5ad173c6f05eff0c53433387))
+- Gate the project recycle bin's Restore and Purge per item ([e7b758b](https://github.com/sislelabs/kuso/commit/e7b758b457495f03978a5a7a60ce5f2054dcd87b))
+- Give code-less API errors a code derived from the status ([239bb7d](https://github.com/sislelabs/kuso/commit/239bb7d82fd7e6b94b24113aea4e642e2115b0a9))
+- Follow a superseding build in build wait and the MCP wait tool ([cf2f454](https://github.com/sislelabs/kuso/commit/cf2f454d0ee85b2db608e732b785fe962a514801))
+- Flag a volume backup whose copies keep coming out torn ([c76829e](https://github.com/sislelabs/kuso/commit/c76829e48e7a2823dec6da2c5d169408b4bd17a4))
+- Evict kuso-server and the operator from a dead node after 30s ([5f600da](https://github.com/sislelabs/kuso/commit/5f600da3538dc29682e082a897f6558d3a5256ac))
+- Keep the NotReady-since marker when an uncordon fails ([13f2a53](https://github.com/sislelabs/kuso/commit/13f2a536dd736bfd95846da3d0637ae3dfe168b2))
+- Probe alert all-clears through their own indexes in the attention filter ([1772a51](https://github.com/sislelabs/kuso/commit/1772a5105736500eb296a78e9f9324a02c4a9e41))
+- Hold the addon's PITR lock across a PITR archive purge ([0bef2d2](https://github.com/sislelabs/kuso/commit/0bef2d2c8bd149a005c2c1c5f0a63a2aeb240aea))
+- Preserve unknown spec fields inside list elements on CR updates ([cdfdcc1](https://github.com/sislelabs/kuso/commit/cdfdcc1af55f1399738fce16dc466cdb8bb365c9))
+
+### ✨ Features
+- Add the dependency-bumps design and implementation plan ([b17b4cd](https://github.com/sislelabs/kuso/commit/b17b4cdf26ff412f56ad1acd879e09f0918ce41b))
+- Add kuso deps: list bump PRs, queue runs, and the instance switch ([53d3129](https://github.com/sislelabs/kuso/commit/53d312946448996344363248aeb22b80440a2b56))
+- Add dependencyUpdates opt-out to projects and services ([a40e9fa](https://github.com/sislelabs/kuso/commit/a40e9facd6b11ba8968c43b8be34e2c0f10f041d))
+- Add the v0.54.0 schema generation and drop the home page's urgent-items headline ([0080c5a](https://github.com/sislelabs/kuso/commit/0080c5a4aef050ff3aaa681c7fa4bf62e5530dcd))
+
+### 🧹 Chores
+- Remove the Needs you panel and clear canvas edge highlights on pan ([ef15a90](https://github.com/sislelabs/kuso/commit/ef15a90705226c0c299aa2bbd27c0b90af0248ae))
+
 ## [0.54.0] — 2026-12-05
 
 ### Other
@@ -2481,11 +2524,6 @@ messages on every release. The format is loosely based on
 
 ### Other
 - Give cron and run pods public egress, fix instance SQL browser ([a9c5591](https://github.com/sislelabs/kuso/commit/a9c559118ed2567868a031c22a9f355896c36bfc))
-
-## [0.27.2] — 2026-09-28
-
-### Other
-- Fill project and service into crash-card fix commands ([0eff765](https://github.com/sislelabs/kuso/commit/0eff765e164f672b1ff49259c6d009ad771029b9))
 
 
 ---
