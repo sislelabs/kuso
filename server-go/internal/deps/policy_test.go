@@ -141,20 +141,32 @@ func TestPlan(t *testing.T) {
 			},
 		},
 		{
-			name:     "previews off on the project forces automerge off",
+			name:     "previews off on the project caps automerge at minor",
 			projects: []kube.KusoProject{withPreviews(proj("p", repoURL, 7, &kube.KusoDependencyUpdates{Automerge: "all"}), &kube.KusoPreviewsSpec{Enabled: false})},
 			services: []kube.KusoService{svc("p", "web", nil, nil)},
-			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "off"}}}},
+			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor"}}}},
 		},
 		{
-			name:     "no previews block on the project forces automerge off",
-			projects: []kube.KusoProject{withPreviews(proj("p", repoURL, 7, nil), nil)},
+			name:     "previews on everywhere keeps automerge all",
+			projects: []kube.KusoProject{proj("p", repoURL, 7, &kube.KusoDependencyUpdates{Automerge: "all"})},
+			services: []kube.KusoService{svc("p", "web", nil, nil)},
+			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "all"}}}},
+		},
+		{
+			name:     "previews off keeps an explicit automerge off",
+			projects: []kube.KusoProject{withPreviews(proj("p", repoURL, 7, &kube.KusoDependencyUpdates{Automerge: "off"}), nil)},
 			services: []kube.KusoService{svc("p", "web", nil, nil)},
 			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "off"}}}},
 		},
 		{
-			name:     "one service with previews disabled forces the shared repo off",
-			projects: []kube.KusoProject{proj("p", repoURL, 7, nil)},
+			name:     "no previews block on the project caps automerge at minor",
+			projects: []kube.KusoProject{withPreviews(proj("p", repoURL, 7, &kube.KusoDependencyUpdates{Automerge: "all"}), nil)},
+			services: []kube.KusoService{svc("p", "web", nil, nil)},
+			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor"}}}},
+		},
+		{
+			name:     "one service with previews disabled caps the shared repo at minor",
+			projects: []kube.KusoProject{proj("p", repoURL, 7, &kube.KusoDependencyUpdates{Automerge: "all"})},
 			services: []kube.KusoService{
 				svc("p", "web", &kube.KusoRepoRef{URL: repoURL, Path: "apps/web"}, nil),
 				func() kube.KusoService {
@@ -163,16 +175,16 @@ func TestPlan(t *testing.T) {
 					return s
 				}(),
 			},
-			want: []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "off"}}}},
+			want: []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor"}}}},
 		},
 		{
-			name: "previews off in another project sharing the repo forces it off",
+			name: "previews off in another project sharing the repo caps it at minor",
 			projects: []kube.KusoProject{
-				proj("a", repoURL, 7, nil),
-				withPreviews(proj("b", repoURL, 7, nil), nil),
+				proj("a", repoURL, 7, &kube.KusoDependencyUpdates{Automerge: "all"}),
+				withPreviews(proj("b", repoURL, 7, &kube.KusoDependencyUpdates{Automerge: "all"}), nil),
 			},
 			services: []kube.KusoService{svc("a", "web", nil, nil), svc("b", "web", nil, nil)},
-			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "off"}}}},
+			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor"}}}},
 		},
 		{
 			name: "opted-out service without previews does not block automerge",
@@ -184,12 +196,12 @@ func TestPlan(t *testing.T) {
 			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor"}}}},
 		},
 		{
-			name: "triggers missing the default branch force automerge off",
-			projects: []kube.KusoProject{withPreviews(proj("p", repoURL, 7, nil), &kube.KusoPreviewsSpec{
+			name: "triggers missing the default branch cap automerge at minor",
+			projects: []kube.KusoProject{withPreviews(proj("p", repoURL, 7, &kube.KusoDependencyUpdates{Automerge: "all"}), &kube.KusoPreviewsSpec{
 				Enabled: true, Triggers: []kube.KusoPreviewTrigger{{Branch: "develop"}},
 			})},
 			services: []kube.KusoService{svc("p", "web", nil, nil)},
-			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "off"}}}},
+			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor"}}}},
 		},
 		{
 			name: "triggers covering the service default branch keep automerge",
@@ -209,7 +221,7 @@ func TestPlan(t *testing.T) {
 		},
 		{
 			name:     "env-group clone service needs no preview",
-			projects: []kube.KusoProject{proj("p", repoURL, 7, nil)},
+			projects: []kube.KusoProject{proj("p", repoURL, 7, &kube.KusoDependencyUpdates{Automerge: "all"})},
 			services: []kube.KusoService{
 				svc("p", "web", nil, nil),
 				func() kube.KusoService {
@@ -219,7 +231,7 @@ func TestPlan(t *testing.T) {
 					return s
 				}(),
 			},
-			want: []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor"}}}},
+			want: []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "all"}}}},
 		},
 		{
 			name: "owner and repo case variants are one repo, lowercased",
