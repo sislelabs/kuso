@@ -82,21 +82,29 @@ project allows automerge for that kind of bump.`,
 }
 
 var depsRunCmd = &cobra.Command{
-	Use:   "run [project]",
-	Short: "Queue a Renovate run for one project, or for every project",
-	Long: `Queue a Renovate run now instead of waiting for the daily one. Repos
-whose installation already has a run in progress are skipped. Needs
-instance admin and the instance switch on (kuso deps settings --enable).`,
-	Args: cobra.MaximumNArgs(1),
+	Use:   "run [project] [service]",
+	Short: "Bump dependencies now: every project, one project, or one service",
+	Long: `Queue a Renovate run now instead of waiting for the daily one. With no
+arguments it covers every repo kuso deploys; with a project, that
+project's repos; with a project and a service, only the repo that
+service builds from.
+
+Green bumps then merge on their own; see 'kuso deps list'. Repos whose
+installation already has a run in progress are skipped. Needs instance
+admin and the instance switch on (kuso deps settings --enable).`,
+	Args: cobra.MaximumNArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		project := ""
-		if len(args) == 1 {
+		var project, service string
+		if len(args) > 0 {
 			project = args[0]
 		}
-		resp, err := api.RunDeps(project)
+		if len(args) > 1 {
+			service = args[1]
+		}
+		resp, err := api.RunDeps(project, service)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("deps run: %w", err)
 		}

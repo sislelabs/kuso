@@ -209,7 +209,7 @@ func TestWorkerTick_SkipsActiveJob(t *testing.T) {
 
 func TestRunNow_Disabled(t *testing.T) {
 	tw, cs := newTestWorker(t, false)
-	n, err := tw.RunNow(context.Background(), "")
+	n, err := tw.RunNow(context.Background(), "", "")
 	if !errors.Is(err, ErrDisabled) {
 		t.Fatalf("err = %v, want ErrDisabled", err)
 	}
@@ -220,13 +220,45 @@ func TestRunNow_Disabled(t *testing.T) {
 
 func TestRunNow_ProjectScoped(t *testing.T) {
 	tw, cs := newTestWorker(t, true)
-	n, err := tw.RunNow(context.Background(), "b")
+	n, err := tw.RunNow(context.Background(), "b", "")
 	if err != nil || n != 1 {
 		t.Fatalf("RunNow = %d, %v; want 1, nil", n, err)
 	}
 	jobs := listJobs(t, cs)
 	if len(jobs) != 1 || jobs[0].Labels[labelInstallation] != "9" {
 		t.Fatalf("jobs = %+v", jobs)
+	}
+}
+
+func TestRunNow_ServiceScoped(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	for _, name := range []string{"api", "a-api"} {
+		n, err := tw.RunNow(context.Background(), "a", name)
+		if err != nil || n != 1 {
+			t.Fatalf("RunNow(a, %s) = %d, %v; want 1, nil", name, n, err)
+		}
+		if got := tw.mints[len(tw.mints)-1]; got.inst != 7 || len(got.repos) != 1 || got.repos[0] != "ra2" {
+			t.Fatalf("RunNow(a, %s) minted %+v, want installation 7 for ra2 only", name, got)
+		}
+		completeAll(t, cs)
+		tw.now = tw.now.Add(time.Minute)
+	}
+	if _, err := tw.RunNow(context.Background(), "a", "nope"); !errors.Is(err, ErrNoSuchService) {
+		t.Fatalf("unknown service: err = %v, want ErrNoSuchService", err)
+	}
+}
+
+func TestRunRequest_RoundTrip(t *testing.T) {
+	for _, c := range []struct{ project, service, encoded string }{
+		{"", "", "*"}, {"a", "", "a"}, {"a", "web", "a/web"},
+	} {
+		if got := encodeRunRequest(c.project, c.service); got != c.encoded {
+			t.Fatalf("encode(%q,%q) = %q, want %q", c.project, c.service, got, c.encoded)
+		}
+		p, s := decodeRunRequest(c.encoded)
+		if p != c.project || s != c.service {
+			t.Fatalf("decode(%q) = %q,%q", c.encoded, p, s)
+		}
 	}
 }
 
@@ -371,11 +403,11 @@ func TestWorkerTick_ConsumesRunRequest(t *testing.T) {
 	tw, cs := newTestWorker(t, true)
 	tw.now = time.Date(2026, 12, 7, 1, 0, 0, 0, time.UTC) // before the daily hour
 	ctx := context.Background()
-	if err := RequestRun(ctx, tw.Kube, testNS, "a"); err == nil {
+	if err := RequestRun(ctx, tw.Kube, testNS, "a", ""); err == nil {
 		t.Fatal("RequestRun with no Kuso CR succeeded")
 	}
 	seedKusoCR(t, tw.Kube, map[string]string{"other": "kept"})
-	if err := RequestRun(ctx, tw.Kube, testNS, "a"); err != nil {
+	if err := RequestRun(ctx, tw.Kube, testNS, "a", ""); err != nil {
 		t.Fatal(err)
 	}
 
@@ -384,7 +416,7 @@ func TestWorkerTick_ConsumesRunRequest(t *testing.T) {
 	tw.Mint = func(_ context.Context, inst int64, repos []string) (string, error) {
 		tw.mints = append(tw.mints, mintCall{inst, repos})
 		if len(tw.mints) == 1 {
-			if err := RequestRun(ctx, tw.Kube, testNS, ""); err != nil {
+			if err := RequestRun(ctx, tw.Kube, testNS, "", ""); err != nil {
 				t.Fatal(err)
 			}
 		}

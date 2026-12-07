@@ -57,7 +57,9 @@ don't cover the deploy branch, bump PRs still open but never merge on their own.
 ```bash
 kuso deps settings                       # show: on/off and the daily run hour (UTC)
 kuso deps settings --enable [--hour 4]   # turn on; --disable turns off
-kuso deps run [project]                  # queue a run now; starts within a minute
+kuso deps run                            # bump every repo now; starts within a minute
+kuso deps run <project>                  # only that project's repos
+kuso deps run <project> <service>        # only the repo that service builds from
 ```
 
 `kuso deps run` and the daily run both need a GitHub App on the instance and the

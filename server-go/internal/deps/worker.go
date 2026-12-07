@@ -154,10 +154,11 @@ func (w *Worker) tick(ctx context.Context) {
 	}
 }
 
-// RunNow launches a full run for every installation (or only the repos of
-// project, when set) that has no run in progress, and returns how many
-// Jobs it started.
-func (w *Worker) RunNow(ctx context.Context, project string) (int, error) {
+// RunNow launches a full run for every installation that has no run in
+// progress, and returns how many Jobs it started. project narrows it to
+// that project's repos; service (short or CR name) narrows it further to
+// the repo that service builds from, still under the repo's full policy.
+func (w *Worker) RunNow(ctx context.Context, project, service string) (int, error) {
 	if !w.settings().Enabled {
 		return 0, ErrDisabled
 	}
@@ -167,7 +168,7 @@ func (w *Worker) RunNow(ctx context.Context, project string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	runs, err := w.plan(ctx, project)
+	runs, err := w.planScoped(ctx, project, service)
 	if err != nil {
 		return 0, err
 	}
@@ -232,6 +233,50 @@ func (w *Worker) TriggerRepo(ctx context.Context, owner, repo string) {
 		w.repoTriggered = map[string]time.Time{}
 	}
 	w.repoTriggered[key] = now
+}
+
+// planScoped is plan(project) narrowed to the repo service builds from.
+// The service's repo keeps the policy of every service on it: only which
+// repos run changes, not how.
+func (w *Worker) planScoped(ctx context.Context, project, service string) ([]Run, error) {
+	if service == "" {
+		return w.plan(ctx, project)
+	}
+	projects, services, err := listCRs(ctx, w.Kube)
+	if err != nil {
+		return nil, err
+	}
+	projects, services = onlyProject(projects, services, project)
+	fqn := kube.ServiceFQN(project, service)
+	var target []kube.KusoService
+	for _, s := range services {
+		if s.Name == fqn {
+			target = append(target, s)
+		}
+	}
+	if len(target) == 0 {
+		return nil, fmt.Errorf("%w: %s/%s", ErrNoSuchService, project, service)
+	}
+	resolve := w.Installation.bind(ctx, w.log())
+	keep := map[string]bool{}
+	for _, r := range Plan(projects, target, resolve) {
+		for _, p := range r.Repos {
+			keep[p.Owner+"/"+p.Repo] = true
+		}
+	}
+	var out []Run
+	for _, r := range Plan(projects, services, resolve) {
+		var repos []RepoPolicy
+		for _, p := range r.Repos {
+			if keep[p.Owner+"/"+p.Repo] {
+				repos = append(repos, p)
+			}
+		}
+		if len(repos) > 0 {
+			out = append(out, Run{InstallationID: r.InstallationID, Repos: repos})
+		}
+	}
+	return out, nil
 }
 
 func (w *Worker) plan(ctx context.Context, project string) ([]Run, error) {

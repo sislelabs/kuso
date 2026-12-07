@@ -14,8 +14,9 @@ import (
 )
 
 // AnnotationRunRequested on the Kuso CR asks the leader's worker for a
-// manual run: the value is a project name, or runAllProjects. Any replica
-// can take the API call; only the leader runs the worker.
+// manual run: the value is runAllProjects, a project name, or
+// "<project>/<service>". Any replica can take the API call; only the
+// leader runs the worker.
 const AnnotationRunRequested = "kuso.sislelabs.com/deps-run-requested"
 
 const runAllProjects = "*"
@@ -23,18 +24,38 @@ const runAllProjects = "*"
 // ErrNoConfig means the Kuso config CR doesn't exist.
 var ErrNoConfig = errors.New("no Kuso config CR")
 
-// RequestRun records a manual run request (project "" = every project)
-// for the worker's next tick.
-func RequestRun(ctx context.Context, kc *kube.Client, namespace, project string) error {
-	if project == "" {
-		project = runAllProjects
+// ErrNoSuchService means a service-scoped run named a service the
+// project doesn't have.
+var ErrNoSuchService = errors.New("no such service")
+
+func encodeRunRequest(project, service string) string {
+	switch {
+	case project == "":
+		return runAllProjects
+	case service == "":
+		return project
 	}
+	return project + "/" + service
+}
+
+func decodeRunRequest(v string) (project, service string) {
+	if v == runAllProjects {
+		return "", ""
+	}
+	project, service, _ = strings.Cut(v, "/")
+	return project, service
+}
+
+// RequestRun records a manual run request for the worker's next tick:
+// project "" = every project, service "" = the whole project.
+func RequestRun(ctx context.Context, kc *kube.Client, namespace, project, service string) error {
+	value := encodeRunRequest(project, service)
 	name, _, err := kusoCR(ctx, kc, namespace)
 	if err != nil {
 		return err
 	}
 	patch, err := json.Marshal(map[string]any{
-		"metadata": map[string]any{"annotations": map[string]string{AnnotationRunRequested: project}},
+		"metadata": map[string]any{"annotations": map[string]string{AnnotationRunRequested: value}},
 	})
 	if err != nil {
 		return err
@@ -77,11 +98,8 @@ func (w *Worker) consumeRunRequest(ctx context.Context, enabled bool) {
 		return
 	}
 	if enabled {
-		project := req
-		if project == runAllProjects {
-			project = ""
-		}
-		n, err := w.RunNow(ctx, project)
+		project, service := decodeRunRequest(req)
+		n, err := w.RunNow(ctx, project, service)
 		if err != nil {
 			w.log().Warn("deps: requested run", "project", req, "started", n, "err", err)
 		} else {
