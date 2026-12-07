@@ -53,7 +53,10 @@ func (b *bumpBuildChecks) react(r builds.BuildCheckResult) {
 		b.mu.Lock()
 		d := b.deps
 		b.mu.Unlock()
-		if r.Status.Provider == kube.ProviderGitLab || r.Status.Owner == "" || r.Status.Repo == "" {
+		// A repo with unpreviewed services automerges minors at most, so a
+		// green major merges nothing; re-running Renovate on every rebase of
+		// one only churns.
+		if r.Major || r.Status.Provider == kube.ProviderGitLab || r.Status.Owner == "" || r.Status.Repo == "" {
 			return
 		}
 		if d == nil && b.requestRun == nil {

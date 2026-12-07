@@ -76,3 +76,26 @@ func TestBumpBuildChecks_NoDepsWorker(t *testing.T) {
 	r.react(buildCheckResult("success"))
 	r.react(buildCheckResult("failure"))
 }
+
+// Build-checked repos never automerge majors, so a green one must not
+// re-run Renovate, locally or through the Kuso CR.
+func TestBumpBuildChecks_GreenMajorTriggersNothing(t *testing.T) {
+	tr := &fakeTrigger{calls: make(chan string, 4)}
+	queued := make(chan string, 1)
+	r := &bumpBuildChecks{logger: slog.New(slog.DiscardHandler), requestRun: func(_ context.Context, project, service string) error {
+		queued <- project + "/" + service
+		return nil
+	}}
+	major := buildCheckResult("success")
+	major.Major = true
+	r.react(major)
+	r.setDeps(tr)
+	r.react(major)
+	select {
+	case got := <-tr.calls:
+		t.Fatalf("green major triggered %q", got)
+	case got := <-queued:
+		t.Fatalf("green major queued %q", got)
+	case <-time.After(200 * time.Millisecond):
+	}
+}

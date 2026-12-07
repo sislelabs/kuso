@@ -103,3 +103,18 @@ func TestBuildCheck_OtherBuildsDontFireHook(t *testing.T) {
 		t.Fatalf("hook calls = %+v, want none", got)
 	}
 }
+
+func TestBuildCheck_HookCarriesMajor(t *testing.T) {
+	b := bumpBuildCheck("b1", "succeeded")
+	b.Annotations[annBumpMajor] = "true"
+	svc := fakeService(t,
+		seedProject("shop", "main", "https://github.com/acme/shop", 42),
+		seedBuild(b),
+	)
+	hook := &buildCheckRecorder{}
+	p := &Poller{Svc: svc, CommitStatuses: &fakeStatusReporter{}, OnBuildCheck: hook.record}
+	syncOnce(t, p)
+	if got := hook.snapshot(); len(got) != 1 || !got[0].Major {
+		t.Fatalf("hook calls = %+v, want one major result", got)
+	}
+}

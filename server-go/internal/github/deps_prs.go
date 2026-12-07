@@ -97,13 +97,21 @@ func listBumpPRs(ctx context.Context, gh *gogithub.Client, owner, repo string) (
 // or a renovate/major-<dep> branch when majors are grouped — so any one
 // of them counts.
 func isMajorBump(p *gogithub.PullRequest) bool {
+	labels := make([]string, 0, len(p.Labels))
 	for _, l := range p.Labels {
-		if strings.EqualFold(l.GetName(), "major") {
+		labels = append(labels, l.GetName())
+	}
+	return majorBump(labels, p.GetTitle(), p.GetHead().GetRef())
+}
+
+func majorBump(labels []string, title, headRef string) bool {
+	for _, l := range labels {
+		if strings.EqualFold(l, "major") {
 			return true
 		}
 	}
-	return strings.Contains(strings.ToLower(p.GetTitle()), "(major)") ||
-		strings.Contains(p.GetHead().GetRef(), "/major-")
+	return strings.Contains(strings.ToLower(title), "(major)") ||
+		strings.Contains(headRef, "/major-")
 }
 
 // bumpState reads every check run and commit status on sha, kuso's own

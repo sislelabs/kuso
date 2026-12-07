@@ -769,6 +769,8 @@ type CreateBuildRequest struct {
 	// start (BuildCheckContext for a bump build check). "" = derived from
 	// the build's target envs on the first post.
 	CommitStatusContext string `json:"-"`
+	// BumpMajor marks a build check of a major bump PR.
+	BumpMajor bool `json:"-"`
 }
 
 // shaRE matches a full 40-char git SHA.
@@ -1314,6 +1316,9 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	annos[annTriggeredAt] = triggeredAt
 	if req.CommitStatusContext != "" {
 		annos[annCommitStatusContext] = req.CommitStatusContext
+	}
+	if req.BumpMajor {
+		annos[annBumpMajor] = "true"
 	}
 	if targetGroup != "" {
 		annos[AnnTargetEnv] = targetGroup

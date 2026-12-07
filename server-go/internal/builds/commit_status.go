@@ -41,6 +41,8 @@ const (
 	// post, so later transitions update the same GitHub status row even
 	// if the service's envs change mid-build.
 	annCommitStatusContext = "kuso.sislelabs.com/commit-status-context"
+	// annBumpMajor marks a build check of a major bump PR.
+	annBumpMajor = "kuso.sislelabs.com/bump-major"
 	// annDeployCheckPending marks a bump build whose pending deploy check
 	// was posted ("posted"), found already decided or missed by the
 	// watcher ("decided"), failed because the preview never became ready
@@ -103,6 +105,8 @@ type BuildCheckResult struct {
 	Branch  string
 	Build   string
 	Status  CommitStatus
+	// Major is a major bump, which a build-checked repo never automerges.
+	Major bool
 }
 
 // isBuildCheck reports whether b is a bump build check: a dry run pinned
@@ -351,6 +355,7 @@ func (p *Poller) syncCommitStatuses(ctx context.Context, ns string, builds []kub
 			if p.OnBuildCheck != nil && isBuildCheck(build) && (state == "success" || state == "failure") {
 				p.OnBuildCheck(BuildCheckResult{
 					Project: build.Spec.Project, Service: short, Branch: build.Spec.Branch, Build: build.Name, Status: st,
+					Major: build.Annotations[annBumpMajor] == "true",
 				})
 			}
 			patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q,%q:%q}}}`,
