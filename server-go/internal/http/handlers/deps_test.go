@@ -133,8 +133,9 @@ func TestDepsHandler_RunDisabled409(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := u.GetAnnotations()[deps.AnnotationRunRequested]; got != "a/web" {
-		t.Fatalf("run request = %q, want a/web", got)
+	// The pending whole-project request already covers a/web.
+	if got := u.GetAnnotations()[deps.AnnotationRunRequested]; got != "a" {
+		t.Fatalf("run request = %q, want a", got)
 	}
 }
 
