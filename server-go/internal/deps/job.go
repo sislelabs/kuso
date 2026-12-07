@@ -130,11 +130,12 @@ func buildJob(s jobSpec) *batchv1.Job {
 						Resources: corev1.ResourceRequirements{
 							Requests: corev1.ResourceList{
 								corev1.ResourceCPU:    resource.MustParse("250m"),
-								corev1.ResourceMemory: resource.MustParse("512Mi"),
+								corev1.ResourceMemory: resource.MustParse("1Gi"),
 							},
 							Limits: corev1.ResourceList{
-								corev1.ResourceCPU:    resource.MustParse("1"),
-								corev1.ResourceMemory: resource.MustParse("2Gi"),
+								corev1.ResourceCPU: resource.MustParse("1"),
+								// npm lockfile updates of a Next.js app OOM'd at 2Gi.
+								corev1.ResourceMemory: resource.MustParse("4Gi"),
 							},
 						},
 						VolumeMounts: []corev1.VolumeMount{{Name: "tmp", MountPath: "/tmp"}},

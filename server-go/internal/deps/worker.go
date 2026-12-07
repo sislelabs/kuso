@@ -28,6 +28,14 @@ const (
 	launchRetry = 15 * time.Minute
 
 	annotationStartedAt = "kuso.sislelabs.com/deps-started-at"
+	// annotationPending lists the owner/repo names a chunked run still has
+	// to do after this Job; annotationContinues names the Job a chunk
+	// carries on from.
+	annotationPending   = "kuso.sislelabs.com/deps-pending"
+	annotationContinues = "kuso.sislelabs.com/deps-continues"
+	// defaultChunkRepos keeps a Job's repos inside its token's hour:
+	// lockfile updates take minutes per repo.
+	defaultChunkRepos = 4
 )
 
 var ErrDisabled = errors.New("dependency updates are turned off")
@@ -64,8 +72,10 @@ type Worker struct {
 	// StatusesWritable gates each launch on the installation being able to
 	// post the deploy check; nil = no gate.
 	StatusesWritable func(ctx context.Context, inst int64) (bool, error)
-	Now              func() time.Time
-	Logger           *slog.Logger
+	// ChunkRepos is the most repos one Job runs; 0 = defaultChunkRepos.
+	ChunkRepos int
+	Now        func() time.Time
+	Logger     *slog.Logger
 	// Beat stamps liveness; nil = the LoopDeps heartbeat.
 	Beat func()
 
@@ -130,16 +140,25 @@ func (w *Worker) tick(ctx context.Context) {
 		return
 	}
 	now := w.now()
-	due := time.Date(now.Year(), now.Month(), now.Day(), s.Hour, 0, 0, 0, time.UTC)
-	if now.Before(due) {
-		return
-	}
 
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	jobs, err := w.jobStates(ctx)
 	if err != nil {
 		w.log().Warn("deps: list jobs", "err", err)
+		return
+	}
+	for inst, st := range jobs {
+		if st.active || st.next == nil {
+			continue
+		}
+		if w.continueChain(ctx, inst, st.next) {
+			st.active = true
+			jobs[inst] = st
+		}
+	}
+	due := time.Date(now.Year(), now.Month(), now.Day(), s.Hour, 0, 0, 0, time.UTC)
+	if now.Before(due) {
 		return
 	}
 	runs, err := w.plan(ctx, "")
@@ -152,7 +171,7 @@ func (w *Worker) tick(ctx context.Context) {
 		if st.active || !st.lastScheduled.Before(due) || now.Before(w.retryAt[r.InstallationID]) {
 			continue
 		}
-		if err := w.launch(ctx, r, runScheduled); err != nil {
+		if err := w.launch(ctx, r, runScheduled, ""); err != nil {
 			w.log().Warn("deps: daily run", "installation", r.InstallationID, "err", err)
 			if w.retryAt == nil {
 				w.retryAt = map[int64]time.Time{}
@@ -186,7 +205,7 @@ func (w *Worker) RunNow(ctx context.Context, project, service string) (int, erro
 		if jobs[r.InstallationID].active {
 			continue
 		}
-		if err := w.launch(ctx, r, runManual); err != nil {
+		if err := w.launch(ctx, r, runManual, ""); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -233,7 +252,7 @@ func (w *Worker) TriggerRepo(ctx context.Context, owner, repo string) {
 	if jobs[target.InstallationID].active {
 		return
 	}
-	if err := w.launch(ctx, *target, runRepo); err != nil {
+	if err := w.launch(ctx, *target, runRepo, ""); err != nil {
 		w.log().Warn("deps: repo run", "repo", key, "err", err)
 		return
 	}
@@ -378,6 +397,9 @@ func onlyProject(projects []kube.KusoProject, services []kube.KusoService, proje
 type installationJobs struct {
 	active        bool
 	lastScheduled time.Time
+	// next is a finished chunk whose run has repos left and no
+	// continuation yet.
+	next *batchv1.Job
 }
 
 func (w *Worker) jobStates(ctx context.Context) (map[int64]installationJobs, error) {
@@ -388,6 +410,8 @@ func (w *Worker) jobStates(ctx context.Context) (map[int64]installationJobs, err
 		return nil, fmt.Errorf("list deps jobs: %w", err)
 	}
 	out := map[int64]installationJobs{}
+	tails := map[int64]*batchv1.Job{}
+	continued := map[string]bool{}
 	for i := range list.Items {
 		j := &list.Items[i]
 		inst, err := strconv.ParseInt(j.Labels[labelInstallation], 10, 64)
@@ -398,14 +422,70 @@ func (w *Worker) jobStates(ctx context.Context) (map[int64]installationJobs, err
 		if !jobFinished(j) {
 			st.active = true
 		}
-		if j.Labels[labelRunKind] == runScheduled {
+		kind := j.Labels[labelRunKind]
+		if kind == runScheduled {
 			if started := jobStartedAt(j); started.After(st.lastScheduled) {
 				st.lastScheduled = started
 			}
 		}
+		// Only the newest full run's chain continues: a newer run
+		// replans every repo itself.
+		if kind == runScheduled || kind == runManual {
+			if t := tails[inst]; t == nil || jobStartedAt(j).After(jobStartedAt(t)) {
+				tails[inst] = j
+			}
+		}
+		if c := j.Annotations[annotationContinues]; c != "" {
+			continued[c] = true
+		}
 		out[inst] = st
 	}
+	for inst, t := range tails {
+		if jobFinished(t) && t.Annotations[annotationPending] != "" && !continued[t.Name] {
+			st := out[inst]
+			st.next = t
+			out[inst] = st
+		}
+	}
 	return out, nil
+}
+
+// continueChain launches the next chunk of prev's run from a fresh plan,
+// so a repo dropped from kuso since is skipped. Reports whether a Job
+// started.
+func (w *Worker) continueChain(ctx context.Context, inst int64, prev *batchv1.Job) bool {
+	pending := map[string]bool{}
+	for _, name := range strings.Split(prev.Annotations[annotationPending], ",") {
+		pending[name] = true
+	}
+	runs, err := w.plan(ctx, "")
+	if err != nil {
+		w.log().Warn("deps: plan", "err", err)
+		return false
+	}
+	var repos []RepoPolicy
+	for _, r := range runs {
+		if r.InstallationID != inst {
+			continue
+		}
+		for _, p := range r.Repos {
+			if pending[repoName(p)] {
+				repos = append(repos, p)
+			}
+		}
+	}
+	if len(repos) == 0 {
+		return false
+	}
+	if err := w.launch(ctx, Run{InstallationID: inst, Repos: repos}, prev.Labels[labelRunKind], prev.Name); err != nil {
+		w.log().Warn("deps: continue run", "installation", inst, "after", prev.Name, "err", err)
+		return false
+	}
+	return true
+}
+
+func repoName(p RepoPolicy) string {
+	return strings.ToLower(p.Owner + "/" + p.Repo)
 }
 
 func jobFinished(j *batchv1.Job) bool {
@@ -425,8 +505,21 @@ func jobStartedAt(j *batchv1.Job) time.Time {
 }
 
 // launch mints the token, stores it in a Secret, creates the Job, then
-// hands the Secret to the Job so garbage collection removes both.
-func (w *Worker) launch(ctx context.Context, r Run, kind string) error {
+// hands the Secret to the Job so garbage collection removes both. The Job
+// runs the first ChunkRepos repos and records the rest for continueChain;
+// continues names the chunk it follows ("" starts a run).
+func (w *Worker) launch(ctx context.Context, r Run, kind, continues string) error {
+	limit := w.ChunkRepos
+	if limit <= 0 {
+		limit = defaultChunkRepos
+	}
+	var rest []string
+	if len(r.Repos) > limit {
+		for _, p := range r.Repos[limit:] {
+			rest = append(rest, repoName(p))
+		}
+		r.Repos = r.Repos[:limit]
+	}
 	if w.StatusesWritable != nil {
 		ok, err := w.StatusesWritable(ctx, r.InstallationID)
 		if err != nil {
@@ -474,6 +567,12 @@ func (w *Worker) launch(ctx context.Context, r Run, kind string) error {
 		Username: username, GitAuthor: gitAuthor,
 	})
 	spec.Annotations = map[string]string{annotationStartedAt: now.Format(time.RFC3339)}
+	if len(rest) > 0 {
+		spec.Annotations[annotationPending] = strings.Join(rest, ",")
+	}
+	if continues != "" {
+		spec.Annotations[annotationContinues] = continues
+	}
 	job, err := jobsAPI.Create(ctx, spec, metav1.CreateOptions{})
 	if err != nil {
 		w.deleteSecret(name)
@@ -490,7 +589,7 @@ func (w *Worker) launch(ctx context.Context, r Run, kind string) error {
 		w.deleteSecret(name)
 		return fmt.Errorf("own token secret: %w", err)
 	}
-	w.log().Info("deps: renovate run started", "job", name, "installation", r.InstallationID, "kind", kind, "repos", len(repos))
+	w.log().Info("deps: renovate run started", "job", name, "installation", r.InstallationID, "kind", kind, "repos", len(repos), "pending", len(rest))
 	return nil
 }
 
