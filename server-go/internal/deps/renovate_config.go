@@ -4,6 +4,10 @@ import "encoding/json"
 
 var nonMajorUpdateTypes = []string{"minor", "patch", "pin", "digest"}
 
+// automergeNonMajorTypes adds lock file maintenance, which changes no
+// declared range, to what a "minor" repo automerges.
+var automergeNonMajorTypes = append(append([]string{}, nonMajorUpdateTypes...), "lockFileMaintenance")
+
 type packageRule struct {
 	MatchUpdateTypes []string `json:"matchUpdateTypes"`
 	GroupName        string   `json:"groupName,omitempty"`
@@ -13,6 +17,11 @@ type packageRule struct {
 
 type managerToggle struct {
 	Enabled bool `json:"enabled"`
+}
+
+type lockFileMaintenance struct {
+	Enabled  bool     `json:"enabled"`
+	Schedule []string `json:"schedule"`
 }
 
 type repoOverride struct {
@@ -41,8 +50,16 @@ type renovateConfig struct {
 	// Constraints caps npm below 12: npm 12's allow-remote=none default
 	// refuses registry tarballs of bundleDependencies packages (e.g.
 	// @tailwindcss/oxide-wasm32-wasi), failing every lockfile update.
-	Constraints  map[string]string `json:"constraints"`
-	PackageRules []packageRule     `json:"packageRules"`
+	Constraints map[string]string `json:"constraints"`
+	// LockFileMaintenance is the only way Renovate moves transitive deps:
+	// a CVE in a package no manifest names otherwise never gets a PR.
+	// Its own default schedule (before 4am Monday) would miss runs at
+	// other hours, so it follows Schedule.
+	LockFileMaintenance lockFileMaintenance `json:"lockFileMaintenance"`
+	// OSVVulnerabilityAlerts opens fix PRs for vulnerable direct deps
+	// outside the weekly schedule, from osv.dev (no App permission needed).
+	OSVVulnerabilityAlerts bool          `json:"osvVulnerabilityAlerts"`
+	PackageRules           []packageRule `json:"packageRules"`
 	// Repositories mixes plain "owner/repo" strings with repoOverride
 	// objects, both of which Renovate's self-hosted config accepts.
 	Repositories []any `json:"repositories"`
@@ -64,6 +81,11 @@ func RenovateConfig(r Run, author string) ([]byte, error) {
 		PlatformAutomerge: false,
 		GithubActions:     managerToggle{Enabled: false},
 		Constraints:       map[string]string{"npm": "<12"},
+		LockFileMaintenance: lockFileMaintenance{
+			Enabled:  true,
+			Schedule: []string{"* * * * 1"},
+		},
+		OSVVulnerabilityAlerts: true,
 		PackageRules: []packageRule{
 			{MatchUpdateTypes: nonMajorUpdateTypes, GroupName: "all non-major dependencies"},
 			// kuso deps list tells majors by this label.
@@ -92,10 +114,10 @@ func automergeRules(automerge string) []packageRule {
 	on := true
 	switch automerge {
 	case AutomergeMinor:
-		return []packageRule{{MatchUpdateTypes: nonMajorUpdateTypes, Automerge: &on}}
+		return []packageRule{{MatchUpdateTypes: automergeNonMajorTypes, Automerge: &on}}
 	case AutomergeAll:
 		return []packageRule{
-			{MatchUpdateTypes: nonMajorUpdateTypes, Automerge: &on},
+			{MatchUpdateTypes: automergeNonMajorTypes, Automerge: &on},
 			{MatchUpdateTypes: []string{"major"}, Automerge: &on},
 		}
 	default:
