@@ -1945,7 +1945,7 @@ function NodeHistoryModal({
 }
 
 interface Consumer {
-  kind: "service" | "addon" | "cron" | "build" | "platform" | "system" | "host";
+  kind: "service" | "addon" | "cron" | "build" | "platform" | "system" | "host" | "cache";
   project?: string;
   name: string;
   namespace: string;
@@ -2115,6 +2115,7 @@ function ConsumerList({
 
 function consumerDetail(c: Consumer): string | undefined {
   if (c.kind === "host") return "node process, outside pods";
+  if (c.kind === "cache") return "page cache, reclaimed under pressure";
   const pods = `${c.pods} pod${c.pods === 1 ? "" : "s"}`;
   return c.project ? pods : `${c.namespace} · ${pods}`;
 }

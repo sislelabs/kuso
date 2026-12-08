@@ -13,7 +13,8 @@ import (
 // addon, cron or build, or a non-kuso workload grouped by namespace.
 type Consumer struct {
 	// Kind is service | addon | cron | build | platform | system, or
-	// host for node processes outside pods (k3s, container runtime).
+	// host for node processes outside pods (k3s, container runtime) and
+	// cache for the reclaimable page cache charged to them.
 	Kind      string `json:"kind"`
 	Project   string `json:"project,omitempty"`
 	Name      string `json:"name"`
@@ -98,7 +99,18 @@ func BuildConsumers(s kube.NodeUsageSummary, pod func(namespace, name string) *c
 			c.Name = "k3s / kubelet + containerd"
 		}
 		cpu := h.CPUNanoCores / 1_000_000
-		groups["host\x00"+h.Name] = &acc{Consumer: c, cpu: cpu, mem: h.MemWorkingSetBytes}
+		mem := h.MemWorkingSetBytes
+		// Working set counts the image layers and datastore pages k3s
+		// touched recently; the kernel reclaims those under pressure, so
+		// they get their own row instead of inflating the process.
+		if h.MemRSSBytes > 0 && h.MemRSSBytes < mem {
+			groups["host\x00"+h.Name+"\x00cache"] = &acc{
+				Consumer: Consumer{Kind: "cache", Name: "k3s / containerd file cache", Namespace: "node"},
+				mem:      mem - h.MemRSSBytes,
+			}
+			mem = h.MemRSSBytes
+		}
+		groups["host\x00"+h.Name] = &acc{Consumer: c, cpu: cpu, mem: mem}
 		attrCPU += cpu
 		attrMem += h.MemWorkingSetBytes
 	}

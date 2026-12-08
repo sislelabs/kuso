@@ -78,6 +78,7 @@ func TestBuildInstallCommand_ChecksHash(t *testing.T) {
 	}
 	good := strings.Replace(BuildInstallCommand("https://kp:6443", "tok", nil, "n1", ""), K3sInstallerSHA256, hex.EncodeToString(sum[:]), 1)
 	good = strings.Replace(good, systemReservedCmd(kubeletConfDir, "/proc/meminfo"), "true", 1)
+	good = strings.Replace(good, agentGoMemoryCmd(agentUnitDropInDir), "true", 1)
 	for _, c := range []struct {
 		payload string
 		ok      bool
@@ -153,5 +154,27 @@ func TestSystemReservedCmd(t *testing.T) {
 	}
 	if !strings.Contains(BuildInstallCommand("https://kp:6443", "t", nil, "", ""), systemReservedCmd(kubeletConfDir, "/proc/meminfo")+" && ") {
 		t.Error("the join command does not write the reserve before installing k3s")
+	}
+}
+
+func TestAgentGoMemoryCmd_WritesDropInOnce(t *testing.T) {
+	bin := t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\nexec \"$@\"\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.Join(t.TempDir(), "k3s-agent.service.d")
+	want := "[Service]\nEnvironment=GOGC=50\nEnvironment=GOMEMLIMIT=400MiB\n"
+	for range 2 {
+		cmd := exec.Command("sh", "-c", agentGoMemoryCmd(dir))
+		cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH")}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v %s", err, out)
+		}
+	}
+	if got, err := os.ReadFile(filepath.Join(dir, "20-go-memory.conf")); err != nil || string(got) != want {
+		t.Fatalf("drop-in = %q %v, want %q", got, err, want)
+	}
+	if !strings.Contains(BuildInstallCommand("https://kp:6443", "t", nil, "", ""), agentGoMemoryCmd(agentUnitDropInDir)+" && ") {
+		t.Error("the join command does not write the GC drop-in before installing k3s")
 	}
 }

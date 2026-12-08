@@ -540,6 +540,14 @@ CPUWeight=10000
 IOWeight=10000
 MemoryMin=1G
 EOF
+# On Go defaults the k3s server held ~2x its live heap (2.1Gi resident
+# for ~0.8Gi live on a 15Gi node). GOGC=50 plus a soft cap halves that;
+# GOMEMLIMIT only makes the GC work harder near the cap, it never kills.
+cat > /etc/systemd/system/k3s.service.d/20-go-memory.conf <<'EOF'
+[Service]
+Environment=GOGC=50
+Environment=GOMEMLIMIT=1600MiB
+EOF
 systemctl daemon-reload 2>/dev/null || true
 
 # -------- 2. registry trust + /etc/hosts --------
