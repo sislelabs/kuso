@@ -6,7 +6,10 @@ import (
 	"testing"
 )
 
-var nonMajor = []any{"minor", "patch", "pin", "digest"}
+var (
+	nonMajor          = []any{"minor", "patch", "pin", "digest"}
+	automergeNonMajor = []any{"minor", "patch", "pin", "digest", "lockFileMaintenance"}
+)
 
 func renderConfig(t *testing.T, r Run) map[string]any {
 	t.Helper()
@@ -25,18 +28,20 @@ func TestRenovateConfig(t *testing.T) {
 	cfg := renderConfig(t, Run{InstallationID: 1, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "off"}}})
 
 	want := map[string]any{
-		"onboarding":        false,
-		"requireConfig":     "optional",
-		"platformCommit":    "enabled",
-		"schedule":          []any{"* * * * 1"},
-		"timezone":          "UTC",
-		"automergeSchedule": []any{"at any time"},
-		"rebaseWhen":        "behind-base-branch",
-		"platformAutomerge": false,
-		"repositories":      []any{"o/r"},
-		"gitAuthor":         "kuso-bot <bot@example.com>",
-		"github-actions":    map[string]any{"enabled": false},
-		"constraints":       map[string]any{"npm": "<12"},
+		"onboarding":             false,
+		"requireConfig":          "optional",
+		"platformCommit":         "enabled",
+		"schedule":               []any{"* * * * 1"},
+		"timezone":               "UTC",
+		"automergeSchedule":      []any{"at any time"},
+		"rebaseWhen":             "behind-base-branch",
+		"platformAutomerge":      false,
+		"repositories":           []any{"o/r"},
+		"gitAuthor":              "kuso-bot <bot@example.com>",
+		"github-actions":         map[string]any{"enabled": false},
+		"constraints":            map[string]any{"npm": "<12"},
+		"lockFileMaintenance":    map[string]any{"enabled": true, "schedule": []any{"* * * * 1"}},
+		"osvVulnerabilityAlerts": true,
 	}
 	for k, v := range want {
 		if !reflect.DeepEqual(cfg[k], v) {
@@ -122,7 +127,7 @@ func assertAutomerge(t *testing.T, repo map[string]any, wantMajor bool) {
 			continue
 		}
 		switch {
-		case reflect.DeepEqual(m["matchUpdateTypes"], nonMajor):
+		case reflect.DeepEqual(m["matchUpdateTypes"], automergeNonMajor):
 			gotNonMajor = true
 		case reflect.DeepEqual(m["matchUpdateTypes"], []any{"major"}):
 			gotMajor = true
