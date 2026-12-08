@@ -26,14 +26,14 @@ func runningJob(name, cron string, created time.Time) *batchv1.Job {
 	}}
 }
 
-func scheduledCron(t *testing.T, name, schedule, policy string) *dynamicfake.FakeDynamicClient {
+func scheduledCron(t *testing.T, name, schedule, policy string, deadline int) *dynamicfake.FakeDynamicClient {
 	t.Helper()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRCrons: "KusoCronList",
 	})
 	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&kube.KusoCron{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso"},
-		Spec:       kube.KusoCronSpec{Project: "alpha", Service: "alpha-web", Schedule: schedule, ConcurrencyPolicy: policy},
+		Spec:       kube.KusoCronSpec{Project: "alpha", Service: "alpha-web", Schedule: schedule, ConcurrencyPolicy: policy, ActiveDeadlineSeconds: deadline},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -52,20 +52,22 @@ func scheduledCron(t *testing.T, name, schedule, policy string) *dynamicfake.Fak
 func TestTick_RunBlockingScheduleAlertsOnce(t *testing.T) {
 	created := time.Date(2026, 11, 14, 10, 1, 0, 0, time.UTC)
 	cases := []struct {
-		name   string
-		policy string
-		now    time.Time
-		want   int
+		name     string
+		policy   string
+		deadline int
+		now      time.Time
+		want     int
 	}{
-		{"forbid, past the 10:05 start", "Forbid", time.Date(2026, 11, 14, 10, 7, 0, 0, time.UTC), 1},
-		{"default policy is forbid", "", time.Date(2026, 11, 14, 10, 7, 0, 0, time.UTC), 1},
-		{"before the next start", "Forbid", time.Date(2026, 11, 14, 10, 4, 0, 0, time.UTC), 0},
-		{"inside the grace", "Forbid", time.Date(2026, 11, 14, 10, 5, 30, 0, time.UTC), 0},
-		{"allow doesn't block", "Allow", time.Date(2026, 11, 14, 10, 30, 0, 0, time.UTC), 0},
+		{"forbid, past the 10:05 start", "Forbid", 0, time.Date(2026, 11, 14, 10, 7, 0, 0, time.UTC), 1},
+		{"default policy is forbid", "", 0, time.Date(2026, 11, 14, 10, 7, 0, 0, time.UTC), 1},
+		{"before the next start", "Forbid", 0, time.Date(2026, 11, 14, 10, 4, 0, 0, time.UTC), 0},
+		{"inside the grace", "Forbid", 0, time.Date(2026, 11, 14, 10, 5, 30, 0, time.UTC), 0},
+		{"allow doesn't block", "Allow", 0, time.Date(2026, 11, 14, 10, 30, 0, 0, time.UTC), 0},
+		{"a deadline bounds the run", "Forbid", 2700, time.Date(2026, 11, 14, 10, 30, 0, 0, time.UTC), 0},
 	}
 	for _, c := range cases {
 		cs := fake.NewSimpleClientset(runningJob("sync-1", "alpha-web-sync", created))
-		w := newTestWatcher(t, cs, scheduledCron(t, "alpha-web-sync", "*/5 * * * *", c.policy))
+		w := newTestWatcher(t, cs, scheduledCron(t, "alpha-web-sync", "*/5 * * * *", c.policy, c.deadline))
 		w.now = func() time.Time { return c.now }
 		var got []notify.Event
 		w.emit = func(e notify.Event) { got = append(got, e) }
@@ -91,7 +93,7 @@ func TestTick_RunBlockingScheduleAlertsOnce(t *testing.T) {
 func TestTick_FinishedJobNeverOverruns(t *testing.T) {
 	j := runningJob("sync-1", "alpha-web-sync", time.Date(2026, 11, 14, 10, 1, 0, 0, time.UTC))
 	j.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: "True"}}
-	w := newTestWatcher(t, fake.NewSimpleClientset(j), scheduledCron(t, "alpha-web-sync", "*/5 * * * *", "Forbid"))
+	w := newTestWatcher(t, fake.NewSimpleClientset(j), scheduledCron(t, "alpha-web-sync", "*/5 * * * *", "Forbid", 0))
 	w.now = func() time.Time { return time.Date(2026, 11, 14, 11, 0, 0, 0, time.UTC) }
 	var got []notify.Event
 	w.emit = func(e notify.Event) { got = append(got, e) }

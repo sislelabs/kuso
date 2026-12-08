@@ -342,9 +342,12 @@ func (w *Watcher) checkOverruns(ctx context.Context, jobs []*batchv1.Job) {
 
 // overrunDue is when a run that started at started begins blocking its
 // cron's schedule, or zero when it never can: Allow and Replace don't
-// hold later runs back, and a suspended cron has no runs to hold.
+// hold later runs back, and a suspended cron has no runs to hold. A cron
+// with activeDeadlineSeconds is not alerted either: a long run is one it
+// allows, and a hung one is killed at the deadline and pages as
+// cron.failed.
 func overrunDue(cron *kube.KusoCron, started time.Time) time.Time {
-	if cron.Spec.Suspend || (cron.Spec.ConcurrencyPolicy != "" && cron.Spec.ConcurrencyPolicy != "Forbid") {
+	if cron.Spec.Suspend || cron.Spec.ActiveDeadlineSeconds > 0 || (cron.Spec.ConcurrencyPolicy != "" && cron.Spec.ConcurrencyPolicy != "Forbid") {
 		return time.Time{}
 	}
 	sched, err := cronsched.Parse(cron.Spec.Schedule)
