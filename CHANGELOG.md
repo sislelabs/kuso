@@ -19,6 +19,11 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.56.8] — 2026-12-08
+
+### Other
+- Refresh lockfiles weekly and open OSV security PRs in dependency runs ([f084a38](https://github.com/sislelabs/kuso/commit/f084a38f5292b7d69662f0378965e2a315916189))
+
 ## [0.56.7] — 2026-12-07
 
 ### Other
@@ -2508,11 +2513,6 @@ messages on every release. The format is loosely based on
 
 ### 🐛 Bug Fixes
 - Fix findings from the 2026-10-07 platform review ([0b1098b](https://github.com/sislelabs/kuso/commit/0b1098b5ee17b06e3ec3f82073f9b619d26b61d4))
-
-## [0.28.2] — 2026-10-03
-
-### Other
-- Reject malformed refs and allow rebuilding an already-built commit ([0487b74](https://github.com/sislelabs/kuso/commit/0487b743576c776b7d54c6f1829b86051e154348))
 
 
 ---
