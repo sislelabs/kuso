@@ -2,6 +2,11 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.30.0] — 2026-10-08
+
+### Other
+- Make autoscaling speed configurable per service ([427130e](https://github.com/sislelabs/kuso/commit/427130ebf62dc53db3566a275fd7dc4f9437349e))
+
 ## [0.29.0] — 2026-10-08
 
 ### Other

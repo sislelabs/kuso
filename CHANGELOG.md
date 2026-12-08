@@ -19,6 +19,11 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.56.10] — 2026-12-08
+
+### Other
+- Tune k3s Go GC on new nodes and split k3s page cache from its memory ([2ecdc64](https://github.com/sislelabs/kuso/commit/2ecdc648cf6c167b14348a7b54694b74a6c927f1))
+
 ## [0.56.9] — 2026-12-08
 
 ### Other
@@ -2497,11 +2502,6 @@ messages on every release. The format is loosely based on
 
 ### Other
 - Stop one app's load from taking down the shared ingress ([90f4a0a](https://github.com/sislelabs/kuso/commit/90f4a0a13e485ffc0d5f5ec3bfb585c015a8d6f7))
-
-## [0.30.0] — 2026-10-08
-
-### Other
-- Make autoscaling speed configurable per service ([427130e](https://github.com/sislelabs/kuso/commit/427130ebf62dc53db3566a275fd7dc4f9437349e))
 
 
 ---
