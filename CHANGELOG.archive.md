@@ -2,6 +2,11 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.28.2] — 2026-10-03
+
+### Other
+- Reject malformed refs and allow rebuilding an already-built commit ([0487b74](https://github.com/sislelabs/kuso/commit/0487b743576c776b7d54c6f1829b86051e154348))
+
 ## [0.28.1] — 2026-10-03
 
 ### 🐛 Bug Fixes
