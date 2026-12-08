@@ -172,9 +172,9 @@ if grep -q '\bkuso-registry\.kuso\.svc\.cluster\.local\b' /etc/hosts 2>/dev/null
   sed -i.kuso-uninstall.bak -E '/kuso-registry\.kuso\.svc\.cluster\.local/d' /etc/hosts
 fi
 
-if [[ -f /etc/systemd/system/k3s.service.d/10-resource-protection.conf ]]; then
-  log "removing the k3s resource-protection drop-in (takes effect on the next k3s restart)"
-  rm -f /etc/systemd/system/k3s.service.d/10-resource-protection.conf
+if [[ -f /etc/systemd/system/k3s.service.d/10-resource-protection.conf || -f /etc/systemd/system/k3s.service.d/20-go-memory.conf ]]; then
+  log "removing the k3s resource-protection and GC drop-ins (takes effect on the next k3s restart)"
+  rm -f /etc/systemd/system/k3s.service.d/10-resource-protection.conf /etc/systemd/system/k3s.service.d/20-go-memory.conf
   rmdir /etc/systemd/system/k3s.service.d 2>/dev/null || true
   systemctl daemon-reload 2>/dev/null || true
 fi

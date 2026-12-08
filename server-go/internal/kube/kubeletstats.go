@@ -286,7 +286,10 @@ type PodUsage struct {
 	Name               string
 	CPUNanoCores       uint64
 	MemWorkingSetBytes uint64
-	EphemeralBytes     uint64
+	// MemRSSBytes is set for Host entries only: the anonymous memory
+	// the processes hold, without the page cache working set counts.
+	MemRSSBytes    uint64
+	EphemeralBytes uint64
 }
 
 // NodeUsageSummary is the node totals plus per-pod usage. Memory is
@@ -320,6 +323,7 @@ func ParseSummaryUsage(body []byte) (NodeUsageSummary, error) {
 	}
 	type memStats struct {
 		WorkingSetBytes uint64 `json:"workingSetBytes"`
+		RSSBytes        uint64 `json:"rssBytes"`
 	}
 	var resp struct {
 		Node struct {
@@ -374,6 +378,7 @@ func ParseSummaryUsage(body []byte) (NodeUsageSummary, error) {
 		}
 		if c.Memory != nil {
 			u.MemWorkingSetBytes = c.Memory.WorkingSetBytes
+			u.MemRSSBytes = c.Memory.RSSBytes
 		}
 		out.Host = append(out.Host, u)
 	}

@@ -71,3 +71,21 @@ func TestBuildConsumers_ImagesOnTheirOwnDiskAreNotCounted(t *testing.T) {
 		t.Errorf("separate image fs leaked into the root disk: %+v", got.Disk)
 	}
 }
+
+func TestBuildConsumers_HostPageCacheIsItsOwnRow(t *testing.T) {
+	s := kube.NodeUsageSummary{
+		MemWorkingSetBytes: 10_000, FSCapacityBytes: 1,
+		Host: []kube.PodUsage{{Name: "kubelet", MemWorkingSetBytes: 3_000, MemRSSBytes: 1_000}},
+	}
+	got := BuildConsumers(s, func(string, string) *corev1.Pod { return nil }).Memory
+	byKind := map[string]uint64{}
+	for _, c := range got.Consumers {
+		byKind[c.Kind] = c.Value
+	}
+	if byKind["host"] != 1_000 || byKind["cache"] != 2_000 {
+		t.Fatalf("host/cache = %d/%d, want 1000/2000", byKind["host"], byKind["cache"])
+	}
+	if got.Unattributed != 7_000 {
+		t.Errorf("unattributed = %d, want 7000", got.Unattributed)
+	}
+}
