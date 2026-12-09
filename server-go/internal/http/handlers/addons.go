@@ -75,11 +75,11 @@ func apiv1UpdateAddonToDomain(in apiv1.UpdateAddonRequest) addons.UpdateAddonReq
 		TLS:         in.TLS,
 	}
 	if in.Backup != nil {
-		out.Backup = &addons.UpdateBackupPatch{
-			Schedule:      in.Backup.Schedule,
-			RetentionDays: in.Backup.RetentionDays,
-			Bucket:        in.Backup.Bucket,
-		}
+		// A type conversion, not a field copy: a field added to one
+		// struct and not the other stops compiling instead of being
+		// silently dropped (backup.exempt was).
+		b := addons.UpdateBackupPatch(*in.Backup)
+		out.Backup = &b
 	}
 	if in.Pooler != nil {
 		out.Pooler = &addons.AddonPoolerPatch{
