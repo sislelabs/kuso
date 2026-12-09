@@ -15,6 +15,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -270,6 +271,11 @@ func (h *BackupsHandler) Drill(w http.ResponseWriter, r *http.Request) {
 	job.Spec.Template.Labels["kuso.sislelabs.com/role"] = drillRole
 	job.Annotations = map[string]string{"kuso.sislelabs.com/drill-key": req.Key}
 	created, err := h.Kube.Clientset.BatchV1().Jobs(ns).Create(ctx, job, metav1.CreateOptions{})
+	if apierrors.IsAlreadyExists(err) {
+		// A drill started in the same second passed the activeDrill check too.
+		writeErr(w, http.StatusConflict, fmt.Sprintf("restore drill %s is still running for %q", jobName, addon))
+		return
+	}
 	if err != nil {
 		h.Logger.Error("backup: create drill job", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
