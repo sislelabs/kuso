@@ -43,6 +43,7 @@ interface AddonBackupRow {
   healthy: boolean;
   unprotected?: boolean;
   unsupported?: boolean;
+  exempt?: boolean;
   lastSuccessAt?: string;
   lastScheduleAt?: string;
   detail?: string;
@@ -153,7 +154,8 @@ function AddonBackupList({
   volumes: ServiceVolumeRow[];
   complete: boolean;
 }) {
-  if (addons.length === 0 && volumes.length === 0) return null;
+  const listed = addons.filter((a) => !a.exempt);
+  if (listed.length === 0 && volumes.length === 0) return null;
   const rank: Record<CoverageBadge, number> = {
     overdue: 0,
     unprotected: 1,
@@ -163,7 +165,7 @@ function AddonBackupList({
     "on-schedule": 5,
     "via-instance": 6,
   };
-  const sorted = [...addons].sort(
+  const sorted = [...listed].sort(
     (a, b) => rank[addonBadge(a)] - rank[addonBadge(b)] || a.addon.localeCompare(b.addon),
   );
   return (

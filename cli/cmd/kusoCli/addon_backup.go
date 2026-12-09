@@ -489,8 +489,39 @@ confirmation; pass --yes to skip it.`,
 	},
 }
 
+var addonBackupExemptUndo bool
+
+var addonBackupExemptCmd = &cobra.Command{
+	Use:   "exempt <project> <addon>",
+	Short: "Mark an addon as not needing backups, so backup health stops listing it",
+	Long: `Mark an addon whose data needs no backup (scratch, a test database,
+rebuildable analytics). Backup health then stops listing it as a gap.
+A schedule that is set keeps running. Caches (redis, valkey), mailpit and
+environment copies are left out already. --undo lists it again.`,
+	Example: "  kuso addon-backup exempt analiz analiz-clickhouse\n  kuso addon-backup exempt analiz analiz-clickhouse --undo",
+	Args:    cobra.ExactArgs(2),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if api == nil {
+			return fmt.Errorf("not logged in; run 'kuso login' first")
+		}
+		exempt := !addonBackupExemptUndo
+		resp, err := api.UpdateAddon(args[0], args[1], kusoApi.UpdateAddonRequest{Backup: &kusoApi.UpdateAddonBackup{Exempt: &exempt}})
+		if err := checkRespErr(resp, err); err != nil {
+			return err
+		}
+		if exempt {
+			fmt.Printf("%s/%s marked as not needing backups\n", args[0], args[1])
+		} else {
+			fmt.Printf("%s/%s is listed in backup health again\n", args[0], args[1])
+		}
+		return nil
+	},
+}
+
 func init() {
 	rootCmd.AddCommand(addonBackupCmd)
+	addonBackupCmd.AddCommand(addonBackupExemptCmd)
+	addonBackupExemptCmd.Flags().BoolVar(&addonBackupExemptUndo, "undo", false, "list the addon in backup health again")
 	addonBackupCmd.AddCommand(addonBackupListCmd)
 	addonBackupListCmd.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
 	addonBackupCmd.AddCommand(addonBackupRestoreCmd)

@@ -13,6 +13,12 @@ describe("summarizeAddonBackups", () => {
     expect(addonBackupFailingText(c)).toBe("1 of 2 scheduled addon backups failing");
   });
 
+  it("leaves exempt rows out of every count", () => {
+    const c = summarizeAddonBackups([row(true), { covered: false, healthy: true, exempt: true }]);
+    expect(c).toEqual({ total: 1, covered: 1, uncovered: 0, failing: 0 });
+    expect(addonBackupCoverageText(c)).toBe("The 1 addon has a scheduled backup");
+  });
+
   it("reads naturally at the edges", () => {
     expect(addonBackupCoverageText(summarizeAddonBackups([]))).toBe("No addons to back up");
     expect(addonBackupCoverageText(summarizeAddonBackups([row(true), row(true)]))).toBe(

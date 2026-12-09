@@ -1603,6 +1603,10 @@ type KusoBackup struct {
 	// into a clone, an export or a restored copy: two databases archiving
 	// under one addon's settings would be two histories.
 	PITR *KusoBackupPITR `json:"pitr,omitempty"`
+	// Exempt says the addon's data needs no backup (scratch, a test
+	// database, rebuildable analytics): backup health stops listing it as
+	// a coverage gap. It does not stop a schedule that is set.
+	Exempt bool `json:"exempt,omitempty"`
 }
 
 type KusoBackupPITR struct {

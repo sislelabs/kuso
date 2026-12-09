@@ -1044,6 +1044,7 @@ type UpdateBackupPatch struct {
 	// "" clears the override (back to the instance bucket). Credentials
 	// and endpoint still come from the kuso-backup-s3 Secret.
 	Bucket *string `json:"bucket,omitempty"`
+	Exempt *bool   `json:"exempt,omitempty"`
 }
 
 // s3BucketName matches the subset of S3 bucket naming that every
@@ -2702,6 +2703,9 @@ func (s *Service) updateMutation(ctx context.Context, ns, project, name string, 
 					return fmt.Errorf("%w: backup bucket %q must be 3-63 chars, lowercase alphanumeric with dots/hyphens", ErrInvalid, b)
 				}
 				addon.Spec.Backup.Bucket = b
+			}
+			if req.Backup.Exempt != nil {
+				addon.Spec.Backup.Exempt = *req.Backup.Exempt
 			}
 		}
 		if req.TLS != nil {

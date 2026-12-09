@@ -84,6 +84,9 @@ type UpdateAddonBackup struct {
 	// "" clears the override. Endpoint/region/credentials still come
 	// from the instance backup settings.
 	Bucket *string `json:"bucket,omitempty"`
+	// Exempt marks the addon's data as needing no backup, so backup
+	// health stops listing it as a gap.
+	Exempt *bool `json:"exempt,omitempty"`
 }
 
 // AddonPoolerSpec is the opt-in connection-pooler block. Only
