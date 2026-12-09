@@ -7,6 +7,9 @@
 export interface AddonBackupRowLike {
   covered: boolean;
   healthy: boolean;
+  // A cache, an environment copy or an addon marked as needing no backup:
+  // not counted anywhere.
+  exempt?: boolean;
 }
 
 export interface AddonBackupCoverage {
@@ -19,7 +22,8 @@ export interface AddonBackupCoverage {
   failing: number;
 }
 
-export function summarizeAddonBackups(rows: ReadonlyArray<AddonBackupRowLike>): AddonBackupCoverage {
+export function summarizeAddonBackups(all: ReadonlyArray<AddonBackupRowLike>): AddonBackupCoverage {
+  const rows = all.filter((r) => !r.exempt);
   let covered = 0;
   let failing = 0;
   for (const r of rows) {

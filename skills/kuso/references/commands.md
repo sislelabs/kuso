@@ -247,6 +247,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso addon-backup adopt <project> <addon>`: Give an addon the backups an earlier addon of the same name left (instance admin)
 - `kuso addon-backup download <project> <addon>`: Download an on-demand dump of the addon to a local file
 - `kuso addon-backup drill <project> <addon>`: Prove a backup restores: replay it into a scratch database and count it
+- `kuso addon-backup exempt <project> <addon>`: Mark an addon as not needing backups, so backup health stops listing it
 - `kuso addon-backup list <project> <addon>`: List S3 backup objects for an addon
 - `kuso addon-backup pitr`: Point-in-time recovery for a Postgres addon
 - `kuso addon-backup pitr disable <project> <addon>`: Stop archiving WAL (already archived times stay restorable)

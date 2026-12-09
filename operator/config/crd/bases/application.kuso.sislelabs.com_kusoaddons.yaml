@@ -370,6 +370,11 @@ spec:
                         enabled:
                           type: boolean
                           default: false
+                    exempt:
+                      type: boolean
+                      description: >-
+                        The data needs no backup (scratch, test, rebuildable),
+                        so backup health doesn't list it as a coverage gap.
                 # Hard placement: addons schedule on nodes whose labels
                 # match. Same shape as KusoService.spec.placement —
                 # operator helm chart turns this into nodeSelector +

@@ -286,7 +286,11 @@ type AddonBackupStatus struct {
 	Unsupported bool `json:"unsupported,omitempty"`
 	// InBin: the addon is in the recycle bin, which suspends its backups on
 	// purpose; reported, never alerted on.
-	InBin  bool   `json:"inBin,omitempty"`
+	InBin bool `json:"inBin,omitempty"`
+	// Exempt: an unscheduled addon whose data needs no backup: a cache or
+	// dev inbox, an environment clone (its data is a copy), or one marked
+	// spec.backup.exempt. Not a coverage gap; surfaces leave it out.
+	Exempt bool   `json:"exempt,omitempty"`
 	Detail string `json:"detail,omitempty"`
 	// PITR is set when point-in-time recovery is on (ApplyPITR). An
 	// unhealthy archive makes the row unhealthy too.
@@ -303,6 +307,22 @@ var unprotectedKinds = map[string]bool{"postgres": true, "mysql": true, "mongodb
 // redis/valkey (caches) and mailpit (dev inbox) are left out on purpose.
 var unsupportedStatefulKinds = map[string]bool{
 	"clickhouse": true, "redpanda": true, "nats": true, "rabbitmq": true, "meilisearch": true,
+}
+
+// noBackupKinds hold nothing worth a backup: caches and a dev inbox.
+var noBackupKinds = map[string]bool{"redis": true, "valkey": true, "mailpit": true}
+
+// exemptReason says why an unscheduled addon needs no backup, or "".
+func exemptReason(a *kube.KusoAddon) string {
+	switch {
+	case a.Spec.Backup != nil && a.Spec.Backup.Exempt:
+		return "marked as not needing a backup"
+	case noBackupKinds[a.Spec.Kind]:
+		return a.Spec.Kind + " holds no data that needs a backup"
+	case a.Labels[kube.LabelEnv] != "":
+		return "belongs to environment " + a.Labels[kube.LabelEnv] + ", not production"
+	}
+	return ""
 }
 
 // addonBackupLateGrace: a scheduled run that hasn't succeeded within
@@ -407,6 +427,12 @@ func ComputeAddons(ctx context.Context, kc *kube.Client, namespace string) ([]Ad
 			// would train operators to ignore the real failures).
 			st.Healthy = true
 			st.Detail = uncoveredDetail(a)
+			if reason := exemptReason(a); reason != "" {
+				st.Exempt = true
+				st.Detail = reason
+				out = append(out, st)
+				continue
+			}
 			if unprotectedKinds[a.Spec.Kind] && a.Labels[kube.LabelEnv] == "" && dumpableShape(a) {
 				st.Unprotected = true
 				st.Detail = "UNPROTECTED: " + st.Detail

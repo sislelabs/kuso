@@ -102,3 +102,28 @@ func TestComputeAddons_UnscheduledS3AndUnsupportedKinds(t *testing.T) {
 		t.Error("coverage gaps must not turn the addon rollup red")
 	}
 }
+
+// Caches, a dev inbox, environment copies and addons marked exempt are not
+// coverage gaps; a marked database is exempt even though it is a database.
+func TestComputeAddons_ExemptRows(t *testing.T) {
+	t.Parallel()
+	clone := addonCR(t, "acme-pg-staging", "acme", kube.KusoAddonSpec{Kind: "postgres"})
+	clone.SetLabels(map[string]string{"kuso.sislelabs.com/project": "acme", kube.LabelEnv: "staging"})
+	kc := instanceKube(t, []*unstructured.Unstructured{
+		addonCR(t, "acme-pg", "acme", kube.KusoAddonSpec{Kind: "postgres"}),
+		addonCR(t, "acme-test-pg", "acme", kube.KusoAddonSpec{Kind: "postgres", Backup: &kube.KusoBackup{Exempt: true}}),
+		addonCR(t, "acme-ch", "acme", kube.KusoAddonSpec{Kind: "clickhouse", Backup: &kube.KusoBackup{Exempt: true}}),
+		addonCR(t, "acme-cache", "acme", kube.KusoAddonSpec{Kind: "redis"}),
+		addonCR(t, "acme-mail", "acme", kube.KusoAddonSpec{Kind: "mailpit"}),
+		clone,
+	})
+	rows, _ := ComputeAddons(context.Background(), kc, "kuso")
+	for name, want := range map[string]bool{
+		"acme-pg": false, "acme-test-pg": true, "acme-ch": true, "acme-cache": true, "acme-mail": true, "acme-pg-staging": true,
+	} {
+		r := rowFor(t, rows, name)
+		if r.Exempt != want || (want && (r.Unprotected || r.Unsupported)) {
+			t.Errorf("%s: exempt=%v unprotected=%v unsupported=%v, want exempt=%v (%s)", name, r.Exempt, r.Unprotected, r.Unsupported, want, r.Detail)
+		}
+	}
+}
