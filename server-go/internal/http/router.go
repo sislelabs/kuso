@@ -160,6 +160,7 @@ func NewRouter(d Deps) http.Handler {
 	r.Use(chimw.RequestID)
 	r.Use(requestIDHeader)
 	r.Use(chimw.Recoverer)
+	r.Use(shortServiceNames)
 	r.Use(slogRequest(d.Logger))
 	r.Use(finishWrites)
 	// Cap request bodies at 1 MiB. Every JSON handler in this app

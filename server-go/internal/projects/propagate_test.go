@@ -94,6 +94,26 @@ func TestPatchService_PropagatesScalarFieldsToAllEnvs(t *testing.T) {
 	}
 }
 
+// The CLI addresses services by CR name ("alpha-web"); env CRs carry the
+// short service label, so propagation must match on the short form.
+func TestPatchService_CRNamePropagatesToEnvs(t *testing.T) {
+	t.Parallel()
+	s := fakeService(t,
+		seedProject("alpha", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Port: 8080, Runtime: "dockerfile"}),
+		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
+	)
+	port := int32(3000)
+	if _, err := s.PatchService(context.Background(), "alpha", "alpha-web", PatchServiceRequest{Port: &port}); err != nil {
+		t.Fatalf("PatchService: %v", err)
+	}
+	for name, env := range envByName(t, s, "alpha", "web") {
+		if env.Spec.Port != 3000 {
+			t.Errorf("%s: port = %d, want 3000", name, env.Spec.Port)
+		}
+	}
+}
+
 // TestPropagate_SecurityContext pins service->env propagation of the
 // per-service securityContext (Task 1's KusoSecurityContext): a
 // service-level caps/escalation edit must reach every owned env CR so

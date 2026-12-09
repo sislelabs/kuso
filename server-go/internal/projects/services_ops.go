@@ -2961,6 +2961,7 @@ func (s *Service) RevertService(ctx context.Context, project, service string, ra
 }
 
 func (s *Service) PatchService(ctx context.Context, project, service string, req PatchServiceRequest) (*kube.KusoService, error) {
+	service = kube.ServiceShort(project, service)
 	watchPaths, err := validatePatchRequest(&req)
 	if err != nil {
 		return nil, err
