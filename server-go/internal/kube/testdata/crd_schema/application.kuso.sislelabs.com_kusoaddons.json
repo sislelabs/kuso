@@ -24,6 +24,10 @@
                 "pattern": "^$|^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$",
                 "type": "string"
               },
+              "exempt": {
+                "description": "The data needs no backup (scratch, test, rebuildable), so backup health doesn't list it as a coverage gap.",
+                "type": "boolean"
+              },
               "image": {
                 "description": "Overrides the kuso-backup image the release pins. The backup Jobs hold DB passwords, S3 credentials and the backup key, so pin it by digest.",
                 "type": "string"
