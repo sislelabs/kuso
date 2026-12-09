@@ -15,12 +15,14 @@ func TestAPIv1UpdateAddonBackupRoundTrip(t *testing.T) {
 	sched := "0 3 * * *"
 	retention := 30
 	bucket := "tickero-backups"
+	exempt := true
 
 	got := apiv1UpdateAddonToDomain(apiv1.UpdateAddonRequest{
 		Backup: &apiv1.UpdateAddonBackup{
 			Schedule:      &sched,
 			RetentionDays: &retention,
 			Bucket:        &bucket,
+			Exempt:        &exempt,
 		},
 	})
 
@@ -35,6 +37,9 @@ func TestAPIv1UpdateAddonBackupRoundTrip(t *testing.T) {
 	}
 	if got.Backup.Bucket == nil || *got.Backup.Bucket != bucket {
 		t.Errorf("Bucket = %v, want %q", got.Backup.Bucket, bucket)
+	}
+	if got.Backup.Exempt == nil || !*got.Backup.Exempt {
+		t.Errorf("Exempt = %v, want true", got.Backup.Exempt)
 	}
 }
 
