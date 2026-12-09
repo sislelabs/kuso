@@ -19,6 +19,14 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.57.0] — 2026-12-09
+
+### Other
+- Refresh the KusoAddon CRD schema golden for backup.exempt ([7d7b15f](https://github.com/sislelabs/kuso/commit/7d7b15f11abf7a24b9f77cd15d1d8485d1bd6e55))
+- Leave caches, env copies and exempt addons out of backup coverage ([cbf08b9](https://github.com/sislelabs/kuso/commit/cbf08b9805ad454b611dcb75bd4bc3c06c0c6e8f))
+- Return 409 when two drills start in the same second ([c27b093](https://github.com/sislelabs/kuso/commit/c27b09374f594817228a56bc51ca57b57d24d63a))
+- Fold CR-named services to the short name before routing ([be428c0](https://github.com/sislelabs/kuso/commit/be428c07ea49c4ba827aef3f6770d47bcce2b4a1))
+
 ## [0.56.10] — 2026-12-08
 
 ### Other
@@ -2497,11 +2505,6 @@ messages on every release. The format is loosely based on
 ### 🐛 Bug Fixes
 - Fix backup retention, sibling restores and instance PG connection setup ([ba1ca3c](https://github.com/sislelabs/kuso/commit/ba1ca3cf1d1f5bd3717e19a579d168db930713a3))
 - Fix cancel, rollback, image sweep and clone gaps in the build pipeline ([20980b8](https://github.com/sislelabs/kuso/commit/20980b86b50ca56d5ae700a0d31e4ee08d283503))
-
-## [0.31.0] — 2026-10-08
-
-### Other
-- Stop one app's load from taking down the shared ingress ([90f4a0a](https://github.com/sislelabs/kuso/commit/90f4a0a13e485ffc0d5f5ec3bfb585c015a8d6f7))
 
 
 ---
