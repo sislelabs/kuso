@@ -3060,7 +3060,10 @@ func (p *Poller) markSucceeded(ctx context.Context, ns string, b *kube.KusoBuild
 	// the window — taking the snapshot synchronously here costs ~1s
 	// and removes that race.
 	p.queueArchive(ctx, ns, b, "succeeded")
-	if p.Notifier != nil && !watch && !p.noteWaveMember(ctx, ns, b, p.waveResultFor(ctx, ns, b, "succeeded", notDeployed)) {
+	// A bump build check's verdict lives on its PR as a commit status;
+	// every Renovate rebase starts another one, so a card per check
+	// floods the channel.
+	if p.Notifier != nil && !watch && !isBuildCheck(b) && !p.noteWaveMember(ctx, ns, b, p.waveResultFor(ctx, ns, b, "succeeded", notDeployed)) {
 		short := strings.TrimPrefix(b.Spec.Service, b.Spec.Project+"-")
 		// Title shows the cosmetic displayName when set (slug fallback);
 		// URLs + the Service field below stay the slug for deep-links.
@@ -3247,7 +3250,7 @@ func (p *Poller) markFailedClassified(ctx context.Context, ns string, b *kube.Ku
 		}
 	}
 
-	if p.Notifier != nil {
+	if p.Notifier != nil && !isBuildCheck(b) {
 		short := strings.TrimPrefix(b.Spec.Service, b.Spec.Project+"-")
 		// Discord-card tail is the last 5 — keep the card tight.
 		logTail := joinLastN(classifyLines, 5)
