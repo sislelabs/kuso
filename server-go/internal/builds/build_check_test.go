@@ -1,6 +1,8 @@
 package builds
 
 import (
+	"context"
+	"slices"
 	"sync"
 	"testing"
 
@@ -116,5 +118,35 @@ func TestBuildCheck_HookCarriesMajor(t *testing.T) {
 	syncOnce(t, p)
 	if got := hook.snapshot(); len(got) != 1 || !got[0].Major {
 		t.Fatalf("hook calls = %+v, want one major result", got)
+	}
+}
+
+func TestBuildCheck_EmitsNoNotifications(t *testing.T) {
+	plain := githubBuild("dry", "feature", "running", nil)
+	plain.Spec.DryRun = true
+	svc := fakeService(t,
+		seedProject("shop", "main", "https://github.com/acme/shop", 42),
+		seedProductionEnv("shop", "web"),
+		seedBuild(bumpBuildCheck("ok", "running")),
+		seedBuild(bumpBuildCheck("bad", "running")),
+		seedBuild(plain),
+	)
+	em := &recordingEmitter{}
+	p := &Poller{Svc: svc, Notifier: em}
+	ctx := context.Background()
+	if err := p.markSucceeded(ctx, "kuso", bumpBuildCheck("ok", "running")); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.markFailed(ctx, "kuso", bumpBuildCheck("bad", "running"), "npm ci exited 1"); err != nil {
+		t.Fatal(err)
+	}
+	if got := em.types(); len(got) != 0 {
+		t.Fatalf("bump build checks emitted %v, want nothing", got)
+	}
+	if err := p.markSucceeded(ctx, "kuso", plain); err != nil {
+		t.Fatal(err)
+	}
+	if got := em.types(); !slices.Equal(got, []string{eventBuildSucceeded}) {
+		t.Fatalf("a manual dry run emitted %v, want only %s", got, eventBuildSucceeded)
 	}
 }
