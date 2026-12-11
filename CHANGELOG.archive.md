@@ -2,6 +2,11 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.32.1] — 2026-10-22
+
+### Other
+- Detect .NET projects and build them with buildpacks ([b0ca608](https://github.com/sislelabs/kuso/commit/b0ca608f8a842aa7fc025a95f462becce2413bc2))
+
 ## [0.32.0] — 2026-10-15
 
 ### Other
