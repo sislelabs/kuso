@@ -209,7 +209,9 @@ func waveSummaryCard(b *kube.KusoBuild, members []*kube.KusoBuild, results map[s
 		if !seen {
 			r = fallback(m)
 		}
-		if r.Phase == "succeeded" && !r.NotDeployed {
+		// A promoted build on a stopped or sleeping service is deployed: it
+		// starts on that version, so it doesn't turn the card amber.
+		if (r.Phase == "succeeded" && !r.NotDeployed) || r.Phase == "not-running" {
 			ok++
 		}
 		lines = append(lines, waveMemberLine(r))
