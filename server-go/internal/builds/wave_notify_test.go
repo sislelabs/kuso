@@ -98,6 +98,14 @@ func TestWaveSummaryCard(t *testing.T) {
 	if card := waveSummaryCard(&all[0], members, results, none); card.Title != "✓ Deployed · scuba · 3 services" || card.Severity != "info" {
 		t.Errorf("all green: title %q severity %q", card.Title, card.Severity)
 	}
+	results["b-scuba-web"] = waveMemberResult{Phase: "not-running", Label: "web"}
+	card = waveSummaryCard(&all[0], members, results, none)
+	if card.Title != "✓ Deployed · scuba · 3 services" || card.Severity != "info" {
+		t.Errorf("asleep member: title %q severity %q", card.Title, card.Severity)
+	}
+	if !strings.Contains(card.Fields[0].Value, "○ web · deployed, not running") {
+		t.Errorf("asleep member row lost:\n%s", card.Fields[0].Value)
+	}
 }
 
 // SCL-2 (a): once a wave's summary has posted, a later build of the same
