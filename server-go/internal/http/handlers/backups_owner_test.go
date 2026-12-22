@@ -3,9 +3,12 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
+	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -281,6 +284,60 @@ func TestOrphanScanner_ReportsDroppedDatabaseSeries(t *testing.T) {
 	if len(got) != 1 || got[0].Reason != "database-not-dumped:kuso-preview-pr-7" || got[0].Objects != 2 ||
 		got[0].Project != "kuso-instance" || !got[0].Newest.Equal(day1) {
 		t.Fatalf("orphans = %+v, want only the dropped preview DB's series", got)
+	}
+}
+
+// slowS3 answers a listing after a round trip.
+type slowS3 struct {
+	*memS3
+	mu    sync.Mutex
+	lists map[string]int
+}
+
+func (s *slowS3) ListObjectsV2(ctx context.Context, in *s3.ListObjectsV2Input, opts ...func(*s3.Options)) (*s3.ListObjectsV2Output, error) {
+	time.Sleep(20 * time.Millisecond)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.lists[aws.ToString(in.Prefix)]++
+	return s.memS3.ListObjectsV2(ctx, in, opts...)
+}
+
+// A client waits 60 s for the scan, so it must not take a round trip per
+// prefix one after the other, nor list a prefix twice.
+func TestOrphanScan_ManyPrefixes(t *testing.T) {
+	t.Parallel()
+	cli := &slowS3{memS3: newMemS3(), lists: map[string]int{}}
+	var want []string
+	for i := range 40 {
+		for _, a := range []string{"db", "pg"} {
+			p := fmt.Sprintf("p%02d", i)
+			cli.put(stampKey(p+"/"+a+"/", day1), day1)
+			want = append(want, p+"/"+a)
+		}
+	}
+	sc := orphanScanner{cli: cli, bucket: "b", owner: func(context.Context, string, string) (backupOwnership, bool, bool, error) {
+		return backupOwnership{}, false, false, nil
+	}}
+	start := time.Now()
+	got, err := sc.scan(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 121 listings: 2.4 s in a row, about 0.2 s at 16 a time.
+	if took := time.Since(start); took > 1200*time.Millisecond {
+		t.Errorf("scan took %s", took)
+	}
+	var prefixes []string
+	for _, o := range got {
+		prefixes = append(prefixes, o.Project+"/"+o.Addon)
+	}
+	if !slices.Equal(prefixes, want) {
+		t.Errorf("orphans = %v", prefixes)
+	}
+	for p, n := range cli.lists {
+		if n > 1 {
+			t.Errorf("listed %q %d times", p, n)
+		}
 	}
 }
 
