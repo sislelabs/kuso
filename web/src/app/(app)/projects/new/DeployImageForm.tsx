@@ -40,6 +40,8 @@ export function DeployImageForm({
   baseDomain,
   advanced,
   formError,
+  createdProject,
+  failure,
   submitting,
   onSubmit,
 }: {
@@ -50,6 +52,9 @@ export function DeployImageForm({
   // The page's shared Advanced fields (base domain, namespace, previews).
   advanced: (projectName: string) => ReactNode;
   formError: string | null;
+  // Set once the project exists and only its service is still to be made.
+  createdProject?: string;
+  failure?: ReactNode;
   submitting: boolean;
   onSubmit: (input: DeployImageInput) => void;
 }) {
@@ -68,9 +73,9 @@ export function DeployImageForm({
 
   const parsed = useMemo(() => parseImageRef(imageText), [imageText]);
   const derivedName = parsed ? projectSlugFromRepo(parsed.name, taken) : "";
-  const name = nameTouched ? projectName : derivedName;
+  const name = createdProject ?? (nameTouched ? projectName : derivedName);
   const nameProblem = (n: string) =>
-    projectNameError(n) ?? (taken.has(n) ? `A project named "${n}" already exists.` : null);
+    n === createdProject ? null : projectNameError(n) ?? (taken.has(n) ? `A project named "${n}" already exists.` : null);
   // The same derivation the created service gets (see onDeployImage).
   const host = projectNameError(name.trim() || "my-app") ? undefined : firstServiceHost(name.trim() || "my-app", parsed?.name ?? "", baseDomain, instanceDomain);
 
@@ -205,6 +210,7 @@ export function DeployImageForm({
             id="image-project-name"
             ref={nameRef}
             value={name}
+            disabled={!!createdProject}
             onChange={(e) => {
               setProjectName(e.target.value);
               setNameTouched(true);
@@ -254,6 +260,7 @@ export function DeployImageForm({
 
       {advanced(name.trim())}
 
+      {failure}
       {formError && (
         <p role="alert" className="text-xs text-[var(--error)]">
           {formError}
@@ -261,11 +268,11 @@ export function DeployImageForm({
       )}
       <div className="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-4 sm:flex-row sm:items-center sm:justify-between">
         <p className="min-w-0 text-xs text-[var(--text-secondary)]">
-          Creates the project and one service that runs this image. No build: it starts as soon as the image is pulled.
+          Creates {createdProject ? "" : "the project and "}one service that runs this image. No build: it starts as soon as the image is pulled.
         </p>
         <Button type="button" onMouseDown={keepFocus} onClick={submit} disabled={submitting} className="h-9 shrink-0 px-4">
           <Rocket className="h-4 w-4" />
-          {submitting ? "Creating…" : "Create & deploy"}
+          {submitting ? "Creating…" : createdProject ? "Try the service again" : "Create & deploy"}
         </Button>
       </div>
     </div>

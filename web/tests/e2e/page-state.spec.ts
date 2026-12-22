@@ -189,3 +189,54 @@ test("the review shows a variable's current value and deploys only against it", 
   expect(sent).toHaveLength(1);
   expect(sent[0]!.envSeen).toEqual({ LOG_LEVEL: { name: "LOG_LEVEL", value: "teammate" } });
 });
+
+test.describe("a new project whose service isn't created", () => {
+  const submit = async (page: Page, open: (page: Page) => Promise<void>) => {
+    await mockApi(page);
+    const projects: unknown[] = [];
+    const services: { name: string; body: { envValues?: unknown; port?: number } }[] = [];
+    await page.route("**/api/projects", (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      projects.push(route.request().postDataJSON());
+      return route.fulfill({ status: 201, json: { metadata: { name: "x" } } });
+    });
+    await page.route(/\/api\/projects\/[^/]+\/services$/, (route) => {
+      if (route.request().method() !== "POST") return route.fallback();
+      services.push({ name: new URL(route.request().url()).pathname, body: route.request().postDataJSON() });
+      return services.length === 1
+        ? route.fulfill({ status: 500, json: { error: "internal" } })
+        : route.fulfill({ status: 201, json: { metadata: { name: "x" }, firstBuild: { triggered: true } } });
+    });
+    await page.goto("/projects/new");
+    await open(page);
+    await page.getByRole("button", { name: "Create & deploy" }).click();
+    await expect(page.getByRole("main").getByRole("alert")).toContainText("was created, but its service wasn't");
+    await expect(page).toHaveURL(/\/projects\/new$/);
+    await page.getByRole("button", { name: "Try the service again" }).click();
+    await page.waitForURL(/\/services\//);
+    expect(projects).toHaveLength(1);
+    expect(services).toHaveLength(2);
+    expect(services[1]).toEqual(services[0]);
+    expect(services[1]!.body.envValues).toEqual([{ name: "STRIPE_KEY", value: "k" }]);
+    expect(services[1]!.body.port).toBe(4321);
+  };
+
+  test("from a repository keeps the .env and build settings", async ({ page }) => {
+    await submit(page, async () => {
+      await page.getByText("acme/shop").first().click();
+      await page.getByRole("button", { name: /Build settings/ }).click();
+      await page.locator("#import-port").fill("4321");
+      await page.getByRole("button", { name: /Environment variables/ }).click();
+      await page.locator("#import-env").fill("STRIPE_KEY=k");
+    });
+  });
+
+  test("from an image keeps the .env and port", async ({ page }) => {
+    await submit(page, async () => {
+      await page.getByRole("radio", { name: /container image/i }).click();
+      await page.locator("#image-ref").fill("ghcr.io/acme/api:1.4");
+      await page.locator("#image-port").fill("4321");
+      await page.locator("#image-env").fill("STRIPE_KEY=k");
+    });
+  });
+});
