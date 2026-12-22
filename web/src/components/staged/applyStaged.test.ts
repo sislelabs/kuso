@@ -12,8 +12,10 @@ const api = vi.hoisted(() => ({
 vi.mock("@/features/services/api", () => api);
 vi.mock("@/features/staged", () => ({ applyServiceChanges: api.applyServiceChanges }));
 
+import { ApiError } from "@/lib/api-client";
 import { ChangeRequested } from "@/lib/requestMode";
 import { applyStagedService } from "./applyStaged";
+import { currentOf, envConflicts, envSeenOf, liveEnv } from "./liveEnv";
 
 const svc = {
   spec: { port: 8080, runtime: "dockerfile", repo: { url: "https://github.com/a/b", defaultBranch: "main" } },
@@ -53,5 +55,41 @@ describe("applyStagedService", () => {
     expect(out.errors).toEqual({});
     expect(api.triggerBuild).not.toHaveBeenCalled();
     expect(api.patchService).not.toHaveBeenCalled();
+  });
+
+  it("sends what the review showed and applies nothing when it changed since", async () => {
+    api.applyServiceChanges.mockRejectedValue(new ApiError(409, { error: "FLAG changed", code: "env_changed" }, "conflict"));
+    const envSeen = { FLAG: { name: "FLAG", value: "a" } };
+    const env = { set: [{ name: "FLAG", value: "b", before: "a", sensitive: false }], unset: [] };
+    const out = await applyStagedService("p", "api", { env }, "", { envSeen });
+    expect(api.applyServiceChanges.mock.calls[0]![2]).toMatchObject({ envSeen });
+    expect(out.appliedEnv).toEqual([]);
+    expect(Object.keys(out.errors)).toEqual(["request"]);
+    expect(api.setServiceEnvValue).not.toHaveBeenCalled();
+  });
+});
+
+describe("live variables in the review", () => {
+  const live = liveEnv([{ name: "FLAG", value: "theirs" }, { name: "TOKEN", value: "••••••••" }, { name: "SAME", value: "s" }], "p", new Map(), []);
+  const set = (name: string, before: string | null | undefined, value = "mine") => ({ name, value, before, sensitive: false });
+
+  it("names variables changed, added or removed since they were staged", () => {
+    const staged = { set: [set("FLAG", "old"), set("SAME", "s"), set("TOKEN", "old"), set("GONE", "x"), set("NEW", null)], unset: [] };
+    expect(envConflicts(staged, live)).toEqual(["FLAG", "GONE"]);
+    expect(envConflicts({ set: [set("SAME", null)], unset: [{ name: "FLAG", before: "old", sensitive: false }] }, live)).toEqual(["SAME", "FLAG"]);
+    expect(envConflicts({ set: [set("FLAG", "old", "theirs")], unset: [{ name: "GONE", before: "x", sensitive: false }] }, live)).toEqual([]);
+  });
+
+  it("shows the value deployed now, not the one it was staged against", () => {
+    expect(currentOf(live, set("FLAG", "old"))).toBe("theirs");
+    expect(currentOf(live, set("TOKEN", "old"))).toBeUndefined();
+    expect(currentOf(live, set("GONE", "x"))).toBeNull();
+  });
+
+  it("sends null for a variable that wasn't there", () => {
+    expect(envSeenOf({ set: [set("NEW", null)], unset: [{ name: "FLAG", before: "old", sensitive: false }] }, live)).toEqual({
+      NEW: null,
+      FLAG: { name: "FLAG", value: "theirs" },
+    });
   });
 });

@@ -44,6 +44,7 @@ import {
   ENV_MASK_SENTINEL,
   ENV_NAME_RE,
   addonShortByConnSecret,
+  envScopesOf,
   buildTimePrefix,
   prefixGroups,
   reservedEnvWarning,
@@ -241,17 +242,7 @@ export function EnvVarsEditor({
   // resolved service URL carries back to the short service name. Without
   // this the read→save round-trip corrupts ${{ svc.URL }}.
   const proj = useProject(project);
-  const knownScopes = useMemo(() => {
-    const envs =
-      (proj.data as { environments?: { metadata?: { labels?: Record<string, string> } }[] } | undefined)
-        ?.environments ?? [];
-    const scopes = new Set<string>(["production"]);
-    for (const e of envs) {
-      const scope = e.metadata?.labels?.["kuso.sislelabs.com/env"];
-      if (scope) scopes.add(scope);
-    }
-    return Array.from(scopes).sort((a, b) => b.length - a.length);
-  }, [proj.data]);
+  const knownScopes = useMemo(() => envScopesOf(proj.data?.environments), [proj.data]);
   // The server MASKS env values for non-admins ("••••••••" + masked:true).
   // A masked session saving would write the sentinel over real values, so
   // masked ⇒ read-only.
@@ -491,7 +482,7 @@ export function EnvVarsEditor({
       return;
     }
     setStageError(null);
-    const next = toStagedEnv(plan, baselineFromRows.current, current);
+    const next = toStagedEnv(plan, baselineFromRows.current, current, lastStagedRef.current);
     // The deployed values caught up with every edit (our deploy landed):
     // settle back to a clean editor instead of holding stale edit rows.
     if (!next && baselineMoved) {

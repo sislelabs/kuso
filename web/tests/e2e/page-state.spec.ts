@@ -159,3 +159,33 @@ test.describe("unsaved settings", () => {
     await expect(description(page)).toHaveValue("typed");
   });
 });
+
+test("the review shows a variable's current value and deploys only against it", async ({ page }) => {
+  await mockApi(page);
+  let live = "teammate";
+  const sent: { envSeen?: unknown }[] = [];
+  await page.route(/\/api\/projects\/shop\/services\/web\/env(\?|$)/, (route) =>
+    route.fulfill({ json: { envVars: [{ name: "LOG_LEVEL", value: live }] } }),
+  );
+  await page.route("**/api/projects/shop/services/web/changes", (route) => {
+    sent.push(route.request().postDataJSON());
+    live = "third";
+    return route.fulfill({ status: 409, json: { error: "LOG_LEVEL changed since you reviewed it, so nothing was applied.", code: "env_changed" } });
+  });
+  await page.addInitScript(() =>
+    sessionStorage.setItem(
+      "kuso.staged.v1",
+      JSON.stringify({ shop: { web: { env: { set: [{ name: "LOG_LEVEL", value: "debug", before: "info", sensitive: false }], unset: [] } } } }),
+    ),
+  );
+  await page.goto("/projects/shop");
+  await page.getByRole("button", { name: "Review and deploy" }).click();
+  const review = page.getByRole("dialog").filter({ hasText: "Review staged changes" });
+  await expect(review).toContainText("Someone changed LOG_LEVEL since you staged it");
+  await expect(review).toContainText("teammate");
+  await review.getByRole("button", { name: "Deploy changes" }).click();
+  await expect(review).toContainText("nothing was applied");
+  await expect(review).toContainText("third");
+  expect(sent).toHaveLength(1);
+  expect(sent[0]!.envSeen).toEqual({ LOG_LEVEL: { name: "LOG_LEVEL", value: "teammate" } });
+});

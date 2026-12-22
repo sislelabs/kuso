@@ -11,8 +11,8 @@ import { Input } from "@/components/ui/input";
 import { cn } from "@/lib/utils";
 import { serviceBlast, volumesBlast } from "@/lib/blast-radius";
 import { stopsFirst } from "@/lib/rollout-gap";
-import { getService, listBuilds } from "@/features/services/api";
-import { buildsQueryKey, serviceQueryKey } from "@/features/services/hooks";
+import { getService, getServiceEnv, listBuilds } from "@/features/services/api";
+import { buildsQueryKey, serviceEnvQueryKey, serviceQueryKey } from "@/features/services/hooks";
 import { buildTriggerMessage } from "@/features/services/buildTrigger";
 import {
   clearApplied,
@@ -30,10 +30,13 @@ import {
 } from "@/features/staged";
 import { buildServicePatch } from "@/components/service/overlay/settings/buildServicePatch";
 import type { KusoService } from "@/types/projects";
+import { useAddons, useProject } from "@/features/projects";
+import { addonShortByConnSecret, envScopesOf } from "@/components/service/envVarTransforms";
 import { snapshotRollout, trackRollout } from "@/features/projects/rolloutToast";
 import { refIssue } from "@/components/service/envvars/refIssue";
 import { useRefNames } from "@/components/service/envvars/refCatalog";
 import { applyStagedService, refreshServiceQueries } from "./applyStaged";
+import { currentOf, envConflicts, envSeenOf, liveEnv } from "./liveEnv";
 import {
   healthcheckCheck,
   isSourcePatchField,
@@ -88,6 +91,10 @@ function show(value: string | null | undefined, sensitive: boolean): string {
   return sensitive ? fingerprint(value) : value;
 }
 
+function stagedAgainst(before: string | null | undefined, sensitive: boolean): string {
+  return before === null ? "It wasn't set when you staged this." : `It was ${show(before, sensitive)} when you staged this.`;
+}
+
 // Form fields whose edit produces `patchKey`, so a per-row discard drops
 // exactly what made that row.
 function fieldsBehind(plan: ServicePlan, staged: StagedService, patchKey: string): string[] {
@@ -128,6 +135,22 @@ export function StagedReviewDialog({
       enabled: open,
     })),
   });
+  // The variables as they are now, revealed for a role that may see them.
+  const envQueries = useQueries({
+    queries: services.map((s) => ({
+      queryKey: [...serviceEnvQueryKey(project, s), "review"] as const,
+      queryFn: () => getServiceEnv(project, s, true),
+      enabled: open && !!staged?.[s]?.env,
+      staleTime: 0,
+    })),
+  });
+  const addons = useAddons(open ? project : "");
+  const proj = useProject(open ? project : "");
+  const liveOf = (i: number) => {
+    const vars = envQueries[i]?.data?.envVars;
+    if (!vars || addons.isPending || proj.isPending) return undefined;
+    return liveEnv(vars, project, addonShortByConnSecret(addons.data ?? [], project), envScopesOf(proj.data?.environments));
+  };
   // Nothing has ever built: the first apply has to start the first build.
   const neverDeployed = (i: number) => {
     const builds = buildQueries[i]?.data;
@@ -146,7 +169,11 @@ export function StagedReviewDialog({
     staged: staged![s],
     plan: planService(svcByName.get(s), staged![s], { neverDeployed: neverDeployed(i) }),
     neverDeployed: neverDeployed(i),
+    live: liveOf(i),
   }));
+  // Until the current values are read there is nothing to review; if they
+  // can't be, the deploy goes out unchecked as it always did.
+  const envLoading = plans.some((p, i) => !!p.staged.env && !p.live && !envQueries[i]?.isError);
   const anyRestart = plans.some((p) => p.plan.restarts);
   const anyBuild = plans.some((p) => p.plan.builds);
   const failingChecks = plans.filter((p) => healthcheckCheck(p.plan, p.staged)?.kind === "failed").map((p) => p.service);
@@ -173,7 +200,8 @@ export function StagedReviewDialog({
       const current = getStagedState()[project]?.[service];
       if (!current) continue;
       setPhase((p) => ({ ...p, [service]: "applying" }));
-      const svcPlan = plans.find((p) => p.service === service)?.plan;
+      const shown = plans.find((p) => p.service === service);
+      const svcPlan = shown?.plan;
       const restarts = svcPlan?.restarts ?? true;
       const builds = svcPlan?.builds ?? false;
       // A build's rollout lands minutes later; the build row tracks it.
@@ -182,6 +210,7 @@ export function StagedReviewDialog({
       try {
         const out = await applyStagedService(project, service, current, message, {
           neverDeployed: neverDeployed(services.indexOf(service)),
+          envSeen: shown?.live && envSeenOf(current.env, shown.live),
         });
         if (out.requested) {
           requested = out.requested.message;
@@ -277,7 +306,9 @@ export function StagedReviewDialog({
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {empty && <p className="py-6 text-center text-[13px] text-[var(--text-secondary)]">Nothing staged.</p>}
-          {plans.map(({ service, staged: st, plan, neverDeployed: fresh }) => {
+          {plans.map(({ service, staged: st, plan, neverDeployed: fresh, live }) => {
+            const changedVars = live ? envConflicts(st.env, live) : [];
+            const conflicts = plan.conflicts.length + changedVars.length;
             const loading = !svcByName.get(service);
             const impact = rolloutImpact(plan, fresh);
             const errors = st.errors ?? {};
@@ -327,11 +358,17 @@ export function StagedReviewDialog({
                     )}
                   </span>
                 </header>
-                {plan.conflicts.length > 0 && (
+                {conflicts > 0 && (
                   <p className="flex items-start gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--warning-subtle)] px-3 py-2 text-xs text-[var(--text-primary)]">
                     <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-[var(--warning)]" />
-                    Someone changed {plan.conflicts.length === 1 ? "a setting" : "settings"} you staged since you
-                    staged {plan.conflicts.length === 1 ? "it" : "them"}. Deploying overwrites their value.
+                    <span>
+                      Someone changed{" "}
+                      {[
+                        ...changedVars,
+                        ...(plan.conflicts.length ? [plan.conflicts.length === 1 ? "a setting you staged" : "settings you staged"] : []),
+                      ].join(", ")}{" "}
+                      since you staged {conflicts === 1 ? "it" : "them"}. Deploying overwrites their value.
+                    </span>
                   </p>
                 )}
                 {(errors.request || errors.rollout) && (
@@ -340,12 +377,15 @@ export function StagedReviewDialog({
                   </p>
                 )}
                 <ul className="divide-y divide-[var(--border-subtle)]">
-                  {(st.env?.set ?? []).map((e) => (
+                  {(st.env?.set ?? []).map((e) => {
+                    const before = currentOf(live, e);
+                    return (
                     <ItemRow
                       key={`set:${e.name}`}
                       label={e.name}
-                      kind={e.before === null ? "Add variable" : "Change variable"}
-                      before={e.before === null ? null : show(e.before, e.sensitive)}
+                      kind={before === null ? "Add variable" : "Change variable"}
+                      before={before === null ? null : show(before, e.sensitive)}
+                      note={changedVars.includes(e.name) ? stagedAgainst(e.before, e.sensitive) : undefined}
                       after={e.lost ? "" : show(e.value, e.sensitive)}
                       error={
                         e.lost
@@ -354,13 +394,15 @@ export function StagedReviewDialog({
                       }
                       onDiscard={busy ? undefined : () => discardEnv(service, e.name)}
                     />
-                  ))}
+                    );
+                  })}
                   {(st.env?.unset ?? []).map((u) => (
                     <ItemRow
                       key={`unset:${u.name}`}
                       label={u.name}
                       kind="Remove variable"
-                      before={show(u.before, u.sensitive)}
+                      before={show(currentOf(live, u), u.sensitive)}
+                      note={changedVars.includes(u.name) ? stagedAgainst(u.before, u.sensitive) : undefined}
                       after={null}
                       error={errors[`env:${u.name}`]}
                       onDiscard={busy ? undefined : () => discardEnv(service, u.name)}
@@ -469,7 +511,7 @@ export function StagedReviewDialog({
               size="sm"
               variant={needsConfirm || riskAccepted ? "destructive" : "default"}
               onClick={() => (needsConfirm ? setRiskAccepted(true) : void deploy())}
-              disabled={busy || empty || blocked}
+              disabled={busy || empty || blocked || envLoading}
             >
               {busy ? (
                 <>

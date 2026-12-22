@@ -11,7 +11,7 @@ interface Plan {
 
 // The deployed value as the editor knows it; undefined when it's held off
 // the CR and wasn't revealed (secret-backed, blank on read).
-function knownValue(b: Row | undefined): string | undefined {
+export function knownValue(b: Row | undefined): string | undefined {
   if (!b) return undefined;
   if (b.addon && !b.value.startsWith("${{")) return `\${{ ${b.addon}.${b.name.trim()} }}`;
   if ((b.secretBacked || b.fromSecret) && b.value === "") return undefined;
@@ -19,17 +19,22 @@ function knownValue(b: Row | undefined): string | undefined {
 }
 
 // toStagedEnv turns the editor's plan into the staged form, keeping each
-// variable's deployed value for the review.
-export function toStagedEnv(plan: Plan, baseline: readonly Row[], rows: readonly Row[]): StagedEnv | undefined {
+// variable's deployed value for the review. An edit already in `prev` keeps
+// the value it was made against, so a change someone else deployed since
+// still shows as one.
+export function toStagedEnv(plan: Plan, baseline: readonly Row[], rows: readonly Row[], prev?: StagedEnv): StagedEnv | undefined {
+  const prevSet = new Map((prev?.set ?? []).map((e) => [e.name, e]));
+  const prevUnset = new Map((prev?.unset ?? []).map((u) => [u.name, u]));
   const byName = new Map(baseline.map((b) => [b.name.trim(), b]));
   const rowByName = new Map(rows.map((r) => [r.name.trim(), r]));
   const set: StagedEnv["set"] = plan.valueWrites.map((w) => {
     const b = byName.get(w.name);
     const r = rowByName.get(w.name);
+    const p = prevSet.get(w.name);
     return {
       name: w.name,
       value: w.value,
-      before: b ? knownValue(b) : null,
+      before: p?.value === w.value && !p.lost && p.before !== undefined ? p.before : b ? knownValue(b) : null,
       // Same rule the editor uses to mask a value; secret-backed storage
       // alone isn't it, since every plain value is stored that way.
       sensitive: isSensitiveVar(w.name, w.value) || (!!b && isSensitiveVar(b.name, b.value)) || !!r?.fromSecret,
@@ -40,7 +45,7 @@ export function toStagedEnv(plan: Plan, baseline: readonly Row[], rows: readonly
   }
   const unset = plan.deletes.map((name) => {
     const b = byName.get(name);
-    return { name, before: knownValue(b), sensitive: !!b && (b.fromSecret || isSensitiveVar(name, b.value)) };
+    return { name, before: prevUnset.get(name)?.before ?? knownValue(b), sensitive: !!b && (b.fromSecret || isSensitiveVar(name, b.value)) };
   });
   if (set.length === 0 && unset.length === 0) return undefined;
   return { set, unset };
