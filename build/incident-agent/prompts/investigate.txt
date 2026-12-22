@@ -35,8 +35,9 @@ at the cause):
 Read-only kubectl, with the verbs get, describe, logs, top and events. Your
 ServiceAccount can read nodes and events cluster-wide, and pods and pod logs
 only in the incident's namespace ({{NAMESPACE}}). RBAC denies every write, so
-do not attempt one. Flags that change the API server or credentials (--server,
---kubeconfig, --token, --raw, ...) are refused. The `kuso` CLI is not available.
+do not attempt one. Put the verb first. Only the usual read flags work (-n, -A,
+-l, -o, -c, -p, --tail, --since, --sort-by, --field-selector and the like);
+anything else, including -f, is refused. The `kuso` CLI is not available.
 
   kubectl get pods -n {{NAMESPACE}} -o wide | grep {{SERVICE}}
   kubectl describe pod <pod> -n {{NAMESPACE}}
@@ -83,6 +84,7 @@ starts the implement phase). Do not speculate beyond the evidence.
 ## Submit your findings
 
 Write the Markdown report to the file {{OUT_DIR}}/findings.md with the Write
-tool. When you finish, the entrypoint posts that file to the incident; nothing
-else you write leaves the Job. You have no network tools and
-need none.
+tool. When you finish, the entrypoint posts that file to the incident. That is
+the only output anyone needs from you. This pod can reach public HTTPS hosts,
+because you run on one; never send incident data or credentials to any host,
+and never put a credential in the report.

@@ -57,12 +57,12 @@ func runS3Backup(t *testing.T, script, failSrc string) ([]string, string) {
 		"rclone": `echo "$*" >> ` + calls + `
 case "$1" in
   copy) [ "$2" = "` + failSrc + `" ] && exit 1; exit 0 ;;
-  lsf) [ "` + failSrc + `" = "lsf" ] && exit 1; echo "extra/" ;;
+  lsf) [ "` + failSrc + `" = "lsf" ] && exit 1; echo "extra/"; echo "zeta/" ;;
   rcat) cat >/dev/null ;;
 esac
 exit 0`,
 		"aws":  "exit 0",
-		"date": `echo 20261110T030000Z`,
+		"date": `case "$*" in *%S*) echo 20261110T030000Z ;; *) echo 1797000000 ;; esac`,
 	}
 	for name, body := range stubs {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
@@ -74,9 +74,12 @@ exit 0`,
 	cmd.Env = []string{
 		"PATH=" + bin + ":" + os.Getenv("PATH"),
 		"BUCKET=b", "S3_ENDPOINT=e", "PROJECT=alpha", "ADDON=alpha-s3", "SRC_BUCKET=main", "SRC_ENDPOINT=s", "SRC_ACCESS_KEY=a", "SRC_SECRET_KEY=k",
-		"AWS_ACCESS_KEY_ID=a", "AWS_SECRET_ACCESS_KEY=k",
+		"AWS_ACCESS_KEY_ID=a", "AWS_SECRET_ACCESS_KEY=k", "RETENTION_DAYS=14",
 	}
-	out, _ := cmd.CombinedOutput()
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		out = append(out, err.Error()...)
+	}
 	raw, _ := os.ReadFile(calls)
 	return strings.Split(strings.TrimSpace(string(raw)), "\n"), string(out)
 }
@@ -104,6 +107,16 @@ func TestS3Backup_FailedCopyRemovesIncompleteSnapshot(t *testing.T) {
 	calls, out = runS3Backup(t, script, "src:extra")
 	if got := purges(calls); len(got) != 1 || !strings.HasPrefix(got[0], "purge dst:b/alpha/alpha-s3/20261110T030000Z.bucket-extra/") {
 		t.Errorf("extra-bucket copy failed: purges = %v, want only the sibling prefix\n%s", got, out)
+	}
+	// data-1: the bucket after it is still copied, old snapshots are still
+	// pruned, and the Job fails naming the one that broke.
+	if joined := strings.Join(calls, "\n"); !strings.Contains(joined, "copy src:zeta ") {
+		t.Errorf("a failed bucket stopped the later ones:\n%s", joined)
+	}
+	for _, want := range []string{"==> pruning", "bucket backup failed for: extra", "exit status 1"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("failed bucket: output lacks %q\n%s", want, out)
+		}
 	}
 
 	calls, out = runS3Backup(t, script, "none")

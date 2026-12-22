@@ -149,12 +149,18 @@ entrypoint posts them with `INCIDENT_TOKEN` (single-incident bearer) after
 `claude` exits. Neither `INCIDENT_TOKEN` nor `GIT_TOKEN` is in the agent's
 environment or in the container's (`/proc/1/environ`). The agent's `git` is
 `git-guard.sh`: no system/global config, hooks/fsmonitor/credential helpers
-pinned off, and it refuses to run in a checkout whose `.git/config` holds
-anything beyond what `git clone` writes.
+pinned off, it refuses to run in a checkout whose `.git/config` holds
+anything beyond what `git clone` writes, and `add`, `commit`, `diff`, `log`,
+`show` and `status` take only listed options (no `--no-index`, `--output` or
+`commit -F`).
 
 The operator's Claude credentials (`~/.claude/.credentials.json`) are still
 readable by any process the agent starts, since `claude` itself needs them
 under the same uid. That is why `KUSO_INCIDENT_AGENT_RUN_REPO_CODE` stays off.
+Before anything leaves the pod, the entrypoint looks for the credential values
+in the findings, the note, the PR text and every new git object
+(`secret-scan.sh`), and withholds the output if one is there. It finds the
+literal values, not an encoded copy.
 
 - `POST ${KUSO_API_URL}/api/incidents/${INCIDENT_ID}/findings` — body
   `{"findings": "<markdown>"}` from `findings.md`. Investigate phase; the
@@ -171,8 +177,8 @@ under the same uid. That is why `KUSO_INCIDENT_AGENT_RUN_REPO_CODE` stays off.
   not by trusting the prompt. Pods and their logs are readable only in the
   incident's namespace: kuso-server binds `kuso-incident-agent-logs` there at
   spawn time and the incident reaper unbinds it once no agent needs it.
-  `kubectl` is a wrapper that refuses `--server`, `--kubeconfig`, `--token`,
-  `--raw` and the other flags that would send the SA token elsewhere. The
+  `kubectl` is a wrapper that passes only the read-only verbs and a fixed list
+  of flags, so `--server`, `-f`, `--raw` and the like are refused. The
   implement phase gets no ServiceAccount token at all.
 - **Explicit tool allowlist** — `claude -p` runs with `--allowedTools`
   (read-only kubectl verbs for investigate; file edits and local git for

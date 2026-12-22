@@ -181,10 +181,83 @@ func TestGitGuardAllowsCloneConfig(t *testing.T) {
 	}
 	runIn(repo, "bash", guard, "--no-optional-locks", "status", "--short")
 	runIn(repo, "bash", guard, "diff")
+	runIn(repo, "bash", guard, "diff", "--stat", "HEAD", "--", "a.txt")
 	runIn(repo, "bash", guard, "add", "a.txt")
 	runIn(repo, "bash", guard, "commit", "-qm", "fix")
 	if got := runIn(repo, "bash", guard, "log", "-1", "--format=%an"); got != "kuso-incident-agent\n" {
 		t.Errorf("commit author = %q", got)
+	}
+	// What the entrypoint runs through the guard afterwards.
+	if got := runIn(repo, "bash", guard, "rev-list", "--count", "main..fix"); got != "1\n" {
+		t.Errorf("rev-list = %q", got)
+	}
+	runIn(repo, "bash", guard, "bundle", "create", filepath.Join(dir, "fix.bundle"), "main..fix")
+}
+
+// Git can copy any file the agent's user can read into the checkout. Each
+// call must leak the canary with plain git and leak nothing through the guard.
+func TestGitGuardBlocksFileEscapes(t *testing.T) {
+	gitBin, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git not available")
+	}
+	guard, _ := filepath.Abs("../../../build/incident-agent/git-guard.sh")
+	for _, args := range [][]string{
+		{"diff", "--no-index", "/dev/null", "CREDS"},
+		{"diff", "/dev/null", "CREDS"},
+		{"diff", "a.txt", "../creds"},
+		{"diff", "--no-index", "--output=notes.md", "/dev/null", "CREDS"},
+		{"commit", "--allow-empty", "-F", "CREDS"},
+		{"commit", "--allow-empty", "--file=CREDS"},
+		{"commit", "--allow-empty", "-qFCREDS"},
+		{"commit", "--allow-empty", "--fil=CREDS"},
+		{"add", "--pathspec-from-file=CREDS"},
+	} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			leaked := func(guarded bool) bool {
+				dir := t.TempDir()
+				repo := filepath.Join(dir, "repo")
+				creds := filepath.Join(dir, "creds")
+				if err := os.WriteFile(creds, []byte("CANARY\n"), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				env := append(os.Environ(), "HOME="+dir, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "KUSO_GIT_REAL="+gitBin,
+					"GIT_AUTHOR_NAME=t", "GIT_AUTHOR_EMAIL=t@t", "GIT_COMMITTER_NAME=t", "GIT_COMMITTER_EMAIL=t@t")
+				run := func(bin string, args ...string) string {
+					cmd := exec.Command(bin, args...)
+					cmd.Dir, cmd.Env = repo, env
+					out, _ := cmd.CombinedOutput()
+					return string(out)
+				}
+				if err := os.MkdirAll(repo, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				run(gitBin, "init", "-q")
+				if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("one\n"), 0o644); err != nil {
+					t.Fatal(err)
+				}
+				run(gitBin, "add", ".")
+				run(gitBin, "commit", "-qm", "init")
+				call := make([]string, len(args))
+				for i, a := range args {
+					call[i] = strings.ReplaceAll(a, "CREDS", creds)
+				}
+				var out string
+				if guarded {
+					out = run("bash", append([]string{guard}, call...)...)
+				} else {
+					out = run(gitBin, call...)
+				}
+				notes, _ := os.ReadFile(filepath.Join(repo, "notes.md"))
+				return strings.Contains(out+string(notes)+run(gitBin, "log", "--format=%B"), "CANARY")
+			}
+			if !leaked(false) {
+				t.Fatal("this call leaks nothing with plain git; the case proves nothing")
+			}
+			if leaked(true) {
+				t.Error("the guard let the file out")
+			}
+		})
 	}
 }
 

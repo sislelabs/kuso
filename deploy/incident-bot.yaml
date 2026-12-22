@@ -79,6 +79,13 @@ spec:
                 configMapKeyRef:
                   name: kuso-incident-bot-config
                   key: discord-channel-id
+            # Who may approve or steer the agent. Unset = nobody.
+            - name: DISCORD_OPERATOR_IDS
+              valueFrom:
+                configMapKeyRef:
+                  name: kuso-incident-bot-config
+                  key: discord-operator-ids
+                  optional: true
             - name: DISCORD_BOT_TOKEN
               valueFrom:
                 secretKeyRef:
@@ -90,13 +97,17 @@ spec:
                   name: kuso-incident-bot-secrets
                   key: kuso-bot-token
 ---
-# Non-secret config: the watched Discord channel id, in the ConfigMap
-# `kuso-incident-bot-config` key `discord-channel-id`. Create it out-of-band
+# Non-secret config: the watched Discord channel id and the comma-separated
+# Discord user or role ids that may approve or steer the agent, in the
+# ConfigMap `kuso-incident-bot-config` keys `discord-channel-id` and
+# `discord-operator-ids`. Without the second one the bot posts findings but
+# refuses every approval. Create it out-of-band
 # (NOT embedded here — an embedded stub would clobber the real value every
 # time this manifest is re-applied):
 #
 #   kubectl create configmap kuso-incident-bot-config -n kuso \
-#     --from-literal=discord-channel-id='<DISCORD_CHANNEL_ID>'
+#     --from-literal=discord-channel-id='<DISCORD_CHANNEL_ID>' \
+#     --from-literal=discord-operator-ids='<USER_OR_ROLE_ID>,<...>'
 #
 # The bot pod stays in error (logs "open thread" failures) until the ConfigMap
 # exists with a real channel id — the rest of the kuso install is unaffected.

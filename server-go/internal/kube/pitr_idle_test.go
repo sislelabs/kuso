@@ -99,7 +99,7 @@ func TestPITRFetch_RefusesWhatDoesNotFit(t *testing.T) {
 		freeKB string
 		want   string
 	}{
-		{"10000000", "fits"},
+		{"52428800", "fits"},
 		{"500000", "the restore volume is too small"},
 	} {
 		script := `
@@ -108,6 +108,13 @@ printf 'A\nB\n' > "${WORK}/batch"
 printf '104857600 A\n104857600 B\n999999999999 C\n' > "${WORK}/sizes"
 df() { printf 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/x 1 1 ` + c.freeKB + ` 1%% /\n'; }
 die() { echo "$*"; exit 0; }
+# The backup image's busybox awk casts %d to a C int.
+awk() {
+  case "$*" in
+    *%d*) local v; v=$(command awk "$@"); if [ "${v}" -gt 2147483647 ]; then v=-2147483648; fi; printf '%s' "${v}" ;;
+    *) command awk "$@" ;;
+  esac
+}
 ` + shellFunc(t, string(fetch), "room_for_batch") + `
 room_for_batch
 echo fits

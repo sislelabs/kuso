@@ -304,8 +304,13 @@ function ConfigSection({
         />
       </div>
 
-      <SettingsField label="Agent image" hint="Optional override of the agent container image.">
+      <SettingsField
+        label="Agent image"
+        hint="Optional override of the agent container image."
+        htmlFor="incident-agent-image"
+      >
         <Input
+          id="incident-agent-image"
           value={draft.agentImage ?? ""}
           disabled={readOnly}
           placeholder="ghcr.io/sislelabs/kuso-incident-agent:latest"
@@ -394,7 +399,13 @@ function DiscordSection({
   readOnly,
   onSaved,
 }: {
-  status: { discordConfigured: boolean; channelId?: string; botDeployed: boolean; botReady: boolean };
+  status: {
+    discordConfigured: boolean;
+    channelId?: string;
+    operatorIds?: string[];
+    botDeployed: boolean;
+    botReady: boolean;
+  };
   readOnly: boolean;
   onSaved: () => void;
 }) {
@@ -402,6 +413,11 @@ function DiscordSection({
   const [kusoBotToken, setKusoBotToken] = useState("");
   const [channelId, setChannelId] = useState(status.channelId ?? "");
   useEffect(() => setChannelId(status.channelId ?? ""), [status.channelId]);
+  const savedOperators = (status.operatorIds ?? []).join(", ");
+  const [operators, setOperators] = useState(savedOperators);
+  useEffect(() => setOperators(savedOperators), [savedOperators]);
+  const operatorIds = operators.split(/[\s,]+/).filter(Boolean);
+  const operatorsChanged = operatorIds.join(", ") !== savedOperators;
 
   const save = useMutation({
     mutationFn: () =>
@@ -410,6 +426,8 @@ function DiscordSection({
         kusoBotToken: kusoBotToken || undefined,
         // "" clears the stored channel; undefined keeps it.
         channelId: channelId.trim() !== (status.channelId ?? "") ? channelId.trim() : undefined,
+        // Saved whole; an empty list refuses everyone.
+        operatorIds: operatorsChanged ? operatorIds : undefined,
       }),
     onSuccess: () => {
       toast.success("Discord config saved — bot restarting");
@@ -420,7 +438,7 @@ function DiscordSection({
     onError: (e) => toastError(e, "Save failed"),
   });
 
-  const dirty = botToken !== "" || kusoBotToken !== "" || channelId !== (status.channelId ?? "");
+  const dirty = botToken !== "" || kusoBotToken !== "" || channelId !== (status.channelId ?? "") || operatorsChanged;
 
   return (
     <SettingsSection
@@ -432,7 +450,7 @@ function DiscordSection({
           <Button
             size="sm"
             disabled={!dirty || save.isPending}
-            disabledReason={!dirty && !save.isPending ? "Nothing to save: enter a token or change the channel" : undefined}
+            disabledReason={!dirty && !save.isPending ? "Nothing to save: enter a token, or change the channel or approvers" : undefined}
             onClick={() => save.mutate()}
           >
             {save.isPending ? "Saving…" : "Save Discord config"}
@@ -451,6 +469,12 @@ function DiscordSection({
               : "Configured, but the bot isn't connected yet."
         }
       />
+      {status.discordConfigured && status.operatorIds?.length === 0 && (
+        <SettingsNotice tone="warning">
+          Nobody can approve from Discord yet. The bot posts findings but refuses every reply until you
+          add at least one ID.
+        </SettingsNotice>
+      )}
       {!readOnly && (
         <>
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
@@ -458,6 +482,15 @@ function DiscordSection({
             <Field label="kuso bot token" hint="An admin API token the bot uses to call kuso." value={kusoBotToken} onChange={setKusoBotToken} placeholder="Unchanged" secret />
           </div>
           <Field label="Channel ID" value={channelId} onChange={setChannelId} placeholder="e.g. 123456789012345678" />
+          {status.operatorIds && (
+            <Field
+              label="Who can approve"
+              hint="Discord user or role IDs, separated by commas. Only they can approve, reject or steer the agent."
+              value={operators}
+              onChange={setOperators}
+              placeholder="e.g. 123456789012345678, 876543210987654321"
+            />
+          )}
         </>
       )}
     </SettingsSection>

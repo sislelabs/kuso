@@ -21,7 +21,7 @@ func TestRestoreJobs_PodHardening(t *testing.T) {
 
 	cs := fake.NewSimpleClientset()
 	h := &BackupHandler{Kube: &kube.Client{Clientset: cs}, Namespace: "kuso"}
-	if err := h.createRestoreJob(context.Background(), "kuso-restore-1", "kuso-restore-1-dump"); err != nil {
+	if _, err := h.createRestoreJob(context.Background(), "kuso-restore-1", "kuso-restore-1-dump"); err != nil {
 		t.Fatalf("createRestoreJob: %v", err)
 	}
 	cp, err := cs.BatchV1().Jobs("kuso").Get(context.Background(), "kuso-restore-1", metav1.GetOptions{})

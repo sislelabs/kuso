@@ -114,9 +114,9 @@ func (h *BackupHandler) restoreViaS3(w http.ResponseWriter, r *http.Request, hea
 }
 
 // deleteStagedDump removes a staged dump once its Job is terminal.
-// Best-effort: a leftover object is a stray copy of the control-plane DB in
+// It reports whether the object is gone. A leftover object is a stray copy of the control-plane DB in
 // the backup bucket, which is where its backups live anyway.
-func (h *BackupHandler) deleteStagedDump(key string) {
+func (h *BackupHandler) deleteStagedDump(key string) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	cli, bucket, err := (&BackupsHandler{Kube: h.Kube, Namespace: h.Namespace}).s3Client(ctx)
@@ -126,6 +126,7 @@ func (h *BackupHandler) deleteStagedDump(key string) {
 	if err != nil && h.Logger != nil {
 		h.Logger.Warn("restore: delete staged dump", "key", key, "err", err)
 	}
+	return err == nil
 }
 
 // controlPlaneApplyShell defines apply_dump, which both restore paths use.

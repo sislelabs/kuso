@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -9,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"kuso/server/internal/backup"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 
@@ -88,6 +90,72 @@ func TestAddonVolumeBytes(t *testing.T) {
 		if got := addonVolumeBytes(&kube.KusoAddon{Spec: tc.spec}); got != tc.want {
 			t.Errorf("%+v: %d, want %d", tc.spec, got, tc.want)
 		}
+	}
+}
+
+// data-4: a killed drill's scratch copy is dropped by the next drill, does
+// not block an upgrade, and no database that could be a live drill's (or
+// isn't a drill's) goes.
+func TestDrill_DropsDeadScratchDatabases(t *testing.T) {
+	psql, err := exec.LookPath("psql")
+	if err != nil {
+		t.Skip("no psql")
+	}
+	raw := os.Getenv("KUSO_TEST_PG_DSN")
+	if raw == "" {
+		t.Skip("KUSO_TEST_PG_DSN not set")
+	}
+	dsn, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pw, _ := dsn.User.Password()
+	live := strings.TrimPrefix(dsn.Path, "/")
+	sql := func(q string) string {
+		t.Helper()
+		out, err := exec.Command(psql, "-X", "-qAt", "-v", "ON_ERROR_STOP=1", raw, "-c", q).CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", q, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	now := time.Now().Unix()
+	old, finished, other, next := now-90000, now-600, now-300, now
+	name := func(stamp int64) string { return fmt.Sprintf("kuso_drill_%d", stamp) }
+	keep := fmt.Sprintf("kuso_drill_app_%d", now)
+	all := []string{name(old), name(finished), name(other), keep}
+	t.Cleanup(func() {
+		for _, d := range append(all, name(next)) {
+			sql(`DROP DATABASE IF EXISTS "` + d + `"`)
+		}
+	})
+	for _, d := range all {
+		sql(`CREATE DATABASE "` + d + `"`)
+	}
+	env := append(os.Environ(), "POSTGRES_HOST="+dsn.Hostname(), "PGPORT="+dsn.Port(), "POSTGRES_USER="+dsn.User.Username(), "POSTGRES_PASSWORD="+pw,
+		"POSTGRES_DB="+live, "SRC_DB="+live, "KEY=k", "DRILL_DB="+name(next), "DRILL_DEAD="+name(finished)+" "+keep+" postgres")
+	sh := func(script string) string {
+		t.Helper()
+		cmd := testsh.Command(t, script)
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return string(out)
+	}
+
+	_, line, _ := strings.Cut(backup.UpgradeScript(), "\nOTHERS=")
+	line, _, _ = strings.Cut(line, "\n")
+	others := sh(`src() { psql -X -qAt "` + raw + `" "$@"; }` + "\nOTHERS=" + line + "\necho \"${OTHERS}\"")
+	if strings.Contains(others, name(old)) || !strings.Contains(others, keep) {
+		t.Errorf("upgrade check lists %q; want %s and no drill copy", others, keep)
+	}
+
+	out := sh(drillScriptPrelude)
+	left := sql(`SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname IN ('` + strings.Join(append(all, name(next)), "','") + `')`)
+	if want := name(other) + " " + keep; left != want {
+		t.Errorf("left %q, want %q\n%s", left, want, out)
 	}
 }
 
