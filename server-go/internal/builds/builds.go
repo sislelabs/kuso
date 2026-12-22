@@ -1139,6 +1139,16 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 
 	if !manual && !userRef && !req.Retry && !syntheticRef {
 		name, ref, nerr := s.webhookBuildName(ctx, ns, project, service, sha, branch, defaultBranch, req.PreviewEnv, identity)
+		if errors.Is(nerr, ErrConflict) && req.PreviewEnv == "" {
+			head := func() string {
+				return s.resolveBranchHead(ctx, installationID, repoURL, branch, project, service, ns, repoTokenSecretOf(svcCR))
+			}
+			back, again, berr := s.pushBack(ctx, ns, project, service, sha, branch, defaultBranch, head, req.TriggeredByUser, nerr)
+			if berr != nil || back != nil {
+				return back, back != nil, berr
+			}
+			name, ref, nerr = buildCRName(project, service, again), again, nil
+		}
 		if nerr != nil {
 			return nil, false, nerr
 		}
