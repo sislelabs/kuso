@@ -181,7 +181,9 @@ KUSOSQL
 src -f /tmp/objects.sql > /tmp/src.txt
 dst -f /tmp/objects.sql > /tmp/dst.txt
 TABLES=$(grep -c '^table ' /tmp/src.txt || true)
-ROWS=$(awk '$1 == "table" { n += $NF } END { printf "%d", n }' /tmp/dst.txt)
+# Summed by the shell: busybox awk prints %d through a 32-bit int.
+ROWS=0
+for n in $(awk '$1 == "table" { print $NF }' /tmp/dst.txt); do ROWS=$((ROWS + n)); done
 sort /tmp/src.txt > /tmp/src.sorted
 sort /tmp/dst.txt > /tmp/dst.sorted
 comm -23 /tmp/src.sorted /tmp/dst.sorted | sed 's/^/source has: /' > /tmp/diff.txt
