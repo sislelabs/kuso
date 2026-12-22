@@ -443,6 +443,35 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 			add("snapshotBeforeDeploy", fmt.Sprint(ls.SnapshotBeforeDeploy), fmt.Sprint(*req.SnapshotBeforeDeploy), ls.SnapshotBeforeDeploy)
 		}
 	}
+	if req.DisplayName != nil {
+		if want := strings.TrimSpace(*req.DisplayName); want == ls.DisplayName {
+			req.DisplayName = nil
+		} else {
+			add("displayName", orNone(ls.DisplayName), want, false)
+		}
+	}
+	if req.Dockerfile != nil {
+		if want := strings.TrimSpace(*req.Dockerfile); want == ls.Dockerfile {
+			req.Dockerfile = nil
+		} else {
+			add("dockerfile", orNone(ls.Dockerfile), want, false)
+		}
+	}
+	if req.Resources != nil {
+		from, to := renderJSON(exportResources(ls.Resources)), renderJSON(exportResources(*req.Resources))
+		if from == to {
+			req.Resources = nil
+		} else {
+			add("resources", from, to, false)
+		}
+	}
+	if req.StrictBuildSecrets != nil {
+		if *req.StrictBuildSecrets == ls.StrictBuildSecrets {
+			req.StrictBuildSecrets = nil
+		} else {
+			add("strictBuildSecrets", fmt.Sprint(ls.StrictBuildSecrets), fmt.Sprint(*req.StrictBuildSecrets), false)
+		}
+	}
 	return req, out
 }
 
@@ -515,6 +544,15 @@ func diffFiles(live, want []kube.KusoFile) []FieldChange {
 // diffSubscription compares the addons a service mounts. nil live means
 // every addon; nil desired leaves it alone.
 func diffSubscription(live []string, desired *[]string) *FieldChange {
+	return diffNames("addons", "(every addon)", live, desired)
+}
+
+func diffSharedKeys(live []string, desired *[]string) *FieldChange {
+	return diffNames("sharedEnvKeys", "(every shared key)", live, desired)
+}
+
+// diffNames compares two unordered lists. A nil live list means all of them.
+func diffNames(field, all string, live []string, desired *[]string) *FieldChange {
 	if desired == nil {
 		return nil
 	}
@@ -527,14 +565,14 @@ func diffSubscription(live []string, desired *[]string) *FieldChange {
 	if live != nil && slices.Equal(norm(live), want) {
 		return nil
 	}
-	from, dropped := "(every addon)", live == nil
+	from, dropped := all, live == nil
 	if live != nil {
 		from = renderList(norm(live))
 		for _, a := range live {
 			dropped = dropped || !slices.Contains(want, a)
 		}
 	}
-	return &FieldChange{Field: "addons", From: from, To: renderList(want), Destructive: dropped}
+	return &FieldChange{Field: field, From: from, To: renderList(want), Destructive: dropped}
 }
 
 // patchIsEmpty reports whether req would change nothing.
@@ -871,6 +909,16 @@ func diffCron(live, desired CronSpec) (fields, notApplied []FieldChange) {
 	if desired.Kind == "command" && desired.Image != "" {
 		cmp("image", live.Image, joinImage(splitImage(desired.Image)))
 	}
+	for _, p := range []struct{ field, from, to string }{
+		{"displayName", live.DisplayName, strings.TrimSpace(desired.DisplayName)},
+		{"concurrencyPolicy", live.ConcurrencyPolicy, desired.ConcurrencyPolicy},
+		{"activeDeadlineSeconds", secondsText(live.ActiveDeadlineSeconds), secondsText(desired.ActiveDeadlineSeconds)},
+		{"startingDeadlineSeconds", secondsText(live.StartingDeadlineSeconds), secondsText(desired.StartingDeadlineSeconds)},
+	} {
+		if p.to != "" {
+			cmp(p.field, p.from, p.to)
+		}
+	}
 	if live.Kind != desired.Kind {
 		notApplied = append(notApplied, FieldChange{Field: "kind", From: live.Kind, To: desired.Kind + " (not applied: recreate the cron to change its kind)"})
 	}
@@ -878,6 +926,13 @@ func diffCron(live, desired CronSpec) (fields, notApplied []FieldChange) {
 }
 
 // --- rendering / normalization ---
+
+func secondsText(n int) string {
+	if n == 0 {
+		return ""
+	}
+	return fmt.Sprint(n)
+}
 
 func orNone(s string) string {
 	if s == "" {

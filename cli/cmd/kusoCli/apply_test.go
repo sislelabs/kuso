@@ -78,6 +78,16 @@ func TestRenderApplyResult_PrintsFieldDiffs(t *testing.T) {
 	}
 }
 
+func TestNotCarriedNote(t *testing.T) {
+	got := notCarriedNote([]byte("# Left out:\n#   addon db: publicTCP\napiVersion: kuso/v1\n# not this\n"))
+	if want := "Left out:\n  addon db: publicTCP\n"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	if got := notCarriedNote([]byte("apiVersion: kuso/v1\n")); got != "" {
+		t.Fatalf("an older server's export has no note, got %q", got)
+	}
+}
+
 func TestSecretEnvNote(t *testing.T) {
 	doc := []byte("apiVersion: kuso/v1\nproject: rs\nservices:\n  - name: api\n    env:\n      APP_ENV: production\n      FEATURE_X:\n        secret: true\n  - name: web\n    env:\n      TOKEN:\n        generate: hex32\n")
 	note := secretEnvNote(doc)

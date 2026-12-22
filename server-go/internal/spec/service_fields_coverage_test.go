@@ -52,11 +52,15 @@ func TestServiceSpecFieldsReachCreateAndPatch(t *testing.T) {
 	createExcluded := map[string]string{
 		"Name":  "identity, not a setting",
 		"Crons": "applied through the cron service",
+
+		"SharedEnvKeys": "applied by SetSharedEnvKeys",
 	}
 	patchExcluded := map[string]string{
 		"FromService": "create-only",
 		"Addons":      "applied by SetSubscribedAddons",
 		"Crons":       "applied through the cron service",
+
+		"SharedEnvKeys": "applied by SetSharedEnvKeys",
 
 		"Name": "identity, not a setting",
 		"Env":  "applied by SetEnv, not PatchService",

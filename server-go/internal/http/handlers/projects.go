@@ -1758,6 +1758,7 @@ func (h *ProjectsHandler) Spec(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/yaml; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write([]byte(f.NotCarriedComment()))
 	_, _ = w.Write(out)
 }
 
