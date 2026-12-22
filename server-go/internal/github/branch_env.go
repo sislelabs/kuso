@@ -301,22 +301,21 @@ func (d *Dispatcher) branchEnvRoom(ctx context.Context, ns string, proj *kube.Ku
 
 // teardownBranchEnvs deletes every env of branch in proj, with its data
 // (projects.Service.DeleteEnvironment), whatever the project's settings say
-// now: a branch env outlives a pattern change until its branch goes.
-func (d *Dispatcher) teardownBranchEnvs(ctx context.Context, proj *kube.KusoProject, repoID, branch string) int {
+// now: a branch env outlives a pattern change until its branch goes. The
+// error is what a redelivery could fix.
+func (d *Dispatcher) teardownBranchEnvs(ctx context.Context, proj *kube.KusoProject, repoID, branch string) error {
 	ns := d.nsFor(ctx, proj.Name)
 	var envs []kube.KusoEnvironment
 	for _, scope := range branchEnvScopes(branch) {
 		l, err := d.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{kube.LabelProject: proj.Name, kube.LabelEnv: scope})
 		if err != nil {
-			d.Logger.Warn("list branch envs for branch delete", "project", proj.Name, "branch", branch, "err", err)
-			return 0
+			return fmt.Errorf("list branch envs of %s: %w", proj.Name, err)
 		}
 		envs = append(envs, l...)
 	}
 	svcItems, err := d.listProjectServices(ctx, proj.Name)
 	if err != nil {
-		d.Logger.Warn("list services for branch delete", "project", proj.Name, "branch", branch, "err", err)
-		return 0
+		return fmt.Errorf("list services of %s: %w", proj.Name, err)
 	}
 	repoOf := map[string]bool{}
 	for i := range svcItems {
@@ -331,7 +330,7 @@ func (d *Dispatcher) teardownBranchEnvs(ctx context.Context, proj *kube.KusoProj
 		names = append(names, e.Name)
 	}
 	if len(names) == 0 {
-		return 0
+		return nil
 	}
 	if d.Builds != nil {
 		if _, err := d.Builds.CancelPreviewBuilds(ctx, proj.Name, names, "ref deleted (branch deleted)"); err != nil {
@@ -340,18 +339,19 @@ func (d *Dispatcher) teardownBranchEnvs(ctx context.Context, proj *kube.KusoProj
 	}
 	if d.DeleteEnvironment == nil {
 		d.Logger.Warn("branch deleted but environment delete is not wired; the TTL sweep removes it later", "project", proj.Name, "branch", branch)
-		return 0
+		return nil
 	}
 	deleted := 0
+	var failed []error
 	for _, n := range names {
 		if err := d.DeleteEnvironment(ctx, proj.Name, n); err != nil {
-			d.Logger.Warn("delete branch env", "project", proj.Name, "env", n, "err", err)
+			failed = append(failed, fmt.Errorf("delete branch env %s: %w", n, err))
 			continue
 		}
 		deleted++
 	}
 	d.Logger.Info("branch deleted → branch envs removed", "project", proj.Name, "branch", branch, "deleted", deleted)
-	return deleted
+	return errors.Join(failed...)
 }
 
 // postBranchStatus sets the kuso/branch-env commit status on the pushed
@@ -385,20 +385,21 @@ func previewBaseDomain(proj *kube.KusoProject) string {
 }
 
 // onBranchPush runs the branch env side of a push for every project, or
-// only b.Project. deleted pushes tear the branch's envs down.
-func (d *Dispatcher) onBranchPush(ctx context.Context, b *branchPush, deleted bool) {
+// only b.Project. deleted pushes tear the branch's envs down. The error is
+// what a redelivery could fix.
+func (d *Dispatcher) onBranchPush(ctx context.Context, b *branchPush, deleted bool) error {
 	projects, err := d.Kube.ListKusoProjects(ctx, d.Namespace)
 	if err != nil {
-		d.Logger.Warn("branch env: list projects", "err", err)
-		return
+		return fmt.Errorf("list projects: %w", err)
 	}
+	var failed []error
 	for i := range projects {
 		proj := &projects[i]
 		if b.Project != "" && proj.Name != b.Project {
 			continue
 		}
 		if deleted {
-			d.teardownBranchEnvs(ctx, proj, b.RepoID, b.Branch)
+			failed = append(failed, d.teardownBranchEnvs(ctx, proj, b.RepoID, b.Branch))
 			continue
 		}
 		if !proj.Spec.Previews.BranchEnvsOn() {
@@ -406,23 +407,27 @@ func (d *Dispatcher) onBranchPush(ctx context.Context, b *branchPush, deleted bo
 		}
 		svcItems, err := d.listProjectServices(ctx, proj.Name)
 		if err != nil {
-			d.Logger.Warn("branch env: list services", "project", proj.Name, "err", err)
+			failed = append(failed, fmt.Errorf("list services of %s: %w", proj.Name, err))
 			continue
 		}
 		tracked, err := d.envBranchesByService(ctx, proj.Name)
 		if err != nil {
-			d.Logger.Warn("branch env: tracked branches", "project", proj.Name, "err", err)
+			failed = append(failed, fmt.Errorf("branches %s deploys: %w", proj.Name, err))
 			continue
 		}
-		if _, err := d.deployBranchEnvs(ctx, proj, svcItems, b, tracked); err != nil {
-			d.Logger.Warn("branch env deploy", "project", proj.Name, "branch", b.Branch, "err", err)
-		}
+		_, err = d.deployBranchEnvs(ctx, proj, svcItems, b, tracked)
+		failed = append(failed, err)
 	}
+	return errors.Join(failed...)
 }
 
 // hookBranchTimeout bounds one hook-delivered branch push, like a GitHub
 // delivery.
 const hookBranchTimeout = 5 * time.Minute
+
+// hookAnswerWait is how long a deploy hook's sender waits for the outcome.
+// Gitea gives up after 5 seconds, GitLab and GitHub after 10.
+const hookAnswerWait = 4 * time.Second
 
 // DispatchHookBranchPush runs the branch env side of a push the deploy hook
 // of project/service received (GitLab, Gitea, Forgejo, or a GitHub repo
@@ -432,6 +437,9 @@ const hookBranchTimeout = 5 * time.Minute
 // branch. It only touches project; the work is ordered per ref like GitHub
 // deliveries. newForge builds the host client
 // for the commit status; nil = no status.
+//
+// A failure within hookAnswerWait is returned, so the host marks the delivery
+// failed and it can be sent again. Every failure is reported to the bell.
 func (d *Dispatcher) DispatchHookBranchPush(parent context.Context, project, service, branch, sha, pusher, message string, deleted bool,
 	newForge func(repoURL, token string) (HookForge, error)) error {
 	ns := d.nsFor(parent, project)
@@ -470,6 +478,7 @@ func (d *Dispatcher) DispatchHookBranchPush(parent context.Context, project, ser
 	}
 	repoID := kube.RepoIdentity(repoURL)
 	b := &branchPush{Repo: repoID, RepoID: repoID, Branch: branch, SHA: sha, Pusher: pusher, Message: message, Project: project, shaOnBranch: true}
+	done := make(chan error, 1)
 	run := func() {
 		ctx, cancel := context.WithTimeout(parent, hookBranchTimeout)
 		defer cancel()
@@ -484,8 +493,18 @@ func (d *Dispatcher) DispatchHookBranchPush(parent context.Context, project, ser
 				b.Forge = f
 			}
 		}
-		d.onBranchPush(ctx, b, deleted)
+		err := d.onBranchPush(ctx, b, deleted)
+		if err != nil {
+			d.Logger.Error("hook branch push", "project", project, "repo", repoID, "branch", branch, "err", err)
+			d.notifyDispatchFailed("Deploy hook", hookRedeliverFrom, "the push to "+branch+" of "+repoID, err)
+		}
+		done <- err
 	}
 	d.serial.submit("push:"+strings.ToLower(repoID)+"@refs/heads/"+branch, run)
-	return nil
+	select {
+	case err := <-done:
+		return err
+	case <-time.After(hookAnswerWait):
+		return nil
+	}
 }

@@ -98,7 +98,7 @@ func (d *Dispatcher) DispatchAsync(parent context.Context, event, deliveryID str
 		defer cancel()
 		if err := d.Dispatch(ctx, event, body); err != nil {
 			d.Logger.Error("github dispatch", "event", event, "delivery", deliveryID, "err", err)
-			d.notifyDispatchFailed(event, deliveryID, err)
+			d.notifyDispatchFailed("GitHub webhook", "the GitHub App's Advanced → Recent Deliveries page", event+" delivery "+deliveryID, err)
 			return
 		}
 		if onSuccess != nil {
@@ -141,18 +141,21 @@ func allReported(err error) bool {
 	}
 }
 
-// notifyDispatchFailed reports a delivery whose dispatch failed. GitHub
-// already got a 204, so without this the lost deploy is visible only in
+// hookRedeliverFrom is where a deploy hook's delivery can be sent again.
+const hookRedeliverFrom = "the webhook's page in the repository settings"
+
+// notifyDispatchFailed reports a delivery whose dispatch failed. Its sender
+// already got a 2xx, so without this the lost deploy is visible only in
 // the server log.
-func (d *Dispatcher) notifyDispatchFailed(event, deliveryID string, err error) {
+func (d *Dispatcher) notifyDispatchFailed(source, redeliverFrom, delivery string, err error) {
 	if d.Notifier == nil || allReported(err) {
 		return
 	}
 	d.Notifier.Emit(builds.EventEnvelope{
 		Type:  "build.failed",
-		Title: "GitHub webhook delivery failed",
-		Body: fmt.Sprintf("kuso could not finish handling %s delivery %s: %v. "+
-			"Redeliver it from the GitHub App's Advanced → Recent Deliveries page, or push again.", event, deliveryID, err),
+		Title: source + " delivery failed",
+		Body: fmt.Sprintf("kuso could not finish handling %s: %v. "+
+			"Redeliver it from %s, or push again.", delivery, err, redeliverFrom),
 		Severity: "error",
 	})
 }
