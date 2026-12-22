@@ -20,7 +20,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"regexp"
 	"strings"
 	"time"
 
@@ -30,6 +29,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/redact"
 	"kuso/server/internal/runs"
 )
 
@@ -120,26 +120,6 @@ func maskRunEnvsIfNeeded(ctx context.Context, dbConn *db.DB, project string, run
 	}
 }
 
-// runCredentialRE matches credentials commonly typed inline on a run
-// command line: a URL userinfo section (postgres://user:pw@host) and
-// --flag=value / KEY=value pairs whose key looks secret-ish.
-var runCredentialRE = regexp.MustCompile(
-	`(?i)(//[^/\s:]+:)[^@\s]+(@)` +
-		`|((?:^|\s)(?:--)?[\w.-]*(?:passw(?:or)?d|secret|token|api[_-]?key|access[_-]?key|auth)[\w.-]*[=:\s])\S+`)
-
-// shortFlagCredentialREs cover clients that take a password in a short
-// flag, where the flag alone says nothing (psql -p is a port). Case
-// matters: mysql -P is a port too.
-var shortFlagCredentialREs = []*regexp.Regexp{
-	regexp.MustCompile(`(\b(?:mysql|mariadb)[\w-]*\b[^|;&\n]*?\s-p)` + shellWord),
-	regexp.MustCompile(`(\b(?:sshpass|mongo|mongosh|mongodump|mongorestore|mongoexport|mongoimport)\b[^|;&\n]*?\s-p\s*)` + shellWord),
-	regexp.MustCompile(`(\b(?:redis|valkey|keydb)-(?:cli|benchmark)\b[^|;&\n]*?\s-a\s*)` + shellWord),
-	regexp.MustCompile(`(\bcurl\b[^|;&\n]*?\s(?:-u\s*|--user[=\s]))` + shellWord),
-	regexp.MustCompile(`(\s--pass(?:phrase)?[=\s])` + shellWord),
-}
-
-const shellWord = `(?:'[^']*'|"[^"]*"|\S+)`
-
 // redactRunCommand strips inline credentials from a run's argv before it
 // is written to the audit log.
 //
@@ -154,12 +134,7 @@ const shellWord = `(?:'[^']*'|"[^"]*"|\S+)`
 // The command itself is deliberately still recorded: "who ran DELETE FROM
 // users" is the whole point of auditing runs. Only the credential-shaped
 // parts are replaced.
-func redactRunCommand(cmd string) string {
-	for _, re := range shortFlagCredentialREs {
-		cmd = re.ReplaceAllString(cmd, "${1}"+envMaskSentinel)
-	}
-	return runCredentialRE.ReplaceAllString(cmd, "${1}${3}"+envMaskSentinel+"${2}")
-}
+func redactRunCommand(cmd string) string { return redact.Command(cmd) }
 
 // maskKusoRunEnv is the KusoRunEnv counterpart of maskKusoEnvVars.
 // valueFrom entries are left alone: they are secret REFERENCES, not
