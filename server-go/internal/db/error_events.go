@@ -214,39 +214,24 @@ func (d *DB) ListErrorGroups(ctx context.Context, project, service, env string, 
 		offset = 0
 	}
 	rows, err := d.QueryContext(ctx, `
-		SELECT fingerprint,
-		       MIN(message) AS message,
-		       SUM("count") AS occurrences,
-		       MIN(ts) AS first_seen,
-		       MAX(ts) AS last_seen,
-		       (SELECT "rawLine" FROM "ErrorEvent" e2
-		         WHERE e2.project = e.project
-		           AND e2.service = e.service
-		           AND e2.fingerprint = e.fingerprint
-		           AND ($6 = '' OR e2.env = $6)
-		           AND (e2."minute" IS NOT NULL OR NOT (e2."rawLine" ~ $7 OR e2.pod ~ $8))
-		         ORDER BY ts DESC LIMIT 1) AS sample_line,
-		       (SELECT env FROM "ErrorEvent" e3
-		         WHERE e3.project = e.project
-		           AND e3.service = e.service
-		           AND e3.fingerprint = e.fingerprint
-		           AND ($6 = '' OR e3.env = $6)
-		           AND (e3."minute" IS NOT NULL OR NOT (e3."rawLine" ~ $7 OR e3.pod ~ $8))
-		         ORDER BY ts DESC LIMIT 1) AS sample_env,
-		       (SELECT pod FROM "ErrorEvent" e4
-		         WHERE e4.project = e.project
-		           AND e4.service = e.service
-		           AND e4.fingerprint = e.fingerprint
-		           AND ($6 = '' OR e4.env = $6)
-		           AND (e4."minute" IS NOT NULL OR NOT (e4."rawLine" ~ $7 OR e4.pod ~ $8))
-		         ORDER BY ts DESC LIMIT 1) AS sample_pod
-		FROM "ErrorEvent" e
-		WHERE project = $1 AND service = $2 AND ts >= $3
-		  AND ($6 = '' OR env = $6)
-		  AND `+legacyClean("$7", "$8")+`
-		GROUP BY project, service, fingerprint
-		ORDER BY last_seen DESC
-		LIMIT $4 OFFSET $5`,
+		SELECT g.*, sample."rawLine", sample.env, sample.pod
+		FROM (
+			SELECT fingerprint, MIN(message), SUM("count"), MIN(ts), MAX(ts) AS last_seen
+			FROM "ErrorEvent" e
+			WHERE project = $1 AND service = $2 AND ts >= $3
+			  AND ($6 = '' OR env = $6)
+			  AND `+legacyClean("$7", "$8")+`
+			GROUP BY fingerprint
+			ORDER BY last_seen DESC, fingerprint
+			LIMIT $4 OFFSET $5
+		) g CROSS JOIN LATERAL (
+			SELECT "rawLine", env, pod FROM "ErrorEvent" n
+			WHERE n.project = $1 AND n.service = $2 AND n.fingerprint = g.fingerprint
+			  AND ($6 = '' OR n.env = $6)
+			  AND (n."minute" IS NOT NULL OR NOT (n."rawLine" ~ $7 OR n.pod ~ $8))
+			ORDER BY n.ts DESC, n.id DESC LIMIT 1
+		) sample
+		ORDER BY g.last_seen DESC, g.fingerprint`,
 		project, service, since.UTC(), limit, offset, env, BuildkitStepPattern, ReleasePodPattern,
 	)
 	if err != nil {

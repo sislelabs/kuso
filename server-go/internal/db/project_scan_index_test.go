@@ -42,16 +42,20 @@ func TestProjectWideSearchesUseAnIndex(t *testing.T) {
 		`INSERT INTO "BuildRecord"("buildName","project","service","status","createdAt")
 		 SELECT 'b' || i, 'p', 's', 'succeeded', now() - (i || ' minutes')::interval
 		 FROM generate_series(1, 20000) i`,
-		`ANALYZE "LogLine"`, `ANALYZE "HttpRequest"`, `ANALYZE "BuildRecord"`,
+		`INSERT INTO "ErrorEvent"("project","service","fingerprint","message","ts")
+		 SELECT 'p', 'p-s', CASE WHEN i > 19990 THEN 'quiet' ELSE 'loop' END, 'm', now() - (i || ' seconds')::interval FROM generate_series(1, 20000) i`,
+		`ANALYZE "ErrorEvent"`, `ANALYZE "LogLine"`, `ANALYZE "HttpRequest"`, `ANALYZE "BuildRecord"`,
 	} {
 		if _, err := d.ExecContext(ctx, stmt); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for query, index := range map[string]string{
-		`SELECT id FROM "LogLine" WHERE project = 'quiet' ORDER BY id DESC LIMIT 200`:           "LogLine_project_id_idx",
-		`SELECT "id" FROM "HttpRequest" WHERE "project" = 'quiet' ORDER BY "id" DESC LIMIT 200`: "HttpRequest_project_id_idx",
-		`SELECT "buildName" FROM "BuildRecord" WHERE "createdAt" >= now() - interval '1 hour'`:  "BuildRecord_createdAt_idx",
+		`SELECT id FROM "LogLine" WHERE project = 'quiet' ORDER BY id DESC LIMIT 200`:                                                               "LogLine_project_id_idx",
+		`SELECT "id" FROM "HttpRequest" WHERE "project" = 'quiet' ORDER BY "id" DESC LIMIT 200`:                                                     "HttpRequest_project_id_idx",
+		`SELECT "id" FROM "HttpRequest" WHERE "project" = 'busy' AND "service" = 's' AND "status" BETWEEN 500 AND 599 ORDER BY "id" DESC LIMIT 200`: "HttpRequest_project_id_errors_idx",
+		`SELECT "pod" FROM "ErrorEvent" WHERE project = 'p' AND service = 'p-s' AND fingerprint = 'quiet' ORDER BY ts DESC LIMIT 1`:                  "ErrorEvent_fingerprint_ts_idx",
+		`SELECT "buildName" FROM "BuildRecord" WHERE "createdAt" >= now() - interval '1 hour'`:                                                      "BuildRecord_createdAt_idx",
 	} {
 		if plan := explain(t, d, query); !strings.Contains(plan, index) {
 			t.Errorf("%s does not use %s:\n%s", query, index, plan)
