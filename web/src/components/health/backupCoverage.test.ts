@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addonBackupCoverageText, addonBackupFailingText, summarizeAddonBackups } from "./backupCoverage";
+import { addonBackupCoverageText, addonBackupFailingText, backupVerdict, summarizeAddonBackups } from "./backupCoverage";
 
 const row = (covered: boolean, healthy = true) => ({ covered, healthy });
 
@@ -26,5 +26,22 @@ describe("summarizeAddonBackups", () => {
     );
     expect(addonBackupCoverageText(summarizeAddonBackups([row(false)]))).toBe("1 of 1 addon has no scheduled backup");
     expect(addonBackupFailingText(summarizeAddonBackups([row(true)]))).toBeUndefined();
+  });
+});
+
+describe("backupVerdict", () => {
+  const ok = { backup: { healthy: true }, addonBackups: [row(true)], backupKeys: { healthy: true, overdue: [] } };
+  const volume = (healthy: boolean) => ({ items: [{ scheduled: true, healthy, unprotected: false }] });
+
+  it("is green only when addons, volumes, keys and the control plane all are", () => {
+    expect(backupVerdict({ ...ok, serviceVolumes: [volume(true)] })).toMatchObject({ good: true, tone: "success" });
+    expect(backupVerdict({ ...ok, serviceVolumes: [volume(false)] })).toMatchObject({
+      tone: "danger",
+      headline: "The 1 addon has a scheduled backup · 1 volume backup failing",
+    });
+    expect(backupVerdict({ ...ok, backupKeys: { healthy: false, overdue: ["k"] } })).toMatchObject({ tone: "danger", keys: "overdue" });
+    expect(backupVerdict({ ...ok, backup: { healthy: false } }).tone).toBe("danger");
+    expect(backupVerdict({ ...ok, serviceVolumesComplete: false })).toMatchObject({ tone: "warning", complete: false });
+    expect(backupVerdict(ok, "no").good).toBe(false);
   });
 });
