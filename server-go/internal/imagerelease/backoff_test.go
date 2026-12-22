@@ -36,7 +36,7 @@ func TestReconcile_FailedReleaseBacksOff(t *testing.T) {
 	r := &countingRunner{outcome: releaserun.OutcomeFailed}
 	var notes []string
 	w := &Watcher{Kube: kc, Namespace: "kuso", Logger: slog.Default(), Release: r,
-		Notify: func(_, _, msg string) { notes = append(notes, msg) }}
+		Notify: func(_ *kube.KusoEnvironment, msg string) { notes = append(notes, msg) }}
 
 	for i := 0; i < 3; i++ {
 		if err := w.reconcileOnce(context.Background()); err != nil {

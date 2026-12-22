@@ -10,12 +10,14 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -44,6 +46,11 @@ type NotificationEvent struct {
 	// browser, where the TypeScript types decode it. Nil when the
 	// event isn't a classified failure.
 	Classification json.RawMessage `json:"classification,omitempty"`
+}
+
+// FailedEnvs is failedEnvs of a stored row.
+func (e NotificationEvent) FailedEnvs() []string {
+	return strings.Split(cmp.Or(e.Extra["envs"], e.Extra["env"], "production"), ",")
 }
 
 // notificationEventCap bounds one page of the feed.
@@ -254,15 +261,23 @@ const laterRow = `EXISTS (SELECT 1 FROM "NotificationEvent" r
 
 const sameService = `COALESCE(r."service", '') = COALESCE("NotificationEvent"."service", '') AND `
 
-// deployedLater: a later build deployed the service to the environment. A
+// failedEnvs are the environments a failed deploy is about: "envs" for a
+// build that lands in several. A row that names none, from before v0.58 or
+// with targets kuso could not read, counts as production's.
+const failedEnvs = `string_to_array(COALESCE(NULLIF(NULLIF("NotificationEvent"."extra", '')::jsonb->>'envs', ''),
+		NULLIF(NULLIF("NotificationEvent"."extra", '')::jsonb->>'env', ''), 'production'), ',')`
+
+// deployedLater: later builds deployed the service to every environment of
+// the failure. A success that names none is from before v0.58. A
 // push that built several services posts one row without a service, whose
 // "deployed" lists every "service/env" it reached.
-const deployedLater = `(` + laterRow + `r."type" = 'build.succeeded' AND ` + sameService + sameEnv + `
+const deployedLater = `NOT EXISTS (SELECT 1 FROM unnest(` + failedEnvs + `) AS failed(env) WHERE NOT (
+		  ` + laterRow + `r."type" = 'build.succeeded' AND ` + sameService + `COALESCE(NULLIF(r."extra", '')::jsonb->>'env', '') IN ('', failed.env)
 		    AND NOT COALESCE(NULLIF(r."extra", '')::jsonb, '{}') ?| ARRAY['deployed', 'notDeployed'])
 		  OR ` + laterRow + `r."type" = 'build.succeeded' AND COALESCE(r."service", '') IN (COALESCE("NotificationEvent"."service", ''), '')
 		    AND EXISTS (SELECT 1 FROM unnest(string_to_array(NULLIF(r."extra", '')::jsonb->>'deployed', ',')) AS dep(target)
 		      WHERE split_part(dep.target, '/', 1) = "NotificationEvent"."service"
-		        AND COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb->>'env', '') IN ('', split_part(dep.target, '/', 2)))))`
+		        AND split_part(dep.target, '/', 2) = failed.env))))`
 
 // closedByOutcome covers the problems without a recovery event of their
 // own. A notice nothing can ever close (an alert without a rule, a bump

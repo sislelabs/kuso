@@ -431,6 +431,20 @@ func deployedExtra(short string, targets []buildTarget, notDeployed bool) map[st
 	return map[string]string{"deployed": strings.Join(list, ",")}
 }
 
+// failedExtra names the environments a failure is about when there are
+// several; Env already names a single one. The failure stays open until each
+// of them was deployed again (db.deployedLater).
+func failedExtra(targets []buildTarget) map[string]string {
+	if len(targets) < 2 {
+		return nil
+	}
+	envs := make([]string, 0, len(targets))
+	for _, t := range targets {
+		envs = append(envs, t.Env)
+	}
+	return map[string]string{"envs": strings.Join(envs, ",")}
+}
+
 // buildCardLinks is the action row for a build.* card. phase is
 // succeeded / failed / release-failed / cancelled / superseded. c is
 // the failure classification (failed only; may be nil).
