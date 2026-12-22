@@ -19,7 +19,7 @@ var addonS3Cmd = &cobra.Command{
 	Short: "S3 (MinIO) addon credentials",
 }
 
-var addonS3RotateRoot, addonS3RotateYes bool
+var addonS3RotateRoot, addonS3RotateYes, addonS3RevokeYes bool
 
 var addonS3RotateCmd = &cobra.Command{
 	Use:   "rotate-credentials <project> <addon>",
@@ -74,10 +74,16 @@ addon's own need root and break under a scoped key: don't rotate those.`,
 var addonS3RevokeCmd = &cobra.Command{
 	Use:   "revoke-previous <project> <addon>",
 	Short: "Remove the MinIO user a rotation replaced",
-	Args:  cobra.ExactArgs(2),
+	Long: `The replaced key stops working at once. Restart every service that uses the
+addon first: one that still reads the old key loses access.`,
+	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
+		}
+		if err := confirmDestructive(addonS3RevokeYes, fmt.Sprintf(
+			"Remove the access key the last rotation of %s/%s replaced? It stops working at once, so anything not restarted since loses access.", args[0], args[1])); err != nil {
+			return err
 		}
 		resp, err := api.RevokePreviousS3Credentials(args[0], args[1])
 		if err := checkRespErr(resp, err); err != nil {
@@ -176,6 +182,7 @@ func init() {
 	addonS3Cmd.AddCommand(addonS3RotateCmd, addonS3RevokeCmd)
 	addonS3RotateCmd.Flags().BoolVar(&addonS3RotateRoot, "root", false, "also replace the MinIO root password (restarts MinIO)")
 	addonS3RotateCmd.Flags().BoolVarP(&addonS3RotateYes, "yes", "y", false, "skip the confirmation prompt")
+	addonS3RevokeCmd.Flags().BoolVarP(&addonS3RevokeYes, "yes", "y", false, "skip the confirmation prompt")
 	backupCmd.AddCommand(backupOrphansCmd, backupPurgeCmd)
 	backupOrphansCmd.Flags().StringVarP(&backupOrphansOutput, "output", "o", "table", "output format: table|json")
 	backupPurgeCmd.Flags().BoolVarP(&backupPurgeYes, "yes", "y", false, "skip the typed confirmation")
