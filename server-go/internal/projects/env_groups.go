@@ -1054,7 +1054,6 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 				// an explicit opt-in via `kuso domains add` after creation.
 				AdditionalHosts:  nil,
 				TLSHosts:         computeTLSHosts(host, nil),
-				Internal:         item.svc.Spec.Internal,
 				Stopped:          item.svc.Spec.Stopped,
 				Sleep:            envSleepFrom(item.svc.Spec.Sleep),
 				TLSEnabled:       true,
@@ -1082,38 +1081,11 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 					kube.ServiceSecretName(project, newSvcShort),
 					kube.EnvSecretName(project, newSvcShort, req.Name),
 				),
-				EnvVars:         envEnvVars,
-				Image:           inheritImage,
-				Placement:       ResolvePlacement(proj.Spec.Placement, item.svc.Spec.Placement),
-				Volumes:         kube.VolumesForEnv(item.svc.Spec.Volumes, false),
-				Resources:       item.svc.Spec.Resources,
-				SecurityContext: item.svc.Spec.SecurityContext,
-				RequestLimits:   kube.ResolveRequestLimits(proj.Spec.RequestLimits, item.svc.Spec.RequestLimits),
-				Runtime:         item.svc.Spec.Runtime,
-				Command:         item.svc.Spec.Command,
-				// Service-derived fields below. These were missing from this
-				// literal while the two service-owned literals in
-				// services_ops.go carried them, so a cloned env silently
-				// differed from an equivalent hand-made one until the next
-				// save re-ran propagate.go and healed it — an intermittent
-				// "the clone was broken until I touched it" bug.
-				//
-				// PublicEnv is the sharp one: it drives the build-time
-				// __KUSO_RUNTIME_<KEY>__ sentinel bake and the pod-start
-				// substitution. A cloned env inheriting production's image
-				// without it serves literal sentinel strings where the
-				// NEXT_PUBLIC_* values belong.
-				//
-				// Release matters too — without it the clone skips its
-				// pre-deploy migration on first deploy.
-				PublicEnv:            item.svc.Spec.PublicEnv,
-				Healthcheck:          item.svc.Spec.Healthcheck,
-				TCPLiveness:          item.svc.Spec.TCPLiveness,
-				Release:              item.svc.Spec.Release,
-				SnapshotBeforeDeploy: item.svc.Spec.SnapshotBeforeDeploy,
-				PrivateEgress:        item.svc.Spec.PrivateEgress,
-				PlatformAPIEgress:    item.svc.Spec.PlatformAPIEgress,
-				SpreadPolicy:         s.resolveSpreadPolicy(ctx),
+				EnvVars:      envEnvVars,
+				Image:        inheritImage,
+				Placement:    ResolvePlacement(proj.Spec.Placement, item.svc.Spec.Placement),
+				Volumes:      kube.VolumesForEnv(item.svc.Spec.Volumes, false),
+				SpreadPolicy: s.resolveSpreadPolicy(ctx),
 				// SharedEnvKeys and SubscribedAddons are the two
 				// nil-means-LEGACY-ALLOW-ALL fields. Leaving them unset on a
 				// clone is not a cosmetic drop: addons.refreshEnvSecrets
@@ -1133,6 +1105,7 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 				// it would strand the clone imageless.
 			},
 		}
+		envCR.Spec.InheritService(&proj.Spec, &item.svc.Spec)
 		if envCR.Spec.Files, err = s.envFiles(ctx, ns, project, newSvcShort, clonedSpec.Files, envCR); err != nil {
 			return nil, failCreate(fmt.Errorf("files of %s: %w", item.short, err))
 		}
