@@ -112,13 +112,39 @@ type insightsTraffic struct {
 	req, errs, p95 map[string][][2]float64
 }
 
+// extend returns t's points in [start, from) followed by those of next,
+// which begins at from.
+func (t insightsTraffic) extend(next insightsTraffic, start, from time.Time) insightsTraffic {
+	join := func(old, next map[string][][2]float64) map[string][][2]float64 {
+		out := make(map[string][][2]float64, len(next))
+		for label, pts := range old {
+			var keep [][2]float64
+			for _, p := range pts {
+				if p[0] >= float64(start.Unix()) && p[0] < float64(from.Unix()) {
+					keep = append(keep, p)
+				}
+			}
+			if len(keep) > 0 {
+				out[label] = keep
+			}
+		}
+		for label, pts := range next {
+			out[label] = append(out[label], pts...)
+		}
+		return out
+	}
+	return insightsTraffic{req: join(t.req, next.req), errs: join(t.errs, next.errs), p95: join(t.p95, next.p95)}
+}
+
 // insightsStale is how old a cached result may be and still be served
 // at once while a background refresh runs. The p95 histogram query
 // alone takes seconds, so page loads shouldn't wait on it.
 const insightsStale = 15 * time.Minute
 
 type insightsEntry struct {
-	at         time.Time
+	at time.Time
+	// end is the last step the series were read up to.
+	end        time.Time
 	v          insightsTraffic
 	refreshing bool
 }
@@ -200,7 +226,23 @@ func loadInsightsTraffic(ctx context.Context, key string, rg insightsRange) (ins
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
 		now := time.Now().UTC()
-		out, err := insightsFetch(fctx, rg, now)
+		// Whole steps, so a later read can continue these series.
+		end := now.Truncate(rg.step)
+		insightsCache.mu.Lock()
+		prev := insightsCache.m[key]
+		insightsCache.mu.Unlock()
+		want := rg
+		if prev != nil && end.Sub(prev.end) < rg.dur {
+			// Only the steps since, and the last one again: it may have been
+			// read before its final scrape.
+			want.dur = max(0, end.Sub(prev.end))
+		} else {
+			prev = nil
+		}
+		out, err := insightsFetch(fctx, want, end)
+		if err == nil && prev != nil {
+			out = prev.v.extend(out, end.Add(-rg.dur), end.Add(-want.dur))
+		}
 		insightsCache.mu.Lock()
 		defer insightsCache.mu.Unlock()
 		if e := insightsCache.m[key]; e != nil {
@@ -216,7 +258,7 @@ func loadInsightsTraffic(ctx context.Context, key string, rg insightsRange) (ins
 		if insightsCache.m == nil {
 			insightsCache.m = map[string]*insightsEntry{}
 		}
-		insightsCache.m[key] = &insightsEntry{at: now, v: out}
+		insightsCache.m[key] = &insightsEntry{at: now, end: end, v: out}
 		delete(insightsCache.fail, key)
 		return out, nil
 	})
@@ -568,12 +610,15 @@ func parseResources(m map[string]any) *insightsResources {
 	return r
 }
 
-// WarmInsights fills the 24h traffic cache shortly after boot, so the
-// first visitor after a release doesn't wait on the p95 query.
+// WarmInsights fills the traffic cache of every range shortly after boot,
+// one at a time, so no visitor waits on a whole range: from then on a load
+// reads only the steps since the last one.
 func WarmInsights() {
 	time.AfterFunc(20*time.Second, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_, _ = loadInsightsTraffic(ctx, "24h", insightsRanges["24h"])
+		for _, key := range []string{"24h", "6h", "1h"} {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			_, _ = loadInsightsTraffic(ctx, key, insightsRanges[key])
+			cancel()
+		}
 	})
 }
