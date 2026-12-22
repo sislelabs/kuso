@@ -6,6 +6,7 @@ import { ServiceWorkspace } from "@/components/service/workspace/ServiceWorkspac
 import { NotInEnvironment } from "@/components/service/workspace/NotInEnvironment";
 import { ResourcePageShell } from "@/components/service/workspace/ResourcePageShell";
 import { resourceFromPath, servicePageHref } from "@/components/service/workspace/hrefs";
+import { ProjectLoadError } from "@/components/project/ProjectLoadError";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useProject } from "@/features/projects";
 import { setQueryURL } from "@/lib/query-url";
@@ -25,8 +26,7 @@ export function ServicePageView() {
   const res = hydrated ? resourceFromPath(pathname) : null;
   const project = res?.project ?? "";
   const proj = useProject(project);
-  const services = proj.data?.services ?? (proj.isError ? [] : undefined);
-  const service = res ? shortNameFromURL(project, res.name, services) : null;
+  const service = res ? shortNameFromURL(project, res.name, proj.data?.services) : null;
   const env = search?.get("env") ?? "production";
   const tab = search?.get("tab") ?? undefined;
   const kind = search?.get("kind") ?? undefined;
@@ -56,8 +56,12 @@ export function ServicePageView() {
     [router, project, tab],
   );
 
+  if (res?.kind === "service" && proj.isError && !proj.data) {
+    return <ProjectLoadError project={project} error={proj.error} onRetry={() => void proj.refetch()} />;
+  }
+
   // Another env is only shown once the project says the service runs there.
-  const unplaced = env !== "production" && !place && !proj.isError;
+  const unplaced = env !== "production" && !place;
   if (!res || res.kind !== "service" || !service || moveTo || unplaced || (place?.kind === "absent" && proj.isFetching)) {
     return (
       <div className="space-y-3 p-6 lg:p-8">

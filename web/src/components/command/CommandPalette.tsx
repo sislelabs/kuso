@@ -61,7 +61,7 @@ import { buildTriggerMessage, buildsQueryKey, restartService, triggerBuild, useB
 import { buildNeverReady, buildRefLabel, buildTitle, liveBuildId, previousDeployTarget, rollbackToBuild } from "@/features/builds";
 import { useEnvironments } from "@/features/projects/hooks";
 import { liveImagesOf } from "@/features/revisions";
-import { envGroupName } from "@/lib/env-group";
+import { envGroupName, resourceGroup } from "@/lib/env-group";
 import type { KusoAddon } from "@/types/projects";
 import { cn } from "@/lib/utils";
 import { SERVICE_STATUS, TONE_CLASSES, type ServiceStatus } from "@/lib/status";
@@ -456,7 +456,7 @@ export function CommandPalette() {
           const s = (servicesByProject.get(r.project) ?? []).find((x) => x.name === r.name && x.group === r.group);
           return s ? { r, service: s } : null;
         }
-        return projectByName.has(r.project) ? { r, addon: r.name } : null;
+        return projectByName.has(r.project) ? { r, addon: r.name, group: r.group } : null;
       })
       .filter((x): x is NonNullable<typeof x> => x !== null)
       .slice(0, 6);
@@ -540,10 +540,11 @@ export function CommandPalette() {
       keywords={[a.spec.kind ?? "", "database"]}
       boost={tierBoost(rankCtx, { project, key: `a:${project}/${a.metadata.name}` })}
       onSelect={() =>
-        go(addonPageHref(project, a.metadata.name), {
+        go(addonPageHref(project, a.metadata.name, { env: resourceGroup(a.metadata.labels) }), {
           kind: "addon",
           project,
           name: a.metadata.name,
+          group: resourceGroup(a.metadata.labels),
         })
       }
       icon={<Database />}
@@ -602,7 +603,7 @@ export function CommandPalette() {
                         id={`recent-${recentKey(row.r)}`}
                         value={pathLabel(row.r.project, row.addon ?? "")}
                         onSelect={() =>
-                          go(addonPageHref(row.r.project, row.addon ?? ""), row.r)
+                          go(addonPageHref(row.r.project, row.addon ?? "", { env: row.group }), row.r)
                         }
                         icon={<Database />}
                       >

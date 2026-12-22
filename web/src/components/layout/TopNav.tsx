@@ -37,7 +37,7 @@ import {
 } from "@/features/projects";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { envGroupLabel } from "@/lib/env-group";
-import { envSwitchHref, projectCanvasHref } from "@/components/service/workspace/hrefs";
+import { addonPageEnv, envSwitchHref, projectCanvasHref, resourceFromPath } from "@/components/service/workspace/hrefs";
 import { pullRequestUrl } from "@/lib/pull-request-url";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
@@ -465,7 +465,9 @@ function EnvironmentSwitcher({ project }: { project: string }) {
     });
   }, [groups.data, pathname, search, project, projectData.data, addonData.data]);
 
-  const currentEnv = search?.get("env") ?? "production";
+  const page = resourceFromPath(pathname);
+  const currentEnv =
+    search?.get("env") ?? (page?.kind === "addon" ? addonPageEnv(project, page.name, addonData.data) : "production");
 
   // PR context for a preview env: number, branch and a GitHub link, read
   // off the env CRs the project describe already returns.

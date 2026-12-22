@@ -5,11 +5,11 @@ import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { AddonWorkspace } from "@/components/addon/AddonWorkspace";
 import { ResourcePageShell } from "@/components/service/workspace/ResourcePageShell";
 import { setQueryURL } from "@/lib/query-url";
-import { addonPageHref, resourceFromPath } from "@/components/service/workspace/hrefs";
+import { addonPageEnv, addonPageHref, resourceFromPath } from "@/components/service/workspace/hrefs";
+import { ProjectLoadError } from "@/components/project/ProjectLoadError";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useAddons } from "@/features/projects";
 import { shortNameFromURL } from "@/lib/env-target";
-import { resourceGroup } from "@/lib/env-group";
 
 // AddonPageView is the full-page addon workspace:
 // /projects/<p>/addons/<short name>?env=&tab=.
@@ -22,11 +22,8 @@ export function AddonPageView() {
   const res = hydrated ? resourceFromPath(pathname) : null;
   const project = res?.project ?? "";
   const addons = useAddons(project);
-  const short = res ? (shortNameFromURL(project, res.name, addons.data ?? (addons.isError ? [] : undefined)) ?? "") : "";
-  // A hand-typed or old link has no ?env: the addon's own label says
-  // which environment it belongs to (db-staging is staging's).
-  const cr = (addons.data ?? []).find((a) => a.metadata.name === `${project}-${short}`);
-  const env = search?.get("env") ?? resourceGroup(cr?.metadata.labels);
+  const short = res ? (shortNameFromURL(project, res.name, addons.data) ?? "") : "";
+  const env = search?.get("env") ?? addonPageEnv(project, short, addons.data);
   const tab = search?.get("tab") ?? undefined;
 
   const changeTab = useCallback(
@@ -42,6 +39,10 @@ export function AddonPageView() {
     (held: string) => router.replace(addonPageHref(project, held, { env, tab }), { scroll: false }),
     [router, project, env, tab],
   );
+
+  if (res?.kind === "addon" && addons.isError && !addons.data) {
+    return <ProjectLoadError project={project} error={addons.error} onRetry={() => void addons.refetch()} />;
+  }
 
   if (!res || res.kind !== "addon" || !short) {
     return (
