@@ -1,6 +1,91 @@
 package main
 
-import "testing"
+import (
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/bwmarrin/discordgo"
+)
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// Anyone who can post in the channel reaches these handlers, so only a
+// listed user or role may turn a message or reaction into feedback.
+func TestOnlyOperatorsReachKuso(t *testing.T) {
+	const user, role, stranger = "111", "222", "333"
+	message := func(id string, roles []string, text string) func(*bot) {
+		return func(b *bot) {
+			b.onMessageCreate(b.dg, &discordgo.MessageCreate{Message: &discordgo.Message{
+				ChannelID: "th", Content: text, Author: &discordgo.User{ID: id}, Member: &discordgo.Member{Roles: roles}}})
+		}
+	}
+	reaction := func(id string, roles []string) func(*bot) {
+		return func(b *bot) {
+			b.onReactionAdd(b.dg, &discordgo.MessageReactionAdd{
+				MessageReaction: &discordgo.MessageReaction{ChannelID: "th", UserID: id, Emoji: discordgo.Emoji{Name: emojiGo}},
+				Member:          &discordgo.Member{Roles: roles}})
+		}
+	}
+	for _, tt := range []struct {
+		name          string
+		operators     string
+		act           []func(*bot)
+		relayed, told int
+		reply         string
+	}{
+		{"listed user", user, []func(*bot){message(user, nil, "go"), reaction(user, nil), message(user, nil, "check the lock")}, 3, 0, ""},
+		{"listed role", user + ", " + role, []func(*bot){message(stranger, []string{"9", role}, "go"), reaction(stranger, []string{role})}, 2, 0, ""},
+		{"stranger decides", user, []func(*bot){message(stranger, []string{"9"}, "go"), reaction(stranger, nil)}, 0, 2, "aren't on the list"},
+		{"stranger chats", user, []func(*bot){message(stranger, nil, "any news?"), message(stranger, nil, "thanks")}, 0, 1, "aren't on the list"},
+		{"empty list", "", []func(*bot){message(user, nil, "go")}, 0, 1, "kuso incident-agent set-discord --operators"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			relayed := 0
+			kuso := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				relayed++
+				_, _ = io.WriteString(w, "{}")
+			}))
+			defer kuso.Close()
+			t.Setenv("DISCORD_BOT_TOKEN", "x")
+			t.Setenv("DISCORD_CHANNEL_ID", "x")
+			t.Setenv("KUSO_API_URL", kuso.URL)
+			t.Setenv("KUSO_BOT_TOKEN", "x")
+			t.Setenv("DISCORD_OPERATOR_IDS", tt.operators)
+			cfg, err := loadConfig()
+			if err != nil {
+				t.Fatal(err)
+			}
+			dg, _ := discordgo.New("Bot x")
+			var replies []string
+			dg.Client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				var m struct{ Content string }
+				_ = json.NewDecoder(r.Body).Decode(&m)
+				replies = append(replies, m.Content)
+				return &http.Response{StatusCode: 200, Header: http.Header{}, Body: io.NopCloser(strings.NewReader("{}")), Request: r}, nil
+			})}
+			b := newBot(cfg, dg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			b.remember("th", "inc-1")
+			for _, act := range tt.act {
+				act(b)
+			}
+			if relayed != tt.relayed || len(replies) != tt.told {
+				t.Fatalf("relayed %d, replied %q; want %d relayed, %d replies", relayed, replies, tt.relayed, tt.told)
+			}
+			for _, r := range replies {
+				if !strings.Contains(r, tt.reply) {
+					t.Errorf("reply %q does not mention %q", r, tt.reply)
+				}
+			}
+		})
+	}
+}
 
 func TestMessageToAction(t *testing.T) {
 	tests := []struct {
