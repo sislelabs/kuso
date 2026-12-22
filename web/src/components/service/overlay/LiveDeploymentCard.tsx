@@ -35,6 +35,7 @@ export function LiveDeploymentCard({
   rolledBackNeverReady,
   repoUrl,
   url,
+  openUrl = url,
   deployedAt,
   health,
   serving = true,
@@ -58,6 +59,8 @@ export function LiveDeploymentCard({
   rolledBackNeverReady?: boolean;
   repoUrl?: string;
   url?: string;
+  // Where the link goes when url itself can't answer.
+  openUrl?: string;
   deployedAt?: string;
   health?: LiveHealth;
   // False while the env is stopped or asleep: this is still the current
@@ -122,7 +125,7 @@ export function LiveDeploymentCard({
           )}
           <span className="text-[var(--text-secondary)]">in {envGroup}</span>
           {/* All ready is the header's line already; say it here only when not. */}
-          {health && health.tone !== "ok" && (
+          {health && health.tone !== "ok" && health.label !== failing?.label && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-subtle)] px-2 py-0.5 text-[var(--text-secondary)]">
               <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", HEALTH_TONE[health.tone])} />
               {health.label}
@@ -236,7 +239,7 @@ export function LiveDeploymentCard({
         {url && (
           <div className="flex min-w-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] py-1 pl-2.5 pr-1">
             <a
-              href={url}
+              href={openUrl}
               target="_blank"
               rel="noreferrer"
               className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--text-primary)] hover:underline"
@@ -245,7 +248,7 @@ export function LiveDeploymentCard({
             </a>
             <CopyButton value={url} label="Copy URL" />
             <a
-              href={url}
+              href={openUrl}
               target="_blank"
               rel="noreferrer"
               aria-label="Open in new tab"

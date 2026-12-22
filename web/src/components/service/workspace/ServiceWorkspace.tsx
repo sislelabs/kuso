@@ -19,11 +19,14 @@ import {
   healthProblem,
   needsRestart,
   deriveServiceStatus,
+  failedBuildNote,
   useLatestBuilds,
   type HealthProblem,
 } from "@/features/services";
 import { errorsEnvScope, useServiceErrorCount } from "@/features/errors";
-import { schemeFor, useLiveServiceUrl, useNoCertIssuer } from "@/features/projects/liveDomain";
+import { schemeFor, useLiveServiceUrl, useNoCertIssuer, type DomainWarning as DomainWarningInfo } from "@/features/projects/liveDomain";
+import { DomainWarning } from "@/components/shared/DomainWarning";
+import { uptimeCheckOf, useProjectUptime } from "@/features/uptime";
 import { useEnvironments, useProject } from "@/features/projects";
 import { buildRefLabel } from "@/features/builds";
 import { envGroupName, wakeEnvParam } from "@/lib/env-group";
@@ -639,18 +642,23 @@ export function ServiceWorkspace({
           : (env?.status?.url as string | undefined);
   // Same host the project card and canvas show while a custom domain is still pending.
   const noIssuer = useNoCertIssuer(project, known, envParam, !!env && !!url?.startsWith("https://"));
-  const liveUrl = schemeFor(useLiveServiceUrl(project, service ?? "", env, url) ?? url, noIssuer);
+  const live = useLiveServiceUrl(project, service ?? "", env, url);
+  const liveUrl = schemeFor(live.url, noIssuer);
+  const openUrl = schemeFor(live.href, noIssuer);
   const rollingNow = !!drift.data?.rolloutPending;
   const rolloutSlow = useRolloutSlow(rollingNow, drift.data?.lastSpecMutation);
   const envGroup = env ? envGroupName(env) : envParam;
   // The one selector every surface (canvas card, rail dot, project card)
   // reads, fed the same latest-build query the canvas polls.
   const latestBuilds = useLatestBuilds(project, envGroup);
+  const uptime = useProjectUptime(project);
+  const latestBuild = service ? latestBuilds.data?.[service] : undefined;
   const derived = deriveServiceStatus({
     stopped: !!svc.data?.spec?.stopped,
     env,
     envUnread,
-    latestBuild: service ? latestBuilds.data?.[service] : undefined,
+    latestBuild,
+    uptime: uptimeCheckOf(uptime.data, service ?? "", env),
   });
   const stateDetail = env?.status?.stateDetail || undefined;
   const status = nodeServiceStatus(derived);
@@ -664,7 +672,8 @@ export function ServiceWorkspace({
   // still gets the banner when the selector calls it unhealthy.
   const problem =
     healthProblem(env?.status?.state, status === "failing" ? "failed" : status) ??
-    (isProblemStatus(derived) ? "runtime" : null);
+    // A check that only just failed is being repeated; the strip says so.
+    (isProblemStatus(derived) && !(derived.kind === "degraded" && env?.status?.state === "running") ? "runtime" : null);
   const restartNeeded = needsRestart(drift.data, env?.status?.state);
   const failureBannerVisible = !!failureKind && tab === failureTab;
   const firstRun = useMemo(() => firstRunState(env, builds.data), [env, builds.data]);
@@ -672,7 +681,7 @@ export function ServiceWorkspace({
   const isWorker = svc.data?.spec?.runtime === "worker";
   const fix = fixFirstAction({
     env,
-    latestBuild: firstRun.kind === "never" ? firstRun.lastBuild : service ? latestBuilds.data?.[service] : undefined,
+    latestBuild: firstRun.kind === "never" ? firstRun.lastBuild : latestBuild,
     isImage: svc.data?.spec?.runtime === "image",
   });
 
@@ -786,7 +795,7 @@ export function ServiceWorkspace({
   ) : null;
 
   const urlLine = liveUrl ? (
-    <UrlPill url={liveUrl} />
+    <UrlPill url={liveUrl} href={openUrl ?? liveUrl} warning={live.warning} />
   ) : isWorker ? (
     <span className="text-[var(--text-tertiary)]">Background worker · no public endpoint</span>
   ) : svcInternal ? (
@@ -821,7 +830,7 @@ export function ServiceWorkspace({
         problem={problem}
         serverState={env?.status?.state}
         label={statusMeta.label}
-        detail={stateDetail ?? statusDetail}
+        detail={derived.kind === "not_responding" ? statusDetail : (stateDetail ?? statusDetail)}
         env={env}
         envGroup={envGroup}
         otherEnvGroups={serviceEnvGroups.filter((g) => g !== envGroup)}
@@ -838,6 +847,7 @@ export function ServiceWorkspace({
       envGroup={envGroup}
       status={statusMeta}
       statusDetail={statusDetail}
+      failedBuild={failedBuildNote(derived, env, latestBuild)}
       alert={alert}
       lead={urlLine}
       firstRun={firstRun}
@@ -865,7 +875,7 @@ export function ServiceWorkspace({
       project={project}
       service={service}
       env={env}
-      url={liveUrl}
+      url={openUrl}
       live={derived.kind === "live"}
     />
   ) : null;
@@ -1049,7 +1059,7 @@ export function ServiceWorkspace({
                   )}
                   {tab === "deployments" &&
                     section(
-                      <ServiceDeploymentsPanel project={project} service={service ?? ""} env={env} url={liveUrl} onNavigate={navigateTo} />,
+                      <ServiceDeploymentsPanel project={project} service={service ?? ""} env={env} url={liveUrl} openUrl={openUrl} onNavigate={navigateTo} />,
                     )}
                   {tab === "variables" &&
                     section(
@@ -1511,12 +1521,13 @@ function EnvChip({ env }: { env: string }) {
   );
 }
 
-function UrlPill({ url }: { url: string }) {
+function UrlPill({ url, href, warning }: { url: string; href: string; warning?: DomainWarningInfo }) {
   const display = url.replace(/^https?:\/\//, "");
   return (
     <span className="inline-flex min-w-0 max-w-full items-center gap-0.5">
       <a
-        href={url}
+        href={href}
+        title={`Open ${href}`}
         target="_blank"
         rel="noreferrer"
         className="inline-flex min-h-6 min-w-0 items-center gap-1 font-mono text-xs text-[var(--text-primary)] hover:underline"
@@ -1525,6 +1536,7 @@ function UrlPill({ url }: { url: string }) {
         <ExternalLink aria-hidden className="h-3 w-3 shrink-0 text-[var(--text-tertiary)]" />
       </a>
       <CopyButton value={url} label="Copy URL" size="xs" />
+      {warning && <DomainWarning host={display} warning={warning} />}
     </span>
   );
 }

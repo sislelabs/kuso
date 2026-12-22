@@ -55,6 +55,7 @@ import { isMac } from "@/lib/shortcuts";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { getProjectsSummary, projectsSummaryQueryKey, useAddons } from "@/features/projects";
 import { useLiveUrl } from "@/features/projects/liveDomain";
+import { useFleetUptimeChecks } from "@/features/uptime";
 import { useProjectPrefs } from "@/features/userprefs";
 import { useSession, useSignOut } from "@/features/auth";
 import { buildTriggerMessage, buildsQueryKey, restartService, triggerBuild, useBuilds } from "@/features/services";
@@ -320,15 +321,16 @@ export function CommandPalette() {
     enabled: open,
     staleTime: 25_000,
   });
+  const uptime = useFleetUptimeChecks(open);
   const prefs = useProjectPrefs();
-  // Addons aren't in the summary: load them for the project in context
+  // The summary has addon states but not specs: load them for the project in context
   // only, and fold in any other project's addons already cached.
   const ctxProject = pageProject || currentProject;
   const ctxAddons = useAddons(open ? ctxProject : "");
 
   // Live summary when we have it; otherwise the last index this browser
   // built, so the palette never opens on a loading line.
-  const liveIndex = useMemo(() => (summary.data ? buildPaletteIndex(summary.data) : null), [summary.data]);
+  const liveIndex = useMemo(() => (summary.data ? buildPaletteIndex(summary.data, uptime.data) : null), [summary.data, uptime.data]);
   const index = useMemo<PaletteIndex>(() => liveIndex ?? snapshot ?? { projects: [], services: [], envs: [] }, [liveIndex, snapshot]);
   const userId = session?.user.id ?? "";
   useEffect(() => {
@@ -967,12 +969,12 @@ export function CommandPalette() {
             >
               Restart
             </Row>
-            {pageSvcUrl && (
+            {pageSvcUrl.url && (
               <>
-                <Row value="open url" keywords={["visit", "browser", "domain"]} onSelect={() => { close(); window.open(pageSvcUrl, "_blank", "noopener"); }} icon={<ExternalLink />} hint={pageSvcUrl.replace(/^https?:\/\//, "")}>
+                <Row value="open url" keywords={["visit", "browser", "domain"]} onSelect={() => { close(); window.open(pageSvcUrl.href, "_blank", "noopener"); }} icon={<ExternalLink />} hint={pageSvcUrl.warning ? pageSvcUrl.warning.text : pageSvcUrl.url.replace(/^https?:\/\//, "")}>
                   Open URL
                 </Row>
-                <Row value="copy url" keywords={["clipboard", "domain"]} onSelect={() => void copy(pageSvcUrl, "URL")} icon={<Copy />}>
+                <Row value="copy url" keywords={["clipboard", "domain"]} onSelect={() => void copy(pageSvcUrl.url ?? "", "URL")} icon={<Copy />}>
                   Copy URL
                 </Row>
               </>

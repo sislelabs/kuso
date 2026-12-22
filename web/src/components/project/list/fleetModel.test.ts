@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { attentionItems, lastDeployedProject, latestFleetDeploy, wallTitle } from "./fleetModel";
+import { attentionItems, fleetChecks, lastDeployedProject, latestFleetDeploy, wallTitle } from "./fleetModel";
 import type { ProjectCardModel } from "./projectCardModel";
 
 function model(name: string, services: ProjectCardModel["services"], memBytes = 0): ProjectCardModel {
-  return { name, services, metrics: { project: name, cpuMillicores: 1, memBytes, pods: 1, envs: 1 } } as ProjectCardModel;
+  return { name, services, badAddons: [], metrics: { project: name, cpuMillicores: 1, memBytes, pods: 1, envs: 1 } } as Partial<ProjectCardModel> as ProjectCardModel;
 }
 
 describe("attentionItems", () => {
@@ -19,7 +19,13 @@ describe("attentionItems", () => {
         { name: "db", status: "failing" },
       ]),
     ]);
-    expect(items.map((i) => `${i.project}/${i.service}`)).toEqual(["a/db", "a/worker", "b/web"]);
+    expect(items.map((i) => `${i.project}/${i.name}`)).toEqual(["a/db", "a/worker", "b/web"]);
+  });
+  it("lists a dead addon with the services, linked to the addon", () => {
+    const m = model("shop", [{ name: "web", status: "live" }]);
+    const items = attentionItems([{ ...m, badAddons: [{ id: "shop-db", name: "db", label: "Failing", tone: "danger" }] }]);
+    expect(items).toMatchObject([{ kind: "addon", name: "db", label: "Failing", href: "/projects/shop?addon=shop-db&tab=overview" }]);
+    expect(wallTitle({ attention: items, running: 1, checks: "known" })).toBe("1 addon isn't healthy");
   });
 });
 
@@ -33,14 +39,23 @@ describe("wallTitle", () => {
         { name: "web", status: "deploying" },
       ]),
     ]);
-    expect(wallTitle({ attention, running: 3 })).toBe("1 service isn't healthy");
+    expect(wallTitle({ attention, running: 3, checks: "known" })).toBe("1 service isn't healthy");
   });
   it("mentions deploys in progress on an otherwise healthy fleet", () => {
     const attention = attentionItems([model("a", [{ name: "web", status: "deploying" }])]);
-    expect(wallTitle({ attention, running: 2 })).toBe("Everything is up, 1 deploy in progress");
+    expect(wallTitle({ attention, running: 2, checks: "known" })).toBe("Everything is up, 1 deploy in progress");
   });
   it("says so when nothing runs", () => {
-    expect(wallTitle({ attention: [], running: 0 })).toBe("Nothing is running");
+    expect(wallTitle({ attention: [], running: 0, checks: "known" })).toBe("Nothing is running");
+  });
+  it("doesn't call everything up when a check couldn't be read", () => {
+    const read = (over: object) => fleetChecks({ data: { enabled: true, projects: {} }, isError: false, ...over }, false);
+    const title = (checks: ReturnType<typeof fleetChecks>) => wallTitle({ attention: [], running: 2, checks });
+    expect(title(read({}))).toBe("Everything is up");
+    expect(title(read({ isError: true }))).toBe("No problems found");
+    expect(title(read({ data: { enabled: false, projects: {} } }))).toBe("No problems found");
+    expect(title(read({ data: undefined }))).toBe("Projects");
+    expect(title(fleetChecks({ data: { enabled: true, projects: {} }, isError: false }, true))).toBe("No problems found");
   });
 });
 

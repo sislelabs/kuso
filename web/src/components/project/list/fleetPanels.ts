@@ -4,8 +4,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 import { getFleetVulns, vulnKeys, type VulnImageReport, type VulnMode } from "@/features/vulns";
-import { getFleetUptime, summarizeUptime, type FleetUptimeResponse } from "@/features/uptime";
-import { summarizeAddonBackups, type AddonBackupCoverage } from "@/components/health/backupCoverage";
+import { summarizeUptime, uptimeProblem, type FleetUptimeResponse } from "@/features/uptime";
+import type { ProjectSummaryItem } from "@/features/projects";
+import { backupVerdict, type AddonBackupCoverage, type BackupHealthLike, type BackupVerdict } from "@/components/health/backupCoverage";
 
 export type PanelKey = "running" | "requests" | "errors" | "capacity" | "deploys" | "cves" | "uptime" | "backups" | "insights";
 
@@ -17,7 +18,7 @@ export interface PanelDef {
 }
 
 export const PANELS: readonly PanelDef[] = [
-  { key: "running", label: "Running", hint: "Running and stopped projects" },
+  { key: "running", label: "Projects", hint: "Live, sleeping and stopped projects" },
   { key: "requests", label: "Requests", hint: "Requests in the last 24h" },
   { key: "errors", label: "Errors", hint: "Errors in the last 24h" },
   { key: "capacity", label: "Memory & CPU", hint: "What the servers are using" },
@@ -233,40 +234,31 @@ export interface FleetUptime {
   bad: { project: string; service: string }[];
 }
 
-export function summarizeFleetUptime(r: FleetUptimeResponse): FleetUptime {
+export function summarizeFleetUptime(
+  r: FleetUptimeResponse,
+  summary: readonly Pick<ProjectSummaryItem, "project" | "environments">[] | undefined,
+): FleetUptime {
+  const rolledOut = new Map(
+    (summary ?? []).flatMap((p) => p.environments.map((e) => [e.metadata.name, e.status?.rolloutCompletedAt] as const)),
+  );
   const all = Object.entries(r.projects).flatMap(([project, services]) => services.map((s) => ({ ...s, project })));
-  const sum = summarizeUptime(all);
-  return {
-    enabled: r.enabled,
-    up: sum.up,
-    checked: sum.checked,
-    bad: all.filter((s) => s.state === "down" || s.state === "failing").map((s) => ({ project: s.project, service: s.service })),
-  };
-}
-
-export function useFleetUptime(enabled: boolean): FleetRead<FleetUptime> {
-  const q = useQuery({
-    queryKey: ["fleet", "uptime"],
-    queryFn: getFleetUptime,
-    enabled,
-    refetchInterval: 60_000,
-    staleTime: 30_000,
-    retry: false,
+  const bad = all.filter((s) => {
+    const problem = uptimeProblem(s, rolledOut.get(s.env));
+    return problem !== undefined && problem.kind !== "unknown";
   });
-  const data = useMemo(() => (enabled && q.data ? summarizeFleetUptime(q.data) : undefined), [enabled, q.data]);
-  return { data, failed: enabled && q.isError };
+  const { up } = summarizeUptime(all.filter((s) => !s.stale));
+  return { enabled: r.enabled, up, checked: up + bad.length, bad: bad.map((s) => ({ project: s.project, service: s.service })) };
 }
 
-interface BackupHealthResp {
-  addonBackups: { covered: boolean; healthy: boolean }[];
+interface BackupHealthResp extends BackupHealthLike {
   // Absent on servers that don't report it.
-  addonBackupsComplete?: boolean;
   checkedAt?: string;
-  backup: { healthy: boolean };
 }
 
 export interface FleetBackups extends AddonBackupCoverage {
   controlPlaneHealthy: boolean;
+  volumesFailing: number;
+  keys: BackupVerdict["keys"];
   // Some addons could not be read, so the counts are a lower bound.
   partial: boolean;
   checkedAt?: string;
@@ -282,10 +274,13 @@ export function useFleetBackups(enabled: boolean): FleetBackups | undefined {
   });
   return useMemo(() => {
     if (!enabled || !q.data) return undefined;
+    const v = backupVerdict(q.data);
     return {
-      ...summarizeAddonBackups(q.data.addonBackups ?? []),
-      controlPlaneHealthy: q.data.backup?.healthy ?? false,
-      partial: q.data.addonBackupsComplete === false,
+      ...v.coverage,
+      controlPlaneHealthy: v.controlPlaneHealthy,
+      volumesFailing: v.volumesFailing,
+      keys: v.keys,
+      partial: !v.complete,
       checkedAt: q.data.checkedAt,
     };
   }, [enabled, q.data]);

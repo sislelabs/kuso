@@ -1,7 +1,9 @@
 "use client";
 
 import { useLiveServiceUrl } from "@/features/projects/liveDomain";
-import { lastDeployedAt, serviceIssues } from "@/features/projects/facts";
+import { uptimeCheckOf, useProjectUptime } from "@/features/uptime";
+import { DomainWarning } from "@/components/shared/DomainWarning";
+import { lastDeployedAt, projectIssues } from "@/features/projects/facts";
 import { useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { KusoAddon, KusoEnvironment, KusoService, KusoEnvVar } from "@/types/projects";
@@ -11,6 +13,7 @@ import {
   buildTriggerMessage,
   deriveAddonStatus,
   deriveServiceStatus,
+  failedBuildNote,
   serviceUrl,
   STATUS_TONE,
   useLatestBuilds,
@@ -97,12 +100,13 @@ export function MobileIncidentView({
   // Same latest-builds query (and key) as the canvas, so the status
   // shown here matches the desktop node for the same service.
   const latestBuilds = useLatestBuilds(project, selectedEnv);
+  const uptime = useProjectUptime(project);
   const rows = sortBySeverity(
     services.map((svc) => {
       const env = envFor(envs, svc);
       const short = serviceShortName(project, svc.metadata.name);
       const build = latestBuilds.data?.[short];
-      const status = deriveServiceStatus({ stopped: !!svc.spec.stopped, env, latestBuild: build });
+      const status = deriveServiceStatus({ stopped: !!svc.spec.stopped, env, latestBuild: build, uptime: uptimeCheckOf(uptime.data, short, env) });
       return { svc, env, short, build, status, name: serviceLabel(project, svc) };
     }),
   );
@@ -110,7 +114,7 @@ export function MobileIncidentView({
   const live = rows.filter((r) => r.status.kind === "live").length;
   const cronsQ = useProjectCrons(project);
   const crons = railCrons(project, selectedEnv, cronsQ.data ?? [], services);
-  const issues = serviceIssues(rows.map((r) => r.status));
+  const issues = projectIssues(rows.map((r) => r.status), addons.map(deriveAddonStatus));
 
   return (
     <div className="space-y-3 p-4 sm:hidden">
@@ -289,7 +293,7 @@ function ProjectAlerts({
   } else if (events.length > 0) {
     summary = (
       <span className="text-[var(--text-tertiary)]">
-        No problems · {events.length} {events.length === 1 ? "event" : "events"}
+        {events.length} {events.length === 1 ? "event" : "events"}, none urgent
       </span>
     );
   } else {
@@ -439,10 +443,10 @@ function MobileServiceCard({
   const canWrite = useCanChangeService(project, shortName);
   const canDeploy = useCanOnProject(project, Perms.Deploy);
 
-  const url = useLiveServiceUrl(project, shortName, env, serviceUrl(service, env));
+  const { url, href, warning } = useLiveServiceUrl(project, shortName, env, serviceUrl(service, env));
+  const buildNote = failedBuildNote(status, env, latest);
   const stopped = service.spec.stopped === true;
   const deployed = lastDeployedAt(env);
-  const latestFailed = ["failed", "error", "release-failed"].includes((latest?.status ?? "").toLowerCase());
 
   const redeploy = () => {
     // Build the branch this env group tracks; an empty body builds the
@@ -484,17 +488,23 @@ function MobileServiceCard({
             {deployed && <span className="text-[var(--text-tertiary)]">deployed {relativeTime(deployed)}</span>}
           </div>
           {status.detail && <p className="mt-1 text-[13px] text-[var(--text-secondary)]">{status.detail}</p>}
-          {latestFailed && status.tone !== "error" && (
-            <p className="mt-1 text-[13px] text-[var(--error)]">Latest build failed; the previous build is still serving.</p>
+          {buildNote && (
+            <button
+              type="button"
+              onClick={() => onSelectService?.(shortName, "deployments")}
+              className="mt-1 text-left text-[13px] text-[var(--error)] underline decoration-dotted underline-offset-2"
+            >
+              {buildNote.text}
+            </button>
           )}
         </div>
         {url && (
           <a
-            href={url}
+            href={href}
             target="_blank"
             rel="noreferrer"
             className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-md border border-[var(--border-subtle)] text-[var(--text-secondary)]"
-            aria-label={`Open ${url.replace(/^https?:\/\//, "")} in a new tab`}
+            aria-label={`Open ${(href ?? url).replace(/^https?:\/\//, "")} in a new tab`}
           >
             <ExternalLink className="h-4 w-4" />
           </a>
@@ -503,6 +513,7 @@ function MobileServiceCard({
       {url && (
         <p className="mt-2 truncate font-mono text-[13px] text-[var(--text-tertiary)]">{url.replace(/^https?:\/\//, "")}</p>
       )}
+      {url && warning && <DomainWarning host={url.replace(/^https?:\/\//, "")} warning={warning} className="mt-1 flex text-[13px]" />}
 
       {/* Logs is the inline action: on a phone you're reading what broke.
           Redeploy, Restart and Stop live in the overflow so a mutating

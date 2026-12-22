@@ -5,8 +5,9 @@ import { projectLastDeployedAt, noURLNote,
 import type { KusoEnvironmentSummary, KusoProject, KusoServiceSummary } from "@/types/projects";
 import type { ProjectSummaryItem, ProjectSummaryMetrics } from "@/features/projects";
 import { SERVICE_STATUS, type ServiceStatus, type StatusTone } from "@/lib/status";
-import { deriveServiceStatus } from "@/features/services/nodeStatus";
-import { nodeServiceStatus } from "@/components/service/workspace/statusMeta";
+import { deriveAddonStatus, deriveServiceStatus, type NodeStatus } from "@/features/services/nodeStatus";
+import { uptimeCheckOf, type ProjectUptime } from "@/features/uptime/api";
+import { isProblemStatus, nodeServiceStatus, nodeStatusMeta } from "@/components/service/workspace/statusMeta";
 
 // One health answer per project card. "pending" = services exist but none
 // has ever produced a running image; "empty" = no services yet.
@@ -31,6 +32,16 @@ export interface ServiceTile {
   detail?: string;
 }
 
+// An addon that needs attention; healthy ones aren't on the card.
+export interface AddonTile {
+  // CR name, what ?addon= takes.
+  id: string;
+  name: string;
+  label: string;
+  tone: StatusTone;
+  detail?: string;
+}
+
 export interface ProjectCardModel {
   name: string;
   description?: string;
@@ -46,8 +57,12 @@ export interface ProjectCardModel {
   // Per-service status in the shared vocabulary (lib/status), so the card
   // names a service exactly what the canvas node calls it.
   counts: Partial<Record<ServiceStatus, number>>;
-  // Worst tone across the services: the card's dot and rail colour.
+  // Worst tone across the services and addons: the card's dot and rail colour.
   tone: StatusTone;
+  // Production addons that are failing, stuck or degraded.
+  badAddons: AddonTile[];
+  // True when the addons couldn't be read, so an empty badAddons means nothing.
+  addonsUnknown: boolean;
   // stateDetail of the first failing/building service, for the tooltip.
   detail?: string;
   // Latest promotion (build → live) across production envs. Undefined
@@ -76,7 +91,11 @@ export interface ProjectCardModel {
 // envServiceStatus is the canvas node's status (deriveServiceStatus, the
 // one selector), bucketed into the shared vocabulary for counting.
 export function envServiceStatus(svc: KusoServiceSummary, env: KusoEnvironmentSummary | undefined): ServiceStatus {
-  return nodeServiceStatus(deriveServiceStatus({ stopped: svc.spec.stopped === true, env }));
+  return nodeServiceStatus(envNodeStatus(svc, env));
+}
+
+function envNodeStatus(svc: KusoServiceSummary, env: KusoEnvironmentSummary | undefined, uptime?: ProjectUptime | null): NodeStatus {
+  return deriveServiceStatus({ stopped: svc.spec.stopped === true, env, uptime: uptimeCheckOf(uptime, serviceShortName(svc), env) });
 }
 
 // Failing, stuck and degraded all need attention, so they land in "failing".
@@ -86,6 +105,7 @@ const STATUS_HEALTH: Record<ServiceStatus, ServiceHealth> = {
   building: "building",
   degraded: "failing",
   failing: "failing",
+  not_responding: "failing",
   stuck: "failing",
   rollout_failing: "failing",
   sleeping: "sleeping",
@@ -102,10 +122,9 @@ export function serviceHealth(svc: KusoServiceSummary, env: KusoEnvironmentSumma
 
 const TONE_RANK: Record<StatusTone, number> = { danger: 5, warning: 4, progress: 3, success: 2, info: 1, neutral: 0 };
 
-export function worstTone(statuses: ReadonlyArray<ServiceStatus>): StatusTone {
+function worstTone(tones: ReadonlyArray<StatusTone>): StatusTone {
   let best: StatusTone = "neutral";
-  for (const s of statuses) {
-    const t = SERVICE_STATUS[s]?.tone ?? "neutral";
+  for (const t of tones) {
     if (TONE_RANK[t] > TONE_RANK[best]) best = t;
   }
   return best;
@@ -114,6 +133,7 @@ export function worstTone(statuses: ReadonlyArray<ServiceStatus>): StatusTone {
 // Order the non-live parts are listed in, most urgent first.
 const SUMMARY_ORDER: ReadonlyArray<ServiceStatus> = [
   "failing",
+  "not_responding",
   "stuck",
   "rollout_failing",
   "degraded",
@@ -213,7 +233,7 @@ export function repoWebURL(raw?: string): string | null {
   return `https://${s}`;
 }
 
-export function buildCardModel(project: KusoProject, summary: (Omit<ProjectSummaryItem, "metrics"> & Partial<ProjectSummaryItem>) | undefined): ProjectCardModel {
+export function buildCardModel(project: KusoProject, summary: (Omit<ProjectSummaryItem, "metrics"> & Partial<ProjectSummaryItem>) | undefined, uptime?: ProjectUptime | null): ProjectCardModel {
   const name = project.metadata.name;
   const allServices = summary?.services ?? [];
   // Env-group clones (staging etc.) are separate KusoService CRs; the
@@ -223,16 +243,26 @@ export function buildCardModel(project: KusoProject, summary: (Omit<ProjectSumma
 
   const perService = services.map((s) => {
     const env = prodEnvFor(s, envs);
-    return { svc: s, env, st: envServiceStatus(s, env), health: serviceHealth(s, env) };
+    const node = envNodeStatus(s, env, uptime);
+    const st = nodeServiceStatus(node);
+    return { svc: s, env, node, st, health: STATUS_HEALTH[st] ?? "pending" };
   });
   const health = perService.map((p) => p.health);
   const counts: Partial<Record<ServiceStatus, number>> = {};
   for (const p of perService) counts[p.st] = (counts[p.st] ?? 0) + 1;
-  const status = summary ? rollupStatus(health) : "pending";
+  const badAddons = (summary?.addons ?? []).filter((a) => isProductionResource(a.metadata.labels)).flatMap((a): AddonTile[] => {
+    const s = deriveAddonStatus(a);
+    if (!isProblemStatus(s)) return [];
+    const id = a.metadata.name;
+    return [{ id, name: id.startsWith(`${name}-`) ? id.slice(name.length + 1) : id, ...nodeStatusMeta(s), detail: s.detail }];
+  });
+  const rolled = summary ? rollupStatus(health) : "pending";
+  // A project someone stopped stays "stopped" (it can still be started); its
+  // bad addon shows in the tone and the attention list.
+  const status = badAddons.length > 0 && rolled !== "stopped" ? "failing" : rolled;
   const countOf = (h: ServiceHealth) => health.filter((x) => x === h).length;
   const stoppedCount = countOf("stopped");
   const attention = perService.find((p) => p.health === "failing") ?? perService.find((p) => p.health === "building");
-  const detailText = attention?.env?.status?.stateDetail;
 
   // Same definitions as the canvas and the service overlay (facts.ts).
   const lastDeployAt = projectLastDeployedAt(envs);
@@ -258,8 +288,10 @@ export function buildCardModel(project: KusoProject, summary: (Omit<ProjectSumma
     readyOf: services.length - stoppedCount,
     failingCount: countOf("failing"),
     counts,
-    tone: summary ? worstTone(perService.map((p) => p.st)) : "neutral",
-    detail: typeof detailText === "string" && detailText ? detailText : undefined,
+    tone: summary ? worstTone([...perService.map((p) => SERVICE_STATUS[p.st]?.tone ?? "neutral"), ...badAddons.map((a) => a.tone)]) : "neutral",
+    badAddons,
+    addonsUnknown: summary !== undefined && !summary.addons,
+    detail: attention?.node.detail,
     lastDeployAt,
     domain,
     domainHref,
@@ -271,8 +303,7 @@ export function buildCardModel(project: KusoProject, summary: (Omit<ProjectSumma
     serviceNames: services.map(serviceShortName),
     // Name order: the summary's order shifts between polls.
     services: [...perService].sort((a, b) => serviceShortName(a.svc).localeCompare(serviceShortName(b.svc))).map((p) => {
-      const d = p.st === "live" ? undefined : p.env?.status?.stateDetail;
-      return { name: serviceShortName(p.svc), status: p.st, detail: typeof d === "string" && d ? d : undefined };
+      return { name: serviceShortName(p.svc), status: p.st, detail: p.st === "live" ? undefined : p.node.detail };
     }),
     metrics: summary?.metrics,
     allServiceCount: allServices.length,
@@ -309,8 +340,8 @@ export function formatBytes(b: number): string {
   return `${Math.round(b / MiB)} MiB`;
 }
 
-const FOLDED_ORDER: ReadonlyArray<ProjectStatus> = ["failing", "building", "live", "maintenance", "sleeping", "stopped", "empty"];
-const FOLDED_WORD: Partial<Record<ProjectStatus, string>> = { empty: "empty", maintenance: "in maintenance" };
+const FOLDED_ORDER: ReadonlyArray<ProjectStatus> = ["failing", "building", "live", "maintenance", "sleeping", "stopped", "pending", "empty"];
+const FOLDED_WORD: Partial<Record<ProjectStatus, string>> = { empty: "empty", maintenance: "in maintenance", pending: "not live" };
 
 // collapsedSummary is what a folded group still tells you: how many of
 // each state it hides, problems first ("1 failing · 4 live").

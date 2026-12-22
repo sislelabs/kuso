@@ -21,6 +21,7 @@ export function nodeStatusMeta(s: NodeStatus): StatusMeta {
 
 const KIND_TO_STATUS: Partial<Record<NodeStatusKind, ServiceStatus>> = {
   live: "live",
+  not_responding: "not_responding",
   degraded: "degraded",
   building: "building",
   deploying: "deploying",

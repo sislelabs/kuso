@@ -5,10 +5,14 @@ import { deriveServiceStatus } from "@/features/services";
 import type { ProjectSummaryItem } from "@/features/projects";
 import { tallyServices } from "@/lib/status";
 import type { KusoEnvironment, KusoProject, KusoService } from "@/types/projects";
+import { buildAppRollup, verdict } from "@/components/health/appRollup";
+import { projectHealthLine } from "@/features/projects/facts";
+import { uptimeCheckOf } from "@/features/uptime";
+import { attentionItems, wallTitle } from "./fleetModel";
 import { buildCardModel, projectStatusSummary } from "./projectCardModel";
 
 const project = { metadata: { name: "shop" }, spec: {} } as unknown as KusoProject;
-const service = { metadata: { name: "shop-web" }, spec: { runtime: "image" } } as unknown as KusoService;
+const service = { metadata: { name: "shop-web", labels: { "kuso.sislelabs.com/service": "web" } }, spec: { project: "shop", runtime: "image" } } as unknown as KusoService;
 const env = (status: Record<string, unknown>, spec: Record<string, unknown> = {}) =>
   ({
     metadata: { name: "shop-web-production", labels: { "kuso.sislelabs.com/env": "production" } },
@@ -40,5 +44,24 @@ describe("a service reads the same everywhere", () => {
     expect(stopped).toBe(0);
     expect(card.stoppedCount).toBe(0);
     expect(card.status).not.toBe("stopped");
+  });
+
+  it("isn't live anywhere while its uptime check is down", () => {
+    const e = env({ state: "running" });
+    const item = { project, services: [service], environments: [e], addons: [] } as unknown as ProjectSummaryItem;
+    const uptime = { enabled: true, services: [{ service: "web", env: e.metadata.name, state: "down", statusCode: 502, url: "" }] };
+    const check = uptimeCheckOf(uptime, "web", e);
+    const status = deriveServiceStatus({ env: e, uptime: check });
+    expect(status).toMatchObject({ label: "Not responding", tone: "error", detail: "Its uptime check fails (HTTP 502)" });
+    expect(buildPaletteIndex([item], { enabled: true, projects: { shop: uptime.services } }).services[0].statusLabel).toBe("Not responding");
+    expect(railResources("shop", "production", [service], [e], [], undefined, uptime).services[0].status.label).toBe("Not responding");
+    const card = buildCardModel(project, item, uptime);
+    expect(card).toMatchObject({ status: "failing", liveCount: 0 });
+    expect(wallTitle({ attention: attentionItems([card]), running: 1, checks: "known" })).toBe("1 service isn't healthy");
+    expect(tallyServices([service], [e], uptime)).toMatchObject({ running: 0, attention: 1 });
+    expect(projectHealthLine([{ short: "web", status }], uptime.services).issues).toBe("1 failing");
+    const health = buildAppRollup([item], [{ project: "shop", addons: null, uptime, errors: null }]);
+    expect(health.services.problems).toMatchObject([{ service: "web", status: { label: "Not responding" } }]);
+    expect(verdict(health)).toEqual({ tone: "danger", headline: "1 service needs attention" });
   });
 });

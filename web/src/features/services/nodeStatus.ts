@@ -3,8 +3,9 @@
 // visual signal on a node (dot, border, label) is driven from the
 // NodeStatus returned here, so they can't disagree with each other.
 
-import type { KusoAddon, KusoEnvironmentSummary } from "@/types/projects";
+import type { KusoAddonSummary, KusoEnvironmentSummary } from "@/types/projects";
 import type { BuildSummary, CronStatus } from "./api";
+import { uptimeProblem, type UptimeServiceStatus } from "@/features/uptime/api";
 import {
   addonStatusFromServer,
   imageTag,
@@ -20,6 +21,7 @@ import { promotedIfLive } from "@/features/projects/facts";
 
 export type NodeStatusKind =
   | "live"
+  | "not_responding"
   | "degraded"
   | "building"
   | "deploying"
@@ -101,6 +103,8 @@ export interface ServiceStatusInput {
   // unread list says nothing about whether the service is deployed.
   envUnread?: "pending" | "error";
   latestBuild?: BuildSummary;
+  // The check that pings this env (uptimeCheckOf).
+  uptime?: UptimeServiceStatus;
 }
 
 // deriveServiceStatus folds spec.stopped, the latest build for the env
@@ -111,7 +115,20 @@ export interface ServiceStatusInput {
 //   3. the server's unified rollup (env.status.state), which already
 //      folds pod health in.
 //   4. client heuristics for older servers that don't send state.
-export function deriveServiceStatus({ stopped, env, envUnread, latestBuild }: ServiceStatusInput): NodeStatus {
+// Pods that are ready but don't answer the uptime check aren't "Live", and a
+// build in progress doesn't change what visitors get meanwhile.
+export function deriveServiceStatus(input: ServiceStatusInput): NodeStatus {
+  const status = deriveFromPods(input);
+  if (status.kind !== "live" && status.kind !== "building") return status;
+  const problem = uptimeProblem(input.uptime, input.env?.status?.rolloutCompletedAt);
+  if (problem?.kind === "down") return S("not_responding", "Not responding", "error", problem.detail);
+  if (!problem || status.kind !== "live") return status;
+  return problem.kind === "confirming"
+    ? S("degraded", "Degraded", "warning", problem.detail)
+    : S("unknown", "Unknown", "muted", problem.detail);
+}
+
+function deriveFromPods({ stopped, env, envUnread, latestBuild }: ServiceStatusInput): NodeStatus {
   if (stopped) return S("stopped", "Stopped", "muted");
 
   const build = (latestBuild?.status ?? "").toLowerCase();
@@ -176,6 +193,33 @@ export function deriveServiceStatus({ stopped, env, envUnread, latestBuild }: Se
   return S("unknown", "Unknown", "muted", detail);
 }
 
+// failedBuildNote is the line next to a service whose newest build failed
+// while something older still runs: without it "Live" reads as "my push
+// shipped". Builds of another branch (previews, dependency bumps) aren't this
+// env's. undefined when the status already names the failure, or when nothing
+// was ever deployed.
+export function failedBuildNote(
+  status: NodeStatus,
+  env: KusoEnvironmentSummary | undefined,
+  latestBuild: BuildSummary | undefined,
+): { text: string; buildId: string } | undefined {
+  if (!latestBuild || !["failed", "error", "release-failed"].includes(latestBuild.status.toLowerCase())) return undefined;
+  if (env?.spec.branch && latestBuild.branch && env.spec.branch !== latestBuild.branch) return undefined;
+  if (env?.status?.state === "release_failed") return undefined;
+  switch (status.kind) {
+    case "live":
+    case "degraded":
+    case "rollout_failing":
+      return { text: "Latest build failed; the previous version is still serving", buildId: latestBuild.id };
+    case "not_responding":
+    case "sleeping":
+    case "maintenance":
+      return { text: "Latest build failed", buildId: latestBuild.id };
+    default:
+      return undefined;
+  }
+}
+
 const capitalize = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 // "v1.11.0 still serving" / "old version still serving".
@@ -226,7 +270,7 @@ export function podServingSplit(pods: readonly PodSplitInput[], desired?: number
 // pod readiness, status.state) via the shared addonStatusFromServer, so
 // the canvas, Health page and addon overview agree. Older servers fall
 // back to the helm conditions alone.
-export function deriveAddonStatus(addon: KusoAddon): NodeStatus {
+export function deriveAddonStatus(addon: KusoAddonSummary): NodeStatus {
   const { status, detail } = addonStatusFromServer(addon);
   switch (status) {
     case "live":

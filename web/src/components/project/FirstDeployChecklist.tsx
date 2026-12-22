@@ -117,7 +117,7 @@ export function FirstDeployChecklist({
           {progress.steps.map((step, i) => (
             <li key={step.id} className="flex items-center gap-1">
               {i > 0 && <span aria-hidden className="mx-1 hidden h-px w-4 bg-[var(--border-default)] sm:inline-block" />}
-              <StepChip step={step} url={step.id === "live" ? (liveUrl ?? progress.url) : undefined} />
+              <StepChip step={step} url={step.id === "live" ? (liveUrl.href ?? progress.url) : undefined} />
             </li>
           ))}
         </ol>

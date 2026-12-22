@@ -1,57 +1,103 @@
 "use client";
 
 import { useQuery } from "@tanstack/react-query";
-import { api } from "@/lib/api-client";
+import { api, ApiError } from "@/lib/api-client";
+import { servicePageHref } from "@/components/service/workspace/hrefs";
 import { ENV_GROUP_LABEL } from "@/lib/env-group";
 import { hostScheme } from "@/lib/host-scheme";
 import type { KusoEnvironmentSummary } from "@/types/projects";
 import { customPublicHost } from "@/features/services/domainRules";
 import type { ProjectDomain } from "./facts";
 
-// The slice of GET .../envs/{env}/domains/status the card needs.
+// The slice of a domain status answer the pages need.
 interface DomainCheck {
   host: string;
   dns: { status: string };
   tls: { status: string; cause?: string };
 }
 
-// customDomainServing: false only when the status says the domain can't
-// answer yet (DNS not pointed here, cert still issuing or failed). An
-// unknown answer keeps the custom domain.
-export function customDomainServing(d: DomainCheck | undefined): boolean {
-  if (!d) return true;
-  if (d.dns.status === "mismatch" || d.dns.status === "unresolved") return false;
-  return !["issuing", "failed", "missing"].includes(d.tls.status);
+export interface DomainProblem {
+  // A phrase for next to the host: "DNS points elsewhere".
+  text: string;
+  // Something is wrong, or the domain is still being set up.
+  tone: "warning" | "info";
 }
 
-// useCustomHostServing asks the domain status endpoint whether a custom
-// host answers yet. undefined = not asked / no answer yet (keep the
-// custom host), false also when the check failed. One cached request per
-// service env, shared by the project card, the canvas node and the list view.
-function useCustomHostServing(
+// customDomainProblem is why a custom domain can't answer: DNS not pointed
+// here, or no valid certificate. An unknown answer is no problem.
+export function customDomainProblem(d: DomainCheck | undefined): DomainProblem | undefined {
+  if (!d) return undefined;
+  if (d.dns.status === "mismatch") return { text: "DNS points elsewhere", tone: "warning" };
+  if (d.dns.status === "unresolved") return { text: "No DNS record found", tone: "warning" };
+  switch (d.tls.status) {
+    case "failed":
+      return { text: d.tls.cause === "expired" ? "Certificate expired" : "Certificate failed", tone: "warning" };
+    case "issuing":
+    case "missing":
+      if (d.tls.cause === "cert_manager_missing") return { text: "No certificate, HTTP only", tone: "info" };
+      return { text: "Waiting for a certificate", tone: "info" };
+    default:
+      return undefined;
+  }
+}
+
+export interface FleetDomains {
+  projects: Record<string, { service: string; env: string; domains: DomainCheck[] }[]>;
+}
+
+const FLEET_DOMAINS_KEY = ["fleet", "domains"] as const;
+
+// useFleetDomains reads the custom domains of every production service the
+// caller can see, once for the whole page.
+export function useFleetDomains(enabled = true) {
+  return useQuery({
+    queryKey: FLEET_DOMAINS_KEY,
+    queryFn: () => api<FleetDomains>("/api/domains/status"),
+    enabled,
+    staleTime: 60_000,
+    refetchInterval: 2 * 60_000,
+    refetchOnWindowFocus: false,
+    retry: false,
+    meta: { skipGlobalErrorToast: true },
+  });
+}
+
+// useDomainProblem looks one custom host up in the fleet read. Other envs, and
+// servers without the fleet endpoint, are asked per environment. A failed or
+// pending read says nothing against the domain.
+function useDomainProblem(
   project: string,
   service: string | undefined,
   envSegment: string,
   host: string | undefined,
-): boolean | undefined {
-  const status = useQuery({
+): DomainProblem | undefined {
+  const asked = !!service && !!host;
+  const inFleet = envSegment === "production";
+  const fleet = useFleetDomains(asked && inFleet);
+  const unsupported = fleet.error instanceof ApiError && fleet.error.status === 404;
+  const single = useQuery({
     queryKey: ["projects", project, "domain-status", service, envSegment],
     queryFn: () =>
       api<{ domains?: DomainCheck[] }>(
         `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service ?? "")}/envs/${encodeURIComponent(envSegment)}/domains/status`,
       ),
-    enabled: !!service && !!host,
+    enabled: asked && (!inFleet || unsupported),
     staleTime: 5 * 60_000,
     refetchOnWindowFocus: false,
     retry: false,
+    meta: { skipGlobalErrorToast: true },
   });
   if (!host) return undefined;
-  // A failed check can't vouch for the custom host; the auto host is
-  // kuso's own and always answers.
-  if (status.isError && !status.data) return false;
-  if (!status.data) return undefined;
-  const d = status.data.domains?.find((x) => x.host.toLowerCase() === host.toLowerCase());
-  return customDomainServing(d);
+  const domains =
+    inFleet && !unsupported
+      ? fleet.data?.projects[project]?.find((e) => e.service === service)?.domains
+      : single.data?.domains;
+  return customDomainProblem(domains?.find((x) => x.host.toLowerCase() === host.toLowerCase()));
+}
+
+// domainSettingsHref opens the service's domain settings.
+function domainSettingsHref(project: string, service: string, envSegment: string): string {
+  return `${servicePageHref(project, service, { env: envSegment, tab: "settings" })}#domains`;
 }
 
 // useNoCertIssuer: the cluster has nothing to issue certificates with, so
@@ -76,17 +122,29 @@ export function schemeFor(url: string | undefined, noIssuer: boolean): string | 
   return noIssuer ? url?.replace(/^https:/, "http:") : url;
 }
 
-// useLiveProjectDomain swaps a project's custom headline domain for its
-// kuso auto host while the custom one isn't serving.
-export function useLiveProjectDomain(project: string, primary: ProjectDomain | undefined): ProjectDomain | undefined {
+// A problem with the custom domain on show, and where to fix it.
+export interface DomainWarning extends DomainProblem {
+  settingsHref: string;
+}
+
+// useLiveProjectDomain keeps a project's custom domain on show while it can't
+// answer, says why, and links to the kuso host that does.
+export function useLiveProjectDomain(
+  project: string,
+  primary: ProjectDomain | undefined,
+): (Pick<ProjectDomain, "host" | "href"> & { warning?: DomainWarning }) | undefined {
   const custom = primary?.custom;
-  const serving = useCustomHostServing(project, custom?.service, "production", custom?.fallback ? primary?.host : undefined);
-  if (!primary || !custom?.fallback || serving !== false) return primary;
-  return custom.fallback;
+  const problem = useDomainProblem(project, custom?.service, "production", custom ? primary?.host : undefined);
+  if (!primary || !custom || !problem) return primary;
+  return {
+    host: primary.host,
+    href: custom.fallback?.href ?? primary.href,
+    warning: { ...problem, settingsHref: domainSettingsHref(project, custom.service, "production") },
+  };
 }
 
 // liveUrlFallback: when url is the env's custom domain, that host and
-// the env's kuso auto-host URL to show while it isn't serving. Plain
+// the env's kuso auto-host URL to open while it isn't serving. Plain
 // data, so non-hook callers (the palette index) can carry it around.
 export interface LiveUrlFallback {
   customHost: string;
@@ -110,27 +168,33 @@ export function liveUrlFallback(env: KusoEnvironmentSummary | undefined, url: st
   };
 }
 
-// useLiveUrl applies a precomputed fallback: the custom URL while it
-// serves (or while the check is pending), else the auto host.
+export interface LiveUrl {
+  // The address to show.
+  url: string | undefined;
+  // Where its link goes: the kuso host while the custom domain can't answer.
+  href: string | undefined;
+  warning?: DomainWarning;
+}
+
+// useLiveUrl applies a precomputed fallback to a URL.
 export function useLiveUrl(
   project: string,
   serviceShort: string,
   url: string | undefined,
   fallback: LiveUrlFallback | undefined,
-): string | undefined {
-  const serving = useCustomHostServing(project, serviceShort, fallback?.envSegment ?? "production", fallback?.customHost);
-  if (!fallback || serving !== false) return url;
-  return fallback.fallbackUrl;
+): LiveUrl {
+  const envSegment = fallback?.envSegment ?? "production";
+  const problem = useDomainProblem(project, serviceShort, envSegment, fallback?.customHost);
+  if (!fallback || !problem) return { url, href: url };
+  return { url, href: fallback.fallbackUrl, warning: { ...problem, settingsHref: domainSettingsHref(project, serviceShort, envSegment) } };
 }
 
-// useLiveServiceUrl is the same rule for one service: when its URL is the
-// env's custom domain and that domain isn't serving yet, show the env's
-// kuso auto host instead, exactly as the project card does.
+// useLiveServiceUrl is the same rule for one service's own URL.
 export function useLiveServiceUrl(
   project: string,
   serviceShort: string,
   env: KusoEnvironmentSummary | undefined,
   url: string | undefined,
-): string | undefined {
+): LiveUrl {
   return useLiveUrl(project, serviceShort, url, liveUrlFallback(env, url));
 }

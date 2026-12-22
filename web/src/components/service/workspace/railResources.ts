@@ -1,4 +1,5 @@
 import { deriveAddonStatus, deriveCronStatus, deriveServiceStatus, type BuildSummary, type CronStatus, type NodeStatus } from "@/features/services";
+import { uptimeCheckOf, type ProjectUptime } from "@/features/uptime/api";
 import { cronsForEnv } from "@/features/projects/facts";
 import { describeCron } from "@/lib/format-time";
 import { serviceShortName } from "@/lib/utils";
@@ -34,6 +35,7 @@ export function railResources(
   // Latest build per service short name (useLatestBuilds), so a rail dot
   // says Building when the canvas card does.
   latestBuilds?: Record<string, BuildSummary>,
+  uptime?: ProjectUptime,
 ): { services: RailService[]; addons: RailAddon[] } {
   const suffixes = [`-${env}`];
   if (env.startsWith("preview-")) suffixes.push(`-${env.slice("preview-".length)}`);
@@ -70,7 +72,7 @@ export function railResources(
         name,
         display: serviceLabel(project, s),
         runtime: s.spec.runtime,
-        status: deriveServiceStatus({ stopped: !!s.spec.stopped, env: e, latestBuild: latestBuilds?.[name] }),
+        status: deriveServiceStatus({ stopped: !!s.spec.stopped, env: e, latestBuild: latestBuilds?.[name], uptime: uptimeCheckOf(uptime, name, e) }),
       };
     })
     .sort((a, b) => a.display.localeCompare(b.display));
