@@ -12,8 +12,11 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"kuso/server/internal/failures"
+	cmdredact "kuso/server/internal/redact"
 )
 
 // Scope renders "<project>/<service> → <env>", dropping empty parts.
@@ -266,11 +269,19 @@ func runByField(triggeredByUser string) EventField {
 }
 
 func runCommand(command []string) string {
-	cmd := strings.Join(command, " ")
+	cmd := strings.Join(cmdredact.Argv(command), " ")
 	if len(cmd) > 200 {
 		cmd = strings.ToValidUTF8(cmd[:200], "") + "…"
 	}
 	return "`" + cmd + "`"
+}
+
+// runExtra lets a good run close the failed one of the same command.
+func runExtra(command []string) map[string]string {
+	if len(command) == 0 {
+		return nil
+	}
+	return map[string]string{"command": strings.Trim(runCommand(command), "`")}
 }
 
 func runFields(runName, triggeredByUser string, durationMs int64) []EventField {
@@ -387,30 +398,39 @@ func RunSucceeded(project, service, runName string, command []string, triggeredB
 		Severity:    "info",
 		Fields:      runFields(runName, triggeredByUser, durationMs),
 		DurationMs:  durationMs,
+		Extra:       runExtra(command),
 	}
 }
 
-// RunFailed: the run's Job failed. message is the Job's failure
-// condition (typically the kubelet reason + exit code).
-func RunFailed(project, service, runName string, command []string, triggeredByUser, message string, durationMs int64) Event {
-	desc := runCommand(command)
-	if message != "" {
-		desc += "\n" + message
+// RunFailed: the run's Job failed. message says why (exit code, out of
+// memory, couldn't start) and leads the card: it is what a ping shows.
+// Like a build or crash, only production is error severity.
+func RunFailed(project, service, env, runName string, command []string, triggeredByUser, message string, durationMs int64) Event {
+	// A command that couldn't start is quoted in the message.
+	message = cmdredact.Command(message)
+	why := message
+	if isKubeJobMessage(why) {
+		why = kubeJobSentence(Event{Type: EventRunFailed}, why)
+	}
+	if r, n := utf8.DecodeRuneInString(why); n > 0 {
+		why = string(unicode.ToUpper(r)) + why[n:]
 	}
 	return Event{
 		Type:        EventRunFailed,
-		Title:       "✗ Run failed · " + Scope(project, service, ""),
-		Description: desc,
+		Title:       "✗ Run failed · " + Scope(project, service, env),
+		Description: strings.TrimPrefix(why+"\n"+runCommand(command), "\n"),
 		Body:        message,
 		Project:     project,
 		Service:     service,
+		Env:         env,
 		URL:         runEventURL(project, service),
-		Severity:    "error",
+		Severity:    EnvSeverity(env, "error"),
 		Fields:      runFields(runName, triggeredByUser, durationMs),
 		DurationMs:  durationMs,
+		Extra:       runExtra(command),
 		Links: []EventLink{
 			{Label: "Runs", URL: runEventURL(project, service)},
-			{Label: "Logs", URL: ServiceLink(project, service, "logs", "")},
+			{Label: "Logs", URL: ServiceLink(project, service, "logs", env)},
 		},
 	}
 }

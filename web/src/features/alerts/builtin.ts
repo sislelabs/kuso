@@ -1,4 +1,4 @@
-import type { NotificationEventType } from "@/features/notifications";
+import { receivesEvent, type NotificationEventType } from "@/features/notifications";
 import type { LatestDelivery, NotificationChannel } from "./api";
 
 // Built-in alerts are the events kuso emits on its own (build failed, pod
@@ -24,13 +24,17 @@ export interface Routing {
 // routingFor mirrors the dispatcher's channelAdmits: an empty event list
 // means every event; a project filter admits only its projects, and an
 // event with no project (project undefined) reaches every channel.
-export function routingFor(type: string, channels: NotificationChannel[], project?: string): Routing {
+export function routingFor(
+  type: string,
+  channels: NotificationChannel[],
+  project?: string,
+  catalogue: NotificationEventType[] = [],
+): Routing {
   const routes: AlertRoute[] = [];
   let paused = 0;
   for (const c of channels) {
-    const events = c.events ?? [];
     const projects = c.pipelines ?? [];
-    if (events.length > 0 && !events.includes(type)) continue;
+    if (!receivesEvent(c, type, catalogue)) continue;
     if (project && projects.length > 0 && !projects.includes(project)) continue;
     if (!c.enabled) {
       paused++;
@@ -70,7 +74,7 @@ export function builtinAlertRows(
       type: e.type,
       label: e.label,
       group: e.group,
-      routing: routingFor(e.type, channels),
+      routing: routingFor(e.type, channels, undefined, catalogue),
       deliveries: deliveries.filter((d) => d.eventType === e.type && !d.ruleId),
     }));
 }

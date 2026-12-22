@@ -23,10 +23,8 @@ import (
 	"time"
 )
 
-// OutboxRow is one outstanding delivery attempt. Workers SELECT one
-// row at a time using FOR UPDATE SKIP LOCKED so multiple workers
-// (in-process AND across replicas) drain in parallel without
-// stepping on each other.
+// OutboxRow is one outstanding delivery attempt. Workers, in-process and
+// across replicas, claim one row at a time (ClaimOutboxRow).
 type OutboxRow struct {
 	ID             int64
 	NotificationID string // FK to Notification.id (kuso uses cuid-shaped strings, not int)
@@ -46,7 +44,7 @@ type OutboxRow struct {
 const MaxOutboxAttempts = 10
 
 // OutboxClaimLease is how far into the future ClaimOutboxRow pushes a
-// claimed row's nextAttemptAt while delivery is in flight. This is the
+// claimed row's nextAttemptAt (and its channel's hold) while delivery is in flight. This is the
 // lock that replaces holding the DB transaction open across the HTTP/
 // SMTP call: the claim commits immediately (releasing the connection),
 // but the pushed-out nextAttemptAt stops any other worker re-claiming
@@ -80,74 +78,96 @@ func (d *DB) EnqueueOutbox(ctx context.Context, notificationID string, eventType
 	return id, nil
 }
 
-// ClaimOutboxRow grabs the next due row exclusively and returns it
-// with NO transaction held. Pattern: SELECT … FOR UPDATE SKIP LOCKED
-// LIMIT 1 inside a SHORT transaction that immediately pushes the row's
-// nextAttemptAt OutboxClaimLease into the future, then COMMITS. The
-// committed lease — not a held row lock — is what stops other workers
-// re-claiming the row while its delivery is in flight.
+// ClaimOutboxRow leases the next due row and returns it with no transaction
+// held, so a slow webhook pins no DB connection. The caller delivers and then
+// records the outcome with one of the methods below; if it dies first, the
+// lease runs out and the row is claimed again.
 //
-// This is the fix for the connection-pool-exhaustion hazard: the DB
-// connection is released the instant the claim commits, so the caller
-// performs the (potentially slow / hung) HTTP/SMTP delivery OUTSIDE any
-// transaction, then records the outcome in a SECOND short transaction
-// via MarkOutboxDelivered / MarkOutboxAttempt. A slow webhook no longer
-// pins a DB connection + row lock for its whole timeout.
+// Rows leave in the order they were written, as far as a reader can tell:
+//   - One channel gets one message at a time. While one is being sent, or the
+//     channel asked for a pause (HoldOutboxChannel), "holdUntil" on that row
+//     keeps the channel's other rows back on every replica.
+//   - A row that failed keeps the later ones about the same project and
+//     service back until it is delivered or given up, so "Back up" can't
+//     overtake "Down".
 //
-// At-least-once is preserved: if the worker crashes after claiming but
-// before marking, the lease expires (OutboxClaimLease later) and another
-// worker re-claims. On the success/normal-failure path the caller stamps
-// the real deliveredAt or backoff nextAttemptAt, superseding the lease.
-//
-// Returns ErrNoOutboxRow when the queue is empty / nothing due yet
-// (the worker should sleep instead of treating this as an error).
+// Returns ErrNoOutboxRow when nothing is due.
 func (d *DB) ClaimOutboxRow(ctx context.Context) (*OutboxRow, error) {
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return nil, fmt.Errorf("claim outbox: begin: %w", err)
 	}
-	row := tx.QueryRowContext(ctx, `
-		SELECT "id", "notificationId", "eventType", "payload",
-		       "attempts", COALESCE("lastError", ''),
-		       "nextAttemptAt", "deliveredAt", "createdAt"
-		FROM "NotificationOutbox"
-		WHERE "deliveredAt" IS NULL
-		  AND "nextAttemptAt" <= CURRENT_TIMESTAMP
-		  AND "attempts" < $1
-		ORDER BY "nextAttemptAt" ASC
-		LIMIT 1
-		FOR UPDATE SKIP LOCKED
-	`, MaxOutboxAttempts)
+	defer func() { _ = tx.Rollback() }()
+	// Two claims at once would not see each other's hold.
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('notification-outbox-claim'))`); err != nil {
+		return nil, fmt.Errorf("claim outbox: lock: %w", err)
+	}
 	var r OutboxRow
 	var deliveredAt sql.NullTime
-	if err := row.Scan(&r.ID, &r.NotificationID, &r.EventType, &r.Payload,
-		&r.Attempts, &r.LastError, &r.NextAttemptAt, &deliveredAt, &r.CreatedAt); err != nil {
-		_ = tx.Rollback()
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNoOutboxRow
-		}
-		return nil, fmt.Errorf("claim outbox: scan: %w", err)
+	err = tx.QueryRowContext(ctx, `
+		WITH live AS (
+			SELECT * FROM "NotificationOutbox" WHERE "deliveredAt" IS NULL AND "attempts" < $1
+		), head AS (
+			SELECT DISTINCT ON ("notificationId", "payload"->>'project', "payload"->>'service') "id", "notificationId", "nextAttemptAt"
+			FROM live ORDER BY "notificationId", "payload"->>'project', "payload"->>'service', "id"
+		)
+		UPDATE "NotificationOutbox"
+		SET "nextAttemptAt" = CURRENT_TIMESTAMP + make_interval(secs => $2),
+		    "holdUntil" = CURRENT_TIMESTAMP + make_interval(secs => $2)
+		WHERE "id" = (
+			SELECT "id" FROM head
+			WHERE "nextAttemptAt" <= CURRENT_TIMESTAMP
+			  AND "notificationId" NOT IN (SELECT "notificationId" FROM live WHERE "holdUntil" > CURRENT_TIMESTAMP)
+			ORDER BY "id" LIMIT 1
+		) AND "deliveredAt" IS NULL AND "nextAttemptAt" <= CURRENT_TIMESTAMP
+		RETURNING "id", "notificationId", "eventType", "payload",
+		          "attempts", COALESCE("lastError", ''),
+		          "nextAttemptAt", "deliveredAt", "createdAt"
+	`, MaxOutboxAttempts, OutboxClaimLease.Seconds()).Scan(&r.ID, &r.NotificationID, &r.EventType, &r.Payload,
+		&r.Attempts, &r.LastError, &r.NextAttemptAt, &deliveredAt, &r.CreatedAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNoOutboxRow
+	}
+	if err != nil {
+		return nil, fmt.Errorf("claim outbox: %w", err)
 	}
 	if deliveredAt.Valid {
 		t := deliveredAt.Time
 		r.DeliveredAt = &t
 	}
-	// Lease the row: push nextAttemptAt out so no other worker re-claims
-	// it while we deliver. Committed immediately — the row lock (and the
-	// connection) is released here, not after delivery.
-	lease := time.Now().Add(OutboxClaimLease)
-	if _, err := tx.ExecContext(ctx, `
-		UPDATE "NotificationOutbox"
-		SET "nextAttemptAt" = $1
-		WHERE "id" = $2
-	`, lease.UTC().Format("2006-01-02 15:04:05.999999"), r.ID); err != nil {
-		_ = tx.Rollback()
-		return nil, fmt.Errorf("claim outbox: lease: %w", err)
-	}
 	if err := tx.Commit(); err != nil {
 		return nil, fmt.Errorf("claim outbox: commit lease: %w", err)
 	}
 	return &r, nil
+}
+
+// HoldOutboxChannel puts a claimed row back until `until` and sends nothing
+// else to its channel before then: the receiver asked for a pause, which
+// says nothing about the message, so it costs no attempt.
+func (d *DB) HoldOutboxChannel(ctx context.Context, id int64, reason string, until time.Time) error {
+	if _, err := d.ExecContext(ctx, `
+		UPDATE "NotificationOutbox"
+		SET "lastError" = $1, "nextAttemptAt" = $2, "holdUntil" = $2
+		WHERE "id" = $3
+	`, reason, until.UTC().Format("2006-01-02 15:04:05.999999"), id); err != nil {
+		return fmt.Errorf("hold outbox channel: %w", err)
+	}
+	return nil
+}
+
+// ExpireOutboxRows gives up on a channel's undelivered rows written before
+// `before` and returns how many there were.
+func (d *DB) ExpireOutboxRows(ctx context.Context, notificationID, reason string, before time.Time) (int64, error) {
+	res, err := d.ExecContext(ctx, `
+		UPDATE "NotificationOutbox"
+		SET "attempts" = $1, "lastError" = $2
+		WHERE "notificationId" = $3 AND "deliveredAt" IS NULL AND "attempts" < $1 AND "createdAt" < $4
+	`, MaxOutboxAttempts, reason, notificationID, before.UTC())
+	if err != nil {
+		return 0, fmt.Errorf("expire outbox rows: %w", err)
+	}
+	n, _ := res.RowsAffected()
+	return n, nil
 }
 
 // MarkOutboxDelivered stamps deliveredAt=now() on a claimed+delivered
@@ -176,7 +196,8 @@ func (d *DB) MarkOutboxAttempt(ctx context.Context, id int64, errMsg string, nex
 		UPDATE "NotificationOutbox"
 		SET "attempts" = "attempts" + 1,
 		    "lastError" = $1,
-		    "nextAttemptAt" = $2
+		    "nextAttemptAt" = $2,
+		    "holdUntil" = NULL
 		WHERE "id" = $3
 	`, errMsg, nextAttemptAt.UTC().Format("2006-01-02 15:04:05.999999"), id); err != nil {
 		return fmt.Errorf("mark attempt: %w", err)

@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"maps"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
 )
@@ -112,3 +114,32 @@ func TestExpandPlatformVolumesBySelector(t *testing.T) {
 		t.Fatal("mountsClaim matched the wrong claim")
 	}
 }
+
+// An alert left open by a server that dropped it without an all-clear is
+// closed once the condition is found gone, on the channels it went to.
+func TestOpenAlertsFromTheFeedGetTheirAllClear(t *testing.T) {
+	ctx := context.Background()
+	cs := fake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1"}})
+	w := New(&kube.Client{Clientset: cs}, testNS, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	w.nodeDisks = func(context.Context, []*corev1.Node) map[string]kube.NodeFS { return nil }
+	w.OpenAlerts = openAlerts{
+		{RuleID: "dbpvc:shop/data-shop-db-0", Project: "shop", Severity: "error"},
+		{RuleID: "node:n1:disk-pressure", Severity: "warn"},
+		{RuleID: "user-rule", Severity: "error"},
+	}
+	got := map[string]string{}
+	w.emit = func(e notify.Event) {
+		got[e.Extra["rule_id"]] = e.Extra["state"] + " " + e.Project + " " + e.Extra["severity"]
+	}
+	w.seedFired(ctx)
+	w.checkNodes(ctx)
+	w.checkNodeDisks(ctx, nil) // the volume is deleted
+	want := map[string]string{"dbpvc:shop/data-shop-db-0": "resolved shop error", "node:n1:disk-pressure": "resolved  warn"}
+	if !maps.Equal(got, want) {
+		t.Fatalf("resolved = %q, want %q", got, want)
+	}
+}
+
+type openAlerts []db.OpenAlert
+
+func (o openAlerts) OpenAlerts(context.Context) ([]db.OpenAlert, error) { return o, nil }

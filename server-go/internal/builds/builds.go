@@ -3101,6 +3101,7 @@ func (p *Poller) markSucceeded(ctx context.Context, ns string, b *kube.KusoBuild
 			DurationMs:  buildDurationMs(b),
 			Fields:      fields,
 			Links:       buildCardLinks(b.Spec.Project, short, "succeeded", targets, nil),
+			Extra:       deployedExtra(short, targets, notDeployed || b.Spec.DryRun),
 		})
 	}
 	// Promotion already ran (and succeeded) above, before the terminal
@@ -4333,7 +4334,17 @@ func (p *Poller) markReleaseFailed(ctx context.Context, ns string, b *kube.KusoB
 		targets := []buildTarget{{Env: env}}
 		_, _, fields := buildRichCard(b, label, "failed", "", nil)
 		title := fmt.Sprintf("✗ Release failed · %s/%s → %s", b.Spec.Project, label, env)
-		desc := msg + "\nImage was **not** promoted — existing pods keep running the previous version."
+		// The outcome first: the log tail can fill the whole card.
+		desc := "The release hook failed"
+		if res.Outcome == releaserun.OutcomeTimedOut {
+			desc = "The release hook timed out"
+		} else if res.ExitCode != 0 {
+			desc = fmt.Sprintf("The release hook exited with code %d", res.ExitCode)
+		}
+		desc += ". The image was not promoted; existing pods keep running the previous version."
+		if res.LogTail == "" && res.Message != "" {
+			desc += "\n" + res.Message
+		}
 		if res.Outcome == releaserun.OutcomeTimedOut {
 			fields = append(fields, EnvelopeField{Name: "Outcome", Value: "hook timed out", Inline: true})
 		}
@@ -4345,6 +4356,7 @@ func (p *Poller) markReleaseFailed(ctx context.Context, ns string, b *kube.KusoB
 			Title:       title,
 			Description: desc,
 			Body:        msg,
+			LogTail:     res.LogTail,
 			Project:     b.Spec.Project,
 			Service:     short,
 			Env:         env,
@@ -4354,6 +4366,7 @@ func (p *Poller) markReleaseFailed(ctx context.Context, ns string, b *kube.KusoB
 			Fields:      fields,
 			Links:       buildCardLinks(b.Spec.Project, short, "release-failed", targets, nil),
 		})
+		p.noteWaveMember(ctx, ns, b, waveMemberResult{Phase: "release-failed", Label: label, DurationMs: buildDurationMs(b)})
 	}
 }
 

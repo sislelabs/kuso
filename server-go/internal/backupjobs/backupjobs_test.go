@@ -3,6 +3,7 @@ package backupjobs
 import (
 	"context"
 	"log/slog"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -12,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
 	"kuso/server/internal/volbackup"
@@ -138,4 +140,40 @@ func TestPublic_HidesRows(t *testing.T) {
 	if got := Public("cannot drop table users because other objects depend on it"); !strings.Contains(got, "depend on it") {
 		t.Errorf("a harmless reason was hidden: %q", got)
 	}
+}
+
+// A scheduled backup that works closes the manual one that failed before it,
+// in the feed alone.
+func TestWatcher_GoodBackupClosesTheOpenFailure(t *testing.T) {
+	d := testDB(t)
+	ctx := context.Background()
+	if err := d.InsertNotificationEvent(ctx, db.NotificationEvent{Type: "backup.failed", Severity: "error", Project: "shop", Title: "x",
+		Extra: map[string]string{"job": "b1", "kind": "backup", "addon": "shop-db", "environment": "", "volume": ""}}); err != nil {
+		t.Fatal(err)
+	}
+	good := manual("shop-db-backup-2", batchv1.JobComplete)
+	good.Annotations = nil
+	good.Status.CompletionTime = &metav1.Time{Time: time.Now().Add(time.Minute)}
+	w := &Watcher{Kube: &kube.Client{Clientset: kubefake.NewSimpleClientset(good)}, Notify: notify.New(d, slog.New(slog.DiscardHandler), 0), Logger: slog.New(slog.DiscardHandler)}
+	w.tick(ctx)
+	if open, err := d.ListOpenNotificationEvents(ctx, []string{"backup.failed"}); err != nil || len(open) != 0 {
+		t.Fatalf("still open: %+v %v", open, err)
+	}
+}
+
+func testDB(t *testing.T) *db.DB {
+	t.Helper()
+	dsn := os.Getenv("KUSO_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("KUSO_TEST_PG_DSN not set")
+	}
+	d, err := db.Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	if _, err := d.Exec(`DELETE FROM "NotificationEvent"`); err != nil {
+		t.Fatal(err)
+	}
+	return d
 }

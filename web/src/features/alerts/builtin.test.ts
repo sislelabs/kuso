@@ -42,6 +42,13 @@ describe("routingFor", () => {
     expect(routingFor("build.failed", channels, "shop").routes.map((x) => x.channel)).toEqual(["all", "builds", "shop"]);
   });
 
+  it("counts a critical alert that reaches a custom list without being ticked", () => {
+    const catalogue = [
+      { type: "ingress.down", label: "Ingress down", group: "runtime" as const, defaultMention: "@here", alwaysSent: true },
+    ];
+    expect(routingFor("ingress.down", channels, undefined, catalogue).routes.map((x) => x.channel)).toEqual(["all", "builds", "crash"]);
+  });
+
   it("tolerates null lists from the server", () => {
     const loose = { ...ch({ id: "x" }), events: null, pipelines: null } as unknown as NotificationChannel;
     expect(routingFor("pod.crashed", [loose]).routes).toHaveLength(1);

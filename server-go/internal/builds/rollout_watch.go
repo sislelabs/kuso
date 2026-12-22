@@ -215,10 +215,11 @@ func (p *Poller) emitRollout(ctx context.Context, ns string, b *kube.KusoBuild, 
 		Type: eventBuildSucceeded, Title: title, Description: desc, Project: b.Spec.Project, Service: short,
 		Env: singleTargetEnv(targets), URL: withEnvParam(buildEventURL(b.Spec.Project, short), targets), Severity: "info",
 		DurationMs: buildDurationMs(b), Fields: fields, Links: buildCardLinks(b.Spec.Project, short, "succeeded", targets, nil),
+		Extra: deployedExtra(short, targets, false),
 	}
 	switch v {
 	case rolloutFailing:
-		ev.Type, ev.Severity = eventBuildFailed, buildSeverity(targets)
+		ev.Type, ev.Severity, ev.Extra = eventBuildFailed, buildSeverity(targets), nil
 		ev.Title = strings.Replace(title, "✓ Deployed", "✗ Not serving", 1)
 		ev.Description = "The build was promoted, but the new version doesn't serve: " + why
 	case rolloutIdle:

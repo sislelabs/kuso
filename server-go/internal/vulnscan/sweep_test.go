@@ -2,6 +2,7 @@ package vulnscan
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"strings"
 	"sync"
@@ -57,6 +58,19 @@ func (c *captureEmitter) EmitDurable(e notify.Event) error {
 	defer c.mu.Unlock()
 	c.events = append(c.events, e)
 	return nil
+}
+
+// sent is what an unscoped channel gets.
+func (c *captureEmitter) sent() []notify.Event { return c.with(notify.AudienceUnscoped) }
+
+func (c *captureEmitter) with(a notify.Audience) []notify.Event {
+	var out []notify.Event
+	for _, e := range c.events {
+		if e.Audience == a {
+			out = append(out, e)
+		}
+	}
+	return out
 }
 
 func TestSweepDue(t *testing.T) {
@@ -220,24 +234,19 @@ func TestAlertNew_OncePerOwnerAndVuln(t *testing.T) {
 	if err := s.AlertNew(ctx, st); err != nil {
 		t.Fatal(err)
 	}
-	if len(em.events) != 2 {
-		t.Fatalf("events = %d, want one per owner (2): %+v", len(em.events), em.events)
+	if len(em.sent()) != 1 || len(em.with(notify.AudienceFeedOnly)) != 1 {
+		t.Fatalf("want one digest and its feed row: %+v", em.events)
 	}
-	var web notify.Event
-	for _, e := range em.events {
-		if e.Service == "web" {
-			web = e
-		}
+	scoped := em.with(notify.AudienceScoped)
+	if len(scoped) != 1 || scoped[0].Project != "shop" || !scoped[0].NoFeed {
+		t.Fatalf("want one digest for channels of the project: %+v", scoped)
 	}
-	if web.Type != notify.EventVulnsFound || web.Severity != "error" ||
-		!strings.Contains(web.Description, "CVE-C") || !strings.Contains(web.Description, "CVE-H") ||
+	web := em.sent()[0]
+	if web.Type != notify.EventVulnsFound || web.Severity != "warn" || !strings.Contains(web.Description, "CVE-PG") ||
+		!strings.Contains(web.Description, "**shop/web**: 1 critical, 1 high. CVE-C (openssl), fixed in 3, and 1 more") ||
 		strings.Contains(web.Description, "CVE-I") || strings.Contains(web.Description, "CVE-NF") || strings.Contains(web.Description, "CVE-M") {
 		t.Errorf("web event = %+v", web)
 	}
-	if !strings.Contains(web.URL, "tab=vulnerabilities") {
-		t.Errorf("deep link = %q", web.URL)
-	}
-
 	// Same findings again (fresh process, rescanned image): no repeat.
 	em.events = nil
 	s2 := &Sweeper{DB: d, Notify: em}
@@ -248,11 +257,53 @@ func TestAlertNew_OncePerOwnerAndVuln(t *testing.T) {
 	if err := s2.AlertNew(ctx, st); err != nil {
 		t.Fatal(err)
 	}
-	if len(em.events) != 1 || !strings.Contains(em.events[0].Description, "CVE-NEW") || strings.Contains(em.events[0].Description, "CVE-C") {
-		t.Fatalf("only the new CVE should alert: %+v", em.events)
+	if got := em.sent(); len(got) != 1 || !strings.Contains(got[0].Description, "CVE-NEW") || strings.Contains(got[0].Description, "CVE-C") ||
+		!strings.Contains(got[0].URL, "tab=vulnerabilities") {
+		t.Fatalf("only the new CVE should alert: %+v", got)
 	}
-	if em.events[0].Severity != "warn" {
-		t.Errorf("high-only alert severity = %q, want warn", em.events[0].Severity)
+}
+
+// Seventeen addons on one image were seventeen cards.
+func TestAlertNew_SharedImageIsOneCard(t *testing.T) {
+	d := openDB(t)
+	ctx := context.Background()
+	var imgs []db.VulnImage
+	for i := range 17 {
+		p := fmt.Sprintf("p%02d", i)
+		imgs = append(imgs, db.VulnImage{Digest: dA, ImageRef: "docker.io/pgsty/minio:1@" + dA, OwnerKind: db.VulnOwnerAddon, Project: p, Addon: "s3", Namespace: "kuso", Workload: p + "-s3"})
+	}
+	if err := d.UpsertVulnImages(ctx, imgs, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	finishScan(t, d, dA, []db.VulnFinding{
+		{VulnID: "CVE-H", PkgName: "curl", Severity: "HIGH", FixedVersion: "8"},
+		{VulnID: "CVE-C", PkgName: "openssl", Severity: "CRITICAL", FixedVersion: "3"},
+	})
+	// The per-addon rows of the version before are closed by the digest.
+	old := db.NotificationEvent{Type: string(notify.EventVulnsFound), Title: "old", Severity: "error", Project: "p00"}
+	if err := d.InsertNotificationEvent(ctx, old); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = d.Exec(`DELETE FROM "NotificationEvent"`) })
+	em := &captureEmitter{}
+	s := &Sweeper{DB: d, Notify: em}
+	if err := s.AlertNew(ctx, db.DefaultVulnScanSettings()); err != nil {
+		t.Fatal(err)
+	}
+	got := em.sent()
+	if len(got) != 1 || got[0].Title != "⚠ 1 critical, 1 high in the minio image · used by 17 addons" ||
+		got[0].Description != "• CVE-C (openssl), fixed in 3\n• CVE-H (curl), fixed in 8" {
+		t.Fatalf("digest = %+v", got)
+	}
+
+	// Fixed everywhere: the still open row gets its all-clear, in the feed.
+	em.events = nil
+	finishScan(t, d, dA, nil)
+	if err := s.AlertNew(ctx, db.DefaultVulnScanSettings()); err != nil {
+		t.Fatal(err)
+	}
+	if len(em.events) != 1 || em.events[0].Audience != notify.AudienceFeedOnly || em.events[0].Extra["state"] != "resolved" {
+		t.Fatalf("all-clear = %+v", em.events)
 	}
 }
 
@@ -282,7 +333,7 @@ func TestAlertNew_WaitsForOwnersActiveScans(t *testing.T) {
 	if err := s.AlertNew(ctx, db.DefaultVulnScanSettings()); err != nil {
 		t.Fatal(err)
 	}
-	if len(em.events) != 1 {
+	if len(em.sent()) != 1 {
 		t.Fatalf("after the owner's scans finish it alerts once: %+v", em.events)
 	}
 }
@@ -425,7 +476,7 @@ func TestFirstSweep_BaselinesSilently(t *testing.T) {
 		t.Fatalf("baseline summary is one-shot: %+v %v", em.events, err)
 	}
 
-	// The next night is business as usual: only new CVEs alert, per owner,
+	// The next night is business as usual: only new CVEs alert, in one digest,
 	// and a nightly failure pages.
 	em.events = nil
 	s.Now = func() time.Time { return time.Now().Add(21 * time.Hour) }
@@ -444,8 +495,9 @@ func TestFirstSweep_BaselinesSilently(t *testing.T) {
 			t.Errorf("post-baseline alert = %+v", e)
 		}
 	}
-	if len(em.events) != 3 { // web, shop-db addon, kuso-server platform
-		t.Errorf("post-baseline alerts = %d, want one per owner (3)", len(em.events))
+	// web, the shop-db addon and kuso-server.
+	if got := em.sent(); len(got) != 1 || strings.Count(got[0].Description, "\n") != 2 {
+		t.Errorf("post-baseline alerts = %+v, want one digest of 3 images", got)
 	}
 }
 
@@ -473,8 +525,8 @@ func TestFirstSweep_AlertsWithTheServerClockAhead(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if len(em.events) != 4 {
-		t.Errorf("%d alerts, want one per owner (4)", len(em.events))
+	if len(em.sent()) != 1 {
+		t.Errorf("alerts = %+v, want one digest", em.events)
 	}
 }
 
