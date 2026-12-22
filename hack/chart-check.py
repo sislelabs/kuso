@@ -4,7 +4,7 @@
   rbac   Every apiVersion/kind a watched chart can render is covered by the
          kuso-operator ClusterRole in deploy/operator.yaml. A gap only shows
          up on a live cluster, as a Forbidden that wedges the CR's helm
-         release (public TCP, project quota).
+         release (public TCP, project quota). A grant nothing uses fails too.
   names  Project/service names that are valid DNS labels but YAML 1.1
          scalars of another type (2026, no, on, 1e3, 0x1f) render quoted.
          Helm decodes manifests untyped, so an unquoted label or name
@@ -101,6 +101,24 @@ def granted_verbs(rules, group, resource):
     return {"get", "list", "watch", "create", "update", "patch", "delete"} if "*" in verbs else verbs
 
 
+# What the operator needs besides the kinds its charts render: helm-operator's
+# watched CRs, events and leader election. Its release Secrets and every
+# lookup() target are kinds a chart renders too.
+OPERATOR_GRANTS = {("", "events"), ("coordination.k8s.io", "leases")}
+CR_GROUP = "application.kuso.sislelabs.com"
+
+
+def unused_grants(rules):
+    used = set(OPERATOR_GRANTS)
+    for chart in watched_charts():
+        used |= {(group, plural(kind)) for group, kind, _ in template_gvks(chart)}
+        cr = plural(chart)
+        used |= {(CR_GROUP, r) for r in (cr, cr + "/status", cr + "/finalizers")}
+    return [f"{group or 'core'}/{resource}"
+            for rule in rules for group in rule.get("apiGroups") or [] for resource in rule.get("resources") or []
+            if (group, resource) not in used]
+
+
 def check_rbac():
     rules = operator_rules()
     problems = []
@@ -109,13 +127,16 @@ def check_rbac():
             missing = HELM_VERBS - granted_verbs(rules, group, plural(kind))
             if missing:
                 problems.append(f"{src}: {group or 'core'}/{plural(kind)} missing {sorted(missing)}")
+    unused = unused_grants(rules)
+    for u in unused:
+        print(f"rbac: {u} is granted in deploy/operator.yaml but nothing uses it; remove it", file=sys.stderr)
     for p in problems:
         print(f"rbac: {p}", file=sys.stderr)
     if problems:
         print("rbac: add the rule to the kuso-operator ClusterRole in deploy/operator.yaml "
               "(live clusters need a manual kubectl apply; the updater can't grant RBAC)",
               file=sys.stderr)
-    return not problems
+    return not problems and not unused
 
 
 def helm_template(chart, release, values, namespace="kuso"):
