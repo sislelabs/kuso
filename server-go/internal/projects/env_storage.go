@@ -68,7 +68,7 @@ var reservedBuildEnvNames = map[string]bool{
 	"LANG": true, "LC_ALL": true, "LC_CTYPE": true,
 	"NODE_OPTIONS": true, "NODE_VERSION": true, "NPM_CONFIG_LOGLEVEL": true,
 	"DEBIAN_FRONTEND": true,
-	"NODE_ENV":        true, "DEBUG": true, "CI": true,
+	"NODE_ENV": true, "DEBUG": true, "CI": true,
 	"VERCEL_ENV": true, "NEXT_RUNTIME": true, "RAILS_ENV": true,
 }
 

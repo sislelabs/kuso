@@ -27,7 +27,7 @@ describe("buildBlock", () => {
   it("covers every runtime the server's build preflight refuses", () => {
     const server = readFileSync(path.resolve(__dirname, "../../../../server-go/internal/builds/builds.go"), "utf8");
     const refused = [
-      ...server.matchAll(/svcCR\.Spec\.(?:Runtime == "(\w+)"|(RegistryImage)\(\))[^{]*\{\n\t\treturn nil, false, fmt\.Errorf\("%w: /g),
+      ...server.matchAll(/svcCR\.Spec\.(?:Runtime == "(\w+)"|(RegistryImage)\(\))[^{]*\{\n\t\treturn fmt\.Errorf\("%w: /g),
     ].map((m) => (m[2] ? "image" : m[1]));
     expect(refused).toEqual(["image", "worker", "buildpacks"]);
     for (const runtime of refused as KusoServiceSpec["runtime"][]) {
