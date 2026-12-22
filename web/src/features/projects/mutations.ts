@@ -4,7 +4,8 @@ import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { api } from "@/lib/api-client";
-import type { KusoProject } from "@/types/projects";
+import type { CreateProjectRequest, PreviewsSettings, RepoRef, UpdateProjectRequest } from "@/types/generated";
+import type { KusoProject, Narrow } from "@/types/projects";
 import type { ProjectSummaryItem } from "./api";
 import { stopProject, startProject } from "./api";
 import {
@@ -15,36 +16,13 @@ import {
   servicesQueryKey,
 } from "./hooks";
 
-export interface UpdateProjectBody {
-  description?: string | null;
-  baseDomain?: string | null;
-  previews?: {
-    enabled?: boolean;
-    ttlDays?: number;
-    baseDomain?: string;
-    skipDrafts?: boolean;
-    requireLabel?: string;
-    // Replaces the whole setting; pattern "" turns branch envs off.
-    branchEnvs?: { pattern: string; ttl?: string; max?: number };
-    reclaimAfterDays?: number;
-  };
-  defaultRepo?: { url?: string; defaultBranch?: string };
-  // installationId 0 detaches the project from its GitHub App install.
-  github?: { installationId: number };
-  // clearDefaultRepo=true removes spec.defaultRepo; wins over defaultRepo.
-  clearDefaultRepo?: boolean;
-  // alwaysOn=true overrides every per-service sleep config so all
-  // services in this project run with scale-to-zero disabled.
-  alwaysOn?: boolean;
-  // incidentMonitoring=true opts the project into the incident-response
-  // agent (it only investigates opted-in projects).
-  incidentMonitoring?: boolean;
-  // uptime.disabled=true opts the project out of uptime checks.
-  uptime?: { disabled?: boolean };
-  // Project default for its services' ingress limits. 0 clears a field
-  // (platform default), -1 means no limit.
-  requestLimits?: { maxConcurrent?: number; ratePerSecond?: number; burst?: number };
-}
+// An absent field is left unchanged. installationId 0 detaches the project
+// from its GitHub App install; clearDefaultRepo wins over defaultRepo;
+// branchEnvs replaces the whole setting (pattern "" turns it off).
+export type UpdateProjectBody = Narrow<
+  UpdateProjectRequest,
+  { description?: string | null; baseDomain?: string | null; defaultRepo?: Partial<RepoRef>; github?: { installationId: number } }
+>;
 
 async function updateProject(name: string, body: UpdateProjectBody): Promise<unknown> {
   return api(`/api/projects/${encodeURIComponent(name)}`, {
@@ -63,16 +41,7 @@ async function deleteProject({ name, purgeData }: DeleteProjectArgs): Promise<{ 
   return api(`/api/projects/${encodeURIComponent(name)}${qs}`, { method: "DELETE" });
 }
 
-export interface CreateProjectBody {
-  name: string;
-  description?: string;
-  baseDomain?: string;
-  // Execution namespace for the project's resources; empty = kuso-<name>.
-  namespace?: string;
-  defaultRepo?: { url: string; defaultBranch?: string };
-  github?: { installationId?: number };
-  previews?: { enabled?: boolean; ttlDays?: number };
-}
+export type CreateProjectBody = Narrow<CreateProjectRequest, { previews?: Partial<PreviewsSettings> }>;
 
 async function createProject(body: CreateProjectBody): Promise<unknown> {
   return api("/api/projects", { method: "POST", body });

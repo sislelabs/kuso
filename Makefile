@@ -203,12 +203,14 @@ audit-fast:
 
 # chart-check: the text-level chart/CRD checks from CI's `charts` job
 # (operator RBAC coverage, YAML-ambiguous names, fixture coverage, CRD guard
-# release-impact and release-gate fixtures).
+# release-impact and release-gate fixtures), and that the web and CLI types
+# generated from the server's are current.
 chart-check:
 	@python3 hack/chart-check.py rbac names kinds inject
 	@python3 hack/crd_guard_test.py
 	@python3 hack/release_impact_test.py
 	@python3 hack/release_gate_test.py
+	@cd server-go && go test -count=1 ./internal/wiretypes/
 
 # chart-apiserver: CI's apiserver dry-run against a throwaway kind cluster.
 chart-apiserver:
@@ -261,7 +263,7 @@ verify-ci:
 	@KUSO_HOOK_FULL=1 bash hack/hooks/pre-push origin < /dev/null
 
 update-goldens:
-	@cd server-go && KUSO_UPDATE_GOLDENS=1 go test ./internal/kube/ -run TestCRDSchema_GoldenStable
+	@cd server-go && KUSO_UPDATE_GOLDENS=1 go test ./internal/kube/ ./internal/wiretypes/ -run 'TestCRDSchema_GoldenStable|TypesAreCurrent'
 
 # CLI builds — writes kuso-{darwin,linux}-{amd64,arm64} into dist/.
 # Used by the release flow (hack/release.sh attaches them as GitHub

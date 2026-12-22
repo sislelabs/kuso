@@ -2,16 +2,8 @@ package kusoApi
 
 import "github.com/go-resty/resty/v2"
 
-// UptimePatch is the `uptime` block of a project or service PATCH.
-// Nil fields are left alone; Path is service-only and "" clears it.
-type UptimePatch struct {
-	Disabled *bool   `json:"disabled,omitempty"`
-	Path     *string `json:"path,omitempty"`
-}
-
 // PatchProjectUptimeBody is a PATCH /api/projects/{project} body that
-// touches only spec.uptime. CLI-local because apiv1.UpdateProjectRequest
-// has no uptime field yet.
+// touches only spec.uptime.
 type PatchProjectUptimeBody struct {
 	Uptime UptimePatch `json:"uptime"`
 }
