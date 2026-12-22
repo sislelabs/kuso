@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KusoService } from "@/types/projects";
+import { massRemoval } from "./liveEnv";
 import { healthcheckCheck, planService, rolloutImpact } from "./plan";
 
 const svc = { spec: { port: 8080, scale: { min: 1, max: 3, targetCPU: 70 } } } as unknown as KusoService;
@@ -77,5 +78,30 @@ describe("rolloutImpact", () => {
   it("keeps the plain restart / no-restart labels without a build", () => {
     expect(rolloutImpact({ builds: false, restarts: true })).toEqual({ label: "Restarts pods once", rolls: true });
     expect(rolloutImpact({ builds: false, restarts: false })).toEqual({ label: "No restart", rolls: false });
+  });
+});
+
+describe("massRemoval", () => {
+  const vars = (n: number) => Array.from({ length: n }, (_, i) => ({ name: `V${i}`, value: "x" }));
+  const unset = (n: number) => ({ set: [], unset: Array.from({ length: n }, (_, i) => ({ name: `V${i}`, before: "x", sensitive: false })) });
+  it.each([
+    [10, 10, { removed: 10, total: 10 }],
+    [6, 10, { removed: 6, total: 10 }],
+    [5, 10, null],
+    [1, 1, { removed: 1, total: 1 }],
+    [2, 3, null],
+    [0, 4, null],
+  ])("removing %i of %i", (gone, all, want) => {
+    expect(massRemoval(unset(gone), vars(all))).toEqual(want);
+  });
+
+  it("doesn't count what an addon or only this environment provides", () => {
+    const inherited = [{ name: "PGHOST", value: "x", source: "addon-secret" }, { name: "S", value: "x", source: "env-secret" }] as const;
+    expect(massRemoval(unset(1), [...vars(1), ...inherited])).toEqual({ removed: 1, total: 1 });
+  });
+
+  it("asks about several removals it can't put a total on", () => {
+    expect(massRemoval(unset(3), undefined)).toEqual({ removed: 3, total: undefined });
+    expect(massRemoval(unset(2), undefined)).toBeNull();
   });
 });

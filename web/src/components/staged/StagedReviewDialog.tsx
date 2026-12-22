@@ -36,7 +36,7 @@ import { snapshotRollout, trackRollout } from "@/features/projects/rolloutToast"
 import { refIssue } from "@/components/service/envvars/refIssue";
 import { useRefNames } from "@/components/service/envvars/refCatalog";
 import { applyStagedService, refreshServiceQueries } from "./applyStaged";
-import { currentOf, envConflicts, envSeenOf, liveEnv } from "./liveEnv";
+import { currentOf, envConflicts, envSeenOf, liveEnv, massRemoval, massRemovalText } from "./liveEnv";
 import {
   healthcheckCheck,
   isSourcePatchField,
@@ -48,6 +48,7 @@ import {
   type ServicePlan,
 } from "./plan";
 
+const GONE_NOTE = "Already removed: it isn't set any more.";
 const LOST_NOTE = "Needs its value again: secrets aren't kept across a reload.";
 
 type Phase = "idle" | "applying" | "done" | "requested" | "failed";
@@ -170,6 +171,8 @@ export function StagedReviewDialog({
     plan: planService(svcByName.get(s), staged![s], { neverDeployed: neverDeployed(i) }),
     neverDeployed: neverDeployed(i),
     live: liveOf(i),
+    unread: !!staged![s]?.env && envQueries[i]?.isError ? envQueries[i] : undefined,
+    removal: massRemoval(staged![s]?.env, envQueries[i]?.data?.envVars),
   }));
   // Until the current values are read there is nothing to review; if they
   // can't be, the deploy goes out unchecked as it always did.
@@ -185,10 +188,17 @@ export function StagedReviewDialog({
   // A failed health check test or an unresolved reference needs a second, explicit "Deploy anyway".
   const [riskAccepted, setRiskAccepted] = useState(false);
   const needsConfirm = (failingChecks.length > 0 || badRefs.length > 0) && !riskAccepted;
+  // Losing most of a service's variables needs a tick of its own. It names
+  // what was agreed to, so a set that grows afterwards asks again.
+  const removals = plans.flatMap((p) => (p.removal ? [{ service: p.service, ...p.removal }] : []));
+  const removalKey = removals.map((r) => `${r.service}:${r.removed}/${r.total}`).join(",");
+  const [removalAccepted, setRemovalAccepted] = useState("");
+  const removalOpen = removals.length > 0 && removalAccepted !== removalKey;
   const hasFailures = plans.some((p) => Object.keys(p.staged.errors ?? {}).length > 0);
 
   const deploy = async () => {
     setRiskAccepted(false);
+    setRemovalAccepted("");
     setBusy(true);
     let ok = 0;
     let failed = 0;
@@ -287,6 +297,7 @@ export function StagedReviewDialog({
       onOpenChange={(o) => {
         if (busy) return;
         setRiskAccepted(false);
+        setRemovalAccepted("");
         onOpenChange(o);
       }}
     >
@@ -306,7 +317,7 @@ export function StagedReviewDialog({
         </DialogHeader>
         <div className="min-h-0 flex-1 space-y-4 overflow-y-auto px-5 py-4">
           {empty && <p className="py-6 text-center text-[13px] text-[var(--text-secondary)]">Nothing staged.</p>}
-          {plans.map(({ service, staged: st, plan, neverDeployed: fresh, live }) => {
+          {plans.map(({ service, staged: st, plan, neverDeployed: fresh, live, unread }) => {
             const changedVars = live ? envConflicts(st.env, live) : [];
             const conflicts = plan.conflicts.length + changedVars.length;
             const loading = !svcByName.get(service);
@@ -371,6 +382,18 @@ export function StagedReviewDialog({
                     </span>
                   </p>
                 )}
+                {unread && (
+                  <p role="status" className="flex items-start gap-1.5 border-b border-[var(--border-subtle)] bg-[var(--warning-subtle)] px-3 py-2 text-xs text-[var(--text-primary)]">
+                    <AlertTriangle className="mt-px h-3.5 w-3.5 shrink-0 text-[var(--warning)]" />
+                    <span>
+                      The variables&apos; current values couldn&apos;t be read. The old values below are from when you
+                      staged, and someone may have changed them since.{" "}
+                      <button type="button" onClick={() => void unread.refetch()} className="font-medium underline underline-offset-2">
+                        Try again
+                      </button>
+                    </span>
+                  </p>
+                )}
                 {(errors.request || errors.rollout) && (
                   <p role="alert" className="border-b border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--error)]">
                     {errors.request ?? errors.rollout}
@@ -385,7 +408,13 @@ export function StagedReviewDialog({
                       label={e.name}
                       kind={before === null ? "Add variable" : "Change variable"}
                       before={before === null ? null : show(before, e.sensitive)}
-                      note={changedVars.includes(e.name) ? stagedAgainst(e.before, e.sensitive) : undefined}
+                      note={
+                        live && before === null && e.before !== null
+                          ? "It was removed since you staged this. Deploying adds it back."
+                          : changedVars.includes(e.name)
+                            ? stagedAgainst(e.before, e.sensitive)
+                            : undefined
+                      }
                       after={e.lost ? "" : show(e.value, e.sensitive)}
                       error={
                         e.lost
@@ -396,18 +425,21 @@ export function StagedReviewDialog({
                     />
                     );
                   })}
-                  {(st.env?.unset ?? []).map((u) => (
+                  {(st.env?.unset ?? []).map((u) => {
+                    const gone = !!live && !live.has(u.name);
+                    return (
                     <ItemRow
                       key={`unset:${u.name}`}
                       label={u.name}
                       kind="Remove variable"
-                      before={show(currentOf(live, u), u.sensitive)}
-                      note={changedVars.includes(u.name) ? stagedAgainst(u.before, u.sensitive) : undefined}
+                      before={gone ? null : show(currentOf(live, u), u.sensitive)}
+                      note={gone ? GONE_NOTE : changedVars.includes(u.name) ? stagedAgainst(u.before, u.sensitive) : undefined}
                       after={null}
                       error={errors[`env:${u.name}`]}
                       onDiscard={busy ? undefined : () => discardEnv(service, u.name)}
                     />
-                  ))}
+                    );
+                  })}
                   {(st.settings?.lost ?? []).map((f) => (
                     <ItemRow
                       key={`lost:${f}`}
@@ -472,6 +504,25 @@ export function StagedReviewDialog({
               : "Fix or discard the settings marked above before deploying."}
           </p>
         )}
+        {removals.length > 0 && !busy && (
+          <div className="space-y-2 border-t border-[var(--border-subtle)] bg-[var(--error-subtle)] px-5 py-2.5 text-xs text-[var(--text-primary)]">
+            <p role="alert" className="flex items-start gap-2">
+              <CircleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-[var(--error)]" aria-hidden />
+              <span>
+                This removes {removals.map((r) => `${massRemovalText(r)} from ${r.service}`).join(", and ")}. The new pods
+                start without {removals.length === 1 && removals[0].removed === 1 ? "it" : "them"}, and kuso doesn&apos;t keep a copy of removed secrets.
+              </span>
+            </p>
+            <label className="flex items-center gap-2 pl-[1.375rem] font-medium">
+              <input
+                type="checkbox"
+                checked={!removalOpen}
+                onChange={(e) => setRemovalAccepted(e.target.checked ? removalKey : "")}
+              />
+              Yes, remove {removals.length === 1 && removals[0].removed === 1 ? "it" : "them"}
+            </label>
+          </div>
+        )}
         {failingChecks.length > 0 && !blocked && !busy && (
           <div className="flex items-start gap-2 border-t border-[var(--border-subtle)] bg-[var(--error-subtle)] px-5 py-2.5 text-xs text-[var(--text-primary)]">
             <CircleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-[var(--error)]" aria-hidden />
@@ -501,6 +552,7 @@ export function StagedReviewDialog({
               size="sm"
               onClick={() => {
                 setRiskAccepted(false);
+                setRemovalAccepted("");
                 onOpenChange(false);
               }}
               disabled={busy}
@@ -511,7 +563,7 @@ export function StagedReviewDialog({
               size="sm"
               variant={needsConfirm || riskAccepted ? "destructive" : "default"}
               onClick={() => (needsConfirm ? setRiskAccepted(true) : void deploy())}
-              disabled={busy || empty || blocked || envLoading}
+              disabled={busy || empty || blocked || envLoading || removalOpen}
             >
               {busy ? (
                 <>
