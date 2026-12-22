@@ -453,6 +453,17 @@ func (s *Service) GetProject(ctx context.Context, project, name string) (*kube.K
 }
 
 func (s *Service) Add(ctx context.Context, project, service string, req CreateCronRequest) (*kube.KusoCron, error) {
+	return s.add(ctx, project, service, req, false)
+}
+
+// CheckAdd reports what Add would refuse req for, without creating anything.
+// The service itself may not exist yet.
+func (s *Service) CheckAdd(ctx context.Context, project, service string, req CreateCronRequest) error {
+	_, err := s.add(ctx, project, service, req, true)
+	return err
+}
+
+func (s *Service) add(ctx context.Context, project, service string, req CreateCronRequest, checkOnly bool) (*kube.KusoCron, error) {
 	if req.Name == "" {
 		return nil, fmt.Errorf("%w: name is required", ErrInvalid)
 	}
@@ -483,6 +494,9 @@ func (s *Service) Add(ctx context.Context, project, service string, req CreateCr
 	}
 	if err := s.checkReleaseName(ctx, ns, fqn); err != nil {
 		return nil, err
+	}
+	if checkOnly {
+		return nil, nil
 	}
 	// Resolve image + envFromSecrets from the parent service's
 	// production environment so the cron container runs the same
@@ -546,6 +560,16 @@ func (s *Service) Add(ctx context.Context, project, service string, req CreateCr
 // (kind=http). The CR name is "<project>-<short>" so it doesn't
 // collide with service-attached crons under "<project>-<svc>-<short>".
 func (s *Service) AddProject(ctx context.Context, project string, req CreateProjectCronRequest) (*kube.KusoCron, error) {
+	return s.addProject(ctx, project, req, false)
+}
+
+// CheckAddProject is CheckAdd for a project cron.
+func (s *Service) CheckAddProject(ctx context.Context, project string, req CreateProjectCronRequest) error {
+	_, err := s.addProject(ctx, project, req, true)
+	return err
+}
+
+func (s *Service) addProject(ctx context.Context, project string, req CreateProjectCronRequest, checkOnly bool) (*kube.KusoCron, error) {
 	if req.Name == "" {
 		return nil, fmt.Errorf("%w: name is required", ErrInvalid)
 	}
@@ -642,6 +666,9 @@ func (s *Service) AddProject(ctx context.Context, project string, req CreateProj
 	// credentialless addons it doesn't subscribe to. Only new crons;
 	// existing ones keep their pod labels.
 	cr.Spec.EnvScope = "production"
+	if checkOnly {
+		return cr, nil
+	}
 	created, err := s.Kube.CreateKusoCron(ctx, ns, cr)
 	if err != nil {
 		return nil, fmt.Errorf("create project cron: %w", err)
@@ -1033,6 +1060,17 @@ func (s *Service) validateOnFailureSecretRef(ctx context.Context, project string
 // at "<project>-<name>" (no service segment in the name) and lets
 // the caller change kind-specific fields like URL or image.
 func (s *Service) UpdateProject(ctx context.Context, project, name string, req UpdateProjectCronRequest) (*kube.KusoCron, error) {
+	return s.updateProject(ctx, project, name, req, false)
+}
+
+// CheckUpdateProject reports what UpdateProject would refuse req for,
+// without writing anything.
+func (s *Service) CheckUpdateProject(ctx context.Context, project, name string, req UpdateProjectCronRequest) error {
+	_, err := s.updateProject(ctx, project, name, req, true)
+	return err
+}
+
+func (s *Service) updateProject(ctx context.Context, project, name string, req UpdateProjectCronRequest, checkOnly bool) (*kube.KusoCron, error) {
 	ns := s.nsFor(ctx, project)
 	fqn := project + "-" + name
 	// Validate pure-input fields before entering the retry loop.
@@ -1062,7 +1100,7 @@ func (s *Service) UpdateProject(ctx context.Context, project, name string, req U
 			return nil, err
 		}
 	}
-	updated, err := s.Kube.UpdateKusoCronWithRetry(ctx, ns, fqn, func(cr *kube.KusoCron) error {
+	mutate := func(cr *kube.KusoCron) error {
 		// Ownership guard — fqn = "<project>-<name>" is derived by raw
 		// concatenation and collides under overlapping project names.
 		if !cronOwnedByProject(cr, project) {
@@ -1123,7 +1161,16 @@ func (s *Service) UpdateProject(ctx context.Context, project, name string, req U
 			}
 		}
 		return nil
-	})
+	}
+	if checkOnly {
+		cur, err := s.getOwned(ctx, ns, project, fqn)
+		if err != nil {
+			return nil, err
+		}
+		next := *cur
+		return &next, mutate(&next)
+	}
+	updated, err := s.Kube.UpdateKusoCronWithRetry(ctx, ns, fqn, mutate)
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			return nil, fmt.Errorf("%w: cron %s", ErrNotFound, fqn)

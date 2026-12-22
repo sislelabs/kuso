@@ -371,26 +371,50 @@ func validatePreviewAuthSecret(name string) error {
 	return nil
 }
 
+// CheckProjectUpdate is the part of Update's checks that needs only the
+// request.
+func CheckProjectUpdate(req UpdateProjectRequest) error {
+	if err := validateRequestLimits(req.RequestLimits); err != nil {
+		return err
+	}
+	if err := validateDependencyUpdates(req.DependencyUpdates); err != nil {
+		return err
+	}
+	pv := req.Previews
+	if pv == nil {
+		return nil
+	}
+	if pv.BasicAuthSecret != nil {
+		if err := validatePreviewAuthSecret(strings.TrimSpace(*pv.BasicAuthSecret)); err != nil {
+			return err
+		}
+	}
+	if pv.RequireLabel != nil {
+		if _, err := validatePreviewLabel(*pv.RequireLabel); err != nil {
+			return err
+		}
+	}
+	if pv.BranchEnvs != nil {
+		if _, err := validateBranchEnvs(pv.BranchEnvs); err != nil {
+			return err
+		}
+	}
+	_, err := validateReclaimDays(pv.ReclaimAfterDays)
+	return err
+}
+
 // Update applies a partial spec patch to an existing KusoProject. Only
 // the fields present in the request are touched; nil/zero values leave
 // the existing spec alone. This is what PATCH /api/projects/{name}
 // drives, and it's how callers flip previews.enabled, change the
 // default branch, or rotate the bound GitHub App installation.
 func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequest) (*kube.KusoProject, error) {
-	// Ensure the project exists up front so a missing CR returns the
-	// same not-found error as before the WithRetry migration.
-	if err := validateRequestLimits(req.RequestLimits); err != nil {
-		return nil, err
-	}
-	if req.Previews != nil && req.Previews.BasicAuthSecret != nil {
-		if err := validatePreviewAuthSecret(strings.TrimSpace(*req.Previews.BasicAuthSecret)); err != nil {
-			return nil, err
-		}
-	}
-	if err := validateDependencyUpdates(req.DependencyUpdates); err != nil {
+	if err := CheckProjectUpdate(req); err != nil {
 		return nil, err
 	}
 	requestLimitsChanged := false
+	// Ensure the project exists up front so a missing CR returns the
+	// same not-found error as before the WithRetry migration.
 	existing, err := s.Get(ctx, name)
 	if err != nil {
 		return nil, err

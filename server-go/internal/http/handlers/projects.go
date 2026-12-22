@@ -1622,7 +1622,7 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	if perr == nil && proj != nil {
 		f.DefaultRepo = proj.Spec.DefaultRepo
 	}
-	plan, err := spec.PlanFor(ctx, h.Kube, spec.ExecNamespace(ctx, h.Kube, h.Namespace, f.Project), f)
+	plan, err := h.Reconciler.Plan(ctx, h.Kube, spec.ExecNamespace(ctx, h.Kube, h.Namespace, f.Project), f)
 	if err != nil {
 		h.Logger.Error("apply: plan", "err", err)
 		writeErr(w, http.StatusInternalServerError, "plan failed")

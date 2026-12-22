@@ -374,7 +374,7 @@ func (d *Dispatcher) applyPushedConfig(ctx context.Context, proj *kube.KusoProje
 	}
 	parsed.DefaultRepo = proj.Spec.DefaultRepo
 	ns := d.nsFor(ctx, proj.Name)
-	plan, err := spec.PlanFor(ctx, d.Kube, ns, parsed)
+	plan, err := d.Reconciler.Plan(ctx, d.Kube, ns, parsed)
 	if err != nil {
 		return err
 	}
