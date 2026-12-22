@@ -509,3 +509,23 @@ test("canvas cards hold every combination of lines without overlapping", async (
   expect(await faults()).toEqual([]);
   if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/canvas-compact.png` });
 });
+
+test("a tab whose code didn't load says so in place, and loads on a retry", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/projects/shop/services/api");
+  await expect(page.getByRole("tab", { name: "Metrics" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
+  await page.route("**/_next/static/chunks/*.js", (route) => route.abort());
+  await page.getByRole("tab", { name: "Metrics" }).click();
+  const panel = page.getByRole("tabpanel");
+  await expect(panel).toContainText("This tab couldn't load");
+  await expect(panel.getByRole("button", { name: "Reload page" })).toBeVisible();
+  await expect(page.getByRole("tab", { name: "Metrics" })).toBeVisible();
+  await panel.getByRole("button", { name: "Try again" }).click();
+  await page.waitForTimeout(1500);
+  await expect(panel).toContainText("This tab couldn't load");
+  await page.unroute("**/_next/static/chunks/*.js");
+  await panel.getByRole("button", { name: "Try again" }).click();
+  await expect(panel).not.toContainText("This tab couldn't load");
+  await expect(panel).toContainText("Requests");
+});

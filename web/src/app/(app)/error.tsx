@@ -11,6 +11,7 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { Button } from "@/components/ui/button";
 import { AlertTriangle } from "lucide-react";
+import { isChunkError } from "@/lib/chunk-error";
 
 export default function AppError({
   error,
@@ -23,6 +24,9 @@ export default function AppError({
     console.error("App route error:", error);
   }, [error]);
 
+  // A page whose code didn't load can't be rendered again without a reload.
+  const stale = isChunkError(error);
+
   return (
     <div className="flex min-h-[60vh] items-center justify-center p-8">
       <div className="w-full max-w-md rounded-md border border-[var(--error)]/40 bg-[var(--bg-elevated)] p-6 text-center shadow-[var(--shadow-lg)]">
@@ -32,9 +36,11 @@ export default function AppError({
             Something broke
           </p>
         </div>
-        <h1 className="text-section-heading">This view failed to render</h1>
+        <h1 className="text-section-heading">{stale ? "This page couldn't load" : "This view failed to render"}</h1>
         <p className="mt-2 break-words text-xs text-[var(--text-secondary)]">
-          {error?.message || "An unexpected error occurred."}
+          {stale
+            ? "Either the connection dropped, or kuso was updated since you opened this page and needs a reload."
+            : error?.message || "An unexpected error occurred."}
         </p>
         {error?.digest && (
           <p className="mt-1 font-mono text-xs text-[var(--text-tertiary)]">
@@ -42,8 +48,8 @@ export default function AppError({
           </p>
         )}
         <div className="mt-5 flex items-center justify-center gap-2">
-          <Button size="sm" onClick={() => reset()}>
-            Try again
+          <Button size="sm" onClick={() => (stale ? window.location.reload() : reset())}>
+            {stale ? "Reload page" : "Try again"}
           </Button>
           <Link
             href="/"
