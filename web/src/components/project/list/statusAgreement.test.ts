@@ -46,6 +46,16 @@ describe("a service reads the same everywhere", () => {
     expect(card.status).not.toBe("stopped");
   });
 
+  it("notes a failed build on production's branch only", () => {
+    const e = env({ state: "running" });
+    e.spec.branch = "main";
+    const built = (branch: string) => ({ ...service, failedBuild: { id: "b1", branch, status: "failed" } });
+    const note = (branch: string) =>
+      buildCardModel(project, { project, services: [built(branch)], environments: [e] } as unknown as ProjectSummaryItem).services[0].failedBuild;
+    expect(note("main")).toEqual({ text: "Latest build failed; the previous version is still serving", buildId: "b1" });
+    expect(note("feature")).toBeUndefined();
+  });
+
   it("isn't live anywhere while its uptime check is down", () => {
     const e = env({ state: "running" });
     const item = { project, services: [service], environments: [e], addons: [] } as unknown as ProjectSummaryItem;

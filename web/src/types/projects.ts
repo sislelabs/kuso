@@ -348,6 +348,9 @@ export interface KusoServiceSummary {
     // Names only: values never leave the describe endpoint.
     envVars?: { name?: string }[];
   };
+  // The newest build of production's branch, when it failed. Only the
+  // projects summary sends it.
+  failedBuild?: { id: string; branch?: string; status: string };
 }
 
 // How an exact host is routed. See KusoDomainRules on the server.

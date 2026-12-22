@@ -45,6 +45,12 @@ describe("wallTitle", () => {
     const attention = attentionItems([model("a", [{ name: "web", status: "deploying" }])]);
     expect(wallTitle({ attention, running: 2, checks: "known" })).toBe("Everything is up, 1 deploy in progress");
   });
+  it("names a failed build without calling the service unhealthy", () => {
+    const attention = attentionItems([model("a", [{ name: "web", status: "live", failedBuild: { text: "Latest build failed; the previous version is still serving", buildId: "b1" } }])]);
+    expect(attention).toMatchObject([{ kind: "build", tone: "warning", href: "/projects/a?service=web&tab=deployments&build=b1" }]);
+    expect(wallTitle({ attention, running: 2, checks: "known" })).toBe("Everything is up, 1 build failed");
+    expect(wallTitle({ attention, running: 2, checks: "unknown" })).toBe("1 build failed");
+  });
   it("says so when nothing runs", () => {
     expect(wallTitle({ attention: [], running: 0, checks: "known" })).toBe("Nothing is running");
   });

@@ -880,6 +880,15 @@ type summaryServiceSpec struct {
 type summaryService struct {
 	Metadata summaryMeta        `json:"metadata"`
 	Spec     summaryServiceSpec `json:"spec"`
+	// FailedBuild is the newest build of what production deploys, when it
+	// failed. Clients that don't know it ignore it.
+	FailedBuild *summaryBuild `json:"failedBuild,omitempty"`
+}
+
+type summaryBuild struct {
+	ID     string `json:"id"`
+	Branch string `json:"branch,omitempty"`
+	Status string `json:"status"`
 }
 
 type summaryImage struct {
@@ -1064,6 +1073,7 @@ func (h *ProjectsHandler) Summary(w http.ResponseWriter, r *http.Request) {
 		return h.summaryPodMetrics(context.WithoutCancel(ctx), visible)
 	})
 	lookup := func(ns string) ([]unstructured.Unstructured, bool) { return podMetrics()(ns) }
+	failedBuilds := sync.OnceValue(func() map[string][]db.BuildRecord { return h.failedProductionBuilds(context.WithoutCancel(ctx)) })
 	cards := make([]summaryCard, len(visible))
 	// Bounded fan-out: a card is a cache-served describe. Serial, a few
 	// hundred projects ran past the 15s budget.
@@ -1076,7 +1086,7 @@ func (h *ProjectsHandler) Summary(w http.ResponseWriter, r *http.Request) {
 			defer func() { <-sem; wg.Done() }()
 			p := &visible[i]
 			cards[i] = h.summaries.card(ctx, p.Name, summaryStamp(h.Kube, h.Namespace, p), func(ctx context.Context) (projectSummaryItem, bool) {
-				return h.summaryItem(projects.WithPodMetrics(ctx, lookup), p, lookup)
+				return h.summaryItem(projects.WithPodMetrics(ctx, lookup), p, lookup, failedBuilds)
 			})
 		}(i)
 	}
@@ -1087,7 +1097,7 @@ func (h *ProjectsHandler) Summary(w http.ResponseWriter, r *http.Request) {
 // summaryWorkers bounds the Summary fan-out.
 const summaryWorkers = 8
 
-func (h *ProjectsHandler) summaryItem(ctx context.Context, proj *kube.KusoProject, podMetrics func(ns string) ([]unstructured.Unstructured, bool)) (item projectSummaryItem, whole bool) {
+func (h *ProjectsHandler) summaryItem(ctx context.Context, proj *kube.KusoProject, podMetrics func(ns string) ([]unstructured.Unstructured, bool), failedBuilds func() map[string][]db.BuildRecord) (item projectSummaryItem, whole bool) {
 	name := proj.Name
 	// The project comes from this request's own List (decoded copies, one
 	// per worker), so describe skips the read and may redact it in place.
@@ -1118,13 +1128,80 @@ func (h *ProjectsHandler) summaryItem(ctx context.Context, proj *kube.KusoProjec
 		ns = h.Namespace
 	}
 	addons := h.summaryAddons(ctx, name)
+	services := toSummaryServices(d.Services)
+	h.stampFailedBuilds(ctx, name, ns, services, d.Environments, failedBuilds()[name])
 	return projectSummaryItem{
 		Project:      d.Project,
-		Services:     toSummaryServices(d.Services),
+		Services:     services,
 		Environments: toSummaryEnvironments(d.Environments),
 		Addons:       addons,
 		Metrics:      h.summaryMetrics(ctx, name, ns, d.Environments, podMetrics),
 	}, addons != nil || h.Addons == nil
+}
+
+// failedProductionBuilds groups the newest failed build of every service's
+// branch by project, in one query for the whole fleet. Previews, builds for
+// another environment and dependency checks don't deploy to production.
+func (h *ProjectsHandler) failedProductionBuilds(ctx context.Context) map[string][]db.BuildRecord {
+	if h.DB == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	recs, _, err := h.DB.ListLatestUnsucceededBuilds(ctx, time.Now().Add(-buildLookBack))
+	if err != nil {
+		h.Logger.Warn("projects summary: list failed builds", "err", err)
+		return nil
+	}
+	out := map[string][]db.BuildRecord{}
+	for _, r := range recs {
+		if r.Status != "failed" && r.Status != "release-failed" {
+			continue
+		}
+		if r.PreviewEnv != "" || (r.TargetEnv != "" && r.TargetEnv != "production") || (r.BuildCheck != nil && *r.BuildCheck) {
+			continue
+		}
+		out[r.Project] = append(out[r.Project], r)
+	}
+	return out
+}
+
+// stampFailedBuilds sets FailedBuild on each service whose production branch's
+// newest build failed. A build is archived only when it ends, so one still
+// running is looked up in the cluster.
+func (h *ProjectsHandler) stampFailedBuilds(ctx context.Context, project, ns string, services []summaryService, envs []kube.KusoEnvironment, failed []db.BuildRecord) {
+	if len(failed) == 0 {
+		return
+	}
+	var running []kube.KusoBuild
+	if h.Kube != nil {
+		var err error
+		if running, err = h.Kube.ListKusoBuildsFiltered(ctx, ns, kube.LabelProject+"="+project+","+builds.LabelBuildState+"!=done", nil); err != nil {
+			h.Logger.Warn("projects summary: list builds", "project", project, "err", err)
+		}
+	}
+	short := func(s string) string { return strings.TrimPrefix(s, project+"-") }
+	for _, e := range envs {
+		if e.Labels[kube.LabelEnv] != "production" {
+			continue
+		}
+		i := slices.IndexFunc(services, func(s summaryService) bool { return s.Metadata.Name == e.Spec.Service })
+		j := slices.IndexFunc(failed, func(r db.BuildRecord) bool {
+			return short(r.Service) == short(e.Spec.Service) && r.Branch == e.Spec.Branch
+		})
+		if i < 0 || j < 0 {
+			continue
+		}
+		rec := failed[j]
+		if slices.ContainsFunc(running, func(b kube.KusoBuild) bool {
+			target := b.Annotations[builds.AnnTargetEnv]
+			return b.Name != rec.BuildName && short(b.Spec.Service) == short(rec.Service) && b.Spec.Branch == rec.Branch &&
+				(target == "" || target == "production")
+		}) {
+			continue
+		}
+		services[i].FailedBuild = &summaryBuild{ID: rec.BuildName, Branch: rec.Branch, Status: rec.Status}
+	}
 }
 
 // summaryPodMetrics returns a per-namespace pod-metrics lookup for one
