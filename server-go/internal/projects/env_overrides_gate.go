@@ -81,7 +81,7 @@ func overrideExecFields(cur *kube.KusoEnvironmentSpec, req PatchEnvOverridesRequ
 		if cur.Overrides != nil {
 			curArgs = cur.Overrides.BuildArgs
 		}
-		if buildArgsChanged(curArgs, *req.BuildArgs) {
+		if BuildArgsChanged(curArgs, *req.BuildArgs) {
 			out = append(out, ExecFieldBuildArgs)
 		}
 	}

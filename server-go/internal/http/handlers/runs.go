@@ -89,12 +89,18 @@ func (h *RunsHandler) List(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "list", err)
 		return
 	}
-	maskRunEnvsIfNeeded(ctx, h.DB, project, out)
+	maskRunsIfNeeded(ctx, h.DB, project, out)
+	// Nobody needs the credentials on this screen; GET one run has the full
+	// command for a caller with secrets:read.
+	for i := range out {
+		out[i].Spec.Command = redact.Argv(out[i].Spec.Command)
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
-// maskRunEnvIfNeeded blanks literal env values on a KusoRun before it
-// goes out to a caller without secrets:read. Mirrors maskEnvIfNeeded.
+// maskRunIfNeeded blanks literal env values and the credentials in the
+// command of a KusoRun before it goes out to a caller without
+// secrets:read. Mirrors maskEnvIfNeeded.
 //
 // A run's spec.env is a RESOLVED SNAPSHOT of its environment's
 // env vars, taken at create time by runs.mergeRunEnv — the same data
@@ -103,15 +109,16 @@ func (h *RunsHandler) List(w http.ResponseWriter, r *http.Request) {
 // printenv past the env-value restriction"), but the read side handed the
 // same printenv output back at VIEWER level, no shell required, and the
 // CR persists until GC.
-func maskRunEnvIfNeeded(ctx context.Context, dbConn *db.DB, project string, run *kube.KusoRun) {
+func maskRunIfNeeded(ctx context.Context, dbConn *db.DB, project string, run *kube.KusoRun) {
 	if run == nil || callerCanReadSecrets(ctx, dbConn, project) {
 		return
 	}
 	maskKusoRunEnv(run.Spec.Env)
+	run.Spec.Command = redact.Argv(run.Spec.Command)
 }
 
-// maskRunEnvsIfNeeded is the slice form for list endpoints.
-func maskRunEnvsIfNeeded(ctx context.Context, dbConn *db.DB, project string, runs []kube.KusoRun) {
+// maskRunsIfNeeded is the slice form for list endpoints.
+func maskRunsIfNeeded(ctx context.Context, dbConn *db.DB, project string, runs []kube.KusoRun) {
 	if len(runs) == 0 || callerCanReadSecrets(ctx, dbConn, project) {
 		return
 	}
@@ -230,7 +237,7 @@ func (h *RunsHandler) Get(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "get", err)
 		return
 	}
-	maskRunEnvIfNeeded(ctx, h.DB, project, out)
+	maskRunIfNeeded(ctx, h.DB, project, out)
 	writeJSON(w, http.StatusOK, out)
 }
 

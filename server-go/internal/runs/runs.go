@@ -42,6 +42,7 @@ import (
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/redact"
 	"kuso/server/internal/releaserun"
 )
 
@@ -207,6 +208,9 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 			return nil, fmt.Errorf("%w: command argv must not contain empty strings", ErrInvalid)
 		}
 	}
+	if _, err := redact.KeepArgv(req.Command, nil); err != nil {
+		return nil, fmt.Errorf("%w: command %v", ErrInvalid, err)
+	}
 	if req.TimeoutSeconds < 0 || req.TimeoutSeconds > 86400 {
 		return nil, fmt.Errorf("%w: timeoutSeconds out of range (1..86400)", ErrInvalid)
 	}
@@ -323,7 +327,7 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 	}
 	s.Logger.Info("runs: created",
 		"name", name, "project", project, "service", service,
-		"timeoutSeconds", req.TimeoutSeconds, "command", strings.Join(req.Command, " "))
+		"timeoutSeconds", req.TimeoutSeconds, "command", redact.Command(strings.Join(req.Command, " ")))
 	if s.Notifier != nil {
 		s.Notifier.Emit(RunEvent{
 			Kind:     "started",

@@ -30,6 +30,9 @@ func (h *ProjectsHandler) GetEnvOverrides(w http.ResponseWriter, r *http.Request
 		h.fail(w, "get env overrides", err)
 		return
 	}
+	if !callerCanReadSecrets(ctx, h.DB, project) {
+		out.Mask()
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -76,6 +79,9 @@ func (h *ProjectsHandler) PatchEnvOverrides(w http.ResponseWriter, r *http.Reque
 	}
 	h.auditEnvAccess(r, "environment.overrides.set", project, service,
 		fmt.Sprintf("overrides of %s/%s env %s now %s", project, service, env, overrideSummary(out)))
+	if !callerCanReadSecrets(ctx, h.DB, project) {
+		out.Mask()
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 

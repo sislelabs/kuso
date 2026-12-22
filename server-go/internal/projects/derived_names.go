@@ -369,6 +369,13 @@ func normalizeServiceDomains(in []ServiceDomain) ([]ServiceDomain, error) {
 	return out, nil
 }
 
+// MaskBuildArgs replaces every build arg value with the mask, in place.
+func MaskBuildArgs(args map[string]string) {
+	for k := range args {
+		args[k] = EnvMaskSentinel
+	}
+}
+
 // unmaskBuildArgs resolves the revision/read mask back to the stored
 // value ("masked means keep existing"). A masked key with no stored value
 // is refused: writing the mask would hand the next build a literal
