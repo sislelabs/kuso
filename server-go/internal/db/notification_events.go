@@ -278,13 +278,15 @@ const closedByOutcome = `CASE
 	WHEN "type" = 'run.failed' THEN ` + laterRow + `r."type" = 'run.succeeded' AND ` + sameService + sameEnv + `
 	  AND COALESCE(NULLIF(r."extra", '')::jsonb->>'command' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'command', TRUE))
 	WHEN "type" = 'cron.failed' THEN ` + laterRow + `r."type" = 'cron.failed' AND ` + sameService + `NULLIF(r."extra", '')::jsonb->>'state' = 'resolved'
-	  AND NULLIF(r."extra", '')::jsonb->>'cron' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'cron')
+	  AND NULLIF(r."extra", '')::jsonb->>'cron' = COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb->>'cron', regexp_replace("NotificationEvent"."title", '^.*/', '')))
 	WHEN "type" = 'backup.failed' THEN ` + laterRow + `r."type" = 'backup.succeeded'
 	  AND (NOT COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb, '{}') ? 'kind'
 	    OR (COALESCE(NULLIF(r."extra", '')::jsonb, '{}') - 'job') @> (NULLIF("NotificationEvent"."extra", '')::jsonb - 'job')))
 	WHEN "type" = 'security.vulnerabilities_found' THEN EXISTS (SELECT 1 FROM "NotificationEvent" r WHERE COALESCE(r."project", '') = '' AND r."type" = 'security.vulnerabilities_found'
 	    AND COALESCE(r."service", '') = '' AND r."id" > "NotificationEvent"."id" AND NULLIF(r."extra", '')::jsonb ? 'digest')
 	WHEN "type" = 'node.updates-available' THEN ` + laterRow + `r."type" = 'node.updates-available')
+	WHEN "type" = 'node.updates-applied' THEN ` + laterRow + `r."type" IN ('node.updates-applied', 'node.recovered') AND r."severity" = 'info'
+	  AND NULLIF(r."extra", '')::jsonb->>'node' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'node')
 	WHEN "type" = 'alert.fired' THEN "createdAt" < CURRENT_TIMESTAMP - INTERVAL '7 days' AND ` + alertRuleID + ` IS NULL
 	ELSE FALSE END`
 

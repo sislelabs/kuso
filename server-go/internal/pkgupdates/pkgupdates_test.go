@@ -2,6 +2,7 @@ package pkgupdates
 
 import (
 	"testing"
+	"time"
 
 	"kuso/server/internal/notify"
 )
@@ -52,27 +53,34 @@ func TestHasUpdates(t *testing.T) {
 	}
 }
 
-// TestShouldNotifyAggregate pins the once-a-day throttle: fire at most
-// once per UTC day, and survive restarts (a stored date for today means
-// don't re-fire even if the process restarts). Empty stored date = never
-// notified → fire.
-func TestShouldNotifyAggregate(t *testing.T) {
+// The digest goes out when a node or a needed reboot is new and once a week
+// otherwise, not every day; what it said survives a restart as one string.
+func TestNextDigest(t *testing.T) {
 	t.Parallel()
-	// Never notified → fire.
-	if !shouldNotifyAggregate("2026-06-10", "") {
-		t.Error("first run of the day should notify")
+	day := time.Date(2026, 12, 22, 9, 0, 0, 0, time.UTC)
+	n := func(name string, count int, reboot bool) Advisory {
+		return Advisory{Node: name, Count: count, RebootRequired: reboot, PkgMgr: "apt", Present: true}
 	}
-	// Already notified today → don't re-fire (restart-safe, per-tick-safe).
-	if shouldNotifyAggregate("2026-06-10", "2026-06-10") {
-		t.Error("already-notified-today must not re-fire")
-	}
-	// A new day → fire again.
-	if !shouldNotifyAggregate("2026-06-11", "2026-06-10") {
-		t.Error("new day should notify")
-	}
-	// Empty today (defensive) → never fire.
-	if shouldNotifyAggregate("", "2026-06-10") {
-		t.Error("empty date must not fire")
+	for _, c := range []struct {
+		name, last string
+		all        []Advisory
+		send       bool
+		next       string
+	}{
+		{"never sent", "", []Advisory{n("a", 2, false)}, true, "2026-12-22 a"},
+		{"same as yesterday", "2026-12-21 a b*", []Advisory{n("b", 9, true), n("a", 3, false)}, false, "2026-12-21 a b*"},
+		{"another node", "2026-12-21 a", []Advisory{n("a", 2, false), n("b", 1, false)}, true, "2026-12-22 a b"},
+		{"now a reboot too", "2026-12-21 a", []Advisory{n("a", 2, true)}, true, "2026-12-22 a*"},
+		{"one was patched", "2026-12-21 a b", []Advisory{n("a", 2, false), n("b", 0, false)}, false, "2026-12-21 a"},
+		{"not probed", "2026-12-21 a b", []Advisory{n("a", 2, false), {Node: "b"}}, false, "2026-12-21 a b"},
+		{"a week later", "2026-12-15 a", []Advisory{n("a", 2, false)}, true, "2026-12-22 a"},
+		{"stored by an older server", "2026-12-21", []Advisory{n("a", 2, false)}, false, "2026-12-21 a"},
+		{"all patched", "2026-12-21 a", []Advisory{n("a", 0, false)}, false, "2026-12-21 "},
+	} {
+		send, next := nextDigest(day, parseDigestState(c.last), c.all)
+		if send != c.send || next.String() != c.next {
+			t.Errorf("%s: send=%v next=%q, want %v %q", c.name, send, next, c.send, c.next)
+		}
 	}
 }
 
@@ -84,10 +92,11 @@ func TestAggregateTitleBody(t *testing.T) {
 		{Node: "server2", Count: 11, RebootRequired: true, Sample: []string{"base-files 1->2"}},
 		{Node: "tickero-node", Count: 4, RebootRequired: true},
 	}
-	_, body := aggregateTitleBody(advs)
+	title, body := aggregateTitleBody(advs)
+	if title != "⚠ 2 nodes need host updates and a reboot" {
+		t.Errorf("title = %q", title)
+	}
 	for _, want := range []string{
-		"2 nodes with pending host package updates",
-		"reboot required on some",
 		"• **server2** — **11** updates · reboot required",
 		"• **tickero-node** — **4** updates · reboot required",
 		"base-files 1->2",
@@ -98,9 +107,9 @@ func TestAggregateTitleBody(t *testing.T) {
 	}
 
 	// Single node, singular wording, no reboot.
-	_, body2 := aggregateTitleBody([]Advisory{{Node: "n", Count: 1}})
-	if !contains(body2, "1 node with pending host package updates") {
-		t.Errorf("single-node header wrong: %q", body2)
+	title, body2 := aggregateTitleBody([]Advisory{{Node: "n", Count: 1}})
+	if title != "⚠ 1 node needs host updates" {
+		t.Errorf("single-node title wrong: %q", title)
 	}
 	if contains(body2, "reboot required") {
 		t.Errorf("should not mention reboot when none required: %q", body2)
@@ -115,7 +124,7 @@ func TestAggregateTitleBody(t *testing.T) {
 func TestDigestAndAppliedCards(t *testing.T) {
 	t.Parallel()
 	d := digestEvent([]Advisory{{Node: "a", Count: 2}, {Node: "b", Count: 1}})
-	if d.Title != "⚠ Host updates available · 2 nodes" {
+	if d.Title != "⚠ 2 nodes need host updates" {
 		t.Errorf("digest Title = %q", d.Title)
 	}
 	if d.Severity != "warn" || d.Description == "" || d.Description != d.Body {

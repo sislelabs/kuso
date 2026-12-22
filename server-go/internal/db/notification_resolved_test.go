@@ -121,6 +121,8 @@ func TestNotificationAttention_ClosesByOutcome(t *testing.T) {
 		{"CVEs then a digest", []ev{{Type: "security.vulnerabilities_found", Severity: "error", Project: "p", Service: "web"}, digest}, 1},
 		{"CVEs all fixed", []ev{digest, {Type: "security.vulnerabilities_found", Extra: x("digest", "true", "state", "resolved")}}, 0},
 		{"host updates", []ev{{Type: "node.updates-available", Severity: "warn"}, {Type: "node.updates-available", Severity: "warn"}}, 1},
+		{"host update stuck, then done", []ev{{Type: "node.updates-applied", Severity: "error", Extra: x("node", "n1")}, {Type: "node.updates-applied", Extra: x("node", "n1")}}, 0},
+		{"cron ran again", []ev{{Type: "cron.failed", Severity: "warn", Project: "p", Service: "web", Title: "✗ Cron failed · p/p-sync"}, {Type: "cron.failed", Project: "p", Service: "web", Extra: x("cron", "p-sync", "state", "resolved")}}, 0},
 		{"old volume alert", []ev{{Type: "alert.fired", Severity: "error", Extra: x("pvc", "data", "namespace", "ns")}, clear("dbpvc:ns/data", "")}, 0},
 		{"old forecast is not the volume alert", []ev{{Type: "alert.fired", Severity: "warn", Project: "p", Extra: x("pvc", "data", "namespace", "ns", "kind", "capacity.forecast")}, clear("dbpvc:ns/data", "p")}, 1},
 		{"old forecast", []ev{{Type: "alert.fired", Severity: "warn", Project: "p", Extra: x("pvc", "data", "namespace", "ns", "kind", "capacity.forecast")}, clear("forecast:pvc:ns/data", "p")}, 0},

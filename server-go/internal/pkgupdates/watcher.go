@@ -3,6 +3,7 @@ package pkgupdates
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -107,34 +108,36 @@ func (w *Watcher) tick(ctx context.Context, logger *slog.Logger) {
 		return // surfacing-only deployment (no notify/dedup store)
 	}
 
-	// Collect every node that currently has actionable updates. The
-	// notification is a single once-a-day digest across ALL of them, not
-	// one event per node — so we gather first, then emit at most once.
-	var pending []Advisory
-	for _, a := range advisories {
-		if a.HasUpdates() {
-			pending = append(pending, a)
-		}
-	}
-	if len(pending) == 0 {
-		return // nothing to report today
-	}
-
-	// Daily throttle: emit at most once per UTC day. The watermark is a
-	// single cluster-wide date (not per-node), so a steady state of
-	// unpatched nodes produces one summary a day, not a page per node
-	// per probe cycle. Survives kuso-server restarts via the Setting kv.
-	today := time.Now().UTC().Format("2006-01-02")
-	last, _ := w.DB.GetSetting(ctx, aggregateNotifiedKey) // "" if unset/err → never notified
-	if !shouldNotifyAggregate(today, last) {
+	raw, err := w.DB.GetSetting(ctx, aggregateNotifiedKey) // "" if unset → never notified
+	if err != nil {
+		logger.Warn("pkgupdates: read last digest", "err", err)
 		return
 	}
-
-	w.Notify.Emit(digestEvent(pending))
-	if err := w.DB.SetSetting(ctx, aggregateNotifiedKey, today, "pkgupdates"); err != nil {
-		logger.Warn("pkgupdates: record daily digest watermark", "err", err)
+	last := parseDigestState(raw)
+	send, next := nextDigest(time.Now(), last, advisories)
+	if send {
+		var pending []Advisory
+		for _, a := range advisories {
+			if a.HasUpdates() {
+				pending = append(pending, a)
+			}
+		}
+		if len(pending) == 0 {
+			return
+		}
+		w.Notify.Emit(digestEvent(pending))
+		logger.Info("pkgupdates: digest notified", "nodes", len(pending))
 	}
-	logger.Info("pkgupdates: daily digest notified", "nodes", len(pending), "date", today)
+	if len(next.nodes) == 0 && len(advisories) > 0 && !slices.ContainsFunc(advisories, func(a Advisory) bool { return !a.Present }) {
+		if err := w.Notify.EmitIfOpen(ctx, notify.EventNodeUpdatesAvailable, func(db.NotificationEvent) bool { return true }, updatesDoneEvent()); err != nil {
+			logger.Warn("pkgupdates: close the digest", "err", err)
+		}
+	}
+	if s := next.String(); s != raw {
+		if err := w.DB.SetSetting(ctx, aggregateNotifiedKey, s, "pkgupdates"); err != nil {
+			logger.Warn("pkgupdates: record digest", "err", err)
+		}
+	}
 }
 
 // List returns the current advisory for every node, parsed from the

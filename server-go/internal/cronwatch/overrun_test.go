@@ -14,6 +14,7 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
 )
@@ -100,5 +101,32 @@ func TestTick_FinishedJobNeverOverruns(t *testing.T) {
 	w.tick(context.Background())
 	if len(got) != 0 {
 		t.Errorf("events = %d, want 0", len(got))
+	}
+}
+
+// A cron that ran to the end closes its open failure once; a run that
+// finished before the failure does not.
+func TestTick_GoodRunClosesTheOpenFailure(t *testing.T) {
+	failedAt := time.Date(2026, 12, 21, 4, 0, 0, 0, time.UTC)
+	done := func(name, cron string, at time.Time) *batchv1.Job {
+		j := runningJob(name, cron, at)
+		j.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: "True"}}
+		j.Status.CompletionTime = &metav1.Time{Time: at}
+		return j
+	}
+	cs := fake.NewSimpleClientset(done("s1", "alpha-sync", failedAt.Add(time.Hour)), done("o1", "alpha-old", failedAt.Add(-time.Hour)))
+	w := newTestWatcher(t, cs, scheduledCron(t, "alpha-sync", "0 4 * * *", "", 0))
+	w.openEvents = func(context.Context, ...notify.EventType) ([]db.NotificationEvent, error) {
+		return []db.NotificationEvent{
+			{Project: "alpha", Service: "web", Title: "✗ Cron failed · alpha/alpha-sync", CreatedAt: failedAt},
+			{Project: "alpha", Service: "web", Extra: map[string]string{"cron": "alpha-old"}, CreatedAt: failedAt},
+		}, nil
+	}
+	var got []notify.Event
+	w.emit = func(e notify.Event) { got = append(got, e) }
+	w.tick(context.Background())
+	w.tick(context.Background())
+	if len(got) != 1 || got[0].Extra["cron"] != "alpha-sync" || got[0].Extra["state"] != "resolved" || got[0].Audience != notify.AudienceFeedOnly {
+		t.Fatalf("events = %+v", got)
 	}
 }

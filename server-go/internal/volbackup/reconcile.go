@@ -492,7 +492,9 @@ func (r *Reconciler) holdEnv(ctx context.Context, e *kube.KusoEnvironment, jobs 
 		r.Logger.Warn("volume backup: pods did not stop, giving up", "env", e.Name, "job", job.Name, "pods", len(pods))
 		if r.Notify != nil {
 			msg := fmt.Sprintf("%s: its pods did not stop within %s, so %s did not run. Nothing was changed and the service is starting again.", e.Name, giveUp, job.Name)
-			r.Notify.Emit(notify.Event{Type: notify.EventBackupFailed, Timestamp: now.UTC(), Title: "✗ Volume job did not run", Description: msg, Body: msg, Severity: "error", Project: e.Spec.Project})
+			r.Notify.Emit(notify.Event{Type: notify.EventBackupFailed, Timestamp: now.UTC(), Title: "✗ Volume job did not run", Description: msg, Body: msg, Severity: "error", Project: e.Spec.Project,
+				// As in backupjobs, so the next run of the same kind closes it.
+				Extra: map[string]string{"job": job.Name, "kind": map[bool]string{true: "restore", false: "backup"}[job.Labels[LabelRole] == RoleRestore], "addon": "", "environment": job.Labels[LabelEnv], "volume": job.Labels[LabelVolume]}})
 		}
 		return r.deleteJob(ctx, job)
 	}
