@@ -172,12 +172,15 @@ func (d *DB) InsertNotificationEvent(ctx context.Context, e NotificationEvent) e
 // had its own all-clear, even while the rule keeps firing for others.
 // The CASE pins the order: the single-probe full all-clear check runs
 // first, so the per-target walk only sees the few fire rows it leaves.
+// The rest closes by outcome (closedByOutcome): a failed build by the next
+// deploy, a failed run or backup by the next good one.
 const attentionPredicate = `(("severity" IN ('warn','error') OR "type" = 'alert.fired' OR "type" = 'update.available' OR "type" LIKE 'security.%')
-	AND NOT ("type" = 'alert.fired' AND COALESCE(NULLIF("extra", '')::jsonb->>'state', '') = 'resolved')
+	AND "type" NOT IN ('build.succeeded', 'build.superseded')
+	AND COALESCE(NULLIF("extra", '')::jsonb->>'state', '') <> 'resolved'
 	AND NOT ("type" = 'alert.fired' AND CASE WHEN EXISTS (
 		SELECT 1 FROM "NotificationEvent" r
 		WHERE r."type" = 'alert.fired'
-		  AND NULLIF(r."extra", '')::jsonb->>'rule_id' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'rule_id'
+		  AND NULLIF(r."extra", '')::jsonb->>'rule_id' = ` + alertRuleID + `
 		  AND COALESCE(r."project", '') = COALESCE("NotificationEvent"."project", '')
 		  AND r."id" > "NotificationEvent"."id"
 		  AND r."project" IS NOT DISTINCT FROM "NotificationEvent"."project"
@@ -216,7 +219,74 @@ const attentionPredicate = `(("severity" IN ('warn','error') OR "type" = 'alert.
 		  AND (r."type" <> 'node.recovered'
 		    OR NULLIF(r."extra", '')::jsonb->>'node' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'node')
 		  AND (r."type" <> 'platform.recovered'
-		    OR NULLIF(r."extra", '')::jsonb->>'component' = ` + platformRecoveryComponent + `)))`
+		    OR NULLIF(r."extra", '')::jsonb->>'component' = ` + platformRecoveryComponent + `))
+	AND NOT ` + closedByOutcome + `)`
+
+// alertRuleID is what an alert's all-clear is matched on. Built-in alerts
+// sent before v0.58 carry no rule_id; theirs is worked out from what they
+// do carry, so the all-clear a newer server sends closes them too.
+const alertRuleID = `COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb->>'rule_id', CASE
+		WHEN NULLIF("NotificationEvent"."extra", '')::jsonb->>'kind' = 'capacity.forecast' THEN
+		  COALESCE('forecast:pvc:' || (NULLIF("NotificationEvent"."extra", '')::jsonb->>'namespace') || '/' || (NULLIF("NotificationEvent"."extra", '')::jsonb->>'pvc'),
+		    'forecast:node:' || (NULLIF("NotificationEvent"."extra", '')::jsonb->>'node') || ':disk')
+		WHEN NULLIF("NotificationEvent"."extra", '')::jsonb ? 'queued' THEN 'builds:backlog'
+		WHEN NULLIF("NotificationEvent"."extra", '')::jsonb ? 'pvc' THEN
+		  COALESCE('dbpvc:' || (NULLIF("NotificationEvent"."extra", '')::jsonb->>'namespace') || '/' || (NULLIF("NotificationEvent"."extra", '')::jsonb->>'pvc'),
+		    'pvc:' || (NULLIF("NotificationEvent"."extra", '')::jsonb->>'pvc') || ':full')
+		WHEN NULLIF("NotificationEvent"."extra", '')::jsonb ? 'node' THEN 'node:' || (NULLIF("NotificationEvent"."extra", '')::jsonb->>'node') || ':disk-pressure'
+		WHEN "NotificationEvent"."title" LIKE '% Alert · Missing objects%' THEN 'missing-objects:' || split_part("NotificationEvent"."body", ' ', 1)
+	END)`
+
+// bumpBranch is the branch of a dependency bump that doesn't build, NULL
+// for any other row. Rows from before v0.58 name it only in the body.
+const bumpBranch = `CASE WHEN "NotificationEvent"."type" = 'deps.failing' THEN COALESCE(
+		NULLIF("NotificationEvent"."extra", '')::jsonb->>'branch',
+		CASE WHEN "NotificationEvent"."body" LIKE '% doesn''t build: %' THEN split_part("NotificationEvent"."body", ' ', 1) END) END`
+
+// sameEnv: r is about the same environment, or one of the two names none.
+const sameEnv = `(COALESCE(NULLIF(r."extra", '')::jsonb->>'env', '') IN ('', COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb->>'env', ''))
+		OR COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb->>'env', '') = '')`
+
+// laterRow finds a newer row r of the same project, by the closer index.
+const laterRow = `EXISTS (SELECT 1 FROM "NotificationEvent" r
+		WHERE COALESCE(r."project", '') = COALESCE("NotificationEvent"."project", '')
+		  AND r."id" > "NotificationEvent"."id" AND `
+
+const sameService = `COALESCE(r."service", '') = COALESCE("NotificationEvent"."service", '') AND `
+
+// deployedLater: a later build deployed the service to the environment. A
+// push that built several services posts one row without a service, whose
+// "deployed" lists every "service/env" it reached.
+const deployedLater = `(` + laterRow + `r."type" = 'build.succeeded' AND ` + sameService + sameEnv + `
+		    AND NOT COALESCE(NULLIF(r."extra", '')::jsonb, '{}') ?| ARRAY['deployed', 'notDeployed'])
+		  OR ` + laterRow + `r."type" = 'build.succeeded' AND COALESCE(r."service", '') IN (COALESCE("NotificationEvent"."service", ''), '')
+		    AND EXISTS (SELECT 1 FROM unnest(string_to_array(NULLIF(r."extra", '')::jsonb->>'deployed', ',')) AS dep(target)
+		      WHERE split_part(dep.target, '/', 1) = "NotificationEvent"."service"
+		        AND COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb->>'env', '') IN ('', split_part(dep.target, '/', 2)))))`
+
+// closedByOutcome covers the problems without a recovery event of their
+// own. A notice nothing can ever close (an alert without a rule, a bump
+// branch that was deleted) stops needing attention with age.
+const closedByOutcome = `CASE
+	WHEN "type" IN ('build.failed', 'build.cancelled', 'security.deploy_blocked')
+	  OR ("type" = 'run.failed' AND NULLIF("extra", '')::jsonb->>'kind' = 'release') THEN ` + deployedLater + `
+	WHEN "type" = 'deploy.regressed' THEN ` + deployedLater + `
+	  OR ` + laterRow + `r."type" = 'deploy.rolledback' AND ` + sameService + sameEnv + `)
+	WHEN "type" = 'deps.failing' AND (` + bumpBranch + `) IS NOT NULL THEN "createdAt" < CURRENT_TIMESTAMP - INTERVAL '14 days'
+	  OR ` + laterRow + `r."type" = 'deps.failing' AND ` + sameService + `NULLIF(r."extra", '')::jsonb->>'branch' = (` + bumpBranch + `))
+	WHEN "type" = 'deps.failing' THEN ` + deployedLater + `
+	WHEN "type" = 'run.failed' THEN ` + laterRow + `r."type" = 'run.succeeded' AND ` + sameService + sameEnv + `
+	  AND COALESCE(NULLIF(r."extra", '')::jsonb->>'command' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'command', TRUE))
+	WHEN "type" = 'cron.failed' THEN ` + laterRow + `r."type" = 'cron.failed' AND ` + sameService + `NULLIF(r."extra", '')::jsonb->>'state' = 'resolved'
+	  AND NULLIF(r."extra", '')::jsonb->>'cron' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'cron')
+	WHEN "type" = 'backup.failed' THEN ` + laterRow + `r."type" = 'backup.succeeded'
+	  AND (NOT COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb, '{}') ? 'kind'
+	    OR (COALESCE(NULLIF(r."extra", '')::jsonb, '{}') - 'job') @> (NULLIF("NotificationEvent"."extra", '')::jsonb - 'job')))
+	WHEN "type" = 'security.vulnerabilities_found' THEN EXISTS (SELECT 1 FROM "NotificationEvent" r WHERE COALESCE(r."project", '') = '' AND r."type" = 'security.vulnerabilities_found'
+	    AND COALESCE(r."service", '') = '' AND r."id" > "NotificationEvent"."id" AND NULLIF(r."extra", '')::jsonb ? 'digest')
+	WHEN "type" = 'node.updates-available' THEN ` + laterRow + `r."type" = 'node.updates-available')
+	WHEN "type" = 'alert.fired' THEN "createdAt" < CURRENT_TIMESTAMP - INTERVAL '7 days' AND ` + alertRuleID + ` IS NULL
+	ELSE FALSE END`
 
 // platformRecoveryComponent is the platform.recovered component that
 // closes a platform.unhealthy, ingress.down or alert.engine_degraded row.
@@ -269,6 +339,31 @@ func (d *DB) ListOpenNotificationEvents(ctx context.Context, types []string) ([]
 		return []NotificationEvent{}, nil
 	}
 	return d.listNotificationEventsWhere(ctx, notificationEventCap, false, true, "", types)
+}
+
+// OpenAlert is a fired alert that still needs attention.
+type OpenAlert struct {
+	RuleID, Project, Severity string
+}
+
+// OpenAlerts returns the alert.fired rows that still need attention and
+// have a rule, newest first.
+func (d *DB) OpenAlerts(ctx context.Context) ([]OpenAlert, error) {
+	rows, err := d.QueryContext(ctx, `SELECT `+alertRuleID+`, COALESCE("project", ''), "severity" FROM "NotificationEvent"
+		WHERE "type" = 'alert.fired' AND `+alertRuleID+` IS NOT NULL AND `+attentionPredicate+` ORDER BY "id" DESC LIMIT 500`)
+	if err != nil {
+		return nil, fmt.Errorf("list open alerts: %w", err)
+	}
+	defer rows.Close()
+	var out []OpenAlert
+	for rows.Next() {
+		var a OpenAlert
+		if err := rows.Scan(&a.RuleID, &a.Project, &a.Severity); err != nil {
+			return nil, fmt.Errorf("scan open alert: %w", err)
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
 }
 
 // listNotificationEvents: project "" = every project.
