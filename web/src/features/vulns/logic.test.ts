@@ -49,6 +49,15 @@ describe("filterFindings", () => {
     expect(ids(filterFindings(all, { severities: sev, fixableOnly: true, showIgnored: false }))).toEqual(["A"]);
   });
 
+  it("finds every word of a query in the id, package or title", () => {
+    const xs = [f("CVE-2026-1", "LOW", { pkgName: "openssl", title: "Out-of-bounds read" }), f("CVE-2026-2", "LOW", { pkgName: "zlib" })];
+    const find = (query: string) => ids(filterFindings(xs, { severities: new Set(), fixableOnly: false, showIgnored: true, query }));
+    expect(find("OpenSSL bounds")).toEqual(["CVE-2026-1"]);
+    expect(find("2026-2")).toEqual(["CVE-2026-2"]);
+    expect(find("openssl zlib")).toEqual([]);
+    expect(find("  ")).toHaveLength(2);
+  });
+
   it("treats a blank fixedVersion as not fixable", () => {
     const xs = [f("E", "HIGH", { fixedVersion: " " })];
     expect(filterFindings(xs, { severities: new Set(), fixableOnly: true, showIgnored: true })).toEqual([]);

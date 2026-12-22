@@ -240,3 +240,25 @@ test.describe("a new project whose service isn't created", () => {
     });
   });
 });
+
+test("a long vulnerability list draws 100 rows, filters over all of them and opens in full", async ({ page }) => {
+  await mockApi(page);
+  await page.route(/\/api\/projects\/shop\/services\/api\/vulns(\?|$)/, async (route) => {
+    const findings = Array.from({ length: 558 }, (_, i) => ({
+      vulnId: `CVE-2026-${1000 + i}`, pkgName: i === 500 ? "leftpad" : "openssl", pkgType: "debian", installedVersion: "1", severity: "LOW", ignored: false,
+    }));
+    const scan = { id: 1, digest: "d", imageRef: "i", status: "succeeded", reason: "nightly", createdAt: new Date().toISOString(), counts: { critical: 0, high: 0, medium: 0, low: 558, unknown: 0, fixableCritical: 0, fixableHigh: 0 }, ignoredCount: 0 };
+    return route.fulfill({ json: { policy: "inherit", effectiveMode: "report", image: { ownerKind: "service", project: "shop", service: "api", env: "production", imageRef: "i", digest: "d", scan }, findings } });
+  });
+  await page.goto("/projects/shop/services/api?tab=vulnerabilities");
+  const table = page.getByRole("table", { name: "Vulnerabilities" });
+  const rows = table.locator("tbody tr");
+  await expect(rows).toHaveCount(100);
+  await page.getByRole("searchbox", { name: "Filter findings" }).fill("leftpad");
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("CVE-2026-1500");
+  await page.getByRole("searchbox", { name: "Filter findings" }).fill("");
+  await page.getByRole("button", { name: "Show all 558" }).press("Enter");
+  await expect(rows).toHaveCount(558);
+  await expect(rows.nth(100)).toBeFocused();
+});

@@ -26,14 +26,22 @@ export type FindingFilter = {
   severities: ReadonlySet<Severity>;
   fixableOnly: boolean;
   showIgnored: boolean;
+  // Matches the id, package, version, title or path; every word must appear.
+  query?: string;
 };
 
 export function filterFindings(findings: readonly VulnFinding[], f: FindingFilter): VulnFinding[] {
+  const words = (f.query ?? "").toLowerCase().split(/\s+/).filter(Boolean);
+  const matches = (x: VulnFinding) => {
+    const text = [x.vulnId, x.pkgName, x.installedVersion, x.fixedVersion, x.title, x.target].join(" ").toLowerCase();
+    return words.every((w) => text.includes(w));
+  };
   return findings.filter(
     (x) =>
       (f.severities.size === 0 || f.severities.has(x.severity)) &&
       (!f.fixableOnly || isFixable(x)) &&
-      (f.showIgnored || !x.ignored),
+      (f.showIgnored || !x.ignored) &&
+      (words.length === 0 || matches(x)),
   );
 }
 
