@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -177,5 +178,82 @@ func TestApplyServiceChanges_ChecksWhatWasSeenUnderTheLock(t *testing.T) {
 		if v.Name == "MODE" && v.Value != "teammate" {
 			t.Fatalf("MODE = %q: the value saved meanwhile was replaced unseen", v.Value)
 		}
+	}
+}
+
+// ux-3 across replicas: the service lock is per process, so a value another
+// server saves after the check must be caught by the write itself.
+func TestApplyServiceChanges_KeepsAnotherReplicasSave(t *testing.T) {
+	for _, c := range []struct {
+		name, key, old, mine string
+		unset                bool
+	}{
+		{name: "on the service", key: "NODE_ENV", old: "production", mine: "staging"},
+		{name: "in the secret", key: "API_KEY", old: "sk-1", mine: "sk-2"},
+		{name: "new in the secret", key: "API_KEY", mine: "sk-2"},
+		{name: "unset on the service", key: "NODE_ENV", old: "production", unset: true},
+		{name: "unset in the secret", key: "API_KEY", old: "sk-1", unset: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			s := stagedFixture(t)
+			ctx := context.Background()
+			value := func() string {
+				vars, err := s.GetEnvRevealed(ctx, "alpha", "web")
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, v := range vars {
+					if v.Name == c.key {
+						return v.Value
+					}
+				}
+				return ""
+			}
+			other := New(s.Kube, s.Namespace)
+			var seen *EnvVar
+			var now []EnvVar
+			if c.old != "" {
+				if _, err := s.SetEnvValue(ctx, "alpha", "web", c.key, c.old); err != nil {
+					t.Fatal(err)
+				}
+				seen = &EnvVar{Name: c.key, Value: c.old}
+				now = []EnvVar{*seen}
+			}
+			req := ServiceChangesRequest{EnvSeen: map[string]*EnvVar{c.key: seen}}
+			if c.unset {
+				req.EnvUnset = []string{c.key}
+			} else {
+				// Twice: the request's own first write is not a conflict.
+				req.EnvSet = []ServiceChangeEnvSet{{Name: c.key, Value: "first"}, {Name: c.key, Value: c.mine}}
+			}
+			req.EnvNow = func(context.Context) ([]EnvVar, error) {
+				_, err := other.SetEnvValue(ctx, "alpha", "web", c.key, "teammate")
+				return now, err
+			}
+			res, err := s.ApplyServiceChanges(ctx, "alpha", "web", req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if r := res.Results[0]; r.OK || !errors.Is(r.Err, ErrConflict) {
+				t.Errorf("result = %+v, want a conflict", r)
+			}
+			if v := value(); v != "teammate" {
+				t.Errorf("%s = %q, want the other replica's value kept", c.key, v)
+			}
+
+			req.EnvSeen[c.key] = &EnvVar{Name: c.key, Value: "teammate"}
+			req.EnvNow = func(context.Context) ([]EnvVar, error) { return []EnvVar{{Name: c.key, Value: "teammate"}}, nil }
+			if res, err = s.ApplyServiceChanges(ctx, "alpha", "web", req); err != nil {
+				t.Fatal(err)
+			}
+			for _, r := range res.Results {
+				if !r.OK {
+					t.Errorf("nothing changed meanwhile: %+v", r)
+				}
+			}
+			if v := value(); v != c.mine {
+				t.Errorf("%s = %q, want %q", c.key, v, c.mine)
+			}
+		})
 	}
 }

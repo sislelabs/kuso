@@ -385,6 +385,9 @@ func (s *Service) setEnvVarLocked(ctx context.Context, ns, project, service, nam
 // this replica: the list is never carried over from an earlier read.
 func (s *Service) putEnvVarLocked(ctx context.Context, rev *revisionScope, ns, project, service string, next kube.KusoEnvVar) (*kube.KusoService, error) {
 	updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, service, func(svc *kube.KusoService) error {
+		if err := checkServiceVarBaseline(ctx, svc, next.Name); err != nil {
+			return err
+		}
 		replaced := false
 		for i := range svc.Spec.EnvVars {
 			if svc.Spec.EnvVars[i].Name == next.Name {
@@ -514,6 +517,9 @@ func (s *Service) clearCREnvVarIfPresent(ctx context.Context, ns, project, servi
 	}
 	if present {
 		if _, err = s.updateOwnedServiceWithRetry(ctx, ns, project, service, func(svc *kube.KusoService) error {
+			if err := checkServiceVarBaseline(ctx, svc, name); err != nil {
+				return err
+			}
 			out := svc.Spec.EnvVars[:0]
 			for _, e := range svc.Spec.EnvVars {
 				if e.Name != name {
@@ -612,6 +618,9 @@ func (s *Service) UnsetEnvVar(ctx context.Context, project, service, name string
 	var notFound bool
 	updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, service, func(svc *kube.KusoService) error {
 		notFound = false
+		if err := checkServiceVarBaseline(ctx, svc, name); err != nil {
+			return err
+		}
 		out := make([]kube.KusoEnvVar, 0, len(svc.Spec.EnvVars))
 		found := false
 		for _, e := range svc.Spec.EnvVars {
@@ -706,6 +715,9 @@ func (s *Service) tryUpsertManagedSecretKey(ctx context.Context, ns, project, se
 	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
 	sec, err := secrets.Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
+		if berr := checkSecretVarBaseline(ctx, nil, key); berr != nil {
+			return berr
+		}
 		sec = &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
 				Name:      name,
@@ -728,6 +740,10 @@ func (s *Service) tryUpsertManagedSecretKey(ctx context.Context, ns, project, se
 			// A concurrent creator won the race — fall through to a
 			// read-modify-write patch so we don't clobber its keys.
 			if apierrors.IsAlreadyExists(cerr) {
+				if ctx.Value(envBaselineKey{}) != nil {
+					// Read it first: it may hold this key.
+					return apierrors.NewConflict(corev1.Resource("secrets"), name, cerr)
+				}
 				return s.patchManagedSecretKey(ctx, ns, name, key, value)
 			}
 			return fmt.Errorf("create secret %s: %w", name, cerr)
@@ -736,6 +752,9 @@ func (s *Service) tryUpsertManagedSecretKey(ctx context.Context, ns, project, se
 	}
 	if err != nil {
 		return fmt.Errorf("read secret %s: %w", name, err)
+	}
+	if err := checkSecretVarBaseline(ctx, sec.Data, key); err != nil {
+		return err
 	}
 	// RMW: copy the existing Data, set only our key, write the whole
 	// object back. This preserves every other key; Update carries the
@@ -806,6 +825,9 @@ func (s *Service) tryRemoveManagedSecretKey(ctx context.Context, ns, project, se
 	}
 	if _, ok := sec.Data[key]; !ok {
 		return false, nil
+	}
+	if err := checkSecretVarBaseline(ctx, sec.Data, key); err != nil {
+		return false, err
 	}
 	if len(sec.Data) == 1 {
 		if derr := s.Kube.DeleteManagedSecret(ctx, ns, project, service, name, metav1.DeleteOptions{
