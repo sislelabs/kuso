@@ -13,8 +13,10 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"time"
 )
 
@@ -71,26 +73,29 @@ type ProjectCostDay struct {
 	CPUMilliHours int64     `json:"cpuMilliHours"`
 	MemGBHours    float64   `json:"memGBHours"`
 	SampleCount   int       `json:"sampleCount"`
+	// The day's summed samples, which the totals add up.
+	cpuMilli int64
+	memBytes float64
 }
 
 // ProjectCostRollup returns per-(project, day) usage. Used for trend
-// charts on the rewritten /settings/usage page.
+// charts on the rewritten /settings/usage page. Each day is grouped on its
+// own: grouping the whole window by day sorts every sample on disk.
 func (d *DB) ProjectCostRollup(ctx context.Context, days int) ([]ProjectCostDay, error) {
 	if days <= 0 || days > 365 {
 		days = 30
 	}
 	since := time.Now().UTC().AddDate(0, 0, -days).Truncate(24 * time.Hour)
 	rows, err := d.QueryContext(ctx, `
-		SELECT
-		  "project",
-		  date_trunc('day', "ts") AS day,
-		  COALESCE(SUM("cpuMilli") * (5.0/60.0), 0)::BIGINT     AS cpu_milli_hours,
-		  COALESCE(SUM("memBytes" / 1e9) * (5.0/60.0), 0)::FLOAT AS mem_gb_hours,
-		  COUNT(*) AS sample_count
-		FROM "ProjectMetric"
-		WHERE "ts" >= $1
-		GROUP BY "project", date_trunc('day', "ts")
-		ORDER BY day ASC, "project" ASC
+		SELECT m."project", d.day, m.cpu, m.mem, m.n
+		FROM generate_series(date_trunc('day', $1::timestamptz), now() + interval '1 day', interval '1 day') d(day)
+		CROSS JOIN LATERAL (
+			SELECT "project", SUM("cpuMilli")::BIGINT AS cpu, SUM("memBytes")::FLOAT AS mem, COUNT(*) AS n
+			FROM "ProjectMetric"
+			WHERE "ts" >= GREATEST(d.day, $1::timestamptz) AND "ts" < d.day + interval '1 day'
+			GROUP BY "project"
+		) m
+		ORDER BY d.day, m."project"
 	`, since)
 	if err != nil {
 		return nil, fmt.Errorf("project cost rollup: %w", err)
@@ -99,12 +104,19 @@ func (d *DB) ProjectCostRollup(ctx context.Context, days int) ([]ProjectCostDay,
 	out := make([]ProjectCostDay, 0, days*4)
 	for rows.Next() {
 		var r ProjectCostDay
-		if err := rows.Scan(&r.Project, &r.Day, &r.CPUMilliHours, &r.MemGBHours, &r.SampleCount); err != nil {
+		if err := rows.Scan(&r.Project, &r.Day, &r.cpuMilli, &r.memBytes, &r.SampleCount); err != nil {
 			return nil, fmt.Errorf("scan project cost row: %w", err)
 		}
+		r.CPUMilliHours, r.MemGBHours = sampleHours(r.cpuMilli, r.memBytes)
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// sampleHours turns sums over 5-minute samples (12 an hour) into CPU
+// milli-hours, to the nearest with a half rounded down, and GB-hours.
+func sampleHours(cpuMilli int64, memBytes float64) (int64, float64) {
+	return (cpuMilli + 5) / 12, memBytes / 1e9 / 12
 }
 
 // ProjectCostTotal is the rolled-up total across the window for one
@@ -117,35 +129,28 @@ type ProjectCostTotal struct {
 	Days          int     `json:"days"`
 }
 
-// ProjectCostTotals collapses ProjectMetric across the window into
-// per-project totals, ordered most-expensive first.
-func (d *DB) ProjectCostTotals(ctx context.Context, days int) ([]ProjectCostTotal, error) {
-	if days <= 0 || days > 365 {
-		days = 30
-	}
-	since := time.Now().UTC().AddDate(0, 0, -days).Truncate(24 * time.Hour)
-	rows, err := d.QueryContext(ctx, `
-		SELECT
-		  "project",
-		  COALESCE(SUM("cpuMilli") * (5.0/60.0), 0)::BIGINT     AS cpu_milli_hours,
-		  COALESCE(SUM("memBytes" / 1e9) * (5.0/60.0), 0)::FLOAT AS mem_gb_hours
-		FROM "ProjectMetric"
-		WHERE "ts" >= $1
-		GROUP BY "project"
-		ORDER BY cpu_milli_hours DESC
-	`, since)
-	if err != nil {
-		return nil, fmt.Errorf("project cost totals: %w", err)
-	}
-	defer rows.Close()
-	out := make([]ProjectCostTotal, 0, 16)
-	for rows.Next() {
-		var r ProjectCostTotal
-		if err := rows.Scan(&r.Project, &r.CPUMilliHours, &r.MemGBHours); err != nil {
-			return nil, fmt.Errorf("scan project cost total: %w", err)
+// ProjectCostTotals collapses the days of a rollup into per-project totals,
+// ordered most-expensive first. It adds up the samples, not the days'
+// rounded hours.
+func ProjectCostTotals(daily []ProjectCostDay, days int) []ProjectCostTotal {
+	sums := map[string]*ProjectCostDay{}
+	for _, r := range daily {
+		s := sums[r.Project]
+		if s == nil {
+			s = &ProjectCostDay{}
+			sums[r.Project] = s
 		}
-		r.Days = days
-		out = append(out, r)
+		s.cpuMilli += r.cpuMilli
+		s.memBytes += r.memBytes
 	}
-	return out, rows.Err()
+	out := make([]ProjectCostTotal, 0, len(sums))
+	for project, s := range sums {
+		t := ProjectCostTotal{Project: project, Days: days}
+		t.CPUMilliHours, t.MemGBHours = sampleHours(s.cpuMilli, s.memBytes)
+		out = append(out, t)
+	}
+	slices.SortFunc(out, func(a, b ProjectCostTotal) int {
+		return cmp.Or(cmp.Compare(b.CPUMilliHours, a.CPUMilliHours), cmp.Compare(a.Project, b.Project))
+	})
+	return out
 }
