@@ -22,6 +22,8 @@ import (
 // round-trips the masked export needs the live CR to recover the real
 // stored values.
 type projectsReconciler interface {
+	Get(ctx context.Context, name string) (*kube.KusoProject, error)
+	CheckUpdate(ctx context.Context, name string, req projects.UpdateProjectRequest) error
 	Update(ctx context.Context, name string, req projects.UpdateProjectRequest) (*kube.KusoProject, error)
 	GetService(ctx context.Context, project, service string) (*kube.KusoService, error)
 	AddService(ctx context.Context, project string, req projects.CreateServiceRequest) (*kube.KusoService, error)
@@ -45,6 +47,8 @@ type addonsReconciler interface {
 	Add(ctx context.Context, project string, req addons.CreateAddonRequest) (*kube.KusoAddon, error)
 	Update(ctx context.Context, project, name string, req addons.UpdateAddonRequest) (*kube.KusoAddon, error)
 	Delete(ctx context.Context, project, addon string) error
+	EnablePublicTCP(ctx context.Context, project, name string, opts addons.PublicTCPOptions) (*kube.KusoAddonPublicTCP, error)
+	DisablePublicTCP(ctx context.Context, project, name string) error
 	ListRetained(ctx context.Context, project string) ([]addons.RetainedAddon, error)
 	Reattach(ctx context.Context, project, name string, req addons.ReattachRequest) (*kube.KusoAddon, error)
 	CheckAdd(ctx context.Context, project string, req addons.CreateAddonRequest, then *addons.UpdateAddonRequest) error
@@ -157,10 +161,12 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 
 	out := &ApplyResult{Plan: plan}
 
-	// Project-level settings. Idempotent: an unchanged value is a no-op
-	// write on the project CR.
-	for _, req := range projectUpdateReqs(f) {
-		if _, err := r.Projects.Update(ctx, f.Project, req); err != nil {
+	settings := plan.project
+	if settings == nil {
+		settings = projectSettings(f, kube.KusoProjectSpec{})
+	}
+	for _, s := range settings {
+		if _, err := r.Projects.Update(ctx, f.Project, s.req); err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "project:" + f.Project, Op: "update", Message: err.Error()})
 		}
 	}
@@ -178,6 +184,21 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 		desiredCrons[c.Name] = c
 	}
 
+	setPublicTCP := func(name, op string) {
+		p, ok := plan.addonTCP[name]
+		if !ok {
+			return
+		}
+		var err error
+		if p.Enabled {
+			_, err = r.Addons.EnablePublicTCP(ctx, f.Project, name, p.options())
+		} else {
+			err = r.Addons.DisablePublicTCP(ctx, f.Project, name)
+		}
+		if err != nil {
+			out.Errors = append(out.Errors, StepError{Resource: "addon:" + name, Op: op, Message: "publicTCP: " + err.Error()})
+		}
+	}
 	for _, name := range plan.AddonsToCreate {
 		a := desiredAddons[name]
 		if i := slices.IndexFunc(plan.AddonsRetained, func(k RetainedAddon) bool { return k.Name == name }); i >= 0 && opts.AdoptData {
@@ -203,15 +224,16 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 				out.Errors = append(out.Errors, StepError{Resource: "addon:" + name, Op: "update", Message: err.Error()})
 			}
 		}
+		setPublicTCP(name, "create")
 	}
 	for _, name := range plan.AddonsToUpdate {
 		req, planned := plan.addonPatch[name]
-		if !planned {
-			continue
+		if planned && req != (addons.UpdateAddonRequest{}) {
+			if _, err := r.Addons.Update(ctx, f.Project, name, req); err != nil {
+				out.Errors = append(out.Errors, StepError{Resource: "addon:" + name, Op: "update", Message: err.Error()})
+			}
 		}
-		if _, err := r.Addons.Update(ctx, f.Project, name, req); err != nil {
-			out.Errors = append(out.Errors, StepError{Resource: "addon:" + name, Op: "update", Message: err.Error()})
-		}
+		setPublicTCP(name, "update")
 	}
 	for _, name := range plan.AddonsToDelete {
 		if err := r.Addons.Delete(ctx, f.Project, name); err != nil {
@@ -386,28 +408,6 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 	return out, nil
 }
 
-// projectUpdateReqs are the project settings the file carries, one request
-// each so that a refused one doesn't hold back the others.
-func projectUpdateReqs(f *File) []projects.UpdateProjectRequest {
-	var out []projects.UpdateProjectRequest
-	if f.Uptime != nil {
-		out = append(out, projects.UpdateProjectRequest{Uptime: &projects.UpdateUptimeSpec{Disabled: new(f.Uptime.Disabled)}})
-	}
-	if f.Previews != nil {
-		pv := &projects.UpdateProjectPreviewsSpec{
-			SkipDrafts: new(f.Previews.SkipDrafts), RequireLabel: new(f.Previews.RequireLabel), ReclaimAfterDays: f.Previews.ReclaimAfterDays,
-		}
-		if b := f.Previews.BranchEnvs; b != nil {
-			pv.BranchEnvs = &projects.BranchEnvsRequest{Pattern: b.Pattern, TTL: b.TTL, Max: b.Max}
-		}
-		out = append(out, projects.UpdateProjectRequest{Previews: pv})
-	}
-	if f.RequestLimits != nil {
-		out = append(out, projects.UpdateProjectRequest{RequestLimits: f.RequestLimits.patch()})
-	}
-	return out
-}
-
 // serviceCreateReq maps a kuso.yaml ServiceSpec to the projects domain
 // create request, covering every field the schema exposes.
 func serviceCreateReq(s ServiceSpec) projects.CreateServiceRequest {
@@ -454,6 +454,9 @@ func serviceCreateReq(s ServiceSpec) projects.CreateServiceRequest {
 		if s.Sleep.ServeStale != nil {
 			req.Sleep.ServeStale = *s.Sleep.ServeStale
 		}
+		if s.Sleep.WakeOn != nil {
+			req.Sleep.ExcludePaths = s.Sleep.WakeOn.ExcludePaths
+		}
 	}
 	if s.Static != nil {
 		req.Static = &projects.ServiceStaticSpec{BuildCmd: s.Static.BuildCmd, OutputDir: s.Static.OutputDir}
@@ -497,6 +500,8 @@ func serviceCreateReq(s ServiceSpec) projects.CreateServiceRequest {
 	req.Dockerfile = s.Dockerfile
 	req.Resources = s.Resources.patch()
 	req.StrictBuildSecrets = s.StrictBuildSecrets
+	req.Previews = s.Previews.patch()
+	req.DependencyUpdates = s.DependencyUpdates.patch()
 	return req
 }
 
@@ -596,6 +601,9 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 			}
 			nonProd = s.Sleep.NonProduction
 			sleep.ServeStale = s.Sleep.ServeStale
+			if w := s.Sleep.WakeOn; w != nil {
+				sleep.WakeOn = &projects.PatchWakeOnRequest{ExcludePaths: w.ExcludePaths, Clear: len(w.ExcludePaths) == 0}
+			}
 		}
 		sleep.Enabled = &enabled
 		sleep.AfterMinutes = &after
@@ -712,6 +720,8 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 		Dockerfile:           dockerfile,
 		Resources:            s.Resources.patch(),
 		StrictBuildSecrets:   s.StrictBuildSecrets,
+		Previews:             s.Previews.patch(),
+		DependencyUpdates:    s.DependencyUpdates.patch(),
 	}
 }
 
@@ -740,12 +750,22 @@ func addonCreateReq(a AddonSpec) addons.CreateAddonRequest {
 		UseInstanceAddon: a.UseInstanceAddon,
 		TLS:              a.TLS,
 	}
-	if a.Pooler != nil {
-		req.Pooler = &kube.KusoAddonPooler{Enabled: a.Pooler.Enabled}
+	if p := a.Pooler; p != nil {
+		req.Pooler = &kube.KusoAddonPooler{
+			Enabled: p.Enabled, ExternalBackend: p.ExternalBackend != nil && *p.ExternalBackend, Host: p.Host, Port: p.Port, PoolSize: p.PoolSize,
+		}
 	}
 	if a.External != nil {
-		req.External = &kube.KusoAddonExternal{SecretName: a.External.SecretName}
+		req.External = &kube.KusoAddonExternal{SecretName: a.External.SecretName, SecretKeys: a.External.SecretKeys}
 	}
+	if a.Placement != nil {
+		req.Placement = &kube.KusoPlacement{Labels: a.Placement.Labels, Nodes: a.Placement.Nodes}
+	}
+	if res := a.Resources.patch(); res != nil {
+		req.Resources = *res
+	}
+	req.SingleNode = a.SingleNode != nil && *a.SingleNode
+	req.WebUI = a.WebUI != nil && *a.WebUI
 	return req
 }
 
@@ -754,7 +774,7 @@ func addonCreateReq(a AddonSpec) addons.CreateAddonRequest {
 // set.
 func addonBackupUpdateReq(a AddonSpec) addons.UpdateAddonRequest {
 	sched := a.Backup.Schedule
-	patch := &addons.UpdateBackupPatch{Schedule: &sched}
+	patch := &addons.UpdateBackupPatch{Schedule: &sched, Exempt: a.Backup.Exempt}
 	if a.Backup.RetentionDays != nil {
 		retention := *a.Backup.RetentionDays
 		patch.RetentionDays = &retention

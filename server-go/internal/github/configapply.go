@@ -139,7 +139,8 @@ var ErrConfigExecNotAllowed = errors.New("config-as-code: execution change outsi
 // ref to an existing addon the service doesn't already use, which would
 // hand the pusher that addon's credentials; an addon the same push
 // creates is fine, it holds no data yet. The same goes for a shared secret
-// key the service doesn't already get.
+// key the service doesn't already get, and for what only an instance admin
+// may change (spec.Plan.AdminChanges): a pusher isn't one.
 func checkConfigExecChanges(plan *spec.Plan, f *spec.File, proj *kube.KusoProject, svcs []unstructured.Unstructured, pushed string) error {
 	if plan == nil {
 		return nil
@@ -237,7 +238,10 @@ func checkConfigExecChanges(plan *spec.Plan, f *spec.File, proj *kube.KusoProjec
 		}
 	}
 
-	var refused []string
+	var refused, adminOnly []string
+	for _, c := range plan.AdminChanges {
+		adminOnly = append(adminOnly, c.Resource+" ("+strings.Join(c.Fields, ", ")+")")
+	}
 	for _, res := range order {
 		name, ok := strings.CutPrefix(res, "service:")
 		if !ok || !builtByPushed(name) {
@@ -245,10 +249,13 @@ func checkConfigExecChanges(plan *spec.Plan, f *spec.File, proj *kube.KusoProjec
 		}
 	}
 	sort.Strings(badRefs)
-	if len(refused) == 0 && len(badRefs) == 0 && len(newKeys) == 0 {
+	if len(refused) == 0 && len(badRefs) == 0 && len(newKeys) == 0 && len(adminOnly) == 0 {
 		return nil
 	}
 	var msg []string
+	if len(adminOnly) > 0 {
+		msg = append(msg, "kuso.yaml changes "+strings.Join(adminOnly, "; ")+", which only an instance admin may")
+	}
 	if len(refused) > 0 {
 		msg = append(msg, fmt.Sprintf("kuso.yaml changes %s, which %s doesn't build", strings.Join(refused, "; "), pushed))
 	}
@@ -258,8 +265,12 @@ func checkConfigExecChanges(plan *spec.Plan, f *spec.File, proj *kube.KusoProjec
 	if len(newKeys) > 0 {
 		msg = append(msg, "kuso.yaml gives services shared secret keys they don't have yet: "+strings.Join(newKeys, "; "))
 	}
-	return fmt.Errorf("%w: %s; a project admin has to apply that with `kuso apply`",
-		ErrConfigExecNotAllowed, strings.Join(msg, "; "))
+	who := "a project admin"
+	if len(adminOnly) > 0 {
+		who = "an instance admin"
+	}
+	return fmt.Errorf("%w: %s; %s has to apply that with `kuso apply`",
+		ErrConfigExecNotAllowed, strings.Join(msg, "; "), who)
 }
 
 // pushBuilds indexes the file's and the live services by short name, with
@@ -405,8 +416,14 @@ func (d *Dispatcher) applyPushedConfig(ctx context.Context, proj *kube.KusoProje
 	}
 	if !configPruneAllowed(proj) {
 		if held := plan.HoldAddonLosses(); len(held) > 0 {
-			note += "; addon changes that lose backups or a pooler ignored (" + strings.Join(held, ", ") + ")"
+			note += "; addon changes that lose backups, a pooler or a public port ignored (" + strings.Join(held, ", ") + ")"
 			d.Logger.Warn("config-as-code: destructive addon changes ignored on push", "project", proj.Name, "addons", held)
+		}
+		// Files written while apply ignored baseDomain may name an old one,
+		// and moving it moves every generated host.
+		if plan.HoldBaseDomain() {
+			note += "; baseDomain change ignored (a person has to run `kuso apply` to move the generated hosts)"
+			d.Logger.Warn("config-as-code: baseDomain change ignored on push", "project", proj.Name)
 		}
 	}
 	err = checkConfigExecChanges(plan, parsed, proj, svcs, pushed)

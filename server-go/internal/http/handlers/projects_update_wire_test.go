@@ -87,7 +87,9 @@ func TestApiv1UpdateToDomain_CoversEveryDomainField(t *testing.T) {
 			walk(path, v.Elem())
 		case reflect.Struct:
 			for i := 0; i < v.NumField(); i++ {
-				walk(path+"."+v.Type().Field(i).Name, v.Field(i))
+				if f := v.Type().Field(i); f.Tag.Get("json") != "-" { // "-": kuso.yml only
+					walk(path+"."+f.Name, v.Field(i))
+				}
 			}
 		default:
 			if v.IsZero() {

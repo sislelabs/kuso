@@ -67,8 +67,7 @@ services:
     sleep:
       enabled: true
       afterMinutes: 30
-    # sleep.wakeOn.excludePaths is NOT a kuso.yml field — set it with
-    # `kuso project service sleep --exclude-path` (references/runtime.md); apply leaves it untouched.
+      wakeOn: { excludePaths: [/webhook] }   # stays awake so these always answer
     scale: { min: 0, max: 5, targetCPU: 70 }
 
 addons:

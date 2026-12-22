@@ -254,3 +254,21 @@ func TestCheckConfigExecChanges_SharedKeys(t *testing.T) {
 		}
 	}
 }
+
+// Even with every service built from the pushed repo, a push can't do what
+// the API keeps for admins: a public port, a quota, a new pooler host.
+func TestCheckConfigExecChanges_AdminSettings(t *testing.T) {
+	proj := &kube.KusoProject{Spec: kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/org/app"}}}
+	change := func(res, field string) []spec.ExecChange {
+		return []spec.ExecChange{{Resource: res, Fields: []string{field}}}
+	}
+	for name, plan := range map[string]*spec.Plan{
+		"public port": {AdminChanges: change("addon:db", "publicTCP")},
+		"quota":       {AdminChanges: change("project:p", "quota")},
+		"pooler host": {ExecChanges: change("addon:db", "pooler.host")},
+	} {
+		if err := checkConfigExecChanges(plan, &spec.File{Project: "p"}, proj, nil, "org/app"); !errors.Is(err, ErrConfigExecNotAllowed) {
+			t.Errorf("%s: err = %v, want ErrConfigExecNotAllowed", name, err)
+		}
+	}
+}

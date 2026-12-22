@@ -83,7 +83,7 @@ func (d *Dispatcher) checkConfigPushScope(ctx context.Context, ns string, plan *
 			}
 		}
 	}
-	refused = append(refused, projectSettingChanges(f, proj)...)
+	refused = append(refused, projectSettingChanges(plan)...)
 
 	taken, err := d.hostsTaken(ctx, ns, f, desired, live, builtByPushed)
 	if err != nil {
@@ -98,30 +98,16 @@ func (d *Dispatcher) checkConfigPushScope(ctx context.Context, ns string, plan *
 		ErrConfigExecNotAllowed, pushed, strings.Join(refused, "; "), strings.Join(foreign, ", "))
 }
 
-// projectSettingChanges lists the project-wide settings the file changes:
+// projectSettingChanges lists the project-wide settings the plan changes:
 // they apply to every service of the project.
-func projectSettingChanges(f *spec.File, proj *kube.KusoProject) []string {
+func projectSettingChanges(plan *spec.Plan) []string {
 	var out []string
-	if f.Uptime != nil && f.Uptime.Disabled != (proj.Spec.Uptime != nil && proj.Spec.Uptime.Disabled) {
-		out = append(out, "project uptime")
-	}
-	if p := f.Previews; p != nil {
-		var skip bool
-		var label string
-		if proj.Spec.Previews != nil {
-			skip, label = proj.Spec.Previews.SkipDrafts, proj.Spec.Previews.RequireLabel
+	for _, c := range plan.Changes {
+		if c.NotApplied || !strings.HasPrefix(c.Resource, "project:") {
+			continue
 		}
-		if p.SkipDrafts != skip || p.RequireLabel != label {
-			out = append(out, "project previews")
-		}
-	}
-	if r := f.RequestLimits; r != nil {
-		var cur kube.KusoRequestLimits
-		if proj.Spec.RequestLimits != nil {
-			cur = *proj.Spec.RequestLimits
-		}
-		if (kube.KusoRequestLimits{MaxConcurrent: r.MaxConcurrent, RatePerSecond: r.RatePerSecond, Burst: r.Burst}) != cur {
-			out = append(out, "project requestLimits")
+		for _, f := range c.Fields {
+			out = append(out, "project "+f.Field)
 		}
 	}
 	return out

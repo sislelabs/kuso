@@ -352,6 +352,10 @@ type applyPlan struct {
 		Resource string   `json:"resource"`
 		Fields   []string `json:"fields"`
 	} `json:"execChanges"`
+	AdminChanges []struct {
+		Resource string   `json:"resource"`
+		Fields   []string `json:"fields"`
+	} `json:"adminChanges"`
 	Cost *applyCost `json:"cost"`
 }
 
@@ -435,6 +439,11 @@ func renderApplyResult(out, errOut io.Writer, body []byte, dryRun bool) bool {
 			}
 		}
 	}
+	for _, c := range p.Changes {
+		if name, ok := strings.CutPrefix(c.Resource, "project:"); ok && !c.NotApplied {
+			section("~", "project", []string{name})
+		}
+	}
 	section("+", "service", p.ServicesToCreate)
 	section("~", "service", p.ServicesToUpdate)
 	section("-", "service", p.ServicesToDelete)
@@ -474,6 +483,12 @@ func renderApplyResult(out, errOut io.Writer, body []byte, dryRun bool) bool {
 	if dryRun && len(p.ExecChanges) > 0 {
 		fmt.Fprintln(out, "\nneeds the project admin role (runs code with the service's secrets):")
 		for _, c := range p.ExecChanges {
+			fmt.Fprintf(out, "  ! %s: %s\n", c.Resource, strings.Join(c.Fields, ", "))
+		}
+	}
+	if dryRun && len(p.AdminChanges) > 0 {
+		fmt.Fprintln(out, "\nneeds an instance admin:")
+		for _, c := range p.AdminChanges {
 			fmt.Fprintf(out, "  ! %s: %s\n", c.Resource, strings.Join(c.Fields, ", "))
 		}
 	}

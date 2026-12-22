@@ -30,7 +30,7 @@ var projectExportCmd = &cobra.Command{
 Re-applying the result with ` + "`kuso apply`" + ` against the same cluster is a
 no-op. Commit it to your repo root to enable config-as-code on push.
 
-Settings a kuso.yaml can't hold (public database ports, quotas, preview
+Settings a kuso.yaml can't hold (pinned images, network policy, preview
 overrides, ...) are listed in a comment at the top. Applying the file leaves
 them alone, but a project recreated from it needs them set again.`,
 	Example: `  kuso project export shop

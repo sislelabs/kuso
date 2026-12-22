@@ -15,6 +15,7 @@ import (
 // in by itself.
 var (
 	projectCarried = []string{
+		"description", "baseDomain", "dependencyUpdates", "alwaysOn", "incidentMonitoring", "placement", "quota",
 		"uptime", "requestLimits",
 		"previews.skipDrafts", "previews.requireLabel", "previews.branchEnvs", "previews.reclaimAfterDays",
 		"environments",
@@ -25,7 +26,8 @@ var (
 		"displayName", "internal", "privateEgress", "platformApiEgress",
 		"repo.url", "repo.defaultBranch", "repo.path", "runtime", "dockerfile", "watchPaths", "command",
 		"fromService", "port", "domains", "envVars", "sharedEnvKeys", "subscribedAddons", "scale", "requestLimits",
-		"sleep.enabled", "sleep.afterMinutes", "sleep.nonProduction", "sleep.serveStale",
+		"sleep.enabled", "sleep.afterMinutes", "sleep.nonProduction", "sleep.serveStale", "sleep.wakeOn",
+		"previews.disabled", "previews.seed", "dependencyUpdates",
 		"healthcheck", "resources", "securityContext", "static.buildCmd", "static.outputDir", "buildpacks.builderImage",
 		"buildArgs", "publicEnv", "image.repository", "image.tag", "image.pullSecret", "placement", "files",
 		"volumes.name", "volumes.mountPath", "volumes.sizeGi", "volumes.backup",
@@ -35,14 +37,17 @@ var (
 	}
 	addonCarried = []string{
 		"kind", "version", "size", "ha", "storageSize", "database", "variant", "useInstanceAddon", "tls",
-		"pooler.enabled", "backup.schedule", "backup.retentionDays", "placement", "external.secretName",
+		"pooler.enabled", "pooler.externalBackend", "pooler.host", "pooler.port", "pooler.poolSize",
+		"backup.schedule", "backup.retentionDays", "backup.exempt", "placement", "external",
+		"publicTCP.enabled", "publicTCP.sourceRanges", "publicTCP.maxConnections", "webUI", "resources", "singleNode",
 
-		"project", "podHardening", "appRole", "envScope", "projectNetworkPolicy", "imagePin", "restoreFrom",
+		"project", "podHardening", "appRole", "envScope", "projectNetworkPolicy", "restoreFrom",
 		"publicTCP.port",
 	}
 	projectCronCarried = []string{
 		"kind", "service", "url", "schedule", "command", "suspend", "pinImage", "image.repository", "image.tag",
 		"displayName", "concurrencyPolicy", "activeDeadlineSeconds", "startingDeadlineSeconds",
+		"onFailure",
 
 		"project", "image.pullPolicy", "image.digest", "image.digestRef", "envFromSecrets", "envScope",
 	}

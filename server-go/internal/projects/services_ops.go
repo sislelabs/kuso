@@ -598,6 +598,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		}
 		sleep.NonProduction = req.Sleep.NonProduction
 		sleep.ServeStale = req.Sleep.ServeStale
+		sleep.WakeOn = wakeOn(req.Sleep.ExcludePaths)
 	}
 	if err := validateSleepScale(sleep, scale); err != nil {
 		return nil, err
@@ -773,6 +774,15 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	}
 	if req.SubscribedAddons != nil {
 		svc.Spec.SubscribedAddons = cleanAddonNames(*req.SubscribedAddons)
+	}
+	if req.Previews != nil {
+		svc.Spec.Previews = applyPreviews(nil, req.Previews)
+	}
+	if err := validateDependencyUpdates(req.DependencyUpdates); err != nil {
+		return nil, err
+	}
+	if req.DependencyUpdates != nil {
+		svc.Spec.DependencyUpdates = applyDependencyUpdates(nil, req.DependencyUpdates)
 	}
 	// Seed the subscription with every key the shared secrets carry now —
 	// the per-key equivalent of the old mount-all, minus the instance-addon
@@ -2875,6 +2885,25 @@ type PatchReleaseRequest struct {
 type PatchPreviewsRequest struct {
 	Disabled bool `json:"disabled"`
 	Clear    bool `json:"clear,omitempty"`
+	// Seed replaces the seed command; nil leaves it. kuso.yml only.
+	Seed *string `json:"-"`
+}
+
+func applyPreviews(cur *kube.KusoServicePreviews, p *PatchPreviewsRequest) *kube.KusoServicePreviews {
+	if p.Clear {
+		return nil
+	}
+	// Merge: reviewUrl and previewEnvVars have no PATCH field, so replacing
+	// the struct silently wiped them.
+	out := &kube.KusoServicePreviews{}
+	if cur != nil {
+		*out = *cur
+	}
+	out.Disabled = p.Disabled
+	if p.Seed != nil {
+		out.Seed = strings.TrimSpace(*p.Seed)
+	}
+	return out
 }
 
 // PatchRepoRequest is the wire shape for changing a service's source
@@ -2946,6 +2975,19 @@ type PatchSleepRequest struct {
 	// (the default); "off" = they never sleep. nil = leave alone.
 	NonProduction *string `json:"nonProduction,omitempty"`
 	ServeStale    *bool   `json:"serveStale,omitempty"`
+}
+
+func wakeOn(excludePaths []string) *kube.KusoServiceWake {
+	cleaned := make([]string, 0, len(excludePaths))
+	for _, p := range excludePaths {
+		if p = strings.TrimSpace(p); p != "" {
+			cleaned = append(cleaned, p)
+		}
+	}
+	if len(cleaned) == 0 {
+		return nil
+	}
+	return &kube.KusoServiceWake{ExcludePaths: cleaned}
 }
 
 // validateSleepNonProduction accepts the KusoServiceSleep.NonProduction
@@ -3202,17 +3244,7 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 					svc.Spec.Sleep.WakeOn = nil
 					scaleChanged = true
 				} else if len(req.Sleep.WakeOn.ExcludePaths) > 0 {
-					cleaned := make([]string, 0, len(req.Sleep.WakeOn.ExcludePaths))
-					for _, p := range req.Sleep.WakeOn.ExcludePaths {
-						if p = strings.TrimSpace(p); p != "" {
-							cleaned = append(cleaned, p)
-						}
-					}
-					if len(cleaned) == 0 {
-						svc.Spec.Sleep.WakeOn = nil
-					} else {
-						svc.Spec.Sleep.WakeOn = &kube.KusoServiceWake{ExcludePaths: cleaned}
-					}
+					svc.Spec.Sleep.WakeOn = wakeOn(req.Sleep.WakeOn.ExcludePaths)
 					// Changing wakeOn affects effective replicaCount —
 					// treat as a scale change so propagation re-stamps
 					// env.spec.replicaCount.
@@ -3431,16 +3463,7 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 			placementChanged = true
 		}
 		if req.Previews != nil {
-			if req.Previews.Clear {
-				svc.Spec.Previews = nil
-			} else {
-				// Merge: seed/reviewUrl/previewEnvVars have no PATCH field,
-				// so replacing the struct silently wiped them.
-				if svc.Spec.Previews == nil {
-					svc.Spec.Previews = &kube.KusoServicePreviews{}
-				}
-				svc.Spec.Previews.Disabled = req.Previews.Disabled
-			}
+			svc.Spec.Previews = applyPreviews(svc.Spec.Previews, req.Previews)
 		}
 		if req.DependencyUpdates != nil {
 			svc.Spec.DependencyUpdates = applyDependencyUpdates(svc.Spec.DependencyUpdates, req.DependencyUpdates)
