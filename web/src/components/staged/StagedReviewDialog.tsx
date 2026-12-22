@@ -509,8 +509,8 @@ export function StagedReviewDialog({
             <p role="alert" className="flex items-start gap-2">
               <CircleAlert className="mt-px h-3.5 w-3.5 shrink-0 text-[var(--error)]" aria-hidden />
               <span>
-                This removes {removals.map((r) => `${massRemovalText(r)} from ${r.service}`).join(", and ")}. The new pods
-                start without {removals.length === 1 && removals[0].removed === 1 ? "it" : "them"}, and kuso doesn&apos;t keep a copy of removed secrets.
+                This removes {removals.map((r) => `${massRemovalText(r)} from ${r.service}`).join(", and ")}. The new version
+                starts without {removals.length === 1 && removals[0].removed === 1 ? "it" : "them"}, and kuso doesn&apos;t keep a copy of removed secrets.
               </span>
             </p>
             <label className="flex items-center gap-2 pl-[1.375rem] font-medium">
