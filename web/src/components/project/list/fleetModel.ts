@@ -1,7 +1,7 @@
 import type { ProjectsPulse } from "@/features/projects";
 import type { ProjectErrorSummary } from "@/features/services/api";
 import { plural } from "@/lib/format";
-import { SERVICE_STATUS, type StatusTone } from "@/lib/status";
+import { SERVICE_STATUS, type ServiceStatus, type StatusTone } from "@/lib/status";
 import type { FleetUptimeResponse } from "@/features/uptime/api";
 import type { ProjectCardModel } from "./projectCardModel";
 
@@ -55,6 +55,8 @@ export function attentionItems(models: ReadonlyArray<ProjectCardModel>): Attenti
 export interface WallTitleInput {
   attention: ReadonlyArray<AttentionItem>;
   running: number;
+  // Something runs in staging or a preview, which this page doesn't judge.
+  elsewhere: boolean;
   // Whether "nothing is wrong" can be said: every service was checked and
   // every addon read ("known"), still loading, or something couldn't be read.
   checks: "known" | "pending" | "unknown";
@@ -62,7 +64,7 @@ export interface WallTitleInput {
 
 // wallTitle is the home page's one-line verdict on the whole fleet:
 // problems win, then work in progress, then the all-clear.
-export function wallTitle({ attention, running, checks }: WallTitleInput): string {
+export function wallTitle({ attention, running, elsewhere, checks }: WallTitleInput): string {
   const broken = attention.filter((a) => a.kind !== "build" && (a.tone === "danger" || a.tone === "warning"));
   if (broken.length > 0) {
     const services = broken.filter((a) => a.kind === "service").length;
@@ -72,7 +74,7 @@ export function wallTitle({ attention, running, checks }: WallTitleInput): strin
   }
   if (checks === "pending") return "Projects";
   const moving = attention.filter((a) => a.tone === "progress").length;
-  if (running === 0) return "Nothing is running";
+  if (running === 0 && checks === "known") return elsewhere ? "Nothing runs in production" : "Nothing is running";
   const clear = checks === "known" ? "Everything is up" : "No problems found";
   const failedBuilds = attention.filter((a) => a.kind === "build").length;
   return [
@@ -90,11 +92,44 @@ interface UptimeRead {
 }
 
 // fleetChecks says how much an empty attention list proves.
-export function fleetChecks(uptime: UptimeRead, addonsUnknown: boolean): WallTitleInput["checks"] {
+export function fleetChecks(uptime: UptimeRead, addonsUnknown: boolean, unproven: readonly string[]): WallTitleInput["checks"] {
   if (uptime.isError || addonsUnknown) return "unknown";
   if (!uptime.data) return "pending";
-  if (!uptime.data.enabled) return "unknown";
-  return Object.values(uptime.data.projects).some((checks) => checks.some((c) => c.stale)) ? "unknown" : "known";
+  return unproven.length > 0 ? "unknown" : "known";
+}
+
+const NOT_UP: ReadonlySet<ServiceStatus> = new Set(["stopped", "not_deployed", "unknown"]);
+
+export function hasRunning(m: Pick<ProjectCardModel, "services">): boolean {
+  return m.services.some((s) => !NOT_UP.has(s.status));
+}
+
+const serviceName = (project: string, service: string) => (project === service ? project : `${project} / ${service}`);
+
+function nameSome(names: readonly string[]): string {
+  const shown = names.slice(0, 3).join(", ");
+  return names.length > 3 ? `${shown} and ${names.length - 3} more` : shown;
+}
+
+// unprovenHealth lists what was read and still doesn't tell whether
+// everything is up, one sentence each.
+export function unprovenHealth(models: ReadonlyArray<ProjectCardModel>, uptime: FleetUptimeResponse | undefined): string[] {
+  const out: string[] = [];
+  const unknown = models.flatMap((m) => m.services.filter((s) => s.status === "unknown").map((s) => ({ name: serviceName(m.name, s.name), detail: s.detail })));
+  if (unknown.length === 1 && unknown[0].detail) out.push(`The state of ${unknown[0].name} isn't known: ${unknown[0].detail.charAt(0).toLowerCase()}${unknown[0].detail.slice(1)}.`);
+  else if (unknown.length > 0) out.push(`The state of ${nameSome(unknown.map((u) => u.name))} isn't known.`);
+  if (uptime && !uptime.enabled) {
+    if (models.some(hasRunning)) out.push("Uptime checks are off, so an app that runs but doesn't answer wouldn't show here.");
+  } else if (uptime) {
+    const named = new Set(unknown.map((u) => u.name));
+    const old = Object.entries(uptime.projects)
+      .flatMap(([project, checks]) => checks.filter((c) => c.stale && c.state === "up").map((c) => serviceName(project, c.service)))
+      .filter((n) => !named.has(n));
+    if (old.length > 0) out.push(`The uptime check of ${nameSome(old)} hasn't run lately, so it may no longer answer.`);
+  }
+  const outside = models.filter((m) => m.runsOutsideProduction && !hasRunning(m)).map((m) => m.name);
+  if (outside.length > 0) out.push(`${nameSome(outside)} ${outside.length === 1 ? "runs" : "run"} only in staging or previews, which aren't checked here.`);
+  return out;
 }
 
 // unreadNote names what the title couldn't take into account.

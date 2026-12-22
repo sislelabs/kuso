@@ -1,5 +1,5 @@
 import type { SeenVar, StagedEnv } from "@/features/staged";
-import { toRow } from "@/components/service/envVarTransforms";
+import { serviceRowVars, toRow } from "@/components/service/envVarTransforms";
 import { knownValue } from "@/components/service/envvars/staging";
 import type { KusoEnvVar } from "@/types/projects";
 
@@ -56,4 +56,28 @@ export function currentOf(
 export function envSeenOf(staged: StagedEnv | undefined, live: ReadonlyMap<string, LiveVar>): Record<string, SeenVar | null> {
   const names = [...(staged?.set ?? []).filter((e) => !e.lost), ...(staged?.unset ?? [])].map((e) => e.name);
   return Object.fromEntries(names.map((n) => [n, live.get(n)?.seen ?? null]));
+}
+
+export interface MassRemoval {
+  removed: number;
+  // How many variables the service has now; undefined when they can't be read.
+  total: number | undefined;
+}
+
+// massRemoval: does the staged set take away all or most of a service's own
+// variables? Rarely meant, and it can't be undone from the review.
+export function massRemoval(staged: StagedEnv | undefined, vars: readonly KusoEnvVar[] | undefined): MassRemoval | null {
+  const unset = staged?.unset ?? [];
+  if (!vars) return unset.length >= 3 ? { removed: unset.length, total: undefined } : null;
+  const own = new Set(serviceRowVars(vars).filter((v) => v.source !== "addon-secret").map((v) => v.name));
+  const removed = unset.filter((u) => own.has(u.name)).length;
+  const most = removed >= 3 && removed * 2 > own.size;
+  return removed > 0 && (removed === own.size || most) ? { removed, total: own.size } : null;
+}
+
+export function massRemovalText({ removed, total }: MassRemoval): string {
+  const vars = (n: number) => `${n} ${n === 1 ? "variable" : "variables"}`;
+  if (total === undefined) return vars(removed);
+  if (removed < total) return `${removed} of ${vars(total)}`;
+  return total === 1 ? "the only variable" : `all ${vars(total)}`;
 }

@@ -329,7 +329,7 @@ describe("the uptime check in a service's status", () => {
   const at = (state: string, over: object) =>
     kind({ env: env({ state, rolloutCompletedAt: rolledAt }), uptime: check(over) });
 
-  it("turns Live into Not responding, and nothing else into an alarm", () => {
+  it("turns a status that says the app is up into Not responding, and nothing else", () => {
     expect(at("running", {})).toBe("not_responding");
     expect(at("running", { state: "failing", reason: "confirming" })).toBe("degraded");
     expect(at("running", { stale: true })).toBe("unknown");
@@ -337,7 +337,10 @@ describe("the uptime check in a service's status", () => {
     expect(at("running", { lastCheckedAt: "2026-11-01T09:59:00Z" })).toBe("live");
     expect(at("running", { state: "paused" })).toBe("live");
     expect(at("sleeping", {})).toBe("sleeping");
-    expect(at("deploying", {})).toBe("deploying");
+    expect(at("deploying", {})).toBe("not_responding");
+    expect(at("deploying", { reason: "rolling-out" })).toBe("deploying");
+    expect(at("degraded", {})).toBe("not_responding");
+    expect(at("degraded", { state: "failing", reason: "confirming" })).toBe("degraded");
     expect(kind({ stopped: true, env: env({ state: "running" }), uptime: check({}) })).toBe("stopped");
   });
 });

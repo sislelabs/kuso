@@ -303,7 +303,7 @@ function UptimeRow({ rollup, pending }: { rollup: AppRollup; pending: boolean })
             ? `${u.problems.length} failing`
             : u.checks === 0
               ? "No checks"
-              : [`${u.up} up`, u.paused > 0 && `${u.paused} paused`, u.pending > 0 && `${u.pending} pending`]
+              : [`${u.up} up`, u.paused > 0 && `${u.paused} paused`, u.pending > 0 && `${u.pending} pending`, u.stale > 0 && `${u.stale} not checked recently`]
                   .filter(Boolean)
                   .join(" · ")
       }
@@ -316,7 +316,7 @@ function UptimeRow({ rollup, pending }: { rollup: AppRollup; pending: boolean })
             href={p.href}
             status={p.status}
             name={`${p.project} / ${p.service}`}
-            detail={[p.detail, p.stale ? "last check is stale" : undefined].filter(Boolean).join(" · ") || undefined}
+            detail={p.detail}
             aside={p.since ? `since ${relativeTime(p.since)}` : undefined}
           />
         )}
@@ -367,7 +367,7 @@ function AddonsRow({ rollup, pending }: { rollup: AppRollup; pending: boolean })
       label="Addons"
       hint="Databases, caches and queues that aren't serving"
       pending={pending}
-      tone={failing > 0 ? "danger" : a.problems.length ? "progress" : "neutral"}
+      tone={failing > 0 ? "danger" : a.problems.some((p) => p.status.tone === "warning") ? "warning" : a.problems.length ? "progress" : "neutral"}
       summary={
         a.problems.length
           ? `${a.problems.length} not live`

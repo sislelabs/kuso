@@ -179,6 +179,8 @@ export function portId(side: Side, slot: number): string {
 export const SERVICE_NODE_MIN_WIDTH = 280;
 // Compact density: one size for every service card (3 grid units tall,
 // like an addon).
+// min-h-[120px] on the full card.
+export const SERVICE_NODE_MIN_HEIGHT = 120;
 export const COMPACT_SERVICE_NODE_WIDTH = 240;
 export const COMPACT_SERVICE_NODE_HEIGHT = 72;
 export const SERVICE_NODE_MAX_WIDTH = 380;

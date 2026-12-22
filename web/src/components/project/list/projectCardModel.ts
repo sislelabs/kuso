@@ -65,6 +65,8 @@ export interface ProjectCardModel {
   badAddons: AddonTile[];
   // True when the addons couldn't be read, so an empty badAddons means nothing.
   addonsUnknown: boolean;
+  // A staging or preview environment is running, whatever production does.
+  runsOutsideProduction: boolean;
   // stateDetail of the first failing/building service, for the tooltip.
   detail?: string;
   // Latest promotion (build → live) across production envs. Undefined
@@ -293,6 +295,7 @@ export function buildCardModel(project: KusoProject, summary: (Omit<ProjectSumma
     tone: summary ? worstTone([...perService.map((p) => SERVICE_STATUS[p.st]?.tone ?? "neutral"), ...badAddons.map((a) => a.tone)]) : "neutral",
     badAddons,
     addonsUnknown: summary !== undefined && !summary.addons,
+    runsOutsideProduction: envs.some((e) => !isProductionGroup(e) && !!e.status?.ready),
     detail: attention?.node.detail,
     lastDeployAt,
     domain,

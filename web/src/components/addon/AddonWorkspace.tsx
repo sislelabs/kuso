@@ -4,10 +4,8 @@ import { ENV_GROUP_LABEL } from "@/lib/env-group";
 import Link from "next/link";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useAddons } from "@/features/projects";
-import dynamic from "next/dynamic";
 import { Settled } from "@/components/shared/Settled";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LoadingState } from "@/components/ui/loading-state";
 import { preloadOnIdle } from "@/lib/preload";
 import { AddonIcon, addonLabel } from "@/components/addon/AddonIcon";
 import { useCanOnProject, Perms, useNoWriteReason } from "@/features/auth";
@@ -28,6 +26,7 @@ import type { KusoAddon } from "@/types/projects";
 import { cn, serviceShortName } from "@/lib/utils";
 import { escapeHandledAbove } from "@/lib/escape-layer";
 import { useUnsavedGuard } from "@/lib/unsaved-guard";
+import { lazyTab } from "@/components/shared/lazyTab";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 
 import { OverviewTab } from "./overlay/OverviewTab";
@@ -95,7 +94,6 @@ const TABS: OverlayTabItem<Tab>[] = [
 ];
 
 // Loaded with the tab, like the service workspace; Overview is the default.
-const tabLoading = () => <LoadingState kind="card" className="m-5" />;
 const TAB_IMPORTS = {
   logs: () => import("./overlay/LogsTab"),
   backups: () => import("./overlay/BackupsTab"),
@@ -103,11 +101,11 @@ const TAB_IMPORTS = {
   vulnerabilities: () => import("./overlay/VulnerabilitiesTab"),
   settings: () => import("./overlay/SettingsTab"),
 };
-const LogsTab = dynamic(() => TAB_IMPORTS.logs().then((m) => m.LogsTab), { ssr: false, loading: tabLoading });
-const BackupsTab = dynamic(() => TAB_IMPORTS.backups().then((m) => m.BackupsTab), { ssr: false, loading: tabLoading });
-const SQLTab = dynamic(() => TAB_IMPORTS.sql().then((m) => m.SQLTab), { ssr: false, loading: tabLoading });
-const VulnerabilitiesTab = dynamic(() => TAB_IMPORTS.vulnerabilities().then((m) => m.VulnerabilitiesTab), { ssr: false, loading: tabLoading });
-const SettingsTab = dynamic(() => TAB_IMPORTS.settings().then((m) => m.SettingsTab), { ssr: false, loading: tabLoading });
+const LogsTab = lazyTab(() => TAB_IMPORTS.logs().then((m) => m.LogsTab));
+const BackupsTab = lazyTab(() => TAB_IMPORTS.backups().then((m) => m.BackupsTab));
+const SQLTab = lazyTab(() => TAB_IMPORTS.sql().then((m) => m.SQLTab));
+const VulnerabilitiesTab = lazyTab(() => TAB_IMPORTS.vulnerabilities().then((m) => m.VulnerabilitiesTab));
+const SettingsTab = lazyTab(() => TAB_IMPORTS.settings().then((m) => m.SettingsTab));
 
 // Slugs people guess from the label, or that older links carry.
 const TAB_ALIASES: Partial<Record<string, Tab>> = { data: "sql", vulns: "vulnerabilities" };

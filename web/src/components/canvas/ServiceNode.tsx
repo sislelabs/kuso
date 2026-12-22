@@ -106,7 +106,7 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
     <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", tone.dot)} />
   );
   const errorBadge = (
-    <ErrorBadge compact tabIndex={-1} summary={data.errors} hot={data.errorsHot} onOpen={() => data.__onOpenTab?.("errors")} />
+    <ErrorBadge compact countOnly={compact} tabIndex={-1} summary={data.errors} hot={data.errorsHot} onOpen={() => data.__onOpenTab?.("errors")} />
   );
 
   return (
@@ -166,6 +166,7 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
       </div>
       {compact ? (
         <div className="mt-1 flex min-w-0 items-center gap-1.5 text-xs">
+          <span className="flex min-w-0 flex-1 items-center gap-1.5">
           {ToneIcon ? <ToneIcon aria-hidden className={cn("h-3 w-3 shrink-0", tone.text)} /> : <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", tone.dot)} />}
           <span className={cn("shrink-0 font-medium", tone.text)}>{status.label}</span>
           {cause && <span className="min-w-0 truncate text-[var(--text-secondary)]" title={cause}>· {cause}</span>}
@@ -175,13 +176,14 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
             </span>
           )}
           {replicas && !dimmed && !olderServes && (
-            <span className="shrink-0 tabular-nums text-[var(--text-tertiary)]" title={`${replicas.ready} of ${replicas.desired} replicas ready`}>
+            <span className="min-w-0 truncate tabular-nums text-[var(--text-tertiary)]" title={`${replicas.ready} of ${replicas.desired} replicas ready`}>
               · {replicas.ready}/{replicas.desired}
             </span>
           )}
-          <span className="ml-auto flex min-w-0 shrink items-center gap-1">
+          </span>
+          <span className="flex shrink-0 items-center gap-1">
             {errorBadge}
-            <VulnBadge tabIndex={-1} summary={data.vulns} onOpen={() => data.__onOpenTab?.("vulnerabilities")} />
+            <VulnBadge countOnly tabIndex={-1} summary={data.vulns} onOpen={() => data.__onOpenTab?.("vulnerabilities")} />
           </span>
         </div>
       ) : null}

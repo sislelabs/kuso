@@ -12,6 +12,7 @@ import { AddonIcon } from "@/components/addon/AddonIcon";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "@/components/ui/command";
 import { Skeleton } from "@/components/ui/skeleton";
+import { guardLeave } from "@/lib/unsaved-guard";
 import { cn } from "@/lib/utils";
 import { addonPageHref, projectCanvasHref, servicePageHref } from "./hrefs";
 import { railCrons, railResources, type RailAddon, type RailCron, type RailService } from "./railResources";
@@ -293,14 +294,12 @@ function ResourceSwitcher({
     active.kind === "service"
       ? resources?.services.find((s) => s.name === active.name)?.display
       : resources?.addons.find((a) => a.name === active.name)?.name;
-  const go = (kind: ActiveResource["kind"], name: string) => {
+  const goTo = (href: string) => {
     setOpen(false);
-    router.push(hrefFor(kind, name));
+    guardLeave(href, () => router.push(href));
   };
-  const goCron = (c: RailCron) => {
-    setOpen(false);
-    router.push(cronHref(c));
-  };
+  const go = (kind: ActiveResource["kind"], name: string) => goTo(hrefFor(kind, name));
+  const goCron = (c: RailCron) => goTo(cronHref(c));
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger

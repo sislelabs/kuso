@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { trackHistoryIndex } from "./history-index";
 import { useUnsavedEdits } from "./unsaved-edits";
 
 // Forms that lose their edits when the page goes away. While one is dirty
@@ -89,14 +90,28 @@ export function guardLeave(href: string, proceed: () => void): void {
   else proceed();
 }
 
+// guardDiscard is guardLeave for closing a form without leaving its page.
+export function guardDiscard(proceed: () => void): void {
+  if (ask && hasGuardedEdits()) ask(proceed);
+  else proceed();
+}
+
 // Next's router listens for popstate too and window listeners run in the
 // order they were added, capture or not. This module loads with the root
 // layout, before the router's own effect, so the handler here gets to stop
 // the event.
-let onPopState: ((e: PopStateEvent) => void) | null = null;
-if (typeof window !== "undefined") window.addEventListener("popstate", (e) => onPopState?.(e));
+// `moved` is how far the traversal went, where the Navigation API can't say.
+type PopStateHandler = (e: PopStateEvent, moved: number | undefined) => void;
+let onPopState: PopStateHandler | null = null;
+if (typeof window !== "undefined") {
+  const distance = "navigation" in window && window.navigation ? undefined : trackHistoryIndex(window.history);
+  window.addEventListener("popstate", (e) => {
+    const moved = distance?.(e);
+    onPopState?.(e, moved);
+  });
+}
 
-export function setPopStateHandler(fn: ((e: PopStateEvent) => void) | null): void {
+export function setPopStateHandler(fn: PopStateHandler | null): void {
   onPopState = fn;
 }
 

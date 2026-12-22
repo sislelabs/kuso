@@ -67,7 +67,7 @@ describe("a service reads the same everywhere", () => {
     expect(railResources("shop", "production", [service], [e], [], undefined, uptime).services[0].status.label).toBe("Not responding");
     const card = buildCardModel(project, item, uptime);
     expect(card).toMatchObject({ status: "failing", liveCount: 0 });
-    expect(wallTitle({ attention: attentionItems([card]), running: 1, checks: "known" })).toBe("1 service isn't healthy");
+    expect(wallTitle({ attention: attentionItems([card]), running: 1, elsewhere: false, checks: "known" })).toBe("1 service isn't healthy");
     expect(tallyServices([service], [e], uptime)).toMatchObject({ running: 0, attention: 1 });
     expect(projectHealthLine([{ short: "web", status }], uptime.services).issues).toBe("1 failing");
     const health = buildAppRollup([item], [{ project: "shop", addons: null, uptime, errors: null }]);
