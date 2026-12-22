@@ -53,7 +53,9 @@ func (s *Service) maybeNotifyAvailable(ctx context.Context, st State) {
 		return
 	}
 	body := "kuso " + st.Latest + " is available (running " + st.Current + "). Nothing installs until an admin presses Update."
-	if st.Manifest != nil && st.Manifest.Breaking {
+	if reason := s.minServerBlock(st.Manifest); reason != "" {
+		body += "\n" + reason
+	} else if st.Manifest != nil && st.Manifest.Breaking {
 		body += "\nThis release is marked breaking — read the notes first."
 	}
 	s.Notify.Emit(notify.Event{
