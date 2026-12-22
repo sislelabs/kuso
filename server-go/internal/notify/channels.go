@@ -174,7 +174,7 @@ func slackPayload(e Event) map[string]any {
 	text := desc
 	if tail := strings.TrimSpace(e.LogTail); tail != "" && !isCompact(e) {
 		// Slack renders triple-backtick as a monospace block.
-		text = strings.TrimSpace(text + "\n```\n" + truncateRunes(tail, 2000) + "\n```")
+		text = strings.TrimSpace(text + "\n" + codeFence(truncateRunes(tail, 2000)))
 	}
 	var last []string
 	if facts := factsLine(e.Fields, m); facts != "" {

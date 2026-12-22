@@ -982,7 +982,7 @@ func discordPayload(e Event, mention string) map[string]any {
 	// of the embed so the channel doesn't show it twice.
 	pingWhy, pingSrc := "", whyTitle
 	if mention != "" {
-		pingWhy, pingSrc = pingReason(e)
+		pingWhy, pingSrc = pingLine(e)
 	}
 	parts := make([]string, 0, 4)
 	desc := cardDescription(e)
@@ -1004,7 +1004,7 @@ func discordPayload(e Event, mention string) map[string]any {
 	logTail := tailLines(e.LogTail, discordLogLines)
 	logInDesc := false
 	if logTail != "" && !compact {
-		fenced := "```\n" + logTail + "\n```"
+		fenced := codeFence(logTail)
 		if len(strings.Join(parts, "\n"))+1+len(fenced) <= 3500 {
 			parts = append(parts, fenced)
 			logInDesc = true
@@ -1042,7 +1042,7 @@ func discordPayload(e Event, mention string) map[string]any {
 	if logTail != "" && !logInDesc {
 		fields = append(fields, map[string]any{
 			"name":   "Logs",
-			"value":  truncateRunes("```\n"+logTail+"\n```", 1024),
+			"value":  truncateRunes(codeFence(logTail), 1024),
 			"inline": false,
 		})
 	}
@@ -1085,7 +1085,8 @@ func discordPayload(e Event, mention string) map[string]any {
 		payload["avatar_url"] = av
 	}
 	// A ping's content is all a phone's push notification shows, so it
-	// carries what broke: "@here Pod ran out of memory". Without a mention
+	// carries what broke, where and why: "@here Crashing · shop/web →
+	// production: Pod ran out of memory". Without a mention
 	// there's no content — the push falls back to the embed's title and
 	// plain description, and the channel doesn't show the same line twice.
 	if mention != "" {
