@@ -26,6 +26,13 @@ describe("env staging", () => {
     expect(rows.map((r) => `${r.name}=${r.value}`)).toEqual(["A=9", "C=3", "SECRET_KEY="]);
   });
 
+  it("keeps the value an edit was made against when the editor reopens on a newer one", () => {
+    const prev = { set: [{ name: "A", value: "9", before: "1", sensitive: false }], unset: [{ name: "B", before: "2", sensitive: false }] };
+    const now = [row("A", "changed"), row("B", "changed")];
+    expect(toStagedEnv({ valueWrites: [{ name: "A", value: "9" }], deletes: ["B"], lost: [] }, now, [], prev)).toEqual(prev);
+    expect(toStagedEnv({ valueWrites: [{ name: "A", value: "10" }], deletes: [], lost: [] }, now, [], prev)!.set[0]!.before).toBe("changed");
+  });
+
   it("returns undefined for an empty plan", () => {
     expect(toStagedEnv({ valueWrites: [], deletes: [], lost: [] }, [], [])).toBeUndefined();
   });

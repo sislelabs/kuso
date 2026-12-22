@@ -93,6 +93,17 @@ export interface Row {
 
 // rid mints a fresh id for a Row. Math.random is fine — these
 // only need to be unique within the current editor session.
+// envScopesOf lists the project's environment scopes, longest first, for
+// literalToRef to strip from a resolved service URL.
+export function envScopesOf(envs: readonly { metadata?: { labels?: Record<string, string> } }[] | undefined): string[] {
+  const scopes = new Set<string>(["production"]);
+  for (const e of envs ?? []) {
+    const scope = e.metadata?.labels?.["kuso.sislelabs.com/env"];
+    if (scope) scopes.add(scope);
+  }
+  return Array.from(scopes).sort((a, b) => b.length - a.length);
+}
+
 export function rid(): string {
   return Math.random().toString(36).slice(2, 10);
 }

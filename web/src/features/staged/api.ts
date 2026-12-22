@@ -1,5 +1,9 @@
 import { api } from "@/lib/api-client";
 import type { PatchServiceBody } from "@/features/services/api";
+import type { KusoEnvVar } from "@/types/projects";
+
+// A variable as the env read returned it.
+export type SeenVar = Pick<KusoEnvVar, "name" | "value" | "valueFrom" | "source" | "addon">;
 
 export interface ServiceChangesBody {
   envSet?: { name: string; value: string }[];
@@ -7,6 +11,9 @@ export interface ServiceChangesBody {
   patch?: PatchServiceBody;
   // Set values that replace a shared secret the service subscribes to.
   force?: boolean;
+  // What the review showed for each variable (null: not there). The server
+  // answers 409 env_changed when one is different by now.
+  envSeen?: Record<string, SeenVar | null>;
   // Free-form note recorded in the audit log with the change.
   message?: string;
 }

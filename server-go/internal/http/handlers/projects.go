@@ -2037,6 +2037,9 @@ func (h *ProjectsHandler) ApplyServiceChanges(w http.ResponseWriter, r *http.Req
 			return
 		}
 	}
+	if h.refuseChangedEnv(ctx, w, project, service, req) {
+		return
+	}
 	if queryDryRun(r) {
 		prev, err := h.Svc.PreviewServiceChanges(ctx, project, service, req)
 		if err != nil {
@@ -2258,21 +2261,51 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "get env", err)
 		return
 	}
-	masked := false
-	switch {
-	case canReadSecrets:
-	case !envConfined(ctx, project) && readTokenOfSecretReader(ctx, h.DB, project):
-		out = maskSecretValues(out)
-		masked = true
-	default:
-		out = maskEnvValues(out)
-		masked = true
-	}
+	out = h.maskEnvFor(ctx, project, canReadSecrets, out)
+	masked := !canReadSecrets
 	resp := map[string]any{"envVars": out, "masked": masked, "revealed": reveal}
 	if copyOf != "" {
 		resp["envService"] = copyOf
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func (h *ProjectsHandler) maskEnvFor(ctx context.Context, project string, canReadSecrets bool, vars []projects.EnvVar) []projects.EnvVar {
+	switch {
+	case canReadSecrets:
+		return vars
+	case !envConfined(ctx, project) && readTokenOfSecretReader(ctx, h.DB, project):
+		return maskSecretValues(vars)
+	default:
+		return maskEnvValues(vars)
+	}
+}
+
+// refuseChangedEnv answers 409 when a variable differs from what the caller
+// says it saw (EnvSeen). It compares with the caller's own read, so it
+// tells them nothing about a value they may not see.
+func (h *ProjectsHandler) refuseChangedEnv(ctx context.Context, w http.ResponseWriter, project, service string, req projects.ServiceChangesRequest) bool {
+	if len(req.EnvSeen) == 0 {
+		return false
+	}
+	canRead := callerCanReadSecrets(ctx, h.DB, project) && !envConfined(ctx, project)
+	get := h.Svc.GetEnv
+	if canRead {
+		get = h.Svc.GetEnvRevealed
+	}
+	vars, err := get(ctx, project, service)
+	if err != nil {
+		h.fail(w, "apply service changes", err)
+		return true
+	}
+	changed := req.EnvChangedSince(h.maskEnvFor(ctx, project, canRead, vars))
+	if len(changed) == 0 {
+		return false
+	}
+	writeErrExtra(w, http.StatusConflict,
+		strings.Join(changed, ", ")+" changed since you reviewed it, so nothing was applied. Check the current value and deploy again.",
+		"env_changed", map[string]any{"names": changed})
+	return true
 }
 
 func (h *ProjectsHandler) isEnvGroupCopy(ctx context.Context, project, service string) bool {

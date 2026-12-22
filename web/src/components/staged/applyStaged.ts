@@ -1,7 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api-client";
 import { describeError } from "@/lib/errors";
-import { ChangeRequested } from "@/lib/requestMode";
+import { ChangeRequested, inRequestMode } from "@/lib/requestMode";
 import {
   getService,
   patchService,
@@ -10,7 +10,7 @@ import {
   unsetServiceEnvVar,
   type TriggerBuildResult,
 } from "@/features/services/api";
-import { applyServiceChanges, type ServiceChangesResult } from "@/features/staged";
+import { applyServiceChanges, type SeenVar, type ServiceChangesResult } from "@/features/staged";
 import type { StagedService } from "@/features/staged";
 import { planService } from "./plan";
 
@@ -39,7 +39,7 @@ export async function applyStagedService(
   service: string,
   staged: StagedService,
   message: string,
-  opts: { neverDeployed?: boolean } = {},
+  opts: { neverDeployed?: boolean; envSeen?: Record<string, SeenVar | null> } = {},
 ): Promise<ServiceApplyOutcome> {
   const svc = await getService(project, service);
   const plan = planService(svc, staged, opts);
@@ -60,9 +60,15 @@ export async function applyStagedService(
         // The editor badges a value that overrides a shared secret; the
         // server refuses one only for callers that never saw it.
         force: true,
+        // A change request is applied later, as the admin who approves it,
+        // so what this user saw isn't theirs to match.
+        envSeen: inRequestMode(project) ? undefined : opts.envSeen,
       });
     } catch (e) {
       if (e instanceof ChangeRequested) return { appliedEnv: [], settingsApplied: false, errors, sequential, requested: e };
+      if (e instanceof ApiError && e.code === "env_changed") {
+        return { appliedEnv: [], settingsApplied: false, errors: { ...errors, request: e.message }, sequential };
+      }
       if (!(e instanceof ApiError && (e.status === 404 || e.status === 405))) {
         const msg = describeError(e, "Request failed");
         for (const s of plan.envSet) errors[`env:${s.name}`] = msg;
