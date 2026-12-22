@@ -298,6 +298,9 @@ jobs:
       - name: release impact fixtures
         run: python3 hack/release_impact_test.py
 
+      - name: release gate fixtures
+        run: python3 hack/release_gate_test.py
+
       # The text checks can't see what only the apiserver rejects: a
       # document with no apiVersion, a label that decodes as int/bool, a
       # field the apiserver doesn't serve, a CRD that won't install.
