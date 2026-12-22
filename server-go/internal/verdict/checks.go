@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"kuso/server/internal/kube"
@@ -37,12 +38,14 @@ var checkClient = &http.Client{
 	},
 }
 
-// Run checks every one of checks against env in namespace, in order.
+// Run checks every one of checks against env in namespace, side by side.
 func (c Checker) Run(ctx context.Context, namespace, env string, checks []kube.KusoVerifyCheck) []CheckResult {
-	out := make([]CheckResult, 0, len(checks))
-	for _, ch := range checks {
-		out = append(out, c.one(ctx, uptime.TargetURL(namespace, env, ch.Path), ch))
+	out := make([]CheckResult, len(checks))
+	var wg sync.WaitGroup
+	for i, ch := range checks {
+		wg.Go(func() { out[i] = c.one(ctx, uptime.TargetURL(namespace, env, ch.Path), ch) })
 	}
+	wg.Wait()
 	return out
 }
 

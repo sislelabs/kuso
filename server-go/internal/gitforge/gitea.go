@@ -100,6 +100,7 @@ func ParseGiteaPullRequest(body []byte) (ev *github.PullRequestEvent, skip strin
 		Number:    h.Number,
 		Repo:      repoID,
 		RepoID:    repoID,
+		URL:       strings.TrimRight(h.Repository.HTMLURL, "/") + "/pulls/" + strconv.Itoa(h.Number),
 		Title:     pr.Title,
 		Body:      pr.Body,
 		Author:    pr.User.Login,

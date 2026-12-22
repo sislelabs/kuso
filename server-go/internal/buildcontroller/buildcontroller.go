@@ -357,12 +357,12 @@ func (s *Service) reconcile(ctx context.Context, obj any, source string) {
 		return
 	}
 	// Skip terminal CRs — Cancel + markSucceeded + markFailed all
-	// stamp spec.done=true. No Job should exist for these; if one
-	// does, the existing Cancel path or the reaper handles cleanup.
+	// stamp spec.done=true. Only a cancel can leave a running Job behind.
 	// Any pending retry is moot for a terminal CR — drop it so the
 	// retries map doesn't accumulate dead entries.
 	if b.Spec.Done {
 		s.clearRetry(u.GetNamespace() + "/" + u.GetName())
+		s.dropCancelledJob(ctx, u)
 		return
 	}
 	// Skip promotion-held builds (kuso.sislelabs.com/promote-hold,
@@ -727,6 +727,36 @@ func (s *Service) markFailed(ctx context.Context, u *unstructured.Unstructured, 
 	}
 	if err := builds.DeleteCloneTokenSecret(pctx, s.Kube, u.GetNamespace(), u.GetName()); err != nil && s.Logger != nil {
 		s.Logger.Warn("buildcontroller: delete clone-token secret", "build", u.GetName(), "err", err)
+	}
+}
+
+// cancelledJobWindow is how long after a cancel its Job is looked for. The
+// informer replays every old build on boot and resync; those need no lookup.
+const cancelledJobWindow = time.Hour
+
+// dropCancelledJob deletes the Job of a cancelled build. Cancel deletes it
+// too, but finds none when this controller was still working from a copy of
+// the build read before the cancel and created the Job just after.
+func (s *Service) dropCancelledJob(ctx context.Context, u *unstructured.Unstructured) {
+	ann := u.GetAnnotations()
+	at, err := time.Parse(time.RFC3339, ann[builds.AnnBuildCompletedAt])
+	if ann[builds.AnnBuildPhase] != "cancelled" || err != nil || time.Since(at) > cancelledJobWindow || s.Kube == nil || s.Kube.Clientset == nil {
+		return
+	}
+	ns, name := u.GetNamespace(), u.GetName()
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	jobs := s.Kube.Clientset.BatchV1().Jobs(ns)
+	j, err := jobs.Get(ctx, name, metav1.GetOptions{})
+	if err == nil {
+		if j.DeletionTimestamp != nil || !metav1.IsControlledBy(j, u) {
+			return
+		}
+		bg := metav1.DeletePropagationBackground
+		err = jobs.Delete(ctx, name, metav1.DeleteOptions{PropagationPolicy: &bg, Preconditions: &metav1.Preconditions{UID: &j.UID}})
+	}
+	if err != nil && !apierrors.IsNotFound(err) && s.Logger != nil {
+		s.Logger.Warn("buildcontroller: delete the Job of a cancelled build", "build", name, "ns", ns, "err", err)
 	}
 }
 

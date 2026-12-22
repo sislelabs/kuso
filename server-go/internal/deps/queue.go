@@ -29,6 +29,11 @@ func (w *Worker) queueRepo(key string) {
 	w.repoQueued[key] = w.now()
 }
 
+func (w *Worker) dequeueRepo(key string) {
+	delete(w.repoQueued, key)
+	delete(w.repoRetryAt, key)
+}
+
 func (w *Worker) queuedOldestFirst() []string {
 	keys := slices.Collect(maps.Keys(w.repoQueued))
 	slices.SortFunc(keys, func(a, b string) int {

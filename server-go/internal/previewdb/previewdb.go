@@ -77,6 +77,7 @@ type Cloner struct {
 	// migrateWatch holds the cancel func of the running new-image migrate
 	// watcher per clone FQN; a newer push replaces it. Guarded by seedMu.
 	migrateWatch map[string]context.CancelFunc
+	migrateEvery time.Duration // 0 = migrateWatchEvery; tests shrink it
 }
 
 func New(ctx context.Context, k *kube.Client, addonSvc *addons.Service, namespace string, logger *slog.Logger) *Cloner {

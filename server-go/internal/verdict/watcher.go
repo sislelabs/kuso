@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sort"
+	"sync"
 	"time"
 
 	"kuso/server/internal/audit"
@@ -28,7 +30,16 @@ const (
 	// sampleLimit bounds the requests one window reads.
 	sampleLimit = 50000
 	retention   = 90 * 24 * time.Hour
-	tickBudget  = 12 * time.Second
+	// tickBudget is how long one tick keeps taking up environments; the rest
+	// come first in the next tick.
+	tickBudget = 12 * time.Second
+	// envBatch environments are checked at a time. A check is bounded by its
+	// own timeout only: one cut short by anything else would read as failed.
+	envBatch = 8
+	// signalsBudget and actBudget bound reading one environment's signals,
+	// and saving its verdict and going back.
+	signalsBudget = 10 * time.Second
+	actBudget     = 30 * time.Second
 	// staleRollout: a first-seen rollout older than its window plus this
 	// is a baseline, not a deploy to judge.
 	staleRollout = 5 * time.Minute
@@ -74,6 +85,8 @@ type Env struct {
 }
 
 func (e Env) key() string { return e.Namespace + "/" + e.Name }
+
+func (e Env) bumpPreview() bool { return e.Preview && kube.IsBumpBranch(e.HeadRef) }
 
 // Cluster is what the watcher reads from kube.
 type Cluster interface {
@@ -165,6 +178,18 @@ type Watcher struct {
 	Now     func() time.Time
 
 	lastPrune time.Time
+	// tried is when each environment with work due was last taken up.
+	tried map[string]time.Time
+}
+
+// dueEnv is an environment a tick has work for: a rollout to record, or a
+// window that ended.
+type dueEnv struct {
+	Env
+	v      db.DeployVerdict
+	seen   bool // v is known (for a rollout: the one before it)
+	ended  bool
+	checks []CheckResult
 }
 
 func (w *Watcher) defaults() {
@@ -199,54 +224,112 @@ func (w *Watcher) Run(ctx context.Context) {
 // the windows that ended.
 func (w *Watcher) Tick(ctx context.Context) {
 	w.defaults()
-	ctx, cancel := context.WithTimeout(ctx, tickBudget)
-	defer cancel()
-	envs, err := w.Cluster.Envs(ctx)
-	if err != nil {
-		w.Logger.Warn("deploy check: list environments", "err", err)
+	due, ok := w.due(ctx)
+	if !ok {
 		return
 	}
-	latest, err := w.DB.LatestDeployVerdicts(ctx)
-	if err != nil {
-		w.Logger.Warn("deploy check: read verdicts", "err", err)
-		return
+	for begun := time.Now(); len(due) > 0 && ctx.Err() == nil && time.Since(begun) < tickBudget; {
+		n := min(len(due), envBatch)
+		w.process(ctx, due[:n])
+		due = due[n:]
 	}
-	now := w.Now()
-	for _, e := range envs {
-		if ctx.Err() != nil {
-			return
-		}
-		if e.ServingSince.IsZero() || e.Image == "" {
-			continue
-		}
-		since := e.ServingSince.UTC().Truncate(time.Microsecond)
-		prev, seen := latest[e.key()]
-		switch {
-		case seen && prev.ServingSince.Equal(since):
-			if prev.State == StateWatching && !now.Before(prev.WindowEndsAt) {
-				w.decide(ctx, e, prev, nil)
-			}
-			continue
-		case seen && prev.ServingSince.After(since):
-			continue // a stale read of the Deployment
-		}
-		if e.Desired > 0 {
-			w.start(ctx, e, prev, seen, now)
-		}
-	}
-	if now.Sub(w.lastPrune) > time.Hour {
+	if now := w.Now(); now.Sub(w.lastPrune) > time.Hour {
 		w.lastPrune = now
-		if _, err := w.DB.PruneDeployVerdicts(ctx, now.Add(-retention)); err != nil {
+		pctx, cancel := context.WithTimeout(ctx, tickBudget)
+		defer cancel()
+		if _, err := w.DB.PruneDeployVerdicts(pctx, now.Add(-retention)); err != nil {
 			w.Logger.Warn("deploy check: prune", "err", err)
 		}
 	}
 }
 
-// start records a rollout that just finished and runs the checks against
-// it; a failed check decides it at once.
-func (w *Watcher) start(ctx context.Context, e Env, prev db.DeployVerdict, seen bool, now time.Time) {
+// due lists the environments with work, the longest untouched first.
+func (w *Watcher) due(ctx context.Context) ([]*dueEnv, bool) {
+	ctx, cancel := context.WithTimeout(ctx, tickBudget)
+	defer cancel()
+	envs, err := w.Cluster.Envs(ctx)
+	if err != nil {
+		w.Logger.Warn("deploy check: list environments", "err", err)
+		return nil, false
+	}
+	latest, err := w.DB.LatestDeployVerdicts(ctx)
+	if err != nil {
+		w.Logger.Warn("deploy check: read verdicts", "err", err)
+		return nil, false
+	}
+	now := w.Now()
+	var out []*dueEnv
+	tried := map[string]time.Time{}
+	for _, e := range envs {
+		if e.ServingSince.IsZero() || e.Image == "" {
+			continue
+		}
+		since := e.ServingSince.UTC().Truncate(time.Microsecond)
+		prev, seen := latest[e.key()]
+		same := seen && prev.ServingSince.Equal(since)
+		switch {
+		case same && (prev.State != StateWatching || now.Before(prev.WindowEndsAt)):
+			continue
+		case seen && prev.ServingSince.After(since):
+			continue // a stale read of the Deployment
+		case !same && e.Desired == 0:
+			continue
+		}
+		out = append(out, &dueEnv{Env: e, v: prev, seen: seen, ended: same})
+		if at, ok := w.tried[e.key()]; ok {
+			tried[e.key()] = at
+		}
+	}
+	w.tried = tried
+	sort.SliceStable(out, func(a, b int) bool {
+		ta, tb := tried[out[a].key()], tried[out[b].key()]
+		if !ta.Equal(tb) {
+			return ta.Before(tb)
+		}
+		return out[a].ServingSince.Before(out[b].ServingSince)
+	})
+	return out, true
+}
+
+// process records the batch's new rollouts, runs every environment's checks
+// side by side, then decides one at a time.
+func (w *Watcher) process(ctx context.Context, batch []*dueEnv) {
+	var wg sync.WaitGroup
+	var open []*dueEnv
+	for _, d := range batch {
+		w.tried[d.key()] = w.Now()
+		if !d.ended && !w.start(ctx, d) {
+			continue
+		}
+		open = append(open, d)
+		wg.Go(func() { d.checks = w.runChecks(ctx, d.Env) })
+	}
+	wg.Wait()
+	for _, d := range open {
+		if ctx.Err() != nil {
+			return // no longer the leader: the checks may have been cut short
+		}
+		switch {
+		case d.ended, !allOK(d.checks):
+			w.decide(ctx, d.Env, d.v, d.checks, !d.ended)
+		// Only after the checks pass: the reporter posts asynchronously, so a
+		// watching report sent next to an immediate verdict could land last.
+		// Only bump previews get it, so normal PRs and deploys don't change.
+		case w.Reporter != nil && d.bumpPreview():
+			w.Reporter.Report(ctx, d.Env, d.v)
+		}
+		serverstate.LoopHeartbeat(serverstate.LoopDeployCheck)
+	}
+}
+
+// start records the rollout d just finished as d.v and reports whether it is
+// now being watched.
+func (w *Watcher) start(ctx context.Context, d *dueEnv) bool {
+	ctx, cancel := context.WithTimeout(ctx, signalsBudget)
+	defer cancel()
+	e, prev, now := d.Env, d.v, w.Now()
 	since := e.ServingSince.UTC().Truncate(time.Microsecond)
-	bump := e.Preview && kube.IsBumpBranch(e.HeadRef)
+	bump := e.bumpPreview()
 	deployed := since
 	if !e.PromotedAt.IsZero() && e.PromotedAt.Before(since) && since.Sub(e.PromotedAt) < baselineLookback {
 		deployed = e.PromotedAt.UTC().Truncate(time.Microsecond)
@@ -256,7 +339,7 @@ func (w *Watcher) start(ctx context.Context, e Env, prev db.DeployVerdict, seen 
 		Build: e.Build, Image: e.Image, DeployedAt: deployed, ServingSince: since,
 		WindowEndsAt: since.Add(e.Verify.WatchWindow()), State: StateWatching,
 	}
-	if seen {
+	if d.seen {
 		v.PreviousBuild, v.PreviousImage = prev.Build, prev.Image
 		if prev.Guard == GuardReverted && e.Image == prev.PreviousImage {
 			v.Guard, v.GuardDetail = GuardIsRevert, "the guard went back to this version after "+label(prev.Build, prev.Image)+" regressed"
@@ -275,29 +358,21 @@ func (w *Watcher) start(ctx context.Context, e Env, prev db.DeployVerdict, seen 
 	inserted, err := w.DB.InsertDeployVerdict(ctx, &v)
 	if err != nil {
 		w.Logger.Warn("deploy check: record rollout", "env", e.key(), "err", err)
-		return
+		return false
 	}
 	if !inserted {
-		return
+		return false
 	}
 	if v.State == StateBaseline && bump && w.Reporter != nil {
 		// Its pending deploy check gates automerge: fail it, don't leave it.
 		w.Reporter.Report(ctx, e, v)
 	}
+	d.v = v
 	if v.State != StateWatching {
-		return
+		return false
 	}
 	w.Logger.Info("deploy check: watching", "env", e.key(), "build", e.Build, "until", v.WindowEndsAt)
-	if checks := w.runChecks(ctx, e); len(checks) > 0 && !allOK(checks) {
-		w.decide(ctx, e, v, checks)
-		return
-	}
-	// Only after the checks pass: the reporter posts asynchronously, so a
-	// watching report sent next to an immediate verdict could land last.
-	// Only bump previews get it, so normal PRs and deploys don't change.
-	if w.Reporter != nil && bump {
-		w.Reporter.Report(ctx, e, v)
-	}
+	return true
 }
 
 // watchingSignals is the signals of a check that just started: whether it
@@ -336,24 +411,24 @@ func allOK(checks []CheckResult) bool {
 	return true
 }
 
-// decide gives v its verdict. checks are the results that decided it
-// early; nil runs them again now.
-func (w *Watcher) decide(ctx context.Context, e Env, v db.DeployVerdict, checks []CheckResult) {
+// decide gives v its verdict; early is before its window ended.
+func (w *Watcher) decide(ctx context.Context, e Env, v db.DeployVerdict, checks []CheckResult, early bool) {
 	now := w.Now()
 	end := v.WindowEndsAt
-	if checks != nil || now.Before(end) {
+	if early || now.Before(end) {
 		end = now
 	}
-	if checks == nil {
-		checks = w.runChecks(ctx, e)
-	}
-	sig, err := w.signals(ctx, e, v, end)
+	sctx, cancel := context.WithTimeout(ctx, signalsBudget)
+	sig, err := w.signals(sctx, e, v, end)
+	cancel()
 	if err != nil {
 		// Decided next tick instead; a verdict without its signals would
 		// read as healthy.
 		w.Logger.Warn("deploy check: read signals", "env", e.key(), "err", err)
 		return
 	}
+	ctx, cancel = context.WithTimeout(ctx, actBudget)
+	defer cancel()
 	state, summary, evidence := Decide(sig, checks)
 	v.State, v.Summary, v.DecidedAt = state, summary, now
 	v.Evidence, _ = json.Marshal(evidence)
@@ -378,7 +453,7 @@ func (w *Watcher) decide(ctx context.Context, e Env, v db.DeployVerdict, checks 
 			w.Bumps.Regressed(ctx, e, v, pr)
 		}
 	}
-	if !e.Preview {
+	if !e.Preview && state != StateInconclusive {
 		w.notify(e, v)
 	}
 	if w.Reporter != nil {

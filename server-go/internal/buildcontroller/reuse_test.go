@@ -144,3 +144,31 @@ func TestReconcileKeepsExistingJob(t *testing.T) {
 		t.Error("a build that already has a Job was switched to reuse")
 	}
 }
+
+// Cancel finds no Job to delete while the controller still holds the build as
+// it was before the cancel; the Job it then creates must not run on.
+func TestReconcileDropsJobCreatedDuringCancel(t *testing.T) {
+	ns := "kuso-cancel-race"
+	s, cs, dyn := reuseTestService(t, ns, reuseTestCR(t, ns, "web", time.Now(), nil))
+	ctx := context.Background()
+	get := func() *unstructured.Unstructured {
+		t.Helper()
+		u, err := dyn.Resource(kube.GVRBuilds).Namespace(ns).Get(ctx, "puncho-web-x", metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return u
+	}
+	stale := get()
+	if err := builds.New(s.Kube, ns).Cancel(ctx, "puncho", "web", "puncho-web-x"); err != nil {
+		t.Fatal(err)
+	}
+	s.reconcile(ctx, stale, "event")
+	if !jobExists(t, cs, ns, "puncho-web-x") {
+		t.Fatal("the stale event created no Job; nothing to test")
+	}
+	s.reconcile(ctx, get(), "event")
+	if jobExists(t, cs, ns, "puncho-web-x") {
+		t.Error("a cancelled build's Job runs on")
+	}
+}

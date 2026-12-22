@@ -139,3 +139,22 @@ func TestPlatformPosture(t *testing.T) {
 		t.Fatal("TLS issue without a buildkitd deployment")
 	}
 }
+
+func TestPlatformAccessLogOff(t *testing.T) {
+	traefik := func(args ...string) *Scanner {
+		p := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "traefik-0", Namespace: "traefik", Labels: map[string]string{"app.kubernetes.io/name": "traefik"}},
+			Spec:   corev1.PodSpec{Containers: []corev1.Container{{Name: "traefik", Args: args}}},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning}}
+		return &Scanner{Kube: &kube.Client{Clientset: fake.NewSimpleClientset(p)}}
+	}
+	if got := platformKinds(traefik("--ping=true")); got[KindAccessLogOff] != SeverityInfo {
+		t.Errorf("access log off: %v", got)
+	}
+	if _, ok := platformKinds(traefik("--accesslog=true", "--accesslog.format=json"))[KindAccessLogOff]; ok {
+		t.Error("reported with the access log on")
+	}
+	t.Setenv("KUSO_REQUEST_LOG", "off")
+	if _, ok := platformKinds(traefik("--ping=true"))[KindAccessLogOff]; ok {
+		t.Error("reported although collection was switched off on purpose")
+	}
+}

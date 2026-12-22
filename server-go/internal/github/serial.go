@@ -3,13 +3,16 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"kuso/server/internal/builds"
+	"kuso/server/internal/projects"
 )
 
 // keyedSerializer runs submitted funcs one at a time per key, in
@@ -110,11 +113,39 @@ func (d *Dispatcher) DispatchAsync(parent context.Context, event, deliveryID str
 	d.serial.submit(key, run)
 }
 
+// reportedError is a failure the user already got a notification about.
+type reportedError struct{ error }
+
+func (e reportedError) Unwrap() error { return e.error }
+
+// refusedError is a preview kuso decided against, which the user was told:
+// delivering the event again would end the same way.
+type refusedError struct{ error }
+
+func refused(err error) bool {
+	var r refusedError
+	return errors.As(err, &r) || errors.Is(err, projects.ErrConflict)
+}
+
+// allReported reports whether every failure in err was already reported.
+func allReported(err error) bool {
+	switch e := err.(type) {
+	case nil:
+		return false
+	case reportedError:
+		return true
+	case interface{ Unwrap() []error }:
+		return !slices.ContainsFunc(e.Unwrap(), func(err error) bool { return !allReported(err) })
+	default:
+		return allReported(errors.Unwrap(err))
+	}
+}
+
 // notifyDispatchFailed reports a delivery whose dispatch failed. GitHub
 // already got a 204, so without this the lost deploy is visible only in
 // the server log.
 func (d *Dispatcher) notifyDispatchFailed(event, deliveryID string, err error) {
-	if d.Notifier == nil {
+	if d.Notifier == nil || allReported(err) {
 		return
 	}
 	d.Notifier.Emit(builds.EventEnvelope{

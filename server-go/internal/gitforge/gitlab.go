@@ -85,6 +85,7 @@ func ParseGitLabMergeRequest(body []byte) (ev *github.PullRequestEvent, skip str
 		Repo:      repoID,
 		RepoID:    repoID,
 		HeadRepo:  h.Attrs.Source.PathWithNamespace,
+		URL:       strings.TrimRight(h.Project.WebURL, "/") + "/-/merge_requests/" + strconv.Itoa(h.Attrs.IID),
 		Title:     h.Attrs.Title,
 		Body:      h.Attrs.Description,
 		Author:    h.User.Username,

@@ -94,3 +94,104 @@ func TestCreate_LatePushDoesNotReplaceNewerCommit(t *testing.T) {
 		})
 	}
 }
+
+// ops-1: `git push -f` back to a commit that was already built.
+func TestCreate_PushBackToBuiltCommit(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	shaA, shaB := strings.Repeat("a", 40), strings.Repeat("b", 40)
+	start := time.Now().Add(-time.Hour).UTC()
+	build := func(sha, phase string, age int) seed {
+		b := &kube.KusoBuild{
+			ObjectMeta: metav1.ObjectMeta{Name: buildCRName("alpha", "web", sha), Namespace: "kuso",
+				Labels:      map[string]string{kube.LabelProject: "alpha", kube.LabelService: "alpha-web"},
+				Annotations: map[string]string{annPhase: phase, annTriggeredAt: start.Add(time.Duration(age) * time.Minute).Format(time.RFC3339Nano)}},
+			Spec: kube.KusoBuildSpec{Project: "alpha", Service: "alpha-web", Ref: sha, Branch: "main",
+				Image: &kube.KusoImage{Repository: RegistryHost + "/alpha/web", Tag: sha[:12]}},
+		}
+		if phase != "running" {
+			b.Labels[LabelBuildState], b.Spec.Done = BuildStateDone, true
+		}
+		return seedBuild(b)
+	}
+	const env = "alpha-web-production"
+	setup := func(t *testing.T, live, head, phaseA, phaseB string, tags ...string) *Service {
+		s := fakeService(t, seedProject("alpha", "main", "https://github.com/example/alpha", 42), seedService("alpha", "web"),
+			build(shaA, phaseA, 0), build(shaB, phaseB, 5),
+			typedSeed(kube.GVREnvironments, "KusoEnvironment", &kube.KusoEnvironment{
+				ObjectMeta: metav1.ObjectMeta{Name: env, Namespace: "kuso",
+					Labels: map[string]string{kube.LabelProject: "alpha", kube.LabelService: "web", kube.LabelEnv: "production"}},
+				Spec: kube.KusoEnvironmentSpec{Project: "alpha", Service: "alpha-web", Kind: "production", Branch: "main",
+					Image: &kube.KusoImage{Repository: RegistryHost + "/alpha/web", Tag: live[:12]}},
+			}))
+		s.RepoAccess = &lineage{head: head, commits: []string{shaA, shaB}}
+		reg := &fakeDeleter{digests: map[string]string{}}
+		for _, tag := range tags {
+			reg.digests["alpha/web:"+tag] = "sha256:" + tag
+		}
+		s.Images = reg
+		return s
+	}
+	push := func(s *Service, sha string) (CreateOutcome, error) {
+		return s.CreateWithOutcome(ctx, "alpha", "web", CreateBuildRequest{Branch: "main", Ref: sha, Forced: true, TriggeredBy: "webhook", TriggeredByUser: "ivo"})
+	}
+	liveTag := func(t *testing.T, s *Service) string {
+		e, err := s.Kube.GetKusoEnvironment(ctx, "kuso", env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.Spec.Image.Tag
+	}
+
+	t.Run("redeploys the image, once", func(t *testing.T) {
+		s := setup(t, shaB, shaA, "succeeded", "succeeded", shaA[:12], shaB[:12])
+		out, err := push(s, shaA)
+		if err != nil || !out.Existing || liveTag(t, s) != shaA[:12] {
+			t.Fatalf("existing=%v err=%v live=%s, want A's image live", out.Existing, err, liveTag(t, s))
+		}
+		// Someone then chooses B by hand; the same push again must not undo it.
+		if _, err := s.Rollback(ctx, "alpha", "web", "production", buildCRName("alpha", "web", shaB), RollbackOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := push(s, shaA); !errors.Is(err, ErrConflict) || liveTag(t, s) != shaB[:12] {
+			t.Errorf("redelivery: err=%v live=%s, want it ignored", err, liveTag(t, s))
+		}
+	})
+	t.Run("image gone builds again, once", func(t *testing.T) {
+		s := setup(t, shaB, shaA, "succeeded", "succeeded", shaB[:12])
+		out, err := push(s, shaA)
+		if err != nil || out.Existing || out.Build.Name == buildCRName("alpha", "web", shaA) || out.Build.Spec.Image.Tag == shaA[:12] {
+			t.Fatalf("out=%+v err=%v, want a build under its own name and tag", out, err)
+		}
+		if _, err := push(s, shaA); !errors.Is(err, ErrConflict) {
+			t.Errorf("duplicate push while it builds: err=%v, want ErrConflict", err)
+		}
+	})
+	t.Run("failed build is built again", func(t *testing.T) {
+		if out, err := push(setup(t, shaB, shaA, "failed", "succeeded", shaB[:12]), shaA); err != nil || out.Existing {
+			t.Errorf("out=%+v err=%v, want a new build", out, err)
+		}
+	})
+	t.Run("a build of the abandoned commit no longer deploys", func(t *testing.T) {
+		s := setup(t, shaA, shaA, "succeeded", "running", shaA[:12])
+		if _, err := push(s, shaA); err != nil {
+			t.Fatal(err)
+		}
+		b, _ := s.Kube.GetKusoBuild(ctx, "kuso", buildCRName("alpha", "web", shaB))
+		if _, err := (&Poller{Svc: s}).promoteImageCount(ctx, "kuso", b); err != nil || liveTag(t, s) != shaA[:12] {
+			t.Errorf("err=%v live=%s, want A still live", err, liveTag(t, s))
+		}
+	})
+	t.Run("late delivery changes nothing", func(t *testing.T) {
+		s := setup(t, shaB, shaB, "succeeded", "succeeded", shaA[:12], shaB[:12])
+		if _, err := push(s, shaA); !errors.Is(err, ErrConflict) || liveTag(t, s) != shaB[:12] {
+			t.Errorf("err=%v live=%s, want the late push ignored", err, liveTag(t, s))
+		}
+	})
+	t.Run("unknown branch head is a failure, not a success", func(t *testing.T) {
+		s := setup(t, shaB, "", "succeeded", "succeeded", shaA[:12], shaB[:12])
+		if _, err := push(s, shaA); err == nil || errors.Is(err, ErrConflict) || liveTag(t, s) != shaB[:12] {
+			t.Errorf("err=%v live=%s, want an error the delivery can be retried on", err, liveTag(t, s))
+		}
+	})
+}
