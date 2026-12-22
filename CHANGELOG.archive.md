@@ -2,6 +2,11 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.32.2] — 2026-10-24
+
+### 🐛 Bug Fixes
+- Fix GitHub App manifest and single-node buildkitd scheduling ([d3d9ae7](https://github.com/sislelabs/kuso/commit/d3d9ae793fb99eccc43756eedc3797f5643db667))
+
 ## [0.32.1] — 2026-10-22
 
 ### Other

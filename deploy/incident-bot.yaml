@@ -57,7 +57,7 @@ spec:
         seccompProfile: { type: RuntimeDefault }
       containers:
         - name: bot
-          image: ghcr.io/sislelabs/kuso-incident-bot:v0.54.0@sha256:ccf2024a9bb3a12cb3e69fe706b1efe664b674dd0ada24e40f1d6240014c211f
+          image: ghcr.io/sislelabs/kuso-incident-bot:v0.58.0@sha256:47980c1afce59971de435b2d70df9bf99a30e3670c7ec9dcffc975dee92fd1d1
           imagePullPolicy: IfNotPresent
           resources:
             requests:
