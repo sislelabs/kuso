@@ -56,6 +56,7 @@ export function OverlayTabs<T extends string>({
   pinned,
   active,
   onChange,
+  onIntent,
   idPrefix,
   label,
   inset = "px-2",
@@ -64,6 +65,8 @@ export function OverlayTabs<T extends string>({
   pinned?: OverlayTabItem<T>;
   active: T;
   onChange: (id: T) => void;
+  // The pointer or focus reached a tab: time to load its code.
+  onIntent?: (id: T) => void;
   idPrefix: string;
   label: string;
   // Side padding that puts the first tab's text on the header's text line.
@@ -171,6 +174,8 @@ export function OverlayTabs<T extends string>({
         tabIndex={selected || (t === visible[0] && !visible.some((v) => v.id === active)) ? 0 : -1}
         title={t.chord ? `${t.label} (G then ${t.chord.toUpperCase()})` : t.label}
         onClick={() => onChange(t.id)}
+        onPointerEnter={() => onIntent?.(t.id)}
+        onFocus={() => onIntent?.(t.id)}
         className={cn(
           "relative inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-sm font-medium transition-colors focus-visible:outline-offset-[-2px]",
           phone
@@ -273,6 +278,8 @@ export function OverlayTabs<T extends string>({
                         setMoreOpen(false);
                         onChange(t.id);
                       }}
+                      onPointerEnter={() => onIntent?.(t.id)}
+                      onFocus={() => onIntent?.(t.id)}
                       className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
                     >
                       {Icon && <Icon aria-hidden className="h-3.5 w-3.5" />}

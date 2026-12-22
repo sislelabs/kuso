@@ -35,10 +35,8 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadingState } from "@/components/ui/loading-state";
-import { preloadOnIdle } from "@/lib/preload";
 import dynamic from "next/dynamic";
 import { RuntimeIcon } from "@/components/service/RuntimeIcon";
-import { ServiceDeploymentsPanel } from "../overlay/ServiceDeploymentsPanel";
 
 import { FailureBanner } from "../overlay/FailureBanner";
 import { FirstLiveHostContext } from "../overlay/FirstDeployProgress";
@@ -81,11 +79,11 @@ import { revealSettingsTarget } from "@/components/service/overlay/settings/reve
 import { FieldError } from "@/components/ui/field-error";
 
 // Each tab loads with the tab, not with the page: together they are most of
-// a service page's JavaScript and only one is on screen. Deployments, the
-// default tab, stays in the main bundle. @xterm also touches browser globals
-// the static prerender lacks.
+// a service page's JavaScript and only one is on screen. @xterm also touches
+// browser globals the static prerender lacks.
 const panelLoading = () => <LoadingState kind="card" className="m-5" />;
 const PANEL_IMPORTS = {
+  deployments: () => import("../overlay/ServiceDeploymentsPanel"),
   variables: () => import("../overlay/ServiceVariablesPanel"),
   metrics: () => import("../overlay/ServiceMetricsPanel"),
   logs: () => import("../overlay/ServiceLogsPanel"),
@@ -97,6 +95,8 @@ const PANEL_IMPORTS = {
   runs: () => import("../overlay/ServiceRunsPanel"),
   settings: () => import("../overlay/ServiceSettingsPanel"),
 };
+const preloadTab = (tab: Tab) => void PANEL_IMPORTS[tab]().catch(() => {});
+const ServiceDeploymentsPanel = dynamic(() => PANEL_IMPORTS.deployments().then((m) => m.ServiceDeploymentsPanel), { ssr: false, loading: panelLoading });
 const ServiceVariablesPanel = dynamic(() => PANEL_IMPORTS.variables().then((m) => m.ServiceVariablesPanel), { ssr: false, loading: panelLoading });
 const ServiceMetricsPanel = dynamic(() => PANEL_IMPORTS.metrics().then((m) => m.ServiceMetricsPanel), { ssr: false, loading: panelLoading });
 const ServiceLogsPanel = dynamic(() => PANEL_IMPORTS.logs().then((m) => m.ServiceLogsPanel), { ssr: false, loading: panelLoading });
@@ -510,12 +510,9 @@ export function ServiceWorkspace({
   }, [open, onClose, guardedClose]);
 
   // The open tab's code starts loading with the data it will show, not
-  // after it; the rest follow once the browser is idle.
+  // after it; another tab's when the pointer or focus reaches it.
   useEffect(() => {
-    if (!open) return;
-    if (tab !== "deployments") void PANEL_IMPORTS[tab]().catch(() => {});
-    const { shell: _shell, ...rest } = PANEL_IMPORTS;
-    return preloadOnIdle(Object.values(rest));
+    if (open) preloadTab(tab);
   }, [open, tab]);
 
   const svc = useService(project, service ?? "");
@@ -982,6 +979,7 @@ export function ServiceWorkspace({
           pinned={{ ...PINNED_TAB }}
           active={tab}
           onChange={pickTab}
+          onIntent={preloadTab}
           idPrefix="svc-overlay"
           label="Service sections"
           inset={page ? "px-3 lg:px-5" : undefined}
