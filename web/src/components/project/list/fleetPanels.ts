@@ -265,14 +265,14 @@ export interface FleetBackups extends AddonBackupCoverage {
 }
 
 // Shares SettingsOverview's query key, so the two make one request.
-export function useFleetBackups(enabled: boolean): FleetBackups | undefined {
+export function useFleetBackups(enabled: boolean): FleetRead<FleetBackups> {
   const q = useQuery({
     queryKey: ["admin", "backup-health"],
     queryFn: () => api<BackupHealthResp>("/api/admin/backup-health"),
     staleTime: 60_000,
     enabled,
   });
-  return useMemo(() => {
+  const data = useMemo(() => {
     if (!enabled || !q.data) return undefined;
     const v = backupVerdict(q.data);
     return {
@@ -284,4 +284,5 @@ export function useFleetBackups(enabled: boolean): FleetBackups | undefined {
       checkedAt: q.data.checkedAt,
     };
   }, [enabled, q.data]);
+  return { data, failed: enabled && q.isError };
 }

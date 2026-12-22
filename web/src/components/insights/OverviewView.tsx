@@ -3,7 +3,7 @@
 import { useMemo, type ReactNode } from "react";
 import { useIsFetching } from "@tanstack/react-query";
 import Link from "next/link";
-import { AlertTriangle, CheckCircle2, CircleAlert } from "lucide-react";
+import { AlertTriangle, CheckCircle2, CircleAlert, CircleHelp } from "lucide-react";
 import { relativeTime } from "@/lib/format";
 import { projectUptimeOf, useFleetUptimeChecks } from "@/features/uptime";
 import { customDomainProblem, useFleetDomains } from "@/features/projects/liveDomain";
@@ -14,7 +14,7 @@ import { useProjects, useProjectsSummary, type ProjectSummaryItem } from "@/feat
 import type { Insights } from "@/features/insights";
 import { useNodes } from "@/features/cluster";
 import { nodePressures } from "@/components/layout/nodeHealth";
-import { attentionItems } from "@/components/project/list/fleetModel";
+import { attentionItems, unprovenHealth } from "@/components/project/list/fleetModel";
 import { buildCardModel, serviceShortName } from "@/components/project/list/projectCardModel";
 import { prodVerdict, useFleetBackups, useFleetVulns, type FleetVulns } from "@/components/project/list/fleetPanels";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -63,6 +63,20 @@ function Empty({ children }: { children: ReactNode }) {
   );
 }
 
+function Unproven({ reasons, lead, className }: { reasons: readonly string[]; lead?: string; className?: string }) {
+  return (
+    <div className={cn("flex items-start gap-2 px-4 py-4 text-[13px] text-[var(--text-secondary)]", className)}>
+      <CircleHelp aria-hidden className="mt-0.5 size-4 shrink-0 text-[var(--text-tertiary)]" />
+      <div className="space-y-1">
+        {lead && <p className="text-[var(--text-primary)]">{lead}</p>}
+        {reasons.map((r) => (
+          <p key={r}>{r}</p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 // publicServiceIds are services whose production env has a host, so the
 // waste check can tell an idle site from a worker with no ingress.
 function publicServiceIds(summary: readonly ProjectSummaryItem[]): Set<string> {
@@ -86,13 +100,18 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
   const uptime = useFleetUptimeChecks();
   const domains = useFleetDomains();
   const vulns = vulnsRead.data;
-  const backups = useFleetBackups(isAdmin);
+  const backupsRead = useFleetBackups(isAdmin);
+  const backups = backupsRead.data;
   const nodes = useNodes({ poll: true });
+
+  const models = useMemo(() => {
+    const byName = new Map((summary.data ?? []).map((i) => [i.project.metadata.name, i]));
+    return (projects.data ?? []).map((p) => buildCardModel(p, byName.get(p.metadata.name), projectUptimeOf(uptime.data, p.metadata.name)));
+  }, [summary.data, projects.data, uptime.data]);
+  const unproven = useMemo(() => unprovenHealth(models, uptime.data), [models, uptime.data]);
 
   const attention = useMemo((): AttentionRow[] => {
     const rows: AttentionRow[] = [];
-    const byName = new Map((summary.data ?? []).map((i) => [i.project.metadata.name, i]));
-    const models = (projects.data ?? []).map((p) => buildCardModel(p, byName.get(p.metadata.name), projectUptimeOf(uptime.data, p.metadata.name)));
     for (const a of attentionItems(models)) {
       // Failed builds come from the insights data, with their cause.
       if (a.kind === "build" || (a.tone !== "danger" && a.tone !== "warning")) continue;
@@ -106,6 +125,8 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
     }
     if (models.some((m) => m.addonsUnknown)) rows.push({ tone: "warning", kind: "Addons", title: "Addon status couldn't be read", detail: "the list here may be incomplete" });
     if (uptime.isError) rows.push({ tone: "warning", kind: "Uptime", title: "Uptime checks couldn't be read", detail: "the list here may be incomplete" });
+    if (nodes.isError && !nodes.data) rows.push({ tone: "warning", kind: "Servers", title: "Servers couldn't be read", detail: "the list here may be incomplete" });
+    if (backupsRead.failed && !backups) rows.push({ tone: "warning", kind: "Backups", title: "Backups couldn't be read", detail: "the list here may be incomplete" });
     if (vulnsRead.failed) rows.push({ tone: "warning", kind: "CVEs", title: "CVE counts couldn't be read", detail: "the table below may be out of date" });
     const failed = liveFailedBuilds(data).map((b): AttentionRow & { last: boolean } => ({
       tone: "warning",
@@ -147,37 +168,43 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
     // Branches production doesn't run come after everything else.
     rows.push(...failed.filter((r) => r.last));
     return rows.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "danger" ? -1 : 1));
-  }, [summary.data, projects.data, uptime.data, uptime.isError, domains.data, data, backups, nodes.data, vulns, vulnsRead.failed]);
+  }, [models, uptime.isError, domains.data, data, backups, backupsRead.failed, nodes.data, nodes.isError, vulns, vulnsRead.failed]);
 
   const outliers = useMemo(() => findOutliers(data), [data]);
   const waste = useMemo(() => findWaste(data, publicServiceIds(summary.data ?? [])), [data, summary.data]);
   const changes = useMemo(() => recentChanges(data), [data]);
   const failedBumps = data.failedBumps ?? [];
-  const loadingAttention = summary.isPending || projects.isPending;
+  // isLoading, not isPending: a read this role never makes stays pending.
+  const loadingAttention = summary.isLoading || projects.isLoading;
   // The list above pushes everything below it down as each read lands, so
   // the rest waits for all of them.
   const loadingBackups = useIsFetching({ queryKey: ["admin", "backup-health"], predicate: (q) => q.state.data === undefined }) > 0;
   const attentionSettled =
-    !loadingAttention && !loadingBackups && !nodes.isPending && (!!vulns || vulnsRead.failed) && !uptime.isPending;
+    !loadingAttention && !loadingBackups && !nodes.isLoading && (!!vulns || vulnsRead.failed) && !uptime.isLoading;
 
   return (
     <div className={cn("space-y-6 transition-opacity", dim && "opacity-60")}>
       <Section title="Needs attention" count={attention.length}>
-        {loadingAttention ? (
+        {loadingAttention || (attention.length === 0 && !attentionSettled) ? (
           <div className="space-y-2 p-4">
             <Skeleton className="h-5 w-2/3" />
             <Skeleton className="h-5 w-1/2" />
           </div>
+        ) : attention.length === 0 && unproven.length > 0 ? (
+          <Unproven reasons={unproven} lead="No problems found, but kuso can't tell for everything." />
         ) : attention.length === 0 ? (
           <Empty>Nothing needs you: every service, addon, check, build, certificate{isAdmin ? ", backup and server" : ""} is fine.</Empty>
         ) : (
-          <ul>
-            {attention.map((r, i) => (
-              <li key={i} className="border-b border-[var(--border-subtle)] last:border-0">
-                <AttentionLink row={r} />
-              </li>
-            ))}
-          </ul>
+          <>
+            <ul>
+              {attention.map((r, i) => (
+                <li key={i} className="border-b border-[var(--border-subtle)] last:border-0">
+                  <AttentionLink row={r} />
+                </li>
+              ))}
+            </ul>
+            {unproven.length > 0 && <Unproven reasons={unproven} className="border-t border-[var(--border-subtle)]" />}
+          </>
         )}
       </Section>
 
