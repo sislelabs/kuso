@@ -51,7 +51,12 @@ the channel's keys:
 
 --mention (discord only) pings on matching events: here, everyone,
 role:<id> or none. Without --mention-on it applies to every event;
-with it, only to the listed events.`,
+with it, only to the listed events.
+
+A channel with an --events list and no --pipelines also gets the critical
+alerts (platform or ingress down, a regressed production deploy, a refused
+update or deploy; 'event-types' marks them). --critical-alerts=false turns
+that off. The event that ends a listed problem is always sent.`,
 }
 
 var notificationsListCmd = &cobra.Command{
@@ -149,6 +154,7 @@ var (
 	notifMentionOn  []string // events the mention applies to; empty = every event
 	notifReveal     bool     // get: show webhook URL/secret in plaintext
 	notifEditConfig string   // update: replace config from JSON file or '-' for stdin
+	notifCritical   bool     // send critical alerts to a channel with an event list too
 )
 
 var notificationsCreateCmd = &cobra.Command{
@@ -252,6 +258,13 @@ var notificationsUpdateCmd = &cobra.Command{
 				return err
 			}
 			body.Config = cfg
+		}
+		if cmd.Flags().Changed("critical-alerts") {
+			// The server keeps config keys an update leaves out; null deletes.
+			body.Config["skipCritical"] = nil
+			if !notifCritical {
+				body.Config["skipCritical"] = true
+			}
 		}
 		if cmd.Flags().Changed("mention") || cmd.Flags().Changed("mention-on") {
 			if err := applyMentionFlags(body.Config, notifMention, notifMentionOn); err != nil {
@@ -424,6 +437,9 @@ func buildNotifBody(typ string) (kusoApi.NotificationBody, error) {
 			return body, err
 		}
 	}
+	if !notifCritical {
+		body.Config["skipCritical"] = true
+	}
 	if body.Name == "" {
 		return body, fmt.Errorf("--name is required")
 	}
@@ -546,6 +562,8 @@ type notifEventType struct {
 	Label          string `json:"label"`
 	Group          string `json:"group"`
 	DefaultMention string `json:"defaultMention"`
+	AlwaysSent     bool   `json:"alwaysSent,omitempty"`
+	ClosedBy       string `json:"closedBy,omitempty"`
 }
 
 func fetchNotifEventTypes() ([]notifEventType, error) {
@@ -587,9 +605,13 @@ severity). These are the values for --events and --mention-on.`,
 			return fmt.Errorf("unsupported output format %q", notificationsEventTypesOutput)
 		}
 		t := tablewriter.NewWriter(os.Stdout)
-		t.SetHeader([]string{"TYPE", "GROUP", "LABEL", "DEFAULT MENTION"})
+		t.SetHeader([]string{"TYPE", "GROUP", "LABEL", "DEFAULT MENTION", "CRITICAL"})
 		for _, e := range types {
-			t.Append([]string{e.Type, e.Group, e.Label, dashIfEmpty(e.DefaultMention)})
+			critical := "-"
+			if e.AlwaysSent {
+				critical = "yes"
+			}
+			t.Append([]string{e.Type, e.Group, e.Label, dashIfEmpty(e.DefaultMention), critical})
 		}
 		t.Render()
 		return nil
@@ -641,6 +663,7 @@ func init() {
 		c.Flags().BoolVar(&notifEnabled, "enabled", true, "enable the channel")
 		c.Flags().StringVar(&notifMention, "mention", "", "discord mention: 'here', 'everyone', 'role:<id>' or 'none'")
 		c.Flags().StringSliceVar(&notifMentionOn, "mention-on", nil, "events the mention applies to; empty = every event")
+		c.Flags().BoolVar(&notifCritical, "critical-alerts", true, "send critical alerts even when --events leaves them out (channels without --pipelines)")
 		c.Flags().StringVar(&notifEditConfig, "config-file", "", "load config from JSON file (or - for stdin); overrides --url/--secret/etc, required for telegram/pushover/email")
 	}
 	notificationsCmd.AddCommand(notificationsCreateCmd)
