@@ -96,9 +96,11 @@ if [ "${PHASE:-}" = "refresh" ]; then
   log "refresh: token rotated — writing back to secret ${CC_SECRET_NAME}"
   # Write ONLY the claudeAiOauth block back (strip any transient cruft CC added).
   clean="$(jq -c '{claudeAiOauth: .claudeAiOauth}' "${HOME}/.claude/.credentials.json")"
-  kubectl create secret generic "$CC_SECRET_NAME" -n "$KUSO_NAMESPACE" \
+  # `kubectl` on PATH is kubectl-guard.sh, which only reads.
+  real_kubectl=/usr/local/libexec/kuso-agent/kubectl
+  "$real_kubectl" create secret generic "$CC_SECRET_NAME" -n "$KUSO_NAMESPACE" \
     --from-literal=credentials.json="$clean" \
-    --dry-run=client -o yaml | kubectl apply -f - >/dev/null \
+    --dry-run=client -o yaml | "$real_kubectl" apply -f - >/dev/null \
     && log "refresh: secret updated" || die "refresh: failed to write secret"
   exit 0
 fi
@@ -121,6 +123,8 @@ load_secret() {
 load_secret INCIDENT_TOKEN incident-token
 load_secret GIT_TOKEN git-token
 REAL_GIT=/usr/bin/git
+# shellcheck source=secret-scan.sh
+. "${SECRET_SCAN_LIB:-/usr/local/libexec/kuso-agent/secret-scan.sh}"
 
 # --- 1. Validate the common env contract ---------------------------------
 require PHASE
@@ -308,7 +312,7 @@ fi
 # Those run repo code as the uid that holds the Claude credentials, with
 # public HTTPS egress, so they are off by default.
 #
-# kubectl is kubectl-guard.sh (refuses --server/--kubeconfig/--token/...),
+# kubectl is kubectl-guard.sh (read-only verbs and a fixed list of flags),
 # the unauthenticated kuso CLI is not offered (a URL argument is an exfil
 # channel), and the credential files are denied to every read tool.
 if [ "$PHASE" = "investigate" ]; then
@@ -365,8 +369,24 @@ for d in /proc/[0-9]*; do
 done
 
 # --- 7. Report back -------------------------------------------------------
+# The agent can read files its own process needs, so nothing it wrote
+# leaves this pod before it is checked for the credentials in here. Claude
+# may have refreshed its token during the run: look for both versions.
+if ! SECRET_VALUES="$(
+  credential_values "$CC_CREDS_SRC" "${HOME}/.claude/.credentials.json" \
+    /var/run/secrets/kubernetes.io/serviceaccount/token \
+    && printf '%s\n' "$INCIDENT_TOKEN" "${GIT_TOKEN:-}" "${KUSO_TOKEN:-}"
+)"; then
+  die "could not read the credentials to check the agent's output against"
+fi
+LEAK_NOTE="The agent's output contained one of its own credentials, so it was withheld. Treat this incident's logs as a prompt-injection attempt and replace the Claude Code credentials."
+
 if [ "$PHASE" = "investigate" ]; then
   if [ -s "$OUT_DIR/findings.md" ]; then
+    if ! no_secrets_in "$OUT_DIR/findings.md"; then
+      log "findings.md contains a credential; withholding it"
+      printf '%s\n' "$LEAK_NOTE" >"$OUT_DIR/findings.md"
+    fi
     curl -fsS -X POST \
       -H "Authorization: Bearer ${INCIDENT_TOKEN}" -H "Content-Type: application/json" \
       --data "$(jq -n --rawfile f "$OUT_DIR/findings.md" '{findings:$f}')" \
@@ -381,6 +401,7 @@ fi
 
 # implement: validation blocked → report why, no push.
 if [ -s "$OUT_DIR/blocked.md" ]; then
+  no_secrets_in "$OUT_DIR/blocked.md" || { post_note "$LEAK_NOTE"; exit 1; }
   post_note "Agent could not produce a validated fix: $(head -c 4000 "$OUT_DIR/blocked.md")"
   exit 0
 fi
@@ -412,6 +433,12 @@ GIT_TOKEN="$GIT_TOKEN" "$REAL_GIT" fetch -q --depth 50 origin "$BASE_SHA" \
   || { post_note "Could not fetch the base commit to push from; no PR opened."; exit 1; }
 "$REAL_GIT" fetch -q "$OUT_DIR/fix.bundle" "${FIX_BRANCH}:refs/heads/${FIX_BRANCH}" \
   || { post_note "The agent's commit bundle did not apply; no PR opened."; exit 1; }
+no_secrets_in_commits "$BASE_SHA" "refs/heads/${FIX_BRANCH}" || { post_note "$LEAK_NOTE No branch was pushed."; exit 1; }
+if [ -s "$OUT_DIR/pr.json" ]; then
+  # The decoded strings too: JSON can spell a token in \u escapes.
+  { cat "$OUT_DIR/pr.json"; jq -r '.. | strings' "$OUT_DIR/pr.json" 2>/dev/null || true; } >"$PUSH_HOME/pr.txt"
+  no_secrets_in "$PUSH_HOME/pr.txt" || { post_note "$LEAK_NOTE No branch was pushed."; exit 1; }
+fi
 GIT_TOKEN="$GIT_TOKEN" "$REAL_GIT" push -q origin "refs/heads/${FIX_BRANCH}:refs/heads/${FIX_BRANCH}" \
   || { post_note "Pushing ${FIX_BRANCH} failed; no PR opened."; exit 1; }
 

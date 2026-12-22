@@ -9,8 +9,13 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
+	appsv1 "k8s.io/api/apps/v1"
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/auth"
@@ -46,6 +51,65 @@ func TestRestoreUpload_SmallDumpKeepsSecretPath(t *testing.T) {
 	secs, _ := cs.CoreV1().Secrets("kuso").List(context.Background(), metav1.ListOptions{})
 	if len(secs.Items) != 1 {
 		t.Fatalf("want the dump in one Secret, got %d", len(secs.Items))
+	}
+	if o := secs.Items[0].OwnerReferences; len(o) != 1 || o[0].Kind != "Job" || !strings.HasPrefix(o[0].Name, "kuso-restore-") {
+		t.Errorf("the dump is not owned by its Job: %+v", o)
+	}
+}
+
+// data-3: a restore nobody polls still rolls kuso-server, once, and leaves
+// no dump behind.
+func TestRestoreFinisher_NeedsNoPoller(t *testing.T) {
+	ctx := context.Background()
+	done := metav1.NewTime(time.Now().Add(-time.Minute))
+	labels := func(c string) map[string]string {
+		return map[string]string{"app.kubernetes.io/name": "kuso-restore", "app.kubernetes.io/component": c}
+	}
+	var objs []runtime.Object
+	add := func(stamp string, st *batchv1.JobStatus, age time.Duration) {
+		if st != nil {
+			objs = append(objs, &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "kuso-restore-" + stamp, Namespace: "kuso", Labels: labels("job")}, Status: *st})
+		}
+		objs = append(objs, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "kuso-restore-data-" + stamp, Namespace: "kuso", Labels: labels("data"),
+			CreationTimestamp: metav1.NewTime(time.Now().Add(-age))}})
+	}
+	add("ok", &batchv1.JobStatus{Succeeded: 1, CompletionTime: &done}, 0)
+	add("failed", &batchv1.JobStatus{Failed: 1}, 0)
+	add("running", &batchv1.JobStatus{Active: 1}, 2*time.Hour)
+	add("orphan", nil, 2*time.Hour)
+	add("uploading", nil, 0)
+	objs = append(objs, &appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "kuso-server", Namespace: "kuso"}})
+	cs := kubefake.NewSimpleClientset(objs...)
+	h := NewBackupHandler(nil, &kube.Client{Clientset: cs}, "kuso", slog.Default())
+	restartedAt := func() string {
+		d, err := cs.AppsV1().Deployments("kuso").Get(ctx, "kuso-server", metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d.Spec.Template.Annotations["kuso.sislelabs.com/restartedAt"]
+	}
+
+	h.dropOrphanedRestoreData(ctx)
+	h.finishRestores(ctx)
+	if got := restartedAt(); got != done.UTC().Format(time.RFC3339) {
+		t.Errorf("restartedAt = %q, want the Job's completion", got)
+	}
+	secs, _ := cs.CoreV1().Secrets("kuso").List(ctx, metav1.ListOptions{})
+	var left []string
+	for _, s := range secs.Items {
+		left = append(left, strings.TrimPrefix(s.Name, "kuso-restore-data-"))
+	}
+	if got := strings.Join(left, " "); got != "running uploading" {
+		t.Errorf("dumps left: %q, want those of the running and the starting restore", got)
+	}
+
+	// The next tick, or a client polling late, asks for nothing more.
+	cs.ClearActions()
+	h.finishRestores(ctx)
+	for _, a := range cs.Actions() {
+		if a.GetVerb() != "list" {
+			t.Errorf("a finished restore was worked on again: %s %s", a.GetVerb(), a.GetResource().Resource)
+		}
 	}
 }
 

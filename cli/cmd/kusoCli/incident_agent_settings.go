@@ -3,7 +3,7 @@
 //
 //	kuso incident-agent settings get [-o json]
 //	kuso incident-agent settings set [--enabled] [--trigger-*] [--max-concurrent N] [--cooldown-hours N] [--agent-image ref] [--dry-run]
-//	kuso incident-agent set-discord [--bot-token-file f|-] [--kuso-bot-token-file f|-] [--channel id | --clear-channel] [--dry-run]
+//	kuso incident-agent set-discord [--bot-token-file f|-] [--kuso-bot-token-file f|-] [--channel id | --clear-channel] [--operators id,… | --clear-operators] [--dry-run]
 //	kuso incident feedback <id> --text "…" | --file f|-
 
 package kusoCli
@@ -45,9 +45,11 @@ type incidentAgentSettings struct {
 		CCSubscriptionType string `json:"ccSubscriptionType,omitempty"`
 		DiscordConfigured  bool   `json:"discordConfigured"`
 		ChannelID          string `json:"channelId,omitempty"`
-		BotDeployed        bool   `json:"botDeployed"`
-		BotReady           bool   `json:"botReady"`
-		OpenIncidents      int    `json:"openIncidents"`
+		// nil from a server that predates the setting.
+		OperatorIDs   []string `json:"operatorIds"`
+		BotDeployed   bool     `json:"botDeployed"`
+		BotReady      bool     `json:"botReady"`
+		OpenIncidents int      `json:"openIncidents"`
 	} `json:"status"`
 }
 
@@ -123,6 +125,13 @@ Secret values are never returned.`,
 			discord += ", channel " + s.Status.ChannelID
 		}
 		fmt.Printf("discord:         %s\n", discord)
+		operators := "nobody (set with 'kuso incident-agent set-discord --operators')"
+		if s.Status.OperatorIDs == nil {
+			operators = "anyone in the channel (this server can't limit it; upgrade kuso)"
+		} else if len(s.Status.OperatorIDs) > 0 {
+			operators = strings.Join(s.Status.OperatorIDs, ", ")
+		}
+		fmt.Printf("can approve:     %s\n", operators)
 		fmt.Printf("bot:             deployed=%v ready=%v\n", s.Status.BotDeployed, s.Status.BotReady)
 		fmt.Printf("open incidents:  %d\n", s.Status.OpenIncidents)
 		return nil
@@ -206,7 +215,8 @@ would be saved without saving it.`,
 
 var incidentAgentDiscord struct {
 	botTokenFile, kusoBotTokenFile, channel string
-	clearChannel, dryRun                    bool
+	operators                               []string
+	clearChannel, clearOperators, dryRun    bool
 }
 
 func buildIncidentAgentDiscord(cmd *cobra.Command) (kusoApi.IncidentAgentDiscord, error) {
@@ -245,8 +255,25 @@ func buildIncidentAgentDiscord(cmd *cobra.Command) (kusoApi.IncidentAgentDiscord
 		empty := ""
 		body.ChannelID = &empty
 	}
-	if body.BotToken == "" && body.KusoBotToken == "" && body.ChannelID == nil {
-		return body, fmt.Errorf("nothing to change: pass --bot-token-file, --kuso-bot-token-file, --channel or --clear-channel")
+	if cmd.Flags().Changed("operators") && f.clearOperators {
+		return body, fmt.Errorf("pass --operators or --clear-operators, not both")
+	}
+	if cmd.Flags().Changed("operators") {
+		ids := []string{}
+		for _, id := range f.operators {
+			if id = strings.TrimSpace(id); id != "" {
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) == 0 {
+			return body, fmt.Errorf("--operators is empty; use --clear-operators to remove everyone")
+		}
+		body.OperatorIDs = &ids
+	} else if f.clearOperators {
+		body.OperatorIDs = &[]string{}
+	}
+	if body.BotToken == "" && body.KusoBotToken == "" && body.ChannelID == nil && body.OperatorIDs == nil {
+		return body, fmt.Errorf("nothing to change: pass --bot-token-file, --kuso-bot-token-file, --channel, --clear-channel, --operators or --clear-operators")
 	}
 	return body, nil
 }
@@ -262,11 +289,16 @@ token. Tokens are read from a file or stdin ("-"), never from argv.
   --kuso-bot-token-file  a kuso API token the bot uses to call back
                          (mint one with 'kuso token create')
   --channel / --clear-channel   the Discord channel id for threads
+  --operators / --clear-operators   the Discord user or role ids that may
+                         approve, reject or steer the agent. This replaces
+                         the whole list. With no list the bot posts findings
+                         but refuses every reply.
 
 Saving restarts the kuso-incident-bot deployment so it reconnects.
 --dry-run shows what would be sent (tokens redacted) without saving.`,
 	Example: `  pbpaste | kuso incident-agent set-discord --bot-token-file - --channel 1234567890
   kuso incident-agent set-discord --kuso-bot-token-file ./bot.jwt
+  kuso incident-agent set-discord --operators 111111111111111111,222222222222222222
   kuso incident-agent set-discord --clear-channel --dry-run`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -289,6 +321,21 @@ Saving restarts the kuso-incident-bot deployment so it reconnects.
 				parts = append(parts, "channel (cleared)")
 			} else {
 				parts = append(parts, "channel "+*body.ChannelID)
+			}
+		}
+		if body.OperatorIDs != nil {
+			if len(*body.OperatorIDs) == 0 {
+				parts = append(parts, "operators (cleared: nobody can approve from Discord)")
+			} else {
+				parts = append(parts, "operators "+strings.Join(*body.OperatorIDs, ", "))
+			}
+			// An older server would drop the field and still answer ok.
+			s, err := fetchIncidentAgentSettings()
+			if err != nil {
+				return err
+			}
+			if s.Status.OperatorIDs == nil {
+				return fmt.Errorf("this kuso server can't limit who approves from Discord; upgrade it first")
 			}
 		}
 		if incidentAgentDiscord.dryRun {
@@ -367,6 +414,8 @@ func init() {
 	df.StringVar(&d.botTokenFile, "bot-token-file", "", "file holding the Discord bot token (- for stdin)")
 	df.StringVar(&d.kusoBotTokenFile, "kuso-bot-token-file", "", "file holding the kuso API token the bot uses (- for stdin)")
 	df.StringVar(&d.channel, "channel", "", "Discord channel id for incident threads")
+	df.StringSliceVar(&d.operators, "operators", nil, "Discord user or role ids that may approve or steer the agent (replaces the list)")
+	df.BoolVar(&d.clearOperators, "clear-operators", false, "remove everyone from the list")
 	df.BoolVar(&d.clearChannel, "clear-channel", false, "remove the stored channel id")
 	df.BoolVar(&d.dryRun, "dry-run", false, "show what would change without saving")
 

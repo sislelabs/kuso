@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"regexp"
 	"strings"
 	"time"
 
@@ -41,6 +42,7 @@ const (
 	botConfigName      = "kuso-incident-bot-config"
 	botDeploymentName  = "kuso-incident-bot"
 	channelConfigKey   = "discord-channel-id"
+	operatorsConfigKey = "discord-operator-ids"
 	discordTokenKey    = "discord-bot-token"
 	kusoBotTokenKey    = "kuso-bot-token"
 	incidentBotManaged = "kuso-server"
@@ -68,9 +70,12 @@ type incidentAgentStatus struct {
 	CCSubscriptionType string `json:"ccSubscriptionType,omitempty"`
 	DiscordConfigured  bool   `json:"discordConfigured"`
 	ChannelID          string `json:"channelId,omitempty"` // non-secret
-	BotDeployed        bool   `json:"botDeployed"`
-	BotReady           bool   `json:"botReady"`
-	OpenIncidents      int    `json:"openIncidents"`
+	// OperatorIDs is always present ([] when none): the CLI reads a missing
+	// field as a server that would ignore the setting.
+	OperatorIDs   []string `json:"operatorIds"`
+	BotDeployed   bool     `json:"botDeployed"`
+	BotReady      bool     `json:"botReady"`
+	OpenIncidents int      `json:"openIncidents"`
 }
 
 // Get returns {config, status}.
@@ -94,7 +99,7 @@ func (h *IncidentAgentSettingsHandler) Get(w http.ResponseWriter, r *http.Reques
 // computeStatus reads the secrets/configmap/deployment for presence + safe
 // metadata. Best-effort: any read failure just leaves that field false/empty.
 func (h *IncidentAgentSettingsHandler) computeStatus(ctx context.Context) incidentAgentStatus {
-	var st incidentAgentStatus
+	st := incidentAgentStatus{OperatorIDs: []string{}}
 	cs := h.Kube.Clientset
 
 	if sec, err := cs.CoreV1().Secrets(h.Namespace).Get(ctx, ccSecretName, metav1.GetOptions{}); err == nil {
@@ -108,6 +113,7 @@ func (h *IncidentAgentSettingsHandler) computeStatus(ctx context.Context) incide
 	}
 	if cm, err := cs.CoreV1().ConfigMaps(h.Namespace).Get(ctx, botConfigName, metav1.GetOptions{}); err == nil {
 		st.ChannelID = cm.Data[channelConfigKey]
+		st.OperatorIDs = append(st.OperatorIDs, strings.Fields(strings.ReplaceAll(cm.Data[operatorsConfigKey], ",", " "))...)
 	}
 	if dep, err := cs.AppsV1().Deployments(h.Namespace).Get(ctx, botDeploymentName, metav1.GetOptions{}); err == nil {
 		st.BotDeployed = true
@@ -220,6 +226,8 @@ func (h *IncidentAgentSettingsHandler) PutCCCredentials(w http.ResponseWriter, r
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
+var discordIDRe = regexp.MustCompile(`^[0-9]{15,20}$`)
+
 // PutDiscord stores the Discord bot config. Each field is optional (only-set
 // fields update), so an admin can rotate just the bot token. Restarts the bot
 // deployment so it reconnects with the new config.
@@ -235,10 +243,22 @@ func (h *IncidentAgentSettingsHandler) PutDiscord(w http.ResponseWriter, r *http
 		KusoBotToken string `json:"kusoBotToken,omitempty"`
 		// nil = keep the stored channel; "" clears it.
 		ChannelID *string `json:"channelId,omitempty"`
+		// Discord user and role ids that may approve or steer the agent.
+		// nil = keep the stored list; [] clears it, which refuses everyone.
+		OperatorIDs *[]string `json:"operatorIds,omitempty"`
 	}
 	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
+	}
+
+	if body.OperatorIDs != nil {
+		for _, id := range *body.OperatorIDs {
+			if !discordIDRe.MatchString(id) {
+				writeErr(w, http.StatusBadRequest, fmt.Sprintf("%q is not a Discord user or role ID (15 to 20 digits)", id))
+				return
+			}
+		}
 	}
 
 	// Merge into the existing secret (only overwrite provided fields).
@@ -261,8 +281,15 @@ func (h *IncidentAgentSettingsHandler) PutDiscord(w http.ResponseWriter, r *http
 			return
 		}
 	}
+	botConfig := map[string]string{}
 	if body.ChannelID != nil {
-		if err := h.upsertConfigMap(ctx, botConfigName, map[string]string{channelConfigKey: *body.ChannelID}); err != nil {
+		botConfig[channelConfigKey] = *body.ChannelID
+	}
+	if body.OperatorIDs != nil {
+		botConfig[operatorsConfigKey] = strings.Join(*body.OperatorIDs, ",")
+	}
+	if len(botConfig) > 0 {
+		if err := h.upsertConfigMap(ctx, botConfigName, botConfig); err != nil {
 			h.log().Error("incident-settings: write bot configmap", "err", err)
 			writeErr(w, http.StatusInternalServerError, "internal")
 			return
@@ -279,6 +306,9 @@ func (h *IncidentAgentSettingsHandler) PutDiscord(w http.ResponseWriter, r *http
 	}
 	if body.ChannelID != nil {
 		changed = append(changed, "channelId="+*body.ChannelID)
+	}
+	if body.OperatorIDs != nil {
+		changed = append(changed, "operatorIds="+strings.Join(*body.OperatorIDs, ","))
 	}
 	h.Audit.Log(ctx, audit.Entry{
 		User:     auditUser(ctx),
@@ -315,6 +345,7 @@ func (h *IncidentAgentSettingsHandler) upsertSecret(ctx context.Context, name st
 	return e
 }
 
+// upsertConfigMap sets the given keys and keeps the others.
 func (h *IncidentAgentSettingsHandler) upsertConfigMap(ctx context.Context, name string, data map[string]string) error {
 	cs := h.Kube.Clientset.CoreV1().ConfigMaps(h.Namespace)
 	existing, err := cs.Get(ctx, name, metav1.GetOptions{})
@@ -329,8 +360,13 @@ func (h *IncidentAgentSettingsHandler) upsertConfigMap(ctx context.Context, name
 	if err != nil {
 		return err
 	}
-	cm.ResourceVersion = existing.ResourceVersion
-	_, e := cs.Update(ctx, cm, metav1.UpdateOptions{})
+	if existing.Data == nil {
+		existing.Data = map[string]string{}
+	}
+	for k, v := range data {
+		existing.Data[k] = v
+	}
+	_, e := cs.Update(ctx, existing, metav1.UpdateOptions{})
 	return e
 }
 

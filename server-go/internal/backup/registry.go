@@ -644,6 +644,22 @@ else
   echo "==> restoring as ${MYSQL_USER}: the admin can't sign in, so every definer becomes ${MYSQL_USER}"
   DEFINER_TO=CURRENT_USER
 fi
+# A per-database dump onto a server without that database, as for postgres.
+# The app user is granted a database made here, as on its own (GRANT reads _
+# in a database name as a wildcard).
+if [ "${RESTORE_CREATE_DB:-}" = 1 ]; then
+  if [ -n "${MYSQL_ADMIN_USER:-}" ] && admin -e "SHOW DATABASES" > /tmp/dbs 2>/dev/null; then
+    if ! grep -qxF -e "${MYSQL_DB}" /tmp/dbs; then
+      echo "==> creating database ${MYSQL_DB}"
+      admin -e "CREATE DATABASE ` + "\\`${MYSQL_DB}\\`" + `"
+      GRANT_DB=$(printf '%s' "${MYSQL_DB}" | sed 's/_/\\_/g')
+      admin -e "GRANT ALL ON ` + "\\`${GRANT_DB}\\`.* TO \\`${MYSQL_USER}\\`@\\`%\\`" + `"
+    fi
+  elif ! MYSQL_PWD="${MYSQL_PASSWORD}" mysql --skip-ssl-verify-server-cert -N -B -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "${MYSQL_DB}" -e "SELECT 1" >/dev/null 2>&1; then
+    echo "==> database ${MYSQL_DB} does not exist here (or ${MYSQL_USER} may not use it) and the admin can't sign in to create it; create it first, then run the restore again" >&2
+    exit 1
+  fi
+fi
 definers() {
   if [ -z "${DEFINER_TO}" ]; then cat; return; fi
   LC_ALL=C awk -v to="${DEFINER_TO}" '/^INSERT INTO / { print; next } { gsub(/DEFINER=` + "`[^`]*`@`[^`]*`" + `/, "DEFINER=" to); print }'

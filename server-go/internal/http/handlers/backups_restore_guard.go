@@ -203,9 +203,22 @@ func (h *BackupsHandler) SnapshotAddon(ctx context.Context, ns string, a *kube.K
 const snapshotWaitShell = `
 set -eu
 if [ -n "${SNAP_DB:-}" ]; then
+  # Prints a line when SNAP_DB exists, nothing when it doesn't; fails when
+  # the server can't be asked. mysql is asked as the account the backup dumps
+  # with: the app user is not shown a database it was never granted.
+  have_db() {
+    if [ -n "${MYSQL_HOST:-}" ]; then
+      _u="${MYSQL_USER}"; _p="${MYSQL_PASSWORD}"
+      if [ -n "${MYSQL_ADMIN_USER:-}" ]; then _u="${MYSQL_ADMIN_USER}"; _p="${MYSQL_ADMIN_PASSWORD}"; fi
+      _dbs=$(MYSQL_PWD="${_p}" mysql --skip-ssl-verify-server-cert -N -B -h "${MYSQL_HOST}" -u "${_u}" -e "SHOW DATABASES" 2>/dev/null) || return 1
+      printf '%s\n' "${_dbs}" | grep -xF -e "${SNAP_DB}" || true
+      return 0
+    fi
+    printf '%s\n' "SELECT 1 FROM pg_database WHERE datname = :'db'" \
+      | PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -v db="${SNAP_DB}" -tA 2>/dev/null
+  }
   _i=0
-  until _have=$(printf '%s\n' "SELECT 1 FROM pg_database WHERE datname = :'db'" \
-      | PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -v db="${SNAP_DB}" -tA 2>/dev/null); do
+  until _have=$(have_db); do
     _i=$((_i+1))
     if [ "${_i}" -ge 30 ]; then _have=unknown; break; fi
     sleep 2
@@ -242,10 +255,10 @@ func snapshotSeries(key string) string {
 
 // snapshotWaitContainer is the restore Job's init container gating the
 // restore on its snapshot. series is snapshotSeries of the restored key;
-// siblingDB, when set, is the postgres database a per-database dump
-// restores into, and connSecret the destination's conn Secret used to
-// check whether that database exists yet.
-func snapshotWaitContainer(s3Secret, bucketOverride, prefix string, since time.Time, series, siblingDB, connSecret string) corev1.Container {
+// siblingDB, when set, is the database a per-database dump restores into,
+// and connEnv the destination's connection, used to check whether that
+// database exists yet.
+func snapshotWaitContainer(s3Secret, bucketOverride, prefix string, since time.Time, series, siblingDB string, connEnv []corev1.EnvVar) corev1.Container {
 	env := append([]corev1.EnvVar{
 		{Name: "SNAP_PREFIX", Value: prefix},
 		{Name: "SNAP_SINCE", Value: since.UTC().Format(backupStampLayout)},
@@ -256,11 +269,8 @@ func snapshotWaitContainer(s3Secret, bucketOverride, prefix string, since time.T
 		env = append(env,
 			corev1.EnvVar{Name: "SNAP_DB", Value: siblingDB},
 			corev1.EnvVar{Name: "SNAP_PRIMARY_SERIES", Value: ".sql.gz.manifest.json"},
-			envFromSecret("POSTGRES_HOST", connSecret, "POSTGRES_HOST"),
-			envFromSecret("POSTGRES_USER", connSecret, "POSTGRES_USER"),
-			envFromSecret("POSTGRES_DB", connSecret, "POSTGRES_DB"),
-			envFromSecret("POSTGRES_PASSWORD", connSecret, "POSTGRES_PASSWORD"),
 		)
+		env = append(env, connEnv...)
 	}
 	return corev1.Container{
 		Name:            "wait-snapshot",

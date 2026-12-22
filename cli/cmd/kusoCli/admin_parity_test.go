@@ -2,6 +2,7 @@ package kusoCli
 
 import (
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -244,6 +245,24 @@ func TestIncidentAgentSetDiscordBody(t *testing.T) {
 	last := reqs[len(reqs)-1].Body
 	if v, ok := last["channelId"]; !ok || v != "" {
 		t.Fatalf("clear-channel body = %+v", last)
+	}
+}
+
+// An older server drops operatorIds and answers ok, which would read as
+// "only these people can approve" while anyone still can.
+func TestIncidentAgentSetDiscordOperators(t *testing.T) {
+	const get, put = "/api/admin/settings/incident-agent", "/api/admin/settings/incident-agent/discord"
+	p := newParityServer(t, map[string]string{"GET " + get: `{"config":{},"status":{"operatorIds":[]}}`, "PUT " + put: `{"ok":true}`})
+	if _, err := runParity(t, "incident-agent", "set-discord", "--operators", "111111111111111111, 222222222222222222"); err != nil {
+		t.Fatal(err)
+	}
+	if got := fmt.Sprint(p.find(t, "PUT", put).Body["operatorIds"]); got != "[111111111111111111 222222222222222222]" {
+		t.Fatalf("operatorIds = %s", got)
+	}
+
+	old := newParityServer(t, map[string]string{"GET " + get: `{"config":{},"status":{}}`, "PUT " + put: `{"ok":true}`})
+	if _, err := runParity(t, "incident-agent", "set-discord", "--operators", "111111111111111111"); err == nil || old.count("PUT", put) != 0 {
+		t.Fatalf("old server: err = %v, PUTs = %d", err, old.count("PUT", put))
 	}
 }
 

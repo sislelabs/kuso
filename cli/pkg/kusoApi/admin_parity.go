@@ -105,11 +105,13 @@ type IncidentAgentConfig struct {
 }
 
 // IncidentAgentDiscord is the PUT .../incident-agent/discord body. Empty
-// tokens keep the stored value; ChannelID nil keeps, "" clears.
+// tokens keep the stored value; ChannelID nil keeps, "" clears;
+// OperatorIDs nil keeps, empty clears.
 type IncidentAgentDiscord struct {
-	BotToken     string  `json:"botToken,omitempty"`
-	KusoBotToken string  `json:"kusoBotToken,omitempty"`
-	ChannelID    *string `json:"channelId,omitempty"`
+	BotToken     string    `json:"botToken,omitempty"`
+	KusoBotToken string    `json:"kusoBotToken,omitempty"`
+	ChannelID    *string   `json:"channelId,omitempty"`
+	OperatorIDs  *[]string `json:"operatorIds,omitempty"`
 }
 
 // GetIncidentAgentSettings → {"config": IncidentAgentConfig, "status": {...}}.

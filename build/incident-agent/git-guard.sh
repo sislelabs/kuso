@@ -14,7 +14,11 @@
 #     `git checkout -b` write. Anything else (an fsmonitor, a driver, an
 #     include, worktree config) makes every git call refuse to run;
 #   - no transport is allowed, so nothing can be fetched or pushed;
-#   - global options (-c, -C, --git-dir, --exec-path ...) are refused.
+#   - global options (-c, -C, --git-dir, --exec-path ...) are refused;
+#   - the subcommands the agent may run take only the options listed below,
+#     by exact name because git also accepts abbreviations. That leaves out
+#     every option that reads or writes a file of the caller's choosing
+#     (--no-index, --output, -O, commit -F, --pathspec-from-file ...).
 #
 # The real binary is /usr/bin/git; the entrypoint calls it directly for
 # its own trusted clone and push.
@@ -25,10 +29,11 @@ real="${KUSO_GIT_REAL:-/usr/bin/git}"
 # Global options that only change output or locking pass (Claude Code
 # runs `git --no-optional-locks status` itself); -c, -C, --git-dir,
 # --exec-path, --config-env and the rest are refused.
+globals=0
 for arg in "$@"; do
   case "$arg" in
     --no-optional-locks|--no-pager|-P|--literal-pathspecs|--glob-pathspecs|\
-    --noglob-pathspecs|--icase-pathspecs|--version|--help) ;;
+    --noglob-pathspecs|--icase-pathspecs|--version|--help) globals=$((globals + 1)) ;;
     -*)
       echo "git: global option ${arg%%=*} is not allowed in the incident agent" >&2
       exit 2
@@ -89,6 +94,52 @@ if "$real" rev-parse --git-dir >/dev/null 2>&1; then
         ;;
     esac
   done <<<"$keys"
+fi
+
+refuse() {
+  echo "git: $1 is not allowed in the incident agent" >&2
+  exit 2
+}
+
+history_opts='-p|-u|--patch|-s|--no-patch|-U[0-9]+|--unified=[0-9]+|--stat(=[0-9,]+)?|--numstat|--shortstat|--summary|--name-only|--name-status|--raw|-z|--check|--exit-code|--quiet|-q|-w|-b|--ignore-(all-space|space-change|space-at-eol|blank-lines|cr-at-eol)|--word-diff(=[a-z]+)?|--color(=[a-z]+)?|--no-color|--minimal|--patience|--histogram|--diff-filter=[A-Za-z]+|-M|-C|--find-renames|--no-renames|--no-ext-diff|--no-textconv|--no-prefix|--full-index|--binary|-a|--text|-R|--relative|-S.*|-G.*'
+log_opts="$history_opts"'|-[0-9]+|-n[0-9]*|--max-count=[0-9]+|--skip=[0-9]+|--oneline|--(format|pretty)(=.*)?|--date=.*|--abbrev-commit|--abbrev=[0-9]+|--graph|--decorate(=[a-z]+)?|--no-decorate|--all|--branches|--tags|--remotes|--merges|--no-merges|--first-parent|--reverse|--follow|--full-history|--(since|until|after|before|author|committer|grep)=.*|-i|-E|-F|-L.+|-m|-c|--cc'
+
+# opts_for prints the pattern of allowed options, or fails for a
+# subcommand the agent's tool allowlist does not offer: those calls come
+# from Claude Code itself and from the entrypoint.
+opts_for() {
+  case "$1" in
+    diff) printf '%s' "$history_opts|--cached|--staged|--merge-base" ;;
+    log|show) printf '%s' "$log_opts" ;;
+    status) printf '%s' '-s|-b|-sb|--short|--branch|--long|--porcelain(=v?[12])?|-z|-v|-u(no|normal|all)?|--untracked-files(=[a-z]+)?|--ignored(=[a-z]+)?|--show-stash|--ahead-behind|--no-ahead-behind|--no-renames' ;;
+    add) printf '%s' '-A|--all|-u|--update|-v|--verbose|-n|--dry-run|-f|--force|-N|--intent-to-add' ;;
+    commit) printf '%s' '-[aqvsn]+|-[aqvsn]*m.*|--message(=.*)?|--all|--quiet|--verbose|--signoff|--no-verify|--dry-run|--amend|--no-edit|--allow-empty|--no-gpg-sign' ;;
+    *) return 1 ;;
+  esac
+}
+
+sub_index=$((globals + 1))
+sub="${!sub_index:-}"
+if opts="$(opts_for "$sub")"; then
+  top=""
+  [ "$sub" != diff ] || top="$("$real" rev-parse --show-toplevel 2>/dev/null)" \
+    || refuse "diff outside a repository"
+  for arg in "${@:$((sub_index + 1))}"; do
+    # Arguments after "--" are checked too: `commit -m -- --file=x` makes
+    # "--" the message and --file an option.
+    if [ "$arg" != "--" ] && [[ "$arg" == -* ]] && ! [[ "$arg" =~ ^($opts)$ ]]; then
+      refuse "$sub option ${arg%%=*}"
+    fi
+    # `git diff A B` turns into --no-index by itself when either path is
+    # outside the repository.
+    if [ "$sub" = diff ]; then
+      case "$arg" in
+        ..|../*|*/..|*/../*) refuse "diff path '$arg' (give it from the current directory, without '..')" ;;
+        "$top"|"$top"/*) ;;
+        /*) refuse "diff path '$arg' outside the repository" ;;
+      esac
+    fi
+  done
 fi
 
 exec "$real" "$@"

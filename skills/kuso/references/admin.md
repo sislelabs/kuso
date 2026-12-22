@@ -57,6 +57,7 @@ kuso drain get|update <id> [--header K=V] [--remove-header K] [--enabled=false]
 kuso incident-agent settings get
 kuso incident-agent settings set --enabled[=false] [--cooldown-hours N] [--dry-run]
 kuso incident-agent set-discord --bot-token-file - --channel <id> [--dry-run]
+kuso incident-agent set-discord --operators <id>,<id>   # Discord users/roles that may approve; replaces the list, none = nobody
 kuso incident feedback <id> --text "…"            # records a reply; never approves a fix
 kuso health orphans delete --kind orphan_addon_pvc --namespace ns --name n [--dry-run]   # data is gone
 kuso health orphans delete --kind orphan_project_namespace --namespace kuso-x --name kuso-x   # backup keys kept

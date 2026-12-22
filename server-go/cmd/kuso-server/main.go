@@ -2199,6 +2199,9 @@ func main() {
 			goSafe(logger, "backup-jobs", func() {
 				(&backupjobs.Watcher{Kube: kubeClient, Notify: notifyDisp, Logger: logger.With("component", "backup-jobs")}).Run(workCtx)
 			})
+			goSafe(logger, "restore-finisher", func() {
+				httphandlers.NewBackupHandler(database, kubeClient, *namespace, logger.With("component", "restore-finisher")).RunRestoreFinisher(workCtx)
+			})
 			goSafe(logger, "clusterstate", func() {
 				(&clusterstate.Archiver{Kube: kubeClient, Namespace: *namespace, Logger: logger.With("component", "clusterstate")}).Run(workCtx)
 			})

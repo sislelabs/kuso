@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	corev1 "k8s.io/api/core/v1"
 )
 
 func TestSnapshotSeries(t *testing.T) {
@@ -27,7 +29,7 @@ func TestSnapshotWaitShell_WaitsForTheRestoredSeries(t *testing.T) {
 	t.Parallel()
 	since := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
 	key := "shop/shop-db/20261110T030000Z.db-orders.sql.gz"
-	c := snapshotWaitContainer("kuso-backup-s3", "", "shop/shop-db/", since, snapshotSeries(key), "orders", "shop-db-conn")
+	c := snapshotWaitContainer("kuso-backup-s3", "", "shop/shop-db/", since, snapshotSeries(key), "orders", nil)
 	primaryOnly := "2026-11-11 10:00:06   1234 20261111T100001Z.sql.gz.manifest.json\n2026-11-11 10:00:07   99 20261111T100001Z.db-orders.sql.gz"
 	withOrders := primaryOnly + "\n2026-11-11 10:00:09   1234 20261111T100001Z.db-orders.sql.gz.manifest.json"
 	for _, tc := range []struct {
@@ -66,6 +68,48 @@ func TestSnapshotWaitShell_WaitsForTheRestoredSeries(t *testing.T) {
 		cmd.Env = append(cmd.Env, "SNAP_WAIT_SECONDS=0")
 		out, err := cmd.CombinedOutput()
 		if (err == nil) != tc.ok {
+			t.Errorf("%s: err=%v, want ok=%v\n%s", tc.name, err, tc.ok, out)
+		}
+	}
+}
+
+// data-2: a mysql per-database dump whose database is gone has nothing to
+// save beyond the primary dump either; an account that can't sign in proves
+// nothing, so the gate keeps waiting.
+func TestSnapshotWaitShell_MySQLDatabaseGone(t *testing.T) {
+	t.Parallel()
+	since := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
+	key := "shop/shop-my/20261110T030000Z.db-crm.sql.gz"
+	conn := []corev1.EnvVar{{Name: "MYSQL_HOST", Value: "h"}, {Name: "MYSQL_USER", Value: "kuso"}, {Name: "MYSQL_PASSWORD", Value: "p"},
+		{Name: "MYSQL_ADMIN_USER", Value: "root"}, {Name: "MYSQL_ADMIN_PASSWORD", Value: "r"}}
+	c := snapshotWaitContainer("kuso-backup-s3", "", "shop/shop-my/", since, snapshotSeries(key), "crm", conn)
+	for _, tc := range []struct {
+		name, mysql string
+		ok          bool
+	}{
+		{"gone", `case "$*" in *"-u root"*) printf 'mysql\nshop\n' ;; esac`, true},
+		{"exists, its dump not saved", `printf 'crm\nshop\n'`, false},
+		{"admin can't sign in", `case "$*" in *"-u root"*) exit 1 ;; esac; echo shop`, false},
+	} {
+		dir := t.TempDir()
+		for name, body := range map[string]string{
+			"aws":   "echo '2026-11-11 10:00:06   1234 20261111T100001Z.sql.gz.manifest.json'",
+			"mysql": tc.mysql,
+			"sleep": "exit 0",
+		} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
+				t.Fatal(err)
+			}
+		}
+		cmd := exec.Command("sh", "-c", c.Args[0])
+		cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "BUCKET=b", "S3_ENDPOINT=http://x"}
+		for _, e := range c.Env {
+			if e.ValueFrom == nil {
+				cmd.Env = append(cmd.Env, e.Name+"="+e.Value)
+			}
+		}
+		cmd.Env = append(cmd.Env, "SNAP_WAIT_SECONDS=0")
+		if out, err := cmd.CombinedOutput(); (err == nil) != tc.ok {
 			t.Errorf("%s: err=%v, want ok=%v\n%s", tc.name, err, tc.ok, out)
 		}
 	}

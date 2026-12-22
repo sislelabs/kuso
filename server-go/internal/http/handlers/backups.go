@@ -842,6 +842,7 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	if siblingDB != "" {
 		if destCR.Spec.Kind == "mysql" {
 			restoreEnv = overrideEnv(restoreEnv, corev1.EnvVar{Name: "MYSQL_DB", Value: siblingDB})
+			restoreEnv = append(restoreEnv, corev1.EnvVar{Name: "RESTORE_CREATE_DB", Value: "1"})
 		} else {
 			restoreEnv = overrideEnv(restoreEnv, corev1.EnvVar{Name: "POSTGRES_DB", Value: siblingDB})
 			restoreEnv = append(restoreEnv, envFromSecret("RESTORE_ADMIN_DB", releaseName+"-conn", "POSTGRES_DB"))
@@ -887,14 +888,10 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		if snap != nil {
 			resp["snapshotJob"] = snap.Name
 			preSnap = &db.PreRestoreSnapshot{Project: project, Addon: destCR.Name, Since: since, Job: snap.Name, RestoredKey: req.Key, RestoredBy: auditUsername(ctx)}
-			// Only postgres can be asked whether the database exists yet.
-			snapDB := siblingDB
-			if destCR.Spec.Kind != "postgres" {
-				snapDB = ""
-			}
 			job.Spec.Template.Spec.InitContainers = append([]corev1.Container{
 				snapshotWaitContainer(credSecret, destCR.BackupBucket(""), project+"/"+destCR.Name+"/", since,
-					snapshotSeries(req.Key), snapDB, destCR.Name+"-conn")}, job.Spec.Template.Spec.InitContainers...)
+					snapshotSeries(req.Key), siblingDB,
+					append(restoreConnEnv(destCR.Spec.Kind, destCR.Name, false), mysqlAdminEnv(destCR)...))}, job.Spec.Template.Spec.InitContainers...)
 			deadline := *job.Spec.ActiveDeadlineSeconds + int64(snapshotWait.Seconds())
 			job.Spec.ActiveDeadlineSeconds = &deadline
 		}

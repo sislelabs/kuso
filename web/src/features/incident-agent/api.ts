@@ -20,6 +20,9 @@ export interface IncidentAgentStatus {
   ccSubscriptionType?: string;
   discordConfigured: boolean;
   channelId?: string;
+  // Discord user and role IDs that may approve or steer the agent. Missing
+  // while an older server replica answers during an upgrade.
+  operatorIds?: string[];
   botDeployed: boolean;
   botReady: boolean;
   openIncidents: number;
@@ -51,6 +54,7 @@ export async function putDiscordConfig(body: {
   botToken?: string;
   kusoBotToken?: string;
   channelId?: string;
+  operatorIds?: string[];
 }): Promise<void> {
   await api(`${BASE}/discord`, { method: "PUT", body });
 }

@@ -203,24 +203,23 @@ func (h *BackupHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
 	defer cancel()
 
-	if err := h.createRestoreSecret(ctx, secretName, body); err != nil {
-		h.Logger.Error("restore: create secret", "err", err)
-		writeErr(w, http.StatusInternalServerError, "create secret: "+err.Error())
-		return
-	}
-	if err := h.createRestoreJob(ctx, jobName, secretName); err != nil {
-		// Best-effort cleanup on Job-create failure so we don't
-		// leak the dump Secret (up to 900 KiB of sensitive data).
-		// Detach from r.Context() since the client has already
-		// disconnected on the error response path — but cap at 5s
-		// so a slow apiserver doesn't wedge the handler.
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if cerr := h.deleteRestoreSecret(cleanupCtx, secretName); cerr != nil {
-			h.Logger.Warn("restore: cleanup data secret after job-create failure", "secret", secretName, "err", cerr)
-		}
+	// The Job first: the Secret is owned by it from the start, so the dump
+	// never outlives it. The pod waits for its volume until the Secret exists.
+	job, err := h.createRestoreJob(ctx, jobName, secretName)
+	if err != nil {
 		h.Logger.Error("restore: create job", "err", err)
 		writeErr(w, http.StatusInternalServerError, "create job: "+err.Error())
+		return
+	}
+	if err := h.createRestoreSecret(ctx, secretName, body, job); err != nil {
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		bg := metav1.DeletePropagationBackground
+		if cerr := h.Kube.Clientset.BatchV1().Jobs(h.Namespace).Delete(cleanupCtx, jobName, metav1.DeleteOptions{PropagationPolicy: &bg}); cerr != nil {
+			h.Logger.Warn("restore: delete job after secret-create failure", "job", jobName, "err", cerr)
+		}
+		h.Logger.Error("restore: create secret", "err", err)
+		writeErr(w, http.StatusInternalServerError, "create secret: "+err.Error())
 		return
 	}
 
@@ -239,8 +238,9 @@ func (h *BackupHandler) Upload(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-// RestoreStatus reports Job phase and triggers the rollout the first
-// time the Job flips to Succeeded. Idempotent via a Job annotation.
+// RestoreStatus reports Job phase and finishes a completed restore, so a
+// polling client sees the rollout at once. RunRestoreFinisher does the same
+// when nobody polls.
 func (h *BackupHandler) RestoreStatus(w http.ResponseWriter, r *http.Request) {
 	if !requireAdmin(w, r) {
 		return
@@ -266,52 +266,124 @@ func (h *BackupHandler) RestoreStatus(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "get job: "+err.Error())
 		return
 	}
-	phase := "Running"
-	if job.Status.Succeeded > 0 {
-		phase = "Succeeded"
-	} else if job.Status.Failed > 0 {
-		phase = "Failed"
-	}
+	phase := restorePhase(job)
 	resp := map[string]any{
 		"jobName": jobName,
 		"phase":   phase,
 		"active":  job.Status.Active,
 	}
-	// Both terminal phases need the dump Secret cleaned up — leaving
-	// it around on Failed lets a sequence of failed restores
-	// accumulate 900 KiB Secrets that survive the Job's 7-day TTL.
-	// Idempotent: deleteRestoreSecret on a missing Secret is fine.
-	cleanupSecret := func() {
-		secretName := "kuso-restore-data-" + strings.TrimPrefix(jobName, "kuso-restore-")
-		// Use a fresh bounded context so this isn't tied to r.Context()
-		// (which was already used for status read) — but cap at 5s so
-		// a stuck apiserver doesn't block the status response.
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if key := job.Annotations[restoreKeyAnnotation]; key != "" {
-			h.deleteStagedDump(key)
-			return
-		}
-		if err := h.deleteRestoreSecret(cleanupCtx, secretName); err != nil {
-			h.Logger.Warn("restore: cleanup data secret", "secret", secretName, "err", err)
-		}
-	}
-	switch phase {
-	case "Succeeded":
-		if job.Annotations == nil || job.Annotations["kuso.sislelabs.com/rollout-triggered"] != "true" {
-			if err := h.triggerKusoServerRollout(ctx); err != nil {
-				h.Logger.Error("restore: rollout", "err", err)
-				resp["rolloutError"] = err.Error()
-			} else {
-				h.markRolloutTriggered(ctx, jobName)
-				resp["rolloutTriggered"] = true
-			}
-		}
-		cleanupSecret()
-	case "Failed":
-		cleanupSecret()
+	if rolled, err := h.finishRestore(ctx, job); err != nil {
+		h.Logger.Error("restore: rollout", "err", err)
+		resp["rolloutError"] = err.Error()
+	} else if rolled {
+		resp["rolloutTriggered"] = true
 	}
 	writeJSON(w, http.StatusOK, resp)
+}
+
+func restorePhase(job *batchv1.Job) string {
+	switch {
+	case job.Status.Succeeded > 0:
+		return "Succeeded"
+	case job.Status.Failed > 0:
+		return "Failed"
+	}
+	return "Running"
+}
+
+const (
+	restoreRolledAnnotation   = "kuso.sislelabs.com/rollout-triggered"
+	restoreFinishedAnnotation = "kuso.sislelabs.com/restore-finished"
+	restoreJobSelector        = "app.kubernetes.io/name=kuso-restore,app.kubernetes.io/component=job"
+	restoreDataSelector       = "app.kubernetes.io/name=kuso-restore,app.kubernetes.io/component=data"
+)
+
+// finishRestore rolls kuso-server after a successful control-plane restore
+// and removes the uploaded dump after any. Safe to repeat and to run on
+// several replicas at once; the annotations only save later calls the work.
+// rolled reports whether this call asked for the rollout.
+func (h *BackupHandler) finishRestore(ctx context.Context, job *batchv1.Job) (rolled bool, err error) {
+	phase := restorePhase(job)
+	if phase == "Running" || job.Annotations[restoreFinishedAnnotation] == "true" {
+		return false, nil
+	}
+	if phase == "Succeeded" && job.Annotations[restoreRolledAnnotation] != "true" {
+		if err := h.triggerKusoServerRollout(ctx, job); err != nil {
+			return false, err
+		}
+		h.annotateRestoreJob(ctx, job.Name, restoreRolledAnnotation)
+		rolled = true
+	}
+	if key := job.Annotations[restoreKeyAnnotation]; key != "" {
+		if !h.deleteStagedDump(key) {
+			return rolled, nil
+		}
+	} else {
+		name := "kuso-restore-data-" + strings.TrimPrefix(job.Name, "kuso-restore-")
+		if err := h.deleteRestoreSecret(ctx, name); err != nil && !apierrors.IsNotFound(err) {
+			h.Logger.Warn("restore: cleanup data secret", "secret", name, "err", err)
+			return rolled, nil
+		}
+	}
+	h.annotateRestoreJob(ctx, job.Name, restoreFinishedAnnotation)
+	return rolled, nil
+}
+
+const restoreFinisherInterval = 30 * time.Second
+
+// RunRestoreFinisher finishes completed control-plane restores until ctx
+// ends, so a restore needs no client polling its status. Leader-elected.
+func (h *BackupHandler) RunRestoreFinisher(ctx context.Context) {
+	h.dropOrphanedRestoreData(ctx)
+	t := time.NewTicker(restoreFinisherInterval)
+	defer t.Stop()
+	for {
+		h.finishRestores(ctx)
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+	}
+}
+
+func (h *BackupHandler) finishRestores(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, restoreFinisherInterval)
+	defer cancel()
+	jobs, err := h.Kube.Clientset.BatchV1().Jobs(h.Namespace).List(ctx, metav1.ListOptions{LabelSelector: restoreJobSelector})
+	if err != nil {
+		h.Logger.Warn("restore: list jobs", "err", err)
+		return
+	}
+	for i := range jobs.Items {
+		if _, err := h.finishRestore(ctx, &jobs.Items[i]); err != nil {
+			h.Logger.Error("restore: rollout", "job", jobs.Items[i].Name, "err", err)
+		}
+	}
+}
+
+// dropOrphanedRestoreData deletes uploaded dumps left by restores nobody
+// polled before they were owned by their Job, whose Job is long gone.
+func (h *BackupHandler) dropOrphanedRestoreData(ctx context.Context) {
+	ctx, cancel := context.WithTimeout(ctx, restoreFinisherInterval)
+	defer cancel()
+	secs, err := h.Kube.Clientset.CoreV1().Secrets(h.Namespace).List(ctx, metav1.ListOptions{LabelSelector: restoreDataSelector})
+	if err != nil {
+		h.Logger.Warn("restore: list data secrets", "err", err)
+		return
+	}
+	for _, s := range secs.Items {
+		stamp, ok := strings.CutPrefix(s.Name, "kuso-restore-data-")
+		if !ok || len(s.OwnerReferences) > 0 || time.Since(s.CreationTimestamp.Time) < time.Hour {
+			continue
+		}
+		if _, err := h.Kube.Clientset.BatchV1().Jobs(h.Namespace).Get(ctx, "kuso-restore-"+stamp, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+			continue
+		}
+		if err := h.deleteRestoreSecret(ctx, s.Name); err != nil && !apierrors.IsNotFound(err) {
+			h.Logger.Warn("restore: cleanup data secret", "secret", s.Name, "err", err)
+		}
+	}
 }
 
 // dsnForPgTools resolves the libpq DSN from the kuso-postgres-conn
@@ -372,7 +444,7 @@ func directPgDSN(dsn string) string {
 	return pgbouncerHostRe.ReplaceAllString(dsn, "@kuso-postgres-rw${1}:5432/")
 }
 
-func (h *BackupHandler) createRestoreSecret(ctx context.Context, name string, dump []byte) error {
+func (h *BackupHandler) createRestoreSecret(ctx context.Context, name string, dump []byte, job *batchv1.Job) error {
 	sec := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      name,
@@ -381,6 +453,9 @@ func (h *BackupHandler) createRestoreSecret(ctx context.Context, name string, du
 				"app.kubernetes.io/name":      "kuso-restore",
 				"app.kubernetes.io/component": "data",
 			},
+			OwnerReferences: []metav1.OwnerReference{{
+				APIVersion: "batch/v1", Kind: "Job", Name: job.Name, UID: job.UID,
+			}},
 		},
 		Type: corev1.SecretTypeOpaque,
 		Data: map[string][]byte{"dump.sql.gz": dump},
@@ -393,7 +468,7 @@ func (h *BackupHandler) deleteRestoreSecret(ctx context.Context, name string) er
 	return h.Kube.Clientset.CoreV1().Secrets(h.Namespace).Delete(ctx, name, metav1.DeleteOptions{})
 }
 
-func (h *BackupHandler) createRestoreJob(ctx context.Context, jobName, secretName string) error {
+func (h *BackupHandler) createRestoreJob(ctx context.Context, jobName, secretName string) (*batchv1.Job, error) {
 	zero := int32(0)
 	one := int32(1)
 	ttl := int32(7 * 24 * 3600) // 7d so failed jobs stick around for triage
@@ -490,17 +565,21 @@ func (h *BackupHandler) createRestoreJob(ctx context.Context, jobName, secretNam
 			},
 		},
 	}
-	_, err := h.Kube.Clientset.BatchV1().Jobs(h.Namespace).Create(ctx, job, metav1.CreateOptions{})
-	return err
+	return h.Kube.Clientset.BatchV1().Jobs(h.Namespace).Create(ctx, job, metav1.CreateOptions{})
 }
 
 // triggerKusoServerRollout is the in-cluster equivalent of
 // `kubectl rollout restart deploy/kuso-server`. Kube watches the pod-
-// template annotation and rolls every replica.
-func (h *BackupHandler) triggerKusoServerRollout(ctx context.Context) error {
+// template annotation and rolls every replica. Stamped with the Job's
+// completion, so asking twice for one restore rolls once.
+func (h *BackupHandler) triggerKusoServerRollout(ctx context.Context, job *batchv1.Job) error {
+	at := job.CreationTimestamp.Time
+	if job.Status.CompletionTime != nil {
+		at = job.Status.CompletionTime.Time
+	}
 	patch := fmt.Sprintf(
 		`{"spec":{"template":{"metadata":{"annotations":{"kuso.sislelabs.com/restartedAt":"%s"}}}}}`,
-		time.Now().UTC().Format(time.RFC3339),
+		at.UTC().Format(time.RFC3339),
 	)
 	_, err := h.Kube.Clientset.AppsV1().Deployments(h.Namespace).Patch(
 		ctx, "kuso-server", "application/strategic-merge-patch+json",
@@ -509,14 +588,14 @@ func (h *BackupHandler) triggerKusoServerRollout(ctx context.Context) error {
 	return err
 }
 
-func (h *BackupHandler) markRolloutTriggered(ctx context.Context, jobName string) {
-	patch := []byte(`{"metadata":{"annotations":{"kuso.sislelabs.com/rollout-triggered":"true"}}}`)
+func (h *BackupHandler) annotateRestoreJob(ctx context.Context, jobName, key string) {
+	patch := []byte(`{"metadata":{"annotations":{"` + key + `":"true"}}}`)
 	_, err := h.Kube.Clientset.BatchV1().Jobs(h.Namespace).Patch(
 		ctx, jobName, "application/strategic-merge-patch+json",
 		patch, metav1.PatchOptions{},
 	)
 	if err != nil && h.Logger != nil {
-		h.Logger.Warn("restore: mark rollout-triggered", "err", err)
+		h.Logger.Warn("restore: annotate job", "job", jobName, "annotation", key, "err", err)
 	}
 }
 
