@@ -171,10 +171,8 @@ func (h *BuildsHandler) LatestPerService(w http.ResponseWriter, r *http.Request)
 	// commit chip the morning after a deploy day and decays to "env
 	// created Nd ago". Best-effort: an archive read failure still
 	// returns the live results.
-	var records []db.BuildRecord
 	if h.DB != nil {
-		var rerr error
-		records, rerr = h.DB.ListProjectBuildRecords(ctx, project, 0)
+		records, rerr := h.DB.LatestProjectBuildRecords(ctx, project)
 		if rerr != nil {
 			h.Logger.Warn("latest builds: archive read", "project", project, "err", rerr)
 		} else {
@@ -190,7 +188,7 @@ func (h *BuildsHandler) LatestPerService(w http.ResponseWriter, r *http.Request)
 			}
 		}
 	}
-	h.stampLiveBuilds(ctx, project, ns, envFilter, out, raw, records)
+	h.stampLiveBuilds(ctx, project, ns, envFilter, out, raw)
 	// Stamp queue positions on any queued latest-builds so the canvas
 	// can mirror the deployments tab's "QUEUED #N" badge.
 	if len(out) > 0 {
@@ -214,7 +212,7 @@ func (h *BuildsHandler) LatestPerService(w http.ResponseWriter, r *http.Request)
 // rollback or when the newest build failed. The canvas showed the latest
 // build's commit as if it were serving. Best-effort: an env list error
 // leaves the summaries as they are.
-func (h *BuildsHandler) stampLiveBuilds(ctx context.Context, project, ns, envFilter string, out map[string]buildSummary, raw []kube.KusoBuild, records []db.BuildRecord) {
+func (h *BuildsHandler) stampLiveBuilds(ctx context.Context, project, ns, envFilter string, out map[string]buildSummary, raw []kube.KusoBuild) {
 	if len(out) == 0 || h.Svc.Kube == nil {
 		return
 	}
@@ -250,9 +248,15 @@ func (h *BuildsHandler) stampLiveBuilds(ctx context.Context, project, ns, envFil
 				seen[b.Name] = true
 			}
 		}
-		for _, rec := range records {
-			if shortOf(rec.Service) == short && !seen[rec.BuildName] {
-				history = append(history, recordToSummary(rec))
+		if h.DB != nil {
+			records, err := h.DB.ListBuildRecords(ctx, project, short, 0)
+			if err != nil {
+				h.Logger.Warn("latest builds: archive read", "project", project, "service", short, "err", err)
+			}
+			for _, rec := range records {
+				if !seen[rec.BuildName] {
+					history = append(history, recordToSummary(rec))
+				}
 			}
 		}
 		latest.Live = liveBuildFor(name, history)
@@ -299,7 +303,7 @@ func liveBuildFor(name string, history []buildSummary) *liveBuildRef {
 
 // backfillLatestFromArchive fills services missing from `out` with their
 // newest branch-matching archived build. `records` must be newest-first
-// (ListProjectBuildRecords order); the first hit per service wins. A
+// (LatestProjectBuildRecords order); the first hit per service wins. A
 // service already in `out` (live CR) is never overwritten — the CR is
 // the fresher source. Record.Service is the short name, but tolerate a
 // project-prefixed form for robustness.

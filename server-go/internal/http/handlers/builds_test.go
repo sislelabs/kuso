@@ -18,7 +18,7 @@ func TestBackfillLatestFromArchive(t *testing.T) {
 		"api": {ID: "gadgets-api-live", Status: "succeeded"}, // live CR present
 	}
 	records := []db.BuildRecord{
-		// Newest-first, as ListProjectBuildRecords returns them.
+		// Newest-first, as LatestProjectBuildRecords returns them.
 		{BuildName: "gadgets-api-old", Project: "gadgets", Service: "api", Branch: "main", Status: "succeeded"},
 		{BuildName: "gadgets-frontend-stage", Project: "gadgets", Service: "frontend", Branch: "stage", Status: "succeeded"},
 		{BuildName: "gadgets-frontend-new", Project: "gadgets", Service: "frontend", Branch: "main", Status: "succeeded", StartedAt: "2026-07-08T11:40:00Z"},

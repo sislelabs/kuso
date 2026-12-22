@@ -124,26 +124,25 @@ func (d *DB) ListBuildRecords(ctx context.Context, project, service string, limi
 	return out, rows.Err()
 }
 
-// ListProjectBuildRecords returns up to `limit` archived build
-// summaries across ALL services of a project, newest-first by
-// createdAt. limit<=0 (or >cap) clamps to buildRecordCap. Used by the
-// canvas's latest-per-service endpoint to backfill builds whose live
-// CR the retention sweep already deleted — without it the canvas
-// decays to "env created Nd ago" badges 24h after the last deploy.
-func (d *DB) ListProjectBuildRecords(ctx context.Context, project string, limit int) ([]BuildRecord, error) {
-	if limit <= 0 || limit > buildRecordCap {
-		limit = buildRecordCap
-	}
+// LatestProjectBuildRecords returns the newest archived build of every
+// (service, branch) of a project, newest first. The canvas's
+// latest-per-service endpoint backfills from it once the retention sweep
+// deleted a service's live CRs; a service that builds rarely must not
+// drop out because its siblings build often.
+func (d *DB) LatestProjectBuildRecords(ctx context.Context, project string) ([]BuildRecord, error) {
 	rows, err := d.QueryContext(ctx, `
-		SELECT "buildName","project","service","branch","commitSha","commitMessage",
-		       "imageTag","status","startedAt","finishedAt","triggeredBy",
-		       "triggeredByUser","errorMessage","createdAt"
-		  FROM "BuildRecord"
-		 WHERE "project"=$1
-		 ORDER BY "createdAt" DESC
-		 LIMIT $2`, project, limit)
+		SELECT * FROM (
+			SELECT DISTINCT ON ("service","branch")
+			       "buildName","project","service","branch","commitSha","commitMessage",
+			       "imageTag","status","startedAt","finishedAt","triggeredBy",
+			       "triggeredByUser","errorMessage","createdAt"
+			  FROM "BuildRecord"
+			 WHERE "project"=$1
+			 ORDER BY "service","branch","createdAt" DESC
+		) latest
+		 ORDER BY "createdAt" DESC`, project)
 	if err != nil {
-		return nil, fmt.Errorf("ListProjectBuildRecords: %w", err)
+		return nil, fmt.Errorf("LatestProjectBuildRecords: %w", err)
 	}
 	defer rows.Close()
 	var out []BuildRecord
@@ -153,7 +152,7 @@ func (d *DB) ListProjectBuildRecords(ctx context.Context, project string, limit 
 			&r.CommitSha, &r.CommitMessage, &r.ImageTag, &r.Status, &r.StartedAt,
 			&r.FinishedAt, &r.TriggeredBy, &r.TriggeredByUser, &r.ErrorMessage,
 			&r.CreatedAt); err != nil {
-			return nil, fmt.Errorf("ListProjectBuildRecords scan: %w", err)
+			return nil, fmt.Errorf("LatestProjectBuildRecords scan: %w", err)
 		}
 		out = append(out, r)
 	}
