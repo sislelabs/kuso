@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 )
@@ -90,41 +91,33 @@ func TestBuildRecord_ScopedAndDeleted(t *testing.T) {
 	}
 }
 
-// TestListProjectBuildRecords covers the project-wide archive read the
-// canvas's latest-per-service endpoint uses to backfill builds whose
-// live CR the 24h retention sweep already deleted. Without it the
-// canvas regressed to "env created 41d ago" badges the morning after
-// a deploy day.
-func TestListProjectBuildRecords(t *testing.T) {
+// The canvas fills in a service from here once its live CR is gone, so one
+// that builds rarely has to survive any number of its siblings' builds.
+func TestLatestProjectBuildRecords(t *testing.T) {
 	d := openTestDB(t)
 	ctx := context.Background()
-
-	for _, r := range []BuildRecord{
-		{BuildName: "p-web-1", Project: "p", Service: "web", Branch: "main", Status: "succeeded"},
-		{BuildName: "p-api-1", Project: "p", Service: "api", Branch: "main", Status: "succeeded"},
-		{BuildName: "q-web-1", Project: "q", Service: "web", Branch: "main", Status: "succeeded"},
-	} {
-		if err := d.SaveBuildRecord(ctx, r); err != nil {
-			t.Fatalf("save %s: %v", r.BuildName, err)
-		}
+	if _, err := d.ExecContext(ctx, `
+		INSERT INTO "BuildRecord"("buildName","project","service","branch","createdAt")
+		SELECT 'p-web-' || g, 'p', 'web', CASE WHEN g % 2 = 0 THEN 'main' ELSE 'dev' END, now() - interval '1 day' + g * interval '1 second'
+		  FROM generate_series(1, 150) g
+		UNION ALL VALUES ('p-worker-1', 'p', 'worker', 'main', now() - interval '9 days'),
+		                 ('p-worker-2', 'p', 'worker', 'main', now() - interval '8 days'),
+		                 ('q-web-1', 'q', 'web', 'main', now())`); err != nil {
+		t.Fatal(err)
 	}
-
-	got, err := d.ListProjectBuildRecords(ctx, "p", 0)
+	got, err := d.LatestProjectBuildRecords(ctx, "p")
 	if err != nil {
 		t.Fatalf("list: %v", err)
 	}
-	if len(got) != 2 {
-		t.Fatalf("got %d records, want 2 (both p services, no q leak)", len(got))
-	}
-	seen := map[string]bool{}
+	names := []string{}
 	for _, r := range got {
-		if r.Project != "p" {
-			t.Errorf("record from wrong project: %+v", r)
-		}
-		seen[r.Service] = true
+		names = append(names, r.BuildName)
 	}
-	if !seen["web"] || !seen["api"] {
-		t.Errorf("missing a service: %v", seen)
+	if want := []string{"p-web-150", "p-web-149", "p-worker-2"}; !slices.Equal(names, want) {
+		t.Errorf("got %v, want %v", names, want)
+	}
+	if none, err := d.LatestProjectBuildRecords(ctx, "empty"); err != nil || len(none) != 0 {
+		t.Errorf("project without builds: %v, %v", none, err)
 	}
 }
 
@@ -165,10 +158,10 @@ func TestBuildRecord_BranchAndProjectDelete(t *testing.T) {
 	if err := d.DeleteBuildLogsForProject(ctx, "p"); err != nil {
 		t.Fatalf("delete project logs: %v", err)
 	}
-	if left, _ := d.ListProjectBuildRecords(ctx, "p", 0); len(left) != 0 {
+	if left, _ := d.LatestProjectBuildRecords(ctx, "p"); len(left) != 0 {
 		t.Errorf("project p still has %d records", len(left))
 	}
-	if other, _ := d.ListProjectBuildRecords(ctx, "q", 0); len(other) != 1 {
+	if other, _ := d.LatestProjectBuildRecords(ctx, "q"); len(other) != 1 {
 		t.Errorf("project q has %d records, want 1", len(other))
 	}
 }
