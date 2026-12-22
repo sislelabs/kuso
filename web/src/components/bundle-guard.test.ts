@@ -54,7 +54,8 @@ function reaches(entry: string, targets: readonly string[] = HEAVY): string[] | 
   return null;
 }
 
-describe("first-load bundle", () => {
+// Walks the whole import graph, which a loaded machine does slowly.
+describe("first-load bundle", { timeout: 60_000 }, () => {
   it("keeps the canvas and terminal libraries out of every page's static imports", () => {
     const entries = readdirSync(path.join(src, "app"), { recursive: true, encoding: "utf8" })
       .filter((p) => /(^|\/)(page|layout|view)\.tsx$/.test(p))

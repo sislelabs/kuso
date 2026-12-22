@@ -34,6 +34,7 @@ var clusterLists = map[string]string{
 	"http/handlers/backups_owner.go:ClaimLegacyBackupOwners":  "boot",
 	"http/handlers/fleet_cache.go:listFleetEnvs":              "one shared snapshot",
 	"http/handlers/fleet_cache.go:listFleetCRs":               "one shared snapshot",
+	"http/handlers/fleet_domains_status.go:buildFleetDomains": "one shared snapshot",
 	"http/notification_live.go:computeLiveNotificationScopes": "memoised, one at a time",
 	"imagerelease/watcher.go:reconcileOnce":                   "leader loop",
 	"instancepg/instancepg.go:listConsumers":                  "gates disabling the shared server: must not miss a consumer",

@@ -275,7 +275,7 @@ func TestBuildFleetDomains(t *testing.T) {
 	for name, spec := range map[string]map[string]any{
 		"shop-web-production": {"project": "shop", "service": "shop-web", "kind": "production", "host": "web.shop.example.net", "additionalHosts": []any{"app.example.com", "gone.example.com"}},
 		"blog-web-production": {"project": "blog", "service": "blog-web", "kind": "production", "additionalHosts": []any{"slow.example.com"}},
-		"blog-web-staging":    {"project": "blog", "service": "blog-web", "kind": "staging", "additionalHosts": []any{"staging.example.com"}},
+		"blog-web-staging":    {"project": "blog", "service": "blog-web", "kind": "custom", "additionalHosts": []any{"staging.example.com"}},
 	} {
 		u := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
 		u.SetGroupVersionKind(kube.GVREnvironments.GroupVersion().WithKind("KusoEnvironment"))
