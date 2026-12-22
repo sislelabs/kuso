@@ -595,11 +595,15 @@ func maskServiceSpec(s *kube.KusoServiceSpec) {
 	maskKusoEnvVars(s.EnvVars)
 	projects.MaskFiles(s.Files)
 	projects.MaskBuildArgs(s.BuildArgs)
+	s.Command = redact.Argv(s.Command)
+	s.Release = projects.RedactRelease(s.Release)
 }
 
 func maskEnvSpec(s *kube.KusoEnvironmentSpec) {
 	maskKusoEnvVars(s.EnvVars)
 	projects.MaskEnvFiles(s.Files)
+	s.Command = redact.Argv(s.Command)
+	s.Release = projects.RedactRelease(s.Release)
 	if s.Overrides != nil {
 		projects.MaskBuildArgs(s.Overrides.BuildArgs)
 	}
@@ -1821,6 +1825,10 @@ func (h *ProjectsHandler) Spec(w http.ResponseWriter, r *http.Request) {
 			f.Services[si].Repo = kube.StripRepoURLCredentials(f.Services[si].Repo)
 			maskSpecEnv(f.Services[si].Env)
 			projects.MaskBuildArgs(f.Services[si].BuildArgs)
+			f.Services[si].Command = redact.Argv(f.Services[si].Command)
+			if rel := f.Services[si].Release; rel != nil {
+				rel.Command = redact.Argv(rel.Command)
+			}
 			if list := f.Services[si].Crons; list != nil {
 				for i := range *list {
 					(*list)[i].Command = redact.Argv((*list)[i].Command)

@@ -397,6 +397,9 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	if err := validateBuildArgs(req.BuildArgs); err != nil {
 		return nil, err
 	}
+	if _, err := (PatchServiceRequest{Command: &req.Command, Release: req.Release}).WithKeptCommands(&kube.KusoServiceSpec{}); err != nil {
+		return nil, err
+	}
 	if _, err := unmaskBuildArgs(req.BuildArgs, nil); err != nil {
 		return nil, err
 	}
@@ -3034,6 +3037,9 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		if err := s.checkDomainsFree(ctx, project, service, current.Spec.Domains, *req.Domains); err != nil {
 			return nil, err
 		}
+	}
+	if req, err = req.WithKeptCommands(&current.Spec); err != nil {
+		return nil, err
 	}
 	if req.BuildArgs != nil {
 		args, err := unmaskBuildArgs(*req.BuildArgs, current.Spec.BuildArgs)

@@ -368,27 +368,31 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 		add("image", from, to, false)
 	}
 
-	from, to = renderList(ls.Command), renderList(*req.Command)
-	if from == to {
+	if kept, err := req.WithKeptCommands(&ls); err == nil {
+		req = kept
+	}
+	if renderList(ls.Command) == renderList(*req.Command) {
 		req.Command = nil
 	} else {
-		add("command", from, to, false)
+		from, to = renderCommand(ls.Command), renderCommand(*req.Command)
+		add("command", from, newValue(from, to), false)
 	}
 
 	// Release: PatchService treats Clear and an empty command alike and
 	// defaults the timeout to 900s.
-	from, to = renderRelease(ls.Release), "(none)"
+	was, want := ls.Release, (*kube.KusoReleaseSpec)(nil)
 	if !req.Release.Clear && len(req.Release.Command) > 0 {
 		timeout := req.Release.TimeoutSeconds
 		if timeout <= 0 {
 			timeout = 900
 		}
-		to = renderRelease(&kube.KusoReleaseSpec{Command: req.Release.Command, TimeoutSeconds: timeout, Rehearse: req.Release.Rehearse != nil && *req.Release.Rehearse})
+		want = &kube.KusoReleaseSpec{Command: req.Release.Command, TimeoutSeconds: timeout, Rehearse: req.Release.Rehearse != nil && *req.Release.Rehearse}
 	}
-	if from == to {
+	if renderRelease(was) == renderRelease(want) {
 		req.Release = nil
 	} else {
-		add("release", from, to, ls.Release != nil && len(ls.Release.Command) > 0 && to == "(none)")
+		from, to = renderRelease(projects.RedactRelease(was)), renderRelease(projects.RedactRelease(want))
+		add("release", from, newValue(from, to), ls.Release != nil && len(ls.Release.Command) > 0 && to == "(none)")
 	}
 
 	from, to = renderList(ls.WatchPaths), renderList(*req.WatchPaths)
@@ -941,7 +945,7 @@ func keepCronCommand(desired, live []string) []string {
 	return desired
 }
 
-// renderCommand is a cron's command without credentials: plans are read by
+// renderCommand is a command without credentials: plans are read by
 // callers who may not see secret values.
 func renderCommand(argv []string) string { return renderList(redact.Argv(argv)) }
 
