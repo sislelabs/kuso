@@ -34,6 +34,7 @@ type (
 	CreateProjectRequest   = apiv1.CreateProjectRequest
 	UpdateProjectRequest   = apiv1.UpdateProjectRequest
 	RequestLimitsPatch     = apiv1.RequestLimitsPatch
+	UptimePatch            = apiv1.UptimePatch
 	RepoRef                = apiv1.RepoRef
 	GitHubInstallationRef  = apiv1.GitHubInstallationRef
 	PreviewsSettings       = apiv1.PreviewsSettings
@@ -198,179 +199,6 @@ func (k *KusoClient) DeleteService(project, service string) (*resty.Response, er
 // distinguishable from "leave alone."
 type PatchServiceDomain = apiv1.ServiceDomain
 
-// PatchServiceRequest stays a CLI-local type until apiv1 grows the
-// full server-side PatchServiceRequest surface (placement, volumes,
-// scale, sleep, repo, previews — the domain shape is broader than
-// the create path). The CLI only edits the small subset below.
-type PatchServiceRequest struct {
-	DisplayName        *string                      `json:"displayName,omitempty"`
-	Port               *int32                       `json:"port,omitempty"`
-	Runtime            *string                      `json:"runtime,omitempty"`
-	Domains            *[]PatchServiceDomain        `json:"domains,omitempty"`
-	Internal           *bool                        `json:"internal,omitempty"`
-	PrivateEgress      *bool                        `json:"privateEgress,omitempty"`
-	PlatformAPIEgress  *bool                        `json:"platformApiEgress,omitempty"`
-	WaitForCI          *bool                        `json:"waitForCI,omitempty"`
-	StrictBuildSecrets *bool                        `json:"strictBuildSecrets,omitempty"`
-	AutoDeployPaused   *bool                        `json:"autoDeployPaused,omitempty"`
-	Uptime             *UptimePatch                 `json:"uptime,omitempty"`
-	Verify             *VerifyPatch                 `json:"verify,omitempty"`
-	RequestLimits      *RequestLimitsPatch          `json:"requestLimits,omitempty"`
-	Scale              *PatchScaleRequest           `json:"scale,omitempty"`
-	Repo               *PatchRepoRequest            `json:"repo,omitempty"`
-	SecurityContext    *PatchSecurityContextRequest `json:"securityContext,omitempty"`
-	// Resources replaces spec.resources verbatim; an empty map clears it.
-	Resources *map[string]any `json:"resources,omitempty"`
-	// WatchPaths replaces the push-build watch globs; an empty list clears.
-	WatchPaths *[]string `json:"watchPaths,omitempty"`
-	// Image replaces spec.image (runtime=image services).
-	Image *PatchImageRequest `json:"image,omitempty"`
-	// Dockerfile overrides the Dockerfile filename; "" resets to "Dockerfile".
-	Dockerfile *string `json:"dockerfile,omitempty"`
-	// Command replaces the run argv; an empty list clears it.
-	Command *[]string `json:"command,omitempty"`
-	// Release edits the pre-deploy release hook; {"clear":true} drops it.
-	Release *PatchReleaseRequest `json:"release,omitempty"`
-	// SnapshotBeforeDeploy toggles the pre-release postgres snapshot.
-	SnapshotBeforeDeploy *bool `json:"snapshotBeforeDeploy,omitempty"`
-	// Previews sets the per-service PR-preview opt-out; {"clear":true}
-	// goes back to inheriting the project setting.
-	Previews *PatchServicePreviewsRequest `json:"previews,omitempty"`
-	// DependencyUpdates sets the per-service dependency-bump opt-out.
-	DependencyUpdates *DependencyUpdatesPatch `json:"dependencyUpdates,omitempty"`
-	// Static / Buildpacks replace their block WHOLESALE server-side, so
-	// callers editing one sub-field must resend the others.
-	Static     *ServiceStatic     `json:"static,omitempty"`
-	Buildpacks *ServiceBuildpacks `json:"buildpacks,omitempty"`
-	// BuildArgs / PublicEnv replace the build-time env config wholesale;
-	// an empty map / list clears it.
-	BuildArgs *map[string]string `json:"buildArgs,omitempty"`
-	PublicEnv *[]string          `json:"publicEnv,omitempty"`
-	// Placement replaces the node placement; {"clear":true} drops the
-	// override so the project default applies.
-	Placement *PatchPlacementRequest `json:"placement,omitempty"`
-	// Volumes replaces the whole volume list; an empty list drops all.
-	Volumes *[]VolumePatch `json:"volumes,omitempty"`
-	// Healthcheck replaces the HTTP health check wholesale; an empty path
-	// drops it (the pods fall back to a TCP port check).
-	Healthcheck *Healthcheck `json:"healthcheck,omitempty"`
-	// TCPLiveness turns the default TCP liveness probe on or off.
-	TCPLiveness *bool `json:"tcpLiveness,omitempty"`
-}
-
-// Healthcheck mirrors the server's kube.KusoHealthcheck. Zero fields take
-// the chart defaults.
-type Healthcheck struct {
-	Path                string `json:"path"`
-	Port                int32  `json:"port,omitempty"`
-	InitialDelaySeconds int32  `json:"initialDelaySeconds,omitempty"`
-	PeriodSeconds       int32  `json:"periodSeconds,omitempty"`
-	TimeoutSeconds      int32  `json:"timeoutSeconds,omitempty"`
-	FailureThreshold    int32  `json:"failureThreshold,omitempty"`
-}
-
-// PatchReleaseRequest mirrors the server's projects.PatchReleaseRequest.
-type PatchReleaseRequest struct {
-	Command        []string `json:"command,omitempty"`
-	TimeoutSeconds int      `json:"timeoutSeconds,omitempty"`
-	Clear          bool     `json:"clear,omitempty"`
-	Rehearse       *bool    `json:"rehearse,omitempty"`
-}
-
-// PatchServicePreviewsRequest mirrors the server's projects.PatchPreviewsRequest.
-// Disabled is serialized even when false: {"disabled":false} is how a
-// service opts back in while still overriding the project.
-type PatchServicePreviewsRequest struct {
-	Disabled bool `json:"disabled"`
-	Clear    bool `json:"clear,omitempty"`
-}
-
-// PatchPlacementRequest mirrors the server's projects.PatchPlacementRequest.
-type PatchPlacementRequest struct {
-	Labels map[string]string `json:"labels,omitempty"`
-	Nodes  []string          `json:"nodes,omitempty"`
-	Clear  bool              `json:"clear,omitempty"`
-}
-
-// VolumePatch mirrors the server's projects.VolumePatch. StorageClass and
-// AccessMode are immutable on a bound PVC; the server keeps the stored
-// values when they're omitted for an existing volume. It keeps Backup too.
-type VolumePatch struct {
-	Name         string `json:"name"`
-	MountPath    string `json:"mountPath"`
-	SizeGi       int    `json:"sizeGi,omitempty"`
-	StorageClass string `json:"storageClass,omitempty"`
-	AccessMode   string `json:"accessMode,omitempty"`
-
-	Backup *VolumeBackupSettings `json:"backup,omitempty"`
-}
-
-// PatchImageRequest mirrors the server's projects.ServiceImageSpec.
-// PullSecret nil keeps the current credential; "" clears it.
-type PatchImageRequest struct {
-	Repository string  `json:"repository"`
-	Tag        string  `json:"tag"`
-	PullSecret *string `json:"pullSecret,omitempty"`
-}
-
-// PatchSecurityContextRequest mirrors the server's kube.KusoSecurityContext.
-// It's the opt-in escape hatch for images that self-drop root at runtime
-// (setpriv/gosu/su-exec). Nil = leave alone; non-nil sets it verbatim
-// (no "empty clears" semantics server-side yet).
-type PatchSecurityContextRequest struct {
-	Capabilities             *PatchCapabilitiesRequest `json:"capabilities,omitempty"`
-	AllowPrivilegeEscalation *bool                     `json:"allowPrivilegeEscalation,omitempty"`
-	// HostUsers false runs the pods in a Kubernetes user namespace; nil = no
-	// user namespace (kuso's default).
-	HostUsers *bool `json:"hostUsers,omitempty"`
-}
-
-// PatchCapabilitiesRequest lists Linux capabilities to ADD to the
-// container (short form without CAP_, e.g. "SETUID", "SETGID"). kuso
-// always drops ALL by default; entries here are added back on top.
-type PatchCapabilitiesRequest struct {
-	Add []string `json:"add,omitempty"`
-}
-
-// PatchRepoRequest mirrors the server's projects.PatchRepoRequest.
-// Server semantics: empty URL clears the repo block entirely — so any
-// CLI surface that lets the user change ONE field (path, branch, etc.)
-// MUST fetch the current repo first and resend the URL alongside.
-type PatchRepoRequest struct {
-	URL            string `json:"url,omitempty"`
-	Branch         string `json:"branch,omitempty"`
-	Path           string `json:"path,omitempty"`
-	InstallationID int64  `json:"installationId,omitempty"`
-	// Provider names the VCS host: "github" or "gitlab". Optional — the
-	// server infers it from the URL host when empty (github.com → github,
-	// gitlab.com / *gitlab* → gitlab). Set it for self-hosted hosts the
-	// inference can't recognise.
-	Provider string `json:"provider,omitempty"`
-	// Token is a repo clone credential supplied on write: a GitLab
-	// deploy / project-access / personal token, or a GitHub personal
-	// access token for a repo no GitHub App installation covers.
-	// WRITE-ONLY: the server stores it in a per-service Secret and NEVER
-	// returns it on read, so it never round-trips through a
-	// fetch-then-patch. Empty leaves any existing stored token untouched.
-	Token string `json:"token,omitempty"`
-}
-
-// PatchScaleRequest mirrors the server's projects.PatchScaleRequest.
-// Each field is a pointer so unset is distinguishable from zero — Min=0
-// is a valid request that means "scale to zero between requests".
-type PatchScaleRequest struct {
-	Min       *int `json:"min,omitempty"`
-	Max       *int `json:"max,omitempty"`
-	TargetCPU *int `json:"targetCPU,omitempty"`
-	// HPA speed overrides. For the two windows -1 clears the override
-	// (back to the chart default) since 0 is a real value; for pods and
-	// percent 0 clears it.
-	ScaleUpStabilizationSeconds   *int `json:"scaleUpStabilizationSeconds,omitempty"`
-	ScaleUpPods                   *int `json:"scaleUpPods,omitempty"`
-	ScaleUpPercent                *int `json:"scaleUpPercent,omitempty"`
-	ScaleDownStabilizationSeconds *int `json:"scaleDownStabilizationSeconds,omitempty"`
-}
-
 // PatchService applies a partial update to a service spec. Mirrors
 // the UI's Settings → Save flow.
 //
@@ -434,20 +262,6 @@ func (k *KusoClient) SetEnvVar(project, service, name string, req SetEnvVarReque
 }
 
 // Environments
-
-// CreateEnvRequest mirrors the server's projects.CreateEnvRequest.
-// Kept CLI-local rather than aliasing the server type because the
-// server type lives in an internal package; the JSON wire-shape is
-// the contract and matches field-for-field.
-type CreateEnvRequest struct {
-	Name         string   `json:"name"`
-	Branch       string   `json:"branch"`
-	HostOverride string   `json:"host,omitempty"`
-	ShareAddons  bool     `json:"shareAddons,omitempty"`
-	SeedFrom     string   `json:"seedFrom,omitempty"`
-	Addons       []string `json:"addons,omitempty"`
-	S3ReadWrite  bool     `json:"s3ReadWrite,omitempty"`
-}
 
 func (k *KusoClient) GetEnvironments(project string) (*resty.Response, error) {
 	return k.client.Get("/api/projects/" + esc(project) + "/envs")

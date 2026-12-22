@@ -93,8 +93,8 @@ timeout.`,
 		}
 		// A server without nonProduction support drops the field silently;
 		// say so instead of printing a setting that didn't take.
-		if req.NonProduction != "" && cur.nonProduction() != req.NonProduction {
-			fmt.Printf("warning: the server did not store --non-production=%s (it needs a kuso-server that supports sleep.nonProduction)\n", req.NonProduction)
+		if req.NonProduction != nil && cur.nonProduction() != *req.NonProduction {
+			fmt.Printf("warning: the server did not store --non-production=%s (it needs a kuso-server that supports sleep.nonProduction)\n", *req.NonProduction)
 		}
 		if req.ServeStale != nil && cur.ServeStale != *req.ServeStale {
 			fmt.Println("warning: the server did not store --serve-stale (it needs a kuso-server that supports sleep.serveStale)")
@@ -185,7 +185,7 @@ func buildSleepPatch(state, after, nonProd, serveStale string, excludePaths []st
 	switch np := strings.ToLower(strings.TrimSpace(nonProd)); np {
 	case "":
 	case "on", "off":
-		req.NonProduction = np
+		req.NonProduction = &np
 	default:
 		return req, fmt.Errorf("--non-production must be on|off (got %q)", nonProd)
 	}
@@ -215,7 +215,7 @@ func buildSleepPatch(state, after, nonProd, serveStale string, excludePaths []st
 		// otherwise report success without changing anything.
 		return req, fmt.Errorf("--exclude-path is empty; use --exclude-paths-clear to drop the list")
 	}
-	if req.Enabled == nil && req.AfterMinutes == nil && req.NonProduction == "" && req.WakeOn == nil && req.ServeStale == nil {
+	if req.Enabled == nil && req.AfterMinutes == nil && req.NonProduction == nil && req.WakeOn == nil && req.ServeStale == nil {
 		return req, fmt.Errorf("nothing to change: pass on|off, --after, --non-production, --serve-stale or --exclude-path")
 	}
 	return req, nil

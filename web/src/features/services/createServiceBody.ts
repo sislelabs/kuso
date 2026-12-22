@@ -1,29 +1,20 @@
 import { requireCommand } from "@/lib/command";
+import type { CreateServiceRequest, ServiceImage, ServiceRepoSpec } from "@/types/generated";
+import type { Narrow } from "@/types/projects";
 import { slugifyServiceName } from "./slug";
 import type { SizingBody } from "./createSizing";
 
-// Body of POST /api/projects/{p}/services (projects.CreateServiceRequest).
-// Only the fields the web create flows send.
-export interface CreateServiceBody {
-  name: string;
-  displayName: string;
-  runtime: string;
-  repo?: { url: string; defaultBranch?: string; path?: string; token?: string };
-  image?: { repository: string; tag: string; pullSecret?: string };
-  dockerfile?: string;
-  command?: string[];
-  fromService?: string;
-  port?: number;
-  github?: { installationId: number };
-  resources?: SizingBody["resources"];
-  scale?: SizingBody["scale"];
-  // Request-only: create without starting the first build.
-  skipFirstBuild?: boolean;
-  // Variables the server stores where they belong (secrets off the CR).
-  envValues?: { name: string; value: string }[];
-  // Addons whose connection variables the service mounts; absent = all.
-  subscribedAddons?: string[];
-}
+// Body of POST /api/projects/{p}/services as the web create flows send it.
+export type CreateServiceBody = Narrow<
+  CreateServiceRequest,
+  {
+    displayName: string;
+    runtime: string;
+    repo?: Narrow<ServiceRepoSpec, { url: string }>;
+    image?: Narrow<ServiceImage, { repository: string; tag: string }>;
+    github?: { installationId: number };
+  }
+>;
 
 export interface CreateServiceRepoInput {
   url: string;

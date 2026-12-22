@@ -11,7 +11,9 @@ import type {
   KusoProject,
   KusoService,
   KusoServiceSummary,
+  Narrow,
 } from "@/types/projects";
+import type { CreateEnvRequest, UpdateAddonRequest } from "@/types/generated";
 
 export async function listProjects(): Promise<KusoProject[]> {
   return api<KusoProject[]>("/api/projects");
@@ -96,17 +98,7 @@ export async function startProject(project: string): Promise<void> {
   });
 }
 
-export interface CreateServiceEnvBody {
-  name: string;
-  branch: string;
-  host?: string;
-  // true = use production's addons instead of per-env copies.
-  shareAddons?: boolean;
-  // Seed the env's new postgres from this env's database.
-  seedFrom?: string;
-  // Stateful addon kinds to give their own copy; empty = all.
-  addons?: string[];
-}
+export type CreateServiceEnvBody = CreateEnvRequest;
 
 export async function createEnvironment(
   project: string,
@@ -362,39 +354,7 @@ export async function deleteAddon(project: string, addon: string, purgeData = fa
   return binnedItem(res);
 }
 
-// updateAddon applies a partial update to spec.{version,size,ha,
-// storageSize,database,backup,pooler}. Pass undefined for fields you
-// don't want to change.
-export interface UpdateAddonBody {
-  version?: string;
-  size?: AddonSize;
-  ha?: boolean;
-  storageSize?: string;
-  database?: string;
-  // backup.schedule = "" disables scheduled backups (the chart drops
-  // the CronJob). retentionDays = 0 keeps backups forever; the chart
-  // skips the prune step in that case.
-  backup?: {
-    schedule?: string;
-    retentionDays?: number;
-  };
-  // pooler.enabled toggles the opt-in PgBouncer pooler (postgres
-  // addons only). Omit to leave the current setting unchanged.
-  pooler?: {
-    enabled?: boolean;
-    // externalBackend pools an external managed database; host/port
-    // are that provider's endpoint. poolSize 0 = chart default (25).
-    externalBackend?: boolean;
-    host?: string;
-    port?: number;
-    poolSize?: number;
-  };
-  // tls flips in-cluster wire TLS (postgres only). The DB pod
-  // restarts serving/dropping TLS and the conn secret re-renders
-  // with the matching sslmode; subscribed services keep the OLD
-  // sslmode until their pods restart. Omit to leave unchanged.
-  tls?: "disable" | "require";
-}
+export type UpdateAddonBody = Narrow<UpdateAddonRequest, { size?: AddonSize; tls?: "disable" | "require" }>;
 
 export async function updateAddon(
   project: string,

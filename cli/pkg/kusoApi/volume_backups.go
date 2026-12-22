@@ -6,14 +6,6 @@ import (
 	"github.com/go-resty/resty/v2"
 )
 
-// VolumeBackupSettings mirrors the server's projects.VolumeBackupPatch.
-type VolumeBackupSettings struct {
-	Enabled       bool   `json:"enabled"`
-	Schedule      string `json:"schedule,omitempty"`
-	RetentionDays *int   `json:"retentionDays,omitempty"`
-	StopDuring    bool   `json:"stopDuring,omitempty"`
-}
-
 // RunVolumeBackupRequest starts a backup now. Stop nil = the volume's setting.
 type RunVolumeBackupRequest struct {
 	Env  string `json:"env,omitempty"`
