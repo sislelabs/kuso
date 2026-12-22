@@ -453,3 +453,17 @@ func TestWatcherTakesUpTheLongestUntouchedFirst(t *testing.T) {
 		t.Errorf("order %v, want %s", got, want)
 	}
 }
+
+func TestWatcherInconclusiveNotifiesNobody(t *testing.T) {
+	r := newRig(t)
+	r.w.RequestLog = func(context.Context) bool { return false }
+	r.tick(env("b1", "reg/web:1", r.now.Add(-time.Hour)))
+	r.now = r.now.Add(time.Hour)
+	e := env("b2", "reg/web:2", r.now)
+	r.tick(e)
+	r.now = r.now.Add(3 * time.Minute)
+	r.tick(e)
+	if got := r.row(1); got.State != StateInconclusive || len(*r.sent) != 0 || len(*r.reports) != 1 {
+		t.Fatalf("%s: %d notifications, %d reports; want inconclusive, none, one", got.State, len(*r.sent), len(*r.reports))
+	}
+}

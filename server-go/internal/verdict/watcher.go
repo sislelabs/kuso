@@ -453,7 +453,7 @@ func (w *Watcher) decide(ctx context.Context, e Env, v db.DeployVerdict, checks 
 			w.Bumps.Regressed(ctx, e, v, pr)
 		}
 	}
-	if !e.Preview {
+	if !e.Preview && state != StateInconclusive {
 		w.notify(e, v)
 	}
 	if w.Reporter != nil {
