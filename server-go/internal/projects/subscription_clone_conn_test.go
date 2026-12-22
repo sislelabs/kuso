@@ -56,11 +56,11 @@ func TestFilterEnvFromForSubscription_DropsUnsubscribed(t *testing.T) {
 	subscribed := []string{"db"}
 	projectAddons := []string{"p-db-conn", "p-cache-conn", "p-database-conn"}
 	in := []string{
-		"p-db-conn",         // subscribed base → keep
-		"p-db-staging-conn", // subscribed clone → keep
-		"p-cache-conn",      // NOT subscribed → drop
-		"p-database-conn",   // prefix lookalike, NOT "db-<scope>" → drop
-		"p-shared",          // not an addon conn → keep
+		"p-db-conn",          // subscribed base → keep
+		"p-db-staging-conn",  // subscribed clone → keep
+		"p-cache-conn",       // NOT subscribed → drop
+		"p-database-conn",    // prefix lookalike, NOT "db-<scope>" → drop
+		"p-shared",           // not an addon conn → keep
 	}
 	got := filterEnvFromForSubscription(in, subscribed, projectAddons, project)
 	keep := map[string]bool{}
