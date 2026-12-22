@@ -600,6 +600,9 @@ func Parse(raw []byte) (*File, error) {
 		}
 		return nil, fmt.Errorf("%w: %s", ErrInvalid, err.Error())
 	}
+	if err := onlyEmptyDocuments(dec); err != nil {
+		return nil, err
+	}
 	f.plainHosts = plainHosts(raw)
 	if f.APIVersion != "" && f.APIVersion != "kuso/v1" {
 		return nil, fmt.Errorf("%w: unsupported apiVersion %q (want kuso/v1)", ErrInvalid, f.APIVersion)
@@ -662,10 +665,57 @@ func Parse(raw []byte) (*File, error) {
 			return nil, fmt.Errorf("%w: cron %s has invalid kind %q (want http or command)", ErrInvalid, c.Name, c.Kind)
 		}
 	}
+	if err := duplicateNames(&f); err != nil {
+		return nil, err
+	}
 	if err := parseEnvironments(&f); err != nil {
 		return nil, err
 	}
 	return &f, nil
+}
+
+// onlyEmptyDocuments refuses content after a `---`, which would otherwise be
+// ignored and, with prune, planned for deletion.
+func onlyEmptyDocuments(dec *yaml.Decoder) error {
+	for {
+		var doc yaml.Node
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("%w: %s", ErrInvalid, err.Error())
+		}
+		if len(doc.Content) == 0 || doc.Content[0].Tag == "!!null" {
+			continue
+		}
+		return fmt.Errorf("%w: line %d starts a second YAML document (after ---); put everything in one document", ErrInvalid, doc.Content[0].Line)
+	}
+}
+
+func duplicateNames(f *File) error {
+	seen := map[string]bool{}
+	var dups []string
+	add := func(kind, name string) {
+		key := kind + " " + name
+		if seen[key] && !slices.Contains(dups, key) {
+			dups = append(dups, key)
+		}
+		seen[key] = true
+	}
+	for _, s := range f.Services {
+		add("service", s.Name)
+	}
+	for _, a := range f.Addons {
+		add("addon", a.Name)
+	}
+	for _, c := range f.Crons {
+		add("cron", c.Name)
+	}
+	if len(dups) > 0 {
+		return fmt.Errorf("%w: listed more than once: %s", ErrInvalid, strings.Join(dups, ", "))
+	}
+	return nil
 }
 
 // plainHosts finds explicit tls: false entries on public hosts, which the
