@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Insights, InsightsPoint, InsightsService } from "@/features/insights";
-import { findOutliers, findWaste, liveFailedBuilds, memoryGrowth } from "./overviewModel";
+import { buildHref, findOutliers, findWaste, liveFailedBuilds, memoryGrowth } from "./overviewModel";
 
 const MiB = 1024 * 1024;
 const until = 1_800_000_000;
@@ -89,5 +89,22 @@ describe("liveFailedBuilds", () => {
       deploys: [{ project: "p", service: "web", at: at(4), commitSha: "", commitMessage: "" }],
     });
     expect(out.map((b) => [b.service, b.error])).toEqual([["api", "x"]]);
+  });
+
+  it("keeps a branch's failure beside production's, after it, and links to the build", () => {
+    const at = (m: number) => new Date((until - 3600 + m * 60) * 1000).toISOString();
+    const b = { project: "p", service: "web", status: "failed", commitMessage: "", error: "" };
+    const out = liveFailedBuilds({
+      failedBuilds: [
+        { ...b, at: at(9), branch: "feature/x", build: "p-web-2", nonProduction: true },
+        { ...b, at: at(5), branch: "main", build: "p-web-1" },
+      ],
+      deploys: [{ project: "p", service: "web", at: at(4), commitSha: "", commitMessage: "" }],
+    });
+    expect(out.map(buildHref)).toEqual([
+      "/projects/p?service=web&tab=deployments&build=p-web-1",
+      "/projects/p?service=web&tab=deployments&build=p-web-2",
+    ]);
+    expect(buildHref({ ...b, at: at(1) })).toBe("/projects/p?service=web");
   });
 });

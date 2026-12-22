@@ -78,14 +78,7 @@ func isProductionEnv(svc *kube.KusoService, env *kube.KusoEnvironment) bool {
 			return false
 		}
 	}
-	switch env.Spec.Kind {
-	case "preview", "custom":
-		return false
-	}
-	if v := env.Labels[kube.LabelEnv]; v != "" && v != "production" {
-		return false
-	}
-	return true
+	return kube.IsProductionEnv(env)
 }
 
 // activatorBackend reports whether an Ingress backend Service name is the

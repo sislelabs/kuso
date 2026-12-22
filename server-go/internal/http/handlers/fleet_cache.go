@@ -31,7 +31,8 @@ func newFleetCache[T any]() *fleetCache[T] {
 // fleetEnv is what the fleet charts need of an environment.
 type fleetEnv struct {
 	ns, name, project, service string
-	production                 bool
+	production, preview        bool
+	branch                     string
 	hosts                      []string
 	resources                  *insightsResources
 }
@@ -46,7 +47,8 @@ func listFleetEnvs(ctx context.Context, kc *kube.Client) ([]fleetEnv, error) {
 		e := &envs[i]
 		out[i] = fleetEnv{
 			ns: e.Namespace, name: e.Name, project: e.Spec.Project, service: e.Spec.Service,
-			production: isProductionEnv(e), resources: parseResources(e.Spec.Resources),
+			production: kube.IsProductionEnv(e), preview: kube.IsPreviewEnv(e), branch: e.Spec.Branch,
+			resources: parseResources(e.Spec.Resources),
 		}
 		for _, host := range append([]string{e.Spec.Host}, e.Spec.AdditionalHosts...) {
 			if host != "" {

@@ -26,13 +26,13 @@ type OutboxLatest struct {
 // window has no row.
 func (d *DB) LatestOutboxDeliveries(ctx context.Context) ([]OutboxLatest, error) {
 	rows, err := d.QueryContext(ctx, `
-		SELECT DISTINCT ON ("eventType", rid, "notificationId")
-			"eventType", rid, "notificationId", "attempts", COALESCE("lastError", ''), "deliveredAt", "createdAt"
+		SELECT o."eventType", latest.rid, o."notificationId", o."attempts", COALESCE(o."lastError", ''), o."deliveredAt", o."createdAt"
 		FROM (
-			SELECT *, COALESCE("payload"->'extra'->>'rule_id', '') AS rid
+			SELECT "eventType", COALESCE("payload"->'extra'->>'rule_id', '') AS rid, "notificationId", MAX("id") AS "id"
 			FROM "NotificationOutbox"
-		) o
-		ORDER BY "eventType", rid, "notificationId", "id" DESC
+			GROUP BY 1, 2, 3
+		) latest JOIN "NotificationOutbox" o ON o."id" = latest."id"
+		ORDER BY o."eventType", latest.rid, o."notificationId"
 	`)
 	if err != nil {
 		return nil, fmt.Errorf("latest outbox deliveries: %w", err)

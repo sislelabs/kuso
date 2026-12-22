@@ -229,7 +229,7 @@ func (h *ProjectsHandler) planCost(ctx context.Context, ns string, f *spec.File,
 	live := map[string]*kube.KusoEnvironmentSpec{}
 	for i := range envs {
 		e := &envs[i]
-		if isProductionEnv(e) {
+		if kube.IsProductionEnv(e) {
 			live[strings.TrimPrefix(e.Spec.Service, f.Project+"-")] = &e.Spec
 		}
 	}

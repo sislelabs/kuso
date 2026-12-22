@@ -39,6 +39,12 @@ export interface InsightsFailedBuild {
   status: string;
   commitMessage: string;
   error: string;
+  // Absent from servers before v0.57.3.
+  branch?: string;
+  /** build id, as in the service's deployments */
+  build?: string;
+  /** production doesn't deploy this branch */
+  nonProduction?: boolean;
 }
 
 export interface InsightsCertProblem {
@@ -67,6 +73,8 @@ export interface Insights {
   services: InsightsService[];
   deploys: InsightsDeploy[];
   failedBuilds: InsightsFailedBuild[];
+  /** Dependency update branches whose newest build failed; nothing deploys them. */
+  failedBumps?: InsightsFailedBuild[];
   certProblems: InsightsCertProblem[];
 }
 

@@ -17,6 +17,7 @@ import { prodVerdict, useFleetBackups, useFleetUptime, useFleetVulns, type Fleet
 import { Skeleton } from "@/components/ui/skeleton";
 import { metricDef, serviceLabel, type MetricKey } from "./insightsModel";
 import {
+  buildHref,
   compareHref,
   findOutliers,
   findWaste,
@@ -104,15 +105,15 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
     }
     if (uptimeRead.failed) rows.push({ tone: "warning", kind: "Uptime", title: "Uptime checks couldn't be read", detail: "the list here may be incomplete" });
     if (vulnsRead.failed) rows.push({ tone: "warning", kind: "CVEs", title: "CVE counts couldn't be read", detail: "the table below may be out of date" });
-    for (const b of liveFailedBuilds(data)) {
-      rows.push({
-        tone: "warning",
-        kind: b.status === "release-failed" ? "Release failed" : "Build failed",
-        title: serviceLabel(b),
-        detail: [b.error || b.commitMessage, relativeTime(b.at)].filter(Boolean).join(" · "),
-        href: serviceHref(b.project, b.service),
-      });
-    }
+    const failed = liveFailedBuilds(data).map((b): AttentionRow & { last: boolean } => ({
+      tone: "warning",
+      kind: b.status === "release-failed" ? "Release failed" : "Build failed",
+      title: serviceLabel(b),
+      detail: [b.nonProduction && b.branch, b.error || b.commitMessage, relativeTime(b.at)].filter(Boolean).join(" · "),
+      href: buildHref(b),
+      last: !!b.nonProduction,
+    }));
+    rows.push(...failed.filter((r) => !r.last));
     for (const c of data.certProblems) {
       rows.push({ tone: c.problem.startsWith("expires in") ? "warning" : "danger", kind: "Certificate", title: c.host, detail: c.problem, href: `/projects/${encodeURIComponent(c.project)}` });
     }
@@ -129,12 +130,15 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
     for (const f of vulns?.failedScans ?? []) {
       rows.push({ tone: "warning", kind: "CVE scan failed", title: `${f.project} / ${f.name}`, detail: f.error?.split("\n")[0], href: f.href });
     }
+    // Branches production doesn't run come after everything else.
+    rows.push(...failed.filter((r) => r.last));
     return rows.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "danger" ? -1 : 1));
   }, [summary.data, projects.data, uptime, data, backups, nodes.data, vulns, uptimeRead.failed, vulnsRead.failed]);
 
   const outliers = useMemo(() => findOutliers(data), [data]);
   const waste = useMemo(() => findWaste(data, publicServiceIds(summary.data ?? [])), [data, summary.data]);
   const changes = useMemo(() => recentChanges(data), [data]);
+  const failedBumps = data.failedBumps ?? [];
   const loadingAttention = summary.isPending || projects.isPending;
 
   return (
@@ -202,6 +206,27 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
           )}
         </Section>
       </div>
+
+      {failedBumps.length > 0 && (
+        <Section title="Dependency bumps failing" count={failedBumps.length}>
+          <ul>
+            {failedBumps.map((b) => (
+              <li key={b.build ?? `${b.project}/${b.service}/${b.branch}`} className="border-b border-[var(--border-subtle)] last:border-0">
+                <Link href={buildHref(b)} className={cn(rowLink, "grid-cols-[minmax(0,1fr)]")}>
+                  <span className="min-w-0">
+                    <span className="block text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                      {serviceLabel(b)} <span className="text-[var(--text-tertiary)]">· {b.branch}</span>
+                    </span>
+                    <span className="block text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">
+                      {[b.error || b.commitMessage, relativeTime(b.at)].filter(Boolean).join(" · ")}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      )}
 
       <SecurityTable vulns={vulns} failed={vulnsRead.failed} lastDeploy={lastDeployByProject(summary.data ?? [], projects.data ?? [])} />
 

@@ -442,7 +442,7 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 	// Crons inherit the production image; leaving them on the bad build
 	// kept scheduled jobs running it until the next deploy.
 	var behind []error
-	if isProductionEnv(cur) {
+	if kube.IsProductionEnv(cur) {
 		img := kube.KusoImage{Repository: imageRepo, Tag: imageTag}
 		if cerr := s.repointCrons(ctx, ns, project, service, img, slog.Default()); cerr != nil {
 			behind = append(behind, fmt.Errorf("crons: %w", cerr))
@@ -524,7 +524,7 @@ func (s *Service) rollbackFromServiceConsumers(ctx context.Context, ns, project,
 			errs = append(errs, fmt.Errorf("worker %s: %w", env.Name, err))
 			continue
 		}
-		if isProductionEnv(env) {
+		if kube.IsProductionEnv(env) {
 			if cerr := s.repointCrons(ctx, ns, project, workerShort, img, log); cerr != nil {
 				errs = append(errs, fmt.Errorf("crons of %s: %w", workerShort, cerr))
 			}

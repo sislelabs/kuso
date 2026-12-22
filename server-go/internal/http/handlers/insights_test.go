@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/hostcheck"
 )
 
@@ -143,6 +145,60 @@ func TestInsightsWarmBeforeAnyViewDoesNotPanic(t *testing.T) {
 	}
 }
 
+// The p95 query over 6 or 24 hours takes seconds, so a load after a quiet
+// spell reads only what the cache is missing.
+func TestInsightsReadsOnlyTheStepsItIsMissing(t *testing.T) {
+	step := 10 * time.Minute
+	rg := insightsRange{time.Hour, step}
+	end := time.Now().UTC().Truncate(step)
+	at := func(steps int) float64 { return float64(end.Add(time.Duration(steps) * step).Unix()) }
+	set := func(prevEnd int, series map[string][][2]float64) {
+		insightsCache.mu.Lock()
+		defer insightsCache.mu.Unlock()
+		insightsCache.fail = nil
+		insightsCache.m = map[string]*insightsEntry{"t": {end: end.Add(time.Duration(prevEnd) * step), v: insightsTraffic{req: series}}}
+	}
+	var asked insightsRange
+	insightsFetch = func(_ context.Context, rg insightsRange, end time.Time) (insightsTraffic, error) {
+		asked = rg
+		var pts [][2]float64
+		for s := end.Add(-rg.dur); !s.After(end); s = s.Add(rg.step) {
+			pts = append(pts, [2]float64{float64(s.Unix()), 2})
+		}
+		return insightsTraffic{req: map[string][][2]float64{"web": pts, "new": pts}}, nil
+	}
+	t.Cleanup(func() {
+		insightsFetch = fetchInsightsTraffic
+		insightsCache.mu.Lock()
+		insightsCache.m, insightsCache.fail = nil, nil
+		insightsCache.mu.Unlock()
+	})
+
+	set(-2, map[string][][2]float64{
+		"web":  {{at(-8), 1}, {at(-6), 1}, {at(-3), 1}, {at(-2), 1}},
+		"gone": {{at(-8), 1}},
+	})
+	got, err := loadInsightsTraffic(context.Background(), "t", rg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked.dur != 2*step {
+		t.Errorf("asked for %s, want the two missing steps", asked.dur)
+	}
+	want := map[string][][2]float64{
+		"web": {{at(-6), 1}, {at(-3), 1}, {at(-2), 2}, {at(-1), 2}, {at(0), 2}},
+		"new": {{at(-2), 2}, {at(-1), 2}, {at(0), 2}},
+	}
+	if !reflect.DeepEqual(got.req, want) {
+		t.Errorf("req = %v, want %v", got.req, want)
+	}
+
+	set(-6, map[string][][2]float64{"web": {{at(-6), 1}}})
+	if _, err := loadInsightsTraffic(context.Background(), "t", rg); err != nil || asked.dur != rg.dur {
+		t.Errorf("a cache as old as the range: asked for %s, %v; want the whole range", asked.dur, err)
+	}
+}
+
 func TestParseResources(t *testing.T) {
 	got := parseResources(map[string]any{
 		"requests": map[string]any{"cpu": "500m", "memory": "512Mi"},
@@ -256,5 +312,50 @@ func TestInsightsListsCertificatesOnce(t *testing.T) {
 	}
 	if n := len(dyn.Actions()); n != 1 {
 		t.Errorf("3 failing reads issued %d LISTs, want 1", n)
+	}
+}
+
+func TestSplitFailedBuildsKeepsBumpChecksApart(t *testing.T) {
+	t0 := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
+	yes, no := true, false
+	rec := func(name, service, branch string, min int, check *bool) db.BuildRecord {
+		return db.BuildRecord{BuildName: name, Project: "shop", Service: service, Branch: branch, Status: "failed",
+			CreatedAt: t0.Add(time.Duration(min) * time.Minute), BuildCheck: check}
+	}
+	preview := rec("preview", "web", "renovate/major-next", 6, &no)
+	preview.PreviewEnv = "shop-web-pr-4"
+	envs := []fleetEnv{
+		{project: "shop", service: "shop-web", production: true, branch: "main"},
+		{project: "shop", service: "shop-web", preview: true, branch: "renovate/major-next"},
+		{project: "shop", service: "shop-tools", production: true, branch: "renovate/tracked"},
+		{project: "shop", service: "shop-web-staging", branch: "main"},
+	}
+	builds, bumps := splitFailedBuilds([]db.BuildRecord{
+		rec("prod", "web", "main", 1, &no),
+		rec("feature", "web", "feature/x", 2, &no),
+		rec("check-old", "web", "renovate/lodash", 3, &yes),
+		rec("check-new", "web", "renovate/lodash", 4, &yes),
+		rec("before-column", "web", "renovate/tsc", 5, nil),
+		preview,
+		rec("fixed", "web", "renovate/green", 7, &yes),
+		rec("tracked", "tools", "renovate/tracked", 8, nil),
+		rec("clone", "web-staging", "main", 9, &no),
+	}, []db.BuildRecord{rec("green", "web", "renovate/green", 8, &yes)}, envs)
+
+	names := func(bs []insightsFailedBuild) (out []string) {
+		for _, b := range bs {
+			n := b.Build + "@" + b.Branch
+			if b.NonProduction {
+				n += " off"
+			}
+			out = append(out, n)
+		}
+		return out
+	}
+	if got, want := names(builds), []string{"clone@main off", "tracked@renovate/tracked", "feature@feature/x off", "prod@main"}; !slices.Equal(got, want) {
+		t.Errorf("failed builds = %v, want %v", got, want)
+	}
+	if got, want := names(bumps), []string{"preview@renovate/major-next off", "before-column@renovate/tsc off", "check-new@renovate/lodash off"}; !slices.Equal(got, want) {
+		t.Errorf("failed bumps = %v, want %v", got, want)
 	}
 }

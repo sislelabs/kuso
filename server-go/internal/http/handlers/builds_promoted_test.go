@@ -2,15 +2,22 @@ package handlers
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
+	"kuso/server/internal/auth"
 	"kuso/server/internal/builds"
+	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 )
 
@@ -71,5 +78,75 @@ func TestBuildList_HoldsTheBuildPromotedFromACopy(t *testing.T) {
 	}
 	if out[0].PromotedFrom != "web-staging" || len(out[0].LiveEnvs) != 1 || out[0].LiveEnvs[0] != "production" {
 		t.Errorf("promoted build = %+v", out[0])
+	}
+}
+
+// worker last built long before its busy sibling's 150 builds and runs an
+// older build than its newest: the canvas still names both.
+func TestLatestPerService_QuietServiceNextToABusyOne(t *testing.T) {
+	dsn := os.Getenv("KUSO_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("KUSO_TEST_PG_DSN not set")
+	}
+	d, err := db.Open(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	ctx := context.Background()
+	if err := d.DeleteBuildRecordsForProject(ctx, "p1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExecContext(ctx, `
+		INSERT INTO "BuildRecord"("buildName","project","service","branch","commitSha","status","createdAt")
+		SELECT 'p1-web-' || g, 'p1', 'web', 'main', 'aaa', 'succeeded', now() - interval '1 day' + g * interval '1 second'
+		  FROM generate_series(1, 150) g
+		UNION ALL VALUES ('p1-worker-1', 'p1', 'worker', 'main', 'bbb', 'succeeded', now() - interval '9 days'),
+		                 ('p1-worker-2', 'p1', 'worker', 'main', 'ccc', 'failed', now() - interval '8 days')`); err != nil {
+		t.Fatal(err)
+	}
+	env := &kube.KusoEnvironment{Spec: kube.KusoEnvironmentSpec{Project: "p1", Service: "p1-worker"}}
+	env.APIVersion, env.Kind = kube.GVREnvironments.GroupVersion().String(), "KusoEnvironment"
+	env.Name, env.Namespace = "p1-worker-production", "kuso"
+	env.Labels = map[string]string{kube.LabelProject: "p1", kube.LabelService: "worker", kube.LabelEnv: "production"}
+	env.Annotations = map[string]string{kube.AnnPromotedBuild: "p1-worker-1"}
+	objs := []any{env}
+	for _, s := range []string{"web", "worker"} {
+		svc := &kube.KusoService{Spec: kube.KusoServiceSpec{Project: "p1"}}
+		svc.APIVersion, svc.Kind = kube.GVRServices.GroupVersion().String(), "KusoService"
+		svc.Name, svc.Namespace, svc.Labels = "p1-"+s, "kuso", map[string]string{kube.LabelProject: "p1"}
+		objs = append(objs, svc)
+	}
+	proj := &kube.KusoProject{}
+	proj.APIVersion, proj.Kind, proj.Name, proj.Namespace = kube.GVRProjects.GroupVersion().String(), "KusoProject", "p1", "kuso"
+	objs = append(objs, proj)
+	us := make([]runtime.Object, len(objs))
+	for i, o := range objs {
+		m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(o)
+		if err != nil {
+			t.Fatal(err)
+		}
+		us[i] = &unstructured.Unstructured{Object: m}
+	}
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList",
+		kube.GVREnvironments: "KusoEnvironmentList", kube.GVRBuilds: "KusoBuildList",
+	}, us...)
+	h := &BuildsHandler{Svc: builds.New(&kube.Client{Dynamic: dyn, Clientset: kubefake.NewSimpleClientset()}, "kuso"), DB: d, Logger: quietLogger()}
+	r := chi.NewRouter()
+	h.Mount(r)
+	req := httptest.NewRequest(http.MethodGet, "/api/projects/p1/builds/latest?env=production", nil)
+	req = req.WithContext(auth.WithClaimsForTest(req.Context(), &auth.Claims{UserID: "u1", Permissions: []string{string(auth.PermSettingsAdmin)}}))
+	rr := httptest.NewRecorder()
+	r.ServeHTTP(rr, req)
+	var out map[string]buildSummary
+	if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+		t.Fatalf("%d %s", rr.Code, rr.Body)
+	}
+	if out["web"].ID != "p1-web-150" || out["worker"].ID != "p1-worker-2" {
+		t.Fatalf("latest = %+v", out)
+	}
+	if live := out["worker"].Live; live == nil || live.ID != "p1-worker-1" || live.Ref != "bbb" {
+		t.Errorf("worker live = %+v, want build 1 with its commit", live)
 	}
 }

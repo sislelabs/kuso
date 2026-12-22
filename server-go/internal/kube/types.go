@@ -667,12 +667,14 @@ func VolumesForEnv(vols []KusoVolume, production bool) []KusoVolume {
 const AnnVolumeHold = "kuso.sislelabs.com/volume-hold"
 
 // IsProductionEnv reports whether e is its service's production env. Env
-// group clones also carry kind=production, so the env label decides.
+// group clones also carry kind=production, so the env label decides. An env
+// with neither label nor kind counts as production, so production's guards
+// apply to it.
 func IsProductionEnv(e *KusoEnvironment) bool {
 	if g := e.Labels[LabelEnv]; g != "" {
 		return g == "production"
 	}
-	return e.Spec.Kind == "production"
+	return !IsPreviewEnv(e) && e.Spec.Kind != "custom"
 }
 
 type KusoDomain struct {
