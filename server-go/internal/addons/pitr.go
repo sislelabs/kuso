@@ -181,7 +181,7 @@ func (s *Service) AutoMountConnSecrets(ctx context.Context, project string) ([]s
 // the value the archiver recorded writing. It runs in the postgres container as its superuser. Both
 // steps tolerate having been done already.
 const pitrCleanupShell = `set -e
-p() { psql -X -v ON_ERROR_STOP=1 -h /var/run/postgresql -U "$1" -d postgres -tAq; }
+p() { PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h /var/run/postgresql -U "$1" -d postgres -tAq; }
 p "$1" <<'SQL'
 SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots WHERE slot_name = 'kuso_pitr' AND active;
 SELECT pg_sleep(1);

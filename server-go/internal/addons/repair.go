@@ -168,6 +168,11 @@ func (s *Service) execInPod(ctx context.Context, ns, podName, container string, 
 	return stdout.String(), stderr.String(), err
 }
 
+// pinnedSearchPath goes to env(1) ahead of a superuser psql: whoever may
+// create in the public schema must not get their functions or operators run by
+// the superuser.
+const pinnedSearchPath = "PGOPTIONS=-c search_path=pg_catalog"
+
 // postgresExecTarget resolves the pod and psql user for admin commands on
 // a postgres addon. A StatefulSet addon runs in <addon>-0 as the superuser
 // its image bootstrapped (podSuperuser). An HA addon is a CloudNativePG cluster: pods are

@@ -57,7 +57,8 @@ set -eo pipefail
 pg_q() { _db=$1; shift; PGPASSWORD="${POSTGRES_PASSWORD}" psql -X -v ON_ERROR_STOP=1 -qAt -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${_db}" "$@"; }
 DRILL_ADMIN_USER="${DRILL_ADMIN_USER:-${POSTGRES_USER}}"
 DRILL_ADMIN_PASSWORD="${DRILL_ADMIN_PASSWORD:-${POSTGRES_PASSWORD}}"
-pg_admin() { _db=$1; shift; PGPASSWORD="${DRILL_ADMIN_PASSWORD}" psql -X -v ON_ERROR_STOP=1 -qAt -h "${POSTGRES_HOST}" -U "${DRILL_ADMIN_USER}" -d "${_db}" "$@"; }
+# search_path: a function or operator the app made in public must not run here.
+pg_admin() { _db=$1; shift; PGPASSWORD="${DRILL_ADMIN_PASSWORD}" PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -qAt -h "${POSTGRES_HOST}" -U "${DRILL_ADMIN_USER}" -d "${_db}" "$@"; }
 _i=0
 until PGPASSWORD="${POSTGRES_PASSWORD}" pg_isready -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -q; do
   _i=$((_i+1))
@@ -77,12 +78,12 @@ drill_drop() {
 # A killed drill (evicted, out of memory, past its deadline) never ran its
 # trap. DRILL_DEAD names the scratch databases of finished drill Jobs; one a
 # day old outlived the 6h a drill may take.
-for _dead in $(pg_admin "${LIVE_DB}" -c "SELECT datname FROM pg_database WHERE datname ~ '^kuso_drill_[0-9]{10}$' AND (datname = ANY(string_to_array('${DRILL_DEAD:-}', ' ')) OR substring(datname from '^kuso_drill_([0-9]{10})$')::bigint < extract(epoch from now()) - 86400)"); do
+for _dead in $(pg_admin "${LIVE_DB}" -c "SELECT datname FROM pg_database WHERE datname::text ~ '^kuso_drill_[0-9]{10}$' AND (datname::text = ANY(string_to_array('${DRILL_DEAD:-}', ' ')) OR substring(datname::text from '^kuso_drill_([0-9]{10})$')::bigint < extract(epoch from now())::bigint - 86400)"); do
   echo "==> dropping ${_dead}, left behind by a killed drill"
   drill_drop "${_dead}"
 done
 if [ "${DRILL_VOLUME_BYTES:-0}" -gt 0 ]; then
-  FITS=$(pg_admin "${LIVE_DB}" -c "SELECT sum(pg_database_size(oid)) + 1.2 * COALESCE((SELECT pg_database_size(datname) FROM pg_database WHERE datname = '${DRILL_SIZE_DB}'), 0) <= 0.85 * ${DRILL_VOLUME_BYTES} FROM pg_database")
+  FITS=$(pg_admin "${LIVE_DB}" -c "SELECT sum(pg_database_size(oid)) + 1.2 * COALESCE((SELECT pg_database_size(oid)::numeric FROM pg_database WHERE datname = '${DRILL_SIZE_DB}'), 0) <= 0.85 * ${DRILL_VOLUME_BYTES} FROM pg_database")
   if [ "${FITS}" != "t" ]; then
     echo "DRILL_UNSUPPORTED: a scratch copy of ${DRILL_SIZE_DB} would push the addon volume past 85%; grow storageSize or drill into a sibling addon with 'addon-backup restore --into'"
     exit 2
@@ -94,7 +95,7 @@ echo "==> restoring ${KEY} into scratch database ${DRILL_DB}"
 `
 
 const drillScriptEpilogue = `
-STATS=$(pg_q "${DRILL_DB}" -c "ANALYZE" -c "SELECT count(*), COALESCE(sum(GREATEST(c.reltuples, 0)), 0)::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'")
+STATS=$(pg_q "${DRILL_DB}" -c "ANALYZE" -c "SET search_path = pg_catalog" -c "SELECT count(*), COALESCE(sum(GREATEST(c.reltuples, 0)), 0)::bigint FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND n.nspname NOT IN ('pg_catalog', 'information_schema') AND n.nspname NOT LIKE 'pg_toast%'")
 echo "DRILL_RESULT tables=${STATS%%|*} rows=${STATS##*|}"
 `
 

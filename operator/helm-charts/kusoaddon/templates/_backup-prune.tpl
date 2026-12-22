@@ -142,10 +142,10 @@ stmts(ord, tag, guard, stmt) AS (
     FROM pg_auth_members am JOIN pg_roles r ON r.oid = am.roleid JOIN app m ON m.oid = am.member WHERE r.oid <> 10
   UNION ALL SELECT 3, 'globals', 'true', format('%L', format('ALTER ROLE %I %s', r.rolname, setting)) FROM quoted q JOIN pg_roles r ON r.oid = q.setrole
     WHERE q.setdatabase = 0 AND r.rolname NOT IN ('postgres', 'kuso_browser', 'kuso_reader', 'kuso_pitr') AND (r.rolname = current_user OR EXISTS (SELECT 1 FROM su))
-  UNION ALL SELECT 4, 'globals', 'true', format('''ALTER ROLE %s IN DATABASE '' || quote_ident(current_database()) || %L', replace(quote_ident(r.rolname), '''', ''''''), ' ' || setting)
+  UNION ALL SELECT 4, 'globals', 'true', format('''ALTER ROLE %s IN DATABASE '' || quote_ident(current_database()::text) || %L', replace(quote_ident(r.rolname), '''', ''''''), ' ' || setting)
     FROM quoted q JOIN pg_roles r ON r.oid = q.setrole WHERE q.setdatabase <> 0 AND r.rolname NOT IN ('postgres', 'kuso_browser', 'kuso_reader', 'kuso_pitr') AND (r.rolname = current_user OR EXISTS (SELECT 1 FROM su))
-  UNION ALL SELECT 5, 'dbsettings', 'true', format('''ALTER DATABASE '' || quote_ident(current_database()) || %L', ' ' || setting) FROM quoted WHERE setrole = 0 AND setdatabase <> 0
-  UNION ALL SELECT 6, 'globals', 'true', format('''GRANT %s ON DATABASE '' || quote_ident(current_database()) || %L', x.privilege_type, format(' TO %I', app.rolname))
+  UNION ALL SELECT 5, 'dbsettings', 'true', format('''ALTER DATABASE '' || quote_ident(current_database()::text) || %L', ' ' || setting) FROM quoted WHERE setrole = 0 AND setdatabase <> 0
+  UNION ALL SELECT 6, 'globals', 'true', format('''GRANT %s ON DATABASE '' || quote_ident(current_database()::text) || %L', x.privilege_type, format(' TO %I', app.rolname))
     FROM pg_database d, aclexplode(d.datacl) x JOIN app ON app.oid = x.grantee WHERE d.datname = current_database())
 SELECT format('DO $kuso_globals$ BEGIN IF %s THEN EXECUTE %s; END IF; EXCEPTION WHEN OTHERS THEN RAISE WARNING ''%%'', SQLERRM; END $kuso_globals$; -- kuso-%s', guard, stmt, tag)
 FROM stmts WHERE guard || stmt NOT LIKE '%$kuso\_globals$%' AND strpos(guard || stmt, chr(10)) = 0 ORDER BY ord, stmt;

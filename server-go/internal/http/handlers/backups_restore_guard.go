@@ -215,7 +215,7 @@ if [ -n "${SNAP_DB:-}" ]; then
       return 0
     fi
     printf '%s\n' "SELECT 1 FROM pg_database WHERE datname = :'db'" \
-      | PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -v db="${SNAP_DB}" -tA 2>/dev/null
+      | PGPASSWORD="${POSTGRES_PASSWORD}" PGOPTIONS="-c search_path=pg_catalog" psql -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -v db="${SNAP_DB}" -tA 2>/dev/null
   }
   _i=0
   until _have=$(have_db); do
