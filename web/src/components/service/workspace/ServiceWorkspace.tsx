@@ -37,8 +37,6 @@ import { useCanOnProject, Perms } from "@/features/auth";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LoadingState } from "@/components/ui/loading-state";
-import dynamic from "next/dynamic";
 import { RuntimeIcon } from "@/components/service/RuntimeIcon";
 
 import { FailureBanner } from "../overlay/FailureBanner";
@@ -72,6 +70,7 @@ import { OverlayDirtyContext, type OverlayDirtyAPI } from "./dirtyContext";
 import { SaveBar } from "./SaveBar";
 import { stagePort } from "@/components/service/overlay/settings/stagePort";
 import { classifyError } from "@/lib/error-kind";
+import { lazyTab } from "@/components/shared/lazyTab";
 import { EmptyState } from "@/components/shared/EmptyState";
 import Link from "next/link";
 import { projectCanvasHref } from "./hrefs";
@@ -84,7 +83,6 @@ import { FieldError } from "@/components/ui/field-error";
 // Each tab loads with the tab, not with the page: together they are most of
 // a service page's JavaScript and only one is on screen. @xterm also touches
 // browser globals the static prerender lacks.
-const panelLoading = () => <LoadingState kind="card" className="m-5" />;
 const PANEL_IMPORTS = {
   deployments: () => import("../overlay/ServiceDeploymentsPanel"),
   variables: () => import("../overlay/ServiceVariablesPanel"),
@@ -99,17 +97,17 @@ const PANEL_IMPORTS = {
   settings: () => import("../overlay/ServiceSettingsPanel"),
 };
 const preloadTab = (tab: Tab) => void PANEL_IMPORTS[tab]().catch(() => {});
-const ServiceDeploymentsPanel = dynamic(() => PANEL_IMPORTS.deployments().then((m) => m.ServiceDeploymentsPanel), { ssr: false, loading: panelLoading });
-const ServiceVariablesPanel = dynamic(() => PANEL_IMPORTS.variables().then((m) => m.ServiceVariablesPanel), { ssr: false, loading: panelLoading });
-const ServiceMetricsPanel = dynamic(() => PANEL_IMPORTS.metrics().then((m) => m.ServiceMetricsPanel), { ssr: false, loading: panelLoading });
-const ServiceLogsPanel = dynamic(() => PANEL_IMPORTS.logs().then((m) => m.ServiceLogsPanel), { ssr: false, loading: panelLoading });
-const ServiceErrorsPanel = dynamic(() => PANEL_IMPORTS.errors().then((m) => m.ServiceErrorsPanel), { ssr: false, loading: panelLoading });
-const ServiceRequestsPanel = dynamic(() => PANEL_IMPORTS.requests().then((m) => m.ServiceRequestsPanel), { ssr: false, loading: panelLoading });
-const ServiceVulnerabilitiesPanel = dynamic(() => PANEL_IMPORTS.vulnerabilities().then((m) => m.ServiceVulnerabilitiesPanel), { ssr: false, loading: panelLoading });
-const ServiceTerminalPanel = dynamic(() => PANEL_IMPORTS.shell().then((m) => m.ServiceTerminalPanel), { ssr: false, loading: panelLoading });
-const ServiceCronsPanel = dynamic(() => PANEL_IMPORTS.crons().then((m) => m.ServiceCronsPanel), { ssr: false, loading: panelLoading });
-const ServiceRunsPanel = dynamic(() => PANEL_IMPORTS.runs().then((m) => m.ServiceRunsPanel), { ssr: false, loading: panelLoading });
-const ServiceSettingsPanel = dynamic(() => PANEL_IMPORTS.settings().then((m) => m.ServiceSettingsPanel), { ssr: false, loading: panelLoading });
+const ServiceDeploymentsPanel = lazyTab(() => PANEL_IMPORTS.deployments().then((m) => m.ServiceDeploymentsPanel));
+const ServiceVariablesPanel = lazyTab(() => PANEL_IMPORTS.variables().then((m) => m.ServiceVariablesPanel));
+const ServiceMetricsPanel = lazyTab(() => PANEL_IMPORTS.metrics().then((m) => m.ServiceMetricsPanel));
+const ServiceLogsPanel = lazyTab(() => PANEL_IMPORTS.logs().then((m) => m.ServiceLogsPanel));
+const ServiceErrorsPanel = lazyTab(() => PANEL_IMPORTS.errors().then((m) => m.ServiceErrorsPanel));
+const ServiceRequestsPanel = lazyTab(() => PANEL_IMPORTS.requests().then((m) => m.ServiceRequestsPanel));
+const ServiceVulnerabilitiesPanel = lazyTab(() => PANEL_IMPORTS.vulnerabilities().then((m) => m.ServiceVulnerabilitiesPanel));
+const ServiceTerminalPanel = lazyTab(() => PANEL_IMPORTS.shell().then((m) => m.ServiceTerminalPanel));
+const ServiceCronsPanel = lazyTab(() => PANEL_IMPORTS.crons().then((m) => m.ServiceCronsPanel));
+const ServiceRunsPanel = lazyTab(() => PANEL_IMPORTS.runs().then((m) => m.ServiceRunsPanel));
+const ServiceSettingsPanel = lazyTab(() => PANEL_IMPORTS.settings().then((m) => m.ServiceSettingsPanel));
 
 type Tab =
   | "deployments"
