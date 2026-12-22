@@ -1,7 +1,7 @@
 # helm-operator built from the same upstream commit as the base image below,
 # with operator/patches applied. A bump changes HELM_OPERATOR_COMMIT and both
 # FROM/version lines; a patch that no longer applies fails the build.
-FROM --platform=$BUILDPLATFORM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS build
 ARG TARGETARCH
 ENV HELM_OPERATOR_VERSION=v1.42.3 \
     HELM_OPERATOR_COMMIT=2016cae87253bef07444dd47c463bdbb27c44c48 \
