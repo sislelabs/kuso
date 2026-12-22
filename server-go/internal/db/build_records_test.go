@@ -202,3 +202,38 @@ func TestBuildRecord_SucceededSince(t *testing.T) {
 		t.Fatalf("got %v, want %v", names, want)
 	}
 }
+
+// A record from before "buildCheck" existed must read as unknown, not as
+// "deployed something".
+func TestBuildRecord_BuildCheck(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	yes, no := true, false
+	for name, check := range map[string]*bool{"a-check": &yes, "b-deploy": &no, "c-old": nil} {
+		r := BuildRecord{BuildName: name, Project: "p", Service: "web", Branch: name, Status: "failed", BuildCheck: check}
+		if err := d.SaveBuildRecord(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	since := time.Now().Add(-time.Hour)
+	fleet, err := d.ListBuildRecordsSince(ctx, since, "failed")
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest, _, err := d.ListLatestUnsucceededBuilds(ctx, since)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, recs := range [][]BuildRecord{fleet, latest} {
+		got := map[string]string{}
+		for _, r := range recs {
+			got[r.BuildName] = "unknown"
+			if r.BuildCheck != nil {
+				got[r.BuildName] = map[bool]string{true: "check", false: "deploy"}[*r.BuildCheck]
+			}
+		}
+		if len(got) != 3 || got["a-check"] != "check" || got["b-deploy"] != "deploy" || got["c-old"] != "unknown" {
+			t.Errorf("got %v", got)
+		}
+	}
+}

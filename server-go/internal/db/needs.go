@@ -127,7 +127,7 @@ func (d *DB) ListLatestUnsucceededBuilds(ctx context.Context, since time.Time) (
 	rows, err := d.QueryContext(ctx, `
 		SELECT "buildName","project","service","branch","commitSha","commitMessage",
 		       "imageTag","status","errorMessage","createdAt",
-		       COALESCE("previewEnv",''),COALESCE("targetEnv",'')
+		       COALESCE("previewEnv",''),"targetEnv","buildCheck"
 		  FROM "BuildRecord" b
 		 WHERE "createdAt" >= $1 AND "status" <> 'succeeded'
 		   AND NOT EXISTS (SELECT 1 FROM "BuildRecord" n
@@ -142,7 +142,7 @@ func (d *DB) ListLatestUnsucceededBuilds(ctx context.Context, since time.Time) (
 	for rows.Next() {
 		var r BuildRecord
 		if err := rows.Scan(&r.BuildName, &r.Project, &r.Service, &r.Branch, &r.CommitSha, &r.CommitMessage,
-			&r.ImageTag, &r.Status, &r.ErrorMessage, &r.CreatedAt, &r.PreviewEnv, &r.TargetEnv); err != nil {
+			&r.ImageTag, &r.Status, &r.ErrorMessage, &r.CreatedAt, &r.PreviewEnv, &r.TargetEnv, &r.BuildCheck); err != nil {
 			return nil, false, fmt.Errorf("scan latest build record: %w", err)
 		}
 		recs = append(recs, r)

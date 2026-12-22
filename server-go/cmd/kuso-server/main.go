@@ -2917,6 +2917,7 @@ func (a buildArchiveAdapter) SaveBuildRecord(ctx context.Context, r builds.Build
 		PreviewEnv:      r.PreviewEnv,
 		PreviewPR:       r.PreviewPR,
 		TargetEnv:       r.TargetEnv,
+		BuildCheck:      &r.BuildCheck,
 	})
 }
 

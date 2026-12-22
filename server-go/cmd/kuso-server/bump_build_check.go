@@ -80,7 +80,7 @@ func (b *bumpBuildChecks) react(r builds.BuildCheckResult) {
 		b.notify.Emit(notify.Event{
 			Type: notify.EventDepsFailing, Severity: "error",
 			Project: r.Project, Service: r.Service,
-			URL:   notify.ServiceLink(r.Project, r.Service, "deployments", ""),
+			URL:   notify.BuildLink(r.Project, r.Service, r.Build),
 			Title: fmt.Sprintf("✗ Dependency bump failing · %s", notify.Scope(r.Project, r.Service, "")),
 			Body:  fmt.Sprintf("%s doesn't build: %s.", r.Branch, r.Status.Description),
 		})

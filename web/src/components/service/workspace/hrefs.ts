@@ -10,13 +10,14 @@ import type { KusoEnvironmentSummary, KusoService } from "@/types/projects";
 export function servicePageHref(
   project: string,
   service: string,
-  opts: { env?: string; tab?: string; highlight?: string; kind?: string } = {},
+  opts: { env?: string; tab?: string; highlight?: string; kind?: string; build?: string } = {},
 ): string {
   const q = new URLSearchParams();
   if (opts.env && opts.env !== "production") q.set("env", opts.env);
   if (opts.tab) q.set("tab", opts.tab);
   if (opts.kind) q.set("kind", opts.kind);
   if (opts.highlight) q.set("highlight", opts.highlight);
+  if (opts.build) q.set("build", opts.build);
   const qs = q.toString();
   return `/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}${qs ? `?${qs}` : ""}`;
 }
@@ -93,6 +94,7 @@ export function envSwitchHref(at: {
   if (page) {
     q.delete("kind");
     q.delete("highlight");
+    q.delete("build");
     const name = target(page.kind, page.name);
     if (!name) return projectCanvasHref(project, env);
     return withQuery(`/projects/${encodeURIComponent(project)}/${page.kind}s/${encodeURIComponent(name)}`);
@@ -102,6 +104,7 @@ export function envSwitchHref(at: {
     if (!raw) continue;
     q.delete("kind");
     q.delete("highlight");
+    q.delete("build");
     const name = target(kind, raw);
     if (name) q.set(kind, name);
     else for (const k of [kind, "tab"]) q.delete(k);

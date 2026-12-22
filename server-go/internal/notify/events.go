@@ -65,6 +65,15 @@ func ServiceLink(project, service, tab, env string) string {
 	return u
 }
 
+// BuildLink opens one build in the service's deployments.
+func BuildLink(project, service, build string) string {
+	u := ServiceLink(project, service, "deployments", "")
+	if u == "" || build == "" {
+		return u
+	}
+	return u + "&build=" + url.QueryEscape(build)
+}
+
 // PodCrash describes one crash episode for PodCrashed.
 type PodCrash struct {
 	Project, Service, Env string

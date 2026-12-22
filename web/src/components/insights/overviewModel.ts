@@ -1,4 +1,4 @@
-import type { Insights, InsightsPoint, InsightsService } from "@/features/insights";
+import type { Insights, InsightsFailedBuild, InsightsPoint, InsightsService } from "@/features/insights";
 import { formatCpu, formatCpuOf, formatLatency } from "@/lib/format";
 import { deployEffect, groupDeploys, metricDef, serviceId, serviceLabel, type DeployGroup, type MetricKey } from "./insightsModel";
 
@@ -24,12 +24,17 @@ export function serviceHref(project: string, service: string): string {
   return `/projects/${encodeURIComponent(project)}?service=${encodeURIComponent(service)}`;
 }
 
+export function buildHref(b: InsightsFailedBuild): string {
+  return b.build ? `${serviceHref(b.project, b.service)}&tab=deployments&build=${encodeURIComponent(b.build)}` : serviceHref(b.project, b.service);
+}
+
 export function compareHref(id: string, metric: MetricKey): string {
   return `/insights?v=compare&m=${metric}&s=${encodeURIComponent(id)}`;
 }
 
-// liveFailedBuilds keeps each service's latest failed build, unless a
-// production deploy of that service succeeded after it.
+// liveFailedBuilds keeps the latest failed build of each service's
+// production branch, unless a deploy of that service succeeded after it,
+// then the latest of every other branch.
 export function liveFailedBuilds(data: Pick<Insights, "failedBuilds" | "deploys">): Insights["failedBuilds"] {
   const lastOk = new Map<string, number>();
   for (const d of data.deploys) {
@@ -40,12 +45,13 @@ export function liveFailedBuilds(data: Pick<Insights, "failedBuilds" | "deploys"
   const out: Insights["failedBuilds"] = [];
   for (const b of [...data.failedBuilds].sort((x, y) => Date.parse(y.at) - Date.parse(x.at))) {
     const id = serviceId(b);
-    if (seen.has(id)) continue;
-    seen.add(id);
-    if ((lastOk.get(id) ?? 0) > Date.parse(b.at)) continue;
+    const key = b.nonProduction ? `${id}@${b.branch ?? ""}` : id;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    if (!b.nonProduction && (lastOk.get(id) ?? 0) > Date.parse(b.at)) continue;
     out.push(b);
   }
-  return out;
+  return out.sort((a, b) => Number(!!a.nonProduction) - Number(!!b.nonProduction));
 }
 
 function avg(points: readonly InsightsPoint[]): number | null {
