@@ -90,14 +90,30 @@ func jsonNames(t *testing.T) []string {
 var typeErr = regexp.MustCompile(`cannot unmarshal bool into Go (?:struct field \S*?\.|value of type )?(\S*) ?(?:of type )?(\S*)`)
 
 // discover asks a route which fields its body has: each is sent with a type
-// it can't be, and the decoder names the first one it minds.
+// it can't be, and the decoder names the first one it minds. That is a
+// request per name, so the names go in small groups to keep bodies short.
 func discover(send func(body map[string]any) string, names []string, depth int) []bodyField {
-	left := map[string]bool{}
+	all := map[string]any{}
 	for _, n := range names {
+		all[n] = true
+	}
+	if answer := send(all); !unknownField.MatchString(answer) && !typeErr.MatchString(answer) {
+		return nil
+	}
+	var out []bodyField
+	for group := range slices.Chunk(names, 25) {
+		out = append(out, discoverIn(send, group, names, depth)...)
+	}
+	return out
+}
+
+func discoverIn(send func(body map[string]any) string, group, names []string, depth int) []bodyField {
+	left := map[string]bool{}
+	for _, n := range group {
 		left[n] = true
 	}
 	var out []bodyField
-	for len(out) < 80 {
+	for len(left) > 0 {
 		body := map[string]any{}
 		for n := range left {
 			body[n] = true
