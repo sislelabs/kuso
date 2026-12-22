@@ -55,4 +55,7 @@ export interface UserProfile {
   projectRoles?: Record<string, "admin" | "editor" | "viewer">;
   // Roles held only on some environments of a project.
   projectEnvironments?: Record<string, EnvironmentRole[]>;
+  // The control-plane database is down: access comes from the server's
+  // cached copy, and name, email and picture are empty because unknown.
+  degraded?: boolean;
 }
