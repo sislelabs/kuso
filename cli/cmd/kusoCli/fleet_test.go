@@ -17,6 +17,8 @@ func TestFleetCommands(t *testing.T) {
 		switch r.URL.String() {
 		case "/api/uptime":
 			_, _ = io.WriteString(w, `{"enabled":true,"projects":{"shop":[{"service":"web","env":"e","state":"down","url":"u"}],"blog":[]}}`)
+		case "/api/domains/status":
+			_, _ = io.WriteString(w, `{"checkedAt":"2026-01-01T00:00:00Z","expectedIPs":["203.0.113.10"],"projects":{"shop":[{"service":"web","env":"shop-web-production","domains":[{"host":"shop.example.com","kind":"custom","dns":{"status":"unresolved"},"tls":{"status":"missing"}}]}],"blog":[]}}`)
 		case "/api/vulns":
 			_, _ = io.WriteString(w, `{"mode":"report","images":[{"ownerKind":"service","project":"shop","service":"web","env":"production","imageRef":"r@d","digest":"d"}]}`)
 		case "/api/errors/summary?since=6h":
@@ -40,6 +42,7 @@ func TestFleetCommands(t *testing.T) {
 		want []string
 	}{
 		{[]string{"uptime", "status"}, []string{"shop", "web", "down"}},
+		{[]string{"domains", "status"}, []string{"shop", "shop.example.com", "Waiting for DNS"}},
 		{[]string{"vulns", "list"}, []string{"PROJECT", "shop", "service web/production"}},
 		{[]string{"service", "errors", "summary", "--since", "6h"}, []string{"shop", "web", "7", "2"}},
 	} {

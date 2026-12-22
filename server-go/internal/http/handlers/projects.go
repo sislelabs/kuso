@@ -278,6 +278,9 @@ type ProjectsHandler struct {
 	// revisions revert path for kind=addon). Optional — when nil,
 	// addon revert returns 501. Satisfied by *addons.Service.
 	AddonReverter AddonReverter
+	// Addons puts each project's addon state on its dashboard card. Nil
+	// leaves the field null. Satisfied by *addons.Service.
+	Addons SummaryAddons
 	// Bin keeps deleted services, environments and projects for a while.
 	// Nil or off deletes right away.
 	Bin *trash.Service
@@ -298,6 +301,9 @@ type ProjectsHandler struct {
 	// domainStatus caches GetEnvDomainsStatus responses for 30s.
 	domainStatus domainStatusCache
 
+	fleetDomainsOnce sync.Once
+	fleetDomains     *fleetCache[fleetDomainsResponse]
+
 	// insightsCerts caches the cluster's Certificates for /api/insights.
 	insightsCerts certCache
 
@@ -316,6 +322,12 @@ type ProjectsHandler struct {
 	PromByService func(ctx context.Context, q string) (map[string]float64, error)
 	needsOnce     sync.Once
 	needsSnap     *snapshot.Cache[needsSnapshot]
+}
+
+// SummaryAddons is the slice of addons.Service the projects summary needs.
+type SummaryAddons interface {
+	List(ctx context.Context, project string) ([]kube.KusoAddon, error)
+	WithLiveStatus(list []kube.KusoAddon) []kube.KusoAddon
 }
 
 // AddonReverter is the slice of addons.Service the revisions revert
@@ -343,6 +355,7 @@ func (h *ProjectsHandler) Mount(r chi.Router) {
 	// project). Static segment, so chi resolves it ahead of {project};
 	// "summary" is a reserved project name (see projects.reservedRouteNames).
 	r.Get("/api/projects/summary", h.Summary)
+	r.Get("/api/domains/status", h.FleetDomainsStatus)
 	r.Get("/api/projects/pulse", h.Pulse)
 	r.Get("/api/insights", h.Insights)
 	r.Get("/api/projects/{project}", h.Describe)
@@ -822,6 +835,7 @@ type projectSummaryItem struct {
 	Project      *kube.KusoProject      `json:"project"`
 	Services     []summaryService       `json:"services"`
 	Environments []summaryEnvironment   `json:"environments"`
+	Addons       []summaryAddon         `json:"addons"` // null: couldn't be read
 	Metrics      projectMetricsResponse `json:"metrics"`
 }
 
@@ -880,6 +894,62 @@ type summaryEnvironment struct {
 	Metadata summaryMeta    `json:"metadata"`
 	Spec     summaryEnvSpec `json:"spec"`
 	Status   map[string]any `json:"status,omitempty"`
+}
+
+type summaryAddonSpec struct {
+	Project  string         `json:"project"`
+	Kind     string         `json:"kind"`
+	External map[string]any `json:"external,omitempty"`
+	Pooler   map[string]any `json:"pooler,omitempty"`
+}
+
+// summaryAddon is what the status of an addon is read from; the full CR
+// stays on GET /api/projects/{project}/addons.
+type summaryAddon struct {
+	Metadata summaryMeta      `json:"metadata"`
+	Spec     summaryAddonSpec `json:"spec"`
+	Status   map[string]any   `json:"status,omitempty"`
+}
+
+func toSummaryAddons(list []kube.KusoAddon) []summaryAddon {
+	out := make([]summaryAddon, len(list))
+	for i := range list {
+		a := &list[i]
+		keys := []string{"state", "stateDetail", "pods"}
+		if _, ok := a.Status["state"]; !ok {
+			// Cold pod cache: clients read the helm conditions instead.
+			keys = []string{"conditions"}
+		}
+		st := map[string]any{}
+		for _, k := range keys {
+			if v, ok := a.Status[k]; ok {
+				st[k] = v
+			}
+		}
+		spec := summaryAddonSpec{Project: a.Spec.Project, Kind: a.Spec.Kind}
+		if a.Spec.External != nil {
+			spec.External = map[string]any{}
+		}
+		if a.Spec.Pooler != nil && a.Spec.Pooler.Enabled {
+			spec.Pooler = map[string]any{"enabled": true}
+		}
+		out[i] = summaryAddon{Metadata: toSummaryMeta(&a.ObjectMeta), Spec: spec, Status: st}
+	}
+	return out
+}
+
+// summaryAddons reads the project's addons from the informer caches; nil
+// when that failed.
+func (h *ProjectsHandler) summaryAddons(ctx context.Context, project string) []summaryAddon {
+	if h.Addons == nil {
+		return nil
+	}
+	list, err := h.Addons.List(ctx, project)
+	if err != nil {
+		h.Logger.Warn("projects summary: list addons", "project", project, "err", err)
+		return nil
+	}
+	return toSummaryAddons(h.Addons.WithLiveStatus(notInBin(list)))
 }
 
 func toSummaryMeta(m *metav1.ObjectMeta, keepAnnotations ...string) summaryMeta {
@@ -1036,12 +1106,14 @@ func (h *ProjectsHandler) summaryItem(ctx context.Context, proj *kube.KusoProjec
 	if ns == "" {
 		ns = h.Namespace
 	}
+	addons := h.summaryAddons(ctx, name)
 	return projectSummaryItem{
 		Project:      d.Project,
 		Services:     toSummaryServices(d.Services),
 		Environments: toSummaryEnvironments(d.Environments),
+		Addons:       addons,
 		Metrics:      h.summaryMetrics(ctx, name, ns, d.Environments, podMetrics),
-	}, true
+	}, addons != nil || h.Addons == nil
 }
 
 // summaryPodMetrics returns a per-namespace pod-metrics lookup for one

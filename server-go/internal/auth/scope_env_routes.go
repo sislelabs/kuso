@@ -58,6 +58,7 @@ var envRoutes = map[string]EnvRule{
 	"GET /api/insights":                             EnvRefused,
 	"GET /api/errors/summary":                       EnvRefused,
 	"GET /api/uptime":                               EnvRefused,
+	"GET /api/domains/status":                       EnvRefused,
 	"GET /api/vulns":                                EnvRefused,
 	"GET /api/needs":                                EnvMetadata,
 	"POST /api/needs/{id}/dismiss":                  EnvRefused,
