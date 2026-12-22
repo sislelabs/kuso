@@ -13,6 +13,7 @@ import { PodSizePresetsSection } from "@/components/settings/PodSizePresetsSecti
 import { RunpacksSection } from "@/components/settings/RunpacksSection";
 import { instanceInfoQueryKey } from "@/features/instance-config";
 import { toast } from "sonner";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
 import { Save } from "lucide-react";
 import { SettingsPage, SettingsPageLoading } from "@/components/settings/SettingsPage";
@@ -34,6 +35,16 @@ const FIELDS: { key: string; label: string; hint: string; placeholder?: string }
     placeholder: "e.g. letsencrypt-prod",
   },
 ];
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function parseSpec(raw: string): unknown {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return undefined;
+  }
+}
 
 export default function ClusterConfigPage() {
   const canEdit = useCan(Perms.SettingsAdmin);
@@ -66,6 +77,12 @@ export default function ClusterConfigPage() {
     },
     onError: (e) => toastError(e, "Save failed"),
   });
+
+  const stored = settings.data ?? {};
+  const edited = !same(draft, stored) || (rawJson !== "" && !same(parseSpec(rawJson), draft));
+  const justSaved = save.isSuccess && same(save.variables, draft) && same(parseSpec(rawJson), draft);
+  // No draft: the raw spec can hold credentials.
+  useUnsavedGuard("cluster-config", settings.isSuccess && edited && !justSaved, { label: "Cluster config" });
 
   if (settings.isPending) {
     return <SettingsPageLoading title="Cluster config" rows={3} />;

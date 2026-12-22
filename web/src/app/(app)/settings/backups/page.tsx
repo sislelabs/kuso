@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { toast } from "sonner";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
 import { plural, relativeTime } from "@/lib/format";
 import { AlertTriangle, Check, OctagonAlert, Save, ShieldAlert, ShieldCheck } from "lucide-react";
@@ -432,6 +433,9 @@ export default function BackupSettingsPage() {
     },
     onError: (e) => toastError(e, "Save failed"),
   });
+
+  const edited = !!settings.data && JSON.stringify(form) !== JSON.stringify({ ...settings.data, secretAccessKey: "" });
+  useUnsavedGuard("backup-settings", edited && !(save.isSuccess && save.variables === form), { label: "S3 storage" });
 
   return (
     <SettingsPage

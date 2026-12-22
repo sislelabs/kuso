@@ -91,6 +91,7 @@ import {
   type ServiceActionKind,
 } from "./paletteIndex";
 import { SETTINGS_NAV } from "@/components/settings/nav";
+import { guardLeave } from "@/lib/unsaved-guard";
 import { addonPageHref, servicePageHref } from "@/components/service/workspace/hrefs";
 
 const ACTION_ICON: Record<ServiceActionKind, ReactNode> = {
@@ -410,9 +411,11 @@ export function CommandPalette() {
 
   const go = useCallback(
     (path: string, recent?: RecentItem) => {
-      if (recent) remember(recent);
       close();
-      router.push(path);
+      guardLeave(path, () => {
+        if (recent) remember(recent);
+        router.push(path);
+      });
     },
     [close, remember, router],
   );

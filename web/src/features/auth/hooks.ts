@@ -8,6 +8,7 @@ import { useRequestMode } from "@/lib/requestMode";
 import { getAuthMethods, getProfile, getSession, login as loginApi } from "./api";
 import type { LoginInput } from "./schemas";
 import { safeRedirectTarget } from "./redirect";
+import { guardLeave, stashDrafts } from "@/lib/unsaved-guard";
 import { resetStaged } from "@/features/staged/store";
 import { coversEnvironment } from "@/features/users/envLimit";
 import type { EnvironmentRole } from "@/types/api";
@@ -64,6 +65,8 @@ export function useSession() {
         };
       } catch (e) {
         if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+          // null sends the page to /login.
+          stashDrafts();
           return null;
         }
         throw e;
@@ -110,7 +113,7 @@ export function useLogin() {
 export function useSignOut() {
   const qc = useQueryClient();
   const router = useRouter();
-  return () => {
+  const signOut = () => {
     // Await the server-side cookie drop before clearing local state so
     // a fast follow-up login can't race the old session. clearJwt
     // swallows network errors, so .finally always runs.
@@ -125,6 +128,7 @@ export function useSignOut() {
       router.replace("/login");
     });
   };
+  return () => guardLeave("/login", signOut);
 }
 
 // useCan returns true when the current session carries the
