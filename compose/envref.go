@@ -341,7 +341,7 @@ func rewriteAppRefs(svc types.ServiceConfig, keys []string, env map[string]strin
 	}
 	for _, k := range keys {
 		val := env[k]
-		if strings.Contains(val, "${{") {
+		if val == "" || strings.Contains(val, "${{") {
 			continue
 		}
 		role, _ := nameRole(k)
@@ -364,6 +364,9 @@ func rewriteAppRefs(svc types.ServiceConfig, keys []string, env map[string]strin
 			}
 		}
 		if a == nil {
+			for _, name := range addressedNames(val, apps) {
+				rep.flag(svc.Name, "env %s=%q names compose service `%s`, which doesn't resolve in kuso — kept as is because a reference has to be the whole value; use `${{ <service>.URL }}` (or HOST, PORT) as the whole value", k, val, name)
+			}
 			continue
 		}
 		ref := func(key string) string { return "${{ " + a.slug + "." + key + " }}" }
