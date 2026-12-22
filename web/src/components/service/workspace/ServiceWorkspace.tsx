@@ -667,7 +667,9 @@ export function ServiceWorkspace({
   const stopped = !!svc.data?.spec?.stopped;
   // A state the problem table doesn't name yet (a newer server rollup)
   // still gets the banner when the selector calls it unhealthy.
+  const silent = derived.kind === "not_responding";
   const problem =
+    (silent ? "runtime" : null) ??
     healthProblem(env?.status?.state, status === "failing" ? "failed" : status) ??
     // A check that only just failed is being repeated; the strip says so.
     (isProblemStatus(derived) && !(derived.kind === "degraded" && env?.status?.state === "running") ? "runtime" : null);
@@ -825,9 +827,9 @@ export function ServiceWorkspace({
         project={project}
         service={service}
         problem={problem}
-        serverState={env?.status?.state}
+        serverState={silent ? undefined : env?.status?.state}
         label={statusMeta.label}
-        detail={derived.kind === "not_responding" ? statusDetail : (stateDetail ?? statusDetail)}
+        detail={silent ? statusDetail : (stateDetail ?? statusDetail)}
         env={env}
         envGroup={envGroup}
         otherEnvGroups={serviceEnvGroups.filter((g) => g !== envGroup)}

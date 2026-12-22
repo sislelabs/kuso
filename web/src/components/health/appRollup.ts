@@ -94,6 +94,8 @@ export interface AppRollup {
     // Paused = the service is stopped; pending = not checked yet.
     paused: number;
     pending: number;
+    // Passing when last asked, but that was a while ago.
+    stale: number;
     problems: UptimeProblem[];
     unavailable: string[];
   };
@@ -176,18 +178,19 @@ function rollupServices(items: ProjectSummaryItem[], uptimeOf: ReadonlyMap<strin
       // Same derivation as the canvas card, header pill and project cards.
       const derived = deriveServiceStatus({ stopped: svc?.spec.stopped, env, uptime: uptimeCheckOf(uptime, service, env) });
       if (serviceBucketOf(derived) !== "attention") continue;
-      const detail = state === "running" ? derived.detail : env.status?.stateDetail;
+      const silent = derived.kind === "not_responding";
+      const detail = silent || state === "running" ? derived.detail : env.status?.stateDetail;
       out.problems.push({
         project,
         service,
         group,
         status: { label: derived.label, tone: NODE_TONE_TO_STATUS[derived.tone] },
-        cause: serverStateCause(state) ?? (derived.kind === "degraded" && state === "degraded" ? "Not all replicas ready" : undefined),
+        cause: silent ? undefined : serverStateCause(state) ?? (derived.kind === "degraded" && state === "degraded" ? "Not all replicas ready" : undefined),
         detail: typeof detail === "string" && detail ? detail : undefined,
         href: projectHref(project, {
           env: group === "production" ? undefined : group,
           service,
-          tab: tabForState(state),
+          tab: silent ? "logs" : tabForState(state),
         }),
       });
     }
@@ -226,6 +229,7 @@ function rollupUptime(probes: ProjectProbe[], items: ProjectSummaryItem[]): AppR
     up: 0,
     paused: 0,
     pending: 0,
+    stale: 0,
     problems: [],
     unavailable: [],
   };
@@ -241,18 +245,19 @@ function rollupUptime(probes: ProjectProbe[], items: ProjectSummaryItem[]): AppR
     out.enabled = true;
     for (const s of p.uptime.services ?? []) {
       out.checks++;
-      if (s.state === "up") out.up++;
+      if (s.state === "up") {
+        out.up++;
+        if (s.stale) out.stale++;
+      }
       else if (s.state === "paused" || s.state === "disabled") out.paused++;
       else if (s.state === "pending") out.pending++;
       const problem = uptimeProblem(s, rolledOut.get(s.env));
       if (!problem) continue;
-      const detail =
-        s.reason || s.error || (s.statusCode ? `HTTP ${s.statusCode}` : undefined);
       out.problems.push({
         project: p.project,
         service: s.service,
         status: problem.kind === "unknown" ? UPTIME_UNKNOWN : s.state === "down" ? UPTIME_DOWN : UPTIME_FAILING,
-        detail,
+        detail: problem.detail,
         since: s.since,
         stale: s.stale === true,
         href: projectHref(p.project, { service: s.service, tab: "logs" }),
@@ -371,13 +376,19 @@ export function verdict(r: AppRollup, reconcile: ReconcileCounts = { issues: 0, 
   if (up > 0) parts.push(`${plural(up, "uptime check")} failing`);
   const addonsFailing = r.addons.problems.filter((a) => a.status.tone === "danger").length;
   if (addonsFailing > 0) parts.push(`${plural(addonsFailing, "addon")} failing`);
+  const addonsDegraded = r.addons.problems.filter((a) => a.status.tone === "warning").length;
+  if (addonsDegraded > 0) parts.push(`${plural(addonsDegraded, "addon")} degraded`);
   if (reconcileIssues > 0) parts.push(plural(reconcileIssues, "reconcile issue"));
 
   if (parts.length === 0) {
-    if (r.services.unknown > 0 || r.uptime.unavailable.length > 0 || r.addons.unavailable.length > 0) {
+    if (r.services.unknown > 0 || r.uptime.stale > 0 || r.uptime.unavailable.length > 0 || r.addons.unavailable.length > 0) {
       return { tone: "warning", headline: "No problems found, but not everything could be checked" };
     }
     const n = r.services.running;
+    // Pods that run say nothing about whether the app answers.
+    if (n > 0 && r.uptime.enabled === false) {
+      return { tone: "success", headline: `No problems found in ${plural(n, "running service")}, but uptime checks are off` };
+    }
     return {
       tone: "success",
       headline: n > 0 ? `All ${plural(n, "running service")} healthy` : "Nothing is failing",
