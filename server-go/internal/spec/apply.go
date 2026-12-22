@@ -31,6 +31,7 @@ type projectsReconciler interface {
 	DeleteService(ctx context.Context, project, service string) error
 	SetEnvPending(ctx context.Context, project, service string, envVars []projects.EnvVar) error
 	SetSubscribedAddons(ctx context.Context, project, service string, addons, expected []string) (*kube.KusoService, error)
+	SetSharedEnvKeys(ctx context.Context, project, service string, keys, expected []string) (*kube.KusoService, error)
 	CreateEnvGroup(ctx context.Context, project string, req projects.CreateEnvGroupRequest) (*projects.EnvGroupSummary, error)
 	ResolveDeployEnv(ctx context.Context, project, service, env string) (*kube.KusoEnvironment, error)
 	EnvAddonOrigins(ctx context.Context, project, env string) (map[string]string, error)
@@ -261,7 +262,9 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 		req := serviceCreateReq(desiredSvcs[name])
 		if _, err := r.Projects.AddService(ctx, f.Project, req); err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "service:" + name, Op: "create", Message: err.Error()})
+			continue
 		}
+		r.setSharedKeys(ctx, f.Project, desiredSvcs[name], "create", out)
 	}
 	for _, name := range plan.ServicesToUpdate {
 		if msg := refused["service:"+name]; msg != "" {
@@ -284,6 +287,9 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 			if _, err := r.Projects.SetSubscribedAddons(ctx, f.Project, name, *list, nil); err != nil {
 				out.Errors = append(out.Errors, StepError{Resource: "service:" + name, Op: "update", Message: "addons: " + err.Error()})
 			}
+		}
+		if !planned || plan.svcSharedKeys[name] {
+			r.setSharedKeys(ctx, f.Project, desiredSvcs[name], "update", out)
 		}
 		if envChanged, ok := plan.svcEnvChanged[name]; ok && !envChanged {
 			continue
@@ -445,6 +451,9 @@ func serviceCreateReq(s ServiceSpec) projects.CreateServiceRequest {
 	}
 	if s.Sleep != nil {
 		req.Sleep = &projects.ServiceSleep{Enabled: s.Sleep.Enabled, AfterMinutes: s.Sleep.AfterMinutes, NonProduction: s.Sleep.NonProduction}
+		if s.Sleep.ServeStale != nil {
+			req.Sleep.ServeStale = *s.Sleep.ServeStale
+		}
 	}
 	if s.Static != nil {
 		req.Static = &projects.ServiceStaticSpec{BuildCmd: s.Static.BuildCmd, OutputDir: s.Static.OutputDir}
@@ -484,6 +493,10 @@ func serviceCreateReq(s ServiceSpec) projects.CreateServiceRequest {
 	req.Healthcheck = s.Healthcheck.kube()
 	req.SnapshotBeforeDeploy = s.SnapshotBeforeDeploy
 	req.SubscribedAddons = s.Addons
+	req.DisplayName = s.DisplayName
+	req.Dockerfile = s.Dockerfile
+	req.Resources = s.Resources.patch()
+	req.StrictBuildSecrets = s.StrictBuildSecrets
 	return req
 }
 
@@ -582,6 +595,7 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 				after = s.Sleep.AfterMinutes
 			}
 			nonProd = s.Sleep.NonProduction
+			sleep.ServeStale = s.Sleep.ServeStale
 		}
 		sleep.Enabled = &enabled
 		sleep.AfterMinutes = &after
@@ -657,6 +671,14 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 		repo = &projects.PatchRepoRequest{URL: repoURL, Branch: s.Branch, Path: repoPath}
 	}
 
+	var displayName, dockerfile *string
+	if s.DisplayName != "" {
+		displayName = &s.DisplayName
+	}
+	if s.Dockerfile != "" {
+		dockerfile = &s.Dockerfile
+	}
+
 	return projects.PatchServiceRequest{
 		Repo:              repo,
 		Port:              &port,
@@ -686,6 +708,19 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 		Healthcheck:          s.Healthcheck.kube(),
 		SnapshotBeforeDeploy: s.SnapshotBeforeDeploy,
 		Files:                kubeFiles(s.Files),
+		DisplayName:          displayName,
+		Dockerfile:           dockerfile,
+		Resources:            s.Resources.patch(),
+		StrictBuildSecrets:   s.StrictBuildSecrets,
+	}
+}
+
+func (r *Reconciler) setSharedKeys(ctx context.Context, project string, s ServiceSpec, op string, out *ApplyResult) {
+	if s.SharedEnvKeys == nil {
+		return
+	}
+	if _, err := r.Projects.SetSharedEnvKeys(ctx, project, s.Name, *s.SharedEnvKeys, nil); err != nil {
+		out.Errors = append(out.Errors, StepError{Resource: "service:" + s.Name, Op: op, Message: "sharedEnvKeys: " + err.Error()})
 	}
 }
 

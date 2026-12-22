@@ -27,9 +27,12 @@ var projectExportCmd = &cobra.Command{
 (services, addons, crons) and writes it to --out (or stdout when
 --out is omitted).
 
-The result round-trips: re-applying it with ` + "`kuso apply`" + ` against
-the same cluster is a no-op. Commit it to your repo root to enable
-config-as-code on push.`,
+Re-applying the result with ` + "`kuso apply`" + ` against the same cluster is a
+no-op. Commit it to your repo root to enable config-as-code on push.
+
+Settings a kuso.yaml can't hold (public database ports, quotas, preview
+overrides, ...) are listed in a comment at the top. Applying the file leaves
+them alone, but a project recreated from it needs them set again.`,
 	Example: `  kuso project export shop
   kuso project export shop --out kuso.yaml`,
 	Args: cobra.ExactArgs(1),
@@ -55,6 +58,7 @@ config-as-code on push.`,
 			if err := yaml.Unmarshal(body, &doc); err != nil {
 				return fmt.Errorf("decode: %w", err)
 			}
+			fmt.Fprint(os.Stderr, notCarriedNote(body))
 			return jsonOut(doc)
 		}
 		note := secretEnvNote(body)
@@ -65,6 +69,7 @@ config-as-code on push.`,
 				return fmt.Errorf("write %s: %w", exportSpecOutFile, err)
 			}
 			fmt.Fprintf(os.Stderr, "wrote %d bytes to %s\n", len(body), exportSpecOutFile)
+			fmt.Fprint(os.Stderr, notCarriedNote(body))
 		}
 		if note != "" {
 			fmt.Fprint(os.Stderr, note)
@@ -77,6 +82,20 @@ func init() {
 	projectExportCmd.Flags().StringVar(&exportSpecOutFile, "out", "", "write to this file instead of stdout")
 	bindLegacyOutFileShorthand(projectExportCmd, &exportSpecLegacyOut)
 	projectCmd.AddCommand(projectExportCmd)
+}
+
+// notCarriedNote is the comment block the server puts at the top of an
+// export, naming the live settings the file can't hold.
+func notCarriedNote(body []byte) string {
+	var b strings.Builder
+	for line := range strings.Lines(string(body)) {
+		text, ok := strings.CutPrefix(line, "#")
+		if !ok {
+			break
+		}
+		b.WriteString(strings.TrimPrefix(text, " "))
+	}
+	return b.String()
 }
 
 // secretEnvNote lists the env keys exported as `{secret: true}` — values
