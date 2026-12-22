@@ -349,7 +349,7 @@ type rollbackRequest struct {
 func (h *BuildsHandler) Rollback(w http.ResponseWriter, r *http.Request) {
 	var req rollbackRequest
 	if r.ContentLength > 0 {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := decodeStrict(r.Body, &req); err != nil {
 			writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 			return
 		}
@@ -798,7 +798,7 @@ func (h *BuildsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	// Empty body is legitimate: caller wants a build of the default
 	// branch with synthetic ref.
 	if r.ContentLength > 0 {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := decodeStrict(r.Body, &req); err != nil {
 			writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 			return
 		}

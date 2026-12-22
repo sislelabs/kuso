@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -117,8 +116,8 @@ func (h *UsersHandler) TOTPEnroll(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Password string `json:"password"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Password == "" {
-		writeErr(w, http.StatusBadRequest, "password required")
+	if err := decodeStrict(r.Body, &body); err != nil || body.Password == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "password required"))
 		return
 	}
 	ctx, cancel := usersCtx(r)
@@ -152,8 +151,8 @@ func (h *UsersHandler) TOTPConfirm(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Code string `json:"code"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Code == "" {
-		writeErr(w, http.StatusBadRequest, "code required")
+	if err := decodeStrict(r.Body, &body); err != nil || body.Code == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "code required"))
 		return
 	}
 	ctx, cancel := usersCtx(r)
@@ -194,8 +193,8 @@ func (h *UsersHandler) TOTPRecoveryCodes(w http.ResponseWriter, r *http.Request)
 	var body struct {
 		Code string `json:"code"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Code == "" {
-		writeErr(w, http.StatusBadRequest, "code required")
+	if err := decodeStrict(r.Body, &body); err != nil || body.Code == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "code required"))
 		return
 	}
 	ctx, cancel := usersCtx(r)
@@ -224,8 +223,8 @@ func (h *UsersHandler) TOTPDisable(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 		Code     string `json:"code"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Password == "" || body.Code == "" {
-		writeErr(w, http.StatusBadRequest, "password and code required")
+	if err := decodeStrict(r.Body, &body); err != nil || body.Password == "" || body.Code == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "password and code required"))
 		return
 	}
 	ctx, cancel := usersCtx(r)

@@ -2,11 +2,11 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"golang.org/x/sync/errgroup"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -84,11 +85,36 @@ func (s orphanScanner) childPrefixes(ctx context.Context, prefix string) ([]stri
 	return out, nil
 }
 
-// orphanKeys lists the keys under project/addon/ no live addon owns.
-func (s orphanScanner) orphanKeys(ctx context.Context, project, addon string) (keys []string, orphan BackupOrphan, err error) {
+// eachObject calls every visitor with each object under prefix.
+func (s orphanScanner) eachObject(ctx context.Context, prefix string, visit ...func(s3types.Object)) error {
+	p := s3.NewListObjectsV2Paginator(s.cli, &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), Prefix: aws.String(prefix)})
+	for p.HasMorePages() {
+		page, err := p.NextPage(ctx)
+		if err != nil {
+			return err
+		}
+		for _, o := range page.Contents {
+			for _, v := range visit {
+				v(o)
+			}
+		}
+	}
+	return nil
+}
+
+// orphanKeys lists the keys under project/addon/ no live addon owns. The
+// visitors in also see every object of the same listing.
+func (s orphanScanner) orphanKeys(ctx context.Context, project, addon string, also ...func(s3types.Object)) (keys []string, orphan BackupOrphan, err error) {
 	orphan = BackupOrphan{Project: project, Addon: addon}
+	prefix := project + "/" + addon + "/"
 	own, live, skip, err := s.owner(ctx, project, addon)
-	if err != nil || skip {
+	if err != nil {
+		return nil, orphan, err
+	}
+	if skip {
+		if len(also) > 0 {
+			err = s.eachObject(ctx, prefix, also...)
+		}
 		return nil, orphan, err
 	}
 	orphan.Reason = "predecessor"
@@ -99,33 +125,28 @@ func (s orphanScanner) orphanKeys(ctx context.Context, project, addon string) (k
 			orphan.Reason = "environment-deleted"
 		}
 	}
-	prefix := project + "/" + addon + "/"
-	p := s3.NewListObjectsV2Paginator(s.cli, &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), Prefix: aws.String(prefix)})
-	for p.HasMorePages() {
-		page, err := p.NextPage(ctx)
-		if err != nil {
-			return nil, orphan, err
+	err = s.eachObject(ctx, prefix, append(also, func(o s3types.Object) {
+		key := aws.ToString(o.Key)
+		stampPrefix := prefix
+		if isVolumes {
+			stampPrefix = key[:strings.LastIndex(key, "/")+1]
 		}
-		for _, o := range page.Contents {
-			key := aws.ToString(o.Key)
-			stampPrefix := prefix
-			if isVolumes {
-				stampPrefix = key[:strings.LastIndex(key, "/")+1]
-			}
-			if !isAddonBackupKey(stampPrefix, key) {
-				continue
-			}
-			taken := backupObjectTime(stampPrefix, key, aws.ToTime(o.LastModified))
-			if live && (isOwnerMarkerKey(key) || own.owns(taken)) {
-				continue
-			}
-			keys = append(keys, key)
-			orphan.Objects++
-			orphan.Bytes += aws.ToInt64(o.Size)
-			if taken.After(orphan.Newest) {
-				orphan.Newest = taken
-			}
+		if !isAddonBackupKey(stampPrefix, key) {
+			return
 		}
+		taken := backupObjectTime(stampPrefix, key, aws.ToTime(o.LastModified))
+		if live && (isOwnerMarkerKey(key) || own.owns(taken)) {
+			return
+		}
+		keys = append(keys, key)
+		orphan.Objects++
+		orphan.Bytes += aws.ToInt64(o.Size)
+		if taken.After(orphan.Newest) {
+			orphan.Newest = taken
+		}
+	})...)
+	if err != nil {
+		return nil, orphan, err
 	}
 	return keys, orphan, nil
 }
@@ -151,107 +172,144 @@ const droppedDBSeriesLag = 48 * time.Hour
 
 var dbSeriesRe = regexp.MustCompile(`^\d{8}T\d{6}Z\.db-(.+?)\.sql\.gz(\.manifest\.json)?$`)
 
-// droppedDBSeries reports the per-database series (<ts>.db-<db>.sql.gz)
+// dbSeriesTally finds the per-database series (<ts>.db-<db>.sql.gz)
 // under one addon prefix that stopped while the addon kept being dumped:
 // the database was dropped (a preview or env clone, seeded from
 // production) or its dump keeps failing. Instance prefixes are included,
 // since that is where tenant series live. The backup Job's prune ages a
 // dropped series out after retention; this makes it visible until then.
 // Report-only: purge acts on whole orphaned addon prefixes.
-func (s orphanScanner) droppedDBSeries(ctx context.Context, project, addon string) ([]BackupOrphan, error) {
-	prefix := project + "/" + addon + "/"
-	series := map[string]*BackupOrphan{}
-	var newest time.Time
-	p := s3.NewListObjectsV2Paginator(s.cli, &s3.ListObjectsV2Input{Bucket: aws.String(s.bucket), Prefix: aws.String(prefix)})
-	for p.HasMorePages() {
-		page, err := p.NextPage(ctx)
-		if err != nil {
-			return nil, err
-		}
-		for _, o := range page.Contents {
-			key := aws.ToString(o.Key)
-			if pitr.IsArchiveKey(prefix, key) {
-				continue // written every minute; says nothing about dumps
-			}
-			taken := backupObjectTime(prefix, key, aws.ToTime(o.LastModified))
-			if taken.After(newest) {
-				newest = taken
-			}
-			m := dbSeriesRe.FindStringSubmatch(strings.TrimPrefix(key, prefix))
-			if m == nil {
-				continue
-			}
-			b := series[m[1]]
-			if b == nil {
-				b = &BackupOrphan{Project: project, Addon: addon, Reason: "database-not-dumped:" + m[1]}
-				series[m[1]] = b
-			}
-			b.Objects++
-			b.Bytes += aws.ToInt64(o.Size)
-			if taken.After(b.Newest) {
-				b.Newest = taken
-			}
-		}
+type dbSeriesTally struct {
+	project, addon string
+	series         map[string]*BackupOrphan
+	newest         time.Time
+}
+
+func (t *dbSeriesTally) visit(o s3types.Object) {
+	key, prefix := aws.ToString(o.Key), t.project+"/"+t.addon+"/"
+	if pitr.IsArchiveKey(prefix, key) {
+		return // written every minute; says nothing about dumps
 	}
+	taken := backupObjectTime(prefix, key, aws.ToTime(o.LastModified))
+	if taken.After(t.newest) {
+		t.newest = taken
+	}
+	m := dbSeriesRe.FindStringSubmatch(strings.TrimPrefix(key, prefix))
+	if m == nil {
+		return
+	}
+	b := t.series[m[1]]
+	if b == nil {
+		b = &BackupOrphan{Project: t.project, Addon: t.addon, Reason: "database-not-dumped:" + m[1]}
+		if t.series == nil {
+			t.series = map[string]*BackupOrphan{}
+		}
+		t.series[m[1]] = b
+	}
+	b.Objects++
+	b.Bytes += aws.ToInt64(o.Size)
+	if taken.After(b.Newest) {
+		b.Newest = taken
+	}
+}
+
+func (t *dbSeriesTally) dropped() []BackupOrphan {
 	var out []BackupOrphan
-	for _, b := range series {
-		if newest.Sub(b.Newest) > droppedDBSeriesLag {
+	for _, b := range t.series {
+		if t.newest.Sub(b.Newest) > droppedDBSeriesLag {
 			out = append(out, *b)
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Reason < out[j].Reason })
-	return out, nil
+	return out
 }
+
+// orphanScanParallel is how many prefixes a scan lists at once. One after
+// the other took 50 s on a 32-project bucket, and a client waits 60 s.
+const orphanScanParallel = 16
 
 func (s orphanScanner) scan(ctx context.Context) ([]BackupOrphan, error) {
 	projects, err := s.childPrefixes(ctx, "")
 	if err != nil {
 		return nil, err
 	}
-	out := []BackupOrphan{}
-	for _, p := range projects {
-		addonNames, err := s.childPrefixes(ctx, p+"/")
+	// The addons of each project, a volume prefix as ".volumes/<env>".
+	owners, err := eachParallel(ctx, projects, func(ctx context.Context, p string) ([][2]string, error) {
+		names, err := s.childPrefixes(ctx, p+"/")
 		if err != nil {
 			return nil, err
 		}
-		for _, a := range addonNames {
-			if a == backup.VolumeSegment() {
-				if reservedBackupProject(p) {
-					continue
-				}
-				envs, err := s.childPrefixes(ctx, p+"/"+a+"/")
-				if err != nil {
-					return nil, err
-				}
-				for _, e := range envs {
-					_, o, err := s.orphanKeys(ctx, p, a+"/"+e)
-					if err != nil {
-						return nil, fmt.Errorf("%s/%s/%s: %w", p, a, e, err)
-					}
-					if o.Objects > 0 {
-						out = append(out, o)
-					}
-				}
+		var out [][2]string
+		for _, a := range names {
+			if a != backup.VolumeSegment() {
+				out = append(out, [2]string{p, a})
 				continue
 			}
-			stale, err := s.droppedDBSeries(ctx, p, a)
-			if err != nil {
-				return nil, fmt.Errorf("%s/%s: %w", p, a, err)
-			}
-			out = append(out, stale...)
 			if reservedBackupProject(p) {
 				continue
 			}
-			_, o, err := s.orphanKeys(ctx, p, a)
+			envs, err := s.childPrefixes(ctx, p+"/"+a+"/")
 			if err != nil {
-				return nil, fmt.Errorf("%s/%s: %w", p, a, err)
+				return nil, err
 			}
-			if o.Objects > 0 {
-				out = append(out, o)
+			for _, e := range envs {
+				out = append(out, [2]string{p, a + "/" + e})
 			}
 		}
+		return out, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	found, err := eachParallel(ctx, slices.Concat(owners...), func(ctx context.Context, o [2]string) ([]BackupOrphan, error) {
+		out, err := s.scanPrefix(ctx, o[0], o[1])
+		if err != nil {
+			return nil, fmt.Errorf("%s/%s: %w", o[0], o[1], err)
+		}
+		return out, nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return append([]BackupOrphan{}, slices.Concat(found...)...), nil
+}
+
+// scanPrefix reports what one addon or volume prefix holds that nothing live
+// owns, in one listing.
+func (s orphanScanner) scanPrefix(ctx context.Context, project, addon string) ([]BackupOrphan, error) {
+	t := &dbSeriesTally{project: project, addon: addon}
+	if reservedBackupProject(project) {
+		err := s.eachObject(ctx, project+"/"+addon+"/", t.visit)
+		return t.dropped(), err
+	}
+	var also []func(s3types.Object)
+	if _, isVolumes := volumeOrphanEnv(addon); !isVolumes {
+		also = append(also, t.visit)
+	}
+	_, o, err := s.orphanKeys(ctx, project, addon, also...)
+	if err != nil {
+		return nil, err
+	}
+	out := t.dropped()
+	if o.Objects > 0 {
+		out = append(out, o)
 	}
 	return out, nil
+}
+
+// eachParallel runs fn over in, orphanScanParallel at a time, and returns the
+// results in in's order. The first error stops the rest.
+func eachParallel[T, R any](ctx context.Context, in []T, fn func(context.Context, T) (R, error)) ([]R, error) {
+	out := make([]R, len(in))
+	g, gctx := errgroup.WithContext(ctx)
+	g.SetLimit(orphanScanParallel)
+	for i, v := range in {
+		g.Go(func() (err error) {
+			out[i], err = fn(gctx, v)
+			return err
+		})
+	}
+	return out, g.Wait()
 }
 
 func (s orphanScanner) purge(ctx context.Context, keys []string) (int, error) {
@@ -386,8 +444,8 @@ func (h *BackupsHandler) PurgeOrphanBackups(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var req PurgeOrphanRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Addon == "" {
-		writeErr(w, http.StatusBadRequest, "project and addon required")
+	if err := decodeStrict(r.Body, &req); err != nil || req.Project == "" || req.Addon == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "project and addon required"))
 		return
 	}
 	name := req.Addon

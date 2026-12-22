@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
@@ -116,7 +115,7 @@ func WSTicket(issuer *auth.Issuer) http.HandlerFunc {
 		var body struct {
 			Path string `json:"path"`
 		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&body); err != nil {
+		if err := decodeStrict(http.MaxBytesReader(w, r.Body, 4<<10), &body); err != nil {
 			writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 			return
 		}

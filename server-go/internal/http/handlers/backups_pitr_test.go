@@ -39,8 +39,9 @@ func TestPITRObjectsVersusDumps(t *testing.T) {
 	sc := orphanScanner{cli: m, bucket: "b", owner: func(context.Context, string, string) (backupOwnership, bool, bool, error) {
 		return backupOwnership{}, false, false, nil
 	}}
-	if stale, err := sc.droppedDBSeries(ctx, "alpha", "alpha-db"); err != nil || len(stale) != 0 {
-		t.Errorf("WAL uploads made a dump series look dropped: %+v %v", stale, err)
+	tally := &dbSeriesTally{project: "alpha", addon: "alpha-db"}
+	if err := sc.eachObject(ctx, "alpha/alpha-db/", tally.visit); err != nil || len(tally.series) == 0 || len(tally.dropped()) != 0 {
+		t.Errorf("WAL uploads made a dump series look dropped: %+v %v", tally.series, err)
 	}
 	keys, _, err := sc.orphanKeys(ctx, "alpha", "alpha-db")
 	if err != nil || len(keys) != 6 {

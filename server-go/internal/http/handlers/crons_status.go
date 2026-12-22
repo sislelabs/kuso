@@ -33,13 +33,8 @@ func withCronJobStatus(ctx context.Context, k *kube.Client, in []kube.KusoCron) 
 		jobs, ok := byNS[ns]
 		if !ok {
 			jobs = map[string]*batchv1.CronJob{}
-			list, err := k.Clientset.BatchV1().CronJobs(ns).List(ctx, metav1.ListOptions{
-				LabelSelector: "app.kubernetes.io/name=kusocron",
-			})
-			if err == nil {
-				for j := range list.Items {
-					jobs[list.Items[j].Name] = &list.Items[j]
-				}
+			for _, cj := range cronJobs(ctx, k, ns) {
+				jobs[cj.Name] = cj
 			}
 			byNS[ns] = jobs
 			lastRun[ns] = newestCronRuns(ctx, k, ns)
@@ -61,6 +56,23 @@ func withCronJobStatus(ctx context.Context, k *kube.Client, in []kube.KusoCron) 
 			st["lastRun"] = jobRun(j)
 		}
 		out[i].Status = st
+	}
+	return out
+}
+
+// cronJobs lists the CronJobs kuso's crons rendered in ns; nil on an error.
+func cronJobs(ctx context.Context, k *kube.Client, ns string) []*batchv1.CronJob {
+	sel := labels.SelectorFromSet(labels.Set{"app.kubernetes.io/name": "kusocron"})
+	if cached, ok := k.Cache.ListCronJobs(ns, sel); ok {
+		return cached
+	}
+	list, err := k.Clientset.BatchV1().CronJobs(ns).List(ctx, metav1.ListOptions{LabelSelector: sel.String()})
+	if err != nil {
+		return nil
+	}
+	out := make([]*batchv1.CronJob, len(list.Items))
+	for i := range list.Items {
+		out[i] = &list.Items[i]
 	}
 	return out
 }

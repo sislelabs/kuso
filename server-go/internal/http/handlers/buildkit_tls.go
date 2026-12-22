@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -52,8 +51,8 @@ func (h *BuildkitTLSHandler) Set(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Enabled *bool `json:"enabled"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Enabled == nil {
-		writeErr(w, http.StatusBadRequest, `body must be {"enabled": true|false}`)
+	if err := decodeStrict(r.Body, &body); err != nil || body.Enabled == nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, `body must be {"enabled": true|false}`))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)

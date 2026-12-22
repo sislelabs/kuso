@@ -122,7 +122,7 @@ func ExecPatchFields(cur *kube.KusoServiceSpec, projRepo *kube.KusoRepoRef, req 
 		differs(ExecFieldBuildpackBuilder, req.Buildpacks.BuilderImage, c.BuilderImage)
 		differs(ExecFieldBuildpackLife, req.Buildpacks.LifecycleImage, c.LifecycleImage)
 	}
-	if req.BuildArgs != nil && buildArgsChanged(cur.BuildArgs, *req.BuildArgs) {
+	if req.BuildArgs != nil && BuildArgsChanged(cur.BuildArgs, *req.BuildArgs) {
 		out = append(out, ExecFieldBuildArgs)
 	}
 	if req.Files != nil {
@@ -171,13 +171,14 @@ func effectiveSource(repo, projRepo *kube.KusoRepoRef) kube.KusoRepoRef {
 	return kube.KusoRepoRef{URL: kube.RepoIdentity(r.URL), DefaultBranch: r.DefaultBranch, Path: normRepoPath(r.Path)}
 }
 
-func buildArgsChanged(cur, next map[string]string) bool {
+// BuildArgsChanged reports whether next sets other build args than cur. A
+// masked value keeps the stored one.
+func BuildArgsChanged(cur, next map[string]string) bool {
 	if len(cur) != len(next) {
 		return true
 	}
 	for k, v := range next {
 		old, ok := cur[k]
-		// A masked value is resolved to the stored one by unmaskBuildArgs.
 		if !ok || (v != EnvMaskSentinel && v != old) {
 			return true
 		}

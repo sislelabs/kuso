@@ -369,7 +369,7 @@ export function StagedReviewDialog({
                   {(st.settings?.lost ?? []).map((f) => (
                     <ItemRow
                       key={`lost:${f}`}
-                      label={f === "repoToken" ? "Repository token" : f}
+                      label={f === "repoToken" ? "Repository token" : (PATCH_LABEL[f] ?? f)}
                       kind="Setting"
                       before={null}
                       after=""

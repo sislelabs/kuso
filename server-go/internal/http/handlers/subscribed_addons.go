@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -36,7 +35,7 @@ type setSubscribedAddonsRequest struct {
 // list differs, nothing is written and the response is 409.
 func (h *ProjectsHandler) SetSubscribedAddons(w http.ResponseWriter, r *http.Request) {
 	var body setSubscribedAddonsRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

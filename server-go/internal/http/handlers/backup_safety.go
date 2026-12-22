@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -231,8 +230,8 @@ func (h *BackupsHandler) PutScopedCredential(w http.ResponseWriter, r *http.Requ
 	}
 	project := chi.URLParam(r, "project")
 	var req ScopedBackupCredentialRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.AccessKeyID == "" || req.SecretAccessKey == "" {
-		writeErr(w, http.StatusBadRequest, "accessKeyId and secretAccessKey required")
+	if err := decodeStrict(r.Body, &req); err != nil || req.AccessKeyID == "" || req.SecretAccessKey == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "accessKeyId and secretAccessKey required"))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 45*time.Second)

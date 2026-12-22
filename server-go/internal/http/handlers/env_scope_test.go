@@ -185,9 +185,12 @@ func TestEnvLimitedTokenSeesOnlyItsValues(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "value-of-qa") || strings.Contains(w.Body.String(), "value-of-production") {
 		t.Errorf("run: %d %s", w.Code, w.Body)
 	}
-	// A run in an env that uses production's database is refused, whatever
-	// the body says.
-	w = f.do([]string{"demo"}, "POST", "/services/web/envs/demo/runs", `{"command":["env"],"allowProductionData":true,"isolated":false,"Isolated":false}`)
+	// A run in an env that uses production's database is refused, also when
+	// the body asks for it; the body can't say it isn't isolated.
+	if w = f.do([]string{"demo"}, "POST", "/services/web/envs/demo/runs", `{"command":["env"],"isolated":false}`); w.Code != http.StatusBadRequest {
+		t.Errorf("isolated in the body: %d %s", w.Code, w.Body)
+	}
+	w = f.do([]string{"demo"}, "POST", "/services/web/envs/demo/runs", `{"command":["env"],"allowProductionData":true}`)
 	if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "p1-db") {
 		t.Errorf("run on production's database: %d %s", w.Code, w.Body)
 	}

@@ -147,7 +147,7 @@ func (h *IncidentAgentSettingsHandler) Put(w http.ResponseWriter, r *http.Reques
 	defer cancel()
 
 	var in db.IncidentAgentConfig
-	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+	if err := decodeStrict(r.Body, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -190,8 +190,8 @@ func (h *IncidentAgentSettingsHandler) PutCCCredentials(w http.ResponseWriter, r
 	var body struct {
 		Credentials string `json:"credentials"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Credentials) == "" {
-		writeErr(w, http.StatusBadRequest, "credentials required")
+	if err := decodeStrict(r.Body, &body); err != nil || strings.TrimSpace(body.Credentials) == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "credentials required"))
 		return
 	}
 	// Validate the shape so we never store garbage that just makes every
@@ -236,7 +236,7 @@ func (h *IncidentAgentSettingsHandler) PutDiscord(w http.ResponseWriter, r *http
 		// nil = keep the stored channel; "" clears it.
 		ChannelID *string `json:"channelId,omitempty"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

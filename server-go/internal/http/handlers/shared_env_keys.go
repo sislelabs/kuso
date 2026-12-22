@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"slices"
@@ -52,7 +51,7 @@ type setSharedEnvKeysRequest struct {
 // list the client read; a mismatch with the live list is a 409.
 func (h *ProjectsHandler) SetSharedEnvKeys(w http.ResponseWriter, r *http.Request) {
 	var body setSharedEnvKeysRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

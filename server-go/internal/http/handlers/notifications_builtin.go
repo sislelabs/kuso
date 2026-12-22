@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -38,7 +37,7 @@ func (h *NotificationsHandler) TestEventType(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var body eventTypeTestBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+	if err := decodeStrict(r.Body, &body); err != nil && !errors.Is(err, io.EOF) {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

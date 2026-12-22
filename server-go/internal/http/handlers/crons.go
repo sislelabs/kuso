@@ -7,7 +7,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -22,6 +21,7 @@ import (
 	"kuso/server/internal/crons"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/redact"
 )
 
 type CronsHandler struct {
@@ -64,7 +64,7 @@ func (h *CronsHandler) AddProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req crons.CreateProjectCronRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
@@ -94,7 +94,7 @@ func (h *CronsHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req crons.UpdateProjectCronRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
@@ -253,7 +253,7 @@ func (h *CronsHandler) Source(w http.ResponseWriter, r *http.Request) {
 
 func (h *CronsHandler) Add(w http.ResponseWriter, r *http.Request) {
 	var req crons.CreateCronRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -283,7 +283,7 @@ func (h *CronsHandler) Add(w http.ResponseWriter, r *http.Request) {
 
 func (h *CronsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var req crons.UpdateCronRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+	if err := decodeStrict(r.Body, &req); err != nil && !errors.Is(err, io.EOF) {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -390,9 +390,9 @@ func scopedCrons(ctx context.Context, in []kube.KusoCron) []kube.KusoCron {
 }
 
 // maskCronsIfNeeded hides each cron's failure-webhook URL (Slack/Discord
-// hook URLs embed their token in the path) from callers without
-// secrets:read. Returns copies; the OnFailure block is cloned so the
-// informer-cache objects are never mutated.
+// hook URLs embed their token in the path), env values and the credentials
+// in its command and URL from callers without secrets:read. Returns copies;
+// the informer-cache objects are never mutated.
 func maskCronsIfNeeded(ctx context.Context, dbConn *db.DB, project string, in []kube.KusoCron) []kube.KusoCron {
 	if callerCanReadSecrets(ctx, dbConn, project) {
 		return in
@@ -400,8 +400,7 @@ func maskCronsIfNeeded(ctx context.Context, dbConn *db.DB, project string, in []
 	out := make([]kube.KusoCron, len(in))
 	for i := range in {
 		out[i] = in[i]
-		out[i].Spec.OnFailure = maskedOnFailure(in[i].Spec.OnFailure)
-		out[i].Spec.Env = maskedCronEnv(in[i].Spec.Env)
+		maskCronSpec(&out[i].Spec)
 	}
 	return out
 }
@@ -411,9 +410,18 @@ func maskCronIfNeeded(ctx context.Context, dbConn *db.DB, project string, in *ku
 		return in
 	}
 	out := *in
-	out.Spec.OnFailure = maskedOnFailure(in.Spec.OnFailure)
-	out.Spec.Env = maskedCronEnv(in.Spec.Env)
+	maskCronSpec(&out.Spec)
 	return &out
+}
+
+// maskCronSpec replaces the secret-bearing fields of s with masked copies.
+// The cron updates take a redacted command or URL sent
+// back as "keep the stored one".
+func maskCronSpec(s *kube.KusoCronSpec) {
+	s.OnFailure = maskedOnFailure(s.OnFailure)
+	s.Env = maskedCronEnv(s.Env)
+	s.Command = redact.Argv(s.Command)
+	s.URL = redact.URL(s.URL)
 }
 
 // maskedCronEnv masks the env literals a service cron copies from its

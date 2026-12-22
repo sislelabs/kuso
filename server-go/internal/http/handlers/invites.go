@@ -26,7 +26,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -105,7 +104,7 @@ func (h *InvitesHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req createInviteRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -434,7 +433,7 @@ type redeemLocalResponse struct {
 // /register endpoint exists, by design.
 func (h *InvitesHandler) RedeemLocal(w http.ResponseWriter, r *http.Request) {
 	var req redeemLocalRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

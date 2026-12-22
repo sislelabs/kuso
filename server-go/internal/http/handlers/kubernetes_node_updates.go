@@ -1,8 +1,8 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -51,7 +51,10 @@ func (h *KubernetesHandler) ApplyNodeUpdates(w http.ResponseWriter, r *http.Requ
 		AllowReboot bool `json:"allowReboot"`
 	}
 	// Empty body is fine → allowReboot defaults false (patch-only).
-	_ = json.NewDecoder(r.Body).Decode(&body)
+	if err := decodeStrict(r.Body, &body); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
+		return
+	}
 
 	pw := &pkgupdates.Watcher{Kube: h.Kube, Logger: h.Logger}
 	err := pw.Apply(r.Context(), node, body.AllowReboot)

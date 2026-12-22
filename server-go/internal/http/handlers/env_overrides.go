@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -30,6 +29,9 @@ func (h *ProjectsHandler) GetEnvOverrides(w http.ResponseWriter, r *http.Request
 		h.fail(w, "get env overrides", err)
 		return
 	}
+	if !callerCanReadSecrets(ctx, h.DB, project) {
+		out.Mask()
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -37,8 +39,8 @@ func (h *ProjectsHandler) GetEnvOverrides(w http.ResponseWriter, r *http.Request
 // Body: {set?, pin?, reset?, varsUnset?, buildArgs?}.
 func (h *ProjectsHandler) PatchEnvOverrides(w http.ResponseWriter, r *http.Request) {
 	var body projects.PatchEnvOverridesRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "bad request: invalid JSON body")
+	if err := decodeStrict(r.Body, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, "bad request: invalid JSON body"))
 		return
 	}
 	ctx, cancel := projectCtx(r)
@@ -76,6 +78,9 @@ func (h *ProjectsHandler) PatchEnvOverrides(w http.ResponseWriter, r *http.Reque
 	}
 	h.auditEnvAccess(r, "environment.overrides.set", project, service,
 		fmt.Sprintf("overrides of %s/%s env %s now %s", project, service, env, overrideSummary(out)))
+	if !callerCanReadSecrets(ctx, h.DB, project) {
+		out.Mask()
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 

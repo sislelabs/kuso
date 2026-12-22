@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -186,7 +185,7 @@ func (h *AddonsHandler) EnablePublicTCP(w http.ResponseWriter, r *http.Request) 
 	// addon's current ones (and allocates with none on first enable).
 	var opts addons.PublicTCPOptions
 	if r.Body != nil && r.ContentLength != 0 {
-		if err := json.NewDecoder(r.Body).Decode(&opts); err != nil && !errors.Is(err, io.EOF) {
+		if err := decodeStrict(r.Body, &opts); err != nil && !errors.Is(err, io.EOF) {
 			writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 			return
 		}
@@ -310,7 +309,7 @@ func (h *AddonsHandler) ResyncExternal(w http.ResponseWriter, r *http.Request) {
 		Credentials map[string]string `json:"credentials"`
 	}
 	if r.Body != nil && r.ContentLength != 0 {
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+		if err := decodeStrict(r.Body, &body); err != nil && !errors.Is(err, io.EOF) {
 			writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 			return
 		}
@@ -569,7 +568,7 @@ func (h *AddonsHandler) Restart(w http.ResponseWriter, r *http.Request) {
 
 func (h *AddonsHandler) Add(w http.ResponseWriter, r *http.Request) {
 	var wire apiv1.CreateAddonRequest
-	if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
+	if err := decodeStrict(r.Body, &wire); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -658,7 +657,7 @@ func noBackupWarning(a *kube.KusoAddon) string {
 // alone". Returns the updated CR so the UI can re-baseline.
 func (h *AddonsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var wire apiv1.UpdateAddonRequest
-	if err := json.NewDecoder(r.Body).Decode(&wire); err != nil && !errors.Is(err, io.EOF) {
+	if err := decodeStrict(r.Body, &wire); err != nil && !errors.Is(err, io.EOF) {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -735,7 +734,7 @@ func refusePoolerTarget(w http.ResponseWriter) {
 // body / null clears placement (schedule anywhere).
 func (h *AddonsHandler) Placement(w http.ResponseWriter, r *http.Request) {
 	var body kube.KusoPlacement
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil && !errors.Is(err, io.EOF) {
+	if err := decodeStrict(r.Body, &body); err != nil && !errors.Is(err, io.EOF) {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

@@ -82,7 +82,9 @@ func diffServiceCron(live, want ServiceCronSpec) []FieldChange {
 		}
 	}
 	cmp("schedule", live.Schedule, want.Schedule)
-	cmp("command", renderList(live.Command), renderList(want.Command))
+	if !slices.Equal(live.Command, want.Command) {
+		cmp("command", renderCommand(live.Command), newValue(renderCommand(live.Command), renderCommand(want.Command)))
+	}
 	cmp("suspend", fmt.Sprint(live.Suspend), fmt.Sprint(want.Suspend))
 	cmp("pinImage", fmt.Sprint(live.PinImage), fmt.Sprint(want.PinImage))
 	if want.ConcurrencyPolicy != "" {
@@ -132,6 +134,7 @@ func planServiceCrons(f *File, live []kube.KusoCron, plan *Plan) {
 			continue
 		}
 		cur := exportServiceCron(c)
+		w.Command = keepCronCommand(w.Command, cur.Command)
 		fields := diffServiceCron(cur, w)
 		if len(fields) == 0 {
 			plan.CronsUnchanged = append(plan.CronsUnchanged, key)

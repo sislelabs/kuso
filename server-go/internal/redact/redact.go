@@ -3,7 +3,10 @@
 package redact
 
 import (
+	"errors"
+	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -55,3 +58,67 @@ func Argv(argv []string) []string {
 	// A quoted value ran across arguments; the split no longer lines up.
 	return []string{Command(strings.Join(argv, " "))}
 }
+
+// URL redacts the userinfo and every query value of an address. One that
+// doesn't parse is masked whole.
+func URL(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return Mask
+	}
+	out := raw
+	if u.User != nil {
+		// Parse takes the authority up to the last @ before the path.
+		start := strings.Index(out, "//") + 2
+		end := start + strings.IndexAny(out[start:]+"/", "/?#")
+		at := start + strings.LastIndex(out[start:end], "@")
+		out = out[:start] + Mask + out[at:]
+	}
+	if u.RawQuery == "" {
+		return out
+	}
+	head, query, _ := strings.Cut(out, "?")
+	query, frag, hasFrag := strings.Cut(query, "#")
+	pairs := strings.Split(query, "&")
+	for i, p := range pairs {
+		if k, v, ok := strings.Cut(p, "="); ok && v != "" {
+			pairs[i] = k + "=" + Mask
+		} else if !ok && p != "" {
+			// A bare ?token has no name to keep.
+			pairs[i] = Mask
+		}
+	}
+	out = head + "?" + strings.Join(pairs, "&")
+	if hasFrag {
+		out += "#" + frag
+	}
+	return out
+}
+
+// ErrMasked is a value that still holds the mask and isn't the redacted
+// form of what is stored, so writing it would store the mask.
+var ErrMasked = errors.New("holds the masked placeholder " + Mask + "; send the real value")
+
+// KeepArgv resolves a command read back redacted to the stored one.
+func KeepArgv(in, stored []string) ([]string, error) {
+	if !slices.ContainsFunc(in, masked) || slices.Equal(in, stored) {
+		return in, nil
+	}
+	if slices.Equal(in, Argv(stored)) {
+		return stored, nil
+	}
+	return nil, ErrMasked
+}
+
+// KeepURL resolves an address read back redacted to the stored one.
+func KeepURL(in, stored string) (string, error) {
+	switch {
+	case !masked(in) || in == stored:
+		return in, nil
+	case in == URL(stored):
+		return stored, nil
+	}
+	return "", ErrMasked
+}
+
+func masked(s string) bool { return strings.Contains(s, Mask) }

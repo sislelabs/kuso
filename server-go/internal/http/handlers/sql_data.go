@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -671,7 +670,7 @@ func (h *BackupsHandler) rejectIfClickHouseWrite(ctx context.Context, w http.Res
 // SQLInsertRow — POST /sql/rows
 func (h *BackupsHandler) SQLInsertRow(w http.ResponseWriter, r *http.Request) {
 	var req writeRowRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -714,7 +713,7 @@ func (h *BackupsHandler) SQLInsertRow(w http.ResponseWriter, r *http.Request) {
 // SQLUpdateRow — PATCH /sql/rows
 func (h *BackupsHandler) SQLUpdateRow(w http.ResponseWriter, r *http.Request) {
 	var req writeRowRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -754,7 +753,7 @@ func (h *BackupsHandler) SQLUpdateRow(w http.ResponseWriter, r *http.Request) {
 // SQLDeleteRow — DELETE /sql/rows
 func (h *BackupsHandler) SQLDeleteRow(w http.ResponseWriter, r *http.Request) {
 	var req writeRowRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
