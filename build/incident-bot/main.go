@@ -11,9 +11,11 @@
 //     agent's findings, then records the thread id back into kuso via
 //     POST /api/incidents/{id}/thread.
 //   - Listens for messages and reactions inside incident threads it owns:
-//       * a plain message            -> POST /feedback {text:"..."}
-//       * "go" (or a ✅ reaction)     -> POST /feedback {decision:"go"}
-//       * "reject" (or a ❌ reaction) -> POST /feedback {decision:"reject"}
+//   - a plain message            -> POST /feedback {text:"..."}
+//   - "go" (or a ✅ reaction)     -> POST /feedback {decision:"go"}
+//   - "reject" (or a ❌ reaction) -> POST /feedback {decision:"reject"}
+//     but only from the Discord users and roles in DISCORD_OPERATOR_IDS.
+//     Anyone else, and everyone when the list is empty, gets a refusal.
 //   - Maps Discord thread id <-> incident id in an in-memory table that is
 //     rebuilt from the kuso API on start (so a bot restart re-adopts threads).
 //
@@ -56,6 +58,9 @@ type config struct {
 	ChannelID    string // DISCORD_CHANNEL_ID — where threads are created
 	KusoAPIURL   string // KUSO_API_URL  e.g. http://kuso-server.kuso:3000
 	KusoBotToken string // KUSO_BOT_TOKEN — bearer for the incidents API
+	// OperatorIDs (DISCORD_OPERATOR_IDS, comma-separated) are the Discord
+	// user and role ids that may approve or steer the agent.
+	OperatorIDs map[string]bool
 }
 
 func loadConfig() (config, error) {
@@ -64,6 +69,10 @@ func loadConfig() (config, error) {
 		ChannelID:    os.Getenv("DISCORD_CHANNEL_ID"),
 		KusoAPIURL:   strings.TrimRight(os.Getenv("KUSO_API_URL"), "/"),
 		KusoBotToken: os.Getenv("KUSO_BOT_TOKEN"),
+		OperatorIDs:  map[string]bool{},
+	}
+	for _, id := range strings.Fields(strings.ReplaceAll(os.Getenv("DISCORD_OPERATOR_IDS"), ",", " ")) {
+		c.OperatorIDs[id] = true
 	}
 	var missing []string
 	if c.DiscordToken == "" {
@@ -109,6 +118,7 @@ type bot struct {
 	mu        sync.RWMutex
 	byThread  map[string]string // discord thread id -> incident id
 	hasThread map[string]bool   // incident id -> already threaded
+	refused   map[string]bool   // thread id + user id -> already told why
 }
 
 func newBot(cfg config, dg *discordgo.Session, log *slog.Logger) *bot {
@@ -119,6 +129,7 @@ func newBot(cfg config, dg *discordgo.Session, log *slog.Logger) *bot {
 		log:       log,
 		byThread:  map[string]string{},
 		hasThread: map[string]bool{},
+		refused:   map[string]bool{},
 	}
 }
 
@@ -279,6 +290,10 @@ func (b *bot) onMessageCreate(s *discordgo.Session, m *discordgo.MessageCreate) 
 		return // not an incident thread we own
 	}
 	action := messageToAction(m.Content, "")
+	if !b.authorized(m.Author.ID, m.Member) {
+		b.refuse(m.ChannelID, m.Author.ID, action)
+		return
+	}
 	b.dispatch(context.Background(), incidentID, action, m.Content)
 }
 
@@ -295,7 +310,56 @@ func (b *bot) onReactionAdd(s *discordgo.Session, r *discordgo.MessageReactionAd
 	if action == "" {
 		return // some other emoji; ignore
 	}
+	if !b.authorized(r.UserID, r.Member) {
+		b.refuse(r.ChannelID, r.UserID, action)
+		return
+	}
 	b.dispatch(context.Background(), incidentID, action, "")
+}
+
+// authorized reports whether the user, or a role they hold, is on the
+// operator list. member is nil when Discord sends no guild data.
+func (b *bot) authorized(userID string, member *discordgo.Member) bool {
+	if b.cfg.OperatorIDs[userID] {
+		return true
+	}
+	if member != nil {
+		for _, role := range member.Roles {
+			if b.cfg.OperatorIDs[role] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// refuse answers a decision from someone who may not make it. Plain chat
+// in the thread gets the answer once per person, so people can talk there.
+func (b *bot) refuse(threadID, userID, action string) {
+	if action == "" {
+		return
+	}
+	b.mu.Lock()
+	told := b.refused[threadID+"/"+userID]
+	b.refused[threadID+"/"+userID] = true
+	b.mu.Unlock()
+	if told && action == "text" {
+		return
+	}
+	b.log.Warn("incident-bot: refused", "thread", threadID, "user", userID, "action", action)
+	if _, err := b.dg.ChannelMessageSend(threadID, refusalMessage(userID, len(b.cfg.OperatorIDs) == 0)); err != nil {
+		b.log.Warn("incident-bot: post refusal", "thread", threadID, "err", err)
+	}
+}
+
+func refusalMessage(userID string, nobodyAllowed bool) string {
+	why := "You aren't on the list of people who can approve or steer the agent, so I ignored that."
+	if nobodyAllowed {
+		why = "Nobody is set up to approve or steer the agent from Discord yet, so I ignored that."
+	}
+	return why + " A kuso admin can change the list in Settings → Incident agent → Discord bridge, or with " +
+		"`kuso incident-agent set-discord --operators <ids>` (the full list of Discord user or role IDs). " +
+		"Your user ID is `" + userID + "`."
 }
 
 // dispatch turns a resolved action into the right kuso feedback POST.
