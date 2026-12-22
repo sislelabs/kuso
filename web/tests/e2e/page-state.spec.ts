@@ -368,3 +368,9 @@ test("the review says when it can't read the current values, and which variable 
   await expect(review).toContainText("Already removed");
   await expect(review).not.toContainText("couldn't be read");
 });
+
+test("insights shows every section to someone who can't read servers or backups", async ({ page }) => {
+  await mockApi(page, { viewer: true });
+  await page.goto("/insights");
+  for (const name of ["Outliers", "Recent changes"]) await expect(page.getByRole("heading", { name })).toBeVisible();
+});
