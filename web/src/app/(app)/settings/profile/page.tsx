@@ -23,6 +23,7 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { Save, KeyRound, ImageUp } from "lucide-react";
 import { STATUS_POLL_MS } from "@/lib/polling";
+import { takeStashedDraft, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { useFieldErrors } from "@/lib/use-field-errors";
 import { FieldError } from "@/components/ui/field-error";
 
@@ -91,9 +92,11 @@ function ProfilePage() {
     if (profile.data && !profile.data.degraded && seededFor.current !== profile.data.id) {
       seededFor.current = profile.data.id;
       setSeeded(true);
-      setFirstName(profile.data.firstName ?? "");
-      setLastName(profile.data.lastName ?? "");
-      setEmail(profile.data.email ?? "");
+      const stashed = takeStashedDraft<{ firstName: string; lastName: string; email: string }>("profile");
+      if (stashed) toast("Your unsaved edits are back. Save them to keep them.");
+      setFirstName(stashed?.firstName ?? profile.data.firstName ?? "");
+      setLastName(stashed?.lastName ?? profile.data.lastName ?? "");
+      setEmail(stashed?.email ?? profile.data.email ?? "");
     }
   }, [profile.data]);
 
@@ -166,6 +169,7 @@ function ProfilePage() {
     !degraded &&
     seeded &&
     (firstName !== (profile.data.firstName ?? "") || lastName !== (profile.data.lastName ?? "") || email !== (profile.data.email ?? ""));
+  useUnsavedGuard("profile", identityDirty, { label: "Profile", draft: () => ({ firstName, lastName, email }) });
 
   // Loading + error states are handled explicitly so a non-2xx from
   // /api/users/profile (expired session, server hiccup, schema drift)

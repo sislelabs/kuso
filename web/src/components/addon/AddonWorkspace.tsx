@@ -27,7 +27,7 @@ import { addonHasPods } from "./overlay/LogsTab";
 import type { KusoAddon } from "@/types/projects";
 import { cn, serviceShortName } from "@/lib/utils";
 import { escapeHandledAbove } from "@/lib/escape-layer";
-import { useUnsavedEdits } from "@/lib/unsaved-edits";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 
 import { OverviewTab } from "./overlay/OverviewTab";
@@ -148,7 +148,6 @@ export function AddonWorkspace({
 
   const [panels, setPanels] = useState<Record<string, DirtyPanel>>({});
   const anyDirty = dirtyPanelKeys(panels).length > 0;
-  useUnsavedEdits(page ? "addon-page" : "addon-overlay", anyDirty);
   const dirtyAPI = useMemo<AddonOverlayDirtyAPI>(
     () => ({
       setPanel: (key, entry) => {
@@ -165,7 +164,8 @@ export function AddonWorkspace({
     []
   );
   const clearPanels = useCallback(() => setPanels({}), []);
-  const { guard, dialog: leaveDialog } = useLeaveGuard(panels, clearPanels);
+  const { guard, dialog: leaveDialog, discardAll } = useLeaveGuard(panels, clearPanels);
+  useUnsavedGuard(page ? "addon-page" : "addon-overlay", anyDirty, { label: "Addon settings", onDiscard: discardAll });
 
   // A new addon prop while a form is dirty keeps the current addon on
   // screen until the user decides.

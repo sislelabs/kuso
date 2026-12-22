@@ -24,7 +24,7 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { binnedItem, toastDeleted } from "@/features/trash";
 import { useRouteParams } from "@/lib/dynamic-params";
-import { useUnsavedEdits } from "@/lib/unsaved-edits";
+import { changedFields, takeStashedDraft, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { cn } from "@/lib/utils";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
@@ -133,7 +133,8 @@ export function ProjectSettingsView() {
   const seededOnce = useRef(false);
 
   const dirtySections = SECTIONS.filter((s) => sectionDirty(s, form, base));
-  useUnsavedEdits("project-settings", dirtySections.length > 0);
+  const draftKey = `project-settings:${projectName}`;
+  useUnsavedGuard(draftKey, dirtySections.length > 0, { label: "Project settings", draft: () => changedFields(form, base) });
 
   // The describe payload carries live env status and refetches often:
   // re-seed only the cards the user isn't editing.
@@ -142,7 +143,9 @@ export function ProjectSettingsView() {
     const fresh = formFromSpec(spec);
     if (!seededOnce.current) {
       seededOnce.current = true;
-      setForm(fresh);
+      const stashed = takeStashedDraft<ProjectSettingsForm>(draftKey);
+      if (stashed) toast("Your unsaved edits are back. Save them to keep them.");
+      setForm({ ...fresh, ...stashed });
       setBase(fresh);
       return;
     }
@@ -244,7 +247,7 @@ export function ProjectSettingsView() {
     );
   }
 
-  if (project.isError) {
+  if (project.isError && !project.data) {
     return (
       <div className="mx-auto max-w-3xl px-4 pt-6 sm:px-6 sm:pt-8 lg:px-8">
         <ErrorState what="project settings" error={project.error} onRetry={() => void project.refetch()} back={{ href: "/projects", label: "All projects" }} />

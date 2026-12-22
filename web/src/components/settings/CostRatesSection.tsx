@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { updateClusterSettings } from "@/features/cluster-config/api";
 import { useCan, Perms } from "@/features/auth";
 import { useFleetCost } from "@/features/needs";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
 import { SettingsField, SettingsSection } from "@/components/settings/SettingsSection";
 
@@ -81,8 +82,9 @@ export function CostRatesSection({ rates, id }: { rates: CostRates; id?: string 
   const dirty = cpu !== shown(initial.cpu) || mem !== shown(initial.mem) || disk !== shown(initial.disk) || cur !== initial.currency;
   const valid = cpuN !== null && memN !== null && diskN !== null && curOk;
 
+  const typed = [cpu, mem, disk, cur].join("|");
   const save = useMutation({
-    mutationFn: () => updateClusterSettings({ cost: costSettings({ cpu: cpuN ?? 0, mem: memN ?? 0, disk: diskN ?? 0, currency: cur }) }),
+    mutationFn: (_typed: string) => updateClusterSettings({ cost: costSettings({ cpu: cpuN ?? 0, mem: memN ?? 0, disk: diskN ?? 0, currency: cur }) }),
     onSuccess: () => {
       toast.success("Prices saved");
       void qc.invalidateQueries({ queryKey: ["usage"] });
@@ -91,6 +93,8 @@ export function CostRatesSection({ rates, id }: { rates: CostRates; id?: string 
     },
     onError: (e) => toastError(e, "Couldn't save the prices"),
   });
+
+  useUnsavedGuard("cost-rates", dirty && !(save.isSuccess && save.variables === typed), { label: "Prices" });
 
   return (
     <SettingsSection
@@ -101,7 +105,7 @@ export function CostRatesSection({ rates, id }: { rates: CostRates; id?: string 
       footer={
         <Button
           size="sm"
-          onClick={() => save.mutate()}
+          onClick={() => save.mutate(typed)}
           disabled={!canEdit || !dirty || !valid || save.isPending}
           disabledReason={!canEdit ? "Requires settings:admin" : !valid ? "Fix the highlighted fields" : !dirty ? "No changes to save" : undefined}
         >
@@ -114,7 +118,7 @@ export function CostRatesSection({ rates, id }: { rates: CostRates; id?: string 
         className="grid grid-cols-1 gap-5 sm:grid-cols-4"
         onSubmit={(e) => {
           e.preventDefault();
-          if (canEdit && dirty && valid) save.mutate();
+          if (canEdit && dirty && valid) save.mutate(typed);
         }}
       >
         <SettingsField label="Per vCPU a month" hint="Blank = 0." htmlFor="cost-cpu" error={cpuN === null ? "Enter a number, like 12" : undefined}>

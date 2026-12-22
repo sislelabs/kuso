@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
+import { guardLeave } from "@/lib/unsaved-guard";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { KbdCombo } from "@/components/ui/kbd";
 import {
@@ -49,7 +50,7 @@ export function KeyboardShortcuts() {
         const dest = GO_TO[e.key.toLowerCase()];
         if (dest) {
           e.preventDefault();
-          router.push(dest.href);
+          guardLeave(dest.href, () => router.push(dest.href));
           return;
         }
       }
