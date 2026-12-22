@@ -5,7 +5,7 @@ import { projectLastDeployedAt, noURLNote,
 import type { KusoEnvironmentSummary, KusoProject, KusoServiceSummary } from "@/types/projects";
 import type { ProjectSummaryItem, ProjectSummaryMetrics } from "@/features/projects";
 import { SERVICE_STATUS, type ServiceStatus, type StatusTone } from "@/lib/status";
-import { deriveAddonStatus, deriveServiceStatus, type NodeStatus } from "@/features/services/nodeStatus";
+import { deriveAddonStatus, deriveServiceStatus, failedBuildNote, type NodeStatus } from "@/features/services/nodeStatus";
 import { uptimeCheckOf, type ProjectUptime } from "@/features/uptime/api";
 import { isProblemStatus, nodeServiceStatus, nodeStatusMeta } from "@/components/service/workspace/statusMeta";
 
@@ -30,6 +30,8 @@ export interface ServiceTile {
   status: ServiceStatus;
   // stateDetail while it isn't simply live, for the tile's tooltip.
   detail?: string;
+  // Its newest build failed while an older version runs.
+  failedBuild?: { text: string; buildId: string };
 }
 
 // An addon that needs attention; healthy ones aren't on the card.
@@ -303,7 +305,7 @@ export function buildCardModel(project: KusoProject, summary: (Omit<ProjectSumma
     serviceNames: services.map(serviceShortName),
     // Name order: the summary's order shifts between polls.
     services: [...perService].sort((a, b) => serviceShortName(a.svc).localeCompare(serviceShortName(b.svc))).map((p) => {
-      return { name: serviceShortName(p.svc), status: p.st, detail: p.st === "live" ? undefined : p.node.detail };
+      return { name: serviceShortName(p.svc), status: p.st, detail: p.st === "live" ? undefined : p.node.detail, failedBuild: failedBuildNote(p.node, p.env, p.svc.failedBuild) };
     }),
     metrics: summary?.metrics,
     allServiceCount: allServices.length,

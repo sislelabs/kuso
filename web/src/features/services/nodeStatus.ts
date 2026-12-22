@@ -201,7 +201,7 @@ function deriveFromPods({ stopped, env, envUnread, latestBuild }: ServiceStatusI
 export function failedBuildNote(
   status: NodeStatus,
   env: KusoEnvironmentSummary | undefined,
-  latestBuild: BuildSummary | undefined,
+  latestBuild: Pick<BuildSummary, "id" | "branch" | "status"> | undefined,
 ): { text: string; buildId: string } | undefined {
   if (!latestBuild || !["failed", "error", "release-failed"].includes(latestBuild.status.toLowerCase())) return undefined;
   if (env?.spec.branch && latestBuild.branch && env.spec.branch !== latestBuild.branch) return undefined;
