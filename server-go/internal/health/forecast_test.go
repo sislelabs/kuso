@@ -59,9 +59,12 @@ func TestForecastAlert_OncePerEpisode(t *testing.T) {
 	}
 	grow(0)
 	w.checkForecasts(ctx)
+	if len(events) != 2 || events[1].Extra["state"] != "resolved" || events[1].Extra["rule_id"] != events[0].Extra["rule_id"] {
+		t.Fatalf("no all-clear when the growth stopped: %+v", events)
+	}
 	grow(2)
 	w.checkForecasts(ctx)
-	if len(events) != 2 {
+	if len(events) != 3 {
 		t.Fatalf("did not re-arm after the growth stopped: %d events", len(events))
 	}
 }
