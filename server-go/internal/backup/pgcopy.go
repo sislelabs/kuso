@@ -186,8 +186,10 @@ src -f /tmp/objects.sql > /tmp/src.txt
 dst -f /tmp/objects.sql > /tmp/dst.txt
 TABLES=$(grep -c '^table ' /tmp/src.txt || true)
 # Summed by the shell: busybox awk prints %d through a 32-bit int.
+# Digits only: a table's name may hold a newline and end a line itself, and
+# shell arithmetic evaluates what it is given.
 ROWS=0
-for n in $(awk '$1 == "table" { print $NF }' /tmp/dst.txt); do ROWS=$((ROWS + n)); done
+for n in $(awk '$1 == "table" && $NF ~ /^(0|[1-9][0-9]*)$/ { print $NF }' /tmp/dst.txt); do ROWS=$((ROWS + n)); done
 sort /tmp/src.txt > /tmp/src.sorted
 sort /tmp/dst.txt > /tmp/dst.sorted
 comm -23 /tmp/src.sorted /tmp/dst.sorted | sed 's/^/source has: /' > /tmp/diff.txt
