@@ -51,6 +51,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"slices"
 	"sort"
 	"strconv"
@@ -822,6 +823,11 @@ func Parse(raw []byte) (*File, error) {
 		}
 		if err := parseServiceCrons(s); err != nil {
 			return nil, err
+		}
+		for _, k := range slices.Sorted(maps.Keys(s.Env)) {
+			if v := s.Env[k]; !v.managedElsewhere() && v.Value == "" {
+				return nil, fmt.Errorf("%w: service %s: env.%s has an empty value, which kuso can't store; remove the line or give it a value", ErrInvalid, s.Name, k)
+			}
 		}
 		if files := kubeFiles(s.Files); files != nil {
 			if _, err := projects.NormalizeFiles(*files); err != nil {
