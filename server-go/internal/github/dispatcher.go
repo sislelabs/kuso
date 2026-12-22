@@ -23,7 +23,6 @@ import (
 	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/builds"
-	"kuso/server/internal/config"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/metrics"
@@ -1152,21 +1151,9 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	// instead of …tickero.sislelabs.com). This flows through to both the
 	// env's Host and buildPreviewHostRewrite below, which are parameterized
 	// on baseDomain.
-	baseDomain := proj.Spec.BaseDomain
-	if proj.Spec.Previews != nil && proj.Spec.Previews.BaseDomain != "" {
-		baseDomain = proj.Spec.Previews.BaseDomain
-	}
-	if baseDomain == "" {
-		baseDomain = proj.Name + "." + config.DefaultBaseDomain()
-	}
-	ttl := 7 * 24 * time.Hour
-	if t.branch() {
-		ttl = proj.Spec.Previews.BranchEnvs.BranchEnvTTL()
-	} else if proj.Spec.Previews != nil && proj.Spec.Previews.TTLDays > 0 {
-		ttl = time.Duration(proj.Spec.Previews.TTLDays) * 24 * time.Hour
-	}
+	baseDomain := previewBaseDomain(proj)
 	pushedAt := time.Now().UTC()
-	expiresAt := pushedAt.Add(ttl).Format(time.RFC3339)
+	expiresAt := pushedAt.Add(previewTTL(proj, t)).Format(time.RFC3339)
 
 	ns := d.nsFor(ctx, proj.Name)
 	// A close→reopen inside the helm-uninstall finalizer window finds the
@@ -1175,45 +1162,10 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	if err := d.awaitPreviewTeardown(ctx, ns, proj.Name, envName, t); err != nil {
 		return err
 	}
-	existing, err := d.Kube.GetKusoEnvironment(ctx, ns, envName)
-	if err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("get existing env: %w", err)
-	}
-	if existing != nil && existing.DeletionTimestamp != nil {
-		return fmt.Errorf("preview env %s is being deleted; the next push recreates it", envName)
-	}
-	// Service "web" env "x-pr-1" has the CR name of service "web-x"'s PR 1.
-	if existing != nil && !isPreviewOf(existing, proj.Name, serviceFQN) {
-		cerr := fmt.Errorf("environment %s is not a preview of %s; rename one of them", envName, short)
-		d.notifyPreviewRefused(proj.Name, short, t, cerr)
-		return refusedError{cerr}
-	}
-	// Two branches can share a slug ("agent/x" and "agent-x"); the second
-	// must not take over the first one's environment.
-	if t.branch() && existing != nil && existing.Spec.Branch != pr.HeadRef {
-		cerr := fmt.Errorf("branch %q has the same environment name as branch %q (%s); rename one of them", pr.HeadRef, existing.Spec.Branch, envName)
-		d.notifyPreviewRefused(proj.Name, short, t, cerr)
-		return refusedError{cerr}
-	}
-	// Before anything is cloned: a new preview claims its host, and an
-	// existing one does when previews.baseDomain moved it.
-	if existing == nil {
-		if cerr := projects.CheckReleaseNameFree(ctx, d.Kube, ns, d.Namespace, envName); cerr != nil {
-			d.notifyPreviewRefused(proj.Name, short, t, cerr)
-			return reportedError{cerr}
-		}
-	}
 	host := t.host(short, baseDomain)
-	if existing == nil || !strings.EqualFold(existing.Spec.Host, host) {
-		all, err := projects.EnvsOverlapping(ctx, d.Kube, host)
-		if err != nil {
-			return fmt.Errorf("list envs for preview host check: %w", err)
-		}
-		if cerr := projects.CheckPreviewHost(all, host, proj.Name, envName, baseDomain == proj.Spec.BaseDomain); cerr != nil {
-			cerr = fmt.Errorf("preview host: %w", cerr)
-			d.notifyPreviewRefused(proj.Name, short, t, cerr)
-			return reportedError{cerr}
-		}
+	existing, err := d.claimPreviewEnv(ctx, ns, proj, serviceFQN, short, envName, baseDomain, host, t, pr)
+	if err != nil {
+		return err
 	}
 	// Attach addon connection secrets + project shared secret so the
 	// preview pod has the same DATABASE_URL / REDIS_URL / RESEND_API_KEY
@@ -1248,77 +1200,11 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	if baseSubs != nil {
 		envFromSecrets = filterConnsBySubscription(envFromSecrets, baseSubs, projectAddonConns, proj.Name)
 	}
-	// Per-PR clones of every postgres and redis addon (see
-	// previewdb.EnsurePRAddons). The clone's conn secrets REPLACE the
-	// source's so the preview pod talks to its own datastores instead of
-	// production. A clone failure refuses the preview (see below) rather
-	// than falling back to the source. Other kinds are handled below: s3
-	// goes read-only or to the base's own clone, the rest is withheld. The
-	// clone only survives the swap when the source conn survived the
-	// subscription filter above, so a frontend preview (no db subscription)
-	// correctly gets no clone conn.
-	// pgCloneByOrigin maps source addon-conn → per-PR clone-conn; captured
-	// here so the SAME swap applies to envVars' secretKeyRefs below
-	// (DATABASE_READ_URL etc.), not just the envFromSecrets list.
-	var pgCloneMap map[string]string
-	if d.PreviewDB != nil {
-		// cloneByOrigin comes from the cloner, which held the source addon
-		// while creating the clone. Do NOT re-derive it from the clone's
-		// name — see EnsureEnvAddonsMapped for why that fails open.
-		var cloneByOrigin map[string]string
-		var err error
-		if t.branch() {
-			_, cloneByOrigin, err = d.PreviewDB.EnsureBranchAddons(ctx, proj.Name, t.slug, base.Scope)
-		} else {
-			_, cloneByOrigin, err = d.PreviewDB.EnsurePRAddons(ctx, proj.Name, pr.Number, base.Scope)
-		}
-		if err != nil {
-			// Fail closed. Without its clone the preview would mount the
-			// production conn, and its seed command and release hook would
-			// write to the production database on every push. Leave any
-			// existing preview env untouched; the next push retries.
-			d.notifyPreviewRefused(proj.Name, short, t, err)
-			return reportedError{fmt.Errorf("preview db clone for %s: %w", t, err)}
-		}
-		pgCloneMap = cloneByOrigin
-	}
-	// The base env's own clones: its databases map onto the per-PR clones,
-	// its other datastores (s3) replace the production conns they shadow.
-	// Fail closed when they can't be read.
-	baseClones, err := d.Kube.ListKusoAddonsByLabels(ctx, ns, map[string]string{kube.LabelProject: proj.Name, kube.LabelEnv: base.Scope})
+	pgCloneMap, unclonedProd, err := d.previewConnSwaps(ctx, ns, proj, short, t, pr, base)
 	if err != nil {
-		d.notifyPreviewRefused(proj.Name, short, t, err)
-		return reportedError{fmt.Errorf("preview base addons for %s: %w", t, err)}
+		return err
 	}
-	baseSwap, baseWithheld := stagingConnSwaps(baseClones, proj.Name, pgCloneMap)
-	connSwap := make(map[string]string, len(pgCloneMap)+len(baseSwap))
-	for k, v := range pgCloneMap {
-		connSwap[k] = v
-	}
-	for k, v := range baseSwap {
-		connSwap[k] = v
-	}
-	// Production conns the preview has no clone of (external DBs, mongodb,
-	// brokers, external s3, …) are withheld, not shared: the preview app
-	// runs PR code, including boot-time migrators, against whatever it
-	// mounts. A native production bucket the base doesn't shadow with its
-	// own clone is mounted through its read-only user (BLOB-2). Fail closed
-	// when the addon set can't be read.
-	unclonedProd, readOnly, err := d.unclonedProductionConns(ctx, ns, proj.Name, connSwap)
-	if err != nil {
-		d.notifyPreviewRefused(proj.Name, short, t, err)
-		return reportedError{fmt.Errorf("preview addon isolation for %s: %w", t, err)}
-	}
-	for k, v := range readOnly {
-		if _, ok := connSwap[k]; !ok {
-			connSwap[k] = v
-		}
-	}
-	pgCloneMap = connSwap
 	envFromSecrets = swapPGCloneSecrets(envFromSecrets, pgCloneMap)
-	for _, c := range baseWithheld {
-		unclonedProd[c] = true
-	}
 	// The project- and instance-shared Secrets are never mounted whole on a
 	// preview (ISO-2); keys it needs arrive through the base env's own
 	// Secret or the service's previewEnvVars.
@@ -1520,27 +1406,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		}
 	}
 
-	// Mark every literal envVar on the preview as a deliberate per-env
-	// override. A preview env's literals are per-PR snapshot values:
-	// host-rewritten URLs (rewriteEnvVarValues above), PG-clone secret
-	// swaps, and per-service previewEnvVars. They differ from the parent
-	// service on purpose and MUST survive a later service-level
-	// propagation — extractEnvOnlyOverrides only preserves names listed
-	// in spec.EnvOverrides. Without this, the next `kuso env set` on the
-	// service would re-stamp production values onto the preview (Bug 5:
-	// preview page would call the production API). secretKeyRef entries
-	// are skipped — those resolve via envFromSecrets, not the literal
-	// override path. Union with the base env's overrides so an inherited
-	// pin isn't lost.
-	previewOverrides := append([]string(nil), baseEnvOverrides...)
-	for _, e := range mergedEnvVars {
-		if e.Value == "" || e.ValueFrom != nil { // secretKeyRef — not a literal override
-			continue
-		}
-		if !slices.Contains(previewOverrides, e.Name) {
-			previewOverrides = append(previewOverrides, e.Name)
-		}
-	}
+	previewOverrides := previewEnvOverrides(baseEnvOverrides, mergedEnvVars)
 
 	objMeta := metav1.ObjectMeta{
 		Name: envName,
@@ -1728,6 +1594,207 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	if err := d.settlePreviewAuth(ctx, ns, proj.Name, env.Name); err != nil {
 		return err
 	}
+	seedBuild, buildErr := d.startPreviewBuild(ctx, ns, proj, serviceFQN, short, envName, parentSvc, t, pr)
+	// User-defined seed command (v0.17.0 Phase 2). Runs as a one-shot
+	// kube Job in a clone of the build image so it has access to the
+	// app's package scripts / vendored deps. Uses the same envFromSecrets
+	// + envVars the runtime pod will, so DATABASE_URL etc. resolve
+	// correctly. Best-effort: a seed-job submission failure logs but
+	// doesn't fail the dispatch — the preview pod still comes up;
+	// reviewer sees "seed failed" on the reviewer page.
+	if buildErr == nil && parentSvc != nil && parentSvc.Spec.Previews != nil && parentSvc.Spec.Previews.Seed != "" {
+		buildImage := previewSeedImage(seedBuild, proj.Name, short, pr.HeadSHA)
+		seedEnvVars := envVarsForSeed(mergedEnvVars)
+		if err := d.runPreviewSeedJob(ctx, proj.Name, envName, t.scope(), buildImage, parentSvc.Spec.Previews.Seed, envFromSecrets, seedEnvVars, parentSvc.Spec.PrivateEgress, parentSvc.Spec.PlatformAPIEgress, parentSvc.Spec.SecurityContext); err != nil {
+			d.Logger.Warn("preview seed job", "env", envName, "err", err)
+		}
+	}
+	// Tell the user once: when the preview is first created, or when an
+	// existing preview still mounted one of these (the first push after
+	// this policy shipped). Every push re-applies it silently otherwise.
+	var notifyConns []string
+	if len(withheldConns) > 0 || len(withheldVars) > 0 {
+		d.Logger.Warn("preview: production addon conns withheld (no per-PR clone)",
+			"project", proj.Name, "service", short, "pr", pr.Number, "conns", withheldConns, "vars", withheldVars)
+		if existing == nil || slices.ContainsFunc(existing.Spec.EnvFromSecrets, func(n string) bool { return unclonedProd[n] }) {
+			notifyConns = append(withheldConns, withheldVars...)
+		}
+	}
+	if len(withheldValues) > 0 {
+		d.Logger.Warn("preview: keys holding production's value withheld",
+			"project", proj.Name, "service", short, "pr", pr.Number, "keys", withheldValues)
+	}
+	if !notifyValues {
+		withheldValues = nil
+	}
+	if len(notifyConns) > 0 || len(withheldValues) > 0 {
+		d.notifyPreviewWithheld(proj.Name, short, t, notifyConns, withheldValues)
+	}
+	if buildErr != nil {
+		return buildErr
+	}
+	d.Logger.Info("preview env ready", "env", envName, "preview", t.String())
+	return nil
+}
+
+func previewTTL(proj *kube.KusoProject, t previewTarget) time.Duration {
+	ttl := 7 * 24 * time.Hour
+	if t.branch() {
+		ttl = proj.Spec.Previews.BranchEnvs.BranchEnvTTL()
+	} else if proj.Spec.Previews != nil && proj.Spec.Previews.TTLDays > 0 {
+		ttl = time.Duration(proj.Spec.Previews.TTLDays) * 24 * time.Hour
+	}
+	return ttl
+}
+
+// claimPreviewEnv returns the preview's existing environment, or nil once its
+// name and host are known to be free.
+func (d *Dispatcher) claimPreviewEnv(ctx context.Context, ns string, proj *kube.KusoProject, serviceFQN, short, envName, baseDomain, host string, t previewTarget, pr *PullRequestEvent) (*kube.KusoEnvironment, error) {
+	existing, err := d.Kube.GetKusoEnvironment(ctx, ns, envName)
+	if err != nil && !apierrors.IsNotFound(err) {
+		return nil, fmt.Errorf("get existing env: %w", err)
+	}
+	if existing != nil && existing.DeletionTimestamp != nil {
+		return nil, fmt.Errorf("preview env %s is being deleted; the next push recreates it", envName)
+	}
+	// Service "web" env "x-pr-1" has the CR name of service "web-x"'s PR 1.
+	if existing != nil && !isPreviewOf(existing, proj.Name, serviceFQN) {
+		cerr := fmt.Errorf("environment %s is not a preview of %s; rename one of them", envName, short)
+		d.notifyPreviewRefused(proj.Name, short, t, cerr)
+		return nil, refusedError{cerr}
+	}
+	// Two branches can share a slug ("agent/x" and "agent-x"); the second
+	// must not take over the first one's environment.
+	if t.branch() && existing != nil && existing.Spec.Branch != pr.HeadRef {
+		cerr := fmt.Errorf("branch %q has the same environment name as branch %q (%s); rename one of them", pr.HeadRef, existing.Spec.Branch, envName)
+		d.notifyPreviewRefused(proj.Name, short, t, cerr)
+		return nil, refusedError{cerr}
+	}
+	// Before anything is cloned: a new preview claims its host, and an
+	// existing one does when previews.baseDomain moved it.
+	if existing == nil {
+		if cerr := projects.CheckReleaseNameFree(ctx, d.Kube, ns, d.Namespace, envName); cerr != nil {
+			d.notifyPreviewRefused(proj.Name, short, t, cerr)
+			return nil, reportedError{cerr}
+		}
+	}
+	if existing == nil || !strings.EqualFold(existing.Spec.Host, host) {
+		all, err := projects.EnvsOverlapping(ctx, d.Kube, host)
+		if err != nil {
+			return nil, fmt.Errorf("list envs for preview host check: %w", err)
+		}
+		if cerr := projects.CheckPreviewHost(all, host, proj.Name, envName, baseDomain == proj.Spec.BaseDomain); cerr != nil {
+			cerr = fmt.Errorf("preview host: %w", cerr)
+			d.notifyPreviewRefused(proj.Name, short, t, cerr)
+			return nil, reportedError{cerr}
+		}
+	}
+	return existing, nil
+}
+
+// previewConnSwaps clones the addons a preview gets its own copy of. It
+// returns the conn that replaces each source conn, and the conns to withhold.
+func (d *Dispatcher) previewConnSwaps(ctx context.Context, ns string, proj *kube.KusoProject, short string, t previewTarget, pr *PullRequestEvent, base *previewBase) (map[string]string, map[string]bool, error) {
+	// Per-PR clones of every postgres and redis addon (see
+	// previewdb.EnsurePRAddons). The clone's conn secrets REPLACE the
+	// source's so the preview pod talks to its own datastores instead of
+	// production. A clone failure refuses the preview (see below) rather
+	// than falling back to the source. Other kinds are handled below: s3
+	// goes read-only or to the base's own clone, the rest is withheld. The
+	// clone only survives the swap when the source conn survived the
+	// subscription filter above, so a frontend preview (no db subscription)
+	// correctly gets no clone conn.
+	// pgCloneByOrigin maps source addon-conn → per-PR clone-conn; captured
+	// here so the SAME swap applies to envVars' secretKeyRefs below
+	// (DATABASE_READ_URL etc.), not just the envFromSecrets list.
+	var pgCloneMap map[string]string
+	if d.PreviewDB != nil {
+		// cloneByOrigin comes from the cloner, which held the source addon
+		// while creating the clone. Do NOT re-derive it from the clone's
+		// name — see EnsureEnvAddonsMapped for why that fails open.
+		var cloneByOrigin map[string]string
+		var err error
+		if t.branch() {
+			_, cloneByOrigin, err = d.PreviewDB.EnsureBranchAddons(ctx, proj.Name, t.slug, base.Scope)
+		} else {
+			_, cloneByOrigin, err = d.PreviewDB.EnsurePRAddons(ctx, proj.Name, pr.Number, base.Scope)
+		}
+		if err != nil {
+			// Fail closed. Without its clone the preview would mount the
+			// production conn, and its seed command and release hook would
+			// write to the production database on every push. Leave any
+			// existing preview env untouched; the next push retries.
+			d.notifyPreviewRefused(proj.Name, short, t, err)
+			return nil, nil, reportedError{fmt.Errorf("preview db clone for %s: %w", t, err)}
+		}
+		pgCloneMap = cloneByOrigin
+	}
+	// The base env's own clones: its databases map onto the per-PR clones,
+	// its other datastores (s3) replace the production conns they shadow.
+	// Fail closed when they can't be read.
+	baseClones, err := d.Kube.ListKusoAddonsByLabels(ctx, ns, map[string]string{kube.LabelProject: proj.Name, kube.LabelEnv: base.Scope})
+	if err != nil {
+		d.notifyPreviewRefused(proj.Name, short, t, err)
+		return nil, nil, reportedError{fmt.Errorf("preview base addons for %s: %w", t, err)}
+	}
+	baseSwap, baseWithheld := stagingConnSwaps(baseClones, proj.Name, pgCloneMap)
+	connSwap := make(map[string]string, len(pgCloneMap)+len(baseSwap))
+	for k, v := range pgCloneMap {
+		connSwap[k] = v
+	}
+	for k, v := range baseSwap {
+		connSwap[k] = v
+	}
+	// Production conns the preview has no clone of (external DBs, mongodb,
+	// brokers, external s3, …) are withheld, not shared: the preview app
+	// runs PR code, including boot-time migrators, against whatever it
+	// mounts. A native production bucket the base doesn't shadow with its
+	// own clone is mounted through its read-only user (BLOB-2). Fail closed
+	// when the addon set can't be read.
+	unclonedProd, readOnly, err := d.unclonedProductionConns(ctx, ns, proj.Name, connSwap)
+	if err != nil {
+		d.notifyPreviewRefused(proj.Name, short, t, err)
+		return nil, nil, reportedError{fmt.Errorf("preview addon isolation for %s: %w", t, err)}
+	}
+	for k, v := range readOnly {
+		if _, ok := connSwap[k]; !ok {
+			connSwap[k] = v
+		}
+	}
+	for _, c := range baseWithheld {
+		unclonedProd[c] = true
+	}
+	return connSwap, unclonedProd, nil
+}
+
+func previewEnvOverrides(baseEnvOverrides []string, mergedEnvVars []kube.KusoEnvVar) []string {
+	// Mark every literal envVar on the preview as a deliberate per-env
+	// override. A preview env's literals are per-PR snapshot values:
+	// host-rewritten URLs (rewriteEnvVarValues above), PG-clone secret
+	// swaps, and per-service previewEnvVars. They differ from the parent
+	// service on purpose and MUST survive a later service-level
+	// propagation — extractEnvOnlyOverrides only preserves names listed
+	// in spec.EnvOverrides. Without this, the next `kuso env set` on the
+	// service would re-stamp production values onto the preview (Bug 5:
+	// preview page would call the production API). secretKeyRef entries
+	// are skipped — those resolve via envFromSecrets, not the literal
+	// override path. Union with the base env's overrides so an inherited
+	// pin isn't lost.
+	previewOverrides := append([]string(nil), baseEnvOverrides...)
+	for _, e := range mergedEnvVars {
+		if e.Value == "" || e.ValueFrom != nil { // secretKeyRef — not a literal override
+			continue
+		}
+		if !slices.Contains(previewOverrides, e.Name) {
+			previewOverrides = append(previewOverrides, e.Name)
+		}
+	}
+	return previewOverrides
+}
+
+// startPreviewBuild builds the head commit unless it is already built or
+// building, and returns the build whose image the preview runs.
+func (d *Dispatcher) startPreviewBuild(ctx context.Context, ns string, proj *kube.KusoProject, serviceFQN, short, envName string, parentSvc *kube.KusoService, t previewTarget, pr *PullRequestEvent) (*kube.KusoBuild, error) {
 	// A runtime=worker service with FromService has no build of its own; it
 	// runs the source service's image.
 	buildService := short
@@ -1780,46 +1847,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		buildErr = d.stampExistingBuildImage(ctx, ns, prior.succeeded, envName)
 		seedBuild = prior.succeeded
 	}
-	// User-defined seed command (v0.17.0 Phase 2). Runs as a one-shot
-	// kube Job in a clone of the build image so it has access to the
-	// app's package scripts / vendored deps. Uses the same envFromSecrets
-	// + envVars the runtime pod will, so DATABASE_URL etc. resolve
-	// correctly. Best-effort: a seed-job submission failure logs but
-	// doesn't fail the dispatch — the preview pod still comes up;
-	// reviewer sees "seed failed" on the reviewer page.
-	if buildErr == nil && parentSvc != nil && parentSvc.Spec.Previews != nil && parentSvc.Spec.Previews.Seed != "" {
-		buildImage := previewSeedImage(seedBuild, proj.Name, short, pr.HeadSHA)
-		seedEnvVars := envVarsForSeed(mergedEnvVars)
-		if err := d.runPreviewSeedJob(ctx, proj.Name, envName, t.scope(), buildImage, parentSvc.Spec.Previews.Seed, envFromSecrets, seedEnvVars, parentSvc.Spec.PrivateEgress, parentSvc.Spec.PlatformAPIEgress, parentSvc.Spec.SecurityContext); err != nil {
-			d.Logger.Warn("preview seed job", "env", envName, "err", err)
-		}
-	}
-	// Tell the user once: when the preview is first created, or when an
-	// existing preview still mounted one of these (the first push after
-	// this policy shipped). Every push re-applies it silently otherwise.
-	var notifyConns []string
-	if len(withheldConns) > 0 || len(withheldVars) > 0 {
-		d.Logger.Warn("preview: production addon conns withheld (no per-PR clone)",
-			"project", proj.Name, "service", short, "pr", pr.Number, "conns", withheldConns, "vars", withheldVars)
-		if existing == nil || slices.ContainsFunc(existing.Spec.EnvFromSecrets, func(n string) bool { return unclonedProd[n] }) {
-			notifyConns = append(withheldConns, withheldVars...)
-		}
-	}
-	if len(withheldValues) > 0 {
-		d.Logger.Warn("preview: keys holding production's value withheld",
-			"project", proj.Name, "service", short, "pr", pr.Number, "keys", withheldValues)
-	}
-	if !notifyValues {
-		withheldValues = nil
-	}
-	if len(notifyConns) > 0 || len(withheldValues) > 0 {
-		d.notifyPreviewWithheld(proj.Name, short, t, notifyConns, withheldValues)
-	}
-	if buildErr != nil {
-		return buildErr
-	}
-	d.Logger.Info("preview env ready", "env", envName, "preview", t.String())
-	return nil
+	return seedBuild, buildErr
 }
 
 // notifyBumpMerged reports a merged dependency bump PR, once per project

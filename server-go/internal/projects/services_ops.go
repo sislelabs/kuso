@@ -415,23 +415,9 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	if err := validateVolumes(req.Volumes); err != nil {
 		return nil, err
 	}
-	createVolumes := make([]kube.KusoVolume, 0, len(req.Volumes))
-	for _, v := range req.Volumes {
-		mode, err := normalizeAccessMode(v.AccessMode)
-		if err != nil {
-			return nil, err
-		}
-		bk := v.Backup.Normalized()
-		if err := checkVolumeBackupAllowed(&kube.KusoService{}, v, bk); err != nil {
-			return nil, err
-		}
-		createVolumes = append(createVolumes, kube.KusoVolume{
-			Name: v.Name, MountPath: v.MountPath, SizeGi: v.SizeGi, StorageClass: v.StorageClass, AccessMode: mode,
-			Backup: bk,
-		})
-	}
-	if len(createVolumes) == 0 {
-		createVolumes = nil
+	createVolumes, err := newServiceVolumes(req.Volumes)
+	if err != nil {
+		return nil, err
 	}
 	if err := checkFilesAndVolumes(files, createVolumes); err != nil {
 		return nil, err
@@ -554,37 +540,8 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		repoURL = proj.Spec.DefaultRepo.URL
 	}
 
-	scale := &kube.KusoScaleSpec{Max: 5, TargetCPU: 70}
-	scale.SetMin(1)
-	if req.Scale != nil {
-		if req.Scale.Min > 0 {
-			scale.SetMin(req.Scale.Min)
-		}
-		if req.Scale.Max > 0 {
-			scale.Max = req.Scale.Max
-			if scale.MinValue() > scale.Max {
-				return nil, fmt.Errorf("%w: scale.min (%d) must not exceed scale.max (%d)", ErrInvalid, scale.MinValue(), scale.Max)
-			}
-		} else if scale.MinValue() > scale.Max {
-			scale.Max = scale.MinValue()
-		}
-		if req.Scale.TargetCPU > 0 {
-			scale.TargetCPU = req.Scale.TargetCPU
-		}
-		if err := validateScaleSpeed(req.Scale.ScaleUpStabilizationSeconds, req.Scale.ScaleUpPods, req.Scale.ScaleUpPercent, req.Scale.ScaleDownStabilizationSeconds); err != nil {
-			return nil, err
-		}
-		scale.ScaleUpStabilizationSeconds = req.Scale.ScaleUpStabilizationSeconds
-		scale.ScaleUpPods = req.Scale.ScaleUpPods
-		scale.ScaleUpPercent = req.Scale.ScaleUpPercent
-		scale.ScaleDownStabilizationSeconds = req.Scale.ScaleDownStabilizationSeconds
-	}
-	// The default autoscale ceiling would put a second pod on a
-	// single-writer volume; with one, the default is a single replica.
-	if SingleWriterVolume(createVolumes) != "" && (req.Scale == nil || req.Scale.Max == 0) {
-		scale.Max = scale.MinValue()
-	}
-	if err := ValidateVolumeScale(createVolumes, scale); err != nil {
+	scale, err := newServiceScale(req, createVolumes)
+	if err != nil {
 		return nil, err
 	}
 	sleep := &kube.KusoServiceSleep{Enabled: false, AfterMinutes: 30}
@@ -639,23 +596,8 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 
 	var imgSpec *kube.KusoImage
 	if req.Runtime == "image" || imageWorker {
-		if req.Image == nil || strings.TrimSpace(req.Image.Repository) == "" {
-			return nil, fmt.Errorf("%w: runtime=image requires image.repository", ErrInvalid)
-		}
-		tag := strings.TrimSpace(req.Image.Tag)
-		if tag == "" {
-			tag = "latest"
-		}
-		imgSpec = &kube.KusoImage{
-			Repository: strings.TrimSpace(req.Image.Repository),
-			Tag:        tag,
-		}
-		if req.Image.PullSecret != nil && strings.TrimSpace(*req.Image.PullSecret) != "" {
-			name, err := s.resolvePullSecret(ctx, project, *req.Image.PullSecret)
-			if err != nil {
-				return nil, err
-			}
-			imgSpec.PullSecret = name
+		if imgSpec, err = s.newServiceImage(ctx, project, req); err != nil {
+			return nil, err
 		}
 	}
 	// Release hook (migrations etc.) at create time. Mirror the patch-path
@@ -670,41 +612,9 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		releaseSpec = &kube.KusoReleaseSpec{Command: req.Release.Command, TimeoutSeconds: timeout, Rehearse: req.Release.Rehearse != nil && *req.Release.Rehearse}
 	}
 	snapshotBeforeDeploy := req.SnapshotBeforeDeploy != nil && *req.SnapshotBeforeDeploy
-	// Without requests the scheduler packs pods blind and an idle app can
-	// grow unbounded, so a service created without resources gets the
-	// instance default pod size. A lookup failure must not block the
-	// create; the service just starts unsized, as before.
-	var resources map[string]any
-	sized := false
-	if req.Resources == nil && req.Size != "" && s.PodSizeResources != nil {
-		res, ok, err := s.PodSizeResources(ctx, req.Size)
-		switch {
-		case err != nil:
-			slog.WarnContext(ctx, "add service: pod size lookup failed; using default",
-				"project", project, "service", req.Name, "size", req.Size, "err", err)
-		case !ok:
-			slog.WarnContext(ctx, "add service: unknown pod size; using default",
-				"project", project, "service", req.Name, "size", req.Size)
-		default:
-			resources, sized = res, true
-		}
-	}
-	switch {
-	case sized:
-	case req.Resources != nil:
-		if err := validateResources(*req.Resources); err != nil {
-			return nil, err
-		}
-		if len(*req.Resources) > 0 {
-			resources = *req.Resources
-		}
-	case s.DefaultPodResources != nil:
-		if def, err := s.DefaultPodResources(ctx); err == nil {
-			resources = def
-		} else {
-			slog.WarnContext(ctx, "add service: default pod size lookup failed; creating without resources",
-				"project", project, "service", req.Name, "err", err)
-		}
+	resources, err := s.newServiceResources(ctx, project, req)
+	if err != nil {
+		return nil, err
 	}
 	if err := validateScaleCeiling(scale, resources); err != nil {
 		return nil, err
@@ -838,53 +748,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	if port == 0 {
 		port = 8080
 	}
-	// Pre-populate envFromSecrets with whatever addon conn-secrets the
-	// project already has. Without this, a service added AFTER an addon
-	// boots without the addon's env vars (DATABASE_URL etc.) and the
-	// app crashloops with "DATABASE_URL not set". The addons package
-	// also fans out attach to envs on its own when an addon is added,
-	// but that path runs on the OPPOSITE order (addon before service).
-	envFromSecrets := s.seedConnSecrets(ctx, project, created.Spec.SubscribedAddons)
-	// Always include the project's shared secret. The Secret may not
-	// exist yet — the env helm chart marks the entry optional:true so
-	// the pod boots cleanly even when no shared secret has been set.
-	envFromSecrets = append(envFromSecrets, kube.SharedSecretNames(project)...)
-	// And the managed <project>-<service>-secrets Secret, where the
-	// unified env write stores plain values. Also optional:true-safe to
-	// mount before it exists; without this seed, literals written before
-	// any attach-triggering write never reached the pod (koreni bug).
-	envFromSecrets = append(envFromSecrets, kube.ServiceSecretName(project, req.Name))
-	// Apply subscription filters at create time (B2.1+B3.1 from the
-	// v0.17.0 audit). Pre-v0.17.1 the production env was created with
-	// every addon-conn + both shared secrets blanket-mounted, and the
-	// subscription guarantee only kicked in on the next save. New
-	// services were silently over-subscribed until then.
-	if created.Spec.SubscribedAddons != nil {
-		projectAddons := s.listProjectAddonConnSecrets(ctx, project)
-		envFromSecrets = filterEnvFromForSubscription(envFromSecrets, created.Spec.SubscribedAddons, projectAddons, project)
-	}
-	prodEnvVars := created.Spec.EnvVars
-	if created.Spec.SharedEnvKeys != nil {
-		merged, prunedFrom, err := s.resolveSharedEnvKeysForEnv(
-			ctx, ns, project,
-			created.Spec.SharedEnvKeys,
-			created.Spec.EnvVars,
-			nil,
-			envFromSecrets,
-			nil, // brand-new env: no deliberate per-env overrides yet
-		)
-		if err == nil {
-			prodEnvVars = merged
-			envFromSecrets = prunedFrom
-		} else {
-			// Fail closed: a blanket shared mount would hand the pod every
-			// shared key, the instance-addon admin DSN included. The next
-			// env-var save re-resolves the per-key refs.
-			slog.WarnContext(ctx, "add service: resolve sharedEnvKeys failed; shared vars not mounted",
-				"project", project, "service", req.Name, "err", err)
-			envFromSecrets = pruneSharedSecretsFromEnvFrom(project, envFromSecrets)
-		}
-	}
+	envFromSecrets, prodEnvVars := s.newServiceMounts(ctx, ns, project, req.Name, created)
 	// Workers have no HTTP surface — the env chart drops the
 	// Service+Ingress for runtime=worker. Stamping a Host anyway
 	// produces a dangling KusoEnvironment.spec.host that some chart
@@ -1045,6 +909,181 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		}
 	}
 	return created, nil
+}
+
+func newServiceVolumes(volumes []VolumePatch) ([]kube.KusoVolume, error) {
+	createVolumes := make([]kube.KusoVolume, 0, len(volumes))
+	for _, v := range volumes {
+		mode, err := normalizeAccessMode(v.AccessMode)
+		if err != nil {
+			return nil, err
+		}
+		bk := v.Backup.Normalized()
+		if err := checkVolumeBackupAllowed(&kube.KusoService{}, v, bk); err != nil {
+			return nil, err
+		}
+		createVolumes = append(createVolumes, kube.KusoVolume{
+			Name: v.Name, MountPath: v.MountPath, SizeGi: v.SizeGi, StorageClass: v.StorageClass, AccessMode: mode,
+			Backup: bk,
+		})
+	}
+	if len(createVolumes) == 0 {
+		createVolumes = nil
+	}
+	return createVolumes, nil
+}
+
+func newServiceScale(req CreateServiceRequest, createVolumes []kube.KusoVolume) (*kube.KusoScaleSpec, error) {
+	scale := &kube.KusoScaleSpec{Max: 5, TargetCPU: 70}
+	scale.SetMin(1)
+	if req.Scale != nil {
+		if req.Scale.Min > 0 {
+			scale.SetMin(req.Scale.Min)
+		}
+		if req.Scale.Max > 0 {
+			scale.Max = req.Scale.Max
+			if scale.MinValue() > scale.Max {
+				return nil, fmt.Errorf("%w: scale.min (%d) must not exceed scale.max (%d)", ErrInvalid, scale.MinValue(), scale.Max)
+			}
+		} else if scale.MinValue() > scale.Max {
+			scale.Max = scale.MinValue()
+		}
+		if req.Scale.TargetCPU > 0 {
+			scale.TargetCPU = req.Scale.TargetCPU
+		}
+		if err := validateScaleSpeed(req.Scale.ScaleUpStabilizationSeconds, req.Scale.ScaleUpPods, req.Scale.ScaleUpPercent, req.Scale.ScaleDownStabilizationSeconds); err != nil {
+			return nil, err
+		}
+		scale.ScaleUpStabilizationSeconds = req.Scale.ScaleUpStabilizationSeconds
+		scale.ScaleUpPods = req.Scale.ScaleUpPods
+		scale.ScaleUpPercent = req.Scale.ScaleUpPercent
+		scale.ScaleDownStabilizationSeconds = req.Scale.ScaleDownStabilizationSeconds
+	}
+	// The default autoscale ceiling would put a second pod on a
+	// single-writer volume; with one, the default is a single replica.
+	if SingleWriterVolume(createVolumes) != "" && (req.Scale == nil || req.Scale.Max == 0) {
+		scale.Max = scale.MinValue()
+	}
+	if err := ValidateVolumeScale(createVolumes, scale); err != nil {
+		return nil, err
+	}
+	return scale, nil
+}
+
+func (s *Service) newServiceImage(ctx context.Context, project string, req CreateServiceRequest) (*kube.KusoImage, error) {
+	if req.Image == nil || strings.TrimSpace(req.Image.Repository) == "" {
+		return nil, fmt.Errorf("%w: runtime=image requires image.repository", ErrInvalid)
+	}
+	tag := strings.TrimSpace(req.Image.Tag)
+	if tag == "" {
+		tag = "latest"
+	}
+	imgSpec := &kube.KusoImage{
+		Repository: strings.TrimSpace(req.Image.Repository),
+		Tag:        tag,
+	}
+	if req.Image.PullSecret != nil && strings.TrimSpace(*req.Image.PullSecret) != "" {
+		name, err := s.resolvePullSecret(ctx, project, *req.Image.PullSecret)
+		if err != nil {
+			return nil, err
+		}
+		imgSpec.PullSecret = name
+	}
+	return imgSpec, nil
+}
+
+// newServiceResources returns the resources to create req with.
+// Without requests the scheduler packs pods blind and an idle app can
+// grow unbounded, so a service created without resources gets the
+// instance default pod size. A lookup failure must not block the
+// create; the service just starts unsized, as before.
+func (s *Service) newServiceResources(ctx context.Context, project string, req CreateServiceRequest) (map[string]any, error) {
+	var resources map[string]any
+	sized := false
+	if req.Resources == nil && req.Size != "" && s.PodSizeResources != nil {
+		res, ok, err := s.PodSizeResources(ctx, req.Size)
+		switch {
+		case err != nil:
+			slog.WarnContext(ctx, "add service: pod size lookup failed; using default",
+				"project", project, "service", req.Name, "size", req.Size, "err", err)
+		case !ok:
+			slog.WarnContext(ctx, "add service: unknown pod size; using default",
+				"project", project, "service", req.Name, "size", req.Size)
+		default:
+			resources, sized = res, true
+		}
+	}
+	switch {
+	case sized:
+	case req.Resources != nil:
+		if err := validateResources(*req.Resources); err != nil {
+			return nil, err
+		}
+		if len(*req.Resources) > 0 {
+			resources = *req.Resources
+		}
+	case s.DefaultPodResources != nil:
+		if def, err := s.DefaultPodResources(ctx); err == nil {
+			resources = def
+		} else {
+			slog.WarnContext(ctx, "add service: default pod size lookup failed; creating without resources",
+				"project", project, "service", req.Name, "err", err)
+		}
+	}
+	return resources, nil
+}
+
+// newServiceMounts returns the Secrets and variables the first production env
+// of created starts with.
+func (s *Service) newServiceMounts(ctx context.Context, ns, project, service string, created *kube.KusoService) ([]string, []kube.KusoEnvVar) {
+	// Pre-populate envFromSecrets with whatever addon conn-secrets the
+	// project already has. Without this, a service added AFTER an addon
+	// boots without the addon's env vars (DATABASE_URL etc.) and the
+	// app crashloops with "DATABASE_URL not set". The addons package
+	// also fans out attach to envs on its own when an addon is added,
+	// but that path runs on the OPPOSITE order (addon before service).
+	envFromSecrets := s.seedConnSecrets(ctx, project, created.Spec.SubscribedAddons)
+	// Always include the project's shared secret. The Secret may not
+	// exist yet — the env helm chart marks the entry optional:true so
+	// the pod boots cleanly even when no shared secret has been set.
+	envFromSecrets = append(envFromSecrets, kube.SharedSecretNames(project)...)
+	// And the managed <project>-<service>-secrets Secret, where the
+	// unified env write stores plain values. Also optional:true-safe to
+	// mount before it exists; without this seed, literals written before
+	// any attach-triggering write never reached the pod (koreni bug).
+	envFromSecrets = append(envFromSecrets, kube.ServiceSecretName(project, service))
+	// Apply subscription filters at create time (B2.1+B3.1 from the
+	// v0.17.0 audit). Pre-v0.17.1 the production env was created with
+	// every addon-conn + both shared secrets blanket-mounted, and the
+	// subscription guarantee only kicked in on the next save. New
+	// services were silently over-subscribed until then.
+	if created.Spec.SubscribedAddons != nil {
+		projectAddons := s.listProjectAddonConnSecrets(ctx, project)
+		envFromSecrets = filterEnvFromForSubscription(envFromSecrets, created.Spec.SubscribedAddons, projectAddons, project)
+	}
+	prodEnvVars := created.Spec.EnvVars
+	if created.Spec.SharedEnvKeys != nil {
+		merged, prunedFrom, err := s.resolveSharedEnvKeysForEnv(
+			ctx, ns, project,
+			created.Spec.SharedEnvKeys,
+			created.Spec.EnvVars,
+			nil,
+			envFromSecrets,
+			nil, // brand-new env: no deliberate per-env overrides yet
+		)
+		if err == nil {
+			prodEnvVars = merged
+			envFromSecrets = prunedFrom
+		} else {
+			// Fail closed: a blanket shared mount would hand the pod every
+			// shared key, the instance-addon admin DSN included. The next
+			// env-var save re-resolves the per-key refs.
+			slog.WarnContext(ctx, "add service: resolve sharedEnvKeys failed; shared vars not mounted",
+				"project", project, "service", service, "err", err)
+			envFromSecrets = pruneSharedSecretsFromEnvFrom(project, envFromSecrets)
+		}
+	}
+	return envFromSecrets, prodEnvVars
 }
 
 // envNameRE matches a kube-friendly env short name. Same rules
@@ -3150,32 +3189,8 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		sleepScaleWasOK := validateSleepScale(svc.Spec.Sleep, svc.Spec.Scale) == nil
 		scaleChanged := false
 		if req.Scale != nil {
-			if svc.Spec.Scale == nil {
-				svc.Spec.Scale = &kube.KusoScaleSpec{}
-			}
-			if req.Scale.Min != nil {
-				svc.Spec.Scale.SetMin(*req.Scale.Min)
-			}
-			if req.Scale.Max != nil {
-				svc.Spec.Scale.Max = *req.Scale.Max
-			}
-			if sc := svc.Spec.Scale; (req.Scale.Min != nil || req.Scale.Max != nil) && sc.Max > 0 && sc.MinValue() > sc.Max {
-				return fmt.Errorf("%w: scale.min (%d) must not exceed scale.max (%d); change both together", ErrInvalid, sc.MinValue(), sc.Max)
-			}
-			if req.Scale.TargetCPU != nil {
-				svc.Spec.Scale.TargetCPU = *req.Scale.TargetCPU
-			}
-			if v := req.Scale.ScaleUpStabilizationSeconds; v != nil {
-				svc.Spec.Scale.ScaleUpStabilizationSeconds = windowOverride(*v)
-			}
-			if v := req.Scale.ScaleDownStabilizationSeconds; v != nil {
-				svc.Spec.Scale.ScaleDownStabilizationSeconds = windowOverride(*v)
-			}
-			if req.Scale.ScaleUpPods != nil {
-				svc.Spec.Scale.ScaleUpPods = *req.Scale.ScaleUpPods
-			}
-			if req.Scale.ScaleUpPercent != nil {
-				svc.Spec.Scale.ScaleUpPercent = *req.Scale.ScaleUpPercent
+			if err := patchScale(svc, req); err != nil {
+				return err
 			}
 			scaleChanged = true
 		}
@@ -3234,55 +3249,8 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 			if svc.Spec.Repo != nil && svc.Spec.Repo.DefaultBranch != "" {
 				oldEffBranch = svc.Spec.Repo.DefaultBranch
 			}
-			// Replace (not merge) — the user's intent when editing the
-			// repo URL is "this is the new source," not "merge with the
-			// old path." Empty URL clears the repo.
-			if req.Repo.URL == "" {
-				svc.Spec.Repo = nil
-			} else {
-				if err := validateRepoPath(req.Repo.Path); err != nil {
-					return err
-				}
-				// Round-trip credential preservation: API reads redact
-				// deploy-token userinfo from repo URLs, so a patch that
-				// echoes the redacted URL back (same repo, no creds)
-				// keeps the stored credentials instead of clobbering
-				// them. A genuinely different URL replaces them.
-				effURL := req.Repo.URL
-				if svc.Spec.Repo != nil {
-					stored := svc.Spec.Repo.URL
-					if !kube.RepoURLHasCredentials(effURL) &&
-						kube.RepoURLEchoesRedacted(stored, effURL) {
-						// Redacted echo (current OR legacy redaction
-						// form) — keep the stored URL, userinfo intact.
-						effURL = stored
-					}
-				}
-				ref := &kube.KusoRepoRef{
-					URL:           effURL,
-					DefaultBranch: req.Repo.Branch,
-					Path:          req.Repo.Path,
-					Provider:      req.Repo.Provider,
-				}
-				// Preserve an existing TokenSecret across a repo edit that
-				// doesn't supply a new token (e.g. changing the branch) — but
-				// only on the same host: git offers the credential to whoever
-				// answers 401, so a token must not follow the repo elsewhere.
-				if svc.Spec.Repo != nil && sameRepoHost(svc.Spec.Repo.URL, effURL) {
-					ref.TokenSecret = svc.Spec.Repo.TokenSecret
-				}
-				// A newly-supplied token was stored before the retry loop;
-				// point the ref at that Secret.
-				if newRepoTokenSecret != "" {
-					ref.TokenSecret = newRepoTokenSecret
-				}
-				svc.Spec.Repo = ref
-			}
-			// installationId is recorded so the build path can mint a
-			// fresh installation token without re-asking the user. Per-
-			// service installation, separate from the project's default.
-			if req.Repo.InstallationID > 0 {
-				svc.Spec.Github = &kube.KusoServiceGithubSpec{InstallationID: req.Repo.InstallationID}
+			if err := patchRepo(svc, req, newRepoTokenSecret); err != nil {
+				return err
 			}
 			newEffBranch = projDefaultBranch
 			if svc.Spec.Repo != nil && svc.Spec.Repo.DefaultBranch != "" {
@@ -3290,48 +3258,9 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 			}
 		}
 		if req.Volumes != nil {
-			prevVol := make(map[string]kube.KusoVolume, len(svc.Spec.Volumes))
-			for _, v := range svc.Spec.Volumes {
-				prevVol[v.Name] = v
+			if err := patchVolumes(svc, *req.Volumes); err != nil {
+				return err
 			}
-			next := make([]kube.KusoVolume, 0, len(*req.Volumes))
-			for _, v := range *req.Volumes {
-				if v.Name == "" || v.MountPath == "" {
-					return fmt.Errorf("%w: volume name + mountPath required", ErrInvalid)
-				}
-				// storageClass/accessMode are immutable on a bound PVC. A
-				// client that echoes the list back without them must not
-				// reset an existing volume to the defaults: that wedges
-				// the helm upgrade.
-				if old, ok := prevVol[v.Name]; ok {
-					if v.StorageClass == "" {
-						v.StorageClass = old.StorageClass
-					}
-					if v.AccessMode == "" {
-						v.AccessMode = old.AccessMode
-					}
-				}
-				bk := v.Backup.Normalized()
-				if bk == nil {
-					bk = prevVol[v.Name].Backup
-				}
-				if err := checkVolumeBackupAllowed(svc, v, bk); err != nil {
-					return err
-				}
-				mode, err := normalizeAccessMode(v.AccessMode)
-				if err != nil {
-					return err
-				}
-				next = append(next, kube.KusoVolume{
-					Name:         v.Name,
-					MountPath:    v.MountPath,
-					SizeGi:       v.SizeGi,
-					StorageClass: v.StorageClass,
-					AccessMode:   mode,
-					Backup:       bk,
-				})
-			}
-			svc.Spec.Volumes = next
 			volumesChanged = true
 		}
 		if (req.Volumes != nil || req.Scale != nil) && volumeScaleWasOK {
@@ -3461,39 +3390,10 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 			svc.Spec.Buildpacks = toBuildpacksSpec(req.Buildpacks)
 		}
 		if req.Image != nil {
-			if err := validateServiceImageSpec(req.Image); err != nil {
+			if err := patchImage(svc, project, req, pullSecretRef); err != nil {
 				return err
 			}
-			// A service saved before this check keeps its repository; only
-			// pointing it somewhere new is refused.
-			if (svc.Spec.Image == nil || svc.Spec.Image.Repository != strings.TrimSpace(req.Image.Repository)) &&
-				registryauth.ForeignRepo(project, req.Image.Repository) {
-				return fmt.Errorf("%w: %s", ErrInvalid, registryauth.ForeignRepoReason("image.repository", project))
-			}
 			imageChanged = true
-			if strings.TrimSpace(req.Image.Repository) == "" {
-				if pullSecretRef != "" {
-					return fmt.Errorf("%w: image.pullSecret requires image.repository", ErrInvalid)
-				}
-				svc.Spec.Image = nil
-			} else {
-				tag := strings.TrimSpace(req.Image.Tag)
-				if tag == "" {
-					tag = "latest"
-				}
-				pullSecret := ""
-				if svc.Spec.Image != nil {
-					pullSecret = svc.Spec.Image.PullSecret
-				}
-				if req.Image.PullSecret != nil {
-					pullSecret = pullSecretRef
-				}
-				svc.Spec.Image = &kube.KusoImage{
-					Repository: strings.TrimSpace(req.Image.Repository),
-					Tag:        tag,
-					PullSecret: pullSecret,
-				}
-			}
 		}
 		if req.Dockerfile != nil {
 			if err := validateDockerfile(*req.Dockerfile); err != nil {
@@ -3511,34 +3411,8 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		}
 		releaseChanged := false
 		if req.Release != nil {
-			if req.Release.Clear {
-				svc.Spec.Release = nil
-			} else if len(req.Release.Command) == 0 && req.Release.Rehearse != nil {
-				// Only the rehearsal switch: the hook itself stays.
-				if svc.Spec.Release == nil || len(svc.Spec.Release.Command) == 0 {
-					return fmt.Errorf("%w: rehearse needs a release hook; set its command first", ErrInvalid)
-				}
-				rel := *svc.Spec.Release
-				rel.Rehearse = *req.Release.Rehearse
-				svc.Spec.Release = &rel
-			} else if len(req.Release.Command) == 0 {
-				// Empty command treated as "clear" — there's no
-				// such thing as a release hook with no argv.
-				svc.Spec.Release = nil
-			} else {
-				timeout := req.Release.TimeoutSeconds
-				if timeout <= 0 {
-					timeout = 900
-				}
-				rehearse := svc.Spec.Release != nil && svc.Spec.Release.Rehearse
-				if req.Release.Rehearse != nil {
-					rehearse = *req.Release.Rehearse
-				}
-				svc.Spec.Release = &kube.KusoReleaseSpec{
-					Command:        req.Release.Command,
-					TimeoutSeconds: timeout,
-					Rehearse:       rehearse,
-				}
+			if err := patchRelease(svc, req); err != nil {
+				return err
 			}
 			releaseChanged = true
 		}
@@ -3673,67 +3547,274 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 	if changed.Domains {
 		domainErr = s.mirrorDomainDiffToProduction(ctx, project, service, oldDomains, updated.Spec.Domains)
 	}
-	// Record a revision row so the History tab can render it. Best-
-	// effort: a DB miss here doesn't fail the user-facing save (the
-	// kube write already succeeded). We store the original PATCH body
-	// shape so revert can replay it via the same code path. Recorded
-	// even when propagation above failed — the spec change is real.
+	// Recorded even when propagation above failed — the spec change is real.
 	if now, _ := json.Marshal(updated.Spec); s.RecordRevision != nil && !bytes.Equal(now, replayed) {
-		// Wrap the request as {"patch": <req>} so RevertService can
-		// peel it back the same way regardless of which mutator
-		// produced the snapshot.
-		//
-		// The GitLab clone token must NOT ride along: PatchRepoRequest
-		// documents it as "stored in a per-service Secret; never
-		// persisted" — recording the raw req put the working
-		// credential in the Revision row, readable by any project
-		// viewer via the History endpoints. Replay doesn't need it
-		// either: an empty Token leaves the stored Secret untouched.
-		if req.Repo != nil && req.Repo.Token != "" {
-			repoNoToken := *req.Repo
-			repoNoToken.Token = ""
-			req.Repo = &repoNoToken
-		}
-		// Same reasoning for buildArgs. They're the conventional home
-		// for build-time credentials (NPM_TOKEN, private registry auth,
-		// SENTRY_AUTH_TOKEN), and the Revision row is readable by any
-		// project VIEWER via the History endpoints — a role that must
-		// not see secret values. Keys are preserved so a revert still
-		// shows which args existed; only the values are masked.
-		//
-		// Replay note: unlike Repo.Token (where empty means "leave the
-		// stored Secret alone"), reverting to a snapshot with masked
-		// buildArgs would write the sentinel as a real value. The
-		// History UI surfaces these as masked and the revert path
-		// treats them as non-restorable — a redacted revision is for
-		// auditing what changed, not for round-tripping a credential.
-		if req.BuildArgs != nil && len(*req.BuildArgs) > 0 {
-			masked := make(map[string]string, len(*req.BuildArgs))
-			for k := range *req.BuildArgs {
-				masked[k] = revisionMaskSentinel
-			}
-			req.BuildArgs = &masked
-		}
-		if req.Files != nil {
-			files := slices.Clone(*req.Files)
-			MaskFiles(files)
-			req.Files = &files
-		}
-		rec := map[string]any{"patch": req}
-		if undoable {
-			rec["before"] = before
-		}
-		if id := revertOf(ctx); id != "" {
-			rec["revertOf"] = id
-		}
-		if snap, err := json.Marshal(rec); err == nil {
-			s.RecordRevision(ctx, project, "service", service, "patch", snap)
-		}
+		s.recordPatch(ctx, project, service, req, before, undoable)
 	}
 	if domainErr != nil {
 		return updated, errors.Join(fmt.Errorf("mirror domains to production env: %w", domainErr), propagateErr)
 	}
 	return updated, propagateErr
+}
+
+func patchScale(svc *kube.KusoService, req PatchServiceRequest) error {
+	if svc.Spec.Scale == nil {
+		svc.Spec.Scale = &kube.KusoScaleSpec{}
+	}
+	if req.Scale.Min != nil {
+		svc.Spec.Scale.SetMin(*req.Scale.Min)
+	}
+	if req.Scale.Max != nil {
+		svc.Spec.Scale.Max = *req.Scale.Max
+	}
+	if sc := svc.Spec.Scale; (req.Scale.Min != nil || req.Scale.Max != nil) && sc.Max > 0 && sc.MinValue() > sc.Max {
+		return fmt.Errorf("%w: scale.min (%d) must not exceed scale.max (%d); change both together", ErrInvalid, sc.MinValue(), sc.Max)
+	}
+	if req.Scale.TargetCPU != nil {
+		svc.Spec.Scale.TargetCPU = *req.Scale.TargetCPU
+	}
+	if v := req.Scale.ScaleUpStabilizationSeconds; v != nil {
+		svc.Spec.Scale.ScaleUpStabilizationSeconds = windowOverride(*v)
+	}
+	if v := req.Scale.ScaleDownStabilizationSeconds; v != nil {
+		svc.Spec.Scale.ScaleDownStabilizationSeconds = windowOverride(*v)
+	}
+	if req.Scale.ScaleUpPods != nil {
+		svc.Spec.Scale.ScaleUpPods = *req.Scale.ScaleUpPods
+	}
+	if req.Scale.ScaleUpPercent != nil {
+		svc.Spec.Scale.ScaleUpPercent = *req.Scale.ScaleUpPercent
+	}
+	return nil
+}
+
+// patchRepo points svc at req.Repo. newRepoTokenSecret is the Secret a token
+// supplied with it was stored in, "" for none.
+func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecret string) error {
+	// Replace (not merge) — the user's intent when editing the
+	// repo URL is "this is the new source," not "merge with the
+	// old path." Empty URL clears the repo.
+	if req.Repo.URL == "" {
+		svc.Spec.Repo = nil
+	} else {
+		if err := validateRepoPath(req.Repo.Path); err != nil {
+			return err
+		}
+		// Round-trip credential preservation: API reads redact
+		// deploy-token userinfo from repo URLs, so a patch that
+		// echoes the redacted URL back (same repo, no creds)
+		// keeps the stored credentials instead of clobbering
+		// them. A genuinely different URL replaces them.
+		effURL := req.Repo.URL
+		if svc.Spec.Repo != nil {
+			stored := svc.Spec.Repo.URL
+			if !kube.RepoURLHasCredentials(effURL) &&
+				kube.RepoURLEchoesRedacted(stored, effURL) {
+				// Redacted echo (current OR legacy redaction
+				// form) — keep the stored URL, userinfo intact.
+				effURL = stored
+			}
+		}
+		ref := &kube.KusoRepoRef{
+			URL:           effURL,
+			DefaultBranch: req.Repo.Branch,
+			Path:          req.Repo.Path,
+			Provider:      req.Repo.Provider,
+		}
+		// Preserve an existing TokenSecret across a repo edit that
+		// doesn't supply a new token (e.g. changing the branch) — but
+		// only on the same host: git offers the credential to whoever
+		// answers 401, so a token must not follow the repo elsewhere.
+		if svc.Spec.Repo != nil && sameRepoHost(svc.Spec.Repo.URL, effURL) {
+			ref.TokenSecret = svc.Spec.Repo.TokenSecret
+		}
+		// A newly-supplied token was stored before the retry loop;
+		// point the ref at that Secret.
+		if newRepoTokenSecret != "" {
+			ref.TokenSecret = newRepoTokenSecret
+		}
+		svc.Spec.Repo = ref
+	}
+	// installationId is recorded so the build path can mint a
+	// fresh installation token without re-asking the user. Per-
+	// service installation, separate from the project's default.
+	if req.Repo.InstallationID > 0 {
+		svc.Spec.Github = &kube.KusoServiceGithubSpec{InstallationID: req.Repo.InstallationID}
+	}
+	return nil
+}
+
+func patchVolumes(svc *kube.KusoService, volumes []VolumePatch) error {
+	prevVol := make(map[string]kube.KusoVolume, len(svc.Spec.Volumes))
+	for _, v := range svc.Spec.Volumes {
+		prevVol[v.Name] = v
+	}
+	next := make([]kube.KusoVolume, 0, len(volumes))
+	for _, v := range volumes {
+		if v.Name == "" || v.MountPath == "" {
+			return fmt.Errorf("%w: volume name + mountPath required", ErrInvalid)
+		}
+		// storageClass/accessMode are immutable on a bound PVC. A
+		// client that echoes the list back without them must not
+		// reset an existing volume to the defaults: that wedges
+		// the helm upgrade.
+		if old, ok := prevVol[v.Name]; ok {
+			if v.StorageClass == "" {
+				v.StorageClass = old.StorageClass
+			}
+			if v.AccessMode == "" {
+				v.AccessMode = old.AccessMode
+			}
+		}
+		bk := v.Backup.Normalized()
+		if bk == nil {
+			bk = prevVol[v.Name].Backup
+		}
+		if err := checkVolumeBackupAllowed(svc, v, bk); err != nil {
+			return err
+		}
+		mode, err := normalizeAccessMode(v.AccessMode)
+		if err != nil {
+			return err
+		}
+		next = append(next, kube.KusoVolume{
+			Name:         v.Name,
+			MountPath:    v.MountPath,
+			SizeGi:       v.SizeGi,
+			StorageClass: v.StorageClass,
+			AccessMode:   mode,
+			Backup:       bk,
+		})
+	}
+	svc.Spec.Volumes = next
+	return nil
+}
+
+// patchImage applies req.Image. pullSecretRef is its resolved pull secret.
+func patchImage(svc *kube.KusoService, project string, req PatchServiceRequest, pullSecretRef string) error {
+	if err := validateServiceImageSpec(req.Image); err != nil {
+		return err
+	}
+	// A service saved before this check keeps its repository; only
+	// pointing it somewhere new is refused.
+	if (svc.Spec.Image == nil || svc.Spec.Image.Repository != strings.TrimSpace(req.Image.Repository)) &&
+		registryauth.ForeignRepo(project, req.Image.Repository) {
+		return fmt.Errorf("%w: %s", ErrInvalid, registryauth.ForeignRepoReason("image.repository", project))
+	}
+	if strings.TrimSpace(req.Image.Repository) == "" {
+		if pullSecretRef != "" {
+			return fmt.Errorf("%w: image.pullSecret requires image.repository", ErrInvalid)
+		}
+		svc.Spec.Image = nil
+	} else {
+		tag := strings.TrimSpace(req.Image.Tag)
+		if tag == "" {
+			tag = "latest"
+		}
+		pullSecret := ""
+		if svc.Spec.Image != nil {
+			pullSecret = svc.Spec.Image.PullSecret
+		}
+		if req.Image.PullSecret != nil {
+			pullSecret = pullSecretRef
+		}
+		svc.Spec.Image = &kube.KusoImage{
+			Repository: strings.TrimSpace(req.Image.Repository),
+			Tag:        tag,
+			PullSecret: pullSecret,
+		}
+	}
+	return nil
+}
+
+func patchRelease(svc *kube.KusoService, req PatchServiceRequest) error {
+	if req.Release.Clear {
+		svc.Spec.Release = nil
+	} else if len(req.Release.Command) == 0 && req.Release.Rehearse != nil {
+		// Only the rehearsal switch: the hook itself stays.
+		if svc.Spec.Release == nil || len(svc.Spec.Release.Command) == 0 {
+			return fmt.Errorf("%w: rehearse needs a release hook; set its command first", ErrInvalid)
+		}
+		rel := *svc.Spec.Release
+		rel.Rehearse = *req.Release.Rehearse
+		svc.Spec.Release = &rel
+	} else if len(req.Release.Command) == 0 {
+		// Empty command treated as "clear" — there's no
+		// such thing as a release hook with no argv.
+		svc.Spec.Release = nil
+	} else {
+		timeout := req.Release.TimeoutSeconds
+		if timeout <= 0 {
+			timeout = 900
+		}
+		rehearse := svc.Spec.Release != nil && svc.Spec.Release.Rehearse
+		if req.Release.Rehearse != nil {
+			rehearse = *req.Release.Rehearse
+		}
+		svc.Spec.Release = &kube.KusoReleaseSpec{
+			Command:        req.Release.Command,
+			TimeoutSeconds: timeout,
+			Rehearse:       rehearse,
+		}
+	}
+	return nil
+}
+
+// recordPatch records a revision row so the History tab can render it. Best-
+// effort: a DB miss here doesn't fail the user-facing save (the
+// kube write already succeeded). We store the original PATCH body
+// shape so revert can replay it via the same code path.
+func (s *Service) recordPatch(ctx context.Context, project, service string, req, before PatchServiceRequest, undoable bool) {
+	// Wrap the request as {"patch": <req>} so RevertService can
+	// peel it back the same way regardless of which mutator
+	// produced the snapshot.
+	//
+	// The GitLab clone token must NOT ride along: PatchRepoRequest
+	// documents it as "stored in a per-service Secret; never
+	// persisted" — recording the raw req put the working
+	// credential in the Revision row, readable by any project
+	// viewer via the History endpoints. Replay doesn't need it
+	// either: an empty Token leaves the stored Secret untouched.
+	if req.Repo != nil && req.Repo.Token != "" {
+		repoNoToken := *req.Repo
+		repoNoToken.Token = ""
+		req.Repo = &repoNoToken
+	}
+	// Same reasoning for buildArgs. They're the conventional home
+	// for build-time credentials (NPM_TOKEN, private registry auth,
+	// SENTRY_AUTH_TOKEN), and the Revision row is readable by any
+	// project VIEWER via the History endpoints — a role that must
+	// not see secret values. Keys are preserved so a revert still
+	// shows which args existed; only the values are masked.
+	//
+	// Replay note: unlike Repo.Token (where empty means "leave the
+	// stored Secret alone"), reverting to a snapshot with masked
+	// buildArgs would write the sentinel as a real value. The
+	// History UI surfaces these as masked and the revert path
+	// treats them as non-restorable — a redacted revision is for
+	// auditing what changed, not for round-tripping a credential.
+	if req.BuildArgs != nil && len(*req.BuildArgs) > 0 {
+		masked := make(map[string]string, len(*req.BuildArgs))
+		for k := range *req.BuildArgs {
+			masked[k] = revisionMaskSentinel
+		}
+		req.BuildArgs = &masked
+	}
+	if req.Files != nil {
+		files := slices.Clone(*req.Files)
+		MaskFiles(files)
+		req.Files = &files
+	}
+	rec := map[string]any{"patch": req}
+	if undoable {
+		rec["before"] = before
+	}
+	if id := revertOf(ctx); id != "" {
+		rec["revertOf"] = id
+	}
+	if snap, err := json.Marshal(rec); err == nil {
+		s.RecordRevision(ctx, project, "service", service, "patch", snap)
+	}
 }
 
 // mirrorDomainDiffToProduction applies the service-level domain diff to
