@@ -47,6 +47,37 @@ func TestUpgradeScript_RowCountIgnoresNames(t *testing.T) {
 	}
 }
 
+// The comparison runs as the admin, so ANALYZE lifting the search_path pin
+// must not lift it for what follows, in any shell sh may be.
+func TestUpgradeScript_AnalyzeKeepsTheSearchPathPin(t *testing.T) {
+	script := UpgradeScript()
+	i, j := strings.Index(script, "\ndst() {"), strings.Index(script, "# An index expression")
+	if i < 0 || j < 0 {
+		t.Fatal("dst or ANALYZE not found in the upgrade script")
+	}
+	dst, _, _ := strings.Cut(script[i+1:], "\n")
+	analyze, _, _ := strings.Cut(script[j:], "echo \"==> comparing\"")
+	psql := filepath.Join(t.TempDir(), "psql")
+	if err := os.WriteFile(psql, []byte("#!/bin/sh\nfor a; do :; done\necho \"$a:$PGOPTIONS\"\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	ran := 0
+	for _, sh := range [][]string{{"sh"}, {"bash", "--posix"}, {"dash"}, {"busybox", "ash"}, {"ksh"}} {
+		if _, err := exec.LookPath(sh[0]); err != nil {
+			continue
+		}
+		ran++
+		cmd := exec.Command(sh[0], append(sh[1:], "-c", "set -e\nPSQL="+psql+"\nexport PGOPTIONS=pin\n"+dst+"\n"+analyze+"\ndst compare")...)
+		out, err := cmd.CombinedOutput()
+		if want := "ANALYZE:\ncompare:pin\n"; err != nil || string(out) != want {
+			t.Errorf("%v: %q (%v), want %q", sh, out, err, want)
+		}
+	}
+	if ran == 0 {
+		t.Skip("no shell")
+	}
+}
+
 // code-1: the backup image's busybox awk casts %d to a 32-bit C int, so a
 // byte or row count past 2 GiB printed as -2147483648 on amd64. The host's
 // awk doesn't, so look for the pattern itself.

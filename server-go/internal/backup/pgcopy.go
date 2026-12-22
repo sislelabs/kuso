@@ -155,13 +155,15 @@ SELECT lo_unlink(oid) FROM pg_largeobject_metadata WHERE pg_has_role(current_use
 KUSOSQL
   PGPASSWORD="${SRC_PASSWORD}" "${PG_DUMP}" --no-owner --no-acl -h "${SRC_HOST}" -U "${SRC_USER}" "${SRC_DB}" | strip_exts
 } | PGPASSWORD="${DST_PASSWORD}" "${PSQL}" -X -q -v ON_ERROR_STOP=1 --single-transaction -h "${DST_HOST}" -U "${DST_USER}" -d "${DST_DB}" >/dev/null
-# An index expression may call a function in public.
-PGOPTIONS="" dst -c "ANALYZE" 2>/dev/null || echo "==> ANALYZE skipped"
+# An index expression may call a function in public. A subshell: in some
+# shells an assignment before a function call outlives the call.
+(PGOPTIONS=""; dst -c "ANALYZE") 2>/dev/null || echo "==> ANALYZE skipped"
 echo "==> comparing"
 # One line per table (exact row count), sequence and object kind. Objects
 # that belong to an extension are left out: their versions may differ.
 # NOT NULL constraints are skipped: only 18 keeps them in pg_constraint.
 cat > /tmp/objects.sql <<'KUSOSQL'
+SET search_path = pg_catalog;
 SELECT format('SELECT %L || count(*) FROM ONLY %I.%I', 'table ' || n.nspname || '.' || c.relname || ' ', n.nspname, c.relname)
 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE c.relkind = 'r' AND n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
