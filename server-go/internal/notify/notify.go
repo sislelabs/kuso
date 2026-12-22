@@ -405,6 +405,9 @@ type Dispatcher struct {
 	snapStore ChannelSnapshotStore
 	snapSaved [32]byte
 
+	// sending counts the outbox deliveries in flight (WaitSends).
+	sending sync.WaitGroup
+
 	// directSendFn is a test seam for deliverDirect; nil means
 	// d.deliverViaChannel.
 	directSendFn func(ctx context.Context, n db.Notification, e Event) error

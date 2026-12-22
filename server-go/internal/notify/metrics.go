@@ -43,6 +43,15 @@ var metricsDelivered = promauto.NewCounterVec(prometheus.CounterOpts{
 	Help:      "Outbox rows delivered to an external channel, partitioned by event type.",
 }, []string{"type"})
 
+// metricsExpired counts outbox rows given up because their channel kept
+// answering 429 for longer than outboxMaxAge.
+var metricsExpired = promauto.NewCounter(prometheus.CounterOpts{
+	Namespace: "kuso",
+	Subsystem: "notify",
+	Name:      "outbox_expired_total",
+	Help:      "Outbox rows dropped because their channel throttled deliveries for hours.",
+})
+
 // metricsDirectFallback counts platform events delivered straight to a
 // channel because the outbox (Postgres) couldn't be written.
 var metricsDirectFallback = promauto.NewCounterVec(prometheus.CounterOpts{
