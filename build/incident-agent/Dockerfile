@@ -79,6 +79,7 @@ COPY kubectl-guard.sh /usr/local/bin/kubectl
 # Shadows /usr/bin/git on PATH for the agent; the entrypoint calls
 # /usr/bin/git directly for its own clone and push.
 COPY git-guard.sh /usr/local/bin/git
+COPY secret-scan.sh /usr/local/libexec/kuso-agent/secret-scan.sh
 
 # Claude Code CLI. Installed globally via npm; `claude` lands on $PATH.
 RUN --mount=type=cache,target=/root/.npm \
