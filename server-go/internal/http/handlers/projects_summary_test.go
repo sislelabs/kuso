@@ -286,3 +286,37 @@ func TestProjectsSummary_TenancyFilter(t *testing.T) {
 		t.Fatalf("non-admin summary = %v, want exactly [p1]", names)
 	}
 }
+
+type stubSummaryAddons struct {
+	list []kube.KusoAddon
+	err  error
+}
+
+func (s stubSummaryAddons) List(context.Context, string) ([]kube.KusoAddon, error) {
+	return s.list, s.err
+}
+func (s stubSummaryAddons) WithLiveStatus(l []kube.KusoAddon) []kube.KusoAddon { return l }
+
+// Each card carries its addons' state, so Home and Health need no request per
+// project; a failed read is null, never "no addons".
+func TestProjectsSummary_Addons(t *testing.T) {
+	pg := kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: "p1-db"}}
+	pg.Spec.Project, pg.Spec.Kind, pg.Spec.Version = "p1", "postgres", "hunter2"
+	pg.Status = map[string]any{"state": "failing", "stateDetail": "No pods running", "conditions": []any{"x"}}
+	raw := func(s SummaryAddons) string {
+		h := &ProjectsHandler{Svc: newSummaryFake(), Logger: slog.Default(), Namespace: "kuso", Addons: s}
+		r := httptest.NewRequest(http.MethodGet, "/api/projects/summary", nil)
+		rr := httptest.NewRecorder()
+		h.Summary(rr, r.WithContext(auth.WithClaimsForTest(r.Context(), adminClaims)))
+		return rr.Body.String()
+	}
+	if b := raw(stubSummaryAddons{list: []kube.KusoAddon{pg}}); !strings.Contains(b, `"spec":{"project":"p1","kind":"postgres"},"status":{"state":"failing","stateDetail":"No pods running"}`) || strings.Contains(b, "hunter2") {
+		t.Errorf("addon state missing or too much sent: %s", b)
+	}
+	if b := raw(stubSummaryAddons{}); !strings.Contains(b, `"addons":[]`) {
+		t.Errorf("no addons should be []: %s", b)
+	}
+	if b := raw(stubSummaryAddons{err: errors.New("boom")}); !strings.Contains(b, `"addons":null`) {
+		t.Errorf("failed read should be null: %s", b)
+	}
+}

@@ -308,6 +308,7 @@ var clientCoverage = map[string]string{
 	"GET /api/tokens":                                                                    "cli:token list",
 	"GET /api/tokens/my":                                                                 "cli:token list",
 	"GET /api/uptime":                                                                    "cli:uptime status",
+	"GET /api/domains/status":                                                            "cli:domains status",
 	"GET /api/usage":                                                                     "cli:usage",
 	"GET /api/usage/projects":                                                            "cli:api",
 	"GET /api/users":                                                                     "cli:group member add",
