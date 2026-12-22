@@ -77,7 +77,7 @@ type Watcher struct {
 	Tick       time.Duration
 	Release    Runner
 	// Notify is optional — a func to surface a release failure (bell/webhook).
-	Notify func(project, service, msg string)
+	Notify func(env *kube.KusoEnvironment, msg string)
 	// Snapshot backs up the env's databases before its hook runs, for envs
 	// with snapshotBeforeDeploy. An error keeps the hook from running.
 	Snapshot func(ctx context.Context, ns string, env *kube.KusoEnvironment) ([]string, error)
@@ -290,7 +290,7 @@ func (w *Watcher) failed(ctx context.Context, ns string, e *kube.KusoEnvironment
 	if attempts >= maxAttempts {
 		next = fmt.Sprintf("giving up after %d attempts; set a new image to retry", attempts)
 	}
-	w.Notify(e.Spec.Project, e.Spec.Service, msg+"; "+next)
+	w.Notify(e, msg+"; "+next)
 }
 
 // recordFailure stamps the failed image and attempt count on the env so

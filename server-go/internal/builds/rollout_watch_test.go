@@ -115,6 +115,19 @@ func TestRolloutWatch_NotServingThenCorrected(t *testing.T) {
 	}
 }
 
+// A failure in several envs names them all, so one of them deploying later
+// doesn't close it (db.deployedLater).
+func TestRolloutWatch_NotServingNamesEveryEnv(t *testing.T) {
+	f := newRolloutFixture(t)
+	if _, err := f.p.Svc.Kube.CreateKusoEnvironment(context.Background(), "kuso", promoEnv("staging", "main", "t1", "b1")); err != nil {
+		t.Fatal(err)
+	}
+	f.pods = []*corev1.Pod{f.pod("t1", -1, "CrashLoopBackOff")}
+	if f.at(time.Minute); len(f.em.events) != 1 || f.em.events[0].Extra["envs"] != "production,staging" {
+		t.Fatalf("events = %+v", f.em.events)
+	}
+}
+
 // Operator down: the old pods keep serving the old version.
 func TestRolloutWatch_NeverRolledOut(t *testing.T) {
 	f := newRolloutFixture(t)

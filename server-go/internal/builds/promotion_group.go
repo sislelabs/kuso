@@ -434,6 +434,7 @@ func (p *Poller) stampHoldExpired(ctx context.Context, ns string, b *kube.KusoBu
 			Env:      singleTargetEnv(targets),
 			URL:      buildEventURL(b.Spec.Project, short),
 			Severity: "warn",
+			Extra:    failedExtra(targets),
 			Fields:   fields,
 			Links:    buildCardLinks(b.Spec.Project, short, "cancelled", targets, nil),
 		})

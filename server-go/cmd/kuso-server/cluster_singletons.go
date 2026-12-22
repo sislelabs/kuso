@@ -359,12 +359,14 @@ func (cp *controlPlane) newImageReleaseWatcher() *imagerelease.Watcher {
 		Namespace: cp.namespace,
 		Logger:    logger.With("component", "imagerelease"),
 		Release:   productionReleaseRunner(cp.kubeClient, cp.rehearsalSvc),
-		Notify: func(project, service, msg string) {
-			short := strings.TrimPrefix(service, project+"-")
+		Notify: func(env *kube.KusoEnvironment, msg string) {
+			project, group := env.Spec.Project, env.Labels[kube.LabelEnv]
+			short := strings.TrimPrefix(env.Spec.Service, project+"-")
 			cp.notifyDisp.Emit(notify.Event{
 				Type:        notify.EventBuildFailed,
 				Project:     project,
 				Service:     short,
+				Env:         group,
 				Title:       fmt.Sprintf("✗ Release failed · %s/%s", project, short),
 				Description: "The new image was not deployed; existing pods keep running the previous version.\n" + msg,
 				Body:        msg,
