@@ -151,7 +151,9 @@ func durationEnv(key string, def time.Duration) time.Duration {
 
 // applyRoleTimeouts makes the role defaults match KUSO_DB_STATEMENT_TIMEOUT
 // (default 60s) and KUSO_DB_IDLE_TX_TIMEOUT (default 5m); 0 resets one.
-// Idempotent: only differing settings are written.
+// It also turns JIT off, unless the role has its own setting: compiling the
+// bell's query took longer than running it, and no query here is long enough
+// to earn that back. Idempotent: only differing settings are written.
 func (d *DB) applyRoleTimeouts(ctx context.Context) error {
 	want := map[string]time.Duration{
 		"statement_timeout":                   durationEnv("KUSO_DB_STATEMENT_TIMEOUT", defaultStatementTimeout),
@@ -202,6 +204,14 @@ func (d *DB) applyRoleTimeouts(ctx context.Context) error {
 		if _, err := d.DB.ExecContext(ctx, stmt); err != nil {
 			return fmt.Errorf("db: set %s: %w", name, err)
 		}
+	}
+	if have["jit"] == "" {
+		if _, err := d.DB.ExecContext(ctx, fmt.Sprintf(`ALTER ROLE CURRENT_USER IN DATABASE %s SET jit = off`, qdb)); err != nil {
+			return fmt.Errorf("db: set jit: %w", err)
+		}
+		// Role defaults reach new sessions only: drop the ones already open.
+		d.DB.SetMaxIdleConns(0)
+		d.DB.SetMaxIdleConns(idleConnsFor(maxOpenConns()))
 	}
 	return nil
 }
