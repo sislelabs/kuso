@@ -39,8 +39,12 @@ const maxResponseBytes = 16 << 20
 // New returns a Client backed by an http.Client with a sensible timeout.
 func New(cfg *config.Config) *Client {
 	return &Client{
-		cfg:   cfg,
-		http:  &http.Client{Timeout: requestTimeout, Transport: withSession(cfg.Transport, cfg.Session)},
+		cfg: cfg,
+		http: &http.Client{
+			Timeout:       requestTimeout,
+			Transport:     withSession(cfg.Transport, cfg.Session),
+			CheckRedirect: checkRedirect,
+		},
 		token: cfg.Token,
 	}
 }
@@ -66,7 +70,7 @@ func (c *Client) sendVia(hc *http.Client, req *http.Request) (*http.Response, er
 		noteDBState(req.Context(), resp.Header)
 	}
 	if err != nil || resp.StatusCode != http.StatusUnauthorized || c.cfg.Refresh == nil {
-		return resp, err
+		return checkAnswer(resp, err)
 	}
 	next := c.cfg.Refresh()
 	if next == "" || next == sent || (req.Body != nil && req.Body != http.NoBody && req.GetBody == nil) {
@@ -86,7 +90,41 @@ func (c *Client) sendVia(hc *http.Client, req *http.Request) (*http.Response, er
 	if err == nil {
 		noteDBState(req.Context(), resp.Header)
 	}
-	return resp, err
+	return checkAnswer(resp, err)
+}
+
+// ErrNotKuso marks an answer that didn't come from kuso's API, so a write it
+// answers was not made.
+var ErrNotKuso = errors.New("not an answer from kuso's API")
+
+// checkRedirect mirrors the CLI's (cli/pkg/kusoApi): it follows redirects of
+// a read, and of a write only when the method and body go along to the same
+// host. Go turns a redirected POST or DELETE into a GET, whose 200 would read
+// as success.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	first := via[0]
+	if first.Method == http.MethodGet || first.Method == http.MethodHead {
+		return nil
+	}
+	if req.Method == first.Method && strings.EqualFold(req.URL.Hostname(), first.URL.Hostname()) {
+		return nil
+	}
+	to := req.URL.Scheme + "://" + req.URL.Host
+	return fmt.Errorf("%w: nothing was changed, because %s redirects to %s and a %s can't follow that; if that is the instance's address, set KUSO_URL to it",
+		ErrNotKuso, first.URL.Scheme+"://"+first.URL.Host, to, first.Method)
+}
+
+// checkAnswer refuses a web page that came back as a success: a login wall
+// or a proxy in front of kuso.
+func checkAnswer(resp *http.Response, err error) (*http.Response, error) {
+	if err != nil || resp.StatusCode >= 300 || !strings.HasPrefix(resp.Header.Get("Content-Type"), "text/html") {
+		return resp, err
+	}
+	_ = resp.Body.Close()
+	return nil, fmt.Errorf("%w: %s answered with a web page (a login page or proxy in front of it, or the wrong address)", ErrNotKuso, resp.Request.URL.Host)
 }
 
 // sessionHeader names the agent session a request belongs to.
@@ -247,7 +285,7 @@ func statusCode(status int) string {
 // ErrReadOnly marks a refusal by --read-only or the token's scope.
 var ErrReadOnly = errors.New("read-only")
 
-// ErrUnreachable marks a request that never got an answer.
+// ErrUnreachable marks a request that never got an answer from kuso.
 var ErrUnreachable = errors.New("kuso server request failed")
 
 // GetJSON issues a GET against the kuso server and decodes the JSON response

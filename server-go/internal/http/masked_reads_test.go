@@ -64,6 +64,8 @@ func TestReadsWithoutSecretsReadShowNoCredential(t *testing.T) {
 		"spec.buildArgs": map[string]any{"NPM_TOKEN": "CANARY-svcbuildargs"},
 		"spec.envVars":   named("CANARY-svcenv"),
 		"spec.files":     file("CANARY-svcfile"),
+		"spec.command":   []any{"sh", "-c", "TOKEN=CANARY-svccmd run"},
+		"spec.release":   map[string]any{"command": []any{"migrate", "--password", "CANARY-svcrelease"}, "timeoutSeconds": int64(60)},
 	})
 	set(kube.GVRServices, "alpha-worker", map[string]any{"spec.runtime": "worker"})
 	for _, e := range []string{"production", "qa"} {
@@ -71,6 +73,8 @@ func TestReadsWithoutSecretsReadShowNoCredential(t *testing.T) {
 			"spec.envVars":             named("CANARY-envenv"),
 			"spec.overrides.buildArgs": map[string]any{"NPM_TOKEN": "CANARY-envbuildargs"},
 			"spec.files":               file("CANARY-envfile"),
+			"spec.command":             []any{"sh", "-c", "TOKEN=CANARY-envcmd run"},
+			"spec.release":             map[string]any{"command": []any{"migrate", "--password", "CANARY-envrelease"}, "timeoutSeconds": int64(60)},
 		})
 	}
 	set(kube.GVRBuilds, "b-prod", map[string]any{
@@ -128,13 +132,44 @@ func TestReadsWithoutSecretsReadShowNoCredential(t *testing.T) {
 	// What was read masked goes back; only an admin may change production.
 	const overrides = "/api/projects/alpha/services/web/envs/qa/overrides"
 	mask := "••••••••"
+	const svcPath, changes = "/api/projects/alpha/services/web", "/api/projects/alpha/services/web/changes"
+	cmds := `"command":["sh","-c","TOKEN=` + mask + ` run"],"release":{"command":["migrate","--password","` + mask + `"],"timeoutSeconds":90}`
 	for _, c := range []struct{ who, path, body string }{
+		{"editor", overrides, `{"set":{` + cmds + `}}`},
+		{"admin", svcPath, `{` + cmds + `}`},
 		{"editor", overrides, `{"buildArgs":{"NPM_TOKEN":"` + mask + `"}}`},
 		{"admin", "/api/projects/alpha/services/web", `{"buildArgs":{"NPM_TOKEN":"` + mask + `"}}`},
 	} {
 		w := call(g.r, toks[c.who], "PATCH", c.path, c.body)
 		if w.Code != http.StatusOK || c.who == "editor" && strings.Contains(w.Body.String(), "CANARY") {
 			t.Errorf("PATCH %s: %d %s", c.path, w.Code, w.Body)
+		}
+	}
+	if w := call(g.r, toks["admin"], "POST", changes+"?dryRun=1", `{"patch":{`+cmds+`}}`); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "CANARY") {
+		t.Errorf("preview: %d %s", w.Code, w.Body)
+	}
+	if w := call(g.r, toks["admin"], "POST", changes, `{"patch":{`+cmds+`}}`); w.Code != http.StatusOK {
+		t.Errorf("staged deploy: %d %s", w.Code, w.Body)
+	}
+	for path, body := range map[string]string{
+		svcPath:   `{"command":["sh","-c","TOKEN=` + mask + ` env"]}`,
+		overrides: `{"set":{"command":["sh","-c","TOKEN=` + mask + ` env"]}}`,
+	} {
+		if w := call(g.r, toks["admin"], "PATCH", path, body); w.Code != http.StatusBadRequest {
+			t.Errorf("a mask in another command, PATCH %s: %d %s", path, w.Code, w.Body)
+		}
+	}
+	for name, want := range map[string]string{"alpha-web": "svc", "alpha-web-qa": "env"} {
+		gvr := kube.GVRServices
+		if want == "env" {
+			gvr = kube.GVREnvironments
+		}
+		o := get(gvr, name).Object
+		cmd, _, _ := unstructured.NestedStringSlice(o, "spec", "command")
+		rel, _, _ := unstructured.NestedStringSlice(o, "spec", "release", "command")
+		secs, _, _ := unstructured.NestedInt64(o, "spec", "release", "timeoutSeconds")
+		if fmt.Sprint(cmd, rel, secs) != "[sh -c TOKEN=CANARY-"+want+"cmd run] [migrate --password CANARY-"+want+"release] 90" {
+			t.Errorf("stored commands of %s: %v %v %d", name, cmd, rel, secs)
 		}
 	}
 	w := call(g.r, toks["editor"], "GET", "/api/projects/alpha/crons", "")

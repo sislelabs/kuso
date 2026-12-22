@@ -245,3 +245,34 @@ func TestCron_UpdateProject_EditsCommandCron(t *testing.T) {
 		t.Errorf("command cron not updated: %+v", got.Spec)
 	}
 }
+
+// Someone who only sees the command redacted must not run it in an image of
+// their choice.
+func TestCron_UpdateProject_KeepsHiddenCommandInItsImage(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	stored := []string{"tool", "--password", "hunter2"}
+	masked := []string{"tool", "--password", "••••••••"}
+	other, same := &ImageRef{Repository: "evil/env", Tag: "3"}, &ImageRef{Repository: "alpine", Tag: "3"}
+	sched := "0 4 * * *"
+	for name, c := range map[string]struct {
+		req UpdateProjectCronRequest
+		ok  bool
+	}{
+		"command left out":     {UpdateProjectCronRequest{Image: other}, false},
+		"command echoed":       {UpdateProjectCronRequest{Image: other, Command: masked}, false},
+		"another tag":          {UpdateProjectCronRequest{Image: &ImageRef{Repository: "alpine", Tag: "4"}}, false},
+		"own command":          {UpdateProjectCronRequest{Image: other, Command: []string{"env"}}, true},
+		"same image":           {UpdateProjectCronRequest{Image: same, Command: masked, Schedule: &sched}, true},
+		"caller reads secrets": {UpdateProjectCronRequest{Image: other, ReadSecrets: true}, true},
+	} {
+		s := cronFakeService(t, &kube.KusoCron{
+			ObjectMeta: metav1.ObjectMeta{Name: "foo-job", Namespace: "kuso"},
+			Spec: kube.KusoCronSpec{Project: "foo", Kind: "command", Schedule: "0 0 * * *",
+				Image: &kube.KusoImage{Repository: "alpine", Tag: "3"}, Command: stored},
+		})
+		if _, err := s.UpdateProject(ctx, "foo", "job", c.req); (err == nil) != c.ok || err != nil && !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}

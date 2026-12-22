@@ -46,8 +46,9 @@ fi
 postgres "$@" >> "${LOG}" 2>&1 &
 PG=$!
 trap 'kill -INT ${PG} 2>/dev/null; wait ${PG}; exit 1' TERM INT
-# PGOPTIONS: a frozen source's database is read-only, whatever the command line says.
-q() { PGOPTIONS="-c default_transaction_read_only=off" psql -h "${SOCK}" -U "${SUPERUSER}" -d "${DBN:-postgres}" -X -v ON_ERROR_STOP=1 -tAq "$@"; }
+# PGOPTIONS: a frozen source's database is read-only, whatever the command line
+# says, and a function the app made in public must not run as the superuser.
+q() { PGOPTIONS="-c search_path=pg_catalog -c default_transaction_read_only=off" psql -h "${SOCK}" -U "${SUPERUSER}" -d "${DBN:-postgres}" -X -v ON_ERROR_STOP=1 -tAq "$@"; }
 
 while :; do
   if ! kill -0 "${PG}" 2>/dev/null; then
@@ -110,7 +111,7 @@ ALTER SYSTEM RESET primary_slot_name;
 ALTER SYSTEM RESET synchronous_standby_names;
 SQL
 # An enabled subscription would consume the source's upstream slot.
-for db in $(q -c "SELECT datname FROM pg_database WHERE datallowconn AND datname !~ '[[:space:]]'"); do
+for db in $(q -c "SELECT datname FROM pg_database WHERE datallowconn AND datname::text !~ '[[:space:]]'"); do
   DBN="${db}" q >/dev/null <<'SQL' || die "cannot disable the subscriptions in a database"
 SELECT format('ALTER SUBSCRIPTION %I DISABLE', s.subname) FROM pg_subscription s JOIN pg_database d ON d.oid = s.subdbid WHERE d.datname = current_database() AND s.subenabled \gexec
 SQL

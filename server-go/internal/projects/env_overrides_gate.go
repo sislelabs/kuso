@@ -52,6 +52,11 @@ func (s *Service) EnvOverrideExecFields(ctx context.Context, project, service, e
 }
 
 func overrideExecFields(cur *kube.KusoEnvironmentSpec, req PatchEnvOverridesRequest) ([]string, error) {
+	set, err := keptSetCommands(req.Set, cur)
+	if err != nil {
+		return nil, err
+	}
+	req.Set = set
 	var out []string
 	if raw, ok := req.Set["command"]; ok {
 		var cmd []string

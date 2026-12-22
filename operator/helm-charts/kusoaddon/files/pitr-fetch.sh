@@ -70,6 +70,7 @@ STOP=$(jstr "${WORK}/base.json" stopTime); SYS=$(jstr "${WORK}/base.json" sysid)
 if [ "$(jnum "${WORK}/base.json" pgMajor)" != "${PG_MAJOR}" ]; then die "base backup is Postgres $(jnum "${WORK}/base.json" pgMajor), this addon is ${PG_MAJOR}"; fi
 if [ "$(jstr "${WORK}/base.json" mac)" != "$(mac "kuso-pitr-base:${GEN}:${BASE}:${SHA}:${SWAL}:${EWAL}:${STOP}:${SYS}")" ]; then die "base backup metadata signature MISMATCH"; fi
 is_seg "${SWAL}" && is_seg "${EWAL}" || die "base backup metadata is malformed"
+[[ "${SEGSIZE}" =~ ^[1-9][0-9]{5,9}$ ]] || die "base backup metadata has no valid WAL segment size"
 if [[ "${TARGET}" < "${STOP}" ]]; then die "target ${TARGET} is before this base backup ended (${STOP})"; fi
 
 log "fetching base backup ${BASE}"
@@ -102,7 +103,11 @@ room_for_batch() {
   # The shell does the arithmetic: the image's busybox awk prints %d through
   # a 32-bit int, which made 50 GiB free read as -2 GiB.
   need=$(( 4 * SEGSIZE + 268435456 ))
-  for size in $(awk 'NR == FNR { want[$1] = 1; next } ($2 in want) { print $1 }' "${WORK}/batch" "${WORK}/sizes"); do need=$(( need + size )); done
+  for size in $(awk 'NR == FNR { want[$1] = 1; next } ($2 in want) { print $1 }' "${WORK}/batch" "${WORK}/sizes"); do
+    # Bash arithmetic runs a command inside a[$(...)], and an object's name may hold a newline.
+    [[ "${size}" =~ ^(0|[1-9][0-9]{0,14})$ ]] || die "the bucket listing gives an archived WAL segment a size that is not a number"
+    need=$(( need + size ))
+  done
   free=$(df -Pk "${RST}" | awk 'NR == 2 { print $4 }')
   if [ -z "${free}" ]; then return 0; fi
   free=$(( free * 1024 ))

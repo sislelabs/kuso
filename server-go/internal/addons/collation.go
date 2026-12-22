@@ -26,7 +26,7 @@ const (
 
 // collationSQL lists the databases built with another collation version than
 // the running image has. The version functions exist since Postgres 15.
-const collationSQL = `SELECT datname || ' (' || datcollversion || ' -> ' || coalesce(pg_database_collation_actual_version(oid), 'unknown') || ')'
+const collationSQL = `SELECT datname::text || ' (' || datcollversion || ' -> ' || coalesce(pg_database_collation_actual_version(oid), 'unknown') || ')'
 FROM pg_database WHERE datallowconn AND NOT datistemplate AND datcollversion IS NOT NULL
 AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid) ORDER BY 1`
 
@@ -105,7 +105,7 @@ func (s *Service) staleCollations(ctx context.Context, ns, fqn string) (string, 
 	if !ready {
 		return "", fmt.Errorf("%s is not ready", pod)
 	}
-	out, stderr, err := s.execInPod(ctx, ns, pod, "postgres", []string{"psql", "-X", "-U", user, "-d", "postgres", "-tAqc", collationSQL})
+	out, stderr, err := s.execInPod(ctx, ns, pod, "postgres", []string{"env", pinnedSearchPath, "psql", "-X", "-U", user, "-d", "postgres", "-tAqc", collationSQL})
 	if err != nil {
 		return "", fmt.Errorf("%w: %s", err, stderr)
 	}

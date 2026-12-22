@@ -190,7 +190,7 @@ done
 # rebuilt or a new addon.
 if [ -n "${RESTORE_ADMIN_DB:-}" ]; then
   if ! printf '%s\n' "SELECT format('CREATE DATABASE %I', :'db') WHERE NOT EXISTS (SELECT 1 FROM pg_database WHERE datname = :'db') \gexec" \
-      | PGPASSWORD="${POSTGRES_PASSWORD}" psql -X -q -v ON_ERROR_STOP=1 -v db="${POSTGRES_DB}" -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${RESTORE_ADMIN_DB}"; then
+      | PGPASSWORD="${POSTGRES_PASSWORD}" PGOPTIONS="-c search_path=pg_catalog" psql -X -q -v ON_ERROR_STOP=1 -v db="${POSTGRES_DB}" -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${RESTORE_ADMIN_DB}"; then
     echo "==> database ${POSTGRES_DB} does not exist here and could not be created; create it first, then run the restore again" >&2
     exit 1
   fi
@@ -199,15 +199,18 @@ fi
 # neither drop nor create pgvector or PostGIS, and the dump does both.
 pg_query() {
   if [ -n "${RESTORE_DSN}" ]; then psql -X -qAt "${RESTORE_DSN}" -c "$1"
-  else PGPASSWORD="${POSTGRES_PASSWORD}" psql -X -qAt -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -c "$1"; fi
+  else PGPASSWORD="${POSTGRES_PASSWORD}" PGOPTIONS="-c search_path=pg_catalog" psql -X -qAt -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -c "$1"; fi
 }
 EXTS=" $(pg_query ` + shellQuote(keptExtsSQL) + ` | tr '\n' ' ')"
 if [ "${EXTS}" != " " ]; then echo "==> keeping the extensions this database already has:${EXTS}"; fi
 # lock_timeout is stripped too: the dump resets it to 0, which would undo
 # the PGOPTIONS lock_timeout the restore handler sets so a restore queued
 # behind an app's lock fails and rolls back instead of waiting for hours.
-if ! { pg_replace_sql
+# kuso's own statements run before the dump sets its search_path.
+if ! { echo 'SET LOCAL search_path = pg_catalog;'
+  pg_replace_sql
   if [ "${EXTS}" != " " ]; then echo ` + shellQuote(keptExtRowsSQL) + `; fi
+  echo 'SET LOCAL search_path TO DEFAULT;'
   gunzip -c /tmp/dump.sql.gz \
     | strip_preamble_gucs \
     | pg_ownership_filter | strip_exts; } \
@@ -360,7 +363,9 @@ pg_wipe_public() {
   cat <<'KUSOSQL'
 SET client_min_messages = warning;
 SET statement_timeout = 0;
+SET search_path = pg_catalog;
 ` + strings.ReplaceAll(pgDropObjectsSQL, pgUserSchemas, "n.nspname = 'public'") + `RESET client_min_messages;
+RESET search_path;
 KUSOSQL
 }
 kept_exts() { # dsn

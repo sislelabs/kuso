@@ -6,6 +6,9 @@ package backup
 // that side's conn role is no superuser. It leaves PG_DUMP, PSQL,
 // SRC_MAJOR, DST_MAJOR and a strip_exts filter behind.
 const PGCopyShell = `
+# The admin sessions must not run a function or operator the app made in
+# public. pg_dump, and the dump it writes, set their own search_path.
+export PGOPTIONS="-c search_path=pg_catalog"
 # A conn role that is no superuser can own a table with FORCE ROW LEVEL
 # SECURITY, which pg_dump cannot read as that role: read the source as its
 # admin. The destination is still written as its conn role.
@@ -120,7 +123,7 @@ src() { PGPASSWORD="${SRC_PASSWORD}" "${PSQL}" -X -v ON_ERROR_STOP=1 -qAt -h "${
 # hides no rows from the comparison.
 dst() { PGPASSWORD="${DST_ADMIN_PASSWORD:-${DST_PASSWORD}}" "${PSQL}" -X -v ON_ERROR_STOP=1 -qAt -h "${DST_HOST}" -U "${DST_ADMIN_USER:-${DST_USER}}" -d "${DST_DB}" "$@"; }
 if [ -z "${SRC_MAJOR}" ] || [ -z "${DST_MAJOR}" ]; then fail "could not read the server versions"; fi
-OTHERS=$(src -c "SELECT string_agg(datname, ', ' ORDER BY datname) FROM pg_database WHERE NOT datistemplate AND datname NOT IN ('postgres', current_database()) AND datname !~ '^kuso_drill_[0-9]{10}$'")
+OTHERS=$(src -c "SELECT string_agg(datname::text, ', ' ORDER BY datname) FROM pg_database WHERE NOT datistemplate AND datname NOT IN ('postgres', current_database()) AND datname::text !~ '^kuso_drill_[0-9]{10}$'")
 if [ -n "${OTHERS}" ]; then fail "the addon holds more databases (${OTHERS}) and an upgrade copies only ${SRC_DB}; move those with addon-backup first"; fi
 # The maintenance database counts once somebody keeps data in it, as it does
 # for a backup.
@@ -152,7 +155,8 @@ SELECT lo_unlink(oid) FROM pg_largeobject_metadata WHERE pg_has_role(current_use
 KUSOSQL
   PGPASSWORD="${SRC_PASSWORD}" "${PG_DUMP}" --no-owner --no-acl -h "${SRC_HOST}" -U "${SRC_USER}" "${SRC_DB}" | strip_exts
 } | PGPASSWORD="${DST_PASSWORD}" "${PSQL}" -X -q -v ON_ERROR_STOP=1 --single-transaction -h "${DST_HOST}" -U "${DST_USER}" -d "${DST_DB}" >/dev/null
-dst -c "ANALYZE" 2>/dev/null || echo "==> ANALYZE skipped"
+# An index expression may call a function in public.
+PGOPTIONS="" dst -c "ANALYZE" 2>/dev/null || echo "==> ANALYZE skipped"
 echo "==> comparing"
 # One line per table (exact row count), sequence and object kind. Objects
 # that belong to an extension are left out: their versions may differ.
@@ -182,8 +186,10 @@ src -f /tmp/objects.sql > /tmp/src.txt
 dst -f /tmp/objects.sql > /tmp/dst.txt
 TABLES=$(grep -c '^table ' /tmp/src.txt || true)
 # Summed by the shell: busybox awk prints %d through a 32-bit int.
+# Digits only: a table's name may hold a newline and end a line itself, and
+# shell arithmetic evaluates what it is given.
 ROWS=0
-for n in $(awk '$1 == "table" { print $NF }' /tmp/dst.txt); do ROWS=$((ROWS + n)); done
+for n in $(awk '$1 == "table" && $NF ~ /^(0|[1-9][0-9]*)$/ { print $NF }' /tmp/dst.txt); do ROWS=$((ROWS + n)); done
 sort /tmp/src.txt > /tmp/src.sorted
 sort /tmp/dst.txt > /tmp/dst.sorted
 comm -23 /tmp/src.sorted /tmp/dst.sorted | sed 's/^/source has: /' > /tmp/diff.txt

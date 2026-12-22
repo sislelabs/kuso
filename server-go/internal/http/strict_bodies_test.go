@@ -34,6 +34,8 @@ func TestUnknownBodyFieldIsRefused(t *testing.T) {
 		{"POST", svc + "/envs/qa/domains", `{"host":"qa.example.com","tls":true}`, 201, ""},
 		{"POST", svc + "/envs/qa/domains", `{"host":"qa2.example.com","tls":false}`, 400, "always served over HTTPS"},
 		{"POST", svc + "/env", `{"envVars":[{"name":"A","value":"1","source":"managed-secret","addon":"db","envValue":"2","envRef":"db.URL","envOnly":true,"noServiceValue":true,"plain":false}],"allowPending":true}`, 204, ""},
+		{"POST", "/api/projects/alpha/services", `{"name":"pasted","runtime":"dockerfile","repo":{"url":"https://github.com/o/r"},"envValues":[{"name":"PASTED","value":"1","line":3}],"skipFirstBuild":true}`, 201, "PASTED"},
+		{"POST", "/api/projects/alpha/services", `{"name":"typo","envValues":[{"name":"A","vaule":"1"}]}`, 400, `unknown field "vaule"`},
 	} {
 		w := call(g.r, tok, c.method, c.path, c.body)
 		if w.Code != c.code || !strings.Contains(strings.ReplaceAll(w.Body.String(), `\"`, `"`), c.want) {

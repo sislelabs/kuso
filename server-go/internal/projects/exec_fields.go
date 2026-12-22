@@ -49,12 +49,16 @@ const (
 // so leaving a field out or sending it empty counts exactly when that
 // falls back to other code: an empty repo branch means the project's
 // default branch. Values equal to what's stored (a declarative re-send, a
-// masked build arg) don't count, so a kuso.yaml re-apply or a settings
+// masked build arg, a redacted command) don't count, so a kuso.yaml re-apply or a settings
 // save that leaves them alone isn't gated. projRepo is the project's
 // default repo.
 func ExecPatchFields(cur *kube.KusoServiceSpec, projRepo *kube.KusoRepoRef, req PatchServiceRequest) []string {
 	if cur == nil {
 		cur = &kube.KusoServiceSpec{}
+	}
+	// An unknown mask counts as a change; the write refuses it.
+	if kept, err := req.WithKeptCommands(cur); err == nil {
+		req = kept
 	}
 	var out []string
 	differs := func(field, want, have string) {

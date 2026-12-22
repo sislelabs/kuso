@@ -132,6 +132,10 @@ func TestDrill_DropsDeadScratchDatabases(t *testing.T) {
 	for _, d := range all {
 		sql(`CREATE DATABASE "` + d + `"`)
 	}
+	// An app that may create in public must not get its code run by the admin.
+	sql(`CREATE FUNCTION public.kuso_trap(bigint, numeric) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'ran the app''s operator'; END $$;
+		CREATE OPERATOR public.< (LEFTARG = bigint, RIGHTARG = numeric, FUNCTION = public.kuso_trap)`)
+	t.Cleanup(func() { sql(`DROP FUNCTION public.kuso_trap CASCADE`) })
 	env := append(os.Environ(), "POSTGRES_HOST="+dsn.Hostname(), "PGPORT="+dsn.Port(), "POSTGRES_USER="+dsn.User.Username(), "POSTGRES_PASSWORD="+pw,
 		"POSTGRES_DB="+live, "SRC_DB="+live, "KEY=k", "DRILL_DB="+name(next), "DRILL_DEAD="+name(finished)+" "+keep+" postgres")
 	sh := func(script string) string {
@@ -152,7 +156,10 @@ func TestDrill_DropsDeadScratchDatabases(t *testing.T) {
 		t.Errorf("upgrade check lists %q; want %s and no drill copy", others, keep)
 	}
 
-	out := sh(drillScriptPrelude)
+	out := sh(drillScriptPrelude + `echo "PATH: $(pg_admin "${LIVE_DB}" -c "SHOW search_path")"`)
+	if !strings.Contains(out, "PATH: pg_catalog\n") {
+		t.Errorf("the admin session searches more than pg_catalog:\n%s", out)
+	}
 	left := sql(`SELECT string_agg(datname, ' ' ORDER BY datname) FROM pg_database WHERE datname IN ('` + strings.Join(append(all, name(next)), "','") + `')`)
 	if want := name(other) + " " + keep; left != want {
 		t.Errorf("left %q, want %q\n%s", left, want, out)

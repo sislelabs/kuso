@@ -97,15 +97,18 @@ func TestPITRFetch_RefusesWhatDoesNotFit(t *testing.T) {
 	work := t.TempDir()
 	for _, c := range []struct {
 		freeKB string
+		sizes  string
 		want   string
 	}{
-		{"52428800", "fits"},
-		{"500000", "the restore volume is too small"},
+		{"52428800", "", "fits"},
+		{"500000", "", "the restore volume is too small"},
+		// An object whose name has a newline puts its own line in the listing.
+		{"52428800", `x[$(echo${IFS}ran>&2)] B\n`, "a size that is not a number"},
 	} {
 		script := `
 WORK=` + work + ` RST=` + work + ` SEGSIZE=16777216 TARGET=t
 printf 'A\nB\n' > "${WORK}/batch"
-printf '104857600 A\n104857600 B\n999999999999 C\n' > "${WORK}/sizes"
+printf '%b' '104857600 A\n104857600 B\n999999999999 C\n` + c.sizes + `' > "${WORK}/sizes"
 df() { printf 'Filesystem 1024-blocks Used Available Capacity Mounted\n/dev/x 1 1 ` + c.freeKB + ` 1%% /\n'; }
 die() { echo "$*"; exit 0; }
 # The backup image's busybox awk casts %d to a C int.
@@ -123,7 +126,7 @@ echo fits
 		if err != nil {
 			t.Fatalf("%v\n%s", err, out)
 		}
-		if !strings.Contains(string(out), c.want) {
+		if !strings.Contains(string(out), c.want) || strings.Contains(string(out), "ran") {
 			t.Errorf("free %s KB: got %q, want %q", c.freeKB, out, c.want)
 		}
 	}
