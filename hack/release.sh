@@ -46,10 +46,14 @@
 #   KUSO_RELEASE_PUSH=0       skip the git push (for local testing)
 #   KUSO_RELEASE_OPERATOR=1   force operator image rebuild even if
 #                             operator/ didn't change
-#   KUSO_RELEASE_BREAKING=1   force release.json breaking=true (override
-#                             the conventional-commits scan; rare but
-#                             useful when prior commits lacked markers)
-#   KUSO_RELEASE_BREAKING=0   force release.json breaking=false
+#   BREAKING=yes|no           required: does this release need the user to do
+#                             something, or change behaviour they rely on?
+#                             "yes" turns off the one-click update and tells
+#                             people to read the notes first.
+#   FORCE=<what>              ship past a refused check, by naming it (comma
+#                             list): red, running or unknown CI; branch (not
+#                             on main); behind (origin/main has commits this
+#                             HEAD lacks). Recorded in the release.
 #   KUSO_RELEASE_SKIP_VISIBILITY_CHECK=1
 #                             skip the post-push ghcr public-pull check.
 #                             Use when the target cluster has a private-
@@ -110,7 +114,9 @@ Env knobs (see release.sh header for the full list):
   KUSO_RELEASE_CLI=1        cross-build CLI binaries
   KUSO_RELEASE_PUSH=0       skip git push of commit + tag
   KUSO_RELEASE_OPERATOR=1   force-rebuild the operator image
-  FORCE=1                   ship even if CI ('test' workflow) isn't green for HEAD
+  BREAKING=yes|no           required: goes into release.json
+  FORCE=red|running|unknown|branch|behind
+                            ship past that one check (comma list for more)
 EOF
       exit 0
       ;;
@@ -246,40 +252,118 @@ $untracked"
   fi
 fi
 
-# CI gate: refuse to ship a HEAD whose GitHub Actions `test` run isn't
-# green. ~20 releases shipped on red before this existed. Fails closed:
-# a missing or unauthenticated gh is "CI state unknown", which blocks the
-# same as red. FORCE=1 is the one explicit override (offline releases).
+# Ship gates. Each refusal has a name, and only FORCE=<that name> gets past
+# it, so an override for a red run can't also cover one that hasn't finished.
 # local-roll (SKIP_BUILD) flips an already-released tag, so it isn't gated.
-ci_gate() {
-  local sha runs why=""
-  sha="$(git rev-parse HEAD)"
-  if ! command -v gh >/dev/null 2>&1; then
-    why="gh not on PATH — can't check CI for ${sha:0:12}"
-  elif ! runs="$(gh run list --workflow test --commit "$sha" --json status,conclusion \
-      --jq '.[] | "\(.status) \(.conclusion)"' 2>/dev/null)"; then
-    why="gh run list failed (not authenticated? run 'gh auth status') — can't check CI for ${sha:0:12}"
-  elif grep -q '^completed success$' <<<"$runs"; then
-    log "CI green for ${sha:0:12}"
-    return 0
-  elif [[ -z "$runs" ]]; then
-    why="no 'test' workflow run for ${sha:0:12} — push it and wait for CI"
-  elif grep -qv '^completed ' <<<"$runs"; then
-    why="'test' workflow for ${sha:0:12} is still running — wait for it"
+FORCE_NAMES="red running unknown branch behind"
+GATE_FORCED=""
+
+check_force() {
+  local f
+  for f in ${FORCE//,/ }; do
+    [[ " $FORCE_NAMES " == *" $f "* ]] \
+      || fail "FORCE=${f} doesn't say what to skip. Use one of: ${FORCE_NAMES// /, } (run without FORCE to see which applies)."
+  done
+}
+
+# refuse <name> <why>: stops the ship unless FORCE names it.
+refuse() {
+  if [[ ",${FORCE// /}," == *",$1,"* ]]; then
+    warn "$2. FORCE=$1: shipping anyway"
+    GATE_FORCED="${GATE_FORCED:+${GATE_FORCED},}$1"
+  elif [[ "$DRY_RUN" == "1" ]]; then
+    warn "$2 (dry-run: not blocking; a real ship stops here unless FORCE=$1)"
   else
-    why="'test' workflow for ${sha:0:12} is red ($(tr '\n' ',' <<<"$runs" | sed 's/,$//'))"
-  fi
-  if [[ "$DRY_RUN" == "1" ]]; then
-    warn "CI gate: ${why} (dry-run: not blocking; a real ship would stop here)"
-  elif [[ "${FORCE:-0}" == "1" ]]; then
-    warn "CI gate: ${why} — FORCE=1, shipping anyway"
-  else
-    fail "CI gate: ${why}. Re-run with FORCE=1 to ship anyway."
+    fail "$2. To ship anyway: FORCE=$1"
   fi
 }
+
+branch_gate() {
+  local branch remote
+  branch="$(git rev-parse --abbrev-ref HEAD)"
+  if [[ "$branch" != "main" ]]; then
+    refuse branch "on ${branch}, not main"
+  fi
+  remote="$(git ls-remote origin refs/heads/main 2>/dev/null | awk '{print $1}')" || remote=""
+  if [[ -z "$remote" ]]; then
+    refuse unknown "can't read main on origin, so can't tell whether this HEAD is behind it"
+  elif ! git merge-base --is-ancestor "$remote" HEAD 2>/dev/null; then
+    refuse behind "origin/main (${remote:0:12}) has commits this HEAD lacks; pull first"
+  fi
+}
+
+# The newest 'test' run of HEAD decides. A missing or unauthenticated gh is
+# "unknown", which blocks the same as red.
+CI_STATE=unchecked
+CI_URL=""
+ci_gate() {
+  local sha run status="" conclusion=""
+  sha="$(git rev-parse HEAD)"
+  CI_STATE=unknown
+  if ! command -v gh >/dev/null 2>&1; then
+    refuse unknown "gh not on PATH, can't check CI for ${sha:0:12}"
+    return 0
+  fi
+  if ! run="$(gh run list --workflow test --commit "$sha" --limit 1 --json status,conclusion,url \
+      --jq '.[] | "\(.status) \(.conclusion) \(.url)"' 2>/dev/null)"; then
+    refuse unknown "gh run list failed (try 'gh auth status'), can't check CI for ${sha:0:12}"
+    return 0
+  fi
+  if [[ -z "$run" ]]; then
+    refuse unknown "no 'test' run for ${sha:0:12}; push it and wait for CI"
+    return 0
+  fi
+  # A run that hasn't finished has an empty conclusion.
+  status="${run%% *}"
+  CI_URL="${run##* }"
+  conclusion="${run#* }"
+  conclusion="${conclusion%% *}"
+  if [[ "$status" != "completed" ]]; then
+    CI_STATE=running
+    refuse running "CI for ${sha:0:12} hasn't finished (${status}): ${CI_URL}"
+    return 0
+  fi
+  case "$conclusion" in
+    success)
+      CI_STATE=green
+      log "CI green for ${sha:0:12}: ${CI_URL}"
+      ;;
+    cancelled|skipped|neutral|stale)
+      refuse unknown "CI for ${sha:0:12} was ${conclusion}, so it says nothing: ${CI_URL}"
+      ;;
+    *)
+      CI_STATE=red
+      refuse red "CI for ${sha:0:12} is red (${conclusion}): ${CI_URL}"
+      ;;
+  esac
+}
+
+# Commit messages carry no reliable marker, so the person shipping says it.
+breaking_gate() {
+  case "${BREAKING:-}" in
+    yes) BREAKING=true ;;
+    no)  BREAKING=false ;;
+    "")
+      BREAKING=false
+      if [[ "$DRY_RUN" == "1" ]]; then
+        warn "BREAKING is not set (dry-run: assuming no; a real ship needs BREAKING=yes or BREAKING=no)"
+      else
+        fail "say whether this release breaks anything for existing users: BREAKING=yes or BREAKING=no"
+      fi
+      ;;
+    *) fail "BREAKING must be yes or no (got: ${BREAKING})" ;;
+  esac
+}
+FORCE="${FORCE:-}"
 if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
+  check_force
+  breaking_gate
+  branch_gate
   ci_gate
+else
+  BREAKING=false
 fi
+SOURCE_COMMIT="$(git rev-parse HEAD)"
 
 CURRENT="$(cat server-go/internal/version/VERSION | tr -d '[:space:]')"
 if [[ "$CURRENT" == "$VERSION" ]]; then
@@ -485,6 +569,29 @@ else
   grep -q "\"${CLONE_IMAGE_PINNED}\"" "$CLONE_IMAGE_GO" || fail "clone image pin did not land in ${CLONE_IMAGE_GO}"
   log "clone image pinned: ${CLONE_IMAGE_PINNED}"
 fi
+
+# ---- 2a+. pin the node-update and Renovate images by digest --------
+#
+# The first runs privileged in the host's PID namespace, the second holds a
+# GitHub App token. Same scheme as the clone image.
+for pin in "server-go/internal/pkgupdates/apply.go applyImage" "server-go/internal/deps/job.go RenovateImage"; do
+  pin_go="${pin% *}"
+  pin_const="${pin#* }"
+  pin_tag="$(sed -nE 's|^const '"$pin_const"' = "([^"@]+)(@sha256:[0-9a-f]{64})?"$|\1|p' "$pin_go")"
+  [[ -n "$pin_tag" ]] || fail "could not read ${pin_const} from ${pin_go}"
+  if [[ "$DRY_RUN" == "1" ]]; then
+    dry "pin ${pin_tag} to its registry digest in ${pin_go}"
+    continue
+  fi
+  pin_digest="$(docker buildx imagetools inspect "$pin_tag" --format '{{json .Manifest}}' 2>/dev/null \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])' 2>/dev/null || true)"
+  [[ "$pin_digest" =~ ^sha256:[0-9a-f]{64}$ ]] \
+    || fail "could not resolve the registry digest of ${pin_tag} (got '${pin_digest}')"
+  sed -i.bak -E "s|^(const ${pin_const} = )\"[^\"]+\"|\\1\"${pin_tag}@${pin_digest}\"|" "$pin_go"
+  rm "${pin_go}.bak"
+  grep -q "^const ${pin_const} = \"${pin_tag}@${pin_digest}\"" "$pin_go" || fail "${pin_const} pin did not land in ${pin_go}"
+  log "pinned: ${pin_tag}@${pin_digest}"
+done
 
 # ---- 2a'. pin the incident-agent image by digest -------------------
 #
@@ -1308,51 +1415,11 @@ log "release.json images: ${SERVER_IMAGE_REF}, ${OPERATOR_IMAGE_REF}, ${UPDATER_
 # something destructive, this script grows a CRD-diff step.
 PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 
-# breaking is derived from conventional-commits markers between the last
-# released tag and HEAD: either a "BREAKING CHANGE" footer in the body
-# or a "!:" suffix after the type (e.g. "refactor!:", "feat(api)!:").
-# Previously hardcoded false, which lied to the updater on every release
-# that dropped back-compat paths. The updater uses this flag to gate
-# auto-upgrade on clusters with conservative update policies.
-#
-# Override: set KUSO_RELEASE_BREAKING=1 to force-flag a release that
-# contains breaking work the commits didn't mark with the convention.
-# Set =0 to force-clear (rare, but useful when a "!:" was added in
-# error). Empty/unset = use the auto-detection below.
-if [[ -n "${KUSO_RELEASE_BREAKING:-}" ]]; then
-  case "${KUSO_RELEASE_BREAKING}" in
-    1|true|yes)  BREAKING=true  ;;
-    0|false|no)  BREAKING=false ;;
-    *) fail "KUSO_RELEASE_BREAKING must be 0/1 (got: ${KUSO_RELEASE_BREAKING})" ;;
-  esac
-  log "breaking flag forced by KUSO_RELEASE_BREAKING → breaking=${BREAKING}"
-else
-  PREV_TAG="$CRD_GUARD_PREV_TAG"
-  if [[ -z "$PREV_TAG" ]]; then
-    BREAKING=false
-  else
-    # %B is the full message (subject + body). grep -E with multiline -z
-    # is tricky in portable bash; instead, scan subject for "!:" and
-    # body for the literal footer string. Not piped into grep -q: it exits
-    # on the first match, and under pipefail git's SIGPIPE read as "no match".
-    breaking_subjects="$(git log --format='%s' "${PREV_TAG}..HEAD")"
-    breaking_bodies="$(git log --format='%B' "${PREV_TAG}..HEAD")"
-    if grep -qE '^[a-z]+(\([^)]+\))?!:' <<<"$breaking_subjects"; then
-      BREAKING=true
-    elif grep -q '^BREAKING CHANGE' <<<"$breaking_bodies"; then
-      BREAKING=true
-    else
-      BREAKING=false
-    fi
-    log "breaking-change scan: ${PREV_TAG}..HEAD → breaking=${BREAKING}"
-  fi
-fi
-
 # A release that skipped the CRD guard must not auto-apply anywhere: the
 # manual migration it relies on was applied to the maintainer's cluster
 # only. Force breaking (blocks the "Update" button), record a destructive
 # migration, and require the previous release as the starting point.
-# Deliberately not overridable by KUSO_RELEASE_BREAKING=0.
+# Deliberately not overridable by BREAKING=no.
 MIN_SERVER="v0.4.0"
 MIGRATIONS_JSON="[]"
 if [[ "$ALLOW_BREAKING_CRDS" == "1" ]]; then
@@ -1386,6 +1453,12 @@ cat > "$DIST_DIR/release.json" <<EOF
   "installManifests": {
     "url": "https://github.com/${KUSO_RELEASE_REPO:-sislelabs/kuso}/releases/download/${VERSION}/install-manifests.tar.gz",
     "sha256": "${INSTALL_MANIFESTS_SHA256}"
+  },
+  "ci": {
+    "commit": "${SOURCE_COMMIT}",
+    "state": "${CI_STATE}",
+    "run": "${CI_URL}",
+    "forced": "${GATE_FORCED}"
   },
   "breaking": ${BREAKING}
 }
@@ -1637,6 +1710,12 @@ if [[ "${KUSO_RELEASE_GH:-0}" == "1" ]]; then
       printf '\n\n## Upgrade notes\n\n' >> "$NOTES_FILE"
       cat "$RELEASE_IMPACT_FILE" >> "$NOTES_FILE"
     fi
+    {
+      printf '\n\n## CI\n\n%s for %s' "$CI_STATE" "$SOURCE_COMMIT"
+      [[ -z "$CI_URL" ]] || printf ': %s' "$CI_URL"
+      printf '\n'
+      [[ -z "$GATE_FORCED" ]] || printf '\nShipped with FORCE=%s.\n' "$GATE_FORCED"
+    } >> "$NOTES_FILE"
     # Collect CLI assets if they exist; the * glob would fail-fast under
     # `set -e` if dist/kuso-* is empty, so check first.
     CLI_ASSETS=()
@@ -1881,6 +1960,9 @@ if [[ "${KUSO_RELEASE_COMMIT:-0}" == "1" ]]; then
     skills/kuso/SKILL.md
     # The clone-image digest pin from step 2a.
     server-go/internal/buildcontroller/buildcontroller.go
+    # The node-update and Renovate digest pins from step 2a+.
+    server-go/internal/pkgupdates/apply.go
+    server-go/internal/deps/job.go
     # The incident-agent digest pin from step 2a'.
     server-go/internal/incidents/jobs.go
     deploy/incident-agent-refresher.yaml

@@ -86,7 +86,7 @@ else
   docker run --rm -v "${REPO_ROOT}:/src:ro" -v "${STATE_DIR}/bin:/out" \
     -v kuso-sandbox-gocache:/go -w /src/cli \
     -e GOOS="$goos" -e GOARCH="$goarch" -e CGO_ENABLED=0 -e GOFLAGS=-buildvcs=false \
-    golang:1.26-bookworm go build -o /out/kuso ./cmd
+    golang:1.26.12-bookworm go build -o /out/kuso ./cmd
 fi
 
 log "waiting for the API"
