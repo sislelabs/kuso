@@ -304,8 +304,13 @@ function ConfigSection({
         />
       </div>
 
-      <SettingsField label="Agent image" hint="Optional override of the agent container image.">
+      <SettingsField
+        label="Agent image"
+        hint="Optional override of the agent container image."
+        htmlFor="incident-agent-image"
+      >
         <Input
+          id="incident-agent-image"
           value={draft.agentImage ?? ""}
           disabled={readOnly}
           placeholder="ghcr.io/sislelabs/kuso-incident-agent:latest"
