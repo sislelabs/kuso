@@ -1,8 +1,8 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -65,8 +65,8 @@ func (h *ImportComposeHandler) Preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req ComposeRequest
-	if err := json.Unmarshal(body, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid request body")
+	if err := decodeStrict(bytes.NewReader(body), &req); err != nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, "invalid request body"))
 		return
 	}
 	if req.Compose == "" {

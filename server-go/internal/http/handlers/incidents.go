@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"crypto/subtle"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -164,7 +163,7 @@ func (h *IncidentsHandler) Feedback(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 
 	var body feedbackRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -253,8 +252,8 @@ func (h *IncidentsHandler) Thread(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Thread string `json:"thread"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Thread == "" {
-		writeErr(w, http.StatusBadRequest, "thread required")
+	if err := decodeStrict(r.Body, &req); err != nil || req.Thread == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "thread required"))
 		return
 	}
 	if err := h.DB.SetIncidentThread(ctx, id, req.Thread); err != nil {
@@ -340,7 +339,7 @@ func (h *IncidentsHandler) Findings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body findingsRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -406,7 +405,7 @@ func (h *IncidentsHandler) PR(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var body prRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

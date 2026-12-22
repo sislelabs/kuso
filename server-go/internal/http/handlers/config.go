@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -97,7 +96,7 @@ func (h *ConfigHandler) UpdateSettings(w http.ResponseWriter, r *http.Request) {
 	var body struct {
 		Settings map[string]any `json:"settings"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Settings == nil {
+	if err := decodeStrict(r.Body, &body); err != nil || body.Settings == nil {
 		// err may be nil here (valid JSON, missing settings key).
 		msg := "bad request: settings object required"
 		if err != nil {
@@ -238,7 +237,7 @@ func (h *ConfigHandler) ListPodSizes(w http.ResponseWriter, r *http.Request) {
 // CreatePodSize inserts a new PodSize.
 func (h *ConfigHandler) CreatePodSize(w http.ResponseWriter, r *http.Request) {
 	var p db.PodSize
-	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+	if err := decodeStrict(r.Body, &p); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -265,7 +264,7 @@ func (h *ConfigHandler) CreatePodSize(w http.ResponseWriter, r *http.Request) {
 // UpdatePodSize replaces the named PodSize columns.
 func (h *ConfigHandler) UpdatePodSize(w http.ResponseWriter, r *http.Request) {
 	var p db.PodSize
-	if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+	if err := decodeStrict(r.Body, &p); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -335,7 +334,7 @@ func (h *ConfigHandler) GetDefaultPodSize(w http.ResponseWriter, r *http.Request
 // services are not changed.
 func (h *ConfigHandler) SetDefaultPodSize(w http.ResponseWriter, r *http.Request) {
 	var body defaultPodSizeBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

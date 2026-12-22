@@ -70,7 +70,7 @@ func (h *EnvIsolationHandler) Set(w http.ResponseWriter, r *http.Request) {
 		NonProductionEnvs *bool `json:"nonProductionEnvs"`
 	}
 	if err := decodeJSON(w, r, &in); err != nil || in.Enabled == nil {
-		writeErr(w, http.StatusBadRequest, `body must be {"enabled": true|false, "nonProductionEnvs"?: true|false}`)
+		writeErr(w, http.StatusBadRequest, badBody(err, `body must be {"enabled": true|false, "nonProductionEnvs"?: true|false}`))
 		return
 	}
 	rep, err := h.Svc.SetEnabled(r.Context(), project, *in.Enabled, in.NonProductionEnvs)

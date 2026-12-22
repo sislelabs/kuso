@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -112,8 +111,8 @@ type SetPITRRequest struct {
 func (h *BackupsHandler) SetPITR(w http.ResponseWriter, r *http.Request) {
 	project, addon := chi.URLParam(r, "project"), chi.URLParam(r, "addon")
 	var req SetPITRRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Enabled == nil {
-		writeErr(w, http.StatusBadRequest, "enabled required")
+	if err := decodeStrict(r.Body, &req); err != nil || req.Enabled == nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, "enabled required"))
 		return
 	}
 	ctx, cancel := backupCtx(r)
@@ -198,8 +197,8 @@ type PITRRestoreRequest struct {
 func (h *BackupsHandler) RestorePITR(w http.ResponseWriter, r *http.Request) {
 	project, addon := chi.URLParam(r, "project"), chi.URLParam(r, "addon")
 	var req PITRRestoreRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.TargetTime == "" || req.Into == "" {
-		writeErr(w, http.StatusBadRequest, "targetTime and into required")
+	if err := decodeStrict(r.Body, &req); err != nil || req.TargetTime == "" || req.Into == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "targetTime and into required"))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), time.Minute)

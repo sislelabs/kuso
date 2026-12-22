@@ -45,8 +45,8 @@ func (h *SettingsHandler) PutNetwork(w http.ResponseWriter, r *http.Request) {
 		BlockNodeIPs *bool `json:"blockNodeIPs"`
 		Force        bool  `json:"force"`
 	}
-	if err := decodeSettingsBody(r, &in); err != nil || in.BlockNodeIPs == nil {
-		writeErr(w, http.StatusBadRequest, `body must be {"blockNodeIPs": true|false, "force"?: true}`)
+	if err := decodeStrict(r.Body, &in); err != nil || in.BlockNodeIPs == nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, `body must be {"blockNodeIPs": true|false, "force"?: true}`))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)

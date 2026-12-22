@@ -338,7 +338,7 @@ func (h *VulnsHandler) ServiceScan(w http.ResponseWriter, r *http.Request) {
 		Env string `json:"env"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil && !errors.Is(err, io.EOF) {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeErr(w, http.StatusBadRequest, badBody(err, "invalid json"))
 		return
 	}
 	env := body.Env
@@ -391,7 +391,7 @@ func (h *VulnsHandler) PutPolicy(w http.ResponseWriter, r *http.Request) {
 		Mode string `json:"mode"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeErr(w, http.StatusBadRequest, badBody(err, "invalid json"))
 		return
 	}
 	if !vulnscan.ValidPolicy(body.Mode) {
@@ -461,7 +461,7 @@ func (h *VulnsHandler) addIgnore(w http.ResponseWriter, r *http.Request, scope, 
 		ExpiresInDays *int   `json:"expiresInDays"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeErr(w, http.StatusBadRequest, badBody(err, "invalid json"))
 		return
 	}
 	body.VulnID, body.Reason = strings.TrimSpace(body.VulnID), strings.TrimSpace(body.Reason)
@@ -734,7 +734,7 @@ func (h *VulnsHandler) PutSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	prev := in
 	if err := decodeJSON(w, r, &in); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid json")
+		writeErr(w, http.StatusBadRequest, badBody(err, "invalid json"))
 		return
 	}
 	if err := vulnscan.ValidateSettings(in); err != nil {

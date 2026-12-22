@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -142,8 +141,8 @@ func (h *BackupsHandler) Drill(w http.ResponseWriter, r *http.Request) {
 	addon := chi.URLParam(r, "addon")
 	var req DrillRequest
 	if r.ContentLength != 0 {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeErr(w, http.StatusBadRequest, "invalid body")
+		if err := decodeStrict(r.Body, &req); err != nil {
+			writeErr(w, http.StatusBadRequest, badBody(err, "invalid body"))
 			return
 		}
 	}

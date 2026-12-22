@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,7 +30,7 @@ func (h *BuildsHandler) Restart(w http.ResponseWriter, r *http.Request) {
 	// a chunked body (ContentLength -1) naming a staging env used to be
 	// skipped and restart production instead.
 	if r.Body != nil && r.Body != http.NoBody {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+		if err := decodeStrict(r.Body, &req); err != nil && !errors.Is(err, io.EOF) {
 			writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 			return
 		}

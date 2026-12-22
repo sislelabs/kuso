@@ -22,7 +22,6 @@ package handlers
 import (
 	"context"
 	"crypto/x509"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -137,7 +136,7 @@ func (h *GithubConfigureHandler) Configure(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var body configureRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

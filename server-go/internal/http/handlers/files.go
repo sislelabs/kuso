@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -46,8 +45,8 @@ func (h *ProjectsHandler) ListFiles(w http.ResponseWriter, r *http.Request) {
 // one at path. Project admins only: a mounted file can be code.
 func (h *ProjectsHandler) SetFile(w http.ResponseWriter, r *http.Request) {
 	var body kube.KusoFile
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxFileBody)).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "bad request: invalid JSON body (a file's content can be 64 KiB)")
+	if err := decodeStrict(io.LimitReader(r.Body, maxFileBody), &body); err != nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, "bad request: invalid JSON body (a file's content can be 64 KiB)"))
 		return
 	}
 	ctx, cancel := projectCtx(r)

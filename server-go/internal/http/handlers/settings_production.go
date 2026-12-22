@@ -49,8 +49,8 @@ func (h *SettingsHandler) PutProductionAccess(w http.ResponseWriter, r *http.Req
 	var in struct {
 		EditorsMayEditProduction *bool `json:"editorsMayEditProduction"`
 	}
-	if err := decodeSettingsBody(r, &in); err != nil || in.EditorsMayEditProduction == nil {
-		writeErr(w, http.StatusBadRequest, `body must be {"editorsMayEditProduction": true|false}`)
+	if err := decodeStrict(r.Body, &in); err != nil || in.EditorsMayEditProduction == nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, `body must be {"editorsMayEditProduction": true|false}`))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)

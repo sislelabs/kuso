@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
@@ -23,7 +22,7 @@ func (h *ProjectsHandler) TestHealthcheck(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var req projects.HealthProbeRequest
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&req); err != nil {
+	if err := decodeStrict(http.MaxBytesReader(w, r.Body, 4<<10), &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

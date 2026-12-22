@@ -7,7 +7,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -65,7 +64,7 @@ func (h *CronsHandler) AddProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req crons.CreateProjectCronRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
@@ -95,7 +94,7 @@ func (h *CronsHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req crons.UpdateProjectCronRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON body: "+err.Error())
 		return
 	}
@@ -254,7 +253,7 @@ func (h *CronsHandler) Source(w http.ResponseWriter, r *http.Request) {
 
 func (h *CronsHandler) Add(w http.ResponseWriter, r *http.Request) {
 	var req crons.CreateCronRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -284,7 +283,7 @@ func (h *CronsHandler) Add(w http.ResponseWriter, r *http.Request) {
 
 func (h *CronsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var req crons.UpdateCronRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+	if err := decodeStrict(r.Body, &req); err != nil && !errors.Is(err, io.EOF) {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

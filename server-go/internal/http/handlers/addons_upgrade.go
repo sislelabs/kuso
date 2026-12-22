@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"time"
@@ -57,7 +56,7 @@ func (h *AddonsHandler) GetUpgrade(w http.ResponseWriter, r *http.Request) {
 
 func (h *AddonsHandler) StartUpgrade(w http.ResponseWriter, r *http.Request) {
 	var req pgupgrade.Request
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -77,8 +76,8 @@ func confirmed(w http.ResponseWriter, r *http.Request, what string) (pgupgrade.R
 		pgupgrade.Replace
 	}
 	addon := chi.URLParam(r, "addon")
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Confirm != addon {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("%s: set \"confirm\":%q to acknowledge", what, addon))
+	if err := decodeStrict(r.Body, &req); err != nil || req.Confirm != addon {
+		writeErr(w, http.StatusBadRequest, badBody(err, fmt.Sprintf("%s: set \"confirm\":%q to acknowledge", what, addon)))
 		return req.Replace, false
 	}
 	return req.Replace, true

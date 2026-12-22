@@ -946,11 +946,15 @@ type decision struct {
 	Note string `json:"note"`
 }
 
-func readDecision(r *http.Request) decision {
+// readDecision reads the optional {note}; false when it has already answered.
+func readDecision(w http.ResponseWriter, r *http.Request) (decision, bool) {
 	var d decision
-	_ = json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&d)
+	if err := decodeStrict(io.LimitReader(r.Body, 4096), &d); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
+		return d, false
+	}
 	d.Note = strings.TrimSpace(d.Note)
-	return d
+	return d, true
 }
 
 // Reject turns a request down; its requester may withdraw it the same way.
@@ -970,7 +974,10 @@ func (c *ChangeRequests) Reject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "forbidden: deciding a change request needs the project admin role of "+cr.Project)
 		return
 	}
-	d := readDecision(r)
+	d, ok := readDecision(w, r)
+	if !ok {
+		return
+	}
 	if err := c.DB.ClaimChangeRequest(ctx, cr.ID, status, claims.UserID, callerName(claims), d.Note); err != nil {
 		c.decideFail(w, err)
 		return
@@ -1006,7 +1013,10 @@ func (c *ChangeRequests) Approve(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, fmt.Sprintf("this change request is %s", cr.Status))
 		return
 	}
-	d := readDecision(r)
+	d, ok := readDecision(w, r)
+	if !ok {
+		return
+	}
 	if s := c.stale(ctx, cr); s != "" {
 		if err := c.DB.ClaimChangeRequest(ctx, cr.ID, db.ChangeStale, claims.UserID, callerName(claims), d.Note); err != nil {
 			c.decideFail(w, err)

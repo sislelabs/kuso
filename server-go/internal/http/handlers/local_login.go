@@ -100,8 +100,8 @@ func (h *SettingsHandler) PutAuth(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		LocalLoginDisabled *bool `json:"localLoginDisabled"`
 	}
-	if err := decodeSettingsBody(r, &in); err != nil || in.LocalLoginDisabled == nil {
-		writeErr(w, http.StatusBadRequest, `body must be {"localLoginDisabled": true|false}`)
+	if err := decodeStrict(r.Body, &in); err != nil || in.LocalLoginDisabled == nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, `body must be {"localLoginDisabled": true|false}`))
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)

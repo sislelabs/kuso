@@ -24,9 +24,9 @@ import (
 // ever reaches h.Svc, so a nil service that would panic on use is itself
 // part of the assertion (a passing gate would blow up the test loudly).
 
-func newEditorReq(t *testing.T, method, target string) *http.Request {
+func newEditorReq(t *testing.T, method, target, body string) *http.Request {
 	t.Helper()
-	r := httptest.NewRequest(method, target, strings.NewReader(`{"name":"nightly","schedule":"* * * * *","command":["printenv"]}`))
+	r := httptest.NewRequest(method, target, strings.NewReader(body))
 	c := &auth.Claims{UserID: "u1", Permissions: []string{}}
 	r = r.WithContext(auth.WithClaimsForTest(r.Context(), c))
 	// chi URL params.
@@ -45,7 +45,7 @@ func TestCronAdd_EditorWithoutSecretsRead_Forbidden(t *testing.T) {
 
 	h := &CronsHandler{DB: d, Logger: slog.Default()}
 	rr := httptest.NewRecorder()
-	h.Add(rr, newEditorReq(t, http.MethodPost, "/api/projects/p1/services/svc/crons"))
+	h.Add(rr, newEditorReq(t, http.MethodPost, "/api/projects/p1/services/svc/crons", `{"name":"nightly","schedule":"* * * * *","command":["printenv"]}`))
 
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("editor add: status=%d want 403 (body=%s)", rr.Code, rr.Body.String())
@@ -61,7 +61,7 @@ func TestCronUpdate_EditorWithoutSecretsRead_Forbidden(t *testing.T) {
 
 	h := &CronsHandler{DB: d, Logger: slog.Default()}
 	rr := httptest.NewRecorder()
-	h.Update(rr, newEditorReq(t, http.MethodPatch, "/api/projects/p1/services/svc/crons/nightly"))
+	h.Update(rr, newEditorReq(t, http.MethodPatch, "/api/projects/p1/services/svc/crons/nightly", `{"schedule":"* * * * *","command":["printenv"]}`))
 
 	if rr.Code != http.StatusForbidden {
 		t.Fatalf("editor update: status=%d want 403 (body=%s)", rr.Code, rr.Body.String())
