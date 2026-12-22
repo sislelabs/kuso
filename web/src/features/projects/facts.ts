@@ -364,13 +364,15 @@ export interface ProjectHealthLine {
 export function projectHealthLine(
   services: ReadonlyArray<{ short: string; status: { kind: string; tone: string } }>,
   // null when uptime checks are off or unavailable.
-  uptime: ReadonlyArray<{ service: string; state: string }> | null,
+  uptime: ReadonlyArray<{ service: string; state: string; stale?: boolean }> | null,
   addons: ReadonlyArray<{ tone: string }> = [],
 ): ProjectHealthLine {
   const names = new Set(services.map((s) => s.short));
-  const checks = (uptime ?? []).filter((u) => names.has(u.service) && ["up", "failing", "down"].includes(u.state));
+  const answers = (uptime ?? []).filter((u) => names.has(u.service) && ["up", "failing", "down"].includes(u.state));
+  // An old answer doesn't count as checked.
+  const checks = answers.filter((u) => !u.stale);
   const checked = new Set(checks.map((u) => u.service));
-  const allUp = checks.every((u) => u.state === "up");
+  const allUp = checks.length === answers.length && checks.every((u) => u.state === "up");
   const failing: string[] = [];
   const buildFailed: string[] = [];
   const degraded: string[] = [];
