@@ -12,8 +12,10 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
+	"kuso/server/internal/builds"
 	"kuso/server/internal/config"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/notify"
 )
 
 // previewTarget is what a preview is made for: a pull request, or a branch
@@ -23,13 +25,14 @@ type previewTarget struct {
 	pr   int
 	slug string // branch env only
 	name string // branch env only: the branch
+	url  string // the pull request's page, "" for a branch env
 }
 
 func targetOf(pr *PullRequestEvent) previewTarget {
 	if pr.branchSlug != "" {
 		return previewTarget{slug: pr.branchSlug, name: pr.HeadRef}
 	}
-	return previewTarget{pr: pr.Number}
+	return previewTarget{pr: pr.Number, url: pr.URL}
 }
 
 func (t previewTarget) branch() bool { return t.slug != "" }
@@ -52,6 +55,18 @@ func (t previewTarget) host(short, baseDomain string) string {
 		return short + "-" + t.slug + "." + baseDomain
 	}
 	return fmt.Sprintf("%s-pr-%d.%s", short, t.pr, baseDomain)
+}
+
+// cardLinks is where a notification about the preview leads: its pull
+// request, or the service (project without one) when there is none.
+func (t previewTarget) cardLinks(project, service string) (string, []builds.EnvelopeLink) {
+	if t.url != "" {
+		return t.url, []builds.EnvelopeLink{{Label: "Pull request", URL: t.url}}
+	}
+	if service != "" {
+		return notify.ServiceLink(project, service, "", ""), nil
+	}
+	return "/projects/" + project, nil
 }
 
 func (t previewTarget) String() string {

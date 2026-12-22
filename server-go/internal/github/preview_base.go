@@ -146,7 +146,10 @@ func (d *Dispatcher) reportPreviewSkipped(ctx context.Context, proj *kube.KusoPr
 		return
 	}
 	if d.Notifier != nil {
+		link, links := t.cardLinks(proj.Name, "")
 		d.Notifier.Emit(builds.EventEnvelope{
+			URL:   link,
+			Links: links,
 			Type:  "build.failed",
 			Title: fmt.Sprintf("Preview for %s not deployed: %s", t, proj.Name),
 			Body: msg + ". Previews copy their config and secrets from a " + baseName +

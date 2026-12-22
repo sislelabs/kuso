@@ -108,4 +108,7 @@ func TestDispatch_PROpened_CloneFailureFailsClosed(t *testing.T) {
 	if ev.Severity != "error" || ev.Project != "alpha" || ev.Service != "web" || !strings.Contains(ev.Body, "admission webhook timeout") {
 		t.Errorf("failure event lacks project/service/cause: %+v", ev)
 	}
+	if want := "https://github.com/example/alpha/pull/42"; ev.URL != want || len(ev.Links) != 1 || ev.Links[0].URL != want {
+		t.Errorf("card links = %q %+v, want %s", ev.URL, ev.Links, want)
+	}
 }
