@@ -1,13 +1,12 @@
 // Outbox worker pool — drains NotificationOutbox rows and delivers
 // to webhooks with exponential backoff. The dispatcher's Emit path
 // enqueues one row per matching channel; this file owns the drain
-// side. Workers compete via SELECT … FOR UPDATE SKIP LOCKED so
-// multiple in-process workers (and even multiple replicas) drain in
-// parallel without double-delivery.
+// side. db.ClaimOutboxRow hands each worker its own row, so channels
+// drain in parallel, each one message at a time and in order.
 //
 // Lifetime: the pool is leader-gated by the dispatcher's existing
 // leader hook so multi-replica installs don't N-times-deliver the
-// same row. The SKIP LOCKED guard would prevent double-delivery
+// same row. The claim would prevent double-delivery
 // across replicas anyway, but skipping the entire workload on
 // followers avoids the wasted SELECTs.
 
@@ -19,6 +18,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand/v2"
+	"net/http"
 	"runtime/debug"
 	"sync"
 	"time"
@@ -55,10 +55,24 @@ const outboxBackoffBase = 5 * time.Second
 // pending stay > 0.
 const outboxBackoffMax = 5 * time.Minute
 
+const (
+	// outboxDefaultHold is the pause after a 429 that names none.
+	outboxDefaultHold = 30 * time.Second
+	// outboxMaxHold caps the pause a receiver can ask for.
+	outboxMaxHold = time.Hour
+	// outboxMaxAge: a throttled channel's messages older than this are
+	// dropped. Throttling costs no attempt, so nothing else ends them, and
+	// by then the news is old.
+	outboxMaxAge = 6 * time.Hour
+	// outboxSendTimeout bounds a delivery and its bookkeeping once the
+	// server is shutting down; well inside db.OutboxClaimLease.
+	outboxSendTimeout = 45 * time.Second
+)
+
 // StartOutboxWorkers launches the configured number of worker
 // goroutines. Each runs claim → deliver → mark in a loop until ctx
 // is canceled. Safe to call once at boot from the leader-gated
-// startSingletons closure; SKIP LOCKED makes additional replicas
+// startSingletons closure; the claim makes additional replicas
 // running the same workers correctness-safe but it'd waste their
 // DB time. The dispatcher's existing leader hook handles the gate.
 //
@@ -144,7 +158,13 @@ func (d *Dispatcher) drainOne(ctx context.Context, claimed func()) (processed bo
 		}
 		return false, err
 	}
+	d.sending.Add(1)
+	defer d.sending.Done()
 	claimed()
+	// A shutdown between the receiver's answer and the bookkeeping would
+	// send the message again.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), outboxSendTimeout)
+	defer cancel()
 	defer func() {
 		r := recover()
 		if r == nil {
@@ -216,9 +236,46 @@ func (d *Dispatcher) drainOne(ctx context.Context, claimed func()) (processed bo
 				"lastError", derr.Error())
 			return true, nil
 		}
+		if ue.Status == http.StatusTooManyRequests {
+			return true, d.holdChannel(ctx, row, derr.Error(), ue.RetryAfter)
+		}
 		return true, d.recordFailedAttempt(ctx, row, derr.Error(), ue.RetryAfter)
 	}
 	return true, d.recordFailedAttempt(ctx, row, derr.Error(), 0)
+}
+
+// holdChannel pauses a channel that answered 429 for as long as it asked,
+// and gives up on what has been waiting too long.
+func (d *Dispatcher) holdChannel(ctx context.Context, row *db.OutboxRow, reason string, retryAfter time.Duration) error {
+	if retryAfter <= 0 {
+		retryAfter = outboxDefaultHold
+	}
+	if err := d.db.HoldOutboxChannel(ctx, row.ID, reason, time.Now().Add(min(retryAfter, outboxMaxHold))); err != nil {
+		return err
+	}
+	if time.Since(row.CreatedAt) < outboxMaxAge {
+		return nil
+	}
+	n, err := d.db.ExpireOutboxRows(ctx, row.NotificationID, "throttled for over "+outboxMaxAge.String()+": "+reason, time.Now().Add(-outboxMaxAge))
+	if err != nil {
+		return err
+	}
+	metricsExpired.Add(float64(n))
+	d.logger.Error("notify: channel throttled for too long, dropped its oldest messages",
+		"channelId", row.NotificationID, "dropped", n, "olderThan", outboxMaxAge, "lastError", reason)
+	return nil
+}
+
+// WaitSends waits for the deliveries in flight, at most timeout. Call it
+// after the workers' context is cancelled.
+func (d *Dispatcher) WaitSends(timeout time.Duration) {
+	done := make(chan struct{})
+	go func() { d.sending.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(timeout):
+		d.logger.Warn("notify: deliveries still in flight at shutdown; they may be sent twice")
+	}
 }
 
 // recordFailedAttempt advances the row's retry schedule: the receiver's

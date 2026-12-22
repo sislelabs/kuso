@@ -391,8 +391,10 @@ CREATE TABLE IF NOT EXISTS "NotificationOutbox" (
     "lastError" TEXT,
     "nextAttemptAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "deliveredAt" TIMESTAMPTZ,
-    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "holdUntil" TIMESTAMPTZ                     -- no other row of the channel is sent before this
 );
+ALTER TABLE "NotificationOutbox" ADD COLUMN IF NOT EXISTS "holdUntil" TIMESTAMPTZ;
 -- Workers query (deliveredAt IS NULL, nextAttemptAt <= NOW()) and
 -- order by nextAttemptAt — partial index keeps the hot path off the
 -- delivered-tail of the table.

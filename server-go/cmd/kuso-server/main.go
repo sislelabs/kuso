@@ -2079,15 +2079,19 @@ func main() {
 						Project:     project,
 						Service:     short,
 						Title:       fmt.Sprintf("✗ Release failed · %s/%s", project, short),
-						Description: msg + "\nThe new image was not deployed; existing pods keep running the previous version.",
+						Description: "The new image was not deployed; existing pods keep running the previous version.\n" + msg,
 						Body:        msg,
+						URL:         notify.ServiceLink(project, short, "deployments", ""),
 						Severity:    "error",
 					})
 				},
 			}
 			if buildSvc != nil {
 				irWatcher.Namespaces = buildSvc.ScanNamespaces
-				irWatcher.OnPromoted = buildSvc.FollowImage
+				irWatcher.OnPromoted = func(ctx context.Context, env *kube.KusoEnvironment, img kube.KusoImage, build string) error {
+					closeReleaseFailure(ctx, notifyDisp, env, logger)
+					return buildSvc.FollowImage(ctx, env, img, build)
+				}
 				a := newSnapshotAdapter(kubeClient, *namespace)
 				a.addons.NSResolver = buildSvc.NSResolver
 				irWatcher.Snapshot = (&builds.PredeploySnapshotter{Kinds: a, Jobs: a}).Snapshot
@@ -2314,10 +2318,12 @@ func main() {
 	}
 	<-drainCtx.Done()
 	cancelWorkers()
+	settled := time.After(shutdownSettle)
+	notifyDisp.WaitSends(shutdownSettle)
 	// Brief settle to let any goroutine that read ctx.Done() finish
 	// its return path. Doesn't need to be exact — Postgres
 	// connections close fast.
-	time.Sleep(shutdownSettle)
+	<-settled
 	logger.Info("shutdown complete")
 }
 
@@ -2856,6 +2862,23 @@ func redactDSN(dsn string) string {
 		return dsn
 	}
 	return prefix[:colon] + ":***" + dsn[at:]
+}
+
+// closeReleaseFailure ends the open "Release failed" of an env whose image
+// was deployed after all. No build runs for it, so nothing else would.
+func closeReleaseFailure(ctx context.Context, d *notify.Dispatcher, env *kube.KusoEnvironment, logger *slog.Logger) {
+	project, short, group := env.Spec.Project, strings.TrimPrefix(env.Spec.Service, env.Spec.Project+"-"), env.Labels[kube.LabelEnv]
+	msg := "The release hook succeeded and the new image is deployed."
+	err := d.EmitIfOpen(ctx, notify.EventBuildFailed, func(o db.NotificationEvent) bool {
+		return o.Project == project && o.Service == short && (o.Extra["env"] == "" || o.Extra["env"] == group)
+	}, notify.Event{
+		Type: notify.EventBuildSucceeded, Severity: "info", Project: project, Service: short, Env: group,
+		Title: "✓ Deployed · " + notify.Scope(project, short, group), Description: msg, Body: msg,
+		URL: notify.ServiceLink(project, short, "deployments", group),
+	})
+	if err != nil {
+		logger.Warn("close release failure", "env", env.Name, "err", err)
+	}
 }
 
 // notifyAdapter satisfies builds.EventEmitter by forwarding to the
