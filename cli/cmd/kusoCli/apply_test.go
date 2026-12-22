@@ -52,8 +52,10 @@ func TestRenderApplyResult_PrintsFieldDiffs(t *testing.T) {
 				{"field": "domains", "from": "[a.com(tls)]", "to": "(none)", "destructive": true},
 				{"field": "port", "from": "8080", "to": "9090"}
 			]},
-			{"resource": "addon:db", "notApplied": true, "fields": [{"field": "version", "from": "16", "to": "17"}]}
+			{"resource": "addon:db", "notApplied": true, "fields": [{"field": "version", "from": "16", "to": "17"}]},
+			{"resource": "project:shop", "fields": [{"field": "quota.cpu", "from": "4", "to": "8"}]}
 		],
+		"adminChanges": [{"resource": "project:shop", "fields": ["quota.cpu"]}],
 		"warnings": ["service api: env FEATURE_X is {secret: true} but the service's Secret doesn't hold it"]
 	}`)
 	var out bytes.Buffer
@@ -71,6 +73,8 @@ func TestRenderApplyResult_PrintsFieldDiffs(t *testing.T) {
 		"addon db (drift, not applied",
 		"version: 16 → 17",
 		"FEATURE_X",
+		"~ project shop",
+		"needs an instance admin:\n  ! project:shop: quota.cpu",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output missing %q:\n%s", want, got)

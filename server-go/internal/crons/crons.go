@@ -642,6 +642,9 @@ func (s *Service) addProject(ctx context.Context, project string, req CreateProj
 	// Ownership-check the onFailure signing-key secretRef BEFORE the CR
 	// is written (HIGH-1). A nil OnFailure/SecretRef carries no risk.
 	if req.OnFailure != nil {
+		if req.OnFailure.WebhookURL == redact.Mask {
+			return nil, errMaskedWebhook
+		}
 		if err := s.validateOnFailureSecretRef(ctx, project, req.OnFailure.SecretRef); err != nil {
 			return nil, err
 		}
@@ -1087,6 +1090,8 @@ func (s *Service) validateOnFailureSecretRef(ctx context.Context, project string
 	return fmt.Errorf("%w: onFailure.secretRef.name %q is not a secret owned by project %q", ErrConflict, name, project)
 }
 
+var errMaskedWebhook = fmt.Errorf("%w: onFailure.webhookURL is the mask placeholder and no webhook is stored", ErrInvalid)
+
 // UpdateProject patches a project-scoped (kind=http / kind=command)
 // cron. Mirrors the per-service Update flow but reads/writes the CR
 // at "<project>-<name>" (no service segment in the name) and lets
@@ -1191,13 +1196,17 @@ func (s *Service) updateProject(ctx context.Context, project, name string, req U
 			cr.Spec.StartingDeadlineSeconds = *req.StartingDeadlineSeconds
 		}
 		if req.OnFailure != nil {
+			url := req.OnFailure.WebhookURL
+			if url == redact.Mask {
+				if cr.Spec.OnFailure == nil || cr.Spec.OnFailure.WebhookURL == "" {
+					return errMaskedWebhook
+				}
+				url = cr.Spec.OnFailure.WebhookURL
+			}
 			if req.OnFailure.Clear {
 				cr.Spec.OnFailure = nil
-			} else if req.OnFailure.WebhookURL != "" {
-				cr.Spec.OnFailure = &kube.KusoCronOnFailure{
-					WebhookURL: req.OnFailure.WebhookURL,
-					SecretRef:  req.OnFailure.SecretRef,
-				}
+			} else if url != "" {
+				cr.Spec.OnFailure = &kube.KusoCronOnFailure{WebhookURL: url, SecretRef: req.OnFailure.SecretRef}
 			}
 		}
 		return nil

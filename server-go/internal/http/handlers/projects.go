@@ -1724,12 +1724,19 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	if adopt && len(plan.AddonsRetained) > 0 && !requireProjectAccess(ctx, w, h.DB, f.Project, db.ProjectRoleAdmin) {
 		return
 	}
-	if len(plan.ExecChanges) > 0 && !callerCanReadSecrets(ctx, h.DB, f.Project) {
-		parts := make([]string, 0, len(plan.ExecChanges))
-		for _, c := range plan.ExecChanges {
+	listed := func(changes []spec.ExecChange) string {
+		parts := make([]string, 0, len(changes))
+		for _, c := range changes {
 			parts = append(parts, c.Resource+" ("+strings.Join(c.Fields, ", ")+")")
 		}
-		writeErr(w, http.StatusForbidden, "forbidden: this kuso.yml changes "+strings.Join(parts, "; ")+
+		return strings.Join(parts, "; ")
+	}
+	if len(plan.AdminChanges) > 0 && !isInstanceAdmin(ctx) {
+		writeErr(w, http.StatusForbidden, "forbidden: this kuso.yml changes "+listed(plan.AdminChanges)+", which needs an instance admin")
+		return
+	}
+	if len(plan.ExecChanges) > 0 && !callerCanReadSecrets(ctx, h.DB, f.Project) {
+		writeErr(w, http.StatusForbidden, "forbidden: this kuso.yml changes "+listed(plan.ExecChanges)+
 			", which runs code with the service's secrets and requires the project admin role")
 		return
 	}
@@ -1837,6 +1844,9 @@ func (h *ProjectsHandler) Spec(w http.ResponseWriter, r *http.Request) {
 		for i := range f.Crons {
 			f.Crons[i].Command = redact.Argv(f.Crons[i].Command)
 			f.Crons[i].URL = redact.URL(f.Crons[i].URL)
+			if f.Crons[i].OnFailure != nil {
+				f.Crons[i].OnFailure.WebhookURL = envMaskSentinel
+			}
 		}
 		for _, e := range f.Environments {
 			for _, s := range e.Services {

@@ -134,9 +134,9 @@ func (o PublicTCPOptions) empty() bool {
 	return o.SourceRanges == nil && o.MaxConnections == nil
 }
 
-// normalize validates the options and rewrites each CIDR to its
+// Normalize validates the options and rewrites each CIDR to its
 // canonical network form, dropping duplicates.
-func (o PublicTCPOptions) normalize() (PublicTCPOptions, error) {
+func (o PublicTCPOptions) Normalize() (PublicTCPOptions, error) {
 	if o.MaxConnections != nil && (*o.MaxConnections < 0 || *o.MaxConnections > maxPublicTCPConnections) {
 		return o, fmt.Errorf("%w: maxConnections must be between 0 and %d", ErrInvalid, maxPublicTCPConnections)
 	}
@@ -176,6 +176,26 @@ func (o PublicTCPOptions) applyTo(pt *kube.KusoAddonPublicTCP) {
 	}
 }
 
+// CheckPublicTCP reports what EnablePublicTCP would refuse for an addon with
+// this spec, without writing.
+func CheckPublicTCP(spec *kube.KusoAddonSpec, opts PublicTCPOptions) error {
+	if _, _, ok := PublicTCPPool(); !ok {
+		return ErrPublicTCPNotConfigured
+	}
+	if _, err := opts.Normalize(); err != nil {
+		return err
+	}
+	if err := checkPublicTCPSupported(spec); err != nil {
+		return err
+	}
+	// An s3 exposure made before this check keeps its port
+	// (reconcilehealth flags it), a new one is refused.
+	if pt := spec.PublicTCP; spec.Kind == "s3" && (pt == nil || !pt.Enabled || pt.Port <= 0) {
+		return ErrPublicTCPS3Plaintext
+	}
+	return nil
+}
+
 // EnablePublicTCP flips spec.publicTCP.{enabled:true,port:<allocated>}
 // on the addon, allocating the next free port from the configured
 // pool, and applies opts in the same write so a restricted endpoint is
@@ -183,11 +203,8 @@ func (o PublicTCPOptions) applyTo(pt *kube.KusoAddonPublicTCP) {
 // Idempotent: if the addon already has an allocated port it is kept and
 // only opts are applied.
 func (s *Service) EnablePublicTCP(ctx context.Context, project, name string, opts PublicTCPOptions) (*kube.KusoAddonPublicTCP, error) {
-	lo, hi, ok := PublicTCPPool()
-	if !ok {
-		return nil, ErrPublicTCPNotConfigured
-	}
-	opts, err := opts.normalize()
+	lo, hi, _ := PublicTCPPool()
+	opts, err := opts.Normalize()
 	if err != nil {
 		return nil, err
 	}
@@ -212,7 +229,7 @@ func (s *Service) EnablePublicTCP(ctx context.Context, project, name string, opt
 	if !addonOwnedByProject(cur, project) {
 		return nil, fmt.Errorf("%w: addon %s/%s", ErrNotFound, project, name)
 	}
-	if err := checkPublicTCPSupported(&cur.Spec); err != nil {
+	if err := CheckPublicTCP(&cur.Spec, opts); err != nil {
 		return nil, err
 	}
 	if cur.Spec.PublicTCP != nil && cur.Spec.PublicTCP.Enabled && cur.Spec.PublicTCP.Port > 0 {
@@ -220,11 +237,6 @@ func (s *Service) EnablePublicTCP(ctx context.Context, project, name string, opt
 			return cur.Spec.PublicTCP, nil
 		}
 		return s.restrictPublicTCP(ctx, ns, fqn, project, name, opts)
-	}
-	// After the idempotent return: an s3 exposure made before this check
-	// keeps its port (reconcilehealth flags it), a new one is refused.
-	if cur.Spec.Kind == "s3" {
-		return nil, ErrPublicTCPS3Plaintext
 	}
 
 	// Build the in-use port set from every addon cluster-wide.

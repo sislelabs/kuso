@@ -250,9 +250,16 @@ type CreateAddonRequest struct {
 	// Pooler enables the opt-in PgBouncer pooler at create time.
 	// Nil = no pooler.
 	Pooler *kube.KusoAddonPooler `json:"pooler,omitempty"`
-	// Placement pins the new addon's pods. Internal only: the env-addon
-	// cloner carries the source's (already validated) placement.
+	// Placement pins the new addon's pods. Not in the JSON API: kuso.yml
+	// sets it, and the env-addon cloner carries the source's (already
+	// validated) one.
 	Placement *kube.KusoPlacement `json:"-"`
+	// Resources replaces the requests and limits Size gives, SingleNode lets
+	// the replicas of an HA postgres share a node, and WebUI opens the
+	// addon's own console through kuso. kuso.yml only.
+	Resources  map[string]any `json:"-"`
+	SingleNode bool           `json:"-"`
+	WebUI      bool           `json:"-"`
 	// TLS opts a native kind=postgres addon into in-cluster wire TLS.
 	// "" / "disable" (default) = plaintext + sslmode=disable. "require"
 	// = serve TLS + sslmode=require, for apps that mandate encrypted
@@ -514,6 +521,24 @@ func validateStorageSize(s string) error {
 	return nil
 }
 
+// validateResources lets only quantities through: the chart renders the
+// block as it is.
+func validateResources(res map[string]any) error {
+	for section, raw := range res {
+		values, ok := raw.(map[string]any)
+		if !ok || (section != "requests" && section != "limits") {
+			return fmt.Errorf("%w: resources takes only requests and limits", ErrInvalid)
+		}
+		for name, v := range values {
+			q, _ := v.(string)
+			if n, err := resource.ParseQuantity(q); err != nil || n.Sign() < 0 || !slices.Contains([]string{"cpu", "memory", "ephemeral-storage"}, name) {
+				return fmt.Errorf("%w: resources.%s.%s %q: want a quantity of cpu, memory or ephemeral-storage (e.g. 250m, 512Mi)", ErrInvalid, section, name, q)
+			}
+		}
+	}
+	return nil
+}
+
 // addonVersionRe is the OCI tag grammar. spec.version is interpolated
 // inside a quoted `image:` line in every engine template, so a quote or
 // newline would let it inject extra manifests into the helm release.
@@ -569,6 +594,14 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 	// clear 400 instead of a silent fallback to the t-shirt default.
 	if err := validateStorageSize(req.StorageSize); err != nil {
 		return nil, fmt.Errorf("%w: %s", ErrInvalid, err.Error())
+	}
+	if err := validateResources(req.Resources); err != nil {
+		return nil, err
+	}
+	if len(req.ExtraLabels) == 0 {
+		if err := s.validatePlacement(ctx, req.Placement); err != nil {
+			return nil, err
+		}
 	}
 	if req.Version != "" && !addonVersionRe.MatchString(req.Version) {
 		return nil, fmt.Errorf("%w: version must be an image tag (letters, digits, '.', '_', '-'; max 128 chars)", ErrInvalid)
@@ -657,6 +690,11 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 		return nil, err
 	}
 	if checkOnly {
+		if isExternal && len(req.ExternalCredentials) == 0 {
+			if _, err := s.externalSource(ctx, ns, fqn, req.External); err != nil {
+				return nil, externalSourceError(err, req.External, ns)
+			}
+		}
 		return &kube.KusoAddon{Spec: kube.KusoAddonSpec{
 			Project: project, Kind: req.Kind, Version: req.Version, Size: req.Size, HA: req.HA, StorageSize: req.StorageSize,
 			Database: req.Database, TLS: req.TLS, External: req.External, UseInstanceAddon: req.UseInstanceAddon, Pooler: req.Pooler,
@@ -752,10 +790,15 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 			UseInstanceAddon: req.UseInstanceAddon,
 			Pooler:           req.Pooler,
 			Placement:        req.Placement,
+			Resources:        req.Resources,
+			SingleNode:       req.SingleNode,
 			TLS:              req.TLS,
 			Backup:           s.createBackup(ctx, CRName(project, req.Name), req),
 			AppRole:          newAddonGetsAppRole(req, isExternal),
 		},
+	}
+	if req.WebUI {
+		addon.Spec.WebUI = &kube.KusoAddonWebUI{Enabled: true}
 	}
 	if req.Restore != nil {
 		req.Restore.apply(&addon.Spec)
@@ -768,10 +811,7 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 	}
 	if req.External != nil && req.External.SecretName != "" {
 		if err := s.mirrorExternalSecret(ctx, ns, project, fqn, req.External, req.Pooler); err != nil {
-			if apierrors.IsNotFound(err) {
-				return nil, fmt.Errorf("%w: external secret %q not found in namespace %s", ErrInvalid, req.External.SecretName, ns)
-			}
-			return nil, fmt.Errorf("mirror external secret: %w", err)
+			return nil, externalSourceError(err, req.External, ns)
 		}
 	}
 	createdInstanceDB := false
@@ -1051,6 +1091,8 @@ type UpdateAddonRequest struct {
 	// Subscribed envs must restart to pick up the new sslmode (envFrom
 	// resolves at container start). Nil = leave alone.
 	TLS *string `json:"tls,omitempty"`
+	// WebUI opens or closes the addon's own console. kuso.yml only.
+	WebUI *bool `json:"-"`
 }
 
 // DefaultBackupRetentionDays mirrors the CRD default and the chart's
@@ -2300,16 +2342,32 @@ func poolerConnKeys(addonFQN string, pooler *kube.KusoAddonPooler, data map[stri
 	}
 }
 
-func (s *Service) mirrorExternalSecret(ctx context.Context, ns, project, addonFQN string, ext *kube.KusoAddonExternal, pooler *kube.KusoAddonPooler) error {
+// externalSource reads the Secret an external addon mirrors.
+func (s *Service) externalSource(ctx context.Context, ns, addonFQN string, ext *kube.KusoAddonExternal) (*corev1.Secret, error) {
 	src, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, ext.SecretName, metav1.GetOptions{})
 	if err != nil {
-		return fmt.Errorf("source secret %s/%s: %w", ns, ext.SecretName, err)
+		return nil, fmt.Errorf("source secret %s/%s: %w", ns, ext.SecretName, err)
 	}
 	// The namespace also holds platform Secrets and other projects'
 	// credentials; only a Secret labelled for this exact addon may be copied.
 	if src.Labels["kuso.sislelabs.com/addon"] != addonFQN {
-		return fmt.Errorf("%w: secret %q is not labelled kuso.sislelabs.com/addon=%s — only a Secret created for this addon can be adopted",
+		return nil, fmt.Errorf("%w: secret %q is not labelled kuso.sislelabs.com/addon=%s — only a Secret created for this addon can be adopted",
 			ErrInvalid, ext.SecretName, addonFQN)
+	}
+	return src, nil
+}
+
+func externalSourceError(err error, ext *kube.KusoAddonExternal, ns string) error {
+	if apierrors.IsNotFound(err) {
+		return fmt.Errorf("%w: external secret %q not found in namespace %s", ErrInvalid, ext.SecretName, ns)
+	}
+	return fmt.Errorf("mirror external secret: %w", err)
+}
+
+func (s *Service) mirrorExternalSecret(ctx context.Context, ns, project, addonFQN string, ext *kube.KusoAddonExternal, pooler *kube.KusoAddonPooler) error {
+	src, err := s.externalSource(ctx, ns, addonFQN, ext)
+	if err != nil {
+		return err
 	}
 	data := map[string][]byte{}
 	if len(ext.SecretKeys) == 0 {
@@ -2753,6 +2811,12 @@ func (s *Service) updateMutation(ctx context.Context, ns, project, name string, 
 				}
 			}
 			addon.Spec.TLS = v
+		}
+		if req.WebUI != nil {
+			addon.Spec.WebUI = nil
+			if *req.WebUI {
+				addon.Spec.WebUI = &kube.KusoAddonWebUI{Enabled: true}
+			}
 		}
 		if req.Pooler != nil {
 			// Lazy-init so toggling the pooler doesn't disturb other

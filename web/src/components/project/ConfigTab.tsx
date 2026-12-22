@@ -252,6 +252,7 @@ function PlanView({ plan, title }: { plan: ConfigPlan; title: string }) {
       label: "update",
       tone: "text-[var(--warning)]",
       items: [
+        ...(plan.changes ?? []).filter((c) => !c.notApplied && c.resource.startsWith("project:")).map((c) => c.resource),
         ...plan.servicesToUpdate.map((n) => `service:${n}`),
         ...plan.addonsToUpdate.map((n) => `addon:${n}`),
         ...plan.cronsToUpdate.map((n) => `cron:${n}`),

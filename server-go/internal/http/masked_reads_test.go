@@ -181,7 +181,7 @@ func TestReadsWithoutSecretsReadShowNoCredential(t *testing.T) {
 		t.Fatalf("spec holds no mask:\n%s", doc)
 	}
 	plan := call(g.r, toks["admin"], "POST", apply, doc)
-	for _, field := range []string{`"buildArgs"`, `"url"`, `"command"`} {
+	for _, field := range []string{`"buildArgs"`, `"url"`, `"command"`, `"onFailure"`} {
 		if plan.Code != http.StatusOK || strings.Contains(plan.Body.String(), field) {
 			t.Errorf("plan of the masked spec changes %s: %d %s", field, plan.Code, plan.Body)
 		}

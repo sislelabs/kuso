@@ -73,6 +73,10 @@ type UpdateProjectRequest struct {
 	ClearDefaultRepo bool `json:"clearDefaultRepo,omitempty"`
 	// ConfigAsCode toggles kuso.yaml-on-push and whether a push may prune.
 	ConfigAsCode *UpdateConfigAsCodeSpec `json:"configAsCode,omitempty"`
+	// Placement replaces the default placement of the project's services,
+	// and Quota its limits; an empty one clears it. kuso.yml only.
+	Placement *kube.KusoPlacement    `json:"-"`
+	Quota     *kube.KusoProjectQuota `json:"-"`
 }
 
 type UpdateConfigAsCodeSpec struct {
@@ -193,6 +197,10 @@ type CreateServiceRequest struct {
 	Files []kube.KusoFile `json:"files,omitempty"`
 	// Healthcheck sets the HTTP health check at creation.
 	Healthcheck *kube.KusoHealthcheck `json:"healthcheck,omitempty"`
+	// Previews and DependencyUpdates are what PatchServiceRequest takes.
+	// kuso.yml only.
+	Previews          *PatchPreviewsRequest   `json:"-"`
+	DependencyUpdates *DependencyUpdatesPatch `json:"-"`
 }
 
 // EnvValue is a {name, value} pair whose storage the server picks.
@@ -315,6 +323,8 @@ type ServiceSleep struct {
 	// (the default); "off" = they never sleep.
 	NonProduction string `json:"nonProduction,omitempty"`
 	ServeStale    bool   `json:"serveStale,omitempty"`
+	// ExcludePaths is wakeOn.excludePaths. kuso.yml only.
+	ExcludePaths []string `json:"-"`
 }
 
 // SetEnvRequest is the body of POST /api/projects/:p/services/:s/env.

@@ -19,10 +19,11 @@ A push to the project's default branch also applies the file. This stays on for 
 A push is held to tighter rules than `kuso apply`, because whoever can push to the repo may have no kuso account:
 
 - **Repos must already be bound.** A service's `repo` has to be the project's default repo, a repo one of its services already builds from, or the pushed repo. Otherwise the whole file is refused and builds still run. Add the repo from the dashboard or with `kuso apply` first.
-- **A push changes only the services its repo builds.** When the project has services built from another repo (or from an image), the whole file is refused if it changes any of them, takes a host or a path of a host that one of them serves, changes an addon one of them uses, changes the project's `uptime`, `previews` or `requestLimits`, creates an environment, or adds or changes a project cron. A project admin makes those changes with `kuso apply`.
+- **A push changes only the services its repo builds.** When the project has services built from another repo (or from an image), the whole file is refused if it changes any of them, takes a host or a path of a host that one of them serves, changes an addon one of them uses, changes a project setting, creates an environment, or adds or changes a project cron. A project admin makes those changes with `kuso apply`.
 - **A push gives no service new shared secrets.** `sharedEnvKeys` may drop keys, or name ones the service already gets. Adding a key, or listing any on a new service, refuses the whole file; use `kuso apply`.
 - **`prune` is ignored** unless a project admin sets `{"configAsCode":{"allowPrune":true}}`. The rest of the file still applies.
-- **Addon changes that lose something are ignored** under the same setting: stopping backups, shortening their retention, turning a pooler off.
+- **Addon changes that lose something are ignored** under the same setting: stopping backups, shortening their retention, turning a pooler off, closing a public port. So is a different `baseDomain`: apply used to ignore that field, and an old file must not move every generated host.
+- **A push can't do what needs an instance admin.** Changing `quota` or an addon's `publicTCP` refuses the whole file.
 - **Every apply is audited** as `project.configAsCode.push`, naming the GitHub pusher and the commit.
 
 ## Top level
@@ -31,7 +32,13 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 |---|---|---|
 | `apiVersion` | string | `kuso/v1`, or leave it out (legacy). Any other value is rejected. |
 | `project` | string | Required. |
-| `baseDomain` | string | Written by `project export`. Accepted, but apply does not change the project's base domain. |
+| `description` | string | Left out = keep. |
+| `baseDomain` | string | The domain generated hosts are under. Changing it moves every one of them and requests new certificates, so the plan marks it destructive. Left out = keep. |
+| `dependencyUpdates` | `{enabled, automerge}` | Project default for dependency update PRs. `automerge` is `minor`, `all` or `off`. Written whole; `{}` goes back to the kuso default. Left out = keep. |
+| `alwaysOn` | bool | Keeps every service awake, whatever its own `sleep` says. Left out = keep. |
+| `incidentMonitoring` | bool | Lets the incident agent look at this project. Left out = keep. |
+| `placement` | `{labels: map, nodes: list}` | Node pinning for services without their own. `{}` clears it. Left out = keep. |
+| `quota` | `{enabled, cpu, memory, pods, pvcs, services, defaultPodCPURequest, defaultPodMemoryRequest, defaultPodCPULimit, defaultPodMemoryLimit}` | What a project with its own namespace may use, as quantities (`cpu: "8"`). Written whole; `{}` goes back to the kuso defaults. Only an instance admin can change it. Left out = keep. |
 | `prune` | bool | Default `false`. See above. |
 | `requestLimits` | `{maxConcurrent, ratePerSecond, burst}` | Project default for its services' [ingress limits](#ingress-limits). Leave the block out to keep whatever is set in the UI or CLI. |
 | `uptime` | `{disabled}` | `disabled: true` turns uptime checks off for the whole project. Leave the block out to keep whatever is set in the UI or CLI. |
@@ -64,6 +71,8 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `strictBuildSecrets` | bool | Fail a build that would bake a secret into the image. Left out = keep. |
 | `sharedEnvKeys` | list of strings | Names of the project's shared secrets the service gets (`kuso env share`). `[]` gets none. Left out = keep. |
 | `crons` | list | [Service crons](#service-crons). Left out = keep. |
+| `previews` | `{disabled, seed}` | `disabled: true` keeps the service out of pull request previews. `seed` is a shell command run once in each new preview; setting it needs the project admin role. Written whole. Left out = keep. |
+| `dependencyUpdates` | `{enabled, automerge}` | Overrides the project's, one key at a time. Written whole; `{}` inherits both. Left out = keep. |
 | `platformApiEgress` | bool | Let pods call the kuso API over in-cluster DNS. |
 | `waitForCI` | bool | Hold push/preview builds until the commit's GitHub checks (or, for a GitLab repo with a stored API token, its pipeline jobs) are green. |
 | `uptime` | object | Uptime check settings: `disabled` (bool) opts the service out, `path` (string) is the path the check requests. Leave the block out to keep whatever is set in the UI or CLI. |
@@ -73,7 +82,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `env` | map | See [Env values](#env-values). |
 | `scale` | `{min, max, targetCPU, scaleUpStabilizationSeconds, scaleUpPods, scaleUpPercent, scaleDownStabilizationSeconds}` | A key you leave out (or the whole block) gets its default: min 1, max 5 (or `min`, if that is higher), targetCPU 70. With a ReadWriteOnce volume `max` defaults to `min`, because one pod can use the disk. `min: 0` means scale to zero. The last four set how fast the autoscaler moves; see [Autoscaling speed](#autoscaling-speed). |
 | `requestLimits` | `{maxConcurrent, ratePerSecond, burst}` | This service's [ingress limits](#ingress-limits). Leave the block out to keep whatever is set in the UI or CLI. |
-| `sleep` | `{enabled, afterMinutes, nonProduction, serveStale}` | If you leave it out, it resets to enabled false, afterMinutes 30. `nonProduction: off` keeps non-production envs awake. `serveStale` answers from the last cached page while the service wakes; left out = keep. `sleep.wakeOn` is **not** a kuso.yml field. Set it with a PATCH; apply leaves it alone. |
+| `sleep` | `{enabled, afterMinutes, nonProduction, serveStale, wakeOn}` | If you leave it out, it resets to enabled false, afterMinutes 30. `nonProduction: off` keeps non-production envs awake. `serveStale` answers from the last cached page while the service wakes; left out = keep. `wakeOn: {excludePaths: [/webhook]}` keeps the service awake so those paths always answer; `[]` clears it, left out = keep. |
 | `placement` | `{labels: map, nodes: list}` | If you leave it out, the project default applies. |
 | `volumes` | list | `{name, mountPath, sizeGi, backup}`. `backup` is `{enabled, schedule, retentionDays, stopDuring}`: [scheduled backups](./BACKUP_RESTORE.md#service-volumes) of the volume in production. Leave it out to keep whatever is set in the UI or CLI; `enabled: false` turns it off. |
 | `static` | `{buildCmd, outputDir}` | For `runtime: static`. |
@@ -189,14 +198,18 @@ Each file is mounted read-only at `path`; the directory around it stays as the i
 | `storageSize` | string | For example `10Gi`. |
 | `database` | string | Database name, where it applies. |
 | `variant` | string | Postgres only, create-time: `pgvector` or `postgis`. Needs version 16, 17 or 18 and no `ha`. |
-| `pooler` | `{enabled}` | PgBouncer in front of postgres. |
-| `backup` | `{schedule, retentionDays}` | 5-field cron plus retention. |
+| `pooler` | `{enabled, externalBackend, host, port, poolSize}` | PgBouncer in front of postgres. `externalBackend: true` pools the external database at `host` and `port`; changing where it points needs the project admin role. All but `enabled`: left out = keep. |
+| `backup` | `{schedule, retentionDays, exempt}` | 5-field cron plus retention. `exempt: true` says the addon needs no backups. |
+| `publicTCP` | `{enabled, sourceRanges, maxConnections}` | A port on the cluster's public address, picked by kuso. `sourceRanges` lists the client CIDRs let in (none = everyone), `maxConnections` caps one client address. Written whole. Only an instance admin can change it. Left out = keep. |
+| `webUI` | bool | Opens the addon's own console through kuso, for kinds that have one. Left out = keep. |
+| `resources` | `{requests, limits}` | Replaces what `size` gives. Set at creation. |
+| `singleNode` | bool | Lets the replicas of an `ha` postgres share one node. Set at creation. |
 | `placement` | `{labels, nodes}` | Node pinning. |
-| `external` | `{secretName}` | Use an existing Secret (PlanetScale, Neon, RDS…) instead of running a datastore. Can't be combined with `useInstanceAddon`. |
+| `external` | `{secretName, secretKeys}` | Use an existing Secret (PlanetScale, Neon, RDS…) instead of running a datastore. `secretKeys` limits which of its keys are copied. Can't be combined with `useInstanceAddon`. |
 | `useInstanceAddon` | string | Attach to an instance-shared addon. |
 | `tls` | string | Postgres only: `disable` (default) or `require`. |
 
-**On an existing addon, apply changes three things:** a larger `storageSize` (where the storage class can expand), `pooler` and `backup`. Turning the pooler off, stopping backups or shortening their retention is marked destructive in the plan. Every other difference is reported as "not applied": `size`, `tls` and `placement` restart the database, so change them with `kuso project addon update`; `version`, `ha`, `database` and `variant` can't be changed on a live addon. `kuso project addon upgrade` moves a Postgres to a newer major.
+**On an existing addon, apply changes these:** a larger `storageSize` (where the storage class can expand), `pooler`, `backup`, `publicTCP` and `webUI`. Turning the pooler off, closing the public port, stopping backups or shortening their retention is marked destructive in the plan. Every other difference is reported as "not applied": `size`, `tls`, `placement`, `resources` and `singleNode` restart the database. Change the first two with `kuso project addon update` and placement with `kuso project addon placement set`; `version`, `ha`, `database` and `variant` can't be changed on a live addon. `kuso project addon upgrade` moves a Postgres to a newer major.
 
 ## Crons
 
@@ -216,8 +229,7 @@ The top-level list holds project crons (`kind: http` or `kind: command`). A cron
 | `concurrencyPolicy` | string | `Forbid` (default), `Allow` or `Replace`. Left out = keep. |
 | `activeDeadlineSeconds` | int | How long a run may take. Left out = keep (a new cron gets one from its schedule). |
 | `startingDeadlineSeconds` | int | How late a run may still start. Left out = keep (300 for a new cron). |
-
-Cron failure webhooks (`onFailure`) are not a kuso.yml field. Set them with a PATCH on the cron.
+| `onFailure` | `{webhookURL, secretRef: {name, key}}` | Calls the URL when a run fails, signed with the key at `secretRef`. `{}` stops it. An export made without `secrets:read` holds a mask for the URL, which keeps the stored one. Left out = keep. |
 
 ### Service crons
 
@@ -258,6 +270,16 @@ In such an environment `web` is a service of its own, `web-staging`. Commands gi
 | `services.<name>.env` | map | Exactly the variables this environment overrides; one that isn't listed is removed (marked destructive). Left out = keep. Plain values and addon references. Secrets: `kuso secret set --env staging`. |
 
 Apply never deletes an environment, with or without `prune`, and leaves alone the ones the file doesn't list. `production` and pull request previews can't be declared here. Export writes `addons` only where an addon is shared, and does not write `sharedKeys`.
+
+## What the file leaves out
+
+Export names these when they are set, and apply never touches them:
+
+- What kuso or an operator switches at run time: a stopped service or addon, paused auto-deploys, and the image digest the addon updater pinned (`imagePin`). Applying an old file must not restart something stopped or undo an update.
+- `configAsCode`, the default repo and the GitHub installation, because they decide what a push may do. The network policy, because turning it on has a readiness check first.
+- Turning previews on, with their triggers and host settings. That needs a staging environment first.
+- An addon's `backup.bucket` (an instance admin setting, checked against the S3 account), point-in-time recovery, and `passwordSecret`, which would lock kuso out of an existing database.
+- A volume's storage class and access mode, which can't change once it exists.
 
 ## Example
 

@@ -71,7 +71,21 @@ import (
 type File struct {
 	APIVersion string `yaml:"apiVersion,omitempty"`
 	Project    string `yaml:"project"`
-	BaseDomain string `yaml:"baseDomain,omitempty"`
+	// A project setting left out keeps its live value.
+
+	Description string `yaml:"description,omitempty"`
+	BaseDomain  string `yaml:"baseDomain,omitempty"`
+	// DependencyUpdates is the default for the project's services.
+	DependencyUpdates *DependencyUpdatesSpec `yaml:"dependencyUpdates,omitempty"`
+	// AlwaysOn keeps every service awake, whatever its own sleep says.
+	AlwaysOn *bool `yaml:"alwaysOn,omitempty"`
+	// IncidentMonitoring lets the incident agent look at this project.
+	IncidentMonitoring *bool `yaml:"incidentMonitoring,omitempty"`
+	// Placement is the default for services without one; {} is any node.
+	Placement *PlacementSpec `yaml:"placement,omitempty"`
+	// Quota caps what the project may use; {} goes back to kuso's defaults.
+	// Only an instance admin may change it.
+	Quota *ProjectQuotaSpec `yaml:"quota,omitempty"`
 	// Uptime is the project-wide uptime-check opt-out. A missing block
 	// leaves the live setting alone.
 	Uptime *ProjectUptimeSpec `yaml:"uptime,omitempty"`
@@ -193,6 +207,32 @@ type ServiceSpec struct {
 	// SharedEnvKeys names the project's shared secret keys the service gets;
 	// [] gets none.
 	SharedEnvKeys *[]string `yaml:"sharedEnvKeys,omitempty"`
+	// Previews are the service's own preview settings, written whole.
+	Previews *ServicePreviewsSpec `yaml:"previews,omitempty"`
+	// DependencyUpdates overrides the project's; {} inherits them.
+	DependencyUpdates *DependencyUpdatesSpec `yaml:"dependencyUpdates,omitempty"`
+}
+
+// ServicePreviewsSpec is the settable part of kube.KusoServicePreviews.
+type ServicePreviewsSpec struct {
+	// Disabled keeps the service out of previews.
+	Disabled bool `yaml:"disabled,omitempty"`
+	// Seed is a shell command run once in each new preview.
+	Seed string `yaml:"seed,omitempty"`
+}
+
+func (p *ServicePreviewsSpec) patch() *projects.PatchPreviewsRequest {
+	if p == nil {
+		return nil
+	}
+	return &projects.PatchPreviewsRequest{Disabled: p.Disabled, Seed: new(p.Seed)}
+}
+
+func exportServicePreviews(p *kube.KusoServicePreviews) *ServicePreviewsSpec {
+	if p == nil || (!p.Disabled && p.Seed == "") {
+		return nil
+	}
+	return &ServicePreviewsSpec{Disabled: p.Disabled, Seed: p.Seed}
 }
 
 // ResourcesSpec is a container's requests and limits, e.g. {cpu: 500m}.
@@ -540,6 +580,14 @@ type SleepSpec struct {
 	// ServeStale answers from the last cached page while the service wakes.
 	// Left out = keep.
 	ServeStale *bool `yaml:"serveStale,omitempty"`
+	// WakeOn says what wakes the service. Left out = keep.
+	WakeOn *WakeOnSpec `yaml:"wakeOn,omitempty"`
+}
+
+// WakeOnSpec: a service with excludePaths never sleeps, so those paths always
+// answer. [] clears them.
+type WakeOnSpec struct {
+	ExcludePaths []string `yaml:"excludePaths"`
 }
 
 // SecuritySpec is the kuso.yaml form of an opt-in container security
@@ -614,10 +662,57 @@ type AddonSpec struct {
 	// ("disable" | "require"). require = serve TLS via a self-signed
 	// cert + advertise sslmode=require in the conn secret.
 	TLS string `yaml:"tls,omitempty"`
+
+	// Every field below keeps its live value when it is left out.
+
+	// PublicTCP gives the addon a port on the cluster's public address.
+	// Present, it is written whole; kuso picks the port. Only an instance
+	// admin may change it.
+	PublicTCP *AddonPublicTCPSpec `yaml:"publicTCP,omitempty"`
+	// WebUI opens the addon's own console through kuso.
+	WebUI *bool `yaml:"webUI,omitempty"`
+	// Resources replaces the requests and limits size gives, and SingleNode
+	// lets the replicas of an ha postgres share a node. Both are set at
+	// creation.
+	Resources  *ResourcesSpec `yaml:"resources,omitempty"`
+	SingleNode *bool          `yaml:"singleNode,omitempty"`
+}
+
+type AddonPublicTCPSpec struct {
+	Enabled bool `yaml:"enabled"`
+	// SourceRanges are the client CIDRs let in. Empty = everyone.
+	SourceRanges []string `yaml:"sourceRanges,omitempty"`
+	// MaxConnections caps the connections of one client address. 0 = no cap.
+	MaxConnections int32 `yaml:"maxConnections,omitempty"`
+}
+
+func (p AddonPublicTCPSpec) options() addons.PublicTCPOptions {
+	ranges := append([]string{}, p.SourceRanges...)
+	return addons.PublicTCPOptions{SourceRanges: &ranges, MaxConnections: &p.MaxConnections}
 }
 
 type AddonPoolerSpec struct {
 	Enabled bool `yaml:"enabled,omitempty"`
+	// The rest is left as it is when absent. ExternalBackend pools the
+	// external database at Host and Port.
+	ExternalBackend *bool  `yaml:"externalBackend,omitempty"`
+	Host            string `yaml:"host,omitempty"`
+	Port            int32  `yaml:"port,omitempty"`
+	PoolSize        int32  `yaml:"poolSize,omitempty"`
+}
+
+func (p *AddonPoolerSpec) patch() *addons.AddonPoolerPatch {
+	out := &addons.AddonPoolerPatch{Enabled: &p.Enabled, ExternalBackend: p.ExternalBackend}
+	if p.Host != "" {
+		out.Host = &p.Host
+	}
+	if p.Port != 0 {
+		out.Port = &p.Port
+	}
+	if p.PoolSize != 0 {
+		out.PoolSize = &p.PoolSize
+	}
+	return out
 }
 
 type AddonBackupSpec struct {
@@ -625,10 +720,14 @@ type AddonBackupSpec struct {
 	// RetentionDays nil = leave the live value (new addons default to 14);
 	// an explicit 0 means keep forever.
 	RetentionDays *int `yaml:"retentionDays,omitempty"`
+	// Exempt says the addon needs no backups. Left out = keep.
+	Exempt *bool `yaml:"exempt,omitempty"`
 }
 
 type AddonExternalSpec struct {
 	SecretName string `yaml:"secretName"`
+	// SecretKeys are the keys copied from the Secret. Empty = all.
+	SecretKeys []string `yaml:"secretKeys,omitempty"`
 }
 
 // CronSpec mirrors crons.CreateProjectCronRequest. kind is http or
@@ -653,6 +752,31 @@ type CronSpec struct {
 	ConcurrencyPolicy       string `yaml:"concurrencyPolicy,omitempty"`
 	ActiveDeadlineSeconds   int    `yaml:"activeDeadlineSeconds,omitempty"`
 	StartingDeadlineSeconds int    `yaml:"startingDeadlineSeconds,omitempty"`
+	// OnFailure calls a webhook when a run fails; {} stops that.
+	OnFailure *CronOnFailureSpec `yaml:"onFailure,omitempty"`
+}
+
+// CronOnFailureSpec mirrors kube.KusoCronOnFailure.
+type CronOnFailureSpec struct {
+	WebhookURL string `yaml:"webhookURL,omitempty"`
+	// SecretRef is the key the call is signed with.
+	SecretRef *SecretKeySpec `yaml:"secretRef,omitempty"`
+}
+
+type SecretKeySpec struct {
+	Name string `yaml:"name"`
+	Key  string `yaml:"key"`
+}
+
+func (o *CronOnFailureSpec) kube() *kube.KusoCronOnFailure {
+	if o == nil || o.WebhookURL == "" {
+		return nil
+	}
+	out := &kube.KusoCronOnFailure{WebhookURL: o.WebhookURL}
+	if o.SecretRef != nil {
+		out.SecretRef = new(kube.KusoSecretKeyRef(*o.SecretRef))
+	}
+	return out
 }
 
 // Errors that can leak to API callers.
@@ -719,6 +843,9 @@ func Parse(raw []byte) (*File, error) {
 		}
 		if err := crons.ValidateSchedule(c.Schedule); err != nil {
 			return nil, fmt.Errorf("%w: cron %s: %v", ErrInvalid, c.Name, err)
+		}
+		if o := c.OnFailure; o != nil && o.WebhookURL == "" && o.SecretRef != nil {
+			return nil, fmt.Errorf("%w: cron %s: onFailure.secretRef needs a webhookURL", ErrInvalid, c.Name)
 		}
 		// apply manages crons through the project cron routes, which take
 		// only http and command; accepting kind=service here made a file
@@ -867,6 +994,10 @@ type Plan struct {
 	// command). Applying them takes the project admin role.
 	ExecChanges []ExecChange `json:"execChanges,omitempty"`
 
+	// AdminChanges lists the planned changes only an instance admin may
+	// make: a project's quota and an addon's public port.
+	AdminChanges []ExecChange `json:"adminChanges,omitempty"`
+
 	// AddonsRetained lists the addons to create whose data an earlier
 	// delete kept. Creating them is refused; ApplyOpts.AdoptData brings
 	// that data back instead.
@@ -891,6 +1022,11 @@ type Plan struct {
 	svcSharedKeys map[string]bool
 	// addonPatch is the minimal update of each addon in AddonsToUpdate.
 	addonPatch map[string]addons.UpdateAddonRequest
+	// addonTCP is the public port change of each addon that has one.
+	addonTCP map[string]AddonPublicTCPSpec
+	// project is the project settings to change; nil in a plan that never
+	// looked at the project.
+	project []projectSetting
 }
 
 // RetainedAddon is the kept data behind an addon the plan would create.
@@ -914,7 +1050,7 @@ func (p *Plan) MarkRetained(project string, kept []addons.RetainedAddon) {
 }
 
 // HoldAddonLosses takes the addon updates that stop backups, shorten their
-// retention or remove a pooler out of the plan and reports them as not
+// retention, remove a pooler or close a public port out of the plan and reports them as not
 // applied. It returns the addons it held.
 func (p *Plan) HoldAddonLosses() []string {
 	var held []string
@@ -927,6 +1063,10 @@ func (p *Plan) HoldAddonLosses() []string {
 		c.NotApplied = true
 		held = append(held, name)
 		delete(p.addonPatch, name)
+		delete(p.addonTCP, name)
+		ofHeld := func(e ExecChange) bool { return e.Resource == c.Resource }
+		p.AdminChanges = slices.DeleteFunc(p.AdminChanges, ofHeld)
+		p.ExecChanges = slices.DeleteFunc(p.ExecChanges, ofHeld)
 		p.AddonsToUpdate = slices.DeleteFunc(p.AddonsToUpdate, func(n string) bool { return n == name })
 	}
 	return held
@@ -1003,6 +1143,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		svcAddons:     map[string]bool{},
 		svcSharedKeys: map[string]bool{},
 		addonPatch:    map[string]addons.UpdateAddonRequest{},
+		addonTCP:      map[string]AddonPublicTCPSpec{},
 	}
 
 	// Services: by name (the YAML name maps to the short service
@@ -1147,7 +1288,21 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		}
 		// What an addon can't change while it holds data, or only with a
 		// restart, is reported (NotApplied) and left alone.
-		req, fields, notApplied := diffAddon(exportAddon(f.Project, la), desired)
+		liveAddon := exportAddon(f.Project, la)
+		req, fields, notApplied := diffAddon(liveAddon, desired)
+		if c := diffPublicTCP(liveAddon.PublicTCP, desired.PublicTCP); c != nil {
+			fields = append(fields, *c)
+			plan.addonTCP[short] = *desired.PublicTCP
+			plan.AdminChanges = append(plan.AdminChanges, ExecChange{Resource: "addon:" + short, Fields: []string{"publicTCP"}})
+			if desired.PublicTCP.Enabled {
+				if err := addons.CheckPublicTCP(&la.Spec, desired.PublicTCP.options()); err != nil {
+					plan.Errors = append(plan.Errors, StepError{Resource: "addon:" + short, Op: "update", Message: "publicTCP: " + err.Error()})
+				}
+			}
+		}
+		if addons.PoolerTargetChanged(la.Spec, req.Pooler) {
+			plan.ExecChanges = append(plan.ExecChanges, ExecChange{Resource: "addon:" + short, Fields: []string{"pooler.host"}})
+		}
 		if len(notApplied) > 0 {
 			plan.Changes = append(plan.Changes, ResourceChange{Resource: "addon:" + short, Fields: notApplied, NotApplied: true})
 		}
@@ -1160,9 +1315,21 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 			plan.AddonsUnchanged = append(plan.AddonsUnchanged, short)
 		}
 	}
-	for name := range desiredAddons {
-		if !liveAddonByName[name] {
-			plan.AddonsToCreate = append(plan.AddonsToCreate, name)
+	for name, a := range desiredAddons {
+		if liveAddonByName[name] {
+			continue
+		}
+		plan.AddonsToCreate = append(plan.AddonsToCreate, name)
+		req := addonCreateReq(a)
+		if req.AdoptsWithPoolerTarget() {
+			plan.ExecChanges = append(plan.ExecChanges, ExecChange{Resource: "addon:" + name, Fields: []string{"pooler.host"}})
+		}
+		if p := a.PublicTCP; p != nil && p.Enabled {
+			plan.addonTCP[name] = *p
+			plan.AdminChanges = append(plan.AdminChanges, ExecChange{Resource: "addon:" + name, Fields: []string{"publicTCP"}})
+			if err := addons.CheckPublicTCP(&kube.KusoAddonSpec{Kind: a.Kind, HA: a.HA, External: req.External, UseInstanceAddon: a.UseInstanceAddon}, p.options()); err != nil {
+				plan.Errors = append(plan.Errors, StepError{Resource: "addon:" + name, Op: "create", Message: "publicTCP: " + err.Error()})
+			}
 		}
 	}
 
@@ -1227,6 +1394,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 	sort.Strings(plan.Warnings)
 	sort.SliceStable(plan.Errors, func(i, j int) bool { return plan.Errors[i].Resource < plan.Errors[j].Resource })
 	sort.Slice(plan.ExecChanges, func(i, j int) bool { return plan.ExecChanges[i].Resource < plan.ExecChanges[j].Resource })
+	sort.Slice(plan.AdminChanges, func(i, j int) bool { return plan.AdminChanges[i].Resource < plan.AdminChanges[j].Resource })
 	sort.SliceStable(plan.Changes, func(i, j int) bool { return plan.Changes[i].Resource < plan.Changes[j].Resource })
 	sort.Strings(plan.ServicesToCreate)
 	sort.Strings(plan.ServicesToUpdate)
