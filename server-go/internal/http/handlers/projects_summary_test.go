@@ -10,8 +10,10 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
@@ -318,5 +320,63 @@ func TestProjectsSummary_Addons(t *testing.T) {
 	}
 	if b := raw(stubSummaryAddons{err: errors.New("boom")}); !strings.Contains(b, `"addons":null`) {
 		t.Errorf("failed read should be null: %s", b)
+	}
+}
+
+// Home reads failed builds from the summary: only the newest build of the
+// branch production deploys counts, and not while a newer one runs.
+func TestProjectsSummary_FailedProductionBuild(t *testing.T) {
+	d := openTestDB(t)
+	h, fake, _ := newSummaryCacheRig(t)
+	h.DB = d
+	for _, p := range fake.projects {
+		fake.describes[p.Name].Environments[0].Spec.Branch = "main"
+	}
+	save := func(name, project, branch, status, target string, ago time.Duration) {
+		t.Helper()
+		if err := d.SaveBuildRecord(t.Context(), db.BuildRecord{
+			BuildName: name, Project: project, Service: "web", Branch: branch, Status: status, TargetEnv: target,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := d.ExecContext(t.Context(), `UPDATE "BuildRecord" SET "createdAt" = $2 WHERE "buildName" = $1`, name, time.Now().Add(-ago)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	save("p1-ok", "p1", "main", "succeeded", "", 3*time.Hour)
+	save("p1-bad", "p1", "main", "failed", "", 2*time.Hour)
+	save("p2-bad", "p2", "main", "failed", "", 2*time.Hour)
+	save("p2-ok", "p2", "main", "succeeded", "", time.Hour)
+	save("p2-staging", "p2", "staging", "failed", "staging", time.Minute)
+	save("p2-feature", "p2", "feature", "failed", "", time.Minute)
+	admin := &auth.Claims{UserID: "admin", Permissions: []string{string(auth.PermSettingsAdmin)}}
+	failed := func() map[string]string {
+		out := map[string]string{}
+		h.summaries = summaryCache{}
+		for _, it := range summaryResponse(t, h, admin) {
+			if b := it.Services[0].FailedBuild; b != nil {
+				out[it.Project.Name] = b.ID + " " + b.Status
+			}
+		}
+		return out
+	}
+	if got := failed(); len(got) != 1 || got["p1"] != "p1-bad failed" {
+		t.Fatalf("failed builds = %v, want only p1-bad", got)
+	}
+	retry := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": kube.GVRBuilds.GroupVersion().String(), "kind": "KusoBuild",
+		"metadata": map[string]any{
+			"name": "p1-retry", "namespace": "kuso-p1", "creationTimestamp": time.Now().UTC().Format(time.RFC3339),
+			"labels": map[string]any{kube.LabelProject: "p1"},
+		},
+		"spec": map[string]any{"project": "p1", "service": "p1-web", "branch": "main"},
+	}}
+	if _, err := h.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace("kuso-p1").Create(t.Context(), retry, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for end := time.Now().Add(5 * time.Second); len(failed()) > 0; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("a retry is running, still got %v", failed())
+		}
 	}
 }

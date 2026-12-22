@@ -72,7 +72,7 @@ func TestVarCapturesHoldTheServiceLock(t *testing.T) {
 					return true
 				}
 				switch sel.Sel.Name {
-				case "lockService":
+				case "lockService", "lockServiceHeld":
 					locked = true
 				case "captureServiceVars", "captureEnvVars", "captureVars":
 					seen++

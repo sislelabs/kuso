@@ -24,6 +24,7 @@ func cronCreateReq(c CronSpec) crons.CreateProjectCronRequest {
 		ConcurrencyPolicy:       c.ConcurrencyPolicy,
 		ActiveDeadlineSeconds:   c.ActiveDeadlineSeconds,
 		StartingDeadlineSeconds: c.StartingDeadlineSeconds,
+		OnFailure:               c.OnFailure.kube(),
 	}
 	if c.Kind == "command" && c.Image != "" {
 		repo, tag := splitImage(c.Image)
@@ -56,6 +57,12 @@ func cronUpdateReq(c CronSpec) crons.UpdateProjectCronRequest {
 	}
 	if c.StartingDeadlineSeconds != 0 {
 		req.StartingDeadlineSeconds = &c.StartingDeadlineSeconds
+	}
+	if c.OnFailure != nil {
+		req.OnFailure = &crons.OnFailureUpdate{Clear: true}
+		if o := c.OnFailure.kube(); o != nil {
+			req.OnFailure = &crons.OnFailureUpdate{WebhookURL: o.WebhookURL, SecretRef: o.SecretRef}
+		}
 	}
 	if c.Kind == "http" {
 		url := c.URL

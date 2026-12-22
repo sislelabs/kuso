@@ -59,6 +59,8 @@ type planResult struct {
 	// ExecChanges are planned changes that pick code run with the
 	// service's secrets; applying them takes the project admin role.
 	ExecChanges []execChange `json:"execChanges,omitempty"`
+	// AdminChanges are planned changes only an instance admin may make.
+	AdminChanges []execChange `json:"adminChanges,omitempty"`
 	// Cost is the monthly estimate change ("+€6.40/mo"). Absent on older
 	// servers.
 	Cost *planCost `json:"cost,omitempty"`
@@ -129,7 +131,13 @@ func (p planResult) deletions() []string {
 // changeCount is the number of create/update/delete steps in the plan
 // (WouldDelete excluded — those are reported, not executed).
 func (p planResult) changeCount() int {
-	return len(p.ServicesToCreate) + len(p.ServicesToUpdate) + len(p.ServicesToDelete) +
+	project := 0
+	for _, c := range p.Changes {
+		if strings.HasPrefix(c.Resource, "project:") && !c.NotApplied {
+			project = 1
+		}
+	}
+	return project + len(p.ServicesToCreate) + len(p.ServicesToUpdate) + len(p.ServicesToDelete) +
 		len(p.AddonsToCreate) + len(p.AddonsToUpdate) + len(p.AddonsToDelete) +
 		len(p.CronsToCreate) + len(p.CronsToUpdate) + len(p.CronsToDelete) +
 		len(p.EnvironmentsToCreate) + len(p.EnvironmentsToUpdate)
@@ -170,6 +178,9 @@ func writePlanSections(b *strings.Builder, p planResult) {
 	}
 	for _, e := range p.ExecChanges {
 		fmt.Fprintf(b, "  ! needs the project admin role (runs code with the service's secrets): %s %s\n", e.Resource, strings.Join(e.Fields, ", "))
+	}
+	for _, e := range p.AdminChanges {
+		fmt.Fprintf(b, "  ! needs an instance admin: %s %s\n", e.Resource, strings.Join(e.Fields, ", "))
 	}
 	if c := p.Cost; c != nil && c.Delta != "" {
 		for _, l := range c.Lines {

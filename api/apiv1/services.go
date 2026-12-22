@@ -202,6 +202,8 @@ type ServiceSleep struct {
 	// ServeStale: while a sleeping env wakes, answer anonymous GET/HEAD
 	// with the last cacheable 200 for that URL.
 	ServeStale bool `json:"serveStale,omitempty"`
+	// ExcludePaths is wakeOn.excludePaths. kuso.yml only.
+	ExcludePaths []string `json:"-"`
 }
 
 // ServiceStatic configures the static runtime: optional buildCmd

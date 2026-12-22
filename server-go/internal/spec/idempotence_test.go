@@ -3,6 +3,7 @@ package spec
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -92,11 +93,22 @@ var idempotenceShapes = map[string]string{
 	"cron settings":          "services:\n  - {name: web, runtime: dockerfile, crons: [{name: n, schedule: '@hourly', command: [y], startingDeadlineSeconds: 60}]}\ncrons:\n  - {name: c, kind: http, schedule: '0 2 * * *', url: 'https://x', displayName: Ping, concurrencyPolicy: Allow, activeDeadlineSeconds: 90, startingDeadlineSeconds: 30}\n",
 	"http cron":              "crons:\n  - {name: c, kind: http, schedule: '0 2 * * *', url: ' https://x '}\n",
 	"command cron":           "crons:\n  - {name: c, kind: command, schedule: '0 2 * * *', image: 'ghcr.io/a/b', command: [x]}\n",
+	"cron webhook":           "crons:\n  - {name: c, kind: http, schedule: '0 2 * * *', url: 'https://x', onFailure: {webhookURL: 'https://hooks.example.com/T1', secretRef: {name: shop-shared, key: SIGN}}}\n",
+	"cron without webhook":   "crons:\n  - {name: c, kind: http, schedule: '0 2 * * *', url: 'https://x', onFailure: {}}\n",
+	"project settings":       "description: The shop\nbaseDomain: shop.example.com\nuptime: {disabled: true}\nrequestLimits: {ratePerSecond: 20}\npreviews: {skipDrafts: true, branchEnvs: {pattern: ' agent/* '}, reclaimAfterDays: 3}\ndependencyUpdates: {enabled: false, automerge: minor}\nalwaysOn: true\nincidentMonitoring: true\nplacement: {labels: {region: eu}}\nquota: {cpu: '8', memory: 16Gi, enabled: true}\n",
+	"project settings off":   "uptime: {}\nrequestLimits: {}\npreviews: {}\ndependencyUpdates: {}\nalwaysOn: false\nincidentMonitoring: false\nplacement: {}\nquota: {}\n",
+	"service previews":       "services:\n  - {name: web, runtime: dockerfile, previews: {disabled: true, seed: npm run seed}, dependencyUpdates: {automerge: 'off'}, sleep: {enabled: true, wakeOn: {excludePaths: [/hook]}}}\n",
+	"service previews off":   "services:\n  - {name: web, runtime: dockerfile, previews: {}, dependencyUpdates: {}, sleep: {wakeOn: {excludePaths: []}}}\n",
+	"public addon":           "addons:\n  - {name: db, kind: postgres, publicTCP: {enabled: true, sourceRanges: [203.0.113.9/24], maxConnections: 5}}\n",
+	"public addon off":       "addons:\n  - {name: db, kind: postgres, publicTCP: {enabled: false}}\n",
+	"addon knobs":            "addons:\n  - {name: db, kind: postgres, ha: true, singleNode: true, webUI: true, placement: {labels: {region: eu}}, resources: {requests: {cpu: 250m}, limits: {memory: 1Gi}}, backup: {schedule: '', exempt: true}, pooler: {enabled: true, poolSize: 10}}\n",
+	"addon knobs off":        "addons:\n  - {name: db, kind: postgres, singleNode: false, webUI: false, placement: {}, resources: {}, backup: {schedule: '', exempt: false}, pooler: {enabled: true, externalBackend: false}}\n",
 	"suspended pinned cron":  "crons:\n  - {name: c, kind: command, schedule: '0 2 * * *', image: 'ghcr.io/a/b:v1', command: [x], suspend: true, pinImage: true}\n",
 }
 
 func idempotenceHarness(t *testing.T) (*kube.Client, *Reconciler) {
 	t.Helper()
+	t.Setenv("KUSO_TCP_PROXY_PORTS", "30000-30009")
 	k, ns := fakeKube(t, seedProject("shop"))
 	cs := kubefake.NewSimpleClientset(
 		&corev1.Node{
@@ -190,5 +202,82 @@ func TestApplyIsIdempotentForEveryShape(t *testing.T) {
 				t.Errorf("after applying the export the original plans a change: %s", d)
 			}
 		})
+	}
+}
+
+// Settings a file can carry since cli-9: they reach a live resource, a second
+// apply changes nothing, and a file from before they existed keeps them.
+func TestApplyKeepsSettingsAnOlderFileLeavesOut(t *testing.T) {
+	const older = `services:
+  - {name: web, runtime: dockerfile, sleep: {enabled: true}}
+addons:
+  - {name: db, kind: postgres, pooler: {enabled: true}, backup: {schedule: '0 3 * * *'}}
+crons:
+  - {name: c, kind: http, schedule: '0 2 * * *', url: 'https://x'}
+`
+	const newer = `description: The shop
+baseDomain: shop.example.com
+dependencyUpdates: {enabled: false}
+alwaysOn: true
+incidentMonitoring: true
+placement: {labels: {region: eu}}
+quota: {cpu: '8'}
+services:
+  - name: web
+    runtime: dockerfile
+    sleep: {enabled: true, serveStale: true, wakeOn: {excludePaths: [/hook]}}
+    previews: {disabled: true, seed: npm run seed}
+    dependencyUpdates: {automerge: 'off'}
+addons:
+  - name: db
+    kind: postgres
+    pooler: {enabled: true, externalBackend: true, host: db.example.com, port: 6432, poolSize: 10}
+    backup: {schedule: '0 3 * * *', exempt: true}
+    webUI: true
+    publicTCP: {enabled: true, sourceRanges: [203.0.113.0/24]}
+crons:
+  - {name: c, kind: http, schedule: '0 2 * * *', url: 'https://x', onFailure: {webhookURL: 'https://hooks.example.com/T1'}}
+`
+	ctx := context.Background()
+	k, r := idempotenceHarness(t)
+	apply := func(body string) string {
+		t.Helper()
+		f, err := Parse([]byte("project: shop\n" + body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		plan, err := r.Plan(ctx, k, "kuso", f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res, err := r.Apply(ctx, plan, f, ApplyOpts{}); err != nil || len(res.Errors)+len(plan.Errors) > 0 {
+			t.Fatalf("apply: %v %+v", err, res)
+		}
+		if again, err := r.Plan(ctx, k, "kuso", f); err != nil || planDiff(again) != "" {
+			t.Fatalf("not a no-op the second time: %v %s", err, planDiff(again))
+		}
+		exported, err := Export(ctx, k, "kuso", "shop")
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := yaml.Marshal(exported)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	apply(older)
+	set := apply(newer)
+	for _, want := range []string{"description: The shop", "baseDomain: shop.example.com", "alwaysOn: true", "incidentMonitoring: true", "region: eu", `cpu: "8"`,
+		"serveStale: true", "- /hook", "seed: npm run seed", "automerge: \"off\"", "host: db.example.com", "poolSize: 10", "exempt: true", "webUI: true", "- 203.0.113.0/24", "webhookURL: https://hooks"} {
+		if !strings.Contains(set, want) {
+			t.Errorf("the live project has no %q:\n%s", want, set)
+		}
+	}
+	if kept := apply(older); kept != set {
+		t.Errorf("the older file changed settings it doesn't name:\n%s\nwas:\n%s", kept, set)
+	}
+	if env, err := k.GetKusoEnvironment(ctx, "kuso", "shop-web-production"); err != nil || env.Spec.Placement == nil || env.Spec.Placement.Labels["region"] != "eu" {
+		t.Errorf("the project placement did not reach the environment: %v %+v", err, env)
 	}
 }

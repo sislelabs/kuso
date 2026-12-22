@@ -254,6 +254,58 @@ func TestDispatchHookBranchPush_SkipsWhatGetsNoEnv(t *testing.T) {
 	}
 }
 
+// ops-3, ops-6: a push the deploy hook delivers answers with an error while
+// the API server fails, and the same delivery sent again finishes the job.
+func TestDispatchHookBranchPush_FailureIsReturned(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name, verb, res string
+		deleted         bool
+	}{
+		{"services unreadable", "list", "kusoservices", false},
+		{"env create fails", "create", "kusoenvironments", false},
+		{"branch deleted, services unreadable", "list", "kusoservices", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			seeds := []seed{branchProj("agent/*", 0), seedSvc("alpha", "api")}
+			if tc.deleted {
+				seeds = append(seeds, seedBranchEnv("api", "agent/x"))
+			} else {
+				seeds = append(seeds, prodEnvWithSecret())
+			}
+			d := newDispatcher(t, seeds...)
+			d.PreviewDB = &branchDB{}
+			seedSecret(t, d, "alpha-api-staging-secrets", map[string]string{"SITE": "x"})
+			removed := 0
+			d.DeleteEnvironment = func(context.Context, string, string) error { removed++; return nil }
+			rec := &recordingEmitter{}
+			d.Notifier = rec
+			down := true
+			failWhile(d, &down, tc.verb, tc.res)
+			push := func() error {
+				return d.DispatchHookBranchPush(context.Background(), "alpha", "api", "agent/x", "5f3c2d1e0b9a8f7e6d5c4b3a2918070605040302", "", "", tc.deleted, nil)
+			}
+			if err := push(); err == nil || errors.Is(err, ErrHookSkipped) {
+				t.Fatalf("err = %v, want the failure", err)
+			}
+			if len(rec.events) != 1 || !strings.Contains(rec.events[0].Title, "Deploy hook delivery failed") {
+				t.Errorf("failure not reported once: %+v", rec.events)
+			}
+			down = false
+			if err := push(); err != nil {
+				t.Fatalf("redelivery: %v", err)
+			}
+			if tc.deleted {
+				if removed != 1 {
+					t.Errorf("redelivery removed %d envs, want 1", removed)
+				}
+			} else if !envExists(d, "alpha-api-br-"+kube.BranchSlug("agent/x")) {
+				t.Error("redelivery left no env")
+			}
+		})
+	}
+}
+
 // D7-1: "agent/fix-login" and "agent-fix-login" get envs of their own.
 func TestBranchPush_LookalikeBranchesGetTheirOwnEnv(t *testing.T) {
 	t.Parallel()

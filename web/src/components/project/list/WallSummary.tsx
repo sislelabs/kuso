@@ -483,17 +483,19 @@ function PanelPicker({ panels, onPanels, isAdmin }: { panels: readonly PanelKey[
 // the drawing: each line opens that service. Work in progress gets its own
 // box, so a deploy never reads as a failure.
 export function ProblemList({ items }: { items: ReadonlyArray<AttentionItem> }) {
-  const broken = items.filter((a) => a.tone === "danger" || a.tone === "warning");
+  const builds = items.filter((a) => a.kind === "build");
+  const broken = items.filter((a) => a.kind !== "build" && (a.tone === "danger" || a.tone === "warning"));
   const moving = items.filter((a) => a.tone !== "danger" && a.tone !== "warning");
   return (
     <>
       <ProblemBox items={broken} label="Services and addons that need attention" className="border-[var(--danger)]/35 bg-[var(--danger-subtle)]" />
+      <ProblemBox items={builds} label="Failed builds" more="more" className="border-[var(--warning)]/35 bg-[var(--warning-subtle)]" />
       <ProblemBox items={moving} label="Deploys in progress" className="border-[var(--building)]/35 bg-[var(--building-subtle)]" />
     </>
   );
 }
 
-function ProblemBox({ items, label, className }: { items: ReadonlyArray<AttentionItem>; label: string; className: string }) {
+function ProblemBox({ items, label, className, more = "more, marked on the sheets below" }: { items: ReadonlyArray<AttentionItem>; label: string; className: string; more?: string }) {
   if (items.length === 0) return null;
   const shown = items.slice(0, MAX_PROBLEMS);
   return (
@@ -524,7 +526,7 @@ function ProblemBox({ items, label, className }: { items: ReadonlyArray<Attentio
       </ul>
       {items.length > shown.length && (
         <p className="border-t border-[var(--border-subtle)] px-4 py-2 text-xs text-[var(--text-secondary)]">
-          {items.length - shown.length} more, marked on the sheets below
+          {items.length - shown.length} {more}
         </p>
       )}
     </div>

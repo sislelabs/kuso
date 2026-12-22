@@ -22,7 +22,7 @@ func TestExportNamesWhatItLeavesOut(t *testing.T) {
 		"KusoServiceSpec.TCPLiveness": "on for every new service",
 		"KusoAddonSpec.PodHardening":  "stamped by kuso", "KusoAddonSpec.AppRole": "stamped by kuso",
 		"KusoAddonSpec.EnvScope": "stamped by kuso", "KusoAddonSpec.ProjectNetworkPolicy": "stamped by kuso",
-		"KusoAddonSpec.ImagePin": "set by the image updater", "KusoAddonSpec.RestoreFrom": "history",
+		"KusoAddonSpec.RestoreFrom":   "history",
 		"KusoCronSpec.EnvFromSecrets": "resolved by kuso", "KusoCronSpec.EnvScope": "stamped by kuso",
 	}
 	check := func(specType any, export func(field reflect.Value, i int) (string, []string)) {
@@ -76,9 +76,9 @@ func TestExportNotCarriedComment(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: "shop-web"},
 		Spec: kube.KusoServiceSpec{
 			Project: "shop", Resources: map[string]any{"limits": map[string]any{"cpu": "1"}}, SharedEnvKeys: []string{},
-			EnvVars: []kube.KusoEnvVar{{Name: "TOKEN", ValueFrom: secretRef}},
-			Sleep:   &kube.KusoServiceSleep{Enabled: true, WakeOn: &kube.KusoServiceWake{ExcludePaths: []string{"/hook"}}},
-			Volumes: []kube.KusoVolume{{Name: "d", MountPath: "/d", StorageClass: "fast"}},
+			EnvVars:          []kube.KusoEnvVar{{Name: "TOKEN", ValueFrom: secretRef}},
+			AutoDeployPaused: true,
+			Volumes:          []kube.KusoVolume{{Name: "d", MountPath: "/d", StorageClass: "fast"}},
 		},
 	}); err != nil {
 		t.Fatal(err)
@@ -88,7 +88,7 @@ func TestExportNotCarriedComment(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := f.NotCarriedComment()
-	if want := "#   service web: env.TOKEN, sleep.wakeOn, volumes.storageClass\n"; !strings.HasSuffix(got, want) {
+	if want := "#   service web: autoDeployPaused, env.TOKEN, volumes.storageClass\n"; !strings.HasSuffix(got, want) {
 		t.Errorf("comment:\n%s\nwant it to end with:\n%s", got, want)
 	}
 	if out, _ := yaml.Marshal(f); strings.Contains(string(out), "NotCarried") || strings.Contains(string(out), "notcarried") {

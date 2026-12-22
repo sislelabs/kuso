@@ -263,6 +263,18 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 		if v := *req.Sleep.NonProduction; v != liveSleep.NonProduction {
 			add("sleep.nonProduction", orNone(liveSleep.NonProduction), orNone(v), false)
 		}
+		if v := req.Sleep.ServeStale; v != nil && *v != liveSleep.ServeStale {
+			add("sleep.serveStale", fmt.Sprint(liveSleep.ServeStale), fmt.Sprint(*v), false)
+		}
+		if w := req.Sleep.WakeOn; w != nil {
+			var livePaths []string
+			if liveSleep.WakeOn != nil {
+				livePaths = liveSleep.WakeOn.ExcludePaths
+			}
+			if from, to := renderList(livePaths), renderList(w.ExcludePaths); from != to {
+				add("sleep.wakeOn.excludePaths", from, to, false)
+			}
+		}
 		if len(out) == n {
 			req.Sleep = nil
 		}
@@ -475,6 +487,25 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 			req.StrictBuildSecrets = nil
 		} else {
 			add("strictBuildSecrets", fmt.Sprint(ls.StrictBuildSecrets), fmt.Sprint(*req.StrictBuildSecrets), false)
+		}
+	}
+	if req.Previews != nil {
+		var cur, want kube.KusoServicePreviews
+		if ls.Previews != nil {
+			cur = kube.KusoServicePreviews{Disabled: ls.Previews.Disabled, Seed: ls.Previews.Seed}
+		}
+		want = kube.KusoServicePreviews{Disabled: req.Previews.Disabled, Seed: strings.TrimSpace(*req.Previews.Seed)}
+		if from, to := renderJSON(cur), renderJSON(want); from == to {
+			req.Previews = nil
+		} else {
+			add("previews", from, to, false)
+		}
+	}
+	if req.DependencyUpdates != nil {
+		if from, to := renderJSON(ls.DependencyUpdates), renderJSON(desired.DependencyUpdates.kube()); from == to {
+			req.DependencyUpdates = nil
+		} else {
+			add("dependencyUpdates", from, to, false)
 		}
 	}
 	return req, out
@@ -837,17 +868,44 @@ func diffAddon(live, desired AddonSpec) (req addons.UpdateAddonRequest, fields, 
 		}
 	}
 	if desired.Pooler != nil {
-		was, now := live.Pooler != nil && live.Pooler.Enabled, desired.Pooler.Enabled
-		if was != now {
-			apply("pooler", fmt.Sprint(was), fmt.Sprint(now), was)
-			req.Pooler = &addons.AddonPoolerPatch{Enabled: &now}
+		var cur AddonPoolerSpec
+		if live.Pooler != nil {
+			cur = *live.Pooler
+		}
+		want := desired.Pooler
+		n := len(fields)
+		if cur.Enabled != want.Enabled {
+			apply("pooler", fmt.Sprint(cur.Enabled), fmt.Sprint(want.Enabled), cur.Enabled)
+		}
+		if was := cur.ExternalBackend != nil && *cur.ExternalBackend; want.ExternalBackend != nil && was != *want.ExternalBackend {
+			apply("pooler.externalBackend", fmt.Sprint(was), fmt.Sprint(*want.ExternalBackend), false)
+		}
+		if h := strings.TrimSpace(want.Host); h != "" && h != cur.Host {
+			apply("pooler.host", cur.Host, h, false)
+		}
+		if want.Port != 0 && want.Port != cur.Port {
+			apply("pooler.port", secondsText(int(cur.Port)), fmt.Sprint(want.Port), false)
+		}
+		if want.PoolSize != 0 && want.PoolSize != cur.PoolSize {
+			apply("pooler.poolSize", secondsText(int(cur.PoolSize)), fmt.Sprint(want.PoolSize), false)
+		}
+		if len(fields) > n {
+			req.Pooler = want.patch()
 		}
 	}
 	desiredBackup := desired.Backup
-	if desiredBackup != nil && desiredBackup.RetentionDays == nil && live.Backup != nil {
-		// Omitted retention leaves the live value alone on apply.
+	if desiredBackup != nil {
+		// What is left out keeps its live value on apply.
 		b := *desiredBackup
-		b.RetentionDays = live.Backup.RetentionDays
+		if live.Backup != nil && b.RetentionDays == nil {
+			b.RetentionDays = live.Backup.RetentionDays
+		}
+		if live.Backup != nil && b.Exempt == nil {
+			b.Exempt = live.Backup.Exempt
+		}
+		if b.Exempt != nil && !*b.Exempt {
+			b.Exempt = nil
+		}
 		desiredBackup = &b
 	}
 	// No backup block leaves the live schedule alone: new database addons
@@ -859,8 +917,51 @@ func diffAddon(live, desired AddonSpec) (req addons.UpdateAddonRequest, fields, 
 		}
 	}
 	cmp("placement", renderPlacementSpec(live.Placement), renderPlacementSpec(desired.Placement))
+	if want := desired.External; want != nil && want.SecretKeys == nil && live.External != nil {
+		desired.External = &AddonExternalSpec{SecretName: want.SecretName, SecretKeys: live.External.SecretKeys}
+	}
 	cmp("external", renderJSON(live.External), renderJSON(desired.External))
+	if desired.Resources != nil {
+		cmp("resources", renderJSON(live.Resources), renderJSON(exportResources(*desired.Resources.patch())))
+	}
+	on := func(b *bool) bool { return b != nil && *b }
+	if desired.SingleNode != nil {
+		cmp("singleNode", fmt.Sprint(on(live.SingleNode)), fmt.Sprint(*desired.SingleNode))
+	}
+	if desired.WebUI != nil && on(live.WebUI) != *desired.WebUI {
+		apply("webUI", fmt.Sprint(on(live.WebUI)), fmt.Sprint(*desired.WebUI), false)
+		req.WebUI = desired.WebUI
+	}
 	return req, fields, out
+}
+
+// diffPublicTCP compares who can reach the addon from outside the cluster.
+func diffPublicTCP(live, desired *AddonPublicTCPSpec) *FieldChange {
+	if desired == nil {
+		return nil
+	}
+	show := func(p *AddonPublicTCPSpec) string {
+		if p == nil || !p.Enabled {
+			return "off"
+		}
+		ranges := p.SourceRanges
+		if o, err := p.options().Normalize(); err == nil {
+			ranges = *o.SourceRanges
+		}
+		s := "open to everyone"
+		if len(ranges) > 0 {
+			s = "open to " + strings.Join(ranges, ", ")
+		}
+		if p.MaxConnections > 0 {
+			s += fmt.Sprintf(", %d connections per client", p.MaxConnections)
+		}
+		return s
+	}
+	from, to := show(live), show(desired)
+	if from == to {
+		return nil
+	}
+	return &FieldChange{Field: "publicTCP", From: from, To: to, Destructive: !desired.Enabled}
 }
 
 // storageGrows reports whether to is a larger volume than from.
@@ -927,6 +1028,23 @@ func diffCron(live, desired CronSpec) (fields, notApplied []FieldChange) {
 		if p.to != "" {
 			cmp(p.field, p.from, p.to)
 		}
+	}
+	if o := desired.OnFailure; o != nil {
+		// The URL is a credential, so only whether it changes is said.
+		show := func(o *CronOnFailureSpec) string {
+			if o == nil || o.WebhookURL == "" {
+				return "(none)"
+			}
+			if o.SecretRef == nil {
+				return "(webhook)"
+			}
+			return "(webhook) signed with " + o.SecretRef.Name + "/" + o.SecretRef.Key
+		}
+		from, to := show(live.OnFailure), show(o)
+		if live.OnFailure != nil && o.WebhookURL != "" && o.WebhookURL != redact.Mask && o.WebhookURL != live.OnFailure.WebhookURL {
+			to = strings.Replace(to, "(webhook)", "(new webhook)", 1)
+		}
+		cmp("onFailure", from, to)
 	}
 	if live.Kind != desired.Kind {
 		notApplied = append(notApplied, FieldChange{Field: "kind", From: live.Kind, To: desired.Kind + " (not applied: recreate the cron to change its kind)"})

@@ -28,24 +28,13 @@ import (
 func Export(ctx context.Context, k *kube.Client, namespace, project string) (*File, error) {
 	f := &File{APIVersion: "kuso/v1", Project: project}
 
-	// Project: pull baseDomain off the KusoProject CR if present.
 	projectCRs, err := k.ListKusoProjects(ctx, namespace)
 	if err != nil {
 		return nil, fmt.Errorf("list projects: %w", err)
 	}
 	for _, p := range projectCRs {
 		if p.Name == project {
-			f.BaseDomain = p.Spec.BaseDomain
-			if p.Spec.Uptime != nil && p.Spec.Uptime.Disabled {
-				f.Uptime = &ProjectUptimeSpec{Disabled: true}
-			}
-			f.RequestLimits = requestLimitsSpec(p.Spec.RequestLimits)
-			if pv := p.Spec.Previews; pv != nil && (pv.SkipDrafts || pv.RequireLabel != "" || pv.BranchEnvsOn() || pv.ReclaimAfterDays != nil) {
-				f.Previews = &ProjectPreviewsSpec{SkipDrafts: pv.SkipDrafts, RequireLabel: pv.RequireLabel, ReclaimAfterDays: pv.ReclaimAfterDays}
-				if pv.BranchEnvsOn() {
-					f.Previews.BranchEnvs = &BranchEnvsSpec{Pattern: pv.BranchEnvs.Pattern, TTL: pv.BranchEnvs.TTL, Max: pv.BranchEnvs.Max}
-				}
-			}
+			f.exportProject(p.Spec)
 			f.notCarried("project", p.Spec, projectCarried)
 			namespace = projectExecNamespace(&p, namespace)
 			break
@@ -216,6 +205,9 @@ func exportService(project string, cr kube.KusoService) ServiceSpec {
 		if cr.Spec.Sleep.ServeStale {
 			s.Sleep.ServeStale = new(true)
 		}
+		if w := cr.Spec.Sleep.WakeOn; w != nil && len(w.ExcludePaths) > 0 {
+			s.Sleep.WakeOn = &WakeOnSpec{ExcludePaths: w.ExcludePaths}
+		}
 	}
 	if cr.Spec.Placement != nil {
 		s.Placement = exportPlacement(cr.Spec.Placement)
@@ -285,6 +277,8 @@ func exportService(project string, cr kube.KusoService) ServiceSpec {
 	if cr.Spec.StrictBuildSecrets {
 		s.StrictBuildSecrets = new(true)
 	}
+	s.Previews = exportServicePreviews(cr.Spec.Previews)
+	s.DependencyUpdates = exportDependencyUpdates(cr.Spec.DependencyUpdates)
 	s.Env = exportEnv(project, cr.Spec.EnvVars)
 	return s
 }
@@ -383,8 +377,11 @@ func exportAddon(project string, cr kube.KusoAddon) AddonSpec {
 		UseInstanceAddon: cr.Spec.UseInstanceAddon,
 		TLS:              cr.Spec.TLS,
 	}
-	if cr.Spec.Pooler != nil {
-		a.Pooler = &AddonPoolerSpec{Enabled: cr.Spec.Pooler.Enabled}
+	if p := cr.Spec.Pooler; p != nil {
+		a.Pooler = &AddonPoolerSpec{Enabled: p.Enabled, Host: p.Host, Port: p.Port, PoolSize: p.PoolSize}
+		if p.ExternalBackend {
+			a.Pooler.ExternalBackend = new(true)
+		}
 	}
 	if cr.Spec.Backup != nil {
 		retention := cr.Spec.Backup.RetentionDays
@@ -392,12 +389,25 @@ func exportAddon(project string, cr kube.KusoAddon) AddonSpec {
 			Schedule:      cr.Spec.Backup.Schedule,
 			RetentionDays: &retention,
 		}
+		if cr.Spec.Backup.Exempt {
+			a.Backup.Exempt = new(true)
+		}
+	}
+	if p := cr.Spec.PublicTCP; p != nil && p.Enabled {
+		a.PublicTCP = &AddonPublicTCPSpec{Enabled: true, SourceRanges: p.SourceRanges, MaxConnections: p.MaxConnections}
+	}
+	if cr.Spec.WebUI != nil && cr.Spec.WebUI.Enabled {
+		a.WebUI = new(true)
+	}
+	a.Resources = exportResources(cr.Spec.Resources)
+	if cr.Spec.SingleNode {
+		a.SingleNode = new(true)
 	}
 	if cr.Spec.Placement != nil {
 		a.Placement = exportPlacement(cr.Spec.Placement)
 	}
 	if cr.Spec.External != nil {
-		a.External = &AddonExternalSpec{SecretName: cr.Spec.External.SecretName}
+		a.External = &AddonExternalSpec{SecretName: cr.Spec.External.SecretName, SecretKeys: cr.Spec.External.SecretKeys}
 	}
 	return a
 }
@@ -418,6 +428,12 @@ func exportCron(project string, cr kube.KusoCron) CronSpec {
 		ConcurrencyPolicy:       cr.Spec.ConcurrencyPolicy,
 		ActiveDeadlineSeconds:   cr.Spec.ActiveDeadlineSeconds,
 		StartingDeadlineSeconds: cr.Spec.StartingDeadlineSeconds,
+	}
+	if o := cr.Spec.OnFailure; o != nil && o.WebhookURL != "" {
+		c.OnFailure = &CronOnFailureSpec{WebhookURL: o.WebhookURL}
+		if o.SecretRef != nil {
+			c.OnFailure.SecretRef = new(SecretKeySpec(*o.SecretRef))
+		}
 	}
 	if c.Kind == "" {
 		// Empty Kind defaults to "service" on the CR; spec.Parse

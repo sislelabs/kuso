@@ -42,6 +42,8 @@ const (
 	ExecFieldFiles = "files"
 	// Publishing a variable that may hold a credential reads it.
 	ExecFieldPublicEnv = "publicEnv"
+	// A command run in every preview.
+	ExecFieldPreviewSeed = "previews.seed"
 )
 
 // ExecPatchFields returns the execution-bearing fields req would actually
@@ -137,6 +139,13 @@ func ExecPatchFields(cur *kube.KusoServiceSpec, projRepo *kube.KusoRepoRef, req 
 	}
 	if req.PublicEnv != nil && publishesSecret(cur.EnvVars, cur.PublicEnv, *req.PublicEnv) {
 		out = append(out, ExecFieldPublicEnv)
+	}
+	if req.Previews != nil && req.Previews.Seed != nil && strings.TrimSpace(*req.Previews.Seed) != "" {
+		var seed string
+		if cur.Previews != nil {
+			seed = cur.Previews.Seed
+		}
+		differs(ExecFieldPreviewSeed, *req.Previews.Seed, seed)
 	}
 	return out
 }
@@ -249,6 +258,9 @@ func ExecCreateFields(req CreateServiceRequest, projRepo *kube.KusoRepoRef) []st
 	}
 	if strings.TrimSpace(req.FromService) != "" {
 		out = append(out, ExecFieldFromService)
+	}
+	if req.Previews != nil && req.Previews.Seed != nil {
+		out = appendIfSet(out, ExecFieldPreviewSeed, *req.Previews.Seed, "")
 	}
 	if req.Static != nil {
 		out = appendIfSet(out, ExecFieldBuildCmd, req.Static.BuildCmd, "")

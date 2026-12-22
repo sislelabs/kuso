@@ -6,7 +6,9 @@ import (
 	"reflect"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	gogithub "github.com/google/go-github/v66/github"
 )
@@ -83,6 +85,35 @@ func TestListBumpPRs_FiltersHeadPrefix(t *testing.T) {
 	}
 	if want := []bool{true, false, true, false, true}; !reflect.DeepEqual(majors, want) {
 		t.Errorf("major = %v, want %v", majors, want)
+	}
+}
+
+// cli-14: a repo's PRs were read one after the other, and a listing of the
+// whole fleet took 20 seconds.
+func TestListBumpPRs_ReadsStatesAtOnce(t *testing.T) {
+	var waiting sync.WaitGroup
+	waiting.Add(2)
+	both := make(chan struct{})
+	go func() { waiting.Wait(); close(both) }()
+	gh := fakeGH(t, func(w http.ResponseWriter, r *http.Request) {
+		switch p := r.URL.Path; {
+		case strings.HasSuffix(p, "/pulls"):
+			_, _ = w.Write([]byte("[" + pr(1, "renovate/a", "s1", "a", "") + "," + pr(2, "renovate/b", "s2", "b", "") + "]"))
+		case strings.HasSuffix(p, "/check-runs"):
+			waiting.Done()
+			select {
+			case <-both:
+			case <-time.After(2 * time.Second):
+				t.Error("the second PR waited for the first")
+			}
+			_, _ = w.Write([]byte(`{"check_runs":[]}`))
+		default:
+			_, _ = w.Write([]byte(`{"statuses":[]}`))
+		}
+	})
+	got, err := listBumpPRs(context.Background(), gh, "acme", "shop")
+	if err != nil || len(got) != 2 || got[0].Number != 1 || got[1].Number != 2 {
+		t.Fatalf("got %+v err %v", got, err)
 	}
 }
 

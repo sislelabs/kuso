@@ -19,6 +19,7 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
@@ -371,6 +372,52 @@ func validatePreviewAuthSecret(name string) error {
 	return nil
 }
 
+func validateProjectQuota(q *kube.KusoProjectQuota) error {
+	if q == nil {
+		return nil
+	}
+	for name, v := range map[string]string{
+		"cpu": q.CPU, "memory": q.Memory, "pods": q.Pods, "pvcs": q.PVCs, "services": q.Services,
+		"defaultPodCPURequest": q.DefaultPodCPURequest, "defaultPodMemoryRequest": q.DefaultPodMemoryRequest,
+		"defaultPodCPULimit": q.DefaultPodCPULimit, "defaultPodMemoryLimit": q.DefaultPodMemoryLimit,
+	} {
+		if v == "" {
+			continue
+		}
+		// The chart renders these unquoted, so nothing but a quantity may pass.
+		if n, err := resource.ParseQuantity(v); err != nil || n.Sign() < 0 {
+			return fmt.Errorf("%w: quota.%s %q is not a valid quantity (e.g. 4, 500m, 8Gi)", ErrInvalid, name, v)
+		}
+	}
+	return nil
+}
+
+func checkNewBaseDomain(project, v string) error {
+	if v != "" && !isPublicFQDN(v) {
+		return fmt.Errorf("%w: baseDomain %q is not a public FQDN — needs at least one dot and a real TLD (e.g. example.com), Let's Encrypt can't issue certs for it otherwise", ErrInvalid, v)
+	}
+	return validateBaseDomain(project, v)
+}
+
+// CheckUpdate reports what Update would refuse req for, without writing.
+func (s *Service) CheckUpdate(ctx context.Context, name string, req UpdateProjectRequest) error {
+	if err := CheckProjectUpdate(req); err != nil {
+		return err
+	}
+	if req.BaseDomain != nil {
+		cur, err := s.Get(ctx, name)
+		if err != nil {
+			return err
+		}
+		if v := strings.TrimSpace(*req.BaseDomain); v != cur.Spec.BaseDomain {
+			if err := checkNewBaseDomain(name, v); err != nil {
+				return err
+			}
+		}
+	}
+	return s.validatePlacement(ctx, (*kube.KusoPlacement)(req.Placement))
+}
+
 // CheckProjectUpdate is the part of Update's checks that needs only the
 // request.
 func CheckProjectUpdate(req UpdateProjectRequest) error {
@@ -378,6 +425,9 @@ func CheckProjectUpdate(req UpdateProjectRequest) error {
 		return err
 	}
 	if err := validateDependencyUpdates(req.DependencyUpdates); err != nil {
+		return err
+	}
+	if err := validateProjectQuota((*kube.KusoProjectQuota)(req.Quota)); err != nil {
 		return err
 	}
 	pv := req.Previews
@@ -412,7 +462,10 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 	if err := CheckProjectUpdate(req); err != nil {
 		return nil, err
 	}
-	requestLimitsChanged := false
+	if err := s.validatePlacement(ctx, (*kube.KusoPlacement)(req.Placement)); err != nil {
+		return nil, err
+	}
+	requestLimitsChanged, placementChanged := false, false
 	// Ensure the project exists up front so a missing CR returns the
 	// same not-found error as before the WithRetry migration.
 	existing, err := s.Get(ctx, name)
@@ -585,6 +638,19 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 			requestLimitsChanged = !reflect.DeepEqual(next, cur.Spec.RequestLimits)
 			cur.Spec.RequestLimits = next
 		}
+		if p := (*kube.KusoPlacement)(req.Placement); p != nil {
+			if len(p.Labels) == 0 && len(p.Nodes) == 0 {
+				p = nil
+			}
+			placementChanged = !reflect.DeepEqual(p, cur.Spec.Placement)
+			cur.Spec.Placement = p
+		}
+		if q := (*kube.KusoProjectQuota)(req.Quota); q != nil {
+			if *q == (kube.KusoProjectQuota{}) {
+				q = nil
+			}
+			cur.Spec.Quota = q
+		}
 		return nil
 	})
 	if err != nil {
@@ -598,6 +664,13 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 	if requestLimitsChanged {
 		if perr := s.propagateProjectRequestLimits(ctx, name); perr != nil {
 			slog.Warn("propagate requestLimits failed; some envs may still carry the old project default",
+				"project", name, "err", perr)
+			pending = append(pending, perr)
+		}
+	}
+	if placementChanged {
+		if perr := s.propagateProjectPlacement(ctx, name); perr != nil {
+			slog.Warn("propagate placement failed; some envs may still carry the old project default",
 				"project", name, "err", perr)
 			pending = append(pending, perr)
 		}

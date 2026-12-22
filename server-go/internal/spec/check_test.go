@@ -26,6 +26,20 @@ func TestPlanReportsWhatApplyRefuses(t *testing.T) {
 		"existing variable": {"service:web", "services: [{name: web, runtime: dockerfile, port: 8080, env: {PORT: '1'}}]"},
 		"existing check":    {"service:web", "services: [{name: web, runtime: dockerfile, port: 8080, uptime: {path: nope}}]"},
 		"existing backup":   {"addon:db", "addons: [{name: db, kind: postgres, backup: {schedule: nightly}}]"},
+		"external secret":   {"addon:x", "addons: [{name: x, kind: postgres, external: {secretName: nope}}]"},
+		"public port":       {"addon:x", "addons: [{name: x, kind: mailpit, publicTCP: {enabled: true}}]"},
+		"public port open":  {"addon:db", "addons: [{name: db, kind: postgres, publicTCP: {enabled: true, sourceRanges: [nope]}}]"},
+		"addon resources":   {"addon:x", "addons: [{name: x, kind: postgres, resources: {limits: {memory: lots}}}]"},
+		"addon placement":   {"addon:x", "addons: [{name: x, kind: postgres, placement: {labels: {region: mars}}}]"},
+		"quota":             {"project:shop", "quota: {cpu: lots}"},
+		"project placement": {"project:shop", "placement: {labels: {region: mars}}"},
+		"base domain":       {"project:shop", "baseDomain: localhost"},
+		"dependency merge":  {"project:shop", "dependencyUpdates: {automerge: always}"},
+		"service merge":     {"service:n", "services: [{name: n, runtime: dockerfile, dependencyUpdates: {automerge: always}}]"},
+		"cron webhook key":  {"cron:c", "crons: [{name: c, kind: http, schedule: '@daily', url: 'https://x', onFailure: {webhookURL: 'https://y', secretRef: {name: other-conn, key: K}}}]"},
+		"addon and service": {"service:n", "addons: [{name: n, kind: redis}]\nservices: [{name: n, runtime: dockerfile}]"},
+		"service and cron":  {"cron:n/c", "services: [{name: n, runtime: dockerfile, crons: [{name: c, schedule: '@daily', command: [x]}]}]\ncrons: [{name: n-c, kind: http, schedule: '@daily', url: 'https://x'}]"},
+		"environment name":  {"environment:qa", "services: [{name: web, runtime: dockerfile, port: 8080}, {name: web-qa, runtime: dockerfile}]\nenvironments: {qa: {}}"},
 		"existing cron url": {"cron:ping", "crons: [{name: ping, kind: http, schedule: '0 2 * * *', url: 'ftp://x'}]"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -45,7 +59,11 @@ func TestPlanReportsWhatApplyRefuses(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if len(bare.Changes) != len(plan.Changes) || len(bare.ServicesToCreate)+len(bare.AddonsToCreate)+len(bare.CronsToCreate) != len(plan.ServicesToCreate)+len(plan.AddonsToCreate)+len(plan.CronsToCreate) {
+				settings := len(plan.project)
+				if settings > 0 {
+					settings = 1 // one entry holds them all, and only Plan reads the project
+				}
+				if len(bare.Changes)+settings != len(plan.Changes) || len(bare.ServicesToCreate)+len(bare.AddonsToCreate)+len(bare.CronsToCreate) != len(plan.ServicesToCreate)+len(plan.AddonsToCreate)+len(plan.CronsToCreate) {
 					t.Fatalf("planning changed the project: %s, then %s", plan.Summary(), bare.Summary())
 				}
 				res, err := r.Apply(ctx, bare, f, ApplyOpts{})

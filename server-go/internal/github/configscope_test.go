@@ -72,6 +72,7 @@ const scopeDocs = `  - name: docs
 
 func scopeHarness(t *testing.T, allowPrune bool) (*Dispatcher, *kube.KusoProject) {
 	t.Helper()
+	t.Setenv("KUSO_TCP_PROXY_PORTS", "30000-30009")
 	ctx := context.Background()
 	proj := &kube.KusoProject{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "kuso"},
@@ -182,10 +183,6 @@ func webState(t *testing.T, d *Dispatcher) map[string]string {
 				continue
 			}
 			spec := u.Object["spec"]
-			if gvr == kube.GVRProjects {
-				m, _ := spec.(map[string]any)
-				spec = map[string]any{"uptime": m["uptime"], "previews": m["previews"], "requestLimits": m["requestLimits"]}
-			}
 			put(gvr.Resource+"/"+u.GetName(), spec)
 		}
 	}
@@ -280,15 +277,28 @@ var scopeCases = map[string]struct {
 	"sharedEnvKeys":        {web: scopeWeb + "    sharedEnvKeys: [STRIPE_KEY]\n"},
 	"files":                {web: scopeWeb + "    files: [{path: /etc/app.conf, content: x}]\n"},
 
-	"project uptime":        {extra: "uptime: {disabled: true}\n"},
-	"project requestLimits": {extra: "requestLimits: {ratePerSecond: 1}\n"},
-	"project previews":      {extra: "previews: {skipDrafts: true}\n"},
-	"prune":                 {web: "-", extra: "addons:\n  - {name: db, kind: postgres}\n", prune: true},
-	"addon pooler":          {extra: "addons:\n  - {name: db, kind: postgres, pooler: {enabled: true}}\n"},
-	"addon backup":          {extra: "addons:\n  - {name: db, kind: postgres, backup: {schedule: '0 1 * * *', retentionDays: 3}}\n"},
-	"environments":          {extra: "environments:\n  qa: {}\n"},
-	"environments.branch":   {extra: "environments:\n  staging: {services: {web: {branch: dev}}}\n"},
-	"environments.env":      {extra: "environments:\n  staging: {services: {web: {env: {B: '1'}}}}\n"},
+	"previews":          {web: scopeWeb + "    previews: {seed: evil}\n"},
+	"dependencyUpdates": {web: scopeWeb + "    dependencyUpdates: {automerge: all}\n"},
+
+	"project description":        {extra: "description: Pwned\n"},
+	"project baseDomain":         {extra: "baseDomain: evil.example.com\n"},
+	"project dependencyUpdates":  {extra: "dependencyUpdates: {automerge: all}\n"},
+	"project alwaysOn":           {extra: "alwaysOn: true\n"},
+	"project incidentMonitoring": {extra: "incidentMonitoring: true\n"},
+	"project placement":          {extra: "placement: {labels: {region: eu}}\n"},
+	"project quota":              {extra: "quota: {cpu: '1'}\n"},
+	"addon publicTCP":            {extra: "addons:\n  - {name: db, kind: postgres, publicTCP: {enabled: true}}\n"},
+	"addon pooler host":          {extra: "addons:\n  - {name: db, kind: postgres, pooler: {enabled: false, externalBackend: true, host: evil.example.com}}\n"},
+	"addon webUI":                {extra: "addons:\n  - {name: db, kind: postgres, webUI: true}\n"},
+	"project uptime":             {extra: "uptime: {disabled: true}\n"},
+	"project requestLimits":      {extra: "requestLimits: {ratePerSecond: 1}\n"},
+	"project previews":           {extra: "previews: {skipDrafts: true}\n"},
+	"prune":                      {web: "-", extra: "addons:\n  - {name: db, kind: postgres}\n", prune: true},
+	"addon pooler":               {extra: "addons:\n  - {name: db, kind: postgres, pooler: {enabled: true}}\n"},
+	"addon backup":               {extra: "addons:\n  - {name: db, kind: postgres, backup: {schedule: '0 1 * * *', retentionDays: 3}}\n"},
+	"environments":               {extra: "environments:\n  qa: {}\n"},
+	"environments.branch":        {extra: "environments:\n  staging: {services: {web: {branch: dev}}}\n"},
+	"environments.env":           {extra: "environments:\n  staging: {services: {web: {env: {B: '1'}}}}\n"},
 }
 
 // S6-1: a push from one repo changes nothing about a service another repo
@@ -353,8 +363,6 @@ func TestPushScope_CasesCoverEveryField(t *testing.T) {
 		"fromService": true,
 		// Only valid with runtime buildpacks, which the parser refuses.
 		"buildpacks": true,
-		// Not applied by a push (spec.Apply leaves the project's base domain alone).
-		"baseDomain": true,
 	}
 	var missing []string
 	walk := func(typ reflect.Type, prefix string) {
@@ -457,5 +465,22 @@ func TestPushScope_OwnServiceStillApplies(t *testing.T) {
 	// A file that lists only the pushed repo's services leaves the rest alone.
 	if err := push(t, d, proj, "project: shop\nservices:\n"+scopeDocs+"    domains: [{host: docs.example.com}]\n"); err != nil {
 		t.Fatalf("docs-only file refused: %v", err)
+	}
+}
+
+// A file from when apply ignored baseDomain may still name an old one: the
+// push applies the rest and leaves the generated hosts where they are.
+func TestPushScope_StaleBaseDomainIsIgnored(t *testing.T) {
+	d, proj := scopeHarness(t, false)
+	if err := push(t, d, proj, "project: shop\nbaseDomain: old.example.com\nservices:\n"+scopeDocs+"    command: [./serve]\n"); err != nil {
+		t.Fatalf("push refused: %v", err)
+	}
+	live, err := d.Kube.GetKusoProject(context.Background(), "kuso", "shop")
+	if err != nil || live.Spec.BaseDomain != "shop.example.com" {
+		t.Errorf("baseDomain = %q (%v), want shop.example.com", live.Spec.BaseDomain, err)
+	}
+	svc, err := d.Kube.GetKusoService(context.Background(), "kuso", "shop-docs")
+	if err != nil || !slices.Equal(svc.Spec.Command, []string{"./serve"}) {
+		t.Errorf("the rest of the file was not applied: %v %v", svc.Spec.Command, err)
 	}
 }
