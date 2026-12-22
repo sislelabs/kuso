@@ -344,7 +344,7 @@ func (h *ProjectsHandler) needsEnvs(ctx context.Context) (map[string]needsEnv, e
 		name := e.Labels[kube.LabelEnv]
 		if name == "" {
 			name = "production"
-			if !isProductionEnv(e) {
+			if !kube.IsProductionEnv(e) {
 				name = strings.TrimPrefix(e.Name, e.Spec.Service+"-")
 			}
 		}
@@ -651,6 +651,22 @@ func workloadCause(b health.BadWorkload) (cause, fixKey string) {
 // build it refused (vulnscan.BlockMessage).
 const cveBlockedMarker = "fixable critical"
 
+// branchKey names one service's branch; service may be short or full.
+func branchKey(project, service, branch string) string {
+	return project + "/" + strings.TrimPrefix(service, project+"-") + "/" + branch
+}
+
+// isBumpCheck reports whether rec only checked that a dependency bump
+// builds. A record from before that was stored counts when it built a bump
+// branch no environment deploys.
+func isBumpCheck(rec db.BuildRecord, tracked map[string]bool) bool {
+	if rec.BuildCheck != nil {
+		return *rec.BuildCheck
+	}
+	return kube.IsBumpBranch(rec.Branch) && rec.PreviewEnv == "" && rec.TargetEnv == "" &&
+		!tracked[branchKey(rec.Project, rec.Service, rec.Branch)]
+}
+
 // needsBuilds reports services whose newest build failed. envs says
 // whether a version is already serving; nil when they could not be read.
 func (h *ProjectsHandler) needsBuilds(ctx context.Context, envs map[string]needsEnv) ([]needs.Item, error) {
@@ -664,6 +680,13 @@ func (h *ProjectsHandler) needsBuilds(ctx context.Context, envs map[string]needs
 	if capped {
 		err = errNeedsBuildsCapped
 	}
+	tracked := map[string]bool{}
+	for _, e := range envs {
+		if e.spec != nil {
+			tracked[branchKey(e.project, e.service, e.spec.Branch)] = true
+		}
+	}
+	recs = slices.DeleteFunc(recs, func(r db.BuildRecord) bool { return isBumpCheck(r, tracked) })
 	refineBuildCauses(ctx, recs, h.DB.GetBuildLog)
 	var out []needs.Item
 	for _, rec := range recs {
@@ -730,7 +753,7 @@ func buildNeed(rec db.BuildRecord, envs map[string]needsEnv) needs.Item {
 	} else if known {
 		impact = impactNoneServing
 	}
-	link := notify.ServiceLink(rec.Project, svc, "deployments", "")
+	link := notify.BuildLink(rec.Project, svc, rec.BuildName)
 	why := needs.CommandFix("See why", fmt.Sprintf("kuso build why %s %s", rec.Project, svc), link)
 	switch {
 	case strings.Contains(rec.ErrorMessage, cveBlockedMarker):

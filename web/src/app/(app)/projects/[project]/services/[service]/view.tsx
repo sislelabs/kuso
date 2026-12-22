@@ -12,7 +12,7 @@ import { setQueryURL } from "@/lib/query-url";
 import { placeService, shortNameFromURL } from "@/lib/env-target";
 
 // ServicePageView is the full-page service workspace. The URL is the
-// whole state: /projects/<p>/services/<s>?env=&tab=&kind=&highlight=.
+// whole state: /projects/<p>/services/<s>?env=&tab=&kind=&highlight=&build=.
 // Tab switches replace the entry; switching service (rail, ⌘K) pushes.
 export function ServicePageView() {
   // The prerendered HTML is the "_" placeholder; read the real path only
@@ -30,9 +30,10 @@ export function ServicePageView() {
   const env = search?.get("env") ?? "production";
   const tab = search?.get("tab") ?? undefined;
   const kind = search?.get("kind") ?? undefined;
+  const build = search?.get("build") ?? undefined;
 
   const place = service && proj.data ? placeService(project, service, env, proj.data.services, proj.data.environments) : null;
-  const moveTo = place?.kind === "elsewhere" ? servicePageHref(project, place.service, { env: place.env, tab, kind }) : null;
+  const moveTo = place?.kind === "elsewhere" ? servicePageHref(project, place.service, { env: place.env, tab, kind, build }) : null;
   useEffect(() => {
     if (moveTo) router.replace(moveTo, { scroll: false });
   }, [moveTo, router]);
@@ -45,6 +46,7 @@ export function ServicePageView() {
       // A tab switch dismisses the failure banner and any highlight.
       q.delete("kind");
       q.delete("highlight");
+      q.delete("build");
       setQueryURL(`${pathname}?${q.toString()}`);
     },
     [search, pathname],

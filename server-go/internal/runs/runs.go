@@ -272,7 +272,7 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 	} else if !apierrors.IsNotFound(serr) {
 		privateEgress, platformAPIEgress = true, false
 	}
-	if !isProduction(envCR) {
+	if !kube.IsProductionEnv(envCR) {
 		// Never more egress than the env's own pods.
 		privateEgress = privateEgress || envCR.Spec.PrivateEgress
 		platformAPIEgress = platformAPIEgress && envCR.Spec.PlatformAPIEgress
@@ -403,7 +403,7 @@ func (s *Service) checkEnv(ctx context.Context, ns string, env *kube.KusoEnviron
 	if env.DeletionTimestamp != nil {
 		return fmt.Errorf("%w: environment %s is being deleted", ErrConflict, envLabel(env))
 	}
-	if isProduction(env) {
+	if kube.IsProductionEnv(env) {
 		return nil
 	}
 	probe := *env
@@ -428,11 +428,6 @@ func (s *Service) checkEnv(ctx context.Context, ns string, env *kube.KusoEnviron
 	return fmt.Errorf("%w: environment %s uses production's %s, so the command would run against production data; give the environment its own copy, or set allowProductionData (kuso run --allow-production-data) if that is what you want", ErrConflict, envLabel(env), strings.Join(hits, ", "))
 }
 
-func isProduction(e *kube.KusoEnvironment) bool {
-	l := e.Labels[kube.LabelEnv]
-	return l == "production" || (l == "" && e.Spec.Kind != "preview" && e.Spec.Kind != "custom")
-}
-
 // envLabel is the env's user-facing name.
 func envLabel(e *kube.KusoEnvironment) string {
 	if l := e.Labels[kube.LabelEnv]; l != "" {
@@ -448,7 +443,7 @@ func envLabel(e *kube.KusoEnvironment) string {
 // env also stops what still runs in it. Production runs stay unowned: their
 // history outlives a service's env.
 func runOwners(e *kube.KusoEnvironment) []metav1.OwnerReference {
-	if isProduction(e) || e.UID == "" {
+	if kube.IsProductionEnv(e) || e.UID == "" {
 		return nil
 	}
 	return []metav1.OwnerReference{kube.OwnerRefForEnvironment(e)}

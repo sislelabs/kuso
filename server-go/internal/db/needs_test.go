@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"slices"
 	"testing"
 	"time"
 )
@@ -116,5 +117,31 @@ func TestListLatestUnsucceededBuilds_LateProjectsKeepTheirFailures(t *testing.T)
 	}
 	if !capped || len(recs) != fleetBuildRecordCap {
 		t.Fatalf("2,500 failing groups: %d records, capped %v; want %d, true", len(recs), capped, fleetBuildRecordCap)
+	}
+}
+
+func TestListLatestUnsucceededBuilds_TiesAndOldGroups(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	if _, err := d.ExecContext(ctx, `
+		INSERT INTO "BuildRecord"("buildName","project","service","branch","status","createdAt") VALUES
+		('tie-1','p','fixed','main','failed',    now() - interval '1 hour'),
+		('tie-2','p','fixed','main','succeeded', now() - interval '1 hour'),
+		('tie-3','p','broken','main','succeeded',now() - interval '1 hour'),
+		('tie-4','p','broken','main','failed',   now() - interval '1 hour'),
+		('dev-1','p','fixed','dev','failed',     now() - interval '2 hours'),
+		('old-1','p','old','main','failed',      now() - interval '9 days')`); err != nil {
+		t.Fatal(err)
+	}
+	recs, _, err := d.ListLatestUnsucceededBuilds(ctx, time.Now().Add(-24*time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	names := []string{}
+	for _, r := range recs {
+		names = append(names, r.BuildName)
+	}
+	if want := []string{"tie-4", "dev-1"}; !slices.Equal(names, want) {
+		t.Errorf("got %v, want %v", names, want)
 	}
 }

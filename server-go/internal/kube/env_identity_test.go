@@ -145,3 +145,30 @@ func TestCronSourceEnv_FollowsEnvScope(t *testing.T) {
 		t.Fatalf("missing scope: err = %v, want ErrEnvNotFound (never a fallback to production)", err)
 	}
 }
+
+func TestIsProductionEnv(t *testing.T) {
+	t.Parallel()
+	env := func(name, kind, label string) *KusoEnvironment {
+		e := &KusoEnvironment{ObjectMeta: metav1.ObjectMeta{Name: name}}
+		e.Spec.Kind = kind
+		if label != "" {
+			e.Labels = map[string]string{LabelEnv: label}
+		}
+		return e
+	}
+	for _, c := range []struct {
+		name string
+		env  *KusoEnvironment
+		want bool
+	}{
+		{"production", env("shop-web-production", "production", "production"), true},
+		{"env-group clone keeps kind=production", env("shop-web-verify-production", "production", "verify"), false},
+		{"no kind, no label", env("shop-web-production", "", ""), true},
+		{"custom env whose name ends in -production", env("shop-web-pre-production", "custom", ""), false},
+		{"unlabelled preview", env("shop-web-pr-4", "preview", ""), false},
+	} {
+		if got := IsProductionEnv(c.env); got != c.want {
+			t.Errorf("%s: IsProductionEnv = %v, want %v", c.name, got, c.want)
+		}
+	}
+}

@@ -203,12 +203,7 @@ func (h *UsageHandler) GetProjects(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
 	}
-	totals, err := h.DB.ProjectCostTotals(ctx, days)
-	if err != nil {
-		h.logErr("usage: project totals", err)
-		writeErr(w, http.StatusInternalServerError, "internal")
-		return
-	}
+	totals := db.ProjectCostTotals(daily, days)
 	rates := readRates(h.Cfg)
 	var live map[string]bool
 	if h.ProjectNames != nil {

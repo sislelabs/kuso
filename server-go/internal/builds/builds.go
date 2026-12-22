@@ -1794,6 +1794,8 @@ type BuildArchiveRecord struct {
 	PreviewEnv string
 	PreviewPR  string
 	TargetEnv  string
+	// BuildCheck: a dry run that only checks a dependency bump builds.
+	BuildCheck bool
 }
 
 type Poller struct {
@@ -2037,6 +2039,7 @@ func (p *Poller) archiveRecord(ctx context.Context, b *kube.KusoBuild, phase str
 		PreviewEnv:      get(AnnPreviewEnv),
 		PreviewPR:       get(AnnPreviewPR),
 		TargetEnv:       get(AnnTargetEnv),
+		BuildCheck:      isBuildCheck(b),
 	}
 	// A dry run pushes nothing; a tag here would hold a slot in the image
 	// retention window once the CR is gone.

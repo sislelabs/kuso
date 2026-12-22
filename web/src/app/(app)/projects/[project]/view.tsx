@@ -55,7 +55,7 @@ const AddonOverlay = dynamic(() => importAddonOverlay().then((m) => m.AddonOverl
 const AddAddonDialog = dynamic(() => import("@/components/addon/AddAddonDialog").then((m) => m.AddAddonDialog), { ssr: false });
 
 // Search params that describe the open overlay; dropped together on close.
-const OVERLAY_PARAMS = ["service", "addon", "tab", "kind", "highlight"] as const;
+const OVERLAY_PARAMS = ["service", "addon", "tab", "kind", "highlight", "build"] as const;
 
 // ProjectDetailView is canvas-only. Project name + repo live in the
 // TopNav breadcrumb; service interactions happen via right-click on
@@ -141,6 +141,7 @@ export function ProjectDetailView() {
       // A tab switch dismisses the failure banner and any highlight.
       p.delete("kind");
       p.delete("highlight");
+      p.delete("build");
     }, "replace");
   };
 
@@ -195,7 +196,7 @@ export function ProjectDetailView() {
     const tab = search?.get("tab") ?? undefined;
     if (selectedService) {
       const q = new URLSearchParams();
-      for (const k of ["kind", "highlight"] as const) {
+      for (const k of ["kind", "highlight", "build"] as const) {
         const v = search?.get(k);
         if (v) q.set(k, v);
       }

@@ -110,11 +110,23 @@ func (d *DB) SetDeployVerdictGuard(ctx context.Context, id int64, guard, detail 
 }
 
 // LatestDeployVerdicts returns the newest row of every environment, keyed
-// "<namespace>/<envName>".
+// "<namespace>/<envName>". It steps from one environment to the next on
+// DeployVerdict_env_idx instead of reading every row: it runs on each tick
+// over 90 days of rows.
 func (d *DB) LatestDeployVerdicts(ctx context.Context) (map[string]DeployVerdict, error) {
 	rows, err := d.QueryContext(ctx, `
-		SELECT DISTINCT ON ("namespace","envName") `+deployVerdictCols+`
-		FROM "DeployVerdict" ORDER BY "namespace","envName","servingSince" DESC`)
+		WITH RECURSIVE env AS (
+			(SELECT "namespace","envName" FROM "DeployVerdict" ORDER BY "namespace","envName" LIMIT 1)
+			UNION ALL
+			SELECT n."namespace", n."envName" FROM env CROSS JOIN LATERAL (
+				SELECT "namespace","envName" FROM "DeployVerdict"
+				WHERE ("namespace","envName") > (env."namespace", env."envName")
+				ORDER BY "namespace","envName" LIMIT 1) n
+		)
+		SELECT v.* FROM env CROSS JOIN LATERAL (
+			SELECT `+deployVerdictCols+` FROM "DeployVerdict" d
+			WHERE d."namespace" = env."namespace" AND d."envName" = env."envName"
+			ORDER BY d."servingSince" DESC LIMIT 1) v`)
 	if err != nil {
 		return nil, fmt.Errorf("latest deploy verdicts: %w", err)
 	}

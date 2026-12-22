@@ -523,10 +523,15 @@ CREATE TABLE IF NOT EXISTS "BuildRecord" (
 ALTER TABLE "BuildRecord" ADD COLUMN IF NOT EXISTS "previewEnv" TEXT;
 ALTER TABLE "BuildRecord" ADD COLUMN IF NOT EXISTS "previewPR" TEXT NOT NULL DEFAULT '';
 ALTER TABLE "BuildRecord" ADD COLUMN IF NOT EXISTS "targetEnv" TEXT NOT NULL DEFAULT '';
+-- TRUE = only checked that a dependency bump builds, never deployed. NULL =
+-- saved before the column existed.
+ALTER TABLE "BuildRecord" ADD COLUMN IF NOT EXISTS "buildCheck" BOOLEAN;
 CREATE INDEX IF NOT EXISTS "BuildRecord_project_service_idx" ON "BuildRecord"("project","service");
 -- Covers ListBuildRecords' WHERE project,service ORDER BY createdAt DESC LIMIT.
 -- See migrations/0006.
 CREATE INDEX IF NOT EXISTS "BuildRecord_project_service_createdAt_idx" ON "BuildRecord"("project","service","createdAt" DESC);
+-- ListLatestUnsucceededBuilds: is there a newer build of the same branch.
+CREATE INDEX IF NOT EXISTS "BuildRecord_branch_createdAt_idx" ON "BuildRecord"("project","service","branch","createdAt" DESC);
 -- ListBuildRecordsSince (pulse, insights) filters on createdAt alone.
 CREATE INDEX IF NOT EXISTS "BuildRecord_createdAt_idx" ON "BuildRecord"("createdAt" DESC);
 
@@ -595,8 +600,6 @@ CREATE TABLE IF NOT EXISTS "ErrorEvent" (
 );
 CREATE INDEX IF NOT EXISTS "ErrorEvent_project_service_ts_idx"
     ON "ErrorEvent"("project","service","ts" DESC);
-CREATE INDEX IF NOT EXISTS "ErrorEvent_fingerprint_idx"
-    ON "ErrorEvent"("project","service","fingerprint");
 CREATE INDEX IF NOT EXISTS "ErrorEvent_ts_idx"
     ON "ErrorEvent"("ts");
 -- One row per (pod, fingerprint) and minute, "count" occurrences in it, so

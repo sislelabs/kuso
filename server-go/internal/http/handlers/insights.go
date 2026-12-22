@@ -17,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/client-go/dynamic"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/hostcheck"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/podusage"
@@ -52,6 +53,9 @@ type insightsResponse struct {
 	Services     []insightsService     `json:"services"`
 	Deploys      []insightsDeploy      `json:"deploys"`
 	FailedBuilds []insightsFailedBuild `json:"failedBuilds"`
+	// FailedBumps are dependency update branches whose newest build failed.
+	// Nothing deploys them, so they are not in FailedBuilds.
+	FailedBumps []insightsFailedBuild `json:"failedBumps"`
 	// CertProblems are certificates for the caller's hosts that are not
 	// Ready, expired, or expire within certWarnDays.
 	CertProblems []insightsCertProblem `json:"certProblems"`
@@ -72,6 +76,10 @@ type insightsFailedBuild struct {
 	Status        string    `json:"status"`
 	CommitMessage string    `json:"commitMessage"`
 	Error         string    `json:"error"`
+	Branch        string    `json:"branch,omitempty"`
+	Build         string    `json:"build,omitempty"`
+	// NonProduction: production doesn't deploy this branch.
+	NonProduction bool `json:"nonProduction,omitempty"`
 }
 
 type insightsCertProblem struct {
@@ -113,13 +121,39 @@ type insightsTraffic struct {
 	req, errs, p95 map[string][][2]float64
 }
 
+// extend returns t's points in [start, from) followed by those of next,
+// which begins at from.
+func (t insightsTraffic) extend(next insightsTraffic, start, from time.Time) insightsTraffic {
+	join := func(old, next map[string][][2]float64) map[string][][2]float64 {
+		out := make(map[string][][2]float64, len(next))
+		for label, pts := range old {
+			var keep [][2]float64
+			for _, p := range pts {
+				if p[0] >= float64(start.Unix()) && p[0] < float64(from.Unix()) {
+					keep = append(keep, p)
+				}
+			}
+			if len(keep) > 0 {
+				out[label] = keep
+			}
+		}
+		for label, pts := range next {
+			out[label] = append(out[label], pts...)
+		}
+		return out
+	}
+	return insightsTraffic{req: join(t.req, next.req), errs: join(t.errs, next.errs), p95: join(t.p95, next.p95)}
+}
+
 // insightsStale is how old a cached result may be and still be served
 // at once while a background refresh runs. The p95 histogram query
 // alone takes seconds, so page loads shouldn't wait on it.
 const insightsStale = 15 * time.Minute
 
 type insightsEntry struct {
-	at         time.Time
+	at time.Time
+	// end is the last step the series were read up to.
+	end        time.Time
 	v          insightsTraffic
 	refreshing bool
 }
@@ -201,7 +235,23 @@ func loadInsightsTraffic(ctx context.Context, key string, rg insightsRange) (ins
 		fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()
 		now := time.Now().UTC()
-		out, err := insightsFetch(fctx, rg, now)
+		// Whole steps, so a later read can continue these series.
+		end := now.Truncate(rg.step)
+		insightsCache.mu.Lock()
+		prev := insightsCache.m[key]
+		insightsCache.mu.Unlock()
+		want := rg
+		if prev != nil && end.Sub(prev.end) < rg.dur {
+			// Only the steps since, and the last one again: it may have been
+			// read before its final scrape.
+			want.dur = max(0, end.Sub(prev.end))
+		} else {
+			prev = nil
+		}
+		out, err := insightsFetch(fctx, want, end)
+		if err == nil && prev != nil {
+			out = prev.v.extend(out, end.Add(-rg.dur), end.Add(-want.dur))
+		}
 		insightsCache.mu.Lock()
 		defer insightsCache.mu.Unlock()
 		if e := insightsCache.m[key]; e != nil {
@@ -217,7 +267,7 @@ func loadInsightsTraffic(ctx context.Context, key string, rg insightsRange) (ins
 		if insightsCache.m == nil {
 			insightsCache.m = map[string]*insightsEntry{}
 		}
-		insightsCache.m[key] = &insightsEntry{at: now, v: out}
+		insightsCache.m[key] = &insightsEntry{at: now, end: end, v: out}
 		delete(insightsCache.fail, key)
 		return out, nil
 	})
@@ -263,6 +313,7 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 		Services:     []insightsService{},
 		Deploys:      []insightsDeploy{},
 		FailedBuilds: []insightsFailedBuild{},
+		FailedBumps:  []insightsFailedBuild{},
 		CertProblems: []insightsCertProblem{},
 	}
 	projects := make(map[string]bool, len(visible))
@@ -276,11 +327,13 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 		namespaces[ns] = struct{}{}
 	}
 
+	var envs []fleetEnv
 	if h.Kube != nil {
 		// envKey ("<ns>-<env CR>") is how Traefik names the env's backend.
 		byEnvKey := map[string]int{}
 		hostProject := map[string]string{}
-		envs, lerr := h.envs(ctx)
+		var lerr error
+		envs, lerr = h.envs(ctx)
 		if lerr != nil {
 			h.Logger.Warn("insights: list envs", "err", lerr)
 		}
@@ -367,7 +420,7 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, rec := range recs {
 			svc := strings.TrimPrefix(rec.Service, rec.Project+"-")
-			if projects[rec.Project] && (h.Kube == nil || shown[rec.Project+"/"+svc]) {
+			if rec.PreviewEnv == "" && !isBumpCheck(rec, nil) && projects[rec.Project] && (h.Kube == nil || shown[rec.Project+"/"+svc]) {
 				out.Deploys = append(out.Deploys, insightsDeploy{
 					Project:       rec.Project,
 					Service:       svc,
@@ -388,37 +441,77 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		sort.SliceStable(out.Deploys, func(i, j int) bool { return out.Deploys[i].At.After(out.Deploys[j].At) })
+		var failed []db.BuildRecord
 		for _, status := range []string{"failed", "release-failed"} {
-			recs, ferr := h.DB.ListBuildRecordsSince(ctx, out.Since, status)
+			fr, ferr := h.DB.ListBuildRecordsSince(ctx, out.Since, status)
 			if ferr != nil {
 				h.Logger.Warn("insights: failed builds", "err", ferr)
 			}
-			for _, rec := range recs {
+			for _, rec := range fr {
 				if projects[rec.Project] {
-					out.FailedBuilds = append(out.FailedBuilds, insightsFailedBuild{
-						Project:       rec.Project,
-						Service:       strings.TrimPrefix(rec.Service, rec.Project+"-"),
-						At:            rec.CreatedAt.UTC(),
-						Status:        rec.Status,
-						CommitMessage: firstLine(rec.CommitMessage),
-						Error:         firstLine(rec.ErrorMessage),
-					})
+					failed = append(failed, rec)
 				}
 			}
 		}
-		sort.Slice(out.FailedBuilds, func(i, j int) bool { return out.FailedBuilds[i].At.After(out.FailedBuilds[j].At) })
-		if len(out.FailedBuilds) > maxFailedBuilds {
-			out.FailedBuilds = out.FailedBuilds[:maxFailedBuilds]
-		}
+		out.FailedBuilds, out.FailedBumps = splitFailedBuilds(failed, recs, envs)
 	}
 	writeJSON(w, http.StatusOK, out)
 }
 
-func isProductionEnv(e *kube.KusoEnvironment) bool {
-	if v := e.Labels[kube.LabelEnv]; v != "" {
-		return v == "production"
+// splitFailedBuilds separates failures of what a service deploys from those
+// of dependency update branches, newest first, without the ones a later
+// build of the same branch fixed. Of a bump branch only the newest counts.
+func splitFailedBuilds(failed, succeeded []db.BuildRecord, envs []fleetEnv) (builds, bumps []insightsFailedBuild) {
+	builds, bumps = []insightsFailedBuild{}, []insightsFailedBuild{}
+	tracked, hasEnv, prodBranch := map[string]bool{}, map[string]bool{}, map[string]string{}
+	for _, e := range envs {
+		hasEnv[branchKey(e.project, e.service, "")] = true
+		if !e.preview {
+			tracked[branchKey(e.project, e.service, e.branch)] = true
+		}
+		if e.production {
+			prodBranch[branchKey(e.project, e.service, "")] = e.branch
+		}
 	}
-	return e.Spec.Kind == "production"
+	fixedAt := map[string]time.Time{}
+	for _, r := range succeeded {
+		k := branchKey(r.Project, r.Service, r.Branch)
+		if r.CreatedAt.After(fixedAt[k]) {
+			fixedAt[k] = r.CreatedAt
+		}
+	}
+	sort.SliceStable(failed, func(i, j int) bool { return failed[i].CreatedAt.After(failed[j].CreatedAt) })
+	seenBump := map[string]bool{}
+	for _, r := range failed {
+		k := branchKey(r.Project, r.Service, r.Branch)
+		if fixedAt[k].After(r.CreatedAt) {
+			continue
+		}
+		svcKey := branchKey(r.Project, r.Service, "")
+		prod, hasProd := prodBranch[svcKey]
+		b := insightsFailedBuild{
+			Project:       r.Project,
+			Service:       strings.TrimPrefix(r.Service, r.Project+"-"),
+			Branch:        r.Branch,
+			Build:         r.BuildName,
+			At:            r.CreatedAt.UTC(),
+			Status:        r.Status,
+			CommitMessage: firstLine(r.CommitMessage),
+			Error:         firstLine(r.ErrorMessage),
+			NonProduction: r.PreviewEnv != "" || (r.TargetEnv != "" && r.TargetEnv != "production") ||
+				(hasEnv[svcKey] && !hasProd) || (prod != "" && r.Branch != "" && r.Branch != prod),
+		}
+		switch {
+		case isBumpCheck(r, tracked), kube.IsBumpBranch(r.Branch) && r.PreviewEnv != "" && !tracked[k]:
+			if !seenBump[k] && len(bumps) < maxFailedBuilds {
+				bumps = append(bumps, b)
+			}
+			seenBump[k] = true
+		case len(builds) < maxFailedBuilds:
+			builds = append(builds, b)
+		}
+	}
+	return builds, bumps
 }
 
 func firstLine(s string) string {
@@ -576,12 +669,15 @@ func parseResources(m map[string]any) *insightsResources {
 	return r
 }
 
-// WarmInsights fills the 24h traffic cache shortly after boot, so the
-// first visitor after a release doesn't wait on the p95 query.
+// WarmInsights fills the traffic cache of every range shortly after boot,
+// one at a time, so no visitor waits on a whole range: from then on a load
+// reads only the steps since the last one.
 func WarmInsights() {
 	time.AfterFunc(20*time.Second, func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_, _ = loadInsightsTraffic(ctx, "24h", insightsRanges["24h"])
+		for _, key := range []string{"24h", "6h", "1h"} {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			_, _ = loadInsightsTraffic(ctx, key, insightsRanges[key])
+			cancel()
+		}
 	})
 }

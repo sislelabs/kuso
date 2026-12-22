@@ -125,16 +125,15 @@ func (d *DB) ListVolumeUsageSince(ctx context.Context, since time.Time) ([]Volum
 // every group it cut off whole projects by name.
 func (d *DB) ListLatestUnsucceededBuilds(ctx context.Context, since time.Time) (recs []BuildRecord, capped bool, err error) {
 	rows, err := d.QueryContext(ctx, `
-		SELECT * FROM (
-			SELECT DISTINCT ON ("project","service","branch")
-			       "buildName","project","service","branch","commitSha","commitMessage",
-			       "imageTag","status","errorMessage","createdAt",
-			       COALESCE("previewEnv",''),COALESCE("targetEnv",'')
-			  FROM "BuildRecord"
-			 WHERE "createdAt" >= $1
-			 ORDER BY "project","service","branch","createdAt" DESC
-		) latest
-		 WHERE "status" <> 'succeeded'
+		SELECT "buildName","project","service","branch","commitSha","commitMessage",
+		       "imageTag","status","errorMessage","createdAt",
+		       COALESCE("previewEnv",''),"targetEnv","buildCheck"
+		  FROM "BuildRecord" b
+		 WHERE "createdAt" >= $1 AND "status" <> 'succeeded'
+		   AND NOT EXISTS (SELECT 1 FROM "BuildRecord" n
+		        WHERE n."project" = b."project" AND n."service" = b."service" AND n."branch" = b."branch"
+		          AND (n."createdAt", n."buildName") > (b."createdAt", b."buildName"))
+		 ORDER BY "project","service","branch"
 		 LIMIT $2`, since.UTC(), fleetBuildRecordCap+1)
 	if err != nil {
 		return nil, false, fmt.Errorf("list latest build records: %w", err)
@@ -143,7 +142,7 @@ func (d *DB) ListLatestUnsucceededBuilds(ctx context.Context, since time.Time) (
 	for rows.Next() {
 		var r BuildRecord
 		if err := rows.Scan(&r.BuildName, &r.Project, &r.Service, &r.Branch, &r.CommitSha, &r.CommitMessage,
-			&r.ImageTag, &r.Status, &r.ErrorMessage, &r.CreatedAt, &r.PreviewEnv, &r.TargetEnv); err != nil {
+			&r.ImageTag, &r.Status, &r.ErrorMessage, &r.CreatedAt, &r.PreviewEnv, &r.TargetEnv, &r.BuildCheck); err != nil {
 			return nil, false, fmt.Errorf("scan latest build record: %w", err)
 		}
 		recs = append(recs, r)

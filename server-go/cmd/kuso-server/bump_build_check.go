@@ -81,7 +81,7 @@ func (b *bumpBuildChecks) react(r builds.BuildCheckResult) {
 	case "failure":
 		bumpFailed(b.logger, b.notify, r.Branch, bumpPRLink(r.Status, 0, r.Branch), notify.Event{
 			Project: r.Project, Service: r.Service,
-			URL:   notify.ServiceLink(r.Project, r.Service, "deployments", ""),
+			URL:   notify.BuildLink(r.Project, r.Service, r.Build),
 			Title: "⚠ Bump PR doesn't build · " + notify.Scope(r.Project, r.Service, ""),
 			Description: fmt.Sprintf("%s: %s. Production is not affected.",
 				strings.TrimPrefix(r.Branch, "renovate/"), buildFailure(r.Status.Description)),
