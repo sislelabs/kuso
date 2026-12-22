@@ -13,6 +13,12 @@
 #   - the repo's own config may only hold the plain keys `git clone` and
 #     `git checkout -b` write. Anything else (an fsmonitor, a driver, an
 #     include, worktree config) makes every git call refuse to run;
+#   - every inherited GIT_* variable is dropped and HOME does not exist, so
+#     no ~/.config/git/attributes and no ~/.gnupg/gpg.conf (which can name
+#     programs; `log --format=%G?` runs gpg) is read;
+#   - a checkout with a second repository inside it is refused: git runs
+#     itself there (a gitlink in the index is enough) under that repository's
+#     own config, which the check below does not see;
 #   - no transport is allowed, so nothing can be fetched or pushed;
 #   - global options (-c, -C, --git-dir, --exec-path ...) are refused;
 #   - the subcommands the agent may run take only the options listed below,
@@ -42,14 +48,10 @@ for arg in "$@"; do
   esac
 done
 
-unset GIT_DIR GIT_WORK_TREE GIT_COMMON_DIR GIT_INDEX_FILE GIT_OBJECT_DIRECTORY \
-  GIT_ALTERNATE_OBJECT_DIRECTORIES GIT_NAMESPACE GIT_CEILING_DIRECTORIES \
-  GIT_EXEC_PATH GIT_TEMPLATE_DIR GIT_CONFIG GIT_CONFIG_PARAMETERS \
-  GIT_EXTERNAL_DIFF GIT_DIFF_OPTS GIT_SSH GIT_SSH_COMMAND GIT_PROXY_COMMAND \
-  GIT_ASKPASS SSH_ASKPASS GIT_PAGER PAGER GIT_EDITOR GIT_SEQUENCE_EDITOR \
-  VISUAL EDITOR GIT_ATTR_SOURCE GIT_REPLACE_REF_BASE GIT_TRACE GIT_TRACE2 \
-  GIT_TRACE2_EVENT GIT_TRACE2_PERF
+for var in "${!GIT_@}"; do unset "$var"; done
+unset PAGER VISUAL EDITOR SSH_ASKPASS GNUPGHOME XDG_CONFIG_HOME
 
+export HOME=/nonexistent
 export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0
 export GIT_PAGER=cat GIT_EDITOR=true GIT_SEQUENCE_EDITOR=true
 
@@ -61,6 +63,11 @@ overrides=(
   "core.sshCommand=false"
   "credential.helper="
   "protocol.allow=never"
+  "gpg.program=false"
+  "gpg.openpgp.program=false"
+  "gpg.x509.program=false"
+  "gpg.ssh.program=false"
+  "log.showSignature=false"
   "commit.gpgSign=false"
   "tag.gpgSign=false"
   "sequence.editor=true"
@@ -94,6 +101,12 @@ if "$real" rev-parse --git-dir >/dev/null 2>&1; then
         ;;
     esac
   done <<<"$keys"
+  if worktree="$("$real" rev-parse --show-toplevel 2>/dev/null)" && [ -n "$worktree" ]; then
+    if ! nested="$(find "$worktree" -mindepth 2 -name .git -print -quit)" || [ -n "$nested" ]; then
+      echo "git: this checkout holds another repository (${nested:-unreadable directory}), which the incident agent does not allow; refusing" >&2
+      exit 2
+    fi
+  fi
 fi
 
 refuse() {
