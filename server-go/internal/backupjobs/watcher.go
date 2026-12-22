@@ -14,8 +14,10 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/addons"
+	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
+	"kuso/server/internal/volbackup"
 )
 
 const (
@@ -37,6 +39,9 @@ type Watcher struct {
 
 	now  func() time.Time
 	emit func(notify.Event)
+
+	// settled holds the good backups already checked against open failures.
+	settled map[types.UID]bool
 }
 
 func (w *Watcher) Run(ctx context.Context) {
@@ -64,6 +69,7 @@ func (w *Watcher) tick(ctx context.Context) {
 	if w.now != nil {
 		now = w.now()
 	}
+	w.closeRecovered(ctx, jobs)
 	for _, j := range jobs {
 		r, ok := Of(j)
 		if !ok || j.Annotations[notifiedAnnotation] != "" {
@@ -82,6 +88,40 @@ func (w *Watcher) tick(ctx context.Context) {
 			w.Logger.Warn("backup jobs: announce", "job", j.Namespace+"/"+j.Name, "err", err)
 		}
 	}
+}
+
+// closeRecovered ends the open failure of a backup or drill that has since
+// worked, a scheduled one included. The good run itself is no news, so it
+// shows in the feed only.
+func (w *Watcher) closeRecovered(ctx context.Context, jobs []*batchv1.Job) {
+	settled := map[types.UID]bool{}
+	for _, j := range jobs {
+		if ended(j) != batchv1.JobComplete {
+			continue
+		}
+		if settled[j.UID] = w.settled[j.UID]; settled[j.UID] || w.Notify == nil || j.Status.CompletionTime == nil {
+			continue
+		}
+		asked := j.DeepCopy()
+		metav1.SetMetaDataAnnotation(&asked.ObjectMeta, manualAnn, "manual")
+		if asked.Labels[volbackup.LabelKind] != "" {
+			asked.Labels[volbackup.LabelKind] = "manual"
+		}
+		r, ok := Of(asked)
+		if !ok || r.Kind == "restore" {
+			settled[j.UID] = true
+			continue
+		}
+		err := w.Notify.EmitIfOpen(ctx, notify.EventBackupFailed, func(o db.NotificationEvent) bool {
+			return o.Project == r.Project && o.CreatedAt.Before(j.Status.CompletionTime.Time) &&
+				o.Extra["kind"] == r.Kind && o.Extra["addon"] == r.Addon && o.Extra["environment"] == r.Env && o.Extra["volume"] == r.Volume
+		}, event(j, r, batchv1.JobComplete, ""))
+		if err != nil {
+			w.Logger.Warn("backup jobs: list open failures", "err", err)
+		}
+		settled[j.UID] = err == nil
+	}
+	w.settled = settled
 }
 
 func (w *Watcher) jobs(ctx context.Context) ([]*batchv1.Job, error) {
@@ -148,14 +188,14 @@ func (r Run) target() (name, link, hint string) {
 // this already gets.
 func event(j *batchv1.Job, r Run, phase batchv1.JobConditionType, reason string) notify.Event {
 	name, link, hint := r.target()
+	what := map[string]string{"restore": "Restore", "backup": "Backup", "drill": "Restore test"}[r.Kind]
 	ev := notify.Event{
 		Type: notify.EventBackupOK, Severity: "info", Timestamp: time.Now().UTC(), Project: r.Project, URL: link,
-		Title: "✓ Restore finished · " + notify.Scope(r.Project, name, ""),
-		Body:  fmt.Sprintf("%s was restored (job %s).", name, j.Name),
+		Title: "✓ " + what + " finished · " + notify.Scope(r.Project, name, ""),
+		Body:  fmt.Sprintf("%s of %s finished (job %s).", what, name, j.Name),
 		Extra: map[string]string{"job": j.Name, "kind": r.Kind, "addon": r.Addon, "environment": r.Env, "volume": r.Volume},
 	}
 	if phase == batchv1.JobFailed {
-		what := map[string]string{"restore": "Restore", "backup": "Backup", "drill": "Restore test"}[r.Kind]
 		ev.Type, ev.Severity = notify.EventBackupFailed, "error"
 		ev.Title = "✗ " + what + " failed · " + notify.Scope(r.Project, name, "")
 		ev.Body = fmt.Sprintf("%s of %s failed (job %s).", what, name, j.Name)

@@ -1,6 +1,11 @@
 package notify
 
-import "kuso/server/internal/db"
+import (
+	"context"
+	"slices"
+
+	"kuso/server/internal/db"
+)
 
 // alwaysSend are the events that mean kuso itself needs a person: the
 // platform or its ingress broke, a production deploy regressed, an update
@@ -102,4 +107,32 @@ func bypassesMute(e Event) bool {
 		return false
 	}
 	return e.Severity == "error" || isResolvedAlert(e) && normalizeSeverity(e.Extra["severity"]) == "error"
+}
+
+// OpenEvents lists the events of these types that still need attention.
+func (d *Dispatcher) OpenEvents(ctx context.Context, types ...EventType) ([]db.NotificationEvent, error) {
+	if d == nil || d.db == nil {
+		return nil, nil
+	}
+	names := make([]string, len(types))
+	for i, t := range types {
+		names[i] = string(t)
+	}
+	return d.db.ListOpenNotificationEvents(ctx, names)
+}
+
+// EmitIfOpen puts e in the dashboard's feed, and in no channel, when a
+// problem of type opener that e ends is still open. It is for good news
+// nobody waits for unless something was wrong: a green build check, a
+// backup that worked.
+func (d *Dispatcher) EmitIfOpen(ctx context.Context, opener EventType, ends func(db.NotificationEvent) bool, e Event) error {
+	open, err := d.OpenEvents(ctx, opener)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(open, ends) {
+		e.Audience = AudienceFeedOnly
+		d.Emit(e)
+	}
+	return nil
 }
