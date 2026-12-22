@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -42,6 +43,9 @@ func TestDeferredIndexes_NotBuiltInOpen_ThenBuiltAndRecorded(t *testing.T) {
 		return n == 1
 	}
 	for _, ix := range deferredIndexes {
+		if strings.Contains(schemaSQL, ix.name) {
+			t.Errorf("schema.sql builds %s at boot, blocking writes", ix.name)
+		}
 		if exists, _ := indexState(ix.name); exists {
 			t.Errorf("%s was built inside runMigrations (boot path)", ix.name)
 		}
