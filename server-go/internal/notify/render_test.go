@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"encoding/json"
 	"strings"
 	"testing"
 	"time"
@@ -161,9 +162,9 @@ func TestDiscordPayload_RunTerminalEventsNameWhoStartedIt(t *testing.T) {
 		e    Event
 		want string
 	}{
-		{RunFailed("scubatony", "scubatony", "r1", cmd, "ivo", "Job has reached the specified backoff limit", 19000), "by ivo"},
+		{RunFailed("scubatony", "scubatony", "production", "r1", cmd, "ivo", "Job has reached the specified backoff limit", 19000), "by ivo"},
 		{RunSucceeded("scubatony", "scubatony", "r1", cmd, "ivo", 19000), "by ivo"},
-		{RunFailed("scubatony", "scubatony", "r1", cmd, "", "boom", 0), "by system"},
+		{RunFailed("scubatony", "scubatony", "production", "r1", cmd, "", "boom", 0), "by system"},
 	} {
 		tc.e.Timestamp = time.Now()
 		var vals []string
@@ -173,5 +174,30 @@ func TestDiscordPayload_RunTerminalEventsNameWhoStartedIt(t *testing.T) {
 		if !strings.Contains(strings.Join(vals, " | "), tc.want) {
 			t.Errorf("%s: fields %q lack %q", tc.e.Title, vals, tc.want)
 		}
+	}
+}
+
+func TestRunFailed_LeadsWithErrorAndHidesPasswords(t *testing.T) {
+	cmd := []string{"psql", "postgres://admin:hunter2@db.example.com/prod", "-c", "select 1"}
+	for env, want := range map[string]string{
+		"production": "@here Run failed · shop/web → production: The command exited with code 2",
+		"staging":    "",
+	} {
+		e := RunFailed("shop", "web", env, "r1", cmd, "ivo", "the command exited with code 2", 0)
+		p := discordPayload(e, mentionFor(e, nil))
+		raw, _ := json.Marshal(p)
+		if strings.Contains(string(raw), "hunter2") {
+			t.Errorf("%s: password on the card: %s", env, raw)
+		}
+		if got, _ := p["content"].(string); got != want {
+			t.Errorf("%s: ping %q, want %q", env, got, want)
+		}
+		if title := embedOf(p)["title"]; title != "✗ Run failed · shop/web → "+env {
+			t.Errorf("title %q", title)
+		}
+	}
+	e := RunFailed("shop", "web", "", "r1", []string{cmd[0] + " " + cmd[1]}, "", `the command could not be started: exec: "psql postgres://admin:hunter2@db/prod": not found`, 0)
+	if raw, _ := json.Marshal(e); strings.Contains(string(raw), "hunter2") {
+		t.Errorf("password in the event: %s", raw)
 	}
 }

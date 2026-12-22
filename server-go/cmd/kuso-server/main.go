@@ -2985,7 +2985,7 @@ func (a runsNotifyAdapter) Emit(e runs.RunEvent) {
 	case "succeeded":
 		ev = notify.RunSucceeded(e.Project, e.Service, e.RunName, e.Command, e.UserName, e.DurationMs)
 	case "failed":
-		ev = notify.RunFailed(e.Project, e.Service, e.RunName, e.Command, e.UserName, e.Message, e.DurationMs)
+		ev = notify.RunFailed(e.Project, e.Service, e.Env, e.RunName, e.Command, e.UserName, e.Message, e.DurationMs)
 	case "sandbox-expired":
 		ev = notify.SandboxExpired(e.Project, e.Service, e.Env, e.RunName, e.UserName)
 	default:
