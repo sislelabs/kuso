@@ -2,6 +2,8 @@
 
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { PageHeader } from "@/components/shared/PageHeader";
+import { ProjectLoadError } from "@/components/project/ProjectLoadError";
+import { classifyError } from "@/lib/error-kind";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -385,6 +387,10 @@ export function AddServiceView() {
     (willBuild && detection.state === "detecting") ||
     // The server hard-rejects a worker with no fromService.
     (source === "repo" && kind === "worker" && !fromService);
+
+  if (projectQuery.isError && !projectQuery.data && ["not-found", "forbidden"].includes(classifyError(projectQuery.error))) {
+    return <ProjectLoadError project={project} error={projectQuery.error} onRetry={() => void projectQuery.refetch()} />;
+  }
 
   return (
     <div className="mx-auto max-w-2xl px-4 py-6 sm:px-6 lg:py-8">

@@ -7,7 +7,7 @@ test.skip(!process.env.KUSO_E2E_BASE_URL, "needs the built export, see every-rou
 
 test.describe("a link into a project that can't be read", () => {
   for (const status of [404, 403]) {
-    for (const path of ["services/web", "services/gone-web", "services/web?env=staging", "addons/db", "addons/gone-db", "settings", ""]) {
+    for (const path of ["services/web", "services/gone-web", "services/web?env=staging", "services/new", "addons/db", "addons/gone-db", "settings", ""]) {
       test(`${status} /projects/gone/${path} settles on an error`, async ({ page }) => {
         await mockApi(page);
         let calls = 0;
@@ -528,4 +528,51 @@ test("a tab whose code didn't load says so in place, and loads on a retry", asyn
   await panel.getByRole("button", { name: "Try again" }).click();
   await expect(panel).not.toContainText("This tab couldn't load");
   await expect(panel).toContainText("Requests");
+});
+
+test("a link to a build that was cleaned up says so", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/projects/shop/services/api?tab=deployments&build=shop-api-gone");
+  await expect(page.getByText("The build this link points to isn't in the list any more")).toBeVisible();
+  await page.goto("/projects/shop/services/api?tab=deployments&build=shop-api-3");
+  await expect(page.locator("#build-row-shop-api-3")).toBeVisible();
+  await expect(page.getByText("The build this link points to")).toHaveCount(0);
+});
+
+test("a phone shows the whole reason a service is failing", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await mockApi(page);
+  await page.route("**/api/projects/shop/uptime", (route) =>
+    route.fulfill({ json: { enabled: true, services: [{ service: "web", env: "shop-web-production", state: "down", statusCode: 502, url: "" }] } }),
+  );
+  await page.goto("/projects/shop/services/web?tab=logs");
+  const reason = page.getByRole("alert").getByText("Its uptime check fails (HTTP 502)");
+  await expect(reason).toBeVisible();
+  expect(await reason.evaluate((el) => el.scrollHeight <= el.clientHeight + 1 && el.clientWidth > 200)).toBe(true);
+});
+
+test("without the Navigation API, Forward then Keep editing stays on the page", async ({ page }) => {
+  await page.addInitScript(() => Object.defineProperty(window, "navigation", { value: undefined }));
+  await mockApi(page);
+  await page.goto("/projects");
+  await page.locator('a[href="/projects/shop"]').first().click();
+  await page.waitForURL("**/projects/shop");
+  await page.locator('a[href="/projects/shop/settings"]').first().click();
+  const description = page.getByLabel("Description").first();
+  await expect(description).toBeVisible();
+  await page.locator('header a[href="/projects"]').first().click();
+  await page.waitForURL("**/projects");
+  await page.goBack();
+  await description.fill("typed");
+  const dialog = page.getByRole("alertdialog");
+  for (const delta of [1, -1, 1, -2]) {
+    await page.evaluate((d) => window.history.go(d), delta);
+    await dialog.getByRole("button", { name: "Keep editing" }).click();
+    await page.waitForTimeout(300);
+    await expect(page, `after ${delta}`).toHaveURL(/\/projects\/shop\/settings$/);
+    await expect(description).toHaveValue("typed");
+  }
+  await page.evaluate(() => window.history.forward());
+  await dialog.getByRole("button", { name: "Discard" }).click();
+  await page.waitForURL("**/projects");
 });
