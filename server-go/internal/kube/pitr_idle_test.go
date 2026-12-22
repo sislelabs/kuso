@@ -131,3 +131,38 @@ echo fits
 		}
 	}
 }
+
+// Segment names are hex, and awk compares any that look like numbers as
+// floating point: a prune then deleted WAL a base backup still needed, and a
+// capped restore staged segments past its cap.
+func TestPITRSegmentFilters_CompareNamesAsText(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	lib, err := os.ReadFile(filepath.Join("..", "..", "..", "operator", "helm-charts", "kusoaddon", "files", "pitr-lib.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const p = "0000000100000000"
+	for _, c := range []struct{ call, in, want string }{
+		{"segs_from " + p + "00000003 " + p + "00000003", "00000002 00000003 00000004 00000005", "00000003"},
+		{"segs_from " + p + "00000004", "00000003 00000004 00000005", "00000004 00000005"},
+		{"segs_before " + p + "000001E5", "000001E4 000001E5 000001E6 00000200 00000201", "000001E4"},
+		{"segs_before " + p + "00000005", "00000003 00000004 00000005", "00000003 00000004"},
+	} {
+		var in strings.Builder
+		for _, n := range strings.Fields(c.in) {
+			in.WriteString(p + n + "\n")
+		}
+		cmd := exec.Command(bash, "-c", oneLineFunc(t, string(lib), "segs_from")+"\n"+oneLineFunc(t, string(lib), "segs_before")+"\n"+c.call)
+		cmd.Stdin = strings.NewReader(in.String() + "\n")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("%s: %v\n%s", c.call, err, out)
+		}
+		if got := strings.ReplaceAll(strings.Join(strings.Fields(string(out)), " "), p, ""); got != c.want {
+			t.Errorf("%s: got %q, want %q", c.call, got, c.want)
+		}
+	}
+}

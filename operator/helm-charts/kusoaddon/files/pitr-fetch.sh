@@ -94,7 +94,7 @@ WT=$(jstr "${WORK}/wm.json" time); WW=$(jstr "${WORK}/wm.json" wal)
 if [ "$(jstr "${WORK}/wm.json" mac)" != "$(mac "kuso-pitr-mark:${GEN}:${WT}:${WW}")" ]; then die "watermark signature MISMATCH"; fi
 if [[ "${WT}" < "${TARGET}" ]]; then die "the archive only reaches ${WT}, before ${TARGET}"; fi
 keys=$(s3_keys "${G}/wal/") || die "cannot list the archived WAL"
-printf '%s\n' "${keys}" | sed -n 's|.*/wal/\([0-9A-F]\{24\}\)$|\1|p' | sort | awk -v s="${SWAL}" -v e="${CAP}" '$0 >= s && (e == "" || $0 <= e)' > "${WORK}/names" || die "cannot write to ${WORK} (is the node's disk full?)"
+printf '%s\n' "${keys}" | sed -n 's|.*/wal/\([0-9A-F]\{24\}\)$|\1|p' | sort | segs_from "${SWAL}" "${CAP}" > "${WORK}/names" || die "cannot write to ${WORK} (is the node's disk full?)"
 rc lsf --format sp --separator ' ' "bk:${BUCKET}/${G}/wal/" > "${WORK}/sizes" || die "cannot list the archived WAL"
 # room_for_batch: refuse before the volume fills, with what it lacks. The
 # replay needs a few segments of its own besides.
@@ -124,7 +124,7 @@ while [ "${reached}" = 0 ]; do
     next_seg "${want}" "${SEGSIZE}"; want="${NEXT}"; n=$(( n + 1 ))
   done
   if [ ${n} = 0 ]; then
-    if [ -n "$(awk -v s="${want}" '$0 > s' "${WORK}/names" | head -1)" ] || [ -z "${END}" ]; then die "archived WAL segment ${want} is missing"; fi
+    if [ -n "$(segs_from "${want}" < "${WORK}/names" | head -1)" ] || [ -z "${END}" ]; then die "archived WAL segment ${want} is missing"; fi
     break
   fi
   rm -rf "${RST}/dl"; mkdir -p "${RST}/dl"

@@ -147,4 +147,10 @@ seg_containing() { # TLI LSN SEGSIZE: the segment a record starting at LSN is in
   printf '%08X%08X%08X' "$((10#$1))" $(( pos / $3 / per )) $(( pos / $3 % per ))
 }
 
+# segs_from FIRST [LAST] / segs_before SEG: filter segment names on stdin. The
+# "x" keeps awk from comparing names as numbers: 0..03, 0..04 and 0..05 are one
+# floating point value, and 0..01E5 reads as an exponent.
+segs_from() { awk -v s="x$1" -v e="${2:+x$2}" '$0 != "" && "x" $0 >= s && (e == "" || "x" $0 <= e)'; }
+segs_before() { awk -v s="x$1" '$0 != "" && "x" $0 < s'; }
+
 is_seg() { [[ "$1" =~ ^[0-9A-F]{24}$ ]]; }
