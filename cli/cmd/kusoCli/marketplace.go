@@ -130,6 +130,7 @@ var marketplaceDeployCmd = &cobra.Command{
 		if mktDryRun {
 			fmt.Print(rendered.YAML)
 			fmt.Fprintln(os.Stderr, "\n→ dry-run only — drop --dry-run to create resources")
+			warnMarketplaceLogin(app)
 			return nil
 		}
 		// Ensure the project exists (spec.Apply doesn't create it). 409 ok.
@@ -148,8 +149,29 @@ var marketplaceDeployCmd = &cobra.Command{
 			return fmt.Errorf("apply failed: %w", checkRespErr(ar, nil))
 		}
 		fmt.Printf("→ deployed %s into project %s\n", app, project)
+		warnMarketplaceLogin(app)
 		return nil
 	},
+}
+
+// warnMarketplaceLogin says how a fresh install of app can be taken over.
+// Best-effort: the deploy went through either way.
+func warnMarketplaceLogin(app string) {
+	resp, err := api.MarketplaceGet(app)
+	var risk struct {
+		FirstRunSetup      bool   `json:"firstRunSetup"`
+		DefaultCredentials string `json:"defaultCredentials"`
+	}
+	if checkRespErr(resp, err) != nil || json.Unmarshal(resp.Body(), &risk) != nil {
+		fmt.Fprintf(os.Stderr, "warning: could not check whether %s ships with an open setup page or a default login; see 'kuso marketplace info %s'\n", app, app)
+		return
+	}
+	if risk.FirstRunSetup {
+		fmt.Fprintln(os.Stderr, "warning: this app's first visitor creates the admin account; open it and finish setup right after deploying")
+	}
+	if risk.DefaultCredentials != "" {
+		fmt.Fprintf(os.Stderr, "warning: this app ships with the default login %s; change it immediately after deploying\n", risk.DefaultCredentials)
+	}
 }
 
 func init() {

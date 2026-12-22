@@ -19,6 +19,11 @@ func cronCreateReq(c CronSpec) crons.CreateProjectCronRequest {
 		Command:  c.Command,
 		Suspend:  c.Suspend,
 		PinImage: c.PinImage,
+
+		DisplayName:             c.DisplayName,
+		ConcurrencyPolicy:       c.ConcurrencyPolicy,
+		ActiveDeadlineSeconds:   c.ActiveDeadlineSeconds,
+		StartingDeadlineSeconds: c.StartingDeadlineSeconds,
 	}
 	if c.Kind == "command" && c.Image != "" {
 		repo, tag := splitImage(c.Image)
@@ -39,6 +44,18 @@ func cronUpdateReq(c CronSpec) crons.UpdateProjectCronRequest {
 		Command:  c.Command,
 		Suspend:  &susp,
 		PinImage: &pin,
+	}
+	if c.DisplayName != "" {
+		req.DisplayName = &c.DisplayName
+	}
+	if c.ConcurrencyPolicy != "" {
+		req.ConcurrencyPolicy = &c.ConcurrencyPolicy
+	}
+	if c.ActiveDeadlineSeconds != 0 {
+		req.ActiveDeadlineSeconds = &c.ActiveDeadlineSeconds
+	}
+	if c.StartingDeadlineSeconds != 0 {
+		req.StartingDeadlineSeconds = &c.StartingDeadlineSeconds
 	}
 	if c.Kind == "http" {
 		url := c.URL

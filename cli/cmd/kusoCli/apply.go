@@ -123,13 +123,15 @@ is not a terminal).`,
 		if !applyWait || applyDryRun {
 			return nil
 		}
-		if err := waitRollout(project, nil, []string{"production"}, applyWaitTimeout); err != nil {
-			return err
-		}
-		if msg := rolloutDone(project, ""); msg != "" {
-			fmt.Println(msg)
-		}
-		return nil
+		return progressToStderr(cmd, func() error {
+			if err := waitRollout(project, nil, []string{"production"}, applyWaitTimeout); err != nil {
+				return err
+			}
+			if msg := rolloutDone(project, ""); msg != "" {
+				fmt.Println(msg)
+			}
+			return nil
+		})
 	},
 }
 

@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"reflect"
 	"sort"
 	"strings"
 
@@ -462,6 +463,12 @@ func jsonOut(v any) error {
 	// Indentation is a quarter of the output, and a program doesn't need it.
 	if stdoutIsTTYFn() {
 		enc.SetIndent("", "  ")
+	}
+	// The server sends null for some empty lists, and a script iterates over
+	// what a list command prints.
+	if r := reflect.ValueOf(v); r.Kind() == reflect.Slice && r.IsNil() {
+		_, err := fmt.Fprintln(os.Stdout, "[]")
+		return err
 	}
 	return enc.Encode(slimJSON(v))
 }

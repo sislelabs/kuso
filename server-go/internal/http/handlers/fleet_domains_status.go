@@ -70,7 +70,7 @@ func (h *ProjectsHandler) buildFleetDomains(ctx context.Context, resolver hostch
 	var checks []domainCheck
 	for i := range envs {
 		e := &envs[i]
-		if !isProductionEnv(e) {
+		if !kube.IsProductionEnv(e) {
 			continue
 		}
 		var custom []envDomain

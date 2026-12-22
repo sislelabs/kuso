@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"kuso/pkg/kusoApi"
 )
@@ -44,5 +45,39 @@ func TestFollowedRunExitsWithTheCommandsCode(t *testing.T) {
 	}
 	if got := exitCodeOf(fmt.Errorf("x")); got != 1 {
 		t.Errorf("plain error exits %d, want 1", got)
+	}
+}
+
+// One bad gateway while the server rolls doesn't end the wait: the command
+// is still running, and a caller that retries would run it twice.
+func TestFollowedRunSurvivesAFailedPoll(t *testing.T) {
+	polls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/logs") {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = io.WriteString(w, `{"lines":[]}`)
+			return
+		}
+		polls++
+		phase := "running"
+		switch {
+		case polls == 2:
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		case polls > 3:
+			phase = "succeeded"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = fmt.Fprintf(w, `{"metadata":{"name":"r","annotations":{"kuso.sislelabs.com/run-phase":%q}}}`, phase)
+	}))
+	defer srv.Close()
+	oldSleep := pollSleep
+	pollSleep = func(time.Duration) {}
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "test-token")
+	defer func() { api, pollSleep = nil, oldSleep }()
+	res := runResult{Name: "r"}
+	if err := streamRunUntilDone("alpha", "web", &res); err != nil || res.Phase != "succeeded" {
+		t.Errorf("err = %v, phase %q", err, res.Phase)
 	}
 }

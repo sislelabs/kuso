@@ -1,6 +1,6 @@
 # kuso.yml reference
 
-`kuso.yml` (or `kuso.yaml`) is kuso's config-as-code file. `kuso apply` sends it to the server, which plans the changes and applies them to one project. `kuso project export <project>` writes the live state out in this format, and that is the quickest way to start a file.
+`kuso.yml` (or `kuso.yaml`) is kuso's config-as-code file. `kuso apply` sends it to the server, which plans the changes and applies them to one project. `kuso project export <project>` writes the live state out in this format, and that is the quickest way to start a file. An export begins with a comment naming the live settings the file can't hold. Apply never touches those, but a project recreated from the file needs them set again.
 
 Source of truth: `server-go/internal/spec/spec.go` (schema and parser) and `apply.go` (what apply does with each field). If this page and the code disagree, the code wins. Please fix this page.
 
@@ -8,7 +8,7 @@ Source of truth: `server-go/internal/spec/spec.go` (schema and parser) and `appl
 
 - **Strict parsing.** Unknown keys are an error, not a no-op, and so are unknown keys inside an `env` mapping. A typo fails `kuso apply` instead of being silently ignored.
 - **The file wins.** Every apply resets each service to exactly what the file says. If you leave a field out, the live value goes back to its default rather than keeping its old value. Edits made in the UI get overwritten on the next apply. The exceptions, which keep their live value when left out, say "left out = keep" below.
-- **One project per file.** `project` has to match the project you apply to.
+- **One project per file.** `project` has to match the project you apply to. A second YAML document (`---`) is an error, and so are two services, addons or crons with the same name.
 - **Deletes are opt-in.** Services, addons and project crons that exist live but are missing from the file are deleted only when `prune: true`. Without it they are listed as "not pruned". With prune on, the CLI shows what it will delete and asks first. `--yes` skips the question, and you need it when not running on a TTY.
 - `kuso apply --dry-run` prints the plan and writes nothing. Run it first.
 
@@ -20,6 +20,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 
 - **Repos must already be bound.** A service's `repo` has to be the project's default repo, a repo one of its services already builds from, or the pushed repo. Otherwise the whole file is refused and builds still run. Add the repo from the dashboard or with `kuso apply` first.
 - **A push changes only the services its repo builds.** When the project has services built from another repo (or from an image), the whole file is refused if it changes any of them, takes a host or a path of a host that one of them serves, changes an addon one of them uses, changes the project's `uptime`, `previews` or `requestLimits`, creates an environment, or adds or changes a project cron. A project admin makes those changes with `kuso apply`.
+- **A push gives no service new shared secrets.** `sharedEnvKeys` may drop keys, or name ones the service already gets. Adding a key, or listing any on a new service, refuses the whole file; use `kuso apply`.
 - **`prune` is ignored** unless a project admin sets `{"configAsCode":{"allowPrune":true}}`. The rest of the file still applies.
 - **Addon changes that lose something are ignored** under the same setting: stopping backups, shortening their retention, turning a pooler off.
 - **Every apply is audited** as `project.configAsCode.push`, naming the GitHub pusher and the commit.
@@ -57,6 +58,11 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `addons` | list of strings | The addons the service mounts. `[]` mounts none. Left out = keep (a new service mounts every addon that brings variables it has nowhere else). |
 | `healthcheck` | object | `{path, port, initialDelaySeconds, periodSeconds, timeoutSeconds, failureThreshold}`, written whole. `path: ""` goes back to the TCP check. Left out = keep. |
 | `snapshotBeforeDeploy` | bool | Back up the service's Postgres addons before its release hook runs. Left out = keep. |
+| `displayName` | string | The label the UI shows. Left out = keep. |
+| `dockerfile` | string | Dockerfile to build, relative to `path`. Left out = keep (`Dockerfile` for a new service). |
+| `resources` | `{requests, limits}` | CPU and memory of each pod, e.g. `{requests: {cpu: 100m}, limits: {memory: 512Mi}}`. Written whole; `{}` goes back to the chart default. Left out = keep. |
+| `strictBuildSecrets` | bool | Fail a build that would bake a secret into the image. Left out = keep. |
+| `sharedEnvKeys` | list of strings | Names of the project's shared secrets the service gets (`kuso env share`). `[]` gets none. Left out = keep. |
 | `crons` | list | [Service crons](#service-crons). Left out = keep. |
 | `platformApiEgress` | bool | Let pods call the kuso API over in-cluster DNS. |
 | `waitForCI` | bool | Hold push/preview builds until the commit's GitHub checks (or, for a GitLab repo with a stored API token, its pipeline jobs) are green. |
@@ -67,7 +73,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `env` | map | See [Env values](#env-values). |
 | `scale` | `{min, max, targetCPU, scaleUpStabilizationSeconds, scaleUpPods, scaleUpPercent, scaleDownStabilizationSeconds}` | A key you leave out (or the whole block) gets its default: min 1, max 5 (or `min`, if that is higher), targetCPU 70. With a ReadWriteOnce volume `max` defaults to `min`, because one pod can use the disk. `min: 0` means scale to zero. The last four set how fast the autoscaler moves; see [Autoscaling speed](#autoscaling-speed). |
 | `requestLimits` | `{maxConcurrent, ratePerSecond, burst}` | This service's [ingress limits](#ingress-limits). Leave the block out to keep whatever is set in the UI or CLI. |
-| `sleep` | `{enabled, afterMinutes, nonProduction}` | If you leave it out, it resets to enabled false, afterMinutes 30. `nonProduction: off` keeps non-production envs awake. `sleep.wakeOn` is **not** a kuso.yml field. Set it with a PATCH; apply leaves it alone. |
+| `sleep` | `{enabled, afterMinutes, nonProduction, serveStale}` | If you leave it out, it resets to enabled false, afterMinutes 30. `nonProduction: off` keeps non-production envs awake. `serveStale` answers from the last cached page while the service wakes; left out = keep. `sleep.wakeOn` is **not** a kuso.yml field. Set it with a PATCH; apply leaves it alone. |
 | `placement` | `{labels: map, nodes: list}` | If you leave it out, the project default applies. |
 | `volumes` | list | `{name, mountPath, sizeGi, backup}`. `backup` is `{enabled, schedule, retentionDays, stopDuring}`: [scheduled backups](./BACKUP_RESTORE.md#service-volumes) of the volume in production. Leave it out to keep whatever is set in the UI or CLI; `enabled: false` turns it off. |
 | `static` | `{buildCmd, outputDir}` | For `runtime: static`. |
@@ -76,10 +82,10 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `buildArgs` | map | `--build-arg KEY=VAL`, the same in every environment. Don't put secrets here. |
 | `publicEnv` | list of strings | Env vars inlined into the build output (for example `NEXT_PUBLIC_*`) that still differ per environment. The value is substituted at pod start. |
 | `securityContext` | `{capabilities: {add: [...]}, allowPrivilegeEscalation, hostUsers}` | Opt-in. If you leave it out, the container drops all capabilities and can't escalate. `hostUsers: false` runs the pods in a user namespace. |
-| `size` | string | Pod-size preset (`small`/`medium`/`large` or an admin-defined one). Used **only when the service is created**. Later applies ignore it. |
+| `size` | string | Pod-size preset (`small`/`medium`/`large` or an admin-defined one). Used **only when the service is created**. Later applies ignore it; use `resources` to change a live service. |
 | `watchPaths` | list of globs | Repo-root globs that gate push builds and pull request previews (matched against every file the pull request changes). The default is `path/**` when `path` is set. |
 
-Not expressible in kuso.yml: shared-secret subscriptions (`kuso env share`). Per-environment overrides and named environments go under [`environments`](#environments).
+Per-environment overrides and named environments go under [`environments`](#environments).
 
 ### Autoscaling speed
 
@@ -206,6 +212,10 @@ The top-level list holds project crons (`kind: http` or `kind: command`). A cron
 | `command` | list of strings | Required for `command`. |
 | `suspend` | bool | |
 | `pinImage` | bool | |
+| `displayName` | string | Left out = keep. |
+| `concurrencyPolicy` | string | `Forbid` (default), `Allow` or `Replace`. Left out = keep. |
+| `activeDeadlineSeconds` | int | How long a run may take. Left out = keep (a new cron gets one from its schedule). |
+| `startingDeadlineSeconds` | int | How late a run may still start. Left out = keep (300 for a new cron). |
 
 Cron failure webhooks (`onFailure`) are not a kuso.yml field. Set them with a PATCH on the cron.
 
@@ -218,7 +228,7 @@ services:
       - { name: nightly, schedule: "0 3 * * *", command: [./bin/nightly] }
 ```
 
-Fields: `name`, `schedule`, `command` (required), `suspend`, `pinImage`, `concurrencyPolicy` (`Forbid`, `Allow`, `Replace`) and `activeDeadlineSeconds`; the last two keep their live value when left out. Leave `crons` out and the service's crons are kept. With the list present, a cron missing from it is deleted only with `prune: true`. Plans call them `cron:web/nightly`. Adding one or changing its command needs the project admin role.
+Fields: `name`, `schedule`, `command` (required), `suspend`, `pinImage`, `concurrencyPolicy` (`Forbid`, `Allow`, `Replace`), `activeDeadlineSeconds` and `startingDeadlineSeconds`; the last three keep their live value when left out. Leave `crons` out and the service's crons are kept. With the list present, a cron missing from it is deleted only with `prune: true`. Plans call them `cron:web/nightly`. Adding one or changing its command needs the project admin role.
 
 ## Environments
 

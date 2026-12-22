@@ -273,6 +273,11 @@ var scopeCases = map[string]struct {
 	"snapshotBeforeDeploy": {web: scopeWeb + "    snapshotBeforeDeploy: true\n"},
 	"addons":               {web: strings.Replace(scopeWeb, "addons: [db]", "addons: []", 1)},
 	"crons":                {web: strings.Replace(scopeWeb, "command: [sh, -c, x]", "command: [sh, -c, evil]", 1)},
+	"displayName":          {web: scopeWeb + "    displayName: Pwned\n"},
+	"dockerfile":           {web: scopeWeb + "    dockerfile: Dockerfile.evil\n"},
+	"resources":            {web: scopeWeb + "    resources: {limits: {memory: 64Mi}}\n"},
+	"strictBuildSecrets":   {web: scopeWeb + "    strictBuildSecrets: false\n"},
+	"sharedEnvKeys":        {web: scopeWeb + "    sharedEnvKeys: [STRIPE_KEY]\n"},
 	"files":                {web: scopeWeb + "    files: [{path: /etc/app.conf, content: x}]\n"},
 
 	"project uptime":        {extra: "uptime: {disabled: true}\n"},

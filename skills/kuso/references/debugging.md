@@ -64,7 +64,7 @@ In rough order of frequency (start with `kuso build why`):
 | `release` block change         | Takes effect at NEXT deploy. Existing pods unaffected. |
 | `wakeOn.excludePaths` change   | Re-propagates to env's replicaCount on next save.  |
 | `addon update --tls`           | Addon pod restarts; consumers keep stale sslmode until THEY restart. |
-| Addon password rotation        | Existing pods keep old creds until they restart. |
+| Addon password rotation        | Existing pods keep old creds until they restart. `kuso project addon rotate-password` restarts them; it asks first, so scripts need `--yes` (`s3 rotate-credentials` too). |
 | `command` override    | Rolls a new pod with the container CMD replaced.  |
 
 **Container command override:** any runtime (not just `worker`)

@@ -112,6 +112,20 @@ func (p planResult) destructiveChanges() []string {
 	return out
 }
 
+// deletions lists what apply would delete, as "kind:name".
+func (p planResult) deletions() []string {
+	var out []string
+	for _, l := range []struct {
+		kind  string
+		names []string
+	}{{"service", p.ServicesToDelete}, {"addon", p.AddonsToDelete}, {"cron", p.CronsToDelete}} {
+		for _, n := range l.names {
+			out = append(out, l.kind+":"+n)
+		}
+	}
+	return out
+}
+
 // changeCount is the number of create/update/delete steps in the plan
 // (WouldDelete excluded — those are reported, not executed).
 func (p planResult) changeCount() int {

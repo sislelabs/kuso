@@ -3,7 +3,10 @@ package compose
 import (
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
+
+	"github.com/compose-spec/compose-go/v2/types"
 )
 
 // Roles an app env var can play against an addon. The role picks the
@@ -302,4 +305,110 @@ func sortedAddons(m map[string]addonRef) []addonRef {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].composeName < out[j].composeName })
 	return out
+}
+
+// appRef is an app service other services may call by its compose name. port
+// is 0 when compose doesn't say it; slug is empty for one that wasn't
+// imported.
+type appRef struct {
+	slug string
+	port int32
+}
+
+// reach reports whether a call to port arrives: kuso serves one port per
+// service. The first caller of a service with no known port settles it.
+func (a *appRef) reach(port int32) bool {
+	if a.port == 0 {
+		a.port = port
+	}
+	return a.port == port
+}
+
+var plainURLRE = regexp.MustCompile(`^http://([^/:@\s]+)(?::(\d{1,5}))?/?$`)
+
+// rewriteAppRefs points env values that call another app service by its
+// compose name at the kuso one: the name doesn't resolve in kuso. A kuso
+// reference has to be the whole value, so an address with a path, another
+// scheme or host:port is flagged instead.
+func rewriteAppRefs(svc types.ServiceConfig, keys []string, env map[string]string, apps map[string]*appRef, rep *Report) {
+	find := func(host string) *appRef {
+		for name, a := range apps {
+			if strings.EqualFold(name, host) {
+				return a
+			}
+		}
+		return nil
+	}
+	for _, k := range keys {
+		val := env[k]
+		if strings.Contains(val, "${{") {
+			continue
+		}
+		role, _ := nameRole(k)
+		hosts := urlHosts(val)
+		if m := hostPortRE.FindStringSubmatch(val); m != nil {
+			hosts = append(hosts, m[1])
+		}
+		if len(hosts) == 0 {
+			if strings.EqualFold(val, svc.Name) && role != roleHost {
+				continue // its own name, not an address
+			}
+			hosts = []string{val}
+		}
+		var a *appRef
+		var host string
+		for _, h := range hosts {
+			if a = find(h); a != nil {
+				host = h
+				break
+			}
+		}
+		if a == nil {
+			continue
+		}
+		ref := func(key string) string { return "${{ " + a.slug + "." + key + " }}" }
+		keep := func(why string) {
+			rep.flag(svc.Name, "env %s=%q names compose service `%s`, which doesn't resolve in kuso — kept as is because %s; use %s", k, val, host, why, "`${{ <service>.URL }}` (or HOST, PORT) as the whole value")
+		}
+		if a.slug == "" {
+			rep.flag(svc.Name, "env %s=%q points at compose service `%s`, which was not imported", k, val, host)
+			continue
+		}
+		if m := plainURLRE.FindStringSubmatch(val); m != nil {
+			if !a.reach(portNumber(m[2])) {
+				keep("kuso serves that service on port " + strconv.Itoa(int(a.port)) + " only")
+				continue
+			}
+			env[k] = ref("URL")
+			rep.service(svc.Name, "env %s %q → %s", k, val, env[k])
+			continue
+		}
+		if !strings.EqualFold(val, host) || role != roleHost {
+			keep("a reference has to be the whole value")
+			continue
+		}
+		portVar := hostSuffixRE.ReplaceAllString(k, "_PORT")
+		port, err := strconv.ParseUint(env[portVar], 10, 16)
+		switch {
+		case err != nil || portVar == k:
+			env[k] = ref("HOST")
+			rep.flag(svc.Name, "env %s %q → %s — kuso serves it on port 80, whatever port it listens on; make sure the app connects there", k, val, env[k])
+		case !a.reach(int32(port)):
+			keep("kuso serves that service on port " + strconv.Itoa(int(a.port)) + " only, not " + env[portVar])
+		default:
+			env[k], env[portVar] = ref("HOST"), ref("PORT")
+			rep.service(svc.Name, "env %s, %s → %s, %s", k, portVar, env[k], env[portVar])
+		}
+	}
+}
+
+var hostSuffixRE = regexp.MustCompile(`(?i)_HOST(NAME)?$`)
+
+// portNumber is the port of an http address; none means 80.
+func portNumber(s string) int32 {
+	n, err := strconv.ParseUint(s, 10, 16)
+	if err != nil {
+		return 80
+	}
+	return int32(n)
 }

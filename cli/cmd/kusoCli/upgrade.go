@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
-	"strings"
 	"time"
 
 	"github.com/go-resty/resty/v2"
@@ -146,16 +145,6 @@ that hasn't propagated to "latest" yet. Pinned upgrades skip the
 		}
 		var startBody struct {
 			Job string `json:"job"`
-		}
-		// Reject HTML responses up front. A misconfigured ingress
-		// (e.g. cert-manager not yet ready, traefik 503 page) returns
-		// a styled HTML response which json.Unmarshal silently
-		// accepts as `{Job:""}`. The poll loop then runs the full
-		// 15 minutes against the same broken endpoint. Detecting
-		// it here makes the failure mode "Upgrade refused" instead
-		// of "kuso hung."
-		if ct := startResp.Header().Get("Content-Type"); strings.HasPrefix(ct, "text/html") {
-			return fmt.Errorf("start update: server returned HTML — is the API URL correct? (got %s)", ct)
 		}
 		_ = json.Unmarshal(startResp.Body(), &startBody)
 		if startBody.Job != "" {

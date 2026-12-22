@@ -79,9 +79,7 @@ var domainsListCmd = &cobra.Command{
 				return fmt.Errorf("decode environment: %w", err)
 			}
 			if domainsListOutput == "json" {
-				b, _ := json.MarshalIndent(env.Spec.AdditionalHosts, "", "  ")
-				fmt.Println(string(b))
-				return nil
+				return jsonOut(env.Spec.AdditionalHosts)
 			}
 			rules := map[string]string{}
 			for _, r := range env.Spec.DomainRoutes {
@@ -117,12 +115,7 @@ var domainsListCmd = &cobra.Command{
 		// stable schema (no auto-domain — that comes from project
 		// settings, list separately if needed).
 		if domainsListOutput == "json" {
-			b, err := json.MarshalIndent(svc.Spec.Domains, "", "  ")
-			if err != nil {
-				return fmt.Errorf("encode domains: %w", err)
-			}
-			fmt.Println(string(b))
-			return nil
+			return jsonOut(svc.Spec.Domains)
 		}
 		if len(svc.Spec.Domains) == 0 {
 			fmt.Printf("no custom domains on %s/%s — only the auto-domain is bound\n", args[0], args[1])

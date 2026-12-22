@@ -19,7 +19,7 @@ kuso apply                  # only after the dry-run is clean
 
 ## kuso.yml shape
 
-The parser is strict: an unknown key is a hard error from `kuso apply`. Full field list: https://github.com/sislelabs/kuso/blob/main/docs/KUSO_YML.md.
+The parser is strict: an unknown key, a second `---` document or a repeated name is a hard error from `kuso apply`. `kuso project export` starts with a comment naming the live settings the file can't hold. Full field list: https://github.com/sislelabs/kuso/blob/main/docs/KUSO_YML.md.
 
 ```yaml
 apiVersion: kuso/v1
@@ -50,8 +50,8 @@ services:
     files:                                   # mounted read-only at their own path
       - { path: /etc/nginx/nginx.conf, content: "events {}\n" }
       - { path: /etc/gcp/sa.json, secretKey: GCP_SA }   # a secret of this service
-    # NOTE: sharedEnvKeys are NOT expressible in kuso.yml — use
-    # `kuso env share/unshare` after apply.
+    resources: { limits: { memory: 512Mi } } # {} = chart default
+    sharedEnvKeys: [SENTRY_DSN]              # shared secrets it gets, by name; [] = none
     # fromService: web   (runtime: worker only, at creation)
 
   - name: api
@@ -115,7 +115,7 @@ On an existing addon apply changes a larger `storageSize`, `pooler` and `backup`
 
 ## Importing a docker-compose project
 
-`kuso import compose <docker-compose.yml>` converts a local compose file into kuso resources. Datastore services become managed **addons**; app services become build (`runtime=dockerfile`) or image (`runtime=image`) services; `depends_on` env refs are rewritten to `${{ addon.KEY }}`. Anything kuso has no equivalent for is **reported, never silently dropped**.
+`kuso import compose <docker-compose.yml>` converts a local compose file into kuso resources. Datastore services become managed **addons**; app services become build (`runtime=dockerfile`) or image (`runtime=image`) services; `depends_on` env refs are rewritten to `${{ addon.KEY }}`, and an env value that is another app service's address (`http://api:4000`, `API_HOST: api`) to `${{ api.URL }}` / `HOST` / `PORT`; other uses of a compose name are flagged, since it doesn't resolve in kuso. Services behind `profiles:` are flagged, not imported. Anything kuso has no equivalent for is **reported, never silently dropped**.
 
 ```bash
 kuso import compose docker-compose.yml                  # dry-run: prints the report + generated kuso.yaml

@@ -26,6 +26,8 @@ var (
 	trashPurgeYes      bool
 )
 
+var processStdout = os.Stdout
+
 // deferredQuery is what --propose and --now add to a request.
 func deferredQuery(method string) map[string]string {
 	q := map[string]string{}
@@ -45,14 +47,25 @@ func deferredQuery(method string) map[string]string {
 // request or moved something to the recycle bin: the command's own
 // success line would say it was done.
 func printDeferred(body []byte) {
-	if wantsJSON(nil, os.Args[1:]) {
-		os.Stdout.Write(append(body, '\n'))
-		os.Exit(0)
-	}
 	var v struct {
 		Message string `json:"message"`
+		InBin   bool   `json:"inBin"`
 	}
 	_ = json.Unmarshal(body, &v)
+	if wantsJSON(nil, os.Args[1:]) {
+		out := commandResult{OK: true, Message: v.Message, Deferred: "change_request", Result: json.RawMessage(body)}
+		if v.InBin {
+			out.Deferred = "recycle_bin"
+		}
+		if cmd, _, err := rootCmd.Find(os.Args[1:]); err == nil {
+			out.Command = cmd.CommandPath()
+		}
+		// runAsJSON has a pipe in place of os.Stdout, and nothing reads it
+		// after the exit below.
+		os.Stdout = processStdout
+		_ = jsonOut(out)
+		os.Exit(0)
+	}
 	fmt.Println(v.Message)
 	os.Exit(0)
 }

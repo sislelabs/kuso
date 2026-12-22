@@ -522,6 +522,21 @@ var addonVersionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
 // Add creates a KusoAddon CR and refreshes every env's envFromSecrets
 // list to include the new addon's connection secret.
 func (s *Service) Add(ctx context.Context, project string, req CreateAddonRequest) (*kube.KusoAddon, error) {
+	return s.add(ctx, project, req, false)
+}
+
+// CheckAdd reports what Add would refuse req for, and Update the settings in
+// then, without writing anything. Data kept from a deleted addon is left to
+// ListRetained.
+func (s *Service) CheckAdd(ctx context.Context, project string, req CreateAddonRequest, then *UpdateAddonRequest) error {
+	addon, err := s.add(ctx, project, req, true)
+	if err != nil || then == nil {
+		return err
+	}
+	return s.updateMutation(ctx, s.nsFor(ctx, project), project, req.Name, *then, nil)(addon)
+}
+
+func (s *Service) add(ctx context.Context, project string, req CreateAddonRequest, checkOnly bool) (*kube.KusoAddon, error) {
 	if err := validateCreateShape(req); err != nil {
 		return nil, err
 	}
@@ -571,6 +586,38 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	if req.Version == "" && req.External == nil && req.UseInstanceAddon == "" {
 		req.Version = DefaultAddonVersion(req.Kind, req.HA)
 	}
+	// Validate before any side effect: a 400 after createExternalSecret
+	// left an orphan <fqn>-external Secret holding plaintext credentials.
+	if req.TLS != "" && req.TLS != "disable" && req.TLS != "require" {
+		return nil, fmt.Errorf("%w: tls must be \"disable\" or \"require\"", ErrInvalid)
+	}
+	if req.TLS == "require" && req.Kind != "postgres" {
+		return nil, fmt.Errorf("%w: tls=require only supports kind=postgres", ErrInvalid)
+	}
+	if req.External != nil && req.External.SecretName != "" && req.UseInstanceAddon != "" {
+		return nil, fmt.Errorf("%w: external and useInstanceAddon are mutually exclusive", ErrInvalid)
+	}
+	// Mirror the kusoaddon chart's unsupported.yaml guard: these kinds
+	// have no -ha template, so ha=true would fail helm rendering after
+	// the CR is written (a wedged addon the user has to delete). Refuse
+	// at the API boundary instead. external / useInstanceAddon bypass
+	// provisioning entirely, so ha is moot on those paths — same
+	// conditions the chart guard applies.
+	isExternal := len(req.ExternalCredentials) > 0 || (req.External != nil && req.External.SecretName != "")
+	if req.HA && noHAKinds[req.Kind] && !isExternal && req.UseInstanceAddon == "" {
+		return nil, fmt.Errorf("%w: kind %q does not support ha=true — no HA template exists; set ha=false or use an HA-capable kind (postgres, redis, nats)", ErrInvalid, req.Kind)
+	}
+	if req.UseInstanceAddon != "" && req.Kind != "postgres" {
+		return nil, fmt.Errorf("%w: useInstanceAddon only supports kind=postgres", ErrInvalid)
+	}
+	if req.TLS == "require" {
+		if msg := tlsRequireUnsupported(req.HA, isExternal, req.UseInstanceAddon); msg != "" {
+			return nil, fmt.Errorf("%w: %s", ErrInvalid, msg)
+		}
+	}
+	if err := checkVariant(req, isExternal); err != nil {
+		return nil, err
+	}
 	// Project CR always lives in the home namespace. We also need its
 	// UID for the ownerReferences cascade below — so kube garbage-
 	// collects the addon CR (and the helm release that owns the
@@ -595,16 +642,25 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	} else if err != nil && !apierrors.IsNotFound(err) {
 		return nil, fmt.Errorf("preflight addon: %w", err)
 	}
-	ctx, done, err := s.beginOp(ctx, ns, fqn, addonop.Create, 5*time.Minute)
-	if err != nil {
-		return nil, err
+	if !checkOnly {
+		opCtx, done, err := s.beginOp(ctx, ns, fqn, addonop.Create, 5*time.Minute)
+		if err != nil {
+			return nil, err
+		}
+		defer done()
+		ctx = opCtx
 	}
-	defer done()
 	if err := s.checkReleaseName(ctx, ns, fqn, req.ExtraLabels[kube.LabelEnv] != ""); err != nil {
 		return nil, err
 	}
 	if err := s.checkProjectNameOverlap(ctx, ns, project, fqn); err != nil {
 		return nil, err
+	}
+	if checkOnly {
+		return &kube.KusoAddon{Spec: kube.KusoAddonSpec{
+			Project: project, Kind: req.Kind, Version: req.Version, Size: req.Size, HA: req.HA, StorageSize: req.StorageSize,
+			Database: req.Database, TLS: req.TLS, External: req.External, UseInstanceAddon: req.UseInstanceAddon, Pooler: req.Pooler,
+		}}, nil
 	}
 	// A deleted native addon keeps its data PVC; re-adding the name would
 	// silently mount that old data (and crash-loop a new engine version
@@ -647,38 +703,6 @@ func (s *Service) Add(ctx context.Context, project string, req CreateAddonReques
 	var projUID string
 	if projectCR != nil {
 		projUID = string(projectCR.UID)
-	}
-	// Validate before any side effect: a 400 after createExternalSecret
-	// left an orphan <fqn>-external Secret holding plaintext credentials.
-	if req.TLS != "" && req.TLS != "disable" && req.TLS != "require" {
-		return nil, fmt.Errorf("%w: tls must be \"disable\" or \"require\"", ErrInvalid)
-	}
-	if req.TLS == "require" && req.Kind != "postgres" {
-		return nil, fmt.Errorf("%w: tls=require only supports kind=postgres", ErrInvalid)
-	}
-	if req.External != nil && req.External.SecretName != "" && req.UseInstanceAddon != "" {
-		return nil, fmt.Errorf("%w: external and useInstanceAddon are mutually exclusive", ErrInvalid)
-	}
-	// Mirror the kusoaddon chart's unsupported.yaml guard: these kinds
-	// have no -ha template, so ha=true would fail helm rendering after
-	// the CR is written (a wedged addon the user has to delete). Refuse
-	// at the API boundary instead. external / useInstanceAddon bypass
-	// provisioning entirely, so ha is moot on those paths — same
-	// conditions the chart guard applies.
-	isExternal := len(req.ExternalCredentials) > 0 || (req.External != nil && req.External.SecretName != "")
-	if req.HA && noHAKinds[req.Kind] && !isExternal && req.UseInstanceAddon == "" {
-		return nil, fmt.Errorf("%w: kind %q does not support ha=true — no HA template exists; set ha=false or use an HA-capable kind (postgres, redis, nats)", ErrInvalid, req.Kind)
-	}
-	if req.UseInstanceAddon != "" && req.Kind != "postgres" {
-		return nil, fmt.Errorf("%w: useInstanceAddon only supports kind=postgres", ErrInvalid)
-	}
-	if req.TLS == "require" {
-		if msg := tlsRequireUnsupported(req.HA, isExternal, req.UseInstanceAddon); msg != "" {
-			return nil, fmt.Errorf("%w: %s", ErrInvalid, msg)
-		}
-	}
-	if err := checkVariant(req, isExternal); err != nil {
-		return nil, err
 	}
 	if req.ImagePin == nil {
 		req.ImagePin = variantPin(req.Variant, req.Version)

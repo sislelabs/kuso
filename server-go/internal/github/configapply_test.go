@@ -222,3 +222,35 @@ func TestConfigPruneAllowed(t *testing.T) {
 		t.Error("allowPrune not honoured")
 	}
 }
+
+// A push to a service's own repo may drop shared secret keys, not take ones
+// the service doesn't get yet: its code would then print them.
+func TestCheckConfigExecChanges_SharedKeys(t *testing.T) {
+	proj := &kube.KusoProject{Spec: kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/org/app"}}}
+	svc := func(name string, sp map[string]any) unstructured.Unstructured {
+		return unstructured.Unstructured{Object: map[string]any{"metadata": map[string]any{"name": "p-" + name}, "spec": sp}}
+	}
+	svcs := []unstructured.Unstructured{svc("some", map[string]any{"sharedEnvKeys": []any{"A", "B"}}), svc("all", map[string]any{})}
+	for _, c := range []struct {
+		name   string
+		create bool
+		keys   []string
+		ok     bool
+	}{
+		{"some", false, []string{"A"}, true},
+		{"some", false, []string{"A", "STRIPE_KEY"}, false},
+		{"all", false, []string{"STRIPE_KEY"}, true},
+		{"fresh", true, []string{"STRIPE_KEY"}, false},
+		{"fresh", true, []string{}, true},
+	} {
+		f := &spec.File{Project: "p", Services: []spec.ServiceSpec{{Name: c.name, SharedEnvKeys: &c.keys}}}
+		plan := &spec.Plan{ServicesToUpdate: []string{c.name}}
+		if c.create {
+			plan = &spec.Plan{ServicesToCreate: []string{c.name}}
+		}
+		err := checkConfigExecChanges(plan, f, proj, svcs, "org/app")
+		if c.ok != (err == nil) || !c.ok && !errors.Is(err, ErrConfigExecNotAllowed) {
+			t.Errorf("%s %v: err = %v, want ok %v", c.name, c.keys, err, c.ok)
+		}
+	}
+}
