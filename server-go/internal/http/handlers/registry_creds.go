@@ -9,7 +9,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -65,8 +64,8 @@ func (h *RegistryCredsHandler) Login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body registryLoginBody
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "bad request: invalid JSON body")
+	if err := decodeStrict(http.MaxBytesReader(w, r.Body, 64<<10), &body); err != nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, "bad request: invalid JSON body"))
 		return
 	}
 	cred, err := h.Svc.Login(ctx, project, body.Registry, body.Username, body.Password)

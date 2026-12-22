@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -86,7 +85,7 @@ func (h *SettingsHandler) PutSession(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var in db.SessionSettings
-	if err := decodeSettingsBody(r, &in); err != nil {
+	if err := decodeStrict(r.Body, &in); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -157,14 +156,6 @@ type buildSettingsPatch struct {
 	MaxConcurrentSet *bool `json:"maxConcurrentSet"`
 }
 
-// decodeSettingsBody refuses unknown keys, so a typo'd setting is a 400
-// instead of a silent no-op reported as success (CLI-34).
-func decodeSettingsBody(r *http.Request, out any) error {
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	return dec.Decode(out)
-}
-
 func (p buildSettingsPatch) apply(in *db.BuildSettings) {
 	if p.MaxConcurrent != nil {
 		in.MaxConcurrent = *p.MaxConcurrent
@@ -195,7 +186,7 @@ func (h *SettingsHandler) PutBuild(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var patch buildSettingsPatch
-	if err := decodeSettingsBody(r, &patch); err != nil {
+	if err := decodeStrict(r.Body, &patch); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

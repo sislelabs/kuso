@@ -140,7 +140,7 @@ func (h *DepsHandler) Run(w http.ResponseWriter, r *http.Request) {
 		Service string `json:"service"`
 	}
 	if err := decodeJSON(w, r, &body); err != nil && !errors.Is(err, io.EOF) {
-		writeErr(w, http.StatusBadRequest, "invalid body")
+		writeErr(w, http.StatusBadRequest, badBody(err, "invalid body"))
 		return
 	}
 	if body.Service != "" && body.Project == "" {

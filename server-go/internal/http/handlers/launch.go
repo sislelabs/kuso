@@ -1,8 +1,8 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -59,7 +59,7 @@ func (h *LaunchHandler) Plan(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req apiv1.LaunchPlanRequest
-	if err := json.Unmarshal(body, &req); err != nil {
+	if err := decodeStrict(bytes.NewReader(body), &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

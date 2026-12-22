@@ -22,7 +22,6 @@ package handlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -193,7 +192,7 @@ func (h *PreviewReviewHandler) PostDecision(w http.ResponseWriter, r *http.Reque
 		Comment  string `json:"comment"`
 		Reviewer string `json:"reviewer"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

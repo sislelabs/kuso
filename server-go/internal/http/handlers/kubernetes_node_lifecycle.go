@@ -3,7 +3,9 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -65,7 +67,7 @@ func (h *KubernetesHandler) JoinNode(w http.ResponseWriter, r *http.Request) {
 		Labels   map[string]string `json:"labels"`
 		Name     string            `json:"name"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -148,7 +150,7 @@ func (h *KubernetesHandler) ValidateNode(w http.ResponseWriter, r *http.Request)
 		nodejoin.Credentials
 		SSHKeyID string `json:"sshKeyId,omitempty"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -258,7 +260,11 @@ func (h *KubernetesHandler) RemoveNode(w http.ResponseWriter, r *http.Request) {
 		Credentials *nodejoin.Credentials `json:"credentials"`
 		Force       bool                  `json:"force"`
 	}{}
-	_ = json.NewDecoder(r.Body).Decode(&body) // body is optional
+	// The body is optional.
+	if err := decodeStrict(r.Body, &body); err != nil && !errors.Is(err, io.EOF) {
+		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()

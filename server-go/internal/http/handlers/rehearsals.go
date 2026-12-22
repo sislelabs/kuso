@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -95,7 +94,7 @@ func (h *RehearsalsHandler) Start(w http.ResponseWriter, r *http.Request) {
 	project, service := chi.URLParam(r, "project"), chi.URLParam(r, "service")
 	var req rehearsal.Request
 	if r.ContentLength != 0 {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := decodeStrict(r.Body, &req); err != nil {
 			writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 			return
 		}

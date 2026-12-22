@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -386,8 +385,8 @@ func (h *BackupsHandler) PurgeOrphanBackups(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	var req PurgeOrphanRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || req.Addon == "" {
-		writeErr(w, http.StatusBadRequest, "project and addon required")
+	if err := decodeStrict(r.Body, &req); err != nil || req.Project == "" || req.Addon == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "project and addon required"))
 		return
 	}
 	name := req.Addon

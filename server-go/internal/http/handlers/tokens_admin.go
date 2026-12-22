@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -81,8 +80,8 @@ func (h *TokensAdminHandler) IssueForUser(w http.ResponseWriter, r *http.Request
 		return
 	}
 	var req createTokenRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Name == "" {
-		writeErr(w, http.StatusBadRequest, "name required")
+	if err := decodeStrict(r.Body, &req); err != nil || req.Name == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "name required"))
 		return
 	}
 	// SECURITY (SEC-3): admin-issued tokens bake the target user's

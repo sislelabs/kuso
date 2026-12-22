@@ -295,7 +295,7 @@ func bytesOf(kv map[string]string) map[string][]byte {
 
 // do sends a request and reports whether the token's scope refused it.
 func (g *envScopeRig) do(tok, method, target, body string) (refused bool, w *httptest.ResponseRecorder) {
-	w = call(g.r, tok, method, target, body)
+	w = callKnown(g.r, tok, method, target, body)
 	return w.Code == http.StatusForbidden && strings.Contains(w.Body.String(), "API token's scope"), w
 }
 

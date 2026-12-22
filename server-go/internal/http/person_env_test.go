@@ -126,7 +126,7 @@ func TestEnvLimitedPersonCannotTouchProduction(t *testing.T) {
 		}
 		for name, tok := range toks {
 			try := func(path, body string) {
-				w := call(g.r, tok, rt.method, path, body)
+				w := callKnown(g.r, tok, rt.method, path, body)
 				// A production env CR that isn't there answers 404.
 				if w.Code != http.StatusForbidden && !(w.Code == http.StatusNotFound && strings.HasPrefix(rt.pattern, "/api/kubernetes/")) {
 					t.Errorf("%s: %s %s %s: %d %s", name, rt.method, path, body, w.Code, w.Body)

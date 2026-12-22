@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -38,8 +37,8 @@ func (h *ProjectsHandler) GetEnvAccess(w http.ResponseWriter, r *http.Request) {
 // returned here, once.
 func (h *ProjectsHandler) SetEnvPassword(w http.ResponseWriter, r *http.Request) {
 	var body projects.SetEnvPasswordRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "bad request: invalid JSON body")
+	if err := decodeStrict(r.Body, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, "bad request: invalid JSON body"))
 		return
 	}
 	ctx, cancel := projectCtx(r)
@@ -86,8 +85,8 @@ func (h *ProjectsHandler) ClearEnvPassword(w http.ResponseWriter, r *http.Reques
 // Body: {enabled, message?, retryAfterSeconds?}
 func (h *ProjectsHandler) SetEnvMaintenance(w http.ResponseWriter, r *http.Request) {
 	var body projects.EnvMaintenance
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "bad request: invalid JSON body")
+	if err := decodeStrict(r.Body, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, "bad request: invalid JSON body"))
 		return
 	}
 	ctx, cancel := projectCtx(r)
@@ -117,8 +116,8 @@ func (h *ProjectsHandler) SetEnvMaintenance(w http.ResponseWriter, r *http.Reque
 // Body: {ranges: ["203.0.113.0/24"], behindProxy?}
 func (h *ProjectsHandler) SetEnvIPAllowList(w http.ResponseWriter, r *http.Request) {
 	var body projects.SetEnvIPAllowListRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "bad request: invalid JSON body")
+	if err := decodeStrict(r.Body, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, "bad request: invalid JSON body"))
 		return
 	}
 	ctx, cancel := projectCtx(r)
@@ -181,8 +180,8 @@ func (h *ProjectsHandler) GetPreviewPassword(w http.ResponseWriter, r *http.Requ
 // returned here, once.
 func (h *ProjectsHandler) SetPreviewPassword(w http.ResponseWriter, r *http.Request) {
 	var body projects.SetEnvPasswordRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "bad request: invalid JSON body")
+	if err := decodeStrict(r.Body, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, "bad request: invalid JSON body"))
 		return
 	}
 	ctx, cancel := projectCtx(r)

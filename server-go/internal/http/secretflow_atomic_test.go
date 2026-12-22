@@ -131,7 +131,7 @@ func TestRefusedRequestPutsBackItsWrites(t *testing.T) {
 	} {
 		method, rest, _ := strings.Cut(r, " ")
 		path, body, _ := strings.Cut(rest, " ")
-		call(g.r, tok, method, "/api/projects/alpha/"+path, body)
+		callKnown(g.r, tok, method, "/api/projects/alpha/"+path, body)
 	}
 	req := `POST services/web-staging/env {"envVars":[{"name":"BASE","valueFrom":{"secretKeyRef":{"key":"PROD_URL","name":"alpha-db-conn"}}}]}`
 	before := g.cluster(t)

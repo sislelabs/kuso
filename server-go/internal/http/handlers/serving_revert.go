@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -57,8 +56,8 @@ func (h *ProjectsHandler) ApplyServingRevert(w http.ResponseWriter, r *http.Requ
 	var req struct {
 		Token string `json:"token"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Token == "" {
-		writeErr(w, http.StatusBadRequest, "bad request: token is required (preview the revert first)")
+	if err := decodeStrict(r.Body, &req); err != nil || req.Token == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "bad request: token is required (preview the revert first)"))
 		return
 	}
 	plan, err := h.Svc.PlanServingRevert(ctx, project, service, env)

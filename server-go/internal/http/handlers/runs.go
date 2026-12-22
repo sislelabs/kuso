@@ -14,8 +14,8 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -155,11 +155,17 @@ func maskKusoRunEnv(vars []kube.KusoRunEnv) {
 }
 
 func (h *RunsHandler) Create(w http.ResponseWriter, r *http.Request) {
-	var req runs.CreateRunRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	var body struct {
+		runs.CreateRunRequest
+		// The path decides. A body that names another environment is refused
+		// rather than run where the caller didn't mean.
+		Environment string `json:"environment"`
+	}
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
+	req := body.CreateRunRequest
 	ctx, cancel := runsCtx(r)
 	defer cancel()
 	project := chi.URLParam(r, "project")
@@ -182,6 +188,24 @@ func (h *RunsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if !callerCanReadSecrets(ctx, h.DB, project) {
 		refuseAdminOnly(ctx, w, "triggering a run")
 		return
+	}
+	if body.Environment != "" && body.Environment != req.Environment {
+		inPath, err := h.Svc.ResolveEnv(ctx, project, service, req.Environment)
+		if err != nil {
+			h.fail(w, "create", err)
+			return
+		}
+		inBody, err := h.Svc.ResolveEnv(ctx, project, service, body.Environment)
+		if err != nil && !errors.Is(err, runs.ErrNotFound) {
+			h.fail(w, "create", err)
+			return
+		}
+		if err != nil || inBody.Name != inPath.Name {
+			writeErr(w, http.StatusBadRequest, fmt.Sprintf(
+				"environment %q in the body is not the one in the URL (%s); post to .../services/%s/envs/%s/runs to run there",
+				body.Environment, cmp.Or(req.Environment, "production"), service, body.Environment))
+			return
+		}
 	}
 	if claims, ok := auth.ClaimsFromContext(ctx); ok && claims != nil {
 		req.TriggeredBy = "user"

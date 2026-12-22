@@ -18,7 +18,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -137,7 +136,7 @@ func (h *SandboxesHandler) List(w http.ResponseWriter, r *http.Request) {
 
 func (h *SandboxesHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var req runs.SandboxRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -241,7 +240,7 @@ func (h *SandboxesHandler) Get(w http.ResponseWriter, r *http.Request) {
 
 func (h *SandboxesHandler) Extend(w http.ResponseWriter, r *http.Request) {
 	var req SandboxExtendRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
+	if err := decodeStrict(r.Body, &req); err != nil && !errors.Is(err, io.EOF) {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -322,7 +321,7 @@ func (h *SandboxesHandler) ExecCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req SandboxExecRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

@@ -731,7 +731,7 @@ func (h *ProjectsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var wire apiv1.CreateProjectRequest
-	if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
+	if err := decodeStrict(r.Body, &wire); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -1129,7 +1129,7 @@ func (h *ProjectsHandler) summaryMetrics(ctx context.Context, project, ns string
 // from set-to-zero so callers can explicitly toggle previews.enabled.
 func (h *ProjectsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var wire apiv1.UpdateProjectRequest
-	if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
+	if err := decodeStrict(r.Body, &wire); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -1414,7 +1414,7 @@ func (h *ProjectsHandler) ListServices(w http.ResponseWriter, r *http.Request) {
 
 func (h *ProjectsHandler) AddService(w http.ResponseWriter, r *http.Request) {
 	var wire apiv1.CreateServiceRequest
-	if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
+	if err := decodeStrict(r.Body, &wire); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -1786,7 +1786,7 @@ func (h *ProjectsHandler) Spec(w http.ResponseWriter, r *http.Request) {
 // matches projects.PatchServiceRequest — every field is optional.
 func (h *ProjectsHandler) PatchService(w http.ResponseWriter, r *http.Request) {
 	var req projects.PatchServiceRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -1856,7 +1856,7 @@ func (h *ProjectsHandler) PatchService(w http.ResponseWriter, r *http.Request) {
 // so two concurrent adds don't race.
 func (h *ProjectsHandler) AddDomain(w http.ResponseWriter, r *http.Request) {
 	var wire apiv1.AddDomainRequest
-	if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
+	if err := decodeStrict(r.Body, &wire); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -1907,7 +1907,7 @@ func (h *ProjectsHandler) RemoveDomain(w http.ResponseWriter, r *http.Request) {
 // apiv1.SetEnvVarRequest — exactly one of `value` / `secretRef`.
 func (h *ProjectsHandler) SetEnvVar(w http.ResponseWriter, r *http.Request) {
 	var wire apiv1.SetEnvVarRequest
-	if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
+	if err := decodeStrict(r.Body, &wire); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -1990,7 +1990,7 @@ func (h *ProjectsHandler) SetEnvVar(w http.ResponseWriter, r *http.Request) {
 // (bad body, no access, unknown service) maps like the other handlers.
 func (h *ProjectsHandler) ApplyServiceChanges(w http.ResponseWriter, r *http.Request) {
 	var req projects.ServiceChangesRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+	if err := decodeStrict(io.LimitReader(r.Body, 1<<20), &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -2178,8 +2178,8 @@ func (h *ProjectsHandler) RenameService(w http.ResponseWriter, r *http.Request) 
 	var req struct {
 		NewName string `json:"newName"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.NewName == "" {
-		writeErr(w, http.StatusBadRequest, "newName required")
+	if err := decodeStrict(r.Body, &req); err != nil || req.NewName == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "newName required"))
 		return
 	}
 	// Rename can take a few seconds (helm-operator reconciles two
@@ -2396,8 +2396,10 @@ func (h *ProjectsHandler) GetDetectedEnv(w http.ResponseWriter, r *http.Request)
 }
 
 func (h *ProjectsHandler) SetEnv(w http.ResponseWriter, r *http.Request) {
-	var wire apiv1.SetEnvRequest
-	if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
+	// Clients send back rows as they read them, so this takes the whole
+	// EnvVar and keeps only what a write has.
+	var wire projects.SetEnvRequest
+	if err := decodeStrict(r.Body, &wire); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -2408,7 +2410,10 @@ func (h *ProjectsHandler) SetEnv(w http.ResponseWriter, r *http.Request) {
 	}
 	project := chi.URLParam(r, "project")
 	service := chi.URLParam(r, "service")
-	envVars := apiv1EnvVarsToDomain(wire.EnvVars)
+	envVars := make([]projects.EnvVar, len(wire.EnvVars))
+	for i, v := range wire.EnvVars {
+		envVars[i] = projects.EnvVar{Name: v.Name, Value: v.Value, ValueFrom: v.ValueFrom}
+	}
 	// Mask-sentinel guard (defense in depth). GetEnv returns masked
 	// values ("••••••••") to non-admins. A read-modify-write client (web
 	// editor, `kuso env set`, third-party) that didn't strip the mask
@@ -2764,7 +2769,7 @@ func (h *ProjectsHandler) ListPreviews(w http.ResponseWriter, r *http.Request) {
 // branch-bound, with its own URL.
 func (h *ProjectsHandler) AddEnvironment(w http.ResponseWriter, r *http.Request) {
 	var req projects.CreateEnvRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -2912,7 +2917,7 @@ func (h *ProjectsHandler) CreateEnvGroup(w http.ResponseWriter, r *http.Request)
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	var body projects.CreateEnvGroupRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -3036,7 +3041,7 @@ func (h *ProjectsHandler) SetEnvGroupServiceBranch(w http.ResponseWriter, r *htt
 	var body struct {
 		Branch string `json:"branch"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

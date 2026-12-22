@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -40,8 +39,8 @@ func (h *ProjectsHandler) GetEnvOverrides(w http.ResponseWriter, r *http.Request
 // Body: {set?, pin?, reset?, varsUnset?, buildArgs?}.
 func (h *ProjectsHandler) PatchEnvOverrides(w http.ResponseWriter, r *http.Request) {
 	var body projects.PatchEnvOverridesRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-		writeErr(w, http.StatusBadRequest, "bad request: invalid JSON body")
+	if err := decodeStrict(r.Body, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, "bad request: invalid JSON body"))
 		return
 	}
 	ctx, cancel := projectCtx(r)

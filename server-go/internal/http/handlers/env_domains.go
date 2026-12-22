@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"fmt"
 	"net/http"
 
@@ -20,7 +19,10 @@ type setEnvDomainsRequest struct {
 }
 
 type addEnvDomainRequest struct {
-	Host      string `json:"host"`
+	Host string `json:"host"`
+	// TLS is what the CLI sends for a service host. Environment hosts always
+	// get HTTPS, so false is refused.
+	TLS       *bool  `json:"tls"`
 	TLSSecret string `json:"tlsSecret"`
 	apiv1.DomainRules
 	Replace bool `json:"replace"`
@@ -33,7 +35,7 @@ type addEnvDomainRequest struct {
 // CLI uses POST/DELETE variants below.
 func (h *ProjectsHandler) SetEnvDomains(w http.ResponseWriter, r *http.Request) {
 	var body setEnvDomainsRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -63,7 +65,7 @@ func (h *ProjectsHandler) SetEnvDomains(w http.ResponseWriter, r *http.Request) 
 // are set when any is given; "replace": true also clears them.
 func (h *ProjectsHandler) AddEnvDomain(w http.ResponseWriter, r *http.Request) {
 	var body addEnvDomainRequest
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -71,6 +73,10 @@ func (h *ProjectsHandler) AddEnvDomain(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	project := chi.URLParam(r, "project")
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
+		return
+	}
+	if body.TLS != nil && !*body.TLS {
+		writeErr(w, http.StatusBadRequest, "tls: an environment's hosts are always served over HTTPS")
 		return
 	}
 	put := projects.EnvDomain{Host: body.Host, TLSSecret: body.TLSSecret}
@@ -108,7 +114,7 @@ func (h *ProjectsHandler) RemoveEnvDomain(w http.ResponseWriter, r *http.Request
 // wins over the service-level value for the same key (see SetEnvScopedVar).
 func (h *ProjectsHandler) SetEnvScopedVar(w http.ResponseWriter, r *http.Request) {
 	var wire apiv1.SetEnvVarRequest
-	if err := json.NewDecoder(r.Body).Decode(&wire); err != nil {
+	if err := decodeStrict(r.Body, &wire); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -25,8 +24,8 @@ func imageDeployCtx(r *http.Request) (context.Context, context.CancelFunc) {
 // Body: {tag, repository?, skipImageCheck?}
 func (h *ProjectsHandler) DeployEnvImage(w http.ResponseWriter, r *http.Request) {
 	var req projects.DeployImageRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "bad request: invalid JSON body")
+	if err := decodeStrict(r.Body, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, "bad request: invalid JSON body"))
 		return
 	}
 	ctx, cancel := imageDeployCtx(r)
@@ -72,8 +71,8 @@ func (h *ProjectsHandler) FollowServiceImage(w http.ResponseWriter, r *http.Requ
 // Body: {from, to?, force?}
 func (h *ProjectsHandler) PromoteImage(w http.ResponseWriter, r *http.Request) {
 	var req projects.PromoteRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeErr(w, http.StatusBadRequest, "bad request: invalid JSON body")
+	if err := decodeStrict(r.Body, &req); err != nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, "bad request: invalid JSON body"))
 		return
 	}
 	if req.To == "" {

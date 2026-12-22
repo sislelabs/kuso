@@ -280,8 +280,8 @@ func (h *BackupsHandler) AdoptBackups(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req AdoptBackupsRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Project == "" || (req.Addon == "") == (req.Environment == "") {
-		writeErr(w, http.StatusBadRequest, "project and one of addon or environment required")
+	if err := decodeStrict(r.Body, &req); err != nil || req.Project == "" || (req.Addon == "") == (req.Environment == "") {
+		writeErr(w, http.StatusBadRequest, badBody(err, "project and one of addon or environment required"))
 		return
 	}
 	if name := req.Project + "/" + req.Addon + req.Environment; req.Confirm != name {

@@ -83,7 +83,7 @@ func (h *UserPrefsHandler) Set(w http.ResponseWriter, r *http.Request) {
 	}
 	var req setPrefRequest
 	if err := decodeJSON(w, r, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid body")
+		writeErr(w, http.StatusBadRequest, badBody(err, "invalid body"))
 		return
 	}
 	// Trim the folder label; an all-whitespace label collapses to "no
@@ -135,7 +135,7 @@ func (h *UserPrefsHandler) RenameFolder(w http.ResponseWriter, r *http.Request) 
 	}
 	var req renameFolderRequest
 	if err := decodeJSON(w, r, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid body")
+		writeErr(w, http.StatusBadRequest, badBody(err, "invalid body"))
 		return
 	}
 	req.From = strings.TrimSpace(req.From)
