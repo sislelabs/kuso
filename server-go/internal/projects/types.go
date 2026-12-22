@@ -1,100 +1,29 @@
 package projects
 
-import "kuso/server/internal/kube"
+import (
+	apiv1 "github.com/sislelabs/kuso/api/apiv1"
+	"kuso/server/internal/kube"
+)
 
-// CreateProjectRequest is the body of POST /api/projects, matching the
-// TS CreateProjectDTO shape.
-type CreateProjectRequest struct {
-	Name        string `json:"name"`
-	Description string `json:"description,omitempty"`
-	BaseDomain  string `json:"baseDomain,omitempty"`
-	// Namespace is the optional execution namespace for this project's
-	// child resources. The KusoProject CR itself always lives in the
-	// server's home namespace; this field controls only the routing of
-	// services/envs/addons/builds + their Secrets. Empty = home.
-	// When set and the namespace doesn't yet exist, the server makes a
-	// best-effort attempt to create it.
-	Namespace   string                     `json:"namespace,omitempty"`
-	DefaultRepo *CreateProjectRepoSpec     `json:"defaultRepo,omitempty"`
-	GitHub      *CreateProjectGithubSpec   `json:"github,omitempty"`
-	Previews    *CreateProjectPreviewsSpec `json:"previews,omitempty"`
-}
-
-type CreateProjectRepoSpec struct {
-	URL           string `json:"url,omitempty"`
-	DefaultBranch string `json:"defaultBranch,omitempty"`
-	// Path is the repo-relative directory the project's services
-	// default to (monorepo subdir). Mirrors kube.KusoRepoRef.Path.
-	Path string `json:"path,omitempty"`
-}
-
-type CreateProjectGithubSpec struct {
-	InstallationID int64 `json:"installationId,omitempty"`
-}
-
-type CreateProjectPreviewsSpec struct {
-	Enabled    bool   `json:"enabled,omitempty"`
-	TTLDays    int    `json:"ttlDays,omitempty"`
-	BaseDomain string `json:"baseDomain,omitempty"`
-	// BranchEnvs: see kube.KusoPreviewsSpec.BranchEnvs.
-	BranchEnvs *BranchEnvsRequest `json:"branchEnvs,omitempty"`
-	// ReclaimAfterDays: see kube.KusoPreviewsSpec.ReclaimAfterDays.
-	ReclaimAfterDays *int `json:"reclaimAfterDays,omitempty"`
-}
-
-// UpdateProjectRequest is the body of PATCH /api/projects/:name.
-// Pointer fields distinguish "unset" from "set to zero" — sending
-// {"previews":{"enabled":false}} explicitly disables previews; omitting
-// the previews key leaves them alone. Same applies to ttlDays and
-// installationId.
-type UpdateProjectRequest struct {
-	Description *string                    `json:"description,omitempty"`
-	BaseDomain  *string                    `json:"baseDomain,omitempty"`
-	DefaultRepo *CreateProjectRepoSpec     `json:"defaultRepo,omitempty"`
-	GitHub      *CreateProjectGithubSpec   `json:"github,omitempty"`
-	Previews    *UpdateProjectPreviewsSpec `json:"previews,omitempty"`
-	// DependencyUpdates sets the project default for dependency bump PRs.
-	DependencyUpdates *DependencyUpdatesPatch `json:"dependencyUpdates,omitempty"`
-	// AlwaysOn overrides per-service sleep config — when true, every
-	// service in the project runs without scale-to-zero regardless of
-	// its own spec.sleep block. Useful for projects where any cold-
-	// start cost is unacceptable. Pointer-typed so a request that
-	// omits the key leaves the value alone.
-	AlwaysOn *bool `json:"alwaysOn,omitempty"`
-	// IncidentMonitoring opts the project into the incident-response
-	// agent. Pointer-typed so an omitted key leaves the value alone.
-	IncidentMonitoring *bool `json:"incidentMonitoring,omitempty"`
-	// Uptime sets the project's uptime-check opt-out.
-	Uptime *UpdateUptimeSpec `json:"uptime,omitempty"`
-	// RequestLimits sets the project default for its services' ingress
-	// limits. Omitted = leave alone.
-	RequestLimits *PatchRequestLimits `json:"requestLimits,omitempty"`
-	// ClearDefaultRepo removes spec.defaultRepo. Wins over DefaultRepo.
-	ClearDefaultRepo bool `json:"clearDefaultRepo,omitempty"`
-	// ConfigAsCode toggles kuso.yaml-on-push and whether a push may prune.
-	ConfigAsCode *UpdateConfigAsCodeSpec `json:"configAsCode,omitempty"`
-}
-
-type UpdateConfigAsCodeSpec struct {
-	Enabled    *bool `json:"enabled,omitempty"`
-	AllowPrune *bool `json:"allowPrune,omitempty"`
-}
-
-type UpdateProjectPreviewsSpec struct {
-	Enabled    *bool   `json:"enabled,omitempty"`
-	TTLDays    *int    `json:"ttlDays,omitempty"`
-	BaseDomain *string `json:"baseDomain,omitempty"`
-	// BasicAuthSecret: see kube.KusoPreviewsSpec.BasicAuthSecret; "" clears.
-	BasicAuthSecret *string `json:"basicAuthSecret,omitempty"`
-	SkipDrafts      *bool   `json:"skipDrafts,omitempty"`
-	// RequireLabel: see kube.KusoPreviewsSpec.RequireLabel; "" clears.
-	RequireLabel *string `json:"requireLabel,omitempty"`
-	// BranchEnvs replaces kube.KusoPreviewsSpec.BranchEnvs; a "" pattern
-	// turns branch envs off.
-	BranchEnvs *BranchEnvsRequest `json:"branchEnvs,omitempty"`
-	// ReclaimAfterDays: see kube.KusoPreviewsSpec.ReclaimAfterDays.
-	ReclaimAfterDays *int `json:"reclaimAfterDays,omitempty"`
-}
+// Request shapes the CLI and the server share live in api/apiv1.
+type (
+	CreateProjectRequest      = apiv1.CreateProjectRequest
+	CreateProjectRepoSpec     = apiv1.RepoRef
+	CreateProjectGithubSpec   = apiv1.GitHubInstallationRef
+	CreateProjectPreviewsSpec = apiv1.PreviewsSettings
+	UpdateProjectRequest      = apiv1.UpdateProjectRequest
+	UpdateConfigAsCodeSpec    = apiv1.ConfigAsCodePatch
+	UpdateProjectPreviewsSpec = apiv1.PreviewsPatch
+	EnvValue                  = apiv1.EnvValue
+	ServiceStaticSpec         = apiv1.ServiceStatic
+	ServiceBuildpacksSpec     = apiv1.ServiceBuildpacks
+	PatchRequestLimits        = apiv1.RequestLimitsPatch
+	ServiceScale              = apiv1.ServiceScale
+	ServiceSleep              = apiv1.ServiceSleep
+	UpdateUptimeSpec          = apiv1.UptimePatch
+	CreateServiceRepo         = apiv1.ServiceRepoSpec
+	BranchEnvsRequest         = apiv1.BranchEnvsSettings
+)
 
 // CreateServiceRequest is the body of POST /api/projects/:project/services.
 type CreateServiceRequest struct {
@@ -195,12 +124,6 @@ type CreateServiceRequest struct {
 	Healthcheck *kube.KusoHealthcheck `json:"healthcheck,omitempty"`
 }
 
-// EnvValue is a {name, value} pair whose storage the server picks.
-type EnvValue struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
-}
-
 // ServiceImageSpec is the deploy-from-registry shape for runtime=image.
 // Repository is the full reference up to (but not including) the tag,
 // e.g. "ghcr.io/foo/bar". Tag defaults to "latest" when empty.
@@ -211,34 +134,6 @@ type ServiceImageSpec struct {
 	// host ("ghcr.io") or Secret name. nil keeps the current one on a
 	// patch; "" clears it.
 	PullSecret *string `json:"pullSecret,omitempty"`
-}
-
-// ServiceStaticSpec configures the static runtime: optional buildCmd
-// runs in builderImage; outputDir is COPYed into runtimeImage. All
-// fields fall back to the chart defaults when empty.
-type ServiceStaticSpec struct {
-	BuilderImage string `json:"builderImage,omitempty"`
-	RuntimeImage string `json:"runtimeImage,omitempty"`
-	BuildCmd     string `json:"buildCmd,omitempty"`
-	OutputDir    string `json:"outputDir,omitempty"`
-}
-
-// ServiceBuildpacksSpec configures the buildpacks runtime. Both fields
-// default to Paketo's jammy-base + lifecycle 0.20.x when empty.
-type ServiceBuildpacksSpec struct {
-	BuilderImage   string `json:"builderImage,omitempty"`
-	LifecycleImage string `json:"lifecycleImage,omitempty"`
-}
-
-type CreateServiceRepo struct {
-	URL      string `json:"url,omitempty"`
-	Path     string `json:"path,omitempty"`
-	Provider string `json:"provider,omitempty"`
-	// DefaultBranch pins the service's branch; empty tracks the project's.
-	DefaultBranch string `json:"defaultBranch,omitempty"`
-	// Token: a GitLab clone credential, stored in a per-service Secret on
-	// create (never persisted on the CR or returned).
-	Token string `json:"token,omitempty"`
 }
 
 type ServiceDomain struct {
@@ -288,35 +183,6 @@ type EnvVar struct {
 	Plain *bool `json:"plain,omitempty"`
 }
 
-// PatchRequestLimits edits a requestLimits block on a service or a
-// project. nil leaves a field alone; 0 clears it (inherit the next
-// level); -1 on maxConcurrent or ratePerSecond means "no limit".
-type PatchRequestLimits struct {
-	MaxConcurrent *int `json:"maxConcurrent,omitempty"`
-	RatePerSecond *int `json:"ratePerSecond,omitempty"`
-	Burst         *int `json:"burst,omitempty"`
-}
-
-type ServiceScale struct {
-	Min       int `json:"min,omitempty"`
-	Max       int `json:"max,omitempty"`
-	TargetCPU int `json:"targetCPU,omitempty"`
-	// HPA speed overrides; unset keeps the chart defaults.
-	ScaleUpStabilizationSeconds   *int `json:"scaleUpStabilizationSeconds,omitempty"`
-	ScaleUpPods                   int  `json:"scaleUpPods,omitempty"`
-	ScaleUpPercent                int  `json:"scaleUpPercent,omitempty"`
-	ScaleDownStabilizationSeconds *int `json:"scaleDownStabilizationSeconds,omitempty"`
-}
-
-type ServiceSleep struct {
-	Enabled      bool `json:"enabled,omitempty"`
-	AfterMinutes int  `json:"afterMinutes,omitempty"`
-	// NonProduction: "" / "on" = non-production envs sleep when idle
-	// (the default); "off" = they never sleep.
-	NonProduction string `json:"nonProduction,omitempty"`
-	ServeStale    bool   `json:"serveStale,omitempty"`
-}
-
 // SetEnvRequest is the body of POST /api/projects/:p/services/:s/env.
 //
 // AllowPending lets the caller persist `${{ addon.KEY }}` references
@@ -329,11 +195,4 @@ type ServiceSleep struct {
 type SetEnvRequest struct {
 	EnvVars      []EnvVar `json:"envVars"`
 	AllowPending bool     `json:"allowPending,omitempty"`
-}
-
-// UpdateUptimeSpec patches uptime-check settings on a project or a
-// service. Omitted fields are left alone. Path applies to services only.
-type UpdateUptimeSpec struct {
-	Disabled *bool   `json:"disabled,omitempty"`
-	Path     *string `json:"path,omitempty"`
 }

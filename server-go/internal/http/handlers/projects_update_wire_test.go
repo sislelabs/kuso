@@ -12,7 +12,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	apiv1 "github.com/sislelabs/kuso/api/apiv1"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
@@ -62,38 +61,15 @@ func fillWire(v reflect.Value) {
 		p := reflect.New(v.Type().Elem())
 		fillWire(p.Elem())
 		v.Set(p)
+	case reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		fillWire(v.Index(0))
+	case reflect.Map:
+		v.Set(reflect.MakeMap(v.Type()))
+		v.SetMapIndex(reflect.ValueOf("k"), reflect.ValueOf("x"))
 	case reflect.Struct:
 		for i := 0; i < v.NumField(); i++ {
 			fillWire(v.Field(i))
 		}
 	}
-}
-
-// Every field of the domain update request must be reachable from the wire
-// type: a hand-maintained conversion that silently drops a field is how
-// uptime went missing.
-func TestApiv1UpdateToDomain_CoversEveryDomainField(t *testing.T) {
-	var in apiv1.UpdateProjectRequest
-	fillWire(reflect.ValueOf(&in).Elem())
-	out := reflect.ValueOf(apiv1UpdateToDomain(in))
-	var walk func(path string, v reflect.Value)
-	walk = func(path string, v reflect.Value) {
-		switch v.Kind() {
-		case reflect.Pointer:
-			if v.IsNil() {
-				t.Errorf("%s is not mapped from apiv1.UpdateProjectRequest", path)
-				return
-			}
-			walk(path, v.Elem())
-		case reflect.Struct:
-			for i := 0; i < v.NumField(); i++ {
-				walk(path+"."+v.Type().Field(i).Name, v.Field(i))
-			}
-		default:
-			if v.IsZero() {
-				t.Errorf("%s is not mapped from apiv1.UpdateProjectRequest", path)
-			}
-		}
-	}
-	walk("UpdateProjectRequest", out)
 }

@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"reflect"
 	"slices"
 	"sort"
 	"strings"
@@ -41,122 +42,32 @@ import (
 	"kuso/server/internal/updater"
 )
 
-// apiv1CreateToDomain narrows the shared wire DTO down to the
-// internal projects.CreateProjectRequest shape. Keeping the wire
-// type in apiv1 lets the CLI + future clients share JSON tags
-// (the source of truth for the API contract) without forcing every
-// internal service to import the apiv1 module.
-//
-// When a field exists on both sides we copy it. When only one side
-// has it (today: nothing — they're in sync), this function is where
-// the divergence gets reconciled. If apiv1 ever adds a field the
-// domain doesn't carry, this is the discard point.
-func apiv1CreateToDomain(in apiv1.CreateProjectRequest) projects.CreateProjectRequest {
-	out := projects.CreateProjectRequest{
-		Name:        in.Name,
-		Description: in.Description,
-		BaseDomain:  in.BaseDomain,
-		Namespace:   in.Namespace,
-	}
-	if in.DefaultRepo != nil {
-		out.DefaultRepo = &projects.CreateProjectRepoSpec{
-			URL:           in.DefaultRepo.URL,
-			DefaultBranch: in.DefaultRepo.DefaultBranch,
-			Path:          in.DefaultRepo.Path,
-		}
-	}
-	if in.GitHub != nil {
-		out.GitHub = &projects.CreateProjectGithubSpec{InstallationID: in.GitHub.InstallationID}
-	}
-	if in.Previews != nil {
-		out.Previews = &projects.CreateProjectPreviewsSpec{
-			Enabled:          in.Previews.Enabled,
-			TTLDays:          in.Previews.TTLDays,
-			BaseDomain:       in.Previews.BaseDomain,
-			BranchEnvs:       apiv1BranchEnvs(in.Previews.BranchEnvs),
-			ReclaimAfterDays: in.Previews.ReclaimAfterDays,
-		}
-	}
-	return out
-}
-
-func apiv1BranchEnvs(in *apiv1.BranchEnvsSettings) *projects.BranchEnvsRequest {
-	if in == nil {
-		return nil
-	}
-	return &projects.BranchEnvsRequest{Pattern: in.Pattern, TTL: in.TTL, Max: in.Max}
-}
-
-// apiv1CreateServiceToDomain converts the wire shape for POST
-// /api/projects/{p}/services to the internal request. apiv1 owns
-// the JSON contract; the domain struct is purely internal now.
+// apiv1CreateServiceToDomain converts the body of POST
+// /api/projects/{p}/services to the internal request, which holds more than
+// a client may send. Fields of the same name and type need no code here.
 func apiv1CreateServiceToDomain(in apiv1.CreateServiceRequest) projects.CreateServiceRequest {
-	out := projects.CreateServiceRequest{
-		Name:        in.Name,
-		DisplayName: in.DisplayName,
-		Runtime:     in.Runtime,
-		Dockerfile:  in.Dockerfile,
-		Command:     in.Command,
-		Port:        in.Port,
-		// FromService is required for runtime=worker (sibling service
-		// whose image the worker reuses). Pre-fix this field was
-		// silently dropped during apiv1 → domain conversion, so every
-		// `kuso project service add ... --runtime worker --from-service
-		// X` request hit the server's "fromService required" check
-		// because the field never crossed the wire. Worker creation
-		// has been broken via the API since the apiv1 split.
-		FromService: in.FromService,
-	}
-	if in.Repo != nil {
-		out.Repo = &projects.CreateServiceRepo{URL: in.Repo.URL, Path: in.Repo.Path, Provider: in.Repo.Provider, DefaultBranch: in.Repo.DefaultBranch, Token: in.Repo.Token}
-	}
-	if len(in.Domains) > 0 {
-		out.Domains = make([]projects.ServiceDomain, len(in.Domains))
-		for i, d := range in.Domains {
-			out.Domains[i] = projects.ServiceDomain{Host: d.Host, TLS: d.TLS, TLSSecret: d.TLSSecret, KusoDomainRules: kube.KusoDomainRules(d.DomainRules)}
+	var out projects.CreateServiceRequest
+	from, to := reflect.ValueOf(in), reflect.ValueOf(&out).Elem()
+	for i := range from.NumField() {
+		if f := to.FieldByName(from.Type().Field(i).Name); f.IsValid() && f.Type() == from.Field(i).Type() {
+			f.Set(from.Field(i))
 		}
 	}
-	if len(in.EnvVars) > 0 {
-		out.EnvVars = apiv1EnvVarsToDomain(in.EnvVars)
+	if in.GitHub != nil && in.GitHub.InstallationID <= 0 {
+		out.GitHub = nil
 	}
-	if in.Scale != nil {
-		out.Scale = &projects.ServiceScale{
-			Min: in.Scale.Min, Max: in.Scale.Max, TargetCPU: in.Scale.TargetCPU,
-			ScaleUpStabilizationSeconds: in.Scale.ScaleUpStabilizationSeconds, ScaleUpPods: in.Scale.ScaleUpPods,
-			ScaleUpPercent: in.Scale.ScaleUpPercent, ScaleDownStabilizationSeconds: in.Scale.ScaleDownStabilizationSeconds,
-		}
+	for _, d := range in.Domains {
+		out.Domains = append(out.Domains, projects.ServiceDomain{Host: d.Host, TLS: d.TLS, TLSSecret: d.TLSSecret, KusoDomainRules: kube.KusoDomainRules(d.DomainRules)})
 	}
-	if in.Sleep != nil {
-		out.Sleep = &projects.ServiceSleep{Enabled: in.Sleep.Enabled, AfterMinutes: in.Sleep.AfterMinutes, NonProduction: in.Sleep.NonProduction, ServeStale: in.Sleep.ServeStale}
-	}
-	if in.Static != nil {
-		out.Static = &projects.ServiceStaticSpec{
-			BuilderImage: in.Static.BuilderImage,
-			RuntimeImage: in.Static.RuntimeImage,
-			BuildCmd:     in.Static.BuildCmd,
-			OutputDir:    in.Static.OutputDir,
-		}
-	}
-	if in.Buildpacks != nil {
-		out.Buildpacks = &projects.ServiceBuildpacksSpec{
-			BuilderImage:   in.Buildpacks.BuilderImage,
-			LifecycleImage: in.Buildpacks.LifecycleImage,
-		}
-	}
-	if in.GitHub != nil && in.GitHub.InstallationID > 0 {
-		out.GitHub = &projects.CreateProjectGithubSpec{InstallationID: in.GitHub.InstallationID}
+	for _, v := range in.EnvVars {
+		out.EnvVars = append(out.EnvVars, projects.EnvVar{Name: v.Name, Value: v.Value, ValueFrom: v.ValueFrom})
 	}
 	if in.Image != nil {
 		out.Image = &projects.ServiceImageSpec{Repository: in.Image.Repository, Tag: in.Image.Tag}
 		if in.Image.PullSecret != "" {
-			ps := in.Image.PullSecret
-			out.Image.PullSecret = &ps
+			out.Image.PullSecret = &in.Image.PullSecret
 		}
 	}
-	// Release hook, build args, public env, and security context were
-	// silently DROPPED by this conversion before — the wire DTO didn't
-	// carry them, so callers sending them got 201 with the config
-	// missing. Map them through 1:1 with the internal create shape.
 	if in.Release != nil {
 		out.Release = &projects.PatchReleaseRequest{
 			Command:        in.Release.Command,
@@ -164,82 +75,11 @@ func apiv1CreateServiceToDomain(in apiv1.CreateServiceRequest) projects.CreateSe
 			Rehearse:       &in.Release.Rehearse,
 		}
 	}
-	out.SnapshotBeforeDeploy = in.SnapshotBeforeDeploy
-	out.BuildArgs = in.BuildArgs
-	out.PublicEnv = in.PublicEnv
-	if in.SecurityContext != nil {
-		sc := &kube.KusoSecurityContext{
-			AllowPrivilegeEscalation: in.SecurityContext.AllowPrivilegeEscalation,
-		}
-		if in.SecurityContext.Capabilities != nil {
-			sc.Capabilities = &kube.KusoCapabilities{Add: in.SecurityContext.Capabilities.Add}
-		}
-		out.SecurityContext = sc
-	}
-	out.Resources = in.Resources
-	for _, v := range in.EnvValues {
-		out.EnvValues = append(out.EnvValues, projects.EnvValue{Name: v.Name, Value: v.Value})
-	}
-	out.SubscribedAddons = in.SubscribedAddons
-	return out
-}
-
-// apiv1EnvVarsToDomain converts the wire env-var slice to the
-// domain shape. Same fields, separate type — kept distinct so
-// rotating one doesn't accidentally rotate the other.
-func apiv1EnvVarsToDomain(in []apiv1.EnvVar) []projects.EnvVar {
-	out := make([]projects.EnvVar, len(in))
-	for i, v := range in {
-		out[i] = projects.EnvVar{Name: v.Name, Value: v.Value, ValueFrom: v.ValueFrom}
-	}
-	return out
-}
-
-// apiv1UpdateToDomain converts the wire PATCH shape to the internal
-// one. Pointer semantics are preserved end-to-end: nil = leave alone,
-// non-nil = apply (even when the dereferenced value is zero).
-func apiv1UpdateToDomain(in apiv1.UpdateProjectRequest) projects.UpdateProjectRequest {
-	out := projects.UpdateProjectRequest{
-		Description:        in.Description,
-		BaseDomain:         in.BaseDomain,
-		AlwaysOn:           in.AlwaysOn,
-		IncidentMonitoring: in.IncidentMonitoring,
-		ClearDefaultRepo:   in.ClearDefaultRepo,
-		DependencyUpdates:  in.DependencyUpdates,
-	}
-	if in.DefaultRepo != nil {
-		out.DefaultRepo = &projects.CreateProjectRepoSpec{
-			URL:           in.DefaultRepo.URL,
-			DefaultBranch: in.DefaultRepo.DefaultBranch,
-			Path:          in.DefaultRepo.Path,
-		}
-	}
-	if in.GitHub != nil {
-		out.GitHub = &projects.CreateProjectGithubSpec{InstallationID: in.GitHub.InstallationID}
-	}
-	if in.Previews != nil {
-		out.Previews = &projects.UpdateProjectPreviewsSpec{
-			Enabled:          in.Previews.Enabled,
-			TTLDays:          in.Previews.TTLDays,
-			BaseDomain:       in.Previews.BaseDomain,
-			BasicAuthSecret:  in.Previews.BasicAuthSecret,
-			SkipDrafts:       in.Previews.SkipDrafts,
-			RequireLabel:     in.Previews.RequireLabel,
-			BranchEnvs:       apiv1BranchEnvs(in.Previews.BranchEnvs),
-			ReclaimAfterDays: in.Previews.ReclaimAfterDays,
-		}
-	}
-	if in.Uptime != nil {
-		out.Uptime = &projects.UpdateUptimeSpec{Disabled: in.Uptime.Disabled, Path: in.Uptime.Path}
-	}
-	if in.ConfigAsCode != nil {
-		out.ConfigAsCode = &projects.UpdateConfigAsCodeSpec{Enabled: in.ConfigAsCode.Enabled, AllowPrune: in.ConfigAsCode.AllowPrune}
-	}
-	if in.RequestLimits != nil {
-		out.RequestLimits = &projects.PatchRequestLimits{
-			MaxConcurrent: in.RequestLimits.MaxConcurrent,
-			RatePerSecond: in.RequestLimits.RatePerSecond,
-			Burst:         in.RequestLimits.Burst,
+	if sc := in.SecurityContext; sc != nil {
+		out.SecurityContext = &kube.KusoSecurityContext{
+			Capabilities:             (*kube.KusoCapabilities)(sc.Capabilities),
+			AllowPrivilegeEscalation: sc.AllowPrivilegeEscalation,
+			HostUsers:                sc.HostUsers,
 		}
 	}
 	return out
@@ -743,14 +583,13 @@ func (h *ProjectsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "forbidden")
 		return
 	}
-	var wire apiv1.CreateProjectRequest
-	if err := decodeStrict(r.Body, &wire); err != nil {
+	var req apiv1.CreateProjectRequest
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
 	ctx, cancel := projectCtx(r)
 	defer cancel()
-	req := apiv1CreateToDomain(wire)
 	// Re-creating a deleted project's name re-attaches whatever its
 	// non-purge delete kept (addon volumes + credentials), and the
 	// creator becomes project admin of it. Only an instance admin may
@@ -1200,8 +1039,8 @@ func (h *ProjectsHandler) summaryMetrics(ctx context.Context, project, ns string
 // see projects.UpdateProjectRequest. Pointer fields distinguish unset
 // from set-to-zero so callers can explicitly toggle previews.enabled.
 func (h *ProjectsHandler) Update(w http.ResponseWriter, r *http.Request) {
-	var wire apiv1.UpdateProjectRequest
-	if err := decodeStrict(r.Body, &wire); err != nil {
+	var upd apiv1.UpdateProjectRequest
+	if err := decodeStrict(r.Body, &upd); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -1210,7 +1049,6 @@ func (h *ProjectsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
 		return
 	}
-	upd := apiv1UpdateToDomain(wire)
 	// configAsCode decides whether anyone with push access can rewrite
 	// (or, with allowPrune, delete) project resources.
 	if upd.ConfigAsCode != nil && !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleAdmin) {
