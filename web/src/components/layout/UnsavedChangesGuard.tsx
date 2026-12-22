@@ -6,8 +6,8 @@ import { UnsavedChangesDialog } from "@/components/service/overlay/leaveGuard";
 import { useSession } from "@/features/auth/hooks";
 import { discardGuarded, guardedLabels, hasGuardedEdits, leavesPage, setDraftOwner, setLeavePrompt, setPopStateHandler } from "@/lib/unsaved-guard";
 
-// The Navigation API, where the browser has it: the only way to tell how far
-// a Back or Forward went.
+// The Navigation API, where the browser has it, says how far a Back or Forward
+// went. history-index stands in elsewhere.
 interface NavigationLike extends EventTarget {
   currentEntry: { index: number } | null;
 }
@@ -61,7 +61,7 @@ export function UnsavedChangesGuard() {
     };
     // The next popstate is this guard's own: undoing the move, or making it.
     let own: "undo" | "leave" | null = null;
-    const onPopState = (e: PopStateEvent) => {
+    const onPopState = (e: PopStateEvent, moved: number | undefined) => {
       const mine = own;
       own = null;
       if (mine === "leave") return;
@@ -71,7 +71,7 @@ export function UnsavedChangesGuard() {
       }
       if (!hasGuardedEdits() || !leavesPage(new URL(pathRef.current, window.location.origin).href, window.location.href)) return;
       e.stopImmediatePropagation();
-      const delta = index !== undefined && from !== undefined && index !== from ? index - from : -1;
+      const delta = (index !== undefined && from !== undefined ? index - from : moved) || -1;
       own = "undo";
       window.history.go(-delta);
       askFirst(() => {
