@@ -1209,23 +1209,12 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	// preview (ISO-2); keys it needs arrive through the base env's own
 	// Secret or the service's previewEnvVars.
 	port := int32(8080)
-	var svcRuntime string
-	var svcCommand []string
 	var parentSvc *kube.KusoService
 	var svcPreviewEnvVars []kube.KusoEnvVar
 	var svcSharedEnvKeys []string
 	var svcSubscribedAddons []string
 	var svcRelease *kube.KusoReleaseSpec
-	// Remaining service-derived fields the preview env must inherit. See
-	// the literal below for why each matters.
-	var svcInternal, svcPrivateEgress, svcPlatformAPIEgress, svcSnapshotBeforeDeploy bool
-	var svcResources map[string]any
 	var svcVolumes []kube.KusoVolume
-	var svcSecurityContext *kube.KusoSecurityContext
-	var svcRequestLimits *kube.KusoRequestLimits
-	var svcHealthcheck *kube.KusoHealthcheck
-	var svcTCPLiveness bool
-	var svcPublicEnv []string
 	// Fail closed: building the preview from zero values would publish an
 	// internal service, skip its release hook and mount every addon, and
 	// the update path below would overwrite a correct preview with that.
@@ -1238,8 +1227,6 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		if svc.Spec.Port > 0 {
 			port = svc.Spec.Port
 		}
-		svcRuntime = svc.Spec.Runtime
-		svcCommand = svc.Spec.Command
 		parentSvc = svc
 		// Carry the service's release hook (e.g. `migrate up`) onto the
 		// preview env so the build poller runs the SAME release Job for
@@ -1255,17 +1242,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		// pod sees.
 		svcSharedEnvKeys = svc.Spec.SharedEnvKeys
 		svcSubscribedAddons = svc.Spec.SubscribedAddons
-		svcInternal = svc.Spec.Internal
-		svcPrivateEgress = svc.Spec.PrivateEgress
-		svcPlatformAPIEgress = svc.Spec.PlatformAPIEgress
-		svcSnapshotBeforeDeploy = svc.Spec.SnapshotBeforeDeploy
-		svcResources = svc.Spec.Resources
 		svcVolumes = kube.VolumesForEnv(svc.Spec.Volumes, false)
-		svcSecurityContext = svc.Spec.SecurityContext
-		svcRequestLimits = svc.Spec.RequestLimits
-		svcHealthcheck = svc.Spec.Healthcheck
-		svcTCPLiveness = svc.Spec.TCPLiveness
-		svcPublicEnv = svc.Spec.PublicEnv
 		if svc.Spec.Previews != nil {
 			svcPreviewEnvVars = svc.Spec.Previews.PreviewEnvVars
 		}
@@ -1467,58 +1444,22 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			// pod does. nil means legacy mount-all (pre-v0.16.10).
 			SharedEnvKeys:    svcSharedEnvKeys,
 			SubscribedAddons: svcSubscribedAddons,
-			// Mirror the parent service's runtime+command so worker
-			// services get their proper command override on previews.
-			Runtime: svcRuntime,
-			Command: svcCommand,
-			// Carry the release hook so the build poller runs migrations
-			// against the per-PR clone before promote. nil for services
-			// without a release hook (most) — a no-op, unchanged behaviour.
-			Release: svcRelease,
-			// Remaining service-derived fields. These were absent from this
-			// literal, and the kusoenvironment chart renders every one of
-			// them off the env CR alone — so a preview silently ran with
-			// different config from the service that spawned it.
-			//
-			// PrivateEgress is the sharp one: absent, the chart's
-			// `if not .Values.privateEgress` branch fires and the preview
-			// gets PUBLIC INTERNET EGRESS that production denies.
-			// SecurityContext absent crash-loops any image that needs an
-			// added capability (exit 127); PublicEnv absent serves literal
-			// __KUSO_RUNTIME_*__ placeholders to the browser; Resources
-			// absent ignores pod-size limits.
-			//
-			// This does not self-heal: propagate.go only mirrors some of
-			// these inside its changed.EnvVars branch, and every PR resync
-			// replaces spec wholesale (see the Update path below), which
-			// re-erases anything propagation restored.
-			//
-			// Deliberately NOT inherited (the rest of the
-			// serviceDerivedEnvSpecFields list): Stopped, because a
-			// hard-stopped service must not force every new PR preview to
-			// boot dead; Sleep and Placement, because previews carry their
-			// own scale-down lifecycle and scheduling. TestPreviewEnv-
-			// LiteralCoversServiceDerivedFields encodes that split.
-			//
 			// DisableServiceLinks and EphemeralStorageLimit are set here as
 			// well as on create because the resync below replaces the spec
 			// wholesale.
 			DisableServiceLinks:   true,
 			EphemeralStorageLimit: kube.DefaultEphemeralStorageLimit,
-			Internal:              svcInternal,
-			PrivateEgress:         svcPrivateEgress,
-			PlatformAPIEgress:     svcPlatformAPIEgress,
-			Resources:             svcResources,
 			Volumes:               svcVolumes,
 			Files:                 files,
-			SecurityContext:       svcSecurityContext,
-			RequestLimits:         kube.ResolveRequestLimits(proj.Spec.RequestLimits, svcRequestLimits),
-			Healthcheck:           svcHealthcheck,
-			TCPLiveness:           svcTCPLiveness,
-			PublicEnv:             svcPublicEnv,
-			SnapshotBeforeDeploy:  svcSnapshotBeforeDeploy,
 		},
 	}
+
+	if svc != nil {
+		env.Spec.InheritService(&proj.Spec, &svc.Spec)
+	}
+	env.Spec.Release = svcRelease // the base env's when the service has none
+	// Not inherited: a stopped service must not boot every new preview dead,
+	// and previews have their own scale-down and scheduling (Sleep, Placement).
 
 	if existing != nil {
 		// Update in place rather than delete + recreate. The previous

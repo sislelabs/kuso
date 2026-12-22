@@ -805,69 +805,42 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 			OwnerReferences: []metav1.OwnerReference{kube.OwnerRefForService(created)},
 		},
 		Spec: kube.KusoEnvironmentSpec{
-			Project:           project,
-			Service:           fqn,
-			Kind:              "production",
-			Branch:            defaultBranch,
-			Port:              port,
-			ReplicaCount:      intPtr(initialReplicas),
-			Autoscaling:       autoscalingFromScale(scale),
-			SpreadPolicy:      s.resolveSpreadPolicy(ctx),
-			Host:              envHost,
-			AdditionalHosts:   envAdditionalHosts,
-			TLSHosts:          envTLSHosts,
-			WildcardDomains:   envWildcardDomains,
-			DomainRoutes:      envDomainRoutes,
-			Internal:          created.Spec.Internal,
-			PrivateEgress:     created.Spec.PrivateEgress,
-			PlatformAPIEgress: created.Spec.PlatformAPIEgress,
-			TLSEnabled:        true,
-			ClusterIssuer:     "letsencrypt-prod",
-			IngressClassName:  "traefik",
-			EnvFromSecrets:    envFromSecrets,
+			Project:          project,
+			Service:          fqn,
+			Kind:             "production",
+			Branch:           defaultBranch,
+			Port:             port,
+			ReplicaCount:     intPtr(initialReplicas),
+			Autoscaling:      autoscalingFromScale(scale),
+			SpreadPolicy:     s.resolveSpreadPolicy(ctx),
+			Host:             envHost,
+			AdditionalHosts:  envAdditionalHosts,
+			TLSHosts:         envTLSHosts,
+			WildcardDomains:  envWildcardDomains,
+			DomainRoutes:     envDomainRoutes,
+			TLSEnabled:       true,
+			ClusterIssuer:    "letsencrypt-prod",
+			IngressClassName: "traefik",
+			EnvFromSecrets:   envFromSecrets,
 			// Per-service env vars are stamped onto the env CR
 			// directly because the kusoenvironment chart reads only
 			// .Values.envVars (no merge from KusoService at reconcile
 			// time, contrary to a stale comment in values.yaml). Any
 			// later SetEnv / PatchService call propagates updates via
 			// propagateChangedToEnvs to keep them in lockstep.
-			EnvVars: prodEnvVars,
-			// PublicEnv drives the build-time sentinel bake + pod-start
-			// substitution for NEXT_PUBLIC_* style vars. Propagated from
-			// the service spec here so a first deploy already substitutes;
-			// propagate.go re-stamps it on later service edits. Dropped
-			// pre-fix — public vars weren't substituted until a later save.
-			PublicEnv:        created.Spec.PublicEnv,
+			EnvVars:          prodEnvVars,
 			SharedEnvKeys:    created.Spec.SharedEnvKeys,
 			SubscribedAddons: created.Spec.SubscribedAddons,
 			// Effective placement: service overrides project. Both
 			// nil = schedule anywhere (chart leaves nodeSelector
 			// blank, no affinity).
 			Placement: ResolvePlacement(proj.Spec.Placement, created.Spec.Placement),
-			// Workers: pass through runtime+command so the env helm
-			// chart suppresses Service+Ingress and uses our argv.
-			Runtime: created.Spec.Runtime,
-			Command: created.Spec.Command,
 			// runtime=image: skip the build pipeline entirely. The
 			// chart sees a populated env.spec.image at first reconcile
 			// and pulls it directly. Build poller filters services by
 			// runtime and ignores "image".
 			Image:        envImage,
 			PendingImage: envPendingImage,
-			// Optional HTTP health check — propagated so the chart can
-			// render HTTP liveness+readiness instead of TCP.
-			Healthcheck:     created.Spec.Healthcheck,
-			TCPLiveness:     created.Spec.TCPLiveness,
-			SecurityContext: created.Spec.SecurityContext,
-			Resources:       created.Spec.Resources,
-			RequestLimits:   kube.ResolveRequestLimits(proj.Spec.RequestLimits, created.Spec.RequestLimits),
-			// Release hook (pre-deploy migration Job). Must be on the env
-			// at create time — the release Job runs off env.Spec.Release,
-			// so a first deploy of a service with a release hook (e.g. a
-			// marketplace app that ships an empty DB) would otherwise skip
-			// the migration and crash on missing tables until a later patch.
-			Release:              created.Spec.Release,
-			SnapshotBeforeDeploy: created.Spec.SnapshotBeforeDeploy,
 			// Stopped / Sleep / Volumes were absent from this literal
 			// while the AddEnvironment and env-group literals both
 			// carried them. Sleep in particular is computed above and
@@ -881,6 +854,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 			Volumes: created.Spec.Volumes,
 		},
 	}
+	env.Spec.InheritService(&proj.Spec, &created.Spec)
 	if env.Spec.Files, err = s.envFiles(ctx, ns, project, req.Name, created.Spec.Files, env); err != nil {
 		return nil, err
 	}
@@ -1559,46 +1533,26 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 			// (staging.example.com mirrored at qa.example.com) can
 			// add it via `kuso domains add` after env creation —
 			// that's an explicit opt-in, not silent inheritance.
-			AdditionalHosts:   nil,
-			TLSHosts:          computeTLSHosts(host, nil),
-			Internal:          svc.Spec.Internal,
-			PrivateEgress:     svc.Spec.PrivateEgress,
-			PlatformAPIEgress: svc.Spec.PlatformAPIEgress,
-			Stopped:           svc.Spec.Stopped,
-			Sleep:             envSleepFrom(svc.Spec.Sleep),
-			TLSEnabled:        true,
-			ClusterIssuer:     "letsencrypt-prod",
-			IngressClassName:  "traefik",
-			EnvFromSecrets:    envFromSecrets,
-			EnvVars:           mergedEnvVars,
-			SharedEnvKeys:     svc.Spec.SharedEnvKeys,
-			SubscribedAddons:  svc.Spec.SubscribedAddons,
-			Placement:         ResolvePlacement(proj.Spec.Placement, svc.Spec.Placement),
-			Volumes:           kube.VolumesForEnv(svc.Spec.Volumes, false),
-			Resources:         svc.Spec.Resources,
-			Runtime:           svc.Spec.Runtime,
-			Command:           svc.Spec.Command,
-			// The following are service-derived spec fields that the
-			// production-env literal (AddService) and propagate.go both
-			// stamp. They were dropped from this custom-env literal, so a
-			// staging/qa env was born WITHOUT them and only picked them up
-			// on the next PatchService propagation (or never, for fields
-			// propagation doesn't touch on a no-op edit). Keep this block
-			// in lockstep with the production-env literal in AddService —
-			// TestEnvLiteralsShareServiceDerivedFields trips if they drift.
-			SecurityContext:      svc.Spec.SecurityContext,
-			RequestLimits:        kube.ResolveRequestLimits(proj.Spec.RequestLimits, svc.Spec.RequestLimits),
-			Healthcheck:          svc.Spec.Healthcheck,
-			TCPLiveness:          svc.Spec.TCPLiveness,
-			PublicEnv:            svc.Spec.PublicEnv,
-			Release:              svc.Spec.Release,
-			SnapshotBeforeDeploy: svc.Spec.SnapshotBeforeDeploy,
+			AdditionalHosts:  nil,
+			TLSHosts:         computeTLSHosts(host, nil),
+			Stopped:          svc.Spec.Stopped,
+			Sleep:            envSleepFrom(svc.Spec.Sleep),
+			TLSEnabled:       true,
+			ClusterIssuer:    "letsencrypt-prod",
+			IngressClassName: "traefik",
+			EnvFromSecrets:   envFromSecrets,
+			EnvVars:          mergedEnvVars,
+			SharedEnvKeys:    svc.Spec.SharedEnvKeys,
+			SubscribedAddons: svc.Spec.SubscribedAddons,
+			Placement:        ResolvePlacement(proj.Spec.Placement, svc.Spec.Placement),
+			Volumes:          kube.VolumesForEnv(svc.Spec.Volumes, false),
 			// runtime=image carries a real image; withheld behind
 			// PendingImage when a release hook must run first (see above).
 			Image:        envImage,
 			PendingImage: envPendingImage,
 		},
 	}
+	env.Spec.InheritService(&proj.Spec, &svc.Spec)
 	if len(excludedConns) > 0 {
 		env.Annotations = map[string]string{addons.AnnotationExcludedAddonConns: strings.Join(excludedConns, ",")}
 	}

@@ -13,14 +13,6 @@ import (
 	"kuso/server/internal/kube"
 )
 
-// BranchEnvsRequest is previews.branchEnvs as a request sets it; see
-// kube.KusoBranchEnvsSpec.
-type BranchEnvsRequest struct {
-	Pattern string `json:"pattern"`
-	TTL     string `json:"ttl,omitempty"`
-	Max     int    `json:"max,omitempty"`
-}
-
 // validateBranchEnvs checks previews.branchEnvs. A blank pattern turns the
 // feature off (nil).
 func validateBranchEnvs(in *BranchEnvsRequest) (*kube.KusoBranchEnvsSpec, error) {

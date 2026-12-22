@@ -8,22 +8,6 @@ import (
 	"github.com/go-resty/resty/v2"
 )
 
-// VerifyPatch is the `verify` block of a service PATCH: the deploy check.
-// Nil fields are left alone; Checks replaces the whole list.
-type VerifyPatch struct {
-	Window *string        `json:"window,omitempty"`
-	Guard  *bool          `json:"guard,omitempty"`
-	Checks *[]VerifyCheck `json:"checks,omitempty"`
-}
-
-// VerifyCheck is one HTTP check the new version must pass.
-type VerifyCheck struct {
-	Path           string `json:"path"`
-	Status         int    `json:"status,omitempty"`
-	Contains       string `json:"contains,omitempty"`
-	TimeoutSeconds int    `json:"timeoutSeconds,omitempty"`
-}
-
 // ServiceVerify is spec.verify as GET .../services/{s} returns it.
 type ServiceVerify struct {
 	Window string        `json:"window,omitempty"`
