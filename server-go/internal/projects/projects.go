@@ -250,6 +250,25 @@ func (s *Service) lockService(project, service string) *sync.Mutex {
 	return e.mu
 }
 
+type heldServiceLockKey struct{}
+
+// holdService takes the service lock for several operations in a row. The
+// mutators called with the returned context (lockServiceHeld) run under it
+// instead of taking it again.
+func (s *Service) holdService(ctx context.Context, project, service string) (context.Context, func()) {
+	mu := s.lockService(project, service)
+	return context.WithValue(ctx, heldServiceLockKey{}, project+"/"+service), mu.Unlock
+}
+
+// lockServiceHeld is lockService for an operation holdService may wrap. It
+// returns the unlock.
+func (s *Service) lockServiceHeld(ctx context.Context, project, service string) func() {
+	if ctx.Value(heldServiceLockKey{}) == project+"/"+service {
+		return func() {}
+	}
+	return s.lockService(project, service).Unlock
+}
+
 // gcServiceLocks drops idle (project, service) mutexes that haven't
 // been touched in maxAge and aren't currently held. Cheap (one
 // TryLock per entry) so it's safe to run on a 15-min ticker.

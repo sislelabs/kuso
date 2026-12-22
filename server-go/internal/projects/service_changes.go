@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"kuso/server/internal/kube"
 )
 
 // rolloutBatch collects the env-CR writes that the env-var and patch
@@ -72,6 +74,9 @@ type ServiceChangesRequest struct {
 	// that has changed since refuses the whole request, so a review can't
 	// overwrite a value nobody looked at. Names left out aren't checked.
 	EnvSeen map[string]*EnvVar `json:"envSeen,omitempty"`
+	// EnvNow is the caller's own read of the variables, for EnvSeen to be
+	// compared with: it tells them nothing about a value they may not see.
+	EnvNow func(context.Context) ([]EnvVar, error) `json:"-"`
 	// Force sets values that replace a shared secret the service subscribes
 	// to (see apiv1.SetEnvVarRequest.Force).
 	Force bool `json:"force,omitempty"`
@@ -79,9 +84,23 @@ type ServiceChangesRequest struct {
 	Message string `json:"message,omitempty"`
 }
 
-// EnvChangedSince names the variables of req.EnvSeen that vars, the same
-// caller's read of them now, shows differently.
-func (req ServiceChangesRequest) EnvChangedSince(vars []EnvVar) []string {
+// EnvChangedError refuses a request whose EnvSeen no longer holds.
+type EnvChangedError struct{ Names []string }
+
+func (e *EnvChangedError) Error() string {
+	return strings.Join(e.Names, ", ") + " changed since you reviewed it, so nothing was applied. Check the current value and deploy again."
+}
+
+// checkEnvSeen returns an EnvChangedError naming the variables of
+// req.EnvSeen that req.EnvNow shows differently.
+func (req ServiceChangesRequest) checkEnvSeen(ctx context.Context) error {
+	if len(req.EnvSeen) == 0 || req.EnvNow == nil {
+		return nil
+	}
+	vars, err := req.EnvNow(ctx)
+	if err != nil {
+		return err
+	}
 	now := make(map[string]*EnvVar, len(vars))
 	for i := range vars {
 		now[vars[i].Name] = &vars[i]
@@ -92,8 +111,11 @@ func (req ServiceChangesRequest) EnvChangedSince(vars []EnvVar) []string {
 			changed = append(changed, name)
 		}
 	}
+	if len(changed) == 0 {
+		return nil
+	}
 	slices.Sort(changed)
-	return changed
+	return &EnvChangedError{Names: changed}
 }
 
 func sameEnvVar(a, b *EnvVar) bool {
@@ -145,8 +167,16 @@ func (s *Service) ApplyServiceChanges(ctx context.Context, project, service stri
 	if len(req.EnvSet) == 0 && len(req.EnvUnset) == 0 && req.Patch == nil {
 		return nil, fmt.Errorf("%w: no changes", ErrInvalid)
 	}
+	service = kube.ServiceShort(project, service)
+	// One lock from the check to the last write: a value saved in between
+	// would be replaced unseen.
+	ctx, unlock := s.holdService(ctx, project, service)
+	defer unlock()
 	// Fail fast on a missing service instead of N identical item errors.
 	if _, err := s.GetService(ctx, project, service); err != nil {
+		return nil, err
+	}
+	if err := req.checkEnvSeen(ctx); err != nil {
 		return nil, err
 	}
 	if len(req.EnvSet)+len(req.EnvUnset) > 0 {
@@ -208,8 +238,7 @@ func (s *Service) flushRolloutBatch(ctx context.Context, project, service string
 		return nil
 	}
 	ctx = withoutRolloutBatch(ctx)
-	mu := s.lockService(project, service)
-	defer mu.Unlock()
+	defer s.lockServiceHeld(ctx, project, service)()
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
 		return err
@@ -253,6 +282,9 @@ func (s *Service) PreviewServiceChanges(ctx context.Context, project, service st
 	}
 	cur, err := s.GetService(ctx, project, service)
 	if err != nil {
+		return nil, err
+	}
+	if err := req.checkEnvSeen(ctx); err != nil {
 		return nil, err
 	}
 	out := &ServiceChangesPreview{DryRun: true}

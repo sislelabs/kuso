@@ -65,6 +65,7 @@ import {
 } from "lucide-react";
 import { TONE_CLASSES, type StatusTone } from "@/lib/status";
 import { buildCardModel } from "@/components/project/list/projectCardModel";
+import { projectUptimeOf, useFleetUptimeChecks, useProjectUptime } from "@/features/uptime";
 import { useTheme } from "next-themes";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Kbd } from "@/components/ui/kbd";
@@ -341,18 +342,20 @@ function ProjectPicker({ currentProject }: { currentProject: string }) {
   // already polls.
   const summary = useProjectsSummary({ enabled: open });
   const current = useProject(currentProject);
+  const currentUptime = useProjectUptime(currentProject);
+  const fleetUptime = useFleetUptimeChecks(open);
   const currentTone = useMemo(
-    () => (current.data ? buildCardModel(current.data.project, current.data).tone : "neutral"),
-    [current.data],
+    () => (current.data ? buildCardModel(current.data.project, current.data, currentUptime.data).tone : "neutral"),
+    [current.data, currentUptime.data],
   );
   const tones = useMemo(() => {
     const m = new Map<string, StatusTone>();
     for (const item of summary.data ?? []) {
-      const card = buildCardModel(item.project, item);
+      const card = buildCardModel(item.project, item, projectUptimeOf(fleetUptime.data, item.project.metadata.name));
       m.set(card.name, card.tone);
     }
     return m;
-  }, [summary.data]);
+  }, [summary.data, fleetUptime.data]);
   const toneOf = (name: string): StatusTone => tones.get(name) ?? (name === currentProject ? currentTone : "neutral");
 
   return (

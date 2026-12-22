@@ -39,7 +39,7 @@ func TestPublicTCPOptions_Normalize(t *testing.T) {
 		{name: "max conns negative", in: PublicTCPOptions{MaxConnections: ptr(int32(-1))}, wantErr: true},
 		{name: "max conns over cap", in: PublicTCPOptions{MaxConnections: ptr(int32(maxPublicTCPConnections + 1))}, wantErr: true},
 	} {
-		got, err := tc.in.normalize()
+		got, err := tc.in.Normalize()
 		if tc.wantErr {
 			if !errors.Is(err, ErrInvalid) {
 				t.Errorf("%s: err = %v, want ErrInvalid", tc.name, err)

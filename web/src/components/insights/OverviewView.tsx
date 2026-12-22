@@ -94,7 +94,8 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
     const byName = new Map((summary.data ?? []).map((i) => [i.project.metadata.name, i]));
     const models = (projects.data ?? []).map((p) => buildCardModel(p, byName.get(p.metadata.name), projectUptimeOf(uptime.data, p.metadata.name)));
     for (const a of attentionItems(models)) {
-      if (a.tone !== "danger" && a.tone !== "warning") continue;
+      // Failed builds come from the insights data, with their cause.
+      if (a.kind === "build" || (a.tone !== "danger" && a.tone !== "warning")) continue;
       rows.push({
         tone: a.tone,
         kind: a.label,

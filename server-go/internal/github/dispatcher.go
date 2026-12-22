@@ -368,8 +368,7 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 				}
 			}
 		}
-		d.onBranchPush(ctx, &branchPush{Repo: repoFullName, RepoID: "github.com/" + strings.ToLower(repoFullName), Branch: branch}, true)
-		return nil
+		return d.onBranchPush(ctx, &branchPush{Repo: repoFullName, RepoID: "github.com/" + strings.ToLower(repoFullName), Branch: branch}, true)
 	}
 	// [skip ci] / [ci skip] / [skip kuso] in the HEAD commit: kuso ignores
 	// the push entirely (no builds, no config-as-code apply).
@@ -658,7 +657,7 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 		// switched off, still has a preview to remove.
 		if pr.Action == PRActionClosed {
 			if pr.Merged && kube.IsBumpBranch(pr.HeadRef) {
-				d.notifyBumpMerged(proj.Name, pr)
+				d.notifyBumpMerged(ctx, proj.Name, pr)
 			}
 			failed = append(failed, d.teardownPreview(ctx, &proj, svcItems, pr, previewsOn))
 			continue
@@ -1792,10 +1791,18 @@ func (d *Dispatcher) startPreviewBuild(ctx context.Context, ns string, proj *kub
 }
 
 // notifyBumpMerged reports a merged dependency bump PR, once per project
-// that has a service on the repo.
-func (d *Dispatcher) notifyBumpMerged(project string, pr *PullRequestEvent) {
+// that has a service on the repo however often the close is delivered.
+func (d *Dispatcher) notifyBumpMerged(ctx context.Context, project string, pr *PullRequestEvent) {
 	if d.Notifier == nil {
 		return
+	}
+	if d.DB != nil {
+		seen, err := d.DB.SeenGithubDelivery(ctx, "bump-merged:"+project+":"+prKey(pr.RepoID, pr.Number), string(notify.EventDepsMerged), 0)
+		if err != nil {
+			d.Logger.Warn("dedup merged bump card", "project", project, "pr", pr.Number, "err", err)
+		} else if seen {
+			return
+		}
 	}
 	link, links := targetOf(pr).cardLinks(project, "")
 	d.Notifier.Emit(builds.EventEnvelope{

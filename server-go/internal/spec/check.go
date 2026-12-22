@@ -2,6 +2,7 @@ package spec
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"sort"
@@ -19,6 +20,9 @@ func (r *Reconciler) Plan(ctx context.Context, k *kube.Client, namespace string,
 	if err != nil {
 		return nil, err
 	}
+	if err := r.planProject(ctx, plan, f); err != nil {
+		return nil, err
+	}
 	r.check(ctx, plan, f)
 	return plan, nil
 }
@@ -32,10 +36,6 @@ func (r *Reconciler) check(ctx context.Context, plan *Plan, f *File) {
 		if err != nil && !known[resource] {
 			plan.Errors = append(plan.Errors, StepError{Resource: resource, Op: op, Message: err.Error()})
 		}
-	}
-
-	for _, req := range projectUpdateReqs(f) {
-		add("project:"+f.Project, "update", projects.CheckProjectUpdate(req))
 	}
 
 	for _, a := range f.Addons {
@@ -94,5 +94,40 @@ func (r *Reconciler) check(ctx context.Context, plan *Plan, f *File) {
 			add("cron:"+key, "create", r.Crons.CheckAdd(ctx, f.Project, svc, serviceCronCreateReq(svcCrons[key])))
 		}
 	}
+	nameClashes(plan, f, add)
 	sort.SliceStable(plan.Errors, func(i, j int) bool { return plan.Errors[i].Resource < plan.Errors[j].Resource })
+	sort.SliceStable(plan.Changes, func(i, j int) bool { return plan.Changes[i].Resource < plan.Changes[j].Resource })
+	sort.SliceStable(plan.AdminChanges, func(i, j int) bool { return plan.AdminChanges[i].Resource < plan.AdminChanges[j].Resource })
+}
+
+// nameClashes finds the resources this file creates that would share a helm
+// release name: the writes check only what is live. They go in apply's order,
+// so the one named is the one apply would refuse.
+func nameClashes(plan *Plan, f *File, add func(resource, op string, err error)) {
+	holder := map[string]string{}
+	claim := func(resource string, names ...string) {
+		for _, n := range names {
+			if by, taken := holder[n]; taken && by != resource {
+				add(resource, "create", fmt.Errorf("%w: the name %q is also taken by %s in this file; rename one of them", ErrInvalid, n, by))
+				return
+			}
+		}
+		for _, n := range names {
+			holder[n] = resource
+		}
+	}
+	for _, a := range plan.AddonsToCreate {
+		claim("addon:"+a, f.Project+"-"+a)
+	}
+	for _, s := range plan.ServicesToCreate {
+		claim("service:"+s, f.Project+"-"+s, f.Project+"-"+s+"-production")
+	}
+	for _, c := range plan.CronsToCreate {
+		claim("cron:"+c, f.Project+"-"+strings.ReplaceAll(c, "/", "-"))
+	}
+	for _, e := range plan.EnvironmentsToCreate {
+		for _, s := range f.Services {
+			claim("environment:"+e, f.Project+"-"+s.Name+"-"+e, f.Project+"-"+s.Name+"-"+e+"-production")
+		}
+	}
 }

@@ -19,6 +19,7 @@ import { useProjects, useSetIncidentMonitoring } from "@/features/projects";
 import { IncidentsSection } from "@/components/incidents/IncidentsSection";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import { changedFields, takeStashedDraft, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { cn } from "@/lib/utils";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { SettingsPage, SettingsPageLoading } from "@/components/settings/SettingsPage";
@@ -217,7 +218,11 @@ function ConfigSection({
   onSaved: () => void;
 }) {
   const [draft, setDraft] = useState<IncidentAgentConfig>(config);
-  useEffect(() => setDraft(config), [config]);
+  useEffect(() => {
+    const stashed = takeStashedDraft<IncidentAgentConfig>("incident-agent");
+    if (stashed) toast("Your unsaved edits are back. Save them to keep them.");
+    setDraft({ ...config, ...stashed });
+  }, [config]);
 
   const save = useMutation({
     mutationFn: () => putIncidentAgentConfig(draft),
@@ -229,6 +234,11 @@ function ConfigSection({
   });
 
   const dirty = JSON.stringify(draft) !== JSON.stringify(config);
+  useUnsavedGuard("incident-agent", dirty, {
+    label: "Incident agent",
+    onDiscard: () => setDraft(config),
+    draft: () => changedFields(draft, config),
+  });
   const set = (patch: Partial<IncidentAgentConfig>) => setDraft((d) => ({ ...d, ...patch }));
 
   return (
@@ -342,6 +352,10 @@ function CredentialsSection({
     },
     onError: (e) => toastError(e, "Save failed"),
   });
+  useUnsavedGuard("incident-agent-credentials", creds.trim() !== "", {
+    label: "Claude Code credentials",
+    onDiscard: () => setCreds(""),
+  });
 
   return (
     <SettingsSection
@@ -439,6 +453,15 @@ function DiscordSection({
   });
 
   const dirty = botToken !== "" || kusoBotToken !== "" || channelId !== (status.channelId ?? "") || operatorsChanged;
+  useUnsavedGuard("incident-agent-discord", dirty, {
+    label: "Discord bridge",
+    onDiscard: () => {
+      setBotToken("");
+      setKusoBotToken("");
+      setChannelId(status.channelId ?? "");
+      setOperators(savedOperators);
+    },
+  });
 
   return (
     <SettingsSection

@@ -97,9 +97,10 @@ var guardedCommands = []struct {
 	{"environment maintenance on", environmentMaintenanceOnCmd, []string{"503"}},
 	{"vulns ignore rm", vulnsIgnoreRmCmd, []string{"deploy gate"}},
 
-	// 2026-12-22 review: both sent the request at once.
+	// 2026-12-22 review: these sent the request at once.
 	{"addon rotate-password", addonRotatePasswordCmd, []string{"stops working"}},
 	{"addon s3 rotate-credentials", addonS3RotateCmd, []string{"restart"}},
+	{"addon s3 revoke-previous", addonS3RevokeCmd, []string{"loses access"}},
 }
 
 func TestRotationsAskFirst(t *testing.T) {
@@ -110,6 +111,7 @@ func TestRotationsAskFirst(t *testing.T) {
 	for _, args := range [][]string{
 		{"project", "addon", "rotate-password", "p", "db"},
 		{"project", "addon", "s3", "rotate-credentials", "p", "files"},
+		{"project", "addon", "s3", "revoke-previous", "p", "files"},
 	} {
 		*calls = 0
 		if _, err := runRoot(t, args...); err == nil || !strings.Contains(err.Error(), "--yes") || *calls != 0 {

@@ -8,6 +8,7 @@ import (
 	"time"
 
 	gogithub "github.com/google/go-github/v66/github"
+	"golang.org/x/sync/errgroup"
 
 	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
@@ -42,6 +43,11 @@ type BumpPR struct {
 // keeps a repo far below 500 open bumps.
 const bumpPRPages = 5
 
+// bumpStateReads bounds how many PRs of one repo are read at once: each
+// costs two requests, one after the other. A fleet listing reads several
+// repos at a time, and GitHub allows 100 concurrent requests.
+const bumpStateReads = 5
+
 // ListBumpPRs lists owner/repo's open Renovate PRs with the state of their
 // head commit's checks. Project is left for the caller to fill.
 func (c *Client) ListBumpPRs(ctx context.Context, installationID int64, owner, repo string) ([]BumpPR, error) {
@@ -68,7 +74,7 @@ func listBumpPRs(ctx context.Context, gh *gogithub.Client, owner, repo string) (
 			if !kube.IsBumpBranch(head) {
 				continue
 			}
-			b := BumpPR{
+			out = append(out, BumpPR{
 				Repo:     owner + "/" + repo,
 				Number:   p.GetNumber(),
 				Title:    p.GetTitle(),
@@ -77,17 +83,23 @@ func listBumpPRs(ctx context.Context, gh *gogithub.Client, owner, repo string) (
 				SHA:      p.GetHead().GetSHA(),
 				Major:    isMajorBump(p),
 				OpenedAt: p.GetCreatedAt().Time,
-			}
-			b.State, b.Reason, err = bumpState(ctx, gh, owner, repo, b.SHA)
-			if err != nil {
-				return nil, err
-			}
-			out = append(out, b)
+			})
 		}
 		if resp == nil || resp.NextPage == 0 {
 			break
 		}
 		opts.Page = resp.NextPage
+	}
+	g, ctx := errgroup.WithContext(ctx)
+	g.SetLimit(bumpStateReads)
+	for i := range out {
+		g.Go(func() (err error) {
+			out[i].State, out[i].Reason, err = bumpState(ctx, gh, owner, repo, out[i].SHA)
+			return err
+		})
+	}
+	if err := g.Wait(); err != nil {
+		return nil, err
 	}
 	return out, nil
 }

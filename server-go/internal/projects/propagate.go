@@ -309,7 +309,10 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 	}
 	var placementProject *kube.KusoProject
 	if changed.Placement {
-		placementProject, _ = s.Kube.GetKusoProject(ctx, s.Namespace, project)
+		var perr error
+		if placementProject, perr = s.Kube.GetKusoProject(ctx, s.Namespace, project); perr != nil {
+			return nil, nil, fmt.Errorf("resolve placement: get project: %w", perr)
+		}
 	}
 	// Collect per-env failures instead of returning on the first one.
 	// A single bad env (e.g. one stuck mid-reconcile) must not block the
@@ -1228,6 +1231,14 @@ func (s *Service) HealCronEgress(ctx context.Context, logger *slog.Logger) {
 // every env of every service in the project after the project default
 // changed.
 func (s *Service) propagateProjectRequestLimits(ctx context.Context, project string) error {
+	return s.propagateProjectDefault(ctx, project, changedFields{RequestLimits: true})
+}
+
+func (s *Service) propagateProjectPlacement(ctx context.Context, project string) error {
+	return s.propagateProjectDefault(ctx, project, changedFields{Placement: true})
+}
+
+func (s *Service) propagateProjectDefault(ctx context.Context, project string, changed changedFields) error {
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
 		return err
@@ -1242,7 +1253,7 @@ func (s *Service) propagateProjectRequestLimits(ctx context.Context, project str
 		if short == "" {
 			continue
 		}
-		if err := s.propagateChangedToEnvs(ctx, ns, project, short, &svcs[i], changedFields{RequestLimits: true}); err != nil {
+		if err := s.propagateChangedToEnvs(ctx, ns, project, short, &svcs[i], changed); err != nil {
 			errs = append(errs, err)
 		}
 	}

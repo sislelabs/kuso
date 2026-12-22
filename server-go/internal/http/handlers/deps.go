@@ -44,7 +44,7 @@ func (h *DepsHandler) Mount(r chi.Router) {
 }
 
 // depsRepoFetches bounds concurrent GitHub reads per request.
-const depsRepoFetches = 4
+const depsRepoFetches = 10
 
 type depsRepoError struct {
 	Project string `json:"project"`

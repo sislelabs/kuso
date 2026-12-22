@@ -45,6 +45,30 @@ type UpdateProjectRequest struct {
 	// ConfigAsCode toggles kuso.yaml-on-push and whether a push may
 	// prune. Changing it needs project admin. Omitted = leave unchanged.
 	ConfigAsCode *ConfigAsCodePatch `json:"configAsCode,omitempty"`
+	// Placement replaces the default placement of the project's services,
+	// and Quota its limits; an empty one clears it. kuso.yml only.
+	Placement *Placement    `json:"-"`
+	Quota     *ProjectQuota `json:"-"`
+}
+
+// Placement has the shape of kube.KusoPlacement.
+type Placement struct {
+	Labels map[string]string `json:"labels,omitempty"`
+	Nodes  []string          `json:"nodes,omitempty"`
+}
+
+// ProjectQuota has the shape of kube.KusoProjectQuota.
+type ProjectQuota struct {
+	Enabled                 *bool  `json:"enabled,omitempty"`
+	CPU                     string `json:"cpu,omitempty"`
+	Memory                  string `json:"memory,omitempty"`
+	Pods                    string `json:"pods,omitempty"`
+	PVCs                    string `json:"pvcs,omitempty"`
+	Services                string `json:"services,omitempty"`
+	DefaultPodCPURequest    string `json:"defaultPodCPURequest,omitempty"`
+	DefaultPodMemoryRequest string `json:"defaultPodMemoryRequest,omitempty"`
+	DefaultPodCPULimit      string `json:"defaultPodCPULimit,omitempty"`
+	DefaultPodMemoryLimit   string `json:"defaultPodMemoryLimit,omitempty"`
 }
 
 // ConfigAsCodePatch is the `configAsCode` block of a project PATCH. Nil

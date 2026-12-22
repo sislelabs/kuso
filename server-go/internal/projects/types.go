@@ -122,6 +122,10 @@ type CreateServiceRequest struct {
 	Files []kube.KusoFile `json:"files,omitempty"`
 	// Healthcheck sets the HTTP health check at creation.
 	Healthcheck *kube.KusoHealthcheck `json:"healthcheck,omitempty"`
+	// Previews and DependencyUpdates are what PatchServiceRequest takes.
+	// kuso.yml only.
+	Previews          *PatchPreviewsRequest   `json:"-"`
+	DependencyUpdates *DependencyUpdatesPatch `json:"-"`
 }
 
 // ServiceImageSpec is the deploy-from-registry shape for runtime=image.

@@ -12,7 +12,7 @@ export function projectErrorTotal(summary: ProjectErrorSummary | undefined): num
 
 export interface AttentionItem {
   project: string;
-  kind: "service" | "addon";
+  kind: "service" | "addon" | "build";
   name: string;
   label: string;
   tone: StatusTone;
@@ -24,13 +24,18 @@ export interface AttentionItem {
 const ATTENTION_RANK: Partial<Record<StatusTone, number>> = { danger: 0, warning: 1, progress: 2 };
 
 // Services and addons that need a human (failing, stuck, degraded, not
-// answering) and services mid-deploy, worst first. Settled states (live,
+// answering), failed builds behind a running service, and services
+// mid-deploy, worst first. Settled states (live,
 // sleeping, stopped) never appear.
 export function attentionItems(models: ReadonlyArray<ProjectCardModel>): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const m of models) {
     const page = `/projects/${encodeURIComponent(m.name)}`;
     for (const s of m.services) {
+      if (s.failedBuild) {
+        const href = `${page}?service=${encodeURIComponent(s.name)}&tab=deployments&build=${encodeURIComponent(s.failedBuild.buildId)}`;
+        items.push({ project: m.name, kind: "build", name: s.name, label: "Build failed", tone: "warning", detail: s.failedBuild.text, href });
+      }
       const meta = SERVICE_STATUS[s.status];
       if (ATTENTION_RANK[meta.tone] === undefined) continue;
       items.push({ project: m.name, kind: "service", name: s.name, ...meta, detail: s.detail, href: `${page}?service=${encodeURIComponent(s.name)}` });
@@ -58,7 +63,7 @@ export interface WallTitleInput {
 // wallTitle is the home page's one-line verdict on the whole fleet:
 // problems win, then work in progress, then the all-clear.
 export function wallTitle({ attention, running, checks }: WallTitleInput): string {
-  const broken = attention.filter((a) => a.tone === "danger" || a.tone === "warning");
+  const broken = attention.filter((a) => a.kind !== "build" && (a.tone === "danger" || a.tone === "warning"));
   if (broken.length > 0) {
     const services = broken.filter((a) => a.kind === "service").length;
     const addons = broken.length - services;
@@ -69,7 +74,14 @@ export function wallTitle({ attention, running, checks }: WallTitleInput): strin
   const moving = attention.filter((a) => a.tone === "progress").length;
   if (running === 0) return "Nothing is running";
   const clear = checks === "known" ? "Everything is up" : "No problems found";
-  return moving > 0 ? `${clear}, ${moving} ${moving === 1 ? "deploy" : "deploys"} in progress` : clear;
+  const failedBuilds = attention.filter((a) => a.kind === "build").length;
+  return [
+    (checks === "known" || failedBuilds === 0) && clear,
+    failedBuilds > 0 && `${plural(failedBuilds, "build")} failed`,
+    moving > 0 && `${moving} ${moving === 1 ? "deploy" : "deploys"} in progress`,
+  ]
+    .filter(Boolean)
+    .join(", ");
 }
 
 interface UptimeRead {
