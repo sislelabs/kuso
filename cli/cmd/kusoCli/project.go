@@ -2133,6 +2133,8 @@ conn secret written anew.`,
 	},
 }
 
+var addonRotatePasswordYes bool
+
 var addonRotatePasswordCmd = &cobra.Command{
 	Use:   "rotate-password <project> <name>",
 	Short: "Give a postgres/mysql addon's app user a new password",
@@ -2147,6 +2149,10 @@ password too, since it shared the old one.`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
+		}
+		if err := confirmDestructive(addonRotatePasswordYes, fmt.Sprintf(
+			"Rotate the password of %s/%s? The old one stops working at once and every service that reads it restarts.", args[0], args[1])); err != nil {
+			return err
 		}
 		resp, err := api.RotateAddonPassword(args[0], args[1])
 		if err := checkRespErr(resp, err); err != nil {
@@ -2424,6 +2430,7 @@ func init() {
 
 	projectAddonCmd.AddCommand(addonResyncInstanceCmd)
 	projectAddonCmd.AddCommand(addonRepairPasswordCmd, addonRotatePasswordCmd)
+	addonRotatePasswordCmd.Flags().BoolVarP(&addonRotatePasswordYes, "yes", "y", false, "skip the confirmation prompt")
 
 	projectCmd.AddCommand(projectEnvCmd)
 	projectEnvCmd.AddCommand(envDeleteCmd)

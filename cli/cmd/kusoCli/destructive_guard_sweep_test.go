@@ -96,6 +96,31 @@ var guardedCommands = []struct {
 	{"environment unprotect", environmentUnprotectCmd, []string{"public"}},
 	{"environment maintenance on", environmentMaintenanceOnCmd, []string{"503"}},
 	{"vulns ignore rm", vulnsIgnoreRmCmd, []string{"deploy gate"}},
+
+	// 2026-12-22 review: both sent the request at once.
+	{"addon rotate-password", addonRotatePasswordCmd, []string{"stops working"}},
+	{"addon s3 rotate-credentials", addonS3RotateCmd, []string{"restart"}},
+}
+
+func TestRotationsAskFirst(t *testing.T) {
+	calls := scriptedServer(t, []scriptedResp{{200, `{"message":"done"}`}})
+	orig := stdinIsTTYFn
+	t.Cleanup(func() { stdinIsTTYFn = orig })
+	stdinIsTTYFn = func() bool { return false }
+	for _, args := range [][]string{
+		{"project", "addon", "rotate-password", "p", "db"},
+		{"project", "addon", "s3", "rotate-credentials", "p", "files"},
+	} {
+		*calls = 0
+		if _, err := runRoot(t, args...); err == nil || !strings.Contains(err.Error(), "--yes") || *calls != 0 {
+			t.Errorf("%v: err %v after %d requests, want a refusal naming --yes and none", args, err, *calls)
+		}
+		var err error
+		captureStdout(t, func() { _, err = runRoot(t, append(args, "--yes")...) })
+		if err != nil || *calls != 1 {
+			t.Errorf("%v --yes: err %v after %d requests, want one", args, err, *calls)
+		}
+	}
 }
 
 func TestConfirmTypedName_FailsClosedOffTTY(t *testing.T) {
