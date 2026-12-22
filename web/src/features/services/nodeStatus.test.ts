@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { KusoAddon, KusoEnvironment } from "@/types/projects";
 import type { BuildSummary } from "./api";
-import { deriveAddonStatus, deriveCronStatus, deriveServiceStatus, lastDeployAt, podServingSplit, rolloutInFlight, serviceBucketOf } from "./nodeStatus";
+import { deriveAddonStatus, deriveCronStatus, deriveServiceStatus, failedBuildNote, lastDeployAt, podServingSplit, rolloutInFlight, serviceBucketOf } from "./nodeStatus";
 
 function env(status: NonNullable<KusoEnvironment["status"]> = {}, annotations?: Record<string, string>): KusoEnvironment {
   return {
@@ -321,4 +321,39 @@ it("names the port when nothing listens on it", () => {
   };
   const e = { metadata: { name: "e" }, spec: {}, status } as unknown as Parameters<typeof deriveServiceStatus>[0]["env"];
   expect(deriveServiceStatus({ env: e })).toMatchObject({ kind: "stuck", label: "Nothing on port 8080", tone: "error" });
+});
+
+describe("the uptime check in a service's status", () => {
+  const rolledAt = "2026-11-01T10:00:00Z";
+  const check = (over: object) => ({ service: "web", env: "p-web-production", state: "down", url: "", lastCheckedAt: "2026-11-01T11:00:00Z", ...over });
+  const at = (state: string, over: object) =>
+    kind({ env: env({ state, rolloutCompletedAt: rolledAt }), uptime: check(over) });
+
+  it("turns Live into Not responding, and nothing else into an alarm", () => {
+    expect(at("running", {})).toBe("not_responding");
+    expect(at("running", { state: "failing", reason: "confirming" })).toBe("degraded");
+    expect(at("running", { stale: true })).toBe("unknown");
+    expect(at("running", { state: "failing", reason: "rolling-out" })).toBe("live");
+    expect(at("running", { lastCheckedAt: "2026-11-01T09:59:00Z" })).toBe("live");
+    expect(at("running", { state: "paused" })).toBe("live");
+    expect(at("sleeping", {})).toBe("sleeping");
+    expect(at("deploying", {})).toBe("deploying");
+    expect(kind({ stopped: true, env: env({ state: "running" }), uptime: check({}) })).toBe("stopped");
+  });
+});
+
+describe("failedBuildNote", () => {
+  const live = env({ state: "running" });
+  live.spec.branch = "main";
+  const failed = { ...build("failed"), branch: "main" };
+  const note = (e: KusoEnvironment, b?: BuildSummary) => failedBuildNote(deriveServiceStatus({ env: e, latestBuild: b }), e, b);
+
+  it("names a failed production build next to the version still serving", () => {
+    expect(note(live, failed)).toEqual({ text: "Latest build failed; the previous version is still serving", buildId: "b1" });
+  });
+  it("ignores other branches, passing builds and services that never ran", () => {
+    expect(note(live, { ...failed, branch: "kuso/bump-next" })).toBeUndefined();
+    expect(note(live, build("succeeded"))).toBeUndefined();
+    expect(note(env({ state: "build_failed" }), failed)).toBeUndefined();
+  });
 });

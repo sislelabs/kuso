@@ -588,6 +588,7 @@ func mountAuthenticatedRoutes(
 			// a non-nil interface value that panics on call.
 			if d.Addons != nil {
 				projH.AddonReverter = d.Addons
+				projH.Addons = d.Addons
 			}
 			// Same nil-interface caution as above: only assign when the
 			// concrete service exists. Without this the new service's

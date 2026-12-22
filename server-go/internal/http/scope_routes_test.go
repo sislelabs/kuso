@@ -117,6 +117,7 @@ var globalRoutes = []string{
 	"GET /api/change-requests",
 	"GET /api/change-requests/{id}",
 	"GET /api/cost",
+	"GET /api/domains/status",
 	"GET /api/errors/summary",
 	"GET /api/fixes",
 	"GET /api/insights",

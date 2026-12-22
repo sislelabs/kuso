@@ -14,16 +14,17 @@ import {
 } from "@/features/projects";
 import { useCan, Perms } from "@/features/auth";
 import { ERRORS_UNAVAILABLE, useFleetErrorSummaries } from "@/features/errors";
+import { projectUptimeOf, useFleetUptimeChecks } from "@/features/uptime";
 import { Callout } from "@/components/ui/callout";
 import { useProjectPrefs, useSetProjectPref } from "@/features/userprefs";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { CanvasContextMenu, type ContextMenuEntry } from "@/components/canvas/CanvasContextMenu";
 import { cn } from "@/lib/utils";
 import type { KusoProject } from "@/types/projects";
-import { attentionItems, lastDeployedProject, projectErrorTotal, wallTitle } from "./fleetModel";
+import { attentionItems, fleetChecks, lastDeployedProject, projectErrorTotal, unreadNote, wallTitle } from "./fleetModel";
 import { ProjectTile } from "./ProjectTile";
 import { FleetStrip, ProblemList, type FleetStripCapacity } from "./WallSummary";
-import { useFleetBackups, useFleetUptime, useFleetVulns, usePanelPrefs } from "./fleetPanels";
+import { summarizeFleetUptime, useFleetBackups, useFleetVulns, usePanelPrefs } from "./fleetPanels";
 import type { ProjectCardActions } from "./ProjectCardMenu";
 import { ProjectsToolbar } from "./ProjectsToolbar";
 import { useFleetCost } from "@/features/needs";
@@ -123,6 +124,8 @@ export function ProjectsList({
     [byProject],
   );
 
+  const uptimeQuery = useFleetUptimeChecks();
+
   // Models rebuild only when the summary data / prefs actually change
   // (structural sharing keeps refs stable across identical polls).
   const entries = useMemo<Entry[]>(
@@ -130,12 +133,12 @@ export function ProjectsList({
       projects.map((p) => {
         const pref = byProject.get(p.metadata.name);
         return {
-          model: buildCardModel(p, summaryByName.get(p.metadata.name)),
+          model: buildCardModel(p, summaryByName.get(p.metadata.name), projectUptimeOf(uptimeQuery.data, p.metadata.name)),
           starred: pref?.starred ?? false,
           folder: pref?.folder ?? "",
         };
       }),
-    [projects, byProject, summaryByName],
+    [projects, byProject, summaryByName, uptimeQuery.data],
   );
 
   const fleetErrors = useFleetErrorSummaries();
@@ -152,14 +155,14 @@ export function ProjectsList({
       if (n > 0 && (!top || n > top.count)) top = { name: m.name, count: n };
     }
     const attention = attentionItems(models);
-    const stopped = models.filter((m) => m.status === "stopped" || m.status === "empty").length;
-    const running = models.length - stopped;
     return {
       attention,
       errors,
       top,
-      running,
-      stopped,
+      live: models.filter((m) => m.status === "live").length,
+      rest: collapsedSummary(models.filter((m) => m.status !== "live")),
+      running: models.filter((m) => m.status !== "stopped" && m.status !== "empty").length,
+      addonsUnknown: models.some((m) => m.addonsUnknown),
       memBytes: models.reduce((n, m) => n + (m.metrics?.memBytes ?? 0), 0),
       cpuMillicores: models.reduce((n, m) => n + (m.metrics?.cpuMillicores ?? 0), 0),
       lastDeploy: lastDeployedProject(models),
@@ -168,7 +171,11 @@ export function ProjectsList({
 
   const [panels, setPanels] = usePanelPrefs();
   const vulns = useFleetVulns(panels.includes("cves"));
-  const uptime = useFleetUptime(panels.includes("uptime"));
+  const uptime = useMemo(
+    () => ({ data: uptimeQuery.data ? summarizeFleetUptime(uptimeQuery.data, summaryQuery.data) : undefined, failed: uptimeQuery.isError }),
+    [uptimeQuery.data, uptimeQuery.isError, summaryQuery.data],
+  );
+  const checks = fleetChecks(uptimeQuery, fleet.addonsUnknown);
   const backups = useFleetBackups(canManage && panels.includes("backups"));
   const pulse = useProjectsPulse();
   // Node usage is admin-only; it shares ServersPopover's query so the
@@ -306,10 +313,11 @@ export function ProjectsList({
             ? wallTitle({
                 attention: fleet.attention,
                 running: fleet.running,
+                checks,
               })
             : "Projects"}
         </span>,
-        null,
+        summaryQuery.data ? unreadNote(uptimeQuery, fleet.addonsUnknown) : null,
       )}
       {summaryQuery.data && (
         <FleetStrip
@@ -319,8 +327,8 @@ export function ProjectsList({
           vulns={vulns}
           uptime={uptime}
           backups={backups}
-          running={fleet.running}
-          stopped={fleet.stopped}
+          live={fleet.live}
+          rest={fleet.rest}
           errors={fleet.errors}
           errorsFailed={fleetErrors.failed}
           errorsStale={fleetErrors.stale}

@@ -159,6 +159,7 @@ kuso domains add <project> <service> <host>     # add a custom domain (--no-tls 
 kuso domains remove <project> <service> <host>  # alias: rm
 kuso domains list <project> <service>
 kuso domains status <project> <service> [--env e] [--fresh]   # per-host DNS + cert state and what to do
+kuso domains status                             # the same for every project's production domains
 
 # Imperative resource creation
 kuso project create <name> --repo <url> [--domain <d>] [--branch <b>] [--previews]
@@ -398,7 +399,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso domains add <project> <service> <host>`: Bind a custom hostname to a service
 - `kuso domains list <project> <service>`: List custom domains on a service (or one env with --env)
 - `kuso domains remove <project> <service> <host>`: Unbind a custom hostname from a service
-- `kuso domains status <project> <service>`: Check each domain's DNS and TLS certificate state
+- `kuso domains status [<project> <service>]`: Check each domain's DNS and TLS certificate state
 
 ### drain
 

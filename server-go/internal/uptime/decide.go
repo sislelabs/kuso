@@ -105,10 +105,12 @@ func Decide(s State, o Outcome, sig Signals, now time.Time) (State, Decision) {
 		}
 		holdable := now.Sub(s.DownSince) < MaxHold
 		switch {
-		case s.FailStreak < DownAfter:
-			s.Hold = HoldConfirming
+		// Before "confirming", so status pages can tell a deploy or wake
+		// from a service that stopped answering.
 		case sig.RollingOut && holdable:
 			s.Hold = HoldRollingOut
+		case s.FailStreak < DownAfter:
+			s.Hold = HoldConfirming
 		case sig.PodsBad && holdable:
 			s.Hold = HoldCrashLoop
 		case !s.LastAlertAt.IsZero() && now.Sub(s.LastAlertAt) < Cooldown:

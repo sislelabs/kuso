@@ -86,8 +86,9 @@ function VerdictHeader({
   const s = rollup.services;
   // Production services, the same scope and buckets as the project cards.
   const facts = [
-    `${s.running} running`,
+    `${s.running} ${s.running === 1 ? "service" : "services"} running`,
     s.attention > 0 && `${s.attention} need${s.attention === 1 ? "s" : ""} attention`,
+    s.unknown > 0 && `${s.unknown} unknown`,
     s.inFlight > 0 && `${s.inFlight} deploying`,
     s.maintenance > 0 && `${s.maintenance} in maintenance`,
     s.sleeping > 0 && `${s.sleeping} asleep`,
@@ -265,7 +266,7 @@ function ServicesRow({ rollup }: { rollup: AppRollup }) {
     <RollupRow
       icon={Boxes}
       label="Services"
-      hint="Crash-looping, stuck (can't start), failed deploys or not all replicas ready"
+      hint="Crash-looping, stuck (can't start), not responding, failed deploys or not all replicas ready"
       tone={problems.some((p) => p.status.tone === "danger") ? "danger" : problems.length ? "warning" : "neutral"}
       summary={summary}
     >

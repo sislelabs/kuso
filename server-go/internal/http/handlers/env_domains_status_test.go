@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"net"
 	"reflect"
 	"testing"
 	"time"
@@ -261,4 +262,67 @@ func TestDomainStatusCacheFresh(t *testing.T) {
 	if _, ok := c.get("k", t0.Add(domainStatusTTL), false); ok {
 		t.Fatal("expired entry should miss")
 	}
+}
+
+// The fleet answer checks the custom domains of every production env with one
+// certificate list, and a resolver that timed out is no evidence that the DNS
+// record is gone.
+func TestBuildFleetDomains(t *testing.T) {
+	t.Parallel()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		hostcheck.GVRCertificates: "CertificateList", kube.GVREnvironments: "KusoEnvironmentList",
+	})
+	for name, spec := range map[string]map[string]any{
+		"shop-web-production": {"project": "shop", "service": "shop-web", "kind": "production", "host": "web.shop.example.net", "additionalHosts": []any{"app.example.com", "gone.example.com"}},
+		"blog-web-production": {"project": "blog", "service": "blog-web", "kind": "production", "additionalHosts": []any{"slow.example.com"}},
+		"blog-web-staging":    {"project": "blog", "service": "blog-web", "kind": "staging", "additionalHosts": []any{"staging.example.com"}},
+	} {
+		u := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
+		u.SetGroupVersionKind(kube.GVREnvironments.GroupVersion().WithKind("KusoEnvironment"))
+		u.SetName(name)
+		if err := dyn.Tracker().Create(kube.GVREnvironments, u, "kuso-shop"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	certLists := 0
+	dyn.PrependReactor("list", "certificates", func(k8stesting.Action) (bool, runtime.Object, error) {
+		certLists++
+		return false, nil, nil
+	})
+	h := &ProjectsHandler{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Kube: &kube.Client{Clientset: ingressClientset(), Dynamic: dyn}}
+	out, err := h.buildFleetDomains(context.Background(), slowResolver{stubResolver{"app.example.com": {"203.0.113.10"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]hostcheck.DNSStatus{}
+	for p, envs := range out.Projects {
+		for _, e := range envs {
+			for _, d := range e.Domains {
+				got[p+"/"+e.Service+"/"+d.Host] = d.DNS.Status
+				if d.DNS.Status == dnsSkipped && d.TLS.Cause == causeDNSNotPointed {
+					t.Errorf("%s: cause blames DNS nobody could check", d.Host)
+				}
+			}
+		}
+	}
+	want := map[string]hostcheck.DNSStatus{
+		"shop/web/app.example.com":  hostcheck.DNSOK,
+		"shop/web/gone.example.com": hostcheck.DNSUnresolved,
+		"blog/web/slow.example.com": dnsSkipped,
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("domains = %v, want %v", got, want)
+	}
+	if certLists != 1 {
+		t.Errorf("listed certificates %d times, want 1", certLists)
+	}
+}
+
+type slowResolver struct{ stubResolver }
+
+func (r slowResolver) LookupHost(ctx context.Context, host string) ([]string, error) {
+	if host == "slow.example.com" {
+		return nil, &net.DNSError{Err: "i/o timeout", Name: host, IsTimeout: true}
+	}
+	return r.stubResolver.LookupHost(ctx, host)
 }

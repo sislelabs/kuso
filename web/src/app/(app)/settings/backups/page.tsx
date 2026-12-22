@@ -19,7 +19,7 @@ import { SettingsField, SettingsNotice, SettingsSection } from "@/components/set
 import { cn } from "@/lib/utils";
 import { useCan, Perms } from "@/features/auth";
 import { ControlPlaneBackupSection } from "@/components/settings/ControlPlaneBackupSection";
-import { addonBackupCoverageText, summarizeAddonBackups } from "@/components/health/backupCoverage";
+import { backupVerdict } from "@/components/health/backupCoverage";
 import { useFieldErrors } from "@/lib/use-field-errors";
 import { addonBadge, coverageDetail, volumeBadge, type CoverageBadge } from "@/components/settings/backupBadges";
 import { FieldError } from "@/components/ui/field-error";
@@ -231,31 +231,15 @@ function HealthRow({ title, h }: { title: string; h: HealthEntry }) {
 // suspends silently) and the registry GC (whose failure fills the
 // registry PVC until builds break). Separate from the addon-backup S3
 // config form below.
-// CoverageHeadline leads the page: how many addons have no schedule and
-// how many scheduled ones are overdue. Green only when every addon is
-// covered, nothing is overdue and S3 is set up. What else needs doing is
+// CoverageHeadline leads the page with the backup verdict. What else needs doing is
 // listed under it, so the page has one alarm instead of a stack of them.
 function CoverageHeadline({ data, s3 }: { data: BackupHealthResp; s3: "yes" | "no" | "unknown" }) {
-  const volumes = data.serviceVolumes ?? [];
-  const complete = data.addonBackupsComplete !== false && data.serviceVolumesComplete !== false;
-  const c = summarizeAddonBackups(data.addonBackups ?? []);
-  const items = volumes.flatMap((v) => v.items ?? []);
-  const volumesOpen = volumes.filter((v) => !v.exempt && !v.items?.length).length + items.filter((v) => !v.scheduled).length;
-  const volumesFailing = items.filter((v) => v.scheduled && !v.healthy).length;
-  const firstPending =
-    (data.addonBackups ?? []).filter((a) => addonBadge(a) === "first-pending").length +
-    items.filter((v) => volumeBadge(v) === "first-pending").length;
-
-  const parts = [c.total === 0 ? "No addons to back up" : addonBackupCoverageText(c)];
-  if (volumesOpen > 0) parts.push(`${volumesOpen} volume${volumesOpen === 1 ? "" : "s"} not backed up`);
-  if (volumesFailing > 0) parts.push(`${volumesFailing} volume backup${volumesFailing === 1 ? "" : "s"} failing`);
-  const good = c.uncovered === 0 && c.failing === 0 && volumesOpen === 0 && volumesFailing === 0 && firstPending === 0 && s3 === "yes" && complete;
-  if (c.failing > 0) parts.push(`${c.failing} overdue`);
-  if (firstPending > 0) parts.push(`${firstPending} waiting for a first backup`);
+  const v = backupVerdict(data, s3);
+  const { good, coverage: c, complete, volumesOpen, volumesFailing, firstPending } = v;
   const Icon = good ? ShieldCheck : ShieldAlert;
   const unexported = data.backupKeysUnexported?.length ?? 0;
   const issues: { key: string; tone: "danger" | "warning"; title: string; body: ReactNode }[] = [];
-  if (data.backupKeys && !data.backupKeys.healthy) {
+  if (v.keys === "overdue" && data.backupKeys) {
     issues.push({
       key: "keys",
       tone: "danger",
@@ -269,7 +253,7 @@ function CoverageHeadline({ data, s3 }: { data: BackupHealthResp; s3: "yes" | "n
         </>
       ),
     });
-  } else if (unexported > 0) {
+  } else if (v.keys === "new") {
     issues.push({
       key: "keys",
       tone: "warning",
@@ -307,18 +291,22 @@ function CoverageHeadline({ data, s3 }: { data: BackupHealthResp; s3: "yes" | "n
       >
         <Icon aria-hidden className={cn("h-5 w-5 shrink-0", good ? "text-[var(--success)]" : "text-[var(--warning)]")} />
         <div className="min-w-0 flex-1 basis-52">
-          <p className="text-sm font-semibold text-[var(--text-primary)]">{parts.join(" · ")}</p>
+          <p className="text-sm font-semibold text-[var(--text-primary)]">{v.headline}</p>
           <p className="mt-0.5 text-xs text-[var(--text-secondary)]">
             {s3 === "no"
               ? "S3 storage isn't set up, so no scheduled backup can land anywhere."
               : good
                 ? "Every addon's and volume's last scheduled backup landed."
+                : !v.controlPlaneHealthy
+                  ? "See the control-plane database backup below."
                 : c.uncovered > 0
                   ? "Addons without a schedule aren't backed up. Set one on each addon's Backups tab."
                   : volumesOpen > 0 && c.failing === 0
                     ? "Turn on backups for a volume in its service's settings, under Volumes."
                     : c.failing === 0 && volumesFailing === 0
-                      ? "Nothing has failed. New schedules are covered once their first run lands."
+                      ? firstPending > 0
+                        ? "Nothing has failed. New schedules are covered once their first run lands."
+                        : "Nothing has failed."
                       : "A scheduled run hasn't succeeded since its last tick. Open the addon's Backups tab for the log."}
             {!complete && " Some namespaces couldn't be read, so the counts may be low."}
           </p>

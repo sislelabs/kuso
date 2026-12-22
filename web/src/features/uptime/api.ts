@@ -1,5 +1,7 @@
 import { api } from "@/lib/api-client";
+import { isProductionGroup } from "@/lib/env-group";
 import { formatLatency } from "@/lib/format";
+import type { KusoEnvironmentSummary } from "@/types/projects";
 
 // Mirrors uptime.ServiceStatus (server-go/internal/uptime/status.go).
 export type UptimeState = "up" | "failing" | "down" | "paused" | "disabled" | "pending";
@@ -38,6 +40,12 @@ export interface FleetUptimeResponse {
 
 export async function getFleetUptime(): Promise<FleetUptimeResponse> {
   return api<FleetUptimeResponse>("/api/uptime");
+}
+
+// projectUptimeOf is one project's slice of the fleet read.
+export function projectUptimeOf(fleet: FleetUptimeResponse | undefined, project: string): ProjectUptime | undefined {
+  const services = fleet?.projects[project];
+  return fleet && services ? { enabled: fleet.enabled, services } : undefined;
 }
 
 export interface UptimeSummary {
@@ -130,4 +138,45 @@ export function settledUptime(
   const checked = Date.parse(s.lastCheckedAt ?? "");
   const rolled = Date.parse(rolloutCompletedAt ?? "");
   return Number.isFinite(checked) && Number.isFinite(rolled) && checked < rolled ? undefined : s;
+}
+
+// uptimeCheckOf finds the check that pings this env. Only production envs are
+// checked. undefined = nothing is known: no check, the checker is off, or the
+// read failed.
+export function uptimeCheckOf(
+  uptime: ProjectUptime | null | undefined,
+  service: string,
+  env: KusoEnvironmentSummary | undefined,
+): UptimeServiceStatus | undefined {
+  if (!uptime?.enabled || !env) return undefined;
+  const checks = uptime.services ?? [];
+  return (
+    checks.find((c) => c.env === env.metadata.name) ??
+    (isProductionGroup(env) ? checks.find((c) => c.service === service) : undefined)
+  );
+}
+
+export interface UptimeProblem {
+  // down: it doesn't answer. confirming: a check just failed and is being
+  // repeated. unknown: it didn't answer last time, and nothing has asked since.
+  kind: "down" | "confirming" | "unknown";
+  detail: string;
+}
+
+// uptimeProblem is what a check says against a service that otherwise looks
+// up. undefined when it says nothing: passing, paused, off, never run, about
+// the version before this one, or failing only while new pods start.
+export function uptimeProblem(
+  check: UptimeServiceStatus | undefined,
+  rolloutCompletedAt: string | undefined,
+): UptimeProblem | undefined {
+  const c = settledUptime(check, rolloutCompletedAt);
+  if (!c || (c.state !== "down" && c.state !== "failing") || c.reason === "rolling-out") return undefined;
+  const why = c.error || (c.statusCode ? `HTTP ${c.statusCode}` : "");
+  const because = why ? ` (${why})` : "";
+  if (c.stale) return { kind: "unknown", detail: `Its last uptime check failed${because} and it hasn't been checked since` };
+  if (c.state === "failing" && c.reason === "confirming") {
+    return { kind: "confirming", detail: `An uptime check just failed${because}; checking again` };
+  }
+  return { kind: "down", detail: `Its uptime check fails${because}` };
 }

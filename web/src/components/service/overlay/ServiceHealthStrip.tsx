@@ -33,6 +33,8 @@ export interface ServiceHealthStripProps {
   // The problem banner (cause + fixes), folded in as the strip's first
   // row so a failing service shows one block instead of two.
   alert?: React.ReactNode;
+  // The newest build failed while something older runs (failedBuildNote).
+  failedBuild?: { text: string; buildId: string };
   // Leads the meta line (the service URL).
   lead?: React.ReactNode;
   // Never-run services collapse the strip into one banner.
@@ -157,6 +159,7 @@ function HealthCells({
   envGroup,
   status,
   statusDetail,
+  failedBuild,
   alert: banner,
   lead,
   onDeployments,
@@ -199,6 +202,16 @@ function HealthCells({
       tone: status.tone,
       title: statusDetail || status.label,
       tab: "deployments",
+    });
+  }
+  if (failedBuild) {
+    facts.push({
+      id: "latest-build",
+      text: failedBuild.text,
+      tone: "danger",
+      title: "Show the failed build",
+      tab: "deployments",
+      anchor: `build-row-${failedBuild.buildId}`,
     });
   }
   if (inFlight && pods.data?.pods) {
@@ -318,6 +331,9 @@ function uptimeFact(
 ): Fact | null {
   if (!httpService || enabled === false) return null;
   if (error instanceof ApiError && error.status === 404) return null;
+  if (error && !s) {
+    return { id: "uptime", text: "uptime unknown", tone: "plain", title: "The uptime check couldn't be read", tab: "settings", anchor: "uptime" };
+  }
   const v = uptimeView(s);
   const base = { id: "uptime", tab: "settings", anchor: "uptime" } as const;
   const checked = s?.lastCheckedAt ? `checked ${relativeTime(s.lastCheckedAt)}` : "not checked yet";

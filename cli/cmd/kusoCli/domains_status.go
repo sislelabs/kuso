@@ -3,8 +3,10 @@ package kusoCli
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/olekukonko/tablewriter"
@@ -85,23 +87,38 @@ var (
 )
 
 var domainsStatusCmd = &cobra.Command{
-	Use:   "status <project> <service>",
+	Use:   "status [<project> <service>]",
 	Short: "Check each domain's DNS and TLS certificate state",
 	Long: `Resolve every hostname an environment serves (auto domain, custom domains,
 wildcards) and read its certificate, then say what's wrong and what to do:
 DNS pointing elsewhere, a certificate still issuing, a Let's Encrypt rate
 limit, a CAA record, Cloudflare's proxy in the way.
 
+Without arguments: the custom domains of every production service you can
+see.
+
 Results are cached for 30s server-side; --fresh re-checks now.`,
-	Example: `  kuso domains status shop web
+	Example: `  kuso domains status
+  kuso domains status shop web
   kuso domains status shop web --env staging --fresh -o json`,
-	Args: cobra.ExactArgs(2),
+	Args: func(cmd *cobra.Command, args []string) error {
+		if len(args) == 0 {
+			return nil
+		}
+		return cobra.ExactArgs(2)(cmd, args)
+	},
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
 		if err := checkOutput(domainsStatusOutput); err != nil {
 			return err
+		}
+		if len(args) == 0 {
+			if domainsStatusFresh || domainsEnv != "" {
+				return fmt.Errorf("--fresh and --env need a project and a service")
+			}
+			return fleetDomainsStatus()
 		}
 		env := domainsEnv
 		if env == "" {
@@ -143,6 +160,45 @@ Results are cached for 30s server-side; --fresh re-checks now.`,
 		}
 		return nil
 	},
+}
+
+func fleetDomainsStatus() error {
+	resp, err := api.RawGet("/api/domains/status")
+	if err := checkRespErr(resp, err); err != nil {
+		return fmt.Errorf("domain status: %w", err)
+	}
+	var out struct {
+		CheckedAt   string   `json:"checkedAt"`
+		ExpectedIPs []string `json:"expectedIPs"`
+		Projects    map[string][]struct {
+			Service string         `json:"service"`
+			Env     string         `json:"env"`
+			Domains []domainStatus `json:"domains"`
+		} `json:"projects"`
+	}
+	if err := json.Unmarshal(resp.Body(), &out); err != nil {
+		return fmt.Errorf("decode response: %w", err)
+	}
+	if domainsStatusOutput == "json" {
+		return jsonOut(out)
+	}
+	t := tablewriter.NewWriter(os.Stdout)
+	t.SetAutoWrapText(false)
+	t.SetHeader([]string{"PROJECT", "SERVICE", "HOST", "DNS", "TLS", "STATUS", "WHAT TO DO"})
+	for _, p := range slices.Sorted(maps.Keys(out.Projects)) {
+		for _, e := range out.Projects[p] {
+			for _, d := range e.Domains {
+				label, detail := domainVerdict(d)
+				t.Append([]string{p, e.Service, d.Host, d.DNS.Status, d.TLS.Status, label, truncate(detail, 90)})
+			}
+		}
+	}
+	if t.NumLines() == 0 {
+		fmt.Println("no custom domains on production services")
+		return nil
+	}
+	t.Render()
+	return nil
 }
 
 func init() {

@@ -172,7 +172,11 @@ describe("verdict", () => {
     );
     expect(verdict(r, { issues: 2, critical: 0 })).toEqual({
       tone: "warning",
-      headline: "1 service needs attention · 1 uptime check failing · 2 reconcile issues",
+      headline: "1 service needs attention · 2 reconcile issues",
+    });
+    expect(verdict(buildAppRollup([], [{ project: "shop", addons: [], uptime: null, errors: null }]))).toEqual({
+      tone: "warning",
+      headline: "No problems found, but not everything could be checked",
     });
     const hard = buildAppRollup([item("shop", [svc("shop", "api")], [env("shop", "api", "crashlooping")])], []);
     expect(verdict(hard).tone).toBe("danger");

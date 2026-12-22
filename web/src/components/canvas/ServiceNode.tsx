@@ -10,6 +10,7 @@ import { useAnnounceChange } from "@/components/shared/LiveAnnouncer";
 import type { KusoEnvironment, KusoService } from "@/types/projects";
 import {
   deriveServiceStatus,
+  failedBuildNote,
   rolloutInFlight,
   serviceUrl,
   STATUS_TONE,
@@ -32,6 +33,8 @@ import { NodeActivator } from "./NodeActivator";
 import { COMPACT_SERVICE_NODE_HEIGHT, COMPACT_SERVICE_NODE_WIDTH, serviceNodeWidth } from "./geometry";
 import { nodeActionButtonClass, nodeBorderClass, nodeCardClass, nodeNameClass, nodeRailClass } from "./nodeStyle";
 import { StagedDot } from "@/components/staged";
+import { DomainWarning } from "@/components/shared/DomainWarning";
+import type { UptimeServiceStatus } from "@/features/uptime";
 
 export interface ServiceNodeData extends CanvasNodeA11y {
   project: string;
@@ -40,6 +43,7 @@ export interface ServiceNodeData extends CanvasNodeA11y {
   // Latest build for this service in the selected env group. Polled at
   // the canvas level, faster than the describe payload refreshes.
   latestBuild?: BuildSummary;
+  uptime?: UptimeServiceStatus;
   vulns?: VulnSummary;
   errors?: ErrorSummary;
   // New or spiking errors (errorChipHot): the chip goes red.
@@ -68,8 +72,8 @@ function replicasFor(env?: KusoEnvironment): Replicas | null {
   return { ready: Math.min(r.ready ?? 0, desired), desired, max: ceil };
 }
 
-export function serviceNodeStatus(data: Pick<ServiceNodeData, "service" | "env" | "latestBuild">): NodeStatus {
-  return deriveServiceStatus({ stopped: !!data.service.spec?.stopped, env: data.env, latestBuild: data.latestBuild });
+export function serviceNodeStatus(data: Pick<ServiceNodeData, "service" | "env" | "latestBuild" | "uptime">): NodeStatus {
+  return deriveServiceStatus({ stopped: !!data.service.spec?.stopped, env: data.env, latestBuild: data.latestBuild, uptime: data.uptime });
 }
 
 export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData }) {
@@ -78,11 +82,12 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
   const internal = !!data.service.spec?.internal;
   const replicas = replicasFor(data.env);
   const shortName = serviceShortName(data.project, data.service.metadata.name);
-  const url = useLiveServiceUrl(data.project, shortName, data.env, serviceUrl(data.service, data.env));
+  const live = useLiveServiceUrl(data.project, shortName, data.env, serviceUrl(data.service, data.env));
+  const { url, href } = live;
   const displayName = serviceLabel(data.project, data.service);
   const deployedAt = lastDeployedAt(data.env);
   const dimmed = status.kind === "sleeping" || status.kind === "stopped";
-  const live = liveBuildOf(data.latestBuild);
+  const liveBuild = liveBuildOf(data.latestBuild);
   const hasBadges = (data.errors?.occurrences ?? 0) > 0 || (data.vulns?.fixableCritical ?? 0) > 0;
   const compact = !!data.compact;
   const cause = failureCause(status, data.env?.status, data.latestBuild);
@@ -90,6 +95,7 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
   // it reads as an address, not a working link.
   const neverServed = !data.env || (!data.env.status?.imageTag && !data.env.status?.ready);
   const buildFailed = status.kind === "build_failed";
+  const olderServes = failedBuildNote(status, data.env, data.latestBuild);
   // Building → Deploying → Live (or Failing) is spoken, not only redrawn.
   useAnnounceChange(cause ? `${status.label}: ${cause}` : status.label, (s) => `${displayName}: ${s}`);
   // Severity reads from the icon shape too, not only the dot's hue.
@@ -106,7 +112,7 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
   return (
     <div
       data-node-context
-      onContextMenu={(e) => data.__onContext?.(e, neverServed ? undefined : url)}
+      onContextMenu={(e) => data.__onContext?.(e, neverServed ? undefined : href)}
       style={
         compact
           ? { width: COMPACT_SERVICE_NODE_WIDTH, height: COMPACT_SERVICE_NODE_HEIGHT }
@@ -128,7 +134,7 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
         focusKey={`service:${shortName}`}
         tabIndex={data.__tabIndex}
         roleDescription="service"
-        label={[displayName, status.label, cause ?? "", data.errors?.occurrences ? `${plural(data.errors.occurrences, "error")} in 24h` : ""]
+        label={[displayName, status.label, cause ?? "", olderServes?.text ?? "", live.warning?.text ?? "", data.errors?.occurrences ? `${plural(data.errors.occurrences, "error")} in 24h` : ""]
           .filter(Boolean)
           .join(", ")}
       />
@@ -142,7 +148,7 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
         onClick={(e) => {
           e.preventDefault();
           e.stopPropagation();
-          data.__onContext?.(e, neverServed ? undefined : url);
+          data.__onContext?.(e, neverServed ? undefined : href);
         }}
         className={nodeActionButtonClass}
       >
@@ -163,7 +169,12 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
           {ToneIcon ? <ToneIcon aria-hidden className={cn("h-3 w-3 shrink-0", tone.text)} /> : <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", tone.dot)} />}
           <span className={cn("shrink-0 font-medium", tone.text)}>{status.label}</span>
           {cause && <span className="min-w-0 truncate text-[var(--text-secondary)]" title={cause}>· {cause}</span>}
-          {replicas && !dimmed && (
+          {olderServes && (
+            <span className="min-w-0 truncate text-[var(--error)]" title={olderServes.text}>
+              · build failed
+            </span>
+          )}
+          {replicas && !dimmed && !olderServes && (
             <span className="shrink-0 tabular-nums text-[var(--text-tertiary)]" title={`${replicas.ready} of ${replicas.desired} replicas ready`}>
               · {replicas.ready}/{replicas.desired}
             </span>
@@ -194,7 +205,7 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
             {url.replace(/^https?:\/\//, "")}
           </span>
         ) : url ? (
-          <UrlPill url={url} />
+          <UrlPill url={url} href={href ?? url} />
         ) : (
           <>
             <span className="shrink-0 text-xs text-[var(--text-tertiary)]">{data.service.spec.runtime === "worker" ? "Background worker" : internal ? "Internal only" : "No public URL"}</span>
@@ -202,6 +213,24 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
           </>
         )}
       </div>
+
+      {live.warning && url && !neverServed && (
+        <DomainWarning host={url.replace(/^https?:\/\//, "")} warning={live.warning} tabIndex={-1} className="nodrag relative z-10 mt-1.5 self-start" />
+      )}
+
+      {olderServes && (
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={(e) => {
+            e.stopPropagation();
+            data.__onOpenTab?.("deployments");
+          }}
+          className="nodrag relative z-10 mt-2 w-full text-left text-xs text-[var(--error)] hover:underline"
+        >
+          {olderServes.text}
+        </button>
+      )}
 
       {cause && (
         <div className="mt-2 flex min-w-0 items-center gap-2 text-xs">
@@ -231,7 +260,7 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
         <span className="flex min-w-0 items-center gap-1.5">
           {toneMark}
           <span className={cn("shrink-0 font-medium", tone.text)}>{status.label}</span>
-          {live?.rolledBack && (
+          {liveBuild?.rolledBack && (
             <StatusChip size="sm" icon={Undo2} title="Rolled back to an older build. The next deploy replaces it.">
               Rolled back
             </StatusChip>
@@ -250,7 +279,7 @@ export function ServiceNode({ id, data }: { id: string; data: ServiceNodeData })
               className="truncate text-[var(--text-tertiary)]"
               title={`Last rollout finished ${new Date(deployedAt).toLocaleString()} (a new build or image, a config change or a rollback)`}
             >
-              · {live?.rolledBack ? "" : "rolled out "}
+              · {liveBuild?.rolledBack ? "" : "rolled out "}
               {relativeTime(deployedAt)}
             </span>
           )}
@@ -350,7 +379,7 @@ function BuildRef({ build }: { build?: BuildSummary }) {
   );
 }
 
-function UrlPill({ url }: { url: string }) {
+function UrlPill({ url, href }: { url: string; href: string }) {
   const [copied, setCopied] = useState(false);
   const display = url.replace(/^https?:\/\//, "");
 
@@ -372,11 +401,11 @@ function UrlPill({ url }: { url: string }) {
     <span className="inline-flex min-w-0 max-w-full items-center gap-0.5 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-tertiary)] py-0.5 pl-0.5 pr-0.5 font-mono text-xs text-[var(--text-secondary)]">
       <a
         tabIndex={-1}
-        href={url}
+        href={href}
         target="_blank"
         rel="noreferrer"
         onClick={(e) => e.stopPropagation()}
-        title={`Open ${url} in a new tab`}
+        title={`Open ${href} in a new tab`}
         aria-label={`Open ${display} in a new tab`}
         className="nodrag group/url inline-flex min-w-0 items-center gap-1 rounded px-1.5 py-px hover:bg-[var(--bg-primary)] hover:text-[var(--accent)]"
       >

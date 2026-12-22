@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -56,6 +57,7 @@ type domainDNS struct {
 	Status   hostcheck.DNSStatus `json:"status"`
 	Resolved []string            `json:"resolved"`
 	Message  string              `json:"message,omitempty"`
+	timedOut bool
 }
 
 // tlsCause is the likely reason a cert isn't serving yet, so the UI can
@@ -354,84 +356,97 @@ func envStatusCRName(project, service, envName string) string {
 	return fmt.Sprintf("%s-%s-%s", project, kube.ServiceShort(project, service), envName)
 }
 
-func (h *ProjectsHandler) buildDomainsStatus(ctx context.Context, env *kube.KusoEnvironment, now time.Time, resolver hostcheck.Resolver) (resp envDomainsStatusResponse) {
-	domains := envDomainsOf(env)
-	certManagerMissing := false
-	// Runs on every return path below, after DNS (if any) is known.
-	defer func() {
-		for i := range resp.Domains {
-			d := &resp.Domains[i]
-			d.TLS.Cause = diagnoseTLS(d.TLS, d.DNS.Status, certManagerMissing)
-		}
-	}()
-	resp = envDomainsStatusResponse{
-		CheckedAt:   now.UTC().Format(time.RFC3339),
-		ExpectedIPs: []string{},
-		Domains:     make([]domainStatus, len(domains)),
-	}
-	for i, d := range domains {
-		resp.Domains[i] = domainStatus{Host: d.host, Kind: d.kind, DNS: domainDNS{Status: dnsSkipped, Resolved: []string{}}}
-	}
-
+func (h *ProjectsHandler) buildDomainsStatus(ctx context.Context, env *kube.KusoEnvironment, now time.Time, resolver hostcheck.Resolver) envDomainsStatusResponse {
 	var certs []hostcheck.Cert
-	certErr := error(nil)
-	if h.Kube == nil || h.Kube.Dynamic == nil {
-		certErr = fmt.Errorf("no kube client")
-	} else if certs, certErr = hostcheck.ListCertificatesIn(ctx, h.Kube.Dynamic, env.Namespace); certErr != nil && apierrors.IsNotFound(certErr) {
-		// cert-manager not installed: no Certificates exist, so every
-		// non-wildcard host is genuinely "missing".
+	certErr := errNoKube
+	if h.Kube != nil && h.Kube.Dynamic != nil {
+		certs, certErr = hostcheck.ListCertificatesIn(ctx, h.Kube.Dynamic, env.Namespace)
+	}
+	return h.checkEnvDomains(ctx, []domainCheck{{env, envDomainsOf(env)}}, certs, certErr, now, resolver)[0]
+}
+
+var errNoKube = errors.New("no kube client")
+
+// domainCheck is one environment and the hosts of it to look at.
+type domainCheck struct {
+	env     *kube.KusoEnvironment
+	domains []envDomain
+}
+
+// checkEnvDomains answers for every check with one certificate list and one
+// bounded round of DNS lookups. The responses are in the order of checks.
+func (h *ProjectsHandler) checkEnvDomains(ctx context.Context, checks []domainCheck, certs []hostcheck.Cert, certErr error, now time.Time, resolver hostcheck.Resolver) []envDomainsStatusResponse {
+	// cert-manager not installed: no Certificates exist, so every
+	// non-wildcard host is genuinely "missing".
+	certManagerMissing := certErr != nil && apierrors.IsNotFound(certErr)
+	if certManagerMissing {
 		certErr = nil
-		certManagerMissing = true
 	}
 	if certErr != nil {
-		h.Logger.Warn("env domains status: list certificates", "namespace", env.Namespace, "err", certErr)
+		h.Logger.Warn("domains status: list certificates", "err", certErr)
 	}
-	for i, d := range domains {
-		if certErr != nil && d.kind != domainKindWildcard {
-			resp.Domains[i].TLS = domainTLS{Status: tlsUnknown, Message: "could not list certificates"}
-			continue
-		}
-		resp.Domains[i].TLS = tlsFor(d, certs, now)
+	byNS := map[string][]hostcheck.Cert{}
+	for _, c := range certs {
+		byNS[c.Namespace] = append(byNS[c.Namespace], c)
 	}
 
-	if env.Spec.Internal {
-		return resp
-	}
-	var idx []int
+	out := make([]envDomainsStatusResponse, len(checks))
+	var targets []*domainStatus
 	var hosts []string
-	for i, d := range domains {
-		if hostcheck.Checkable(d.host) {
-			idx = append(idx, i)
-			hosts = append(hosts, d.host)
+	for n, c := range checks {
+		out[n] = envDomainsStatusResponse{
+			CheckedAt:   now.UTC().Format(time.RFC3339),
+			ExpectedIPs: []string{},
+			Domains:     make([]domainStatus, len(c.domains)),
+		}
+		for i, d := range c.domains {
+			ds := &out[n].Domains[i]
+			*ds = domainStatus{Host: d.host, Kind: d.kind, DNS: domainDNS{Status: dnsSkipped, Resolved: []string{}}}
+			if certErr != nil && d.kind != domainKindWildcard {
+				ds.TLS = domainTLS{Status: tlsUnknown, Message: "could not list certificates"}
+			} else {
+				ds.TLS = tlsFor(d, byNS[c.env.Namespace], now)
+			}
+			if !c.env.Spec.Internal && hostcheck.Checkable(d.host) {
+				targets = append(targets, ds)
+				hosts = append(hosts, d.host)
+			}
 		}
 	}
-	if len(hosts) == 0 {
-		return resp
-	}
-	if h.Kube == nil || h.Kube.Clientset == nil {
-		return resp
-	}
-	expected, err := hostcheck.ExpectedIngressIPs(ctx, h.Kube.Clientset, os.Getenv("KUSO_INGRESS_IPS"))
-	if err != nil || len(expected) == 0 {
+	if len(hosts) > 0 && h.Kube != nil && h.Kube.Clientset != nil {
+		expected, err := hostcheck.ExpectedIngressIPs(ctx, h.Kube.Clientset, os.Getenv("KUSO_INGRESS_IPS"))
 		if err != nil {
-			h.Logger.Warn("env domains status: expected ingress IPs", "err", err)
+			h.Logger.Warn("domains status: expected ingress IPs", "err", err)
 		}
-		for _, i := range idx {
-			resp.Domains[i].DNS.Message = "cluster ingress IPs unknown; set KUSO_INGRESS_IPS"
+		if err != nil || len(expected) == 0 {
+			for _, ds := range targets {
+				ds.DNS.Message = "cluster ingress IPs unknown; set KUSO_INGRESS_IPS"
+			}
+		} else {
+			for n, c := range checks {
+				if !c.env.Spec.Internal {
+					out[n].ExpectedIPs = expected
+				}
+			}
+			for j, res := range hostcheck.CheckHosts(ctx, resolver, hosts, expected, domainStatusDNSTimeout) {
+				d := domainDNS{Status: res.Status, Resolved: res.Resolved}
+				if d.Resolved == nil {
+					d.Resolved = []string{}
+				}
+				if res.Err != nil {
+					d.Message = res.Err.Error()
+					var dnsErr *net.DNSError
+					d.timedOut = ctx.Err() != nil || (errors.As(res.Err, &dnsErr) && dnsErr.IsTimeout)
+				}
+				targets[j].DNS = d
+			}
 		}
-		return resp
 	}
-	resp.ExpectedIPs = expected
-	results := hostcheck.CheckHosts(ctx, resolver, hosts, expected, domainStatusDNSTimeout)
-	for j, res := range results {
-		d := domainDNS{Status: res.Status, Resolved: res.Resolved}
-		if d.Resolved == nil {
-			d.Resolved = []string{}
+	for n := range out {
+		for i := range out[n].Domains {
+			d := &out[n].Domains[i]
+			d.TLS.Cause = diagnoseTLS(d.TLS, d.DNS.Status, certManagerMissing)
 		}
-		if res.Err != nil {
-			d.Message = res.Err.Error()
-		}
-		resp.Domains[idx[j]].DNS = d
 	}
-	return resp
+	return out
 }

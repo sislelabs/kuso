@@ -4,7 +4,7 @@ import Link from "next/link";
 import { ArrowRight, ChartLine, SlidersHorizontal } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { formatCpuOf, relativeTime } from "@/lib/format";
-import { SERVICE_STATUS, TONE_CLASSES } from "@/lib/status";
+import { TONE_CLASSES } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import type { ProjectsPulse } from "@/features/projects";
 import { latestFleetDeploy, type AttentionItem } from "./fleetModel";
@@ -112,8 +112,8 @@ export function FleetStrip({
   panels,
   onPanels,
   isAdmin,
-  running,
-  stopped,
+  live,
+  rest,
   errors,
   errorsFailed,
   errorsStale,
@@ -129,8 +129,9 @@ export function FleetStrip({
   panels: readonly PanelKey[];
   onPanels: (next: PanelKey[]) => void;
   isAdmin: boolean;
-  running: number;
-  stopped: number;
+  live: number;
+  // The projects that aren't live, by status.
+  rest: string;
   errors: number | undefined;
   errorsFailed: readonly string[];
   errorsStale: boolean;
@@ -166,15 +167,15 @@ export function FleetStrip({
             aria-hidden
             className={cn(
               "size-2 shrink-0 rounded-full",
-              running > 0 ? "bg-[var(--success)] shadow-[0_0_0_4px_var(--success-subtle)]" : "bg-[var(--text-tertiary)]",
+              live > 0 ? "bg-[var(--success)] shadow-[0_0_0_4px_var(--success-subtle)]" : "bg-[var(--text-tertiary)]",
             )}
           />
           <div className="min-w-0">
             <div className={big}>
-              {running}
-              <span className={unit}>running</span>
+              {live}
+              <span className={unit}>{live === 1 ? "project live" : "projects live"}</span>
             </div>
-            <div className={small}>{stopped} stopped</div>
+            {rest && <div className={small}>{rest}</div>}
           </div>
         </div>
       )}
@@ -285,7 +286,7 @@ export function FleetStrip({
       {show("backups") && (
         <Link href="/settings/backups#addon-backups" className={cn(cell, cellLink)}>
           <div className="min-w-0">
-            <div className={cn(big, backups && (backups.failing > 0 || !backups.controlPlaneHealthy) && "text-[var(--danger)]")}>
+            <div className={cn(big, backups && (backups.failing > 0 || backups.volumesFailing > 0 || !backups.controlPlaneHealthy) && "text-[var(--danger)]")}>
               {backups ? (
                 <>
                   {backups.covered - backups.failing}
@@ -303,6 +304,8 @@ export function FleetStrip({
                   ? "control-plane backup failing"
                   : backups.failing > 0
                     ? `addons backed up, ${backups.failing} failing`
+                    : backups.volumesFailing > 0
+                      ? `${backups.volumesFailing} volume ${backups.volumesFailing === 1 ? "backup" : "backups"} failing`
                     : backups.uncovered > 0
                       ? `addons backed up, ${backups.uncovered} unscheduled`
                       : "addons backed up"}
@@ -408,7 +411,7 @@ function CvesCell({ vulns: read }: { vulns: FleetRead<FleetVulns> }) {
             : "none in staging & addons";
   const body = (
     <div className="min-w-0">
-      <div className={cn(big, prod && prod.critical > 0 && "text-[var(--danger)]", clean && !read.failed && "text-[var(--success)]")}>
+      <div className={cn(big, "max-sm:whitespace-normal", prod && prod.critical > 0 && "text-[var(--danger)]", clean && !read.failed && "text-[var(--success)]")}>
         {n === undefined ? "—" : n}
         <span className={unit}>{unitText}</span>
       </div>
@@ -484,7 +487,7 @@ export function ProblemList({ items }: { items: ReadonlyArray<AttentionItem> }) 
   const moving = items.filter((a) => a.tone !== "danger" && a.tone !== "warning");
   return (
     <>
-      <ProblemBox items={broken} label="Services that need attention" className="border-[var(--danger)]/35 bg-[var(--danger-subtle)]" />
+      <ProblemBox items={broken} label="Services and addons that need attention" className="border-[var(--danger)]/35 bg-[var(--danger-subtle)]" />
       <ProblemBox items={moving} label="Deploys in progress" className="border-[var(--building)]/35 bg-[var(--building-subtle)]" />
     </>
   );
@@ -497,20 +500,19 @@ function ProblemBox({ items, label, className }: { items: ReadonlyArray<Attentio
     <div className={cn("mb-4 overflow-hidden rounded-lg border last:mb-8", className)}>
       <ul className="divide-y divide-[var(--border-subtle)]" aria-label={label}>
         {shown.map((a) => {
-          const meta = SERVICE_STATUS[a.status];
           return (
-            <li key={`${a.project}/${a.service}`}>
+            <li key={`${a.project}/${a.kind}/${a.name}`}>
               <Link
-                href={`/projects/${a.project}?service=${encodeURIComponent(a.service)}`}
+                href={a.href}
                 className="flex min-w-0 items-center gap-x-3 gap-y-0.5 bg-[var(--bg-elevated)]/70 px-4 py-2.5 text-[13px] max-sm:flex-wrap outline-none hover:bg-[var(--bg-elevated)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ring)]"
               >
-                <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_CLASSES[a.tone].dot, meta.pulse && "motion-safe:animate-pulse")} />
+                <span aria-hidden className={cn("size-2 shrink-0 rounded-full", TONE_CLASSES[a.tone].dot, a.pulse && "motion-safe:animate-pulse")} />
                 <span data-identity className="min-w-0 font-medium text-[var(--text-primary)] [overflow-wrap:anywhere] sm:shrink-0">
                   {a.project}
                   <span className="px-1 text-[var(--text-tertiary)]">/</span>
-                  {a.service}
+                  {a.name}
                 </span>
-                <span className={cn("shrink-0 font-medium", TONE_CLASSES[a.tone].text)}>{meta.label}</span>
+                <span className={cn("shrink-0 font-medium", TONE_CLASSES[a.tone].text)}>{a.label}</span>
                 {a.detail && <span className="min-w-0 text-[var(--text-secondary)] max-sm:order-last max-sm:basis-full max-sm:pl-5 sm:truncate" title={a.detail}>{a.detail}</span>}
                 <span aria-hidden className="ml-auto shrink-0 text-xs text-[var(--text-tertiary)]">
                   Open

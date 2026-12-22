@@ -31,6 +31,8 @@ const ALLOWED = new Set([
   // Env and service have their own error screens; these only pick a fix.
   "components/service/workspace/ServiceWorkspace.tsx ServiceWorkspace: useProject as proj",
   "components/service/workspace/ServiceWorkspace.tsx ServiceWorkspace: useLatestBuilds as latestBuilds",
+  // The health strip says when the check couldn't be read.
+  "components/service/workspace/ServiceWorkspace.tsx ServiceWorkspace: useProjectUptime as uptime",
   // The shell doesn't render without a session.
   "app/(app)/settings/alerts/page.tsx AlertsPageInner: useSession as session",
 ]);

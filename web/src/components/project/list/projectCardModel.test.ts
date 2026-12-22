@@ -87,7 +87,7 @@ describe("buildCardModel", () => {
   it("surfaces the failing service's detail", () => {
     const m = buildCardModel(project, summary([svc("web"), svc("api")], [env("web", "running"), env("api", "build_failed")]));
     expect(m.status).toBe("failing");
-    expect(m.detail).toBe("api is build_failed");
+    expect(m.detail).toBe("Build failed: api is build_failed");
   });
 
   it("never shows repo credentials", () => {
@@ -137,8 +137,8 @@ describe("projectStatusSummary", () => {
 });
 
 describe("collapsedSummary", () => {
-  it("counts each state, problems first, skipping pending", () => {
+  it("counts each state, problems first", () => {
     const ms = [{ status: "live" }, { status: "stopped" }, { status: "live" }, { status: "failing" }, { status: "pending" }] as const;
-    expect(collapsedSummary(ms)).toBe("1 failing · 2 live · 1 stopped");
+    expect(collapsedSummary(ms)).toBe("1 failing · 2 live · 1 stopped · 1 not live");
   });
 });
