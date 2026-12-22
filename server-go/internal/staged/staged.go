@@ -153,7 +153,7 @@ func Sanitize(raw []byte) (Data, error) {
 func Redact(d Data) Data {
 	if s := d.Settings; s != nil {
 		out := Settings{Fields: maps.Clone(s.Fields), Base: maps.Clone(s.Base), Lost: slices.Clone(s.Lost)}
-		for _, f := range []string{"buildArgs", "startCommand", "releaseCommand"} {
+		for _, f := range []string{"buildArgs", "startCommand", "releaseCommand", "staticBuildCmd"} {
 			_, edited := s.Fields[f]
 			if f != "buildArgs" && !holdsCredential(s.Fields[f]) && !holdsCredential(s.Base[f]) {
 				continue

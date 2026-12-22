@@ -66,6 +66,7 @@ func TestReadsWithoutSecretsReadShowNoCredential(t *testing.T) {
 		"spec.files":     file("CANARY-svcfile"),
 		"spec.command":   []any{"sh", "-c", "TOKEN=CANARY-svccmd run"},
 		"spec.release":   map[string]any{"command": []any{"migrate", "--password", "CANARY-svcrelease"}, "timeoutSeconds": int64(60)},
+		"spec.static":    map[string]any{"buildCmd": "TOKEN=CANARY-svcbuildcmd make", "outputDir": "dist"},
 	})
 	set(kube.GVRServices, "alpha-worker", map[string]any{"spec.runtime": "worker"})
 	for _, e := range []string{"production", "qa"} {
@@ -81,6 +82,7 @@ func TestReadsWithoutSecretsReadShowNoCredential(t *testing.T) {
 		"spec.repo":      map[string]any{"url": "https://x:CANARY-buildrepo@github.com/acme/a"},
 		"spec.buildArgs": map[string]any{"NPM_TOKEN": "CANARY-buildbuildargs"},
 		"spec.buildEnv":  map[string]any{"NPM_TOKEN": "CANARY-buildenv"},
+		"spec.static":    map[string]any{"buildCmd": "TOKEN=CANARY-buildbuildcmd make"},
 	})
 	const cronURL = "https://u:CANARY-cronuser@hooks.example.com/run?token=CANARY-cronurl"
 	set(kube.GVRCrons, "alpha-nightly", map[string]any{
@@ -134,9 +136,10 @@ func TestReadsWithoutSecretsReadShowNoCredential(t *testing.T) {
 	mask := "••••••••"
 	const svcPath, changes = "/api/projects/alpha/services/web", "/api/projects/alpha/services/web/changes"
 	cmds := `"command":["sh","-c","TOKEN=` + mask + ` run"],"release":{"command":["migrate","--password","` + mask + `"],"timeoutSeconds":90}`
+	svcCmds := cmds + `,"static":{"buildCmd":"TOKEN=` + mask + ` make","outputDir":"out"}`
 	for _, c := range []struct{ who, path, body string }{
 		{"editor", overrides, `{"set":{` + cmds + `}}`},
-		{"admin", svcPath, `{` + cmds + `}`},
+		{"admin", svcPath, `{` + svcCmds + `}`},
 		{"editor", overrides, `{"buildArgs":{"NPM_TOKEN":"` + mask + `"}}`},
 		{"admin", "/api/projects/alpha/services/web", `{"buildArgs":{"NPM_TOKEN":"` + mask + `"}}`},
 	} {
@@ -145,10 +148,10 @@ func TestReadsWithoutSecretsReadShowNoCredential(t *testing.T) {
 			t.Errorf("PATCH %s: %d %s", c.path, w.Code, w.Body)
 		}
 	}
-	if w := call(g.r, toks["admin"], "POST", changes+"?dryRun=1", `{"patch":{`+cmds+`}}`); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "CANARY") {
+	if w := call(g.r, toks["admin"], "POST", changes+"?dryRun=1", `{"patch":{`+svcCmds+`}}`); w.Code != http.StatusOK || strings.Contains(w.Body.String(), "CANARY") {
 		t.Errorf("preview: %d %s", w.Code, w.Body)
 	}
-	if w := call(g.r, toks["admin"], "POST", changes, `{"patch":{`+cmds+`}}`); w.Code != http.StatusOK {
+	if w := call(g.r, toks["admin"], "POST", changes, `{"patch":{`+svcCmds+`}}`); w.Code != http.StatusOK {
 		t.Errorf("staged deploy: %d %s", w.Code, w.Body)
 	}
 	for path, body := range map[string]string{
@@ -171,6 +174,9 @@ func TestReadsWithoutSecretsReadShowNoCredential(t *testing.T) {
 		if fmt.Sprint(cmd, rel, secs) != "[sh -c TOKEN=CANARY-"+want+"cmd run] [migrate --password CANARY-"+want+"release] 90" {
 			t.Errorf("stored commands of %s: %v %v %d", name, cmd, rel, secs)
 		}
+	}
+	if st, _, _ := unstructured.NestedStringMap(get(kube.GVRServices, "alpha-web").Object, "spec", "static"); st["buildCmd"] != "TOKEN=CANARY-svcbuildcmd make" || st["outputDir"] != "out" {
+		t.Errorf("stored static block: %v", st)
 	}
 	w := call(g.r, toks["editor"], "GET", "/api/projects/alpha/crons", "")
 	var crons []struct {
@@ -216,7 +222,7 @@ func TestReadsWithoutSecretsReadShowNoCredential(t *testing.T) {
 		t.Fatalf("spec holds no mask:\n%s", doc)
 	}
 	plan := call(g.r, toks["admin"], "POST", apply, doc)
-	for _, field := range []string{`"buildArgs"`, `"url"`, `"command"`, `"onFailure"`} {
+	for _, field := range []string{`"buildArgs"`, `"url"`, `"command"`, `"static"`, `"onFailure"`} {
 		if plan.Code != http.StatusOK || strings.Contains(plan.Body.String(), field) {
 			t.Errorf("plan of the masked spec changes %s: %d %s", field, plan.Code, plan.Body)
 		}
