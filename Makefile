@@ -13,12 +13,16 @@ help:
 	@echo "      preview what 'make ship' would do — no docker push,"
 	@echo "      no gh release, no git push. ALWAYS run this first."
 	@echo ""
-	@echo "  make ship VERSION=v0.7.12"
+	@echo "  make ship VERSION=v0.7.12 BREAKING=no"
 	@echo "      RELEASE A NEW VERSION: bump version files, build web,"
 	@echo "      push kuso-server image to ghcr, detect operator/ changes"
 	@echo "      (auto-build operator image), cross-build CLI binaries,"
 	@echo "      regenerate CHANGELOG, cut GH release with all assets,"
 	@echo "      git commit + tag + push."
+	@echo "      BREAKING=yes|no is required: yes when existing users have to act"
+	@echo "      or lose behaviour. Refuses to ship off main, behind origin/main,"
+	@echo "      or without a green CI run for HEAD; the refusal names the"
+	@echo "      FORCE=<red|running|unknown|branch|behind> that skips it."
 	@echo ""
 	@echo "      Does NOT roll any cluster. Each kuso install pulls"
 	@echo "      itself forward via /api/system/update — instances poll"
@@ -63,7 +67,8 @@ VERSION ?=
 # flow stateless w.r.t. cluster topology — same path your dev box,
 # customer A's box, and customer B's box take.
 ship:
-	@if [ -z "$(VERSION)" ]; then echo "usage: make ship VERSION=vX.Y.Z" >&2; exit 2; fi
+	@if [ -z "$(VERSION)" ]; then echo "usage: make ship VERSION=vX.Y.Z BREAKING=yes|no" >&2; exit 2; fi
+	@case "$(BREAKING)" in yes|no) ;; *) echo "make ship needs BREAKING=yes or BREAKING=no: does this release break anything for existing users?" >&2; exit 2 ;; esac
 	@KUSO_RELEASE_COMMIT=1 KUSO_RELEASE_GH=1 KUSO_RELEASE_CLI=1 ./hack/release.sh $(VERSION)
 
 # `make dry-run` mirrors `make ship` but with --dry-run, so you can
@@ -198,11 +203,12 @@ audit-fast:
 
 # chart-check: the text-level chart/CRD checks from CI's `charts` job
 # (operator RBAC coverage, YAML-ambiguous names, fixture coverage, CRD guard
-# and release-impact fixtures).
+# release-impact and release-gate fixtures).
 chart-check:
 	@python3 hack/chart-check.py rbac names kinds inject
 	@python3 hack/crd_guard_test.py
 	@python3 hack/release_impact_test.py
+	@python3 hack/release_gate_test.py
 
 # chart-apiserver: CI's apiserver dry-run against a throwaway kind cluster.
 chart-apiserver:

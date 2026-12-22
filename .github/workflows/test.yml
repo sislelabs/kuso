@@ -23,10 +23,13 @@ on:
     tags: ["v*.*.*"]
   pull_request:
 
-# A newer push to the same branch/PR makes an in-flight run obsolete.
+# A newer push to a PR makes its in-flight run obsolete. A run on main or a
+# tag always finishes: hack/release.sh ships a commit only on its own result.
+# The run id keeps those from sharing a group, where GitHub drops all but the
+# newest waiting run.
 concurrency:
-  group: test-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  group: test-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
   contents: read
@@ -94,8 +97,8 @@ jobs:
 
       # The chart render tests (server-go/internal/kube/chart_render*_test.go)
       # t.Skip without helm, which would turn them green by not running.
-      - name: helm present (chart render tests must not skip)
-        run: helm version --short
+      - name: helm (chart render tests must not skip)
+        run: hack/ci/install-helm.sh
 
       - name: go test
         env:
@@ -168,6 +171,9 @@ jobs:
           cache: true
           cache-dependency-path: "**/go.sum"
 
+      - name: helm (chart render tests must not skip)
+        run: hack/ci/install-helm.sh
+
       - name: go test (packages with tests -short skips)
         env:
           KUSO_TEST_PG_DSN: postgres://kuso:kuso@localhost:5432/kuso_test?sslmode=disable
@@ -204,10 +210,12 @@ jobs:
         run: hack/ci/audit.sh gofmt
 
       - uses: pnpm/action-setup@fc06bc1257f339d1d5d8b3a19a8cae5388b55320 # v5
+        if: ${{ !cancelled() }}
         with:
           package_json_file: web/package.json
 
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        if: ${{ !cancelled() }}
         with:
           node-version: 24
 
@@ -255,8 +263,8 @@ jobs:
           cache-dependency-path: "**/go.sum"
 
       # The prune tests render the chart with helm first.
-      - name: helm present
-        run: helm version --short
+      - name: helm
+        run: hack/ci/install-helm.sh
 
       - name: go test -run '_Docker$'
         env:
@@ -273,7 +281,7 @@ jobs:
       - name: tools
         run: |
           set -euo pipefail
-          helm version --short
+          hack/ci/install-helm.sh
           python3 -c 'import yaml' 2>/dev/null || sudo apt-get install -y python3-yaml
 
       # Static checks: operator RBAC covers every kind the charts render,
@@ -290,6 +298,9 @@ jobs:
       - name: release impact fixtures
         run: python3 hack/release_impact_test.py
 
+      - name: release gate fixtures
+        run: python3 hack/release_gate_test.py
+
       # The text checks can't see what only the apiserver rejects: a
       # document with no apiVersion, a label that decodes as int/bool, a
       # field the apiserver doesn't serve, a CRD that won't install.
@@ -301,9 +312,9 @@ jobs:
         run: hack/ci/apiserver-validate.sh
 
   web:
-    name: web typecheck + build
+    name: web typecheck + build + e2e
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: web
@@ -339,3 +350,23 @@ jobs:
         # The static export is embedded into the server binary at
         # release time, so a broken web build breaks the release.
         run: pnpm build
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.work
+          cache: true
+          cache-dependency-path: server-go/go.sum
+
+      # Every route in the runner's own Chrome, against the export behind the
+      # server's SPA fallback. The specs mock the API, so the upstream is a
+      # port nothing listens on.
+      - name: Playwright (every route, no backend)
+        env:
+          KUSO_E2E_BASE_URL: http://127.0.0.1:3199
+          KUSO_E2E_CHANNEL: chrome
+        run: |
+          set -euo pipefail
+          (cd ../server-go && go build -o "$RUNNER_TEMP/uipreview" ./cmd/uipreview)
+          "$RUNNER_TEMP/uipreview" -dist "$PWD/out" -upstream http://127.0.0.1:9 -addr 127.0.0.1:3199 &
+          curl -fsS --retry 20 --retry-delay 1 --retry-connrefused -o /dev/null "$KUSO_E2E_BASE_URL/login"
+          pnpm exec playwright test

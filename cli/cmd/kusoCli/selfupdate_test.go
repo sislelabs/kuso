@@ -183,6 +183,7 @@ func TestUpdateTargetNeverDowngrades(t *testing.T) {
 func TestDevBuildIsNotUpdated(t *testing.T) {
 	exe := fakeRelease(t, "v0.53.1", "v0.60.0", nil)
 	cliIsRelease = func() bool { return false }
+	t.Setenv("CI", "")
 	if _, err := selfUpdate(context.Background(), updateOptions{}); err == nil || !strings.Contains(err.Error(), "dev build") {
 		t.Fatalf("err = %v", err)
 	}

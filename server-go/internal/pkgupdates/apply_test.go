@@ -37,6 +37,9 @@ func TestBuildApplyJob(t *testing.T) {
 		t.Errorf("job meta: %s/%s", j.Namespace, j.Name)
 	}
 	pod := j.Spec.Template.Spec
+	if img := pod.Containers[0].Image; !strings.Contains(img, "@sha256:") {
+		t.Errorf("privileged job runs %s, want it pinned by digest", img)
+	}
 	if pod.NodeName != "server2" {
 		t.Errorf("not pinned to node: %q", pod.NodeName)
 	}

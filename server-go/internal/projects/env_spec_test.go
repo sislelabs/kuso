@@ -82,6 +82,58 @@ func TestComputeEnvSpec_KeepsOverriddenGroups(t *testing.T) {
 	}
 }
 
+// Every group on its own: the env that overrides it keeps all of the
+// group's fields, and each other field still follows the service.
+func TestComputeEnvSpec_GuardsEveryOverrideGroup(t *testing.T) {
+	on := true
+	svc := &kube.KusoService{Spec: kube.KusoServiceSpec{
+		Port: 8080, Command: []string{"svc"}, Scale: &kube.KusoScaleSpec{Min: intp(3), Max: 5},
+		Resources:            map[string]any{"limits": map[string]any{"memory": "1Gi"}},
+		RequestLimits:        &kube.KusoRequestLimits{RatePerSecond: 5},
+		Healthcheck:          &kube.KusoHealthcheck{Path: "/healthz"},
+		TCPLiveness:          true,
+		SecurityContext:      &kube.KusoSecurityContext{AllowPrivilegeEscalation: &on},
+		Placement:            &kube.KusoPlacement{Nodes: []string{"n1"}},
+		Volumes:              []kube.KusoVolume{{Name: "data", MountPath: "/data", SizeGi: 1}},
+		Internal:             true,
+		PrivateEgress:        true,
+		PlatformAPIEgress:    true,
+		Stopped:              true,
+		Sleep:                &kube.KusoServiceSleep{Enabled: true},
+		Release:              &kube.KusoReleaseSpec{Command: []string{"migrate"}},
+		SnapshotBeforeDeploy: true,
+	}}
+	in := envSpecInputs{Changed: allServiceFields(), SpreadPolicy: "spread"}
+	mk := func(groups ...string) *kube.KusoEnvironment {
+		return &kube.KusoEnvironment{Spec: kube.KusoEnvironmentSpec{Kind: "custom", Overrides: &kube.KusoEnvOverrides{Fields: groups}}}
+	}
+	own := mk().Spec
+	stamped := computeEnvSpec(svc, mk(), in)
+	for _, g := range OverrideFieldGroups {
+		if g == OverrideFiles || g == OverrideSubscriptions {
+			continue // resolved with reads, not by computeEnvSpec
+		}
+		t.Run(g, func(t *testing.T) {
+			got := computeEnvSpec(svc, mk(g), in)
+			for name, class := range envSpecFieldClass {
+				if !IsOverrideFieldGroup(class) || class == OverrideFiles || class == OverrideSubscriptions {
+					continue
+				}
+				ownV, svcV, gotV := specField(&own, name), specField(&stamped, name), specField(&got, name)
+				if reflect.DeepEqual(ownV, svcV) {
+					t.Fatalf("%s: the test service sets no value, so its guard isn't tested", name)
+				}
+				if class == g && !reflect.DeepEqual(gotV, ownV) {
+					t.Errorf("%s is overridden but became the service's %#v", name, gotV)
+				}
+				if class != g && !reflect.DeepEqual(gotV, svcV) {
+					t.Errorf("%s = %#v, want the service's %#v", name, gotV, svcV)
+				}
+			}
+		})
+	}
+}
+
 func TestDropUnsetVars_KeepsPinnedNames(t *testing.T) {
 	env := &kube.KusoEnvironment{Spec: kube.KusoEnvironmentSpec{
 		EnvOverrides: []string{"PINNED"},

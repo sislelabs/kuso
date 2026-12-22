@@ -56,3 +56,11 @@ func TestBuildJob_TokenNotInSpec(t *testing.T) {
 		}
 	}
 }
+
+// Renovate gets a GitHub App token, so it must not follow a tag.
+func TestRenovateImageIsPinnedByDigest(t *testing.T) {
+	t.Setenv("KUSO_DEPS_IMAGE", "")
+	if img := ImageFromEnv(); !strings.Contains(img, "@sha256:") {
+		t.Errorf("image = %s, want a digest", img)
+	}
+}
