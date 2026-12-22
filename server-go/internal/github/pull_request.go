@@ -29,6 +29,7 @@ type PullRequestEvent struct {
 	RepoID string
 	// HeadRepo names the repo the head branch lives in (logs only).
 	HeadRepo string
+	URL      string // the request's web page
 	Title    string
 	Body     string
 	Author   string
@@ -115,6 +116,7 @@ func (p *prEvent) neutral() *PullRequestEvent {
 		Repo:              p.Repository.FullName,
 		RepoID:            "github.com/" + strings.ToLower(p.Repository.FullName),
 		HeadRepo:          p.PullRequest.Head.Repo.FullName,
+		URL:               fmt.Sprintf("https://github.com/%s/pull/%d", p.Repository.FullName, p.Number),
 		Title:             p.PullRequest.Title,
 		Body:              p.PullRequest.Body,
 		Author:            p.PullRequest.User.Login,

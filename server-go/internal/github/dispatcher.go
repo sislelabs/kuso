@@ -1828,7 +1828,10 @@ func (d *Dispatcher) notifyBumpMerged(project string, pr *PullRequestEvent) {
 	if d.Notifier == nil {
 		return
 	}
+	link, links := targetOf(pr).cardLinks(project, "")
 	d.Notifier.Emit(builds.EventEnvelope{
+		URL:      link,
+		Links:    links,
 		Type:     string(notify.EventDepsMerged),
 		Title:    fmt.Sprintf("Dependency bump merged: %s#%d", pr.Repo, pr.Number),
 		Body:     pr.Title,
@@ -1847,7 +1850,10 @@ func (d *Dispatcher) notifyPreviewRefused(project, service string, t previewTarg
 	if service != "" {
 		scope += "/" + service
 	}
+	link, links := t.cardLinks(project, service)
 	d.Notifier.Emit(builds.EventEnvelope{
+		URL:      link,
+		Links:    links,
 		Type:     "build.failed",
 		Title:    fmt.Sprintf("Preview for %s not deployed: %s", t, scope),
 		Body:     fmt.Sprintf("The preview was not started (it never falls back to production's data): %v", cause),
@@ -1873,7 +1879,10 @@ func (d *Dispatcher) notifyPreviewWithheld(project, service string, t previewTar
 		parts = append(parts, fmt.Sprintf("These keys were not copied because the staging value is identical to production's: %s. "+
 			"Give staging its own value (kuso env set on the staging env) or list the key in the service's previewEnvVars.", strings.Join(keys, ", ")))
 	}
+	link, links := t.cardLinks(project, service)
 	d.Notifier.Emit(builds.EventEnvelope{
+		URL:      link,
+		Links:    links,
 		Type:     "build.failed",
 		Title:    fmt.Sprintf("Preview for %s deployed without some production config: %s/%s", t, project, service),
 		Body:     strings.Join(parts, " ") + " The preview may fail where it needs them.",
