@@ -21,6 +21,7 @@ import (
 	apiv1 "github.com/sislelabs/kuso/api/apiv1"
 	"github.com/sislelabs/kuso/compose"
 
+	"kuso/server/internal/builds"
 	"kuso/server/internal/github"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/spec"
@@ -331,31 +332,19 @@ func prismaProvider(schema string) string {
 	return ""
 }
 
-// parseEnvExample reads KEY=VALUE lines, unquoting values.
+// parseEnvExample is every key of an example file with its value, "" when
+// that can't be read: the plan still has to name the key. The first of a
+// repeated key wins, as in the .env.example import.
 func parseEnvExample(raw string) map[string]string {
 	out := map[string]string{}
-	for _, line := range strings.Split(raw, "\n") {
-		line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "export "))
-		if line == "" || strings.HasPrefix(line, "#") {
-			continue
+	builds.ScanEnvExample(raw, func(e builds.EnvExampleEntry, _ bool) bool {
+		if _, dup := out[e.Key]; !dup {
+			out[e.Key] = e.Value
 		}
-		k, v, ok := strings.Cut(line, "=")
-		k = strings.TrimSpace(k)
-		if !ok || !envKeyRE.MatchString(k) {
-			continue
-		}
-		v = strings.TrimSpace(v)
-		if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
-			v = v[1 : len(v)-1]
-		} else if i := strings.Index(v, " #"); i >= 0 {
-			v = strings.TrimSpace(v[:i])
-		}
-		out[k] = v
-	}
+		return true
+	})
 	return out
 }
-
-var envKeyRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
 // refFor is the addon reference for a URL variable named differently
 // from what the addon provides ("POSTGRES_URL" → db.DATABASE_URL).

@@ -139,7 +139,7 @@ func (s *Service) bakedDifferences(ctx context.Context, project string, b *kube.
 		return nil, fmt.Errorf("get service: %w", err)
 	}
 	vars := to.Spec.EnvVars
-	if isProductionEnv(to) {
+	if kube.IsProductionEnv(to) {
 		vars = svc.Spec.EnvVars
 	}
 	var out []string
@@ -186,7 +186,7 @@ func (s *Service) FollowImage(ctx context.Context, env *kube.KusoEnvironment, im
 	short := strings.TrimPrefix(env.Spec.Service, project+"-")
 	log := slog.Default()
 	var errs []error
-	if isProductionEnv(env) {
+	if kube.IsProductionEnv(env) {
 		if err := s.repointCrons(ctx, ns, project, short, img, log); err != nil {
 			errs = append(errs, fmt.Errorf("repoint crons of %s: %w", short, err))
 		}
@@ -219,7 +219,7 @@ func (s *Service) FollowImage(ctx context.Context, env *kube.KusoEnvironment, im
 			errs = append(errs, fmt.Errorf("update worker %s: %w", worker.Name, err))
 			continue
 		}
-		if isProductionEnv(worker) {
+		if kube.IsProductionEnv(worker) {
 			if err := s.repointCrons(ctx, ns, project, workerShort, img, log); err != nil {
 				errs = append(errs, fmt.Errorf("repoint crons of %s: %w", workerShort, err))
 			}

@@ -345,7 +345,7 @@ func (h *ProjectsHandler) needsEnvs(ctx context.Context) (map[string]needsEnv, e
 		name := e.Labels[kube.LabelEnv]
 		if name == "" {
 			name = "production"
-			if !isProductionEnv(e) {
+			if !kube.IsProductionEnv(e) {
 				name = strings.TrimPrefix(e.Name, e.Spec.Service+"-")
 			}
 		}

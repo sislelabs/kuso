@@ -18,7 +18,6 @@ import (
 	"k8s.io/client-go/dynamic"
 
 	"kuso/server/internal/hostcheck"
-	"kuso/server/internal/kube"
 	"kuso/server/internal/podusage"
 )
 
@@ -412,13 +411,6 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-func isProductionEnv(e *kube.KusoEnvironment) bool {
-	if v := e.Labels[kube.LabelEnv]; v != "" {
-		return v == "production"
-	}
-	return e.Spec.Kind == "production"
 }
 
 func firstLine(s string) string {

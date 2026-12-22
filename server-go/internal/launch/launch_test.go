@@ -129,3 +129,17 @@ func TestPlanMysqlFromPrismaWinsTheDBName(t *testing.T) {
 		t.Fatalf("addons = %s", addons(p))
 	}
 }
+
+func TestPlanReadsEnvExampleLikeTheImport(t *testing.T) {
+	p := plan(t, apiv1.LaunchPlanRequest{RepoURL: "https://github.com/acme/shop", Names: []string{"package.json", ".env.example"}, Files: map[string]string{
+		"package.json": `{"dependencies":{"express":"4"}}`,
+		".env.example": "GREETING=\"hi \\\"you\\\"\" # shown on the page\nMODE=fast\t# or slow\nMODE=slow\nCERT=\"-----BEGIN\nabc\n-----END\"\n",
+	}})
+	e := env(p)
+	if e["GREETING"].Value != `hi "you"` || e["MODE"].Value != "fast" {
+		t.Errorf("env = %+v", e)
+	}
+	if strings.Join(p.NeedValue, ",") != "CERT" {
+		t.Errorf("needValue = %v, want the key whose value spans lines", p.NeedValue)
+	}
+}

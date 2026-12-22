@@ -17,8 +17,6 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -139,59 +137,5 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, out any) error {
 	return json.NewDecoder(body).Decode(out)
 }
 
-// parseCPU returns CPU in millicores. Accepts kube quantity formats
-// like "100m", "0.5", "1". Anything else returns 0 (the panel just
-// shows "—"). Used by both the env-metrics path and the per-node
-// metrics-server slice.
-func parseCPU(s string) int64 {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0
-	}
-	if strings.HasSuffix(s, "n") {
-		// nanocores → millicores
-		n, _ := strconv.ParseInt(strings.TrimSuffix(s, "n"), 10, 64)
-		return n / 1_000_000
-	}
-	if strings.HasSuffix(s, "u") {
-		// microcores
-		n, _ := strconv.ParseInt(strings.TrimSuffix(s, "u"), 10, 64)
-		return n / 1_000
-	}
-	if strings.HasSuffix(s, "m") {
-		n, _ := strconv.ParseInt(strings.TrimSuffix(s, "m"), 10, 64)
-		return n
-	}
-	// Treat as whole cores.
-	if f, err := strconv.ParseFloat(s, 64); err == nil {
-		return int64(f * 1000)
-	}
-	return 0
-}
-
-// parseQuantity returns bytes from a kube quantity string. Handles
-// the common Ki/Mi/Gi suffixes plus plain bytes. Anything else → 0.
-func parseQuantity(s string) int64 {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0
-	}
-	mults := []struct {
-		suf string
-		mul int64
-	}{
-		{"Ei", 1 << 60}, {"Pi", 1 << 50}, {"Ti", 1 << 40},
-		{"Gi", 1 << 30}, {"Mi", 1 << 20}, {"Ki", 1 << 10},
-		{"E", 1_000_000_000_000_000_000}, {"P", 1_000_000_000_000_000},
-		{"T", 1_000_000_000_000}, {"G", 1_000_000_000},
-		{"M", 1_000_000}, {"k", 1_000},
-	}
-	for _, m := range mults {
-		if strings.HasSuffix(s, m.suf) {
-			n, _ := strconv.ParseInt(strings.TrimSuffix(s, m.suf), 10, 64)
-			return n * m.mul
-		}
-	}
-	n, _ := strconv.ParseInt(s, 10, 64)
-	return n
-}
+func parseCPU(s string) int64      { return kube.CPUMilli(s) }
+func parseQuantity(s string) int64 { return kube.QuantityBytes(s) }

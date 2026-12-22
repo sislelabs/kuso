@@ -17,8 +17,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
-	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -224,8 +222,8 @@ func (s *Sampler) podUsage(ctx context.Context) (map[struct{ ns, name string }]p
 	for _, it := range resp.Items {
 		var cpuMilli, memBytes int64
 		for _, c := range it.Containers {
-			cpuMilli += parseCPU(c.Usage.CPU)
-			memBytes += parseQuantity(c.Usage.Memory)
+			cpuMilli += kube.CPUMilli(c.Usage.CPU)
+			memBytes += kube.QuantityBytes(c.Usage.Memory)
 		}
 		out[struct{ ns, name string }{it.Metadata.Namespace, it.Metadata.Name}] = podUsageVal{
 			cpuMilli: cpuMilli,
@@ -233,62 +231,4 @@ func (s *Sampler) podUsage(ctx context.Context) (map[struct{ ns, name string }]p
 		}
 	}
 	return out, true
-}
-
-// parseCPU + parseQuantity are intentionally duplicated from
-// nodemetrics — neither package should import the other, and the
-// parser is six lines plus a switch.
-
-func parseCPU(s string) int64 {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0
-	}
-	suffix := s[len(s)-1]
-	digits := s[:len(s)-1]
-	switch suffix {
-	case 'n':
-		v, _ := strconv.ParseInt(digits, 10, 64)
-		return v / 1_000_000
-	case 'u':
-		v, _ := strconv.ParseInt(digits, 10, 64)
-		return v / 1_000
-	case 'm':
-		v, _ := strconv.ParseInt(digits, 10, 64)
-		return v
-	}
-	v, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return 0
-	}
-	return int64(v * 1000)
-}
-
-func parseQuantity(s string) int64 {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0
-	}
-	type unit struct {
-		suffix string
-		mult   int64
-	}
-	units := []unit{
-		{"Ki", 1 << 10}, {"Mi", 1 << 20}, {"Gi", 1 << 30}, {"Ti", 1 << 40},
-		{"K", 1_000}, {"M", 1_000_000}, {"G", 1_000_000_000}, {"T", 1_000_000_000_000},
-	}
-	for _, u := range units {
-		if strings.HasSuffix(s, u.suffix) {
-			n, err := strconv.ParseFloat(strings.TrimSuffix(s, u.suffix), 64)
-			if err != nil {
-				return 0
-			}
-			return int64(n * float64(u.mult))
-		}
-	}
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return 0
-	}
-	return n
 }
