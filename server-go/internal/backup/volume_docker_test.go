@@ -46,7 +46,7 @@ func newVolumeRig(t *testing.T) *volumeRig {
 	if err != nil {
 		t.Fatal("KUSO_TEST_DOCKER is set but docker is not on PATH")
 	}
-	r := &volumeRig{t: t, docker: docker, image: testsh.BackupImageID(t, docker),
+	r := &volumeRig{t: t, docker: docker, image: testsh.BackupImage(t, docker),
 		id:     fmt.Sprintf("kuso-vol-%d", time.Now().UnixNano()),
 		key:    "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZab",
 		volume: "data", prefix: VolumePrefix("alpha", "alpha-web-production", "data")}
