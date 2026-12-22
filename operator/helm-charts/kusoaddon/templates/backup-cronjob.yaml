@@ -1168,15 +1168,21 @@ spec:
                   # sibling prefixes <TS>.bucket-<name>/, which share the
                   # snapshot's stamp, so retention prunes them together and
                   # the main snapshot's layout is unchanged.
-                  LISTED=1
+                  LISTED=1; FAILED_BUCKETS=""
                   if BUCKETS=$(rclone lsf --dirs-only "src:"); then
                     for B in $(printf '%s\n' "${BUCKETS}" | tr -d '/' | grep -E '^[a-z0-9][a-z0-9.-]{1,62}$' | grep -vxF "${SRC_BUCKET}" || true); do
                       echo "==> syncing extra bucket ${B}"
                       CUR="${TS}.bucket-${B}"
-                      rclone copy "src:${B}" "${SNAP_ROOT}${TS}.bucket-${B}/" \
+                      # One bucket that fails must not cost the others their
+                      # copy, nor stop retention; the Job fails at the end.
+                      if ! { rclone copy "src:${B}" "${SNAP_ROOT}${TS}.bucket-${B}/" \
                         --metadata --transfers 16 --checkers 16 --retries 3 \
-                        --s3-no-check-bucket --stats-one-line --stats 30s
-                      snapshot_manifest "${TS}.bucket-${B}"
+                        --s3-no-check-bucket --stats-one-line --stats 30s \
+                        && snapshot_manifest "${TS}.bucket-${B}"; }; then
+                        echo "ERROR: backup of bucket ${B} failed; removing its incomplete snapshot" >&2
+                        FAILED_BUCKETS="${FAILED_BUCKETS} ${B}"
+                        rclone purge "dst:${BUCKET}/${PREFIX}${CUR}/" || true
+                      fi
                       CUR=""
                     done
                   else
@@ -1185,6 +1191,7 @@ spec:
                   fi
 
                   {{- include "kusoaddon.backupPrune" (dict "mode" "prefixes") | nindent 18 }}
+                  if [ -n "${FAILED_BUCKETS}" ]; then echo "ERROR: bucket backup failed for:${FAILED_BUCKETS}" >&2; exit 1; fi
                   if [ "${LISTED}" = 0 ]; then exit 1; fi
                   echo "==> done"
               {{- include "kusoaddon.backupContainerExtras" . | nindent 14 }}
