@@ -251,17 +251,40 @@ func checkRedirect(req *http.Request, via []*http.Request) error {
 		ErrNotKuso, first.URL.Scheme+"://"+first.URL.Host, req.URL.Scheme+"://"+req.URL.Host, first.Method, req.URL.Scheme+"://"+req.URL.Host)
 }
 
-// checkAnswer refuses a web page that came back as a success: a login wall
-// or a proxy in front of kuso. An addon's web UI is the one real page.
+// checkAnswer refuses a success that didn't come from kuso: a login wall or a
+// proxy in front of it. An addon's web UI is the one real page.
 func checkAnswer(r *resty.Response) error {
-	if r.StatusCode() >= 300 || !strings.HasPrefix(r.Header().Get("Content-Type"), "text/html") {
-		return nil
-	}
 	u := r.Request.RawRequest.URL
-	if strings.Contains(u.Path, "/webui") {
+	if r.StatusCode() >= 300 || strings.Contains(u.Path, "/webui") {
 		return nil
 	}
-	return fmt.Errorf("%w: %s answered with a web page (a login page or proxy in front of it, or the wrong address)", ErrNotKuso, u.Host)
+	if strings.HasPrefix(r.Header().Get("Content-Type"), "text/html") {
+		return fmt.Errorf("%w: %s answered with a web page (a login page or proxy in front of it, or the wrong address)", ErrNotKuso, u.Host)
+	}
+	if foreignWrite(r) {
+		return fmt.Errorf("%w: %s answered the %s with something that is not from kuso (a proxy in front of it, or the wrong address), so don't count on the change", ErrNotKuso, u.Host, r.Request.Method)
+	}
+	return nil
+}
+
+// foreignWrite reports a write answered by something other than kuso. Since
+// v0.9.54 every answer of kuso's carries its version; an older server's is
+// JSON, a typed file, or empty with 201, 202 or 204.
+func foreignWrite(r *resty.Response) bool {
+	switch r.Request.Method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+	default:
+		return false
+	}
+	if r.Header().Get("X-Kuso-Server-Version") != "" {
+		return false
+	}
+	if len(r.Body()) == 0 {
+		return r.StatusCode() == http.StatusOK
+	}
+	media, _, _ := strings.Cut(r.Header().Get("Content-Type"), ";")
+	media = strings.ToLower(strings.TrimSpace(media))
+	return (media == "" || media == "text/plain") && !json.Valid(r.Body())
 }
 
 // newResty builds a resty client for the configured instance; timeout 0
