@@ -6,6 +6,15 @@ import (
 	"time"
 )
 
+// platformURL is where every platform card points: the page lists each
+// component and what is wrong with it.
+const platformURL = "/settings/health"
+
+func platformLinks() []EventLink { return []EventLink{{Label: "Health", URL: platformURL}} }
+
+// nextStep is the command to run from a card, as its own line.
+func nextStep(cmd string) string { return "\nNext: `" + cmd + "`" }
+
 // PlatformUnhealthy: a kuso platform workload (Traefik, buildkitd, the
 // registry, the operator, ...) has been crashlooping or without a ready
 // pod past the watcher's grace period.
@@ -16,6 +25,8 @@ func PlatformUnhealthy(component, namespace, reason string, since time.Time) Eve
 		Title:       "✗ Platform · " + component + " unhealthy",
 		Description: reason,
 		Body:        reason,
+		URL:         platformURL,
+		Links:       platformLinks(),
 		Fields: []EventField{
 			{Name: "Component", Value: "`" + namespace + "/" + component + "`", Inline: true},
 		},
@@ -40,6 +51,7 @@ func PlatformRecovered(component string, downFor time.Duration) Event {
 		Title:       "✓ Platform · " + component + " recovered",
 		Description: desc,
 		Body:        desc,
+		URL:         platformURL,
 		DurationMs:  downFor.Milliseconds(),
 		Extra:       map[string]string{"component": component},
 	}
@@ -52,8 +64,10 @@ func IngressDown(source, detail string) Event {
 		Type:        EventIngressDown,
 		Severity:    "error",
 		Title:       "✗ Ingress down · " + source,
-		Description: detail,
+		Description: detail + nextStep("kuso get events --namespace traefik"),
 		Body:        detail,
+		URL:         platformURL,
+		Links:       platformLinks(),
 		Extra:       map[string]string{"source": source},
 	}
 }
@@ -66,22 +80,26 @@ func AlertEngineDegraded(failures int, lastErr string) Event {
 		Type:        EventAlertEngineDown,
 		Severity:    "error",
 		Title:       "✗ Alert engine degraded · Prometheus unreachable",
-		Description: desc,
+		Description: desc + nextStep("kuso get events"),
 		Body:        desc,
+		URL:         platformURL,
+		Links:       platformLinks(),
 	}
 }
 
 // AlertRulesFailing: alert rules that can't be evaluated, so they can't
 // fire. source tells it apart from the Prometheus outage above.
 func AlertRulesFailing(rules []string, failures int, lastErr string) Event {
-	desc := fmt.Sprintf("%d alert rule(s) failed %d checks in a row and cannot fire: %s. Last error: %s",
-		len(rules), failures, strings.Join(rules, ", "), lastErr)
+	desc := fmt.Sprintf("%s failed %d checks in a row and cannot fire: %s. Last error: %s",
+		Plural(len(rules), "alert rule"), failures, strings.Join(rules, ", "), lastErr)
 	return Event{
 		Type:        EventAlertEngineDown,
 		Severity:    "error",
 		Title:       "✗ Alert engine degraded · rules not evaluated",
 		Description: desc,
 		Body:        desc,
+		URL:         "/settings/alerts",
+		Links:       []EventLink{{Label: "Alert rules", URL: "/settings/alerts"}},
 		Extra:       map[string]string{"source": "rules"},
 	}
 }

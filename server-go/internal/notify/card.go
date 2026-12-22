@@ -96,10 +96,24 @@ const (
 	whyReason
 )
 
-// pingReason is the one-line plain-text "what broke" that follows a ping:
-// the diagnosis when kuso has one, else the first line of the description,
-// else the Reason field, else the title. It's the message content Discord
-// shows in a push notification, so it carries no markdown.
+// pingLine is the plain-text line that follows a ping: what and where
+// (the title), then why. It is all a phone's push notification shows, so
+// it carries no markdown.
+func pingLine(e Event) (string, whySource) {
+	headline := truncateRunes(strings.TrimLeftFunc(cardTitle(e), func(r rune) bool {
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
+	}), 160)
+	why, src := pingReason(e)
+	if src == whyTitle && why == "" {
+		return headline, whyTitle
+	}
+	return headline + ": " + why, src
+}
+
+// pingReason is the "why" of pingLine: the diagnosis when kuso has one,
+// else the first line of the description, else the Reason field, else ""
+// (the title is all there is). The first row of a list stays on the card
+// too, so its source is the title.
 func pingReason(e Event) (string, whySource) {
 	plain := func(s string) string {
 		s = discordToMarkup(expandTimes(s, markupPlain), markupPlain)
@@ -113,7 +127,19 @@ func pingReason(e Event) (string, whySource) {
 			return why, whyDiagnosis
 		}
 	}
-	if why := plain(cardDescription(e)); why != "" {
+	desc := cardDescription(e)
+	if rows := bullets(desc); len(rows) > 1 {
+		more := len(rows) - 1
+		if m := moreRowsRE.FindStringSubmatch(rows[more]); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			more += n - 1
+		}
+		return fmt.Sprintf("%s (+%d more)", plain(rows[0]), more), whyTitle
+	}
+	if isKubeJobMessage(desc) {
+		desc = kubeJobSentence(e, desc)
+	}
+	if why := plain(desc); why != "" {
 		return why, whyDescription
 	}
 	for _, f := range e.Fields {
@@ -123,7 +149,7 @@ func pingReason(e Event) (string, whySource) {
 			}
 		}
 	}
-	return e.Title, whyTitle
+	return "", whyTitle
 }
 
 // dropFirstLine removes s's first line (the one a ping already showed).
@@ -312,8 +338,8 @@ func shortProse(s string) string {
 	if s == "" {
 		return ""
 	}
-	if isBulleted(s) {
-		return truncateRunes(s, listMaxRunes)
+	if len(bullets(s)) > 1 {
+		return clipBullets(s)
 	}
 	if !strings.Contains(s, "```") {
 		var keep []string
@@ -333,15 +359,57 @@ func shortProse(s string) string {
 	return truncateRunes(s, proseMaxRunes*2)
 }
 
-// isBulleted: more than one line starts with "• ".
-func isBulleted(s string) bool {
-	n := 0
+// bullets are the rows of s that start with "• ", without the bullet.
+func bullets(s string) []string {
+	var rows []string
 	for _, l := range strings.Split(s, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(l), "• ") {
-			n++
+		if row, ok := strings.CutPrefix(strings.TrimSpace(l), "• "); ok {
+			rows = append(rows, row)
 		}
 	}
-	return n > 1
+	return rows
+}
+
+// moreRowsRE matches the last row of a list an emit site already cut.
+var moreRowsRE = regexp.MustCompile(`^…and (\d+) more$`)
+
+// clipBullets cuts a list at a whole row once it passes listMaxRunes and
+// says how many rows are missing.
+func clipBullets(s string) string {
+	if len([]rune(s)) <= listMaxRunes {
+		return s
+	}
+	lines := strings.Split(s, "\n")
+	keep, size := 0, 0
+	for ; keep < len(lines); keep++ {
+		if size += len([]rune(lines[keep])) + 1; size > listMaxRunes {
+			break
+		}
+	}
+	if keep == 0 {
+		return truncateRunes(s, listMaxRunes)
+	}
+	more := 0
+	for _, row := range bullets(strings.Join(lines[keep:], "\n")) {
+		if m := moreRowsRE.FindStringSubmatch(row); m != nil {
+			n, _ := strconv.Atoi(m[1])
+			more += n
+		} else {
+			more++
+		}
+	}
+	out := strings.Join(lines[:keep], "\n")
+	if more > 0 {
+		out += fmt.Sprintf("\n• …and %d more", more)
+	}
+	return out
+}
+
+// codeFence wraps log text in a code block. Log text is whatever an app
+// printed; a ``` inside it would end the block and turn the rest into
+// live markdown, links included.
+func codeFence(s string) string {
+	return "```\n" + strings.ReplaceAll(s, "```", "`\u200b`\u200b`") + "\n```"
 }
 
 // cardTitle is the event title with a status glyph in front. Most emit

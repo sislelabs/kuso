@@ -36,8 +36,10 @@ func TestEventTypes_ServesCatalogue(t *testing.T) {
 	}
 	byType := map[string]map[string]any{}
 	for _, e := range got {
-		if len(e) != 4 {
-			t.Errorf("entry has keys %v, want exactly type/label/group/defaultMention", e)
+		for _, k := range []string{"type", "label", "group", "defaultMention"} {
+			if _, ok := e[k].(string); !ok {
+				t.Errorf("entry %v lacks %s", e, k)
+			}
 		}
 		byType[e["type"].(string)] = e
 	}
@@ -50,7 +52,13 @@ func TestEventTypes_ServesCatalogue(t *testing.T) {
 	if byType["node.updates-applied"] == nil {
 		t.Error("node.updates-applied missing")
 	}
-	for _, dead := range []string{"build.started", "deploy.rolled", "test.ping"} {
+	if byType["ingress.down"]["alwaysSent"] != true || byType["build.succeeded"]["alwaysSent"] != nil {
+		t.Errorf("alwaysSent: ingress.down %v, build.succeeded %v", byType["ingress.down"], byType["build.succeeded"])
+	}
+	if byType["pod.crashed"]["closedBy"] != "pod.recovered" {
+		t.Errorf("pod.crashed entry = %v", byType["pod.crashed"])
+	}
+	for _, dead := range []string{"build.started", "deploy.rolled", "build.superseded", "deps.merged", "test.ping"} {
 		if byType[dead] != nil {
 			t.Errorf("%s must not be offered", dead)
 		}

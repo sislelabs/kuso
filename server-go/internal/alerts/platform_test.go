@@ -98,6 +98,11 @@ func TestPlatformTrafficDropFiresOnce(t *testing.T) {
 	if n := countType(got, notify.EventPlatformRecovered); n != 1 {
 		t.Fatalf("recovered count = %d, want 1", n)
 	}
+	// Alert and recovery carry the same clock here; the 15 silent minutes
+	// before the alert are part of the outage.
+	if d := time.Duration(got[len(got)-1].DurationMs) * time.Millisecond; d != 15*time.Minute {
+		t.Errorf("outage length = %v, want 15m", d)
+	}
 }
 
 // The live false alarm: a low-traffic cluster gets requests in bursts

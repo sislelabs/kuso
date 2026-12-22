@@ -414,6 +414,23 @@ func singleTargetEnv(targets []buildTarget) string {
 	return ""
 }
 
+// deployedExtra tells the feed what a build.succeeded closes: Env already
+// names a single environment, several are listed, and an image that was
+// not deployed closes nothing (db.deployedLater).
+func deployedExtra(short string, targets []buildTarget, notDeployed bool) map[string]string {
+	if notDeployed {
+		return map[string]string{"notDeployed": "true"}
+	}
+	if len(targets) < 2 {
+		return nil
+	}
+	list := make([]string, 0, len(targets))
+	for _, t := range targets {
+		list = append(list, short+"/"+t.Env)
+	}
+	return map[string]string{"deployed": strings.Join(list, ",")}
+}
+
 // buildCardLinks is the action row for a build.* card. phase is
 // succeeded / failed / release-failed / cancelled / superseded. c is
 // the failure classification (failed only; may be nil).

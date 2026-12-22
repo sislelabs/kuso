@@ -47,6 +47,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/cronsched"
+	"kuso/server/internal/db"
 	"kuso/server/internal/httpx"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
@@ -140,6 +141,12 @@ type Watcher struct {
 	// its schedule, so the cron is read once per run rather than every
 	// tick. Zero = never, or already alerted. Pruned with dispatched.
 	overrun map[types.UID]time.Time
+
+	// settled holds the completed Jobs already checked against open
+	// failures. Pruned with dispatched.
+	settled map[types.UID]struct{}
+	// openEvents is a test seam; nil = Notify.OpenEvents.
+	openEvents func(ctx context.Context, types ...notify.EventType) ([]db.NotificationEvent, error)
 
 	// now is overridable for tests; nil means time.Now.
 	now func() time.Time
@@ -265,6 +272,7 @@ func (w *Watcher) tick(ctx context.Context) {
 	}
 	wg.Wait()
 	w.checkOverruns(ctx, jobList)
+	w.closeRecovered(ctx, jobList)
 	// Prune dispatched UIDs that no longer correspond to a live Job.
 	// failedJobsHistoryLimit bounds Jobs IN THE CLUSTER, not entries in
 	// this map — without an explicit prune the map grows for the life of
@@ -280,10 +288,73 @@ func (w *Watcher) tick(ctx context.Context) {
 			delete(w.dispatched, uid)
 		}
 	}
+	for uid := range w.settled {
+		if _, ok := live[uid]; !ok {
+			delete(w.settled, uid)
+		}
+	}
 	for uid := range w.overrun {
 		if _, ok := live[uid]; !ok {
 			delete(w.overrun, uid)
 		}
+	}
+	w.mu.Unlock()
+}
+
+// closeRecovered ends the open failures of crons that have since run to the
+// end. It shows in the feed only: channels never announced a failed cron as
+// an outage, so they get no all-clear either.
+func (w *Watcher) closeRecovered(ctx context.Context, jobs []*batchv1.Job) {
+	done := map[string]time.Time{} // cron -> its newest completion
+	var fresh []types.UID
+	w.mu.Lock()
+	for _, job := range jobs {
+		if _, seen := w.settled[job.UID]; seen || job.Status.CompletionTime == nil || !jobFinished(job) || isFailed(job) {
+			continue
+		}
+		fresh = append(fresh, job.UID)
+		if cron, at := job.Labels["kuso.sislelabs.com/cron"], job.Status.CompletionTime.Time; at.After(done[cron]) {
+			done[cron] = at
+		}
+	}
+	w.mu.Unlock()
+	list, emit := w.openEvents, w.emitter()
+	if list == nil {
+		list = w.Notify.OpenEvents
+	}
+	if len(fresh) == 0 || emit == nil {
+		return
+	}
+	open, err := list(ctx, notify.EventCronFailed)
+	if err != nil {
+		w.Logger.Warn("cronwatch list open failures", "err", err)
+		return
+	}
+	closed := map[string]bool{}
+	for _, ev := range open {
+		cron := ev.Extra["cron"]
+		if cron == "" { // sent before the event carried it
+			cron = ev.Title[strings.LastIndexByte(ev.Title, '/')+1:]
+		}
+		at, ok := done[cron]
+		if key := ev.Project + "/" + ev.Service + "/" + cron; ok && at.After(ev.CreatedAt) && !closed[key] {
+			closed[key] = true
+			msg := "It ran to the end " + notify.TimeToken(at) + "."
+			emit(notify.Event{
+				Type: notify.EventCronFailed, Severity: "info", Audience: notify.AudienceFeedOnly,
+				Project: ev.Project, Service: ev.Service, URL: ev.URL,
+				Title:       "✓ Cron runs again · " + notify.Scope(ev.Project, cron, ""),
+				Description: msg, Body: "It ran to the end.",
+				Extra: map[string]string{"cron": cron, "state": "resolved"},
+			})
+		}
+	}
+	w.mu.Lock()
+	if w.settled == nil {
+		w.settled = map[types.UID]struct{}{}
+	}
+	for _, uid := range fresh {
+		w.settled[uid] = struct{}{}
 	}
 	w.mu.Unlock()
 }
@@ -402,6 +473,7 @@ func cronOverrunEvent(cron *kube.KusoCron, job *batchv1.Job, started, skipped, n
 		Severity: "warn",
 		Fields:   fields,
 		Links:    links,
+		Extra:    map[string]string{"cron": cron.Name},
 	}
 }
 
@@ -570,6 +642,7 @@ func cronFailedEvent(cron *kube.KusoCron, job *batchv1.Job, pf podFailure) notif
 		Severity:    "warn",
 		Fields:      fields,
 		Links:       links,
+		Extra:       map[string]string{"cron": cron.Name},
 	}
 }
 

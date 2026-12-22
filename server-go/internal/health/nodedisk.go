@@ -52,6 +52,11 @@ func (w *Watcher) checkNodeDisks(ctx context.Context, onDisk map[string][]string
 	for i := range nodes.Items {
 		ptrs = append(ptrs, &nodes.Items[i])
 	}
+	names := make(map[string]bool, len(ptrs))
+	for _, n := range ptrs {
+		names[n.Name] = true
+	}
+	w.clearGone(lctx, names)
 	disks := w.readNodeDisks(lctx, ptrs)
 	for _, n := range ptrs {
 		fs, ok := disks[n.Name]

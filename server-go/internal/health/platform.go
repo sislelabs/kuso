@@ -144,7 +144,7 @@ func (w *Watcher) checkPlatform(ctx context.Context) {
 		}
 		if len(o.pods) > 0 {
 			if n := w.recordOOMs(key, o.pods, now); obs.crash == "" && n >= platformOOMCount {
-				obs.crash = fmt.Sprintf("OOMKilled %d times in %s", n, platformOOMWindow)
+				obs.crash = fmt.Sprintf("ran out of memory %d times in %d min", n, int(platformOOMWindow.Minutes()))
 			}
 		}
 		w.mu.Lock()
@@ -166,8 +166,9 @@ func (w *Watcher) checkPlatform(ctx context.Context) {
 			}
 			if !ep.alerted && now.Sub(ep.badSince) >= grace {
 				ep.alerted = true
-				pending = append(pending, platformPending{key: key, ep: ep,
-					event: notify.PlatformUnhealthy(t.Component, ns, reason, ep.badSince)})
+				e := notify.PlatformUnhealthy(t.Component, ns, reason, ep.badSince)
+				e.Description = fmt.Sprintf("%s\nNext: `kuso get events --namespace %s`", reason, ns)
+				pending = append(pending, platformPending{key: key, ep: ep, event: e})
 			}
 		case ep != nil && ep.alerted:
 			if !obs.ready {

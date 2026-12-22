@@ -58,6 +58,42 @@ func TestChannelAdmitsAudience(t *testing.T) {
 	}
 }
 
+// The live channel this comes from listed 13 events and got no platform,
+// ingress, deploy-regression or update-failure alert, and never saw a
+// crash close.
+func TestChannelAdmits_CustomListStillGetsCriticalAndClosers(t *testing.T) {
+	list := db.Notification{Enabled: true, Type: "discord", Events: []string{"build.started", "build.failed", "pod.crashed", "node.unreachable"}}
+	optedOut := list
+	optedOut.Config = map[string]any{ConfigSkipCritical: true}
+	scoped := list
+	scoped.Pipelines = []string{"shop"}
+	for _, c := range []struct {
+		typ                   EventType
+		list, optedOut, scope bool
+	}{
+		{EventBuildFailed, true, true, true},
+		{EventPodRecovered, true, true, true},
+		{EventNodeRecovered, true, true, true},
+		{EventIngressDown, true, false, false},
+		{EventPlatformRecovered, true, false, false},
+		{EventDeployRegressed, true, false, false},
+		{EventUpdateRejected, true, false, false},
+		{EventUptimeRecovered, false, false, false},
+		{EventVulnsFound, false, false, false},
+	} {
+		e := Event{Type: c.typ, Project: "shop"}
+		if got := [3]bool{channelAdmits(list, e), channelAdmits(optedOut, e), channelAdmits(scoped, e)}; got != [3]bool{c.list, c.optedOut, c.scope} {
+			t.Errorf("%s: list/opted out/scoped = %v, want %v", c.typ, got, [3]bool{c.list, c.optedOut, c.scope})
+		}
+	}
+	all := db.Notification{Enabled: true, Type: "discord"}
+	for _, typ := range []EventType{EventBuildSuperseded, EventDepsMerged} {
+		if channelAdmits(all, Event{Type: typ}) {
+			t.Errorf("%s is bell-only but reached a channel", typ)
+		}
+	}
+}
+
 func TestCatalogueMatchesAllEventTypes(t *testing.T) {
 	inAll := map[EventType]bool{}
 	for _, e := range AllEventTypes {
@@ -260,5 +296,28 @@ func TestEmit_NonLeaderEnqueuesAndRunsHook(t *testing.T) {
 	}
 	if hookCalls != 1 {
 		t.Errorf("event hook ran %d times on a non-singletons-leader, want 1", hookCalls)
+	}
+}
+
+// A muted project's error alert was delivered but its all-clear was not.
+func TestEmit_MutedProjectGetsTheAllClearOfItsPages(t *testing.T) {
+	d := openNotifyTestDB(t)
+	addChannel(t, d, "ops", nil)
+	if err := d.SetProjectNotificationMute(context.Background(), "shop", "ivo"); err != nil {
+		t.Fatal(err)
+	}
+	disp := New(d, quietLogger(), 0)
+	extra := func(sev string) map[string]string {
+		return map[string]string{"project": "shop", "rule_id": "r1", "severity": sev}
+	}
+	disp.Emit(AlertFired("5xx", "b", "warn", extra("warn")))
+	disp.Emit(AlertResolved("5xx", "ok", extra("warn")))
+	if got := outboxChannels(t, d); len(got) != 0 {
+		t.Fatalf("a muted warn alert reached %v", got)
+	}
+	disp.Emit(AlertFired("5xx", "b", "error", extra("error")))
+	disp.Emit(AlertResolved("5xx", "ok", extra("error")))
+	if got := outboxChannels(t, d); len(got) != 2 {
+		t.Fatalf("outbox rows = %d, want the page and its all-clear", len(got))
 	}
 }

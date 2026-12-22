@@ -4,13 +4,15 @@ import { useSyncExternalStore } from "react";
 // (internal/db/notification_events.go): failures and warnings, fired
 // alerts, security findings and kuso update notices. Applied client-side
 // too because servers older than the ?attention= filter ignore it. An
-// alert's all-clear keeps the alert.fired type, so it's excluded by state.
+// all-clear can keep its problem's type, so it's excluded by state. Which
+// problems a later event closed is the server's call.
 export function needsAttention(e: { type: string; severity?: string; extra?: Record<string, string> }): boolean {
-  if (e.type === "alert.fired" && e.extra?.state === "resolved") return false;
+  if (e.extra?.state === "resolved") return false;
+  if (e.type === "build.succeeded" || e.type === "build.superseded") return false;
   return (
     e.severity === "warn" ||
     e.severity === "error" ||
-    (e.type === "alert.fired" && e.extra?.state !== "resolved") ||
+    e.type === "alert.fired" ||
     e.type === "update.available" ||
     e.type.startsWith("security.")
   );

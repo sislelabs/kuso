@@ -18,6 +18,8 @@ package pkgupdates
 
 import (
 	"encoding/json"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,11 +29,9 @@ import (
 // Annotation is the node annotation key the probe writes.
 const Annotation = "kuso.sislelabs.com/pkg-updates"
 
-// aggregateNotifiedKey holds the last UTC date (YYYY-MM-DD) we emitted
-// the daily host-package-updates digest. One key for the whole cluster,
-// not one per node: the notification is a single once-a-day summary
-// across ALL nodes with pending updates, so the dedup watermark is a
-// single date watermark too.
+// aggregateNotifiedKey holds the UTC date (YYYY-MM-DD) of the last
+// host-updates digest and the nodes it covered (digestState). One key for
+// the whole cluster: the digest is one summary across all nodes.
 const aggregateNotifiedKey = "pkgupdates.aggregate.lastNotified"
 
 // Advisory is the parsed per-node package-update summary. Mirrors the
@@ -89,44 +89,94 @@ func ParseAnnotation(node, raw string) Advisory {
 	return a
 }
 
-// shouldNotifyAggregate decides whether to emit the daily digest, given
-// today's UTC date and the date we last emitted. It fires at most once
-// per UTC day: an operator who hasn't patched yet gets ONE summary a day
-// across all nodes, not one page per node per probe cycle. todayDate and
-// lastNotifiedDate are YYYY-MM-DD strings; an empty last date means we've
-// never notified, so the first run of a day always fires.
-func shouldNotifyAggregate(todayDate, lastNotifiedDate string) bool {
-	return todayDate != "" && todayDate != lastNotifiedDate
+// digestEvery repeats a digest nobody acted on.
+const digestEvery = 7 * 24 * time.Hour
+
+// digestState is what the last digest said: "2026-12-22 node-a node-b*",
+// where * marks a node that also needs a reboot. Older servers stored the
+// date alone, which leaves known false.
+type digestState struct {
+	date  string
+	nodes map[string]bool // -> needs a reboot
+	known bool
+}
+
+func parseDigestState(s string) digestState {
+	date, rest, known := strings.Cut(s, " ")
+	st := digestState{date: date, nodes: map[string]bool{}, known: known}
+	for _, n := range strings.Fields(rest) {
+		name := strings.TrimSuffix(n, "*")
+		st.nodes[name] = name != n
+	}
+	return st
+}
+
+func (s digestState) String() string {
+	out := s.date + " "
+	for i, n := range slices.Sorted(maps.Keys(s.nodes)) {
+		if i > 0 {
+			out += " "
+		}
+		if out += n; s.nodes[n] {
+			out += "*"
+		}
+	}
+	return out
+}
+
+// nextDigest compares the nodes with updates to what the last digest said.
+// It is sent when a node or a needed reboot is new, and again after a week
+// if nothing was done; the same list every day is noise. next is what to
+// remember either way.
+func nextDigest(now time.Time, last digestState, all []Advisory) (send bool, next digestState) {
+	next = digestState{date: last.date, nodes: map[string]bool{}, known: true}
+	grew := false
+	for _, a := range all {
+		reboot, before := last.nodes[a.Node]
+		switch {
+		case a.HasUpdates():
+			next.nodes[a.Node] = a.RebootRequired
+			grew = grew || !before || (a.RebootRequired && !reboot)
+		case !a.Present && before: // not probed right now
+			next.nodes[a.Node] = reboot
+		}
+	}
+	if len(next.nodes) == 0 {
+		return false, next
+	}
+	sent, err := time.Parse(time.DateOnly, last.date)
+	if send = err != nil || now.Sub(sent) >= digestEvery || (last.known && grew); send {
+		next.date = now.UTC().Format(time.DateOnly)
+	}
+	return send, next
 }
 
 // nodesURL is the in-app nodes page, where updates are reviewed and applied.
 const nodesURL = "/settings/nodes"
 
-// aggregateTitleBody renders the once-a-day digest copy for every node
+// aggregateTitleBody renders the digest copy for every node
 // that currently has actionable updates. advisories must be pre-filtered
 // to HasUpdates()==true and non-empty (the caller checks). The body
-// leads with the node count, then one line per node.
+// is one line per node.
 func aggregateTitleBody(advisories []Advisory) (title, body string) {
-	title = "⚠ Host updates available"
-
-	anyReboot := false
+	reboots := 0
 	for _, a := range advisories {
 		if a.RebootRequired {
-			anyReboot = true
-			break
+			reboots++
 		}
 	}
-
-	nodeWord := "node"
-	if len(advisories) != 1 {
-		nodeWord = "nodes"
+	n := len(advisories)
+	need := " need"
+	if n == 1 {
+		need = " needs"
 	}
-	title += " · " + itoa(len(advisories)) + " " + nodeWord
-	reboot := ""
-	if anyReboot {
-		reboot = " (reboot required on some)"
+	title = "⚠ " + notify.Plural(n, "node") + need + " host updates"
+	switch {
+	case reboots == n:
+		title += " and a reboot"
+	case reboots > 0:
+		title += ", " + itoa(reboots) + " also a reboot"
 	}
-	body = itoa(len(advisories)) + " " + nodeWord + " with pending host package updates" + reboot + ".\n"
 	for _, a := range advisories {
 		// The probe reports a total count only (no security split), so
 		// the count is what gets bolded.
@@ -140,12 +190,12 @@ func aggregateTitleBody(advisories []Advisory) (title, body string) {
 		if len(a.Sample) > 0 {
 			line += " — e.g. " + strings.Join(a.Sample, ", ")
 		}
-		body += "\n" + line
+		body += line + "\n"
 	}
-	return title, body
+	return title, strings.TrimSpace(body)
 }
 
-// digestEvent is the daily node.updates-available card.
+// digestEvent is the node.updates-available card.
 func digestEvent(advisories []Advisory) notify.Event {
 	title, body := aggregateTitleBody(advisories)
 	return notify.Event{
@@ -159,6 +209,16 @@ func digestEvent(advisories []Advisory) notify.Event {
 		// notify.mentionFor only @here-pings error events.
 		Severity: "warn",
 		Links:    []notify.EventLink{{Label: "Nodes", URL: nodesURL}},
+	}
+}
+
+// updatesDoneEvent closes the digest: no node has updates left.
+func updatesDoneEvent() notify.Event {
+	msg := "No node has pending host package updates."
+	return notify.Event{
+		Type: notify.EventNodeUpdatesAvailable, Severity: "info", URL: nodesURL,
+		Title: "✓ Hosts are up to date", Description: msg, Body: msg,
+		Extra: map[string]string{"state": "resolved"},
 	}
 }
 

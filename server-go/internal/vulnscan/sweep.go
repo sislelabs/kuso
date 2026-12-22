@@ -1,12 +1,16 @@
 package vulnscan
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"kuso/server/internal/db"
@@ -360,12 +364,11 @@ func (s *Sweeper) baseline(ctx context.Context) (active bool, through int64, err
 	return true, n, nil
 }
 
-// AlertNew emits one vulnerabilities_found per owner whose latest
-// successful scans hold fixable critical/high findings not yet notified
-// for it. Owners with a scan still queued/running wait, so a sweep's
-// results arrive as one alert, not one per image. While the first-ever
-// sweep runs nothing alerts; when it's done finishBaseline records every
-// finding as notified and sends one summary.
+// AlertNew sends one digest of the fixable critical/high findings that the
+// owners of the running images have not been told about, grouped by image. It
+// waits until no scan of a running image is queued or running, so a sweep is
+// one message. While the first-ever sweep runs nothing alerts; when it's done
+// finishBaseline records every finding as notified and sends one summary.
 func (s *Sweeper) AlertNew(ctx context.Context, st db.VulnScanSettings) error {
 	if st.Mode == ModeOff {
 		return nil
@@ -420,28 +423,22 @@ func (s *Sweeper) AlertNew(ctx context.Context, st db.VulnScanSettings) error {
 	if err != nil {
 		return err
 	}
+	fresh := false
+	for d, sc := range latest {
+		fresh = fresh || sc.ID != s.alertedScans[d]
+	}
+	if !fresh {
+		return nil
+	}
+	if n, err := s.DB.CountActiveVulnScans(ctx, all); err != nil || n > 0 {
+		return err
+	}
 	sort.Strings(keys)
-	pending := false
 	findingsByScan := map[int64][]db.VulnFinding{}
+	newIDs := map[string][]string{}
+	var news, open []ownerFindings
 	for _, k := range keys {
 		o := owners[k]
-		fresh := false
-		for _, d := range o.digests {
-			if sc, ok := latest[d]; ok && sc.ID != s.alertedScans[d] {
-				fresh = true
-			}
-		}
-		if !fresh {
-			continue
-		}
-		active, err := s.DB.CountActiveVulnScans(ctx, o.digests)
-		if err != nil {
-			return err
-		}
-		if active > 0 {
-			pending = true
-			continue
-		}
 		var findings []db.VulnFinding
 		for _, d := range o.digests {
 			sc, ok := latest[d]
@@ -462,26 +459,123 @@ func (s *Sweeper) AlertNew(ctx context.Context, st db.VulnScanSettings) error {
 		if err != nil {
 			return err
 		}
-		ids, err := s.DB.UnnotifiedVulnIDs(ctx, k, AlertCandidates(findings, ignores, st.NotifyMinSeverity, now))
+		candidates := AlertCandidates(findings, ignores, st.NotifyMinSeverity, now)
+		if len(candidates) > 0 {
+			open = append(open, ownerFindings{o.img, alertItems(findings, candidates)})
+		}
+		ids, err := s.DB.UnnotifiedVulnIDs(ctx, k, candidates)
 		if err != nil {
 			return err
 		}
-		if len(ids) == 0 {
-			continue
+		if len(ids) > 0 {
+			newIDs[k] = ids
+			news = append(news, ownerFindings{o.img, alertItems(findings, ids)})
 		}
-		if err := s.Notify.EmitDurable(notify.VulnerabilitiesFound(notifyOwner(o.img), alertItems(findings, ids))); err != nil {
-			s.log().Warn("vulnscan: emit vulnerabilities_found", "owner", k, "err", err)
-			pending = true // retried next tick; nothing was recorded
-			continue
-		}
+	}
+	if err := s.announce(ctx, news, open); err != nil {
+		s.log().Warn("vulnscan: emit vulnerabilities_found", "err", err)
+		return nil // retried next tick; nothing was recorded
+	}
+	for k, ids := range newIDs {
 		if err := s.DB.MarkVulnsNotified(ctx, k, ids); err != nil {
 			return err
 		}
 	}
-	if !pending {
-		s.setAlerted(latest)
+	s.setAlerted(latest)
+	return nil
+}
+
+type ownerFindings struct {
+	img   db.VulnImage
+	items []notify.VulnItem
+}
+
+// announce sends the digest of what is new. open is everything still
+// unfixed: when that is empty, or only covered by the one-row-per-owner
+// alerts of older servers, the feed gets a row that closes the earlier ones.
+func (s *Sweeper) announce(ctx context.Context, news, open []ownerFindings) error {
+	if len(news) > 0 {
+		e := notify.VulnDigest(groupByImage(news))
+		e.Audience = notify.AudienceUnscoped
+		if err := s.Notify.EmitDurable(e); err != nil {
+			return err
+		}
+		e.Audience = notify.AudienceFeedOnly
+		_ = s.Notify.EmitDurable(e)
+		// A channel limited to some projects gets theirs alone.
+		byProject := map[string][]ownerFindings{}
+		for _, o := range news {
+			if o.img.Project != "" {
+				byProject[o.img.Project] = append(byProject[o.img.Project], o)
+			}
+		}
+		for _, project := range slices.Sorted(maps.Keys(byProject)) {
+			e := notify.VulnDigest(groupByImage(byProject[project]))
+			e.Project, e.Audience, e.NoFeed = project, notify.AudienceScoped, true
+			if err := s.Notify.EmitDurable(e); err != nil {
+				s.log().Warn("vulnscan: emit project digest", "project", project, "err", err)
+			}
+		}
+		return nil
+	}
+	rows, err := s.DB.ListOpenNotificationEvents(ctx, []string{string(notify.EventVulnsFound)})
+	if err != nil {
+		return err
+	}
+	legacy := slices.ContainsFunc(rows, func(r db.NotificationEvent) bool { return r.Extra["digest"] == "" })
+	switch {
+	case len(rows) > 0 && len(open) == 0:
+		return s.Notify.EmitDurable(notify.VulnsCleared())
+	case legacy:
+		e := notify.VulnDigest(groupByImage(open))
+		e.Audience = notify.AudienceFeedOnly
+		return s.Notify.EmitDurable(e)
 	}
 	return nil
+}
+
+// groupByImage folds owners that run the same image into one group, the
+// worst image first.
+func groupByImage(owners []ownerFindings) []notify.VulnGroup {
+	groups := map[string]*notify.VulnGroup{}
+	var keys []string
+	for _, o := range owners {
+		repo := ImageRepo(o.img.ImageRef)
+		key, name := repo, repo[strings.LastIndexByte(repo, '/')+1:]
+		if o.img.OwnerKind == db.VulnOwnerService {
+			name = o.img.Project + "/" + o.img.Service
+			key = name
+		}
+		g := groups[key]
+		if g == nil {
+			g = &notify.VulnGroup{Image: name}
+			groups[key] = g
+			keys = append(keys, key)
+		}
+		g.Owners = append(g.Owners, notifyOwner(o.img))
+		for _, it := range o.items {
+			if !slices.ContainsFunc(g.Items, func(have notify.VulnItem) bool { return have.VulnID == it.VulnID }) {
+				g.Items = append(g.Items, it)
+			}
+		}
+	}
+	out := make([]notify.VulnGroup, 0, len(keys))
+	for _, k := range keys {
+		sortItems(groups[k].Items)
+		out = append(out, *groups[k])
+	}
+	crit := func(g notify.VulnGroup) (n int) {
+		for _, it := range g.Items {
+			if it.Severity == "CRITICAL" {
+				n++
+			}
+		}
+		return n
+	}
+	slices.SortStableFunc(out, func(a, b notify.VulnGroup) int {
+		return cmp.Or(cmp.Compare(crit(b), crit(a)), cmp.Compare(len(b.Items), len(a.Items)))
+	})
+	return out
 }
 
 func (s *Sweeper) setAlerted(latest map[string]db.VulnScan) {
@@ -580,10 +674,14 @@ func alertItems(findings []db.VulnFinding, ids []string) []notify.VulnItem {
 				InstalledVersion: f.InstalledVersion, FixedVersion: f.FixedVersion})
 		}
 	}
-	sort.SliceStable(out, func(i, j int) bool {
-		return out[i].Severity == "CRITICAL" && out[j].Severity != "CRITICAL"
-	})
+	sortItems(out)
 	return out
+}
+
+func sortItems(items []notify.VulnItem) {
+	sort.SliceStable(items, func(i, j int) bool {
+		return items[i].Severity == "CRITICAL" && items[j].Severity != "CRITICAL"
+	})
 }
 
 // OnScanFailed alerts on a failed nightly/manual scan (gate failures are

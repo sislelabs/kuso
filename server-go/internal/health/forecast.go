@@ -2,7 +2,6 @@ package health
 
 import (
 	"context"
-	"fmt"
 	"strings"
 	"time"
 
@@ -46,39 +45,57 @@ func (w *Watcher) checkForecasts(ctx context.Context) {
 	}
 	now := w.clock()
 	since := now.Add(-forecast.Window)
-	if vols, err := w.Forecasts.ListVolumeUsageSince(ctx, since); err == nil {
+	seen := map[string]bool{}
+	vols, verr := w.Forecasts.ListVolumeUsageSince(ctx, since)
+	if verr == nil {
 		for _, v := range forecast.Volumes(vols, now) {
 			what, owner := "kuso's own database", controlPlaneOwner
 			if v.Addon != "" {
 				what, owner = "addon "+strings.TrimPrefix(v.Addon, v.Project+"-"), v.Addon
 			}
-			w.forecastAlert("forecast:pvc:"+v.Namespace+"/"+v.PVC, v.Result,
-				fmt.Sprintf("Disk of %s %s", what, v.Text()),
+			key := "forecast:pvc:" + v.Namespace + "/" + v.PVC
+			seen[key] = true
+			w.forecastAlert(ctx, key, v.Result, "Disk of "+what,
 				"A full disk stops the database accepting writes. "+dataVolumeAdvice(owner),
 				map[string]string{"project": v.Project, "pvc": v.PVC, "namespace": v.Namespace, "kind": "capacity.forecast"})
 		}
 	}
-	if nodes, err := w.Forecasts.ListNodeMetricsSince(ctx, since); err == nil {
+	nodes, nerr := w.Forecasts.ListNodeMetricsSince(ctx, since)
+	if nerr == nil {
 		for _, n := range forecast.Nodes(nodes, now) {
-			w.forecastAlert("forecast:node:"+n.Node+":disk", n.Disk,
-				fmt.Sprintf("Node %s disk %s", n.Node, n.Disk.Text()),
+			key := "forecast:node:" + n.Node + ":disk"
+			seen[key] = true
+			w.forecastAlert(ctx, key, n.Disk, "Node "+n.Node+" disk",
 				"Once it is full the node evicts pods and Postgres on it stops accepting writes. Check what grows (images, logs, volumes) and free space or add disk.",
 				map[string]string{"node": n.Node, "kind": "capacity.forecast"})
 		}
 	}
+	// Nothing measured it for the whole window: it is gone or out of use.
+	var gone []string
+	w.mu.Lock()
+	for k := range w.fired {
+		if (verr == nil && strings.HasPrefix(k, "forecast:pvc:") || nerr == nil && strings.HasPrefix(k, "forecast:node:")) && !seen[k] {
+			gone = append(gone, k)
+		}
+	}
+	w.mu.Unlock()
+	for _, k := range gone {
+		w.takeFired(k)
+		name := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(k, "forecast:pvc:"), "forecast:node:"), ":disk")
+		w.clearAlert(ctx, k, k, "Disk of "+name, "It is no longer in use.", map[string]string{"kind": "capacity.forecast"})
+	}
 }
 
-func (w *Watcher) forecastAlert(key string, r forecast.Result, title, body string, extra map[string]string) {
+func (w *Watcher) forecastAlert(ctx context.Context, key string, r forecast.Result, name, body string, extra map[string]string) {
 	w.mu.Lock()
 	fired := w.fired[key]
 	fire := !fired && r.Soon()
-	switch {
-	case fire:
-		w.fired[key] = true
-	case fired && (r.FullAt == nil || r.Days > 2*int(forecast.AlertWithin/(24*time.Hour))):
-		delete(w.fired, key)
-	}
+	clear := fired && (r.FullAt == nil || r.Days > 2*int(forecast.AlertWithin/(24*time.Hour)))
+	setFired(w.fired, key, fire || fired && !clear)
 	w.mu.Unlock()
+	if clear {
+		w.clearAlert(ctx, key, key, name, "It is no longer on course to fill up soon.", extra)
+	}
 	if !fire {
 		return
 	}
@@ -86,5 +103,5 @@ func (w *Watcher) forecastAlert(key string, r forecast.Result, title, body strin
 	if r.Days <= 1 {
 		sev = "error"
 	}
-	w.send(notify.AlertFired(title, body, sev, extra))
+	w.fireAlert(notify.AlertFired(name+" "+r.Text(), body, sev, extra), key, key)
 }

@@ -19,6 +19,7 @@ package builds
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -28,7 +29,7 @@ import (
 
 // waveMemberResult is what the summary card shows for one service.
 type waveMemberResult struct {
-	Phase       string // succeeded | failed | release-failed | not-serving | not-running | cancelled | superseded
+	Phase       string // succeeded | failed | release-failed | not-serving | not-running | cancelled | superseded | not-promoted
 	Label       string
 	Envs        []string
 	DurationMs  int64
@@ -104,8 +105,10 @@ func terminalPhase(b *kube.KusoBuild) (string, bool) {
 	case rolloutReported:
 		return "not-serving", true
 	}
-	switch ph := buildPhase(b); ph {
-	case "succeeded", "failed", "release-failed", "cancelled":
+	switch ph := buildPhase(b); {
+	case ph == "cancelled" && b.Annotations[annSupersededBy] != "":
+		return "superseded", true
+	case ph == "succeeded" || ph == "failed" || ph == "release-failed" || ph == "cancelled":
 		return ph, true
 	}
 	if b.Spec.Done || b.Labels["kuso.sislelabs.com/build-state"] == "done" {
@@ -183,6 +186,8 @@ func waveMemberLine(r waveMemberResult) string {
 		glyph, tail = "○", "deployed, not running (stopped or asleep)"
 	case "cancelled":
 		glyph, tail = "⊘", "cancelled"
+	case "superseded":
+		glyph, tail = "⊘", "replaced by a newer build"
 	default:
 		glyph, tail = "⊘", "not promoted"
 	}
@@ -199,11 +204,18 @@ func waveMemberLine(r waveMemberResult) string {
 	return line
 }
 
+// replaced: a newer build of the service made this one moot. A service
+// whose image reached none of its environments was overtaken too.
+func (r waveMemberResult) replaced() bool {
+	return r.Phase == "superseded" || (r.Phase == "succeeded" && r.NotDeployed && len(r.Envs) > 0)
+}
+
 // waveSummaryCard renders the one card for a finished wave. b is the
 // member that finished last; its commit facts stand for the whole push.
 func waveSummaryCard(b *kube.KusoBuild, members []*kube.KusoBuild, results map[string]waveMemberResult, fallback func(*kube.KusoBuild) waveMemberResult) EventEnvelope {
 	lines := make([]string, 0, len(members))
-	ok := 0
+	ok, replaced := 0, 0
+	var deployed, envs []string
 	for _, m := range members {
 		r, seen := results[m.Name]
 		if !seen {
@@ -213,14 +225,33 @@ func waveSummaryCard(b *kube.KusoBuild, members []*kube.KusoBuild, results map[s
 		// starts on that version, so it doesn't turn the card amber.
 		if (r.Phase == "succeeded" && !r.NotDeployed) || r.Phase == "not-running" {
 			ok++
+			for _, env := range r.Envs {
+				deployed = append(deployed, strings.TrimPrefix(m.Spec.Service, m.Spec.Project+"-")+"/"+env)
+				if !slices.Contains(envs, env) {
+					envs = append(envs, env)
+				}
+			}
+		} else if r.replaced() {
+			replaced++
 		}
 		lines = append(lines, waveMemberLine(r))
 	}
-	title := fmt.Sprintf("✓ Deployed · %s · %d services", b.Spec.Project, len(members))
-	severity := "info"
-	if ok < len(members) {
-		title = fmt.Sprintf("⚠ Deployed %d of %d · %s", ok, len(members), b.Spec.Project)
+	where := b.Spec.Project
+	if len(envs) == 1 {
+		where += " → " + envs[0]
+	}
+	typ, severity := eventBuildSucceeded, "info"
+	title := fmt.Sprintf("✓ Deployed · %s · %d services", where, len(members))
+	switch {
+	case ok == len(members):
+	case ok+replaced < len(members):
+		title = fmt.Sprintf("⚠ Deployed %d of %d · %s", ok, len(members), where)
 		severity = "warn"
+	case ok == 0:
+		typ = eventBuildSuperseded
+		title = "⊘ Push replaced by a newer one · " + where
+	default:
+		title = fmt.Sprintf("⊘ Push replaced by a newer one · %s (%d of %d services deployed)", where, ok, len(members))
 	}
 	// The commit facts (ref, author, trigger) are the same for every
 	// member; take them off the last finisher's card.
@@ -231,14 +262,21 @@ func waveSummaryCard(b *kube.KusoBuild, members []*kube.KusoBuild, results map[s
 			fields = append(fields, f)
 		}
 	}
+	env := ""
+	if len(envs) == 1 {
+		env = envs[0]
+	}
 	return EventEnvelope{
-		Type:        eventBuildSucceeded,
+		Type:        typ,
 		Title:       title,
 		Description: desc,
 		Project:     b.Spec.Project,
+		Env:         env,
 		URL:         "/projects/" + b.Spec.Project,
 		Severity:    severity,
 		Fields:      fields,
+		// Which services this closes a failed build for (db.deployedLater).
+		Extra: map[string]string{"deployed": strings.Join(deployed, ",")},
 	}
 }
 

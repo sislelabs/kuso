@@ -85,7 +85,7 @@ func TestWaveSummaryCard(t *testing.T) {
 		return waveMemberResult{}
 	}
 	card := waveSummaryCard(&all[0], members, results, none)
-	if card.Title != "⚠ Deployed 2 of 3 · scuba" || card.Severity != "warn" {
+	if card.Title != "⚠ Deployed 2 of 3 · scuba → production" || card.Severity != "warn" {
 		t.Errorf("title %q severity %q", card.Title, card.Severity)
 	}
 	got := card.Fields[0].Value
@@ -95,16 +95,35 @@ func TestWaveSummaryCard(t *testing.T) {
 		}
 	}
 	results["b-scuba-web"] = ok("web")
-	if card := waveSummaryCard(&all[0], members, results, none); card.Title != "✓ Deployed · scuba · 3 services" || card.Severity != "info" {
+	if card := waveSummaryCard(&all[0], members, results, none); card.Title != "✓ Deployed · scuba → production · 3 services" || card.Severity != "info" {
 		t.Errorf("all green: title %q severity %q", card.Title, card.Severity)
 	}
 	results["b-scuba-web"] = waveMemberResult{Phase: "not-running", Label: "web"}
 	card = waveSummaryCard(&all[0], members, results, none)
-	if card.Title != "✓ Deployed · scuba · 3 services" || card.Severity != "info" {
+	if card.Title != "✓ Deployed · scuba → production · 3 services" || card.Severity != "info" {
 		t.Errorf("asleep member: title %q severity %q", card.Title, card.Severity)
 	}
 	if !strings.Contains(card.Fields[0].Value, "○ web · deployed, not running") {
 		t.Errorf("asleep member row lost:\n%s", card.Fields[0].Value)
+	}
+	if card.Extra["deployed"] != "api/production,cms/production" {
+		t.Errorf("deployed = %q", card.Extra["deployed"])
+	}
+
+	// Overtaken by the next push is not a problem; a hold that ran out is.
+	results["b-scuba-web"] = waveMemberResult{Phase: "superseded", Label: "web"}
+	results["b-scuba-cms"] = waveMemberResult{Phase: "succeeded", Label: "cms", Envs: []string{"production"}, NotDeployed: true}
+	if card := waveSummaryCard(&all[0], members, results, none); card.Severity != "info" ||
+		card.Title != "⊘ Push replaced by a newer one · scuba → production (1 of 3 services deployed)" {
+		t.Errorf("overtaken: title %q severity %q", card.Title, card.Severity)
+	}
+	results["b-scuba-api"] = waveMemberResult{Phase: "superseded", Label: "api"}
+	if card := waveSummaryCard(&all[0], members, results, none); card.Type != eventBuildSuperseded {
+		t.Errorf("nothing deployed: type %q title %q", card.Type, card.Title)
+	}
+	results["b-scuba-api"] = waveMemberResult{Phase: "not-promoted", Label: "api"}
+	if card := waveSummaryCard(&all[0], members, results, none); card.Severity != "warn" {
+		t.Errorf("hold expired: severity %q", card.Severity)
 	}
 }
 

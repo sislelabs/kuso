@@ -46,9 +46,10 @@ import (
 type EventType string
 
 const (
-	// EventBuildStarted and EventDeployRolled are never emitted. The
-	// consts stay so stored channel configs that list them still parse;
-	// they are deliberately absent from AllEventTypes / EventCatalogue.
+	// EventBuildStarted and EventDeployRolled are never emitted, and
+	// EventBuildSuperseded and EventDepsMerged only reach the bell feed.
+	// Stored channel configs may still list them; they are deliberately
+	// absent from EventCatalogue.
 	EventBuildStarted    EventType = "build.started"
 	EventBuildSucceeded  EventType = "build.succeeded"
 	EventBuildFailed     EventType = "build.failed"
@@ -188,12 +189,10 @@ var EventCatalogue = []EventTypeInfo{
 	{EventBuildSucceeded, "Build succeeded", "build", ""},
 	{EventBuildFailed, "Build failed", "build", "@here"}, // production only; other envs are warn
 	{EventBuildCancelled, "Build cancelled", "build", ""},
-	{EventBuildSuperseded, "Build superseded", "build", ""},
 	{EventDeployRolledBack, "Deploy rolled back", "build", ""},
 	{EventDeployVerified, "Deploy checked: healthy", "build", ""},
 	{EventDeployRegressed, "Deploy checked: regressed", "build", "@here"}, // production only; other envs are warn
-	{EventDepsFailing, "Dependency bump failing", "build", "@here"},
-	{EventDepsMerged, "Dependency bump merged", "build", ""},
+	{EventDepsFailing, "Dependency bump failing", "build", ""},
 	{EventPodCrashed, "Pod crashed", "runtime", "@here"}, // production only; other envs are warn
 	{EventPodRecovered, "Pod recovered", "runtime", ""},
 	{EventUptimeDown, "Service down", "runtime", "@here"},
@@ -232,10 +231,9 @@ var EventCatalogue = []EventTypeInfo{
 	{EventAlertEngineDown, "Alert engine degraded", "runtime", "@here"},
 }
 
-// AllEventTypes is the canonical list of every event type the notify
-// package emits: the catalogue plus test.ping (emitted by the Test
-// button, not subscribable). Add new event types to the const block
-// AND EventCatalogue.
+// AllEventTypes is every event type a channel can receive: the catalogue
+// plus test.ping (emitted by the Test button, not subscribable). Add new
+// event types to the const block AND EventCatalogue.
 var AllEventTypes = func() []EventType {
 	out := make([]EventType, 0, len(EventCatalogue)+1)
 	for _, c := range EventCatalogue {
@@ -306,6 +304,9 @@ type Event struct {
 	// Audience narrows which channels get the event. It only steers
 	// enqueue, so it isn't serialised.
 	Audience Audience `json:"-"`
+	// NoFeed keeps the event out of the bell feed, where another event
+	// already covers it.
+	NoFeed bool `json:"-"`
 }
 
 // Audience splits one cross-project event between channels that see
@@ -322,6 +323,8 @@ const (
 	AudienceUnscoped
 	// AudienceScoped: only channels with a project filter.
 	AudienceScoped
+	// AudienceFeedOnly: the bell feed and no channel.
+	AudienceFeedOnly
 )
 
 // EventField is one row in the rich-card 2-column field block. Mirrors
@@ -404,6 +407,9 @@ type Dispatcher struct {
 	snapMu    sync.Mutex
 	snapStore ChannelSnapshotStore
 	snapSaved [32]byte
+
+	// sending counts the outbox deliveries in flight (WaitSends).
+	sending sync.WaitGroup
 
 	// directSendFn is a test seam for deliverDirect; nil means
 	// d.deliverViaChannel.
@@ -506,7 +512,7 @@ func (d *Dispatcher) EmitDurable(e Event) error {
 	metricsEmitted.WithLabelValues(string(e.Type)).Inc()
 	var err error
 	if d.db != nil {
-		if e.Audience != AudienceUnscoped {
+		if e.Audience != AudienceUnscoped && !e.NoFeed {
 			d.persistFeed(parent, e)
 		}
 		err = d.enqueueOutbox(parent, e)
@@ -625,13 +631,7 @@ func (d *Dispatcher) enqueueOutbox(parent context.Context, e Event) error {
 	// health) are never muted. Fail-open: if the mute read errors,
 	// deliver — a missed mute beats silently dropped notifications.
 	//
-	// Error-severity alert.fired bypasses the mute: mute exists to
-	// silence deploy chatter, but an alert rule the team explicitly
-	// marked severity=error is a page ("service down"), and a mute
-	// that swallows pages turns "stop pinging us" into "never learn
-	// prod is down". info/warn alerts stay muted with everything else.
-	pageThrough := e.Type == EventAlertFired && e.Severity == "error"
-	if e.Project != "" && !pageThrough {
+	if e.Project != "" && !bypassesMute(e) {
 		if muted, merr := d.cachedMutedProjects(ctx); merr != nil {
 			d.logger.Warn("notify: list muted projects", "err", merr)
 		} else if muted[e.Project] {
@@ -668,25 +668,6 @@ func (d *Dispatcher) enqueueOutbox(parent context.Context, e Event) error {
 		return fmt.Errorf("notify: enqueue outbox: %w", lastErr)
 	}
 	return nil
-}
-
-// channelAdmits reports whether channel n should get e.
-func channelAdmits(n db.Notification, e Event) bool {
-	if !n.Enabled || !deliverableChannel(n.Type) || !eventMatches(string(e.Type), n.Events) {
-		return false
-	}
-	scoped := len(n.Pipelines) > 0
-	switch e.Audience {
-	case AudienceUnscoped:
-		if scoped {
-			return false
-		}
-	case AudienceScoped:
-		if !scoped {
-			return false
-		}
-	}
-	return projectMatches(e.Project, n.Pipelines)
 }
 
 // SendDirect fires a single event at exactly one notification config,
@@ -1001,7 +982,7 @@ func discordPayload(e Event, mention string) map[string]any {
 	// of the embed so the channel doesn't show it twice.
 	pingWhy, pingSrc := "", whyTitle
 	if mention != "" {
-		pingWhy, pingSrc = pingReason(e)
+		pingWhy, pingSrc = pingLine(e)
 	}
 	parts := make([]string, 0, 4)
 	desc := cardDescription(e)
@@ -1023,7 +1004,7 @@ func discordPayload(e Event, mention string) map[string]any {
 	logTail := tailLines(e.LogTail, discordLogLines)
 	logInDesc := false
 	if logTail != "" && !compact {
-		fenced := "```\n" + logTail + "\n```"
+		fenced := codeFence(logTail)
 		if len(strings.Join(parts, "\n"))+1+len(fenced) <= 3500 {
 			parts = append(parts, fenced)
 			logInDesc = true
@@ -1061,7 +1042,7 @@ func discordPayload(e Event, mention string) map[string]any {
 	if logTail != "" && !logInDesc {
 		fields = append(fields, map[string]any{
 			"name":   "Logs",
-			"value":  truncateRunes("```\n"+logTail+"\n```", 1024),
+			"value":  truncateRunes(codeFence(logTail), 1024),
 			"inline": false,
 		})
 	}
@@ -1104,7 +1085,8 @@ func discordPayload(e Event, mention string) map[string]any {
 		payload["avatar_url"] = av
 	}
 	// A ping's content is all a phone's push notification shows, so it
-	// carries what broke: "@here Pod ran out of memory". Without a mention
+	// carries what broke, where and why: "@here Crashing · shop/web →
+	// production: Pod ran out of memory". Without a mention
 	// there's no content — the push falls back to the embed's title and
 	// plain description, and the channel doesn't show the same line twice.
 	if mention != "" {
@@ -1567,7 +1549,7 @@ func (d *Dispatcher) DeliverNow(ctx context.Context, e Event) (results []Deliver
 	if err != nil {
 		return nil, false, fmt.Errorf("notify: list channels: %w", err)
 	}
-	if e.Project != "" && !(e.Type == EventAlertFired && e.Severity == "error") {
+	if e.Project != "" && !bypassesMute(e) {
 		if m, merr := d.cachedMutedProjects(ctx); merr == nil && m[e.Project] {
 			muted = true
 		}

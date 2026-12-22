@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 	"time"
 
 	"kuso/server/internal/builds"
@@ -45,6 +46,7 @@ func (r *prReporter) reactToBump(e verdict.Env, v db.DeployVerdict, st builds.Co
 	}
 	switch {
 	case verdict.CommitState(v.State) == "success":
+		bumpPassed(r.logger, r.notify, e.Project, e.Service, e.HeadRef)
 		if r.deps == nil || st.Provider == kube.ProviderGitLab || st.Owner == "" || st.Repo == "" {
 			return
 		}
@@ -54,16 +56,13 @@ func (r *prReporter) reactToBump(e verdict.Env, v db.DeployVerdict, st builds.Co
 			r.deps.TriggerRepo(ctx, st.Owner, st.Repo)
 		})
 	case v.State == verdict.StateRegressed:
-		if r.notify == nil {
-			return
-		}
-		scope := notify.Scope(e.Project, e.Service, e.Group)
-		r.notify.Emit(notify.Event{
-			Type: notify.EventDepsFailing, Severity: "error",
+		bumpFailed(r.logger, r.notify, e.HeadRef, bumpPRLink(st, e.PRNumber, e.HeadRef), notify.Event{
 			Project: e.Project, Service: e.Service, Env: e.Group,
 			URL:   notify.ServiceLink(e.Project, e.Service, "deployments", e.Group),
-			Title: fmt.Sprintf("✗ Dependency bump failing · %s", scope),
-			Body:  fmt.Sprintf("PR #%d (%s) regressed its preview: %s.", e.PRNumber, e.HeadRef, v.Summary),
+			Title: "⚠ Bump PR breaks its preview · " + notify.Scope(e.Project, e.Service, e.Group),
+			Description: fmt.Sprintf("%s: %s. Production is not affected.",
+				strings.TrimPrefix(e.HeadRef, "renovate/"), strings.TrimRight(v.Summary, ".")),
+			Body: fmt.Sprintf("PR #%d (%s) regressed its preview: %s.", e.PRNumber, e.HeadRef, v.Summary),
 		})
 	}
 }

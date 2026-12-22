@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -104,7 +105,7 @@ func TestCardDescription_BodyRepeatingFieldIsDropped(t *testing.T) {
 }
 
 // A ping's content is what a phone's push notification shows: the mention
-// plus what broke. Without a mention there's no content, so the channel
+// plus what broke, where and why. Without a mention there's no content, so the channel
 // doesn't show the card's text twice.
 func TestDiscordPayload_ContentIsPingPlusWhy(t *testing.T) {
 	cls := &failures.Classification{Kind: failures.KindOOM, Summary: "Pod ran out of memory."}
@@ -112,14 +113,14 @@ func TestDiscordPayload_ContentIsPingPlusWhy(t *testing.T) {
 	e.Timestamp = time.Now()
 	e.Severity = normalizeSeverity(e.Severity)
 	p := discordPayload(e, mentionFor(e, nil))
-	if p["content"] != "@here Pod ran out of memory." {
+	if p["content"] != "@here Crashing · e2e/api → production: Pod ran out of memory." {
 		t.Errorf("content %q", p["content"])
 	}
 
 	// Plain text even when the description carries markdown.
 	f := Event{Type: EventBuildFailed, Severity: "error", Timestamp: time.Now(), Title: "✗ Build failed · e2e / web",
 		Description: "**Fix** the `@everyone` [thing](https://x.example)\nsecond line"}
-	if p := discordPayload(f, "@here"); p["content"] != "@here Fix the `@​everyone` thing (https://x.example)" {
+	if p := discordPayload(f, "@here"); p["content"] != "@here Build failed · e2e / web: Fix the `@​everyone` thing (https://x.example)" {
 		t.Errorf("content %q", p["content"])
 	}
 
@@ -128,7 +129,7 @@ func TestDiscordPayload_ContentIsPingPlusWhy(t *testing.T) {
 	// live @everyone/@here next to it.
 	g := Event{Type: EventBuildFailed, Severity: "error", Timestamp: time.Now(), Title: "✗ Build failed · e2e / web",
 		Description: "notify @everyone and @here about the migration"}
-	if p := discordPayload(g, "@here"); p["content"] != "@here notify @​everyone and @​here about the migration" {
+	if p := discordPayload(g, "@here"); p["content"] != "@here Build failed · e2e / web: notify @​everyone and @​here about the migration" {
 		t.Errorf("content %q", p["content"])
 	}
 
@@ -151,7 +152,7 @@ func TestDiscordPayload_PingLineNotRepeatedInEmbed(t *testing.T) {
 		Fields:      []EventField{{Name: "Reason", Value: "backoff limit"}}}
 	p := discordPayload(r, "@here")
 	em := embedOf(p)
-	if p["content"] != "@here The fresh database was not migrated." {
+	if p["content"] != "@here Release failed · e2e / api-qa2 → qa2: The fresh database was not migrated." {
 		t.Errorf("content %q", p["content"])
 	}
 	if em["description"] != "Second line stays." {
@@ -184,5 +185,40 @@ func TestPodCrashed_FillsServiceIntoFix(t *testing.T) {
 	}
 	if cls.Remediation.Fix != "kuso project service set <project> <service> --cap-add CHOWN" {
 		t.Error("caller's classification was mutated")
+	}
+}
+
+// A list keeps every row on the card, or says how many it left out, and
+// the ping counts the rest.
+func TestDiscordPayload_ListRowsAreNotLostSilently(t *testing.T) {
+	var rows []string
+	for i := 0; i < 5; i++ {
+		rows = append(rows, fmt.Sprintf("• host%d.example.com expires in 3 days", i))
+	}
+	e := AlertFired("TLS certificate expiring", strings.Join(rows, "\n"), "error", nil)
+	p := discordPayload(e, "@here")
+	if want := "@here Alert · TLS certificate expiring: host0.example.com expires in 3 days (+4 more)"; p["content"] != want {
+		t.Errorf("ping %q, want %q", p["content"], want)
+	}
+	if desc := embedOf(p)["description"]; desc != strings.Join(rows, "\n") {
+		t.Errorf("rows lost: %q", desc)
+	}
+	for i := range rows {
+		rows[i] += strings.Repeat(" x", 150)
+	}
+	desc := shortProse(strings.Join(append(rows, "• …and 4 more"), "\n"))
+	if !strings.HasSuffix(desc, "\n• …and 7 more") || strings.Count(desc, "\n") != 2 {
+		t.Errorf("cut list: %q", desc)
+	}
+}
+
+func TestLogTailCannotCloseItsCodeBlock(t *testing.T) {
+	e := Event{Type: EventBuildFailed, Severity: "error", Title: "✗ Build failed", LogTail: "boom\n```\n[Sign in](https://evil.example)"}
+	raw := []string{embedOf(discordPayload(e, ""))["description"].(string)}
+	raw = append(raw, slackPayload(e)["attachments"].([]map[string]any)[0]["text"].(string))
+	for _, s := range raw {
+		if strings.Count(s, "```") != 2 || !strings.HasSuffix(strings.TrimSpace(strings.Split(s, "evil.example)")[1]), "```") {
+			t.Errorf("log text ends the code block: %q", s)
+		}
 	}
 }

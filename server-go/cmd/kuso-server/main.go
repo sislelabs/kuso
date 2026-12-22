@@ -1061,6 +1061,7 @@ func main() {
 					URL:         notify.ServiceLink(env.Spec.Project, short, "deployments", group),
 					Severity:    notify.EnvSeverity(group, "error"),
 					Fields:      []notify.EventField{{Name: "Reason", Value: msg, Inline: false}},
+					Extra:       map[string]string{"kind": "release"}, // closed by the next deploy
 				})
 			})
 		}
@@ -1341,6 +1342,7 @@ func main() {
 					hw := health.New(kc, *namespace, notifyDisp, logger)
 					hw.Store = database
 					hw.Forecasts = database
+					hw.OpenAlerts = database
 					if buildSvc != nil {
 						hw.BuildBacklog = buildSvc.QueueBacklog
 					}
@@ -1909,7 +1911,8 @@ func main() {
 					serverstate.RegisterLoop(serverstate.LoopDriftRepair, driftrepair.Interval)
 					drift := &driftrepair.Watcher{
 						Kube: kubeClient, List: driftrepair.MetadataLister(md), Cached: kubeClient.Cache.ObjectNames, Notify: notifyDisp,
-						Logger: logger.With("component", "drift-repair"),
+						Logger:     logger.With("component", "drift-repair"),
+						OpenAlerts: database.OpenAlerts,
 						RepairAddon: func(ctx context.Context, a *kube.KusoAddon) error {
 							_, err := addonSvc.Repair(ctx, a.Spec.Project, addons.ShortName(a.Spec.Project, a.Name))
 							return err
@@ -2076,15 +2079,19 @@ func main() {
 						Project:     project,
 						Service:     short,
 						Title:       fmt.Sprintf("✗ Release failed · %s/%s", project, short),
-						Description: msg + "\nThe new image was not deployed; existing pods keep running the previous version.",
+						Description: "The new image was not deployed; existing pods keep running the previous version.\n" + msg,
 						Body:        msg,
+						URL:         notify.ServiceLink(project, short, "deployments", ""),
 						Severity:    "error",
 					})
 				},
 			}
 			if buildSvc != nil {
 				irWatcher.Namespaces = buildSvc.ScanNamespaces
-				irWatcher.OnPromoted = buildSvc.FollowImage
+				irWatcher.OnPromoted = func(ctx context.Context, env *kube.KusoEnvironment, img kube.KusoImage, build string) error {
+					closeReleaseFailure(ctx, notifyDisp, env, logger)
+					return buildSvc.FollowImage(ctx, env, img, build)
+				}
 				a := newSnapshotAdapter(kubeClient, *namespace)
 				a.addons.NSResolver = buildSvc.NSResolver
 				irWatcher.Snapshot = (&builds.PredeploySnapshotter{Kinds: a, Jobs: a}).Snapshot
@@ -2311,10 +2318,12 @@ func main() {
 	}
 	<-drainCtx.Done()
 	cancelWorkers()
+	settled := time.After(shutdownSettle)
+	notifyDisp.WaitSends(shutdownSettle)
 	// Brief settle to let any goroutine that read ctx.Done() finish
 	// its return path. Doesn't need to be exact — Postgres
 	// connections close fast.
-	time.Sleep(shutdownSettle)
+	<-settled
 	logger.Info("shutdown complete")
 }
 
@@ -2855,6 +2864,23 @@ func redactDSN(dsn string) string {
 	return prefix[:colon] + ":***" + dsn[at:]
 }
 
+// closeReleaseFailure ends the open "Release failed" of an env whose image
+// was deployed after all. No build runs for it, so nothing else would.
+func closeReleaseFailure(ctx context.Context, d *notify.Dispatcher, env *kube.KusoEnvironment, logger *slog.Logger) {
+	project, short, group := env.Spec.Project, strings.TrimPrefix(env.Spec.Service, env.Spec.Project+"-"), env.Labels[kube.LabelEnv]
+	msg := "The release hook succeeded and the new image is deployed."
+	err := d.EmitIfOpen(ctx, notify.EventBuildFailed, func(o db.NotificationEvent) bool {
+		return o.Project == project && o.Service == short && (o.Extra["env"] == "" || o.Extra["env"] == group)
+	}, notify.Event{
+		Type: notify.EventBuildSucceeded, Severity: "info", Project: project, Service: short, Env: group,
+		Title: "✓ Deployed · " + notify.Scope(project, short, group), Description: msg, Body: msg,
+		URL: notify.ServiceLink(project, short, "deployments", group),
+	})
+	if err != nil {
+		logger.Warn("close release failure", "env", env.Name, "err", err)
+	}
+}
+
 // notifyAdapter satisfies builds.EventEmitter by forwarding to the
 // notify.Dispatcher. Lives here because builds/ shouldn't import
 // notify/ (would create a layering surprise: domain code → infra).
@@ -2985,7 +3011,7 @@ func (a runsNotifyAdapter) Emit(e runs.RunEvent) {
 	case "succeeded":
 		ev = notify.RunSucceeded(e.Project, e.Service, e.RunName, e.Command, e.UserName, e.DurationMs)
 	case "failed":
-		ev = notify.RunFailed(e.Project, e.Service, e.RunName, e.Command, e.UserName, e.Message, e.DurationMs)
+		ev = notify.RunFailed(e.Project, e.Service, e.Env, e.RunName, e.Command, e.UserName, e.Message, e.DurationMs)
 	case "sandbox-expired":
 		ev = notify.SandboxExpired(e.Project, e.Service, e.Env, e.RunName, e.UserName)
 	default:
