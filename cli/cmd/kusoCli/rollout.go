@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 	"time"
@@ -439,15 +440,31 @@ func addRolloutWait(c *cobra.Command, envFlag string) {
 		if envFlag != "" {
 			group = defaultEnv(cmd.Flags().Lookup(envFlag).Value.String())
 		}
-		if err := waitRollout(args[0], []string{args[1]}, []string{group}, timeout); err != nil {
-			return err
-		}
-		fmt.Println(rolloutDone(args[0], servedWhat(args[0], args[1], group)+" is serving the change"))
-		if noVerify {
-			return nil
-		}
-		return waitVerdicts(args[0], time.Time{})
+		return progressToStderr(cmd, func() error {
+			if err := waitRollout(args[0], []string{args[1]}, []string{group}, timeout); err != nil {
+				return err
+			}
+			fmt.Println(rolloutDone(args[0], servedWhat(args[0], args[1], group)+" is serving the change"))
+			if noVerify {
+				return nil
+			}
+			return waitVerdicts(args[0], time.Time{})
+		})
 	}
+}
+
+// progressToStderr runs a wait that follows a command's own JSON answer
+// with its text on stderr, so stdout stays one JSON document. runAsJSON
+// already folds the text of the commands it wraps into their answer.
+func progressToStderr(cmd *cobra.Command, wait func() error) error {
+	f := cmd.Flags().Lookup("output")
+	if f == nil || f.Value.String() != "json" || cmd.Annotations[genericWrapped] != "" {
+		return wait()
+	}
+	stdout := os.Stdout
+	os.Stdout = os.Stderr
+	defer func() { os.Stdout = stdout }()
+	return wait()
 }
 
 func init() {
