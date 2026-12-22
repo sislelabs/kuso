@@ -69,7 +69,7 @@ export async function createServiceWithEnv(
   const deploy = opts.deploy ?? true;
   const created = await deps.post(project, {
     ...body,
-    ...(opts.envVars?.length ? { envValues: opts.envVars } : {}),
+    ...(opts.envVars?.length ? { envValues: opts.envVars.map(({ name, value }) => ({ name, value })) } : {}),
     ...(opts.subscribedAddons ? { subscribedAddons: opts.subscribedAddons } : {}),
     ...(deploy ? {} : { skipFirstBuild: true }),
   });
