@@ -240,7 +240,7 @@ func (s *Service) sandboxTarget(ctx context.Context, ns, project string, req San
 		if e.DeletionTimestamp != nil {
 			return sandboxTarget{}, fmt.Errorf("%w: environment %s is being deleted", ErrConflict, envLabel(e))
 		}
-		return sandboxTarget{env: e, label: envLabel(e), scope: e.Spec.EnvScope, fqn: e.Spec.Service, prod: isProduction(e)}, nil
+		return sandboxTarget{env: e, label: envLabel(e), scope: e.Spec.EnvScope, fqn: e.Spec.Service, prod: kube.IsProductionEnv(e)}, nil
 	}
 	label := req.Env
 	if label == "" {

@@ -171,6 +171,26 @@ var envExampleKeyRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 func ParseEnvExample(body string, max int) ([]EnvExampleEntry, bool) {
 	out := []EnvExampleEntry{}
 	seen := map[string]bool{}
+	truncated := false
+	ScanEnvExample(body, func(e EnvExampleEntry, readable bool) bool {
+		if !readable || seen[e.Key] {
+			return true
+		}
+		if len(out) >= max {
+			truncated = true
+			return false
+		}
+		seen[e.Key] = true
+		out = append(out, e)
+		return true
+	})
+	return out, truncated
+}
+
+// ScanEnvExample calls yield for every KEY=value line of an example file
+// until it returns false. readable is false, with an empty Value, when the
+// value's quote doesn't close on its line.
+func ScanEnvExample(body string, yield func(e EnvExampleEntry, readable bool) bool) {
 	var comment []string
 	for _, line := range strings.Split(strings.ReplaceAll(body, "\r\n", "\n"), "\n") {
 		t := strings.TrimSpace(line)
@@ -192,23 +212,17 @@ func ParseEnvExample(body string, max int) ([]EnvExampleEntry, bool) {
 			continue
 		}
 		key := strings.TrimSpace(t[:eq])
-		if !envExampleKeyRE.MatchString(key) || seen[key] {
+		if !envExampleKeyRE.MatchString(key) {
 			continue
 		}
 		value, ok := envExampleValue(strings.TrimLeft(t[eq+1:], " \t"))
-		if !ok {
-			continue
-		}
-		if len(out) >= max {
-			return out, true
-		}
-		seen[key] = true
 		if len(c) > 200 {
 			c = c[:200]
 		}
-		out = append(out, EnvExampleEntry{Key: key, Value: value, Comment: c})
+		if !yield(EnvExampleEntry{Key: key, Value: value, Comment: c}, ok) {
+			return
+		}
 	}
-	return out, false
 }
 
 func envExampleValue(v string) (string, bool) {

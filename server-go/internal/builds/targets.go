@@ -99,7 +99,7 @@ func (s *Service) targetLabels(ctx context.Context, ns string, b *kube.KusoBuild
 		}
 		// Builds of one commit and branch across the project's services
 		// hold each other back (promotionHoldVerdict).
-		if wave && !preview && isProductionEnv(e) {
+		if wave && !preview && kube.IsProductionEnv(e) {
 			out = append(out, "production")
 		}
 	}

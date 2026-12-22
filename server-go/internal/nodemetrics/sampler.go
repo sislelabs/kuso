@@ -22,8 +22,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"strconv"
-	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -210,70 +208,9 @@ func (s *Sampler) metricsServerUsage(ctx context.Context) map[string]usage {
 	}
 	for _, it := range resp.Items {
 		out[it.Metadata.Name] = usage{
-			cpuMilli: parseCPU(it.Usage.CPU),
-			memBytes: parseQuantity(it.Usage.Memory),
+			cpuMilli: kube.CPUMilli(it.Usage.CPU),
+			memBytes: kube.QuantityBytes(it.Usage.Memory),
 		}
 	}
 	return out
-}
-
-// parseCPU coerces metrics-server's "<n>n" / "<n>m" strings into
-// milli-CPU. Returns 0 on garbage so a parser blowup doesn't kill
-// the whole sample.
-func parseCPU(s string) int64 {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0
-	}
-	suffix := s[len(s)-1]
-	digits := s[:len(s)-1]
-	switch suffix {
-	case 'n': // nanocores
-		v, _ := strconv.ParseInt(digits, 10, 64)
-		return v / 1_000_000
-	case 'u': // microcores (rare)
-		v, _ := strconv.ParseInt(digits, 10, 64)
-		return v / 1_000
-	case 'm':
-		v, _ := strconv.ParseInt(digits, 10, 64)
-		return v
-	}
-	// Plain core count.
-	v, err := strconv.ParseFloat(s, 64)
-	if err != nil {
-		return 0
-	}
-	return int64(v * 1000)
-}
-
-// parseQuantity parses kube-style memory quantities ("256Mi", "2Gi",
-// "1024Ki", or a plain byte count). Returns 0 on parse failure so a
-// single bad row doesn't crash the sampler.
-func parseQuantity(s string) int64 {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return 0
-	}
-	type unit struct {
-		suffix string
-		mult   int64
-	}
-	units := []unit{
-		{"Ki", 1 << 10}, {"Mi", 1 << 20}, {"Gi", 1 << 30}, {"Ti", 1 << 40},
-		{"K", 1_000}, {"M", 1_000_000}, {"G", 1_000_000_000}, {"T", 1_000_000_000_000},
-	}
-	for _, u := range units {
-		if strings.HasSuffix(s, u.suffix) {
-			n, err := strconv.ParseFloat(strings.TrimSuffix(s, u.suffix), 64)
-			if err != nil {
-				return 0
-			}
-			return int64(n * float64(u.mult))
-		}
-	}
-	n, err := strconv.ParseInt(s, 10, 64)
-	if err != nil {
-		return 0
-	}
-	return n
 }

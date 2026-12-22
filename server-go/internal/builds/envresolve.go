@@ -177,14 +177,6 @@ func envBranch(e *kube.KusoEnvironment, defaultBranch string) string {
 	return defaultBranch
 }
 
-// isProductionEnv reports whether e is the service's production env.
-func isProductionEnv(e *kube.KusoEnvironment) bool {
-	if g := e.Labels[kube.LabelEnv]; g != "" {
-		return g == "production"
-	}
-	return e.Spec.Kind == "production" || strings.HasSuffix(e.Name, "-production")
-}
-
 // buildEnvSource picks the env whose vars a build of branch bakes in, or
 // nil for the service's own (production-scoped) vars. Staging / custom /
 // preview envs carry env vars re-scoped onto their own addon clones, so
@@ -194,7 +186,7 @@ func isProductionEnv(e *kube.KusoEnvironment) bool {
 // that image serves production traffic.
 func buildEnvSource(envs []kube.KusoEnvironment, branch, defaultBranch string, explicit *kube.KusoEnvironment) *kube.KusoEnvironment {
 	if explicit != nil {
-		if isProductionEnv(explicit) {
+		if kube.IsProductionEnv(explicit) {
 			return nil
 		}
 		return explicit
@@ -205,7 +197,7 @@ func buildEnvSource(envs []kube.KusoEnvironment, branch, defaultBranch string, e
 		if !promotionBranchMatches(branch, e.Spec.Branch, defaultBranch) {
 			continue
 		}
-		if isProductionEnv(e) {
+		if kube.IsProductionEnv(e) {
 			return nil
 		}
 		if pick == nil {
