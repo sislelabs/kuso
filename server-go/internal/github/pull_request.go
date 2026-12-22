@@ -349,7 +349,7 @@ func (d *Dispatcher) DispatchHookPullRequest(parent context.Context, project, se
 		pr.Forge = forge
 		if err := d.handlePullRequest(ctx, pr); err != nil {
 			d.Logger.Error("hook pull request", "project", project, "repo", pr.RepoID, "pr", pr.Number, "err", err)
-			d.notifyDispatchFailed("pull request", pr.RepoID+"#"+strconv.Itoa(pr.Number), err)
+			d.notifyDispatchFailed("Deploy hook", hookRedeliverFrom, "pull request "+pr.RepoID+"#"+strconv.Itoa(pr.Number), err)
 		}
 	}
 	d.serial.submit("pr:"+strings.ToLower(pr.Repo)+"#"+strconv.Itoa(pr.Number), run)

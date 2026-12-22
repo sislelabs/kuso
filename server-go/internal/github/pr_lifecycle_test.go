@@ -310,9 +310,8 @@ func TestPRClose_TombstoneOrdersByGitHubTime(t *testing.T) {
 	}
 }
 
-// The tombstone lives in Postgres: a replica that never saw the close (or
-// one that restarted since) still refuses the late synchronize.
-func TestPRClose_TombstoneSharedThroughDB(t *testing.T) {
+func openTestDB(t *testing.T) *db.DB {
+	t.Helper()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set; skipping postgres-backed test")
@@ -322,6 +321,13 @@ func TestPRClose_TombstoneSharedThroughDB(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
+	return database
+}
+
+// The tombstone lives in Postgres: a replica that never saw the close (or
+// one that restarted since) still refuses the late synchronize.
+func TestPRClose_TombstoneSharedThroughDB(t *testing.T) {
+	database := openTestDB(t)
 	ctx := context.Background()
 	repo := "example/shared-" + strconv.FormatInt(time.Now().UnixNano(), 10)
 	closedAt := time.Now().UTC().Truncate(time.Second)
@@ -528,6 +534,25 @@ func mergedPRBody(headRef string, merged bool) []byte {
 		},
 		"repository": {"full_name": "example/alpha"}
 	}`)
+}
+
+// A close that is delivered again repeats the teardown, not the card.
+func TestHandlePullRequest_MergedBumpCardIsSentOnce(t *testing.T) {
+	database := openTestDB(t)
+	if _, err := database.Exec(`DELETE FROM "GithubWebhookDelivery" WHERE "deliveryId" LIKE 'bump-merged:alpha:%'`); err != nil {
+		t.Fatal(err)
+	}
+	rec := &recordingEmitter{}
+	for range 2 {
+		d := newDispatcher(t, seedProj("alpha", "https://github.com/example/alpha", "main", true, 5), seedSvc("alpha", "web"))
+		d.DB, d.Notifier = database, rec
+		if err := d.Dispatch(context.Background(), "pull_request", mergedPRBody("renovate/lodash-4.x", true)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(rec.events) != 1 {
+		t.Fatalf("events: %+v", rec.events)
+	}
 }
 
 func TestHandlePullRequest_MergedBumpEmitsMerged(t *testing.T) {
