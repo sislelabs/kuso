@@ -156,6 +156,7 @@ func (d *Dispatcher) reportPreviewSkipped(ctx context.Context, proj *kube.KusoPr
 				" environment, never from production. Create one (kuso env create, or a " + baseName +
 				" environment group) and push again.",
 			Project:  proj.Name,
+			Env:      t.scope(),
 			Severity: "warn",
 		})
 	}

@@ -1,6 +1,7 @@
 package http
 
 import (
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -26,7 +27,12 @@ var serviceRoutes = []serviceRoute{
 
 func shortServiceNames(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if path, ok := shortServicePath(r.URL.Path); ok {
+		path, err := shortServicePath(r.URL.Path)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusNotFound)
+			return
+		}
+		if path != r.URL.Path {
 			r.URL.Path = path
 			r.URL.RawPath = ""
 		}
@@ -34,7 +40,11 @@ func shortServiceNames(next http.Handler) http.Handler {
 	})
 }
 
-func shortServicePath(path string) (string, bool) {
+// shortServicePath refuses a CR name whose short form is itself another
+// service's CR name (service "shop-staging" next to "staging" in project
+// "shop"): what runs after it reads names again, so access could be checked
+// on one service and the other changed.
+func shortServicePath(path string) (string, error) {
 	parts := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	for _, rt := range serviceRoutes {
 		if len(parts) <= rt.serviceAt || !matchesPrefix(parts, rt.prefix) {
@@ -42,16 +52,19 @@ func shortServicePath(path string) (string, bool) {
 		}
 		project, service := parts[rt.projectAt], parts[rt.serviceAt]
 		if project == "" || service == "" {
-			return path, false
+			return path, nil
 		}
 		short := kube.ServiceShort(project, service)
 		if short == service {
-			return path, false
+			return path, nil
+		}
+		if again := kube.ServiceShort(project, short); again != short {
+			return "", fmt.Errorf("service %q not found: %q is the service %q in project %s", service, short, again, project)
 		}
 		parts[rt.serviceAt] = short
-		return "/" + strings.Join(parts, "/"), true
+		return "/" + strings.Join(parts, "/"), nil
 	}
-	return path, false
+	return path, nil
 }
 
 func matchesPrefix(parts, prefix []string) bool {

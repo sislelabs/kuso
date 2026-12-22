@@ -260,6 +260,7 @@ func (p *Poller) markVulnBlocked(ctx context.Context, ns string, b *kube.KusoBui
 			Type:           eventDeployBlocked,
 			Title:          fmt.Sprintf("⊘ Deploy blocked · %s/%s", b.Spec.Project, short),
 			Env:            singleTargetEnv(targets),
+			Extra:          failedExtra(targets),
 			Description:    msg + "\nImage was **not** promoted — existing pods keep running the previous version.",
 			Body:           msg,
 			Project:        b.Spec.Project,

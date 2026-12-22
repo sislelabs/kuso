@@ -63,6 +63,8 @@ var deferredIndexes = []deferredIndex{
 	{name: "HttpRequest_project_id_errors_idx", def: `("project", "id" DESC, "service", "status") WHERE "status" >= 300`, table: "HttpRequest"},
 	// The newest row of an error group, read once per group listed.
 	{name: "ErrorEvent_fingerprint_ts_idx", def: `("project", "service", "fingerprint", "ts" DESC)`, table: "ErrorEvent", replaces: "ErrorEvent_fingerprint_idx"},
+	// ListLatestUnsucceededBuilds: is there a newer build of the same branch.
+	{name: "BuildRecord_branch_createdAt_idx", def: `("project", "service", "branch", "createdAt" DESC)`, table: "BuildRecord"},
 	{name: logTrigramIndex, def: `USING GIN ("line" gin_trgm_ops)`},
 }
 
@@ -146,7 +148,7 @@ func (d *DB) BuildDeferredIndexes(ctx context.Context, logger *slog.Logger) erro
 	// so this branch only fires if one was dropped by hand.
 	partitionedTables := map[string]bool{}
 	var errs []error
-	for _, table := range []string{deferredIndexTable, "HttpRequest", "ErrorEvent"} {
+	for _, table := range []string{deferredIndexTable, "HttpRequest", "ErrorEvent", "BuildRecord"} {
 		var relkind string
 		err := conn.QueryRowContext(ctx,
 			`SELECT relkind::text FROM pg_class WHERE oid = to_regclass($1)`, quoteIdent(table)).Scan(&relkind)

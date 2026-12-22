@@ -67,6 +67,12 @@ func TestServiceNamedLikeItsProject_StagingCopyResolves(t *testing.T) {
 			t.Errorf("GetService(%s, %s) = %v, %v; want %s", tc[0], tc[1], svc, err, tc[2])
 		}
 	}
+	// Given by its CR name, "two-x" was checked and "x" was changed.
+	replicas := 3
+	req := ServiceChangesRequest{Patch: &PatchServiceRequest{Scale: &PatchScaleRequest{Min: &replicas}}}
+	if _, err := s.ApplyServiceChanges(ctx, "two", "two-two-x", req); !errors.Is(err, ErrNotFound) {
+		t.Errorf("changes to two-two-x: err = %v, want them refused", err)
+	}
 	if got := kube.ServiceShort("shop", "shop-staging"); got != "shop-staging" {
 		t.Errorf("short = %q", got)
 	}

@@ -188,6 +188,20 @@ func TestCreate_PushBackToBuiltCommit(t *testing.T) {
 			t.Errorf("err=%v live=%s, want the late push ignored", err, liveTag(t, s))
 		}
 	})
+	t.Run("redelivery does not undo a chosen older commit", func(t *testing.T) {
+		s := setup(t, shaA, shaB, "succeeded", "succeeded", shaA[:12], shaB[:12])
+		if out, err := s.CreateWithOutcome(ctx, "alpha", "web", CreateBuildRequest{Branch: "main", Ref: shaA, TriggeredBy: "user"}); err != nil || out.Existing {
+			t.Fatalf("out=%+v err=%v, want a build of A", out, err)
+		}
+		if _, err := push(s, shaB); !errors.Is(err, ErrConflict) || liveTag(t, s) != shaA[:12] {
+			t.Errorf("err=%v live=%s, want A still live", err, liveTag(t, s))
+		}
+		// The branch really moving is another matter.
+		s.RepoAccess = &lineage{head: shaA, commits: []string{shaA, shaB}}
+		if _, err := push(s, shaA); err != nil {
+			t.Errorf("push back to A: %v", err)
+		}
+	})
 	t.Run("unknown branch head is a failure, not a success", func(t *testing.T) {
 		s := setup(t, shaB, "", "succeeded", "succeeded", shaA[:12], shaB[:12])
 		if _, err := push(s, shaA); err == nil || errors.Is(err, ErrConflict) || liveTag(t, s) != shaB[:12] {

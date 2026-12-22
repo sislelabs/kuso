@@ -10,8 +10,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"kuso/server/internal/kube"
 )
 
 // rolloutBatch collects the env-CR writes that the env-var and patch
@@ -167,23 +165,37 @@ func (s *Service) ApplyServiceChanges(ctx context.Context, project, service stri
 	if len(req.EnvSet) == 0 && len(req.EnvUnset) == 0 && req.Patch == nil {
 		return nil, fmt.Errorf("%w: no changes", ErrInvalid)
 	}
-	service = kube.ServiceShort(project, service)
+	// Everything below reads the name again: refuse one that would then be
+	// another service than the caller was checked for.
+	fqn := serviceCRName(project, service)
+	service = strings.TrimPrefix(fqn, project+"-")
+	if other := serviceCRName(project, service); other != fqn {
+		return nil, fmt.Errorf("%w: service %s: its short name %s is the service %s", ErrNotFound, fqn, service, other)
+	}
 	// One lock from the check to the last write: a value saved in between
-	// would be replaced unseen.
+	// would be replaced unseen. envBaseline covers the other replicas.
 	ctx, unlock := s.holdService(ctx, project, service)
 	defer unlock()
 	// Fail fast on a missing service instead of N identical item errors.
 	if _, err := s.GetService(ctx, project, service); err != nil {
 		return nil, err
 	}
+	ns, err := s.namespaceFor(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	var base *envBaseline
+	if len(req.EnvSeen) > 0 && req.EnvNow != nil {
+		// Taken before the check: a value saved after it is then caught by
+		// one or the other.
+		if ctx, base, err = s.withEnvBaseline(ctx, ns, project, service, req.EnvSeen); err != nil {
+			return nil, err
+		}
+	}
 	if err := req.checkEnvSeen(ctx); err != nil {
 		return nil, err
 	}
 	if len(req.EnvSet)+len(req.EnvUnset) > 0 {
-		ns, err := s.namespaceFor(ctx, project)
-		if err != nil {
-			return nil, err
-		}
 		var done func()
 		ctx, done = s.groupVarCaptures(ctx, ns, project, service)
 		defer done()
@@ -200,6 +212,9 @@ func (s *Service) ApplyServiceChanges(ctx context.Context, project, service stri
 	}
 	for _, e := range req.EnvSet {
 		_, err := s.SetEnvValue(bctx, project, service, e.Name, e.Value)
+		if err == nil {
+			base.written(e.Name)
+		}
 		add("env-set", e.Name, err)
 	}
 	for _, name := range req.EnvUnset {
@@ -207,6 +222,9 @@ func (s *Service) ApplyServiceChanges(ctx context.Context, project, service stri
 		notFound := errors.Is(err, ErrNotFound)
 		if notFound {
 			err = nil
+		}
+		if err == nil {
+			base.written(name)
 		}
 		add("env-unset", name, err).NotFound = notFound
 	}

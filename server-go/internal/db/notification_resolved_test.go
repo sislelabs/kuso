@@ -74,6 +74,8 @@ func TestNotificationAttention_ClosesByOutcome(t *testing.T) {
 	}
 	prod, staging := x("env", "production"), x("env", "staging")
 	failed := ev{Type: "build.failed", Severity: "error", Project: "p", Service: "web", Extra: prod}
+	several := ev{Type: "build.failed", Severity: "error", Project: "p", Service: "web", Extra: x("envs", "production,staging")}
+	old := ev{Type: "build.failed", Severity: "error", Project: "p", Service: "web"}
 	built := func(extra map[string]string) ev {
 		return ev{Type: "build.succeeded", Project: "p", Service: "web", Extra: extra}
 	}
@@ -107,6 +109,12 @@ func TestNotificationAttention_ClosesByOutcome(t *testing.T) {
 		{"deploy before the failure", []ev{built(prod), failed}, 1},
 		{"release run then deploy", []ev{{Type: "run.failed", Severity: "error", Project: "p", Service: "web", Extra: x("env", "production", "kind", "release")}, built(prod)}, 0},
 		{"regression then rollback", []ev{{Type: "deploy.regressed", Severity: "error", Project: "p", Service: "web", Extra: prod}, {Type: "deploy.rolledback", Project: "p", Service: "web", Extra: prod}}, 0},
+		{"build for two envs, then a preview", []ev{several, built(x("env", "preview-pr-12"))}, 1},
+		{"build for two envs, then one of them", []ev{several, built(prod)}, 1},
+		{"build for two envs, then each", []ev{several, built(prod), wave("web/staging")}, 0},
+		{"build for two envs, then both", []ev{several, built(x("deployed", "web/production,web/staging"))}, 0},
+		{"old row without envs, then a preview", []ev{old, built(x("env", "preview-pr-12")), wave("web/preview-pr-12")}, 1},
+		{"old row without envs, then production", []ev{old, built(prod)}, 0},
 		{"partial push", []ev{{Type: "build.succeeded", Severity: "warn", Project: "p"}}, 0},
 		{"run then the same command", []ev{run("run.failed", "error", "migrate"), run("run.succeeded", "", "migrate")}, 0},
 		{"run then another command", []ev{run("run.failed", "error", "migrate"), run("run.succeeded", "", "seed")}, 1},
