@@ -77,8 +77,14 @@ func TestMarkReleaseFailed_RedactsSecretValues(t *testing.T) {
 	if len(em.events) != 1 {
 		t.Fatalf("want 1 event, got %d", len(em.events))
 	}
-	if ev := em.events[0]; strings.Contains(ev.Body+ev.Description, "S3cretPassw0rd") {
+	ev := em.events[0]
+	if strings.Contains(ev.Body+ev.Description+ev.LogTail, "S3cretPassw0rd") {
 		t.Errorf("notification leaks the secret: %q", ev.Body)
+	}
+	// The card shows three lines of description; the log must not push the
+	// outcome out of them.
+	if !strings.HasPrefix(ev.Description, "The release hook failed. The image was not promoted") || !strings.Contains(ev.LogTail, "does not exist") {
+		t.Errorf("description %q, log %q", ev.Description, ev.LogTail)
 	}
 }
 

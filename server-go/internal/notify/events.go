@@ -276,6 +276,14 @@ func runCommand(command []string) string {
 	return "`" + cmd + "`"
 }
 
+// runExtra lets a good run close the failed one of the same command.
+func runExtra(command []string) map[string]string {
+	if len(command) == 0 {
+		return nil
+	}
+	return map[string]string{"command": strings.Trim(runCommand(command), "`")}
+}
+
 func runFields(runName, triggeredByUser string, durationMs int64) []EventField {
 	fields := []EventField{{Name: "Run", Value: "`" + runName + "`", Inline: true}, runByField(triggeredByUser)}
 	if durationMs > 0 {
@@ -390,6 +398,7 @@ func RunSucceeded(project, service, runName string, command []string, triggeredB
 		Severity:    "info",
 		Fields:      runFields(runName, triggeredByUser, durationMs),
 		DurationMs:  durationMs,
+		Extra:       runExtra(command),
 	}
 }
 
@@ -418,6 +427,7 @@ func RunFailed(project, service, env, runName string, command []string, triggere
 		Severity:    EnvSeverity(env, "error"),
 		Fields:      runFields(runName, triggeredByUser, durationMs),
 		DurationMs:  durationMs,
+		Extra:       runExtra(command),
 		Links: []EventLink{
 			{Label: "Runs", URL: runEventURL(project, service)},
 			{Label: "Logs", URL: ServiceLink(project, service, "logs", env)},

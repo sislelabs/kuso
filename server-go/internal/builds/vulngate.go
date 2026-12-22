@@ -255,9 +255,11 @@ func (p *Poller) markVulnBlocked(ctx context.Context, ns string, b *kube.KusoBui
 	p.queueArchive(ctx, ns, b, "failed")
 	p.logger().Info("build blocked by vulnerability gate", "build", b.Name, "reason", msg)
 	if p.Notifier != nil {
+		targets := lookupBuildTargets(ctx, p.Svc.Kube, ns, p.Svc.Namespace, b)
 		p.Notifier.Emit(EventEnvelope{
 			Type:           eventDeployBlocked,
 			Title:          fmt.Sprintf("⊘ Deploy blocked · %s/%s", b.Spec.Project, short),
+			Env:            singleTargetEnv(targets),
 			Description:    msg + "\nImage was **not** promoted — existing pods keep running the previous version.",
 			Body:           msg,
 			Project:        b.Spec.Project,
