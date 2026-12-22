@@ -80,12 +80,7 @@ that hasn't propagated to "latest" yet. Pinned upgrades skip the
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("version check: %w", err)
 		}
-		var v struct {
-			Current     string `json:"current"`
-			Latest      string `json:"latest"`
-			NeedsUpdate bool   `json:"needsUpdate"`
-			Breaking    bool   `json:"breaking"`
-		}
+		var v serverUpdateState
 		if err := json.Unmarshal(resp.Body(), &v); err != nil {
 			return fmt.Errorf("decode version: %w", err)
 		}
@@ -95,8 +90,12 @@ that hasn't propagated to "latest" yet. Pinned upgrades skip the
 		} else if v.Latest != "" {
 			fmt.Printf("Latest:  %s\n", v.Latest)
 		}
-		if v.Breaking && upgradeVersion == "" {
-			fmt.Println("WARNING: latest release is marked breaking — review the changelog before upgrading.")
+		if v.breakingAhead(upgradeVersion) {
+			fmt.Printf("WARNING: %[1]s has breaking changes. Read its release notes, then run `kuso upgrade --version %[1]s`.\n", v.Latest)
+		}
+		blocked := v.blocked(upgradeVersion)
+		if blocked != "" && upgradeCheck {
+			fmt.Printf("Blocked: %s\n", blocked)
 		}
 		if upgradeCheck {
 			return nil
@@ -110,6 +109,10 @@ that hasn't propagated to "latest" yet. Pinned upgrades skip the
 		if upgradeVersion != "" && upgradeVersion == v.Current && !upgradeForce {
 			fmt.Printf("Already on %s.\n", upgradeVersion)
 			return nil
+		}
+
+		if blocked != "" {
+			return fmt.Errorf("the server won't update to %s: %s", v.Latest, blocked)
 		}
 
 		target := upgradeVersion
@@ -154,6 +157,52 @@ that hasn't propagated to "latest" yet. Pinned upgrades skip the
 		// Step 3: wait for the in-cluster updater to reach a terminal phase.
 		return waitForUpgrade(upgradeTimeout)
 	},
+}
+
+// serverUpdateState is the answer of /api/system/version.
+type serverUpdateState struct {
+	Current        string `json:"current"`
+	Latest         string `json:"latest"`
+	NeedsUpdate    bool   `json:"needsUpdate"`
+	CanAutoUpgrade *bool  `json:"canAutoUpgrade"`
+	BlockedReason  string `json:"blockedReason"`
+	// Manifest is the latest release's, not that of a pinned one.
+	Manifest struct {
+		Breaking bool `json:"breaking"`
+		CRDs     struct {
+			MinServer string `json:"minServer"`
+		} `json:"crds"`
+	} `json:"manifest"`
+}
+
+func (v serverUpdateState) targetsLatest(pin string) bool {
+	return v.NeedsUpdate && (pin == "" || pin == v.Latest)
+}
+
+func (v serverUpdateState) tooOld() bool {
+	min := v.Manifest.CRDs.MinServer
+	return min != "" && versionLess(v.Current, min)
+}
+
+func (v serverUpdateState) breakingAhead(pin string) bool {
+	return v.targetsLatest(pin) && v.Manifest.Breaking && !v.tooOld()
+}
+
+// blocked is why the server will refuse this upgrade, or "". A pin skips
+// every reason but a server too old for the release, which servers up to
+// v0.58.0 don't put into blockedReason.
+func (v serverUpdateState) blocked(pin string) string {
+	if !v.targetsLatest(pin) {
+		return ""
+	}
+	if v.tooOld() {
+		return fmt.Sprintf("it needs kuso %[1]s or newer and this server runs %[2]s. Read the release notes of %[1]s, which list breaking changes, then install it first: `kuso upgrade --version %[1]s`",
+			v.Manifest.CRDs.MinServer, v.Current)
+	}
+	if pin == "" && v.CanAutoUpgrade != nil && !*v.CanAutoUpgrade {
+		return v.BlockedReason
+	}
+	return ""
 }
 
 // waitForUpgrade polls /api/system/update/status, printing each phase
