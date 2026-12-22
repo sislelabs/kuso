@@ -163,7 +163,7 @@ func (s *Service) EnvsReading(ctx context.Context, project, addonCR string) ([]s
 }
 
 const readOnlyShell = `set -e
-p() { psql -X -v ON_ERROR_STOP=1 -h /var/run/postgresql -U "$1" -d "$2" -tAq; }
+p() { PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h /var/run/postgresql -U "$1" -d "$2" -tAq; }
 if [ "$3" = on ]; then
 p "$1" "$2" <<'SQL'
 SET default_transaction_read_only = off;

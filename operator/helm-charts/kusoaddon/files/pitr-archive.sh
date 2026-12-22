@@ -42,8 +42,9 @@ beat() { date +%s > "${WORK}/heartbeat"; }
 pw() { cat "${PITR_SECRET_DIR}/password"; }
 conn() { echo "host=${POSTGRES_HOST} port=5432 user=$1 dbname=postgres sslmode=${PGSSLMODE_WANT:-disable}"; }
 # sq: superuser SQL, only for setup. rq: everything else, as kuso_pitr.
-sq() { PGPASSWORD="$(cat "${ADMIN_PASSWORD_FILE}")" PGOPTIONS="-c statement_timeout=30000 -c lock_timeout=10000" timeout 60 "${PGBIN}/psql" "$(conn "${ADMIN_USER}")" -X -v ON_ERROR_STOP=1 -tAq "$@"; }
-rq() { PGPASSWORD="$(pw)" PGOPTIONS="-c statement_timeout=30000" timeout 60 "${PGBIN}/psql" "$(conn "${ROLE}")" -X -v ON_ERROR_STOP=1 -tAq "$@" 2>"${WORK}/rq.err"; }
+# search_path: a function or operator the app made in public must not run here.
+sq() { PGPASSWORD="$(cat "${ADMIN_PASSWORD_FILE}")" PGOPTIONS="-c search_path=pg_catalog -c statement_timeout=30000 -c lock_timeout=10000" timeout 60 "${PGBIN}/psql" "$(conn "${ADMIN_USER}")" -X -v ON_ERROR_STOP=1 -tAq "$@"; }
+rq() { PGPASSWORD="$(pw)" PGOPTIONS="-c search_path=pg_catalog -c statement_timeout=30000" timeout 60 "${PGBIN}/psql" "$(conn "${ROLE}")" -X -v ON_ERROR_STOP=1 -tAq "$@" 2>"${WORK}/rq.err"; }
 
 set_state() {
   if [ "${STATE}|${DETAIL}" != "$1|$2" ]; then log "state: $1: $2"; PUB_AT=0; fi
