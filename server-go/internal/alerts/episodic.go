@@ -208,7 +208,12 @@ func (e *Engine) evalEpisode(ctx context.Context, r *db.AlertRule, now time.Time
 func fireBody(f finding, fresh []string, total int) string {
 	lines := make([]string, 0, len(fresh)+1)
 	for _, t := range fresh {
-		lines = append(lines, f.details[t])
+		line := f.details[t]
+		if len(fresh) > 1 {
+			// A list: the card keeps its rows instead of the first three lines.
+			line = "• " + line
+		}
+		lines = append(lines, line)
 	}
 	if older := total - len(fresh); older > 0 {
 		lines = append(lines, fmt.Sprintf("(%d more already firing)", older))
@@ -224,7 +229,7 @@ func resolvedEvent(r *db.AlertRule, now time.Time) notify.Event {
 	if len(r.FiringTargets) > 0 {
 		body += " — was firing for " + strings.Join(r.FiringTargets, ", ")
 	}
-	extra := map[string]string{"rule_id": r.ID, "kind": r.Kind}
+	extra := map[string]string{"rule_id": r.ID, "kind": r.Kind, "severity": r.Severity}
 	if r.Project != "" {
 		extra["project"] = r.Project
 	}
