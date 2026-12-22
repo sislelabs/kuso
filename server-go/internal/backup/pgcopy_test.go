@@ -3,6 +3,7 @@ package backup
 import (
 	"io/fs"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -21,6 +22,28 @@ func TestUpgradeScript_MaintenanceDatabaseLikeBackup(t *testing.T) {
 	}
 	if !strings.Contains(UpgradeScript(), shellQuote(hasUserRelationsSQL)) {
 		t.Error("the upgrade does not look at the postgres database")
+	}
+}
+
+// A table's name reaches the row count as text, and bash runs a command it
+// finds in a[$(...)] there.
+func TestUpgradeScript_RowCountIgnoresNames(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	_, line, ok := strings.Cut(UpgradeScript(), "\nfor n in $(awk")
+	if !ok {
+		t.Fatal("row count not found in the upgrade script")
+	}
+	line, _, _ = strings.Cut(line, "\n")
+	dst := filepath.Join(t.TempDir(), "dst.txt")
+	if err := os.WriteFile(dst, []byte("table public.a 40\ntable public.x\ntable a[$(echo${IFS}ran>&2)]\ny 3\ntable public.b 2\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(bash, "-c", "ROWS=0\nfor n in $(awk"+strings.ReplaceAll(line, "/tmp/dst.txt", dst)+"\necho $ROWS").CombinedOutput()
+	if got := strings.TrimSpace(string(out)); err != nil || got != "42" {
+		t.Errorf("rows %q (%v), want 42", got, err)
 	}
 }
 
