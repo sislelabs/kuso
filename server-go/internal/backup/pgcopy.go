@@ -120,7 +120,7 @@ src() { PGPASSWORD="${SRC_PASSWORD}" "${PSQL}" -X -v ON_ERROR_STOP=1 -qAt -h "${
 # hides no rows from the comparison.
 dst() { PGPASSWORD="${DST_ADMIN_PASSWORD:-${DST_PASSWORD}}" "${PSQL}" -X -v ON_ERROR_STOP=1 -qAt -h "${DST_HOST}" -U "${DST_ADMIN_USER:-${DST_USER}}" -d "${DST_DB}" "$@"; }
 if [ -z "${SRC_MAJOR}" ] || [ -z "${DST_MAJOR}" ]; then fail "could not read the server versions"; fi
-OTHERS=$(src -c "SELECT string_agg(datname, ', ' ORDER BY datname) FROM pg_database WHERE NOT datistemplate AND datname NOT IN ('postgres', current_database())")
+OTHERS=$(src -c "SELECT string_agg(datname, ', ' ORDER BY datname) FROM pg_database WHERE NOT datistemplate AND datname NOT IN ('postgres', current_database()) AND datname !~ '^kuso_drill_[0-9]{10}$'")
 if [ -n "${OTHERS}" ]; then fail "the addon holds more databases (${OTHERS}) and an upgrade copies only ${SRC_DB}; move those with addon-backup first"; fi
 # The maintenance database counts once somebody keeps data in it, as it does
 # for a backup.

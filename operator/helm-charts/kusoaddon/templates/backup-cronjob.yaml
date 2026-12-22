@@ -196,9 +196,20 @@ spec:
                   # DBLIST_OK=0 means ALL_DBS is unknown, not empty: nothing
                   # may treat a series as belonging to a dropped DB then.
                   FAILED_DBS=""; DBLIST_OK=1
+                  # kuso_drill_<unix time> is a restore drill's scratch copy.
+                  # A drill Job is stopped after 6h, so one a day old was left
+                  # by a drill that was killed.
+                  for DB in $(PGPASSWORD="${POSTGRES_PASSWORD}" "${PSQL}" \
+                    -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" \
+                    -tAc "SELECT datname FROM pg_database WHERE substring(datname from '^kuso_drill_([0-9]{10})$')::bigint < extract(epoch from now()) - 86400" || true); do
+                    echo "==> dropping ${DB}, left behind by a killed restore drill"
+                    PGPASSWORD="${POSTGRES_PASSWORD}" "${PSQL}" \
+                      -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" \
+                      -qc "DROP DATABASE IF EXISTS \"${DB}\" WITH (FORCE)" || echo "WARNING: could not drop ${DB}" >&2
+                  done
                   if ! ALL_DBS=$(PGPASSWORD="${POSTGRES_PASSWORD}" "${PSQL}" \
                     -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" \
-                    -tAc "SELECT datname FROM pg_database WHERE datistemplate=false AND datname NOT IN ('postgres')"); then
+                    -tAc "SELECT datname FROM pg_database WHERE datistemplate=false AND datname NOT IN ('postgres') AND datname !~ '^kuso_drill_[0-9]{10}$'"); then
                     echo "ERROR: could not list the logical DBs on ${ADDON}; no tenant DB was dumped" >&2
                     FAILED_DBS=" (database listing)"; ALL_DBS=""; DBLIST_OK=0
                   fi
