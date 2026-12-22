@@ -397,7 +397,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	if err := validateBuildArgs(req.BuildArgs); err != nil {
 		return nil, err
 	}
-	if _, err := (PatchServiceRequest{Command: &req.Command, Release: req.Release, Static: req.Static}).WithKeptCommands(&kube.KusoServiceSpec{}); err != nil {
+	if _, err := (PatchServiceRequest{Command: &req.Command, Release: req.Release, Static: req.Static, Previews: req.Previews}).WithKeptCommands(&kube.KusoServiceSpec{}); err != nil {
 		return nil, err
 	}
 	if _, err := unmaskBuildArgs(req.BuildArgs, nil); err != nil {

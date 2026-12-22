@@ -130,3 +130,31 @@ func TestMaskHelpers_NilSafe(t *testing.T) {
 	maskServicesEnvIfNeeded(maskViewerCtx(), nil, "alpha", nil)
 	maskEnvsIfNeeded(maskViewerCtx(), nil, "alpha", nil)
 }
+
+func TestMaskService_Previews(t *testing.T) {
+	t.Parallel()
+	stored := &kube.KusoServicePreviews{
+		Seed: "PGPASSWORD=hunter2 npm run seed",
+		PreviewEnvVars: []kube.KusoEnvVar{
+			{Name: "API_KEY", Value: "hunter2"},
+			{Name: "DB_URL", ValueFrom: map[string]any{"secretKeyRef": map[string]any{"name": "x", "key": "y"}}},
+		},
+	}
+	svc := &kube.KusoService{Spec: kube.KusoServiceSpec{Previews: stored}}
+	maskServiceEnvIfNeeded(maskViewerCtx(), nil, "alpha", svc)
+	got := svc.Spec.Previews
+	if got.Seed != "PGPASSWORD="+envMaskSentinel+" npm run seed" {
+		t.Errorf("seed = %q", got.Seed)
+	}
+	if got.PreviewEnvVars[0].Value != envMaskSentinel || got.PreviewEnvVars[1].ValueFrom == nil {
+		t.Errorf("previewEnvVars = %+v", got.PreviewEnvVars)
+	}
+	if stored.PreviewEnvVars[0].Value != "hunter2" {
+		t.Error("the mask changed the caller's copy")
+	}
+	admin := &kube.KusoService{Spec: kube.KusoServiceSpec{Previews: stored}}
+	maskServiceEnvIfNeeded(maskAdminCtx(), nil, "alpha", admin)
+	if admin.Spec.Previews.Seed != stored.Seed {
+		t.Errorf("admin seed = %q", admin.Spec.Previews.Seed)
+	}
+}
