@@ -45,6 +45,8 @@ type EnvStatus = Record<string, unknown> | undefined;
 export function failureCause(status: NodeStatus, envStatus: EnvStatus, build?: BuildSummary): string | undefined {
   if (status.tone !== "error" && status.kind !== "rollout_failing") return undefined;
 
+  if (status.kind === "not_responding") return status.detail;
+
   const rollout = rolloutFacts(envStatus);
   if (rollout?.kind === "healthcheck") {
     return rollout.probeResult ? `Health check ${rollout.probeResult}` : "Health check failing";

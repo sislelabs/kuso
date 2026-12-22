@@ -97,6 +97,7 @@ export {
   deriveServiceStatus,
   deriveAddonStatus,
   deriveCronStatus,
+  failedBuildNote,
   lastDeployAt,
   podServingSplit,
   rolloutInFlight,

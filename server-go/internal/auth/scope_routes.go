@@ -43,6 +43,7 @@ var scopedRoutes = map[string]Access{
 	"GET /api/insights":         AccessRead,
 	"GET /api/errors/summary":   AccessRead,
 	"GET /api/uptime":           AccessRead,
+	"GET /api/domains/status":   AccessRead,
 	"GET /api/vulns":            AccessRead,
 	// The "Needs you" list, cost and capacity filter their answer to the
 	// caller's projects; dismissing is the caller's own view only.

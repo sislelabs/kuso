@@ -6,10 +6,10 @@ import { Activity, AlertCircle, ScrollText } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useProjectMetrics } from "@/features/project-overview";
 import { projectHealthLine, projectStatsLabel } from "@/features/projects/facts";
-import { deriveServiceStatus, useLatestBuilds } from "@/features/services";
+import { deriveAddonStatus, deriveServiceStatus, useLatestBuilds } from "@/features/services";
 import { isProductionGroup } from "@/lib/env-group";
-import type { KusoEnvironment, KusoService } from "@/types/projects";
-import { useProjectUptime } from "@/features/uptime";
+import type { KusoAddon, KusoEnvironment, KusoService } from "@/types/projects";
+import { uptimeCheckOf, useProjectUptime } from "@/features/uptime";
 import { uptimeTitle } from "@/components/uptime/UptimeBadge";
 import { cn, serviceShortName } from "@/lib/utils";
 import { serviceLabel } from "@/lib/env-target";
@@ -27,20 +27,24 @@ export function ProjectStatusStrip({
   project,
   selectedEnv,
   services,
+  addons,
   envs,
   view,
   onViewChange,
   onOpenService,
+  onOpenAddon,
 }: {
   project: string;
   selectedEnv: string;
   // The selected group's services and envs, as the canvas gets them.
   services: KusoService[];
+  addons: KusoAddon[];
   envs: KusoEnvironment[];
   view?: ProjectViewMode;
   onViewChange?: (v: ProjectViewMode) => void;
   // Opens a service's overlay (its health strip leads the default tab).
   onOpenService?: (shortName: string) => void;
+  onOpenAddon?: (name: string) => void;
 }) {
   const metrics = useProjectMetrics(project, selectedEnv);
   const uptime = useProjectUptime(project);
@@ -58,9 +62,11 @@ export function ProjectStatusStrip({
         project={project}
         selectedEnv={selectedEnv}
         services={services}
+        addons={addons}
         envs={envs}
         uptime={uptime}
         onOpenService={onOpenService}
+        onOpenAddon={onOpenAddon}
       />
       <Button
         type="button"
@@ -129,28 +135,33 @@ function HealthSummary({
   project,
   selectedEnv,
   services,
+  addons,
   envs,
   uptime,
   onOpenService,
+  onOpenAddon,
 }: {
   project: string;
   selectedEnv: string;
   services: KusoService[];
+  addons: KusoAddon[];
   envs: KusoEnvironment[];
   uptime: ReturnType<typeof useProjectUptime>;
   onOpenService?: (shortName: string) => void;
+  onOpenAddon?: (name: string) => void;
 }) {
   const latestBuilds = useLatestBuilds(project, selectedEnv);
   const rows = services.map((svc) => {
     const mine = envs.filter((e) => e.spec.service === svc.metadata.name);
     const env = mine.find((e) => isProductionGroup(e)) ?? mine[0];
     const short = serviceShortName(project, svc.metadata.name);
-    const status = deriveServiceStatus({ stopped: !!svc.spec.stopped, env, latestBuild: latestBuilds.data?.[short] });
+    const status = deriveServiceStatus({ stopped: !!svc.spec.stopped, env, latestBuild: latestBuilds.data?.[short], uptime: uptimeCheckOf(uptime.data, short, env) });
     return { short, name: serviceLabel(project, svc), status };
   });
   const production = selectedEnv === "production";
   const checks = production && uptime.data?.enabled ? (uptime.data.services ?? []) : null;
-  const line = projectHealthLine(rows, checks);
+  const addonRows = addons.map((a) => ({ id: a.metadata.name, name: serviceShortName(project, a.metadata.name), status: deriveAddonStatus(a) }));
+  const line = projectHealthLine(rows, checks, addonRows.map((a) => a.status));
   const uptimeOff = production && uptime.data && !uptime.data.enabled;
   const uptimeError = production && uptime.isError;
   if (!line.text) {
@@ -170,10 +181,18 @@ function HealthSummary({
       const ping = c ? uptimeTitle(c) : "not checked";
       return `${r.name}: ${r.status.label}${r.status.detail ? ` (${r.status.detail})` : ""} · ${ping}`;
     })
+    .concat(addonRows.map((a) => `${a.name}: ${a.status.label}${a.status.detail ? ` (${a.status.detail})` : ""}`))
     .join("\n");
   const tone =
     line.tone === "error" ? "text-[var(--error)]" : line.tone === "warning" ? "text-[var(--warning)]" : "text-[var(--success)]";
-  const first = line.problems[0];
+  const badAddon =
+    addonRows.find((a) => a.status.tone === "error") ?? addonRows.find((a) => a.status.tone === "warning");
+  const open =
+    line.problems[0] && onOpenService
+      ? { name: line.problems[0], go: () => onOpenService(line.problems[0]) }
+      : badAddon && onOpenAddon
+        ? { name: badAddon.name, go: () => onOpenAddon(badAddon.id) }
+        : undefined;
   const fullTitle = [line.text, uptimeOff ? "uptime checks off" : "", title].filter(Boolean).join("\n");
   return (
     <span className="inline-flex min-w-0 shrink items-center gap-1.5 whitespace-nowrap" title={fullTitle}>
@@ -184,12 +203,12 @@ function HealthSummary({
         <AlertCircle aria-hidden className={cn("h-3 w-3 shrink-0", tone)} />
       )}
       {!line.issues ? (
-        <span className="truncate">uptime ok</span>
-      ) : first && onOpenService ? (
+        <span className="truncate">{line.text === line.coverage ? line.coverage : "uptime ok"}</span>
+      ) : open ? (
         <button
           type="button"
-          onClick={() => onOpenService(first)}
-          title={`Open ${first}`}
+          onClick={open.go}
+          title={`Open ${open.name}`}
           className={cn(
             "min-w-0 truncate rounded-sm font-medium underline decoration-dotted underline-offset-2 outline-none hover:decoration-solid focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
             tone,

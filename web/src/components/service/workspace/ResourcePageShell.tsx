@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, Check, ChevronDown, Clock, LayoutGrid, Search } from "lucide-react";
 import { useAddons, useProject } from "@/features/projects";
 import { STATUS_TONE, useLatestBuilds, useProjectCrons } from "@/features/services";
+import { useProjectUptime } from "@/features/uptime";
 import { RuntimeIcon } from "@/components/service/RuntimeIcon";
 import { AddonIcon } from "@/components/addon/AddonIcon";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -42,15 +43,16 @@ export function ResourcePageShell({
   const addons = useAddons(project);
   const latestBuilds = useLatestBuilds(project, env);
   const crons = useProjectCrons(project);
+  const uptime = useProjectUptime(project);
   const resources = useMemo<Resources | null>(
     () =>
       proj.data
         ? {
-            ...railResources(project, env, proj.data.services, proj.data.environments, addons.data ?? [], latestBuilds.data),
+            ...railResources(project, env, proj.data.services, proj.data.environments, addons.data ?? [], latestBuilds.data, uptime.data),
             crons: railCrons(project, env, crons.data ?? [], proj.data.services),
           }
         : null,
-    [proj.data, addons.data, project, env, latestBuilds.data, crons.data],
+    [proj.data, addons.data, project, env, latestBuilds.data, uptime.data, crons.data],
   );
   const hrefFor = (kind: ActiveResource["kind"], name: string) =>
     kind === "service" ? servicePageHref(project, name, { env }) : addonPageHref(project, name, { env });

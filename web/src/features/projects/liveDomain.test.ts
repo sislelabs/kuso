@@ -1,19 +1,21 @@
 import { describe, expect, it } from "vitest";
-import { customDomainServing, liveUrlFallback } from "./liveDomain";
+import { customDomainProblem, liveUrlFallback } from "./liveDomain";
 import type { KusoEnvironment } from "@/types/projects";
 
 const d = (dns: string, tls: string) => ({ host: "shop.example.com", dns: { status: dns }, tls: { status: tls } });
 
-describe("customDomainServing", () => {
-  it("drops a custom domain whose DNS or cert isn't ready", () => {
-    expect(customDomainServing(d("unresolved", "missing"))).toBe(false);
-    expect(customDomainServing(d("mismatch", "ready"))).toBe(false);
-    expect(customDomainServing(d("ok", "issuing"))).toBe(false);
+describe("customDomainProblem", () => {
+  it("says why a custom domain can't answer", () => {
+    expect(customDomainProblem(d("unresolved", "missing"))).toEqual({ text: "No DNS record found", tone: "warning" });
+    expect(customDomainProblem(d("mismatch", "ready"))).toEqual({ text: "DNS points elsewhere", tone: "warning" });
+    expect(customDomainProblem(d("ok", "failed"))).toEqual({ text: "Certificate failed", tone: "warning" });
+    expect(customDomainProblem(d("ok", "issuing"))?.tone).toBe("info");
   });
-  it("keeps a serving or unknown domain", () => {
-    expect(customDomainServing(d("ok", "ready"))).toBe(true);
-    expect(customDomainServing(d("proxied", "external"))).toBe(true);
-    expect(customDomainServing(undefined)).toBe(true);
+  it("has nothing against a serving domain or one that couldn't be checked", () => {
+    expect(customDomainProblem(d("ok", "ready"))).toBeUndefined();
+    expect(customDomainProblem(d("proxied", "external"))).toBeUndefined();
+    expect(customDomainProblem(d("skipped", "unknown"))).toBeUndefined();
+    expect(customDomainProblem(undefined)).toBeUndefined();
   });
 });
 

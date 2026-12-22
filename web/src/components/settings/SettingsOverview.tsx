@@ -11,7 +11,7 @@ import { useNodes } from "@/features/cluster";
 import { nodePressures } from "@/components/layout/nodeHealth";
 import { useDrains } from "@/features/drains";
 import { useInstallations, useSetupStatus } from "@/features/github";
-import { addonBackupCoverageText, addonBackupFailingText, summarizeAddonBackups } from "@/components/health/backupCoverage";
+import { backupVerdict, type BackupHealthLike } from "@/components/health/backupCoverage";
 import { useSystemVersion } from "@/features/system-version";
 import { countTeam, pendingInviteCount, type InviteRow } from "@/features/users";
 import { api } from "@/lib/api-client";
@@ -27,11 +27,8 @@ interface HealthEntry {
   healthy: boolean;
   detail: string;
 }
-interface BackupHealth {
-  backup: HealthEntry;
+interface BackupHealth extends BackupHealthLike {
   registryGC: HealthEntry;
-  addonBackups?: { covered: boolean; healthy: boolean }[];
-  addonBackupsComplete?: boolean;
 }
 interface UserRow {
   isActive: boolean;
@@ -161,6 +158,12 @@ function BackupsTile() {
     queryFn: () => api<BackupHealth>("/api/admin/backup-health"),
     staleTime: 60_000,
   });
+  const settings = useQuery({
+    queryKey: ["admin", "backup-settings"],
+    queryFn: () => api<{ hasSecret: boolean }>("/api/admin/backup-settings"),
+    staleTime: 60_000,
+  });
+  const s3 = settings.data ? (settings.data.hasSecret ? "yes" : "no") : "unknown";
   return (
     <Tile
       href="/settings/backups#addon-backups"
@@ -168,40 +171,27 @@ function BackupsTile() {
       title="Backups"
       query={health}
       render={() => {
-        const h = health.data;
-        const c = summarizeAddonBackups(h?.addonBackups ?? []);
-        const { failing, uncovered } = c;
-        const cpOK = h?.backup.healthy ?? false;
-        if (failing > 0 || !cpOK) {
+        if (!health.data) return { status: meta("neutral", "Unknown"), value: "Backup health unknown" };
+        const v = backupVerdict(health.data, s3);
+        if (v.good) {
           return {
-            status: meta("danger", "Failing"),
-            value: addonBackupFailingText(c) ?? "Control-plane backup isn't healthy",
-            detail: !cpOK ? h?.backup.detail : undefined,
+            status: meta("success", "Healthy"),
+            value: "Backups healthy",
+            detail: "The control plane and every addon and volume back up on schedule.",
           };
         }
-        if (h?.addonBackupsComplete === false) {
-          return {
-            status: meta("warning", "Partly checked"),
-            value: "Some addon backups could not be checked",
-            detail: "The cluster did not answer in time; the counts here are incomplete.",
-          };
-        }
-        // Addons with no schedule aren't backed up at all: that exposure is
-        // the headline, ahead of the (green) state of the scheduled jobs.
-        if (uncovered > 0) {
-          return {
-            status: meta("warning", "Not covered"),
-            value: `${plural(uncovered, "addon")} ${uncovered === 1 ? "lacks" : "lack"} a scheduled backup`,
-            detail:
-              c.covered > 0
-                ? `${addonBackupCoverageText(c)}. The ${plural(c.covered, "scheduled backup")} ${c.covered === 1 ? "is" : "are"} passing.`
-                : `${addonBackupCoverageText(c)}.`,
-          };
-        }
+        const keys =
+          v.keys === "overdue"
+            ? "Backup encryption keys exist only in this cluster."
+            : v.keys === "new"
+              ? "New backup keys haven't been exported yet."
+              : "";
+        const partial = v.complete ? "" : "Some backups could not be checked, so the counts may be low.";
+        const label = v.tone === "danger" ? "Needs attention" : !v.complete ? "Partly checked" : "Not covered";
         return {
-          status: meta("success", "Healthy"),
-          value: "Backups healthy",
-          detail: "Control plane and every addon back up on schedule.",
+          status: meta(v.tone, label),
+          value: v.headline,
+          detail: [s3 === "no" ? "S3 storage isn't set up." : "", v.controlPlaneHealthy ? "" : health.data.backup.detail, keys, partial].filter(Boolean).join(" ") || undefined,
         };
       }}
     />

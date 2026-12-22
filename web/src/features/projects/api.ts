@@ -5,6 +5,7 @@ import { verifyCompleteGzip } from "@/lib/gzip-verify";
 import type {
   AddonSize,
   KusoAddon,
+  KusoAddonSummary,
   KusoEnvironment,
   KusoEnvironmentSummary,
   KusoProject,
@@ -34,6 +35,8 @@ export interface ProjectSummaryItem {
   project: KusoProject;
   services: KusoServiceSummary[];
   environments: KusoEnvironmentSummary[];
+  // null: the server couldn't read them. undefined: it's too old to send them.
+  addons?: KusoAddonSummary[] | null;
   metrics: ProjectSummaryMetrics;
 }
 

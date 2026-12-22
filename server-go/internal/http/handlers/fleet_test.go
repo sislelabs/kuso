@@ -19,6 +19,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/hostcheck"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/uptime"
 )
@@ -27,9 +28,13 @@ func fleetKube(t *testing.T, projects ...string) *kube.Client {
 	t.Helper()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList",
+		kube.GVREnvironments: "KusoEnvironmentList", hostcheck.GVRCertificates: "CertificateList",
 	})
-	add := func(gvr schema.GroupVersionResource, kind, name string) {
+	add := func(gvr schema.GroupVersionResource, kind, name string, spec ...map[string]any) {
 		u := &unstructured.Unstructured{Object: map[string]interface{}{}}
+		if len(spec) > 0 {
+			u.Object["spec"] = spec[0]
+		}
 		u.SetGroupVersionKind(gvr.GroupVersion().WithKind(kind))
 		u.SetName(name)
 		u.SetNamespace("kuso")
@@ -40,6 +45,9 @@ func fleetKube(t *testing.T, projects ...string) *kube.Client {
 	for _, p := range projects {
 		add(kube.GVRProjects, "KusoProject", p)
 		add(kube.GVRServices, "KusoService", p+"-web")
+		add(kube.GVREnvironments, "KusoEnvironment", p+"-web-production", map[string]any{
+			"project": p, "service": p + "-web", "kind": "production", "additionalHosts": []any{p + ".example.com"},
+		})
 	}
 	return &kube.Client{Dynamic: dyn}
 }
@@ -78,6 +86,7 @@ func TestFleetEndpointsFilterByAccess(t *testing.T) {
 	(&ErrorsHandler{DB: d, Logger: slog.Default(), Kube: kc, Namespace: "kuso"}).Mount(r)
 	(&UptimeHandler{DB: d, Logger: slog.Default(), Kube: kc, Namespace: "kuso", Cluster: stubUptime{targets}}).Mount(r)
 	(&VulnsHandler{DB: d, Logger: slog.Default(), Kube: kc, Namespace: "kuso", Live: fleetLive{images: images}}).Mount(r)
+	(&ProjectsHandler{DB: d, Logger: slog.Default(), Kube: kc, Namespace: "kuso"}).Mount(r)
 
 	for name, c := range map[string]struct {
 		claims *auth.Claims
@@ -90,7 +99,7 @@ func TestFleetEndpointsFilterByAccess(t *testing.T) {
 		"outsider":              {&auth.Claims{UserID: "nobody"}, nil},
 	} {
 		got := map[string][]string{}
-		for _, path := range []string{"/api/errors/summary", "/api/uptime", "/api/vulns"} {
+		for _, path := range []string{"/api/errors/summary", "/api/uptime", "/api/vulns", "/api/domains/status"} {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			rr := httptest.NewRecorder()
 			r.ServeHTTP(rr, req.WithContext(auth.WithClaimsForTest(req.Context(), c.claims)))

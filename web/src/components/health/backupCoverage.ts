@@ -4,6 +4,9 @@
 // projects, external and instance-shared ones included — so two surfaces
 // can't quote different totals for the same fact.
 
+import { addonBadge, volumeBadge, type VolumeCoverageLike } from "@/components/settings/backupBadges";
+import { plural } from "@/lib/format";
+
 export interface AddonBackupRowLike {
   covered: boolean;
   healthy: boolean;
@@ -48,4 +51,71 @@ export function addonBackupCoverageText(c: AddonBackupCoverage): string {
 export function addonBackupFailingText(c: AddonBackupCoverage): string | undefined {
   if (c.failing === 0) return undefined;
   return `${c.failing} of ${c.covered} scheduled addon ${c.covered === 1 ? "backup" : "backups"} failing`;
+}
+
+// The parts of GET /api/admin/backup-health the verdict reads.
+export interface BackupHealthLike {
+  backup: { healthy: boolean; detail?: string };
+  addonBackups?: ReadonlyArray<AddonBackupRowLike & { unprotected?: boolean }>;
+  addonBackupsComplete?: boolean;
+  serviceVolumes?: ReadonlyArray<{ exempt?: boolean; items?: ReadonlyArray<VolumeCoverageLike> }>;
+  serviceVolumesComplete?: boolean;
+  backupKeysUnexported?: string[];
+  backupKeys?: { healthy: boolean; overdue: string[]; controlPlaneOverdue?: boolean } | null;
+}
+
+export interface BackupVerdict {
+  // Green: everything is covered, its last run landed and it can be restored.
+  good: boolean;
+  tone: "success" | "warning" | "danger";
+  // What is covered and what isn't, joined with " · ".
+  headline: string;
+  coverage: AddonBackupCoverage;
+  // Every addon and volume was read; otherwise the counts are a lower bound.
+  complete: boolean;
+  controlPlaneHealthy: boolean;
+  volumesOpen: number;
+  volumesFailing: number;
+  firstPending: number;
+  // Keys that exist only in this cluster: past the grace period, or new.
+  keys: "exported" | "new" | "overdue";
+}
+
+// backupVerdict is the one answer to "are backups OK?" for the Backups page,
+// its Settings tile, Home and Insights.
+export function backupVerdict(h: BackupHealthLike, s3: "yes" | "no" | "unknown" = "unknown"): BackupVerdict {
+  const volumes = (h.serviceVolumes ?? []).filter((v) => !v.exempt);
+  const items = volumes.flatMap((v) => v.items ?? []);
+  const coverage = summarizeAddonBackups(h.addonBackups ?? []);
+  const volumesOpen = volumes.filter((v) => !v.items?.length).length + items.filter((v) => !v.scheduled).length;
+  const volumesFailing = items.filter((v) => v.scheduled && !v.healthy).length;
+  const firstPending =
+    (h.addonBackups ?? []).filter((a) => !a.exempt && addonBadge(a) === "first-pending").length +
+    items.filter((v) => volumeBadge(v) === "first-pending").length;
+  const complete = h.addonBackupsComplete !== false && h.serviceVolumesComplete !== false;
+  const controlPlaneHealthy = h.backup.healthy;
+  const keys = h.backupKeys && !h.backupKeys.healthy ? "overdue" : h.backupKeysUnexported?.length ? "new" : "exported";
+
+  const parts: string[] = [];
+  if (!controlPlaneHealthy) parts.push("Control-plane backup isn't healthy");
+  parts.push(addonBackupCoverageText(coverage));
+  if (volumesOpen > 0) parts.push(`${plural(volumesOpen, "volume")} not backed up`);
+  if (volumesFailing > 0) parts.push(`${plural(volumesFailing, "volume backup")} failing`);
+  if (coverage.failing > 0) parts.push(`${coverage.failing} overdue`);
+  if (firstPending > 0) parts.push(`${firstPending} waiting for a first backup`);
+
+  const broken = !controlPlaneHealthy || coverage.failing > 0 || volumesFailing > 0 || keys === "overdue";
+  const good = !broken && complete && s3 !== "no" && coverage.uncovered === 0 && volumesOpen === 0 && firstPending === 0 && keys === "exported";
+  return {
+    good,
+    tone: broken ? "danger" : good ? "success" : "warning",
+    headline: parts.join(" · "),
+    coverage,
+    complete,
+    controlPlaneHealthy,
+    volumesOpen,
+    volumesFailing,
+    firstPending,
+    keys,
+  };
 }

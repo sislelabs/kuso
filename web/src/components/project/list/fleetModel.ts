@@ -1,6 +1,8 @@
 import type { ProjectsPulse } from "@/features/projects";
 import type { ProjectErrorSummary } from "@/features/services/api";
-import { SERVICE_STATUS, type ServiceStatus, type StatusTone } from "@/lib/status";
+import { plural } from "@/lib/format";
+import { SERVICE_STATUS, type StatusTone } from "@/lib/status";
+import type { FleetUptimeResponse } from "@/features/uptime/api";
 import type { ProjectCardModel } from "./projectCardModel";
 
 export function projectErrorTotal(summary: ProjectErrorSummary | undefined): number | undefined {
@@ -10,43 +12,83 @@ export function projectErrorTotal(summary: ProjectErrorSummary | undefined): num
 
 export interface AttentionItem {
   project: string;
-  service: string;
-  status: ServiceStatus;
+  kind: "service" | "addon";
+  name: string;
+  label: string;
   tone: StatusTone;
+  pulse?: boolean;
   detail?: string;
+  href: string;
 }
 
 const ATTENTION_RANK: Partial<Record<StatusTone, number>> = { danger: 0, warning: 1, progress: 2 };
 
-// Services that need a human (failing, stuck, degraded) or are mid-deploy,
-// worst first. Settled states (live, sleeping, stopped) never appear.
+// Services and addons that need a human (failing, stuck, degraded, not
+// answering) and services mid-deploy, worst first. Settled states (live,
+// sleeping, stopped) never appear.
 export function attentionItems(models: ReadonlyArray<ProjectCardModel>): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const m of models) {
+    const page = `/projects/${encodeURIComponent(m.name)}`;
     for (const s of m.services) {
-      const tone = SERVICE_STATUS[s.status].tone;
-      if (ATTENTION_RANK[tone] === undefined) continue;
-      items.push({ project: m.name, service: s.name, status: s.status, tone, detail: s.detail });
+      const meta = SERVICE_STATUS[s.status];
+      if (ATTENTION_RANK[meta.tone] === undefined) continue;
+      items.push({ project: m.name, kind: "service", name: s.name, ...meta, detail: s.detail, href: `${page}?service=${encodeURIComponent(s.name)}` });
+    }
+    for (const a of m.badAddons) {
+      items.push({ project: m.name, kind: "addon", name: a.name, label: a.label, tone: a.tone, detail: a.detail, href: `${page}?addon=${encodeURIComponent(a.id)}&tab=overview` });
     }
   }
   return items.sort(
     (a, b) =>
       (ATTENTION_RANK[a.tone] ?? 9) - (ATTENTION_RANK[b.tone] ?? 9) ||
       a.project.localeCompare(b.project) ||
-      a.service.localeCompare(b.service),
+      a.name.localeCompare(b.name),
   );
 }
 
+export interface WallTitleInput {
+  attention: ReadonlyArray<AttentionItem>;
+  running: number;
+  // Whether "nothing is wrong" can be said: every service was checked and
+  // every addon read ("known"), still loading, or something couldn't be read.
+  checks: "known" | "pending" | "unknown";
+}
 
 // wallTitle is the home page's one-line verdict on the whole fleet:
 // problems win, then work in progress, then the all-clear.
-export function wallTitle(input: { attention: ReadonlyArray<AttentionItem>; running: number }): string {
-  const broken = input.attention.filter((a) => a.tone === "danger" || a.tone === "warning").length;
-  if (broken > 0) return `${broken} ${broken === 1 ? "service isn't" : "services aren't"} healthy`;
-  const moving = input.attention.filter((a) => a.tone === "progress").length;
-  if (input.running === 0) return "Nothing is running";
-  if (moving > 0) return `Everything is up, ${moving} ${moving === 1 ? "deploy" : "deploys"} in progress`;
-  return "Everything is up";
+export function wallTitle({ attention, running, checks }: WallTitleInput): string {
+  const broken = attention.filter((a) => a.tone === "danger" || a.tone === "warning");
+  if (broken.length > 0) {
+    const services = broken.filter((a) => a.kind === "service").length;
+    const addons = broken.length - services;
+    const what = [services > 0 && plural(services, "service"), addons > 0 && plural(addons, "addon")].filter(Boolean).join(" and ");
+    return `${what} ${broken.length === 1 ? "isn't" : "aren't"} healthy`;
+  }
+  if (checks === "pending") return "Projects";
+  const moving = attention.filter((a) => a.tone === "progress").length;
+  if (running === 0) return "Nothing is running";
+  const clear = checks === "known" ? "Everything is up" : "No problems found";
+  return moving > 0 ? `${clear}, ${moving} ${moving === 1 ? "deploy" : "deploys"} in progress` : clear;
+}
+
+interface UptimeRead {
+  data: FleetUptimeResponse | undefined;
+  isError: boolean;
+}
+
+// fleetChecks says how much an empty attention list proves.
+export function fleetChecks(uptime: UptimeRead, addonsUnknown: boolean): WallTitleInput["checks"] {
+  if (uptime.isError || addonsUnknown) return "unknown";
+  if (!uptime.data) return "pending";
+  if (!uptime.data.enabled) return "unknown";
+  return Object.values(uptime.data.projects).some((checks) => checks.some((c) => c.stale)) ? "unknown" : "known";
+}
+
+// unreadNote names what the title couldn't take into account.
+export function unreadNote(uptime: Pick<UptimeRead, "isError">, addonsUnknown: boolean): string | null {
+  const missing = [uptime.isError && "uptime checks", addonsUnknown && "addon status"].filter(Boolean).join(" and ");
+  return missing ? `Couldn't read ${missing}, so a problem there wouldn't show here.` : null;
 }
 
 // lastDeployedProject is the production deploy the wall mentions: one

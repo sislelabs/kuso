@@ -54,7 +54,7 @@ describe("summarizeFleetUptime", () => {
   it("adds up every project and names the failing checks", () => {
     const check = (service: string, state: string) => ({ service, env: "e", state, url: "" });
     expect(
-      summarizeFleetUptime({ enabled: true, projects: { a: [check("web", "up")], b: [check("api", "down"), check("job", "paused")], c: [] } }),
+      summarizeFleetUptime({ enabled: true, projects: { a: [check("web", "up")], b: [check("api", "down"), check("job", "paused")], c: [] } }, undefined),
     ).toEqual({ enabled: true, up: 1, checked: 2, bad: [{ project: "b", service: "api" }] });
   });
 });
