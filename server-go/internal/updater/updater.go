@@ -249,7 +249,7 @@ func (s *Service) pollOnce(ctx context.Context) bool {
 	s.state.Latest = tag
 	s.state.Manifest = manifest
 	s.state.NeedsUpdate = compareTags(s.Current, tag) < 0
-	can, reason := canAutoUpgrade(manifest)
+	can, reason := s.canAutoUpgrade(manifest)
 	s.state.CanAutoUpgrade = can
 	s.state.BlockedReason = reason
 	return true
@@ -561,9 +561,13 @@ func defaultComponentImages(m *Manifest) {
 // installs pick up the upgrade only after canary clusters have soaked
 // it for a day. Set KUSO_UPDATE_CHANNEL=canary to bypass the gate
 // entirely.
-func canAutoUpgrade(m *Manifest) (bool, string) {
+func (s *Service) canAutoUpgrade(m *Manifest) (bool, string) {
 	if m == nil {
 		return false, "no manifest published for this release"
+	}
+	// Before the breaking check: it names the release to install first.
+	if reason := s.minServerBlock(m); reason != "" {
+		return false, reason
 	}
 	if m.Breaking {
 		return false, "release marked as breaking — see release notes"
@@ -618,24 +622,23 @@ func canaryGateReason(m *Manifest) string {
 	return ""
 }
 
-// minServerBlock returns a non-empty reason string when the manifest
-// declares a crds.minServer that the running server is older than —
-// meaning this cluster must not apply the update yet. Returns "" when
-// there's no minServer set, or when the current server is >= minServer.
-// Reuses compareTags so the v-prefix / pre-release handling matches the
-// rest of the updater's version reasoning.
+// minServerBlock returns why this server is too old for the release, naming
+// the one to install first, or "". hack/release.sh sets crds.minServer to the
+// newest breaking release before this one, so a later release can't hide it.
 func (s *Service) minServerBlock(m *Manifest) string {
 	if m == nil {
 		return ""
 	}
 	min := strings.TrimSpace(m.CRDs.MinServer)
-	if min == "" {
+	if min == "" || compareTags(s.Current, min) >= 0 {
 		return ""
 	}
-	if compareTags(s.Current, min) < 0 {
-		return fmt.Sprintf("update to %s requires server >= %s but this server is %s — upgrade through an intermediate release first (crds.minServer gate)", m.Version, min, s.Current)
+	notes := "Its release notes list breaking changes; read them first."
+	if m.Breaking {
+		notes = "The release notes of both list breaking changes; read them first."
 	}
-	return ""
+	return fmt.Sprintf("%s needs kuso %s or newer and this server runs %s. Install %s first: `kuso upgrade --version %s`. %s",
+		m.Version, min, s.Current, min, min, notes)
 }
 
 // parseIntDefault parses s as an int, returning fallback when s
