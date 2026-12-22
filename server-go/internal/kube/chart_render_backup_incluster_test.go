@@ -171,7 +171,7 @@ func TestInClusterPostgresBackup_DrillDatabases(t *testing.T) {
 	pin := s[strings.Index(s, "export PGOPTIONS="):]
 	pin, _, _ = strings.Cut(pin, "\n")
 	cmd := pipefailShell(t, "set -euo pipefail\n"+pin+"\n"+s[from:to]+`
-echo "PATH: $("${PSQL}" -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -tAc "SHOW search_path")"
+echo "PATH: $(PGPASSWORD="${POSTGRES_PASSWORD}" "${PSQL}" -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -tAc "SHOW search_path")"
 echo "DUMPED: "${ALL_DBS}
 echo "EXIST: "$(PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -tAc "SELECT datname FROM pg_database")
 `)
