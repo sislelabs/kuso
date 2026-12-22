@@ -500,7 +500,8 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 		if from, to := renderJSON(cur), renderJSON(want); from == to {
 			req.Previews = nil
 		} else {
-			add("previews", from, to, false)
+			shownFrom, shownTo := renderJSON(projects.RedactPreviews(&cur)), renderJSON(projects.RedactPreviews(&want))
+			add("previews", shownFrom, newValue(shownFrom, shownTo), false)
 		}
 	}
 	if req.DependencyUpdates != nil {
