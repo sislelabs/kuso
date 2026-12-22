@@ -38,14 +38,18 @@ var envGroupCmd = &cobra.Command{
 	Short:   "Old name for 'kuso environment' (still works)",
 	Long: `Old name for 'kuso environment': env-group create/get/list/delete/set-branch
 run 'kuso environment create/get/list/delete/set-branch'. Scripts that use it
-keep working; each run prints the new command on stderr.`,
+keep working; each run prints the new command on stderr, except under -o json.`,
 	Hidden:           true,
 	PersistentPreRun: printNewEnvironmentCommand,
 }
 
 // printNewEnvironmentCommand tells a user of an old environment spelling
-// the command it is now, on stderr so output stays parseable.
+// the command it is now, on stderr so output stays parseable. Under
+// -o json stderr is where a JSON error goes, so nothing may precede it.
 func printNewEnvironmentCommand(cmd *cobra.Command, args []string) {
+	if f := cmd.Flags().Lookup("output"); f != nil && f.Value.String() == "json" {
+		return
+	}
 	fmt.Fprintln(os.Stderr, "note: this is now 'kuso environment "+strings.Join(append([]string{cmd.Name()}, args...), " ")+"'")
 }
 

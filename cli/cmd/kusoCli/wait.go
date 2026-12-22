@@ -1,11 +1,13 @@
 package kusoCli
 
 import (
+	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/go-resty/resty/v2"
+
+	"kuso/pkg/kusoApi"
 )
 
 // poller drives every "block until X finishes" loop in the CLI (build
@@ -79,16 +81,13 @@ func (p poller) run(what string, fetch func() (*resty.Response, error), check fu
 // are fatal.
 func pollVerdict(what string, resp *resty.Response, err error) (retry bool, verdict error) {
 	if err != nil {
-		return true, err
+		return !errors.Is(err, kusoApi.ErrNotKuso), err
 	}
 	if code := resp.StatusCode(); code >= 500 || code == 429 {
 		return true, fmt.Errorf("%s: HTTP %d", what, code)
 	}
 	if resp.StatusCode() >= 300 {
 		return false, fmt.Errorf("%s: %w", what, checkRespErr(resp, nil))
-	}
-	if ct := resp.Header().Get("Content-Type"); strings.HasPrefix(ct, "text/html") {
-		return false, fmt.Errorf("%s: server returned HTML (Content-Type=%s) — bailing", what, ct)
 	}
 	return false, nil
 }

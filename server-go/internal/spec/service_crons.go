@@ -22,6 +22,8 @@ type ServiceCronSpec struct {
 	// Left out = keep (new crons: Forbid, and a limit from the schedule).
 	ConcurrencyPolicy     string `yaml:"concurrencyPolicy,omitempty"`
 	ActiveDeadlineSeconds int    `yaml:"activeDeadlineSeconds,omitempty"`
+	// Left out = keep (new crons: 300).
+	StartingDeadlineSeconds int `yaml:"startingDeadlineSeconds,omitempty"`
 }
 
 func parseServiceCrons(s ServiceSpec) error {
@@ -42,6 +44,8 @@ func parseServiceCrons(s ServiceSpec) error {
 			return fmt.Errorf("%w: %s: concurrencyPolicy must be Allow, Forbid or Replace", ErrInvalid, at)
 		case c.ActiveDeadlineSeconds < 0:
 			return fmt.Errorf("%w: %s: activeDeadlineSeconds can't be negative", ErrInvalid, at)
+		case c.StartingDeadlineSeconds < 0:
+			return fmt.Errorf("%w: %s: startingDeadlineSeconds can't be negative", ErrInvalid, at)
 		}
 		if err := crons.ValidateSchedule(c.Schedule); err != nil {
 			return fmt.Errorf("%w: %s: %v", ErrInvalid, at, err)
@@ -67,6 +71,7 @@ func exportServiceCron(c *kube.KusoCron) ServiceCronSpec {
 	out := ServiceCronSpec{
 		Name: serviceCronShort(c), Schedule: c.Spec.Schedule, Command: c.Spec.Command,
 		Suspend: c.Spec.Suspend, PinImage: c.Spec.PinImage, ActiveDeadlineSeconds: c.Spec.ActiveDeadlineSeconds,
+		StartingDeadlineSeconds: c.Spec.StartingDeadlineSeconds,
 	}
 	if c.Spec.ConcurrencyPolicy != "Forbid" {
 		out.ConcurrencyPolicy = c.Spec.ConcurrencyPolicy
@@ -96,6 +101,9 @@ func diffServiceCron(live, want ServiceCronSpec) []FieldChange {
 	}
 	if want.ActiveDeadlineSeconds != 0 {
 		cmp("activeDeadlineSeconds", fmt.Sprint(live.ActiveDeadlineSeconds), fmt.Sprint(want.ActiveDeadlineSeconds))
+	}
+	if want.StartingDeadlineSeconds != 0 {
+		cmp("startingDeadlineSeconds", fmt.Sprint(live.StartingDeadlineSeconds), fmt.Sprint(want.StartingDeadlineSeconds))
 	}
 	return out
 }
@@ -174,6 +182,7 @@ func serviceCronCreateReq(c ServiceCronSpec) crons.CreateCronRequest {
 	return crons.CreateCronRequest{
 		Name: c.Name, Schedule: c.Schedule, Command: c.Command, Suspend: c.Suspend, PinImage: c.PinImage,
 		ConcurrencyPolicy: c.ConcurrencyPolicy, ActiveDeadlineSeconds: c.ActiveDeadlineSeconds,
+		StartingDeadlineSeconds: c.StartingDeadlineSeconds,
 	}
 }
 
@@ -184,6 +193,9 @@ func serviceCronUpdateReq(c ServiceCronSpec) crons.UpdateCronRequest {
 	}
 	if c.ActiveDeadlineSeconds != 0 {
 		req.ActiveDeadlineSeconds = &c.ActiveDeadlineSeconds
+	}
+	if c.StartingDeadlineSeconds != 0 {
+		req.StartingDeadlineSeconds = &c.StartingDeadlineSeconds
 	}
 	return req
 }

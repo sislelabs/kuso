@@ -157,7 +157,7 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
   // the rest waits for all of them.
   const loadingBackups = useIsFetching({ queryKey: ["admin", "backup-health"], predicate: (q) => q.state.data === undefined }) > 0;
   const attentionSettled =
-    !loadingAttention && !loadingBackups && !nodes.isPending && (!!vulns || vulnsRead.failed) && (!!uptime || uptimeRead.failed);
+    !loadingAttention && !loadingBackups && !nodes.isPending && (!!vulns || vulnsRead.failed) && !uptime.isPending;
 
   return (
     <div className={cn("space-y-6 transition-opacity", dim && "opacity-60")}>

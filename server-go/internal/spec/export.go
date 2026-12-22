@@ -46,6 +46,7 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 					f.Previews.BranchEnvs = &BranchEnvsSpec{Pattern: pv.BranchEnvs.Pattern, TTL: pv.BranchEnvs.TTL, Max: pv.BranchEnvs.Max}
 				}
 			}
+			f.notCarried("project", p.Spec, projectCarried)
 			namespace = projectExecNamespace(&p, namespace)
 			break
 		}
@@ -103,6 +104,7 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 			}
 		}
 		f.Services = append(f.Services, svc)
+		f.serviceNotCarried(svc.Name, ls)
 	}
 	sort.Slice(f.Services, func(i, j int) bool { return f.Services[i].Name < f.Services[j].Name })
 
@@ -116,6 +118,7 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 			continue
 		}
 		f.Addons = append(f.Addons, exportAddon(project, la))
+		f.notCarried("addon "+shortName(project, la.Name), la.Spec, addonCarried)
 	}
 	sort.Slice(f.Addons, func(i, j int) bool { return f.Addons[i].Name < f.Addons[j].Name })
 
@@ -129,7 +132,14 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 			continue
 		}
 		f.Crons = append(f.Crons, exportCron(project, lc))
+		f.cronNotCarried("cron "+shortName(project, lc.Name), lc.Spec, projectCronCarried)
 	}
+	for _, lc := range liveCrons {
+		if lc.Spec.Project == project && isServiceCron(&lc) && !envScoped(lc.Labels) {
+			f.cronNotCarried("cron "+serviceCronKey(shortName(project, lc.Spec.Service), serviceCronShort(&lc)), lc.Spec, serviceCronCarried)
+		}
+	}
+	sort.Strings(f.NotCarried)
 	sort.Slice(f.Crons, func(i, j int) bool { return f.Crons[i].Name < f.Crons[j].Name })
 
 	return f, nil
@@ -203,6 +213,9 @@ func exportService(project string, cr kube.KusoService) ServiceSpec {
 			AfterMinutes:  cr.Spec.Sleep.AfterMinutes,
 			NonProduction: cr.Spec.Sleep.NonProduction,
 		}
+		if cr.Spec.Sleep.ServeStale {
+			s.Sleep.ServeStale = new(true)
+		}
 	}
 	if cr.Spec.Placement != nil {
 		s.Placement = exportPlacement(cr.Spec.Placement)
@@ -261,6 +274,16 @@ func exportService(project string, cr kube.KusoService) ServiceSpec {
 	if cr.Spec.SubscribedAddons != nil {
 		list := append([]string{}, cr.Spec.SubscribedAddons...)
 		s.Addons = &list
+	}
+	if cr.Spec.SharedEnvKeys != nil {
+		list := append([]string{}, cr.Spec.SharedEnvKeys...)
+		s.SharedEnvKeys = &list
+	}
+	s.DisplayName = cr.Spec.DisplayName
+	s.Dockerfile = cr.Spec.Dockerfile
+	s.Resources = exportResources(cr.Spec.Resources)
+	if cr.Spec.StrictBuildSecrets {
+		s.StrictBuildSecrets = new(true)
 	}
 	s.Env = exportEnv(project, cr.Spec.EnvVars)
 	return s
@@ -390,6 +413,11 @@ func exportCron(project string, cr kube.KusoCron) CronSpec {
 		Command:  cr.Spec.Command,
 		Suspend:  cr.Spec.Suspend,
 		PinImage: cr.Spec.PinImage,
+
+		DisplayName:             cr.Spec.DisplayName,
+		ConcurrencyPolicy:       cr.Spec.ConcurrencyPolicy,
+		ActiveDeadlineSeconds:   cr.Spec.ActiveDeadlineSeconds,
+		StartingDeadlineSeconds: cr.Spec.StartingDeadlineSeconds,
 	}
 	if c.Kind == "" {
 		// Empty Kind defaults to "service" on the CR; spec.Parse

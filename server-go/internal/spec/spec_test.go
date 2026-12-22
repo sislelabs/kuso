@@ -1,6 +1,9 @@
 package spec
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParse_FullParityRoundTrips(t *testing.T) {
 	raw := []byte(`
@@ -158,5 +161,29 @@ func TestParse_Rejects(t *testing.T) {
 				t.Fatalf("expected parse error for %q", tc.src)
 			}
 		})
+	}
+}
+
+func TestParse_OneDocumentAndUniqueNames(t *testing.T) {
+	const doc = "project: shop\nprune: true\nservices: [{name: api, runtime: dockerfile}]\n"
+	for _, ok := range []string{doc, "---\n" + doc, doc + "---\n", doc + "---\n# end\n---\n", doc + "...\n"} {
+		if _, err := Parse([]byte(ok)); err != nil {
+			t.Errorf("refused %q: %v", ok, err)
+		}
+	}
+	for body, want := range map[string]string{
+		doc + "---\nservices: [{name: web, runtime: dockerfile}]\n": "second YAML document",
+		doc + "---\n---\naddons: [{name: db, kind: postgres}]\n":    "second YAML document",
+		doc + "---\n{\n": "invalid",
+		"project: shop\nservices: [{name: api, port: 1},{name: api, port: 2}]\n":                                           "service api",
+		"project: shop\naddons: [{name: db, kind: postgres},{name: db, kind: redis}]\n":                                    "addon db",
+		"project: shop\ncrons:\n" + strings.Repeat("  - {name: c, kind: http, schedule: '@daily', url: 'https://x'}\n", 2): "cron c",
+	} {
+		if _, err := Parse([]byte(body)); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%q: err = %v, want %q", body, err, want)
+		}
+	}
+	if _, err := Parse([]byte("project: shop\nservices: [{name: x, runtime: dockerfile}]\naddons: [{name: x, kind: redis}]\n")); err != nil {
+		t.Errorf("a service and an addon may share a name: %v", err)
 	}
 }

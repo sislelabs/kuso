@@ -53,6 +53,7 @@ import (
 	"io"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -95,6 +96,9 @@ type File struct {
 	// a new service on the project's own repo from one that picks other
 	// code (projects.ExecCreateFields).
 	DefaultRepo *kube.KusoRepoRef `yaml:"-" json:"-"`
+	// NotCarried lists the live settings Export left out, one line per
+	// resource.
+	NotCarried []string `yaml:"-" json:"-"`
 }
 
 // ServiceSpec mirrors KusoServiceSpec, flattened for human authoring.
@@ -176,6 +180,66 @@ type ServiceSpec struct {
 	Crons *[]ServiceCronSpec `yaml:"crons,omitempty"`
 	// Files are mounted into the container at their own path; [] mounts none.
 	Files *[]FileSpec `yaml:"files,omitempty"`
+	// DisplayName is the label the UI shows.
+	DisplayName string `yaml:"displayName,omitempty"`
+	// Dockerfile is the file to build, relative to path.
+	Dockerfile string `yaml:"dockerfile,omitempty"`
+	// Resources are the pods' requests and limits; {} goes back to the
+	// default size.
+	Resources *ResourcesSpec `yaml:"resources,omitempty"`
+	// StrictBuildSecrets fails a build that would bake a secret into the
+	// image.
+	StrictBuildSecrets *bool `yaml:"strictBuildSecrets,omitempty"`
+	// SharedEnvKeys names the project's shared secret keys the service gets;
+	// [] gets none.
+	SharedEnvKeys *[]string `yaml:"sharedEnvKeys,omitempty"`
+}
+
+// ResourcesSpec is a container's requests and limits, e.g. {cpu: 500m}.
+type ResourcesSpec struct {
+	Requests map[string]string `yaml:"requests,omitempty"`
+	Limits   map[string]string `yaml:"limits,omitempty"`
+}
+
+func (r *ResourcesSpec) patch() *map[string]any {
+	if r == nil {
+		return nil
+	}
+	out := map[string]any{}
+	for name, section := range map[string]map[string]string{"requests": r.Requests, "limits": r.Limits} {
+		if len(section) == 0 {
+			continue
+		}
+		m := map[string]any{}
+		for k, v := range section {
+			m[k] = v
+		}
+		out[name] = m
+	}
+	return &out
+}
+
+func exportResources(in map[string]any) *ResourcesSpec {
+	section := func(name string) map[string]string {
+		m, _ := in[name].(map[string]any)
+		if len(m) == 0 {
+			return nil
+		}
+		out := map[string]string{}
+		for k, v := range m {
+			if f, ok := v.(float64); ok {
+				out[k] = strconv.FormatFloat(f, 'f', -1, 64)
+				continue
+			}
+			out[k] = fmt.Sprint(v)
+		}
+		return out
+	}
+	r := ResourcesSpec{Requests: section("requests"), Limits: section("limits")}
+	if r.Requests == nil && r.Limits == nil {
+		return nil
+	}
+	return &r
 }
 
 // FileSpec mirrors kube.KusoFile.
@@ -473,6 +537,9 @@ type SleepSpec struct {
 	// NonProduction: "" / "on" = non-production envs sleep when idle
 	// (the default); "off" = they never sleep.
 	NonProduction string `yaml:"nonProduction,omitempty"`
+	// ServeStale answers from the last cached page while the service wakes.
+	// Left out = keep.
+	ServeStale *bool `yaml:"serveStale,omitempty"`
 }
 
 // SecuritySpec is the kuso.yaml form of an opt-in container security
@@ -580,6 +647,12 @@ type CronSpec struct {
 	// is what keeps a cron from rotting into ImagePullBackOff once the
 	// image sweep untags the build it was created against.
 	PinImage bool `yaml:"pinImage,omitempty"`
+	// Left out = keep (new crons: Forbid, a run limit from the schedule, and
+	// a 300s start window).
+	DisplayName             string `yaml:"displayName,omitempty"`
+	ConcurrencyPolicy       string `yaml:"concurrencyPolicy,omitempty"`
+	ActiveDeadlineSeconds   int    `yaml:"activeDeadlineSeconds,omitempty"`
+	StartingDeadlineSeconds int    `yaml:"startingDeadlineSeconds,omitempty"`
 }
 
 // Errors that can leak to API callers.
@@ -599,6 +672,9 @@ func Parse(raw []byte) (*File, error) {
 			return nil, fmt.Errorf("%w: empty file", ErrInvalid)
 		}
 		return nil, fmt.Errorf("%w: %s", ErrInvalid, err.Error())
+	}
+	if err := onlyEmptyDocuments(dec); err != nil {
+		return nil, err
 	}
 	f.plainHosts = plainHosts(raw)
 	if f.APIVersion != "" && f.APIVersion != "kuso/v1" {
@@ -662,10 +738,57 @@ func Parse(raw []byte) (*File, error) {
 			return nil, fmt.Errorf("%w: cron %s has invalid kind %q (want http or command)", ErrInvalid, c.Name, c.Kind)
 		}
 	}
+	if err := duplicateNames(&f); err != nil {
+		return nil, err
+	}
 	if err := parseEnvironments(&f); err != nil {
 		return nil, err
 	}
 	return &f, nil
+}
+
+// onlyEmptyDocuments refuses content after a `---`, which would otherwise be
+// ignored and, with prune, planned for deletion.
+func onlyEmptyDocuments(dec *yaml.Decoder) error {
+	for {
+		var doc yaml.Node
+		err := dec.Decode(&doc)
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return fmt.Errorf("%w: %s", ErrInvalid, err.Error())
+		}
+		if len(doc.Content) == 0 || doc.Content[0].Tag == "!!null" {
+			continue
+		}
+		return fmt.Errorf("%w: line %d starts a second YAML document (after ---); put everything in one document", ErrInvalid, doc.Content[0].Line)
+	}
+}
+
+func duplicateNames(f *File) error {
+	seen := map[string]bool{}
+	var dups []string
+	add := func(kind, name string) {
+		key := kind + " " + name
+		if seen[key] && !slices.Contains(dups, key) {
+			dups = append(dups, key)
+		}
+		seen[key] = true
+	}
+	for _, s := range f.Services {
+		add("service", s.Name)
+	}
+	for _, a := range f.Addons {
+		add("addon", a.Name)
+	}
+	for _, c := range f.Crons {
+		add("cron", c.Name)
+	}
+	if len(dups) > 0 {
+		return fmt.Errorf("%w: listed more than once: %s", ErrInvalid, strings.Join(dups, ", "))
+	}
+	return nil
 }
 
 // plainHosts finds explicit tls: false entries on public hosts, which the
@@ -764,6 +887,8 @@ type Plan struct {
 	svcEnvChanged map[string]bool
 	// svcAddons marks the services whose addon list changes.
 	svcAddons map[string]bool
+	// svcSharedKeys marks the services whose shared key list changes.
+	svcSharedKeys map[string]bool
 	// addonPatch is the minimal update of each addon in AddonsToUpdate.
 	addonPatch map[string]addons.UpdateAddonRequest
 }
@@ -876,6 +1001,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		svcEnvChanged: map[string]bool{},
 		badRefs:       map[string][]string{},
 		svcAddons:     map[string]bool{},
+		svcSharedKeys: map[string]bool{},
 		addonPatch:    map[string]addons.UpdateAddonRequest{},
 	}
 
@@ -957,6 +1083,10 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		if c := diffSubscription(ls.Spec.SubscribedAddons, desired.Addons); c != nil {
 			fields = append(fields, *c)
 			plan.svcAddons[short] = true
+		}
+		if c := diffSharedKeys(ls.Spec.SharedEnvKeys, desired.SharedEnvKeys); c != nil {
+			fields = append(fields, *c)
+			plan.svcSharedKeys[short] = true
 		}
 		if desired.FromService != "" && desired.FromService != ls.Spec.FromService {
 			plan.Errors = append(plan.Errors, StepError{Resource: "service:" + short, Op: "update", Message: fmt.Sprintf(

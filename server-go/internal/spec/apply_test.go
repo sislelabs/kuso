@@ -354,6 +354,8 @@ type addonsUpdateCall struct {
 }
 
 type fakeAddons struct {
+	addonsReconciler
+
 	added   []string
 	updated []addonsUpdateCall
 	deleted []string

@@ -27,6 +27,7 @@ import (
 
 	"kuso/pkg/kusoApi"
 
+	"github.com/go-resty/resty/v2"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -145,9 +146,7 @@ type runResult struct {
 //
 // The poll loop is the simplest correct shape — there's no
 // server-side `runs/{run}/follow` WebSocket today and adding one
-// is a bigger lift than this CLI-side polling. Cadence (1s while
-// pending, 2s while running) keeps cost down on long migrations
-// while staying snappy on quick ones.
+// is a bigger lift than this CLI-side polling.
 func streamRunUntilDone(project, service string, out *runResult) error {
 	runName := out.Name
 	var cur runLogCursor
@@ -155,18 +154,19 @@ func streamRunUntilDone(project, service string, out *runResult) error {
 	fetch := func(since string, n int) ([]runLogLine, error) {
 		return fetchRunPage(project, service, runName, since, n)
 	}
-	for {
-		resp, err := api.GetRun(project, runName)
-		if err := checkRespErr(resp, err); err != nil {
-			return fmt.Errorf("get run: %w", err)
-		}
+	// The run has its own time limit; this one only ends the loop.
+	const followLimit = 30 * 24 * time.Hour
+	var ended error
+	err := newPoller(2*time.Second, followLimit, 24).run("get run", func() (*resty.Response, error) {
+		return api.GetRun(project, runName)
+	}, func(body []byte) (bool, error) {
 		var data struct {
 			Metadata struct {
 				Annotations map[string]string `json:"annotations"`
 			} `json:"metadata"`
 		}
-		if err := json.Unmarshal(resp.Body(), &data); err != nil {
-			return fmt.Errorf("decode run: %w", err)
+		if err := json.Unmarshal(body, &data); err != nil {
+			return false, fmt.Errorf("decode run: %w", err)
 		}
 		phase := data.Metadata.Annotations["kuso.sislelabs.com/run-phase"]
 		// Pull logs every iteration once the pod might exist (running or
@@ -190,7 +190,7 @@ func streamRunUntilDone(project, service string, out *runResult) error {
 			if out.ExitCode == nil {
 				out.ExitCode = new(int)
 			}
-			return nil
+			return true, nil
 		case "failed":
 			if msg == "" {
 				msg = "run failed"
@@ -199,19 +199,24 @@ func streamRunUntilDone(project, service string, out *runResult) error {
 			if out.ExitCode != nil {
 				code = *out.ExitCode
 			}
-			return &exitError{msg: msg, code: code}
+			ended = &exitError{msg: msg, code: code}
+			return true, nil
 		case "cancelled":
-			return fmt.Errorf("run cancelled")
+			ended = fmt.Errorf("run cancelled")
+			return true, nil
 		case "running":
-			time.Sleep(2 * time.Second)
 		default:
 			if msg != "" && msg != waiting {
 				waiting = msg
 				fmt.Fprintf(os.Stderr, "waiting: %s\n", msg)
 			}
-			time.Sleep(1 * time.Second)
 		}
+		return false, nil
+	})
+	if err != nil {
+		return fmt.Errorf("%w\nthe run itself goes on; see how it ended with: kuso run list %s %s%s", err, project, service, envFlag(runEnvName))
 	}
+	return ended
 }
 
 // runLogFollower turns successive bounded log tails into the lines that

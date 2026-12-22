@@ -37,5 +37,6 @@ kuso service delete shop web --now      # skip the bin
 
 - After 48 hours (the server's `KUSO_TRASH_RETENTION`; `0` turns the bin off) the item is deleted the way the delete asked, with `--purge-data` too if it was given.
 - A pull request's preview is never kept.
+- Under `-o json` the answer has `"deferred": "recycle_bin"`, and `"deferred": "change_request"` when the change waits for an admin. The exit code is 0 for both, so test the field.
 - Restoring or purging what production runs needs a project admin, as does a whole project or an item deleted with `--purge-data`.
 - MCP: `trash` with `list`, `restore` and `purge` (`item` is `kind:name`).

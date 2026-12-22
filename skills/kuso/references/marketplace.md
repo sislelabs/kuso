@@ -11,6 +11,8 @@ kuso marketplace deploy n8n --dry-run     # render without applying
 
 Deploy renders the app's kuso.yaml server-side (prompts filled via `--set`), ensures the project exists, and applies it through the normal apply flow — so the result is ordinary kuso services/addons you manage like any other.
 
+After a deploy the command warns on stderr when the app's first visitor creates the admin account or it ships with a default login. Pass that on to the user at once: the hostname is public.
+
 **Images that drop root themselves (setpriv/gosu) crash with exit 127** because kuso drops ALL capabilities by default. Fix is the opt-in per-service securityContext:
 
 ```bash

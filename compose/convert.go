@@ -133,6 +133,30 @@ func ConvertWith(proj *types.Project, projectName string, opts Options) (*Doc, *
 		}
 	}
 
+	apps := map[string]*appRef{}
+	for _, name := range names {
+		if _, isAddon := addonByCompose[name]; isAddon {
+			continue
+		}
+		a := &appRef{slug: slugFor[name]}
+		if a.port, _ = convertPorts(services[name], a.slug, &Report{}); a.port == 0 {
+			a.port, _ = convertInternal(services[name], a.slug, &Report{})
+		}
+		apps[name] = a
+		if c := services[name].ContainerName; c != "" && apps[c] == nil {
+			apps[c] = a
+		}
+	}
+	disabled := make([]string, 0, len(proj.DisabledServices))
+	for name := range proj.DisabledServices {
+		disabled = append(disabled, name)
+	}
+	sort.Strings(disabled)
+	for _, name := range disabled {
+		rep.flag(name, "NOT imported: compose starts it only with --profile %s. A job that runs now and then fits a kuso cron or `kuso run`; to import it as a service, remove `profiles:` and convert again", strings.Join(proj.DisabledServices[name].Profiles, " or --profile "))
+		apps[name] = &appRef{}
+	}
+
 	for _, name := range names {
 		svc := services[name]
 		slug := slugFor[name]
@@ -140,7 +164,15 @@ func ConvertWith(proj *types.Project, projectName string, opts Options) (*Doc, *
 			doc.Addons = append(doc.Addons, convertAddon(svc, slug, kind, version, rep))
 			continue
 		}
-		doc.Services = append(doc.Services, convertService(svc, slug, addonByCompose, proj, opts, rep))
+		doc.Services = append(doc.Services, convertService(svc, slug, addonByCompose, apps, proj, opts, rep))
+	}
+	for i, s := range doc.Services {
+		for _, name := range names {
+			if a := apps[name]; a != nil && a.slug == s.Name && s.Port == 0 && a.port != 0 {
+				doc.Services[i].Port = a.port
+				rep.service(name, "port=%d, the port other services call it on", a.port)
+			}
+		}
 	}
 	flagSharedVolumes(proj, names, addonByCompose, rep)
 
@@ -247,7 +279,7 @@ func convertAddon(svc types.ServiceConfig, slug, kind, version string, rep *Repo
 	return a
 }
 
-func convertService(svc types.ServiceConfig, slug string, addons map[string]addonRef, proj *types.Project, opts Options, rep *Report) Service {
+func convertService(svc types.ServiceConfig, slug string, addons map[string]addonRef, apps map[string]*appRef, proj *types.Project, opts Options, rep *Report) Service {
 	out := Service{Name: slug}
 
 	// Runtime: build context → dockerfile; else pre-built image → image.
@@ -310,7 +342,7 @@ func convertService(svc types.ServiceConfig, slug string, addons map[string]addo
 
 	// Environment + env_file → env map, with depends_on-driven addon
 	// rewrite where a value names a datastore service.
-	out.Env = convertEnv(svc, addons, rep)
+	out.Env = convertEnv(svc, addons, apps, rep)
 
 	// Volumes: named → KusoVolume; anonymous → flagged. Single-file binds,
 	// configs and secrets → files.
@@ -414,7 +446,7 @@ func portString(p types.ServicePortConfig) string {
 	return strconv.FormatUint(uint64(p.Target), 10)
 }
 
-func convertEnv(svc types.ServiceConfig, addons map[string]addonRef, rep *Report) map[string]string {
+func convertEnv(svc types.ServiceConfig, addons map[string]addonRef, apps map[string]*appRef, rep *Report) map[string]string {
 	noteEnvFiles(svc, rep)
 	if len(svc.Environment) == 0 {
 		return nil
@@ -452,6 +484,7 @@ func convertEnv(svc types.ServiceConfig, addons map[string]addonRef, rep *Report
 			env[k] = val
 		}
 	}
+	rewriteAppRefs(svc, keys, env, apps, rep)
 	return env
 }
 
@@ -539,9 +572,6 @@ func noteUnmapped(svc types.ServiceConfig, rep *Report) {
 	// user never wrote — flagging it would be pure noise.
 	if explicitNetworks(svc.Networks) {
 		rep.skip(svc.Name, "networks not imported — kuso services reach each other via ${{ svc.URL }}")
-	}
-	if len(svc.Profiles) > 0 {
-		rep.skip(svc.Name, "profiles not imported")
 	}
 	if svc.Privileged {
 		rep.skip(svc.Name, "privileged not imported — not supported on kuso")

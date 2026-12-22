@@ -76,14 +76,21 @@ func registerApply(server *mcp.Server, client *kusoclient.Client) {
 		// confirm-convention of the other mutating tools (bootstrap_project,
 		// update_project, manage_addon delete). Run plan first to see what
 		// would be removed.
-		if yamlSetsPruneTrue(args.YAML) && !args.Confirm {
-			return nil, applyResult{}, errors.New("this YAML sets prune: true (or couldn't be parsed to rule it out); prune DELETES live resources absent from the YAML — retry with confirm=true (run plan first to see the blast radius)")
-		}
 		if !args.Confirm {
 			var plan planResult
 			planPath := apiPath("api", "projects", args.Project, "apply") + "?dryRun=1"
 			if err := client.PostRaw(ctx, planPath, "application/x-yaml", []byte(args.YAML), true, &plan); err != nil {
 				return nil, applyResult{}, fmt.Errorf("plan: %w", err)
+			}
+			if yamlSetsPruneTrue(args.YAML) {
+				what := "nothing would be deleted now"
+				if gone := plan.deletions(); len(gone) > 0 {
+					what = fmt.Sprintf("this apply DELETES %d resource(s): %s", len(gone), strings.Join(gone, ", "))
+				}
+				if d := plan.destructiveChanges(); len(d) > 0 {
+					what += fmt.Sprintf("; it also makes %d destructive change(s): %s", len(d), strings.Join(d, ", "))
+				}
+				return nil, applyResult{}, fmt.Errorf("this YAML sets prune: true, which deletes live resources absent from it; %s — retry with confirm=true (run plan to see the diff)", what)
 			}
 			if d := plan.destructiveChanges(); len(d) > 0 {
 				return nil, applyResult{}, fmt.Errorf("this apply makes %d destructive change(s) (data or traffic loss): %s — retry with confirm=true (run plan to see the diff)", len(d), strings.Join(d, ", "))
