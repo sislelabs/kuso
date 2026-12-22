@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 // M is the mask in the wanted output.
@@ -66,6 +67,48 @@ var commandCases = map[string]string{
 	"curl -H 'Accept: text/html' 'https://x/?a=b&c'": "curl -H 'Accept: text/html' 'https://x/?a=b&c'",
 	"mail -s 'it''s done' a@b.com && echo \"ok\"":    "mail -s 'it''s done' a@b.com && echo \"ok\"",
 	"secret: not found":                              "secret: not found",
+
+	"DB_PASS=hunter2 REDIS_PASS=hunter2 run -v":       "DB_PASS=M REDIS_PASS=M run -v",
+	"STRIPE_KEY=hunter2 ENCRYPTION_KEY='hunter2 b' x": "STRIPE_KEY=M ENCRYPTION_KEY=M x",
+	"export PRIVATE_KEY=hunter2; run":                 "export PRIVATE_KEY=M run",
+	"KEY=hunter2 DB_PWD=hunter2 run":                  "KEY=M DB_PWD=M run",
+	"GPG_PASSPHRASE=hunter2 run":                      "GPG_PASSPHRASE=M run",
+	"tool --private-key hunter2 --port 80":            "tool --private-key M --port 80",
+	"tool --privateKey=hunter2 --port 80":             "tool --privateKey=M --port 80",
+	"tool --key hunter2 --port 80":                    "tool --key M --port 80",
+	"tool --key=hunter2 --port 80":                    "tool --key=M --port 80",
+	"tool --pwd hunter2 --port 80":                    "tool --pwd M --port 80",
+	"tool --pwd=hunter2 --port 80":                    "tool --pwd=M --port 80",
+	"tool --credentials=hunter2 --port 80":            "tool --credentials=M --port 80",
+	"curl 'https://x/?key=hunter2&a=b'":               "curl 'https://x/?key=M&a=b'",
+	`curl -d '{"db_pass": "hunter2 b", "key": "id"}'`: `curl -d '{"db_pass": "M", "key": "id"}'`,
+
+	"openssl enc -aes256 -pass pass:hunter2 -in f":   "openssl enc -aes256 -pass pass:M -in f",
+	"openssl rsa -passin 'pass:hunter2 b' -in f":     "openssl rsa -passin 'pass:M' -in f",
+	"openssl enc -pass env:DB_VAR -in f":             "openssl enc -pass env:DB_VAR -in f",
+	"npm set //registry.npmjs.org/:_authToken=hunt2": "npm set //registry.npmjs.org/:_authToken=M",
+	"npm set //registry.npmjs.org/:_authToken hunt2": "npm set //registry.npmjs.org/:_authToken M",
+
+	"curl -d x https://hooks.slack.com/services/T0/B0/hunter2 -v": "curl -d x https://hooks.slack.com/services/M -v",
+	`curl "https://api.telegram.org/bot12:hunt-er2/send?a=b"`:     `curl "https://api.telegram.org/botM/send?a=b"`,
+	"curl https://discord.com/api/webhooks/1/hunter2?wait=true":   "curl https://discord.com/api/webhooks/M?wait=true",
+
+	"PGPASSWORD=$(echo hunter2) psql -h db":            "PGPASSWORD=M psql -h db",
+	"PGPASSWORD=$(echo $(echo hunter2) b) psql":        "PGPASSWORD=M psql",
+	`PGPASSWORD="$(echo "hunter2 b" c)" psql`:          "PGPASSWORD=M psql",
+	"PGPASSWORD=`echo hunter2` psql -h db":             "PGPASSWORD=M psql -h db",
+	"PGPASSWORD=${X:-hunter2 b} psql -h db":            "PGPASSWORD=M psql -h db",
+	`sh -c 'PGPASSWORD=$(echo "hunter2 b") psql -h' y`: `sh -c 'PGPASSWORD=M psql -h' y`,
+
+	"tool --sort-key=name --sort-key name --keyspace k":             "tool --sort-key=name --sort-key name --keyspace k",
+	"tool primary_key=id partitionKey=id --keyspace=k":              "tool primary_key=id partitionKey=id --keyspace=k",
+	"KEY_PREFIX=app: PUBLIC_KEY=x STRIPE_KEYS_DIR=/x y":             "KEY_PREFIX=app: PUBLIC_KEY=x STRIPE_KEYS_DIR=/x y",
+	"tool bypass=1 --bypass all compass=n --compass n":              "tool bypass=1 --bypass all compass=n --compass n",
+	"tool --passthrough x --passthrough=x":                          "tool --passthrough x --passthrough=x",
+	"PWD=/app run --out=$(pwd)/x":                                   "PWD=/app run --out=$(pwd)/x",
+	"psql -c 'alter table t add primary key (id)'":                  "psql -c 'alter table t add primary key (id)'",
+	"redis-cli set key value && echo tests pass now":                "redis-cli set key value && echo tests pass now",
+	"curl https://hooks.slack.com https://api.slack.com/services/a": "curl https://hooks.slack.com https://api.slack.com/services/a",
 }
 
 func TestCommand(t *testing.T) {
@@ -113,7 +156,9 @@ func TestURL(t *testing.T) {
 		"https://hunter2@api.example.com":                     "https://" + Mask + "@api.example.com",
 		"http://web.ns.svc.cluster.local:8080/tick?key=a%3Db": "http://web.ns.svc.cluster.local:8080/tick?key=" + Mask,
 		"http://bad host/?token=hunter2":                      Mask,
-		"":                                                    "",
+		"https://hooks.slack.com/services/T0/B0/hunter2":      "https://hooks.slack.com/services/" + Mask,
+		"https://api.telegram.org/bot1:hunter2/getMe?a=b":     "https://api.telegram.org/bot" + Mask + "/getMe?a=" + Mask,
+		"": "",
 	} {
 		if got := URL(in); got != want {
 			t.Errorf("URL(%q) = %q, want %q", in, got, want)
@@ -124,6 +169,18 @@ func TestURL(t *testing.T) {
 	}
 	if _, err := KeepURL("https://evil.example/?token="+Mask, "https://hooks.example.com/?token=hunter2"); err == nil {
 		t.Error("a mask on another address was accepted")
+	}
+}
+
+// Commands and messages come from apps, so no input may take long.
+func TestCommand_HostileInput(t *testing.T) {
+	for _, in := range []string{`"$(`, "`\"", `$("`, "${'", `PASS="$(`} {
+		in = "PASSWORD=" + strings.Repeat(in, 2000)
+		start := time.Now()
+		Command(in)
+		if d := time.Since(start); d > 5*time.Second {
+			t.Errorf("%.20q took %s", in, d)
+		}
 	}
 }
 

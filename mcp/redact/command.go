@@ -10,11 +10,49 @@ import (
 // Mask replaces a redacted value. It equals the env mask the API uses.
 const Mask = "••••••••"
 
-// secretKeyRE finds a name that says its value is a credential, after a word
-// break, a quote, a URL or list separator, or another key's "="
-// (--header=Authorization: x).
+// secretKeyRE finds a name that may say its value is a credential, after a
+// word break, a quote, a URL or list separator, or another key's "="
+// (--header=Authorization: x). keyValue drops the ones secretName doesn't
+// confirm.
 var secretKeyRE = regexp.MustCompile(
-	`(?i)[\s'"?&;,({=]([\w.-]*(?:passw(?:or)?d|secret|token|api[_-]?key|access[_-]?key|auth|cookie)[\w.-]*)`)
+	`(?i)[\s'"?&;:,({=]([\w.-]*(?:passw(?:or)?d|passphrase|secret|token|api[_-]?key|access[_-]?key|auth|cookie|pass|pwd|key|cred)[\w.-]*)`)
+
+var (
+	// strongNameRE names a credential wherever it stands in a name.
+	strongNameRE = regexp.MustCompile(`(?i)passw(?:or)?d|passphrase|secret|token|api[_-]?key|access[_-]?key|auth|cookie`)
+	nameWordRE   = regexp.MustCompile(`[A-Z]?[a-z]+|[A-Z]+|\d+`)
+	// plainKeyRE is the word before "key" in names that hold no credential.
+	plainKeyRE = regexp.MustCompile(`^(?:sort|primary|foreign|partition|cache|public|publishable|group|order|unique|idempotency|row|index|shard|routing|object|range|by)$`)
+)
+
+// secretName reports whether a name says its value is a credential. weak: it
+// is one of the short words (pass, pwd, key, credentials), which say so only
+// at the end of a name and are common in prose.
+func secretName(name string) (ok, weak bool) {
+	if strongNameRE.MatchString(name) {
+		return true, false
+	}
+	words := nameWordRE.FindAllString(name, -1)
+	for len(words) > 1 && words[len(words)-1][0] <= '9' {
+		words = words[:len(words)-1] // DB_PASS2
+	}
+	if len(words) == 0 {
+		return false, false
+	}
+	prev := ""
+	if len(words) > 1 {
+		prev = strings.ToLower(words[len(words)-2])
+	}
+	switch strings.ToLower(words[len(words)-1]) {
+	case "pass", "dbpass", "smtppass", "userpass", "storepass", "keypass", "creds", "credential", "credentials":
+		return true, true
+	case "pwd":
+		return name != "PWD", true // the shell's own
+	case "key":
+		return prev != "" && !plainKeyRE.MatchString(prev) || name == "--key" || name == "KEY", true
+	}
+	return false, false
+}
 
 // shortFlagCredentialREs cover clients that take a password in a short
 // flag, where the flag alone says nothing (psql -p is a port). Case
@@ -37,6 +75,11 @@ var (
 	// A lone http(s) user is where a token goes. Other schemes put a login
 	// name there (ssh://git@host, postgres://app@db).
 	tokenUserRE = regexp.MustCompile(`(?i)(https?://)([^/\s:@?#'"]+)@`)
+	// Webhooks whose path is the credential.
+	pathSecretRE  = regexp.MustCompile(`(?i)(//hooks\.slack(?:-gov)?\.com/(?:services|workflows|triggers)/|//api\.telegram\.org/(?:file/)?bot|//(?:\w+\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/)([^\s?#'"&;|<>)\x60\x{e000}-\x{e00b}]+)`)
+	opensslPassRE = regexp.MustCompile(`\s-pass(?:in|out)?\s+["']?pass:(\S)`)
+	// openssl's -pass also takes where to read the password from.
+	passSourceRE = regexp.MustCompile(`^["']?(?:pass:|env:|file:|fd:|stdin\b)`)
 	// The argument after this is a script, not a value.
 	scriptFlagRE = regexp.MustCompile(`(?:^|\s)-[a-zA-Z]*c\s*$`)
 )
@@ -49,7 +92,14 @@ func Command(cmd string) string {
 			return m[2], wordEnd(s, m[2], outer)
 		})
 	}
+	cmd = maskValues(cmd, opensslPassRE, func(s string, m []int, outer string) (int, int) {
+		if q := quoteAt(s, m[2]-len(`"pass:`)); q != "" && q == outer {
+			return m[2], closing(s, m[2], q, "")
+		}
+		return m[2], wordEnd(s, m[2], outer)
+	})
 	cmd = maskValues(cmd, secretKeyRE, keyValue)
+	cmd = maskPathSecrets(cmd)
 	cmd = userinfoRE.ReplaceAllStringFunc(cmd, func(u string) string {
 		m := userinfoRE.FindStringSubmatch(u)
 		if portRE.MatchString(m[2]) {
@@ -63,6 +113,21 @@ func Command(cmd string) string {
 			return u
 		}
 		return m[1] + Mask + "@"
+	})
+}
+
+// maskPathSecrets masks the secret part of a webhook address, keeping the
+// Telegram method after it.
+func maskPathSecrets(s string) string {
+	return pathSecretRE.ReplaceAllStringFunc(s, func(u string) string {
+		m := pathSecretRE.FindStringSubmatch(u)
+		rest := ""
+		if strings.HasSuffix(strings.ToLower(m[1]), "bot") {
+			if i := strings.IndexByte(m[2], '/'); i >= 0 {
+				rest = m[2][i:]
+			}
+		}
+		return m[1] + Mask + rest
 	})
 }
 
@@ -104,7 +169,12 @@ func maskValues(cmd string, re *regexp.Regexp, value func(s string, m []int, out
 // keyValue is the span of the value of the name a secretKeyRE match found.
 func keyValue(s string, m []int, outer string) (int, int) {
 	name, end := strings.ToLower(s[m[2]:m[3]]), m[3]
+	ok, weak := secretName(s[m[2]:m[3]])
 	before := s[m[2]-1]
+	if !ok && (name != "key" || before != '?' && before != '&') {
+		return 0, 0
+	}
+	flag := strings.HasPrefix(name, "-")
 	quote := quoteAt(s, m[2]-1)
 	if quote == `"` && s[m[2]-2] == '\\' {
 		quote = `\"`
@@ -112,7 +182,7 @@ func keyValue(s string, m []int, outer string) (int, int) {
 	rest := s[end:]
 	spaces := func(i int) int { return i + len(s[i:]) - len(strings.TrimLeft(s[i:], " \t"+litSpace)) }
 
-	header := strings.HasPrefix(rest, ":")
+	header := strings.HasPrefix(rest, ":") && !(weak && !strings.ContainsAny(name, "_-."))
 	if strings.Contains(name, "cookie") && !header {
 		return 0, 0
 	}
@@ -157,7 +227,10 @@ func keyValue(s string, m []int, outer string) (int, int) {
 		// PASSWORD = 'x'
 		from := spaces(next + 1)
 		return from, wordEnd(s, from, outer)
-	case rest != "" && isSpace(rest[0]) && isSpace(before):
+	case rest != "" && isSpace(rest[0]) && (isSpace(before) && (flag || !weak) || before == ':' && name[0] == '_'):
+		if weak && passSourceRE.MatchString(strings.TrimSpace(rest)) {
+			return 0, 0
+		}
 		return end + 1, wordEnd(s, end+1, outer)
 	}
 	return 0, 0
@@ -167,6 +240,10 @@ func keyValue(s string, m []int, outer string) (int, int) {
 func wordEnd(s string, start int, outer string) int {
 	i := start
 	for i < len(s) && !isSpace(s[i]) && (outer == "" || !strings.HasPrefix(s[i:], outer)) {
+		if to := substitutionEnd(s, i, outer); to > i {
+			i = to
+			continue
+		}
 		q := quoteAt(s, i)
 		if q == "" && outer == `"` && strings.HasPrefix(s[i:], `\"`) {
 			q = `\"`
@@ -191,6 +268,45 @@ func wordEnd(s string, start int, outer string) int {
 	return min(i, len(s))
 }
 
+// substitutionEnd is where the $(...), ${...} or `...` that starts at i ends,
+// or i when none does. One that is never closed ends with its line or
+// argument, or at outer.
+func substitutionEnd(s string, i int, outer string) int {
+	var open, shut byte
+	start := i
+	switch {
+	case strings.HasPrefix(s[i:], "$("):
+		open, shut, i = '(', ')', i+2
+	case strings.HasPrefix(s[i:], "${"):
+		open, shut, i = '{', '}', i+2
+	case s[i] == '`':
+		shut, i = '`', i+1
+	default:
+		return start
+	}
+	for depth := 1; i < len(s) && s[i] != '\n' && s[i] != argvSep[0]; i++ {
+		switch q := quoteAt(s, i); {
+		case q != "":
+			line := s[i+1 : until(s, i+1, "\n"+argvSep)]
+			// "$(...)" starts its quotes over; in '...' the ' ends it.
+			if to := strings.Index(line, q); to >= 0 && (q != outer || q == `"` && strings.IndexByte(line, shut) >= 0) {
+				i += 1 + to
+			} else if q == outer {
+				return i
+			}
+		case s[i] == '\\':
+			i++
+		case s[i] == shut:
+			if depth--; depth == 0 {
+				return i + 1
+			}
+		case s[i] == open:
+			depth++
+		}
+	}
+	return min(i, len(s))
+}
+
 // closing is the index of the quote q that ends the text at i, or len(s)
 // when there is none before outer.
 func closing(s string, i int, q, outer string) int {
@@ -201,8 +317,12 @@ func closing(s string, i int, q, outer string) int {
 		if outer != "" && strings.HasPrefix(s[i:], outer) {
 			break
 		}
-		if q == `"` && s[i] == '\\' {
-			i++
+		if q == `"` {
+			if to := substitutionEnd(s, i, q); to > i {
+				i = to - 1
+			} else if s[i] == '\\' {
+				i++
+			}
 		}
 	}
 	return len(s)
