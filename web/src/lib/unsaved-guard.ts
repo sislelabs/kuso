@@ -89,6 +89,12 @@ export function guardLeave(href: string, proceed: () => void): void {
   else proceed();
 }
 
+// guardDiscard is guardLeave for closing a form without leaving its page.
+export function guardDiscard(proceed: () => void): void {
+  if (ask && hasGuardedEdits()) ask(proceed);
+  else proceed();
+}
+
 // Next's router listens for popstate too and window listeners run in the
 // order they were added, capture or not. This module loads with the root
 // layout, before the router's own effect, so the handler here gets to stop
