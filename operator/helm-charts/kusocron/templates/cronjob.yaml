@@ -187,7 +187,7 @@ spec:
           {{- if ne (default "service" .Values.kind) "http" }}
           initContainers:
             - name: wait-for-addons
-              image: busybox:1.38
+              image: busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
               command: ["sh", "-c", {{ include "kusocron.waitForAddonsScript" . | quote }}]
               securityContext:
                 allowPrivilegeEscalation: false
@@ -230,14 +230,13 @@ spec:
                      curlimages/curl — a 5MB scratch+curl image with
                      no other tools, which means no stray sh, no
                      package manager, minimal CVE surface. Pinned by
-                     digest-friendly tag rather than :latest so two
-                     cron firings on a fast-changing :latest can't
-                     pull different code mid-rollout.
+                     digest (hack/release.sh) so two firings can't pull
+                     different code.
 
                      kind=service / kind=command honour what the
                      server stamped on the spec. */}}
               {{- if eq (default "service" .Values.kind) "http" }}
-              image: "curlimages/curl:8.23.0"
+              image: "curlimages/curl:8.23.0@sha256:3fb7e13e5d179a845c97d78204f3f1064d1907037f26a3ebf91710571151fd93"
               imagePullPolicy: IfNotPresent
               {{- /* SECURITY: the URL is passed as an ENV VAR and
                      referenced as "$PROBE_URL", never interpolated into

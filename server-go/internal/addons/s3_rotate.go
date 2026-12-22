@@ -47,11 +47,13 @@ const (
 	s3RootSuffix     = "-root"
 	s3ReadOnlySuffix = "-readonly"
 	s3RoleLabel      = "kuso.sislelabs.com/role"
-	// Same image the chart's init Job uses.
-	s3AdminImage = "pgsty/mc:RELEASE.2026-10-26T00-00-00Z"
 	// rwPolicyJSON must match the chart's (kusoaddon/templates/s3.yaml).
 	s3RWPolicyFmt = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket","s3:ListBucketMultipartUploads","s3:ListBucketVersions"],"Resource":["arn:aws:s3:::%s"]},{"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion","s3:GetObjectTagging","s3:PutObject","s3:PutObjectTagging","s3:DeleteObject","s3:DeleteObjectVersion","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::%s/*"]}]}`
 )
+
+// s3AdminImage gets the MinIO root credentials. Same image as the chart's
+// init Job; both pinned by hack/release.sh.
+const s3AdminImage = "pgsty/mc:RELEASE.2026-10-26T00-00-00Z@sha256:ce62c9053c69ce12a527a322345b5ad9f44b5f8a7b8189f82e516f2e3f30f1d8"
 
 // s3AdminJobTimeout bounds how long the API waits for the MinIO admin Job.
 var s3AdminJobTimeout = 2 * time.Minute

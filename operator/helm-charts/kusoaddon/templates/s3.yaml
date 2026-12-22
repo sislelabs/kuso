@@ -297,7 +297,7 @@ spec:
   {{- include "kusoaddon.podSecurityContext" .ctx | nindent 2 }}
   containers:
     - name: init
-      image: "pgsty/mc:RELEASE.2026-10-26T00-00-00Z"
+      image: "pgsty/mc:RELEASE.2026-10-26T00-00-00Z@sha256:ce62c9053c69ce12a527a322345b5ad9f44b5f8a7b8189f82e516f2e3f30f1d8"
       {{- include "kusoaddon.containerSecurityContext" .ctx | nindent 6 }}
       command: [sh, -c]
       args:

@@ -79,7 +79,7 @@ spec:
               # postgres image carries pg_dump. It only writes to the
               # shared emptyDir — no runtime package installs (the pod
               # runs non-root with all caps dropped; apt-get can't work).
-              image: postgres:16-bookworm
+              image: postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
               command: ["/bin/bash", "-c"]
               args:
                 - |
@@ -247,7 +247,7 @@ spec:
             - name: upload
               # Official image already carries the aws CLI — nothing to
               # install at runtime. Pinned for reproducibility.
-              image: amazon/aws-cli:2.39.6
+              image: amazon/aws-cli:2.39.6@sha256:eccdb3ec77e159d43ca6a750a70738c546883138be7f094498294a1477ec7e42
               command: ["/bin/sh", "-eu", "-c"]
               args:
                 - |
