@@ -1,8 +1,9 @@
 "use client";
 
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRight, EyeOff } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { cn } from "@/lib/utils";
@@ -101,6 +102,9 @@ function FilterChip({
   );
 }
 
+// A base image can carry 500+ findings, 15k DOM nodes if all are drawn.
+const FIRST_ROWS = 100;
+
 export function FindingsTable({
   findings,
   onIgnore,
@@ -113,15 +117,26 @@ export function FindingsTable({
   const [fixableOnly, setFixableOnly] = useState(false);
   const [showIgnored, setShowIgnored] = useState(true);
 
+  const [query, setQuery] = useState("");
+  const search = useDeferredValue(query);
+  const [showAll, setShowAll] = useState(false);
+  const firstRevealed = useRef<HTMLTableRowElement>(null);
+  // The button that revealed them is gone, so focus moves to the rows.
+  useEffect(() => {
+    if (showAll) firstRevealed.current?.focus();
+  }, [showAll]);
+
   const sorted = useMemo(() => sortFindings(findings), [findings]);
   const visible = useMemo(
-    () => filterFindings(sorted, { severities, fixableOnly, showIgnored }),
-    [sorted, severities, fixableOnly, showIgnored],
+    () => filterFindings(sorted, { severities, fixableOnly, showIgnored, query: search }),
+    [sorted, severities, fixableOnly, showIgnored, search],
   );
   const counts = useMemo(
-    () => countBySeverity(filterFindings(findings, { severities: new Set(), fixableOnly, showIgnored })),
-    [findings, fixableOnly, showIgnored],
+    () => countBySeverity(filterFindings(findings, { severities: new Set(), fixableOnly, showIgnored, query: search })),
+    [findings, fixableOnly, showIgnored, search],
   );
+
+  const rows = showAll ? visible : visible.slice(0, FIRST_ROWS);
 
   const toggleSeverity = (s: Severity) =>
     setSeverities((prev) => {
@@ -151,6 +166,16 @@ export function FindingsTable({
         <FilterChip active={showIgnored} onClick={() => setShowIgnored((v) => !v)}>
           Show ignored
         </FilterChip>
+        {findings.length > FIRST_ROWS && (
+          <Input
+            type="search"
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            aria-label="Filter findings"
+            placeholder="Filter by CVE, package or title"
+            className="h-8 w-full text-[13px] sm:ml-auto sm:w-64"
+          />
+        )}
       </div>
 
       {findings.length === 0 ? (
@@ -174,8 +199,10 @@ export function FindingsTable({
               </TableRow>
             </TableHeader>
             <TableBody>
-              {visible.map((f) => (
+              {rows.map((f, i) => (
                 <TableRow
+                  ref={i === FIRST_ROWS ? firstRevealed : undefined}
+                  tabIndex={i === FIRST_ROWS ? -1 : undefined}
                   key={`${f.vulnId}|${f.pkgName}|${f.installedVersion}|${f.target ?? ""}`}
                   className={cn(f.ignored && "opacity-60")}
                 >
@@ -219,6 +246,16 @@ export function FindingsTable({
               ))}
             </TableBody>
           </Table>
+          {rows.length < visible.length && (
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-subtle)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+              <span>
+                Showing the first {rows.length} of {visible.length}, most severe first.
+              </span>
+              <Button variant="outline" size="xs" onClick={() => setShowAll(true)}>
+                Show all {visible.length}
+              </Button>
+            </div>
+          )}
         </div>
       )}
     </section>
