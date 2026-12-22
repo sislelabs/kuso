@@ -701,7 +701,9 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	// the per-key equivalent of the old mount-all, minus the instance-addon
 	// admin DSN. A nil list meant the env blanket-mounted kuso-instance-shared
 	// (admin DSN included) until the next boot migration.
-	if s.Kube.Clientset != nil {
+	if req.SharedEnvKeys != nil {
+		svc.Spec.SharedEnvKeys = cleanAddonNames(*req.SharedEnvKeys)
+	} else if s.Kube.Clientset != nil {
 		keys, kerr := s.collectAvailableSharedKeys(ctx, ns, project)
 		if kerr != nil {
 			return nil, fmt.Errorf("list shared keys: %w", kerr)

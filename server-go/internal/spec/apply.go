@@ -34,6 +34,7 @@ type projectsReconciler interface {
 	SetEnvPending(ctx context.Context, project, service string, envVars []projects.EnvVar) error
 	SetSubscribedAddons(ctx context.Context, project, service string, addons, expected []string) (*kube.KusoService, error)
 	SetSharedEnvKeys(ctx context.Context, project, service string, keys, expected []string) (*kube.KusoService, error)
+	ListSubscribableSharedKeys(ctx context.Context, project, service string) (*projects.SubscribableSharedKeys, error)
 	CreateEnvGroup(ctx context.Context, project string, req projects.CreateEnvGroupRequest) (*projects.EnvGroupSummary, error)
 	ResolveDeployEnv(ctx context.Context, project, service, env string) (*kube.KusoEnvironment, error)
 	EnvAddonOrigins(ctx context.Context, project, env string) (map[string]string, error)
@@ -110,6 +111,10 @@ type ApplyOpts struct {
 	// WithholdSecrets: the caller may not read the project's secrets, so
 	// environments it creates get none of production's values.
 	WithholdSecrets bool
+	// FromPush: a git push applies the file. A new service that leaves out
+	// sharedEnvKeys or addons gets no shared key, and only the addons this
+	// apply creates; ApplyResult.Withheld says what it went without.
+	FromPush bool
 }
 
 // MarkRetained fills plan.AddonsRetained. Best-effort: without it an addon
@@ -133,6 +138,15 @@ func (r *Reconciler) MarkRetained(ctx context.Context, plan *Plan, project strin
 type ApplyResult struct {
 	Plan   *Plan       `json:"plan"`
 	Errors []StepError `json:"errors,omitempty"`
+	// Withheld is set for a push only (ApplyOpts.FromPush).
+	Withheld []Withheld `json:"-"`
+}
+
+// Withheld is what a service created by a push was not given.
+type Withheld struct {
+	Service    string
+	SharedKeys []string
+	Addons     []string
 }
 
 type StepError struct {
@@ -199,6 +213,7 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 			out.Errors = append(out.Errors, StepError{Resource: "addon:" + name, Op: op, Message: "publicTCP: " + err.Error()})
 		}
 	}
+	newAddons, heldAddons := []string{}, slices.Clone(plan.liveAddons)
 	for _, name := range plan.AddonsToCreate {
 		a := desiredAddons[name]
 		if i := slices.IndexFunc(plan.AddonsRetained, func(k RetainedAddon) bool { return k.Name == name }); i >= 0 && opts.AdoptData {
@@ -215,7 +230,10 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 			continue
 		}
 		if created != nil && created.Annotations[kube.AnnotationMountOnRequest] != "" {
+			heldAddons = append(heldAddons, name)
 			plan.Warnings = append(plan.Warnings, fmt.Sprintf("addon %s is mounted only by services that list it under addons: %s", name, created.Annotations[kube.AnnotationMountOnRequest]))
+		} else {
+			newAddons = append(newAddons, name)
 		}
 		// CreateAddonRequest carries no backup config — apply it via a
 		// post-create Update when the spec asks for it.
@@ -282,8 +300,21 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 			continue
 		}
 		req := serviceCreateReq(desiredSvcs[name])
+		if opts.FromPush {
+			// Lists, never nil: a nil one is filled with everything later.
+			if req.SharedEnvKeys = desiredSvcs[name].SharedEnvKeys; req.SharedEnvKeys == nil {
+				req.SharedEnvKeys = &[]string{}
+			}
+			if req.SubscribedAddons == nil {
+				req.SubscribedAddons = &newAddons
+			}
+		}
 		if _, err := r.Projects.AddService(ctx, f.Project, req); err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "service:" + name, Op: "create", Message: err.Error()})
+			continue
+		}
+		if opts.FromPush {
+			r.noteWithheld(ctx, f.Project, desiredSvcs[name], heldAddons, out)
 			continue
 		}
 		r.setSharedKeys(ctx, f.Project, desiredSvcs[name], "create", out)
@@ -722,6 +753,30 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 		StrictBuildSecrets:   s.StrictBuildSecrets,
 		Previews:             s.Previews.patch(),
 		DependencyUpdates:    s.DependencyUpdates.patch(),
+	}
+}
+
+// noteWithheld records what a push left out of the service it created. A
+// list in the file was the author's choice and is not noted.
+func (r *Reconciler) noteWithheld(ctx context.Context, project string, s ServiceSpec, addons []string, out *ApplyResult) {
+	w := Withheld{Service: s.Name}
+	if s.Addons == nil {
+		w.Addons = slices.Sorted(slices.Values(addons))
+	}
+	if s.SharedEnvKeys == nil {
+		list, err := r.Projects.ListSubscribableSharedKeys(ctx, project, s.Name)
+		if err != nil {
+			out.Errors = append(out.Errors, StepError{Resource: "service:" + s.Name, Op: "create", Message: "list the shared keys it was not given: " + err.Error()})
+		} else {
+			for _, g := range list.Sources {
+				w.SharedKeys = append(w.SharedKeys, g.Keys...)
+			}
+			slices.Sort(w.SharedKeys)
+			w.SharedKeys = slices.Compact(w.SharedKeys)
+		}
+	}
+	if len(w.Addons)+len(w.SharedKeys) > 0 {
+		out.Withheld = append(out.Withheld, w)
 	}
 }
 
