@@ -66,6 +66,12 @@ const (
 	// all5xxMinServices: one app throwing 5xx is that app's problem.
 	all5xxMinServices = 2
 	all5xxTicks       = 3
+
+	// How long each condition had lasted when its alert went out. The
+	// recovery counts the outage from there, not from the alert.
+	quietFor     = 15 * time.Minute
+	all5xxFor    = all5xxTicks * tickInterval
+	evalFailsFor = promFailThreshold * tickInterval
 )
 
 type platformState struct {
@@ -118,13 +124,13 @@ func (e *Engine) seedPlatformState(ctx context.Context) {
 		at := ev.CreatedAt
 		switch {
 		case ev.Type == string(notify.EventIngressDown) && ev.Extra["source"] == "traffic stopped" && !st.ingressDown:
-			st.ingressDown, st.downAt = true, at
+			st.ingressDown, st.downAt = true, at.Add(-quietFor)
 		case ev.Type == string(notify.EventIngressDown) && ev.Extra["source"] == "5xx on every host" && !st.all5xxDown:
-			st.all5xxDown, st.all5xxAt = true, at
+			st.all5xxDown, st.all5xxAt = true, at.Add(-all5xxFor)
 		case ev.Type == string(notify.EventAlertEngineDown) && ev.Extra["source"] == "rules" && !st.rulesDegraded:
-			st.rulesDegraded, st.rulesDegradedAt = true, at
+			st.rulesDegraded, st.rulesDegradedAt = true, at.Add(-evalFailsFor)
 		case ev.Type == string(notify.EventAlertEngineDown) && ev.Extra["source"] == "" && !st.degraded:
-			st.degraded, st.degradedAt = true, at
+			st.degraded, st.degradedAt = true, at.Add(-evalFailsFor)
 		default:
 			continue
 		}
@@ -190,7 +196,7 @@ func (e *Engine) ruleHealthTick(rules []db.AlertRule, now time.Time) {
 	switch {
 	case len(failing) > 0 && !st.rulesDegraded:
 		if e.emitDurable(notify.AlertRulesFailing(failing, promFailThreshold, lastErr)) {
-			st.rulesDegraded, st.rulesDegradedAt = true, now
+			st.rulesDegraded, st.rulesDegradedAt = true, now.Add(-evalFailsFor)
 		}
 	case !streak && st.rulesDegraded:
 		if e.emitDurable(notify.PlatformRecovered("alert engine (rules)", now.Sub(st.rulesDegradedAt))) {
@@ -235,7 +241,7 @@ func (e *Engine) platformTick(ctx context.Context, now time.Time) {
 		if st.promFails >= promFailThreshold && !st.degraded &&
 			e.emitDurable(notify.AlertEngineDegraded(st.promFails, st.promLastErr)) {
 			st.degraded = true
-			st.degradedAt = now
+			st.degradedAt = now.Add(-evalFailsFor)
 		}
 		e.Logger.Warn("alerts: prometheus check failed", "consecutive", st.promFails, "err", err)
 		// Traffic state is untouched: no data is not zero traffic.
@@ -273,9 +279,9 @@ func (e *Engine) trafficStoppedTick(ctx context.Context, now time.Time) {
 	}
 	if e.emitDurable(notify.IngressDown("traffic stopped",
 		fmt.Sprintf("No requests reached any host through Traefik for %d minutes, after %d of the previous 30 minutes had steady traffic (kuso's own uptime probes excluded). Traefik, its load balancer or the public DNS/firewall path may be down.",
-			15, min(int(steady), 30)))) {
+			int(quietFor.Minutes()), min(int(steady), 30)))) {
 		e.platform.ingressDown = true
-		e.platform.downAt = now
+		e.platform.downAt = now.Add(-quietFor)
 	}
 }
 
@@ -297,7 +303,7 @@ func (e *Engine) all5xxTick(ctx context.Context, now time.Time) {
 				fmt.Sprintf("All %d services with traffic have answered mostly 5xx for %d minutes. The cause is shared: Traefik, a middleware, or the network to the pods.",
 					int(active), st.all5xxStreak))) {
 			st.all5xxDown = true
-			st.all5xxAt = now
+			st.all5xxAt = now.Add(-all5xxFor)
 		}
 		return
 	}
