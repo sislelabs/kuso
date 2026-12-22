@@ -426,7 +426,7 @@ func notifCtx(r *http.Request) (context.Context, context.CancelFunc) {
 // EventTypes serves the subscribable event catalogue the settings UI
 // renders as checkboxes. Static — no DB read.
 func (h *NotificationsHandler) EventTypes(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, notify.EventCatalogue)
+	writeJSON(w, http.StatusOK, notify.Catalogue())
 }
 
 func (h *NotificationsHandler) List(w http.ResponseWriter, r *http.Request) {
