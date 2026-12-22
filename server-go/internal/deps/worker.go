@@ -88,6 +88,9 @@ type Worker struct {
 	// installation busy, keyed to when they were queued; tick runs them
 	// once it's free. Mirrored to the Kuso CR for the next leader.
 	repoQueued map[string]time.Time
+	// repoRetryAt holds back a queued repo after its launch failed. Per
+	// repo, so one that never launches can't hold back the others.
+	repoRetryAt map[string]time.Time
 	// queueLoaded: the persisted queue (annotationQueued) was merged in;
 	// savedQueue is what was last written there.
 	queueLoaded bool
@@ -277,18 +280,31 @@ func (w *Worker) triggerRepoLocked(ctx context.Context, key string, jobs map[int
 		}
 	}
 	if target == nil {
-		delete(w.repoQueued, key)
+		w.dequeueRepo(key)
 		return
 	}
 	if st := jobs[target.InstallationID]; st.active {
 		w.queueRepo(key)
 		return
 	}
-	delete(w.repoQueued, key)
-	if err := w.launch(ctx, *target, runRepo, ""); err != nil {
-		w.log().Warn("deps: repo run", "repo", key, "err", err)
+	if now.Before(w.repoRetryAt[key]) {
+		w.queueRepo(key)
 		return
 	}
+	if err := w.launch(ctx, *target, runRepo, ""); err != nil {
+		w.log().Warn("deps: repo run", "repo", key, "err", err)
+		if errors.Is(err, ErrCannotPostStatuses) {
+			w.dequeueRepo(key) // no retry helps until someone grants it
+			return
+		}
+		w.queueRepo(key)
+		if w.repoRetryAt == nil {
+			w.repoRetryAt = map[string]time.Time{}
+		}
+		w.repoRetryAt[key] = now.Add(launchRetry)
+		return
+	}
+	w.dequeueRepo(key)
 	st := jobs[target.InstallationID]
 	st.active = true
 	jobs[target.InstallationID] = st

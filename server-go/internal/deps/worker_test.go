@@ -685,3 +685,31 @@ func TestRepoQueue_SurvivesLeaderChange(t *testing.T) {
 		t.Fatalf("queue %q still persisted after it drained", v)
 	}
 }
+
+func TestQueuedRepoSurvivesFailedLaunch(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	ctx := context.Background()
+	seedKusoCR(t, tw.Kube, nil)
+	tw.tick(ctx)
+	tw.TriggerRepo(ctx, "o", "ra")
+	completeAll(t, cs)
+	before := len(listJobs(t, cs))
+	mint, tries := tw.Mint, 0
+	tw.Mint = func(context.Context, int64, []string) (string, error) {
+		tries++
+		return "", errors.New("github: 502")
+	}
+	for range 5 {
+		tw.now = tw.now.Add(time.Minute)
+		tw.tick(ctx)
+	}
+	if tries != 1 {
+		t.Errorf("%d launches tried in 5 minutes, want 1", tries)
+	}
+	tw.Mint = mint
+	tw.now = tw.now.Add(launchRetry)
+	tw.tick(ctx)
+	if n := len(listJobs(t, cs)); n != before+1 || len(tw.queuedOldestFirst()) != 0 {
+		t.Errorf("after GitHub came back: %d new Jobs, queue %v; want the queued run started", n-before, tw.queuedOldestFirst())
+	}
+}
