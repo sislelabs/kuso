@@ -138,7 +138,8 @@ var ErrConfigExecNotAllowed = errors.New("config-as-code: execution change outsi
 // a new command. And on any service, a push may not add a ${{ addon.KEY }}
 // ref to an existing addon the service doesn't already use, which would
 // hand the pusher that addon's credentials; an addon the same push
-// creates is fine, it holds no data yet.
+// creates is fine, it holds no data yet. The same goes for a shared secret
+// key the service doesn't already get.
 func checkConfigExecChanges(plan *spec.Plan, f *spec.File, proj *kube.KusoProject, svcs []unstructured.Unstructured, pushed string) error {
 	if plan == nil {
 		return nil
@@ -183,6 +184,17 @@ func checkConfigExecChanges(plan *spec.Plan, f *spec.File, proj *kube.KusoProjec
 			if key, isEnv := strings.CutPrefix(fc.Field, "env."); isEnv {
 				envFields[name] = append(envFields[name], fc.Field)
 				refCheck(name, key, fc.To)
+			}
+		}
+	}
+	var newKeys []string
+	for _, name := range append(slices.Clone(plan.ServicesToCreate), plan.ServicesToUpdate...) {
+		if desired[name].SharedEnvKeys == nil {
+			continue
+		}
+		for _, k := range *desired[name].SharedEnvKeys {
+			if !serviceUsesSharedKey(live[name], k) {
+				newKeys = append(newKeys, fmt.Sprintf("service:%s (%s)", name, k))
 			}
 		}
 	}
@@ -233,7 +245,7 @@ func checkConfigExecChanges(plan *spec.Plan, f *spec.File, proj *kube.KusoProjec
 		}
 	}
 	sort.Strings(badRefs)
-	if len(refused) == 0 && len(badRefs) == 0 {
+	if len(refused) == 0 && len(badRefs) == 0 && len(newKeys) == 0 {
 		return nil
 	}
 	var msg []string
@@ -242,6 +254,9 @@ func checkConfigExecChanges(plan *spec.Plan, f *spec.File, proj *kube.KusoProjec
 	}
 	if len(badRefs) > 0 {
 		msg = append(msg, "kuso.yaml wires existing addons the service doesn't use yet: "+strings.Join(badRefs, "; "))
+	}
+	if len(newKeys) > 0 {
+		msg = append(msg, "kuso.yaml gives services shared secret keys they don't have yet: "+strings.Join(newKeys, "; "))
 	}
 	return fmt.Errorf("%w: %s; a project admin has to apply that with `kuso apply`",
 		ErrConfigExecNotAllowed, strings.Join(msg, "; "))
@@ -276,6 +291,16 @@ func pushBuilds(f *spec.File, proj *kube.KusoProject, svcs []unstructured.Unstru
 		}
 		return runtime != "image" && repoMatches(repo, pushed)
 	}
+}
+
+// serviceUsesSharedKey reports whether svc already gets the project's shared
+// secret key. A service without a list gets every one.
+func serviceUsesSharedKey(svc *unstructured.Unstructured, key string) bool {
+	if svc == nil {
+		return false
+	}
+	keys, found, _ := unstructured.NestedStringSlice(svc.Object, "spec", "sharedEnvKeys")
+	return !found || keys == nil || slices.Contains(keys, key)
 }
 
 // environmentChanges reports whether the plan sets one override: always for
