@@ -531,7 +531,7 @@ prune() {
       fi
     done
     segs=$(remote_segs "${GEN}") || return 1
-    printf '%s\n' "${segs}" | awk -v s="${start}" '$0 != "" && $0 < s' | sed "s|^|${PITR_PREFIX}/${GEN}/wal/|" | rm_keys || return 1
+    printf '%s\n' "${segs}" | segs_before "${start}" | sed "s|^|${PITR_PREFIX}/${GEN}/wal/|" | rm_keys || return 1
   fi
   # Base data without metadata: the upload or a prune died in between, and
   # nothing can restore it. Two days is past any upload still running.
