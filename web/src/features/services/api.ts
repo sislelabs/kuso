@@ -1,6 +1,7 @@
 import { api } from "@/lib/api-client";
 import { binnedItem, type BinnedItem } from "@/features/trash/api";
-import type { DomainRules, KusoEnvVar, KusoEnvironment, KusoService, KusoVolumeBackup, VerifyCheck } from "@/types/projects";
+import type * as gen from "@/types/generated";
+import type { DomainRules, KusoEnvVar, KusoEnvironment, KusoService, Narrow } from "@/types/projects";
 
 export async function getService(project: string, service: string): Promise<KusoService> {
   return api(`/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}`);
@@ -426,151 +427,32 @@ export async function renameService(
   );
 }
 
-export interface PatchServiceBody {
-  displayName?: string;
-  port?: number;
-  // internal=true skips the public Ingress; service still has its
-  // in-cluster Service so siblings can reach it via cluster DNS.
-  internal?: boolean;
-  runtime?: string;
-  // dockerfile overrides the Dockerfile filename for runtime=dockerfile
-  // (relative to repo path). "" clears back to the default "Dockerfile";
-  // absent leaves it unchanged.
-  dockerfile?: string;
-  // image re-points a runtime=image service at a different registry
-  // repository/tag. Absent leaves it unchanged; tag defaults to
-  // "latest" server-side. This is ALSO how image services redeploy —
-  // they never build, so there's no build endpoint to hit.
-  // pullSecret: registry credential (host or secret name); "" clears,
-  // absent keeps the current one.
-  image?: { repository: string; tag?: string; pullSecret?: string };
-  // watchPaths replaces the push-build globs; [] restores the default.
-  watchPaths?: string[];
-  domains?: ({ host: string; tls?: boolean; tlsSecret?: string } & DomainRules)[];
-  // Speed overrides: -1 resets a stabilization window to the default
-  // (0 is a real value there); 0 resets scaleUpPods / scaleUpPercent.
-  scale?: {
-    min?: number;
-    max?: number;
-    targetCPU?: number;
-    scaleUpStabilizationSeconds?: number;
-    scaleUpPods?: number;
-    scaleUpPercent?: number;
-    scaleDownStabilizationSeconds?: number;
-  };
-  // Pod CPU/memory requests+limits (k8s ResourceRequirements shape).
-  // Empty object clears (chart default); absent leaves unchanged.
-  resources?: Record<string, unknown>;
-  sleep?: {
-    enabled?: boolean;
-    afterMinutes?: number;
-    // "on" (default) | "off": whether non-production envs sleep.
-    nonProduction?: "on" | "off";
-    serveStale?: boolean;
-    // wakeOn.excludePaths: any request to a listed path keeps the whole
-    // deployment warm even when scale.min=0 (webhooks/callbacks on a
-    // sleeping service). Send {clear:true} to drop them.
-    wakeOn?: { excludePaths?: string[]; clear?: boolean };
-  };
-  volumes?: VolumePatch[];
-  placement?: PlacementPatch;
-  repo?: PatchRepoBody;
-  // Per-service preview opt-out. {disabled:true} skips PR previews
-  // for this service even when the project toggle is on.
-  // {clear:true} drops the override, falling back to project default.
-  previews?: { disabled?: boolean; clear?: boolean };
-  // SecurityContext is the opt-in escape hatch for images that self-drop
-  // root at runtime (setpriv/gosu/su-exec). No "empty clears" semantics
-  // server-side — nil means leave-alone, non-nil sets it verbatim — so
-  // callers only send this when there's actually something to set.
-  securityContext?: {
-    capabilities?: { add?: string[] };
-    allowPrivilegeEscalation?: boolean;
-    // false = pods run in a Kubernetes user namespace; unset = none.
-    hostUsers?: boolean;
-  };
-  // release is a pre-deploy hook: a one-off Job that runs `command`
-  // (with the new image + service env) BEFORE the rollout is
-  // promoted; a non-zero exit fails the deploy and keeps the old
-  // version serving. clear:true drops the hook; otherwise `command`
-  // replaces the argv and `timeoutSeconds` the cap (server default
-  // 900 when <= 0).
-  release?: { command?: string[]; timeoutSeconds?: number; clear?: boolean; rehearse?: boolean };
-  // waitForCI holds push/PR builds until the commit's GitHub checks
-  // (excluding kuso/* statuses) are green. Absent leaves it unchanged.
-  waitForCI?: boolean;
-  // uptime: both fields optional; an absent field is left unchanged and
-  // path "" clears the override.
-  uptime?: { disabled?: boolean; path?: string };
-  // verify: absent fields are left unchanged; checks replaces the list.
-  verify?: { window?: string; guard?: boolean; checks?: VerifyCheck[] };
-  // Ingress limits. 0 clears a field (use the project default), -1 on
-  // maxConcurrent / ratePerSecond means no limit.
-  requestLimits?: { maxConcurrent?: number; ratePerSecond?: number; burst?: number };
-  // privateEgress=true cuts public-internet egress; platformApiEgress
-  // grants egress to the kuso API pods. Absent leaves either unchanged.
-  privateEgress?: boolean;
-  platformApiEgress?: boolean;
-  // snapshotBeforeDeploy takes a postgres snapshot before each deploy.
-  snapshotBeforeDeploy?: boolean;
-  // command replaces the container argv; [] clears it.
-  command?: string[];
-  // buildArgs / publicEnv / static / buildpacks replace their block
-  // wholesale. A buildArgs value of the mask sentinel keeps the stored one.
-  buildArgs?: Record<string, string>;
-  publicEnv?: string[];
-  static?: { builderImage?: string; runtimeImage?: string; buildCmd?: string; outputDir?: string };
-  buildpacks?: { builderImage?: string; lifecycleImage?: string };
-  // healthcheck replaces spec.healthcheck wholesale; path "" turns the
-  // HTTP check off (back to the TCP port check).
-  healthcheck?: HealthcheckBody;
-}
+// An absent field is left unchanged. The clear/reset conventions of each
+// block are on the Go types.
+export type PatchServiceBody = Narrow<
+  gen.PatchServiceRequest,
+  {
+    // tag defaults to "latest"; pullSecret "" clears, absent keeps. Setting
+    // image is also how an image service redeploys.
+    image?: Narrow<gen.ServiceImageSpec, { repository: string }>;
+    domains?: Narrow<gen.ServiceDomain, { host: string }>[];
+    sleep?: Narrow<gen.PatchSleepRequest, { nonProduction?: "on" | "off" }>;
+    repo?: PatchRepoBody;
+    previews?: Partial<gen.PatchPreviewsRequest>;
+  }
+>;
 
-export interface HealthcheckBody {
-  path?: string;
-  port?: number;
-  initialDelaySeconds?: number;
-  periodSeconds?: number;
-  timeoutSeconds?: number;
-  failureThreshold?: number;
-}
+export type HealthcheckBody = gen.KusoHealthcheck;
 
-export interface PatchRepoBody {
-  url: string;
-  branch?: string;
-  path?: string;
-  installationId?: number;
-  // provider selects the git host driver. "github" | "gitlab". Optional
-  // — the server infers it from the URL host when empty (host contains
-  // "gitlab" → gitlab, else github), so we only send it when the UI has
-  // a reason to be explicit.
-  provider?: "github" | "gitlab";
-  // token is the GitLab clone credential for a private GitLab repo.
-  // WRITE-ONLY: the server stores it in a Secret and NEVER returns it on
-  // read, so it's never pre-filled. An empty/omitted token leaves any
-  // existing stored token untouched — only send a non-empty value when
-  // the user actually typed one, so a blank field can't wipe the secret.
-  token?: string;
-}
+// token is write-only: never returned, so never pre-filled, and an empty one
+// keeps the stored token.
+export type PatchRepoBody = Narrow<gen.PatchRepoRequest, { url: string; provider?: "github" | "gitlab" }>;
 
-export interface PlacementPatch {
-  labels?: Record<string, string>;
-  nodes?: string[];
-  // Server interprets clear=true as "drop the override, fall back
-  // to project default". Distinct from sending an empty object,
-  // which means "explicitly schedule anywhere".
-  clear?: boolean;
-}
+// clear drops the override; an empty object means "schedule anywhere".
+export type PlacementPatch = gen.PatchPlacementRequest;
 
-export interface VolumePatch {
-  name: string;
-  mountPath: string;
-  sizeGi?: number;
-  storageClass?: string;
-  accessMode?: string;
-  // Omitted keeps the saved setting; enabled:false turns it off.
-  backup?: KusoVolumeBackup;
-}
+// Without backup the saved setting stays; enabled:false turns it off.
+export type VolumePatch = gen.VolumePatch;
 
 export async function patchService(
   project: string,
@@ -593,20 +475,7 @@ export async function listAddonSecretKeys(project: string, addon: string): Promi
 
 export interface KusoCron {
   metadata: { name: string; namespace?: string; creationTimestamp?: string };
-  spec: {
-    project: string;
-    service: string;
-    schedule: string;
-    // kind=http crons have no command.
-    command?: string[];
-    suspend?: boolean;
-    concurrencyPolicy?: string;
-    activeDeadlineSeconds?: number;
-    image?: { repository?: string; tag?: string };
-    kind?: string;
-    displayName?: string;
-    pinImage?: boolean;
-  };
+  spec: gen.KusoCronSpec;
   status?: CronStatus;
 }
 
@@ -657,18 +526,10 @@ export async function getCronRunLogs(path: string, run: string): Promise<{ run: 
   return api(`${path}/runs/${encodeURIComponent(run)}/logs`);
 }
 
-export interface CreateCronBody {
-  name: string;
-  schedule: string;
-  command: string[];
-  suspend?: boolean;
-  concurrencyPolicy?: "Allow" | "Forbid" | "Replace";
-  activeDeadlineSeconds?: number;
-  // 0/absent = server default (300).
-  startingDeadlineSeconds?: number;
-  // pinImage freezes the image at create instead of following deploys.
-  pinImage?: boolean;
-}
+export type CreateCronBody = Narrow<
+  gen.CreateCronRequest,
+  { command: string[]; concurrencyPolicy?: "Allow" | "Forbid" | "Replace" }
+>;
 
 export async function listServiceCrons(project: string, service: string): Promise<KusoCron[]> {
   return api(

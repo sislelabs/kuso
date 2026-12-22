@@ -55,21 +55,28 @@ func TestApiv1CreateServiceToDomain_MapsExtendedFields(t *testing.T) {
 	}
 }
 
-// TestApiv1ProjectConversions_MapRepoPath guards finding 37: the public
-// DTO exposes defaultRepo.path but the create/update conversions copied
-// only URL + default branch.
-func TestApiv1ProjectConversions_MapRepoPath(t *testing.T) {
-	t.Parallel()
-	repo := &apiv1.RepoRef{URL: "https://github.com/x/mono", DefaultBranch: "main", Path: "services/api"}
-
-	created := apiv1CreateToDomain(apiv1.CreateProjectRequest{Name: "p", DefaultRepo: repo})
-	if created.DefaultRepo == nil || created.DefaultRepo.Path != "services/api" {
-		t.Errorf("create: defaultRepo.path dropped: %+v", created.DefaultRepo)
+// Whatever a client may send has to reach the internal request: hostUsers
+// was dropped here, so a service asked to run in a user namespace did not.
+func TestApiv1CreateServiceToDomain_CarriesEveryField(t *testing.T) {
+	var in apiv1.CreateServiceRequest
+	fillWire(reflect.ValueOf(&in).Elem())
+	asMap := func(v any) map[string]any {
+		raw, err := json.Marshal(v)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]any{}
+		if err := json.Unmarshal(raw, &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
 	}
-
-	updated := apiv1UpdateToDomain(apiv1.UpdateProjectRequest{DefaultRepo: repo})
-	if updated.DefaultRepo == nil || updated.DefaultRepo.Path != "services/api" {
-		t.Errorf("update: defaultRepo.path dropped: %+v", updated.DefaultRepo)
+	want, got := asMap(in), asMap(apiv1CreateServiceToDomain(in))
+	delete(want, "skipFirstBuild") // read by the handler, not stored
+	for name, w := range want {
+		if !reflect.DeepEqual(got[name], w) {
+			t.Errorf("%s = %v, want %v", name, got[name], w)
+		}
 	}
 }
 

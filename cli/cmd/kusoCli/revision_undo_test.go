@@ -45,7 +45,7 @@ func TestPlanUndoFallsBackToDefault(t *testing.T) {
 		t.Fatalf("want a default healthcheck patch, got %+v", plan)
 	}
 	body, _ := json.Marshal(plan.defaultPatch)
-	if string(body) != `{"healthcheck":{"path":""}}` {
+	if string(body) != `{"healthcheck":{}}` {
 		t.Errorf("patch body %s", body)
 	}
 }

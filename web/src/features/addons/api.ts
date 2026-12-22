@@ -1,20 +1,13 @@
 import { api } from "@/lib/api-client";
-import type { KusoAddon } from "@/types/projects";
+import type { CreateAddonRequest } from "@/types/generated";
+import type { KusoAddon, Narrow } from "@/types/projects";
 
-export interface CreateAddonBody {
-  name: string;
-  kind: string;
-  // externalCredentials has the server create the source Secret for an
-  // external addon from these keys; needs a connection URL key such as
-  // DATABASE_URL / REDIS_URL.
-  externalCredentials?: Record<string, string>;
-  useInstanceAddon?: string;
-  version?: string;
-  ha?: boolean;
-  storageSize?: string;
-  variant?: "pgvector" | "postgis";
-  tls?: "disable" | "require";
-}
+// externalCredentials has the server create the source Secret for an external
+// addon; it needs the kind's connection URL key (connectionURLKey).
+export type CreateAddonBody = Narrow<
+  CreateAddonRequest,
+  { variant?: "pgvector" | "postgis"; tls?: "disable" | "require" }
+>;
 
 export async function createAddon(project: string, body: CreateAddonBody): Promise<KusoAddon> {
   return api(`/api/projects/${encodeURIComponent(project)}/addons`, { method: "POST", body });

@@ -10,33 +10,63 @@ import (
 	"kuso/server/internal/kube"
 )
 
-// previewInheritedFields are the service-derived KusoEnvironmentSpec
-// fields a PREVIEW env must copy from its parent KusoService.
-//
-// The preview literal in dispatcher.go was the fourth env-minting literal
-// and the only one NOT covered by internal/projects'
-// TestEnvLiteralsShareServiceDerivedFields (that guard lives in a
-// different package). It silently omitted ten of these. The chart renders
-// each off the env CR alone, so a preview ran with different config from
-// the service that spawned it — most seriously PrivateEgress, whose
-// absence trips the chart's `if not .Values.privateEgress` branch and
-// grants a preview public internet egress that production denies.
-var previewInheritedFields = []string{
-	"Internal",
-	"PrivateEgress",
-	"PlatformAPIEgress",
-	"Resources",
-	"Volumes",
-	"Files",
-	"Runtime",
-	"Command",
-	"SecurityContext",
-	"Healthcheck",
-	"TCPLiveness",
-	"PublicEnv",
-	"Release",
-	"SnapshotBeforeDeploy",
-	"RequestLimits",
+// previewInheritedFields are the service-derived KusoEnvironmentSpec fields
+// the preview literal in dispatcher.go stamps itself; the rest come from
+// KusoEnvironmentSpec.InheritService. The chart renders each off the env CR
+// alone, so a missing one is a preview running with other config than its
+// service (no PrivateEgress = public internet egress production denies).
+var previewInheritedFields = []string{"Volumes", "Files"}
+
+// inheritedFields is what InheritService copies, found by filling a service
+// spec and looking at what arrives.
+func inheritedFields(t *testing.T) map[string]bool {
+	t.Helper()
+	var svc kube.KusoServiceSpec
+	fill(reflect.ValueOf(&svc).Elem())
+	var env kube.KusoEnvironmentSpec
+	env.InheritService(&kube.KusoProjectSpec{}, &svc)
+	out := map[string]bool{}
+	ev, sv := reflect.ValueOf(env), reflect.ValueOf(svc)
+	for i := range ev.NumField() {
+		if ev.Field(i).IsZero() {
+			continue
+		}
+		name := ev.Type().Field(i).Name
+		out[name] = true
+		if from := sv.FieldByName(name); !from.IsValid() || !reflect.DeepEqual(from.Interface(), ev.Field(i).Interface()) {
+			t.Errorf("InheritService changed %s on the way", name)
+		}
+	}
+	return out
+}
+
+// fill sets every field of v to something other than its zero value.
+func fill(v reflect.Value) {
+	switch v.Kind() {
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		fill(v.Elem())
+	case reflect.Struct:
+		for i := range v.NumField() {
+			fill(v.Field(i))
+		}
+	case reflect.Slice:
+		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
+		fill(v.Index(0))
+	case reflect.Map:
+		v.Set(reflect.MakeMap(v.Type()))
+		el := reflect.New(v.Type().Elem()).Elem()
+		fill(el)
+		v.SetMapIndex(reflect.ValueOf("k").Convert(v.Type().Key()), el)
+	case reflect.Interface:
+		v.Set(reflect.ValueOf("x"))
+	case reflect.String:
+		v.SetString("x")
+	case reflect.Bool:
+		v.SetBool(true)
+	default:
+		v.SetInt(1)
+	}
 }
 
 // previewExcludedFields are service-derived fields a preview must NOT
@@ -130,7 +160,7 @@ func TestPreviewFieldListsCoverServiceSpec(t *testing.T) {
 	for i := 0; i < envT.NumField(); i++ {
 		envFields[envT.Field(i).Name] = true
 	}
-	classified := map[string]bool{}
+	classified := inheritedFields(t)
 	for _, n := range previewInheritedFields {
 		classified[n] = true
 	}
@@ -158,8 +188,8 @@ func TestPreviewFieldListsCoverServiceSpec(t *testing.T) {
 			continue
 		}
 		t.Errorf("KusoServiceSpec.%s also exists on KusoEnvironmentSpec but is neither inherited "+
-			"by the preview env literal nor listed in previewExcludedFields. Add it to the literal "+
-			"in dispatcher.go and to previewInheritedFields, or document why a preview must not "+
+			"by the preview env nor listed in previewExcludedFields. Add it to "+
+			"KusoEnvironmentSpec.InheritService, or document why a preview must not "+
 			"inherit it in previewExcludedFields.", name)
 	}
 }

@@ -118,12 +118,8 @@ type ServiceCapabilities struct {
 	Add []string `json:"add,omitempty"`
 }
 
-// PatchServiceRequest is intentionally NOT in this file yet. The
-// PATCH path's domain shape (placement, volumes, previews,
-// per-scale fields) is broader than the create path; reconciling
-// it into apiv1 needs a careful pass to make sure no live field
-// is silently dropped. Until that lands, PATCH handlers keep
-// decoding into projects.PatchServiceRequest directly.
+// PatchServiceRequest is not here: it holds kube types. The CLI's copy is
+// generated from the server's (server-go/internal/wiretypes).
 
 // ServiceRepoSpec is the repo block on CreateServiceRequest. Path
 // is relative to the repo root; empty = "."

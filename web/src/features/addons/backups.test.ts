@@ -10,7 +10,7 @@ const ok = (whens: string[]): BackupsListState => ({ kind: "ok", items: whens.ma
 const now = Date.parse("2026-11-08T12:00:00Z");
 
 describe("backupNowState", () => {
-  const scheduled = pg({ backup: { schedule: "0 3 * * *" } });
+  const scheduled = pg({ backup: { schedule: "0 3 * * *", retentionDays: 14 } });
   it("enables only a scheduled, managed postgres with S3 for editors", () => {
     expect(backupNowState(scheduled, { canWrite: true, list: ok([]) }).enabled).toBe(true);
     expect(backupNowState(scheduled, { canWrite: true, list: { kind: "error", message: "x" } }).enabled).toBe(true);
@@ -39,14 +39,14 @@ describe("BACKUP_KINDS", () => {
   it("says so for every other kind", () => {
     expect(noBackupNote("clickhouse")).toMatch(/Not backed up/);
     expect(noBackupNote("mysql")).toBeUndefined();
-    expect(backupNowState({ ...pg({ backup: { schedule: "0 3 * * *" } }), spec: { project: "p", kind: "mysql", backup: { schedule: "0 3 * * *" } } } as KusoAddon, { canWrite: true, list: ok([]) }).enabled).toBe(true);
+    expect(backupNowState({ ...pg({ backup: { schedule: "0 3 * * *", retentionDays: 14 } }), spec: { project: "p", kind: "mysql", backup: { schedule: "0 3 * * *", retentionDays: 14 } } } as KusoAddon, { canWrite: true, list: ok([]) }).enabled).toBe(true);
   });
 });
 
 describe("backupSummary", () => {
   it("reads one sentence per state", () => {
     expect(backupSummary(pg(), ok(["2026-11-04T12:00:00Z"]), now).sentence).toBe("Scheduled backups off · last backup 4d ago");
-    expect(backupSummary(pg({ backup: { schedule: "0 3 * * *" } }), ok(["2026-11-08T10:00:00Z", "2026-11-07T10:00:00Z"]), now).sentence).toBe(
+    expect(backupSummary(pg({ backup: { schedule: "0 3 * * *", retentionDays: 14 } }), ok(["2026-11-08T10:00:00Z", "2026-11-07T10:00:00Z"]), now).sentence).toBe(
       "Scheduled daily at 03:00 UTC · last backup 2h ago",
     );
     expect(backupSummary(pg(), ok([]), now).headline).toBe("No backups yet");
