@@ -70,6 +70,18 @@ if [ "$(pg_admin "${LIVE_DB}" -c "SELECT rolsuper OR rolcreatedb FROM pg_roles W
   echo "DRILL_UNSUPPORTED: role ${DRILL_ADMIN_USER} cannot CREATE DATABASE, so there is nowhere to restore a scratch copy"
   exit 2
 fi
+drill_drop() {
+  pg_admin "${LIVE_DB}" -c "DROP DATABASE IF EXISTS \"$1\" WITH (FORCE)" >/dev/null 2>&1 \
+    || pg_admin "${LIVE_DB}" -c "DROP DATABASE IF EXISTS \"$1\"" >/dev/null 2>&1 \
+    || echo "==> WARNING: could not drop scratch database $1; drop it by hand" >&2
+}
+# A killed drill (evicted, out of memory, past its deadline) never ran its
+# trap. DRILL_DEAD names the scratch databases of finished drill Jobs; one a
+# day old outlived the 6h a drill may take.
+for _dead in $(pg_admin "${LIVE_DB}" -c "SELECT datname FROM pg_database WHERE datname ~ '^kuso_drill_[0-9]{10}$' AND (datname = ANY(string_to_array('${DRILL_DEAD:-}', ' ')) OR substring(datname from '^kuso_drill_([0-9]{10})$')::bigint < extract(epoch from now()) - 86400)"); do
+  echo "==> dropping ${_dead}, left behind by a killed drill"
+  drill_drop "${_dead}"
+done
 if [ "${DRILL_VOLUME_BYTES:-0}" -gt 0 ]; then
   FITS=$(pg_admin "${LIVE_DB}" -c "SELECT sum(pg_database_size(oid)) + 1.2 * COALESCE((SELECT pg_database_size(datname) FROM pg_database WHERE datname = '${DRILL_SIZE_DB}'), 0) <= 0.85 * ${DRILL_VOLUME_BYTES} FROM pg_database")
   if [ "${FITS}" != "t" ]; then
@@ -77,12 +89,7 @@ if [ "${DRILL_VOLUME_BYTES:-0}" -gt 0 ]; then
     exit 2
   fi
 fi
-drill_cleanup() {
-  pg_admin "${LIVE_DB}" -c "DROP DATABASE IF EXISTS \"${DRILL_DB}\" WITH (FORCE)" >/dev/null 2>&1 \
-    || pg_admin "${LIVE_DB}" -c "DROP DATABASE IF EXISTS \"${DRILL_DB}\"" >/dev/null 2>&1 \
-    || echo "==> WARNING: could not drop scratch database ${DRILL_DB}; drop it by hand" >&2
-}
-trap drill_cleanup EXIT
+trap 'drill_drop "${DRILL_DB}"' EXIT
 pg_admin "${LIVE_DB}" -c "CREATE DATABASE \"${DRILL_DB}\" OWNER \"${POSTGRES_USER}\""
 echo "==> restoring ${KEY} into scratch database ${DRILL_DB}"
 `
@@ -204,7 +211,8 @@ func (h *BackupsHandler) Drill(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if running, err := h.activeDrill(ctx, ns, cr.Name); err != nil {
+	running, dead, err := h.activeDrill(ctx, ns, cr.Name)
+	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	} else if running != "" {
@@ -244,6 +252,7 @@ func (h *BackupsHandler) Drill(w http.ResponseWriter, r *http.Request) {
 	env := append([]corev1.EnvVar{
 		{Name: "KEY", Value: req.Key},
 		{Name: "DRILL_DB", Value: fmt.Sprintf("kuso_drill_%d", stamp)},
+		{Name: "DRILL_DEAD", Value: strings.Join(dead, " ")},
 		{Name: "DRILL_VOLUME_BYTES", Value: strconv.FormatInt(addonVolumeBytes(cr), 10)},
 		keyEnv,
 	}, restoreConnEnv("postgres", cr.Name, false)...)
@@ -291,20 +300,28 @@ func (h *BackupsHandler) Drill(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, DrillStatus{Job: created.Name, Key: req.Key, Phase: "Running"})
 }
 
-// activeDrill returns a drill Job still running for the addon.
-func (h *BackupsHandler) activeDrill(ctx context.Context, ns, addonCR string) (string, error) {
+// activeDrill returns a drill Job still running for the addon, and the
+// scratch databases of the ones that finished.
+func (h *BackupsHandler) activeDrill(ctx context.Context, ns, addonCR string) (running string, dead []string, err error) {
 	jobs, err := h.Kube.Clientset.BatchV1().Jobs(ns).List(ctx, metav1.ListOptions{
 		LabelSelector: "kuso.sislelabs.com/role=" + drillRole + ",kuso.sislelabs.com/addon=" + addonCR,
 	})
 	if err != nil {
-		return "", fmt.Errorf("list drill jobs: %w", err)
+		return "", nil, fmt.Errorf("list drill jobs: %w", err)
 	}
 	for i := range jobs.Items {
 		if !jobFinished(&jobs.Items[i]) {
-			return jobs.Items[i].Name, nil
+			return jobs.Items[i].Name, nil, nil
+		}
+		for _, c := range jobs.Items[i].Spec.Template.Spec.Containers {
+			for _, e := range c.Env {
+				if e.Name == "DRILL_DB" {
+					dead = append(dead, e.Value)
+				}
+			}
 		}
 	}
-	return "", nil
+	return "", dead, nil
 }
 
 func (h *BackupsHandler) DrillStatus(w http.ResponseWriter, r *http.Request) {

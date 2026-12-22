@@ -1,10 +1,14 @@
 package kube
 
 import (
+	"fmt"
+	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 )
@@ -124,4 +128,58 @@ func runInClusterBackup(t *testing.T, script, nc, psql string) (string, bool, er
 	out, err := cmd.CombinedOutput()
 	_, statErr := os.Stat(marker)
 	return string(out), statErr == nil, err
+}
+
+// data-4: the nightly run drops a killed drill's day-old scratch copy and
+// dumps neither it nor one that may still be in use.
+func TestInClusterPostgresBackup_DrillDatabases(t *testing.T) {
+	psql, err := exec.LookPath("psql")
+	if err != nil {
+		t.Skip("no psql")
+	}
+	raw := os.Getenv("KUSO_TEST_PG_DSN")
+	if raw == "" {
+		t.Skip("KUSO_TEST_PG_DSN not set")
+	}
+	dsn, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pw, _ := dsn.User.Password()
+	live := strings.TrimPrefix(dsn.Path, "/")
+	s := inClusterBackupScript(t)
+	from, to := strings.Index(s, `FAILED_DBS=""; DBLIST_OK=1`), strings.Index(s, "# The maintenance database")
+	if from < 0 || to < from {
+		t.Fatal("database listing not found in the backup script")
+	}
+	now := time.Now().Unix()
+	old, recent, app := fmt.Sprintf("kuso_drill_%d", now-86500), fmt.Sprintf("kuso_drill_%d", now-60), fmt.Sprintf("kuso_drill_x%d", now)
+	sql := func(q string) {
+		t.Helper()
+		if out, err := exec.Command(psql, "-X", "-q", raw, "-c", q).CombinedOutput(); err != nil {
+			t.Fatalf("%s: %v\n%s", q, err, out)
+		}
+	}
+	for _, d := range []string{old, recent, app} {
+		sql("CREATE DATABASE " + d)
+		t.Cleanup(func() { sql("DROP DATABASE IF EXISTS " + d) })
+	}
+	cmd := pipefailShell(t, "set -euo pipefail\n"+s[from:to]+`
+echo "DUMPED: "${ALL_DBS}
+echo "EXIST: "$(PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -tAc "SELECT datname FROM pg_database")
+`)
+	cmd.Env = append(os.Environ(), "PSQL=psql", "ADDON=a", "POSTGRES_HOST="+dsn.Hostname(), "PGPORT="+dsn.Port(),
+		"POSTGRES_USER="+dsn.User.Username(), "POSTGRES_PASSWORD="+pw, "POSTGRES_DB="+live)
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	_, res, _ := strings.Cut(string(out), "DUMPED: ")
+	dumped, exist, _ := strings.Cut(res, "EXIST: ")
+	if strings.Contains(dumped, old) || strings.Contains(dumped, recent) || !strings.Contains(dumped, app) || !strings.Contains(dumped, live) {
+		t.Errorf("dumped %q", dumped)
+	}
+	if strings.Contains(exist, old) || !strings.Contains(exist, recent) || !strings.Contains(exist, app) {
+		t.Errorf("databases after the run: %q", exist)
+	}
 }
