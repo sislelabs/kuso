@@ -312,9 +312,9 @@ jobs:
         run: hack/ci/apiserver-validate.sh
 
   web:
-    name: web typecheck + build
+    name: web typecheck + build + e2e
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         working-directory: web
@@ -350,3 +350,23 @@ jobs:
         # The static export is embedded into the server binary at
         # release time, so a broken web build breaks the release.
         run: pnpm build
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.work
+          cache: true
+          cache-dependency-path: server-go/go.sum
+
+      # Every route in the runner's own Chrome, against the export behind the
+      # server's SPA fallback. The specs mock the API, so the upstream is a
+      # port nothing listens on.
+      - name: Playwright (every route, no backend)
+        env:
+          KUSO_E2E_BASE_URL: http://127.0.0.1:3199
+          KUSO_E2E_CHANNEL: chrome
+        run: |
+          set -euo pipefail
+          (cd ../server-go && go build -o "$RUNNER_TEMP/uipreview" ./cmd/uipreview)
+          "$RUNNER_TEMP/uipreview" -dist "$PWD/out" -upstream http://127.0.0.1:9 -addr 127.0.0.1:3199 &
+          curl -fsS --retry 20 --retry-delay 1 --retry-connrefused -o /dev/null "$KUSO_E2E_BASE_URL/login"
+          pnpm exec playwright test
