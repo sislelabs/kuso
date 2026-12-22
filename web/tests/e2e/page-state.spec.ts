@@ -262,3 +262,109 @@ test("a long vulnerability list draws 100 rows, filters over all of them and ope
   await expect(rows).toHaveCount(558);
   await expect(rows.nth(100)).toBeFocused();
 });
+
+test.describe("the raw .env view", () => {
+  const vars = Array.from({ length: 10 }, (_, i) => ({ name: `VAR_${i}`, value: `v${i}` }));
+  const raw = (page: Page) => page.getByRole("textbox", { name: "Variables as .env" });
+  const staged = (page: Page) =>
+    page.evaluate(() => {
+      const env = JSON.parse(sessionStorage.getItem("kuso.staged.v1") ?? "{}").shop?.web?.env;
+      return env ? { set: env.set.map((e: { name: string }) => e.name), unset: env.unset.map((u: { name: string }) => u.name) } : null;
+    });
+  const addLine = async (page: Page, line: string) => {
+    await raw(page).focus();
+    await raw(page).evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(el.value.length, el.value.length));
+    await page.keyboard.type(`${line}\n`);
+  };
+  const open = async (page: Page, read: () => unknown = () => vars) => {
+    await mockApi(page);
+    await page.route(/\/api\/projects\/shop\/services\/web\/env(\?|$)/, async (route) => {
+      await new Promise((r) => setTimeout(r, 300));
+      return route.fulfill({ json: { envVars: read() } });
+    });
+    await page.goto("/projects/shop/services/web?tab=variables");
+    await page.getByRole("radio", { name: "Raw .env" }).click();
+    await expect(raw(page)).toHaveValue(/VAR_0=v0/);
+  };
+
+  test("comes back with its text and stages only what was typed", async ({ page }) => {
+    await open(page);
+    await addLine(page, "ADDED=1");
+    await expect.poll(() => staged(page)).toEqual({ set: ["ADDED"], unset: [] });
+    for (const leave of [
+      async () => {
+        await page.getByRole("tab", { name: "Logs" }).click();
+        await page.waitForTimeout(400);
+        await page.getByRole("tab", { name: "Variables" }).click();
+      },
+      () => page.reload(),
+      async () => {
+        await page.locator('header a[href="/projects"]').first().click();
+        await page.waitForURL("**/projects");
+        await page.goBack();
+      },
+    ]) {
+      await leave();
+      await expect(raw(page)).toHaveValue(/ADDED=1[^]*VAR_9=v9/);
+      await page.waitForTimeout(500);
+      expect(await staged(page)).toEqual({ set: ["ADDED"], unset: [] });
+    }
+  });
+
+  test("a variable someone adds or removes meanwhile isn't staged", async ({ page }) => {
+    await page.clock.install();
+    let now = vars;
+    let reads = 0;
+    await open(page, () => {
+      reads++;
+      return now;
+    });
+    await addLine(page, "MINE=1");
+    now = [...vars.slice(1), { name: "THEIRS", value: "x" }];
+    const before = reads;
+    await page.clock.fastForward(120_000);
+    await page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    await expect.poll(() => reads).toBeGreaterThan(before);
+    await page.waitForTimeout(600);
+    await addLine(page, "MORE=2");
+    await expect.poll(() => staged(page)).toEqual({ set: ["MINE", "MORE"], unset: [] });
+    await page.getByRole("radio", { name: "Table" }).click();
+    await expect(page.locator('[data-env-key="THEIRS"]')).toBeVisible();
+    await expect(page.locator('[data-env-key="VAR_0"]')).toHaveCount(0);
+    expect(await staged(page)).toEqual({ set: ["MINE", "MORE"], unset: [] });
+  });
+
+  test("a deploy that removes every variable needs its own yes", async ({ page }) => {
+    await open(page);
+    await raw(page).fill("");
+    await page.getByRole("button", { name: "Review and deploy" }).click();
+    const review = page.getByRole("dialog").filter({ hasText: "Review staged changes" });
+    await expect(review).toContainText("This removes all 10 variables from web");
+    const deploy = review.getByRole("button", { name: "Deploy changes" });
+    await expect(deploy).toBeDisabled();
+    await review.getByRole("checkbox", { name: "Yes, remove them" }).check();
+    await expect(deploy).toBeEnabled();
+  });
+});
+
+test("the review says when it can't read the current values, and which variable is already gone", async ({ page }) => {
+  await mockApi(page);
+  let ok = false;
+  await page.route(/\/api\/projects\/shop\/services\/web\/env(\?|$)/, (route) =>
+    ok ? route.fulfill({ json: { envVars: [{ name: "KEPT", value: "1" }] } }) : route.fulfill({ status: 400, json: { error: "nope" } }),
+  );
+  await page.addInitScript(() =>
+    sessionStorage.setItem(
+      "kuso.staged.v1",
+      JSON.stringify({ shop: { web: { env: { set: [], unset: [{ name: "GONE", before: "old", sensitive: false }] } } } }),
+    ),
+  );
+  await page.goto("/projects/shop");
+  await page.getByRole("button", { name: "Review and deploy" }).click();
+  const review = page.getByRole("dialog").filter({ hasText: "Review staged changes" });
+  await expect(review).toContainText("current values couldn't be read");
+  ok = true;
+  await review.getByRole("button", { name: "Try again" }).click();
+  await expect(review).toContainText("Already removed");
+  await expect(review).not.toContainText("couldn't be read");
+});

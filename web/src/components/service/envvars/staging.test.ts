@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Row } from "@/components/service/envVarTransforms";
-import { applyStagedEnv, isEmptyDraft, isRowStaged, rowStageMarker, toStagedEnv } from "./staging";
+import { applyStagedEnv, isEmptyDraft, isRowStaged, rebaseRows, rowStageMarker, toStagedEnv } from "./staging";
 
 const row = (name: string, value: string, extra: Partial<Row> = {}): Row => ({
   id: name,
@@ -11,6 +11,20 @@ const row = (name: string, value: string, extra: Partial<Row> = {}): Row => ({
   visible: true,
   origName: name,
   ...extra,
+});
+
+describe("rebaseRows", () => {
+  it("takes in a newer read without turning it into edits", () => {
+    const from = [row("A", "1"), row("B", "2"), row("C", "3"), row("D", "4")];
+    const to = [row("A", "1"), row("B", "theirs"), row("D", "4"), row("NEW", "theirs")];
+    const edited = [row("A", "mine"), row("B", "2"), row("C", "3"), row("X", "mine")];
+    const rows = rebaseRows(from, to, edited);
+    expect(rows.map((r) => `${r.name}=${r.value}`)).toEqual(["A=mine", "B=theirs", "X=mine", "NEW=theirs"]);
+  });
+
+  it("keeps an edit to a variable someone else removed", () => {
+    expect(rebaseRows([row("A", "1")], [], [row("A", "mine")]).map((r) => r.value)).toEqual(["mine"]);
+  });
 });
 
 describe("env staging", () => {

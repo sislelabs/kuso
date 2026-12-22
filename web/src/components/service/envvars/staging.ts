@@ -76,6 +76,23 @@ export function isEmptyDraft(row: Row, staged: StagedEnv | undefined): boolean {
   return !row.origName && row.value === "" && !isRowStaged(row, staged);
 }
 
+// rebaseRows moves the editor onto a newer read of the variables: a row the
+// user hasn't touched since `from` follows `to`, an edited or removed one stays
+// as it was left, and a variable that is new in `to` is taken in. Without it
+// the difference between the two reads counted as the user's own edits.
+export function rebaseRows(from: readonly Row[], to: readonly Row[], rows: readonly Row[]): Row[] {
+  const old = new Map(from.map((r) => [r.name.trim(), r]));
+  const now = new Map(to.map((r) => [r.name.trim(), r]));
+  const held = new Set(rows.map((r) => r.name.trim()));
+  const out = rows.flatMap((r) => {
+    const was = old.get(r.name.trim());
+    if (!was || r.lost || r.value !== was.value || r.fromSecret !== was.fromSecret) return [r];
+    const next = now.get(r.name.trim());
+    return next ? [{ ...next, id: r.id }] : [];
+  });
+  return [...out, ...to.filter((r) => !old.has(r.name.trim()) && !held.has(r.name.trim()))];
+}
+
 // applyStagedEnv lays staged edits over the deployed rows, sorted like the
 // editor's own load.
 export function applyStagedEnv(baseline: readonly Row[], staged: StagedEnv | undefined): Row[] {
