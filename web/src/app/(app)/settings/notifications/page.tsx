@@ -3,7 +3,7 @@
 import { Labeled } from "@/components/ui/labeled";
 import { Switch } from "@/components/ui/switch";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import {
   useMutation,
@@ -32,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { guardDiscard, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -229,7 +230,7 @@ export default function NotificationsPage() {
         </>
       }
       actions={
-        <Button size="sm" onClick={() => setEditing("__new__")} disabled={editing === "__new__"}>
+        <Button size="sm" onClick={() => guardDiscard(() => setEditing("__new__"))} disabled={editing === "__new__"}>
           <Plus className="h-3.5 w-3.5" />
           New channel
         </Button>
@@ -268,7 +269,7 @@ export default function NotificationsPage() {
                 <NotificationRow
                   n={n}
                   isEditing={editing === n.id}
-                  onEdit={() => setEditing(n.id)}
+                  onEdit={() => guardDiscard(() => setEditing(n.id))}
                   onClose={() => setEditing(null)}
                 />
               </li>
@@ -534,7 +535,7 @@ function NotificationRow({
           <Send className="h-3 w-3" />
           {test.isPending ? "Sending…" : "Test"}
         </Button>
-        <Button variant="ghost" size="sm" onClick={isEditing ? onClose : onEdit}>
+        <Button variant="ghost" size="sm" onClick={isEditing ? () => guardDiscard(onClose) : onEdit}>
           {isEditing ? "Close" : "Edit"}
         </Button>
         <Button
@@ -626,6 +627,17 @@ function editorSnapshot(n: Notification) {
   };
 }
 
+const BLANK_CHANNEL: ReturnType<typeof editorSnapshot> = {
+  name: "",
+  type: "discord",
+  enabled: true,
+  cfg: {},
+  events: [],
+  pipelines: [],
+  mentions: {},
+  skipCritical: false,
+};
+
 function NotificationEditor({
   notification,
   onClose,
@@ -672,23 +684,37 @@ function NotificationEditor({
   );
   const [skipCritical, setSkipCritical] = useState(notification?.config.skipCritical === true);
 
+  // A refetch (someone else's save, the row's own switch) updates only the
+  // fields that weren't edited here.
+  const shownRef = useRef(notification);
   useEffect(() => {
-    if (!notification) return;
-    setName(notification.name);
-    setType(notification.type);
-    setEnabled(notification.enabled);
-    const c: Record<string, string> = {};
-    for (const [k, v] of Object.entries(notification.config ?? {})) {
-      if (typeof v === "string") c[k] = v;
-      else if (typeof v === "number") c[k] = String(v);
-    }
-    setCfg(c);
-    setEvents(notification.events);
-    setEventsMode(notification.events.length === 0 ? "all" : "custom");
-    setPipelines(notification.pipelines ?? []);
-    setProjectsMode((notification.pipelines ?? []).length === 0 ? "all" : "selected");
-    setMentions((notification.config.mentions as Record<string, string> | undefined) ?? {});
-    setSkipCritical(notification.config.skipCritical === true);
+    const prev = shownRef.current;
+    shownRef.current = notification;
+    if (!notification || !prev || prev === notification) return;
+    const was = editorSnapshot(prev);
+    const now = editorSnapshot(notification);
+    const take =
+      <T,>(before: T, next: T) =>
+      (cur: T): T =>
+        JSON.stringify(cur) === JSON.stringify(before) ? next : cur;
+    setName(take(was.name, now.name));
+    setType(take(was.type, now.type));
+    setEnabled(take(was.enabled, now.enabled));
+    setCfg((cur) => {
+      const next = { ...cur };
+      for (const k of new Set([...Object.keys(was.cfg), ...Object.keys(now.cfg)])) {
+        if ((cur[k] ?? "") === (was.cfg[k] ?? "")) next[k] = now.cfg[k] ?? "";
+      }
+      return next;
+    });
+    const mode = (list: string[]) => (list.length === 0 ? "all" : "custom");
+    setEvents(take(was.events, now.events));
+    setEventsMode(take<"all" | "custom">(mode(was.events), mode(now.events)));
+    const projects = (list: string[]) => (list.length === 0 ? "all" : "selected");
+    setPipelines(take(was.pipelines, now.pipelines));
+    setProjectsMode(take<"all" | "selected">(projects(was.pipelines), projects(now.pipelines)));
+    setMentions(take(was.mentions, now.mentions));
+    setSkipCritical(take(was.skipCritical, now.skipCritical));
   }, [notification]);
 
   // optionalConfigKeys are config fields the save button doesn't
@@ -701,9 +727,8 @@ function NotificationEditor({
   const projectsIncomplete = projectsMode === "selected" && pipelines.length === 0;
   // Edits compare against the stored channel; a new channel is always
   // savable once complete.
-  const dirty =
-    isNew ||
-    JSON.stringify(editorSnapshot(notification)) !==
+  const edited =
+    JSON.stringify(notification ? editorSnapshot(notification) : BLANK_CHANNEL) !==
       JSON.stringify({
         name,
         type,
@@ -714,6 +739,9 @@ function NotificationEditor({
         mentions,
         skipCritical,
       });
+  const dirty = isNew || edited;
+  // No draft: the form can hold a webhook URL or a password.
+  useUnsavedGuard("notification-channel", edited, { label: name ? `the channel ${name}` : "the new channel" });
 
   const save = useMutation({
     mutationFn: () => {

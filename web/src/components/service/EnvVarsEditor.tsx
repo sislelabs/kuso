@@ -82,6 +82,7 @@ import {
   applyStagedEnv,
   isEmptyDraft,
   isRowStaged,
+  rebaseRows,
   rowStageMarker,
   sameStagedEnv,
   toStagedEnv,
@@ -300,7 +301,10 @@ export function EnvVarsEditor({
   const [refOpen, setRefOpen] = useState(false);
   const [exampleOpen, setExampleOpen] = useState(false);
   const [view, setViewState] = useState<ViewMode>(readViewPref);
-  const [rawText, setRawText] = useState("");
+  // What was typed in the raw view, and the rows its text was made from. Null
+  // until something is typed: the text is then written from the rows, so a view
+  // nobody has edited can't read as "delete everything".
+  const [rawDraft, setRawDraft] = useState<{ text: string; from: Row[] } | null>(null);
   const [rawErrors, setRawErrors] = useState<RawIssue[]>([]);
   const rawRef = useRef<RawEnvEditorHandle>(null);
   const [flashKey, setFlashKey] = useState<string | null>(null);
@@ -313,11 +317,20 @@ export function EnvVarsEditor({
   // rows when the user has nothing dirty; otherwise keep local edits and
   // warn once.
   const [conflictNotified, setConflictNotified] = useState(false);
+  const incoming = useMemo(
+    () =>
+      env.data
+        ? serviceRowVars(env.data.envVars ?? [])
+            .map((v) => toRow(v, project, addonByConn, knownScopes))
+            .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()))
+        : null,
+    [env.data, addonByConn, project, knownScopes],
+  );
+  // The read the rows are on. Nothing is staged while they are behind it.
+  const [rowsOn, setRowsOn] = useState<Row[] | null>(null);
   useEffect(() => {
-    if (!env.data) return;
-    const incoming = serviceRowVars(env.data.envVars ?? [])
-      .map((v) => toRow(v, project, addonByConn, knownScopes))
-      .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()));
+    if (!incoming) return;
+    setRowsOn(incoming);
     if (!dirty) {
       if (!rowsShallowEqual(incoming, baselineFromRows.current)) setEditing(new Set());
       setRows(incoming);
@@ -325,23 +338,28 @@ export function EnvVarsEditor({
       setConflictNotified(false);
       return;
     }
-    const byName = new Map(incoming.map((r) => [r.name, r]));
-    const ourDeployLanded =
-      !stagedEnv ||
-      (stagedEnv.set.every((e) => byName.get(e.name)?.value === e.value) &&
-        stagedEnv.unset.every((u) => !byName.has(u.name)));
-    if (!conflictNotified && !ourDeployLanded && !rowsShallowEqual(incoming, baselineFromRows.current)) {
-      toast("Another edit landed on this service. Deploying your staged changes overwrites it; discard to load it.");
+    const was = baselineFromRows.current;
+    if (incoming === was) return;
+    const before = new Map(was.map((r) => [r.name, r.value]));
+    const after = new Map(incoming.map((r) => [r.name, r.value]));
+    const moved = [
+      ...(stagedEnv?.set ?? []).filter((e) => after.get(e.name) !== e.value),
+      ...(stagedEnv?.unset ?? []).filter((u) => after.has(u.name)),
+    ].filter((e) => before.get(e.name) !== after.get(e.name));
+    if (!conflictNotified && moved.length > 0) {
+      toast(`${moved.map((e) => e.name).join(", ")} changed on this service since you edited ${moved.length === 1 ? "it" : "them"}. Deploying your staged changes overwrites that.`);
       setConflictNotified(true);
     }
     baselineFromRows.current = incoming;
-  }, [env.data, addonByConn, project, dirty, conflictNotified, knownScopes, stagedEnv]);
+    setRows((prev) => rebaseRows(was, incoming, prev));
+  }, [incoming, dirty, conflictNotified, stagedEnv]);
 
   // Load staged edits into the rows: on first load, and whenever they
   // change from outside this editor (discarded or deployed elsewhere).
   useEffect(() => {
     if (!env.data || stagedEnv === lastStagedRef.current) return;
     lastStagedRef.current = stagedEnv;
+    setRawDraft(null);
     setRows(applyStagedEnv(baselineFromRows.current, stagedEnv));
     setDirty(!!stagedEnv);
     setEditing(new Set());
@@ -349,14 +367,15 @@ export function EnvVarsEditor({
     setStageError(null);
   }, [env.data, stagedEnv]);
 
-  // Raw text follows the rows whenever there's nothing unsaved in it
-  // (first entry, after a save, after a remote change).
-  useEffect(() => {
-    if (view === "raw" && !dirty) {
-      setRawText(rowsToRaw(rows, { hideSecrets: !revealAll }));
-      setRawErrors([]);
-    }
-  }, [view, dirty, rows, revealAll]);
+  const rawText = useMemo(
+    () => rawDraft?.text ?? rowsToRaw(rows, { hideSecrets: !revealAll }),
+    [rawDraft, rows, revealAll],
+  );
+  // The rows a draft stands for: its edits, over whatever has been read since.
+  const readDraft = (draft: { text: string; from: Row[] }) => {
+    const res = reconcileRaw(draft.text, draft.from);
+    return res.errors.length ? res : { rows: rebaseRows(draft.from, rows, res.rows), errors: [] };
+  };
 
   const markDirty = () => setDirty(true);
 
@@ -432,7 +451,8 @@ export function EnvVarsEditor({
   // Brings the raw text into rows. Returns the reconciled rows, or null
   // when the text has errors (shown inline, cursor jumps to the first).
   const commitRaw = (): Row[] | null => {
-    const res = reconcileRaw(rawText, rows);
+    if (!rawDraft) return rows;
+    const res = readDraft(rawDraft);
     if (res.errors.length) {
       setRawErrors(res.errors);
       requestAnimationFrame(() => rawRef.current?.goToLine(res.errors[0].line));
@@ -440,11 +460,13 @@ export function EnvVarsEditor({
     }
     setRawErrors([]);
     setRows(res.rows);
+    setRawDraft(null);
     return res.rows;
   };
 
   const discard = () => {
     setRows(baselineFromRows.current);
+    setRawDraft(null);
     setEditing(new Set());
     setRawErrors([]);
     setStageError(null);
@@ -458,12 +480,13 @@ export function EnvVarsEditor({
   // Stage every valid edit as it's made. Raw mode stages the parsed text
   // without rewriting the rows under the cursor.
   useEffect(() => {
+    if (rowsOn !== incoming) return;
     const baselineMoved = stagedForData.current !== env.data;
     stagedForData.current = env.data;
     if (!dirty || !canWrite || !env.data) return;
     let current = rows;
-    if (view === "raw") {
-      const res = reconcileRaw(rawText, rows);
+    if (view === "raw" && rawDraft) {
+      const res = readDraft(rawDraft);
       if (res.errors.length) {
         setStageError(`Line ${res.errors[0].line}: ${res.errors[0].message}`);
         return;
@@ -489,6 +512,7 @@ export function EnvVarsEditor({
       lastStagedRef.current = undefined;
       stageEnv(project, service, undefined);
       setRows(baselineFromRows.current);
+      setRawDraft(null);
       setEditing(new Set());
       setDirty(false);
       return;
@@ -496,7 +520,8 @@ export function EnvVarsEditor({
     if (sameStagedEnv(next, lastStagedRef.current)) return;
     lastStagedRef.current = next;
     stageEnv(project, service, next);
-  }, [rows, rawText, view, dirty, canWrite, env.data, project, service, editing]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- planRows and readDraft read the rows and refs named here
+  }, [rows, rowsOn, incoming, rawDraft, view, dirty, canWrite, env.data, project, service, editing]);
 
   // Per-row undo: back to the deployed value, or gone if it's new.
   const revertRow = (r: Row) => {
@@ -831,12 +856,8 @@ export function EnvVarsEditor({
 
   const toggleRevealAll = () => {
     const next = !revealAll;
-    if (view === "raw" && dirty) {
-      // Re-render the text in the other mode without losing typed edits.
-      const res = commitRaw();
-      if (!res) return;
-      setRawText(rowsToRaw(res, { hideSecrets: !next }));
-    }
+    // The text is written again in the other mode, with the typed edits in it.
+    if (view === "raw" && !commitRaw()) return;
     setRevealAll(next);
     setShownValues(new Set());
   };
@@ -845,9 +866,9 @@ export function EnvVarsEditor({
     if (next === view) return;
     if (next === "table") {
       // Leaving raw applies the text; malformed lines keep you in raw.
-      if (dirty && !commitRaw()) return;
+      if (!commitRaw()) return;
     } else {
-      setRawText(rowsToRaw(rows, { hideSecrets: !revealAll }));
+      setRawDraft(null);
       setRawErrors([]);
       setEditing(new Set());
     }
@@ -864,7 +885,7 @@ export function EnvVarsEditor({
       </div>
     );
   }
-  if (env.isError) {
+  if (env.isError && !env.data) {
     return (
       <QueryErrorState what="variables" error={env.error} onRetry={() => void env.refetch()} />
     );
@@ -1553,13 +1574,11 @@ export function EnvVarsEditor({
             readOnly={!canWrite}
             errors={rawErrors}
             onChange={(v) => {
-              setRawText(v);
+              const draft = { text: v, from: rawDraft?.from ?? rows };
+              setRawDraft(draft);
               markDirty();
               // Once errors are on screen, keep them current as the user fixes them.
-              if (rawErrors.length) {
-                const res = reconcileRaw(v, rows);
-                setRawErrors(res.errors);
-              }
+              if (rawErrors.length) setRawErrors(reconcileRaw(v, draft.from).errors);
             }}
           />
         </>

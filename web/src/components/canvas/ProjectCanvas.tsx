@@ -33,6 +33,8 @@ import { CronNode, type CronNodeData } from "./CronNode";
 import {
   applyStoredLayout,
   autoLayout,
+  makeRoomForGrownCards,
+  type NodeHeights,
   clearStoredLayout,
   loadStoredLayout,
   saveStoredLayout,
@@ -864,22 +866,27 @@ export function ProjectCanvas({
     };
   }, []);
 
+  // The first measurement lands before React Flow shows the cards, so the
+  // layout for it is the first one painted.
+  const [heights, setHeights] = useState<NodeHeights>({});
+
   // Layout effect, not effect: nodes are positioned before the first
   // paint, so fitView never sees (or flashes) an empty or unlaid graph.
   // A data refetch keeps whatever the user had selected.
   useLayoutEffect(() => {
     if (!project) return;
     const stored = loadStoredLayout(project);
-    const laid = applyStoredLayout(autoLayout(initialNodes, initialEdges), stored);
+    const laid = makeRoomForGrownCards(applyStoredLayout(autoLayout(initialNodes, initialEdges, heights), stored), heights);
     setNodes((prev) => {
       const selected = new Set(prev.filter((n) => n.selected).map((n) => n.id));
       return selected.size ? laid.map((n) => (selected.has(n.id) ? { ...n, selected: true } : n)) : laid;
     });
     setEdges(initialEdges);
-  }, [project, initialNodes, initialEdges]);
+  }, [project, initialNodes, initialEdges, heights]);
 
   // The fitView prop only fits the first render; nodes that arrive with
-  // the data (or a changed node count) refit until the user takes over.
+  // the data (or a changed node count or card height) refit until the user
+  // takes over.
   const nodeCount = initialNodes.length;
   useEffect(() => {
     if (nodeCount === 0 || userMovedRef.current) return;
@@ -887,9 +894,15 @@ export function ProjectCanvas({
       if (!userMovedRef.current) void rf.current?.fitView(FIT_VIEW_OPTIONS);
     });
     return () => cancelAnimationFrame(id);
-  }, [project, nodeCount]);
+  }, [project, nodeCount, heights]);
 
   const onNodesChange: OnNodesChange = (changes) => {
+    setHeights((prev) => {
+      const grown = changes.flatMap((c) =>
+        c.type === "dimensions" && c.dimensions && Math.abs(c.dimensions.height - (prev[c.id] ?? 0)) > 1 ? [[c.id, c.dimensions.height] as const] : [],
+      );
+      return grown.length > 0 ? { ...prev, ...Object.fromEntries(grown) } : prev;
+    });
     setNodes((prev) => {
       const next = applyNodeChanges(changes, prev);
       // Persist on any position change. We used to gate on
@@ -1197,7 +1210,7 @@ export function ProjectCanvas({
 
   const resetLayout = () => {
     clearStoredLayout(project);
-    setNodes(autoLayout(initialNodes, initialEdges));
+    setNodes(autoLayout(initialNodes, initialEdges, heights));
     userMovedRef.current = false;
     requestAnimationFrame(() => void rf.current?.fitView({ ...FIT_VIEW_OPTIONS, duration: reducedMotion() ? 0 : 200 }));
   };

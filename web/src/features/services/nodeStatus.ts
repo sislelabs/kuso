@@ -115,11 +115,12 @@ export interface ServiceStatusInput {
 //   3. the server's unified rollup (env.status.state), which already
 //      folds pod health in.
 //   4. client heuristics for older servers that don't send state.
-// Pods that are ready but don't answer the uptime check aren't "Live", and a
-// build in progress doesn't change what visitors get meanwhile.
+// Pods that are ready but don't answer the uptime check aren't "Live", and
+// neither a build, a rollout nor "1/2 ready" changes what visitors get
+// meanwhile. uptimeProblem leaves out the failures a rollout explains.
 export function deriveServiceStatus(input: ServiceStatusInput): NodeStatus {
   const status = deriveFromPods(input);
-  if (status.kind !== "live" && status.kind !== "building") return status;
+  if (status.kind !== "live" && status.kind !== "building" && status.kind !== "deploying" && status.kind !== "degraded") return status;
   const problem = uptimeProblem(input.uptime, input.env?.status?.rolloutCompletedAt);
   if (problem?.kind === "down") return S("not_responding", "Not responding", "error", problem.detail);
   if (!problem || status.kind !== "live") return status;
@@ -190,7 +191,7 @@ function deriveFromPods({ stopped, env, envUnread, latestBuild }: ServiceStatusI
   if (phase === "deploying") return S("deploying", "Deploying", "progress", detail);
   if (phase === "failed" || phase === "error") return S("crashing", "Failing", "error", detail);
   if (phase === "sleeping") return S("sleeping", "Sleeping", "muted", detail);
-  return S("unknown", "Unknown", "muted", detail);
+  return S("unknown", "Unknown", "muted", detail ?? "No status has been reported for it yet");
 }
 
 // failedBuildNote is the line next to a service whose newest build failed

@@ -294,6 +294,10 @@ describe("projectHealthLine", () => {
       "1 of 1 service checked · all up",
     );
   });
+  it("doesn't count a check that hasn't run lately", () => {
+    const services = [row("web", "live", "success"), row("api", "live", "success")];
+    expect(projectHealthLine(services, [{ service: "web", state: "up" }, { service: "api", state: "up", stale: true }]).text).toBe("1 of 2 services checked");
+  });
   it("names the noun when uptime is off", () => {
     const r = projectHealthLine([row("web", "rollout_failing", "warning"), row("api", "crashing", "error")], null);
     expect(r.text).toBe("1 service failing · 1 degraded");

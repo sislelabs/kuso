@@ -108,7 +108,7 @@ describe("buildAppRollup", () => {
     ];
     const r = buildAppRollup([], probes);
     expect(r.uptime).toMatchObject({ enabled: true, checks: 3, up: 1, paused: 1, unavailable: ["old"] });
-    expect(r.uptime.problems[0]).toMatchObject({ service: "api", detail: "HTTP 502", href: "/projects/shop?service=api&tab=logs" });
+    expect(r.uptime.problems[0]).toMatchObject({ service: "api", detail: "Its uptime check fails (HTTP 502)", href: "/projects/shop?service=api&tab=logs" });
     expect(r.errors).toMatchObject({ supported: true, occurrences: 52, groups: 3, unavailable: [] });
     expect(r.errors.hotspots.map((h) => h.service)).toEqual(["web", "api"]);
     expect(r.addons).toMatchObject({ total: 4, live: 1, external: 1 });
@@ -158,6 +158,19 @@ describe("verdict", () => {
     expect(verdict(r, { issues: 0, critical: 0 })).toEqual({ tone: "success", headline: "All 2 running services healthy" });
   });
 
+  it("counts degraded addons, and doesn't call stale or missing checks healthy", () => {
+    const items = [item("shop", [svc("shop", "api")], [env("shop", "api", "running")])];
+    const probe = (over: Partial<ProjectProbe>): ProjectProbe[] => [{ project: "shop", addons: [], uptime: { enabled: true, services: [] }, errors: null, ...over }];
+    const db = addon("shop", "db", deployed);
+    db.status = { ...db.status, state: "degraded" };
+    expect(verdict(buildAppRollup(items, probe({ addons: [db] })))).toEqual({ tone: "warning", headline: "1 addon degraded" });
+    const stale = { service: "api", env: "shop-api-production", state: "up" as const, url: "", stale: true };
+    expect(verdict(buildAppRollup(items, probe({ uptime: { enabled: true, services: [stale] } }))).tone).toBe("warning");
+    expect(verdict(buildAppRollup(items, probe({ uptime: { enabled: false, services: [] } }))).headline).toBe(
+      "No problems found in 1 running service, but uptime checks are off",
+    );
+  });
+
   it("lists every kind of problem and escalates to danger on hard failures", () => {
     const r = buildAppRollup(
       [item("shop", [svc("shop", "api")], [env("shop", "api", "degraded")])],
@@ -170,8 +183,9 @@ describe("verdict", () => {
         },
       ],
     );
+    expect(r.services.problems).toMatchObject([{ status: { label: "Not responding" }, cause: undefined, detail: "Its uptime check fails" }]);
     expect(verdict(r, { issues: 2, critical: 0 })).toEqual({
-      tone: "warning",
+      tone: "danger",
       headline: "1 service needs attention · 2 reconcile issues",
     });
     expect(verdict(buildAppRollup([], [{ project: "shop", addons: [], uptime: null, errors: null }]))).toEqual({

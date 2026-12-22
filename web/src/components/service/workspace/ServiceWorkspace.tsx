@@ -37,8 +37,6 @@ import { useCanOnProject, Perms } from "@/features/auth";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { Skeleton } from "@/components/ui/skeleton";
-import { LoadingState } from "@/components/ui/loading-state";
-import dynamic from "next/dynamic";
 import { RuntimeIcon } from "@/components/service/RuntimeIcon";
 
 import { FailureBanner } from "../overlay/FailureBanner";
@@ -61,7 +59,7 @@ import { toast } from "sonner";
 import { describeError, toastError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { escapeHandledAbove } from "@/lib/escape-layer";
-import { useUnsavedEdits } from "@/lib/unsaved-edits";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { firstRunState } from "../overlay/firstRun";
 import { FirstRunProvider } from "../overlay/firstRunContext";
 import { useLeaveGuard, dirtyPanelKeys, type DirtyPanel } from "../overlay/leaveGuard";
@@ -72,6 +70,7 @@ import { OverlayDirtyContext, type OverlayDirtyAPI } from "./dirtyContext";
 import { SaveBar } from "./SaveBar";
 import { stagePort } from "@/components/service/overlay/settings/stagePort";
 import { classifyError } from "@/lib/error-kind";
+import { lazyTab } from "@/components/shared/lazyTab";
 import { EmptyState } from "@/components/shared/EmptyState";
 import Link from "next/link";
 import { projectCanvasHref } from "./hrefs";
@@ -84,7 +83,6 @@ import { FieldError } from "@/components/ui/field-error";
 // Each tab loads with the tab, not with the page: together they are most of
 // a service page's JavaScript and only one is on screen. @xterm also touches
 // browser globals the static prerender lacks.
-const panelLoading = () => <LoadingState kind="card" className="m-5" />;
 const PANEL_IMPORTS = {
   deployments: () => import("../overlay/ServiceDeploymentsPanel"),
   variables: () => import("../overlay/ServiceVariablesPanel"),
@@ -99,17 +97,17 @@ const PANEL_IMPORTS = {
   settings: () => import("../overlay/ServiceSettingsPanel"),
 };
 const preloadTab = (tab: Tab) => void PANEL_IMPORTS[tab]().catch(() => {});
-const ServiceDeploymentsPanel = dynamic(() => PANEL_IMPORTS.deployments().then((m) => m.ServiceDeploymentsPanel), { ssr: false, loading: panelLoading });
-const ServiceVariablesPanel = dynamic(() => PANEL_IMPORTS.variables().then((m) => m.ServiceVariablesPanel), { ssr: false, loading: panelLoading });
-const ServiceMetricsPanel = dynamic(() => PANEL_IMPORTS.metrics().then((m) => m.ServiceMetricsPanel), { ssr: false, loading: panelLoading });
-const ServiceLogsPanel = dynamic(() => PANEL_IMPORTS.logs().then((m) => m.ServiceLogsPanel), { ssr: false, loading: panelLoading });
-const ServiceErrorsPanel = dynamic(() => PANEL_IMPORTS.errors().then((m) => m.ServiceErrorsPanel), { ssr: false, loading: panelLoading });
-const ServiceRequestsPanel = dynamic(() => PANEL_IMPORTS.requests().then((m) => m.ServiceRequestsPanel), { ssr: false, loading: panelLoading });
-const ServiceVulnerabilitiesPanel = dynamic(() => PANEL_IMPORTS.vulnerabilities().then((m) => m.ServiceVulnerabilitiesPanel), { ssr: false, loading: panelLoading });
-const ServiceTerminalPanel = dynamic(() => PANEL_IMPORTS.shell().then((m) => m.ServiceTerminalPanel), { ssr: false, loading: panelLoading });
-const ServiceCronsPanel = dynamic(() => PANEL_IMPORTS.crons().then((m) => m.ServiceCronsPanel), { ssr: false, loading: panelLoading });
-const ServiceRunsPanel = dynamic(() => PANEL_IMPORTS.runs().then((m) => m.ServiceRunsPanel), { ssr: false, loading: panelLoading });
-const ServiceSettingsPanel = dynamic(() => PANEL_IMPORTS.settings().then((m) => m.ServiceSettingsPanel), { ssr: false, loading: panelLoading });
+const ServiceDeploymentsPanel = lazyTab(() => PANEL_IMPORTS.deployments().then((m) => m.ServiceDeploymentsPanel));
+const ServiceVariablesPanel = lazyTab(() => PANEL_IMPORTS.variables().then((m) => m.ServiceVariablesPanel));
+const ServiceMetricsPanel = lazyTab(() => PANEL_IMPORTS.metrics().then((m) => m.ServiceMetricsPanel));
+const ServiceLogsPanel = lazyTab(() => PANEL_IMPORTS.logs().then((m) => m.ServiceLogsPanel));
+const ServiceErrorsPanel = lazyTab(() => PANEL_IMPORTS.errors().then((m) => m.ServiceErrorsPanel));
+const ServiceRequestsPanel = lazyTab(() => PANEL_IMPORTS.requests().then((m) => m.ServiceRequestsPanel));
+const ServiceVulnerabilitiesPanel = lazyTab(() => PANEL_IMPORTS.vulnerabilities().then((m) => m.ServiceVulnerabilitiesPanel));
+const ServiceTerminalPanel = lazyTab(() => PANEL_IMPORTS.shell().then((m) => m.ServiceTerminalPanel));
+const ServiceCronsPanel = lazyTab(() => PANEL_IMPORTS.crons().then((m) => m.ServiceCronsPanel));
+const ServiceRunsPanel = lazyTab(() => PANEL_IMPORTS.runs().then((m) => m.ServiceRunsPanel));
+const ServiceSettingsPanel = lazyTab(() => PANEL_IMPORTS.settings().then((m) => m.ServiceSettingsPanel));
 
 type Tab =
   | "deployments"
@@ -343,7 +341,6 @@ export function ServiceWorkspace({
 
   const [panels, setPanels] = useState<Record<string, DirtyPanel>>({});
   const anyDirty = dirtyPanelKeys(panels).length > 0;
-  useUnsavedEdits(page ? "service-page" : "service-overlay", anyDirty);
   const dirtyAPI = useMemo<OverlayDirtyAPI>(
     () => ({
       setPanel: (key, entry) => setPanels((prev) => ({ ...prev, [key]: entry })),
@@ -358,6 +355,7 @@ export function ServiceWorkspace({
   );
   const clearPanels = useCallback(() => setPanels({}), []);
   const leave = useLeaveGuard(panels, clearPanels);
+  useUnsavedGuard(page ? "service-page" : "service-overlay", anyDirty, { label: "Service settings", onDiscard: leave.discardAll });
 
   // Resource switch (⌘K to another service, the page rail, Back/Forward)
   // arrives as a new prop. While a form is dirty the workspace keeps
@@ -667,7 +665,9 @@ export function ServiceWorkspace({
   const stopped = !!svc.data?.spec?.stopped;
   // A state the problem table doesn't name yet (a newer server rollup)
   // still gets the banner when the selector calls it unhealthy.
+  const silent = derived.kind === "not_responding";
   const problem =
+    (silent ? "runtime" : null) ??
     healthProblem(env?.status?.state, status === "failing" ? "failed" : status) ??
     // A check that only just failed is being repeated; the strip says so.
     (isProblemStatus(derived) && !(derived.kind === "degraded" && env?.status?.state === "running") ? "runtime" : null);
@@ -825,9 +825,9 @@ export function ServiceWorkspace({
         project={project}
         service={service}
         problem={problem}
-        serverState={env?.status?.state}
+        serverState={silent ? undefined : env?.status?.state}
         label={statusMeta.label}
-        detail={derived.kind === "not_responding" ? statusDetail : (stateDetail ?? statusDetail)}
+        detail={silent ? statusDetail : (stateDetail ?? statusDetail)}
         env={env}
         envGroup={envGroup}
         otherEnvGroups={serviceEnvGroups.filter((g) => g !== envGroup)}
@@ -1245,13 +1245,13 @@ function HealthBanner({
       />
       <span className="text-xs font-medium text-[var(--text-primary)]">{label}</span>
       {shown ? (
-        <span className="line-clamp-2 min-w-0 flex-1 text-xs text-[var(--text-secondary)] sm:line-clamp-1" title={shown}>
+        <span className="order-last min-w-0 basis-full text-xs text-[var(--text-secondary)] sm:order-none sm:line-clamp-1 sm:flex-1 sm:basis-0" title={shown}>
           {shown}
         </span>
       ) : (
         <span className="flex-1" />
       )}
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {runtime ? (
           <>
             <BannerButton onClick={() => onNavigate("logs")} icon={ScrollText}>

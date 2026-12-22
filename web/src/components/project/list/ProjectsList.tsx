@@ -21,7 +21,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { CanvasContextMenu, type ContextMenuEntry } from "@/components/canvas/CanvasContextMenu";
 import { cn } from "@/lib/utils";
 import type { KusoProject } from "@/types/projects";
-import { attentionItems, fleetChecks, lastDeployedProject, projectErrorTotal, unreadNote, wallTitle } from "./fleetModel";
+import { attentionItems, fleetChecks, hasRunning, lastDeployedProject, projectErrorTotal, unprovenHealth, unreadNote, wallTitle } from "./fleetModel";
 import { ProjectTile } from "./ProjectTile";
 import { FleetStrip, ProblemList, type FleetStripCapacity } from "./WallSummary";
 import { summarizeFleetUptime, useFleetBackups, useFleetVulns, usePanelPrefs } from "./fleetPanels";
@@ -161,7 +161,8 @@ export function ProjectsList({
       top,
       live: models.filter((m) => m.status === "live").length,
       rest: collapsedSummary(models.filter((m) => m.status !== "live")),
-      running: models.filter((m) => m.status !== "stopped" && m.status !== "empty").length,
+      running: models.filter(hasRunning).length,
+      elsewhere: models.some((m) => m.runsOutsideProduction),
       addonsUnknown: models.some((m) => m.addonsUnknown),
       memBytes: models.reduce((n, m) => n + (m.metrics?.memBytes ?? 0), 0),
       cpuMillicores: models.reduce((n, m) => n + (m.metrics?.cpuMillicores ?? 0), 0),
@@ -175,8 +176,9 @@ export function ProjectsList({
     () => ({ data: uptimeQuery.data ? summarizeFleetUptime(uptimeQuery.data, summaryQuery.data) : undefined, failed: uptimeQuery.isError }),
     [uptimeQuery.data, uptimeQuery.isError, summaryQuery.data],
   );
-  const checks = fleetChecks(uptimeQuery, fleet.addonsUnknown);
-  const backups = useFleetBackups(canManage && panels.includes("backups"));
+  const unproven = useMemo(() => unprovenHealth(entries.map((e) => e.model), uptimeQuery.data), [entries, uptimeQuery.data]);
+  const checks = fleetChecks(uptimeQuery, fleet.addonsUnknown, unproven);
+  const backups = useFleetBackups(canManage && panels.includes("backups")).data;
   const pulse = useProjectsPulse();
   // Node usage is admin-only; it shares ServersPopover's query so the
   // top bar and the strip make one request between them.
@@ -313,11 +315,12 @@ export function ProjectsList({
             ? wallTitle({
                 attention: fleet.attention,
                 running: fleet.running,
+                elsewhere: fleet.elsewhere,
                 checks,
               })
             : "Projects"}
         </span>,
-        summaryQuery.data ? unreadNote(uptimeQuery, fleet.addonsUnknown) : null,
+        summaryQuery.data ? [unreadNote(uptimeQuery, fleet.addonsUnknown), ...unproven].filter(Boolean).join(" ") || null : null,
       )}
       {summaryQuery.data && (
         <FleetStrip
