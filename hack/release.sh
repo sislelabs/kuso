@@ -486,6 +486,29 @@ else
   log "clone image pinned: ${CLONE_IMAGE_PINNED}"
 fi
 
+# ---- 2a+. pin the node-update and Renovate images by digest --------
+#
+# The first runs privileged in the host's PID namespace, the second holds a
+# GitHub App token. Same scheme as the clone image.
+for pin in "server-go/internal/pkgupdates/apply.go applyImage" "server-go/internal/deps/job.go RenovateImage"; do
+  pin_go="${pin% *}"
+  pin_const="${pin#* }"
+  pin_tag="$(sed -nE 's|^const '"$pin_const"' = "([^"@]+)(@sha256:[0-9a-f]{64})?"$|\1|p' "$pin_go")"
+  [[ -n "$pin_tag" ]] || fail "could not read ${pin_const} from ${pin_go}"
+  if [[ "$DRY_RUN" == "1" ]]; then
+    dry "pin ${pin_tag} to its registry digest in ${pin_go}"
+    continue
+  fi
+  pin_digest="$(docker buildx imagetools inspect "$pin_tag" --format '{{json .Manifest}}' 2>/dev/null \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])' 2>/dev/null || true)"
+  [[ "$pin_digest" =~ ^sha256:[0-9a-f]{64}$ ]] \
+    || fail "could not resolve the registry digest of ${pin_tag} (got '${pin_digest}')"
+  sed -i.bak -E "s|^(const ${pin_const} = )\"[^\"]+\"|\\1\"${pin_tag}@${pin_digest}\"|" "$pin_go"
+  rm "${pin_go}.bak"
+  grep -q "^const ${pin_const} = \"${pin_tag}@${pin_digest}\"" "$pin_go" || fail "${pin_const} pin did not land in ${pin_go}"
+  log "pinned: ${pin_tag}@${pin_digest}"
+done
+
 # ---- 2a'. pin the incident-agent image by digest -------------------
 #
 # The incident agent runs with the operator's Claude credentials and
@@ -1881,6 +1904,9 @@ if [[ "${KUSO_RELEASE_COMMIT:-0}" == "1" ]]; then
     skills/kuso/SKILL.md
     # The clone-image digest pin from step 2a.
     server-go/internal/buildcontroller/buildcontroller.go
+    # The node-update and Renovate digest pins from step 2a+.
+    server-go/internal/pkgupdates/apply.go
+    server-go/internal/deps/job.go
     # The incident-agent digest pin from step 2a'.
     server-go/internal/incidents/jobs.go
     deploy/incident-agent-refresher.yaml
