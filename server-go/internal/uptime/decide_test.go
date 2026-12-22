@@ -212,6 +212,10 @@ func TestHoldReasons(t *testing.T) {
 	if s.Hold != HoldConfirming {
 		t.Fatalf("hold = %q, want confirming", s.Hold)
 	}
+	s, _ = run(t, State{}, []step{{o: OutcomeFail, rolling: true}})
+	if s.Hold != HoldRollingOut {
+		t.Fatalf("hold on the first failed check of a rollout = %q, want rolling-out", s.Hold)
+	}
 	s, _ = run(t, State{}, []step{{o: OutcomeFail, podsBad: true}, {o: OutcomeFail, podsBad: true}, {o: OutcomeFail, podsBad: true}})
 	if s.Hold != HoldCrashLoop {
 		t.Fatalf("hold = %q, want crash-looping", s.Hold)
