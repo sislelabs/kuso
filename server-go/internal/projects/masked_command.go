@@ -8,7 +8,7 @@ import (
 	"kuso/server/internal/redact"
 )
 
-// Start and release commands can hold inline credentials, so callers without
+// Start, release and static build commands can hold inline credentials, so callers without
 // secrets:read get them redacted. One sent back as it was read keeps the
 // stored command.
 
@@ -19,6 +19,16 @@ func RedactRelease(r *kube.KusoReleaseSpec) *kube.KusoReleaseSpec {
 	}
 	out := *r
 	out.Command = redact.Argv(r.Command)
+	return &out
+}
+
+// RedactStatic returns a copy of s with its build command redacted.
+func RedactStatic(s *kube.KusoStaticSpec) *kube.KusoStaticSpec {
+	if s == nil {
+		return nil
+	}
+	out := *s
+	out.BuildCmd = redact.Command(s.BuildCmd)
 	return &out
 }
 
@@ -38,6 +48,17 @@ func (req PatchServiceRequest) WithKeptCommands(cur *kube.KusoServiceSpec) (Patc
 			return req, err
 		}
 		req.Release = &rel
+	}
+	if req.Static != nil {
+		st, stored := *req.Static, ""
+		if cur.Static != nil {
+			stored = cur.Static.BuildCmd
+		}
+		var err error
+		if st.BuildCmd, err = redact.KeepCommand(st.BuildCmd, stored); err != nil {
+			return req, fmt.Errorf("%w: static.buildCmd %v", ErrInvalid, err)
+		}
+		req.Static = &st
 	}
 	return req, nil
 }
@@ -67,6 +88,11 @@ func (req PatchServiceRequest) redactedCommands() PatchServiceRequest {
 		rel := *req.Release
 		rel.Command = redact.Argv(rel.Command)
 		req.Release = &rel
+	}
+	if req.Static != nil {
+		st := *req.Static
+		st.BuildCmd = redact.Command(st.BuildCmd)
+		req.Static = &st
 	}
 	return req
 }

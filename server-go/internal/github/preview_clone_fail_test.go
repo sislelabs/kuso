@@ -104,6 +104,9 @@ func TestDispatch_PROpened_CloneFailureFailsClosed(t *testing.T) {
 	if len(rec.events) != 1 {
 		t.Fatalf("want one failure event, got %d: %+v", len(rec.events), rec.events)
 	}
+	if got := rec.events[0].Env; got != "preview-pr-42" {
+		t.Errorf("event env = %q: without it, no deploy of the preview closes the failure", got)
+	}
 	ev := rec.events[0]
 	if ev.Severity != "error" || ev.Project != "alpha" || ev.Service != "web" || !strings.Contains(ev.Body, "admission webhook timeout") {
 		t.Errorf("failure event lacks project/service/cause: %+v", ev)

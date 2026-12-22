@@ -60,6 +60,17 @@ func KeepArgv(in, stored []string) ([]string, error) {
 	return nil, ErrMasked
 }
 
+// KeepCommand is KeepArgv for a command stored as one string.
+func KeepCommand(in, stored string) (string, error) {
+	switch {
+	case !masked(in) || in == stored:
+		return in, nil
+	case strings.TrimSpace(in) == strings.TrimSpace(Command(stored)):
+		return stored, nil
+	}
+	return "", ErrMasked
+}
+
 // Keeps reports whether an update sending in, nil to leave the command
 // alone, keeps credentials of stored that a redacted read hides.
 func Keeps(in, stored []string) bool {

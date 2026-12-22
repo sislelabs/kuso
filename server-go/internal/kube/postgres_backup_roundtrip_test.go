@@ -63,6 +63,8 @@ CREATE ROLE reporters NOLOGIN; CREATE ROLE "rep'orting" LOGIN PASSWORD 'rep-pw' 
 GRANT USAGE ON SCHEMA shop TO reporters; GRANT SELECT ON shop.orders TO reporters; GRANT SELECT ON shop.orders TO "rep'orting";
 ALTER ROLE "rep'orting" SET statement_timeout = '5s'; ALTER ROLE "rep'orting" IN DATABASE app SET work_mem = '8MB';
 GRANT CREATE ON DATABASE app TO "rep'orting"; CREATE FUNCTION f() RETURNS int LANGUAGE sql AS 'SELECT 1'`)
+	// The SQL browser's roles, which "new" does not have.
+	sql("old", "app", `CREATE ROLE kuso_reader LOGIN; GRANT SELECT ON shop.orders TO kuso_reader; ALTER DEFAULT PRIVILEGES GRANT SELECT ON TABLES TO kuso_reader`)
 	sql("old", "app", `SELECT lo_from_bytea(4242, 'blob')`)
 	sql("old", "app", `ALTER DATABASE app SET search_path TO shop, public; `)
 	sql("old", "app", `ALTER DATABASE app SET app.tenant TO 'it''s 100%'`)

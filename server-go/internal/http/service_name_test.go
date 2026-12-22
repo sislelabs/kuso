@@ -40,6 +40,8 @@ func TestShortServicePath(t *testing.T) {
 		"/api/projects/shop/addons/shop-db":               "/api/projects/shop/addons/shop-db",
 		"/api/projects/shop/services":                     "/api/projects/shop/services",
 		"/api/projects/shop-x/services/shop-web":          "/api/projects/shop-x/services/shop-web",
+		// Its short form is the CR name of the service "web".
+		"/api/projects/shop/services/shop-shop-web/env-vars/X": "",
 	} {
 		if got, _ := shortServicePath(in); got != want {
 			t.Errorf("%s → %s, want %s", in, got, want)

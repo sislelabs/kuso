@@ -175,7 +175,7 @@ pg_target_ready() {
   if [ -n "${RESTORE_DSN}" ]; then pg_isready -d "${RESTORE_DSN}" -q
   else pg_isready -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -q; fi
 }
-` + StripPreambleGUCsShell + pgOwnershipFilterShell + pgReplaceShell + stripExtsShell + `
+` + StripPreambleGUCsShell + pgOwnershipFilterShell + stripRoleGrantsShell + pgReplaceShell + stripExtsShell + `
 pg_apply() {
   if [ -n "${RESTORE_DSN}" ]; then psql -v ON_ERROR_STOP=1 --single-transaction "${RESTORE_DSN}"
   else PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 --single-transaction -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${POSTGRES_DB}"; fi
@@ -203,6 +203,9 @@ pg_query() {
 }
 EXTS=" $(pg_query ` + shellQuote(keptExtsSQL) + ` | tr '\n' ' ')"
 if [ "${EXTS}" != " " ]; then echo "==> keeping the extensions this database already has:${EXTS}"; fi
+# kuso's own login roles are made on first use, so a rebuilt server may lack
+# them; making one also grants it what the dump would have.
+NO_ROLES=$(pg_query ` + shellQuote(missingKusoRolesSQL) + `)
 # lock_timeout is stripped too: the dump resets it to 0, which would undo
 # the PGOPTIONS lock_timeout the restore handler sets so a restore queued
 # behind an app's lock fails and rolls back instead of waiting for hours.
@@ -213,7 +216,7 @@ if ! { echo 'SET LOCAL search_path = pg_catalog;'
   echo 'SET LOCAL search_path TO DEFAULT;'
   gunzip -c /tmp/dump.sql.gz \
     | strip_preamble_gucs \
-    | pg_ownership_filter | strip_exts; } \
+    | pg_ownership_filter | strip_role_grants | strip_exts; } \
   | pg_apply 2>/tmp/psql.err; then
   cat /tmp/psql.err >&2
   if grep -qE "other objects depend on it|already exists" /tmp/psql.err; then
@@ -279,6 +282,21 @@ pg_ownership_filter() {
     /^-- (Data for )?Name: .*; Type: / { t = $0; sub(/.*; Type: /, "", t); sub(/;.*/, "", t); print; next }
     /^ALTER [A-Z ]+ .* OWNER TO [^ ]+;$/ { next }
     (t == "ACL" || t == "DEFAULT ACL") && /^(GRANT|REVOKE|ALTER DEFAULT PRIVILEGES) / { next }
+    { print }'
+}
+`
+
+const missingKusoRolesSQL = `SELECT string_agg(r, '|') FROM unnest(ARRAY['kuso_browser', 'kuso_reader', 'kuso_pitr']) AS r WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = r)`
+
+// stripRoleGrantsShell defines strip_role_grants, which drops a dump's
+// grants to the roles in NO_ROLES ("a|b"): one GRANT to a role the server
+// lacks fails the whole restore.
+const stripRoleGrantsShell = `
+strip_role_grants() {
+  if [ -z "${NO_ROLES}" ]; then cat; return; fi
+  awk -v grantee=" (TO|FROM) (${NO_ROLES})( WITH GRANT OPTION)?;$" '` + pgCopyAwk + `
+    /^-- (Data for )?Name: .*; Type: / { acl = /; Type: (DEFAULT )?ACL;/ }
+    acl && /^(GRANT|REVOKE|ALTER DEFAULT PRIVILEGES) / && $0 ~ grantee { next }
     { print }'
 }
 `

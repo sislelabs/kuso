@@ -107,8 +107,8 @@ func TestReconcile_ReleaseOutcome(t *testing.T) {
 				Namespace: "kuso",
 				Logger:    slog.Default(),
 				Release:   fakeRunner{outcome: tc.outcome},
-				Notify: func(project, service, msg string) {
-					notified = append(notified, project+"/"+service+": "+msg)
+				Notify: func(e *kube.KusoEnvironment, msg string) {
+					notified = append(notified, e.Spec.Project+"/"+e.Spec.Service+": "+msg)
 				},
 			}
 

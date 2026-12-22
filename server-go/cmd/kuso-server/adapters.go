@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,7 +25,7 @@ func closeReleaseFailure(ctx context.Context, d *notify.Dispatcher, env *kube.Ku
 	project, short, group := env.Spec.Project, strings.TrimPrefix(env.Spec.Service, env.Spec.Project+"-"), env.Labels[kube.LabelEnv]
 	msg := "The release hook succeeded and the new image is deployed."
 	err := d.EmitIfOpen(ctx, notify.EventBuildFailed, func(o db.NotificationEvent) bool {
-		return o.Project == project && o.Service == short && (o.Extra["env"] == "" || o.Extra["env"] == group)
+		return o.Project == project && o.Service == short && slices.Contains(o.FailedEnvs(), group)
 	}, notify.Event{
 		Type: notify.EventBuildSucceeded, Severity: "info", Project: project, Service: short, Env: group,
 		Title: "✓ Deployed · " + notify.Scope(project, short, group), Description: msg, Body: msg,

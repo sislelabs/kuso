@@ -268,7 +268,9 @@ spec:
               command: ["sh", "-c"]
               args:
                 - |
-                  echo "==> probe $PROBE_URL"
+                  # Log readers may not see the credentials a URL carries.
+                  hide() { sed -E -e 's|://[^/?#]*@|://***@|g' -e 's/([?&])([^=&#]*=)?[^&#]+/\1\2***/g'; }
+                  echo "==> probe $PROBE_URL" | hide
                   tries=0
                   while :; do
                     rc=0
@@ -278,7 +280,7 @@ spec:
                     echo "==> not reachable yet (curl exit $rc), retrying $tries/30"
                     sleep 1
                   done
-                  [ -n "$out" ] && echo "$out"
+                  [ -n "$out" ] && echo "$out" | hide
                   [ "$rc" = 0 ] && echo "==> ok"
                   exit "$rc"
               {{- else }}

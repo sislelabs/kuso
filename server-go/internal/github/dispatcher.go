@@ -1835,6 +1835,7 @@ func (d *Dispatcher) notifyPreviewRefused(project, service string, t previewTarg
 		Body:     fmt.Sprintf("The preview was not started (it never falls back to production's data): %v", cause),
 		Project:  project,
 		Service:  service,
+		Env:      t.scope(),
 		Severity: "error",
 	})
 }
@@ -1864,6 +1865,7 @@ func (d *Dispatcher) notifyPreviewWithheld(project, service string, t previewTar
 		Body:     strings.Join(parts, " ") + " The preview may fail where it needs them.",
 		Project:  project,
 		Service:  service,
+		Env:      t.scope(),
 		Severity: "warn",
 	})
 }

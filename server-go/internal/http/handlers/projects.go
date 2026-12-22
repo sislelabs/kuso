@@ -437,6 +437,7 @@ func maskServiceSpec(s *kube.KusoServiceSpec) {
 	projects.MaskBuildArgs(s.BuildArgs)
 	s.Command = redact.Argv(s.Command)
 	s.Release = projects.RedactRelease(s.Release)
+	s.Static = projects.RedactStatic(s.Static)
 }
 
 func maskEnvSpec(s *kube.KusoEnvironmentSpec) {
@@ -1769,6 +1770,9 @@ func (h *ProjectsHandler) Spec(w http.ResponseWriter, r *http.Request) {
 			f.Services[si].Command = redact.Argv(f.Services[si].Command)
 			if rel := f.Services[si].Release; rel != nil {
 				rel.Command = redact.Argv(rel.Command)
+			}
+			if st := f.Services[si].Static; st != nil {
+				st.BuildCmd = redact.Command(st.BuildCmd)
 			}
 			if list := f.Services[si].Crons; list != nil {
 				for i := range *list {

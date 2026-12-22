@@ -3321,6 +3321,7 @@ func (p *Poller) markFailedClassified(ctx context.Context, ns string, b *kube.Ku
 			Env:            singleTargetEnv(targets),
 			URL:            withEnvParam(deepLink, targets),
 			Severity:       buildSeverity(targets),
+			Extra:          failedExtra(targets),
 			DurationMs:     buildDurationMs(b),
 			Fields:         fields,
 			Links:          buildCardLinks(b.Spec.Project, short, "failed", targets, &classification),

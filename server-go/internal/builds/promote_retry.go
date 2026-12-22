@@ -115,6 +115,7 @@ func (p *Poller) stampPromoteAbandoned(ctx context.Context, ns string, b *kube.K
 			Env:         singleTargetEnv(targets),
 			URL:         buildEventURL(b.Spec.Project, short),
 			Severity:    "error",
+			Extra:       failedExtra(targets),
 			Fields:      fields,
 			Links:       buildCardLinks(b.Spec.Project, short, "failed", targets, nil),
 		})

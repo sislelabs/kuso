@@ -22,20 +22,7 @@ func TestKusoCronChart_HTTPProbeRetriesUntilConnected(t *testing.T) {
 	if err != nil {
 		t.Skip("bash not found")
 	}
-	out := helmTemplateCron(t, "kind=http", "url=http://alpha-web-production/cron/x")
-	var cj batchv1.CronJob
-	for _, doc := range strings.Split(out, "\n---") {
-		if strings.Contains(doc, "kind: CronJob") {
-			if err := yaml.Unmarshal([]byte(doc), &cj); err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	cs := cj.Spec.JobTemplate.Spec.Template.Spec.Containers
-	if len(cs) != 1 || len(cs[0].Args) != 1 {
-		t.Fatalf("no probe script rendered:\n%s", out)
-	}
-	script := cs[0].Args[0]
+	script := httpProbeScript(t)
 
 	for _, c := range []struct {
 		name  string
@@ -85,5 +72,48 @@ exit "$code"
 				}
 			}
 		})
+	}
+}
+
+func httpProbeScript(t *testing.T) string {
+	t.Helper()
+	out := helmTemplateCron(t, "kind=http", "url=http://alpha-web-production/cron/x")
+	var cj batchv1.CronJob
+	for _, doc := range strings.Split(out, "\n---") {
+		if strings.Contains(doc, "kind: CronJob") {
+			if err := yaml.Unmarshal([]byte(doc), &cj); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	cs := cj.Spec.JobTemplate.Spec.Template.Spec.Containers
+	if len(cs) != 1 || len(cs[0].Args) != 1 {
+		t.Fatalf("no probe script rendered:\n%s", out)
+	}
+	return cs[0].Args[0]
+}
+
+// The probe URL may hold a password or a token, and the pod's log is open to
+// people who can't read secrets. curl repeats the URL when it can't parse it.
+func TestKusoCronChart_HTTPProbeHidesCredentials(t *testing.T) {
+	script := httpProbeScript(t)
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "curl"), []byte("#!/bin/sh\nfor u; do :; done\necho \"curl: (3) bad range in URL position 9:\" >&2\necho \"$u\" >&2\nexit 3\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, sh := range []string{"sh", "bash", "dash"} {
+		if _, err := exec.LookPath(sh); err != nil {
+			continue
+		}
+		cmd := exec.Command(sh, "-c", script)
+		cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "PROBE_URL=https://bob:CANARY1@x.example/cron/@a?key=CANARY2&CANARY3&n=CANARY4"}
+		outb, _ := cmd.CombinedOutput()
+		out := string(outb)
+		if strings.Contains(out, "CANARY") || strings.Count(out, "https://***@x.example/cron/@a?key=***&***&n=***") != 2 {
+			t.Errorf("%s: want the URL twice without its credentials, got:\n%s", sh, out)
+		}
+		if cmd.ProcessState.ExitCode() != 3 {
+			t.Errorf("%s: exit %d, want curl's 3", sh, cmd.ProcessState.ExitCode())
+		}
 	}
 }

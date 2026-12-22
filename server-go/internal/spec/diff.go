@@ -328,20 +328,25 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 		add("volumes", from, to, destructive)
 	}
 
+	if kept, err := req.WithKeptCommands(&ls); err == nil {
+		req = kept
+	}
+
 	// Static / Buildpacks: preserve the CR-only image fields; nil and an
 	// all-empty block compare equal.
 	if ls.Static != nil {
 		req.Static.BuilderImage = ls.Static.BuilderImage
 		req.Static.RuntimeImage = ls.Static.RuntimeImage
 	}
-	from, to = renderJSON(normStatic(ls.Static)), renderJSON(normStatic(&kube.KusoStaticSpec{
+	static := &kube.KusoStaticSpec{
 		BuilderImage: req.Static.BuilderImage, RuntimeImage: req.Static.RuntimeImage,
 		BuildCmd: req.Static.BuildCmd, OutputDir: req.Static.OutputDir,
-	}))
-	if from == to {
+	}
+	if renderJSON(normStatic(ls.Static)) == renderJSON(normStatic(static)) {
 		req.Static = nil
 	} else {
-		add("static", from, to, false)
+		from, to = renderJSON(normStatic(projects.RedactStatic(ls.Static))), renderJSON(normStatic(projects.RedactStatic(static)))
+		add("static", from, newValue(from, to), false)
 	}
 	if ls.Buildpacks != nil {
 		req.Buildpacks.LifecycleImage = ls.Buildpacks.LifecycleImage
@@ -380,9 +385,6 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 		add("image", from, to, false)
 	}
 
-	if kept, err := req.WithKeptCommands(&ls); err == nil {
-		req = kept
-	}
 	if renderList(ls.Command) == renderList(*req.Command) {
 		req.Command = nil
 	} else {
