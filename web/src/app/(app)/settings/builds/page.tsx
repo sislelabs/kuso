@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { SettingsPage, SettingsPageLoading } from "@/components/settings/SettingsPage";
 import { SettingsField, SettingsNotice, SettingsSection } from "@/components/settings/SettingsSection";
 import { toast } from "sonner";
+import { changedFields, takeStashedDraft, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
 import { buildSettingsPayload, type BuildSettingsResponse } from "./payload";
 
@@ -123,7 +124,10 @@ export default function BuildSettingsPage() {
   useEffect(() => {
     api<BuildSettingsResponse>("/api/admin/settings/build")
       .then((d) => {
-        setS(d);
+        const stashed = takeStashedDraft<{ s: Partial<BuildSettingsResponse>; capEdited: boolean }>("build-settings");
+        if (stashed) toast("Your unsaved edits are back. Save them to keep them.");
+        setS({ ...d, ...stashed?.s });
+        setCapEdited(stashed?.capEdited ?? false);
         setBaseline(d);
         setLoaded(true);
       })
@@ -136,6 +140,11 @@ export default function BuildSettingsPage() {
 
   // Pinning the auto-sized cap at its current value is a change too.
   const dirty = JSON.stringify(s) !== JSON.stringify(baseline) || (capEdited && s.maxConcurrentSet === false && !savedCap);
+
+  useUnsavedGuard("build-settings", dirty && baseline !== null, {
+    label: "Builds",
+    draft: () => (baseline ? { s: changedFields(s, baseline), capEdited } : undefined),
+  });
 
   const save = async () => {
     setSaving(true);

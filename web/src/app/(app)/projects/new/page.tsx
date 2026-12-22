@@ -101,6 +101,21 @@ export default function NewProjectPage() {
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
 
+  // The project once it exists. A service that then fails keeps the form as
+  // it was, and the next submit only makes the service.
+  const [created, setCreated] = useState<{ name: string; repoURL: string; branch: string } | null>(null);
+  const [serviceError, setServiceError] = useState<string | null>(null);
+  const createProject = async (body: Parameters<typeof create.mutateAsync>[0], repo: { repoURL: string; branch: string }) => {
+    if (created) return created;
+    const made = { name: body.name, ...repo };
+    await create.mutateAsync(body);
+    setProjectName(made.name);
+    setProjectNameTouched(true);
+    setCreated(made);
+    return made;
+  };
+  const leftover = created && serviceError && <ServiceFailed project={created.name} error={serviceError} />;
+
   // The primary card builds from a repo or runs a pre-built image.
   const [primary, setPrimary] = useState<"repo" | "image">("repo");
 
@@ -147,7 +162,7 @@ export default function NewProjectPage() {
 
   const onPick = (p: PickedRepo) => {
     setPicked(p);
-    setProjectNameTouched(false);
+    if (!created) setProjectNameTouched(false);
     setServiceNameTouched(false);
     setImportErrors({});
     setFormError(null);
@@ -162,7 +177,7 @@ export default function NewProjectPage() {
   };
 
   const projectNameProblem = (n: string): string | null =>
-    projectNameError(n) ?? (taken.has(n) ? `A project named "${n}" already exists.` : null);
+    created?.name === n ? null : projectNameError(n) ?? (taken.has(n) ? `A project named "${n}" already exists.` : null);
   const serviceSlug = slugifyServiceName(serviceName);
   const serviceProblem = (): string | null => {
     const n = serviceName.trim();
@@ -214,10 +229,12 @@ export default function NewProjectPage() {
       return;
     }
     setFormError(null);
+    setServiceError(null);
     setFrozen(taken);
     setSubmitting(true);
+    let project: { name: string; repoURL: string; branch: string };
     try {
-      await create.mutateAsync(pBody);
+      project = await createProject(pBody, { repoURL, branch });
     } catch (err) {
       toast.error(friendlyApiError(err, "Failed to create project"));
       setFrozen(null);
@@ -228,25 +245,18 @@ export default function NewProjectPage() {
       source: "repo",
       name: serviceName,
       repo: { url: repoURL, branch, path, token: picked.byUrl?.token, installationId },
-      projectRepo: { url: repoURL, defaultBranch: branch },
+      projectRepo: { url: project.repoURL, defaultBranch: project.branch },
       kind: "web",
       runtime: runtime || "nixpacks",
       port,
     });
-    const projectHref = `/projects/${encodeURIComponent(pName)}`;
     try {
       const out = await createServiceWithEnv(pName, sBody, { envVars: env.vars, deploy });
       await qc.invalidateQueries({ queryKey: projectQueryKey(pName) });
       reportCreateOutcome(out, `${pName}/${sBody.name}`, branch);
       router.replace(servicePageHref(pName, sBody.name, { tab: "deployments" }));
     } catch (err) {
-      // The project exists; send the user to finish the service there
-      // rather than leaving them on a form that would now 409.
-      toast.error(
-        `Project ${pName} was created, but its service wasn't: ${friendlyApiError(err, "unknown error")}. Add the service again below.`,
-        { duration: Infinity, closeButton: true },
-      );
-      router.replace(`${projectHref}/services/new`);
+      setServiceError(friendlyApiError(err, "Couldn't create the service"));
     } finally {
       setSubmitting(false);
     }
@@ -271,17 +281,17 @@ export default function NewProjectPage() {
       return;
     }
     setFormError(null);
+    setServiceError(null);
     setFrozen(taken);
     setSubmitting(true);
     try {
-      await create.mutateAsync(pBody);
+      await createProject(pBody, { repoURL: "", branch: "" });
     } catch (err) {
       toast.error(friendlyApiError(err, "Failed to create project"));
       setFrozen(null);
       setSubmitting(false);
       return;
     }
-    const projectHref = `/projects/${encodeURIComponent(pName)}`;
     // A private image's login goes on the project before the service
     // exists, so the first pull already has it.
     let pullSecret = "";
@@ -294,11 +304,7 @@ export default function NewProjectPage() {
         });
         pullSecret = cred.secretName;
       } catch (err) {
-        toast.error(
-          `Project ${pName} was created, but the registry login wasn't saved: ${friendlyApiError(err, "unknown error")}. Add the service below and log in there.`,
-          { duration: Infinity, closeButton: true },
-        );
-        router.replace(`${projectHref}/services/new`);
+        setServiceError(friendlyApiError(err, "Couldn't save the registry login"));
         setSubmitting(false);
         return;
       }
@@ -317,11 +323,7 @@ export default function NewProjectPage() {
       reportCreateOutcome(out, `${pName}/${sBody.name}`);
       router.replace(servicePageHref(pName, sBody.name, { tab: "deployments" }));
     } catch (err) {
-      toast.error(
-        `Project ${pName} was created, but its service wasn't: ${friendlyApiError(err, "unknown error")}. Add the service again below.`,
-        { duration: Infinity, closeButton: true },
-      );
-      router.replace(`${projectHref}/services/new`);
+      setServiceError(friendlyApiError(err, "Couldn't create the service"));
     } finally {
       setSubmitting(false);
     }
@@ -478,9 +480,13 @@ export default function NewProjectPage() {
               instanceDomain={serverDomain || undefined}
               baseDomain={baseDomain}
               formError={formError}
+              createdProject={created?.name}
+              failure={leftover}
               submitting={submitting}
               onSubmit={(input) => void onDeployImage(input)}
-              advanced={(pName) => <AdvancedFields {...advancedProps} projectName={pName} serviceName={pName || "web"} />}
+              advanced={(pName) =>
+                !created && <AdvancedFields {...advancedProps} projectName={pName} serviceName={pName || "web"} />
+              }
             />
           ) : !picked ? (
             <RepoPicker onPick={onPick} listClassName="max-h-64" />
@@ -542,6 +548,7 @@ export default function NewProjectPage() {
                   id="import-project-name"
                   ref={importNameRef}
                   value={projectName}
+                  disabled={!!created}
                   onChange={(e) => {
                     setProjectName(e.target.value);
                     setProjectNameTouched(true);
@@ -662,8 +669,9 @@ export default function NewProjectPage() {
                 />
               </Disclosure>
 
-              <AdvancedFields {...advancedProps} />
+              {!created && <AdvancedFields {...advancedProps} />}
 
+              {leftover}
               {formError && (
                 <p role="alert" className="text-xs text-[var(--error)]">
                   {formError}
@@ -672,7 +680,7 @@ export default function NewProjectPage() {
               <div className="flex flex-col gap-3 border-t border-[var(--border-subtle)] pt-4 sm:flex-row sm:items-center sm:justify-between">
                 <div className="min-w-0 space-y-1 text-xs text-[var(--text-secondary)]">
                   <p>
-                    Creates the project and its first service, then starts a build from{" "}
+                    Creates {created ? "the" : "the project and its first"} service, then starts a build from{" "}
                     <span className="font-mono">{picked.repo.defaultBranch}</span>.
                   </p>
                   <p className="break-all">
@@ -690,7 +698,7 @@ export default function NewProjectPage() {
                     onClick={() => void onImport(false)}
                     disabled={submitting || detection.state === "detecting"}
                     disabledReason={!submitting && detection.state === "detecting" ? "Still reading the repository to detect how to build it" : undefined}
-                    title="Create the project and service without building. Add variables first, then deploy from the Deployments tab."
+                    title={`Create the ${created ? "" : "project and "}service without building. Add variables first, then deploy from the Deployments tab.`}
                     className="h-9 px-4"
                   >
                     Create without deploying
@@ -704,7 +712,7 @@ export default function NewProjectPage() {
                     className="h-9 px-4"
                   >
                     <Rocket className="h-4 w-4" />
-                    {submitting ? "Creating…" : "Create & deploy"}
+                    {submitting ? "Creating…" : created ? "Try the service again" : "Create & deploy"}
                   </Button>
                 </div>
               </div>
@@ -825,6 +833,22 @@ export default function NewProjectPage() {
           </form>
         )}
       </div>
+    </div>
+  );
+}
+
+function ServiceFailed({ project, error }: { project: string; error: string }) {
+  return (
+    <div role="alert" className="rounded-md border border-[var(--error)]/40 bg-[var(--error-subtle)] px-3 py-2 text-xs text-[var(--text-primary)]">
+      <p className="font-medium">Project {project} was created, but its service wasn&apos;t.</p>
+      <p className="mt-1 break-words">{error}</p>
+      <p className="mt-1 text-[var(--text-secondary)]">
+        Everything you entered is still here. Change what you need and try again, or{" "}
+        <Link href={`/projects/${encodeURIComponent(project)}`} className="underline hover:text-[var(--text-primary)]">
+          open the project
+        </Link>{" "}
+        without it.
+      </p>
     </div>
   );
 }

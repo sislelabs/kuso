@@ -2,8 +2,10 @@ package projects
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -65,11 +67,47 @@ type ServiceChangesRequest struct {
 	EnvSet   []ServiceChangeEnvSet `json:"envSet,omitempty"`
 	EnvUnset []string              `json:"envUnset,omitempty"`
 	Patch    *PatchServiceRequest  `json:"patch,omitempty"`
+	// EnvSeen is what the caller saw of the variables it changes: each as
+	// GET .../env returned it, null for one that wasn't there. A variable
+	// that has changed since refuses the whole request, so a review can't
+	// overwrite a value nobody looked at. Names left out aren't checked.
+	EnvSeen map[string]*EnvVar `json:"envSeen,omitempty"`
 	// Force sets values that replace a shared secret the service subscribes
 	// to (see apiv1.SetEnvVarRequest.Force).
 	Force bool `json:"force,omitempty"`
 	// Message is the user's note for the audit log; not stored on the CR.
 	Message string `json:"message,omitempty"`
+}
+
+// EnvChangedSince names the variables of req.EnvSeen that vars, the same
+// caller's read of them now, shows differently.
+func (req ServiceChangesRequest) EnvChangedSince(vars []EnvVar) []string {
+	now := make(map[string]*EnvVar, len(vars))
+	for i := range vars {
+		now[vars[i].Name] = &vars[i]
+	}
+	var changed []string
+	for name, seen := range req.EnvSeen {
+		if !sameEnvVar(seen, now[name]) {
+			changed = append(changed, name)
+		}
+	}
+	slices.Sort(changed)
+	return changed
+}
+
+func sameEnvVar(a, b *EnvVar) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	from := func(v *EnvVar) string {
+		if len(v.ValueFrom) == 0 {
+			return ""
+		}
+		out, _ := json.Marshal(v.ValueFrom)
+		return string(out)
+	}
+	return a.Value == b.Value && a.Source == b.Source && a.Addon == b.Addon && from(a) == from(b)
 }
 
 // ServiceChangeResult reports one item. Kind is "env-set", "env-unset" or

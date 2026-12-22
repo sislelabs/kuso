@@ -151,7 +151,8 @@ export function buildPaletteIndex(items: ProjectSummaryItem[], uptime?: FleetUpt
 export type RecentItem =
   | { kind: "project"; project: string }
   | { kind: "service"; project: string; name: string; group: string }
-  | { kind: "addon"; project: string; name: string };
+  // Entries stored by older versions carry no group.
+  | { kind: "addon"; project: string; name: string; group?: string };
 
 export const RECENTS_KEY = "kuso.palette.recents";
 export const RECENTS_MAX = 8;

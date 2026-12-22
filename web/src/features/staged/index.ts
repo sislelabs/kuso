@@ -23,4 +23,4 @@ export {
 } from "./store";
 export { fingerprint } from "./fingerprint";
 export { useStagedSync, type RemoteStagedChange } from "./sync";
-export { applyServiceChanges, type ServiceChangesBody, type ServiceChangeResult, type ServiceChangesResult } from "./api";
+export { applyServiceChanges, type SeenVar, type ServiceChangesBody, type ServiceChangeResult, type ServiceChangesResult } from "./api";

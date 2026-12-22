@@ -108,3 +108,24 @@ func TestScaleMinAboveStoredMaxIsRefused(t *testing.T) {
 		t.Errorf("create with min 8, max 2: err=%v, want invalid", err)
 	}
 }
+
+func TestService_RejectsPortOutOfRange(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := fakeService(t,
+		seedProject("alpha", kube.KusoProjectSpec{BaseDomain: "alpha.example.com", DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/x/y", DefaultBranch: "main"}}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 3000}),
+	)
+	for _, port := range []int32{-1, 65536} {
+		if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Port: &port}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("patch port %d: err=%v, want invalid", port, err)
+		}
+		if _, err := s.AddService(ctx, "alpha", CreateServiceRequest{Name: "bad", Runtime: "dockerfile", Port: port}); !errors.Is(err, ErrInvalid) {
+			t.Errorf("create with port %d: err=%v, want invalid", port, err)
+		}
+	}
+	top := int32(65535)
+	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Port: &top}); err != nil {
+		t.Errorf("patch port 65535: %v", err)
+	}
+}

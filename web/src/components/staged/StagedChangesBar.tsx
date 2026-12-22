@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState, useSyncExternalStore } from "react";
+import dynamic from "next/dynamic";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useCanOnProject, Perms, useProductionGate } from "@/features/auth";
@@ -18,11 +19,16 @@ import {
 } from "@/features/staged";
 import { getService } from "@/features/services/api";
 import { serviceQueryKey } from "@/features/services/hooks";
+import { preloadOnIdle } from "@/lib/preload";
 import { reviewItemCount } from "./plan";
 import { cn } from "@/lib/utils";
-import { StagedReviewDialog } from "./StagedReviewDialog";
 import { useAnnounceChange } from "@/components/shared/LiveAnnouncer";
 import { resourceGroup } from "@/lib/env-group";
+
+// The review brings the settings and variables code with it, so it loads
+// once something is staged.
+const importReview = () => import("./StagedReviewDialog");
+const StagedReviewDialog = dynamic(() => importReview().then((m) => m.StagedReviewDialog), { ssr: false });
 
 // Page shells mount a fixed bar; the settings and variables panels mount
 // a sticky one at the end of their content. The sticky one wins while
@@ -91,6 +97,9 @@ export function StagedChangesBar({
 }) {
   const staged = useStagedProject(project);
   const [reviewOpen, setReviewOpen] = useState(false);
+  // Stays mounted after the first open, so closing animates and keeps the note.
+  const [reviewed, setReviewed] = useState(false);
+  if (reviewOpen && !reviewed) setReviewed(true);
   const panelHasBar = useStickyBarMounted();
   const hidden = placement === "fixed" && panelHasBar;
   const teammates = useStagedSync(project).filter((c) => countServiceChanges(c.data) > 0);
@@ -121,6 +130,8 @@ export function StagedChangesBar({
   const changes = counts.reduce((n, c) => n + c, 0);
   const changedServices = services.filter((_, i) => (counts[i] ?? 0) > 0);
   useWarnOnUnload(project);
+  const anyStaged = services.length > 0;
+  useEffect(() => (anyStaged ? preloadOnIdle([importReview]) : undefined), [anyStaged]);
   const lost = services.reduce((n, s) => n + lostNames(staged?.[s]).length, 0);
   const failed = services.some((s) => Object.keys(staged?.[s]?.errors ?? {}).length > 0);
 
@@ -211,7 +222,7 @@ export function StagedChangesBar({
           </div>
         </div>
       )}
-      <StagedReviewDialog project={project} open={reviewOpen} onOpenChange={setReviewOpen} />
+      {reviewed && <StagedReviewDialog project={project} open={reviewOpen} onOpenChange={setReviewOpen} />}
       <ConfirmDialog
         open={confirmDiscard}
         title="Discard all staged changes?"

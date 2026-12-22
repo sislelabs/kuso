@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { KusoAddon, KusoEnvironment, KusoService } from "@/types/projects";
-import { addonPageHref, resourceFromPath, servicePageHref } from "./hrefs";
+import { addonPageEnv, addonPageHref, resourceFromPath, servicePageHref } from "./hrefs";
 import { railResources } from "./railResources";
 
 const svc = (name: string, env?: string) =>
@@ -13,6 +13,14 @@ describe("full-page hrefs", () => {
     expect(servicePageHref("shop", "web")).toBe("/projects/shop/services/web");
     expect(servicePageHref("shop", "web", { env: "staging", tab: "logs" })).toBe("/projects/shop/services/web?env=staging&tab=logs");
     expect(addonPageHref("shop", "shop-db", { tab: "sql" })).toBe("/projects/shop/addons/db?tab=sql");
+  });
+
+  it("takes an addon page's environment from its label when the URL has none", () => {
+    const addons = [addon("shop-db"), addon("shop-db-staging", "staging")];
+    expect(addonPageEnv("shop", "db-staging", addons)).toBe("staging");
+    expect(addonPageEnv("shop", "shop-db-staging", addons)).toBe("staging");
+    expect(addonPageEnv("shop", "db", addons)).toBe("production");
+    expect(addonPageEnv("shop", "db", undefined)).toBe("production");
   });
 
   it("reads resources positionally, so names like settings survive", () => {

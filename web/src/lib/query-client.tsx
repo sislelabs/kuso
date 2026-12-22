@@ -11,6 +11,7 @@ import { useEffect, useState } from "react";
 import { clearJwt, onApiWarning } from "./api-client";
 import { kt } from "./toast";
 import { toastError } from "./errors";
+import { stashDrafts } from "./unsaved-guard";
 import { resetStaged } from "@/features/staged/store";
 
 // onAuthError centralises the "session expired" handling. Triggered
@@ -73,6 +74,7 @@ function onAuthError(err: unknown) {
   // matching name/id; consumers don't have to opt in unless they want
   // the better UX.
   snapshotFormDrafts();
+  stashDrafts();
   // Whoever signs in next may not be this user: staged edits go too.
   resetStaged();
   // Clear the bad token and bounce to login. The AuthGate would
