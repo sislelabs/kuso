@@ -52,6 +52,37 @@ func openTestDB(t *testing.T) *DB {
 	return d
 }
 
+func TestOpen_TurnsJITOffUnlessTheRoleSetsIt(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	jit := func(d *DB) (v string) {
+		t.Helper()
+		if err := d.QueryRowContext(ctx, `SHOW jit`).Scan(&v); err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if got := jit(d); got != "off" {
+		t.Errorf("jit = %s, want off", got)
+	}
+	set := func(v string) {
+		t.Helper()
+		if _, err := d.ExecContext(ctx, `DO $$ BEGIN EXECUTE format('ALTER ROLE CURRENT_USER IN DATABASE %I SET jit = `+v+`', current_database()); END $$`); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set("on")
+	t.Cleanup(func() { set("off") })
+	d2, err := Open(os.Getenv("KUSO_TEST_PG_DSN"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer d2.Close()
+	if got := jit(d2); got != "on" {
+		t.Errorf("the role's own jit = on became %s", got)
+	}
+}
+
 func TestOpen_AppliesSchemaIdempotently(t *testing.T) {
 	d := openTestDB(t)
 
