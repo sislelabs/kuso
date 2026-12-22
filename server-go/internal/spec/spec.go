@@ -1024,6 +1024,9 @@ type Plan struct {
 	addonPatch map[string]addons.UpdateAddonRequest
 	// addonTCP is the public port change of each addon that has one.
 	addonTCP map[string]AddonPublicTCPSpec
+	// liveAddons are the project's own addons (no environment's copies), by
+	// short name.
+	liveAddons []string
 	// project is the project settings to change; nil in a plan that never
 	// looked at the project.
 	project []projectSetting
@@ -1187,7 +1190,9 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 	}
 	for i := range liveAddons {
 		if liveAddons[i].Spec.Project == f.Project && !envScoped(liveAddons[i].Labels) {
-			knownAddons[shortName(f.Project, liveAddons[i].Name)] = true
+			short := shortName(f.Project, liveAddons[i].Name)
+			knownAddons[short] = true
+			plan.liveAddons = append(plan.liveAddons, short)
 		}
 	}
 	for _, s := range f.Services {

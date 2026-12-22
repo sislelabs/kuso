@@ -20,7 +20,9 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 
 - **Repos must already be bound.** A service's `repo` has to be the project's default repo, a repo one of its services already builds from, or the pushed repo. Otherwise the whole file is refused and builds still run. Add the repo from the dashboard or with `kuso apply` first.
 - **A push changes only the services its repo builds.** When the project has services built from another repo (or from an image), the whole file is refused if it changes any of them, takes a host or a path of a host that one of them serves, changes an addon one of them uses, changes a project setting, creates an environment, or adds or changes a project cron. A project admin makes those changes with `kuso apply`.
-- **A push gives no service new shared secrets.** `sharedEnvKeys` may drop keys, or name ones the service already gets. Adding a key, or listing any on a new service, refuses the whole file; use `kuso apply`.
+- **A push gives no service new shared secrets.** `sharedEnvKeys` may drop keys, or name ones the service already gets. Adding a key, or listing any on a new service, refuses the whole file; use `kuso apply`. A new service that leaves `sharedEnvKeys` out gets none.
+- **A push gives no service an addon that was already there.** Naming one under `addons` or in a `${{ }}` reference, on a service that doesn't use it yet, refuses the whole file. A new service that leaves `addons` out mounts only the addons created by the same push. Its lists are then set, so later pushes add nothing to them. The audit entry and the server log name what the service was not given. Grant it with `kuso env share` and `kuso project addon subscribe`, or list it in the file and run `kuso apply`.
+- **An environment created by a push gets none of production's secrets.** Shared keys are not inherited and copied secrets are left empty. Set them with `kuso secret set --env`. An addon marked `shared` is still shared.
 - **`prune` is ignored** unless a project admin sets `{"configAsCode":{"allowPrune":true}}`. The rest of the file still applies.
 - **Addon changes that lose something are ignored** under the same setting: stopping backups, shortening their retention, turning a pooler off, closing a public port. So is a different `baseDomain`: apply used to ignore that field, and an old file must not move every generated host.
 - **A push can't do what needs an instance admin.** Changing `quota` or an addon's `publicTCP` refuses the whole file.
@@ -62,14 +64,14 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `privateEgress` | bool | Allow egress to private ranges. |
 | `files` | list | [Files](#files) mounted into the containers. `[]` mounts none. Left out = keep. |
 | `fromService` | string | `runtime: worker` only, and required there: the service whose image it runs. Set at creation; it can't change on an existing service. |
-| `addons` | list of strings | The addons the service mounts. `[]` mounts none. Left out = keep (a new service mounts every addon that brings variables it has nowhere else). |
+| `addons` | list of strings | The addons the service mounts. `[]` mounts none. Left out = keep (a new service mounts every addon that brings variables it has nowhere else; on a push, see [above](#applying-on-push)). |
 | `healthcheck` | object | `{path, port, initialDelaySeconds, periodSeconds, timeoutSeconds, failureThreshold}`, written whole. `path: ""` goes back to the TCP check. Left out = keep. |
 | `snapshotBeforeDeploy` | bool | Back up the service's Postgres addons before its release hook runs. Left out = keep. |
 | `displayName` | string | The label the UI shows. Left out = keep. |
 | `dockerfile` | string | Dockerfile to build, relative to `path`. Left out = keep (`Dockerfile` for a new service). |
 | `resources` | `{requests, limits}` | CPU and memory of each pod, e.g. `{requests: {cpu: 100m}, limits: {memory: 512Mi}}`. Written whole; `{}` goes back to the chart default. Left out = keep. |
 | `strictBuildSecrets` | bool | Fail a build that would bake a secret into the image. Left out = keep. |
-| `sharedEnvKeys` | list of strings | Names of the project's shared secrets the service gets (`kuso env share`). `[]` gets none. Left out = keep. |
+| `sharedEnvKeys` | list of strings | Names of the project's shared secrets the service gets (`kuso env share`). `[]` gets none. Left out = keep (a new service gets every one there is; none on a push). |
 | `crons` | list | [Service crons](#service-crons). Left out = keep. |
 | `previews` | `{disabled, seed}` | `disabled: true` keeps the service out of pull request previews. `seed` is a shell command run once in each new preview; setting it needs the project admin role. Written whole. Left out = keep. |
 | `dependencyUpdates` | `{enabled, automerge}` | Overrides the project's, one key at a time. Written whole; `{}` inherits both. Left out = keep. |

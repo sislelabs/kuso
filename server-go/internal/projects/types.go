@@ -118,6 +118,9 @@ type CreateServiceRequest struct {
 	EnvValues []EnvValue `json:"envValues,omitempty"`
 	// SubscribedAddons seeds spec.subscribedAddons. nil = mount every addon.
 	SubscribedAddons *[]string `json:"subscribedAddons,omitempty"`
+	// SharedEnvKeys seeds spec.sharedEnvKeys. nil = every shared key there is
+	// now. Set by a kuso.yml applied from a push.
+	SharedEnvKeys *[]string `json:"-"`
 	// Files are mounted into the service's containers from the first start.
 	Files []kube.KusoFile `json:"files,omitempty"`
 	// Healthcheck sets the HTTP health check at creation.
