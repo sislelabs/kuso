@@ -92,7 +92,10 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 
 | Tool                | What it does |
 | ------------------- | ------------ |
-| `health`            | smoke test: server reachability + read-only flag |
+| `health`            | configured server URL and read-only flag; makes no call to the kuso server |
+| `needs`             | what needs attention across projects, most urgent first, with the fix for each (read-only) |
+| `fix`               | run a one-click fix `needs` named (mutating; without `confirm: true` it is a dry run) |
+| `cost`              | monthly cost estimate from reserved CPU, memory and disk (read-only) |
 | `list_projects`     | all projects |
 | `describe_project`  | project + services + envs + addons in one call |
 | `status`            | a project's environments and addons: state, reason, replicas, URL |
@@ -107,6 +110,7 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `set_env`           | upsert / remove individual env vars, same storage rules as `kuso env set`; unnamed keys are untouched; `env` scopes the write to one environment's overrides (mutating; `confirm: true`) |
 | `set_secret`        | set secret-backed vars; `generate` has the server make a random value that never comes back (mutating; `confirm: true`) |
 | `build`             | trigger a build, optionally for one `env` (mutating; `confirm: true`) |
+| `deploy_image`      | deploy an image tag, or promote the image another environment runs (mutating; `confirm: true`) |
 | `build_status`      | build state for a service, incl. promotion hold / not-promoted reason |
 | `run`               | one-shot command in an `environment` of a service, production when empty (mutating; `confirm: true`) |
 | `run_status`        | a run's phase and failure reason, to follow a `run` to completion (read-only) |
@@ -117,6 +121,7 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `wait`              | block until a change serves, or a build, run or backup job ends; FAILED carries the reason (read-only) |
 | `undo`              | put back what the newest settings or variable change replaced (mutating; `confirm: true`; without it, names the change) |
 | `requests`          | the ingress request log (read-only) |
+| `manage_file`       | mount or remove one read-only config file in a service's containers (mutating; `confirm: true`) |
 | `manage_volume`     | add, grow or remove a service's disk (mutating; `confirm: true`; remove also needs `confirmName`) |
 | `rehearse_release`  | run a new image's release hook on a throwaway copy of the env's Postgres (mutating; `confirm: true`) |
 | `list_rehearsals`   | rehearsals of a service; with `id`, duration, exit code, locks and hook output (read-only) |
@@ -133,6 +138,10 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `list_backups`      | stored backups, recent backup/restore jobs, point-in-time recovery windows (read-only) |
 | `manage_backup`     | run or restore a backup; turn point-in-time recovery on or off and restore to a time (mutating; `confirm: true`; restore also needs `confirmName`) |
 | `manage_service`    | restart, stop, start, wake or scale (mutating; `confirm: true`) |
+| `sandbox`           | disposable pod in one environment: create, list, exec, cp, extend, delete (mutating; delete needs `confirm: true`) |
+| `change_requests`   | propose, list, show, approve or reject production changes that need a project admin (approve and reject need `confirm: true`) |
+| `trash`             | list, restore or purge what is in the recycle bin (restore and purge need `confirm: true`; purge also needs `confirmName`) |
+| `call_api`          | any operation in `/api/openapi.json` that no other tool covers (anything but GET needs `confirm: true`) |
 
 `--read-only` leaves every mutating tool out of the list and refuses it when called.
 

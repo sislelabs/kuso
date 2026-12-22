@@ -59,7 +59,7 @@ enable it:
 kuso project addon public-tcp enable <project> <addon>   # note the port it prints
 kuso get addons <project> -o json                        # → spec.publicTCP.{enabled,port}
 # ... do the external work ...
-kuso project addon public-tcp disable <project> <addon> --yes  # ALWAYS close it after
+kuso project addon public-tcp disable <project> <addon> --yes  # when the work is done
 ```
 
 Treat it like a firewall hole: open it deliberately, say why, close it when

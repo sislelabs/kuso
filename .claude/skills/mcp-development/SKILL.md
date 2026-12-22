@@ -23,11 +23,10 @@ mcp/
 │   ├── kusoclient/          # HTTP wrapper for kuso server REST API
 │   │   └── client.go
 │   ├── types/               # shared request/response types
-│   └── tools/               # one file per verb group: tools.go, projects.go,
-│       └── ...              #   build.go, env.go, observe.go, run.go, exec.go, apply.go,
-│                            #   plan.go, health.go, rollback.go, db.go, vulns.go,
-│                            #   diagnose.go, crons.go, manage.go; common.go has
-│                            #   addTool, the annotations and the byte budgets
+│   └── tools/               # one file per verb group (projects.go, env.go, ...);
+│                            #   tools.go registers them and holds the server
+│                            #   Instructions; common.go has addTool, the
+│                            #   annotations and the byte budgets
 └── README.md
 ```
 
@@ -35,7 +34,7 @@ The SDK is [`github.com/modelcontextprotocol/go-sdk`](https://github.com/modelco
 
 ## Tool design rules
 
-These come from the original PRD (Workstream B, no longer in the repo) and Anthropic's MCP guidance. Don't ship a tool that violates them.
+Every tool follows these. `surface_test.go` checks what it can: annotations, read-only refusal, result size.
 
 1. **Intent-grouped, not REST-mirrored.** Wrong: `get_project`, `get_project_services`, `get_project_envs`. Right: `describe_project` returns all of that in one call. Wrong: `delete_addon`, `add_addon`, `update_addon`. Right: `manage_addon(project, action, …)` with one entrypoint per resource.
 
@@ -45,11 +44,11 @@ These come from the original PRD (Workstream B, no longer in the repo) and Anthr
 
    **Annotate.** `effect` is `reads`, `adds` or `overwrite`; a test checks that it matches what the tool sends and that `confirm` exists exactly on the writers. Put reads and writes of one resource in separate tools (`list_crons` / `manage_cron`), so a client can allow the read.
 
-4. **Destructive operations require an explicit `confirm: true` arg.** This is enforced in the tool itself, not the SDK. Examples: `run`, `apply`, `manage_addon(action="delete")`.
+4. **Destructive operations require an explicit `confirm: true` arg.** This is enforced in the tool itself, not the SDK. Examples: `run`, `manage_addon(action="delete")`, and `apply` when the YAML prunes or the plan has a destructive change.
 
-5. **Honor `--read-only`.** Mutating tools should check `client.ReadOnly()` and return an error if set. Read tools can ignore the flag.
+5. **Honor `--read-only`.** Mutating tools start with `refuseMutation`, which checks the flag and `confirm`. Read tools can ignore it.
 
-6. **Tool descriptions explicitly tell the agent which composite to prefer.** Example: `logs`' description should point one-shot debugging at `status` (which bundles state + recent builds) rather than raw log streaming.
+6. **A description says when another tool fits better.** Example: `logs` sends "why is it failing" to `diagnose`. State what the tool does, its limits and what it leaves out, in plain sentences. No worked examples or capitalised urgency: current models follow a description literally, and every client pays for its bytes.
 
 ## Adding a new tool
 
@@ -72,7 +71,7 @@ addTool(server, toolOpts{title: "Domain DNS and TLS", effect: reads}, &mcp.Tool{
 })
 ```
 
-`surface_test.go` runs every tool: annotations, read-only refusal, result size and fence, and the total size of the definitions (under 45 KB). Update the tool count in `mcp/README.md`; a test compares it.
+`surface_test.go` runs every tool: annotations, read-only refusal, result size and fence, and the total size of the definitions (under 54.5 KB; past it, fold tools together instead of raising the limit). Update the tool count in `mcp/README.md`; a test compares it.
 
 ## Local testing
 

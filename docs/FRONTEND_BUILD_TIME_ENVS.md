@@ -2,7 +2,7 @@
 
 > **Scope: this doc is about NON-SECRET, public values** (`NEXT_PUBLIC_*`,
 > `VITE_*`, …) that a framework inlines into the browser bundle. **Secrets are a
-> different rule entirely** — as of v0.23.0 kuso withholds `secretKeyRef`-sourced
+> different rule entirely**: kuso withholds `secretKeyRef`-sourced
 > env vars from the build so they can't be baked into image layers, so a build
 > step that reads a secret gets an empty value. If you need a secret at build
 > time see [Build-time secrets](#build-time-secrets) below. If you need a
