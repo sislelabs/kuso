@@ -3,7 +3,7 @@
 // per-project probes (addons, uptime, errors summary).
 
 import type { ProjectSummaryItem } from "@/features/projects";
-import type { ProjectUptime } from "@/features/uptime";
+import { uptimeCheckOf, uptimeProblem, type ProjectUptime } from "@/features/uptime/api";
 import type { ProjectErrorSummary } from "@/features/services/api";
 import { serviceShortName } from "@/components/project/list/projectCardModel";
 import { envGroupName } from "@/lib/env-group";
@@ -14,14 +14,14 @@ import {
   tallyServices,
   type StatusMeta,
 } from "@/lib/status";
-import type { KusoAddon, KusoEnvironmentSummary } from "@/types/projects";
+import type { KusoAddonSummary, KusoEnvironmentSummary } from "@/types/projects";
 import { deriveServiceStatus, NODE_TONE_TO_STATUS, serviceBucketOf } from "@/features/services/nodeStatus";
 
 // One project's probe results. null = that probe failed; "unsupported" =
 // the server predates the endpoint (404).
 export interface ProjectProbe {
   project: string;
-  addons: KusoAddon[] | null;
+  addons: KusoAddonSummary[] | null;
   uptime: ProjectUptime | null;
   errors: ProjectErrorSummary | "unsupported" | null;
 }
@@ -78,6 +78,8 @@ export interface AppRollup {
     stopped: number;
     inFlight: number;
     notDeployed: number;
+    // Not known: its last uptime check failed and nothing has asked since.
+    unknown: number;
     // Production services failing, stuck or degraded.
     attention: number;
     // Every non-preview env needing attention (production first); the
@@ -136,7 +138,7 @@ function isPreviewGroup(group: string): boolean {
   return group.startsWith("preview");
 }
 
-function rollupServices(items: ProjectSummaryItem[]): AppRollup["services"] {
+function rollupServices(items: ProjectSummaryItem[], uptimeOf: ReadonlyMap<string, ProjectUptime | null>): AppRollup["services"] {
   const out: AppRollup["services"] = {
     total: 0,
     running: 0,
@@ -145,12 +147,14 @@ function rollupServices(items: ProjectSummaryItem[]): AppRollup["services"] {
     stopped: 0,
     inFlight: 0,
     notDeployed: 0,
+    unknown: 0,
     attention: 0,
     problems: [],
   };
   for (const item of items) {
     const project = item.project.metadata.name;
-    const t = tallyServices(item.services, item.environments ?? []);
+    const uptime = uptimeOf.get(project);
+    const t = tallyServices(item.services, item.environments ?? [], uptime);
     out.total += t.total;
     out.running += t.running;
     out.sleeping += t.sleeping;
@@ -158,6 +162,7 @@ function rollupServices(items: ProjectSummaryItem[]): AppRollup["services"] {
     out.stopped += t.stopped;
     out.inFlight += t.in_flight;
     out.notDeployed += t.not_deployed;
+    out.unknown += t.unknown;
     out.attention += t.attention;
 
     const byName = new Map(item.services.map((s) => [s.metadata.name, s]));
@@ -169,15 +174,15 @@ function rollupServices(items: ProjectSummaryItem[]): AppRollup["services"] {
       const service = svc ? serviceShortName(svc) : stripPrefix(env.spec.service, project);
       const state = stateOf(env);
       // Same derivation as the canvas card, header pill and project cards.
-      const derived = deriveServiceStatus({ stopped: svc?.spec.stopped, env });
+      const derived = deriveServiceStatus({ stopped: svc?.spec.stopped, env, uptime: uptimeCheckOf(uptime, service, env) });
       if (serviceBucketOf(derived) !== "attention") continue;
-      const detail = env.status?.stateDetail;
+      const detail = state === "running" ? derived.detail : env.status?.stateDetail;
       out.problems.push({
         project,
         service,
         group,
         status: { label: derived.label, tone: NODE_TONE_TO_STATUS[derived.tone] },
-        cause: serverStateCause(state) ?? (derived.kind === "degraded" ? "Not all replicas ready" : undefined),
+        cause: serverStateCause(state) ?? (derived.kind === "degraded" && state === "degraded" ? "Not all replicas ready" : undefined),
         detail: typeof detail === "string" && detail ? detail : undefined,
         href: projectHref(project, {
           env: group === "production" ? undefined : group,
@@ -211,8 +216,10 @@ function rank(s: StatusMeta): number {
 
 const UPTIME_DOWN: StatusMeta = { label: "Down", tone: "danger" };
 const UPTIME_FAILING: StatusMeta = { label: "Failing", tone: "warning" };
+const UPTIME_UNKNOWN: StatusMeta = { label: "Unknown", tone: "neutral" };
 
-function rollupUptime(probes: ProjectProbe[]): AppRollup["uptime"] {
+function rollupUptime(probes: ProjectProbe[], items: ProjectSummaryItem[]): AppRollup["uptime"] {
+  const rolledOut = new Map(items.flatMap((i) => (i.environments ?? []).map((e) => [e.metadata.name, e.status?.rolloutCompletedAt] as const)));
   const out: AppRollup["uptime"] = {
     enabled: null,
     checks: 0,
@@ -237,13 +244,14 @@ function rollupUptime(probes: ProjectProbe[]): AppRollup["uptime"] {
       if (s.state === "up") out.up++;
       else if (s.state === "paused" || s.state === "disabled") out.paused++;
       else if (s.state === "pending") out.pending++;
-      if (s.state !== "down" && s.state !== "failing") continue;
+      const problem = uptimeProblem(s, rolledOut.get(s.env));
+      if (!problem) continue;
       const detail =
         s.reason || s.error || (s.statusCode ? `HTTP ${s.statusCode}` : undefined);
       out.problems.push({
         project: p.project,
         service: s.service,
-        status: s.state === "down" ? UPTIME_DOWN : UPTIME_FAILING,
+        status: problem.kind === "unknown" ? UPTIME_UNKNOWN : s.state === "down" ? UPTIME_DOWN : UPTIME_FAILING,
         detail,
         since: s.since,
         stale: s.stale === true,
@@ -289,14 +297,18 @@ function rollupErrors(probes: ProjectProbe[], items: ProjectSummaryItem[]): AppR
 // Same reading as the canvas addon node (addonStatusFromServer): the
 // server's state with pod readiness folded in, helm conditions on older
 // servers.
-function rollupAddons(probes: ProjectProbe[]): AppRollup["addons"] {
+function rollupAddons(probes: ProjectProbe[], items: ProjectSummaryItem[]): AppRollup["addons"] {
+  const summary = new Map(items.map((i) => [i.project.metadata.name, i.addons]));
   const out: AppRollup["addons"] = { total: 0, live: 0, external: 0, problems: [], unavailable: [] };
   for (const p of probes) {
-    if (!p.addons) {
+    // The summary carries them; servers that don't send them are probed.
+    const fromSummary = summary.get(p.project);
+    const addons = fromSummary === undefined ? p.addons : fromSummary;
+    if (!addons) {
       out.unavailable.push(p.project);
       continue;
     }
-    for (const a of p.addons) {
+    for (const a of addons) {
       out.total++;
       const { status, detail } = addonStatusFromServer(a);
       if (status === "external") {
@@ -322,10 +334,10 @@ function rollupAddons(probes: ProjectProbe[]): AppRollup["addons"] {
 
 export function buildAppRollup(items: ProjectSummaryItem[], probes: ProjectProbe[]): AppRollup {
   return {
-    services: rollupServices(items),
-    uptime: rollupUptime(probes),
+    services: rollupServices(items, new Map(probes.map((p) => [p.project, p.uptime]))),
+    uptime: rollupUptime(probes, items),
     errors: rollupErrors(probes, items),
-    addons: rollupAddons(probes),
+    addons: rollupAddons(probes, items),
   };
 }
 
@@ -352,13 +364,19 @@ export function verdict(r: AppRollup, reconcile: ReconcileCounts = { issues: 0, 
   if (svc > 0) parts.push(`${plural(svc, "service")} ${svc === 1 ? "needs" : "need"} attention`);
   const elsewhere = r.services.problems.filter((p) => p.group !== "production").length;
   if (elsewhere > 0) parts.push(`${elsewhere} in other environments`);
-  const up = r.uptime.problems.length;
+  // A service that is down is already counted above.
+  const named = new Set(r.services.problems.filter((p) => p.group === "production").map((p) => `${p.project}/${p.service}`));
+  const uptimeOnly = r.uptime.problems.filter((p) => p.status.tone !== "neutral" && !named.has(`${p.project}/${p.service}`));
+  const up = uptimeOnly.length;
   if (up > 0) parts.push(`${plural(up, "uptime check")} failing`);
   const addonsFailing = r.addons.problems.filter((a) => a.status.tone === "danger").length;
   if (addonsFailing > 0) parts.push(`${plural(addonsFailing, "addon")} failing`);
   if (reconcileIssues > 0) parts.push(plural(reconcileIssues, "reconcile issue"));
 
   if (parts.length === 0) {
+    if (r.services.unknown > 0 || r.uptime.unavailable.length > 0 || r.addons.unavailable.length > 0) {
+      return { tone: "warning", headline: "No problems found, but not everything could be checked" };
+    }
     const n = r.services.running;
     return {
       tone: "success",
@@ -367,7 +385,7 @@ export function verdict(r: AppRollup, reconcile: ReconcileCounts = { issues: 0, 
   }
   const danger =
     r.services.problems.some((p) => p.status.tone === "danger") ||
-    r.uptime.problems.some((p) => p.status.tone === "danger") ||
+    uptimeOnly.some((p) => p.status.tone === "danger") ||
     addonsFailing > 0 ||
     reconcile.critical > 0;
   return { tone: danger ? "danger" : "warning", headline: parts.join(" · ") };

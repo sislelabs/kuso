@@ -10,7 +10,8 @@ import { buildAppRollup, type AppRollup, type ProjectProbe } from "./appRollup";
 // Projects probed at once.
 const PROBE_CONCURRENCY = 4;
 
-export async function probeAll(projects: string[], concurrency = PROBE_CONCURRENCY): Promise<ProjectProbe[]> {
+// listed: the projects whose addons the summary didn't carry (older servers).
+export async function probeAll(projects: string[], listed: ReadonlySet<string>, concurrency = PROBE_CONCURRENCY): Promise<ProjectProbe[]> {
   const [uptime, errors] = await Promise.all([
     getFleetUptime().catch(() => null),
     getFleetErrorSummary("24h").catch((e: unknown) => (e instanceof ApiError && e.status === 404 ? ("unsupported" as const) : null)),
@@ -25,7 +26,7 @@ export async function probeAll(projects: string[], concurrency = PROBE_CONCURREN
       const services = errors === "unsupported" ? undefined : errors?.projects[project];
       out[i] = {
         project,
-        addons: await listAddons(project).catch(() => null),
+        addons: listed.has(project) ? await listAddons(project).catch(() => null) : null,
         uptime: uptime && checks ? { enabled: uptime.enabled, services: checks } : null,
         errors: errors === "unsupported" ? errors : errors && services ? { since: errors.since, services } : null,
       };
@@ -45,15 +46,15 @@ export interface AppRollupState {
 }
 
 // useAppRollup composes the app-level rollup client-side: the batched
-// /api/projects/summary (shared with the projects dashboard cache), the
-// fleet uptime and errors reads, and one bounded, slow-polling sweep of
-// each project's addons.
+// /api/projects/summary (shared with the projects dashboard cache) and the
+// fleet uptime and errors reads.
 export function useAppRollup(): AppRollupState {
   const summary = useProjectsSummary();
   const projects = (summary.data ?? []).map((i) => i.project.metadata.name).sort();
+  const withoutAddons = (summary.data ?? []).filter((i) => i.addons === undefined).map((i) => i.project.metadata.name).sort();
   const probes = useQuery({
-    queryKey: ["health", "app-rollup", "probes", projects.join(",")],
-    queryFn: () => probeAll(projects),
+    queryKey: ["health", "app-rollup", "probes", projects.join(","), withoutAddons.join(",")],
+    queryFn: () => probeAll(projects, new Set(withoutAddons)),
     enabled: summary.isSuccess,
     staleTime: 30_000,
     refetchInterval: 60_000,

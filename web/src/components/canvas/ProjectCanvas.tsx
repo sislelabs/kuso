@@ -26,6 +26,7 @@ import {
   getServiceEnv,
   setServiceEnv,
 } from "@/features/services/api";
+import { uptimeCheckOf, useProjectUptime } from "@/features/uptime";
 import { ServiceNode, type ServiceNodeData } from "./ServiceNode";
 import { AddonNode, type AddonNodeData } from "./AddonNode";
 import { CronNode, type CronNodeData } from "./CronNode";
@@ -153,6 +154,7 @@ export function ProjectCanvas({
   // service tile and flicker between the two on each 5s poll tick.
   const latestBuilds = useLatestBuilds(project, selectedEnv);
   const allCrons = useProjectCrons(project);
+  const uptime = useProjectUptime(project);
 
   // Env-scoped addon visibility. Per-PR preview clones are named
   // Addon visibility per env is decided UPSTREAM in the project view
@@ -205,6 +207,7 @@ export function ProjectCanvas({
           service: s,
           env,
           latestBuild,
+          uptime: uptimeCheckOf(uptime.data, shortName, env),
           vulns: vulnSummaries.services[shortName],
           errors: errorSummaries[shortName],
           errorsHot: errorHot[shortName],
@@ -233,7 +236,7 @@ export function ProjectCanvas({
       });
     });
     return out;
-  }, [project, services, visibleAddons, envs, latestBuilds.data, allCrons.data, vulnSummaries, errorSummaries, errorHot, selectedEnv, density]);
+  }, [project, services, visibleAddons, envs, latestBuilds.data, uptime.data, allCrons.data, vulnSummaries, errorSummaries, errorHot, selectedEnv, density]);
 
   const initialEdges: Edge[] = useMemo(() => {
     const out: Edge[] = [];

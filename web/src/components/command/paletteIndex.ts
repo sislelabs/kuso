@@ -5,6 +5,7 @@ import { serviceShortName } from "@/lib/utils";
 import { serviceUrl } from "@/features/services/serviceUrl";
 import { liveUrlFallback, type LiveUrlFallback } from "@/features/projects/liveDomain";
 import { deriveServiceStatus } from "@/features/services/nodeStatus";
+import { projectUptimeOf, uptimeCheckOf, type FleetUptimeResponse } from "@/features/uptime/api";
 import { nodeServiceStatus } from "@/components/service/workspace/statusMeta";
 import type { ServiceStatus } from "@/lib/status";
 import { buildBlock } from "@/features/services/buildBlock";
@@ -56,6 +57,7 @@ export interface PaletteIndex {
 // Most urgent first, so one failing service marks the whole project.
 const STATUS_RANK: readonly ServiceStatus[] = [
   "failing",
+  "not_responding",
   "stuck",
   "rollout_failing",
   "degraded",
@@ -76,7 +78,7 @@ function rollup(statuses: ServiceStatus[]): ServiceStatus {
 // buildPaletteIndex flattens the batched /api/projects/summary payload
 // into searchable rows: one request covers every project, service and
 // env-group the caller can see, so the palette never fans out per project.
-export function buildPaletteIndex(items: ProjectSummaryItem[]): PaletteIndex {
+export function buildPaletteIndex(items: ProjectSummaryItem[], uptime?: FleetUptimeResponse): PaletteIndex {
   const projects: PaletteProject[] = [];
   const services: PaletteService[] = [];
   const envs: PaletteEnv[] = [];
@@ -93,7 +95,7 @@ export function buildPaletteIndex(items: ProjectSummaryItem[]): PaletteIndex {
       const group = label && label !== "production" ? label : "production";
       const base = group !== "production" && name.endsWith(`-${group}`) ? name.slice(0, -(group.length + 1)) : name;
       const env = envList.find((e) => e.spec.service === s.metadata.name && envGroupName(e) === group);
-      const derived = deriveServiceStatus({ stopped: s.spec.stopped === true, env });
+      const derived = deriveServiceStatus({ stopped: s.spec.stopped === true, env, uptime: uptimeCheckOf(projectUptimeOf(uptime, project), name, env) });
       let shown = s.spec.displayName?.trim() || base;
       if (group !== "production" && shown.endsWith(`-${group}`)) shown = shown.slice(0, -(group.length + 1));
       projectServices.push({

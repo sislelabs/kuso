@@ -450,6 +450,11 @@ export interface KusoAddon {
   };
 }
 
+// What an addon's status is read from; the summary sends no more.
+export type KusoAddonSummary = Pick<KusoAddon, "metadata" | "status"> & {
+  spec: Pick<KusoAddonSpec, "project" | "kind" | "external" | "pooler">;
+};
+
 // Health rollup computed client-side from a project's services + envs.
 export type ProjectHealth = "healthy" | "building" | "failed" | "sleeping" | "empty";
 

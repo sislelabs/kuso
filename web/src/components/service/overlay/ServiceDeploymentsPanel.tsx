@@ -80,7 +80,7 @@ import { stagePort } from "./settings/stagePort";
 import { CrashDiagnosis } from "./CrashDiagnosis";
 import { FirstDeployProgress, FirstLiveCard } from "./FirstDeployProgress";
 import { UptimeBadge } from "@/components/uptime/UptimeBadge";
-import { settledUptime, useProjectUptime } from "@/features/uptime";
+import { settledUptime, uptimeCheckOf, useProjectUptime } from "@/features/uptime";
 
 interface Props {
   project: string;
@@ -88,6 +88,7 @@ interface Props {
   env?: KusoEnvironment;
   // Public URL resolved by the overlay (custom domain → env host → …).
   url?: string;
+  openUrl?: string;
   // Jumps to another overlay tab (and optionally a section in it).
   onNavigate?: (tab: string, anchor?: string) => void;
 }
@@ -122,7 +123,7 @@ function useHistoryFilter(): [HistoryFilter, (f: HistoryFilter) => void] {
   return [filter, set];
 }
 
-export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate }: Props) {
+export function ServiceDeploymentsPanel({ project, service, env, url, openUrl = url, onNavigate }: Props) {
   const builds = useBuilds(project, service);
   const redeploy = useRedeploy(project, service, env);
   const svc = useService(project, service);
@@ -135,13 +136,12 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
   const repoUrl = svc.data?.spec.repo?.url || proj.data?.project.spec.defaultRepo?.url;
 
   const uptime = useProjectUptime(project);
-  const derived = deriveServiceStatus({ stopped: !!svc.data?.spec?.stopped, env });
+  const check = uptimeCheckOf(uptime.data, service, env);
+  const derived = deriveServiceStatus({ stopped: !!svc.data?.spec?.stopped, env, uptime: check });
   // An uptime "OK" next to a failing service reads as a contradiction (the
   // ping can still reach a draining pod); the status card carries the truth.
   const uptimeStatus =
-    group === "production" && derived.tone !== "error"
-      ? settledUptime((uptime.data?.services ?? []).find((s) => s.service === service), env?.status?.rolloutCompletedAt)
-      : undefined;
+    derived.tone !== "error" || derived.kind === "not_responding" ? settledUptime(check, env?.status?.rolloutCompletedAt) : undefined;
 
   const setPaused = useSetAutoDeployPaused(project, service);
   const resumeAutoDeploy = () =>
@@ -205,6 +205,7 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
           service={service}
           env={env}
           url={url}
+          openUrl={openUrl}
           image={svc.data?.spec.image}
           canDeploy={canDeploy}
           onNavigate={onNavigate}
@@ -224,10 +225,11 @@ export function ServiceDeploymentsPanel({ project, service, env, url, onNavigate
           builds={builds.data ?? []}
           env={env}
           url={url}
+          openUrl={openUrl}
           repoUrl={repoUrl}
           canDeploy={canDeploy}
           failing={derived.tone === "error" ? { label: derived.label, detail: derived.detail } : undefined}
-          uptimeDown={uptimeStatus?.state === "down"}
+          uptimeDown={derived.kind === "not_responding"}
           onDeploy={canDeploy && !redeploy.blocked ? redeploy.request : undefined}
           blocked={redeploy.blocked}
           deploying={redeploy.pending}
@@ -420,6 +422,7 @@ function DeployList({
   builds,
   env,
   url,
+  openUrl,
   repoUrl,
   canDeploy,
   failing,
@@ -436,6 +439,7 @@ function DeployList({
   builds: DeployBuild[];
   env?: KusoEnvironment;
   url?: string;
+  openUrl?: string;
   repoUrl?: string;
   canDeploy: boolean;
   failing?: { label: string; detail?: string };
@@ -566,7 +570,7 @@ function DeployList({
     firstDeployCard
   ) : live ? (
     <>
-      {firstLive && url && <FirstLiveCard project={project} service={service} url={url} build={live} autoDeploy={autoDeploy} onNavigate={onNavigate} />}
+      {firstLive && url && <FirstLiveCard project={project} service={service} url={openUrl ?? url} build={live} autoDeploy={autoDeploy} onNavigate={onNavigate} />}
       <LiveDeploymentCard
       project={project}
       service={service}
@@ -577,6 +581,7 @@ function DeployList({
       rolledBackNeverReady={!!rolledBackFrom && neverReady(rolledBackFrom)}
       repoUrl={repoUrl}
       url={url}
+      openUrl={openUrl}
       // A rolled-back card and its history marker name one moment: the
       // rollback's promotion, not a later config rollout.
       deployedAt={rolledBackFrom && env ? (promotedIfLive(env) ?? lastDeployedAt(env)) : lastDeployedAt(env)}
@@ -950,6 +955,7 @@ function ImageDeploymentCard({
   service,
   env,
   url,
+  openUrl,
   image,
   canDeploy,
   onNavigate,
@@ -958,6 +964,7 @@ function ImageDeploymentCard({
   service: string;
   env?: KusoEnvironment;
   url?: string;
+  openUrl?: string;
   image?: { repository?: string; tag?: string };
   canDeploy: boolean;
   onNavigate?: (tab: string, anchor?: string) => void;
@@ -1103,12 +1110,12 @@ function ImageDeploymentCard({
 
       {live && url && (
         <div className="mt-3 flex min-w-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] py-1 pl-2.5 pr-1">
-          <a href={url} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--text-primary)] hover:underline">
+          <a href={openUrl} target="_blank" rel="noreferrer" className="min-w-0 flex-1 truncate font-mono text-xs text-[var(--text-primary)] hover:underline">
             {url.replace(/^https?:\/\//, "")}
           </a>
           <CopyButton value={url} label="Copy URL" size="xs" />
           <a
-            href={url}
+            href={openUrl}
             target="_blank"
             rel="noreferrer"
             aria-label="Open in new tab"

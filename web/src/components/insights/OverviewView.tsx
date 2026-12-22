@@ -4,7 +4,9 @@ import { useMemo, type ReactNode } from "react";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, CircleAlert } from "lucide-react";
 import { relativeTime } from "@/lib/format";
-import { SERVICE_STATUS } from "@/lib/status";
+import { projectUptimeOf, useFleetUptimeChecks } from "@/features/uptime";
+import { customDomainProblem, useFleetDomains } from "@/features/projects/liveDomain";
+import { servicePageHref } from "@/components/service/workspace/hrefs";
 import { cn } from "@/lib/utils";
 import { useCan, Perms } from "@/features/auth";
 import { useProjects, useProjectsSummary, type ProjectSummaryItem } from "@/features/projects";
@@ -13,7 +15,7 @@ import { useNodes } from "@/features/cluster";
 import { nodePressures } from "@/components/layout/nodeHealth";
 import { attentionItems } from "@/components/project/list/fleetModel";
 import { buildCardModel, serviceShortName } from "@/components/project/list/projectCardModel";
-import { prodVerdict, useFleetBackups, useFleetUptime, useFleetVulns, type FleetVulns } from "@/components/project/list/fleetPanels";
+import { prodVerdict, useFleetBackups, useFleetVulns, type FleetVulns } from "@/components/project/list/fleetPanels";
 import { Skeleton } from "@/components/ui/skeleton";
 import { metricDef, serviceLabel, type MetricKey } from "./insightsModel";
 import {
@@ -79,30 +81,28 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
   const summary = useProjectsSummary();
   const isAdmin = useCan(Perms.SettingsAdmin);
   const vulnsRead = useFleetVulns(true);
-  const uptimeRead = useFleetUptime(true);
+  const uptime = useFleetUptimeChecks();
+  const domains = useFleetDomains();
   const vulns = vulnsRead.data;
-  const uptime = uptimeRead.data;
   const backups = useFleetBackups(isAdmin);
   const nodes = useNodes({ poll: true });
 
   const attention = useMemo((): AttentionRow[] => {
     const rows: AttentionRow[] = [];
     const byName = new Map((summary.data ?? []).map((i) => [i.project.metadata.name, i]));
-    const models = (projects.data ?? []).map((p) => buildCardModel(p, byName.get(p.metadata.name)));
+    const models = (projects.data ?? []).map((p) => buildCardModel(p, byName.get(p.metadata.name), projectUptimeOf(uptime.data, p.metadata.name)));
     for (const a of attentionItems(models)) {
       if (a.tone !== "danger" && a.tone !== "warning") continue;
       rows.push({
         tone: a.tone,
-        kind: SERVICE_STATUS[a.status].label,
-        title: a.project === a.service ? a.project : `${a.project} / ${a.service}`,
+        kind: a.label,
+        title: a.project === a.name ? a.project : `${a.project} / ${a.name}`,
         detail: a.detail,
-        href: serviceHref(a.project, a.service),
+        href: a.kind === "service" ? serviceHref(a.project, a.name) : a.href,
       });
     }
-    for (const u of uptime?.bad ?? []) {
-      rows.push({ tone: "danger", kind: "Down", title: u.project === u.service ? u.project : `${u.project} / ${u.service}`, detail: "uptime check failing", href: serviceHref(u.project, u.service) });
-    }
-    if (uptimeRead.failed) rows.push({ tone: "warning", kind: "Uptime", title: "Uptime checks couldn't be read", detail: "the list here may be incomplete" });
+    if (models.some((m) => m.addonsUnknown)) rows.push({ tone: "warning", kind: "Addons", title: "Addon status couldn't be read", detail: "the list here may be incomplete" });
+    if (uptime.isError) rows.push({ tone: "warning", kind: "Uptime", title: "Uptime checks couldn't be read", detail: "the list here may be incomplete" });
     if (vulnsRead.failed) rows.push({ tone: "warning", kind: "CVEs", title: "CVE counts couldn't be read", detail: "the table below may be out of date" });
     for (const b of liveFailedBuilds(data)) {
       rows.push({
@@ -116,9 +116,21 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
     for (const c of data.certProblems) {
       rows.push({ tone: c.problem.startsWith("expires in") ? "warning" : "danger", kind: "Certificate", title: c.host, detail: c.problem, href: `/projects/${encodeURIComponent(c.project)}` });
     }
+    const listed = new Set(data.certProblems.map((c) => c.host.toLowerCase()));
+    for (const [project, services] of Object.entries(domains.data?.projects ?? {})) {
+      for (const s of services) {
+        for (const d of s.domains) {
+          const problem = customDomainProblem(d);
+          if (problem?.tone !== "warning" || listed.has(d.host.toLowerCase())) continue;
+          rows.push({ tone: "warning", kind: "Domain", title: d.host, detail: problem.text, href: `${servicePageHref(project, s.service, { tab: "settings" })}#domains` });
+        }
+      }
+    }
     if (backups) {
       if (!backups.controlPlaneHealthy) rows.push({ tone: "danger", kind: "Backups", title: "Control-plane backup failing", href: "/settings/backups" });
       if (backups.failing > 0) rows.push({ tone: "danger", kind: "Backups", title: `${backups.failing} addon ${backups.failing === 1 ? "backup is" : "backups are"} failing`, href: "/settings/backups#addon-backups" });
+      if (backups.volumesFailing > 0) rows.push({ tone: "danger", kind: "Backups", title: `${backups.volumesFailing} volume ${backups.volumesFailing === 1 ? "backup is" : "backups are"} failing`, href: "/settings/backups#addon-backups" });
+      if (backups.keys === "overdue") rows.push({ tone: "danger", kind: "Backups", title: "Backup encryption keys exist only in this cluster", href: "/settings/backups" });
       if (backups.partial) rows.push({ tone: "warning", kind: "Backups", title: "Some addon backups could not be checked", href: "/settings/backups#addon-backups" });
       if (backups.uncovered > 0) rows.push({ tone: "warning", kind: "Backups", title: `${backups.uncovered} of ${backups.total} addons have no backup schedule`, href: "/settings/backups#addon-backups" });
     }
@@ -130,7 +142,7 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
       rows.push({ tone: "warning", kind: "CVE scan failed", title: `${f.project} / ${f.name}`, detail: f.error?.split("\n")[0], href: f.href });
     }
     return rows.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "danger" ? -1 : 1));
-  }, [summary.data, projects.data, uptime, data, backups, nodes.data, vulns, uptimeRead.failed, vulnsRead.failed]);
+  }, [summary.data, projects.data, uptime.data, uptime.isError, domains.data, data, backups, nodes.data, vulns, vulnsRead.failed]);
 
   const outliers = useMemo(() => findOutliers(data), [data]);
   const waste = useMemo(() => findWaste(data, publicServiceIds(summary.data ?? [])), [data, summary.data]);
@@ -146,7 +158,7 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
             <Skeleton className="h-5 w-1/2" />
           </div>
         ) : attention.length === 0 ? (
-          <Empty>Nothing needs you: every service, check, build, certificate{isAdmin ? ", backup and server" : ""} is fine.</Empty>
+          <Empty>Nothing needs you: every service, addon, check, build, certificate{isAdmin ? ", backup and server" : ""} is fine.</Empty>
         ) : (
           <ul>
             {attention.map((r, i) => (

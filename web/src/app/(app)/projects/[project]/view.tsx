@@ -532,10 +532,12 @@ export function ProjectDetailView() {
             project={projectName}
             selectedEnv={selectedEnv}
             services={services}
+            addons={addonsList}
             envs={envs}
             view={viewMode}
             onViewChange={changeViewMode}
             onOpenService={selectService}
+            onOpenAddon={selectAddon}
           />
         </TopNavPortal>
         {viewMode === "list" ? (

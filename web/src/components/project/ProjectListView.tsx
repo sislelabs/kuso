@@ -10,12 +10,15 @@ import {
   deriveAddonStatus,
   deriveCronStatus,
   deriveServiceStatus,
+  failedBuildNote,
   serviceUrl,
   STATUS_TONE,
   useLatestBuilds,
   useProjectCrons,
   type NodeStatus,
 } from "@/features/services";
+import { uptimeCheckOf, useProjectUptime } from "@/features/uptime";
+import { DomainWarning } from "@/components/shared/DomainWarning";
 import { AddonIcon, addonLabel } from "@/components/addon/AddonIcon";
 import { RuntimeIcon } from "@/components/service/RuntimeIcon";
 import { describeCron } from "@/lib/format-time";
@@ -52,6 +55,7 @@ const RUNTIME_LABEL: Record<string, string> = {
 export function ProjectListView({ project, selectedEnv, services, addons, envs, onSelectService, onSelectAddon }: Props) {
   const latestBuilds = useLatestBuilds(project, selectedEnv);
   const crons = useProjectCrons(project);
+  const uptime = useProjectUptime(project);
   const cronRows = cronsForEnv(crons.data ?? [], services, selectedEnv, project);
   const [editCron, setEditCron] = useState<string | null>(null);
   const serviceRows = sortBySeverity(
@@ -59,8 +63,9 @@ export function ProjectListView({ project, selectedEnv, services, addons, envs, 
       const short = serviceShortName(project, s.metadata.name);
       const forSvc = envs.filter((e) => e.spec.service === s.metadata.name);
       const env = forSvc.find((e) => isProductionGroup(e)) ?? forSvc[0];
-      const status = deriveServiceStatus({ stopped: !!s.spec.stopped, env, latestBuild: latestBuilds.data?.[short] });
-      return { s, short, env, status, name: serviceLabel(project, s) };
+      const build = latestBuilds.data?.[short];
+      const status = deriveServiceStatus({ stopped: !!s.spec.stopped, env, latestBuild: build, uptime: uptimeCheckOf(uptime.data, short, env) });
+      return { s, short, env, status, buildNote: failedBuildNote(status, env, build), name: serviceLabel(project, s) };
     }),
   );
   const addonRows = sortBySeverity(
@@ -85,7 +90,7 @@ export function ProjectListView({ project, selectedEnv, services, addons, envs, 
         {services.length > 0 && (
           <tbody>
             <GroupRow label="Services" count={services.length} />
-            {serviceRows.map(({ s, short, env, status, name }) => {
+            {serviceRows.map(({ s, short, env, status, buildNote, name }) => {
               const url = serviceUrl(s, env);
               const deployed = lastDeployedAt(env);
               const r = env?.status?.replicas as { ready?: number; desired?: number; max?: number } | undefined;
@@ -101,6 +106,18 @@ export function ProjectListView({ project, selectedEnv, services, addons, envs, 
                   />
                   <td className={cellCls}>
                     <StatusCell status={status} />
+                    {status.kind === "not_responding" && status.detail && (
+                      <p className="mt-0.5 max-w-[16rem] text-xs text-[var(--text-secondary)]">{status.detail}</p>
+                    )}
+                    {buildNote && (
+                      <button
+                        type="button"
+                        onClick={() => onSelectService(short, "deployments")}
+                        className="mt-0.5 block max-w-[16rem] rounded-sm text-left text-xs text-[var(--error)] outline-none hover:underline focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                      >
+                        {buildNote.text}
+                      </button>
+                    )}
                   </td>
                   <td className={cellCls}>
                     {url ? (
@@ -292,17 +309,23 @@ export function StatusCell({ status }: { status: NodeStatus }) {
 }
 
 function LiveUrlCell({ project, service, env, url }: { project: string; service: string; env?: KusoEnvironment; url: string }) {
-  return <UrlCell url={useLiveServiceUrl(project, service, env, url) ?? url} />;
+  const live = useLiveServiceUrl(project, service, env, url);
+  return (
+    <>
+      <UrlCell url={url} href={live.href ?? url} />
+      {live.warning && <DomainWarning host={url.replace(/^https?:\/\//, "")} warning={live.warning} className="flex" />}
+    </>
+  );
 }
 
-function UrlCell({ url }: { url: string }) {
+function UrlCell({ url, href }: { url: string; href: string }) {
   const [copied, setCopied] = useState(false);
   const display = url.replace(/^https?:\/\//, "");
   return (
     <span className="inline-flex max-w-[17rem] items-center gap-1 lg:max-w-[22rem]">
       <a
-        href={url}
-        title={display}
+        href={href}
+        title={href.replace(/^https?:\/\//, "")}
         target="_blank"
         rel="noreferrer"
         className="inline-flex min-w-0 items-center gap-1 font-mono text-xs text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:underline"

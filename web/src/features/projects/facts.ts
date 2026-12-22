@@ -4,7 +4,7 @@
 
 import { ENV_GROUP_LABEL, isProductionGroup } from "@/lib/env-group";
 import { formatBytes } from "@/features/project-overview/api";
-import { formatCpu } from "@/lib/format";
+import { formatCpu, plural } from "@/lib/format";
 import { rulesFor } from "@/features/services/domainRules";
 import { serviceUrl } from "@/features/services/serviceUrl";
 import { hostScheme } from "@/lib/host-scheme";
@@ -323,6 +323,28 @@ export function serviceIssues(statuses: ReadonlyArray<{ kind: string; tone: stri
   };
 }
 
+// projectIssues adds the addons that need attention to the services' line.
+export function projectIssues(
+  services: ReadonlyArray<{ kind: string; tone: string }>,
+  addons: ReadonlyArray<{ tone: string }>,
+): Pick<ServiceIssues, "text" | "tone"> {
+  const line = serviceIssues(services);
+  const extra = addonIssues(addons);
+  return {
+    text: [line.text, ...extra.parts].filter(Boolean).join(" · ") || undefined,
+    tone: extra.tone === "error" || line.tone === "ok" ? extra.tone : line.tone,
+  };
+}
+
+function addonIssues(addons: ReadonlyArray<{ tone: string }>): { parts: string[]; tone: ServiceIssues["tone"] } {
+  const failing = addons.filter((a) => a.tone === "error").length;
+  const degraded = addons.filter((a) => a.tone === "warning").length;
+  return {
+    parts: [failing > 0 && `${plural(failing, "addon")} failing`, degraded > 0 && `${plural(degraded, "addon")} degraded`].filter((p) => p !== false),
+    tone: failing > 0 ? "error" : degraded > 0 ? "warning" : "ok",
+  };
+}
+
 export interface ProjectHealthLine {
   // "2 of 3 services checked · 1 failing"; undefined when there's nothing to say.
   text?: string;
@@ -335,26 +357,26 @@ export interface ProjectHealthLine {
 }
 
 // projectHealthLine is the project headline: how many services the uptime
-// ping covers and how many need attention. A service counts as failing
-// when its status (the canvas node's) or its uptime check says so, so the
-// line can't read "2/2 up" next to a red node the ping never reaches.
+// ping covers and how many services and addons need attention. The count
+// comes from the canvas node's status, which already has the ping in it.
 // A failed build with nothing serving is named as such: next to the uptime
 // coverage, "1 failing" read as an outage of a service that never deployed.
 export function projectHealthLine(
   services: ReadonlyArray<{ short: string; status: { kind: string; tone: string } }>,
   // null when uptime checks are off or unavailable.
   uptime: ReadonlyArray<{ service: string; state: string }> | null,
+  addons: ReadonlyArray<{ tone: string }> = [],
 ): ProjectHealthLine {
   const names = new Set(services.map((s) => s.short));
-  const checks = (uptime ?? []).filter((u) => names.has(u.service));
-  const checked = new Set(checks.filter((u) => u.state === "up" || u.state === "failing" || u.state === "down").map((u) => u.service));
-  const pingBad = new Set(checks.filter((u) => u.state === "failing" || u.state === "down").map((u) => u.service));
+  const checks = (uptime ?? []).filter((u) => names.has(u.service) && ["up", "failing", "down"].includes(u.state));
+  const checked = new Set(checks.map((u) => u.service));
+  const allUp = checks.every((u) => u.state === "up");
   const failing: string[] = [];
   const buildFailed: string[] = [];
   const degraded: string[] = [];
   for (const s of services) {
-    if (s.status.kind === "build_failed" && !pingBad.has(s.short)) buildFailed.push(s.short);
-    else if (s.status.tone === "error" || s.status.kind === "stuck" || pingBad.has(s.short)) failing.push(s.short);
+    if (s.status.kind === "build_failed") buildFailed.push(s.short);
+    else if (s.status.tone === "error" || s.status.kind === "stuck") failing.push(s.short);
     else if (s.status.kind === "degraded" || s.status.kind === "rollout_failing" || s.status.tone === "warning") degraded.push(s.short);
   }
   const covered = !!uptime && checked.size > 0;
@@ -365,13 +387,20 @@ export function projectHealthLine(
   if (failing.length > 0) parts.push(`${count(failing.length)} failing`);
   if (buildFailed.length > 0) parts.push(`${buildFailed.length} ${buildFailed.length === 1 ? "build" : "builds"} failed`);
   if (degraded.length > 0) parts.push(`${count(degraded.length)} degraded`);
-  if (covered && parts.length === 1) parts.push("all up");
+  const extra = addonIssues(addons);
+  parts.push(...extra.parts);
+  if (covered && parts.length === 1 && allUp) parts.push("all up");
   const issues = (covered ? parts.slice(1) : parts).filter((p) => p !== "all up");
   return {
     text: parts.length > 0 ? parts.join(" · ") : undefined,
     coverage: covered ? parts[0] : undefined,
     issues: issues.length > 0 ? issues.join(" · ") : undefined,
-    tone: failing.length + buildFailed.length > 0 ? "error" : degraded.length > 0 ? "warning" : "ok",
+    tone:
+      failing.length + buildFailed.length > 0 || extra.tone === "error"
+        ? "error"
+        : degraded.length > 0 || extra.tone === "warning"
+          ? "warning"
+          : "ok",
     problems: [...failing, ...buildFailed, ...degraded],
   };
 }

@@ -2,9 +2,10 @@
 
 import { plural } from "@/lib/format";
 import Link from "next/link";
-import { Star } from "lucide-react";
+import { Database, Star } from "lucide-react";
 import { useLiveProjectDomain } from "@/features/projects/liveDomain";
 import type { ProjectErrorSummary } from "@/features/services/api";
+import { DomainWarning } from "@/components/shared/DomainWarning";
 import { Skeleton } from "@/components/ui/skeleton";
 import { DraftingGrid } from "@/components/layout/DraftingGrid";
 import { formatCpu, relativeTime } from "@/lib/format";
@@ -12,7 +13,7 @@ import { SERVICE_STATUS, TONE_CLASSES } from "@/lib/status";
 import { cn } from "@/lib/utils";
 import { ProjectCardMenu, type ProjectCardActions } from "./ProjectCardMenu";
 import { projectErrorTotal } from "./fleetModel";
-import { formatBytes, type ProjectCardModel, type ServiceTile } from "./projectCardModel";
+import { formatBytes, type AddonTile, type ProjectCardModel, type ServiceTile } from "./projectCardModel";
 
 // Every sheet is the same size whatever the project holds: the plate
 // shows at most this many service nodes and folds the rest into "+N".
@@ -68,20 +69,37 @@ function ServiceNode({ project, s, errs }: { project: string; s: ServiceTile; er
   );
 }
 
+function AddonNode({ project, a }: { project: string; a: AddonTile }) {
+  return (
+    <li className="min-w-0">
+      <Link
+        href={`/projects/${project}?addon=${encodeURIComponent(a.id)}&tab=overview`}
+        title={[`${a.name}: ${a.label}`, a.detail ?? ""].filter(Boolean).join("\n")}
+        aria-label={`${a.name} addon, ${a.label}`}
+        className={cn(
+          "pointer-events-auto flex h-6 max-w-[9.5rem] items-center gap-1.5 overflow-hidden rounded-[5px] border bg-[var(--bg-elevated)] pl-1.5 pr-2 text-xs text-[var(--text-primary)] shadow-node outline-none transition-[border-color,box-shadow] hover:shadow-node-hover focus-visible:ring-2 focus-visible:ring-[var(--ring)]",
+          TONE_CLASSES[a.tone].border,
+        )}
+      >
+        <Database aria-hidden className={cn("size-3 shrink-0", TONE_CLASSES[a.tone].text)} />
+        <span className="truncate">{a.name}</span>
+      </Link>
+    </li>
+  );
+}
+
 // The plate: a scrap of the project canvas with its services on it. It sits
 // above the card's open link and lets clicks through to it everywhere but
-// on the chips. Its opacity makes it a stacking context, so a z-index on a
+// on the chips. It is a stacking context, so a z-index on a
 // chip could never lift it over that link.
 function Plate({ model, errors }: { model: ProjectCardModel; errors: ProjectErrorSummary | undefined }) {
-  const stopped = model.status === "stopped";
-  const shown = model.services.slice(0, MAX_NODES);
-  const hidden = model.services.slice(MAX_NODES);
+  // A bad addon takes a service's place on the plate, so it is never folded away.
+  const addons = model.badAddons.slice(0, MAX_NODES);
+  const shown = model.services.slice(0, MAX_NODES - addons.length);
+  const hidden = model.services.slice(shown.length);
   return (
     <div
-      className={cn(
-        "pointer-events-none relative isolate z-20 h-[7.5rem] shrink-0 overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--canvas-bg)]",
-        stopped && "opacity-70",
-      )}
+      className="pointer-events-none relative isolate z-20 h-[7.5rem] shrink-0 overflow-hidden border-b border-[var(--border-subtle)] bg-[var(--canvas-bg)]"
     >
       <DraftingGrid className="-z-10 opacity-70" />
       <div className="flex h-full items-center justify-center px-4 pt-3 pb-3">
@@ -90,13 +108,16 @@ function Plate({ model, errors }: { model: ProjectCardModel; errors: ProjectErro
             <Skeleton className="h-6 w-20 rounded-[5px]" />
             <Skeleton className="h-6 w-16 rounded-[5px]" />
           </div>
-        ) : model.services.length === 0 ? (
+        ) : model.services.length + addons.length === 0 ? (
           <p className="text-xs text-[var(--text-tertiary)]">Empty canvas. Open it to add a service.</p>
         ) : (
           <ul
-            aria-label={`Services in ${model.name}`}
+            aria-label={addons.length > 0 ? `Services and addons in ${model.name}` : `Services in ${model.name}`}
             className="flex max-h-full flex-wrap content-center items-center justify-center gap-x-2.5 gap-y-3 overflow-hidden"
           >
+            {addons.map((a) => (
+              <AddonNode key={a.id} project={model.name} a={a} />
+            ))}
             {shown.map((s) => (
               <ServiceNode key={s.name} project={model.name} s={s} errs={errors?.services[s.name]?.occurrences ?? 0} />
             ))}
@@ -197,15 +218,18 @@ export function ProjectTile({
                 {starred && <Star aria-label="Starred" className="hidden size-3 shrink-0 sm:block fill-current text-[var(--warning)]" />}
               </Heading>
               {domain ? (
-                <a
-                  href={domain.href}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  aria-label={`Visit ${domain.host} (opens in new tab)`}
-                  className="relative z-30 block min-h-6 w-fit max-w-full truncate leading-6 rounded-sm font-mono text-[11.5px] text-[var(--text-tertiary)] outline-none hover:text-[var(--link)] hover:underline focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
-                >
-                  {domain.host}
-                </a>
+                <div className="flex min-w-0 items-center gap-1.5">
+                  <a
+                    href={domain.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={`Visit ${domain.host} (opens in new tab)`}
+                    className="relative z-30 block min-h-6 min-w-0 truncate leading-6 rounded-sm font-mono text-[11.5px] text-[var(--text-tertiary)] outline-none hover:text-[var(--link)] hover:underline focus-visible:ring-2 focus-visible:ring-[var(--ring)]"
+                  >
+                    {domain.host}
+                  </a>
+                  {domain.warning && <DomainWarning host={domain.host} warning={domain.warning} className="relative z-30 min-h-6 max-w-[60%] shrink-0" />}
+                </div>
               ) : (
                 <p className="text-[11.5px] text-[var(--text-tertiary)]">{model.noURLNote}</p>
               )}

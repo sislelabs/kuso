@@ -6,6 +6,8 @@
 import { isProductionGroup, isProductionResource } from "@/lib/env-group";
 import type { KusoEnvironmentSummary, KusoServiceSummary } from "@/types/projects";
 import { deriveServiceStatus, serviceBucketOf } from "@/features/services/nodeStatus";
+import { uptimeCheckOf, type ProjectUptime } from "@/features/uptime/api";
+import { serviceShortName } from "@/lib/utils";
 
 export type StatusTone = "success" | "progress" | "warning" | "danger" | "info" | "neutral";
 
@@ -22,6 +24,7 @@ export type ServiceStatus =
   | "building"
   | "degraded"
   | "failing"
+  | "not_responding"
   | "stuck"
   | "rollout_failing"
   | "sleeping"
@@ -37,6 +40,8 @@ export const SERVICE_STATUS: Record<ServiceStatus, StatusMeta> = {
   building: { label: "Building", tone: "progress", pulse: true },
   degraded: { label: "Degraded", tone: "warning" },
   failing: { label: "Failing", tone: "danger" },
+  // Pods are ready, but the uptime check gets no good answer.
+  not_responding: { label: "Not responding", tone: "danger" },
   // Pods can't start (unschedulable, image pull, bad config) or a rollout
   // has been pending > 10 min. Needs attention like failing; the reason
   // is in stateDetail.
@@ -274,12 +279,6 @@ export function addonStatusFromServer(addon: {
 // project filters). "attention" = failing, stuck or degraded.
 export type ServiceBucket = "running" | "in_flight" | "attention" | "sleeping" | "maintenance" | "stopped" | "not_deployed" | "unknown";
 
-function serviceBucket(stopped: boolean | undefined, env: KusoEnvironmentSummary | undefined): ServiceBucket {
-  // The same derivation as every dot and pill (deriveServiceStatus), so
-  // counts can't disagree with what the cards show.
-  return serviceBucketOf(deriveServiceStatus({ stopped, env }));
-}
-
 export type ServiceTally = Record<ServiceBucket, number> & { total: number };
 
 // tallyServices counts the PRODUCTION env of each production service, the
@@ -287,6 +286,7 @@ export type ServiceTally = Record<ServiceBucket, number> & { total: number };
 export function tallyServices(
   services: ReadonlyArray<KusoServiceSummary>,
   envs: ReadonlyArray<KusoEnvironmentSummary>,
+  uptime?: ProjectUptime | null,
 ): ServiceTally {
   const out: ServiceTally = {
     total: 0,
@@ -303,7 +303,9 @@ export function tallyServices(
     if (!isProductionResource(s.metadata.labels)) continue;
     const env = envs.find((e) => e.spec.service === s.metadata.name && isProductionGroup(e));
     out.total++;
-    out[serviceBucket(s.spec.stopped, env)]++;
+    // The same derivation as every dot and pill, so counts can't disagree
+    // with what the cards show.
+    out[serviceBucketOf(deriveServiceStatus({ stopped: s.spec.stopped, env, uptime: uptimeCheckOf(uptime, serviceShortName(s.spec.project, s.metadata.name), env) }))]++;
   }
   return out;
 }
