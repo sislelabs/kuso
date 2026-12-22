@@ -46,9 +46,10 @@ import (
 type EventType string
 
 const (
-	// EventBuildStarted and EventDeployRolled are never emitted. The
-	// consts stay so stored channel configs that list them still parse;
-	// they are deliberately absent from AllEventTypes / EventCatalogue.
+	// EventBuildStarted and EventDeployRolled are never emitted, and
+	// EventBuildSuperseded and EventDepsMerged only reach the bell feed.
+	// Stored channel configs may still list them; they are deliberately
+	// absent from EventCatalogue.
 	EventBuildStarted    EventType = "build.started"
 	EventBuildSucceeded  EventType = "build.succeeded"
 	EventBuildFailed     EventType = "build.failed"
@@ -188,12 +189,10 @@ var EventCatalogue = []EventTypeInfo{
 	{EventBuildSucceeded, "Build succeeded", "build", ""},
 	{EventBuildFailed, "Build failed", "build", "@here"}, // production only; other envs are warn
 	{EventBuildCancelled, "Build cancelled", "build", ""},
-	{EventBuildSuperseded, "Build superseded", "build", ""},
 	{EventDeployRolledBack, "Deploy rolled back", "build", ""},
 	{EventDeployVerified, "Deploy checked: healthy", "build", ""},
 	{EventDeployRegressed, "Deploy checked: regressed", "build", "@here"}, // production only; other envs are warn
 	{EventDepsFailing, "Dependency bump failing", "build", "@here"},
-	{EventDepsMerged, "Dependency bump merged", "build", ""},
 	{EventPodCrashed, "Pod crashed", "runtime", "@here"}, // production only; other envs are warn
 	{EventPodRecovered, "Pod recovered", "runtime", ""},
 	{EventUptimeDown, "Service down", "runtime", "@here"},
@@ -232,10 +231,9 @@ var EventCatalogue = []EventTypeInfo{
 	{EventAlertEngineDown, "Alert engine degraded", "runtime", "@here"},
 }
 
-// AllEventTypes is the canonical list of every event type the notify
-// package emits: the catalogue plus test.ping (emitted by the Test
-// button, not subscribable). Add new event types to the const block
-// AND EventCatalogue.
+// AllEventTypes is every event type a channel can receive: the catalogue
+// plus test.ping (emitted by the Test button, not subscribable). Add new
+// event types to the const block AND EventCatalogue.
 var AllEventTypes = func() []EventType {
 	out := make([]EventType, 0, len(EventCatalogue)+1)
 	for _, c := range EventCatalogue {
@@ -322,6 +320,8 @@ const (
 	AudienceUnscoped
 	// AudienceScoped: only channels with a project filter.
 	AudienceScoped
+	// AudienceFeedOnly: the bell feed and no channel.
+	AudienceFeedOnly
 )
 
 // EventField is one row in the rich-card 2-column field block. Mirrors
@@ -668,25 +668,6 @@ func (d *Dispatcher) enqueueOutbox(parent context.Context, e Event) error {
 		return fmt.Errorf("notify: enqueue outbox: %w", lastErr)
 	}
 	return nil
-}
-
-// channelAdmits reports whether channel n should get e.
-func channelAdmits(n db.Notification, e Event) bool {
-	if !n.Enabled || !deliverableChannel(n.Type) || !eventMatches(string(e.Type), n.Events) {
-		return false
-	}
-	scoped := len(n.Pipelines) > 0
-	switch e.Audience {
-	case AudienceUnscoped:
-		if scoped {
-			return false
-		}
-	case AudienceScoped:
-		if !scoped {
-			return false
-		}
-	}
-	return projectMatches(e.Project, n.Pipelines)
 }
 
 // SendDirect fires a single event at exactly one notification config,
