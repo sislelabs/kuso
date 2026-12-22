@@ -437,7 +437,7 @@ func (p *Poller) stampHoldExpired(ctx context.Context, ns string, b *kube.KusoBu
 			Fields:   fields,
 			Links:    buildCardLinks(b.Spec.Project, short, "cancelled", targets, nil),
 		})
-		p.noteWaveMember(ctx, ns, b, waveMemberResult{Phase: "superseded", Label: short, DurationMs: buildDurationMs(b)})
+		p.noteWaveMember(ctx, ns, b, waveMemberResult{Phase: "not-promoted", Label: short, DurationMs: buildDurationMs(b)})
 	}
 	return nil
 }

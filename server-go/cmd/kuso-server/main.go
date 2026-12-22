@@ -1061,6 +1061,7 @@ func main() {
 					URL:         notify.ServiceLink(env.Spec.Project, short, "deployments", group),
 					Severity:    notify.EnvSeverity(group, "error"),
 					Fields:      []notify.EventField{{Name: "Reason", Value: msg, Inline: false}},
+					Extra:       map[string]string{"kind": "release"}, // closed by the next deploy
 				})
 			})
 		}
