@@ -140,11 +140,12 @@ func branchEnvServices(proj *kube.KusoProject, svcItems []unstructured.Unstructu
 // deployBranchEnvs brings up or refreshes the branch env of b for proj.
 // It reuses the PR preview path end to end (ensurePreviewEnv): own database
 // clones seeded from staging, staging's config, the previews password.
-// Returns the number of services that got their env.
-func (d *Dispatcher) deployBranchEnvs(ctx context.Context, proj *kube.KusoProject, svcItems []unstructured.Unstructured, b *branchPush, envBranches map[string]map[string]bool) int {
+// Returns the number of services that got their env, and what a redelivery
+// could fix.
+func (d *Dispatcher) deployBranchEnvs(ctx context.Context, proj *kube.KusoProject, svcItems []unstructured.Unstructured, b *branchPush, envBranches map[string]map[string]bool) (int, error) {
 	idx := branchEnvServices(proj, svcItems, b, envBranches)
 	if len(idx) == 0 {
-		return 0
+		return 0, nil
 	}
 	ns := d.nsFor(ctx, proj.Name)
 	ev := &PullRequestEvent{
@@ -166,7 +167,10 @@ func (d *Dispatcher) deployBranchEnvs(ctx context.Context, proj *kube.KusoProjec
 		d.Logger.Warn("branch env refused", "project", proj.Name, "branch", b.Branch, "err", err)
 		d.notifyPreviewRefused(proj.Name, "", t, err)
 		d.postBranchStatus(ctx, proj, b, CIStateFailure, truncateStatus(err.Error()), "")
-		return 0
+		if refused(err) {
+			return 0, nil
+		}
+		return 0, reportedError{err}
 	}
 	requestedBase := ""
 	for _, tr := range proj.Spec.Previews.Triggers {
@@ -182,6 +186,7 @@ func (d *Dispatcher) deployBranchEnvs(ctx context.Context, proj *kube.KusoProjec
 		base *previewBase
 	}
 	var candidates []candidate
+	var failed []error
 	for _, i := range idx {
 		fqn := svcItems[i].GetName()
 		short := strings.TrimPrefix(fqn, proj.Name+"-")
@@ -201,6 +206,7 @@ func (d *Dispatcher) deployBranchEnvs(ctx context.Context, proj *kube.KusoProjec
 		}
 		if err != nil {
 			d.Logger.Warn("resolve branch env base", "service", fqn, "branch", b.Branch, "err", err)
+			failed = append(failed, fmt.Errorf("branch env of %s: %w", fqn, err))
 			continue
 		}
 		previewed[short] = true
@@ -211,6 +217,9 @@ func (d *Dispatcher) deployBranchEnvs(ctx context.Context, proj *kube.KusoProjec
 	for _, c := range candidates {
 		if err := d.ensurePreviewEnv(ctx, proj, c.fqn, ev, c.base, previewed); err != nil {
 			d.Logger.Warn("ensure branch env", "service", c.fqn, "branch", b.Branch, "err", err)
+			if !refused(err) {
+				failed = append(failed, fmt.Errorf("branch env of %s: %w", c.fqn, err))
+			}
 			continue
 		}
 		if host == "" {
@@ -224,7 +233,7 @@ func (d *Dispatcher) deployBranchEnvs(ctx context.Context, proj *kube.KusoProjec
 	if deployed > 0 {
 		d.postBranchStatus(ctx, proj, b, CIStateSuccess, "Environment for this branch: https://"+host, "https://"+host)
 	}
-	return deployed
+	return deployed, errors.Join(failed...)
 }
 
 // branchEnvScopes are the env labels branch's envs may carry: its slug, and
@@ -270,7 +279,7 @@ func (d *Dispatcher) branchEnvRoom(ctx context.Context, ns string, proj *kube.Ku
 		return nil
 	}
 	if limit := proj.Spec.Previews.BranchEnvs.Limit(); len(scopes) >= limit {
-		return fmt.Errorf("the project already runs %d branch environments (the most it may); delete one or raise previews.branchEnvs.max", limit)
+		return refusedError{fmt.Errorf("the project already runs %d branch environments (the most it may); delete one or raise previews.branchEnvs.max", limit)}
 	}
 	return nil
 }
@@ -385,7 +394,14 @@ func (d *Dispatcher) onBranchPush(ctx context.Context, b *branchPush, deleted bo
 			d.Logger.Warn("branch env: list services", "project", proj.Name, "err", err)
 			continue
 		}
-		d.deployBranchEnvs(ctx, proj, svcItems, b, d.envBranchesByService(ctx, proj.Name))
+		tracked, err := d.envBranchesByService(ctx, proj.Name)
+		if err != nil {
+			d.Logger.Warn("branch env: tracked branches", "project", proj.Name, "err", err)
+			continue
+		}
+		if _, err := d.deployBranchEnvs(ctx, proj, svcItems, b, tracked); err != nil {
+			d.Logger.Warn("branch env deploy", "project", proj.Name, "branch", b.Branch, "err", err)
+		}
 	}
 }
 

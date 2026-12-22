@@ -101,8 +101,8 @@ func TestDispatch_PRReopenDoesNotReuseTerminatingClone(t *testing.T) {
 	)
 	pdb := &countingPreviewDB{}
 	d.PreviewDB = pdb
-	if err := d.Dispatch(context.Background(), "pull_request", []byte(reopenPR42)); err != nil {
-		t.Fatalf("Dispatch: %v", err)
+	if err := d.Dispatch(context.Background(), "pull_request", []byte(reopenPR42)); err == nil {
+		t.Error("the preview was not created, but the delivery counts as handled")
 	}
 	if pdb.ensured != 0 {
 		t.Errorf("EnsurePRAddons ran against a terminating clone (%d calls)", pdb.ensured)

@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -45,11 +46,12 @@ func bumpBuildCheckEvent(pr *PullRequestEvent) bool {
 // on its repo that gets no preview, so the PR carries a kuso verdict for
 // each of them. The pending status goes up as soon as the build exists:
 // with no status at all Renovate reads a PR as green.
-func (d *Dispatcher) runBumpBuildChecks(ctx context.Context, proj *kube.KusoProject, svcItems []unstructured.Unstructured, pr *PullRequestEvent) {
+func (d *Dispatcher) runBumpBuildChecks(ctx context.Context, proj *kube.KusoProject, svcItems []unstructured.Unstructured, pr *PullRequestEvent) error {
 	if d.Builds == nil || !bumpBuildCheckEvent(pr) {
-		return
+		return nil
 	}
 	var forge Forge
+	var failed []error
 	for i := range svcItems {
 		u := &svcItems[i]
 		if !serviceRepoIDMatches(u, proj, pr.RepoID) || isEnvGroupCloneService(u) || kube.InBin(u.GetAnnotations()) {
@@ -82,6 +84,9 @@ func (d *Dispatcher) runBumpBuildChecks(ctx context.Context, proj *kube.KusoProj
 			continue
 		case err != nil:
 			d.Logger.Warn("bump build check", "project", proj.Name, "service", short, "pr", pr.Number, "err", err)
+			if !permanentBuildError(err) {
+				failed = append(failed, fmt.Errorf("build check of %s/%s: %w", proj.Name, short, err))
+			}
 			continue
 		}
 		d.Logger.Info("bump build check started", "project", proj.Name, "service", short, "pr", pr.Number)
@@ -96,4 +101,5 @@ func (d *Dispatcher) runBumpBuildChecks(ctx context.Context, proj *kube.KusoProj
 			d.Logger.Warn("bump build check: pending status", "project", proj.Name, "service", short, "pr", pr.Number, "err", err)
 		}
 	}
+	return errors.Join(failed...)
 }

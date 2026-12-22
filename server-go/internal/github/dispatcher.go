@@ -419,7 +419,12 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 		// excluded — they're driven by the separate onPullRequest path, and
 		// their synthetic pr-N refs must not be matched against real
 		// branch pushes.
-		envBranches := d.envBranchesByService(ctx, proj.Name)
+		envBranches, err := d.envBranchesByService(ctx, proj.Name)
+		if err != nil {
+			// The default branch still builds below.
+			d.Logger.Error("list envs for branch tracking", "project", proj.Name, "err", err)
+			failed = append(failed, err)
+		}
 		// Detect PR-merge pushes so the build name reads as
 		// "pr-42-<sha>" instead of the opaque "main-<unix-ms>". GH
 		// puts either "Merge pull request #N" (merge commit) or
@@ -471,8 +476,10 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 			}
 		}
 
-		if proj.Spec.Previews.BranchEnvsOn() {
-			d.deployBranchEnvs(ctx, &proj, svcItems, &branchPush{
+		// Without the tracked branches a staging push would look like a
+		// branch that wants its own env.
+		if err == nil && proj.Spec.Previews.BranchEnvsOn() {
+			_, berr := d.deployBranchEnvs(ctx, &proj, svcItems, &branchPush{
 				Repo:    repoFullName,
 				RepoID:  "github.com/" + strings.ToLower(repoFullName),
 				Branch:  branch,
@@ -481,6 +488,7 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 				Message: p.HeadCommit.Message,
 				Changes: changes,
 			}, envBranches)
+			failed = append(failed, berr)
 		}
 
 		for i := range svcItems {
@@ -559,7 +567,7 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 					// worker, a deleted service); anything else may pass
 					// on a redelivery, so the delivery must not be
 					// recorded as handled.
-					if !errors.Is(err, builds.ErrInvalid) && !errors.Is(err, builds.ErrNotFound) {
+					if !permanentBuildError(err) {
 						failed = append(failed, fmt.Errorf("build %s/%s: %w", proj.Name, short, err))
 					}
 				}
@@ -567,6 +575,11 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 		}
 	}
 	return errors.Join(failed...)
+}
+
+// permanentBuildError: a redelivery would be refused the same way.
+func permanentBuildError(err error) bool {
+	return errors.Is(err, builds.ErrInvalid) || errors.Is(err, builds.ErrNotFound)
 }
 
 func (d *Dispatcher) onPullRequest(ctx context.Context, body []byte) error {
@@ -611,6 +624,7 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 	if err != nil {
 		return fmt.Errorf("list projects: %w", err)
 	}
+	var failed []error
 	for _, proj := range projects {
 		if pr.Project != "" && proj.Name != pr.Project {
 			continue
@@ -625,6 +639,7 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 		svcItems, err := d.listProjectServices(ctx, proj.Name)
 		if err != nil {
 			d.Logger.Error("list services for pr", "project", proj.Name, "err", err)
+			failed = append(failed, fmt.Errorf("list services of %s: %w", proj.Name, err))
 			continue
 		}
 		// Skip the project unless at least one service tracks this repo
@@ -646,10 +661,10 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 			if pr.Merged && kube.IsBumpBranch(pr.HeadRef) {
 				d.notifyBumpMerged(proj.Name, pr)
 			}
-			d.teardownPreview(ctx, &proj, svcItems, pr, previewsOn)
+			failed = append(failed, d.teardownPreview(ctx, &proj, svcItems, pr, previewsOn))
 			continue
 		}
-		d.runBumpBuildChecks(ctx, &proj, svcItems, pr)
+		failed = append(failed, d.runBumpBuildChecks(ctx, &proj, svcItems, pr))
 		if !previewsOn || !previewActionDeploys(proj.Spec.Previews, pr) {
 			continue
 		}
@@ -694,9 +709,9 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 			d.Logger.Info("preview skipped: "+reason, "project", proj.Name, "pr", pr.Number)
 			continue
 		}
-		d.deployPreviews(ctx, &proj, svcItems, pr, requestedBase, previewsOn)
+		failed = append(failed, d.deployPreviews(ctx, &proj, svcItems, pr, requestedBase, previewsOn))
 	}
-	return nil
+	return errors.Join(failed...)
 }
 
 // previewCandidate is a service a PR event deploys a preview for.
@@ -706,8 +721,8 @@ type previewCandidate struct {
 }
 
 // deployPreviews brings up or refreshes PR pr's previews for the services
-// of proj that track its repo.
-func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject, svcItems []unstructured.Unstructured, pr *PullRequestEvent, requestedBase string, previewsOn bool) {
+// of proj that track its repo. The error is what a redelivery could fix.
+func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject, svcItems []unstructured.Unstructured, pr *PullRequestEvent, requestedBase string, previewsOn bool) error {
 	ns := d.nsFor(ctx, proj.Name)
 	forge := d.forgeFor(proj, pr)
 	var changes *PRChanges
@@ -717,6 +732,7 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 	// about to get, a preview for this PR. Only their hosts are rewritten
 	// to preview hosts; every other service keeps its staging address.
 	previewed := map[string]bool{}
+	var failed []error
 	for i := range svcItems {
 		fqn := svcItems[i].GetName()
 		short := strings.TrimPrefix(fqn, proj.Name+"-")
@@ -766,6 +782,7 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 		}
 		if err != nil {
 			d.Logger.Warn("resolve preview base env", "service", fqn, "pr", pr.Number, "err", err)
+			failed = append(failed, fmt.Errorf("preview of %s: %w", fqn, err))
 			continue
 		}
 		previewed[short] = true
@@ -775,6 +792,9 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 	for _, c := range candidates {
 		if err := d.ensurePreviewEnv(ctx, proj, c.fqn, pr, c.base, previewed); err != nil {
 			d.Logger.Warn("ensure preview env", "service", c.fqn, "pr", pr.Number, "err", err)
+			if !refused(err) {
+				failed = append(failed, fmt.Errorf("preview of %s: %w", c.fqn, err))
+			}
 			continue
 		}
 		previewDeployed++
@@ -783,8 +803,7 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 	// teardown before the preview existed.
 	if d.prClosedSince(ctx, pr) {
 		d.Logger.Info("PR closed while its preview was being set up; tearing down", "project", proj.Name, "pr", pr.Number)
-		d.teardownPreview(ctx, proj, svcItems, pr, previewsOn)
-		return
+		return d.teardownPreview(ctx, proj, svcItems, pr, previewsOn)
 	}
 	if len(noBase) > 0 {
 		d.reportPreviewSkipped(ctx, proj, pr, previewBaseName(requestedBase), noBase, previewDeployed == 0)
@@ -804,6 +823,7 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 	if previewFirstDeploy(pr.Action) && previewDeployed > 0 {
 		d.ensureReviewerSurface(ctx, proj, pr)
 	}
+	return errors.Join(failed...)
 }
 
 // teardownPreview removes PR #N's preview for the services in proj that
@@ -811,9 +831,10 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 // another repo's PR #N may have its own preview; that one is left alone,
 // and so are the per-PR clone DBs and reviewer row both PRs share (they are
 // keyed by project + N) until the last preview for #N is gone.
-func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject, svcItems []unstructured.Unstructured, pr *PullRequestEvent, previewsOn bool) {
+func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject, svcItems []unstructured.Unstructured, pr *PullRequestEvent, previewsOn bool) error {
 	ns := d.nsFor(ctx, proj.Name)
 	var envNames, svcFQNs []string
+	var failed []error
 	existed := false
 	for i := range svcItems {
 		// No previews-disabled / env-group gate here: a service opted out
@@ -825,12 +846,14 @@ func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject
 		envName := fmt.Sprintf("%s-pr-%d", fqn, pr.Number)
 		svcFQNs = append(svcFQNs, fqn)
 		envNames = append(envNames, envName)
-		if e, err := d.Kube.GetKusoEnvironment(ctx, ns, envName); err == nil && e != nil {
+		if e, err := d.Kube.GetKusoEnvironment(ctx, ns, envName); err != nil && !apierrors.IsNotFound(err) {
+			failed = append(failed, fmt.Errorf("get preview env %s: %w", envName, err))
+		} else if err == nil && e != nil {
 			existed = true
 		}
 	}
 	if !existed && !previewsOn {
-		return // previews off and nothing was ever deployed for this PR
+		return errors.Join(failed...) // previews off and nothing was ever deployed for this PR
 	}
 	// Cancel the PR's in-flight preview builds first, so a build queued
 	// behind the concurrency limit doesn't clone a branch that is about to
@@ -847,12 +870,20 @@ func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject
 	for _, fqn := range svcFQNs {
 		if err := d.deletePreviewEnv(ctx, proj.Name, fqn, pr.Number); err != nil {
 			d.Logger.Warn("delete preview env", "service", fqn, "pr", pr.Number, "err", err)
+			failed = append(failed, err)
 		}
 	}
-	if others := d.otherPreviewEnvsForPR(ctx, ns, proj.Name, pr.Number, envNames); len(others) > 0 {
+	others, err := d.otherPreviewEnvsForPR(ctx, ns, proj.Name, pr.Number, envNames)
+	if err != nil {
+		// Unknown: keep the shared clones rather than drop a DB another
+		// preview may be using.
+		d.Logger.Warn("list envs for PR close", "project", proj.Name, "pr", pr.Number, "err", err)
+		return errors.Join(append(failed, err)...)
+	}
+	if len(others) > 0 {
 		d.Logger.Info("PR closed: per-PR clones kept, another repo's PR with the same number still has a preview",
 			"project", proj.Name, "pr", pr.Number, "repo", pr.Repo, "remaining", others)
-		return
+		return errors.Join(failed...)
 	}
 	// Reopened while this ran (on another replica): the clones are the new
 	// preview's now.
@@ -862,31 +893,30 @@ func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject
 	}
 	if !closed(ctx) {
 		d.Logger.Info("PR reopened during its teardown: per-PR clones kept", "project", proj.Name, "pr", pr.Number)
-		return
+		return errors.Join(failed...)
 	}
 	// Drop the per-PR addon clones after the envs, so the preview pod
 	// terminates before the clone's conn secret vanishes.
 	if d.PreviewDB != nil {
 		if err := d.PreviewDB.DeletePRAddons(ctx, proj.Name, pr.Number, closed); err != nil {
 			d.Logger.Warn("delete pr addons", "project", proj.Name, "pr", pr.Number, "err", err)
+			failed = append(failed, fmt.Errorf("delete the database copies of PR #%d in %s: %w", pr.Number, proj.Name, err))
 		}
 	}
 	if !closed(ctx) {
-		return
+		return errors.Join(failed...)
 	}
 	// Close the reviewer row (audit history stays).
 	d.closeReviewerSurface(ctx, proj.Name, pr.Number)
+	return errors.Join(failed...)
 }
 
 // otherPreviewEnvsForPR lists the project's live preview envs for PR #N
 // other than exclude: previews of the same PR number on another repo.
-func (d *Dispatcher) otherPreviewEnvsForPR(ctx context.Context, ns, project string, prNumber int, exclude []string) []string {
+func (d *Dispatcher) otherPreviewEnvsForPR(ctx context.Context, ns, project string, prNumber int, exclude []string) ([]string, error) {
 	envs, err := d.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{kube.LabelProject: project})
 	if err != nil {
-		// Unknown: keep the shared clones rather than drop a DB another
-		// preview may be using. The TTL sweep reaps them later.
-		d.Logger.Warn("list envs for PR close", "project", project, "pr", prNumber, "err", err)
-		return []string{"(unknown: list failed)"}
+		return nil, fmt.Errorf("list preview envs of %s: %w", project, err)
 	}
 	var out []string
 	for i := range envs {
@@ -899,7 +929,7 @@ func (d *Dispatcher) otherPreviewEnvsForPR(ctx context.Context, ns, project stri
 		}
 		out = append(out, e.Name)
 	}
-	return out
+	return out, nil
 }
 
 func (d *Dispatcher) onInstallation(ctx context.Context, body []byte) error {
@@ -1066,21 +1096,18 @@ func projectDefaultBranch(proj *kube.KusoProject) string {
 // Preview envs (spec.pullRequest set) are excluded: their branch is a PR
 // head ref, driven by onPullRequest, and must never be matched against a
 // plain branch push here. Envs with an empty spec.branch are excluded too
-// (they'd otherwise widen the gate to every push). Best-effort: a list
-// error returns an empty map, so the gate falls back to default-branch-only
-// (the prior behavior) rather than dropping builds.
+// (they'd otherwise widen the gate to every push).
 //
 // Reads fields off the unstructured env directly (like serviceEffectiveRepo
 // / svcPreviewsDisabled) to avoid a full typed conversion. env.spec.service
 // is the FQN ("<project>-<service>"); the gate keys on the SHORT name, so we
 // strip the project prefix to match.
-func (d *Dispatcher) envBranchesByService(ctx context.Context, project string) map[string]map[string]bool {
+func (d *Dispatcher) envBranchesByService(ctx context.Context, project string) (map[string]map[string]bool, error) {
 	out := map[string]map[string]bool{}
 	raw, err := d.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(d.nsFor(ctx, project)).
 		List(ctx, metav1.ListOptions{LabelSelector: kube.LabelSelector(map[string]string{kube.LabelProject: project})})
 	if err != nil {
-		d.Logger.Error("list envs for branch tracking", "project", project, "err", err)
-		return out
+		return nil, fmt.Errorf("list envs of %s: %w", project, err)
 	}
 	for i := range raw.Items {
 		obj := raw.Items[i].Object
@@ -1105,7 +1132,7 @@ func (d *Dispatcher) envBranchesByService(ctx context.Context, project string) m
 		}
 		out[short][envBranch] = true
 	}
-	return out
+	return out, nil
 }
 
 // ensurePreviewEnv creates (or recreates) the preview KusoEnvironment
@@ -1159,21 +1186,21 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	if existing != nil && !isPreviewOf(existing, proj.Name, serviceFQN) {
 		cerr := fmt.Errorf("environment %s is not a preview of %s; rename one of them", envName, short)
 		d.notifyPreviewRefused(proj.Name, short, t, cerr)
-		return cerr
+		return refusedError{cerr}
 	}
 	// Two branches can share a slug ("agent/x" and "agent-x"); the second
 	// must not take over the first one's environment.
 	if t.branch() && existing != nil && existing.Spec.Branch != pr.HeadRef {
 		cerr := fmt.Errorf("branch %q has the same environment name as branch %q (%s); rename one of them", pr.HeadRef, existing.Spec.Branch, envName)
 		d.notifyPreviewRefused(proj.Name, short, t, cerr)
-		return cerr
+		return refusedError{cerr}
 	}
 	// Before anything is cloned: a new preview claims its host, and an
 	// existing one does when previews.baseDomain moved it.
 	if existing == nil {
 		if cerr := projects.CheckReleaseNameFree(ctx, d.Kube, ns, d.Namespace, envName); cerr != nil {
 			d.notifyPreviewRefused(proj.Name, short, t, cerr)
-			return cerr
+			return reportedError{cerr}
 		}
 	}
 	host := t.host(short, baseDomain)
@@ -1185,7 +1212,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		if cerr := projects.CheckPreviewHost(all, host, proj.Name, envName, baseDomain == proj.Spec.BaseDomain); cerr != nil {
 			cerr = fmt.Errorf("preview host: %w", cerr)
 			d.notifyPreviewRefused(proj.Name, short, t, cerr)
-			return cerr
+			return reportedError{cerr}
 		}
 	}
 	// Attach addon connection secrets + project shared secret so the
@@ -1251,7 +1278,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			// write to the production database on every push. Leave any
 			// existing preview env untouched; the next push retries.
 			d.notifyPreviewRefused(proj.Name, short, t, err)
-			return fmt.Errorf("preview db clone for %s: %w", t, err)
+			return reportedError{fmt.Errorf("preview db clone for %s: %w", t, err)}
 		}
 		pgCloneMap = cloneByOrigin
 	}
@@ -1261,7 +1288,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	baseClones, err := d.Kube.ListKusoAddonsByLabels(ctx, ns, map[string]string{kube.LabelProject: proj.Name, kube.LabelEnv: base.Scope})
 	if err != nil {
 		d.notifyPreviewRefused(proj.Name, short, t, err)
-		return fmt.Errorf("preview base addons for %s: %w", t, err)
+		return reportedError{fmt.Errorf("preview base addons for %s: %w", t, err)}
 	}
 	baseSwap, baseWithheld := stagingConnSwaps(baseClones, proj.Name, pgCloneMap)
 	connSwap := make(map[string]string, len(pgCloneMap)+len(baseSwap))
@@ -1280,7 +1307,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	unclonedProd, readOnly, err := d.unclonedProductionConns(ctx, ns, proj.Name, connSwap)
 	if err != nil {
 		d.notifyPreviewRefused(proj.Name, short, t, err)
-		return fmt.Errorf("preview addon isolation for %s: %w", t, err)
+		return reportedError{fmt.Errorf("preview addon isolation for %s: %w", t, err)}
 	}
 	for k, v := range readOnly {
 		if _, ok := connSwap[k]; !ok {
@@ -1665,6 +1692,8 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		if _, err := d.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(cur *kube.KusoEnvironment) error {
 			spec := desiredSpec
 			spec.EnvFromSecrets = scrub(cur.Spec.EnvFromSecrets)
+			// The last build keeps serving until the new one is promoted.
+			spec.Image = cur.Spec.Image
 			if spec.Files, err = previewFiles(spec.EnvFromSecrets); err != nil {
 				return err
 			}
@@ -1705,9 +1734,9 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	if parentSvc != nil && parentSvc.Spec.FromService != "" {
 		buildService = parentSvc.Spec.FromService
 	}
-	prior := d.priorBuildsForSHA(ctx, ns, proj.Name, buildService, pr.HeadSHA, envName, buildService != short, pr.Number)
+	prior, buildErr := d.priorBuildsForSHA(ctx, ns, proj.Name, buildService, pr.HeadSHA, envName, buildService != short, pr.Number)
 	var seedBuild *kube.KusoBuild
-	if d.Builds != nil && prior.succeeded == nil && !prior.inFlight {
+	if d.Builds != nil && buildErr == nil && prior.succeeded == nil && !prior.inFlight {
 		if b, err := d.Builds.Create(ctx, proj.Name, short, builds.CreateBuildRequest{
 			// The SHA-keyed build ended without an image (cancelled by a
 			// close, or failed): a reopen or redelivery rebuilds the commit
@@ -1735,6 +1764,9 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 					"service", serviceFQN, "pr", pr.Number)
 			} else {
 				d.Logger.Warn("preview build trigger", "service", serviceFQN, "pr", pr.Number, "err", err)
+				if !permanentBuildError(err) {
+					buildErr = fmt.Errorf("build: %w", err)
+				}
 			}
 		}
 	}
@@ -1745,7 +1777,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	// freshly-created env. No-op on a genuine first open (no prior build) —
 	// the trigger above builds + promotes normally.
 	if prior.succeeded != nil {
-		d.stampExistingBuildImage(ctx, ns, prior.succeeded, envName)
+		buildErr = d.stampExistingBuildImage(ctx, ns, prior.succeeded, envName)
 		seedBuild = prior.succeeded
 	}
 	// User-defined seed command (v0.17.0 Phase 2). Runs as a one-shot
@@ -1755,7 +1787,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	// correctly. Best-effort: a seed-job submission failure logs but
 	// doesn't fail the dispatch — the preview pod still comes up;
 	// reviewer sees "seed failed" on the reviewer page.
-	if parentSvc != nil && parentSvc.Spec.Previews != nil && parentSvc.Spec.Previews.Seed != "" {
+	if buildErr == nil && parentSvc != nil && parentSvc.Spec.Previews != nil && parentSvc.Spec.Previews.Seed != "" {
 		buildImage := previewSeedImage(seedBuild, proj.Name, short, pr.HeadSHA)
 		seedEnvVars := envVarsForSeed(mergedEnvVars)
 		if err := d.runPreviewSeedJob(ctx, proj.Name, envName, t.scope(), buildImage, parentSvc.Spec.Previews.Seed, envFromSecrets, seedEnvVars, parentSvc.Spec.PrivateEgress, parentSvc.Spec.PlatformAPIEgress, parentSvc.Spec.SecurityContext); err != nil {
@@ -1782,6 +1814,9 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	}
 	if len(notifyConns) > 0 || len(withheldValues) > 0 {
 		d.notifyPreviewWithheld(proj.Name, short, t, notifyConns, withheldValues)
+	}
+	if buildErr != nil {
+		return buildErr
 	}
 	d.Logger.Info("preview env ready", "env", envName, "preview", t.String())
 	return nil
@@ -2194,15 +2229,14 @@ type priorBuilds struct {
 // reusable leaves the preview on a stale or wrong image. For a fromService
 // worker (viaSource) the source service's preview build for the same PR is
 // the one that promotes into the worker's preview.
-func (d *Dispatcher) priorBuildsForSHA(ctx context.Context, ns, project, service, sha, envName string, viaSource bool, prNumber int) priorBuilds {
+func (d *Dispatcher) priorBuildsForSHA(ctx context.Context, ns, project, service, sha, envName string, viaSource bool, prNumber int) (priorBuilds, error) {
 	var out priorBuilds
 	if sha == "" {
-		return out
+		return out, nil
 	}
 	list, err := d.Kube.ListKusoBuildsByLabels(ctx, ns, map[string]string{kube.LabelProject: project})
 	if err != nil {
-		d.Logger.Warn("list builds for preview", "project", project, "service", service, "err", err)
-		return out
+		return out, fmt.Errorf("list builds: %w", err)
 	}
 	fqn := project + "-" + service
 	pr := strconv.Itoa(prNumber)
@@ -2227,7 +2261,7 @@ func (d *Dispatcher) priorBuildsForSHA(ctx context.Context, ns, project, service
 			out.succeeded = b
 		}
 	}
-	return out
+	return out, nil
 }
 
 // stampExistingBuildImage patches a succeeded build's image onto a
@@ -2237,7 +2271,7 @@ func (d *Dispatcher) priorBuildsForSHA(ctx context.Context, ns, project, service
 // after it completed. For a runtime=worker service (FromService set) the
 // caller passes the source service's build, mirroring what
 // promoteToFromServiceConsumers would have done.
-func (d *Dispatcher) stampExistingBuildImage(ctx context.Context, ns string, b *kube.KusoBuild, envName string) {
+func (d *Dispatcher) stampExistingBuildImage(ctx context.Context, ns string, b *kube.KusoBuild, envName string) error {
 	buildName := b.Name
 	patch := fmt.Sprintf(
 		`{"spec":{"image":{"repository":%q,"tag":%q,"pullPolicy":"IfNotPresent"}}}`,
@@ -2246,12 +2280,13 @@ func (d *Dispatcher) stampExistingBuildImage(ctx context.Context, ns string, b *
 	if _, err := d.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).
 		Patch(ctx, envName, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
 		if !apierrors.IsNotFound(err) {
-			d.Logger.Warn("preview image stamp from existing build", "env", envName, "build", buildName, "err", err)
+			return fmt.Errorf("put build %s on %s: %w", buildName, envName, err)
 		}
-		return
+		return nil
 	}
 	d.Logger.Info("preview env image stamped from existing succeeded build",
 		"env", envName, "build", buildName, "tag", b.Spec.Image.Tag)
+	return nil
 }
 
 // previewSubscribedAddons returns the parent service's SubscribedAddons
