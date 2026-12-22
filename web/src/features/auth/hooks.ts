@@ -3,6 +3,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import { ApiError, clearJwt } from "@/lib/api-client";
+import { STATUS_POLL_MS } from "@/lib/polling";
 import { useRequestMode } from "@/lib/requestMode";
 import { getAuthMethods, getProfile, getSession, login as loginApi } from "./api";
 import type { LoginInput } from "./schemas";
@@ -30,6 +31,8 @@ export interface SessionShape {
     projectRoles: Record<string, "admin" | "editor" | "viewer">;
     projectEnvironments: Record<string, EnvironmentRole[]>;
   };
+  // Answered from the server's cached access during a database outage.
+  degraded: boolean;
 }
 
 export function useSession() {
@@ -57,6 +60,7 @@ export function useSession() {
             projectRoles: p.projectRoles ?? {},
             projectEnvironments: p.projectEnvironments ?? {},
           },
+          degraded: p.degraded ?? false,
         };
       } catch (e) {
         if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
@@ -66,6 +70,7 @@ export function useSession() {
       }
     },
     staleTime: 60_000,
+    refetchInterval: (q) => (q.state.data?.degraded ? STATUS_POLL_MS : false),
   });
 }
 

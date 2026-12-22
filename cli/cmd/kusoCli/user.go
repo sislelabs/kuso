@@ -259,9 +259,13 @@ var userProfileSetCmd = &cobra.Command{
 			FirstName string `json:"firstName"`
 			LastName  string `json:"lastName"`
 			Email     string `json:"email"`
+			Degraded  bool   `json:"degraded"`
 		}
 		if err := json.Unmarshal(resp.Body(), &cur); err != nil {
 			return fmt.Errorf("decode current profile: %w", err)
+		}
+		if cur.Degraded {
+			return fmt.Errorf("kuso can't reach its database, so your current name and email are unknown; try again when it is back")
 		}
 
 		firstName := cur.FirstName
