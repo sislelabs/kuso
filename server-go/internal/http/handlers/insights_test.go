@@ -143,6 +143,60 @@ func TestInsightsWarmBeforeAnyViewDoesNotPanic(t *testing.T) {
 	}
 }
 
+// The p95 query over 6 or 24 hours takes seconds, so a load after a quiet
+// spell reads only what the cache is missing.
+func TestInsightsReadsOnlyTheStepsItIsMissing(t *testing.T) {
+	step := 10 * time.Minute
+	rg := insightsRange{time.Hour, step}
+	end := time.Now().UTC().Truncate(step)
+	at := func(steps int) float64 { return float64(end.Add(time.Duration(steps) * step).Unix()) }
+	set := func(prevEnd int, series map[string][][2]float64) {
+		insightsCache.mu.Lock()
+		defer insightsCache.mu.Unlock()
+		insightsCache.fail = nil
+		insightsCache.m = map[string]*insightsEntry{"t": {end: end.Add(time.Duration(prevEnd) * step), v: insightsTraffic{req: series}}}
+	}
+	var asked insightsRange
+	insightsFetch = func(_ context.Context, rg insightsRange, end time.Time) (insightsTraffic, error) {
+		asked = rg
+		var pts [][2]float64
+		for s := end.Add(-rg.dur); !s.After(end); s = s.Add(rg.step) {
+			pts = append(pts, [2]float64{float64(s.Unix()), 2})
+		}
+		return insightsTraffic{req: map[string][][2]float64{"web": pts, "new": pts}}, nil
+	}
+	t.Cleanup(func() {
+		insightsFetch = fetchInsightsTraffic
+		insightsCache.mu.Lock()
+		insightsCache.m, insightsCache.fail = nil, nil
+		insightsCache.mu.Unlock()
+	})
+
+	set(-2, map[string][][2]float64{
+		"web":  {{at(-8), 1}, {at(-6), 1}, {at(-3), 1}, {at(-2), 1}},
+		"gone": {{at(-8), 1}},
+	})
+	got, err := loadInsightsTraffic(context.Background(), "t", rg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if asked.dur != 2*step {
+		t.Errorf("asked for %s, want the two missing steps", asked.dur)
+	}
+	want := map[string][][2]float64{
+		"web": {{at(-6), 1}, {at(-3), 1}, {at(-2), 2}, {at(-1), 2}, {at(0), 2}},
+		"new": {{at(-2), 2}, {at(-1), 2}, {at(0), 2}},
+	}
+	if !reflect.DeepEqual(got.req, want) {
+		t.Errorf("req = %v, want %v", got.req, want)
+	}
+
+	set(-6, map[string][][2]float64{"web": {{at(-6), 1}}})
+	if _, err := loadInsightsTraffic(context.Background(), "t", rg); err != nil || asked.dur != rg.dur {
+		t.Errorf("a cache as old as the range: asked for %s, %v; want the whole range", asked.dur, err)
+	}
+}
+
 func TestParseResources(t *testing.T) {
 	got := parseResources(map[string]any{
 		"requests": map[string]any{"cpu": "500m", "memory": "512Mi"},
