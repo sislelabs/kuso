@@ -1,6 +1,7 @@
 package previewdb
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -385,6 +386,14 @@ func (c *Cloner) migrateAfterSeed(ctx context.Context, ns, project string, envSc
 		ownerUID = clone.UID
 	}
 
+	// A preview that was already up is on its previous push's image here; the
+	// new one lands when its build finishes and needs its migration too.
+	migrated := map[string]string{}
+	defer func() {
+		if ctx.Err() == nil && slices.ContainsFunc(targets, func(e kube.KusoEnvironment) bool { return e.Spec.Kind == "preview" }) {
+			c.migrateOnImageAfter(ns, project, envScope, cloneFQN, migrated)
+		}
+	}()
 	for i := range targets {
 		if ownHookMigratesSeed(&targets[i]) {
 			// Waiting here would keep the clone's restore lock, which that
@@ -403,6 +412,7 @@ func (c *Cloner) migrateAfterSeed(ctx context.Context, ns, project string, envSc
 				"env", targets[i].Name, "clone", cloneFQN)
 			continue
 		}
+		migrated[env.Name] = env.Spec.Image.Tag
 		job := buildMigrateJob(ns, project, cloneFQN, env, ownerUID, nonce)
 		if err := c.createMigrateJob(ctx, ns, job); err != nil {
 			c.Logger.Warn("preview migrate: create job", "env", env.Name, "clone", cloneFQN, "err", err)
@@ -468,6 +478,8 @@ func (c *Cloner) waitForJobComplete(ctx context.Context, ns, jobName string, tim
 // promoted before giving up on migrating it.
 const migrateWatchWindow = 45 * time.Minute
 
+const migrateWatchEvery = 10 * time.Second
+
 // startMigrateOnNewImage runs the release hook against an existing (kept,
 // not re-seeded) preview clone each time a preview env that mounts it gets a
 // new image. The build poller never runs release Jobs for preview envs, so
@@ -475,6 +487,15 @@ const migrateWatchWindow = 45 * time.Minute
 // watcher per clone: a newer push cancels the previous one and restarts the
 // window.
 func (c *Cloner) startMigrateOnNewImage(ns, project, envScope, cloneFQN string) {
+	if c.Kube == nil || c.Kube.Clientset == nil || c.BaseCtx == nil {
+		return
+	}
+	c.migrateOnImageAfter(ns, project, envScope, cloneFQN, c.migrateTargetTags(c.BaseCtx, ns, envScope, cloneFQN))
+}
+
+// migrateOnImageAfter is startMigrateOnNewImage counting from baseline, the
+// env name -> image tag already migrated.
+func (c *Cloner) migrateOnImageAfter(ns, project, envScope, cloneFQN string, baseline map[string]string) {
 	if c.Kube == nil || c.Kube.Clientset == nil || c.BaseCtx == nil {
 		return
 	}
@@ -489,10 +510,9 @@ func (c *Cloner) startMigrateOnNewImage(ns, project, envScope, cloneFQN string) 
 	c.migrateWatch[cloneFQN] = cancel
 	c.seedMu.Unlock()
 
-	baseline := c.migrateTargetTags(ctx, ns, envScope, cloneFQN)
 	go func() {
 		defer cancel()
-		c.watchAndMigrate(ctx, ns, project, envScope, cloneFQN, baseline, 10*time.Second)
+		c.watchAndMigrate(ctx, ns, project, envScope, cloneFQN, baseline, cmp.Or(c.migrateEvery, migrateWatchEvery))
 	}()
 }
 

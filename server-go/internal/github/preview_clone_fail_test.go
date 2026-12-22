@@ -92,8 +92,9 @@ func TestDispatch_PROpened_CloneFailureFailsClosed(t *testing.T) {
 		},
 		"repository": {"full_name": "example/alpha"}
 	}`)
-	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
-		t.Fatalf("Dispatch pr: %v", err)
+	// The user was told already, but Redeliver must still try again.
+	if err := d.Dispatch(context.Background(), "pull_request", body); !allReported(err) {
+		t.Fatalf("Dispatch pr: %v, want the reported failure", err)
 	}
 
 	env, err := d.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-pr-42")
