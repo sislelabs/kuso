@@ -298,3 +298,26 @@ func TestEmit_NonLeaderEnqueuesAndRunsHook(t *testing.T) {
 		t.Errorf("event hook ran %d times on a non-singletons-leader, want 1", hookCalls)
 	}
 }
+
+// A muted project's error alert was delivered but its all-clear was not.
+func TestEmit_MutedProjectGetsTheAllClearOfItsPages(t *testing.T) {
+	d := openNotifyTestDB(t)
+	addChannel(t, d, "ops", nil)
+	if err := d.SetProjectNotificationMute(context.Background(), "shop", "ivo"); err != nil {
+		t.Fatal(err)
+	}
+	disp := New(d, quietLogger(), 0)
+	extra := func(sev string) map[string]string {
+		return map[string]string{"project": "shop", "rule_id": "r1", "severity": sev}
+	}
+	disp.Emit(AlertFired("5xx", "b", "warn", extra("warn")))
+	disp.Emit(AlertResolved("5xx", "ok", extra("warn")))
+	if got := outboxChannels(t, d); len(got) != 0 {
+		t.Fatalf("a muted warn alert reached %v", got)
+	}
+	disp.Emit(AlertFired("5xx", "b", "error", extra("error")))
+	disp.Emit(AlertResolved("5xx", "ok", extra("error")))
+	if got := outboxChannels(t, d); len(got) != 2 {
+		t.Fatalf("outbox rows = %d, want the page and its all-clear", len(got))
+	}
+}

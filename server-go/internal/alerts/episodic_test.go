@@ -578,3 +578,15 @@ func TestEvalEpisodeErrorIsInert(t *testing.T) {
 		t.Fatalf("episodic evaluator called %d times", called.Load())
 	}
 }
+
+func TestFireBody_ListsEveryTarget(t *testing.T) {
+	var f finding
+	f.add("a", "a.example.com expires in 3 days")
+	f.add("b", "b.example.com expires in 3 days")
+	if got := fireBody(f, []string{"a"}, 1); got != "a.example.com expires in 3 days" {
+		t.Errorf("one target = %q", got)
+	}
+	if got, want := fireBody(f, f.targets, 3), "• a.example.com expires in 3 days\n• b.example.com expires in 3 days\n(1 more already firing)"; got != want {
+		t.Errorf("two targets = %q, want %q", got, want)
+	}
+}

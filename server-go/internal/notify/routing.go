@@ -91,3 +91,15 @@ func wantsType(n db.Notification, t EventType) bool {
 	skip, _ := n.Config[ConfigSkipCritical].(bool)
 	return alwaysSend[t] && len(n.Pipelines) == 0 && !skip
 }
+
+// bypassesMute: an error-severity alert reaches channels even from a muted
+// project. A mute silences deploy chatter, but a rule the team marked
+// error is a page, and swallowing it turns "stop pinging us" into "never
+// learn prod is down". Its all-clear follows it (Extra["severity"] is the
+// severity it fired with), or the channel shows it open forever.
+func bypassesMute(e Event) bool {
+	if e.Type != EventAlertFired {
+		return false
+	}
+	return e.Severity == "error" || isResolvedAlert(e) && normalizeSeverity(e.Extra["severity"]) == "error"
+}

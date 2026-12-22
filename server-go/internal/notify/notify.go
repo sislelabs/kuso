@@ -625,13 +625,7 @@ func (d *Dispatcher) enqueueOutbox(parent context.Context, e Event) error {
 	// health) are never muted. Fail-open: if the mute read errors,
 	// deliver — a missed mute beats silently dropped notifications.
 	//
-	// Error-severity alert.fired bypasses the mute: mute exists to
-	// silence deploy chatter, but an alert rule the team explicitly
-	// marked severity=error is a page ("service down"), and a mute
-	// that swallows pages turns "stop pinging us" into "never learn
-	// prod is down". info/warn alerts stay muted with everything else.
-	pageThrough := e.Type == EventAlertFired && e.Severity == "error"
-	if e.Project != "" && !pageThrough {
+	if e.Project != "" && !bypassesMute(e) {
 		if muted, merr := d.cachedMutedProjects(ctx); merr != nil {
 			d.logger.Warn("notify: list muted projects", "err", merr)
 		} else if muted[e.Project] {
@@ -1549,7 +1543,7 @@ func (d *Dispatcher) DeliverNow(ctx context.Context, e Event) (results []Deliver
 	if err != nil {
 		return nil, false, fmt.Errorf("notify: list channels: %w", err)
 	}
-	if e.Project != "" && !(e.Type == EventAlertFired && e.Severity == "error") {
+	if e.Project != "" && !bypassesMute(e) {
 		if m, merr := d.cachedMutedProjects(ctx); merr == nil && m[e.Project] {
 			muted = true
 		}
