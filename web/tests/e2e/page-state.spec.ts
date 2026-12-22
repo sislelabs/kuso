@@ -437,3 +437,75 @@ test("insights shows every section to someone who can't read servers or backups"
   await page.goto("/insights");
   for (const name of ["Outliers", "Recent changes"]) await expect(page.getByRole("heading", { name })).toBeVisible();
 });
+
+test("canvas cards hold every combination of lines without overlapping", async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await mockApi(page);
+  const states: Record<string, { status: object; uptime?: string }> = {
+    live: { status: { state: "running", ready: true } },
+    silent: { status: { state: "running", ready: true }, uptime: "down" },
+    degraded: { status: { state: "degraded", ready: true, replicas: { ready: 1, desired: 2, max: 3 } } },
+    crashing: { status: { state: "crashlooping", ready: false, stateDetail: "back-off restarting failed container" } },
+    stuck: { status: { state: "stuck", ready: false, stateDetail: "The server is low on disk, so the container can't be placed" } },
+    rolling: { status: { state: "deploying", ready: true } },
+    "rollout-failing": { status: { state: "rollout_failing", ready: true } },
+    asleep: { status: { state: "sleeping", ready: true } },
+  };
+  const names: string[] = [];
+  const parts = (name: string) => ({ state: name.replace(/-[01]{3}$/, ""), flags: name.slice(-3) });
+  for (const s of Object.keys(states)) for (let i = 0; i < 8; i++) names.push(`${s}-${i.toString(2).padStart(3, "0")}`);
+  const labels = (service: string) => ({ "kuso.sislelabs.com/project": "shop", "kuso.sislelabs.com/service": service, "kuso.sislelabs.com/env": "production" });
+  const envs = names.map((n) => ({
+    metadata: { name: `shop-${n}-production`, labels: labels(n) },
+    spec: { project: "shop", service: `shop-${n}`, kind: "production", branch: "main", host: `${n}.example.com`, tlsEnabled: true, additionalHosts: parts(n).flags[2] === "1" ? [`${n}.shop.test`] : [] },
+    status: { imageTag: "a1b2c3d", lastDeployedAt: new Date().toISOString(), replicas: { ready: 1, desired: 1, max: 3 }, ...states[parts(n).state].status },
+  }));
+  const services = names.map((n) => ({ metadata: { name: `shop-${n}`, labels: { "kuso.sislelabs.com/service": n } }, spec: { project: "shop", runtime: "dockerfile", port: 8080 } }));
+  const flagged = (i: number) => names.filter((n) => parts(n).flags[i] === "1");
+  const json = (path: RegExp, body: unknown) => page.route(path, (route) => route.fulfill({ json: body }));
+  await json(/\/api\/projects\/shop$/, { project: { metadata: { name: "shop" }, spec: {} }, services, environments: envs });
+  await json(/\/api\/projects\/shop\/(addons|crons)$/, []);
+  await json(/\/api\/projects\/shop\/builds\/latest/, Object.fromEntries(flagged(0).map((n) => [n, { id: "b1", serviceName: `shop-${n}`, branch: "main", commitSha: "deadbeef", status: "failed" }])));
+  await json(/\/api\/projects\/shop\/errors\/summary/, { since: "24h", services: Object.fromEntries(flagged(1).map((n) => [n, { occurrences: 1700, groups: 3, lastSeen: "" }])) });
+  await json(/\/api\/projects\/shop\/vulns/, {
+    mode: "report",
+    images: flagged(1).map((n) => ({ ownerKind: "service", project: "shop", service: n, env: "production", scan: { status: "succeeded", counts: { critical: 12, high: 0, medium: 0, low: 0, unknown: 0, fixableCritical: 12, fixableHigh: 0 } } })),
+  });
+  await json(/\/api\/domains\/status$/, {
+    projects: { shop: flagged(2).map((n) => ({ service: n, env: "production", domains: [{ host: `${n}.shop.test`, dns: { status: "mismatch" }, tls: { status: "active" } }] })) },
+  });
+  await json(/\/api\/projects\/shop\/uptime/, {
+    enabled: true,
+    services: names.filter((n) => states[parts(n).state].uptime).map((n) => ({ service: n, env: `shop-${n}-production`, state: "down", url: "", statusCode: 502 })),
+  });
+  await page.goto("/projects/shop");
+  const cards = page.locator(".react-flow__node");
+  await expect(cards).toHaveCount(names.length);
+  await expect(page.getByRole("link", { name: /^DNS points elsewhere for/ })).toHaveCount(names.length / 2);
+  const faults = () =>
+    cards.evaluateAll((els) => {
+      const out: string[] = [];
+      const boxes = els.map((el) => ({ id: el.getAttribute("data-id") ?? "", el, r: el.getBoundingClientRect() }));
+      boxes.forEach((a, i) => {
+        for (const b of boxes.slice(i + 1)) {
+          if (a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1) out.push(`${a.id} overlaps ${b.id}`);
+        }
+        const card = a.el.querySelector("[data-node-context]")!;
+        const edge = card.getBoundingClientRect();
+        for (const c of card.querySelectorAll("p, span, a, button")) {
+          const r = c.getBoundingClientRect();
+          if (r.width === 0 || c.closest(".sr-only, .react-flow__handle, [data-canvas-node]")) continue;
+          if (r.right > edge.right + 1 || r.bottom > edge.bottom + 1) out.push(`${a.id} spills: ${c.textContent}`);
+        }
+      });
+      return out;
+    });
+  await page.waitForTimeout(500);
+  expect(await faults()).toEqual([]);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/canvas.png` });
+  await page.getByRole("button", { name: /smaller cards|compact/i }).click();
+  await page.waitForTimeout(500);
+  expect(await faults()).toEqual([]);
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/canvas-compact.png` });
+});

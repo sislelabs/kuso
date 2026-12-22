@@ -13,6 +13,7 @@ import {
   COMPACT_SERVICE_NODE_HEIGHT,
   COMPACT_SERVICE_NODE_WIDTH,
   CRON_NODE_CHROME,
+  SERVICE_NODE_MIN_HEIGHT,
   serviceNodeWidth,
   smallNodeWidth,
 } from "./geometry";
@@ -22,8 +23,12 @@ const NODE_HEIGHT = 140;
 
 const compactNode = (n: Node) => n.type === "service" && (n.data as { compact?: unknown }).compact === true;
 
-function heightOf(n: Node): number {
-  return compactNode(n) ? COMPACT_SERVICE_NODE_HEIGHT : NODE_HEIGHT;
+// Rendered heights by node id. A service card grows by a line for its
+// badges, a domain warning, a failed build and a failure's cause.
+export type NodeHeights = Readonly<Record<string, number>>;
+
+function heightOf(n: Node, measured: NodeHeights): number {
+  return compactNode(n) ? COMPACT_SERVICE_NODE_HEIGHT : Math.max(NODE_HEIGHT, measured[n.id] ?? 0);
 }
 
 // Cards widen for long names; lay them out at the width they render.
@@ -45,7 +50,7 @@ function widthOf(n: Node): number {
   return serviceNodeWidth(serviceLabel(typeof d.project === "string" ? d.project : "", d.service));
 }
 
-export function autoLayout(nodes: Node[], edges: Edge[]): Node[] {
+export function autoLayout(nodes: Node[], edges: Edge[], measured: NodeHeights = {}): Node[] {
   const g = new dagre.graphlib.Graph();
   g.setGraph({ rankdir: "LR", nodesep: 32, ranksep: 96 });
   g.setDefaultEdgeLabel(() => ({}));
@@ -55,7 +60,7 @@ export function autoLayout(nodes: Node[], edges: Edge[]): Node[] {
   // without a stored layout lands the same way every time.
   const byId = (a: { id: string }, b: { id: string }) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
   [...nodes].sort(byId).forEach((n) => {
-    g.setNode(n.id, { width: widthOf(n), height: heightOf(n) });
+    g.setNode(n.id, { width: widthOf(n), height: heightOf(n, measured) });
   });
   [...edges].sort(byId).forEach((e) => {
     g.setEdge(e.source, e.target);
@@ -69,7 +74,7 @@ export function autoLayout(nodes: Node[], edges: Edge[]): Node[] {
       ...n,
       position: {
         x: pos.x - widthOf(n) / 2,
-        y: pos.y - heightOf(n) / 2,
+        y: pos.y - heightOf(n, measured) / 2,
       },
     };
   });
@@ -124,4 +129,24 @@ export function applyStoredLayout(nodes: Node[], stored: StoredLayout): Node[] {
     }
     return n;
   });
+}
+
+const MIN_CARD_GAP = 16;
+
+// makeRoomForGrownCards moves a card down when the one above it grew over
+// it. Cards the user placed on top of each other stay as they are.
+export function makeRoomForGrownCards(nodes: Node[], measured: NodeHeights): Node[] {
+  const base = (n: Node) => (n.type === "service" && !compactNode(n) ? SERVICE_NODE_MIN_HEIGHT : COMPACT_SERVICE_NODE_HEIGHT);
+  const real = (n: Node) => (compactNode(n) ? COMPACT_SERVICE_NODE_HEIGHT : Math.max(base(n), measured[n.id] ?? 0));
+  const y = new Map(nodes.map((n) => [n.id, n.position.y]));
+  const byY = [...nodes].sort((a, b) => a.position.y - b.position.y);
+  byY.forEach((low, i) => {
+    for (const high of byY.slice(0, i)) {
+      const sameColumn = high.position.x < low.position.x + widthOf(low) && low.position.x < high.position.x + widthOf(high);
+      if (!sameColumn || high.position.y + base(high) > low.position.y) continue;
+      const bottom = y.get(high.id)! + real(high);
+      if (bottom > y.get(low.id)!) y.set(low.id, bottom + MIN_CARD_GAP);
+    }
+  });
+  return nodes.map((n) => (y.get(n.id) === n.position.y ? n : { ...n, position: { ...n.position, y: y.get(n.id)! } }));
 }
