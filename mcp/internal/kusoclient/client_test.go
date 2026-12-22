@@ -120,3 +120,51 @@ func TestGetJSONIgnoresBodyWhenOutNil(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 }
+
+// A front that turns http into https with a 301, or an auth page, must not
+// make a write look done.
+func TestWritesNeedAnAnswerFromKuso(t *testing.T) {
+	var got []string
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = append(got, r.Method+" "+r.URL.Path)
+		if strings.HasSuffix(r.URL.Path, "/wall") {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			_, _ = w.Write([]byte("<html>sign in</html>"))
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer target.Close()
+	c, _ := newTestClient(t, func(w http.ResponseWriter, r *http.Request) {
+		code := http.StatusMovedPermanently
+		if strings.HasPrefix(r.URL.Path, "/308") {
+			code = http.StatusPermanentRedirect
+		}
+		w.Header().Set("Location", target.URL+r.URL.Path)
+		w.WriteHeader(code)
+	})
+	for _, tc := range []struct {
+		method, path string
+		ok           bool
+	}{
+		{"GET", "/301/x", true},
+		{"DELETE", "/301/x", false},
+		{"POST", "/301/x", false},
+		{"DELETE", "/308/x", true},
+		{"GET", "/301/wall", false},
+		{"POST", "/308/wall", false},
+	} {
+		got = nil
+		err := c.doJSON(context.Background(), tc.method, tc.path, nil, nil)
+		if (err == nil) != tc.ok || err != nil && !errors.Is(err, ErrNotKuso) {
+			t.Errorf("%s %s: err = %v", tc.method, tc.path, err)
+		}
+		if tc.ok && (len(got) != 1 || got[0] != tc.method+" "+tc.path) {
+			t.Errorf("%s %s reached the server as %v", tc.method, tc.path, got)
+		}
+	}
+	if err := c.PostJSONTimeout(context.Background(), "/301/x", nil, nil, 0); !errors.Is(err, ErrNotKuso) {
+		t.Errorf("a POST with its own timeout: err = %v", err)
+	}
+}
