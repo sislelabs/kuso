@@ -15,6 +15,7 @@ import (
 	"kuso/server/internal/health"
 	"kuso/server/internal/nodejoin"
 	"kuso/server/internal/platformdrift"
+	"kuso/server/internal/reqlog"
 	"kuso/server/internal/version"
 )
 
@@ -30,7 +31,9 @@ const (
 	// than this release ships (warning), or was edited by hand (info).
 	KindPlatformManifest Kind = "platform_manifest"
 	// KindPlatformDown: a component of kuso itself isn't serving.
-	KindPlatformDown        Kind = "platform_down"
+	KindPlatformDown Kind = "platform_down"
+	// KindAccessLogOff: deploy checks and the request log have no traffic to read.
+	KindAccessLogOff        Kind = "access_log_off"
 	platformType                 = "platform"
 	heartbeatEnv                 = "KUSO_HEARTBEAT_URL" // read by internal/health/heartbeat.go
 	k3sTokenSecretName           = "kuso-k3s-token"
@@ -52,6 +55,9 @@ func (s *Scanner) platformIssues(ctx context.Context, ns string) []Issue {
 	if iss, ok := s.operatorMemoryIssue(ctx); ok {
 		out = append(out, iss)
 	}
+	if iss, ok := s.accessLogIssue(ctx); ok {
+		out = append(out, iss)
+	}
 	if strings.TrimSpace(os.Getenv(heartbeatEnv)) == "" {
 		out = append(out, Issue{
 			Resource: "kuso-server", Namespace: ns, Type: platformType,
@@ -64,6 +70,30 @@ func (s *Scanner) platformIssues(ctx context.Context, ns string) []Issue {
 		})
 	}
 	return out
+}
+
+// accessLogIssue says once what would otherwise read as "not enough traffic
+// to judge" on every deploy. KUSO_REQUEST_LOG=off is a choice, not a problem.
+func (s *Scanner) accessLogIssue(ctx context.Context) (Issue, bool) {
+	if !reqlog.LoadConfig().Enabled {
+		return Issue{}, false
+	}
+	pods, err := reqlog.Pods(ctx, s.Kube)
+	if err != nil || len(pods) == 0 {
+		return Issue{}, false
+	}
+	st, err := reqlog.Detect(ctx, s.Kube)
+	if err != nil || !st.Found || st.Enabled {
+		return Issue{}, false
+	}
+	return Issue{
+		Resource: "traefik", Namespace: pods[0].Namespace, Type: platformType,
+		Kind: KindAccessLogOff, Severity: SeverityInfo,
+		Summary: "Traefik access log is off, so deploy checks can't see traffic",
+		Detail: "A deploy is judged only by restarts, new errors in the logs and the service's own checks: " +
+			"a rise in 5xx answers or slow requests goes unnoticed. The Requests tab stays empty too.",
+		Fix: "Turn the log on (it restarts the Traefik pods once): https://github.com/sislelabs/kuso/blob/main/docs/REQUEST_LOG.md",
+	}, true
 }
 
 // platformEffects says what stops while a component is down.

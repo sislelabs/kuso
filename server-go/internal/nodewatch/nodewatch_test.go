@@ -271,3 +271,20 @@ func TestCordonMarksNodeWeTransition(t *testing.T) {
 		t.Errorf("cordon() should stamp our marker on a node we transition, got %q", got.Annotations[CordonAnnotation])
 	}
 }
+
+// A node kuso paged about while an admin had it cordoned (so without our
+// marker) stays cordoned when it recovers.
+func TestTickPagedForeignCordonSurvivesRecovery(t *testing.T) {
+	cs := kubefake.NewSimpleClientset(readyNode("worker", true, nil))
+	w := &Watcher{Kube: &kube.Client{Clientset: cs}, Logger: slogDiscard(),
+		notReadySince: map[string]time.Time{"worker": time.Now().Add(-10 * time.Minute)},
+		alerted:       map[string]struct{}{"worker": {}}}
+	w.tick(context.Background())
+	got, err := cs.CoreV1().Nodes().Get(context.Background(), "worker", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !got.Spec.Unschedulable {
+		t.Fatal("the admin's cordon was lifted")
+	}
+}

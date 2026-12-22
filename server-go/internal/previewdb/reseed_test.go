@@ -6,8 +6,12 @@ import (
 	"testing"
 	"time"
 
+	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/kube"
 )
@@ -139,5 +143,47 @@ func TestEnsureEnvAddons_RecordsAFailedSeed(t *testing.T) {
 	c.markSeedPending(context.Background(), "kuso", "alpha-pg-qa", "alpha-pg")
 	if state, _ := kube.SeedStateOf(getAddon(t, dyn, "alpha-pg-qa").Annotations); state != kube.SeedRunning {
 		t.Fatalf("after a new seed started: %q, want running", state)
+	}
+}
+
+// ops-4: a push keeps the preview's old image until its build is done, so a
+// seed that finishes first meets the old image. The new one still needs its
+// migration.
+func TestMigrateAfterSeed_AlsoMigratesTheNextImage(t *testing.T) {
+	t.Parallel()
+	env := previewEnvCR("alpha-web-pr-7", []string{"alpha-pg-pr-7-conn"}, []string{"migrate"}, "old")
+	env.Labels = map[string]string{kube.LabelEnv: "preview-pr-7"}
+	c := newFakeCloner(t, &env)
+	c.migrateEvery = 5 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	c.BaseCtx = ctx
+	images := make(chan string, 8)
+	c.Kube.Clientset.(*kubefake.Clientset).PrependReactor("create", "jobs", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		j := a.(k8stesting.CreateAction).GetObject().(*batchv1.Job)
+		j.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}}
+		images <- j.Spec.Template.Spec.Containers[0].Image
+		return false, nil, nil
+	})
+	next := func() string {
+		select {
+		case img := <-images:
+			return img
+		case <-time.After(5 * time.Second):
+			return "no migration"
+		}
+	}
+	c.migrateAfterSeed(ctx, "kuso", "alpha", "preview-pr-7", "alpha-pg-pr-7", 1)
+	if got := next(); got != "registry/app:old" {
+		t.Fatalf("after the seed: %s", got)
+	}
+	if _, err := c.Kube.UpdateKusoEnvironmentWithRetry(ctx, "kuso", env.Name, func(e *kube.KusoEnvironment) error {
+		e.Spec.Image.Tag = "new"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if got := next(); got != "registry/app:new" {
+		t.Errorf("after the build: %s, want a migration of the new image", got)
 	}
 }

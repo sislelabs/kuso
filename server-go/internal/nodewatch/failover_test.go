@@ -8,6 +8,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/kube"
@@ -53,6 +54,7 @@ func TestTickEvictsStatelessPodsFromUnreachableNode(t *testing.T) {
 	now := time.Now()
 	cs := kubefake.NewSimpleClientset(
 		unknownNode("dead", now.Add(-2*time.Minute), nil),
+		readyNode("alive", false, nil),
 		nodePod("web", "dead", "kusoenvironment", true, false),
 		nodePod("vol", "dead", "kusoenvironment", true, true),
 		nodePod("pg-0", "dead", "kusoaddon", false, true),
@@ -124,5 +126,35 @@ func TestAddonGuidanceNamesStrandedAddons(t *testing.T) {
 	}
 	if addonGuidance(nil) != "" {
 		t.Error("no addons must add no text")
+	}
+}
+
+// Every worker silent at once is a control plane that lost its network, not
+// that many dead machines: their pods still serve, so none is deleted early.
+func TestTickEvictsOnlyWhenOtherNodesCanTakeThePods(t *testing.T) {
+	now := time.Now()
+	down := func(name string) *corev1.Node { return unknownNode(name, now.Add(-70*time.Second), nil) }
+	tainted := readyNode("cp", false, nil)
+	tainted.Spec.Taints = []corev1.Taint{{Key: "node-role.kubernetes.io/control-plane", Effect: corev1.TaintEffectNoSchedule}}
+	for name, tc := range map[string]struct {
+		nodes []runtime.Object
+		evict bool
+	}{
+		"all three workers":                       {[]runtime.Object{readyNode("cp", false, nil), down("w1"), down("w2"), down("w3")}, false},
+		"one of three workers":                    {[]runtime.Object{readyNode("cp", false, nil), down("w1"), readyNode("w2", false, nil), readyNode("w3", false, nil)}, true},
+		"the only worker":                         {[]runtime.Object{readyNode("cp", false, nil), down("w1")}, true},
+		"the only worker, control plane tainted":  {[]runtime.Object{tainted, down("w1")}, false},
+		"the only worker, control plane cordoned": {[]runtime.Object{readyNode("cp", true, nil), down("w1")}, false},
+	} {
+		cs := kubefake.NewSimpleClientset(append(tc.nodes, nodePod("web-1", "w1", "kusoenvironment", true, false))...)
+		w := &Watcher{Kube: &kube.Client{Clientset: cs}, Logger: slogDiscard(), notReadySince: map[string]time.Time{}, alerted: map[string]struct{}{}}
+		w.tick(context.Background())
+		pods, err := cs.CoreV1().Pods("").List(context.Background(), metav1.ListOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if evicted := len(pods.Items) == 0; evicted != tc.evict {
+			t.Errorf("%s unreachable: evicted=%v, want %v", name, evicted, tc.evict)
+		}
 	}
 }

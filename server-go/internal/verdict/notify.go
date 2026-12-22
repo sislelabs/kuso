@@ -9,7 +9,8 @@ import (
 	"kuso/server/internal/notify"
 )
 
-// Event is the notification for a decided verdict.
+// Event is the notification for a healthy or regressed verdict. An
+// inconclusive one sends none: it asks nothing of anyone.
 func Event(e Env, v db.DeployVerdict) notify.Event {
 	ev := notify.Event{
 		Project: e.Project, Service: e.Service, Env: e.Group,
@@ -46,10 +47,6 @@ func Event(e Env, v db.DeployVerdict) notify.Event {
 	case StateHealthy:
 		ev.Type, ev.Severity = notify.EventDeployVerified, "info"
 		ev.Title = "✓ Healthy · " + scope
-		ev.Description = fmt.Sprintf("%s: %s.", what, v.Summary)
-	default:
-		ev.Type, ev.Severity = notify.EventDeployVerified, "info"
-		ev.Title = "· Not enough traffic to judge · " + scope
 		ev.Description = fmt.Sprintf("%s: %s.", what, v.Summary)
 	}
 	ev.Body = ev.Description

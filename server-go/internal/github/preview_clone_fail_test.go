@@ -92,8 +92,9 @@ func TestDispatch_PROpened_CloneFailureFailsClosed(t *testing.T) {
 		},
 		"repository": {"full_name": "example/alpha"}
 	}`)
-	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
-		t.Fatalf("Dispatch pr: %v", err)
+	// The user was told already, but Redeliver must still try again.
+	if err := d.Dispatch(context.Background(), "pull_request", body); !allReported(err) {
+		t.Fatalf("Dispatch pr: %v, want the reported failure", err)
 	}
 
 	env, err := d.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-pr-42")
@@ -106,5 +107,8 @@ func TestDispatch_PROpened_CloneFailureFailsClosed(t *testing.T) {
 	ev := rec.events[0]
 	if ev.Severity != "error" || ev.Project != "alpha" || ev.Service != "web" || !strings.Contains(ev.Body, "admission webhook timeout") {
 		t.Errorf("failure event lacks project/service/cause: %+v", ev)
+	}
+	if want := "https://github.com/example/alpha/pull/42"; ev.URL != want || len(ev.Links) != 1 || ev.Links[0].URL != want {
+		t.Errorf("card links = %q %+v, want %s", ev.URL, ev.Links, want)
 	}
 }

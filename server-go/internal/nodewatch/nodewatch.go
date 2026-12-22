@@ -182,6 +182,7 @@ func (w *Watcher) tick(ctx context.Context) {
 	var actions []pendingAction
 	w.mu.Lock()
 	seen := map[string]struct{}{}
+	mayEvict := evictionHelps(nodes, now)
 	for _, n := range nodes {
 		seen[n.Name] = struct{}{}
 		ready := isReady(n)
@@ -232,7 +233,7 @@ func (w *Watcher) tick(ctx context.Context) {
 		// Independent of the cordon/page threshold below: the stateless
 		// service pods on an unreachable node are rescheduled as soon as
 		// the outage is unambiguous, not after the 5-min page window.
-		if shouldEvict(n, now, evictAfter()) {
+		if mayEvict && shouldEvict(n, now, evictAfter()) {
 			actions = append(actions, pendingAction{kind: "evict", node: n})
 		}
 		first, ok := w.notReadySince[n.Name]

@@ -2,9 +2,11 @@ package verdict
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"strings"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"kuso/server/internal/audit"
@@ -382,5 +384,86 @@ func TestWatcherStart_StaleNonBumpBaselineNotReported(t *testing.T) {
 	r.tick(env("b1", "reg/web:1", r.now.Add(-time.Hour)))
 	if got := r.row(0); got.State != StateBaseline || len(*r.reports) != 0 {
 		t.Fatalf("state %s reports %d, want baseline and no report", got.State, len(*r.reports))
+	}
+}
+
+// deadlineStore refuses an expired context, as database/sql does.
+type deadlineStore struct{ *memStore }
+
+func (s deadlineStore) NewErrorFingerprints(ctx context.Context, project, svc, env string, from, to time.Time, lookback time.Duration, limit int) ([]db.NewErrorGroup, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	return s.memStore.NewErrorFingerprints(ctx, project, svc, env, from, to, lookback, limit)
+}
+
+// A version that accepts connections and never answers used up the whole
+// tick, so it was never judged and no other environment was looked at.
+func TestWatcherHungVersionGoesBackAndStarvesNobody(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRig(t)
+		r.w.DB = deadlineStore{r.store}
+		r.w.Checker = Checker{Do: func(req *http.Request) (*http.Response, error) {
+			<-req.Context().Done()
+			return nil, req.Context().Err()
+		}}
+		zed := func(build, image string, since time.Time) Env {
+			e := env(build, image, since)
+			e.Name, e.Service, e.ServiceFQN = "shop-zed-production", "zed", "shop-zed"
+			return e
+		}
+		r.tick(env("b1", "reg/web:1", r.now.Add(-time.Hour)), zed("z1", "reg/zed:1", r.now.Add(-time.Hour)))
+		r.now = r.now.Add(time.Hour)
+		web := env("b2", "reg/web:2", r.now)
+		web.Verify = &kube.KusoServiceVerify{Checks: []kube.KusoVerifyCheck{{Path: "/a", TimeoutSeconds: 30}, {Path: "/b"}, {Path: "/c"}}}
+		began := time.Now()
+		r.tick(web, zed("z2", "reg/zed:2", r.now))
+		if took := time.Since(began); took > 30*time.Second {
+			t.Errorf("the tick took %s, want the slowest check's 30s", took)
+		}
+		got := map[string]db.DeployVerdict{}
+		for _, v := range r.store.rows {
+			got[v.Build] = v
+		}
+		if v := got["b2"]; v.State != StateRegressed || v.Guard != GuardReverted || len(r.acts.reverts) != 1 {
+			t.Errorf("hung version: %+v, %d reverts", v, len(r.acts.reverts))
+		}
+		if got["z2"].State != StateWatching {
+			t.Errorf("the other service's deploy: %+v, want it recorded", got["z2"])
+		}
+	})
+}
+
+func TestWatcherTakesUpTheLongestUntouchedFirst(t *testing.T) {
+	r := newRig(t)
+	r.w.defaults()
+	r.cluster.envs = nil
+	for i := range 3 {
+		e := env("b1", "reg/web:1", r.now.Add(-time.Duration(i)*time.Minute))
+		e.Name = fmt.Sprintf("shop-web-%d", i)
+		r.cluster.envs = append(r.cluster.envs, e)
+	}
+	r.w.tried = map[string]time.Time{"kuso/shop-web-2": r.now}
+	due, _ := r.w.due(context.Background())
+	var got []string
+	for _, d := range due {
+		got = append(got, d.Name)
+	}
+	if want := "shop-web-1 shop-web-0 shop-web-2"; strings.Join(got, " ") != want {
+		t.Errorf("order %v, want %s", got, want)
+	}
+}
+
+func TestWatcherInconclusiveNotifiesNobody(t *testing.T) {
+	r := newRig(t)
+	r.w.RequestLog = func(context.Context) bool { return false }
+	r.tick(env("b1", "reg/web:1", r.now.Add(-time.Hour)))
+	r.now = r.now.Add(time.Hour)
+	e := env("b2", "reg/web:2", r.now)
+	r.tick(e)
+	r.now = r.now.Add(3 * time.Minute)
+	r.tick(e)
+	if got := r.row(1); got.State != StateInconclusive || len(*r.sent) != 0 || len(*r.reports) != 1 {
+		t.Fatalf("%s: %d notifications, %d reports; want inconclusive, none, one", got.State, len(*r.sent), len(*r.reports))
 	}
 }
