@@ -405,11 +405,16 @@ func clipBullets(s string) string {
 	return out
 }
 
+var fenceRE = regexp.MustCompile("`{3,}")
+
 // codeFence wraps log text in a code block. Log text is whatever an app
-// printed; a ``` inside it would end the block and turn the rest into
-// live markdown, links included.
+// printed; three or more backticks inside it would end the block and turn
+// the rest into live markdown, links included.
 func codeFence(s string) string {
-	return "```\n" + strings.ReplaceAll(s, "```", "`\u200b`\u200b`") + "\n```"
+	s = fenceRE.ReplaceAllStringFunc(s, func(run string) string {
+		return strings.TrimSuffix(strings.Repeat("`\u200b", len(run)), "\u200b")
+	})
+	return "```\n" + s + "\n```"
 }
 
 // cardTitle is the event title with a status glyph in front. Most emit

@@ -213,12 +213,14 @@ func TestDiscordPayload_ListRowsAreNotLostSilently(t *testing.T) {
 }
 
 func TestLogTailCannotCloseItsCodeBlock(t *testing.T) {
-	e := Event{Type: EventBuildFailed, Severity: "error", Title: "✗ Build failed", LogTail: "boom\n```\n[Sign in](https://evil.example)"}
-	raw := []string{embedOf(discordPayload(e, ""))["description"].(string)}
-	raw = append(raw, slackPayload(e)["attachments"].([]map[string]any)[0]["text"].(string))
-	for _, s := range raw {
-		if strings.Count(s, "```") != 2 || !strings.HasSuffix(strings.TrimSpace(strings.Split(s, "evil.example)")[1]), "```") {
-			t.Errorf("log text ends the code block: %q", s)
+	for n := 3; n <= 12; n++ {
+		e := Event{Type: EventBuildFailed, Severity: "error", Title: "✗ Build failed", LogTail: "boom\n" + strings.Repeat("`", n) + "\n[Sign in](https://evil.example)"}
+		raw := []string{embedOf(discordPayload(e, ""))["description"].(string)}
+		raw = append(raw, slackPayload(e)["attachments"].([]map[string]any)[0]["text"].(string))
+		for _, s := range raw {
+			if strings.Count(s, "```") != 2 || !strings.HasSuffix(strings.TrimSpace(strings.Split(s, "evil.example)")[1]), "```") {
+				t.Errorf("%d backticks in log text end the code block: %q", n, s)
+			}
 		}
 	}
 }
