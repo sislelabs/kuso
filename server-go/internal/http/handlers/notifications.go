@@ -537,6 +537,7 @@ func (h *NotificationsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "find", err)
 		return
 	}
+	sentPassword, _ := body.Config["password"].(string)
 	if body.Config != nil && (body.Type == "" || body.Type == existing.Type) {
 		// Merge into the stored config rather than replacing it: an edit
 		// form that only renders some keys (the webhook HMAC "secret",
@@ -562,6 +563,13 @@ func (h *NotificationsHandler) Update(w http.ResponseWriter, r *http.Request) {
 		// unrelated field clobbers the real credential with the mask
 		// (or fails URL validation on the sentinel string).
 		body.Config = resolveMaskedConfig(body.Config, existing.Config)
+		// Same rule as a drain's: a kept password only goes to the host it
+		// was entered for.
+		if pw := existing.Config["password"]; pw != nil && pw != "" && body.Config["password"] == pw &&
+			(sentPassword == "" || sentPassword == envMaskSentinel) && body.Config["host"] != existing.Config["host"] {
+			writeErr(w, http.StatusBadRequest, "the mail server changed; enter its password again instead of keeping the stored one")
+			return
+		}
 	}
 	// Validate the EFFECTIVE (type, config) pair — the pair that will be
 	// stored — regardless of which of the two fields the body carries. A

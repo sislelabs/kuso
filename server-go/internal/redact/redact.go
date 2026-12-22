@@ -60,6 +60,12 @@ func KeepArgv(in, stored []string) ([]string, error) {
 	return nil, ErrMasked
 }
 
+// Keeps reports whether an update sending in, nil to leave the command
+// alone, keeps credentials of stored that a redacted read hides.
+func Keeps(in, stored []string) bool {
+	return (in == nil || slices.ContainsFunc(in, masked)) && !slices.Equal(Argv(stored), stored)
+}
+
 // KeepURL resolves an address read back redacted to the stored one.
 func KeepURL(in, stored string) (string, error) {
 	switch {
