@@ -15,6 +15,7 @@ import (
 	"kuso/server/internal/addons"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
+	"kuso/server/internal/redact"
 	"kuso/server/internal/registrycreds"
 	"kuso/server/internal/secrets"
 )
@@ -397,10 +398,10 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 		add("watchPaths", from, to, false)
 	}
 
-	from, to = renderMap(ls.BuildArgs), renderMap(*req.BuildArgs)
-	if from == to {
+	if !projects.BuildArgsChanged(ls.BuildArgs, *req.BuildArgs) {
 		req.BuildArgs = nil
 	} else {
+		from, to = showBuildArgs(ls.BuildArgs, *req.BuildArgs)
 		add("buildArgs", from, to, false)
 	}
 	from, to = renderList(ls.PublicEnv), renderList(*req.PublicEnv)
@@ -859,14 +860,18 @@ func diffCron(live, desired CronSpec) (fields, notApplied []FieldChange) {
 			fields = append(fields, FieldChange{Field: field, From: orNone(from), To: orNone(to)})
 		}
 	}
+	desired.Command = keepCronCommand(desired.Command, live.Command)
+	if url, err := redact.KeepURL(strings.TrimSpace(desired.URL), live.URL); err == nil {
+		desired.URL = url
+	}
 	cmp("schedule", live.Schedule, desired.Schedule)
 	cmp("suspend", fmt.Sprint(live.Suspend), fmt.Sprint(desired.Suspend))
 	cmp("pinImage", fmt.Sprint(live.PinImage), fmt.Sprint(desired.PinImage))
-	if desired.Command != nil {
-		cmp("command", renderList(live.Command), renderList(desired.Command))
+	if desired.Command != nil && !slices.Equal(live.Command, desired.Command) {
+		cmp("command", renderCommand(live.Command), newValue(renderCommand(live.Command), renderCommand(desired.Command)))
 	}
-	if desired.Kind == "http" {
-		cmp("url", strings.TrimSpace(live.URL), strings.TrimSpace(desired.URL))
+	if from, to := strings.TrimSpace(live.URL), strings.TrimSpace(desired.URL); desired.Kind == "http" && from != to {
+		cmp("url", redact.URL(from), newValue(redact.URL(from), redact.URL(to)))
 	}
 	if desired.Kind == "command" && desired.Image != "" {
 		cmp("image", live.Image, joinImage(splitImage(desired.Image)))
@@ -878,6 +883,49 @@ func diffCron(live, desired CronSpec) (fields, notApplied []FieldChange) {
 }
 
 // --- rendering / normalization ---
+
+// keepCronCommand resolves a command an export redacted to the live one.
+// Apply refuses one that holds the mask and matches nothing.
+func keepCronCommand(desired, live []string) []string {
+	if cmd, err := redact.KeepArgv(desired, live); err == nil {
+		return cmd
+	}
+	return desired
+}
+
+// renderCommand is a cron's command without credentials: plans are read by
+// callers who may not see secret values.
+func renderCommand(argv []string) string { return renderList(redact.Argv(argv)) }
+
+// newValue is to, or says the value changed when the shown parts are alike.
+func newValue(from, to string) string {
+	if from == to {
+		return "(new value)"
+	}
+	return to
+}
+
+// showBuildArgs renders a build args change by name only.
+func showBuildArgs(live, want map[string]string) (from, to string) {
+	show := func(m map[string]string, changed func(k, v string) bool) string {
+		if len(m) == 0 {
+			return "(none)"
+		}
+		parts := make([]string, 0, len(m))
+		for _, k := range sortedMapKeys(m) {
+			if changed(k, m[k]) {
+				parts = append(parts, k+"=(new value)")
+			} else {
+				parts = append(parts, k+"=(value)")
+			}
+		}
+		return "{" + strings.Join(parts, ", ") + "}"
+	}
+	return show(live, func(string, string) bool { return false }), show(want, func(k, v string) bool {
+		old, had := live[k]
+		return had && v != projects.EnvMaskSentinel && v != old
+	})
+}
 
 func orNone(s string) string {
 	if s == "" {

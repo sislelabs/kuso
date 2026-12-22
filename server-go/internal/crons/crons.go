@@ -25,6 +25,7 @@ import (
 
 	"kuso/server/internal/cronsched"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/redact"
 	"kuso/server/internal/registryauth"
 	"kuso/server/internal/registrycreds"
 )
@@ -183,6 +184,24 @@ func (s *Service) getOwned(ctx context.Context, ns, project, fqn string) (*kube.
 		return nil, fmt.Errorf("%w: cron %s", ErrNotFound, fqn)
 	}
 	return c, nil
+}
+
+// keepCommand resolves a command read back redacted to the stored one.
+func keepCommand(in, stored []string) ([]string, error) {
+	out, err := redact.KeepArgv(in, stored)
+	if err != nil {
+		return nil, fmt.Errorf("%w: command %v", ErrInvalid, err)
+	}
+	return out, nil
+}
+
+// keepURL is keepCommand for the address of an http cron.
+func keepURL(in, stored string) (string, error) {
+	out, err := redact.KeepURL(in, stored)
+	if err != nil {
+		return "", fmt.Errorf("%w: url %v", ErrInvalid, err)
+	}
+	return out, nil
 }
 
 // CreateCronRequest is the body of POST /api/projects/:p/services/:s/crons.
@@ -462,6 +481,9 @@ func (s *Service) Add(ctx context.Context, project, service string, req CreateCr
 	if len(req.Command) == 0 {
 		return nil, fmt.Errorf("%w: command is required", ErrInvalid)
 	}
+	if _, err := keepCommand(req.Command, nil); err != nil {
+		return nil, err
+	}
 	policy := req.ConcurrencyPolicy
 	if policy == "" {
 		policy = "Forbid"
@@ -550,6 +572,12 @@ func (s *Service) AddProject(ctx context.Context, project string, req CreateProj
 		return nil, fmt.Errorf("%w: name is required", ErrInvalid)
 	}
 	if err := validateSchedule(req.Schedule); err != nil {
+		return nil, err
+	}
+	if _, err := keepCommand(req.Command, nil); err != nil {
+		return nil, err
+	}
+	if _, err := keepURL(req.URL, ""); err != nil {
 		return nil, err
 	}
 	var image *kube.KusoImage
@@ -681,7 +709,11 @@ func (s *Service) Update(ctx context.Context, project, service, name string, req
 			cr.Spec.Schedule = *req.Schedule
 		}
 		if req.Command != nil {
-			cr.Spec.Command = req.Command
+			cmd, err := keepCommand(req.Command, cr.Spec.Command)
+			if err != nil {
+				return err
+			}
+			cr.Spec.Command = cmd
 		}
 		if req.Suspend != nil {
 			cr.Spec.Suspend = *req.Suspend
@@ -1085,13 +1117,17 @@ func (s *Service) UpdateProject(ctx context.Context, project, name string, req U
 		if req.PinImage != nil {
 			cr.Spec.PinImage = *req.PinImage
 		}
-		if req.URL != nil && strings.TrimSpace(*req.URL) != cr.Spec.URL {
-			if cr.Spec.Kind == "http" {
-				if err := validateProbeURL(*req.URL); err != nil {
+		if req.URL != nil {
+			url, err := keepURL(strings.TrimSpace(*req.URL), cr.Spec.URL)
+			if err != nil {
+				return err
+			}
+			if cr.Spec.Kind == "http" && url != cr.Spec.URL {
+				if err := validateProbeURL(url); err != nil {
 					return err
 				}
 			}
-			cr.Spec.URL = strings.TrimSpace(*req.URL)
+			cr.Spec.URL = url
 		}
 		if req.Image != nil {
 			if (cr.Spec.Image == nil || cr.Spec.Image.Repository != req.Image.Repository) &&
@@ -1101,7 +1137,11 @@ func (s *Service) UpdateProject(ctx context.Context, project, name string, req U
 			cr.Spec.Image = image
 		}
 		if req.Command != nil {
-			cr.Spec.Command = req.Command
+			cmd, err := keepCommand(req.Command, cr.Spec.Command)
+			if err != nil {
+				return err
+			}
+			cr.Spec.Command = cmd
 		}
 		if req.ConcurrencyPolicy != nil {
 			cr.Spec.ConcurrencyPolicy = *req.ConcurrencyPolicy

@@ -22,6 +22,7 @@ import (
 	"kuso/server/internal/crons"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/redact"
 )
 
 type CronsHandler struct {
@@ -390,9 +391,9 @@ func scopedCrons(ctx context.Context, in []kube.KusoCron) []kube.KusoCron {
 }
 
 // maskCronsIfNeeded hides each cron's failure-webhook URL (Slack/Discord
-// hook URLs embed their token in the path) from callers without
-// secrets:read. Returns copies; the OnFailure block is cloned so the
-// informer-cache objects are never mutated.
+// hook URLs embed their token in the path), env values and the credentials
+// in its command and URL from callers without secrets:read. Returns copies;
+// the informer-cache objects are never mutated.
 func maskCronsIfNeeded(ctx context.Context, dbConn *db.DB, project string, in []kube.KusoCron) []kube.KusoCron {
 	if callerCanReadSecrets(ctx, dbConn, project) {
 		return in
@@ -400,8 +401,7 @@ func maskCronsIfNeeded(ctx context.Context, dbConn *db.DB, project string, in []
 	out := make([]kube.KusoCron, len(in))
 	for i := range in {
 		out[i] = in[i]
-		out[i].Spec.OnFailure = maskedOnFailure(in[i].Spec.OnFailure)
-		out[i].Spec.Env = maskedCronEnv(in[i].Spec.Env)
+		maskCronSpec(&out[i].Spec)
 	}
 	return out
 }
@@ -411,9 +411,18 @@ func maskCronIfNeeded(ctx context.Context, dbConn *db.DB, project string, in *ku
 		return in
 	}
 	out := *in
-	out.Spec.OnFailure = maskedOnFailure(in.Spec.OnFailure)
-	out.Spec.Env = maskedCronEnv(in.Spec.Env)
+	maskCronSpec(&out.Spec)
 	return &out
+}
+
+// maskCronSpec replaces the secret-bearing fields of s with masked copies.
+// The cron updates take a redacted command or URL sent
+// back as "keep the stored one".
+func maskCronSpec(s *kube.KusoCronSpec) {
+	s.OnFailure = maskedOnFailure(s.OnFailure)
+	s.Env = maskedCronEnv(s.Env)
+	s.Command = redact.Argv(s.Command)
+	s.URL = redact.URL(s.URL)
 }
 
 // maskedCronEnv masks the env literals a service cron copies from its

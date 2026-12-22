@@ -34,6 +34,7 @@ import (
 	"kuso/server/internal/kube"
 	"kuso/server/internal/podusage"
 	"kuso/server/internal/projects"
+	"kuso/server/internal/redact"
 	"kuso/server/internal/snapshot"
 	"kuso/server/internal/spec"
 	"kuso/server/internal/trash"
@@ -562,8 +563,7 @@ func maskServiceEnvIfNeeded(ctx context.Context, dbConn *db.DB, project string, 
 	if svc == nil || callerCanReadSecrets(ctx, dbConn, project) {
 		return
 	}
-	maskKusoEnvVars(svc.Spec.EnvVars)
-	projects.MaskFiles(svc.Spec.Files)
+	maskServiceSpec(&svc.Spec)
 }
 
 // maskServicesEnvIfNeeded is the slice form of maskServiceEnvIfNeeded for
@@ -574,8 +574,21 @@ func maskServicesEnvIfNeeded(ctx context.Context, dbConn *db.DB, project string,
 		return
 	}
 	for i := range svcs {
-		maskKusoEnvVars(svcs[i].Spec.EnvVars)
-		projects.MaskFiles(svcs[i].Spec.Files)
+		maskServiceSpec(&svcs[i].Spec)
+	}
+}
+
+func maskServiceSpec(s *kube.KusoServiceSpec) {
+	maskKusoEnvVars(s.EnvVars)
+	projects.MaskFiles(s.Files)
+	projects.MaskBuildArgs(s.BuildArgs)
+}
+
+func maskEnvSpec(s *kube.KusoEnvironmentSpec) {
+	maskKusoEnvVars(s.EnvVars)
+	projects.MaskEnvFiles(s.Files)
+	if s.Overrides != nil {
+		projects.MaskBuildArgs(s.Overrides.BuildArgs)
 	}
 }
 
@@ -587,8 +600,7 @@ func maskEnvIfNeeded(ctx context.Context, dbConn *db.DB, project string, env *ku
 	if env == nil || callerCanReadSecrets(ctx, dbConn, project) {
 		return
 	}
-	maskKusoEnvVars(env.Spec.EnvVars)
-	projects.MaskEnvFiles(env.Spec.Files)
+	maskEnvSpec(&env.Spec)
 }
 
 // maskEnvsIfNeeded is the slice form of maskEnvIfNeeded for list endpoints.
@@ -597,8 +609,7 @@ func maskEnvsIfNeeded(ctx context.Context, dbConn *db.DB, project string, envs [
 		return
 	}
 	for i := range envs {
-		maskKusoEnvVars(envs[i].Spec.EnvVars)
-		projects.MaskEnvFiles(envs[i].Spec.Files)
+		maskEnvSpec(&envs[i].Spec)
 	}
 }
 
@@ -1737,6 +1748,12 @@ func (h *ProjectsHandler) Spec(w http.ResponseWriter, r *http.Request) {
 			// admin-only disclosure as env values.
 			f.Services[si].Repo = kube.StripRepoURLCredentials(f.Services[si].Repo)
 			maskSpecEnv(f.Services[si].Env)
+			projects.MaskBuildArgs(f.Services[si].BuildArgs)
+			if list := f.Services[si].Crons; list != nil {
+				for i := range *list {
+					(*list)[i].Command = redact.Argv((*list)[i].Command)
+				}
+			}
 			if files := f.Services[si].Files; files != nil {
 				for i := range *files {
 					if (*files)[i].Content != "" {
@@ -1744,6 +1761,10 @@ func (h *ProjectsHandler) Spec(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 			}
+		}
+		for i := range f.Crons {
+			f.Crons[i].Command = redact.Argv(f.Crons[i].Command)
+			f.Crons[i].URL = redact.URL(f.Crons[i].URL)
 		}
 		for _, e := range f.Environments {
 			for _, s := range e.Services {
