@@ -18,10 +18,13 @@ export function VulnBadge({
   summary,
   onOpen,
   tabIndex,
+  countOnly = false,
 }: {
   summary?: VulnSummary;
   onOpen?: () => void;
   tabIndex?: number;
+  // The one-line compact card has room for the icon and number only.
+  countOnly?: boolean;
 }) {
   if (!summary || summary.fixableCritical <= 0) return null;
   const label = vulnBadgeLabel(summary);
@@ -42,7 +45,8 @@ export function VulnBadge({
         }
       >
         <ShieldAlert className="text-[var(--warning)]" aria-hidden />
-        {compactCount(summary.fixableCritical)} {summary.fixableCritical === 1 ? "CVE" : "CVEs"}
+        {compactCount(summary.fixableCritical)}
+        {!countOnly && (summary.fixableCritical === 1 ? " CVE" : " CVEs")}
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
@@ -57,6 +61,7 @@ export function ErrorBadge({
   onOpen,
   tabIndex,
   compact = false,
+  countOnly = false,
   hot = true,
 }: {
   summary?: ErrorSummary;
@@ -65,6 +70,7 @@ export function ErrorBadge({
   hot?: boolean;
   // Canvas cards drop the "· 24h" (it's in the tooltip) so the name keeps room.
   compact?: boolean;
+  countOnly?: boolean;
 }) {
   if (!summary || summary.occurrences <= 0) return null;
   const label = `${errorBadgeLabel(summary)}${hot ? "" : " Steady, not spiking."}`;
@@ -95,7 +101,9 @@ export function ErrorBadge({
         {/* A steady count stays a neutral chip, but the icon keeps the
             error hue so it still out-weighs the CVE marker beside it. */}
         <AlertCircle className={cn((!hot || compact) && "text-[var(--error)]")} aria-hidden />
-        {compact
+        {countOnly
+          ? compactCount(summary.occurrences)
+          : compact
           ? `${compactCount(summary.occurrences)} ${summary.occurrences === 1 ? "error" : "errors"}`
           : errorCountLabel(summary.occurrences)}
         {/* New or spiking reads from the arrow too, not only the red. */}
