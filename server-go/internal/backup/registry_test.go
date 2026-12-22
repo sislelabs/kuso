@@ -151,6 +151,40 @@ func TestMongoMysqlRestore_WaitForServerBeforeApply(t *testing.T) {
 	}
 }
 
+// data-2: a per-database mysql dump creates its database, as the admin, on a
+// server without it, and leaves an existing one's grants alone.
+func TestMySQLRestore_CreatesMissingDatabase(t *testing.T) {
+	p, _ := NewDefaultRegistry().For("mysql")
+	run := func(dbs, admin string) (string, string, error) {
+		log := filepath.Join(t.TempDir(), "sql")
+		stub := `case "$*" in
+  *"-u root"*) [ "` + admin + `" = ok ] || exit 1 ;;
+  *"-e SELECT 1"*) exit 1 ;;
+esac
+case "$*" in
+  *"SHOW DATABASES"*) printf '` + dbs + `' ;;
+  *max_allowed_packet\\) echo 1073741824 ;;
+  *-e*) echo "$*" | sed 's/.* -e //' >> ` + log + ` ;;
+  *) cat > /dev/null; echo replay >> ` + log + ` ;;
+esac
+exit 0`
+		out, _, _, err := runRestoreScriptWith(t, p.RestoreScript(), "mysql", "exit 0", "MYSQL_HOST=h", "",
+			"ALLOW_UNVERIFIED=1", "MYSQL_DB=crm_eu", "RESTORE_CREATE_DB=1", "MYSQL_ADMIN_USER=root", "MYSQL_ADMIN_PASSWORD=r", "MYSQL_STUB="+stub)
+		sql, _ := os.ReadFile(log)
+		return string(sql), out, err
+	}
+	want := "CREATE DATABASE `crm_eu`\nGRANT ALL ON `crm\\_eu`.* TO `u`@`%`\nreplay\n"
+	if sql, out, err := run("mysql\\nshop\\n", "ok"); err != nil || sql != want {
+		t.Errorf("missing database: err=%v ran:\n%s\nwant:\n%s\n%s", err, sql, want, out)
+	}
+	if sql, out, err := run("mysql\\ncrm_eu\\n", "ok"); err != nil || sql != "replay\n" {
+		t.Errorf("existing database: err=%v ran:\n%s\n%s", err, sql, out)
+	}
+	if sql, out, err := run("", "denied"); err == nil || sql != "" || !strings.Contains(out, "create it first") {
+		t.Errorf("no admin: err=%v ran:\n%s\n%s", err, sql, out)
+	}
+}
+
 // runRestoreScript runs a restore script with stubbed aws/nc/sleep/gunzip
 // and a stubbed apply binary that records whether it ran. /tmp paths are
 // redirected into a temp dir so runs don't share files.
@@ -205,7 +239,7 @@ func runRestoreScriptWith(t *testing.T, script, apply, ncBody, connEnv, manifest
 		"nc":     `echo "$@" >> ` + ncLog + "\n" + ncBody,
 		"sleep":  "exit 0",
 		"gunzip": "echo 'select 1;'",
-		apply:    "cat > /dev/null; touch " + marker,
+		apply:    `[ -z "${MYSQL_STUB:-}" ] || eval "${MYSQL_STUB}"` + "\ncat > /dev/null; touch " + marker,
 	}
 	for name, body := range stubs {
 		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
