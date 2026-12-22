@@ -116,6 +116,7 @@ func (h *CronsHandler) UpdateProject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	req.ReadSecrets = callerCanReadSecrets(ctx, h.DB, project)
 	out, err := h.Svc.UpdateProject(ctx, project, name, req)
 	if err != nil {
 		h.fail(w, "update project cron", err)

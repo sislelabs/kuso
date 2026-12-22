@@ -291,7 +291,7 @@ func (s *Service) alterPostgresPassword(ctx context.Context, ns, fqn, user, pw s
 	}
 	esc := strings.ReplaceAll(pw, "'", "''")
 	stmt := fmt.Sprintf(`ALTER ROLE %s WITH PASSWORD '%s'`, pq.QuoteIdentifier(user), esc)
-	args := []string{"psql", "-v", "ON_ERROR_STOP=1", "-U", psqlUser, "-d", "postgres"}
+	args := []string{"env", pinnedSearchPath, "psql", "-v", "ON_ERROR_STOP=1", "-U", psqlUser, "-d", "postgres"}
 	_, stderr, err := s.execInPod(ctx, ns, pod, "postgres", append(slices.Clone(args), "-h", "/var/run/postgresql", "-c", stmt))
 	if err == nil {
 		return nil

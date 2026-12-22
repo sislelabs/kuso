@@ -20,13 +20,14 @@ func TestRedactRevisionSnapshot_ViewerScrubbed(t *testing.T) {
 		"repo":{"url":"https://kuso-deploy:gldt-FAKE@gitlab.com/o/r.git","branch":"main","token":"glpat-FAKEFAKE"},
 		"envVars":[{"name":"API_KEY","value":"super-secret"},{"name":"PLAIN","value":"ok"}],
 		"password":"hunter2",
+		"command":["run","--token","cmd-FAKE"],"release":{"command":["sh","-c","PGPASSWORD=rel-FAKE psql"]},
 		"port":3000}}`)
 	rev := &db.Revision{Project: "alpha", Snapshot: snap}
 	// maskViewerCtx + nil DB → callerCanReadSecrets fails closed.
 	redactRevisionSnapshotIfNeeded(maskViewerCtx(), nil, "alpha", rev)
 
 	out := string(rev.Snapshot)
-	for _, leaked := range []string{"gldt-FAKE", "glpat-FAKEFAKE", "super-secret", "hunter2"} {
+	for _, leaked := range []string{"gldt-FAKE", "glpat-FAKEFAKE", "super-secret", "hunter2", "cmd-FAKE", "rel-FAKE"} {
 		if strings.Contains(out, leaked) {
 			t.Errorf("secret %q survived redaction: %s", leaked, out)
 		}

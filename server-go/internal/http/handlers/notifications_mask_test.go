@@ -242,6 +242,24 @@ func TestNotifications_EmailPasswordMasked(t *testing.T) {
 	if got := created.Config["from"]; got != "a@b.c" {
 		t.Errorf("from = %v, want plain", got)
 	}
+
+	// The kept password must not go to another server.
+	for body, want := range map[string]int{
+		`{"config":{"host":"evil.example.com","password":"` + notifMask + `"}}`: http.StatusBadRequest,
+		`{"config":{"host":"evil.example.com"}}`:                                http.StatusBadRequest,
+		`{"config":{"host":"smtp.example.com","password":"` + notifMask + `"}}`: http.StatusOK,
+	} {
+		rr := httptest.NewRecorder()
+		h.Update(rr, notifReq(http.MethodPut, created.ID, body))
+		if rr.Code != want {
+			t.Errorf("%s: %d %s", body, rr.Code, rr.Body)
+		}
+	}
+	rr := httptest.NewRecorder()
+	h.Update(rr, notifReq(http.MethodPut, created.ID, `{"config":{"host":"mail2.example.com","password":"new"}}`))
+	if rr.Code != http.StatusOK {
+		t.Errorf("new host and password: %d %s", rr.Code, rr.Body)
+	}
 }
 
 // The edit form sends only the keys it renders, and Update replaced the

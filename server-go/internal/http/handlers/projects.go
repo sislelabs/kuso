@@ -435,11 +435,15 @@ func maskServiceSpec(s *kube.KusoServiceSpec) {
 	maskKusoEnvVars(s.EnvVars)
 	projects.MaskFiles(s.Files)
 	projects.MaskBuildArgs(s.BuildArgs)
+	s.Command = redact.Argv(s.Command)
+	s.Release = projects.RedactRelease(s.Release)
 }
 
 func maskEnvSpec(s *kube.KusoEnvironmentSpec) {
 	maskKusoEnvVars(s.EnvVars)
 	projects.MaskEnvFiles(s.Files)
+	s.Command = redact.Argv(s.Command)
+	s.Release = projects.RedactRelease(s.Release)
 	if s.Overrides != nil {
 		projects.MaskBuildArgs(s.Overrides.BuildArgs)
 	}
@@ -1322,12 +1326,31 @@ func (h *ProjectsHandler) ListServices(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// createServiceBody is what AddService reads. The web up to v0.57.2 sends the
+// line each pasted variable came from.
+type createServiceBody struct {
+	apiv1.CreateServiceRequest
+	EnvValues []struct {
+		apiv1.EnvValue
+		Line ignored `json:"line"`
+	} `json:"envValues"`
+}
+
+func (b createServiceBody) request() apiv1.CreateServiceRequest {
+	out := b.CreateServiceRequest
+	for _, v := range b.EnvValues {
+		out.EnvValues = append(out.EnvValues, v.EnvValue)
+	}
+	return out
+}
+
 func (h *ProjectsHandler) AddService(w http.ResponseWriter, r *http.Request) {
-	var wire apiv1.CreateServiceRequest
-	if err := decodeStrict(r.Body, &wire); err != nil {
+	var body createServiceBody
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
+	wire := body.request()
 	ctx, cancel := structuralCtx(r)
 	defer cancel()
 	if !requireProjectAccess(ctx, w, h.DB, chi.URLParam(r, "project"), db.ProjectRoleEditor) {
@@ -1659,6 +1682,10 @@ func (h *ProjectsHandler) Spec(w http.ResponseWriter, r *http.Request) {
 			f.Services[si].Repo = kube.StripRepoURLCredentials(f.Services[si].Repo)
 			maskSpecEnv(f.Services[si].Env)
 			projects.MaskBuildArgs(f.Services[si].BuildArgs)
+			f.Services[si].Command = redact.Argv(f.Services[si].Command)
+			if rel := f.Services[si].Release; rel != nil {
+				rel.Command = redact.Argv(rel.Command)
+			}
 			if list := f.Services[si].Crons; list != nil {
 				for i := range *list {
 					(*list)[i].Command = redact.Argv((*list)[i].Command)

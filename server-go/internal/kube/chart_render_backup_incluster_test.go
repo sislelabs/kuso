@@ -164,7 +164,14 @@ func TestInClusterPostgresBackup_DrillDatabases(t *testing.T) {
 		sql("CREATE DATABASE " + d)
 		t.Cleanup(func() { sql("DROP DATABASE IF EXISTS " + d) })
 	}
-	cmd := pipefailShell(t, "set -euo pipefail\n"+s[from:to]+`
+	// An app that may create in public must not get its code run by the admin.
+	sql(`CREATE FUNCTION public.kuso_trap(bigint, numeric) RETURNS boolean LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'ran the app''s operator'; END $$;
+		CREATE OPERATOR public.< (LEFTARG = bigint, RIGHTARG = numeric, FUNCTION = public.kuso_trap)`)
+	t.Cleanup(func() { sql(`DROP FUNCTION public.kuso_trap CASCADE`) })
+	pin := s[strings.Index(s, "export PGOPTIONS="):]
+	pin, _, _ = strings.Cut(pin, "\n")
+	cmd := pipefailShell(t, "set -euo pipefail\n"+pin+"\n"+s[from:to]+`
+echo "PATH: $("${PSQL}" -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -tAc "SHOW search_path")"
 echo "DUMPED: "${ALL_DBS}
 echo "EXIST: "$(PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -tAc "SELECT datname FROM pg_database")
 `)
@@ -173,6 +180,9 @@ echo "EXIST: "$(PGPASSWORD="${POSTGRES_PASSWORD}" psql -h "${POSTGRES_HOST}" -U 
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
+	}
+	if !strings.Contains(string(out), "PATH: pg_catalog\n") {
+		t.Errorf("the admin session searches more than pg_catalog:\n%s", out)
 	}
 	_, res, _ := strings.Cut(string(out), "DUMPED: ")
 	dumped, exist, _ := strings.Cut(res, "EXIST: ")

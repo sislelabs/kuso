@@ -195,6 +195,10 @@ func keepCommand(in, stored []string) ([]string, error) {
 	return out, nil
 }
 
+func sameImage(a, b *kube.KusoImage) bool {
+	return a != nil && b != nil && a.Repository == b.Repository && cmp.Or(a.Tag, "latest") == cmp.Or(b.Tag, "latest")
+}
+
 // keepURL is keepCommand for the address of an http cron.
 func keepURL(in, stored string) (string, error) {
 	out, err := redact.KeepURL(in, stored)
@@ -283,6 +287,9 @@ type UpdateProjectCronRequest struct {
 	// OnFailure: nil = leave alone. Send a non-nil struct with
 	// Clear=true to drop the webhook entirely.
 	OnFailure *OnFailureUpdate `json:"onFailure,omitempty"`
+	// ReadSecrets: the caller reads the stored command unredacted, so it may
+	// run it in another image. Set by the handler.
+	ReadSecrets bool `json:"-"`
 }
 
 // OnFailureUpdate is the wire shape for editing a cron's failure
@@ -1171,6 +1178,11 @@ func (s *Service) updateProject(ctx context.Context, project, name string, req U
 			if (cr.Spec.Image == nil || cr.Spec.Image.Repository != req.Image.Repository) &&
 				registryauth.ForeignRepo(project, req.Image.Repository) {
 				return fmt.Errorf("%w: %s", ErrInvalid, registryauth.ForeignRepoReason("image.repository", project))
+			}
+			// Another image could print credentials the caller only sees
+			// redacted (keepCommand).
+			if !req.ReadSecrets && !sameImage(cr.Spec.Image, image) && redact.Keeps(req.Command, cr.Spec.Command) {
+				return fmt.Errorf("%w: the stored command holds credentials you can't read, so it can't move to another image; send the whole command with the new image, or ask a project admin", ErrInvalid)
 			}
 			cr.Spec.Image = image
 		}
