@@ -5,8 +5,6 @@ import (
 	"log/slog"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
@@ -143,13 +141,13 @@ func (w *Watcher) tick(ctx context.Context, logger *slog.Logger) {
 func (w *Watcher) List(ctx context.Context) ([]Advisory, error) {
 	lctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	nodes, err := w.Kube.Clientset.CoreV1().Nodes().List(lctx, metav1.ListOptions{})
+	nodes, err := w.Kube.ListNodesOrLive(lctx)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]Advisory, 0, len(nodes.Items))
-	for i := range nodes.Items {
-		n := &nodes.Items[i]
+	out := make([]Advisory, 0, len(nodes))
+	for i := range nodes {
+		n := &nodes[i]
 		a := ParseAnnotation(n.Name, n.Annotations[Annotation])
 		// Attach in-flight apply status so the UI can show running/
 		// rebooting/done/failed + disable a second apply.

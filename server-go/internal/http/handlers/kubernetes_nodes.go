@@ -36,7 +36,7 @@ func (h *KubernetesHandler) Nodes(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := kubeCtx(r)
 	defer cancel()
-	nodeList, err := h.Kube.Clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	nodes, err := h.Kube.ListNodesOrLive(ctx)
 	if err != nil {
 		h.Logger.Error("list nodes", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
@@ -64,8 +64,8 @@ func (h *KubernetesHandler) Nodes(w http.ResponseWriter, r *http.Request) {
 	// Live CPU/memory from metrics-server. Failure is non-fatal —
 	// metrics-server is optional in some clusters; we just leave
 	// usage fields at 0 when it's unavailable.
-	usage := nodeMetrics(ctx, h.Kube, nodeList.Items)
-	out := nodeshape.BuildSummaries(nodeList.Items, podsByNode, usage)
+	usage := nodeMetrics(ctx, h.Kube, nodes)
+	out := nodeshape.BuildSummaries(nodes, podsByNode, usage)
 	if requested, ok := h.Kube.Cache.PodMemoryRequestsByNode(); ok {
 		for i := range out {
 			out[i].MemRequestedBytes = requested[out[i].Name]
@@ -120,12 +120,10 @@ func (h *KubernetesHandler) NodeHistory(w http.ResponseWriter, r *http.Request) 
 // list (metrics-server is optional in some k3s installs).
 // nodeMetrics returns per-node live usage, cached for nodeMetricsTTL.
 //
-// The nodes page polls every 5s and every open tab issues its own
-// request, so without a cache N viewers meant N metrics-server hits per
-// 5s window on top of everything else already querying it. Same
-// reasoning (and same TTL) as the pod-metrics cache in
-// metrics_cache.go; metrics.k8s.io has no watch verb, so a short TTL is
-// the only option. Errors are not cached — the caller renders zeros.
+// Every open admin tab asks for the nodes, so without a cache N viewers
+// meant N reads of metrics-server and of every kubelet. metrics.k8s.io has
+// no watch verb, so a TTL is the only option. An empty answer (nothing
+// responded) is not cached — the caller renders zeros.
 func nodeMetrics(ctx context.Context, kc *kube.Client, nodes []corev1.Node) map[string]nodeshape.Usage {
 	if kc == nil || kc.Clientset == nil {
 		return map[string]nodeshape.Usage{}
@@ -143,7 +141,14 @@ func nodeMetrics(ctx context.Context, kc *kube.Client, nodes []corev1.Node) map[
 		if e.usage != nil && time.Since(e.fetched) < nodeMetricsTTL {
 			return e.usage, nil
 		}
-		u := fetchNodeMetrics(ctx, kc, nodes)
+		// Every waiter shares this fetch, so it must not die with the first
+		// caller's request (a closed tab cancels it).
+		fetchCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), podMetricsFetchTimeout)
+		defer cancel()
+		u := fetchNodeMetrics(fetchCtx, kc, nodes)
+		if len(u) == 0 {
+			return u, nil
+		}
 		nodeMetricsCache.mu.Lock()
 		nodeMetricsCache.entry = nodeMetricsEntry{usage: u, fetched: time.Now()}
 		nodeMetricsCache.mu.Unlock()
@@ -158,10 +163,9 @@ func nodeMetrics(ctx context.Context, kc *kube.Client, nodes []corev1.Node) map[
 	return map[string]nodeshape.Usage{}
 }
 
-// nodeMetricsTTL matches podMetricsTTL: below the UI's 5s poll and
-// below metrics-server's own scrape interval, so the cache is never the
-// dominant source of staleness.
-const nodeMetricsTTL = 5 * time.Second
+// nodeMetricsTTL is about metrics-server's own scrape interval (15 s), so
+// the cache at most doubles how old a reading is.
+const nodeMetricsTTL = 15 * time.Second
 
 type nodeMetricsEntry struct {
 	usage   map[string]nodeshape.Usage

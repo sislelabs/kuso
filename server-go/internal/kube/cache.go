@@ -34,7 +34,9 @@ package kube
 
 import (
 	"context"
+	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -91,6 +93,11 @@ type Cache struct {
 	// one shared WATCH replaces all of them.
 	jobLister batchlisters.JobLister
 	jobSynced cache.InformerSynced
+
+	// CronJob informer, for the run state the crons lists show. No pod
+	// template: see stripJobTemplate.
+	cronJobLister batchlisters.CronJobLister
+	cronJobSynced cache.InformerSynced
 
 	// Secret informer — the dashboard enriches EVERY service with its
 	// managed-secret KEY NAMES, which was one live Secret GET per
@@ -283,6 +290,11 @@ func NewCache(c *Client) *Cache {
 		cc.jobLister = ji.Lister()
 		cc.jobSynced = ji.Informer().HasSynced
 
+		cji := pf.Batch().V1().CronJobs()
+		_ = cji.Informer().SetTransform(stripJobTemplate)
+		cc.cronJobLister = cji.Lister()
+		cc.cronJobSynced = cji.Informer().HasSynced
+
 		// Secrets: strip the payload BEFORE it is indexed. The only
 		// cached consumer needs key names, and keeping every Secret's
 		// Data resident in every replica would be both a large memory
@@ -395,6 +407,25 @@ func (c *Cache) ListNodes() ([]*corev1.Node, bool) {
 		return nil, false
 	}
 	return nodes, true
+}
+
+// ListNodesOrLive is ListNodes by name, or a live LIST while the cache isn't
+// ready. Read only.
+func (c *Client) ListNodesOrLive(ctx context.Context) ([]corev1.Node, error) {
+	cached, ok := c.Cache.ListNodes()
+	if !ok {
+		list, err := c.Clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+		if err != nil {
+			return nil, err
+		}
+		return list.Items, nil
+	}
+	out := make([]corev1.Node, len(cached))
+	for i, n := range cached {
+		out[i] = *n
+	}
+	slices.SortFunc(out, func(a, b corev1.Node) int { return strings.Compare(a.Name, b.Name) })
+	return out, nil
 }
 
 // PodCountsByNode returns a node→pod-count map served from the local
@@ -550,6 +581,9 @@ func (c *Cache) WaitForSync(ctx context.Context) bool {
 	}
 	if c.jobSynced != nil {
 		syncs = append(syncs, c.jobSynced)
+	}
+	if c.cronJobSynced != nil {
+		syncs = append(syncs, c.cronJobSynced)
 	}
 	if c.secretSynced != nil {
 		syncs = append(syncs, c.secretSynced)
@@ -761,6 +795,26 @@ func (c *Cache) ListJobs(namespace string, sel labels.Selector) ([]*batchv1.Job,
 		return nil, false
 	}
 	return jobs, true
+}
+
+// stripJobTemplate is the CronJob informer Transform: the template, with its
+// env values, is most of the object and only a manual run needs it (that one
+// reads live).
+func stripJobTemplate(obj any) (any, error) {
+	if cj, ok := obj.(*batchv1.CronJob); ok {
+		cj.Spec.JobTemplate = batchv1.JobTemplateSpec{}
+	}
+	return stripManagedFields(obj)
+}
+
+// ListCronJobs returns a namespace's CronJobs matching sel, without their
+// job templates. (nil, false) when not ready. Read only.
+func (c *Cache) ListCronJobs(namespace string, sel labels.Selector) ([]*batchv1.CronJob, bool) {
+	if c == nil || c.cronJobLister == nil || c.cronJobSynced == nil || !c.cronJobSynced() {
+		return nil, false
+	}
+	out, err := c.cronJobLister.CronJobs(namespace).List(sel)
+	return out, err == nil
 }
 
 // SecretKeysOnly returns the KEY NAMES of a Secret from the informer
