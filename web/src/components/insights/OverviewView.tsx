@@ -193,7 +193,7 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
         ) : attention.length === 0 && unproven.length > 0 ? (
           <Unproven reasons={unproven} lead="No problems found, but kuso can't tell for everything." />
         ) : attention.length === 0 ? (
-          <Empty>Nothing needs you: every service, addon, check, build, certificate{isAdmin ? ", backup and server" : ""} is fine.</Empty>
+          <Empty>Nothing in production needs you: every service, addon, check, build, certificate{isAdmin ? ", backup and server" : ""} is fine.</Empty>
         ) : (
           <>
             <ul>
