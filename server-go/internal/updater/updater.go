@@ -635,7 +635,7 @@ func (s *Service) minServerBlock(m *Manifest) string {
 	}
 	notes := "Its release notes list breaking changes; read them first."
 	if m.Breaking {
-		notes = "The release notes of both list breaking changes; read them first."
+		notes = "Read the release notes of both first."
 	}
 	return fmt.Sprintf("%s needs kuso %s or newer and this server runs %s. Install %s first: `kuso upgrade --version %s`. %s",
 		m.Version, min, s.Current, min, min, notes)

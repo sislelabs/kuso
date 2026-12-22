@@ -19,6 +19,8 @@
 #   3. builds the web app (pnpm/npm) so the embedded _next bundle
 #      is up to date.
 #   3b. syncs hack/install*.sh into the server-go embed dir.
+#   3c. records the release's database schema for the restore tests, gofmts
+#      what it rewrote and runs CI's cheap checks on the result.
 #   4. cross-builds the server image for linux/amd64 via
 #      `docker buildx --platform linux/amd64 --push`. The --platform
 #      flag was the historical footgun: a default `docker build` on
@@ -54,6 +56,8 @@
 #                             list): red, running or unknown CI; branch (not
 #                             on main); behind (origin/main has commits this
 #                             HEAD lacks). Recorded in the release.
+#   KUSO_RELEASE_ALLOW_DIRTY=1
+#                             ship uncommitted changes. Recorded as "dirty".
 #   KUSO_RELEASE_SKIP_VISIBILITY_CHECK=1
 #                             skip the post-push ghcr public-pull check.
 #                             Use when the target cluster has a private-
@@ -238,25 +242,34 @@ run() {
 
 # ---- 1. preflight --------------------------------------------------
 
-if [[ "${KUSO_RELEASE_ALLOW_DIRTY:-0}" != "1" ]]; then
-  if ! git diff --quiet || ! git diff --cached --quiet; then
-    fail "working tree is dirty. commit/stash or set KUSO_RELEASE_ALLOW_DIRTY=1"
-  fi
-  # The image builds COPY these directories wholesale, so an untracked
-  # file in them ships in an image that matches no commit CI tested.
-  # Scoped to the build inputs so local notes elsewhere don't block a ship.
-  untracked="$(git ls-files --others --exclude-standard -- web server-go api coolify compose mcp cli deploy operator build)"
-  if [[ -n "$untracked" ]]; then
-    fail "untracked files would be copied into the release images (commit, delete or gitignore them, or set KUSO_RELEASE_ALLOW_DIRTY=1):
-$untracked"
-  fi
-fi
-
 # Ship gates. Each refusal has a name, and only FORCE=<that name> gets past
 # it, so an override for a red run can't also cover one that hasn't finished.
 # local-roll (SKIP_BUILD) flips an already-released tag, so it isn't gated.
 FORCE_NAMES="red running unknown branch behind"
 GATE_FORCED=""
+
+# KUSO_RELEASE_ALLOW_DIRTY=1 ships uncommitted changes; that is recorded as
+# "dirty" next to the FORCE names.
+dirty_gate() {
+  local why="" untracked
+  if ! git diff --quiet || ! git diff --cached --quiet; then
+    why="working tree is dirty (commit the changes)"
+  else
+    # The image builds COPY these directories wholesale, so an untracked
+    # file in them ships in an image that matches no commit CI tested.
+    # Scoped to the build inputs so local notes elsewhere don't block a ship.
+    untracked="$(git ls-files --others --exclude-standard -- web server-go api coolify compose mcp cli deploy operator build)"
+    [[ -z "$untracked" ]] || why="untracked files would be copied into the release images (commit, delete or gitignore them):
+$untracked"
+  fi
+  [[ -n "$why" ]] || return 0
+  if [[ "${KUSO_RELEASE_ALLOW_DIRTY:-0}" != "1" ]]; then
+    fail "$why
+To ship anyway: KUSO_RELEASE_ALLOW_DIRTY=1"
+  fi
+  warn "$why. KUSO_RELEASE_ALLOW_DIRTY=1: shipping anyway"
+  GATE_FORCED="${GATE_FORCED:+${GATE_FORCED},}dirty"
+}
 
 check_force() {
   local f
@@ -354,14 +367,56 @@ breaking_gate() {
     *) fail "BREAKING must be yes or no (got: ${BREAKING})" ;;
   esac
 }
+
+# Updaters judge only the newest release, so each one names the newest breaking
+# release before it as crds.minServer: servers since v0.22 refuse an update
+# past that one. Read from the previous release's release.json, which either
+# is breaking itself or carries the name along.
+MIN_SERVER=""
+min_server_gate() {
+  local repo="${KUSO_RELEASE_REPO:-sislelabs/kuso}" tags prev min why=""
+  if ! tags="$(gh release list --repo "$repo" --limit 5000 --json tagName,isDraft,isPrerelease \
+      --jq '.[] | select((.isDraft or .isPrerelease) | not) | .tagName' 2>/dev/null)"; then
+    why="can't list the releases of ${repo} (try 'gh auth status')"
+  elif ! prev="$(python3 -c '
+import re, sys
+def num(tag):
+    m = re.match(r"v(\d+)\.(\d+)\.(\d+)(-.*)?$", tag)
+    return tuple(map(int, m.groups()[:3])) if m else None
+older = [t for t in sys.stdin.read().split() if num(t) and num(t) < num(sys.argv[1])]
+print(max(older, key=num, default=""))' "$VERSION" <<<"$tags")"; then
+    why="can't tell which release comes before ${VERSION}"
+  elif [[ -z "$prev" ]]; then
+    why="${repo} has no release before ${VERSION}"
+  elif ! min="$(gh release download "$prev" --repo "$repo" --pattern release.json --output - 2>/dev/null | python3 -c '
+import json, re, sys
+m = json.load(sys.stdin)
+low = m["version"] if m["breaking"] is True else m["crds"]["minServer"]
+if m["version"] != sys.argv[1] or type(m["breaking"]) is not bool or not re.fullmatch(r"v\d+\.\d+\.\d+", low):
+    sys.exit(1)
+print(low)' "$prev" 2>/dev/null)"; then
+    why="can't read breaking and crds.minServer from the release.json of ${prev}"
+  else
+    MIN_SERVER="$min"
+    log "servers older than ${MIN_SERVER} have to install that release before ${VERSION}"
+    return 0
+  fi
+  why="${why}, so can't say which breaking release servers must not skip"
+  [[ "$DRY_RUN" == "1" ]] || fail "$why"
+  warn "$why (dry-run: not blocking; a real ship stops here)"
+  MIN_SERVER="unknown"
+}
 FORCE="${FORCE:-}"
+dirty_gate
 if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   check_force
   breaking_gate
   branch_gate
   ci_gate
+  min_server_gate
 else
   BREAKING=false
+  [[ "${KUSO_RELEASE_GH:-0}" != "1" ]] || min_server_gate
 fi
 SOURCE_COMMIT="$(git rev-parse HEAD)"
 
@@ -1009,6 +1064,88 @@ else
   done <<<"$PIN_REFS"
 fi
 
+# ---- 4-pre. the release commit's tree -------------------------------
+#
+# CI runs on the release commit only after it is published, and that commit
+# holds rewrites no earlier run saw. Finish them here and run the cheap checks
+# on the result before anything that carries VERSION goes out to servers.
+COMMIT_FILES=(
+  server-go/internal/version/VERSION
+  deploy/server-go.yaml
+  deploy/operator.yaml
+  # kuso-activator.yaml's image tag is rewritten in the version-bump
+  # step (it runs the kuso-server-go image); it MUST be committed too,
+  # else the released tag ships an activator pinned to the PREVIOUS
+  # version. v0.18.74 shipped that bug — the sed bumped it but it was
+  # never staged, so the tag's activator pointed at v0.18.73.
+  deploy/kuso-activator.yaml
+  hack/install.sh
+  server-go/internal/installscripts/scripts/install.sh
+  cli/cmd/kusoCli/version/CLI_VERSION
+  cli/pkg/kusoApi/VERSION
+  skills/kuso/SKILL.md
+  # The clone-image digest pin from step 2a.
+  server-go/internal/buildcontroller/buildcontroller.go
+  # The node-update and Renovate digest pins from step 2a+.
+  server-go/internal/pkgupdates/apply.go
+  server-go/internal/deps/job.go
+  # The incident-agent digest pin from step 2a'.
+  server-go/internal/incidents/jobs.go
+  deploy/incident-agent-refresher.yaml
+  deploy/incident-bot.yaml
+  # The build-image digest pins from step 4-pre.
+  server-go/internal/buildcontroller/imagepins.go
+  # The backup-image digest pin from step 4-pre.
+  server-go/internal/backup/image.go
+  operator/helm-charts/kusoaddon/templates/_helpers.tpl
+  # The release's schema, from the tree step below.
+  server-go/internal/http/handlers/backup_cp_generations_test.go
+  server-go/internal/http/handlers/testdata/schema_generations
+)
+# Include CHANGELOG.md if git-cliff regenerated it (see step 4d).
+[[ -f CHANGELOG.md ]] && COMMIT_FILES+=(CHANGELOG.md)
+# The archive rotation rewrites CHANGELOG.archive.md in the same step;
+# leaving it unstaged strands a dirty tree that fails the NEXT ship's
+# clean-tree gate (bit v0.18.124 and v0.18.125).
+[[ -f CHANGELOG.archive.md ]] && COMMIT_FILES+=(CHANGELOG.archive.md)
+
+finish_release_tree() {
+  local f go_files=()
+  python3 hack/schema-generation.py "$VERSION" || fail "could not record the schema of ${VERSION}"
+  for f in "${COMMIT_FILES[@]}"; do
+    [[ "$f" != *.go ]] || go_files+=("$f")
+  done
+  gofmt -w "${go_files[@]}" || fail "gofmt failed on the rewritten Go files"
+}
+
+check_release_tree() {
+  local f p listed stray=""
+  while IFS= read -r f; do
+    listed=0
+    for p in "${COMMIT_FILES[@]}"; do
+      [[ "$f" != "$p" && "$f" != "$p"/* ]] || listed=1
+    done
+    [[ "$listed" == "1" ]] || stray+=" $f"
+  done < <(git diff --name-only HEAD)
+  if [[ -n "$stray" ]]; then
+    # An allowed dirty tree has changes of its own.
+    [[ ",$GATE_FORCED," == *,dirty,* ]] \
+      || fail "rewritten, but not part of the release commit (add to COMMIT_FILES):${stray}"
+    warn "not part of the release commit:${stray}"
+  fi
+  BASE=HEAD hack/ci/audit.sh fast || fail "the release commit would fail CI's checks (above); nothing is published yet"
+}
+
+if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" || "${KUSO_RELEASE_COMMIT:-0}" == "1" ]]; then
+  if [[ "$DRY_RUN" == "1" ]]; then
+    dry "record the schema of ${VERSION} (hack/schema-generation.py), gofmt the rewritten files, hack/ci/audit.sh fast"
+  else
+    finish_release_tree
+    check_release_tree
+    log "release tree checked: gofmt, scripts, sandbox manifests, schema generation"
+  fi
+fi
+
 # ---- 4. cross-build amd64 + push -----------------------------------
 #
 # Skipped when KUSO_RELEASE_SKIP_BUILD=1 — used by `make roll` when CI
@@ -1420,7 +1557,6 @@ PUBLISHED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 # only. Force breaking (blocks the "Update" button), record a destructive
 # migration, and require the previous release as the starting point.
 # Deliberately not overridable by BREAKING=no.
-MIN_SERVER="v0.4.0"
 MIGRATIONS_JSON="[]"
 if [[ "$ALLOW_BREAKING_CRDS" == "1" ]]; then
   BREAKING=true
@@ -1443,7 +1579,7 @@ cat > "$DIST_DIR/release.json" <<EOF
   "crds": {
     "url": "https://github.com/${KUSO_RELEASE_REPO:-sislelabs/kuso}/releases/download/${VERSION}/crds.yaml",
     "sha256": "${CRDS_SHA256}",
-    "minServer": "${MIN_SERVER}",
+    "minServer": "${MIN_SERVER:-v0.4.0}",
     "migrations": ${MIGRATIONS_JSON}
   },
   "manifests": {
@@ -1463,7 +1599,7 @@ cat > "$DIST_DIR/release.json" <<EOF
   "breaking": ${BREAKING}
 }
 EOF
-log "wrote ${DIST_DIR}/release.json (breaking=${BREAKING})"
+log "wrote ${DIST_DIR}/release.json (breaking=${BREAKING}, minServer=${MIN_SERVER:-v0.4.0})"
 
 # sign_release_file writes <file>.sig (base64 Ed25519) and verifies it the
 # way the updater and the installers will, before anything is published.
@@ -1710,11 +1846,16 @@ if [[ "${KUSO_RELEASE_GH:-0}" == "1" ]]; then
       printf '\n\n## Upgrade notes\n\n' >> "$NOTES_FILE"
       cat "$RELEASE_IMPACT_FILE" >> "$NOTES_FILE"
     fi
+    if [[ -n "$MIN_SERVER" && "$MIN_SERVER" != "v0.4.0" && "$ALLOW_BREAKING_CRDS" != "1" ]]; then
+      printf '\n\n## Updating from before %s\n\nInstall %s first (`kuso upgrade --version %s`) and read its release notes: it has breaking changes. Older servers refuse to update straight to this release.\n' \
+        "$MIN_SERVER" "$MIN_SERVER" "$MIN_SERVER" >> "$NOTES_FILE"
+    fi
     {
       printf '\n\n## CI\n\n%s for %s' "$CI_STATE" "$SOURCE_COMMIT"
       [[ -z "$CI_URL" ]] || printf ': %s' "$CI_URL"
       printf '\n'
-      [[ -z "$GATE_FORCED" ]] || printf '\nShipped with FORCE=%s.\n' "$GATE_FORCED"
+      [[ -z "$GATE_FORCED" ]] || printf '\nShipped past refused checks: %s.\n' "$GATE_FORCED"
+      [[ ",$GATE_FORCED," != *,dirty,* ]] || printf '\nBuilt from a working tree with uncommitted changes (KUSO_RELEASE_ALLOW_DIRTY=1).\n'
     } >> "$NOTES_FILE"
     # Collect CLI assets if they exist; the * glob would fail-fast under
     # `set -e` if dist/kuso-* is empty, so check first.
@@ -1943,43 +2084,6 @@ fi
 # 404'd because tags were never pushed).
 
 if [[ "${KUSO_RELEASE_COMMIT:-0}" == "1" ]]; then
-  COMMIT_FILES=(
-    server-go/internal/version/VERSION
-    deploy/server-go.yaml
-    deploy/operator.yaml
-    # kuso-activator.yaml's image tag is rewritten in the version-bump
-    # step (it runs the kuso-server-go image); it MUST be committed too,
-    # else the released tag ships an activator pinned to the PREVIOUS
-    # version. v0.18.74 shipped that bug — the sed bumped it but it was
-    # never staged, so the tag's activator pointed at v0.18.73.
-    deploy/kuso-activator.yaml
-    hack/install.sh
-    server-go/internal/installscripts/scripts/install.sh
-    cli/cmd/kusoCli/version/CLI_VERSION
-    cli/pkg/kusoApi/VERSION
-    skills/kuso/SKILL.md
-    # The clone-image digest pin from step 2a.
-    server-go/internal/buildcontroller/buildcontroller.go
-    # The node-update and Renovate digest pins from step 2a+.
-    server-go/internal/pkgupdates/apply.go
-    server-go/internal/deps/job.go
-    # The incident-agent digest pin from step 2a'.
-    server-go/internal/incidents/jobs.go
-    deploy/incident-agent-refresher.yaml
-    deploy/incident-bot.yaml
-    # The build-image digest pins from step 4-pre.
-    server-go/internal/buildcontroller/imagepins.go
-    # The backup-image digest pin from step 4-pre.
-    server-go/internal/backup/image.go
-    operator/helm-charts/kusoaddon/templates/_helpers.tpl
-  )
-  # Include CHANGELOG.md if git-cliff regenerated it (see step 4d).
-  [[ -f CHANGELOG.md ]] && COMMIT_FILES+=(CHANGELOG.md)
-  # The archive rotation rewrites CHANGELOG.archive.md in the same step;
-  # leaving it unstaged strands a dirty tree that fails the NEXT ship's
-  # clean-tree gate (bit v0.18.124 and v0.18.125).
-  [[ -f CHANGELOG.archive.md ]] && COMMIT_FILES+=(CHANGELOG.archive.md)
-
   if git diff --quiet -- "${COMMIT_FILES[@]}"; then
     warn "no version-file changes to commit"
   else

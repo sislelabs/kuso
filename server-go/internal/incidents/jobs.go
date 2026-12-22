@@ -357,7 +357,7 @@ func buildEgressPolicy(incidentID, phase, jobName, ns string, owner metav1.Owner
 				labelIncident: incidentID, labelPhase: phase,
 			}},
 			PolicyTypes: []networkingv1.PolicyType{networkingv1.PolicyTypeEgress},
-			Egress: egress,
+			Egress:      egress,
 		},
 	}
 }
