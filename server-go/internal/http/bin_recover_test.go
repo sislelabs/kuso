@@ -89,7 +89,8 @@ func TestRecycleBinRecoversItemsLostToADatabaseRestore(t *testing.T) {
 		it := binDelete(t, g, admin, "/api/projects/alpha/addons/db-qa?confirm=db-qa")
 		g.restarted(d).Recover(ctx)
 		items, err := d.ListTrash(ctx, "alpha")
-		if err != nil || len(items) != 1 || items[0].ID != it.ID || !items[0].PurgeAt.Equal(it.PurgeAt) {
+		// Postgres keeps microseconds; the delete's reply has the clock's nanoseconds.
+		if err != nil || len(items) != 1 || items[0].ID != it.ID || items[0].PurgeAt.Sub(it.PurgeAt).Abs() > time.Microsecond {
 			t.Fatalf("bin = %+v, %v; want only the untouched %s", items, err, it.ID)
 		}
 	})
