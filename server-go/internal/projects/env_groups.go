@@ -371,21 +371,8 @@ func (s *Service) CreateEnvGroup(ctx context.Context, project string, req Create
 // the server that ran it died.
 func (s *Service) createEnvGroup(outer context.Context, project string, req CreateEnvGroupRequest, resume *envGroupOp) (out *EnvGroupSummary, rerr error) {
 	ctx := outer
-	if reason, ok := reservedEnvGroupNames[req.Name]; ok {
-		return nil, fmt.Errorf("%w: %s", ErrInvalid, reason)
-	}
-	if !envGroupNameRE.MatchString(req.Name) {
-		return nil, fmt.Errorf("%w: env name must be lowercase letters/digits/dashes (≤32 chars)", ErrInvalid)
-	}
-	switch req.SharedKeys {
-	case "", SharedKeysInherit, SharedKeysNone:
-	default:
-		return nil, fmt.Errorf("%w: sharedKeys must be %q or %q", ErrInvalid, SharedKeysInherit, SharedKeysNone)
-	}
-	for _, prefix := range []string{"pr-", "preview-"} {
-		if strings.HasPrefix(req.Name, prefix) {
-			return nil, fmt.Errorf("%w: name %q is reserved: the %s prefix is used for PR preview environments", ErrInvalid, req.Name, prefix)
-		}
+	if err := validateEnvGroupRequest(req); err != nil {
+		return nil, err
 	}
 	// Everything it writes is a copy of what the project has.
 	ctx = kube.WithServerValues(ctx)
@@ -435,23 +422,9 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 	if err != nil {
 		return nil, err
 	}
-	// Only mirror services that live in production (no env label or
-	// env=production). Services already in another env-group don't
-	// participate in the clone.
-	for i := range allServices {
-		if beingRenamed(&allServices[i]) {
-			return nil, fmt.Errorf("%w: service %s is being renamed; create the environment when that has finished", ErrConflict, allServices[i].Name)
-		}
-	}
-	services := make([]kube.KusoService, 0, len(allServices))
-	for i := range allServices {
-		if v := allServices[i].Labels[labelEnv]; v != "" && v != "production" || kube.InBin(allServices[i].Annotations) {
-			continue
-		}
-		services = append(services, allServices[i])
-	}
-	if len(services) == 0 {
-		return nil, fmt.Errorf("%w: project has no services to mirror; add a service first", ErrInvalid)
+	services, err := productionServices(allServices)
+	if err != nil {
+		return nil, err
 	}
 	// A failed list must not read as "project has no addons": every addon
 	// would then be absent from the policy map and the clones would keep
@@ -460,110 +433,14 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 	if err != nil {
 		return nil, fmt.Errorf("list addons: %w", err)
 	}
-	// Filter to only THIS project's production addons. Other
-	// projects' addons share the namespace (kuso namespace is the
-	// default home for everything); without the project filter we'd
-	// clone an unrelated project's postgres into our env. Skip
-	// addons labelled for a different env-group too.
-	var prodAddons []kube.KusoAddon
-	restoredConn := map[string]bool{}
-	for i := range addons {
-		a := addons[i]
-		if a.Labels[labelProject] != project {
-			continue
-		}
-		if v := a.Labels[labelEnv]; v != "" && v != "production" {
-			continue
-		}
-		// A binned addon isn't running and is gone once the bin is purged.
-		if kube.InBin(a.Annotations) {
-			continue
-		}
-		if !a.AutoMounts() {
-			restoredConn[a.Name+"-conn"] = true
-			// A copy of another addon publishes its source's keys, so it
-			// joins a group only where a service asked for it by name.
-			if !wantsAddon(services, project, a.Name) {
-				continue
-			}
-		}
-		prodAddons = append(prodAddons, a)
+	prodAddons, restoredConn := productionAddons(addons, services, project)
+
+	policy, err := envGroupAddonPolicy(req, prodAddons, project)
+	if err != nil {
+		return nil, err
 	}
 
-	// Default any missing addons in the request to fresh — safer than
-	// silently sharing production data.
-	policy := map[string]AddonPolicy{}
-	for k, v := range req.AddonPolicy {
-		if v != AddonFresh && v != AddonShared {
-			return nil, fmt.Errorf("%w: addon policy must be 'fresh' or 'shared' (got %q for %s)", ErrInvalid, v, k)
-		}
-		policy[k] = v
-	}
-	for _, a := range prodAddons {
-		short := strings.TrimPrefix(a.Name, project+"-")
-		if short == "" {
-			short = a.Name
-		}
-		if _, ok := policy[short]; !ok {
-			policy[short] = AddonFresh
-		}
-	}
-
-	// Preflight, before anything is created: every derived name must fit
-	// helm's release limit, external addons can't be copied, and a fresh
-	// clone must not land on data a previous same-named clone left behind.
-	for _, a := range prodAddons {
-		short := strings.TrimPrefix(a.Name, project+"-")
-		if short == "" {
-			short = a.Name
-		}
-		if policy[short] != AddonFresh || made[kube.GVRAddons][fmt.Sprintf("%s-%s-%s", project, short, req.Name)] != nil {
-			continue
-		}
-		if a.Spec.External != nil && a.Spec.External.SecretName != "" {
-			return nil, fmt.Errorf("%w: addon %q is external — kuso can't make a copy of an externally managed database; set its addon policy to %q to use production's deliberately, or add a native addon for this env", ErrInvalid, short, AddonShared)
-		}
-		cloneCR := fmt.Sprintf("%s-%s-%s", project, short, req.Name)
-		if err := kube.ValidateReleaseName(cloneCR); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
-		}
-		if pvcs, err := s.retainedAddonPVCs(ctx, ns, cloneCR); err != nil {
-			return nil, err
-		} else if len(pvcs) > 0 {
-			return nil, fmt.Errorf("%w: data from a previous addon %s still exists (%s) — pick another env name or delete that data first", ErrConflict, cloneCR, strings.Join(pvcs, ", "))
-		}
-		// The rest of Add's preflight: a kept CNPG cluster, and for an
-		// instance-shared clone a surviving conn Secret or database that
-		// ProvisionInstanceAddon would silently re-adopt.
-		if s.PreflightEnvAddonClone != nil {
-			if err := s.PreflightEnvAddonClone(ctx, project, short+"-"+req.Name, a.Spec.UseInstanceAddon); err != nil {
-				if errors.Is(err, addonspkg.ErrConflict) {
-					return nil, fmt.Errorf("%w: %w", ErrConflict, err)
-				}
-				return nil, err
-			}
-		}
-	}
-	var hosts []string
-	for i := range services {
-		short := strings.TrimPrefix(services[i].Name, project+"-")
-		if made[kube.GVRServices][fmt.Sprintf("%s-%s-%s", project, short, req.Name)] != nil {
-			continue
-		}
-		if err := kube.ValidateReleaseName(fmt.Sprintf("%s-%s-%s-production", project, short, req.Name)); err != nil {
-			return nil, fmt.Errorf("%w: %w", ErrInvalid, err)
-		}
-		// A custom env "<group>" on this service is CR <p>-<svc>-<group>,
-		// the clone service's own name.
-		cloneSvc := fmt.Sprintf("%s-%s-%s", project, short, req.Name)
-		if err := s.checkReleaseNameFree(ctx, ns, cloneSvc, cloneSvc+"-production"); err != nil {
-			return nil, err
-		}
-		if services[i].Spec.Runtime != "worker" {
-			hosts = append(hosts, buildEnvHost(proj.Spec.BaseDomain, project, short, req.Name))
-		}
-	}
-	if err := s.checkHostsFree(ctx, project, "", hosts...); err != nil {
+	if err := s.preflightEnvGroup(ctx, ns, project, req.Name, proj.Spec.BaseDomain, services, prodAddons, policy, made); err != nil {
 		return nil, err
 	}
 
@@ -626,72 +503,9 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 	// 1) Clone fresh addons. Conn-secret name pattern stays
 	// "<addon-CR-name>-conn"; the chart's lookup-and-reuse pattern
 	// generates a fresh password.
-	freshAddonRename := map[string]string{} // short → new short name
-	for _, a := range prodAddons {
-		short := strings.TrimPrefix(a.Name, project+"-")
-		if short == "" {
-			short = a.Name
-		}
-		if policy[short] != AddonFresh {
-			continue
-		}
-		newShort := short + "-" + req.Name
-		newCRName := fmt.Sprintf("%s-%s", project, newShort)
-		clone := &kube.KusoAddon{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: newCRName,
-				Labels: map[string]string{
-					labelProject: project,
-					labelEnv:     req.Name,
-				},
-				Annotations: map[string]string{
-					"kuso.sislelabs.com/env-group-source-addon": a.Name,
-					annEnvGroupOp: op.ID,
-				},
-			},
-			Spec: a.Spec,
-		}
-		// Don't carry over the production passwordSecret reference —
-		// the chart generates a fresh random password on first
-		// install when no ref is set, which is what we want for
-		// the cloned env-group (isolated credentials from prod).
-		clone.Spec.PasswordSecret = nil
-		clone.Spec.Project = project
-		// A copy is a single-replica, private, unbacked-up instance: a
-		// copied publicTCP port would put a second IngressRouteTCP on
-		// production's entrypoint, and HA/backups multiply cost for a
-		// non-production env. (External sources were refused above.)
-		clone.Spec.PublicTCP = nil
-		clone.Spec.HA = false
-		clone.Spec.SingleNode = false
-		clone.Spec.Backup = nil
-		clone.Spec.RestoreFrom = nil
-		clone.Spec.External = nil
-		if made[kube.GVRAddons][newCRName] == nil {
-			if _, err := s.Kube.CreateKusoAddon(ctx, ns, clone); err != nil {
-				return nil, failCreate(fmt.Errorf("clone addon %s: %w", short, err))
-			}
-		}
-		freshAddonRename[short] = newShort
-		// Instance-shared addons (spec.useInstanceAddon) are a per-project DB
-		// on a shared server, NOT a StatefulSet — the CR alone provisions
-		// nothing. CreateKusoAddon above only wrote the CR; unlike addons.Add
-		// it does NOT create the per-project DB or the <addon>-conn secret the
-		// cloned service's DATABASE_URL secretKeyRef needs. Provision it here.
-		// A clone whose DB can't be provisioned must fail loudly rather than
-		// leave a broken env (CreateContainerConfigError, 0/N ready).
-		if clone.Spec.UseInstanceAddon != "" && s.ProvisionInstanceAddon != nil {
-			if err := s.ProvisionInstanceAddon(ctx, project, newShort, clone.Spec.UseInstanceAddon); err != nil {
-				return nil, failCreate(fmt.Errorf("provision instance addon %s: %w", newShort, err))
-			}
-			// Provision landed the DB/role + conn secret on the shared server;
-			// record it so a LATER-step failure's rollback reclaims them.
-			patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:"true"}}}`, annEnvGroupDB)
-			if _, err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(ns).
-				Patch(ctx, newCRName, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
-				return nil, failCreate(fmt.Errorf("mark instance addon %s: %w", newShort, err))
-			}
-		}
+	freshAddonRename, err := s.cloneFreshAddons(ctx, ns, project, req.Name, op.ID, prodAddons, policy, made)
+	if err != nil {
+		return nil, failCreate(err)
 	}
 
 	// 2) Clone services + create their envs.
@@ -914,63 +728,11 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 			return nil, failCreate(fmt.Errorf("clone service %s: %w", item.short, err))
 		}
 
-		// Seed the clone's OWN managed app-config secret by copying the
-		// source service's <project>-<service>-secrets into
-		// <project>-<newSvcShort>-secrets. This is load-bearing: the clone
-		// env is labeled service=<newSvcShort>, and RefreshEnvSecrets
-		// (fires on every addon add/delete) recomputes envFromSecrets from
-		// that label — so it will ALWAYS look for <newSvcShort>-secrets. If
-		// we only mounted the source's <service>-secrets (different name),
-		// the next addon churn would drop it and re-open the 0/N crash-loop.
-		// Copying gives staging its own isolated config under the
-		// label-consistent name. Best-effort: a missing source secret just
-		// means there's nothing to copy (service had no managed secrets).
-		var secretRewrites, secretWarnings, prodValued []string
-		// A plain value (env set without --secret) is no secret: it is
-		// copied as is and stays out of the production-values warning.
-		// A caller who may not read secrets still gets none of them.
-		keepProdValue := func(key string, plain bool) bool {
-			if !req.ReadSecrets {
-				prodValued = append(prodValued, key)
-				return false
-			}
-			if !plain {
-				prodValued = append(prodValued, key)
-			}
-			return true
-		}
-		rewriteSecretValue := func(key string, val []byte, plain bool) []byte {
-			if !utf8.Valid(val) {
-				if len(val) > 0 && !keepProdValue(key, plain) {
-					return []byte{}
-				}
-				return val
-			}
-			out, _ := rewriteProdHosts(string(val), prodHosts)
-			if len(val) > 0 && out == string(val) && !keepProdValue(key, plain) {
-				return []byte{}
-			}
-			rw, warn := literalNotes(newSvcShort, key, string(val), out)
-			secretRewrites, secretWarnings = append(secretRewrites, rw...), append(secretWarnings, warn...)
-			return []byte(out)
-		}
-		created, err := s.copyManagedServiceSecret(ctx, ns, item.short, newSvcShort, project, req.Name, rewriteSecretValue)
-		if created {
-			rewrittenKeys = append(rewrittenKeys, secretRewrites...)
-			hostWarnings = append(hostWarnings, secretWarnings...)
-			// The copy keeps production's live values (ISO-1, ISO-9); PR
-			// previews based on this group withhold every one of them.
-			if len(prodValued) > 0 && !req.ReadSecrets {
-				hostWarnings = append(hostWarnings, fmt.Sprintf("%s: %d secret(s) left empty (%s): copying production's values needs a project admin; set each with `kuso secret set %s %s KEY -`, or ask a project admin",
-					newSvcShort, len(prodValued), strings.Join(prodValued, ", "), project, newSvcShort))
-			} else if len(prodValued) > 0 {
-				hostWarnings = append(hostWarnings, fmt.Sprintf("%s: %d secret(s) copied with production's value (%s); give the group its own values, PR previews based on it won't receive these",
-					newSvcShort, len(prodValued), strings.Join(prodValued, ", ")))
-			}
-		}
+		secretRewrites, secretWarnings, err := s.seedCloneSecret(ctx, ns, project, item.short, newSvcShort, req, prodHosts, literalNotes)
 		if err != nil {
-			return nil, failCreate(fmt.Errorf("copy managed secret for %s: %w", item.short, err))
+			return nil, failCreate(err)
 		}
+		rewrittenKeys, hostWarnings = append(rewrittenKeys, secretRewrites...), append(hostWarnings, secretWarnings...)
 
 		// Env CR name follows the production-env pattern:
 		// "<svc-clone>-production". Each cloned KusoService has its
@@ -1182,6 +944,302 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 		RewrittenEnvVars: rewrittenKeys,
 		Warnings:         append([]string{}, hostWarnings...),
 	}, nil
+}
+
+func validateEnvGroupRequest(req CreateEnvGroupRequest) error {
+	if reason, ok := reservedEnvGroupNames[req.Name]; ok {
+		return fmt.Errorf("%w: %s", ErrInvalid, reason)
+	}
+	if !envGroupNameRE.MatchString(req.Name) {
+		return fmt.Errorf("%w: env name must be lowercase letters/digits/dashes (≤32 chars)", ErrInvalid)
+	}
+	switch req.SharedKeys {
+	case "", SharedKeysInherit, SharedKeysNone:
+	default:
+		return fmt.Errorf("%w: sharedKeys must be %q or %q", ErrInvalid, SharedKeysInherit, SharedKeysNone)
+	}
+	for _, prefix := range []string{"pr-", "preview-"} {
+		if strings.HasPrefix(req.Name, prefix) {
+			return fmt.Errorf("%w: name %q is reserved: the %s prefix is used for PR preview environments", ErrInvalid, req.Name, prefix)
+		}
+	}
+	return nil
+}
+
+// productionServices returns the services an env group clones.
+// Only mirror services that live in production (no env label or
+// env=production). Services already in another env-group don't
+// participate in the clone.
+func productionServices(allServices []kube.KusoService) ([]kube.KusoService, error) {
+	for i := range allServices {
+		if beingRenamed(&allServices[i]) {
+			return nil, fmt.Errorf("%w: service %s is being renamed; create the environment when that has finished", ErrConflict, allServices[i].Name)
+		}
+	}
+	services := make([]kube.KusoService, 0, len(allServices))
+	for i := range allServices {
+		if v := allServices[i].Labels[labelEnv]; v != "" && v != "production" || kube.InBin(allServices[i].Annotations) {
+			continue
+		}
+		services = append(services, allServices[i])
+	}
+	if len(services) == 0 {
+		return nil, fmt.Errorf("%w: project has no services to mirror; add a service first", ErrInvalid)
+	}
+	return services, nil
+}
+
+// productionAddons returns the addons an env group clones or shares, and the
+// conns of the ones that don't mount by themselves.
+// Filter to only THIS project's production addons. Other
+// projects' addons share the namespace (kuso namespace is the
+// default home for everything); without the project filter we'd
+// clone an unrelated project's postgres into our env. Skip
+// addons labelled for a different env-group too.
+func productionAddons(addons []kube.KusoAddon, services []kube.KusoService, project string) ([]kube.KusoAddon, map[string]bool) {
+	var prodAddons []kube.KusoAddon
+	restoredConn := map[string]bool{}
+	for i := range addons {
+		a := addons[i]
+		if a.Labels[labelProject] != project {
+			continue
+		}
+		if v := a.Labels[labelEnv]; v != "" && v != "production" {
+			continue
+		}
+		// A binned addon isn't running and is gone once the bin is purged.
+		if kube.InBin(a.Annotations) {
+			continue
+		}
+		if !a.AutoMounts() {
+			restoredConn[a.Name+"-conn"] = true
+			// A copy of another addon publishes its source's keys, so it
+			// joins a group only where a service asked for it by name.
+			if !wantsAddon(services, project, a.Name) {
+				continue
+			}
+		}
+		prodAddons = append(prodAddons, a)
+	}
+	return prodAddons, restoredConn
+}
+
+// envGroupAddonPolicy returns the policy of every addon by short name.
+// Default any missing addons in the request to fresh — safer than
+// silently sharing production data.
+func envGroupAddonPolicy(req CreateEnvGroupRequest, prodAddons []kube.KusoAddon, project string) (map[string]AddonPolicy, error) {
+	policy := map[string]AddonPolicy{}
+	for k, v := range req.AddonPolicy {
+		if v != AddonFresh && v != AddonShared {
+			return nil, fmt.Errorf("%w: addon policy must be 'fresh' or 'shared' (got %q for %s)", ErrInvalid, v, k)
+		}
+		policy[k] = v
+	}
+	for _, a := range prodAddons {
+		short := strings.TrimPrefix(a.Name, project+"-")
+		if short == "" {
+			short = a.Name
+		}
+		if _, ok := policy[short]; !ok {
+			policy[short] = AddonFresh
+		}
+	}
+	return policy, nil
+}
+
+// preflightEnvGroup runs before anything is created: every derived name must fit
+// helm's release limit, external addons can't be copied, and a fresh
+// clone must not land on data a previous same-named clone left behind.
+func (s *Service) preflightEnvGroup(ctx context.Context, ns, project, env, baseDomain string, services []kube.KusoService, prodAddons []kube.KusoAddon, policy map[string]AddonPolicy, made map[schema.GroupVersionResource]map[string]*unstructured.Unstructured) error {
+	for _, a := range prodAddons {
+		short := strings.TrimPrefix(a.Name, project+"-")
+		if short == "" {
+			short = a.Name
+		}
+		if policy[short] != AddonFresh || made[kube.GVRAddons][fmt.Sprintf("%s-%s-%s", project, short, env)] != nil {
+			continue
+		}
+		if a.Spec.External != nil && a.Spec.External.SecretName != "" {
+			return fmt.Errorf("%w: addon %q is external — kuso can't make a copy of an externally managed database; set its addon policy to %q to use production's deliberately, or add a native addon for this env", ErrInvalid, short, AddonShared)
+		}
+		cloneCR := fmt.Sprintf("%s-%s-%s", project, short, env)
+		if err := kube.ValidateReleaseName(cloneCR); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalid, err)
+		}
+		if pvcs, err := s.retainedAddonPVCs(ctx, ns, cloneCR); err != nil {
+			return err
+		} else if len(pvcs) > 0 {
+			return fmt.Errorf("%w: data from a previous addon %s still exists (%s) — pick another env name or delete that data first", ErrConflict, cloneCR, strings.Join(pvcs, ", "))
+		}
+		// The rest of Add's preflight: a kept CNPG cluster, and for an
+		// instance-shared clone a surviving conn Secret or database that
+		// ProvisionInstanceAddon would silently re-adopt.
+		if s.PreflightEnvAddonClone != nil {
+			if err := s.PreflightEnvAddonClone(ctx, project, short+"-"+env, a.Spec.UseInstanceAddon); err != nil {
+				if errors.Is(err, addonspkg.ErrConflict) {
+					return fmt.Errorf("%w: %w", ErrConflict, err)
+				}
+				return err
+			}
+		}
+	}
+	var hosts []string
+	for i := range services {
+		short := strings.TrimPrefix(services[i].Name, project+"-")
+		if made[kube.GVRServices][fmt.Sprintf("%s-%s-%s", project, short, env)] != nil {
+			continue
+		}
+		if err := kube.ValidateReleaseName(fmt.Sprintf("%s-%s-%s-production", project, short, env)); err != nil {
+			return fmt.Errorf("%w: %w", ErrInvalid, err)
+		}
+		// A custom env "<group>" on this service is CR <p>-<svc>-<group>,
+		// the clone service's own name.
+		cloneSvc := fmt.Sprintf("%s-%s-%s", project, short, env)
+		if err := s.checkReleaseNameFree(ctx, ns, cloneSvc, cloneSvc+"-production"); err != nil {
+			return err
+		}
+		if services[i].Spec.Runtime != "worker" {
+			hosts = append(hosts, buildEnvHost(baseDomain, project, short, env))
+		}
+	}
+	if err := s.checkHostsFree(ctx, project, "", hosts...); err != nil {
+		return err
+	}
+	return nil
+}
+
+// cloneFreshAddons creates the group's own addons and returns each source's
+// short name with its clone's.
+func (s *Service) cloneFreshAddons(ctx context.Context, ns, project, env, opID string, prodAddons []kube.KusoAddon, policy map[string]AddonPolicy, made map[schema.GroupVersionResource]map[string]*unstructured.Unstructured) (map[string]string, error) {
+	freshAddonRename := map[string]string{} // short → new short name
+	for _, a := range prodAddons {
+		short := strings.TrimPrefix(a.Name, project+"-")
+		if short == "" {
+			short = a.Name
+		}
+		if policy[short] != AddonFresh {
+			continue
+		}
+		newShort := short + "-" + env
+		newCRName := fmt.Sprintf("%s-%s", project, newShort)
+		clone := &kube.KusoAddon{
+			ObjectMeta: metav1.ObjectMeta{
+				Name: newCRName,
+				Labels: map[string]string{
+					labelProject: project,
+					labelEnv:     env,
+				},
+				Annotations: map[string]string{
+					"kuso.sislelabs.com/env-group-source-addon": a.Name,
+					annEnvGroupOp: opID,
+				},
+			},
+			Spec: a.Spec,
+		}
+		// Don't carry over the production passwordSecret reference —
+		// the chart generates a fresh random password on first
+		// install when no ref is set, which is what we want for
+		// the cloned env-group (isolated credentials from prod).
+		clone.Spec.PasswordSecret = nil
+		clone.Spec.Project = project
+		// A copy is a single-replica, private, unbacked-up instance: a
+		// copied publicTCP port would put a second IngressRouteTCP on
+		// production's entrypoint, and HA/backups multiply cost for a
+		// non-production env. (External sources were refused above.)
+		clone.Spec.PublicTCP = nil
+		clone.Spec.HA = false
+		clone.Spec.SingleNode = false
+		clone.Spec.Backup = nil
+		clone.Spec.RestoreFrom = nil
+		clone.Spec.External = nil
+		if made[kube.GVRAddons][newCRName] == nil {
+			if _, err := s.Kube.CreateKusoAddon(ctx, ns, clone); err != nil {
+				return nil, fmt.Errorf("clone addon %s: %w", short, err)
+			}
+		}
+		freshAddonRename[short] = newShort
+		// Instance-shared addons (spec.useInstanceAddon) are a per-project DB
+		// on a shared server, NOT a StatefulSet — the CR alone provisions
+		// nothing. CreateKusoAddon above only wrote the CR; unlike addons.Add
+		// it does NOT create the per-project DB or the <addon>-conn secret the
+		// cloned service's DATABASE_URL secretKeyRef needs. Provision it here.
+		// A clone whose DB can't be provisioned must fail loudly rather than
+		// leave a broken env (CreateContainerConfigError, 0/N ready).
+		if clone.Spec.UseInstanceAddon != "" && s.ProvisionInstanceAddon != nil {
+			if err := s.ProvisionInstanceAddon(ctx, project, newShort, clone.Spec.UseInstanceAddon); err != nil {
+				return nil, fmt.Errorf("provision instance addon %s: %w", newShort, err)
+			}
+			// Provision landed the DB/role + conn secret on the shared server;
+			// record it so a LATER-step failure's rollback reclaims them.
+			patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:"true"}}}`, annEnvGroupDB)
+			if _, err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(ns).
+				Patch(ctx, newCRName, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+				return nil, fmt.Errorf("mark instance addon %s: %w", newShort, err)
+			}
+		}
+	}
+	return freshAddonRename, nil
+}
+
+// seedCloneSecret seeds the clone's OWN managed app-config secret by copying the
+// source service's <project>-<service>-secrets into
+// <project>-<newSvcShort>-secrets. This is load-bearing: the clone
+// env is labeled service=<newSvcShort>, and RefreshEnvSecrets
+// (fires on every addon add/delete) recomputes envFromSecrets from
+// that label — so it will ALWAYS look for <newSvcShort>-secrets. If
+// we only mounted the source's <service>-secrets (different name),
+// the next addon churn would drop it and re-open the 0/N crash-loop.
+// Copying gives staging its own isolated config under the
+// label-consistent name. Best-effort: a missing source secret just
+// means there's nothing to copy (service had no managed secrets).
+func (s *Service) seedCloneSecret(ctx context.Context, ns, project, short, newSvcShort string, req CreateEnvGroupRequest, prodHosts map[string]string, literalNotes func(svcShort, key, before, after string) (rewritten, warnings []string)) (secretRewrites, secretWarnings []string, _ error) {
+	var prodValued []string
+	// A plain value (env set without --secret) is no secret: it is
+	// copied as is and stays out of the production-values warning.
+	// A caller who may not read secrets still gets none of them.
+	keepProdValue := func(key string, plain bool) bool {
+		if !req.ReadSecrets {
+			prodValued = append(prodValued, key)
+			return false
+		}
+		if !plain {
+			prodValued = append(prodValued, key)
+		}
+		return true
+	}
+	rewriteSecretValue := func(key string, val []byte, plain bool) []byte {
+		if !utf8.Valid(val) {
+			if len(val) > 0 && !keepProdValue(key, plain) {
+				return []byte{}
+			}
+			return val
+		}
+		out, _ := rewriteProdHosts(string(val), prodHosts)
+		if len(val) > 0 && out == string(val) && !keepProdValue(key, plain) {
+			return []byte{}
+		}
+		rw, warn := literalNotes(newSvcShort, key, string(val), out)
+		secretRewrites, secretWarnings = append(secretRewrites, rw...), append(secretWarnings, warn...)
+		return []byte(out)
+	}
+	created, err := s.copyManagedServiceSecret(ctx, ns, short, newSvcShort, project, req.Name, rewriteSecretValue)
+	if !created {
+		secretRewrites, secretWarnings = nil, nil
+	} else {
+		// The copy keeps production's live values (ISO-1, ISO-9); PR
+		// previews based on this group withhold every one of them.
+		if len(prodValued) > 0 && !req.ReadSecrets {
+			secretWarnings = append(secretWarnings, fmt.Sprintf("%s: %d secret(s) left empty (%s): copying production's values needs a project admin; set each with `kuso secret set %s %s KEY -`, or ask a project admin",
+				newSvcShort, len(prodValued), strings.Join(prodValued, ", "), project, newSvcShort))
+		} else if len(prodValued) > 0 {
+			secretWarnings = append(secretWarnings, fmt.Sprintf("%s: %d secret(s) copied with production's value (%s); give the group its own values, PR previews based on it won't receive these",
+				newSvcShort, len(prodValued), strings.Join(prodValued, ", ")))
+		}
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("copy managed secret for %s: %w", short, err)
+	}
+	return secretRewrites, secretWarnings, nil
 }
 
 // serviceCronsFor returns the kind=service crons attached to serviceFQN.
