@@ -7,7 +7,9 @@ The kuso control-plane HTTP API. Stateless above Postgres; multi-replica with `R
 ```
 server-go/
 ├── cmd/
-│   ├── kuso-server/    main.go: flag parsing, signal handling, http.Server
+│   ├── kuso-server/    main.go: signal handling and shutdown order; controlplane.go:
+│   │                   the wiring steps, one file per area; singletons.go and
+│   │                   cluster_singletons.go: the leader-elected loops
 │   ├── kube-smoke/     workstation-only binary that lists KusoEnvironments
 │   │                   from a live cluster — not shipped in the image
 │   └── uipreview/      dev-only: serves a local web/out export and proxies

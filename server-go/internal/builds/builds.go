@@ -922,62 +922,14 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		return nil, false, fmt.Errorf("preflight project: %w", err)
 	}
 
-	// runtime=image services don't go through kaniko at all — the
-	// chart pulls the image straight from the registry. A "redeploy"
-	// click for one of these is handled at the env level (image tag
-	// re-stamp + helm reconcile) and never lands here. Refusing
-	// keeps the build pipeline honest: KusoBuild CRs only exist for
-	// services that actually build.
-	if svcCR.Spec.RegistryImage() {
-		return nil, false, fmt.Errorf("%w: runtime=image services don't build — change image.tag and save the service spec to redeploy", ErrInvalid)
-	}
-	// A runtime=worker service with FromService set reuses a sibling
-	// service's image — it has nothing of its own to build. Refusing
-	// here (same as runtime=image) keeps KusoBuild CRs only for
-	// services that genuinely produce an image.
-	if svcCR.Spec.Runtime == "worker" && svcCR.Spec.FromService != "" {
-		return nil, false, fmt.Errorf("%w: worker %q reuses %q's image — trigger a build on %q instead", ErrInvalid, service, svcCR.Spec.FromService, svcCR.Spec.FromService)
-	}
-	// The buildpacks Job runs the CNB lifecycle without any buildpacks or
-	// builder image, so it can never produce an image. Refuse instead of
-	// starting a build that is guaranteed to fail.
-	if svcCR.Spec.Runtime == "buildpacks" {
-		return nil, false, fmt.Errorf("%w: %s", ErrInvalid, BuildpacksUnsupported)
+	if err := checkBuildable(svcCR, project, service); err != nil {
+		return nil, false, err
 	}
 
-	// The kubelet pulls the static builder image with the node credential,
-	// which no BuildKit source policy covers.
-	if st := svcCR.Spec.Static; st != nil && registryauth.ForeignBuildImage(project, st.BuilderImage) {
-		return nil, false, fmt.Errorf("%w: %s", ErrInvalid, registryauth.ForeignRepoReason("static.builderImage", project))
+	repoURL, repoPath, err := buildRepo(proj, svcCR)
+	if err != nil {
+		return nil, false, err
 	}
-
-	repoURL := ""
-	repoPath := "."
-	if svcCR.Spec.Repo != nil {
-		repoURL = svcCR.Spec.Repo.URL
-		if svcCR.Spec.Repo.Path != "" {
-			repoPath = svcCR.Spec.Repo.Path
-		}
-	}
-	if repoURL == "" && proj.Spec.DefaultRepo != nil {
-		repoURL = proj.Spec.DefaultRepo.URL
-	}
-	if repoURL == "" {
-		return nil, false, fmt.Errorf("%w: service has no repo URL configured", ErrInvalid)
-	}
-	// SECURITY: repoURL and branch are interpolated into the clone
-	// init-container's /bin/sh script (buildcontroller/render.go). That
-	// code single-quotes them via shellQuote, and shellQuote's own doc
-	// comment claims "the kuso-server boundary validates repo URLs,
-	// branches, and refs before stamping the CR" — which was NOT true:
-	// nothing validated either field, leaving shellQuote as the only
-	// barrier where the comment promised two. These checks make that
-	// stated contract real, so a future edit to the quoting (or a new
-	// interpolation site) isn't a single point of failure.
-	if err := ValidateRepoURL(repoURL); err != nil {
-		return nil, false, fmt.Errorf("%w: %s", ErrInvalid, err.Error())
-	}
-	repoURL = NormalizeRepoURL(repoURL)
 
 	defaultBranch := EffectiveDefaultBranch(proj, svcCR)
 	var targetEnv *kube.KusoEnvironment
@@ -1367,50 +1319,7 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 
 		StrictBuildSecrets: svcCR.Spec.StrictBuildSecrets,
 	}
-	// Build-time env: stamp env vars onto the CR so the build job can use
-	// them. Literals pass verbatim (baked as build args / ENV — apps that
-	// read env at build, e.g. Next.js NEXT_PUBLIC_*, require this);
-	// secret-sourced vars are stamped as kuso-secret-ref:// references that
-	// the buildcontroller exposes only via non-persisting buildkit secret
-	// mounts — plaintext secrets must never land on the CR or in image
-	// layers (registry-read recoverable). Unresolvable refs are omitted,
-	// not fatal.
-	//
-	// SECURITY (HIGH-2): for a PREVIEW build we must not resolve the parent
-	// service's PRODUCTION env — that would bake the live production
-	// DATABASE_URL / API keys into a PR-preview image, defeating the per-PR
-	// isolation the dispatcher applies to the runtime pod (subscription
-	// filtering + per-PR PG-clone secret swaps). Instead we resolve from
-	// the preview KusoEnvironment's OWN env vars, whose secretKeyRefs
-	// already point at the per-PR clone secrets. A preview thus gets its
-	// own preview DB creds (or nothing) exposed to the build — never
-	// production's.
-	buildEnvVars := svcCR.Spec.EnvVars
-	if req.PreviewEnv == "" {
-		// A redeploy of a staging / custom / preview env (branch-matched or
-		// asked for by name) bakes that env's vars, not production's.
-		if envs, lerr := s.serviceEnvs(ctx, ns, project, service); lerr != nil {
-			slog.Default().Warn("build: list envs for build-env source; using service vars", "project", project, "service", service, "err", lerr)
-		} else if src := buildEnvSource(envs, branch, defaultBranch, targetEnv); src != nil {
-			buildEnvVars = src.Spec.EnvVars
-		}
-	}
-	if req.PreviewEnv != "" {
-		if penv, perr := s.Kube.GetKusoEnvironment(ctx, ns, req.PreviewEnv); perr == nil && penv != nil {
-			// Use the preview env's isolated, post-swap vars.
-			buildEnvVars = penv.Spec.EnvVars
-		} else {
-			// Preview env not readable — refuse to fall back to the
-			// service's production vars, which would leak prod secrets.
-			// Drop build-time secret env entirely; plain build args still
-			// flow via spec.BuildArgs. A preview that genuinely needs a
-			// build-time DB URL gets it from its own env once the env CR
-			// is readable on the next resync.
-			slog.Default().Warn("preview build: preview env unreadable, skipping build-env resolution to avoid baking prod secrets",
-				"env", req.PreviewEnv, "err", perr)
-			buildEnvVars = nil
-		}
-	}
+	buildEnvVars := s.buildEnvVarsFor(ctx, ns, project, service, branch, defaultBranch, svcCR, req.PreviewEnv, targetEnv)
 	if be := s.resolveBuildEnv(ctx, ns, buildEnvVars); len(be) > 0 {
 		spec.BuildEnv = be
 	}
@@ -1420,57 +1329,7 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	if cachePVC != "" {
 		spec.Cache = &kube.KusoBuildCache{PVCName: cachePVC}
 	}
-	// Admin-tunable build resources. When the operator has saved
-	// non-default values via the Settings UI we stamp them onto the
-	// CR so the chart's `.Values.resources` picks them up; missing
-	// fields fall through to the chart's values.yaml defaults.
-	settings := s.loadSettings(ctx)
-	// Registry transport. The default in-cluster kuso-registry runs
-	// plain HTTP on the cluster Service network, so kaniko needs
-	// --insecure to push there. External registries (set via
-	// settings.RegistryAuthSecret) MUST be HTTPS — flip allowInsecure
-	// off in that case.
-	spec.Registry = &kube.KusoBuildRegistry{
-		AllowInsecure: settings.RegistryAuthSecret == "",
-	}
-	if settings.RegistryAuthSecret != "" {
-		spec.Auth = &kube.KusoBuildAuth{
-			SecretName: settings.RegistryAuthSecret,
-			Registry:   settings.RegistryHost,
-		}
-	} else if s.RegistryAuth != nil {
-		// Mirror the kuso-registry credential into the build's namespace
-		// so the push still works once the registry requires auth. A
-		// failure here leaves the build anonymous, which is still correct
-		// while auth is off.
-		if name, aerr := s.RegistryAuth.EnsurePushSecret(ctx, ns); aerr != nil {
-			slog.Default().Warn("build: registry push secret unavailable; pushing anonymously", "ns", ns, "err", aerr)
-		} else if name != "" {
-			spec.Auth = &kube.KusoBuildAuth{SecretName: name, Registry: RegistryHost}
-		}
-	}
-	if s.BuildkitTLS != nil {
-		// The Job mounts this Secret optionally and falls back to
-		// plaintext without it, so a failure only matters once the
-		// daemon requires TLS; the build then fails to connect.
-		if _, terr := s.BuildkitTLS.EnsureClientSecret(ctx, ns); terr != nil {
-			slog.Default().Warn("build: buildkit client certificate unavailable", "ns", ns, "err", terr)
-		}
-	}
-	if settings.MemoryLimit != "" || settings.MemoryRequest != "" ||
-		settings.CPULimit != "" || settings.CPURequest != "" {
-		spec.Resources = &kube.KusoBuildResources{}
-		if settings.MemoryRequest != "" || settings.CPURequest != "" {
-			spec.Resources.Requests = &kube.KusoResourceQty{
-				CPU: settings.CPURequest, Memory: settings.MemoryRequest,
-			}
-		}
-		if settings.MemoryLimit != "" || settings.CPULimit != "" {
-			spec.Resources.Limits = &kube.KusoResourceQty{
-				CPU: settings.CPULimit, Memory: settings.MemoryLimit,
-			}
-		}
-	}
+	s.applyBuildSettings(ctx, ns, &spec)
 	// Note: when queued, spec.Image is intentionally nil. The kusobuild
 	// chart's job.yaml gates Job rendering on `.Values.image.tag` —
 	// without the image set, no Job is rendered and the CR sits idle
@@ -1534,6 +1393,176 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		s.adoptCloneTokenSecret(ctx, ns, buildName, string(created.UID))
 	}
 	return created, false, nil
+}
+
+// checkBuildable refuses the services that never get a KusoBuild.
+func checkBuildable(svcCR *kube.KusoService, project, service string) error {
+	// runtime=image services don't go through kaniko at all — the
+	// chart pulls the image straight from the registry. A "redeploy"
+	// click for one of these is handled at the env level (image tag
+	// re-stamp + helm reconcile) and never lands here. Refusing
+	// keeps the build pipeline honest: KusoBuild CRs only exist for
+	// services that actually build.
+	if svcCR.Spec.RegistryImage() {
+		return fmt.Errorf("%w: runtime=image services don't build — change image.tag and save the service spec to redeploy", ErrInvalid)
+	}
+	// A runtime=worker service with FromService set reuses a sibling
+	// service's image — it has nothing of its own to build. Refusing
+	// here (same as runtime=image) keeps KusoBuild CRs only for
+	// services that genuinely produce an image.
+	if svcCR.Spec.Runtime == "worker" && svcCR.Spec.FromService != "" {
+		return fmt.Errorf("%w: worker %q reuses %q's image — trigger a build on %q instead", ErrInvalid, service, svcCR.Spec.FromService, svcCR.Spec.FromService)
+	}
+	// The buildpacks Job runs the CNB lifecycle without any buildpacks or
+	// builder image, so it can never produce an image. Refuse instead of
+	// starting a build that is guaranteed to fail.
+	if svcCR.Spec.Runtime == "buildpacks" {
+		return fmt.Errorf("%w: %s", ErrInvalid, BuildpacksUnsupported)
+	}
+
+	// The kubelet pulls the static builder image with the node credential,
+	// which no BuildKit source policy covers.
+	if st := svcCR.Spec.Static; st != nil && registryauth.ForeignBuildImage(project, st.BuilderImage) {
+		return fmt.Errorf("%w: %s", ErrInvalid, registryauth.ForeignRepoReason("static.builderImage", project))
+	}
+	return nil
+}
+
+// buildRepo returns the validated clone URL and the path in it that service
+// builds from.
+func buildRepo(proj *kube.KusoProject, svcCR *kube.KusoService) (string, string, error) {
+	repoURL := ""
+	repoPath := "."
+	if svcCR.Spec.Repo != nil {
+		repoURL = svcCR.Spec.Repo.URL
+		if svcCR.Spec.Repo.Path != "" {
+			repoPath = svcCR.Spec.Repo.Path
+		}
+	}
+	if repoURL == "" && proj.Spec.DefaultRepo != nil {
+		repoURL = proj.Spec.DefaultRepo.URL
+	}
+	if repoURL == "" {
+		return "", "", fmt.Errorf("%w: service has no repo URL configured", ErrInvalid)
+	}
+	// SECURITY: repoURL and branch are interpolated into the clone
+	// init-container's /bin/sh script (buildcontroller/render.go). That
+	// code single-quotes them via shellQuote, and shellQuote's own doc
+	// comment claims "the kuso-server boundary validates repo URLs,
+	// branches, and refs before stamping the CR" — which was NOT true:
+	// nothing validated either field, leaving shellQuote as the only
+	// barrier where the comment promised two. These checks make that
+	// stated contract real, so a future edit to the quoting (or a new
+	// interpolation site) isn't a single point of failure.
+	if err := ValidateRepoURL(repoURL); err != nil {
+		return "", "", fmt.Errorf("%w: %s", ErrInvalid, err.Error())
+	}
+	repoURL = NormalizeRepoURL(repoURL)
+	return repoURL, repoPath, nil
+}
+
+// buildEnvVarsFor returns the env vars a build resolves its build-time env from.
+func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, branch, defaultBranch string, svcCR *kube.KusoService, previewEnv string, targetEnv *kube.KusoEnvironment) []kube.KusoEnvVar {
+	// Build-time env: stamp env vars onto the CR so the build job can use
+	// them. Literals pass verbatim (baked as build args / ENV — apps that
+	// read env at build, e.g. Next.js NEXT_PUBLIC_*, require this);
+	// secret-sourced vars are stamped as kuso-secret-ref:// references that
+	// the buildcontroller exposes only via non-persisting buildkit secret
+	// mounts — plaintext secrets must never land on the CR or in image
+	// layers (registry-read recoverable). Unresolvable refs are omitted,
+	// not fatal.
+	//
+	// SECURITY (HIGH-2): for a PREVIEW build we must not resolve the parent
+	// service's PRODUCTION env — that would bake the live production
+	// DATABASE_URL / API keys into a PR-preview image, defeating the per-PR
+	// isolation the dispatcher applies to the runtime pod (subscription
+	// filtering + per-PR PG-clone secret swaps). Instead we resolve from
+	// the preview KusoEnvironment's OWN env vars, whose secretKeyRefs
+	// already point at the per-PR clone secrets. A preview thus gets its
+	// own preview DB creds (or nothing) exposed to the build — never
+	// production's.
+	buildEnvVars := svcCR.Spec.EnvVars
+	if previewEnv == "" {
+		// A redeploy of a staging / custom / preview env (branch-matched or
+		// asked for by name) bakes that env's vars, not production's.
+		if envs, lerr := s.serviceEnvs(ctx, ns, project, service); lerr != nil {
+			slog.Default().Warn("build: list envs for build-env source; using service vars", "project", project, "service", service, "err", lerr)
+		} else if src := buildEnvSource(envs, branch, defaultBranch, targetEnv); src != nil {
+			buildEnvVars = src.Spec.EnvVars
+		}
+	}
+	if previewEnv != "" {
+		if penv, perr := s.Kube.GetKusoEnvironment(ctx, ns, previewEnv); perr == nil && penv != nil {
+			// Use the preview env's isolated, post-swap vars.
+			buildEnvVars = penv.Spec.EnvVars
+		} else {
+			// Preview env not readable — refuse to fall back to the
+			// service's production vars, which would leak prod secrets.
+			// Drop build-time secret env entirely; plain build args still
+			// flow via spec.BuildArgs. A preview that genuinely needs a
+			// build-time DB URL gets it from its own env once the env CR
+			// is readable on the next resync.
+			slog.Default().Warn("preview build: preview env unreadable, skipping build-env resolution to avoid baking prod secrets",
+				"env", previewEnv, "err", perr)
+			buildEnvVars = nil
+		}
+	}
+	return buildEnvVars
+}
+
+// applyBuildSettings sets the registry transport, credentials and resources.
+func (s *Service) applyBuildSettings(ctx context.Context, ns string, spec *kube.KusoBuildSpec) {
+	// Admin-tunable build resources. When the operator has saved
+	// non-default values via the Settings UI we stamp them onto the
+	// CR so the chart's `.Values.resources` picks them up; missing
+	// fields fall through to the chart's values.yaml defaults.
+	settings := s.loadSettings(ctx)
+	// Registry transport. The default in-cluster kuso-registry runs
+	// plain HTTP on the cluster Service network, so kaniko needs
+	// --insecure to push there. External registries (set via
+	// settings.RegistryAuthSecret) MUST be HTTPS — flip allowInsecure
+	// off in that case.
+	spec.Registry = &kube.KusoBuildRegistry{
+		AllowInsecure: settings.RegistryAuthSecret == "",
+	}
+	if settings.RegistryAuthSecret != "" {
+		spec.Auth = &kube.KusoBuildAuth{
+			SecretName: settings.RegistryAuthSecret,
+			Registry:   settings.RegistryHost,
+		}
+	} else if s.RegistryAuth != nil {
+		// Mirror the kuso-registry credential into the build's namespace
+		// so the push still works once the registry requires auth. A
+		// failure here leaves the build anonymous, which is still correct
+		// while auth is off.
+		if name, aerr := s.RegistryAuth.EnsurePushSecret(ctx, ns); aerr != nil {
+			slog.Default().Warn("build: registry push secret unavailable; pushing anonymously", "ns", ns, "err", aerr)
+		} else if name != "" {
+			spec.Auth = &kube.KusoBuildAuth{SecretName: name, Registry: RegistryHost}
+		}
+	}
+	if s.BuildkitTLS != nil {
+		// The Job mounts this Secret optionally and falls back to
+		// plaintext without it, so a failure only matters once the
+		// daemon requires TLS; the build then fails to connect.
+		if _, terr := s.BuildkitTLS.EnsureClientSecret(ctx, ns); terr != nil {
+			slog.Default().Warn("build: buildkit client certificate unavailable", "ns", ns, "err", terr)
+		}
+	}
+	if settings.MemoryLimit != "" || settings.MemoryRequest != "" ||
+		settings.CPULimit != "" || settings.CPURequest != "" {
+		spec.Resources = &kube.KusoBuildResources{}
+		if settings.MemoryRequest != "" || settings.CPURequest != "" {
+			spec.Resources.Requests = &kube.KusoResourceQty{
+				CPU: settings.CPURequest, Memory: settings.MemoryRequest,
+			}
+		}
+		if settings.MemoryLimit != "" || settings.CPULimit != "" {
+			spec.Resources.Limits = &kube.KusoResourceQty{
+				CPU: settings.CPULimit, Memory: settings.MemoryLimit,
+			}
+		}
+	}
 }
 
 // webhookBuildName picks the CR name and tag ref for a webhook build of
