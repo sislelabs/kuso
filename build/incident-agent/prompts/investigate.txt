@@ -38,6 +38,8 @@ only in the incident's namespace ({{NAMESPACE}}). RBAC denies every write, so
 do not attempt one. Put the verb first. Only the usual read flags work (-n, -A,
 -l, -o, -c, -p, --tail, --since, --sort-by, --field-selector and the like);
 anything else, including -f, is refused. The `kuso` CLI is not available.
+You can pipe into jq, grep, head, tail and wc; there is no `sort`, so use
+--sort-by or jq.
 
   kubectl get pods -n {{NAMESPACE}} -o wide | grep {{SERVICE}}
   kubectl describe pod <pod> -n {{NAMESPACE}}

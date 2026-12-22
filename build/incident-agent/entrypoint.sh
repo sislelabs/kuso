@@ -315,12 +315,16 @@ fi
 # kubectl is kubectl-guard.sh (read-only verbs and a fixed list of flags),
 # the unauthenticated kuso CLI is not offered (a URL argument is an exfil
 # channel), and the credential files are denied to every read tool.
+#
+# A command goes on this list only when none of its flags writes a file or
+# starts a program. sort has -o and --compress-program, so it is denied.
+# TestAgentAllowlist holds the reviewed set.
 if [ "$PHASE" = "investigate" ]; then
   ALLOWED_TOOLS=(
     "Read" "Glob" "Grep" "Write(/${OUT_DIR}/**)"
     "Bash(kubectl get:*)" "Bash(kubectl describe:*)" "Bash(kubectl logs:*)"
     "Bash(kubectl top:*)" "Bash(kubectl events:*)"
-    "Bash(jq:*)" "Bash(grep:*)" "Bash(head:*)" "Bash(tail:*)" "Bash(sort:*)" "Bash(wc:*)"
+    "Bash(jq:*)" "Bash(grep:*)" "Bash(head:*)" "Bash(tail:*)" "Bash(wc:*)"
   )
 else
   ALLOWED_TOOLS=(
@@ -343,8 +347,11 @@ DENIED_TOOLS=(
   "Read(//cc/**)" "Read(~/.claude/**)" "Read(//var/run/secrets/**)"
   "Read(//run/secrets/**)" "Read(//proc/**)"
   "Edit(~/.claude/**)" "Write(~/.claude/**)"
+  "Edit(~/.kube/**)" "Write(~/.kube/**)"
+  "Edit(**/.git)" "Write(**/.git)" "Edit(//**/.git)" "Write(//**/.git)"
   "Edit(**/.git/**)" "Write(**/.git/**)" "Edit(//**/.git/**)" "Write(//**/.git/**)"
-  "Bash(kuso:*)"
+  "Edit(**/.claude/**)" "Write(**/.claude/**)" "Edit(//**/.claude/**)" "Write(//**/.claude/**)"
+  "Bash(kuso:*)" "Bash(sort:*)"
 )
 
 log "running claude (phase=${PHASE}, incident=${INCIDENT_ID})"
@@ -369,11 +376,16 @@ for d in /proc/[0-9]*; do
 done
 
 # --- 7. Report back -------------------------------------------------------
+# The agent's user owns its home: a ~/.curlrc or ~/.jq left there would steer
+# the calls below, which carry INCIDENT_TOKEN and scan for leaks.
+AGENT_HOME="$HOME"
+HOME="$(mktemp -d)"
+
 # The agent can read files its own process needs, so nothing it wrote
 # leaves this pod before it is checked for the credentials in here. Claude
 # may have refreshed its token during the run: look for both versions.
 if ! SECRET_VALUES="$(
-  credential_values "$CC_CREDS_SRC" "${HOME}/.claude/.credentials.json" \
+  credential_values "$CC_CREDS_SRC" "${AGENT_HOME}/.claude/.credentials.json" \
     /var/run/secrets/kubernetes.io/serviceaccount/token \
     && printf '%s\n' "$INCIDENT_TOKEN" "${GIT_TOKEN:-}" "${KUSO_TOKEN:-}"
 )"; then
