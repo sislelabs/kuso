@@ -47,7 +47,7 @@ RUN --mount=type=cache,target=/web/.next/cache \
 
 # ---- 2. go build ---------------------------------------------------------
 
-FROM golang:1.26.11-bookworm@sha256:ea47ee45f1284d60f9cc09cb2c3bb4f508c256b640bd8bb30342ff13d1adcb52 AS build
+FROM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS build
 ARG VERSION=v0.2.0-dev
 
 # server-go/go.mod has `replace` directives pointing at the in-repo
