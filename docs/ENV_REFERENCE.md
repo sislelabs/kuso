@@ -139,7 +139,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_TRASH_RETENTION` | `48h` | How long a deleted service, environment, addon or project waits in the recycle bin, stopped with its data, before it is deleted for good. A duration (`36h`) or days (`3d`). `0` turns the bin off: deletes act at once, as before it existed. |
 | `KUSO_LOG_MAX_LINES_PER_MIN` | `6000` | Lines stored per service and minute. |
 | `KUSO_LOG_MAX_LINES_PER_MIN_TOTAL` | `30000` | Lines stored per minute in total. |
-| `KUSO_LOG_SEARCH_INDEX` | on | `none` drops the substring index: slower search, about 1.7 times more history. |
+| `KUSO_LOG_SEARCH_INDEX` | on | `none` drops the substring index: slower search, about 1.7 times more history and less than half the disk writes per log line. |
 | `KUSO_LOG_PARTITIONING` | off | `true` converts the log table to daily partitions once. See [LOG_PARTITIONING.md](LOG_PARTITIONING.md). |
 | `KUSO_REQUEST_LOG` | on | `off` stores no HTTP requests. Requests are only collected while Traefik writes a JSON access log. See [REQUEST_LOG.md](REQUEST_LOG.md). |
 | `KUSO_REQUEST_LOG_SLOW_MS` | `1000` | A request at least this long is always stored, whatever its status. |
