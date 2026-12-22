@@ -130,6 +130,7 @@ export interface NotificationChannel {
   enabled: boolean;
   pipelines: string[];
   events: string[];
+  config?: Record<string, unknown>;
 }
 
 // Shares the ["admin", "notifications"] cache entry with the notifications

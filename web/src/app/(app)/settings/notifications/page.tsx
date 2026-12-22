@@ -36,6 +36,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
+  missedPages,
   useNotificationEventTypes,
   type NotificationEventGroup,
   type NotificationEventType,
@@ -460,6 +461,8 @@ function NotificationRow({
     onSuccess: () => toast.success(`Test sent to ${n.name}`),
     onError: (e) => toastError(e, "Test failed"),
   });
+  const eventTypes = useNotificationEventTypes();
+  const missed = missedPages(n, eventTypes.data ?? []);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const remove = useMutation({
     mutationFn: () =>
@@ -504,6 +507,16 @@ function NotificationRow({
               ? "all projects"
               : `${n.pipelines.length} project${n.pipelines.length === 1 ? "" : "s"}`}
           </div>
+          {missed.length > 0 && (
+            <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
+              Doesn&apos;t get {missed.length} {missed.length === 1 ? "alert" : "alerts"} that ping by default:{" "}
+              {missed
+                .slice(0, 3)
+                .map((t) => t.label)
+                .join(", ")}
+              {missed.length > 3 && ` and ${missed.length - 3} more`}
+            </div>
+          )}
         </div>
         <div className="flex w-full items-center justify-end gap-2 sm:w-auto">
         <Switch
@@ -609,6 +622,7 @@ function editorSnapshot(n: Notification) {
     events: n.events ?? [],
     pipelines: n.pipelines ?? [],
     mentions: (n.config.mentions as Record<string, string> | undefined) ?? {},
+    skipCritical: n.config.skipCritical === true,
   };
 }
 
@@ -656,6 +670,7 @@ function NotificationEditor({
   const [mentions, setMentions] = useState<Record<string, string>>(
     (notification?.config.mentions as Record<string, string> | undefined) ?? {}
   );
+  const [skipCritical, setSkipCritical] = useState(notification?.config.skipCritical === true);
 
   useEffect(() => {
     if (!notification) return;
@@ -673,6 +688,7 @@ function NotificationEditor({
     setPipelines(notification.pipelines ?? []);
     setProjectsMode((notification.pipelines ?? []).length === 0 ? "all" : "selected");
     setMentions((notification.config.mentions as Record<string, string> | undefined) ?? {});
+    setSkipCritical(notification.config.skipCritical === true);
   }, [notification]);
 
   // optionalConfigKeys are config fields the save button doesn't
@@ -696,6 +712,7 @@ function NotificationEditor({
         events: eventsMode === "all" ? [] : events,
         pipelines: projectsMode === "all" ? [] : pipelines,
         mentions,
+        skipCritical,
       });
 
   const save = useMutation({
@@ -721,6 +738,8 @@ function NotificationEditor({
       // the server ignores them on other channel types.
       if (Object.keys(cleanMentions).length) typeConfig.mentions = cleanMentions;
       else if (merging) typeConfig.mentions = null;
+      if (skipCritical) typeConfig.skipCritical = true;
+      else if (merging) typeConfig.skipCritical = null;
       const body = {
         name,
         type,
@@ -813,6 +832,15 @@ function NotificationEditor({
             mentions={type === "discord" ? mentions : null}
             onMentionChange={(id, v) => setMentions((cur) => ({ ...cur, [id]: v }))}
           />
+          {eventsMode === "custom" && eventTypes.isSuccess && (
+            <CustomListRouting
+              catalogue={eventTypes.data}
+              events={events}
+              pipelines={projectsMode === "all" ? [] : pipelines}
+              skipCritical={skipCritical}
+              onSkipCriticalChange={setSkipCritical}
+            />
+          )}
         </SettingsField>
         <SettingsField
           label="Enabled"
@@ -844,6 +872,50 @@ function NotificationEditor({
           }
         />
       </footer>
+    </div>
+  );
+}
+
+// CustomListRouting says what a custom list gets beyond what is ticked, and
+// what it still misses.
+function CustomListRouting({
+  catalogue,
+  events,
+  pipelines,
+  skipCritical,
+  onSkipCriticalChange,
+}: {
+  catalogue: NotificationEventType[];
+  events: string[];
+  pipelines: string[];
+  skipCritical: boolean;
+  onSkipCriticalChange: (skip: boolean) => void;
+}) {
+  const critical = catalogue.filter((t) => t.alwaysSent);
+  const missed = events.length > 0 ? missedPages({ events, pipelines, config: { skipCritical } }, catalogue) : [];
+  return (
+    <div className="mt-3 space-y-3">
+      {critical.length > 0 && pipelines.length === 0 && (
+        <label className="flex items-start gap-2 text-sm">
+          <input
+            type="checkbox"
+            className="mt-0.5"
+            checked={!skipCritical}
+            onChange={(e) => onSkipCriticalChange(!e.target.checked)}
+          />
+          <span>
+            Always send critical alerts
+            <span className="mt-0.5 block text-xs text-[var(--text-secondary)]">
+              Sent even when not ticked above: {critical.map((t) => t.label).join(", ")}.
+            </span>
+          </span>
+        </label>
+      )}
+      {missed.length > 0 && (
+        <p className="text-xs text-[var(--text-secondary)]">
+          These ping by default, but this channel won&apos;t get them: {missed.map((t) => t.label).join(", ")}.
+        </p>
+      )}
     </div>
   );
 }
@@ -1021,7 +1093,8 @@ function EventPicker({
   const knownGroups = new Set<string>(EVENT_GROUPS.map((g) => g.group));
   const groupOf = (t: NotificationEventType): NotificationEventGroup =>
     knownGroups.has(t.group) ? t.group : "other";
-  // Stored types the server no longer emits (e.g. deploy.rolled).
+  // Stored types no channel gets: gone (deploy.rolled) or bell feed only
+  // (build.superseded).
   const stale = eventTypes.isSuccess ? events.filter((e) => !known.has(e)) : [];
   const toggle = (id: string) =>
     onEventsChange(events.includes(id) ? events.filter((x) => x !== id) : [...events, id]);
@@ -1082,13 +1155,13 @@ function EventPicker({
             {mode === "custom" && stale.length > 0 && (
               <div className="space-y-1.5">
                 <div className="text-xs font-medium text-[var(--text-secondary)]">
-                  Not emitted by this server
+                  Not sent to channels
                 </div>
                 {stale.map((id) => (
                   <EventRow
                     key={id}
                     id={id}
-                    label="never fires; untick to remove"
+                    label="no longer sent; untick to remove"
                     picked
                     toggleable
                     onToggle={() => toggle(id)}

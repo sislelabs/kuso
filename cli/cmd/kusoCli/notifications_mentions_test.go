@@ -79,3 +79,19 @@ func TestBuildNotifBody_ConfigFileTypes(t *testing.T) {
 		t.Fatal("telegram without --config-file should explain what's needed")
 	}
 }
+
+// No key means critical alerts are on, so only the opt-out is written.
+func TestBuildNotifBody_CriticalAlertsOptOut(t *testing.T) {
+	withNotifFlags(t, "disco", "https://discord.example/hook", "", nil, "")
+	t.Cleanup(func() { notifCritical = true })
+	for on, want := range map[bool]any{true: nil, false: true} {
+		notifCritical = on
+		body, err := buildNotifBody("discord")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := body.Config["skipCritical"]; got != want {
+			t.Errorf("critical-alerts=%v: skipCritical = %v, want %v", on, got, want)
+		}
+	}
+}

@@ -17,6 +17,10 @@ export interface NotificationEventType {
   label: string;
   group: NotificationEventGroup;
   defaultMention: string;
+  /** Reaches custom event lists too; see receivesEvent. Absent on older servers. */
+  alwaysSent?: boolean;
+  /** The event that ends this one; a channel that lists this one gets it too. */
+  closedBy?: string;
 }
 
 export async function listNotificationEventTypes(): Promise<NotificationEventType[]> {
