@@ -1245,13 +1245,13 @@ function HealthBanner({
       />
       <span className="text-xs font-medium text-[var(--text-primary)]">{label}</span>
       {shown ? (
-        <span className="line-clamp-2 min-w-0 flex-1 text-xs text-[var(--text-secondary)] sm:line-clamp-1" title={shown}>
+        <span className="order-last min-w-0 basis-full text-xs text-[var(--text-secondary)] sm:order-none sm:line-clamp-1 sm:flex-1 sm:basis-0" title={shown}>
           {shown}
         </span>
       ) : (
         <span className="flex-1" />
       )}
-      <div className="flex shrink-0 items-center gap-1.5">
+      <div className="ml-auto flex shrink-0 items-center gap-1.5">
         {runtime ? (
           <>
             <BannerButton onClick={() => onNavigate("logs")} icon={ScrollText}>

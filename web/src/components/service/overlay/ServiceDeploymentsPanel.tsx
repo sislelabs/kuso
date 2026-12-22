@@ -5,6 +5,7 @@ import { lastDeployedAt, promotedIfLive } from "@/features/projects/facts";
 import { useEffect, useMemo, useState } from "react";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Segmented } from "@/components/ui/segmented";
 import { Skeleton } from "@/components/ui/skeleton";
 import { deriveServiceStatus, podServingSplit, rolloutInFlight, useBuilds, useService, useCanChangeService, type BuildBlock } from "@/features/services";
@@ -126,6 +127,10 @@ function useHistoryFilter(): [HistoryFilter, (f: HistoryFilter) => void] {
 
 export function ServiceDeploymentsPanel({ project, service, env, url, openUrl = url, onNavigate }: Props) {
   const builds = useBuilds(project, service);
+  const linkedBuild = useSearchParams()?.get("build");
+  // Not from a cached list: a new build may be missing there.
+  const linkGone =
+    !!linkedBuild && !!builds.data && (builds.isFetchedAfterMount || !builds.isFetching) && !builds.data.some((b) => b.id === linkedBuild);
   const redeploy = useRedeploy(project, service, env);
   const svc = useService(project, service);
   const proj = useProject(project);
@@ -198,6 +203,12 @@ export function ServiceDeploymentsPanel({ project, service, env, url, openUrl = 
       {/* An image service's rollout card carries the crash itself. */}
       {env?.status?.state === "crashlooping" && !isImage && (
         <CrashDiagnosis project={project} service={service} envName={env.metadata?.name} onNavigate={onNavigate} framed />
+      )}
+
+      {linkGone && (
+        <Callout tone="neutral">
+          The build this link points to isn&apos;t in the list any more. kuso keeps only the most recent builds of a service.
+        </Callout>
       )}
 
       {isImage ? (
