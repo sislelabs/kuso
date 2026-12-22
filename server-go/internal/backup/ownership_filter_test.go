@@ -95,6 +95,44 @@ ALTER DEFAULT PRIVILEGES FOR ROLE proja_db GRANT SELECT ON TABLES TO reader;
 	}
 }
 
+// The SQL browser's roles are made on first use, so a rebuilt server has none
+// and one GRANT to them failed the whole restore.
+func TestStripRoleGrants(t *testing.T) {
+	const dump = `-- Name: notes; Type: TABLE; Schema: public; Owner: kuso
+CREATE TABLE public.notes (body text);
+COPY public.notes (body) FROM stdin;
+GRANT SELECT ON TABLE public.notes TO kuso_reader;
+\.
+-- Name: TABLE notes; Type: ACL; Schema: public; Owner: kuso
+GRANT SELECT ON TABLE public.notes TO app_reader;
+GRANT SELECT ON TABLE public.notes TO kuso_reader;
+GRANT SELECT,INSERT ON TABLE public.notes TO kuso_browser;
+-- Name: DEFAULT PRIVILEGES FOR TABLES; Type: DEFAULT ACL; Schema: -; Owner: kuso
+ALTER DEFAULT PRIVILEGES FOR ROLE kuso GRANT SELECT ON TABLES TO kuso_reader;
+`
+	for missing, dropped := range map[string][]string{
+		"": nil,
+		"kuso_reader|kuso_pitr": {"\\.\n", "GRANT SELECT ON TABLE public.notes TO kuso_reader;\n",
+			"ALTER DEFAULT PRIVILEGES FOR ROLE kuso GRANT SELECT ON TABLES TO kuso_reader;\n"},
+	} {
+		want := dump
+		if dropped != nil {
+			head, tail, _ := strings.Cut(dump, dropped[0])
+			for _, d := range dropped[1:] {
+				tail = strings.Replace(tail, d, "", 1)
+			}
+			want = head + dropped[0] + tail
+		}
+		cmd := testsh.Command(t, stripRoleGrantsShell+"\nstrip_role_grants")
+		cmd.Stdin = strings.NewReader(dump)
+		cmd.Env = append(os.Environ(), "NO_ROLES="+missing)
+		out, err := cmd.Output()
+		if err != nil || string(out) != want {
+			t.Errorf("without %q: %v\ngot:\n%s\nwant:\n%s", missing, err, out, want)
+		}
+	}
+}
+
 // A dump's preamble loses the settings an older server rejects; a row that
 // reads exactly like one of them is data.
 func TestStripPreambleGUCs(t *testing.T) {
