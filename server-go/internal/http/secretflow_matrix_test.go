@@ -102,7 +102,12 @@ func discover(send func(body map[string]any) string, names []string, depth int) 
 		for n := range left {
 			body[n] = true
 		}
-		m := typeErr.FindStringSubmatch(send(body))
+		answer := send(body)
+		if u := unknownField.FindStringSubmatch(answer); u != nil && left[u[1]] {
+			delete(left, u[1])
+			continue
+		}
+		m := typeErr.FindStringSubmatch(answer)
 		if m == nil {
 			return out
 		}
@@ -661,7 +666,7 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 		if snaps[g] == nil {
 			snaps[g] = g.cluster(t)
 		}
-		w := call(g.r, tok, r.method, r.path, r.body)
+		w := callKnown(g.r, tok, r.method, r.path, r.body)
 		if who != "trusted editor" {
 			if diff := productionDiff(prod, productionState(t, g)); len(diff) > 0 {
 				t.Errorf("%s %s %s %s: %d changed production:\n  %s", who, r.method, r.path, r.body, w.Code, strings.Join(diff, "\n  "))

@@ -167,7 +167,7 @@ func TestProjectRouteMinimumRoles(t *testing.T) {
 				v["service"], v["env"] = "web", "qa"
 			}
 		}
-		return call(g.r, toks[who], rt.method, fill(rt.pattern, v)+target, routeBody)
+		return callKnown(g.r, toks[who], rt.method, fill(rt.pattern, v)+target, routeBody)
 	}
 	do := func(who string, rt route) int { return on(who, rt, production).Code }
 	for _, rt := range routes {

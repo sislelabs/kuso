@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -105,7 +104,7 @@ type setSecretRequest struct {
 // present but blank").
 func (h *SecretsHandler) Set(w http.ResponseWriter, r *http.Request) {
 	var req setSecretRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -175,7 +174,7 @@ type generateSecretResponse struct {
 // history). The answer says only whether it was made and a fingerprint.
 func (h *SecretsHandler) Generate(w http.ResponseWriter, r *http.Request) {
 	var req generateSecretRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

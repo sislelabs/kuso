@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -467,11 +466,15 @@ type notifBody struct {
 	Pipelines []string       `json:"pipelines"`
 	Events    []string       `json:"events"`
 	Config    map[string]any `json:"config"`
+	// The settings page sends back the channel it read.
+	ID        ignored `json:"id"`
+	CreatedAt ignored `json:"createdAt"`
+	UpdatedAt ignored `json:"updatedAt"`
 }
 
 func (h *NotificationsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	var body notifBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -519,7 +522,7 @@ func (h *NotificationsHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 func (h *NotificationsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	var body notifBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

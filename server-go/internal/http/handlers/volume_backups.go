@@ -340,8 +340,8 @@ type RunVolumeBackupRequest struct {
 func (h *BackupsHandler) RunVolumeBackup(w http.ResponseWriter, r *http.Request) {
 	var req RunVolumeBackupRequest
 	if r.ContentLength != 0 {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil && !errors.Is(err, io.EOF) {
-			writeErr(w, http.StatusBadRequest, "invalid body")
+		if err := decodeStrict(r.Body, &req); err != nil && !errors.Is(err, io.EOF) {
+			writeErr(w, http.StatusBadRequest, badBody(err, "invalid body"))
 			return
 		}
 	}
@@ -436,8 +436,8 @@ type RestoreVolumeRequest struct {
 // RestoreVolumeBackup is POST .../volumes/{volume}/backups/restore.
 func (h *BackupsHandler) RestoreVolumeBackup(w http.ResponseWriter, r *http.Request) {
 	var req RestoreVolumeRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Key == "" {
-		writeErr(w, http.StatusBadRequest, "key required")
+	if err := decodeStrict(r.Body, &req); err != nil || req.Key == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "key required"))
 		return
 	}
 	ctx, cancel := backupCtx(r)

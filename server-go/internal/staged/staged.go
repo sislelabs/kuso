@@ -16,6 +16,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"kuso/server/internal/builds"
 )
@@ -145,8 +147,18 @@ func Sanitize(raw []byte) (Data, error) {
 // Redact is a teammate's view of someone else's staged edits for a caller
 // who may not read variable values (secrets:read): names stay, every
 // value and deployed value goes, and the sets are marked lost so
-// continuing them asks for the values.
+// continuing them asks for the values. Build args are treated alike.
 func Redact(d Data) Data {
+	if s := d.Settings; s != nil {
+		_, edited := s.Fields["buildArgs"]
+		out := Settings{Fields: maps.Clone(s.Fields), Base: maps.Clone(s.Base), Lost: slices.Clone(s.Lost)}
+		delete(out.Fields, "buildArgs")
+		delete(out.Base, "buildArgs")
+		if edited && !slices.Contains(out.Lost, "buildArgs") {
+			out.Lost = append(out.Lost, "buildArgs")
+		}
+		d.Settings = &out
+	}
 	if d.Env == nil {
 		return d
 	}

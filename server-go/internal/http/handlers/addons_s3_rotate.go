@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -31,7 +30,7 @@ func (h *AddonsHandler) RotateS3Credentials(w http.ResponseWriter, r *http.Reque
 	// The body is optional: older CLIs POST nothing.
 	var opts addons.S3RotateOptions
 	if r.ContentLength != 0 {
-		if err := json.NewDecoder(r.Body).Decode(&opts); err != nil && !errors.Is(err, io.EOF) {
+		if err := decodeStrict(r.Body, &opts); err != nil && !errors.Is(err, io.EOF) {
 			writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 			return
 		}

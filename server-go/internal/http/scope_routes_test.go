@@ -1,6 +1,7 @@
 package http
 
 import (
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -251,6 +252,28 @@ func allRoutes(t *testing.T, r chi.Router) []route {
 }
 
 var routeParam = regexp.MustCompile(`\{[^}]+\}`)
+
+var unknownField = regexp.MustCompile(`unknown field \\?"([^"\\]+)`)
+
+// callKnown is call for a sweep that sends one body to many routes: a field
+// the route's body doesn't have is dropped and the rest sent again, so the
+// answer is about the fields it does have.
+func callKnown(h http.Handler, tok, method, target, body string) *httptest.ResponseRecorder {
+	for {
+		w := call(h, tok, method, target, body)
+		m := unknownField.FindStringSubmatch(w.Body.String())
+		var fields map[string]any
+		if w.Code != http.StatusBadRequest || m == nil || json.Unmarshal([]byte(body), &fields) != nil {
+			return w
+		}
+		if _, ok := fields[m[1]]; !ok {
+			return w
+		}
+		delete(fields, m[1])
+		b, _ := json.Marshal(fields)
+		body = string(b)
+	}
+}
 
 func call(h http.Handler, tok, method, target, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, target, strings.NewReader(body))

@@ -1,8 +1,8 @@
 package handlers
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -108,8 +108,8 @@ func (h *MarketplaceHandler) Render(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req MarketplaceRenderRequest
-	if err := json.Unmarshal(body, &req); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid request body")
+	if err := decodeStrict(bytes.NewReader(body), &req); err != nil {
+		writeErr(w, http.StatusBadRequest, badBody(err, "invalid request body"))
 		return
 	}
 	if req.Project == "" {

@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -198,7 +197,7 @@ func (h *BackupsHandler) PutSettings(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req BackupSettings
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -633,8 +632,8 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	project := chi.URLParam(r, "project")
 	addon := chi.URLParam(r, "addon")
 	var req RestoreRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil || req.Key == "" {
-		writeErr(w, http.StatusBadRequest, "key required")
+	if err := decodeStrict(r.Body, &req); err != nil || req.Key == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "key required"))
 		return
 	}
 	ctx, cancel := backupCtx(r)
@@ -1836,7 +1835,7 @@ func (h *BackupsHandler) SQLQuery(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req SQLQueryRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

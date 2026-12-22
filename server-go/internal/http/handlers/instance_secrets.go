@@ -11,7 +11,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -140,7 +139,7 @@ func (h *InstanceSecretsHandler) RegisterAddon(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var body registerInstanceAddonBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -196,6 +195,8 @@ func (h *InstanceSecretsHandler) List(w http.ResponseWriter, r *http.Request) {
 type setInstanceSecretBody struct {
 	Key   string `json:"key"`
 	Value string `json:"value"`
+	// CLIs up to v0.42 send the flag of the project secret here too.
+	Force ignored `json:"force"`
 }
 
 func (h *InstanceSecretsHandler) Set(w http.ResponseWriter, r *http.Request) {
@@ -203,7 +204,7 @@ func (h *InstanceSecretsHandler) Set(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body setInstanceSecretBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

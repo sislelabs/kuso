@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -60,7 +59,7 @@ func (h *InstancePGHandler) ProvisionManaged(w http.ResponseWriter, r *http.Requ
 	}
 	var req instancepg.ProvisionManagedRequest
 	if r.ContentLength > 0 {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		if err := decodeStrict(r.Body, &req); err != nil {
 			writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 			return
 		}
@@ -82,7 +81,7 @@ func (h *InstancePGHandler) ConfigureExternal(w http.ResponseWriter, r *http.Req
 		return
 	}
 	var req instancepg.ConfigureExternalRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

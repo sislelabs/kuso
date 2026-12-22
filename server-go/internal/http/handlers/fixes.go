@@ -94,7 +94,7 @@ func (h *ProjectsHandler) RunFix(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req fixRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := decodeStrict(r.Body, &req); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

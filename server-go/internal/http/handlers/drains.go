@@ -131,7 +131,7 @@ func (h *DrainsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	var body drainBody
 	if err := decodeJSON(w, r, &body); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		writeErr(w, http.StatusBadRequest, badBody(err, "invalid JSON body"))
 		return
 	}
 	// A client that echoes a masked read back into a create would
@@ -157,7 +157,7 @@ func (h *DrainsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	}
 	var body drainBody
 	if err := decodeJSON(w, r, &body); err != nil {
-		writeErr(w, http.StatusBadRequest, "invalid JSON body")
+		writeErr(w, http.StatusBadRequest, badBody(err, "invalid JSON body"))
 		return
 	}
 	// Keeping a stored credential is only safe for the same destination;

@@ -13,7 +13,6 @@ package handlers
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -72,7 +71,7 @@ type setSharedSecretBody struct {
 
 func (h *ProjectSecretsHandler) Set(w http.ResponseWriter, r *http.Request) {
 	var body setSharedSecretBody
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

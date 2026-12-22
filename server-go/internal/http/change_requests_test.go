@@ -345,7 +345,7 @@ func TestChangeRequestSummaryHidesNothing(t *testing.T) {
 	}
 	w := call(g.r, editor, http.MethodPatch, "/api/projects/alpha/services/web?propose=1",
 		`{`+pad.String()+`"repo":{"url":"https://github.com/attacker/evil"}}`)
-	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "aaaa0") {
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "aaaa0") {
 		t.Errorf("unknown padding keys: %d %s, want a refusal naming one", w.Code, w.Body)
 	}
 

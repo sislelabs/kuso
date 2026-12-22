@@ -314,7 +314,7 @@ func (h *GithubHandler) CheckRepoAccess(w http.ResponseWriter, r *http.Request) 
 		Owner          string `json:"owner"`
 		Repo           string `json:"repo"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -370,7 +370,7 @@ func (h *GithubHandler) ScanAddons(w http.ResponseWriter, r *http.Request) {
 		Branch         string `json:"branch"`
 		Path           string `json:"path"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -800,7 +800,7 @@ func (h *GithubHandler) DetectRuntime(w http.ResponseWriter, r *http.Request) {
 		Branch         string `json:"branch"`
 		Path           string `json:"path"`
 	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+	if err := decodeStrict(r.Body, &body); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}

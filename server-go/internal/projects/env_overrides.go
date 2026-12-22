@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -208,7 +209,11 @@ func (s *Service) PatchEnvOverrides(ctx context.Context, project, service, envNa
 			o.VarsUnset = normalizeNames(*req.VarsUnset)
 		}
 		if req.BuildArgs != nil {
-			o.BuildArgs = maps.Clone(*req.BuildArgs)
+			args, err := unmaskBuildArgs(*req.BuildArgs, o.BuildArgs)
+			if err != nil {
+				return err
+			}
+			o.BuildArgs = args
 			if len(o.BuildArgs) == 0 {
 				o.BuildArgs = nil
 			}
@@ -308,6 +313,17 @@ func applySetFields(spec *kube.KusoEnvironmentSpec, set map[string]json.RawMessa
 	if err != nil {
 		return err
 	}
+	// Strict on what was sent only: the stored spec can hold fields this
+	// version doesn't know.
+	sent, err := json.Marshal(set)
+	if err != nil {
+		return err
+	}
+	dec := json.NewDecoder(bytes.NewReader(sent))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(new(kube.KusoEnvironmentSpec)); err != nil {
+		return fmt.Errorf("%w: %v", ErrInvalid, err)
+	}
 	var next kube.KusoEnvironmentSpec
 	if err := json.Unmarshal(raw, &next); err != nil {
 		return fmt.Errorf("%w: %v", ErrInvalid, err)
@@ -327,6 +343,19 @@ func applySetFields(spec *kube.KusoEnvironmentSpec, set map[string]json.RawMessa
 	}
 	*spec = next
 	return nil
+}
+
+// Mask blanks the values that can be credentials: build args and the
+// contents of mounted files.
+func (o *EnvOverrides) Mask() {
+	MaskBuildArgs(o.BuildArgs)
+	for _, f := range o.Fields {
+		if files, ok := f.Value["files"].([]kube.KusoEnvFile); ok {
+			files = slices.Clone(files)
+			MaskEnvFiles(files)
+			f.Value["files"] = files
+		}
+	}
 }
 
 func sortOverrideGroups(gs []string) {

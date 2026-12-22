@@ -62,12 +62,16 @@ func TestSanitize_RefusesJunk(t *testing.T) {
 func TestRedact_KeepsNamesOnly(t *testing.T) {
 	t.Parallel()
 	d, err := Sanitize([]byte(`{"env":{"set":[{"name":"LOG_LEVEL","value":"debug","before":"info","sensitive":false}],
-		"unset":[{"name":"OLD","before":"x","sensitive":false}]},"settings":{"fields":{"port":"8080"},"base":{}}}`))
+		"unset":[{"name":"OLD","before":"x","sensitive":false}]},"settings":{"fields":{"port":"8080","buildArgs":"NPM_TOKEN=npm_new"},"base":{"buildArgs":"NPM_TOKEN=npm_old"}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, _ := json.Marshal(Redact(d))
-	for _, v := range []string{"debug", "info", `"x"`} {
+	red := Redact(d)
+	if len(red.Settings.Lost) != 1 || red.Settings.Lost[0] != "buildArgs" {
+		t.Errorf("settings lost = %v, want the build args asked for again", red.Settings.Lost)
+	}
+	out, _ := json.Marshal(red)
+	for _, v := range []string{"debug", "info", `"x"`, "npm_"} {
 		if strings.Contains(string(out), v) {
 			t.Errorf("redacted view keeps %s: %s", v, out)
 		}
