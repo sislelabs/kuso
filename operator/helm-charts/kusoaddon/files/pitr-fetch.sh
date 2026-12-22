@@ -98,11 +98,15 @@ rc lsf --format sp --separator ' ' "bk:${BUCKET}/${G}/wal/" > "${WORK}/sizes" ||
 # room_for_batch: refuse before the volume fills, with what it lacks. The
 # replay needs a few segments of its own besides.
 room_for_batch() {
-  local need free
-  need=$(awk 'NR == FNR { want[$1] = 1; next } ($2 in want) { n += $1 } END { printf "%d", n }' "${WORK}/batch" "${WORK}/sizes")
-  need=$(( need + 4 * SEGSIZE + 268435456 ))
-  free=$(df -Pk "${RST}" | awk 'NR == 2 { printf "%d", $4 * 1024 }')
-  if [ -n "${free}" ] && [ "${free}" -lt "${need}" ]; then
+  local need free size
+  # The shell does the arithmetic: the image's busybox awk prints %d through
+  # a 32-bit int, which made 50 GiB free read as -2 GiB.
+  need=$(( 4 * SEGSIZE + 268435456 ))
+  for size in $(awk 'NR == FNR { want[$1] = 1; next } ($2 in want) { print $1 }' "${WORK}/batch" "${WORK}/sizes"); do need=$(( need + size )); done
+  free=$(df -Pk "${RST}" | awk 'NR == 2 { print $4 }')
+  if [ -z "${free}" ]; then return 0; fi
+  free=$(( free * 1024 ))
+  if [ "${free}" -lt "${need}" ]; then
     die "the restore volume is too small: the archived WAL up to ${TARGET} does not fit ($(( free / 1048576 )) MiB free, the next part needs $(( need / 1048576 )) MiB); restore again into an addon with a bigger storage size"
   fi
 }
