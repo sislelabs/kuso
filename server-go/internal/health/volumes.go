@@ -3,6 +3,7 @@ package health
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -81,9 +82,9 @@ func (w *Watcher) checkPlatformVolumes(ctx context.Context) {
 		}
 		if what == fillNodeDisk {
 			onDisk[node] = append(onDisk[node], v.Label+" ("+v.PVC+")")
-			w.mu.Lock()
-			delete(w.fired, "pvc:"+v.PVC+":full") // set by the old per-PVC node-disk alert
-			w.mu.Unlock()
+			if key := "pvc:" + v.PVC + ":full"; w.takeFired(key) { // set by the old per-PVC node-disk alert
+				w.clearAlert(ctx, key, key, v.Label+" storage", "The node disk alert covers this volume.", map[string]string{"pvc": v.PVC})
+			}
 			continue
 		}
 		key := "pvc:" + v.PVC + ":full"
@@ -99,12 +100,17 @@ func (w *Watcher) checkPlatformVolumes(ctx context.Context) {
 		if fire {
 			title := fmt.Sprintf("%s storage %d%% full", v.Label, pct)
 			body := fmt.Sprintf("%s/%s uses %s of its %s. %s", v.Namespace, v.PVC, gib(usage.UsedBytes), gib(request), v.Hint)
-			w.send(notify.AlertFired(
+			w.fireAlert(notify.AlertFired(
 				title,
 				body,
 				"warn",
 				map[string]string{"pvc": v.PVC},
-			))
+			), key, key)
+		}
+		if clear {
+			w.clearAlert(ctx, key, key, v.Label+" storage",
+				fmt.Sprintf("%s/%s uses %s of its %s (%d%%).", v.Namespace, v.PVC, gib(usage.UsedBytes), gib(request), pct),
+				map[string]string{"pvc": v.PVC})
 		}
 	}
 }
@@ -228,12 +234,16 @@ func (w *Watcher) checkBuildBacklog(ctx context.Context) {
 	if fire {
 		w.fired[backlogKey] = true
 	}
-	if fired && wait < backlogClearAfter {
+	clear := fired && wait < backlogClearAfter
+	if clear {
 		delete(w.fired, backlogKey)
 	}
 	w.mu.Unlock()
+	if clear {
+		w.clearAlert(ctx, backlogKey, backlogKey, "Build queue backlog", "Builds start without a long wait again.", map[string]string{"queued": fmt.Sprint(n)})
+	}
 	if fire {
-		w.send(notify.AlertFired(
+		w.fireAlert(notify.AlertFired(
 			fmt.Sprintf("Build queue backlog: %d builds waiting", n),
 			fmt.Sprintf("The oldest queued build has waited %s. Builds are capped by buildkitd capacity "+
 				"(daemons × max-parallelism × 2, one daemon per build node). Add a build node, or raise "+
@@ -241,7 +251,7 @@ func (w *Watcher) checkBuildBacklog(ctx context.Context) {
 				wait.Round(time.Minute)),
 			"warn",
 			map[string]string{"queued": fmt.Sprint(n)},
-		))
+		), backlogKey, backlogKey)
 	}
 }
 
@@ -266,6 +276,14 @@ const (
 // dataVolume is one database PVC mounted by a running pod.
 type dataVolume struct {
 	Namespace, PVC, Node, Owner, Project string
+}
+
+// name is what the volume belongs to, as people know it.
+func (v dataVolume) name() string {
+	if v.Owner == controlPlaneOwner {
+		return "kuso's own database"
+	}
+	return notify.Scope(v.Project, strings.TrimPrefix(v.Owner, v.Project+"-"), "")
 }
 
 // dataVolumeTargets picks the PVCs mounted by running addon pods (backup and
@@ -359,20 +377,31 @@ func (w *Watcher) checkDataVolumes(ctx context.Context) {
 		w.recordVolume(ctx, v, usage.UsedBytes, q.Value())
 		wk, ck := "dbpvc:"+v.Namespace+"/"+v.PVC+":warn", "dbpvc:"+v.Namespace+"/"+v.PVC+":crit"
 		w.mu.Lock()
+		open := w.fired[wk] || w.fired[ck]
 		sev, warned, critical := dataVolumeAlert(pct, w.fired[wk], w.fired[ck])
 		setFired(w.fired, wk, warned)
 		setFired(w.fired, ck, critical)
 		w.mu.Unlock()
+		rule, name := dbVolumeRuleID(v.Namespace, v.PVC), "Database volume of "+v.name()
+		if open && !warned {
+			w.clearAlert(ctx, wk, rule, name,
+				fmt.Sprintf("%s/%s uses %s of its %s (%d%%).", v.Namespace, v.PVC, gib(usage.UsedBytes), gib(q.Value()), pct),
+				map[string]string{"pvc": v.PVC, "namespace": v.Namespace})
+		}
 		if sev == "" {
 			continue
 		}
-		w.send(notify.AlertFired(
-			fmt.Sprintf("Database volume %d%% full", pct),
+		undo := ck
+		if sev == "warn" {
+			undo = wk
+		}
+		w.fireAlert(notify.AlertFired(
+			fmt.Sprintf("%s %d%% full", name, pct),
 			fmt.Sprintf("%s/%s (%s) uses %s of its %s. A full volume stops the database accepting writes. %s",
 				v.Namespace, v.PVC, v.Owner, gib(usage.UsedBytes), gib(q.Value()), dataVolumeAdvice(v.Owner)),
 			sev,
 			map[string]string{"pvc": v.PVC, "namespace": v.Namespace},
-		))
+		), rule, undo)
 	}
 }
 

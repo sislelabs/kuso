@@ -56,9 +56,12 @@ func TestBuildBacklogAlert(t *testing.T) {
 	}
 	n, oldest = 0, time.Time{}
 	h.w.checkBuildBacklog(ctx)
+	if len(h.events) != 2 || h.events[1].Extra["state"] != "resolved" {
+		t.Fatalf("no all-clear when the queue drained: %+v", h.events)
+	}
 	n, oldest = 2, h.now.Add(-30*time.Minute)
 	h.w.checkBuildBacklog(ctx)
-	if len(h.events) != 2 {
+	if len(h.events) != 3 {
 		t.Fatalf("did not re-arm after the queue drained: %d events", len(h.events))
 	}
 }

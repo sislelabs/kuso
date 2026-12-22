@@ -20,6 +20,7 @@ import (
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/addonop"
+	"kuso/server/internal/db"
 	"kuso/server/internal/helmrelease"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
@@ -318,5 +319,26 @@ func TestPass_ExternalConnSecret(t *testing.T) {
 	x.pass(Interval)
 	if got := <-repaired; got != "alpha-ext" || len(repaired) != 0 {
 		t.Errorf("repaired %q and %d more", got, len(repaired))
+	}
+}
+
+// An alert from before a restart is closed once a whole pass finds nothing
+// missing, and not by a pass that could not look everywhere.
+func TestPass_ClosesAlertFromEarlierProcess(t *testing.T) {
+	x := newWorld(t, cr("KusoEnvironment", "alpha-web-production"))
+	x.deploy("alpha-web-production", "kusoenvironment", 1, doc("apps/v1", "Deployment", "alpha-web-production"))
+	x.have["deployments kuso/alpha-web-production"] = true
+	x.w.OpenAlerts = func(context.Context) ([]db.OpenAlert, error) {
+		return []db.OpenAlert{{RuleID: "missing-objects:kuso/alpha-web-production", Project: "alpha", Severity: "error"}}, nil
+	}
+	x.fail["services"] = true
+	_ = x.w.pass(context.Background())
+	if len(x.sent) != 0 {
+		t.Fatalf("closed without having read every kind: %+v", x.sent)
+	}
+	x.fail["services"] = false
+	x.pass(Interval)
+	if len(x.sent) != 1 || x.sent[0].Extra["state"] != "resolved" || x.sent[0].Project != "alpha" || x.sent[0].Extra["severity"] != "error" {
+		t.Fatalf("sent = %+v", x.sent)
 	}
 }

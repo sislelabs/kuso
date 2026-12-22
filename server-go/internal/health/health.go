@@ -127,6 +127,11 @@ type Watcher struct {
 	// forecast (forecast.go). nil skips both.
 	Forecasts ForecastStore
 
+	// OpenAlerts reads which alerts are still open in the feed; nil keeps
+	// to what this process remembers (builtin_alerts.go).
+	OpenAlerts OpenAlertStore
+	seeded     bool
+
 	// Test seams; nil means time.Now / w.Notify.Emit.
 	now  func() time.Time
 	emit func(notify.Event)
@@ -230,6 +235,7 @@ func (w *Watcher) Run(ctx context.Context) {
 
 func (w *Watcher) tick(ctx context.Context) {
 	w.restoreState(ctx)
+	w.seedFired(ctx)
 	w.checkPods(ctx)
 	w.checkPlatform(ctx)
 	w.checkNodes(ctx)
@@ -735,12 +741,15 @@ func (w *Watcher) checkNodes(ctx context.Context) {
 		}
 		w.mu.Unlock()
 		if pressure && !already {
-			w.Notify.Emit(notify.AlertFired(
+			w.fireAlert(notify.AlertFired(
 				"Disk pressure on "+n.Name,
 				"kubelet flagged DiskPressure=True. Free up space or pods will start getting evicted.",
 				"warn",
 				map[string]string{"node": n.Name},
-			))
+			), key, key)
+		}
+		if already && !pressure {
+			w.clearAlert(ctx, key, key, "Disk pressure on "+n.Name, "The node has disk space again.", map[string]string{"node": n.Name})
 		}
 	}
 }

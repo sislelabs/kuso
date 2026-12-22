@@ -28,6 +28,7 @@ import (
 	"k8s.io/client-go/metadata"
 
 	"kuso/server/internal/addonop"
+	"kuso/server/internal/db"
 	"kuso/server/internal/helmrelease"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
@@ -102,6 +103,7 @@ type episode struct {
 	missing  []ref
 	project  string
 	alerted  bool
+	severity string // the alert went out with
 }
 
 // Disabled reports the KUSO_DRIFT_REPAIR=off switch.
@@ -122,11 +124,16 @@ type Watcher struct {
 	// agree with them.
 	RepairAddon func(ctx context.Context, a *kube.KusoAddon) error
 	Notify      Emitter
-	Logger      *slog.Logger
-	Now         func() time.Time
+	// OpenAlerts reads the alerts still open in the feed, so one sent
+	// before a restart gets its all-clear. Optional.
+	OpenAlerts func(ctx context.Context) ([]db.OpenAlert, error)
+	Logger     *slog.Logger
+	Now        func() time.Time
 
 	releases map[string]*release
 	open     map[string]*episode
+	seeded   bool
+	partial  bool // the last pass did not judge every CR
 
 	mu        sync.Mutex
 	repairing map[string]bool
@@ -174,6 +181,8 @@ func (w *Watcher) pass(ctx context.Context) error {
 	if w.releases == nil {
 		w.releases, w.open, w.repairing = map[string]*release{}, map[string]*episode{}, map[string]bool{}
 	}
+	w.seedOpen(ctx)
+	w.partial = false
 	if err := w.readReleases(ctx); err != nil {
 		return err
 	}
@@ -211,7 +220,9 @@ func (w *Watcher) pass(ctx context.Context) error {
 		}
 	}
 	w.missingConns(ctx, have[secretsGVR], missing)
-	w.close(missing)
+	if listErr == nil && !w.partial {
+		w.close(missing)
+	}
 	w.act(ctx, missing)
 	return listErr
 }
@@ -248,6 +259,7 @@ func (w *Watcher) readReleases(ctx context.Context) error {
 			// Judged by an older revision, it might be found missing
 			// something the newer one dropped.
 			delete(w.releases, key)
+			w.partial = true
 			continue
 		}
 		delete(w.releases, key)
@@ -302,7 +314,31 @@ func (w *Watcher) missingConns(ctx context.Context, secrets map[string]bool, mis
 		}
 	})
 	if err != nil {
+		w.partial = true
 		w.Logger.Warn("drift repair: list addons", "err", err)
+	}
+}
+
+// rulePrefix and the CR's key make the alert's rule id, which pairs the
+// all-clear with it. db.alertRuleID spells it the same way.
+const rulePrefix = "missing-objects:"
+
+// seedOpen picks up the alerts an earlier process sent and never closed.
+func (w *Watcher) seedOpen(ctx context.Context) {
+	if w.seeded || w.OpenAlerts == nil {
+		return
+	}
+	alerts, err := w.OpenAlerts(ctx)
+	if err != nil {
+		w.Logger.Warn("drift repair: read open alerts; retrying next pass", "err", err)
+		return
+	}
+	w.seeded = true
+	for _, a := range alerts {
+		key, ok := strings.CutPrefix(a.RuleID, rulePrefix)
+		if ok && w.open[key] == nil {
+			w.open[key] = &episode{since: w.now(), attempts: 1, project: a.Project, alerted: true, severity: a.Severity}
+		}
 	}
 }
 
@@ -317,7 +353,8 @@ func (w *Watcher) close(missing map[string][]ref) {
 			w.Logger.Info("drift repair: put back", "cr", key, "objects", names(ep.missing), "after", w.now().Sub(ep.since).Round(time.Second))
 		}
 		if ep.alerted && w.Notify != nil {
-			w.Notify.Emit(notify.AlertResolved("Missing objects", key+" has everything it was deployed with again.", map[string]string{"project": ep.project}))
+			w.Notify.Emit(notify.AlertResolved("Missing objects", "Nothing that "+key+" was deployed with is missing any more.",
+				map[string]string{"project": ep.project, "severity": ep.severity, "rule_id": rulePrefix + key}))
 		}
 	}
 }
@@ -341,7 +378,8 @@ func (w *Watcher) act(ctx context.Context, missing map[string][]ref) {
 			ep = &episode{version: version, since: now}
 			if prev != nil {
 				// Deployed again and still missing: same trouble.
-				ep.since, ep.attempts, ep.nextAt, ep.alerted = prev.since, prev.attempts, prev.nextAt, prev.alerted
+				ep.since, ep.attempts, ep.nextAt = prev.since, prev.attempts, prev.nextAt
+				ep.alerted, ep.project, ep.severity = prev.alerted, prev.project, prev.severity
 			}
 			w.open[key] = ep
 		}
@@ -462,9 +500,10 @@ func (w *Watcher) alert(key string, ep *episode) {
 	}) {
 		sev = "error"
 	}
+	ep.severity = sev
 	w.Notify.Emit(notify.AlertFired("Missing objects",
 		fmt.Sprintf("%s was deployed with %s, which no longer exist. kuso asked the operator to put them back %d time(s) without success; is kuso-operator running?", key, strings.Join(names(ep.missing), ", "), ep.attempts),
-		sev, map[string]string{"project": ep.project}))
+		sev, map[string]string{"project": ep.project, "rule_id": rulePrefix + key}))
 }
 
 func names(refs []ref) []string {

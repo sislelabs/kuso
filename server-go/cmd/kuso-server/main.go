@@ -1341,6 +1341,7 @@ func main() {
 					hw := health.New(kc, *namespace, notifyDisp, logger)
 					hw.Store = database
 					hw.Forecasts = database
+					hw.OpenAlerts = database
 					if buildSvc != nil {
 						hw.BuildBacklog = buildSvc.QueueBacklog
 					}
@@ -1909,7 +1910,8 @@ func main() {
 					serverstate.RegisterLoop(serverstate.LoopDriftRepair, driftrepair.Interval)
 					drift := &driftrepair.Watcher{
 						Kube: kubeClient, List: driftrepair.MetadataLister(md), Cached: kubeClient.Cache.ObjectNames, Notify: notifyDisp,
-						Logger: logger.With("component", "drift-repair"),
+						Logger:     logger.With("component", "drift-repair"),
+						OpenAlerts: database.OpenAlerts,
 						RepairAddon: func(ctx context.Context, a *kube.KusoAddon) error {
 							_, err := addonSvc.Repair(ctx, a.Spec.Project, addons.ShortName(a.Spec.Project, a.Name))
 							return err
