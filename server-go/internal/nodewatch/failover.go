@@ -64,6 +64,35 @@ func shouldEvict(n *corev1.Node, now time.Time, after time.Duration) bool {
 	return ok && down >= after
 }
 
+// evictionHelps reports whether moving pods early makes sense at all: some
+// other node can take them, and the unreachable nodes are a minority (or just
+// one). When most nodes go silent together it is more likely this side that
+// lost the network, and their pods still serve; Kubernetes' own, slower
+// eviction decides then.
+func evictionHelps(nodes []*corev1.Node, now time.Time) bool {
+	unreachable, room := 0, false
+	for _, n := range nodes {
+		if _, down := unreachableFor(n, now); down && n.Annotations[pkgupdates.CordonAnnotation] != "true" {
+			unreachable++
+		}
+		room = room || takesPods(n)
+	}
+	return room && (unreachable == 1 || 2*unreachable < len(nodes))
+}
+
+// takesPods: Ready, and neither cordoned nor tainted against new pods.
+func takesPods(n *corev1.Node) bool {
+	if !isReady(n) || n.Spec.Unschedulable {
+		return false
+	}
+	for _, t := range n.Spec.Taints {
+		if t.Effect == corev1.TaintEffectNoSchedule || t.Effect == corev1.TaintEffectNoExecute {
+			return false
+		}
+	}
+	return true
+}
+
 // evictablePod: a kuso service pod (kusoenvironment chart) run by a
 // ReplicaSet, not already terminating, with no PersistentVolumeClaim.
 // Deleting it on an unreachable node only sets deletionTimestamp; the
