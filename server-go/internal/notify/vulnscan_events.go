@@ -42,48 +42,128 @@ type VulnItem struct {
 	VulnID, Severity, PkgName, InstalledVersion, FixedVersion string
 }
 
-// vulnListMax bounds the findings listed on a card; the rest is a count.
+// vulnListMax bounds the rows listed on a card; the rest is a count.
 const vulnListMax = 5
 
-// VulnerabilitiesFound: a scan found fixable critical/high CVEs this
-// owner hasn't been told about. Error severity when any is critical.
-func VulnerabilitiesFound(o VulnOwner, items []VulnItem) Event {
+// VulnGroup is one image with fixable vulnerabilities nobody was told about,
+// and everything that runs it.
+type VulnGroup struct {
+	Image  string // "minio", or project/service for an image a service built
+	Owners []VulnOwner
+	Items  []VulnItem // criticals first
+}
+
+func countVulns(items []VulnItem) string {
 	crit := 0
 	for _, it := range items {
 		if it.Severity == "CRITICAL" {
 			crit++
 		}
 	}
-	sev := "warn"
-	if crit > 0 {
-		sev = "error"
+	switch high := len(items) - crit; {
+	case crit == 0:
+		return strconv.Itoa(high) + " high"
+	case high == 0:
+		return strconv.Itoa(crit) + " critical"
+	default:
+		return fmt.Sprintf("%d critical, %d high", crit, high)
 	}
-	var b strings.Builder
-	for i, it := range items {
-		if i == vulnListMax {
-			fmt.Fprintf(&b, "• …and %d more\n", len(items)-vulnListMax)
-			break
+}
+
+// usedBy counts what runs the images: "3 services, 17 addons".
+func usedBy(groups []VulnGroup) string {
+	n := map[string]map[string]bool{}
+	for _, g := range groups {
+		for _, o := range g.Owners {
+			if n[o.Kind] == nil {
+				n[o.Kind] = map[string]bool{}
+			}
+			n[o.Kind][o.label()] = true
 		}
-		fmt.Fprintf(&b, "• %s %s · %s %s → %s\n", it.Severity, it.VulnID, it.PkgName, it.InstalledVersion, it.FixedVersion)
 	}
-	noun := "vulnerabilities"
-	if len(items) == 1 {
-		noun = "vulnerability"
+	var parts []string
+	for _, k := range [][2]string{{"service", "service"}, {"addon", "addon"}, {"platform", "platform component"}} {
+		if c := len(n[k[0]]); c > 0 {
+			parts = append(parts, Plural(c, k[1]))
+		}
 	}
+	return strings.Join(parts, ", ")
+}
+
+// VulnDigest is one card for everything a round of scans found, by image: a
+// shared image is one row, not one card per addon running it. It is a
+// warning, since nothing is down. groups come worst first.
+func VulnDigest(groups []VulnGroup) Event {
+	fix := func(it VulnItem) string {
+		return fmt.Sprintf("%s (%s), fixed in %s", it.VulnID, it.PkgName, it.FixedVersion)
+	}
+	var rows []string
+	if len(groups) == 1 {
+		for _, it := range groups[0].Items {
+			rows = append(rows, "• "+fix(it))
+		}
+	} else {
+		for _, g := range groups {
+			row := "• **" + g.Image + "**: " + countVulns(g.Items) + ". " + fix(g.Items[0])
+			if more := len(g.Items) - 1; more > 0 {
+				row += fmt.Sprintf(", and %d more", more)
+			}
+			if len(g.Owners) > 1 {
+				row += ". Used by " + usedBy([]VulnGroup{g})
+			}
+			rows = append(rows, row)
+		}
+	}
+	if more := len(rows) - vulnListMax; more > 0 {
+		rows = append(rows[:vulnListMax], fmt.Sprintf("• …and %d more", more))
+	}
+	desc := strings.Join(rows, "\n")
+	e := Event{
+		Type:        EventVulnsFound,
+		Description: desc,
+		Body:        desc,
+		URL:         "/settings/vulnerabilities",
+		Severity:    "warn",
+		Links:       []EventLink{{Label: "Vulnerabilities", URL: "/settings/vulnerabilities"}},
+		// Closes the rows before it (db.closedByOutcome).
+		Extra: map[string]string{"digest": "true"},
+	}
+	if len(groups) == 1 {
+		e.Title = "⚠ " + countVulns(groups[0].Items) + " in the " + groups[0].Image + " image · used by " + usedBy(groups)
+		if len(groups[0].Owners) == 1 {
+			o := groups[0].Owners[0]
+			e.Title = "⚠ " + countVulns(groups[0].Items) + " fixable · " + o.label()
+			e.URL = o.link()
+		}
+		return e
+	}
+	// One vulnerability in several images is still one to fix.
+	seen := map[string]bool{}
+	var all []VulnItem
+	for _, g := range groups {
+		for _, it := range g.Items {
+			if !seen[it.VulnID] {
+				seen[it.VulnID] = true
+				all = append(all, it)
+			}
+		}
+	}
+	e.Title = "⚠ " + countVulns(all) + " in " + Plural(len(groups), "image") + " · used by " + usedBy(groups)
+	return e
+}
+
+// VulnsCleared closes the digests: no fixable finding is left.
+func VulnsCleared() Event {
+	msg := "The latest scans found no vulnerability with a fix that is not applied or ignored."
 	return Event{
 		Type:        EventVulnsFound,
-		Title:       fmt.Sprintf("⚠ %d new fixable %s · %s", len(items), noun, o.label()),
-		Description: strings.TrimRight(b.String(), "\n"),
-		Body:        strings.TrimRight(b.String(), "\n"),
-		Project:     o.Project,
-		Service:     o.Service,
-		URL:         o.link(),
-		Severity:    sev,
-		Fields: []EventField{
-			{Name: "Critical", Value: strconv.Itoa(crit) + " critical", Inline: true},
-			{Name: "High", Value: strconv.Itoa(len(items)-crit) + " high", Inline: true},
-		},
-		Extra: map[string]string{"ownerKind": o.Kind, "addon": o.Addon, "namespace": o.Namespace, "workload": o.Workload},
+		Title:       "✓ No fixable vulnerabilities left",
+		Description: msg,
+		Body:        msg,
+		URL:         "/settings/vulnerabilities",
+		Severity:    "info",
+		Audience:    AudienceFeedOnly,
+		Extra:       map[string]string{"digest": "true", "state": "resolved"},
 	}
 }
 
@@ -131,6 +211,7 @@ func VulnBaselineComplete(images, withFixableCritical int) Event {
 		Body:        msg,
 		URL:         "/settings/vulnerabilities",
 		Severity:    sev,
+		Extra:       map[string]string{"digest": "true"},
 	}
 }
 

@@ -192,7 +192,7 @@ var EventCatalogue = []EventTypeInfo{
 	{EventDeployRolledBack, "Deploy rolled back", "build", ""},
 	{EventDeployVerified, "Deploy checked: healthy", "build", ""},
 	{EventDeployRegressed, "Deploy checked: regressed", "build", "@here"}, // production only; other envs are warn
-	{EventDepsFailing, "Dependency bump failing", "build", "@here"},
+	{EventDepsFailing, "Dependency bump failing", "build", ""},
 	{EventPodCrashed, "Pod crashed", "runtime", "@here"}, // production only; other envs are warn
 	{EventPodRecovered, "Pod recovered", "runtime", ""},
 	{EventUptimeDown, "Service down", "runtime", "@here"},
@@ -304,6 +304,9 @@ type Event struct {
 	// Audience narrows which channels get the event. It only steers
 	// enqueue, so it isn't serialised.
 	Audience Audience `json:"-"`
+	// NoFeed keeps the event out of the bell feed, where another event
+	// already covers it.
+	NoFeed bool `json:"-"`
 }
 
 // Audience splits one cross-project event between channels that see
@@ -509,7 +512,7 @@ func (d *Dispatcher) EmitDurable(e Event) error {
 	metricsEmitted.WithLabelValues(string(e.Type)).Inc()
 	var err error
 	if d.db != nil {
-		if e.Audience != AudienceUnscoped {
+		if e.Audience != AudienceUnscoped && !e.NoFeed {
 			d.persistFeed(parent, e)
 		}
 		err = d.enqueueOutbox(parent, e)
