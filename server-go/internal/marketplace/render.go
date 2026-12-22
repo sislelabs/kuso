@@ -95,9 +95,13 @@ func RenderTemplate(m *Manifest, templateYAML []byte, project string, answers ma
 			s.Domains[di].Host = substitute(s.Domains[di].Host)
 		}
 		for k, ev := range s.Env {
-			if ev.Generate == "" {
-				ev.Value = substitute(ev.Value)
-				s.Env[k] = ev
+			if ev.Generate != "" || ev.Secret {
+				continue
+			}
+			ev.Value = substitute(ev.Value)
+			s.Env[k] = ev
+			if ev.Value == "" { // an optional prompt left blank
+				delete(s.Env, k)
 			}
 		}
 		if s.Image != nil {

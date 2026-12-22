@@ -91,7 +91,7 @@ func (f *File) notCarried(resource string, spec any, carried []string, also ...s
 func (f *File) serviceNotCarried(name string, cr kube.KusoService) {
 	var also []string
 	for _, e := range cr.Spec.EnvVars {
-		if _, ok := reverseAddonConnRef(cr.Spec.Project, e.ValueFrom); e.ValueFrom != nil && !ok {
+		if _, ok := reverseAddonConnRef(cr.Spec.Project, e.ValueFrom); e.ValueFrom != nil && !ok || e.ValueFrom == nil && e.Value == "" {
 			also = append(also, "env."+e.Name)
 		}
 	}
