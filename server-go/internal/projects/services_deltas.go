@@ -436,8 +436,7 @@ func (s *Service) SetEnvValue(ctx context.Context, project, service, name, value
 	if _, _, err := ParseVarRef(value); err != nil {
 		return nil, fmt.Errorf("env var %q: %w", name, err)
 	}
-	mu := s.lockService(project, service)
-	defer mu.Unlock()
+	defer s.lockServiceHeld(ctx, project, service)()
 	svc, err := s.GetService(ctx, project, service)
 	if err != nil {
 		return nil, err
@@ -601,8 +600,7 @@ func (s *Service) UnsetEnvVar(ctx context.Context, project, service, name string
 		return nil, err
 	}
 	ctx, rev := s.beginRevision(ctx)
-	mu := s.lockService(project, service)
-	defer mu.Unlock()
+	defer s.lockServiceHeld(ctx, project, service)()
 
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {

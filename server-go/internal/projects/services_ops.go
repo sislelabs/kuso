@@ -3059,8 +3059,7 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		}
 	}
 
-	mu := s.lockService(project, service)
-	defer mu.Unlock()
+	defer s.lockServiceHeld(ctx, project, service)()
 
 	// Ensure the service exists up front so a missing CR returns the
 	// same not-found error as before (the WithRetry closure below would

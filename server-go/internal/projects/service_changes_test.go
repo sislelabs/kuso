@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"testing"
+	"time"
 
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8stesting "k8s.io/client-go/testing"
@@ -138,5 +139,43 @@ func TestApplyServiceChanges_UnsetMissingIsNotFound(t *testing.T) {
 	}
 	if r := res.Results[1]; !r.OK || !r.NotFound {
 		t.Errorf("NEVER_SET result = %+v, want ok with notFound", r)
+	}
+}
+
+// ux-3: a value saved while a review is being applied waits for it, instead
+// of landing between the check of what was reviewed and the write.
+func TestApplyServiceChanges_ChecksWhatWasSeenUnderTheLock(t *testing.T) {
+	s := stagedFixture(t)
+	ctx := context.Background()
+	if _, err := s.SetEnvValue(ctx, "alpha", "web", "MODE", "old"); err != nil {
+		t.Fatal(err)
+	}
+	saved := make(chan error, 1)
+	res, err := s.ApplyServiceChanges(ctx, "alpha", "web", ServiceChangesRequest{
+		EnvSet:  []ServiceChangeEnvSet{{Name: "MODE", Value: "mine"}},
+		EnvSeen: map[string]*EnvVar{"MODE": {Name: "MODE", Value: "old"}},
+		EnvNow: func(context.Context) ([]EnvVar, error) {
+			go func() {
+				_, err := s.SetEnvValue(ctx, "alpha", "web", "MODE", "teammate")
+				saved <- err
+			}()
+			time.Sleep(100 * time.Millisecond)
+			return []EnvVar{{Name: "MODE", Value: "old"}}, nil
+		},
+	})
+	if err != nil || !res.Results[0].OK {
+		t.Fatalf("apply: %+v %v", res, err)
+	}
+	if err := <-saved; err != nil {
+		t.Fatal(err)
+	}
+	vars, err := s.GetEnvRevealed(ctx, "alpha", "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range vars {
+		if v.Name == "MODE" && v.Value != "teammate" {
+			t.Fatalf("MODE = %q: the value saved meanwhile was replaced unseen", v.Value)
+		}
 	}
 }
