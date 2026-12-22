@@ -49,6 +49,9 @@ type commandResult struct {
 	OK      bool   `json:"ok"`
 	Command string `json:"command"`
 	Message string `json:"message,omitempty"`
+	// Deferred is set when the server took the change without making it:
+	// "change_request" (an admin has to approve it) or "recycle_bin".
+	Deferred string `json:"deferred,omitempty"`
 	// Notes is what the command wrote to stderr: warnings and progress.
 	Notes  string `json:"notes,omitempty"`
 	Result any    `json:"result,omitempty"`
