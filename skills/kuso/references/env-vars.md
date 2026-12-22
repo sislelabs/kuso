@@ -56,17 +56,16 @@ Edits made in the web UI wait in its "Review and deploy" bar. They are kept on t
 **The rule:** a `secret set` / addon-conn / any `secretKeyRef`-sourced value is
 available to your app **at runtime only**, never during the image build. kuso deliberately **withholds** secret-sourced env vars from the build so
 they can't be baked into published image layers (where anyone with registry read
-could recover them via `docker history`). This closed a real credential-leak; the
-tradeoff is that a build step which reads a secret now gets an **empty value**.
+could recover them via `docker history`). A build step that reads a secret gets
+an **empty value**.
 
-Concretely, the next build of an affected app fails (or silently bakes wrong
-config) with **nothing obviously pointing at the cause** except a WARNING line in
-the build log: `secret-sourced build env vars are no longer passed as build-args`.
+Such a build fails, or silently bakes wrong config, and the only pointer to the
+cause is a WARNING line in the build log: `secret-sourced build env vars are no longer passed as build-args`.
 
 **What breaks, and the fix:**
 
 - **`prisma migrate deploy` (or any DB-connecting step) in the build script.**
-  It needs a live `DATABASE_URL`, now empty at build time. Fix: move it to a
+  It needs a live `DATABASE_URL`, which is empty at build time. Fix: move it to a
   **release hook** (`kuso.yml` `release: { command: [...] }`, or `service set --release-cmd`)
   — it then runs post-build, pre-promote, WITH runtime secrets and last-green
   semantics (a failed migration blocks promotion instead of half-deploying). See
@@ -104,9 +103,9 @@ any secret-shaped value defensively), so it is safe to persist in image layers b
 design. Use it for build-time toggles/versions/public config; never for secrets
 (those go to a release hook or `--mount=type=secret`).
 
-**Agent playbook when a build newly fails after an upgrade:** check the build log
-for the `secret-sourced build env vars` WARNING; if present, the app was relying
-on a build-time secret. Move the offending step to a release hook (DB/migration
+**When a build fails for no visible reason,** check the build log for the
+`secret-sourced build env vars` WARNING; if present, the app relies on a
+build-time secret. Move the offending step to a release hook (DB/migration
 work) or a `--mount=type=secret` RUN (dockerfile build-time need), then re-trigger.
 
 ## `${{ ... }}` reference syntax

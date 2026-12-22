@@ -36,10 +36,10 @@ When you need to check the state of the live cluster (services, addons, builds, 
 **Why this matters:**
 - The CLI hits the same `/api/...` surface the UI uses, so what you see is what users see — no "but on my machine" mismatches.
 - It exercises the auth / tenancy / perm layers you'd otherwise miss with raw kubectl.
-- Bugs in the CLI become visible (we found four during the last e2e pass that way).
+- Bugs in the CLI become visible.
 - The output format is stable and scriptable; raw kubectl JSON is verbose and re-shapes between server versions.
 
-The CLI now has web-UI parity for operator tasks: roles (`kuso role`/`get roles`),
+The CLI has web-UI parity for operator tasks: roles (`kuso role`/`get roles`),
 pod-size & runpack config, backup settings/health, addon placement, the DB
 browser (`kuso db sql/tables/columns/rows`), service pods/errors, and the
 github/user/invite/notification helpers all have commands. `kuso <group> --help`
@@ -51,7 +51,7 @@ even before it has a dedicated command (gh-api style: `kuso api GET
 projects`, `kuso api POST .../builds -f branch=main`, `--jq` to filter).
 
 **Fall back to `kubectl` only when**:
-- The CLI genuinely has no equivalent: `kubectl logs` of a non-kuso pod, helm-operator state, raw CRD yaml for operator reconcile debugging, (kube events are NOT a reason: use `kuso get events [--namespace <ns>]`).
+- The CLI has no equivalent: `kubectl logs` of a non-kuso pod, helm-operator state, raw CRD yaml for operator reconcile debugging. (Kube events have one: `kuso get events [--namespace <ns>]`.)
 - You're debugging the CLI itself.
 - You're inspecting cluster-level state (nodes beyond `kuso node list`, ClusterRoles, namespaces, storageclasses) that has no kuso-CLI equivalent.
 
@@ -59,7 +59,7 @@ When you do shell out to `kubectl`, run it via `ssh -i ~/.ssh/keys/hetzner root@
 
 ## Other rules
 
-- **Per-machine test target lives in `agent-target.local.json` (gitignored).** Read this on session start when the user asks you to smoke-test, redeploy, or otherwise interact with a live kuso instance. It carries deploy host + SSH key path + CLI binary path + a disposable project/service to poke at. Don't prompt the user for these values when the file exists. Schema lives in `agent-target.example.json` (committed).
+- **Per-machine test target lives in `agent-target.local.json` (gitignored).** Read this on session start when the user asks you to smoke-test, redeploy, or otherwise interact with a live kuso instance. It carries deploy host + SSH key path + CLI binary path + a disposable project/service to poke at. Don't prompt the user for these values when the file exists. Having the values is not permission to change that instance: if it runs real apps, ask before any mutation, or use a sandbox (`make sandbox-up`). Schema lives in `agent-target.example.json` (committed).
 - Confirm `dist/kuso-darwin-arm64` is up to date before driving it. After server-go changes that affect the API surface, also rebuild the CLI: `cd cli && go build -o /tmp/kuso ./cmd`.
 - **Test gate:** GitHub Actions `test` (`.github/workflows/test.yml`) is the merge/release gate; it runs every go.work module with `-race` and `KUSO_TEST_PG_DSN`, under `go test -exec server-go/cmd/pgtestexec` so each package gets its own database (never share one DB across packages: the tests truncate tables). `make test` runs all Go modules without the DB; `make test-db` is the local CI equivalent (starts a throwaway postgres; ~30 test files skip without the DSN). Tests that run real images are named `*_Docker`, skip unless `KUSO_TEST_DOCKER=1`, and run via `make test-docker` (a separate CI job). The `hack/hooks/pre-push` hook is only a fast local pre-check.
 - Don't mix CLI invocations with raw kubectl in the same diagnostic — pick one and stay there. Mixing buries the actual signal in tooling noise.
@@ -71,7 +71,7 @@ When you do shell out to `kubectl`, run it via `ssh -i ~/.ssh/keys/hetzner root@
 **Repo layout:**
 - `server-go/` — Go HTTP API (`internal/http/handlers/*`), kube client (`internal/kube/`), 50+ domain packages under `internal/` (`projects`, `addons`, `builds`+`buildcontroller`, `secrets`, `notify`, `nodewatch`, `nodemetrics`, `nodejoin`, `spec`, `status`, `marketplace`, `crons`+`runs`, `previewdb`, `pkgupdates`, `scaledown`, `alerts`, `incidents`, `remediate`, `audit`, `updater`, `imagerelease`, `leader`, …). `ls server-go/internal` for the full set — don't assume this list is exhaustive.
 - `web/` — Next.js 16 App Router with `output: "export"`. Static bundle gets embedded into the server-go binary (`server-go/internal/web/dist/`).
-- `operator/` — operator-sdk helm-operator. CRDs in `operator/config/crd/bases/`, helm charts in `operator/helm-charts/{kuso,kusoproject,kusoservice,kusoenvironment,kusoaddon,kusobuild,kusocron,kusorun}/`.
+- `operator/` — operator-sdk helm-operator. CRDs in `operator/config/crd/bases/`, helm charts in `operator/helm-charts/{kusoproject,kusoservice,kusoenvironment,kusoaddon,kusocron,kusorun}/` (KusoBuild has no chart; server-go reconciles it).
 - `cli/` — single binary (`./cmd`) entry point + `cmd/kusoCli/` cobra commands + `pkg/kusoApi/` resty client.
 - `deploy/` — kube manifests applied during install (`server-go.yaml`, `prometheus.yaml`, `cluster-issuer.yaml`).
 - `api/` typed API surface · `mcp/` MCP server · `compose/` docker-compose importer · `coolify/` Coolify migration importer (own module) · `scripts/` dev-ops helpers · `skills/` the published Claude Code skill (`skills/kuso/SKILL.md` is a short router; detail goes in `references/*.md`, listed in `FILES`; installed into consumer repos via `install.sh`).

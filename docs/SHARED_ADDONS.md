@@ -10,9 +10,9 @@ Three ways a kuso project can attach to a database (or any addon kind). Pick the
 | **External** (`spec.external`) | Mirrored Secret only | An existing instance you already run (managed Postgres, RDS, on-prem, anywhere) | You | You already have a database, want kuso to wire conn-secrets without taking over |
 | **Instance-shared** (`spec.useInstanceAddon`) | A new database + dedicated user on a shared server, plus a mirrored Secret | In your kuso cluster (or wherever the registered shared server lives) | kuso server creates the DB; admin manages the shared server | Multiple projects share one Postgres instance — saves resources, keeps the conn-secret pattern |
 
-The first two are obvious. The third is the new one — that's what `feat(addons): instance dropdown lists registered shared servers` (v0.7.54) shipped, and it's the model this doc focuses on.
+This doc focuses on the third.
 
-## Instance-shared addons (the model the v0.7.54 dropdown surfaces)
+## Instance-shared addons
 
 ### What it is
 

@@ -14,8 +14,7 @@ kuso is built **for** AI agents and **with** AI agents. Most operational and dev
 - Read-only `kuso` CLI calls against the live instance: `kuso status`, `kuso logs`, `kuso get …`, `kuso service errors/pods/events/crash`, `kuso build list`, `kuso env list`. Inspect the cluster through the CLI; use raw `kubectl get/describe` (over ssh, see CLAUDE.md) only in the cases CLAUDE.md lists, such as non-kuso pods, operator CRD state or cluster-level objects.
 - Edit code in `server-go/`, `web/`, `operator/`, `cli/`, `mcp/`.
 - Create branches and run tests. Commit only when the user asks.
-- Write to `.claude/skills/` to capture new conventions you've learned.
-- Update `docs/` as you go.
+- Update the parts of `docs/`, `CLAUDE.md` and `.claude/skills/` that your change makes wrong.
 
 ## What requires explicit confirmation
 
@@ -45,13 +44,11 @@ Bad commits to avoid:
 
 ## When you find something surprising
 
-If you discover unfamiliar files, branches, or configs, **investigate before deleting or overwriting** — it's likely Ivo's in-progress work. Read first, ask second, write third.
+Unfamiliar files, branches or configs are likely Ivo's in-progress work. Look at what they hold before you delete or overwrite them, and ask if they aren't yours.
 
-## Skills are living docs
+## When to write something down
 
-If you learn something non-obvious about the codebase that future agents will also need (a hidden invariant, a non-standard build step, a gotcha), **add or update a skill in `.claude/skills/`**. That's how kuso accumulates institutional knowledge across sessions.
-
-When in doubt about whether something belongs in a skill: if you found yourself reading the same file twice to figure something out, it's a skill.
+Record a hidden invariant, a non-standard build step or a gotcha when most future sessions in that area would need it and the code doesn't show it. Put it in the existing skill or doc for that area. If none fits, propose a new skill to the user instead of adding one inside an unrelated change. One session's stumble is not a rule.
 
 ## What the maintainer cares about
 

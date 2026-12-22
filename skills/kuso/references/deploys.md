@@ -26,9 +26,9 @@ What goes wrong at each step: `references/debugging.md`.
 
 ## Release hooks — migrations the right way
 
-The footgun this replaces: people stuff `migrate up && exec /app/api` into the API's entrypoint. With ≥2 replicas, both pods race the migration; with a long migration, the readiness probe fails before it finishes and the deploy thrashes. **Second footgun:** migrations in the *build script* (`prisma migrate deploy && next build`) now break — build-time secrets are withheld, so the migrate step gets an empty `DATABASE_URL`. The release hook is the correct home either way. Keep `prisma generate` (schema-only, no DB) in the build; move `migrate deploy` here.
+The footgun this replaces: people stuff `migrate up && exec /app/api` into the API's entrypoint. With ≥2 replicas, both pods race the migration; with a long migration, the readiness probe fails before it finishes and the deploy thrashes. **Second footgun:** migrations in the *build script* (`prisma migrate deploy && next build`) break: build-time secrets are withheld, so the migrate step gets an empty `DATABASE_URL`. The release hook is the correct home either way. Keep `prisma generate` (schema-only, no DB) in the build; move `migrate deploy` here.
 
-`spec.release.command` runs as a **separate Job against the NEW build's image** before the image tag is promoted to the env. On non-zero exit, the build is marked `release-failed`, the image is NOT promoted, and existing pods keep running on the previous image. A `build.failed` notify event fires.
+`spec.release.command` runs as a **separate Job against the new build's image** before the image tag is promoted to the env. On non-zero exit, the build is marked `release-failed`, the image is not promoted, and existing pods keep running on the previous image. A `build.failed` notify event fires.
 
 Set it with `service set` (or `service add`, or `kuso.yml`'s `services[].release` + `kuso apply`):
 

@@ -5,7 +5,7 @@ A [helm-operator](https://sdk.operatorframework.io/docs/building-operators/helm/
 | Path | What |
 | --- | --- |
 | `watches.yaml` | Watched kinds (KusoProject, KusoService, KusoEnvironment, KusoAddon, KusoCron, KusoRun) and their reconcile periods. |
-| `helm-charts/` | One chart per kind. `kusobuild/` and `kuso/` are not in `watches.yaml`. |
+| `helm-charts/` | One chart per kind in `watches.yaml`. |
 | `config/crd/bases/` | CRDs for group `application.kuso.sislelabs.com`, including KusoBuild and the instance-config `Kuso` CR. |
 | `Dockerfile` | Copies `watches.yaml` and `helm-charts/` into the helm-operator image. |
 

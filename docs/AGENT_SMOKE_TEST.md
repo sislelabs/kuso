@@ -1,65 +1,85 @@
 # Agent smoke test
 
-A standardised end-to-end protocol for verifying kuso functionality
-against a live cluster. Designed for AI agents to execute autonomously
-after any release that touches the user-facing platform surface
-(CLI, server, operator, helm charts).
+An end-to-end protocol for verifying kuso against a running instance:
+project, build, addon, env refs, runs, rollback, cron, logs, plan, audit.
+An agent can run all of it except step 15.
 
-Total runtime: ~15 minutes on a warm cluster.
+Takes about 15 minutes on a warm cluster.
 
 ---
 
 ## When to run
 
-- After every `make ship` of a release that touches one of:
-  server-go, operator, helm-charts, deploy/, cli/.
-- Before claiming a feature is "done end-to-end."
-- As part of post-incident verification.
+- After a release (`make ship`) that touches server-go, operator,
+  helm-charts, deploy/ or cli/.
+- Before calling a feature done end to end.
+- After fixing an incident.
 
-Skip when the change is purely doc/comment/test or non-platform
-(e.g. mcp/, web/-only without API changes).
+Skip it when the change is only docs, comments, tests or `mcp/`, or `web/`
+without API changes.
 
-## Pre-flight
+## Where to run
 
-Read `agent-target.local.json` for cluster endpoint + CLI binary + SSH
-key. Confirm the CLI is up to date (matches the deployed server) — if
-not, rebuild via `cd cli && go build -o /tmp/kuso ./cmd` or pull the
-new release asset:
+Use a sandbox. It is built from the working tree and is yours to break:
+
+```sh
+make sandbox-up
+CLI=hack/sandbox/kuso
+CURL=hack/sandbox/curl
+KUBECTL=hack/sandbox/kubectl
+API=http://api.smoke.kuso.localhost
+```
+
+`make sandbox-smoke` scripts much of this protocol. Work through the steps
+below for what it doesn't cover, or to look at each result.
+
+On an instance that runs real apps, ask first: every step below changes it,
+the disposable project included. Host, SSH key and CLI path are in
+`agent-target.local.json`:
 
 ```sh
 CLI=dist/kuso-darwin-arm64
-$CLI doctor   # every check PASS expected
-$CLI upgrade --check    # CLI version should match server version
+CURL=curl
+KUBECTL='ssh -i <key> root@<host> kubectl'
+API=https://api.smoke.<base-domain>
 ```
 
-Pick a test project name that doesn't collide. Convention: `smoke`.
-New projects run in their own namespace, `kuso-<project>` (here
-`kuso-smoke`); only the `KusoProject` CR itself lives in `kuso`.
+Then check the CLI:
 
-Test repo: any small public web service with one or two routes and a
-Postgres-friendly env (`DATABASE_URL` is the de-facto kuso convention).
-Either reuse the demo repos or substitute a project-internal one — the
-protocol below assumes a Go/Postgres backend at
-`https://github.com/ivo9999/kuso-demo-todo-api` exposing `/healthz` +
-`/api/todos`.
+```sh
+$CLI doctor             # a sandbox has no public DNS or real GitHub App; elsewhere every check passes
+$CLI upgrade --check    # the CLI should match the server version
+```
+
+If the CLI is older, rebuild it: `cd cli && go build -o /tmp/kuso ./cmd`.
+
+The project is called `smoke` and its resources live in the namespace
+`kuso-smoke`. The repo is a small Go and Postgres backend,
+`https://github.com/ivo9999/kuso-demo-todo-api`, with `/healthz` and
+`/api/todos`. Any service like it works.
 
 ## Protocol
 
-Every step has an explicit **pass criterion**. If a step fails, stop
-and surface the failure — don't paper over it with a retry, the
-operator wants the signal.
+Each step has a **pass criterion**. If one fails, stop and report the step,
+the command and its output. Don't retry past it: the failure is the result.
+
+Wait with the CLI's own flags (`--wait`, `--follow`, `build wait`,
+`rollout wait`). They exit non-zero with the reason, which a sleep loop
+hides. The CLI is what is being tested, so use `kubectl` only where a step
+says so.
 
 ### 1. Create the project
 
 ```sh
 $CLI project create smoke \
   --repo https://github.com/ivo9999/kuso-demo-todo-api \
-  --branch main \
-  --domain smoke.sislelabs.com
+  --branch main
 ```
 
+On a real instance add `--domain smoke.<base-domain>`.
+
 **Pass**: stdout shows `project smoke created`. `$CLI get projects`
-lists smoke with the correct repo + branch.
+lists smoke with the correct repo and branch.
 
 ### 2. Add a service
 
@@ -74,25 +94,23 @@ also starts its first build).
 ### 3. Add a Postgres addon
 
 ```sh
-$CLI project addon add smoke db --kind postgres --version 16 --size small
+$CLI project addon add smoke db --kind postgres --version 16 --size small --wait
 ```
 
-**Pass**: stdout shows `addon smoke/db (postgres) added`. The
-addon-conn Secret materialises within 60s:
+**Pass**: exit 0, and stdout shows `addon smoke/db (postgres) added`.
 
-```sh
-until kubectl -n kuso-smoke get secret smoke-db-conn 2>/dev/null; do sleep 5; done
-```
-
-### 4. Wire env-var ref + a plain marker
+### 4. Wire an env-var ref and a plain marker
 
 ```sh
 $CLI env set smoke api 'DATABASE_URL=${{ db.DATABASE_URL }}' 'SMOKE_TAG=baseline'
 $CLI env list smoke api
 ```
 
-**Pass**: `DATABASE_URL` is rendered as type `ref` (the envref auto-
-translated to a `secretKeyRef`); `SMOKE_TAG` is rendered as type `env`.
+If `env set` answers 409 `shadowed`, the addon already provides
+`DATABASE_URL`. Set `SMOKE_TAG` alone and alias the ref instead:
+`'DB_URL=${{ db.DATABASE_URL }}'`.
+
+**Pass**: the ref is listed as type `ref` and `SMOKE_TAG` is listed.
 
 ### 4a. Parallel secret writes
 
@@ -112,89 +130,67 @@ and one value wins. Then remove them:
 for i in 1 2 3 4 5 6; do $CLI secret unset smoke api K$i; done
 ```
 
-### 5. Trigger build + wait for terminal state
+### 5. Build and deploy
 
 ```sh
-$CLI build trigger smoke api
-# poll until terminal:
-until $CLI build list smoke api 2>/dev/null \
-    | grep -E 'succeeded|failed' | head -1; do sleep 15; done
+$CLI build trigger smoke api --follow
 ```
 
-**Pass**: build status is `succeeded`. Allow up to 5 minutes for cold-cache
-nixpacks builds.
+**Pass**: exit 0. That covers the build, the rollout and the deploy check.
+A cold nixpacks build can take 5 minutes.
 
-### 6. Wait for deployment + verify the live API
+### 6. Verify the live API
 
 ```sh
-until kubectl -n kuso-smoke get deploy smoke-api-production \
-    -o jsonpath='{.status.readyReplicas}' 2>/dev/null | grep -q '^1'; do
-  sleep 5
-done
-curl -fsS https://api.smoke.sislelabs.com/healthz \
-    -w '\nstatus=%{http_code}\n'
+$CURL -fsS $API/healthz -w '\nstatus=%{http_code}\n'
 ```
 
-**Pass**: HTTP 200 with `{"ok":true}` (or whatever the test service's
-healthz returns). If 502, the project's NetworkPolicy stack is wrong —
-look at `kubectl -n kuso-smoke get networkpolicy` and confirm
-`smoke-allow-platform` exists with traefik+cert-manager allowed.
+**Pass**: HTTP 200 with `{"ok":true}` (or whatever the service's healthz
+returns). On a 502, look at the project's NetworkPolicies:
+`$KUBECTL -n kuso-smoke get networkpolicy` should list
+`smoke-allow-platform`, which lets traefik and cert-manager in.
 
-### 7. Roundtrip the database
+### 7. Round-trip the database
 
 ```sh
-curl -fsS -X POST https://api.smoke.sislelabs.com/api/todos \
+$CURL -fsS -X POST $API/api/todos \
     -H 'Content-Type: application/json' \
     -d '{"title":"smoke-test"}' \
     -w '\nstatus=%{http_code}\n'
-curl -fsS https://api.smoke.sislelabs.com/api/todos
+$CURL -fsS $API/api/todos
+$CLI db tables smoke db
 ```
 
-**Pass**: POST returns 201 with a created row; GET returns a list
-containing the row. This proves the addon→envref→pod chain.
+**Pass**: POST returns 201 with a created row, GET returns a list
+containing it, and `db tables` lists the app's table. This proves the
+addon, env-ref and pod chain.
 
 ### 8. Fire a one-shot run
 
 ```sh
-$CLI run smoke api --timeout-seconds 60 -- sh -c 'echo "from-run"; echo $SMOKE_TAG'
-# poll until terminal:
-RUN=$(kubectl -n kuso-smoke get kusoruns -l kuso.sislelabs.com/service=smoke-api \
-    -o jsonpath='{.items[-1:].metadata.name}')
-until kubectl -n kuso-smoke get kusorun "$RUN" \
-    -o jsonpath='{.metadata.annotations.kuso\.sislelabs\.com/run-phase}' \
-    2>/dev/null | grep -E 'succeeded|failed|cancelled'; do sleep 5; done
+$CLI run smoke api --timeout-seconds 60 --follow -- sh -c 'echo "from-run"; echo $SMOKE_TAG'
 ```
 
-**Pass**: phase=succeeded. The pod inherits the service's env (it sees
-`SMOKE_TAG=baseline` from step 4).
+**Pass**: exit 0, and the output has `from-run` and `baseline`: the pod
+inherits the service's env.
 
 ### 9. Cancel a long-running run
 
 ```sh
-$CLI run smoke api --timeout-seconds 300 -- sleep 120
-RUN=$(kubectl -n kuso-smoke get kusoruns -l kuso.sislelabs.com/service=smoke-api \
-    -o jsonpath='{.items[-1:].metadata.name}')
-# wait for it to enter running:
-until kubectl -n kuso-smoke get kusorun "$RUN" \
-    -o jsonpath='{.metadata.annotations.kuso\.sislelabs\.com/run-phase}' \
-    2>/dev/null | grep -q running; do sleep 4; done
-# cancel via the CLI:
-$CLI run cancel smoke "$RUN"
-# verify:
-kubectl -n kuso-smoke get kusorun "$RUN" \
-    -o jsonpath='{.metadata.annotations.kuso\.sislelabs\.com/run-phase}{"\n"}'
+$CLI run smoke api --timeout-seconds 300 -- sleep 120   # prints the run's name
+$CLI run list smoke api                                  # PHASE is running
+$CLI run cancel smoke <run>
+$CLI run list smoke api
 ```
 
-**Pass**: cancel succeeds, then phase=cancelled.
+**Pass**: cancel succeeds, and the list then shows the run as `cancelled`.
 
-### 10. Trigger second build + rollback
+### 10. Second build, then roll back
 
 ```sh
-$CLI build trigger smoke api
-# wait until the newest build (first row; the list is newest-first) is terminal:
-until $CLI build list smoke api --limit 1 | grep -E 'succeeded|failed'; do sleep 15; done
-$CLI build list smoke api        # note the LIVE column: production is on the new build
-$CLI build rollback smoke api --previous --yes
+$CLI build trigger smoke api --follow
+$CLI build list smoke api        # LIVE: production is on the new build
+$CLI build rollback smoke api --previous --yes --wait
 $CLI build list smoke api
 ```
 
@@ -207,106 +203,92 @@ one).
 
 ```sh
 $CLI cron add smoke api --name tick --schedule '*/5 * * * *' --cmd 'echo tick'
-kubectl -n kuso-smoke get cronjobs | grep smoke-api-tick
+$CLI cron list smoke api
+$CLI cron run smoke api tick --wait
 ```
 
-**Pass**: kube CronJob exists with the schedule. Wait for the first
-firing if you want to verify a Job lands; otherwise the existence of
-the CronJob is enough — kuso's render path is the load-bearing piece.
+**Pass**: the list shows the schedule, and the run exits 0 and prints
+`tick`.
 
-### 12. Tail logs + log search
+### 12. Logs and log search
 
 ```sh
-$CLI logs smoke api | head -5
-# search via API:
-curl -fsS -H "Authorization: Bearer $TOK" \
-    "https://HOST/api/projects/smoke/services/api/logs/search?q=listening"
+$CLI logs smoke api --lines 5
+$CLI logs search smoke api --q listening --since 1h -o json
 ```
 
-**Pass**: logs are present (shipper landed them in LogLine);
-search returns a JSON envelope with `lines[]` matching the query.
+**Pass**: recent lines are present, and the search returns lines that
+match the query.
 
-### 13. MCP plan verb
+### 13. Plan
 
-The MCP `plan` tool POSTs to `/api/projects/{p}/apply?dryRun=1`.
-Exercise the endpoint directly:
+`apply --dry-run` and the MCP `plan` tool share one endpoint,
+`POST /api/projects/{p}/apply?dryRun=1`.
 
 ```sh
-curl -fsS -X POST -H "Authorization: Bearer $TOK" \
-    -H 'Content-Type: application/x-yaml' \
-    "https://HOST/api/projects/smoke/apply?dryRun=1" \
-    --data-binary $'project: smoke\nservices:\n  - name: api\n    repo: https://github.com/ivo9999/kuso-demo-todo-api\n    runtime: nixpacks\n    port: 8080\n  - name: api2\n    repo: https://github.com/ivo9999/kuso-demo-todo-api\n    runtime: nixpacks\n    port: 8080\naddons:\n  - name: db\n    kind: postgres\n'
+cat > /tmp/smoke-plan.yml <<'YAML'
+project: smoke
+services:
+  - name: api
+    repo: https://github.com/ivo9999/kuso-demo-todo-api
+    runtime: nixpacks
+    port: 8080
+  - name: api2
+    repo: https://github.com/ivo9999/kuso-demo-todo-api
+    runtime: nixpacks
+    port: 8080
+addons:
+  - name: db
+    kind: postgres
+YAML
+$CLI apply /tmp/smoke-plan.yml --dry-run -o json
 ```
 
-**Pass**: response is `{"servicesToCreate":["api2"], "servicesToUpdate":["api"], "addonsToUpdate":[], ...}`.
-Apply never updates addons: `db` lands in `addonsUnchanged`, or in
-`changes` with `notApplied: true` if it drifted from the file.
+**Pass**: `servicesToCreate` is `["api2"]` and `servicesToUpdate` has
+`api`. `db` lands in `addonsUnchanged`, or in `changes` with
+`notApplied: true` if it drifted from the file. `$CLI get services smoke`
+still shows only `api`.
 
-### 14. Audit + notify integration
-
-Audit log:
+### 14. Audit and notifications
 
 ```sh
-kubectl -n kuso exec -i kuso-postgres-1 -c postgres -- \
-    env PGPASSWORD=$DB_PW psql -h kuso-postgres-rw -U kuso -d kuso -c \
-    "SELECT action, COUNT(*) FROM \"Audit\"
-     WHERE \"createdAt\" > NOW() - INTERVAL '1 hour'
-       AND (pipeline = 'smoke' OR action LIKE 'run.%')
-     GROUP BY action ORDER BY action;"
+$CLI audit smoke --limit 100
+$CLI notifications feed --project smoke
 ```
 
-**Pass**: rows include at minimum `addon.create`, `service.setEnv`,
-`run.create`, `run.cancel`.
+**Pass**: the audit log has at least `addon.create`, `service.setEnv`,
+`run.create` and `run.cancel`. The feed has at least `build.succeeded`,
+`run.started` and `run.succeeded`.
 
-Notification events:
+### 15. UI check (for a person)
 
-```sh
-kubectl -n kuso exec -i kuso-postgres-1 -c postgres -- \
-    env PGPASSWORD=$DB_PW psql -h kuso-postgres-rw -U kuso -d kuso -c \
-    "SELECT type, COUNT(*) FROM \"NotificationEvent\"
-     WHERE \"createdAt\" > NOW() - INTERVAL '1 hour'
-       AND project = 'smoke'
-     GROUP BY type ORDER BY type;"
-```
+Don't do this step yourself. List it in your report as "please verify in
+the browser":
 
-**Pass**: rows include at minimum `build.succeeded`, `run.started`,
-`run.succeeded`.
+- Open `/projects/smoke` on the instance.
+- Every overlay tab renders: Deployments, Variables, Logs, Metrics,
+  Errors, Shell, Settings, plus Vulnerabilities, Crons and Runs under More.
+- The Runs tab shows the runs from steps 8 and 9 with their phase pills.
+  The composer (command and env overlay) accepts a fresh run.
+- The Variables tab shows the addon reference and SMOKE_TAG.
 
-`$DB_PW` comes from `kubectl -n kuso get secret kuso-postgres-conn -o jsonpath='{.data.password}' | base64 -d`.
+### 16. Clean up
 
-### 15. UI smoke (manual — operator drives)
-
-This step is a human-driven sub-test the agent flags as
-"please verify in the browser" rather than executes itself:
-
-- Open `https://HOST/projects/smoke` in a browser.
-- Confirm every overlay tab renders: Deployments, Variables, Logs,
-  Metrics, Errors, Shell, Settings, plus Vulnerabilities, Crons and Runs
-  under More.
-- The Runs tab shows the runs fired in steps 8–9 with their phase
-  pills. The composer (command + env overlay) accepts a fresh run.
-- The Variables tab shows DATABASE_URL as an addon reference and SMOKE_TAG.
-
-Skip the UI check on a headless-agent run; capture it for the human
-review.
-
-### 16. Cleanup
+A plain delete keeps the project in the recycle bin for 48 hours, with its
+name taken. This one removes it and its data now, so check the name:
 
 ```sh
-$CLI project delete smoke
-# wait for cascade:
-until kubectl -n kuso get kusoproject smoke 2>&1 | grep -q NotFound; do
-  sleep 5
-done
-# verify nothing left:
-kubectl -n kuso-smoke get kusoservices,kusoaddons,kusoruns,networkpolicies \
+$CLI project delete smoke --now --purge-data --yes
+$KUBECTL -n kuso wait --for=delete kusoproject/smoke --timeout=5m
+$KUBECTL -n kuso-smoke get kusoservices,kusoaddons,kusoruns,networkpolicies \
     -l kuso.sislelabs.com/project=smoke
+$CLI health orphans
 ```
 
-**Pass**: cascade completes (typically ~60s) and the post-delete query
-returns "No resources found." If anything lingers past 5 minutes, the
-finalizer is stuck — `kubectl -n kuso describe kusoproject smoke` will
-show why.
+**Pass**: the delete finishes (typically about 60s), the query finds
+nothing (or the namespace is gone), and `health orphans` lists nothing of
+smoke's. If the wait times out, a finalizer is stuck:
+`$KUBECTL -n kuso describe kusoproject smoke` shows why.
 
 ---
 
@@ -315,14 +297,14 @@ show why.
 These restart control-plane components. On the live instance that
 interrupts real apps' builds and deploys: run them on a sandbox
 (`make sandbox-up`), or ask first. There is no CLI verb for restarting
-the platform itself, so use `kubectl` (over ssh on the live cluster).
+the platform itself, so use `$KUBECTL`.
 Run them while the `smoke` project still exists (before step 16).
 
 | Restart | Command | Pass |
 | --- | --- | --- |
-| kuso-server | `kubectl -n kuso rollout restart deploy/kuso-server` | `$CLI doctor` passes again within ~30s; a build running at the time still reaches `succeeded`/`failed` in `$CLI build list`. |
-| operator | `kubectl -n kuso-operator-system rollout restart deploy/kuso-operator-controller-manager` | API unaffected; `$CLI status smoke` stays healthy. |
-| registry | `kubectl -n kuso rollout restart deploy/kuso-registry` | A build pushing at that moment fails cleanly (status `failed`, push error in the reason). The next `$CLI build trigger` succeeds. |
+| kuso-server | `$KUBECTL -n kuso rollout restart deploy/kuso-server` | `$CLI doctor` passes again within ~30s; a build running at the time still reaches `succeeded`/`failed` in `$CLI build list`. |
+| operator | `$KUBECTL -n kuso-operator-system rollout restart deploy/kuso-operator-controller-manager` | API unaffected; `$CLI status smoke` stays healthy. |
+| registry | `$KUBECTL -n kuso rollout restart deploy/kuso-registry` | A build pushing at that moment fails cleanly (status `failed`, push error in the reason). The next `$CLI build trigger` succeeds. |
 | app pods | `$CLI service restart smoke api` | Pods roll on the same image; no new build appears in `$CLI build list`. |
 
 Webhook signature check (no restart, safe anywhere):
@@ -373,8 +355,8 @@ reaches Ready without waiting on a datastore.
    card grid; deploying Uptime Kuma via the dialog lands on the project
    canvas.
 
-6. **Cleanup.** Delete the `mkt-smoke` project (dashboard or CLI); confirm
-   it drains as in the teardown step above.
+6. **Cleanup.** `kuso project delete mkt-smoke --now --purge-data --yes`,
+   then confirm it drains as in step 16.
 
 Multi-addon path (deeper check, optional): `plausible` provisions a
 postgres **and** a clickhouse addon and wires both via
@@ -384,39 +366,25 @@ reach Ready than uptime-kuma.
 
 ---
 
-## Failure modes seen in past runs
+## Symptoms and where to look
 
-These are real bugs the smoke test caught against `kuso.sislelabs.com`.
-Recording them here so future agents recognise the shape:
+Each of these was a real bug once. A repeat is a regression.
 
-- **Marketplace `uptime-kuma` crash-loops `setpriv: setgroups failed:
-  Operation not permitted` (exit 127)** — the image starts as root and
-  self-drops to its app user at runtime, which needs SETUID/SETGID caps.
-  kuso drops ALL container capabilities + `allowPrivilegeEscalation:
-  false` by default. Caught on the first live marketplace smoke
-  (v0.18.105, 2026-07-02). Same class as the named-user runAsNonRoot fix
-  (v0.13.1). Fixed in v0.18.106 with an opt-in per-service
-  `securityContext` (`capabilities.add` + `allowPrivilegeEscalation`);
-  the uptime-kuma template now adds SETUID/SETGID.
+| Symptom | Look at |
+| --- | --- |
+| Marketplace app crash-loops, `setpriv: setgroups failed: Operation not permitted`, exit 127 | The image drops root itself and needs SETUID/SETGID. kuso drops all capabilities, so the template needs `securityContext` with `capabilities.add` and `allowPrivilegeEscalation`. |
+| Build pod gets 503s waiting for buildkitd | The build pod's egress to `kuso-buildkitd:1234` in the project's NetworkPolicies. |
+| HTTP 502 from the service | Ingress from the `traefik` namespace in `smoke-allow-platform`. |
+| `secret "X-shared" not found` on a run pod | `optional: true` on `envFromSecrets` in the kusorun chart. |
+| `kusoruns is forbidden` on POST /runs | The kusoruns verbs in the kuso-server ClusterRole. |
+| Run pods `CreateContainerConfigError` with a named-user image | A pod-level `runAsNonRoot` in the kusorun chart. |
 
-- **Build pod 503s waiting for buildkitd** → default-deny NetworkPolicy
-  doesn't allow build-pod egress to `kuso-buildkitd:1234`. Fixed in
-  v0.13.4.
-- **HTTP 502 from `api.smoke...`** → platform-NP doesn't allow ingress
-  from the `traefik` namespace (k3s default). Fixed in v0.13.5.
-- **`secret "X-shared" not found` on KusoRun pod** → kusorun chart
-  didn't mark envFromSecrets `optional: true`. Fixed in v0.13.2.
-- **`kusoruns is forbidden`** on POST /runs → kuso-server ClusterRole
-  missing kusoruns verbs. Fixed in v0.13.2.
-- **Run pods `CreateContainerConfigError` on every named-user image** →
-  kusorun chart had `runAsNonRoot: true` at pod level. Fixed in v0.13.1.
-
-A new bug surfaces here → fix it, ship the patch, re-run the smoke
-test from step 1.
+For a new bug, report the step and its output, fix it in the repo, and run
+the protocol again from step 1. Shipping the fix is the user's call.
 
 ---
 
-## What this DOESN'T cover
+## What this doesn't cover
 
 By design the smoke test stays inside one project. The following
 surfaces need their own runbooks:
@@ -428,6 +396,5 @@ surfaces need their own runbooks:
 - Multi-project preview environments (the `/previews` flow).
 - Disaster recovery (backup → restore round-trip).
 
-Future work: extend this doc with a `BACKUP_RESTORE_SMOKE.md` and a
-`PREVIEWS_SMOKE.md` once those surfaces have stable agent-runnable
-contracts.
+`SMOKE=backup,preview make sandbox-smoke` covers backup and restore, and PR
+previews, on a sandbox.
