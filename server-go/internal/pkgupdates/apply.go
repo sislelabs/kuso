@@ -50,6 +50,10 @@ const BootIDAnnotation = "kuso.sislelabs.com/pkg-apply-boot-id"
 // leave the node cordoned and alert instead of uncordoning blindly.
 const rebootEvidenceTimeout = 30 * time.Minute
 
+// applyImage runs privileged in the host's PID namespace, so it doesn't
+// follow a moving tag. hack/release.sh refreshes the digest on every ship.
+const applyImage = "alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+
 var rebootApplyMu sync.Mutex
 
 // applyJobName is deterministic per node so the concurrency lock is just
@@ -589,7 +593,7 @@ func (w *Watcher) buildApplyJob(node, pkgMgr string, allowReboot bool) *batchv1.
 					},
 					Containers: []corev1.Container{{
 						Name:    "apply",
-						Image:   "alpine:3.24",
+						Image:   applyImage,
 						Command: []string{"/bin/sh", "-c", applyScript},
 						// KUBERNETES_SERVICE_HOST/PORT are injected by kube
 						// automatically; the script uses them for the API

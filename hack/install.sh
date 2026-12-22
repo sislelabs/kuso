@@ -914,14 +914,27 @@ case "${KUSO_ACCESS_LOG:-off}" in
 esac
 if ! kubectl get svc -n traefik traefik >/dev/null 2>&1; then
   log "installing traefik${TCP_POOL_LO:+ (with public-TCP entrypoints tcp-${TCP_POOL_LO}..tcp-${TCP_POOL_HI})}"
+  # Only for the `helm upgrade` commands suggested below on a later run;
+  # this install uses the checked file.
   helm repo add traefik https://traefik.github.io/charts >/dev/null 2>&1 || true
-  helm repo update >/dev/null
   # Pinned chart: past majors changed the shape/defaults of the
   # ports.*.expose, podDisruptionBudget and allowExternalNameServices
   # values below; losing ExternalName support breaks every slept or
-  # stopped service (activator routing). Bump deliberately.
-  helm upgrade --install traefik traefik/traefik \
-    --version "${KUSO_TRAEFIK_CHART_VERSION:-42.3.1}" \
+  # stopped service (activator routing). Bump deliberately, with the
+  # sha256 from https://traefik.github.io/charts/index.yaml. A
+  # KUSO_TRAEFIK_CHART_VERSION override needs its own
+  # KUSO_TRAEFIK_CHART_SHA256.
+  TRAEFIK_CHART_VERSION="${KUSO_TRAEFIK_CHART_VERSION:-42.3.1}"
+  if [[ -z "${KUSO_TRAEFIK_CHART_VERSION:-}" ]]; then
+    TRAEFIK_CHART_SHA256="984969e5f6959bfc410e74e07d4062e76cbd7af0b5df1abae60e5e64d6218dcd"
+  else
+    TRAEFIK_CHART_SHA256="${KUSO_TRAEFIK_CHART_SHA256:-}"
+  fi
+  TRAEFIK_CHART="$(fetch_pinned \
+    "https://traefik.github.io/charts/traefik/traefik-${TRAEFIK_CHART_VERSION}.tgz" \
+    "$TRAEFIK_CHART_SHA256" "traefik chart ${TRAEFIK_CHART_VERSION}")" \
+    || die "could not fetch a verified traefik chart; fix outbound network (or pass KUSO_TRAEFIK_CHART_SHA256 with KUSO_TRAEFIK_CHART_VERSION) and re-run this installer"
+  helm upgrade --install traefik "$TRAEFIK_CHART" \
     -n traefik --create-namespace \
     --set ports.web.expose.default=true \
     --set ports.websecure.expose.default=true \

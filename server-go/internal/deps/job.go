@@ -12,8 +12,9 @@ import (
 )
 
 // RenovateImage is the pinned Renovate release (slim image: tools are
-// installed on demand). KUSO_DEPS_IMAGE overrides it.
-const RenovateImage = "ghcr.io/renovatebot/renovate:44.257.9"
+// installed on demand). KUSO_DEPS_IMAGE overrides it. hack/release.sh
+// refreshes the digest on every ship.
+const RenovateImage = "ghcr.io/renovatebot/renovate:44.257.9@sha256:d6b65ff3562dd499240b23d34ef806ec7e5fd2675e4236a027dfb36774f2aa75"
 
 // DefaultAuthor is the commit author when the App's bot identity can't be
 // looked up.
