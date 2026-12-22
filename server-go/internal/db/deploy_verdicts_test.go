@@ -83,6 +83,38 @@ func TestDeployVerdicts(t *testing.T) {
 	}
 }
 
+// Every environment's newest row, whatever sorts next to it.
+func TestLatestDeployVerdicts_EveryEnvironment(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	if none, err := d.LatestDeployVerdicts(ctx); err != nil || len(none) != 0 {
+		t.Fatalf("empty table: %v, %v", none, err)
+	}
+	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
+	want := map[string]int64{}
+	for _, key := range [][2]string{{"a", "z"}, {"b", "a"}, {"b", "a-staging"}, {"b", "b"}, {"ba", ""}} {
+		for i := range 3 {
+			at := t0.Add(time.Duration((i*2)%3) * time.Hour) // the newest is inserted second
+			v := &DeployVerdict{Namespace: key[0], EnvName: key[1], DeployedAt: at, ServingSince: at, WindowEndsAt: at, State: "good"}
+			if _, err := d.InsertDeployVerdict(ctx, v); err != nil {
+				t.Fatal(err)
+			}
+			if i == 1 {
+				want[key[0]+"/"+key[1]] = v.ID
+			}
+		}
+	}
+	got, err := d.LatestDeployVerdicts(ctx)
+	if err != nil || len(got) != len(want) {
+		t.Fatalf("got %d environments, %v; want %d", len(got), err, len(want))
+	}
+	for k, id := range want {
+		if got[k].ID != id {
+			t.Errorf("%s = row %d, want %d", k, got[k].ID, id)
+		}
+	}
+}
+
 func TestNewErrorFingerprints(t *testing.T) {
 	d := openTestDB(t)
 	ctx := context.Background()

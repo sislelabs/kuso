@@ -11,9 +11,9 @@ import (
 	"time"
 )
 
-// Indexes on LogLine are built out-of-band instead of inside Open.
+// Indexes on the log tables are built out-of-band instead of inside Open.
 //
-// LogLine is the one table that grows to tens of millions of rows. A
+// LogLine grows to tens of millions of rows. A
 // plain CREATE INDEX on it inside db.Open (baseline or a versioned
 // migration's transaction) runs before the HTTP listener is up, holds a
 // SHARE lock that stalls the running pod's log inserts, and can outlast
@@ -34,6 +34,9 @@ type deferredIndex struct {
 	migration int
 	// table is the table it is on, "" for LogLine.
 	table string
+	// replaces names an index this one makes redundant, dropped once this
+	// one is valid.
+	replaces string
 }
 
 const deferredIndexTable = "LogLine"
@@ -55,6 +58,11 @@ var deferredIndexes = []deferredIndex{
 	// (SCL-1, 3-4 s on 5M rows).
 	{name: "LogLine_project_id_idx", def: `("project", "id" DESC)`},
 	{name: "HttpRequest_project_id_idx", def: `("project", "id" DESC)`, table: "HttpRequest"},
+	// Finds a rare status without reading every stored request: the service
+	// and status are checked in the index. Most rows are 2xx and left out.
+	{name: "HttpRequest_project_id_errors_idx", def: `("project", "id" DESC, "service", "status") WHERE "status" >= 300`, table: "HttpRequest"},
+	// The newest row of an error group, read once per group listed.
+	{name: "ErrorEvent_fingerprint_ts_idx", def: `("project", "service", "fingerprint", "ts" DESC)`, table: "ErrorEvent", replaces: "ErrorEvent_fingerprint_idx"},
 	{name: logTrigramIndex, def: `USING GIN ("line" gin_trgm_ops)`},
 }
 
@@ -138,7 +146,7 @@ func (d *DB) BuildDeferredIndexes(ctx context.Context, logger *slog.Logger) erro
 	// so this branch only fires if one was dropped by hand.
 	partitionedTables := map[string]bool{}
 	var errs []error
-	for _, table := range []string{deferredIndexTable, "HttpRequest"} {
+	for _, table := range []string{deferredIndexTable, "HttpRequest", "ErrorEvent"} {
 		var relkind string
 		err := conn.QueryRowContext(ctx,
 			`SELECT relkind::text FROM pg_class WHERE oid = to_regclass($1)`, quoteIdent(table)).Scan(&relkind)
@@ -161,6 +169,12 @@ func (d *DB) BuildDeferredIndexes(ctx context.Context, logger *slog.Logger) erro
 		}
 		if err := d.buildDeferredIndex(ctx, conn, ix, partitioned, logger); err != nil {
 			errs = append(errs, fmt.Errorf("%s: %w", ix.name, err))
+			continue
+		}
+		if ix.replaces != "" {
+			if err := dropDeferredIndex(ctx, conn, ix.replaces, partitioned, logger); err != nil {
+				errs = append(errs, fmt.Errorf("%s: %w", ix.replaces, err))
+			}
 		}
 	}
 	return errors.Join(errs...)
@@ -199,7 +213,8 @@ func (d *DB) buildDeferredIndex(ctx context.Context, conn *sql.Conn, ix deferred
 	return d.recordDeferredMigration(ctx, conn, ix)
 }
 
-// dropDeferredIndex removes an index the operator opted out of. On a
+// dropDeferredIndex removes an index the operator opted out of or another
+// one replaced. On a
 // regular table CONCURRENTLY never blocks inserts; a partitioned parent
 // can't drop concurrently, so a short lock_timeout keeps the brief
 // exclusive lock from queueing log inserts behind a long reader.
@@ -211,7 +226,7 @@ func dropDeferredIndex(ctx context.Context, conn *sql.Conn, name string, partiti
 	if !exists {
 		return nil
 	}
-	logger.Info("deferred indexes: dropping opted-out index", "index", name)
+	logger.Info("deferred indexes: dropping index", "index", name)
 	stmt := `DROP INDEX CONCURRENTLY IF EXISTS ` + quoteIdent(name)
 	if partitioned {
 		if _, err := conn.ExecContext(ctx, `SET lock_timeout = '5s'`); err != nil {
