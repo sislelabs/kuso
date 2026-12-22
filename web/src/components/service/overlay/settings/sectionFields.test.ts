@@ -32,3 +32,23 @@ describe("per-section save", () => {
     expect(dirtySections(next, base)).toEqual(["networking", "build"]);
   });
 });
+
+describe("form limits", () => {
+  const base = fromSvc(undefined);
+  const patch = (edit: Partial<typeof base>) => buildServicePatch({ ...base, ...edit }, base, {});
+
+  it.each([
+    ["port 0", { port: "0" }],
+    ["port 65536", { port: "65536" }],
+    ["port 80.5", { port: "80.5" }],
+    ["fewer at most than always running", { scaleMin: "3", scaleMax: "2" }],
+    ["at most 0", { scaleMin: "0", scaleMax: "0" }],
+  ])("refuses %s", (_, edit) => {
+    expect(patch(edit)).toHaveProperty("error");
+  });
+
+  it("accepts the edges", () => {
+    expect(patch({ port: "65535" })).toMatchObject({ body: { port: 65535 } });
+    expect(patch({ scaleMin: "3", scaleMax: "3" })).toMatchObject({ body: { scale: { min: 3, max: 3 } } });
+  });
+});

@@ -37,7 +37,8 @@ import {
 } from "@/features/projects";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { envGroupLabel } from "@/lib/env-group";
-import { envSwitchHref, projectCanvasHref } from "@/components/service/workspace/hrefs";
+import { guardLeave } from "@/lib/unsaved-guard";
+import { addonPageEnv, envSwitchHref, projectCanvasHref, resourceFromPath } from "@/components/service/workspace/hrefs";
 import { pullRequestUrl } from "@/lib/pull-request-url";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
@@ -387,7 +388,8 @@ function ProjectPicker({ currentProject }: { currentProject: string }) {
                       value={name}
                       onSelect={() => {
                         setOpen(false);
-                        router.push(`/projects/${encodeURIComponent(name)}`);
+                        const href = `/projects/${encodeURIComponent(name)}`;
+                        guardLeave(href, () => router.push(href));
                       }}
                       className="px-2 py-1.5"
                     >
@@ -408,7 +410,7 @@ function ProjectPicker({ currentProject }: { currentProject: string }) {
                 value="__new__"
                 onSelect={() => {
                   setOpen(false);
-                  router.push("/projects/new");
+                  guardLeave("/projects/new", () => router.push("/projects/new"));
                 }}
                 className="px-2 py-1.5 text-[13px] text-[var(--accent)]"
               >
@@ -465,7 +467,9 @@ function EnvironmentSwitcher({ project }: { project: string }) {
     });
   }, [groups.data, pathname, search, project, projectData.data, addonData.data]);
 
-  const currentEnv = search?.get("env") ?? "production";
+  const page = resourceFromPath(pathname);
+  const currentEnv =
+    search?.get("env") ?? (page?.kind === "addon" ? addonPageEnv(project, page.name, addonData.data) : "production");
 
   // PR context for a preview env: number, branch and a GitHub link, read
   // off the env CRs the project describe already returns.
@@ -498,7 +502,7 @@ function EnvironmentSwitcher({ project }: { project: string }) {
   // the synchronous <a href> escape hatch.
   const onPick = (href: string) => {
     setOpen(false);
-    router.replace(href, { scroll: false });
+    guardLeave(href, () => router.replace(href, { scroll: false }));
   };
 
   return (
@@ -687,11 +691,12 @@ function EnvironmentSwitcher({ project }: { project: string }) {
         project={project}
         open={showNewEnv}
         onClose={() => setShowNewEnv(false)}
-        onCreated={(name) =>
+        onCreated={(name) => {
           // The new env's copies aren't listed yet; its canvas is where they
           // all show up.
-          router.push(projectCanvasHref(project, name))
-        }
+          const href = projectCanvasHref(project, name);
+          guardLeave(href, () => router.push(href));
+        }}
       />
     </>
   );

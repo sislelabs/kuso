@@ -1,5 +1,5 @@
 import { counterpartIn, placeService, shortNameFromURL } from "@/lib/env-target";
-import { isProductionResource } from "@/lib/env-group";
+import { isProductionResource, resourceGroup } from "@/lib/env-group";
 import { serviceShortName } from "@/lib/utils";
 import type { KusoEnvironmentSummary, KusoService } from "@/types/projects";
 
@@ -29,6 +29,18 @@ export function addonPageHref(project: string, addon: string, opts: { env?: stri
   if (opts.tab) q.set("tab", opts.tab);
   const qs = q.toString();
   return `/projects/${encodeURIComponent(project)}/addons/${encodeURIComponent(short)}${qs ? `?${qs}` : ""}`;
+}
+
+// addonPageEnv is the environment an addon page shows when its URL names
+// none: the addon's own label says where it belongs (db-staging is
+// staging's).
+export function addonPageEnv(
+  project: string,
+  addon: string,
+  addons: readonly { metadata: { name: string; labels?: Record<string, string> } }[] | undefined,
+): string {
+  const short = shortNameFromURL(project, addon, addons) ?? addon;
+  return resourceGroup(addons?.find((a) => a.metadata.name === `${project}-${short}`)?.metadata.labels);
 }
 
 export function projectCanvasHref(project: string, env?: string): string {

@@ -145,7 +145,11 @@ func (h *AdminHandler) CountUsers(w http.ResponseWriter, r *http.Request) {
 }
 
 // Profile returns the current user's profile, derived from the JWT
-// claims plus a DB lookup for fields not in the JWT.
+// claims plus a DB lookup for fields not in the JWT. During a database
+// outage it answers "degraded": the username from the token and the access
+// the cached tenancy gives, with the name, email and picture empty. The web
+// needs this answer to open any page. Without a cached tenancy it fails: an
+// empty role map would read as an account nobody has let in yet.
 func (h *AdminHandler) Profile(w http.ResponseWriter, r *http.Request) {
 	claims, ok := auth.ClaimsFromContext(r.Context())
 	if !ok {
@@ -154,8 +158,12 @@ func (h *AdminHandler) Profile(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := adminCtx(r)
 	defer cancel()
+	tenancy, terr := h.DB.ListUserTenancyCached(ctx, claims.UserID)
 	u, err := h.DB.FindUserByID(ctx, claims.UserID)
-	if err != nil {
+	degraded := db.IsOutage(err) && terr == nil
+	if degraded {
+		u = &db.User{ID: claims.UserID, Username: claims.Username}
+	} else if err != nil {
 		h.fail(w, "profile", err)
 		return
 	}
@@ -174,7 +182,7 @@ func (h *AdminHandler) Profile(w http.ResponseWriter, r *http.Request) {
 	// caller may do on the project as a whole.
 	projectEnvironments := map[string][]db.ProjectMembership{}
 	adminAll := auth.CallerIsInstanceAdmin(claims)
-	if tenancy, terr := h.DB.ListUserTenancyCached(ctx, claims.UserID); terr == nil {
+	if terr == nil {
 		if claims.Scope == nil {
 			instanceRole = string(tenancy.InstanceRole)
 		}
@@ -214,6 +222,9 @@ func (h *AdminHandler) Profile(w http.ResponseWriter, r *http.Request) {
 	}
 	if claims.Scope != nil {
 		resp["scope"] = claims.Scope
+	}
+	if degraded {
+		resp["degraded"] = true
 	}
 	writeJSON(w, http.StatusOK, resp)
 }

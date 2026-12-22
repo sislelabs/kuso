@@ -22,6 +22,8 @@ import { TwoFactorSection } from "@/components/settings/TwoFactorSection";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { Save, KeyRound, ImageUp } from "lucide-react";
+import { STATUS_POLL_MS } from "@/lib/polling";
+import { takeStashedDraft, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { useFieldErrors } from "@/lib/use-field-errors";
 import { FieldError } from "@/components/ui/field-error";
 
@@ -68,10 +70,12 @@ function ProfilePage() {
   // crashed because it tried to read data.user.name (which doesn't exist
   // on AuthSession) and split it. Fetching the proper UserProfile here
   // makes the form match what the PUT endpoint round-trips.
-  const profile = useQuery({ queryKey: ["users", "me"], queryFn: getMyProfile });
+  const profile = useQuery({ queryKey: ["users", "me"], queryFn: getMyProfile, refetchInterval: (q) => (q.state.data?.degraded ? STATUS_POLL_MS : false) });
+  const degraded = profile.data?.degraded ?? false;
   const [firstName, setFirstName] = useState("");
   const [lastName, setLastName] = useState("");
   const [email, setEmail] = useState("");
+  const [seeded, setSeeded] = useState(false);
   const [savingProfile, setSavingProfile] = useState(false);
 
   const [pwOld, setPwOld] = useState("");
@@ -85,11 +89,14 @@ function ProfilePage() {
   // query) must not overwrite name/email edits that aren't saved yet.
   const seededFor = useRef<string | null>(null);
   useEffect(() => {
-    if (profile.data && seededFor.current !== profile.data.id) {
+    if (profile.data && !profile.data.degraded && seededFor.current !== profile.data.id) {
       seededFor.current = profile.data.id;
-      setFirstName(profile.data.firstName ?? "");
-      setLastName(profile.data.lastName ?? "");
-      setEmail(profile.data.email ?? "");
+      setSeeded(true);
+      const stashed = takeStashedDraft<{ firstName: string; lastName: string; email: string }>("profile");
+      if (stashed) toast("Your unsaved edits are back. Save them to keep them.");
+      setFirstName(stashed?.firstName ?? profile.data.firstName ?? "");
+      setLastName(stashed?.lastName ?? profile.data.lastName ?? "");
+      setEmail(stashed?.email ?? profile.data.email ?? "");
     }
   }, [profile.data]);
 
@@ -157,6 +164,13 @@ function ProfilePage() {
     }
   };
 
+  const identityDirty =
+    !!profile.data &&
+    !degraded &&
+    seeded &&
+    (firstName !== (profile.data.firstName ?? "") || lastName !== (profile.data.lastName ?? "") || email !== (profile.data.email ?? ""));
+  useUnsavedGuard("profile", identityDirty, { label: "Profile", draft: () => ({ firstName, lastName, email }) });
+
   // Loading + error states are handled explicitly so a non-2xx from
   // /api/users/profile (expired session, server hiccup, schema drift)
   // doesn't bubble up to the Next.js runtime overlay which renders as
@@ -165,7 +179,7 @@ function ProfilePage() {
   if (profile.isPending) {
     return <SettingsPageLoading title="Profile" rows={2} />;
   }
-  if (profile.isError || !profile.data) {
+  if (!profile.data) {
     return (
       <SettingsPage title="Profile">
         <SettingsNotice
@@ -186,8 +200,6 @@ function ProfilePage() {
   }
 
   const user = profile.data;
-  const identityDirty =
-    firstName !== (user.firstName ?? "") || lastName !== (user.lastName ?? "") || email !== (user.email ?? "");
   const fullName = [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim();
   const displayName = fullName || user?.username || "Profile";
   const initial = (fullName?.[0] ?? user?.username?.[0] ?? user?.email?.[0] ?? "U").toUpperCase();
@@ -239,7 +251,7 @@ function ProfilePage() {
               type="submit"
               size="sm"
               disabled={savingProfile || !identityDirty}
-              disabledReason={!savingProfile && !identityDirty ? "No changes to save" : undefined}
+              disabledReason={savingProfile || identityDirty ? undefined : degraded ? "Your name and email can't be read right now" : "No changes to save"}
             >
               <Save className="h-3.5 w-3.5" />
               {savingProfile ? "Saving…" : "Save"}
@@ -248,14 +260,14 @@ function ProfilePage() {
         >
           <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
             <SettingsField label="First name" htmlFor="firstName">
-              <Input id="firstName" value={firstName} onChange={(e) => setFirstName(e.target.value)} />
+              <Input id="firstName" disabled={degraded} value={firstName} onChange={(e) => setFirstName(e.target.value)} />
             </SettingsField>
             <SettingsField label="Last name" htmlFor="lastName">
-              <Input id="lastName" value={lastName} onChange={(e) => setLastName(e.target.value)} />
+              <Input id="lastName" disabled={degraded} value={lastName} onChange={(e) => setLastName(e.target.value)} />
             </SettingsField>
           </div>
           <SettingsField label="Email" htmlFor="email" hint="Used for notifications and invitations.">
-            <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+            <Input id="email" disabled={degraded} type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
           </SettingsField>
         </SettingsSection>
       </form>

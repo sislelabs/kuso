@@ -140,6 +140,7 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
   const p95Shape = seriesShape(p95, trafficGapMs, domain);
   const hasTraffic = reqStats.max !== null && reqStats.max > 0;
   const trafficState = traffic.data?.traffic;
+  const unmeasured = trafficState === "unscraped" || trafficState === "unavailable" ? trafficState : undefined;
 
   const limits = svc.data?.spec.resources;
   const memLimit = parseMemoryQuantity(limits?.limits?.memory ?? memoryLimit);
@@ -228,16 +229,6 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
         />
         {traffic.isError ? (
           <QueryErrorState what="traffic metrics" error={traffic.error} onRetry={() => void traffic.refetch()} />
-        ) : trafficState === "unscraped" || trafficState === "unavailable" ? (
-          <p role="status" className="rounded-md border border-[var(--warning)]/40 bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--text-secondary)]">
-            <span className="font-medium text-[var(--text-primary)]">
-              {trafficState === "unavailable" ? "Traffic metrics unavailable" : "Ingress isn't measured"}
-            </span>{" "}
-            ·{" "}
-            {trafficState === "unavailable"
-              ? "kuso couldn't reach its Prometheus, so requests, 5xx responses and response times can't be shown. CPU and memory below come from the cluster and still work."
-              : "Prometheus is running but holds no request metrics from the router in front of your services, so there's nothing to chart. This is a monitoring gap, not a sign the service gets no traffic."}
-          </p>
         ) : (
           <div className="grid gap-3 @2xl:grid-cols-3">
             <ChartCard
@@ -253,7 +244,7 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
                     : `peak ${fmtRate(reqStats.max)}/s · ≈${plural(Math.round(reqTotal), "request")}`
               }
               loading={traffic.isPending}
-              empty={!traffic.isPending && req.length === 0 ? <NoTraffic state={trafficState} /> : undefined}
+              empty={!traffic.isPending && (req.length === 0 || unmeasured) ? <NoTraffic state={trafficState} /> : undefined}
             >
               <TimeSeriesChart
                 points={req}
@@ -290,7 +281,7 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
                 ) : undefined
               }
               loading={traffic.isPending}
-              empty={!traffic.isPending && !hasTraffic ? <NoTraffic state={trafficState} /> : undefined}
+              empty={!traffic.isPending && (!hasTraffic || unmeasured) ? <NoTraffic state={trafficState} /> : undefined}
             >
               <TimeSeriesChart
                 points={err}
@@ -322,7 +313,7 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
                   : undefined
               }
               loading={traffic.isPending}
-              empty={!traffic.isPending && p95.length === 0 ? <NoTraffic state={trafficState} /> : undefined}
+              empty={!traffic.isPending && (p95.length === 0 || unmeasured) ? <NoTraffic state={trafficState} /> : undefined}
             >
               <TimeSeriesChart
                 points={p95}
@@ -342,6 +333,17 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
               />
             </ChartCard>
           </div>
+        )}
+        {unmeasured && !traffic.isError && (
+          <p role="status" className="rounded-md border border-[var(--warning)]/40 bg-[var(--bg-secondary)] px-3 py-2 text-xs text-[var(--text-secondary)]">
+            <span className="font-medium text-[var(--text-primary)]">
+              {unmeasured === "unavailable" ? "Traffic metrics unavailable" : "Ingress isn't measured"}
+            </span>{" "}
+            ·{" "}
+            {unmeasured === "unavailable"
+              ? "kuso couldn't reach its Prometheus, so requests, 5xx responses and response times can't be shown. CPU and memory below come from the cluster and still work."
+              : "Prometheus is running but holds no request metrics from the router in front of your services, so there's nothing to chart. This is a monitoring gap, not a sign the service gets no traffic."}
+          </p>
         )}
       </section>
       )}
@@ -609,15 +611,18 @@ function ChartCard({
         </div>
       </figcaption>
       {loading ? (
-        <div className="h-[128px] animate-pulse rounded bg-[var(--bg-tertiary)]/50 motion-reduce:animate-none" />
+        <div key="loading" className="h-[128px] animate-pulse rounded bg-[var(--bg-tertiary)]/50 motion-reduce:animate-none" />
       ) : empty ? (
-        <div className="flex h-[128px] items-center justify-center rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-4 text-center">
+        // Its own key: Chrome counts the pulsing box turning into this one as
+        // a layout shift.
+        <div key="empty" className="flex h-[128px] items-center justify-center rounded-xl border border-dashed border-[var(--border-default)] bg-[var(--bg-secondary)]/60 px-4 text-center">
           {empty}
         </div>
       ) : (
         children
       )}
-      {foot && !loading && !empty && <p className="mt-1.5 text-xs text-[var(--text-tertiary)]">{foot}</p>}
+      {/* Always there, so the cards don't grow when a note arrives. */}
+      <p className="mt-1.5 min-h-4 text-xs text-[var(--text-tertiary)]">{!loading && !empty && foot}</p>
       {pods && (
         <ul className="mt-2 space-y-0.5 border-t border-[var(--border-subtle)] pt-2">
           {pods.map((p) => (
@@ -644,6 +649,9 @@ const NO_TRAFFIC_HINT = {
 } as const;
 
 function NoTraffic({ state }: { state: TimeseriesResponse["traffic"] }) {
+  if (state === "unscraped" || state === "unavailable") {
+    return <p className="text-xs text-[var(--text-secondary)]">{state === "unavailable" ? "Unavailable" : "Not measured"}</p>;
+  }
   const kind = state === "idle" || state === "never" ? state : "unknown";
   const hint = NO_TRAFFIC_HINT[kind];
   return (

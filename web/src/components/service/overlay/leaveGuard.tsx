@@ -114,7 +114,7 @@ export function useLeaveGuard(
   return { guard, dialog, discardAll };
 }
 
-function UnsavedChangesDialog({
+export function UnsavedChangesDialog({
   open,
   verb,
   sections,

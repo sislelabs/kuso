@@ -37,8 +37,8 @@ function resolve(from: string, spec: string): string | null {
   return null;
 }
 
-// Returns the import chain from entry to a heavy package, or null.
-function reachesHeavy(entry: string): string[] | null {
+// Returns the import chain from entry to a module in `targets`, or null.
+function reaches(entry: string, targets: readonly string[] = HEAVY): string[] | null {
   const seen = new Set<string>();
   const stack: { file: string; chain: string[] }[] = [{ file: entry, chain: [entry] }];
   while (stack.length > 0) {
@@ -46,7 +46,7 @@ function reachesHeavy(entry: string): string[] | null {
     if (seen.has(file)) continue;
     seen.add(file);
     for (const spec of staticImports(file)) {
-      if (HEAVY.some((h) => spec === h || spec.startsWith(`${h}/`))) return [...chain, spec];
+      if (targets.some((h) => spec === h || spec.startsWith(`${h}/`))) return [...chain, spec];
       const next = resolve(file, spec);
       if (next) stack.push({ file: next, chain: [...chain, next] });
     }
@@ -61,9 +61,16 @@ describe("first-load bundle", () => {
       .map((p) => path.join(src, "app", p));
     expect(entries.length).toBeGreaterThan(10);
     const leaks = entries
-      .map((e) => reachesHeavy(e))
+      .map((e) => reaches(e))
       .filter((c): c is string[] => c !== null)
       .map((c) => c.map((f) => (path.isAbsolute(f) ? path.relative(src, f) : f)).join(" -> "));
     expect(leaks).toEqual([]);
+  });
+
+  it("loads a service tab and the staged review only when they are opened", () => {
+    const page = path.join(src, "app/(app)/projects/[project]/services/[service]/view.tsx");
+    const panels = readdirSync(path.join(src, "components/service/overlay")).filter((f) => /^Service\w+Panel\.tsx$/.test(f));
+    expect(panels.length).toBeGreaterThan(8);
+    expect(reaches(page, ["./StagedReviewDialog", ...panels.map((p) => `../overlay/${p.replace(".tsx", "")}`)])).toBeNull();
   });
 });

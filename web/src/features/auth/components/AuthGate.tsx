@@ -12,14 +12,17 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   const router = useRouter();
   const { data, isPending, isError, error, isFetching, refetch } = useSession();
   const pending = usePending();
+  // A failed re-check of a session already loaded changes nothing on
+  // screen: unmounting the page would drop whatever is typed in it.
+  const unverified = isError && data === undefined;
 
   useEffect(() => {
     if (isPending) return;
-    // isError here means a NETWORK or SERVER failure — useSession maps
+    // unverified here means a NETWORK or SERVER failure — useSession maps
     // 401/403 to `data === null` and only throws for everything else.
     // Bouncing to /login on a transient outage would strand a valid
     // session, so errors get a retry screen below instead of a redirect.
-    if (isError) return;
+    if (unverified) return;
     if (data === null) {
       // Keep the query string: ?service=web&tab=variables is where the
       // user actually was.
@@ -37,7 +40,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
       // Access was granted while they waited.
       router.replace("/projects");
     }
-  }, [data, isPending, isError, pathname, router, pending]);
+  }, [data, isPending, unverified, pathname, router, pending]);
 
   // Loading — session not yet resolved.
   if (isPending) return <AuthSkeleton />;
@@ -45,7 +48,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   // Network/server failure — the session may still be perfectly valid,
   // we just couldn't verify it. Offer a retry instead of dumping the
   // user on /login (which would read as "you were logged out").
-  if (isError) return <AuthError error={error} retrying={isFetching} onRetry={() => void refetch()} />;
+  if (unverified) return <AuthError error={error} retrying={isFetching} onRetry={() => void refetch()} />;
 
   // Unauthenticated → effect above redirects to /login. Render
   // nothing in the meantime so we don't flash the app shell.

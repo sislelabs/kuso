@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
+import { useIsFetching } from "@tanstack/react-query";
 import Link from "next/link";
 import { AlertTriangle, CheckCircle2, CircleAlert } from "lucide-react";
 import { relativeTime } from "@/lib/format";
@@ -152,6 +153,11 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
   const changes = useMemo(() => recentChanges(data), [data]);
   const failedBumps = data.failedBumps ?? [];
   const loadingAttention = summary.isPending || projects.isPending;
+  // The list above pushes everything below it down as each read lands, so
+  // the rest waits for all of them.
+  const loadingBackups = useIsFetching({ queryKey: ["admin", "backup-health"], predicate: (q) => q.state.data === undefined }) > 0;
+  const attentionSettled =
+    !loadingAttention && !loadingBackups && !nodes.isPending && (!!vulns || vulnsRead.failed) && (!!uptime || uptimeRead.failed);
 
   return (
     <div className={cn("space-y-6 transition-opacity", dim && "opacity-60")}>
@@ -174,117 +180,121 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
         )}
       </Section>
 
-      <div className="grid gap-6 lg:grid-cols-2">
-        <Section title="Outliers" count={outliers.length}>
-          {outliers.length === 0 ? (
-            <Empty>No service is behaving unlike its last {data.range}.</Empty>
-          ) : (
-            <ul>
-              {outliers.map((o, i) => (
-                <li key={i} className="border-b border-[var(--border-subtle)] last:border-0">
-                  <Link href={compareHref(o.id, o.metric)} className={cn(rowLink, "grid-cols-[1rem_minmax(0,1fr)]")}>
-                    <ToneIcon tone={o.tone} />
-                    <span className="min-w-0">
-                      <span className="block text-[var(--text-primary)] [overflow-wrap:anywhere]">
-                        {o.label} <span className="text-[var(--text-tertiary)]">· {o.kind}</span>
-                      </span>
-                      <span className="block text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">{o.detail}</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
-
-        <Section title="Waste" count={waste.length}>
-          {waste.length === 0 ? (
-            <Empty>Nothing idle or reserving far more than it uses.</Empty>
-          ) : (
-            <ul>
-              {waste.map((w, i) => (
-                <li key={i} className="border-b border-[var(--border-subtle)] last:border-0">
-                  <Link href={compareHref(w.id, w.kind === "CPU reserved" ? "cpu" : w.kind === "Idle" ? "requests" : "memory")} className={cn(rowLink, "grid-cols-[minmax(0,1fr)]")}>
-                    <span className="min-w-0">
-                      <span className="block text-[var(--text-primary)] [overflow-wrap:anywhere]">
-                        {w.label} <span className="text-[var(--text-tertiary)]">· {w.kind}</span>
-                      </span>
-                      <span className="block text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">{w.detail}</span>
-                    </span>
-                  </Link>
-                </li>
-              ))}
-            </ul>
-          )}
-        </Section>
-      </div>
-
-      {failedBumps.length > 0 && (
-        <Section title="Dependency bumps failing" count={failedBumps.length}>
-          <ul>
-            {failedBumps.map((b) => (
-              <li key={b.build ?? `${b.project}/${b.service}/${b.branch}`} className="border-b border-[var(--border-subtle)] last:border-0">
-                <Link href={buildHref(b)} className={cn(rowLink, "grid-cols-[minmax(0,1fr)]")}>
-                  <span className="min-w-0">
-                    <span className="block text-[var(--text-primary)] [overflow-wrap:anywhere]">
-                      {serviceLabel(b)} <span className="text-[var(--text-tertiary)]">· {b.branch}</span>
-                    </span>
-                    <span className="block text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">
-                      {[b.error || b.commitMessage, relativeTime(b.at)].filter(Boolean).join(" · ")}
-                    </span>
-                  </span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </Section>
-      )}
-
-      <SecurityTable vulns={vulns} failed={vulnsRead.failed} lastDeploy={lastDeployByProject(summary.data ?? [], projects.data ?? [])} />
-
-      <Section title="Recent changes" count={changes.length}>
-        {changes.length === 0 ? (
-          <p className="px-4 py-4 text-[13px] text-[var(--text-tertiary)]">No deploys in the last {data.range}.</p>
-        ) : (
-          <ScrollX label="Recent changes">
-            <table className="w-full min-w-[40rem] text-[13px]">
-              <thead>
-                <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--text-tertiary)]">
-                  <th className="px-4 py-2.5 text-left font-medium">When</th>
-                  <th className="px-4 py-2.5 text-left font-medium">Deploy</th>
-                  {(["memory", "p95", "errorRate"] as MetricKey[]).map((m) => (
-                    <th key={m} className="px-4 py-2.5 text-right font-medium">
-                      {metricDef(m).label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {changes.map((c) => (
-                  <tr key={`${c.project}-${c.commitSha}-${c.at}`} className="border-b border-[var(--border-subtle)] last:border-0">
-                    <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-[var(--text-tertiary)]">{relativeTime(new Date(c.at * 1000).toISOString())}</td>
-                    <td className="w-1/2 min-w-52 px-4 py-2.5">
-                      <Link
-                        href={c.ids.length ? `/insights?v=compare&m=memory&s=${encodeURIComponent(c.ids.slice(0, 5).join(","))}` : `/projects/${encodeURIComponent(c.project)}`}
-                        className="block text-[var(--text-primary)] [overflow-wrap:anywhere] hover:underline"
-                      >
-                        {c.project}
-                        <span className="text-[var(--text-tertiary)]"> / {c.services.join(", ")}</span>
+      {attentionSettled && (
+        <>
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Section title="Outliers" count={outliers.length}>
+              {outliers.length === 0 ? (
+                <Empty>No service is behaving unlike its last {data.range}.</Empty>
+              ) : (
+                <ul>
+                  {outliers.map((o, i) => (
+                    <li key={i} className="border-b border-[var(--border-subtle)] last:border-0">
+                      <Link href={compareHref(o.id, o.metric)} className={cn(rowLink, "grid-cols-[1rem_minmax(0,1fr)]")}>
+                        <ToneIcon tone={o.tone} />
+                        <span className="min-w-0">
+                          <span className="block text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                            {o.label} <span className="text-[var(--text-tertiary)]">· {o.kind}</span>
+                          </span>
+                          <span className="block text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">{o.detail}</span>
+                        </span>
                       </Link>
-                      {c.commitMessage && <span className="line-clamp-2 text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]" title={c.commitMessage}>{c.commitMessage}</span>}
-                    </td>
-                    {(["memory", "p95", "errorRate"] as MetricKey[]).map((m) => (
-                      <td key={m} className="whitespace-nowrap px-4 py-2.5 text-right">
-                        <EffectBadge pct={c.effects[m]} />
-                      </td>
-                    ))}
-                  </tr>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+
+            <Section title="Waste" count={waste.length}>
+              {waste.length === 0 ? (
+                <Empty>Nothing idle or reserving far more than it uses.</Empty>
+              ) : (
+                <ul>
+                  {waste.map((w, i) => (
+                    <li key={i} className="border-b border-[var(--border-subtle)] last:border-0">
+                      <Link href={compareHref(w.id, w.kind === "CPU reserved" ? "cpu" : w.kind === "Idle" ? "requests" : "memory")} className={cn(rowLink, "grid-cols-[minmax(0,1fr)]")}>
+                        <span className="min-w-0">
+                          <span className="block text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                            {w.label} <span className="text-[var(--text-tertiary)]">· {w.kind}</span>
+                          </span>
+                          <span className="block text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">{w.detail}</span>
+                        </span>
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+          </div>
+
+          {failedBumps.length > 0 && (
+            <Section title="Dependency bumps failing" count={failedBumps.length}>
+              <ul>
+                {failedBumps.map((b) => (
+                  <li key={b.build ?? `${b.project}/${b.service}/${b.branch}`} className="border-b border-[var(--border-subtle)] last:border-0">
+                    <Link href={buildHref(b)} className={cn(rowLink, "grid-cols-[minmax(0,1fr)]")}>
+                      <span className="min-w-0">
+                        <span className="block text-[var(--text-primary)] [overflow-wrap:anywhere]">
+                          {serviceLabel(b)} <span className="text-[var(--text-tertiary)]">· {b.branch}</span>
+                        </span>
+                        <span className="block text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]">
+                          {[b.error || b.commitMessage, relativeTime(b.at)].filter(Boolean).join(" · ")}
+                        </span>
+                      </span>
+                    </Link>
+                  </li>
                 ))}
-              </tbody>
-            </table>
-          </ScrollX>
-        )}
-      </Section>
+              </ul>
+            </Section>
+          )}
+
+          <SecurityTable vulns={vulns} failed={vulnsRead.failed} lastDeploy={lastDeployByProject(summary.data ?? [], projects.data ?? [])} />
+
+          <Section title="Recent changes" count={changes.length}>
+            {changes.length === 0 ? (
+              <p className="px-4 py-4 text-[13px] text-[var(--text-tertiary)]">No deploys in the last {data.range}.</p>
+            ) : (
+              <ScrollX label="Recent changes">
+                <table className="w-full min-w-[40rem] text-[13px]">
+                  <thead>
+                    <tr className="border-b border-[var(--border-subtle)] text-xs text-[var(--text-tertiary)]">
+                      <th className="px-4 py-2.5 text-left font-medium">When</th>
+                      <th className="px-4 py-2.5 text-left font-medium">Deploy</th>
+                      {(["memory", "p95", "errorRate"] as MetricKey[]).map((m) => (
+                        <th key={m} className="px-4 py-2.5 text-right font-medium">
+                          {metricDef(m).label}
+                        </th>
+                      ))}
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {changes.map((c) => (
+                      <tr key={`${c.project}-${c.commitSha}-${c.at}`} className="border-b border-[var(--border-subtle)] last:border-0">
+                        <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs text-[var(--text-tertiary)]">{relativeTime(new Date(c.at * 1000).toISOString())}</td>
+                        <td className="w-1/2 min-w-52 px-4 py-2.5">
+                          <Link
+                            href={c.ids.length ? `/insights?v=compare&m=memory&s=${encodeURIComponent(c.ids.slice(0, 5).join(","))}` : `/projects/${encodeURIComponent(c.project)}`}
+                            className="block text-[var(--text-primary)] [overflow-wrap:anywhere] hover:underline"
+                          >
+                            {c.project}
+                            <span className="text-[var(--text-tertiary)]"> / {c.services.join(", ")}</span>
+                          </Link>
+                          {c.commitMessage && <span className="line-clamp-2 text-xs text-[var(--text-tertiary)] [overflow-wrap:anywhere]" title={c.commitMessage}>{c.commitMessage}</span>}
+                        </td>
+                        {(["memory", "p95", "errorRate"] as MetricKey[]).map((m) => (
+                          <td key={m} className="whitespace-nowrap px-4 py-2.5 text-right">
+                            <EffectBadge pct={c.effects[m]} />
+                          </td>
+                        ))}
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </ScrollX>
+            )}
+          </Section>
+        </>
+      )}
     </div>
   );
 }

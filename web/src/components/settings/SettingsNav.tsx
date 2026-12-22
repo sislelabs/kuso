@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
+import { guardLeave } from "@/lib/unsaved-guard";
 import { useEffect, useMemo, useState } from "react";
 import { ChevronDown, ChevronRight, ChevronsUpDown, Lock, Search, X } from "lucide-react";
 import { useSession } from "@/features/auth";
@@ -127,7 +128,8 @@ function SettingsNavList({
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && flat[0]) {
-              router.push(flat[0].href);
+              const { href } = flat[0];
+              guardLeave(href, () => router.push(href));
               setQuery("");
               onNavigate?.();
             } else if (e.key === "Escape" && query) {

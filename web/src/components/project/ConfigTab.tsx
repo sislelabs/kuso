@@ -8,7 +8,7 @@ import { Play, Rocket, RotateCcw } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useCanOnProject, Perms, useProductionGate } from "@/features/auth";
 import { Button } from "@/components/ui/button";
-import { useUnsavedEdits } from "@/lib/unsaved-edits";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import {
   applyConfig,
   getProjectSpec,
@@ -108,6 +108,7 @@ export function ConfigTab({ project }: { project: string }) {
       } else {
         toast.success("Config applied");
         // Re-sync the buffer with the new live state.
+        setLive(text);
         void load();
       }
     } catch (e) {
@@ -120,7 +121,7 @@ export function ConfigTab({ project }: { project: string }) {
   };
 
   const dirty = text !== live;
-  useUnsavedEdits("project-config", dirty);
+  useUnsavedGuard("project-config", dirty, { label: "Config as code", onDiscard: () => setText(live) });
 
   return (
     <div className="space-y-4">
