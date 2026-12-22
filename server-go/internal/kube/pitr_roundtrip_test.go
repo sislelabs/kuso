@@ -774,7 +774,9 @@ func TestPITR_Gaps_Docker(t *testing.T) {
 		if i < len(segs) {
 			victim = segs[i]
 		}
-		return victim != ""
+		// Until the mark covers it, the archiver may still hold its own copy
+		// and just upload it again.
+		return victim != "" && jsonField(l.obj(g3+"/watermark.json"), "wal") >= victim
 	})
 	l.mc("mc rm -q s3/backups/" + pitrPrefix + "/" + g3 + "/wal/" + victim + " >/dev/null")
 	l.must("kill", "-s", "KILL", fmt.Sprintf("%s-wal%d", l.id, l.n))
