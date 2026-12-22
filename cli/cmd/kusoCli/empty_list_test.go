@@ -2,6 +2,7 @@ package kusoCli
 
 import (
 	"bytes"
+	"encoding/json"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -42,6 +43,53 @@ func TestEmptyListDuringDBOutageHasNoHint(t *testing.T) {
 	api = &kusoApi.KusoClient{}
 	if out := captureStdout(t, func() { printBuildTable(nil) }); !strings.Contains(out, "no builds yet") {
 		t.Fatalf("healthy empty list lost its hint: %q", out)
+	}
+}
+
+// A script iterates over what a list prints, so an empty one is [] (or {}
+// where it is keyed by service), never null or a sentence.
+func TestEmptyListsAreJSON(t *testing.T) {
+	for _, c := range []struct {
+		args       []string
+		body, want string
+	}{
+		{[]string{"domains", "list", "p", "web"}, `{"spec":{}}`, "[]"},
+		{[]string{"domains", "list", "p", "web", "--env", "staging"}, `{"spec":{"host":"h"}}`, "[]"},
+		{[]string{"instance-config", "runpack", "list"}, `null`, "[]"},
+		{[]string{"env", "list", "p"}, `[]`, "{}"},
+	} {
+		scriptedServer(t, []scriptedResp{{200, c.body}})
+		var err error
+		out := captureStdout(t, func() { _, err = runRoot(t, append(c.args, "-o", "json")...) })
+		if err != nil || strings.TrimSpace(out) != c.want {
+			t.Errorf("%v printed %q (err %v), want %s", c.args, out, err, c.want)
+		}
+	}
+}
+
+func TestTrashPurgeJSON(t *testing.T) {
+	scriptedServer(t, []scriptedResp{{200, `{}`}})
+	var err error
+	out := captureStdout(t, func() { _, err = runRoot(t, "trash", "purge", "p", "service/web", "--yes", "-o", "json") })
+	var got commandResult
+	if jerr := json.Unmarshal([]byte(out), &got); err != nil || jerr != nil || !got.OK {
+		t.Errorf("trash purge -o json printed %q (err %v)", out, err)
+	}
+}
+
+// The JSON error of a deprecated spelling follows on stderr.
+func TestDeprecatedEnvironmentNoteStaysOutOfJSON(t *testing.T) {
+	for _, args := range [][]string{{"env-group", "list", "p"}, {"project", "env", "delete", "p", "x", "--yes"}} {
+		for _, format := range []string{"json", "table"} {
+			scriptedServer(t, []scriptedResp{{404, `{"error":"not found"}`}})
+			_, stderr, _ := grabOutput(func() error {
+				_, err := runRoot(t, append(append([]string{}, args...), "-o", format)...)
+				return err
+			})
+			if noted := strings.Contains(stderr, "note: "); noted != (format == "table") {
+				t.Errorf("%v -o %s wrote %q to stderr", args, format, stderr)
+			}
+		}
 	}
 }
 

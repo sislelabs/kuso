@@ -31,7 +31,7 @@ func envListProject(cmd *cobra.Command, project string, one func(*cobra.Command,
 	if err != nil {
 		return err
 	}
-	if len(services) == 0 {
+	if len(services) == 0 && outputFormat != "json" {
 		fmt.Printf("project %s has no services\n", project)
 		return nil
 	}
