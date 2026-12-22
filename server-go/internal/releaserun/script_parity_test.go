@@ -40,13 +40,16 @@ func TestWaitForAddonsScript_ChartMatchesGo(t *testing.T) {
 	}
 }
 
-// The chart inits must run the same image as the release Job's init.
+// The chart inits must run the same image as the release Job's init. Only
+// kusocron carries the digest: in kusoenvironment a refreshed digest would
+// restart every app, and kusorun's Job template can't change once it exists.
 func TestWaitForAddonsImage_ChartsMatchGo(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "image: " + WaitForAddonsInitContainer(nil, nil).Image
+	pinned := "image: " + WaitForAddonsInitContainer(nil, nil).Image
+	tag, _, _ := strings.Cut(pinned, "@")
 	files := map[string]string{
 		"kusoenvironment": "deployment.yaml",
 		"kusorun":         "job.yaml",
@@ -56,6 +59,10 @@ func TestWaitForAddonsImage_ChartsMatchGo(t *testing.T) {
 		raw, err := os.ReadFile(filepath.Join(root, "operator", "helm-charts", chart, "templates", file))
 		if err != nil {
 			t.Fatalf("read %s/%s: %v", chart, file, err)
+		}
+		want := tag + "\n"
+		if chart == "kusocron" {
+			want = pinned + "\n"
 		}
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("%s/%s: wait-for-addons init should use %q (the release Job's image)", chart, file, want)
