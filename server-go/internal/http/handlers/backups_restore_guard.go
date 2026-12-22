@@ -85,8 +85,8 @@ func (h *BackupsHandler) startPreRestoreSnapshot(ctx context.Context, ns string,
 	if err != nil {
 		return nil, time.Time{}, "", fmt.Errorf("get backup cronjob: %w", err)
 	}
-	// Second-granularity backup stamps: the snapshot's TS is taken inside
-	// its pod, strictly after this.
+	// The backup script reads its stamp off the Job name's suffix below, so
+	// the snapshot's dumps carry exactly this second.
 	since := time.Now().UTC().Truncate(time.Second)
 	job := manualJobFromCronJob(cj, since)
 	keepFailedPods(job)
