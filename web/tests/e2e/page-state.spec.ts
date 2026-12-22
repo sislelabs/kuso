@@ -114,6 +114,7 @@ test.describe("unsaved settings", () => {
     ["/settings/profile", "First name"],
     ["/settings/usage", "Per vCPU a month"],
     ["/settings/backups", "Bucket"],
+    ["/settings/incident-agent", "Agent image"],
     ["/projects/shop/addons/db?tab=settings", "Storage"],
   ]) {
     test(`${path} asks only once edited`, async ({ page }) => {
@@ -145,6 +146,68 @@ test.describe("unsaved settings", () => {
     await page.waitForURL("**/projects/shop/addons/cache");
     await page.waitForTimeout(500);
     await expect(dialog(page)).toHaveCount(0);
+  });
+
+  test("switching resource below desktop width asks", async ({ page }) => {
+    await page.setViewportSize({ width: 800, height: 900 });
+    await mockApi(page);
+    await page.goto("/projects/shop/addons/db?tab=settings");
+    await page.getByLabel("Storage").first().fill("70Gi");
+    const to = async (name: string) => {
+      await page.getByRole("button", { name: /Switch resource/ }).click();
+      await page.getByRole("option", { name }).click();
+    };
+    await to("cache");
+    await dialog(page).getByRole("button", { name: "Keep editing" }).click();
+    await expect(page.getByLabel("Storage").first()).toHaveValue("70Gi");
+    await to("cache");
+    await dialog(page).getByRole("button", { name: "Discard" }).click();
+    await page.waitForURL("**/projects/shop/addons/cache");
+  });
+
+  test("a .env line that can't be staged asks before leaving the service", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/projects/shop/services/api?tab=variables");
+    await page.getByRole("radio", { name: "Raw .env" }).click();
+    await page.getByRole("textbox", { name: "Variables as .env" }).pressSequentially("not a variable\n");
+    await page.locator('header a[href="/projects"]').first().click();
+    await dialog(page).getByRole("button", { name: "Discard" }).click();
+    await page.waitForURL("**/projects");
+  });
+
+  test("a notification channel asks before leaving, closing and switching, and survives a refetch", async ({ page }) => {
+    await mockApi(page);
+    let enabled = true;
+    const channel = (i: number) => ({ id: `n${i}`, name: `chan-${i}`, type: "discord", enabled: i ? true : enabled, pipelines: [], events: [], config: { url: "https://example.com/hook" } });
+    await page.route("**/api/notifications", (route) => route.fulfill({ json: [channel(0), channel(1)] }));
+    await page.route("**/api/notifications/n0", (route) => {
+      enabled = false;
+      return route.fulfill({ json: {} });
+    });
+    await page.goto("/settings/notifications");
+    const main = page.getByRole("main");
+    const name = main.getByPlaceholder("e.g. team-discord");
+    await main.getByRole("button", { name: "Edit" }).first().click();
+    await main.getByRole("button", { name: "Close" }).click();
+    await expect(dialog(page)).toHaveCount(0);
+    await main.getByRole("button", { name: "Edit" }).first().click();
+    await name.fill("typed");
+    await main.getByRole("switch", { name: "Disable chan-0" }).click();
+    await expect(main.getByRole("switch", { name: "Enable chan-0" })).toBeVisible();
+    await expect(name).toHaveValue("typed");
+    for (const leave of [
+      main.getByRole("button", { name: "Close" }),
+      main.getByRole("button", { name: "Edit" }),
+      main.getByRole("button", { name: "New channel" }),
+      page.locator('header a[href="/projects"]').first(),
+    ]) {
+      await leave.click();
+      await dialog(page).getByRole("button", { name: "Keep editing" }).click();
+      await expect(name).toHaveValue("typed");
+    }
+    await main.getByRole("button", { name: "Edit" }).click();
+    await dialog(page).getByRole("button", { name: "Discard" }).click();
+    await expect(name).toHaveValue("chan-1");
   });
 
   test("come back after signing in again", async ({ page }) => {
