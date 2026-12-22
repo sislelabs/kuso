@@ -229,6 +229,41 @@ func cwdOrEmpty() string {
 	return d
 }
 
+// ErrNotKuso marks an answer that didn't come from kuso's API, so a write it
+// answers was not made.
+var ErrNotKuso = errors.New("not an answer from kuso's API")
+
+// checkRedirect follows redirects of a read, and of a write only when the
+// method and body go along to the same host. Go turns a redirected POST or
+// DELETE into a GET, whose 200 would read as success.
+func checkRedirect(req *http.Request, via []*http.Request) error {
+	if len(via) >= 10 {
+		return errors.New("stopped after 10 redirects")
+	}
+	first := via[0]
+	if first.Method == http.MethodGet || first.Method == http.MethodHead {
+		return nil
+	}
+	if req.Method == first.Method && strings.EqualFold(req.URL.Hostname(), first.URL.Hostname()) {
+		return nil
+	}
+	return fmt.Errorf("%w: nothing was changed, because %s redirects to %s and a %s can't follow that; if that is the instance's address, log in with it: kuso login --api %s",
+		ErrNotKuso, first.URL.Scheme+"://"+first.URL.Host, req.URL.Scheme+"://"+req.URL.Host, first.Method, req.URL.Scheme+"://"+req.URL.Host)
+}
+
+// checkAnswer refuses a web page that came back as a success: a login wall
+// or a proxy in front of kuso. An addon's web UI is the one real page.
+func checkAnswer(r *resty.Response) error {
+	if r.StatusCode() >= 300 || !strings.HasPrefix(r.Header().Get("Content-Type"), "text/html") {
+		return nil
+	}
+	u := r.Request.RawRequest.URL
+	if strings.Contains(u.Path, "/webui") {
+		return nil
+	}
+	return fmt.Errorf("%w: %s answered with a web page (a login page or proxy in front of it, or the wrong address)", ErrNotKuso, u.Host)
+}
+
 // newResty builds a resty client for the configured instance; timeout 0
 // means no overall request timeout.
 func (k *KusoClient) newResty(timeout time.Duration) *resty.Client {
@@ -255,7 +290,11 @@ func (k *KusoClient) newResty(timeout time.Duration) *resty.Client {
 		}
 		return nil
 	})
+	rc.SetRedirectPolicy(resty.RedirectPolicyFunc(checkRedirect))
 	rc.OnAfterResponse(func(_ *resty.Client, r *resty.Response) error {
+		if err := checkAnswer(r); err != nil {
+			return err
+		}
 		if v := r.Header().Get("X-Kuso-Server-Version"); v != "" {
 			k.ServerVersion = v
 		}
@@ -336,7 +375,16 @@ func (k *KusoClient) Download(path string) (*resty.Response, error) {
 		SetHeader("Host", k.client.host).
 		SetHeader("Accept", "application/json").
 		SetHeader("User-Agent", k.client.ua)
-	return req.Get(path)
+	resp, err := req.Get(path)
+	if err != nil {
+		return resp, err
+	}
+	// resty skips the response checks for a body it leaves unread.
+	if err := checkAnswer(resp); err != nil {
+		_ = resp.RawBody().Close()
+		return nil, err
+	}
+	return resp, nil
 }
 
 // RawGet hits an arbitrary path under the configured base URL. Used
