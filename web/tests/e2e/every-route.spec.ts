@@ -79,6 +79,44 @@ for (const [width, height] of [
   });
 }
 
+test.describe("on a phone, when the slow reads land last", () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  const shiftOf = async (page: Page, route: string) => {
+    await page.goto(route);
+    await settled(page);
+    const got = await page.evaluate(() => ({ shift: window.__shift, moved: window.__shifted }));
+    expect(got.shift, got.moved.join("\n")).toBeLessThan(CLS_BUDGET);
+  };
+
+  for (const traffic of ["idle", "unavailable"]) {
+    test(`metrics keep their place when traffic is ${traffic}`, async ({ page }) => {
+      await recordShifts(page);
+      await mockApi(page);
+      await page.route("**/timeseries*", async (route) => {
+        await new Promise((r) => setTimeout(r, 1200));
+        return route.fulfill({ json: { env: "x", range: "1h", step: "60s", series: { requests: [], errors: [], p95ms: [] }, traffic } });
+      });
+      await shiftOf(page, "/projects/shop/services/api?tab=metrics");
+    });
+  }
+
+  test("insights keep their place while the attention list fills", async ({ page }) => {
+    await recordShifts(page);
+    await mockApi(page);
+    await page.route(/\/api\/projects\/summary/, async (route) => {
+      await new Promise((r) => setTimeout(r, 4000));
+      return route.fallback();
+    });
+    const certProblems = Array.from({ length: 8 }, (_, i) => ({ project: "shop", host: `www${i}.shop.example.com`, problem: "DNS points elsewhere" }));
+    await page.route(/\/api\/insights(\?|$)/, (route) =>
+      route.fulfill({ json: { range: "24h", stepSeconds: 1800, since: "", until: "", requestsAvailable: true, usageAvailable: true, services: [], deploys: [], failedBuilds: [], certProblems } }),
+    );
+    await shiftOf(page, "/insights");
+    await expect(page.getByRole("heading", { name: "Outliers" })).toBeVisible();
+  });
+});
+
 // Pages that read nothing, or whose reads only add to a working form.
 const NO_DATA = new Set(["/projects/new", "/projects/shop/services/new", "/settings/import", "/settings/import-compose", "/projects/shop"]);
 // Served from the summary and project reads the mock keeps up.
