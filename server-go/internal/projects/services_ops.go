@@ -308,6 +308,17 @@ func (s *Service) GetService(ctx context.Context, project, service string) (*kub
 //     slugified form, we trust the caller's slug. Lets advanced users
 //     pick "Todo API" + "todo-svc-v2" without us second-guessing.
 func (s *Service) AddService(ctx context.Context, project string, req CreateServiceRequest) (*kube.KusoService, error) {
+	return s.addService(ctx, project, req, false)
+}
+
+// CheckService reports what AddService would refuse req for, without
+// creating anything.
+func (s *Service) CheckService(ctx context.Context, project string, req CreateServiceRequest) error {
+	_, err := s.addService(ctx, project, req, true)
+	return err
+}
+
+func (s *Service) addService(ctx context.Context, project string, req CreateServiceRequest, checkOnly bool) (*kube.KusoService, error) {
 	if req.Name == "" && req.DisplayName == "" {
 		return nil, fmt.Errorf("%w: name is required", ErrInvalid)
 	}
@@ -773,6 +784,9 @@ func (s *Service) AddService(ctx context.Context, project string, req CreateServ
 	}
 	if storeToken {
 		svc.Spec.Repo.TokenSecret = repoTokenSecretName(project, req.Name)
+	}
+	if checkOnly {
+		return svc, nil
 	}
 	// The CR first: it is what makes the name this call's, and with it every
 	// Secret below.
@@ -2159,19 +2173,7 @@ func (s *Service) SetEnvWithOpts(ctx context.Context, project, service string, e
 	return s.propagateChangedToEnvs(ctx, ns, project, service, updated, changedFields{EnvVars: true})
 }
 
-// validateAndRewriteEnvVars is the single admission pipeline for a
-// service's env-var list, shared by the create path (AddService) and
-// the update path (SetEnvWithOpts) so create-time input can't bypass
-// the rewrite + ownership validation the update path enforces.
-//
-// It normalizes + validates names, rewrites ${{ … }} var refs, rejects
-// unsupported valueFrom source kinds (only secretKeyRef is supported),
-// and runs validateSecretRefName over every emitted secretKeyRef — the
-// cross-project ownership guard: in the shared-namespace install every
-// project's `-conn`/`-shared` Secrets live side by side, so a raw
-// valueFrom.secretKeyRef naming another project's Secret would read
-// that project's credentials at pod runtime.
-func (s *Service) validateAndRewriteEnvVars(ctx context.Context, ns, project, service string, envVars []EnvVar, opts SetEnvOpts) ([]EnvVar, error) {
+func cleanEnvVars(envVars []EnvVar) ([]EnvVar, error) {
 	// Validate + normalize before any kube round-trip. Trims names
 	// (a leading non-breaking space slipped in once and was
 	// effectively unfixable from the editor), enforces POSIX env
@@ -2209,7 +2211,32 @@ func (s *Service) validateAndRewriteEnvVars(ctx context.Context, ns, project, se
 		}
 		clean = append(clean, EnvVar{Name: name, Value: ev.Value, ValueFrom: ev.ValueFrom})
 	}
-	envVars = clean
+	return clean, nil
+}
+
+// CheckEnvVars reports a variable name every env write refuses.
+func CheckEnvVars(envVars []EnvVar) error {
+	_, err := cleanEnvVars(envVars)
+	return err
+}
+
+// validateAndRewriteEnvVars is the single admission pipeline for a
+// service's env-var list, shared by the create path (AddService) and
+// the update path (SetEnvWithOpts) so create-time input can't bypass
+// the rewrite + ownership validation the update path enforces.
+//
+// It normalizes + validates names, rewrites ${{ … }} var refs, rejects
+// unsupported valueFrom source kinds (only secretKeyRef is supported),
+// and runs validateSecretRefName over every emitted secretKeyRef — the
+// cross-project ownership guard: in the shared-namespace install every
+// project's `-conn`/`-shared` Secrets live side by side, so a raw
+// valueFrom.secretKeyRef naming another project's Secret would read
+// that project's credentials at pod runtime.
+func (s *Service) validateAndRewriteEnvVars(ctx context.Context, ns, project, service string, envVars []EnvVar, opts SetEnvOpts) ([]EnvVar, error) {
+	envVars, err := cleanEnvVars(envVars)
+	if err != nil {
+		return nil, err
+	}
 
 	// Build a resolver that knows the project's services so
 	// ${{otherSvc.HOST|PORT|URL|INTERNAL_URL}} expands to a literal
@@ -2961,6 +2988,18 @@ func (s *Service) RevertService(ctx context.Context, project, service string, ra
 }
 
 func (s *Service) PatchService(ctx context.Context, project, service string, req PatchServiceRequest) (*kube.KusoService, error) {
+	return s.patchService(ctx, project, service, req, false)
+}
+
+// CheckPatch reports what PatchService would refuse req for, without writing
+// anything. Domains another service holds are not refused: the same apply may
+// be moving them.
+func (s *Service) CheckPatch(ctx context.Context, project, service string, req PatchServiceRequest) error {
+	_, err := s.patchService(ctx, project, service, req, true)
+	return err
+}
+
+func (s *Service) patchService(ctx context.Context, project, service string, req PatchServiceRequest, checkOnly bool) (*kube.KusoService, error) {
 	service = kube.ServiceShort(project, service)
 	watchPaths, err := validatePatchRequest(&req)
 	if err != nil {
@@ -2988,7 +3027,7 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 	if kube.InBin(current.Annotations) {
 		return nil, fmt.Errorf("%w: service %s is in the recycle bin; restore it first (kuso trash restore %s service/%s)", ErrConflict, service, project, service)
 	}
-	if req.Domains != nil {
+	if req.Domains != nil && !checkOnly {
 		if err := s.checkDomainsFree(ctx, project, service, current.Spec.Domains, *req.Domains); err != nil {
 			return nil, err
 		}
@@ -3039,7 +3078,7 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 	// every 409 retry. newRepoTokenSecret carries the resulting Secret name
 	// into the closure; empty when no token was supplied.
 	newRepoTokenSecret := ""
-	if req.Repo != nil && req.Repo.URL != "" && req.Repo.Token != "" {
+	if req.Repo != nil && req.Repo.URL != "" && req.Repo.Token != "" && !checkOnly {
 		secName, serr := s.storeRepoToken(ctx, project, service, req.Repo.Token)
 		if serr != nil {
 			return nil, serr
@@ -3047,7 +3086,7 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 		newRepoTokenSecret = secName
 	}
 	var replayed []byte
-	updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, service, func(svc *kube.KusoService) error {
+	mutate := func(svc *kube.KusoService) error {
 		before, undoable = inversePatch(req, svc.Spec)
 		if revertOf(ctx) != "" {
 			replayed, _ = json.Marshal(svc.Spec)
@@ -3593,7 +3632,19 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 		}
 		markPropagation(svc, changed)
 		return nil
-	})
+	}
+	if checkOnly {
+		raw, err := json.Marshal(current)
+		if err != nil {
+			return nil, err
+		}
+		var next kube.KusoService
+		if err := json.Unmarshal(raw, &next); err != nil {
+			return nil, err
+		}
+		return &next, mutate(&next)
+	}
+	updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, service, mutate)
 	if err != nil {
 		return nil, fmt.Errorf("update service: %w", err)
 	}

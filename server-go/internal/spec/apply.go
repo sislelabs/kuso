@@ -26,6 +26,8 @@ type projectsReconciler interface {
 	GetService(ctx context.Context, project, service string) (*kube.KusoService, error)
 	AddService(ctx context.Context, project string, req projects.CreateServiceRequest) (*kube.KusoService, error)
 	PatchService(ctx context.Context, project, service string, req projects.PatchServiceRequest) (*kube.KusoService, error)
+	CheckService(ctx context.Context, project string, req projects.CreateServiceRequest) error
+	CheckPatch(ctx context.Context, project, service string, req projects.PatchServiceRequest) error
 	DeleteService(ctx context.Context, project, service string) error
 	SetEnvPending(ctx context.Context, project, service string, envVars []projects.EnvVar) error
 	SetSubscribedAddons(ctx context.Context, project, service string, addons, expected []string) (*kube.KusoService, error)
@@ -44,6 +46,8 @@ type addonsReconciler interface {
 	Delete(ctx context.Context, project, addon string) error
 	ListRetained(ctx context.Context, project string) ([]addons.RetainedAddon, error)
 	Reattach(ctx context.Context, project, name string, req addons.ReattachRequest) (*kube.KusoAddon, error)
+	CheckAdd(ctx context.Context, project string, req addons.CreateAddonRequest, then *addons.UpdateAddonRequest) error
+	PreviewUpdate(ctx context.Context, project, name string, req addons.UpdateAddonRequest) (*addons.UpdatePreview, error)
 }
 
 // cronsReconciler is the slice of crons.Service that Apply uses.
@@ -51,6 +55,9 @@ type cronsReconciler interface {
 	AddProject(ctx context.Context, project string, req crons.CreateProjectCronRequest) (*kube.KusoCron, error)
 	UpdateProject(ctx context.Context, project, name string, req crons.UpdateProjectCronRequest) (*kube.KusoCron, error)
 	DeleteProject(ctx context.Context, project, name string) error
+	CheckAddProject(ctx context.Context, project string, req crons.CreateProjectCronRequest) error
+	CheckUpdateProject(ctx context.Context, project, name string, req crons.UpdateProjectCronRequest) error
+	CheckAdd(ctx context.Context, project, service string, req crons.CreateCronRequest) error
 	Add(ctx context.Context, project, service string, req crons.CreateCronRequest) (*kube.KusoCron, error)
 	Update(ctx context.Context, project, service, name string, req crons.UpdateCronRequest) (*kube.KusoCron, error)
 	Delete(ctx context.Context, project, service, name string) error
@@ -151,26 +158,8 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 
 	// Project-level settings. Idempotent: an unchanged value is a no-op
 	// write on the project CR.
-	if f.Uptime != nil {
-		disabled := f.Uptime.Disabled
-		if _, err := r.Projects.Update(ctx, f.Project, projects.UpdateProjectRequest{
-			Uptime: &projects.UpdateUptimeSpec{Disabled: &disabled},
-		}); err != nil {
-			out.Errors = append(out.Errors, StepError{Resource: "project:" + f.Project, Op: "update", Message: err.Error()})
-		}
-	}
-	if f.Previews != nil {
-		skip, label := f.Previews.SkipDrafts, f.Previews.RequireLabel
-		pv := &projects.UpdateProjectPreviewsSpec{SkipDrafts: &skip, RequireLabel: &label, ReclaimAfterDays: f.Previews.ReclaimAfterDays}
-		if b := f.Previews.BranchEnvs; b != nil {
-			pv.BranchEnvs = &projects.BranchEnvsRequest{Pattern: b.Pattern, TTL: b.TTL, Max: b.Max}
-		}
-		if _, err := r.Projects.Update(ctx, f.Project, projects.UpdateProjectRequest{Previews: pv}); err != nil {
-			out.Errors = append(out.Errors, StepError{Resource: "project:" + f.Project, Op: "update", Message: err.Error()})
-		}
-	}
-	if f.RequestLimits != nil {
-		if _, err := r.Projects.Update(ctx, f.Project, projects.UpdateProjectRequest{RequestLimits: f.RequestLimits.patch()}); err != nil {
+	for _, req := range projectUpdateReqs(f) {
+		if _, err := r.Projects.Update(ctx, f.Project, req); err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "project:" + f.Project, Op: "update", Message: err.Error()})
 		}
 	}
@@ -389,6 +378,28 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 
 	r.applyEnvironments(ctx, plan, f, opts, out)
 	return out, nil
+}
+
+// projectUpdateReqs are the project settings the file carries, one request
+// each so that a refused one doesn't hold back the others.
+func projectUpdateReqs(f *File) []projects.UpdateProjectRequest {
+	var out []projects.UpdateProjectRequest
+	if f.Uptime != nil {
+		out = append(out, projects.UpdateProjectRequest{Uptime: &projects.UpdateUptimeSpec{Disabled: new(f.Uptime.Disabled)}})
+	}
+	if f.Previews != nil {
+		pv := &projects.UpdateProjectPreviewsSpec{
+			SkipDrafts: new(f.Previews.SkipDrafts), RequireLabel: new(f.Previews.RequireLabel), ReclaimAfterDays: f.Previews.ReclaimAfterDays,
+		}
+		if b := f.Previews.BranchEnvs; b != nil {
+			pv.BranchEnvs = &projects.BranchEnvsRequest{Pattern: b.Pattern, TTL: b.TTL, Max: b.Max}
+		}
+		out = append(out, projects.UpdateProjectRequest{Previews: pv})
+	}
+	if f.RequestLimits != nil {
+		out = append(out, projects.UpdateProjectRequest{RequestLimits: f.RequestLimits.patch()})
+	}
+	return out
 }
 
 // serviceCreateReq maps a kuso.yaml ServiceSpec to the projects domain

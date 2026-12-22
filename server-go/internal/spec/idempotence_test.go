@@ -137,7 +137,7 @@ func TestApplyIsIdempotentForEveryShape(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parse: %v", err)
 			}
-			plan, err := PlanFor(ctx, k, "kuso", f)
+			plan, err := r.Plan(ctx, k, "kuso", f)
 			if err != nil {
 				t.Fatalf("plan: %v", err)
 			}
@@ -145,7 +145,7 @@ func TestApplyIsIdempotentForEveryShape(t *testing.T) {
 			if err != nil || len(res.Errors) > 0 {
 				t.Fatalf("apply: %v %+v", err, res)
 			}
-			again, err := PlanFor(ctx, k, "kuso", f)
+			again, err := r.Plan(ctx, k, "kuso", f)
 			if err != nil {
 				t.Fatalf("second plan: %v", err)
 			}
@@ -165,7 +165,7 @@ func TestApplyIsIdempotentForEveryShape(t *testing.T) {
 			if err != nil {
 				t.Fatalf("parse export: %v\n%s", err, out)
 			}
-			plan, err = PlanFor(ctx, k, "kuso", back)
+			plan, err = r.Plan(ctx, k, "kuso", back)
 			if err != nil {
 				t.Fatalf("plan export: %v", err)
 			}
@@ -179,7 +179,7 @@ func TestApplyIsIdempotentForEveryShape(t *testing.T) {
 			if err != nil || len(res.Errors) > 0 {
 				t.Fatalf("apply export: %v %+v", err, res)
 			}
-			plan, err = PlanFor(ctx, k, "kuso", f)
+			plan, err = r.Plan(ctx, k, "kuso", f)
 			if err != nil {
 				t.Fatal(err)
 			}
