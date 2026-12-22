@@ -201,3 +201,41 @@ func TestRunFailed_LeadsWithErrorAndHidesPasswords(t *testing.T) {
 		t.Errorf("password in the event: %s", raw)
 	}
 }
+
+// A phone shows the message line and, below it, the card's title and first
+// lines: what broke, where and why must be in them.
+func TestDiscordPayload_ReadsOnAPhone(t *testing.T) {
+	at := time.Now()
+	addon := func(p string) VulnOwner { return VulnOwner{Kind: "addon", Project: p, Addon: "s3"} }
+	crit := VulnItem{VulnID: "CVE-1", Severity: "CRITICAL", PkgName: "openssl", FixedVersion: "3.1"}
+	high := VulnItem{VulnID: "CVE-2", Severity: "HIGH", PkgName: "curl", FixedVersion: "8"}
+	for _, tc := range []struct {
+		e                 Event
+		push, title, desc string // push "" = no ping
+	}{
+		{PlatformUnhealthy("kuso-operator", "kuso-operator-system", "ran out of memory 3 times in 15 min", at),
+			"@here Platform · kuso-operator unhealthy: ran out of memory 3 times in 15 min", "✗ Platform · kuso-operator unhealthy", ""},
+		{IngressDown("Traefik", "No requests reached any app for 5 min."),
+			"@here Ingress down · Traefik: No requests reached any app for 5 min.", "✗ Ingress down · Traefik", "Next: `kuso get events --namespace traefik`"},
+		{AlertRulesFailing([]string{"latency"}, 3, "bad query"),
+			"@here Alert engine degraded · rules not evaluated: 1 alert rule failed 3 checks in a row and cannot fire: latency. Last error: bad query", "✗ Alert engine degraded · rules not evaluated", ""},
+		{PodCrashed(PodCrash{Project: "shop", Service: "web", Env: "production", Pod: "p", Reason: "OOMKilled", Restarts: 4}),
+			"@here Crashing · shop/web → production: OOMKilled", "✗ Crashing · shop/web → production", ""},
+		{VulnDigest([]VulnGroup{{Image: "minio", Owners: []VulnOwner{addon("a"), addon("b")}, Items: []VulnItem{crit, high}}}),
+			"", "⚠ 1 critical, 1 high in the minio image · used by 2 addons", "• CVE-1 (openssl), fixed in 3.1\n• CVE-2 (curl), fixed in 8"},
+		{VulnDigest([]VulnGroup{
+			{Image: "shop/web", Owners: []VulnOwner{{Kind: "service", Project: "shop", Service: "web"}}, Items: []VulnItem{crit, high}},
+			{Image: "minio", Owners: []VulnOwner{addon("a"), addon("b")}, Items: []VulnItem{high}},
+		}), "", "⚠ 1 critical, 1 high in 2 images · used by 1 service, 2 addons",
+			"• **shop/web**: 1 critical, 1 high. CVE-1 (openssl), fixed in 3.1, and 1 more\n• **minio**: 1 high. CVE-2 (curl), fixed in 8. Used by 2 addons"},
+	} {
+		tc.e.Timestamp = at
+		p := discordPayload(tc.e, mentionFor(tc.e, nil))
+		em := embedOf(p)
+		push, _ := p["content"].(string)
+		desc, _ := em["description"].(string)
+		if push != tc.push || em["title"] != tc.title || desc != tc.desc {
+			t.Errorf("%s:\n push  %q\n title %q\n desc  %q", tc.e.Type, push, em["title"], desc)
+		}
+	}
+}

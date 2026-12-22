@@ -509,7 +509,7 @@ function NotificationRow({
           </div>
           {missed.length > 0 && (
             <div className="mt-0.5 text-xs text-[var(--text-secondary)]">
-              Doesn&apos;t get {missed.length} {missed.length === 1 ? "alert" : "alerts"} that ping by default:{" "}
+              Paging alerts this channel doesn&apos;t get:{" "}
               {missed
                 .slice(0, 3)
                 .map((t) => t.label)

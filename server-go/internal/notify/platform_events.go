@@ -90,8 +90,8 @@ func AlertEngineDegraded(failures int, lastErr string) Event {
 // AlertRulesFailing: alert rules that can't be evaluated, so they can't
 // fire. source tells it apart from the Prometheus outage above.
 func AlertRulesFailing(rules []string, failures int, lastErr string) Event {
-	desc := fmt.Sprintf("%d alert rule(s) failed %d checks in a row and cannot fire: %s. Last error: %s",
-		len(rules), failures, strings.Join(rules, ", "), lastErr)
+	desc := fmt.Sprintf("%s failed %d checks in a row and cannot fire: %s. Last error: %s",
+		Plural(len(rules), "alert rule"), failures, strings.Join(rules, ", "), lastErr)
 	return Event{
 		Type:        EventAlertEngineDown,
 		Severity:    "error",
