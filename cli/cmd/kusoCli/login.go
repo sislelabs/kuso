@@ -24,6 +24,8 @@ import (
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
+
+	"kuso/pkg/kusoApi"
 )
 
 var (
@@ -71,9 +73,7 @@ trading credentials.`,
 			loginAPIURL = args[0]
 		}
 		if loginAPIURL != "" {
-			if err := upsertInstanceFromFlags(); err != nil {
-				return err
-			}
+			upsertInstanceFromFlags()
 		} else {
 			if err := pickOrCreateInstance(); err != nil {
 				return err
@@ -125,8 +125,9 @@ func init() {
 // upsertInstanceFromFlags adds (or updates) the instance for the
 // --api / --instance flags. Used by the non-interactive path so a CI
 // job can run `kuso login --api ... --token ...` on a fresh machine
-// without an interactive setup step.
-func upsertInstanceFromFlags() error {
+// without an interactive setup step. persistToken saves it, so a failed
+// login leaves the current instance as it was.
+func upsertInstanceFromFlags() {
 	name := loginInstance
 	if name == "" {
 		name = hostFromURL(loginAPIURL)
@@ -150,7 +151,6 @@ func upsertInstanceFromFlags() error {
 	currentInstanceName = name
 	currentInstance = instanceList[name]
 	api.SetApiUrl(loginAPIURL, "")
-	return saveInstances()
 }
 
 // pickOrCreateInstance is the interactive selector. If the user has
@@ -250,7 +250,9 @@ func persistToken(token string) error {
 	}
 	api.SetApiUrl(currentInstance.ApiUrl, token)
 	verified := false
-	if resp, err := api.RawGet("/api/users/profile"); err != nil {
+	if resp, err := api.RawGet("/api/users/profile"); errors.Is(err, kusoApi.ErrNotKuso) {
+		return fmt.Errorf("the token was not saved: %w", err)
+	} else if err != nil {
 		// Can't reach the instance at all. Save anyway (CI boxes may
 		// mint before the server is routable) but be honest about it.
 		fmt.Fprintf(os.Stderr, "warning: could not verify token against %s (%v) — saved unverified.\n",
@@ -263,6 +265,9 @@ func persistToken(token string) error {
 	}
 	if err := saveToken(currentInstanceName, token); err != nil {
 		return fmt.Errorf("save token: %w", err)
+	}
+	if err := saveInstances(); err != nil {
+		return fmt.Errorf("save config: %w", err)
 	}
 	if verified {
 		fmt.Fprintln(os.Stderr, "Login successful.")
