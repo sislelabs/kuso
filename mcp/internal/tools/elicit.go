@@ -3,9 +3,15 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"maps"
+	"slices"
 	"strings"
+	"unicode"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/sislelabs/kuso/mcp/redact"
 )
 
 // elicitConfirm asks the user, through a client that supports elicitation,
@@ -42,7 +48,7 @@ func elicitConfirm() mcp.Middleware {
 			}
 			why := strings.TrimSpace(strings.TrimPrefix(text.String(), "confirm=true is required"))
 			answer, eerr := call.Session.Elicit(ctx, &mcp.ElicitParams{
-				Message:         "Allow kuso " + call.Params.Name + " to make this change?\n" + strings.TrimLeft(why, ":— ") + "\n" + summarizeArgs(args),
+				Message:         "Allow kuso " + call.Params.Name + " to make this change?\n" + strings.TrimLeft(why, ":— ") + "\n" + summarizeArgs(call.Params.Name, args),
 				RequestedSchema: map[string]any{"type": "object", "properties": map[string]any{}},
 			})
 			if eerr != nil {
@@ -70,13 +76,42 @@ func elicitConfirm() mcp.Middleware {
 	}
 }
 
-// summarizeArgs names what the call targets, for the approval prompt.
-func summarizeArgs(args map[string]any) string {
+// Bounds of the approval prompt: one argument, and all of them.
+const (
+	maxPromptArg  = 1500
+	maxPromptArgs = 6000
+)
+
+// summarizeArgs shows what the user is approving: every argument of the
+// call, with credentials masked and long ones cut (clip says by how much).
+// What the call targets comes first.
+func summarizeArgs(tool string, args map[string]any) string {
+	shown, _ := redact.Value(args, strings.Contains(tool, "secret")).(map[string]any)
+	first := []string{"project", "service", "addon", "env", "environment", "action", "method", "path", "query", "body", "name", "host", "command"}
+	keys := slices.DeleteFunc(slices.Sorted(maps.Keys(shown)), func(k string) bool { return slices.Contains(first, k) })
 	var parts []string
-	for _, k := range []string{"project", "service", "addon", "env", "environment", "action", "method", "path", "name", "host"} {
-		if v, ok := args[k].(string); ok && v != "" {
-			parts = append(parts, k+"="+clip(v, 200))
+	for _, k := range append(first, keys...) {
+		v, ok := shown[k]
+		if !ok || v == nil || v == "" || k == "confirm" {
+			continue
 		}
+		s, isText := v.(string)
+		switch {
+		case k == "yaml":
+			// The tool says what applying it does; the file may hold values.
+			raw, _ := args[k].(string)
+			s = fmt.Sprintf("(%d bytes, not shown)", len(raw))
+		case !isText || strings.ContainsFunc(s, unicode.IsControl):
+			// Encoded, so an argument can't add lines of its own to the prompt.
+			var b strings.Builder
+			enc := json.NewEncoder(&b)
+			enc.SetEscapeHTML(false)
+			if enc.Encode(v) != nil {
+				continue
+			}
+			s = strings.TrimSpace(b.String())
+		}
+		parts = append(parts, k+"="+clip(s, maxPromptArg))
 	}
-	return strings.Join(parts, " ")
+	return clip(strings.Join(parts, "\n"), maxPromptArgs)
 }
