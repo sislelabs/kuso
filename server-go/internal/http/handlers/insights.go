@@ -17,7 +17,9 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	"k8s.io/client-go/dynamic"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/hostcheck"
+	"kuso/server/internal/kube"
 	"kuso/server/internal/podusage"
 )
 
@@ -51,6 +53,9 @@ type insightsResponse struct {
 	Services     []insightsService     `json:"services"`
 	Deploys      []insightsDeploy      `json:"deploys"`
 	FailedBuilds []insightsFailedBuild `json:"failedBuilds"`
+	// FailedBumps are dependency update branches whose newest build failed.
+	// Nothing deploys them, so they are not in FailedBuilds.
+	FailedBumps []insightsFailedBuild `json:"failedBumps"`
 	// CertProblems are certificates for the caller's hosts that are not
 	// Ready, expired, or expire within certWarnDays.
 	CertProblems []insightsCertProblem `json:"certProblems"`
@@ -71,6 +76,10 @@ type insightsFailedBuild struct {
 	Status        string    `json:"status"`
 	CommitMessage string    `json:"commitMessage"`
 	Error         string    `json:"error"`
+	Branch        string    `json:"branch,omitempty"`
+	Build         string    `json:"build,omitempty"`
+	// NonProduction: production doesn't deploy this branch.
+	NonProduction bool `json:"nonProduction,omitempty"`
 }
 
 type insightsCertProblem struct {
@@ -304,6 +313,7 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 		Services:     []insightsService{},
 		Deploys:      []insightsDeploy{},
 		FailedBuilds: []insightsFailedBuild{},
+		FailedBumps:  []insightsFailedBuild{},
 		CertProblems: []insightsCertProblem{},
 	}
 	projects := make(map[string]bool, len(visible))
@@ -317,11 +327,13 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 		namespaces[ns] = struct{}{}
 	}
 
+	var envs []fleetEnv
 	if h.Kube != nil {
 		// envKey ("<ns>-<env CR>") is how Traefik names the env's backend.
 		byEnvKey := map[string]int{}
 		hostProject := map[string]string{}
-		envs, lerr := h.envs(ctx)
+		var lerr error
+		envs, lerr = h.envs(ctx)
 		if lerr != nil {
 			h.Logger.Warn("insights: list envs", "err", lerr)
 		}
@@ -408,7 +420,7 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, rec := range recs {
 			svc := strings.TrimPrefix(rec.Service, rec.Project+"-")
-			if projects[rec.Project] && (h.Kube == nil || shown[rec.Project+"/"+svc]) {
+			if rec.PreviewEnv == "" && !isBumpCheck(rec, nil) && projects[rec.Project] && (h.Kube == nil || shown[rec.Project+"/"+svc]) {
 				out.Deploys = append(out.Deploys, insightsDeploy{
 					Project:       rec.Project,
 					Service:       svc,
@@ -429,30 +441,77 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		sort.SliceStable(out.Deploys, func(i, j int) bool { return out.Deploys[i].At.After(out.Deploys[j].At) })
+		var failed []db.BuildRecord
 		for _, status := range []string{"failed", "release-failed"} {
-			recs, ferr := h.DB.ListBuildRecordsSince(ctx, out.Since, status)
+			fr, ferr := h.DB.ListBuildRecordsSince(ctx, out.Since, status)
 			if ferr != nil {
 				h.Logger.Warn("insights: failed builds", "err", ferr)
 			}
-			for _, rec := range recs {
+			for _, rec := range fr {
 				if projects[rec.Project] {
-					out.FailedBuilds = append(out.FailedBuilds, insightsFailedBuild{
-						Project:       rec.Project,
-						Service:       strings.TrimPrefix(rec.Service, rec.Project+"-"),
-						At:            rec.CreatedAt.UTC(),
-						Status:        rec.Status,
-						CommitMessage: firstLine(rec.CommitMessage),
-						Error:         firstLine(rec.ErrorMessage),
-					})
+					failed = append(failed, rec)
 				}
 			}
 		}
-		sort.Slice(out.FailedBuilds, func(i, j int) bool { return out.FailedBuilds[i].At.After(out.FailedBuilds[j].At) })
-		if len(out.FailedBuilds) > maxFailedBuilds {
-			out.FailedBuilds = out.FailedBuilds[:maxFailedBuilds]
-		}
+		out.FailedBuilds, out.FailedBumps = splitFailedBuilds(failed, recs, envs)
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// splitFailedBuilds separates failures of what a service deploys from those
+// of dependency update branches, newest first, without the ones a later
+// build of the same branch fixed. Of a bump branch only the newest counts.
+func splitFailedBuilds(failed, succeeded []db.BuildRecord, envs []fleetEnv) (builds, bumps []insightsFailedBuild) {
+	builds, bumps = []insightsFailedBuild{}, []insightsFailedBuild{}
+	tracked, hasEnv, prodBranch := map[string]bool{}, map[string]bool{}, map[string]string{}
+	for _, e := range envs {
+		hasEnv[branchKey(e.project, e.service, "")] = true
+		if !e.preview {
+			tracked[branchKey(e.project, e.service, e.branch)] = true
+		}
+		if e.production {
+			prodBranch[branchKey(e.project, e.service, "")] = e.branch
+		}
+	}
+	fixedAt := map[string]time.Time{}
+	for _, r := range succeeded {
+		k := branchKey(r.Project, r.Service, r.Branch)
+		if r.CreatedAt.After(fixedAt[k]) {
+			fixedAt[k] = r.CreatedAt
+		}
+	}
+	sort.SliceStable(failed, func(i, j int) bool { return failed[i].CreatedAt.After(failed[j].CreatedAt) })
+	seenBump := map[string]bool{}
+	for _, r := range failed {
+		k := branchKey(r.Project, r.Service, r.Branch)
+		if fixedAt[k].After(r.CreatedAt) {
+			continue
+		}
+		svcKey := branchKey(r.Project, r.Service, "")
+		prod, hasProd := prodBranch[svcKey]
+		b := insightsFailedBuild{
+			Project:       r.Project,
+			Service:       strings.TrimPrefix(r.Service, r.Project+"-"),
+			Branch:        r.Branch,
+			Build:         r.BuildName,
+			At:            r.CreatedAt.UTC(),
+			Status:        r.Status,
+			CommitMessage: firstLine(r.CommitMessage),
+			Error:         firstLine(r.ErrorMessage),
+			NonProduction: r.PreviewEnv != "" || (r.TargetEnv != "" && r.TargetEnv != "production") ||
+				(hasEnv[svcKey] && !hasProd) || (prod != "" && r.Branch != "" && r.Branch != prod),
+		}
+		switch {
+		case isBumpCheck(r, tracked), kube.IsBumpBranch(r.Branch) && r.PreviewEnv != "" && !tracked[k]:
+			if !seenBump[k] && len(bumps) < maxFailedBuilds {
+				bumps = append(bumps, b)
+			}
+			seenBump[k] = true
+		case len(builds) < maxFailedBuilds:
+			builds = append(builds, b)
+		}
+	}
+	return builds, bumps
 }
 
 func firstLine(s string) string {

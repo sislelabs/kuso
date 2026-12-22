@@ -19,7 +19,8 @@ func TestBuildNeed_SaysWhatServesAndFixesAMissingBranch(t *testing.T) {
 
 	web := failed
 	web.Service = "shop-web"
-	if it := buildNeed(web, envs); it.Impact != impactOldServes || it.Fixes[1].Label != "Build again" {
+	if it := buildNeed(web, envs); it.Impact != impactOldServes || it.Fixes[1].Label != "Build again" ||
+		!strings.HasSuffix(it.Fixes[0].Link, "&build=b1") {
 		t.Fatalf("deployed service = %+v", it)
 	}
 
@@ -74,5 +75,26 @@ func TestRefineBuildCauses_BareExitGetsTheLoggedCause(t *testing.T) {
 	}
 	if recs[1].ErrorMessage != "container exited with code 1 (build)" {
 		t.Fatalf("unclassifiable failure rewritten to %q", recs[1].ErrorMessage)
+	}
+}
+
+func TestIsBumpCheck(t *testing.T) {
+	yes, no := true, false
+	tracked := map[string]bool{"shop/web/renovate/previewed": true}
+	for name, tc := range map[string]struct {
+		rec  db.BuildRecord
+		want bool
+	}{
+		"recorded check":             {db.BuildRecord{Service: "web", Branch: "renovate/a", BuildCheck: &yes}, true},
+		"manual build of the branch": {db.BuildRecord{Service: "web", Branch: "renovate/a", BuildCheck: &no}, false},
+		"old row, branch untracked":  {db.BuildRecord{Service: "shop-web", Branch: "renovate/a"}, true},
+		"old row, branch deployed":   {db.BuildRecord{Service: "shop-web", Branch: "renovate/previewed"}, false},
+		"old row, preview":           {db.BuildRecord{Service: "web", Branch: "renovate/a", PreviewEnv: "shop-web-pr-1"}, false},
+		"old row, own branch":        {db.BuildRecord{Service: "web", Branch: "main"}, false},
+	} {
+		tc.rec.Project = "shop"
+		if got := isBumpCheck(tc.rec, tracked); got != tc.want {
+			t.Errorf("%s: got %v", name, got)
+		}
 	}
 }

@@ -521,6 +521,9 @@ CREATE TABLE IF NOT EXISTS "BuildRecord" (
 ALTER TABLE "BuildRecord" ADD COLUMN IF NOT EXISTS "previewEnv" TEXT;
 ALTER TABLE "BuildRecord" ADD COLUMN IF NOT EXISTS "previewPR" TEXT NOT NULL DEFAULT '';
 ALTER TABLE "BuildRecord" ADD COLUMN IF NOT EXISTS "targetEnv" TEXT NOT NULL DEFAULT '';
+-- TRUE = only checked that a dependency bump builds, never deployed. NULL =
+-- saved before the column existed.
+ALTER TABLE "BuildRecord" ADD COLUMN IF NOT EXISTS "buildCheck" BOOLEAN;
 CREATE INDEX IF NOT EXISTS "BuildRecord_project_service_idx" ON "BuildRecord"("project","service");
 -- Covers ListBuildRecords' WHERE project,service ORDER BY createdAt DESC LIMIT.
 -- See migrations/0006.

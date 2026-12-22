@@ -42,7 +42,8 @@ func TestBumpBuildChecks_RedEmitsFailing(t *testing.T) {
 	r.setDeps(tr)
 	r.react(buildCheckResult("failure"))
 	if len(em.events) != 1 || em.events[0].Type != notify.EventDepsFailing ||
-		!strings.Contains(em.events[0].Body, "renovate/lodash-4.x") || !strings.Contains(em.events[0].Body, "Build failed: tsc") {
+		!strings.Contains(em.events[0].Body, "renovate/lodash-4.x") || !strings.Contains(em.events[0].Body, "Build failed: tsc") ||
+		!strings.HasSuffix(em.events[0].URL, "&build=p-web-abc") {
 		t.Fatalf("events: %+v", em.events)
 	}
 	select {

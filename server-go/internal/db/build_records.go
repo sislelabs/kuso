@@ -36,11 +36,14 @@ type BuildRecord struct {
 	ErrorMessage    string
 	CreatedAt       time.Time
 	// PreviewEnv, PreviewPR and TargetEnv say what the build was made for
-	// (builds.AnnPreviewEnv and friends). Written by SaveBuildRecord, read
-	// by GetBuildProvenance only.
+	// (builds.AnnPreviewEnv and friends). The per-service and per-project
+	// lists leave them empty.
 	PreviewEnv string
 	PreviewPR  string
 	TargetEnv  string
+	// BuildCheck: the build only checked that a dependency bump builds and
+	// was never deployed. nil for a record saved before the column existed.
+	BuildCheck *bool
 }
 
 // SaveBuildRecord upserts a build's summary. Called from the build
@@ -55,8 +58,8 @@ func (d *DB) SaveBuildRecord(ctx context.Context, r BuildRecord) error {
 		INSERT INTO "BuildRecord"(
 			"buildName","project","service","branch","commitSha","commitMessage",
 			"imageTag","status","startedAt","finishedAt","triggeredBy",
-			"triggeredByUser","errorMessage","previewEnv","previewPR","targetEnv")
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16)
+			"triggeredByUser","errorMessage","previewEnv","previewPR","targetEnv","buildCheck")
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
 		ON CONFLICT("buildName") DO UPDATE SET
 			"project"=excluded."project",
 			"service"=excluded."service",
@@ -72,10 +75,11 @@ func (d *DB) SaveBuildRecord(ctx context.Context, r BuildRecord) error {
 			"errorMessage"=excluded."errorMessage",
 			"previewEnv"=excluded."previewEnv",
 			"previewPR"=excluded."previewPR",
-			"targetEnv"=excluded."targetEnv"
+			"targetEnv"=excluded."targetEnv",
+			"buildCheck"=excluded."buildCheck"
 	`, r.BuildName, r.Project, r.Service, r.Branch, r.CommitSha, r.CommitMessage,
 		r.ImageTag, r.Status, r.StartedAt, r.FinishedAt, r.TriggeredBy,
-		r.TriggeredByUser, r.ErrorMessage, r.PreviewEnv, r.PreviewPR, r.TargetEnv)
+		r.TriggeredByUser, r.ErrorMessage, r.PreviewEnv, r.PreviewPR, r.TargetEnv, r.BuildCheck)
 	if err != nil {
 		return fmt.Errorf("SaveBuildRecord: %w", err)
 	}
@@ -178,7 +182,8 @@ func (d *DB) ListBuildRecordsSince(ctx context.Context, since time.Time, status 
 	rows, err := d.QueryContext(ctx, `
 		SELECT "buildName","project","service","branch","commitSha","commitMessage",
 		       "imageTag","status","startedAt","finishedAt","triggeredBy",
-		       "triggeredByUser","errorMessage","createdAt"
+		       "triggeredByUser","errorMessage","createdAt",
+		       COALESCE("previewEnv",''),"targetEnv","buildCheck"
 		  FROM "BuildRecord"
 		 WHERE "createdAt" >= $1 AND "status" = $2
 		 ORDER BY "createdAt" DESC
@@ -193,7 +198,7 @@ func (d *DB) ListBuildRecordsSince(ctx context.Context, since time.Time, status 
 		if err := rows.Scan(&r.BuildName, &r.Project, &r.Service, &r.Branch,
 			&r.CommitSha, &r.CommitMessage, &r.ImageTag, &r.Status, &r.StartedAt,
 			&r.FinishedAt, &r.TriggeredBy, &r.TriggeredByUser, &r.ErrorMessage,
-			&r.CreatedAt); err != nil {
+			&r.CreatedAt, &r.PreviewEnv, &r.TargetEnv, &r.BuildCheck); err != nil {
 			return nil, fmt.Errorf("ListSucceededBuildRecordsSince scan: %w", err)
 		}
 		out = append(out, r)

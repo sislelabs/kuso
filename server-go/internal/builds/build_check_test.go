@@ -150,3 +150,18 @@ func TestBuildCheck_EmitsNoNotifications(t *testing.T) {
 		t.Fatalf("a manual dry run emitted %v, want only %s", got, eventBuildSucceeded)
 	}
 }
+
+func TestBuildCheck_ArchivedAsCheck(t *testing.T) {
+	arch := &captureArchiver{}
+	p := &Poller{LogArchive: arch}
+	p.archiveRecord(context.Background(), bumpBuildCheck("b1", "failed"), "failed")
+	if !arch.rec.BuildCheck {
+		t.Error("bump check archived as a deploy")
+	}
+	manual := bumpBuildCheck("b2", "failed")
+	manual.Spec.DryRun = false
+	p.archiveRecord(context.Background(), manual, "failed")
+	if arch.rec.BuildCheck {
+		t.Error("deployable build archived as a check")
+	}
+}

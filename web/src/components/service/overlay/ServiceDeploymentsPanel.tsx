@@ -13,6 +13,7 @@ import { useSetupStatus } from "@/features/github";
 import { isCurrentPod, listServicePods, useServicePods } from "@/features/pods";
 import { imageRolloutState, ROLLOUT_STEPS, type RolloutPod, type RolloutState } from "@/features/services/imageRollout";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useSearchParams } from "next/navigation";
 import { CopyButton } from "@/components/ui/copy-button";
 import { relativeTime } from "@/lib/format";
 import { IDLE_POLL_MS } from "@/lib/polling";
@@ -490,6 +491,12 @@ function DeployList({
   const newestFailed =
     !!newest && ["failed", "release-failed", "running"].includes((newest.status ?? "").toLowerCase());
   const [expanded, setExpanded] = useState<string | null>(null);
+  const showBuild = (id: string) => {
+    setExpanded(id);
+    requestAnimationFrame(() =>
+      document.getElementById(`build-row-${id}`)?.scrollIntoView({ block: "start", behavior: smoothScroll() }),
+    );
+  };
   const [autoOpened, setAutoOpened] = useState<string | null>(null);
   useEffect(() => {
     if (newestFailed && newest && autoOpened !== newest.id) {
@@ -499,6 +506,13 @@ function DeployList({
   }, [newestFailed, newest, autoOpened]);
 
   const [limit, setLimit] = useState(HISTORY_PAGE);
+
+  // ?build=<id>: a link to one build opens it, on whatever branch it is.
+  const linkedBuild = useSearchParams()?.get("build") ?? undefined;
+  const linkedReady = builds.some((b) => b.id === linkedBuild) && !serviceRevs.isLoading && !envRevs.isLoading;
+  useEffect(() => {
+    if (linkedBuild && linkedReady) showBuild(linkedBuild);
+  }, [linkedBuild, linkedReady]);
 
   // First deploy: nothing on any branch has ever succeeded and the newest
   // build is on its way, or the first success is still starting its pods.
@@ -523,7 +537,8 @@ function DeployList({
   const outcome = configRolloutOutcome(revisions, env);
   const timeline = groupRevisionRuns(interleaveTimeline(history, filter === "builds" ? [] : revisions));
   const liveIdx = live ? builds.indexOf(live) : -1;
-  const shownTimeline = timeline.slice(0, limit);
+  const shown = Math.max(limit, 1 + timeline.findIndex((item) => item.type === "build" && item.build.id === linkedBuild));
+  const shownTimeline = timeline.slice(0, shown);
   // Newest older build that can still go live again: its Rollback stays
   // visible. Builds newer than live are roll-forwards, not rollbacks.
   const liveImages = liveImagesOf(env?.metadata?.annotations);
@@ -543,13 +558,6 @@ function DeployList({
       item.type === "build" && (item.build.status ?? "").toLowerCase() === "failed" ? [item.build.id] : [],
     ),
   );
-  const showBuild = (id: string) => {
-    setExpanded(id);
-    requestAnimationFrame(() =>
-      document.getElementById(`build-row-${id}`)?.scrollIntoView({ block: "start", behavior: smoothScroll() }),
-    );
-  };
-
   const firstDeployCard =
     firstDeploy && newest ? (
       <FirstDeployProgress
@@ -610,6 +618,7 @@ function DeployList({
     <OtherBranchBuilds
       builds={otherBuilds}
       defaultOpen={visible.length === 0}
+      linkedBuild={linkedBuild}
       renderRow={(b) => {
         const st = classifyBuild(b, liveId);
         return (
@@ -761,13 +770,13 @@ function DeployList({
               );
             })}
           </ul>
-          {timeline.length > limit && (
+          {timeline.length > shown && (
             <button
               type="button"
-              onClick={() => setLimit((l) => l + HISTORY_PAGE)}
+              onClick={() => setLimit(shown + HISTORY_PAGE)}
               className="w-full rounded-lg border border-[var(--border-subtle)] py-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
             >
-              Show {Math.min(HISTORY_PAGE, timeline.length - limit)} more of {timeline.length - limit}
+              Show {Math.min(HISTORY_PAGE, timeline.length - shown)} more of {timeline.length - shown}
             </button>
           )}
         </section>
@@ -854,17 +863,21 @@ const OTHER_BRANCH_PAGE = 10;
 function OtherBranchBuilds({
   builds,
   defaultOpen,
+  linkedBuild,
   renderRow,
 }: {
   builds: DeployBuild[];
   defaultOpen: boolean;
+  linkedBuild?: string;
   renderRow: (b: DeployBuild) => React.ReactNode;
 }) {
   const [limit, setLimit] = useState(OTHER_BRANCH_PAGE);
+  const linkedAt = builds.findIndex((b) => b.id === linkedBuild);
+  const shown = Math.max(limit, linkedAt + 1);
   const branches = Array.from(new Set(builds.map((b) => b.branch || "—")));
   const failed = builds.filter((b) => (b.status ?? "").toLowerCase() === "failed").length;
   return (
-    <details open={defaultOpen || undefined} className="group/other space-y-2">
+    <details open={defaultOpen || linkedAt >= 0 || undefined} className="group/other space-y-2">
       <summary className="cursor-pointer select-none text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
         Other branches
         <span className="ml-1.5 font-normal text-[var(--text-tertiary)]">
@@ -873,14 +886,14 @@ function OtherBranchBuilds({
           {branches.length > 3 ? ` and ${branches.length - 3} more` : ""}
         </span>
       </summary>
-      <ul className="mt-2 space-y-2">{builds.slice(0, limit).map(renderRow)}</ul>
-      {builds.length > limit && (
+      <ul className="mt-2 space-y-2">{builds.slice(0, shown).map(renderRow)}</ul>
+      {builds.length > shown && (
         <button
           type="button"
-          onClick={() => setLimit((l) => l + OTHER_BRANCH_PAGE)}
+          onClick={() => setLimit(shown + OTHER_BRANCH_PAGE)}
           className="w-full rounded-lg border border-[var(--border-subtle)] py-2 text-xs text-[var(--text-secondary)] hover:bg-[var(--bg-secondary)] hover:text-[var(--text-primary)]"
         >
-          Show {Math.min(OTHER_BRANCH_PAGE, builds.length - limit)} more
+          Show {Math.min(OTHER_BRANCH_PAGE, builds.length - shown)} more
         </button>
       )}
     </details>
