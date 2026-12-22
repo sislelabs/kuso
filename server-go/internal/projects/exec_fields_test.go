@@ -19,12 +19,16 @@ func TestExecPatchFields_OnlyRealChanges(t *testing.T) {
 	cur := &kube.KusoServiceSpec{
 		Image:     &kube.KusoImage{Repository: "ghcr.io/acme/web", Tag: "latest"},
 		BuildArgs: map[string]string{"TOKEN": "abc"},
+		Command:   []string{"run", "--password", "abc"},
+		Release:   &kube.KusoReleaseSpec{Command: []string{"migrate", "--password", "abc"}},
 	}
 	str := func(s string) *string { return &s }
 	same := PatchServiceRequest{
 		Runtime:   str("dockerfile"),
 		Image:     &ServiceImageSpec{Repository: "ghcr.io/acme/web"},
 		BuildArgs: &map[string]string{"TOKEN": EnvMaskSentinel},
+		Command:   &[]string{"run", "--password", EnvMaskSentinel},
+		Release:   &PatchReleaseRequest{Command: []string{"migrate", "--password", EnvMaskSentinel}},
 	}
 	if got := ExecPatchFields(cur, nil, same); len(got) != 0 {
 		t.Errorf("unchanged values flagged: %v", got)
@@ -32,10 +36,11 @@ func TestExecPatchFields_OnlyRealChanges(t *testing.T) {
 	changed := PatchServiceRequest{
 		Image:     &ServiceImageSpec{Repository: "ghcr.io/acme/web", Tag: "2"},
 		BuildArgs: &map[string]string{"NIXPACKS_BUILD_CMD": "printenv"},
+		Command:   &[]string{"env", "--password", EnvMaskSentinel},
 	}
 	got := ExecPatchFields(cur, nil, changed)
-	if !slices.Contains(got, ExecFieldImage) || !slices.Contains(got, ExecFieldBuildArgs) {
-		t.Errorf("ExecPatchFields = %v, want image and buildArgs", got)
+	if !slices.Contains(got, ExecFieldImage) || !slices.Contains(got, ExecFieldBuildArgs) || !slices.Contains(got, ExecFieldCommand) {
+		t.Errorf("ExecPatchFields = %v, want image, buildArgs and command", got)
 	}
 }
 

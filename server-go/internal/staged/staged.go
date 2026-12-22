@@ -20,6 +20,7 @@ import (
 	"slices"
 
 	"kuso/server/internal/builds"
+	"kuso/server/internal/redact"
 )
 
 // ErrInvalid is a body Sanitize refuses.
@@ -147,15 +148,21 @@ func Sanitize(raw []byte) (Data, error) {
 // Redact is a teammate's view of someone else's staged edits for a caller
 // who may not read variable values (secrets:read): names stay, every
 // value and deployed value goes, and the sets are marked lost so
-// continuing them asks for the values. Build args are treated alike.
+// continuing them asks for the values. Build args are treated alike, and so
+// is a command that holds a credential.
 func Redact(d Data) Data {
 	if s := d.Settings; s != nil {
-		_, edited := s.Fields["buildArgs"]
 		out := Settings{Fields: maps.Clone(s.Fields), Base: maps.Clone(s.Base), Lost: slices.Clone(s.Lost)}
-		delete(out.Fields, "buildArgs")
-		delete(out.Base, "buildArgs")
-		if edited && !slices.Contains(out.Lost, "buildArgs") {
-			out.Lost = append(out.Lost, "buildArgs")
+		for _, f := range []string{"buildArgs", "startCommand", "releaseCommand"} {
+			_, edited := s.Fields[f]
+			if f != "buildArgs" && !holdsCredential(s.Fields[f]) && !holdsCredential(s.Base[f]) {
+				continue
+			}
+			delete(out.Fields, f)
+			delete(out.Base, f)
+			if edited && !slices.Contains(out.Lost, f) {
+				out.Lost = append(out.Lost, f)
+			}
 		}
 		d.Settings = &out
 	}
@@ -171,6 +178,11 @@ func Redact(d Data) Data {
 	}
 	d.Env = &env
 	return d
+}
+
+func holdsCredential(command json.RawMessage) bool {
+	var s string
+	return json.Unmarshal(command, &s) == nil && redact.Command(s) != s
 }
 
 func secretValue(name, value string) bool {

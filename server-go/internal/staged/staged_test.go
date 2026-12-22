@@ -62,13 +62,14 @@ func TestSanitize_RefusesJunk(t *testing.T) {
 func TestRedact_KeepsNamesOnly(t *testing.T) {
 	t.Parallel()
 	d, err := Sanitize([]byte(`{"env":{"set":[{"name":"LOG_LEVEL","value":"debug","before":"info","sensitive":false}],
-		"unset":[{"name":"OLD","before":"x","sensitive":false}]},"settings":{"fields":{"port":"8080","buildArgs":"NPM_TOKEN=npm_new"},"base":{"buildArgs":"NPM_TOKEN=npm_old"}}}`))
+		"unset":[{"name":"OLD","before":"x","sensitive":false}]},"settings":{"fields":{"port":"8080","buildArgs":"NPM_TOKEN=npm_new","startCommand":"npm start","releaseCommand":"migrate --password npm_x"},
+		"base":{"buildArgs":"NPM_TOKEN=npm_old","startCommand":"","releaseCommand":""}}}`))
 	if err != nil {
 		t.Fatal(err)
 	}
 	red := Redact(d)
-	if len(red.Settings.Lost) != 1 || red.Settings.Lost[0] != "buildArgs" {
-		t.Errorf("settings lost = %v, want the build args asked for again", red.Settings.Lost)
+	if strings.Join(red.Settings.Lost, " ") != "buildArgs releaseCommand" {
+		t.Errorf("settings lost = %v, want the build args and the command asked for again", red.Settings.Lost)
 	}
 	out, _ := json.Marshal(red)
 	for _, v := range []string{"debug", "info", `"x"`, "npm_"} {
@@ -76,7 +77,7 @@ func TestRedact_KeepsNamesOnly(t *testing.T) {
 			t.Errorf("redacted view keeps %s: %s", v, out)
 		}
 	}
-	if !strings.Contains(string(out), "LOG_LEVEL") || !strings.Contains(string(out), "8080") {
+	if !strings.Contains(string(out), "npm start") || !strings.Contains(string(out), "LOG_LEVEL") || !strings.Contains(string(out), "8080") {
 		t.Errorf("redacted view lost the names or settings: %s", out)
 	}
 }

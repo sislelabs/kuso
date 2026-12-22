@@ -239,7 +239,7 @@ type ServiceEnvPreview struct {
 }
 
 // ServicePatchPreview is the patch's fields as they are and as they would
-// be. Build argument values are masked.
+// be. Build argument values are masked and commands redacted.
 type ServicePatchPreview struct {
 	Before PatchServiceRequest `json:"before"`
 	After  PatchServiceRequest `json:"after"`
@@ -293,7 +293,10 @@ func (s *Service) PreviewServiceChanges(ctx context.Context, project, service st
 		out.RollsOut = out.RollsOut || len(req.EnvSet) > 0
 	}
 	if req.Patch != nil {
-		after := *req.Patch
+		after, err := req.Patch.WithKeptCommands(&cur.Spec)
+		if err != nil {
+			return nil, err
+		}
 		if _, err := validatePatchRequest(&after); err != nil {
 			return nil, err
 		}
@@ -304,7 +307,7 @@ func (s *Service) PreviewServiceChanges(ctx context.Context, project, service st
 			r.Token = EnvMaskSentinel
 			after.Repo = &r
 		}
-		out.Patch = &ServicePatchPreview{Before: before, After: after}
+		out.Patch = &ServicePatchPreview{Before: before.redactedCommands(), After: after.redactedCommands()}
 		out.RollsOut = true
 	}
 	return out, nil

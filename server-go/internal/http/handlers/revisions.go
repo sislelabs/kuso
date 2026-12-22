@@ -18,6 +18,7 @@ import (
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
+	"kuso/server/internal/redact"
 )
 
 // Revision endpoints. The CR-mutating endpoints (PatchService,
@@ -310,6 +311,10 @@ func redactSnapshotValue(v any) any {
 					continue
 				}
 			}
+			if argv, ok := val.([]any); ok && k == "command" {
+				t[k] = redactArgv(argv)
+				continue
+			}
 			if s, ok := val.(string); ok && s != "" {
 				switch {
 				case k == "password" || k == "token":
@@ -341,6 +346,18 @@ func redactSnapshotValue(v any) any {
 	default:
 		return v
 	}
+}
+
+func redactArgv(in []any) []any {
+	argv := make([]string, len(in))
+	for i, a := range in {
+		argv[i] = fmt.Sprint(a)
+	}
+	out := make([]any, len(in))
+	for i, a := range redact.Argv(argv) {
+		out[i] = a
+	}
+	return out
 }
 
 // RevertRevision with ?mode=undo restores the variables to their state from
@@ -637,7 +654,9 @@ func (h *ProjectsHandler) undoConfig(ctx context.Context, w http.ResponseWriter,
 		}
 	}
 	if dryRun {
-		writeJSON(w, http.StatusOK, map[string]any{"status": "planned", "kind": rev.Kind, "variables": []string{}, "changes": []any{}, "config": json.RawMessage(snap)})
+		shown := db.Revision{Snapshot: snap}
+		redactRevisionSnapshotIfNeeded(ctx, h.DB, rev.Project, &shown)
+		writeJSON(w, http.StatusOK, map[string]any{"status": "planned", "kind": rev.Kind, "variables": []string{}, "changes": []any{}, "config": json.RawMessage(shown.Snapshot)})
 		return
 	}
 	if err := h.Svc.RevertServiceSnapshot(projects.WithRevertOf(ctx, rev.ID), rev.Project, rev.Name, snap); err != nil {

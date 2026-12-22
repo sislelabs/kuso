@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/redact"
 )
 
 // Origins of an env's value of one field group.
@@ -190,7 +191,11 @@ func (s *Service) PatchEnvOverrides(ctx context.Context, project, service, envNa
 	short := kube.ServiceShort(project, svc.Name)
 	mu := s.lockService(project, short)
 	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, env.Name, func(e *kube.KusoEnvironment) error {
-		if err := applySetFields(&e.Spec, req.Set); err != nil {
+		set, err := keptSetCommands(req.Set, &e.Spec)
+		if err != nil {
+			return err
+		}
+		if err := applySetFields(&e.Spec, set); err != nil {
 			return err
 		}
 		o := kube.KusoEnvOverrides{}
@@ -345,11 +350,19 @@ func applySetFields(spec *kube.KusoEnvironmentSpec, set map[string]json.RawMessa
 	return nil
 }
 
-// Mask blanks the values that can be credentials: build args and the
-// contents of mounted files.
+// Mask blanks the values that can be credentials: build args, the contents
+// of mounted files and what commands hold inline.
 func (o *EnvOverrides) Mask() {
 	MaskBuildArgs(o.BuildArgs)
 	for _, f := range o.Fields {
+		for _, v := range []map[string]any{f.Value, f.ServiceValue} {
+			if cmd, ok := v["command"].([]string); ok {
+				v["command"] = redact.Argv(cmd)
+			}
+			if rel, ok := v["release"].(*kube.KusoReleaseSpec); ok {
+				v["release"] = RedactRelease(rel)
+			}
+		}
 		if files, ok := f.Value["files"].([]kube.KusoEnvFile); ok {
 			files = slices.Clone(files)
 			MaskEnvFiles(files)
