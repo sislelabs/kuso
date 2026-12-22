@@ -25,7 +25,7 @@ const annRepushedAt = "kuso.sislelabs.com/build-repushed-at"
 // pushBack handles a push of a commit that already has a build: a branch
 // force-pushed back to an earlier commit, a redelivery, or a late one.
 //
-// If sha is where the branch is now and another commit was built after it,
+// If sha is where the branch is now and another commit was pushed after it,
 // every env on the branch goes back to sha's image and that build is
 // returned; without a usable image the returned ref names a new build of
 // sha. Everything else is conflict: nothing to do.
@@ -38,7 +38,7 @@ func (s *Service) pushBack(ctx context.Context, ns, project, service, sha, branc
 	contested := false
 	for i := range builds {
 		b := &builds[i]
-		if newest == nil || askedAt(newest).Before(askedAt(b)) {
+		if !choseCommit(b) && (newest == nil || askedAt(newest).Before(askedAt(b))) {
 			newest = b
 		}
 		active := b.Labels[LabelBuildState] != BuildStateDone && !b.Spec.Done
@@ -144,6 +144,13 @@ func (s *Service) branchPushBuilds(ctx context.Context, ns, project, service, br
 		out = append(out, b)
 	}
 	return out, nil
+}
+
+// choseCommit: someone deployed this commit by naming it, which says nothing
+// of where the branch is. A redelivered push must not undo that.
+func choseCommit(b *kube.KusoBuild) bool {
+	by := b.Annotations[annTriggerSource]
+	return (by == "user" || by == "api") && b.Annotations[annRefFromBranch] != "true"
 }
 
 // askedAt is when a push or a person last asked for this build's commit.
