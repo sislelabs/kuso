@@ -201,7 +201,9 @@ CREATE EVENT app.e_root ON SCHEDULE EVERY 1 DAY DISABLE DO SELECT 1`)
 		t.Error("mysqldump runs without --single-transaction, so it locks tables for the whole dump")
 	}
 
-	sql("DELETE FROM t WHERE id > 1; DROP PROCEDURE p_count; UPDATE gen SET a = 99, bn = NULL; DROP TABLE `odd name``q`; DROP TABLE other.o;")
+	sql("DELETE FROM t WHERE id > 1; DROP PROCEDURE p_count; UPDATE gen SET a = 99, bn = NULL; DROP TABLE `odd name``q`")
+	// data-2: the second database is gone, as on a rebuilt addon.
+	root("DROP DATABASE other; REVOKE ALL ON other.* FROM kuso")
 	root("DROP TRIGGER app.trg; DROP VIEW app.v_root; DROP PROCEDURE app.p_root; DROP EVENT app.e_root; DROP TABLE app.aaa_big; SET GLOBAL max_allowed_packet = 67108864")
 	p, _ := backup.NewDefaultRegistry().For("mysql")
 	if out, err := inImage(p.RestoreScript(), "KEY="+dumpKey, adminPW); err != nil {
@@ -223,7 +225,7 @@ CREATE EVENT app.e_root ON SCHEDULE EVERY 1 DAY DISABLE DO SELECT 1`)
 	if err != nil {
 		t.Fatalf("a second database has no dump: %v\n%s", err, otherKey)
 	}
-	if out, err := inImage(p.RestoreScript(), "KEY="+strings.TrimSpace(otherKey), "MYSQL_DB=other"); err != nil {
+	if out, err := inImage(p.RestoreScript(), "KEY="+strings.TrimSpace(otherKey), "MYSQL_DB=other", "RESTORE_CREATE_DB=1", adminPW); err != nil {
 		t.Fatalf("restore the second database: %v\n%s", err, out)
 	}
 	if got := sql(`SELECT id FROM other.o`); got != "7" {
