@@ -157,7 +157,10 @@ func (a buildRecordLookupAdapter) GetBuildImage(ctx context.Context, project, bu
 // kind/project/service tuple to the right notify.RunStarted/
 // RunSucceeded/RunFailed helper and dispatching via the same
 // Dispatcher.Emit path the build adapter uses.
-type runsNotifyAdapter struct{ d *notify.Dispatcher }
+type runsNotifyAdapter struct {
+	d      *notify.Dispatcher
+	logger *slog.Logger
+}
 
 func (a runsNotifyAdapter) Emit(e runs.RunEvent) {
 	var ev notify.Event
@@ -174,6 +177,13 @@ func (a runsNotifyAdapter) Emit(e runs.RunEvent) {
 		return
 	}
 	ev.Env = e.Env
+	if e.Kind == "succeeded" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := a.d.CloseMistypedRuns(ctx, &ev); err != nil {
+			a.logger.Warn("look for the failed runs this one corrects", "run", e.RunName, "err", err)
+		}
+	}
 	a.d.Emit(ev)
 }
 

@@ -66,6 +66,11 @@ type Dispatcher struct {
 	// Notifier receives a failure event when a preview is refused (for
 	// example its database clone failed). nil = log only.
 	Notifier builds.EventEmitter
+	// PreviewRemoved and PushHandled end the open problems of a preview that
+	// is gone, and of a delivery that a later one made up for
+	// (notify.Dispatcher). nil = they stay until they age out.
+	PreviewRemoved func(ctx context.Context, project, env string, services []string) error
+	PushHandled    func(ctx context.Context, p notify.PushEvent) error
 	// Reconciler applies config-as-code: on a push to the default
 	// branch it fetches kuso.yaml via the GitHub Contents API and
 	// applies it before builds run. nil on kube-less installs — the
@@ -865,12 +870,16 @@ func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject
 			d.Logger.Info("PR closed → cancelled in-flight preview builds", "project", proj.Name, "pr", pr.Number, "cancelled", n)
 		}
 	}
+	var removed []string
 	for _, fqn := range svcFQNs {
 		if err := d.deletePreviewEnv(ctx, proj.Name, fqn, pr.Number); err != nil {
 			d.Logger.Warn("delete preview env", "service", fqn, "pr", pr.Number, "err", err)
 			failed = append(failed, err)
+			continue
 		}
+		removed = append(removed, strings.TrimPrefix(fqn, proj.Name+"-"))
 	}
+	d.previewRemoved(ctx, proj.Name, targetOf(pr), removed)
 	others, err := d.otherPreviewEnvsForPR(ctx, ns, proj.Name, pr.Number, envNames)
 	if err != nil {
 		// Unknown: keep the shared clones rather than drop a DB another
@@ -907,6 +916,17 @@ func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject
 	// Close the reviewer row (audit history stays).
 	d.closeReviewerSurface(ctx, proj.Name, pr.Number)
 	return errors.Join(failed...)
+}
+
+// previewRemoved also covers a preview that never came up: its failures are
+// what is left of it.
+func (d *Dispatcher) previewRemoved(ctx context.Context, project string, t previewTarget, services []string) {
+	if d.PreviewRemoved == nil || len(services) == 0 {
+		return
+	}
+	if err := d.PreviewRemoved(ctx, project, t.scope(), services); err != nil {
+		d.Logger.Warn("close the removed preview's problems", "project", project, "preview", t.String(), "err", err)
+	}
 }
 
 // otherPreviewEnvsForPR lists the project's live preview envs for PR #N
