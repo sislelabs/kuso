@@ -100,14 +100,17 @@ var commandCases = map[string]string{
 	"PGPASSWORD=${X:-hunter2 b} psql -h db":            "PGPASSWORD=M psql -h db",
 	`sh -c 'PGPASSWORD=$(echo "hunter2 b") psql -h' y`: `sh -c 'PGPASSWORD=M psql -h' y`,
 
-	"psql postgres://app:hunter2Pass=@db/app":      "psql postgres://app:M@db/app",
-	`post {"url":"http://h:80","password":"p@ss"}`: `post {"url":"http://h:80","password":"M"}`,
-	"run http://h:80,PASSWORD=hunt@er2":            "run http://h:80,PASSWORD=M",
+	"psql postgres://app:hunter2Pass=@db/app":      "psql postgres://app:M",
+	`post {"url":"http://h:80","password":"p@ss"}`: `post {"url":"http://h:M"}`,
+	"run http://h:80,PASSWORD=hunt@er2":            "run http://h:M",
 	`run "https://h",password:hunt@er2`:            `run "https://h",password:M`,
+	"psql postgres://app:42,hunter2@db/app":        "psql postgres://app:M@db/app",
+	"psql postgres://app:hunter2;xPass=abc@db/app": "psql postgres://app:M",
+	"curl https://ghp,hunt;er2@api.example.com":    "curl https://M@api.example.com",
 	"psql postgres://app:a;b&c@db/app":             "psql postgres://app:M@db/app",
 	"PASSWORD=$(echo a \\\n\"b c\" d) x":           "PASSWORD=M x",
 	"sh -c \"PASSWORD=$(echo a \\\n\"b c\" d) x\"": "sh -c \"PASSWORD=M x\"",
-	"psql postgres://app:secret:abc@db/app":        "psql postgres://app:M@db/app",
+	"psql postgres://app:secret:abc@db/app":        "psql postgres://app:M",
 	"openssl x --passin pass:hunter2 -y":           "openssl x --passin pass:M -y",
 	"tool --key-pass pass:hunter2":                 "tool --key-pass pass:M",
 
@@ -202,6 +205,27 @@ func TestLongInputIsMaskedWhole(t *testing.T) {
 	}
 	if got := Argv([]string{"sh", "-c", long, "x"}); len(got) != 4 || strings.Contains(strings.Join(got, ""), "hunter2") {
 		t.Errorf("Argv: %d arguments, %.80q", len(got), got)
+	}
+}
+
+// Credentials next to each other must not hide one another.
+func TestCommand_NeighboursKeepNoSecret(t *testing.T) {
+	parts := []string{
+		"postgres://app:hunter2@db/x", "https://hunter2@h", "https://h:80", "PASSWORD=hunter2", "--password hunter2",
+		"PASSWORD=hunt@hunter2", `"password":"hunter2"`, "redis-cli -a hunter2", "https://hooks.slack.com/services/hunter2", "x",
+	}
+	for _, sep := range []string{" ", ",", ";", "&", `"`, "'", `","`} {
+		for _, a := range parts {
+			for _, b := range parts {
+				in := a + sep + b
+				if sep != " " && (strings.HasPrefix(b, "--") || strings.HasPrefix(b, "redis")) {
+					continue
+				}
+				if got := Command(in); strings.Contains(got, "hunter2") {
+					t.Errorf("Command(%q) = %q", in, got)
+				}
+			}
+		}
 	}
 }
 

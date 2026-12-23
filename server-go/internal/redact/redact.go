@@ -17,7 +17,7 @@ func URL(raw string) string {
 	if err != nil {
 		return Mask
 	}
-	out := maskPathSecrets(raw)
+	out := maskSpans(raw, pathSecretSpans(raw))
 	if u.User != nil {
 		// Parse takes the authority up to the last @ before the path.
 		start := strings.Index(out, "//") + 2
