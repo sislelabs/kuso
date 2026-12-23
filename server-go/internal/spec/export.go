@@ -306,7 +306,7 @@ func serviceRefValues(project, ns string, svcs []kube.KusoService) map[string]st
 // addon-conn pattern (`<project>-<addon>-conn` or the pending-mode
 // `<addon>-conn`); any other secret ref (a hand-managed Secret) is
 // omitted because there is no faithful YAML form for it. So is an empty
-// literal, which Parse refuses; File.NotCarried names both.
+// literal, which kuso can't store; File.NotCarried names both.
 func exportEnv(project string, envVars []kube.KusoEnvVar) map[string]EnvValue {
 	out := map[string]EnvValue{}
 	for _, e := range envVars {
