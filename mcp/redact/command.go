@@ -4,6 +4,7 @@ package redact
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -69,13 +70,12 @@ const sameCommand = `(?:'[^']*'|"[^"]*"|[^|;&\n])*?`
 
 var (
 	// The user may be empty and the password hold an unescaped @.
-	userinfoRE      = regexp.MustCompile(`(//[^/\s:@?#]*:)([^@\s]+(?:@[^@/\s]*)*)@`)
-	plainUserinfoRE = regexp.MustCompile(`(//[^/\s:@?#"',;&]*:)([^@\s"',;&]+)@`)
+	userinfoRE = regexp.MustCompile(`(//[^/\s:@?#]*:)([^@\s]+(?:@[^@/\s]*)*)@`)
 	// http://host:3000/a@b has a port there, not a password.
-	portRE = regexp.MustCompile(`^\d{1,5}[/?#"',;&]`)
+	portRE = regexp.MustCompile(`^\d{1,5}[/?#]`)
 	// A lone http(s) user is where a token goes. Other schemes put a login
 	// name there (ssh://git@host, postgres://app@db).
-	tokenUserRE = regexp.MustCompile(`(?i)(https?://)([^/\s:@?#'",;&]+)@`)
+	tokenUserRE = regexp.MustCompile(`(?i)(https?://)([^/\s:@?#'"]+)@`)
 	// Webhooks whose path is the credential.
 	pathSecretRE  = regexp.MustCompile(`(?i)(//hooks\.slack(?:-gov)?\.com/(?:services|workflows|triggers)/|//api\.telegram\.org/(?:file/)?bot|//(?:\w+\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/)([^\s?#'"&;|<>)\x60\x{e000}-\x{e00b}]+)`)
 	opensslPassRE = regexp.MustCompile(`\s--?(?:[\w-]+-)?pass(?:in|out)?\s+["']?pass:(\S)`)
@@ -95,63 +95,72 @@ func Command(cmd string) string {
 	if len(cmd) > maxLen {
 		return Mask
 	}
-	// Before the names: a password in a URL can look like one ("app:xPass=@db").
-	// Only plain ones, so a URL doesn't swallow the value after it; the rest
-	// at the end.
-	cmd = maskURLUsers(cmd, plainUserinfoRE)
+	// Every rule reads the original text and what any of them finds is
+	// masked: run one after another, one's mask hid the next one's match.
+	var spans []span
 	for _, re := range shortFlagCredentialREs {
-		cmd = maskValues(cmd, re, func(s string, m []int, outer string) (int, int) {
+		spans = append(spans, valueSpans(cmd, re, func(s string, m []int, outer string) (int, int) {
 			return m[2], wordEnd(s, m[2], outer)
-		})
+		})...)
 	}
-	cmd = maskValues(cmd, opensslPassRE, func(s string, m []int, outer string) (int, int) {
+	spans = append(spans, valueSpans(cmd, opensslPassRE, func(s string, m []int, outer string) (int, int) {
 		if q := quoteAt(s, m[2]-len(`"pass:`)); q != "" && q == outer {
 			return m[2], closing(s, m[2], q, "")
 		}
 		return m[2], wordEnd(s, m[2], outer)
-	})
-	cmd = maskValues(cmd, secretKeyRE, keyValue)
-	return maskURLUsers(maskPathSecrets(cmd), userinfoRE)
+	})...)
+	spans = append(spans, valueSpans(cmd, secretKeyRE, keyValue)...)
+	spans = append(spans, pathSecretSpans(cmd)...)
+	for _, m := range userinfoRE.FindAllStringSubmatchIndex(cmd, -1) {
+		if !portRE.MatchString(cmd[m[4]:m[5]]) {
+			spans = append(spans, span{m[4], m[5]})
+		}
+	}
+	for _, m := range tokenUserRE.FindAllStringSubmatchIndex(cmd, -1) {
+		if cmd[m[4]:m[5]] != "git" {
+			spans = append(spans, span{m[4], m[5]})
+		}
+	}
+	return maskSpans(cmd, spans)
 }
 
-func maskURLUsers(cmd string, passwordRE *regexp.Regexp) string {
-	cmd = passwordRE.ReplaceAllStringFunc(cmd, func(u string) string {
-		m := passwordRE.FindStringSubmatch(u)
-		if portRE.MatchString(m[2]) {
-			return u
-		}
-		return m[1] + Mask + "@"
-	})
-	return tokenUserRE.ReplaceAllStringFunc(cmd, func(u string) string {
-		m := tokenUserRE.FindStringSubmatch(u)
-		if m[2] == "git" {
-			return u
-		}
-		return m[1] + Mask + "@"
-	})
-}
+type span struct{ from, to int }
 
-// maskPathSecrets masks the secret part of a webhook address, keeping the
+// pathSecretSpans finds the secret part of webhook addresses, leaving the
 // Telegram method after it.
-func maskPathSecrets(s string) string {
-	return pathSecretRE.ReplaceAllStringFunc(s, func(u string) string {
-		m := pathSecretRE.FindStringSubmatch(u)
-		rest := ""
-		if strings.HasSuffix(strings.ToLower(m[1]), "bot") {
-			if i := strings.IndexByte(m[2], '/'); i >= 0 {
-				rest = m[2][i:]
-			}
+func pathSecretSpans(s string) []span {
+	var spans []span
+	for _, m := range pathSecretRE.FindAllStringSubmatchIndex(s, -1) {
+		from, to := m[4], m[5]
+		if strings.HasSuffix(strings.ToLower(s[m[2]:m[3]]), "bot") {
+			to = min(to, until(s, from, "/"))
 		}
-		return m[1] + Mask + rest
-	})
+		spans = append(spans, span{from, to})
+	}
+	return spans
 }
 
-// maskValues masks the span value returns for each match of re; an empty
-// span masks nothing. outer is the quote the match ends inside of, or "".
-func maskValues(cmd string, re *regexp.Regexp, value func(s string, m []int, outer string) (from, to int)) string {
-	s := " " + cmd // so a name at the start has a character before it
+func maskSpans(s string, spans []span) string {
+	slices.SortFunc(spans, func(a, b span) int { return a.from - b.from })
 	var out strings.Builder
-	outer, scanned, done := "", 0, 0
+	done := 0
+	for i := 0; i < len(spans); {
+		from, to := spans[i].from, spans[i].to
+		for i++; i < len(spans) && spans[i].from <= to; i++ {
+			to = max(to, spans[i].to)
+		}
+		out.WriteString(s[done:from] + Mask)
+		done = to
+	}
+	return out.String() + s[done:]
+}
+
+// valueSpans collects the span value returns for each match of re; an empty
+// one is left out. outer is the quote the match ends inside of, or "".
+func valueSpans(cmd string, re *regexp.Regexp, value func(s string, m []int, outer string) (from, to int)) []span {
+	s := " " + cmd // so a name at the start has a character before it
+	var spans []span
+	outer, scanned := "", 0
 	for pos := 0; pos < len(s); {
 		m := re.FindStringSubmatchIndex(s[pos:])
 		if m == nil {
@@ -175,10 +184,10 @@ func maskValues(cmd string, re *regexp.Regexp, value func(s string, m []int, out
 			pos = m[1]
 			continue
 		}
-		out.WriteString(s[done:from] + Mask)
-		done, pos = to, to
+		spans = append(spans, span{from - 1, to - 1})
+		pos = to
 	}
-	return (out.String() + s[done:])[1:]
+	return spans
 }
 
 // keyValue is the span of the value of the name a secretKeyRE match found.
