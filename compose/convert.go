@@ -488,7 +488,7 @@ func convertEnv(svc types.ServiceConfig, addons map[string]addonRef, apps map[st
 		default:
 			env[k] = val
 			for _, name := range addressedNames(val, addons) {
-				rep.flag(svc.Name, "env %s=%q names datastore `%s`, which doesn't resolve in kuso — kept as is; point it at the right `${{ %s.<KEY> }}` by hand", k, val, name, addons[name].slug)
+				rep.flag(svc.Name, "env %s names datastore `%s`, which doesn't resolve in kuso — kept as is; point it at the right `${{ %s.<KEY> }}` by hand", k, name, addons[name].slug)
 			}
 		}
 	}

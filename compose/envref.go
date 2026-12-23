@@ -365,16 +365,16 @@ func rewriteAppRefs(svc types.ServiceConfig, keys []string, env map[string]strin
 		}
 		if a == nil {
 			for _, name := range addressedNames(val, apps) {
-				rep.flag(svc.Name, "env %s=%q names compose service `%s`, which doesn't resolve in kuso — kept as is because a reference has to be the whole value; use `${{ <service>.URL }}` (or HOST, PORT) as the whole value", k, val, name)
+				rep.flag(svc.Name, "env %s names compose service `%s`, which doesn't resolve in kuso — kept as is because a reference has to be the whole value; use `${{ <service>.URL }}` (or HOST, PORT) as the whole value", k, name)
 			}
 			continue
 		}
 		ref := func(key string) string { return "${{ " + a.slug + "." + key + " }}" }
 		keep := func(why string) {
-			rep.flag(svc.Name, "env %s=%q names compose service `%s`, which doesn't resolve in kuso — kept as is because %s; use %s", k, val, host, why, "`${{ <service>.URL }}` (or HOST, PORT) as the whole value")
+			rep.flag(svc.Name, "env %s names compose service `%s`, which doesn't resolve in kuso — kept as is because %s; use %s", k, host, why, "`${{ <service>.URL }}` (or HOST, PORT) as the whole value")
 		}
 		if a.slug == "" {
-			rep.flag(svc.Name, "env %s=%q points at compose service `%s`, which was not imported", k, val, host)
+			rep.flag(svc.Name, "env %s points at compose service `%s`, which was not imported", k, host)
 			continue
 		}
 		if m := plainURLRE.FindStringSubmatch(val); m != nil {

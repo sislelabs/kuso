@@ -71,13 +71,13 @@ func flagCommandAddresses(svc types.ServiceConfig, command []string, addons map[
 	for _, name := range addressedNames(text, apps) {
 		slug := apps[name].slug
 		if slug == "" {
-			rep.flag(svc.Name, "command %q calls compose service `%s`, which was not imported", text, name)
+			rep.flag(svc.Name, "command calls compose service `%s`, which was not imported", name)
 			continue
 		}
-		rep.flag(svc.Name, "command %q calls compose service `%s`, which doesn't resolve in kuso — kept as is; set env vars to `${{ %s.HOST }}` and `${{ %s.PORT }}` (or `${{ %s.URL }}`) and write them as `$(NAME)` in the command", text, name, slug, slug, slug)
+		rep.flag(svc.Name, "command calls compose service `%s`, which doesn't resolve in kuso — kept as is; set env vars to `${{ %s.HOST }}` and `${{ %s.PORT }}` (or `${{ %s.URL }}`) and write them as `$(NAME)` in the command", name, slug, slug, slug)
 	}
 	for _, name := range addressedNames(text, addons) {
 		slug := addons[name].slug
-		rep.flag(svc.Name, "command %q calls datastore `%s`, which doesn't resolve in kuso — kept as is; use addon `%s`'s connection variables, written as `$(NAME)` in the command", text, name, slug)
+		rep.flag(svc.Name, "command calls datastore `%s`, which doesn't resolve in kuso — kept as is; use addon `%s`'s connection variables, written as `$(NAME)` in the command", name, slug)
 	}
 }
