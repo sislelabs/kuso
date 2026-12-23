@@ -488,21 +488,31 @@ case "${JOB_NAME:-}" in
     fi
     TS=$(cat /tmp/.run-stamp) ;;
 esac
-landed() { # <manifest key>
-  # Exit 1 is "no such object". Anything else is no answer, which a fresh pod
-  # gets until its NetworkPolicy is programmed; without one, back up again.
-  [ -z "${NO_LISTING:-}" ] || return 1
+s3_found() { # <key prefix>: lists it into FOUND, fails when S3 doesn't answer
   for _try in 1 2 3 4 5; do
     _rc=0
-    _found=$(aws s3 ls --endpoint-url "${S3_ENDPOINT}" "s3://${BUCKET}/$1" 2>/dev/null) || _rc=$?
-    case "${_rc}" in
-      0) case "${_found}" in *"${1##*/}"*) echo "==> $1 is there from an earlier attempt of this run"; return 0 ;; esac; return 1 ;;
-      1) return 1 ;;
-    esac
+    FOUND=$(aws s3 ls --endpoint-url "${S3_ENDPOINT}" "s3://${BUCKET}/$1" 2>/dev/null) || _rc=$?
+    # Exit 1 is "no such object".
+    [ "${_rc}" -gt 1 ] || return 0
     sleep 3
   done
-  NO_LISTING=1
   return 1
+}
+# Without an answer (no list permission, or a NetworkPolicy not programmed
+# yet) what an earlier attempt stored is unknown: take a stamp of our own
+# rather than write over it.
+if ! s3_found "${PROJECT}/${ADDON}/${TS}"; then
+  NO_LISTING=1
+  TS=$(date -u +%Y%m%dT%H%M%SZ)
+fi
+landed() { # <manifest key>
+  [ -z "${NO_LISTING:-}" ] || return 1
+  if ! s3_found "$1"; then
+    echo "ERROR: S3 stopped answering, so it is unknown whether $1 is there already" >&2
+    exit 1
+  fi
+  printf '%s\n' "${FOUND}" | awk -v k="${1##*/}" '$NF == k { f = 1 } END { exit !f }' || return 1
+  echo "==> $1 is there from an earlier attempt of this run"
 }
 {{- end -}}
 
