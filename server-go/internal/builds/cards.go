@@ -416,7 +416,7 @@ func singleTargetEnv(targets []buildTarget) string {
 
 // deployedExtra tells the feed what a build.succeeded closes: Env already
 // names a single environment, several are listed, and an image that was
-// not deployed closes nothing (db.deployedLater).
+// not deployed closes nothing (db.closerKeys).
 func deployedExtra(short string, targets []buildTarget, notDeployed bool) map[string]string {
 	if notDeployed {
 		return map[string]string{"notDeployed": "true"}
@@ -433,7 +433,7 @@ func deployedExtra(short string, targets []buildTarget, notDeployed bool) map[st
 
 // failedExtra names the environments a failure is about when there are
 // several; Env already names a single one. The failure stays open until each
-// of them was deployed again (db.deployedLater).
+// of them was deployed again (db.problemParts).
 func failedExtra(targets []buildTarget) map[string]string {
 	if len(targets) < 2 {
 		return nil

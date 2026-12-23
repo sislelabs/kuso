@@ -103,6 +103,9 @@ type Service struct {
 	// returns an error when no channel got the event, so the warning is
 	// retried before anything is deleted. nil = the reclaim runs silently.
 	Notify func(notify.Event) error
+	// PreviewRemoved ends the open problems of a preview env that was
+	// deleted (notify.Dispatcher). nil = they stay until they age out.
+	PreviewRemoved func(ctx context.Context, project, env string, services []string) error
 
 	// ProvisionInstanceAddon provisions the per-project database +
 	// <addon>-conn secret for an instance-shared addon (spec.useInstanceAddon)
