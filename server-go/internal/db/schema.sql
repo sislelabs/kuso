@@ -348,10 +348,11 @@ CREATE INDEX IF NOT EXISTS "NotificationEvent_readAt_idx" ON "NotificationEvent"
 -- Per-project feed (non-admin bell): WHERE project IN (...) ORDER BY id DESC.
 -- See migrations/0005. Kept in the baseline so fresh installs get it too.
 CREATE INDEX IF NOT EXISTS "NotificationEvent_project_id_idx" ON "NotificationEvent"("project", "id" DESC);
--- attentionPredicate's closer lookups (notification_events.go): a problem
--- row probes for a later closing row by these keys instead of scanning
--- every later row. The table is capped per project (~70k rows at 100
--- projects), so the plain build takes well under a second.
+-- This index and the three alert ones below serve the attention predicate
+-- of servers up to v0.58.0, which still run during a rolling update; the
+-- current one (notification_events.go) reads the closing rows once instead.
+-- The table is capped per project (~70k rows at 100 projects), so the plain
+-- build takes well under a second.
 CREATE INDEX IF NOT EXISTS "NotificationEvent_closer_idx" ON "NotificationEvent"
     (COALESCE("project", ''), "type", COALESCE("service", ''), "id");
 CREATE INDEX IF NOT EXISTS "NotificationEvent_alert_rule_idx" ON "NotificationEvent"
