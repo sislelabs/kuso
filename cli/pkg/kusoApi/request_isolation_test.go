@@ -19,7 +19,7 @@ func recordingServer(t *testing.T) (*httptest.Server, *[]seenReq) {
 		b, _ := io.ReadAll(r.Body)
 		seen = append(seen, seenReq{r.Method, r.URL.Path, string(b), r.Header.Get("Authorization"),
 			r.Header.Get("Content-Type"), r.Header.Get("Accept"), r.Header.Get("User-Agent")})
-		w.WriteHeader(http.StatusOK)
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	t.Cleanup(srv.Close)
 	return srv, &seen

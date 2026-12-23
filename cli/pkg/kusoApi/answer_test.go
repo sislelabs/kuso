@@ -64,3 +64,51 @@ func TestWritesNeedAnAnswerFromKuso(t *testing.T) {
 	}
 	_ = resp.RawBody().Close()
 }
+
+// A 200 from a proxy that isn't a web page must not read as "deleted" either.
+func TestWritesRefuseAnAnswerThatIsNotKusos(t *testing.T) {
+	type answer struct {
+		status            int
+		ctype, body, kuso string
+	}
+	var a answer
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header()["Content-Type"] = nil // no sniffed type
+		if a.ctype != "" {
+			w.Header().Set("Content-Type", a.ctype)
+		}
+		if a.kuso != "" {
+			w.Header().Set("X-Kuso-Server-Version", a.kuso)
+		}
+		w.WriteHeader(a.status)
+		_, _ = w.Write([]byte(a.body))
+	}))
+	defer srv.Close()
+	k := &KusoClient{}
+	k.Init(srv.URL, "tok")
+	for name, c := range map[string]struct {
+		answer
+		method string
+		ok     bool
+	}{
+		"plain text":              {answer{200, "text/plain; charset=utf-8", "OK", ""}, "DELETE", false},
+		"no content type":         {answer{200, "", "OK", ""}, "POST", false},
+		"empty 200":               {answer{200, "", "", ""}, "DELETE", false},
+		"accepted by a proxy":     {answer{202, "text/plain", "queued", ""}, "PUT", false},
+		"read of text":            {answer{200, "text/plain", "OK", ""}, "GET", true},
+		"json":                    {answer{200, "application/json", `{}`, ""}, "DELETE", true},
+		"old server, sniffed":     {answer{200, "text/plain; charset=utf-8", `{"ok":true}`, ""}, "POST", true},
+		"old server, 204":         {answer{204, "", "", ""}, "DELETE", true},
+		"old server, bare 202":    {answer{202, "", "", ""}, "POST", true},
+		"old server, a file":      {answer{200, "application/gzip", "\x1f\x8b", ""}, "POST", true},
+		"kuso, bare 200":          {answer{200, "", "", "v0.58.0"}, "POST", true},
+		"kuso, text":              {answer{200, "text/plain", "done", "v0.58.0"}, "POST", true},
+		"kuso, shell script":      {answer{200, "text/x-shellscript; charset=utf-8", "#!/bin/sh", ""}, "POST", true},
+		"error text stays itself": {answer{502, "text/plain", "bad gateway", ""}, "POST", true},
+	} {
+		a = c.answer
+		if _, err := k.Raw(c.method, "/api/x", nil, nil); (err == nil) != c.ok || err != nil && !errors.Is(err, ErrNotKuso) {
+			t.Errorf("%s: err = %v, want accepted = %v", name, err, c.ok)
+		}
+	}
+}

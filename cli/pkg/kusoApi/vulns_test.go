@@ -18,7 +18,7 @@ func TestVulnsClient_Contract(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		got = seen{r.Method, r.URL.Path, r.URL.RawQuery, string(b)}
-		w.WriteHeader(http.StatusOK)
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	defer srv.Close()
 	k := &KusoClient{}

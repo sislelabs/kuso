@@ -142,3 +142,61 @@ func TestUpgradeWaitDefaultsToJobDeadline(t *testing.T) {
 		}
 	}
 }
+
+// The server sends the release's flags inside manifest; read from the top
+// level, the breaking warning never printed.
+func TestUpgradeCheck_SaysWhatIsInTheWay(t *testing.T) {
+	const breaking = `{"current":"v0.57.2","latest":"v0.58.0","needsUpdate":true,"canAutoUpgrade":false,"blockedReason":"release marked as breaking","manifest":{"breaking":true,"crds":{"minServer":"v0.4.0"}}}`
+	// What a v0.57.2 server answers: it doesn't report minServer itself.
+	const skipped = `{"current":"v0.57.2","latest":"v0.58.1","needsUpdate":true,"canAutoUpgrade":true,"manifest":{"breaking":false,"crds":{"minServer":"v0.58.0"}}}`
+	const canary = `{"current":"v0.58.0","latest":"v0.58.1","needsUpdate":true,"canAutoUpgrade":false,"blockedReason":"canary window","manifest":{"crds":{"minServer":"v0.58.0"}}}`
+	const current = `{"current":"v0.58.0","latest":"v0.58.0","needsUpdate":false,"canAutoUpgrade":false,"blockedReason":"release marked as breaking","manifest":{"breaking":true}}`
+	for _, c := range []struct {
+		name, state string
+		args        []string
+		want, not   string
+		posts       bool
+	}{
+		{"breaking", breaking, []string{"--check"}, "WARNING: v0.58.0 has breaking changes", "", false},
+		{"breaking reason", breaking, []string{"--check"}, "Blocked: release marked as breaking", "", false},
+		{"breaking not started", breaking, []string{"--yes"}, "release marked as breaking", "Starting", false},
+		{"breaking pinned", breaking, []string{"--yes", "--version", "v0.58.0"}, "WARNING: v0.58.0 has breaking", "Blocked", true},
+		{"skipped", skipped, []string{"--check"}, "kuso upgrade --version v0.58.0", "WARNING", false},
+		{"skipped not started", skipped, []string{"--yes"}, "kuso upgrade --version v0.58.0", "Starting", false},
+		{"skipped, pinned", skipped, []string{"--yes", "--version", "v0.58.1"}, "kuso upgrade --version v0.58.0", "Starting", false},
+		{"skipped, the one in between", skipped, []string{"--yes", "--version", "v0.58.0"}, "Upgrade finished", "Blocked", true},
+		{"canary", canary, []string{"--check"}, "Blocked: canary window", "WARNING", false},
+		{"up to date", current, []string{"--check"}, "Current: v0.58.0", "breaking", false},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			posted := false
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch r.URL.Path {
+				case "/api/system/update":
+					posted = true
+					_, _ = io.WriteString(w, `{"job":"j"}`)
+				case "/api/system/update/status":
+					_, _ = io.WriteString(w, `{"phase":"done"}`)
+				default:
+					_, _ = io.WriteString(w, c.state)
+				}
+			}))
+			defer srv.Close()
+			api = &kusoApi.KusoClient{}
+			api.Init(srv.URL, "test-token")
+			t.Cleanup(func() { api, upgradeYes, upgradeCheck, upgradeVersion = nil, false, false, "" })
+			var err error
+			out := captureStdout(t, func() { _, err = runRoot(t, append([]string{"upgrade"}, c.args...)...) })
+			if err != nil {
+				out += err.Error()
+			}
+			if !strings.Contains(out, c.want) || c.not != "" && strings.Contains(out, c.not) {
+				t.Errorf("want %q and not %q, got:\n%s", c.want, c.not, out)
+			}
+			if posted != c.posts {
+				t.Errorf("update started: %v, want %v", posted, c.posts)
+			}
+		})
+	}
+}
