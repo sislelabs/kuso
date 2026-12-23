@@ -78,6 +78,44 @@ func (d *DB) EnqueueOutbox(ctx context.Context, notificationID string, eventType
 	return id, nil
 }
 
+// outboxLive is a row still to be delivered. The 10 is MaxOutboxAttempts, a
+// literal so that it matches the predicate of outboxTurnIndex.
+const outboxLive = `"deliveredAt" IS NULL AND "attempts" < 10`
+
+const outboxProject = `COALESCE("payload"->>'project', '')`
+
+// outboxSubject is what a row is about, within its project: a service, or ”
+// for the whole project. Without a project it is the alert rule, the node or
+// the platform component, so that a problem and its recovery share it and
+// two unrelated problems don't.
+const outboxSubject = `CASE
+	WHEN COALESCE("payload"->>'project', '') <> '' THEN COALESCE("payload"->>'service', '')
+	WHEN "eventType" LIKE 'uptime.%' THEN 'uptime'
+	WHEN "eventType" LIKE 'ingress.%' OR "payload"->'extra'->>'component' LIKE 'ingress%' THEN 'ingress'
+	WHEN "eventType" = 'alert.engine_degraded' OR "payload"->'extra'->>'component' LIKE 'alert engine%' THEN 'alert engine'
+	ELSE COALESCE("payload"->'extra'->>'rule_id', "payload"->'extra'->>'component', "payload"->'extra'->>'node', split_part("eventType", '.', 1))
+	END`
+
+// outboxTurnIndex finds the first live row of every subject without reading
+// the whole backlog. It is built after boot (deferredIndexes); until then,
+// and on a database that can't build it, the backlog is read.
+const outboxTurnIndex = "NotificationOutbox_turn_idx"
+
+const outboxTurnIndexDef = `("notificationId", (` + outboxProject + `), (` + outboxSubject + `), "id") WHERE ` + outboxLive
+
+const outboxHeadRow = `SELECT "notificationId" AS channel, ` + outboxProject + ` AS project, ` + outboxSubject + ` AS subject,
+	"id", "eventType", "nextAttemptAt", "holdUntil" FROM "NotificationOutbox" WHERE ` + outboxLive
+
+const outboxHeadOrder = ` ORDER BY "notificationId", ` + outboxProject + `, ` + outboxSubject + `, "id"`
+
+const outboxHeadsScan = `SELECT DISTINCT ON (channel, project, subject) * FROM (` + outboxHeadRow + `) live ORDER BY channel, project, subject, "id"`
+
+// outboxHeadsIndexed steps from one subject's first row to the next one's.
+const outboxHeadsIndexed = `(` + outboxHeadRow + outboxHeadOrder + ` LIMIT 1)
+	UNION ALL
+	SELECT n.* FROM head h CROSS JOIN LATERAL (` + outboxHeadRow + `
+		AND ("notificationId", ` + outboxProject + `, ` + outboxSubject + `) > (h.channel, h.project, h.subject)` + outboxHeadOrder + ` LIMIT 1) n`
+
 // ClaimOutboxRow leases the next due row and returns it with no transaction
 // held, so a slow webhook pins no DB connection. The caller delivers and then
 // records the outcome with one of the methods below; if it dies first, the
@@ -87,9 +125,11 @@ func (d *DB) EnqueueOutbox(ctx context.Context, notificationID string, eventType
 //   - One channel gets one message at a time. While one is being sent, or the
 //     channel asked for a pause (HoldOutboxChannel), "holdUntil" on that row
 //     keeps the channel's other rows back on every replica.
-//   - A row that failed keeps the later ones about the same project and
-//     service back until it is delivered or given up, so "Back up" can't
-//     overtake "Down".
+//   - A row that failed keeps the later ones about the same thing back until
+//     it is delivered or given up, so "Back up" can't overtake "Down". The
+//     same thing is outboxSubject; a row about a whole project ("2 services
+//     down") and one about any of its services wait for each other, and so do
+//     a cluster-wide outage and any service's.
 //
 // Returns ErrNoOutboxRow when nothing is due.
 func (d *DB) ClaimOutboxRow(ctx context.Context) (*OutboxRow, error) {
@@ -99,31 +139,45 @@ func (d *DB) ClaimOutboxRow(ctx context.Context) (*OutboxRow, error) {
 	}
 	defer func() { _ = tx.Rollback() }()
 	// Two claims at once would not see each other's hold.
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('notification-outbox-claim'))`); err != nil {
+	var indexed bool
+	if err := tx.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM pg_index WHERE indexrelid = to_regclass($2) AND indisvalid)
+		FROM pg_advisory_xact_lock(hashtext($1))
+	`, "notification-outbox-claim", quoteIdent(outboxTurnIndex)).Scan(&indexed); err != nil {
 		return nil, fmt.Errorf("claim outbox: lock: %w", err)
+	}
+	heads := outboxHeadsScan
+	if indexed {
+		heads = outboxHeadsIndexed
 	}
 	var r OutboxRow
 	var deliveredAt sql.NullTime
 	err = tx.QueryRowContext(ctx, `
-		WITH live AS (
-			SELECT * FROM "NotificationOutbox" WHERE "deliveredAt" IS NULL AND "attempts" < $1
-		), head AS (
-			SELECT DISTINCT ON ("notificationId", "payload"->>'project', "payload"->>'service') "id", "notificationId", "nextAttemptAt"
-			FROM live ORDER BY "notificationId", "payload"->>'project', "payload"->>'service', "id"
+		WITH RECURSIVE head AS (`+heads+`), turn AS (
+			SELECT *,
+			  MIN("id") OVER (PARTITION BY channel, project) AS first,
+			  MIN("id") FILTER (WHERE subject = '') OVER (PARTITION BY channel, project) AS whole,
+			  MIN("id") FILTER (WHERE project = '' AND subject = 'uptime') OVER (PARTITION BY channel) AS storm,
+			  COALESCE(BOOL_OR("holdUntil" > CURRENT_TIMESTAMP) OVER (PARTITION BY channel), FALSE) AS held
+			FROM head
 		)
 		UPDATE "NotificationOutbox"
-		SET "nextAttemptAt" = CURRENT_TIMESTAMP + make_interval(secs => $2),
-		    "holdUntil" = CURRENT_TIMESTAMP + make_interval(secs => $2)
+		SET "nextAttemptAt" = CURRENT_TIMESTAMP + make_interval(secs => $1),
+		    "holdUntil" = CURRENT_TIMESTAMP + make_interval(secs => $1)
 		WHERE "id" = (
-			SELECT "id" FROM head
-			WHERE "nextAttemptAt" <= CURRENT_TIMESTAMP
-			  AND "notificationId" NOT IN (SELECT "notificationId" FROM live WHERE "holdUntil" > CURRENT_TIMESTAMP)
+			SELECT "id" FROM turn t
+			WHERE NOT held AND "nextAttemptAt" <= CURRENT_TIMESTAMP
+			  AND (project = '' OR (COALESCE(whole, "id") >= "id" AND (subject <> '' OR first >= "id")))
+			  AND ("eventType" NOT LIKE 'uptime.%' OR COALESCE(storm, "id") >= "id")
+			  AND CASE WHEN project = '' AND subject = 'uptime' THEN NOT EXISTS (
+				SELECT 1 FROM "NotificationOutbox" o
+				WHERE `+outboxLive+` AND o."notificationId" = t.channel AND o."eventType" LIKE 'uptime.%' AND o."id" < t."id") ELSE TRUE END
 			ORDER BY "id" LIMIT 1
 		) AND "deliveredAt" IS NULL AND "nextAttemptAt" <= CURRENT_TIMESTAMP
 		RETURNING "id", "notificationId", "eventType", "payload",
 		          "attempts", COALESCE("lastError", ''),
 		          "nextAttemptAt", "deliveredAt", "createdAt"
-	`, MaxOutboxAttempts, OutboxClaimLease.Seconds()).Scan(&r.ID, &r.NotificationID, &r.EventType, &r.Payload,
+	`, OutboxClaimLease.Seconds()).Scan(&r.ID, &r.NotificationID, &r.EventType, &r.Payload,
 		&r.Attempts, &r.LastError, &r.NextAttemptAt, &deliveredAt, &r.CreatedAt)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNoOutboxRow
