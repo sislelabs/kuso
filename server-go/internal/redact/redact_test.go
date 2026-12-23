@@ -100,6 +100,11 @@ var commandCases = map[string]string{
 	"PGPASSWORD=${X:-hunter2 b} psql -h db":            "PGPASSWORD=M psql -h db",
 	`sh -c 'PGPASSWORD=$(echo "hunter2 b") psql -h' y`: `sh -c 'PGPASSWORD=M psql -h' y`,
 
+	"psql postgres://app:hunter2Pass=@db/app": "psql postgres://app:M@db/app",
+	"psql postgres://app:secret:abc@db/app":   "psql postgres://app:M@db/app",
+	"openssl x --passin pass:hunter2 -y":      "openssl x --passin pass:M -y",
+	"tool --key-pass pass:hunter2":            "tool --key-pass pass:M",
+
 	"tool --sort-key=name --sort-key name --keyspace k":             "tool --sort-key=name --sort-key name --keyspace k",
 	"tool primary_key=id partitionKey=id --keyspace=k":              "tool primary_key=id partitionKey=id --keyspace=k",
 	"KEY_PREFIX=app: PUBLIC_KEY=x STRIPE_KEYS_DIR=/x y":             "KEY_PREFIX=app: PUBLIC_KEY=x STRIPE_KEYS_DIR=/x y",
@@ -181,6 +186,16 @@ func TestCommand_HostileInput(t *testing.T) {
 		if d := time.Since(start); d > 5*time.Second {
 			t.Errorf("%.20q took %s", in, d)
 		}
+	}
+}
+
+func TestLongInputIsMaskedWhole(t *testing.T) {
+	long := strings.Repeat("`\"", maxLen/2) + " PASSWORD=hunter2"
+	if got := Command(long); got != Mask {
+		t.Errorf("Command: %.40q", got)
+	}
+	if got := Argv([]string{"sh", "-c", long, "x"}); len(got) != 4 || strings.Contains(strings.Join(got, ""), "hunter2") {
+		t.Errorf("Argv: %d arguments, %.80q", len(got), got)
 	}
 }
 
