@@ -65,6 +65,7 @@ func (cp *controlPlane) wireProjects(ctx context.Context) {
 	kc, logger := cp.kubeClient, cp.logger
 	cp.projSvc = projects.New(kc, cp.namespace)
 	cp.projSvc.Notify = cp.notifyDisp.EmitDurable
+	cp.projSvc.PreviewRemoved = cp.notifyDisp.PreviewRemoved
 	// Heal services whose managed <svc>-secrets Secret exists but was
 	// never mounted on their env CRs (the pre-fix unified-write gap:
 	// values sat in the Secret while pods ran without them). Runs in
@@ -287,7 +288,7 @@ func (cp *controlPlane) wireCronsAndRuns(ctx context.Context) {
 	cp.goSafe(logger, "heal-project-cron-secrets", func() { cp.cronSvc.HealProjectCronSecrets(ctx, logger) })
 	cp.runSvc = runs.New(kc, cp.namespace, logger.With("component", "runs"))
 	cp.runSvc.NSResolver = cp.nsResolver
-	cp.runSvc.Notifier = runsNotifyAdapter{cp.notifyDisp}
+	cp.runSvc.Notifier = runsNotifyAdapter{cp.notifyDisp, logger}
 	if cp.database != nil {
 		cp.runSvc.LogArchive = cp.database
 		cp.runSvc.Sizes = func(ctx context.Context, name string) (map[string]any, string, bool, error) {

@@ -25,6 +25,8 @@ func (cp *controlPlane) wirePreviews(ctx context.Context) {
 	// nil when kube is unavailable — the step is skipped.
 	disp.Reconciler = cp.specRecon
 	disp.Audit = cp.auditSvc
+	disp.PreviewRemoved = cp.notifyDisp.PreviewRemoved
+	disp.PushHandled = cp.notifyDisp.PushHandled
 	// Wire secrets so PR-close cleanup wipes per-env
 	// secrets along with the env CR. Without this, every
 	// closed PR leaks <project>-<service>-pr-N-secrets.

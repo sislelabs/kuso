@@ -45,11 +45,23 @@ func UptimeDown(project string, targets []UptimeTarget) Event {
 		}
 		return e
 	}
+	e.Extra = uptimeExtra(targets)
 	e.Title = fmt.Sprintf("✗ %d services down · %s", len(targets), project)
 	e.Description = uptimeLines(targets, false, false)
 	e.Body = e.Description
 	e.URL = projectURL(project)
 	return e
+}
+
+// uptimeExtra names the services of a card about several, so the feed can
+// close it once each of them has recovered.
+func uptimeExtra(targets []UptimeTarget) map[string]string {
+	names := make([]string, len(targets))
+	for i, t := range targets {
+		names[i] = t.Service
+	}
+	sort.Strings(names)
+	return map[string]string{"services": strings.Join(names, ",")}
 }
 
 // UptimeRecovered: one project's services answer again.
@@ -73,6 +85,7 @@ func UptimeRecovered(project string, targets []UptimeTarget) Event {
 		e.URL = ServiceLink(project, t.Service, "", "")
 		return e
 	}
+	e.Extra = uptimeExtra(targets)
 	e.Title = fmt.Sprintf("✓ %d services back up · %s", len(targets), project)
 	e.Description = uptimeLines(targets, false, true)
 	e.Body = e.Description

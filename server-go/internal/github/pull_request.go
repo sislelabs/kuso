@@ -11,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/notify"
 )
 
 // PullRequestEvent is a pull or merge request event from any git host,
@@ -322,6 +323,8 @@ func (d *Dispatcher) DispatchHookPullRequest(parent context.Context, project, se
 		return fmt.Errorf("%w: request is for %s, %s/%s builds %s", ErrHookSkipped, pr.RepoID, project, service, kube.RepoIdentity(repoURL))
 	}
 	pr.Project = project
+	key := "pr:" + strings.ToLower(pr.Repo) + "#" + strconv.Itoa(pr.Number)
+	push := notify.PushEvent{Source: "Deploy hook", Key: "hook:" + project + ":" + key}
 	run := func() {
 		ctx, cancel := context.WithTimeout(parent, hookPRTimeout)
 		defer cancel()
@@ -349,9 +352,11 @@ func (d *Dispatcher) DispatchHookPullRequest(parent context.Context, project, se
 		pr.Forge = forge
 		if err := d.handlePullRequest(ctx, pr); err != nil {
 			d.Logger.Error("hook pull request", "project", project, "repo", pr.RepoID, "pr", pr.Number, "err", err)
-			d.notifyDispatchFailed("Deploy hook", hookRedeliverFrom, "pull request "+pr.RepoID+"#"+strconv.Itoa(pr.Number), err)
+			d.notifyDispatchFailed(push, hookRedeliverFrom, "pull request "+pr.RepoID+"#"+strconv.Itoa(pr.Number), err)
+			return
 		}
+		d.pullRequestHandled(ctx, push, pr.Action, pr.Repo, pr.Number)
 	}
-	d.serial.submit("pr:"+strings.ToLower(pr.Repo)+"#"+strconv.Itoa(pr.Number), run)
+	d.serial.submit(key, run)
 	return nil
 }

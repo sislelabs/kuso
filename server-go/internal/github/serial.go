@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"kuso/server/internal/builds"
+	"kuso/server/internal/notify"
 	"kuso/server/internal/projects"
 )
 
@@ -93,19 +94,33 @@ func dispatchKey(event string, body []byte) string {
 // handler records the delivery for dedup there, so a delivery that failed
 // or never ran (server restart with a queue) can still be redelivered.
 func (d *Dispatcher) DispatchAsync(parent context.Context, event, deliveryID string, body []byte, timeout time.Duration, onSuccess func()) {
+	key := dispatchKey(event, body)
+	push := notify.PushEvent{Source: "GitHub webhook", Key: key, ID: deliveryID}
 	run := func() {
 		ctx, cancel := context.WithTimeout(parent, timeout)
 		defer cancel()
 		if err := d.Dispatch(ctx, event, body); err != nil {
 			d.Logger.Error("github dispatch", "event", event, "delivery", deliveryID, "err", err)
-			d.notifyDispatchFailed("GitHub webhook", "the GitHub App's Advanced → Recent Deliveries page", event+" delivery "+deliveryID, err)
+			d.notifyDispatchFailed(push, "the GitHub App's Advanced → Recent Deliveries page", event+" delivery "+deliveryID, err)
 			return
+		}
+		if event == "pull_request" {
+			var p struct {
+				Action     string `json:"action"`
+				Number     int    `json:"number"`
+				Repository struct {
+					FullName string `json:"full_name"`
+				} `json:"repository"`
+			}
+			_ = json.Unmarshal(body, &p)
+			d.pullRequestHandled(ctx, push, p.Action, p.Repository.FullName, p.Number)
+		} else {
+			d.pushHandled(ctx, push)
 		}
 		if onSuccess != nil {
 			onSuccess()
 		}
 	}
-	key := dispatchKey(event, body)
 	if key == "" {
 		go run()
 		return
@@ -147,17 +162,44 @@ const hookRedeliverFrom = "the webhook's page in the repository settings"
 // notifyDispatchFailed reports a delivery whose dispatch failed. Its sender
 // already got a 2xx, so without this the lost deploy is visible only in
 // the server log.
-func (d *Dispatcher) notifyDispatchFailed(source, redeliverFrom, delivery string, err error) {
+func (d *Dispatcher) notifyDispatchFailed(p notify.PushEvent, redeliverFrom, delivery string, err error) {
 	if d.Notifier == nil || allReported(err) {
 		return
 	}
 	d.Notifier.Emit(builds.EventEnvelope{
 		Type:  "build.failed",
-		Title: source + " delivery failed",
+		Title: p.Source + " delivery failed",
 		Body: fmt.Sprintf("kuso could not finish handling %s: %v. "+
 			"Redeliver it from %s, or push again.", delivery, err, redeliverFrom),
 		Severity: "error",
+		Extra:    p.Extra(),
 	})
+}
+
+func (d *Dispatcher) pushHandled(ctx context.Context, p notify.PushEvent) {
+	if d.PushHandled == nil {
+		return
+	}
+	if err := d.PushHandled(ctx, p); err != nil {
+		d.Logger.Warn("close the failed delivery's notification", "delivery", p.ID, "about", p.Key, "err", err)
+	}
+}
+
+// pullRequestHandled is pushHandled for a pull request event. Only one that
+// brought the preview up to date makes up for an earlier delivery: an
+// "edited" does nothing, and neither does a push that arrives after the
+// close, so those settle no more than their own delivery.
+func (d *Dispatcher) pullRequestHandled(ctx context.Context, p notify.PushEvent, action, repo string, number int) {
+	switch action {
+	case PRActionClosed:
+	case PRActionOpened, PRActionReopened, PRActionSynchronize:
+		if _, closed := d.prClosedAt(ctx, repo, number); closed {
+			p.Key = ""
+		}
+	default:
+		p.Key = ""
+	}
+	d.pushHandled(ctx, p)
 }
 
 // droppedNotifyEvery caps dropped-delivery notifications per installation:

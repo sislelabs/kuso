@@ -322,13 +322,24 @@ func (d *Dispatcher) teardownBranchEnvs(ctx context.Context, proj *kube.KusoProj
 		repoOf[svcItems[i].GetName()] = serviceRepoIDMatches(&svcItems[i], proj, repoID)
 	}
 	var names []string
+	hasEnv := map[string]bool{}
 	for i := range envs {
 		e := &envs[i]
 		if !kube.IsBranchEnv(e) || e.Spec.Project != proj.Name || e.Spec.Branch != branch || !repoOf[e.Spec.Service] {
 			continue
 		}
 		names = append(names, e.Name)
+		hasEnv[e.Spec.Service] = true
 	}
+	// Deleting an env closes its problems; one that never came up has none
+	// to delete.
+	var missing []string
+	for fqn, tracks := range repoOf {
+		if tracks && !hasEnv[fqn] {
+			missing = append(missing, strings.TrimPrefix(fqn, proj.Name+"-"))
+		}
+	}
+	d.previewRemoved(ctx, proj.Name, previewTarget{slug: kube.BranchSlug(branch), name: branch}, missing)
 	if len(names) == 0 {
 		return nil
 	}
@@ -478,6 +489,8 @@ func (d *Dispatcher) DispatchHookBranchPush(parent context.Context, project, ser
 	}
 	repoID := kube.RepoIdentity(repoURL)
 	b := &branchPush{Repo: repoID, RepoID: repoID, Branch: branch, SHA: sha, Pusher: pusher, Message: message, Project: project, shaOnBranch: true}
+	key := "push:" + strings.ToLower(repoID) + "@refs/heads/" + branch
+	push := notify.PushEvent{Source: "Deploy hook", Key: "hook:" + project + ":" + key}
 	done := make(chan error, 1)
 	run := func() {
 		ctx, cancel := context.WithTimeout(parent, hookBranchTimeout)
@@ -496,11 +509,13 @@ func (d *Dispatcher) DispatchHookBranchPush(parent context.Context, project, ser
 		err := d.onBranchPush(ctx, b, deleted)
 		if err != nil {
 			d.Logger.Error("hook branch push", "project", project, "repo", repoID, "branch", branch, "err", err)
-			d.notifyDispatchFailed("Deploy hook", hookRedeliverFrom, "the push to "+branch+" of "+repoID, err)
+			d.notifyDispatchFailed(push, hookRedeliverFrom, "the push to "+branch+" of "+repoID, err)
+		} else {
+			d.pushHandled(ctx, push)
 		}
 		done <- err
 	}
-	d.serial.submit("push:"+strings.ToLower(repoID)+"@refs/heads/"+branch, run)
+	d.serial.submit(key, run)
 	select {
 	case err := <-done:
 		return err
