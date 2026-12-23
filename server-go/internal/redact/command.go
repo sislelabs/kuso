@@ -70,12 +70,13 @@ const sameCommand = `(?:'[^']*'|"[^"]*"|[^|;&\n])*?`
 
 var (
 	// The user may be empty and the password hold an unescaped @.
-	userinfoRE = regexp.MustCompile(`(//[^/\s:@?#]*:)([^@\s]+(?:@[^@/\s]*)*)@`)
+	userinfoRE      = regexp.MustCompile(`(//[^/\s:@?#]*:)([^@\s]+(?:@[^@/\s]*)*)@`)
+	plainUserinfoRE = regexp.MustCompile(`(//[^/\s:@?#"',;&]*:)([^@\s"',;&]+)@`)
 	// http://host:3000/a@b has a port there, not a password.
-	portRE = regexp.MustCompile(`^\d{1,5}[/?#]`)
+	portRE = regexp.MustCompile(`^\d{1,5}[/?#"',;&]`)
 	// A lone http(s) user is where a token goes. Other schemes put a login
 	// name there (ssh://git@host, postgres://app@db).
-	tokenUserRE = regexp.MustCompile(`(?i)(https?://)([^/\s:@?#'"]+)@`)
+	tokenUserRE = regexp.MustCompile(`(?i)(https?://)([^/\s:@?#'",;&]+)@`)
 	// Webhooks whose path is the credential.
 	pathSecretRE  = regexp.MustCompile(`(?i)(//hooks\.slack(?:-gov)?\.com/(?:services|workflows|triggers)/|//api\.telegram\.org/(?:file/)?bot|//(?:\w+\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/)([^\s?#'"&;|<>)\x60\x{e000}-\x{e00b}]+)`)
 	opensslPassRE = regexp.MustCompile(`\s--?(?:[\w-]+-)?pass(?:in|out)?\s+["']?pass:(\S)`)
@@ -96,20 +97,9 @@ func Command(cmd string) string {
 		return Mask
 	}
 	// Before the names: a password in a URL can look like one ("app:xPass=@db").
-	cmd = userinfoRE.ReplaceAllStringFunc(cmd, func(u string) string {
-		m := userinfoRE.FindStringSubmatch(u)
-		if portRE.MatchString(m[2]) {
-			return u
-		}
-		return m[1] + Mask + "@"
-	})
-	cmd = tokenUserRE.ReplaceAllStringFunc(cmd, func(u string) string {
-		m := tokenUserRE.FindStringSubmatch(u)
-		if m[2] == "git" {
-			return u
-		}
-		return m[1] + Mask + "@"
-	})
+	// Only plain ones, so a URL doesn't swallow the value after it; the rest
+	// at the end.
+	cmd = maskURLUsers(cmd, plainUserinfoRE)
 	for _, re := range shortFlagCredentialREs {
 		cmd = maskValues(cmd, re, func(s string, m []int, outer string) (int, int) {
 			return m[2], wordEnd(s, m[2], outer)
@@ -122,7 +112,24 @@ func Command(cmd string) string {
 		return m[2], wordEnd(s, m[2], outer)
 	})
 	cmd = maskValues(cmd, secretKeyRE, keyValue)
-	return maskPathSecrets(cmd)
+	return maskURLUsers(maskPathSecrets(cmd), userinfoRE)
+}
+
+func maskURLUsers(cmd string, passwordRE *regexp.Regexp) string {
+	cmd = passwordRE.ReplaceAllStringFunc(cmd, func(u string) string {
+		m := passwordRE.FindStringSubmatch(u)
+		if portRE.MatchString(m[2]) {
+			return u
+		}
+		return m[1] + Mask + "@"
+	})
+	return tokenUserRE.ReplaceAllStringFunc(cmd, func(u string) string {
+		m := tokenUserRE.FindStringSubmatch(u)
+		if m[2] == "git" {
+			return u
+		}
+		return m[1] + Mask + "@"
+	})
 }
 
 // maskPathSecrets masks the secret part of a webhook address, keeping the
@@ -294,9 +301,12 @@ func substitutionEnd(s string, i int, outer string) int {
 		return start
 	}
 	// "$(...)" starts its quotes over; in '...' the ' ends it.
-	lineEnd := until(s, i, "\n"+argvSep)
-	lastShut := i + strings.LastIndexByte(s[i:lineEnd], shut)
+	lineEnd, lastShut := i, 0
 	for depth := 1; i < len(s) && s[i] != '\n' && s[i] != argvSep[0]; i++ {
+		if i >= lineEnd { // the first line, or past an escaped newline
+			lineEnd = until(s, i, "\n"+argvSep)
+			lastShut = i + strings.LastIndexByte(s[i:lineEnd], shut)
+		}
 		switch q := quoteAt(s, i); {
 		case q != "":
 			to := -1
