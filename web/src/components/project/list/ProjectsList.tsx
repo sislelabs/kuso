@@ -15,13 +15,15 @@ import {
 import { useCan, Perms } from "@/features/auth";
 import { ERRORS_UNAVAILABLE, useFleetErrorSummaries } from "@/features/errors";
 import { projectUptimeOf, useFleetUptimeChecks } from "@/features/uptime";
+import { projectDomainsOf, useFleetDomains } from "@/features/projects/liveDomain";
+import { useMediaQuery } from "@/components/project/useMediaQuery";
 import { Callout } from "@/components/ui/callout";
 import { useProjectPrefs, useSetProjectPref } from "@/features/userprefs";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { CanvasContextMenu, type ContextMenuEntry } from "@/components/canvas/CanvasContextMenu";
 import { cn } from "@/lib/utils";
 import type { KusoProject } from "@/types/projects";
-import { attentionItems, fleetChecks, hasRunning, lastDeployedProject, projectErrorTotal, unprovenHealth, unreadNote, wallTitle } from "./fleetModel";
+import { attentionItems, domainsRead, fleetChecks, hasRunning, lastDeployedProject, projectErrorTotal, unprovenHealth, unreadNote, wallTitle } from "./fleetModel";
 import { ProjectTile } from "./ProjectTile";
 import { FleetStrip, ProblemList, type FleetStripCapacity } from "./WallSummary";
 import { summarizeFleetUptime, useFleetBackups, useFleetVulns, usePanelPrefs } from "./fleetPanels";
@@ -81,10 +83,13 @@ const EMPTY_COUNTS: Record<StatusFilter, number> = { all: 0, live: 0, failing: 0
 export function ProjectsList({
   projects,
   header,
+  intro,
 }: {
   projects: ReadonlyArray<KusoProject>;
   // The page header: the fleet's verdict as the title, the summary under it.
   header: (title: React.ReactNode, description: React.ReactNode) => React.ReactNode;
+  // Shown under the header, after the problems on a phone.
+  intro?: React.ReactNode;
 }) {
   const router = useRouter();
   // Only instance admins manage settings. services:write is project-scoped
@@ -125,6 +130,8 @@ export function ProjectsList({
   );
 
   const uptimeQuery = useFleetUptimeChecks();
+  const domainsQuery = useFleetDomains();
+  const phone = useMediaQuery("(max-width: 639px)");
 
   // Models rebuild only when the summary data / prefs actually change
   // (structural sharing keeps refs stable across identical polls).
@@ -133,12 +140,12 @@ export function ProjectsList({
       projects.map((p) => {
         const pref = byProject.get(p.metadata.name);
         return {
-          model: buildCardModel(p, summaryByName.get(p.metadata.name), projectUptimeOf(uptimeQuery.data, p.metadata.name)),
+          model: buildCardModel(p, summaryByName.get(p.metadata.name), projectUptimeOf(uptimeQuery.data, p.metadata.name), projectDomainsOf(domainsQuery.data, p.metadata.name)),
           starred: pref?.starred ?? false,
           folder: pref?.folder ?? "",
         };
       }),
-    [projects, byProject, summaryByName, uptimeQuery.data],
+    [projects, byProject, summaryByName, uptimeQuery.data, domainsQuery.data],
   );
 
   const fleetErrors = useFleetErrorSummaries();
@@ -164,11 +171,12 @@ export function ProjectsList({
       running: models.filter(hasRunning).length,
       elsewhere: models.some((m) => m.runsOutsideProduction),
       addonsUnknown: models.some((m) => m.addonsUnknown),
+      domains: domainsRead(models, domainsQuery.isError),
       memBytes: models.reduce((n, m) => n + (m.metrics?.memBytes ?? 0), 0),
       cpuMillicores: models.reduce((n, m) => n + (m.metrics?.cpuMillicores ?? 0), 0),
       lastDeploy: lastDeployedProject(models),
     };
-  }, [entries, fleetErrors.byProject]);
+  }, [entries, fleetErrors.byProject, domainsQuery.isError]);
 
   const [panels, setPanels] = usePanelPrefs();
   const vulns = useFleetVulns(panels.includes("cves"));
@@ -177,7 +185,7 @@ export function ProjectsList({
     [uptimeQuery.data, uptimeQuery.isError, summaryQuery.data],
   );
   const unproven = useMemo(() => unprovenHealth(entries.map((e) => e.model), uptimeQuery.data), [entries, uptimeQuery.data]);
-  const checks = fleetChecks(uptimeQuery, fleet.addonsUnknown, unproven);
+  const checks = fleetChecks(uptimeQuery, fleet.addonsUnknown, unproven, fleet.domains);
   const backups = useFleetBackups(canManage && panels.includes("backups")).data;
   const pulse = useProjectsPulse();
   // Node usage is admin-only; it shares ServersPopover's query so the
@@ -307,6 +315,8 @@ export function ProjectsList({
   const unfiled = rest.filter((e) => e.folder === "");
   const hasSections = starred.length > 0 || folderNames.length > 0;
 
+  const problems = summaryQuery.data && <ProblemList items={fleet.attention} />;
+
   return (
     <>
       {header(
@@ -320,8 +330,10 @@ export function ProjectsList({
               })
             : "Projects"}
         </span>,
-        summaryQuery.data ? [unreadNote(uptimeQuery, fleet.addonsUnknown), ...unproven].filter(Boolean).join(" ") || null : null,
+        summaryQuery.data ? [unreadNote(uptimeQuery, fleet.addonsUnknown, fleet.domains), ...unproven].filter(Boolean).join(" ") || null : null,
       )}
+      {phone && problems}
+      {intro}
       {summaryQuery.data && (
         <FleetStrip
           panels={panels}
@@ -342,9 +354,7 @@ export function ProjectsList({
           fallbackLastDeploy={fleet.lastDeploy}
         />
       )}
-      {summaryQuery.data && (
-        <ProblemList items={fleet.attention} />
-      )}
+      {!phone && problems}
       <ProjectsToolbar
         query={query}
         onQuery={setQuery}

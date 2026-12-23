@@ -488,7 +488,7 @@ export function ProblemList({ items }: { items: ReadonlyArray<AttentionItem> }) 
   const moving = items.filter((a) => a.tone !== "danger" && a.tone !== "warning");
   return (
     <>
-      <ProblemBox items={broken} label="Services and addons that need attention" className="border-[var(--danger)]/35 bg-[var(--danger-subtle)]" />
+      <ProblemBox items={broken} label="Services, addons and domains that need attention" className="border-[var(--danger)]/35 bg-[var(--danger-subtle)]" />
       <ProblemBox items={builds} label="Failed builds" more="more" className="border-[var(--warning)]/35 bg-[var(--warning-subtle)]" />
       <ProblemBox items={moving} label="Deploys in progress" className="border-[var(--building)]/35 bg-[var(--building-subtle)]" />
     </>

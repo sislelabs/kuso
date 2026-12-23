@@ -6,6 +6,7 @@ import type { KusoEnvironmentSummary, KusoProject, KusoServiceSummary } from "@/
 import type { ProjectSummaryItem, ProjectSummaryMetrics } from "@/features/projects";
 import { SERVICE_STATUS, type ServiceStatus, type StatusTone } from "@/lib/status";
 import { deriveAddonStatus, deriveServiceStatus, failedBuildNote, type NodeStatus } from "@/features/services/nodeStatus";
+import { customDomainProblem, domainUnproven, type ProjectDomains } from "@/features/projects/liveDomain";
 import { uptimeCheckOf, type ProjectUptime } from "@/features/uptime/api";
 import { isProblemStatus, nodeServiceStatus, nodeStatusMeta } from "@/components/service/workspace/statusMeta";
 
@@ -44,6 +45,14 @@ export interface AddonTile {
   detail?: string;
 }
 
+// A custom domain that can't answer: DNS elsewhere, no valid certificate.
+export interface DomainTile {
+  host: string;
+  service: string;
+  text: string;
+  tone: StatusTone;
+}
+
 export interface ProjectCardModel {
   name: string;
   description?: string;
@@ -59,12 +68,17 @@ export interface ProjectCardModel {
   // Per-service status in the shared vocabulary (lib/status), so the card
   // names a service exactly what the canvas node calls it.
   counts: Partial<Record<ServiceStatus, number>>;
-  // Worst tone across the services and addons: the card's dot and rail colour.
+  // Worst tone across the services, addons and custom domains: the card's dot and rail colour.
   tone: StatusTone;
   // Production addons that are failing, stuck or degraded.
   badAddons: AddonTile[];
   // True when the addons couldn't be read, so an empty badAddons means nothing.
   addonsUnknown: boolean;
+  badDomains: DomainTile[];
+  // Custom domains nothing is known about: unchecked, or a check left open.
+  unknownDomains: string[];
+  // True when it has custom domains and their status hasn't been read.
+  domainsUnread: boolean;
   // A staging or preview environment is running, whatever production does.
   runsOutsideProduction: boolean;
   // stateDetail of the first failing/building service, for the tooltip.
@@ -237,7 +251,12 @@ export function repoWebURL(raw?: string): string | null {
   return `https://${s}`;
 }
 
-export function buildCardModel(project: KusoProject, summary: (Omit<ProjectSummaryItem, "metrics"> & Partial<ProjectSummaryItem>) | undefined, uptime?: ProjectUptime | null): ProjectCardModel {
+export function buildCardModel(
+  project: KusoProject,
+  summary: (Omit<ProjectSummaryItem, "metrics"> & Partial<ProjectSummaryItem>) | undefined,
+  uptime?: ProjectUptime | null,
+  domains?: ProjectDomains,
+): ProjectCardModel {
   const name = project.metadata.name;
   const allServices = summary?.services ?? [];
   // Env-group clones (staging etc.) are separate KusoService CRs; the
@@ -260,10 +279,18 @@ export function buildCardModel(project: KusoProject, summary: (Omit<ProjectSumma
     const id = a.metadata.name;
     return [{ id, name: id.startsWith(`${name}-`) ? id.slice(name.length + 1) : id, ...nodeStatusMeta(s), detail: s.detail }];
   });
+  const badDomains = (domains ?? []).flatMap((s) =>
+    s.domains.flatMap((d): DomainTile[] => {
+      const problem = customDomainProblem(d);
+      return problem?.tone === "warning" ? [{ host: d.host, service: s.service, text: problem.text, tone: problem.tone }] : [];
+    }),
+  );
+  const checkedHosts = new Map((domains ?? []).flatMap((s) => s.domains).map((d) => [d.host.toLowerCase(), d]));
+  const customHosts = [...new Set(perService.flatMap((p) => p.env?.spec.additionalHosts ?? []).filter(Boolean))];
   const rolled = summary ? rollupStatus(health) : "pending";
   // A project someone stopped stays "stopped" (it can still be started); its
-  // bad addon shows in the tone and the attention list.
-  const status = badAddons.length > 0 && rolled !== "stopped" ? "failing" : rolled;
+  // bad addon or domain shows in the tone and the attention list.
+  const status = badAddons.length + badDomains.length > 0 && rolled !== "stopped" ? "failing" : rolled;
   const countOf = (h: ServiceHealth) => health.filter((x) => x === h).length;
   const stoppedCount = countOf("stopped");
   const attention = perService.find((p) => p.health === "failing") ?? perService.find((p) => p.health === "building");
@@ -292,8 +319,11 @@ export function buildCardModel(project: KusoProject, summary: (Omit<ProjectSumma
     readyOf: services.length - stoppedCount,
     failingCount: countOf("failing"),
     counts,
-    tone: summary ? worstTone([...perService.map((p) => SERVICE_STATUS[p.st]?.tone ?? "neutral"), ...badAddons.map((a) => a.tone)]) : "neutral",
+    tone: summary ? worstTone([...perService.map((p) => SERVICE_STATUS[p.st]?.tone ?? "neutral"), ...badAddons.map((a) => a.tone), ...badDomains.map((d) => d.tone)]) : "neutral",
     badAddons,
+    badDomains,
+    unknownDomains: domains ? customHosts.filter((h) => domainUnproven(checkedHosts.get(h.toLowerCase()))) : [],
+    domainsUnread: !domains && customHosts.length > 0,
     addonsUnknown: summary !== undefined && !summary.addons,
     runsOutsideProduction: envs.some((e) => !isProductionGroup(e) && !!e.status?.ready),
     detail: attention?.node.detail,

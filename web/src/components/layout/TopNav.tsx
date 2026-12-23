@@ -66,6 +66,7 @@ import {
 import { TONE_CLASSES, type StatusTone } from "@/lib/status";
 import { buildCardModel } from "@/components/project/list/projectCardModel";
 import { projectUptimeOf, useFleetUptimeChecks, useProjectUptime } from "@/features/uptime";
+import { projectDomainsOf, useFleetDomains } from "@/features/projects/liveDomain";
 import { useTheme } from "next-themes";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { Kbd } from "@/components/ui/kbd";
@@ -344,18 +345,19 @@ function ProjectPicker({ currentProject }: { currentProject: string }) {
   const current = useProject(currentProject);
   const currentUptime = useProjectUptime(currentProject);
   const fleetUptime = useFleetUptimeChecks(open);
+  const fleetDomains = useFleetDomains(open);
   const currentTone = useMemo(
-    () => (current.data ? buildCardModel(current.data.project, current.data, currentUptime.data).tone : "neutral"),
-    [current.data, currentUptime.data],
+    () => (current.data ? buildCardModel(current.data.project, current.data, currentUptime.data, projectDomainsOf(fleetDomains.data, current.data.project.metadata.name)).tone : "neutral"),
+    [current.data, currentUptime.data, fleetDomains.data],
   );
   const tones = useMemo(() => {
     const m = new Map<string, StatusTone>();
     for (const item of summary.data ?? []) {
-      const card = buildCardModel(item.project, item, projectUptimeOf(fleetUptime.data, item.project.metadata.name));
+      const card = buildCardModel(item.project, item, projectUptimeOf(fleetUptime.data, item.project.metadata.name), projectDomainsOf(fleetDomains.data, item.project.metadata.name));
       m.set(card.name, card.tone);
     }
     return m;
-  }, [summary.data, fleetUptime.data]);
+  }, [summary.data, fleetUptime.data, fleetDomains.data]);
   const toneOf = (name: string): StatusTone => tones.get(name) ?? (name === currentProject ? currentTone : "neutral");
 
   return (
