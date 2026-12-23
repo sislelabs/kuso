@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { Save } from "lucide-react";
 import { toast } from "sonner";
@@ -9,7 +9,8 @@ import { Input } from "@/components/ui/input";
 import { updateClusterSettings } from "@/features/cluster-config/api";
 import { useCan, Perms } from "@/features/auth";
 import { useFleetCost } from "@/features/needs";
-import { useUnsavedGuard } from "@/lib/unsaved-guard";
+import { restoreDraft } from "@/lib/restore-draft";
+import { changedFields, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
 import { SettingsField, SettingsSection } from "@/components/settings/SettingsSection";
 
@@ -63,16 +64,21 @@ export function CostRatesSection({ rates, id }: { rates: CostRates; id?: string 
     disk: monthly?.diskGBPerMonth ?? 0,
     currency: monthly?.currency || rates.currency || "USD",
   };
-  const [cpu, setCpu] = useState("");
-  const [mem, setMem] = useState("");
-  const [disk, setDisk] = useState("");
-  const [currency, setCurrency] = useState("USD");
+  const live = { cpu: shown(initial.cpu), mem: shown(initial.mem), disk: shown(initial.disk), currency: initial.currency };
+  const liveKey = JSON.stringify(live);
+  const [form, setForm] = useState(live);
+  const base = useRef(live);
+  // The monthly prices load after the hourly ones: what was typed or
+  // brought back in between stays.
   useEffect(() => {
-    setCpu(shown(initial.cpu));
-    setMem(shown(initial.mem));
-    setDisk(shown(initial.disk));
-    setCurrency(initial.currency);
-  }, [initial.cpu, initial.mem, initial.disk, initial.currency]);
+    const fresh = JSON.parse(liveKey) as typeof live;
+    const was = base.current;
+    base.current = fresh;
+    const stashed = restoreDraft<typeof live>("cost-rates");
+    setForm((cur) => ({ ...fresh, ...changedFields(cur, was), ...stashed }));
+  }, [liveKey]);
+  const { cpu, mem, disk, currency } = form;
+  const set = (patch: Partial<typeof live>) => setForm((cur) => ({ ...cur, ...patch }));
 
   const cpuN = parseRate(cpu);
   const memN = parseRate(mem);
@@ -94,7 +100,10 @@ export function CostRatesSection({ rates, id }: { rates: CostRates; id?: string 
     onError: (e) => toastError(e, "Couldn't save the prices"),
   });
 
-  useUnsavedGuard("cost-rates", dirty && !(save.isSuccess && save.variables === typed), { label: "Prices" });
+  useUnsavedGuard("cost-rates", dirty && !(save.isSuccess && save.variables === typed), {
+    label: "Prices",
+    draft: () => changedFields(form, live),
+  });
 
   return (
     <SettingsSection
@@ -122,19 +131,19 @@ export function CostRatesSection({ rates, id }: { rates: CostRates; id?: string 
         }}
       >
         <SettingsField label="Per vCPU a month" hint="Blank = 0." htmlFor="cost-cpu" error={cpuN === null ? "Enter a number, like 12" : undefined}>
-          <Input id="cost-cpu" inputMode="decimal" value={cpu} onChange={(e) => setCpu(e.target.value)} placeholder="e.g. 12" disabled={!canEdit} className="font-mono" />
+          <Input id="cost-cpu" inputMode="decimal" value={cpu} onChange={(e) => set({ cpu: e.target.value })} placeholder="e.g. 12" disabled={!canEdit} className="font-mono" />
         </SettingsField>
         <SettingsField label="Per GiB of memory a month" hint="Blank = 0." htmlFor="cost-mem" error={memN === null ? "Enter a number, like 4" : undefined}>
-          <Input id="cost-mem" inputMode="decimal" value={mem} onChange={(e) => setMem(e.target.value)} placeholder="e.g. 4" disabled={!canEdit} className="font-mono" />
+          <Input id="cost-mem" inputMode="decimal" value={mem} onChange={(e) => set({ mem: e.target.value })} placeholder="e.g. 4" disabled={!canEdit} className="font-mono" />
         </SettingsField>
         <SettingsField label="Per GiB of disk a month" hint="Blank = 0." htmlFor="cost-disk" error={diskN === null ? "Enter a number, like 0.1" : undefined}>
-          <Input id="cost-disk" inputMode="decimal" value={disk} onChange={(e) => setDisk(e.target.value)} placeholder="e.g. 0.1" disabled={!canEdit} className="font-mono" />
+          <Input id="cost-disk" inputMode="decimal" value={disk} onChange={(e) => set({ disk: e.target.value })} placeholder="e.g. 0.1" disabled={!canEdit} className="font-mono" />
         </SettingsField>
         <SettingsField label="Currency" hint="Three-letter code." htmlFor="cost-currency" error={!curOk ? "Use a code like USD or EUR" : undefined}>
           <Input
             id="cost-currency"
             value={currency}
-            onChange={(e) => setCurrency(e.target.value)}
+            onChange={(e) => set({ currency: e.target.value })}
             maxLength={3}
             placeholder="USD"
             disabled={!canEdit}

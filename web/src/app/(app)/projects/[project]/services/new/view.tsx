@@ -43,6 +43,7 @@ import { reportCreateOutcome } from "./reportCreateOutcome";
 import { ConnectAddons, connectedByDefault, existingAddons, subscriptionFor, type ExistingAddon } from "./ConnectAddons";
 import { servicePageHref } from "@/components/service/workspace/hrefs";
 import { useCanOnProject, Perms } from "@/features/auth";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 
 // Addon kinds a scan suggestion can turn into with one click — the
 // scanner also reports kinds kuso has no chart for (kafka, memcached…).
@@ -71,6 +72,11 @@ export function imageRegistryHost(image: string): string {
   }
   return "docker.io";
 }
+
+// Repo names are usually kebab-case already; swap "_" / "." which the
+// display-name rule rejects so an untouched prefill always submits.
+const repoServiceName = (p: PickedRepo) =>
+  (p.repo.fullName.split("/").pop() || "service").replace(/[^A-Za-z0-9 -]+/g, "-").slice(0, 60);
 
 // AddServiceView is the per-project add-service flow, in four steps:
 // source (repo or image) → configure → variables → deploy. One service
@@ -205,9 +211,7 @@ export function AddServiceView() {
   const pick = (p: PickedRepo) => {
     setPicked(p);
     clearFieldError("repo");
-    // Repo names are usually kebab-case already; swap "_" / "." which the
-    // display-name rule rejects so an untouched prefill always submits.
-    if (!name) setName((p.repo.fullName.split("/").pop() || "service").replace(/[^A-Za-z0-9 -]+/g, "-").slice(0, 60));
+    if (!name) setName(repoServiceName(p));
   };
 
   const unpick = () => {
@@ -379,6 +383,17 @@ export function AddServiceView() {
       setSubmitting(false);
     }
   };
+
+  // Detected and prefilled values aren't input. No draft: the .env holds secrets.
+  const detected = detection.result;
+  const typed =
+    (!!name.trim() && name !== (picked ? repoServiceName(picked) : "")) ||
+    [imageRepo, imageTag, path, dockerfile, command, fromService, envText, ...Object.values(sizing)].some((v) => v.trim()) ||
+    (port !== "" && port !== String(detected?.port || "")) ||
+    (runtime !== "" && !!detected && runtime !== detected.runtime) ||
+    addonPicks.size > 0 ||
+    Object.keys(connectOverride).length > 0;
+  useUnsavedGuard("new-service", typed, { label: "Add service" });
 
   const submitLabel = submitting ? "Creating…" : "Create & deploy";
   const submitDisabled =

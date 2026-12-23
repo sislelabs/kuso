@@ -13,7 +13,7 @@ interface Props {
   defaultTab?: string;
   failureKind?: string;
   onTabChange?: (tab: string) => void;
-  onRestore?: (service: string, env?: string) => void;
+  onRestore?: (service: string, env: string, tab: string) => void;
   // "Open full page" (button or O) with the tab currently shown.
   onOpenPage?: (service: string, tab: string) => void;
   onClose: () => void;

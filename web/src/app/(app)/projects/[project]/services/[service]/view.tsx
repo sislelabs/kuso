@@ -52,10 +52,10 @@ export function ServicePageView() {
     [search, pathname],
   );
   const restore = useCallback(
-    (held: string, heldEnv?: string) => {
-      router.replace(servicePageHref(project, held, { env: heldEnv, tab }), { scroll: false });
+    (held: string, heldEnv: string, heldTab: string) => {
+      router.replace(servicePageHref(project, held, { env: heldEnv, tab: heldTab }), { scroll: false });
     },
-    [router, project, tab],
+    [router, project],
   );
 
   if (res?.kind === "service" && proj.isError && !proj.data) {

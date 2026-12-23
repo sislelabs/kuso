@@ -20,6 +20,7 @@ import {
 import { Pencil, Plus, Send, Trash2 } from "lucide-react";
 import { DrainEditForm } from "@/components/settings/DrainEditForm";
 import { toast } from "sonner";
+import { guardDiscard, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { SettingsPage } from "@/components/settings/SettingsPage";
@@ -67,6 +68,7 @@ export default function DrainsPage() {
   const [pendingDelete, setPendingDelete] = useState<Drain | null>(null);
   const [testingId, setTestingId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editDirty, setEditDirty] = useState(false);
 
   const [type, setType] = useState<DrainType>("otlp");
   const [url, setUrl] = useState("");
@@ -75,6 +77,15 @@ export default function DrainsPage() {
   const [headersText, setHeadersText] = useState("");
   const errs = useFieldErrors<"headers">();
   const [secret, setSecret] = useState("");
+  const clearForm = () => {
+    setUrl("");
+    setName("");
+    setProject("");
+    setHeadersText("");
+    setSecret("");
+  };
+  // No draft: the URL, headers and secret can all hold credentials.
+  useUnsavedGuard("drain-new", [url, name, project, headersText, secret].some((v) => v.trim()), { label: "Add log drain", onDiscard: clearForm });
 
   if (!isAdmin) {
     return (
@@ -104,11 +115,7 @@ export default function DrainsPage() {
       {
         onSuccess: (d) => {
           toast.success(`Drain ${d.name} added — send a test line to verify it`);
-          setUrl("");
-          setName("");
-          setProject("");
-          setHeadersText("");
-          setSecret("");
+          clearForm();
         },
         onError: (e) => toastError(e, "Save failed"),
       }
@@ -186,7 +193,11 @@ export default function DrainsPage() {
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      onClick={() => setEditingId(editingId === d.id ? null : d.id)}
+                      onClick={() => {
+                        const toggle = () => setEditingId(editingId === d.id ? null : d.id);
+                        if (editDirty) guardDiscard(toggle);
+                        else toggle();
+                      }}
                       aria-label={`Edit ${d.name}`}
                       aria-expanded={editingId === d.id}
                     >
@@ -209,6 +220,7 @@ export default function DrainsPage() {
                     drain={d}
                     typeLabels={TYPE_LABELS}
                     onDone={() => setEditingId(null)}
+                    onDirty={setEditDirty}
                   />
                 )}
               </li>

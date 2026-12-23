@@ -302,7 +302,7 @@ interface Props {
   onTabChange?: (tab: string) => void;
   // Puts the held resource back in the URL after "Keep editing" on a
   // switch, so the address bar matches what's shown.
-  onRestore?: (service: string, env?: string) => void;
+  onRestore?: (service: string, env: string, tab: string) => void;
   // Peek only: closing (X, Escape, backdrop) and "Open full page".
   onClose?: () => void;
   onOpenPage?: (tab: string) => void;
@@ -337,6 +337,8 @@ export function ServiceWorkspace({
 }: Props) {
   const page = variant === "page";
   const [tab, setTab] = useState<Tab>("deployments");
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
   const rootRef = useRef<HTMLDivElement>(null);
 
   const [panels, setPanels] = useState<Record<string, DirtyPanel>>({});
@@ -379,7 +381,7 @@ export function ServiceWorkspace({
       () => setShownRes({ service: serviceProp, env: envParamProp }),
       () => {
         setDeclined(reqKey);
-        if (held.service) onRestore?.(held.service, held.env);
+        if (held.service) onRestore?.(held.service, held.env, tabRef.current);
       },
     );
   }, [holding, declined, reqKey, shownRes, serviceProp, envParamProp, guard, onRestore]);
@@ -394,8 +396,6 @@ export function ServiceWorkspace({
     });
   }, [guard, onClose]);
 
-  const tabRef = useRef(tab);
-  tabRef.current = tab;
   const onTabChangeRef = useRef(onTabChange);
   onTabChangeRef.current = onTabChange;
   const switchTab = useCallback((next: Tab, anchor?: string) => {
@@ -460,10 +460,15 @@ export function ServiceWorkspace({
   // else the last-used tab in this session, else Deployments. Re-runs on
   // Back/Forward because the URL's tab flows back in as defaultTab.
   useEffect(() => {
-    if (!service) return;
+    // While a dirty form holds the old service, ?tab= belongs to the next one.
+    if (!service || holding) return;
+    const show = (next: Tab) => {
+      if (next === tabRef.current) return;
+      guard("switching tabs", () => setTab(next), () => onTabChangeRef.current?.(tabRef.current));
+    };
     const requestedTab = resolveTab(defaultTab);
     if (requestedTab) {
-      setTab(requestedTab);
+      show(requestedTab);
       return;
     }
     let remembered: Tab = "deployments";
@@ -476,11 +481,11 @@ export function ServiceWorkspace({
         // Storage blocked: Deployments it is.
       }
     }
-    setTab(remembered);
+    show(remembered);
     // Write the fallback into the URL so a reload or a shared link lands
     // on exactly this tab.
     onTabChangeRef.current?.(remembered);
-  }, [service, defaultTab]);
+  }, [service, defaultTab, holding, guard]);
 
   // The FailureBanner only shows on the tab the failure deep-link routed
   // to; switching tabs is the user saying they're done with the hint.
