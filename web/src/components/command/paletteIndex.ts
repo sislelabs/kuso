@@ -1,6 +1,6 @@
 import type { ProjectSummaryItem } from "@/features/projects";
-import { ENV_GROUP_LABEL, envGroupName } from "@/lib/env-group";
-import type { KusoServiceSpec } from "@/types/projects";
+import { ENV_GROUP_LABEL, envGroupName, resourceGroup } from "@/lib/env-group";
+import type { KusoAddonSummary, KusoServiceSpec } from "@/types/projects";
 import { serviceShortName } from "@/lib/utils";
 import { serviceUrl } from "@/features/services/serviceUrl";
 import { liveUrlFallback, type LiveUrlFallback } from "@/features/projects/liveDomain";
@@ -48,10 +48,23 @@ export interface PaletteEnv {
   services: number;
 }
 
+export interface PaletteAddon {
+  project: string;
+  // CR name ("shop-db").
+  name: string;
+  group: string;
+  kind?: string;
+}
+
+export function paletteAddon(project: string, a: Pick<KusoAddonSummary, "metadata" | "spec">): PaletteAddon {
+  return { project, name: a.metadata.name, group: resourceGroup(a.metadata.labels), kind: a.spec.kind };
+}
+
 export interface PaletteIndex {
   projects: PaletteProject[];
   services: PaletteService[];
   envs: PaletteEnv[];
+  addons: PaletteAddon[];
 }
 
 // Most urgent first, so one failing service marks the whole project.
@@ -82,6 +95,7 @@ export function buildPaletteIndex(items: ProjectSummaryItem[], uptime?: FleetUpt
   const projects: PaletteProject[] = [];
   const services: PaletteService[] = [];
   const envs: PaletteEnv[] = [];
+  const addons: PaletteAddon[] = [];
 
   for (const item of items) {
     const project = item.project?.metadata?.name;
@@ -140,9 +154,10 @@ export function buildPaletteIndex(items: ProjectSummaryItem[], uptime?: FleetUpt
       groups.set(group, row);
     }
     envs.push(...groups.values());
+    addons.push(...(item.addons ?? []).map((a) => paletteAddon(project, a)));
   }
   projects.sort((a, b) => a.name.localeCompare(b.name));
-  return { projects, services, envs };
+  return { projects, services, envs, addons };
 }
 
 // Recents: what the user last jumped to, newest first. Kept small and
@@ -423,6 +438,10 @@ function isSnapEnv(v: unknown): v is PaletteEnv {
   );
 }
 
+function isSnapAddon(v: unknown): v is PaletteAddon {
+  return isObj(v) && typeof v.project === "string" && typeof v.name === "string" && typeof v.group === "string";
+}
+
 // Keyed to the user, so a shared browser never shows one account's
 // projects to the next before the refetch lands.
 export function parseIndexSnapshot(raw: string | null, user: string): PaletteIndex | null {
@@ -436,6 +455,8 @@ export function parseIndexSnapshot(raw: string | null, user: string): PaletteInd
       projects: v.projects.filter(isSnapProject),
       services: v.services.filter(isSnapService),
       envs: v.envs.filter(isSnapEnv),
+      // Missing from snapshots older versions saved.
+      addons: Array.isArray(v.addons) ? v.addons.filter(isSnapAddon) : [],
     };
   } catch {
     return null;
