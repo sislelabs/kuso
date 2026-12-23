@@ -12,7 +12,7 @@ import type { ProjectDomain } from "./facts";
 // The slice of a domain status answer the pages need.
 interface DomainCheck {
   host: string;
-  dns: { status: string };
+  dns: { status: string; message?: string };
   tls: { status: string; cause?: string };
 }
 
@@ -41,8 +41,25 @@ export function customDomainProblem(d: DomainCheck | undefined): DomainProblem |
   }
 }
 
+// domainUnproven: the read left open whether the domain answers. A DNS check
+// skipped without a message is one kuso never makes (internal hosts).
+export function domainUnproven(d: DomainCheck | undefined): boolean {
+  if (!d) return true;
+  if (customDomainProblem(d)?.tone === "warning") return false;
+  if (d.tls.status === "issuing" || d.tls.status === "missing") return d.tls.cause !== "cert_manager_missing";
+  return d.tls.status === "unknown" || (d.dns.status === "skipped" && !!d.dns.message);
+}
+
 export interface FleetDomains {
   projects: Record<string, { service: string; env: string; domains: DomainCheck[] }[]>;
+}
+
+export type ProjectDomains = FleetDomains["projects"][string];
+
+// projectDomainsOf is one project's part of the fleet read; undefined until
+// the read has answered.
+export function projectDomainsOf(fleet: FleetDomains | undefined, project: string): ProjectDomains | undefined {
+  return fleet && (fleet.projects[project] ?? []);
 }
 
 const FLEET_DOMAINS_KEY = ["fleet", "domains"] as const;

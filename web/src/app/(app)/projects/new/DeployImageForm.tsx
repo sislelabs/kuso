@@ -19,6 +19,7 @@ import {
   type RegistryLoginDraft,
 } from "../[project]/services/new/ImageHelp";
 import { tallViewport } from "@/lib/tall-viewport";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 
 export interface DeployImageInput {
   projectName: string;
@@ -67,6 +68,10 @@ export function DeployImageForm({
   const [errors, setErrors] = useState<{ image?: string; project?: string; port?: string; env?: string; login?: string }>({});
   const [privateImage, setPrivateImage] = useState(false);
   const [login, setLogin] = useState<RegistryLoginDraft>({ registry: "", username: "", password: "" });
+  // No draft: the .env and the registry login hold secrets.
+  useUnsavedGuard("new-project-image", nameTouched || [imageText, port, envText, ...Object.values(login)].some((v) => v.trim()), {
+    label: "New project",
+  });
   const imageRef = useRef<HTMLInputElement>(null);
   const nameRef = useRef<HTMLInputElement>(null);
   const portRef = useRef<HTMLInputElement>(null);

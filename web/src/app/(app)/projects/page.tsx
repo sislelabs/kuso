@@ -52,7 +52,6 @@ export default function ProjectsPage() {
   const showGettingStarted = canCreate && !isPending && !isError && count > 0 && count <= 2 && !gettingStartedDismissed;
 
   const header = (title: React.ReactNode, description: React.ReactNode) => (
-    <>
     <PageHeader
       className="mb-7 sm:mb-8"
       title={title}
@@ -72,8 +71,6 @@ export default function ProjectsPage() {
           ) : undefined
       }
     />
-    {showGettingStarted && hasList && <GettingStartedCard onDismiss={dismissGettingStarted} />}
-    </>
   );
   // The strip and problem list above the grid come from the summary; drawing
   // the grid first would shove it down when they land.
@@ -147,7 +144,13 @@ export default function ProjectsPage() {
         </div>
       )}
 
-      {hasList && <ProjectsList projects={data} header={header} />}
+      {hasList && (
+        <ProjectsList
+          projects={data}
+          header={header}
+          intro={showGettingStarted && <GettingStartedCard onDismiss={dismissGettingStarted} />}
+        />
+      )}
     </div>
   );
 }

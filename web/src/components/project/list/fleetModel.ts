@@ -3,6 +3,7 @@ import type { ProjectErrorSummary } from "@/features/services/api";
 import { plural } from "@/lib/format";
 import { SERVICE_STATUS, type ServiceStatus, type StatusTone } from "@/lib/status";
 import type { FleetUptimeResponse } from "@/features/uptime/api";
+import { servicePageHref } from "@/components/service/workspace/hrefs";
 import type { ProjectCardModel } from "./projectCardModel";
 
 export function projectErrorTotal(summary: ProjectErrorSummary | undefined): number | undefined {
@@ -12,7 +13,7 @@ export function projectErrorTotal(summary: ProjectErrorSummary | undefined): num
 
 export interface AttentionItem {
   project: string;
-  kind: "service" | "addon" | "build";
+  kind: "service" | "addon" | "build" | "domain";
   name: string;
   label: string;
   tone: StatusTone;
@@ -23,8 +24,8 @@ export interface AttentionItem {
 
 const ATTENTION_RANK: Partial<Record<StatusTone, number>> = { danger: 0, warning: 1, progress: 2 };
 
-// Services and addons that need a human (failing, stuck, degraded, not
-// answering), failed builds behind a running service, and services
+// Services, addons and custom domains that need a human (failing, stuck,
+// degraded, not answering), failed builds behind a running service, and services
 // mid-deploy, worst first. Settled states (live,
 // sleeping, stopped) never appear.
 export function attentionItems(models: ReadonlyArray<ProjectCardModel>): AttentionItem[] {
@@ -43,6 +44,9 @@ export function attentionItems(models: ReadonlyArray<ProjectCardModel>): Attenti
     for (const a of m.badAddons) {
       items.push({ project: m.name, kind: "addon", name: a.name, label: a.label, tone: a.tone, detail: a.detail, href: `${page}?addon=${encodeURIComponent(a.id)}&tab=overview` });
     }
+    for (const d of m.badDomains) {
+      items.push({ project: m.name, kind: "domain", name: d.host, label: d.text, tone: d.tone, href: `${servicePageHref(m.name, d.service, { tab: "settings" })}#domains` });
+    }
   }
   return items.sort(
     (a, b) =>
@@ -58,7 +62,7 @@ export interface WallTitleInput {
   // Something runs in staging or a preview, which this page doesn't judge.
   elsewhere: boolean;
   // Whether "nothing is wrong" can be said: every service was checked and
-  // every addon read ("known"), still loading, or something couldn't be read.
+  // every addon and custom domain read ("known"), still loading, or something couldn't be read.
   checks: "known" | "pending" | "unknown";
 }
 
@@ -68,9 +72,11 @@ export function wallTitle({ attention, running, elsewhere, checks }: WallTitleIn
   const broken = attention.filter((a) => a.kind !== "build" && (a.tone === "danger" || a.tone === "warning"));
   if (broken.length > 0) {
     const services = broken.filter((a) => a.kind === "service").length;
-    const addons = broken.length - services;
-    const what = [services > 0 && plural(services, "service"), addons > 0 && plural(addons, "addon")].filter(Boolean).join(" and ");
-    return `${what} ${broken.length === 1 ? "isn't" : "aren't"} healthy`;
+    const addons = broken.filter((a) => a.kind === "addon").length;
+    const domains = broken.length - services - addons;
+    const parts = [services > 0 && plural(services, "service"), addons > 0 && plural(addons, "addon"), domains > 0 && plural(domains, "custom domain")].filter(Boolean);
+    const what = parts.length > 2 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join(" and ");
+    return `${what} ${broken.length === 1 ? "isn't" : "aren't"} ${domains === broken.length ? "working" : "healthy"}`;
   }
   if (checks === "pending") return "Projects";
   const moving = attention.filter((a) => a.tone === "progress").length;
@@ -91,10 +97,18 @@ interface UptimeRead {
   isError: boolean;
 }
 
+export type DomainsRead = WallTitleInput["checks"];
+
+// domainsRead: a fleet without custom domains needs no answer.
+export function domainsRead(models: ReadonlyArray<Pick<ProjectCardModel, "domainsUnread">>, isError: boolean): DomainsRead {
+  if (!models.some((m) => m.domainsUnread)) return "known";
+  return isError ? "unknown" : "pending";
+}
+
 // fleetChecks says how much an empty attention list proves.
-export function fleetChecks(uptime: UptimeRead, addonsUnknown: boolean, unproven: readonly string[]): WallTitleInput["checks"] {
-  if (uptime.isError || addonsUnknown) return "unknown";
-  if (!uptime.data) return "pending";
+export function fleetChecks(uptime: UptimeRead, addonsUnknown: boolean, unproven: readonly string[], domains: DomainsRead = "known"): WallTitleInput["checks"] {
+  if (uptime.isError || addonsUnknown || domains === "unknown") return "unknown";
+  if (!uptime.data || domains === "pending") return "pending";
   return unproven.length > 0 ? "unknown" : "known";
 }
 
@@ -127,14 +141,17 @@ export function unprovenHealth(models: ReadonlyArray<ProjectCardModel>, uptime: 
       .filter((n) => !named.has(n));
     if (old.length > 0) out.push(`The uptime check of ${nameSome(old)} hasn't run lately, so it may no longer answer.`);
   }
+  const domains = models.flatMap((m) => m.unknownDomains);
+  if (domains.length > 0) out.push(`It isn't known whether ${nameSome(domains)} ${domains.length === 1 ? "answers" : "answer"}: the DNS or certificate check has no result yet.`);
   const outside = models.filter((m) => m.runsOutsideProduction && !hasRunning(m)).map((m) => m.name);
   if (outside.length > 0) out.push(`${nameSome(outside)} ${outside.length === 1 ? "runs" : "run"} only in staging or previews, which aren't checked here.`);
   return out;
 }
 
 // unreadNote names what the title couldn't take into account.
-export function unreadNote(uptime: Pick<UptimeRead, "isError">, addonsUnknown: boolean): string | null {
-  const missing = [uptime.isError && "uptime checks", addonsUnknown && "addon status"].filter(Boolean).join(" and ");
+export function unreadNote(uptime: Pick<UptimeRead, "isError">, addonsUnknown: boolean, domains: DomainsRead = "known"): string | null {
+  const parts = [uptime.isError && "uptime checks", addonsUnknown && "addon status", domains === "unknown" && "custom domain status"].filter(Boolean);
+  const missing = parts.length > 2 ? `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}` : parts.join(" and ");
   return missing ? `Couldn't read ${missing}, so a problem there wouldn't show here.` : null;
 }
 

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { mockApi } from "./mock-api";
+import { mockApi, mockReply } from "./mock-api";
 
 // What a page does with a failed read or a half-finished edit. Runs like
 // every-route.spec.ts: against the built export, API mocked.
@@ -115,6 +115,9 @@ test.describe("unsaved settings", () => {
     ["/settings/usage", "Per vCPU a month"],
     ["/settings/backups", "Bucket"],
     ["/settings/incident-agent", "Agent image"],
+    ["/settings/sessions", "Days"],
+    ["/settings/drains", "Name"],
+    ["/settings/instance-secrets", "Key"],
     ["/projects/shop/addons/db?tab=settings", "Storage"],
   ]) {
     test(`${path} asks only once edited`, async ({ page }) => {
@@ -137,13 +140,16 @@ test.describe("unsaved settings", () => {
     });
   }
 
+  // The page adds ?tab= to its own URL a moment after it opens.
+  const CACHE_PAGE = /\/projects\/shop\/addons\/cache(\?|$)/;
+
   test("switching addon from the rail asks once", async ({ page }) => {
     await mockApi(page);
     await page.goto("/projects/shop/addons/db?tab=settings");
     await page.getByLabel("Storage").first().fill("70Gi");
     await page.locator('a[href="/projects/shop/addons/cache"]').first().click();
     await dialog(page).getByRole("button", { name: "Discard" }).click();
-    await page.waitForURL("**/projects/shop/addons/cache");
+    await page.waitForURL(CACHE_PAGE);
     await page.waitForTimeout(500);
     await expect(dialog(page)).toHaveCount(0);
   });
@@ -162,7 +168,7 @@ test.describe("unsaved settings", () => {
     await expect(page.getByLabel("Storage").first()).toHaveValue("70Gi");
     await to("cache");
     await dialog(page).getByRole("button", { name: "Discard" }).click();
-    await page.waitForURL("**/projects/shop/addons/cache");
+    await page.waitForURL(CACHE_PAGE);
   });
 
   test("a .env line that can't be staged asks before leaving the service", async ({ page }) => {
@@ -210,6 +216,173 @@ test.describe("unsaved settings", () => {
     await expect(name).toHaveValue("chan-1");
   });
 
+  for (const view of ["canvas", "list"]) {
+    test(`Back then Keep editing leaves the addon panel as it was (${view})`, async ({ page }) => {
+      await mockApi(page);
+      await page.goto(`/projects/shop?view=${view}`);
+      await page.getByText("Postgres").locator("visible=true").first().click();
+      await page.getByRole("tab", { name: "Settings" }).click();
+      const storage = page.getByLabel("Storage").first();
+      await storage.fill("70Gi");
+      for (let i = 0; i < 2; i++) {
+        await page.goBack();
+        await dialog(page).getByRole("button", { name: "Keep editing" }).click();
+        await expect(dialog(page)).toHaveCount(0);
+        await page.waitForTimeout(500);
+        await expect(page.getByRole("tab", { name: "Settings", selected: true })).toBeVisible();
+        await expect(storage).toHaveValue("70Gi");
+        await expect(page).toHaveURL(/addon=db&tab=settings|tab=settings.*addon=db/);
+      }
+      await page.goBack();
+      await dialog(page).getByRole("button", { name: "Discard" }).click();
+      await expect(storage).toHaveCount(0);
+    });
+  }
+
+  test("Back then Keep editing leaves the service panel as it was", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/projects/shop?view=list");
+    await page.locator('[data-focus-key="service:api"]').first().click();
+    await page.getByRole("tab", { name: "Variables" }).click();
+    await page.getByRole("radio", { name: "Raw .env" }).click();
+    const raw = page.getByRole("textbox", { name: "Variables as .env" });
+    await raw.pressSequentially("not a variable\n");
+    await page.goBack();
+    await dialog(page).getByRole("button", { name: "Keep editing" }).click();
+    await page.waitForTimeout(500);
+    await expect(page.getByRole("tab", { name: "Variables", selected: true })).toBeVisible();
+    await expect(raw).toHaveValue(/not a variable/);
+  });
+
+  test("Back to another tab of the same addon page asks", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/projects/shop/addons/db?tab=logs");
+    await expect(page.getByRole("tab", { name: "Logs", selected: true })).toBeVisible();
+    await page.evaluate(() => window.history.pushState(null, "", "/projects/shop/addons/db?tab=settings"));
+    const storage = page.getByLabel("Storage").first();
+    await storage.fill("70Gi");
+    await page.goBack();
+    await dialog(page).getByRole("button", { name: "Keep editing" }).click();
+    await page.waitForTimeout(500);
+    await expect(storage).toHaveValue("70Gi");
+    await expect(page).toHaveURL(/tab=settings/);
+    await page.goBack();
+  });
+
+  test("addon settings have one place to save from", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/projects/shop/addons/db?tab=settings");
+    await page.getByLabel("Storage").first().fill("70Gi");
+    const main = page.getByRole("main");
+    await expect(main.getByRole("button", { name: /^Save/ })).toHaveCount(1);
+    await expect(main.getByRole("button", { name: /^(Reset|Discard)/ })).toHaveCount(1);
+    const sent: unknown[] = [];
+    await page.route(/\/api\/projects\/shop\/addons\/(shop-)?db$/, (route) => {
+      if (route.request().method() === "GET") return route.fallback();
+      sent.push(route.request().postDataJSON());
+      return route.fulfill({ json: {} });
+    });
+    await main.getByRole("button", { name: /^Save/ }).click();
+    await expect.poll(() => sent).toEqual([expect.objectContaining({ storageSize: "70Gi" })]);
+  });
+
+  test("a new project and a new service ask, and keep a pasted .env out of storage", async ({ page }) => {
+    await mockApi(page);
+    const home = page.locator('header a[href="/projects"]').first();
+    const forms = [
+      async () => {
+        await page.goto("/projects/new");
+        await page.getByText("acme/shop").first().click();
+        await page.getByRole("button", { name: /Environment variables/ }).click();
+        await page.locator("#import-env").fill("STRIPE_KEY=topsecret");
+      },
+      async () => {
+        await page.goto("/projects/new");
+        await page.getByRole("radio", { name: /container image/i }).click();
+        await page.locator("#image-env").fill("STRIPE_KEY=topsecret");
+      },
+      async () => {
+        await page.goto("/projects/shop/services/new");
+        await page.getByText("acme/shop").first().click();
+        await page.getByRole("button", { name: "Edit settings" }).click();
+        await page.locator("#svc-name").fill("typed");
+      },
+    ];
+    for (const fill of forms) {
+      await fill();
+      await home.click();
+      await dialog(page).getByRole("button", { name: "Keep editing" }).click();
+      const stored = await page.evaluate(() => JSON.stringify({ ...sessionStorage, ...localStorage }));
+      expect(stored).not.toContain("topsecret");
+      await home.click();
+      await dialog(page).getByRole("button", { name: "Discard" }).click();
+      await page.waitForURL("**/projects");
+    }
+  });
+
+  test("an instance secret asks and never reaches storage, even when the session ends", async ({ page }) => {
+    page.on("dialog", (d) => void d.accept());
+    await mockApi(page);
+    await page.goto("/settings/instance-secrets");
+    await page.locator("#instance-secret-key").fill("API_KEY");
+    await page.locator("#instance-secret-value").fill("topsecret");
+    await page.route("**/api/instance-secrets", (route) => route.fulfill({ status: 401, json: { error: "unauthorized" } }));
+    await page.locator("#instance-secret-value").press("Enter");
+    await page.waitForURL("**/login?next=**");
+    expect(await page.evaluate(() => JSON.stringify({ ...sessionStorage, ...localStorage }))).not.toContain("topsecret");
+  });
+
+  test("a group's role asks before switching group", async ({ page }) => {
+    await mockApi(page);
+    await page.goto("/settings/groups");
+    const groups = page.getByRole("complementary", { name: "Groups" });
+    await groups.getByText("engineering").click();
+    const role = page.getByRole("main").locator("section").filter({ hasText: "Instance role" }).first();
+    await role.getByRole("button").first().click();
+    await expect(page.getByText("Unsaved changes")).toBeVisible();
+    await groups.getByText("kuso-admins").click();
+    await dialog(page).getByRole("button", { name: "Keep editing" }).click();
+    await expect(page.getByText("Unsaved changes")).toBeVisible();
+    await page.locator('header a[href="/projects"]').first().click();
+    await dialog(page).getByRole("button", { name: "Keep editing" }).click();
+    await groups.getByText("kuso-admins").click();
+    await dialog(page).getByRole("button", { name: "Discard" }).click();
+    await expect(page.getByText("Unsaved changes")).toHaveCount(0);
+  });
+
+  for (const [path, field] of [
+    ["/settings/config", "ClusterIssuer"],
+    ["/settings/usage", "Per vCPU a month"],
+    ["/projects/shop/addons/db?tab=settings", "Storage"],
+  ]) {
+    test(`${path} comes back after signing in again`, async ({ page }) => {
+      const asked: string[] = [];
+      page.on("dialog", (d) => {
+        asked.push(d.type());
+        void d.accept();
+      });
+      await mockApi(page);
+      await page.goto(path);
+      const input = page.getByRole("main").getByLabel(field).first();
+      await expect(input).toBeVisible();
+      await page.waitForLoadState("networkidle");
+      await input.fill("70");
+      let expired = true;
+      await page.route("**/api/**", (route) =>
+        expired && route.request().method() !== "GET" ? route.fulfill({ status: 401, json: { error: "unauthorized" } }) : route.fallback(),
+      );
+      await page.getByRole("main").getByRole("button", { name: /^Save/ }).first().click();
+      const confirm = dialog(page).getByRole("button", { name: /^(Save|Apply|Change|Resize)/ });
+      await page.waitForTimeout(300);
+      if (await confirm.count()) await confirm.click();
+      await page.waitForURL("**/login?next=**");
+      expect(asked).toEqual([]);
+      expired = false;
+      await page.goto(path);
+      await expect(input).toHaveValue("70");
+    });
+  }
+
   test("come back after signing in again", async ({ page }) => {
     await open(page);
     await description(page).fill("typed");
@@ -221,6 +394,107 @@ test.describe("unsaved settings", () => {
     await page.goto("/projects/shop/settings");
     await expect(description(page)).toHaveValue("typed");
   });
+});
+
+test.describe("Home", () => {
+  const HOST = "www.customer.test";
+  const only = (body: unknown) =>
+    (JSON.parse(JSON.stringify(body)) as { metadata?: { name: string }; project?: { metadata: { name: string } } }[]).filter((x) => (x.metadata ?? x.project!.metadata).name === "shop");
+  // One healthy project whose web service has a custom domain.
+  const open = async (page: Page, domains: (() => object) | number, uptimeState = "up") => {
+    await mockApi(page);
+    const reply = (path: string, json: unknown) => page.route((u) => u.pathname === path, (route) => route.fulfill({ json }));
+    await reply("/api/projects", only(mockReply("/api/projects")));
+    const summary = only(mockReply("/api/projects/summary")) as unknown as { environments: { spec: Record<string, unknown> }[] }[];
+    for (const e of summary[0]!.environments) if (e.spec.service === "shop-web" && e.spec.kind === "production") e.spec.additionalHosts = [HOST];
+    await reply("/api/projects/summary", summary);
+    await reply("/api/uptime", {
+      enabled: true,
+      projects: { shop: ["api", "web", "site", "worker"].map((service) => ({ service, env: "production", state: service === "web" ? uptimeState : "up", url: "", statusCode: 502, since: new Date(Date.now() - 3.6e6).toISOString(), lastCheckedAt: new Date().toISOString() })) },
+    });
+    await page.route("**/api/domains/status", (route) =>
+      typeof domains === "number" ? route.fulfill({ status: domains, json: { error: "down" } }) : route.fulfill({ json: { projects: { shop: [{ service: "web", env: "production", domains: [{ host: HOST, ...domains() }] }] } } }),
+    );
+    await page.goto("/projects");
+    await expect(page.getByRole("heading", { name: "shop" })).toBeVisible();
+  };
+  const h1 = (page: Page) => page.getByRole("heading", { level: 1 });
+
+  for (const width of [1440, 390]) {
+    test(`says a custom domain is broken at ${width}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 900 });
+      let status = { dns: { status: "mismatch" }, tls: { status: "failed" } };
+      await open(page, () => status);
+      await expect(h1(page)).toHaveText("1 custom domain isn't working");
+      await expect(page.getByText(/^0\s*projects live$/)).toBeVisible();
+      const row = page.getByRole("list", { name: /need attention/ }).getByRole("link");
+      await expect(row).toContainText(HOST);
+      await expect(row).toContainText("DNS points elsewhere");
+      await expect(row).toHaveAttribute("href", "/projects/shop/services/web?tab=settings#domains");
+      status = { dns: { status: "ok" }, tls: { status: "ready" } };
+      await page.reload();
+      await expect(h1(page)).toHaveText("Everything is up");
+      await expect(page.getByText(/^1\s*project live$/)).toBeVisible();
+    });
+  }
+
+  test("claims nothing about a domain it couldn't read", async ({ page }) => {
+    await open(page, 500);
+    await expect(h1(page)).toHaveText("No problems found");
+    await expect(page.getByText("Couldn't read custom domain status, so a problem there wouldn't show here.")).toBeVisible();
+  });
+
+  test("puts what is broken first on a phone", async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await open(page, () => ({ dns: { status: "ok" }, tls: { status: "ready" } }), "down");
+    const problems = page.getByRole("list", { name: /need attention/ });
+    await expect(problems).toHaveCount(1);
+    const top = async (l: ReturnType<Page["locator"]>) => (await l.boundingBox())!.y;
+    const at = await top(problems);
+    expect(at).toBeLessThan(await top(page.getByRole("heading", { name: "Getting started" })));
+    expect(at).toBeLessThan(await top(page.getByText(/^0\s*projects live$/)));
+  });
+});
+
+test("the palette on Home finds an addon of any project without asking each one", async ({ page }) => {
+  await mockApi(page);
+  const asked: string[] = [];
+  page.on("request", (r) => {
+    const path = new URL(r.url()).pathname;
+    if (/^\/api\/projects\/(shop|internal-tools)(\/|$)/.test(path)) asked.push(path);
+  });
+  type Item = { project: { metadata: { name: string } }; addons: { metadata: { name: string; labels: Record<string, string> } }[] };
+  const summary = JSON.parse(JSON.stringify(mockReply("/api/projects/summary"))) as Item[];
+  const shop = summary.find((i) => i.project.metadata.name === "shop")!;
+  const db = shop.addons[0]!;
+  shop.addons.push({ ...db, metadata: { ...db.metadata, name: "shop-db-staging", labels: { ...db.metadata.labels, "kuso.sislelabs.com/env": "staging" } } });
+  await page.route("**/api/projects/summary", (route) => route.fulfill({ json: summary }));
+  await page.goto("/projects");
+  await expect(page.getByRole("heading", { name: "shop" }).first()).toBeVisible();
+  await page.locator("header").getByText("Jump to a project").click();
+  await page.getByRole("combobox").fill("db-staging");
+  await expect(page.getByRole("option").first()).toContainText("db-staging");
+  expect(asked).toEqual([]);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/projects\/shop\/addons\/db-staging/);
+});
+
+test("insights lists a failed first build once", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/insights");
+  const attention = page.locator("section").filter({ has: page.getByRole("heading", { name: /Needs attention/ }) });
+  const rows = attention.getByRole("link").filter({ hasText: "internal-tools / reports" });
+  await expect(rows).toHaveCount(1);
+  await expect(rows).toContainText("Remote branch release/2026-q4 not found");
+});
+
+test("the live log panel doesn't claim a connection while it reconnects", async ({ page }) => {
+  await mockApi(page);
+  await page.routeWebSocket(/\/ws\//, (ws) => void ws.close());
+  await page.goto("/projects/shop/services/api?tab=logs");
+  await page.getByRole("radio", { name: /live/i }).or(page.getByRole("button", { name: /^live/i })).first().click();
+  await expect(page.getByText(/Reconnecting to the log stream|Couldn't connect to the log stream/).first()).toBeVisible();
+  await expect(page.getByText(/Nothing has been logged since the stream opened/)).toHaveCount(0);
 });
 
 test("the review shows a variable's current value and deploys only against it", async ({ page }) => {

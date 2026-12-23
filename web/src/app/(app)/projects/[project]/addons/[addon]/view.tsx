@@ -36,8 +36,8 @@ export function AddonPageView() {
     [search, pathname],
   );
   const restore = useCallback(
-    (held: string) => router.replace(addonPageHref(project, held, { env, tab }), { scroll: false }),
-    [router, project, env, tab],
+    (held: string, heldTab: string) => router.replace(addonPageHref(project, held, { env, tab: heldTab }), { scroll: false }),
+    [router, project, env],
   );
 
   if (res?.kind === "addon" && addons.isError && !addons.data) {

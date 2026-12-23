@@ -62,7 +62,7 @@ import { buildTriggerMessage, buildsQueryKey, restartService, triggerBuild, useB
 import { buildNeverReady, buildRefLabel, buildTitle, liveBuildId, previousDeployTarget, rollbackToBuild } from "@/features/builds";
 import { useEnvironments } from "@/features/projects/hooks";
 import { liveImagesOf } from "@/features/revisions";
-import { envGroupName, resourceGroup } from "@/lib/env-group";
+import { envGroupName } from "@/lib/env-group";
 import type { KusoAddon } from "@/types/projects";
 import { cn } from "@/lib/utils";
 import { SERVICE_STATUS, TONE_CLASSES, type ServiceStatus } from "@/lib/status";
@@ -73,6 +73,7 @@ import {
   matchScore,
   loadIndexSnapshot,
   loadRecents,
+  paletteAddon,
   pathLabel,
   pushRecent,
   rankScore,
@@ -84,6 +85,7 @@ import {
   serviceHref,
   shouldGroupByProject,
   tierBoost,
+  type PaletteAddon,
   type PaletteIndex,
   type PaletteProject,
   type PaletteService,
@@ -324,15 +326,15 @@ export function CommandPalette() {
   });
   const uptime = useFleetUptimeChecks(open);
   const prefs = useProjectPrefs();
-  // The summary has addon states but not specs: load them for the project in context
-  // only, and fold in any other project's addons already cached.
+  // Addons come with the summary. A server that doesn't send them (or couldn't
+  // read them) leaves the project in context and whatever is already cached.
   const ctxProject = pageProject || currentProject;
   const ctxAddons = useAddons(open ? ctxProject : "");
 
   // Live summary when we have it; otherwise the last index this browser
   // built, so the palette never opens on a loading line.
   const liveIndex = useMemo(() => (summary.data ? buildPaletteIndex(summary.data, uptime.data) : null), [summary.data, uptime.data]);
-  const index = useMemo<PaletteIndex>(() => liveIndex ?? snapshot ?? { projects: [], services: [], envs: [] }, [liveIndex, snapshot]);
+  const index = useMemo<PaletteIndex>(() => liveIndex ?? snapshot ?? { projects: [], services: [], envs: [], addons: [] }, [liveIndex, snapshot]);
   const userId = session?.user.id ?? "";
   useEffect(() => {
     if (liveIndex) saveIndexSnapshot(liveIndex, userId);
@@ -347,27 +349,22 @@ export function CommandPalette() {
   const actions = useMemo(() => serviceActions(index.services), [index.services]);
 
   const addons = useMemo(() => {
-    if (!open) return [] as { project: string; addon: KusoAddon }[];
-    const out: { project: string; addon: KusoAddon }[] = [];
-    const seen = new Set<string>();
-    for (const a of ctxAddons.data ?? []) {
-      seen.add(`${ctxProject}/${a.metadata.name}`);
-      out.push({ project: ctxProject, addon: a });
-    }
+    if (!open) return [];
+    const byId = new Map<string, PaletteAddon>();
+    const add = (a: PaletteAddon) => {
+      const id = `${a.project}/${a.name}`;
+      if (!byId.has(id)) byId.set(id, a);
+    };
+    index.addons.forEach(add);
+    for (const a of ctxAddons.data ?? []) add(paletteAddon(ctxProject, a));
     const cached = qc.getQueriesData<KusoAddon[]>({
       predicate: (q) => q.queryKey[0] === "projects" && q.queryKey[2] === "addons" && q.queryKey.length === 3,
     });
     for (const [key, data] of cached) {
-      const project = String(key[1]);
-      for (const a of data ?? []) {
-        const id = `${project}/${a.metadata.name}`;
-        if (seen.has(id)) continue;
-        seen.add(id);
-        out.push({ project, addon: a });
-      }
+      for (const a of data ?? []) add(paletteAddon(String(key[1]), a));
     }
-    return out;
-  }, [open, qc, ctxProject, ctxAddons.data]);
+    return [...byId.values()];
+  }, [open, qc, index.addons, ctxProject, ctxAddons.data]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -537,25 +534,18 @@ export function CommandPalette() {
     </Row>
   );
 
-  const addonRow = (project: string, a: KusoAddon, prefix: string, showProject = true) => (
+  const addonRow = ({ project, name, group, kind }: PaletteAddon, prefix: string, showProject = true) => (
     <Row
-      key={`${prefix}-${project}-${a.metadata.name}`}
-      id={`${prefix}-a-${project}-${a.metadata.name}`}
-      value={pathLabel(project, a.metadata.name)}
-      keywords={[a.spec.kind ?? "", "database"]}
-      boost={tierBoost(rankCtx, { project, key: `a:${project}/${a.metadata.name}` })}
-      onSelect={() =>
-        go(addonPageHref(project, a.metadata.name, { env: resourceGroup(a.metadata.labels) }), {
-          kind: "addon",
-          project,
-          name: a.metadata.name,
-          group: resourceGroup(a.metadata.labels),
-        })
-      }
+      key={`${prefix}-${project}-${name}`}
+      id={`${prefix}-a-${project}-${name}`}
+      value={pathLabel(project, name)}
+      keywords={[kind ?? "", "database"]}
+      boost={tierBoost(rankCtx, { project, key: `a:${project}/${name}` })}
+      onSelect={() => go(addonPageHref(project, name, { env: group }), { kind: "addon", project, name, group })}
       icon={<Database />}
-      hint={a.spec.kind}
+      hint={kind}
     >
-      {showProject ? <PathLabel project={project} name={a.metadata.name} /> : a.metadata.name}
+      {showProject ? <PathLabel project={project} name={name} /> : name}
     </Row>
   );
 
@@ -725,7 +715,7 @@ export function CommandPalette() {
                 <Group heading="Services" limit={25}>{otherServices.map((s) => serviceRow(s, "all"))}</Group>
               ))}
             {addons.length > 0 && (
-              <Group heading="Addons">{addons.map(({ project, addon }) => addonRow(project, addon, "all"))}</Group>
+              <Group heading="Addons" limit={25}>{addons.map((a) => addonRow(a, "all"))}</Group>
             )}
             {index.envs.length > 0 && (
               <Group heading="Environments">
@@ -863,7 +853,7 @@ export function CommandPalette() {
         </Group>
         {svcs.length > 0 && <Group heading="Services">{svcs.map((s) => serviceRow(s, "proj", false))}</Group>}
         {projAddons.length > 0 && (
-          <Group heading="Addons">{projAddons.map(({ addon }) => addonRow(p, addon, "proj", false))}</Group>
+          <Group heading="Addons">{projAddons.map((a) => addonRow(a, "proj", false))}</Group>
         )}
         <Group heading="Environments">
           <Row value="env production" keywords={["switch", "environment"]} onSelect={() => go(`/projects/${enc}`, { kind: "project", project: p })} icon={<GitBranch />}>
