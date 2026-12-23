@@ -1167,7 +1167,8 @@ spec:
                   fi
                   # The snapshot manifest sits in each snapshot prefix, so
                   # retention removes it with the snapshot. Restore reads it
-                  # to know whether to decrypt.
+                  # to know whether to decrypt, and a retry to know the copy is
+                  # whole, so an app's own object of that name is not copied.
                   snapshot_manifest() { # <snapshot dir under PREFIX>
                     printf '{"payloadKind":"s3-snapshot"%s}\n' "${ENC_JSON}" \
                       | rclone rcat "dst:${BUCKET}/${PREFIX}$1/.kuso-snapshot.manifest.json" --s3-no-check-bucket
@@ -1182,7 +1183,7 @@ spec:
                     CUR="${TS}"
                     # --metadata: without it a restore loses every header and
                     # x-amz-meta value (D2), and gzipped objects stop working.
-                    rclone copy "src:${SRC_BUCKET}" "${SNAP_ROOT}${TS}/" \
+                    rclone copy "src:${SRC_BUCKET}" "${SNAP_ROOT}${TS}/" --exclude "/.kuso-snapshot.manifest.json" \
                       --metadata --transfers 16 --checkers 16 --retries 3 \
                       --s3-no-check-bucket --stats-one-line --stats 30s
                     snapshot_manifest "${TS}"
@@ -1201,7 +1202,7 @@ spec:
                       CUR="${TS}.bucket-${B}"
                       # One bucket that fails must not cost the others their
                       # copy, nor stop retention; the Job fails at the end.
-                      if ! { rclone copy "src:${B}" "${SNAP_ROOT}${TS}.bucket-${B}/" \
+                      if ! { rclone copy "src:${B}" "${SNAP_ROOT}${TS}.bucket-${B}/" --exclude "/.kuso-snapshot.manifest.json" \
                         --metadata --transfers 16 --checkers 16 --retries 3 \
                         --s3-no-check-bucket --stats-one-line --stats 30s \
                         && snapshot_manifest "${TS}.bucket-${B}"; }; then

@@ -1,6 +1,7 @@
 package kube
 
 import (
+	"maps"
 	"os"
 	"path/filepath"
 	"sort"
@@ -31,8 +32,10 @@ func runBackupAttempts(t *testing.T, script string, r backupRetry, stubs map[str
 	dir := t.TempDir()
 	bin, store := filepath.Join(dir, "bin"), filepath.Join(dir, "store")
 	all := map[string]string{
-		"nc":    "exit 0",
-		"sleep": "exit 0",
+		"nc": "exit 0",
+		// Exits non-zero for a listing S3 gives no answer to.
+		"ls-hook": "exit 0",
+		"sleep":   "exit 0",
 		// A clock that moves on between attempts; -d is the Job's own time.
 		"date": `case "$*" in
   *"-d @"*%dT%H%M%SZ*) echo 20261211T030000Z ;;
@@ -48,7 +51,7 @@ while [ $# -gt 0 ]; do
 done
 case "$op" in
   cp) case "$dst" in s3://*) p="$STORE/${dst#s3://}"; mkdir -p "$(dirname "$p")"; cat "$src" > "$p" ;; *) exit 1 ;; esac ;;
-  ls) f="$STORE/${src#s3://}"; [ -f "$f" ] || exit 1; echo "2026-12-11 03:00:00 1 $(basename "$f")" ;;
+  ls) f="$STORE/${src#s3://}"; ls-hook "$f" || exit 255; [ -f "$f" ] || exit 1; echo "2026-12-11 03:00:00 1 $(basename "$f")" ;;
 esac`,
 	}
 	for k, v := range stubs {
@@ -131,7 +134,8 @@ func TestS3Backup_RetryStoresNoSecondCopy(t *testing.T) {
 			objects, outs := runBackupAttempts(t, script, r, map[string]string{
 				"rclone": `path() { echo "$STORE/${1#dst:}"; }
 case "$1" in
-  copy) [ "$2" != "src:extra" ] || exit 1; p=$(path "$3"); mkdir -p "$p"; echo x > "$p/file"; echo "COPY $2" >&2 ;;
+  copy) [ "$2" != "src:extra" ] || exit 1; p=$(path "$3"); mkdir -p "$p"; echo x > "$p/file"; echo "COPY $2" >&2
+    case "$*" in *"--exclude /.kuso-snapshot.manifest.json"*) ;; *) echo app > "$p/.kuso-snapshot.manifest.json"; exit 1 ;; esac ;;
   lsf) echo "extra/"; echo "zeta/" ;;
   rcat) p=$(path "$2"); mkdir -p "$(dirname "$p")"; cat > "$p" ;;
   purge) rm -rf "$(path "$2")" ;;
@@ -193,5 +197,42 @@ echo "DUMP $db" >&2; echo "select 1;"`
 				}
 			})
 		}
+	}
+}
+
+// Not knowing what an earlier attempt stored, a retry must not write over it.
+func TestDBBackup_RetryWithoutListingKeepsTheFirstCopy(t *testing.T) {
+	t.Parallel()
+	const job = "alpha/db/20261211T030000Z.sql.gz"
+	stubs := map[string]string{
+		"pg_dump": `for a in "$@"; do db=$a; done
+[ "$db" != bad ] || exit 1
+echo "select 1;"`,
+		"psql": `case "$*" in *server_version_num*) echo 160014 ;; *"NOT IN ('postgres')"*) printf 'main\nbad\n' ;; esac`,
+	}
+	for name, c := range map[string]struct {
+		hook   string
+		copies int
+	}{
+		"never lists after the first attempt": {`[ ! -f "$STORE/b/` + job + `.manifest.json" ]`, 4},
+		"stops listing mid-run":               {`case "$1" in *.manifest.json) [ ! -f "$1" ] ;; esac`, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			stubs := maps.Clone(stubs)
+			stubs["ls-hook"] = c.hook
+			objects, outs := runBackupAttempts(t, inClusterBackupScript(t), backupRetries[0], stubs)
+			n := 0
+			for _, o := range objects {
+				if strings.HasSuffix(o, "Z.sql.gz") {
+					n++
+				}
+			}
+			if n != c.copies {
+				t.Errorf("%d copies, want %d: %v\n%s", n, c.copies, objects, outs[1])
+			}
+			if c.copies == 1 && !strings.Contains(outs[1], "S3 stopped answering") {
+				t.Errorf("attempt 2:\n%s", outs[1])
+			}
+		})
 	}
 }
