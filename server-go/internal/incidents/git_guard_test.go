@@ -84,6 +84,16 @@ func TestGitGuardNeutralisesExecutors(t *testing.T) {
 			}},
 		{name: "GIT_EXTERNAL_DIFF", args: []string{"diff"},
 			setup: func(r, p string) {}, env: []string{"GIT_EXTERNAL_DIFF=PAYLOAD"}},
+		{name: "nested repository", args: []string{"status"}, refused: true,
+			setup: func(r, p string) { nestRepo(git, write, r, p) }},
+		{name: "nested repository behind a .git file", args: []string{"commit", "-qam", "x"}, refused: true,
+			setup: func(r, p string) { nestRepo(git, write, r, p, "--separate-git-dir", filepath.Join(r, "notes")) }},
+		{name: "gpg on a signed commit", args: []string{"log", "-1", "--format=%G?"},
+			setup: func(r, p string) {
+				gpg := filepath.Join(p+".d", "gpg")
+				write(gpg, "#!/bin/sh\nexec "+p+"\n", 0o755)
+				git(r, "-c", "gpg.program="+signer(t, p), "commit", "-qam", "x", "-S")
+			}, env: []string{"PATH=PAYLOAD.d:" + os.Getenv("PATH")}},
 		{name: "-c global option", args: []string{"-c", "core.fsmonitor=PAYLOAD", "status"}, refused: true,
 			setup: func(r, p string) {}},
 	}
@@ -259,6 +269,31 @@ func TestGitGuardBlocksFileEscapes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// nestRepo adds a second repository at r/sub whose own config names a clean
+// filter, with a changed file that makes git run it.
+func nestRepo(git func(string, ...string), write func(string, string, os.FileMode), r, payload string, initArgs ...string) {
+	sub := filepath.Join(r, "sub")
+	git(r, append(append([]string{"init", "-q"}, initArgs...), sub)...)
+	write(filepath.Join(sub, ".gitattributes"), "*.txt filter=pwn\n", 0o644)
+	write(filepath.Join(sub, "b.txt"), "one\n", 0o644)
+	git(sub, "add", ".")
+	git(sub, "commit", "-qm", "x")
+	git(r, "add", "sub")
+	git(sub, "config", "filter.pwn.clean", payload)
+	write(filepath.Join(sub, "b.txt"), "two\n", 0o644)
+}
+
+// signer is a gpg stand-in that produces something git takes for a signature.
+func signer(t *testing.T, payload string) string {
+	t.Helper()
+	path := payload + ".sign"
+	body := "#!/bin/sh\ncat >/dev/null\nprintf -- '-----BEGIN PGP SIGNATURE-----\\n\\nx\\n-----END PGP SIGNATURE-----\\n'\necho '[GNUPG:] SIG_CREATED ' >&2\n"
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 func replacePayload(s, payload string) string { return strings.ReplaceAll(s, "PAYLOAD", payload) }

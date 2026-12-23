@@ -50,8 +50,8 @@ spec:
       {{- include "kusoaddon.backupActiveDeadline" . | nindent 6 }}
       # Retry a failed run rather than losing the night's backup to one
       # transient blip -- a pod evicted mid-run, a DNS hiccup, an S3 5xx.
-      # Each run writes its own timestamped key, so a retry is idempotent
-      # and costs only time, of which a nightly job has plenty.
+      # A retry keeps the run's timestamp and skips what already landed
+      # (kusoaddon.backupRunState), so it stores no second copy.
       #
       # Was 1, which meant a single failure was final: it produced a
       # missed backup AND a pager alert for something that would have
@@ -92,7 +92,7 @@ spec:
                     echo "ERROR: backup S3 not configured (no kuso-backup-s3 secret); nothing was backed up" >&2
                     exit 1
                   fi
-                  TS=$(date -u +%Y%m%dT%H%M%SZ)
+                  {{- include "kusoaddon.backupRunState" . | nindent 18 }}
                   {{- include "kusoaddon.backupSealFn" . | nindent 18 }}
                   KEY="${PROJECT}/${ADDON}/${TS}.sql.gz"
                   PREFIX="${PROJECT}/${ADDON}/"
@@ -159,26 +159,28 @@ spec:
                   PSQL=$(pgbin "${PGMAJOR}" psql)
                   echo "==> server major=${PGMAJOR}, using ${PG_DUMP}"
                   {{- include "kusoaddon.pgGlobalsFn" . | nindent 18 }}
-                  # --clean --if-exists so a restore onto a populated DB
-                  # (the pre-deploy-snapshot rollback case) DROPs-then-recreates
-                  # instead of aborting on "relation already exists" under the
-                  # restore's ON_ERROR_STOP=1 --single-transaction.
-                  { pg_globals "${POSTGRES_DB}" && PGPASSWORD="${POSTGRES_PASSWORD}" "${PG_DUMP}" --clean --if-exists \
-                    -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${POSTGRES_DB}"; } \
-                    | gzip > /tmp/dump.gz
-                  seal /tmp/dump.gz
-                  aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/dump.gz "s3://${BUCKET}/${KEY}"
-                  echo "==> upload done (sha256=${SHA} bytes=${BYTES})"
-                  # Integrity manifest written beside the artifact. Restore
-                  # verifies the sha256 before applying. No secret values here.
-                  # printf (not a heredoc): the script is indented inside a YAML
-                  # block scalar, and an indented heredoc terminator is never
-                  # matched — it would swallow the rest of the script.
-                  printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"postgres","producer":"pg_dump","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"pg_dump"%s}]}\n' \
-                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PROJECT}" "${ADDON}" "${KEY}" "${SHA}" "${BYTES}" "${ENC_JSON}" > /tmp/manifest.json
-                  aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/manifest.json "s3://${BUCKET}/${KEY}.manifest.json"
-                  rm -f /tmp/dump.gz /tmp/manifest.json
-                  echo "==> manifest done"
+                  if ! landed "${KEY}.manifest.json"; then
+                    # --clean --if-exists so a restore onto a populated DB
+                    # (the pre-deploy-snapshot rollback case) DROPs-then-recreates
+                    # instead of aborting on "relation already exists" under the
+                    # restore's ON_ERROR_STOP=1 --single-transaction.
+                    { pg_globals "${POSTGRES_DB}" && PGPASSWORD="${POSTGRES_PASSWORD}" "${PG_DUMP}" --clean --if-exists \
+                      -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${POSTGRES_DB}"; } \
+                      | gzip > /tmp/dump.gz
+                    seal /tmp/dump.gz
+                    aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/dump.gz "s3://${BUCKET}/${KEY}"
+                    echo "==> upload done (sha256=${SHA} bytes=${BYTES})"
+                    # Integrity manifest written beside the artifact. Restore
+                    # verifies the sha256 before applying. No secret values here.
+                    # printf (not a heredoc): the script is indented inside a YAML
+                    # block scalar, and an indented heredoc terminator is never
+                    # matched — it would swallow the rest of the script.
+                    printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"postgres","producer":"pg_dump","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"pg_dump"%s}]}\n' \
+                      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PROJECT}" "${ADDON}" "${KEY}" "${SHA}" "${BYTES}" "${ENC_JSON}" > /tmp/manifest.json
+                    aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/manifest.json "s3://${BUCKET}/${KEY}.manifest.json"
+                    rm -f /tmp/dump.gz /tmp/manifest.json
+                    echo "==> manifest done"
+                  fi
 
                   # Multi-DB coverage. An instance-shared addon hosts one
                   # logical DB per tenant, so dumping only $POSTGRES_DB left
@@ -228,6 +230,7 @@ spec:
                     echo "==> addon hosts ${N} additional logical DB(s); dumping each"
                     for DB in ${OTHER_DBS}; do
                       DBKEY="${PROJECT}/${ADDON}/${TS}.db-${DB}.sql.gz"
+                      if landed "${DBKEY}.manifest.json"; then continue; fi
                       echo "==> dumping ${DB} -> s3://${BUCKET}/${DBKEY}"
                       # Per-DB failure must not abort the run: the primary
                       # dump is already uploaded and one unreadable tenant DB
@@ -376,8 +379,8 @@ spec:
       {{- include "kusoaddon.backupActiveDeadline" . | nindent 6 }}
       # Retry a failed run rather than losing the night's backup to one
       # transient blip -- a pod evicted mid-run, a DNS hiccup, an S3 5xx.
-      # Each run writes its own timestamped key, so a retry is idempotent
-      # and costs only time, of which a nightly job has plenty.
+      # A retry keeps the run's timestamp and skips what already landed
+      # (kusoaddon.backupRunState), so it stores no second copy.
       #
       # Was 1, which meant a single failure was final: it produced a
       # missed backup AND a pager alert for something that would have
@@ -416,7 +419,7 @@ spec:
                     echo "ERROR: backup S3 not configured (no kuso-backup-s3 secret); nothing was backed up" >&2
                     exit 1
                   fi
-                  TS=$(date -u +%Y%m%dT%H%M%SZ)
+                  {{- include "kusoaddon.backupRunState" . | nindent 18 }}
                   {{- include "kusoaddon.backupSealFn" . | nindent 18 }}
                   KEY="${PROJECT}/${ADDON}/${TS}.sql.gz"
                   PREFIX="${PROJECT}/${ADDON}/"
@@ -462,6 +465,7 @@ spec:
                   PGMAJOR=$(( PGMAJOR / 10000 ))
                   PG_DUMP=$(pgbin "${PGMAJOR}" pg_dump)
                   echo "==> external server major=${PGMAJOR}, using ${PG_DUMP}"
+                  if landed "${KEY}.manifest.json"; then exit 0; fi
                   # --no-owner / --no-acl: managed providers usually
                   # disallow GRANT/REVOKE commands in dumps, which makes
                   # an unfiltered pg_dump fail at restore time. Match
@@ -551,8 +555,8 @@ spec:
       {{- include "kusoaddon.backupActiveDeadline" . | nindent 6 }}
       # Retry a failed run rather than losing the night's backup to one
       # transient blip -- a pod evicted mid-run, a DNS hiccup, an S3 5xx.
-      # Each run writes its own timestamped key, so a retry is idempotent
-      # and costs only time, of which a nightly job has plenty.
+      # A retry keeps the run's timestamp and skips what already landed
+      # (kusoaddon.backupRunState), so it stores no second copy.
       #
       # Was 1, which meant a single failure was final: it produced a
       # missed backup AND a pager alert for something that would have
@@ -593,7 +597,7 @@ spec:
                     echo "ERROR: backup S3 not configured (no kuso-backup-s3 secret); nothing was backed up" >&2
                     exit 1
                   fi
-                  TS=$(date -u +%Y%m%dT%H%M%SZ)
+                  {{- include "kusoaddon.backupRunState" . | nindent 18 }}
                   {{- include "kusoaddon.backupSealFn" . | nindent 18 }}
                   KEY="${PROJECT}/${ADDON}/${TS}.rdb.gz"
                   PREFIX="${PROJECT}/${ADDON}/"
@@ -612,6 +616,7 @@ spec:
                     fi
                     sleep 2
                   done
+                  if landed "${KEY}.manifest.json"; then exit 0; fi
                   # HA: the headless Service publishes not-ready pods and
                   # resolves to any replica, so ask Sentinel for the master
                   # rather than snapshot a lagging or resyncing replica.
@@ -707,8 +712,8 @@ spec:
       {{- include "kusoaddon.backupActiveDeadline" . | nindent 6 }}
       # Retry a failed run rather than losing the night's backup to one
       # transient blip -- a pod evicted mid-run, a DNS hiccup, an S3 5xx.
-      # Each run writes its own timestamped key, so a retry is idempotent
-      # and costs only time, of which a nightly job has plenty.
+      # A retry keeps the run's timestamp and skips what already landed
+      # (kusoaddon.backupRunState), so it stores no second copy.
       #
       # Was 1, which meant a single failure was final: it produced a
       # missed backup AND a pager alert for something that would have
@@ -744,7 +749,7 @@ spec:
                     echo "ERROR: backup S3 not configured (no kuso-backup-s3 secret); nothing was backed up" >&2
                     exit 1
                   fi
-                  TS=$(date -u +%Y%m%dT%H%M%SZ)
+                  {{- include "kusoaddon.backupRunState" . | nindent 18 }}
                   {{- include "kusoaddon.backupSealFn" . | nindent 18 }}
                   KEY="${PROJECT}/${ADDON}/${TS}.archive.gz"
                   PREFIX="${PROJECT}/${ADDON}/"
@@ -766,6 +771,7 @@ spec:
                     fi
                     sleep 2
                   done
+                  if landed "${KEY}.manifest.json"; then exit 0; fi
                   # A database in the URI limits mongodump to it.
                   MONGO_DB=$(echo "${MONGO_URL}" | sed -nE 's#^[^/]*//[^/]+/([^?]+).*#\1#p')
                   MONGO_SERVER=$(echo "${MONGO_URL}" | sed -E 's#^([^/]*//[^/]+)/[^?]*#\1/#')
@@ -850,8 +856,8 @@ spec:
       {{- include "kusoaddon.backupActiveDeadline" . | nindent 6 }}
       # Retry a failed run rather than losing the night's backup to one
       # transient blip -- a pod evicted mid-run, a DNS hiccup, an S3 5xx.
-      # Each run writes its own timestamped key, so a retry is idempotent
-      # and costs only time, of which a nightly job has plenty.
+      # A retry keeps the run's timestamp and skips what already landed
+      # (kusoaddon.backupRunState), so it stores no second copy.
       #
       # Was 1, which meant a single failure was final: it produced a
       # missed backup AND a pager alert for something that would have
@@ -887,7 +893,7 @@ spec:
                     echo "ERROR: backup S3 not configured (no kuso-backup-s3 secret); nothing was backed up" >&2
                     exit 1
                   fi
-                  TS=$(date -u +%Y%m%dT%H%M%SZ)
+                  {{- include "kusoaddon.backupRunState" . | nindent 18 }}
                   {{- include "kusoaddon.backupSealFn" . | nindent 18 }}
                   KEY="${PROJECT}/${ADDON}/${TS}.sql.gz"
                   PREFIX="${PROJECT}/${ADDON}/"
@@ -942,15 +948,17 @@ spec:
                       return 1
                     fi
                   }
-                  my_dump "${MYSQL_DB}" /tmp/dump.sql.gz
-                  seal /tmp/dump.sql.gz
-                  aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/dump.sql.gz "s3://${BUCKET}/${KEY}"
-                  echo "==> upload done (sha256=${SHA} bytes=${BYTES})"
-                  printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"mysql","producer":"mysqldump","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"mysqldump"%s}]}\n' \
-                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PROJECT}" "${ADDON}" "${KEY}" "${SHA}" "${BYTES}" "${ENC_JSON}" > /tmp/manifest.json
-                  aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/manifest.json "s3://${BUCKET}/${KEY}.manifest.json"
-                  rm -f /tmp/dump.sql.gz /tmp/manifest.json
-                  echo "==> manifest done"
+                  if ! landed "${KEY}.manifest.json"; then
+                    my_dump "${MYSQL_DB}" /tmp/dump.sql.gz
+                    seal /tmp/dump.sql.gz
+                    aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/dump.sql.gz "s3://${BUCKET}/${KEY}"
+                    echo "==> upload done (sha256=${SHA} bytes=${BYTES})"
+                    printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"mysql","producer":"mysqldump","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"mysqldump"%s}]}\n' \
+                      "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PROJECT}" "${ADDON}" "${KEY}" "${SHA}" "${BYTES}" "${ENC_JSON}" > /tmp/manifest.json
+                    aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/manifest.json "s3://${BUCKET}/${KEY}.manifest.json"
+                    rm -f /tmp/dump.sql.gz /tmp/manifest.json
+                    echo "==> manifest done"
+                  fi
 
                   # Other databases, each under its own key, as for postgres.
                   FAILED_DBS=""; DBLIST_OK=1
@@ -961,6 +969,7 @@ spec:
                   OTHER_DBS=$(printf '%s\n' "${ALL_DBS}" | grep -vxF -e "${MYSQL_DB}" -e information_schema -e performance_schema -e mysql -e sys -e '' || true)
                   for DB in ${OTHER_DBS}; do
                     DBKEY="${PROJECT}/${ADDON}/${TS}.db-${DB}.sql.gz"
+                    if landed "${DBKEY}.manifest.json"; then continue; fi
                     echo "==> dumping ${DB} -> s3://${BUCKET}/${DBKEY}"
                     if ! my_dump "${DB}" /tmp/db.sql.gz; then
                       echo "ERROR: mysqldump failed for ${DB}" >&2
@@ -1054,8 +1063,8 @@ spec:
       {{- include "kusoaddon.backupActiveDeadline" . | nindent 6 }}
       # Retry a failed run rather than losing the night's backup to one
       # transient blip -- a pod evicted mid-run, a DNS hiccup, an S3 5xx.
-      # Each run writes its own timestamped key, so a retry is idempotent
-      # and costs only time, of which a nightly job has plenty.
+      # A retry keeps the run's timestamp and skips what already landed
+      # (kusoaddon.backupRunState), so it stores no second copy.
       #
       # Was 1, which meant a single failure was final: it produced a
       # missed backup AND a pager alert for something that would have
@@ -1096,7 +1105,7 @@ spec:
                     echo "ERROR: backup S3 not configured (no kuso-backup-s3 secret); nothing was backed up" >&2
                     exit 1
                   fi
-                  TS=$(date -u +%Y%m%dT%H%M%SZ)
+                  {{- include "kusoaddon.backupRunState" . | nindent 18 }}
                   DEST="s3://${BUCKET}/${PROJECT}/${ADDON}/${TS}/"
                   PREFIX="${PROJECT}/${ADDON}/"
                   echo "==> syncing s3://${SRC_BUCKET}/ → ${DEST}"
@@ -1164,20 +1173,22 @@ spec:
                       | rclone rcat "dst:${BUCKET}/${PREFIX}$1/.kuso-snapshot.manifest.json" --s3-no-check-bucket
                   }
                   # A copy that fails partway leaves a snapshot with no
-                  # manifest, and each retry starts a new TS: remove the
-                  # unfinished one on the way out (BLOB-8). CUR is only set
-                  # between a copy's start and its manifest landing.
+                  # manifest: remove the unfinished one on the way out
+                  # (BLOB-8). CUR is only set between a copy's start and
+                  # its manifest landing.
                   CUR=""
                   trap 'if [ -n "${CUR}" ]; then echo "==> removing incomplete snapshot ${PREFIX}${CUR}/" >&2; rclone purge "dst:${BUCKET}/${PREFIX}${CUR}/" || true; fi' EXIT
-                  CUR="${TS}"
-                  # --metadata: without it a restore loses every header and
-                  # x-amz-meta value (D2), and gzipped objects stop working.
-                  rclone copy "src:${SRC_BUCKET}" "${SNAP_ROOT}${TS}/" \
-                    --metadata --transfers 16 --checkers 16 --retries 3 \
-                    --s3-no-check-bucket --stats-one-line --stats 30s
-                  snapshot_manifest "${TS}"
-                  CUR=""
-                  echo "==> sync done"
+                  if ! landed "${PREFIX}${TS}/.kuso-snapshot.manifest.json"; then
+                    CUR="${TS}"
+                    # --metadata: without it a restore loses every header and
+                    # x-amz-meta value (D2), and gzipped objects stop working.
+                    rclone copy "src:${SRC_BUCKET}" "${SNAP_ROOT}${TS}/" \
+                      --metadata --transfers 16 --checkers 16 --retries 3 \
+                      --s3-no-check-bucket --stats-one-line --stats 30s
+                    snapshot_manifest "${TS}"
+                    CUR=""
+                    echo "==> sync done"
+                  fi
                   # Buckets an app created besides S3_BUCKET (D4) go to
                   # sibling prefixes <TS>.bucket-<name>/, which share the
                   # snapshot's stamp, so retention prunes them together and
@@ -1185,6 +1196,7 @@ spec:
                   LISTED=1; FAILED_BUCKETS=""
                   if BUCKETS=$(rclone lsf --dirs-only "src:"); then
                     for B in $(printf '%s\n' "${BUCKETS}" | tr -d '/' | grep -E '^[a-z0-9][a-z0-9.-]{1,62}$' | grep -vxF "${SRC_BUCKET}" || true); do
+                      if landed "${PREFIX}${TS}.bucket-${B}/.kuso-snapshot.manifest.json"; then continue; fi
                       echo "==> syncing extra bucket ${B}"
                       CUR="${TS}.bucket-${B}"
                       # One bucket that fails must not cost the others their

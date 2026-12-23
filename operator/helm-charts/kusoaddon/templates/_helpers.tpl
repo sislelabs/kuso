@@ -467,6 +467,46 @@ volumes:
 {{- end -}}
 
 {{- /*
+kusoaddon.backupRunState — sets TS, the run's stamp, and defines landed.
+The stamp is the Job's, not the attempt's: with a new one per attempt, one
+tenant database or bucket that always fails stored a full copy of all the
+others each time the Job retried. A retry skips every artifact whose
+manifest (written last) is already there under the stamp.
+
+The Job's name ends in its time: minutes for a scheduled run (the CronJob
+controller's suffix), seconds for one kuso-server starts. Any other Job keeps
+the first attempt's stamp in /tmp, which a restarted container still has.
+*/ -}}
+{{- define "kusoaddon.backupRunState" -}}
+case "${JOB_NAME:-}" in
+  *-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) TS=$(date -u -d "@$(( ${JOB_NAME##*-} * 60 ))" +%Y%m%dT%H%M%SZ) ;;
+  *-[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) TS=$(date -u -d "@${JOB_NAME##*-}" +%Y%m%dT%H%M%SZ) ;;
+  *)
+    if [ ! -s /tmp/.run-stamp ]; then
+      date -u +%Y%m%dT%H%M%SZ > /tmp/.run-stamp.new
+      mv /tmp/.run-stamp.new /tmp/.run-stamp
+    fi
+    TS=$(cat /tmp/.run-stamp) ;;
+esac
+landed() { # <manifest key>
+  # Exit 1 is "no such object". Anything else is no answer, which a fresh pod
+  # gets until its NetworkPolicy is programmed; without one, back up again.
+  [ -z "${NO_LISTING:-}" ] || return 1
+  for _try in 1 2 3 4 5; do
+    _rc=0
+    _found=$(aws s3 ls --endpoint-url "${S3_ENDPOINT}" "s3://${BUCKET}/$1" 2>/dev/null) || _rc=$?
+    case "${_rc}" in
+      0) case "${_found}" in *"${1##*/}"*) echo "==> $1 is there from an earlier attempt of this run"; return 0 ;; esac; return 1 ;;
+      1) return 1 ;;
+    esac
+    sleep 3
+  done
+  NO_LISTING=1
+  return 1
+}
+{{- end -}}
+
+{{- /*
 kusoaddon.backupSealFn — shell function every backup script calls on a
 staged artifact before upload. seal FILE sets SHA (digest of the
 plaintext: the restore verifies what it applies), BYTES (stored size)
@@ -533,6 +573,7 @@ kuso-backup-s3
 
 {{- /*
 kusoaddon.backupExtraEnv — env shared by every backup CronJob:
+  JOB_NAME               the run's identity (kusoaddon.backupRunState).
   BACKUP_ENCRYPTION_KEY  optional: no Secret → plaintext, as before.
   OWNER_SINCE/OWNER_UID  this addon CR's creation stamp (minus 2 minutes of
                          clock skew) and UID, read with lookup. The prune
@@ -551,6 +592,7 @@ kusoaddon.backupExtraEnv — env shared by every backup CronJob:
 {{- end -}}
 {{- $uid = $cr.metadata.uid | default "" -}}
 {{- end -}}
+- { name: JOB_NAME, valueFrom: { fieldRef: { fieldPath: "metadata.labels['batch.kubernetes.io/job-name']" } } }
 - { name: OWNER_SINCE, value: {{ $since | quote }} }
 - { name: OWNER_UID,   value: {{ $uid | quote }} }
 - { name: BACKUP_ENCRYPTION_KEY, valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupKeySecretName" . | quote }}, key: key, optional: true } } }

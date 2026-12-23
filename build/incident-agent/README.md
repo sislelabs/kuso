@@ -150,7 +150,8 @@ entrypoint posts them with `INCIDENT_TOKEN` (single-incident bearer) after
 environment or in the container's (`/proc/1/environ`). The agent's `git` is
 `git-guard.sh`: no system/global config, hooks/fsmonitor/credential helpers
 pinned off, it refuses to run in a checkout whose `.git/config` holds
-anything beyond what `git clone` writes, and `add`, `commit`, `diff`, `log`,
+anything beyond what `git clone` writes or that contains a second repository,
+and `add`, `commit`, `diff`, `log`,
 `show` and `status` take only listed options (no `--no-index`, `--output` or
 `commit -F`).
 
@@ -178,11 +179,14 @@ literal values, not an encoded copy.
   incident's namespace: kuso-server binds `kuso-incident-agent-logs` there at
   spawn time and the incident reaper unbinds it once no agent needs it.
   `kubectl` is a wrapper that passes only the read-only verbs and a fixed list
-  of flags, so `--server`, `-f`, `--raw` and the like are refused. The
+  of flags, so `--server`, `-f`, `--raw` and the like are refused, and it reads
+  no kubeconfig or kuberc: only the pod's ServiceAccount. The
   implement phase gets no ServiceAccount token at all.
 - **Explicit tool allowlist** — `claude -p` runs with `--allowedTools`
   (read-only kubectl verbs for investigate; file edits and local git for
-  implement), never `--dangerously-skip-permissions`. The Claude credentials,
+  implement), never `--dangerously-skip-permissions`. A command is listed only
+  if none of its flags writes a file or starts a program (`sort` does both, so
+  it is denied). The Claude credentials,
   the SA token and `/proc` are on `--disallowedTools`. Build/test toolchains
   (`npm run`, `make`, `go test`, ...) are added to the implement allowlist
   only when kuso-server runs with `KUSO_INCIDENT_AGENT_RUN_REPO_CODE=true`:

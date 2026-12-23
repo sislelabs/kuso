@@ -165,6 +165,9 @@ fi
 exit $rc
 `
 
+// waitForAddonsImage gets the app's env. Pinned by hack/release.sh.
+const waitForAddonsImage = "busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5"
+
 // WaitForAddonsInitContainer returns the init container that TCP-waits on the
 // addon endpoints derived from the supplied env (DATABASE_URL / REDIS_URL /
 // NATS_URL) before the main container runs. Shared by the release Job (here)
@@ -176,7 +179,7 @@ exit $rc
 func WaitForAddonsInitContainer(envVars []corev1.EnvVar, envFrom []corev1.EnvFromSource) corev1.Container {
 	return corev1.Container{
 		Name:    "wait-for-addons",
-		Image:   "busybox:1.38",
+		Image:   waitForAddonsImage,
 		Env:     envVars,
 		EnvFrom: envFrom,
 		Command: []string{"sh", "-c", waitForAddonsScript},

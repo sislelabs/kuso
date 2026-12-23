@@ -6,10 +6,16 @@
 # (--server, or -As<url> in a short cluster), fetch or print any file or
 # URL (-f, -k, -o jsonpath-file=) and more, so only the read-only verbs
 # and the flags listed here pass. The real binary lives outside PATH.
+#
+# A kubeconfig can name an exec plugin and a kuberc can preset flags such as
+# --server, and the agent's user owns $HOME. So neither is read: the config
+# is /dev/null, which leaves kubectl with the pod's in-cluster config (its
+# ServiceAccount), and HOME does not exist.
 set -euo pipefail
 
 real="${KUSO_KUBECTL_REAL:-/usr/local/libexec/kuso-agent/kubectl}"
-unset KUBECONFIG KUBERC
+export KUBECONFIG=/dev/null KUBERC=off KUBECTL_KUBERC=false HOME=/nonexistent
+unset KUBECACHEDIR
 
 refuse() {
   echo "kubectl: $1 is not allowed in the incident agent" >&2
