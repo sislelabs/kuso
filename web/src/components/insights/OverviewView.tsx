@@ -6,15 +6,14 @@ import Link from "next/link";
 import { AlertTriangle, CheckCircle2, CircleAlert, CircleHelp } from "lucide-react";
 import { relativeTime } from "@/lib/format";
 import { projectUptimeOf, useFleetUptimeChecks } from "@/features/uptime";
-import { customDomainProblem, useFleetDomains } from "@/features/projects/liveDomain";
-import { servicePageHref } from "@/components/service/workspace/hrefs";
+import { projectDomainsOf, useFleetDomains } from "@/features/projects/liveDomain";
 import { cn } from "@/lib/utils";
 import { useCan, Perms } from "@/features/auth";
 import { useProjects, useProjectsSummary, type ProjectSummaryItem } from "@/features/projects";
 import type { Insights } from "@/features/insights";
 import { useNodes } from "@/features/cluster";
 import { nodePressures } from "@/components/layout/nodeHealth";
-import { attentionItems, unprovenHealth } from "@/components/project/list/fleetModel";
+import { attentionItems, domainsRead, unprovenHealth } from "@/components/project/list/fleetModel";
 import { buildCardModel, serviceShortName } from "@/components/project/list/projectCardModel";
 import { prodVerdict, useFleetBackups, useFleetVulns, type FleetVulns } from "@/components/project/list/fleetPanels";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -24,6 +23,7 @@ import {
   compareHref,
   findOutliers,
   findWaste,
+  foldFailedBuilds,
   liveFailedBuilds,
   recentChanges,
   serviceHref,
@@ -106,15 +106,23 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
 
   const models = useMemo(() => {
     const byName = new Map((summary.data ?? []).map((i) => [i.project.metadata.name, i]));
-    return (projects.data ?? []).map((p) => buildCardModel(p, byName.get(p.metadata.name), projectUptimeOf(uptime.data, p.metadata.name)));
-  }, [summary.data, projects.data, uptime.data]);
+    return (projects.data ?? []).map((p) => buildCardModel(p, byName.get(p.metadata.name), projectUptimeOf(uptime.data, p.metadata.name), projectDomainsOf(domains.data, p.metadata.name)));
+  }, [summary.data, projects.data, uptime.data, domains.data]);
+  const domainsKnown = domainsRead(models, domains.isError);
   const unproven = useMemo(() => unprovenHealth(models, uptime.data), [models, uptime.data]);
 
   const attention = useMemo((): AttentionRow[] => {
     const rows: AttentionRow[] = [];
-    for (const a of attentionItems(models)) {
+    const builds = liveFailedBuilds(data);
+    const folded = foldFailedBuilds(attentionItems(models), builds);
+    const certs = new Set(data.certProblems.map((c) => c.host.toLowerCase()));
+    for (const a of folded.items) {
       // Failed builds come from the insights data, with their cause.
       if (a.kind === "build" || (a.tone !== "danger" && a.tone !== "warning")) continue;
+      if (a.kind === "domain") {
+        if (!certs.has(a.name.toLowerCase())) rows.push({ tone: a.tone, kind: "Domain", title: a.name, detail: a.label, href: a.href });
+        continue;
+      }
       rows.push({
         tone: a.tone,
         kind: a.label,
@@ -125,11 +133,12 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
     }
     if (models.some((m) => m.addonsUnknown)) rows.push({ tone: "warning", kind: "Addons", title: "Addon status couldn't be read", detail: "the list here may be incomplete" });
     if (uptime.isError) rows.push({ tone: "warning", kind: "Uptime", title: "Uptime checks couldn't be read", detail: "the list here may be incomplete" });
+    if (domainsKnown === "unknown") rows.push({ tone: "warning", kind: "Domains", title: "Custom domain status couldn't be read", detail: "the list here may be incomplete" });
     if (nodes.isError && !nodes.data) rows.push({ tone: "warning", kind: "Servers", title: "Servers couldn't be read", detail: "the list here may be incomplete" });
     if (backupsRead.failed && !backups) rows.push({ tone: "warning", kind: "Backups", title: "Backups couldn't be read", detail: "the list here may be incomplete" });
     if (vulnsRead.failed) rows.push({ tone: "warning", kind: "CVEs", title: "CVE counts couldn't be read", detail: "the table below may be out of date" });
-    const failed = liveFailedBuilds(data).map((b): AttentionRow & { last: boolean } => ({
-      tone: "warning",
+    const failed = builds.map((b): AttentionRow & { last: boolean } => ({
+      tone: folded.toneOf(b),
       kind: b.status === "release-failed" ? "Release failed" : "Build failed",
       title: serviceLabel(b),
       detail: [b.nonProduction && b.branch, b.error || b.commitMessage, relativeTime(b.at)].filter(Boolean).join(" · "),
@@ -139,16 +148,6 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
     rows.push(...failed.filter((r) => !r.last));
     for (const c of data.certProblems) {
       rows.push({ tone: c.problem.startsWith("expires in") ? "warning" : "danger", kind: "Certificate", title: c.host, detail: c.problem, href: `/projects/${encodeURIComponent(c.project)}` });
-    }
-    const listed = new Set(data.certProblems.map((c) => c.host.toLowerCase()));
-    for (const [project, services] of Object.entries(domains.data?.projects ?? {})) {
-      for (const s of services) {
-        for (const d of s.domains) {
-          const problem = customDomainProblem(d);
-          if (problem?.tone !== "warning" || listed.has(d.host.toLowerCase())) continue;
-          rows.push({ tone: "warning", kind: "Domain", title: d.host, detail: problem.text, href: `${servicePageHref(project, s.service, { tab: "settings" })}#domains` });
-        }
-      }
     }
     if (backups) {
       if (!backups.controlPlaneHealthy) rows.push({ tone: "danger", kind: "Backups", title: "Control-plane backup failing", href: "/settings/backups" });
@@ -168,7 +167,7 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
     // Branches production doesn't run come after everything else.
     rows.push(...failed.filter((r) => r.last));
     return rows.sort((a, b) => (a.tone === b.tone ? 0 : a.tone === "danger" ? -1 : 1));
-  }, [models, uptime.isError, domains.data, data, backups, backupsRead.failed, nodes.data, nodes.isError, vulns, vulnsRead.failed]);
+  }, [models, uptime.isError, domainsKnown, data, backups, backupsRead.failed, nodes.data, nodes.isError, vulns, vulnsRead.failed]);
 
   const outliers = useMemo(() => findOutliers(data), [data]);
   const waste = useMemo(() => findWaste(data, publicServiceIds(summary.data ?? [])), [data, summary.data]);
@@ -180,7 +179,7 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
   // the rest waits for all of them.
   const loadingBackups = useIsFetching({ queryKey: ["admin", "backup-health"], predicate: (q) => q.state.data === undefined }) > 0;
   const attentionSettled =
-    !loadingAttention && !loadingBackups && !nodes.isLoading && (!!vulns || vulnsRead.failed) && !uptime.isLoading;
+    !loadingAttention && !loadingBackups && !nodes.isLoading && (!!vulns || vulnsRead.failed) && !uptime.isLoading && domainsKnown !== "pending";
 
   return (
     <div className={cn("space-y-6 transition-opacity", dim && "opacity-60")}>

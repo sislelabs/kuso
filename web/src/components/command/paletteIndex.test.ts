@@ -258,6 +258,14 @@ describe("shouldGroupByProject", () => {
   });
 });
 
+describe("addons in the index", () => {
+  it("lists every project's addons from the summary", () => {
+    const addon = (name: string, kind: string) => ({ metadata: { name }, spec: { project: "blog", kind } });
+    const idx = buildPaletteIndex([item(), { ...item(), addons: [addon("blog-db", "postgres"), addon("blog-db-staging", "postgres")] } as unknown as ReturnType<typeof item>]);
+    expect(idx.addons.map((a) => [a.name, a.kind])).toEqual([["blog-db", "postgres"], ["blog-db-staging", "postgres"]]);
+  });
+});
+
 describe("parseIndexSnapshot", () => {
   const snap = (index: unknown, user = "u1") => JSON.stringify({ user, index });
 
@@ -273,7 +281,7 @@ describe("parseIndexSnapshot", () => {
     expect(parseIndexSnapshot(snap({ projects: [] }), "u1")).toBeNull();
     expect(
       parseIndexSnapshot(snap({ projects: [{ name: "x" }], services: [{ ...svc("p", "w"), status: "weird" }], envs: [] }), "u1"),
-    ).toEqual({ projects: [], services: [], envs: [] });
+    ).toEqual({ projects: [], services: [], envs: [], addons: [] });
   });
 });
 

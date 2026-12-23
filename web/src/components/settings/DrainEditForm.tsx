@@ -1,8 +1,9 @@
 "use client";
 
 import { Switch } from "@/components/ui/switch";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { toast } from "sonner";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,10 +27,12 @@ export function DrainEditForm({
   drain,
   typeLabels,
   onDone,
+  onDirty,
 }: {
   drain: Drain;
   typeLabels: Record<DrainType, string>;
   onDone: () => void;
+  onDirty: (dirty: boolean) => void;
 }) {
   const uid = useId();
   const update = useUpdateDrain();
@@ -37,6 +40,12 @@ export function DrainEditForm({
   const set = <K extends keyof DrainEditFormState>(k: K, v: DrainEditFormState[K]) =>
     setF((cur) => ({ ...cur, [k]: v }));
   const errs = useFieldErrors<"headers">();
+  const dirty = JSON.stringify(f) !== JSON.stringify(drainToEditForm(drain));
+  useUnsavedGuard(`drain-${drain.id}`, dirty, { label: `Drain ${drain.name}`, onDiscard: () => setF(drainToEditForm(drain)) });
+  useEffect(() => {
+    onDirty(dirty);
+    return () => onDirty(false);
+  }, [dirty, onDirty]);
   const id = (k: string) => `drain-edit-${drain.id}-${k}`;
 
   const onSubmit = (e: React.FormEvent) => {

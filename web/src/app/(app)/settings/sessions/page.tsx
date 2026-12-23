@@ -10,6 +10,8 @@ import { SettingsField, SettingsNotice, SettingsSection } from "@/components/set
 import { PasswordLoginSection } from "@/components/settings/PasswordLoginSection";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
+import { restoreDraft } from "@/lib/restore-draft";
+import { changedFields, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
 
 interface SessionSettings {
@@ -59,7 +61,7 @@ export default function SessionSettingsPage() {
   useEffect(() => {
     api<SessionSettings>("/api/admin/settings/session")
       .then((d) => {
-        setS(d);
+        setS({ ...d, ...restoreDraft<SessionSettings>("sessions") });
         setBaseline(d);
         setLoaded(true);
       })
@@ -71,6 +73,11 @@ export default function SessionSettingsPage() {
   }, []);
 
   const dirty = s.ttlSeconds !== baseline?.ttlSeconds || s.neverExpire !== baseline?.neverExpire;
+  useUnsavedGuard("sessions", !!baseline && dirty, {
+    label: "Sessions",
+    onDiscard: () => baseline && setS(baseline),
+    draft: () => baseline && changedFields(s, baseline),
+  });
 
   const save = async () => {
     setSaving(true);

@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { attentionItems, fleetChecks, lastDeployedProject, latestFleetDeploy, unprovenHealth, wallTitle } from "./fleetModel";
-import type { ProjectCardModel } from "./projectCardModel";
+import { attentionItems, domainsRead, fleetChecks, lastDeployedProject, latestFleetDeploy, unprovenHealth, unreadNote, wallTitle } from "./fleetModel";
+import { buildCardModel, type ProjectCardModel } from "./projectCardModel";
+import type { ProjectDomains } from "@/features/projects/liveDomain";
+import type { ProjectSummaryItem } from "@/features/projects";
 
 function model(name: string, services: ProjectCardModel["services"], memBytes = 0): ProjectCardModel {
-  return { name, services, badAddons: [], metrics: { project: name, cpuMillicores: 1, memBytes, pods: 1, envs: 1 } } as Partial<ProjectCardModel> as ProjectCardModel;
+  return { name, services, badAddons: [], badDomains: [], unknownDomains: [], metrics: { project: name, cpuMillicores: 1, memBytes, pods: 1, envs: 1 } } as Partial<ProjectCardModel> as ProjectCardModel;
 }
 
 describe("attentionItems", () => {
@@ -87,6 +89,69 @@ describe("unprovenHealth", () => {
     const preview = { ...model("shop", [{ name: "web", status: "not_deployed" }]), runsOutsideProduction: true };
     expect(unprovenHealth([preview], checked({}))).toEqual(["shop runs only in staging or previews, which aren't checked here."]);
     expect(unprovenHealth([{ ...live, runsOutsideProduction: true }], checked({}))).toEqual([]);
+  });
+});
+
+describe("custom domains in the fleet verdict", () => {
+  const project = { metadata: { name: "shop" }, spec: {} };
+  const item = {
+    project,
+    services: [{ metadata: { name: "shop-web", labels: { "kuso.sislelabs.com/service": "web" } }, spec: {} }],
+    environments: [
+      {
+        metadata: { name: "shop-web-production" },
+        spec: { project: "shop", service: "shop-web", kind: "production", host: "web.example.com", additionalHosts: ["www.shop.test"] },
+        status: { state: "running", ready: true },
+      },
+    ],
+    addons: [],
+  } as unknown as ProjectSummaryItem;
+  const answer = (dns: object, tls: object): ProjectDomains =>
+    [{ service: "web", env: "shop-web-production", domains: [{ host: "www.shop.test", dns, tls }] }] as ProjectDomains;
+  const uptime = { data: { enabled: true, projects: {} }, isError: false };
+  const home = (domains: ProjectDomains | undefined, isError = false) => {
+    const card = buildCardModel(item.project, item, undefined, domains);
+    const attention = attentionItems([card]);
+    const read = domainsRead([card], isError);
+    const unproven = unprovenHealth([card], uptime.data);
+    return { card, attention, unproven, note: unreadNote(uptime, false, read), title: wallTitle({ attention, running: 1, elsewhere: false, checks: fleetChecks(uptime, false, unproven, read) }) };
+  };
+
+  it.each([
+    ["DNS points elsewhere", answer({ status: "mismatch" }, { status: "ready" })],
+    ["Certificate expired", answer({ status: "ok" }, { status: "failed", cause: "expired" })],
+  ])("says a domain isn't working: %s", (label, domains) => {
+    const { card, attention, title } = home(domains);
+    expect(card).toMatchObject({ status: "failing", tone: "warning", liveCount: 1 });
+    expect(attention).toMatchObject([{ kind: "domain", name: "www.shop.test", label, href: "/projects/shop/services/web?tab=settings#domains" }]);
+    expect(title).toBe("1 custom domain isn't working");
+  });
+  it("is all clear once every domain answers", () => {
+    expect(home(answer({ status: "ok" }, { status: "ready" }))).toMatchObject({ card: { status: "live" }, attention: [], unproven: [], note: null, title: "Everything is up" });
+  });
+  it("claims nothing while the status is unread, failed or left open", () => {
+    expect(home(undefined)).toMatchObject({ attention: [], title: "Projects" });
+    expect(home(undefined, true)).toMatchObject({
+      attention: [],
+      title: "No problems found",
+      note: "Couldn't read custom domain status, so a problem there wouldn't show here.",
+    });
+    const open = [
+      [],
+      answer({ status: "ok" }, { status: "unknown" }),
+      answer({ status: "ok" }, { status: "issuing", cause: "issuing" }),
+      answer({ status: "skipped", message: "the DNS lookup timed out" }, { status: "ready" }),
+    ];
+    for (const domains of open) {
+      const got = home(domains);
+      expect(got).toMatchObject({ attention: [], title: "No problems found" });
+      expect(got.unproven).toEqual(["It isn't known whether www.shop.test answers: the DNS or certificate check has no result yet."]);
+    }
+  });
+  it("counts services, addons and domains in one sentence", () => {
+    const { card } = home(answer({ status: "unresolved" }, { status: "missing" }));
+    const mixed = { ...card, services: [{ name: "web", status: "failing" as const }], badAddons: [{ id: "shop-db", name: "db", label: "Failing", tone: "danger" as const }] };
+    expect(wallTitle({ attention: attentionItems([mixed]), running: 1, elsewhere: false, checks: "known" })).toBe("1 service, 1 addon and 1 custom domain aren't healthy");
   });
 });
 

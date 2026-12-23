@@ -111,7 +111,7 @@ export function ProjectDetailView() {
     const url = qs ? `${pathname}?${qs}` : pathname;
     setQueryURL(url, mode);
   };
-  const openOverlay = (key: "service" | "addon", name: string, tab?: string) => {
+  const openOverlay = (key: "service" | "addon", name: string, tab?: string, env?: string) => {
     const current = new URLSearchParams(search?.toString() ?? "");
     const wasOpen = current.has("service") || current.has("addon");
     if (!wasOpen) pushedFrom.current = urlWithout(current);
@@ -119,6 +119,8 @@ export function ProjectDetailView() {
       for (const k of OVERLAY_PARAMS) p.delete(k);
       p.set(key, name);
       if (tab) p.set("tab", tab);
+      if (env === "production") p.delete("env");
+      else if (env) p.set("env", env);
     }, wasOpen ? "replace" : "push");
   };
   const closeOverlay = () => {
@@ -579,7 +581,7 @@ export function ProjectDetailView() {
         defaultTab={selectedService ? selectedTab : undefined}
         failureKind={failureKind}
         onTabChange={changeTab}
-        onRestore={(s) => selectService(s)}
+        onRestore={(s, env, tab) => openOverlay("service", s, tab, env)}
         onOpenPage={(s, tab) => openServicePage(s, tab)}
         onClose={closeOverlay}
       />}
@@ -589,7 +591,7 @@ export function ProjectDetailView() {
         addon={selectedAddon}
         defaultTab={selectedAddon ? selectedTab : undefined}
         onTabChange={changeTab}
-        onRestore={(a) => selectAddon(a)}
+        onRestore={(a, tab) => openOverlay("addon", stripPrefix(a), tab)}
         onOpenPage={(a, tab) => openAddonPage(stripPrefix(a), tab)}
         onClose={closeOverlay}
       />}
