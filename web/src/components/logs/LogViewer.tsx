@@ -1434,6 +1434,12 @@ function EmptyLogs({
           <RefreshCw className="h-3.5 w-3.5" /> Reconnect
         </Button>,
       );
+    } else if (connection === "connecting") {
+      title = "Connecting to the log stream";
+      body = "New lines show here once it's open. Older lines are in the history.";
+    } else if (connection === "reconnecting") {
+      title = "Reconnecting to the log stream";
+      body = "The connection dropped and kuso is trying again. Older lines are in the history.";
     } else {
       title = "Waiting for new log lines";
       body = "Connected. Nothing has been logged since the stream opened. Older lines are in the history.";
