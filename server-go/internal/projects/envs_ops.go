@@ -388,6 +388,11 @@ func (s *Service) deleteEnvironmentWith(ctx context.Context, project, env string
 	if err := s.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).Delete(ctx, env, del); err != nil && !apierrors.IsNotFound(err) {
 		return fmt.Errorf("delete env: %w", err)
 	}
+	if s.PreviewRemoved != nil && strings.HasPrefix(envScopeLabel, "preview-") {
+		if err := s.PreviewRemoved(ctx, project, envScopeLabel, []string{strings.TrimPrefix(serviceFQN, project+"-")}); err != nil {
+			slog.Warn("env delete: could not close the preview's problems", "project", project, "env", env, "err", err)
+		}
+	}
 
 	// Cleanup-failure collection. The env CR is already gone by phase 3,
 	// so a swallowed failure below is a FALSE SUCCESS that orphans a
