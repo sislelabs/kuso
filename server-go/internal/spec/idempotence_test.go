@@ -52,7 +52,7 @@ var idempotenceShapes = map[string]string{
 	"repo with fragment":     "services:\n  - {name: web, runtime: dockerfile, repo: 'https://github.com/o/r#apps/web'}\n",
 	"branch only":            "services:\n  - {name: web, runtime: dockerfile, branch: dev}\n",
 	"path only":              "services:\n  - {name: web, runtime: dockerfile, path: apps/web}\n",
-	"env":                    "services:\n  - {name: web, runtime: dockerfile, env: {A: one, EMPTY: '', REF: '${{ db.DATABASE_URL }}', SVC: '${{ web.URL }}', SELF: '${{ web.HOST }}'}}\naddons:\n  - {name: db, kind: postgres}\n",
+	"env":                    "services:\n  - {name: web, runtime: dockerfile, env: {A: one, REF: '${{ db.DATABASE_URL }}', SVC: '${{ web.URL }}', SELF: '${{ web.HOST }}'}}\naddons:\n  - {name: db, kind: postgres}\n",
 	"generated env":          "services:\n  - {name: web, runtime: dockerfile, env: {SECRET: {generate: hex32}}}\n",
 	"release":                "services:\n  - {name: web, runtime: dockerfile, release: {command: [npm, run, migrate]}}\n",
 	"release timeout":        "services:\n  - {name: web, runtime: dockerfile, release: {command: [m], timeoutSeconds: 60}}\n",

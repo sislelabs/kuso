@@ -159,3 +159,19 @@ func TestRenderTemplate_UnansweredPromptUsesDefault(t *testing.T) {
 		}
 	}
 }
+
+// kuso.yml refuses an empty value, so an optional prompt left blank leaves its
+// variable out.
+func TestRenderTemplate_BlankOptionalPromptLeavesVarOut(t *testing.T) {
+	m := mustManifest(t,
+		Prompt{Key: "host", Title: "Host", Kind: "domain", Required: true},
+		Prompt{Key: "admin_email", Title: "Email", Kind: "string"},
+	)
+	f, _, err := RenderTemplate(m, []byte(tmplWithPrompt), "shop", map[string]string{"host": "app.example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := f.Services[0].Env["ADMIN_EMAIL"]; ok {
+		t.Errorf("ADMIN_EMAIL = %+v, want it left out", v)
+	}
+}

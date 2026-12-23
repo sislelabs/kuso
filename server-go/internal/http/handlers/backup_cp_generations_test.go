@@ -26,6 +26,7 @@ var schemaGenerations = []struct {
 	schema     string
 	migrations int
 }{
+	{"v0.58.0", "v0.58.0", 23},
 	{"v0.55.0", "v0.55.0", 23},
 	{"v0.54.0", "v0.54.0", 23},
 	{"v0.53.1", "v0.53.1", 20},
@@ -38,11 +39,17 @@ var schemaGenerations = []struct {
 }
 
 // The newest release must be one of the generations, so the next schema
-// change is tested against the dumps it is about to make old.
+// change is tested against the dumps it is about to make old. hack/release.sh
+// adds a release's schema in its own commit. KUSO_TEST_RELEASE_TAGS=1 (CI)
+// fails instead of skipping in a checkout without tags.
 func TestSchemaGenerations_CoverTheNewestRelease(t *testing.T) {
+	skip := t.Skip
+	if os.Getenv("KUSO_TEST_RELEASE_TAGS") != "" {
+		skip = t.Fatal
+	}
 	tag, err := exec.Command("git", "describe", "--tags", "--abbrev=0", "--match", "v*").Output()
 	if err != nil {
-		t.Skip("no release tags here")
+		skip("no release tags here")
 	}
 	release := strings.TrimSpace(string(tag))
 	want, err := exec.Command("git", "show", release+":../../db/schema.sql").Output()
@@ -50,7 +57,7 @@ func TestSchemaGenerations_CoverTheNewestRelease(t *testing.T) {
 		want, err = exec.Command("git", "show", release+":server-go/internal/db/schema.sql").Output()
 	}
 	if err != nil {
-		t.Skip("release " + release + " is not in this clone")
+		skip("release " + release + " is not in this clone")
 	}
 	for _, g := range schemaGenerations {
 		if got, err := os.ReadFile(filepath.Join("testdata", "schema_generations", g.schema+".sql")); err != nil {
@@ -59,7 +66,7 @@ func TestSchemaGenerations_CoverTheNewestRelease(t *testing.T) {
 			return
 		}
 	}
-	t.Errorf("no entry of schemaGenerations has the schema of %s; add it: git show %s:server-go/internal/db/schema.sql > testdata/schema_generations/%s.sql", release, release, release)
+	t.Errorf("no entry of schemaGenerations has the schema of %s; add it: hack/schema-generation.py %s, with %s checked out", release, release, release)
 }
 
 // A control-plane dump of any earlier release must load into this one, over

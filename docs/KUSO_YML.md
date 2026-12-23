@@ -171,6 +171,7 @@ env:
 ```
 
 - `env` replaces the whole list. Leaving it out clears every literal env var on the service.
+- An empty value (`DEBUG: ''` or a bare `DEBUG:`) is refused, here and under `environments`: kuso doesn't store empty variables. Leave the line out to unset one.
 - `generate` accepts `hex16`, `hex32` or `hex64` (N random bytes, hex-encoded). The value is created on the first apply and stored in the per-service Secret, not in the CR. Later applies don't rotate it unless you pass `kuso apply --rotate-secrets`.
 - `{secret: true}` records that a key exists in the managed Secret (set with `kuso secret set` or `kuso env set --secret`). Export emits this form so the key doesn't get lost on a round trip.
 - If a value is the mask placeholder `••••••••` (an export made without `secrets:read`), apply keeps the stored value for that key. On a new service there is nothing stored, so the create is refused.

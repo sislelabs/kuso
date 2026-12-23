@@ -374,6 +374,8 @@ func convertService(svc types.ServiceConfig, slug string, addons map[string]addo
 		rep.flag(svc.Name, "command %q will REPLACE the image ENTRYPOINT on kuso (kuso has no CMD/args override) — images with a wrapper entrypoint (minio, traefik, nginx/postgres docker-entrypoint.sh) will fail to start; prepend the image's entrypoint to `command:` or set `entrypoint:` in compose", strings.Join(svc.Command, " "))
 	}
 
+	flagCommandAddresses(svc, out.Command, addons, apps, rep)
+
 	noteUnmapped(svc, rep)
 	return out
 }
@@ -463,12 +465,15 @@ func convertEnv(svc types.ServiceConfig, addons map[string]addonRef, apps map[st
 		if vp == nil {
 			// `- KEY` passes the value through from the compose host's
 			// shell; the import can't see it.
-			env[k] = ""
-			rep.flag(svc.Name, "env %s has no value in compose (host-env pass-through) — it imports as EMPTY; set the real value in kuso", k)
+			rep.flag(svc.Name, "env %s has no value in compose (host-env pass-through) — NOT imported; set the real value in kuso", k)
 			rep.unresolvedVar(svc.Name, "env "+k+" (no value)")
 			continue
 		}
 		val := *vp
+		if val == "" {
+			rep.flag(svc.Name, "env %s is empty in compose — NOT imported, because kuso has no empty variables; the app sees it as unset, or as the image's own default", k)
+			continue
+		}
 		ch := chooseAddonEnv(k, val, ordered)
 		switch {
 		case ch.ref != "" && ch.flag:
@@ -482,6 +487,9 @@ func convertEnv(svc types.ServiceConfig, addons map[string]addonRef, apps map[st
 			rep.flag(svc.Name, "env %s looks like it points at addon `%s`: %s", k, ch.addon.slug, ch.why)
 		default:
 			env[k] = val
+			for _, name := range addressedNames(val, addons) {
+				rep.flag(svc.Name, "env %s=%q names datastore `%s`, which doesn't resolve in kuso — kept as is; point it at the right `${{ %s.<KEY> }}` by hand", k, val, name, addons[name].slug)
+			}
 		}
 	}
 	rewriteAppRefs(svc, keys, env, apps, rep)
