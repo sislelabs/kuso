@@ -77,16 +77,38 @@ var (
 	tokenUserRE = regexp.MustCompile(`(?i)(https?://)([^/\s:@?#'"]+)@`)
 	// Webhooks whose path is the credential.
 	pathSecretRE  = regexp.MustCompile(`(?i)(//hooks\.slack(?:-gov)?\.com/(?:services|workflows|triggers)/|//api\.telegram\.org/(?:file/)?bot|//(?:\w+\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/)([^\s?#'"&;|<>)\x60\x{e000}-\x{e00b}]+)`)
-	opensslPassRE = regexp.MustCompile(`\s-pass(?:in|out)?\s+["']?pass:(\S)`)
+	opensslPassRE = regexp.MustCompile(`\s--?(?:[\w-]+-)?pass(?:in|out)?\s+["']?pass:(\S)`)
 	// openssl's -pass also takes where to read the password from.
 	passSourceRE = regexp.MustCompile(`^["']?(?:pass:|env:|file:|fd:|stdin\b)`)
 	// The argument after this is a script, not a value.
 	scriptFlagRE = regexp.MustCompile(`(?:^|\s)-[a-zA-Z]*c\s*$`)
 )
 
+// maxLen bounds the time taken: finding where quotes and $(...) end is
+// quadratic on hostile text. Anything longer is masked whole.
+const maxLen = 64 << 10
+
 // Command redacts a command line given as one string. Only the
 // credential-shaped parts are replaced.
 func Command(cmd string) string {
+	if len(cmd) > maxLen {
+		return Mask
+	}
+	// Before the names: a password in a URL can look like one ("app:xPass=@db").
+	cmd = userinfoRE.ReplaceAllStringFunc(cmd, func(u string) string {
+		m := userinfoRE.FindStringSubmatch(u)
+		if portRE.MatchString(m[2]) {
+			return u
+		}
+		return m[1] + Mask + "@"
+	})
+	cmd = tokenUserRE.ReplaceAllStringFunc(cmd, func(u string) string {
+		m := tokenUserRE.FindStringSubmatch(u)
+		if m[2] == "git" {
+			return u
+		}
+		return m[1] + Mask + "@"
+	})
 	for _, re := range shortFlagCredentialREs {
 		cmd = maskValues(cmd, re, func(s string, m []int, outer string) (int, int) {
 			return m[2], wordEnd(s, m[2], outer)
@@ -99,21 +121,7 @@ func Command(cmd string) string {
 		return m[2], wordEnd(s, m[2], outer)
 	})
 	cmd = maskValues(cmd, secretKeyRE, keyValue)
-	cmd = maskPathSecrets(cmd)
-	cmd = userinfoRE.ReplaceAllStringFunc(cmd, func(u string) string {
-		m := userinfoRE.FindStringSubmatch(u)
-		if portRE.MatchString(m[2]) {
-			return u
-		}
-		return m[1] + Mask + "@"
-	})
-	return tokenUserRE.ReplaceAllStringFunc(cmd, func(u string) string {
-		m := tokenUserRE.FindStringSubmatch(u)
-		if m[2] == "git" {
-			return u
-		}
-		return m[1] + Mask + "@"
-	})
+	return maskPathSecrets(cmd)
 }
 
 // maskPathSecrets masks the secret part of a webhook address, keeping the
@@ -284,12 +292,17 @@ func substitutionEnd(s string, i int, outer string) int {
 	default:
 		return start
 	}
+	// "$(...)" starts its quotes over; in '...' the ' ends it.
+	lineEnd := until(s, i, "\n"+argvSep)
+	lastShut := i + strings.LastIndexByte(s[i:lineEnd], shut)
 	for depth := 1; i < len(s) && s[i] != '\n' && s[i] != argvSep[0]; i++ {
 		switch q := quoteAt(s, i); {
 		case q != "":
-			line := s[i+1 : until(s, i+1, "\n"+argvSep)]
-			// "$(...)" starts its quotes over; in '...' the ' ends it.
-			if to := strings.Index(line, q); to >= 0 && (q != outer || q == `"` && strings.IndexByte(line, shut) >= 0) {
+			to := -1
+			if i+1 < lineEnd {
+				to = strings.Index(s[i+1:lineEnd], q)
+			}
+			if to >= 0 && (q != outer || q == `"` && lastShut > i) {
 				i += 1 + to
 			} else if q == outer {
 				return i
@@ -389,7 +402,14 @@ func Argv(argv []string) []string {
 		}
 		args[i] = literal.Replace(a)
 	}
-	out := strings.Split(Command(strings.Join(args, argvSep)), argvSep)
+	joined := strings.Join(args, argvSep)
+	if len(joined) > maxLen {
+		for i := range args {
+			args[i] = Mask
+		}
+		return args
+	}
+	out := strings.Split(Command(joined), argvSep)
 	for i := range out {
 		if s, ok := scripts[i]; ok && out[i] == "script" {
 			out[i] = s
