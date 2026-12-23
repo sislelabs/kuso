@@ -106,6 +106,8 @@ type File struct {
 	// plainHosts are the public hosts the file asks to serve without TLS,
 	// which kuso doesn't do. Set by Parse.
 	plainHosts map[string][]string
+	// emptyEnv is a warning for each empty variable Parse left out.
+	emptyEnv []string
 	// DefaultRepo is the live project's default repo, set by the caller
 	// before PlanFor. kuso.yaml can't declare it; the plan uses it to tell
 	// a new service on the project's own repo from one that picks other
@@ -826,7 +828,8 @@ func Parse(raw []byte) (*File, error) {
 		}
 		for _, k := range slices.Sorted(maps.Keys(s.Env)) {
 			if v := s.Env[k]; !v.managedElsewhere() && v.Value == "" {
-				return nil, fmt.Errorf("%w: service %s: env.%s has an empty value, which kuso can't store; remove the line or give it a value", ErrInvalid, s.Name, k)
+				delete(s.Env, k)
+				f.emptyEnv = append(f.emptyEnv, fmt.Sprintf("service:%s: env.%s is empty; kuso doesn't store empty variables, so it is left unset", s.Name, k))
 			}
 		}
 		if files := kubeFiles(s.Files); files != nil {
@@ -1402,6 +1405,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 	sort.Strings(plan.ServicesUnchanged)
 	sort.Strings(plan.AddonsUnchanged)
 	sort.Strings(plan.CronsUnchanged)
+	plan.Warnings = append(plan.Warnings, f.emptyEnv...)
 	sort.Strings(plan.Warnings)
 	sort.SliceStable(plan.Errors, func(i, j int) bool { return plan.Errors[i].Resource < plan.Errors[j].Resource })
 	sort.Slice(plan.ExecChanges, func(i, j int) bool { return plan.ExecChanges[i].Resource < plan.ExecChanges[j].Resource })

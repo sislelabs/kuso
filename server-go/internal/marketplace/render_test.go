@@ -160,7 +160,7 @@ func TestRenderTemplate_UnansweredPromptUsesDefault(t *testing.T) {
 	}
 }
 
-// kuso.yml refuses an empty value, so an optional prompt left blank leaves its
+// kuso stores no empty variables, so an optional prompt left blank leaves its
 // variable out.
 func TestRenderTemplate_BlankOptionalPromptLeavesVarOut(t *testing.T) {
 	m := mustManifest(t,

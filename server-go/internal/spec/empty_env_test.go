@@ -2,7 +2,6 @@ package spec
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 
@@ -12,17 +11,25 @@ import (
 	"kuso/server/internal/kube"
 )
 
-// kuso stores no empty variables: on a new service DEBUG: ” was dropped
-// without a word, on an existing one it showed as a removal.
-func TestParse_RefusesEmptyEnv(t *testing.T) {
+// kuso stores no empty variables: one in the file is left out, and the plan
+// says so.
+func TestPlan_WarnsAboutEmptyEnv(t *testing.T) {
+	k, ns := fakeKube(t, seedProject("shop"))
 	for _, v := range []string{`''`, ``, `{value: ""}`, `{}`} {
-		_, err := Parse([]byte("project: shop\nservices:\n  - name: web\n    env:\n      DEBUG: " + v + "\n"))
-		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "service web: env.DEBUG has an empty value") {
-			t.Errorf("DEBUG: %s: err = %v", v, err)
+		f, err := Parse([]byte("project: shop\nservices:\n  - name: web\n    env:\n      A: '0'\n      B: {secret: true}\n      C: {generate: hex16}\n      DEBUG: " + v + "\n"))
+		if err != nil {
+			t.Fatalf("DEBUG: %s: %v", v, err)
 		}
-	}
-	if _, err := Parse([]byte("project: shop\nservices:\n  - name: web\n    env: {A: '0', B: {secret: true}, C: {generate: hex16}}\n")); err != nil {
-		t.Error(err)
+		if _, ok := f.Services[0].Env["DEBUG"]; ok || len(f.Services[0].Env) != 3 {
+			t.Errorf("DEBUG: %s: env = %v", v, f.Services[0].Env)
+		}
+		plan, err := PlanFor(context.Background(), k, ns, f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if w := strings.Join(plan.Warnings, "\n"); !strings.Contains(w, "service:web: env.DEBUG is empty") || strings.Contains(w, "env.A") {
+			t.Errorf("DEBUG: %s: warnings = %q", v, w)
+		}
 	}
 }
 
