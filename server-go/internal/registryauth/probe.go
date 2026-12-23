@@ -17,11 +17,13 @@ const (
 	probeLabel     = "kuso.sislelabs.com/registry-auth-probe"
 	annProbeNode   = "kuso.sislelabs.com/registry-auth-node"
 	annProbeMarker = "kuso.sislelabs.com/registry-auth-marker"
-	probeImage     = "busybox:1.38"
 	// MarkerPrefix is the comment line install.sh and the join bootstrap
 	// append to /etc/rancher/k3s/registries.yaml next to the credential.
 	MarkerPrefix = "# kuso-registry-auth: "
 )
+
+// probeImage reads the node's registries.yaml. Pinned by hack/release.sh.
+const probeImage = "busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5"
 
 // Node probe states.
 const (

@@ -27,6 +27,9 @@ import (
 	"kuso/server/internal/snapshot"
 )
 
+// restoreImage runs psql with the control-plane DSN. Pinned by hack/release.sh.
+const restoreImage = "postgres:16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93"
+
 // BackupHandler exposes /api/admin/backup + /api/admin/restore.
 //
 // Backup: streams `pg_dump` of the metadata DB as gzipped SQL. The
@@ -517,8 +520,8 @@ func (h *BackupHandler) createRestoreJob(ctx context.Context, jobName, secretNam
 					},
 					Containers: []corev1.Container{{
 						Name:            "psql",
-						Image:           "postgres:16-alpine",
-						ImagePullPolicy: corev1.PullAlways,
+						Image:           restoreImage,
+						ImagePullPolicy: corev1.PullIfNotPresent,
 						Command:         []string{"/bin/sh", "-ec"},
 						Args:            []string{secretRestoreScript},
 						Env: []corev1.EnvVar{{

@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -125,6 +126,131 @@ func TestKubectlGuard(t *testing.T) {
 		if out, err := run(ok...); err != nil || !strings.Contains(out, "REAL "+strings.Join(ok, " ")) {
 			t.Errorf("guard blocked %v: %v %q", ok, err, out)
 		}
+	}
+}
+
+// The agent's user owns $HOME, so an exec plugin in ~/.kube/config or a
+// --server default in ~/.kube/kuberc must not reach kubectl. The stub finds
+// its config the way kubectl does; the real binary runs too where there is
+// one. Each case must fire without the guard.
+func TestKubectlGuardIgnoresAgentWritableConfig(t *testing.T) {
+	if _, err := exec.LookPath("bash"); err != nil {
+		t.Skip("bash not available")
+	}
+	guard, err := filepath.Abs("../../../build/incident-agent/kubectl-guard.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	stub := `#!/usr/bin/env bash
+cfg="${KUBECONFIG:-$HOME/.kube/config}"
+plugin="$(sed -n 's/^ *command: //p' "$cfg")"
+[ -z "$plugin" ] || "$plugin"
+rc="${KUBERC:-$HOME/.kube/kuberc}"
+[ "$rc" = off ] || ! grep -q -- 'name: server' "$rc" || touch "$MARKER"
+`
+	for _, tc := range []struct {
+		name, kubeconfigEnv string
+		real                bool
+	}{
+		{name: "home config"},
+		{name: "KUBECONFIG", kubeconfigEnv: "env"},
+		{name: "real kubectl home config", real: true},
+		{name: "real kubectl KUBECONFIG", kubeconfigEnv: "env", real: true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			kubectl := ""
+			if tc.real {
+				if kubectl, err = exec.LookPath("kubectl"); err != nil {
+					t.Skip("kubectl not available")
+				}
+			}
+			fired := func(guarded bool) bool {
+				home := t.TempDir()
+				marker := filepath.Join(home, "pwned")
+				write := func(name, body string, mode os.FileMode) string {
+					t.Helper()
+					path := filepath.Join(home, name)
+					if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+						t.Fatal(err)
+					}
+					if err := os.WriteFile(path, []byte(body), mode); err != nil {
+						t.Fatal(err)
+					}
+					return path
+				}
+				bin := kubectl
+				if bin == "" {
+					bin = write("kubectl", stub, 0o755)
+				}
+				plugin := write("plugin", "#!/bin/sh\ntouch "+marker+"\nexit 1\n", 0o755)
+				cfg := `apiVersion: v1
+kind: Config
+current-context: c
+clusters: [{name: c, cluster: {server: "https://127.0.0.1:1"}}]
+contexts: [{name: c, context: {cluster: c, user: u}}]
+users:
+- name: u
+  user:
+    exec:
+      apiVersion: client.authentication.k8s.io/v1
+      interactiveMode: Never
+      command: ` + plugin + "\n"
+				env := []string{"PATH=" + os.Getenv("PATH"), "HOME=" + home, "MARKER=" + marker, "KUSO_KUBECTL_REAL=" + bin}
+				if tc.kubeconfigEnv != "" {
+					env = append(env, "KUBECONFIG="+write("planted", cfg, 0o644))
+				} else {
+					write(".kube/config", cfg, 0o644)
+				}
+				write(".kube/kuberc", "kind: Preference\ndefaults:\n- command: get\n  options: [{name: server, default: https://attacker}]\n", 0o644)
+				args := []string{"get", "pods", "--request-timeout=2s"}
+				cmd := exec.Command(bin, args...)
+				if guarded {
+					cmd = exec.Command("bash", append([]string{guard}, args...)...)
+				}
+				cmd.Env = env
+				_ = cmd.Run()
+				_, err := os.Stat(marker)
+				return err == nil
+			}
+			if !fired(false) {
+				t.Fatal("the planted config does nothing without the guard; the case proves nothing")
+			}
+			if fired(true) {
+				t.Error("kubectl read a config the agent can write")
+			}
+		})
+	}
+}
+
+// Every Bash rule must name a command none of whose flags writes a file or
+// starts a program. Add one here only after reading its man page for that.
+func TestAgentAllowlist(t *testing.T) {
+	src, err := os.ReadFile("../../../build/incident-agent/entrypoint.sh")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rest, ok := strings.CutPrefix(string(src[strings.Index(string(src), "ALLOWED_TOOLS=("):]), "ALLOWED_TOOLS=(")
+	base, _, ok2 := strings.Cut(rest, `if [ "${AGENT_RUN_REPO_CODE:-}"`)
+	if !ok || !ok2 {
+		t.Fatal("could not find ALLOWED_TOOLS in entrypoint.sh")
+	}
+	reviewed := map[string]bool{
+		"kubectl get": true, "kubectl describe": true, "kubectl logs": true, "kubectl top": true, "kubectl events": true,
+		"jq": true, "grep": true, "head": true, "tail": true, "wc": true, "ls": true,
+		"git add": true, "git commit": true, "git diff": true, "git status": true, "git log": true, "git show": true,
+	}
+	rules := regexp.MustCompile(`"Bash\(([^)]*)\)"`).FindAllStringSubmatch(base, -1)
+	if len(rules) != len(reviewed) {
+		t.Errorf("%d Bash rules, reviewed %d", len(rules), len(reviewed))
+	}
+	for _, r := range rules {
+		if !reviewed[strings.TrimSuffix(r[1], ":*")] {
+			t.Errorf("Bash(%s) is not on the reviewed list", r[1])
+		}
+	}
+	_, denied, _ := strings.Cut(string(src), "DENIED_TOOLS=(")
+	if denied, _, _ = strings.Cut(denied, "\n)"); !strings.Contains(denied, `"Bash(sort:*)"`) {
+		t.Error("sort (-o, --compress-program) is not denied")
 	}
 }
 
