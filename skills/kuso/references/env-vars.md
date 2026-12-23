@@ -127,7 +127,9 @@ keys it inherits) and `subscribedAddons` (which addon conn secrets it mounts).
 - **New service:** `sharedEnvKeys` starts as the shared keys that exist then
   (`[]` if none), so a key added later reaches it only after `kuso env share`.
   `subscribedAddons` stays unset unless you name the addons: the service mounts
-  every addon, including ones added later.
+  every addon, including ones added later. A service created by a **push** of
+  `kuso.yml` instead gets no shared key and only the addons that push creates;
+  grant the rest with `kuso env share` and `kuso project addon subscribe`.
 - **Unset lasts until the next kuso-server restart** (every upgrade is one).
   On boot kuso writes down what the service mounts. From then on an addon
   added later reaches **no** service until you subscribe it.

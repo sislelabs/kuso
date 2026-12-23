@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"kuso/server/internal/audit"
@@ -136,8 +137,9 @@ var ErrConfigExecNotAllowed = errors.New("config-as-code: execution change outsi
 // Env changes count too on a service the pushed repo doesn't build (SEC-3):
 // a redirected DATABASE_URL or HTTPS_PROXY there is as much a takeover as
 // a new command. And on any service, a push may not add a ${{ addon.KEY }}
-// ref to an existing addon the service doesn't already use, which would
-// hand the pusher that addon's credentials; an addon the same push
+// ref to an existing addon the service doesn't already use, nor
+// list one under addons, which would hand the pusher that addon's
+// credentials; an addon the same push
 // creates is fine, it holds no data yet. The same goes for a shared secret
 // key the service doesn't already get, and for what only an instance admin
 // may change (spec.Plan.AdminChanges): a pusher isn't one.
@@ -199,7 +201,7 @@ func checkConfigExecChanges(plan *spec.Plan, f *spec.File, proj *kube.KusoProjec
 			}
 		}
 	}
-	for _, name := range plan.ServicesToUpdate {
+	for _, name := range append(slices.Clone(plan.ServicesToCreate), plan.ServicesToUpdate...) {
 		if desired[name].Addons == nil {
 			continue
 		}
@@ -426,7 +428,11 @@ func (d *Dispatcher) applyPushedConfig(ctx context.Context, proj *kube.KusoProje
 			d.Logger.Warn("config-as-code: baseDomain change ignored on push", "project", proj.Name)
 		}
 	}
-	err = checkConfigExecChanges(plan, parsed, proj, svcs, pushed)
+	mounting, err := d.listMountedAddons(ctx, ns, proj.Name, svcs)
+	if err != nil {
+		return err
+	}
+	err = checkConfigExecChanges(plan, parsed, proj, mounting, pushed)
 	if err == nil {
 		err = d.checkConfigPushScope(ctx, ns, plan, parsed, proj, svcs, pushed)
 	}
@@ -436,7 +442,16 @@ func (d *Dispatcher) applyPushedConfig(ctx context.Context, proj *kube.KusoProje
 	}
 	// GitHub-driven applies never rotate generated secrets (generate-once):
 	// a push to main must not silently roll PAYLOAD_SECRET and log everyone out.
-	res, err := d.Reconciler.Apply(ctx, plan, parsed, spec.ApplyOpts{})
+	// The pusher may have no kuso account, so nothing new gets production's
+	// secrets.
+	res, err := d.Reconciler.Apply(ctx, plan, parsed, spec.ApplyOpts{FromPush: true, WithholdSecrets: true})
+	if res != nil {
+		held := withheldNotes(proj.Name, res)
+		for _, h := range held {
+			d.Logger.Warn("config-as-code: "+h, "project", proj.Name)
+		}
+		note = strings.Join(append([]string{note}, held...), "; ")
+	}
 	msg := "applied " + plan.Summary() + note
 	switch {
 	case err != nil:
@@ -450,4 +465,59 @@ func (d *Dispatcher) applyPushedConfig(ctx context.Context, proj *kube.KusoProje
 	}
 	d.auditConfigApply(ctx, proj.Name, pusher, sha, msg, severity)
 	return err
+}
+
+// withheldNotes says what the new services and environments of a push were
+// not given, and how to grant it.
+func withheldNotes(project string, res *spec.ApplyResult) []string {
+	var out []string
+	for _, w := range res.Withheld {
+		var parts []string
+		if len(w.SharedKeys) > 0 {
+			parts = append(parts, fmt.Sprintf("the shared secrets %s (grant with `kuso env share %s %s KEY`)", strings.Join(w.SharedKeys, ", "), project, w.Service))
+		}
+		if len(w.Addons) > 0 {
+			parts = append(parts, fmt.Sprintf("the addons %s (grant with `kuso project addon subscribe %s %s ADDON`)", strings.Join(w.Addons, ", "), project, w.Service))
+		}
+		out = append(out, fmt.Sprintf("new service %s was not given %s, or list them in kuso.yml and run `kuso apply`", w.Service, strings.Join(parts, " or ")))
+	}
+	for _, env := range res.Plan.EnvironmentsToCreate {
+		if slices.ContainsFunc(res.Errors, func(e spec.StepError) bool { return e.Resource == "environment:"+env && e.Op == "create" }) {
+			continue
+		}
+		out = append(out, fmt.Sprintf("new environment %s was not given production's secrets (set its own with `kuso secret set %s SERVICE KEY - --env %s`)", env, project, env))
+	}
+	return out
+}
+
+// listMountedAddons gives each service without a subscription list the list
+// of addons its production env mounts: such a service gets every addon except
+// the ones held for a subscription (kube.AnnotationMountOnRequest), and those
+// are not its to use.
+func (d *Dispatcher) listMountedAddons(ctx context.Context, ns, project string, svcs []unstructured.Unstructured) ([]unstructured.Unstructured, error) {
+	out := slices.Clone(svcs)
+	for i := range out {
+		if subs, found, _ := unstructured.NestedStringSlice(out[i].Object, "spec", "subscribedAddons"); found && subs != nil {
+			continue
+		}
+		env, err := d.Kube.GetKusoEnvironment(ctx, ns, out[i].GetName()+"-production")
+		if apierrors.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("get %s's production env: %w", out[i].GetName(), err)
+		}
+		mounted := []any{}
+		for _, sec := range env.Spec.EnvFromSecrets {
+			if conn, ok := strings.CutSuffix(sec, "-conn"); ok {
+				mounted = append(mounted, strings.TrimPrefix(conn, project+"-"))
+			}
+		}
+		svc := out[i].DeepCopy()
+		if err := unstructured.SetNestedSlice(svc.Object, mounted, "spec", "subscribedAddons"); err != nil {
+			return nil, err
+		}
+		out[i] = *svc
+	}
+	return out, nil
 }
