@@ -163,71 +163,152 @@ func (d *DB) InsertNotificationEvent(ctx context.Context, e NotificationEvent) e
 	return nil
 }
 
-// attentionPredicate selects the events a person should act on:
-// failures and warnings, fired alerts, security findings and kuso
-// update notices. Successes (build succeeded, recovered, backup ok)
-// are activity, not attention. Keep in sync with web
+// attentionPredicate selects the events a person should act on: rows of
+// problemClass that nothing has closed since. Successes (build succeeded,
+// recovered, backup ok) are activity, not attention. Keep in sync with web
 // lib/notification-attention.ts.
 //
-// A problem whose episode has since closed — a crash followed by its
-// recovery, an alert followed by its resolution, an uptime failure
-// followed by its recovery, a node back online, a platform component,
-// ingress path or the alert engine recovered — is no longer attention,
-// and neither is the closing row itself (an alert's all-clear keeps the
-// alert.fired type for channel delivery). A rule firing for several
-// targets closes a fire row once every target it named ("targets") has
-// had its own all-clear, even while the rule keeps firing for others.
-// The CASE pins the order: the single-probe full all-clear check runs
-// first, so the per-target walk only sees the few fire rows it leaves.
-// The rest closes by outcome (closedByOutcome): a failed build by the next
-// deploy, a failed run or backup by the next good one.
-const attentionPredicate = `(("severity" IN ('warn','error') OR "type" = 'alert.fired' OR "type" = 'update.available' OR "type" LIKE 'security.%')
-	AND "type" NOT IN ('build.succeeded', 'build.superseded')
-	AND COALESCE(NULLIF("extra", '')::jsonb->>'state', '') <> 'resolved'
-	AND NOT ("type" = 'alert.fired' AND CASE WHEN EXISTS (
-		SELECT 1 FROM "NotificationEvent" r
-		WHERE r."type" = 'alert.fired'
-		  AND NULLIF(r."extra", '')::jsonb->>'rule_id' = ` + alertRuleID + `
-		  AND COALESCE(r."project", '') = COALESCE("NotificationEvent"."project", '')
-		  AND r."id" > "NotificationEvent"."id"
-		  AND r."project" IS NOT DISTINCT FROM "NotificationEvent"."project"
-		  AND NULLIF(r."extra", '')::jsonb->>'state' = 'resolved'
-		  AND COALESCE(NULLIF(r."extra", '')::jsonb->>'partial', '') = '')
-	  THEN TRUE
-	  ELSE COALESCE(NULLIF("extra", '')::jsonb->>'targets', '') <> ''
-		AND NOT EXISTS (
-			SELECT 1 FROM unnest(string_to_array(NULLIF("NotificationEvent"."extra", '')::jsonb->>'targets', ',')) AS tgt(name)
-			WHERE NOT EXISTS (
-				SELECT 1 FROM "NotificationEvent" p
-				WHERE p."id" > "NotificationEvent"."id" AND p."type" = 'alert.fired'
-				  AND NULLIF(p."extra", '')::jsonb->>'state' = 'resolved'
-				  AND COALESCE(NULLIF(p."extra", '')::jsonb->>'targets', '') <> ''
-				  AND NULLIF(p."extra", '')::jsonb->>'rule_id' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'rule_id'
-				  AND tgt.name = ANY(string_to_array(NULLIF(p."extra", '')::jsonb->>'targets', ','))))
-	  END)
-	AND NOT EXISTS (
-		SELECT 1 FROM "NotificationEvent" r
-		WHERE COALESCE(r."project", '') = COALESCE("NotificationEvent"."project", '')
-		  AND r."type" = CASE "NotificationEvent"."type"
-		    WHEN 'pod.crashed' THEN 'pod.recovered'
-		    WHEN 'uptime.down' THEN 'uptime.recovered'
-		    WHEN 'node.unreachable' THEN 'node.recovered'
-		    WHEN 'platform.unhealthy' THEN 'platform.recovered'
-		    WHEN 'ingress.down' THEN 'platform.recovered'
-		    WHEN 'alert.engine_degraded' THEN 'platform.recovered'
-		  END
-		  AND COALESCE(r."service", '') = COALESCE("NotificationEvent"."service", '')
-		  AND r."id" > "NotificationEvent"."id"
-		  AND r."project" IS NOT DISTINCT FROM "NotificationEvent"."project"
-		  AND r."service" IS NOT DISTINCT FROM "NotificationEvent"."service"
-		  AND (COALESCE(NULLIF(r."extra", '')::jsonb->>'env', '') = ''
-		    OR COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb->>'env', '') = ''
-		    OR NULLIF(r."extra", '')::jsonb->>'env' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'env')
-		  AND (r."type" <> 'node.recovered'
-		    OR NULLIF(r."extra", '')::jsonb->>'node' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'node')
-		  AND (r."type" <> 'platform.recovered'
-		    OR NULLIF(r."extra", '')::jsonb->>'component' = ` + platformRecoveryComponent + `))
-	AND NOT ` + closedByOutcome + `)`
+// A problem is closed by a newer row: a crash by its recovery, an alert by its
+// all-clear, a failed build by the next deploy, a failed run or backup by the
+// next good one. The closing row itself never needs attention, even when it
+// keeps its problem's type (extra.state "resolved").
+//
+// Looking for that row per problem took seconds on a full table. Instead
+// "closer", built once per query, maps every key something was closed under
+// (closerKeys) to the newest id that did. A problem is split into the parts
+// that have to recover (problemParts: the environments of a build, the targets
+// of an alert, the services of an outage), and is open while one of them finds
+// no newer id (partClosed).
+var attentionPredicate = `(` + problemClass + ` AND "type" NOT IN ('build.succeeded', 'build.superseded') AND EXISTS (
+	SELECT 1 FROM (SELECT *, unnest(` + problemParts + `) AS part, (` + closerMap + `) AS closer FROM ` + problemRow + ` OFFSET 0) q
+	WHERE NOT ` + partClosed + ` AND NOT ` + closedByID + `
+	  AND ("NotificationEvent"."createdAt" > CURRENT_TIMESTAMP - INTERVAL '7 days' OR NOT ` + staleNotice + `)))`
+
+const closerMap = `SELECT jsonb_object_agg(k, last) FROM (
+	SELECT k, max("id") AS last FROM (SELECT "id", unnest(` + closerKeys + `) AS k FROM ` + closerRows + ` OFFSET 0) keys
+	WHERE k IS NOT NULL GROUP BY k) closers`
+
+// closerRows and problemRow (one row, of the outer query's) have what the keys
+// are made of: x is the extras, e the environment ("" when none is named), p
+// and s the project and service, ps the two as a scope. OFFSET 0 keeps
+// Postgres from parsing "extra" again for every use.
+const closerRows = `(SELECT *, p || '|' || s || '|' AS ps, COALESCE(x->>'env', '') AS e FROM (
+	SELECT "id", "type", "severity", "body", COALESCE("project", '') AS p, COALESCE("service", '') AS s, NULLIF("extra", '')::jsonb AS x
+	FROM "NotificationEvent" WHERE "type" IN (
+		'pod.recovered', 'uptime.recovered', 'node.recovered', 'platform.recovered', 'build.succeeded',
+		'deploy.rolledback', 'deps.failing', 'run.succeeded', 'cron.failed', 'backup.succeeded', 'preview.reclaimed',
+		'security.vulnerabilities_found', 'node.updates-available', 'node.updates-applied', 'alert.fired') OFFSET 0) r
+	WHERE "type" NOT IN ('alert.fired', 'cron.failed') OR x->>'state' = 'resolved' OFFSET 0) r`
+
+const problemRow = `(SELECT *, p || '|' || s || '|' AS ps, COALESCE(x->>'env', '') AS e, ` + deployProblem + ` AS deploy
+	FROM (SELECT COALESCE("NotificationEvent"."project", '') AS p, COALESCE("NotificationEvent"."service", '') AS s,
+		NULLIF("NotificationEvent"."extra", '')::jsonb AS x OFFSET 0) r
+	WHERE COALESCE(x->>'state', '') <> 'resolved' OFFSET 0) r`
+
+// uptimeServices are the services an uptime row lists. Rows from before
+// v0.58.1 list them only in the body, at most 8.
+const uptimeServices = `COALESCE(string_to_array(NULLIF(x->>'services', ''), ','),
+	ARRAY(SELECT m[1] FROM regexp_matches("body", '^• ([^: ]+)', 'gn') m WHERE m[1] NOT LIKE '…%'))`
+
+// closerKeys are the keys a row closes problems under. A push that built
+// several services posts one build.succeeded without a service, whose
+// "deployed" lists every "service/env" it reached; one with "notDeployed"
+// deployed nothing. "closes" names rows by id.
+const closerKeys = `(CASE "type"
+	WHEN 'pod.recovered' THEN ARRAY['pod|' || ps || e, 'pod|' || ps || '*']
+	WHEN 'uptime.recovered' THEN ARRAY(SELECT 'up|' || p || '|' || svc || '|' || env
+		FROM unnest(CASE WHEN s <> '' THEN ARRAY[s] ELSE ` + uptimeServices + ` || ARRAY[''] END) svc, unnest(ARRAY[e, '*']) env)
+	WHEN 'node.recovered' THEN ARRAY['node|' || ps || (x->>'node'), CASE WHEN "severity" = 'info' THEN 'nodeup|' || p || '|' || (x->>'node') END]
+	WHEN 'platform.recovered' THEN ARRAY['platform|' || ps || (x->>'component')]
+	WHEN 'build.succeeded' THEN CASE
+		WHEN x ? 'deployed' THEN ARRAY(SELECT 'deploy|' || p || '|' || split_part(t, '/', 1) || '|' || split_part(t, '/', 2)
+			FROM unnest(string_to_array(x->>'deployed', ',')) t WHERE s IN ('', split_part(t, '/', 1)))
+		WHEN x ? 'notDeployed' THEN NULL
+		ELSE ARRAY['deploy|' || ps || e] END
+	WHEN 'deploy.rolledback' THEN ARRAY['rollback|' || ps || e, 'rollback|' || ps || '*']
+	WHEN 'deps.failing' THEN ARRAY['bump|' || ps || (x->>'branch')]
+	WHEN 'run.succeeded' THEN ARRAY['run|' || ps || e || '|' || COALESCE('c' || (x->>'command'), 'n'), 'run|' || ps || '*|' || COALESCE('c' || (x->>'command'), 'n'),
+		'run|' || ps || e || '|*', 'run|' || ps || '*|*']
+	WHEN 'cron.failed' THEN ARRAY['cron|' || ps || (x->>'cron')]
+	WHEN 'backup.succeeded' THEN ARRAY['backup|' || p, ` + backupKey + `]
+	WHEN 'security.vulnerabilities_found' THEN ARRAY[CASE WHEN p = '' AND s = '' AND x ? 'digest' THEN 'cves' END]
+	WHEN 'node.updates-available' THEN ARRAY['updates|' || p]
+	WHEN 'node.updates-applied' THEN ARRAY[CASE WHEN "severity" = 'info' THEN 'nodeup|' || p || '|' || (x->>'node') END]
+	WHEN 'alert.fired' THEN ARRAY(SELECT 'target|' || (x->>'rule_id') || '|' || t FROM unnest(string_to_array(NULLIF(x->>'targets', ''), ',')) t)
+		|| CASE WHEN COALESCE(x->>'partial', '') = '' THEN 'alert|' || p || '|' || (x->>'rule_id') END
+	END || CASE WHEN x ? 'closes' THEN string_to_array('closes,id|' || replace(x->>'closes', ',', ',id|'), ',') END)`
+
+// backupKey says which backup it was. The platform's own names no kind: any
+// later good one closes it.
+const backupKey = `'backup|' || p || '|' || (x->>'kind') || '|' || COALESCE(x->>'addon', '') || '|' || COALESCE(x->>'environment', '') || '|' || COALESCE(x->>'volume', '')`
+
+// deployProblem: a failure the next deploy of the service settles.
+const deployProblem = `CASE "NotificationEvent"."type" WHEN 'build.failed' THEN TRUE WHEN 'build.cancelled' THEN TRUE
+	WHEN 'security.deploy_blocked' THEN TRUE WHEN 'deploy.regressed' THEN TRUE
+	WHEN 'run.failed' THEN COALESCE(x->>'kind' = 'release', FALSE)
+	WHEN 'deps.failing' THEN (` + bumpBranch + `) IS NULL ELSE FALSE END`
+
+// problemParts: a failed deploy names "envs" when it lands in several
+// environments. A row that names none, from before v0.58 or with targets
+// kuso could not read, counts as production's. An outage too long to list
+// is one part, closed as a whole.
+const problemParts = `(CASE
+	WHEN deploy THEN string_to_array(COALESCE(NULLIF(x->>'envs', ''), NULLIF(e, ''), 'production'), ',')
+	WHEN "NotificationEvent"."type" = 'alert.fired' AND x->>'targets' <> '' THEN string_to_array(x->>'targets', ',')
+	WHEN "NotificationEvent"."type" <> 'uptime.down' THEN ARRAY[NULL::text]
+	WHEN s <> '' THEN ARRAY[s]
+	WHEN x->>'services' <> '' OR "NotificationEvent"."body" ~ '^• ' AND "NotificationEvent"."body" !~ '• …' THEN ` + uptimeServices + `
+	ELSE ARRAY[''] END)`
+
+// closedLater: something newer closed this key. A NULL key was never closed.
+func closedLater(key string) string {
+	return `COALESCE((closer->>(` + key + `))::bigint > "NotificationEvent"."id", FALSE)`
+}
+
+// closedLaterInEnv: key, up to the environment, was closed for this one. A row
+// that names no environment is about any of them: a closer files under '*' too,
+// which is where a problem without one looks, and a problem with one also looks
+// under the empty name.
+func closedLaterInEnv(key, rest string) string {
+	return `CASE WHEN e = '' THEN ` + closedLater(key+` || '*'`+rest) + ` ELSE ` + closedLater(key+` || e`+rest) + ` OR ` + closedLater(key+rest) + ` END`
+}
+
+// partClosed. A push event kuso could not handle names no project; only
+// "closes" ends it.
+var partClosed = `CASE
+	WHEN deploy THEN CASE WHEN p = '' AND "NotificationEvent"."type" = 'build.failed' THEN FALSE
+		ELSE ` + closedLater(`'deploy|' || ps || part`) + ` OR ` + closedLater(`'deploy|' || ps`) + `
+		  OR "NotificationEvent"."type" = 'deploy.regressed' AND ` + closedLaterInEnv(`'rollback|' || ps`, ``) + ` END
+	ELSE CASE "NotificationEvent"."type"
+	WHEN 'run.failed' THEN CASE WHEN x->>'command' IS NULL THEN ` + closedLaterInEnv(`'run|' || ps`, ` || '|*'`) + `
+		ELSE ` + closedLaterInEnv(`'run|' || ps`, ` || '|c' || (x->>'command')`) + ` OR ` + closedLaterInEnv(`'run|' || ps`, ` || '|n'`) + ` END
+	WHEN 'pod.crashed' THEN ` + closedLaterInEnv(`'pod|' || ps`, ``) + `
+	WHEN 'uptime.down' THEN ` + closedLaterInEnv(`'up|' || p || '|' || part || '|'`, ``) + `
+	WHEN 'alert.fired' THEN ` + closedLater(`'alert|' || p || '|' || `+alertRuleID) + ` OR ` + closedLater(`'target|' || (x->>'rule_id') || '|' || part`) + `
+	WHEN 'backup.failed' THEN ` + closedLater(`COALESCE(`+backupKey+`, 'backup|' || p)`) + `
+	WHEN 'cron.failed' THEN ` + closedLater(`'cron|' || ps || COALESCE(x->>'cron', regexp_replace("NotificationEvent"."title", '^.*/', ''))`) + `
+	WHEN 'deps.failing' THEN ` + closedLater(`'bump|' || ps || `+bumpBranch) + `
+	WHEN 'node.unreachable' THEN ` + closedLater(`'node|' || ps || (x->>'node')`) + `
+	WHEN 'node.updates-available' THEN ` + closedLater(`'updates|' || p`) + `
+	WHEN 'node.updates-applied' THEN ` + closedLater(`'nodeup|' || p || '|' || (x->>'node')`) + `
+	WHEN 'security.vulnerabilities_found' THEN ` + closedLater(`'cves'`) + `
+	ELSE "NotificationEvent"."type" IN ('platform.unhealthy', 'ingress.down', 'alert.engine_degraded')
+	  AND ` + closedLater(`'platform|' || ps || `+platformRecoveryComponent) + ` END END`
+
+// closedByID: a later row named this one in "closes".
+const closedByID = `COALESCE(closer ? 'closes' AND closer ? ('id|' || "NotificationEvent"."id"), FALSE)`
+
+// staleNotice, asked of rows over a week old: problems that may never get a
+// closing row stop needing attention with age. An alert without a rule and a
+// push event the sender no longer offers to send again (GitHub keeps them 3
+// days) do so after a week. A bump branch or a preview that may be gone, and a
+// command nobody ran again, after two.
+const staleNotice = `CASE
+	WHEN "NotificationEvent"."type" = 'alert.fired' THEN ` + alertRuleID + ` IS NULL
+	WHEN "NotificationEvent"."type" = 'build.failed' AND p = '' THEN TRUE
+	WHEN (` + bumpBranch + `) IS NOT NULL OR "NotificationEvent"."type" = 'run.failed' OR CASE WHEN deploy THEN part ELSE e END LIKE 'preview-%'
+	  THEN "NotificationEvent"."createdAt" < CURRENT_TIMESTAMP - INTERVAL '14 days'
+	ELSE FALSE END`
 
 // alertRuleID is what an alert's all-clear is matched on. Built-in alerts
 // sent before v0.58 carry no rule_id; theirs is worked out from what they
@@ -249,61 +330,6 @@ const alertRuleID = `COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb->>'
 const bumpBranch = `CASE WHEN "NotificationEvent"."type" = 'deps.failing' THEN COALESCE(
 		NULLIF("NotificationEvent"."extra", '')::jsonb->>'branch',
 		CASE WHEN "NotificationEvent"."body" LIKE '% doesn''t build: %' THEN split_part("NotificationEvent"."body", ' ', 1) END) END`
-
-// sameEnv: r is about the same environment, or one of the two names none.
-const sameEnv = `(COALESCE(NULLIF(r."extra", '')::jsonb->>'env', '') IN ('', COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb->>'env', ''))
-		OR COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb->>'env', '') = '')`
-
-// laterRow finds a newer row r of the same project, by the closer index.
-const laterRow = `EXISTS (SELECT 1 FROM "NotificationEvent" r
-		WHERE COALESCE(r."project", '') = COALESCE("NotificationEvent"."project", '')
-		  AND r."id" > "NotificationEvent"."id" AND `
-
-const sameService = `COALESCE(r."service", '') = COALESCE("NotificationEvent"."service", '') AND `
-
-// failedEnvs are the environments a failed deploy is about: "envs" for a
-// build that lands in several. A row that names none, from before v0.58 or
-// with targets kuso could not read, counts as production's.
-const failedEnvs = `string_to_array(COALESCE(NULLIF(NULLIF("NotificationEvent"."extra", '')::jsonb->>'envs', ''),
-		NULLIF(NULLIF("NotificationEvent"."extra", '')::jsonb->>'env', ''), 'production'), ',')`
-
-// deployedLater: later builds deployed the service to every environment of
-// the failure. A success that names none is from before v0.58. A
-// push that built several services posts one row without a service, whose
-// "deployed" lists every "service/env" it reached.
-const deployedLater = `NOT EXISTS (SELECT 1 FROM unnest(` + failedEnvs + `) AS failed(env) WHERE NOT (
-		  ` + laterRow + `r."type" = 'build.succeeded' AND ` + sameService + `COALESCE(NULLIF(r."extra", '')::jsonb->>'env', '') IN ('', failed.env)
-		    AND NOT COALESCE(NULLIF(r."extra", '')::jsonb, '{}') ?| ARRAY['deployed', 'notDeployed'])
-		  OR ` + laterRow + `r."type" = 'build.succeeded' AND COALESCE(r."service", '') IN (COALESCE("NotificationEvent"."service", ''), '')
-		    AND EXISTS (SELECT 1 FROM unnest(string_to_array(NULLIF(r."extra", '')::jsonb->>'deployed', ',')) AS dep(target)
-		      WHERE split_part(dep.target, '/', 1) = "NotificationEvent"."service"
-		        AND split_part(dep.target, '/', 2) = failed.env))))`
-
-// closedByOutcome covers the problems without a recovery event of their
-// own. A notice nothing can ever close (an alert without a rule, a bump
-// branch that was deleted) stops needing attention with age.
-const closedByOutcome = `CASE
-	WHEN "type" IN ('build.failed', 'build.cancelled', 'security.deploy_blocked')
-	  OR ("type" = 'run.failed' AND NULLIF("extra", '')::jsonb->>'kind' = 'release') THEN ` + deployedLater + `
-	WHEN "type" = 'deploy.regressed' THEN ` + deployedLater + `
-	  OR ` + laterRow + `r."type" = 'deploy.rolledback' AND ` + sameService + sameEnv + `)
-	WHEN "type" = 'deps.failing' AND (` + bumpBranch + `) IS NOT NULL THEN "createdAt" < CURRENT_TIMESTAMP - INTERVAL '14 days'
-	  OR ` + laterRow + `r."type" = 'deps.failing' AND ` + sameService + `NULLIF(r."extra", '')::jsonb->>'branch' = (` + bumpBranch + `))
-	WHEN "type" = 'deps.failing' THEN ` + deployedLater + `
-	WHEN "type" = 'run.failed' THEN ` + laterRow + `r."type" = 'run.succeeded' AND ` + sameService + sameEnv + `
-	  AND COALESCE(NULLIF(r."extra", '')::jsonb->>'command' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'command', TRUE))
-	WHEN "type" = 'cron.failed' THEN ` + laterRow + `r."type" = 'cron.failed' AND ` + sameService + `NULLIF(r."extra", '')::jsonb->>'state' = 'resolved'
-	  AND NULLIF(r."extra", '')::jsonb->>'cron' = COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb->>'cron', regexp_replace("NotificationEvent"."title", '^.*/', '')))
-	WHEN "type" = 'backup.failed' THEN ` + laterRow + `r."type" = 'backup.succeeded'
-	  AND (NOT COALESCE(NULLIF("NotificationEvent"."extra", '')::jsonb, '{}') ? 'kind'
-	    OR (COALESCE(NULLIF(r."extra", '')::jsonb, '{}') - 'job') @> (NULLIF("NotificationEvent"."extra", '')::jsonb - 'job')))
-	WHEN "type" = 'security.vulnerabilities_found' THEN EXISTS (SELECT 1 FROM "NotificationEvent" r WHERE COALESCE(r."project", '') = '' AND r."type" = 'security.vulnerabilities_found'
-	    AND COALESCE(r."service", '') = '' AND r."id" > "NotificationEvent"."id" AND NULLIF(r."extra", '')::jsonb ? 'digest')
-	WHEN "type" = 'node.updates-available' THEN ` + laterRow + `r."type" = 'node.updates-available')
-	WHEN "type" = 'node.updates-applied' THEN ` + laterRow + `r."type" IN ('node.updates-applied', 'node.recovered') AND r."severity" = 'info'
-	  AND NULLIF(r."extra", '')::jsonb->>'node' = NULLIF("NotificationEvent"."extra", '')::jsonb->>'node')
-	WHEN "type" = 'alert.fired' THEN "createdAt" < CURRENT_TIMESTAMP - INTERVAL '7 days' AND ` + alertRuleID + ` IS NULL
-	ELSE FALSE END`
 
 // platformRecoveryComponent is the platform.recovered component that
 // closes a platform.unhealthy, ingress.down or alert.engine_degraded row.
@@ -355,7 +381,13 @@ func (d *DB) ListOpenNotificationEvents(ctx context.Context, types []string) ([]
 	if len(types) == 0 {
 		return []NotificationEvent{}, nil
 	}
-	return d.listNotificationEventsWhere(ctx, notificationEventCap, false, true, "", types)
+	return d.listNotificationEventsWhere(ctx, notificationEventCap, false, true, nil, types)
+}
+
+// ListOpenNotificationEventsInProject is ListOpenNotificationEvents of one
+// project, "" being the platform's own events.
+func (d *DB) ListOpenNotificationEventsInProject(ctx context.Context, project string, types []string) ([]NotificationEvent, error) {
+	return d.listNotificationEventsWhere(ctx, notificationEventCap, false, true, &project, types)
 }
 
 // OpenAlert is a fired alert that still needs attention.
@@ -385,10 +417,15 @@ func (d *DB) OpenAlerts(ctx context.Context) ([]OpenAlert, error) {
 
 // listNotificationEvents: project "" = every project.
 func (d *DB) listNotificationEvents(ctx context.Context, limit int, unreadOnly, attentionOnly bool, project string) ([]NotificationEvent, error) {
-	return d.listNotificationEventsWhere(ctx, limit, unreadOnly, attentionOnly, project, nil)
+	var in *string
+	if project != "" {
+		in = &project
+	}
+	return d.listNotificationEventsWhere(ctx, limit, unreadOnly, attentionOnly, in, nil)
 }
 
-func (d *DB) listNotificationEventsWhere(ctx context.Context, limit int, unreadOnly, attentionOnly bool, project string, types []string) ([]NotificationEvent, error) {
+// listNotificationEventsWhere: project nil = every project.
+func (d *DB) listNotificationEventsWhere(ctx context.Context, limit int, unreadOnly, attentionOnly bool, project *string, types []string) ([]NotificationEvent, error) {
 	if limit <= 0 || limit > notificationEventCap {
 		limit = notificationEventCap
 	}
@@ -401,9 +438,13 @@ func (d *DB) listNotificationEventsWhere(ctx context.Context, limit int, unreadO
 		q += ` AND ` + attentionPredicate
 	}
 	args := []any{limit}
-	if project != "" {
-		args = append(args, project)
-		q += fmt.Sprintf(` AND "project" = $%d`, len(args))
+	if project != nil {
+		args = append(args, *project)
+		if *project == "" {
+			q += fmt.Sprintf(` AND COALESCE("project", '') = $%d`, len(args))
+		} else {
+			q += fmt.Sprintf(` AND "project" = $%d`, len(args))
+		}
 	}
 	if types != nil {
 		args = append(args, pq.Array(types))
