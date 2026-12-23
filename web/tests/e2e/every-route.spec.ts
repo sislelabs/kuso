@@ -228,7 +228,11 @@ test.describe("an open panel", () => {
         const seen = new Set<string>();
         for (let i = 0; i < 40; i++) {
           await page.keyboard.press(key);
-          await page.waitForTimeout(50);
+          // Past the last control focus sits on base-ui's guard until the
+          // next animation frame, which a busy machine draws late.
+          await page
+            .waitForFunction(() => !document.activeElement?.hasAttribute("data-base-ui-focus-guard"), undefined, { timeout: 5000 })
+            .catch(() => {});
           const at = await dialog.evaluate((d) => {
             const a = document.activeElement;
             const label = `${a?.tagName} ${(a?.getAttribute("aria-label") ?? a?.textContent ?? "").trim().slice(0, 40) || a?.outerHTML.slice(0, 80)}`;
