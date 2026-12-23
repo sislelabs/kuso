@@ -11,7 +11,7 @@ URL="s3://${BUCKET}/${KEY}"
 die() { echo "ERROR: $*" >&2; exit 1; }
 
 [ -n "${BACKUP_ENCRYPTION_KEY:-}" ] || die "no backup key mounted"
-tar --version 2>/dev/null | grep -q 'GNU tar' || die "this kuso-backup image has no GNU tar; volume restores need the image of the same kuso release"
+[[ "$(tar --version 2>/dev/null)" == *'GNU tar'* ]] || die "this kuso-backup image has no GNU tar; volume restores need the image of the same kuso release"
 [ -d "${VOLUME_DIR}" ] || die "${VOLUME_DIR} is not mounted"
 
 i=0

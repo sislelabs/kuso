@@ -13,7 +13,7 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 
 [ -n "${BUCKET:-}" ] || die "backup S3 not configured (no kuso-backup-s3 secret); nothing was backed up"
 [ -n "${BACKUP_ENCRYPTION_KEY:-}" ] || die "no backup key mounted; refusing to upload an unencrypted volume"
-tar --version 2>/dev/null | grep -q 'GNU tar' || die "this kuso-backup image has no GNU tar; volume backups need the image of the same kuso release"
+[[ "$(tar --version 2>/dev/null)" == *'GNU tar'* ]] || die "this kuso-backup image has no GNU tar; volume backups need the image of the same kuso release"
 [ -d "${VOLUME_DIR}" ] || die "${VOLUME_DIR} is not mounted"
 
 # A fresh pod has no network until its NetworkPolicy is programmed.
