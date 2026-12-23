@@ -72,6 +72,7 @@ const sameCommand = `(?:'[^']*'|"[^"]*"|[^|;&\n])*?`
 var (
 	// The user may be empty and the password hold an unescaped @.
 	userinfoRE = regexp.MustCompile(`(//[^/\s:@?#]*:)([^@\s]+(?:@[^@/\s]*)*)@`)
+	userRE     = regexp.MustCompile(`//[^/\s:@?#]*:`)
 	// http://host:3000/a@b has a port there, not a password.
 	portRE = regexp.MustCompile(`^\d{1,5}[/?#]`)
 	// A lone http(s) user is where a token goes. Other schemes put a login
@@ -113,8 +114,18 @@ func Command(cmd string) string {
 	spans = append(spans, valueSpans(cmd, secretKeyRE, keyValue)...)
 	spans = append(spans, pathSecretSpans(cmd)...)
 	for _, m := range userinfoRE.FindAllStringSubmatchIndex(cmd, -1) {
-		if !portRE.MatchString(cmd[m[4]:m[5]]) {
-			spans = append(spans, span{m[4], m[5]})
+		// A port isn't a password, but a later URL in the same word may hold
+		// one: http://h:80/,postgres://u:p@db
+		for from := m[4]; ; {
+			if !portRE.MatchString(cmd[from:m[5]]) {
+				spans = append(spans, span{from, m[5]})
+				break
+			}
+			next := userRE.FindStringIndex(cmd[from:m[5]])
+			if next == nil {
+				break
+			}
+			from += next[1]
 		}
 	}
 	for _, m := range tokenUserRE.FindAllStringSubmatchIndex(cmd, -1) {

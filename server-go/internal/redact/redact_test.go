@@ -188,8 +188,8 @@ func TestURL(t *testing.T) {
 
 // Commands and messages come from apps, so no input may take long.
 func TestCommand_HostileInput(t *testing.T) {
-	for _, in := range []string{`"$(`, "`\"", `$("`, "${'", `PASS="$(`} {
-		in = "PASSWORD=" + strings.Repeat(in, 2000)
+	for _, in := range []string{`"$(`, "`\"", `$("`, "${'", `PASS="$(`, "//h:80/,"} {
+		in = "PASSWORD=" + strings.Repeat(in, 2000) + "@"
 		start := time.Now()
 		Command(in)
 		if d := time.Since(start); d > 5*time.Second {
@@ -211,7 +211,7 @@ func TestLongInputIsMaskedWhole(t *testing.T) {
 // Credentials next to each other must not hide one another.
 func TestCommand_NeighboursKeepNoSecret(t *testing.T) {
 	parts := []string{
-		"postgres://app:hunter2@db/x", "https://hunter2@h", "https://h:80", "PASSWORD=hunter2", "--password hunter2",
+		"postgres://app:hunter2@db/x", "https://hunter2@h", "https://h:80", "http://h:3000/x", "PASSWORD=hunter2", "--password hunter2",
 		"PASSWORD=hunt@hunter2", `"password":"hunter2"`, "redis-cli -a hunter2", "https://hooks.slack.com/services/hunter2", "x",
 	}
 	for _, sep := range []string{" ", ",", ";", "&", `"`, "'", `","`} {
