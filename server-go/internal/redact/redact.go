@@ -9,14 +9,15 @@ import (
 	"strings"
 )
 
-// URL redacts the userinfo and every query value of an address. One that
+// URL redacts the userinfo and every query value of an address, and the path
+// of a webhook whose path is the credential. One that
 // doesn't parse is masked whole.
 func URL(raw string) string {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return Mask
 	}
-	out := raw
+	out := maskPathSecrets(raw)
 	if u.User != nil {
 		// Parse takes the authority up to the last @ before the path.
 		start := strings.Index(out, "//") + 2

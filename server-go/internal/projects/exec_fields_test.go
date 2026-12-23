@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -339,5 +340,18 @@ func TestExecCreateFieldsRepoSource(t *testing.T) {
 		if got := ExecCreateFields(c.req, c.proj); !slices.Equal(got, c.want) {
 			t.Errorf("%s: ExecCreateFields = %v, want %v", c.name, got, c.want)
 		}
+	}
+}
+
+func TestWithKeptCommands_PreviewSeed(t *testing.T) {
+	const seed = "PGPASSWORD=hunter2 npm run seed"
+	cur := &kube.KusoServiceSpec{Previews: &kube.KusoServicePreviews{Seed: seed}}
+	shown := RedactPreviews(cur.Previews).Seed
+	kept, err := PatchServiceRequest{Previews: &PatchPreviewsRequest{Disabled: true, Seed: &shown}}.WithKeptCommands(cur)
+	if err != nil || *kept.Previews.Seed != seed || !kept.Previews.Disabled {
+		t.Errorf("kept %+v, %v", kept.Previews, err)
+	}
+	if _, err := (PatchServiceRequest{Previews: &PatchPreviewsRequest{Seed: &shown}}).WithKeptCommands(&kube.KusoServiceSpec{}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("a masked seed with nothing stored: %v", err)
 	}
 }

@@ -122,6 +122,7 @@ func scopeHarness(t *testing.T, allowPrune bool) (*Dispatcher, *kube.KusoProject
 	}
 	add := addons.New(kc, "kuso")
 	ps2.AddonConnSecrets, ps2.ReferenceableConnSecrets = add.ConnSecretsForProject, add.ReferenceableConnSecrets
+	ps2.AutoMountConnSecrets = add.AutoMountConnSecrets
 	d := NewDispatcher(kc, builds.New(kc, "kuso"), "kuso", slog.Default())
 	d.Reconciler = &spec.Reconciler{Projects: ps2, Addons: add, Crons: crons.New(kc, "kuso"), Secrets: secrets.New(kc, "kuso")}
 
@@ -482,5 +483,177 @@ func TestPushScope_StaleBaseDomainIsIgnored(t *testing.T) {
 	svc, err := d.Kube.GetKusoService(context.Background(), "kuso", "shop-docs")
 	if err != nil || !slices.Equal(svc.Spec.Command, []string{"./serve"}) {
 		t.Errorf("the rest of the file was not applied: %v %v", svc.Spec.Command, err)
+	}
+}
+
+// grantProject is a project whose services all build from org/docs, with a
+// shared secret, so a push may create services and environments in it.
+func grantProject(t *testing.T) (*Dispatcher, *kube.KusoProject) {
+	t.Helper()
+	d, proj := scopeHarness(t, false)
+	ctx := context.Background()
+	if err := d.Reconciler.Projects.DeleteService(ctx, "shop", "web"); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]map[string][]byte{
+		"shop-shared":       {"STRIPE_KEY": []byte("sk")},
+		"shop-docs-secrets": {"JWT_SECRET": []byte("jwt")},
+	} {
+		if _, err := d.Kube.Clientset.CoreV1().Secrets("kuso").Create(ctx, &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "shop"}}, Data: data,
+		}, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return d, proj
+}
+
+const grantNew = `  - name: api
+    repo: https://github.com/org/docs
+    runtime: dockerfile
+    port: 8080
+`
+
+// A service a push creates gets only what the same push made. Nothing later
+// fills its lists: not the env write, a second push or the boot migration.
+func TestPush_NewServiceGetsNoExistingCredentials(t *testing.T) {
+	d, proj := grantProject(t)
+	var log strings.Builder
+	d.Logger = slog.New(slog.NewTextHandler(&log, nil))
+	ctx := context.Background()
+	y := "project: shop\nservices:\n" + scopeDocs + grantNew + "    env: {A: '1'}\naddons:\n  - {name: db, kind: postgres}\n  - {name: cache, kind: redis}\n"
+
+	check := func(when string) {
+		t.Helper()
+		svc, err := d.Kube.GetKusoService(ctx, "kuso", "shop-api")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if svc.Spec.SharedEnvKeys == nil || len(svc.Spec.SharedEnvKeys) > 0 {
+			t.Errorf("%s: sharedEnvKeys = %#v, want []", when, svc.Spec.SharedEnvKeys)
+		}
+		if !slices.Equal(svc.Spec.SubscribedAddons, []string{"cache"}) {
+			t.Errorf("%s: subscribedAddons = %#v, want [cache]", when, svc.Spec.SubscribedAddons)
+		}
+		env, err := d.Kube.GetKusoEnvironment(ctx, "kuso", "shop-api-production")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if from := env.Spec.EnvFromSecrets; !slices.Contains(from, "shop-cache-conn") || slices.Contains(from, "shop-db-conn") || slices.Contains(from, "shop-shared") {
+			t.Errorf("%s: production mounts %v", when, from)
+		}
+		if slices.ContainsFunc(env.Spec.EnvVars, func(v kube.KusoEnvVar) bool { return v.Name == "STRIPE_KEY" }) {
+			t.Errorf("%s: production reads STRIPE_KEY", when)
+		}
+	}
+	if err := push(t, d, proj, y); err != nil {
+		t.Fatal(err)
+	}
+	check("first push")
+	msg := log.String()
+	for _, want := range []string{"new service api was not given", "STRIPE_KEY", "kuso env share shop api", "the addons db ", "kuso project addon subscribe shop api"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("the push's note lacks %q: %s", want, msg)
+		}
+	}
+	if err := push(t, d, proj, strings.Replace(y, "A: '1'", "A: '2'", 1)); err != nil {
+		t.Fatal(err)
+	}
+	check("second push")
+	projects.New(d.Kube, "kuso").MigrateLegacySharedEnvKeys(ctx, nil)
+	check("server restart")
+}
+
+// The same file applied by a person still gives the service everything.
+func TestApply_NewServiceStillGetsEverything(t *testing.T) {
+	d, _ := grantProject(t)
+	ctx := context.Background()
+	f := parseScope(t, "project: shop\nservices:\n"+scopeDocs+grantNew+"addons:\n  - {name: db, kind: postgres}\n")
+	plan, err := spec.PlanFor(ctx, d.Kube, "kuso", f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := d.Reconciler.Apply(ctx, plan, f, spec.ApplyOpts{}); err != nil || len(res.Errors) > 0 || len(res.Withheld) > 0 {
+		t.Fatalf("apply: %+v %v", res, err)
+	}
+	svc, err := d.Kube.GetKusoService(ctx, "kuso", "shop-api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(svc.Spec.SharedEnvKeys, []string{"STRIPE_KEY"}) || svc.Spec.SubscribedAddons != nil {
+		t.Errorf("sharedEnvKeys %#v, subscribedAddons %#v", svc.Spec.SharedEnvKeys, svc.Spec.SubscribedAddons)
+	}
+}
+
+func TestPush_NewServiceNamingAnExistingAddonIsRefused(t *testing.T) {
+	d, proj := grantProject(t)
+	err := push(t, d, proj, "project: shop\nservices:\n"+scopeDocs+grantNew+"    addons: [db]\naddons:\n  - {name: db, kind: postgres}\n")
+	if !errors.Is(err, ErrConfigExecNotAllowed) || !strings.Contains(err.Error(), "service:api addons (db)") {
+		t.Errorf("err = %v", err)
+	}
+	if _, err := d.Kube.GetKusoService(context.Background(), "kuso", "shop-api"); err == nil {
+		t.Error("the service was created")
+	}
+}
+
+// A service without a subscription list doesn't mount an addon held for one,
+// so a push may not give it that addon either.
+func TestPush_AddonHeldFromAnUnlistedService(t *testing.T) {
+	d, proj := grantProject(t)
+	ctx := context.Background()
+	const addons = "addons:\n  - {name: db, kind: postgres}\n  - {name: other, kind: postgres}\n"
+	base := "project: shop\nservices:\n" + scopeDocs + grantNew
+	f := parseScope(t, base+addons)
+	plan, err := spec.PlanFor(ctx, d.Kube, "kuso", f)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := d.Reconciler.Apply(ctx, plan, f, spec.ApplyOpts{}); err != nil || len(res.Errors) > 0 {
+		t.Fatalf("apply: %+v %v", res, err)
+	}
+	// The allowed one is last: it gives the service a list.
+	for _, c := range []struct {
+		line    string
+		refused bool
+	}{
+		{"addons: [db, other]", true},
+		{"env: {X: '${{ other.DATABASE_URL }}'}", true},
+		{"addons: [db]", false},
+	} {
+		if err := push(t, d, proj, base+"    "+c.line+"\n"+addons); errors.Is(err, ErrConfigExecNotAllowed) != c.refused || !c.refused && err != nil {
+			t.Errorf("%s: err = %v, want refused %v", c.line, err, c.refused)
+		}
+	}
+}
+
+// An environment a push creates is new services: none of production's
+// secrets are copied into them.
+func TestPush_NewEnvironmentGetsNoProductionSecrets(t *testing.T) {
+	d, proj := grantProject(t)
+	var log strings.Builder
+	d.Logger = slog.New(slog.NewTextHandler(&log, nil))
+	ctx := context.Background()
+	if _, err := d.Reconciler.Projects.SetSharedEnvKeys(ctx, "shop", "docs", []string{"STRIPE_KEY"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	if err := push(t, d, proj, "project: shop\nservices:\n"+scopeDocs+"addons:\n  - {name: db, kind: postgres}\nenvironments:\n  qa: {}\n"); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := d.Kube.GetKusoService(ctx, "kuso", "shop-docs-qa")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if svc.Spec.SharedEnvKeys == nil || len(svc.Spec.SharedEnvKeys) > 0 {
+		t.Errorf("sharedEnvKeys = %#v, want []", svc.Spec.SharedEnvKeys)
+	}
+	sec, err := d.Kube.Clientset.CoreV1().Secrets("kuso").Get(ctx, "shop-docs-qa-secrets", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if v := string(sec.Data["JWT_SECRET"]); v != "" {
+		t.Errorf("JWT_SECRET copied: %q", v)
+	}
+	if msg := log.String(); !strings.Contains(msg, "new environment qa was not given") {
+		t.Errorf("note: %s", msg)
 	}
 }

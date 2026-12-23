@@ -3,14 +3,15 @@ package projects
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/redact"
 )
 
-// Start, release and static build commands can hold inline credentials, so callers without
-// secrets:read get them redacted. One sent back as it was read keeps the
-// stored command.
+// Start, release, static build and preview seed commands can hold inline
+// credentials, so callers without secrets:read get them redacted. One sent
+// back as it was read keeps the stored command.
 
 // RedactRelease returns a copy of r with its command redacted.
 func RedactRelease(r *kube.KusoReleaseSpec) *kube.KusoReleaseSpec {
@@ -29,6 +30,23 @@ func RedactStatic(s *kube.KusoStaticSpec) *kube.KusoStaticSpec {
 	}
 	out := *s
 	out.BuildCmd = redact.Command(s.BuildCmd)
+	return &out
+}
+
+// RedactPreviews returns a copy of p with its seed command redacted and its
+// variables' values masked.
+func RedactPreviews(p *kube.KusoServicePreviews) *kube.KusoServicePreviews {
+	if p == nil {
+		return nil
+	}
+	out := *p
+	out.Seed = redact.Command(p.Seed)
+	out.PreviewEnvVars = slices.Clone(p.PreviewEnvVars)
+	for i := range out.PreviewEnvVars {
+		if out.PreviewEnvVars[i].Value != "" {
+			out.PreviewEnvVars[i].Value = EnvMaskSentinel
+		}
+	}
 	return &out
 }
 
@@ -59,6 +77,18 @@ func (req PatchServiceRequest) WithKeptCommands(cur *kube.KusoServiceSpec) (Patc
 			return req, fmt.Errorf("%w: static.buildCmd %v", ErrInvalid, err)
 		}
 		req.Static = &st
+	}
+	if req.Previews != nil && req.Previews.Seed != nil {
+		p, stored := *req.Previews, ""
+		if cur.Previews != nil {
+			stored = cur.Previews.Seed
+		}
+		seed, err := redact.KeepCommand(*p.Seed, stored)
+		if err != nil {
+			return req, fmt.Errorf("%w: previews.seed %v", ErrInvalid, err)
+		}
+		p.Seed = &seed
+		req.Previews = &p
 	}
 	return req, nil
 }
