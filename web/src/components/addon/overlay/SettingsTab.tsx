@@ -18,7 +18,6 @@ import {
   type UpdateAddonBody,
 } from "@/features/projects";
 import { Button } from "@/components/ui/button";
-import { SaveButton } from "@/components/shared/SaveButton";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { api } from "@/lib/api-client";
@@ -38,7 +37,9 @@ import { cn, serviceShortName } from "@/lib/utils";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { toastDeleted } from "@/features/trash";
-import { useAddonOverlayDirty } from "@/components/addon/AddonOverlay";
+import { addonDraftKey, useAddonOverlayDirty } from "@/components/addon/AddonOverlay";
+import { restoreDraft } from "@/lib/restore-draft";
+import { changedFields } from "@/lib/unsaved-guard";
 import { nodeMatchesLabels, placementLabels } from "./placementLabels";
 import { useCan, useCanOnProject, Perms } from "@/features/auth";
 import { POSTGRES_VERSIONS } from "@/features/addons";
@@ -70,6 +71,23 @@ function addonReconcileState(cr?: import("@/types/projects").KusoAddon): Reconci
   // Conditions present but neither failed nor deployed-true → can't claim
   // "in sync"; say nothing rather than assert a false green.
   return "unknown";
+}
+
+// useStoredForm edits a copy of what the addon has now. The copy starts over
+// whenever that changes (a save landed, or someone else's edit did).
+function useStoredForm<T extends object>(stored: T, draftKey: string) {
+  const storedKey = JSON.stringify(stored);
+  const [form, setForm] = useState(stored);
+  useEffect(() => {
+    setForm({ ...(JSON.parse(storedKey) as T), ...restoreDraft<T>(draftKey) });
+  }, [storedKey, draftKey]);
+  return {
+    form,
+    setForm,
+    dirty: JSON.stringify(form) !== storedKey,
+    reset: () => setForm(stored),
+    draft: () => changedFields(form, stored),
+  };
 }
 
 export function SettingsTab({
@@ -115,7 +133,7 @@ export function SettingsTab({
       : `${readers.map((r) => `${r.service} (${r.env})`).join(", ")} ${readers.length === 1 ? "loses" : "lose"} the connection immediately.`;
 
   return (
-    <div className="space-y-4 p-5">
+    <div className="space-y-4 p-5 pb-20">
       {isExternal ? (
         <ExternalSummarySection project={project} addon={addon} cr={cr} />
       ) : (
@@ -213,50 +231,11 @@ function ConfigurationSection({
     requireTLS: cr?.spec.tls === "require",
   };
 
-  const [version, setVersion] = useState(initial.version);
-  const [size, setSize] = useState<typeof initial.size>(initial.size);
-  const [ha, setHa] = useState(initial.ha);
-  const [storageSize, setStorageSize] = useState(initial.storageSize);
-  const [database, setDatabase] = useState(initial.database);
-  const [pooler, setPooler] = useState(initial.pooler);
-  const [poolSize, setPoolSize] = useState(initial.poolSize);
-  const [requireTLS, setRequireTLS] = useState(initial.requireTLS);
-
-  // Re-baseline whenever the CR changes (e.g. after a successful save
-  // or a parallel edit landed on the server). Without this, the form
-  // would diverge from the source of truth and the dirty indicator
-  // would lie.
-  useEffect(() => {
-    setVersion(initial.version);
-    setSize(initial.size);
-    setHa(initial.ha);
-    setStorageSize(initial.storageSize);
-    setDatabase(initial.database);
-    setPooler(initial.pooler);
-    setPoolSize(initial.poolSize);
-    setRequireTLS(initial.requireTLS);
-  }, [
-    initial.version,
-    initial.size,
-    initial.ha,
-    initial.storageSize,
-    initial.database,
-    initial.pooler,
-    initial.poolSize,
-    initial.requireTLS,
-  ]);
+  const { form, setForm, dirty, reset, draft } = useStoredForm(initial, addonDraftKey(project, addon, "addon-configuration"));
+  const { version, size, ha, storageSize, database, pooler, poolSize, requireTLS } = form;
+  const set = (patch: Partial<typeof initial>) => setForm((cur) => ({ ...cur, ...patch }));
 
   const versionOpen = cr?.status?.neverStarted === true && cr.spec.kind === "postgres";
-  const dirty =
-    version !== initial.version ||
-    size !== initial.size ||
-    ha !== initial.ha ||
-    storageSize !== initial.storageSize ||
-    database !== initial.database ||
-    pooler !== initial.pooler ||
-    poolSize !== initial.poolSize ||
-    requireTLS !== initial.requireTLS;
-
   const save = useMutation({
     mutationFn: () => {
       // Only include changed fields in the patch — that way unset
@@ -287,22 +266,13 @@ function ConfigurationSection({
     onError: (e) => toastError(e, "Save failed"),
   });
 
-  const reset = () => {
-    setVersion(initial.version);
-    setSize(initial.size);
-    setHa(initial.ha);
-    setStorageSize(initial.storageSize);
-    setDatabase(initial.database);
-    setPooler(initial.pooler);
-    setPoolSize(initial.poolSize);
-    setRequireTLS(initial.requireTLS);
-  };
   // Register with the overlay shell so the unified SaveBar at the
   // bottom fires onSave + a tab-switch discards local edits cleanly
   // instead of silently leaving them dangling.
   useAddonOverlayDirty("addon-configuration", dirty, {
     onSave: () => save.mutateAsync(),
     onDiscard: reset,
+    draft,
     saving: save.isPending,
     saveError: save.error instanceof Error ? save.error.message : undefined,
   });
@@ -364,7 +334,7 @@ function ConfigurationSection({
                 size="sm"
                 aria-label="Version"
                 value={version}
-                onChange={(e) => setVersion(e.target.value)}
+                onChange={(e) => set({ version: e.target.value })}
               >
                 {!POSTGRES_VERSIONS.some((v) => v === version) && <option value={version}>{version || "Default"}</option>}
                 {POSTGRES_VERSIONS.map((v) => (
@@ -399,7 +369,7 @@ function ConfigurationSection({
               value={size}
               onChange={(e) => {
                 const v = e.target.value;
-                if (isAddonSize(v)) setSize(v);
+                if (isAddonSize(v)) set({ size: v });
               }}
               className="font-mono"
             >
@@ -423,7 +393,7 @@ function ConfigurationSection({
               id="addon-settings-storage-size"
               value={storageSize}
               placeholder="e.g. 10Gi"
-              onChange={(e) => setStorageSize(e.target.value)}
+              onChange={(e) => set({ storageSize: e.target.value })}
               className="h-7 font-mono text-xs"
             />
             <p className="text-hint">
@@ -468,7 +438,7 @@ function ConfigurationSection({
             <input
               type="checkbox"
               checked={pooler}
-              onChange={(e) => setPooler(e.target.checked)}
+              onChange={(e) => set({ pooler: e.target.checked })}
               className="h-3.5 w-3.5 accent-[var(--accent)]"
             />
             <span className="text-xs font-medium">
@@ -486,7 +456,7 @@ function ConfigurationSection({
               type="number"
               min={1}
               value={poolSize}
-              onChange={(e) => setPoolSize(e.target.value)}
+              onChange={(e) => set({ poolSize: e.target.value })}
               placeholder="25"
               aria-label="Pool size"
               className="ml-auto h-7 w-24 font-mono text-xs"
@@ -500,7 +470,7 @@ function ConfigurationSection({
               <input
                 type="checkbox"
                 checked={requireTLS}
-                onChange={(e) => setRequireTLS(e.target.checked)}
+                onChange={(e) => set({ requireTLS: e.target.checked })}
                 className="h-3.5 w-3.5 accent-[var(--accent)]"
               />
               <span className="text-xs font-medium">
@@ -526,17 +496,6 @@ function ConfigurationSection({
           </div>
         )}
       </div>
-      <footer className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] px-3 py-2">
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={!dirty || save.isPending}
-          onClick={reset}
-        >
-          Reset
-        </Button>
-        <SaveButton dirty={dirty} saving={save.isPending} onClick={() => save.mutate()} label="Save configuration" />
-      </footer>
     </section>
   );
 }
@@ -559,12 +518,7 @@ function ExternalSummarySection({
   const secretName = cr?.spec.external?.secretName ?? "";
   const isPostgres = (cr?.spec.kind ?? "").toLowerCase() === "postgres";
   const base = poolerForm(cr?.spec.pooler);
-  const baseKey = JSON.stringify(base);
-  const [form, setForm] = useState(base);
-  useEffect(() => {
-    setForm(JSON.parse(baseKey) as typeof base);
-  }, [baseKey]);
-  const dirty = JSON.stringify(form) !== baseKey;
+  const { form, setForm, dirty, reset, draft } = useStoredForm(base, addonDraftKey(project, addon, "addon-external-pooler"));
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["projects", project, "addons"] });
@@ -593,7 +547,8 @@ function ExternalSummarySection({
   });
   useAddonOverlayDirty("addon-external-pooler", dirty, {
     onSave: () => save.mutateAsync(),
-    onDiscard: () => setForm(base),
+    onDiscard: reset,
+    draft,
     saving: save.isPending,
     saveError: save.error instanceof Error ? save.error.message : undefined,
   });
@@ -661,12 +616,6 @@ function ExternalSummarySection({
               </Labeled>
             </div>
           )}
-          <div className="flex justify-end gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setForm(base)} disabled={!dirty || save.isPending}>
-              Reset
-            </Button>
-            <SaveButton dirty={dirty} saving={save.isPending} onClick={() => save.mutate()} label="Save pooler" />
-          </div>
         </div>
       )}
 
@@ -749,17 +698,13 @@ function PlacementSection({
 
   const nodesQuery = useNodes();
 
-  const [labels, setLabels] = useState<{ key: string; value: string }[]>(
-    Object.entries(initialLabels).map(([k, v]) => ({ key: k, value: v })),
-  );
-  const [pickedNodes, setPickedNodes] = useState<string[]>(initialNodes);
-
-  // Re-baseline when the CR changes (after a save lands).
-  useEffect(() => {
-    setLabels(Object.entries(initialLabels).map(([k, v]) => ({ key: k, value: v })));
-    setPickedNodes(initialNodes);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [JSON.stringify(initialLabels), JSON.stringify(initialNodes)]);
+  const initial = {
+    labels: Object.entries(initialLabels).map(([key, value]) => ({ key, value })),
+    nodes: initialNodes,
+  };
+  const { form, setForm, reset, draft } = useStoredForm(initial, addonDraftKey(project, addon, "addon-placement"));
+  const { labels, nodes: pickedNodes } = form;
+  const setLabels = (edit: (cur: typeof labels) => typeof labels) => setForm((cur) => ({ ...cur, labels: edit(cur.labels) }));
 
   // Catalog of label keys + values that real cluster nodes carry, so
   // the rule editor offers them as native selects (no typo path).
@@ -796,20 +741,15 @@ function PlacementSection({
   });
 
   const dirty =
-    JSON.stringify(placementLabels(labels)) !==
-      JSON.stringify(
-        placementLabels(Object.entries(initialLabels).map(([key, value]) => ({ key, value }))),
-      ) ||
+    JSON.stringify(placementLabels(labels)) !== JSON.stringify(placementLabels(initial.labels)) ||
     JSON.stringify(pickedNodes) !== JSON.stringify(initialNodes);
 
   // Register with the overlay shell. Discard reverts to the
   // baseline; the SaveBar surfaces save errors inline.
   useAddonOverlayDirty("addon-placement", dirty, {
     onSave: () => save.mutateAsync(),
-    onDiscard: () => {
-      setLabels(Object.entries(initialLabels).map(([k, v]) => ({ key: k, value: v })));
-      setPickedNodes(initialNodes);
-    },
+    onDiscard: reset,
+    draft,
     saving: save.isPending,
     saveError: save.error instanceof Error ? save.error.message : undefined,
   });
@@ -819,9 +759,10 @@ function PlacementSection({
     setLabels((cur) => cur.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const rmLabel = (i: number) => setLabels((cur) => cur.filter((_, j) => j !== i));
   const toggleNode = (name: string) =>
-    setPickedNodes((cur) =>
-      cur.includes(name) ? cur.filter((n) => n !== name) : [...cur, name],
-    );
+    setForm((cur) => ({
+      ...cur,
+      nodes: cur.nodes.includes(name) ? cur.nodes.filter((n) => n !== name) : [...cur.nodes, name],
+    }));
 
   return (
     <section className="overflow-hidden rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)]">
@@ -989,23 +930,6 @@ function PlacementSection({
           )}
         </div>
       )}
-
-      <footer className="flex items-center justify-end gap-2 border-t border-[var(--border-subtle)] px-3 py-2">
-        <Button
-          size="sm"
-          variant="ghost"
-          disabled={!dirty || save.isPending}
-          onClick={() => {
-            setLabels(
-              Object.entries(initialLabels).map(([k, v]) => ({ key: k, value: v })),
-            );
-            setPickedNodes(initialNodes);
-          }}
-        >
-          Reset
-        </Button>
-        <SaveButton dirty={dirty} saving={save.isPending} onClick={() => save.mutate()} label="Save placement" />
-      </footer>
     </section>
   );
 }
@@ -1091,8 +1015,8 @@ function PublicTCPSection({
   const [confirmingEnable, setConfirmingEnable] = useState(false);
 
   const savedCidrs = (pt?.sourceRanges ?? []).join(", ");
-  const [cidrs, setCidrs] = useState(savedCidrs);
-  useEffect(() => setCidrs(savedCidrs), [savedCidrs]);
+  const { form, setForm, reset, draft } = useStoredForm({ cidrs: savedCidrs }, addonDraftKey(project, addon, "addon-public-tcp"));
+  const { cidrs } = form;
   const ranges = cidrs.split(/[\s,]+/).filter(Boolean);
   const cidrsDirty = ranges.join(",") !== (pt?.sourceRanges ?? []).join(",");
 
@@ -1125,7 +1049,8 @@ function PublicTCPSection({
   });
   useAddonOverlayDirty("addon-public-tcp", enabled && cidrsDirty, {
     onSave: () => saveCidrsM.mutateAsync(),
-    onDiscard: () => setCidrs(savedCidrs),
+    onDiscard: reset,
+    draft,
     saving: saveCidrsM.isPending,
     saveError: saveCidrsM.error instanceof Error ? saveCidrsM.error.message : undefined,
   });
@@ -1181,23 +1106,14 @@ function PublicTCPSection({
           >
             Allowed sources (CIDRs)
           </label>
-          <div className="flex items-center gap-2">
-            <Input
-              id="public-tcp-cidrs"
-              value={cidrs}
-              onChange={(e) => setCidrs(e.target.value)}
-              placeholder="203.0.113.7/32, 198.51.100.0/24"
-              spellCheck={false}
-              className="h-7 font-mono text-xs"
-            />
-            {enabled && (
-              <SaveButton
-                dirty={cidrsDirty}
-                saving={saveCidrsM.isPending}
-                onClick={() => saveCidrsM.mutate()}
-              />
-            )}
-          </div>
+          <Input
+            id="public-tcp-cidrs"
+            value={cidrs}
+            onChange={(e) => setForm({ cidrs: e.target.value })}
+            placeholder="203.0.113.7/32, 198.51.100.0/24"
+            spellCheck={false}
+            className="h-7 font-mono text-xs"
+          />
           <p className="text-hint">
             Empty accepts any source. Matched against the client address
             kuso sees.

@@ -43,6 +43,7 @@ import { hostScheme } from "@/lib/host-scheme";
 import { defaultServiceName } from "@/lib/default-service-name";
 import { getDefaultDomain } from "@/features/cluster-config/api";
 import { restoreFormDraft } from "@/lib/query-client";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { ImportArchiveCard } from "./ImportArchiveCard";
 import { keepFocus } from "@/lib/keep-focus";
 import { DeployImageForm, type DeployImageInput } from "./DeployImageForm";
@@ -337,6 +338,19 @@ export default function NewProjectPage() {
   const [repoBranch, setRepoBranch] = useState("");
   const [installationId, setInstallationId] = useState(0);
   const [nameError, setNameError] = useState<string | null>(null);
+  // Detected and derived values aren't input. No draft: the .env holds secrets.
+  const detected = detection.result;
+  const typedImport =
+    !!picked &&
+    (projectNameTouched ||
+      serviceNameTouched ||
+      !!path.trim() ||
+      !!envText.trim() ||
+      (port !== "" && port !== String(detected?.port || "")) ||
+      (runtime !== "" && !!detected && runtime !== detected.runtime));
+  const typedEmpty = [name, description, repoURL, repoBranch].some((v) => v.trim());
+  const typedShared = [baseDomain, namespace, previewsTTLDays].some((v) => v.trim()) || previewsEnabled;
+  useUnsavedGuard("new-project", typedImport || typedEmpty || typedShared, { label: "New project" });
   const nameInputRef = useRef<HTMLInputElement>(null);
   const emptyRef = useRef<HTMLDivElement>(null);
 

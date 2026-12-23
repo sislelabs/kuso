@@ -12,6 +12,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { LoadingState } from "@/components/ui/loading-state";
 import { toast } from "sonner";
+import { guardDiscard, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
 import { Plus, X, Save, ShieldCheck, Check, UserPlus, Trash2 } from "lucide-react";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
@@ -97,7 +98,8 @@ export default function GroupsSettingsPage() {
             <form
               onSubmit={(e) => {
                 e.preventDefault();
-                if (newName.trim()) create.mutate(newName.trim());
+                // The new group opens in the editor once it exists.
+                if (newName.trim()) guardDiscard(() => create.mutate(newName.trim()));
               }}
               className="flex items-end gap-1 border-b border-[var(--border-subtle)] px-2 py-1.5"
             >
@@ -157,7 +159,9 @@ export default function GroupsSettingsPage() {
                   <li key={g.id}>
                     <button
                       type="button"
-                      onClick={() => setSelected(g.id)}
+                      onClick={() => {
+                        if (!active) guardDiscard(() => setSelected(g.id));
+                      }}
                       className={cn(
                         "block w-full truncate border-b border-[var(--border-subtle)] px-3 py-2 text-left text-sm last:border-b-0",
                         active
@@ -267,6 +271,9 @@ function GroupEditor({
     onError: (e) => toastError(e, "Save failed"),
   });
 
+  const dirty = !!form && JSON.stringify(form) !== JSON.stringify(baseline);
+  useUnsavedGuard("group", dirty, { label: `Group ${groupName}`, onDiscard: () => setForm(baseline) });
+
   if (tenancy.isError) {
     return (
       <QueryErrorState what="group" error={tenancy.error} onRetry={() => void tenancy.refetch()} />
@@ -275,8 +282,6 @@ function GroupEditor({
   if (tenancy.isPending || !form) {
     return <Skeleton className="h-72" />;
   }
-
-  const dirty = JSON.stringify(form) !== JSON.stringify(baseline);
 
   return (
     <div className="space-y-4">

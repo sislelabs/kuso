@@ -13,6 +13,7 @@ import { PodSizePresetsSection } from "@/components/settings/PodSizePresetsSecti
 import { RunpacksSection } from "@/components/settings/RunpacksSection";
 import { instanceInfoQueryKey } from "@/features/instance-config";
 import { toast } from "sonner";
+import { restoreDraft } from "@/lib/restore-draft";
 import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
 import { Save } from "lucide-react";
@@ -46,6 +47,13 @@ function parseSpec(raw: string): unknown {
   }
 }
 
+// fieldEdits is what the form fields changed. An edited raw spec can hold
+// credentials, so it has no draft and the browser asks instead.
+function fieldEdits(stored: Record<string, unknown>, draft: Record<string, unknown>, raw: unknown): Record<string, unknown> | undefined {
+  const edits = Object.fromEntries(FIELDS.filter((f) => !same(draft[f.key], stored[f.key])).map((f) => [f.key, draft[f.key]]));
+  return same(draft, { ...stored, ...edits }) && same(raw, draft) ? edits : undefined;
+}
+
 export default function ClusterConfigPage() {
   const canEdit = useCan(Perms.SettingsAdmin);
   const qc = useQueryClient();
@@ -62,8 +70,9 @@ export default function ClusterConfigPage() {
 
   useEffect(() => {
     if (settings.data) {
-      setDraft(settings.data);
-      setRawJson(JSON.stringify(settings.data, null, 2));
+      const next = { ...settings.data, ...restoreDraft<Record<string, unknown>>("cluster-config") };
+      setDraft(next);
+      setRawJson(JSON.stringify(next, null, 2));
     }
   }, [settings.data]);
 
@@ -81,8 +90,10 @@ export default function ClusterConfigPage() {
   const stored = settings.data ?? {};
   const edited = !same(draft, stored) || (rawJson !== "" && !same(parseSpec(rawJson), draft));
   const justSaved = save.isSuccess && same(save.variables, draft) && same(parseSpec(rawJson), draft);
-  // No draft: the raw spec can hold credentials.
-  useUnsavedGuard("cluster-config", settings.isSuccess && edited && !justSaved, { label: "Cluster config" });
+  useUnsavedGuard("cluster-config", settings.isSuccess && edited && !justSaved, {
+    label: "Cluster config",
+    draft: () => fieldEdits(stored, draft, parseSpec(rawJson)),
+  });
 
   if (settings.isPending) {
     return <SettingsPageLoading title="Cluster config" rows={3} />;

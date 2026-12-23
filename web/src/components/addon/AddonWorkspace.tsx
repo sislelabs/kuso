@@ -44,8 +44,11 @@ import { ProductionGateNote } from "@/components/shared/ProductionGateNote";
 type AddonOverlayDirtyAPI = {
   setPanel: (key: string, entry: DirtyPanel) => void;
   clearPanel: (key: string) => void;
+  project: string;
+  addon: string;
 };
 const AddonOverlayDirtyContext = createContext<AddonOverlayDirtyAPI | null>(null);
+export const addonDraftKey = (project: string, addon: string, panel: string) => `addon:${project}/${addon}/${panel}`;
 export function useAddonOverlayDirty(
   panelKey: string,
   dirty: boolean,
@@ -56,9 +59,16 @@ export function useAddonOverlayDirty(
     onDiscard?: () => void;
     saving?: boolean;
     saveError?: string;
+    // Comes back after signing in again (addonDraftKey reads it).
+    draft?: () => unknown;
   }
 ) {
   const api = useContext(AddonOverlayDirtyContext);
+  useUnsavedGuard(addonDraftKey(api?.project ?? "", api?.addon ?? "", panelKey), dirty, {
+    label: "Addon settings",
+    onDiscard: opts?.onDiscard,
+    draft: opts?.draft,
+  });
   // Callers pass fresh closures every render; read them through refs so
   // registering doesn't loop setPanel → re-render forever.
   const onSaveRef = useRef(opts?.onSave);
@@ -80,6 +90,21 @@ export function useAddonOverlayDirty(
     });
     return () => api.clearPanel(panelKey);
   }, [api, panelKey, dirty, hasSave, hasDiscard, opts?.saving, opts?.saveError]);
+}
+
+// Several forms can live on one tab; the one bar saves and discards them all.
+function mergeDirty(panels: Record<string, DirtyPanel>): DirtyPanel | undefined {
+  const forms = Object.values(panels).filter((p) => p.dirty && p.onSave);
+  if (forms.length === 0) return undefined;
+  return {
+    dirty: true,
+    onSave: async () => {
+      for (const p of forms) await p.onSave?.();
+    },
+    onDiscard: () => forms.forEach((p) => p.onDiscard?.()),
+    saving: forms.some((p) => p.saving),
+    saveError: forms.find((p) => p.saveError)?.saveError,
+  };
 }
 
 type Tab = "overview" | "logs" | "backups" | "sql" | "vulnerabilities" | "settings";
@@ -119,7 +144,7 @@ interface Props {
   defaultTab?: string;
   onTabChange?: (tab: string) => void;
   // Puts the held addon back in the URL after "Keep editing" on a switch.
-  onRestore?: (addon: string) => void;
+  onRestore?: (addon: string, tab: string) => void;
   // Peek only.
   onClose?: () => void;
   onOpenPage?: (tab: string) => void;
@@ -142,12 +167,22 @@ export function AddonWorkspace({
 }: Props) {
   const page = variant === "page";
   const [tab, setTab] = useState<Tab>("overview");
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
   const rootRef = useRef<HTMLDivElement>(null);
 
   const [panels, setPanels] = useState<Record<string, DirtyPanel>>({});
   const anyDirty = dirtyPanelKeys(panels).length > 0;
+  // A new addon prop while a form is dirty keeps the current addon on
+  // screen until the user decides.
+  const [shown, setShown] = useState(addonProp);
+  const [declined, setDeclined] = useState<string | null | undefined>(undefined);
+  if (addonProp !== shown && (!anyDirty || !shown)) setShown(addonProp);
+  const holding = addonProp !== shown && anyDirty && !!shown;
   const dirtyAPI = useMemo<AddonOverlayDirtyAPI>(
     () => ({
+      project,
+      addon: shown ?? "",
       setPanel: (key, entry) => {
         setPanels((prev) => ({ ...prev, [key]: entry }));
       },
@@ -159,18 +194,10 @@ export function AddonWorkspace({
         });
       },
     }),
-    []
+    [project, shown]
   );
   const clearPanels = useCallback(() => setPanels({}), []);
-  const { guard, dialog: leaveDialog, discardAll } = useLeaveGuard(panels, clearPanels);
-  useUnsavedGuard(page ? "addon-page" : "addon-overlay", anyDirty, { label: "Addon settings", onDiscard: discardAll });
-
-  // A new addon prop while a form is dirty keeps the current addon on
-  // screen until the user decides.
-  const [shown, setShown] = useState(addonProp);
-  const [declined, setDeclined] = useState<string | null | undefined>(undefined);
-  if (addonProp !== shown && (!anyDirty || !shown)) setShown(addonProp);
-  const holding = addonProp !== shown && anyDirty && !!shown;
+  const { guard, dialog: leaveDialog } = useLeaveGuard(panels, clearPanels);
   useEffect(() => {
     if (!holding) {
       setDeclined(undefined);
@@ -183,15 +210,13 @@ export function AddonWorkspace({
       () => setShown(addonProp),
       () => {
         setDeclined(addonProp);
-        if (held) onRestore?.(held);
+        if (held) onRestore?.(held, tabRef.current);
       },
     );
   }, [holding, declined, addonProp, shown, guard, onRestore]);
   const addon = shown;
   const open = !!addon;
 
-  const tabRef = useRef(tab);
-  tabRef.current = tab;
   const guardedSetTab = (next: Tab) => {
     if (next === tab) return;
     guard("switching tabs", () => {
@@ -223,12 +248,15 @@ export function AddonWorkspace({
   const onTabChangeRef = useRef(onTabChange);
   onTabChangeRef.current = onTabChange;
   useEffect(() => {
-    if (!addon) return;
+    // While a dirty form holds the old addon, ?tab= belongs to the next one.
+    if (!addon || holding) return;
     const requested = (defaultTab && TAB_ALIASES[defaultTab]) ?? defaultTab;
-    const valid = TABS.some((t) => t.id === requested);
-    setTab(valid ? (requested as Tab) : "overview");
+    const next = TABS.find((t) => t.id === requested)?.id ?? "overview";
+    if (next !== tabRef.current) {
+      guard("switching tabs", () => setTab(next), () => onTabChangeRef.current?.(tabRef.current));
+    }
     if (!defaultTab) onTabChangeRef.current?.("overview");
-  }, [addon, defaultTab]);
+  }, [addon, defaultTab, holding, guard]);
 
   useEffect(() => {
     if (!open || !onClose) return;
@@ -277,7 +305,7 @@ export function AddonWorkspace({
 
   // The Data browser is full-bleed on the page; the rest read better at a measure.
   const width = page ? cn("flow-root w-full", tab === "sql" ? "h-full max-w-none" : "max-w-[75rem] lg:px-3 lg:py-2") : "h-full";
-  const activeEntry = Object.values(panels).find((e) => e.dirty && e.onSave);
+  const saveEntry = mergeDirty(panels);
 
   const content = open ? (
     <div ref={rootRef} tabIndex={-1} className="flex h-full min-h-0 flex-col outline-none short:min-h-[32rem]">
@@ -302,50 +330,51 @@ export function AddonWorkspace({
         inset={page ? "px-3 lg:px-5" : undefined}
       />
 
-      <div
-        id="addon-overlay-panel"
-        role="tabpanel"
-        aria-labelledby={`addon-overlay-tab-${tab}`}
-        className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
-      >
-        <AddonOverlayDirtyContext.Provider value={dirtyAPI}>
-          <div className={width}>
-            {data && <ProductionGateNote project={project} env={data.metadata.labels?.[ENV_GROUP_LABEL]} className="px-5 pt-4" />}
-            {!data && addons.isError ? (
-              <div className="p-6">
-                <QueryErrorState what="addon" error={addons.error} onRetry={() => void addons.refetch()} />
-              </div>
-            ) : !data && addons.isSuccess ? (
-              <div className="p-6">
-                <p className="text-sm text-[var(--text-secondary)]">
-                  No addon called <span className="font-mono">{addon}</span> in {project}.
-                </p>
-              </div>
-            ) : !data ? (
-              <TabSkeleton />
-            ) : tab === "overview" ? (
-              <Settled key="overview" skeleton={<TabSkeleton />}>
-                <OverviewTab project={project} addon={addon!} kind={kind} cr={data} onLogs={() => guardedSetTab("logs")} />
-              </Settled>
-            ) : tab === "logs" ? (
-              <LogsTab project={project} addon={serviceShortName(project, addon!)} />
-            ) : tab === "backups" ? (
-              <Settled key="backups" skeleton={<TabSkeleton />}>
-                <BackupsTab project={project} addon={addon!} />
-              </Settled>
-            ) : tab === "sql" ? (
-              <SQLTab project={project} addon={addon!} />
-            ) : tab === "vulnerabilities" ? (
-              <VulnerabilitiesTab key={addon} project={project} addon={addon!} />
-            ) : !canWriteAddon ? (
-              <p className="p-5 text-sm text-[var(--text-secondary)]">Changing this addon needs editor access on the project.</p>
-            ) : (
-              <SettingsTab project={project} addon={addon!} cr={data} onClose={guardedClose} />
-            )}
-          </div>
-          {/* Several forms can live on one tab; the first dirty one owns the bar. */}
-          <SaveBar entry={activeEntry} />
-        </AddonOverlayDirtyContext.Provider>
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          id="addon-overlay-panel"
+          role="tabpanel"
+          aria-labelledby={`addon-overlay-tab-${tab}`}
+          className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]"
+        >
+          <AddonOverlayDirtyContext.Provider value={dirtyAPI}>
+            <div className={width}>
+              {data && <ProductionGateNote project={project} env={data.metadata.labels?.[ENV_GROUP_LABEL]} className="px-5 pt-4" />}
+              {!data && addons.isError ? (
+                <div className="p-6">
+                  <QueryErrorState what="addon" error={addons.error} onRetry={() => void addons.refetch()} />
+                </div>
+              ) : !data && addons.isSuccess ? (
+                <div className="p-6">
+                  <p className="text-sm text-[var(--text-secondary)]">
+                    No addon called <span className="font-mono">{addon}</span> in {project}.
+                  </p>
+                </div>
+              ) : !data ? (
+                <TabSkeleton />
+              ) : tab === "overview" ? (
+                <Settled key="overview" skeleton={<TabSkeleton />}>
+                  <OverviewTab project={project} addon={addon!} kind={kind} cr={data} onLogs={() => guardedSetTab("logs")} />
+                </Settled>
+              ) : tab === "logs" ? (
+                <LogsTab project={project} addon={serviceShortName(project, addon!)} />
+              ) : tab === "backups" ? (
+                <Settled key="backups" skeleton={<TabSkeleton />}>
+                  <BackupsTab project={project} addon={addon!} />
+                </Settled>
+              ) : tab === "sql" ? (
+                <SQLTab project={project} addon={addon!} />
+              ) : tab === "vulnerabilities" ? (
+                <VulnerabilitiesTab key={addon} project={project} addon={addon!} />
+              ) : !canWriteAddon ? (
+                <p className="p-5 text-sm text-[var(--text-secondary)]">Changing this addon needs editor access on the project.</p>
+              ) : (
+                <SettingsTab project={project} addon={addon!} cr={data} onClose={guardedClose} />
+              )}
+            </div>
+          </AddonOverlayDirtyContext.Provider>
+        </div>
+        <SaveBar entry={saveEntry} />
       </div>
     </div>
   ) : null;

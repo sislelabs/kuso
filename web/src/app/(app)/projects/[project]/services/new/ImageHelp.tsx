@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useRegistryLogin, type RegistryCredential } from "@/features/registry-credentials";
 import { describeError } from "@/lib/errors";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 
 export interface RegistryLoginDraft {
   registry: string;
@@ -80,6 +81,7 @@ export function RegistryLoginInline({
   const [draft, setDraft] = useState<RegistryLoginDraft>({ registry, username: "", password: "" });
   const [error, setError] = useState<string | null>(null);
   const login = useRegistryLogin(project);
+  useUnsavedGuard("registry-login", !!draft.username.trim() || !!draft.password, { label: "Registry login" });
   const save = async () => {
     if (!registryLoginComplete(draft)) {
       setError("Fill in the registry, username and password or token.");

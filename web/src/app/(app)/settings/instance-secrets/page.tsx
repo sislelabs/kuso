@@ -11,6 +11,7 @@ import { Plus, Trash2, KeyRound } from "lucide-react";
 import { SettingsPage } from "@/components/settings/SettingsPage";
 import { SettingsField, SettingsNotice, SettingsSection } from "@/components/settings/SettingsSection";
 import { toast } from "sonner";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { EmptyState } from "@/components/shared/EmptyState";
@@ -65,6 +66,14 @@ export default function InstanceSecretsPage() {
   const [newValue, setNewValue] = useState("");
   // Saving is an upsert, so replacing a stored key asks first.
   const [pendingOverwrite, setPendingOverwrite] = useState<string | null>(null);
+  // No draft: it would put the secret in browser storage.
+  useUnsavedGuard("instance-secrets", !!newKey.trim() || !!newValue, {
+    label: "Instance secrets",
+    onDiscard: () => {
+      setNewKey("");
+      setNewValue("");
+    },
+  });
 
   if (!isAdmin) {
     return (

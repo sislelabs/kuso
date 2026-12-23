@@ -4,14 +4,14 @@ import { PeekFrame } from "@/components/service/workspace/PeekFrame";
 import { AddonWorkspace } from "./AddonWorkspace";
 
 // Addon panels import the dirty registry from here.
-export { useAddonOverlayDirty } from "./AddonWorkspace";
+export { addonDraftKey, useAddonOverlayDirty } from "./AddonWorkspace";
 
 interface Props {
   project: string;
   addon: string | null;
   defaultTab?: string;
   onTabChange?: (tab: string) => void;
-  onRestore?: (addon: string) => void;
+  onRestore?: (addon: string, tab: string) => void;
   onOpenPage?: (addon: string, tab: string) => void;
   onClose: () => void;
 }
