@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Insights, InsightsPoint, InsightsService } from "@/features/insights";
-import { buildHref, findOutliers, findWaste, liveFailedBuilds, memoryGrowth } from "./overviewModel";
+import { buildHref, findOutliers, findWaste, foldFailedBuilds, liveFailedBuilds, memoryGrowth } from "./overviewModel";
 
 const MiB = 1024 * 1024;
 const until = 1_800_000_000;
@@ -40,6 +40,23 @@ describe("memoryGrowth", () => {
   it("sees a steady climb and ignores a single spike", () => {
     expect(memoryGrowth(series((i) => 200 * MiB + i * MiB))).toBeGreaterThan(0.5);
     expect(memoryGrowth(series((i) => (i === 70 ? 900 * MiB : 200 * MiB)))).toBeNull();
+  });
+});
+
+describe("foldFailedBuilds", () => {
+  const item = (o: object) => ({ kind: "service", project: "p", name: "web", tone: "danger", detail: "Build failed: exit 1", ...o });
+  const build = { project: "p", service: "web", at: data([]).until, status: "failed", commitMessage: "", error: "exit 1", build: "b1" };
+
+  it("lists a first build that failed once, as the build and with the service's tone", () => {
+    const { items, toneOf } = foldFailedBuilds([item({}), item({ name: "api" })], [build]);
+    expect(items.map((i) => i.name)).toEqual(["api"]);
+    expect(toneOf(build)).toBe("danger");
+  });
+  it("keeps a service that fails for another reason, or whose build isn't production's", () => {
+    const crash = item({ detail: "Crashing: exit 1" });
+    expect(foldFailedBuilds([crash], [build]).items).toEqual([crash]);
+    expect(foldFailedBuilds([crash], [build]).toneOf(build)).toBe("warning");
+    expect(foldFailedBuilds([item({})], [{ ...build, nonProduction: true }]).items).toHaveLength(1);
   });
 });
 

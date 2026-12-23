@@ -54,6 +54,24 @@ export function liveFailedBuilds(data: Pick<Insights, "failedBuilds" | "deploys"
   return out.sort((a, b) => Number(!!a.nonProduction) - Number(!!b.nonProduction));
 }
 
+// foldFailedBuilds: a service that is failing because its production build
+// failed is one problem, not two. Its status row is dropped and the build row,
+// which has the cause and the link, takes over its tone.
+export function foldFailedBuilds<T extends { kind: string; project: string; name: string; tone: string; detail?: string }>(
+  items: readonly T[],
+  builds: Insights["failedBuilds"],
+): { items: T[]; toneOf: (b: InsightsFailedBuild) => Tone } {
+  const failed = new Set(builds.filter((b) => !b.nonProduction).map(serviceId));
+  const danger = new Set<string>();
+  const kept = items.filter((a) => {
+    const id = serviceId({ project: a.project, service: a.name });
+    if (a.kind !== "service" || !failed.has(id) || !/^(Build|Release) failed/.test(a.detail ?? "")) return true;
+    if (a.tone === "danger") danger.add(id);
+    return false;
+  });
+  return { items: kept, toneOf: (b) => (!b.nonProduction && danger.has(serviceId(b)) ? "danger" : "warning") };
+}
+
 function avg(points: readonly InsightsPoint[]): number | null {
   if (!points.length) return null;
   return points.reduce((n, [, v]) => n + v, 0) / points.length;
