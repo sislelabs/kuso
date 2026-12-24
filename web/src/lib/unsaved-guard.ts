@@ -160,3 +160,11 @@ export function changedFields<T extends object>(form: T, base: T): Partial<T> {
     Object.entries(form).filter(([k, v]) => JSON.stringify(v) !== JSON.stringify(base[k as keyof T])),
   ) as Partial<T>;
 }
+
+// keepEdits brings a form up to date after its stored value went from `was`
+// to `now`: fields edited (or removed) here stay, the others take the new
+// value.
+export function keepEdits<T extends object>(form: T, was: T, now: T): T {
+  const next = { ...now, ...changedFields(form, was) };
+  return Object.fromEntries(Object.entries(next).filter(([k]) => k in form || !(k in was))) as T;
+}

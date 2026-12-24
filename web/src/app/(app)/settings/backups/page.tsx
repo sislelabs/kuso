@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 import { Input } from "@/components/ui/input";
@@ -9,7 +9,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { toast } from "sonner";
-import { useUnsavedGuard } from "@/lib/unsaved-guard";
+import { keepEdits, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
 import { plural, relativeTime } from "@/lib/format";
 import { AlertTriangle, Check, OctagonAlert, Save, ShieldAlert, ShieldCheck } from "lucide-react";
@@ -403,18 +403,20 @@ export default function BackupSettingsPage() {
     secretAccessKey: "",
     hasSecret: false,
   });
+  const base = useRef<BackupSettings | null>(null);
   useEffect(() => {
-    if (settings.data) {
-      setForm({
-        ...settings.data,
-        secretAccessKey: "", // never preload — empty = leave alone on save
-      });
-    }
+    if (!settings.data) return;
+    const now = { ...settings.data, secretAccessKey: "" }; // never preload — empty = leave alone on save
+    const was = base.current;
+    base.current = now;
+    setForm((cur) => (was ? keepEdits(cur, was, now) : now));
   }, [settings.data]);
 
   const save = useMutation({
-    mutationFn: (body: BackupSettings) =>
-      api("/api/admin/backup-settings", { method: "PUT", body }),
+    mutationFn: async (body: BackupSettings) => {
+      await api("/api/admin/backup-settings", { method: "PUT", body });
+      base.current = body;
+    },
     onSuccess: () => {
       toast.success("Backup settings saved");
       qc.invalidateQueries({ queryKey: ["admin", "backup-settings"] });
