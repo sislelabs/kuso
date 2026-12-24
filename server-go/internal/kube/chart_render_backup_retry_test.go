@@ -166,7 +166,7 @@ func TestDBBackup_RetryStoresNoSecondCopy(t *testing.T) {
 		".sql.gz", ".sql.gz.manifest.json",
 		".db-good one.sql.gz", ".db-good one.sql.gz.manifest.json",
 	}
-	dump := `for a in "$@"; do db=$a; done
+	dump := `for a in "$@"; do db=$a; done; db=${PGDATABASE:-$db}
 [ "$db" != bad ] || exit 1
 echo "DUMP $db" >&2; echo "select 1;"`
 	engines := map[string]struct {
@@ -206,7 +206,7 @@ func TestDBBackup_RetryWithoutListingKeepsTheFirstCopy(t *testing.T) {
 	t.Parallel()
 	const job = "alpha/db/20261211T030000Z.sql.gz"
 	stubs := map[string]string{
-		"pg_dump": `for a in "$@"; do db=$a; done
+		"pg_dump": `for a in "$@"; do db=$a; done; db=${PGDATABASE:-$db}
 [ "$db" != bad ] || exit 1
 echo "select 1;"`,
 		"psql": `case "$*" in *server_version_num*) echo 160014 ;; *"NOT IN ('postgres')"*) printf 'main\nbad\n' ;; esac`,

@@ -70,6 +70,8 @@ GRANT CREATE ON DATABASE app TO "rep'orting"; CREATE FUNCTION f() RETURNS int LA
 	sql("old", "app", `ALTER DATABASE app SET app.tenant TO 'it''s 100%'`)
 	sql("old", "app", `CREATE DATABASE "my-shop 2"`)
 	sql("old", "my-shop 2", `CREATE TABLE t AS SELECT 9 AS id`)
+	// A name libpq would take for connection settings as an argument.
+	sql("old", "app", `CREATE DATABASE "host=elsewhere"`)
 	sql("old", "postgres", `CREATE TABLE stray AS SELECT 3 AS id`)
 	sql("old", "app", `ALTER DATABASE app SET default_transaction_read_only = on`)
 
@@ -93,6 +95,7 @@ GRANT CREATE ON DATABASE app TO "rep'orting"; CREATE FUNCTION f() RETURNS int LA
 		}
 		return "KEY=" + out
 	}
+	dump(".db-host=elsewhere.sql.gz")
 	restore := func(key string, extra ...string) {
 		t.Helper()
 		p, _ := backup.NewDefaultRegistry().For("postgres")

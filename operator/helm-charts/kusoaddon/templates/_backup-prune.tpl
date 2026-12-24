@@ -116,7 +116,7 @@ and a preload library the new server lacks would fail every login.
 {{- define "kusoaddon.pgGlobalsFn" -}}
 pg_globals() { # database
   [ "${PROJECT}" != "kuso-instance" ] || return 0
-  PGPASSWORD="${POSTGRES_PASSWORD}" "${PSQL}" -X -v ON_ERROR_STOP=1 -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "$1" -tAq <<'KUSOSQL'
+  PGDATABASE="$1" PGPASSWORD="${POSTGRES_PASSWORD}" "${PSQL}" -X -v ON_ERROR_STOP=1 -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -tAq <<'KUSOSQL'
 SELECT CASE WHEN rolsuper THEN 'pg_authid' ELSE 'pg_roles' END AS authid FROM pg_roles WHERE rolname = current_user \gset
 WITH su AS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND rolsuper),
 app AS (
