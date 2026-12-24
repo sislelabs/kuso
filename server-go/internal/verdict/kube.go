@@ -8,6 +8,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/failures"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/rollout"
 )
@@ -88,19 +89,30 @@ func EnvOf(e *kube.KusoEnvironment, svc *kube.KusoService, servingSince time.Tim
 	return out
 }
 
-func (k KubeCluster) PodHealth(_ context.Context, namespace, env string, since time.Time) (restarts, notReady int, ok bool) {
+func (k KubeCluster) PodHealth(_ context.Context, namespace, env string, since time.Time) (Health, bool) {
 	pods, ok := k.Kube.Cache.ListPodsByInstance(namespace, env)
 	if !ok {
-		return 0, 0, false
+		return Health{}, false
 	}
-	restarts, notReady = PodHealth(pods, since)
-	return restarts, notReady, true
+	nodes, _ := k.Kube.Cache.ListNodes()
+	return PodHealth(pods, nodes, since), true
 }
 
-// PodHealth counts, among the env's serving pods (Job pods and pods on
-// their way out left aside), containers that restarted after since and
-// pods created before since that aren't ready now.
-func PodHealth(pods []*corev1.Pod, since time.Time) (restarts, notReady int) {
+// Health is what an env's pods say about a version since it began serving.
+type Health struct {
+	// Restarts counts containers that restarted, NotReady pods that
+	// stopped being ready.
+	Restarts, NotReady int
+	// NodeRestarted: a node running one of the pods went away meanwhile.
+	// Restarts and NotReady leave out what that explains.
+	NodeRestarted bool
+}
+
+// PodHealth reads the env's serving pods, Job pods and pods on their way
+// out left aside.
+func PodHealth(pods []*corev1.Pod, nodes []*corev1.Node, since time.Time) Health {
+	var h Health
+	outages := nodeOutages(pods, nodes, since)
 	for _, p := range pods {
 		if p == nil || p.DeletionTimestamp != nil || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
 			continue
@@ -110,14 +122,75 @@ func PodHealth(pods []*corev1.Pod, since time.Time) (restarts, notReady int) {
 		}
 		for _, cs := range p.Status.ContainerStatuses {
 			if t := cs.LastTerminationState.Terminated; t != nil && !t.FinishedAt.Time.Before(since) {
-				restarts++
+				if back, out := outages[p.Spec.NodeName]; out && nodeCaused(t, back) {
+					h.NodeRestarted = true
+				} else {
+					h.Restarts++
+				}
 			}
 		}
 		if p.CreationTimestamp.Time.Before(since) && !ready(p) {
-			notReady++
+			if _, out := outages[p.Spec.NodeName]; out {
+				h.NodeRestarted = true
+			} else {
+				h.NotReady++
+			}
 		}
 	}
-	return restarts, notReady
+	return h
+}
+
+// nodeOutages maps each node that went away after since to when it was
+// back: its Ready condition changed, or the container runtime lost track
+// of a container on it (a restart too short for the condition to change).
+func nodeOutages(pods []*corev1.Pod, nodes []*corev1.Node, since time.Time) map[string]time.Time {
+	out := map[string]time.Time{}
+	for _, n := range nodes {
+		// A node that joined after since has just become ready for the first time.
+		if !n.CreationTimestamp.Time.Before(since) {
+			continue
+		}
+		for _, c := range n.Status.Conditions {
+			if c.Type == corev1.NodeReady && !c.LastTransitionTime.Time.Before(since) {
+				out[n.Name] = c.LastTransitionTime.Time
+			}
+		}
+	}
+	for _, p := range pods {
+		if p == nil {
+			continue
+		}
+		for _, cs := range p.Status.ContainerStatuses {
+			t := cs.LastTerminationState.Terminated
+			if t == nil || !lost(t) || t.FinishedAt.Time.Before(since) {
+				continue
+			}
+			if at, ok := out[p.Spec.NodeName]; !ok || t.FinishedAt.Time.Before(at) {
+				out[p.Spec.NodeName] = t.FinishedAt.Time
+			}
+		}
+	}
+	return out
+}
+
+// lost reports a container the runtime or the kubelet lost track of; no
+// process ends that way.
+func lost(t *corev1.ContainerStateTerminated) bool {
+	return t.Reason == failures.ReasonContainerLost || t.Reason == "ContainerStatusUnknown"
+}
+
+// nodeCaused reports whether a container on a node that was back at back
+// ended because of the outage: it was lost, stopped by a signal on the way
+// down, or failed after the node came back, when what it needs may still
+// have been starting. Running out of memory is always the app's own.
+func nodeCaused(t *corev1.ContainerStateTerminated, back time.Time) bool {
+	switch {
+	case t.Reason == "OOMKilled":
+		return false
+	case lost(t), !t.FinishedAt.Time.Before(back):
+		return true
+	}
+	return t.ExitCode == 0 || t.ExitCode == 137 || t.ExitCode == 143
 }
 
 func ready(p *corev1.Pod) bool {

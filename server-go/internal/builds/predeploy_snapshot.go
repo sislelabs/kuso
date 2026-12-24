@@ -97,9 +97,7 @@ func (p *Poller) forgetSnapshot(ctx context.Context, ns string, b *kube.KusoBuil
 	if err != nil {
 		return err
 	}
-	patch := fmt.Appendf(nil, `{"metadata":{"annotations":{%q:%q}}}`, annPredeploySnapshots, rec)
-	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-		Patch(ctx, b.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+	if err := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{Annotations: map[string]any{annPredeploySnapshots: string(rec)}}); err != nil {
 		return fmt.Errorf("drop snapshot record: %w", err)
 	}
 	return nil

@@ -40,6 +40,11 @@ func TestMake(t *testing.T) {
 				Build{ID: "b3", Status: "failed", Branch: "gone", FailureKind: "clone_ref_missing"}, good("b2", 0))},
 			kind: ActionSetBranch, command: "kuso environment set-branch shop staging web <branch>",
 		},
+		"build cut off by a server restart": {
+			f: Facts{Project: "shop", Service: "web", Env: "staging", Builds: builds(
+				Build{ID: "b3", Status: "failed", Branch: "main", FailureKind: "build_interrupted"}, good("b2", 0)), Files: []string{"src/a.ts"}},
+			kind: ActionRebuild, command: "kuso build trigger shop web --env staging --follow",
+		},
 		"missing variable": {
 			f: Facts{Project: "shop", Service: "web", Env: "staging", Builds: builds(
 				Build{ID: "b3", Status: "failed", Branch: "main", FailureKind: "missing_env", FailureSummary: "Missing env var: STRIPE_KEY"}, good("b2", 0))},

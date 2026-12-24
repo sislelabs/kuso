@@ -7,9 +7,6 @@ import (
 	"strings"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-
 	"kuso/server/internal/kube"
 )
 
@@ -35,13 +32,11 @@ func (p *Poller) noteReleaseWait(ctx context.Context, ns string, b *kube.KusoBui
 	if b.Annotations[annReleaseWait] == reason {
 		return
 	}
-	val := "null"
+	annotations := map[string]any{annReleaseWait: nil}
 	if reason != "" {
-		val = fmt.Sprintf("%q", reason)
+		annotations[annReleaseWait] = reason
 	}
-	patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%s}}}`, annReleaseWait, val)
-	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-		Patch(ctx, b.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+	if err := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{Annotations: annotations}); err != nil {
 		p.logger().Warn("release wait: annotate failed", "build", b.Name, "err", err)
 		return
 	}
@@ -82,12 +77,11 @@ func promoteRetryExhausted(b *kube.KusoBuild, err error, now time.Time) bool {
 func (p *Poller) stampPromoteAbandoned(ctx context.Context, ns string, b *kube.KusoBuild, cause error) error {
 	now := time.Now().UTC().Format(time.RFC3339)
 	msg := fmt.Sprintf("image built but failed to promote for over %s: %v", promoteRetryMaxAge, cause)
-	patch := fmt.Sprintf(
-		`{"metadata":{"annotations":{%q:"failed",%q:%q,%q:%q},"labels":{%q:"done"}},"spec":{"done":true}}`,
-		annPhase, annCompletedAt, now, annMessage, msg, LabelBuildState,
-	)
-	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-		Patch(ctx, b.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+	if err := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{
+		Annotations: map[string]any{annPhase: "failed", annCompletedAt: now, annMessage: msg},
+		Labels:      map[string]any{LabelBuildState: BuildStateDone},
+		Spec:        map[string]any{"done": true},
+	}); err != nil {
 		return fmt.Errorf("stamp promote abandoned: %w", err)
 	}
 	p.deleteCloneTokenSecret(ns, b.Name)

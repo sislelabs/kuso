@@ -303,6 +303,9 @@ func TestGiveUpStampsTerminalDoneState(t *testing.T) {
 	if annos[builds.AnnBuildCompletedAt] == "" {
 		t.Error("build-completed-at must be stamped")
 	}
+	if annos[builds.AnnUnannounced] == "" {
+		t.Error("the build is not marked for the poller to announce")
+	}
 	if done, _, _ := unstructured.NestedBool(got.Object, "spec", "done"); !done {
 		t.Error("spec.done must be true")
 	}

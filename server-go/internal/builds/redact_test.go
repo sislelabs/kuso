@@ -119,3 +119,15 @@ func TestSecretValuesForBuild_SkipsConnIdentityFields(t *testing.T) {
 		t.Fatalf("identity values kept for scrubbing: %v", vals)
 	}
 }
+
+func TestRedactLog(t *testing.T) {
+	const secret = "tok_9f8e7d6c5b4a"
+	for in, want := range map[string]string{
+		"\x1b[31mred\x1b[0m " + secret:             "\x1b[31mred\x1b[0m " + redactedMarker,
+		"\x1b[31mred tok_9f\x1b[0m8e7d6c5b4a done": "red " + redactedMarker + " done",
+	} {
+		if got := redactLog(in, []string{secret}); got != want {
+			t.Errorf("redactLog(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

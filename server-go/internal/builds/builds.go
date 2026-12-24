@@ -186,6 +186,9 @@ const (
 	// annHoldExpired marks a build cancelled because its promotion hold
 	// expired. Its image was built and pushed, so Rollback accepts it.
 	annHoldExpired = "kuso.sislelabs.com/hold-expired"
+	// AnnUnannounced marks a build the controller failed itself: it has no
+	// notifier, so the poller archives and announces the build, then clears it.
+	AnnUnannounced = "kuso.sislelabs.com/build-unannounced"
 	// AnnPreviewEnv names the preview KusoEnvironment a build was made
 	// for, and AnnPreviewPR its PR number. A preview build promotes only
 	// into that env (and its PR's worker previews), never by branch name
@@ -1206,6 +1209,11 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		}
 	}
 
+	buildEnvVars, err := s.buildEnvVarsFor(ctx, ns, project, service, branch, defaultBranch, svcCR, req.PreviewEnv, targetEnv)
+	if err != nil {
+		return nil, false, err
+	}
+
 	// The chart's clone init container reads $GITHUB_INSTALLATION_TOKEN
 	// from a secret named "<release>-token" with key "token". The
 	// release name == the KusoBuild CR name. Mint a fresh installation
@@ -1319,7 +1327,6 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 
 		StrictBuildSecrets: svcCR.Spec.StrictBuildSecrets,
 	}
-	buildEnvVars := s.buildEnvVarsFor(ctx, ns, project, service, branch, defaultBranch, svcCR, req.PreviewEnv, targetEnv)
 	if be := s.resolveBuildEnv(ctx, ns, buildEnvVars); len(be) > 0 {
 		spec.BuildEnv = be
 	}
@@ -1462,7 +1469,7 @@ func buildRepo(proj *kube.KusoProject, svcCR *kube.KusoService) (string, string,
 }
 
 // buildEnvVarsFor returns the env vars a build resolves its build-time env from.
-func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, branch, defaultBranch string, svcCR *kube.KusoService, previewEnv string, targetEnv *kube.KusoEnvironment) []kube.KusoEnvVar {
+func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, branch, defaultBranch string, svcCR *kube.KusoService, previewEnv string, targetEnv *kube.KusoEnvironment) ([]kube.KusoEnvVar, error) {
 	// Build-time env: stamp env vars onto the CR so the build job can use
 	// them. Literals pass verbatim (baked as build args / ENV — apps that
 	// read env at build, e.g. Next.js NEXT_PUBLIC_*, require this);
@@ -1485,9 +1492,16 @@ func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, bra
 	if previewEnv == "" {
 		// A redeploy of a staging / custom / preview env (branch-matched or
 		// asked for by name) bakes that env's vars, not production's.
-		if envs, lerr := s.serviceEnvs(ctx, ns, project, service); lerr != nil {
-			slog.Default().Warn("build: list envs for build-env source; using service vars", "project", project, "service", service, "err", lerr)
-		} else if src := buildEnvSource(envs, branch, defaultBranch, targetEnv); src != nil {
+		// When they can't be read the build is refused: which env's
+		// credentials it needs is unknown, and the service's are production's.
+		var envs []kube.KusoEnvironment
+		if targetEnv == nil {
+			var err error
+			if envs, err = s.serviceEnvs(ctx, ns, project, service); err != nil {
+				return nil, fmt.Errorf("read the environments the build takes its variables from: %w", err)
+			}
+		}
+		if src := buildEnvSource(envs, branch, defaultBranch, targetEnv); src != nil {
 			buildEnvVars = src.Spec.EnvVars
 		}
 	}
@@ -1507,7 +1521,7 @@ func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, bra
 			buildEnvVars = nil
 		}
 	}
-	return buildEnvVars
+	return buildEnvVars, nil
 }
 
 // applyBuildSettings sets the registry transport, credentials and resources.
@@ -1716,7 +1730,7 @@ func (p *Poller) tailBuildLogLines(ctx context.Context, ns string, b *kube.KusoB
 		stream.Close()
 		s := strings.TrimSpace(string(data))
 		if s != "" {
-			ls := strings.Split(s, "\n")
+			ls := strings.Split(failures.StripEscapes(s), "\n")
 			if len(ls) > lines {
 				ls = ls[len(ls)-lines:]
 			}
@@ -2253,6 +2267,9 @@ func (p *Poller) observeNamespace(ctx context.Context, ns string) {
 			continue
 		}
 		if b.Labels["kuso.sislelabs.com/build-state"] == "done" {
+			if b.Annotations[AnnUnannounced] != "" {
+				p.announceGivenUp(ctx, ns, b)
+			}
 			continue
 		}
 		// Defensive: the selector excludes done builds, but a
@@ -2500,6 +2517,9 @@ func (p *Poller) checkBuild(ctx context.Context, ns string, b *kube.KusoBuild) e
 				return nil
 			}
 			if age := buildAge(b); age > buildStuckTimeout() {
+				if b.Annotations[annStartedAt] != "" {
+					return p.markFailed(ctx, ns, b, "the build ran, but its Job was removed before kuso recorded the result; run the build again")
+				}
 				p.logger().Warn("build force-failed: no Job and CR past stuck-timeout",
 					"build", b.Name, "ns", ns, "age", age.String())
 				return p.markFailed(ctx, ns, b,
@@ -2657,7 +2677,7 @@ func (p *Poller) archiveLogs(ctx context.Context, ns string, b *kube.KusoBuild, 
 		fmt.Fprintf(&combined, "kuso: no build ran for this service. The image %s:%s was copied from build %s, which built the same repo, path, commit and build config.\n",
 			b.Spec.Image.Repository, b.Spec.Image.Tag, b.Annotations[AnnReuseFrom])
 	}
-	logs := redactSecrets(combined.String(), p.Svc.secretValuesForBuild(lctx, ns, b))
+	logs := redactLog(combined.String(), p.Svc.secretValuesForBuild(lctx, ns, b))
 	// Extract detected-env BEFORE the tail truncation: the env-detect
 	// init container emits its sentinel block early in the build, so
 	// it'd get cut off when a long kaniko stage drowns the tail.
@@ -2692,12 +2712,10 @@ func (p *Poller) archiveLogs(ctx context.Context, ns string, b *kube.KusoBuild, 
 		if c, ok := specificClassification(b); ok && (reason == "" || strings.HasPrefix(reason, bareExitPrefix)) {
 			reason = c.Summary
 		} else if reason == "" {
-			reason = extractFailureReason(logs)
+			reason = extractFailureReason(failures.StripEscapes(logs))
 		}
 		if reason != "" {
-			patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}}}`, annMessage, reason)
-			if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-				Patch(lctx, b.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+			if err := p.Svc.Kube.PatchCR(lctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{Annotations: map[string]any{annMessage: reason}}); err != nil {
 				slog.Default().Warn("builds: patch failure reason", "err", err, "build", b.Name)
 			}
 			// Re-stamp the durable BuildRecord with the REFINED message.
@@ -2825,6 +2843,8 @@ func terminatedFromState(cs corev1.ContainerStatus) string {
 		return ""
 	}
 	switch t.Reason {
+	case failures.ReasonContainerLost:
+		return failures.BuildInterruptedSummary
 	case "OOMKilled":
 		// Settings → Build raises the limit on THIS container only. For
 		// dockerfile/nixpacks/static that container is a thin buildctl
@@ -2936,16 +2956,10 @@ func (p *Poller) persistDetectedEnv(ctx context.Context, ns string, b *kube.Kuso
 	if err != nil {
 		return err
 	}
-	patch := []byte(fmt.Sprintf(
-		`{"metadata":{"annotations":{%q:%q,%q:%q}}}`,
-		annDetectedEnv, string(encoded),
-		annDetectedEnvAt, time.Now().UTC().Format(time.RFC3339),
-	))
-	_, err = p.Svc.Kube.Dynamic.
-		Resource(kube.GVRBuilds).
-		Namespace(ns).
-		Patch(ctx, b.Name, types.MergePatchType, patch, metav1.PatchOptions{})
-	return err
+	return p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{Annotations: map[string]any{
+		annDetectedEnv:   string(encoded),
+		annDetectedEnvAt: time.Now().UTC().Format(time.RFC3339),
+	}})
 }
 
 // containerNames extracts pod container names. Wrapped because the
@@ -3057,29 +3071,27 @@ func (p *Poller) markSucceeded(ctx context.Context, ns string, b *kube.KusoBuild
 	// A release or daemon retry parks "retrying release hook" / "building
 	// again" in the message; left in place it reads as the reason on a build
 	// that then succeeded.
-	msgPatch := ""
+	annotations := map[string]any{annPhase: "succeeded", annCompletedAt: completedAt}
+	labels := map[string]any{LabelBuildState: BuildStateDone}
 	if b.Annotations[annRetryRelease] != "" || b.Annotations[AnnDaemonRetry] != "" {
-		msgPatch = fmt.Sprintf(`,%q:null`, annMessage)
+		annotations[annMessage] = nil
 		delete(b.Annotations, annMessage)
 	}
 	if notDeployed {
-		msgPatch = fmt.Sprintf(`,%q:%q,%q:"true"`, annMessage, notDeployedMessage, annNotDeployed)
+		annotations[annMessage], annotations[annNotDeployed] = notDeployedMessage, "true"
 		if b.Annotations == nil {
 			b.Annotations = map[string]string{}
 		}
 		b.Annotations[annMessage] = notDeployedMessage
 		b.Annotations[annNotDeployed] = "true"
 	}
-	watch, watchPatch := !b.Spec.DryRun && !notDeployed && p.watchesRollouts(ns), ""
+	watch := !b.Spec.DryRun && !notDeployed && p.watchesRollouts(ns)
 	if watch {
-		watchPatch = fmt.Sprintf(`,%q:%q`, labelRolloutWatch, rolloutPending)
+		labels[labelRolloutWatch] = rolloutPending
 	}
-	patch := fmt.Sprintf(
-		`{"metadata":{"annotations":{%q:"succeeded",%q:%q%s},"labels":{"kuso.sislelabs.com/build-state":"done"%s}},"spec":{"done":true}}`,
-		annPhase, annCompletedAt, completedAt, msgPatch, watchPatch,
-	)
-	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-		Patch(ctx, b.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+	if err := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{
+		Annotations: annotations, Labels: labels, Spec: map[string]any{"done": true},
+	}); err != nil {
 		return fmt.Errorf("patch build status: %w", err)
 	}
 	// Mirror the stamp onto the in-memory object: archiveRecord below
@@ -3195,7 +3207,7 @@ func (p *Poller) markFailedClassified(ctx context.Context, ns string, b *kube.Ku
 	// build.failed here would page @here for a non-event.
 	secretVals := p.Svc.secretValuesForBuild(ctx, ns, b)
 	classifyLines := redactLines(p.tailBuildLogLines(ctx, ns, b, 50), secretVals)
-	msg = redactSecrets(msg, secretVals)
+	msg = redactSecrets(failures.StripEscapes(msg), secretVals)
 	var sig failures.Signal
 	if bp, perr := p.Svc.Kube.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{
 		LabelSelector: kube.LabelSelector(map[string]string{"app.kubernetes.io/instance": b.Name}),
@@ -3227,9 +3239,7 @@ func (p *Poller) markFailedClassified(ctx context.Context, ns string, b *kube.Ku
 			// <id>` still explains a ref-deleted cancel (the auto-pick only
 			// scans failed builds; this one is cancelled). Best-effort.
 			if cj, mErr := json.Marshal(classification); mErr == nil {
-				cPatch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}}}`, annClassification, string(cj))
-				if _, pErr := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-					Patch(ctx, b.Name, types.MergePatchType, []byte(cPatch), metav1.PatchOptions{}); pErr != nil {
+				if pErr := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{Annotations: map[string]any{annClassification: string(cj)}}); pErr != nil {
 					p.logger().Warn("persist ref-missing classification", "build", b.Name, "err", pErr)
 				}
 			}
@@ -3253,14 +3263,11 @@ func (p *Poller) markFailedClassified(ctx context.Context, ns string, b *kube.Ku
 	// See markSucceeded for why spec.done=true is set — same operator
 	// initial-cache-sync resurrection bug.
 	completedAt := time.Now().UTC().Format(time.RFC3339)
-	patch := fmt.Sprintf(
-		`{"metadata":{"annotations":{%q:"failed",%q:%q,%q:%q},"labels":{"kuso.sislelabs.com/build-state":"done"}},"spec":{"done":true}}`,
-		annPhase, annCompletedAt, completedAt,
-		annMessage, msg,
-	)
-	_, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-		Patch(ctx, b.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{})
-	if err != nil {
+	if err := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{
+		Annotations: map[string]any{annPhase: "failed", annCompletedAt: completedAt, annMessage: msg},
+		Labels:      map[string]any{LabelBuildState: BuildStateDone},
+		Spec:        map[string]any{"done": true},
+	}); err != nil {
 		return fmt.Errorf("patch build failed: %w", err)
 	}
 	// Mirror onto the in-memory object for archiveRecord (see
@@ -3286,17 +3293,33 @@ func (p *Poller) markFailedClassified(ctx context.Context, ns string, b *kube.Ku
 	// summary API + the durable archive. Best-effort: a failed marshal/
 	// patch must not block the failure flow.
 	if cj, mErr := json.Marshal(classification); mErr == nil {
-		cPatch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}}}`, annClassification, string(cj))
-		if _, pErr := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-			Patch(ctx, b.Name, types.MergePatchType, []byte(cPatch), metav1.PatchOptions{}); pErr != nil {
+		if pErr := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{Annotations: map[string]any{annClassification: string(cj)}}); pErr != nil {
 			p.logger().Warn("persist build classification", "build", b.Name, "err", pErr)
 		}
 	}
 
+	// Discord-card tail is the last 5 — keep the card tight.
+	p.announceFailed(ctx, ns, b, msg, joinLastN(classifyLines, 5), classification)
+	return nil
+}
+
+// announceGivenUp is the notification and archive record of a build the
+// controller failed (AnnUnannounced). The mark goes first: a failed write
+// then delays the card by a tick instead of repeating it on every one.
+func (p *Poller) announceGivenUp(ctx context.Context, ns string, b *kube.KusoBuild) {
+	if err := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{Annotations: map[string]any{AnnUnannounced: nil}}); err != nil {
+		p.logger().Warn("announce failed build: clear mark", "build", b.Name, "err", err)
+		return
+	}
+	msg := b.Annotations[annMessage]
+	p.queueArchive(ctx, ns, b, "failed")
+	p.announceFailed(ctx, ns, b, msg, "", failures.Classification{Kind: failures.KindGeneric, Tab: failures.TabLogs, Summary: msg})
+}
+
+// announceFailed sends the build.failed card and counts the build in its wave.
+func (p *Poller) announceFailed(ctx context.Context, ns string, b *kube.KusoBuild, msg, logTail string, classification failures.Classification) {
 	if p.Notifier != nil && !isBuildCheck(b) {
 		short := strings.TrimPrefix(b.Spec.Service, b.Spec.Project+"-")
-		// Discord-card tail is the last 5 — keep the card tight.
-		logTail := joinLastN(classifyLines, 5)
 		// Build-failed events never have a healthy site URL to link to
 		// (the prior image is still live but unrelated). Build the
 		// deep-link with ?tab=<hint> instead so the click lands the
@@ -3333,7 +3356,6 @@ func (p *Poller) markFailedClassified(ctx context.Context, ns string, b *kube.Ku
 			Phase: "failed", Label: label, DurationMs: buildDurationMs(b),
 		})
 	}
-	return nil
 }
 
 func (p *Poller) markRunning(ctx context.Context, ns string, b *kube.KusoBuild) error {
@@ -4305,9 +4327,9 @@ func (p *Poller) markReleaseFailed(ctx context.Context, ns string, b *kube.KusoB
 	// Migrations print connection strings and tokens on failure; scrub
 	// before anything is stamped or sent to a channel.
 	secretVals := p.Svc.secretValuesForBuild(ctx, ns, b)
-	res.LogTail = redactSecrets(res.LogTail, secretVals)
-	res.LogTailLong = redactSecrets(res.LogTailLong, secretVals)
-	res.Message = redactSecrets(res.Message, secretVals)
+	res.LogTail = redactSecrets(failures.StripEscapes(res.LogTail), secretVals)
+	res.LogTailLong = redactSecrets(failures.StripEscapes(res.LogTailLong), secretVals)
+	res.Message = redactSecrets(failures.StripEscapes(res.Message), secretVals)
 	// The release pod's log tail says why the hook failed; the Job
 	// condition message is k8s boilerplate ("backoff limit"), so it is
 	// only the fallback.
@@ -4321,7 +4343,7 @@ func (p *Poller) markReleaseFailed(ctx context.Context, ns string, b *kube.KusoB
 	if res.ExitCode != 0 && msg != res.Message {
 		msg = fmt.Sprintf("exit code %d: %s", res.ExitCode, msg)
 	}
-	annotations := map[string]string{
+	annotations := map[string]any{
 		annPhase:       "release-failed",
 		annCompletedAt: now,
 		annMessage:     msg,
@@ -4337,22 +4359,12 @@ func (p *Poller) markReleaseFailed(ctx context.Context, ns string, b *kube.KusoB
 	}
 	// Stamp the build with the failure so the UI's deployments tab can
 	// render "Release failed" + a deep-link to the Job logs without
-	// inferring it from the env CR. json.Marshal, not %q: log output
-	// carries control bytes (ANSI colour) that %q renders as \x1b, which
-	// is invalid JSON and would reject the whole patch, phase included.
-	patch, err := json.Marshal(map[string]any{
-		"metadata": map[string]any{
-			"annotations": annotations,
-			"labels":      map[string]string{"kuso.sislelabs.com/build-state": "done"},
-		},
-		"spec": map[string]any{"done": true},
-	})
-	if err != nil {
-		p.logger().Warn("mark release-failed: encode patch", "err", err, "build", b.Name)
-		return
-	}
-	if _, perr := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-		Patch(ctx, b.Name, types.MergePatchType, patch, metav1.PatchOptions{}); perr != nil {
+	// inferring it from the env CR.
+	if perr := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{
+		Annotations: annotations,
+		Labels:      map[string]any{LabelBuildState: BuildStateDone},
+		Spec:        map[string]any{"done": true},
+	}); perr != nil {
 		p.logger().Warn("mark release-failed: patch build", "err", perr, "build", b.Name)
 	} else {
 		p.deleteCloneTokenSecret(ns, b.Name)
@@ -4564,7 +4576,7 @@ func doneBuildNeedsPoll(u *unstructured.Unstructured, now time.Time) bool {
 	a := u.GetAnnotations()
 	// A pending deploy check stays in the poll set so its ready timeout
 	// still fires after a poller outage longer than the backfill window.
-	if a[annRetryRelease] != "" || a[annDeployCheckPending] == "posted" {
+	if a[annRetryRelease] != "" || a[annDeployCheckPending] == "posted" || a[AnnUnannounced] != "" {
 		return true
 	}
 	finished := u.GetCreationTimestamp().Time

@@ -77,7 +77,7 @@ export function BuildSection({ state, setState, project, canExec = true }: Secti
           <TextRow state={state} setState={setState} disabled={!canExec} field="staticBuildCmd" label="Build command" hint="Runs before the site is packaged. Blank runs nothing." placeholder="e.g. npm ci && npm run build" />
           <TextRow state={state} setState={setState} field="staticOutputDir" label="Output directory" hint="Served as the site root." placeholder="." />
           <TextRow state={state} setState={setState} disabled={!canExec} field="staticBuilderImage" label="Builder image" hint="The build command runs in this image." placeholder="node:20-alpine" />
-          <TextRow state={state} setState={setState} disabled={!canExec} field="staticRuntimeImage" label="Runtime image" hint="Serves the built files." placeholder="nginx:1.27-alpine" />
+          <TextRow state={state} setState={setState} disabled={!canExec} field="staticRuntimeImage" label="Runtime image" hint="Serves the built files. Leave empty for nginx. Your own image must listen on $PORT without root." placeholder="nginx:1.30-alpine" />
         </FieldGrid>
       )}
       <Field

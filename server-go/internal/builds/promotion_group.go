@@ -331,14 +331,12 @@ func (p *Poller) notePromotionHold(ctx context.Context, ns string, b *kube.KusoB
 	// another) is still one continuous wait, and re-stamping would let a
 	// flapping reason reset the deadline forever — exactly the stall
 	// this bound exists to end.
-	sinceClause := ""
+	annotations := map[string]any{annPromoteHold: reason}
 	since := time.Now().UTC().Format(time.RFC3339)
 	if firstHold || needsBackfill {
-		sinceClause = fmt.Sprintf(`,%q:%q`, annPromoteHoldSince, since)
+		annotations[annPromoteHoldSince] = since
 	}
-	patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q%s}}}`, annPromoteHold, reason, sinceClause)
-	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-		Patch(ctx, b.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+	if err := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{Annotations: annotations}); err != nil {
 		p.logger().Warn("promotion hold: annotate failed", "build", b.Name, "err", err)
 		return
 	}
@@ -390,17 +388,18 @@ func (p *Poller) stampHoldExpired(ctx context.Context, ns string, b *kube.KusoBu
 		"not promoted: same-repo promotion hold exceeded %s and was abandoned (%s). Once the sibling is fixed, redeploy this commit with `kuso build trigger %[3]s %[4]s --ref %[6]s` (runs the release hook); `kuso build rollback %[3]s %[4]s %[5]s` works only if the service has no release hook.",
 		promoteHoldMaxAge, reason, b.Spec.Project,
 		strings.TrimPrefix(b.Spec.Service, b.Spec.Project+"-"), b.Name, b.Spec.Ref)
-	patch := fmt.Sprintf(
-		`{"metadata":{"annotations":{%q:"cancelled",%q:%q,%q:%q,%q:%q,%q:null,%q:null},"labels":{"kuso.sislelabs.com/build-state":"done"}},"spec":{"done":true}}`,
-		annPhase,
-		annCompletedAt, now,
-		annMessage, msg,
-		annHoldExpired, now,
-		annPromoteHold,
-		annPromoteHoldSince,
-	)
-	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-		Patch(ctx, b.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+	if err := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{
+		Annotations: map[string]any{
+			annPhase:            "cancelled",
+			annCompletedAt:      now,
+			annMessage:          msg,
+			annHoldExpired:      now,
+			annPromoteHold:      nil,
+			annPromoteHoldSince: nil,
+		},
+		Labels: map[string]any{LabelBuildState: BuildStateDone},
+		Spec:   map[string]any{"done": true},
+	}); err != nil {
 		return fmt.Errorf("stamp hold expired: %w", err)
 	}
 	p.deleteCloneTokenSecret(ns, b.Name)
@@ -451,16 +450,17 @@ func (p *Poller) stampHoldExpired(ctx context.Context, ns string, b *kube.KusoBu
 // existing surface renders it correctly.
 func (p *Poller) stampHeldSuperseded(ctx context.Context, ns string, b *kube.KusoBuild, newer string) error {
 	now := time.Now().UTC().Format(time.RFC3339)
-	patch := fmt.Sprintf(
-		`{"metadata":{"annotations":{%q:"cancelled",%q:%q,%q:%q,%q:%q,%q:null},"labels":{"kuso.sislelabs.com/build-state":"done"}},"spec":{"done":true}}`,
-		annPhase,
-		annCompletedAt, now,
-		annSupersededBy, newer,
-		annMessage, "not promoted: superseded by "+newer+" while promotion was held for sibling builds",
-		annPromoteHold,
-	)
-	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-		Patch(ctx, b.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+	if err := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{
+		Annotations: map[string]any{
+			annPhase:        "cancelled",
+			annCompletedAt:  now,
+			annSupersededBy: newer,
+			annMessage:      "not promoted: superseded by " + newer + " while promotion was held for sibling builds",
+			annPromoteHold:  nil,
+		},
+		Labels: map[string]any{LabelBuildState: BuildStateDone},
+		Spec:   map[string]any{"done": true},
+	}); err != nil {
 		return fmt.Errorf("stamp held build superseded: %w", err)
 	}
 	// Same terminal-edge hygiene as every other terminal path: the

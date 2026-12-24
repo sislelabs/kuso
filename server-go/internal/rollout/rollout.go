@@ -158,43 +158,13 @@ func PendingApply(dep *appsv1.Deployment, want string) (string, bool) {
 // a recreated old pod could in theory be younger, which only delays the
 // verdict until the deadline condition flips. Pure, table-tested.
 func Analyze(pods []*corev1.Pod, hc *kube.KusoHealthcheck, deadlineExceeded bool, now time.Time) Facts {
-	type group struct {
-		pods   []*corev1.Pod
-		newest time.Time
-	}
-	groups := map[string]*group{}
-	for _, p := range pods {
-		if p == nil || p.DeletionTimestamp != nil || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
-			continue
-		}
-		if owner := metav1.GetControllerOf(p); owner != nil && owner.Kind == "Job" {
-			continue
-		}
-		h := p.Labels["pod-template-hash"]
-		if h == "" {
-			continue
-		}
-		g := groups[h]
-		if g == nil {
-			g = &group{}
-			groups[h] = g
-		}
-		g.pods = append(g.pods, p)
-		if t := p.CreationTimestamp.Time; t.After(g.newest) {
-			g.newest = t
-		}
-	}
+	groups := byReplicaSet(pods)
 	if len(groups) < 2 {
 		return Facts{}
 	}
-	hashes := make([]string, 0, len(groups))
-	for h := range groups {
-		hashes = append(hashes, h)
-	}
-	sort.Slice(hashes, func(i, j int) bool { return groups[hashes[i]].newest.After(groups[hashes[j]].newest) })
-	out := Facts{InFlight: true, NewImage: AppImage(&groups[hashes[0]].pods[0].Spec)}
-	for _, h := range hashes[1:] {
-		for _, p := range groups[h].pods {
+	out := Facts{InFlight: true, NewImage: AppImage(&groups[0][0].Spec)}
+	for _, g := range groups[1:] {
+		for _, p := range g {
 			if podIsReady(p) {
 				out.PreviousServing = true
 				if t := p.CreationTimestamp.Time; !t.Before(out.PreviousSince) {
@@ -211,7 +181,7 @@ func Analyze(pods []*corev1.Pod, hc *kube.KusoHealthcheck, deadlineExceeded bool
 	if hc != nil && hc.Path != "" {
 		hcGrace = time.Duration(orDefault(hc.InitialDelaySeconds, 5)+orDefault(hc.PeriodSeconds, 10)*orDefault(hc.FailureThreshold, 3))*time.Second + 15*time.Second
 	}
-	for _, p := range groups[hashes[0]].pods {
+	for _, p := range groups[0] {
 		if podIsReady(p) {
 			continue
 		}
@@ -257,6 +227,57 @@ func Analyze(pods []*corev1.Pod, hc *kube.KusoHealthcheck, deadlineExceeded bool
 		}
 		f.Failing = true
 		return f
+	}
+	return out
+}
+
+// CurrentPods drops the pods a rollout is replacing: those of every
+// ReplicaSet but the newest. What they do says nothing about the version
+// being deployed. Without a rollout in flight it returns pods as given.
+func CurrentPods(pods []*corev1.Pod) []*corev1.Pod {
+	if groups := byReplicaSet(pods); len(groups) > 1 {
+		return groups[0]
+	}
+	return pods
+}
+
+// byReplicaSet groups the env's live pods by ReplicaSet, the one with the
+// newest pod first.
+func byReplicaSet(pods []*corev1.Pod) [][]*corev1.Pod {
+	type group struct {
+		pods   []*corev1.Pod
+		newest time.Time
+	}
+	groups := map[string]*group{}
+	for _, p := range pods {
+		if p == nil || p.DeletionTimestamp != nil || p.Status.Phase == corev1.PodSucceeded || p.Status.Phase == corev1.PodFailed {
+			continue
+		}
+		if owner := metav1.GetControllerOf(p); owner != nil && owner.Kind == "Job" {
+			continue
+		}
+		h := p.Labels["pod-template-hash"]
+		if h == "" {
+			continue
+		}
+		g := groups[h]
+		if g == nil {
+			g = &group{}
+			groups[h] = g
+		}
+		g.pods = append(g.pods, p)
+		if t := p.CreationTimestamp.Time; t.After(g.newest) {
+			g.newest = t
+		}
+	}
+	hashes := make([]string, 0, len(groups))
+	for h := range groups {
+		hashes = append(hashes, h)
+	}
+	sort.Slice(hashes, func(i, j int) bool { return groups[hashes[i]].newest.After(groups[hashes[j]].newest) })
+	out := make([][]*corev1.Pod, len(hashes))
+	for i, h := range hashes {
+		out[i] = groups[h].pods
 	}
 	return out
 }
