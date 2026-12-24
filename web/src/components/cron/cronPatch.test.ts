@@ -7,6 +7,8 @@ import {
   serviceCronPatch,
   serviceCronURL,
   type CronForm,
+  cronEdit,
+  followCron,
 } from "./cronPatch";
 
 describe("serviceCronURL", () => {
@@ -121,5 +123,19 @@ describe("policy + onFailure", () => {
   it("create fields omit blanks", () => {
     expect(policyCreateFields({ concurrencyPolicy: "", activeDeadlineSeconds: "", startingDeadlineSeconds: "" })).toEqual({});
     expect(onFailureCreateField({ webhookURL: "", secretName: "", secretKey: "" })).toEqual({});
+  });
+});
+
+describe("a cron that changes while it is edited", () => {
+  it("keeps what was typed and takes in the rest", () => {
+    const was = { schedule: "0 3 * * *", command: ["old"], activeDeadlineSeconds: 60 };
+    const now = { schedule: "0 4 * * *", command: ["theirs"], activeDeadlineSeconds: 90, startingDeadlineSeconds: 30, suspend: true };
+    const form = cronEdit(was);
+    const typed = { ...form, cmd: "mine", policy: { ...form.policy, activeDeadlineSeconds: "120" } };
+    expect(followCron(typed, was, now)).toEqual({
+      ...cronEdit(now),
+      cmd: "mine",
+      policy: { concurrencyPolicy: "", activeDeadlineSeconds: "120", startingDeadlineSeconds: "30" },
+    });
   });
 });

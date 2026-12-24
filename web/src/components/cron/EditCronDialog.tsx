@@ -12,7 +12,6 @@ import type { LucideIcon } from "lucide-react";
 import { toast } from "sonner";
 import { CronRuns } from "./CronRuns";
 import { cronPath } from "@/features/services/api";
-import { formatCommand } from "@/lib/command";
 import { toastError } from "@/lib/errors";
 import { claimEscape, escapeHandledAbove } from "@/lib/escape-layer";
 import { useCanOnProject, Perms } from "@/features/auth";
@@ -24,13 +23,14 @@ import { CommandPreview } from "@/components/shared/CommandPreview";
 import { CronPicker } from "@/components/shared/CronPicker";
 import { nextRuns } from "@/lib/cron-next";
 import {
+  cronEdit,
+  followCron,
   onFailureForm,
   policyForm,
   projectCronPatch,
   serviceCronPatch,
+  type CronEdit,
   type CronForm,
-  type CronOnFailureForm,
-  type CronPolicy,
 } from "./cronPatch";
 import { CronOnFailureFields, CronPolicyFields } from "./CronPolicyFields";
 
@@ -118,32 +118,22 @@ function shortName(project: string, fqn: string): string {
 }
 
 export function EditCronDialog({ project, cron, onClose }: Props) {
-  // Local state mirrors the form. Re-baselined when the parent swaps
-  // cron prop (different node clicked) or refetch lands fresh data.
-  const [displayName, setDisplayName] = useState("");
-  const [schedule, setSchedule] = useState("0 3 * * *");
-  const [url, setUrl] = useState("");
-  const [imageRepo, setImageRepo] = useState("");
-  const [imageTag, setImageTag] = useState("latest");
-  const [cmd, setCmd] = useState("");
-  const [suspend, setSuspend] = useState(false);
-  const [pinImage, setPinImage] = useState(false);
+  const [form, setForm] = useState<CronEdit>(() => cronEdit());
+  const { displayName, schedule, url, imageRepo, imageTag, cmd, suspend, pinImage, policy, onFailure } = form;
+  const set =
+    <K extends keyof CronEdit>(key: K) =>
+    (value: CronEdit[K]) =>
+      setForm((cur) => ({ ...cur, [key]: value }));
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [policy, setPolicy] = useState<CronPolicy>(policyForm());
-  const [onFailure, setOnFailure] = useState<CronOnFailureForm>(onFailureForm());
 
+  // The list refetches while the dialog is open (a run starting is enough):
+  // the same cron keeps what was typed, another one starts over.
+  const shown = useRef<CronShape | null>(null);
   useEffect(() => {
+    const was = shown.current;
+    shown.current = cron;
     if (!cron) return;
-    setDisplayName(cron.spec.displayName ?? "");
-    setSchedule(cron.spec.schedule ?? "0 3 * * *");
-    setUrl(cron.spec.url ?? "");
-    setSuspend(!!cron.spec.suspend);
-    setPinImage(!!cron.spec.pinImage);
-    setCmd(formatCommand(cron.spec.command ?? []));
-    setImageRepo(cron.spec.image?.repository ?? "");
-    setImageTag(cron.spec.image?.tag ?? "latest");
-    setPolicy(policyForm(cron.spec));
-    setOnFailure(onFailureForm(cron.spec.onFailure));
+    setForm((cur) => (was?.metadata.name === cron.metadata.name ? followCron(cur, was.spec, cron.spec) : cronEdit(cron.spec)));
   }, [cron]);
 
   const qc = useQueryClient();
@@ -168,26 +158,17 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
       //     {svc}/crons/{name} — the existing endpoint that knows
       //     how to re-resolve image + envFromSecrets from the
       //     parent service.
-      const form: CronForm = {
+      const body: CronForm = {
         kind: (cron.spec.kind ?? "service").toLowerCase(),
-        displayName,
-        schedule,
-        suspend,
-        pinImage,
-        url,
-        imageRepo,
-        imageTag,
-        cmd,
+        ...form,
         initialCommand: cron.spec.command ?? [],
-        policy,
         initialPolicy: policyForm(cron.spec),
-        onFailure,
         initialOnFailure: onFailureForm(cron.spec.onFailure),
       };
       if (isProjectScoped) {
         return api(
           `/api/projects/${encodeURIComponent(project)}/crons/${encodeURIComponent(tail)}`,
-          { method: "PATCH", body: projectCronPatch(form, cron.spec.image) },
+          { method: "PATCH", body: projectCronPatch(body, cron.spec.image) },
         );
       }
       // Service-attached cron: PATCH the existing endpoint.
@@ -195,7 +176,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
       const cronShort = shortName(project + "-" + svc.replace(project + "-", ""), cron.metadata.name);
       return api(
         `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(svc)}/crons/${encodeURIComponent(cronShort)}`,
-        { method: "PATCH", body: serviceCronPatch(form) },
+        { method: "PATCH", body: serviceCronPatch(body) },
       );
     },
     onSuccess: () => {
@@ -353,7 +334,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                 <Input
                   id="cron-edit-label"
                   value={displayName}
-                  onChange={(e) => setDisplayName(e.target.value)}
+                  onChange={(e) => set("displayName")(e.target.value)}
                   placeholder={cronTail}
                   className="mt-1 h-7 text-xs"
                   spellCheck={false}
@@ -363,7 +344,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
               <div>
                 <p className="text-xs font-medium text-[var(--text-tertiary)]">Schedule</p>
                 <div className="mt-1.5">
-                  <CronPicker value={schedule} onChange={setSchedule} />
+                  <CronPicker value={schedule} onChange={set("schedule")} />
                 </div>
                 {upcoming.length > 0 ? (
                   <p className="mt-1.5 font-mono text-xs text-[var(--text-tertiary)]">
@@ -479,7 +460,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                   <Input
                     id="cron-edit-url"
                     value={url}
-                    onChange={(e) => setUrl(e.target.value)}
+                    onChange={(e) => set("url")(e.target.value)}
                     placeholder="https://api.example.com/cron/cleanup"
                     className="mt-1 h-7 font-mono text-xs"
                     spellCheck={false}
@@ -497,7 +478,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                       <Input
                         id="cron-edit-image"
                         value={imageRepo}
-                        onChange={(e) => setImageRepo(e.target.value)}
+                        onChange={(e) => set("imageRepo")(e.target.value)}
                         placeholder="ghcr.io/owner/repo"
                         className="mt-1 h-7 font-mono text-xs"
                         spellCheck={false}
@@ -510,7 +491,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                       <Input
                         id="cron-edit-tag"
                         value={imageTag}
-                        onChange={(e) => setImageTag(e.target.value)}
+                        onChange={(e) => set("imageTag")(e.target.value)}
                         placeholder="latest"
                         className="mt-1 h-7 font-mono text-xs"
                         spellCheck={false}
@@ -524,7 +505,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                     <Input
                       id="cron-edit-command"
                       value={cmd}
-                      onChange={(e) => setCmd(e.target.value)}
+                      onChange={(e) => set("cmd")(e.target.value)}
                       placeholder='sh -c "rake cleanup"'
                       className="mt-1 h-7 font-mono text-xs"
                       spellCheck={false}
@@ -542,7 +523,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                   <Input
                     id="cron-edit-command-2"
                     value={cmd}
-                    onChange={(e) => setCmd(e.target.value)}
+                    onChange={(e) => set("cmd")(e.target.value)}
                     placeholder="rails runner Cleanup.run"
                     className="mt-1 h-7 font-mono text-xs"
                     spellCheck={false}
@@ -561,7 +542,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                   <input
                     type="checkbox"
                     checked={pinImage}
-                    onChange={(e) => setPinImage(e.target.checked)}
+                    onChange={(e) => set("pinImage")(e.target.checked)}
                     className="h-3.5 w-3.5 cursor-pointer accent-[var(--accent)]"
                   />
                   <span>
@@ -581,7 +562,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                 <input
                   type="checkbox"
                   checked={suspend}
-                  onChange={(e) => setSuspend(e.target.checked)}
+                  onChange={(e) => set("suspend")(e.target.checked)}
                   className="h-3.5 w-3.5 cursor-pointer accent-[var(--accent)]"
                 />
                 <span>
@@ -590,10 +571,10 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
                 </span>
               </label>
 
-              <CronPolicyFields value={policy} onChange={setPolicy} />
+              <CronPolicyFields value={policy} onChange={set("policy")} />
 
               {isProjectScoped && (
-                <CronOnFailureFields value={onFailure} onChange={setOnFailure} project={project} />
+                <CronOnFailureFields value={onFailure} onChange={set("onFailure")} project={project} />
               )}
               </fieldset>
             </div>

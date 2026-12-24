@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   changedFields,
+  keepEdits,
   discardGuarded,
   guardLeave,
   hasGuardedEdits,
@@ -92,5 +93,12 @@ describe("drafts across a new login", () => {
 
   it("stashes only what was changed", () => {
     expect(changedFields({ a: "1", b: "2" }, { a: "1", b: "x" })).toEqual({ b: "2" });
+  });
+});
+
+describe("keepEdits", () => {
+  it("keeps edited and removed fields and follows the rest", () => {
+    const was = { a: 1, b: 1, gone: 1 } as Record<string, number>;
+    expect(keepEdits({ a: 9, b: 1 }, was, { a: 2, b: 2, gone: 2, added: 3 })).toEqual({ a: 9, b: 2, added: 3 });
   });
 });

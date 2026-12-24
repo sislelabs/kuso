@@ -1,4 +1,5 @@
 import { formatCommand, requireCommand } from "@/lib/command";
+import { keepEdits } from "@/lib/unsaved-guard";
 
 // serviceCronURL is the in-cluster URL of a project service's production
 // env plus path: what ${{ <svc>.URL }} expands to on the server
@@ -136,6 +137,53 @@ export interface CronForm {
   // Project-scoped crons only.
   onFailure?: CronOnFailureForm;
   initialOnFailure?: CronOnFailureForm;
+}
+
+export interface CronSpec {
+  displayName?: string;
+  schedule?: string;
+  suspend?: boolean;
+  pinImage?: boolean;
+  url?: string;
+  command?: string[];
+  image?: CronImage;
+  concurrencyPolicy?: string;
+  activeDeadlineSeconds?: number;
+  startingDeadlineSeconds?: number;
+  onFailure?: { webhookURL?: string; secretRef?: { name?: string; key?: string } };
+}
+
+// CronEdit is what the edit dialog holds while it is open.
+export type CronEdit = Pick<
+  CronForm,
+  "displayName" | "schedule" | "suspend" | "pinImage" | "url" | "imageRepo" | "imageTag" | "cmd"
+> & { policy: CronPolicy; onFailure: CronOnFailureForm };
+
+export function cronEdit(spec: CronSpec = {}): CronEdit {
+  return {
+    displayName: spec.displayName ?? "",
+    schedule: spec.schedule ?? "0 3 * * *",
+    suspend: !!spec.suspend,
+    pinImage: !!spec.pinImage,
+    url: spec.url ?? "",
+    imageRepo: spec.image?.repository ?? "",
+    imageTag: spec.image?.tag ?? "latest",
+    cmd: formatCommand(spec.command ?? []),
+    policy: policyForm(spec),
+    onFailure: onFailureForm(spec.onFailure),
+  };
+}
+
+// followCron takes in a cron that changed while it is being edited, leaving
+// what was typed.
+export function followCron(form: CronEdit, was: CronSpec, now: CronSpec): CronEdit {
+  const from = cronEdit(was);
+  const to = cronEdit(now);
+  return {
+    ...keepEdits(form, from, to),
+    policy: keepEdits(form.policy, from.policy, to.policy),
+    onFailure: keepEdits(form.onFailure, from.onFailure, to.onFailure),
+  };
 }
 
 function extras(form: CronForm, withOnFailure: boolean): Record<string, unknown> {
