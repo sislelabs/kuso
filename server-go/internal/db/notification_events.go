@@ -93,6 +93,40 @@ func (d *DB) PruneNotificationEvents(ctx context.Context, before time.Time) (int
 // in-flight insert count between transactions (negligible for the
 // kuso workload).
 func (d *DB) InsertNotificationEvent(ctx context.Context, e NotificationEvent) error {
+	return insertNotificationEvent(ctx, d, e)
+}
+
+// RecordNotification writes an event's feed row (nil for none) and one outbox
+// row per channel, all or nothing, so a caller that retries after an error
+// can't send to a channel twice.
+func (d *DB) RecordNotification(ctx context.Context, feed *NotificationEvent, channels []string, eventType string, payload []byte) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("record notification: %w", err)
+	}
+	defer tx.Rollback() //nolint:errcheck // no-op after Commit
+	for _, id := range channels {
+		if _, err := enqueueOutbox(ctx, tx, id, eventType, payload); err != nil {
+			return err
+		}
+	}
+	if feed != nil {
+		if err := insertNotificationEvent(ctx, tx, *feed); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("record notification: %w", err)
+	}
+	return nil
+}
+
+type notificationWriter interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+	QueryRowContext(ctx context.Context, query string, args ...any) *sql.Row
+}
+
+func insertNotificationEvent(ctx context.Context, d notificationWriter, e NotificationEvent) error {
 	extraJSON := ""
 	if len(e.Extra) > 0 {
 		b, _ := json.Marshal(e.Extra)

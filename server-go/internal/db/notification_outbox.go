@@ -65,6 +65,10 @@ var ErrNoOutboxRow = errors.New("notification outbox: no due row")
 // row id of the first inserted row for tracing; subsequent rows are
 // inserted in the same transaction.
 func (d *DB) EnqueueOutbox(ctx context.Context, notificationID string, eventType string, payload []byte) (int64, error) {
+	return enqueueOutbox(ctx, d, notificationID, eventType, payload)
+}
+
+func enqueueOutbox(ctx context.Context, d notificationWriter, notificationID, eventType string, payload []byte) (int64, error) {
 	var id int64
 	err := d.QueryRowContext(ctx, `
 		INSERT INTO "NotificationOutbox"
