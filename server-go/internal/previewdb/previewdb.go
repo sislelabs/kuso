@@ -21,6 +21,7 @@ package previewdb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -281,6 +282,9 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 		// as-is and only re-seeded on an explicit Resync.
 		created := false
 		existing, _ := c.Kube.GetKusoAddon(ctx, ns, cloneFQN)
+		if opts.preview() && existing != nil && existing.DeletionTimestamp != nil {
+			existing = c.awaitCloneDeleted(ctx, ns, cloneFQN)
+		}
 		// Only adopt a CR that was minted as THIS env's clone. A project
 		// addon that merely sits at the clone's name (db-staging,
 		// events-pr-2) would otherwise be mounted as the env's database and
@@ -300,7 +304,7 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 				// a source that predates that check must still clone.
 				cloneTLS = ""
 			}
-			if _, err := c.Addons.Add(ctx, project, addons.CreateAddonRequest{
+			if err := c.addClone(ctx, project, opts.preview(), addons.CreateAddonRequest{
 				Name:    cloneShort,
 				Kind:    s.Spec.Kind,
 				Version: s.Spec.Version,
@@ -400,6 +404,44 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 		}(seedSrcFQN, cloneFQN, instancePG)
 	}
 	return connSecrets, cloneByOrigin, nil
+}
+
+// cloneTeardownWait bounds how long a reopened PR waits for the work on its
+// previous clone of the same name to end.
+const cloneTeardownWait = 90 * time.Second
+
+// awaitCloneDeleted returns nil once the closed PR's clone is gone, else what
+// is still there.
+func (c *Cloner) awaitCloneDeleted(ctx context.Context, ns, cloneFQN string) *kube.KusoAddon {
+	deadline := time.Now().Add(cloneTeardownWait)
+	for {
+		a, err := c.Kube.GetKusoAddon(ctx, ns, cloneFQN)
+		if apierrors.IsNotFound(err) {
+			return nil
+		}
+		if (err == nil && a.DeletionTimestamp == nil) || time.Now().After(deadline) || ctx.Err() != nil {
+			return a
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(cloneGonePoll):
+		}
+	}
+}
+
+func (c *Cloner) addClone(ctx context.Context, project string, wait bool, req addons.CreateAddonRequest) error {
+	deadline := time.Now().Add(cloneTeardownWait)
+	for {
+		_, err := c.Addons.Add(ctx, project, req)
+		if !wait || !errors.Is(err, addonop.ErrBusy) || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(cloneGonePoll):
+		}
+	}
 }
 
 // seedSourceForScope returns the FQN of the env-scoped clone of source that

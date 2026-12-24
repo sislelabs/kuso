@@ -330,7 +330,9 @@ func (c *Cloner) holdClone(ctx context.Context, ns, cloneFQN string) (_ context.
 	}
 	outer := ctx
 	ctx, stop := lock.Keep(lock.Holding(ctx))
+	ctx, stopWatch := c.untilCloneGone(ctx, ns, cloneFQN)
 	return ctx, func() {
+		stopWatch()
 		stop()
 		if outer.Err() != nil || c.BaseCtx.Err() != nil {
 			lock.Abandon(outer)
@@ -339,6 +341,38 @@ func (c *Cloner) holdClone(ctx context.Context, ns, cloneFQN string) (_ context.
 		}
 		c.releaseSeed(cloneFQN)
 	}, true
+}
+
+// cloneGonePoll is how often work on a clone checks that it still exists.
+const cloneGonePoll = 2 * time.Second
+
+// untilCloneGone ends ctx once the clone is deleted: a closed PR drops its
+// clone whatever runs on it, and work left waiting for it would keep the lock
+// a reopened PR needs. A clone not seen yet may be too new for the cache.
+func (c *Cloner) untilCloneGone(ctx context.Context, ns, cloneFQN string) (context.Context, func()) {
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		t := time.NewTicker(cloneGonePoll)
+		defer t.Stop()
+		var uid types.UID
+		seen := false
+		for {
+			a, err := c.Kube.GetKusoAddon(ctx, ns, cloneFQN)
+			switch {
+			case err == nil && !seen:
+				uid, seen = a.UID, true
+			case seen && (apierrors.IsNotFound(err) || err == nil && a.UID != uid):
+				cancel()
+				return
+			}
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+		}
+	}()
+	return ctx, cancel
 }
 
 func (c *Cloner) releaseSeed(cloneFQN string) {
