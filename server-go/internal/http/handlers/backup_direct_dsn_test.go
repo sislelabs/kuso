@@ -4,7 +4,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -51,7 +50,7 @@ func TestControlPlaneDump_BypassesPooler(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(stubs, "pg_dump"), []byte(stub), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		script := strings.ReplaceAll(cronJobDumpScript(t), "/backup/", t.TempDir()+"/")
+		script := stubbedDumpScript(t, stubs)
 		cmd := exec.Command(bash, "-c", script)
 		cmd.Env = append(os.Environ(),
 			"PATH="+stubs+":"+os.Getenv("PATH"),
