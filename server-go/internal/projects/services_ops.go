@@ -1432,9 +1432,17 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	// hit the production sibling. Mirror propagate.go's rescope so a
 	// staging env's API_URL targets <svc>-staging instead. (production
 	// is a no-op in rescopeServiceRefLiterals.)
-	scopedSvcEnvVars := rescopeServiceRefLiterals(svc.Spec.EnvVars, ns, req.Name, s.scopeSiblingEnvs(ctx, ns, project, req.Name))
+	siblings, err := s.scopeSiblingEnvs(ctx, ns, project, req.Name)
+	if err != nil {
+		return nil, err
+	}
+	scopedSvcEnvVars := rescopeServiceRefLiterals(svc.Spec.EnvVars, ns, req.Name, siblings)
 	if serviceGroup(svc) == "production" {
-		scopedSvcEnvVars = rescopePublicHosts(scopedSvcEnvVars, s.namedEnvPublicHosts(ctx, ns, project, req.Name, svc.Name, host))
+		hosts, err := s.namedEnvPublicHosts(ctx, ns, project, req.Name, svc.Name, host)
+		if err != nil {
+			return nil, err
+		}
+		scopedSvcEnvVars = rescopePublicHosts(scopedSvcEnvVars, hosts)
 	}
 	s.warnMissingServiceRefTargets(ctx, ns, project, envCRName, scopedSvcEnvVars)
 	// Re-scope explicit addon secretKeyRef env-vars (e.g. DATABASE_URL ->

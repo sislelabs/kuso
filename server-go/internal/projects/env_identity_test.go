@@ -131,7 +131,11 @@ func TestRescopeServiceRefLiterals_UsesSiblingEnvByLabel(t *testing.T) {
 		{Name: "AUTH", Value: "http://alpha-auth-production.kuso.svc.cluster.local"},
 		{Name: "MAIL", Value: "http://alpha-mail-production.kuso.svc.cluster.local"},
 	}
-	got := rescopeServiceRefLiterals(in, "kuso", "staging", s.scopeSiblingEnvs(ctx, "kuso", "alpha", "staging"))
+	siblings, err := s.scopeSiblingEnvs(ctx, "kuso", "alpha", "staging")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := rescopeServiceRefLiterals(in, "kuso", "staging", siblings)
 	want := []string{
 		"http://alpha-api-staging-production.kuso.svc.cluster.local:8080",
 		"http://alpha-auth-staging.kuso.svc.cluster.local",
