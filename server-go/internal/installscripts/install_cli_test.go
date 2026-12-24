@@ -38,7 +38,8 @@ func TestInstallCLI(t *testing.T) {
 	arch := map[string]string{"arm64": "arm64", "amd64": "amd64"}[runtime.GOARCH]
 	asset, mcp := "kuso-"+runtime.GOOS+"-"+arch, "kuso-mcp-"+runtime.GOOS+"-"+arch
 	sum := func(s string) string { return fmt.Sprintf("%x", sha256.Sum256([]byte(s))) }
-	goodSums := sum("cli") + "  " + asset + "\n" + sum("mcp") + "  " + mcp + "\n"
+	cli, mcpBin := "#!/bin/sh\necho 'Version: v0.60.0'\n", "#!/bin/sh\necho v0.60.0\n"
+	goodSums := sum(cli) + "  " + asset + "\n" + sum(mcpBin) + "  " + mcp + "\n"
 	sign := func(s string) string { return base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(s))) + "\n" }
 	out, _ := exec.Command("openssl", "version").Output()
 	openssl3 := strings.HasPrefix(string(out), "OpenSSL 3") || strings.HasPrefix(string(out), "OpenSSL 4")
@@ -51,19 +52,21 @@ func TestInstallCLI(t *testing.T) {
 		wantMCP       bool
 		needsOpenSSL  bool
 	}{
-		{"new release", "v0.60.0", map[string]string{asset: "cli", mcp: "mcp", "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, nil, "", true, false},
-		{"mcp skipped", "v0.60.0", map[string]string{asset: "cli", mcp: "mcp", "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, []string{"KUSO_CLI_SKIP_MCP=1"}, "", false, false},
-		{"old release without a signature or mcp", "v0.53.1", map[string]string{asset: "cli", "SHA256SUMS": goodSums}, nil, "", false, false},
-		{"new release without a signature", "v0.60.0", map[string]string{asset: "cli", "SHA256SUMS": goodSums}, nil, "no SHA256SUMS.sig", false, false},
-		{"unsigned accepted", "v0.60.0", map[string]string{asset: "cli", mcp: "mcp", "SHA256SUMS": goodSums}, []string{"KUSO_CLI_ALLOW_UNVERIFIED=1"}, "", true, false},
-		{"forged signature", "v0.60.0", map[string]string{asset: "cli", "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign("other")}, nil, "not signed by the kuso release key", false, true},
+		{"new release", "v0.60.0", map[string]string{asset: cli, mcp: mcpBin, "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, nil, "", true, false},
+		{"mcp skipped", "v0.60.0", map[string]string{asset: cli, mcp: mcpBin, "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, []string{"KUSO_CLI_SKIP_MCP=1"}, "", false, false},
+		{"old release without a signature", "v0.53.1", map[string]string{asset: cli, "SHA256SUMS": goodSums}, nil, "no SHA256SUMS.sig", false, false},
+		{"old release accepted", "v0.53.1", map[string]string{asset: cli, "SHA256SUMS": goodSums}, []string{"KUSO_CLI_ALLOW_UNVERIFIED=1"}, "", false, false},
+		{"older signed files under a new tag", "v0.61.0", map[string]string{asset: cli, mcp: mcpBin, "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, nil, "say they are 0.60.0", false, true},
+		{"new release without a signature", "v0.60.0", map[string]string{asset: cli, "SHA256SUMS": goodSums}, nil, "no SHA256SUMS.sig", false, false},
+		{"unsigned accepted", "v0.60.0", map[string]string{asset: cli, mcp: mcpBin, "SHA256SUMS": goodSums}, []string{"KUSO_CLI_ALLOW_UNVERIFIED=1"}, "", true, false},
+		{"forged signature", "v0.60.0", map[string]string{asset: cli, "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign("other")}, nil, "not signed by the kuso release key", false, true},
 		{"cli swapped", "v0.60.0", map[string]string{asset: "evil", "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, nil, "checksum mismatch", false, false},
-		{"mcp swapped", "v0.60.0", map[string]string{asset: "cli", mcp: "evil", "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, nil, "checksum mismatch for " + mcp, false, false},
-		{"no sums", "v0.60.0", map[string]string{asset: "cli"}, nil, "has no SHA256SUMS", false, false},
+		{"mcp swapped", "v0.60.0", map[string]string{asset: cli, mcp: "evil", "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, nil, "checksum mismatch for " + mcp, false, false},
+		{"no sums", "v0.60.0", map[string]string{asset: cli}, nil, "has no SHA256SUMS", false, false},
 		// S8-1: macOS's LibreSSL can't check the signature, which used to
 		// install anyway.
-		{"no OpenSSL 3", "v0.60.0", map[string]string{asset: "cli", mcp: "mcp", "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, []string{"KUSO_CLI_OPENSSL=libressl"}, "without OpenSSL 3", false, false},
-		{"no OpenSSL 3, accepted", "v0.60.0", map[string]string{asset: "cli", mcp: "mcp", "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, []string{"KUSO_CLI_OPENSSL=libressl", "KUSO_CLI_ALLOW_UNVERIFIED=1"}, "", true, false},
+		{"no OpenSSL 3", "v0.60.0", map[string]string{asset: cli, mcp: mcpBin, "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, []string{"KUSO_CLI_OPENSSL=libressl"}, "without OpenSSL 3", false, false},
+		{"no OpenSSL 3, accepted", "v0.60.0", map[string]string{asset: cli, mcp: mcpBin, "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, []string{"KUSO_CLI_OPENSSL=libressl", "KUSO_CLI_ALLOW_UNVERIFIED=1"}, "", true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			if c.needsOpenSSL && !openssl3 {
@@ -109,10 +112,10 @@ cp "`+dir+`/assets/${url##*/}" "$out"
 			if err != nil {
 				t.Fatalf("%v\n%s", err, raw)
 			}
-			if b, _ := os.ReadFile(filepath.Join(dir, "home/.local/bin/kuso")); string(b) != "cli" {
+			if b, _ := os.ReadFile(filepath.Join(dir, "home/.local/bin/kuso")); string(b) != cli {
 				t.Errorf("kuso = %q", b)
 			}
-			if b, _ := os.ReadFile(filepath.Join(dir, "home/.local/bin/kuso-mcp")); (string(b) == "mcp") != c.wantMCP {
+			if b, _ := os.ReadFile(filepath.Join(dir, "home/.local/bin/kuso-mcp")); (string(b) == mcpBin) != c.wantMCP {
 				t.Errorf("kuso-mcp = %q, want installed=%v\n%s", b, c.wantMCP, raw)
 			}
 			if c.name == "new release" && openssl3 && !strings.Contains(string(raw), "signature verified") {

@@ -222,7 +222,7 @@ func Execute() {
 	api.ExtraQuery, api.OnDeferred = deferredQuery, printDeferred
 	version.ServerVersion = func() (string, error) {
 		if tok == "" {
-			return "", fmt.Errorf("not logged in; run 'kuso login'")
+			return "", errNotLoggedIn
 		}
 		resp, err := api.RawGet("/api/system/version")
 		if err := checkRespErr(resp, err); err != nil {
