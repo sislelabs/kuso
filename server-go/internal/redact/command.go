@@ -23,7 +23,7 @@ var (
 	// strongNameRE names a credential wherever it stands in a name.
 	strongNameRE = regexp.MustCompile(`(?i)passw(?:or)?d|passphrase|secret|token|api[_-]?key|access[_-]?key|auth|cookie`)
 	// notStrongRE is what only looks like one of those.
-	notStrongRE = regexp.MustCompile(`(?i)tokeni[sz]\w*|authors?\b|authored`)
+	notStrongRE = regexp.MustCompile(`(?i)tokeni[sz](?:e[ds]?|ers?|ing|ations?)|authors?\b|authored`)
 	// settingWordRE ends the name of a setting about a credential
 	// (--token-ttl), which holds none itself.
 	settingWordRE = regexp.MustCompile(`^(?i:ttl|mode|expiry|expires|expiration|lifetime|timeout)$`)
@@ -100,8 +100,8 @@ var (
 	// openssl's -pass also takes where to read the password from.
 	passSourceRE = regexp.MustCompile(`^["']?(?:pass:|env:|file:|fd:|stdin\b)`)
 	// What follows a bare word like "password" and is no value of it: a flag,
-	// or the rest of a sentence.
-	notValueRE = regexp.MustCompile(`^(?:--[a-zA-Z]|-[a-zA-Z](?:\s|$)|(?:reset|changed?|rotated?|rotation|updated?|expired)(?:\s|$))`)
+	// the end of a ${{ db.PASSWORD }}, or the rest of a sentence.
+	notValueRE = regexp.MustCompile(`^(?:\}\}|--[a-zA-Z]|-[a-zA-Z](?:\s|$)|(?:reset|changed?|rotated?|rotation|updated?|expired)(?:\s|$))`)
 	// The argument after this is a script, not a value.
 	scriptFlagRE = regexp.MustCompile(`(?:^|\s)-[a-zA-Z]*c\s*$`)
 )

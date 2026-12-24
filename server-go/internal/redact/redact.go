@@ -5,6 +5,7 @@ package redact
 import (
 	"errors"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 )
@@ -93,6 +94,36 @@ func KeepURL(in, stored string) (string, error) {
 		return stored, nil
 	}
 	return "", ErrMasked
+}
+
+// refOnlyRE is a masked part that holds no credential: a reference the shell
+// or kuso fills in, or the mask itself, with the user or scheme before it.
+var refOnlyRE = regexp.MustCompile(`^["']*(?:(?i:bearer|basic|token)\s+|[\w.@-]+[:=])?(?:\$\w+|\$\{\w+\}|\$\{\{[^{}]*\}\}|` + Mask + `)+["']*$`)
+
+// HoldsSecret reports whether a command has a credential typed in it, which
+// a redacted read hides.
+func HoldsSecret(argv []string) bool {
+	for i, out := range Argv(argv) {
+		in, shown := argv[i], strings.Split(out, Mask)
+		rest, ok := strings.CutPrefix(in, shown[0])
+		if !ok {
+			return true
+		}
+		for j, next := range shown[1:] {
+			at := strings.Index(rest, next)
+			if j == len(shown)-2 {
+				at = len(rest) - len(next)
+			}
+			if at < 0 || rest[at:at+len(next)] != next || !refOnlyRE.MatchString(rest[:at]) {
+				return true
+			}
+			rest = rest[at+len(next):]
+		}
+		if rest != "" {
+			return true
+		}
+	}
+	return false
 }
 
 func masked(s string) bool { return strings.Contains(s, Mask) }

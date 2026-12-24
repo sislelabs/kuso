@@ -114,6 +114,8 @@ var commandCases = map[string]string{
 	"openssl x --passin pass:hunter2 -y":           "openssl x --passin pass:M -y",
 	"tool --key-pass pass:hunter2":                 "tool --key-pass pass:M",
 
+	"TOKENIZER_SECRET=hunter2 tokenizerPassword=hunter2 x":      "TOKENIZER_SECRET=M tokenizerPassword=M x",
+	"tool --tokenizer_secret hunter2 --author_token hunter2":    "tool --tokenizer_secret M --author_token M",
 	"docker login -u x -p hunter2 ghcr.io":                      "docker login -u x -p M ghcr.io",
 	"docker --config /c login -phunter2":                        "docker --config /c login -pM",
 	"echo hunter2 | docker login -u x --password-stdin":         "echo M | docker login -u x --password-stdin",
@@ -253,6 +255,30 @@ func TestCommand_NeighboursKeepNoSecret(t *testing.T) {
 				}
 			}
 		}
+	}
+}
+
+func TestHoldsSecret(t *testing.T) {
+	for in, want := range map[string]bool{
+		"PGPASSWORD=hunter2 psql -h db":                          true,
+		"PGPASSWORD=$DB_PASSWORD psql -h db":                     false,
+		"PGPASSWORD=\"${DB_PASSWORD}\" tool --token $T":          false,
+		"PGPASSWORD=$DB_PASSWORD tool --token hunter2":           true,
+		"PGPASSWORD=$X-hunter2 psql":                             true,
+		"curl -u app:$PASS -H 'Authorization: Bearer $T' x":      false,
+		"curl -H 'Authorization: Bearer hunter2' x":              true,
+		"psql postgres://app:${{ db.PASSWORD }}@db/app":          false,
+		"PGPASSWORD=" + Mask + " psql":                           false,
+		"PGPASSWORD=" + Mask + " psql postgres://a:hunter2@db/x": true,
+		"npm run migrate":                                        false,
+		"npm run migrate " + strings.Repeat("x", maxLen):         true,
+	} {
+		if got := HoldsSecret([]string{"sh", "-c", in}); got != want {
+			t.Errorf("%.80q: %v", in, got)
+		}
+	}
+	if !HoldsSecret([]string{"migrate", "--password", "hunter2"}) || HoldsSecret([]string{"migrate", "--password", "$PW"}) {
+		t.Error("a flag's value in its own argument is judged wrong")
 	}
 }
 
