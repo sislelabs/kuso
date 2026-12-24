@@ -116,7 +116,7 @@ func (w *Watcher) tick(ctx context.Context, logger *slog.Logger) {
 	if send {
 		var pending []Advisory
 		for _, a := range advisories {
-			if a.HasUpdates() {
+			if a.Pending() {
 				pending = append(pending, a)
 			}
 		}

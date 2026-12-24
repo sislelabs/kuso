@@ -738,6 +738,8 @@ var nodeApplyUpdatesCmd = &cobra.Command{
 	Long: `Launch a privileged Job that patches the node's host OS packages. By
 default it's patch-only; --allow-reboot lets kuso run the cordon/drain/
 reboot orchestration when a kernel or other update requires a restart.
+Run it again with --allow-reboot to finish a node whose updates are
+already installed but still need the reboot.
 A reboot evicts every pod on the node, and a singleton (an addon pooler,
 a one-replica service) can be stranded while it restarts, so
 --allow-reboot asks for confirmation; pass --yes to skip it. Roll one

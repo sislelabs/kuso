@@ -20,7 +20,7 @@ import (
 
 // Apply errors mapped by the HTTP layer.
 var (
-	// ErrNothingToDo: the node reports no applicable updates.
+	// ErrNothingToDo: the node reports no applicable updates or reboot.
 	ErrNothingToDo = errors.New("pkgupdates: nothing to apply")
 	// ErrDataJobs: a restore, upgrade copy or migration is running.
 	ErrDataJobs = errors.New("pkgupdates: data is being moved")
@@ -71,15 +71,19 @@ func (w *Watcher) Apply(ctx context.Context, node string, allowReboot bool) erro
 	if w.Kube == nil {
 		return fmt.Errorf("pkgupdates: no kube client")
 	}
-	// Node must exist + report a supported pkg manager with updates,
-	// else there's nothing to do (and we avoid launching a Job that
+	// Node must exist + report a supported pkg manager with updates (or
+	// a reboot they still need, when we may do it), else there's nothing to do (and we avoid launching a Job that
 	// would no-op or run against an unknown OS).
 	live, err := w.Kube.Clientset.CoreV1().Nodes().Get(ctx, node, metav1.GetOptions{})
 	if err != nil {
 		return err
 	}
 	adv := ParseAnnotation(node, live.Annotations[Annotation])
-	if !adv.HasUpdates() {
+	if !adv.HasUpdates() && adv.Pending() && !allowReboot {
+		return fmt.Errorf("%w: node %s has its updates installed and only needs a reboot; rerun with reboot allowed (`kuso node apply-updates %s --allow-reboot`)",
+			ErrNothingToDo, node, node)
+	}
+	if !adv.Pending() {
 		return fmt.Errorf("%w: node %s has no applicable updates (pkgMgr=%q count=%d)",
 			ErrNothingToDo, node, adv.PkgMgr, adv.Count)
 	}

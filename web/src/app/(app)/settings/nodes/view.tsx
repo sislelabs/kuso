@@ -511,17 +511,6 @@ function PackageUpdates({ advisory, failed }: { advisory?: NodeUpdateAdvisory; f
     );
   }
   const checked = advisory.checkedAt ? relativeTime(advisory.checkedAt) : "—";
-  if (advisory.count === 0) {
-    return (
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-tertiary)]">
-        <span className="inline-flex items-center gap-2 text-[var(--success)]">
-          <Package className="h-3.5 w-3.5" /> Host packages up to date
-        </span>
-        <span>· checked {checked}</span>
-        {phase === "done" && advisory.apply.at && <span>· patched {relativeTime(advisory.apply.at)}</span>}
-      </div>
-    );
-  }
   // In-flight apply banner — shown while a patch/reboot is running.
   if (inFlight) {
     return (
@@ -540,12 +529,26 @@ function PackageUpdates({ advisory, failed }: { advisory?: NodeUpdateAdvisory; f
       </div>
     );
   }
+  if (advisory.count === 0 && !advisory.rebootRequired) {
+    return (
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-[var(--text-tertiary)]">
+        <span className="inline-flex items-center gap-2 text-[var(--success)]">
+          <Package className="h-3.5 w-3.5" /> Host packages up to date
+        </span>
+        <span>· checked {checked}</span>
+        {phase === "done" && advisory.apply.at && <span>· patched {relativeTime(advisory.apply.at)}</span>}
+      </div>
+    );
+  }
+  const rebootOnly = advisory.count === 0;
   return (
     <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2.5">
       <div className="flex flex-wrap items-center gap-x-2.5 gap-y-2">
         <Package className="h-4 w-4 shrink-0 text-[var(--info)]" aria-hidden />
         <span className="text-[13px] font-medium text-[var(--text-primary)]">
-          {advisory.count} host package update{advisory.count === 1 ? "" : "s"}
+          {rebootOnly
+            ? "Host package updates installed"
+            : `${advisory.count} host package update${advisory.count === 1 ? "" : "s"}`}
         </span>
         {advisory.rebootRequired && (
           <Badge variant="neutral" title="A host reboot is required to fully apply these updates.">
@@ -562,7 +565,8 @@ function PackageUpdates({ advisory, failed }: { advisory?: NodeUpdateAdvisory; f
           onClick={() => setConfirmOpen(true)}
           disabled={apply.isPending}
         >
-          <Package aria-hidden /> Apply updates
+          {rebootOnly ? <RotateCcw aria-hidden /> : <Package aria-hidden />}
+          {rebootOnly ? "Reboot node" : "Apply updates"}
         </Button>
       </div>
       {advisory.sample.length > 0 && (
@@ -592,23 +596,29 @@ function PackageUpdates({ advisory, failed }: { advisory?: NodeUpdateAdvisory; f
       )}
       <ConfirmDialog
         open={confirmOpen}
-        title={`Apply ${advisory.count} update${advisory.count === 1 ? "" : "s"} on ${advisory.node}?`}
+        title={
+          rebootOnly
+            ? `Reboot ${advisory.node}?`
+            : `Apply ${advisory.count} update${advisory.count === 1 ? "" : "s"} on ${advisory.node}?`
+        }
         body={
           <div className="space-y-2">
-            <p>
-              Installs host package updates on <span className="font-mono">{advisory.node}</span>
-              {advisory.pkgMgr ? <> using <span className="font-mono">{advisory.pkgMgr}</span></> : null}.
-            </p>
+            {!rebootOnly && (
+              <p>
+                Installs host package updates on <span className="font-mono">{advisory.node}</span>
+                {advisory.pkgMgr ? <> using <span className="font-mono">{advisory.pkgMgr}</span></> : null}.
+              </p>
+            )}
             {advisory.rebootRequired && (
               <p className="text-[var(--warning)]">
-                These updates require a <strong>reboot</strong>. Confirming will patch and then
-                reboot the node — workloads on it restart, and if this is the control-plane node
+                {rebootOnly ? "The installed updates" : "These updates"} require a <strong>reboot</strong>.
+                Confirming will {rebootOnly ? "" : "patch and then "}reboot the node — workloads on it restart, and if this is the control-plane node
                 the kuso UI will briefly disconnect until it comes back.
               </p>
             )}
           </div>
         }
-        confirmLabel={advisory.rebootRequired ? "Patch + reboot" : "Apply updates"}
+        confirmLabel={rebootOnly ? "Reboot node" : advisory.rebootRequired ? "Patch + reboot" : "Apply updates"}
         destructive={advisory.rebootRequired}
         pending={apply.isPending}
         onConfirm={() => apply.mutate(advisory.rebootRequired)}
