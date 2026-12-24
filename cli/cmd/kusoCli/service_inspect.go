@@ -40,14 +40,16 @@ func withEnvQuery(path, env string) string {
 }
 
 type crashReport struct {
-	Pod            string   `json:"pod"`
-	Container      string   `json:"container"`
-	Restarts       int32    `json:"restarts"`
-	Reason         string   `json:"reason"`
-	ExitCode       int32    `json:"exitCode"`
-	FinishedAt     string   `json:"finishedAt"`
-	Log            []string `json:"log"`
-	Classification *struct {
+	Pod                string   `json:"pod"`
+	Container          string   `json:"container"`
+	Restarts           int32    `json:"restarts"`
+	Reason             string   `json:"reason"`
+	ExitCode           int32    `json:"exitCode"`
+	FinishedAt         string   `json:"finishedAt"`
+	Log                []string `json:"log"`
+	LogUnavailable     bool     `json:"logUnavailable,omitempty"`
+	TerminationMessage string   `json:"terminationMessage,omitempty"`
+	Classification     *struct {
 		Kind        string `json:"kind"`
 		Summary     string `json:"summary"`
 		LineHint    string `json:"lineHint"`
@@ -150,6 +152,13 @@ func renderCrash(c *crashReport) string {
 		for _, l := range c.Log {
 			fmt.Fprintf(&b, "  %s\n", l)
 		}
+		return b.String()
+	}
+	if c.LogUnavailable {
+		b.WriteString("\nIts log couldn't be read: the server it ran on may be unreachable, or the log is already gone.\n")
+	}
+	if c.TerminationMessage != "" {
+		fmt.Fprintf(&b, "\ntermination message:\n  %s\n", strings.ReplaceAll(c.TerminationMessage, "\n", "\n  "))
 	}
 	return b.String()
 }
