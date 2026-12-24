@@ -62,7 +62,7 @@ export function VolumeBackupSettings({
       {on && (
         <>
           <div className="overflow-x-auto">
-            <CronPicker value={b.schedule || fallback} onChange={(schedule) => onChange({ ...b, schedule })} />
+            <CronPicker value={b.schedule ?? fallback} onChange={(schedule) => onChange({ ...b, schedule })} />
           </div>
           <Field label="Keep for" hint="Older backups are deleted, except the newest three. 0 keeps them forever." htmlFor={`${id}-keep`}>
             <WithSuffix suffix="days">
