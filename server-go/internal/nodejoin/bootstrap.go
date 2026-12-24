@@ -143,7 +143,10 @@ func RenderScript(p ScriptParams) (string, error) {
 		return "", fmt.Errorf("RenderScript: parse: %w", err)
 	}
 	var buf bytes.Buffer
-	if err := tpl.Execute(&buf, p); err != nil {
+	if err := tpl.Execute(&buf, struct {
+		ScriptParams
+		NodePrep string
+	}{p, nodePrepScript}); err != nil {
 		return "", fmt.Errorf("RenderScript: execute: %w", err)
 	}
 	return buf.String(), nil
@@ -255,6 +258,7 @@ KUSO_TOKEN='{{.JTI}}'
 log() { printf '\033[1;36m[kuso]\033[0m %s\n' "$*" >&2; }
 err() { printf '\033[1;31m[kuso]\033[0m %s\n' "$*" >&2; }
 
+{{.NodePrep}}
 require() {
   for cmd in "$@"; do
     if ! command -v "$cmd" >/dev/null 2>&1; then
@@ -397,7 +401,6 @@ REGISTRY_HOST=$(extract registryHost)
 REGISTRY_IP=$(extract registryIP)
 REGISTRY_USER=$(extract registryUsername)
 REGISTRY_PASS=$(extract registryPassword)
-REGISTRY_MARKER=$(extract registryAuthMarker)
 INSTALL_CMD=$(printf '%s' "$RESPONSE" | sed -nE 's/.*"installCommand"[[:space:]]*:[[:space:]]*"(([^"\\]|\\.)*)".*/\1/p' | head -n1)
 # JSON un-escape it into a runnable shell line: \" and \\, and the
 # & < > that Go's encoder writes for & < >.
@@ -409,69 +412,9 @@ if [ -z "$INSTALL_CMD" ]; then
   exit 5
 fi
 
-# ---------- in-cluster registry wiring ----------
-# Build images live in an in-cluster registry served over plain HTTP at
-# a ClusterIP. A worker needs two things to pull from it, and the k3s
-# agent install does NOT set either up:
-#
-#   1. /etc/hosts: containerd resolves the registry host from the HOST
-#      netns, which has no cluster DNS — so without a hosts entry the
-#      pull dies with "lookup …: Try again". Pin host -> ClusterIP.
-#   2. registries.yaml: tell containerd to use http:// (not https) and
-#      skip TLS verify for that host, else the pull tries https and
-#      fails on the plain-HTTP registry.
-#
-# Both files are idempotent + persist across reboots. Skipped when the
-# server didn't advertise a registry (older control planes).
-if [ -n "$REGISTRY_HOST" ] && [ -n "$REGISTRY_IP" ]; then
-  REG_NAME="${REGISTRY_HOST%%:*}"   # strip :port for the /etc/hosts name
-  log "wiring in-cluster registry $REGISTRY_HOST ($REGISTRY_IP)"
-  if ! grep -q "[[:space:]]$REG_NAME\$" /etc/hosts 2>/dev/null; then
-    printf '%s %s\n' "$REGISTRY_IP" "$REG_NAME" >> /etc/hosts
-  fi
-  mkdir -p /etc/rancher/k3s
-  cat > /etc/rancher/k3s/registries.yaml <<REG_EOF
-mirrors:
-  "$REGISTRY_HOST":
-    endpoint:
-      - "http://$REGISTRY_HOST"
-configs:
-  "$REGISTRY_HOST":
-    tls:
-      insecure_skip_verify: true
-REG_EOF
-  # kuso-registry credential (staged auth rollout): written whenever the
-  # server has minted one, so this node can still pull once the registry
-  # requires auth. The marker line is what the server's per-node probe
-  # greps for; it identifies the credential without revealing it.
-  if [ -n "$REGISTRY_USER" ] && [ -n "$REGISTRY_PASS" ] && [ -n "$REGISTRY_MARKER" ]; then
-    cat >> /etc/rancher/k3s/registries.yaml <<REG_EOF
-    auth:
-      username: "$REGISTRY_USER"
-      password: "$REGISTRY_PASS"
-# kuso-registry-auth: $REGISTRY_MARKER
-REG_EOF
-  fi
-  chmod 600 /etc/rancher/k3s/registries.yaml
-else
-  log "no registry advertised by control plane — skipping registry wiring"
-fi
-
-# ---------- kernel tuning ----------
-# k3s + workload pods + Promtail + helm operator etc. each allocate
-# inotify watchers. Distro defaults (max_user_instances=128) get
-# exhausted around ~30 pods, producing silent "failed to create
-# fsnotify watcher: too many open files" failures inside pods (config
-# reloaders, Next.js servers, etc). Bump before the agent starts so
-# the new node lands with workable limits. Persisted to sysctl.d so
-# it survives reboot. Matches the same tuning applied on the control
-# plane by install.sh.
-log "tuning kernel limits (fs.inotify) for k3s + many pods"
-cat > /etc/sysctl.d/99-kuso-inotify.conf <<SYSCTL_EOF
-fs.inotify.max_user_instances = 8192
-fs.inotify.max_user_watches = 524288
-SYSCTL_EOF
-sysctl -p /etc/sysctl.d/99-kuso-inotify.conf >/dev/null 2>&1 || true
+# ---------- registry + kernel limits ----------
+wire_registry "$REGISTRY_HOST" "$REGISTRY_IP" "$REGISTRY_USER" "$REGISTRY_PASS"
+tune_inotify
 
 # ---------- run k3s install ----------
 log "joining cluster as ${NODE_NAME_VAL:-$HOSTNAME}"

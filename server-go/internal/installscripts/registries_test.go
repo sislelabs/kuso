@@ -39,7 +39,7 @@ func sh(t *testing.T, script string) (string, error) {
 }
 
 const foreignRegistries = `# our mirrors
-mirrors:
+mirrors: # Hetzner first
     docker.io:
         endpoint:
             - "https://mirror.example"
@@ -63,7 +63,7 @@ configs:
 // The installer used to replace registries.yaml wholesale, losing an
 // operator's mirrors and private-registry credentials.
 func TestMergeRegistriesKeepsOtherEntries(t *testing.T) {
-	for _, script := range []string{"install.sh", "uninstall.sh"} {
+	for _, script := range []string{"uninstall.sh", "registry-auth-node.sh", "../server-go/internal/nodejoin/node_prep.sh"} {
 		if shellFunc(t, script, "merge_registries") != shellFunc(t, "install.sh", "merge_registries") {
 			t.Fatalf("merge_registries in %s differs from install.sh's", script)
 		}
@@ -77,7 +77,7 @@ func TestMergeRegistriesKeepsOtherEntries(t *testing.T) {
 	if err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
-	for _, want := range []string{"docker.io", "https://mirror.example", "private.example:5000", "password: p", "last.example",
+	for _, want := range []string{"# our mirrors", "mirrors: # Hetzner first", "docker.io", "https://mirror.example", "private.example:5000", "password: p", "last.example",
 		`password: "abc123"`, "http://" + kusoReg, "# kuso-registry-auth: "} {
 		if !strings.Contains(out, want) {
 			t.Errorf("missing %q in:\n%s", want, out)

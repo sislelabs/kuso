@@ -42,14 +42,17 @@ The script fetched by `GET /bootstrap?token=<jti>` runs in this order:
    inside `installCommand` — they are never returned as separate fields,
    so a script error path can't echo the cluster secret.)
 5. **Wires the in-cluster registry** (when the control plane advertised
-   one): appends `<registryIP> <registryHost-without-port>` to
-   `/etc/hosts` and writes `/etc/rancher/k3s/registries.yaml` (mode 600)
-   pointing the registry at plain `http://` with `insecure_skip_verify`,
-   plus an `auth:` block when a registry credential was returned. This is
-   required — the k3s agent install does NOT set it up, and without it
-   the node can't pull build images (see Troubleshooting). Both files
-   are idempotent and survive reboot.
-6. Tunes `fs.inotify` sysctls (persisted to `/etc/sysctl.d`).
+   one): points `<registryHost-without-port>` at `<registryIP>` in
+   `/etc/hosts`, replacing an older address, and adds the registry to
+   `/etc/rancher/k3s/registries.yaml` as plain `http://` with
+   `insecure_skip_verify`, plus an `auth:` block when a registry credential
+   was returned. Other mirrors and credentials in that file are kept and
+   the old file is saved as `registries.yaml.bak.<time>`; inline mappings
+   or tabs in it stop the join with a message, before k3s is installed.
+   This is required: the k3s agent install does NOT set it up, and without
+   it the node can't pull build images (see Troubleshooting).
+6. Tunes `fs.inotify` sysctls (persisted to `/etc/sysctl.d`). The SSH join
+   does steps 5 and 6 too.
 7. Writes `/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-kuso-system-reserved.conf`
    unless it exists: `systemReserved.memory` of 384 MiB + 1/32 of RAM,
    512 to 768 MiB, so pods aren't scheduled into the memory k3s and
@@ -291,9 +294,9 @@ the node can't pull from the in-cluster registry. Diagnose in order:
    in the pull error ⇒ the node has no `/etc/hosts` entry for the
    registry (its containerd resolves from the host netns, not cluster
    DNS). A `https://` in the error ⇒ no `registries.yaml`. Both are
-   written automatically by current bootstraps; on a node that joined
-   before this fix, add them by hand (copy from a working node) or
-   re-run the bootstrap one-liner.
+   written automatically by both join paths now; on a node that joined
+   without them, run a new bootstrap one-liner on it, then
+   `systemctl restart k3s-agent` so containerd reads `registries.yaml`.
 
 **Stop the crash-looping immediately:** `kubectl cordon <node>` then
 delete the stuck pods so they reschedule onto healthy nodes. Uncordon

@@ -104,6 +104,7 @@ func (h *KubernetesHandler) JoinNode(w http.ResponseWriter, r *http.Request) {
 		NodeLabels:  kusoNodeLabels(body.Labels),
 		NodeName:    body.Name,
 		K3sVersion:  nodejoin.ServerK3sVersion(h.Kube.Clientset),
+		Registry:    joinRegistry(ctx, h.Kube, h.Namespace, h.RegistryAuth, h.Logger),
 	})
 	// The k3s token went to that host whether or not the install then
 	// succeeded, so both outcomes are recorded.
