@@ -88,6 +88,7 @@ func TestSettledUpdateNoticesClose(t *testing.T) {
 	}{
 		"nothing changed":               {behind, UpdateStatus{Phase: "failed", Updated: now}, nil},
 		"not polled yet":                {State{Current: "v1.0.1"}, UpdateStatus{}, nil},
+		"latest release refused":        {State{Current: "v1.0.1", Latest: "v1.0.1", LastCheckError: "verify manifest signature"}, UpdateStatus{}, nil},
 		"up to date, manual steps owed": {current, UpdateStatus{Phase: "done", Message: "done with warnings", Updated: now}, []int64{1, 2, 3}},
 		"up to date after a clean run":  {current, clean, []int64{1, 2, 3, 4}},
 		"clean run, newer release out":  {behind, clean, []int64{3, 4}},

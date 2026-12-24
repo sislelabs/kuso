@@ -101,7 +101,9 @@ func (s *Service) closeUpdates(ctx context.Context, st State, run UpdateStatus) 
 	if s.Notify == nil {
 		return
 	}
-	upToDate := st.Latest != "" && !st.NeedsUpdate
+	// A failed or refused poll leaves the last good answer in place: it says
+	// nothing about the release that was refused.
+	upToDate := st.Latest != "" && !st.NeedsUpdate && st.LastCheckError == ""
 	clean := run.Phase == "done" && !strings.Contains(run.Message, "with warnings")
 	if !upToDate && !clean {
 		return
@@ -131,9 +133,12 @@ func (s *Service) closeUpdates(ctx context.Context, st State, run UpdateStatus) 
 			}
 		}
 	}
-	why := "Running " + st.Current + "."
+	title, why := "✓ kuso update finished", "Running "+st.Current+"."
+	if upToDate {
+		title = "✓ kuso is up to date"
+	}
 	if err := s.Notify.CloseRows(notify.Event{
-		Type: notify.EventUpdateAvailable, Title: "✓ kuso is up to date", Description: why, Body: why, URL: updatesURL,
+		Type: notify.EventUpdateAvailable, Title: title, Description: why, Body: why, URL: updatesURL,
 		Extra: map[string]string{"state": "resolved"},
 	}, over); err != nil && s.Logger != nil {
 		s.Logger.Warn("updater: close events", "err", err)

@@ -269,7 +269,7 @@ const closerKeys = `(CASE "type"
 	WHEN 'preview.reclaimed' THEN ARRAY['preview|' || p || '|' || e]
 	WHEN 'addon.recovered' THEN ARRAY['addon|' || p || '|' || (x->>'addon')]
 	WHEN 'security.addon_image_updated' THEN ARRAY[CASE WHEN "severity" = 'info' THEN 'image|' || p || '|' || (x->>'addon') END]
-	WHEN 'update.available' THEN ARRAY['update|available', CASE WHEN x->>'state' = 'resolved' THEN 'update|failed' END, CASE WHEN x ? 'clean' THEN 'update|partial' END]
+	WHEN 'update.available' THEN ARRAY[CASE WHEN COALESCE(x->>'state', '') <> 'resolved' THEN 'update|available' END]
 	WHEN 'update.failed' THEN ARRAY['update|failed']
 	WHEN 'update.partial' THEN ARRAY['update|failed', 'update|partial']
 	WHEN 'deploy.rolledback' THEN ARRAY['rollback|' || ps || e, 'rollback|' || ps || '*']
