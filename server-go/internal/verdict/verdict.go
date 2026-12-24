@@ -1,9 +1,10 @@
 // Package verdict is the deploy check: once a new version of an
 // environment serves, it watches it for a window and answers healthy,
 // regressed (with the evidence) or inconclusive (too little traffic to
-// tell). The signals are the error fingerprints the error scanner stored,
-// the request log, the pods' restarts and readiness, and the service's
-// own HTTP checks. The guard and the PR report act on the answer.
+// tell, or a server restarted meanwhile). The signals are the error
+// fingerprints the error scanner stored, the request log, the pods'
+// restarts and readiness, and the service's own HTTP checks. The guard and
+// the PR report act on the answer.
 package verdict
 
 import (
@@ -41,6 +42,7 @@ const (
 	KindErrorRate   = "error_rate"
 	KindLatency     = "latency"
 	KindLowTraffic  = "low_traffic"
+	KindNodeRestart = "node_restart"
 )
 
 // Evidence is one finding behind a verdict. Regressed findings make the
@@ -80,6 +82,9 @@ type Signals struct {
 	// NotReady counts pods of the new version that served and then
 	// stopped being ready.
 	NotReady int `json:"notReady"`
+	// NodeRestarted: a node running the new version went away during the
+	// window, so errors and failed checks may be its doing.
+	NodeRestarted bool `json:"nodeRestarted,omitempty"`
 	// RequestLog is false when Traefik's access log isn't collected, so
 	// there is no traffic to judge.
 	RequestLog bool `json:"requestLog"`
@@ -173,6 +178,17 @@ func Decide(s Signals, checks []CheckResult) (state, summary string, evidence []
 			evidence = append(evidence, Evidence{Kind: KindLatency, Regressed: true,
 				Summary: fmt.Sprintf("p95 latency %d ms, was %d ms", s.Current.P95Ms, s.Baseline.P95Ms)})
 		}
+	}
+
+	// A crash of the app itself still counts; anything else could be the
+	// node's restart.
+	if s.NodeRestarted && s.Restarts == 0 {
+		for i := range evidence {
+			evidence[i].Regressed = false
+		}
+		const why = "a server running the new version restarted during the check, so it can't be judged"
+		evidence = append(evidence, Evidence{Kind: KindNodeRestart, Summary: why})
+		return StateInconclusive, why, evidence
 	}
 
 	var regressed []string

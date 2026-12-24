@@ -45,6 +45,8 @@ func TestDecide(t *testing.T) {
 		"check answers 500":        {s: steady, checks: []CheckResult{{Path: "/checkout", Expect: 200, Status: 500}}, want: StateRegressed, kind: KindCheckFailed, in: "check GET /checkout answered 500, expected 200"},
 		"check body lacks":         {s: steady, checks: []CheckResult{{Path: "/", Expect: 200, Status: 200, Contains: "Add to cart"}}, want: StateRegressed, in: `doesn't contain "Add to cart"`},
 		"check times out":          {s: steady, checks: []CheckResult{{Path: "/", Expect: 200, Error: "timed out after 5s"}}, want: StateRegressed, in: "failed: timed out after 5s"},
+		"node restarted":           {s: with(func(s *Signals) { s.NodeRestarted, s.Current = true, traffic(200, 50, 130) }), checks: []CheckResult{{Path: "/", Expect: 200, Error: "refused"}}, want: StateInconclusive, in: "a server running the new version restarted"},
+		"crash and node restart":   {s: with(func(s *Signals) { s.NodeRestarted, s.Restarts = true, 1 }), want: StateRegressed, kind: KindRestarts},
 		"several, first leads the": {s: with(func(s *Signals) { s.Restarts, s.NotReady = 1, 1 }), want: StateRegressed, in: "(and 1 more)"},
 	} {
 		t.Run(name, func(t *testing.T) {

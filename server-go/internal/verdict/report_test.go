@@ -34,7 +34,7 @@ func TestReportBody(t *testing.T) {
 		"| Deploy check | 1 new error never seen before this deploy; went back to build b1 |",
 		"| New errors | 9x `TypeError: cart \\| is undefined` |",
 		"| p95 latency | 340 ms (+240 ms against the version before) |",
-		"**api** · ⚪ not enough traffic to judge",
+		"**api** · ⚪ not verified",
 		"| New errors | none |",
 	} {
 		if !strings.Contains(body, want) {
