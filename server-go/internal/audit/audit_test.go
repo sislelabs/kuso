@@ -146,6 +146,13 @@ func TestAuditLogAndReadbacks(t *testing.T) {
 	if webTotal != 1 || len(web) != 1 || web[0].App != "web" {
 		t.Fatalf("GetForApp web total=%d len=%d, want 1/1 app=web", webTotal, len(web))
 	}
+	// Most actions on a service record no phase.
+	s.Log(ctx, Entry{Pipeline: "proj-a", App: "web", Action: "service.update"})
+	s.Log(ctx, Entry{Pipeline: "proj-a", App: "web", Phase: "staging", Action: "service.wake"})
+	web, webTotal, _, err = s.GetForApp(ctx, "proj-a", "production", "web", time.Time{}, 100)
+	if err != nil || webTotal != 2 || len(web) != 2 || web[0].Action != "service.update" {
+		t.Errorf("production's rows of web: total=%d %+v (%v), want its own and the service's", webTotal, web, err)
+	}
 	if webMore {
 		t.Error("GetForApp complete result claimed more=true")
 	}
