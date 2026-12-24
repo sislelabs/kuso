@@ -198,7 +198,7 @@ func (cp *controlPlane) startLeaderRepairs(workCtx context.Context) {
 	// Not in the liveness registry: it beats on no fixed tick.
 	cp.goSafe(logger, "secretguard", func() {
 		(&secretguard.Guard{
-			Kube: cp.kubeClient, Namespace: cp.namespace, Emit: cp.notifyDisp.Emit,
+			Kube: cp.kubeClient, Namespace: cp.namespace, Notify: cp.notifyDisp,
 			Logger:          logger.With("component", "secretguard"),
 			MissingFromCopy: cp.projSvc.VarsMissingFromCopy,
 		}).Run(workCtx)
