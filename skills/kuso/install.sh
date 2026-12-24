@@ -88,6 +88,8 @@ if ! fetch_all; then
   RAW_BASE="https://raw.githubusercontent.com/sislelabs/kuso/main/skills/kuso"
   fetch_all || { echo "error: failed to download the skill from ${RAW_BASE}" >&2; exit 1; }
 fi
+# A repo can carry links that lead out of it; replace them, never follow them.
+[[ -L "${TARGET_DIR}/references" ]] && rm -f "${TARGET_DIR}/references"
 # Only what the last install wrote: you may keep notes of your own there.
 while IFS= read -r f; do
   case "$f" in
@@ -95,10 +97,14 @@ while IFS= read -r f; do
     references/*.md) rm -f "${TARGET_DIR}/$f" ;;
   esac
 done < <(sed -n 's/^files://p' "${TARGET_DIR}/.installed" 2>/dev/null | tr ' ' '\n')
+rm -f "${TARGET_DIR}/SKILL.md"
 cp "${STAGE}/SKILL.md" "${TARGET_DIR}/SKILL.md"
 if [[ -d "${STAGE}/references" ]]; then
   mkdir -p "${TARGET_DIR}/references"
-  cp "${STAGE}/references/"*.md "${TARGET_DIR}/references/"
+  for f in "${STAGE}/references/"*.md; do
+    rm -f "${TARGET_DIR}/references/${f##*/}"
+    cp "$f" "${TARGET_DIR}/references/"
+  done
 fi
 
 # Track the version we installed so future runs of this script can
