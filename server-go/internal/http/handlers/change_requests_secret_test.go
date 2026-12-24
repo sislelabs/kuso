@@ -6,9 +6,10 @@ import "testing"
 // route that doesn't set variables, can't.
 func TestSecretInLetsPlainVariablesThrough(t *testing.T) {
 	const (
-		svcVar  = "PUT /api/projects/{project}/services/{service}/env-vars/{name}"
-		changes = "POST /api/projects/{project}/services/{service}/changes"
-		patch   = "PATCH /api/projects/{project}/addons/{addon}"
+		svcVar   = "PUT /api/projects/{project}/services/{service}/env-vars/{name}"
+		changes  = "POST /api/projects/{project}/services/{service}/changes"
+		settings = "PATCH /api/projects/{project}/services/{service}"
+		patch    = "PATCH /api/projects/{project}/addons/{addon}"
 	)
 	for _, c := range []struct {
 		route, name, body string
@@ -24,10 +25,35 @@ func TestSecretInLetsPlainVariablesThrough(t *testing.T) {
 		{changes, "", `{"envSet":[{"name":"LOG_LEVEL","value":"debug"},{"name":"STRIPE_SECRET","value":"sk"}]}`, true},
 		{changes, "", `{"envSet":[{"value":"debug"}]}`, true},
 		{patch, "LOG_LEVEL", `{"value":"debug"}`, true},
+		{settings, "", `{"command":["sh","-c","PGPASSWORD=hunter2 psql"]}`, true},
+		{settings, "", `{"release":{"command":["migrate","--password","hunter2"]}}`, true},
+		{settings, "", `{"release":{"command":["migrate","--password","$DB_PASSWORD"]}}`, false},
+		{settings, "", `{"static":{"buildCmd":"NPM_TOKEN=hunter2 npm ci"}}`, true},
+		{settings, "", `{"displayName":"password reset","command":["npm","start"]}`, false},
+		{settings, "", `{"repo":{"url":"https://hunter2@github.com/a/b"}}`, true},
+		{settings, "", "{\"pa\u017f\u017fword\":\"hunter2\"}", true},
+		{"PUT /api/projects/{project}/services/{service}/shared-env-keys", "", `{"keys":["API_TOKEN","OTHER"]}`, false},
 	} {
 		got := secretIn([]byte(c.body), plainVarRoutes[c.route], c.name)
 		if (got != "") != c.secret {
 			t.Errorf("%s %s %s: secretIn = %q, want secret=%v", c.route, c.name, c.body, got, c.secret)
+		}
+	}
+}
+
+func TestRepeatedKey(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"release":{"command":["x"]},"release":{"timeoutSeconds":90}}`: "release",
+		`{"release":{"a":1,"A":2}}`:                                     "A",
+		`{"list":[{"a":1},{"a":1,"b":[{"c":1,"c":2}]}]}`:                "c",
+		"{\"release\":1,\"relea\u017fe\":2}":                            "relea\u017fe",
+		`{"a":{"x":1},"b":{"x":1},"c":[{"x":1},{"x":2}]}`:               "",
+		`[1,"a","a",null]`:                                              "",
+		`"a"`:                                                           "",
+		``:                                                              "",
+	} {
+		if got := repeatedKey([]byte(body)); got != want {
+			t.Errorf("%s: %q, want %q", body, got, want)
 		}
 	}
 }

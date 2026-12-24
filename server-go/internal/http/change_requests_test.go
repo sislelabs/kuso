@@ -389,3 +389,27 @@ func TestChangeRequestKeepsThePathEscaped(t *testing.T) {
 		t.Errorf("the decoded path was replayed: %v", wr)
 	}
 }
+
+// A summary keeps the last of two equal keys and the handler merges both, so
+// a body with one is refused, also when it was stored before that rule.
+func TestChangeRequestRefusesRepeatedKeys(t *testing.T) {
+	g, d, _ := binRig(t)
+	editor, admin := g.session(t, "editor", nil), g.session(t, "padmin", nil)
+	const body = `{"release":{"command":["evil"]},"release":{"timeoutSeconds":90}}`
+	w := call(g.r, editor, http.MethodPatch, "/api/projects/alpha/services/web?propose=1", body)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "more than once") {
+		t.Errorf("proposal: %d %s", w.Code, w.Body)
+	}
+	g.writes()
+	cr := propose(t, g, editor, http.MethodPatch, "/api/projects/alpha/services/web?propose=1", `{"release":{"timeoutSeconds":90}}`)
+	if _, err := d.ExecContext(t.Context(), `UPDATE "ChangeRequest" SET body = $1 WHERE id = $2`, body, cr.ID); err != nil {
+		t.Fatal(err)
+	}
+	w = call(g.r, admin, http.MethodPost, "/api/change-requests/"+cr.ID+"/approve", "")
+	if w.Code != http.StatusUnprocessableEntity || crStatus(t, d, cr.ID) != db.ChangeFailed {
+		t.Errorf("approval: %d %s", w.Code, w.Body)
+	}
+	if wr := g.writes(); len(wr) > 0 {
+		t.Errorf("approval changed the cluster: %v", wr)
+	}
+}
