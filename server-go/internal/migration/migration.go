@@ -180,15 +180,23 @@ func (s *Service) importOneProject(ctx context.Context, c CoolifyClient, project
 		return
 	}
 
-	addonSlugs := coolify.AssignAddonSlugs(items)
+	// Named over the whole Coolify project, not the picked part: a second
+	// import of the other "db" must not land on the first one's addon.
+	group := slices.DeleteFunc(slices.Clone(all), func(it coolify.Item) bool {
+		return it.ProjectName != items[0].ProjectName || it.Verdict.Action != "migrate"
+	})
+	addonSlugs := coolify.AssignAddonSlugs(group)
+	imported := map[*coolify.Database]string{}
 	for _, it := range items {
 		if it.Database == nil {
 			continue
 		}
-		s.importDatabase(ctx, projectSlug, addonSlugs[it.Database], it, out)
+		if s.importDatabase(ctx, projectSlug, addonSlugs[it.Database], it, out) {
+			imported[it.Database] = addonSlugs[it.Database]
+		}
 	}
-	slugs := coolify.AssignServiceSlugs(items)
-	hosts := coolify.NewHosts(all, addonSlugs)
+	slugs := coolify.AssignServiceSlugs(group)
+	hosts := coolify.NewHosts(all, imported)
 	for _, it := range items {
 		if it.App == nil {
 			continue
@@ -320,8 +328,8 @@ func (s *Service) checkExistingServiceRepo(ctx context.Context, project, service
 // importDatabase creates the KusoAddon for a Coolify standalone DB.
 // Unsupported types (anything coolify.AddonKindFromCoolify doesn't
 // recognise) are stamped as skip rows so the operator knows the row
-// was seen but not provisioned.
-func (s *Service) importDatabase(ctx context.Context, projectSlug, addonName string, it coolify.Item, out *Result) {
+// was seen but not provisioned. Reports whether the addon is there.
+func (s *Service) importDatabase(ctx context.Context, projectSlug, addonName string, it coolify.Item, out *Result) bool {
 	kind := coolify.AddonKindFromCoolify(it.Database.DatabaseType)
 	if kind == "" {
 		out.Skipped = append(out.Skipped, Detail{
@@ -329,7 +337,7 @@ func (s *Service) importDatabase(ctx context.Context, projectSlug, addonName str
 			Name:   it.Name,
 			Reason: "unsupported database type " + it.Database.DatabaseType,
 		})
-		return
+		return false
 	}
 	req := addons.CreateAddonRequest{
 		Name:    addonName,
@@ -343,10 +351,15 @@ func (s *Service) importDatabase(ctx context.Context, projectSlug, addonName str
 				Name:   projectSlug + "/" + addonName,
 				Reason: err.Error(),
 			})
-			return
+			return false
 		}
-		// Already exists — fine; the operator can re-run the wizard.
-		return
+		out.Dropped = append(out.Dropped, Detail{
+			Kind:   "addon",
+			Name:   projectSlug + "/" + addonName,
+			Reason: "already existed; the variables that reference it use that one, so check it is from an earlier import",
+		})
+		return true
 	}
 	out.AddonsCreated++
+	return true
 }
