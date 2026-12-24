@@ -458,7 +458,11 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 		}
 	}
 	scopedEnv := strings.TrimSpace(r.URL.Query().Get("env"))
-	undo, dryRun := r.URL.Query().Get("mode") == "undo", r.URL.Query().Get("dryRun") == "true"
+	undo := r.URL.Query().Get("mode") == "undo"
+	dryRun, ok := queryDryRun(w, r)
+	if !ok {
+		return
+	}
 	if rev.Kind == "service" && undo && scopedEnv == "" {
 		if snap, ok := projects.UndoSnapshot(rev.Snapshot); ok {
 			h.undoConfig(ctx, w, rev, snap, dryRun)

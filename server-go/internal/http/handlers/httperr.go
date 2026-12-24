@@ -2,10 +2,13 @@ package handlers
 
 import (
 	"net/http"
+	"net/url"
 	"strings"
 
+	"github.com/go-chi/chi/v5"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"kuso/server/internal/audit"
 	"kuso/server/internal/httperr"
 )
 
@@ -81,9 +84,68 @@ func kubeErrStatus(err error) (status int, ok bool) {
 	return 0, false
 }
 
-// queryDryRun reports ?dryRun=true (or 1): validate and describe the
-// change, write nothing.
-func queryDryRun(r *http.Request) bool {
-	v := r.URL.Query().Get("dryRun")
-	return v == "true" || v == "1"
+// queryDryRun reads ?dryRun: true or 1 validates and describes the change
+// and writes nothing; false, 0 or no parameter makes it. Anything else is
+// answered with a 400 (ok is false), since a preview misread as the real
+// thing makes the change.
+func queryDryRun(w http.ResponseWriter, r *http.Request) (dry, ok bool) {
+	vals, err := dryRunValues(r)
+	switch {
+	case err != nil:
+		writeErr(w, http.StatusBadRequest, "bad query: "+err.Error())
+		return false, false
+	case len(vals) == 0:
+		return false, true
+	case len(vals) == 1 && (vals[0] == "true" || vals[0] == "1"):
+		audit.NothingToLog(r.Context())
+		return true, true
+	case len(vals) == 1 && (vals[0] == "false" || vals[0] == "0"):
+		return false, true
+	}
+	writeErr(w, http.StatusBadRequest, "dryRun must be given once, as true or false (1 or 0)")
+	return false, false
+}
+
+// dryRunValues are the values of dryRun in the query, in any spelling of
+// the name's case. The error is a query that can't be read in full, where
+// url.URL.Query leaves parts out silently.
+func dryRunValues(r *http.Request) ([]string, error) {
+	q, err := url.ParseQuery(r.URL.RawQuery)
+	if err != nil {
+		return nil, err
+	}
+	var vals []string
+	for k, v := range q {
+		if strings.EqualFold(k, "dryRun") {
+			vals = append(vals, v...)
+		}
+	}
+	return vals, nil
+}
+
+// RefuseUnsupportedDryRun refuses ?dryRun=true on a change that has no
+// preview (supported lists the ones that do, as "METHOD pattern"), rather
+// than making it.
+func RefuseUnsupportedDryRun(supported map[string]string) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method {
+			case http.MethodGet, http.MethodHead, http.MethodOptions:
+				next.ServeHTTP(w, r)
+				return
+			}
+			rc := chi.RouteContext(r.Context())
+			if rc == nil || supported[r.Method+" "+rc.RoutePattern()] != "" || IsConsolePath(r.URL.Path) {
+				next.ServeHTTP(w, r)
+				return
+			}
+			if dry, ok := queryDryRun(w, r); !ok {
+				return
+			} else if dry {
+				writeErr(w, http.StatusBadRequest, "this request has no dry run, so nothing was done; send it without dryRun to make the change")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }

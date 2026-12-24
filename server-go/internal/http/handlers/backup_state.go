@@ -73,7 +73,10 @@ func (h *BackupHandler) RestoreState(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "restore unavailable: no kube client")
 		return
 	}
-	dryRun := r.URL.Query().Get("dryRun") == "true"
+	dryRun, ok := queryDryRun(w, r)
+	if !ok {
+		return
+	}
 	if !dryRun && !h.takeRestoreToken() {
 		writeErr(w, http.StatusTooManyRequests, "restore rate limit exceeded — wait a few minutes between restores")
 		return

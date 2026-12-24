@@ -200,11 +200,17 @@ func MarkRequest(ctx context.Context) (context.Context, func() bool) {
 	return context.WithValue(ctx, markKey{}, m), m.Load
 }
 
-// Log writes one entry. No-op when disabled or DB is nil.
-func (s *Service) Log(ctx context.Context, e Entry) {
+// NothingToLog says the request under ctx is a preview, so MarkRequest's
+// caller writes no generic row for it.
+func NothingToLog(ctx context.Context) {
 	if m, _ := ctx.Value(markKey{}).(*atomic.Bool); m != nil {
 		m.Store(true)
 	}
+}
+
+// Log writes one entry. No-op when disabled or DB is nil.
+func (s *Service) Log(ctx context.Context, e Entry) {
+	NothingToLog(ctx)
 	if s == nil || !s.Enabled || s.DB == nil {
 		return
 	}

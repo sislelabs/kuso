@@ -235,7 +235,7 @@ func (h *ProjectsHandler) Mount(r chi.Router) {
 	// callers need to know the cost (brief downtime + DNS cutover).
 	r.Post("/api/projects/{project}/services/{service}/rename", h.RenameService)
 	// Config-as-code: plan/apply a kuso.yml against the project. Body
-	// is the raw YAML; ?dryRun=1 returns the plan without writing.
+	// is the raw YAML; ?dryRun=1 (or true) returns the plan without writing.
 	r.Post("/api/projects/{project}/apply", h.Apply)
 	// Config-as-code: export the project's live state as a kuso.yaml
 	// document. The result re-planned against the cluster is a no-op.
@@ -1655,7 +1655,11 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 		h.Logger.Warn("apply: kept addon data not checked", "project", f.Project, "err", err)
 	}
 	plan.Cost = h.planCost(ctx, spec.ExecNamespace(ctx, h.Kube, h.Namespace, f.Project), f, plan)
-	if r.URL.Query().Get("dryRun") == "1" {
+	dryRun, ok := queryDryRun(w, r)
+	if !ok {
+		return
+	}
+	if dryRun {
 		writeJSON(w, http.StatusOK, plan)
 		return
 	}
@@ -2092,7 +2096,11 @@ func (h *ProjectsHandler) ApplyServiceChanges(w http.ResponseWriter, r *http.Req
 		}
 	}
 	req.EnvNow = func(ctx context.Context) ([]projects.EnvVar, error) { return h.envSeenBy(ctx, project, service) }
-	if queryDryRun(r) {
+	dryRun, ok := queryDryRun(w, r)
+	if !ok {
+		return
+	}
+	if dryRun {
 		prev, err := h.Svc.PreviewServiceChanges(ctx, project, service, req)
 		if err != nil {
 			h.failServiceChanges(w, "preview service changes", err)
