@@ -131,6 +131,41 @@ func (r *Reconciler) MarkRetained(ctx context.Context, plan *Plan, project strin
 	return nil
 }
 
+// MarkRotated fills plan.SecretsToRotate, for an apply that will run with
+// ApplyOpts.RotateSecrets.
+func (r *Reconciler) MarkRotated(ctx context.Context, plan *Plan, f *File) error {
+	if r.Secrets == nil {
+		return nil
+	}
+	for _, s := range f.Services {
+		gen := generatedKeys(s)
+		if len(gen) == 0 || slices.Contains(plan.ServicesToCreate, s.Name) {
+			continue
+		}
+		have, err := r.Secrets.ListKeys(ctx, f.Project, s.Name, "")
+		if err != nil {
+			return fmt.Errorf("read %s's secret keys: %w", s.Name, err)
+		}
+		gen = slices.DeleteFunc(gen, func(k string) bool { return !slices.Contains(have, k) })
+		if len(gen) > 0 {
+			plan.SecretsToRotate = append(plan.SecretsToRotate, ExecChange{Resource: "service:" + s.Name, Fields: gen})
+		}
+	}
+	return nil
+}
+
+// generatedKeys are the service's `{generate: …}` keys, sorted.
+func generatedKeys(s ServiceSpec) []string {
+	var out []string
+	for k, v := range s.Env {
+		if v.IsGenerated() {
+			out = append(out, k)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
 // ApplyResult is what the API returns: the plan we executed plus a
 // per-step error list. We don't fail the whole apply on one bad
 // service — we surface every failure so the user can fix them in
@@ -401,6 +436,7 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 	for _, name := range plan.CronsToCreate {
 		if svc, short, ok := strings.Cut(name, "/"); ok {
 			if skippedCreate[svc] {
+				out.Errors = append(out.Errors, StepError{Resource: "cron:" + serviceCronKey(svc, short), Op: "create", Message: "not created: its service " + svc + " could not be created"})
 				continue
 			}
 			if _, err := r.Crons.Add(ctx, f.Project, svc, serviceCronCreateReq(svcCrons[name])); err != nil {
@@ -922,17 +958,10 @@ func mapToEnvVars(in map[string]EnvValue) []projects.EnvVar {
 // unless opts.RotateSecrets is set. Errors are recorded per-step, not
 // fatal, matching the rest of Apply.
 func (r *Reconciler) generateSecrets(ctx context.Context, project, service string, s ServiceSpec, opts ApplyOpts, out *ApplyResult) {
-	// Collect generate directives in deterministic order.
-	gen := make([]string, 0)
-	for k, v := range s.Env {
-		if v.IsGenerated() {
-			gen = append(gen, k)
-		}
-	}
+	gen := generatedKeys(s)
 	if len(gen) == 0 {
 		return
 	}
-	sort.Strings(gen)
 
 	if r.Secrets == nil {
 		out.Errors = append(out.Errors, StepError{
@@ -1021,9 +1050,17 @@ func intPtrAlways(i int) *int {
 }
 
 func (p *Plan) Summary() string {
-	return fmt.Sprintf("svc +%d ~%d -%d =%d  addons +%d ~%d -%d =%d  crons +%d ~%d -%d =%d  envs +%d ~%d =%d",
+	out := fmt.Sprintf("svc +%d ~%d -%d =%d  addons +%d ~%d -%d =%d  crons +%d ~%d -%d =%d  envs +%d ~%d =%d",
 		len(p.ServicesToCreate), len(p.ServicesToUpdate), len(p.ServicesToDelete), len(p.ServicesUnchanged),
 		len(p.AddonsToCreate), len(p.AddonsToUpdate), len(p.AddonsToDelete), len(p.AddonsUnchanged),
 		len(p.CronsToCreate), len(p.CronsToUpdate), len(p.CronsToDelete), len(p.CronsUnchanged),
 		len(p.EnvironmentsToCreate), len(p.EnvironmentsToUpdate), len(p.EnvironmentsUnchanged))
+	if len(p.SecretsToRotate) > 0 {
+		rotated := make([]string, len(p.SecretsToRotate))
+		for i, c := range p.SecretsToRotate {
+			rotated[i] = strings.TrimPrefix(c.Resource, "service:") + " (" + strings.Join(c.Fields, ", ") + ")"
+		}
+		out += "  secrets rotated: " + strings.Join(rotated, "; ")
+	}
+	return out
 }
