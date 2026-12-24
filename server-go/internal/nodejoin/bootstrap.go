@@ -342,11 +342,13 @@ while [ "$ATTEMPT" -lt "$MAX_ATTEMPTS" ]; do
   # the operator hit ends up baked in as http:// but the cluster's
   # ingress redirects to https://. Server-side fix is in publicBaseURL;
   # this catches the same problem if a sysadmin pins the wrong scheme.
-  HTTP_CODE=$(curl -fsSL -o "$TMPF" -w '%{http_code}' \
+  # No -f: curl prints the status (000 without a response) either way.
+  HTTP_CODE=$(curl -sSL -o "$TMPF" -w '%{http_code}' \
     -X POST -H 'Content-Type: application/json' \
     --max-time 30 \
     --data "$PAYLOAD" \
-    "$REGISTER_URL" 2>/dev/null || echo "000")
+    "$REGISTER_URL" 2>/dev/null || true)
+  HTTP_CODE="${HTTP_CODE:-000}"
   RESPONSE=$(cat "$TMPF" 2>/dev/null || true)
   rm -f "$TMPF"
   case "$HTTP_CODE" in
