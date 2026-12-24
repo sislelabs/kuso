@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"testing"
 
 	"kuso/server/internal/kube"
@@ -31,6 +32,9 @@ func TestInversePatchCoversEveryField(t *testing.T) {
 	}
 	if _, ok := inversePatch(PatchServiceRequest{BuildArgs: &map[string]string{}}, kube.KusoServiceSpec{BuildArgs: map[string]string{"NPM_TOKEN": "x"}}); ok {
 		t.Error("stored build args must not be kept in a revision")
+	}
+	if _, ok := inversePatch(PatchServiceRequest{Previews: &PatchPreviewsRequest{Clear: true}}, kube.KusoServiceSpec{Previews: &kube.KusoServicePreviews{ReviewURL: true}}); ok {
+		t.Error("a patch can't put a cleared reviewUrl back, so it isn't undoable")
 	}
 }
 
@@ -85,6 +89,48 @@ func TestUndoRestoresTheSpecBeforeTheChange(t *testing.T) {
 			}
 			if was, is := specJSON(t, before.Spec), specJSON(t, after.Spec); was != is {
 				t.Errorf("undo left a different spec\nwas %s\nis  %s", was, is)
+			}
+		})
+	}
+}
+
+func TestUndoRestoresThePreviewSeed(t *testing.T) {
+	const small, wipe = "npm run seed:small", "npm run wipe-and-seed"
+	for name, req := range map[string]PatchServiceRequest{
+		"with another field": {Port: new(int32(9000)), Previews: &PatchPreviewsRequest{Seed: new(wipe)}},
+		"alone":              {Previews: &PatchPreviewsRequest{Seed: new(wipe)}},
+		"cleared":            {Previews: &PatchPreviewsRequest{Clear: true}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := context.Background()
+			s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/o/p"}}))
+			if _, err := s.AddService(ctx, "alpha", CreateServiceRequest{Name: "web", Runtime: "dockerfile", Port: 8080,
+				Previews: &PatchPreviewsRequest{Seed: new(small)}}); err != nil {
+				t.Fatal(err)
+			}
+			var snap []byte
+			s.RecordRevision = func(_ context.Context, _, _, _, _ string, b []byte) { snap = b }
+			if _, err := s.PatchService(ctx, "alpha", "web", req); err != nil {
+				t.Fatal(err)
+			}
+			undo, ok := UndoSnapshot(snap)
+			if !ok {
+				t.Fatalf("no earlier value stored: %s", snap)
+			}
+			// A seed command is code: who may undo is judged by it.
+			fields, err := s.RevisionExecFields(ctx, "alpha", "service", "web", "", undo)
+			if err != nil || !slices.Contains(fields, ExecFieldPreviewSeed) {
+				t.Errorf("exec fields of the undo = %v, %v; want %s", fields, err, ExecFieldPreviewSeed)
+			}
+			if err := s.RevertServiceSnapshot(ctx, "alpha", "web", undo); err != nil {
+				t.Fatal(err)
+			}
+			svc, err := s.GetService(ctx, "alpha", "web")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if svc.Spec.Previews == nil || svc.Spec.Previews.Seed != small {
+				t.Errorf("previews after the undo = %+v, want seed %q", svc.Spec.Previews, small)
 			}
 		})
 	}
