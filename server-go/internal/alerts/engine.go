@@ -80,6 +80,9 @@ type Engine struct {
 	// every access goes through lastFiredMem/recordFiredMem/dropFiredMem.
 	mu        sync.Mutex
 	lastFired map[string]time.Time
+	// evaluated: the rules were evaluated at least once by this process.
+	// Only touched from Run's goroutine.
+	evaluated bool
 
 	// evalTimeout / workers override ruleEvalTimeout / evalWorkers in
 	// tests. Zero values mean the defaults.
@@ -180,6 +183,7 @@ func (e *Engine) tick(ctx context.Context) {
 		return
 	}
 	now := time.Now().UTC()
+	e.closeStaleRows(ctx, rules, now)
 	runnable := make([]db.AlertRule, 0, len(rules))
 	for _, r := range rules {
 		if !r.Enabled {
@@ -201,6 +205,7 @@ func (e *Engine) tick(ctx context.Context) {
 		runnable = append(runnable, r)
 	}
 	e.evalRules(ctx, runnable, now)
+	e.evaluated = true
 	e.ruleHealthTick(rules, now)
 }
 
@@ -265,7 +270,9 @@ func (e *Engine) evalOne(ctx context.Context, r *db.AlertRule, now time.Time) {
 	if !fired {
 		return
 	}
-	e.Notify.Emit(alertEvent(r, body))
+	if !e.emitDurable(alertEvent(r, body)) {
+		return // nothing was sent, so nothing to throttle: the next tick tries again
+	}
 	stampCtx, sc := context.WithTimeout(ctx, 5*time.Second)
 	err = e.DB.MarkAlertFired(stampCtx, r.ID, now)
 	sc()
