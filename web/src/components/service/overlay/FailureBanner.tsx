@@ -29,6 +29,8 @@ export type FailureKind =
   | "registry_auth"
   | "registry_unreachable"
   | "build_daemon_lost"
+  | "build_interrupted"
+  | "build_path_not_found"
   | "clone_ref_missing"
   | "clone_unreachable"
   | "release_failed"
@@ -118,6 +120,15 @@ const COPY: Record<FailureKind, CopyPair> = {
   build_daemon_lost: {
     headline: "The build daemon dropped this build twice.",
     body: "The build server lost the build, usually because it was busy or restarted, and a second attempt went the same way. Nothing in your code needs to change; retry the build.",
+  },
+  build_interrupted: {
+    headline: "The server restarted during this build.",
+    body: "The build was cut off. Nothing in your code needs to change; run the build again.",
+  },
+  build_path_not_found: {
+    headline: "The build path isn't in the repository.",
+    body: "This service is built from a directory the commit doesn't have. Fix the path, or commit the directory on this branch.",
+    action: { label: "Open Settings → Source", tab: "settings", anchor: "source" },
   },
   clone_unreachable: {
     headline: "kuso couldn't reach the git host.",

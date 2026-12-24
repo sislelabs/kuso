@@ -2829,6 +2829,8 @@ func terminatedFromState(cs corev1.ContainerStatus) string {
 		return ""
 	}
 	switch t.Reason {
+	case failures.ReasonContainerLost:
+		return failures.BuildInterruptedSummary
 	case "OOMKilled":
 		// Settings → Build raises the limit on THIS container only. For
 		// dockerfile/nixpacks/static that container is a thin buildctl

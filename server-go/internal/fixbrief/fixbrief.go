@@ -23,6 +23,8 @@ const (
 	ActionSetBranch = "set-branch"
 	// ActionRetryRelease: the image built; run its release hook again.
 	ActionRetryRelease = "retry-release"
+	// ActionRebuild: the build was cut off by kuso's side; build it again.
+	ActionRebuild = "rebuild"
 )
 
 // Build is one build as the brief needs it.
@@ -245,6 +247,9 @@ func next(f Facts, bad Build, good *Build, b Brief) Action {
 				cmd = fmt.Sprintf("kuso environment set-branch %s %s %s <branch>", f.Project, f.Env, f.Service)
 			}
 			return Action{Kind: ActionSetBranch, Command: cmd, Why: why}
+		case bad.FailureKind == "build_interrupted", bad.FailureKind == "build_daemon_lost":
+			return Action{Kind: ActionRebuild, Why: why,
+				Command: fmt.Sprintf("kuso build trigger %s %s%s --follow", f.Project, f.Service, env)}
 		case bad.Status == "release-failed":
 			why = "the release hook failed on the new image: " + why
 			if file != "" {
