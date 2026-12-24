@@ -33,6 +33,7 @@ func TestSetupAgent(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	outside := linkOutOfSkill(t, filepath.Join(repo, ".claude/skills/kuso"))
 	out, err := runParity(t, "setup", "agent", "--project", "shop", "--dir", repo)
 	if err != nil {
 		t.Fatalf("setup: %v\n%s", err, out)
@@ -64,6 +65,9 @@ func TestSetupAgent(t *testing.T) {
 		t.Fatalf("agent file: %v %v", err, st)
 	}
 
+	if b, _ := os.ReadFile(outside); string(b) != "keep" {
+		t.Fatalf("wrote through a link in the repo: %q", b)
+	}
 	note := filepath.Join(repo, ".claude/skills/kuso/references/my-notes.md")
 	if err := os.WriteFile(note, []byte("mine"), 0o644); err != nil {
 		t.Fatal(err)

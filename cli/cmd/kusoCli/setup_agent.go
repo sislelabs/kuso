@@ -735,6 +735,14 @@ func installSkill(dir string) (string, error) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return "", err
 		}
+		// A repo can carry links that lead out of it; replace them, never
+		// follow them.
+		refsDir := filepath.Join(dir, "references")
+		if st, err := os.Lstat(refsDir); err == nil && !st.IsDir() {
+			if err := os.Remove(refsDir); err != nil {
+				return "", err
+			}
+		}
 		// Only what the last install wrote: the user may keep notes there.
 		for _, rel := range installedReferences(dir) {
 			if _, again := files[rel]; !again {
@@ -749,6 +757,9 @@ func installSkill(dir string) (string, error) {
 			}
 			p := filepath.Join(dir, filepath.FromSlash(rel))
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+				return "", err
+			}
+			if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
 				return "", err
 			}
 			if err := os.WriteFile(p, b, 0o644); err != nil {

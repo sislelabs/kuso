@@ -171,6 +171,25 @@ func checkSkillLine(t *testing.T, file, line string) {
 	}
 }
 
+// linkOutOfSkill makes skill's SKILL.md and references/a.md lead to a file
+// outside it, as a repo's own links could, and returns that file.
+func linkOutOfSkill(t *testing.T, skill string) string {
+	t.Helper()
+	outside := filepath.Join(t.TempDir(), "a.md")
+	if err := os.WriteFile(outside, []byte("keep"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(skill, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for link, to := range map[string]string{"SKILL.md": outside, "references": filepath.Dir(outside)} {
+		if err := os.Symlink(to, filepath.Join(skill, link)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return outside
+}
+
 // install.sh against a fake raw.githubusercontent.com: curl is a stub that
 // serves files from a directory.
 func TestSkillInstall(t *testing.T) {
@@ -210,9 +229,13 @@ func TestSkillInstall(t *testing.T) {
 		return string(b)
 	}
 	project := t.TempDir()
+	outside := linkOutOfSkill(t, filepath.Join(project, ".claude/skills/kuso"))
 	full := map[string]string{"SKILL.md": "see references/a.md", "FILES": "SKILL.md\nreferences/a.md\nreferences/b.md\n", "references/a.md": "A", "references/b.md": "B"}
 	if out, err := install(t, project, full); err != nil || read(project, "references/b.md") != "B" {
 		t.Fatalf("%v\n%s", err, out)
+	}
+	if b, _ := os.ReadFile(outside); string(b) != "keep" {
+		t.Errorf("wrote through a link in the repo: %q", b)
 	}
 	// A failed download leaves the installed skill alone.
 	if out, err := install(t, project, map[string]string{"SKILL.md": "new, see references/a.md", "FILES": full["FILES"], "references/a.md": "A2"}); err == nil || read(project, "SKILL.md") != full["SKILL.md"] || read(project, "references/a.md") != "A" {
