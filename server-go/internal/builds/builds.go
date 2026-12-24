@@ -2677,7 +2677,7 @@ func (p *Poller) archiveLogs(ctx context.Context, ns string, b *kube.KusoBuild, 
 		fmt.Fprintf(&combined, "kuso: no build ran for this service. The image %s:%s was copied from build %s, which built the same repo, path, commit and build config.\n",
 			b.Spec.Image.Repository, b.Spec.Image.Tag, b.Annotations[AnnReuseFrom])
 	}
-	logs := redactSecrets(combined.String(), p.Svc.secretValuesForBuild(lctx, ns, b))
+	logs := redactLog(combined.String(), p.Svc.secretValuesForBuild(lctx, ns, b))
 	// Extract detected-env BEFORE the tail truncation: the env-detect
 	// init container emits its sentinel block early in the build, so
 	// it'd get cut off when a long kaniko stage drowns the tail.
@@ -2712,10 +2712,9 @@ func (p *Poller) archiveLogs(ctx context.Context, ns string, b *kube.KusoBuild, 
 		if c, ok := specificClassification(b); ok && (reason == "" || strings.HasPrefix(reason, bareExitPrefix)) {
 			reason = c.Summary
 		} else if reason == "" {
-			reason = extractFailureReason(logs)
+			reason = extractFailureReason(failures.StripEscapes(logs))
 		}
 		if reason != "" {
-			reason = failures.StripEscapes(reason)
 			if err := p.Svc.Kube.PatchCR(lctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{Annotations: map[string]any{annMessage: reason}}); err != nil {
 				slog.Default().Warn("builds: patch failure reason", "err", err, "build", b.Name)
 			}

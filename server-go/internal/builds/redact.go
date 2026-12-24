@@ -9,6 +9,7 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/failures"
 	"kuso/server/internal/kube"
 )
 
@@ -114,6 +115,17 @@ func redactSecrets(s string, values []string) string {
 		if len(v) >= minRedactLen {
 			s = strings.ReplaceAll(s, v, redactedMarker)
 		}
+	}
+	return s
+}
+
+// redactLog redacts a log and keeps its colours, unless a colour code
+// splits a secret: whoever strips or renders the codes would join it again.
+func redactLog(s string, values []string) string {
+	s = redactSecrets(s, values)
+	plain := failures.StripEscapes(s)
+	if clean := redactSecrets(plain, values); clean != plain {
+		return clean
 	}
 	return s
 }
