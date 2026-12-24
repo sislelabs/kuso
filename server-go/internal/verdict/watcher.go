@@ -93,7 +93,7 @@ type Cluster interface {
 	Envs(ctx context.Context) ([]Env, error)
 	// PodHealth counts the env's containers that restarted after since and
 	// the pods that started before since and aren't ready now.
-	PodHealth(ctx context.Context, namespace, env string, since time.Time) (restarts, notReady int, ok bool)
+	PodHealth(ctx context.Context, namespace, env string, since time.Time) (h Health, ok bool)
 }
 
 // Store is the persistence the watcher needs (*db.DB).
@@ -481,8 +481,8 @@ func (w *Watcher) signals(ctx context.Context, e Env, v db.DeployVerdict, end ti
 	} else {
 		s.RequestLog = false
 	}
-	if restarts, notReady, ok := w.Cluster.PodHealth(ctx, e.Namespace, e.Name, v.ServingSince); ok {
-		s.Restarts, s.NotReady = restarts, notReady
+	if h, ok := w.Cluster.PodHealth(ctx, e.Namespace, e.Name, v.ServingSince); ok {
+		s.Restarts, s.NotReady, s.NodeRestarted = h.Restarts, h.NotReady, h.NodeRestarted
 	}
 	return s, nil
 }

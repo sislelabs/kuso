@@ -6,7 +6,7 @@ const LABEL: Record<DeployCheckState, string> = {
   watching: "Checking the new version",
   healthy: "Healthy",
   regressed: "Regressed",
-  inconclusive: "Not enough traffic to judge",
+  inconclusive: "Not verified",
 };
 
 const TONE: Record<DeployCheckState, string> = {

@@ -45,7 +45,7 @@ func (r *prReporter) reactToBump(e verdict.Env, v db.DeployVerdict, st builds.Co
 		return
 	}
 	switch {
-	case verdict.CommitState(v.State) == "success":
+	case bumpCommitState(v) == "success":
 		bumpPassed(r.logger, r.notify, e.Project, e.Service, e.HeadRef)
 		if r.deps == nil || st.Provider == kube.ProviderGitLab || st.Owner == "" || st.Repo == "" {
 			return
@@ -85,6 +85,9 @@ func (r *prReporter) report(ctx context.Context, e verdict.Env, v db.DeployVerdi
 	}
 	st := facts.Target
 	st.State, st.Description = verdict.CommitState(v.State), clipStatus(v.Summary)
+	if kube.IsBumpBranch(e.HeadRef) && bumpCommitState(v) != st.State {
+		st.State, st.Description = bumpCommitState(v), clipStatus(v.Summary+"; push to the branch to re-run")
+	}
 	st.TargetPath = notify.ServiceLink(e.Project, e.Service, "deployments", e.Group)
 	if err := r.gh.PostCommitStatus(ctx, st); err != nil {
 		r.logger.Info("deploy check commit status not posted", "build", v.Build, "err", err)
@@ -140,4 +143,14 @@ func clipStatus(s string) string {
 		return string(r[:139]) + "…"
 	}
 	return s
+}
+
+// bumpCommitState is the commit status a verdict posts on a bump branch. A
+// check a server restart kept from judging the version fails there: green
+// would automerge a bump nothing has judged.
+func bumpCommitState(v db.DeployVerdict) string {
+	if v.State == verdict.StateInconclusive && verdict.NodeRestarted(v) {
+		return "failure"
+	}
+	return verdict.CommitState(v.State)
 }

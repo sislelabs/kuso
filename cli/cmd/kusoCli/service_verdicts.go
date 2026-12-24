@@ -25,8 +25,9 @@ func newServiceVerdictsCmd() *cobra.Command {
 'kuso service set --verify-window' says otherwise) and gives a verdict:
 healthy, regressed (new errors, more 5xx, slower p95, restarts, pods not
 ready, or a failed check from --verify-check), or inconclusive (too little
-traffic to tell). GUARD says what kuso did: went back (reverted), or why it
-didn't (held). 'rollout wait' and 'build trigger --follow' wait for it.`,
+traffic to tell, or a server restarted meanwhile). GUARD says what kuso
+did: went back (reverted), or why it didn't (held). 'rollout wait' and
+'build trigger --follow' wait for it.`,
 		Example: `  kuso service verdicts shop web
   kuso service verdicts shop web --env staging -o json`,
 		Args: cobra.ExactArgs(2),
