@@ -26,6 +26,7 @@ import (
 	"k8s.io/client-go/rest"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/incidents"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/serverstate"
 )
@@ -250,6 +251,11 @@ func TestWiring(t *testing.T) {
 		want := slices.Sorted(maps.Keys(optionalNil))
 		if !slices.Equal(got, want) {
 			t.Errorf("not wired: %v; in optionalNil but set or gone: %v", without(got, want), without(want, got))
+		}
+	})
+	t.Run("incident agent image", func(t *testing.T) {
+		if got := cp.incidentMgr.Spawner.(*incidents.KubeSpawner).AgentImage; got != incidents.DefaultAgentImage {
+			t.Errorf("agent runs %s, want the image the release pins", got)
 		}
 	})
 	t.Run("router", func(t *testing.T) {
