@@ -274,9 +274,16 @@ func (m *mcpServer) record(ctx context.Context, claims *auth.Claims, c mcpembed.
 	}
 	// The project is whatever the client typed: its audit trail only takes
 	// rows from callers who can open it.
-	if project != "" && !m.canSee(ctx, claims, project) {
-		outcome += fmt.Sprintf(" on project %q, which the caller can't open,", project)
-		project, service = "", ""
+	if project != "" {
+		sees, err := m.canSee(ctx, claims, project)
+		if err != nil {
+			outcome += fmt.Sprintf(" on project %q (the caller's access to it could not be checked)", project)
+		} else if !sees {
+			outcome += fmt.Sprintf(" on project %q, which the caller can't open,", project)
+		}
+		if !sees {
+			project, service = "", ""
+		}
 	}
 	m.audit.Log(ctx, audit.Entry{
 		User: claims.UserID, Severity: "warn", Action: "mcp.tool", Pipeline: project, App: service, Resource: "mcp",
@@ -284,15 +291,19 @@ func (m *mcpServer) record(ctx context.Context, claims *auth.Claims, c mcpembed.
 	})
 }
 
-func (m *mcpServer) canSee(ctx context.Context, claims *auth.Claims, project string) bool {
+// canSee is asked after the call: a client that hung up meanwhile must not
+// keep its row out of the project's trail.
+func (m *mcpServer) canSee(ctx context.Context, claims *auth.Claims, project string) (bool, error) {
 	if auth.CallerIsInstanceAdmin(claims) {
-		return true
+		return true, nil
 	}
 	if m.db == nil {
-		return false
+		return false, errors.New("no database")
 	}
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
 	tenancy, err := m.db.ListUserTenancyCached(ctx, claims.UserID)
-	return err == nil && auth.CallerProjectRole(claims, tenancy, project) != ""
+	return err == nil && auth.CallerProjectRole(claims, tenancy, project) != "", err
 }
 
 // clipArg keeps a client's string short and printable for a log line.

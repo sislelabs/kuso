@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"strings"
@@ -44,7 +45,10 @@ func TestMCPAuditAndLimit(t *testing.T) {
 	}
 	d.EvictAllTenancy()
 	claims := &auth.Claims{UserID: "u1", Scope: &auth.TokenScope{Access: auth.AccessDeploy, Projects: []string{"alpha"}}}
-	m.record(t.Context(), claims, mcpCallOf("build", true), false)
+	hungUp, cancel := context.WithCancel(t.Context())
+	cancel()
+	m.record(hungUp, claims, mcpCallOf("build", true), false)
+	d.EvictAllTenancy()
 	m.record(t.Context(), claims, mcpCallOf("apply", true), true)
 	m.record(t.Context(), claims, mcpCallOf("logs", false), false)
 	unconfirmed := mcpCallOf("run", true)
