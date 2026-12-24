@@ -23,6 +23,7 @@ import (
 	"kuso/server/internal/actor"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
+	"kuso/server/internal/db"
 	httphandlers "kuso/server/internal/http/handlers"
 	"kuso/server/internal/httperr"
 	"kuso/server/internal/version"
@@ -58,7 +59,7 @@ func mountMCP(r chi.Router, d Deps) {
 	if base == "" {
 		base = "http://kuso-server"
 	}
-	m := &mcpServer{api: r, audit: d.Audit, logger: d.Logger, slots: make(chan struct{}, mcpConcurrent), open: map[string]int{}}
+	m := &mcpServer{api: r, db: d.DB, audit: d.Audit, logger: d.Logger, slots: make(chan struct{}, mcpConcurrent), open: map[string]int{}}
 	m.tools = mcpembed.Handler(version.Version(), base, m.caller)
 	r.Group(func(r chi.Router) {
 		r.Use(mcpGate)
@@ -70,6 +71,7 @@ func mountMCP(r chi.Router, d Deps) {
 type mcpServer struct {
 	api    http.Handler
 	tools  http.Handler
+	db     *db.DB
 	audit  *audit.Service
 	logger *slog.Logger
 	slots  chan struct{}
@@ -262,13 +264,35 @@ func (m *mcpServer) record(ctx context.Context, claims *auth.Claims, c mcpembed.
 		return
 	}
 	outcome := "called"
-	if readOnly {
+	switch {
+	case readOnly:
 		outcome = "refused (read-only)"
+	case c.Failed && c.Code != "":
+		outcome = "failed (" + c.Code + ")"
+	case c.Failed:
+		outcome = "failed"
+	}
+	// The project is whatever the client typed: its audit trail only takes
+	// rows from callers who can open it.
+	if project != "" && !m.canSee(ctx, claims, project) {
+		outcome += fmt.Sprintf(" on project %q, which the caller can't open,", project)
+		project, service = "", ""
 	}
 	m.audit.Log(ctx, audit.Entry{
 		User: claims.UserID, Severity: "warn", Action: "mcp.tool", Pipeline: project, App: service, Resource: "mcp",
 		Message: fmt.Sprintf("MCP tool %s %s with %s", tool, outcome, claims.Scope),
 	})
+}
+
+func (m *mcpServer) canSee(ctx context.Context, claims *auth.Claims, project string) bool {
+	if auth.CallerIsInstanceAdmin(claims) {
+		return true
+	}
+	if m.db == nil {
+		return false
+	}
+	tenancy, err := m.db.ListUserTenancyCached(ctx, claims.UserID)
+	return err == nil && auth.CallerProjectRole(claims, tenancy, project) != ""
 }
 
 // clipArg keeps a client's string short and printable for a log line.
