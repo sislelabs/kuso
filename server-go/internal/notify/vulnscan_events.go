@@ -195,6 +195,12 @@ func VulnScanOverdue(msg string) Event {
 	}
 }
 
+// VulnScansWorkAgain closes scan failures.
+func VulnScansWorkAgain() Event {
+	msg := "The images that could not be scanned have been scanned since, or nothing runs them any more."
+	return Event{Type: EventVulnsFound, Title: "✓ Vulnerability scans work again", Description: msg, Body: msg, URL: "/settings/vulnerabilities"}
+}
+
 // VulnBaselineComplete summarises the first-ever sweep, whose findings
 // are recorded as known instead of alerted owner by owner.
 func VulnBaselineComplete(images, withFixableCritical int) Event {

@@ -97,6 +97,17 @@ func (d *Dispatcher) PreviewRemoved(ctx context.Context, project, env string, se
 		})
 }
 
+// CollationClean ends the open "indexes need a rebuild" of an addon.
+func (d *Dispatcher) CollationClean(ctx context.Context, project, addon string) error {
+	msg := "Its indexes match the image's text sort order."
+	return d.emitCloses(ctx, Event{
+		Type: EventAddonImageUpdated, Project: project, URL: projectURL(project),
+		Title: "✓ Postgres indexes rebuilt · " + Scope(project, addon, ""), Description: msg, Body: msg,
+	}, []EventType{EventAddonImageUpdated}, func(o db.NotificationEvent) bool {
+		return o.Extra["addon"] == addon && (o.Extra["reindex"] != "" || strings.Contains(o.Title, "indexes need a rebuild"))
+	})
+}
+
 // PushEvent identifies what a git host sent: Key is what it is about (one pull
 // request, or one ref of a repo), ID the delivery, "" when the host has none.
 type PushEvent struct{ Source, Key, ID string }

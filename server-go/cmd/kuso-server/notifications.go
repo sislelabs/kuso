@@ -5,6 +5,7 @@ import (
 	"os"
 	"time"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/errorscan"
 	"kuso/server/internal/marketplace"
 	"kuso/server/internal/notify"
@@ -32,6 +33,12 @@ func (cp *controlPlane) wireNotify(ctx context.Context, jwtProblem string) {
 			Severity:    "error",
 			Extra:       map[string]string{"rule_id": serverstate.InsecureJWTRuleID},
 		})
+	} else {
+		cp.goSafe(logger, "jwt-secret-notice", func() {
+			if err := closeInsecureJWT(ctx, cp.notifyDisp); err != nil {
+				logger.Warn("close the insecure JWT notice", "err", err)
+			}
+		})
 	}
 
 	// The catalog is embedded, so a template manifest that fails to parse
@@ -54,6 +61,16 @@ func (cp *controlPlane) wireNotify(ctx context.Context, jwtProblem string) {
 	// LOCKED so the leader gate on each worker keeps fan-out single-
 	// replica without losing parallelism inside that replica.
 	cp.notifyDisp.StartOutboxWorkers(ctx, 0) // 0 = default (10 workers)
+}
+
+// closeInsecureJWT ends the alert a boot with an unsafe secret opened.
+func closeInsecureJWT(ctx context.Context, d *notify.Dispatcher) error {
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	return d.EmitIfOpen(ctx, notify.EventAlertFired, func(o db.NotificationEvent) bool {
+		return o.Extra["rule_id"] == serverstate.InsecureJWTRuleID
+	}, notify.AlertResolved("Insecure JWT secret", "kuso-server started with a safe JWT_SECRET.",
+		map[string]string{"rule_id": serverstate.InsecureJWTRuleID}))
 }
 
 // startLoginAttemptPruner keeps the login rate-limit table bounded.

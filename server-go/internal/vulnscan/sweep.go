@@ -58,6 +58,8 @@ func Disabled() bool { return os.Getenv("KUSO_VULNSCAN_DISABLED") == "true" }
 type Emitter interface {
 	Emit(notify.Event)
 	EmitDurable(notify.Event) error
+	OpenEvents(ctx context.Context, types ...notify.EventType) ([]db.NotificationEvent, error)
+	CloseRows(e notify.Event, rows []db.NotificationEvent) error
 }
 
 // Sweeper runs the nightly inventory + rescan and turns finished scans
@@ -122,6 +124,9 @@ func (s *Sweeper) Tick(ctx context.Context) {
 		return
 	}
 	if settings.Mode == ModeOff {
+		if err := s.closeScanFailures(ctx, false, true); err != nil {
+			s.log().Warn("vulnscan: close scan failures", "err", err)
+		}
 		return
 	}
 	last, err := s.lastSweep(ctx)
@@ -136,8 +141,11 @@ func (s *Sweeper) Tick(ctx context.Context) {
 			s.log().Info("vulnscan: nightly sweep queued scans", "queued", n)
 		}
 	}
-	if err := s.alertOverdue(ctx); err != nil {
+	overdue, err := s.alertOverdue(ctx)
+	if err != nil {
 		s.log().Warn("vulnscan: overdue check", "err", err)
+	} else if err := s.closeScanFailures(ctx, overdue, false); err != nil {
+		s.log().Warn("vulnscan: close scan failures", "err", err)
 	}
 	if err := s.AlertNew(ctx, settings); err != nil {
 		s.log().Warn("vulnscan: alert pass", "err", err)
@@ -152,17 +160,17 @@ func (s *Sweeper) Tick(ctx context.Context) {
 // alertOverdue says once that scanning has stopped: a sweep that fails every
 // night or a queue nothing works through leaves the last results standing,
 // and those still read like today's.
-func (s *Sweeper) alertOverdue(ctx context.Context) error {
+func (s *Sweeper) alertOverdue(ctx context.Context) (bool, error) {
 	if s.Notify == nil {
-		return nil
+		return false, nil
 	}
 	last, err := s.lastSweep(ctx)
 	if err != nil || last.IsZero() {
-		return err
+		return false, err
 	}
 	queued, err := s.DB.OldestQueuedVulnScan(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	msg, mark := "", ""
 	switch now := s.now(); {
@@ -175,14 +183,14 @@ func (s *Sweeper) alertOverdue(ctx context.Context) error {
 	}
 	alerted, err := s.DB.GetSetting(ctx, overdueKey)
 	if err != nil || alerted == mark {
-		return err
+		return msg != "", err
 	}
 	if msg != "" {
 		if err := s.Notify.EmitDurable(notify.VulnScanOverdue(msg)); err != nil {
-			return err
+			return true, err
 		}
 	}
-	return s.DB.SetSetting(ctx, overdueKey, mark, "vulnscan")
+	return msg != "", s.DB.SetSetting(ctx, overdueKey, mark, "vulnscan")
 }
 
 // sweepDue: no sweep since the latest hourUTC boundary. Anchoring on the

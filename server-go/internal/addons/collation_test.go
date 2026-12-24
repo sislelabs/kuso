@@ -36,17 +36,24 @@ func TestCheckCollations(t *testing.T) {
 		}
 		return out, "", nil
 	}
-	var warned []string
+	var warned, clean []string
 	check := func() {
-		s.checkCollations(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), func(p, a, d string) { warned = append(warned, p+"/"+a+": "+d) })
+		s.checkCollations(ctx, slog.New(slog.NewTextHandler(io.Discard, nil)), func(p, a, d string) { warned = append(warned, p+"/"+a+": "+d) },
+			func(_, a string) { clean = append(clean, a) })
 	}
 	check()
 	check()
 	if got := strings.Join(warned, "; "); got != "alpha/alpha-pg: app (2.36 -> 2.41)" {
 		t.Fatalf("warned %q", got)
 	}
+	if len(clean) != 0 {
+		t.Fatalf("called %v clean while its indexes are stale", clean)
+	}
 	out = ""
 	check()
+	if len(clean) != 1 || clean[0] != "alpha-pg" {
+		t.Fatalf("clean = %v, want alpha-pg", clean)
+	}
 	out = "app (2.41 -> 2.44)\n"
 	check()
 	if len(warned) != 2 || execs != 4 {

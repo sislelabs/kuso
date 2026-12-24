@@ -516,6 +516,10 @@ func (cp *controlPlane) startAddonWatchers(workCtx context.Context) {
 		cp.goSafe(logger, "collation-watch", func() {
 			cp.addonSvc.RunCollationWatch(workCtx, logger.With("component", "collation-watch"), func(project, addon, databases string) {
 				cp.notifyDisp.Emit(notify.AddonCollationChanged(project, addon, databases))
+			}, func(project, addon string) {
+				if err := cp.notifyDisp.CollationClean(workCtx, project, addon); err != nil {
+					logger.Warn("close the index rebuild notice", "addon", addon, "err", err)
+				}
 			})
 		})
 	}

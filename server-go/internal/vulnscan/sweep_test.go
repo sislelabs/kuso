@@ -51,6 +51,20 @@ func (f fakeCluster) Environments(context.Context) ([]kube.KusoEnvironment, erro
 type captureEmitter struct {
 	mu     sync.Mutex
 	events []notify.Event
+	open   []db.NotificationEvent
+	closed []int64
+}
+
+func (c *captureEmitter) OpenEvents(context.Context, ...notify.EventType) ([]db.NotificationEvent, error) {
+	return c.open, nil
+}
+
+func (c *captureEmitter) CloseRows(_ notify.Event, rows []db.NotificationEvent) error {
+	c.closed = nil
+	for _, r := range rows {
+		c.closed = append(c.closed, r.ID)
+	}
+	return nil
 }
 
 func (c *captureEmitter) Emit(e notify.Event) { _ = c.EmitDurable(e) }
