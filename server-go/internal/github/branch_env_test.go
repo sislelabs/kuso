@@ -407,3 +407,28 @@ func TestDispatchHookBranchPush_BuildChecksTheSHAIsOnTheBranch(t *testing.T) {
 		t.Errorf("App push build marked: %+v", bs)
 	}
 }
+
+func TestTagPush_DeploysNothing(t *testing.T) {
+	t.Parallel()
+	d := newDispatcher(t, branchProj("*", 0), seedSvc("alpha", "api"), prodEnvWithSecret())
+	d.PreviewDB = &branchDB{}
+	d.AddonConnSecrets = func(context.Context, string) ([]string, error) { return nil, nil }
+	seedSecret(t, d, "alpha-api-staging-secrets", map[string]string{"SITE": "x"})
+	ctx := context.Background()
+	body := strings.Replace(string(readPayload(t, "push_agent_branch.json")), "refs/heads/agent/fix-login", "refs/tags/v1.2.0", 1)
+	if err := d.Dispatch(ctx, "push", []byte(body)); err != nil {
+		t.Fatal(err)
+	}
+	envs, err := d.Kube.ListKusoEnvironments(ctx, "kuso")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range envs {
+		if e.Name != "alpha-api-production" && e.Name != "alpha-api-staging" {
+			t.Errorf("a tag push created environment %s for branch %q", e.Name, e.Spec.Branch)
+		}
+	}
+	if got, err := d.Builds.List(ctx, "alpha", "api"); err != nil || len(got) != 0 {
+		t.Errorf("a tag push built %d times (err %v)", len(got), err)
+	}
+}
