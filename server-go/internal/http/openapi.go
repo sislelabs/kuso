@@ -74,6 +74,7 @@ var oaDryRun = map[string]string{
 	"PATCH /api/projects/{project}/addons/{addon}":            "dryRun=true",
 	"POST /api/projects/{project}/revisions/{id}/revert":      "dryRun=true",
 	"POST /api/admin/restore/state":                           "dryRun=true",
+	"POST /api/sessions/{session}/undo":                       "dryRun=true",
 }
 
 type oaParameter struct {

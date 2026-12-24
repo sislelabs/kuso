@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
@@ -21,6 +22,7 @@ import (
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/playbooks"
+	"kuso/server/internal/projects"
 )
 
 // fixRequest is the body of POST /api/projects/{project}/fixes/{playbook}.
@@ -117,7 +119,11 @@ func (h *ProjectsHandler) RunFix(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, "no such fix; GET /api/fixes lists them")
 		return
 	}
-	if err := pb.Check(t); err != nil {
+	needed := t
+	if req.DryRun && needed.Value == "" {
+		needed.Value = "<value>" // the dashboard shows the plan where it asks for it
+	}
+	if err := pb.Check(needed); err != nil {
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
@@ -134,8 +140,9 @@ func (h *ProjectsHandler) RunFix(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	out.Plan, out.Call, out.Preview = plan, call, preview
-	out.PlanID = fixPlanID(plan, call)
+	out.PlanID = fixPlanID(plan, call, t.Value)
 	if req.DryRun {
+		audit.NothingToLog(ctx)
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
@@ -143,7 +150,8 @@ func (h *ProjectsHandler) RunFix(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "run it with dryRun first and send back its planId, so what runs is the plan you saw")
 		return
 	}
-	if req.PlanID != "" && req.PlanID != out.PlanID {
+	// The plan of a dry run without the value stands for any value.
+	if req.PlanID != "" && req.PlanID != out.PlanID && req.PlanID != fixPlanID(plan, call, "") {
 		writeErrExtra(w, http.StatusConflict, "the plan changed since the dry run: "+plan+" Look at it again before running it.", "plan_changed", map[string]any{"plan": plan, "planId": out.PlanID})
 		return
 	}
@@ -166,10 +174,10 @@ func (h *ProjectsHandler) RunFix(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// fixPlanID fingerprints a plan: the same text and call give the same id,
-// so a teammate's rollback or grow since the dry run changes it.
-func fixPlanID(plan string, call fixCall) string {
-	sum := sha256.Sum256([]byte(plan + "\x00" + call.Method + "\x00" + call.Path))
+// fixPlanID fingerprints a plan: the same text, call and value give the same
+// id, so a teammate's rollback or grow since the dry run changes it.
+func fixPlanID(plan string, call fixCall, value string) string {
+	sum := sha256.Sum256([]byte(plan + "\x00" + call.Method + "\x00" + call.Path + "\x00" + value))
 	return hex.EncodeToString(sum[:8])
 }
 
@@ -218,10 +226,10 @@ func planFix(sub subCaller, pb playbooks.Playbook, t playbooks.Target) (plan str
 			return "", fixCall{}, nil, http.StatusBadRequest, "key must be a variable name like DATABASE_URL"
 		}
 		if t.Env != "production" {
-			return fmt.Sprintf("Set %s on %s for %s only, then roll its pods.", key, t.Name, t.Env),
+			return fmt.Sprintf("%s on %s for %s only, then roll its pods.", setOrReplace(sub, svc+"/env?view=effective&env="+url.QueryEscape(t.Env), key), t.Name, t.Env),
 				fixCall{Method: http.MethodPut, Path: svc + "/envs/" + url.PathEscape(t.Env) + "/env-vars/" + url.PathEscape(key), body: map[string]any{"value": t.Value}}, nil, 0, ""
 		}
-		return fmt.Sprintf("Set %s on %s, then roll its pods. kuso keeps it as a secret unless the build needs it.", key, t.Name),
+		return fmt.Sprintf("%s on %s, then roll its pods. kuso keeps it as a secret unless the build needs it.", setOrReplace(sub, svc+"/env", key), t.Name),
 			fixCall{Method: http.MethodPut, Path: svc + "/env-vars/" + url.PathEscape(key), body: map[string]any{"value": t.Value, "auto": true}}, nil, 0, ""
 	case playbooks.ReissueCert:
 		code, body := sub.call(http.MethodGet, svc+"/envs/"+url.PathEscape(t.Env)+"/domains/status", nil)
@@ -269,6 +277,22 @@ func planFix(sub subCaller, pb playbooks.Playbook, t playbooks.Target) (plan str
 		return "Back up " + t.Name + " now.", fixCall{Method: http.MethodPost, Path: addon + "/backups/run"}, nil, 0, ""
 	}
 	return "", fixCall{}, nil, http.StatusNotImplemented, "fix " + string(pb.ID) + " is not wired"
+}
+
+// setOrReplace starts a variable's plan; list is the GET of the variables
+// that are there now.
+func setOrReplace(sub subCaller, list, key string) string {
+	code, body := sub.call(http.MethodGet, list, nil)
+	var out struct {
+		EnvVars []projects.EnvVar `json:"envVars"`
+	}
+	if code >= 400 || json.Unmarshal(body, &out) != nil {
+		return "Set " + key + " (replacing its value if it has one)"
+	}
+	if slices.ContainsFunc(out.EnvVars, func(v projects.EnvVar) bool { return v.Name == key }) {
+		return "Replace the value " + key + " already has"
+	}
+	return "Set " + key
 }
 
 // rollbackBuilds is the rollback's precondition: the build live on t.Env

@@ -545,6 +545,7 @@ func mountAuthenticatedRoutes(
 		}
 		r.Use(auditWrites(d.Audit))
 		r.Use(httphandlers.RefuseNonWriters(d.DB))
+		r.Use(httphandlers.RefuseUnsupportedDryRun(oaDryRun))
 		gate := &httphandlers.ProductionGate{Kube: d.Kube, Namespace: d.Namespace, Secrets: d.Secrets, Bin: d.Trash}
 		if d.Projects != nil {
 			gate.Production = d.Projects.ProductionAddons
