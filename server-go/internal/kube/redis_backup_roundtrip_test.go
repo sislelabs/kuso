@@ -3,6 +3,7 @@ package kube
 import (
 	"fmt"
 	"os/exec"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ func TestRedisBackupRestore_Docker(t *testing.T) {
 		{"redis", "redis:7-alpine", "redis-server", "redis-cli"},
 		{"redis", "redis:8-alpine", "redis-server", "redis-cli"},
 		{"valkey", "valkey/valkey:8-alpine", "valkey-server", "valkey-cli"},
+		{"valkey", "valkey/valkey:9-alpine", "valkey-server", "valkey-cli"},
 	} {
 		t.Run(strings.NewReplacer("/", "-", ":", "-").Replace(tc.image), func(t *testing.T) {
 			testRedisRoundTrip(t, tc.kind, tc.image, tc.server, tc.cli)
@@ -94,6 +96,11 @@ i=0; while [ $i -lt 3000 ]; do echo "SET bulk:$i $i"; i=$((i+1)); done | ` + cli
 		cli("EXPIRE", "vec", "100000")
 		cli("-n", "3", "VADD", "my vec", "VALUES", "2", "1", "2", "x")
 	}
+	fieldTTL := !strings.HasPrefix(image, "valkey/valkey:8")
+	if fieldTTL {
+		cli("HSET", "sessions", "short", "1", "forever", "2")
+		cli("HEXPIRE", "sessions", "100000", "FIELDS", "1", "short")
+	}
 
 	const key = "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZab"
 	env := []string{"-e", "BUCKET=backups", "-e", "S3_ENDPOINT=http://unused", "-e", "PROJECT=alpha", "-e", "ADDON=alpha-cache", "-e", "RETENTION_DAYS=0",
@@ -118,7 +125,7 @@ i=0; while [ $i -lt 3000 ]; do echo "SET bulk:$i $i"; i=$((i+1)); done | ` + cli
 	}
 	fetch := func() (string, error) { return inBackup(p.RestoreScript(), "-e", "KEY="+dumpKey) }
 
-	cli("DEL", "plain", "h", "vec")
+	cli("DEL", "plain", "h", "vec", "sessions")
 	cli("SET", "newer", "1")
 	cli("-n", "5", "SET", "newer-db", "1")
 	must("exec", id+"-db", "sh", "-c", cliBin+` -a pw --no-auth-warning FUNCTION LOAD REPLACE "$(printf '#!lua name=lib\nredis.register_function("fn", function() return 8 end)')"`)
@@ -138,6 +145,12 @@ i=0; while [ $i -lt 3000 ]; do echo "SET bulk:$i $i"; i=$((i+1)); done | ` + cli
 	if err != nil {
 		t.Fatalf("load: %v\n%s", err, out)
 	}
+	keys := 3008
+	for _, extra := range []bool{vectors, fieldTTL} {
+		if extra {
+			keys++
+		}
+	}
 	check := func(when string) {
 		t.Helper()
 		for _, c := range []struct {
@@ -155,7 +168,7 @@ i=0; while [ $i -lt 3000 ]; do echo "SET bulk:$i $i"; i=$((i+1)); done | ` + cli
 			{[]string{"GET", "bulk:2999"}, "2999"},
 			{[]string{"FCALL", "fn", "0"}, "7"},
 			{[]string{"CONFIG", "GET", "appendonly"}, "appendonly\nyes"},
-			{[]string{"DBSIZE"}, map[bool]string{false: "3008", true: "3009"}[vectors]},
+			{[]string{"DBSIZE"}, strconv.Itoa(keys)},
 		} {
 			if got := cli(c.args...); got != c.want {
 				t.Errorf("%s: %v = %q, want %q", when, c.args, got, c.want)
@@ -170,6 +183,11 @@ i=0; while [ $i -lt 3000 ]; do echo "SET bulk:$i $i"; i=$((i+1)); done | ` + cli
 			}
 			if got := cli("TTL", "vec"); len(got) != 5 {
 				t.Errorf("%s: vector set ttl = %q", when, got)
+			}
+		}
+		if fieldTTL {
+			if got := strings.Fields(cli("HTTL", "sessions", "FIELDS", "2", "short", "forever")); len(got) != 2 || len(got[0]) != 5 || got[1] != "-1" {
+				t.Errorf("%s: hash field ttls = %q", when, got)
 			}
 		}
 		if got := cli("XPENDING", "st", "grp"); !strings.HasPrefix(got, "1") {

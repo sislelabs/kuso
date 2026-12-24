@@ -191,7 +191,7 @@ Storage without an STS (Cloudflare R2, Hetzner) keeps the bucket-wide key, and `
 | Postgres | Every database on the addon (each under its own key), large objects, sequences, extra roles with their passwords, grants and settings, each database's `ALTER DATABASE ... SET` | Preload-library settings, `REVOKE`s on the database itself. External: only the database the connection string names. Without a superuser (HA, instance-shared) there are no extra roles to save, and a table with `FORCE ROW LEVEL SECURITY` fails the backup |
 | MySQL | Every database on the addon (each under its own key), with routines, events, triggers, views, dumped as root | Users and grants |
 | MongoDB | Every database, indexes, views, time series, users, custom roles | kuso's own user |
-| Redis, Valkey | Every key in every database with its expiry, stream groups, functions, vector sets | `ACL` users and `CONFIG SET`, which a pod restart drops as well |
+| Redis, Valkey | Every key in every database with its expiry, hash fields' own expiry, stream groups, functions, vector sets | `ACL` users and `CONFIG SET`, which a pod restart drops as well |
 | S3 | Every bucket's current objects with their headers and `x-amz-meta-*`. Snapshots taken before this was added have no headers | Object tags, older versions, bucket policies, lifecycle rules, MinIO users |
 | ClickHouse, Redpanda, NATS, RabbitMQ, Meilisearch, Mailpit | Nothing. kuso has no backup for these | Everything |
 
@@ -218,7 +218,7 @@ kuso addon-backup schedule <project> <addon> --schedule '0 3 * * *'
 kuso addon-backup restore  <project> <addon> <key> --confirm <addon>
 ```
 
-Both run with an append-only file, and that file is all they read at start, so copying an RDB into the volume does nothing. The restore loads the RDB in a private server of the same image, replays it into the addon as commands, and then rewrites the append-only file. Every key, in every database, and the functions are replaced. Stop the apps that write first. If the replay dies halfway the addon holds part of the data; run it again. The load container needs memory for the whole dataset. Restore drills are for Postgres only.
+Both run with an append-only file, and that file is all they read at start, so copying an RDB into the volume does nothing. The restore loads the RDB in a private server of the same image, replays it into the addon as commands, and then rewrites the append-only file. Every key, in every database, and the functions are replaced. Stop the apps that write first. If the replay dies halfway the addon holds part of the data; run it again. The load container needs memory for the whole dataset. A backup is in the format of the engine that took it, so it doesn't restore into an addon of an older major version (a Valkey 9 backup into Valkey 8); that is refused before any key is touched. Restore drills are for Postgres only.
 
 ### S3
 

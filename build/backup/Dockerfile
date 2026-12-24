@@ -60,6 +60,7 @@ RUN apk add --no-cache \
       postgresql17-client \
       postgresql18-client \
       redis \
+      python3 \
       mongodb-tools \
       mysql-client \
       mariadb-connector-c \
@@ -81,8 +82,9 @@ RUN apk add --no-cache \
 #                fine. It also parallelises properly -- the interim
 #                per-object `aws s3 cp` loop needed two CLI startups per
 #                object, far too slow for a 3168-object bucket.
-# redis        -> redis-cli, needed by the redis backup CronJob branch
-#                (it was referenced but missing from this image before).
+# redis        -> redis-cli, which asks Sentinel for the master.
+# python3      -> the redis snapshot client (kusoaddon/files/rdb-fetch.py);
+#                aws-cli brings it along anyway.
 # mongodb-tools-> mongodump / mongorestore for the mongodb producer.
 # mysql-client -> mysqldump / mysql for the mysql producer. alpine's
 #                mysql-client is the MariaDB client, which reaches MySQL 8.x
