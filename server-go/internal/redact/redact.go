@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-// URL redacts the userinfo and every query value of an address, and the path
+// URL redacts the userinfo and every query and fragment value of an address, and the path
 // of a webhook whose path is the credential. One that
 // doesn't parse is masked whole.
 func URL(raw string) string {
@@ -25,11 +25,21 @@ func URL(raw string) string {
 		at := start + strings.LastIndex(out[start:end], "@")
 		out = out[:start] + Mask + out[at:]
 	}
-	if u.RawQuery == "" {
-		return out
+	out, frag, hasFrag := strings.Cut(out, "#")
+	if hasFrag && strings.Contains(frag, "=") {
+		frag = maskPairs(frag) // #access_token=x
 	}
-	head, query, _ := strings.Cut(out, "?")
-	query, frag, hasFrag := strings.Cut(query, "#")
+	if head, query, ok := strings.Cut(out, "?"); ok && query != "" {
+		out = head + "?" + maskPairs(query)
+	}
+	if hasFrag {
+		out += "#" + frag
+	}
+	return out
+}
+
+// maskPairs masks the values of a query string.
+func maskPairs(query string) string {
 	pairs := strings.Split(query, "&")
 	for i, p := range pairs {
 		if k, v, ok := strings.Cut(p, "="); ok && v != "" {
@@ -39,11 +49,7 @@ func URL(raw string) string {
 			pairs[i] = Mask
 		}
 	}
-	out = head + "?" + strings.Join(pairs, "&")
-	if hasFrag {
-		out += "#" + frag
-	}
-	return out
+	return strings.Join(pairs, "&")
 }
 
 // ErrMasked is a value that still holds the mask and isn't the redacted
