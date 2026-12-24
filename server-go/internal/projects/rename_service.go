@@ -33,6 +33,9 @@ import (
 //  4. Each old env and Secret is deleted only while it is still what was
 //     copied. One that moved is copied again first.
 //
+// Between 3 and 4 the rest of the project is pointed at the new addresses
+// (rename_refs.go).
+//
 // Not carried over: preview envs, builds in flight, crons and volumes (both
 // refused), and links held outside kuso.
 
@@ -90,10 +93,19 @@ type rename struct {
 	madeTarget, pastTheSwitch bool
 	// switchTried: the old service may be marked, even if the call failed.
 	switchTried bool
+	hosts       renameHosts
+	refs        RenameRefs
+}
+
+// RenameResult is the renamed service, and what followed it to its new
+// address.
+type RenameResult struct {
+	*kube.KusoService
+	References RenameRefs `json:"references"`
 }
 
 // RenameService moves a service and its non-preview envs to another name.
-func (s *Service) RenameService(ctx context.Context, project, oldName, newName string) (*kube.KusoService, error) {
+func (s *Service) RenameService(ctx context.Context, project, oldName, newName string) (*RenameResult, error) {
 	if oldName == newName {
 		return nil, fmt.Errorf("%w: new name must differ from old", ErrInvalid)
 	}
@@ -151,10 +163,13 @@ func (s *Service) RenameService(ctx context.Context, project, oldName, newName s
 	if err := r.checkSafe(ctx, st); err != nil {
 		return nil, err
 	}
+	if r.hosts, err = r.movedHosts(ctx); err != nil {
+		return nil, err
+	}
 	if err := r.claim(ctx, st); err != nil {
 		return nil, err
 	}
-	created, err := r.run(ctx, st)
+	svc, err := r.run(ctx, st)
 	if err != nil && !r.pastTheSwitch {
 		if !r.undo(ctx) {
 			return nil, fmt.Errorf("%w; part of the copy under %s is left: it is removed within a few minutes, or ask for the rename again to finish it", err, newName)
@@ -162,6 +177,7 @@ func (s *Service) RenameService(ctx context.Context, project, oldName, newName s
 		return nil, err
 	}
 	recordRename(ctx, rev, project, oldName, newName)
+	created := &RenameResult{KusoService: svc, References: r.refs}
 	if err != nil {
 		return created, fmt.Errorf("the service now runs as %s, but removing %s did not finish; rename it again to finish: %w", newName, oldName, err)
 	}
@@ -379,7 +395,7 @@ func (r *rename) run(ctx context.Context, st *renameState) (*kube.KusoService, e
 	r.pastTheSwitch = true
 	// Workers name their image source by short name; left alone they'd stay
 	// pinned to the old service's last image until it's GC'd.
-	consumerErr := r.s.repointFromServiceConsumers(ctx, r.ns, r.project, r.oldN, r.newN)
+	consumerErr := errors.Join(r.s.repointFromServiceConsumers(ctx, r.ns, r.project, r.oldN, r.newN), r.repointAddresses(ctx))
 	if err := r.removeOld(ctx, st); err != nil {
 		return r.target, errors.Join(err, consumerErr)
 	}
@@ -405,7 +421,12 @@ func (r *rename) newService(st *renameState) *kube.KusoService {
 	delete(anns, annRenameClaimBy)
 	anns[annRenamedFrom] = r.oldN
 	spec := st.svc.Spec
-	spec.EnvVars = renameSecretRefs(spec.EnvVars, r.renamedSecrets(st))
+	spec.EnvVars, _ = r.hosts.vars(renameSecretRefs(spec.EnvVars, r.renamedSecrets(st)))
+	if spec.Previews != nil {
+		p := *spec.Previews
+		p.PreviewEnvVars, _ = r.hosts.vars(p.PreviewEnvVars)
+		spec.Previews = &p
+	}
 	return &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:            serviceCRName(r.project, r.newN),
@@ -447,7 +468,7 @@ func (r *rename) newEnv(st *renameState, old *kube.KusoEnvironment) *kube.KusoEn
 	if spec.Host == defaultHost(r.oldN, r.project, r.baseDomain) {
 		spec.Host = defaultHost(r.newN, r.project, r.baseDomain)
 	}
-	spec.EnvVars = renameSecretRefs(old.Spec.EnvVars, secrets)
+	spec.EnvVars, _ = r.hosts.vars(renameSecretRefs(old.Spec.EnvVars, secrets))
 	spec.EnvFromSecrets = renameSecretList(old.Spec.EnvFromSecrets, secrets)
 	spec.Files = slices.Clone(old.Spec.Files)
 	for i, f := range spec.Files {

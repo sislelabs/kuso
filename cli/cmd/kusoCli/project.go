@@ -943,9 +943,12 @@ resource names are immutable, so the operation has real cost:
   - the new KusoService + KusoEnvironment CRs come up first, the old
     ones come down second; production traffic to the old hostname
     returns 503 for the seconds in between
-  - DNS the rest of your services use to reference this one (e.g.
-    ${{api.URL}}) re-resolves on the next save — restart consumers
-    or re-set their env vars to pick up the new name
+  - variables of the project's other services and environments that hold
+    this one's address (e.g. ${{api.URL}}) are pointed at the new one,
+    which restarts their pods; the command lists them
+  - values stored as secrets are not rewritten: the ones still holding
+    the old address are listed, set those again
+  - an address baked into an image at build time needs a rebuild
   - in-flight builds keyed on the old name finish but don't promote
   - preview envs are dropped (they regenerate on the next PR event)`,
 	Example: `  kuso project service rename analiz api web
@@ -969,8 +972,40 @@ resource names are immutable, so the operation has real cost:
 			return fmt.Errorf("rename service: %w", err)
 		}
 		fmt.Printf("service renamed: %s/%s → %s/%s\n", project, oldName, project, newName)
+		var out struct {
+			References renameReferences `json:"references"`
+		}
+		if err := json.Unmarshal(resp.Body(), &out); err != nil {
+			return fmt.Errorf("decode response: %w", err)
+		}
+		printRenameReferences(os.Stdout, out.References)
 		return nil
 	},
+}
+
+type renameReferences struct {
+	Updated   []renameReference `json:"updated"`
+	Remaining []renameReference `json:"remaining"`
+}
+
+type renameReference struct {
+	Kind string   `json:"kind"`
+	Name string   `json:"name"`
+	Vars []string `json:"vars"`
+}
+
+func printRenameReferences(w io.Writer, refs renameReferences) {
+	list := func(title string, in []renameReference) {
+		if len(in) == 0 {
+			return
+		}
+		fmt.Fprintln(w, title)
+		for _, r := range in {
+			fmt.Fprintf(w, "  %s %s: %s\n", r.Kind, r.Name, strings.Join(r.Vars, ", "))
+		}
+	}
+	list("now use the new address:", refs.Updated)
+	list("still hold the old address (set these again):", refs.Remaining)
 }
 
 // ---------------- project service set ----------------

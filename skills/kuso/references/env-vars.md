@@ -119,6 +119,8 @@ The `${{ ... }}` must be the ENTIRE value (no `prefix-${{ ... }}-suffix`).
 
 A service ref follows the environment it is read in: in staging `${{ api.URL }}` is staging's `api`. If `api` has no staging environment, nothing answers there; `environment add` warns, and you set the variable for that environment.
 
+Renaming a service (`kuso service rename`) points these variables at its new address in every service and environment, and lists what it changed. Values stored as secrets that hold the old address are only listed; set those again.
+
 ## Subscriptions — least privilege (don't leak DB creds into a frontend)
 
 Each service carries two opt-in lists: `sharedEnvKeys` (which shared-secret
