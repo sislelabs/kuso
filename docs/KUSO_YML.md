@@ -63,7 +63,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `internal` | bool | No public ingress. |
 | `privateEgress` | bool | Allow egress to private ranges. |
 | `files` | list | [Files](#files) mounted into the containers. `[]` mounts none. Left out = keep. |
-| `fromService` | string | `runtime: worker` only, and required there: the service whose image it runs. Set at creation; it can't change on an existing service. |
+| `fromService` | string | `runtime: worker` only, which needs this or `image`: the service whose image it runs. Set at creation; it can't change on an existing service. |
 | `addons` | list of strings | The addons the service mounts. `[]` mounts none. Left out = keep (a new service mounts every addon that brings variables it has nowhere else; on a push, see [above](#applying-on-push)). |
 | `healthcheck` | object | `{path, port, initialDelaySeconds, periodSeconds, timeoutSeconds, failureThreshold}`, written whole. `path: ""` goes back to the TCP check. Left out = keep. |
 | `snapshotBeforeDeploy` | bool | Back up the service's Postgres addons before its release hook runs. Left out = keep. |

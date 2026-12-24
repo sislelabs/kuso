@@ -2,6 +2,7 @@ package compose
 
 import (
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -94,6 +95,23 @@ func datastoreCreds(kind string, env map[string]*string) map[string]string {
 			out[role] = *v
 		}
 	}
+	// What the image uses when the compose file sets nothing.
+	def := func(role, v string) {
+		if out[role] == "" && v != "" {
+			out[role] = v
+		}
+	}
+	switch kind {
+	case "postgres":
+		def(roleUser, "postgres")
+		def(roleDB, out[roleUser])
+	case "clickhouse":
+		def(roleUser, "default")
+		def(roleDB, "default")
+	case "rabbitmq":
+		def(roleUser, "guest")
+		def(rolePassword, "guest")
+	}
 	return out
 }
 
@@ -126,26 +144,37 @@ func nameRole(name string) (role, prefix string) {
 	return "", up
 }
 
-var dbWords = map[string]bool{
-	"DB": true, "DATABASE": true, "SQL": true, "PG": true, "PGSQL": true, "POSTGRES": true, "POSTGRESQL": true,
-	"MYSQL": true, "MARIADB": true, "MONGO": true, "MONGODB": true, "REDIS": true, "CACHE": true, "VALKEY": true,
-	"CLICKHOUSE": true, "CH": true, "KAFKA": true, "REDPANDA": true,
+// kindWords are the words in a variable name that say which kind of
+// datastore it is about.
+var kindWords = map[string][]string{
+	"PG": {"postgres"}, "PGSQL": {"postgres"}, "POSTGRES": {"postgres"}, "POSTGRESQL": {"postgres"},
+	"MYSQL": {"mysql"}, "MARIADB": {"mysql"}, "MONGO": {"mongodb"}, "MONGODB": {"mongodb"},
+	"REDIS": {"redis", "valkey"}, "VALKEY": {"redis", "valkey"}, "CACHE": {"redis", "valkey"},
+	"CLICKHOUSE": {"clickhouse"}, "CH": {"clickhouse"}, "KAFKA": {"redpanda"}, "REDPANDA": {"redpanda"},
+	"RABBITMQ": {"rabbitmq"}, "RABBIT": {"rabbitmq"}, "AMQP": {"rabbitmq"},
 }
+
+// dbWords only say that it is about a database.
+var dbWords = map[string]bool{"DB": true, "DATABASE": true, "SQL": true, "DATASOURCE": true}
 
 // credPrefixOK guards the credential match: DB_PASSWORD=secret is the
 // addon's password, APP_NAME=app is not the addon's database name even
-// when POSTGRES_DB is also "app".
+// when POSTGRES_DB is also "app", and REDIS_PASSWORD=secret is not the
+// Postgres addon's password even when both use "secret".
 func credPrefixOK(prefix string, a addonRef) bool {
 	own := strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(a.composeName))
 	if prefix == "" || prefix == own || strings.HasSuffix(prefix, "_"+own) {
 		return true
 	}
+	generic, owned := false, false
 	for _, tok := range strings.Split(prefix, "_") {
-		if dbWords[tok] || tok == own {
-			return true
+		if kinds, ok := kindWords[tok]; ok {
+			return slices.Contains(kinds, a.kind)
 		}
+		generic = generic || dbWords[tok]
+		owned = owned || tok == own
 	}
-	return false
+	return owned || generic && !indexed(a.kind) && a.kind != "redpanda"
 }
 
 // urlHosts returns the host(s) of a scheme://[userinfo@]host[:port][,host…]/…
@@ -253,6 +282,16 @@ func chooseAddonEnv(name, val string, addons []addonRef) envChoice {
 		// No decisive name suffix (or _URL/_URI/_DSN): value shape decides.
 		switch {
 		case s.url:
+			if diff := urlMismatch(a, val); len(diff) > 0 {
+				why := strings.Join(diff, "; ") + " — literal kept, and it won't connect as it is"
+				if databaseMismatch(a, parseDBURL(val).database) == "" || a.kind == "redis" || a.kind == "valkey" {
+					why += "; " + partsHint(a, keys)
+				}
+				return envChoice{addon: a, flag: true, why: why}
+			}
+			if a.kind == "clickhouse" && parseDBURL(val).scheme == "clickhouse" {
+				return ok("CLICKHOUSE_NATIVE_URL", "clickhouse:// URL → the native-protocol URL")
+			}
 			up := strings.ToUpper(name)
 			for _, alias := range keys.urlAliases {
 				if up == alias {
@@ -274,6 +313,17 @@ func chooseAddonEnv(name, val string, addons []addonRef) envChoice {
 		// Credential match under a name that implies no role — not ours.
 	}
 	return envChoice{}
+}
+
+// partsHint tells how to build a connection string the addon has no key for.
+func partsHint(a addonRef, keys addonKeys) string {
+	var refs []string
+	for _, k := range []string{keys.host, keys.port, keys.user, keys.password, keys.db} {
+		if k != "" {
+			refs = append(refs, "`${{ "+a.slug+"."+k+" }}`")
+		}
+	}
+	return "have the app build it from " + strings.Join(refs, ", ")
 }
 
 func shapeDesc(s valueShape) string {
@@ -313,14 +363,16 @@ func sortedAddons(m map[string]addonRef) []addonRef {
 type appRef struct {
 	slug string
 	port int32
+	// portFrom says where port came from, for the report.
+	portFrom string
+	svc      types.ServiceConfig
+	callers  []string // services that call it by name
+	neededBy []string // services that only depends_on or link it
 }
 
 // reach reports whether a call to port arrives: kuso serves one port per
-// service. The first caller of a service with no known port settles it.
+// service.
 func (a *appRef) reach(port int32) bool {
-	if a.port == 0 {
-		a.port = port
-	}
 	return a.port == port
 }
 

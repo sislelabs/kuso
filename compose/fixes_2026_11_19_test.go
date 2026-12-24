@@ -67,8 +67,8 @@ services:
 	if admin := findService(doc, "admin"); admin == nil || !admin.Internal || admin.Port != 3000 {
 		t.Errorf("admin = %+v, want internal on 3000", admin)
 	}
-	if worker := findService(doc, "worker"); worker == nil || !worker.Internal {
-		t.Errorf("worker = %+v, want internal", worker)
+	if worker := findService(doc, "worker"); worker == nil || worker.Runtime != "worker" || worker.Port != 0 {
+		t.Errorf("worker = %+v, want runtime worker", worker)
 	}
 	out, err := doc.Marshal()
 	if err != nil {
