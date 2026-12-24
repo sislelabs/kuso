@@ -241,6 +241,39 @@ func AddonRecovered(project, addon string, down time.Duration) Event {
 	}
 }
 
+// ProblemsOver closes crash events whose end nobody saw.
+func ProblemsOver(project, service, env, why string) Event {
+	return Event{
+		Type:        EventPodRecovered,
+		Title:       "✓ No longer crashing · " + Scope(project, service, env),
+		Description: why,
+		Body:        why,
+		Project:     project,
+		URL:         projectURL(project),
+		Severity:    "info",
+	}
+}
+
+// SubjectsRemoved closes the events about things that no longer exist.
+func SubjectsRemoved(project string, names []string) Event {
+	why := strings.Join(names, ", ") + " no longer exist"
+	if len(names) == 1 {
+		why += "s"
+	}
+	why += ". The open problems are closed with it."
+	if len(names) > 1 {
+		why = strings.TrimSuffix(why, "it.") + "them."
+	}
+	return Event{
+		Type:        EventPodRecovered,
+		Title:       "◼ Removed · " + project,
+		Description: why,
+		Body:        why,
+		Project:     project,
+		Severity:    "info",
+	}
+}
+
 // NodeUnreachable: a node has been NotReady past nodewatch's threshold
 // and was auto-cordoned. downFor is how long it's been NotReady at emit
 // time; affectedPods is 0 when unknown.
