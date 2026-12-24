@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"os/exec"
@@ -125,6 +126,10 @@ shows them and 'kuso session undo' takes one back.`,
 		}
 		if project == "" {
 			return fmt.Errorf("name the project the agent works on: --project <name> ('kuso get projects' lists them)")
+		}
+		resp, err := api.GetProject(project)
+		if err := checkRespErr(resp, err); err != nil {
+			return fmt.Errorf("project %s: %w ('kuso get projects' lists them)", project, err)
 		}
 		envs := setupEnv
 		readProd := false
@@ -730,10 +735,18 @@ func installSkill(dir string) (string, error) {
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return "", err
 		}
-		if err := os.RemoveAll(filepath.Join(dir, "references")); err != nil {
-			return "", err
+		// Only what the last install wrote: the user may keep notes there.
+		for _, rel := range installedReferences(dir) {
+			if _, again := files[rel]; !again {
+				_ = os.Remove(filepath.Join(dir, filepath.FromSlash(rel)))
+			}
 		}
-		for rel, b := range files {
+		stamped := ""
+		for _, rel := range slices.Sorted(maps.Keys(files)) {
+			b := files[rel]
+			if rel != "SKILL.md" {
+				stamped += " " + rel
+			}
 			p := filepath.Join(dir, filepath.FromSlash(rel))
 			if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
 				return "", err
@@ -742,7 +755,7 @@ func installSkill(dir string) (string, error) {
 				return "", err
 			}
 		}
-		stamp := fmt.Sprintf("ref: %s\ninstalledAt: %s\nsource: %s/%s/skills/kuso/SKILL.md\n", ref, time.Now().UTC().Format(time.RFC3339), skillBase, ref)
+		stamp := fmt.Sprintf("ref: %s\ninstalledAt: %s\nsource: %s/%s/skills/kuso/SKILL.md\nfiles:%s\n", ref, time.Now().UTC().Format(time.RFC3339), skillBase, ref, stamped)
 		if err := os.WriteFile(filepath.Join(dir, ".installed"), []byte(stamp), 0o644); err != nil {
 			return "", err
 		}
@@ -752,6 +765,18 @@ func installSkill(dir string) (string, error) {
 }
 
 var skillRefRE = regexp.MustCompile(`^references/[A-Za-z0-9._-]+\.md$`)
+
+// installedReferences are the reference files the last install put in dir,
+// from the "files:" line both installers stamp; none before they did.
+func installedReferences(dir string) []string {
+	b, _ := os.ReadFile(filepath.Join(dir, ".installed"))
+	for line := range strings.Lines(string(b)) {
+		if list, ok := strings.CutPrefix(line, "files:"); ok {
+			return slices.DeleteFunc(strings.Fields(list), func(rel string) bool { return !skillRefRE.MatchString(rel) })
+		}
+	}
+	return nil
+}
 
 func fetchSkill(ref string) (map[string][]byte, error) {
 	c := &http.Client{Timeout: 20 * time.Second}
@@ -840,13 +865,24 @@ func writeAgentConfig(client, path, transport, base, agent string) error {
 func writeJSONServer(path string, entry map[string]any) error {
 	doc := map[string]any{}
 	if b, err := os.ReadFile(path); err == nil && len(bytes.TrimSpace(b)) > 0 {
-		if err := json.Unmarshal(b, &doc); err != nil {
-			return fmt.Errorf("%s isn't valid JSON, so it was left alone: %w", path, err)
+		if !json.Valid(b) {
+			return fmt.Errorf("%s isn't valid JSON, so it was left alone", path)
+		}
+		dec := json.NewDecoder(bytes.NewReader(b))
+		dec.UseNumber() // a float64 rounds other servers' large integers
+		if err := dec.Decode(&doc); err != nil {
+			return fmt.Errorf("%s isn't a JSON object, so it was left alone: %w", path, err)
 		}
 	} else if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	servers, _ := doc["mcpServers"].(map[string]any)
+	servers, ok := doc["mcpServers"].(map[string]any)
+	if !ok && doc["mcpServers"] != nil {
+		return fmt.Errorf("mcpServers in %s isn't an object, so the file was left alone", path)
+	}
+	if doc == nil {
+		doc = map[string]any{}
+	}
 	if servers == nil {
 		servers = map[string]any{}
 	}
@@ -870,6 +906,47 @@ const (
 	tomlEnd   = "# <<< kuso"
 )
 
+// A TOML key may be bare or quoted, with space around the dots.
+var (
+	tomlServers = `(?:mcp_servers|"mcp_servers"|'mcp_servers')`
+	tomlKuso    = `(?:kuso|"kuso"|'kuso')`
+
+	tomlKusoTableRE    = regexp.MustCompile(`^\s*\[\s*` + tomlServers + `\s*\.\s*` + tomlKuso + `\s*[\].]`)
+	tomlServersTableRE = regexp.MustCompile(`^\s*\[\s*` + tomlServers + `\s*\]`)
+	tomlKusoKeyRE      = regexp.MustCompile(`^\s*` + tomlKuso + `\s*[.=]`)
+	// An inline mcp_servers = {…} can't be extended by a table either.
+	tomlRootKeyRE = regexp.MustCompile(`^\s*` + tomlServers + `\s*(?:=|\.\s*` + tomlKuso + `\s*[.=])`)
+)
+
+// tomlHasKusoServer reports whether s already defines mcp_servers.kuso, in
+// any of the ways TOML can write it.
+func tomlHasKusoServer(s string) bool {
+	root, servers, quote := true, false, ""
+	for line := range strings.Lines(s) {
+		if quote != "" { // inside a multi-line string
+			if strings.Contains(line, quote) {
+				quote = ""
+			}
+			continue
+		}
+		switch {
+		case tomlKusoTableRE.MatchString(line),
+			root && tomlRootKeyRE.MatchString(line),
+			servers && tomlKusoKeyRE.MatchString(line):
+			return true
+		case strings.HasPrefix(strings.TrimSpace(line), "["):
+			root, servers = false, tomlServersTableRE.MatchString(line)
+		}
+		for _, q := range []string{`"""`, "'''"} {
+			if strings.Count(line, q) == 1 {
+				quote = q
+				break
+			}
+		}
+	}
+	return false
+}
+
 // writeTOMLBlock replaces kuso's marked block, or appends one. A kuso
 // table written by hand is left for the person to remove: two would make
 // the file invalid.
@@ -884,8 +961,8 @@ func writeTOMLBlock(path, block string) error {
 	if begin >= 0 && end > begin {
 		outside = s[:begin] + s[end+len(tomlEnd):]
 	}
-	if regexp.MustCompile(`(?m)^\s*\[mcp_servers\.kuso\]`).MatchString(outside) {
-		return fmt.Errorf("%s already has an [mcp_servers.kuso] table; remove it and run this again", path)
+	if tomlHasKusoServer(outside) {
+		return fmt.Errorf("%s already sets mcp_servers.kuso; remove it and run this again", path)
 	}
 	wrapped := tomlBegin + "\n" + block + tomlEnd
 	if begin >= 0 && end > begin {

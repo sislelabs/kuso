@@ -29,7 +29,7 @@ func TestSetupAgent(t *testing.T) {
 	orig := skillBase
 	skillBase = api.BaseURL() + "/raw"
 	t.Cleanup(func() { skillBase = orig })
-	if err := os.WriteFile(filepath.Join(repo, ".mcp.json"), []byte(`{"mcpServers":{"other":{"command":"x"}}}`), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(repo, ".mcp.json"), []byte(`{"mcpServers":{"other":{"command":"x","id":12345678901234567890}}}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -53,7 +53,7 @@ func TestSetupAgent(t *testing.T) {
 	}
 	raw, _ := os.ReadFile(filepath.Join(repo, ".mcp.json"))
 	if err := json.Unmarshal(raw, &cfg); err != nil || cfg.MCPServers["other"].Command != "x" ||
-		strings.Join(cfg.MCPServers["kuso"].Args, " ") != "mcp --agent claude-code-shop" || strings.Contains(string(raw), "jwt") {
+		strings.Join(cfg.MCPServers["kuso"].Args, " ") != "mcp --agent claude-code-shop" || strings.Contains(string(raw), "jwt") || !strings.Contains(string(raw), "12345678901234567890") {
 		t.Fatalf(".mcp.json: %v\n%s", err, raw)
 	}
 	if b, _ := os.ReadFile(filepath.Join(repo, ".claude/skills/kuso/references/a.md")); string(b) != "ref a" {
@@ -64,12 +64,20 @@ func TestSetupAgent(t *testing.T) {
 		t.Fatalf("agent file: %v %v", err, st)
 	}
 
+	note := filepath.Join(repo, ".claude/skills/kuso/references/my-notes.md")
+	if err := os.WriteFile(note, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	// Again: the token still fits, so it is kept.
 	if out, err := runParity(t, "setup", "agent", "--project", "shop", "--dir", repo); err != nil || !strings.Contains(out, "(kept)") {
 		t.Fatalf("second run: %v\n%s", err, out)
 	}
 	if n := p.count("POST", "/api/tokens/my"); n != 1 {
 		t.Fatalf("minted %d tokens for an unchanged setup", n)
+	}
+
+	if _, err := os.Stat(note); err != nil {
+		t.Fatalf("setup removed the user's own reference file: %v", err)
 	}
 
 	// Another scope: a new token, and the old one revoked.
@@ -88,6 +96,19 @@ func TestSetupAgent(t *testing.T) {
 	out, err = runParity(t, "mcp", "token", "--agent", "claude-code-shop", "--header")
 	if err != nil || !strings.Contains(out, `"Authorization":"Bearer jwt.t2"`) || !strings.Contains(out, `"X-Kuso-Session":"claude-code:`) {
 		t.Fatalf("header: %v\n%s", err, out)
+	}
+}
+
+func TestSetupAgentRefusesAnUnknownProject(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	calls := scriptedServer(t, []scriptedResp{{404, `{"error":"project shopp not found"}`}})
+	t.Setenv("KUSO_URL", api.BaseURL())
+	repo := t.TempDir()
+	if out, err := runParity(t, "setup", "agent", "--project", "shopp", "--dir", repo); err == nil || !strings.Contains(err.Error(), "kuso get projects") || *calls != 1 {
+		t.Fatalf("err = %v after %d calls\n%s", err, *calls, out)
+	}
+	if left, _ := os.ReadDir(repo); len(left) != 0 {
+		t.Fatalf("wrote %v", left)
 	}
 }
 
@@ -112,6 +133,41 @@ func TestSetupAgentRevokesOnRescope(t *testing.T) {
 	}
 	if rec, _ := loadAgent("cursor-shop"); rec.Token != "jwt.n" {
 		t.Fatalf("stored = %+v", rec)
+	}
+}
+
+func TestWriteJSONServerRefusesOtherShapes(t *testing.T) {
+	for _, body := range []string{`{"mcpServers":["x"]}`, `[1]`, `{"a":1} trailing`} {
+		p := filepath.Join(t.TempDir(), ".mcp.json")
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := writeJSONServer(p, map[string]any{"command": "kuso"}); err == nil {
+			t.Errorf("%s: no error", body)
+		}
+		if b, _ := os.ReadFile(p); string(b) != body {
+			t.Errorf("%s was changed to %s", body, b)
+		}
+	}
+}
+
+func TestTOMLHasKusoServer(t *testing.T) {
+	for s, want := range map[string]bool{
+		"[mcp_servers.kuso]\ncommand = \"x\"\n":                    true,
+		"[mcp_servers.\"kuso\"]\n":                                 true,
+		"[ 'mcp_servers' . kuso ]\n":                               true,
+		"[mcp_servers.kuso.env]\nA = \"b\"\n":                      true,
+		"mcp_servers.kuso.command = \"x\"\n":                       true,
+		"mcp_servers = { kuso = { command = \"x\" } }\n":           true,
+		"[mcp_servers]\nother.command = \"y\"\nkuso = { a = 1 }\n": true,
+		"[mcp_servers.kuso-dev]\nkuso = 1\n":                       false,
+		"[mcp_servers.other]\ncommand = \"kuso\"\n":                false,
+		"# [mcp_servers.kuso]\nmodel = \"o3\"\n":                   false,
+		"notes = \"\"\"\n[mcp_servers.kuso]\n\"\"\"\n":             false,
+	} {
+		if got := tomlHasKusoServer(s); got != want {
+			t.Errorf("%q: %v, want %v", s, got, want)
+		}
 	}
 }
 

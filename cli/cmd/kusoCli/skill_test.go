@@ -224,9 +224,13 @@ func TestSkillInstall(t *testing.T) {
 	if out, err := install(t, project, map[string]string{"SKILL.md": "x", "FILES": "references/../../evil.md\n", "references/../../evil.md": "x"}); err == nil {
 		t.Errorf("a path outside references/ must fail:\n%s", out)
 	}
-	// A renamed reference doesn't linger, and a release from before the
-	// split is one file.
-	if out, err := install(t, project, map[string]string{"SKILL.md": "old single file"}); err != nil || read(project, "SKILL.md") != "old single file" || read(project, "references/a.md") != "" {
+	// A renamed reference doesn't linger, the user's own file does, and a
+	// release from before the split is one file.
+	note := filepath.Join(project, ".claude/skills/kuso/references/my-notes.md")
+	if err := os.WriteFile(note, []byte("mine"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := install(t, project, map[string]string{"SKILL.md": "old single file"}); err != nil || read(project, "SKILL.md") != "old single file" || read(project, "references/a.md") != "" || read(project, "references/my-notes.md") != "mine" {
 		t.Errorf("single-file release: err=%v\n%s", err, out)
 	}
 }
