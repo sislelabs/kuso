@@ -56,6 +56,8 @@ type serviceChangesResult struct {
 		Name  string `json:"name,omitempty"`
 		OK    bool   `json:"ok"`
 		Error string `json:"error,omitempty"`
+		// NotFound: an unset named a variable that wasn't there.
+		NotFound bool `json:"notFound,omitempty"`
 	} `json:"results"`
 	RolledOut  bool   `json:"rolledOut"`
 	FlushError string `json:"flushError,omitempty"`
@@ -238,11 +240,13 @@ func setServiceEnv(ctx context.Context, client *kusoclient.Client, args setEnvAr
 		return nil, struct{}{}, fmt.Errorf("set env: %w", err)
 	}
 	set, unset := 0, 0
-	var failed []string
+	var failed, missing []string
 	for _, r := range res.Results {
 		switch {
 		case !r.OK:
 			failed = append(failed, fmt.Sprintf("%s %s: %s", r.Kind, r.Name, r.Error))
+		case r.NotFound:
+			missing = append(missing, r.Name)
 		case r.Kind == "env-set":
 			set++
 		case r.Kind == "env-unset":
@@ -255,6 +259,9 @@ func setServiceEnv(ctx context.Context, client *kusoclient.Client, args setEnvAr
 	text := fmt.Sprintf("set %d and removed %d env var(s) on %s; other keys unchanged", set, unset, args.Service)
 	if res.RolledOut {
 		text += "; pods roll once"
+	}
+	if len(missing) > 0 {
+		text += "; not set, so nothing to remove: " + strings.Join(missing, ", ")
 	}
 	if len(failed) > 0 {
 		text += "\nFAILED (not applied):\n  " + strings.Join(failed, "\n  ")

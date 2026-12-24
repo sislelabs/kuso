@@ -3,11 +3,11 @@ package kusoCli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
-	"net/url"
 	"os"
 	"path/filepath"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -24,11 +24,12 @@ import (
 // touches nothing. --apply does the actual creates.
 
 var (
-	migrateCoolifyURL    string
-	migrateCoolifyToken  string
-	migrateApply         bool
-	migrateProjectFilter string
-	migrateOutDir        string
+	migrateCoolifyURL       string
+	migrateCoolifyToken     string
+	migrateCoolifyTokenFile string
+	migrateApply            bool
+	migrateProjectFilter    string
+	migrateOutDir           string
 )
 
 var migrateCmd = &cobra.Command{
@@ -45,16 +46,20 @@ var migrateCoolifyCmd = &cobra.Command{
 	// ENTIRE instance while the user believed they had scoped it.
 	Args: cobra.NoArgs,
 	Example: `  # dry-run report (touches nothing on either side)
-  kuso migrate coolify --coolify-url https://ops.example.com --coolify-token 'sk_…'
+  pass show coolify | kuso migrate coolify --coolify-url https://ops.example.com --coolify-token -
 
   # actually create kuso projects / services / addons (still read-only on Coolify)
-  kuso migrate coolify --coolify-url https://ops.example.com --coolify-token 'sk_…' --apply
+  kuso migrate coolify --coolify-url https://ops.example.com --coolify-token-file ./token --apply
 
   # write report + per-addon migrate-data.sh stubs into a directory
-  kuso migrate coolify --coolify-url … --coolify-token … --out-dir ./migration`,
+  kuso migrate coolify --coolify-url … --coolify-token-file ./token --out-dir ./migration`,
 	RunE: func(cmd *cobra.Command, args []string) error {
-		if migrateCoolifyURL == "" || migrateCoolifyToken == "" {
-			return fmt.Errorf("--coolify-url and --coolify-token are required")
+		token, err := readSecretArg("--coolify-token", migrateCoolifyToken, migrateCoolifyTokenFile)
+		if err != nil {
+			return err
+		}
+		if migrateCoolifyURL == "" || token == "" {
+			return fmt.Errorf("--coolify-url and --coolify-token (or --coolify-token-file) are required")
 		}
 		if migrateApply && api == nil {
 			return fmt.Errorf("--apply needs a kuso login (run `kuso login` first)")
@@ -62,7 +67,7 @@ var migrateCoolifyCmd = &cobra.Command{
 		if strings.HasPrefix(strings.ToLower(strings.TrimSpace(migrateCoolifyURL)), "http://") {
 			fmt.Fprintln(os.Stderr, "⚠ --coolify-url is plain http:// — the Coolify API token (root-scoped) is sent in cleartext. Use https:// or an SSH tunnel unless this network is trusted.")
 		}
-		c := coolify.New(migrateCoolifyURL, migrateCoolifyToken)
+		c := coolify.New(migrateCoolifyURL, token)
 		fmt.Fprintln(os.Stderr, "→ snapshotting Coolify (read-only)…")
 		inv, err := coolify.Snapshot(cmd.Context(), c)
 		if err != nil {
@@ -73,7 +78,7 @@ var migrateCoolifyCmd = &cobra.Command{
 			inv.NumApps, inv.NumServices, inv.NumDBs, inv.NumMigrate, inv.NumSkipped, inv.NumFlag,
 		)
 
-		items := inv.Items
+		items, all := inv.Items, slices.Clone(inv.Items)
 		if migrateProjectFilter != "" {
 			filtered := items[:0]
 			for _, it := range items {
@@ -85,7 +90,8 @@ var migrateCoolifyCmd = &cobra.Command{
 			fmt.Fprintf(os.Stderr, "→ filtered to project=%s: %d items\n", migrateProjectFilter, len(items))
 		}
 
-		report := renderMigrationReport(inv, items)
+		envs := planAppEnvs(cmd.Context(), c, items, all)
+		report := renderMigrationReport(inv, items) + renderEnvReport(items, envs)
 		if migrateOutDir != "" {
 			if err := os.MkdirAll(migrateOutDir, 0o755); err != nil {
 				return fmt.Errorf("mkdir out-dir: %w", err)
@@ -105,7 +111,7 @@ var migrateCoolifyCmd = &cobra.Command{
 		}
 
 		fmt.Fprintln(os.Stderr, "→ applying to kuso…")
-		stats := applyMigration(cmd.Context(), c, items)
+		stats := applyMigration(items, envs)
 		fmt.Fprintf(os.Stderr, "→ applied: %d created, %d skipped (already exist), %d failed\n",
 			stats.created, stats.skipped, stats.failed)
 
@@ -161,9 +167,16 @@ func renderMigrationReport(inv *coolify.Inventory, items []coolify.Item) string 
 				detail = "no Coolify project/environment resolved — will FAIL on --apply · " + detail
 			}
 			if it.App != nil {
-				detail = fmt.Sprintf("%s · `%s` branch=%s", detail, it.App.GitRepository, it.App.GitBranch)
-				for _, d := range coolify.PlanService(it.App).Dropped {
-					detail += " · ⚠ " + strings.ReplaceAll(d, "|", "\\|")
+				plan := coolify.PlanService(it.App)
+				if plan.Runtime == "image" {
+					detail = fmt.Sprintf("%s · `%s:%s`", detail, plan.ImageRepository, plan.ImageTag)
+				} else if it.App.HasRepo() {
+					detail = fmt.Sprintf("%s · `%s` branch=%s", detail, it.App.GitRepository, it.App.GitBranch)
+				}
+				if it.Verdict.Action == "migrate" {
+					for _, d := range plan.Dropped {
+						detail += " · ⚠ " + strings.ReplaceAll(d, "|", "\\|")
+					}
 				}
 			} else if it.Database != nil {
 				detail = fmt.Sprintf("%s · type=%s", detail, it.Database.DatabaseType)
@@ -231,7 +244,65 @@ func migrationProjectSlugs(items []coolify.Item) map[string]string {
 	return coolify.AssignKusoSlugs(names)
 }
 
-func applyMigration(ctx context.Context, c *coolify.Client, items []coolify.Item) migrationStats {
+// appEnv is what planAppEnvs found for one app.
+type appEnv struct {
+	vars []coolify.EnvPlan
+	err  error
+}
+
+// planAppEnvs reads the variables of every app that migrates and maps them
+// onto kuso. all is the whole inventory, since a filtered-out database is
+// still an address that stops resolving.
+func planAppEnvs(ctx context.Context, c *coolify.Client, items, all []coolify.Item) map[*coolify.Application]appEnv {
+	byProject := map[string][]coolify.Item{}
+	for _, it := range items {
+		if it.Verdict.Action == "migrate" && it.ProjectName != "" {
+			byProject[it.ProjectName] = append(byProject[it.ProjectName], it)
+		}
+	}
+	out := map[*coolify.Application]appEnv{}
+	for _, group := range byProject {
+		hosts := coolify.NewHosts(all, coolify.AssignAddonSlugs(group))
+		for _, it := range group {
+			if it.App == nil {
+				continue
+			}
+			envs, err := c.ListApplicationEnvs(ctx, it.App.UUID)
+			out[it.App] = appEnv{vars: coolify.PlanEnv(envs, hosts), err: err}
+		}
+	}
+	return out
+}
+
+// renderEnvReport lists the variables that pointed at the Coolify host.
+func renderEnvReport(items []coolify.Item, envs map[*coolify.Application]appEnv) string {
+	var rows strings.Builder
+	for _, it := range items {
+		plan, ok := envs[it.App]
+		if it.App == nil || !ok {
+			continue
+		}
+		if plan.err != nil {
+			fmt.Fprintf(&rows, "| ⚠ flag | `%s` | — | its variables can't be read: %s |\n", it.Name, strings.ReplaceAll(plan.err.Error(), "|", "\\|"))
+		}
+		for _, v := range plan.vars {
+			if v.Note == "" {
+				continue
+			}
+			tag := "⚠ flag"
+			if v.Addon != "" {
+				tag = "✓ rewrite"
+			}
+			fmt.Fprintf(&rows, "| %s | `%s` | `%s` | %s |\n", tag, it.Name, v.Key, strings.ReplaceAll(v.Note, "|", "\\|"))
+		}
+	}
+	if rows.Len() == 0 {
+		return ""
+	}
+	return "\n## Variables that point at the Coolify host\n\n| action | app | variable | detail |\n| --- | --- | --- | --- |\n" + rows.String()
+}
+
+func applyMigration(items []coolify.Item, envs map[*coolify.Application]appEnv) migrationStats {
 	var stats migrationStats
 	// Group by Coolify project NAME first (not slug) so two distinct
 	// Coolify projects that happen to slugify to the same string each
@@ -266,26 +337,9 @@ func applyMigration(ctx context.Context, c *coolify.Client, items []coolify.Item
 
 	for _, projectSlug := range order {
 		fmt.Fprintf(os.Stderr, "  · project %s …\n", projectSlug)
-		var defaultRepoURL, defaultBranch string
-		for _, it := range byProject[projectSlug] {
-			if it.App != nil && it.App.GitRepository != "" {
-				defaultRepoURL = coolify.NormalizeRepoURL(it.App.GitRepository)
-				defaultBranch = it.App.GitBranch
-				break
-			}
-		}
-		if defaultRepoURL == "" {
-			fmt.Fprintf(os.Stderr, "    ⚠ no git-backed app — skipping project (kuso requires a defaultRepo)\n")
-			stats.failed += len(byProject[projectSlug])
-			continue
-		}
-
-		req := kusoApi.CreateProjectRequest{
-			Name: projectSlug,
-			DefaultRepo: &kusoApi.RepoRef{
-				URL:           defaultRepoURL,
-				DefaultBranch: defaultBranch,
-			},
+		req := kusoApi.CreateProjectRequest{Name: projectSlug}
+		if url, branch := coolify.DefaultRepo(byProject[projectSlug]); url != "" {
+			req.DefaultRepo = &kusoApi.RepoRef{URL: url, DefaultBranch: branch}
 		}
 		resp, err := api.CreateProject(req)
 		if err != nil {
@@ -306,8 +360,46 @@ func applyMigration(ctx context.Context, c *coolify.Client, items []coolify.Item
 			stats.created++
 		}
 
+		// Databases → addons, first: app variables reference them.
+		addonSlugFor := coolify.AssignAddonSlugs(byProject[projectSlug])
+		failedAddon := map[string]bool{}
+		for _, it := range byProject[projectSlug] {
+			if it.Database == nil {
+				continue
+			}
+			kind := coolify.AddonKindFromCoolify(it.Database.DatabaseType)
+			if kind == "" {
+				continue
+			}
+			addonName := addonSlugFor[it.Database]
+			ar, err := api.AddAddon(projectSlug, kusoApi.CreateAddonRequest{
+				Name:    addonName,
+				Kind:    kind,
+				Version: coolify.AddonVersionFromImage(kind, it.Database.Image),
+			})
+			if err != nil {
+				fmt.Fprintf(os.Stderr, "      ✗ addon %s: %v\n", addonName, err)
+				failedAddon[addonName] = true
+				stats.failed++
+				continue
+			}
+			if ar.StatusCode() >= 300 && ar.StatusCode() != 409 {
+				fmt.Fprintf(os.Stderr, "      ✗ addon %s %d: %s\n", addonName, ar.StatusCode(), string(ar.Body()))
+				failedAddon[addonName] = true
+				stats.failed++
+				continue
+			}
+			if ar.StatusCode() == 409 {
+				stats.skipped++
+				fmt.Fprintf(os.Stderr, "      · addon %s exists; the variables that reference it use that one, so check it is from an earlier import\n", addonName)
+			} else {
+				stats.created++
+				fmt.Fprintf(os.Stderr, "      ✓ addon %s (%s)\n", addonName, kind)
+			}
+		}
+
 		// Apps → services + envs.
-		svcSlugFor := assignServiceSlugs(byProject[projectSlug])
+		svcSlugFor := coolify.AssignServiceSlugs(byProject[projectSlug])
 		for _, it := range byProject[projectSlug] {
 			if it.App == nil {
 				continue
@@ -345,13 +437,20 @@ func applyMigration(ctx context.Context, c *coolify.Client, items []coolify.Item
 				fmt.Fprintf(os.Stderr, "      ✓ service %s\n", svcSlug)
 			}
 
-			envs, err := c.ListApplicationEnvs(ctx, it.App.UUID)
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "        ⚠ list envs: %v\n", err)
+			plan := envs[it.App]
+			if plan.err != nil {
+				fmt.Fprintf(os.Stderr, "        ⚠ list envs: %v\n", plan.err)
 				stats.failed++
 				continue
 			}
-			vars := coolify.SelectEnvVars(envs)
+			var vars []coolify.EnvPlan
+			for _, v := range plan.vars {
+				if failedAddon[v.Addon] {
+					fmt.Fprintf(os.Stderr, "        ✗ %s not set: it needs addon %s, which could not be created\n", v.Key, v.Addon)
+					continue
+				}
+				vars = append(vars, v)
+			}
 			if len(vars) == 0 {
 				continue
 			}
@@ -363,64 +462,8 @@ func applyMigration(ctx context.Context, c *coolify.Client, items []coolify.Item
 			}
 			fmt.Fprintf(os.Stderr, "        ✓ %d env vars\n", n)
 		}
-
-		// Databases → addons.
-		addonSlugFor := coolify.AssignAddonSlugs(byProject[projectSlug])
-		for _, it := range byProject[projectSlug] {
-			if it.Database == nil {
-				continue
-			}
-			kind := coolify.AddonKindFromCoolify(it.Database.DatabaseType)
-			if kind == "" {
-				continue
-			}
-			addonName := addonSlugFor[it.Database]
-			ar, err := api.AddAddon(projectSlug, kusoApi.CreateAddonRequest{
-				Name:    addonName,
-				Kind:    kind,
-				Version: coolify.AddonVersionFromImage(kind, it.Database.Image),
-			})
-			if err != nil {
-				fmt.Fprintf(os.Stderr, "      ✗ addon %s: %v\n", addonName, err)
-				stats.failed++
-				continue
-			}
-			if ar.StatusCode() >= 300 && ar.StatusCode() != 409 {
-				fmt.Fprintf(os.Stderr, "      ✗ addon %s %d: %s\n", addonName, ar.StatusCode(), string(ar.Body()))
-				stats.failed++
-				continue
-			}
-			if ar.StatusCode() == 409 {
-				stats.skipped++
-				fmt.Fprintf(os.Stderr, "      · addon %s exists (ok)\n", addonName)
-			} else {
-				stats.created++
-				fmt.Fprintf(os.Stderr, "      ✓ addon %s (%s)\n", addonName, kind)
-			}
-		}
 	}
 	return stats
-}
-
-// assignServiceSlugs gives every app in one kuso project its own service
-// name. ServiceSlugFromApp only looks at the repo basename, so a monorepo's
-// apps, or a prod and a staging app from one repo, all derive the same
-// slug; later ones get -2, -3, …. Apps are numbered in Coolify UUID order
-// so a re-run maps each app back onto the same service.
-func assignServiceSlugs(items []coolify.Item) map[*coolify.Application]string {
-	var apps []*coolify.Application
-	for _, it := range items {
-		if it.App != nil {
-			apps = append(apps, it.App)
-		}
-	}
-	sort.SliceStable(apps, func(i, j int) bool { return apps[i].UUID < apps[j].UUID })
-	out := make(map[*coolify.Application]string, len(apps))
-	taken := map[string]bool{}
-	for _, a := range apps {
-		out[a] = coolify.UniqueSlug(coolify.ServiceSlugFromApp(a), taken)
-	}
-	return out
 }
 
 // migrationServiceRequest builds the kuso service for a Coolify app from
@@ -477,21 +520,11 @@ func checkExistingServiceRepo(project, service string, wantReq kusoApi.CreateSer
 		return nil
 	}
 	want := wantReq.Repo
-	if repoKey(got.Spec.Repo.URL) != repoKey(want.URL) || strings.Trim(got.Spec.Repo.Path, "/") != strings.Trim(want.Path, "/") {
+	if !coolify.SameSource(got.Spec.Repo.URL, got.Spec.Repo.Path, want.URL, want.Path) {
 		return fmt.Errorf("already exists for a different repo (%s path=%q, this app is %s path=%q)",
 			got.Spec.Repo.URL, got.Spec.Repo.Path, want.URL, want.Path)
 	}
 	return nil
-}
-
-// repoKey reduces a repo URL to host+path for comparison, ignoring scheme,
-// credentials (the server redacts them), case of the host and ".git".
-func repoKey(s string) string {
-	s = strings.TrimSuffix(strings.TrimSpace(s), ".git")
-	if u, err := url.Parse(s); err == nil && u.Host != "" {
-		return strings.ToLower(u.Host) + strings.TrimSuffix(u.Path, "/")
-	}
-	return s
 }
 
 // importCoolifyEnvVars writes each var through the same per-key
@@ -501,16 +534,18 @@ func repoKey(s string) string {
 // did). Build-time vars need no special case: service env reaches the
 // build as build env, with secret-backed values forwarded as buildkit
 // secret mounts rather than baked buildArgs.
-func importCoolifyEnvVars(project, service string, vars []struct{ Key, Value string }) (int, error) {
+func importCoolifyEnvVars(project, service string, vars []coolify.EnvPlan) (int, error) {
 	n := 0
+	var errs []error
 	for _, v := range vars {
 		resp, err := api.SetEnvVar(project, service, v.Key, kusoApi.SetEnvVarRequest{Value: v.Value, Auto: true})
 		if err := checkRespErr(resp, err); err != nil {
-			return n, fmt.Errorf("%s: %w", v.Key, err)
+			errs = append(errs, fmt.Errorf("%s: %w", v.Key, err))
+			continue
 		}
 		n++
 	}
-	return n, nil
+	return n, errors.Join(errs...)
 }
 
 // migrationAddonSlugs names every migrate database the way applyMigration
@@ -629,7 +664,8 @@ func init() {
 	rootCmd.AddCommand(migrateCmd)
 	migrateCmd.AddCommand(migrateCoolifyCmd)
 	migrateCoolifyCmd.Flags().StringVar(&migrateCoolifyURL, "coolify-url", "", "Coolify base URL, e.g. https://ops.example.com")
-	migrateCoolifyCmd.Flags().StringVar(&migrateCoolifyToken, "coolify-token", "", "Coolify API token (write-scope so env values are returned)")
+	migrateCoolifyCmd.Flags().StringVar(&migrateCoolifyToken, "coolify-token", "", "Coolify API token (write-scope so env values are returned); '-' reads it from stdin, which keeps it out of shell history")
+	migrateCoolifyCmd.Flags().StringVar(&migrateCoolifyTokenFile, "coolify-token-file", "", "read the Coolify API token from this `path`")
 	migrateCoolifyCmd.Flags().BoolVar(&migrateApply, "apply", false, "actually create kuso resources (default is dry-run)")
 	migrateCoolifyCmd.Flags().StringVar(&migrateProjectFilter, "project", "", "only migrate one Coolify project by name")
 	migrateCoolifyCmd.Flags().StringVar(&migrateOutDir, "out-dir", "", "write REPORT.md + per-addon migrate-data.sh into this directory")

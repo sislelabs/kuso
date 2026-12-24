@@ -1,6 +1,9 @@
 package kusoCli
 
 import (
+	"errors"
+	"fmt"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -26,7 +29,7 @@ func TestPlainError(t *testing.T) {
 		// No service named: no command that needs one.
 		{`OOMKilled`, "shop", "", []string{"ran out of memory"}},
 	} {
-		got := plainError(tc.msg, tc.project, tc.service)
+		got := plainError(errors.New(tc.msg), tc.project, tc.service)
 		for _, w := range tc.want {
 			if !strings.Contains(got, w) {
 				t.Errorf("%q: %q lacks %q", tc.msg, got, w)
@@ -36,8 +39,16 @@ func TestPlainError(t *testing.T) {
 			t.Errorf("%q: %q names a service command with no service", tc.msg, got)
 		}
 	}
-	if got := plainError("project shop not found (404)", "shop", ""); got != "project shop not found (404)" {
+	if got := plainError(errors.New("project shop not found (404)"), "shop", ""); got != "project shop not found (404)" {
 		t.Errorf("a plain message changed: %q", got)
+	}
+}
+
+func TestPlainErrorLeavesWhatKusoAnsweredWith(t *testing.T) {
+	msg := `list pods: Get "https://10.43.0.1:443/api/v1/pods": dial tcp 10.43.0.1:443: connect: connection refused`
+	err := fmt.Errorf("tables: %w", newAPIError(502, `{"error":`+strconv.Quote(msg)+`}`))
+	if got := plainError(err, "shop", ""); got != err.Error() {
+		t.Errorf("kuso answered, but the message says it can't be reached: %q", got)
 	}
 }
 

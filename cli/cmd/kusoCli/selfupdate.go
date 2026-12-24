@@ -9,7 +9,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strconv"
 	"strings"
@@ -183,10 +185,10 @@ func selfUpdate(ctx context.Context, o updateOptions) (updateResult, error) {
 	if err != nil {
 		return res, err
 	}
-	if err := replaceFile(exe, bin); err != nil {
+	if err := replaceFile(exe, bin, signedAs(target, unsigned, "version")); err != nil {
 		return res, fmt.Errorf("replace %s: %w", exe, err)
 	}
-	res.mcp = updateSiblingMCP(ctx, filepath.Dir(exe), target, sums)
+	res.mcp = updateSiblingMCP(ctx, filepath.Dir(exe), target, sums, unsigned)
 	return res, nil
 }
 
@@ -205,6 +207,9 @@ func updateTarget(cur, pinned string) (string, error) {
 	// passes it: a newer CLI would offer commands the API doesn't have.
 	if version.ServerVersion != nil {
 		v, err := version.ServerVersion()
+		if errors.Is(err, errNotLoggedIn) {
+			return latestTarget(cur)
+		}
 		if err != nil {
 			return "", fmt.Errorf("ask the server its version: %w", err)
 		}
@@ -217,6 +222,10 @@ func updateTarget(cur, pinned string) (string, error) {
 		}
 		return "", nil
 	}
+	return latestTarget(cur)
+}
+
+func latestTarget(cur string) (string, error) {
 	latest, err := version.LatestRelease()
 	if err != nil {
 		return "", fmt.Errorf("find the latest release: %w", err)
@@ -338,16 +347,52 @@ func verifiedAsset(ctx context.Context, ver string, sums []byte, asset string) (
 	return bin, nil
 }
 
+var reportedVersionRE = regexp.MustCompile(`v?(\d+\.\d+\.\d+)`)
+
+// signedAs checks that a downloaded binary is release ver. The signed
+// SHA256SUMS doesn't name its release, so an older release's files under a
+// newer tag pass every other check. An unsigned release proves nothing, so
+// it isn't asked; nor may it run before the user runs it.
+func signedAs(ver string, unsigned bool, versionArg string) func(string) error {
+	if unsigned {
+		return nil
+	}
+	return func(bin string) error {
+		home, err := os.MkdirTemp("", "kuso-version-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(home)
+		// macOS checks a binary the first time it runs, which takes seconds
+		// on a busy machine.
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, bin, versionArg)
+		// No login: this asks the binary, not the server.
+		cmd.Env = append(withoutEnv(os.Environ(), "HOME", "USERPROFILE", "KUSO_TOKEN", "KUSO_URL", "KUSO_API_URL"), "HOME="+home, "USERPROFILE="+home, "KUSO_AUTO_UPDATE=0")
+		cmd.Dir = home
+		out, err := cmd.Output()
+		m := reportedVersionRE.FindSubmatch(out)
+		if m == nil {
+			return fmt.Errorf("the downloaded binary doesn't say its version (%v); refusing to install it as %s", err, ver)
+		}
+		if got := "v" + string(m[1]); got != ver {
+			return fmt.Errorf("the files of release %s are those of %s; refusing to install", ver, got)
+		}
+		return nil
+	}
+}
+
 // updateSiblingMCP updates a kuso-mcp in dir, and says what happened; ""
 // when there is none to update.
-func updateSiblingMCP(ctx context.Context, dir, ver string, sums []byte) string {
+func updateSiblingMCP(ctx context.Context, dir, ver string, sums []byte, unsigned bool) string {
 	p := filepath.Join(dir, mcpBinaryName())
 	if st, err := os.Stat(p); err != nil || !st.Mode().IsRegular() {
 		return ""
 	}
 	bin, err := verifiedAsset(ctx, ver, sums, mcpAssetName())
 	if err == nil {
-		err = replaceFile(p, bin)
+		err = replaceFile(p, bin, signedAs(ver, unsigned, "--version"))
 	}
 	if err != nil {
 		return fmt.Sprintf("warning: kuso-mcp at %s was not updated: %v", p, err)
@@ -357,10 +402,15 @@ func updateSiblingMCP(ctx context.Context, dir, ver string, sums []byte) string 
 
 // replaceFile swaps dest for data atomically: a temp file in the same
 // directory, synced to disk, then renamed over dest. A crash leaves either
-// the old binary or the new one, never half of one.
-func replaceFile(dest string, data []byte) error {
+// the old binary or the new one, never half of one. check, when given, has to
+// accept the temp file first.
+func replaceFile(dest string, data []byte, check func(path string) error) error {
 	dir := filepath.Dir(dest)
-	f, err := os.CreateTemp(dir, "."+filepath.Base(dest)+".new-*")
+	pattern := "." + filepath.Base(dest) + ".new-*"
+	if runtime.GOOS == "windows" {
+		pattern += ".exe" // Windows runs nothing without it.
+	}
+	f, err := os.CreateTemp(dir, pattern)
 	if err != nil {
 		return err
 	}
@@ -379,6 +429,11 @@ func replaceFile(dest string, data []byte) error {
 	}
 	if err := os.Chmod(tmp, 0o755); err != nil {
 		return err
+	}
+	if check != nil {
+		if err := check(tmp); err != nil {
+			return err
+		}
 	}
 	if runtime.GOOS == "windows" {
 		// Windows can't rename over a running executable, but it can move one.

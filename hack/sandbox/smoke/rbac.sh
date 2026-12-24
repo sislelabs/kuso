@@ -28,6 +28,9 @@ rb_user_id() {
   { "$K" api GET "users/username/${RB_USER}" 2>/dev/null || true; } | jq -r '.id // empty' 2>/dev/null || true
 }
 
+# rb_open <true|false>: whether editors may change production.
+rb_open() { "$K" instance-config production-access set "editorsMayEditProduction=$1" >/dev/null; }
+
 rbac_main() {
   step "project ${RB_P} (web) and editor ${RB_USER}"
   fresh_project "$RB_P" --repo https://github.com/ivo9999/kuso-demo-todo-api --branch main
@@ -45,6 +48,13 @@ rbac_main() {
   editor="$(rb_token "$RB_USER" "$RB_PASS")"
   require "editor token" test -n "$editor"
 
+  step "production is closed to an editor by default"
+  RB_OPEN="$("$K" instance-config production-access get | jq -r .editorsMayEditProduction)"
+  rb_open false
+  check "editor sets a plain var in production: 403" rb_is 403 "$editor" PUT "${svc}/env-vars/API_URL" '{"value":"https://example.com","auto":true}'
+  # The rest is what an editor still can't do once production is open.
+  rb_open true
+
   step "code-loading env names and the command need project admin"
   check "editor sets NODE_OPTIONS: 403" rb_is 403 "$editor" PUT "${svc}/env-vars/NODE_OPTIONS" '{"value":"--import=data:text/javascript,1","auto":true}'
   check "editor sets NIXPACKS_START_CMD as a secret: 403" rb_is 403 "$editor" PUT "${svc}/env-vars/NIXPACKS_START_CMD" '{"secretValue":"env"}'
@@ -61,6 +71,7 @@ rbac_main() {
 
 rbac_cleanup() {
   delete_project "$RB_P"
+  [[ -n "${RB_OPEN:-}" ]] && rb_open "$RB_OPEN"
   local uid
   uid="$(rb_user_id)"
   [[ -n "$uid" ]] && "$K" api DELETE "users/id/${uid}" >/dev/null 2>&1

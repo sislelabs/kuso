@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
@@ -96,12 +97,25 @@ var instanceSecretUnsetCmd = &cobra.Command{
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
+		resp, err := api.ListInstanceSecrets()
+		if err := checkRespErr(resp, err); err != nil {
+			return err
+		}
+		var body struct {
+			Keys []string `json:"keys"`
+		}
+		if err := json.Unmarshal(resp.Body(), &body); err != nil {
+			return fmt.Errorf("decode: %w", err)
+		}
+		if !slices.Contains(body.Keys, args[0]) {
+			return fmt.Errorf("no instance secret %s", args[0])
+		}
 		if err := confirmDestructive(instanceSecretUnsetYes,
 			fmt.Sprintf("Remove instance secret %s? Every subscribed service (across all projects) loses it and the value is not recoverable.",
 				args[0])); err != nil {
 			return err
 		}
-		resp, err := api.UnsetInstanceSecret(args[0])
+		resp, err = api.UnsetInstanceSecret(args[0])
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}

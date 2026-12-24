@@ -8,6 +8,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/sislelabs/kuso/coolify"
 	"kuso/pkg/kusoApi"
 )
 
@@ -36,7 +37,7 @@ func TestImportCoolifyEnvVars_UsesPerKeyAutoPath(t *testing.T) {
 	api.Init(srv.URL, "test-token")
 	t.Cleanup(func() { api = nil })
 
-	vars := []struct{ Key, Value string }{{"STRIPE_SECRET_KEY", "sk_live_x"}, {"PORT_NAME", "web"}}
+	vars := []coolify.EnvPlan{{Key: "STRIPE_SECRET_KEY", Value: "sk_live_x"}, {Key: "PORT_NAME", Value: "web"}}
 	n, err := importCoolifyEnvVars("shop", "api", vars)
 	if err != nil || n != 2 {
 		t.Fatalf("import = %d, %v", n, err)

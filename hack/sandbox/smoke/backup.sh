@@ -17,7 +17,8 @@ bk_psql() {
 }
 bk_rows() { bk_psql "$1" "SELECT string_agg(name, ',' ORDER BY name) FROM smoke_rows" 2>/dev/null | tr -d '[:space:]'; }
 bk_rows_are() { [[ "$(bk_rows "$1")" == "$2" ]]; }
-bk_pg_ready() { bk_psql "$1" "SELECT 1" >/dev/null; }
+# psql exits 2 while the server still starts, which eventually takes for "give up".
+bk_pg_ready() { bk_psql "$1" "SELECT 1" >/dev/null || return 1; }
 
 # bk_latest_key <addon> <suffix>: newest backup object key of the addon.
 bk_latest_key() {
@@ -25,6 +26,15 @@ bk_latest_key() {
     | jq -r --arg s "$2" '[.[] | select(.key | endswith($s))] | sort_by(.when) | last | .key // empty'
 }
 bk_has_new_key() { local k; k="$(bk_latest_key "$1" "$2")"; [[ -n "$k" && "$k" != "$3" ]]; }
+
+# bk_dumps_done <addon>: no backup Job of the addon is running. The dump's key
+# is listed before its Job ends, and a restore is refused until then.
+bk_dumps_done() {
+  local active
+  active="$(node_kubectl -n "$BK_NS" get jobs -l "kuso.sislelabs.com/role=backup,kuso.sislelabs.com/addon=${BK_PROJECT}-$1" \
+    -o jsonpath='{.items[*].status.active}')" || return 1
+  [[ -z "$active" ]]
+}
 
 # bk_job_done <job>: the Job finished successfully (fails fast on failure).
 # bk_job_succeeded <job>: 0 once it succeeded, 2 (stop waiting) when it
@@ -90,6 +100,7 @@ backup_main() {
 
   step "damage the data, restore in place"
   bk_psql db "DELETE FROM smoke_rows WHERE name='alpha'; INSERT INTO smoke_rows VALUES ('gamma')" >/dev/null
+  require "the dump job has ended" eventually 120 bk_dumps_done db
   job="$(bk_restore "$BK_PROJECT" db "$key" --confirm db)"
   check "a second restore into db is refused while ${job} runs" \
     bash -c '! "$1" addon-backup restore "$2" db "$3" --confirm db --skip-snapshot 2>&1 | grep -q "^restore job [^ ]* started"' _ "$K" "$BK_PROJECT" "$key"
@@ -125,6 +136,7 @@ backup_main() {
     fail "s3 snapshot landed"; exit 1
   fi
   bk_s3_mc rm "l/${bucket}/smoke/o.txt" >/dev/null
+  require "the snapshot job has ended" eventually 120 bk_dumps_done files
   job="$(bk_restore "$BK_PROJECT" files "$key" --confirm files)"
   check "s3 restore job ${job} succeeded" eventually 300 bk_job_succeeded "$job"
   check "the deleted object is back" eventually 60 bk_s3_mc stat "l/${bucket}/smoke/o.txt"
@@ -163,6 +175,7 @@ backup_main() {
     fail "mysql dump landed"; return 0
   fi
   bk_mysql "DELETE FROM smoke_rows WHERE name='alpha'" >/dev/null
+  require "the mysql dump job has ended" eventually 120 bk_dumps_done sql
   job="$(bk_restore "$BK_PROJECT" sql "$key" --confirm sql --skip-snapshot)"
   check "mysql restore job ${job} succeeded" eventually 300 bk_job_succeeded "$job"
   check "mysql rows are back to alpha,beta" eventually 60 bk_mysql_rows_are "alpha,beta"

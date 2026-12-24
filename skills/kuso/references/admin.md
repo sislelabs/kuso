@@ -36,7 +36,7 @@ kuso project grant add <p> --user u --role editor # per-project access; editors 
 kuso project member set <p> --user u --role editor --env staging   # only that environment (or non-production); --all-envs lifts it
 kuso notifications create discord|slack|webhook|… --url … [--events build.failed,…]
 kuso remote select <name>                         # switch between configured instances
-kuso migrate coolify --coolify-url … --coolify-token …   # dry-run unless --apply
+kuso migrate coolify --coolify-url … --coolify-token -    # token on stdin (or --coolify-token-file); dry-run unless --apply
 
 # Access (admin)
 kuso user get|set <id> [--email …] [--active=false]

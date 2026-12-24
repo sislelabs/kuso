@@ -5,7 +5,16 @@
 
 package coolify
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
+
+// pgExtensionRE matches Postgres images that bundle an extension.
+var pgExtensionRE = regexp.MustCompile(`pgvector|timescaledb|postgis|supabase|paradedb`)
+
+// digestTagRE matches the digest Coolify keeps in the tag field.
+var digestTagRE = regexp.MustCompile(`^(sha256[-:])?[0-9a-f]{64}$`)
 
 type Kind string
 
@@ -33,11 +42,24 @@ type Verdict struct {
 }
 
 func ClassifyApplication(a Application) Verdict {
+	flag := func(why string) Verdict { return Verdict{Kind: KindCoolifyApp, Action: "flag", Reason: why} }
 	switch strings.ToLower(a.BuildPack) {
 	case "nixpacks", "dockerfile", "static":
+		if strings.TrimSpace(a.Dockerfile) != "" {
+			return flag("built from a Dockerfile pasted into Coolify, and kuso builds from a git repo — commit it to one, then `kuso service add --runtime dockerfile --repo …`")
+		}
+		if !a.HasRepo() {
+			return flag("no git repo of its own (Coolify's placeholder is " + placeholderRepo + ") — put its source in a repo, then `kuso service add --repo …`")
+		}
 		return Verdict{Kind: KindCoolifyApp, Action: "migrate",
 			Reason: "git-backed " + a.BuildPack + " app — direct port to KusoService"}
 	case "dockerimage":
+		if strings.TrimSpace(a.DockerRegistryImageName) == "" {
+			return flag("image app without an image name — review manually")
+		}
+		if digestTagRE.MatchString(a.DockerRegistryImageTag) || strings.Contains(a.DockerRegistryImageName, "@") {
+			return flag("pinned to an image digest, and kuso runs repository:tag — pick a tag, then `kuso service add --runtime image --image-repo … --image-tag …`")
+		}
 		return Verdict{Kind: KindCoolifyApp, Action: "migrate",
 			Reason: "prebuilt image app — KusoService runtime=image"}
 	case "dockercompose":
@@ -63,6 +85,9 @@ func ClassifyDatabase(d Database) Verdict {
 	short := strings.TrimPrefix(strings.ToLower(d.DatabaseType), "standalone-")
 	switch short {
 	case "postgresql", "postgres":
+		if m := pgExtensionRE.FindString(strings.ToLower(d.Image)); m != "" {
+			return Verdict{Kind: KindDatabase, Action: "flag", Reason: "its image bundles " + m + ", and the kuso addon runs stock postgres — if the app needs the extension, run the image as a service; if not, `kuso project addon add … postgres`"}
+		}
 		return Verdict{Kind: KindDatabase, Action: "migrate", Reason: "postgres → KusoAddon kind=postgres"}
 	case "redis":
 		return Verdict{Kind: KindDatabase, Action: "migrate", Reason: "redis → KusoAddon kind=redis"}

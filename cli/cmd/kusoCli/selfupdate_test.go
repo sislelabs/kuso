@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -53,6 +54,11 @@ func fakeRelease(t *testing.T, cur, latest string, files map[string][]byte) stri
 	return exe
 }
 
+// binaryOf is a binary that says it is release tag.
+func binaryOf(tag string) []byte {
+	return []byte("#!/bin/sh\necho 'Version: " + tag + "'\n")
+}
+
 func signedFiles(t *testing.T, tag string, bin []byte, sign bool) map[string][]byte {
 	t.Helper()
 	pub, priv, err := ed25519.GenerateKey(nil)
@@ -72,9 +78,9 @@ func signedFiles(t *testing.T, tag string, bin []byte, sign bool) map[string][]b
 }
 
 func TestSelfUpdateVerifiesTheRelease(t *testing.T) {
-	newBin := []byte("new kuso")
 	for name, c := range map[string]struct {
 		tag           string
+		contents      string // the release the files are from, when not tag
 		sign          bool
 		tamper        func(map[string][]byte, string)
 		allowUnsigned bool
@@ -83,6 +89,7 @@ func TestSelfUpdateVerifiesTheRelease(t *testing.T) {
 		blocked       bool
 	}{
 		"good signature": {tag: "v0.54.0", sign: true},
+		"an older signed release under a new tag": {tag: "v0.59.0", contents: "v0.57.2", sign: true, fail: "are those of v0.57.2"},
 		"forged signature": {tag: "v0.54.0", sign: true, tamper: func(f map[string][]byte, tag string) {
 			f[tag+"/SHA256SUMS.sig"] = []byte(base64.StdEncoding.EncodeToString(make([]byte, 64)))
 		}, fail: "not signed by the kuso release key"},
@@ -94,6 +101,10 @@ func TestSelfUpdateVerifiesTheRelease(t *testing.T) {
 		"auto never installs unsigned":  {tag: "v0.53.1", auto: true, blocked: true},
 	} {
 		t.Run(name, func(t *testing.T) {
+			newBin := binaryOf(c.tag)
+			if c.contents != "" {
+				newBin = binaryOf(c.contents)
+			}
 			files := signedFiles(t, c.tag, newBin, c.sign)
 			if c.tamper != nil {
 				c.tamper(files, c.tag)
@@ -127,8 +138,8 @@ func TestSelfUpdateVerifiesTheRelease(t *testing.T) {
 }
 
 func TestSelfUpdateAlsoUpdatesKusoMCPNextToIt(t *testing.T) {
-	files := signedFiles(t, "v0.54.0", []byte("new kuso"), false)
-	mcpBin := []byte("new mcp")
+	files := signedFiles(t, "v0.54.0", binaryOf("v0.54.0"), false)
+	mcpBin := binaryOf("v0.54.0")
 	ms := sha256.Sum256(mcpBin)
 	sums := append(files["v0.54.0/SHA256SUMS"], []byte(hex.EncodeToString(ms[:])+"  "+mcpAssetName()+"\n")...)
 	_, priv, _ := ed25519.GenerateKey(nil)
@@ -144,7 +155,7 @@ func TestSelfUpdateAlsoUpdatesKusoMCPNextToIt(t *testing.T) {
 	if _, err := selfUpdate(context.Background(), updateOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := os.ReadFile(mcp); string(got) != "new mcp" {
+	if got, _ := os.ReadFile(mcp); string(got) != string(mcpBin) {
 		t.Fatalf("kuso-mcp = %q", got)
 	}
 }
@@ -175,6 +186,10 @@ func TestUpdateTargetNeverDowngrades(t *testing.T) {
 	if got, _ := updateTarget("v0.50.0", ""); got != "v0.55.0" {
 		t.Fatalf("no instance: target %q, want latest v0.55.0", got)
 	}
+	version.ServerVersion = func() (string, error) { return "", errNotLoggedIn }
+	if got, err := updateTarget("v0.50.0", ""); got != "v0.55.0" || err != nil {
+		t.Fatalf("not logged in: target %q, %v, want latest v0.55.0", got, err)
+	}
 	if semverNewer("v0.9.0", "v0.10.0") || !semverNewer("v0.10.0", "v0.9.0") {
 		t.Fatal("semverNewer compares as strings")
 	}
@@ -201,7 +216,7 @@ func TestReplaceFileIsAtomic(t *testing.T) {
 	if err := os.WriteFile(dest, []byte("old"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := replaceFile(dest, []byte("new")); err != nil {
+	if err := replaceFile(dest, []byte("new"), nil); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := os.ReadFile(dest)
@@ -316,6 +331,16 @@ func TestAutoUpdateLockStopsASecondUpdater(t *testing.T) {
 	autoUpdateHook([]string{"status"}, &bytes.Buffer{}, now)
 	if *spawns != 1 {
 		t.Fatal("a stale lock blocked the updater")
+	}
+
+	// Nor does a fresh one whose updater was interrupted.
+	dead := exec.Command("true")
+	if err := dead.Run(); err != nil {
+		t.Skip("no true")
+	}
+	_ = os.WriteFile(lock, lockBody(dead.Process.Pid, now), 0o600)
+	if _, ok := tryUpdateLock(dir, now); !ok {
+		t.Fatal("a lock whose holder is gone still blocks")
 	}
 }
 
