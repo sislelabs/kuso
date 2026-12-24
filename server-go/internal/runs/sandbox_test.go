@@ -367,7 +367,10 @@ func TestParseTTL(t *testing.T) {
 
 type recordingEmitter struct{ events []RunEvent }
 
-func (r *recordingEmitter) Emit(e RunEvent) { r.events = append(r.events, e) }
+func (r *recordingEmitter) Emit(e RunEvent) error {
+	r.events = append(r.events, e)
+	return nil
+}
 
 func setAnnotation(t *testing.T, dyn *dynamicfake.FakeDynamicClient, name, key, value string) {
 	t.Helper()

@@ -25,6 +25,9 @@ func (d *Dispatcher) openIDs(ctx context.Context, project string, types []EventT
 	for i, t := range types {
 		names[i] = string(t)
 	}
+	if err := d.flushOwed(ctx); err != nil {
+		return "", err
+	}
 	open, err := d.db.ListOpenNotificationEventsInProject(ctx, project, names)
 	if err != nil {
 		return "", err
@@ -49,6 +52,36 @@ func (d *Dispatcher) emitCloses(ctx context.Context, e Event, types []EventType,
 	return d.EmitDurable(e)
 }
 
+// AllOpen lists every event that still needs attention.
+func (d *Dispatcher) AllOpen(ctx context.Context) ([]db.NotificationEvent, error) {
+	if d == nil || d.db == nil {
+		return nil, nil
+	}
+	if err := d.flushOwed(ctx); err != nil {
+		return nil, err
+	}
+	return d.db.ListAllOpenNotificationEvents(ctx)
+}
+
+// CloseRows puts e in the feed, and in no channel, as the end of these rows.
+// It is for problems found to be over long after the fact, or whose subject is
+// gone: nobody waits for that message.
+func (d *Dispatcher) CloseRows(e Event, rows []db.NotificationEvent) error {
+	if d == nil || len(rows) == 0 {
+		return nil
+	}
+	ids := make([]string, len(rows))
+	for i, r := range rows {
+		ids[i] = strconv.FormatInt(r.ID, 10)
+	}
+	extra := map[string]string{extraCloses: strings.Join(ids, ",")}
+	for k, v := range e.Extra {
+		extra[k] = v
+	}
+	e.Severity, e.Audience, e.Extra = "info", AudienceFeedOnly, extra
+	return d.EmitDurable(e)
+}
+
 // PreviewRemoved ends the open problems of a preview that is gone: env is its
 // group ("preview-pr-12"), services the ones it was removed for. No deploy of
 // it will ever follow, and a production deploy says nothing about it.
@@ -62,6 +95,17 @@ func (d *Dispatcher) PreviewRemoved(ctx context.Context, project, env string, se
 			return (o.Service == "" || slices.Contains(services, o.Service)) &&
 				!slices.ContainsFunc(o.FailedEnvs(), func(e string) bool { return e != env })
 		})
+}
+
+// CollationClean ends the open "indexes need a rebuild" of an addon.
+func (d *Dispatcher) CollationClean(ctx context.Context, project, addon string) error {
+	msg := "Its indexes match the image's text sort order."
+	return d.emitCloses(ctx, Event{
+		Type: EventAddonImageUpdated, Project: project, URL: projectURL(project),
+		Title: "✓ Postgres indexes rebuilt · " + Scope(project, addon, ""), Description: msg, Body: msg,
+	}, []EventType{EventAddonImageUpdated}, func(o db.NotificationEvent) bool {
+		return o.Extra["addon"] == addon && (o.Extra["reindex"] != "" || strings.Contains(o.Title, "indexes need a rebuild"))
+	})
 }
 
 // PushEvent identifies what a git host sent: Key is what it is about (one pull

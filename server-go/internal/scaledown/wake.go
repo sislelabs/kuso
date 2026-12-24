@@ -20,6 +20,9 @@ import (
 // volume Job needs its files left alone.
 var ErrStopped = errors.New("scaledown: env is stopped")
 
+// errAwake skips the env write of a wake that would change nothing.
+var errAwake = errors.New("scaledown: env is already awake")
+
 // Wake restores a slept env to its pre-sleep replica count. Shared by the
 // activator (wake on request) and the watcher (wake an env that is asleep
 // but no longer allowed to sleep, e.g. the service just opted out).
@@ -62,6 +65,13 @@ func WakeIf(ctx context.Context, kc *kube.Client, logger *slog.Logger, ns, name 
 			}
 		}
 		want = preSleepReplicas(e)
+		// Already awake: requests to an env that can't get ready ask for a
+		// wake every few seconds, and each write makes the helm-operator
+		// reconcile the release.
+		if e.Annotations[PreSleepReplicasAnnotation] == "" && e.Spec.ReplicaCountValue() >= want &&
+			activeSince(e.Annotations[LastActivityAnnotation], now, int(ActivityStampInterval/time.Minute)) {
+			return errAwake
+		}
 		if e.Spec.ReplicaCountValue() < want {
 			e.Spec.SetReplicaCount(want)
 		}
@@ -73,7 +83,7 @@ func WakeIf(ctx context.Context, kc *kube.Client, logger *slog.Logger, ns, name 
 		return nil
 	}); checkErr != nil {
 		return checkErr
-	} else if uerr != nil {
+	} else if uerr != nil && !errors.Is(uerr, errAwake) {
 		logger.Warn("scaledown: persist wake on env", "ns", ns, "env", name, "err", uerr)
 	}
 

@@ -2,12 +2,15 @@ package updater
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
+	"slices"
 	"testing"
 	"time"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/notify"
 )
 
@@ -19,9 +22,85 @@ func (m memSettings) SetSetting(_ context.Context, k, v, _ string) error {
 	return nil
 }
 
-type recEmitter struct{ events []notify.Event }
+type recEmitter struct {
+	events []notify.Event
+	err    error
+	open   []db.NotificationEvent
+	closed []int64
+}
 
-func (r *recEmitter) Emit(e notify.Event) { r.events = append(r.events, e) }
+func (r *recEmitter) OpenEvents(context.Context, ...notify.EventType) ([]db.NotificationEvent, error) {
+	return r.open, r.err
+}
+
+func (r *recEmitter) CloseRows(_ notify.Event, rows []db.NotificationEvent) error {
+	for _, o := range rows {
+		r.closed = append(r.closed, o.ID)
+	}
+	return nil
+}
+
+func (r *recEmitter) EmitDurable(e notify.Event) error {
+	if r.err == nil {
+		r.events = append(r.events, e)
+	}
+	return r.err
+}
+
+func TestAnnouncements_AreTriedAgainAfterAFailedWrite(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	for name, announce := range map[string]func(*Service){
+		"available": func(s *Service) {
+			s.maybeNotifyAvailable(context.Background(), State{Current: "v1.0.0", Latest: "v1.0.1", NeedsUpdate: true})
+		},
+		"outcome": func(s *Service) {
+			s.notifyOutcome(context.Background(), UpdateStatus{Phase: "failed", Started: now, Updated: now}, now)
+		},
+		"rejected": func(s *Service) { s.notifyRejected(context.Background(), "v1.0.1", "bad signature") },
+	} {
+		em := &recEmitter{err: errors.New("database is down")}
+		s := &Service{Notify: em, settings: memSettings{}}
+		announce(s)
+		em.err = nil
+		announce(s)
+		announce(s)
+		if len(em.events) != 1 {
+			t.Errorf("%s: %d events after the write came back, want 1", name, len(em.events))
+		}
+	}
+}
+
+func TestSettledUpdateNoticesClose(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	var open []db.NotificationEvent
+	for i, typ := range []notify.EventType{notify.EventUpdateAvailable, notify.EventUpdateRejected, notify.EventUpdateFailed, notify.EventUpdatePartial} {
+		open = append(open, db.NotificationEvent{ID: int64(i + 1), Type: string(typ), CreatedAt: now.Add(-time.Hour)})
+	}
+	behind := State{Current: "v1.0.0", Latest: "v1.0.1", NeedsUpdate: true}
+	current := State{Current: "v1.0.1", Latest: "v1.0.1"}
+	clean := UpdateStatus{Phase: "done", Message: "updated", Updated: now}
+	for name, c := range map[string]struct {
+		st   State
+		run  UpdateStatus
+		want []int64
+	}{
+		"nothing changed":               {behind, UpdateStatus{Phase: "failed", Updated: now}, nil},
+		"not polled yet":                {State{Current: "v1.0.1"}, UpdateStatus{}, nil},
+		"latest release refused":        {State{Current: "v1.0.1", Latest: "v1.0.1", LastCheckError: "verify manifest signature"}, UpdateStatus{}, nil},
+		"up to date, manual steps owed": {current, UpdateStatus{Phase: "done", Message: "done with warnings", Updated: now}, []int64{1, 2, 3}},
+		"up to date after a clean run":  {current, clean, []int64{1, 2, 3, 4}},
+		"clean run, newer release out":  {behind, clean, []int64{3, 4}},
+		"clean run before the failure":  {behind, UpdateStatus{Phase: "done", Updated: now.Add(-2 * time.Hour)}, nil},
+	} {
+		em := &recEmitter{open: open}
+		(&Service{Notify: em}).closeUpdates(context.Background(), c.st, c.run)
+		if !slices.Equal(em.closed, c.want) {
+			t.Errorf("%s: closed %v, want %v", name, em.closed, c.want)
+		}
+	}
+}
 
 func TestMaybeNotifyAvailable_OncePerVersion(t *testing.T) {
 	t.Parallel()

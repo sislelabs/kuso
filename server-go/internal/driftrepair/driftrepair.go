@@ -110,7 +110,7 @@ type episode struct {
 func Disabled() bool { return os.Getenv("KUSO_DRIFT_REPAIR") == "off" }
 
 // Emitter sends a notification.
-type Emitter interface{ Emit(notify.Event) }
+type Emitter interface{ EmitDurable(notify.Event) error }
 
 // Watcher runs the passes. Leader only.
 type Watcher struct {
@@ -348,13 +348,16 @@ func (w *Watcher) close(missing map[string][]ref) {
 		if len(missing[key]) > 0 {
 			continue
 		}
+		if ep.alerted && w.Notify != nil {
+			if err := w.Notify.EmitDurable(notify.AlertResolved("Missing objects", "Nothing that "+key+" was deployed with is missing any more.",
+				map[string]string{"project": ep.project, "severity": ep.severity, "rule_id": rulePrefix + key})); err != nil {
+				w.Logger.Warn("drift repair: notify", "cr", key, "err", err)
+				continue // next pass
+			}
+		}
 		delete(w.open, key)
 		if ep.attempts > 0 {
 			w.Logger.Info("drift repair: put back", "cr", key, "objects", names(ep.missing), "after", w.now().Sub(ep.since).Round(time.Second))
-		}
-		if ep.alerted && w.Notify != nil {
-			w.Notify.Emit(notify.AlertResolved("Missing objects", "Nothing that "+key+" was deployed with is missing any more.",
-				map[string]string{"project": ep.project, "severity": ep.severity, "rule_id": rulePrefix + key}))
 		}
 	}
 }
@@ -490,8 +493,8 @@ func (w *Watcher) repairAddon(ctx context.Context, ns, name string) {
 }
 
 func (w *Watcher) alert(key string, ep *episode) {
-	ep.alerted = true
 	if w.Notify == nil {
+		ep.alerted = true
 		return
 	}
 	sev := "warn"
@@ -501,9 +504,13 @@ func (w *Watcher) alert(key string, ep *episode) {
 		sev = "error"
 	}
 	ep.severity = sev
-	w.Notify.Emit(notify.AlertFired("Missing objects",
+	if err := w.Notify.EmitDurable(notify.AlertFired("Missing objects",
 		fmt.Sprintf("%s was deployed with %s, which no longer exist. kuso asked the operator to put them back %d time(s) without success; is kuso-operator running?", key, strings.Join(names(ep.missing), ", "), ep.attempts),
-		sev, map[string]string{"project": ep.project, "rule_id": rulePrefix + key}))
+		sev, map[string]string{"project": ep.project, "rule_id": rulePrefix + key})); err != nil {
+		w.Logger.Warn("drift repair: notify", "cr", key, "err", err)
+		return // next pass
+	}
+	ep.alerted = true
 }
 
 func names(refs []ref) []string {

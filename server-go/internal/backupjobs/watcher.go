@@ -38,10 +38,12 @@ type Watcher struct {
 	Logger *slog.Logger
 
 	now  func() time.Time
-	emit func(notify.Event)
+	emit func(notify.Event) error
 
 	// settled holds the good backups already checked against open failures.
 	settled map[types.UID]bool
+	// told holds the outcomes sent whose Job isn't stamped yet.
+	told map[types.UID]bool
 }
 
 func (w *Watcher) Run(ctx context.Context) {
@@ -141,36 +143,48 @@ func (w *Watcher) jobs(ctx context.Context) ([]*batchv1.Job, error) {
 	return out, nil
 }
 
-// announce records the outcome on the Job, then sends it: a crash in between
-// costs one notification, not a repeat every tick.
+// announce sends the outcome, then records that on the Job. While either
+// write fails the next tick tries what is left of it again.
 func (w *Watcher) announce(ctx context.Context, j *batchv1.Job, r Run, phase batchv1.JobConditionType) error {
+	// The cached Job may predate an earlier stamp.
+	j, err := w.Kube.Clientset.BatchV1().Jobs(j.Namespace).Get(ctx, j.Name, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) || err == nil && j.Annotations[notifiedAnnotation] != "" {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
 	ann := map[string]string{notifiedAnnotation: string(phase)}
 	reason := ""
 	if phase == batchv1.JobFailed {
 		reason = Reason(ctx, w.Kube, j)
 		ann[ReasonAnnotation] = reason
 	}
-	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{
-		// The cached Job may predate an earlier stamp.
-		"resourceVersion": j.ResourceVersion, "annotations": ann,
-	}})
+	if !w.told[j.UID] {
+		ev := event(j, r, phase, reason)
+		w.Logger.Info("backup job ended", "job", j.Namespace+"/"+j.Name, "kind", r.Kind, "phase", phase)
+		if w.emit != nil {
+			err = w.emit(ev)
+		} else if w.Notify != nil {
+			err = w.Notify.EmitDurable(ev)
+		}
+		if err != nil {
+			return err
+		}
+		if w.told == nil {
+			w.told = map[types.UID]bool{}
+		}
+		w.told[j.UID] = true
+	}
+	patch, err := json.Marshal(map[string]any{"metadata": map[string]any{"annotations": ann}})
 	if err != nil {
 		return err
 	}
 	_, err = w.Kube.Clientset.BatchV1().Jobs(j.Namespace).Patch(ctx, j.Name, types.MergePatchType, patch, metav1.PatchOptions{})
-	if apierrors.IsConflict(err) {
-		return nil // next tick
-	}
 	if err != nil && !apierrors.IsNotFound(err) {
 		return err
 	}
-	ev := event(j, r, phase, reason)
-	w.Logger.Info("backup job ended", "job", j.Namespace+"/"+j.Name, "kind", r.Kind, "phase", phase)
-	if w.emit != nil {
-		w.emit(ev)
-	} else if w.Notify != nil {
-		w.Notify.Emit(ev)
-	}
+	delete(w.told, j.UID)
 	return nil
 }
 

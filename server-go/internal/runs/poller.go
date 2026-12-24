@@ -44,7 +44,9 @@ const (
 	// filter terminal runs out before decode. Runs created before the
 	// label existed have none and still match nonTerminalRunSelector;
 	// the annotation stays the source of truth.
-	labelRunPhase          = "kuso.sislelabs.com/run-phase"
+	labelRunPhase = "kuso.sislelabs.com/run-phase"
+	// labelRunOwed marks a finished run whose outcome isn't announced yet.
+	labelRunOwed           = "kuso.sislelabs.com/run-outcome-owed"
 	nonTerminalRunSelector = labelRunPhase + " notin (succeeded,failed,cancelled)"
 )
 
@@ -63,6 +65,12 @@ type Poller struct {
 	Logger   *slog.Logger
 	// RunRetention overrides DefaultRunRetention for finished-run GC.
 	RunRetention time.Duration
+
+	// owed: finished runs may wait for announceOwed. Starts out unknown, as
+	// an earlier leader may have left some.
+	owed, owedKnown bool
+	// announced: runs whose outcome went out but whose mark is still there.
+	announced map[types.UID]bool
 }
 
 // Run blocks until ctx is cancelled. Idempotent — multiple calls to
@@ -115,7 +123,9 @@ func (p *Poller) tick(ctx context.Context) error {
 	if p.Svc.Kube == nil {
 		return nil
 	}
-	for _, ns := range p.scanNamespaces(ctx) {
+	namespaces := p.scanNamespaces(ctx)
+	p.announceOwed(ctx, namespaces)
+	for _, ns := range namespaces {
 		runs, err := p.Svc.Kube.ListKusoRunsSelector(ctx, ns, nonTerminalRunSelector)
 		if err != nil {
 			p.logger().Warn("runs poller: list", "ns", ns, "err", err)
@@ -173,7 +183,7 @@ func (p *Poller) failRun(ctx context.Context, ns string, r *kube.KusoRun, msg st
 		}
 		return
 	}
-	p.emitTerminal(r, "failed", msg)
+	p.emitTerminal(ctx, ns, r, "failed", msg)
 }
 
 // releaseFailure is the message of the helm-operator's ReleaseFailed or
@@ -236,14 +246,14 @@ func (p *Poller) observe(ctx context.Context, ns string, r *kube.KusoRun) error 
 			if err := p.markSucceeded(ctx, ns, r); err != nil {
 				return ignoreConflict(err)
 			}
-			p.emitTerminal(r, "succeeded", "")
+			p.emitTerminal(ctx, ns, r, "succeeded", "")
 			return nil
 		}
 		msg, code := failure(r, cond, pods)
 		if err := p.markFailed(ctx, ns, r, msg, code); err != nil {
 			return ignoreConflict(err)
 		}
-		p.emitTerminal(r, "failed", msg)
+		p.emitTerminal(ctx, ns, r, "failed", msg)
 		return nil
 	}
 	// A timed-out Job deletes its pod before it turns Failed, so its output
@@ -297,7 +307,7 @@ func (p *Poller) observe(ctx context.Context, ns string, r *kube.KusoRun) error 
 // annotation we're about to write. So we read the pre-write phase
 // annotation from r (the cached snapshot) and only emit when it
 // was non-terminal at the start of the observe call.
-func (p *Poller) emitTerminal(r *kube.KusoRun, kind, message string) {
+func (p *Poller) emitTerminal(ctx context.Context, ns string, r *kube.KusoRun, kind, message string) {
 	if p.Svc == nil || p.Svc.Notifier == nil || r.IsSandbox() {
 		return
 	}
@@ -305,18 +315,75 @@ func (p *Poller) emitTerminal(r *kube.KusoRun, kind, message string) {
 	if prev == "succeeded" || prev == "failed" || prev == "cancelled" {
 		return
 	}
-	durationMs := computeRunDurationMs(r.Annotations)
-	p.Svc.Notifier.Emit(RunEvent{
-		Kind:       kind,
-		Project:    r.Spec.Project,
-		Service:    serviceShort(r.Spec.Project, r.Spec.Service),
-		Env:        r.Annotations[AnnRunEnvLabel],
-		RunName:    r.Name,
-		Command:    r.Spec.Command,
-		UserName:   r.Spec.TriggeredByUser,
-		Message:    message,
-		DurationMs: durationMs,
-	})
+	p.announce(ctx, ns, r, kind, message)
+}
+
+// announce emits a run's outcome and takes the owed mark off it. While the
+// event can't be recorded the mark stays, and announceOwed tries again.
+func (p *Poller) announce(ctx context.Context, ns string, r *kube.KusoRun, kind, message string) {
+	if !p.announced[r.UID] {
+		if err := p.Svc.Notifier.Emit(RunEvent{
+			Kind:       kind,
+			Project:    r.Spec.Project,
+			Service:    serviceShort(r.Spec.Project, r.Spec.Service),
+			Env:        r.Annotations[AnnRunEnvLabel],
+			RunName:    r.Name,
+			Command:    r.Spec.Command,
+			UserName:   r.Spec.TriggeredByUser,
+			Message:    message,
+			DurationMs: computeRunDurationMs(r.Annotations),
+		}); err != nil {
+			p.logger().Warn("runs poller: notify", "run", r.Name, "ns", ns, "err", err)
+			p.owed = true
+			return
+		}
+	}
+	if p.clearOwed(ctx, ns, r.Name) {
+		delete(p.announced, r.UID)
+		return
+	}
+	if p.announced == nil {
+		p.announced = map[types.UID]bool{}
+	}
+	p.announced[r.UID], p.owed = true, true
+}
+
+func (p *Poller) clearOwed(ctx context.Context, ns, name string) bool {
+	if err := p.patch(ctx, ns, name, fmt.Sprintf(`{"metadata":{"labels":{%q:null}}}`, labelRunOwed)); err != nil && !apierrors.IsNotFound(err) {
+		p.logger().Warn("runs poller: record notified", "run", name, "ns", ns, "err", err)
+		return false
+	}
+	return true
+}
+
+// owedMaxAge: an outcome older than this is nobody's news any more.
+const owedMaxAge = 24 * time.Hour
+
+// announceOwed emits the outcomes that couldn't be recorded when their run
+// finished. Runs from before the mark existed carry none.
+func (p *Poller) announceOwed(ctx context.Context, namespaces []string) {
+	if p.Svc.Notifier == nil || p.owedKnown && !p.owed {
+		return
+	}
+	p.owed, p.owedKnown = false, true
+	for _, ns := range namespaces {
+		runs, err := p.Svc.Kube.ListKusoRunsSelector(ctx, ns, labelRunOwed)
+		if err != nil {
+			p.logger().Warn("runs poller: list unannounced", "ns", ns, "err", err)
+			p.owedKnown = false
+			continue
+		}
+		for i := range runs {
+			r := &runs[i]
+			phase := r.Annotations[annRunPhase]
+			at, err := time.Parse(time.RFC3339, r.Annotations[annRunCompletedAt])
+			if phase != "succeeded" && phase != "failed" || err != nil || time.Since(at) > owedMaxAge {
+				p.clearOwed(ctx, ns, r.Name)
+				continue
+			}
+			p.announce(ctx, ns, r, phase, r.Annotations[annRunMessage])
+		}
+	}
 }
 
 // computeRunDurationMs reads start + completed timestamps off the
@@ -336,6 +403,9 @@ func computeRunDurationMs(annos map[string]string) int64 {
 	startT, err := time.Parse(time.RFC3339, start)
 	if err != nil {
 		return 0
+	}
+	if at, err := time.Parse(time.RFC3339, annos[annRunCompletedAt]); err == nil {
+		return at.Sub(startT).Milliseconds()
 	}
 	return time.Since(startT).Milliseconds()
 }
@@ -396,11 +466,9 @@ func isTerminal(phase string) bool {
 // Job. Idempotent.
 func (p *Poller) markSucceeded(ctx context.Context, ns string, r *kube.KusoRun) error {
 	now := time.Now().UTC().Format(time.RFC3339)
-	patch := fmt.Sprintf(
-		`{"metadata":{"resourceVersion":%q,"labels":{%q:"succeeded"},"annotations":{%q:"succeeded",%q:%q,%q:"0",%q:null}},"spec":{"done":true}}`,
-		r.ResourceVersion, labelRunPhase, annRunPhase, annRunCompletedAt, now, annRunExitCode, annRunMessage,
-	)
-	return p.patch(ctx, ns, r.Name, patch)
+	return p.patchRun(ctx, ns, r, "succeeded", map[string]any{
+		annRunPhase: "succeeded", annRunCompletedAt: now, annRunExitCode: "0", annRunMessage: nil,
+	}, true)
 }
 
 // markFailed stamps phase=failed + message + completedAt + spec.done.
@@ -432,12 +500,16 @@ func (p *Poller) markLive(ctx context.Context, ns string, r *kube.KusoRun, phase
 // resourceVersion r was read at. The message is JSON-encoded, not %q:
 // runtime errors carry bytes Go quoting turns into invalid JSON.
 func (p *Poller) patchRun(ctx context.Context, ns string, r *kube.KusoRun, phase string, ann map[string]any, done bool) error {
+	labels := map[string]any{labelRunPhase: phase}
 	body := map[string]any{"metadata": map[string]any{
 		"resourceVersion": r.ResourceVersion,
-		"labels":          map[string]any{labelRunPhase: phase},
+		"labels":          labels,
 		"annotations":     ann,
 	}}
 	if done {
+		if p.Svc.Notifier != nil && !r.IsSandbox() {
+			labels[labelRunOwed] = "true"
+		}
 		body["spec"] = map[string]any{"done": true}
 	}
 	raw, err := json.Marshal(body)

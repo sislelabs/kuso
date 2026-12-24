@@ -74,3 +74,34 @@ func TestParseRejects(t *testing.T) {
 		}
 	}
 }
+
+func TestNextThroughASpringClockChange(t *testing.T) {
+	for _, zone := range []string{"America/New_York", "America/Santiago", "Atlantic/Azores"} {
+		loc, err := time.LoadLocation(zone)
+		if err != nil {
+			t.Skip(err)
+		}
+		s, err := Parse("0 3 * * *")
+		if err != nil {
+			t.Fatal(err)
+		}
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			at := time.Date(2026, 1, 1, 0, 0, 0, 0, loc)
+			for range 365 {
+				next := s.Next(at)
+				if !next.After(at) || next.UTC().Hour() != 3 {
+					t.Errorf("%s: Next(%s) = %s", zone, at, next)
+					return
+				}
+				at = next.In(loc)
+			}
+		}()
+		select {
+		case <-done:
+		case <-time.After(10 * time.Second):
+			t.Fatalf("%s: Next never returned", zone)
+		}
+	}
+}

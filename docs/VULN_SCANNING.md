@@ -89,7 +89,7 @@ New event types (listed under the `other` group in notification settings):
 |---|---|---|
 | `security.vulnerabilities_found` | `error` if any critical else `warn` | nightly/forced scan finds new fixable critical/high for an owner |
 | `security.deploy_blocked` | `error` | gate blocked a build |
-| `security.scan_failed` | `warn` | a scan failed; for a gate, the build was promoted unscanned |
+| `security.scan_failed` | `warn` | a scan failed; for a gate, the build was promoted unscanned. It leaves **Needs attention** once the owner's images have been scanned |
 | `security.addon_image_updated` | `info`, `warn` on rollback | an addon was moved onto a newer build of its tag, or such a move was rolled back |
 
 Deep link: service overlay `tab=vulnerabilities`.

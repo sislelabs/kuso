@@ -2,6 +2,7 @@ package secretguard
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
@@ -14,7 +15,9 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
 )
@@ -61,7 +64,81 @@ func fixture(t *testing.T) (*Guard, *kube.Client, *[]notify.Event) {
 	})
 	kc := &kube.Client{Dynamic: dyn, Clientset: cs}
 	var events []notify.Event
-	return &Guard{Kube: kc, Namespace: "kuso", Emit: func(e notify.Event) { events = append(events, e) }}, kc, &events
+	return &Guard{Kube: kc, Namespace: "kuso", Notify: &feed{events: &events}}, kc, &events
+}
+
+// feed keeps the events, and closes a warn or error one by its index + 1.
+type feed struct {
+	events *[]notify.Event
+	closed map[int64]bool
+	down   bool
+}
+
+func (f *feed) Emit(e notify.Event) { *f.events = append(*f.events, e) }
+
+func (f *feed) EmitDurable(e notify.Event) error {
+	if f.down {
+		return errors.New("database down")
+	}
+	f.Emit(e)
+	return nil
+}
+
+func (f *feed) OpenEvents(context.Context, ...notify.EventType) ([]db.NotificationEvent, error) {
+	var out []db.NotificationEvent
+	for i, e := range *f.events {
+		if id := int64(i + 1); e.Severity == "error" && !f.closed[id] {
+			out = append(out, db.NotificationEvent{ID: id, Title: e.Title, Extra: e.Extra})
+		}
+	}
+	return out, nil
+}
+
+func (f *feed) CloseRows(_ notify.Event, rows []db.NotificationEvent) error {
+	if f.closed == nil {
+		f.closed = map[int64]bool{}
+	}
+	for _, r := range rows {
+		f.closed[r.ID] = true
+	}
+	return nil
+}
+
+func (f *feed) openCount() int {
+	rows, _ := f.OpenEvents(context.Background())
+	return len(rows)
+}
+
+func TestSweep_FailedRestoreIsReportedOnceAndClosesWhenTheSecretIsBack(t *testing.T) {
+	ctx := context.Background()
+	g, kc, events := fixture(t)
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	refuse := true
+	kc.Clientset.(*kubefake.Clientset).PrependReactor("create", "secrets", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return refuse, nil, errors.New("apiserver timeout")
+	})
+	if err := kc.Clientset.CoreV1().Secrets("kuso").Delete(ctx, secretName, metav1.DeleteOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	f := g.Notify.(*feed)
+	f.down = true
+	_ = g.SweepNamespace(ctx, "kuso")
+	f.down = false
+	_ = g.SweepNamespace(ctx, "kuso")
+	next := &Guard{Kube: kc, Namespace: "kuso", Notify: f}
+	_ = next.SweepNamespace(ctx, "kuso")
+	if len(*events) != 1 || f.openCount() != 1 {
+		t.Fatalf("events = %+v, want the failure once", *events)
+	}
+	refuse = false
+	if err := next.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	if f.openCount() != 0 {
+		t.Fatal("still open after the restore")
+	}
 }
 
 // r5 M2: a variables Secret deleted out of band comes back with the values
@@ -285,6 +362,24 @@ func TestRestore_KeepsAnnotationsAndNamesLostVariables(t *testing.T) {
 	}
 	if len(*events) != 1 || (*events)[0].Severity != "error" || !strings.Contains((*events)[0].Description, "OPTEST2") {
 		t.Fatalf("events = %+v, want an error naming OPTEST2", *events)
+	}
+
+	f := g.Notify.(*feed)
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	if f.openCount() != 1 {
+		t.Fatal("closed while OPTEST2 is still missing")
+	}
+	got.Data["OPTEST2"] = []byte("again")
+	if _, err := kc.Clientset.CoreV1().Secrets("kuso").Update(ctx, got, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	if f.openCount() != 0 {
+		t.Fatal("still open after OPTEST2 was set again")
 	}
 }
 

@@ -76,12 +76,33 @@ type fakeNotify struct {
 	events []notify.Event
 	// fail makes the next sends report that nothing was enqueued.
 	fail bool
+	// The failFrom-th to failTo-th sends fail (counted from 1).
+	failFrom, failTo, sends int
+	open                    []db.NotificationEvent
+	owed                    []notify.Event
+	closed                  []int64
+}
+
+func (f *fakeNotify) Emit(e notify.Event) {
+	f.owed = append(f.owed, e)
+}
+
+func (f *fakeNotify) OpenEvents(context.Context, ...notify.EventType) ([]db.NotificationEvent, error) {
+	return f.open, nil
+}
+
+func (f *fakeNotify) CloseRows(_ notify.Event, rows []db.NotificationEvent) error {
+	for _, r := range rows {
+		f.closed = append(f.closed, r.ID)
+	}
+	return nil
 }
 
 func (f *fakeNotify) EmitDurable(e notify.Event) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	if f.fail {
+	f.sends++
+	if f.fail || f.sends >= f.failFrom && f.sends <= f.failTo {
 		return errors.New("outbox down")
 	}
 	f.events = append(f.events, e)
@@ -677,5 +698,29 @@ func TestFirstMissedCheckIsNotAResult(t *testing.T) {
 	h.ticks(1)
 	if got := state(); got != "failing" {
 		t.Fatalf("a miss after it was up: %q, want failing", got)
+	}
+}
+
+// Four projects go down at once: per-project events plus a cluster-wide one.
+// When only some can be recorded, the rest is kept and sent later, and what
+// was recorded isn't sent again.
+func TestLoopStormHalfRecordedIsNotRepeated(t *testing.T) {
+	var targets []Target
+	for _, p := range []string{"a", "b", "c", "d"} {
+		targets = append(targets, tgt(p, "web"))
+	}
+	h := newHarness(targets...)
+	for _, x := range targets {
+		h.failing[x.URL] = true
+	}
+	h.ticks(2)
+	h.notify.failFrom, h.notify.failTo = 1, 1 // a's event fails, the cluster-wide one doesn't
+	h.ticks(1)
+	h.ticks(3)
+	if len(h.notify.events) != 4 {
+		t.Fatalf("recorded %v, want each once", h.notify.titles())
+	}
+	if len(h.notify.owed) != 1 || h.notify.owed[0].Project != "a" {
+		t.Fatalf("kept for later: %+v, want a's event", h.notify.owed)
 	}
 }

@@ -222,6 +222,58 @@ func AddonCrashed(project, addon, addonKind, podName, reason, logTail string, re
 	}
 }
 
+// AddonRecovered closes an AddonCrashed episode once the addon has stayed
+// healthy for the watcher's stability window.
+func AddonRecovered(project, addon string, down time.Duration) Event {
+	desc := "Healthy again"
+	if down > 0 {
+		desc = "Healthy again after " + formatShortDuration(down)
+	}
+	return Event{
+		Type:        EventAddonRecovered,
+		Title:       "✓ Addon recovered · " + Scope(project, addon, ""),
+		Description: desc,
+		Body:        desc,
+		Project:     project,
+		URL:         projectURL(project),
+		Severity:    "info",
+		Extra:       map[string]string{"addon": addon},
+	}
+}
+
+// ProblemsOver closes crash events whose end nobody saw.
+func ProblemsOver(project, service, env, why string) Event {
+	return Event{
+		Type:        EventPodRecovered,
+		Title:       "✓ No longer crashing · " + Scope(project, service, env),
+		Description: why,
+		Body:        why,
+		Project:     project,
+		URL:         projectURL(project),
+		Severity:    "info",
+	}
+}
+
+// SubjectsRemoved closes the events about things that no longer exist.
+func SubjectsRemoved(project string, names []string) Event {
+	why := strings.Join(names, ", ") + " no longer exist"
+	if len(names) == 1 {
+		why += "s"
+	}
+	why += ". The open problems are closed with it."
+	if len(names) > 1 {
+		why = strings.TrimSuffix(why, "it.") + "them."
+	}
+	return Event{
+		Type:        EventPodRecovered,
+		Title:       "◼ Removed · " + project,
+		Description: why,
+		Body:        why,
+		Project:     project,
+		Severity:    "info",
+	}
+}
+
 // NodeUnreachable: a node has been NotReady past nodewatch's threshold
 // and was auto-cordoned. downFor is how long it's been NotReady at emit
 // time; affectedPods is 0 when unknown.
@@ -246,6 +298,21 @@ func NodeUnreachable(node, reason string, downFor time.Duration, affectedPods in
 		Severity:    "error",
 		Extra:       map[string]string{"node": node},
 		Fields:      fields,
+		Links:       []EventLink{{Label: "Nodes", URL: "/settings/nodes"}},
+	}
+}
+
+// NodeRemoved ends the events of a node that is no longer in the cluster.
+func NodeRemoved(node string) Event {
+	desc := "No longer part of the cluster"
+	return Event{
+		Type:        EventNodeRecovered,
+		Title:       "◼ Node removed · " + node,
+		Description: desc,
+		Body:        desc,
+		URL:         "/settings/nodes",
+		Severity:    "info",
+		Extra:       map[string]string{"node": node},
 		Links:       []EventLink{{Label: "Nodes", URL: "/settings/nodes"}},
 	}
 }

@@ -46,6 +46,15 @@ func IsEpisodicAlertKind(kind string) bool {
 	return false
 }
 
+// IsAlertKind reports whether kind is one a user's rule can have.
+func IsAlertKind(kind string) bool {
+	switch kind {
+	case AlertKindLogMatch, AlertKindNodeCPU, AlertKindNodeMem, AlertKindNodeDisk:
+		return true
+	}
+	return IsEpisodicAlertKind(kind)
+}
+
 // AlertTargetState is one target of an episodic rule.
 type AlertTargetState struct {
 	// Fired is when it last notified.
@@ -258,9 +267,16 @@ func (d *DB) GetAlertRule(ctx context.Context, id string) (AlertRule, error) {
 	return AlertRule{}, ErrAlertNotFound
 }
 
-// SetAlertEnabled toggles without rewriting other fields.
+// SetAlertEnabled toggles without rewriting other fields. Like a new scope,
+// it ends an open episode: a rule turned back on reports what it finds then.
 func (d *DB) SetAlertEnabled(ctx context.Context, id string, on bool) error {
-	res, err := d.ExecContext(ctx, `UPDATE "AlertRule" SET "enabled" = $1, "updatedAt" = CURRENT_TIMESTAMP WHERE "id" = $2`, on, id)
+	res, err := d.ExecContext(ctx, `
+		UPDATE "AlertRule" SET
+		  "firingSince" = CASE WHEN "enabled" = $1 THEN "firingSince" END,
+		  "firingTargets" = CASE WHEN "enabled" = $1 THEN "firingTargets" ELSE '' END,
+		  "targetState" = CASE WHEN "enabled" = $1 THEN "targetState" ELSE '' END,
+		  "enabled" = $1, "updatedAt" = CURRENT_TIMESTAMP
+		WHERE "id" = $2`, on, id)
 	if err != nil {
 		return fmt.Errorf("toggle alert: %w", err)
 	}

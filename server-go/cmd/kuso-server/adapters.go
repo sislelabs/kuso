@@ -162,7 +162,7 @@ type runsNotifyAdapter struct {
 	logger *slog.Logger
 }
 
-func (a runsNotifyAdapter) Emit(e runs.RunEvent) {
+func (a runsNotifyAdapter) Emit(e runs.RunEvent) error {
 	var ev notify.Event
 	switch e.Kind {
 	case "started":
@@ -174,7 +174,7 @@ func (a runsNotifyAdapter) Emit(e runs.RunEvent) {
 	case "sandbox-expired":
 		ev = notify.SandboxExpired(e.Project, e.Service, e.Env, e.RunName, e.UserName)
 	default:
-		return
+		return nil
 	}
 	ev.Env = e.Env
 	if e.Kind == "succeeded" {
@@ -184,7 +184,11 @@ func (a runsNotifyAdapter) Emit(e runs.RunEvent) {
 			a.logger.Warn("look for the failed runs this one corrects", "run", e.RunName, "err", err)
 		}
 	}
+	if e.Kind == "succeeded" || e.Kind == "failed" {
+		return a.d.EmitDurable(ev)
+	}
 	a.d.Emit(ev)
+	return nil
 }
 
 // sandboxSources hands sandboxes the clone source a build would use.

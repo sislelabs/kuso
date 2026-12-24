@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"os"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -48,10 +49,14 @@ type Store interface {
 	ListProjectNotificationMutes(ctx context.Context) ([]db.ProjectNotificationMute, error)
 }
 
-// Emitter is notify.Dispatcher's EmitDurable: an error means the event
-// reached no channel it was meant for.
+// Emitter is the slice of notify.Dispatcher the watcher uses. An error from
+// EmitDurable means nothing of the event was recorded; Emit keeps such an
+// event and records it later.
 type Emitter interface {
+	Emit(notify.Event)
 	EmitDurable(notify.Event) error
+	OpenEvents(ctx context.Context, types ...notify.EventType) ([]db.NotificationEvent, error)
+	CloseRows(e notify.Event, rows []db.NotificationEvent) error
 }
 
 // Watcher runs the uptime loop. It keeps no alert state between ticks:
@@ -81,8 +86,10 @@ type Watcher struct {
 	ExternalTarget func() string
 
 	// skipped counts consecutive ticks lost to a failed self-check.
-	skipped  int
-	ingress  ingressState
+	skipped int
+	ingress ingressState
+	// seeded: the down flags of the two were loaded from the open events.
+	seeded   bool
 	external externalState
 }
 
@@ -323,16 +330,38 @@ func (w *Watcher) Tick(ctx context.Context) {
 			muted[m.Project] = true
 		}
 	}
-	undo := map[string]bool{}
+	about := func(e notify.Event) []string {
+		var keys []string
+		for _, tr := range sent {
+			if tr.down == (e.Type == notify.EventUptimeDown) && (tr.project == e.Project || (e.Project == "" && !muted[tr.project])) {
+				keys = append(keys, tr.key)
+			}
+		}
+		return keys
+	}
+	var failed []notify.Event
+	told, undo := map[string]bool{}, map[string]bool{}
 	for _, e := range Group(downs, recovered, muted) {
 		w.Logger.Info("uptime: notifying", "type", string(e.Type), "title", e.Title)
 		if err := w.Notify.EmitDurable(e); err != nil {
-			w.Logger.Warn("uptime: notify failed, retrying next tick", "type", string(e.Type), "err", err)
-			for _, tr := range sent {
-				if tr.down == (e.Type == notify.EventUptimeDown) && (tr.project == e.Project || (e.Project == "" && !muted[tr.project])) {
-					undo[tr.key] = true
-				}
-			}
+			w.Logger.Warn("uptime: notify failed, retrying", "type", string(e.Type), "err", err)
+			failed = append(failed, e)
+			continue
+		}
+		for _, key := range about(e) {
+			told[key] = true
+		}
+	}
+	for _, e := range failed {
+		keys := about(e)
+		if slices.ContainsFunc(keys, func(key string) bool { return told[key] }) {
+			// Another event of this tick told some channels about these
+			// services already; deciding again would tell them twice.
+			w.Notify.Emit(e)
+			continue
+		}
+		for _, key := range keys {
+			undo[key] = true
 		}
 	}
 	if len(undo) == 0 {
@@ -348,7 +377,10 @@ func (w *Watcher) Tick(ctx context.Context) {
 			restore = append(restore, r)
 		}
 	}
-	if err := w.DB.SaveUptimeStates(saveCtx, restore, nil); err != nil {
+	// The failed sends may have used up the save's deadline.
+	undoCtx, undoCancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer undoCancel()
+	if err := w.DB.SaveUptimeStates(undoCtx, restore, nil); err != nil {
 		w.Logger.Warn("uptime: restore state after failed notify", "err", err)
 	}
 }

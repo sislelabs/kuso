@@ -10,7 +10,9 @@ describe("needsAttention", () => {
     expect(needsAttention({ type: "alert.fired", severity: "info" })).toBe(true);
     expect(needsAttention({ type: "alert.fired", severity: "info", extra: { state: "resolved" } })).toBe(false);
     expect(needsAttention({ type: "update.available", severity: "info" })).toBe(true);
-    expect(needsAttention({ type: "security.deploy_blocked", severity: "info" })).toBe(true);
+    expect(needsAttention({ type: "security.deploy_blocked", severity: "error" })).toBe(true);
+    expect(needsAttention({ type: "security.addon_image_updated", severity: "info" })).toBe(false);
+    expect(needsAttention({ type: "deploy.rolledback", severity: "warn" })).toBe(false);
   });
 });
 

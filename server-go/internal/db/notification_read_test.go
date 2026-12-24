@@ -47,8 +47,8 @@ func TestNotificationReadState_IsPerUser(t *testing.T) {
 }
 
 // The bell badge lit up for every "build succeeded"; attention-only
-// counts and lists leave successes out but keep alerts, security and
-// update notices even at info severity.
+// counts and lists leave successes and plain notices out but keep alerts and
+// updates even at info severity.
 func TestNotificationAttentionFilter(t *testing.T) {
 	d := openTestDB(t)
 	ctx := context.Background()
@@ -74,8 +74,8 @@ func TestNotificationAttentionFilter(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if n, _ := d.CountUnreadNotificationEventsForUser(ctx, "carol", true); n != 5 {
-		t.Errorf("attention unread = %d, want 5", n)
+	if n, _ := d.CountUnreadNotificationEventsForUser(ctx, "carol", true); n != 4 {
+		t.Errorf("attention unread = %d, want 4", n)
 	}
 	if n, _ := d.CountUnreadNotificationEventsForUser(ctx, "carol", false); n != 8 {
 		t.Errorf("all unread = %d, want 8", n)
@@ -84,15 +84,15 @@ func TestNotificationAttentionFilter(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 5 {
-		t.Errorf("attention list len = %d, want 5", len(list))
+	if len(list) != 4 {
+		t.Errorf("attention list len = %d, want 4", len(list))
 	}
 	scoped, err := d.ListNotificationEventsForProjects(ctx, 50, []string{"p"}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(scoped) != 2 {
-		t.Errorf("scoped attention len = %d, want 2 (build.failed + security)", len(scoped))
+	if len(scoped) != 1 {
+		t.Errorf("scoped attention len = %d, want 1 (build.failed)", len(scoped))
 	}
 }
 

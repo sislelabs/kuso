@@ -58,6 +58,7 @@ const (
 	EventDeployRolled    EventType = "deploy.rolled"
 	EventPodCrashed      EventType = "pod.crashed"
 	EventAddonCrashed    EventType = "addon.crashed"
+	EventAddonRecovered  EventType = "addon.recovered"
 	// EventPodRecovered closes a pod.crashed episode: the service's env
 	// has been healthy for a stability window after crashing.
 	EventPodRecovered EventType = "pod.recovered"
@@ -201,6 +202,7 @@ var EventCatalogue = []EventTypeInfo{
 	{EventUptimeDown, "Service down", "runtime", "@here"},
 	{EventUptimeRecovered, "Service back up", "runtime", ""},
 	{EventAddonCrashed, "Addon crashed", "runtime", "@here"},
+	{EventAddonRecovered, "Addon recovered", "runtime", ""},
 	{EventAlertFired, "Alert fired", "runtime", ""},
 	{EventRunStarted, "Run started", "jobs", ""},
 	{EventRunSucceeded, "Run succeeded", "jobs", ""},
@@ -372,6 +374,13 @@ type Dispatcher struct {
 	mu     sync.Mutex
 	closed bool
 
+	// owed are the events the database has yet to take (owed.go).
+	owedMu     sync.Mutex
+	owed       []*owedEvent
+	flushMu    sync.Mutex
+	flushedAt  time.Time // of the last failed flush
+	flushedErr error
+
 	// baseCtx is the dispatcher's lifecycle context, set by Run.
 	// Emit's synchronous persist derives from this so a graceful
 	// shutdown actually cancels in-flight SQLite writes (the previous
@@ -476,24 +485,34 @@ func New(database *db.DB, logger *slog.Logger, queueSize int) *Dispatcher {
 // kuso/server/internal/httpx. Both notify and the Coolify importer
 // share the same dialer guard. See httpx/ssrf.go for the policy.)
 
-// emitWriteTimeout bounds each of Emit's synchronous DB steps (feed
-// persist, outbox enqueue) so a wedged DB can't stall the caller.
+// emitWriteTimeout bounds Emit's synchronous write so a wedged DB can't
+// stall the caller.
 const emitWriteTimeout = 2 * time.Second
 
-// Emit persists the event to the in-app feed and enqueues one outbox row
-// per matching channel, both synchronously. There is no in-memory queue
-// on the delivery path: once Emit returns, the event survives a restart
-// (e.g. a self-update roll) and delivery is up to the outbox workers.
-// Each DB step is bounded by emitWriteTimeout; failures are logged and
-// counted, never returned — domain code must not branch on notify.
+// Emit records the event in the in-app feed and enqueues one outbox row per
+// matching channel, both synchronously. Once it is written it survives a
+// restart (e.g. a self-update roll) and delivery is up to the outbox workers.
+// An event that can't be written waits in this process (owed.go) until the
+// database takes it. Domain code must not branch on notify: callers that keep
+// "already notified" state of their own use EmitDurable.
 func (d *Dispatcher) Emit(e Event) {
-	_ = d.EmitDurable(e)
+	if d == nil {
+		return
+	}
+	if e.Timestamp.IsZero() {
+		e.Timestamp = time.Now().UTC()
+	}
+	if err := d.EmitDurable(e); err != nil && !errors.Is(err, errClosed) {
+		d.owe(&owedEvent{e: e, hook: true})
+	}
 }
 
+// errClosed: the process is on its way out.
+var errClosed = errors.New("notify: dispatcher closed")
+
 // EmitDurable is Emit for callers that record "already notified" state
-// and must not lose a page: it returns an error when the event was meant
-// for at least one channel and no outbox row was written, so the caller
-// can retry on its next tick.
+// and must not lose a page: it returns an error when nothing of the event was
+// recorded, so the caller can retry on its next tick.
 func (d *Dispatcher) EmitDurable(e Event) error {
 	if d == nil {
 		return nil
@@ -501,50 +520,61 @@ func (d *Dispatcher) EmitDurable(e Event) error {
 	if e.Timestamp.IsZero() {
 		e.Timestamp = time.Now().UTC()
 	}
-	e.Severity = normalizeSeverity(e.Severity)
+	e = sanitize(e)
 	d.mu.Lock()
 	closed := d.closed
 	parent := d.baseCtx
-	hook := d.eventHook
 	d.mu.Unlock()
 	if closed {
-		return fmt.Errorf("notify: dispatcher closed")
+		return errClosed
 	}
 	if parent == nil {
 		parent = context.Background()
 	}
-	metricsEmitted.WithLabelValues(string(e.Type)).Inc()
-	var err error
 	if d.db != nil {
-		if e.Audience != AudienceUnscoped && !e.NoFeed {
-			d.persistFeed(parent, e)
+		// What is owed goes first: a recovery closes only older rows.
+		err := d.flushOwed(parent)
+		if err == nil {
+			err = d.record(parent, e)
 		}
-		err = d.enqueueOutbox(parent, e)
-		if err != nil && directFallbackEligible(e) {
-			if derr := d.deliverDirect(parent, e); derr == nil {
-				err = nil
-			} else {
-				err = fmt.Errorf("%w; %w", err, derr)
+		if err != nil {
+			if !directFallbackEligible(e) {
+				return err
+			}
+			if derr := d.deliverDirect(parent, e); derr != nil {
+				return fmt.Errorf("%w; %w", err, derr)
+			}
+			if inFeed(e) {
+				row := e
+				row.Audience = AudienceFeedOnly
+				d.owe(&owedEvent{e: row})
 			}
 		}
 	}
-	// Event hook (incidents.Manager), after persist. Called outside d.mu;
-	// the hook spawns async work and must not block. NOT gated on the
-	// singletons lease: its trigger events come from loops on either
-	// lease (health on singletons, alerts/nodewatch on cluster-singletons)
-	// and those emitters are already single-replica. A scoped twin
-	// repeats an event already emitted, so it skips the hook.
+	d.accepted(e)
+	return nil
+}
+
+// accepted counts an event and runs the event hook (incidents.Manager), after
+// persist. Called outside d.mu; the hook spawns async work and must not
+// block. NOT gated on the singletons lease: its trigger events come from
+// loops on either lease (health on singletons, alerts/nodewatch on
+// cluster-singletons) and those emitters are already single-replica. A scoped
+// twin repeats an event already emitted, so it skips the hook.
+func (d *Dispatcher) accepted(e Event) {
+	metricsEmitted.WithLabelValues(string(e.Type)).Inc()
+	d.mu.Lock()
+	hook := d.eventHook
+	d.mu.Unlock()
 	if hook != nil && e.Audience != AudienceScoped {
 		hook(e)
 	}
-	return err
 }
 
-// persistFeed writes the bell-icon NotificationEvent row. Parented on
-// the dispatcher's lifecycle ctx so a graceful shutdown cancels it.
-func (d *Dispatcher) persistFeed(parent context.Context, e Event) {
-	ctx, cancel := context.WithTimeout(parent, emitWriteTimeout)
-	defer cancel()
+func inFeed(e Event) bool { return e.Audience != AudienceUnscoped && !e.NoFeed }
+
+// feedRow is e as a bell-icon NotificationEvent row.
+func feedRow(e Event) *db.NotificationEvent {
 	// Serialise the classification (if any) so the bell-icon list
 	// endpoint can hand the raw JSON to the browser without re-encoding
 	// on every read. nil stays NULL in DB and omitempty on the wire.
@@ -564,7 +594,7 @@ func (d *Dispatcher) persistFeed(parent context.Context, e Event) {
 		}
 		extra["env"] = e.Env
 	}
-	if err := d.db.InsertNotificationEvent(ctx, db.NotificationEvent{
+	return &db.NotificationEvent{
 		Type:           string(e.Type),
 		Title:          e.Title,
 		Body:           e.Body,
@@ -574,8 +604,6 @@ func (d *Dispatcher) persistFeed(parent context.Context, e Event) {
 		URL:            e.URL,
 		Extra:          extra,
 		Classification: classification,
-	}); err != nil && d.logger != nil {
-		d.logger.Warn("notify: persist event", "err", err, "type", string(e.Type))
 	}
 }
 
@@ -595,83 +623,97 @@ func normalizeSeverity(s string) string {
 }
 
 // Run binds the dispatcher's lifecycle to ctx: Emit's DB writes are
-// parented on it, and once it's canceled Emit becomes a no-op. Blocks
-// until ctx is done; call once in a background goroutine.
+// parented on it, and once it's canceled Emit becomes a no-op. It also writes
+// what is owed. Blocks until ctx is done; call once in a background goroutine.
 func (d *Dispatcher) Run(ctx context.Context) {
 	d.mu.Lock()
 	d.baseCtx = ctx
 	d.mu.Unlock()
-	<-ctx.Done()
+	t := time.NewTicker(owedRetry)
+	defer t.Stop()
+	for {
+		select {
+		case <-t.C:
+			_ = d.flushOwed(ctx)
+			continue
+		case <-ctx.Done():
+		}
+		break
+	}
 	d.mu.Lock()
 	d.closed = true
 	d.mu.Unlock()
 }
 
-// enqueueOutbox writes one outbox row per channel that should receive
-// e. The outbox drain workers (outbox.go) deliver them.
+// record writes e's feed row and one outbox row per channel that should
+// receive it, all or nothing. The outbox drain workers (outbox.go) deliver
+// them.
 //
 // Intentionally NOT leader-gated. Any replica that emits an event must
 // be able to write it to the durable outbox — otherwise events emitted
 // on a pod that doesn't hold the "singletons" lease are silently
 // dropped. Single delivery is enforced downstream: the drain workers are
 // leader-gated and ClaimOutboxRow uses FOR UPDATE SKIP LOCKED + a lease.
-//
-// It returns an error only when nothing was enqueued although at least
-// one channel should have had the event (or the channel list couldn't
-// be read). A partial failure is logged, not returned: retrying would
-// double-send to the channels that did get a row.
-func (d *Dispatcher) enqueueOutbox(parent context.Context, e Event) error {
+func (d *Dispatcher) record(parent context.Context, e Event) error {
 	ctx, cancel := context.WithTimeout(parent, emitWriteTimeout)
 	defer cancel()
+	fail := func(what string, err error) error {
+		metricsDropped.Inc()
+		d.logger.Warn("notify: "+what, "err", err, "type", string(e.Type))
+		return fmt.Errorf("notify: %s: %w", what, err)
+	}
+	channels, err := d.channelsFor(ctx, e)
+	if err != nil {
+		return fail("list channels", err)
+	}
+	var row *db.NotificationEvent
+	if inFeed(e) {
+		row = feedRow(e)
+	}
+	if row == nil && len(channels) == 0 {
+		return nil
+	}
+	var payload []byte
+	if len(channels) > 0 {
+		if payload, err = db.MarshalOutboxPayload(e); err != nil {
+			return fail("marshal payload", err)
+		}
+	}
+	if err := d.db.RecordNotification(ctx, row, channels, string(e.Type), payload); err != nil {
+		return fail("record event", err)
+	}
+	metricsEnqueued.WithLabelValues(string(e.Type)).Add(float64(len(channels)))
+	return nil
+}
+
+// channelsFor lists the ids of the channels that should get e.
+func (d *Dispatcher) channelsFor(ctx context.Context, e Event) ([]string, error) {
+	if e.Audience == AudienceFeedOnly {
+		return nil, nil
+	}
 	notifs, err := d.cachedNotifications(ctx)
 	if err != nil {
-		metricsDropped.Inc()
-		d.logger.Warn("notify: list configs, webhook fanout skipped", "err", err, "type", string(e.Type))
-		return fmt.Errorf("notify: list channels: %w", err)
+		return nil, err
 	}
 	// Per-project mute: muted projects skip external channel delivery
-	// entirely. The bell feed (persistFeed) is untouched, so the in-app
-	// audit trail survives a mute. Project-less events (node.*, backup
-	// health) are never muted. Fail-open: if the mute read errors,
-	// deliver — a missed mute beats silently dropped notifications.
-	//
+	// entirely. The bell feed is untouched, so the in-app audit trail
+	// survives a mute. Project-less events (node.*, backup health) are
+	// never muted. Fail-open: if the mute read errors, deliver — a missed
+	// mute beats silently dropped notifications.
 	if e.Project != "" && !bypassesMute(e) {
 		if muted, merr := d.cachedMutedProjects(ctx); merr != nil {
 			d.logger.Warn("notify: list muted projects", "err", merr)
 		} else if muted[e.Project] {
-			return nil
+			return nil, nil
 		}
 	}
-	var payload []byte
-	var wanted, enqueued int
-	var lastErr error
+	var ids []string
 	for _, n := range notifs {
-		if !channelAdmits(n, e) {
-			continue
+		if channelAdmits(n, e) {
+			ids = append(ids, n.ID)
 		}
-		wanted++
-		if payload == nil {
-			p, perr := db.MarshalOutboxPayload(e)
-			if perr != nil {
-				metricsDropped.Inc()
-				d.logger.Warn("notify: marshal outbox payload", "err", perr, "type", string(e.Type))
-				return fmt.Errorf("notify: marshal payload: %w", perr)
-			}
-			payload = p
-		}
-		if _, err := d.db.EnqueueOutbox(ctx, n.ID, string(e.Type), payload); err != nil {
-			metricsDropped.Inc()
-			d.logger.Warn("notify: enqueue outbox", "err", err, "channel", n.ID, "type", string(e.Type))
-			lastErr = err
-			continue
-		}
-		enqueued++
-		metricsEnqueued.WithLabelValues(string(e.Type)).Inc()
 	}
-	if wanted > 0 && enqueued == 0 {
-		return fmt.Errorf("notify: enqueue outbox: %w", lastErr)
-	}
-	return nil
+	return ids, nil
 }
 
 // SendDirect fires a single event at exactly one notification config,

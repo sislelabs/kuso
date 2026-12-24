@@ -456,7 +456,10 @@ func TestTick_FreshFailureNotifiesSameTickWithFailureTime(t *testing.T) {
 	seedCronCR(t, dyn, "cron-a", "")
 	var got []notify.Event
 	w := newTestWatcher(t, cs, dyn)
-	w.emit = func(e notify.Event) { got = append(got, e) }
+	w.emit = func(e notify.Event) error {
+		got = append(got, e)
+		return nil
+	}
 
 	w.tick(context.Background())
 	if len(got) != 1 {
@@ -489,7 +492,10 @@ func TestTick_TransientCronLookupFailureRetriesNextTick(t *testing.T) {
 	})
 	var got []notify.Event
 	w := newTestWatcher(t, cs, dyn)
-	w.emit = func(e notify.Event) { got = append(got, e) }
+	w.emit = func(e notify.Event) error {
+		got = append(got, e)
+		return nil
+	}
 
 	w.tick(context.Background())
 	if len(got) != 0 {
@@ -503,5 +509,26 @@ func TestTick_TransientCronLookupFailureRetriesNextTick(t *testing.T) {
 	w.tick(context.Background())
 	if len(got) != 1 {
 		t.Errorf("events after recovery = %d, want 1", len(got))
+	}
+}
+
+func TestTick_FailureIsToldOnceItIsRecordedAndHookedOnce(t *testing.T) {
+	var hits atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hits.Add(1) }))
+	defer srv.Close()
+	cs := fake.NewSimpleClientset(failedJobAt("job-t", "cron-a", "uid-t", time.Now().Add(-time.Minute)))
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		kube.GVRCrons: "KusoCronList",
+	})
+	seedCronCR(t, dyn, "cron-a", srv.URL)
+	w := newTestWatcher(t, cs, dyn)
+	w.HTTP = allowLoopbackWebhook(t)
+	r := &refuses{}
+	w.emit = r.emit
+	for range 3 {
+		w.tick(context.Background())
+	}
+	if len(r.got) != 1 || hits.Load() != 1 {
+		t.Fatalf("%d events and %d webhook calls, want 1 and 1", len(r.got), hits.Load())
 	}
 }

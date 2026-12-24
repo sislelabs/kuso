@@ -62,11 +62,11 @@ type crashEpisode struct {
 	since   time.Time // first tick that observed the key bad
 	lastBad time.Time // most recent tick that observed it bad
 
-	// Recovery bookkeeping, service keys only (addon episodes just
-	// expire). healthySince is the tick the current healthy run began,
-	// zero when the env isn't currently healthy. restarts is the env's
-	// restart total at the last healthy tick, so a crash-and-restart
-	// between two ticks (never seen as Waiting) still resets the window.
+	// Recovery bookkeeping. healthySince is the tick the current healthy
+	// run began, zero when the env isn't currently healthy. restarts is
+	// the env's restart total at the last healthy tick, so a
+	// crash-and-restart between two ticks (never seen as Waiting) still
+	// resets the window. service and env stay empty for an addon.
 	addon                 bool
 	project, service, env string
 	healthySince          time.Time
@@ -132,7 +132,14 @@ type Watcher struct {
 	OpenAlerts OpenAlertStore
 	seeded     bool
 
-	// Test seams; nil means time.Now / w.Notify.Emit.
+	// Feed is where closeOver finds stale events; nil means Notify.
+	Feed       Feed
+	closedOver time.Time
+	// platformFine are the components checkPlatform last found healthy, or
+	// off on purpose, with no episode open.
+	platformFine map[string]bool
+
+	// Test seams; nil means time.Now / w.Notify.EmitDurable.
 	now  func() time.Time
 	emit func(notify.Event)
 	// emitDurable replaces w.Notify.EmitDurable in sendDurable; nil
@@ -193,16 +200,8 @@ func (w *Watcher) clock() time.Time {
 	return time.Now()
 }
 
-func (w *Watcher) send(e notify.Event) {
-	if w.emit != nil {
-		w.emit(e)
-		return
-	}
-	w.Notify.Emit(e)
-}
-
-// sendDurable is send for callers that keep "already paged" state: it
-// reports whether the event reached the outbox or a channel.
+// sendDurable sends e and reports whether it reached the outbox or a
+// channel, for callers that keep "already paged" state.
 func (w *Watcher) sendDurable(e notify.Event) error {
 	switch {
 	case w.emitDurable != nil:
@@ -238,6 +237,7 @@ func (w *Watcher) tick(ctx context.Context) {
 	w.seedFired(ctx)
 	w.checkPods(ctx)
 	w.checkPlatform(ctx)
+	w.closeOver(ctx)
 	w.checkNodes(ctx)
 	w.checkPlatformVolumes(ctx)
 	w.checkBuildBacklog(ctx)
@@ -401,30 +401,38 @@ func (w *Watcher) checkPods(ctx context.Context) {
 		if open {
 			continue
 		}
-		ep = w.alertCrash(ctx, o.badPod, o.reason, o.ready, now)
+		ep, err := w.alertCrash(ctx, o.badPod, o.reason, o.ready, now)
+		if err != nil {
+			w.Logger.Warn("health: crash alert not recorded, retrying next tick", "key", key, "err", err)
+			continue
+		}
 		ep.lastBad = now
 		w.mu.Lock()
 		w.crashSeen[key] = ep
 		w.mu.Unlock()
 	}
 
-	var recovered []notify.Event
+	recovered := map[string]notify.Event{}
 	w.mu.Lock()
 	for key, ep := range w.crashSeen {
 		o := obs[key]
 		if o != nil && o.badPod != nil {
 			continue
 		}
-		// A healthy service env needs a Ready pod: no pods at all means
-		// deleted or scaled to 0, which is not a recovery.
-		if !ep.addon && o != nil && o.ready {
+		// Healthy needs a Ready pod: no pods at all means deleted or
+		// scaled to 0, which is not a recovery.
+		if o != nil && o.ready {
 			if ep.healthySince.IsZero() || o.restarts > ep.restarts {
 				ep.healthySince = now
 			}
 			ep.restarts = o.restarts
 			if now.Sub(ep.healthySince) >= RecoveryStableWindow {
-				recovered = append(recovered, notify.PodRecovered(ep.project, ep.service, ep.env, ep.healthySince.Sub(ep.since)))
-				delete(w.crashSeen, key)
+				down := ep.healthySince.Sub(ep.since)
+				if addon, ok := addonOfKey(key, ep.project); ok {
+					recovered[key] = notify.AddonRecovered(ep.project, addon, down)
+				} else {
+					recovered[key] = notify.PodRecovered(ep.project, ep.service, ep.env, down)
+				}
 				continue
 			}
 		} else {
@@ -435,15 +443,21 @@ func (w *Watcher) checkPods(ctx context.Context) {
 		}
 	}
 	w.mu.Unlock()
-	for _, e := range recovered {
-		w.send(e)
+	for key, e := range recovered {
+		if err := w.sendDurable(e); err != nil {
+			w.Logger.Warn("health: recovery not recorded, retrying next tick", "key", key, "err", err)
+			continue
+		}
+		w.mu.Lock()
+		delete(w.crashSeen, key)
+		w.mu.Unlock()
 	}
 }
 
 // alertCrash emits the crash event for the first bad pod of a new
-// episode and returns the episode it opens.
+// episode and returns the episode it opens. On an error nothing was sent.
 // previousServing: another pod of the same env is Ready.
-func (w *Watcher) alertCrash(ctx context.Context, p *corev1.Pod, reason string, previousServing bool, now time.Time) *crashEpisode {
+func (w *Watcher) alertCrash(ctx context.Context, p *corev1.Pod, reason string, previousServing bool, now time.Time) (*crashEpisode, error) {
 	project := p.Labels[kube.LabelProject]
 	restarts := containerRestartTotal(p)
 	// Addon pods (postgres/redis/s3/...) carry kuso.sislelabs.com/addon
@@ -463,8 +477,8 @@ func (w *Watcher) alertCrash(ctx context.Context, p *corev1.Pod, reason string, 
 		addonKind := p.Labels["kuso.sislelabs.com/addon-kind"]
 		logTail := lastLines(w.previousLogLines(p, reason, 50), 5)
 		shortAddon := strings.TrimPrefix(addon, project+"-")
-		w.send(notify.AddonCrashed(project, shortAddon, addonKind, p.Name, reason, logTail, restarts))
-		return &crashEpisode{since: now, addon: true, project: project}
+		err := w.sendDurable(notify.AddonCrashed(project, shortAddon, addonKind, p.Name, reason, logTail, restarts))
+		return &crashEpisode{since: now, addon: true, project: project}, err
 	}
 	// Pull 50 lines for the classifier; the Discord card still only
 	// shows the last 5. The classifier walks the larger window in
@@ -496,7 +510,7 @@ func (w *Watcher) alertCrash(ctx context.Context, p *corev1.Pod, reason string, 
 	classification := failures.Classify(logLines, sig)
 	service := podServiceShort(p)
 	envName := w.podEnvName(ctx, p, service)
-	w.send(notify.PodCrashed(notify.PodCrash{
+	err := w.sendDurable(notify.PodCrashed(notify.PodCrash{
 		Project:         project,
 		Service:         service,
 		Env:             envName,
@@ -508,7 +522,7 @@ func (w *Watcher) alertCrash(ctx context.Context, p *corev1.Pod, reason string, 
 		Classification:  &classification,
 		PreviousServing: previousServing,
 	}))
-	return &crashEpisode{since: now, project: project, service: service, env: envName}
+	return &crashEpisode{since: now, project: project, service: service, env: envName}, err
 }
 
 // pullFailure returns the image a pull-failing pod wants and the
