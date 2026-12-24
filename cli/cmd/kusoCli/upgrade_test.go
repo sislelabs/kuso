@@ -1,6 +1,7 @@
 package kusoCli
 
 import (
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -196,6 +197,58 @@ func TestUpgradeCheck_SaysWhatIsInTheWay(t *testing.T) {
 			}
 			if posted != c.posts {
 				t.Errorf("update started: %v, want %v", posted, c.posts)
+			}
+		})
+	}
+}
+
+// The server rolls first, so an update that stopped later left a server that
+// says it needs none; --force was refused by the server on top.
+func TestUpgrade_OnLatestVersion(t *testing.T) {
+	const newer = `{"current":"v0.58.1","latest":"v0.59.0","needsUpdate":true,"canAutoUpgrade":true}`
+	const current = `{"current":"v0.58.1","latest":"v0.58.1","needsUpdate":false,"canAutoUpgrade":false,"blockedReason":"breaking"}`
+	for _, c := range []struct {
+		name, state, status string
+		args                []string
+		want, sent          string
+	}{
+		{"finished", current, `{"phase":"done"}`, nil, "Already up to date.", ""},
+		{"finished, pinned", current, `{"phase":"done"}`, []string{"--version", "v0.58.1"}, "Already on v0.58.1.", ""},
+		{"finished, forced", current, `{"phase":"done"}`, []string{"--force"}, "Starting", "v0.58.1"},
+		{"never updated", current, `{"phase":""}`, nil, "Already up to date.", ""},
+		{"rolled back", current, `{"phase":"rolled-back","message":"operator reverted"}`, nil, "operator reverted", "v0.58.1"},
+		{"failed, pinned", current, `{"phase":"failed","message":"job died"}`, []string{"--version", "v0.58.1"}, "job died", "v0.58.1"},
+		{"failed, check only", current, `{"phase":"failed","message":"job died"}`, []string{"--check"}, "did not finish", ""},
+		{"server reverted, pinned to it", newer, `{"phase":"failed","message":"job died"}`, []string{"--version", "v0.58.1"}, "Already on v0.58.1.", ""},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			sent := ""
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				w.Header().Set("Content-Type", "application/json")
+				switch {
+				case r.URL.Path == "/api/system/update":
+					var req struct{ Version string }
+					_ = json.NewDecoder(r.Body).Decode(&req)
+					sent = req.Version
+					_, _ = io.WriteString(w, `{"job":"j"}`)
+				case r.URL.Path == "/api/system/update/status" && sent != "":
+					_, _ = io.WriteString(w, `{"phase":"done"}`)
+				case r.URL.Path == "/api/system/update/status":
+					_, _ = io.WriteString(w, c.status)
+				default:
+					_, _ = io.WriteString(w, c.state)
+				}
+			}))
+			defer srv.Close()
+			api = &kusoApi.KusoClient{}
+			api.Init(srv.URL, "test-token")
+			t.Cleanup(func() {
+				api, upgradeYes, upgradeCheck, upgradeForce, upgradeVersion = nil, false, false, false, ""
+			})
+			var err error
+			out := captureStdout(t, func() { _, err = runRoot(t, append([]string{"upgrade", "--yes"}, c.args...)...) })
+			if err != nil || !strings.Contains(out, c.want) || sent != c.sent {
+				t.Errorf("err=%v sent=%q want %q; output should contain %q:\n%s", err, sent, c.sent, c.want, out)
 			}
 		})
 	}

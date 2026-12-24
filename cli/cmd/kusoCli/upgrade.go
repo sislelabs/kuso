@@ -46,7 +46,9 @@ pass --yes to skip the prompt (required when stdin is not a terminal).
 
 Reads /api/system/version to find the latest GitHub release, then
 launches a kube Job that swaps the server image. Without --force,
-exits early when no update is available.
+exits early when no update is available. If the last update failed, was
+rolled back or was interrupted, it runs again, also when the server itself
+is already on the latest version.
 
 Pin to a specific release with --version vX.Y.Z. Useful for
 re-running the same release, rolling back, or pulling a hotfix
@@ -56,7 +58,7 @@ that hasn't propagated to "latest" yet. Pinned upgrades skip the
   kuso upgrade                       # update the server to latest (asks first)
   kuso upgrade --yes                 # same, without the prompt
   kuso upgrade --version v0.7.13     # pin to a specific tag
-  kuso upgrade --force               # re-run even if already current`,
+  kuso upgrade --force               # apply the running version again`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -97,17 +99,27 @@ that hasn't propagated to "latest" yet. Pinned upgrades skip the
 		if blocked != "" && upgradeCheck {
 			fmt.Printf("Blocked: %s\n", blocked)
 		}
+		// Nothing newer to install: only --force or an update that did not
+		// finish leaves something to do, which is this version once more.
+		pin := upgradeVersion
+		if pin == "" && !v.NeedsUpdate || pin != "" && pin == v.Current {
+			unfinished := ""
+			if !v.NeedsUpdate {
+				unfinished = unfinishedUpgrade()
+			}
+			if unfinished != "" {
+				fmt.Printf("The last update did not finish (%s). `kuso upgrade` runs it again.\n", unfinished)
+			} else if !upgradeForce && !upgradeCheck {
+				if pin == "" {
+					fmt.Println("Already up to date.")
+				} else {
+					fmt.Printf("Already on %s.\n", pin)
+				}
+				return nil
+			}
+			pin = v.Current
+		}
 		if upgradeCheck {
-			return nil
-		}
-		// Pinned upgrades short-circuit the "already up to date" check
-		// — the whole point of --version is to override that.
-		if upgradeVersion == "" && !v.NeedsUpdate && !upgradeForce {
-			fmt.Println("Already up to date.")
-			return nil
-		}
-		if upgradeVersion != "" && upgradeVersion == v.Current && !upgradeForce {
-			fmt.Printf("Already on %s.\n", upgradeVersion)
 			return nil
 		}
 
@@ -115,13 +127,16 @@ that hasn't propagated to "latest" yet. Pinned upgrades skip the
 			return fmt.Errorf("the server won't update to %s: %s", v.Latest, blocked)
 		}
 
-		target := upgradeVersion
+		target := pin
 		if target == "" {
 			target = v.Latest
 		}
-		if err := confirmDestructive(upgradeYes, fmt.Sprintf(
-			"Upgrade the kuso SERVER at %s from %s to %s? The control plane restarts.",
-			api.BaseURL(), v.Current, target)); err != nil {
+		prompt := fmt.Sprintf("Upgrade the kuso SERVER at %s from %s to %s? The control plane restarts.",
+			api.BaseURL(), v.Current, target)
+		if target == v.Current {
+			prompt = fmt.Sprintf("Apply %s again on the kuso SERVER at %s? Parts of the control plane may restart.", target, api.BaseURL())
+		}
+		if err := confirmDestructive(upgradeYes, prompt); err != nil {
 			return err
 		}
 
@@ -129,10 +144,10 @@ that hasn't propagated to "latest" yet. Pinned upgrades skip the
 		// server; non-empty pins the tag.
 		fmt.Println("Starting update job…")
 		var bodyBytes []byte
-		if upgradeVersion != "" || upgradeAllowUnverified || upgradeAllowDowngrade {
+		if pin != "" || upgradeAllowUnverified || upgradeAllowDowngrade {
 			req := map[string]any{}
-			if upgradeVersion != "" {
-				req["version"] = upgradeVersion
+			if pin != "" {
+				req["version"] = pin
 			}
 			if upgradeAllowUnverified {
 				req["allowUnverified"] = true
@@ -201,6 +216,28 @@ func (v serverUpdateState) blocked(pin string) string {
 	}
 	if pin == "" && v.CanAutoUpgrade != nil && !*v.CanAutoUpgrade {
 		return v.BlockedReason
+	}
+	return ""
+}
+
+// unfinishedUpgrade describes the last update when it stopped before it was
+// done, else "". The server rolls first, so its version alone can't tell.
+// Best-effort: a server with update checks off has no status to read.
+func unfinishedUpgrade() string {
+	resp, err := api.RawGet("/api/system/update/status")
+	if checkRespErr(resp, err) != nil {
+		return ""
+	}
+	var s struct {
+		Phase   string `json:"phase"`
+		Message string `json:"message"`
+	}
+	if json.Unmarshal(resp.Body(), &s) != nil {
+		return ""
+	}
+	switch s.Phase {
+	case "failed", "rolled-back", "rollback-failed":
+		return s.Phase + ": " + s.Message
 	}
 	return ""
 }
@@ -325,7 +362,7 @@ func init() {
 	upgradeStatusCmd.Flags().DurationVar(&upgradeTimeout, "timeout", upgradeWaitDefault, "how long --wait waits")
 	upgradeCmd.Flags().BoolVar(&upgradeCheck, "check", false, "only print version info, don't upgrade")
 	upgradeCmd.Flags().BoolVar(&upgradeRefresh, "refresh", false, "force a synchronous GitHub poll instead of using the 6h-cached value")
-	upgradeCmd.Flags().BoolVar(&upgradeForce, "force", false, "trigger update even if already current")
+	upgradeCmd.Flags().BoolVar(&upgradeForce, "force", false, "apply the running version again when there is no newer one")
 	upgradeCmd.Flags().StringVar(&upgradeVersion, "version", "", "pin to a specific release tag (e.g. v0.7.13)")
 	upgradeCmd.Flags().BoolVarP(&upgradeYes, "yes", "y", false, "skip the confirmation prompt")
 	upgradeCmd.Flags().BoolVar(&upgradeAllowUnverified, "allow-unverified", false, "accept a release whose release.json can't pin its assets or updater image by hash (older releases); the server refuses them otherwise")

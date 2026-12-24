@@ -15,7 +15,7 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { relativeTime } from "@/lib/format";
-import { isUpdateInFlight } from "./updatePhase";
+import { canRetryUpdate, isUpdateInFlight } from "./updatePhase";
 
 interface VersionState {
   current: string;
@@ -120,6 +120,7 @@ export default function UpdatesPage() {
   const v = version.data;
   const pollFailed = !!v.lastCheckError;
   const inFlight = isUpdateInFlight(status.data?.phase);
+  const retry = !v.checksDisabled && canRetryUpdate(v.needsUpdate, status.data?.phase);
   const checked = v.lastChecked && !isZeroTime(v.lastChecked) ? v.lastChecked : null;
 
   const headline = v.needsUpdate
@@ -128,22 +129,26 @@ export default function UpdatesPage() {
       : `Update available: ${v.latest} (manual upgrade required)`
     : pollFailed
       ? "Couldn't check for updates"
-      : v.checksDisabled
-        ? "Update checks are off"
-        : checked
-          ? "You're up to date"
-          : "Not checked yet";
+      : retry
+        ? "The last update didn't finish"
+        : v.checksDisabled
+          ? "Update checks are off"
+          : checked
+            ? "You're up to date"
+            : "Not checked yet";
   const verified = !v.checksDisabled && !!checked;
-  const StatusIcon = v.needsUpdate || pollFailed ? AlertTriangle : verified ? CheckCircle2 : CircleHelp;
+  const StatusIcon = v.needsUpdate || pollFailed || retry ? AlertTriangle : verified ? CheckCircle2 : CircleHelp;
   const iconColor = pollFailed && !v.needsUpdate
     ? "text-[var(--error)]"
     : v.needsUpdate
       ? v.canAutoUpgrade
         ? "text-[var(--accent)]"
         : "text-[var(--warning)]"
-      : verified
-        ? "text-[var(--success)]"
-        : "text-[var(--text-tertiary)]";
+      : retry
+        ? "text-[var(--warning)]"
+        : verified
+          ? "text-[var(--success)]"
+          : "text-[var(--text-tertiary)]";
 
   return (
     // The refresh endpoint needs system:update and 503s with checks off.
@@ -162,10 +167,10 @@ export default function UpdatesPage() {
           </>
         }
         footer={
-          v.needsUpdate && v.canAutoUpgrade && canUpdate ? (
+          canUpdate && ((v.needsUpdate && v.canAutoUpgrade) || retry) ? (
             <Button size="sm" onClick={() => setConfirmOpen(true)} disabled={start.isPending || inFlight}>
               <RefreshCw className={cn("h-3 w-3", (start.isPending || inFlight) && "animate-spin")} />
-              {inFlight ? "Updating…" : start.isPending ? "Starting…" : `Update to ${v.latest}`}
+              {inFlight ? "Updating…" : start.isPending ? "Starting…" : retry ? "Retry update" : `Update to ${v.latest}`}
             </Button>
           ) : undefined
         }
@@ -204,7 +209,7 @@ export default function UpdatesPage() {
                 Poll error: <span className="font-mono text-xs">{v.lastCheckError}</span>
               </p>
             )}
-            {!canUpdate && v.needsUpdate && (
+            {!canUpdate && (v.needsUpdate || retry) && (
               <p className="mt-3 text-sm text-[var(--text-secondary)]">
                 Applying updates needs the <code className="font-mono text-xs">system:update</code> permission. Ask an
                 instance admin.
@@ -233,22 +238,26 @@ export default function UpdatesPage() {
 
       <ConfirmDialog
         open={confirmOpen}
-        title={`Update kuso to ${v.latest}?`}
+        title={retry ? `Run the update to ${v.current} again?` : `Update kuso to ${v.latest}?`}
         body={
           <div className="space-y-2">
-            <p>
-              <span className="font-mono">{v.current || "—"}</span> → <span className="font-mono">{v.latest}</span>
-              {v.manifest?.breaking && (
-                <span className="ml-2 rounded-sm bg-[var(--warning-subtle)] px-1.5 py-0.5 text-xs font-medium text-[var(--warning)]">
-                  Breaking
-                </span>
-              )}
-            </p>
+            {retry ? (
+              <p>The server already runs {v.current}. This brings the remaining parts to the same version.</p>
+            ) : (
+              <p>
+                <span className="font-mono">{v.current || "—"}</span> → <span className="font-mono">{v.latest}</span>
+                {v.manifest?.breaking && (
+                  <span className="ml-2 rounded-sm bg-[var(--warning-subtle)] px-1.5 py-0.5 text-xs font-medium text-[var(--warning)]">
+                    Breaking
+                  </span>
+                )}
+              </p>
+            )}
             <p>The UI disconnects briefly while kuso restarts.</p>
           </div>
         }
-        confirmLabel="Update"
-        destructive={!!v.manifest?.breaking}
+        confirmLabel={retry ? "Retry" : "Update"}
+        destructive={!retry && !!v.manifest?.breaking}
         pending={start.isPending}
         onConfirm={() => start.mutate()}
         onCancel={() => setConfirmOpen(false)}
