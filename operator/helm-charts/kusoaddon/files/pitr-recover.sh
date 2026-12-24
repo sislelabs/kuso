@@ -34,8 +34,10 @@ fi
 rm -f "${PGDATA}/postmaster.pid"
 
 # Command-line settings outrank everything the source left in its files.
+# hot_standby=off: with it on, a replay that meets a raised max_connections (or
+# max_worker_processes, ...) pauses until somebody restarts the server.
 set -- -c listen_addresses= -c unix_socket_directories="${SOCK}" -c hba_file="${SOCK}/hba.conf" \
-  -c ssl=off -c archive_mode=off -c hot_standby=on -c primary_conninfo= -c primary_slot_name= \
+  -c ssl=off -c archive_mode=off -c hot_standby=off -c primary_conninfo= -c primary_slot_name= \
   -c synchronous_standby_names= -c max_logical_replication_workers=0 -c default_transaction_read_only=off \
   -c logging_collector=off -c log_destination=stderr -c log_min_messages=info -c lc_messages=C -c log_timezone=UTC \
   -c "restore_command=if [ -f ${RST}/wal/%f.gz ]; then gunzip -c ${RST}/wal/%f.gz > \"%p\"; else cp ${RST}/wal/%f \"%p\"; fi" \
@@ -63,7 +65,9 @@ while :; do
     fi
     die "recovery stopped: $(grep -E 'FATAL|PANIC' "${LOG}" | tail -1)"
   fi
-  if [ "$(q -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" = "f" ]; then break; fi
+  # It takes no connections until it is promoted, and logs each one refused.
+  if pg_controldata "${PGDATA}" 2>/dev/null | grep -q 'cluster state: *in production' &&
+    [ "$(q -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" = "f" ]; then break; fi
   sleep 1
 done
 
