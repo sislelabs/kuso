@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
@@ -290,22 +291,29 @@ func snapshotConnEnv(release string, external bool) []corev1.EnvVar {
 
 // waitForJob polls a Job until it reports a terminal condition (Complete or
 // Failed) or the bounded timeout elapses. Returns nil only on Complete; a
-// Failed Job, a timeout, or a context cancellation is an error so the caller
-// treats the snapshot as NOT taken.
+// Failed or deleted Job, a timeout, or a context cancellation is an error so
+// the caller treats the snapshot as NOT taken. A failed read is tried again.
 func (a *snapshotAdapter) waitForJob(ctx context.Context, ns, jobName string) error {
 	deadline := time.Now().Add(snapshotPollTimeout)
 	for {
 		job, err := a.kc.Clientset.BatchV1().Jobs(ns).Get(ctx, jobName, metav1.GetOptions{})
-		if err != nil {
+		switch {
+		case apierrors.IsNotFound(err):
 			return fmt.Errorf("poll snapshot job %s/%s: %w", ns, jobName, err)
-		}
-		switch snapshotJobPhase(job) {
-		case jobComplete:
-			return nil
-		case jobFailed:
-			return fmt.Errorf("snapshot job %s/%s failed", ns, jobName)
+		case err != nil && ctx.Err() == nil:
+			slog.Default().Warn("pre-deploy snapshot: read job; trying again", "ns", ns, "job", jobName, "err", err)
+		case err == nil:
+			switch snapshotJobPhase(job) {
+			case jobComplete:
+				return nil
+			case jobFailed:
+				return fmt.Errorf("snapshot job %s/%s failed", ns, jobName)
+			}
 		}
 		if time.Now().After(deadline) {
+			if err != nil {
+				return fmt.Errorf("snapshot job %s/%s: state unknown after %s: %w", ns, jobName, snapshotPollTimeout, err)
+			}
 			return fmt.Errorf("snapshot job %s/%s did not complete within %s", ns, jobName, snapshotPollTimeout)
 		}
 		select {

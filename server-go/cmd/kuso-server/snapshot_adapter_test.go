@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -11,7 +12,9 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/testsh"
@@ -109,6 +112,27 @@ func TestWaitForJob_TimesOut(t *testing.T) {
 	err := a.waitForJob(context.Background(), "kuso", "snap-3")
 	if err == nil || !strings.Contains(err.Error(), "did not complete") {
 		t.Fatalf("waitForJob on stuck job = %v, want timeout error", err)
+	}
+}
+
+func TestWaitForJob_SurvivesAFailedRead(t *testing.T) {
+	// Not parallel: see TestWaitForJob_TimesOut.
+	oldInterval := snapshotPollInterval
+	snapshotPollInterval = 5 * time.Millisecond
+	defer func() { snapshotPollInterval = oldInterval }()
+
+	cs := kubefake.NewSimpleClientset()
+	seedJob(t, cs, "kuso", "snap-5", []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: corev1.ConditionTrue}})
+	reads := 0
+	cs.PrependReactor("get", "jobs", func(k8stesting.Action) (bool, runtime.Object, error) {
+		reads++
+		if reads == 1 {
+			return true, nil, errors.New("etcdserver: leader changed")
+		}
+		return false, nil, nil
+	})
+	if err := newTestAdapter(cs).waitForJob(context.Background(), "kuso", "snap-5"); err != nil {
+		t.Fatalf("waitForJob = %v after one failed read, want nil", err)
 	}
 }
 
