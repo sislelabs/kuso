@@ -35,6 +35,8 @@ import { Switch } from "@/components/ui/switch";
 import { Skeleton } from "@/components/ui/skeleton";
 import { cn } from "@/lib/utils";
 import { CronPicker } from "@/components/shared/CronPicker";
+import { addonDraftKey, useAddonOverlayDirty } from "@/components/addon/AddonOverlay";
+import { useStoredForm } from "@/lib/use-stored-form";
 import { useCanOnProject, Perms, useNoWriteReason } from "@/features/auth";
 import { PitrSection } from "./PitrSection";
 import { BackupJobCallout, FollowedRestore } from "./BackupJobs";
@@ -602,19 +604,15 @@ function BackupScheduleEditor({
   const qc = useQueryClient();
   const initialSchedule = thisAddon?.spec.backup?.schedule ?? "";
   const initialRetention = thisAddon?.spec.backup?.retentionDays ?? 14;
-  const [schedule, setSchedule] = useState(initialSchedule);
-  const [retention, setRetention] = useState(String(initialRetention));
+  const { form, setForm, reset, draft, markSaved } = useStoredForm(
+    { enabled: initialSchedule.trim() !== "", schedule: initialSchedule, retention: String(initialRetention) },
+    addonDraftKey(project, addon, "backup-schedule"),
+  );
+  const { enabled, retention } = form;
+  const setSchedule = (schedule: string) => setForm((cur) => ({ ...cur, schedule }));
 
-  // Re-baseline when the parent addon refetches (e.g. after a save
-  // returns and refreshes the cache). Without this the inputs would
-  // hold the user's pre-save edits forever.
-  useEffect(() => {
-    setSchedule(initialSchedule);
-    setRetention(String(initialRetention));
-  }, [initialSchedule, initialRetention]);
-
-  const trimmed = schedule.trim();
-  const scheduleValid = trimmed === "" || CRON_RE.test(trimmed);
+  const trimmed = enabled ? form.schedule.trim() : "";
+  const scheduleValid = !enabled || CRON_RE.test(trimmed);
   const retentionNum = Number(retention);
   // An emptied field parses as 0 ("keep forever"); make it a typo instead.
   const retentionValid =
@@ -622,13 +620,15 @@ function BackupScheduleEditor({
 
   const dirty =
     trimmed !== initialSchedule.trim() || retentionNum !== initialRetention;
-  const enabled = trimmed !== "";
+  useAddonOverlayDirty("backup-schedule", dirty && canWrite, { onDiscard: reset, draft });
 
   const save = useMutation({
-    mutationFn: () =>
-      updateAddon(project, addon, {
+    mutationFn: async () => {
+      await updateAddon(project, addon, {
         backup: { schedule: trimmed, retentionDays: retentionNum },
-      }),
+      });
+      markSaved(form);
+    },
     onSuccess: () => {
       toast.success(
         trimmed === ""
@@ -652,24 +652,23 @@ function BackupScheduleEditor({
         <div className="space-y-2">
           <div className="flex items-center gap-2 text-sm">
             <Switch
-              on={trimmed !== ""}
+              on={enabled}
               labelledBy="backup-schedule-label"
               disabled={!canWrite}
-              onChange={(on) => {
-                if (on) {
-                  // Re-enabling: hand back the user's last good
-                  // schedule, or a nightly one if they're enabling for the
-                  // first time.
-                  setSchedule(initialSchedule || nightlySchedule(`${project}/${addon}`, 3));
-                } else {
-                  setSchedule("");
-                }
-              }}
+              onChange={(on) =>
+                // Turning it back on hands back the last good schedule, or a
+                // nightly one the first time.
+                setForm((cur) => ({
+                  ...cur,
+                  enabled: on,
+                  schedule: on ? initialSchedule || nightlySchedule(`${project}/${addon}`, 3) : cur.schedule,
+                }))
+              }
             />
             <span id="backup-schedule-label">Back up to S3 on a schedule</span>
           </div>
-          {trimmed !== "" && (
-            <CronPicker value={schedule} onChange={setSchedule} />
+          {enabled && (
+            <CronPicker value={form.schedule} onChange={setSchedule} />
           )}
           {!scheduleValid && (
             <p className="text-xs text-[var(--error)]">
@@ -689,7 +688,7 @@ function BackupScheduleEditor({
             min={0}
             max={3650}
             value={retention}
-            onChange={(e) => setRetention(e.target.value)}
+            onChange={(e) => setForm((cur) => ({ ...cur, retention: e.target.value }))}
             className={cn(
               "h-8 w-24 font-mono text-xs",
               !retentionValid && "border-[var(--error)]/60",
@@ -709,10 +708,7 @@ function BackupScheduleEditor({
               variant="ghost"
               size="sm"
               type="button"
-              onClick={() => {
-                setSchedule(initialSchedule);
-                setRetention(String(initialRetention));
-              }}
+              onClick={reset}
               disabled={save.isPending}
             >
               Discard

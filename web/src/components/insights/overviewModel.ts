@@ -192,6 +192,15 @@ export function findOutliers(data: Insights): Outlier[] {
   return out.sort((a, b) => (a.tone === b.tone ? a.label.localeCompare(b.label) : a.tone === "danger" ? -1 : 1));
 }
 
+// unreadMetrics says which figures are missing, so an empty list isn't read
+// as "all fine".
+export function unreadMetrics(data: Pick<Insights, "requestsAvailable" | "usageAvailable">): string[] {
+  return [
+    !data.requestsAvailable && "Prometheus isn't answering, so there's no traffic, latency or error data.",
+    !data.usageAvailable && "There's no CPU or memory history on this server yet.",
+  ].filter((r) => r !== false);
+}
+
 export interface WasteRow {
   id: string;
   label: string;

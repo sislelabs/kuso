@@ -13,6 +13,11 @@ export interface CrashReport {
   exitCode: number;
   finishedAt?: string;
   log: string[];
+  // The log couldn't be read, so an empty one says nothing about the run.
+  // Absent from older servers.
+  logUnavailable?: boolean;
+  // What the container left in its termination message, if anything.
+  terminationMessage?: string;
   classification?: BuildFailureClass;
 }
 

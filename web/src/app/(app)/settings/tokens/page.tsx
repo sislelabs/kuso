@@ -25,6 +25,7 @@ import { TokenScopeChip, TokenScopeFields } from "@/components/settings/TokenSco
 import { NEW_TOKEN_SCOPE, type TokenScope } from "@/features/profile/token-scope";
 import { useCan, Perms } from "@/features/auth";
 import { useFieldErrors } from "@/lib/use-field-errors";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { FieldError } from "@/components/ui/field-error";
 
 // Preset expiry choices. There is no "Never": the server clamps every
@@ -66,6 +67,13 @@ export default function TokensPage() {
   const [customDays, setCustomDays] = useState(30);
   const [issued, setIssued] = useState<IssueTokenResponse | null>(null);
   const [copied, setCopied] = useState(false);
+  useUnsavedGuard("new-token", !!name.trim() || JSON.stringify(scope) !== JSON.stringify(NEW_TOKEN_SCOPE), {
+    label: "New token",
+    onDiscard: () => {
+      setName("");
+      setScope(NEW_TOKEN_SCOPE);
+    },
+  });
 
   // Resolve the picked preset into the wire shape.
   const expiresAtFor = (): string => {

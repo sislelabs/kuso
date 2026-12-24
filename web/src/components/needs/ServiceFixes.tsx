@@ -16,7 +16,7 @@ export function ServiceFixes({ project, service, envName }: { project: string; s
   const fixes = item?.fixes.filter((f) => f.playbook && f.target) ?? [];
   if (fixes.length === 0) return null;
   return (
-    <div className="flex flex-wrap items-center gap-2" aria-label="Fixes">
+    <div className="flex flex-wrap items-center gap-2 empty:hidden" role="group" aria-label="Fixes">
       {fixes.map((f) =>
         f.playbook && f.target ? <FixButton key={f.label} playbook={f.playbook} target={f.target} label={f.label} safe={f.safe} size="sm" /> : null,
       )}

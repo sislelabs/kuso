@@ -58,3 +58,11 @@ describe("project settings cards", () => {
     expect(ok).toEqual({ ok: true, body: { requestLimits: { maxConcurrent: 0, ratePerSecond: -1, burst: 0 } } });
   });
 });
+
+describe("a default branch without a repository", () => {
+  it("is refused instead of being dropped", () => {
+    const none = formFromSpec({});
+    expect(sectionPatch("general", { ...none, repoBranch: "trunk" }, none)).toMatchObject({ ok: false });
+    expect(sectionPatch("general", { ...base, repoURL: "", repoBranch: "" }, base)).toEqual({ ok: true, body: { clearDefaultRepo: true } });
+  });
+});
