@@ -679,6 +679,24 @@ pg_instances() {
   echo "$want"
 }
 
+# keep_replicas DEPLOYMENT WANT: WANT, or the live count when that is higher:
+# a re-run must not undo a scale-up.
+keep_replicas() {
+  local live
+  live=$(kubectl get deployment "$1" -n kuso -o jsonpath='{.spec.replicas}' 2>/dev/null) || live=""
+  if [[ "$live" =~ ^[0-9]+$ ]] && (( live > $2 )); then echo "$live"; else echo "$2"; fi
+}
+
+# platform_replicas DEPLOYMENT: replicas for the activator and the pooler.
+# KUSO_PLATFORM_REPLICAS wins, and one node needs one of each.
+platform_replicas() {
+  if [[ -n "${KUSO_PLATFORM_REPLICAS:-}" ]] || (( PLATFORM_REPLICAS == 1 )); then
+    echo "$PLATFORM_REPLICAS"
+  else
+    keep_replicas "$1" "$PLATFORM_REPLICAS"
+  fi
+}
+
 # buildkitd_mem_limit reads the memory pods can use on the build nodes, one
 # quantity per line, and prints the buildkitd memory limit: 55% of the
 # smallest, between 1Gi and 6Gi. A limit above what the host can give
@@ -983,6 +1001,12 @@ if ! kubectl get ns cert-manager >/dev/null 2>&1; then
     c04a51295adda2b1a775146751f973e787190778c7f35180861d9678876e5c74 "cert-manager v1.21.3")" \
     || die "could not fetch a verified cert-manager manifest; fix outbound network and re-run this installer"
   kubectl apply -f "$CERT_MANAGER_MANIFEST" >/dev/null
+else
+  log "cert-manager already installed; skipping"
+fi
+# Also on a re-run, which is what the message below asks for. A cert-manager
+# installed under another name has no such Deployment; section 6 covers it.
+if kubectl get deployment/cert-manager-webhook -n cert-manager >/dev/null 2>&1; then
   log "waiting for cert-manager-webhook (up to 3 min)..."
   cm_deadline=$((SECONDS + 180))
   until kubectl wait --for=condition=Available --timeout=5s deployment/cert-manager-webhook -n cert-manager >/dev/null 2>&1; do
@@ -996,8 +1020,6 @@ insufficient memory on a tiny box."
     fi
     sleep 3
   done
-else
-  log "cert-manager already installed; skipping"
 fi
 
 # -------- 6. ClusterIssuer --------
@@ -1006,6 +1028,33 @@ fi
 # at the one named in KUSO_LE_ENV. Staging certs are not browser-
 # trusted but use a much higher rate limit (50k/week vs 50/week
 # for prod), which makes "DNS still propagating" not catastrophic.
+#
+# An existing issuer only gets the email: applying it whole would replace its
+# solver list and drop a DNS-01 solver someone added for wildcards.
+ensure_issuer() {
+  local name="$1" url="$2" found
+  found=$(kubectl get clusterissuer "$name" --ignore-not-found -o name) || return 1
+  if [[ -n "$found" ]]; then
+    kubectl patch clusterissuer "$name" --type=merge -p "{\"spec\":{\"acme\":{\"email\":\"${KUSO_EMAIL}\"}}}"
+    return
+  fi
+  kubectl create -f - <<EOF
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: ${name}
+spec:
+  acme:
+    server: ${url}
+    email: ${KUSO_EMAIL}
+    privateKeySecretRef:
+      name: ${name}-key
+    solvers:
+      - http01:
+          ingress:
+            class: traefik
+EOF
+}
 log "creating Let's Encrypt ClusterIssuers (staging + prod, default=${KUSO_LE_ENV})"
 for variant in staging prod; do
   if [[ "$variant" == "staging" ]]; then
@@ -1013,23 +1062,14 @@ for variant in staging prod; do
   else
     le_url="https://acme-v02.api.letsencrypt.org/directory"
   fi
-  until kubectl apply -f - >/dev/null 2>&1 <<EOF
-apiVersion: cert-manager.io/v1
-kind: ClusterIssuer
-metadata:
-  name: letsencrypt-${variant}
-spec:
-  acme:
-    server: ${le_url}
-    email: ${KUSO_EMAIL}
-    privateKeySecretRef:
-      name: letsencrypt-${variant}-key
-    solvers:
-      - http01:
-          ingress:
-            class: traefik
-EOF
-  do
+  issuer_deadline=$((SECONDS + 120))
+  until issuer_out=$(ensure_issuer "letsencrypt-${variant}" "$le_url" 2>&1); do
+    if (( SECONDS >= issuer_deadline )); then
+      die "could not create the ClusterIssuer letsencrypt-${variant} (tried for 2 min). The last error:
+    ${issuer_out}
+Check cert-manager, then re-run this installer (it's idempotent):
+    kubectl get pods -n cert-manager"
+    fi
     sleep 3
   done
 done
@@ -1319,7 +1359,7 @@ else
   PG_STORAGE="$(kubectl -n kuso get clusters.postgresql.cnpg.io kuso-postgres -o jsonpath='{.spec.storage.size}' 2>/dev/null || true)"
   [[ "$PG_STORAGE" =~ ^[0-9]+(\.[0-9]+)?[KMGT]i?$ ]] || PG_STORAGE="$PG_STORAGE_NEW"
   log "control-plane database volume: ${PG_STORAGE}"
-  PG_MANIFEST=$(kuso_manifest "deploy/postgres.yaml" | sed "s/^  replicas: 2\$/  replicas: ${PLATFORM_REPLICAS}/" \
+  PG_MANIFEST=$(kuso_manifest "deploy/postgres.yaml" | sed "s/^  replicas: 2\$/  replicas: $(platform_replicas kuso-pgbouncer)/" \
     | sed "s|^    size: 10Gi\$|    size: ${PG_STORAGE}|")
   PG_INSTANCES=$(pg_instances "$(kubectl -n kuso get clusters.postgresql.cnpg.io kuso-postgres -o jsonpath='{.spec.instances}' 2>/dev/null || true)" "${KUSO_POSTGRES_HA:-0}")
   if [[ "$PG_INSTANCES" -gt 1 ]]; then
@@ -1786,6 +1826,7 @@ FRESH_SERVER=0
 kubectl get deployment kuso-server -n kuso >/dev/null 2>&1 || FRESH_SERVER=1
 kuso_manifest "deploy/server-go.yaml" \
   | sed -E "s|kuso-server-go:v[0-9]+\\.[0-9]+\\.[0-9]+([-A-Za-z0-9.]*)?|kuso-server-go:${KUSO_SERVER_IMAGE_REF}|g" \
+  | sed "s/^  replicas: 1\$/  replicas: $(keep_replicas kuso-server 1)/" \
   | kubectl apply -f - >/dev/null
 
 # Admission fences on kuso's own ServiceAccounts (kuso-server may only
@@ -1853,7 +1894,7 @@ fi
 # Best-effort: a cluster without scale-to-zero users still works, the
 # activator just sits idle. Same image-tag rewrite as the server.
 kuso_manifest "deploy/kuso-activator.yaml" \
-  | sed "s/^  replicas: 2\$/  replicas: ${PLATFORM_REPLICAS}/" \
+  | sed "s/^  replicas: 2\$/  replicas: $(platform_replicas kuso-activator)/" \
   | sed -E "s|kuso-server-go:v[0-9]+\\.[0-9]+\\.[0-9]+([-A-Za-z0-9.]*)?|kuso-server-go:${KUSO_SERVER_IMAGE_REF}|g" \
   | kubectl apply -f - >/dev/null 2>&1 || warn "kuso-activator apply failed (scale-to-zero wake won't work until fixed)"
 
