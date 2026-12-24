@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -29,7 +30,10 @@ type CrashReport struct {
 	ExitCode   int32  `json:"exitCode"`
 	FinishedAt string `json:"finishedAt,omitempty"`
 	// Log is the tail of the run that died, oldest first.
-	Log            []string                 `json:"log"`
+	Log []string `json:"log"`
+	// LogUnavailable: the container's output could not be read. Log then
+	// holds its termination message, if it left one.
+	LogUnavailable bool                     `json:"logUnavailable,omitempty"`
 	Classification *failures.Classification `json:"classification,omitempty"`
 	// StoppedByHealthcheck: the kubelet stopped this run because its
 	// liveness check failed; ExitCode is the app's answer to that stop.
@@ -155,7 +159,13 @@ func (s *Service) CrashReport(ctx context.Context, project, service, env string)
 	if t == nil {
 		return nil, waiting, nil
 	}
-	lines := s.containerLogTail(ctx, ns, t.pod.Name, t.container, t.previous, crashClassifyLines)
+	lines, logErr := s.containerLogTail(ctx, ns, t.pod.Name, t.container, t.previous, crashClassifyLines)
+	if logErr != nil {
+		slog.Warn("crash report: read log", "ns", ns, "pod", t.pod.Name, "container", t.container, "previous", t.previous, "err", logErr)
+		if len(lines) == 0 {
+			lines = messageLines(t.term.Message)
+		}
+	}
 	cls := failures.Classify(lines, failures.Signal{Reason: t.term.Reason, ExitCode: t.term.ExitCode, Runtime: true})
 	stopped := t.term.Reason != "OOMKilled" && livenessOn(&envCR.Spec) && s.livenessKilled(ctx, ns, t.pod.Name)
 	if stopped {
@@ -172,6 +182,8 @@ func (s *Service) CrashReport(ctx context.Context, project, service, env string)
 		Reason:    t.term.Reason,
 		ExitCode:  t.term.ExitCode,
 		Log:       shown,
+
+		LogUnavailable: logErr != nil,
 
 		StoppedByHealthcheck: stopped,
 	}
@@ -234,9 +246,8 @@ func livenessClassification(project, service string, envCR *kube.KusoEnvironment
 }
 
 // containerLogTail reads the last n lines of one container's run.
-// Best-effort: a missing previous container or a log read error gives
-// an empty tail rather than failing the report.
-func (s *Service) containerLogTail(ctx context.Context, ns, pod, container string, previous bool, n int64) []string {
+// On an error the lines read so far come with it.
+func (s *Service) containerLogTail(ctx context.Context, ns, pod, container string, previous bool, n int64) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	stream, err := s.Kube.Clientset.CoreV1().Pods(ns).GetLogs(pod, &corev1.PodLogOptions{
@@ -245,7 +256,7 @@ func (s *Service) containerLogTail(ctx context.Context, ns, pod, container strin
 		TailLines: &n,
 	}).Stream(ctx)
 	if err != nil {
-		return nil
+		return nil, err
 	}
 	defer stream.Close()
 	var out []string
@@ -254,6 +265,16 @@ func (s *Service) containerLogTail(ctx context.Context, ns, pod, container strin
 	sc.Split(linescan.Lines(linescan.DefaultMaxLine))
 	for sc.Scan() {
 		if l := sc.Text(); l != "" {
+			out = append(out, l)
+		}
+	}
+	return out, sc.Err()
+}
+
+func messageLines(msg string) []string {
+	var out []string
+	for l := range strings.Lines(msg) {
+		if l = strings.TrimRight(l, "\r\n"); l != "" {
 			out = append(out, l)
 		}
 	}
