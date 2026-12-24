@@ -404,8 +404,8 @@ function RenameRow({ project, service }: { project: string; service: string }) {
           <div className="space-y-3">
             <p className="text-[13px] text-[var(--text-secondary)]">
               Renaming clones the service under a new name, then deletes the old one. Production returns 503 for
-              the seconds in between, and services that reference this one through <Code>{"${{ … }}"}</Code> need a
-              redeploy to pick up the new DNS name.
+              the seconds in between. Services that reference this one through <Code>{"${{ … }}"}</Code> are pointed at
+              the new address and restart. Addresses stored as secrets or baked into a build stay as they are.
             </p>
             <Input
               value={newName}

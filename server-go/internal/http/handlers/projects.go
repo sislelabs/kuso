@@ -2234,11 +2234,9 @@ func (h *ProjectsHandler) RenameService(w http.ResponseWriter, r *http.Request) 
 		h.fail(w, "rename service", err)
 		return
 	}
-	if out != nil {
-		h.Svc.EnrichServiceWithManagedSecretKeys(ctx, project, shortServiceName(project, out.Name), out)
-	}
-	maskServiceEnvIfNeeded(ctx, h.DB, project, out)
-	redactServiceRepoIfNeeded(ctx, h.DB, project, out)
+	h.Svc.EnrichServiceWithManagedSecretKeys(ctx, project, shortServiceName(project, out.Name), out.KusoService)
+	maskServiceEnvIfNeeded(ctx, h.DB, project, out.KusoService)
+	redactServiceRepoIfNeeded(ctx, h.DB, project, out.KusoService)
 	writeJSON(w, http.StatusOK, out)
 }
 
