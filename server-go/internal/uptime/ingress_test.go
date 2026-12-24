@@ -3,7 +3,9 @@ package uptime
 import (
 	"context"
 	"testing"
+	"time"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/notify"
 )
 
@@ -107,5 +109,29 @@ func TestIngressURLKeepsPathAndQuery(t *testing.T) {
 	got := ingressURL("http://traefik.traefik.svc.cluster.local", "http://web.kuso.svc.cluster.local/healthz?x=1")
 	if got != "http://traefik.traefik.svc.cluster.local/healthz?x=1" {
 		t.Fatalf("ingressURL = %q", got)
+	}
+}
+
+// The outage was announced by a replica that has since stopped leading.
+func TestIngressRecoveryIsAnnouncedAfterARestart(t *testing.T) {
+	ok := true
+	h := newIngressHarness(&ok)
+	h.notify.open = []db.NotificationEvent{{ID: 7, Type: string(notify.EventIngressDown), CreatedAt: t0.Add(-time.Hour), Extra: map[string]string{"source": throughTraefik}}}
+	h.ticks(ingressOKTicks + 2)
+	if n := countEvents(h.notify, notify.EventPlatformRecovered); n != 1 {
+		t.Fatalf("platform.recovered = %d, want 1", n)
+	}
+}
+
+func TestExternalOutageClosesWhenTheProbeIsTurnedOff(t *testing.T) {
+	ok := true
+	h := newIngressHarness(&ok)
+	h.notify.open = []db.NotificationEvent{{ID: 8, Type: string(notify.EventIngressDown), Extra: map[string]string{"source": externalPath}}}
+	h.ticks(3)
+	if len(h.notify.closed) != 1 || h.notify.closed[0] != 8 {
+		t.Fatalf("closed rows %v, want 8 once", h.notify.closed)
+	}
+	if n := countEvents(h.notify, notify.EventPlatformRecovered); n != 0 {
+		t.Fatalf("sent %d recovered messages for a probe nobody runs", n)
 	}
 }
