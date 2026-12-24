@@ -301,8 +301,9 @@ func (b *buildQueueProbe) snapshot() (queue, running int) {
 		b.mu.Unlock()
 		return q, r
 	}
+	q, r := b.queue, b.running
 	b.mu.Unlock()
-	q, r := b.refresh()
+	q, r = b.refresh(q, r)
 	b.mu.Lock()
 	b.queue = q
 	b.running = r
@@ -311,14 +312,15 @@ func (b *buildQueueProbe) snapshot() (queue, running int) {
 	return q, r
 }
 
-func (b *buildQueueProbe) refresh() (int, int) {
+// refresh counts again. A count whose read failed stays what it was: 0 would
+// say the queue is empty.
+func (b *buildQueueProbe) refresh(queue, running int) (int, int) {
 	if b.kc == nil || b.kc.Dynamic == nil || b.kc.Clientset == nil {
 		return 0, 0
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 
-	queue := 0
 	// Cluster-wide list — cache-backed (pass-4 P1-1). Metrics tick
 	// is per-scrape (every 15s default), and queue-counter polls
 	// historically thrashed the apiserver on multi-project clusters.
@@ -328,13 +330,13 @@ func (b *buildQueueProbe) refresh() (int, int) {
 		queue = len(list)
 	}
 
-	running := 0
 	// Prefer the shared informer's local view — the metrics scrape
 	// runs every 15s, and a cluster-wide LIST per scrape thrashes
 	// the apiserver on big multi-project clusters.
 	sel, _ := labels.Parse("app.kubernetes.io/component=kusobuild")
 	if sel != nil {
 		if pods, ok := b.kc.Cache.ListPodsByLabel(sel); ok {
+			running = 0
 			for _, p := range pods {
 				ph := string(p.Status.Phase)
 				if ph == "Running" || ph == "Pending" {
@@ -347,6 +349,7 @@ func (b *buildQueueProbe) refresh() (int, int) {
 	if pods, err := b.kc.Clientset.CoreV1().Pods("").List(ctx, metav1.ListOptions{
 		LabelSelector: "app.kubernetes.io/component=kusobuild",
 	}); err == nil {
+		running = 0
 		for i := range pods.Items {
 			ph := string(pods.Items[i].Status.Phase)
 			if ph == "Running" || ph == "Pending" {
