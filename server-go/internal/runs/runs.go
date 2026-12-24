@@ -108,8 +108,11 @@ type namespaceResolver interface {
 //
 // Adapter lives in cmd/kuso-server alongside the existing notify
 // adapter used by builds.
+//
+// An error means nothing of a run's outcome was recorded; the poller emits it
+// again. Events nothing retries never return one.
 type EventEmitter interface {
-	Emit(e RunEvent)
+	Emit(e RunEvent) error
 }
 
 // RunEvent is the wire shape the adapter forwards to notify.Event.
@@ -329,7 +332,7 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 		"name", name, "project", project, "service", service,
 		"timeoutSeconds", req.TimeoutSeconds, "command", redact.Command(strings.Join(req.Command, " ")))
 	if s.Notifier != nil {
-		s.Notifier.Emit(RunEvent{
+		_ = s.Notifier.Emit(RunEvent{
 			Kind:     "started",
 			Project:  project,
 			Service:  serviceShort(project, fqn),
