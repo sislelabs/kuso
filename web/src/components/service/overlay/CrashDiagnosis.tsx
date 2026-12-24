@@ -80,7 +80,7 @@ function CrashDetails({
   const varFixes = useMissingVarFixes(project, service, missingVar);
   const fixes = needsMigrations(crash.log) ? [...varFixes, { kind: "release-hook" as const }] : varFixes;
   return (
-    <div className={cn("space-y-2.5", className)} aria-label="Last crash">
+    <div className={cn("space-y-2.5", className)} role="group" aria-label="Last crash">
       <p className="text-xs text-[var(--text-secondary)]">
         <span className="font-medium text-[var(--text-primary)]">Last exit</span>
         {": "}
@@ -181,7 +181,16 @@ function CrashDetails({
           </pre>
         </div>
       ) : (
-        <p className="text-xs text-[var(--text-tertiary)]">The container exited without printing anything.</p>
+        <p className="text-xs text-[var(--text-tertiary)]">
+          {crash.logUnavailable
+            ? "Its log couldn't be read: the server it ran on may be unreachable, or the log is already gone."
+            : "The container exited without printing anything."}
+        </p>
+      )}
+      {crash.log.length === 0 && crash.terminationMessage && (
+        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--console-bg)] p-2 font-mono text-xs leading-relaxed text-[var(--console-fg)]">
+          {crash.terminationMessage}
+        </pre>
       )}
     </div>
   );
