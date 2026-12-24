@@ -12,6 +12,7 @@ func TestClassifyApplication_NothingToBuildFrom(t *testing.T) {
 	}{
 		"git app":              {Application{BuildPack: "nixpacks", GitRepository: "acme/api"}, "migrate"},
 		"pasted Dockerfile":    {Application{BuildPack: "dockerfile", GitRepository: "coollabsio/coolify", Dockerfile: "FROM nginx"}, "flag"},
+		"pasted, with a repo":  {Application{BuildPack: "dockerfile", GitRepository: "acme/shop", Dockerfile: "FROM nginx"}, "flag"},
 		"placeholder repo":     {Application{BuildPack: "dockerfile", GitRepository: "https://github.com/coollabsio/coolify.git"}, "flag"},
 		"image app":            {Application{BuildPack: "dockerimage", GitRepository: "coollabsio/coolify", DockerRegistryImageName: "nginx", DockerRegistryImageTag: "1.27"}, "migrate"},
 		"image without a name": {Application{BuildPack: "dockerimage"}, "flag"},

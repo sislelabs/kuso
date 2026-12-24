@@ -34,7 +34,7 @@ func TestPlanService_ReportsDroppedSettings(t *testing.T) {
 		HealthCheckEnabled: true, HealthCheckPath: "/healthz", HealthCheckPort: "9000",
 	})
 	got := strings.Join(p.Dropped, "\n")
-	for _, want := range []string{"install_command", "build_command", "start_command", "health_check_path", "health_check_port"} {
+	for _, want := range []string{"install_command", "build_command", "start_command", "health_check_path", "health_check_port", "no port is set"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Dropped has no line for %s:\n%s", want, got)
 		}
