@@ -15,8 +15,10 @@ func TestAttention_EveryProblemHasAnEnd(t *testing.T) {
 	update := func(typ EventType, sev string, extra map[string]string) Event {
 		return Event{Type: typ, Severity: sev, Title: string(typ), Extra: extra}
 	}
-	installed := update(EventUpdateAvailable, "info", map[string]string{"state": "resolved"})
-	clean := update(EventUpdateAvailable, "info", map[string]string{"state": "resolved", "clean": "true"})
+	// It names the rows it settles, and settles no other.
+	settled := func(ids string) Event {
+		return update(EventUpdateAvailable, "info", map[string]string{"state": "resolved", "closes": ids})
+	}
 	idle := IdlePreview{Project: "shop", Env: "preview-pr-7", What: "PR 7", IdleDays: 14, At: time.Now()}
 	other := idle
 	other.Env = "preview-pr-8"
@@ -31,10 +33,10 @@ func TestAttention_EveryProblemHasAnEnd(t *testing.T) {
 		"idle preview pushed to":  {PreviewReclaimSoon(idle), PreviewReclaimed(other), pushed(nil)},
 		"idle preview, multi":     {PreviewReclaimSoon(idle), BuildSucceeded("shop", "web", "abc", ""), pushed(map[string]string{"deployed": "web/preview-pr-7"})},
 		"idle preview removed":    {PreviewReclaimSoon(idle), PreviewReclaimed(other), PreviewReclaimed(idle)},
-		"update available":        {update(EventUpdateAvailable, "info", nil), update(EventUpdateFailed, "error", nil), installed},
-		"update failed":           {update(EventUpdateFailed, "error", nil), update(EventUpdateAvailable, "info", nil), installed},
-		"update partial":          {update(EventUpdatePartial, "warn", nil), installed, clean},
-		"update rejected":         {update(EventUpdateRejected, "error", nil), update(EventUpdateFailed, "error", nil), update(EventUpdateAvailable, "info", nil)},
+		"update available":        {update(EventUpdateAvailable, "info", nil), settled("99"), settled("1")},
+		"update failed":           {update(EventUpdateFailed, "error", nil), update(EventUpdateAvailable, "info", nil), settled("1")},
+		"update partial":          {update(EventUpdatePartial, "warn", nil), settled("99"), settled("1")},
+		"update rejected":         {update(EventUpdateRejected, "error", nil), settled("99"), update(EventUpdateAvailable, "info", nil)},
 	} {
 		if _, err := d.Exec(`TRUNCATE "NotificationEvent" RESTART IDENTITY`); err != nil {
 			t.Fatal(err)
