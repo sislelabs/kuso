@@ -8,8 +8,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/podreason"
@@ -234,12 +232,11 @@ func (p *Poller) endRolloutWatch(ctx context.Context, ns string, b *kube.KusoBui
 }
 
 func (p *Poller) setRolloutWatch(ctx context.Context, ns string, b *kube.KusoBuild, state string) error {
-	val := "null"
+	labels := map[string]any{labelRolloutWatch: nil}
 	if state != "" {
-		val = fmt.Sprintf("%q", state)
+		labels[labelRolloutWatch] = state
 	}
-	patch := fmt.Appendf(nil, `{"metadata":{"labels":{%q:%s}}}`, labelRolloutWatch, val)
-	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).Patch(ctx, b.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+	if err := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{Labels: labels}); err != nil {
 		return fmt.Errorf("mark rollout: %w", err)
 	}
 	return nil

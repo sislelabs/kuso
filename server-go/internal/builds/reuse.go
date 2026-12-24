@@ -29,8 +29,6 @@ import (
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/kube"
 )
@@ -256,9 +254,7 @@ func (p *Poller) checkReuse(ctx context.Context, ns string, b *kube.KusoBuild) e
 			return p.reuseFallback(ctx, ns, b, "image copy failed: "+cerr.Error())
 		}
 		msg := fmt.Sprintf("reused image from %s build %s", shortServiceName(src), src.Name)
-		patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}}}`, annMessage, msg)
-		if _, perr := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-			Patch(ctx, b.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); perr != nil {
+		if perr := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{Annotations: map[string]any{annMessage: msg}}); perr != nil {
 			return fmt.Errorf("stamp reuse message: %w", perr)
 		}
 		if b.Annotations == nil {
@@ -291,12 +287,10 @@ func (p *Poller) checkReuse(ctx context.Context, ns string, b *kube.KusoBuild) e
 // build that waited past the stuck-timeout would be force-failed before
 // its Job renders.
 func (p *Poller) reuseFallback(ctx context.Context, ns string, b *kube.KusoBuild, reason string) error {
-	patch := fmt.Sprintf(
-		`{"metadata":{"annotations":{%q:null,%q:%q,%q:"pending",%q:null,%q:null,%q:%q}}}`,
-		AnnReuseFrom, AnnReuseFallback, reason, annPhase, annStartedAt, annMessage,
-		annDispatchedAt, time.Now().UTC().Format(time.RFC3339))
-	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-		Patch(ctx, b.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+	if err := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{Annotations: map[string]any{
+		AnnReuseFrom: nil, AnnReuseFallback: reason, annPhase: "pending", annStartedAt: nil, annMessage: nil,
+		annDispatchedAt: time.Now().UTC().Format(time.RFC3339),
+	}}); err != nil {
 		return fmt.Errorf("build reuse fallback: %w", err)
 	}
 	p.logger().Info("build reuse abandoned; building normally", "build", b.Name, "reason", reason)

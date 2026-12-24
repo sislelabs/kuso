@@ -2,6 +2,7 @@ package pkgupdates
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -674,5 +675,23 @@ func TestApplyRefusesARebootUnderADataJob(t *testing.T) {
 	}
 	if err := w.Apply(ctx, "a", false); err != nil {
 		t.Errorf("without a reboot: %v", err)
+	}
+}
+
+func TestSetApplyStateKeepsAColouredLog(t *testing.T) {
+	t.Parallel()
+	const log = "\x1b[31mE: dpkg was interrupted\x1b[0m\n\a"
+	cs := kubefake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "worker"}})
+	w := &Watcher{Kube: &kube.Client{Clientset: cs}}
+	if err := w.setApplyState(context.Background(), "worker", "failed", log); err != nil {
+		t.Fatal(err)
+	}
+	n, err := cs.CoreV1().Nodes().Get(context.Background(), "worker", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st struct{ Phase, Log string }
+	if err := json.Unmarshal([]byte(n.Annotations[ApplyStateAnnotation]), &st); err != nil || st.Phase != "failed" || st.Log != log {
+		t.Errorf("state = %q (%v)", n.Annotations[ApplyStateAnnotation], err)
 	}
 }

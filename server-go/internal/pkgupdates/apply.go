@@ -2,6 +2,7 @@ package pkgupdates
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -16,6 +17,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/addonop"
+	"kuso/server/internal/kube"
 )
 
 // Apply errors mapped by the HTTP layer.
@@ -535,11 +537,16 @@ func nodeReady(n *corev1.Node) bool {
 // setApplyState merge-patches the apply-state annotation onto the node.
 func (w *Watcher) setApplyState(ctx context.Context, node, phase, logTail string) error {
 	now := time.Now().UTC().Format(time.RFC3339)
-	// Build the inner JSON, then escape it for the merge-patch value.
-	inner := fmt.Sprintf(`{"phase":%q,"at":%q,"log":%q}`, phase, now, truncate(logTail, 2000))
-	patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}}}`, ApplyStateAnnotation, inner)
-	_, err := w.Kube.Clientset.CoreV1().Nodes().Patch(
-		ctx, node, types.MergePatchType, []byte(patch), metav1.PatchOptions{})
+	inner, err := json.Marshal(map[string]string{"phase": phase, "at": now, "log": truncate(logTail, 2000)})
+	if err != nil {
+		return err
+	}
+	patch, err := kube.CRPatch{Annotations: map[string]any{ApplyStateAnnotation: string(inner)}}.JSON()
+	if err != nil {
+		return err
+	}
+	_, err = w.Kube.Clientset.CoreV1().Nodes().Patch(
+		ctx, node, types.MergePatchType, patch, metav1.PatchOptions{})
 	return err
 }
 

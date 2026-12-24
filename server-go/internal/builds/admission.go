@@ -19,7 +19,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
-	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/kube"
 )
@@ -432,15 +431,11 @@ func (s *Service) supersedePriorBuilds(ctx context.Context, ns, project, fqn, ne
 		if name == newName {
 			continue
 		}
-		patch := fmt.Sprintf(
-			`{"metadata":{"annotations":{%q:"cancelled",%q:%q,%q:%q,%q:%q},"labels":{"kuso.sislelabs.com/build-state":"done"}},"spec":{"done":true}}`,
-			annPhase,
-			annCompletedAt, now,
-			annSupersededBy, newName,
-			annMessage, "superseded by "+newName,
-		)
-		if _, perr := s.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-			Patch(lctx, name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); perr != nil {
+		if perr := s.Kube.PatchCR(lctx, kube.GVRBuilds, ns, name, kube.CRPatch{
+			Annotations: map[string]any{annPhase: "cancelled", annCompletedAt: now, annSupersededBy: newName, annMessage: "superseded by " + newName},
+			Labels:      map[string]any{LabelBuildState: BuildStateDone},
+			Spec:        map[string]any{"done": true},
+		}); perr != nil {
 			slog.Default().Warn("builds: patch superseded", "err", perr, "build", name)
 			continue
 		}
