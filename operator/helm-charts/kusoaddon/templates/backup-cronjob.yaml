@@ -228,7 +228,9 @@ spec:
                   if [ -n "${OTHER_DBS}" ]; then
                     N=$(printf '%s\n' "${OTHER_DBS}" | grep -c . || true)
                     echo "==> addon hosts ${N} additional logical DB(s); dumping each"
-                    for DB in ${OTHER_DBS}; do
+                    # Line by line: a database name may contain spaces.
+                    printf '%s\n' "${OTHER_DBS}" > /tmp/other-dbs
+                    while IFS= read -r DB <&3; do
                       DBKEY="${PROJECT}/${ADDON}/${TS}.db-${DB}.sql.gz"
                       if landed "${DBKEY}.manifest.json"; then continue; fi
                       echo "==> dumping ${DB} -> s3://${BUCKET}/${DBKEY}"
@@ -236,8 +238,10 @@ spec:
                       # dump is already uploaded and one unreadable tenant DB
                       # should not cost the other 25 their backup. Collect
                       # and exit non-zero at the end so the Job still fails.
-                      if ! { pg_globals "${DB}" && PGPASSWORD="${POSTGRES_PASSWORD}" "${PG_DUMP}" --clean --if-exists \
-                           -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${DB}"; } \
+                      # By PGDATABASE: an argument with a "=" in it is read as
+                      # connection settings, another host's included.
+                      if ! { pg_globals "${DB}" && PGDATABASE="${DB}" PGPASSWORD="${POSTGRES_PASSWORD}" "${PG_DUMP}" --clean --if-exists \
+                           -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}"; } \
                            | gzip > /tmp/db.gz; then
                         echo "ERROR: pg_dump failed for ${DB}" >&2
                         FAILED_DBS="${FAILED_DBS} ${DB}"; rm -f /tmp/db.gz; continue
@@ -261,7 +265,7 @@ spec:
                       fi
                       echo "==> ${DB} done (sha256=${DBSHA} bytes=${DBBYTES})"
                       rm -f /tmp/db.gz /tmp/db-manifest.json
-                    done
+                    done 3< /tmp/other-dbs
                   fi
 
                   # Retention prune. List existing dumps, drop ones
@@ -522,15 +526,14 @@ spec:
 {{- end }}
 
 {{- /*
-Redis and Valkey backup. Runs `redis-cli --rdb /tmp/dump.rdb` against the addon's
-in-cluster Service, then uploads the dump to S3 with the same
-project/addon/timestamp.rdb.gz key shape as Postgres backups. Pruning
-mirrors the Postgres prune step.
+Redis and Valkey backup. Takes a snapshot over the replication protocol
+(files/rdb-fetch.py) from the addon's in-cluster Service, then uploads the
+dump to S3 with the same project/addon/timestamp.rdb.gz key shape as
+Postgres backups. Pruning mirrors the Postgres prune step.
 
-Why --rdb (not BGSAVE + scp from the StatefulSet pod): --rdb runs a
-SAVE-equivalent on the server and streams the snapshot down to the
-client; we never need to copy a file out of the addon pod, so this
-works even when the addon is on a different node.
+Why not BGSAVE + scp from the StatefulSet pod: the server streams the
+snapshot down to the client; we never need to copy a file out of the addon
+pod, so this works even when the addon is on a different node.
 */ -}}
 {{- if and (.Values.backup).schedule (has .Values.kind (list "redis" "valkey")) (not .Values.external) (not .Values.useInstanceAddon) }}
 ---
@@ -630,7 +633,9 @@ spec:
                       echo "WARNING: sentinel did not answer; snapshotting ${REDIS_HOST}, which may be a replica" >&2
                     fi
                   fi
-                  redis-cli -h "${REDIS_HOST}" -a "${REDIS_PASSWORD}" --no-auth-warning --rdb /tmp/dump.rdb
+                  python3 -c '
+                  {{- .Files.Get "files/rdb-fetch.py" | nindent 18 }}
+                  ' /tmp/dump.rdb
                   gzip -c /tmp/dump.rdb > /tmp/dump.rdb.gz
                   seal /tmp/dump.rdb.gz
                   aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/dump.rdb.gz "s3://${BUCKET}/${KEY}"
@@ -941,7 +946,7 @@ spec:
                   my_dump() { # database out
                     MYSQL_PWD="${MYSQL_PASSWORD}" mysqldump --skip-ssl-verify-server-cert --max-allowed-packet=1G \
                       --single-transaction --routines --events --triggers --no-tablespaces \
-                      -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "$1" | gzip > "$2" || return 1
+                      -h "${MYSQL_HOST}" -u "${MYSQL_USER}" -- "$1" | gzip > "$2" || return 1
                     _longest=$(gunzip -c "$2" | wc -L)
                     if [ "${_longest}" -ge "${MAX_STMT}" ]; then
                       echo "ERROR: $1 has a ${_longest}-byte statement and the server accepts at most ${MAX_STMT}; it could not be restored" >&2
@@ -967,7 +972,9 @@ spec:
                     FAILED_DBS=" (database listing)"; ALL_DBS=""; DBLIST_OK=0
                   fi
                   OTHER_DBS=$(printf '%s\n' "${ALL_DBS}" | grep -vxF -e "${MYSQL_DB}" -e information_schema -e performance_schema -e mysql -e sys -e '' || true)
-                  for DB in ${OTHER_DBS}; do
+                  # Line by line: a database name may contain spaces.
+                  printf '%s\n' "${OTHER_DBS}" | sed '/^$/d' > /tmp/other-dbs
+                  while IFS= read -r DB <&3; do
                     DBKEY="${PROJECT}/${ADDON}/${TS}.db-${DB}.sql.gz"
                     if landed "${DBKEY}.manifest.json"; then continue; fi
                     echo "==> dumping ${DB} -> s3://${BUCKET}/${DBKEY}"
@@ -986,7 +993,7 @@ spec:
                       FAILED_DBS="${FAILED_DBS} ${DB}"
                     fi
                     rm -f /tmp/db.sql.gz /tmp/db-manifest.json
-                  done
+                  done 3< /tmp/other-dbs
 
                   {{- include "kusoaddon.backupPrune" (dict "mode" "files" "dbSeries" true) | nindent 18 }}
                   if [ -n "${FAILED_DBS}" ]; then

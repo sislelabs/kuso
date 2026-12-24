@@ -1025,11 +1025,13 @@ fi
 # backup keys, so they must not follow a mutable tag: the image is built
 # here (before the server image, so the pin is compiled in), its digest is
 # resolved, and kuso-backup:${VERSION}@sha256 is baked into
-# server-go/internal/backup/image.go and the kusoaddon chart default. The
-# chart pin reaches clusters with the next operator image built from it.
+# server-go/internal/backup/image.go, the kusoaddon chart default and the
+# control-plane backup CronJob. The chart pin reaches clusters with the next
+# operator image built from it.
 BACKUP_IMAGE="${KUSO_RELEASE_BACKUP_IMAGE:-ghcr.io/sislelabs/kuso-backup}"
 BACKUP_IMAGE_GO=server-go/internal/backup/image.go
 BACKUP_IMAGE_CHART=operator/helm-charts/kusoaddon/templates/_helpers.tpl
+BACKUP_IMAGE_CP=deploy/postgres-backup.yaml
 if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   log "docker buildx linux/amd64,linux/arm64 → ${BACKUP_IMAGE}:${VERSION} (+ :latest)"
   if [[ "$DRY_RUN" == "1" ]]; then
@@ -1054,7 +1056,7 @@ if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   fi
 fi
 if [[ "$DRY_RUN" == "1" ]]; then
-  dry "pin ${BACKUP_IMAGE}:${VERSION} to its registry digest in ${BACKUP_IMAGE_GO} + ${BACKUP_IMAGE_CHART}"
+  dry "pin ${BACKUP_IMAGE}:${VERSION} to its registry digest in ${BACKUP_IMAGE_GO} + ${BACKUP_IMAGE_CHART} + ${BACKUP_IMAGE_CP}"
 else
   BACKUP_IMAGE_DIGEST="$(docker buildx imagetools inspect "${BACKUP_IMAGE}:${VERSION}" --format '{{json .Manifest}}' 2>/dev/null \
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["digest"])' 2>/dev/null || true)"
@@ -1065,8 +1067,11 @@ else
   rm "${BACKUP_IMAGE_GO}.bak"
   sed -i.bak -E "s|^ghcr\.io/sislelabs/kuso-backup:[^[:space:]]+$|${BACKUP_IMAGE_PINNED}|" "$BACKUP_IMAGE_CHART"
   rm "${BACKUP_IMAGE_CHART}.bak"
+  sed -i.bak -E "s|^([[:space:]]*image: )ghcr\.io/sislelabs/kuso-backup:[^[:space:]]+$|\\1${BACKUP_IMAGE_PINNED}|" "$BACKUP_IMAGE_CP"
+  rm "${BACKUP_IMAGE_CP}.bak"
   grep -q "\"${BACKUP_IMAGE_PINNED}\"" "$BACKUP_IMAGE_GO" || fail "backup image pin did not land in ${BACKUP_IMAGE_GO}"
   grep -qx "${BACKUP_IMAGE_PINNED}" "$BACKUP_IMAGE_CHART" || fail "backup image pin did not land in ${BACKUP_IMAGE_CHART}"
+  grep -q "image: ${BACKUP_IMAGE_PINNED}\$" "$BACKUP_IMAGE_CP" || fail "backup image pin did not land in ${BACKUP_IMAGE_CP}"
   log "backup image pinned: ${BACKUP_IMAGE_PINNED}"
 fi
 

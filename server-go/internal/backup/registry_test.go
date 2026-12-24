@@ -41,11 +41,11 @@ func TestRestoreScripts_Contain(t *testing.T) {
 		{"PostgresUnchangedContract", "postgres", []string{"gunzip -c /tmp/dump.sql.gz", "psql", "manifest.json", "sha256sum", "MISMATCH"}},
 		// PostgresIsAtomicAndFailLoud pins the P1 fix: the restore must
 		// pipe into psql with ON_ERROR_STOP=1 (no silent partial apply) and
-		// --single-transaction (all-or-nothing). Without these a
+		// one BEGIN/COMMIT (all-or-nothing). Without these a
 		// broken/incompatible dump onto a populated DB would silently no-op
 		// or duplicate rows. The apply must still gunzip the artifact and
 		// target the addon's DB.
-		{"PostgresIsAtomicAndFailLoud", "postgres", []string{"ON_ERROR_STOP=1", "--single-transaction", `"${POSTGRES_DB}"`}},
+		{"PostgresIsAtomicAndFailLoud", "postgres", []string{"ON_ERROR_STOP=1", "one_transaction restore_sql", `"${POSTGRES_DB}"`}},
 		// The dump's own `SET lock_timeout = 0;` would cancel the handler's
 		// PGOPTIONS lock_timeout and let a blocked restore wait for hours.
 		{"PostgresStripsDumpLockTimeout", "postgres", []string{"idle_session_timeout|lock_timeout)", "| strip_preamble_gucs"}},

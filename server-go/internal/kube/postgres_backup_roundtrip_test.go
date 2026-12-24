@@ -68,8 +68,10 @@ GRANT CREATE ON DATABASE app TO "rep'orting"; CREATE FUNCTION f() RETURNS int LA
 	sql("old", "app", `SELECT lo_from_bytea(4242, 'blob')`)
 	sql("old", "app", `ALTER DATABASE app SET search_path TO shop, public; `)
 	sql("old", "app", `ALTER DATABASE app SET app.tenant TO 'it''s 100%'`)
-	sql("old", "app", `CREATE DATABASE "my-shop"`)
-	sql("old", "my-shop", `CREATE TABLE t AS SELECT 9 AS id`)
+	sql("old", "app", `CREATE DATABASE "my-shop 2"`)
+	sql("old", "my-shop 2", `CREATE TABLE t AS SELECT 9 AS id`)
+	// A name libpq would take for connection settings as an argument.
+	sql("old", "app", `CREATE DATABASE "host=elsewhere"`)
 	sql("old", "postgres", `CREATE TABLE stray AS SELECT 3 AS id`)
 	sql("old", "app", `ALTER DATABASE app SET default_transaction_read_only = on`)
 
@@ -93,6 +95,7 @@ GRANT CREATE ON DATABASE app TO "rep'orting"; CREATE FUNCTION f() RETURNS int LA
 		}
 		return "KEY=" + out
 	}
+	dump(".db-host=elsewhere.sql.gz")
 	restore := func(key string, extra ...string) {
 		t.Helper()
 		p, _ := backup.NewDefaultRegistry().For("postgres")
@@ -156,8 +159,8 @@ export KEY=alpha/alpha-pg/cut.sql.gz
 		t.Errorf("a failed restore left %q, want the live rows", got)
 	}
 
-	restore(dump(".db-my-shop.sql.gz"), "POSTGRES_DB=my-shop", "RESTORE_ADMIN_DB=app")
-	if got := sql("new", "my-shop", `SELECT id FROM t`); got != "9" {
+	restore(dump(`.db-my-shop\ 2.sql.gz`), "POSTGRES_DB=my-shop 2", "RESTORE_ADMIN_DB=app")
+	if got := sql("new", "my-shop 2", `SELECT id FROM t`); got != "9" {
 		t.Errorf("second database: %s", got)
 	}
 	restore(dump(".db-postgres.sql.gz"), "POSTGRES_DB=postgres", "RESTORE_ADMIN_DB=app")

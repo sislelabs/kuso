@@ -34,8 +34,10 @@ fi
 rm -f "${PGDATA}/postmaster.pid"
 
 # Command-line settings outrank everything the source left in its files.
+# hot_standby=off: with it on, a replay that meets a raised max_connections (or
+# max_worker_processes, ...) pauses until somebody restarts the server.
 set -- -c listen_addresses= -c unix_socket_directories="${SOCK}" -c hba_file="${SOCK}/hba.conf" \
-  -c ssl=off -c archive_mode=off -c hot_standby=on -c primary_conninfo= -c primary_slot_name= \
+  -c ssl=off -c archive_mode=off -c hot_standby=off -c primary_conninfo= -c primary_slot_name= \
   -c synchronous_standby_names= -c max_logical_replication_workers=0 -c default_transaction_read_only=off \
   -c logging_collector=off -c log_destination=stderr -c log_min_messages=info -c lc_messages=C -c log_timezone=UTC \
   -c "restore_command=if [ -f ${RST}/wal/%f.gz ]; then gunzip -c ${RST}/wal/%f.gz > \"%p\"; else cp ${RST}/wal/%f \"%p\"; fi" \
@@ -48,7 +50,8 @@ PG=$!
 trap 'kill -INT ${PG} 2>/dev/null; wait ${PG}; exit 1' TERM INT
 # PGOPTIONS: a frozen source's database is read-only, whatever the command line
 # says, and a function the app made in public must not run as the superuser.
-q() { PGOPTIONS="-c search_path=pg_catalog -c default_transaction_read_only=off" psql -h "${SOCK}" -U "${SUPERUSER}" -d "${DBN:-postgres}" -X -v ON_ERROR_STOP=1 -tAq "$@"; }
+# The name goes in PGDATABASE: -d reads one with a "=" as connection settings.
+q() { PGOPTIONS="-c search_path=pg_catalog -c default_transaction_read_only=off" PGDATABASE="${DBN:-postgres}" psql -h "${SOCK}" -U "${SUPERUSER}" -X -v ON_ERROR_STOP=1 -tAq "$@"; }
 
 while :; do
   if ! kill -0 "${PG}" 2>/dev/null; then
@@ -63,7 +66,9 @@ while :; do
     fi
     die "recovery stopped: $(grep -E 'FATAL|PANIC' "${LOG}" | tail -1)"
   fi
-  if [ "$(q -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" = "f" ]; then break; fi
+  # It takes no connections until it is promoted, and logs each one refused.
+  if pg_controldata "${PGDATA}" 2>/dev/null | grep -q 'cluster state: *in production' &&
+    [ "$(q -c 'SELECT pg_is_in_recovery()' 2>/dev/null)" = "f" ]; then break; fi
   sleep 1
 done
 
@@ -111,11 +116,12 @@ ALTER SYSTEM RESET primary_slot_name;
 ALTER SYSTEM RESET synchronous_standby_names;
 SQL
 # An enabled subscription would consume the source's upstream slot.
-for db in $(q -c "SELECT datname FROM pg_database WHERE datallowconn AND datname::text !~ '[[:space:]]'"); do
+dbs=$(q -c "SELECT datname FROM pg_database WHERE datallowconn") || die "cannot list the databases"
+while IFS= read -r db; do
   DBN="${db}" q >/dev/null <<'SQL' || die "cannot disable the subscriptions in a database"
 SELECT format('ALTER SUBSCRIPTION %I DISABLE', s.subname) FROM pg_subscription s JOIN pg_database d ON d.oid = s.subdbid WHERE d.datname = current_database() AND s.subenabled \gexec
 SQL
-done
+done <<< "${dbs}"
 # Replaced by rename: a crash must not leave an empty pg_hba.conf.
 cp -p "${PGDATA}/pg_hba.conf" "${PGDATA}/pg_hba.conf.kuso" && grep -v '# kuso-pitr$' "${PGDATA}/pg_hba.conf" > "${PGDATA}/pg_hba.conf.kuso" && sync && mv -f "${PGDATA}/pg_hba.conf.kuso" "${PGDATA}/pg_hba.conf" || die "cannot clean pg_hba.conf"
 q -c CHECKPOINT >/dev/null || die "checkpoint failed"

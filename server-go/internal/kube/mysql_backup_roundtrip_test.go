@@ -135,8 +135,8 @@ CREATE TABLE nogenrows (id INT PRIMARY KEY, g INT AS (id+1) STORED);`)
 		}
 	}
 	// A second database the app user was granted.
-	root("CREATE DATABASE other; GRANT ALL ON other.* TO kuso")
-	sql("CREATE TABLE other.o (id INT); INSERT INTO other.o VALUES (7)")
+	root("CREATE DATABASE `the other`; GRANT ALL ON `the other`.* TO kuso")
+	sql("CREATE TABLE `the other`.o (id INT); INSERT INTO `the other`.o VALUES (7)")
 	// D-3: objects only root can make (DEFINER root; a trigger while binary
 	// logging is on), which the app user could not replay. D-4: a row whose
 	// escaped INSERT (zeros double) is past the 64M max_allowed_packet
@@ -203,7 +203,7 @@ CREATE EVENT app.e_root ON SCHEDULE EVERY 1 DAY DISABLE DO SELECT 1`)
 
 	sql("DELETE FROM t WHERE id > 1; DROP PROCEDURE p_count; UPDATE gen SET a = 99, bn = NULL; DROP TABLE `odd name``q`")
 	// data-2: the second database is gone, as on a rebuilt addon.
-	root("DROP DATABASE other; REVOKE ALL ON other.* FROM kuso")
+	root("DROP DATABASE `the other`; REVOKE ALL ON `the other`.* FROM kuso")
 	root("DROP TRIGGER app.trg; DROP VIEW app.v_root; DROP PROCEDURE app.p_root; DROP EVENT app.e_root; DROP TABLE app.aaa_big; SET GLOBAL max_allowed_packet = 67108864")
 	p, _ := backup.NewDefaultRegistry().For("mysql")
 	if out, err := inImage(p.RestoreScript(), "KEY="+dumpKey, adminPW); err != nil {
@@ -221,14 +221,14 @@ CREATE EVENT app.e_root ON SCHEDULE EVERY 1 DAY DISABLE DO SELECT 1`)
 	if got := sql(genState); got != wantGen {
 		t.Errorf("tables with generated columns after restore:\n%s\nwant:\n%s", got, wantGen)
 	}
-	otherKey, err := inImage(`cd /store/backups && ls alpha/alpha-mysql/*.db-other.sql.gz`)
+	otherKey, err := inImage(`cd /store/backups && ls alpha/alpha-mysql/*.db-the\ other.sql.gz`)
 	if err != nil {
 		t.Fatalf("a second database has no dump: %v\n%s", err, otherKey)
 	}
-	if out, err := inImage(p.RestoreScript(), "KEY="+strings.TrimSpace(otherKey), "MYSQL_DB=other", "RESTORE_CREATE_DB=1", adminPW); err != nil {
+	if out, err := inImage(p.RestoreScript(), "KEY="+strings.TrimSpace(otherKey), "MYSQL_DB=the other", "RESTORE_CREATE_DB=1", adminPW); err != nil {
 		t.Fatalf("restore the second database: %v\n%s", err, out)
 	}
-	if got := sql(`SELECT id FROM other.o`); got != "7" {
+	if got := sql("SELECT id FROM `the other`.o"); got != "7" {
 		t.Errorf("second database after restore = %q, want 7", got)
 	}
 }

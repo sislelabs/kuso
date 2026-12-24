@@ -143,7 +143,7 @@ func TestControlPlaneRestore_AtomicAgainstPrimary(t *testing.T) {
 	h := &BackupHandler{Namespace: "kuso"}
 	s3Script := h.s3RestoreJob("kuso-restore-x", "k", "abc").Spec.Template.Spec.Containers[0].Args[0]
 	for name, script := range map[string]string{"secret": secretRestoreScript, "s3": s3Script} {
-		if !strings.Contains(script, "apply_dump ") || !strings.Contains(script, "--single-transaction") {
+		if !strings.Contains(script, "apply_dump ") || !strings.Contains(script, "one_transaction restore_sql") {
 			t.Errorf("%s path does not apply through the single-transaction apply_dump", name)
 		}
 	}

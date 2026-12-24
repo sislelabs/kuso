@@ -135,7 +135,7 @@ s3_fetch "s3://${BUCKET}/${KEY}" /tmp/dump.sql.gz
 verify_manifest /tmp/dump.sql.gz
 echo "==> piping into psql"
 # ON_ERROR_STOP=1 aborts psql at the first SQL error instead of pressing on
-# and printing a success exit code over a partial apply; --single-transaction
+# and printing a success exit code over a partial apply; one_transaction
 # wraps the whole dump in one BEGIN/COMMIT so it is all-or-nothing (a mid-dump
 # failure rolls back rather than leaving the DB half-restored). Together they
 # turn the previous silent-partial behaviour into a loud, atomic failure.
@@ -175,10 +175,10 @@ pg_target_ready() {
   if [ -n "${RESTORE_DSN}" ]; then pg_isready -d "${RESTORE_DSN}" -q
   else pg_isready -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -q; fi
 }
-` + StripPreambleGUCsShell + pgOwnershipFilterShell + stripRoleGrantsShell + pgReplaceShell + stripExtsShell + `
+` + StripPreambleGUCsShell + pgOwnershipFilterShell + stripRoleGrantsShell + pgReplaceShell + stripExtsShell + OneTransactionShell + `
 pg_apply() {
-  if [ -n "${RESTORE_DSN}" ]; then psql -v ON_ERROR_STOP=1 --single-transaction "${RESTORE_DSN}"
-  else PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 --single-transaction -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${POSTGRES_DB}"; fi
+  if [ -n "${RESTORE_DSN}" ]; then psql -v ON_ERROR_STOP=1 "${RESTORE_DSN}"
+  else PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${POSTGRES_DB}"; fi
 }
 _i=0
 until pg_target_ready; do
@@ -210,14 +210,16 @@ NO_ROLES=$(pg_query ` + shellQuote(missingKusoRolesSQL) + `)
 # the PGOPTIONS lock_timeout the restore handler sets so a restore queued
 # behind an app's lock fails and rolls back instead of waiting for hours.
 # kuso's own statements run before the dump sets its search_path.
-if ! { echo 'SET LOCAL search_path = pg_catalog;'
-  pg_replace_sql
+restore_sql() {
+  echo 'SET LOCAL search_path = pg_catalog;'
+  pg_replace_sql || return 1
   if [ "${EXTS}" != " " ]; then echo ` + shellQuote(keptExtRowsSQL) + `; fi
   echo 'SET LOCAL search_path TO DEFAULT;'
   gunzip -c /tmp/dump.sql.gz \
     | strip_preamble_gucs \
-    | pg_ownership_filter | strip_role_grants | strip_exts; } \
-  | pg_apply 2>/tmp/psql.err; then
+    | pg_ownership_filter | strip_role_grants | strip_exts
+}
+if ! one_transaction restore_sql | pg_apply 2>/tmp/psql.err; then
   cat /tmp/psql.err >&2
   if grep -qE "other objects depend on it|already exists" /tmp/psql.err; then
     echo "==> the database has objects newer than this backup, so nothing was restored. Retry with replace (CLI --replace) to drop everything in the database first, in the same transaction, or restore into an empty addon with --into." >&2
@@ -229,12 +231,24 @@ echo "==> done"
 `
 }
 
+// OneTransactionShell defines one_transaction, which prints the SQL a command
+// writes between BEGIN and COMMIT. psql --single-transaction commits at the
+// end of its input whatever ended it, so a filter killed halfway stored half
+// a dump. Needs pipefail.
+const OneTransactionShell = `
+one_transaction() { # command
+  echo 'BEGIN;' && "$@" && echo 'COMMIT;'
+}
+`
+
 // pgCopyAwk opens every awk filter of a plain dump: it passes COPY data
 // through untouched. Data starts only at a COPY under a "Data for Name"
 // header (any COPY in a dump without comments), so a function body with a
 // line reading "COPY x FROM stdin;" does not leave the rest of the dump
-// taken for data.
+// taken for data. A dump that ends inside a table fails: psql would take the
+// COMMIT after it for a row.
 const pgCopyAwk = `
+    END { if (copy) { print "==> the dump ends in the middle of a table" > "/dev/stderr"; exit 1 } }
     copy { if ($0 == "\\.") copy = 0; print; next }
     /^-- (Data for )?Name: / { named = 1; data = ($0 ~ /; Type: TABLE DATA;/) }
     (data || !named) && /^COPY .* FROM stdin;$/ { data = 0; body = copy = 1; print; next }`
@@ -325,8 +339,45 @@ BEGIN
   END LOOP;
 END
 $kuso$;
-` + pgDropObjectsSQL + `KUSOSQL
+` + pgDropObjectsSQL + pgDropOtherObjectsSQL + `KUSOSQL
 }
+`
+
+// pgDropOtherObjectsSQL drops what can outlive every relation, routine and
+// type: publications, collations, text search objects, foreign servers, large
+// objects and the like. Those of another role (a provider's own) stay. Oids
+// below 16384 are Postgres's.
+const pgDropOtherObjectsSQL = `DO $kuso$
+DECLARE r record; o record;
+BEGIN
+  FOR r IN SELECT * FROM (
+              SELECT tableoid AS cat, oid, pubowner AS owner FROM pg_publication
+    UNION ALL SELECT tableoid, oid, evtowner FROM pg_event_trigger
+    UNION ALL SELECT tableoid, oid, srvowner FROM pg_foreign_server
+    UNION ALL SELECT tableoid, oid, fdwowner FROM pg_foreign_data_wrapper
+    UNION ALL SELECT tableoid, oid, cfgowner FROM pg_ts_config
+    UNION ALL SELECT tableoid, oid, dictowner FROM pg_ts_dict
+    UNION ALL SELECT tableoid, oid, 10 FROM pg_ts_template
+    UNION ALL SELECT tableoid, oid, 10 FROM pg_ts_parser
+    UNION ALL SELECT tableoid, oid, opcowner FROM pg_opclass
+    UNION ALL SELECT tableoid, oid, opfowner FROM pg_opfamily
+    UNION ALL SELECT tableoid, oid, oprowner FROM pg_operator
+    UNION ALL SELECT tableoid, oid, 10 FROM pg_am
+    UNION ALL SELECT tableoid, oid, 10 FROM pg_cast
+    UNION ALL SELECT tableoid, oid, conowner FROM pg_conversion
+    UNION ALL SELECT tableoid, oid, collowner FROM pg_collation
+    UNION ALL SELECT tableoid, oid, lanowner FROM pg_language) x
+    WHERE x.oid >= 16384 AND pg_has_role(current_user, x.owner, 'MEMBER')
+      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = x.cat AND d.objid = x.oid AND d.deptype = 'e')
+  LOOP
+    SELECT * INTO o FROM pg_identify_object(r.cat, r.oid, 0);
+    IF o.identity IS NOT NULL THEN
+      EXECUTE format('DROP %s IF EXISTS %s CASCADE', replace(o.type, '-', ' '), o.identity);
+    END IF;
+  END LOOP;
+  PERFORM lo_unlink(oid) FROM pg_largeobject_metadata WHERE pg_has_role(current_user, lomowner, 'MEMBER');
+END
+$kuso$;
 `
 
 // pgDropObjectsSQL drops every relation, routine and type that no extension
@@ -376,7 +427,7 @@ const pgUserSchemas = "n.nspname <> 'information_schema' AND n.nspname !~ '^pg_'
 // schemas are not kuso's. Extensions the connected role may not drop stay
 // (kept_exts sets EXTS), and cp_dump_filter leaves the dump's statements for
 // them and for the public schema itself out.
-var ControlPlaneApplyShell = StripPreambleGUCsShell + stripExtsShell + `
+var ControlPlaneApplyShell = StripPreambleGUCsShell + stripExtsShell + OneTransactionShell + `
 pg_wipe_public() {
   cat <<'KUSOSQL'
 SET client_min_messages = warning;
@@ -525,6 +576,9 @@ echo "==> done"
 
 // --- mongodb ----------------------------------------------------------
 
+//go:embed scripts/mongo-users.py
+var mongoUsersPy string
+
 type mongoProducer struct{}
 
 func (mongoProducer) Kind() string        { return "mongodb" }
@@ -591,13 +645,16 @@ if [ -n "${USERS_KEY}" ]; then
     s3_fetch "s3://${BUCKET}/${KEY}" /tmp/users.archive.gz
     verify_manifest /tmp/users.archive.gz )
 fi
+UNPACK_USERS=` + shellQuote(mongoUsersPy) + `
 echo "==> restoring via mongorestore: $(printf '%s ' ${DBS})"
 mongorestore "$@"
 # Merged without --drop: users and roles made since the dump stay, and kuso's
-# own user is in neither.
+# own user is in neither. MongoDB 7 and older refuse both without the dump's
+# auth version; mongorestore reads that and restores no version.
 if [ -n "${USERS_KEY}" ]; then
-  mongorestore --uri "${MONGO_SERVER}" --archive=/tmp/dump.archive.gz --gzip --nsInclude 'admin.system.roles'
-  mongorestore --uri "${MONGO_SERVER}" --archive=/tmp/users.archive.gz --gzip --nsInclude 'admin.system.users'
+  mongorestore --uri "${MONGO_SERVER}" --archive=/tmp/dump.archive.gz --gzip --nsInclude 'admin.system.roles' --nsInclude 'admin.system.version'
+  gunzip -c /tmp/users.archive.gz | python3 -c "${UNPACK_USERS}" /tmp/users
+  mongorestore --uri "${MONGO_SERVER}" --dir=/tmp/users
 fi
 echo "==> done"
 `

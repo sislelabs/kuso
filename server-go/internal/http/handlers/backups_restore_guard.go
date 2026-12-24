@@ -232,7 +232,7 @@ _end=$(( $(date +%s) + SNAP_WAIT_SECONDS ))
 echo "==> waiting for the pre-restore snapshot under s3://${BUCKET}/${SNAP_PREFIX} (stamped >= ${SNAP_SINCE}, series ${SNAP_SERIES:-any})"
 while :; do
   _hit=$(aws s3 ls --endpoint-url "${S3_ENDPOINT}" "s3://${BUCKET}/${SNAP_PREFIX}" 2>/dev/null \
-    | awk -v s="${SNAP_SINCE}" -v series="${SNAP_SERIES:-}" '$4 ~ /\.manifest\.json$/ && substr($4, 1, 16) >= s && (series == "" || substr($4, 17) == series) { print $4; exit }' || true)
+    | awk -v s="${SNAP_SINCE}" -v series="${SNAP_SERIES:-}" '{ sub(/^[^ ]+ +[^ ]+ +[0-9]+ /, "") } /\.manifest\.json$/ && substr($0, 1, 16) >= s && (series == "" || substr($0, 17) == series) { print; exit }' || true)
   if [ -n "${_hit}" ]; then echo "==> pre-restore snapshot saved: ${SNAP_PREFIX}${_hit}"; exit 0; fi
   if [ "$(date +%s)" -ge "${_end}" ]; then
     echo "==> pre-restore snapshot did not complete in time; the database was NOT touched. Check the snapshot Job, or retry with skipSnapshot (CLI --skip-snapshot)." >&2

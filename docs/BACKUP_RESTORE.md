@@ -25,7 +25,7 @@ kuso backup --file /backups/kuso-$(date -u +%Y%m%d).sql.gz
 
 The backup and restore routes (`GET /api/admin/backup`, `POST /api/admin/restore`) are always mounted and require an admin. There is no switch to turn them off, so anyone holding an admin token can download a full `pg_dump`. If your compliance rules forbid a network-reachable dump endpoint, block `/api/admin/backup` and `/api/admin/restore` at your ingress or proxy and keep admin accounts to a minimum.
 
-For a scheduled off-cluster copy without a workstation cron, kuso also ships the `kuso-postgres-backup` CronJob (`deploy/postgres-backup.yaml`, 23:00 UTC daily). It is opt-in: create the `kuso-postgres-backup` Secret in `kuso` with `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `KUSO_BACKUP_BUCKET`, `KUSO_BACKUP_ENDPOINT` (optional `KUSO_BACKUP_PREFIX`, `AWS_DEFAULT_REGION`). It writes rotating `daily/<DD>`, `weekly/<weekday>` and `monthly/<MM>` slots under the prefix. With no Secret the Job does nothing; a Secret missing any of the four required keys fails the Job (and backup health), and so does a missing `kuso-controlplane-backup-key`, because the Job won't upload the dump unencrypted. `kuso backup health` reports whether it is actually landing. This is a separate Secret from `kuso-backup-s3`, which only feeds addon backups. The dumps are `--clean --if-exists`, so `kuso restore` loads them over a live database, and they are encrypted with the key in the `kuso-controlplane-backup-key` Secret (kuso-server creates it). `kuso backup keys export` escrows that key with the addon keys: on a rebuilt cluster, pass it with `kuso restore <dump> --key-file <file holding the key>`.
+For a scheduled off-cluster copy without a workstation cron, kuso also ships the `kuso-postgres-backup` CronJob (`deploy/postgres-backup.yaml`, 23:00 UTC daily). It is opt-in: create the `kuso-postgres-backup` Secret in `kuso` with `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `KUSO_BACKUP_BUCKET`, `KUSO_BACKUP_ENDPOINT` (optional `KUSO_BACKUP_PREFIX`, `AWS_DEFAULT_REGION`). It writes rotating `daily/<DD>`, `weekly/<weekday>` and `monthly/<MM>` slots under the prefix. With no Secret the Job does nothing; a Secret missing any of the four required keys fails the Job (and backup health), and so does a missing `kuso-controlplane-backup-key`, because the Job won't upload the dump unencrypted. The dump is taken with the `pg_dump` of the server's own major version, Postgres 16 to 18, so an external control-plane database is covered too. `kuso backup health` reports whether it is actually landing. This is a separate Secret from `kuso-backup-s3`, which only feeds addon backups. The dumps are `--clean --if-exists`, so `kuso restore` loads them over a live database, and they are encrypted with the key in the `kuso-controlplane-backup-key` Secret (kuso-server creates it). `kuso backup keys export` escrows that key with the addon keys: on a rebuilt cluster, pass it with `kuso restore <dump> --key-file <file holding the key>`.
 
 Pipe it into whatever you already use — `restic`, `borg`, S3, `cron + scp`. Concrete cron example:
 
@@ -191,7 +191,7 @@ Storage without an STS (Cloudflare R2, Hetzner) keeps the bucket-wide key, and `
 | Postgres | Every database on the addon (each under its own key), large objects, sequences, extra roles with their passwords, grants and settings, each database's `ALTER DATABASE ... SET` | Preload-library settings, `REVOKE`s on the database itself. External: only the database the connection string names. Without a superuser (HA, instance-shared) there are no extra roles to save, and a table with `FORCE ROW LEVEL SECURITY` fails the backup |
 | MySQL | Every database on the addon (each under its own key), with routines, events, triggers, views, dumped as root | Users and grants |
 | MongoDB | Every database, indexes, views, time series, users, custom roles | kuso's own user |
-| Redis, Valkey | Every key in every database with its expiry, stream groups, functions, vector sets | `ACL` users and `CONFIG SET`, which a pod restart drops as well |
+| Redis, Valkey | Every key in every database with its expiry, hash fields' own expiry, stream groups, functions, vector sets | `ACL` users and `CONFIG SET`, which a pod restart drops as well |
 | S3 | Every bucket's current objects with their headers and `x-amz-meta-*`. Snapshots taken before this was added have no headers | Object tags, older versions, bucket policies, lifecycle rules, MinIO users |
 | ClickHouse, Redpanda, NATS, RabbitMQ, Meilisearch, Mailpit | Nothing. kuso has no backup for these | Everything |
 
@@ -203,7 +203,7 @@ An editor may restore an addon's own backups into that addon when it belongs to 
 
 ### Restoring over a database that has moved on (Postgres)
 
-A dump drops and re-creates what it contains. If a migration has added a table, view or foreign key since, the restore can't drop the old table under it: it fails and changes nothing. If nothing depends on the old objects, the newer ones stay behind. `--replace` (a checkbox in the restore dialog) empties the database first, in the same transaction, so you get exactly the dump or no change at all. Extensions stay. `--into <empty addon>` is the other way out.
+A dump drops and re-creates what it contains. If a migration has added a table, view or foreign key since, the restore can't drop the old table under it: it fails and changes nothing. If nothing depends on the old objects, the newer ones stay behind. `--replace` (a checkbox in the restore dialog) empties the database first, in the same transaction, so you get exactly the dump or no change at all. That covers large objects, publications, languages, foreign servers and the other objects outside a schema too, as long as the addon's role owns them. Extensions stay. `--into <empty addon>` is the other way out.
 
 ### MySQL and MongoDB
 
@@ -218,7 +218,7 @@ kuso addon-backup schedule <project> <addon> --schedule '0 3 * * *'
 kuso addon-backup restore  <project> <addon> <key> --confirm <addon>
 ```
 
-Both run with an append-only file, and that file is all they read at start, so copying an RDB into the volume does nothing. The restore loads the RDB in a private server of the same image, replays it into the addon as commands, and then rewrites the append-only file. Every key, in every database, and the functions are replaced. Stop the apps that write first. If the replay dies halfway the addon holds part of the data; run it again. The load container needs memory for the whole dataset. Restore drills are for Postgres only.
+Both run with an append-only file, and that file is all they read at start, so copying an RDB into the volume does nothing. The restore loads the RDB in a private server of the same image, replays it into the addon as commands, and then rewrites the append-only file. Every key, in every database, and the functions are replaced. Stop the apps that write first. If the replay dies halfway the addon holds part of the data; run it again. The load container needs memory for the whole dataset. A backup is in the format of the engine that took it, so it doesn't restore into an addon of an older major version (a Valkey 9 backup into Valkey 8); that is refused before any key is touched. Restore drills are for Postgres only.
 
 ### S3
 
@@ -447,7 +447,7 @@ The switch is refused while an environment has its own copy of the addon (stagin
 
 **Rollback.** Makes the source writable and moves every service back. What was written to the new addon since the switch stays there and is not copied back. Copying or switching again erases it, so both need `--confirm-replace <new>` and store a backup of it first; nothing is replaced when that backup fails. `--skip-snapshot` does without, which a new addon with no backup schedule needs. Delete the source when you no longer need this.
 
-**Not copied:** extra roles and grants, `ALTER DATABASE`/`ALTER ROLE` settings, other databases on the same addon (the copy refuses), point-in-time recovery, the public TCP endpoint. `kuso.yml` still names the old addon: change it, or the next apply adds the old reference back.
+**Not copied:** extra roles and grants, `ALTER DATABASE`/`ALTER ROLE` settings, other databases on the same addon (the copy refuses), logical replication subscriptions, point-in-time recovery, the public TCP endpoint. `kuso.yml` still names the old addon: change it, or the next apply adds the old reference back.
 
 ## PITR archive after turning it off
 
