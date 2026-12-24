@@ -367,7 +367,7 @@ func (h *SandboxesHandler) ExecCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v := runs.SandboxView(sb)
-	cmd := redactRunCommand(strings.Join(req.Command, " "))
+	cmd := redactRunCommand(req.Command)
 	if len(cmd) > 512 {
 		cmd = strings.ToValidUTF8(cmd[:512], "") + "…"
 	}

@@ -267,3 +267,25 @@ func TestValidateRedirectTarget(t *testing.T) {
 		}
 	}
 }
+
+// A NAT64 gateway forwards these to the IPv4 address in their last bytes.
+func TestIsReservedIP_NAT64(t *testing.T) {
+	t.Setenv("KUSO_BLOCK_CIDRS", "10.43.0.0/16")
+	for _, allowPrivate := range []string{"", "true"} {
+		t.Setenv("KUSO_ALLOW_PRIVATE_OUTBOUND", allowPrivate)
+		private := allowPrivate == ""
+		for ip, want := range map[string]bool{
+			"64:ff9b::169.254.169.254":   true,
+			"64:ff9b::127.0.0.1":         true,
+			"64:ff9b::10.43.0.1":         true,
+			"64:ff9b:1::169.254.169.254": true,
+			"64:ff9b::192.168.1.10":      private,
+			"64:ff9b:1::8.8.8.8":         private,
+			"64:ff9b::8.8.8.8":           false,
+		} {
+			if got := IsReservedIP(net.ParseIP(ip)); got != want {
+				t.Errorf("KUSO_ALLOW_PRIVATE_OUTBOUND=%q IsReservedIP(%s) = %v, want %v", allowPrivate, ip, got, want)
+			}
+		}
+	}
+}

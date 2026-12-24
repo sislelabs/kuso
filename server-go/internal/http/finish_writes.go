@@ -3,8 +3,10 @@ package http
 import (
 	"context"
 	"net/http"
-	"strings"
+	"regexp"
 	"time"
+
+	httphandlers "kuso/server/internal/http/handlers"
 )
 
 // writeCeiling bounds a write whose client has gone, on top of the handler's
@@ -35,6 +37,7 @@ func mutates(r *http.Request) bool {
 		return false
 	}
 	p := r.URL.Path
-	return !isStreamingPath(p) && p != "/mcp" && !strings.HasSuffix(p, "/sql/query") &&
-		!strings.HasSuffix(p, "/export") && !strings.Contains(p, "/webui")
+	return !isStreamingPath(p) && p != "/mcp" && !readPostRE.MatchString(p) && !httphandlers.IsConsolePath(p)
 }
+
+var readPostRE = regexp.MustCompile(`^/api/projects/[^/]+/(?:export|addons/[^/]+/sql/query)$`)

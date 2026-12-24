@@ -82,7 +82,10 @@ Conflict handling (--policy):
   error      Refuse if the project name already exists (default).
   rename     Auto-suffix the imported project's name, e.g.
              "shop" → "shop-imported-20260512-1530".
-  overwrite  Delete the existing project first. DESTRUCTIVE.
+  overwrite  Delete the existing project first. DESTRUCTIVE. The archive
+             is checked before anything is deleted, and the data of the
+             project's addons is kept for the imported ones. If it stops
+             halfway, run the same import again.
 
 Domains in the spec are preserved as-is. If the destination cluster
 already serves traffic for one of those hostnames, you'll have a clash

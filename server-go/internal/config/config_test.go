@@ -174,3 +174,21 @@ func TestUpdateSettings_CreatesMissingCR(t *testing.T) {
 		t.Errorf("a null key was written into the new CR: %+v", got)
 	}
 }
+
+func TestReload_RemovedSettingFallsBackToTheEnvironment(t *testing.T) {
+	s := newService(t, map[string]any{"kuso": map[string]any{
+		"shell": map[string]any{"disabled": true}, "console": map[string]any{"enabled": true}, "admin": map[string]any{"disabled": false},
+	}}, false)
+	if err := s.Reload(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	if f := s.Features(); !f.ShellDisabled || !f.ConsoleEnabled {
+		t.Fatalf("settings not applied: %+v", f)
+	}
+	if err := s.UpdateSettings(t.Context(), map[string]any{"kuso": nil}); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := s.Features(), New(s.Kube, "kuso").Features(); got != want {
+		t.Errorf("after removing the settings: %+v, a restarted server has %+v", got, want)
+	}
+}

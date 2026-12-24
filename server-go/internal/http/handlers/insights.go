@@ -354,6 +354,8 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 				Service:   strings.TrimPrefix(e.service, e.project+"-"),
 				Env:       e.name,
 				Resources: e.resources,
+				// fillTraffic never runs while Prometheus is down.
+				Requests: [][2]float64{}, P95: [][2]float64{}, ErrorRate: [][2]float64{},
 			})
 		}
 		if tr, terr := cachedInsightsTraffic(ctx, key, rg, now); terr != nil {
@@ -531,7 +533,6 @@ func fillTraffic(svcs []insightsService, byEnvKey map[string]int, tr insightsTra
 	p95 := mergeByEnv(tr.p95, byEnvKey, math.Max)
 	for i := range svcs {
 		s := &svcs[i]
-		s.Requests, s.P95, s.ErrorRate = [][2]float64{}, [][2]float64{}, [][2]float64{}
 		for _, t := range sortedTimes(req[i]) {
 			rps := req[i][t]
 			s.Requests = append(s.Requests, [2]float64{t, rps * 60})

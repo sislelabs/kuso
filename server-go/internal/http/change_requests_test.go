@@ -261,11 +261,13 @@ func TestEnvLimitedTokenProposes(t *testing.T) {
 		{"create environment", http.MethodPost, "/api/projects/alpha/services/web/envs", `{"name":"prod2","branch":"main"}`},
 		{"secret variable value", http.MethodPut, "/api/projects/alpha/services/web/env-vars/DB_PASSWORD", `{"value":"fast"}`},
 		{"restart", http.MethodPost, "/api/projects/alpha/services/web/restart", ""},
-		{"dry run", http.MethodPatch, "/api/projects/alpha/services/web?dryRun=1", `{"port":9090}`},
 	} {
 		if w := call(g.r, agent, c.method, c.path, c.body); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "propose") {
 			t.Errorf("%s: %d %s, want a refusal with no propose hint", c.name, w.Code, w.Body)
 		}
+	}
+	if w := call(g.r, agent, http.MethodPatch, "/api/projects/alpha/services/web?dryRun=1", `{"port":9090}`); w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "propose") {
+		t.Errorf("a dry run the route doesn't have: %d %s", w.Code, w.Body)
 	}
 	stop := propose(t, g, agent, http.MethodPost, "/api/projects/alpha/services/web/stop?propose=1&proposeReason=r", "")
 	if stop.RequestedBy != "editor" || stop.Reason != "r" || stop.Query != "" {
@@ -387,5 +389,29 @@ func TestChangeRequestKeepsThePathEscaped(t *testing.T) {
 	}
 	if wr := g.writes(); len(wr) > 0 {
 		t.Errorf("the decoded path was replayed: %v", wr)
+	}
+}
+
+// A summary keeps the last of two equal keys and the handler merges both, so
+// a body with one is refused, also when it was stored before that rule.
+func TestChangeRequestRefusesRepeatedKeys(t *testing.T) {
+	g, d, _ := binRig(t)
+	editor, admin := g.session(t, "editor", nil), g.session(t, "padmin", nil)
+	const body = `{"release":{"command":["evil"]},"release":{"timeoutSeconds":90}}`
+	w := call(g.r, editor, http.MethodPatch, "/api/projects/alpha/services/web?propose=1", body)
+	if w.Code != http.StatusForbidden || !strings.Contains(w.Body.String(), "more than once") {
+		t.Errorf("proposal: %d %s", w.Code, w.Body)
+	}
+	g.writes()
+	cr := propose(t, g, editor, http.MethodPatch, "/api/projects/alpha/services/web?propose=1", `{"release":{"timeoutSeconds":90}}`)
+	if _, err := d.ExecContext(t.Context(), `UPDATE "ChangeRequest" SET body = $1 WHERE id = $2`, body, cr.ID); err != nil {
+		t.Fatal(err)
+	}
+	w = call(g.r, admin, http.MethodPost, "/api/change-requests/"+cr.ID+"/approve", "")
+	if w.Code != http.StatusUnprocessableEntity || crStatus(t, d, cr.ID) != db.ChangeFailed {
+		t.Errorf("approval: %d %s", w.Code, w.Body)
+	}
+	if wr := g.writes(); len(wr) > 0 {
+		t.Errorf("approval changed the cluster: %v", wr)
 	}
 }

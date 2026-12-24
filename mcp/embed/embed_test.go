@@ -59,6 +59,9 @@ func TestEmbeddedSession(t *testing.T) {
 		if _, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "manage_service", Arguments: map[string]any{"project": "p", "service": "s", "action": "restart", "confirm": true}}); err != nil {
 			t.Error(err)
 		}
+		if _, err := s.CallTool(t.Context(), &mcp.CallToolParams{Name: "manage_service", Arguments: map[string]any{"project": "p", "service": "s", "action": "restart"}}); err != nil {
+			t.Error(err)
+		}
 		_ = s.Close()
 	}
 	got := strings.Join(api, "\n")
@@ -66,9 +69,10 @@ func TestEmbeddedSession(t *testing.T) {
 		!strings.Contains(got, "Bearer rw POST") || strings.Contains(got, "Bearer ro POST") {
 		t.Errorf("API requests:\n%s", got)
 	}
-	for i, writes := range []bool{false, true, false, true} {
-		if len(calls) != 4 || calls[i].Writes != writes {
-			t.Fatalf("calls: %+v", calls)
+	for i, want := range []Call{{}, {Writes: true}, {Writes: true, Failed: true, Code: "confirm_required"},
+		{}, {Writes: true, Failed: true, Code: "read_only"}, {Writes: true, Failed: true, Code: "read_only"}} {
+		if len(calls) != 6 || calls[i].Writes != want.Writes || calls[i].Failed != want.Failed || calls[i].Code != want.Code {
+			t.Fatalf("call %d: %+v", i, calls)
 		}
 	}
 	if n := len(readers()); n < 15 {

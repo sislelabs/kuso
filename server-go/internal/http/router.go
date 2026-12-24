@@ -366,15 +366,15 @@ func NewRouter(d Deps) http.Handler {
 	// callback GitHub redirects the browser to, no bearer) and AUTHED
 	// routes (setup-status, configure, manifest). The public + authed
 	// mounts happen in different router functions, so they're separate
-	// handler instances — but they share the manifest CSRF `state` via a
-	// package-level store inside the handler, so a state issued by the
-	// authed ManifestConfig is consumable by the public ManifestCallback.
+	// handler instances; the manifest CSRF `state` one issues is signed, so
+	// the other can check it.
 	if d.Logs != nil {
 		(&httphandlers.GithubConfigureHandler{
 			Kube:      d.Logs.Kube,
 			Namespace: d.Logs.Namespace,
 			Audit:     d.Audit,
 			Logger:    d.Logger,
+			Issuer:    d.Issuer,
 		}).MountPublic(r)
 	}
 
@@ -548,6 +548,7 @@ func mountAuthenticatedRoutes(
 		}
 		r.Use(auditWrites(d.Audit))
 		r.Use(httphandlers.RefuseNonWriters(d.DB))
+		r.Use(httphandlers.RefuseUnsupportedDryRun(oaDryRun))
 		gate := &httphandlers.ProductionGate{Kube: d.Kube, Namespace: d.Namespace, Secrets: d.Secrets, Bin: d.Trash}
 		if d.Projects != nil {
 			gate.Production = d.Projects.ProductionAddons
@@ -555,6 +556,7 @@ func mountAuthenticatedRoutes(
 		r.Use(judgeWrites(d.DB, gate.Production))
 		r.Use(gate.Middleware)
 		r.Use((&httphandlers.BinGuard{Kube: d.Kube, Namespace: d.Namespace}).Middleware)
+		r.Use(httphandlers.RefuseMissingProject(d.Kube, d.Namespace, d.DB))
 		if d.changeRequests != nil {
 			d.changeRequests.Mount(r)
 		}
@@ -951,18 +953,19 @@ func mountAuthenticatedRoutes(
 		upH.Mount(r)
 		if ghHandler != nil {
 			ghHandler.MountAuthed(r)
+		} else {
+			(&httphandlers.GithubHandler{Logger: d.Logger, DB: d.DB}).MountUnconfigured(r)
 		}
 		// GitHub App self-service setup. Mounted unconditionally:
 		// when the App isn't configured yet, this is the ONLY way a
 		// user can configure it from the UI without reinstalling.
 		if d.Logs != nil {
-			// Separate instance from the public manifest-callback mount, but
-			// the manifest CSRF state is shared via a package-level store.
 			(&httphandlers.GithubConfigureHandler{
 				Kube:      d.Logs.Kube,
 				Namespace: d.Logs.Namespace,
 				Audit:     d.Audit,
 				Logger:    d.Logger,
+				Issuer:    d.Issuer,
 			}).Mount(r)
 		}
 	})

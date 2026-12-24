@@ -131,6 +131,11 @@ func (h *AuditHandler) List(w http.ResponseWriter, r *http.Request) {
 	if rows == nil {
 		rows = []audit.Entry{}
 	}
+	// A deleted project keeps its rows for instance admins.
+	if len(rows) == 0 && project != "" && projectMissing(ctx, h.Kube, h.Namespace, project) {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	}
 	if more && len(rows) > 0 {
 		setTruncationHeaders(w, headerNextAfter, strconv.FormatInt(rows[len(rows)-1].ID, 10))
 	}
@@ -161,6 +166,11 @@ func (h *AuditHandler) ListForApp(w http.ResponseWriter, r *http.Request) {
 	}
 	if rows == nil {
 		rows = []audit.Entry{}
+	}
+	// A deleted project keeps its rows for instance admins.
+	if len(rows) == 0 && projectMissing(ctx, h.Kube, h.Namespace, pipeline) {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
 	}
 	if more && len(rows) > 0 {
 		setTruncationHeaders(w, headerNextAfter, strconv.FormatInt(rows[len(rows)-1].ID, 10))
