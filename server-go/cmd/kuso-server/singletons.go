@@ -119,24 +119,21 @@ func (cp *controlPlane) startSingletons(workCtx context.Context) {
 	//     (log-partition, shared-env-keys, subscribed-addons),
 	//     preview/finalizer/daily cleanup — out of this remediation's
 	//     scope; left as-is.
-	go func() {
-		<-workCtx.Done()
-		cp.singletonsTenure.end(gen, func() {
-			serverstate.UnregisterLoop(
-				serverstate.LoopRunsPoller,
-				serverstate.LoopErrorScan,
-				serverstate.LoopHealth,
-				serverstate.LoopInstancePG,
-				serverstate.LoopAuditCheckpoint,
-			)
-		})
-	}()
 	cp.startLeaderRepairs(workCtx)
 	cp.startBuildPoller(workCtx, gen)
 	cp.startHealth(workCtx)
 	cp.startSweeps(workCtx)
 	cp.startSpecRepairs(workCtx)
 	cp.startScanners(workCtx)
+	cp.singletonsTenure.endWith(workCtx, gen, func() {
+		serverstate.UnregisterLoop(
+			serverstate.LoopRunsPoller,
+			serverstate.LoopErrorScan,
+			serverstate.LoopHealth,
+			serverstate.LoopInstancePG,
+			serverstate.LoopAuditCheckpoint,
+		)
+	})
 }
 
 // startLeaderRepairs starts the updater and picks up what the last leader
@@ -544,4 +541,14 @@ func (t *leaseTenure) end(gen uint64, cleanup func()) {
 	if t.gen == gen {
 		cleanup()
 	}
+}
+
+// endWith ends the tenure once workCtx does. Call it after everything is
+// started: a lease lost during a slow start would otherwise be cleaned up
+// before the last loops registered, and nothing would remove those again.
+func (t *leaseTenure) endWith(workCtx context.Context, gen uint64, cleanup func()) {
+	go func() {
+		<-workCtx.Done()
+		t.end(gen, cleanup)
+	}()
 }

@@ -96,33 +96,6 @@ func (cp *controlPlane) startKubeSingletons(workCtx context.Context) {
 	// UnregisterLoop ignores names that were never registered (the
 	// KUSO_SCALEDOWN_DISABLED case), so it is safe either way.
 	gen := cp.clusterTenure.begin(nil)
-	go func() {
-		<-workCtx.Done()
-		cp.clusterTenure.end(gen, func() {
-			serverstate.UnregisterLoop(
-				serverstate.LoopNodeMetrics,
-				serverstate.LoopProjectMetrics,
-				serverstate.LoopNodeWatch,
-				serverstate.LoopScaledown,
-				serverstate.LoopImageRelease,
-				serverstate.LoopPkgUpdates,
-				serverstate.LoopCronWatch,
-				serverstate.LoopLogship,
-				serverstate.LoopAlerts,
-				serverstate.LoopBackupHealth,
-				serverstate.LoopVolumeBackup,
-				serverstate.LoopIncidents,
-				serverstate.LoopAutoRemediate,
-				serverstate.LoopUptime,
-				serverstate.LoopDeployCheck,
-				serverstate.LoopVulnScan,
-				serverstate.LoopDriftRepair,
-				serverstate.LoopActivatorFailover,
-				serverstate.LoopDeps,
-			)
-		})
-	}()
-
 	cp.startNodeWatchers(workCtx)
 	cp.startDriftWatchers(workCtx)
 	depsRun := cp.startDeps(workCtx)
@@ -134,6 +107,29 @@ func (cp *controlPlane) startKubeSingletons(workCtx context.Context) {
 	cp.startBackupWatchers(workCtx)
 	cp.startAddonWatchers(workCtx)
 	cp.startRemediation(workCtx)
+	cp.clusterTenure.endWith(workCtx, gen, func() {
+		serverstate.UnregisterLoop(
+			serverstate.LoopNodeMetrics,
+			serverstate.LoopProjectMetrics,
+			serverstate.LoopNodeWatch,
+			serverstate.LoopScaledown,
+			serverstate.LoopImageRelease,
+			serverstate.LoopPkgUpdates,
+			serverstate.LoopCronWatch,
+			serverstate.LoopLogship,
+			serverstate.LoopAlerts,
+			serverstate.LoopBackupHealth,
+			serverstate.LoopVolumeBackup,
+			serverstate.LoopIncidents,
+			serverstate.LoopAutoRemediate,
+			serverstate.LoopUptime,
+			serverstate.LoopDeployCheck,
+			serverstate.LoopVulnScan,
+			serverstate.LoopDriftRepair,
+			serverstate.LoopActivatorFailover,
+			serverstate.LoopDeps,
+		)
+	})
 }
 
 // startNodeWatchers samples node and project metrics and watches nodes.
