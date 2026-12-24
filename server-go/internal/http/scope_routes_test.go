@@ -392,6 +392,7 @@ func TestJWTVerifyCallSites(t *testing.T) {
 	want := []string{
 		"auth/identify.go",         // Identify, which names a caller for fair sharing and grants nothing
 		"auth/middleware.go",       // Middleware, which checks the scope
+		"auth/ws_ticket.go",        // ConsumeCallbackState, whose tokens name nobody
 		"http/handlers/auth.go",    // Logout, which only revokes
 		"http/handlers/ws_auth.go", // authenticateWS, which checks the scope
 	}

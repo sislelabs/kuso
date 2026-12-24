@@ -18,6 +18,8 @@ DELETE /api/projects/{project}/services/{service}/envs/{env}/password
 DELETE /api/projects/{project}/services/{service}/errors/{fingerprint}/resolve
 DELETE /api/projects/{project}/services/{service}/secrets/{key}
 DELETE /api/projects/{project}/services/{service}/vulns/ignores/{id}
+DELETE /api/projects/{project}/staged
+DELETE /api/projects/{project}/staged/{service}
 DELETE /api/projects/{project}/trash/{id}
 PATCH /api/projects/{project}/addons/{addon}
 PATCH /api/projects/{project}/crons/{name}
@@ -80,3 +82,4 @@ PUT /api/projects/{project}/services/{service}/envs/{env}/password
 PUT /api/projects/{project}/services/{service}/shared-env-keys
 PUT /api/projects/{project}/services/{service}/subscribed-addons
 PUT /api/projects/{project}/services/{service}/vulns/policy
+PUT /api/projects/{project}/staged/{service}
