@@ -92,6 +92,12 @@ type Watcher struct {
 	// we don't spam the webhook on every tick. Cleared when recovery
 	// fires.
 	alerted map[string]struct{}
+	// unpaged are the nodes cordoned by this process whose page couldn't be
+	// recorded yet.
+	unpaged map[string]bool
+	// reconciled: the last look at the open events found nothing to settle
+	// at that time, so a quiet cluster needs no look every tick.
+	reconciled time.Time
 	// lastActivatorRebalance rate-limits rebalanceActivator.
 	lastActivatorRebalance time.Time
 }
@@ -175,6 +181,7 @@ func (w *Watcher) tick(ctx context.Context) {
 		}
 	}
 	now := time.Now().UTC()
+	open := w.openRows(ctx, nodes, now)
 
 	// Pure state-machine pass under the lock — no kube calls, no
 	// Notify.Emit. We mutate w.notReadySince and w.alerted, recording
@@ -192,6 +199,7 @@ func (w *Watcher) tick(ctx context.Context) {
 				downFor = now.Sub(first)
 			}
 			delete(w.notReadySince, n.Name)
+			delete(w.unpaged, n.Name)
 			_, was := w.alerted[n.Name]
 			delete(w.alerted, n.Name)
 			// Trigger uncordon when EITHER we alerted on this node in this
@@ -258,9 +266,10 @@ func (w *Watcher) tick(ctx context.Context) {
 		if _, alreadyAlerted := w.alerted[n.Name]; alreadyAlerted {
 			continue
 		}
-		// Our cordon marker means a previous leader already cordoned and
-		// paged for this outage; paging again after a handover is noise.
-		if n.Annotations[CordonAnnotation] == "true" {
+		// Paging again after a handover is noise. The open event says that a
+		// previous leader paged for this outage; when it can't be read, our
+		// cordon marker is the next best sign of it.
+		if _, paged := open[unreachable(n.Name)]; paged || open == nil && n.Annotations[CordonAnnotation] == "true" && !w.unpaged[n.Name] {
 			w.alerted[n.Name] = struct{}{}
 			continue
 		}
@@ -294,10 +303,19 @@ func (w *Watcher) tick(ctx context.Context) {
 			delete(w.notReadySince, k)
 		}
 	}
+	for k := range w.unpaged {
+		if _, ok := seen[k]; !ok {
+			delete(w.unpaged, k)
+		}
+	}
 	for k := range w.alerted {
 		if _, ok := seen[k]; !ok {
 			delete(w.alerted, k)
 		}
+	}
+	told := map[string]bool{}
+	for n := range w.alerted {
+		told[n] = true
 	}
 	w.mu.Unlock()
 
@@ -326,7 +344,7 @@ func (w *Watcher) tick(ctx context.Context) {
 			}
 			// cordon() leaves an already-unschedulable node alone, so
 			// don't claim we cordoned it.
-			if a.node.Spec.Unschedulable {
+			if a.node.Spec.Unschedulable && a.node.Annotations[CordonAnnotation] != "true" {
 				a.emit.Description = strings.Replace(a.emit.Description,
 					"auto-cordoned, new pods won't schedule here.",
 					"already cordoned (not by kuso), new pods won't schedule here.", 1)
@@ -334,7 +352,20 @@ func (w *Watcher) tick(ctx context.Context) {
 			if pods, err := w.podsOnNode(ctx, a.node.Name); err == nil {
 				a.emit.Description += addonGuidance(addonsOnNode(pods))
 			}
-			w.Notify.Emit(a.emit)
+			if err := w.Notify.EmitDurable(a.emit); err != nil {
+				w.Logger.Warn("nodewatch notify (will retry next tick)", "node", a.node.Name, "err", err)
+				w.mu.Lock()
+				delete(w.alerted, a.node.Name)
+				if w.unpaged == nil {
+					w.unpaged = map[string]bool{}
+				}
+				w.unpaged[a.node.Name] = true
+				w.mu.Unlock()
+				continue
+			}
+			w.mu.Lock()
+			delete(w.unpaged, a.node.Name)
+			w.mu.Unlock()
 		case "evict":
 			w.evictStateless(ctx, a.node.Name)
 		case "uncordon":
@@ -353,7 +384,11 @@ func (w *Watcher) tick(ctx context.Context) {
 			// a restart-driven uncordon (bare marker, no tracked downtime)
 			// carries a zero Event we must not persist/fan-out.
 			if a.emit.Type != "" {
-				w.Notify.Emit(a.emit)
+				told[a.node.Name] = true
+				if err := w.Notify.EmitDurable(a.emit); err != nil {
+					w.Logger.Warn("nodewatch notify", "node", a.node.Name, "err", err)
+					w.reconciled = time.Time{} // the open event closes later
+				}
 			}
 		case "stamp-notready-marker":
 			// Best-effort: failure here just means a leader handover
@@ -381,6 +416,7 @@ func (w *Watcher) tick(ctx context.Context) {
 			}
 		}
 	}
+	w.closeOver(nodes, open, told, now)
 	w.rebalanceActivator(ctx, nodes, now)
 }
 
