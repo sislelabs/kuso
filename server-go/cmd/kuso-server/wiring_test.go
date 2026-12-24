@@ -41,7 +41,7 @@ const (
 // tasks that beat on no fixed tick. A new loop belongs here.
 var wantLoops = map[string]map[string]string{
 	everyReplica: {
-		"notify": "", "config": "", "podusage": "", "podusage-persist": "", "db-watch": "", "deferred-indexes": "",
+		"notify": "", "jwt-secret-notice": "", "config": "", "podusage": "", "podusage-persist": "", "db-watch": "", "deferred-indexes": "",
 		"heal-managed-secret-mounts": "", "heal-cron-egress": "", "heal-image-promoted-at": "", "warn-env-expansions": "",
 		"heal-ingress-auth-markers": "", "heal-production-conn-refs": "", "heal-project-cron-secrets": "", "registry-addrs": "",
 	},
