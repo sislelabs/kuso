@@ -485,7 +485,8 @@ type importResult struct {
 //	policy=error    — refuse if the project name already exists (default)
 //	policy=rename   — auto-suffix the project name on conflict, e.g.
 //	                  "shop" → "shop-imported-20260512-1530"
-//	policy=overwrite — delete the existing project first (DESTRUCTIVE)
+//	policy=overwrite — delete the existing project first (DESTRUCTIVE).
+//	                  Addon data stays and the imported addons pick it up.
 //
 // Domains in the spec are preserved. The handler does NOT warn on
 // host clashes during ingest — the user explicitly asked to keep
@@ -506,8 +507,9 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 	// Long deadline — recreating ~20 CRs across the operator's
 	// 60s reconcile cadence can take a couple of minutes. The
 	// individual kube writes are sub-second; this is mostly for
-	// the operator handshake on each helm release.
-	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Minute)
+	// the operator handshake on each helm release. Detached: a client that
+	// gives up must not stop it between the delete and the recreate.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 6*time.Minute)
 	defer cancel()
 
 	// Cap upload size at 16 MiB. A spec-only export is typically
@@ -598,16 +600,12 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	rawProject, ok := files["project.json"]
-	if !ok {
-		writeErr(w, http.StatusBadRequest, "project.json missing from tarball")
+	arch, err := decodeArchive(files, manifest)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	var proj kube.KusoProject
-	if err := json.Unmarshal(rawProject, &proj); err != nil {
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("project decode: %v", err))
-		return
-	}
+	proj := arch.project
 
 	policy := r.URL.Query().Get("policy")
 	if policy == "" {
@@ -620,45 +618,100 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "policy must be one of: error, rename, overwrite")
 		return
 	}
+	ns := h.Namespace
+	if proj.Spec.Namespace != "" {
+		ns = proj.Spec.Namespace
+	}
+	out := importResult{}
 	// Conflict detection.
-	if existing, err := h.Projects.Get(ctx, desiredName); err == nil && existing != nil {
-		switch policy {
-		case "error":
-			writeErr(w, http.StatusConflict, fmt.Sprintf("project %q already exists; pass ?policy=rename or ?policy=overwrite", desiredName))
+	existing, err := h.Projects.Get(ctx, desiredName)
+	if err != nil && !errors.Is(err, projects.ErrNotFound) {
+		h.Logger.Error("import: look up project", "project", desiredName, "err", err)
+		writeErr(w, http.StatusInternalServerError, "could not check whether the project exists; nothing was changed")
+		return
+	}
+	var left []string
+	if existing == nil {
+		if left, err = h.remains(ctx, desiredName, ns); err != nil {
+			h.Logger.Error("import: look for leftovers", "project", desiredName, "err", err)
+			writeErr(w, http.StatusInternalServerError, "could not check whether anything of an earlier project is left; nothing was changed")
 			return
-		case "rename":
-			desiredName = fmt.Sprintf("%s-imported-%s", proj.Name, time.Now().UTC().Format("20060102-1504"))
-		case "overwrite":
-			// Best-effort delete via raw kube. We don't go through the
-			// higher-level Service.Delete because that path enforces
-			// "no production envs"; the destructive policy is the
-			// operator's explicit ask.
-			//
-			// ProjectGrant/mute rows are deliberately KEPT: overwrite
-			// is an admin-only in-place restore of the SAME project —
-			// the team's access and mute state belong to the project
-			// identity, not the CR generation. This differs from the
-			// user-facing Delete handler, which does clean up grants:
-			// there the name becomes free for an UNRELATED project,
-			// and stale grants would silently re-attach to it.
-			oldNS := h.nsFor(ctx, desiredName)
-			if err := h.Kube.DeleteKusoProject(ctx, h.Namespace, desiredName); err != nil && !apierrors.IsNotFound(err) {
-				writeErr(w, http.StatusInternalServerError, fmt.Sprintf("overwrite: delete existing project: %v", err))
-				return
-			}
-			// The finalizer + GC of the old project's children can take
-			// far longer than a fixed sleep; recreating before they are
-			// gone either 500s on AlreadyExists or lets GC delete the
-			// freshly imported children.
-			if err := h.waitProjectGone(ctx, desiredName, oldNS, importOverwriteWait); err != nil {
-				writeErr(w, http.StatusConflict, fmt.Sprintf("overwrite: project %q is still being deleted (%v); retry the import once it is gone", desiredName, err))
-				return
-			}
-			if h.NSResolver != nil {
-				h.NSResolver.Invalidate(desiredName)
-			}
 		}
 	}
+	replacing := policy == "overwrite" && (existing != nil || len(left) > 0)
+	switch {
+	case policy == "rename" && (existing != nil || len(left) > 0):
+		desiredName = fmt.Sprintf("%s-imported-%s", proj.Name, time.Now().UTC().Format("20060102-1504"))
+	case policy != "overwrite" && existing != nil:
+		writeErr(w, http.StatusConflict, fmt.Sprintf("project %q already exists; pass ?policy=rename or ?policy=overwrite", desiredName))
+		return
+	case policy != "overwrite" && len(left) > 0:
+		writeErr(w, http.StatusConflict, fmt.Sprintf("an earlier project %q is not entirely gone (%s); retry in a moment, or pass ?policy=overwrite to replace what is left", desiredName, strings.Join(left, ", ")))
+		return
+	}
+	if ns != h.Namespace {
+		if err := h.Kube.EnsureNamespace(ctx, ns); err != nil {
+			h.Logger.Error("import: prepare namespace", "namespace", ns, "err", err)
+			writeErr(w, http.StatusConflict, fmt.Sprintf("could not prepare namespace %q, nothing was changed: %v", ns, err))
+			return
+		}
+	}
+
+	// The audit middleware skips failed requests, and one that failed after
+	// the delete has changed the most.
+	outcome := ""
+	record := func() {
+		h.Audit.Log(ctx, audit.Entry{
+			User: auditUser(ctx), Severity: "critical", Action: "project.import", Pipeline: desiredName, Resource: "kusoproject",
+			Message: fmt.Sprintf("imported project %q from an archive of %s (policy %s): %d services, %d environments, %d addons, %d secret values, %d warnings%s",
+				desiredName, manifest.ExportedAt.UTC().Format("2006-01-02 15:04 MST"), policy, out.Services, out.Environments, out.Addons, out.Secrets, len(out.Warnings), outcome),
+		})
+	}
+	if replacing {
+		oldNS := ns
+		if existing != nil {
+			oldNS = h.Namespace
+			if existing.Spec.Namespace != "" {
+				oldNS = existing.Spec.Namespace
+			}
+		}
+		if err := h.checkOverwrite(ctx, arch, oldNS, ns); err != nil {
+			writeErr(w, http.StatusConflict, "nothing was changed: "+err.Error())
+			return
+		}
+		if existing == nil {
+			// The delete works from the project, and an earlier one went
+			// without its children.
+			stub := &kube.KusoProject{ObjectMeta: metav1.ObjectMeta{Name: desiredName, Labels: map[string]string{kube.LabelProject: desiredName}}}
+			stub.Spec.Namespace = proj.Spec.Namespace
+			if _, err := h.Kube.CreateKusoProject(ctx, h.Namespace, stub); err != nil {
+				h.Logger.Error("import: adopt leftovers", "project", desiredName, "err", err)
+				writeErr(w, http.StatusInternalServerError, "could not take over what is left of an earlier project; nothing was changed")
+				return
+			}
+		}
+		h.Audit.Log(ctx, audit.Entry{
+			User: auditUser(ctx), Severity: "critical", Action: "project.import_overwrite", Pipeline: desiredName, Resource: "kusoproject",
+			Message: fmt.Sprintf("deleting project %q, keeping its addon data, to replace it with an imported archive", desiredName),
+		})
+		// ProjectGrant/mute rows are deliberately KEPT: overwrite
+		// is an admin-only in-place restore of the SAME project —
+		// the team's access and mute state belong to the project
+		// identity, not the CR generation. This differs from the
+		// user-facing Delete handler, which does clean up grants:
+		// there the name becomes free for an UNRELATED project,
+		// and stale grants would silently re-attach to it.
+		warnings, err := h.replaceProject(ctx, arch, ns)
+		if err != nil {
+			outcome = "; failed while removing the old project: " + err.Error()
+			record()
+			h.Logger.Error("import: overwrite", "project", desiredName, "err", err)
+			writeErr(w, http.StatusConflict, fmt.Sprintf("overwrite: %v; nothing was imported yet. Run the same import again to finish it (addon data is kept)", err))
+			return
+		}
+		out.Warnings = append(out.Warnings, warnings...)
+	}
+	defer record()
 
 	// Renaming: rewrite the project name + every dependent resource
 	// name that embeds the project prefix. Conservative: only the
@@ -671,36 +724,33 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 		proj.Name = desiredName
 	}
 
-	out := importResult{Project: desiredName}
+	out.Project = desiredName
 
 	// Phase 1: project.
-	stripServerMeta(&proj.ObjectMeta)
-	if _, err := h.Kube.CreateKusoProject(ctx, h.Namespace, &proj); err != nil {
+	created, err := h.Kube.CreateKusoProject(ctx, h.Namespace, &proj)
+	if err != nil {
+		outcome = "; failed to create the project: " + err.Error()
 		writeErr(w, http.StatusInternalServerError, fmt.Sprintf("create project: %v", err))
 		return
 	}
 
-	ns := h.nsFor(ctx, desiredName)
+	if h.NSResolver != nil {
+		h.NSResolver.Invalidate(desiredName)
+	}
+	owners := kube.ProjectOwnerRefsForChild(desiredName, string(created.UID), ns, h.Namespace)
+	var failed []string
+	notCreated := func(what string, err error) {
+		failed = append(failed, what)
+		out.Warnings = append(out.Warnings, fmt.Sprintf("create %s: %v", what, err))
+	}
 
 	// Phase 2: services.
-	for path, raw := range files {
-		if !pathHasPrefix(path, "services/") || !pathHasSuffix(path, ".json") {
-			continue
-		}
-		var s kube.KusoService
-		if err := json.Unmarshal(raw, &s); err != nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("decode %s: %v", path, err))
-			continue
-		}
+	for _, s := range arch.services {
 		applyProjectRename(&s.ObjectMeta, &s.Spec.Project, renameMap)
 		rewriteServiceSecretRefs(&s.Spec, renameMap)
-		stripServerMeta(&s.ObjectMeta)
+		s.OwnerReferences = owners
 		if _, err := h.Kube.CreateKusoService(ctx, ns, &s); err != nil {
-			if apierrors.IsAlreadyExists(err) {
-				out.Warnings = append(out.Warnings, fmt.Sprintf("service %s already exists, skipping", s.Name))
-				continue
-			}
-			out.Warnings = append(out.Warnings, fmt.Sprintf("create service %s: %v", s.Name, err))
+			notCreated("service "+s.Name, err)
 			continue
 		}
 		out.Services++
@@ -708,15 +758,7 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 
 	// Phase 3: envs.
 	var importedEnvs []kube.KusoEnvironment
-	for path, raw := range files {
-		if !pathHasPrefix(path, "envs/") || !pathHasSuffix(path, ".json") {
-			continue
-		}
-		var e kube.KusoEnvironment
-		if err := json.Unmarshal(raw, &e); err != nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("decode %s: %v", path, err))
-			continue
-		}
+	for _, e := range arch.envs {
 		applyProjectRename(&e.ObjectMeta, &e.Spec.Project, renameMap)
 		// Service name also embeds project prefix.
 		if newSvc, ok := renameMap[e.Spec.Service]; ok {
@@ -727,7 +769,6 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 		e.Spec.Files = slices.DeleteFunc(e.Spec.Files, func(f kube.KusoEnvFile) bool {
 			return f.Secret != "" && !slices.Contains(e.Spec.EnvFromSecrets, f.Secret)
 		})
-		stripServerMeta(&e.ObjectMeta)
 		if warn := resetImportedAccess(&e); warn != "" {
 			out.Warnings = append(out.Warnings, warn)
 		}
@@ -737,11 +778,7 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 			e.ObjectMeta.OwnerReferences = []metav1.OwnerReference{kube.OwnerRefForService(parent)}
 		}
 		if _, err := h.Kube.CreateKusoEnvironment(ctx, ns, &e); err != nil {
-			if apierrors.IsAlreadyExists(err) {
-				out.Warnings = append(out.Warnings, fmt.Sprintf("env %s already exists, skipping", e.Name))
-				continue
-			}
-			out.Warnings = append(out.Warnings, fmt.Sprintf("create env %s: %v", e.Name, err))
+			notCreated("env "+e.Name, err)
 			continue
 		}
 		out.Environments++
@@ -750,23 +787,15 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 
 	// Phase 4: addons.
 	providedConns := map[string]bool{}
-	for path, raw := range files {
-		if !pathHasPrefix(path, "addons/") || !pathHasSuffix(path, ".json") {
-			continue
-		}
-		var a kube.KusoAddon
-		if err := json.Unmarshal(raw, &a); err != nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("decode %s: %v", path, err))
-			continue
-		}
-		sourceAddon := pathTrimSuffix(pathTrimPrefix(path, "addons/"), ".json")
+	for _, archived := range arch.addons {
+		a := archived.KusoAddon
 		applyProjectRename(&a.ObjectMeta, &a.Spec.Project, renameMap)
-		stripServerMeta(&a.ObjectMeta)
+		a.OwnerReferences = owners
 		stripPITR(&a)
 		external := a.Spec.External != nil && a.Spec.External.SecretName != ""
 		if external {
 			a.Spec.External.SecretName = rewriteSecretName(a.Spec.External.SecretName, renameMap)
-			n, err := h.restoreExternalSource(ctx, ns, desiredName, &a, files["secrets/external/"+sourceAddon+".json"])
+			n, err := h.restoreExternalSource(ctx, ns, desiredName, &a, archived.source)
 			if err != nil {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("external addon %s: %v", a.Name, err))
 			}
@@ -778,11 +807,7 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 			out.Warnings = append(out.Warnings, fmt.Sprintf("addon %s: its public TCP endpoint was not imported; enable it again if it is still needed", a.Name))
 		}
 		if _, err := h.Kube.CreateKusoAddon(ctx, ns, &a); err != nil {
-			if apierrors.IsAlreadyExists(err) {
-				out.Warnings = append(out.Warnings, fmt.Sprintf("addon %s already exists, skipping", a.Name))
-				continue
-			}
-			out.Warnings = append(out.Warnings, fmt.Sprintf("create addon %s: %v", a.Name, err))
+			notCreated("addon "+a.Name, err)
 			continue
 		}
 		out.Addons++
@@ -811,23 +836,20 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Phase 5: shared project secret.
-	if raw, ok := files["secrets/project.json"]; ok && h.ProjectSecrets != nil {
-		var data map[string]string
-		if err := json.Unmarshal(raw, &data); err == nil {
-			for k, v := range data {
-				// Rolled count is irrelevant during import — every env
-				// is brand new and hasn't started consuming the shared
-				// Secret yet. Force=true bypasses the shadow guard
-				// because import is bulk infrastructure setup; if the
-				// source bundle defined the same key in both shared and
-				// service-scoped, the user's intent is to recreate that
-				// exact topology, and the guard would refuse legitimate
-				// writes.
-				if _, err := h.ProjectSecrets.SetKey(ctx, desiredName, k, v, projectsecrets.SetOptions{Force: true}); err != nil {
-					out.Warnings = append(out.Warnings, fmt.Sprintf("project secret %s: %v", k, err))
-				} else {
-					out.Secrets++
-				}
+	if h.ProjectSecrets != nil {
+		for k, v := range arch.shared {
+			// Rolled count is irrelevant during import — every env
+			// is brand new and hasn't started consuming the shared
+			// Secret yet. Force=true bypasses the shadow guard
+			// because import is bulk infrastructure setup; if the
+			// source bundle defined the same key in both shared and
+			// service-scoped, the user's intent is to recreate that
+			// exact topology, and the guard would refuse legitimate
+			// writes.
+			if _, err := h.ProjectSecrets.SetKey(ctx, desiredName, k, v, projectsecrets.SetOptions{Force: true}); err != nil {
+				out.Warnings = append(out.Warnings, fmt.Sprintf("project secret %s: %v", k, err))
+			} else {
+				out.Secrets++
 			}
 		}
 	}
@@ -837,11 +859,7 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 	// kuso secrets.Service expects (project, service, env) tuples and
 	// not raw key=value blobs.
 	restored := map[string]bool{}
-	for path, raw := range files {
-		if !pathHasPrefix(path, "secrets/envs/") || !pathHasSuffix(path, ".json") {
-			continue
-		}
-		envName := pathTrimPrefix(pathTrimSuffix(path, ".json"), "secrets/envs/")
+	for envName, data := range arch.envSecrets {
 		// Rename map can rewrite env names that embed the project
 		// prefix. We apply the same logic the import does on env CRs:
 		// if oldProject is a prefix of envName, swap it in.
@@ -850,11 +868,6 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 				envName = new + envName[len(old):]
 				break
 			}
-		}
-		var data map[string]string
-		if err := json.Unmarshal(raw, &data); err != nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("decode %s: %v", path, err))
-			continue
 		}
 		secName := envName + "-secrets"
 		if err := h.restoreSecret(ctx, ns, desiredName, secName, nil, data); err != nil {
@@ -867,16 +880,8 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 
 	// Phase 7: service-scoped Secrets (<project>-<service>-secrets), keyed
 	// in the archive by the source service CR name.
-	for path, raw := range files {
-		if !pathHasPrefix(path, "secrets/services/") || !pathHasSuffix(path, ".json") {
-			continue
-		}
-		svcName := rewriteSecretName(pathTrimPrefix(pathTrimSuffix(path, ".json"), "secrets/services/"), renameMap)
-		var data map[string]string
-		if err := json.Unmarshal(raw, &data); err != nil {
-			out.Warnings = append(out.Warnings, fmt.Sprintf("decode %s: %v", path, err))
-			continue
-		}
+	for name, data := range arch.serviceSecrets {
+		svcName := rewriteSecretName(name, renameMap)
 		secName := kube.ServiceSecretName(desiredName, strings.TrimPrefix(svcName, desiredName+"-"))
 		if err := h.restoreSecret(ctx, ns, desiredName, secName, nil, data); err != nil {
 			out.Warnings = append(out.Warnings, fmt.Sprintf("service secret %s: %v", secName, err))
@@ -911,6 +916,11 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 		"secretKeys", out.Secrets,
 		"warnings", len(out.Warnings),
 	)
+	if replacing && len(failed) > 0 {
+		outcome = "; not created: " + strings.Join(failed, ", ")
+		writeErr(w, http.StatusInternalServerError, fmt.Sprintf("project %q was replaced, but not all of it came back: %s. Run the same import again (addon data is kept)", desiredName, strings.Join(out.Warnings, "; ")))
+		return
+	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(out)
 }
@@ -1052,41 +1062,15 @@ func stripServerMeta(m *metav1.ObjectMeta) {
 	m.OwnerReferences = nil
 	m.Finalizers = nil
 	delete(m.Annotations, kube.AnnotationBackupOwner)
+	delete(m.Annotations, kube.AnnotationProjectDeleting)
 	maps.DeleteFunc(m.Annotations, func(k, _ string) bool {
 		return k == kube.AnnotationAddonMountsPending || strings.HasPrefix(k, kube.AnnotationEnvGroupOpPrefix)
 	})
 }
 
 // importOverwriteWait bounds how long an overwrite import waits for
-// the old project and its services/envs to be deleted.
-var importOverwriteWait = 90 * time.Second
-
-// waitProjectGone polls until the project CR and every service/env
-// labelled with it are gone, or the budget runs out.
-func (h *ExportHandler) waitProjectGone(ctx context.Context, project, ns string, budget time.Duration) error {
-	deadline := time.Now().Add(budget)
-	sel := map[string]string{kube.LabelProject: project}
-	for {
-		_, err := h.Kube.GetKusoProject(ctx, h.Namespace, project)
-		gone := apierrors.IsNotFound(err)
-		if gone {
-			svcs, serr := h.Kube.ListKusoServicesByLabels(ctx, ns, sel)
-			envs, eerr := h.Kube.ListKusoEnvironmentsByLabels(ctx, ns, sel)
-			gone = serr == nil && eerr == nil && len(svcs) == 0 && len(envs) == 0
-		}
-		if gone {
-			return nil
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("not gone after %s", budget)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Second):
-		}
-	}
-}
+// the old project and its services, envs and addons to be deleted.
+var importOverwriteWait = 3 * time.Minute
 
 // nsFor resolves the execution namespace for a project, falling back
 // to the home namespace when no per-project override exists. Mirrors
