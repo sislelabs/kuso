@@ -553,6 +553,7 @@ func mountAuthenticatedRoutes(
 		r.Use(judgeWrites(d.DB, gate.Production))
 		r.Use(gate.Middleware)
 		r.Use((&httphandlers.BinGuard{Kube: d.Kube, Namespace: d.Namespace}).Middleware)
+		r.Use(httphandlers.RefuseMissingProject(d.Kube, d.Namespace, d.DB))
 		if d.changeRequests != nil {
 			d.changeRequests.Mount(r)
 		}
@@ -949,6 +950,8 @@ func mountAuthenticatedRoutes(
 		upH.Mount(r)
 		if ghHandler != nil {
 			ghHandler.MountAuthed(r)
+		} else {
+			(&httphandlers.GithubHandler{Logger: d.Logger, DB: d.DB}).MountUnconfigured(r)
 		}
 		// GitHub App self-service setup. Mounted unconditionally:
 		// when the App isn't configured yet, this is the ONLY way a

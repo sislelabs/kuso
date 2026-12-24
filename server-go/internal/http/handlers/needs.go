@@ -119,6 +119,10 @@ func (h *ProjectsHandler) GetNeeds(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusNotFound, "project not found")
 			return
 		}
+		if projectMissing(ctx, h.Kube, h.Namespace, p) {
+			writeErr(w, http.StatusNotFound, "project not found")
+			return
+		}
 		v.Admin, v.Projects = false, map[string]bool{p: true}
 	}
 	snap, _, err := h.needsCache().Get(ctx, h.buildNeeds)
