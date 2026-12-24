@@ -293,9 +293,12 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 	// host back or the env gets no Ingress.
 	var baseDomain string
 	if changed.Runtime && svc.Spec.Runtime != "worker" {
-		if proj, perr := s.Kube.GetKusoProject(ctx, s.Namespace, project); perr == nil {
-			baseDomain = proj.Spec.BaseDomain
+		proj, perr := s.Kube.GetKusoProject(ctx, s.Namespace, project)
+		if perr != nil {
+			// The instance's default domain would be saved as the host.
+			return nil, nil, fmt.Errorf("resolve default host: get project: %w", perr)
 		}
+		baseDomain = proj.Spec.BaseDomain
 	}
 	var projectRequestLimits *kube.KusoRequestLimits
 	if changed.RequestLimits {
@@ -403,9 +406,17 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				if serviceGroup(svc) != "production" {
 					svcRefScope = "production"
 				}
-				rescopedSvcEnvVars := rescopeServiceRefLiterals(svc.Spec.EnvVars, ns, svcRefScope, s.scopeSiblingEnvs(ctx, ns, project, svcRefScope))
+				siblings, err := s.scopeSiblingEnvs(ctx, ns, project, svcRefScope)
+				if err != nil {
+					return err
+				}
+				rescopedSvcEnvVars := rescopeServiceRefLiterals(svc.Spec.EnvVars, ns, svcRefScope, siblings)
 				if svcRefScope != "production" && !addons.IsPreviewEnv(env) {
-					rescopedSvcEnvVars = rescopePublicHosts(rescopedSvcEnvVars, s.namedEnvPublicHosts(ctx, ns, project, envScope, "", ""))
+					hosts, err := s.namedEnvPublicHosts(ctx, ns, project, envScope, "", "")
+					if err != nil {
+						return err
+					}
+					rescopedSvcEnvVars = rescopePublicHosts(rescopedSvcEnvVars, hosts)
 				}
 				merged, prunedFrom, err := s.resolveSharedEnvKeysForEnv(
 					ctx, ns, project,
@@ -432,7 +443,11 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				// database. The source→clone map comes from the clone CRs'
 				// recorded provenance, not their names.
 				if envScope != "production" {
-					merged = rescopeAddonConnRefsByOrigin(merged, s.envCloneConnByOrigin(ctx, ns, project, envScope))
+					clones, err := s.envCloneConnByOrigin(ctx, ns, project, envScope)
+					if err != nil {
+						return err
+					}
+					merged = rescopeAddonConnRefsByOrigin(merged, clones)
 				}
 				var optIn []kube.KusoEnvVar
 				if svc.Spec.Previews != nil {
@@ -721,18 +736,9 @@ func (s *Service) propagateDefaultBranch(ctx context.Context, project, oldBranch
 	if err != nil {
 		return err
 	}
-	// Services with their own branch override — their envs are pinned.
-	pinned := map[string]bool{} // key: FQN service name
-	if svcs, serr := s.Kube.ListProjectServices(ctx, ns, project); serr == nil {
-		for i := range svcs {
-			svc := &svcs[i]
-			if svc.Spec.Project != project {
-				continue
-			}
-			if svc.Spec.Repo != nil && svc.Spec.Repo.DefaultBranch != "" {
-				pinned[svc.Name] = true
-			}
-		}
+	pinned, err := s.branchPinnedServices(ctx, ns, project)
+	if err != nil {
+		return err
 	}
 	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{
 		kube.LabelProject: project,
@@ -760,6 +766,22 @@ func (s *Service) propagateDefaultBranch(ctx context.Context, project, oldBranch
 	return errors.Join(errs...)
 }
 
+// branchPinnedServices is the set of service CR names with their own branch
+// override: a project default change leaves their envs alone.
+func (s *Service) branchPinnedServices(ctx context.Context, ns, project string) (map[string]bool, error) {
+	svcs, err := s.Kube.ListProjectServices(ctx, ns, project)
+	if err != nil {
+		return nil, fmt.Errorf("list services pinned to a branch: %w", err)
+	}
+	pinned := map[string]bool{}
+	for i := range svcs {
+		if svcs[i].Spec.Repo != nil && svcs[i].Spec.Repo.DefaultBranch != "" {
+			pinned[svcs[i].Name] = true
+		}
+	}
+	return pinned, nil
+}
+
 // namedEnvPublicHosts is the public-host counterpart of
 // rescopeServiceRefLiterals (ISO-4): it maps every production service's
 // public hosts (custom domains, production env host) to
@@ -767,14 +789,14 @@ func (s *Service) propagateDefaultBranch(ctx context.Context, project, oldBranch
 // resolved against production points a named env at its own siblings.
 // selfFQN/selfHost add the caller's env when it doesn't exist yet
 // (AddEnvironment). Services with no envScope env keep production's host.
-func (s *Service) namedEnvPublicHosts(ctx context.Context, ns, project, envScope, selfFQN, selfHost string) map[string]string {
+func (s *Service) namedEnvPublicHosts(ctx context.Context, ns, project, envScope, selfFQN, selfHost string) (map[string]string, error) {
 	services, err := s.listServicesForProject(ctx, project)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("resolve %s's public hosts: list services: %w", envScope, err)
 	}
 	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{labelProject: project})
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("resolve %s's public hosts: list envs: %w", envScope, err)
 	}
 	type svcScope struct{ svc, scope string }
 	host := map[svcScope]string{}
@@ -802,7 +824,7 @@ func (s *Service) namedEnvPublicHosts(ctx context.Context, ns, project, envScope
 			out[strings.ToLower(h)] = to
 		}
 	}
-	return out
+	return out, nil
 }
 
 // rescopePublicHosts rewrites the hosts in literal values through hosts.
@@ -861,14 +883,14 @@ func rescopeServiceRefLiterals(in []kube.KusoEnvVar, ns, envScope string, siblin
 // service fqn labelled scope, for every service of project that has one.
 // The env label is the identity: a migrated staging env keeps the name
 // "<p>-api-staging-production", which no name rewrite can produce.
-func (s *Service) scopeSiblingEnvs(ctx context.Context, ns, project, scope string) map[string]string {
+func (s *Service) scopeSiblingEnvs(ctx context.Context, ns, project, scope string) (map[string]string, error) {
 	// Previews keep the historical "<fqn>-<scope>" rewrite for now.
 	if scope == "" || scope == "production" || strings.HasPrefix(scope, "preview-pr-") {
-		return nil
+		return nil, nil
 	}
 	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{labelProject: project, labelEnv: scope})
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("resolve %s's services: list envs: %w", scope, err)
 	}
 	out := make(map[string]string, len(envs))
 	for i := range envs {
@@ -878,7 +900,7 @@ func (s *Service) scopeSiblingEnvs(ctx context.Context, ns, project, scope strin
 		}
 		out[e.Spec.Service+"-production"] = e.Name
 	}
-	return out
+	return out, nil
 }
 
 // warnMissingServiceRefTargets logs every rescoped in-cluster service URL
@@ -1033,16 +1055,14 @@ func cloneSourceConnName(cloneConn, envScope string) string {
 // envCloneConnByOrigin maps each project addon conn to the conn of its clone
 // for envScope, using the source each clone CR recorded when it was minted
 // (preview-source label, env-group-source-addon annotation). Only a clone
-// with neither falls back to deriving its source from its name. nil on a
-// list error: rescoping then leaves refs alone rather than guess.
-func (s *Service) envCloneConnByOrigin(ctx context.Context, ns, project, envScope string) map[string]string {
+// with neither falls back to deriving its source from its name.
+func (s *Service) envCloneConnByOrigin(ctx context.Context, ns, project, envScope string) (map[string]string, error) {
 	if envScope == "" || envScope == "production" {
-		return nil
+		return nil, nil
 	}
 	list, err := s.Kube.ListKusoAddonsByLabels(ctx, ns, map[string]string{labelProject: project, labelEnv: envScope})
 	if err != nil {
-		slog.WarnContext(ctx, "propagate: list env addon clones", "project", project, "env", envScope, "err", err)
-		return nil
+		return nil, fmt.Errorf("list %s's addon copies: %w", envScope, err)
 	}
 	out := make(map[string]string, len(list))
 	for i := range list {
@@ -1056,7 +1076,7 @@ func (s *Service) envCloneConnByOrigin(ctx context.Context, ns, project, envScop
 			out[src] = cloneConn
 		}
 	}
-	return out
+	return out, nil
 }
 
 // checkGroupAddonRefs refuses explicit secretKeyRefs (conns) to a production
@@ -1086,7 +1106,10 @@ func (s *Service) checkGroupAddonRefs(ctx context.Context, ns, project, group st
 	if !isolated {
 		return nil
 	}
-	cloned := s.envCloneConnByOrigin(ctx, ns, project, group)
+	cloned, err := s.envCloneConnByOrigin(ctx, ns, project, group)
+	if err != nil {
+		return err
+	}
 	for _, conn := range conns {
 		a, ok := prodByConn[conn]
 		if !ok || cloned[conn] != "" || slices.Contains(mounted, conn) || !addons.WithheldFromNamedEnv(a, owns) {
