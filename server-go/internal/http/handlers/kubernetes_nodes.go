@@ -108,6 +108,13 @@ func (h *KubernetesHandler) NodeHistory(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
 	}
+	// A node that was removed keeps its samples for a week.
+	if len(rows) == 0 && h.Kube != nil && h.Kube.Clientset != nil {
+		if _, err := h.Kube.Clientset.CoreV1().Nodes().Get(ctx, name, metav1.GetOptions{}); apierrors.IsNotFound(err) {
+			writeErr(w, http.StatusNotFound, "node not found")
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"node":    name,
 		"samples": rows,

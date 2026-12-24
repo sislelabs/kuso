@@ -239,6 +239,13 @@ func (h *GithubHandler) MountAuthed(r chi.Router) {
 	r.Post("/api/github/check-repo", h.CheckRepoAccess)
 }
 
+// MountUnconfigured registers, on an instance without a GitHub App, the
+// routes that say so.
+func (h *GithubHandler) MountUnconfigured(r chi.Router) {
+	r.Get("/api/github/install-url", h.InstallURL)
+	r.Get("/api/github/webhook-health", h.WebhookHealth)
+}
+
 // requireRepoProbe gates asking the instance-wide App about a repo: callers
 // who can list its repos anyway (ListRepos), and members of a project that
 // uses this one.
