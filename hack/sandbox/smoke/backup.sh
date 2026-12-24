@@ -36,6 +36,13 @@ bk_dumps_done() {
   [[ -z "$active" ]]
 }
 
+# bk_snapshot_encrypted <snapshot key> <object>: stored only as rclone crypt
+# ciphertext, which starts with RCLONE.
+bk_snapshot_encrypted() {
+  local dir="s/kuso-backups/${1%/}"
+  [[ "$(sandbox_s3 cat "${dir}/${2}.bin" | head -c 6)" == "RCLONE" ]] && ! sandbox_s3 stat "${dir}/${2}" >/dev/null 2>&1
+}
+
 # bk_job_done <job>: the Job finished successfully (fails fast on failure).
 # bk_job_succeeded <job>: 0 once it succeeded, 2 (stop waiting) when it
 # failed or never started, after printing why to stderr.
@@ -130,13 +137,13 @@ backup_main() {
   if eventually 300 bk_has_new_key files "" "$before"; then
     key="$(bk_latest_key files "")"
     pass "s3 snapshot landed (${key})"
-    check "snapshot objects are stored encrypted (rclone crypt .bin)" test "${key%.bin}" != "$key"
   else
     node_kubectl -n "$BK_NS" logs -l "kuso.sislelabs.com/role=backup" --tail=30 >&2 || true
     fail "s3 snapshot landed"; exit 1
   fi
   bk_s3_mc rm "l/${bucket}/smoke/o.txt" >/dev/null
   require "the snapshot job has ended" eventually 120 bk_dumps_done files
+  check "snapshot objects are stored encrypted (rclone crypt)" bk_snapshot_encrypted "$key" smoke/o.txt
   job="$(bk_restore "$BK_PROJECT" files "$key" --confirm files)"
   check "s3 restore job ${job} succeeded" eventually 300 bk_job_succeeded "$job"
   check "the deleted object is back" eventually 60 bk_s3_mc stat "l/${bucket}/smoke/o.txt"
