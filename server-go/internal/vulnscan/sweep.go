@@ -53,8 +53,10 @@ const (
 // both the loops and the heartbeat registration on it.
 func Disabled() bool { return os.Getenv("KUSO_VULNSCAN_DISABLED") == "true" }
 
-// Emitter is notify.Dispatcher's EmitDurable.
+// Emitter is the slice of notify.Dispatcher the scanner uses. Emit is for
+// events nothing retries.
 type Emitter interface {
+	Emit(notify.Event)
 	EmitDurable(notify.Event) error
 }
 
@@ -501,7 +503,7 @@ func (s *Sweeper) announce(ctx context.Context, news, open []ownerFindings) erro
 			return err
 		}
 		e.Audience = notify.AudienceFeedOnly
-		_ = s.Notify.EmitDurable(e)
+		s.Notify.Emit(e)
 		// A channel limited to some projects gets theirs alone.
 		byProject := map[string][]ownerFindings{}
 		for _, o := range news {
@@ -512,9 +514,7 @@ func (s *Sweeper) announce(ctx context.Context, news, open []ownerFindings) erro
 		for _, project := range slices.Sorted(maps.Keys(byProject)) {
 			e := notify.VulnDigest(groupByImage(byProject[project]))
 			e.Project, e.Audience, e.NoFeed = project, notify.AudienceScoped, true
-			if err := s.Notify.EmitDurable(e); err != nil {
-				s.log().Warn("vulnscan: emit project digest", "project", project, "err", err)
-			}
+			s.Notify.Emit(e)
 		}
 		return nil
 	}
@@ -648,9 +648,7 @@ func (s *Sweeper) finishBaseline(ctx context.Context, st db.VulnScanSettings) er
 		}
 	}
 	if s.Notify != nil && st.NotifyMinSeverity != "none" && len(latest) > 0 {
-		if err := s.Notify.EmitDurable(notify.VulnBaselineComplete(len(latest), withCrit)); err != nil {
-			s.log().Warn("vulnscan: emit baseline summary", "err", err)
-		}
+		s.Notify.Emit(notify.VulnBaselineComplete(len(latest), withCrit))
 	}
 	if err := s.DB.SetSetting(ctx, baselineKey, baselineDone, "vulnscan"); err != nil {
 		return fmt.Errorf("record baseline done: %w", err)
@@ -706,7 +704,5 @@ func (s *Sweeper) OnScanFailed(ctx context.Context, scan db.VulnScan, msg string
 			owner = inv[0]
 		}
 	}
-	if err := s.Notify.EmitDurable(notify.VulnScanFailed(notifyOwner(owner), scan.ImageRef, msg)); err != nil {
-		s.log().Warn("vulnscan: emit scan_failed", "scan", scan.ID, "err", err)
-	}
+	s.Notify.Emit(notify.VulnScanFailed(notifyOwner(owner), scan.ImageRef, msg))
 }

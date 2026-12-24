@@ -145,13 +145,16 @@ type Watcher struct {
 	// settled holds the completed Jobs already checked against open
 	// failures. Pruned with dispatched.
 	settled map[types.UID]struct{}
+	// hooked holds the failed Jobs whose onFailure webhook was called while
+	// their event still waits to be recorded. Pruned with dispatched.
+	hooked map[types.UID]struct{}
 	// openEvents is a test seam; nil = Notify.OpenEvents.
 	openEvents func(ctx context.Context, types ...notify.EventType) ([]db.NotificationEvent, error)
 
 	// now is overridable for tests; nil means time.Now.
 	now func() time.Time
-	// emit is a test seam for the notify fan-out; nil = Notify.Emit.
-	emit func(notify.Event)
+	// emit is a test seam for the notify fan-out; nil = Notify.EmitDurable.
+	emit func(notify.Event) error
 }
 
 // LogArchive reads a pod's archived output after the pod is gone.
@@ -260,7 +263,7 @@ func (w *Watcher) tick(ctx context.Context) {
 		go func(j *batchv1.Job) {
 			defer wg.Done()
 			if !w.handleFailure(ctx, j) {
-				// Transient cron lookup failure: leave the Job unmarked
+				// Cron lookup or notification write failed: leave the Job unmarked
 				// so the next tick retries; staleFailureAge bounds it.
 				w.mu.Lock()
 				delete(w.dispatched, j.UID)
@@ -291,6 +294,11 @@ func (w *Watcher) tick(ctx context.Context) {
 	for uid := range w.settled {
 		if _, ok := live[uid]; !ok {
 			delete(w.settled, uid)
+		}
+	}
+	for uid := range w.hooked {
+		if _, ok := live[uid]; !ok {
+			delete(w.hooked, uid)
 		}
 	}
 	for uid := range w.overrun {
@@ -340,13 +348,16 @@ func (w *Watcher) closeRecovered(ctx context.Context, jobs []*batchv1.Job) {
 		if key := ev.Project + "/" + ev.Service + "/" + cron; ok && at.After(ev.CreatedAt) && !closed[key] {
 			closed[key] = true
 			msg := "It ran to the end " + notify.TimeToken(at) + "."
-			emit(notify.Event{
+			if err := emit(notify.Event{
 				Type: notify.EventCronFailed, Severity: "info", Audience: notify.AudienceFeedOnly,
 				Project: ev.Project, Service: ev.Service, URL: ev.URL,
 				Title:       "✓ Cron runs again · " + notify.Scope(ev.Project, cron, ""),
 				Description: msg, Body: "It ran to the end.",
 				Extra: map[string]string{"cron": cron, "state": "resolved"},
-			})
+			}); err != nil {
+				w.Logger.Warn("cronwatch close failure", "err", err, "cron", cron)
+				return // next tick
+			}
 		}
 	}
 	w.mu.Lock()
@@ -399,14 +410,17 @@ func (w *Watcher) checkOverruns(ctx context.Context, jobs []*batchv1.Job) {
 				continue
 			}
 		}
-		w.mu.Lock()
-		w.overrun[job.UID] = time.Time{}
-		w.mu.Unlock()
 		w.Logger.Info("cronwatch run blocking its schedule",
 			"project", cron.Spec.Project, "cron", cronName, "job", job.Name, "running", now.Sub(started))
 		if emit := w.emitter(); emit != nil {
-			emit(cronOverrunEvent(cron, job, started, due.Add(-overrunGrace), now))
+			if err := emit(cronOverrunEvent(cron, job, started, due.Add(-overrunGrace), now)); err != nil {
+				w.Logger.Warn("cronwatch notify", "err", err, "job", job.Name)
+				continue // next tick
+			}
 		}
+		w.mu.Lock()
+		w.overrun[job.UID] = time.Time{}
+		w.mu.Unlock()
 		w.stamp(ctx, job, overrunAnnotation)
 	}
 }
@@ -559,30 +573,41 @@ func (w *Watcher) handleFailure(ctx context.Context, job *batchv1.Job) bool {
 
 	// Always emit the notify event so the bell + global webhooks
 	// pick it up. Per-cron onFailure webhook fires in addition.
-	w.emitNotify(ctx, cron, job)
+	notifyErr := w.emitNotify(ctx, cron, job)
+	if notifyErr != nil {
+		w.Logger.Warn("cronwatch notify", "err", notifyErr, "job", job.Name)
+	}
 
-	if cron.Spec.OnFailure != nil && cron.Spec.OnFailure.WebhookURL != "" {
+	w.mu.Lock()
+	_, hooked := w.hooked[job.UID]
+	if w.hooked == nil {
+		w.hooked = map[types.UID]struct{}{}
+	}
+	w.hooked[job.UID] = struct{}{}
+	w.mu.Unlock()
+	if !hooked && cron.Spec.OnFailure != nil && cron.Spec.OnFailure.WebhookURL != "" {
 		if err := w.dispatchWebhook(ctx, cron, job); err != nil {
 			w.Logger.Warn("cronwatch webhook", "err", err, "cron", cronName)
 		}
 	}
-	return true
+	return notifyErr == nil
 }
 
-func (w *Watcher) emitNotify(ctx context.Context, cron *kube.KusoCron, job *batchv1.Job) {
+func (w *Watcher) emitNotify(ctx context.Context, cron *kube.KusoCron, job *batchv1.Job) error {
 	if emit := w.emitter(); emit != nil {
-		emit(cronFailedEvent(cron, job, w.failedPod(ctx, job)))
+		return emit(cronFailedEvent(cron, job, w.failedPod(ctx, job)))
 	}
+	return nil
 }
 
-func (w *Watcher) emitter() func(notify.Event) {
+func (w *Watcher) emitter() func(notify.Event) error {
 	if w.emit != nil {
 		return w.emit
 	}
 	if w.Notify == nil {
 		return nil
 	}
-	return w.Notify.Emit
+	return w.Notify.EmitDurable
 }
 
 // podFailure is what the failed Job's newest pod says about the run.

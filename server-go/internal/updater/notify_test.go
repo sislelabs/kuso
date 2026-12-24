@@ -2,6 +2,7 @@ package updater
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -19,9 +20,41 @@ func (m memSettings) SetSetting(_ context.Context, k, v, _ string) error {
 	return nil
 }
 
-type recEmitter struct{ events []notify.Event }
+type recEmitter struct {
+	events []notify.Event
+	err    error
+}
 
-func (r *recEmitter) Emit(e notify.Event) { r.events = append(r.events, e) }
+func (r *recEmitter) EmitDurable(e notify.Event) error {
+	if r.err == nil {
+		r.events = append(r.events, e)
+	}
+	return r.err
+}
+
+func TestAnnouncements_AreTriedAgainAfterAFailedWrite(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	for name, announce := range map[string]func(*Service){
+		"available": func(s *Service) {
+			s.maybeNotifyAvailable(context.Background(), State{Current: "v1.0.0", Latest: "v1.0.1", NeedsUpdate: true})
+		},
+		"outcome": func(s *Service) {
+			s.notifyOutcome(context.Background(), UpdateStatus{Phase: "failed", Started: now, Updated: now}, now)
+		},
+		"rejected": func(s *Service) { s.notifyRejected(context.Background(), "v1.0.1", "bad signature") },
+	} {
+		em := &recEmitter{err: errors.New("database is down")}
+		s := &Service{Notify: em, settings: memSettings{}}
+		announce(s)
+		em.err = nil
+		announce(s)
+		announce(s)
+		if len(em.events) != 1 {
+			t.Errorf("%s: %d events after the write came back, want 1", name, len(em.events))
+		}
+	}
+}
 
 func TestMaybeNotifyAvailable_OncePerVersion(t *testing.T) {
 	t.Parallel()

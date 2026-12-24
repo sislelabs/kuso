@@ -2,6 +2,7 @@ package backupjobs
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"os"
 	"strings"
@@ -71,16 +72,23 @@ func TestWatcher_AnnouncesOutcomes(t *testing.T) {
 			},
 		},
 	)
-	got := map[string]notify.Event{}
+	got, refused := map[string]notify.Event{}, map[string]bool{}
 	w := &Watcher{Kube: &kube.Client{Clientset: cs}, Logger: slog.New(slog.DiscardHandler), now: func() time.Time { return now },
-		emit: func(e notify.Event) {
+		emit: func(e notify.Event) error {
+			// The first write of each is lost.
+			if !refused[e.Extra["job"]] {
+				refused[e.Extra["job"]] = true
+				return errors.New("database is down")
+			}
 			if _, dup := got[e.Extra["job"]]; dup {
 				t.Errorf("%s announced twice", e.Extra["job"])
 			}
 			got[e.Extra["job"]] = e
+			return nil
 		}}
-	w.tick(context.Background())
-	w.tick(context.Background())
+	for range 3 {
+		w.tick(context.Background())
+	}
 	want := map[string]notify.EventType{
 		"r-failed": notify.EventBackupFailed, "r-ok": notify.EventBackupOK, "drill": notify.EventBackupFailed,
 		"vr-failed": notify.EventBackupFailed, "vr-ok": notify.EventBackupOK, "vb-manual": notify.EventBackupFailed, "backup": notify.EventBackupFailed,

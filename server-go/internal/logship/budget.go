@@ -83,13 +83,16 @@ var cnpgClustersGVR = schema.GroupVersionResource{Group: "postgresql.cnpg.io", V
 
 // Emitter is the slice of notify.Dispatcher the budget uses.
 type Emitter interface {
-	Emit(notify.Event)
+	EmitDurable(notify.Event) error
+	OpenEvents(ctx context.Context, types ...notify.EventType) ([]db.NotificationEvent, error)
 }
 
-// budgetConfig is one tick's resolved limits. VolumeBytes 0 = unknown.
+// budgetConfig is one tick's resolved limits. VolumeBytes 0 = unknown;
+// VolumeUnread: there is a size, but reading it failed.
 type budgetConfig struct {
-	MaxBytes    int64
-	VolumeBytes int64
+	MaxBytes     int64
+	VolumeBytes  int64
+	VolumeUnread bool
 }
 
 // budgetState is the hysteresis carried between ticks. Owned by the
@@ -101,6 +104,9 @@ type budgetState struct {
 
 	retentionWarn      bool
 	retentionWarnSince time.Time
+
+	// seeded: the warnings above were loaded from the open events.
+	seeded bool
 }
 
 type budgetDecision struct {
@@ -126,6 +132,8 @@ func decideBudget(cfg budgetConfig, st db.LogStorageStats, prev budgetState) bud
 			}
 			d.Pause = float64(live) > limit*float64(cfg.MaxBytes)
 		}
+		// Not knowing the share is no recovery.
+		d.DiskWarn = cfg.VolumeUnread && prev.diskWarn
 		return d
 	}
 	d.DiskShare = float64(st.DatabaseBytes) / float64(cfg.VolumeBytes)
@@ -174,7 +182,7 @@ func (s *Shipper) resolveBudgetConfig(ctx context.Context) budgetConfig {
 	if v, ok := parseBytes(os.Getenv("KUSO_DB_VOLUME_BYTES")); ok {
 		cfg.VolumeBytes = v
 	} else {
-		cfg.VolumeBytes = s.cnpgVolumeBytes(ctx)
+		cfg.VolumeBytes, cfg.VolumeUnread = s.cnpgVolumeBytes(ctx)
 	}
 	if v, ok := parseBytes(os.Getenv("KUSO_LOG_MAX_BYTES")); ok {
 		cfg.MaxBytes = v
@@ -188,22 +196,23 @@ func (s *Shipper) resolveBudgetConfig(ctx context.Context) budgetConfig {
 	return cfg
 }
 
-func (s *Shipper) cnpgVolumeBytes(ctx context.Context) int64 {
+func (s *Shipper) cnpgVolumeBytes(ctx context.Context) (size int64, unread bool) {
 	if s.Kube == nil || s.Kube.Dynamic == nil {
-		return 0
+		return 0, false
 	}
 	gctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	u, err := s.Kube.Dynamic.Resource(cnpgClustersGVR).Namespace(s.Namespace).Get(gctx, cnpgClusterName, metav1.GetOptions{})
 	if err != nil {
-		if !apierrors.IsNotFound(err) {
-			s.Logger.Debug("logship budget: read control-plane volume size", "err", err)
+		if apierrors.IsNotFound(err) {
+			return 0, false
 		}
-		return 0
+		s.Logger.Debug("logship budget: read control-plane volume size", "err", err)
+		return 0, true
 	}
-	size, _, _ := unstructured.NestedString(u.Object, "spec", "storage", "size")
-	v, _ := parseBytes(size)
-	return v
+	raw, _, _ := unstructured.NestedString(u.Object, "spec", "storage", "size")
+	v, _ := parseBytes(raw)
+	return v, false
 }
 
 func (s *Shipper) runBudget(ctx context.Context) {
@@ -245,6 +254,7 @@ func (s *Shipper) enforceBudget(ctx context.Context) {
 		s.Logger.Warn("logship budget: read storage stats", "err", err)
 		return
 	}
+	s.seedBudget(ctx)
 	d := decideBudget(cfg, st, s.budget)
 	s.applyBudgetFlags(cfg, st, d)
 	defer s.checkRetention(ctx, ldb, cfg, d.PruneRows > 0)
@@ -315,6 +325,41 @@ func pruneOldestBounded(ctx context.Context, prune func(context.Context, int) (i
 	return total, nil
 }
 
+// seedBudget takes over the warnings an earlier leader raised and didn't
+// close.
+func (s *Shipper) seedBudget(ctx context.Context) {
+	if s.budget.seeded || s.Notify == nil {
+		return
+	}
+	open, err := s.Notify.OpenEvents(ctx, notify.EventPlatformUnhealthy)
+	if err != nil {
+		s.Logger.Warn("logship budget: list open warnings", "err", err)
+		return
+	}
+	s.budget.seeded = true
+	for _, o := range open {
+		switch o.Extra["component"] {
+		case logStorageAlarm:
+			s.budget.diskWarn, s.budget.diskWarnSince = true, o.CreatedAt
+		case logRetentionAlarm:
+			s.budget.retentionWarn, s.budget.retentionWarnSince = true, o.CreatedAt
+		}
+	}
+}
+
+// alarm sends e and reports whether it was recorded; if not, the next tick
+// tries again.
+func (s *Shipper) alarm(e notify.Event) bool {
+	if s.Notify == nil {
+		return true
+	}
+	if err := s.Notify.EmitDurable(e); err != nil {
+		s.Logger.Warn("logship budget: notify", "type", e.Type, "err", err)
+		return false
+	}
+	return true
+}
+
 func (s *Shipper) applyBudgetFlags(cfg budgetConfig, st db.LogStorageStats, d budgetDecision) {
 	prev := s.budget
 	now := time.Now()
@@ -328,25 +373,23 @@ func (s *Shipper) applyBudgetFlags(cfg budgetConfig, st db.LogStorageStats, d bu
 			s.Logger.Info("logship: log ingest resumed", "diskShare", d.DiskShare, "logLiveBytes", st.LiveBytes())
 		}
 	}
+	s.budget.paused = d.Pause
 	if d.DiskWarn != prev.diskWarn {
+		var e notify.Event
 		if d.DiskWarn {
-			s.budget.diskWarnSince = now
 			reason := fmt.Sprintf("Control-plane Postgres is %.0f%% full (%s of %s); LogLine holds %s. %s.",
 				d.DiskShare*100, humanBytes(st.DatabaseBytes), humanBytes(cfg.VolumeBytes), humanBytes(st.TotalBytes), diskAdvice(st))
 			s.Logger.Warn("logship: control-plane database disk usage high", "diskShare", d.DiskShare,
 				"databaseBytes", st.DatabaseBytes, "volumeBytes", cfg.VolumeBytes, "logTableBytes", st.TotalBytes)
-			if s.Notify != nil {
-				s.Notify.Emit(notify.PlatformUnhealthy(logStorageAlarm, s.Namespace, reason, now))
-			}
+			e = notify.PlatformUnhealthy(logStorageAlarm, s.Namespace, reason, now)
 		} else {
 			s.Logger.Info("logship: control-plane database disk usage back to normal", "diskShare", d.DiskShare)
-			if s.Notify != nil {
-				s.Notify.Emit(notify.PlatformRecovered(logStorageAlarm, now.Sub(prev.diskWarnSince)))
-			}
+			e = notify.PlatformRecovered(logStorageAlarm, now.Sub(prev.diskWarnSince))
+		}
+		if s.alarm(e) {
+			s.budget.diskWarn, s.budget.diskWarnSince = d.DiskWarn, now
 		}
 	}
-	s.budget.paused = d.Pause
-	s.budget.diskWarn = d.DiskWarn
 }
 
 // ConfiguredRetention is the day-based retention window
@@ -388,23 +431,21 @@ func (s *Shipper) checkRetention(ctx context.Context, ldb *db.LogDB, cfg budgetC
 	if warn == s.budget.retentionWarn {
 		return
 	}
-	s.budget.retentionWarn = warn
+	var e notify.Event
 	if warn {
-		s.budget.retentionWarnSince = now
 		reason := fmt.Sprintf("Logs are kept for only %s (configured %d days): the %s LogLine byte budget is full. "+
 			"Error history, log-match alerts and log search lose anything older. Grow the kuso-postgres volume, raise KUSO_LOG_MAX_BYTES, "+
 			"lower log volume, or set KUSO_LOG_SEARCH_INDEX=none for ~1.7x the window.",
 			window.Round(time.Minute), int(ConfiguredRetention().Hours()/24), humanBytes(cfg.MaxBytes))
 		s.Logger.Warn("logship: effective log retention below threshold", "window", window.Round(time.Minute),
 			"threshold", threshold, "budgetBytes", cfg.MaxBytes)
-		if s.Notify != nil {
-			s.Notify.Emit(notify.PlatformUnhealthy(logRetentionAlarm, s.Namespace, reason, now))
-		}
-		return
+		e = notify.PlatformUnhealthy(logRetentionAlarm, s.Namespace, reason, now)
+	} else {
+		s.Logger.Info("logship: effective log retention back above threshold", "window", window.Round(time.Minute))
+		e = notify.PlatformRecovered(logRetentionAlarm, now.Sub(s.budget.retentionWarnSince))
 	}
-	s.Logger.Info("logship: effective log retention back above threshold", "window", window.Round(time.Minute))
-	if s.Notify != nil {
-		s.Notify.Emit(notify.PlatformRecovered(logRetentionAlarm, now.Sub(s.budget.retentionWarnSince)))
+	if s.alarm(e) {
+		s.budget.retentionWarn, s.budget.retentionWarnSince = warn, now
 	}
 }
 
