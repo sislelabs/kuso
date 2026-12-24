@@ -28,6 +28,7 @@ About 340 tests, 5 minutes with 4 workers. `pnpm test:e2e:mobile` alone also run
 
 - **`card-hit-test.spec.ts`** (`pnpm test:e2e:desktop`, API mocked) — every control on a project card can be clicked.
 - **`every-route.spec.ts`** (`pnpm test:e2e:desktop`, API mocked by `mock-api.ts`) — every page stays under a layout-shift budget at 1440 and 390 px, never scrolls sideways, and says so when its reads fail. Runs against the built export only. Set `KUSO_E2E_AXE` to an `axe.min.js` (axe-core isn't a dependency; `npm pack axe-core` gets one) to also run axe on every route in light and dark; without it those tests skip.
+- **`forms.spec.ts`** (`pnpm test:e2e:desktop`, API mocked) — forms keep what was typed: the cron picker, edits during a refetch, and leaving a half-filled form. Runs against the built export only.
 
 That's the floor. Anything authenticated needs a live cluster (or a fake API server) and lives in the live-test plan.
 
