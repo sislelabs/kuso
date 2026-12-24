@@ -27,6 +27,7 @@ import {
   liveFailedBuilds,
   recentChanges,
   serviceHref,
+  unreadMetrics,
   type AttentionRow,
   type Tone,
 } from "./overviewModel";
@@ -172,6 +173,7 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
   const outliers = useMemo(() => findOutliers(data), [data]);
   const waste = useMemo(() => findWaste(data, publicServiceIds(summary.data ?? [])), [data, summary.data]);
   const changes = useMemo(() => recentChanges(data), [data]);
+  const unread = unreadMetrics(data);
   const failedBumps = data.failedBumps ?? [];
   // isLoading, not isPending: a read this role never makes stays pending.
   const loadingAttention = summary.isLoading || projects.isLoading;
@@ -211,7 +213,9 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
         <>
           <div className="grid gap-6 lg:grid-cols-2">
             <Section title="Outliers" count={outliers.length}>
-              {outliers.length === 0 ? (
+              {outliers.length === 0 && unread.length > 0 ? (
+                <Unproven reasons={unread} />
+              ) : outliers.length === 0 ? (
                 <Empty>No service is behaving unlike its last {data.range}.</Empty>
               ) : (
                 <ul>
@@ -230,10 +234,13 @@ export function OverviewView({ data, dim }: { data: Insights; dim: boolean }) {
                   ))}
                 </ul>
               )}
+              {outliers.length > 0 && unread.length > 0 && <Unproven reasons={unread} className="border-t border-[var(--border-subtle)]" />}
             </Section>
 
             <Section title="Waste" count={waste.length}>
-              {waste.length === 0 ? (
+              {waste.length === 0 && unread.length > 0 ? (
+                <Unproven reasons={unread} />
+              ) : waste.length === 0 ? (
                 <Empty>Nothing idle or reserving far more than it uses.</Empty>
               ) : (
                 <ul>
