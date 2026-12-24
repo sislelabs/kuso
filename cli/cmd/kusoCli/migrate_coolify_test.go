@@ -24,6 +24,7 @@ type fakeMigrationTarget struct {
 	created  []string
 	existing map[string]string
 	addons   []kusoApi.CreateAddonRequest
+	noAddons bool // every addon create fails
 }
 
 func newFakeMigrationTarget(t *testing.T, existing map[string]string) (*fakeMigrationTarget, *coolify.Client) {
@@ -42,6 +43,10 @@ func newFakeMigrationTarget(t *testing.T, existing map[string]string) (*fakeMigr
 			var req kusoApi.CreateAddonRequest
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			f.addons = append(f.addons, req)
+			if f.noAddons {
+				w.WriteHeader(400)
+				return
+			}
 			w.WriteHeader(201)
 			_, _ = io.WriteString(w, "{}")
 		case r.Method == http.MethodPost && strings.HasSuffix(p, "/services"):
@@ -114,6 +119,22 @@ func TestApplyMigration_SameRepoAppsGetDistinctServices(t *testing.T) {
 	}
 	if len(f.created) != 2 {
 		t.Errorf("created services %v, want 2 distinct", f.created)
+	}
+}
+
+func TestApplyMigration_NoReferenceToAnAddonThatFailed(t *testing.T) {
+	f, _ := newFakeMigrationTarget(t, map[string]string{})
+	db := coolify.Item{ProjectName: "shop", Verdict: coolify.Verdict{Action: "migrate"},
+		Database: &coolify.Database{UUID: "db-of-prod", Name: "db", DatabaseType: "standalone-postgresql"}}
+	app := monorepoApp("prod", "/")
+	envs := map[*coolify.Application]appEnv{app.App: {vars: []coolify.EnvPlan{{Key: "DATABASE_URL", Value: "${{ db.DATABASE_URL }}", Addon: "db"}}}}
+	f.noAddons = true
+	if applyMigration([]coolify.Item{db, app}, envs); len(f.envOn["web"]) != 0 {
+		t.Errorf("wrote %v though addon db was not created", f.envOn["web"])
+	}
+	f.noAddons, f.existing = false, map[string]string{}
+	if applyMigration([]coolify.Item{db, app}, envs); len(f.envOn["web"]) != 1 {
+		t.Errorf("env = %v, want the reference", f.envOn["web"])
 	}
 }
 

@@ -63,18 +63,19 @@ func TestPlanEnv(t *testing.T) {
 		"postgresql+asyncpg://postgres:pw@pguuid:5432/app":      {"", "addon `main`"},
 		"postgres://postgres:pw@pguuid:5432/app?pgbouncer=true": {"", "addon `main`"},
 		"postgres://postgres:pw@203.0.113.9:5433/app":           {"${{ main.DATABASE_URL }}", "starts empty"},
-		"pguuid":                          {"", "addon `main`"},
-		"postgres://u:p@otheruuid:5432/x": {"", "not imported"},
-		"http://appuuid:3000":             {"", "Coolify application"},
-		"https://example.com/appuuid2":    {"", ""},
-		"info":                            {"", ""},
+		"postgres://u:p@203.0.113.9:54331/app":                  {"", ""},
+		"pguuid":                                                {"", "addon `main`"},
+		"postgres://u:p@otheruuid:5432/x":                       {"", "not imported"},
+		"http://appuuid:3000":                                   {"", "Coolify application"},
+		"https://example.com/appuuid2":                          {"", ""},
+		"info":                                                  {"", ""},
 	} {
 		got := PlanEnv([]EnvVar{{Key: "V", Value: value}}, hosts)[0]
 		wantValue := value
 		if want.ref != "" {
 			wantValue = want.ref
 		}
-		if got.Value != wantValue || got.Ref != (want.ref != "") || !strings.Contains(got.Note, want.note) || (want.note == "") != (got.Note == "") {
+		if got.Value != wantValue || (got.Addon != "") != (want.ref != "") || !strings.Contains(got.Note, want.note) || (want.note == "") != (got.Note == "") {
 			t.Errorf("%s → %+v, want %q with a note about %q", value, got, wantValue, want.note)
 		}
 	}

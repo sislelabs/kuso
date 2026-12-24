@@ -306,6 +306,26 @@ func TestImportCoolify_RerunWritesEnvAndRewritesDatabaseURL(t *testing.T) {
 	}
 }
 
+func TestImportCoolify_OnlyReferencesItsOwnAddon(t *testing.T) {
+	prod, staging := itemDB("aaa", "db", "Shop", "standalone-postgresql"), itemDB("bbb", "db", "Shop", "standalone-postgresql")
+	staging.Database.InternalDBURL = "postgres://postgres:pw@bbb:5432/postgres"
+	inv := &coolify.Inventory{Items: []coolify.Item{prod, staging, itemApp("u-api", "api", "Shop", "acme/api", "main", "nixpacks", "3000")}}
+	fc := &fakeCoolify{envs: map[string][]coolify.EnvVar{"u-api": {{Key: "DATABASE_URL", Value: staging.Database.InternalDBURL}}}}
+	for name, tc := range map[string]struct {
+		addErr map[string]error
+		want   string
+	}{
+		"partial import after the other db": {map[string]error{"shop/db": addons.ErrConflict}, "${{ db-2.DATABASE_URL }}"},
+		"addon could not be created":        {map[string]error{"shop/db-2": errors.New("quota")}, staging.Database.InternalDBURL},
+	} {
+		fp := &fakeProjects{}
+		(&Service{Projects: fp, Addons: &fakeAddons{addErr: tc.addErr}}).ImportCoolify(context.Background(), fc, inv, pickedSet("u-api", "bbb"))
+		if len(fp.envSet) != 1 || fp.envSet[0].value != tc.want {
+			t.Errorf("%s: env = %+v, want %q", name, fp.envSet, tc.want)
+		}
+	}
+}
+
 func TestImportCoolify_SlugCollisionGetsSuffix(t *testing.T) {
 	// Two Coolify projects whose names slugify to the same string.
 	// AssignKusoSlugs disambiguates with -2; both should be created.

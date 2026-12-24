@@ -290,7 +290,7 @@ func renderEnvReport(items []coolify.Item, envs map[*coolify.Application]appEnv)
 				continue
 			}
 			tag := "⚠ flag"
-			if v.Ref {
+			if v.Addon != "" {
 				tag = "✓ rewrite"
 			}
 			fmt.Fprintf(&rows, "| %s | `%s` | `%s` | %s |\n", tag, it.Name, v.Key, strings.ReplaceAll(v.Note, "|", "\\|"))
@@ -362,6 +362,7 @@ func applyMigration(items []coolify.Item, envs map[*coolify.Application]appEnv) 
 
 		// Databases → addons, first: app variables reference them.
 		addonSlugFor := coolify.AssignAddonSlugs(byProject[projectSlug])
+		failedAddon := map[string]bool{}
 		for _, it := range byProject[projectSlug] {
 			if it.Database == nil {
 				continue
@@ -378,17 +379,19 @@ func applyMigration(items []coolify.Item, envs map[*coolify.Application]appEnv) 
 			})
 			if err != nil {
 				fmt.Fprintf(os.Stderr, "      ✗ addon %s: %v\n", addonName, err)
+				failedAddon[addonName] = true
 				stats.failed++
 				continue
 			}
 			if ar.StatusCode() >= 300 && ar.StatusCode() != 409 {
 				fmt.Fprintf(os.Stderr, "      ✗ addon %s %d: %s\n", addonName, ar.StatusCode(), string(ar.Body()))
+				failedAddon[addonName] = true
 				stats.failed++
 				continue
 			}
 			if ar.StatusCode() == 409 {
 				stats.skipped++
-				fmt.Fprintf(os.Stderr, "      · addon %s exists (ok)\n", addonName)
+				fmt.Fprintf(os.Stderr, "      · addon %s exists; the variables that reference it use that one, so check it is from an earlier import\n", addonName)
 			} else {
 				stats.created++
 				fmt.Fprintf(os.Stderr, "      ✓ addon %s (%s)\n", addonName, kind)
@@ -440,7 +443,14 @@ func applyMigration(items []coolify.Item, envs map[*coolify.Application]appEnv) 
 				stats.failed++
 				continue
 			}
-			vars := plan.vars
+			var vars []coolify.EnvPlan
+			for _, v := range plan.vars {
+				if failedAddon[v.Addon] {
+					fmt.Fprintf(os.Stderr, "        ✗ %s not set: it needs addon %s, which could not be created\n", v.Key, v.Addon)
+					continue
+				}
+				vars = append(vars, v)
+			}
 			if len(vars) == 0 {
 				continue
 			}

@@ -77,8 +77,8 @@ type EnvPlan struct {
 	Key, Value string
 	// Note is what the user has to know about it, "" when nothing.
 	Note string
-	// Ref is set when Value is a reference to an imported addon.
-	Ref bool
+	// Addon is the imported addon Value refers to, "" when it is no reference.
+	Addon string
 }
 
 // Hosts knows the names Coolify's Docker network resolves. None of them
@@ -128,7 +128,7 @@ func (h Hosts) apply(it Item, p *EnvPlan) bool {
 	}
 	external := false
 	if u, err := url.Parse(d.ExternalDBURL); err == nil && u.Port() != "" {
-		external = strings.Contains(p.Value, u.Host)
+		external = addresses(p.Value, u.Host)
 	}
 	if !internal && !external {
 		return false
@@ -140,7 +140,7 @@ func (h Hosts) apply(it Item, p *EnvPlan) bool {
 		p.Note = fmt.Sprintf("points at the Coolify database %q, which is not imported into this project", d.Name)
 	default:
 		if key, ok := addonURLKey(kind, p.Value, d); ok {
-			p.Value, p.Ref = "${{ "+addon+"."+key+" }}", true
+			p.Value, p.Addon = "${{ "+addon+"."+key+" }}", addon
 			p.Note = fmt.Sprintf("pointed at the Coolify database %q → %s, the new addon, which starts empty", d.Name, p.Value)
 			return true
 		}
