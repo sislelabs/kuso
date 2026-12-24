@@ -22,7 +22,7 @@ import (
 
 // DefaultAgentImage is the in-cluster incident-agent image. Carries Claude
 // Code CLI + kuso CLI + kubectl + git + gh. Overridable per-Spawner.
-const DefaultAgentImage = "ghcr.io/sislelabs/kuso-incident-agent:latest@sha256:51d11c53b7e109b1a4f3cd6471affab1a25127283d0431623882bd1b433b8764"
+const DefaultAgentImage = "ghcr.io/sislelabs/kuso-incident-agent:latest@sha256:1a4d4d9a5603851610335cefd819ff805c7404b7f03a45ff581215461057120d"
 
 // agentServiceAccount is the read-only SA the investigate Job runs under
 // (deploy/incident-agent-rbac.yaml: pods/nodes/events get+list+watch).
