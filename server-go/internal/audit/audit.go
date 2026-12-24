@@ -380,7 +380,8 @@ FROM "Audit" WHERE pipeline = $1 AND timestamp >= $2`
 }
 
 // GetForApp returns the newest rows filtered by pipeline+phase+app.
-// phase "*" matches every env: most actions record no phase at all.
+// Rows without a phase, which most actions write, are the whole service's
+// and match any; phase "*" matches every env.
 // `more` reports whether older rows exist beyond the returned page
 // (exact — determined by over-fetching one row).
 // Rows older than since are skipped (zero = all).
@@ -393,7 +394,7 @@ func (s *Service) GetForApp(ctx context.Context, pipeline, phase, app string, si
 	}
 	rows, err := s.DB.QueryContext(ctx, `
 SELECT `+entryCols+`
-FROM "Audit" WHERE pipeline = $1 AND ($2 = '*' OR phase = $2) AND app = $3 AND timestamp >= $5
+FROM "Audit" WHERE pipeline = $1 AND ($2 = '*' OR phase = $2 OR COALESCE(phase, '') = '') AND app = $3 AND timestamp >= $5
 ORDER BY id DESC LIMIT $4`, pipeline, phase, app, limit+1, since.UTC()) // +1 row detects truncation
 	if err != nil {
 		return nil, 0, false, fmt.Errorf("audit: get app: %w", err)
@@ -415,7 +416,7 @@ ORDER BY id DESC LIMIT $4`, pipeline, phase, app, limit+1, since.UTC()) // +1 ro
 		out = out[:limit]
 	}
 	_ = s.DB.QueryRowContext(ctx,
-		`SELECT COUNT(*) FROM "Audit" WHERE pipeline = $1 AND ($2 = '*' OR phase = $2) AND app = $3 AND timestamp >= $4`,
+		`SELECT COUNT(*) FROM "Audit" WHERE pipeline = $1 AND ($2 = '*' OR phase = $2 OR COALESCE(phase, '') = '') AND app = $3 AND timestamp >= $4`,
 		pipeline, phase, app, since.UTC()).Scan(&total)
 	return out, total, more, nil
 }
