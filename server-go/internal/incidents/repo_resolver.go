@@ -1,10 +1,12 @@
 package incidents
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"strings"
 
+	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 )
@@ -38,36 +40,44 @@ func (g *GithubRepoResolver) Resolve(ctx context.Context, in db.Incident) (RepoI
 		// node.unreachable and project-less incidents have no repo to fix.
 		return RepoInfo{}, fmt.Errorf("incident %s has no project/service repo", in.ID)
 	}
-	ns := g.Namespace
-	if ns == "" {
-		ns = "kuso"
+	home := g.Namespace
+	if home == "" {
+		home = "kuso"
 	}
+	proj, err := g.Kube.GetKusoProject(ctx, home, in.Project)
+	if err != nil {
+		return RepoInfo{}, fmt.Errorf("get project %s: %w", in.Project, err)
+	}
+	ns := cmp.Or(proj.Spec.Namespace, home)
 	svcCR := in.Project + "-" + in.Service
 	svc, err := g.Kube.GetKusoService(ctx, ns, svcCR)
 	if err != nil {
 		return RepoInfo{}, fmt.Errorf("get service CR %s: %w", svcCR, err)
 	}
-	if svc.Spec.Repo == nil || svc.Spec.Repo.URL == "" {
+	// The same fallbacks as a build.
+	repoURL := ""
+	if svc.Spec.Repo != nil {
+		repoURL = svc.Spec.Repo.URL
+	}
+	if repoURL == "" && proj.Spec.DefaultRepo != nil {
+		repoURL = proj.Spec.DefaultRepo.URL
+	}
+	if repoURL == "" {
 		return RepoInfo{}, fmt.Errorf("service %s has no repo configured", svcCR)
 	}
-	owner, name, err := parseGitHubURL(svc.Spec.Repo.URL)
+	owner, name, err := parseGitHubURL(repoURL)
 	if err != nil {
 		return RepoInfo{}, err
 	}
-	branch := svc.Spec.Repo.DefaultBranch
-	if branch == "" {
-		branch = "main"
-	}
+	branch := builds.EffectiveDefaultBranch(proj, svc)
 
 	// Installation id: service-level overrides project-level.
 	instID := int64(0)
 	if svc.Spec.Github != nil {
 		instID = svc.Spec.Github.InstallationID
 	}
-	if instID == 0 {
-		if proj, perr := g.Kube.GetKusoProject(ctx, ns, in.Project); perr == nil && proj.Spec.GitHub != nil {
-			instID = proj.Spec.GitHub.InstallationID
-		}
+	if instID == 0 && proj.Spec.GitHub != nil {
+		instID = proj.Spec.GitHub.InstallationID
 	}
 
 	info := RepoInfo{Owner: owner, Name: name, DefaultBranch: branch}
