@@ -40,7 +40,8 @@ bk_dumps_done() {
 # ciphertext, which starts with RCLONE.
 bk_snapshot_encrypted() {
   local dir="s/kuso-backups/${1%/}"
-  [[ "$(sandbox_s3 cat "${dir}/${2}.bin" | head -c 6)" == "RCLONE" ]] && ! sandbox_s3 stat "${dir}/${2}" >/dev/null 2>&1
+  [[ "$(sandbox_s3 cat "${dir}/${2}.bin" | head -c 6)" == "RCLONE" ]] || return 1
+  [[ -z "$(sandbox_s3 find "$dir" --name "${2##*/}")" ]]
 }
 
 # bk_job_done <job>: the Job finished successfully (fails fast on failure).
