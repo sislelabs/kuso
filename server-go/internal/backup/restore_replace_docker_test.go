@@ -61,6 +61,11 @@ func TestPostgresRestoreReplace_Docker(t *testing.T) {
 src=${@: -2:1}; dst=${@: -1}
 case "$src" in *.manifest.json) printf '{"sha256":"%s"}' "$(sha256sum /dump.gz | cut -d' ' -f1)" > "$dst" ;; *) cp /dump.gz "$dst" ;; esac
 `)
+	// With HALF set, a reader that dies between two statements of the dump.
+	write("gunzip", `#!/bin/bash
+if [ -n "$HALF" ] && [ "$1" = -c ]; then /usr/bin/gunzip -c "$2" | sed '/^-- Name: .* Type: CONSTRAINT/,$d'; exit 137; fi
+exec /usr/bin/gunzip "$@"
+`)
 	write("restore.sh", postgresProducer{}.RestoreScript())
 	must("exec", "-e", "PGPASSWORD=pw", c, "bash", "-c", "set -o pipefail; pg_dump --clean --if-exists -h 127.0.0.1 -U kuso app | gzip > /dump.gz")
 	restore := func(env ...string) (string, error) {
@@ -79,12 +84,20 @@ case "$src" in *.manifest.json) printf '{"sha256":"%s"}' "$(sha256sum /dump.gz |
 	if got := sqlAs("kuso", `SELECT count(*) FROM a`); got != "0" {
 		t.Errorf("the failed restore was not rolled back: %s rows", got)
 	}
+	sqlAs("kuso", `CREATE COLLATION later_coll (provider = icu, locale = 'und'); CREATE TEXT SEARCH CONFIGURATION later_ts (copy = simple); CREATE PUBLICATION later_pub; SELECT lo_from_bytea(0, 'later')`)
+	if out, err := restore("RESTORE_REPLACE=1", "HALF=1"); err == nil {
+		t.Errorf("a restore whose reader died halfway passed:\n%s", out)
+	}
+	if got := sqlAs("kuso", `SELECT count(*) FROM a`) + sqlAs("kuso", `SELECT count(*) FROM newer`); got != "00" {
+		t.Errorf("half a dump was committed: %s", got)
+	}
 	if out, err = restore("RESTORE_REPLACE=1"); err != nil {
 		t.Fatalf("restore with replace: %v\n%s", err, out)
 	}
 	for q, want := range map[string]string{
 		`SELECT m || (h -> 'k') FROM a`: "okv",
-		`SELECT to_regclass('newer') IS NULL AND to_regclass('v') IS NULL AND to_regnamespace('s2') IS NULL AND to_regtype('newtype') IS NULL AND to_regproc('g') IS NULL`: "t",
+		`SELECT to_regclass('newer') IS NULL AND to_regclass('v') IS NULL AND to_regnamespace('s2') IS NULL AND to_regtype('newtype') IS NULL AND to_regproc('g') IS NULL`:                                                                   "t",
+		`SELECT (SELECT count(*) FROM pg_collation WHERE collname = 'later_coll') + (SELECT count(*) FROM pg_ts_config WHERE cfgname = 'later_ts') + (SELECT count(*) FROM pg_publication) + (SELECT count(*) FROM pg_largeobject_metadata)`: "0",
 		`SELECT to_regclass('s.b') IS NOT NULL AND f(1) = 1`:                                                                             "t",
 		`SELECT count(*) FROM pg_extension WHERE extname = 'hstore'`:                                                                     "1",
 		`INSERT INTO a (m) VALUES ('ok') RETURNING id`:                                                                                   "2\nINSERT 0 1",

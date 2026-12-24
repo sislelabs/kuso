@@ -203,7 +203,7 @@ An editor may restore an addon's own backups into that addon when it belongs to 
 
 ### Restoring over a database that has moved on (Postgres)
 
-A dump drops and re-creates what it contains. If a migration has added a table, view or foreign key since, the restore can't drop the old table under it: it fails and changes nothing. If nothing depends on the old objects, the newer ones stay behind. `--replace` (a checkbox in the restore dialog) empties the database first, in the same transaction, so you get exactly the dump or no change at all. Extensions stay. `--into <empty addon>` is the other way out.
+A dump drops and re-creates what it contains. If a migration has added a table, view or foreign key since, the restore can't drop the old table under it: it fails and changes nothing. If nothing depends on the old objects, the newer ones stay behind. `--replace` (a checkbox in the restore dialog) empties the database first, in the same transaction, so you get exactly the dump or no change at all. That covers large objects, publications, languages, foreign servers and the other objects outside a schema too, as long as the addon's role owns them. Extensions stay. `--into <empty addon>` is the other way out.
 
 ### MySQL and MongoDB
 
