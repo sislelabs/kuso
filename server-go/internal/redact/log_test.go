@@ -12,6 +12,13 @@ func TestLog_MasksCredentials(t *testing.T) {
 		`{"level":"error","password":"hunter22"}`,
 		`{ user: 'app', password: 'hunter22' }`,
 		`password: hunter22`,
+		`password: correcthunter22horse`,
+		`db_pwd: 'hunter22'`,
+		`{ apiKey: "hunter22", ok: true }`,
+		`Cookie: a=1; sid=hunter22; b=2`,
+		`set-cookie: sid=hunter22; Path=/`,
+		`headers: { cookie: 'a=1; sid=hunter22' }`,
+		`x-auth-token:hunter22`,
 		`Authorization: Bearer hunter22`,
 		`sent header bearer hunter22hunter22`,
 		`+ mysql -phunter22 app`,
@@ -26,6 +33,19 @@ func TestLog_MasksCredentials(t *testing.T) {
 	}
 }
 
+// Words and short numbers are credentials too beside a name that says so.
+func TestLog_MasksPlainPasswordsAndNumbers(t *testing.T) {
+	for line, secret := range map[string]string{
+		`password: swordfish`: "swordfish",
+		`REDIS_AUTH:12345`:    "12345",
+		`token:12345`:         "12345",
+	} {
+		if got := Log(line); strings.Contains(got, secret) {
+			t.Errorf("Log(%q) = %q", line, got)
+		}
+	}
+}
+
 func TestLog_KeepsProseAndStackFrames(t *testing.T) {
 	for _, line := range []string{
 		`FATAL: password authentication failed for user "app"`,
@@ -34,6 +54,9 @@ func TestLog_KeepsProseAndStackFrames(t *testing.T) {
 		`    at authorize (/app/auth.ts:12:3)`,
 		`auth.ts:12:3 authorize failed`,
 		`connect ECONNREFUSED auth:3000`,
+		`GET http://auth-service:3000/login 502`,
+		`password: authentication failed`,
+		`auth: down for 3m`,
 		`secret: not found`,
 		`token: expired`,
 		`required secret STRIPE_SECRET_KEY is not set`,
