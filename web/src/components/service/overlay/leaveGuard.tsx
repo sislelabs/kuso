@@ -34,6 +34,10 @@ const PANEL_LABEL: Record<string, string> = {
   "addon-configuration": "Configuration",
   "addon-external-pooler": "Pooler",
   "addon-placement": "Placement",
+  "backup-schedule": "Backup schedule",
+  maintenance: "Maintenance mode",
+  "new-cron": "New cron",
+  "new-run": "One-off run",
 };
 
 export function dirtyPanelLabels(panels: Record<string, DirtyPanel>): string[] {

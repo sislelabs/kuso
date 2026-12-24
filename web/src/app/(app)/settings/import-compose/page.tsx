@@ -18,6 +18,7 @@ import { Input } from "@/components/ui/input";
 import { CheckCircle2, AlertTriangle, Database, Package, Ban } from "lucide-react";
 import { useCan, Perms } from "@/features/auth";
 import { toastError } from "@/lib/errors";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { composeApplyBlocked } from "./gates";
 
 // docker-compose import wizard — convert-preview, then apply.
@@ -67,12 +68,18 @@ export default function ImportComposePage() {
   const isAdmin = useCan(Perms.SettingsAdmin);
   const [project, setProject] = useState("");
   const [composeText, setComposeText] = useState("");
-  const [applied, setApplied] = useState(false);
+  // The compose text whose import was applied.
+  const [appliedText, setAppliedText] = useState<string | null>(null);
   // Set when POST /api/projects 409s: the user must pick another name
   // or explicitly opt into importing into the existing project.
   const [nameTaken, setNameTaken] = useState<string | null>(null);
   const [stepErrors, setStepErrors] = useState<ConfigStepError[]>([]);
   const fileRef = useRef<HTMLInputElement>(null);
+  // No draft: a compose file often holds passwords.
+  useUnsavedGuard("import-compose", !!composeText.trim() && composeText !== appliedText, {
+    label: "Compose import",
+    onDiscard: () => setComposeText(""),
+  });
 
   const preview = useMutation<ComposeResponse, Error>({
     mutationFn: () =>
@@ -81,7 +88,7 @@ export default function ImportComposePage() {
         body: { project, compose: composeText },
       }),
     onSuccess: () => {
-      setApplied(false);
+      setAppliedText(null);
       setNameTaken(null);
       setStepErrors([]);
     },
@@ -114,7 +121,7 @@ export default function ImportComposePage() {
     },
     onSuccess: (outcome) => {
       if (outcome === "conflict") return;
-      setApplied(true);
+      setAppliedText(composeText);
       const proj = preview.data?.project ?? project;
       void qc.invalidateQueries({ queryKey: projectsQueryKey, exact: true });
       void qc.invalidateQueries({ queryKey: projectsSummaryQueryKey, exact: true });
@@ -211,7 +218,7 @@ export default function ImportComposePage() {
         <ResultView
           key={preview.data.yaml}
           data={preview.data}
-          applied={applied}
+          applied={appliedText !== null}
           applyPending={apply.isPending}
           nameTaken={nameTaken}
           stepErrors={stepErrors}

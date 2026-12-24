@@ -17,6 +17,7 @@ import { CronRunChip, CronRuns, cronRunSummary } from "@/components/cron/CronRun
 import { EditCronDialog } from "@/components/cron/EditCronDialog";
 import { cronPath, type KusoCron } from "@/features/services/api";
 import { CronPicker } from "@/components/shared/CronPicker";
+import { useOverlayDirty } from "../workspace/dirtyContext";
 import { CronPolicyFields } from "@/components/cron/CronPolicyFields";
 import { policyCreateFields, policyForm } from "@/components/cron/cronPatch";
 import { describeCron } from "@/lib/format-time";
@@ -418,6 +419,12 @@ function CronCreateForm({
       onCreated();
     },
     onError: (e) => toastError(e, "Create failed"),
+  });
+  useOverlayDirty("new-cron", !!(name.trim() || cmd.trim()), {
+    onDiscard: () => {
+      setName("");
+      setCmd("");
+    },
   });
   const submitDisabled =
     !name.trim() || !schedule.trim() || parseCommand(cmd).kind === "error" || create.isPending;
