@@ -709,7 +709,11 @@ type Watcher struct {
 	// later would never fire any event — the exact silent failure this
 	// watcher exists to catch.
 	lastState string
-	evaluated bool
+	// stateUnread: the persisted state could not be read yet, so lastState
+	// is not known. stateTries counts the reads.
+	stateUnread bool
+	stateTries  int
+	evaluated   bool
 	// incompleteTicks counts consecutive ticks with a failed read.
 	incompleteTicks int
 	// persistWarned: a failed state write is logged at warn once, then
@@ -734,7 +738,7 @@ func (w *Watcher) Run(ctx context.Context) {
 	// Recover the last-notified state from the previous process, so a
 	// restart does not re-fire an unchanged condition. Without this,
 	// every deploy re-pages about whatever was already broken.
-	w.lastState = w.loadState(ctx)
+	w.loadState(ctx)
 	// Initial delay so a fresh boot doesn't alert before the first
 	// backup CronJob has had a chance to run.
 	t := time.NewTimer(2 * time.Minute)
@@ -891,6 +895,13 @@ func (w *Watcher) tick(ctx context.Context) {
 	// Only emit when the SET of broken subsystems changes. evaluated
 	// guards the very first tick so we don't double-fire; a cold start
 	// that's already unhealthy still alerts (lastState zero value "").
+	if w.stateUnread {
+		w.loadState(ctx)
+		if w.stateUnread {
+			w.Logger.Warn("backup health: last notified state unreadable, not alerting yet")
+			return
+		}
+	}
 	if !shouldEmit(w.evaluated, w.lastState, state) {
 		return
 	}
@@ -1267,20 +1278,23 @@ const StateAnnotation = "kuso.sislelabs.com/backup-health-state"
 // its lifecycle matches the state's.
 const stateCarrier = "kuso-server"
 
-// loadState reads the persisted health state. A miss — no annotation,
-// no Deployment, RBAC refusal — returns "" so the watcher behaves
-// exactly as it did before: a cold start that is already unhealthy
-// alerts once. Never fatal; a lost annotation costs one duplicate
-// notification, not a missed one.
-func (w *Watcher) loadState(ctx context.Context) string {
+// loadState reads the persisted health state into lastState. No annotation
+// or no Deployment means none: a cold start that is already unhealthy
+// alerts once. A read that fails says nothing about the state (taking it
+// for none re-sent every standing alert), so tick reads again, up to
+// maxIncompleteTicks reads: one that never works must not mute alerts.
+func (w *Watcher) loadState(ctx context.Context) {
+	w.stateUnread = false
 	if w.Kube == nil || w.Kube.Clientset == nil {
-		return ""
+		return
 	}
 	d, err := w.Kube.Clientset.AppsV1().Deployments(w.ns()).Get(ctx, stateCarrier, metav1.GetOptions{})
 	if err != nil {
-		return ""
+		w.stateTries++
+		w.stateUnread = !apierrors.IsNotFound(err) && w.stateTries <= maxIncompleteTicks
+		return
 	}
-	return d.Annotations[StateAnnotation]
+	w.lastState = d.Annotations[StateAnnotation]
 }
 
 // saveState persists the freshly-notified state. Best-effort for the
