@@ -1,6 +1,8 @@
 package vulnscan
 
 import (
+	"context"
+	"slices"
 	"testing"
 	"time"
 
@@ -54,5 +56,20 @@ func TestScanFailureIsOverOnceItsImagesWereScanned(t *testing.T) {
 		if got := scanFailureOver(c.row, inv, c.scans, c.overdue, at); got != c.want {
 			t.Errorf("%s: over = %v, want %v", name, got, c.want)
 		}
+	}
+}
+
+func TestTurningScanningOffClosesItsFailures(t *testing.T) {
+	d := openDB(t)
+	ctx := context.Background()
+	set := db.DefaultVulnScanSettings()
+	set.Mode = ModeOff
+	if err := d.SetVulnScanSettings(ctx, set, "test"); err != nil {
+		t.Fatal(err)
+	}
+	em := &captureEmitter{open: []db.NotificationEvent{{ID: 7, Title: "✗ Scan failed · shop/web", Project: "shop", Service: "web", CreatedAt: time.Now()}}}
+	(&Sweeper{DB: d, Notify: em}).Tick(ctx)
+	if !slices.Equal(em.closed, []int64{7}) {
+		t.Fatalf("closed %v, want 7", em.closed)
 	}
 }
