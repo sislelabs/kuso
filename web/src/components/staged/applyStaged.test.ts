@@ -15,6 +15,7 @@ vi.mock("@/features/staged", () => ({ applyServiceChanges: api.applyServiceChang
 import { ApiError } from "@/lib/api-client";
 import { ChangeRequested } from "@/lib/requestMode";
 import { applyStagedService } from "./applyStaged";
+import { fromSvc } from "@/components/service/overlay/settings/_primitives";
 import { currentOf, envConflicts, envSeenOf, liveEnv } from "./liveEnv";
 
 const svc = {
@@ -66,6 +67,31 @@ describe("applyStagedService", () => {
     expect(out.appliedEnv).toEqual([]);
     expect(Object.keys(out.errors)).toEqual(["request"]);
     expect(api.setServiceEnvValue).not.toHaveBeenCalled();
+  });
+});
+
+describe("a setting changed after the review showed it", () => {
+  const settings = { fields: { port: "9090" }, base: { port: "8080" } };
+  const live = (port: number) => ({ spec: { ...svc.spec, port } }) as KusoService;
+  const deploy = (seen?: number) => applyStagedService("p", "api", { settings }, "", seen === undefined ? {} : { settingsSeen: fromSvc(live(seen)) });
+  beforeEach(() => {
+    vi.resetAllMocks();
+    api.getService.mockResolvedValue(live(7070));
+    api.applyServiceChanges.mockResolvedValue({ results: [{ kind: "patch", ok: true }], rolledOut: true });
+  });
+
+  it("applies nothing", async () => {
+    for (const seen of [8080, undefined]) {
+      const out = await deploy(seen);
+      expect(Object.keys(out.errors)).toEqual(["request"]);
+      expect(out.settingsApplied).toBe(false);
+    }
+    expect(api.applyServiceChanges).not.toHaveBeenCalled();
+  });
+
+  it("applies once the review has shown it", async () => {
+    expect((await deploy(7070)).errors).toEqual({});
+    expect(api.applyServiceChanges).toHaveBeenCalledOnce();
   });
 });
 

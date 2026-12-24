@@ -12,7 +12,8 @@ import {
 } from "@/features/services/api";
 import { applyServiceChanges, type SeenVar, type ServiceChangesResult } from "@/features/staged";
 import type { StagedService } from "@/features/staged";
-import { planService } from "./plan";
+import type { FormState } from "@/components/service/overlay/settings/_primitives";
+import { planService, unseenChanges } from "./plan";
 
 export interface ServiceApplyOutcome {
   appliedEnv: string[];
@@ -39,10 +40,23 @@ export async function applyStagedService(
   service: string,
   staged: StagedService,
   message: string,
-  opts: { neverDeployed?: boolean; envSeen?: Record<string, SeenVar | null> } = {},
+  opts: {
+    neverDeployed?: boolean;
+    envSeen?: Record<string, SeenVar | null>;
+    // The settings the review showed as current.
+    settingsSeen?: FormState;
+  } = {},
 ): Promise<ServiceApplyOutcome> {
   const svc = await getService(project, service);
   const plan = planService(svc, staged, opts);
+  if (unseenChanges(staged, opts.settingsSeen, plan.baseline).length > 0) {
+    return {
+      appliedEnv: [],
+      settingsApplied: false,
+      errors: { request: "Nothing was applied: someone changed a setting you staged after this review was opened. Check its current value, then deploy again." },
+      sequential: false,
+    };
+  }
   const errors: Record<string, string> = {};
   if (plan.settingsError) errors.settings = plan.settingsError;
   const settingsStaged = !!staged.settings && Object.keys(staged.settings.fields).length > 0;

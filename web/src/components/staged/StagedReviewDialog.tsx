@@ -126,6 +126,7 @@ export function StagedReviewDialog({
       queryKey: serviceQueryKey(project, s),
       queryFn: () => getService(project, s),
       enabled: open,
+      staleTime: 0,
     })),
   });
   const svcByName = new Map<string, KusoService | undefined>(services.map((s, i) => [s, svcQueries[i]?.data]));
@@ -177,6 +178,7 @@ export function StagedReviewDialog({
   // Until the current values are read there is nothing to review; if they
   // can't be, the deploy goes out unchecked as it always did.
   const envLoading = plans.some((p, i) => !!p.staged.env && !p.live && !envQueries[i]?.isError);
+  const settingsLoading = plans.some((p, i) => !!p.staged.settings && !!svcQueries[i]?.isPending);
   const anyRestart = plans.some((p) => p.plan.restarts);
   const anyBuild = plans.some((p) => p.plan.builds);
   const failingChecks = plans.filter((p) => healthcheckCheck(p.plan, p.staged)?.kind === "failed").map((p) => p.service);
@@ -221,6 +223,7 @@ export function StagedReviewDialog({
         const out = await applyStagedService(project, service, current, message, {
           neverDeployed: neverDeployed(services.indexOf(service)),
           envSeen: shown?.live && envSeenOf(current.env, shown.live),
+          settingsSeen: svcByName.get(service) && svcPlan?.baseline,
         });
         if (out.requested) {
           requested = out.requested.message;
@@ -563,7 +566,7 @@ export function StagedReviewDialog({
               size="sm"
               variant={needsConfirm || riskAccepted ? "destructive" : "default"}
               onClick={() => (needsConfirm ? setRiskAccepted(true) : void deploy())}
-              disabled={busy || empty || blocked || envLoading || removalOpen}
+              disabled={busy || empty || blocked || envLoading || settingsLoading || removalOpen}
             >
               {busy ? (
                 <>

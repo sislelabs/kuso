@@ -62,6 +62,17 @@ function same(a: unknown, b: unknown): boolean {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
 }
 
+// unseenChanges lists the staged settings that are no longer what the review
+// showed (`seen`; without it, what they were staged against), so deploying
+// would overwrite a value nobody looked at.
+export function unseenChanges(staged: StagedService, seen: Partial<FormState> | undefined, now: FormState): string[] {
+  const live = now as unknown as Record<string, unknown>;
+  const known = (seen ?? staged.settings?.base ?? {}) as Record<string, unknown>;
+  return Object.entries(staged.settings?.fields ?? {})
+    .filter(([k, mine]) => k in known && !same(known[k], live[k]) && !same(mine, live[k]))
+    .map(([k]) => k);
+}
+
 export function planService(
   svc: KusoService | undefined,
   staged: StagedService,
