@@ -158,12 +158,13 @@ esac`,
 	}
 }
 
-// The same for a tenant database that always fails.
+// The same for a tenant database that always fails. A name with a space in it
+// is one database, not two that don't exist.
 func TestDBBackup_RetryStoresNoSecondCopy(t *testing.T) {
 	t.Parallel()
 	want := []string{
 		".sql.gz", ".sql.gz.manifest.json",
-		".db-good.sql.gz", ".db-good.sql.gz.manifest.json",
+		".db-good one.sql.gz", ".db-good one.sql.gz.manifest.json",
 	}
 	dump := `for a in "$@"; do db=$a; done
 [ "$db" != bad ] || exit 1
@@ -174,11 +175,11 @@ echo "DUMP $db" >&2; echo "select 1;"`
 	}{
 		"postgres": {inClusterBackupScript(t), map[string]string{
 			"pg_dump": dump,
-			"psql":    `case "$*" in *server_version_num*) echo 160014 ;; *"NOT IN ('postgres')"*) printf 'main\ngood\nbad\n' ;; esac`,
+			"psql":    `case "$*" in *server_version_num*) echo 160014 ;; *"NOT IN ('postgres')"*) printf 'main\ngood one\nbad\n' ;; esac`,
 		}},
 		"mysql": {renderedCronJobScript(t, "mysql"), map[string]string{
 			"mysqldump": dump,
-			"mysql":     `case "$*" in *"SHOW DATABASES"*) printf 'main\ngood\nbad\n' ;; *max_allowed_packet*) echo 1073741824 ;; esac`,
+			"mysql":     `case "$*" in *"SHOW DATABASES"*) printf 'main\ngood one\nbad\n' ;; *max_allowed_packet*) echo 1073741824 ;; esac`,
 		}},
 	}
 	for engine, e := range engines {
@@ -187,7 +188,7 @@ echo "DUMP $db" >&2; echo "select 1;"`
 				objects, outs := runBackupAttempts(t, e.script, r, e.stubs)
 				assertOneCopy(t, objects, outs, want)
 				all := strings.Join(outs, "")
-				for _, db := range []string{"main", "good"} {
+				for _, db := range []string{"main", "good one"} {
 					if n := strings.Count(all, "DUMP "+db+"\n"); n != 1 {
 						t.Errorf("%s dumped %d times, want 1", db, n)
 					}

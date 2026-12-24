@@ -228,7 +228,9 @@ spec:
                   if [ -n "${OTHER_DBS}" ]; then
                     N=$(printf '%s\n' "${OTHER_DBS}" | grep -c . || true)
                     echo "==> addon hosts ${N} additional logical DB(s); dumping each"
-                    for DB in ${OTHER_DBS}; do
+                    # Line by line: a database name may contain spaces.
+                    printf '%s\n' "${OTHER_DBS}" > /tmp/other-dbs
+                    while IFS= read -r DB <&3; do
                       DBKEY="${PROJECT}/${ADDON}/${TS}.db-${DB}.sql.gz"
                       if landed "${DBKEY}.manifest.json"; then continue; fi
                       echo "==> dumping ${DB} -> s3://${BUCKET}/${DBKEY}"
@@ -261,7 +263,7 @@ spec:
                       fi
                       echo "==> ${DB} done (sha256=${DBSHA} bytes=${DBBYTES})"
                       rm -f /tmp/db.gz /tmp/db-manifest.json
-                    done
+                    done 3< /tmp/other-dbs
                   fi
 
                   # Retention prune. List existing dumps, drop ones
@@ -968,7 +970,9 @@ spec:
                     FAILED_DBS=" (database listing)"; ALL_DBS=""; DBLIST_OK=0
                   fi
                   OTHER_DBS=$(printf '%s\n' "${ALL_DBS}" | grep -vxF -e "${MYSQL_DB}" -e information_schema -e performance_schema -e mysql -e sys -e '' || true)
-                  for DB in ${OTHER_DBS}; do
+                  # Line by line: a database name may contain spaces.
+                  printf '%s\n' "${OTHER_DBS}" | sed '/^$/d' > /tmp/other-dbs
+                  while IFS= read -r DB <&3; do
                     DBKEY="${PROJECT}/${ADDON}/${TS}.db-${DB}.sql.gz"
                     if landed "${DBKEY}.manifest.json"; then continue; fi
                     echo "==> dumping ${DB} -> s3://${BUCKET}/${DBKEY}"
@@ -987,7 +991,7 @@ spec:
                       FAILED_DBS="${FAILED_DBS} ${DB}"
                     fi
                     rm -f /tmp/db.sql.gz /tmp/db-manifest.json
-                  done
+                  done 3< /tmp/other-dbs
 
                   {{- include "kusoaddon.backupPrune" (dict "mode" "files" "dbSeries" true) | nindent 18 }}
                   if [ -n "${FAILED_DBS}" ]; then
