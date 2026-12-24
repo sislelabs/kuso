@@ -1133,6 +1133,31 @@ func sortedBuildEnvKeys(b *kube.KusoBuild) []string {
 	return names
 }
 
+// staticServerDockerfile makes the stock nginx image serve the way a kuso
+// env runs it: as an ordinary user, every capability dropped, on $PORT. The
+// image's entrypoint renders the template at start, so a new port needs no
+// rebuild. The writable directories take any uid. The server block has its
+// own file name so that a conf.d/default.conf or nginx.conf mounted by the
+// service still applies.
+const staticServerDockerfile = `ENV PORT=8080 NGINX_ENVSUBST_FILTER=^PORT$
+COPY <<'KUSO_CONF' /etc/nginx/templates/kuso.conf.template
+server {
+    listen ${PORT};
+    root /usr/share/nginx/html;
+    index index.html index.htm;
+    # The proxy in front listens on another port.
+    absolute_redirect off;
+    error_page 500 502 503 504 /50x.html;
+}
+KUSO_CONF
+COPY --chmod=755 <<'KUSO_IPV6' /docker-entrypoint.d/30-kuso-ipv6.sh
+#!/bin/sh
+[ ! -f /proc/net/if_inet6 ] || sed -i "s/listen $PORT;/& listen [::]:$PORT;/" /etc/nginx/conf.d/kuso.conf
+KUSO_IPV6
+RUN rm /etc/nginx/conf.d/default.conf && chmod 1777 /etc/nginx/conf.d /run /var/cache/nginx
+USER 101
+`
+
 // renderStaticPlanContainer runs the optional buildCmd in a builder
 // sandbox + synthesises a tiny nginx Dockerfile. The static spec is
 // optional; defaults apply when nil. buildCmd is a free-form user
@@ -1195,6 +1220,10 @@ cat > .kuso-static.Dockerfile <<EOF
 FROM $RUNTIME_IMAGE
 COPY $OUTPUT_DIR /usr/share/nginx/html
 EOF
+if [ -n "$KUSO_NGINX" ]; then
+  cat >> .kuso-static.Dockerfile <<'EOF'
+` + staticServerDockerfile + `EOF
+fi
 echo "--- generated Dockerfile ---"
 cat .kuso-static.Dockerfile
 `
@@ -1212,6 +1241,10 @@ cat .kuso-static.Dockerfile
 		{Name: "BUILD_CMD", Value: buildCmd},
 		{Name: "OUTPUT_DIR", Value: outputDir},
 		{Name: "RUNTIME_IMAGE", Value: pinnedImage(runtime)},
+	}
+	// Another image is the user's own server and runs as it is.
+	if runtime == defaultStaticRuntimeImage {
+		env = append(env, corev1.EnvVar{Name: "KUSO_NGINX", Value: "1"})
 	}
 	// Literal buildEnv + BuildArgs only, as for nixpacks: the build output is
 	// published as files in the image, and a bundler inlines whatever it reads
