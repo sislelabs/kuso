@@ -62,13 +62,18 @@ const (
 	notificationProjectCap = 200
 	// notificationProblemCap: rows of problemClass kept per project.
 	notificationProblemCap = 500
+	// openEventsMax bounds ListAllOpenNotificationEvents.
+	openEventsMax = 20000
 	// openProblemMaxAge: a problem nothing ever closed goes after this.
 	openProblemMaxAge = 90 * 24 * time.Hour
 )
 
 // problemClass is the cheap part of attentionPredicate: rows that may need
-// someone, whether or not a later row closed them.
-const problemClass = `("severity" IN ('warn','error') OR "type" = 'alert.fired' OR "type" = 'update.available' OR "type" LIKE 'security.%')`
+// someone, whether or not a later row closed them. The types it names last
+// tell what kuso or a person did, warn or not; there is nothing to do about
+// them.
+const problemClass = `(("severity" IN ('warn','error') OR "type" IN ('alert.fired', 'update.available'))
+	AND "type" NOT IN ('access.production_rule', 'deploy.rolledback', 'preview.reclaimed'))`
 
 // PruneNotificationEvents deletes events whose createdAt is older
 // than `before`, except problems still open (attentionPredicate) younger
@@ -231,7 +236,8 @@ const closerRows = `(SELECT *, p || '|' || s || '|' AS ps, COALESCE(x->>'env', '
 	FROM "NotificationEvent" WHERE "type" IN (
 		'pod.recovered', 'uptime.recovered', 'node.recovered', 'platform.recovered', 'build.succeeded',
 		'deploy.rolledback', 'deps.failing', 'run.succeeded', 'cron.failed', 'backup.succeeded', 'preview.reclaimed',
-		'security.vulnerabilities_found', 'node.updates-available', 'node.updates-applied', 'alert.fired') OFFSET 0) r
+		'security.vulnerabilities_found', 'node.updates-available', 'node.updates-applied', 'alert.fired',
+		'addon.recovered', 'security.addon_image_updated', 'update.available', 'update.failed', 'update.partial') OFFSET 0) r
 	WHERE "type" NOT IN ('alert.fired', 'cron.failed') OR x->>'state' = 'resolved' OFFSET 0) r`
 
 const problemRow = `(SELECT *, p || '|' || s || '|' AS ps, COALESCE(x->>'env', '') AS e, ` + deployProblem + ` AS deploy
@@ -257,8 +263,15 @@ const closerKeys = `(CASE "type"
 	WHEN 'build.succeeded' THEN CASE
 		WHEN x ? 'deployed' THEN ARRAY(SELECT 'deploy|' || p || '|' || split_part(t, '/', 1) || '|' || split_part(t, '/', 2)
 			FROM unnest(string_to_array(x->>'deployed', ',')) t WHERE s IN ('', split_part(t, '/', 1)))
+			|| ARRAY(SELECT 'preview|' || p || '|' || split_part(t, '/', 2) FROM unnest(string_to_array(x->>'deployed', ',')) t)
 		WHEN x ? 'notDeployed' THEN NULL
-		ELSE ARRAY['deploy|' || ps || e] END
+		ELSE ARRAY['deploy|' || ps || e, 'preview|' || p || '|' || e] END
+	WHEN 'preview.reclaimed' THEN ARRAY['preview|' || p || '|' || e]
+	WHEN 'addon.recovered' THEN ARRAY['addon|' || p || '|' || (x->>'addon')]
+	WHEN 'security.addon_image_updated' THEN ARRAY[CASE WHEN "severity" = 'info' THEN 'image|' || p || '|' || (x->>'addon') END]
+	WHEN 'update.available' THEN ARRAY['update|available', CASE WHEN x->>'state' = 'resolved' THEN 'update|failed' END, CASE WHEN x ? 'clean' THEN 'update|partial' END]
+	WHEN 'update.failed' THEN ARRAY['update|failed']
+	WHEN 'update.partial' THEN ARRAY['update|failed', 'update|partial']
 	WHEN 'deploy.rolledback' THEN ARRAY['rollback|' || ps || e, 'rollback|' || ps || '*']
 	WHEN 'deps.failing' THEN ARRAY['bump|' || ps || (x->>'branch')]
 	WHEN 'run.succeeded' THEN ARRAY['run|' || ps || e || '|' || COALESCE('c' || (x->>'command'), 'n'), 'run|' || ps || '*|' || COALESCE('c' || (x->>'command'), 'n'),
@@ -326,6 +339,14 @@ var partClosed = `CASE
 	WHEN 'node.updates-available' THEN ` + closedLater(`'updates|' || p`) + `
 	WHEN 'node.updates-applied' THEN ` + closedLater(`'nodeup|' || p || '|' || (x->>'node')`) + `
 	WHEN 'security.vulnerabilities_found' THEN ` + closedLater(`'cves'`) + `
+	WHEN 'addon.crashed' THEN ` + closedLater(`'addon|' || p || '|' || (x->>'addon')`) + `
+	WHEN 'security.addon_image_updated' THEN COALESCE(x->>'reindex', '') = '' AND "NotificationEvent"."title" NOT LIKE '%indexes need a rebuild%'
+	  AND ` + closedLater(`'image|' || p || '|' || (x->>'addon')`) + `
+	WHEN 'preview.reclaim_soon' THEN ` + closedLater(`'preview|' || p || '|' || e`) + `
+	WHEN 'update.available' THEN ` + closedLater(`'update|available'`) + `
+	WHEN 'update.rejected' THEN ` + closedLater(`'update|available'`) + `
+	WHEN 'update.failed' THEN ` + closedLater(`'update|failed'`) + `
+	WHEN 'update.partial' THEN ` + closedLater(`'update|partial'`) + `
 	ELSE "NotificationEvent"."type" IN ('platform.unhealthy', 'ingress.down', 'alert.engine_degraded')
 	  AND ` + closedLater(`'platform|' || ps || `+platformRecoveryComponent) + ` END END`
 
@@ -418,6 +439,12 @@ func (d *DB) ListOpenNotificationEvents(ctx context.Context, types []string) ([]
 	return d.listNotificationEventsWhere(ctx, notificationEventCap, false, true, nil, types)
 }
 
+// ListAllOpenNotificationEvents returns every event that still needs
+// attention, whatever its type and however many there are.
+func (d *DB) ListAllOpenNotificationEvents(ctx context.Context) ([]NotificationEvent, error) {
+	return d.listNotificationEventsWhere(ctx, openEventsMax, false, true, nil, nil)
+}
+
 // ListOpenNotificationEventsInProject is ListOpenNotificationEvents of one
 // project, "" being the platform's own events.
 func (d *DB) ListOpenNotificationEventsInProject(ctx context.Context, project string, types []string) ([]NotificationEvent, error) {
@@ -460,7 +487,7 @@ func (d *DB) listNotificationEvents(ctx context.Context, limit int, unreadOnly, 
 
 // listNotificationEventsWhere: project nil = every project.
 func (d *DB) listNotificationEventsWhere(ctx context.Context, limit int, unreadOnly, attentionOnly bool, project *string, types []string) ([]NotificationEvent, error) {
-	if limit <= 0 || limit > notificationEventCap {
+	if limit != openEventsMax && (limit <= 0 || limit > notificationEventCap) {
 		limit = notificationEventCap
 	}
 	q := `SELECT "id","type","title","body","severity","project","service","url","extra","createdAt","readAt","classification"

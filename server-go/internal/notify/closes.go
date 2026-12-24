@@ -25,6 +25,9 @@ func (d *Dispatcher) openIDs(ctx context.Context, project string, types []EventT
 	for i, t := range types {
 		names[i] = string(t)
 	}
+	if err := d.flushOwed(ctx); err != nil {
+		return "", err
+	}
 	open, err := d.db.ListOpenNotificationEventsInProject(ctx, project, names)
 	if err != nil {
 		return "", err
@@ -46,6 +49,36 @@ func (d *Dispatcher) emitCloses(ctx context.Context, e Event, types []EventType,
 		return err
 	}
 	e.Severity, e.Audience, e.Extra = "info", AudienceFeedOnly, map[string]string{extraCloses: ids}
+	return d.EmitDurable(e)
+}
+
+// AllOpen lists every event that still needs attention.
+func (d *Dispatcher) AllOpen(ctx context.Context) ([]db.NotificationEvent, error) {
+	if d == nil || d.db == nil {
+		return nil, nil
+	}
+	if err := d.flushOwed(ctx); err != nil {
+		return nil, err
+	}
+	return d.db.ListAllOpenNotificationEvents(ctx)
+}
+
+// CloseRows puts e in the feed, and in no channel, as the end of these rows.
+// It is for problems found to be over long after the fact, or whose subject is
+// gone: nobody waits for that message.
+func (d *Dispatcher) CloseRows(e Event, rows []db.NotificationEvent) error {
+	if d == nil || len(rows) == 0 {
+		return nil
+	}
+	ids := make([]string, len(rows))
+	for i, r := range rows {
+		ids[i] = strconv.FormatInt(r.ID, 10)
+	}
+	extra := map[string]string{extraCloses: strings.Join(ids, ",")}
+	for k, v := range e.Extra {
+		extra[k] = v
+	}
+	e.Severity, e.Audience, e.Extra = "info", AudienceFeedOnly, extra
 	return d.EmitDurable(e)
 }
 

@@ -58,6 +58,7 @@ const (
 	EventDeployRolled    EventType = "deploy.rolled"
 	EventPodCrashed      EventType = "pod.crashed"
 	EventAddonCrashed    EventType = "addon.crashed"
+	EventAddonRecovered  EventType = "addon.recovered"
 	// EventPodRecovered closes a pod.crashed episode: the service's env
 	// has been healthy for a stability window after crashing.
 	EventPodRecovered EventType = "pod.recovered"
@@ -198,6 +199,7 @@ var EventCatalogue = []EventTypeInfo{
 	{EventUptimeDown, "Service down", "runtime", "@here"},
 	{EventUptimeRecovered, "Service back up", "runtime", ""},
 	{EventAddonCrashed, "Addon crashed", "runtime", "@here"},
+	{EventAddonRecovered, "Addon recovered", "runtime", ""},
 	{EventAlertFired, "Alert fired", "runtime", ""},
 	{EventRunStarted, "Run started", "jobs", ""},
 	{EventRunSucceeded, "Run succeeded", "jobs", ""},
