@@ -31,6 +31,8 @@ func runningBuild(name string) *kube.KusoBuild {
 	}
 }
 
+const serviceSecret = "tok_9f8e7d6c5b4a"
+
 // failedJobAPI answers for a build whose Job failed: its pod's builder
 // ended as term says, having printed log.
 func failedJobAPI(t *testing.T, s *Service, build, log string, term corev1.ContainerStateTerminated) {
@@ -49,6 +51,8 @@ func failedJobAPI(t *testing.T, s *Service, build, log string, term corev1.Conta
 		case strings.HasSuffix(p, "/log"):
 			w.Header().Set("Content-Type", "text/plain")
 			_, _ = w.Write([]byte(log))
+		case strings.HasSuffix(p, "/secrets/"+kube.ServiceSecretName("alpha", "web")):
+			_ = json.NewEncoder(w).Encode(&corev1.Secret{TypeMeta: metav1.TypeMeta{Kind: "Secret", APIVersion: "v1"}, Data: map[string][]byte{"TOKEN": []byte(serviceSecret)}})
 		default:
 			w.WriteHeader(http.StatusNotFound)
 			_, _ = w.Write([]byte(`{"kind":"Status","apiVersion":"v1","status":"Failure","reason":"NotFound","code":404}`))
@@ -100,6 +104,23 @@ func TestPoller_ColouredBuildErrorEndsTheBuild(t *testing.T) {
 	var c failures.Classification
 	if err := json.Unmarshal([]byte(b.Annotations[annClassification]), &c); err != nil || strings.Contains(c.Summary, "\x1b") {
 		t.Errorf("classification = %q (%v)", b.Annotations[annClassification], err)
+	}
+}
+
+// Stripping the colour code must not put a secret it splits back together.
+func TestArchiveLogs_SecretSplitByAColourCode(t *testing.T) {
+	s := fakeService(t, seedService("alpha", "web"), seedBuild(runningBuild("alpha-web-abc")))
+	log := "ERROR: failed to build: bad token " + serviceSecret[:6] + "\x1b[0m" + serviceSecret[6:] + "\n"
+	failedJobAPI(t, s, "alpha-web-abc", log, corev1.ContainerStateTerminated{})
+	b := runningBuild("alpha-web-abc")
+	p := &Poller{Svc: s, LogArchive: &signalArchiver{logs: make(chan string, 1)}}
+	p.archiveLogs(context.Background(), "kuso", b, "failed")
+	got, err := s.Kube.GetKusoBuild(context.Background(), "kuso", b.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if msg := got.Annotations[annMessage]; !strings.Contains(msg, "failed to build") || strings.Contains(msg, serviceSecret) {
+		t.Errorf("message = %q, want the error with the secret redacted", msg)
 	}
 }
 
