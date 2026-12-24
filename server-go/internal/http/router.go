@@ -366,15 +366,15 @@ func NewRouter(d Deps) http.Handler {
 	// callback GitHub redirects the browser to, no bearer) and AUTHED
 	// routes (setup-status, configure, manifest). The public + authed
 	// mounts happen in different router functions, so they're separate
-	// handler instances — but they share the manifest CSRF `state` via a
-	// package-level store inside the handler, so a state issued by the
-	// authed ManifestConfig is consumable by the public ManifestCallback.
+	// handler instances; the manifest CSRF `state` one issues is signed, so
+	// the other can check it.
 	if d.Logs != nil {
 		(&httphandlers.GithubConfigureHandler{
 			Kube:      d.Logs.Kube,
 			Namespace: d.Logs.Namespace,
 			Audit:     d.Audit,
 			Logger:    d.Logger,
+			Issuer:    d.Issuer,
 		}).MountPublic(r)
 	}
 
@@ -954,13 +954,12 @@ func mountAuthenticatedRoutes(
 		// when the App isn't configured yet, this is the ONLY way a
 		// user can configure it from the UI without reinstalling.
 		if d.Logs != nil {
-			// Separate instance from the public manifest-callback mount, but
-			// the manifest CSRF state is shared via a package-level store.
 			(&httphandlers.GithubConfigureHandler{
 				Kube:      d.Logs.Kube,
 				Namespace: d.Logs.Namespace,
 				Audit:     d.Audit,
 				Logger:    d.Logger,
+				Issuer:    d.Issuer,
 			}).Mount(r)
 		}
 	})

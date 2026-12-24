@@ -5,6 +5,8 @@ import (
 	"log/slog"
 	"sync"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 )
 
 // TicketConsumer records a WebSocket ticket's jti and reports whether it
@@ -37,6 +39,27 @@ func (i *Issuer) ConsumeWSTicket(ctx context.Context, jti string, expiresAt time
 		return false
 	}
 	return ok
+}
+
+// SignCallbackState mints the state of a redirect that comes back to path
+// without a session. It names nobody, and like a WebSocket ticket it is
+// refused as an API token and good once, on whichever replica answers.
+func (i *Issuer) SignCallbackState(path string, ttl time.Duration) (string, error) {
+	now := time.Now()
+	c := Claims{}
+	c.Audience = jwt.ClaimStrings{wsTicketAudPrefix + path}
+	return i.signWith(c, now, now.Add(ttl), false)
+}
+
+// ConsumeCallbackState reports whether state was minted for path, is still
+// valid and had not been used.
+func (i *Issuer) ConsumeCallbackState(ctx context.Context, state, path string) bool {
+	c, err := i.Verify(state)
+	if err != nil || c.ExpiresAt == nil {
+		return false
+	}
+	p, ok := c.WSTicketPath()
+	return ok && p == path && i.ConsumeWSTicket(ctx, c.ID, c.ExpiresAt.Time)
 }
 
 type localTicketStore struct {
