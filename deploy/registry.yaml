@@ -252,9 +252,23 @@ spec:
               args:
                 - |
                   set -e
+                  # The scaler-up container only starts once this one succeeds,
+                  # so a failure here has to switch writes back on itself.
+                  restore_writes() {
+                    echo "[gc] switching registry back to read-write"
+                    kubectl -n kuso set env deployment/kuso-registry REGISTRY_STORAGE_MAINTENANCE_READONLY-
+                  }
+                  trap 'restore_writes; exit 1' TERM INT
                   echo "[gc] switching registry to read-only (GC is not safe under concurrent writes)"
                   kubectl -n kuso set env deployment/kuso-registry 'REGISTRY_STORAGE_MAINTENANCE_READONLY={"enabled":true}'
-                  kubectl -n kuso rollout status deployment/kuso-registry --timeout=180s
+                  # In the background: a trap only runs between commands, and
+                  # the pod's grace period is shorter than this wait.
+                  kubectl -n kuso rollout status deployment/kuso-registry --timeout=180s &
+                  if ! wait $!; then
+                    echo "[gc] the read-only registry did not become ready; giving up on this run"
+                    restore_writes
+                    exit 1
+                  fi
           containers:
             - name: gc
               image: registry:3.1.2
