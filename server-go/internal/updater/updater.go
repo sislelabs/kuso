@@ -843,7 +843,8 @@ func (s *Service) currentUpdaterImage(ctx context.Context) (string, error) {
 // might be stale or pointing at a different version. We also relax the
 // canAutoUpgrade gate when pinning, since the user is explicitly
 // asking for that exact release (they've presumably read the notes).
-// "Already on latest" is still enforced when no pin is given.
+// "Already on latest" is still enforced when no pin is given, unless the
+// last update did not finish: then the running version is applied again.
 func (s *Service) StartUpdateWith(ctx context.Context, targetVersion string, opts UpdateOptions) (string, error) {
 	if s.Kube == nil {
 		return "", errors.New("kube client unavailable")
@@ -878,6 +879,15 @@ func (s *Service) StartUpdateWith(ctx context.Context, targetVersion string, opt
 		return "", fmt.Errorf("an update is already running (job %s)", active)
 	}
 
+	if targetVersion == "" && !s.State().NeedsUpdate {
+		// The server rolls first, so an update that stopped after it leaves
+		// the activator or operator behind a server that is on latest.
+		if st, ok := s.Status(ctx); !ok || !unfinishedPhase(st.Phase) {
+			return "", errors.New("already on latest")
+		}
+		targetVersion = s.Current
+	}
+
 	var m *Manifest
 	if targetVersion != "" {
 		// Pinned upgrade: download that specific release's manifest.
@@ -895,9 +905,6 @@ func (s *Service) StartUpdateWith(ctx context.Context, targetVersion string, opt
 		m = fetched
 	} else {
 		st := s.State()
-		if !st.NeedsUpdate {
-			return "", errors.New("already on latest")
-		}
 		if !st.CanAutoUpgrade {
 			return "", fmt.Errorf("auto-upgrade blocked: %s", st.BlockedReason)
 		}
@@ -1115,9 +1122,13 @@ func (s *Service) Status(ctx context.Context) (UpdateStatus, bool) {
 	return st, true
 }
 
-func terminalPhase(p string) bool {
+func terminalPhase(p string) bool { return p == "done" || unfinishedPhase(p) }
+
+// unfinishedPhase: the last update stopped before it was done, so running it
+// again has something to do even on the latest version.
+func unfinishedPhase(p string) bool {
 	switch p {
-	case "done", "failed", "rolled-back", "rollback-failed":
+	case "failed", "rolled-back", "rollback-failed":
 		return true
 	}
 	return false

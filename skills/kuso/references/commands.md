@@ -203,6 +203,7 @@ kuso doctor                                     # pre-flight checks (incl. webho
 kuso version
 kuso upgrade --check                            # see if a newer kuso-server is available
 kuso upgrade --version vX.Y.Z                   # upgrades the SERVER, not the CLI; asks first (--yes)
+kuso upgrade                                    # also finishes an update that failed or was interrupted after the server roll
 kuso upgrade status --wait                      # block on a running update (started anywhere); non-zero on failure
 kuso revision list <project> <kind> <name>      # kind ∈ {service, environment, addon, cron}
 kuso revision revert <project> <id>             # replay an old snapshot
