@@ -8,10 +8,16 @@ RG_PROBE="registry-probe"
 
 # rg_curl <args...>: curl from a throwaway pod (the registry is only
 # reachable in-cluster). Prints the HTTP status code.
+# A pod that ends before kubectl attaches prints nothing: ask again.
 rg_curl() {
-  node_kubectl -n kuso-sandbox run "$RG_PROBE-$RANDOM" --rm -i --quiet --restart=Never \
-    --image=curlimages/curl:8.17.0 --command -- \
-    curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$@" 2>/dev/null | tr -d '\r' | tail -c 3
+  local code _
+  for _ in 1 2 3; do
+    code="$(node_kubectl -n kuso-sandbox run "$RG_PROBE-$RANDOM" --rm -i --quiet --restart=Never \
+      --image=curlimages/curl:8.17.0 --command -- \
+      curl -sS -o /dev/null -w '%{http_code}' --max-time 10 "$@" 2>/dev/null | tr -d '\r' | tail -c 3)" || true
+    [[ -n "$code" ]] && break
+  done
+  echo "$code"
 }
 
 rg_auth() {
