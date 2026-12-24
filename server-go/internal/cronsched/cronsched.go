@@ -121,10 +121,11 @@ func value(s string, idx int) (int, error) {
 // (e.g. "0 0 30 2 *") never fires.
 const searchLimit = 5 * 366 * 24 * time.Hour
 
-// Next returns the first fire time strictly after t, in t's location,
-// or the zero time when the schedule never fires.
+// Next returns the first fire time strictly after t, in UTC, or the zero
+// time when the schedule never fires. A local zone skips an hour in spring,
+// and stepping hour by hour through it never ends.
 func (s *Schedule) Next(t time.Time) time.Time {
-	t = t.Truncate(time.Minute).Add(time.Minute)
+	t = t.UTC().Truncate(time.Minute).Add(time.Minute)
 	limit := t.Add(searchLimit)
 	for t.Before(limit) {
 		if s.month&(1<<uint(t.Month())) == 0 {
