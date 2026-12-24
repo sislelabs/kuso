@@ -5,12 +5,15 @@ import (
 	"strings"
 	"time"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/notify"
 )
 
 // EventEmitter is the slice of notify.Dispatcher the updater needs.
 type EventEmitter interface {
 	EmitDurable(notify.Event) error
+	OpenEvents(ctx context.Context, types ...notify.EventType) ([]db.NotificationEvent, error)
+	CloseRows(e notify.Event, rows []db.NotificationEvent) error
 }
 
 type settingStore interface {
@@ -92,6 +95,51 @@ func (s *Service) maybeNotifyAvailable(ctx context.Context, st State) {
 	})
 }
 
+// closeUpdates closes, without a message, what was said about updates and is
+// settled: nothing is left to install, or a later run ended clean.
+func (s *Service) closeUpdates(ctx context.Context, st State, run UpdateStatus) {
+	if s.Notify == nil {
+		return
+	}
+	upToDate := st.Latest != "" && !st.NeedsUpdate
+	clean := run.Phase == "done" && !strings.Contains(run.Message, "with warnings")
+	if !upToDate && !clean {
+		return
+	}
+	open, err := s.Notify.OpenEvents(ctx, notify.EventUpdateAvailable, notify.EventUpdateRejected, notify.EventUpdateFailed, notify.EventUpdatePartial)
+	if err != nil {
+		if s.Logger != nil {
+			s.Logger.Warn("updater: list open events", "err", err)
+		}
+		return
+	}
+	var over []db.NotificationEvent
+	for _, o := range open {
+		cleanSince := clean && run.Updated.After(o.CreatedAt)
+		switch notify.EventType(o.Type) {
+		case notify.EventUpdatePartial: // its manual steps are owed until then
+			if cleanSince {
+				over = append(over, o)
+			}
+		case notify.EventUpdateFailed:
+			if upToDate || cleanSince {
+				over = append(over, o)
+			}
+		default:
+			if upToDate {
+				over = append(over, o)
+			}
+		}
+	}
+	why := "Running " + st.Current + "."
+	if err := s.Notify.CloseRows(notify.Event{
+		Type: notify.EventUpdateAvailable, Title: "✓ kuso is up to date", Description: why, Body: why, URL: updatesURL,
+		Extra: map[string]string{"state": "resolved"},
+	}, over); err != nil && s.Logger != nil {
+		s.Logger.Warn("updater: close events", "err", err)
+	}
+}
+
 // Setting keys deduping the outcome / rejection events across restarts
 // and leader changes.
 const (
@@ -125,10 +173,10 @@ func (s *Service) checkUpdateOutcome(ctx context.Context) {
 		return
 	}
 	st, ok := s.Status(ctx)
-	if !ok {
-		return
+	if ok {
+		s.notifyOutcome(ctx, st, time.Now())
 	}
-	s.notifyOutcome(ctx, st, time.Now())
+	s.closeUpdates(ctx, s.State(), st)
 }
 
 func (s *Service) notifyOutcome(ctx context.Context, st UpdateStatus, now time.Time) {
