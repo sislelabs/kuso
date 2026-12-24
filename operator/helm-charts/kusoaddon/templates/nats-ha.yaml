@@ -62,7 +62,7 @@ data:
 
     jetstream {
       store_dir: /data/jetstream
-      max_file_store: 1GB
+      max_file_store: {{ include "kusoaddon.natsStoreLimit" . }}
       max_memory_store: 64MB
     }
 ---
@@ -104,6 +104,9 @@ spec:
     metadata:
       labels:
         {{- include "kusoaddon.labels" . | nindent 8 }}
+      annotations:
+        # nats can't change this limit on a reload, so a new one restarts it.
+        kuso.sislelabs.com/nats-store-limit: {{ include "kusoaddon.natsStoreLimit" . | quote }}
     spec:
       {{- include "kusoaddon.podSecurityContext" . | nindent 6 }}
       {{- include "kusoaddon.placement" . | nindent 6 }}
