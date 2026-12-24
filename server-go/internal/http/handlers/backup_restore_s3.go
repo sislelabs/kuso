@@ -139,18 +139,19 @@ func (h *BackupHandler) deleteStagedDump(key string) bool {
 // would not stick and the role's 60s timeout would cut every COPY short.
 // Live replicas block on the dropped tables until COMMIT, then the rollout
 // replaces them. A failed attempt left nothing behind, so it is retried.
-// psql commits at end of input even when the input stopped mid-COPY, so a
-// truncated dump is refused up front by its missing trailer.
+// A truncated dump is refused up front by its missing trailer.
 // The GUC strip mirrors the addon restore: a newer pg_dump writes session
 // settings an older server rejects under ON_ERROR_STOP. What the public
 // schema holds beyond the dump goes in the same transaction.
 var controlPlaneApplyShell = backup.ControlPlaneApplyShell + `direct_dsn() {
   printf '%s' "$1" | sed -E 's#@kuso-pgbouncer((\.[A-Za-z0-9.-]+)?)(:[0-9]+)?/#@kuso-postgres-rw\1:5432/#'
 }
+restore_sql() { # gz file
+  pg_wipe_public && gunzip -c "$1" | cp_dump_filter
+}
 apply_once() { # gz file
   EXTS=" $(kept_exts "${_dsn}")" || return 1
-  { pg_wipe_public; gunzip -c "$1" | cp_dump_filter; } \
-    | psql "${_dsn}" -q -v ON_ERROR_STOP=1 --single-transaction
+  one_transaction restore_sql "$1" | psql "${_dsn}" -q -v ON_ERROR_STOP=1
 }
 apply_dump() { # gz file
   if ! gunzip -c "$1" | tail -n 20 | grep -q '^-- PostgreSQL database dump complete'; then

@@ -28,10 +28,10 @@ func TestSnapshotSeries(t *testing.T) {
 func TestSnapshotWaitShell_WaitsForTheRestoredSeries(t *testing.T) {
 	t.Parallel()
 	since := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
-	key := "shop/shop-db/20261110T030000Z.db-orders.sql.gz"
-	c := snapshotWaitContainer("kuso-backup-s3", "", "shop/shop-db/", since, snapshotSeries(key), "orders", nil)
-	primaryOnly := "2026-11-11 10:00:06   1234 20261111T100001Z.sql.gz.manifest.json\n2026-11-11 10:00:07   99 20261111T100001Z.db-orders.sql.gz"
-	withOrders := primaryOnly + "\n2026-11-11 10:00:09   1234 20261111T100001Z.db-orders.sql.gz.manifest.json"
+	key := "shop/shop-db/20261110T030000Z.db-my orders.sql.gz"
+	c := snapshotWaitContainer("kuso-backup-s3", "", "shop/shop-db/", since, snapshotSeries(key), "my orders", nil)
+	primaryOnly := "2026-11-11 10:00:06   1234 20261111T100001Z.sql.gz.manifest.json\n2026-11-11 10:00:07   99 20261111T100001Z.db-my orders.sql.gz"
+	withOrders := primaryOnly + "\n2026-11-11 10:00:09   1234 20261111T100001Z.db-my orders.sql.gz.manifest.json"
 	for _, tc := range []struct {
 		name    string
 		listing string
@@ -42,7 +42,7 @@ func TestSnapshotWaitShell_WaitsForTheRestoredSeries(t *testing.T) {
 		{"db exists, its dump saved", withOrders, "echo 1", true},
 		{"db does not exist yet", primaryOnly, "exit 0", true},
 		{"existence unknown", primaryOnly, "exit 2", false},
-		{"another db's dump does not count", primaryOnly + "\n2026-11-11 10:00:09   1234 20261111T100001Z.db-ordersx.sql.gz.manifest.json", "echo 1", false},
+		{"another db's dump does not count", primaryOnly + "\n2026-11-11 10:00:09   1234 20261111T100001Z.db-my ordersx.sql.gz.manifest.json", "echo 1", false},
 	} {
 		dir := t.TempDir()
 		if err := os.WriteFile(filepath.Join(dir, "ls"), []byte(tc.listing+"\n"), 0o600); err != nil {

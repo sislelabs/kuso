@@ -42,7 +42,7 @@ func TestControlPlaneBackupGate(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(stubs, "pg_dump"), []byte("#!/bin/sh\ntouch "+marker+"\nexit 1\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			script := strings.ReplaceAll(cronJobDumpScript(t), "/backup/", t.TempDir()+"/")
+			script := stubbedDumpScript(t, stubs)
 			cmd := exec.Command(bash, "-c", script)
 			cmd.Env = append([]string{"PATH=" + stubs + ":/usr/bin:/bin", "KUSO_DB_DSN=postgres://x@db:5432/x"}, tc.env...)
 			out, err := cmd.CombinedOutput()

@@ -532,6 +532,36 @@ func testPITRRoundTrip(t *testing.T, l *pitrLab) {
 	}
 }
 
+// A setting Postgres wants at least as high while replaying, raised since the
+// base backup, must not pause the replay.
+func TestPITR_RaisedMaxConnections_Docker(t *testing.T) {
+	t.Parallel()
+	l := newPITRLab(t, "17", false, false)
+	l.archiver()
+	gen := l.waitArchived(l.dbNow())
+	base := l.waitBase(gen)
+	l.sql(`ALTER SYSTEM SET max_connections = 300`)
+	l.sql(`ALTER SYSTEM SET max_locks_per_transaction = 200`)
+	l.must("restart", l.id+"-db")
+	l.waitReady(l.id + "-db")
+	l.sql(`INSERT INTO t (v) VALUES ('kept')`)
+	time.Sleep(time.Second)
+	target := l.dbNow()
+	time.Sleep(time.Second)
+	l.sql(`INSERT INTO t (v) VALUES ('too new')`)
+	l.waitArchived(l.dbNow())
+
+	r := l.newRestore(gen, base, target)
+	go func() { // a paused replay never ends
+		time.Sleep(90 * time.Second)
+		_, _ = l.run("kill", r.vol+"-s2")
+	}()
+	r.all()
+	if got := l.sqlAs(r.boot(), l.admin(), `SELECT string_agg(v, ',') FROM t`); got != "kept" {
+		t.Errorf("restored rows = %q, want kept", got)
+	}
+}
+
 // An idle target takes two passes. A commit the source makes in between must
 // not reach the second one, nor a restore whose pod restarted.
 func TestPITR_IdleTargetSourceMovesOn_Docker(t *testing.T) {

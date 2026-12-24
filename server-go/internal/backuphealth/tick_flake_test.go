@@ -83,7 +83,7 @@ func emits(cs *kubefake.Clientset) int {
 // newProcess mirrors Run's boot: a fresh Watcher seeded from the annotation.
 func newProcess(kc *kube.Client) *Watcher {
 	w := &Watcher{Kube: kc, Namespace: "kuso", Logger: slog.New(slog.DiscardHandler)}
-	w.lastState = w.loadState(context.Background())
+	w.loadState(context.Background())
 	return w
 }
 
@@ -134,6 +134,41 @@ func TestTick_FailedReadKeepsPreviousState(t *testing.T) {
 			t.Fatalf("one failed read emitted %d alerts", n)
 		}
 	})
+}
+
+// A boot whose read of the persisted state fails must not take the standing
+// alert for a new one, nor stay silent forever.
+func TestTick_FailedStateReadAtBoot(t *testing.T) {
+	ctx := context.Background()
+	kc, cs, _ := flakyCluster(t)
+	newProcess(kc).tick(ctx)
+	before := emits(cs)
+	fails := 0
+	cs.PrependReactor("get", "deployments", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if fails == 0 {
+			return false, nil, nil
+		}
+		fails--
+		return true, nil, errors.New("apiserver timeout")
+	})
+
+	fails = 2
+	w := newProcess(kc)
+	for range 3 {
+		w.tick(ctx)
+	}
+	if n := emits(cs) - before; n != 0 {
+		t.Fatalf("a failed read at boot re-sent %d alerts for an unchanged condition", n)
+	}
+
+	fails = 1000
+	w = newProcess(kc)
+	for range maxIncompleteTicks + 1 {
+		w.tick(ctx)
+	}
+	if n := emits(cs) - before; n != 1 {
+		t.Fatalf("with the state never readable: %d alerts, want 1", n)
+	}
 }
 
 // Keeping the previous state must be bounded: a check that can never be

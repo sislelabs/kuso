@@ -16,6 +16,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/testsh"
 )
 
 // cronJobDumpScript returns the dump initContainer's shell from
@@ -55,11 +56,22 @@ func cronJobDumpScript(t *testing.T) string {
 	return ""
 }
 
+// stubbedDumpScript is that script with its Postgres clients in stubs (the
+// server says it is a 16) and its files in a temporary directory.
+func stubbedDumpScript(t *testing.T, stubs string) string {
+	t.Helper()
+	if err := os.WriteFile(filepath.Join(stubs, "psql"), []byte("#!/bin/sh\necho 160014\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return strings.NewReplacer("/usr/libexec/postgresql${PGMAJOR}/", stubs+"/", "/backup/", t.TempDir()+"/").Replace(cronJobDumpScript(t))
+}
+
 // The scheduled control-plane backup must come back through the product's
 // restore path (DB-4) and leave the cluster encrypted (DB-5): the CronJob's
 // own dump script runs against a booted kuso schema, its encrypted output is
 // decrypted the way Upload does, and the restore script loads it over a live
 // database. A dump from before --clean (the old CronJob flags) must load too.
+// The database is the bundled Postgres 16 or an external, newer one.
 func TestControlPlaneBackupRestore_Docker(t *testing.T) {
 	if os.Getenv("KUSO_TEST_DOCKER") == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) to run it")
@@ -68,6 +80,16 @@ func TestControlPlaneBackupRestore_Docker(t *testing.T) {
 	if err != nil {
 		t.Fatal("KUSO_TEST_DOCKER is set but docker is not on PATH")
 	}
+	for _, pg := range []string{"postgres:16-alpine", "postgres:18"} {
+		t.Run(pg, func(t *testing.T) {
+			t.Parallel()
+			testControlPlaneRoundTrip(t, docker, pg)
+		})
+	}
+}
+
+func testControlPlaneRoundTrip(t *testing.T, docker, pgImage string) {
+	backupImage := testsh.BackupImage(t, docker)
 	run := func(args ...string) (string, error) {
 		out, err := exec.Command(docker, args...).CombinedOutput()
 		return string(out), err
@@ -81,7 +103,7 @@ func TestControlPlaneBackupRestore_Docker(t *testing.T) {
 		_, _ = run("network", "rm", id)
 	})
 	if out, err := run("run", "-d", "--name", id+"-pg", "--network", id, "-p", "127.0.0.1::5432",
-		"-e", "POSTGRES_USER=kuso", "-e", "POSTGRES_PASSWORD=pw", "-e", "POSTGRES_DB=kuso", "postgres:16-alpine"); err != nil {
+		"-e", "POSTGRES_USER=kuso", "-e", "POSTGRES_PASSWORD=pw", "-e", "POSTGRES_DB=kuso", pgImage); err != nil {
 		t.Fatalf("start postgres: %v\n%s", err, out)
 	}
 	portOut, err := run("port", id+"-pg", "5432/tcp")
@@ -123,7 +145,7 @@ func TestControlPlaneBackupRestore_Docker(t *testing.T) {
 		out, err := run("run", "--rm", "--network", id, "-u", "999", "-v", dir+":/backup",
 			"-e", "KUSO_DB_DSN="+netDSN, "-e", "KUSO_BACKUP_BUCKET=b", "-e", "KUSO_BACKUP_ENDPOINT=http://s3",
 			"-e", "AWS_ACCESS_KEY_ID=a", "-e", "AWS_SECRET_ACCESS_KEY=s", "-e", "BACKUP_ENCRYPTION_KEY="+key,
-			"--entrypoint", "bash", "postgres:16-bookworm", "-c", script+"\nmv \"$DUMP\" /backup/"+name)
+			"--entrypoint", "bash", backupImage, "-c", script+"\nmv \"$DUMP\" /backup/"+name)
 		if err != nil {
 			t.Fatalf("dump: %v\n%s", err, out)
 		}

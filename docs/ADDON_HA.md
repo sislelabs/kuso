@@ -16,6 +16,9 @@ install. `hack/install.sh` installs it (the bundled control-plane
 Postgres is itself a CNPG Cluster), but kuso doesn't manage or upgrade
 the CNPG operator after that.
 
+JetStream stores up to 90% of a NATS addon's disk (`storageSize`), HA or
+not, and refuses publishes past that. An addon with a 1Gi disk stores 1 GB.
+
 ## Prerequisites
 
 `hack/install.sh` installs CNPG for you (skipped if the CRD already

@@ -950,7 +950,7 @@ var siblingDumpRe = regexp.MustCompile(`^\d{8}T\d{6}Z\.db-(.*)\.sql\.gz$`)
 
 // siblingDBName accepts every database name the CronJobs dump that no client
 // can read as a connection string or an option.
-var siblingDBName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_$.-]{0,63}$`)
+var siblingDBName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_$. -]{0,63}$`)
 
 // siblingDumpDB returns the logical database a sibling dump key belongs to,
 // "" for a primary dump, or an error when the key claims to be a sibling

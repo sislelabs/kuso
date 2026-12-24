@@ -41,7 +41,7 @@ func TestPlatformJobImagePinsRefresh(t *testing.T) {
 		"server-go/internal/registryauth/probe.go":             {"busybox:1.38"},
 		"server-go/internal/releaserun/releaserun.go":          {"busybox:1.38"},
 		"server-go/internal/addons/s3_rotate.go":               {"pgsty/mc:RELEASE"},
-		"deploy/postgres-backup.yaml":                          {"postgres:16-bookworm", "amazon/aws-cli:"},
+		"deploy/postgres-backup.yaml":                          {"ghcr.io/sislelabs/kuso-backup:", "amazon/aws-cli:"},
 		"operator/helm-charts/kusocron/templates/cronjob.yaml": {"busybox:1.38", "curlimages/curl:"},
 		"operator/helm-charts/kusoaddon/templates/s3.yaml":     {"pgsty/mc:RELEASE"},
 	}
