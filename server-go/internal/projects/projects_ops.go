@@ -1359,6 +1359,12 @@ func (s *Service) deleteProjectCRs(ctx context.Context, gvr schema.GroupVersionR
 		item := &items[i]
 		if derr := s.Kube.Dynamic.Resource(gvr).Namespace(ns).
 			Delete(ctx, item.GetName(), metav1.DeleteOptions{}); derr != nil && !apierrors.IsNotFound(derr) {
+			// k3s answers 500, not 404, when the garbage collector removes the
+			// object during the delete.
+			if _, gerr := s.Kube.Dynamic.Resource(gvr).Namespace(ns).
+				Get(ctx, item.GetName(), metav1.GetOptions{}); apierrors.IsNotFound(gerr) {
+				continue
+			}
 			return fmt.Errorf("delete %s %s: %w", gvr.Resource, item.GetName(), derr)
 		}
 	}
