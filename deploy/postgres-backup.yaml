@@ -21,8 +21,8 @@
 # Two containers so no tooling is installed at runtime (the pod runs
 # as uid 999 with all capabilities dropped — apt-get/installers can't
 # work, and shouldn't):
-#   initContainer dump   (postgres:16-bookworm)  pg_dump → gzip → emptyDir (validated before handoff)
-#   container    upload  (amazon/aws-cli)        aws s3 cp ← emptyDir
+#   initContainer dump   (kuso-backup)     pg_dump → gzip → emptyDir (validated before handoff)
+#   container    upload  (amazon/aws-cli)  aws s3 cp ← emptyDir
 #
 # Restore: `kuso restore <file>` (POST /api/admin/restore) takes these
 # dumps as they are, encrypted or not; see docs/BACKUP_RESTORE.md.
@@ -76,10 +76,10 @@ spec:
               emptyDir: {}
           initContainers:
             - name: dump
-              # postgres image carries pg_dump. It only writes to the
-              # shared emptyDir — no runtime package installs (the pod
-              # runs non-root with all caps dropped; apt-get can't work).
-              image: postgres:16-bookworm@sha256:13549a9e842d6c688c77087e518976f54fa998fb961eeb642e9f86ff0af27caa
+              # The addon backup image: it carries pg_dump 16, 17 and 18,
+              # and an external control-plane database may be any of them.
+              # release.sh moves this pin with the addon one.
+              image: ghcr.io/sislelabs/kuso-backup:v0.58.1@sha256:48e75037adbaa3fcb8c445873ab695e13de32b1e0587033a3a2d25995e90bac1
               command: ["/bin/bash", "-c"]
               args:
                 - |
@@ -137,7 +137,17 @@ spec:
                   # autocommit, so through the transaction pooler they stay
                   # on pooled backends and break kuso-server's queries.
                   DIRECT_DSN=$(printf '%s' "$KUSO_DB_DSN" | sed -E 's#@kuso-pgbouncer((\.[A-Za-z0-9.-]+)?)(:[0-9]+)?/#@kuso-postgres-rw\1:5432/#')
-                  pg_dump --format=plain --no-owner --no-privileges \
+                  # pg_dump of the server's own major: an older one refuses
+                  # to connect, a newer one's dump doesn't load on the server.
+                  PGVER=$(psql -X -d "$DIRECT_DSN" -tAc "SHOW server_version_num")
+                  PGMAJOR=$(( PGVER / 10000 ))
+                  if [ "$PGMAJOR" -lt 16 ]; then PGMAJOR=16; fi
+                  PG_DUMP="/usr/libexec/postgresql${PGMAJOR}/pg_dump"
+                  if [ ! -x "$PG_DUMP" ]; then
+                    echo "ERROR: the control-plane database runs Postgres ${PGMAJOR} and this image has no pg_dump for it; nothing was backed up" >&2
+                    exit 1
+                  fi
+                  "$PG_DUMP" --format=plain --no-owner --no-privileges \
                     --clean --if-exists \
                     --quote-all-identifiers \
                     --exclude-table-data-and-children='"LogLine"' \
