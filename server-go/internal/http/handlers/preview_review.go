@@ -20,6 +20,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -40,17 +41,26 @@ type PreviewReviewHandler struct {
 	// Namespace is the home namespace (KusoProject CRs). Envs and
 	// services live in the project's spec.namespace when set.
 	Namespace string
+	// Announce tells the project about a decision. It must not block. nil =
+	// the decision is only recorded.
+	Announce func(db.PreviewReview)
 }
 
-func (h *PreviewReviewHandler) projectNamespace(ctx context.Context, project string) string {
+// project returns the namespace the project's envs live in and its default
+// repo.
+func (h *PreviewReviewHandler) project(ctx context.Context, project string) (ns, defaultRepo string) {
 	home := h.Namespace
 	if home == "" {
 		home = "kuso"
 	}
-	if p, err := h.Kube.GetKusoProject(ctx, home, project); err == nil && p != nil && p.Spec.Namespace != "" {
-		return p.Spec.Namespace
+	p, err := h.Kube.GetKusoProject(ctx, home, project)
+	if err != nil || p == nil {
+		return home, ""
 	}
-	return home
+	if p.Spec.DefaultRepo != nil {
+		defaultRepo = p.Spec.DefaultRepo.URL
+	}
+	return cmp.Or(p.Spec.Namespace, home), defaultRepo
 }
 
 // PublicReviewerView is the shape the reviewer page consumes. Strips
@@ -127,7 +137,7 @@ func (h *PreviewReviewHandler) GetByToken(w http.ResponseWriter, r *http.Request
 	// view without services rather than erroring (reviewer page
 	// already shows enough PR meta to start the conversation).
 	if h.Kube != nil {
-		ns := h.projectNamespace(ctx, review.Project)
+		ns, defaultRepo := h.project(ctx, review.Project)
 		envs, _ := h.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{
 			"kuso.sislelabs.com/project": review.Project,
 			"kuso.sislelabs.com/env":     "preview-pr-" + itoa(review.PRNumber),
@@ -146,6 +156,14 @@ func (h *PreviewReviewHandler) GetByToken(w http.ResponseWriter, r *http.Request
 				continue
 			}
 			if env.Spec.Host == "" {
+				continue
+			}
+			// Another repo's PR may have the same number.
+			repo := defaultRepo
+			if svc.Spec.Repo != nil && svc.Spec.Repo.URL != "" {
+				repo = svc.Spec.Repo.URL
+			}
+			if review.Repo != "" && kube.RepoIdentity(repo) != review.Repo {
 				continue
 			}
 			scheme := env.Spec.SchemeFor(env.Spec.Host)
@@ -215,6 +233,7 @@ func (h *PreviewReviewHandler) PostDecision(w http.ResponseWriter, r *http.Reque
 	if len(reviewer) > maxReviewer {
 		reviewer = strings.ToValidUTF8(reviewer[:maxReviewer], "")
 	}
+	before, _ := h.DB.GetPreviewReviewByToken(ctx, token)
 	if err := h.DB.SetPreviewReviewDecision(ctx, token, body.Decision, comment, reviewer); err != nil {
 		switch {
 		case errors.Is(err, sql.ErrNoRows):
@@ -230,6 +249,14 @@ func (h *PreviewReviewHandler) PostDecision(w http.ResponseWriter, r *http.Reque
 			writeErr(w, http.StatusInternalServerError, "internal error")
 		}
 		return
+	}
+	if h.Announce != nil {
+		// Sent again word for word, it is nothing new.
+		if after, err := h.DB.GetPreviewReviewByToken(ctx, token); err != nil {
+			slog.Default().Error("preview review: decision not announced", "err", err)
+		} else if before == nil || before.Decision != after.Decision || before.DecisionComment != after.DecisionComment || before.DecidedBy != after.DecidedBy {
+			h.Announce(*after)
+		}
 	}
 	// Re-render the view so the reviewer page can re-baseline without
 	// a second fetch.

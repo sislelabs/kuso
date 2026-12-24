@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,7 +23,7 @@ func TestPreviewReview_GetByToken_EmptyServicesIsArray(t *testing.T) {
 	if _, err := d.ExecContext(ctx, `TRUNCATE TABLE "PreviewReview" RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatalf("truncate PreviewReview: %v", err)
 	}
-	rev, err := d.CreatePreviewReview(ctx, db.PreviewReview{
+	rev, _, err := d.CreatePreviewReview(ctx, db.PreviewReview{
 		Project: "p1", PRNumber: 3, PRTitle: "x", HeadRef: "feat", BaseRef: "main",
 	})
 	if err != nil {
@@ -50,7 +51,7 @@ func TestPreviewReview_DecisionCapsKeepUTF8(t *testing.T) {
 	if _, err := d.ExecContext(ctx, `TRUNCATE TABLE "PreviewReview" RESTART IDENTITY CASCADE`); err != nil {
 		t.Fatal(err)
 	}
-	rev, err := d.CreatePreviewReview(ctx, db.PreviewReview{Project: "p1", PRNumber: 4, PRTitle: "x", HeadRef: "feat", BaseRef: "main"})
+	rev, _, err := d.CreatePreviewReview(ctx, db.PreviewReview{Project: "p1", PRNumber: 4, PRTitle: "x", HeadRef: "feat", BaseRef: "main"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -61,5 +62,29 @@ func TestPreviewReview_DecisionCapsKeepUTF8(t *testing.T) {
 	r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/api/reviews/"+rev.Token+"/decision", strings.NewReader(body)))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPreviewReview_DecisionIsAnnouncedOnce(t *testing.T) {
+	d := openHandlerTestDB(t)
+	ctx := context.Background()
+	if _, err := d.ExecContext(ctx, `TRUNCATE TABLE "PreviewReview" RESTART IDENTITY CASCADE`); err != nil {
+		t.Fatal(err)
+	}
+	rev, _, err := d.CreatePreviewReview(ctx, db.PreviewReview{Project: "p1", Repo: "github.com/a/b", PRNumber: 5})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	r := chi.NewRouter()
+	(&httphandlers.PreviewReviewHandler{DB: d, Announce: func(rev db.PreviewReview) {
+		got = append(got, rev.Repo+" "+rev.Decision+" "+rev.DecidedBy)
+	}}).Mount(r)
+	for _, decision := range []string{"approved", "approved", "nonsense", "denied"} {
+		body := strings.NewReader(`{"decision":"` + decision + `","reviewer":"c"}`)
+		r.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/api/reviews/"+rev.Token+"/decision", body))
+	}
+	if want := []string{"github.com/a/b approved c", "github.com/a/b denied c"}; !slices.Equal(got, want) {
+		t.Errorf("announced %q, want %q", got, want)
 	}
 }

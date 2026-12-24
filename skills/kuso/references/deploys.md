@@ -208,6 +208,15 @@ the project's pattern gets its own preview environment.
 - Known gap: a worker that runs another service's image (`fromService`) gets
   no image in a branch env.
 
+## Reviewer links
+
+On an instance with `KUSO_REVIEW_BASE_URL`, kuso comments a reviewer link on
+each new preview's PR. Whoever has it can open the preview and approve it, ask
+for changes or deny it, without a kuso account. The decision is posted on the
+PR (GitHub App repos; one comment, updated if they decide again) and sent as a
+`preview.reviewed` notification. It gates nothing: merging is up to you. A
+closed PR's link stops working, and works again when the PR is reopened.
+
 ## Idle previews are removed
 
 On for every project: a PR preview or branch env with no push for 7 days is
