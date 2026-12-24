@@ -251,23 +251,8 @@ func installMCP(ctx context.Context, dest string) error {
 	if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 		return fmt.Errorf("create %s: %w", filepath.Dir(dest), err)
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(dest), ".kuso-mcp-*")
-	if err != nil {
-		return fmt.Errorf("write kuso-mcp: %w", err)
-	}
-	defer os.Remove(tmp.Name())
-	if _, err := tmp.Write(bin); err != nil {
-		_ = tmp.Close()
-		return fmt.Errorf("write kuso-mcp: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("write kuso-mcp: %w", err)
-	}
-	if err := os.Chmod(tmp.Name(), 0o755); err != nil {
-		return fmt.Errorf("write kuso-mcp: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), dest); err != nil {
-		return fmt.Errorf("write kuso-mcp: %w", err)
+	if err := replaceFile(dest, bin, signedAs(ver, false, "--version")); err != nil {
+		return fmt.Errorf("install kuso-mcp: %w", err)
 	}
 	return nil
 }

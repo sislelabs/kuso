@@ -10,7 +10,7 @@
 #      tagged version.
 #      The binary is checked against the release's SHA256SUMS, and
 #      SHA256SUMS against the kuso release key when OpenSSL 3 is on PATH.
-#      A release without one (or a host without sha256sum/shasum) is
+#      A release without either (or a host without sha256sum/shasum) is
 #      refused unless KUSO_CLI_ALLOW_UNVERIFIED=1.
 #   2. Fall back to building the same tag from source if git + Go are
 #      on PATH (the CLI module path is `kuso`, so `go install` from
@@ -105,29 +105,22 @@ sha256_file() {
 # unverified <reason>: refuses, unless KUSO_CLI_ALLOW_UNVERIFIED=1.
 unverified() {
   if [ "${KUSO_CLI_ALLOW_UNVERIFIED:-0}" = "1" ]; then
-    warn "$1 — installing without a checksum check (KUSO_CLI_ALLOW_UNVERIFIED=1)"
+    warn "$1 — installing it unverified (KUSO_CLI_ALLOW_UNVERIFIED=1)"
     return 0
   fi
   die "$1 — refusing to install an unverified binary. Set KUSO_CLI_ALLOW_UNVERIFIED=1 to accept it"
 }
 
-# newer <a> <b>: true when version a (X.Y.Z) is newer than b.
-newer() {
-  awk -v a="$1" -v b="$2" 'BEGIN {
-    sub(/^v/, "", a); sub(/-.*/, "", a); split(a, x, "."); split(b, y, ".")
-    for (i = 1; i <= 3; i++) { if (x[i]+0 > y[i]+0) exit 0; if (x[i]+0 < y[i]+0) exit 1 }
-    exit 1
-  }'
-}
-
 # verify_signature <SHA256SUMS file>: dies when the release key did not sign
-# it. Releases up to LAST_UNSIGNED have no signature; a newer one without
-# an OpenSSL 3 to check it with is refused unless KUSO_CLI_ALLOW_UNVERIFIED=1.
+# it. No signature, or no OpenSSL 3 to check it with, is refused unless
+# KUSO_CLI_ALLOW_UNVERIFIED=1. That includes releases up to LAST_UNSIGNED,
+# which never had one: "latest" can be pointed at an old tag.
+SIGNED=0
 verify_signature() {
   sig="$(mktemp)"
   if ! curl -fsSL -o "$sig" "https://github.com/${REPO}/releases/download/${VERSION}/SHA256SUMS.sig" 2>/dev/null; then
     rm -f "$sig"
-    newer "$VERSION" "$LAST_UNSIGNED" && unverified "release ${VERSION} has no SHA256SUMS.sig"
+    unverified "release ${VERSION} has no SHA256SUMS.sig (releases up to v${LAST_UNSIGNED} never had one)"
     return 0
   fi
   # macOS's /usr/bin/openssl is LibreSSL, which can't verify Ed25519;
@@ -141,7 +134,7 @@ verify_signature() {
   done
   if [ -z "$ossl" ]; then
     rm -f "$sig"
-    newer "$VERSION" "$LAST_UNSIGNED" && unverified "can't check the release signature without OpenSSL 3 (brew install openssl@3, or point KUSO_CLI_OPENSSL at one)"
+    unverified "can't check the release signature without OpenSSL 3 (brew install openssl@3, or point KUSO_CLI_OPENSSL at one)"
     return 0
   fi
   raw="$(mktemp)"; pub="$(mktemp)"
@@ -152,6 +145,7 @@ verify_signature() {
   "$ossl" pkeyutl -verify -pubin -keyform DER -inkey "$pub" -rawin -in "$1" -sigfile "$raw" >/dev/null 2>&1 && ok=1
   rm -f "$sig" "$raw" "$pub"
   [ "$ok" = "1" ] || die "SHA256SUMS of ${VERSION} is not signed by the kuso release key — refusing to install"
+  SIGNED=1
   log "signature verified"
 }
 
@@ -184,22 +178,38 @@ verify_checksum() {
   log "checksum of $2 verified (${got})"
 }
 
+# install_binary <file> <dest> <version argument>: moves file into place. A
+# signed one has to be the release asked for: SHA256SUMS doesn't name its
+# release, so an old release's files under a new tag pass the other checks.
+install_binary() {
+  chmod +x "$1"
+  mv "$1" "$2.new"
+  if [ "$SIGNED" = "1" ]; then
+    home="$(mktemp -d)"
+    said="$(cd "$home" && env -u KUSO_TOKEN -u KUSO_URL -u KUSO_API_URL HOME="$home" KUSO_AUTO_UPDATE=0 "$2.new" "$3" 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -n1 || true)"
+    rm -rf "$home"
+    if [ "v${said}" != "v${VERSION#v}" ]; then
+      rm -f "$2.new"
+      die "the files of release ${VERSION} say they are ${said:-of no version} — refusing to install"
+    fi
+  fi
+  mv "$2.new" "$2"
+}
+
 if [ -n "$URL" ]; then
   log "trying ${URL}"
   TMP="$(mktemp)"
   if curl -fsSL -o "$TMP" "$URL" 2>/dev/null && [ -s "$TMP" ]; then
     fetch_sums
     verify_checksum "$TMP" "$ASSET"
-    chmod +x "$TMP"
-    mv "$TMP" "$DEST"
+    install_binary "$TMP" "$DEST" version
     log "installed kuso ${VERSION} to ${DEST}"
     if [ "${KUSO_CLI_SKIP_MCP:-0}" != "1" ]; then
       TMP="$(mktemp)"
       # Releases up to LAST_UNSIGNED have no kuso-mcp.
       if curl -fsSL -o "$TMP" "https://github.com/${REPO}/releases/download/${VERSION}/${MCP_ASSET}" 2>/dev/null && [ -s "$TMP" ]; then
         verify_checksum "$TMP" "$MCP_ASSET"
-        chmod +x "$TMP"
-        mv "$TMP" "$MCP_DEST"
+        install_binary "$TMP" "$MCP_DEST" --version
         log "installed kuso-mcp ${VERSION} to ${MCP_DEST}"
       else
         rm -f "$TMP"
