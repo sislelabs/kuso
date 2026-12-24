@@ -853,6 +853,18 @@ func (h *ProjectsHandler) needsBackups(ctx context.Context) ([]needs.Item, error
 				it.Since = timePtr(ts)
 			}
 			out = append(out, it)
+		case b.Unprotected && b.InstanceShared:
+			// The shared server's next nightly run makes the first one, and the
+			// project can't start it.
+		case b.Unprotected && b.ScheduleConfigured:
+			out = append(out, needs.Item{
+				ID: needs.ID(needs.KindBackupMissing, b.Project, addon), Kind: needs.KindBackupMissing, Severity: needs.Low,
+				Project: b.Project, Addon: addon,
+				Title:  fmt.Sprintf("%s has no backup yet", addon),
+				Cause:  "Backups are scheduled, but the first one hasn't run.",
+				Impact: "Until then its data can't be brought back if the disk or the database is lost.",
+				Fixes:  []needs.Fix{needs.PlaybookFix(playbooks.RerunBackup, "", t)},
+			})
 		case b.Unprotected:
 			out = append(out, needs.Item{
 				ID: needs.ID(needs.KindBackupMissing, b.Project, addon), Kind: needs.KindBackupMissing, Severity: needs.Medium,
