@@ -62,13 +62,16 @@ func (d *DB) CreatePreviewReview(ctx context.Context, in PreviewReview) (rev *Pr
 	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('previewreview:' || $1 || ':' || $2::text))`, in.Project, in.PRNumber); err != nil {
 		return nil, false, fmt.Errorf("lock review: %w", err)
 	}
-	// A row without a repo is from before the column: it is this PR's.
+	// A row without a repo is from before the column. The number alone
+	// doesn't make it this PR's: its link would then decide on another
+	// repo's PR.
 	existing, err := scanPreviewReview(tx.QueryRowContext(ctx, `
 		UPDATE "PreviewReview" SET "closedAt" = NULL, "repo" = $3
 		 WHERE id = (SELECT id FROM "PreviewReview"
-		              WHERE project = $1 AND "prNumber" = $2 AND "repo" IN ($3, '')
+		              WHERE project = $1 AND "prNumber" = $2
+		                AND ("repo" = $3 OR "repo" = '' AND "headRef" = $4 AND "prAuthor" = $5)
 		              ORDER BY "repo" DESC, "createdAt" LIMIT 1)
-		RETURNING `+previewReviewCols, in.Project, in.PRNumber, in.Repo))
+		RETURNING `+previewReviewCols, in.Project, in.PRNumber, in.Repo, in.HeadRef, in.PRAuthor))
 	if err == nil {
 		return existing, false, tx.Commit()
 	}
