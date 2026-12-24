@@ -36,58 +36,29 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"kuso/server/internal/audit"
 )
 
-// manifestStore is a short-lived nonce set: the CSRF guard for the
-// App-Manifest round-trip. A state issued by the authed ManifestConfig
-// must be consumable by the public ManifestCallback — and those mount on
-// two separate handler instances (different router functions) — so the
-// store is a PACKAGE-LEVEL singleton (globalManifestStore) rather than
-// per-handler. The flow completes in seconds and a lost entry just means
-// "start over", so no persistence needed. Mutex-guarded since the two
-// routes can be hit concurrently.
-type manifestStore struct {
-	mu     sync.Mutex
-	states map[string]time.Time
-}
+const (
+	manifestCallbackPath = "/api/github/manifest-callback"
+	// manifestStateTTL is how long the user may take on GitHub's page.
+	manifestStateTTL = 10 * time.Minute
+)
 
-func newManifestStore() *manifestStore { return &manifestStore{states: map[string]time.Time{}} }
-
-// globalManifestStore is shared across every GithubConfigureHandler so
-// the issue/consume pair works across the public + authed instances.
-var globalManifestStore = newManifestStore()
-
-func (m *manifestStore) issue() string {
-	b := make([]byte, 16)
+// manifestAppName is a name to propose to GitHub, where App names are
+// unique and at most 34 characters: the host's first label and a suffix,
+// so a retry doesn't ask for the name the last attempt took.
+func manifestAppName(host string) string {
+	label, _, _ := strings.Cut(host, ".")
+	label, _, _ = strings.Cut(label, ":")
+	if len(label) > 24 {
+		label = strings.TrimRight(label[:24], "-")
+	}
+	b := make([]byte, 2)
 	_, _ = rand.Read(b)
-	s := hex.EncodeToString(b)
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	// Opportunistic GC of expired states on each issue (bounded set).
-	cutoff := time.Now().Add(-10 * time.Minute)
-	for k, t := range m.states {
-		if t.Before(cutoff) {
-			delete(m.states, k)
-		}
-	}
-	m.states[s] = time.Now()
-	return s
-}
-
-func (m *manifestStore) consume(s string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	t, ok := m.states[s]
-	if !ok || time.Since(t) > 10*time.Minute {
-		delete(m.states, s)
-		return false
-	}
-	delete(m.states, s)
-	return true
+	return "kuso-" + label + "-" + hex.EncodeToString(b)
 }
 
 // githubAppManifest is the manifest schema GitHub accepts at
@@ -121,25 +92,18 @@ func (h *GithubConfigureHandler) ManifestConfig(w http.ResponseWriter, r *http.R
 	// untrusted peer can no longer point the created App's webhook /
 	// callback / redirect URLs at an attacker domain.
 	base := publicBaseURL(r)
-	// App name must be globally unique on GitHub; derive from the host's
-	// first label + a short suffix so retries after a name clash differ.
 	host := strings.TrimPrefix(base, "https://")
 	host = strings.TrimPrefix(host, "http://")
-	label := host
-	if i := strings.IndexByte(label, '.'); i > 0 {
-		label = label[:i]
-	}
-	name := "kuso-" + label
 
 	manifest := githubAppManifest{
-		Name:           name,
+		Name:           manifestAppName(host),
 		URL:            base + "/",
 		HookAttributes: map[string]string{"url": base + "/api/github/webhook"},
 		// redirect_url is where GitHub sends the temporary code after the
 		// user creates the App. setup_url is where it sends them after
 		// they INSTALL it (existing SetupCallback). callback_urls is the
 		// OAuth login callback.
-		RedirectURL:  base + "/api/github/manifest-callback",
+		RedirectURL:  base + manifestCallbackPath,
 		CallbackURLs: []string{base + "/api/auth/github/callback"},
 		SetupURL:     base + "/api/github/setup-callback",
 		Public:       false,
@@ -162,7 +126,11 @@ func (h *GithubConfigureHandler) ManifestConfig(w http.ResponseWriter, r *http.R
 		},
 	}
 
-	state := h.manifests().issue()
+	state, err := h.Issuer.SignCallbackState(manifestCallbackPath, manifestStateTTL)
+	if err != nil {
+		h.fail(w, "sign state", err)
+		return
+	}
 	postURL := "https://github.com/settings/apps/new"
 	if org := strings.TrimSpace(r.URL.Query().Get("org")); org != "" {
 		postURL = "https://github.com/organizations/" + org + "/settings/apps/new"
@@ -203,7 +171,7 @@ func (h *GithubConfigureHandler) ManifestCallback(w http.ResponseWriter, r *http
 		http.Redirect(w, r, "/settings/github?error=missing_code", http.StatusFound)
 		return
 	}
-	if state == "" || !h.manifests().consume(state) {
+	if !h.Issuer.ConsumeCallbackState(r.Context(), state, manifestCallbackPath) {
 		http.Redirect(w, r, "/settings/github?error=bad_state", http.StatusFound)
 		return
 	}

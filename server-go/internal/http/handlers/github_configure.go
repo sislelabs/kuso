@@ -51,14 +51,8 @@ type GithubConfigureHandler struct {
 	Namespace string // kuso namespace, defaults to "kuso"
 	Audit     *audit.Service
 	Logger    *slog.Logger
-}
-
-// manifests returns the shared package-level manifest CSRF store. It's a
-// singleton (not per-handler) so the state issued by the authed
-// ManifestConfig is consumable by the public ManifestCallback, which
-// runs on a different handler instance.
-func (h *GithubConfigureHandler) manifests() *manifestStore {
-	return globalManifestStore
+	// Issuer signs the state of the App-Manifest round trip.
+	Issuer *auth.Issuer
 }
 
 // Mount wires the AUTHED routes onto the authed router.
@@ -75,7 +69,7 @@ func (h *GithubConfigureHandler) Mount(r chi.Router) {
 // with no kuso bearer). The manifest callback is CSRF-gated by the
 // single-use `state` issued from the admin-only ManifestConfig.
 func (h *GithubConfigureHandler) MountPublic(r chi.Router) {
-	r.Get("/api/github/manifest-callback", h.ManifestCallback)
+	r.Get(manifestCallbackPath, h.ManifestCallback)
 }
 
 // SetupStatus reports whether the App is configured and (if so) which
