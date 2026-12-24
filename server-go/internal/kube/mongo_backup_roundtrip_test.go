@@ -12,14 +12,22 @@ import (
 )
 
 // The MongoDB backup CronJob and restore script, run in the backup image
-// built from this tree against a real mongo (the default version): in place,
+// built from this tree against a real mongo (the default version and
+// the one before it): in place,
 // into an addon whose database has another name, and with a damaged dump. The
 // conn user is root, so databases beside MONGO_DB, users and roles the app
 // made are part of the addon's data.
 func TestMongoBackupRestore_Docker(t *testing.T) {
+	for _, mongoImage := range []string{"mongo:7", "mongo:8"} {
+		t.Run(strings.ReplaceAll(mongoImage, ":", "-"), func(t *testing.T) {
+			testMongoRoundTrip(t, mongoImage)
+		})
+	}
+}
+
+func testMongoRoundTrip(t *testing.T, mongoImage string) {
 	docker := requireDocker(t)
 	image := testsh.BackupImage(t, docker)
-	const mongoImage = "mongo:8"
 	ensureImage(t, docker, mongoImage)
 	script := renderedCronJobScript(t, "mongodb")
 
