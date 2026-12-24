@@ -83,6 +83,12 @@ const (
 	// (DNS lookup or connection failure). An infrastructure problem, not
 	// the user's repo.
 	KindCloneUnreachable Kind = "clone_unreachable"
+	// KindBuildPathNotFound is the service's build path (a monorepo subdir)
+	// missing from the repository.
+	KindBuildPathNotFound Kind = "build_path_not_found"
+	// KindBuildInterrupted is the build's container disappearing under it:
+	// its node or the container runtime restarted.
+	KindBuildInterrupted Kind = "build_interrupted"
 )
 
 // Tab is the overlay tab slug the UI should open on. Kept as a string
@@ -176,6 +182,14 @@ type Signal struct {
 	PreviousServing bool
 }
 
+// ReasonContainerLost is the termination reason the container runtime
+// reports for a container it lost track of, which happens when the node or
+// the runtime restarts. No process exits with it.
+const ReasonContainerLost = "Unknown"
+
+// BuildInterruptedSummary is the message of a KindBuildInterrupted build.
+const BuildInterruptedSummary = "The server running the build restarted, so the build was cut off. Not a problem in your code."
+
 // Classify inspects pod-status signal + the last N log lines and
 // returns a Classification. logLines should already be tail-sliced
 // (the caller knows what "the relevant tail" looks like for its
@@ -185,9 +199,21 @@ type Signal struct {
 // matches. A pod with OOMKilled reason classifies as OOM even if its
 // logs also contain "Address already in use" from an earlier boot.
 func Classify(logLines []string, sig Signal) Classification {
+	logLines = stripLines(logLines)
 	// Pod-status signals first — these are unambiguous when present.
 	// Exception: CrashLoopBackOff only says "it keeps dying"; a log line
 	// naming a dropped capability is the actual cause, so it wins.
+	if sig.Reason == ReasonContainerLost && !sig.Runtime {
+		return Classification{
+			Kind:    KindBuildInterrupted,
+			Tab:     TabLogs,
+			Summary: BuildInterruptedSummary,
+			Remediation: &Remediation{
+				Title:  "Run the build again",
+				Detail: "The node or its container runtime restarted while the build ran. Nothing in the repo needs to change; building the same commit again normally succeeds.",
+			},
+		}
+	}
 	c, ok := classifyFromSignal(sig)
 	if ok && c.Kind != KindCrashLoop {
 		return c
@@ -261,6 +287,7 @@ func matchRuntimeLines(logLines []string, withCrashLoop bool) (Classification, b
 // KindReleaseFailed with the last log line as the hint, since a migration
 // tool usually prints its reason last.
 func ClassifyRelease(logLines []string) Classification {
+	logLines = stripLines(logLines)
 	if c := Classify(logLines, Signal{}); c.Kind != KindGeneric {
 		return c
 	}
@@ -481,6 +508,24 @@ var logDetectors = []logDetector{
 			return &Remediation{
 				Title:  "Check the cluster's outbound network and DNS",
 				Detail: "The clone step couldn't connect to the git host. The repository is fine; the build node couldn't resolve or reach the host. Check DNS and outbound internet access from the cluster's nodes, then redeploy.",
+			}
+		},
+	},
+
+	// The configured build path isn't in the repo. Each build step starts
+	// with a cd into it, so the shell's own error is the whole log.
+	{
+		kind:      KindBuildPathNotFound,
+		tab:       TabBuild,
+		buildTime: true,
+		re:        buildPathMissingRe,
+		summarize: func(line string) string {
+			return "The build path " + buildPathMissingRe.FindStringSubmatch(line)[1] + " doesn't exist in the repository."
+		},
+		remediate: func(line string, tail []string) *Remediation {
+			return &Remediation{
+				Title:  "Fix the build path",
+				Detail: "kuso builds the service from this directory of the repository, and the commit doesn't have it. Set the path in Settings → Source (or with `kuso service set <project> <service> --path <dir>`), relative to the repository root, and check that the directory is committed on this branch.",
 			}
 		},
 	},
@@ -766,6 +811,8 @@ var logDetectors = []logDetector{
 // don't match that convention exist but are rare and the cost of a
 // false miss is just a less-specific summary string.
 var envNameRE = regexp.MustCompile(`[A-Z][A-Z0-9_]{1,63}`)
+
+var buildPathMissingRe = regexp.MustCompile(`\bcd: (?:line \d+: )?(?:can't cd to )?/workspace/src/([^\s:]+)`)
 
 var unreachableHostRe = regexp.MustCompile(`(?i)(?:could not resolve host(?:name)?:?\s*|unable to access 'https?://)([A-Za-z0-9.-]+)`)
 

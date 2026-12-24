@@ -96,9 +96,15 @@ func stateBadge(state string) string {
 	case StateRegressed:
 		return "❌ regressed"
 	case StateInconclusive:
-		return "⚪ not enough traffic to judge"
+		return "⚪ not verified"
 	}
 	return "⏳ checking"
+}
+
+// NodeRestarted reports whether a server restart kept v from being judged.
+func NodeRestarted(v db.DeployVerdict) bool {
+	var sig Signals
+	return json.Unmarshal(v.Signals, &sig) == nil && sig.NodeRestarted
 }
 
 // CommitState is the commit status a verdict posts.

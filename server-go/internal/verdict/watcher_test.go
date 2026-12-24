@@ -18,11 +18,13 @@ import (
 type fakeCluster struct {
 	envs     []Env
 	restarts int
+
+	nodeRestarted bool
 }
 
 func (f *fakeCluster) Envs(context.Context) ([]Env, error) { return f.envs, nil }
-func (f *fakeCluster) PodHealth(context.Context, string, string, time.Time) (int, int, bool) {
-	return f.restarts, 0, true
+func (f *fakeCluster) PodHealth(context.Context, string, string, time.Time) (Health, bool) {
+	return Health{Restarts: f.restarts, NodeRestarted: f.nodeRestarted}, true
 }
 
 type memStore struct {
@@ -465,5 +467,24 @@ func TestWatcherInconclusiveNotifiesNobody(t *testing.T) {
 	r.tick(e)
 	if got := r.row(1); got.State != StateInconclusive || len(*r.sent) != 0 || len(*r.reports) != 1 {
 		t.Fatalf("%s: %d notifications, %d reports; want inconclusive, none, one", got.State, len(*r.sent), len(*r.reports))
+	}
+}
+
+func TestWatcherNodeRestartRevertsNothing(t *testing.T) {
+	r := newRig(t)
+	e := env("b2", "reg/web:2", r.now)
+	e.Verify = &kube.KusoServiceVerify{Guard: true}
+	r.tick(env("b1", "reg/web:1", r.now.Add(-time.Hour)))
+	r.now = r.now.Add(time.Hour)
+	e.ServingSince = r.now
+	r.tick(e)
+	r.cluster.nodeRestarted = true
+	r.now = r.now.Add(3 * time.Minute)
+	r.tick(e)
+	if got := r.row(1); got.State != StateInconclusive || !NodeRestarted(got) {
+		t.Errorf("verdict = %s %q, want inconclusive for the node restart", got.State, got.Summary)
+	}
+	if len(r.acts.reverts) != 0 {
+		t.Error("a node restart rolled the deploy back")
 	}
 }

@@ -358,10 +358,9 @@ func (p *Poller) syncCommitStatuses(ctx context.Context, ns string, builds []kub
 					Major: build.Annotations[annBumpMajor] == "true",
 				})
 			}
-			patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q,%q:%q}}}`,
-				annCommitStatus, key, annCommitStatusContext, statusCtx)
-			if _, perr := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-				Patch(sctx, build.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); perr != nil {
+			if perr := p.Svc.Kube.PatchCR(sctx, kube.GVRBuilds, ns, build.Name, kube.CRPatch{Annotations: map[string]any{
+				annCommitStatus: key, annCommitStatusContext: statusCtx,
+			}}); perr != nil {
 				// The in-memory statusPosted entry still dedupes until restart.
 				p.logger().Warn("stamp commit-status annotation", "build", build.Name, "err", perr)
 			}

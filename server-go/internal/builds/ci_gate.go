@@ -21,9 +21,6 @@ import (
 	"os"
 	"time"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-
 	"kuso/server/internal/kube"
 )
 
@@ -225,13 +222,11 @@ func (p *Poller) evaluateCIGate(ctx context.Context, ns string, b *kube.KusoBuil
 
 // setCIGate stamps the gate state. msg "" clears the build message.
 func (p *Poller) setCIGate(ctx context.Context, ns string, b *kube.KusoBuild, state, msg string) {
-	msgJSON := "null"
+	annotations := map[string]any{annCIGate: state, annMessage: nil}
 	if msg != "" {
-		msgJSON = fmt.Sprintf("%q", msg)
+		annotations[annMessage] = msg
 	}
-	patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q,%q:%s}}}`, annCIGate, state, annMessage, msgJSON)
-	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-		Patch(ctx, b.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+	if err := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{Annotations: annotations}); err != nil {
 		p.logger().Warn("ci gate: stamp state", "build", b.Name, "state", state, "err", err)
 		return
 	}

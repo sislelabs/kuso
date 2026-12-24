@@ -155,12 +155,18 @@ The placeholder dance keeps both properties.
 
 For pure static builds (Vite, CRA, plain `next export`), kuso's
 `runtime: static` generates its own Dockerfile (output copied into
-`nginx:1.30-alpine`) with no hook for a startup script. To substitute
+`nginx:1.30-alpine`, listening on `$PORT` as an ordinary user) with no
+hook for a startup script. To substitute
 at startup, use `runtime: dockerfile` with an nginx stage whose
 entrypoint runs the substitution on the static output before nginx
 starts (or point `static.runtimeImage` at such an image). The same
 script works — point `cd` and `find` at the served directory instead
 of `.next/`, and `exec nginx -g 'daemon off;'` instead of `node`.
+
+kuso only adds your files to an image you set in `static.runtimeImage`.
+It has to listen on `$PORT` and run without any Linux capability, which
+the stock nginx image can't do with its own config:
+`nginxinc/nginx-unprivileged` can (it listens on 8080).
 
 ## Secrets
 

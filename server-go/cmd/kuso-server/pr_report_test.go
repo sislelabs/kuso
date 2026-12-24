@@ -119,3 +119,14 @@ func TestPRReport_OneReportAtATimePerPR(t *testing.T) {
 		t.Error("another PR's report had to wait")
 	}
 }
+
+func TestBumpCommitState_NodeRestartIsNotGreen(t *testing.T) {
+	restarted := db.DeployVerdict{State: verdict.StateInconclusive, Signals: []byte(`{"nodeRestarted":true}`)}
+	if got := bumpCommitState(restarted); got != "failure" {
+		t.Errorf("a check cut short by a node restart posts %q, which would automerge the bump", got)
+	}
+	quiet := db.DeployVerdict{State: verdict.StateInconclusive, Signals: []byte(`{}`)}
+	if got := bumpCommitState(quiet); got != "success" {
+		t.Errorf("a check without enough traffic posts %q, want success as before", got)
+	}
+}
