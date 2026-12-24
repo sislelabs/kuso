@@ -1,8 +1,10 @@
 package kusoCli
 
 import (
+	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -59,6 +61,11 @@ var plainRules = []plainRule{
 		nil},
 	{regexp.MustCompile(`forbidden: User "system:serviceaccount:[^"]*"`), "the kuso server isn't allowed to do this on the cluster; an admin has to grant it (see kuso health)",
 		nil},
+}
+
+// callRules are about the call to kuso itself. An error kuso answered with
+// can say the same of something behind it, so they don't apply to one.
+var callRules = []plainRule{
 	{unreachableRE, "the kuso server can't be reached",
 		always("kuso doctor")},
 	{regexp.MustCompile(`context deadline exceeded|Client\.Timeout exceeded`), "the kuso server didn't answer in time",
@@ -68,8 +75,13 @@ var plainRules = []plainRule{
 // plainError is what the terminal shows for err: the message, with a plain
 // sentence ahead of any Kubernetes term in it and the command to run next.
 // -o json keeps the raw message.
-func plainError(msg, project, service string) string {
-	for _, r := range plainRules {
+func plainError(err error, project, service string) string {
+	msg := err.Error()
+	rules := plainRules
+	if !errors.As(err, new(*apiError)) {
+		rules = slices.Concat(plainRules, callRules)
+	}
+	for _, r := range rules {
 		if !r.re.MatchString(msg) {
 			continue
 		}

@@ -15,7 +15,10 @@
 package kusoCli
 
 import (
+	"encoding/json"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -83,6 +86,9 @@ var environmentDomainRmCmd = &cobra.Command{
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
 		project, service, env, host := args[0], args[1], args[2], args[3]
+		if err := requireEnvDomain(project, service, env, host); err != nil {
+			return err
+		}
 		// Same guard + wording as the twin `domains remove` — the live
 		// hostname goes dark either way.
 		if err := confirmDestructive(envDomainRmYes,
@@ -97,6 +103,34 @@ var environmentDomainRmCmd = &cobra.Command{
 		fmt.Printf("removed %s from %s/%s env %s\n", host, project, service, env)
 		return nil
 	},
+}
+
+// requireEnvDomain fails when env doesn't serve host, which the server's
+// remove answers with success. An env this can't read is left to the server.
+func requireEnvDomain(project, service, env, host string) error {
+	resp, err := api.GetEnvironment(project, envCRName(project, service, env))
+	if checkRespErr(resp, err) != nil {
+		return nil
+	}
+	var cr struct {
+		Spec struct {
+			AdditionalHosts []string `json:"additionalHosts"`
+			WildcardDomains []struct {
+				Host string `json:"host"`
+			} `json:"wildcardDomains"`
+		} `json:"spec"`
+	}
+	if err := json.Unmarshal(resp.Body(), &cr); err != nil {
+		return fmt.Errorf("decode environment: %w", err)
+	}
+	hosts := cr.Spec.AdditionalHosts
+	for _, w := range cr.Spec.WildcardDomains {
+		hosts = append(hosts, w.Host)
+	}
+	if slices.ContainsFunc(hosts, func(h string) bool { return strings.EqualFold(h, strings.TrimSpace(host)) }) {
+		return nil
+	}
+	return fmt.Errorf("%s is not bound to %s/%s env %s", host, project, service, env)
 }
 
 var environmentDomainSetCmd = &cobra.Command{

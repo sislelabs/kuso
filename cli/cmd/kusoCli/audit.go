@@ -37,8 +37,8 @@ var auditCmd = &cobra.Command{
 	Long: `Read the kuso audit log. With no flags this is the instance-wide view,
 which is admin-only. Name a project for a project-scoped read
 (project Viewer is enough), or a project and a service for one
-service's deploy history (--app <project>[/<service>] does the same). Use --phase to narrow the per-service read to
-a deploy phase (default "production").`,
+service's history (--app <project>[/<service>] does the same). Use --phase
+to narrow the per-service read to one environment, e.g. production.`,
 	Example: `  kuso audit
   kuso audit --limit 50
   kuso audit myproj
@@ -73,11 +73,8 @@ a deploy phase (default "production").`,
 			err error
 		)
 		if service != "" {
-			phase := auditPhase
-			if phase == "" {
-				phase = "production"
-			}
-			r, err = api.ListAuditForApp(project, phase, service, auditLimit)
+			// "*" is every phase, rows written without one included.
+			r, err = api.ListAuditForApp(project, cmp.Or(auditPhase, "*"), service, auditLimit)
 		} else {
 			r, err = api.ListAudit(project, auditLimit, auditAfter)
 		}
@@ -213,7 +210,7 @@ func init() {
 	auditCmd.AddCommand(auditVerifyCmd)
 
 	auditCmd.Flags().StringVar(&auditApp, "app", "", "scope to a project or project/service (empty = instance-wide, admin only)")
-	auditCmd.Flags().StringVar(&auditPhase, "phase", "", "deploy phase for a per-service read (default production)")
+	auditCmd.Flags().StringVar(&auditPhase, "phase", "", "only entries of this environment, for a per-service read (default all)")
 	auditCmd.Flags().IntVar(&auditLimit, "limit", 30, "newest rows to show (max 1000)")
 	auditCmd.Flags().Int64Var(&auditAfter, "after", 0, "keyset cursor: only rows older than this id (from X-Kuso-Next-After / the last row's id)")
 	auditCmd.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")

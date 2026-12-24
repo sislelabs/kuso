@@ -107,6 +107,16 @@ func TestSetEnv_PerKeyNeverReplacesWholeList(t *testing.T) {
 	}
 }
 
+func TestSetEnv_CountsOnlyWhatWasRemoved(t *testing.T) {
+	sess, _ := newRecordingSession(t, func(r *http.Request) (int, string) {
+		return http.StatusOK, `{"results":[{"kind":"env-unset","name":"NOPE","ok":true,"notFound":true}]}`
+	})
+	text, _, err := callText(t, sess, "set_env", map[string]any{"project": "shop", "service": "api", "confirm": true, "unset": []string{"NOPE"}})
+	if err != nil || !strings.Contains(text, "removed 0") || !strings.Contains(text, "nothing to remove: NOPE") {
+		t.Fatalf("%v: %q", err, text)
+	}
+}
+
 // The server refuses a value that replaces a key from env share unless
 // forced; set_env passes force through and omits it otherwise.
 func TestSetEnv_ForcePassesThrough(t *testing.T) {

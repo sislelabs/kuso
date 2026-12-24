@@ -1,0 +1,66 @@
+package kusoCli
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"kuso/pkg/kusoApi"
+)
+
+// The server answers these removes with success whether or not the thing
+// is there.
+func TestRemovingWhatIsNotThereFails(t *testing.T) {
+	bodies := map[string]string{
+		"/api/projects/shop/services":              `[{"metadata":{"name":"shop-web"}},{"metadata":{"name":"shop-api"}}]`,
+		"/api/projects/shop/envs/shop-web-staging": `{"spec":{"additionalHosts":["a.example.com"],"wildcardDomains":[{"host":"*.w.example.com"}]}}`,
+		"/api/instance-secrets":                    `{"keys":["TOKEN"]}`,
+		"/api/instance-addons":                     `{"addons":[{"name":"pg"}]}`,
+		"/api/projects/shop/notifications/mute":    `{"muted":false}`,
+		"/api/projects/loud/notifications/mute":    `{"muted":true}`,
+		"/api/projects/shop/staged":                `{"changes":[{"service":"web","mine":true},{"service":"api","mine":false}]}`,
+	}
+	removed := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method != http.MethodGet {
+			removed++
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		body, ok := bodies[r.URL.Path]
+		if !ok {
+			t.Errorf("unexpected GET %s", r.URL.Path)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(body))
+	}))
+	t.Cleanup(srv.Close)
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "test-token")
+	t.Cleanup(func() { api = nil })
+
+	for _, tc := range []struct{ missing, there string }{
+		{"environment domain rm shop web staging no.example.com --yes", "environment domain rm shop web staging A.example.com --yes"},
+		{"domains remove shop web no.example.com --env staging --yes", "domains remove shop web *.w.example.com --env staging --yes"},
+		{"instance-secret unset NOPE --yes", "instance-secret unset TOKEN --yes"},
+		{"instance-addon unregister nope --yes", "instance-addon unregister pg --yes"},
+		{"project unmute shop", "project unmute loud"},
+		{"staged discard shop api", "staged discard shop web"},
+	} {
+		removed = 0
+		out := captureStdout(t, func() {
+			if _, err := runRoot(t, strings.Fields(tc.missing)...); err == nil {
+				t.Errorf("%s: no error", tc.missing)
+			}
+		})
+		if removed != 0 || out != "" {
+			t.Errorf("%s: %d writes, printed %q", tc.missing, removed, out)
+		}
+		captureStdout(t, func() {
+			if _, err := runRoot(t, strings.Fields(tc.there)...); err != nil || removed != 1 {
+				t.Errorf("%s: err %v, %d writes", tc.there, err, removed)
+			}
+		})
+	}
+}

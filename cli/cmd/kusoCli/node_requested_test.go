@@ -41,7 +41,7 @@ func TestRolloutUnschedulablePointsAtNodeList(t *testing.T) {
 		"stuck": map[string]any{"reason": "unschedulable", "message": "0/1 nodes are available: 1 Insufficient memory."},
 	}
 	err := rolloutFailure("p", "web", "staging", "dockerfile", status, time.Now())
-	shown := plainError(err.Error(), "p", "web --env staging")
+	shown := plainError(err, "p", "web --env staging")
 	if !strings.Contains(shown, "look:      kuso node list") || !strings.Contains(shown, "kuso service set p web --env staging --size") {
 		t.Errorf("got:\n%s", shown)
 	}

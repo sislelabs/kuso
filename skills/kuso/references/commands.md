@@ -538,7 +538,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 
 - `kuso instance-addon`: Manage instance-wide shared database servers (admin only)
 - `kuso instance-addon list`: List registered instance addons
-- `kuso instance-addon register <name> <dsn>`: Register a shared database server (admin only)
+- `kuso instance-addon register <name> [<dsn>|-]`: Register a shared database server (admin only)
 - `kuso instance-addon unregister <name>`: Unregister a shared database server
 
 ### instance-config
@@ -579,7 +579,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 
 - `kuso instance-pg`: Manage the cluster-shared Postgres (admin only)
 - `kuso instance-pg disable`: Disable the cluster Postgres (refuses while consumers exist)
-- `kuso instance-pg external <DSN>`: Register an external Postgres by DSN
+- `kuso instance-pg external [<DSN>|-]`: Register an external Postgres by DSN
 - `kuso instance-pg provision`: Provision an on-cluster Postgres via the kusoaddon chart
 - `kuso instance-pg status`: Show cluster Postgres status (mode, phase, consumers)
 

@@ -112,8 +112,12 @@ func classifyBuildStatus(id string, b buildSummaryRow) (terminal bool, err error
 
 // buildMissingGrace is how long a wait tolerates the build being absent
 // from the list (pruned, wrong id) before failing instead of polling to
-// the deadline.
-const buildMissingGrace = time.Minute
+// the deadline. A build that was never listed gets the shorter
+// buildUnknownGrace, enough for the server's cache to show a new one.
+const (
+	buildMissingGrace = time.Minute
+	buildUnknownGrace = 10 * time.Second
+)
 
 // maxSupersedeFollows bounds how many superseding builds one wait follows.
 const maxSupersedeFollows = 5
@@ -143,6 +147,7 @@ func pollBuildToTerminal(project, service, buildID string, timeout time.Duration
 	last, shown := "", ""
 	follows := 0
 	var missingSince time.Time
+	grace := buildUnknownGrace
 	p := newPoller(5*time.Second, timeout, 24)
 	err := p.run("poll builds", func() (*resty.Response, error) {
 		return api.ListBuilds(project, service)
@@ -155,7 +160,7 @@ func pollBuildToTerminal(project, service, buildID string, timeout time.Duration
 			if b.ID != buildID {
 				continue
 			}
-			missingSince = time.Time{}
+			missingSince, grace = time.Time{}, buildMissingGrace
 			if line := b.progress(); line != shown {
 				fmt.Printf("  build %s: %s\n", buildID, line)
 				shown = line
@@ -171,7 +176,7 @@ func pollBuildToTerminal(project, service, buildID string, timeout time.Duration
 		}
 		if missingSince.IsZero() {
 			missingSince = p.now()
-		} else if p.now().Sub(missingSince) >= buildMissingGrace {
+		} else if p.now().Sub(missingSince) >= grace {
 			return false, fmt.Errorf("build %s not found in %s/%s — check `kuso build list %s %s`", buildID, project, service, project, service)
 		}
 		return false, nil
