@@ -522,15 +522,14 @@ spec:
 {{- end }}
 
 {{- /*
-Redis and Valkey backup. Runs `redis-cli --rdb /tmp/dump.rdb` against the addon's
-in-cluster Service, then uploads the dump to S3 with the same
-project/addon/timestamp.rdb.gz key shape as Postgres backups. Pruning
-mirrors the Postgres prune step.
+Redis and Valkey backup. Takes a snapshot over the replication protocol
+(files/rdb-fetch.py) from the addon's in-cluster Service, then uploads the
+dump to S3 with the same project/addon/timestamp.rdb.gz key shape as
+Postgres backups. Pruning mirrors the Postgres prune step.
 
-Why --rdb (not BGSAVE + scp from the StatefulSet pod): --rdb runs a
-SAVE-equivalent on the server and streams the snapshot down to the
-client; we never need to copy a file out of the addon pod, so this
-works even when the addon is on a different node.
+Why not BGSAVE + scp from the StatefulSet pod: the server streams the
+snapshot down to the client; we never need to copy a file out of the addon
+pod, so this works even when the addon is on a different node.
 */ -}}
 {{- if and (.Values.backup).schedule (has .Values.kind (list "redis" "valkey")) (not .Values.external) (not .Values.useInstanceAddon) }}
 ---
@@ -630,7 +629,9 @@ spec:
                       echo "WARNING: sentinel did not answer; snapshotting ${REDIS_HOST}, which may be a replica" >&2
                     fi
                   fi
-                  redis-cli -h "${REDIS_HOST}" -a "${REDIS_PASSWORD}" --no-auth-warning --rdb /tmp/dump.rdb
+                  python3 -c '
+                  {{- .Files.Get "files/rdb-fetch.py" | nindent 18 }}
+                  ' /tmp/dump.rdb
                   gzip -c /tmp/dump.rdb > /tmp/dump.rdb.gz
                   seal /tmp/dump.rdb.gz
                   aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/dump.rdb.gz "s3://${BUCKET}/${KEY}"
