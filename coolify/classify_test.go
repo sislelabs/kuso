@@ -5,6 +5,12 @@ import "testing"
 // Every engine the kusoaddon chart implements must migrate, and must map
 // to an addon kind — a "migrate" verdict with no kind is silently skipped
 // on apply.
+func TestClassifyDatabase_FlagsPostgresWithExtensions(t *testing.T) {
+	if v := ClassifyDatabase(Database{DatabaseType: "standalone-postgresql", Image: "pgvector/pgvector:pg17"}); v.Action != "flag" {
+		t.Errorf("pgvector image: %+v, want flag", v)
+	}
+}
+
 func TestClassifyDatabase_ChartBackedEnginesMigrate(t *testing.T) {
 	cases := []struct {
 		coolifyType, kind, action string

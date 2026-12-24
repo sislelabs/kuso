@@ -39,7 +39,7 @@ func TestPlanService_ReportsDroppedSettings(t *testing.T) {
 			t.Errorf("Dropped has no line for %s:\n%s", want, got)
 		}
 	}
-	if p := PlanService(&Application{BuildPack: "nixpacks", HealthCheckPath: "/"}); len(p.Dropped) != 0 {
+	if p := PlanService(&Application{BuildPack: "nixpacks", PortsExposes: "3000", HealthCheckPath: "/"}); len(p.Dropped) != 0 {
 		t.Errorf("disabled health check should not be reported: %v", p.Dropped)
 	}
 	if p := PlanService(&Application{BuildPack: "static", PublishDirectory: "/dist"}); p.StaticOutputDir != "dist" || len(p.Dropped) != 0 {

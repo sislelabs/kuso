@@ -25,10 +25,7 @@ type fakeProjects struct {
 		project string
 		req     projects.CreateServiceRequest
 	}
-	envSet []struct {
-		project, service string
-		envVars          []projects.EnvVar
-	}
+	envSet []struct{ project, service, name, value string }
 	// Per-project Create error map. Returning projects.ErrConflict
 	// simulates "project already exists" — importer treats this as
 	// success and falls through to children, mirroring the live
@@ -37,7 +34,7 @@ type fakeProjects struct {
 	// Per-(project,service) AddService error map. Same conflict
 	// semantics.
 	addSvcErr map[string]error
-	// Per-(project,service) SetEnv error map.
+	// Per-(project,service) SetEnvValue error map.
 	setEnvErr map[string]error
 	// Existing services by "project/service", returned by GetService.
 	existing map[string]*kube.KusoService
@@ -75,17 +72,11 @@ func (f *fakeProjects) AddService(ctx context.Context, project string, req proje
 	return &kube.KusoService{}, nil
 }
 
-func (f *fakeProjects) SetEnv(ctx context.Context, project, service string, envVars []projects.EnvVar) error {
+func (f *fakeProjects) SetEnvValue(ctx context.Context, project, service, name, value string) (*kube.KusoService, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.envSet = append(f.envSet, struct {
-		project, service string
-		envVars          []projects.EnvVar
-	}{project, service, envVars})
-	if err, ok := f.setEnvErr[project+"/"+service]; ok {
-		return err
-	}
-	return nil
+	f.envSet = append(f.envSet, struct{ project, service, name, value string }{project, service, name, value})
+	return &kube.KusoService{}, f.setEnvErr[project+"/"+service]
 }
 
 type fakeAddons struct {
@@ -268,28 +259,50 @@ func TestImportCoolify_HappyPath(t *testing.T) {
 	}
 }
 
-func TestImportCoolify_SkipsProjectWithNoGitApp(t *testing.T) {
-	// Database-only project; no git-backed app to seed defaultRepo.
-	// importer should stamp a skip row and not call Projects.Create.
+// A project with only databases or image apps is created without a default
+// repo.
+func TestImportCoolify_ProjectWithoutGitApp(t *testing.T) {
 	fp := &fakeProjects{}
 	fa := &fakeAddons{}
 	s := &Service{Projects: fp, Addons: fa}
+	inv := &coolify.Inventory{Items: []coolify.Item{itemDB("u-db", "lonely-pg", "DBOnly", "postgresql")}}
+	result := s.ImportCoolify(context.Background(), &fakeCoolify{}, inv, pickedSet("u-db", "u-typo"))
 
-	inv := &coolify.Inventory{
-		Items: []coolify.Item{
-			itemDB("u-db", "lonely-pg", "DBOnly", "postgresql"),
-		},
+	if len(fp.createdProject) != 1 || fp.createdProject[0].DefaultRepo != nil || len(fa.created) != 1 {
+		t.Errorf("projects = %+v, addons = %+v; want one project without a repo and one addon", fp.createdProject, fa.created)
 	}
-	result := s.ImportCoolify(context.Background(), &fakeCoolify{}, inv, pickedSet("u-db"))
+	if len(result.Skipped) != 1 || result.Skipped[0].Name != "u-typo" {
+		t.Errorf("skipped = %+v, want the unknown UUID", result.Skipped)
+	}
+}
 
-	if result.ProjectsCreated != 0 {
-		t.Errorf("projectsCreated = %d, want 0 (no git-backed app)", result.ProjectsCreated)
+// The second import finds the service with the "." path the CRD fills in, and
+// writes each variable on its own so credentials reach the managed Secret.
+func TestImportCoolify_RerunWritesEnvAndRewritesDatabaseURL(t *testing.T) {
+	existing := &kube.KusoService{}
+	existing.Spec.Repo = &kube.KusoRepoRef{URL: "https://github.com/acme/api", Path: "."}
+	fp := &fakeProjects{
+		addSvcErr: map[string]error{"shop/api": projects.ErrConflict},
+		existing:  map[string]*kube.KusoService{"shop/api": existing},
 	}
-	if len(fp.createdProject) != 0 {
-		t.Errorf("Projects.Create should not have been called")
+	db := itemDB("pguuid", "db", "Shop", "standalone-postgresql")
+	db.Database.InternalDBURL = "postgres://postgres:pw@pguuid:5432/postgres"
+	inv := &coolify.Inventory{Items: []coolify.Item{
+		itemApp("u-api", "api", "Shop", "acme/api", "main", "nixpacks", "3000"), db,
+	}}
+	fc := &fakeCoolify{envs: map[string][]coolify.EnvVar{"u-api": {
+		{Key: "DATABASE_URL", Value: db.Database.InternalDBURL}, {Key: "API_KEY", Value: "k"},
+	}}}
+	res := (&Service{Projects: fp, Addons: &fakeAddons{}}).ImportCoolify(context.Background(), fc, inv, pickedSet("u-api", "pguuid"))
+	got := map[string]string{}
+	for _, e := range fp.envSet {
+		got[e.name] = e.value
 	}
-	if len(result.Skipped) != 1 || result.Skipped[0].Kind != "project" {
-		t.Errorf("expected one project-skip row, got %+v", result.Skipped)
+	if len(res.Errors) != 0 || got["DATABASE_URL"] != "${{ db.DATABASE_URL }}" || got["API_KEY"] != "k" {
+		t.Errorf("env = %v, errors = %+v", got, res.Errors)
+	}
+	if len(res.Dropped) != 1 || !strings.Contains(res.Dropped[0].Reason, "DATABASE_URL") {
+		t.Errorf("dropped = %+v, want a DATABASE_URL row", res.Dropped)
 	}
 }
 
