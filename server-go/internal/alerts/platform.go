@@ -327,7 +327,7 @@ func (e *Engine) emitDurable(ev notify.Event) bool {
 		return false
 	}
 	if err := e.Notify.EmitDurable(ev); err != nil {
-		e.Logger.Warn("alerts: platform event not delivered, retrying next tick", "type", string(ev.Type), "err", err)
+		e.Logger.Warn("alerts: event not delivered, retrying next tick", "type", string(ev.Type), "err", err)
 		return false
 	}
 	return true

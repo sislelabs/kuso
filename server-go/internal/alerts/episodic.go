@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -166,6 +167,21 @@ func (e *Engine) evalEpisode(ctx context.Context, r *db.AlertRule, now time.Time
 	// re-paging every minute off the stale row.
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 	defer cancel()
+	// notifyOrUndo puts the episode back when its event was not recorded, so the
+	// next tick reaches the same decision; if that fails too, the event is
+	// kept and sent later.
+	notifyOrUndo := func(ev notify.Event) bool {
+		if e.emitDurable(ev) {
+			return true
+		}
+		uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+		defer cancel()
+		if err := e.DB.SetAlertEpisode(uctx, r.ID, r.FiringSince, r.FiringTargets, r.TargetState, nil); err != nil {
+			e.Logger.Warn("alert episode undo failed; keeping its event", "rule", r.Name, "err", err)
+			e.emit(ev)
+		}
+		return false
+	}
 	since := now
 	if r.FiringSince != nil {
 		since = *r.FiringSince
@@ -178,8 +194,7 @@ func (e *Engine) evalEpisode(ctx context.Context, r *db.AlertRule, now time.Time
 		}
 		ev := alertEvent(r, fireBody(f, d.newTargets, len(d.targets)))
 		ev.Extra["targets"] = strings.Join(d.newTargets, ",")
-		e.emit(ev)
-		if len(d.recovered) > 0 {
+		if notifyOrUndo(ev) && len(d.recovered) > 0 {
 			e.emit(partialResolvedEvent(r, d.recovered, d.targets))
 		}
 	case actUpdate:
@@ -192,7 +207,7 @@ func (e *Engine) evalEpisode(ctx context.Context, r *db.AlertRule, now time.Time
 			return
 		}
 		if len(d.recovered) > 0 {
-			e.emit(partialResolvedEvent(r, d.recovered, d.targets))
+			notifyOrUndo(partialResolvedEvent(r, d.recovered, d.targets))
 		}
 	case actResolve:
 		if err := e.DB.SetAlertEpisode(wctx, r.ID, nil, nil, d.state, nil); err != nil {
@@ -201,7 +216,7 @@ func (e *Engine) evalEpisode(ctx context.Context, r *db.AlertRule, now time.Time
 		}
 		told := *r
 		told.FiringTargets = d.recovered
-		e.emit(resolvedEvent(&told, now))
+		notifyOrUndo(resolvedEvent(&told, now))
 	}
 }
 
@@ -497,6 +512,9 @@ func (e *Engine) evalHTTP5xx(ctx context.Context, r *db.AlertRule) (finding, err
 				t.scope(), pct, n, shortDuration(win), threshold))
 		}
 	}
+	if err := e.keepWithoutHistory(ctx, r, envs, &f, secs); err != nil {
+		return finding{}, err
+	}
 	sort.Strings(f.targets)
 	return f, nil
 }
@@ -533,8 +551,34 @@ func (e *Engine) evalHTTPP95(ctx context.Context, r *db.AlertRule) (finding, err
 				t.scope(), ms, shortDuration(win), total[t.name], thresholdMs))
 		}
 	}
+	if err := e.keepWithoutHistory(ctx, r, envs, &f, secs); err != nil {
+		return finding{}, err
+	}
 	sort.Strings(f.targets)
 	return f, nil
+}
+
+// keepWithoutHistory keeps the envs that are firing in f while Prometheus
+// has nothing from the start of the window: its storage is lost when its pod
+// is replaced, and "no requests" then says nothing about them.
+func (e *Engine) keepWithoutHistory(ctx context.Context, r *db.AlertRule, envs []envTarget, f *finding, secs int) error {
+	var quiet []envTarget
+	for _, t := range envs {
+		if slices.Contains(r.FiringTargets, t.name) && !slices.Contains(f.targets, t.name) {
+			quiet = append(quiet, t)
+		}
+	}
+	if len(quiet) == 0 {
+		return nil
+	}
+	n, err := e.promScalar(ctx, fmt.Sprintf(`count(up offset %ds)`, secs))
+	if err != nil || n > 0 {
+		return err
+	}
+	for _, t := range quiet {
+		f.add(t.name, t.scope()+": Prometheus was restarted and has no data for the whole window yet")
+	}
+	return nil
 }
 
 // promVector runs an instant query and returns value by "service" label.
