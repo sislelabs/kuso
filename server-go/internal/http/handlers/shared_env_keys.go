@@ -91,8 +91,8 @@ func (h *ProjectsHandler) SetSharedEnvKeys(w http.ResponseWriter, r *http.Reques
 // pod, so the shared one would silently stop reaching it. force goes
 // ahead, as secret set's does. Editing a value the service already has is
 // not a new shadow.
-func (h *ProjectsHandler) refuseSharedShadow(ctx context.Context, w http.ResponseWriter, project, service string, names []string, force bool) bool {
-	if force || len(names) == 0 {
+func (h *ProjectsHandler) refuseSharedShadow(ctx context.Context, w http.ResponseWriter, project, service string, sets []projects.EnvVar, force bool) bool {
+	if force || len(sets) == 0 {
 		return false
 	}
 	svc, err := h.Svc.GetService(ctx, project, service)
@@ -100,7 +100,8 @@ func (h *ProjectsHandler) refuseSharedShadow(ctx context.Context, w http.Respons
 		return false // the write itself reports the missing service
 	}
 	h.Svc.EnrichServiceWithManagedSecretKeys(ctx, project, service, svc)
-	for _, name := range names {
+	for _, set := range sets {
+		name := set.Name
 		if !slices.Contains(svc.Spec.SharedEnvKeys, name) || slices.ContainsFunc(svc.Spec.EnvVars, func(e kube.KusoEnvVar) bool { return e.Name == name }) {
 			continue
 		}
@@ -110,18 +111,23 @@ func (h *ProjectsHandler) refuseSharedShadow(ctx context.Context, w http.Respons
 		return true
 	}
 	// r9:SL-10: the same for a key an addon the service uses provides
-	// (DATABASE_URL from db): a typo'd value would win over the addon's.
+	// (DATABASE_URL from db): a typo'd value would win over the addon's. A
+	// reference to that very key (${{ db.DATABASE_URL }}) changes nothing.
 	own := map[string]bool{}
 	for _, e := range svc.Spec.EnvVars {
 		own[e.Name] = true
 	}
 	h.Svc.EnrichServiceWithAddonSecretKeys(ctx, project, service, svc)
-	for _, name := range names {
+	for _, set := range sets {
+		name := set.Name
 		i := slices.IndexFunc(svc.Spec.EnvVars, func(e kube.KusoEnvVar) bool { return e.Name == name && projects.IsAddonMount(e) })
 		if own[name] || i < 0 {
 			continue
 		}
 		addon := svc.Spec.EnvVars[i].Addon
+		if ref, ok, _ := projects.ParseVarRef(set.Value); ok && ref.Key == name && (ref.Name == addon || ref.Name == project+"-"+addon) {
+			continue
+		}
 		writeErrExtra(w, http.StatusConflict, fmt.Sprintf(
 			"%s/%s takes %s from addon %s; a service value of the same name would replace it in the pods. Pass --force (API: \"force\": true) if you mean to override it",
 			project, service, name, addon), "shadowed", map[string]any{"key": name, "scope": "addon", "addon": addon})

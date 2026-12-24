@@ -33,6 +33,15 @@ func TestSetEnvVarRefusesToShadowAnAddonKey(t *testing.T) {
 	if w.Code != 409 || !strings.Contains(w.Body.String(), "from addon db") || !strings.Contains(w.Body.String(), `"shadowed"`) {
 		t.Errorf("shadowing DATABASE_URL: %d %s", w.Code, w.Body)
 	}
+	if w := put("DATABASE_URL", `{"value":"${{ cache.DATABASE_URL }}","auto":true}`); w.Code != 409 {
+		t.Errorf("reference to another addon's key: %d %s", w.Code, w.Body)
+	}
+	if w := put("DATABASE_URL", `{"value":"${{ db.POOLER_URL }}","auto":true}`); w.Code != 409 {
+		t.Errorf("reference to another key of the addon: %d %s", w.Code, w.Body)
+	}
+	if w := put("DATABASE_URL", `{"value":"${{ db.DATABASE_URL }}","auto":true}`); strings.Contains(w.Body.String(), "shadowed") {
+		t.Errorf("reference to the key itself: %d %s", w.Code, w.Body)
+	}
 	if w := put("DATABASE_URL", `{"value":"postgres://other","auto":true,"force":true}`); w.Code >= 300 {
 		t.Errorf("forced: %d %s", w.Code, w.Body)
 	}

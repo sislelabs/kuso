@@ -1996,7 +1996,7 @@ func (h *ProjectsHandler) SetEnvVar(w http.ResponseWriter, r *http.Request) {
 	if h.refuseExecEnvSets(ctx, w, project, service, []projects.EnvVar{set}, wire.Auto || wire.SecretValue != nil) {
 		return
 	}
-	if h.refuseSharedShadow(ctx, w, project, service, []string{name}, wire.Force) {
+	if h.refuseSharedShadow(ctx, w, project, service, []projects.EnvVar{set}, wire.Force) {
 		return
 	}
 	// Unified "one secret primitive" write: the server decides storage.
@@ -2063,15 +2063,15 @@ func (h *ProjectsHandler) ApplyServiceChanges(w http.ResponseWriter, r *http.Req
 		}
 	}
 	// Same mask-sentinel guard as SetEnvVar/SetEnv.
-	setNames := make([]string, 0, len(req.EnvSet))
+	sets := make([]projects.EnvVar, 0, len(req.EnvSet))
 	for _, e := range req.EnvSet {
 		if e.Value == envMaskSentinel {
 			writeErr(w, http.StatusBadRequest, fmt.Sprintf("refusing to write masked sentinel value for %q — supply a real value", e.Name))
 			return
 		}
-		setNames = append(setNames, e.Name)
+		sets = append(sets, projects.EnvVar{Name: e.Name, Value: e.Value})
 	}
-	if h.refuseSharedShadow(ctx, w, project, service, setNames, req.Force) {
+	if h.refuseSharedShadow(ctx, w, project, service, sets, req.Force) {
 		return
 	}
 	if req.Patch != nil && req.Patch.Repo != nil &&
