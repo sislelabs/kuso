@@ -18,6 +18,7 @@ package nodejoin
 import (
 	"bytes"
 	"context"
+	_ "embed"
 	"encoding/base64"
 	"errors"
 	"fmt"
@@ -31,15 +32,18 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+//go:embed node_prep.sh
+var nodePrepScript string
+
 // Credentials is what the UI posts. Exactly one of Password / PrivateKey
 // must be non-empty. Port defaults to 22.
 type Credentials struct {
-	Host        string `json:"host"`
-	Port        int    `json:"port"`
-	User        string `json:"user"`
-	Password    string `json:"password,omitempty"`
-	PrivateKey  string `json:"privateKey,omitempty"`
-	Passphrase  string `json:"passphrase,omitempty"`
+	Host       string `json:"host"`
+	Port       int    `json:"port"`
+	User       string `json:"user"`
+	Password   string `json:"password,omitempty"`
+	PrivateKey string `json:"privateKey,omitempty"`
+	Passphrase string `json:"passphrase,omitempty"`
 }
 
 // JoinSpec is what the kuso server passes to a Joiner. The token + URL
@@ -53,6 +57,28 @@ type JoinSpec struct {
 	NodeLabels  map[string]string // optional kuso.sislelabs.com/<key>=<val>
 	NodeName    string            // optional --node-name override
 	K3sVersion  string            // control plane's gitVersion; pins the agent install (see BuildInstallCommand)
+	Registry    Registry
+}
+
+// Registry is what a node needs to pull build images from the in-cluster
+// registry. Empty Host or IP: none advertised, the node joins without it.
+type Registry struct {
+	Host     string // host:port
+	IP       string // the Service's ClusterIP
+	Username string // empty until a credential is minted
+	Password string
+}
+
+// prepCommand runs the script on its stdin as root. The script carries the
+// registry credential, which must not show up in the host's process list.
+const prepCommand = `if [ "$(id -u)" = 0 ]; then exec sh -s; else exec sudo -n sh -s; fi`
+
+// buildPrepScript is the SSH join's counterpart of the bootstrap script's
+// registry and kernel-limit steps.
+func buildPrepScript(r Registry) string {
+	return "set -eu\nlog() { printf '[kuso] %s\\n' \"$*\"; }\n" + nodePrepScript +
+		fmt.Sprintf("\nwire_registry %s %s %s %s\ntune_inotify\n",
+			shEscape(r.Host), shEscape(r.IP), shEscape(r.Username), shEscape(r.Password))
 }
 
 // JoinResult bundles the captured stdout/stderr so the UI can show a
@@ -94,14 +120,14 @@ func CheckJoinTokenPolicy() error {
 
 // ReadServerToken returns the k3s server token. Three sources, in
 // order of preference:
-//   1. KUSO_K3S_TOKEN env var (set when the install script copies the
-//      node-token into a kube Secret and mounts it via envFrom). Lets
-//      kuso-server run on a worker node — required for HA installs
-//      where kuso-server replicates and isn't pinned to control-plane.
-//   2. /etc/kuso/k3s-token file (the historical hostPath mount, only
-//      works when the pod is on the control-plane node). Kept as a
-//      fallback so existing deploys keep working without a re-install.
-//   3. Friendly error pointing at the install script.
+//  1. KUSO_K3S_TOKEN env var (set when the install script copies the
+//     node-token into a kube Secret and mounts it via envFrom). Lets
+//     kuso-server run on a worker node — required for HA installs
+//     where kuso-server replicates and isn't pinned to control-plane.
+//  2. /etc/kuso/k3s-token file (the historical hostPath mount, only
+//     works when the pod is on the control-plane node). Kept as a
+//     fallback so existing deploys keep working without a re-install.
+//  3. Friendly error pointing at the install script.
 //
 // KUSO_K3S_AGENT_TOKEN wins over all of these. The server token also
 // authorizes /v1-k3s/server-bootstrap (cluster CA keys) and joining as
@@ -136,7 +162,10 @@ func Join(ctx context.Context, spec JoinSpec) (*JoinResult, error) {
 		return nil, err
 	}
 	defer cli.Close()
+	return joinOver(ctx, cli, spec)
+}
 
+func joinOver(ctx context.Context, cli *ssh.Client, spec JoinSpec) (*JoinResult, error) {
 	// Quick reachability probe — the script will fail later if the
 	// new VM can't reach the control plane on :6443, but a clear
 	// up-front error beats parsing curl output. Using `bash -c` so
@@ -148,6 +177,11 @@ func Join(ctx context.Context, spec JoinSpec) (*JoinResult, error) {
 			spec.K3sURL, spec.Credentials.Host, controlPlanePort(spec.K3sURL))
 	}
 
+	prep, err := runScript(ctx, cli, prepCommand, buildPrepScript(spec.Registry))
+	if err != nil {
+		return &JoinResult{Output: prep}, fmt.Errorf("prepare node: %w", err)
+	}
+
 	// Build the install command via the shared helper so the SSH path
 	// and the bootstrap-script path stay in lock-step. INSTALL_K3S_EXEC
 	// carries the agent flags; node labels are baked at boot so a
@@ -155,6 +189,7 @@ func Join(ctx context.Context, spec JoinSpec) (*JoinResult, error) {
 	// separate label-update round-trip.
 	install := BuildInstallCommand(spec.K3sURL, spec.K3sToken, spec.NodeLabels, spec.NodeName, spec.K3sVersion)
 	out, err := runCmd(ctx, cli, install)
+	out = prep + out
 	if err != nil {
 		return &JoinResult{Output: out}, fmt.Errorf("k3s agent install: %w", err)
 	}
@@ -349,6 +384,11 @@ func dial(ctx context.Context, c Credentials) (*ssh.Client, error) {
 // stdout+stderr. Fails fast when the command exits non-zero so
 // callers see the actual install error on the wire.
 func runCmd(ctx context.Context, cli *ssh.Client, cmd string) (string, error) {
+	return runScript(ctx, cli, cmd, "")
+}
+
+// runScript is runCmd with stdin.
+func runScript(ctx context.Context, cli *ssh.Client, cmd, stdin string) (string, error) {
 	sess, err := cli.NewSession()
 	if err != nil {
 		return "", fmt.Errorf("ssh: new session: %w", err)
@@ -357,6 +397,9 @@ func runCmd(ctx context.Context, cli *ssh.Client, cmd string) (string, error) {
 	var buf bytes.Buffer
 	sess.Stdout = &buf
 	sess.Stderr = &buf
+	if stdin != "" {
+		sess.Stdin = strings.NewReader(stdin)
+	}
 	doneCh := make(chan error, 1)
 	go func() { doneCh <- sess.Run(cmd) }()
 	select {

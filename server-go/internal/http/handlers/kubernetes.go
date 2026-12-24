@@ -23,6 +23,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/registryauth"
 )
 
 // KubernetesHandler exposes /api/kubernetes/* — events, storage classes,
@@ -35,6 +36,8 @@ type KubernetesHandler struct {
 	DB        *db.DB
 	Audit     *audit.Service
 	Logger    *slog.Logger
+	// RegistryAuth: see NodeBootstrapHandler.
+	RegistryAuth *registryauth.Store
 
 	ingress ingressCache
 }

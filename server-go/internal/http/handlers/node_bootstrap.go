@@ -437,51 +437,50 @@ func (h *NodeBootstrapHandler) RegisterNode(w http.ResponseWriter, r *http.Reque
 	// this the node can't pull build images (the k3s agent install sets
 	// up neither). Failures here don't block the join — older flows
 	// joined without it; the operator can fix a node by hand if needed.
-	registryHost, registryIP := h.registryEndpoint(r.Context())
+	reg := joinRegistry(r.Context(), h.Kube, h.Namespace, h.RegistryAuth, h.Logger)
 	resp := nodejoin.RegisterResponse{
-		NodeName:       tok.NodeName,
-		Labels:         mergedLabels,
-		InstallCommand: installCmd,
-		RegistryHost:   registryHost,
-		RegistryIP:     registryIP,
+		NodeName:         tok.NodeName,
+		Labels:           mergedLabels,
+		InstallCommand:   installCmd,
+		RegistryHost:     reg.Host,
+		RegistryIP:       reg.IP,
+		RegistryUsername: reg.Username,
+		RegistryPassword: reg.Password,
 	}
-	if registryHost != "" {
-		if c, err := h.RegistryAuth.Get(r.Context()); err != nil {
-			h.Logger.Warn("node register: registry credential unreadable; node joins without it", "err", err)
-		} else if c != nil {
-			resp.RegistryUsername, resp.RegistryPassword, resp.RegistryAuthMarker = c.Username, c.Password, c.Marker()
-		}
+	if reg.Password != "" {
+		// Bootstrap scripts served by an older replica read it.
+		resp.RegistryAuthMarker = registryauth.Creds{Username: reg.Username, Password: reg.Password}.Marker()
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// registryEndpoint returns the in-cluster registry host:port and its
-// Service ClusterIP. The host is the canonical build-registry address;
-// the IP is looked up live (it's stable but not hard-coded). Returns
-// empty strings when kube is unavailable or the Service is missing, in
-// which case the bootstrap skips registry wiring.
-func (h *NodeBootstrapHandler) registryEndpoint(ctx context.Context) (host, ip string) {
-	if h.Kube == nil {
-		return "", ""
+// joinRegistry returns what a joining node needs to pull build images: the
+// registry's address, its Service's ClusterIP (stable but not hard-coded) and
+// its credential once one is minted. Best-effort: the zero value when the
+// Service can't be read, and the node then joins without registry wiring.
+func joinRegistry(ctx context.Context, k *kube.Client, ns string, auth *registryauth.Store, logger *slog.Logger) nodejoin.Registry {
+	if k == nil {
+		return nodejoin.Registry{}
 	}
-	host = builds.RegistryHost // kuso-registry.kuso.svc.cluster.local:5000
-	// Derive the Service name from the canonical host: first DNS label.
-	svcName := host
-	if i := strings.Index(svcName, "."); i >= 0 {
-		svcName = svcName[:i]
-	}
-	ns := h.Namespace
 	if ns == "" {
 		ns = "kuso"
 	}
-	svc, err := h.Kube.Clientset.CoreV1().Services(ns).Get(ctx, svcName, metav1.GetOptions{})
-	if err != nil || svc.Spec.ClusterIP == "" || svc.Spec.ClusterIP == "None" {
-		if err != nil {
-			h.Logger.Warn("nodejoin: registry Service lookup failed; skipping registry wiring", "svc", svcName, "ns", ns, "err", err)
-		}
-		return "", ""
+	svcName, _, _ := strings.Cut(builds.RegistryHost, ".")
+	svc, err := k.Clientset.CoreV1().Services(ns).Get(ctx, svcName, metav1.GetOptions{})
+	if err != nil {
+		logger.Warn("nodejoin: registry Service lookup failed; skipping registry wiring", "svc", svcName, "ns", ns, "err", err)
+		return nodejoin.Registry{}
 	}
-	return host, svc.Spec.ClusterIP
+	if svc.Spec.ClusterIP == "" || svc.Spec.ClusterIP == "None" {
+		return nodejoin.Registry{}
+	}
+	reg := nodejoin.Registry{Host: builds.RegistryHost, IP: svc.Spec.ClusterIP}
+	if c, err := auth.Get(ctx); err != nil {
+		logger.Warn("nodejoin: registry credential unreadable; node joins without it", "err", err)
+	} else if c != nil {
+		reg.Username, reg.Password = c.Username, c.Password
+	}
+	return reg
 }
 
 // publicBaseURL derives kuso's externally-reachable base URL.

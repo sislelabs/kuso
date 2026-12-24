@@ -85,8 +85,8 @@ fi
 # file uses a layout this can't edit safely.
 merge_registries() {
   local file="$1" host="$2" user="${3:-}" pass="${4:-}" marker=""
-  [[ -f "$file" ]] || file=/dev/null
-  if [[ -n "$pass" ]]; then
+  [ -f "$file" ] || file=/dev/null
+  if [ -n "$pass" ]; then
     marker=$(printf '%s' "$user:$pass" | sha256sum | cut -c1-16)
   fi
   REG_HOST="$host" REG_USER="$user" REG_PASS="$pass" REG_MARKER="$marker" \
@@ -131,7 +131,8 @@ merge_registries() {
           sec = l; sub(/:.*/, "", sec)
           if (sec == "mirrors" || sec == "configs") {
             seen[sec] = 1
-            print sec ":"
+            sub(/: *\{\}/, ":", l)
+            print l
             if (!remove) entry(sec)
             continue
           }
