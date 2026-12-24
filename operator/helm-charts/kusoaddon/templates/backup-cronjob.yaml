@@ -238,8 +238,10 @@ spec:
                       # dump is already uploaded and one unreadable tenant DB
                       # should not cost the other 25 their backup. Collect
                       # and exit non-zero at the end so the Job still fails.
-                      if ! { pg_globals "${DB}" && PGPASSWORD="${POSTGRES_PASSWORD}" "${PG_DUMP}" --clean --if-exists \
-                           -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${DB}"; } \
+                      # By PGDATABASE: an argument with a "=" in it is read as
+                      # connection settings, another host's included.
+                      if ! { pg_globals "${DB}" && PGDATABASE="${DB}" PGPASSWORD="${POSTGRES_PASSWORD}" "${PG_DUMP}" --clean --if-exists \
+                           -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}"; } \
                            | gzip > /tmp/db.gz; then
                         echo "ERROR: pg_dump failed for ${DB}" >&2
                         FAILED_DBS="${FAILED_DBS} ${DB}"; rm -f /tmp/db.gz; continue
@@ -944,7 +946,7 @@ spec:
                   my_dump() { # database out
                     MYSQL_PWD="${MYSQL_PASSWORD}" mysqldump --skip-ssl-verify-server-cert --max-allowed-packet=1G \
                       --single-transaction --routines --events --triggers --no-tablespaces \
-                      -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "$1" | gzip > "$2" || return 1
+                      -h "${MYSQL_HOST}" -u "${MYSQL_USER}" -- "$1" | gzip > "$2" || return 1
                     _longest=$(gunzip -c "$2" | wc -L)
                     if [ "${_longest}" -ge "${MAX_STMT}" ]; then
                       echo "ERROR: $1 has a ${_longest}-byte statement and the server accepts at most ${MAX_STMT}; it could not be restored" >&2

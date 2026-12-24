@@ -50,7 +50,8 @@ PG=$!
 trap 'kill -INT ${PG} 2>/dev/null; wait ${PG}; exit 1' TERM INT
 # PGOPTIONS: a frozen source's database is read-only, whatever the command line
 # says, and a function the app made in public must not run as the superuser.
-q() { PGOPTIONS="-c search_path=pg_catalog -c default_transaction_read_only=off" psql -h "${SOCK}" -U "${SUPERUSER}" -d "${DBN:-postgres}" -X -v ON_ERROR_STOP=1 -tAq "$@"; }
+# The name goes in PGDATABASE: -d reads one with a "=" as connection settings.
+q() { PGOPTIONS="-c search_path=pg_catalog -c default_transaction_read_only=off" PGDATABASE="${DBN:-postgres}" psql -h "${SOCK}" -U "${SUPERUSER}" -X -v ON_ERROR_STOP=1 -tAq "$@"; }
 
 while :; do
   if ! kill -0 "${PG}" 2>/dev/null; then
