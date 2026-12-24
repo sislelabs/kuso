@@ -59,6 +59,17 @@ func (d *Dispatcher) announceReviewDecision(rev db.PreviewReview, retries []time
 func (d *Dispatcher) postReviewDecision(ctx context.Context, rev db.PreviewReview) error {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
+	if d.DB != nil {
+		// Decided again since: that decision is posted by its own call,
+		// perhaps on another replica, and this one must not land on top.
+		now, err := d.DB.GetPreviewReviewByToken(ctx, rev.Token)
+		if err != nil {
+			return fmt.Errorf("read the review: %w", err)
+		}
+		if now.DecidedAt == nil || rev.DecidedAt == nil || !now.DecidedAt.Equal(*rev.DecidedAt) {
+			return nil
+		}
+	}
 	proj, err := d.Kube.GetKusoProject(ctx, d.Namespace, rev.Project)
 	if err != nil {
 		return fmt.Errorf("get project %s: %w", rev.Project, err)
@@ -99,6 +110,10 @@ func reviewDecisionComment(rev db.PreviewReview) string {
 	return out
 }
 
+// chatDefuser takes the meaning out of what chat channels read as markup in
+// an outsider's text: mentions (<!channel>, @all) and links with another text.
+var chatDefuser = strings.NewReplacer("<", "‹", ">", "›", "@", "@\u200b", "](", "] (", "`", "'")
+
 func defuseHTMLComment(s string) string { return strings.ReplaceAll(s, "<!--", "<! --") }
 
 func (d *Dispatcher) notifyReviewDecision(rev db.PreviewReview, postErr error) {
@@ -109,12 +124,11 @@ func (d *Dispatcher) notifyReviewDecision(rev db.PreviewReview, postErr error) {
 	if strings.HasPrefix(rev.Repo, "github.com/") {
 		t.url = fmt.Sprintf("https://%s/pull/%d", rev.Repo, rev.PRNumber)
 	}
-	body := fmt.Sprintf("%s, by %s.", rev.PRTitle, rev.DecidedBy)
-	if text := []rune(strings.TrimSpace(rev.DecisionComment)); len(text) > 500 {
-		body += "\n" + string(text[:499]) + "…"
-	} else if len(text) > 0 {
-		body += "\n" + string(text)
+	text := []rune(strings.TrimSpace(rev.DecisionComment))
+	if len(text) > 500 {
+		text = append(text[:499], '…')
 	}
+	body := chatDefuser.Replace(strings.TrimSpace(fmt.Sprintf("%s, by %s.\n%s", rev.PRTitle, rev.DecidedBy, string(text))))
 	switch {
 	case errors.Is(postErr, errNoForge):
 		body += "\nkuso can't post it on the pull request."
