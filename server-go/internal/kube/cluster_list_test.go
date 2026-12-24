@@ -31,6 +31,7 @@ var clusterLists = map[string]string{
 	"builds/registry_orphans.go:liveList":                     "daily sweep",
 	"deps/worker.go:listCRs":                                  "leader loop",
 	"envisolation/sync.go:SyncAll":                            "leader loop",
+	"health/reconcile.go:listSubjects":                        "leader loop, at most every 5 minutes",
 	"http/handlers/backups_owner.go:ClaimLegacyBackupOwners":  "boot",
 	"http/handlers/fleet_cache.go:listFleetEnvs":              "one shared snapshot",
 	"http/handlers/fleet_cache.go:listFleetCRs":               "one shared snapshot",

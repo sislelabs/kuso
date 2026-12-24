@@ -327,7 +327,7 @@ func (g *Guard) restore(ctx context.Context, ns string, k serviceKey, name strin
 	}
 	if err != nil {
 		if !g.isOpen(ctx, name) {
-			sent := g.Notify.EmitDurable(notify.Event{
+			sent := g.notifier().EmitDurable(notify.Event{
 				Type:     notify.EventPlatformUnhealthy,
 				Severity: "error",
 				Project:  k.project,
@@ -363,7 +363,7 @@ func (g *Guard) restore(ctx context.Context, ns string, k serviceKey, name strin
 		desc += fmt.Sprintf(" The copy predates the latest change to %s: set %s again.",
 			strings.Join(behind, ", "), map[bool]string{true: "it", false: "them"}[len(behind) == 1])
 	}
-	g.Notify.Emit(notify.Event{
+	g.notifier().Emit(notify.Event{
 		Type:        notify.EventPlatformUnhealthy,
 		Severity:    severity,
 		Project:     k.project,
@@ -383,6 +383,14 @@ const component = "variables"
 
 // olderCopy is in the title of a restore that brought back stale values.
 const olderCopy = "restored from an older copy"
+
+// notifier is Notify, or one that drops everything when it isn't set.
+func (g *Guard) notifier() Notifier {
+	if g.Notify == nil {
+		return (*notify.Dispatcher)(nil)
+	}
+	return g.Notify
+}
 
 // isOpen reports whether a problem with the Secret was reported and is still
 // open, by this process or by one before it.
@@ -423,7 +431,7 @@ func (g *Guard) setOpen(name string, open bool) {
 func (g *Guard) openRows(ctx context.Context) ([]db.NotificationEvent, error) {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	rows, err := g.Notify.OpenEvents(ctx, notify.EventPlatformUnhealthy)
+	rows, err := g.notifier().OpenEvents(ctx, notify.EventPlatformUnhealthy)
 	return slices.DeleteFunc(rows, func(r db.NotificationEvent) bool { return r.Extra["component"] != component }), err
 }
 
@@ -459,7 +467,7 @@ func (g *Guard) closeOver(ctx context.Context, ns string, k serviceKey, name str
 		over = append(over, r)
 	}
 	why := "Secret " + name + " is there and up to date."
-	if err := g.Notify.CloseRows(notify.Event{
+	if err := g.notifier().CloseRows(notify.Event{
 		Type: notify.EventPlatformRecovered, Project: k.project, Service: k.service,
 		Title: "✓ " + k.project + "/" + k.service + " · variables Secret back", Description: why, Body: why,
 	}, over); err != nil {
