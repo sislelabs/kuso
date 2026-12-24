@@ -327,7 +327,7 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 	}
 	s.Logger.Info("runs: created",
 		"name", name, "project", project, "service", service,
-		"timeoutSeconds", req.TimeoutSeconds, "command", redact.Command(strings.Join(req.Command, " ")))
+		"timeoutSeconds", req.TimeoutSeconds, "command", strings.Join(redact.Argv(req.Command), " "))
 	if s.Notifier != nil {
 		s.Notifier.Emit(RunEvent{
 			Kind:     "started",

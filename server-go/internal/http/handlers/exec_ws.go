@@ -265,7 +265,7 @@ func (h *TerminalWSHandler) auditExec(ctx context.Context, claims *auth.Claims, 
 	if h.Audit == nil {
 		return
 	}
-	cmd := redactRunCommand(strings.Join(command, " "))
+	cmd := redactRunCommand(command)
 	if len(cmd) > 512 {
 		cmd = strings.ToValidUTF8(cmd[:512], "") + "…"
 	}
