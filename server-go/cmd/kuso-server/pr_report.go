@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"time"
 
 	"kuso/server/internal/builds"
@@ -31,6 +32,9 @@ type prReporter struct {
 	deps depsTrigger
 	// notify receives deps.failing; nil = silent.
 	notify verdict.Emitter
+
+	// prs holds a *sync.Mutex per pull request.
+	prs sync.Map
 }
 
 type depsTrigger interface {
@@ -93,6 +97,21 @@ func (r *prReporter) report(ctx context.Context, e verdict.Env, v db.DeployVerdi
 	if v.State == verdict.StateWatching || v.State == verdict.StateBaseline || !e.Preview || e.PRNumber <= 0 {
 		return
 	}
+	defer r.lockPR(st, e.PRNumber)()
+	r.updateComment(ctx, e, st)
+}
+
+// lockPR takes the pull request's lock and returns its unlock. The services
+// of a preview get their verdicts together, and the one comment they share is
+// read, rendered and written in several calls: side by side, two of them each
+// post one, or the older table lands last.
+func (r *prReporter) lockPR(st builds.CommitStatus, number int) func() {
+	mu, _ := r.prs.LoadOrStore(fmt.Sprintf("%s %s/%s#%d", st.RepoURL, st.Owner, st.Repo, number), &sync.Mutex{})
+	mu.(*sync.Mutex).Lock()
+	return mu.(*sync.Mutex).Unlock
+}
+
+func (r *prReporter) updateComment(ctx context.Context, e verdict.Env, st builds.CommitStatus) {
 	verdicts, err := r.db.LatestDeployVerdictsForEnv(ctx, e.Project, e.Group)
 	if err != nil {
 		r.logger.Warn("deploy report: read verdicts", "env", e.Group, "err", err)

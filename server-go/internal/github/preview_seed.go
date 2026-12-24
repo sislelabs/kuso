@@ -20,6 +20,7 @@
 package github
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"time"
@@ -52,6 +53,9 @@ const (
 	AnnPreviewSeedPhase = "kuso.sislelabs.com/preview-seed-phase"
 	AnnPreviewSeedAt    = "kuso.sislelabs.com/preview-seed-at"
 	AnnPreviewSeedError = "kuso.sislelabs.com/preview-seed-error"
+
+	labelSeedEnv   = "kuso.sislelabs.com/preview-seed"
+	seedJobManager = "kuso-preview-seed"
 )
 
 // runPreviewSeedJob schedules the user-defined seed command as a
@@ -102,9 +106,9 @@ func (d *Dispatcher) runPreviewSeedJob(ctx context.Context, project, envCRName, 
 		ObjectMeta: metav1.ObjectMeta{
 			Name: jobName,
 			Labels: map[string]string{
-				"kuso.sislelabs.com/project":      project,
-				"kuso.sislelabs.com/preview-seed": envCRName,
-				"app.kubernetes.io/managed-by":    "kuso-preview-seed",
+				"kuso.sislelabs.com/project":   project,
+				labelSeedEnv:                   envCRName,
+				"app.kubernetes.io/managed-by": seedJobManager,
 			},
 		},
 		Spec: batchv1.JobSpec{
@@ -168,7 +172,7 @@ func (d *Dispatcher) runPreviewSeedJob(ctx context.Context, project, envCRName, 
 // clones and keeps it away from production (ISO-3).
 func seedPodLabels(project, envCRName, envScope string, envFromSecrets []string, podEnv []corev1.EnvVar, privateEgress, platformAPIEgress bool) map[string]string {
 	out := kube.EgressLabels(privateEgress, platformAPIEgress)
-	out["kuso.sislelabs.com/preview-seed"] = envCRName
+	out[labelSeedEnv] = envCRName
 	out["kuso.sislelabs.com/project"] = project
 	if envScope == "" {
 		envScope = envCRName
@@ -253,16 +257,37 @@ func (d *Dispatcher) watchSeedJob(ctx context.Context, ns, envCRName, jobName st
 			d.markEnvSeed(ctx, ns, envCRName, "succeeded", "")
 			return
 		}
-		if job.Status.Failed >= 3 {
-			msg := "seed job failed after 3 attempts"
-			for _, c := range job.Status.Conditions {
-				if c.Type == batchv1.JobFailed && c.Message != "" {
-					msg = c.Message
-					break
-				}
+		// The Job retries inside one pod, so status.failed says little:
+		// the condition is what tells it gave up.
+		for _, c := range job.Status.Conditions {
+			if c.Type == batchv1.JobFailed && c.Status == corev1.ConditionTrue {
+				d.markEnvSeed(ctx, ns, envCRName, "failed", cmp.Or(c.Message, c.Reason, "seed job failed"))
+				return
 			}
-			d.markEnvSeed(ctx, ns, envCRName, "failed", msg)
-			return
+		}
+	}
+}
+
+// ResumeSeedWatches picks up the seed Jobs a server that has since stopped
+// was watching. Without it their previews say "running" for good.
+func (d *Dispatcher) ResumeSeedWatches(ctx context.Context) {
+	jobs, err := d.Kube.Clientset.BatchV1().Jobs(metav1.NamespaceAll).List(ctx, metav1.ListOptions{LabelSelector: "app.kubernetes.io/managed-by=" + seedJobManager})
+	if err != nil {
+		d.Logger.Warn("preview seed: list jobs to resume", "err", err)
+		return
+	}
+	newest := map[string]*batchv1.Job{}
+	for i := range jobs.Items {
+		j := &jobs.Items[i]
+		key := j.Namespace + "/" + j.Labels[labelSeedEnv]
+		if n := newest[key]; n == nil || n.CreationTimestamp.Before(&j.CreationTimestamp) {
+			newest[key] = j
+		}
+	}
+	for _, j := range newest {
+		env := j.Labels[labelSeedEnv]
+		if p := d.envSeedPhase(ctx, j.Namespace, env); p == "pending" || p == "running" {
+			go d.watchSeedJob(d.BaseCtxOrTODO(), j.Namespace, env, j.Name)
 		}
 	}
 }
