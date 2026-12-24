@@ -27,7 +27,7 @@ type Caller struct {
 	DeployOnly bool
 	// Transport carries those API calls.
 	Transport http.RoundTripper
-	// OnCall, when set, sees each tool call before it runs.
+	// OnCall, when set, sees each tool call once it has been answered.
 	OnCall func(Call)
 }
 
@@ -38,6 +38,9 @@ type Call struct {
 	Writes bool
 	// Arguments is the raw JSON the client sent, not validated yet.
 	Arguments []byte
+	// Failed: the tool refused or failed; Code is its error code, if any.
+	Failed bool
+	Code   string
 }
 
 // Handler serves streamable HTTP, stateless: no session outlives a request,
@@ -64,10 +67,21 @@ func Handler(version, baseURL string, caller func(*http.Request) *Caller) http.H
 func onCall(f func(Call)) mcp.Middleware {
 	return func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-			if p, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok && p != nil {
-				f(Call{Tool: p.Name, Writes: writes(p.Name, p.Arguments), Arguments: p.Arguments})
+			p, ok := req.GetParams().(*mcp.CallToolParamsRaw)
+			if !ok || p == nil {
+				return next(ctx, method, req)
 			}
-			return next(ctx, method, req)
+			c := Call{Tool: p.Name, Writes: writes(p.Name, p.Arguments), Arguments: p.Arguments, Failed: true}
+			defer func() { f(c) }()
+			res, err := next(ctx, method, req)
+			if r, ok := res.(*mcp.CallToolResult); ok && r != nil && err == nil {
+				c.Failed = r.IsError
+				sc, _ := r.StructuredContent.(map[string]any)
+				if c.Failed {
+					c.Code, _ = sc["code"].(string)
+				}
+			}
+			return res, err
 		}
 	}
 }

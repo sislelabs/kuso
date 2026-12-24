@@ -111,12 +111,15 @@ func (h *SessionsHandler) Show(w http.ResponseWriter, r *http.Request) {
 func (h *SessionsHandler) Undo(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
 	defer cancel()
+	dryRun, ok := queryDryRun(w, r)
+	if !ok {
+		return
+	}
 	session := chi.URLParam(r, "session")
 	rows, others, ok := h.sessionRows(ctx, w, r, session)
 	if !ok {
 		return
 	}
-	dryRun := r.URL.Query().Get("dryRun") == "true"
 	rep := h.run(ctx, r, session, rows, others, dryRun)
 	if !dryRun && h.Audit != nil {
 		h.Audit.Log(ctx, audit.Entry{
@@ -226,9 +229,10 @@ func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session stri
 		rep.Stopped = true
 		return rep
 	}
+	mine := func(db.Revision) bool { return true }
 	if !anyonesSession(ctx, r) {
-		me := auth.ActorName(ctx)
-		revs = slices.DeleteFunc(revs, func(rv db.Revision) bool { return rv.Actor != me && rv.Actor != auditUser(ctx) })
+		mine = func(rv db.Revision) bool { return rv.Actor == auth.ActorName(ctx) || rv.Actor == auditUser(ctx) }
+		revs = slices.DeleteFunc(revs, func(rv db.Revision) bool { return !mine(rv) })
 	}
 	dropped := others && len(revs) > 0
 	if dropped {
@@ -255,7 +259,7 @@ func (h *SessionsHandler) run(ctx context.Context, r *http.Request, session stri
 	// revision, which would otherwise read as someone else's later change.
 	for i := range steps {
 		if steps[i].Status == "planned" {
-			if later := h.laterByOthers(ctx, session, steps[i]); later != "" {
+			if later := h.laterByOthers(ctx, session, mine, steps[i]); later != "" {
 				steps[i].Status, steps[i].Reason = "refused", later
 			}
 		}
@@ -444,15 +448,15 @@ func secretWriteInSteps(e audit.Entry, steps []undoStep) bool {
 var secretAuditEnvRE = regexp.MustCompile(` env=("(?:[^"\\]|\\.)*")`)
 
 // laterByOthers names a change to the same resource made after the step by
-// someone outside the session, "" when there is none: undoing over it
+// someone outside the session, or by a teammate under its label, "" when there is none: undoing over it
 // would throw that change away.
-func (h *SessionsHandler) laterByOthers(ctx context.Context, session string, st undoStep) string {
+func (h *SessionsHandler) laterByOthers(ctx context.Context, session string, mine func(db.Revision) bool, st undoStep) string {
 	later, err := h.DB.RevisionsAfter(ctx, st.Project, st.Kind, st.Name, st.At)
 	if err != nil {
 		return "could not check for later changes: " + err.Error()
 	}
 	for _, rv := range later {
-		if rv.Session != session {
+		if rv.Session != session || !mine(rv) {
 			who := rv.Actor
 			if who == "" {
 				who = "someone"

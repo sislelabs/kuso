@@ -16,12 +16,19 @@ const Mask = "••••••••"
 // (--header=Authorization: x). keyValue drops the ones secretName doesn't
 // confirm.
 var secretKeyRE = regexp.MustCompile(
-	`(?i)[\s'"?&;:,({=]([\w.-]*(?:passw(?:or)?d|passphrase|secret|token|api[_-]?key|access[_-]?key|auth|cookie|pass|pwd|key|cred)[\w.-]*)`)
+	`(?i)[\s'"?&;:,({=#]([\w.-]*(?:passw(?:or)?d|passphrase|secret|token|api[_-]?key|access[_-]?key|auth|cookie|pass|pwd|key|cred|sig)[\w.-]*)`)
 
 var (
 	// strongNameRE names a credential wherever it stands in a name.
 	strongNameRE = regexp.MustCompile(`(?i)passw(?:or)?d|passphrase|secret|token|api[_-]?key|access[_-]?key|auth|cookie`)
-	nameWordRE   = regexp.MustCompile(`[A-Z]?[a-z]+|[A-Z]+|\d+`)
+	// notStrongRE is what only looks like one of those.
+	notStrongRE = regexp.MustCompile(`(?i)tokeni[sz](?:e[ds]?|ers?|ing|ations?)|authors?\b|authored`)
+	// settingWordRE ends the name of a setting about a credential
+	// (--token-ttl), which holds none itself.
+	settingWordRE = regexp.MustCompile(`^(?i:ttl|mode|expiry|expires|expiration|lifetime|timeout)$`)
+	// urlKeyRE is a query parameter that signs or opens the address.
+	urlKeyRE   = regexp.MustCompile(`(?i)^(?:key|sig|(?:[\w.-]+-)?signature)$`)
+	nameWordRE = regexp.MustCompile(`[A-Z]?[a-z]+|[A-Z]+|\d+`)
 	// plainKeyRE is the word before "key" in names that hold no credential.
 	plainKeyRE = regexp.MustCompile(`^(?:sort|primary|foreign|partition|cache|public|publishable|group|order|unique|idempotency|row|index|shard|routing|object|range|by)$`)
 )
@@ -30,15 +37,15 @@ var (
 // is one of the short words (pass, pwd, key, credentials), which say so only
 // at the end of a name and are common in prose.
 func secretName(name string) (ok, weak bool) {
-	if strongNameRE.MatchString(name) {
-		return true, false
-	}
 	words := nameWordRE.FindAllString(name, -1)
 	for len(words) > 1 && words[len(words)-1][0] <= '9' {
 		words = words[:len(words)-1] // DB_PASS2
 	}
-	if len(words) == 0 {
+	if len(words) == 0 || settingWordRE.MatchString(words[len(words)-1]) {
 		return false, false
+	}
+	if strongNameRE.MatchString(notStrongRE.ReplaceAllString(name, "")) {
+		return true, false
 	}
 	prev := ""
 	if len(words) > 1 {
@@ -64,7 +71,16 @@ var shortFlagCredentialREs = []*regexp.Regexp{
 	regexp.MustCompile(`\b(?:redis|valkey|keydb)-(?:cli|benchmark)\b` + sameCommand + `\s-a\s*(\S)`),
 	regexp.MustCompile(`\bcurl\b` + sameCommand + `\s(?:-u\s*|--user[=\s])(\S)`),
 	regexp.MustCompile(`\s--pass(?:phrase)?[=\s](\S)`),
+	regexp.MustCompile(`\b(?:docker|podman|nerdctl|buildah|skopeo|oras|crane|helm\s+registry)(?:\s+-\S+(?:\s+[^\s-]\S*)?)*?\s+login\b` + sameCommand + `\s-p\s*(\S)`),
+	// Without a "=" it names a cookie file.
+	regexp.MustCompile(`\bcurl\b` + sameCommand + `\s(?:-b\s*|--cookie[=\s])(["']?[^\s=;&|"']+=)`),
+	regexp.MustCompile(`\bopenssl\b` + sameCommand + `\s-(?:[kK]|hmac)\s+(\S)`),
+	regexp.MustCompile(`--password-stdin\b` + sameCommand + `<<<\s*(\S)`),
 }
+
+// echoedRE finds a credential printed into a command that reads it from
+// stdin; the group is all of what is printed.
+var echoedRE = regexp.MustCompile(`\b(?:echo|printf)\s+((?:'[^']*'|"[^"]*"|[^|;&\n'"])*?)\s*\|` + sameCommand + `\s--(?:password-stdin|with-token)\b`)
 
 const sameCommand = `(?:'[^']*'|"[^"]*"|[^|;&\n])*?`
 
@@ -78,10 +94,13 @@ var (
 	// name there (ssh://git@host, postgres://app@db).
 	tokenUserRE = regexp.MustCompile(`(?i)(https?://)([^/\s:@?#'"]+)@`)
 	// Webhooks whose path is the credential.
-	pathSecretRE  = regexp.MustCompile(`(?i)(//hooks\.slack(?:-gov)?\.com/(?:services|workflows|triggers)/|//api\.telegram\.org/(?:file/)?bot|//(?:\w+\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/)([^\s?#'"&;|<>)\x60\x{e000}-\x{e00b}]+)`)
+	pathSecretRE  = regexp.MustCompile(`(?i)(//hooks\.slack(?:-gov)?\.com/(?:services|workflows|triggers)/|//api\.telegram\.org/(?:file/)?bot|//(?:\w+\.)?discord(?:app)?\.com/api/(?:v\d+/)?webhooks/|//hooks\.zapier\.com/hooks/|//[\w-]+\.webhook\.office\.com/webhookb2/|//outlook\.office(?:365)?\.com/webhook/|//hc-ping\.com/)([^\s?#'"&;|<>)\x60\x{e000}-\x{e00b}]+)`)
 	opensslPassRE = regexp.MustCompile(`\s--?(?:[\w-]+-)?pass(?:in|out)?\s+["']?pass:(\S)`)
 	// openssl's -pass also takes where to read the password from.
 	passSourceRE = regexp.MustCompile(`^["']?(?:pass:|env:|file:|fd:|stdin\b)`)
+	// What follows a bare word like "password" and is no value of it: a flag,
+	// the end of a ${{ db.PASSWORD }}, or the rest of a sentence.
+	notValueRE = regexp.MustCompile(`^(?:\}\}|--[a-zA-Z]|-[a-zA-Z](?:\s|$)|(?:reset|changed?|rotated?|rotation|updated?|expired)(?:\s|$))`)
 	// The argument after this is a script, not a value.
 	scriptFlagRE = regexp.MustCompile(`(?:^|\s)-[a-zA-Z]*c\s*$`)
 )
@@ -109,6 +128,9 @@ func Command(cmd string) string {
 			return m[2], closing(s, m[2], q, "")
 		}
 		return m[2], wordEnd(s, m[2], outer)
+	})...)
+	spans = append(spans, valueSpans(cmd, echoedRE, func(_ string, m []int, _ string) (int, int) {
+		return m[2], m[3]
 	})...)
 	spans = append(spans, valueSpans(cmd, secretKeyRE, keyValue)...)
 	spans = append(spans, pathSecretSpans(cmd)...)
@@ -206,7 +228,8 @@ func keyValue(s string, m []int, outer string) (int, int) {
 	name, end := strings.ToLower(s[m[2]:m[3]]), m[3]
 	ok, weak := secretName(s[m[2]:m[3]])
 	before := s[m[2]-1]
-	if !ok && (name != "key" || before != '?' && before != '&') {
+	inURL := before == '?' || before == '&' || before == '#'
+	if !ok && !(inURL && urlKeyRE.MatchString(name)) {
 		return 0, 0
 	}
 	flag := strings.HasPrefix(name, "-")
@@ -236,7 +259,7 @@ func keyValue(s string, m []int, outer string) (int, int) {
 			return from + 2, closing(s, from+2, `\"`, "")
 		}
 		return from, until(s, from, ",} \t\n")
-	case (before == '?' || before == '&') && strings.HasPrefix(rest, "="):
+	case inURL && strings.HasPrefix(rest, "="):
 		return end + 1, until(s, end+1, "&# \t\n\f'\"")
 	case quote != "" && (header || strings.HasPrefix(rest, "=") && !opensScript(s[:m[2]-1])):
 		// 'X-Api-Key: x y', "TOKEN=x y"
@@ -264,6 +287,9 @@ func keyValue(s string, m []int, outer string) (int, int) {
 		return from, wordEnd(s, from, outer)
 	case rest != "" && isSpace(rest[0]) && (isSpace(before) && (flag || !weak) || before == ':' && name[0] == '_'):
 		if weak && passSourceRE.MatchString(strings.TrimSpace(rest)) {
+			return 0, 0
+		}
+		if !flag && notValueRE.MatchString(rest[1:]) {
 			return 0, 0
 		}
 		return end + 1, wordEnd(s, end+1, outer)

@@ -84,6 +84,12 @@ func (s *Service) validateProjectNamespace(ctx context.Context, project, ns stri
 	return nil
 }
 
+// CheckNamespace is the same guard for a project created outside Create, by
+// an import.
+func (s *Service) CheckNamespace(ctx context.Context, project, ns string) error {
+	return s.validateProjectNamespace(ctx, project, ns)
+}
+
 // RetainedData lists data a deleted project left behind that creating req
 // would hand to its creator: kept addon Secrets (helm resource-policy
 // keep, which carry the old DB credentials) labelled for the project, and

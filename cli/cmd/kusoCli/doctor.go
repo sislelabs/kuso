@@ -258,7 +258,7 @@ output names the next concrete step for every finding.`,
 				if jerr != nil {
 					report("github", "decode webhook-health: "+jerr.Error(), "warn")
 				} else if !wh.Configured {
-					report("github", "GitHub App not configured — connect it in the dashboard (Settings → GitHub, click 'Create GitHub App') or via the install wizard", "fail")
+					report("github", "GitHub App not configured — connect it in the dashboard (Settings → GitHub, click 'Create GitHub App') or via the install wizard", "warn")
 				} else if wh.LastDeliveryAt == "" {
 					report("github", "App configured but no webhook delivery ever received — pushes may not be reaching kuso; check the App's Advanced → Recent Deliveries on GitHub", "warn")
 				} else if at, perr := time.Parse(time.RFC3339, wh.LastDeliveryAt); perr == nil && time.Since(at) > 7*24*time.Hour {

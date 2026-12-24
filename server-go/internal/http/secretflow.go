@@ -3,7 +3,6 @@ package http
 import (
 	"context"
 	"net/http"
-	"strings"
 
 	"kuso/server/internal/db"
 	httphandlers "kuso/server/internal/http/handlers"
@@ -24,7 +23,7 @@ func judgeWrites(d *db.DB, productionAddons func(context.Context, string) (map[s
 				next.ServeHTTP(w, r)
 				return
 			}
-			if strings.Contains(r.URL.Path, "/webui") {
+			if httphandlers.IsConsolePath(r.URL.Path) {
 				next.ServeHTTP(w, r)
 				return
 			}

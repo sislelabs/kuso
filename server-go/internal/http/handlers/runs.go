@@ -141,7 +141,7 @@ func maskRunsIfNeeded(ctx context.Context, dbConn *db.DB, project string, runs [
 // The command itself is deliberately still recorded: "who ran DELETE FROM
 // users" is the whole point of auditing runs. Only the credential-shaped
 // parts are replaced.
-func redactRunCommand(cmd string) string { return redact.Command(cmd) }
+func redactRunCommand(argv []string) string { return strings.Join(redact.Argv(argv), " ") }
 
 // maskKusoRunEnv is the KusoRunEnv counterpart of maskKusoEnvVars.
 // valueFrom entries are left alone: they are secret REFERENCES, not
@@ -226,7 +226,7 @@ func (h *RunsHandler) Create(w http.ResponseWriter, r *http.Request) {
 		// "who ran `DELETE FROM users`" forensic walk has the
 		// evidence inline rather than requiring kubectl-archaeology
 		// of long-since-GC'd Job pods.
-		cmd := redactRunCommand(strings.Join(req.Command, " "))
+		cmd := redactRunCommand(req.Command)
 		if len(cmd) > 512 {
 			cmd = strings.ToValidUTF8(cmd[:512], "") + "…"
 		}

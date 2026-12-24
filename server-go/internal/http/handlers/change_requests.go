@@ -18,6 +18,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/go-chi/chi/v5"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -33,6 +34,7 @@ import (
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
 	"kuso/server/internal/projects"
+	"kuso/server/internal/redact"
 )
 
 // A change request is a change the production rule refused, kept for a
@@ -127,6 +129,74 @@ var plainVarRoutes = map[string]bool{
 	"POST /api/projects/{project}/services/{service}/changes":                   true,
 }
 
+// commandKeys are the fields that hold a command, folded; reads mask the
+// credentials typed in one.
+var commandKeys = map[string]bool{"COMMAND": true, "BUILDCMD": true, "SEED": true}
+
+// commandSecret reports whether v is a command with a credential in it.
+func commandSecret(v any) bool {
+	switch t := v.(type) {
+	case string:
+		return redact.HoldsSecret([]string{"sh", "-c", t})
+	case []any:
+		argv := make([]string, len(t))
+		for i, a := range t {
+			argv[i], _ = a.(string)
+		}
+		return redact.HoldsSecret(argv)
+	}
+	return false
+}
+
+// foldKey is the form under which encoding/json matches an object key to a
+// field: the smallest rune of each case-folding orbit, so "ſ" is an "s".
+func foldKey(k string) string {
+	return strings.Map(func(r rune) rune {
+		for {
+			next := unicode.SimpleFold(r)
+			if next <= r {
+				return next
+			}
+			r = next
+		}
+	}, k)
+}
+
+// repeatedKey is a key that some object of the JSON body holds twice, or "".
+// A map keeps the last of the two, a struct merges them, so what a summary
+// shows is not what the change does.
+func repeatedKey(body []byte) string {
+	if !json.Valid(body) {
+		return ""
+	}
+	dec := json.NewDecoder(bytes.NewReader(body))
+	var walk func() string
+	walk = func() string {
+		tok, _ := dec.Token()
+		open, ok := tok.(json.Delim)
+		if !ok {
+			return ""
+		}
+		seen := map[string]bool{}
+		for dec.More() {
+			if open == '{' {
+				k, _ := dec.Token()
+				key, _ := k.(string)
+				if seen[foldKey(key)] {
+					return key
+				}
+				seen[foldKey(key)] = true
+			}
+			if key := walk(); key != "" {
+				return key
+			}
+		}
+		_, _ = dec.Token()
+		return ""
+	}
+	return walk()
+}
+
 // secretIn names a field of the JSON body that holds a secret value, or
 // returns "". A variable value counts as one unless name says which
 // variable it is (varName) and neither name nor value looks like a
@@ -161,6 +231,9 @@ func secretWalk(path string, v any, varRoute bool, varName string) string {
 			if isSecretKey(k) && !emptyOrRef(sub) && !plainVarValue(k, name, sub) {
 				return p
 			}
+			if commandKeys[foldKey(k)] && commandSecret(sub) {
+				return p
+			}
 			if got := secretWalk(p, sub, varRoute, ""); got != "" {
 				return got
 			}
@@ -177,6 +250,9 @@ func secretWalk(path string, v any, varRoute bool, varName string) string {
 				return path
 			}
 		}
+		if kube.RepoURLHasCredentials(t) {
+			return path
+		}
 	}
 	return ""
 }
@@ -189,7 +265,7 @@ func plainVarValue(k, name string, v any) bool {
 }
 
 func isSecretKey(k string) bool {
-	k = strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(k))
+	k = strings.ToLower(foldKey(strings.NewReplacer("_", "", "-", "").Replace(k)))
 	if secretKeys[k] {
 		return true
 	}
@@ -227,6 +303,9 @@ func whyNotProposable(route string, query url.Values, body []byte, varName strin
 		if !slices.Contains(proposableQuery[route], k) {
 			return fmt.Sprintf("the query parameter %q changes what the request does, and a change request doesn't carry it; ask a project admin to make it", k)
 		}
+	}
+	if k := repeatedKey(body); k != "" {
+		return fmt.Sprintf("the body holds %q more than once; send it once", k)
 	}
 	if f := secretIn(body, plainVarRoutes[route], varName); f != "" {
 		return fmt.Sprintf("%s holds a secret value, and a change request never stores one; ask a project admin to set it, or propose a reference such as ${{ addon.KEY }}", f)
@@ -1068,6 +1147,10 @@ func (c *ChangeRequests) replay(r *http.Request, cr *db.ChangeRequest) (int, str
 	// query the summary didn't show.
 	if strings.ContainsAny(cr.Path, "?#") {
 		return http.StatusBadRequest, "the request's path holds a ? or #; make the request again"
+	}
+	// Stored before such a body was refused.
+	if k := repeatedKey([]byte(cr.Body)); k != "" {
+		return http.StatusBadRequest, fmt.Sprintf("the request's body holds %q more than once, and its summary shows only one of them; make the request again", k)
 	}
 	target := cr.Path
 	if cr.Query != "" {

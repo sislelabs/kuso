@@ -1,6 +1,7 @@
 package http
 
 import (
+	"context"
 	"log/slog"
 	"os"
 	"strings"
@@ -35,10 +36,27 @@ func TestMCPAuditAndLimit(t *testing.T) {
 	g := newEnvScopeRig(t)
 	httphandlers.SetRateLimiterDB(d)
 	m := &mcpServer{audit: &audit.Service{DB: d, Enabled: true}, logger: quiet()}
+	m.db = d
+	if err := d.CreateUser(t.Context(), db.CreateUserInput{ID: "u1", Username: "u1", Email: "u1@example.com", PasswordHash: "x"}); err != nil && !db.IsUniqueViolation(err) {
+		t.Fatal(err)
+	}
+	if _, err := d.SetProjectGrant(t.Context(), "alpha", "u1", "", db.ProjectRoleEditor, nil); err != nil {
+		t.Fatal(err)
+	}
+	d.EvictAllTenancy()
 	claims := &auth.Claims{UserID: "u1", Scope: &auth.TokenScope{Access: auth.AccessDeploy, Projects: []string{"alpha"}}}
-	m.record(t.Context(), claims, mcpCallOf("build", true), false)
+	hungUp, cancel := context.WithCancel(t.Context())
+	cancel()
+	m.record(hungUp, claims, mcpCallOf("build", true), false)
+	d.EvictAllTenancy()
 	m.record(t.Context(), claims, mcpCallOf("apply", true), true)
 	m.record(t.Context(), claims, mcpCallOf("logs", false), false)
+	unconfirmed := mcpCallOf("run", true)
+	unconfirmed.Failed, unconfirmed.Code = true, "confirm_required"
+	m.record(t.Context(), claims, unconfirmed, false)
+	foreign := mcpCallOf("build", true)
+	foreign.Arguments = []byte(`{"project":"beta","service":"web"}`)
+	m.record(t.Context(), claims, foreign, false)
 	rows, err := d.Query(`SELECT action, pipeline, message FROM "Audit" ORDER BY id`)
 	if err != nil {
 		t.Fatal(err)
@@ -55,6 +73,8 @@ func TestMCPAuditAndLimit(t *testing.T) {
 	want := []string{
 		"mcp.tool alpha MCP tool build called with deploy access, limited to alpha",
 		"mcp.tool alpha MCP tool apply refused (read-only) with deploy access, limited to alpha",
+		"mcp.tool alpha MCP tool run failed (confirm_required) with deploy access, limited to alpha",
+		`mcp.tool  MCP tool build called on project "beta", which the caller can't open, with deploy access, limited to alpha`,
 	}
 	if strings.Join(got, "\n") != strings.Join(want, "\n") {
 		t.Errorf("audit rows:\n%s", strings.Join(got, "\n"))

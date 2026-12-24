@@ -146,6 +146,9 @@ func (h *AddonWebUIHandler) Proxy(w http.ResponseWriter, r *http.Request) {
 		// this the upstream sees an empty path and 404s.
 		r.URL.Path = "/"
 	}
+	// The escaped path wins where it differs: RabbitMQ's default vhost is %2F.
+	// A prefix it spells otherwise leaves it stale, and Go then ignores it.
+	r.URL.RawPath = strings.TrimPrefix(r.URL.RawPath, prefix)
 
 	proxy := newAddonWebUIProxy(target, prefix, consoleOrigin(r))
 	proxy.ErrorHandler = func(rw http.ResponseWriter, _ *http.Request, perr error) {
@@ -295,6 +298,10 @@ func consoleOrigin(r *http.Request) string {
 
 // consolePrefixRE matches the kuso-side mount of an addon console.
 var consolePrefixRE = regexp.MustCompile(`^/api/projects/[^/]+/addons/[^/]+/webui(?:/|$)`)
+
+// IsConsolePath reports whether a request goes to an addon console rather
+// than to kuso.
+func IsConsolePath(path string) bool { return consolePrefixRE.MatchString(path) }
 
 func consolePrefix(path string) string {
 	return strings.TrimSuffix(consolePrefixRE.FindString(path), "/")

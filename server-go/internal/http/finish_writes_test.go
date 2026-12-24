@@ -27,6 +27,8 @@ func TestFinishWrites(t *testing.T) {
 		{"POST", "/api/projects/p/addons/db/sql/query", false},
 		{"POST", "/api/projects/p/export", false},
 		{"POST", "/api/projects/p/addons/db/webui/login", false},
+		{"DELETE", "/api/projects/p/services/export", true},
+		{"DELETE", "/api/projects/p/services/webui", true},
 		{"POST", "/mcp", false},
 	} {
 		ctx, cancel := context.WithCancel(context.Background())

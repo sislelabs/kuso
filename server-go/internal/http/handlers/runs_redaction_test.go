@@ -36,22 +36,29 @@ func TestRedactRunCommand(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got := redactRunCommand(c.in)
+			got := redactRunCommand([]string{"sh", "-c", c.in})
 			if strings.Contains(got, c.absent) {
 				t.Errorf("credential %q survived redaction\n  in:  %s\n  out: %s", c.absent, c.in, got)
 			}
 		})
 	}
 
+	t.Run("header in its own argument", func(t *testing.T) {
+		got := redactRunCommand([]string{"curl", "-H", "X-Api-Key: hunter2", "https://x"})
+		if strings.Contains(got, "hunter2") {
+			t.Errorf("header value survived: %s", got)
+		}
+	})
+
 	// Redaction must not destroy the forensic value — recording "who ran
 	// DELETE FROM users" is the entire reason runs are audited.
 	t.Run("keeps the auditable command", func(t *testing.T) {
-		got := redactRunCommand(`psql -c "DELETE FROM users"`)
+		got := redactRunCommand([]string{"psql", "-c", "DELETE FROM users"})
 		if !strings.Contains(got, "DELETE FROM users") {
 			t.Errorf("redaction destroyed the auditable command: %s", got)
 		}
 		for _, keep := range []string{`psql -p 5432 -a -f seed.sql`, `mysql -P 3306 -u root -p appdb`, `node -p process.version`} {
-			if got := redactRunCommand(keep); got != keep {
+			if got := redactRunCommand(strings.Fields(keep)); got != keep {
 				t.Errorf("redacted %q to %q", keep, got)
 			}
 		}
