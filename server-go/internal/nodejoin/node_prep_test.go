@@ -6,6 +6,8 @@ import (
 	"crypto/rand"
 	"io"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -221,4 +223,44 @@ func sshPipe(t *testing.T, handle func(cmd, stdin string) string) *ssh.Client {
 	cli := ssh.NewClient(c, chans, reqs)
 	t.Cleanup(func() { _ = cli.Close() })
 	return cli
+}
+
+// `curl -f -w ... || echo 000` glued the fallback to the code curl had already
+// printed, so an expired token read as 410000 and an unreachable server as
+// 000000, which was never retried.
+func TestBootstrapScriptReadsRegisterStatus(t *testing.T) {
+	if _, err := exec.LookPath("curl"); err != nil {
+		t.Skip("no curl")
+	}
+	for _, c := range []struct {
+		status, exit, attempts int
+		want                   string
+	}{
+		{http.StatusGone, 2, 1, "already used, expired, or revoked"},
+		{http.StatusNotFound, 2, 1, "not recognized"},
+		{http.StatusBadRequest, 3, 1, "http=400"},
+		{http.StatusServiceUnavailable, 4, 4, "after 4 attempts (last http=503)"},
+		{0, 4, 4, "after 4 attempts (last http=000)"},
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(c.status) }))
+		if c.status == 0 {
+			srv.Close()
+		} else {
+			defer srv.Close()
+		}
+		s, err := RenderScript(ScriptParams{PublicURL: srv.URL, JTI: "j"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Skip the waits and the cloud metadata probes.
+		s = strings.ReplaceAll(s, "http://169.254.169.254", "http://127.0.0.1:1")
+		out, err := exec.Command("sh", "-c", "sleep() { :; }\n"+s).CombinedOutput()
+		code := 0
+		if ee, ok := err.(*exec.ExitError); ok {
+			code = ee.ExitCode()
+		}
+		if n := strings.Count(string(out), "registering with kuso"); code != c.exit || n != c.attempts || !strings.Contains(string(out), c.want) {
+			t.Errorf("status %d: exit %d after %d attempts, want %d after %d:\n%s", c.status, code, n, c.exit, c.attempts, out)
+		}
+	}
 }
