@@ -1007,6 +1007,10 @@ type Plan struct {
 	// make: a project's quota and an addon's public port.
 	AdminChanges []ExecChange `json:"adminChanges,omitempty"`
 
+	// SecretsToRotate names, per service, the generated keys that exist and
+	// that ApplyOpts.RotateSecrets replaces. Set by MarkRotated.
+	SecretsToRotate []ExecChange `json:"secretsToRotate,omitempty"`
+
 	// AddonsRetained lists the addons to create whose data an earlier
 	// delete kept. Creating them is refused; ApplyOpts.AdoptData brings
 	// that data back instead.

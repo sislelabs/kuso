@@ -1,6 +1,7 @@
 package kusoCli
 
 import (
+	"bytes"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -60,5 +61,23 @@ func TestConfirmApplyDeletes_NotAppliedDriftNoPrompt(t *testing.T) {
 	applyPlanServer(t, `{"changes":[{"resource":"addon:db","notApplied":true,"fields":[{"field":"storageSize","from":"5Gi","to":"","destructive":true}]}]}`)
 	if err := confirmApplyDeletes("shop", []byte("project: shop\n")); err != nil {
 		t.Fatalf("drift apply won't act on must not prompt: %v", err)
+	}
+}
+
+func TestConfirmApply_NamesTheSecretsARotationReplaces(t *testing.T) {
+	applyRotateSecrets = true
+	t.Cleanup(func() { applyRotateSecrets = false })
+	const plan = `{"servicesUnchanged":["api"],"secretsToRotate":[{"resource":"service:api","fields":["SESSION_KEY"]}]}`
+	reqs := applyPlanServer(t, plan)
+	if err := confirmApplyDeletes("shop", []byte("project: shop\n")); err == nil || !strings.Contains(err.Error(), "--yes") {
+		t.Fatalf("want refusal naming --yes, got %v", err)
+	}
+	if len(*reqs) != 1 || !strings.Contains((*reqs)[0], "rotateSecrets=1") {
+		t.Fatalf("the plan was asked for without the rotation: %v", *reqs)
+	}
+	var out bytes.Buffer
+	renderApplyResult(&out, &out, []byte(plan), true)
+	if !strings.Contains(out.String(), "would replace api.SESSION_KEY") {
+		t.Errorf("plan output = %s", out.String())
 	}
 }

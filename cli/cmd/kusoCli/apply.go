@@ -136,11 +136,12 @@ is not a terminal).`,
 }
 
 // confirmApplyDeletes fetches the server's plan for body and, when it
-// deletes anything (prune: true) or carries a destructive field change,
+// deletes anything (prune: true), carries a destructive field change or
+// replaces generated secrets (--rotate-secrets),
 // prints the plan and asks before the real apply. Other plans proceed
 // without a prompt.
 func confirmApplyDeletes(project string, body []byte) error {
-	resp, err := api.ApplyConfig(project, body, true, false)
+	resp, err := api.ApplyConfig(project, body, true, applyRotateSecrets)
 	if err != nil {
 		return fmt.Errorf("plan: %w", err)
 	}
@@ -153,7 +154,8 @@ func confirmApplyDeletes(project string, body []byte) error {
 	}
 	deletes := applyPlanDeletes(plan)
 	destructive := applyPlanDestructive(plan)
-	if len(deletes) == 0 && len(destructive) == 0 {
+	rotated := applyPlanRotated(plan)
+	if len(deletes) == 0 && len(destructive) == 0 && len(rotated) == 0 {
 		return nil
 	}
 	renderApplyResult(os.Stderr, os.Stderr, resp.Body(), true)
@@ -167,6 +169,11 @@ func confirmApplyDeletes(project string, body []byte) error {
 		parts = append(parts, fmt.Sprintf(
 			"%d destructive change(s) in project %s (data or traffic loss): %s.",
 			len(destructive), project, strings.Join(destructive, ", ")))
+	}
+	if len(rotated) > 0 {
+		parts = append(parts, fmt.Sprintf(
+			"--rotate-secrets replaces %d generated secret(s) in project %s: %s. What was signed or encrypted with the old values stops working, and they can't be brought back.",
+			len(rotated), project, strings.Join(rotated, ", ")))
 	}
 	return confirmDestructive(false, "\n"+strings.Join(parts, "\n")+" Continue?")
 }
@@ -184,6 +191,18 @@ func applyPlanDestructive(p applyPlan) []string {
 			if f.Destructive {
 				out = append(out, c.Resource+"."+f.Field)
 			}
+		}
+	}
+	return out
+}
+
+// applyPlanRotated lists the generated secrets --rotate-secrets replaces, as
+// "service.KEY".
+func applyPlanRotated(p applyPlan) []string {
+	var out []string
+	for _, c := range p.SecretsToRotate {
+		for _, k := range c.Fields {
+			out = append(out, strings.TrimPrefix(c.Resource, "service:")+"."+k)
 		}
 	}
 	return out
@@ -356,6 +375,10 @@ type applyPlan struct {
 		Resource string   `json:"resource"`
 		Fields   []string `json:"fields"`
 	} `json:"adminChanges"`
+	SecretsToRotate []struct {
+		Resource string   `json:"resource"`
+		Fields   []string `json:"fields"`
+	} `json:"secretsToRotate"`
 	Cost *applyCost `json:"cost"`
 }
 
@@ -466,6 +489,9 @@ func renderApplyResult(out, errOut io.Writer, body []byte, dryRun bool) bool {
 	}
 	if p.Cost != nil && p.Cost.Delta != "" {
 		fmt.Fprintf(out, "\ncost: %s (production then %s). %s\n", p.Cost.Delta, p.Cost.After.Text, p.Cost.Note)
+	}
+	if rotated := applyPlanRotated(p); len(rotated) > 0 {
+		fmt.Fprintf(out, "\ngenerated secrets: %s replace %s\n", verb, strings.Join(rotated, ", "))
 	}
 	if destructive > 0 {
 		s := "s"
