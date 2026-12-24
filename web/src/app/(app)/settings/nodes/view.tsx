@@ -3,7 +3,7 @@
 import { Labeled } from "@/components/ui/labeled";
 import { SettingsPage } from "@/components/settings/SettingsPage";
 import { SettingsNotice, SettingsSelect } from "@/components/settings/SettingsSection";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { motion, AnimatePresence } from "motion/react";
 import { api, ApiError } from "@/lib/api-client";
@@ -23,6 +23,7 @@ import { nodesQueryKey, useNodes, type NodeSummary } from "@/features/cluster";
 import { useReserveBarSpace } from "@/components/staged/StagedChangesBar";
 import { nodePressures, roleLabels } from "@/components/layout/nodeHealth";
 import { useFieldErrors } from "@/lib/use-field-errors";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { FieldError } from "@/components/ui/field-error";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 
@@ -182,6 +183,7 @@ export function NodesView() {
   };
 
   const dirtyCount = Object.keys(edits).length;
+  useUnsavedGuard("node-labels", dirtyCount > 0, { label: "Node labels", onDiscard: () => setEdits({}) });
 
   // Each NodeCard reads from edits[node] when present, else baseline.
   const labelsFor = (n: NodeSummary): Label[] =>
@@ -640,6 +642,7 @@ function ChipStrip({
   const [draftValue, setDraftValue] = useState("");
   const f = useFieldErrors<"key">();
   const keyRef = useRef<HTMLInputElement>(null);
+  useUnsavedGuard(`node-label-${useId()}`, !!(draftKey.trim() || draftValue.trim()), { label: "Node labels", onDiscard: () => cancel() });
 
   // Focus the key field automatically when the editor opens.
   useEffect(() => {

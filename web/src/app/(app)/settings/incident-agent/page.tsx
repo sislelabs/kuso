@@ -19,7 +19,8 @@ import { useProjects, useSetIncidentMonitoring } from "@/features/projects";
 import { IncidentsSection } from "@/components/incidents/IncidentsSection";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
-import { changedFields, takeStashedDraft, useUnsavedGuard } from "@/lib/unsaved-guard";
+import { useStoredForm } from "@/lib/use-stored-form";
+import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { cn } from "@/lib/utils";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { SettingsPage, SettingsPageLoading } from "@/components/settings/SettingsPage";
@@ -217,15 +218,13 @@ function ConfigSection({
   readOnly: boolean;
   onSaved: () => void;
 }) {
-  const [draft, setDraft] = useState<IncidentAgentConfig>(config);
-  useEffect(() => {
-    const stashed = takeStashedDraft<IncidentAgentConfig>("incident-agent");
-    if (stashed) toast("Your unsaved edits are back. Save them to keep them.");
-    setDraft({ ...config, ...stashed });
-  }, [config]);
+  const { form: draft, setForm: setDraft, dirty, reset, draft: stash, markSaved } = useStoredForm(config, "incident-agent");
 
   const save = useMutation({
-    mutationFn: () => putIncidentAgentConfig(draft),
+    mutationFn: async () => {
+      await putIncidentAgentConfig(draft);
+      markSaved(draft);
+    },
     onSuccess: () => {
       toast.success("Saved — applies within ~30s");
       onSaved();
@@ -233,11 +232,10 @@ function ConfigSection({
     onError: (e) => toastError(e, "Save failed"),
   });
 
-  const dirty = JSON.stringify(draft) !== JSON.stringify(config);
   useUnsavedGuard("incident-agent", dirty, {
     label: "Incident agent",
-    onDiscard: () => setDraft(config),
-    draft: () => changedFields(draft, config),
+    onDiscard: reset,
+    draft: stash,
   });
   const set = (patch: Partial<IncidentAgentConfig>) => setDraft((d) => ({ ...d, ...patch }));
 

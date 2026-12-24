@@ -5,7 +5,7 @@ import { addonSizesFor, isAddonSize } from "@/features/addons/sizes";
 import { useEnvironments } from "@/features/projects";
 import { Labeled } from "@/components/ui/labeled";
 import { Select } from "@/components/ui/select";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
 import {
   deleteAddon,
@@ -38,8 +38,7 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { toastDeleted } from "@/features/trash";
 import { addonDraftKey, useAddonOverlayDirty } from "@/components/addon/AddonOverlay";
-import { restoreDraft } from "@/lib/restore-draft";
-import { changedFields } from "@/lib/unsaved-guard";
+import { useStoredForm } from "@/lib/use-stored-form";
 import { nodeMatchesLabels, placementLabels } from "./placementLabels";
 import { useCan, useCanOnProject, Perms } from "@/features/auth";
 import { POSTGRES_VERSIONS } from "@/features/addons";
@@ -71,23 +70,6 @@ function addonReconcileState(cr?: import("@/types/projects").KusoAddon): Reconci
   // Conditions present but neither failed nor deployed-true → can't claim
   // "in sync"; say nothing rather than assert a false green.
   return "unknown";
-}
-
-// useStoredForm edits a copy of what the addon has now. The copy starts over
-// whenever that changes (a save landed, or someone else's edit did).
-function useStoredForm<T extends object>(stored: T, draftKey: string) {
-  const storedKey = JSON.stringify(stored);
-  const [form, setForm] = useState(stored);
-  useEffect(() => {
-    setForm({ ...(JSON.parse(storedKey) as T), ...restoreDraft<T>(draftKey) });
-  }, [storedKey, draftKey]);
-  return {
-    form,
-    setForm,
-    dirty: JSON.stringify(form) !== storedKey,
-    reset: () => setForm(stored),
-    draft: () => changedFields(form, stored),
-  };
 }
 
 export function SettingsTab({
@@ -231,13 +213,13 @@ function ConfigurationSection({
     requireTLS: cr?.spec.tls === "require",
   };
 
-  const { form, setForm, dirty, reset, draft } = useStoredForm(initial, addonDraftKey(project, addon, "addon-configuration"));
+  const { form, setForm, dirty, reset, draft, markSaved } = useStoredForm(initial, addonDraftKey(project, addon, "addon-configuration"));
   const { version, size, ha, storageSize, database, pooler, poolSize, requireTLS } = form;
   const set = (patch: Partial<typeof initial>) => setForm((cur) => ({ ...cur, ...patch }));
 
   const versionOpen = cr?.status?.neverStarted === true && cr.spec.kind === "postgres";
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       // Only include changed fields in the patch — that way unset
       // fields can stay unset on the CR rather than being clobbered
       // with empty strings.
@@ -255,7 +237,8 @@ function ConfigurationSection({
       if (pp && "error" in pp) throw new Error(pp.error);
       if (pp) body.pooler = pp.pooler;
       if (requireTLS !== initial.requireTLS) body.tls = requireTLS ? "require" : "disable";
-      return updateAddon(project, addon, body);
+      await updateAddon(project, addon, body);
+      markSaved(form);
     },
     onSuccess: () => {
       toast.success("Configuration saved");
@@ -518,7 +501,7 @@ function ExternalSummarySection({
   const secretName = cr?.spec.external?.secretName ?? "";
   const isPostgres = (cr?.spec.kind ?? "").toLowerCase() === "postgres";
   const base = poolerForm(cr?.spec.pooler);
-  const { form, setForm, dirty, reset, draft } = useStoredForm(base, addonDraftKey(project, addon, "addon-external-pooler"));
+  const { form, setForm, dirty, reset, draft, markSaved } = useStoredForm(base, addonDraftKey(project, addon, "addon-external-pooler"));
 
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["projects", project, "addons"] });
@@ -534,10 +517,11 @@ function ExternalSummarySection({
     onError: (e) => toastError(e, "Resync failed"),
   });
   const save = useMutation({
-    mutationFn: () => {
+    mutationFn: async () => {
       const pp = poolerPatch(form, base, true);
       if (pp && "error" in pp) throw new Error(pp.error);
-      return updateAddon(project, addon, pp ? { pooler: pp.pooler } : {});
+      await updateAddon(project, addon, pp ? { pooler: pp.pooler } : {});
+      markSaved(form);
     },
     onSuccess: () => {
       toast.success("Pooler saved");
@@ -702,7 +686,7 @@ function PlacementSection({
     labels: Object.entries(initialLabels).map(([key, value]) => ({ key, value })),
     nodes: initialNodes,
   };
-  const { form, setForm, reset, draft } = useStoredForm(initial, addonDraftKey(project, addon, "addon-placement"));
+  const { form, setForm, reset, draft, markSaved } = useStoredForm(initial, addonDraftKey(project, addon, "addon-placement"));
   const { labels, nodes: pickedNodes } = form;
   const setLabels = (edit: (cur: typeof labels) => typeof labels) => setForm((cur) => ({ ...cur, labels: edit(cur.labels) }));
 
@@ -729,8 +713,10 @@ function PlacementSection({
   const hasEffectiveRules = labels.some((r) => r.key.trim()) || pickedNodes.length > 0;
 
   const save = useMutation({
-    mutationFn: () =>
-      setAddonPlacement(project, addon, { labels: placementLabels(labels), nodes: pickedNodes }),
+    mutationFn: async () => {
+      await setAddonPlacement(project, addon, { labels: placementLabels(labels), nodes: pickedNodes });
+      markSaved(form);
+    },
     onSuccess: () => {
       toast.success("Placement saved");
       qc.invalidateQueries({ queryKey: ["projects", project, "addons"] });
@@ -1015,18 +1001,21 @@ function PublicTCPSection({
   const [confirmingEnable, setConfirmingEnable] = useState(false);
 
   const savedCidrs = (pt?.sourceRanges ?? []).join(", ");
-  const { form, setForm, reset, draft } = useStoredForm({ cidrs: savedCidrs }, addonDraftKey(project, addon, "addon-public-tcp"));
+  const { form, setForm, reset, draft, markSaved } = useStoredForm({ cidrs: savedCidrs }, addonDraftKey(project, addon, "addon-public-tcp"));
   const { cidrs } = form;
   const ranges = cidrs.split(/[\s,]+/).filter(Boolean);
   const cidrsDirty = ranges.join(",") !== (pt?.sourceRanges ?? []).join(",");
 
   const enableM = useMutation({
-    mutationFn: () =>
-      enableAddonPublicTCP(
+    mutationFn: async () => {
+      const res = await enableAddonPublicTCP(
         project,
         addon,
         ranges.length > 0 ? { sourceRanges: ranges } : undefined,
-      ),
+      );
+      markSaved(form);
+      return res;
+    },
     onSuccess: (res) => {
       toast.success(`Public TCP port ${res.port} allocated`);
       qc.invalidateQueries({ queryKey: ["projects", project, "addons"] });
@@ -1039,8 +1028,10 @@ function PublicTCPSection({
   });
 
   const saveCidrsM = useMutation({
-    mutationFn: () =>
-      enableAddonPublicTCP(project, addon, { sourceRanges: ranges }),
+    mutationFn: async () => {
+      await enableAddonPublicTCP(project, addon, { sourceRanges: ranges });
+      markSaved(form);
+    },
     onSuccess: () => {
       toast.success(ranges.length > 0 ? "Allowed sources saved" : "Source allow-list removed");
       qc.invalidateQueries({ queryKey: ["projects", project, "addons"] });

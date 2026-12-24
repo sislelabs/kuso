@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, type ComponentProps } from "react";
+import { useState, useEffect, useRef, type ComponentProps } from "react";
 
 // CronPicker — friendly schedule editor that emits a 5-field UTC cron
 // expression. Replaces the textbox-with-cheatsheet pattern that
@@ -162,24 +162,28 @@ export function CronPicker({
     initialParsed.mode === "custom" ? value : "",
   );
 
-  // Re-parse when the parent value changes (e.g. baseline reset on
-  // refetch). Without this the picker holds the user's stale edits.
+  // The value this picker last showed or emitted. Only a value from outside
+  // (a discard, a refetch) is parsed again: parsing its own would leave
+  // Custom as soon as a half-typed expression looks like a preset.
+  const known = useRef(value);
   useEffect(() => {
+    if (value === known.current) return;
+    known.current = value;
     const p = parseSchedule(value);
     setMode(p.mode);
     setMinute(p.minute);
     setHour(p.hour);
     setDow(p.dow);
     setDom(p.dom);
-    if (p.mode === "custom") setCustom(value);
+    setCustom(p.mode === "custom" ? value : "");
   }, [value]);
 
+  const send = (cron: string) => {
+    known.current = cron;
+    onChange(cron);
+  };
   const emit = (next: Partial<Parsed> & { mode: Mode }) => {
-    if (next.mode === "custom") {
-      onChange(custom);
-      return;
-    }
-    onChange(
+    send(
       compose({
         mode: next.mode,
         minute: next.minute ?? minute,
@@ -199,37 +203,23 @@ export function CronPicker({
   if (!hideCustom) tabs.push({ key: "custom", label: "Custom" });
 
   const numberInput = (
-    val: number,
-    onSet: (n: number) => void,
+    field: "minute" | "hour" | "dom",
     lo: number,
     hi: number,
     width: string,
     label: string,
   ) => (
-    <input
-      type="number"
-      aria-label={label}
-      value={val}
-      min={lo}
-      max={hi}
+    <NumberField
+      label={label}
+      value={{ minute, hour, dom }[field]}
+      lo={lo}
+      hi={hi}
+      width={width}
       disabled={disabled}
-      onChange={(e) => {
-        const n = parseInt(e.target.value, 10);
-        if (Number.isNaN(n)) return;
-        const clamped = Math.max(lo, Math.min(hi, n));
-        onSet(clamped);
-        // Emit synchronously based on the new value rather than the
-        // stale state — useState's setter doesn't batch with the
-        // closure here.
-        emit({
-          mode,
-          minute: onSet === setMinute ? clamped : minute,
-          hour: onSet === setHour ? clamped : hour,
-          dow: onSet === setDow ? clamped : dow,
-          dom: onSet === setDom ? clamped : dom,
-        });
+      onSet={(n) => {
+        ({ minute: setMinute, hour: setHour, dom: setDom })[field](n);
+        emit({ mode, [field]: n });
       }}
-      className={`h-7 ${width} rounded-md border bg-[var(--bg-primary)] px-2 text-center font-mono text-[12px] text-[var(--text-primary)] disabled:opacity-50`}
     />
   );
 
@@ -244,7 +234,19 @@ export function CronPicker({
             onClick={() => {
               setMode(t.key);
               if (t.key === "custom") {
-                onChange(custom || value);
+                const text = custom || value;
+                setCustom(text);
+                send(text);
+                return;
+              }
+              // Coming from Custom, keep the time of an expression a preset can show.
+              const typed = mode === "custom" ? parseSchedule(custom) : null;
+              if (typed && typed.mode !== "custom") {
+                setMinute(typed.minute);
+                setHour(typed.hour);
+                setDow(typed.dow);
+                setDom(typed.dom);
+                emit({ ...typed, mode: t.key });
               } else {
                 emit({ mode: t.key });
               }
@@ -264,7 +266,7 @@ export function CronPicker({
       {mode === "hourly" && (
         <div className="flex items-center gap-1.5 font-mono text-xs text-[var(--text-secondary)]">
           <span>at</span>
-          {numberInput(minute, setMinute, 0, 59, "w-16", "Minute")}
+          {numberInput("minute", 0, 59, "w-16", "Minute")}
           <span>minutes past every hour</span>
         </div>
       )}
@@ -272,9 +274,9 @@ export function CronPicker({
       {mode === "daily" && (
         <div className="flex items-center gap-1.5 font-mono text-xs text-[var(--text-secondary)]">
           <span>every day at</span>
-          {numberInput(hour, setHour, 0, 23, "w-14", "Hour (UTC)")}
+          {numberInput("hour", 0, 23, "w-14", "Hour (UTC)")}
           <span>:</span>
-          {numberInput(minute, setMinute, 0, 59, "w-14", "Minute")}
+          {numberInput("minute", 0, 59, "w-14", "Minute")}
           <span>UTC</span>
         </div>
       )}
@@ -304,9 +306,9 @@ export function CronPicker({
           </div>
           <div className="flex items-center gap-1.5 font-mono text-xs text-[var(--text-secondary)]">
             <span>at</span>
-            {numberInput(hour, setHour, 0, 23, "w-14", "Hour (UTC)")}
+            {numberInput("hour", 0, 23, "w-14", "Hour (UTC)")}
             <span>:</span>
-            {numberInput(minute, setMinute, 0, 59, "w-14", "Minute")}
+            {numberInput("minute", 0, 59, "w-14", "Minute")}
             <span>UTC</span>
           </div>
         </div>
@@ -315,11 +317,11 @@ export function CronPicker({
       {mode === "monthly" && (
         <div className="flex flex-wrap items-center gap-1.5 font-mono text-xs text-[var(--text-secondary)]">
           <span>day</span>
-          {numberInput(dom, setDom, 1, 28, "w-14", "Day of the month")}
+          {numberInput("dom", 1, 28, "w-14", "Day of the month")}
           <span>at</span>
-          {numberInput(hour, setHour, 0, 23, "w-14", "Hour (UTC)")}
+          {numberInput("hour", 0, 23, "w-14", "Hour (UTC)")}
           <span>:</span>
-          {numberInput(minute, setMinute, 0, 59, "w-14", "Minute")}
+          {numberInput("minute", 0, 59, "w-14", "Minute")}
           <span>UTC · max day 28 (months vary)</span>
         </div>
       )}
@@ -333,7 +335,7 @@ export function CronPicker({
             disabled={disabled}
             onChange={(e) => {
               setCustom(e.target.value);
-              onChange(e.target.value);
+              send(e.target.value);
             }}
             placeholder="e.g. 0 */6 * * *"
             spellCheck={false}
@@ -353,5 +355,48 @@ export function CronPicker({
         cron: <span className="text-[var(--text-secondary)]">{value || "(empty)"}</span>
       </p>
     </div>
+  );
+}
+
+// NumberField can be emptied while typing; until it holds a number again the
+// schedule keeps its last one, and leaving the field shows that one.
+function NumberField({
+  label,
+  value,
+  lo,
+  hi,
+  width,
+  disabled,
+  onSet,
+}: {
+  label: string;
+  value: number;
+  lo: number;
+  hi: number;
+  width: string;
+  disabled?: boolean;
+  onSet: (n: number) => void;
+}) {
+  const [text, setText] = useState<string | null>(null);
+  return (
+    <input
+      type="number"
+      aria-label={label}
+      value={text ?? value}
+      min={lo}
+      max={hi}
+      disabled={disabled}
+      onChange={(e) => {
+        const n = parseInt(e.target.value, 10);
+        if (Number.isNaN(n) || n < lo) {
+          setText(e.target.value);
+          return;
+        }
+        setText(n > hi ? String(hi) : e.target.value);
+        onSet(Math.min(hi, n));
+      }}
+      onBlur={() => setText(null)}
+      className={`h-7 ${width} rounded-md border bg-[var(--bg-primary)] px-2 text-center font-mono text-[12px] text-[var(--text-primary)] disabled:opacity-50`}
+    />
   );
 }

@@ -113,6 +113,8 @@ export function sectionPatch(
           body.defaultRepo = { url: form.repoURL.trim(), defaultBranch: form.repoBranch.trim() || undefined };
         } else if (base.repoURL) {
           body.clearDefaultRepo = true;
+        } else if (form.repoBranch.trim()) {
+          return { ok: false, error: "Enter the default repository this branch belongs to, or clear the branch." };
         }
       }
       if (changed("installationId")) body.github = { installationId: form.installationId };

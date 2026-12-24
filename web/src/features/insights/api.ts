@@ -79,5 +79,17 @@ export interface Insights {
 }
 
 export async function getInsights(range: InsightsRange): Promise<Insights> {
-  return api<Insights>(`/api/insights?range=${range}`);
+  const res = await api<Insights>(`/api/insights?range=${range}`);
+  return {
+    ...res,
+    // Servers up to v0.58.1 send null for a series they couldn't read.
+    services: res.services.map((s) => ({
+      ...s,
+      requests: s.requests ?? [],
+      cpu: s.cpu ?? [],
+      memory: s.memory ?? [],
+      p95: s.p95 ?? [],
+      errorRate: s.errorRate ?? [],
+    })),
+  };
 }
