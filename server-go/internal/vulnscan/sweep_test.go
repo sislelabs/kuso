@@ -53,6 +53,8 @@ type captureEmitter struct {
 	events []notify.Event
 }
 
+func (c *captureEmitter) Emit(e notify.Event) { _ = c.EmitDurable(e) }
+
 func (c *captureEmitter) EmitDurable(e notify.Event) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

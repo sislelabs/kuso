@@ -456,7 +456,10 @@ func TestTick_FreshFailureNotifiesSameTickWithFailureTime(t *testing.T) {
 	seedCronCR(t, dyn, "cron-a", "")
 	var got []notify.Event
 	w := newTestWatcher(t, cs, dyn)
-	w.emit = func(e notify.Event) { got = append(got, e) }
+	w.emit = func(e notify.Event) error {
+		got = append(got, e)
+		return nil
+	}
 
 	w.tick(context.Background())
 	if len(got) != 1 {
@@ -489,7 +492,10 @@ func TestTick_TransientCronLookupFailureRetriesNextTick(t *testing.T) {
 	})
 	var got []notify.Event
 	w := newTestWatcher(t, cs, dyn)
-	w.emit = func(e notify.Event) { got = append(got, e) }
+	w.emit = func(e notify.Event) error {
+		got = append(got, e)
+		return nil
+	}
 
 	w.tick(context.Background())
 	if len(got) != 0 {

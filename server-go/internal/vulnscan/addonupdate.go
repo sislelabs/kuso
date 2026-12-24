@@ -532,10 +532,7 @@ func (u *AddonUpdater) rollback(ctx context.Context, a kube.KusoAddon, st AddonU
 	st.Status, st.RolledBack, st.AppliedAt = UpdateRolledBack, failed, nil
 	st.Message = fmt.Sprintf("pods weren't Ready %s after moving to %s; restored the previous image", rollbackAfter, shortDigest(failed))
 	if u.Notify != nil {
-		ev := notify.AddonImageRolledBack(a.Spec.Project, strings.TrimPrefix(a.Name, a.Spec.Project+"-"), st.Image, failed, st.Message)
-		if err := u.Notify.EmitDurable(ev); err != nil {
-			u.log().Warn("addon update: notify", "addon", a.Name, "err", err)
-		}
+		u.Notify.Emit(notify.AddonImageRolledBack(a.Spec.Project, strings.TrimPrefix(a.Name, a.Spec.Project+"-"), st.Image, failed, st.Message))
 	}
 	return st
 }
@@ -556,10 +553,7 @@ func (u *AddonUpdater) emit(a kube.KusoAddon, st AddonUpdateState, manual bool) 
 		return
 	}
 	project := a.Spec.Project
-	ev := notify.AddonImageUpdated(project, strings.TrimPrefix(a.Name, project+"-"), st.Image, st.Latest, st.FixableRunning, st.FixableLatest, manual)
-	if err := u.Notify.EmitDurable(ev); err != nil {
-		u.log().Warn("addon update: notify", "addon", a.Name, "err", err)
-	}
+	u.Notify.Emit(notify.AddonImageUpdated(project, strings.TrimPrefix(a.Name, project+"-"), st.Image, st.Latest, st.FixableRunning, st.FixableLatest, manual))
 }
 
 func (u *AddonUpdater) updateStates(ctx context.Context, fn func(map[string]AddonUpdateState)) error {

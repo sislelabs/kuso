@@ -16,6 +16,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/notify"
 )
 
 // flakyCluster is a kuso namespace with one scheduled postgres addon whose
@@ -134,6 +135,25 @@ func TestTick_FailedReadKeepsPreviousState(t *testing.T) {
 			t.Fatalf("one failed read emitted %d alerts", n)
 		}
 	})
+}
+
+// The state says what was announced, so one that couldn't be stays owed.
+func TestTick_StateWaitsForTheNotification(t *testing.T) {
+	closed, cancel := context.WithCancel(context.Background())
+	cancel()
+	kc, cs, _ := flakyCluster(t)
+	w := newProcess(kc)
+	w.Notify = notify.New(nil, w.Logger, 0)
+	w.Notify.Run(closed) // every event is refused from here on
+	w.tick(context.Background())
+	if got := persisted(t, cs); got != "" || w.lastState != "" {
+		t.Fatalf("recorded %q for an event nobody took", got)
+	}
+	w.Notify = notify.New(nil, w.Logger, 0)
+	w.tick(context.Background())
+	if persisted(t, cs) == "" {
+		t.Fatal("not announced once the write worked")
+	}
 }
 
 // Keeping the previous state must be bounded: a check that can never be
