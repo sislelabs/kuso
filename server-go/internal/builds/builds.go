@@ -1206,6 +1206,11 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		}
 	}
 
+	buildEnvVars, err := s.buildEnvVarsFor(ctx, ns, project, service, branch, defaultBranch, svcCR, req.PreviewEnv, targetEnv)
+	if err != nil {
+		return nil, false, err
+	}
+
 	// The chart's clone init container reads $GITHUB_INSTALLATION_TOKEN
 	// from a secret named "<release>-token" with key "token". The
 	// release name == the KusoBuild CR name. Mint a fresh installation
@@ -1319,7 +1324,6 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 
 		StrictBuildSecrets: svcCR.Spec.StrictBuildSecrets,
 	}
-	buildEnvVars := s.buildEnvVarsFor(ctx, ns, project, service, branch, defaultBranch, svcCR, req.PreviewEnv, targetEnv)
 	if be := s.resolveBuildEnv(ctx, ns, buildEnvVars); len(be) > 0 {
 		spec.BuildEnv = be
 	}
@@ -1462,7 +1466,7 @@ func buildRepo(proj *kube.KusoProject, svcCR *kube.KusoService) (string, string,
 }
 
 // buildEnvVarsFor returns the env vars a build resolves its build-time env from.
-func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, branch, defaultBranch string, svcCR *kube.KusoService, previewEnv string, targetEnv *kube.KusoEnvironment) []kube.KusoEnvVar {
+func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, branch, defaultBranch string, svcCR *kube.KusoService, previewEnv string, targetEnv *kube.KusoEnvironment) ([]kube.KusoEnvVar, error) {
 	// Build-time env: stamp env vars onto the CR so the build job can use
 	// them. Literals pass verbatim (baked as build args / ENV — apps that
 	// read env at build, e.g. Next.js NEXT_PUBLIC_*, require this);
@@ -1507,7 +1511,7 @@ func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, bra
 			buildEnvVars = nil
 		}
 	}
-	return buildEnvVars
+	return buildEnvVars, nil
 }
 
 // applyBuildSettings sets the registry transport, credentials and resources.
