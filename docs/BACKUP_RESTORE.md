@@ -447,7 +447,7 @@ The switch is refused while an environment has its own copy of the addon (stagin
 
 **Rollback.** Makes the source writable and moves every service back. What was written to the new addon since the switch stays there and is not copied back. Copying or switching again erases it, so both need `--confirm-replace <new>` and store a backup of it first; nothing is replaced when that backup fails. `--skip-snapshot` does without, which a new addon with no backup schedule needs. Delete the source when you no longer need this.
 
-**Not copied:** extra roles and grants, `ALTER DATABASE`/`ALTER ROLE` settings, other databases on the same addon (the copy refuses), point-in-time recovery, the public TCP endpoint. `kuso.yml` still names the old addon: change it, or the next apply adds the old reference back.
+**Not copied:** extra roles and grants, `ALTER DATABASE`/`ALTER ROLE` settings, other databases on the same addon (the copy refuses), logical replication subscriptions, point-in-time recovery, the public TCP endpoint. `kuso.yml` still names the old addon: change it, or the next apply adds the old reference back.
 
 ## PITR archive after turning it off
 

@@ -1,5 +1,7 @@
 package backup
 
+import "strings"
+
 // PGCopyShell is the shared part of every Job that pipes one Postgres into
 // another (preview seeds, addon upgrades). Env: SRC_* and DST_*
 // {HOST,PORT,USER,PASSWORD,DB}, and {SRC,DST}_ADMIN_USER/_PASSWORD when
@@ -89,17 +91,19 @@ strip_exts() {
 }
 `
 
-// keptExtsSQL lists the extensions the connected role may not drop, and
-// keptExtRowsSQL empties their configuration tables of exactly the rows
-// pg_dump includes (PostGIS's custom spatial_ref_sys entries), which a
-// --clean dump does not drop.
+// keptExtsSQL lists the extensions the connected role may not drop.
+// extRowsSQL empties the extensions' configuration tables of exactly the rows
+// pg_dump includes (PostGIS's custom spatial_ref_sys entries), and
+// keptExtRowsSQL does so for the kept ones only: a --clean dump drops the rest.
 const keptExtsSQL = `SELECT extname FROM pg_extension WHERE NOT pg_has_role(current_user, extowner, 'MEMBER') AND extname ~ '^[A-Za-z0-9_-]+$' AND extname <> 'plpgsql' ORDER BY 1`
 
-const keptExtRowsSQL = `DO $kuso$
+var keptExtRowsSQL = strings.Replace(extRowsSQL, "WHERE ", "WHERE NOT pg_has_role(current_user, e.extowner, 'MEMBER') AND ", 1)
+
+const extRowsSQL = `DO $kuso$
 DECLARE r record;
 BEGIN
   FOR r IN SELECT c.tab, c.cond FROM pg_extension e, unnest(e.extconfig, e.extcondition) AS c(tab, cond)
-    WHERE NOT pg_has_role(current_user, e.extowner, 'MEMBER') AND has_table_privilege(c.tab, 'DELETE')
+    WHERE has_table_privilege(c.tab, 'DELETE')
   LOOP
     EXECUTE format('DELETE FROM %s %s', r.tab::regclass, coalesce(r.cond, ''));
   END LOOP;
@@ -117,7 +121,7 @@ func UpgradeScript() string {
 	return `
 set -eo pipefail
 fail() { echo "UPGRADE_ERROR: $*"; exit 2; }
-` + PGCopyShell + pgReplaceShell + `
+` + PGCopyShell + pgReplaceShell + StripPreambleGUCsShell + OneTransactionShell + `
 src() { PGPASSWORD="${SRC_PASSWORD}" "${PSQL}" -X -v ON_ERROR_STOP=1 -qAt -h "${SRC_HOST}" -U "${SRC_USER}" -d "${SRC_DB}" "$@"; }
 # Read-only checks run as the admin when there is one, so row-level security
 # hides no rows from the comparison.
@@ -136,13 +140,23 @@ if [ "${UPGRADE_VOLUME_BYTES:-0}" -gt 0 ]; then
   if [ "${FITS}" != "t" ]; then fail "the data would fill more than 80% of the new addon's disk; pass a bigger --storage-size"; fi
 fi
 RESTORE_REPLACE=1
-{ pg_replace_sql
-  echo ` + shellQuote(keptExtRowsSQL) + `
+copy_sql() {
+  pg_replace_sql || return 1
+  echo ` + shellQuote(extRowsSQL) + `
   # Extensions outside public are the dump's to create; drop an earlier copy's.
+  # A copied subscription keeps the name of the source's slot: let go of it
+  # first, or dropping the copy would drop the slot on the publisher.
   cat <<'KUSOSQL'
 DO $kuso$
 DECLARE r record;
 BEGIN
+  FOR r IN SELECT s.subname FROM pg_subscription s JOIN pg_database d ON d.oid = s.subdbid
+    WHERE d.datname = current_database() AND pg_has_role(current_user, s.subowner, 'MEMBER')
+  LOOP
+    EXECUTE format('ALTER SUBSCRIPTION %I DISABLE', r.subname);
+    EXECUTE format('ALTER SUBSCRIPTION %I SET (slot_name = NONE)', r.subname);
+    EXECUTE format('DROP SUBSCRIPTION %I', r.subname);
+  END LOOP;
   FOR r IN SELECT e.extname, n.nspname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace
     WHERE n.nspname NOT IN ('public', 'pg_catalog') AND pg_has_role(current_user, e.extowner, 'MEMBER') AND pg_has_role(current_user, n.nspowner, 'MEMBER')
   LOOP
@@ -151,10 +165,10 @@ BEGIN
   END LOOP;
 END
 $kuso$;
-SELECT lo_unlink(oid) FROM pg_largeobject_metadata WHERE pg_has_role(current_user, lomowner, 'MEMBER');
 KUSOSQL
-  PGPASSWORD="${SRC_PASSWORD}" "${PG_DUMP}" --no-owner --no-acl -h "${SRC_HOST}" -U "${SRC_USER}" "${SRC_DB}" | strip_exts
-} | PGPASSWORD="${DST_PASSWORD}" "${PSQL}" -X -q -v ON_ERROR_STOP=1 --single-transaction -h "${DST_HOST}" -U "${DST_USER}" -d "${DST_DB}" >/dev/null
+  PGPASSWORD="${SRC_PASSWORD}" "${PG_DUMP}" --no-owner --no-acl -h "${SRC_HOST}" -U "${SRC_USER}" "${SRC_DB}" | strip_preamble_gucs | strip_exts
+}
+one_transaction copy_sql | PGPASSWORD="${DST_PASSWORD}" "${PSQL}" -X -q -v ON_ERROR_STOP=1 -h "${DST_HOST}" -U "${DST_USER}" -d "${DST_DB}" >/dev/null
 # An index expression may call a function in public. A subshell: in some
 # shells an assignment before a function call outlives the call.
 (PGOPTIONS=""; dst -c "ANALYZE") 2>/dev/null || echo "==> ANALYZE skipped"
