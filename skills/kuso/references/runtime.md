@@ -4,7 +4,7 @@
 
 Three distinct states — don't conflate them:
 
-- **Sleep (scale-to-zero):** an env idle for `sleep.afterMinutes` (default 30) scales to zero; the activator wakes it on the next request (hold-and-proxy: the request waits for the cold start, it is not replayed). `kuso status` shows it as `state=sleeping`.
+- **Sleep (scale-to-zero):** an env idle for `sleep.afterMinutes` (default 30) scales to zero. A deploy, or turning sleep on, starts a new window; the activator wakes it on the next request (hold-and-proxy: the request waits for the cold start, it is not replayed). `kuso status` shows it as `state=sleeping`.
   - **Production** sleeps only when the service opts in (`sleep.enabled`, or `scale.min=0`).
   - **Every other env** (named envs like staging, env-group clones, PR previews) sleeps **by default**. Opt a service out with `sleep.nonProduction: off`.
   - Autoscaled services (`scale.max > scale.min`) sleep too. The HPA pauses at 0 replicas and resumes on wake.

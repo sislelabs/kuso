@@ -31,6 +31,12 @@ kuso alert test <id>                               # send a test card to every c
 kuso notifications feed --attention [--project p]  # only what needs action
 ```
 
+An event leaves **Needs attention** when its problem ends: the service recovers, a later
+deploy or run succeeds, the alert rule clears, or the service, environment or project it is
+about is deleted. When kuso finds out only afterwards, such as after a restart, it closes
+the event without sending a message. A crashed addon that is back sends `addon.recovered` to
+every channel that gets `addon.crashed`.
+
 ## Uptime checks
 
 kuso pings every production web service once a minute over its in-cluster address and
