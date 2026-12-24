@@ -755,6 +755,17 @@ data:
 {{- min (max 512 (div $mb 5)) (max 64 (div $mb 2)) -}}
 {{- end -}}
 
+{{- /* Bytes JetStream may store: 90% of the disk. A disk too small for that
+       to reach the 1GB every addon used to get keeps 1GB, or the whole disk. */ -}}
+{{- define "kusoaddon.natsStoreLimit" -}}
+{{- $q := include "kusoaddon.storageSize" . -}}
+{{- $n := regexFind "^[0-9]+(\\.[0-9]+)?" $q | float64 -}}
+{{- $u := regexReplaceAll "^[0-9]+(\\.[0-9]+)?" $q "" -}}
+{{- $per := get (dict "Ki" 1024.0 "Mi" 1048576.0 "Gi" 1073741824.0 "Ti" 1099511627776.0 "Pi" 1125899906842624.0 "Ei" 1152921504606846976.0 "K" 1e3 "M" 1e6 "G" 1e9 "T" 1e12 "P" 1e15 "E" 1e18 "" 1.0) $u -}}
+{{- $disk := mulf $n $per -}}
+{{- maxf (mulf $disk 0.9) (minf $disk 1073741824.0) | int64 -}}
+{{- end -}}
+
 {{- /* kusoaddon.pitrRestoreInit: the init containers that fill a restored
        addon's empty volume. Everything volatile (image, Secret names) is
        stamped into spec.restoreFrom at create, so no release or settings

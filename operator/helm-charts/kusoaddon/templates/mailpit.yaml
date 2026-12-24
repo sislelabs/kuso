@@ -21,6 +21,9 @@ metadata:
     {{- include "kusoaddon.labels" . | nindent 4 }}
 spec:
   replicas: {{ if .Values.stopped }}0{{ else }}1{{ end }}
+  # One ReadWriteOnce disk and one SQLite file: the old pod has to go first.
+  strategy:
+    type: Recreate
   selector:
     matchLabels:
       {{- include "kusoaddon.selectorLabels" . | nindent 6 }}
