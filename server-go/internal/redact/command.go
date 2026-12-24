@@ -97,8 +97,14 @@ func Command(cmd string) string {
 	if len(cmd) > maxLen {
 		return Mask
 	}
-	// Every rule reads the original text and what any of them finds is
-	// masked: run one after another, one's mask hid the next one's match.
+	return maskSpans(cmd, commandSpans(cmd, keyValue))
+}
+
+// commandSpans finds what to mask; named returns the span of the value of a
+// name that says it is a credential. Every rule reads the original text and
+// what any of them finds is masked: run one after another, one's mask hid the
+// next one's match.
+func commandSpans(cmd string, named func(s string, m []int, outer string) (int, int)) []span {
 	var spans []span
 	for _, re := range shortFlagCredentialREs {
 		spans = append(spans, valueSpans(cmd, re, func(s string, m []int, outer string) (int, int) {
@@ -111,7 +117,7 @@ func Command(cmd string) string {
 		}
 		return m[2], wordEnd(s, m[2], outer)
 	})...)
-	spans = append(spans, valueSpans(cmd, secretKeyRE, keyValue)...)
+	spans = append(spans, valueSpans(cmd, secretKeyRE, named)...)
 	spans = append(spans, pathSecretSpans(cmd)...)
 	for _, m := range userinfoRE.FindAllStringSubmatchIndex(cmd, -1) {
 		// A port isn't a password, but a later URL in the same word may hold
@@ -133,7 +139,7 @@ func Command(cmd string) string {
 			spans = append(spans, span{m[4], m[5]})
 		}
 	}
-	return maskSpans(cmd, spans)
+	return spans
 }
 
 type span struct{ from, to int }

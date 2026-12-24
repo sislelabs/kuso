@@ -132,7 +132,7 @@ func (d *Dispatcher) EmitIfOpen(ctx context.Context, opener EventType, ends func
 	}
 	if slices.ContainsFunc(open, ends) {
 		e.Audience = AudienceFeedOnly
-		d.Emit(e)
+		return d.EmitDurable(e)
 	}
 	return nil
 }
