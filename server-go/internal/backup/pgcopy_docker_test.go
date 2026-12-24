@@ -159,6 +159,62 @@ UPGRADE_VOLUME_BYTES=1000 sh /fx/upgrade.sh; echo "DISK_RC=$?"
 	}
 }
 
+// What outlives every table, function and type must not stop the second copy,
+// which every switch makes. As the superuser, who can create all of it.
+func TestUpgradeScriptRepeatsWithOtherObjects_Docker(t *testing.T) {
+	l := newPGLab(t)
+	l.server("src", 16)
+	l.server("dst", 17)
+	l.write("upgrade.sh", UpgradeScript())
+	out, err := l.run("run", "--rm", "--network", l.id, "-v", l.dir+":/fx:ro", "-e", "S="+l.id+"-src", "-e", "D="+l.id+"-dst",
+		"--entrypoint", "bash", testsh.BackupImage(t, l.docker), "-c", pgLabInit+`
+init "$S"; init "$D"
+psql -q -h "$S" -U postgres -c "ALTER ROLE kuso SUPERUSER"; psql -q -h "$D" -U postgres -c "ALTER ROLE kuso SUPERUSER"
+`+pgLabData+`
+psql -q -v ON_ERROR_STOP=1 -h "$S" -U kuso -d app <<'SQL'
+CREATE PUBLICATION pub FOR TABLE s.a;
+CREATE SUBSCRIPTION sub CONNECTION 'host=192.0.2.1 dbname=x' PUBLICATION p WITH (connect = false, slot_name = 'theirs');
+CREATE COLLATION ci (provider = icu, locale = 'und-u-ks-level2', deterministic = false);
+CREATE TABLE named (n text COLLATE ci);
+CREATE TEXT SEARCH DICTIONARY "My Dict" (template = simple);
+CREATE TEXT SEARCH CONFIGURATION bg (copy = simple);
+ALTER TEXT SEARCH CONFIGURATION bg ALTER MAPPING FOR word WITH "My Dict";
+CREATE EXTENSION postgres_fdw;
+CREATE SERVER "Far" FOREIGN DATA WRAPPER postgres_fdw OPTIONS (host 'h');
+CREATE USER MAPPING FOR kuso SERVER "Far" OPTIONS (user 'u');
+CREATE FOREIGN TABLE far (i int) SERVER "Far";
+CREATE FOREIGN DATA WRAPPER bare;
+CREATE OPERATOR === (leftarg = text, rightarg = text, function = texteq);
+CREATE OPERATOR FAMILY fam USING btree;
+CREATE OPERATOR CLASS cls FOR TYPE int USING btree FAMILY fam AS OPERATOR 1 <, OPERATOR 2 <=, OPERATOR 3 =, OPERATOR 4 >=, OPERATOR 5 >, FUNCTION 1 btint4cmp(int, int);
+CREATE CAST (int AS bit varying) WITH INOUT;
+CREATE CONVERSION conv FOR 'LATIN1' TO 'UTF8' FROM iso8859_1_to_utf8;
+CREATE ACCESS METHOD am2 TYPE TABLE HANDLER heap_tableam_handler;
+CREATE FUNCTION et() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN END';
+CREATE EVENT TRIGGER ev ON ddl_command_end EXECUTE FUNCTION et();
+SQL
+export SRC_HOST="$S" SRC_USER=kuso SRC_DB=app SRC_PASSWORD=pw DST_HOST="$D" DST_USER=kuso DST_DB=app DST_PASSWORD=pw
+set +e
+sh /fx/upgrade.sh; echo "FIRST_RC=$?"
+UPGRADE_FROZEN=1 sh /fx/upgrade.sh; echo "FROZEN_RC=$?"
+for h in "$S" "$D"; do
+  /usr/libexec/postgresql17/pg_dump --no-owner --no-acl -h "$h" -U kuso app | grep -vE '^(--|SET transaction_timeout|.(un)?restrict )' > "/tmp/$h"
+done
+diff "/tmp/$S" "/tmp/$D"; echo "SAME_RC=$?"
+`)
+	if err != nil {
+		t.Fatalf("upgrade run: %v\n%s", err, out)
+	}
+	if strings.Contains(out, "transaction in progress") {
+		t.Errorf("the copy is not one transaction:\n%s", out)
+	}
+	for _, want := range []string{"FIRST_RC=0", "FROZEN_RC=0", "SAME_RC=0"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}
+
 // A frozen copy that does not match is a failure, a live one only a report.
 func TestUpgradeScriptMismatch_Docker(t *testing.T) {
 	l := newPGLab(t)
