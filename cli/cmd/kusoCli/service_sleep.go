@@ -38,7 +38,8 @@ few seconds).
                     clones, PR previews): sleeps by default; "off" keeps
                     them always on
   --after           idle window before sleeping (default 30m), shared by
-                    production and non-production envs
+                    production and non-production envs. A deploy, or
+                    turning sleep on, starts a new window
   --exclude-path    a callback path (repeatable) that must never hit a cold
                     start, e.g. /webhooks/stripe. Any path keeps EVERY env
                     of the service warm (min 1 replica). Replaces the list.

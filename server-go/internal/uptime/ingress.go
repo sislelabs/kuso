@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/notify"
 )
 
@@ -115,9 +116,49 @@ func sampleIngress(targets []Target, results map[string]Result) []Target {
 	return out
 }
 
+const (
+	throughTraefik = "probe through Traefik"
+	externalPath   = "external path"
+)
+
+// seedDown takes over the outages an earlier leader announced, so that their
+// end is announced too. Retried until the read succeeds.
+func (w *Watcher) seedDown(ctx context.Context) {
+	if w.seeded {
+		return
+	}
+	rctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+	defer cancel()
+	open, err := w.Notify.OpenEvents(rctx, notify.EventIngressDown)
+	if err != nil {
+		w.Logger.Warn("uptime: list open ingress outages", "err", err)
+		return
+	}
+	var external []db.NotificationEvent
+	for _, o := range open {
+		switch o.Extra["source"] {
+		case throughTraefik:
+			w.ingress.down, w.ingress.downAt = true, o.CreatedAt
+		case externalPath:
+			external = append(external, o)
+			w.external.down, w.external.downAt = true, o.CreatedAt
+		}
+	}
+	if len(external) > 0 && w.externalURL() == "" {
+		// Nothing probes it any more.
+		if err := w.Notify.CloseRows(notify.PlatformRecovered("ingress (external path)", 0), external); err != nil {
+			w.Logger.Warn("uptime: close the external-path outage", "err", err)
+			return
+		}
+		w.external.down = false
+	}
+	w.seeded = true
+}
+
 // checkIngress runs the through-Traefik probes for this tick and emits
 // ingress.down / platform.recovered on debounced edges.
 func (w *Watcher) checkIngress(ctx context.Context, targets []Target, results map[string]Result) {
+	w.seedDown(ctx)
 	sample := sampleIngress(targets, results)
 	if len(sample) == 0 {
 		return // nothing to compare against: no verdict this tick
@@ -160,7 +201,7 @@ func (w *Watcher) checkIngress(ctx context.Context, targets []Target, results ma
 		st.fails++
 		st.lastErr = lastErr
 		if st.fails >= ingressFailTicks && !st.down {
-			ev := notify.IngressDown("probe through Traefik",
+			ev := notify.IngressDown(throughTraefik,
 				fmt.Sprintf("%s answer in-cluster but not through Traefik (%d checks in a row). Last error: %s",
 					strings.Join(hosts, ", "), st.fails, lastErr))
 			if err := w.Notify.EmitDurable(ev); err != nil {

@@ -134,6 +134,8 @@ type Service struct {
 	Notify EventEmitter
 
 	settings settingStore // test seam; defaults to DB
+	// told mirrors the announced settings this process wrote (notify.go).
+	told sync.Map
 
 	// startMu makes StartUpdateWith single-flight within this replica; the
 	// active-Job check covers other replicas and earlier calls.

@@ -28,7 +28,10 @@ import (
 
 type emitted []notify.Event
 
-func (e *emitted) Emit(ev notify.Event) { *e = append(*e, ev) }
+func (e *emitted) EmitDurable(ev notify.Event) error {
+	*e = append(*e, ev)
+	return nil
+}
 
 type world struct {
 	t    *testing.T
@@ -38,6 +41,34 @@ type world struct {
 	have map[string]bool // "deployments ns/name"
 	sent emitted
 	fail map[string]bool
+}
+
+type down struct{}
+
+func (down) EmitDurable(notify.Event) error { return errors.New("database is down") }
+
+func TestPass_AlertAndAllClearSurviveAFailedWrite(t *testing.T) {
+	x := newWorld(t, cr("KusoEnvironment", "alpha-web-production"))
+	x.deploy("alpha-web-production", "kusoenvironment", 1, doc("apps/v1", "Deployment", "alpha-web-production"))
+	up := x.w.Notify
+	x.w.Notify = down{}
+	for range 10 {
+		x.pass(Interval)
+	}
+	x.w.Notify = up
+	x.pass(Interval)
+	if len(x.sent) != 1 || x.sent[0].Type != notify.EventAlertFired {
+		t.Fatalf("sent = %+v, want the alert once the write works", x.sent)
+	}
+	x.have["deployments kuso/alpha-web-production"] = true
+	x.w.Notify = down{}
+	x.pass(Interval)
+	x.w.Notify = up
+	x.pass(Interval)
+	x.pass(Interval)
+	if len(x.sent) != 2 || x.sent[1].Extra["state"] != "resolved" {
+		t.Fatalf("sent = %+v, want one all-clear", x.sent)
+	}
 }
 
 func newWorld(t *testing.T, crs ...*unstructured.Unstructured) *world {

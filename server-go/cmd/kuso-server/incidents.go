@@ -54,7 +54,7 @@ func (cp *controlPlane) wireIncidents(ctx context.Context) {
 				// The kuso-server Service listens on :80 (→ container :3000).
 				APIBaseURL: envOr("KUSO_INCIDENT_API_URL", "http://kuso-server.kuso:80"),
 				// Fallback default image; the config's AgentImage override wins.
-				AgentImage: envOr("KUSO_INCIDENT_AGENT_IMAGE", "ghcr.io/sislelabs/kuso-incident-agent:latest"),
+				AgentImage: envOr("KUSO_INCIDENT_AGENT_IMAGE", incidents.DefaultAgentImage),
 				Repos:      repoResolver,
 				Config:     cp.incidentCfgProvider,
 				// Agent log access is granted in the incident project's

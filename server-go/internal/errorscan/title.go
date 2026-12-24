@@ -34,6 +34,8 @@ func stripLogPrefix(s string) string {
 	return stripped
 }
 
+const pyTitleLost = "Python traceback (exception line not captured)"
+
 // pythonFinalLine is the last exception line of a traceback ("ValueError:
 // bad input"), or a generic name when the trace was cut before it.
 func pythonFinalLine(lines []string) string {
@@ -46,7 +48,7 @@ func pythonFinalLine(lines []string) string {
 			return l
 		}
 	}
-	return "Python traceback (exception line not captured)"
+	return pyTitleLost
 }
 
 // titleFromRaw re-derives the canonical title of a stored occurrence from

@@ -111,7 +111,7 @@ func ProductionRule(who []string) Event {
 		strings.Join(who, "; ") + ". Make them project admin, or allow it for everyone: kuso instance-config production-access set editorsMayEditProduction=true"
 	return Event{
 		Type:        EventProductionRule,
-		Severity:    "warn",
+		Severity:    "info",
 		Title:       "Editors can no longer change production",
 		Description: desc,
 		Body:        desc,

@@ -134,11 +134,13 @@ func (w *Watcher) checkPlatform(ctx context.Context) {
 	}
 	w.mu.Unlock()
 	var pending []platformPending
+	fine := map[string]bool{}
 	all := observeAll(ctx, w.Kube, home)
 	resolveMissing(ctx, w.Kube, all, home, w.noteSeen(ctx, all))
 	for _, o := range all {
 		t, ns, key, obs := o.t, o.ns, o.key, o.obs
 		if o.err != nil {
+			fine[t.Component] = false
 			w.platformReadErr(ns, o.err)
 			continue // unknown this tick: leave state alone
 		}
@@ -186,8 +188,12 @@ func (w *Watcher) checkPlatform(ctx context.Context) {
 		default:
 			delete(w.platformSeen, key)
 		}
+		if before, seen := fine[t.Component]; !seen || before {
+			fine[t.Component] = w.platformSeen[key] == nil && (obs.absent || obs.ready)
+		}
 		w.mu.Unlock()
 	}
+	w.platformFine = fine
 	// State only sticks once the event is delivered (outbox row or the
 	// direct fallback). When the control-plane DB is what's down, a
 	// dropped page used to be final because alerted was already set.

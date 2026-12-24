@@ -27,9 +27,18 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 
+	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
 )
+
+// Notifier is what the guard uses of *notify.Dispatcher.
+type Notifier interface {
+	Emit(notify.Event)
+	EmitDurable(notify.Event) error
+	OpenEvents(ctx context.Context, types ...notify.EventType) ([]db.NotificationEvent, error)
+	CloseRows(e notify.Event, rows []db.NotificationEvent) error
+}
 
 // Guard is a leader-only loop.
 type Guard struct {
@@ -37,7 +46,7 @@ type Guard struct {
 	// Namespace is kuso's home namespace; project namespaces are found
 	// from the KusoProjects there.
 	Namespace string
-	Emit      func(notify.Event)
+	Notify    Notifier
 	Logger    *slog.Logger
 	// Settle is how long after a Secret event the services mounting it are
 	// swept.
@@ -50,9 +59,13 @@ type Guard struct {
 
 	mu sync.Mutex
 	// pending is namespace → changed Secret names.
-	pending  map[string]map[string]bool
-	kick     chan struct{}
-	reported map[string]bool
+	pending map[string]map[string]bool
+	kick    chan struct{}
+	// open is Secret name → its problem still needs attention. A Secret's
+	// name carries its project, so it is unique across namespaces.
+	open map[string]bool
+	// openRead: open holds what earlier leaders reported too.
+	openRead bool
 }
 
 func (g *Guard) logger() *slog.Logger {
@@ -283,7 +296,7 @@ func (g *Guard) sweepService(ctx context.Context, ns string, k serviceKey, mount
 		sec, err := g.getSecret(ctx, ns, k.project, name)
 		switch {
 		case err == nil:
-			g.clearReported(ns, name)
+			g.closeOver(ctx, ns, k, name, sec.Data)
 			errs = append(errs, g.Kube.KeepLiveSecret(ctx, ns, k.project, k.service, name, sec))
 		case apierrors.IsNotFound(err):
 			if data, ok := hist.LiveSecret(name); ok {
@@ -313,8 +326,8 @@ func (g *Guard) restore(ctx context.Context, ns string, k serviceKey, name strin
 		return nil
 	}
 	if err != nil {
-		if g.markReported(ns, name) {
-			g.emit(notify.Event{
+		if !g.isOpen(ctx, name) {
+			sent := g.notifier().EmitDurable(notify.Event{
 				Type:     notify.EventPlatformUnhealthy,
 				Severity: "error",
 				Project:  k.project,
@@ -322,13 +335,16 @@ func (g *Guard) restore(ctx context.Context, ns string, k serviceKey, name strin
 				Title:    "✗ " + k.project + "/" + k.service + " · variables Secret deleted, not restored",
 				Description: fmt.Sprintf("Secret %s was deleted outside kuso and putting it back failed: %v. Pods that start now run without %s.",
 					name, err, strings.Join(keys, ", ")),
-				Extra: map[string]string{"component": "variables", "secret": name},
+				Extra: map[string]string{"component": component, "secret": name},
 			})
+			if sent == nil {
+				g.setOpen(name, true)
+			}
 		}
 		return fmt.Errorf("restore secret %s: %w", name, err)
 	}
 	g.logger().Warn("secretguard: restored a variables Secret deleted outside kuso", "namespace", ns, "secret", name, "keys", len(keys))
-	g.clearReported(ns, name)
+	g.closeOver(ctx, ns, k, name, nil)
 	var behind []string
 	if g.MissingFromCopy != nil {
 		var err error
@@ -343,43 +359,120 @@ func (g *Guard) restore(ctx context.Context, ns string, k serviceKey, name strin
 		name, len(keys), strings.Join(keys, ", "))
 	title, severity := "⚠ "+k.project+"/"+k.service+" · variables Secret restored", "info"
 	if len(behind) > 0 {
-		title, severity = "✗ "+k.project+"/"+k.service+" · variables Secret restored from an older copy", "error"
+		title, severity = "✗ "+k.project+"/"+k.service+" · variables Secret "+olderCopy, "error"
 		desc += fmt.Sprintf(" The copy predates the latest change to %s: set %s again.",
 			strings.Join(behind, ", "), map[bool]string{true: "it", false: "them"}[len(behind) == 1])
 	}
-	g.emit(notify.Event{
+	g.notifier().Emit(notify.Event{
 		Type:        notify.EventPlatformUnhealthy,
 		Severity:    severity,
 		Project:     k.project,
 		Service:     k.service,
 		Title:       title,
 		Description: desc,
-		Extra:       map[string]string{"component": "variables", "secret": name},
+		Extra:       map[string]string{"component": component, "secret": name},
 	})
+	if len(behind) > 0 {
+		g.setOpen(name, true)
+	}
 	return nil
 }
 
-func (g *Guard) emit(e notify.Event) {
-	if g.Emit != nil {
-		g.Emit(e)
+// component marks the guard's events.
+const component = "variables"
+
+// olderCopy is in the title of a restore that brought back stale values.
+const olderCopy = "restored from an older copy"
+
+// notifier is Notify, or one that drops everything when it isn't set.
+func (g *Guard) notifier() Notifier {
+	if g.Notify == nil {
+		return (*notify.Dispatcher)(nil)
+	}
+	return g.Notify
+}
+
+// isOpen reports whether a problem with the Secret was reported and is still
+// open, by this process or by one before it.
+func (g *Guard) isOpen(ctx context.Context, name string) bool {
+	g.mu.Lock()
+	read := g.openRead
+	g.mu.Unlock()
+	if !read {
+		if rows, err := g.openRows(ctx); err != nil {
+			g.logger().Warn("secretguard: list open events", "err", err)
+		} else {
+			for _, r := range rows {
+				g.setOpen(r.Extra["secret"], true)
+			}
+			g.mu.Lock()
+			g.openRead = true
+			g.mu.Unlock()
+		}
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.open[name]
+}
+
+func (g *Guard) setOpen(name string, open bool) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.open == nil {
+		g.open = map[string]bool{}
+	}
+	if open {
+		g.open[name] = true
+	} else {
+		delete(g.open, name)
 	}
 }
 
-func (g *Guard) markReported(ns, name string) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if g.reported == nil {
-		g.reported = map[string]bool{}
-	}
-	if g.reported[ns+"/"+name] {
-		return false
-	}
-	g.reported[ns+"/"+name] = true
-	return true
+func (g *Guard) openRows(ctx context.Context) ([]db.NotificationEvent, error) {
+	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	rows, err := g.notifier().OpenEvents(ctx, notify.EventPlatformUnhealthy)
+	return slices.DeleteFunc(rows, func(r db.NotificationEvent) bool { return r.Extra["component"] != component }), err
 }
 
-func (g *Guard) clearReported(ns, name string) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	delete(g.reported, ns+"/"+name)
+// closeOver closes what was reported about a Secret that exists again. A
+// restore from an older copy is over once data, what it holds now, has the
+// variables the copy lacked.
+func (g *Guard) closeOver(ctx context.Context, ns string, k serviceKey, name string, data map[string][]byte) {
+	if !g.isOpen(ctx, name) {
+		return
+	}
+	rows, err := g.openRows(ctx)
+	if err != nil {
+		g.logger().Warn("secretguard: list open events", "err", err)
+		return
+	}
+	var over []db.NotificationEvent
+	left := false
+	for _, r := range rows {
+		if r.Extra["secret"] != name {
+			continue
+		}
+		if strings.Contains(r.Title, olderCopy) {
+			if data == nil || g.MissingFromCopy == nil {
+				left = true
+				continue
+			}
+			behind, err := g.MissingFromCopy(ctx, ns, k.project, k.service, name, data)
+			if err != nil || len(behind) > 0 {
+				left = true
+				continue
+			}
+		}
+		over = append(over, r)
+	}
+	why := "Secret " + name + " is there and up to date."
+	if err := g.notifier().CloseRows(notify.Event{
+		Type: notify.EventPlatformRecovered, Project: k.project, Service: k.service,
+		Title: "✓ " + k.project + "/" + k.service + " · variables Secret back", Description: why, Body: why,
+	}, over); err != nil {
+		g.logger().Warn("secretguard: close events", "secret", name, "err", err)
+		return
+	}
+	g.setOpen(name, left)
 }

@@ -2,6 +2,7 @@ package cronwatch
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -71,7 +72,10 @@ func TestTick_RunBlockingScheduleAlertsOnce(t *testing.T) {
 		w := newTestWatcher(t, cs, scheduledCron(t, "alpha-web-sync", "*/5 * * * *", c.policy, c.deadline))
 		w.now = func() time.Time { return c.now }
 		var got []notify.Event
-		w.emit = func(e notify.Event) { got = append(got, e) }
+		w.emit = func(e notify.Event) error {
+			got = append(got, e)
+			return nil
+		}
 		w.tick(context.Background())
 		w.tick(context.Background())
 		if len(got) != c.want {
@@ -97,7 +101,10 @@ func TestTick_FinishedJobNeverOverruns(t *testing.T) {
 	w := newTestWatcher(t, fake.NewSimpleClientset(j), scheduledCron(t, "alpha-web-sync", "*/5 * * * *", "Forbid", 0))
 	w.now = func() time.Time { return time.Date(2026, 11, 14, 11, 0, 0, 0, time.UTC) }
 	var got []notify.Event
-	w.emit = func(e notify.Event) { got = append(got, e) }
+	w.emit = func(e notify.Event) error {
+		got = append(got, e)
+		return nil
+	}
 	w.tick(context.Background())
 	if len(got) != 0 {
 		t.Errorf("events = %d, want 0", len(got))
@@ -123,10 +130,52 @@ func TestTick_GoodRunClosesTheOpenFailure(t *testing.T) {
 		}, nil
 	}
 	var got []notify.Event
-	w.emit = func(e notify.Event) { got = append(got, e) }
+	w.emit = func(e notify.Event) error {
+		got = append(got, e)
+		return nil
+	}
 	w.tick(context.Background())
 	w.tick(context.Background())
 	if len(got) != 1 || got[0].Extra["cron"] != "alpha-sync" || got[0].Extra["state"] != "resolved" || got[0].Audience != notify.AudienceFeedOnly {
 		t.Fatalf("events = %+v", got)
+	}
+}
+
+// refuses fails the first event of each title.
+type refuses struct {
+	seen map[string]bool
+	got  []notify.Event
+}
+
+func (r *refuses) emit(e notify.Event) error {
+	if !r.seen[e.Title] {
+		if r.seen == nil {
+			r.seen = map[string]bool{}
+		}
+		r.seen[e.Title] = true
+		return errors.New("database is down")
+	}
+	r.got = append(r.got, e)
+	return nil
+}
+
+func TestTick_FailedWritesAreTriedAgain(t *testing.T) {
+	created := time.Date(2026, 11, 14, 10, 1, 0, 0, time.UTC)
+	good := runningJob("good", "alpha-good", created)
+	good.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: "True"}}
+	good.Status.CompletionTime = &metav1.Time{Time: created.Add(time.Minute)}
+	cs := fake.NewSimpleClientset(runningJob("hung", "alpha-web-sync", created), good)
+	w := newTestWatcher(t, cs, scheduledCron(t, "alpha-web-sync", "*/5 * * * *", "Forbid", 0))
+	w.now = func() time.Time { return created.Add(10 * time.Minute) }
+	w.openEvents = func(context.Context, ...notify.EventType) ([]db.NotificationEvent, error) {
+		return []db.NotificationEvent{{Project: "alpha", Title: "x", Extra: map[string]string{"cron": "alpha-good"}, CreatedAt: created}}, nil
+	}
+	r := &refuses{}
+	w.emit = r.emit
+	for range 4 {
+		w.tick(context.Background())
+	}
+	if len(r.got) != 2 {
+		t.Fatalf("events = %+v, want the overrun and the closed failure once each", r.got)
 	}
 }

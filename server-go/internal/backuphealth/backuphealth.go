@@ -906,15 +906,18 @@ func (w *Watcher) tick(ctx context.Context) {
 		return
 	}
 	prevState := w.lastState
-	w.evaluated, w.lastState = true, state
-	// Persist BEFORE notifying: a crash between the two costs one
-	// duplicate notification, whereas persisting after would risk
-	// losing the state and re-firing on every restart — the bug.
-	w.saveState(ctx, state)
-
+	w.evaluated = true
+	// Recorded only once the event is: a failed write is tried again next
+	// tick. A crash in between costs one duplicate.
+	recorded := func() {
+		w.lastState = state
+		w.saveState(ctx, state)
+	}
 	if w.Notify == nil {
+		recorded()
 		return
 	}
+	var ev notify.Event
 	switch {
 	case state != "":
 		var failing []AddonBackupStatus
@@ -925,7 +928,7 @@ func (w *Watcher) tick(ctx context.Context) {
 				}
 			}
 		}
-		w.Notify.Emit(failedEvent(unhealthyReport{
+		ev = failedEvent(unhealthyReport{
 			backup: s, backupOK: backupOK,
 			gc: gc, gcOK: gcOK,
 			failingAddons:   failing,
@@ -935,12 +938,17 @@ func (w *Watcher) tick(ctx context.Context) {
 			incompleteTicks: w.incompleteTicks,
 			severity:        severity,
 			body:            detailMsg,
-		}))
+		})
 		w.Logger.Warn("backup health: unhealthy", "subsystems", state, "detail", detailMsg, "severity", severity)
 	case prevState != "":
-		w.Notify.Emit(recoveredEvent())
+		ev = recoveredEvent()
 		w.Logger.Info("backup health: recovered")
 	}
+	if err := w.Notify.EmitDurable(ev); err != nil {
+		w.Logger.Warn("backup health: notify", "err", err)
+		return
+	}
+	recorded()
 }
 
 // keysForReport keeps the key verdict out of a card unless it failed.

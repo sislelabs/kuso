@@ -31,6 +31,7 @@ func ExternalURL() string { return strings.TrimSpace(os.Getenv("KUSO_UPTIME_EXTE
 // ingressFailTicks failures in a row. A fresh process starts at zero, so
 // the first tick after an upgrade can't page.
 func (w *Watcher) checkExternal(ctx context.Context) {
+	w.seedDown(ctx)
 	target := w.externalURL()
 	if target == "" {
 		return
@@ -48,7 +49,7 @@ func (w *Watcher) checkExternal(ctx context.Context) {
 		st.oks = 0
 		st.fails++
 		if st.fails >= ingressFailTicks && !st.down {
-			ev := notify.IngressDown("external path",
+			ev := notify.IngressDown(externalPath,
 				fmt.Sprintf("%s did not answer over the public path (%d checks in a row). Last error: %s. Check the load balancer, firewall and DNS in front of Traefik.",
 					target, st.fails, r.Error))
 			if err := w.Notify.EmitDurable(ev); err != nil {

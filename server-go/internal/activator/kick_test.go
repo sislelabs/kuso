@@ -35,7 +35,7 @@ func TestKickWake_ThrottledPerEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	var mu sync.Mutex
-	writes := 0
+	writes, wakes := 0, 0
 	dyn.PrependReactor("update", "kusoenvironments", func(k8stesting.Action) (bool, runtime.Object, error) {
 		mu.Lock()
 		writes++
@@ -47,12 +47,18 @@ func TestKickWake_ThrottledPerEnv(t *testing.T) {
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
 		Spec:       appsv1.DeploymentSpec{Replicas: &one},
 	})
+	cs.PrependReactor("patch", "deployments", func(k8stesting.Action) (bool, runtime.Object, error) {
+		mu.Lock()
+		wakes++
+		mu.Unlock()
+		return false, nil, nil
+	})
 	a := New(&kube.Client{Clientset: cs, Dynamic: dyn}, slog.Default())
 	var now atomic.Int64
 	now.Store(time.Date(2026, 11, 14, 12, 0, 0, 0, time.UTC).UnixNano())
 	a.nowFn = func() time.Time { return time.Unix(0, now.Load()).UTC() }
 
-	settle := func() int {
+	settle := func() (int, int) {
 		deadline := time.Now().Add(5 * time.Second)
 		for time.Now().Before(deadline) {
 			a.wakeMu.Lock()
@@ -65,22 +71,25 @@ func TestKickWake_ThrottledPerEnv(t *testing.T) {
 		}
 		mu.Lock()
 		defer mu.Unlock()
-		return writes
+		return writes, wakes
 	}
 
-	// A second apart: the activity stamp has second granularity, and an
-	// unchanged stamp skips the write on its own.
 	for i := 0; i < 5; i++ {
 		a.kickWake(ns, name)
 		settle()
 		now.Add(int64(time.Second))
 	}
-	if got := settle(); got != 1 {
-		t.Fatalf("env CR writes after 5 refused dials in one window = %d, want 1", got)
+	if w, k := settle(); w != 1 || k != 1 {
+		t.Fatalf("after 5 refused dials in one window: %d env CR writes, %d wakes, want 1 and 1", w, k)
 	}
 	now.Add(int64(kickWakeInterval))
 	a.kickWake(ns, name)
-	if got := settle(); got != 2 {
-		t.Fatalf("env CR writes after the window passed = %d, want 2", got)
+	if w, k := settle(); w != 1 || k != 2 {
+		t.Fatalf("after the window passed: %d env CR writes, %d wakes, want 1 and 2", w, k)
+	}
+	now.Add(int64(activityStampInterval))
+	a.kickWake(ns, name)
+	if w, _ := settle(); w != 2 {
+		t.Fatalf("env CR writes once the activity stamp aged out = %d, want 2", w)
 	}
 }

@@ -31,8 +31,9 @@ FROM pg_database WHERE datallowconn AND NOT datistemplate AND datcollversion IS 
 AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid) ORDER BY 1`
 
 // RunCollationWatch warns once about every Postgres addon whose image changed
-// its sort order under existing indexes. Leader-gated.
-func (s *Service) RunCollationWatch(ctx context.Context, logger *slog.Logger, warn func(project, addon, databases string)) {
+// its sort order under existing indexes, and calls clean about every one with
+// nothing to rebuild. Leader-gated.
+func (s *Service) RunCollationWatch(ctx context.Context, logger *slog.Logger, warn func(project, addon, databases string), clean func(project, addon string)) {
 	t := time.NewTimer(collationFirst)
 	defer t.Stop()
 	for {
@@ -41,12 +42,12 @@ func (s *Service) RunCollationWatch(ctx context.Context, logger *slog.Logger, wa
 			return
 		case <-t.C:
 		}
-		s.checkCollations(ctx, logger, warn)
+		s.checkCollations(ctx, logger, warn, clean)
 		t.Reset(collationEvery)
 	}
 }
 
-func (s *Service) checkCollations(ctx context.Context, logger *slog.Logger, warn func(project, addon, databases string)) {
+func (s *Service) checkCollations(ctx context.Context, logger *slog.Logger, warn func(project, addon, databases string), clean func(project, addon string)) {
 	list, err := s.Kube.ListKusoAddons(ctx, metav1.NamespaceAll)
 	if err != nil {
 		logger.Warn("collation check: list addons", "err", err)
@@ -63,6 +64,9 @@ func (s *Service) checkCollations(ctx context.Context, logger *slog.Logger, warn
 		if err != nil {
 			logger.Debug("collation check", "addon", a.Name, "err", err)
 			continue
+		}
+		if stale == "" {
+			clean(a.Spec.Project, a.Name)
 		}
 		if stale == a.Annotations[annCollationWarned] {
 			continue

@@ -29,6 +29,7 @@ var alwaysSend = map[EventType]bool{
 // forever.
 var closers = map[EventType]EventType{
 	EventPodCrashed:        EventPodRecovered,
+	EventAddonCrashed:      EventAddonRecovered,
 	EventUptimeDown:        EventUptimeRecovered,
 	EventNodeUnreachable:   EventNodeRecovered,
 	EventBackupFailed:      EventBackupOK,
@@ -118,6 +119,10 @@ func (d *Dispatcher) OpenEvents(ctx context.Context, types ...EventType) ([]db.N
 	for i, t := range types {
 		names[i] = string(t)
 	}
+	// A row still waiting to be written is open too.
+	if err := d.flushOwed(ctx); err != nil {
+		return nil, err
+	}
 	return d.db.ListOpenNotificationEvents(ctx, names)
 }
 
@@ -132,7 +137,7 @@ func (d *Dispatcher) EmitIfOpen(ctx context.Context, opener EventType, ends func
 	}
 	if slices.ContainsFunc(open, ends) {
 		e.Audience = AudienceFeedOnly
-		d.Emit(e)
+		return d.EmitDurable(e)
 	}
 	return nil
 }

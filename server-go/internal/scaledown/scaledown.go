@@ -370,6 +370,14 @@ func (w *Watcher) evaluateEnv(ctx context.Context, svc *kube.KusoService, env *k
 		}
 	}
 
+	// While an env may not sleep, an old stamp means nothing. Dropped, the
+	// env starts a full window once it may.
+	if stamp := env.Annotations[LastActivityAnnotation]; stamp != "" && !pol.Eligible() && !activeSince(stamp, w.now(), stampWindow(pol.AfterMinutes)) {
+		if err := w.stampActivity(ctx, ns, envName, ""); err != nil {
+			w.Logger.Warn("scaledown: drop old activity stamp", "env", envName, "err", err)
+		}
+	}
+
 	// Reconcile activator routing for the non-production default. On a
 	// flip, stop here: the operator needs to re-render the Ingress before
 	// this env can safely sleep, and turning routing ON also restarts the
@@ -390,12 +398,12 @@ func (w *Watcher) evaluateEnv(ctx context.Context, svc *kube.KusoService, env *k
 	// Mid-rollout the old ReplicaSet is the one serving. Scaling to 0
 	// empties both and a wake only brings back the newest, so a wedged
 	// deploy that was harmless becomes an outage on the next request.
-	if w.rolloutInFlight(ctx, ns, envName) {
-		w.Logger.Debug("scaledown: idle env has a rollout in flight; leaving it up", "env", envName)
+	idleMin := pol.AfterMinutes
+	if w.rolloutWithin(ctx, ns, envName, idleMin) {
+		w.Logger.Debug("scaledown: idle env has a rollout in flight or just finished; leaving it up", "env", envName)
 		return false
 	}
 
-	idleMin := pol.AfterMinutes
 	active, err := requestsInWindow(traffic, ns, envName, idleMin)
 	if err != nil {
 		// Prometheus unreachable / no data — fail safe by NOT scaling
@@ -429,14 +437,38 @@ func (w *Watcher) evaluateEnv(ctx context.Context, svc *kube.KusoService, env *k
 		w.Logger.Info("scaledown: idle env not yet routed via kuso-activator; leaving it up", "env", envName)
 		return false
 	}
+
+	// Never seen active: it was only now allowed to sleep. No request in the
+	// last window says nothing about the window it is owed.
+	if env.Annotations[LastActivityAnnotation] == "" {
+		if err := w.stampActivity(ctx, ns, envName, w.now().UTC().Format(time.RFC3339)); err != nil {
+			w.Logger.Warn("scaledown: start idle window", "env", envName, "err", err)
+		}
+		return false
+	}
 	return true
 }
 
-// rolloutInFlight reports whether the env's Deployment is mid-rollout:
-// a spec change not yet observed, fewer updated replicas than desired, or
-// pods of an older ReplicaSet still running. A read failure counts as in
-// flight (stay up).
-func (w *Watcher) rolloutInFlight(ctx context.Context, ns, name string) bool {
+// stampActivity sets the env's last-activity stamp, or drops it when at is "".
+func (w *Watcher) stampActivity(ctx context.Context, ns, envName, at string) error {
+	_, err := w.Kube.UpdateKusoEnvironmentBookkeeping(ctx, ns, envName, func(e *kube.KusoEnvironment) error {
+		if at == "" {
+			delete(e.Annotations, LastActivityAnnotation)
+			return nil
+		}
+		if e.Annotations == nil {
+			e.Annotations = map[string]string{}
+		}
+		e.Annotations[LastActivityAnnotation] = at
+		return nil
+	})
+	return err
+}
+
+// rolloutWithin reports whether the env's Deployment is mid-rollout or
+// finished one within the idle window: a new version stays up long enough to
+// be looked at. A read failure counts as in flight (stay up).
+func (w *Watcher) rolloutWithin(ctx context.Context, ns, name string, idleMin int) bool {
 	dep, ok := w.Kube.Cache.GetDeployment(ns, name)
 	if !ok {
 		d, err := w.Kube.Clientset.AppsV1().Deployments(ns).Get(ctx, name, metav1.GetOptions{})
@@ -445,8 +477,20 @@ func (w *Watcher) rolloutInFlight(ctx context.Context, ns, name string) bool {
 		}
 		dep = d
 	}
-	return deploymentRollingOut(dep)
+	if deploymentRollingOut(dep) {
+		return true
+	}
+	// Scaling, so sleeping and waking too, leaves this condition alone.
+	for _, c := range dep.Status.Conditions {
+		if c.Type == appsv1.DeploymentProgressing && c.Reason == "NewReplicaSetAvailable" {
+			return w.now().Sub(c.LastUpdateTime.Time) < time.Duration(idleMin)*time.Minute
+		}
+	}
+	return false
 }
+
+// deploymentRollingOut: a spec change not yet observed, fewer updated
+// replicas than desired, or pods of an older ReplicaSet still running.
 
 func deploymentRollingOut(dep *appsv1.Deployment) bool {
 	want := int32(1)
@@ -631,11 +675,14 @@ func (w *Watcher) hasActiveJobs(ctx context.Context, ns, serviceFQN string) bool
 func (w *Watcher) scaleToZero(ctx context.Context, ns, envName string, idleMin int) error {
 	// Capture the pre-sleep replica count from the live Deployment (the
 	// source of truth for current capacity) so wake restores it exactly.
+	dep, err := w.Kube.Clientset.AppsV1().Deployments(ns).Get(ctx, envName, metav1.GetOptions{})
+	if err != nil {
+		// Guessing 1 would bring a bigger service back at 1.
+		return fmt.Errorf("read replicas to restore on wake: %w", err)
+	}
 	prior := 1
-	if dep, err := w.Kube.Clientset.AppsV1().Deployments(ns).Get(ctx, envName, metav1.GetOptions{}); err == nil {
-		if dep.Spec.Replicas != nil && *dep.Spec.Replicas > 0 {
-			prior = int(*dep.Spec.Replicas)
-		}
+	if dep.Spec.Replicas != nil && *dep.Spec.Replicas > 0 {
+		prior = int(*dep.Spec.Replicas)
 	}
 
 	now := w.now()

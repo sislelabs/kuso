@@ -849,7 +849,7 @@ func (p *Poller) expireSandbox(ctx context.Context, ns string, r *kube.KusoRun) 
 	}
 	p.logger().Info("sandbox: expired", "sandbox", r.Name, "project", r.Spec.Project)
 	if p.Svc.Notifier != nil {
-		p.Svc.Notifier.Emit(RunEvent{
+		_ = p.Svc.Notifier.Emit(RunEvent{
 			Kind:     "sandbox-expired",
 			Project:  r.Spec.Project,
 			Service:  serviceShort(r.Spec.Project, r.Spec.Service),
