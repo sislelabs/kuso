@@ -37,6 +37,7 @@ import { toastError } from "@/lib/errors";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { cn } from "@/lib/utils";
 import { useFieldErrors } from "@/lib/use-field-errors";
+import { useOverlayDirty } from "../workspace/dirtyContext";
 import { FieldError } from "@/components/ui/field-error";
 
 interface Props {
@@ -146,6 +147,12 @@ function NewRunComposer({ project, service, env }: { project: string; service: s
   // The server refuses a run in an environment that reads production's
   // addon until the user says so.
   const [sharedData, setSharedData] = useState<string | null>(null);
+  useOverlayDirty("new-run", !!(cmd.trim() || envText.trim()), {
+    onDiscard: () => {
+      setCmd("");
+      setEnvText("");
+    },
+  });
 
   const onFire = async (allowProductionData = false) => {
     const parsed = parseCommand(cmd);

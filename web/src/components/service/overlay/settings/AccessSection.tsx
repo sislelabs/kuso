@@ -9,6 +9,7 @@ import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useEnvAccess, useEnvAccessMutations, type EnvAccess } from "@/features/services";
 import { toastError } from "@/lib/errors";
 import type { KusoEnvironment } from "@/types/projects";
+import { useOverlayDirty } from "../../workspace/dirtyContext";
 import { Callout, Code, Field, FieldGrid, Section, WithSuffix, inputClass, textareaClass } from "./_primitives";
 import { MAX_MESSAGE, accessStatus, maintenanceBody, messageError, minutesError } from "./accessForm";
 import { AllowListControl } from "./AllowListControl";
@@ -128,6 +129,12 @@ function MaintenanceControl({ project, service, envName, access, canWrite }: Con
   const minErr = minutesError(minutes);
   const invalid = !!msgErr || !!minErr;
   const dirty = message.trim() !== (current.message ?? "") || minutes.trim() !== currentMinutes;
+  useOverlayDirty("maintenance", dirty && canWrite, {
+    onDiscard: () => {
+      setMessage(current.message ?? "");
+      setMinutes(currentMinutes);
+    },
+  });
 
   const apply = async (enabled: boolean) => {
     try {

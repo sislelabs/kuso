@@ -62,7 +62,7 @@ import { escapeHandledAbove } from "@/lib/escape-layer";
 import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { firstRunState } from "../overlay/firstRun";
 import { FirstRunProvider } from "../overlay/firstRunContext";
-import { useLeaveGuard, dirtyPanelKeys, type DirtyPanel } from "../overlay/leaveGuard";
+import { useLeaveGuard, dirtyPanelKeys, dirtyPanelLabels, type DirtyPanel } from "../overlay/leaveGuard";
 import { invalidateProjectDescribe } from "@/features/projects/hooks";
 import { customPublicHost } from "@/features/services/domainRules";
 import { hostScheme } from "@/lib/host-scheme";
@@ -357,7 +357,7 @@ export function ServiceWorkspace({
   );
   const clearPanels = useCallback(() => setPanels({}), []);
   const leave = useLeaveGuard(panels, clearPanels);
-  useUnsavedGuard(page ? "service-page" : "service-overlay", anyDirty, { label: "Service settings", onDiscard: leave.discardAll });
+  useUnsavedGuard(page ? "service-page" : "service-overlay", anyDirty, { label: dirtyPanelLabels(panels).join(" and "), onDiscard: leave.discardAll });
 
   // Resource switch (⌘K to another service, the page rail, Back/Forward)
   // arrives as a new prop. While a form is dirty the workspace keeps
