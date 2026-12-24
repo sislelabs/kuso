@@ -199,6 +199,7 @@ const BuildInterruptedSummary = "The server running the build restarted, so the 
 // matches. A pod with OOMKilled reason classifies as OOM even if its
 // logs also contain "Address already in use" from an earlier boot.
 func Classify(logLines []string, sig Signal) Classification {
+	logLines = stripLines(logLines)
 	// Pod-status signals first — these are unambiguous when present.
 	// Exception: CrashLoopBackOff only says "it keeps dying"; a log line
 	// naming a dropped capability is the actual cause, so it wins.
@@ -286,6 +287,7 @@ func matchRuntimeLines(logLines []string, withCrashLoop bool) (Classification, b
 // KindReleaseFailed with the last log line as the hint, since a migration
 // tool usually prints its reason last.
 func ClassifyRelease(logLines []string) Classification {
+	logLines = stripLines(logLines)
 	if c := Classify(logLines, Signal{}); c.Kind != KindGeneric {
 		return c
 	}

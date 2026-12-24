@@ -692,9 +692,8 @@ func (s *Service) clearRetry(key string) {
 // (queueing every later build for the service forever), the poller's
 // stuck-build healer skips phase=failed, retention sweeps only select
 // build-state=done, and Cancel refuses terminal CRs — so a give-up
-// without the label permanently wedged the service's build queue. No
-// notify card is emitted — the controller has no notifier wired; the
-// operator-facing signal is the error log plus the red build row.
+// without the label permanently wedged the service's build queue. The
+// controller has no notifier; AnnUnannounced hands the card to the poller.
 func (s *Service) giveUp(ctx context.Context, u *unstructured.Unstructured, attempts int) {
 	if s.Logger != nil {
 		s.Logger.Error("buildcontroller: giving up after repeated ensureJob failures — build will NOT run",
@@ -710,16 +709,18 @@ func (s *Service) markFailed(ctx context.Context, u *unstructured.Unstructured, 
 	if s.Kube == nil || s.Kube.Dynamic == nil {
 		return
 	}
-	patch := fmt.Sprintf(
-		`{"metadata":{"annotations":{%q:"failed",%q:%q,%q:%q},"labels":{%q:%q}},"spec":{"done":true}}`,
-		builds.AnnBuildPhase,
-		builds.AnnBuildMessage, msg,
-		builds.AnnBuildCompletedAt, time.Now().UTC().Format(time.RFC3339),
-		builds.LabelBuildState, builds.BuildStateDone)
 	pctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	if _, err := s.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(u.GetNamespace()).
-		Patch(pctx, u.GetName(), types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+	if err := s.Kube.PatchCR(pctx, kube.GVRBuilds, u.GetNamespace(), u.GetName(), kube.CRPatch{
+		Annotations: map[string]any{
+			builds.AnnBuildPhase:       "failed",
+			builds.AnnBuildMessage:     msg,
+			builds.AnnBuildCompletedAt: time.Now().UTC().Format(time.RFC3339),
+			builds.AnnUnannounced:      "true",
+		},
+		Labels: map[string]any{builds.LabelBuildState: builds.BuildStateDone},
+		Spec:   map[string]any{"done": true},
+	}); err != nil {
 		if s.Logger != nil {
 			s.Logger.Warn("buildcontroller: stamp failure state", "build", u.GetName(), "err", err)
 		}

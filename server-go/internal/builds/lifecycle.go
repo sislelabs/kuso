@@ -142,15 +142,14 @@ func (s *Service) cancelBuild(ctx context.Context, project, buildName, reason st
 		if b.Annotations[annPromoting] != "" {
 			return fmt.Errorf("%w: build %s is already being deployed; roll back to the previous build instead", ErrConflict, buildName)
 		}
-		patch := fmt.Sprintf(
-			`{"metadata":{"resourceVersion":%q,"annotations":{%q:"cancelled",%q:%q,%q:%q,%q:null},"labels":{"kuso.sislelabs.com/build-state":"done"}},"spec":{"done":true,"image":{"tag":""}}}`,
-			b.ResourceVersion, annPhase, annCompletedAt, now, annMessage, reason,
-			// Clear any promotion hold: a cancelled build must not render
+		perr := s.Kube.PatchCR(ctx, kube.GVRBuilds, ns, buildName, kube.CRPatch{
+			ResourceVersion: b.ResourceVersion,
+			// The promotion hold goes too: a cancelled build must not render
 			// as "held" nor count as awaiting-the-wave to siblings.
-			annPromoteHold,
-		)
-		_, perr := s.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
-			Patch(ctx, buildName, types.MergePatchType, []byte(patch), metav1.PatchOptions{})
+			Annotations: map[string]any{annPhase: "cancelled", annCompletedAt: now, annMessage: reason, annPromoteHold: nil},
+			Labels:      map[string]any{LabelBuildState: BuildStateDone},
+			Spec:        map[string]any{"done": true, "image": map[string]any{"tag": ""}},
+		})
 		if perr == nil {
 			break
 		}

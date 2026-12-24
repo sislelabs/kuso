@@ -2,12 +2,10 @@ package builds
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/failures"
 	"kuso/server/internal/kube"
@@ -49,9 +47,14 @@ func (p *Poller) retryLostDaemon(ctx context.Context, ns string, b *kube.KusoBui
 		time.Sleep(250 * time.Millisecond)
 	}
 	// resourceVersion: a cancel that landed meanwhile wins.
-	patch := fmt.Appendf(nil, `{"metadata":{"resourceVersion":%q,"annotations":{%q:%q,%q:"pending",%q:%q}}}`,
-		cur.ResourceVersion, AnnDaemonRetry, time.Now().UTC().Format(time.RFC3339), annPhase, annMessage, "the build daemon went away; building again")
-	if _, err := p.Svc.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).Patch(ctx, b.Name, types.MergePatchType, patch, metav1.PatchOptions{}); err != nil {
+	if err := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{
+		ResourceVersion: cur.ResourceVersion,
+		Annotations: map[string]any{
+			AnnDaemonRetry: time.Now().UTC().Format(time.RFC3339),
+			annPhase:       "pending",
+			annMessage:     "the build daemon went away; building again",
+		},
+	}); err != nil {
 		p.logger().Warn("build daemon lost: start again", "build", b.Name, "err", err)
 		return false
 	}
