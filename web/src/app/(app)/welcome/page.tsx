@@ -5,7 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { useInstallURL, useGithubRepos, type GithubRepoRef } from "@/features/github";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
-import { useCreateProject, useProjects, useProjectsSummary } from "@/features/projects";
+import { useCreateProject, useProject, useProjects, useProjectsSummary } from "@/features/projects";
 import { projectSlugFromRepo } from "@/features/projects/names";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -542,6 +542,7 @@ function Step2PickRepo({
 // repo picker.
 function Step3Deploy({ project }: { project: string }) {
   const instanceDomain = useInstanceDomain();
+  const cr = useProject(project);
   if (!project) {
     // Defensive: if someone deep-links /welcome?step=3 with no
     // project we degrade to "go to dashboard" rather than rendering
@@ -549,7 +550,7 @@ function Step3Deploy({ project }: { project: string }) {
     return (
       <div className="text-sm text-[var(--text-secondary)]">
         Project wasn&apos;t recorded. Head to the{" "}
-        <Link href="/projects" className="text-[var(--accent)] hover:underline">
+        <Link href="/projects" className="text-[var(--accent)] underline underline-offset-2 hover:no-underline">
           dashboard
         </Link>{" "}
         to find what you created.
@@ -557,7 +558,7 @@ function Step3Deploy({ project }: { project: string }) {
     );
   }
   const projectPath = `/projects/${encodeURIComponent(project)}`;
-  const exampleHost = defaultServiceHost("web", project, "", instanceDomain || "<kuso-domain>");
+  const exampleHost = defaultServiceHost("web", project, cr.data?.project.spec.baseDomain ?? "", instanceDomain || "<kuso-domain>");
   const addServicePath = `${projectPath}/services/new`;
   return (
     <div>
@@ -607,8 +608,13 @@ function Step3Deploy({ project }: { project: string }) {
       </div>
 
       <p className="mt-4 text-[13px] text-[var(--text-secondary)]">
-        Tip: each service gets its own URL, e.g. a service named web is served at{" "}
-        <code className="font-mono text-xs">{exampleHost}</code>. Bring your own domain under <Link href={`${projectPath}/settings`} className="text-[var(--accent)] hover:underline">project settings</Link>.
+        Tip: each service gets its own URL
+        {!cr.isPending && (
+          <>
+            , e.g. a service named web is served at <code className="font-mono text-xs">{exampleHost}</code>
+          </>
+        )}
+        . Bring your own domain under <Link href={`${projectPath}/settings`} className="text-[var(--accent)] underline underline-offset-2 hover:no-underline">project settings</Link>.
       </p>
     </div>
   );

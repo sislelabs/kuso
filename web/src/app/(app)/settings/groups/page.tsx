@@ -66,8 +66,8 @@ export default function GroupsSettingsPage() {
   const create = useMutation({
     mutationFn: (name: string) =>
       api<{ id: string }>("/api/groups", { method: "POST", body: { name } }),
-    onSuccess: (g) => {
-      toast.success(`Group ${g.id} created`);
+    onSuccess: (g, name) => {
+      toast.success(`Group ${name} created`);
       qc.invalidateQueries({ queryKey: ["admin", "groups"] });
       setSelected(g.id);
       setCreating(false);
