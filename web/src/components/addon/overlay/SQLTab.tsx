@@ -15,6 +15,7 @@ import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import { classifyError } from "@/lib/error-kind";
 import { TableGrid } from "./data/TableGrid";
 import { ScrollX } from "@/components/ui/scroll-x";
 
@@ -142,7 +143,9 @@ export function SQLTab({ project, addon }: { project: string; addon: string }) {
             <p className="text-[var(--warning)]">
               {tables.error instanceof Error ? tables.error.message : "Couldn't load tables"}
             </p>
-            {showRepair ? (
+            {classifyError(tables.error) === "forbidden" ? (
+              <p className="text-[var(--text-tertiary)]">Browsing this data needs the admin role on the project.</p>
+            ) : showRepair ? (
               <>
                 <p className="text-[var(--text-tertiary)]">
                   The stored password no longer matches the one inside the
