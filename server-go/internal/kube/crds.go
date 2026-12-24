@@ -159,6 +159,11 @@ func (c *Client) ListKusoAddonsLive(ctx context.Context, namespace string, label
 	return listLive[KusoAddon](ctx, c, GVRAddons, namespace, labels)
 }
 
+// ListKusoProjectsLive is ListKusoProjects from the apiserver.
+func (c *Client) ListKusoProjectsLive(ctx context.Context, namespace string) ([]KusoProject, error) {
+	return listLive[KusoProject](ctx, c, GVRProjects, namespace, nil)
+}
+
 // ListKusoServicesLive is ListKusoServicesByLabels from the apiserver.
 func (c *Client) ListKusoServicesLive(ctx context.Context, namespace string, labels map[string]string) ([]KusoService, error) {
 	return listLive[KusoService](ctx, c, GVRServices, namespace, labels)
