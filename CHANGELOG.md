@@ -19,6 +19,39 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.58.1] — 2026-12-24
+
+### Other
+- Stop refusing volume backups and restores at random over the tar check ([a9b369c](https://github.com/sislelabs/kuso/commit/a9b369cc4e462e3d5e7f2bacd220e74f010fa922))
+- Look for a login after a host and port in the same word ([595d147](https://github.com/sislelabs/kuso/commit/595d1471f1838c9acb4c34843ba95bff356bff06))
+- Mask the union of what the redaction rules find in the original text ([d09486e](https://github.com/sislelabs/kuso/commit/d09486ee501d730b2e0404c69f36a6283d1f3c90))
+- Keep a URL's redaction from swallowing the value after it ([dd3f6cc](https://github.com/sislelabs/kuso/commit/dd3f6cc477fdac162989786b9823c338f0722b9f))
+- Warn about an empty variable in kuso.yml instead of refusing the file ([dbb3c8b](https://github.com/sislelabs/kuso/commit/dbb3c8b46aa7c735d2aed1275dd22a6016425cb6))
+- Cover lost edits, domain status and the palette, and fix two flaky specs ([b907a50](https://github.com/sislelabs/kuso/commit/b907a508169522b86f090b82253f764ba46bcb4b))
+- Keep the tab and edits after Back and ask before forms are lost ([9689f3d](https://github.com/sislelabs/kuso/commit/9689f3d08d3dc99b9cb1723bba62d12511e47419))
+- Stop the log panel claiming a connection while it reconnects ([8e2947e](https://github.com/sislelabs/kuso/commit/8e2947e8a7dfe76c5c28a60778329bd3ceeb0e5b))
+- Find addons of every project in the command palette ([bc0124e](https://github.com/sislelabs/kuso/commit/bc0124e8a3090f01ae29eb8133dd69e2bb59b6c4))
+- Say on Home when a custom domain is broken and list problems first on phones ([176cc43](https://github.com/sislelabs/kuso/commit/176cc432f4ae0dd1b7d1df10f1e95606a1949d50))
+- Keep related channel messages in order and unrelated ones moving ([be363fa](https://github.com/sislelabs/kuso/commit/be363fa9d16b286ca59d6b18d4edf9461935d164))
+- Close problems no later event could match ([14c2dd6](https://github.com/sislelabs/kuso/commit/14c2dd6bf31ef478b3a99845cc20df8fd97c8285))
+- Read the closing rows once for the "Needs attention" list ([25f9957](https://github.com/sislelabs/kuso/commit/25f9957ca4f4ef2371950b531c6fe1c55e3241c6))
+- Never write over an earlier attempt's backup when S3 doesn't answer ([56cbcfb](https://github.com/sislelabs/kuso/commit/56cbcfb311865e1c2a094fa1af5198eb99823e0f))
+- Leave values and commands out of the compose import notes ([3ed0732](https://github.com/sislelabs/kuso/commit/3ed07325491d0f15e6e5b5e606229615ca3b9276))
+- Mask URL passwords before names and bound the redactor's input ([1c94306](https://github.com/sislelabs/kuso/commit/1c94306cfc3e6c952a305ef03d9b01e29091cd21))
+- Carry the newest breaking release forward and check the release commit ([cda0fec](https://github.com/sislelabs/kuso/commit/cda0fece0cfd1f26cbfc26f59a8c94a945a7ddde))
+- Refuse an empty env value in kuso.yml instead of dropping it ([93fdf11](https://github.com/sislelabs/kuso/commit/93fdf111f9c1af356b50b828531e00fb432a65b5))
+- Flag compose service names in commands and gRPC targets ([935e2be](https://github.com/sislelabs/kuso/commit/935e2be5d78510c5949602e324550db73bf1f7d2))
+- Refuse a write answered by something other than kuso ([7b43fa6](https://github.com/sislelabs/kuso/commit/7b43fa66a3bed2a491998cb3635f3a3d8660e8e8))
+- Show the breaking warning and what blocks an update in kuso upgrade ([2d17ab6](https://github.com/sislelabs/kuso/commit/2d17ab67a8d740de58afa2d68c9f847e6bbf0b40))
+- Say which release to install first when an update skips a breaking one ([9e275c8](https://github.com/sislelabs/kuso/commit/9e275c879062a09c2d110175273ada9dcd726264))
+- Keep one copy of a backup when its Job retries ([85f3097](https://github.com/sislelabs/kuso/commit/85f3097474613d76fd8f18e967a3612ea3756547))
+- Pin the remaining platform Job images by digest ([96752c5](https://github.com/sislelabs/kuso/commit/96752c5e5bf46b97b8d85bd360d5306dc1d6ebd9))
+- Stop the incident agent's kubectl and git from reading files it can write ([7a3d307](https://github.com/sislelabs/kuso/commit/7a3d307ff9bb5d26e7307b0b604fc10831af9b29))
+- Give what a push creates none of the project's existing credentials ([8ec78b0](https://github.com/sislelabs/kuso/commit/8ec78b066891d0ceebc38cbe953742b5d062951c))
+- Mask a service's preview seed and variables for viewers ([ddc9254](https://github.com/sislelabs/kuso/commit/ddc9254e211b0fa9769d244750dbc0e77fbaa5d7))
+- Keep any run of backticks in log text inside its code block ([c0465e6](https://github.com/sislelabs/kuso/commit/c0465e6be5292af598efc2bf873a1a7b82734e23))
+- Mask more credentials in shown commands and webhook URLs ([27d49f6](https://github.com/sislelabs/kuso/commit/27d49f65cb3113a06a377e8be628e7a4e5f0218b))
+
 ## [0.58.0] — 2026-12-22
 
 ### Other
@@ -2624,14 +2657,6 @@ messages on every release. The format is loosely based on
 ### Other
 - Sync embedded install-cli.sh with hack/install-cli.sh ([876f226](https://github.com/sislelabs/kuso/commit/876f2262f05970b453dafa80737091eb16dd8a8c))
 - Stop the apply-updates drain from evicting its own pod ([72d7dc5](https://github.com/sislelabs/kuso/commit/72d7dc5e32f9cf55e20c2ea821164aa6e87c2be2))
-
-## [0.32.3] — 2026-10-25
-
-### Other
-- Bring the web UI to parity with the CLI ([4d0c26c](https://github.com/sislelabs/kuso/commit/4d0c26c10b237fd6c2decedcb0258ccf8b2e971a))
-- Return 404 for unknown env-group services and allow any-env audit lookups ([a049913](https://github.com/sislelabs/kuso/commit/a049913afc8c915da3e326e98ffcd7e6ec058237))
-- Bring the CLI to parity with the web UI ([bc0f83b](https://github.com/sislelabs/kuso/commit/bc0f83b332798fd5844528bdf79a11b32b5dd378))
-- Publish Windows CLI binaries and detect Git Bash in install-cli.sh ([5f989d3](https://github.com/sislelabs/kuso/commit/5f989d34e3cf78a1f30ea553c4785ffcb64da694))
 
 
 ---

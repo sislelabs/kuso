@@ -2,6 +2,14 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.32.3] — 2026-10-25
+
+### Other
+- Bring the web UI to parity with the CLI ([4d0c26c](https://github.com/sislelabs/kuso/commit/4d0c26c10b237fd6c2decedcb0258ccf8b2e971a))
+- Return 404 for unknown env-group services and allow any-env audit lookups ([a049913](https://github.com/sislelabs/kuso/commit/a049913afc8c915da3e326e98ffcd7e6ec058237))
+- Bring the CLI to parity with the web UI ([bc0f83b](https://github.com/sislelabs/kuso/commit/bc0f83b332798fd5844528bdf79a11b32b5dd378))
+- Publish Windows CLI binaries and detect Git Bash in install-cli.sh ([5f989d3](https://github.com/sislelabs/kuso/commit/5f989d34e3cf78a1f30ea553c4785ffcb64da694))
+
 ## [0.32.2] — 2026-10-24
 
 ### 🐛 Bug Fixes
