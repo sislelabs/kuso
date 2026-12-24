@@ -57,13 +57,13 @@ func TestReviewDecision_ReachesThePRAndTheProject(t *testing.T) {
 	d.Notifier = sent
 	d.Client = &Client{cfg: &Config{}, transports: map[int64]http.RoundTripper{7: pr}}
 	rev := db.PreviewReview{ID: "r1", Project: "alpha", Repo: "github.com/example/web", PRNumber: 7, PRTitle: "Checkout",
-		Decision: "changes_requested", DecidedBy: "client@example.com", DecisionComment: "@everyone ``` <!-- kuso:deploy-report -->"}
+		Decision: "changes_requested", DecidedBy: "client@example.com", DecisionComment: "@everyone ``` <!-- kuso:deploy-report --> [x]**(https://evil.example)"}
 
 	d.announceReviewDecision(rev, []time.Duration{0, 0, 0})
 	if len(sent.events) != 1 || !strings.Contains(sent.events[0].Title, "Changes requested") || !strings.Contains(sent.events[0].Body, "not on the pull request yet") {
 		t.Fatalf("notifications = %+v", sent.events)
 	}
-	if b := sent.events[0].Body; strings.Contains(b, "@everyone") || strings.Contains(b, "<!--") {
+	if b := sent.events[0].Body; strings.Contains(b, "@everyone") || strings.Contains(b, "<!--") || strings.ContainsAny(b, "[]*") {
 		t.Errorf("the reviewer's text is live in the notification: %q", b)
 	}
 	if len(pr.comments) != 1 {
@@ -183,6 +183,7 @@ func TestReviewDecision_LateRetryDoesNotReplaceANewerOne(t *testing.T) {
 		return *rev
 	}
 	older, newer := decide("approved"), decide("denied")
+	decide("denied") // sent again: nothing new to announce
 	d.announceReviewDecision(newer, nil)
 	d.announceReviewDecision(older, nil)
 	if len(pr.comments) != 1 || !strings.Contains(pr.comments[0], "Preview denied") {

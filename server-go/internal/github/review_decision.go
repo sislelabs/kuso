@@ -66,7 +66,7 @@ func (d *Dispatcher) postReviewDecision(ctx context.Context, rev db.PreviewRevie
 		if err != nil {
 			return fmt.Errorf("read the review: %w", err)
 		}
-		if now.DecidedAt == nil || rev.DecidedAt == nil || !now.DecidedAt.Equal(*rev.DecidedAt) {
+		if now.Decision != rev.Decision || now.DecisionComment != rev.DecisionComment || now.DecidedBy != rev.DecidedBy {
 			return nil
 		}
 	}
@@ -112,7 +112,8 @@ func reviewDecisionComment(rev db.PreviewReview) string {
 
 // chatDefuser takes the meaning out of what chat channels read as markup in
 // an outsider's text: mentions (<!channel>, @all) and links with another text.
-var chatDefuser = strings.NewReplacer("<", "‹", ">", "›", "@", "@\u200b", "](", "] (", "`", "'")
+// No "*": a renderer that strips "**" would join what it kept apart.
+var chatDefuser = strings.NewReplacer("<", "‹", ">", "›", "@", "@\u200b", "[", "［", "]", "］", "`", "'", "*", "")
 
 func defuseHTMLComment(s string) string { return strings.ReplaceAll(s, "<!--", "<! --") }
 
