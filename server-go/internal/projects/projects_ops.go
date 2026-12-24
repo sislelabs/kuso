@@ -751,6 +751,12 @@ func (s *Service) Delete(ctx context.Context, name string) error {
 // what's wanted for "delete this project and start fresh".
 type DeleteProjectOptions struct {
 	PurgeData bool
+	// Replace: the project is recreated under this name right away (an
+	// import over it). What only a project gone for good loses stays: the
+	// data of env clones, certificates (issuing them again counts against
+	// the CA's limits), build history, and the clone tokens and deploy
+	// hooks an archive does not hold.
+	Replace bool
 }
 
 // DeleteWithOptions is the configurable variant of Delete. Plain
@@ -799,7 +805,7 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 		// the uninstall nor kube GC removes them. Project delete deletes the
 		// env CR directly (not via DeleteEnvironment), so mirror that path's
 		// Phase-5 TLS cleanup here to avoid leaking a Secret per env/preview.
-		if s.Kube.Clientset != nil {
+		if s.Kube.Clientset != nil && !opts.Replace {
 			s.deleteEnvTLSSecrets(ctx, ns, e.Name, cleanupFail)
 		}
 	}
@@ -807,9 +813,17 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 	if err != nil {
 		return fmt.Errorf("list services: %w", err)
 	}
+	// Secrets the label sweep below leaves.
+	kept := map[string]bool{}
 	for _, svc := range services {
 		if err := s.Kube.DeleteKusoService(ctx, ns, svc.Name); err != nil && !apierrors.IsNotFound(err) {
 			return fmt.Errorf("delete service %s: %w", svc.Name, err)
+		}
+		if opts.Replace {
+			short := shortServiceName(name, svc.Name)
+			kept[repoTokenSecretName(name, short)] = true
+			kept[builds.DeployHookSecretName(name, short)] = true
+			continue
 		}
 		if s.BuildHistoryCleanupForService != nil {
 			if herr := s.BuildHistoryCleanupForService(ctx, name, shortServiceName(name, svc.Name)); herr != nil {
@@ -847,9 +861,12 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 			if a.Spec.Kind == "postgres" {
 				deletedPostgres = append(deletedPostgres, a.Name)
 			}
-			if cerr := s.cleanupInstanceClone(ctx, name, a.Name, a.Labels, a.Spec.UseInstanceAddon); cerr != nil {
-				cleanupFail("InstanceAddon", a.Name, cerr)
-				keptConns[a.Name+"-conn"] = true
+			clone := isEnvClone(a.Labels) && !opts.Replace
+			if clone {
+				if cerr := s.cleanupInstanceClone(ctx, name, a.Name, a.Labels, a.Spec.UseInstanceAddon); cerr != nil {
+					cleanupFail("InstanceAddon", a.Name, cerr)
+					keptConns[a.Name+"-conn"] = true
+				}
 			}
 			switch {
 			case isEnvClone(a.Labels):
@@ -868,7 +885,7 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 			// A clone goes with its env even without PurgeData: a recreated
 			// project's same-named env group would otherwise mount the old
 			// clone's PVC with its kept, matching password.
-			if isEnvClone(a.Labels) && !keptConns[a.Name+"-conn"] {
+			if clone && !keptConns[a.Name+"-conn"] {
 				for _, rerr := range s.reclaimCloneAddonData(ctx, ns, a.Name) {
 					cleanupFail("CloneAddonData", a.Name, rerr)
 				}
@@ -963,7 +980,7 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 				if sec.Annotations["helm.sh/resource-policy"] == "keep" && !opts.PurgeData {
 					continue
 				}
-				if keptConns[sec.Name] {
+				if keptConns[sec.Name] || kept[sec.Name] {
 					continue
 				}
 				// Backup keys survive even a purge: --purge-data removes the
@@ -1093,7 +1110,7 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 			}
 		}
 	}
-	if s.Kube.Clientset != nil {
+	if s.Kube.Clientset != nil && !opts.Replace {
 		s.cleanupProjectNamespace(ctx, name, ns, services, opts.PurgeData, cleanupFail)
 	}
 	// The cascade finished (project CR is gone); surface any collected
