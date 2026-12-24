@@ -109,6 +109,10 @@ func (h *UsersHandler) Create(w http.ResponseWriter, r *http.Request) {
 		ID: id, Username: req.Username, Email: req.Email, FirstName: req.FirstName, LastName: req.LastName,
 		PasswordHash: hash, RoleID: req.RoleID, IsActive: active,
 	}); err != nil {
+		if db.IsUniqueViolation(err) {
+			writeErr(w, http.StatusConflict, "a user with that name or email already exists")
+			return
+		}
 		h.fail(w, "create user", err)
 		return
 	}
@@ -190,6 +194,10 @@ func (h *UsersHandler) Update(w http.ResponseWriter, r *http.Request) {
 	if err := h.DB.UpdateUser(ctx, userID, db.UpdateUserInput{
 		FirstName: req.FirstName, LastName: req.LastName, Email: req.Email, RoleID: req.RoleID, IsActive: req.IsActive,
 	}); err != nil {
+		if db.IsUniqueViolation(err) {
+			writeErr(w, http.StatusConflict, "another user has that email")
+			return
+		}
 		h.fail(w, "update user", err)
 		return
 	}
@@ -297,6 +305,10 @@ func (h *UsersHandler) UpdateProfile(w http.ResponseWriter, r *http.Request) {
 	if err := h.DB.UpdateUser(ctx, claims.UserID, db.UpdateUserInput{
 		FirstName: req.FirstName, LastName: req.LastName, Email: req.Email,
 	}); err != nil {
+		if db.IsUniqueViolation(err) {
+			writeErr(w, http.StatusConflict, "another user has that email")
+			return
+		}
 		h.fail(w, "update profile", err)
 		return
 	}
