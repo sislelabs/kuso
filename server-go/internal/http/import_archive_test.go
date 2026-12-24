@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"encoding/json"
 	"io"
 	"maps"
 	"net/http"
@@ -137,6 +138,57 @@ func importAudit(t *testing.T, d *db.DB) string {
 		out = append(out, s)
 	}
 	return strings.Join(out, "\n")
+}
+
+// A deploy hook of a service that is gone would work again for the next
+// service of that name.
+func TestImportOverwriteDropsCredentialsOfServicesNotInTheArchive(t *testing.T) {
+	g, _ := importedRig(t)
+	f := archiveFiles()
+	f["manifest.json"] = `{"schema":1,"project":"beta","services":0,"addons":2}`
+	delete(f, "services/beta-web.json")
+	delete(f, "secrets/services/beta-web.json")
+	w := g.importArchive(t, "overwrite", f)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "service beta-web is not in the archive") {
+		t.Fatalf("overwrite: %d %s", w.Code, w.Body)
+	}
+	if _, err := g.cs.CoreV1().Secrets("kuso").Get(t.Context(), "beta-web-repo-token", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		t.Errorf("the removed service kept its repo token: %v", err)
+	}
+}
+
+func TestImportOnlyUsesANamespaceOfItsOwn(t *testing.T) {
+	g, _, _ := binRig(t)
+	in := func(project, ns string) map[string]string {
+		return map[string]string{
+			"manifest.json": `{"schema":1,"project":"` + project + `"}`,
+			"project.json":  `{"metadata":{"name":"` + project + `"},"spec":{"namespace":"` + ns + `"}}`,
+		}
+	}
+	if _, err := g.cs.CoreV1().Namespaces().Create(t.Context(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "theirs"}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, ns := range []string{"kube-system", "theirs", "kuso-alpha"} {
+		w := g.importArchive(t, "error", in("beta", ns))
+		if (w.Code != http.StatusBadRequest && w.Code != http.StatusConflict) || g.has(t, kube.GVRProjects, "beta") {
+			t.Errorf("import into %s: %d %s", ns, w.Code, w.Body)
+		}
+	}
+	if w := g.importArchive(t, "error", in("beta", "kuso-beta")); w.Code != http.StatusOK {
+		t.Fatalf("import into its own namespace: %d %s", w.Code, w.Body)
+	}
+	w := g.importArchive(t, "rename", in("beta", "kuso-beta"))
+	var got struct{ Project string }
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("renamed copy: %d %s", w.Code, w.Body)
+	}
+	u, err := g.dyn.Resource(kube.GVRProjects).Namespace("kuso").Get(t.Context(), got.Project, metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ns, _, _ := unstructured.NestedString(u.Object, "spec", "namespace"); ns != "kuso-"+got.Project {
+		t.Errorf("the copy %s runs in namespace %q, next to the original", got.Project, ns)
+	}
 }
 
 // The old addon goes away seconds after the rest, as a helm uninstall does.

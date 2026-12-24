@@ -207,7 +207,20 @@ func (h *ExportHandler) replaceProject(ctx context.Context, a *importArchive, ns
 			warnings = append(warnings, fmt.Sprintf("addon %s is not in the archive and was removed; its data was kept", name))
 		}
 	}
-	err = h.Projects.DeleteWithOptions(ctx, project, projects.DeleteProjectOptions{Replace: true})
+	services, err := h.Kube.LiveProjectCRs(ctx, kube.GVRServices, ns, project)
+	if err != nil {
+		return nil, err
+	}
+	returning := make([]string, 0, len(a.services))
+	for i := range a.services {
+		returning = append(returning, a.services[i].Name)
+	}
+	for i := range services {
+		if name := services[i].GetName(); !slices.Contains(returning, name) {
+			warnings = append(warnings, fmt.Sprintf("service %s is not in the archive and was removed", name))
+		}
+	}
+	err = h.Projects.DeleteWithOptions(ctx, project, projects.DeleteProjectOptions{Replace: true, Returning: returning})
 	switch {
 	case errors.Is(err, projects.ErrCleanupOrphans):
 		warnings = append(warnings, err.Error())
