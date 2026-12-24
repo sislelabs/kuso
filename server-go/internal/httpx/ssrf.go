@@ -166,7 +166,19 @@ func ValidateRedirectTarget(u *url.URL) error {
 // + link-local because those have no reasonable cross-host use.
 // They can also set KUSO_BLOCK_CIDRS (comma-separated CIDRs) to
 // keep kube-service-CIDR blocked even with the allow flag on.
+//
+// A NAT64 address stands for the IPv4 one in its last four bytes, and is
+// judged as that too: 64:ff9b::a9fe:a9fe is the metadata address.
 func IsReservedIP(ip net.IP) bool {
+	for _, c := range nat64CIDRs {
+		if c.Contains(ip) && isReservedIP(net.IP(ip[12:])) {
+			return true
+		}
+	}
+	return isReservedIP(ip)
+}
+
+func isReservedIP(ip net.IP) bool {
 	// Always block these regardless of the allow flag.
 	if ip.IsLoopback() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() ||
 		ip.IsInterfaceLocalMulticast() || ip.IsUnspecified() {
@@ -195,18 +207,29 @@ func IsReservedIP(ip net.IP) bool {
 	return false
 }
 
-// specialPurposeCIDRs are IPv4 ranges IsPrivate misses that still reach
+// specialPurposeCIDRs are ranges IsPrivate misses that still reach
 // internal hosts: 0/8 ("this network"), 100.64/10 (CGNAT — Tailscale
 // peers on home-box installs), 192.0.0/24 (IETF protocol assignments),
-// 198.18/15 (benchmarking, used by some internal networks).
-var specialPurposeCIDRs = func() []*net.IPNet {
+// 198.18/15 (benchmarking, used by some internal networks), 64:ff9b:1::/48 (NAT64
+// run by the local network, for its own addresses).
+var specialPurposeCIDRs = mustCIDRs("0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "198.18.0.0/15", "64:ff9b:1::/48")
+
+// nat64CIDRs hold translated IPv4 addresses (RFC 6052, RFC 8215). On an
+// IPv6-only network every IPv4 host resolves into the first, so it is not
+// refused as a whole.
+var nat64CIDRs = mustCIDRs("64:ff9b::/96", "64:ff9b:1::/48")
+
+func mustCIDRs(cidrs ...string) []*net.IPNet {
 	var out []*net.IPNet
-	for _, c := range []string{"0.0.0.0/8", "100.64.0.0/10", "192.0.0.0/24", "198.18.0.0/15"} {
-		_, n, _ := net.ParseCIDR(c)
+	for _, c := range cidrs {
+		_, n, err := net.ParseCIDR(c)
+		if err != nil {
+			panic(err)
+		}
 		out = append(out, n)
 	}
 	return out
-}()
+}
 
 func isAllowPrivateOutbound() bool {
 	return os.Getenv("KUSO_ALLOW_PRIVATE_OUTBOUND") == "true"
