@@ -319,6 +319,9 @@ var domainsRemoveCmd = &cobra.Command{
 		scope := fmt.Sprintf("%s/%s", project, service)
 		if domainsEnv != "" {
 			scope += " env=" + domainsEnv
+			if err := requireEnvDomain(project, service, domainsEnv, host); err != nil {
+				return err
+			}
 		}
 		if err := confirmDestructive(domainsRemoveYes,
 			fmt.Sprintf("Unbind %s from %s? The hostname stops serving and re-adding it re-requests a certificate.", host, scope)); err != nil {

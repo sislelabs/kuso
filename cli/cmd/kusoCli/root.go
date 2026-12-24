@@ -272,12 +272,15 @@ func reportFailure(cmd *cobra.Command, args []string, err error, stderr io.Write
 	// With SilenceErrors set on rootCmd, cobra no longer prints the error
 	// itself — so this is the single place the message is shown.
 	project, service := failedTarget(cmd)
-	fmt.Fprintln(stderr, plainError(err.Error(), project, service))
+	fmt.Fprintln(stderr, plainError(err, project, service))
 	if hint := agentRefusalHint(err.Error()); hint != "" {
 		fmt.Fprintln(stderr, hint)
 	}
 	return exitCodeOf(err)
 }
+
+// errNotLoggedIn is the server-version lookup without a login.
+var errNotLoggedIn = errors.New("not logged in; run 'kuso login'")
 
 // exitError is an error that decides the process's exit code.
 type exitError struct {

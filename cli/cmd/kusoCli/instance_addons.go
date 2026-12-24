@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
@@ -114,11 +115,30 @@ Prompts for confirmation unless --yes.`,
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
+		resp, err := api.ListInstanceAddons()
+		if err := checkRespErr(resp, err); err != nil {
+			return err
+		}
+		var body struct {
+			Addons []struct {
+				Name string `json:"name"`
+			} `json:"addons"`
+		}
+		if err := json.Unmarshal(resp.Body(), &body); err != nil {
+			return fmt.Errorf("decode: %w", err)
+		}
+		found := false
+		for _, a := range body.Addons {
+			found = found || strings.EqualFold(a.Name, args[0])
+		}
+		if !found {
+			return fmt.Errorf("no instance addon %q", args[0])
+		}
 		if err := confirmDestructive(instanceAddonUnregisterYes,
 			fmt.Sprintf("Unregister shared addon %q? Its stored admin DSN is discarded and not recoverable.", args[0])); err != nil {
 			return err
 		}
-		resp, err := api.UnregisterInstanceAddon(args[0])
+		resp, err = api.UnregisterInstanceAddon(args[0])
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}

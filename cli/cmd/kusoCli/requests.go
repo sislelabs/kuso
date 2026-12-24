@@ -26,7 +26,7 @@ var requestsCmd = &cobra.Command{
 
 Every error (4xx, 5xx) and every slow request is recorded, plus one in ten
 of the rest (marked "sampled"), so this is a record of what went wrong and
-not a traffic count; 'kuso metrics' counts every request. Paths are stored
+not a traffic count; 'kuso service metrics' counts every request. Paths are stored
 without query string.
 
 It needs Traefik's access log, which is opt-in: see https://github.com/sislelabs/kuso/blob/main/docs/REQUEST_LOG.md.`,
