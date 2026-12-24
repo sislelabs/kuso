@@ -26,7 +26,9 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 - **`prune` is ignored** unless a project admin sets `{"configAsCode":{"allowPrune":true}}`. The rest of the file still applies.
 - **Addon changes that lose something are ignored** under the same setting: stopping backups, shortening their retention, turning a pooler off, closing a public port. So is a different `baseDomain`: apply used to ignore that field, and an old file must not move every generated host.
 - **A push can't do what needs an instance admin.** Changing `quota` or an addon's `publicTCP` refuses the whole file.
-- **Every apply is audited** as `project.configAsCode.push`, naming the GitHub pusher and the commit.
+- **An old commit never replaces a newer file.** If the branch has moved on and its `kuso.yml` is different, the push's file is skipped. The newer push applies its own.
+- **The commit shows the result.** kuso posts a `kuso/kuso.yml` status on the commit: success, or failure with a short reason when the file was refused, broken or only partly applied. The builds run either way.
+- **Every apply is audited** as `project.configAsCode.push`, naming the GitHub pusher and the commit. A failed one is audited too, with the full reason for each change that failed.
 
 ## Top level
 

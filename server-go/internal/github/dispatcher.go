@@ -348,7 +348,10 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 	if err := json.Unmarshal(body, &p); err != nil {
 		return fmt.Errorf("decode push: %w", err)
 	}
-	branch := strings.TrimPrefix(p.Ref, "refs/heads/")
+	branch, ok := strings.CutPrefix(p.Ref, "refs/heads/")
+	if !ok {
+		return nil // a tag: nothing deploys from one
+	}
 	repoFullName := p.Repository.FullName
 
 	projects, err := d.Kube.ListKusoProjects(ctx, d.Namespace)
@@ -442,11 +445,9 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 		d.Logger.Info("push → trigger builds", "project", proj.Name, "branch", branch, "services", len(svcItems), "pr", prNumber)
 
 		// Config-as-code: fetch kuso.yaml from the repo at the pushed
-		// ref and apply it before builds run. Best-effort — a parse/
-		// apply error, project mismatch, or missing file logs a
-		// warning and is otherwise ignored; builds still run. Guarded
-		// by d.Reconciler != nil (nil on kube-less installs) and the
-		// per-project configAsCode toggle.
+		// ref and apply it before builds run. A failure doesn't stop them
+		// (see applyConfigOnPush). Guarded by d.Reconciler != nil (nil on
+		// kube-less installs) and the per-project configAsCode toggle.
 		//
 		// DEFAULT BRANCH ONLY: a non-default branch (e.g. `staging`) that a
 		// persistent env tracks builds + promotes its IMAGE, but must not
@@ -455,28 +456,17 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 		// stays sourced from the project's default branch.
 		if branch == projectDefaultBranch(&proj) &&
 			d.Reconciler != nil && d.Client != nil && configAsCodeEnabled(&proj) && headSHA != "" {
-			owner, repoName := splitFullName(repoFullName)
 			installationID := int64(0)
 			if proj.Spec.GitHub != nil {
 				installationID = proj.Spec.GitHub.InstallationID
 			}
-			if owner == "" || repoName == "" || installationID == 0 {
-				d.Logger.Warn("config-as-code skipped: missing owner/repo or installation id",
-					"project", proj.Name, "repo", repoFullName)
-			} else {
-				fetch := func(ctx context.Context, o, r, rf, path string) ([]byte, bool, error) {
-					return d.Client.GetFile(ctx, installationID, o, r, rf, path)
-				}
-				apply := func(ctx context.Context, parsed *spec.File) error {
-					return d.applyPushedConfig(ctx, &proj, svcItems, repoFullName, p.Pusher.Name, headSHA, parsed)
-				}
-				if err := applyConfigFromRepo(ctx, fetch, apply, owner, repoName, headSHA, proj.Name); err != nil {
-					// Do NOT return — builds must still run.
-					d.Logger.Warn("config-as-code apply", "project", proj.Name, "err", err)
-				} else {
-					d.Logger.Info("config-as-code applied", "project", proj.Name)
-				}
-			}
+			d.applyConfigOnPush(ctx, &proj, projects, svcItems, configPush{
+				installationID: installationID,
+				repoFullName:   repoFullName,
+				branch:         branch,
+				sha:            headSHA,
+				pusher:         p.Pusher.Name,
+			})
 		}
 
 		// Without the tracked branches a staging push would look like a

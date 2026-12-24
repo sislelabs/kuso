@@ -37,29 +37,32 @@ type applyFunc func(ctx context.Context, f *spec.File) error
 // is parsed exactly once here; the apply closure receives the parsed
 // *spec.File.
 func applyConfigFromRepo(ctx context.Context, fetch fetchFunc, apply applyFunc, owner, repo, ref, project string) error {
-	var raw []byte
-	var found bool
-	for _, name := range configFileNames {
-		content, ok, err := fetch(ctx, owner, repo, ref, name)
-		if err != nil {
-			return fmt.Errorf("fetch %s: %w", name, err)
-		}
-		if ok {
-			raw, found = content, true
-			break
-		}
-	}
-	if !found {
-		return nil // no config file in the repo — nothing to do
+	raw, err := fetchConfig(ctx, fetch, owner, repo, ref)
+	if err != nil || raw == nil {
+		return err // a repo without a config file has nothing to do
 	}
 	f, err := spec.Parse(raw)
 	if err != nil {
-		return fmt.Errorf("parse kuso.yaml: %w", err)
+		return configFileError{fmt.Errorf("parse kuso.yaml: %w", err)}
 	}
 	if f.Project != project {
-		return fmt.Errorf("kuso.yaml project %q does not match repo's project %q", f.Project, project)
+		return configFileError{otherProjectError{file: f.Project, repo: project}}
 	}
 	return apply(ctx, f)
+}
+
+// fetchConfig returns the repo's kuso.yaml at ref, nil when it has none.
+func fetchConfig(ctx context.Context, fetch fetchFunc, owner, repo, ref string) ([]byte, error) {
+	for _, name := range configFileNames {
+		content, ok, err := fetch(ctx, owner, repo, ref, name)
+		if err != nil {
+			return nil, fmt.Errorf("fetch %s: %w", name, err)
+		}
+		if ok {
+			return append([]byte{}, content...), nil
+		}
+	}
+	return nil, nil
 }
 
 // splitFullName splits a GitHub "owner/repo" full name into its two
@@ -400,9 +403,12 @@ func configAsCodeEnabled(proj *kube.KusoProject) bool {
 // applyPushedConfig is what a push does with the kuso.yaml it carries:
 // gate it, then apply it. proj and svcs are the project as the push found it.
 func (d *Dispatcher) applyPushedConfig(ctx context.Context, proj *kube.KusoProject, svcs []unstructured.Unstructured, pushed, pusher, sha string, parsed *spec.File) error {
-	if err := checkConfigRepoBinding(parsed, configBoundRepos(proj, svcs, pushed)); err != nil {
-		d.auditConfigApply(ctx, proj.Name, pusher, sha, "refused: "+err.Error(), "warn")
+	notApplied := func(err error) error {
+		d.auditConfigApply(ctx, proj.Name, pusher, sha, "not applied: "+err.Error(), "warn")
 		return err
+	}
+	if err := checkConfigRepoBinding(parsed, configBoundRepos(proj, svcs, pushed)); err != nil {
+		return notApplied(err)
 	}
 	note := ""
 	if parsed.Prune && !configPruneAllowed(proj) {
@@ -414,7 +420,7 @@ func (d *Dispatcher) applyPushedConfig(ctx context.Context, proj *kube.KusoProje
 	ns := d.nsFor(ctx, proj.Name)
 	plan, err := d.Reconciler.Plan(ctx, d.Kube, ns, parsed)
 	if err != nil {
-		return err
+		return notApplied(fmt.Errorf("plan: %w", err))
 	}
 	if !configPruneAllowed(proj) {
 		if held := plan.HoldAddonLosses(); len(held) > 0 {
@@ -430,15 +436,14 @@ func (d *Dispatcher) applyPushedConfig(ctx context.Context, proj *kube.KusoProje
 	}
 	mounting, err := d.listMountedAddons(ctx, ns, proj.Name, svcs)
 	if err != nil {
-		return err
+		return notApplied(err)
 	}
 	err = checkConfigExecChanges(plan, parsed, proj, mounting, pushed)
 	if err == nil {
 		err = d.checkConfigPushScope(ctx, ns, plan, parsed, proj, svcs, pushed)
 	}
 	if err != nil {
-		d.auditConfigApply(ctx, proj.Name, pusher, sha, "refused: "+err.Error(), "warn")
-		return err
+		return notApplied(err)
 	}
 	// GitHub-driven applies never rotate generated secrets (generate-once):
 	// a push to main must not silently roll PAYLOAD_SECRET and log everyone out.
@@ -452,16 +457,18 @@ func (d *Dispatcher) applyPushedConfig(ctx context.Context, proj *kube.KusoProje
 		}
 		note = strings.Join(append([]string{note}, held...), "; ")
 	}
-	msg := "applied " + plan.Summary() + note
-	switch {
-	case err != nil:
-		msg = "apply failed: " + err.Error()
-	case res != nil && len(res.Errors) > 0:
-		msg += fmt.Sprintf("; %d step errors", len(res.Errors))
+	if err != nil {
+		return notApplied(err)
 	}
+	msg := "applied " + plan.Summary() + note
 	severity := "info"
 	if parsed.Prune {
 		severity = "warn" // a prune-capable push can delete services, addons and crons
+	}
+	if res != nil && len(res.Errors) > 0 {
+		err = configStepErrors(res.Errors)
+		msg += "; " + err.Error()
+		severity = "warn"
 	}
 	d.auditConfigApply(ctx, proj.Name, pusher, sha, msg, severity)
 	return err
