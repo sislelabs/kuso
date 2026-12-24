@@ -174,6 +174,9 @@ func derivedProjectNamespace(name string) string {
 	return "kuso-" + name
 }
 
+// DefaultNamespace is derivedProjectNamespace for an import that renames.
+func DefaultNamespace(name string) string { return derivedProjectNamespace(name) }
+
 // Create validates input, refuses duplicates, and persists a new project.
 //
 // As of v0.3.5 a project is just a container — defaultRepo is no longer
@@ -757,6 +760,9 @@ type DeleteProjectOptions struct {
 	// the CA's limits), build history, and the clone tokens and deploy
 	// hooks an archive does not hold.
 	Replace bool
+	// Returning are the CR names of the services Replace brings back. The
+	// others lose their credentials and history as on any delete.
+	Returning []string
 }
 
 // DeleteWithOptions is the configurable variant of Delete. Plain
@@ -819,7 +825,7 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 		if err := s.Kube.DeleteKusoService(ctx, ns, svc.Name); err != nil && !apierrors.IsNotFound(err) {
 			return fmt.Errorf("delete service %s: %w", svc.Name, err)
 		}
-		if opts.Replace {
+		if opts.Replace && slices.Contains(opts.Returning, svc.Name) {
 			short := shortServiceName(name, svc.Name)
 			kept[repoTokenSecretName(name, short)] = true
 			kept[builds.DeployHookSecretName(name, short)] = true

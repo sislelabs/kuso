@@ -642,6 +642,11 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case policy == "rename" && (existing != nil || len(left) > 0):
 		desiredName = fmt.Sprintf("%s-imported-%s", proj.Name, time.Now().UTC().Format("20060102-1504"))
+		if proj.Spec.Namespace != "" {
+			// The archived one is the existing project's.
+			proj.Spec.Namespace = projects.DefaultNamespace(desiredName)
+			ns = proj.Spec.Namespace
+		}
 	case policy != "overwrite" && existing != nil:
 		writeErr(w, http.StatusConflict, fmt.Sprintf("project %q already exists; pass ?policy=rename or ?policy=overwrite", desiredName))
 		return
@@ -649,7 +654,20 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, fmt.Sprintf("an earlier project %q is not entirely gone (%s); retry in a moment, or pass ?policy=overwrite to replace what is left", desiredName, strings.Join(left, ", ")))
 		return
 	}
-	if ns != h.Namespace {
+	// An overwritten project's own namespace is there already; checkOverwrite
+	// refuses any other.
+	if ns != h.Namespace && !(replacing && existing != nil) {
+		if err := h.Projects.CheckNamespace(ctx, desiredName, ns); err != nil {
+			code := http.StatusInternalServerError
+			switch {
+			case errors.Is(err, projects.ErrInvalid):
+				code = http.StatusBadRequest
+			case errors.Is(err, projects.ErrConflict):
+				code = http.StatusConflict
+			}
+			writeErr(w, code, "nothing was changed: "+err.Error())
+			return
+		}
 		if err := h.Kube.EnsureNamespace(ctx, ns); err != nil {
 			h.Logger.Error("import: prepare namespace", "namespace", ns, "err", err)
 			writeErr(w, http.StatusConflict, fmt.Sprintf("could not prepare namespace %q, nothing was changed: %v", ns, err))
