@@ -320,7 +320,7 @@ func redactSnapshotValue(v any) any {
 				case k == "password" || k == "token":
 					t[k] = envMaskSentinel
 					continue
-				case k == "buildCmd":
+				case k == "buildCmd" || k == "previewSeed":
 					t[k] = redact.Command(s)
 					continue
 				case k == "value" && hasName:

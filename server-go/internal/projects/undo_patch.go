@@ -85,8 +85,15 @@ func inversePatch(req PatchServiceRequest, cur kube.KusoServiceSpec) (PatchServi
 	}
 	if req.Previews != nil {
 		out.Previews = &PatchPreviewsRequest{Clear: cur.Previews == nil}
-		if cur.Previews != nil {
-			out.Previews.Disabled = cur.Previews.Disabled
+		if p := cur.Previews; p != nil {
+			// A patch can't put these two back.
+			if req.Previews.Clear && (p.ReviewURL || len(p.PreviewEnvVars) > 0) {
+				return PatchServiceRequest{}, false
+			}
+			out.Previews.Disabled = p.Disabled
+			if req.Previews.Clear || req.Previews.Seed != nil {
+				out.Previews.Seed = new(p.Seed)
+			}
 		}
 	}
 	if req.DependencyUpdates != nil {
@@ -195,6 +202,33 @@ func inversePatch(req PatchServiceRequest, cur kube.KusoServiceSpec) (PatchServi
 		out.TCPLiveness = new(cur.TCPLiveness)
 	}
 	return out, true
+}
+
+// revisionPatch is a patch as a revision stores it: with the preview seed
+// command, which the API's PATCH body has no field for. Like the other
+// commands it is redacted for readers without secrets:read.
+type revisionPatch struct {
+	PatchServiceRequest
+	PreviewSeed *string `json:"previewSeed,omitempty"`
+}
+
+func newRevisionPatch(req PatchServiceRequest) revisionPatch {
+	out := revisionPatch{PatchServiceRequest: req}
+	if req.Previews != nil {
+		out.PreviewSeed = req.Previews.Seed
+	}
+	return out
+}
+
+func decodeRevisionPatch(raw []byte) (PatchServiceRequest, error) {
+	var p revisionPatch
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return PatchServiceRequest{}, err
+	}
+	if p.PreviewSeed != nil && p.Previews != nil {
+		p.Previews.Seed = p.PreviewSeed
+	}
+	return p.PatchServiceRequest, nil
 }
 
 func inverseScale(cur *kube.KusoScaleSpec) *PatchScaleRequest {

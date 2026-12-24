@@ -500,8 +500,8 @@ func (s *Service) RevisionExecFields(ctx context.Context, project, kind, name, e
 		}
 		return s.envImageExecFields(ctx, project, name, env, p.Image.Repository)
 	case kind == "service" && snap.Op == "":
-		var req PatchServiceRequest
-		if len(snap.Patch) == 0 || json.Unmarshal(snap.Patch, &req) != nil {
+		req, err := decodeRevisionPatch(snap.Patch)
+		if err != nil {
 			return nil, nil
 		}
 		cur, err := s.GetService(ctx, project, name)
