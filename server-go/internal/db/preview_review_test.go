@@ -21,7 +21,7 @@ func TestSetPreviewReviewDecision_ClosedGuard(t *testing.T) {
 		t.Fatalf("truncate PreviewReview: %v", err)
 	}
 
-	rev, err := d.CreatePreviewReview(ctx, PreviewReview{
+	rev, _, err := d.CreatePreviewReview(ctx, PreviewReview{
 		Project: "p1", PRNumber: 7, PRTitle: "x", HeadRef: "feature", BaseRef: "main",
 	})
 	if err != nil {
@@ -40,7 +40,7 @@ func TestSetPreviewReviewDecision_ClosedGuard(t *testing.T) {
 	}
 
 	// Close the review (PR merged), then a decision flip must be rejected.
-	if err := d.ClosePreviewReview(ctx, "p1", 7); err != nil {
+	if err := d.ClosePreviewReview(ctx, "p1", "", 7); err != nil {
 		t.Fatalf("ClosePreviewReview: %v", err)
 	}
 	if err := d.SetPreviewReviewDecision(ctx, tok, "denied", "sneaky flip", "attacker"); !errors.Is(err, ErrReviewClosed) {

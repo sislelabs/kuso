@@ -7,7 +7,7 @@
 - `--dry-run` prints the plan but doesn't write. **Always run with `--dry-run` first; eyeball every `delete` line before running without it.**
 - Deletes only happen when the file sets `prune: true`. With prune on, `kuso apply` lists what it will delete and asks first; it asks the same for a destructive change (a dropped volume or domain, a cleared release hook, scale to 0). `--yes` skips the prompt (required when not on a TTY, e.g. CI). With `prune: false` (the default) would-be deletions are only reported.
 - A misspelled addon name in `addons:` looks identical to "user wants the live addon deleted." Plan diffs are merciless.
-- `--rotate-secrets` re-mints `{generate:}` secrets — only when you mean it.
+- `--rotate-secrets` re-mints `{generate:}` secrets — only when you mean it. Add `--dry-run` first to see which keys it replaces. Off a TTY it needs `--yes`.
 
 ```bash
 kuso init --project myproj --runtime dockerfile --port 8080

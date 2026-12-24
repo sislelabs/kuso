@@ -1,0 +1,212 @@
+package github
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
+)
+
+// prConversation is a GitHub PR's comments; the first `down` calls fail.
+type prConversation struct {
+	down     int
+	comments []string
+}
+
+func (g *prConversation) RoundTrip(r *http.Request) (*http.Response, error) {
+	code, out := 200, any(map[string]string{})
+	switch {
+	case g.down > 0:
+		g.down--
+		code = 503
+	case r.Method == http.MethodGet:
+		list := []map[string]any{}
+		for i, c := range g.comments {
+			list = append(list, map[string]any{"id": i + 1, "body": c})
+		}
+		out = list
+	default:
+		var in struct{ Body string }
+		if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+			return nil, err
+		}
+		if r.Method == http.MethodPost {
+			g.comments = append(g.comments, in.Body)
+		} else {
+			g.comments[0] = in.Body
+		}
+	}
+	b, err := json.Marshal(out)
+	return &http.Response{StatusCode: code, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(string(b))), Request: r}, err
+}
+
+func TestReviewDecision_ReachesThePRAndTheProject(t *testing.T) {
+	t.Parallel()
+	proj := &kube.KusoProject{Spec: kube.KusoProjectSpec{GitHub: &kube.KusoProjectGithubSpec{InstallationID: 7}}}
+	proj.Name, proj.Namespace = "alpha", "kuso"
+	pr := &prConversation{down: 2}
+	sent := &recordingEmitter{}
+	d := newDispatcher(t, typedSeed(kube.GVRProjects, "KusoProject", proj))
+	d.Notifier = sent
+	d.Client = &Client{cfg: &Config{}, transports: map[int64]http.RoundTripper{7: pr}}
+	rev := db.PreviewReview{ID: "r1", Project: "alpha", Repo: "github.com/example/web", PRNumber: 7, PRTitle: "Checkout",
+		Decision: "changes_requested", DecidedBy: "client@example.com", DecisionComment: "@everyone ``` <!-- kuso:deploy-report --> [x]**(https://evil.example)"}
+
+	d.announceReviewDecision(rev, []time.Duration{0, 0, 0})
+	if len(sent.events) != 1 || !strings.Contains(sent.events[0].Title, "Changes requested") || !strings.Contains(sent.events[0].Body, "not on the pull request yet") {
+		t.Fatalf("notifications = %+v", sent.events)
+	}
+	if b := sent.events[0].Body; strings.Contains(b, "@everyone") || strings.Contains(b, "<!--") || strings.ContainsAny(b, "[]*") {
+		t.Errorf("the reviewer's text is live in the notification: %q", b)
+	}
+	if len(pr.comments) != 1 {
+		t.Fatalf("comments = %q, want the decision once GitHub answers again", pr.comments)
+	}
+	if c := pr.comments[0]; !strings.Contains(c, "````text\n@everyone ```") || strings.Contains(c, "<!-- kuso:deploy-report") {
+		t.Errorf("the reviewer's text is live in the comment: %q", c)
+	}
+	rev.Decision, rev.DecisionComment = "approved", ""
+	d.announceReviewDecision(rev, nil)
+	if len(pr.comments) != 1 || !strings.Contains(pr.comments[0], "Preview approved") {
+		t.Errorf("comments after a second decision = %q", pr.comments)
+	}
+}
+
+func TestReviewerLink_OnePerPRAndOpenAfterReopen(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	if _, err := database.Exec(`TRUNCATE "PreviewReview"`); err != nil {
+		t.Fatal(err)
+	}
+	d := newDispatcher(t, seedProj("alpha", "https://github.com/example/web", "main", true, 5), seedSvc("alpha", "web"),
+		seedSvcWithRepo("alpha", "api", "https://github.com/example/api", nil))
+	d.DB, d.PreviewDB, d.ReviewBaseURL = database, &recordingPreviewDB{}, "https://review.example.com/r"
+	send := func(action, repo string) {
+		t.Helper()
+		if err := d.Dispatch(ctx, "pull_request", prBody(action, repo, repo, "feat/x", 8)); err != nil {
+			t.Fatalf("%s %s: %v", action, repo, err)
+		}
+	}
+	// links lists the PR's reviewer rows as "repo token open".
+	links := func() map[string]string {
+		t.Helper()
+		rows, err := database.Query(`SELECT "repo", token, "closedAt" IS NULL FROM "PreviewReview" WHERE project = 'alpha' AND "prNumber" = 8`)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer rows.Close()
+		out := map[string]string{}
+		for rows.Next() {
+			var repo, token string
+			var open bool
+			if err := rows.Scan(&repo, &token, &open); err != nil {
+				t.Fatal(err)
+			}
+			if out[repo] != "" {
+				t.Errorf("%s has two reviewer links", repo)
+			}
+			if !open {
+				token = "closed"
+			}
+			out[repo] = token
+		}
+		return out
+	}
+	const web, api = "github.com/example/web", "github.com/example/api"
+	send("opened", "example/web")
+	send("opened", "example/api")
+	first := links()
+	if len(first) != 2 || first[web] == first[api] {
+		t.Fatalf("links = %v, want one per repo", first)
+	}
+	send("closed", "example/web")
+	if got := links(); got[web] != "closed" || got[api] != first[api] {
+		t.Errorf("links after web's PR closed = %v", got)
+	}
+	send("reopened", "example/web")
+	if got := links(); got[web] != first[web] {
+		t.Errorf("web's link after the reopen = %q, want %q", got[web], first[web])
+	}
+}
+
+func TestReviewerLink_ConcurrentEventsShareOne(t *testing.T) {
+	database := openTestDB(t)
+	for i := range 20 {
+		var wg sync.WaitGroup
+		tokens, created := make([]string, 2), make([]bool, 2)
+		for j := range tokens {
+			wg.Go(func() {
+				rev, isNew, err := database.CreatePreviewReview(context.Background(), db.PreviewReview{Project: "race", Repo: "github.com/a/b", PRNumber: 100 + i})
+				if err != nil {
+					t.Error(err)
+					return
+				}
+				tokens[j], created[j] = rev.Token, isNew
+			})
+		}
+		wg.Wait()
+		if tokens[0] != tokens[1] || created[0] == created[1] {
+			t.Fatalf("PR %d: tokens %q, created %v", 100+i, tokens, created)
+		}
+	}
+}
+
+func TestReviewDecision_LateRetryDoesNotReplaceANewerOne(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	proj := &kube.KusoProject{Spec: kube.KusoProjectSpec{GitHub: &kube.KusoProjectGithubSpec{InstallationID: 7}}}
+	proj.Name, proj.Namespace = "alpha", "kuso"
+	pr := &prConversation{}
+	d := newDispatcher(t, typedSeed(kube.GVRProjects, "KusoProject", proj))
+	d.DB = database
+	d.Client = &Client{cfg: &Config{}, transports: map[int64]http.RoundTripper{7: pr}}
+	row, _, err := database.CreatePreviewReview(ctx, db.PreviewReview{Project: "alpha", Repo: "github.com/example/web", PRNumber: 77})
+	if err != nil {
+		t.Fatal(err)
+	}
+	decide := func(decision string) db.PreviewReview {
+		t.Helper()
+		if err := database.SetPreviewReviewDecision(ctx, row.Token, decision, "", "c"); err != nil {
+			t.Fatal(err)
+		}
+		rev, err := database.GetPreviewReviewByToken(ctx, row.Token)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return *rev
+	}
+	older, newer := decide("approved"), decide("denied")
+	decide("denied") // sent again: nothing new to announce
+	d.announceReviewDecision(newer, nil)
+	d.announceReviewDecision(older, nil)
+	if len(pr.comments) != 1 || !strings.Contains(pr.comments[0], "Preview denied") {
+		t.Errorf("comments = %q, want the newer decision", pr.comments)
+	}
+}
+
+func TestReviewerLink_OldRowIsNotGivenToAnotherReposPR(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	if _, err := database.Exec(`TRUNCATE "PreviewReview"`); err != nil {
+		t.Fatal(err)
+	}
+	old, _, err := database.CreatePreviewReview(ctx, db.PreviewReview{Project: "old-rows", PRNumber: 9, HeadRef: "feat/web", PRAuthor: "ann"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	other, created, err := database.CreatePreviewReview(ctx, db.PreviewReview{Project: "old-rows", Repo: "github.com/a/api", PRNumber: 9, HeadRef: "feat/api", PRAuthor: "bob"})
+	if err != nil || !created || other.Token == old.Token {
+		t.Errorf("another repo's PR: created %v, err %v, same link %v", created, err, other.Token == old.Token)
+	}
+	same, created, err := database.CreatePreviewReview(ctx, db.PreviewReview{Project: "old-rows", Repo: "github.com/a/web", PRNumber: 9, HeadRef: "feat/web", PRAuthor: "ann"})
+	if err != nil || created || same.Token != old.Token {
+		t.Errorf("the row's own PR: created %v, err %v", created, err)
+	}
+}

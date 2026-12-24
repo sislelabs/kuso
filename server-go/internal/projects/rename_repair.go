@@ -90,10 +90,11 @@ func (s *Service) repairRename(ctx context.Context, ns, project string, target *
 	case err != nil:
 		return err
 	case old.Annotations[kube.AnnotationRenamedTo] == to:
-		if _, err := s.RenameService(ctx, project, from, to); err != nil {
+		res, err := s.RenameService(ctx, project, from, to)
+		if err != nil {
 			return err
 		}
-		slog.InfoContext(ctx, "rename repair: finished a rename another server started", "project", project, "from", from, "to", to)
+		slog.InfoContext(ctx, "rename repair: finished a rename another server started", "project", project, "from", from, "to", to, "updated", res.References.Updated, "stillOldAddress", res.References.Remaining)
 		return nil
 	}
 	if err := s.undoRename(ctx, ns, project, from, to); err != nil {

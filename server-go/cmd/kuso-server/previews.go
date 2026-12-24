@@ -10,6 +10,7 @@ import (
 	httpsrv "kuso/server/internal/http"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/previewdb"
+	"kuso/server/internal/safego"
 )
 
 // wirePreviews builds the dispatcher for pushes and pull requests.
@@ -72,6 +73,7 @@ func (cp *controlPlane) wirePreviews(ctx context.Context) {
 		disp.Notifier = notifyAdapter{cp.notifyDisp}
 	}
 	cp.previewDisp = disp
+	safego.Go(logger, "preview-seed-resume", func() { disp.ResumeSeedWatches(ctx) })
 }
 
 // wireGithubApp connects the GitHub App, if one is configured.

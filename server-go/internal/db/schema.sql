@@ -838,6 +838,9 @@ CREATE INDEX IF NOT EXISTS "PreviewReview_project_pr_idx"
     ON "PreviewReview"("project", "prNumber");
 CREATE INDEX IF NOT EXISTS "PreviewReview_token_idx"
     ON "PreviewReview"("token");
+-- The PR's repo as host/owner/name: PR numbers repeat between the repos of
+-- one project. '' on rows from before the column.
+ALTER TABLE "PreviewReview" ADD COLUMN IF NOT EXISTS "repo" TEXT NOT NULL DEFAULT '';
 
 -- v0.17.x: role system v2. Three roles (admin/editor/viewer) grantable
 -- to both users and groups.

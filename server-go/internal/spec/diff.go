@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -521,6 +522,11 @@ func renderHealthcheck(h *kube.KusoHealthcheck) string {
 	}
 	n := *h
 	n.Path = strings.TrimSpace(n.Path)
+	// What the CRD fills in on a saved service.
+	n.InitialDelaySeconds = cmp.Or(n.InitialDelaySeconds, 5)
+	n.PeriodSeconds = cmp.Or(n.PeriodSeconds, 10)
+	n.TimeoutSeconds = cmp.Or(n.TimeoutSeconds, 2)
+	n.FailureThreshold = cmp.Or(n.FailureThreshold, 3)
 	return renderJSON(n)
 }
 

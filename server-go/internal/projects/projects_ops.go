@@ -480,6 +480,17 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 			return nil, err
 		}
 	}
+	// Read before the save: once the new branch is stored, saving it again
+	// restamps nothing.
+	if r := req.DefaultRepo; r != nil && r.DefaultBranch != "" && existing.Spec.DefaultRepo != nil && r.DefaultBranch != existing.Spec.DefaultRepo.DefaultBranch {
+		ns, err := s.namespaceFor(ctx, name)
+		if err != nil {
+			return nil, err
+		}
+		if _, err := s.branchPinnedServices(ctx, ns, name); err != nil {
+			return nil, err
+		}
+	}
 	// RMW under optimistic concurrency: mutate the freshly-fetched CR so
 	// a concurrent settings edit on another replica (or a mid-flight
 	// operator status patch) can't clobber this write. prevBaseDomain is

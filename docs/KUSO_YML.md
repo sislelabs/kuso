@@ -26,7 +26,9 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 - **`prune` is ignored** unless a project admin sets `{"configAsCode":{"allowPrune":true}}`. The rest of the file still applies.
 - **Addon changes that lose something are ignored** under the same setting: stopping backups, shortening their retention, turning a pooler off, closing a public port. So is a different `baseDomain`: apply used to ignore that field, and an old file must not move every generated host.
 - **A push can't do what needs an instance admin.** Changing `quota` or an addon's `publicTCP` refuses the whole file.
-- **Every apply is audited** as `project.configAsCode.push`, naming the GitHub pusher and the commit.
+- **An old commit never replaces a newer file.** If the branch has moved on and its `kuso.yml` is different, the push's file is skipped. The newer push applies its own.
+- **The commit shows the result.** kuso posts a `kuso/kuso.yml` status on the commit: success, or failure with a short reason when the file was refused, broken or only partly applied. The builds run either way.
+- **Every apply is audited** as `project.configAsCode.push`, naming the GitHub pusher and the commit. A failed one is audited too, with the full reason for each change that failed.
 
 ## Top level
 
@@ -172,7 +174,7 @@ env:
 
 - `env` replaces the whole list. Leaving it out clears every literal env var on the service.
 - An empty value (`DEBUG: ''` or a bare `DEBUG:`) leaves the variable unset, and the plan warns about it: kuso doesn't store empty variables. Under `environments` it is refused.
-- `generate` accepts `hex16`, `hex32` or `hex64` (N random bytes, hex-encoded). The value is created on the first apply and stored in the per-service Secret, not in the CR. Later applies don't rotate it unless you pass `kuso apply --rotate-secrets`.
+- `generate` accepts `hex16`, `hex32` or `hex64` (N random bytes, hex-encoded). The value is created on the first apply and stored in the per-service Secret, not in the CR. Later applies don't rotate it unless you pass `kuso apply --rotate-secrets`. With it, the plan (and `--dry-run`) names the keys it will replace, and apply asks first; `--yes` skips the question and is needed off a TTY.
 - `{secret: true}` records that a key exists in the managed Secret (set with `kuso secret set` or `kuso env set --secret`). Export emits this form so the key doesn't get lost on a round trip.
 - If a value is the mask placeholder `••••••••` (an export made without `secrets:read`), apply keeps the stored value for that key. On a new service there is nothing stored, so the create is refused.
 - `${{ }}` must be the whole value. Service keys: `URL`/`INTERNAL_URL` (`http://<svc>-<env>.<ns>.svc.cluster.local`, no port), `HOST`, `PORT` (always `80`), `PUBLIC_HOST`, `PUBLIC_URL`.
