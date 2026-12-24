@@ -275,11 +275,11 @@ func TestBackupPrune_KeepsNewestThreePerTenantSeries_Docker(t *testing.T) {
 		listing = append(listing, fileLine(s+".sql.gz"))
 		if days >= 70 {
 			// The tenant's dumps stopped 70 days ago.
-			listing = append(listing, fileLine(s+".db-tenant.sql.gz"))
+			listing = append(listing, fileLine(s+".db-my tenant.sql.gz"))
 			want = append(want, s+".sql.gz")
 		}
 	}
-	want = append(want, stampDaysAgo(now, 100)+".db-tenant.sql.gz")
+	want = append(want, stampDaysAgo(now, 100)+".db-my tenant.sql.gz")
 	assertDeleted(t, runPrune(t, docker, block, strings.Join(listing, "\n"), 0), want)
 }
 
@@ -294,23 +294,23 @@ func TestBackupPrune_DroppedDatabaseSeriesAgesOut_Docker(t *testing.T) {
 	var listing, droppedOld, liveOld []string
 	for _, days := range []int{100, 90, 80, 70, 5} {
 		s := stampDaysAgo(now, days)
-		for _, series := range []string{".db-kuso-preview-pr-7.sql.gz", ".db-tenant.sql.gz"} {
+		for _, series := range []string{".db-kuso-preview-pr-7.sql.gz", ".db-my tenant.sql.gz"} {
 			listing = append(listing, fileLine(s+series), fileLine(s+series+".manifest.json"))
 		}
 		if days >= 70 {
 			droppedOld = append(droppedOld, s+".db-kuso-preview-pr-7.sql.gz", s+".db-kuso-preview-pr-7.sql.gz.manifest.json")
 		}
 		if days >= 90 { // beyond the newest three
-			liveOld = append(liveOld, s+".db-tenant.sql.gz", s+".db-tenant.sql.gz.manifest.json")
+			liveOld = append(liveOld, s+".db-my tenant.sql.gz", s+".db-my tenant.sql.gz.manifest.json")
 		}
 	}
-	listed := "DBLIST_OK=1\nALL_DBS='app\ntenant'\n"
+	listed := "DBLIST_OK=1\nALL_DBS='app\nmy tenant'\n"
 	assertDeleted(t, runPrune(t, docker, listed+block, strings.Join(listing, "\n"), 0), append(droppedOld, liveOld...))
 
 	unknown := "DBLIST_OK=0\nALL_DBS=''\n"
 	var keepMinOnly []string
 	for _, s := range liveOld {
-		keepMinOnly = append(keepMinOnly, s, strings.Replace(s, ".db-tenant.", ".db-kuso-preview-pr-7.", 1))
+		keepMinOnly = append(keepMinOnly, s, strings.Replace(s, ".db-my tenant.", ".db-kuso-preview-pr-7.", 1))
 	}
 	assertDeleted(t, runPrune(t, docker, unknown+block, strings.Join(listing, "\n"), 0), keepMinOnly)
 }

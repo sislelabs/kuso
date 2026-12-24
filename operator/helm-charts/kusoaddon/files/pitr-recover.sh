@@ -115,11 +115,12 @@ ALTER SYSTEM RESET primary_slot_name;
 ALTER SYSTEM RESET synchronous_standby_names;
 SQL
 # An enabled subscription would consume the source's upstream slot.
-for db in $(q -c "SELECT datname FROM pg_database WHERE datallowconn AND datname::text !~ '[[:space:]]'"); do
+dbs=$(q -c "SELECT datname FROM pg_database WHERE datallowconn") || die "cannot list the databases"
+while IFS= read -r db; do
   DBN="${db}" q >/dev/null <<'SQL' || die "cannot disable the subscriptions in a database"
 SELECT format('ALTER SUBSCRIPTION %I DISABLE', s.subname) FROM pg_subscription s JOIN pg_database d ON d.oid = s.subdbid WHERE d.datname = current_database() AND s.subenabled \gexec
 SQL
-done
+done <<< "${dbs}"
 # Replaced by rename: a crash must not leave an empty pg_hba.conf.
 cp -p "${PGDATA}/pg_hba.conf" "${PGDATA}/pg_hba.conf.kuso" && grep -v '# kuso-pitr$' "${PGDATA}/pg_hba.conf" > "${PGDATA}/pg_hba.conf.kuso" && sync && mv -f "${PGDATA}/pg_hba.conf.kuso" "${PGDATA}/pg_hba.conf" || die "cannot clean pg_hba.conf"
 q -c CHECKPOINT >/dev/null || die "checkpoint failed"

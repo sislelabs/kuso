@@ -34,7 +34,7 @@ if [ -n "${RETENTION_DAYS:-}" ] && [ "${RETENTION_DAYS}" -gt 0 ]; then
       {{- if eq .mode "prefixes" }}
       NAMES=$(printf '%s\n' "${LISTING}" | awk '$1 == "PRE" {print $2}')
       {{- else }}
-      NAMES=$(printf '%s\n' "${LISTING}" | awk '$1 != "PRE" {print $4}')
+      NAMES=$(printf '%s\n' "${LISTING}" | awk '$1 != "PRE" { sub(/^[^ ]+ +[^ ]+ +[0-9]+ /, ""); print }')
       {{- end }}
       # A same-name predecessor's dumps share this prefix. Unless the owner
       # marker claims them for this addon, only stamps from this addon's
@@ -60,9 +60,9 @@ if [ -n "${RETENTION_DAYS:-}" ] && [ "${RETENTION_DAYS}" -gt 0 ]; then
       printf '%s\n' "${NAMES}" \
         | sed -n 's/^\([0-9]\{8\}\)T\([0-9]\{6\}\)Z\(.*\)$/\1\2|\3|&/p' \
         | sort -t '|' -k2,2 -k1,1r \
-        | awk -F '|' -v keep="${KEEP_MIN}" -v cutoff="${CUTOFF}" {{- if .dbSeries }} -v listed="${DBLIST_OK:-0}" -v live="$(printf '%s' "${ALL_DBS:-}" | tr '\n' ' ')"{{ end }} \
+        | awk -F '|' -v keep="${KEEP_MIN}" -v cutoff="${CUTOFF}" {{- if .dbSeries }} -v listed="${DBLIST_OK:-0}" -v live="$(printf '%s' "${ALL_DBS:-}" | tr '\n' '/')"{{ end }} \
             {{- if .dbSeries }}
-            'BEGIN { nl = split(live, l, " "); for (i = 1; i <= nl; i++) if (l[i] != "") alive[l[i]] = 1 }
+            'BEGIN { nl = split(live, l, "/"); for (i = 1; i <= nl; i++) if (l[i] != "") alive[l[i]] = 1 }
              { if ($2 != prev) { n = 0; prev = $2; k = keep
                  if (listed == "1" && $2 ~ /^\.db-.+\.sql\.gz(\.manifest\.json)?$/) {
                    db = $2; sub(/^\.db-/, "", db); sub(/\.sql\.gz(\.manifest\.json)?$/, "", db)
@@ -72,7 +72,7 @@ if [ -n "${RETENTION_DAYS:-}" ] && [ "${RETENTION_DAYS}" -gt 0 ]; then
             {{- else }}
             '{ if ($2 != prev) { n = 0; prev = $2 } n++; if (n > keep && ($1 + 0) < (cutoff + 0)) print $3 }' \
             {{- end }}
-        | while read -r name; do
+        | while IFS= read -r name; do
           {{- if eq .mode "prefixes" }}
           echo "    rm -r s3://${BUCKET}/${PREFIX}${name}"
           aws s3 rm --endpoint-url "${S3_ENDPOINT}" --recursive "s3://${BUCKET}/${PREFIX}${name}" || true

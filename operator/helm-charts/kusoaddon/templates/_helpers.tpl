@@ -511,7 +511,7 @@ landed() { # <manifest key>
     echo "ERROR: S3 stopped answering, so it is unknown whether $1 is there already" >&2
     exit 1
   fi
-  printf '%s\n' "${FOUND}" | awk -v k="${1##*/}" '$NF == k { f = 1 } END { exit !f }' || return 1
+  printf '%s\n' "${FOUND}" | awk -v k="${1##*/}" '{ sub(/^[^ ]+ +[^ ]+ +[0-9]+ /, "") } $0 == k { f = 1 } END { exit !f }' || return 1
   echo "==> $1 is there from an earlier attempt of this run"
 }
 {{- end -}}
