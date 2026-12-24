@@ -254,7 +254,7 @@ func AddonCollationChanged(project, addon, databases string) Event {
 		Project:     project,
 		URL:         o.link(),
 		Severity:    "warn",
-		Extra:       map[string]string{"ownerKind": "addon", "addon": addon},
+		Extra:       map[string]string{"ownerKind": "addon", "addon": addon, "reindex": databases},
 	}
 }
 

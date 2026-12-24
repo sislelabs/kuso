@@ -1,20 +1,22 @@
 import { useSyncExternalStore } from "react";
 
+// Say what kuso or a person did; there is nothing to do about them.
+const NOTICES = new Set(["access.production_rule", "deploy.rolledback", "preview.reclaimed"]);
+
 // needsAttention mirrors the server's attentionPredicate
 // (internal/db/notification_events.go): failures and warnings, fired
-// alerts, security findings and kuso update notices. Applied client-side
+// alerts and kuso update notices. Applied client-side
 // too because servers older than the ?attention= filter ignore it. An
 // all-clear can keep its problem's type, so it's excluded by state. Which
 // problems a later event closed is the server's call.
 export function needsAttention(e: { type: string; severity?: string; extra?: Record<string, string> }): boolean {
   if (e.extra?.state === "resolved") return false;
-  if (e.type === "build.succeeded" || e.type === "build.superseded") return false;
+  if (e.type === "build.succeeded" || e.type === "build.superseded" || NOTICES.has(e.type)) return false;
   return (
     e.severity === "warn" ||
     e.severity === "error" ||
     e.type === "alert.fired" ||
-    e.type === "update.available" ||
-    e.type.startsWith("security.")
+    e.type === "update.available"
   );
 }
 
