@@ -101,7 +101,7 @@ func RefuseMissingProject(kc *kube.Client, homeNS string, dbConn *db.DB) func(ht
 			}
 			route := chi.RouteContext(r.Context()).RoutePattern()
 			if !slices.ContainsFunc(outlivesProject, func(p string) bool { return route == p || strings.HasPrefix(route, p+"/") }) &&
-				callerSeesProject(r.Context(), dbConn, project) && projectMissing(r.Context(), kc, homeNS, project) {
+				projectMissing(r.Context(), kc, homeNS, project) && callerSeesProject(r.Context(), dbConn, project) {
 				writeErr(w, http.StatusNotFound, "project "+project+" not found")
 				return
 			}

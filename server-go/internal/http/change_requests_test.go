@@ -261,11 +261,13 @@ func TestEnvLimitedTokenProposes(t *testing.T) {
 		{"create environment", http.MethodPost, "/api/projects/alpha/services/web/envs", `{"name":"prod2","branch":"main"}`},
 		{"secret variable value", http.MethodPut, "/api/projects/alpha/services/web/env-vars/DB_PASSWORD", `{"value":"fast"}`},
 		{"restart", http.MethodPost, "/api/projects/alpha/services/web/restart", ""},
-		{"dry run", http.MethodPatch, "/api/projects/alpha/services/web?dryRun=1", `{"port":9090}`},
 	} {
 		if w := call(g.r, agent, c.method, c.path, c.body); w.Code != http.StatusForbidden || strings.Contains(w.Body.String(), "propose") {
 			t.Errorf("%s: %d %s, want a refusal with no propose hint", c.name, w.Code, w.Body)
 		}
+	}
+	if w := call(g.r, agent, http.MethodPatch, "/api/projects/alpha/services/web?dryRun=1", `{"port":9090}`); w.Code != http.StatusBadRequest || strings.Contains(w.Body.String(), "propose") {
+		t.Errorf("a dry run the route doesn't have: %d %s", w.Code, w.Body)
 	}
 	stop := propose(t, g, agent, http.MethodPost, "/api/projects/alpha/services/web/stop?propose=1&proposeReason=r", "")
 	if stop.RequestedBy != "editor" || stop.Reason != "r" || stop.Query != "" {
