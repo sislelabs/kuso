@@ -207,3 +207,14 @@ func TestAnalyzeImages(t *testing.T) {
 		t.Fatalf("back-off: got %+v", f)
 	}
 }
+
+func TestCurrentPods(t *testing.T) {
+	now := time.Now()
+	old, next := rsPod("old", "aaa", time.Hour, false, 9, now), rsPod("new", "bbb", time.Minute, false, 0, now)
+	if got := CurrentPods([]*corev1.Pod{old, next}); len(got) != 1 || got[0] != next {
+		t.Errorf("during a rollout: %d pods, want only the new version's", len(got))
+	}
+	if got := CurrentPods([]*corev1.Pod{old}); len(got) != 1 || got[0] != old {
+		t.Error("without a rollout the env's own pod must stay")
+	}
+}

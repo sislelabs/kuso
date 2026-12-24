@@ -410,10 +410,11 @@ func (s *Service) populateRollupState(ctx context.Context, ns string, e *kube.Ku
 	if s.Kube != nil && s.Kube.Cache != nil {
 		dep, _ := s.Kube.Cache.GetDeployment(ns, e.Name)
 		if pods, ok := s.Kube.Cache.ListPodsByInstance(ns, e.Name); ok {
-			in.CrashLooping, in.CrashDetail, crashPod = crashLoopSignal(pods)
-			in.Stuck = podreason.Worst(pods, time.Now())
+			current := rollout.CurrentPods(pods)
+			in.CrashLooping, in.CrashDetail, crashPod = crashLoopSignal(current)
+			in.Stuck = podreason.Worst(current, time.Now())
 			in.Rollout = rollout.Analyze(pods, e.Spec.Healthcheck, rollout.DeadlineExceeded(dep), time.Now())
-			if w, pod := portWait(pods, time.Now()); w != nil {
+			if w, pod := portWait(current, time.Now()); w != nil {
 				listening := s.podListeningPort(ctx, ns, pod)
 				in.PortHint = w.Summary(listening)
 				e.Status["notListening"] = notListeningStatus(w, listening)
