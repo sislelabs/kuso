@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
@@ -14,7 +14,7 @@ import { RunpacksSection } from "@/components/settings/RunpacksSection";
 import { instanceInfoQueryKey } from "@/features/instance-config";
 import { toast } from "sonner";
 import { restoreDraft } from "@/lib/restore-draft";
-import { useUnsavedGuard } from "@/lib/unsaved-guard";
+import { keepEdits, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
 import { Save } from "lucide-react";
 import { SettingsPage, SettingsPageLoading } from "@/components/settings/SettingsPage";
@@ -39,13 +39,18 @@ const FIELDS: { key: string; label: string; hint: string; placeholder?: string }
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
-function parseSpec(raw: string): unknown {
+type Spec = Record<string, unknown>;
+
+function parseSpec(raw: string): Spec | undefined {
   try {
-    return JSON.parse(raw);
+    const v: unknown = JSON.parse(raw);
+    return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Spec) : undefined;
   } catch {
     return undefined;
   }
 }
+
+const pretty = (spec: Spec) => JSON.stringify(spec, null, 2);
 
 // fieldEdits is what the form fields changed. An edited raw spec can hold
 // credentials, so it has no draft and the browser asks instead.
@@ -62,23 +67,37 @@ export default function ClusterConfigPage() {
     queryFn: async () => (await api<SettingsResp>("/api/config")).settings ?? {},
   });
   const [draft, setDraft] = useState<Record<string, unknown>>({});
-  const [rawJson, setRawJson] = useState("");
+  // The raw text and the stored spec it was written against.
+  const [{ text: rawJson, base: rawBase }, setRaw] = useState<{ text: string; base: Spec }>({ text: "", base: {} });
+  const setRawJson = (text: string) => setRaw((cur) => ({ ...cur, text }));
   const [rawError, setRawError] = useState<string | null>(null);
   // The raw spec can hold registry credentials and the OAuth client
   // secret, so it stays collapsed until asked for.
   const [showRaw, setShowRaw] = useState(false);
 
+  // A refetch updates what wasn't edited here, in the fields and in the text.
+  const base = useRef<Spec>({});
   useEffect(() => {
-    if (settings.data) {
-      const next = { ...settings.data, ...restoreDraft<Record<string, unknown>>("cluster-config") };
-      setDraft(next);
-      setRawJson(JSON.stringify(next, null, 2));
-    }
+    if (!settings.data) return;
+    const now = settings.data;
+    const was = base.current;
+    base.current = now;
+    const stashed = restoreDraft<Spec>("cluster-config");
+    setDraft((cur) => ({ ...keepEdits(cur, was, now), ...stashed }));
+    setRaw((cur) => {
+      const typed = cur.text === "" ? {} : parseSpec(cur.text);
+      // Half-written JSON is merged when it is saved.
+      if (!typed) return cur;
+      const next = { ...keepEdits(typed, cur.base, now), ...stashed };
+      return { text: same(next, typed) ? cur.text : pretty(next), base: now };
+    });
   }, [settings.data]);
 
   const save = useMutation({
-    mutationFn: (next: Record<string, unknown>) =>
-      updateClusterSettings(settingsPatch(settings.data ?? {}, next)),
+    mutationFn: async (next: Spec) => {
+      await updateClusterSettings(settingsPatch(settings.data ?? {}, next));
+      base.current = next;
+    },
     onSuccess: () => {
       toast.success("Cluster config saved");
       qc.invalidateQueries({ queryKey: ["admin", "settings"] });
@@ -105,12 +124,11 @@ export default function ClusterConfigPage() {
   const formDirty = JSON.stringify(draft) !== JSON.stringify(settings.data ?? {});
   const rawDirty = rawJson !== JSON.stringify(settings.data ?? {}, null, 2);
 
+  // The fields write into the raw text too, which only works while it parses.
+  const rawBroken = loaded && rawJson !== "" && !parseSpec(rawJson);
   const setField = (key: string, val: string) => {
-    setDraft((cur) => {
-      const next = { ...cur, [key]: val };
-      setRawJson(JSON.stringify(next, null, 2));
-      return next;
-    });
+    setDraft((cur) => ({ ...cur, [key]: val }));
+    setRaw((cur) => ({ ...cur, text: pretty({ ...parseSpec(cur.text), [key]: val }) }));
   };
 
   const onSaveFriendly = () => {
@@ -127,13 +145,15 @@ export default function ClusterConfigPage() {
     }
     try {
       const parsed = JSON.parse(rawJson);
-      if (typeof parsed !== "object" || parsed === null) {
+      if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
         setRawError("must be a JSON object");
         return;
       }
       setRawError(null);
-      setDraft(parsed);
-      save.mutate(parsed);
+      const next = keepEdits<Spec>(parsed, rawBase, stored);
+      setDraft(next);
+      setRaw({ text: pretty(next), base: stored });
+      save.mutate(next);
     } catch (e) {
       setRawError(e instanceof Error ? e.message : "invalid JSON");
     }
@@ -165,14 +185,14 @@ export default function ClusterConfigPage() {
           <QueryErrorState what="cluster config" error={settings.error} onRetry={() => void settings.refetch()} />
         )}
         {loaded && FIELDS.map((f) => (
-          <SettingsField key={f.key} label={f.label} hint={f.hint} htmlFor={`cfg-${f.key}`}>
+          <SettingsField key={f.key} label={f.label} hint={rawBroken ? "Fix the JSON in the raw spec below to edit this." : f.hint} htmlFor={`cfg-${f.key}`}>
             <Input
               id={`cfg-${f.key}`}
               value={String(draft[f.key] ?? "")}
               onChange={(e) => setField(f.key, e.target.value)}
               placeholder={f.placeholder}
               className="font-mono"
-              disabled={!canEdit}
+              disabled={!canEdit || rawBroken}
               spellCheck={false}
             />
           </SettingsField>
