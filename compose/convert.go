@@ -22,20 +22,22 @@ type Doc struct {
 
 // Service mirrors spec.ServiceSpec (the subset the converter produces).
 type Service struct {
-	Name      string            `yaml:"name"`
-	Runtime   string            `yaml:"runtime,omitempty"`
-	Repo      string            `yaml:"repo,omitempty"`
-	Path      string            `yaml:"path,omitempty"`
-	Port      int32             `yaml:"port,omitempty"`
-	Internal  bool              `yaml:"internal,omitempty"`
-	Command   []string          `yaml:"command,omitempty"`
-	Domains   []Domain          `yaml:"domains,omitempty"`
-	Env       map[string]string `yaml:"env,omitempty"`
-	Scale     *Scale            `yaml:"scale,omitempty"`
-	Volumes   []Volume          `yaml:"volumes,omitempty"`
-	Image     *Image            `yaml:"image,omitempty"`
-	BuildArgs map[string]string `yaml:"buildArgs,omitempty"`
-	Files     []File            `yaml:"files,omitempty"`
+	Name     string `yaml:"name"`
+	Runtime  string `yaml:"runtime,omitempty"`
+	Repo     string `yaml:"repo,omitempty"`
+	Path     string `yaml:"path,omitempty"`
+	Port     int32  `yaml:"port,omitempty"`
+	Internal bool   `yaml:"internal,omitempty"`
+	// FromService is the service whose image a runtime=worker service runs.
+	FromService string            `yaml:"fromService,omitempty"`
+	Command     []string          `yaml:"command,omitempty"`
+	Domains     []Domain          `yaml:"domains,omitempty"`
+	Env         map[string]string `yaml:"env,omitempty"`
+	Scale       *Scale            `yaml:"scale,omitempty"`
+	Volumes     []Volume          `yaml:"volumes,omitempty"`
+	Image       *Image            `yaml:"image,omitempty"`
+	BuildArgs   map[string]string `yaml:"buildArgs,omitempty"`
+	Files       []File            `yaml:"files,omitempty"`
 	// SecurityContext mirrors spec.SecuritySpec; the server allowlists
 	// the capabilities it accepts.
 	SecurityContext *SecurityContext `yaml:"securityContext,omitempty"`
@@ -91,6 +93,13 @@ type addonRef struct {
 	kind        string
 	composeName string
 	creds       map[string]string
+	// admin are the root credentials the image also declares. The addon has
+	// one user, so an app that logs in as root gets that one.
+	admin map[string]string
+	// databases are the database names the app services use on it, and db the
+	// one the addon's own database stands in for ("" when none can).
+	databases []string
+	db        string
 }
 
 // Convert turns a parsed compose project into a kuso.yaml Doc and a
@@ -129,7 +138,7 @@ func ConvertWith(proj *types.Project, projectName string, opts Options) (*Doc, *
 		svc := services[name]
 		if kind, _ := addonKind(svc); kind != "" {
 			addonByCompose[name] = addonRef{slug: slugFor[name], kind: kind, composeName: name,
-				creds: datastoreCreds(kind, svc.Environment)}
+				creds: datastoreCreds(kind, svc.Environment), admin: adminCreds(kind, svc.Environment)}
 		}
 	}
 
@@ -138,9 +147,11 @@ func ConvertWith(proj *types.Project, projectName string, opts Options) (*Doc, *
 		if _, isAddon := addonByCompose[name]; isAddon {
 			continue
 		}
-		a := &appRef{slug: slugFor[name]}
+		a := &appRef{slug: slugFor[name], svc: services[name]}
 		if a.port, _ = convertPorts(services[name], a.slug, &Report{}); a.port == 0 {
-			a.port, _ = convertInternal(services[name], a.slug, &Report{})
+			if a.port = exposedPort(services[name]); a.port != 0 {
+				a.portFrom = "from expose"
+			}
 		}
 		apps[name] = a
 		if c := services[name].ContainerName; c != "" && apps[c] == nil {
@@ -156,6 +167,8 @@ func ConvertWith(proj *types.Project, projectName string, opts Options) (*Doc, *
 		rep.flag(name, "NOT imported: compose starts it only with --profile %s. A job that runs now and then fits a kuso cron or `kuso run`; to import it as a service, remove `profiles:` and convert again", strings.Join(proj.DisabledServices[name].Profiles, " or --profile "))
 		apps[name] = &appRef{}
 	}
+	findPorts(names, services, apps, proj, opts)
+	findDatabases(names, services, addonByCompose)
 
 	for _, name := range names {
 		svc := services[name]
@@ -164,15 +177,7 @@ func ConvertWith(proj *types.Project, projectName string, opts Options) (*Doc, *
 			doc.Addons = append(doc.Addons, convertAddon(svc, slug, kind, version, rep))
 			continue
 		}
-		doc.Services = append(doc.Services, convertService(svc, slug, addonByCompose, apps, proj, opts, rep))
-	}
-	for i, s := range doc.Services {
-		for _, name := range names {
-			if a := apps[name]; a != nil && a.slug == s.Name && s.Port == 0 && a.port != 0 {
-				doc.Services[i].Port = a.port
-				rep.service(name, "port=%d, the port other services call it on", a.port)
-			}
-		}
+		doc.Services = append(doc.Services, convertService(svc, slug, names, addonByCompose, apps, proj, opts, rep))
 	}
 	flagSharedVolumes(proj, names, addonByCompose, rep)
 
@@ -279,11 +284,19 @@ func convertAddon(svc types.ServiceConfig, slug, kind, version string, rep *Repo
 	return a
 }
 
-func convertService(svc types.ServiceConfig, slug string, addons map[string]addonRef, apps map[string]*appRef, proj *types.Project, opts Options, rep *Report) Service {
+func convertService(svc types.ServiceConfig, slug string, names []string, addons map[string]addonRef, apps map[string]*appRef, proj *types.Project, opts Options, rep *Report) Service {
 	out := Service{Name: slug}
+	app := apps[svc.Name]
+	var sibling *appRef
+	if app.portless() {
+		sibling = builtBy(app, names, apps)
+	}
 
 	// Runtime: build context → dockerfile; else pre-built image → image.
 	switch {
+	case sibling != nil:
+		out.Runtime, out.FromService = "worker", sibling.slug
+		rep.service(svc.Name, "nothing publishes, exposes or calls a port of it, and `%s` builds the same image → runtime=worker running that image (fromService=%s, no port, no domain)", sibling.svc.Name, sibling.slug)
 	case svc.Build != nil:
 		out.Runtime = "dockerfile"
 		rep.service(svc.Name, "build context %q → runtime=dockerfile; set `repo:` to the service's git URL before deploying", svc.Build.Context)
@@ -310,7 +323,12 @@ func convertService(svc types.ServiceConfig, slug string, addons map[string]addo
 		}
 		out.Runtime = "image"
 		out.Image = &Image{Repository: repo, Tag: tag}
-		rep.service(svc.Name, "image %q → runtime=image (%s:%s)", svc.Image, repo, tag)
+		if app.portless() {
+			out.Runtime = "worker"
+			rep.service(svc.Name, "image %q, and nothing publishes, exposes or calls a port of it → runtime=worker (%s:%s, no port, no domain)", svc.Image, repo, tag)
+		} else {
+			rep.service(svc.Name, "image %q → runtime=image (%s:%s)", svc.Image, repo, tag)
+		}
 		// kuso image services are repository:tag only (the env chart
 		// renders exactly that), so a digest pin can't be preserved.
 		// Flag it loudly — the reproducible artifact just became a
@@ -329,6 +347,9 @@ func convertService(svc types.ServiceConfig, slug string, addons map[string]addo
 			rep.flag(svc.Name, "%q is a %s build with %s, which the managed %s addon doesn't ship — kept as a plain image service (no conn-secret / backups)", svc.Image, l.kind, l.what, l.kind)
 		}
 		applyImageCapabilities(svc, &out, rep)
+		if b := builtBy(app, names, apps); b != nil {
+			rep.flag(svc.Name, "image %q is the one `%s` builds, and kuso does not push builds under that name — push it to a registry yourself, or give this service the same `repo:` and runtime as `%s`", svc.Image, b.svc.Name, b.slug)
+		}
 	default:
 		out.Runtime = "dockerfile"
 		rep.flag(svc.Name, "no image and no build — set `repo:` + runtime for service `%s`", slug)
@@ -337,7 +358,7 @@ func convertService(svc types.ServiceConfig, slug string, addons map[string]addo
 	// Ports: first published port → service port + a domain entry.
 	out.Port, out.Domains = convertPorts(svc, slug, rep)
 	if out.Port == 0 {
-		out.Port, out.Internal = convertInternal(svc, slug, rep)
+		convertInternal(&out, app, rep)
 	}
 
 	// Environment + env_file → env map, with depends_on-driven addon
@@ -427,18 +448,43 @@ func convertPorts(svc types.ServiceConfig, slug string, rep *Report) (int32, []D
 	return port, domains
 }
 
-// convertInternal handles a service that publishes no port: compose
-// keeps it off the host, so kuso must not give it a public domain.
-// The first `expose` port becomes the service port.
-func convertInternal(svc types.ServiceConfig, slug string, rep *Report) (int32, bool) {
+// exposedPort is the first port the service exposes, 0 when there is none.
+func exposedPort(svc types.ServiceConfig) int32 {
 	for _, e := range svc.Expose {
-		if p, err := strconv.ParseUint(strings.TrimSuffix(e, "/tcp"), 10, 16); err == nil && p > 0 {
-			rep.service(svc.Name, "no published ports → internal service `%s` (no public domain), port=%d from expose", slug, p)
-			return int32(p), true
+		if p := parsePort(strings.TrimSuffix(e, "/tcp")); p > 0 {
+			return p
 		}
 	}
-	rep.service(svc.Name, "no published ports → internal service `%s` (no public domain)", slug)
-	return 0, true
+	return 0
+}
+
+// convertInternal handles a service that publishes no port: compose keeps it
+// off the host, so kuso must not give it a public domain. kuso restarts a
+// service that doesn't answer on its port, so one whose port isn't known is
+// flagged, never reported as fine.
+func convertInternal(out *Service, a *appRef, rep *Report) {
+	svc := a.svc
+	if out.Runtime == "worker" {
+		if len(a.neededBy) > 0 {
+			rep.flag(svc.Name, "%s depends on it, and nothing in the compose file says on which port, so it became a worker that nothing can call. If it does listen, set `port:` and `internal: true`, and its runtime to `image` (or `dockerfile` with a `repo:`)", strings.Join(a.neededBy, ", "))
+		}
+		return
+	}
+	out.Internal, out.Port = true, a.port
+	if a.port != 0 {
+		rep.service(svc.Name, "no published ports → internal service `%s` (no public domain), port=%d, %s", out.Name, a.port, a.portFrom)
+		return
+	}
+	rep.service(svc.Name, "no published ports → internal service `%s` (no public domain)", out.Name)
+	const probe = "kuso assumes 8080 and keeps restarting a service that doesn't answer on its port"
+	switch {
+	case len(a.callers) > 0:
+		rep.flag(svc.Name, "%s calls it, but the compose file doesn't say on which port it listens — set `port:`; %s", strings.Join(a.callers, ", "), probe)
+	case proxyHint(svc) != "":
+		rep.flag(svc.Name, "%s send it traffic from a proxy that kuso replaces — set `port:` to the port it listens on, and remove `internal: true` to give it a domain; %s", proxyHint(svc), probe)
+	default:
+		rep.flag(svc.Name, "nothing says it listens on a port, and a kuso worker can't build its own image; %s. If it serves a port, set `port:`. If it is a background process, set `runtime: worker` with `fromService:` (a service built from the same Dockerfile) or `image:` (an image you push to a registry)", probe)
+	}
 }
 
 func portString(p types.ServicePortConfig) string {
@@ -455,6 +501,7 @@ func convertEnv(svc types.ServiceConfig, addons map[string]addonRef, apps map[st
 	}
 	env := map[string]string{}
 	ordered := sortedAddons(addons)
+	groups := addonGroups(svc.Environment, ordered)
 	keys := make([]string, 0, len(svc.Environment))
 	for k := range svc.Environment {
 		keys = append(keys, k)
@@ -474,7 +521,16 @@ func convertEnv(svc types.ServiceConfig, addons map[string]addonRef, apps map[st
 			rep.flag(svc.Name, "env %s is empty in compose — NOT imported, because kuso has no empty variables; the app sees it as unset, or as the image's own default", k)
 			continue
 		}
-		ch := chooseAddonEnv(k, val, ordered)
+		var ch envChoice
+		_, prefix := nameRole(k)
+		if a, ok := groups[prefix]; ok {
+			ch, ok = chooseGrouped(k, val, a)
+			if !ok {
+				ch = chooseAddonEnv(k, val, ordered)
+			}
+		} else {
+			ch = chooseAddonEnv(k, val, ordered)
+		}
 		switch {
 		case ch.ref != "" && ch.flag:
 			env[k] = ch.ref

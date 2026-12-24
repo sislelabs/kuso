@@ -124,6 +124,8 @@ kuso import compose docker-compose.yml --project shop --apply
 ```
 
 Caveats:
+- A service with no `ports` and no `expose` gets the port other services call it on, or a known datastore's own port. If nothing calls it either, it becomes `runtime: worker`; one that builds from the same Dockerfile as another service runs that service's image (`fromService`). A build of its own is flagged, since a kuso worker can't build.
+- An env URL becomes an addon reference only when the addon's URL means the same. Another scheme (`jdbc:postgresql`, `postgresql+asyncpg`), a second database on one server, a Redis index above 0 or extra URL options keep the literal and are flagged. `*_USER`, `*_PASSWORD` and `*_NAME` next to a `*_HOST` or `*_URL` that names a datastore follow that datastore.
 - `configs` and single-file bind mounts become `files` (read from the compose file's own directory; a web upload has only inline `content`). `secrets`, and files that look like credentials, become secret files: the report lists the `kuso secret set` each one needs. Directory binds and host paths are reported.
 - Only **implemented** addon kinds map; images with no managed addon equivalent stay as flagged image services.
 - `build:` services land with a blank `repo:` — set the git repo before they'll build (the report flags this).
