@@ -1,3 +1,4 @@
+# shellcheck shell=dash
 # Prepares a node for the k3s agent install. POSIX sh: it runs under dash,
 # bash or busybox ash. Embedded in the bootstrap script and fed to `sh -s`
 # by the SSH join; both define log() first.
