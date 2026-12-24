@@ -73,7 +73,11 @@ var productionRoutes = map[string]ProductionChange{
 	"POST /api/projects/{project}/services/{service}/healthcheck/test":               ProductionServing,
 	"POST /api/projects/{project}/services/{service}/vulns/scan":                     ProductionServing,
 	"POST /api/projects/{project}/addons/{addon}/vulns/scan":                         ProductionServing,
-	"POST /api/alerts/{id}/test":                                                     ProductionServing,
+	// A draft changes nothing that runs; deploying it meets the rule itself.
+	"PUT /api/projects/{project}/staged/{service}":    ProductionServing,
+	"DELETE /api/projects/{project}/staged/{service}": ProductionServing,
+	"DELETE /api/projects/{project}/staged":           ProductionServing,
+	"POST /api/alerts/{id}/test":                      ProductionServing,
 }
 
 // ProductionRoutes returns a copy of productionRoutes.
