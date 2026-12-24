@@ -172,8 +172,10 @@ func (s *Service) Reload(ctx context.Context) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.settings = spec
+	// CR-driven feature flags overlay the env-driven base, not the last
+	// reload's: a setting removed from the CR stops applying.
+	s.features = featuresFromEnv()
 	s.features.Sleep = sleep
-	// CR-driven feature flags overlay the env-driven base.
 	if kusoMap, ok := spec["kuso"].(map[string]any); ok {
 		if console, ok := kusoMap["console"].(map[string]any); ok {
 			if v, ok := console["enabled"].(bool); ok {
