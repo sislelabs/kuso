@@ -31,10 +31,12 @@ type CrashReport struct {
 	FinishedAt string `json:"finishedAt,omitempty"`
 	// Log is the tail of the run that died, oldest first.
 	Log []string `json:"log"`
-	// LogUnavailable: the container's output could not be read. Log then
-	// holds its termination message, if it left one.
-	LogUnavailable bool                     `json:"logUnavailable,omitempty"`
-	Classification *failures.Classification `json:"classification,omitempty"`
+	// LogUnavailable: the container's output could not be read, so an empty
+	// Log doesn't mean it printed nothing.
+	LogUnavailable bool `json:"logUnavailable,omitempty"`
+	// TerminationMessage is what the container left in its termination log.
+	TerminationMessage string                   `json:"terminationMessage,omitempty"`
+	Classification     *failures.Classification `json:"classification,omitempty"`
 	// StoppedByHealthcheck: the kubelet stopped this run because its
 	// liveness check failed; ExitCode is the app's answer to that stop.
 	StoppedByHealthcheck bool `json:"stoppedByHealthcheck,omitempty"`
@@ -162,11 +164,12 @@ func (s *Service) CrashReport(ctx context.Context, project, service, env string)
 	lines, logErr := s.containerLogTail(ctx, ns, t.pod.Name, t.container, t.previous, crashClassifyLines)
 	if logErr != nil {
 		slog.Warn("crash report: read log", "ns", ns, "pod", t.pod.Name, "container", t.container, "previous", t.previous, "err", logErr)
-		if len(lines) == 0 {
-			lines = messageLines(t.term.Message)
-		}
 	}
-	cls := failures.Classify(lines, failures.Signal{Reason: t.term.Reason, ExitCode: t.term.ExitCode, Runtime: true})
+	evidence := lines
+	if len(evidence) == 0 {
+		evidence = messageLines(t.term.Message)
+	}
+	cls := failures.Classify(evidence, failures.Signal{Reason: t.term.Reason, ExitCode: t.term.ExitCode, Runtime: true})
 	stopped := t.term.Reason != "OOMKilled" && livenessOn(&envCR.Spec) && s.livenessKilled(ctx, ns, t.pod.Name)
 	if stopped {
 		cls = livenessClassification(project, kube.ServiceShort(project, service), envCR, t.term.ExitCode)
@@ -183,7 +186,8 @@ func (s *Service) CrashReport(ctx context.Context, project, service, env string)
 		ExitCode:  t.term.ExitCode,
 		Log:       shown,
 
-		LogUnavailable: logErr != nil,
+		LogUnavailable:     logErr != nil,
+		TerminationMessage: strings.TrimSpace(t.term.Message),
 
 		StoppedByHealthcheck: stopped,
 	}

@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -44,18 +43,26 @@ func TestCrashReportWithoutItsLog(t *testing.T) {
 	s := fakeService(t, seedProject("p", kube.KusoProjectSpec{}), seedService("p", "web", kube.KusoServiceSpec{}), seedEnv("p", "web", "production", "main", "p-web-production"))
 	s.Kube.Clientset = cs
 
+	wire := func(rep *CrashReport) string {
+		b, err := json.Marshal(rep)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(b)
+	}
 	rep, _, err := s.CrashReport(t.Context(), "p", "web", "production")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !rep.LogUnavailable || !slices.Equal(rep.Log, []string{"panic: no config", "goroutine 1"}) {
-		t.Errorf("unreadable log: unavailable=%v log=%q", rep.LogUnavailable, rep.Log)
+	if got := wire(rep); !strings.Contains(got, `"log":[],"logUnavailable":true,"terminationMessage":"panic: no config\ngoroutine 1"`) {
+		t.Errorf("unreadable log: %s", got)
 	}
 	logStatus, logBody = http.StatusOK, ""
+	pod.Status.ContainerStatuses[0].LastTerminationState.Terminated.Message = ""
 	if rep, _, err = s.CrashReport(t.Context(), "p", "web", "production"); err != nil {
 		t.Fatal(err)
 	}
-	if rep.LogUnavailable || rep.Log == nil || len(rep.Log) != 0 {
-		t.Errorf("empty log: unavailable=%v log=%q", rep.LogUnavailable, rep.Log)
+	if got := wire(rep); !strings.Contains(got, `"log":[]`) || strings.Contains(got, "logUnavailable") || strings.Contains(got, "terminationMessage") {
+		t.Errorf("empty log: %s", got)
 	}
 }
