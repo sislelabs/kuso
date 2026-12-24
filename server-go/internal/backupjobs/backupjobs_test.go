@@ -12,7 +12,9 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
@@ -117,6 +119,34 @@ func TestWatcher_AnnouncesOutcomes(t *testing.T) {
 	j, _ = cs.BatchV1().Jobs("kuso").Get(context.Background(), "backup", metav1.GetOptions{})
 	if j.Annotations[ReasonAnnotation] != "Job has reached the specified backoff limit" {
 		t.Errorf("no pod left: %q", j.Annotations[ReasonAnnotation])
+	}
+}
+
+// The stamp that says it was announced is lost once, then the cached Job still
+// lacks it.
+func TestWatcher_AnnouncesOnceWhenTheStampIsLate(t *testing.T) {
+	r := job("r", map[string]string{roleLabel: roleRestore, addonLabel: "db"}, batchv1.JobFailed, now)
+	r.UID = "r"
+	cs := kubefake.NewSimpleClientset(r)
+	lost := false
+	cs.PrependReactor("patch", "jobs", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if !lost {
+			lost = true
+			return true, nil, errors.New("apiserver timeout")
+		}
+		return false, nil, nil
+	})
+	sent := 0
+	w := &Watcher{Kube: &kube.Client{Clientset: cs}, Logger: slog.New(slog.DiscardHandler), now: func() time.Time { return now },
+		emit: func(notify.Event) error { sent++; return nil }}
+	run, _ := Of(r)
+	w.tick(context.Background())
+	w.tick(context.Background())
+	if err := w.announce(context.Background(), r, run, batchv1.JobFailed); err != nil {
+		t.Fatal(err)
+	}
+	if sent != 1 {
+		t.Fatalf("announced %d times, want 1", sent)
 	}
 }
 

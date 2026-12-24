@@ -83,9 +83,11 @@ func (f *feedWorld) want(when string, open, messages int) {
 	}
 }
 
-func (f *feedWorld) outage(on bool) {
+func (f *feedWorld) outage(on bool) { f.lose("NotificationOutbox", on) }
+
+func (f *feedWorld) lose(table string, on bool) {
 	f.t.Helper()
-	from, to := "NotificationOutbox", "NotificationOutboxGone"
+	from, to := table, table+"Gone"
 	if !on {
 		from, to = to, from
 	}
@@ -123,6 +125,17 @@ func TestTick_PageAndAllClearSurviveAFailedWriteAndARestart(t *testing.T) {
 		f.w.tick(ctx)
 		f.want("all-clear after the outage", 0, 2)
 	}
+}
+
+func TestTick_PagesOnceADatabaseThatWasDownIsBack(t *testing.T) {
+	ctx := context.Background()
+	f := newFeedWorld(t, readyNode("a", false, nil), notReadyNode("b", false, overdue()))
+	f.lose("NotificationEvent", true)
+	f.w.tick(ctx)
+	f.w.tick(ctx)
+	f.lose("NotificationEvent", false)
+	f.w.tick(ctx)
+	f.want("page after the outage", 1, 1)
 }
 
 func TestTick_DeletedNodeClosesItsPage(t *testing.T) {
