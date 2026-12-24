@@ -88,10 +88,23 @@ if ! fetch_all; then
   RAW_BASE="https://raw.githubusercontent.com/sislelabs/kuso/main/skills/kuso"
   fetch_all || { echo "error: failed to download the skill from ${RAW_BASE}" >&2; exit 1; }
 fi
-rm -rf "${TARGET_DIR}/references"
+# A repo can carry links that lead out of it; replace them, never follow them.
+[[ -L "${TARGET_DIR}/references" ]] && rm -f "${TARGET_DIR}/references"
+# Only what the last install wrote: you may keep notes of your own there.
+while IFS= read -r f; do
+  case "$f" in
+    references/*..*|references/*/*) ;;
+    references/*.md) rm -f "${TARGET_DIR}/$f" ;;
+  esac
+done < <(sed -n 's/^files://p' "${TARGET_DIR}/.installed" 2>/dev/null | tr ' ' '\n')
+rm -f "${TARGET_DIR}/SKILL.md"
 cp "${STAGE}/SKILL.md" "${TARGET_DIR}/SKILL.md"
 if [[ -d "${STAGE}/references" ]]; then
-  cp -R "${STAGE}/references" "${TARGET_DIR}/references"
+  mkdir -p "${TARGET_DIR}/references"
+  for f in "${STAGE}/references/"*.md; do
+    rm -f "${TARGET_DIR}/references/${f##*/}"
+    cp "$f" "${TARGET_DIR}/references/"
+  done
 fi
 
 # Track the version we installed so future runs of this script can
@@ -100,6 +113,7 @@ fi
   echo "ref: ${REF}"
   echo "installedAt: $(date -u +%Y-%m-%dT%H:%M:%SZ)"
   echo "source: ${RAW_BASE}/SKILL.md"
+  echo "files:$(cd "${STAGE}" && for f in references/*.md; do [[ -f "$f" ]] && printf ' %s' "$f"; done || true)"
 } > "${TARGET_DIR}/.installed"
 
 cat <<'NEXT'

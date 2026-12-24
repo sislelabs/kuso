@@ -19,9 +19,11 @@ This doc focuses on the third.
 An admin registers a shared Postgres server with kuso once, by handing the server a **superuser DSN** that has `CREATE DATABASE` and `CREATE ROLE` permissions:
 
 ```bash
-kuso instance-addon register primary-pg \
-  'postgres://kuso_super:secret@pg-shared.internal:5432/postgres'
+# postgres://kuso_super:<password>@pg-shared.internal:5432/postgres
+pbpaste | kuso instance-addon register primary-pg -
 ```
+
+The DSN is read from stdin (or `--dsn-file <path>`), which keeps the password out of your shell history.
 
 The DSN is stored in the `kuso-instance-shared` Secret (in the `kuso` namespace) under the key `INSTANCE_ADDON_PRIMARY_PG_DSN_ADMIN`. Only kuso admins can read or modify it; the password never leaves the cluster.
 
@@ -97,7 +99,7 @@ DIRECT_URL   = ${{ <addon>.DIRECT_URL }}
 
 ### Failure modes
 
-1. **Superuser DSN expires or rotates.** Re-run `kuso instance-addon register primary-pg '<new-dsn>'`. Existing per-project DSNs aren't affected — they use their own roles, not the super DSN.
+1. **Superuser DSN expires or rotates.** Pipe the new DSN into `kuso instance-addon register primary-pg -` again. Existing per-project DSNs aren't affected — they use their own roles, not the super DSN.
 2. **Shared server out of disk.** Every project on it stops accepting writes. The shared model concentrates this risk; pick a host with monitoring + alerting before sharing.
 3. **Bad DSN at registration.** kuso parses the URL but doesn't dial the server until the first project tries to use it. A typo'd registration looks fine in the dropdown until someone picks it.
 4. **Project deletion leaves orphan DBs.** As above. The Settings → Database overview (`GET /api/instance-addons/<name>/overview`) lists every database on the server and flags the retained ones ("kept after delete"); dropping them is still the shared-server admin's job.

@@ -49,7 +49,9 @@ registry_main() {
   step "a build pushes and the env pins its digest"
   fresh_project "$RG_PROJECT" --repo https://github.com/ivo9999/kuso-demo-todo-api --branch main
   RG_NS="$(project_ns "$RG_PROJECT")"
+  "$K" project addon add "$RG_PROJECT" db --kind postgres --version 16 --size small >/dev/null
   "$K" service add "$RG_PROJECT" api --runtime dockerfile --port 8080 --no-build >/dev/null
+  "$K" env set "$RG_PROJECT" api 'DATABASE_URL=${{ db.DATABASE_URL }}' 'MIGRATE_ON_BOOT=1' >/dev/null
   if "$K" build trigger "$RG_PROJECT" api --follow >/dev/null; then
     pass "dockerfile build succeeded"
   else

@@ -24,6 +24,7 @@ type fakeMigrationTarget struct {
 	created  []string
 	existing map[string]string
 	addons   []kusoApi.CreateAddonRequest
+	noAddons bool // every addon create fails
 }
 
 func newFakeMigrationTarget(t *testing.T, existing map[string]string) (*fakeMigrationTarget, *coolify.Client) {
@@ -42,6 +43,10 @@ func newFakeMigrationTarget(t *testing.T, existing map[string]string) (*fakeMigr
 			var req kusoApi.CreateAddonRequest
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			f.addons = append(f.addons, req)
+			if f.noAddons {
+				w.WriteHeader(400)
+				return
+			}
 			w.WriteHeader(201)
 			_, _ = io.WriteString(w, "{}")
 		case r.Method == http.MethodPost && strings.HasSuffix(p, "/services"):
@@ -85,6 +90,11 @@ func newFakeMigrationTarget(t *testing.T, existing map[string]string) (*fakeMigr
 	return f, coolify.New(cool.URL, "tok")
 }
 
+func applyItems(t *testing.T, c *coolify.Client, items []coolify.Item) migrationStats {
+	t.Helper()
+	return applyMigration(items, planAppEnvs(t.Context(), c, items, items))
+}
+
 func monorepoApp(uuid, base string) coolify.Item {
 	return coolify.Item{ProjectName: "shop", Verdict: coolify.Verdict{Action: "migrate"},
 		App: &coolify.Application{UUID: uuid, Name: uuid, GitRepository: "acme/web", GitBranch: "main",
@@ -96,7 +106,7 @@ func monorepoApp(uuid, base string) coolify.Item {
 // the first's.
 func TestApplyMigration_SameRepoAppsGetDistinctServices(t *testing.T) {
 	f, c := newFakeMigrationTarget(t, map[string]string{})
-	stats := applyMigration(t.Context(), c, []coolify.Item{
+	stats := applyItems(t, c, []coolify.Item{
 		monorepoApp("prod", "/apps/web"), monorepoApp("staging", "/apps/api"),
 	})
 	if stats.failed != 0 {
@@ -112,11 +122,27 @@ func TestApplyMigration_SameRepoAppsGetDistinctServices(t *testing.T) {
 	}
 }
 
+func TestApplyMigration_NoReferenceToAnAddonThatFailed(t *testing.T) {
+	f, _ := newFakeMigrationTarget(t, map[string]string{})
+	db := coolify.Item{ProjectName: "shop", Verdict: coolify.Verdict{Action: "migrate"},
+		Database: &coolify.Database{UUID: "db-of-prod", Name: "db", DatabaseType: "standalone-postgresql"}}
+	app := monorepoApp("prod", "/")
+	envs := map[*coolify.Application]appEnv{app.App: {vars: []coolify.EnvPlan{{Key: "DATABASE_URL", Value: "${{ db.DATABASE_URL }}", Addon: "db"}}}}
+	f.noAddons = true
+	if applyMigration([]coolify.Item{db, app}, envs); len(f.envOn["web"]) != 0 {
+		t.Errorf("wrote %v though addon db was not created", f.envOn["web"])
+	}
+	f.noAddons, f.existing = false, map[string]string{}
+	if applyMigration([]coolify.Item{db, app}, envs); len(f.envOn["web"]) != 1 {
+		t.Errorf("env = %v, want the reference", f.envOn["web"])
+	}
+}
+
 // A pre-existing kuso service with the same name but a different repo
 // path is somebody else's service: fail, and don't write env into it.
 func TestApplyMigration_ConflictWithForeignServiceFails(t *testing.T) {
 	f, c := newFakeMigrationTarget(t, map[string]string{"web": "apps/other"})
-	stats := applyMigration(t.Context(), c, []coolify.Item{monorepoApp("prod", "/apps/web")})
+	stats := applyItems(t, c, []coolify.Item{monorepoApp("prod", "/apps/web")})
 	if stats.failed == 0 {
 		t.Errorf("409 on a foreign service counted as ok: %+v", stats)
 	}
@@ -128,7 +154,7 @@ func TestApplyMigration_ConflictWithForeignServiceFails(t *testing.T) {
 // A re-run against the service a previous run created is still "exists (ok)".
 func TestApplyMigration_ConflictWithSameAppIsOK(t *testing.T) {
 	_, c := newFakeMigrationTarget(t, map[string]string{"web": "apps/web"})
-	stats := applyMigration(t.Context(), c, []coolify.Item{monorepoApp("prod", "/apps/web")})
+	stats := applyItems(t, c, []coolify.Item{monorepoApp("prod", "/apps/web")})
 	if stats.failed != 0 || stats.skipped != 1 {
 		t.Errorf("re-run stats %+v, want skipped=1 failed=0", stats)
 	}
@@ -140,7 +166,7 @@ func TestApplyMigration_UnmappedItemsFail(t *testing.T) {
 	_, c := newFakeMigrationTarget(t, map[string]string{})
 	it := monorepoApp("lost", "/")
 	it.ProjectName = ""
-	if stats := applyMigration(t.Context(), c, []coolify.Item{it}); stats.failed != 1 {
+	if stats := applyItems(t, c, []coolify.Item{it}); stats.failed != 1 {
 		t.Errorf("unmapped item: failed=%d, want 1", stats.failed)
 	}
 }
@@ -226,7 +252,7 @@ func TestMigrationServiceRequest_DockerImageApp(t *testing.T) {
 func TestMigrationServiceRequest_CarriesBranchAndReportsDropped(t *testing.T) {
 	req, dropped := migrationServiceRequest("web", &coolify.Application{
 		BuildPack: "dockerfile", GitRepository: "acme/web", GitBranch: "staging",
-		DockerfileLocation: "/Dockerfile.prod", StartCommand: "node server.js",
+		PortsExposes: "3000", DockerfileLocation: "/Dockerfile.prod", StartCommand: "node server.js",
 	})
 	if req.Repo == nil || req.Repo.DefaultBranch != "staging" {
 		t.Fatalf("repo=%+v, want defaultBranch=staging", req.Repo)
@@ -249,7 +275,7 @@ func TestApplyMigration_DuplicateDatabaseNamesGetDistinctAddons(t *testing.T) {
 			Database: &coolify.Database{UUID: uuid, Name: "db", DatabaseType: "standalone-postgresql", Image: image}}
 	}
 	items := []coolify.Item{monorepoApp("prod", "/"), db("b", "postgres:16-alpine"), db("a", "postgres:15")}
-	if stats := applyMigration(t.Context(), c, items); stats.failed != 0 {
+	if stats := applyItems(t, c, items); stats.failed != 0 {
 		t.Fatalf("failed=%d, want 0", stats.failed)
 	}
 	got := map[string]string{}
@@ -262,5 +288,18 @@ func TestApplyMigration_DuplicateDatabaseNamesGetDistinctAddons(t *testing.T) {
 	slugs, _ := migrationAddonSlugs(items)
 	if slugs[items[1].Database] != "db-2" || slugs[items[2].Database] != "db" {
 		t.Errorf("script slugs %v disagree with apply", slugs)
+	}
+}
+
+// The cluster stores the repo root as ".", and a project needs no git app.
+func TestApplyMigration_RerunAtRepoRootAndImageOnlyProject(t *testing.T) {
+	f, c := newFakeMigrationTarget(t, map[string]string{"web": "."})
+	if stats := applyItems(t, c, []coolify.Item{monorepoApp("prod", "/")}); stats.failed != 0 || len(f.envOn["web"]) != 1 {
+		t.Errorf("rerun: %+v, env on %v", stats, f.envOn)
+	}
+	img := coolify.Item{ProjectName: "shop", Verdict: coolify.Verdict{Action: "migrate"},
+		App: &coolify.Application{UUID: "img", GitRepository: "coollabsio/coolify", BuildPack: "dockerimage", DockerRegistryImageName: "nginx", PortsExposes: "80"}}
+	if stats := applyItems(t, c, []coolify.Item{img}); stats.failed != 0 || len(f.envOn["nginx"]) != 1 {
+		t.Errorf("image-only project: %+v, env on %v", stats, f.envOn)
 	}
 }

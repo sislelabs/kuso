@@ -3,6 +3,7 @@ package kusoCli
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBuildWaitCommitWaitsForItsBuild(t *testing.T) {
@@ -46,6 +47,20 @@ func TestCommitBuildPrefersTheProductionBuild(t *testing.T) {
 	}
 	if b, ok := commitBuild(items[:1], sha[:7], "production"); !ok || b.ID != "stg" {
 		t.Fatalf("only a staging build: got %+v, want stg", b)
+	}
+}
+
+func TestBuildWaitUnknownIDFailsSoon(t *testing.T) {
+	fakeClock(t)
+	start := pollNow()
+	scriptedServer(t, []scriptedResp{{200, runningBuild}})
+	var err error
+	captureStdout(t, func() { _, err = runRoot(t, "build", "wait", "shop", "web", "nope") })
+	if err == nil || !strings.Contains(err.Error(), "build nope not found in shop/web") {
+		t.Fatalf("err = %v", err)
+	}
+	if took := pollNow().Sub(start); took > 15*time.Second {
+		t.Errorf("gave up after %s", took)
 	}
 }
 

@@ -37,8 +37,8 @@ func TestProjectAsArgument(t *testing.T) {
 	}{
 		{[]string{"needs", "shop"}, "GET /api/needs?project=shop"},
 		{[]string{"audit", "shop"}, "GET /api/audit?limit=30&project=shop"},
-		{[]string{"audit", "shop", "web"}, "GET /api/audit/app/shop/production/web?limit=30"},
-		{[]string{"audit", "--app", "shop/web"}, "GET /api/audit/app/shop/production/web?limit=30"},
+		{[]string{"audit", "shop", "web"}, "GET /api/audit/app/shop/%2A/web?limit=30"},
+		{[]string{"audit", "--app", "shop/web"}, "GET /api/audit/app/shop/%2A/web?limit=30"},
 		{[]string{"deploy", "image", "shop", "web", "--tag", "v1"}, "PUT /api/projects/shop/services/web/envs/production/image"},
 		{[]string{"request", "approve", "cr1", "--yes"}, "POST /api/change-requests/cr1/approve"},
 		{[]string{"build", "logs", "shop", "web", "b1", "--lines", "5"}, "GET /api/projects/shop/services/web/logs?env=build%3Ab1&lines=5"},

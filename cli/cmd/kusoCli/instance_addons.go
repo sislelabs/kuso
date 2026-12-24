@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
@@ -65,19 +66,27 @@ var instanceAddonListCmd = &cobra.Command{
 }
 
 var instanceAddonRegisterCmd = &cobra.Command{
-	Use:   "register <name> <dsn>",
+	Use:   "register <name> [<dsn>|-]",
 	Short: "Register a shared database server (admin only)",
 	Long: `Register a superuser DSN for a shared database server. Projects then
 opt in via 'kuso project addon connect-instance <project> <addon> --instance <name>'
 or via the canvas + addon → Instance tab in the UI. The DSN must
-have CREATE DATABASE + CREATE ROLE privileges.`,
-	Example: `  kuso instance-addon register pg 'postgres://admin:pw@shared-pg.example.com:5432/postgres?sslmode=disable'`,
-	Args:    cobra.ExactArgs(2),
+have CREATE DATABASE + CREATE ROLE privileges.
+
+Pass - to read the DSN from stdin, or --dsn-file. On the command line it stays
+in the shell history and other users of the machine can see it.`,
+	Example: `  pass show shared-pg | kuso instance-addon register pg -
+  kuso instance-addon register pg --dsn-file ./dsn`,
+	Args: cobra.RangeArgs(1, 2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		req := kusoApi.RegisterInstanceAddonRequest{Name: args[0], DSN: args[1]}
+		dsn, err := secretArg("the DSN", args[1:], instanceAddonDSNFile)
+		if err != nil {
+			return err
+		}
+		req := kusoApi.RegisterInstanceAddonRequest{Name: args[0], DSN: dsn}
 		resp, err := api.RegisterInstanceAddon(req)
 		if err := checkRespErr(resp, err); err != nil {
 			return err
@@ -87,7 +96,10 @@ have CREATE DATABASE + CREATE ROLE privileges.`,
 	},
 }
 
-var instanceAddonUnregisterYes bool
+var (
+	instanceAddonUnregisterYes bool
+	instanceAddonDSNFile       string
+)
 
 var instanceAddonUnregisterCmd = &cobra.Command{
 	Use:     "unregister <name>",
@@ -103,11 +115,30 @@ Prompts for confirmation unless --yes.`,
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
+		resp, err := api.ListInstanceAddons()
+		if err := checkRespErr(resp, err); err != nil {
+			return err
+		}
+		var body struct {
+			Addons []struct {
+				Name string `json:"name"`
+			} `json:"addons"`
+		}
+		if err := json.Unmarshal(resp.Body(), &body); err != nil {
+			return fmt.Errorf("decode: %w", err)
+		}
+		found := false
+		for _, a := range body.Addons {
+			found = found || strings.EqualFold(a.Name, args[0])
+		}
+		if !found {
+			return fmt.Errorf("no instance addon %q", args[0])
+		}
 		if err := confirmDestructive(instanceAddonUnregisterYes,
 			fmt.Sprintf("Unregister shared addon %q? Its stored admin DSN is discarded and not recoverable.", args[0])); err != nil {
 			return err
 		}
-		resp, err := api.UnregisterInstanceAddon(args[0])
+		resp, err = api.UnregisterInstanceAddon(args[0])
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}
@@ -121,6 +152,7 @@ func init() {
 	instanceAddonCmd.AddCommand(instanceAddonListCmd)
 	instanceAddonListCmd.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
 	instanceAddonCmd.AddCommand(instanceAddonRegisterCmd)
+	instanceAddonRegisterCmd.Flags().StringVar(&instanceAddonDSNFile, "dsn-file", "", "read the DSN from this `path`")
 	instanceAddonCmd.AddCommand(instanceAddonUnregisterCmd)
 	instanceAddonUnregisterCmd.Flags().BoolVarP(&instanceAddonUnregisterYes, "yes", "y", false, "skip the confirmation prompt")
 }

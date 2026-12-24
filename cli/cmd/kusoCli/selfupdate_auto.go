@@ -9,8 +9,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -239,7 +241,32 @@ var spawnUpdater = func(dir string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
+	// The lock is the updater's now: it outlives this command.
+	_ = os.WriteFile(filepath.Join(dir, "self-update.lock"), lockBody(cmd.Process.Pid, time.Now()), 0o600)
 	return cmd.Process.Release()
+}
+
+func lockBody(pid int, now time.Time) []byte {
+	return fmt.Appendf(nil, "%d %s\n", pid, now.UTC().Format(time.RFC3339))
+}
+
+// lockHolderGone reports whether the process that wrote the lock has exited,
+// e.g. on Ctrl-C.
+func lockHolderGone(path string) bool {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return false
+	}
+	pid := 0
+	if _, err := fmt.Sscan(string(b), &pid); err != nil || pid <= 0 {
+		return false
+	}
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return true // Windows says so here, the others on the signal.
+	}
+	defer func() { _ = p.Release() }()
+	return runtime.GOOS != "windows" && errors.Is(p.Signal(syscall.Signal(0)), os.ErrProcessDone)
 }
 
 // tryUpdateLock takes ~/.kuso/self-update.lock, so two commands started at
@@ -252,7 +279,7 @@ func tryUpdateLock(dir string, now time.Time) (unlock func(), ok bool) {
 	for attempt := 0; attempt < 2; attempt++ {
 		f, err := os.OpenFile(path, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o600)
 		if err == nil {
-			_, _ = fmt.Fprintf(f, "%d %s\n", os.Getpid(), now.UTC().Format(time.RFC3339))
+			_, _ = f.Write(lockBody(os.Getpid(), now))
 			_ = f.Close()
 			return func() { _ = os.Remove(path) }, true
 		}
@@ -260,7 +287,7 @@ func tryUpdateLock(dir string, now time.Time) (unlock func(), ok bool) {
 			return nil, false
 		}
 		st, err := os.Stat(path)
-		if err != nil || now.Sub(st.ModTime()) < updateLockStale {
+		if err != nil || now.Sub(st.ModTime()) < updateLockStale && !lockHolderGone(path) {
 			return nil, false
 		}
 		_ = os.Remove(path)

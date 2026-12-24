@@ -17,9 +17,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/url"
-	"sort"
-	"strings"
+	"maps"
+	"slices"
 
 	"github.com/sislelabs/kuso/coolify"
 
@@ -48,7 +47,8 @@ type Result struct {
 	Skipped         []Detail `json:"skipped"`
 	Errors          []Detail `json:"errors"`
 	// Dropped lists Coolify settings an imported service was created
-	// without (coolify.ServicePlan.Dropped), one row per setting.
+	// without (coolify.ServicePlan.Dropped), one row per setting, and the
+	// env vars that pointed at the Coolify host.
 	Dropped []Detail `json:"dropped,omitempty"`
 }
 
@@ -60,7 +60,7 @@ type Result struct {
 type ProjectsAPI interface {
 	Create(ctx context.Context, req projects.CreateProjectRequest) (*kube.KusoProject, error)
 	AddService(ctx context.Context, project string, req projects.CreateServiceRequest) (*kube.KusoService, error)
-	SetEnv(ctx context.Context, project, service string, envVars []projects.EnvVar) error
+	SetEnvValue(ctx context.Context, project, service, name, value string) (*kube.KusoService, error)
 	GetService(ctx context.Context, project, service string) (*kube.KusoService, error)
 }
 
@@ -107,7 +107,7 @@ func (s *Service) ImportCoolify(ctx context.Context, c CoolifyClient, inv *cooli
 	for _, coolifyName := range coolifyOrder {
 		projectSlug := slugFor[coolifyName]
 		items := byCoolifyName[coolifyName]
-		s.importOneProject(ctx, c, projectSlug, coolifyName, items, &out)
+		s.importOneProject(ctx, c, projectSlug, items, inv.Items, &out)
 	}
 	if s.Logger != nil {
 		s.Logger.Info("coolify import committed",
@@ -134,11 +134,13 @@ func (s *Service) ImportCoolify(ctx context.Context, c CoolifyClient, inv *cooli
 func groupPicked(inv *coolify.Inventory, picked map[string]struct{}, out *Result) (map[string][]coolify.Item, []string) {
 	by := map[string][]coolify.Item{}
 	order := []string{}
+	known := map[string]bool{}
 	for _, it := range inv.Items {
 		uuid := coolify.ItemUUID(it)
 		if uuid == "" {
 			continue
 		}
+		known[uuid] = true
 		if _, ok := picked[uuid]; !ok {
 			continue
 		}
@@ -160,57 +162,47 @@ func groupPicked(inv *coolify.Inventory, picked map[string]struct{}, out *Result
 		}
 		by[it.ProjectName] = append(by[it.ProjectName], it)
 	}
+	for _, uuid := range slices.Sorted(maps.Keys(picked)) {
+		if !known[uuid] {
+			out.Skipped = append(out.Skipped, Detail{Kind: "resource", Name: uuid, Reason: "Coolify has no resource with this UUID"})
+		}
+	}
 	return by, order
 }
 
 // importOneProject provisions a single kuso project from its grouped
-// Coolify items. Splits into create-project + per-app + per-database
-// to keep the loop bodies small.
-func (s *Service) importOneProject(ctx context.Context, c CoolifyClient, projectSlug, coolifyName string, items []coolify.Item, out *Result) {
-	defaultRepoURL, defaultBranch := pickDefaultRepo(items)
-	if defaultRepoURL == "" {
-		// kuso requires a defaultRepo on the project — without one
-		// the project's services would each need to wire their own
-		// repo individually. Skip with a clear reason so the wizard
-		// can render the row inline.
-		out.Skipped = append(out.Skipped, Detail{
-			Kind:   "project",
-			Name:   coolifyName,
-			Reason: "no git-backed app — kuso project requires a defaultRepo",
-		})
-		return
-	}
-
+// Coolify items. all is the whole inventory: an app can point at a database
+// of another project. Databases come first, so an app's variables can
+// reference their addons.
+func (s *Service) importOneProject(ctx context.Context, c CoolifyClient, projectSlug string, items, all []coolify.Item, out *Result) {
+	defaultRepoURL, defaultBranch := coolify.DefaultRepo(items)
 	if !s.createProject(ctx, projectSlug, defaultRepoURL, defaultBranch, out) {
 		return
 	}
 
-	slugs := assignServiceSlugs(items)
-	for _, it := range items {
-		if it.App == nil {
-			continue
-		}
-		s.importApp(ctx, c, projectSlug, slugs[it.App], it, out)
-	}
-	addonSlugs := coolify.AssignAddonSlugs(items)
+	// Named over the whole Coolify project, not the picked part: a second
+	// import of the other "db" must not land on the first one's addon.
+	group := slices.DeleteFunc(slices.Clone(all), func(it coolify.Item) bool {
+		return it.ProjectName != items[0].ProjectName || it.Verdict.Action != "migrate"
+	})
+	addonSlugs := coolify.AssignAddonSlugs(group)
+	imported := map[*coolify.Database]string{}
 	for _, it := range items {
 		if it.Database == nil {
 			continue
 		}
-		s.importDatabase(ctx, projectSlug, addonSlugs[it.Database], it, out)
-	}
-}
-
-// pickDefaultRepo finds the first git-backed app in the group to
-// seed the project's defaultRepo. Returns the normalised URL +
-// branch; ("", "") when no such app exists.
-func pickDefaultRepo(items []coolify.Item) (string, string) {
-	for _, it := range items {
-		if it.App != nil && it.App.GitRepository != "" {
-			return coolify.NormalizeRepoURL(it.App.GitRepository), it.App.GitBranch
+		if s.importDatabase(ctx, projectSlug, addonSlugs[it.Database], it, out) {
+			imported[it.Database] = addonSlugs[it.Database]
 		}
 	}
-	return "", ""
+	slugs := coolify.AssignServiceSlugs(group)
+	hosts := coolify.NewHosts(all, imported)
+	for _, it := range items {
+		if it.App == nil {
+			continue
+		}
+		s.importApp(ctx, c, projectSlug, slugs[it.App], it, hosts, out)
+	}
 }
 
 // createProject calls projects.Create and stamps the right row on
@@ -218,13 +210,11 @@ func pickDefaultRepo(items []coolify.Item) (string, string) {
 // Conflict is treated as success (idempotent re-run); other errors
 // stop this project's import.
 func (s *Service) createProject(ctx context.Context, slug, repoURL, branch string, out *Result) bool {
-	_, err := s.Projects.Create(ctx, projects.CreateProjectRequest{
-		Name: slug,
-		DefaultRepo: &projects.CreateProjectRepoSpec{
-			URL:           repoURL,
-			DefaultBranch: branch,
-		},
-	})
+	req := projects.CreateProjectRequest{Name: slug}
+	if repoURL != "" {
+		req.DefaultRepo = &projects.CreateProjectRepoSpec{URL: repoURL, DefaultBranch: branch}
+	}
+	_, err := s.Projects.Create(ctx, req)
 	switch {
 	case err == nil:
 		out.ProjectsCreated++
@@ -242,7 +232,7 @@ func (s *Service) createProject(ctx context.Context, slug, repoURL, branch strin
 
 // importApp creates the KusoService + writes its env vars. Per-row
 // errors are appended to out and don't fail the larger import.
-func (s *Service) importApp(ctx context.Context, c CoolifyClient, projectSlug, svcSlug string, it coolify.Item, out *Result) {
+func (s *Service) importApp(ctx context.Context, c CoolifyClient, projectSlug, svcSlug string, it coolify.Item, hosts coolify.Hosts, out *Result) {
 	svcReq, dropped := serviceRequest(svcSlug, it.App)
 	for _, d := range dropped {
 		out.Dropped = append(out.Dropped, Detail{Kind: "service", Name: projectSlug + "/" + svcSlug, Reason: d})
@@ -253,8 +243,8 @@ func (s *Service) importApp(ctx context.Context, c CoolifyClient, projectSlug, s
 			return
 		}
 		// Service already exists. Only a re-run of this same app may
-		// sync env into it; SetEnv replaces the whole list, so writing
-		// into an unrelated service would wipe its variables.
+		// sync env into it; writing into an unrelated service would
+		// overwrite its variables.
 		if err := s.checkExistingServiceRepo(ctx, projectSlug, svcSlug, svcReq); err != nil {
 			out.Errors = append(out.Errors, Detail{Kind: "service", Name: projectSlug + "/" + svcSlug, Reason: err.Error()})
 			return
@@ -268,24 +258,19 @@ func (s *Service) importApp(ctx context.Context, c CoolifyClient, projectSlug, s
 		out.Errors = append(out.Errors, Detail{Kind: "env", Name: projectSlug + "/" + svcSlug, Reason: "list envs: " + err.Error()})
 		return
 	}
-	// SelectEnvVars drops Coolify-managed system vars (PORT etc. — kuso
-	// re-derives these and importing them verbatim would shadow the
-	// kuso-correct value) AND preview-scoped duplicates, then dedupes
-	// by key so kuso's "duplicate env var name" validation doesn't
-	// reject the whole batch.
-	selected := coolify.SelectEnvVars(envs)
-	envVars := make([]projects.EnvVar, 0, len(selected))
-	for _, e := range selected {
-		envVars = append(envVars, projects.EnvVar{Name: e.Key, Value: e.Value})
+	// SetEnvValue is the write `kuso env set` uses: credentials go to the
+	// managed Secret instead of the service CR.
+	name := projectSlug + "/" + svcSlug
+	for _, v := range coolify.PlanEnv(envs, hosts) {
+		if _, err := s.Projects.SetEnvValue(ctx, projectSlug, svcSlug, v.Key, v.Value); err != nil {
+			out.Errors = append(out.Errors, Detail{Kind: "env", Name: name, Reason: v.Key + ": " + err.Error()})
+			continue
+		}
+		out.EnvVarsCreated++
+		if v.Note != "" {
+			out.Dropped = append(out.Dropped, Detail{Kind: "env", Name: name, Reason: v.Key + " " + v.Note})
+		}
 	}
-	if len(envVars) == 0 {
-		return
-	}
-	if err := s.Projects.SetEnv(ctx, projectSlug, svcSlug, envVars); err != nil {
-		out.Errors = append(out.Errors, Detail{Kind: "env", Name: projectSlug + "/" + svcSlug, Reason: err.Error()})
-		return
-	}
-	out.EnvVarsCreated += len(envVars)
 }
 
 // serviceRequest maps a Coolify app through coolify.PlanService, the
@@ -308,25 +293,6 @@ func serviceRequest(slug string, app *coolify.Application) (projects.CreateServi
 		req.Static = &projects.ServiceStaticSpec{OutputDir: plan.StaticOutputDir}
 	}
 	return req, plan.Dropped
-}
-
-// assignServiceSlugs gives every app in one project a distinct service
-// slug. Apps are ordered by UUID so a re-run assigns the same slugs.
-// Mirrors assignServiceSlugs in cli/cmd/kusoCli/migrate.go.
-func assignServiceSlugs(items []coolify.Item) map[*coolify.Application]string {
-	var apps []*coolify.Application
-	for _, it := range items {
-		if it.App != nil {
-			apps = append(apps, it.App)
-		}
-	}
-	sort.SliceStable(apps, func(i, j int) bool { return apps[i].UUID < apps[j].UUID })
-	out := make(map[*coolify.Application]string, len(apps))
-	taken := map[string]bool{}
-	for _, a := range apps {
-		out[a] = coolify.UniqueSlug(coolify.ServiceSlugFromApp(a), taken)
-	}
-	return out
 }
 
 // checkExistingServiceRepo confirms a service that already exists was built
@@ -352,28 +318,18 @@ func (s *Service) checkExistingServiceRepo(ctx context.Context, project, service
 	if svc.Spec.Repo != nil {
 		gotURL, gotPath = svc.Spec.Repo.URL, svc.Spec.Repo.Path
 	}
-	if repoKey(gotURL) != repoKey(want.URL) || strings.Trim(gotPath, "/") != strings.Trim(want.Path, "/") {
+	if !coolify.SameSource(gotURL, gotPath, want.URL, want.Path) {
 		return fmt.Errorf("already exists for a different repo (%s path=%q, this app is %s path=%q)",
 			kube.StripRepoURLCredentials(gotURL), gotPath, want.URL, want.Path)
 	}
 	return nil
 }
 
-// repoKey reduces a repo URL to host+path for comparison, ignoring scheme,
-// credentials, host case and ".git".
-func repoKey(raw string) string {
-	raw = strings.TrimSuffix(strings.TrimSpace(raw), ".git")
-	if u, err := url.Parse(raw); err == nil && u.Host != "" {
-		return strings.ToLower(u.Host) + strings.TrimSuffix(u.Path, "/")
-	}
-	return raw
-}
-
 // importDatabase creates the KusoAddon for a Coolify standalone DB.
 // Unsupported types (anything coolify.AddonKindFromCoolify doesn't
 // recognise) are stamped as skip rows so the operator knows the row
-// was seen but not provisioned.
-func (s *Service) importDatabase(ctx context.Context, projectSlug, addonName string, it coolify.Item, out *Result) {
+// was seen but not provisioned. Reports whether the addon is there.
+func (s *Service) importDatabase(ctx context.Context, projectSlug, addonName string, it coolify.Item, out *Result) bool {
 	kind := coolify.AddonKindFromCoolify(it.Database.DatabaseType)
 	if kind == "" {
 		out.Skipped = append(out.Skipped, Detail{
@@ -381,7 +337,7 @@ func (s *Service) importDatabase(ctx context.Context, projectSlug, addonName str
 			Name:   it.Name,
 			Reason: "unsupported database type " + it.Database.DatabaseType,
 		})
-		return
+		return false
 	}
 	req := addons.CreateAddonRequest{
 		Name:    addonName,
@@ -395,10 +351,15 @@ func (s *Service) importDatabase(ctx context.Context, projectSlug, addonName str
 				Name:   projectSlug + "/" + addonName,
 				Reason: err.Error(),
 			})
-			return
+			return false
 		}
-		// Already exists — fine; the operator can re-run the wizard.
-		return
+		out.Dropped = append(out.Dropped, Detail{
+			Kind:   "addon",
+			Name:   projectSlug + "/" + addonName,
+			Reason: "already existed; the variables that reference it use that one, so check it is from an earlier import",
+		})
+		return true
 	}
 	out.AddonsCreated++
+	return true
 }

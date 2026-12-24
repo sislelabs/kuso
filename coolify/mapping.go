@@ -119,6 +119,8 @@ func uniqueSlug(base string, taken map[string]bool, max int) string {
 //
 //  1. Last path segment of GitRepository, with ".git" and any
 //     ":branch-uuid" suffix stripped — Coolify sometimes appends both.
+//     For an image app, the last path segment of the image: its
+//     GitRepository is a placeholder.
 //  2. SlugifyName(Application.Name) — the full ugly Coolify name.
 //
 // SlugifyName guarantees kube-safety + the "x-unnamed" fallback so
@@ -127,8 +129,13 @@ func ServiceSlugFromApp(a *Application) string {
 	if a == nil {
 		return SlugifyName("")
 	}
-	if a.GitRepository != "" {
-		repo := a.GitRepository
+	repo := ""
+	if a.HasRepo() {
+		repo = a.GitRepository
+	} else if RuntimeForBuildPack(a.BuildPack) == "image" {
+		repo = a.DockerRegistryImageName
+	}
+	if repo != "" {
 		if i := strings.LastIndex(repo, "/"); i >= 0 {
 			repo = repo[i+1:]
 		}
@@ -249,6 +256,9 @@ func PlanService(a *Application) ServicePlan {
 	if a.HealthCheckEnabled {
 		drop("health_check_path", a.HealthCheckPath, "kuso probes the service port by runtime; configure a health check after import")
 		drop("health_check_port", a.HealthCheckPort, "kuso probes the service port by runtime")
+	}
+	if p.Port == 0 && p.Runtime != "static" {
+		p.Dropped = append(p.Dropped, "no port is set in Coolify — kuso assumes 8080 and keeps restarting a service that doesn't answer on its port; set the port, or for a background process add it again with --runtime worker")
 	}
 	if p.Runtime != "static" {
 		drop("publish_directory", a.PublishDirectory, "only static apps serve a publish directory")

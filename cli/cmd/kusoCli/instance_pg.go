@@ -19,7 +19,7 @@ import (
 //   * managed — kuso runs Postgres on this cluster via the kusoaddon
 //     chart. `kuso instance-pg provision`.
 //   * external — admin points at an off-cluster PG (Neon, RDS,
-//     anywhere). `kuso instance-pg external <DSN>`.
+//     anywhere). `kuso instance-pg external -`.
 //
 // Once registered, per-project DBs are carved out via
 // `kuso project addon connect-instance … --instance pg`.
@@ -122,24 +122,32 @@ the volume yourself.`,
 	},
 }
 
-var externalDSN string
+var externalDSNFile string
 
 var instancePGExternalCmd = &cobra.Command{
-	Use:   "external <DSN>",
+	Use:   "external [<DSN>|-]",
 	Short: "Register an external Postgres by DSN",
 	Long: `Validates the DSN by connecting + SELECT 1, then stores it as the
 cluster-shared admin DSN. The user must have CREATEDB + CREATEROLE
 privileges so kuso can carve per-project databases.
 
 Refuses when an on-cluster managed PG already exists — run
-'kuso instance-pg disable' first to switch modes.`,
-	Example: `  kuso instance-pg external 'postgres://admin:pw@db.example.com:5432/postgres?sslmode=disable'`,
-	Args:    cobra.ExactArgs(1),
+'kuso instance-pg disable' first to switch modes.
+
+Pass - to read the DSN from stdin, or --dsn-file. On the command line it stays
+in the shell history and other users of the machine can see it.`,
+	Example: `  pass show shared-pg | kuso instance-pg external -
+  kuso instance-pg external --dsn-file ./dsn`,
+	Args: cobra.MaximumNArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		resp, err := api.ConfigureExternalInstancePG(kusoApi.ConfigureExternalInstancePGRequest{DSN: args[0]})
+		dsn, err := secretArg("the DSN", args, externalDSNFile)
+		if err != nil {
+			return err
+		}
+		resp, err := api.ConfigureExternalInstancePG(kusoApi.ConfigureExternalInstancePGRequest{DSN: dsn})
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}
@@ -200,7 +208,7 @@ func printInstancePGStatus(st *instancePGStatusResp) {
 	case "none":
 		fmt.Println("mode: not configured")
 		fmt.Println("→ kuso instance-pg provision       # run Postgres on this cluster")
-		fmt.Println("→ kuso instance-pg external <DSN>  # point at an external Postgres")
+		fmt.Println("→ kuso instance-pg external -  # DSN on stdin: point at an external Postgres")
 		return
 	case "managed":
 		fmt.Printf("mode:              managed (on-cluster)\n")
@@ -281,8 +289,8 @@ func init() {
 	instancePGProvisionCmd.Flags().BoolVar(&provisionReattach, "reattach-data", false, "reuse the data volume an earlier managed PG left behind (same Postgres major only)")
 	instancePGProvisionCmd.Flags().BoolVar(&provisionWait, "wait", false, "block until the Postgres is Ready and the admin DSN is registered")
 
-	_ = externalDSN // reserved for future flag-based external (currently positional)
 	instancePGCmd.AddCommand(instancePGExternalCmd)
+	instancePGExternalCmd.Flags().StringVar(&externalDSNFile, "dsn-file", "", "read the DSN from this `path`")
 
 	instancePGCmd.AddCommand(instancePGDisableCmd)
 	instancePGDisableCmd.Flags().BoolVarP(&instancePGDisableYes, "yes", "y", false, "skip the confirmation prompt")

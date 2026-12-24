@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -138,7 +139,23 @@ var stagedDiscardCmd = &cobra.Command{
 		if len(args) == 2 {
 			service = args[1]
 		}
-		resp, err := api.DiscardStagedChanges(args[0], service)
+		resp, err := api.ListStagedChanges(args[0])
+		if err := checkRespErr(resp, err); err != nil {
+			return err
+		}
+		var body struct {
+			Changes []stagedRow `json:"changes"`
+		}
+		if err := json.Unmarshal(resp.Body(), &body); err != nil {
+			return fmt.Errorf("decode staged changes: %w", err)
+		}
+		short := strings.TrimPrefix(service, args[0]+"-")
+		if !slices.ContainsFunc(body.Changes, func(c stagedRow) bool {
+			return c.Mine && (service == "" || c.Service == service || c.Service == short)
+		}) {
+			return fmt.Errorf("you have nothing staged in %s", strings.TrimSuffix(args[0]+"/"+service, "/"))
+		}
+		resp, err = api.DiscardStagedChanges(args[0], service)
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}

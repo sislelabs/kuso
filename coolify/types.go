@@ -46,6 +46,8 @@ type Application struct {
 	BuildCommand        string `json:"build_command,omitempty"`
 	InstallCommand      string `json:"install_command,omitempty"`
 	StartCommand        string `json:"start_command,omitempty"`
+	// Dockerfile is the text of an app made from a pasted Dockerfile.
+	Dockerfile          string `json:"dockerfile,omitempty"`
 	DockerfileLocation  string `json:"dockerfile_location,omitempty"`
 	DockerfileTarget    string `json:"dockerfile_target_build,omitempty"`
 	PortsExposes        string `json:"ports_exposes,omitempty"` // comma-separated

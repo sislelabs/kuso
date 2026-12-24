@@ -43,7 +43,20 @@ var projectUnmuteCmd = &cobra.Command{
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		resp, err := api.UnmuteProjectNotifications(args[0])
+		resp, err := api.GetProjectNotificationMute(args[0])
+		if err := checkRespErr(resp, err); err != nil {
+			return fmt.Errorf("unmute: %w", err)
+		}
+		var st struct {
+			Muted bool `json:"muted"`
+		}
+		if err := json.Unmarshal(resp.Body(), &st); err != nil {
+			return fmt.Errorf("decode mute status: %w", err)
+		}
+		if !st.Muted {
+			return fmt.Errorf("project %s is not muted", args[0])
+		}
+		resp, err = api.UnmuteProjectNotifications(args[0])
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("unmute: %w", err)
 		}
