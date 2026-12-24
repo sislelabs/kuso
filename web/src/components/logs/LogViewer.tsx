@@ -1112,7 +1112,7 @@ function UnknownTimeCell() {
 // backlog has no times, lines after it carry ≈ arrival times.
 function ReplayDivider({ kind }: { kind: "backlog" | "live" }) {
   return (
-    <div role="separator" className="flex items-center gap-2 px-3 pb-0.5 pt-1.5 font-sans text-xs text-[var(--text-tertiary)]">
+    <div className="flex items-center gap-2 px-3 pb-0.5 pt-1.5 font-sans text-xs text-[var(--text-tertiary)]">
       <span className="shrink-0 font-medium text-[var(--text-secondary)]">
         {kind === "backlog" ? "Earlier output · time unknown" : "Since you connected · ≈ arrival times"}
       </span>
