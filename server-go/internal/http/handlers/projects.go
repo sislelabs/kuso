@@ -1654,6 +1654,14 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	if err := h.Reconciler.MarkRetained(ctx, plan, f.Project); err != nil {
 		h.Logger.Warn("apply: kept addon data not checked", "project", f.Project, "err", err)
 	}
+	rotate := r.URL.Query().Get("rotateSecrets") == "1"
+	if rotate {
+		if err := h.Reconciler.MarkRotated(ctx, plan, f); err != nil {
+			h.Logger.Error("apply: secrets to rotate", "project", f.Project, "err", err)
+			writeErr(w, http.StatusInternalServerError, "plan failed: could not read which generated secrets would be replaced")
+			return
+		}
+	}
 	plan.Cost = h.planCost(ctx, spec.ExecNamespace(ctx, h.Kube, h.Namespace, f.Project), f, plan)
 	if r.URL.Query().Get("dryRun") == "1" {
 		writeJSON(w, http.StatusOK, plan)
@@ -1687,7 +1695,7 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 	// ?rotateSecrets=1 forces generated secrets to be re-minted (the
 	// deliberate escape hatch); the default is generate-once.
 	opts := spec.ApplyOpts{
-		RotateSecrets:   r.URL.Query().Get("rotateSecrets") == "1",
+		RotateSecrets:   rotate,
 		AdoptData:       adopt,
 		InstanceAdmin:   isInstanceAdmin(ctx),
 		WithholdSecrets: !callerCanReadSecrets(ctx, h.DB, f.Project),
@@ -2234,11 +2242,9 @@ func (h *ProjectsHandler) RenameService(w http.ResponseWriter, r *http.Request) 
 		h.fail(w, "rename service", err)
 		return
 	}
-	if out != nil {
-		h.Svc.EnrichServiceWithManagedSecretKeys(ctx, project, shortServiceName(project, out.Name), out)
-	}
-	maskServiceEnvIfNeeded(ctx, h.DB, project, out)
-	redactServiceRepoIfNeeded(ctx, h.DB, project, out)
+	h.Svc.EnrichServiceWithManagedSecretKeys(ctx, project, shortServiceName(project, out.Name), out.KusoService)
+	maskServiceEnvIfNeeded(ctx, h.DB, project, out.KusoService)
+	redactServiceRepoIfNeeded(ctx, h.DB, project, out.KusoService)
 	writeJSON(w, http.StatusOK, out)
 }
 

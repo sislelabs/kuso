@@ -2,6 +2,9 @@ package spec
 
 import (
 	"context"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"kuso/server/internal/addons"
@@ -627,5 +630,50 @@ func TestApply_CreateServiceCarriesSize(t *testing.T) {
 	}
 	if got := fp.created[0].req.Size; got != "large" {
 		t.Fatalf("create size = %q, want large", got)
+	}
+}
+
+func TestPlan_NamesTheSecretsARotationReplaces(t *testing.T) {
+	fs := newFakeSecrets("PAYLOAD_SECRET")
+	r := &Reconciler{Projects: &fakeProjects{}, Addons: &fakeAddons{}, Crons: &fakeCrons{}, Secrets: fs}
+	env := genEnv()
+	env["ADDED_LATER"] = EnvValue{Generate: "hex16"}
+	f := &File{Project: "shop", Services: []ServiceSpec{{Name: "api", Env: env}, {Name: "new", Env: genEnv()}, {Name: "plain"}}}
+	plan := &Plan{ServicesToCreate: []string{"new"}, ServicesUnchanged: []string{"api", "plain"}}
+	if err := r.MarkRotated(context.Background(), plan, f); err != nil {
+		t.Fatal(err)
+	}
+	if want := []ExecChange{{Resource: "service:api", Fields: []string{"PAYLOAD_SECRET"}}}; !reflect.DeepEqual(plan.SecretsToRotate, want) {
+		t.Errorf("SecretsToRotate = %+v, want %+v", plan.SecretsToRotate, want)
+	}
+	if s := plan.Summary(); !strings.Contains(s, "api (PAYLOAD_SECRET)") {
+		t.Errorf("summary for the audit row = %q", s)
+	}
+}
+
+func TestApply_ReportsCronsOfARefusedService(t *testing.T) {
+	fc := &fakeCrons{}
+	r := &Reconciler{Projects: &fakeProjects{}, Addons: &fakeAddons{}, Crons: fc}
+	f := &File{Project: "shop", Services: []ServiceSpec{{Name: "api", Crons: &[]ServiceCronSpec{{Name: "nightly", Schedule: "0 3 * * *", Command: []string{"x"}}}}}}
+	plan := &Plan{
+		ServicesToCreate: []string{"api"}, CronsToCreate: []string{"api/nightly"},
+		Errors: []StepError{{Resource: "service:api", Op: "create", Message: "bad ref"}},
+	}
+	res, err := r.Apply(context.Background(), plan, f, ApplyOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.ContainsFunc(res.Errors, func(e StepError) bool { return e.Resource == "cron:api/nightly" && e.Op == "create" }) {
+		t.Errorf("errors = %+v, want the cron that was not created", res.Errors)
+	}
+}
+
+func TestDiff_HealthcheckDefaultsAreNotAChange(t *testing.T) {
+	live := &kube.KusoHealthcheck{Path: "/", InitialDelaySeconds: 5, PeriodSeconds: 10, TimeoutSeconds: 2, FailureThreshold: 3}
+	if got, want := renderHealthcheck(&kube.KusoHealthcheck{Path: "/"}), renderHealthcheck(live); got != want {
+		t.Errorf("file %s, live %s", got, want)
+	}
+	if renderHealthcheck(&kube.KusoHealthcheck{Path: "/", PeriodSeconds: 30}) == renderHealthcheck(live) {
+		t.Error("a real change is hidden")
 	}
 }

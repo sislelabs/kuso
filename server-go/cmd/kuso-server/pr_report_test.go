@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -87,5 +88,34 @@ func TestPRReport_BumpBaselineNeitherTriggersNorNotifies(t *testing.T) {
 	}
 	if len(em.events) != 0 {
 		t.Fatalf("baseline emitted %+v", em.events)
+	}
+}
+
+func TestPRReport_OneReportAtATimePerPR(t *testing.T) {
+	r, _, _ := bumpReporter()
+	var busy, overlaps int32
+	var wg sync.WaitGroup
+	for range 4 {
+		wg.Go(func() {
+			defer r.lockPR(ghStatus, 7)()
+			if atomic.AddInt32(&busy, 1) > 1 {
+				atomic.AddInt32(&overlaps, 1)
+			}
+			time.Sleep(5 * time.Millisecond)
+			atomic.AddInt32(&busy, -1)
+		})
+	}
+	wg.Wait()
+	if overlaps > 0 {
+		t.Errorf("%d reports for one PR ran side by side", overlaps)
+	}
+	unlock := r.lockPR(ghStatus, 7)
+	defer unlock()
+	done := make(chan struct{})
+	go func() { r.lockPR(ghStatus, 8)(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Error("another PR's report had to wait")
 	}
 }

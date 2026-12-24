@@ -30,7 +30,7 @@ Open https://github.com/organizations/sislelabs/settings/apps/new and fill in:
 | Contents | Read & write (the incident agent pushes fix branches) |
 | Metadata | Read-only |
 | Pull requests | Read & write |
-| Commit statuses | Read & write (`kuso/<service>` status on every build) |
+| Commit statuses | Read & write (`kuso/<service>` status on every build, `kuso/kuso.yml` on a push that applies the file) |
 | Checks | Read-only (wait-for-CI gate) |
 | Deployments | Read & write |
 

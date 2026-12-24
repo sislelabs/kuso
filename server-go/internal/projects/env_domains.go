@@ -386,15 +386,25 @@ func (s *Service) SetEnvScopedVar(ctx context.Context, project, service, envName
 			if callerGroup != "production" {
 				svcRefScope = "production"
 			}
-			v = rescopeServiceRefLiterals([]kube.KusoEnvVar{v}, ns, svcRefScope, s.scopeSiblingEnvs(ctx, ns, project, svcRefScope))[0]
+			siblings, err := s.scopeSiblingEnvs(ctx, ns, project, svcRefScope)
+			if err != nil {
+				return err
+			}
+			v = rescopeServiceRefLiterals([]kube.KusoEnvVar{v}, ns, svcRefScope, siblings)[0]
 			// Only a resolved ref is rescoped: a typed production URL in an
 			// override is the user's deliberate choice.
 			if svcRefScope != "production" && !addons.IsPreviewEnv(env) && strings.Contains(req.Value, "${{") {
-				v = rescopePublicHosts([]kube.KusoEnvVar{v}, s.namedEnvPublicHosts(ctx, ns, project, envScope, "", ""))[0]
+				hosts, err := s.namedEnvPublicHosts(ctx, ns, project, envScope, "", "")
+				if err != nil {
+					return err
+				}
+				v = rescopePublicHosts([]kube.KusoEnvVar{v}, hosts)[0]
 			}
 			if envScope != "production" {
 				if !cloneMapLoaded {
-					cloneByOrigin = s.envCloneConnByOrigin(ctx, ns, project, envScope)
+					if cloneByOrigin, err = s.envCloneConnByOrigin(ctx, ns, project, envScope); err != nil {
+						return err
+					}
 					cloneMapLoaded = true
 				}
 				v = rescopeAddonConnRefsByOrigin([]kube.KusoEnvVar{v}, cloneByOrigin)[0]

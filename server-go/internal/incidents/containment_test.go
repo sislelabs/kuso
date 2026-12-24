@@ -11,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 
 	"kuso/server/internal/db"
@@ -41,6 +42,13 @@ func TestResolverMintsTokenForTheIncidentRepoOnly(t *testing.T) {
 		},
 	}}
 	if err := dyn.Tracker().Create(kube.GVRServices, svc, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	proj := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": "application.kuso.sislelabs.com/v1alpha1", "kind": "KusoProject",
+		"metadata": map[string]any{"name": "shop", "namespace": "kuso"},
+	}}
+	if err := dyn.Tracker().Create(kube.GVRProjects, proj, "kuso"); err != nil {
 		t.Fatal(err)
 	}
 	m := &recMinter{}
@@ -140,5 +148,40 @@ func TestEntrypointHasNoSkipPermissions(t *testing.T) {
 		if !strings.Contains(r, "--allowedTools") {
 			t.Errorf("agent invocation without --allowedTools: %q", r)
 		}
+	}
+}
+
+func TestResolverFindsTheRepoBuildsUse(t *testing.T) {
+	repo := map[string]any{"url": "https://github.com/acme/shop", "defaultBranch": "master"}
+	for name, tc := range map[string]struct {
+		ns            string
+		project, spec map[string]any
+	}{
+		"project in its own namespace": {"shop-ns", map[string]any{"namespace": "shop-ns"}, map[string]any{"repo": repo}},
+		"repo set on the project":      {"kuso", map[string]any{"defaultRepo": repo}, map[string]any{}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tc.project["github"] = map[string]any{"installationId": int64(42)}
+			dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+			for gvr, u := range map[schema.GroupVersionResource]*unstructured.Unstructured{
+				kube.GVRProjects: {Object: map[string]any{"apiVersion": "application.kuso.sislelabs.com/v1alpha1", "kind": "KusoProject",
+					"metadata": map[string]any{"name": "shop", "namespace": "kuso"}, "spec": tc.project}},
+				kube.GVRServices: {Object: map[string]any{"apiVersion": "application.kuso.sislelabs.com/v1alpha1", "kind": "KusoService",
+					"metadata": map[string]any{"name": "shop-web", "namespace": tc.ns}, "spec": tc.spec}},
+			} {
+				if err := dyn.Tracker().Create(gvr, u, u.GetNamespace()); err != nil {
+					t.Fatal(err)
+				}
+			}
+			m := &recMinter{}
+			r := &GithubRepoResolver{Kube: &kube.Client{Dynamic: dyn}, Tokens: m, Namespace: "kuso"}
+			info, err := r.Resolve(context.Background(), db.Incident{ID: "inc-1", Project: "shop", Service: "web"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if m.owner != "acme" || m.repo != "shop" || info.DefaultBranch != "master" || info.GitToken == "" {
+				t.Errorf("minted for %s/%s, info %+v", m.owner, m.repo, info)
+			}
+		})
 	}
 }

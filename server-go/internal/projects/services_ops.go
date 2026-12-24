@@ -1432,9 +1432,17 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	// hit the production sibling. Mirror propagate.go's rescope so a
 	// staging env's API_URL targets <svc>-staging instead. (production
 	// is a no-op in rescopeServiceRefLiterals.)
-	scopedSvcEnvVars := rescopeServiceRefLiterals(svc.Spec.EnvVars, ns, req.Name, s.scopeSiblingEnvs(ctx, ns, project, req.Name))
+	siblings, err := s.scopeSiblingEnvs(ctx, ns, project, req.Name)
+	if err != nil {
+		return nil, err
+	}
+	scopedSvcEnvVars := rescopeServiceRefLiterals(svc.Spec.EnvVars, ns, req.Name, siblings)
 	if serviceGroup(svc) == "production" {
-		scopedSvcEnvVars = rescopePublicHosts(scopedSvcEnvVars, s.namedEnvPublicHosts(ctx, ns, project, req.Name, svc.Name, host))
+		hosts, err := s.namedEnvPublicHosts(ctx, ns, project, req.Name, svc.Name, host)
+		if err != nil {
+			return nil, err
+		}
+		scopedSvcEnvVars = rescopePublicHosts(scopedSvcEnvVars, hosts)
 	}
 	s.warnMissingServiceRefTargets(ctx, ns, project, envCRName, scopedSvcEnvVars)
 	// Re-scope explicit addon secretKeyRef env-vars (e.g. DATABASE_URL ->
@@ -2883,7 +2891,8 @@ type PatchReleaseRequest struct {
 type PatchPreviewsRequest struct {
 	Disabled bool `json:"disabled"`
 	Clear    bool `json:"clear,omitempty"`
-	// Seed replaces the seed command; nil leaves it. kuso.yml only.
+	// Seed replaces the seed command; nil leaves it. kuso.yml and undo
+	// only (see revisionPatch).
 	Seed *string `json:"-"`
 }
 
@@ -3019,14 +3028,14 @@ type PatchWakeOnRequest struct {
 // PatchService. Kept thin so the revision flow can hand us the raw
 // snapshot.patch bytes without coupling it to any internal type.
 func (s *Service) RevertService(ctx context.Context, project, service string, raw json.RawMessage) error {
-	var req PatchServiceRequest
 	if len(raw) == 0 {
 		return fmt.Errorf("%w: empty snapshot", ErrInvalid)
 	}
-	if err := json.Unmarshal(raw, &req); err != nil {
+	req, err := decodeRevisionPatch(raw)
+	if err != nil {
 		return fmt.Errorf("%w: decode snapshot: %v", ErrInvalid, err)
 	}
-	_, err := s.PatchService(ctx, project, service, req)
+	_, err = s.PatchService(ctx, project, service, req)
 	return err
 }
 
@@ -3789,9 +3798,9 @@ func (s *Service) recordPatch(ctx context.Context, project, service string, req,
 		MaskFiles(files)
 		req.Files = &files
 	}
-	rec := map[string]any{"patch": req}
+	rec := map[string]any{"patch": newRevisionPatch(req)}
 	if undoable {
-		rec["before"] = before
+		rec["before"] = newRevisionPatch(before)
 	}
 	if id := revertOf(ctx); id != "" {
 		rec["revertOf"] = id

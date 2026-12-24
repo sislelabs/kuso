@@ -73,7 +73,7 @@ kuso project service set shop api --release-rehearse on
 
 ## Commit statuses and wait-for-CI
 
-Every build of a real commit on a GitHub repo posts a commit status: context `kuso/<service>`, or `kuso/<service> (<env>)` for a non-production env or PR preview. It goes `pending` (queued / waiting for CI / building), then `success` when deployed, `failure` on a build, release-hook or CI failure, and `error` when cancelled or superseded. The status links to the service's Deployments tab. This needs the GitHub App's **Commit statuses: write** and **Checks: read** permissions. Installs made before these were added must accept the new permissions on GitHub first. Until then, statuses fail quietly (server log only).
+Every build of a real commit on a GitHub repo posts a commit status: context `kuso/<service>`, or `kuso/<service> (<env>)` for a non-production env or PR preview. It goes `pending` (queued / waiting for CI / building), then `success` when deployed, `failure` on a build, release-hook or CI failure, and `error` when cancelled or superseded. The status links to the service's Deployments tab. A push that applies `kuso.yml` also gets `kuso/kuso.yml`: `failure` means the file was refused, broken or only partly applied, and the project's audit log has the reasons. This needs the GitHub App's **Commit statuses: write** and **Checks: read** permissions. Installs made before these were added must accept the new permissions on GitHub first. Until then, statuses fail quietly (server log only).
 
 A GitLab repo gets the same statuses (as external jobs) when the service stores a project, group or personal access token with the `api` scope. A deploy token can clone but not post, so it gets none.
 
@@ -207,6 +207,15 @@ the project's pattern gets its own preview environment.
   only if the clone finds it on the branch.
 - Known gap: a worker that runs another service's image (`fromService`) gets
   no image in a branch env.
+
+## Reviewer links
+
+On an instance with `KUSO_REVIEW_BASE_URL`, kuso comments a reviewer link on
+each new preview's PR. Whoever has it can open the preview and approve it, ask
+for changes or deny it, without a kuso account. The decision is posted on the
+PR (GitHub App repos; one comment, updated if they decide again) and sent as a
+`preview.reviewed` notification. It gates nothing: merging is up to you. A
+closed PR's link stops working, and works again when the PR is reopened.
 
 ## Idle previews are removed
 

@@ -96,7 +96,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_BLOCK_NODE_IPS` | off (fresh installs set it on) | `true` blocks project pods from node public IPs. Check that pods can still call their own public URLs. |
 | `KUSO_ALLOW_PRIVATE_OUTBOUND` | off | `true` lets webhooks and other server-side requests reach private addresses. |
 | `KUSO_BLOCK_CIDRS` | unset | Extra comma-separated CIDRs that server-side requests may not reach. |
-| `KUSO_REVIEW_BASE_URL` | unset | Neutral host for reviewer links, such as `https://review.example.com/r`. Unset posts no link. |
+| `KUSO_REVIEW_BASE_URL` | unset | Neutral host for reviewer links, such as `https://review.example.com/r`. Unset posts no link. A decision made there is posted on the PR (GitHub App repos) and sent as a `preview.reviewed` notification. |
 | `KUSO_MCP_HTTP` | on | `off` removes the instance's own MCP endpoint at `/mcp`. |
 | `KUSO_METRICS_PUBLIC` | off | `true` serves `/metrics` without authentication. |
 | `KUSO_METRICS_SCRAPE_TOKEN` | from install | Bearer token the bundled Prometheus uses. |

@@ -348,7 +348,10 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 	if err := json.Unmarshal(body, &p); err != nil {
 		return fmt.Errorf("decode push: %w", err)
 	}
-	branch := strings.TrimPrefix(p.Ref, "refs/heads/")
+	branch, ok := strings.CutPrefix(p.Ref, "refs/heads/")
+	if !ok {
+		return nil // a tag: nothing deploys from one
+	}
 	repoFullName := p.Repository.FullName
 
 	projects, err := d.Kube.ListKusoProjects(ctx, d.Namespace)
@@ -442,11 +445,9 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 		d.Logger.Info("push → trigger builds", "project", proj.Name, "branch", branch, "services", len(svcItems), "pr", prNumber)
 
 		// Config-as-code: fetch kuso.yaml from the repo at the pushed
-		// ref and apply it before builds run. Best-effort — a parse/
-		// apply error, project mismatch, or missing file logs a
-		// warning and is otherwise ignored; builds still run. Guarded
-		// by d.Reconciler != nil (nil on kube-less installs) and the
-		// per-project configAsCode toggle.
+		// ref and apply it before builds run. A failure doesn't stop them
+		// (see applyConfigOnPush). Guarded by d.Reconciler != nil (nil on
+		// kube-less installs) and the per-project configAsCode toggle.
 		//
 		// DEFAULT BRANCH ONLY: a non-default branch (e.g. `staging`) that a
 		// persistent env tracks builds + promotes its IMAGE, but must not
@@ -455,28 +456,17 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 		// stays sourced from the project's default branch.
 		if branch == projectDefaultBranch(&proj) &&
 			d.Reconciler != nil && d.Client != nil && configAsCodeEnabled(&proj) && headSHA != "" {
-			owner, repoName := splitFullName(repoFullName)
 			installationID := int64(0)
 			if proj.Spec.GitHub != nil {
 				installationID = proj.Spec.GitHub.InstallationID
 			}
-			if owner == "" || repoName == "" || installationID == 0 {
-				d.Logger.Warn("config-as-code skipped: missing owner/repo or installation id",
-					"project", proj.Name, "repo", repoFullName)
-			} else {
-				fetch := func(ctx context.Context, o, r, rf, path string) ([]byte, bool, error) {
-					return d.Client.GetFile(ctx, installationID, o, r, rf, path)
-				}
-				apply := func(ctx context.Context, parsed *spec.File) error {
-					return d.applyPushedConfig(ctx, &proj, svcItems, repoFullName, p.Pusher.Name, headSHA, parsed)
-				}
-				if err := applyConfigFromRepo(ctx, fetch, apply, owner, repoName, headSHA, proj.Name); err != nil {
-					// Do NOT return — builds must still run.
-					d.Logger.Warn("config-as-code apply", "project", proj.Name, "err", err)
-				} else {
-					d.Logger.Info("config-as-code applied", "project", proj.Name)
-				}
-			}
+			d.applyConfigOnPush(ctx, &proj, projects, svcItems, configPush{
+				installationID: installationID,
+				repoFullName:   repoFullName,
+				branch:         branch,
+				sha:            headSHA,
+				pusher:         p.Pusher.Name,
+			})
 		}
 
 		// Without the tracked branches a staging push would look like a
@@ -813,9 +803,8 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 	}
 	// Reviewer page (v0.17.0 Phase 2). Only fires on the event that
 	// first brings the preview up — we don't re-post the URL on every
-	// push to the same PR (would spam the conversation). Idempotent at
-	// the DB layer: CreatePreviewReview returns the existing row on
-	// (project, prNumber) collision.
+	// push to the same PR (would spam the conversation), and on a reopen,
+	// which opens the closed row again.
 	//
 	// Gate on previewDeployed > 0: if no service matched the PR's
 	// repo (or all had previews disabled / failed to deploy), there
@@ -823,7 +812,7 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 	// comment with a reviewer URL is a lie — the link would open a
 	// review page for a preview that doesn't exist. Only advertise
 	// a reviewer surface when at least one preview actually came up.
-	if previewFirstDeploy(pr.Action) && previewDeployed > 0 {
+	if (previewFirstDeploy(pr.Action) || pr.Action == PRActionReopened) && previewDeployed > 0 {
 		d.ensureReviewerSurface(ctx, proj, pr)
 	}
 	return errors.Join(failed...)
@@ -832,7 +821,7 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 // teardownPreview removes PR #N's preview for the services in proj that
 // track the PR's repo. PR numbers are per repo, so in a multi-repo project
 // another repo's PR #N may have its own preview; that one is left alone,
-// and so are the per-PR clone DBs and reviewer row both PRs share (they are
+// and so are the per-PR clone DBs both PRs share (they are
 // keyed by project + N) until the last preview for #N is gone.
 func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject, svcItems []unstructured.Unstructured, pr *PullRequestEvent, previewsOn bool) error {
 	ns := d.nsFor(ctx, proj.Name)
@@ -880,6 +869,10 @@ func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject
 		removed = append(removed, strings.TrimPrefix(fqn, proj.Name+"-"))
 	}
 	d.previewRemoved(ctx, proj.Name, targetOf(pr), removed)
+	// The reviewer row is this repo's PR alone (audit history stays).
+	if _, closed := d.prClosedAt(ctx, pr.Repo, pr.Number); closed {
+		d.closeReviewerSurface(ctx, proj.Name, pr.RepoID, pr.Number)
+	}
 	others, err := d.otherPreviewEnvsForPR(ctx, ns, proj.Name, pr.Number, envNames)
 	if err != nil {
 		// Unknown: keep the shared clones rather than drop a DB another
@@ -913,8 +906,8 @@ func (d *Dispatcher) teardownPreview(ctx context.Context, proj *kube.KusoProject
 	if !closed(ctx) {
 		return errors.Join(failed...)
 	}
-	// Close the reviewer row (audit history stays).
-	d.closeReviewerSurface(ctx, proj.Name, pr.Number)
+	// A row from before rows named their repo.
+	d.closeReviewerSurface(ctx, proj.Name, "", pr.Number)
 	return errors.Join(failed...)
 }
 
@@ -2511,9 +2504,8 @@ func mergePreviewEnvVars(base, overrides []kube.KusoEnvVar) []kube.KusoEnvVar {
 	return out
 }
 
-// ensureReviewerSurface creates a PreviewReview row (idempotent on
-// project + PR number) and posts the magic-link reviewer URL as a
-// GitHub PR comment. Best-effort: any failure logs but doesn't
+// ensureReviewerSurface makes sure the PR has an open PreviewReview row, and
+// posts the magic-link reviewer URL as a PR comment when the row is new. Best-effort: any failure logs but doesn't
 // propagate — the preview env is already up and serving, the
 // missing reviewer URL is a UX regression not a correctness one.
 //
@@ -2534,8 +2526,9 @@ func (d *Dispatcher) ensureReviewerSurface(ctx context.Context, proj *kube.KusoP
 	if reviewerEmail == "" && proj.Spec.Previews != nil {
 		reviewerEmail = proj.Spec.Previews.DefaultReviewerEmail
 	}
-	row, err := d.DB.CreatePreviewReview(ctx, db.PreviewReview{
+	row, created, err := d.DB.CreatePreviewReview(ctx, db.PreviewReview{
 		Project:       proj.Name,
+		Repo:          pr.RepoID,
 		PRNumber:      pr.Number,
 		PRTitle:       pr.Title,
 		PRBody:        pr.Body,
@@ -2548,17 +2541,24 @@ func (d *Dispatcher) ensureReviewerSurface(ctx context.Context, proj *kube.KusoP
 		d.Logger.Warn("preview review row", "project", proj.Name, "pr", pr.Number, "err", err)
 		return
 	}
+	if !created {
+		return // its link is in the conversation already
+	}
 	// Hash-form URL (kuso/web ships under output:export which can't
 	// pre-render dynamic [param] routes). The reviewer page reads the
 	// hash client-side and fetches /api/reviews/<token>.
 	reviewURL := strings.TrimRight(d.ReviewBaseURL, "/") + "#" + row.Token
+	decisionGoesTo := "The decision goes to the project's notifications."
+	if d.reviewForge(proj, pr.RepoID, pr.Number) != nil {
+		decisionGoesTo = "The decision posts back to this PR."
+	}
 	body := fmt.Sprintf(`🔍 **Preview ready for review**
 
 Reviewer URL (share with the client): %s
 
-This link lets the reviewer open the preview, leave a comment, and approve / request changes / deny without a kuso account. The decision posts back to this PR.
+This link lets the reviewer open the preview, leave a comment, and approve / request changes / deny without a kuso account. %s
 
-_Auto-generated by kuso %s preview reviewer._`, reviewURL, version.Version())
+_Auto-generated by kuso %s preview reviewer._`, reviewURL, decisionGoesTo, version.Version())
 	if err := d.forgeFor(proj, pr).PostComment(ctx, body); err != nil {
 		d.Logger.Warn("preview review: PR comment",
 			"project", proj.Name, "pr", pr.Number, "err", err)
@@ -2568,11 +2568,11 @@ _Auto-generated by kuso %s preview reviewer._`, reviewURL, version.Version())
 // closeReviewerSurface stamps closedAt on the PreviewReview row so
 // it drops out of the active-reviews list. Called from the PR-close
 // branch. Doesn't delete — the row stays as audit history.
-func (d *Dispatcher) closeReviewerSurface(ctx context.Context, project string, prNumber int) {
+func (d *Dispatcher) closeReviewerSurface(ctx context.Context, project, repo string, prNumber int) {
 	if d.DB == nil {
 		return
 	}
-	if err := d.DB.ClosePreviewReview(ctx, project, prNumber); err != nil {
+	if err := d.DB.ClosePreviewReview(ctx, project, repo, prNumber); err != nil {
 		d.Logger.Warn("preview review close", "project", project, "pr", prNumber, "err", err)
 	}
 }

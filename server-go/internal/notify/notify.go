@@ -103,6 +103,9 @@ const (
 	// before; reclaimed once it and its data are deleted.
 	EventPreviewReclaimSoon EventType = "preview.reclaim_soon"
 	EventPreviewReclaimed   EventType = "preview.reclaimed"
+	// EventPreviewReviewed: someone with a preview's reviewer link approved
+	// it, asked for changes or denied it.
+	EventPreviewReviewed EventType = "preview.reviewed"
 	// EventUpdateAvailable fires once per new kuso release the updater
 	// poll sees. Nothing installs until an admin presses Update.
 	EventUpdateAvailable EventType = "update.available"
@@ -206,6 +209,7 @@ var EventCatalogue = []EventTypeInfo{
 	{EventSandboxExpired, "Sandbox expired", "jobs", ""},
 	{EventPreviewReclaimSoon, "Idle preview about to be removed", "build", ""},
 	{EventPreviewReclaimed, "Idle preview removed", "build", ""},
+	{EventPreviewReviewed, "Preview approved or refused by its reviewer", "build", ""},
 	{EventNodeUnreachable, "Node unreachable", "nodes", "@here"},
 	{EventNodeRecovered, "Node recovered", "nodes", ""},
 	{EventNodeUpdatesAvailable, "Host updates available", "nodes", ""},
