@@ -75,6 +75,8 @@ func TestNextDigest(t *testing.T) {
 		{"not probed", "2026-12-21 a b", []Advisory{n("a", 2, false), {Node: "b"}}, false, "2026-12-21 a b"},
 		{"a week later", "2026-12-15 a", []Advisory{n("a", 2, false)}, true, "2026-12-22 a"},
 		{"stored by an older server", "2026-12-21", []Advisory{n("a", 2, false)}, false, "2026-12-21 a"},
+		{"patched, reboot outstanding", "2026-12-21 a*", []Advisory{n("a", 0, true)}, false, "2026-12-21 a*"},
+		{"patched without the reboot", "2026-12-21 a", []Advisory{n("a", 0, true)}, true, "2026-12-22 a*"},
 		{"all patched", "2026-12-21 a", []Advisory{n("a", 0, false)}, false, "2026-12-21 "},
 	} {
 		send, next := nextDigest(day, parseDigestState(c.last), c.all)
@@ -104,6 +106,11 @@ func TestAggregateTitleBody(t *testing.T) {
 		if !contains(body, want) {
 			t.Errorf("body = %q, want to contain %q", body, want)
 		}
+	}
+
+	title, rebootOnly := aggregateTitleBody([]Advisory{{Node: "n", RebootRequired: true}})
+	if title != "⚠ 1 node needs a reboot to finish host updates" || !contains(rebootOnly, "**n** — updates installed · reboot required") {
+		t.Errorf("reboot only: %q %q", title, rebootOnly)
 	}
 
 	// Single node, singular wording, no reboot.

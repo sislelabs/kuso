@@ -56,7 +56,17 @@ type Advisory struct {
 // HasUpdates reports whether this advisory represents actionable
 // updates (a supported pkg manager with a positive count).
 func (a Advisory) HasUpdates() bool {
-	return a.Present && a.Count > 0 && a.PkgMgr != "" && a.PkgMgr != "unsupported"
+	return a.supported() && a.Count > 0
+}
+
+func (a Advisory) supported() bool {
+	return a.Present && a.PkgMgr != "" && a.PkgMgr != "unsupported"
+}
+
+// Pending reports whether the node has updates to install, or installed ones
+// that only take effect after a reboot.
+func (a Advisory) Pending() bool {
+	return a.HasUpdates() || (a.supported() && a.RebootRequired)
 }
 
 // ParseAnnotation decodes a node's pkg-updates annotation value into an
@@ -124,7 +134,7 @@ func (s digestState) String() string {
 	return out
 }
 
-// nextDigest compares the nodes with updates to what the last digest said.
+// nextDigest compares the pending nodes to what the last digest said.
 // It is sent when a node or a needed reboot is new, and again after a week
 // if nothing was done; the same list every day is noise. next is what to
 // remember either way.
@@ -134,7 +144,7 @@ func nextDigest(now time.Time, last digestState, all []Advisory) (send bool, nex
 	for _, a := range all {
 		reboot, before := last.nodes[a.Node]
 		switch {
-		case a.HasUpdates():
+		case a.Pending():
 			next.nodes[a.Node] = a.RebootRequired
 			grew = grew || !before || (a.RebootRequired && !reboot)
 		case !a.Present && before: // not probed right now
@@ -155,12 +165,15 @@ func nextDigest(now time.Time, last digestState, all []Advisory) (send bool, nex
 const nodesURL = "/settings/nodes"
 
 // aggregateTitleBody renders the digest copy for every node
-// that currently has actionable updates. advisories must be pre-filtered
-// to HasUpdates()==true and non-empty (the caller checks). The body
+// that currently has something pending. advisories must be pre-filtered
+// to Pending()==true and non-empty (the caller checks). The body
 // is one line per node.
 func aggregateTitleBody(advisories []Advisory) (title, body string) {
-	reboots := 0
+	reboots, patches := 0, 0
 	for _, a := range advisories {
+		if a.Count > 0 {
+			patches++
+		}
 		if a.RebootRequired {
 			reboots++
 		}
@@ -172,6 +185,8 @@ func aggregateTitleBody(advisories []Advisory) (title, body string) {
 	}
 	title = "⚠ " + notify.Plural(n, "node") + need + " host updates"
 	switch {
+	case patches == 0:
+		title = "⚠ " + notify.Plural(n, "node") + need + " a reboot to finish host updates"
 	case reboots == n:
 		title += " and a reboot"
 	case reboots > 0:
@@ -180,6 +195,10 @@ func aggregateTitleBody(advisories []Advisory) (title, body string) {
 	for _, a := range advisories {
 		// The probe reports a total count only (no security split), so
 		// the count is what gets bolded.
+		if a.Count == 0 {
+			body += "• **" + a.Node + "** — updates installed · reboot required\n"
+			continue
+		}
 		line := "• **" + a.Node + "** — **" + itoa(a.Count) + "** update"
 		if a.Count != 1 {
 			line += "s"
@@ -212,9 +231,9 @@ func digestEvent(advisories []Advisory) notify.Event {
 	}
 }
 
-// updatesDoneEvent closes the digest: no node has updates left.
+// updatesDoneEvent closes the digest: no node has updates or a reboot left.
 func updatesDoneEvent() notify.Event {
-	msg := "No node has pending host package updates."
+	msg := "No node has pending host package updates or needs a reboot."
 	return notify.Event{
 		Type: notify.EventNodeUpdatesAvailable, Severity: "info", URL: nodesURL,
 		Title: "✓ Hosts are up to date", Description: msg, Body: msg,

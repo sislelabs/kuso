@@ -676,3 +676,30 @@ func TestApplyRefusesARebootUnderADataJob(t *testing.T) {
 		t.Errorf("without a reboot: %v", err)
 	}
 }
+
+// Patched without a reboot, or with the drain blocked, the node reports no
+// updates left; the reboot the apply asked for must still be possible.
+func TestApplyRebootsAPatchedNode(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, c := range []struct {
+		probe       string
+		allowReboot bool
+		want        string
+	}{
+		{`{"count":0,"rebootRequired":true,"pkgMgr":"apt"}`, true, ""},
+		{`{"count":0,"rebootRequired":true,"pkgMgr":"apt"}`, false, "--allow-reboot"},
+		{`{"count":0,"rebootRequired":false,"pkgMgr":"apt"}`, true, "no applicable updates"},
+		{`{"count":0,"rebootRequired":true,"pkgMgr":"unsupported"}`, true, "no applicable updates"},
+	} {
+		cs := kubefake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "a", Annotations: map[string]string{Annotation: c.probe}}})
+		err := (&Watcher{Kube: &kube.Client{Clientset: cs}}).Apply(ctx, "a", c.allowReboot)
+		if c.want == "" {
+			if err != nil {
+				t.Errorf("%s reboot=%v: %v", c.probe, c.allowReboot, err)
+			}
+		} else if !errors.Is(err, ErrNothingToDo) || !strings.Contains(err.Error(), c.want) {
+			t.Errorf("%s reboot=%v: err = %v, want %q", c.probe, c.allowReboot, err, c.want)
+		}
+	}
+}
