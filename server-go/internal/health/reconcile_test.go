@@ -176,10 +176,11 @@ func TestCrashEventsNobodyTracksClose(t *testing.T) {
 		openRow(2, notify.EventAddonCrashed, "shop", "", map[string]string{"addon": "db"}),
 	}}
 	h.w.Feed = feed
+	look := h.w.closeOver
 	check := func(when string, want ...int64) {
 		t.Helper()
 		h.now = h.now.Add(closeOverEvery)
-		h.w.closeOver(context.Background())
+		look(context.Background())
 		if got := feed.ids(); !slices.Equal(got, want) {
 			t.Fatalf("%s: closed %v, want %v", when, feed.closed, want)
 		}
@@ -195,6 +196,7 @@ func TestCrashEventsNobodyTracksClose(t *testing.T) {
 	h.tick(t, starting, addonPod(""))
 	check("service not ready yet", 2)
 	h.tick(t)
+	look = h.w.tick
 	check("service stopped", 1, 2)
 	if !strings.Contains(feed.closed[1], "shop/api") {
 		t.Fatalf("title %q", feed.closed[1])
