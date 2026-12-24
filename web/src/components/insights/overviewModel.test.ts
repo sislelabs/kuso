@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Insights, InsightsPoint, InsightsService } from "@/features/insights";
-import { buildHref, findOutliers, findWaste, foldFailedBuilds, liveFailedBuilds, memoryGrowth } from "./overviewModel";
+import { buildHref, findOutliers, findWaste, foldFailedBuilds, liveFailedBuilds, memoryGrowth, unreadMetrics } from "./overviewModel";
 
 const MiB = 1024 * 1024;
 const until = 1_800_000_000;
@@ -123,5 +123,12 @@ describe("liveFailedBuilds", () => {
       "/projects/p?service=web&tab=deployments&build=p-web-2",
     ]);
     expect(buildHref({ ...b, at: at(1) })).toBe("/projects/p?service=web");
+  });
+});
+
+describe("unreadMetrics", () => {
+  it("names what couldn't be read", () => {
+    expect(unreadMetrics(data([]))).toEqual([]);
+    expect(unreadMetrics(data([], { requestsAvailable: false }))).toEqual([expect.stringContaining("no traffic")]);
   });
 });
