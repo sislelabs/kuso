@@ -576,6 +576,9 @@ if [ -z "${SRC_DB}" ]; then
   if [ "$(printf '%s\n' "${DBS}" | grep -c .)" = 1 ]; then SRC_DB="${DBS}"; else SRC_DB="${MONGO_DB}"; fi
 fi
 set -- --archive=/tmp/dump.archive.gz --gzip --drop --uri "${MONGO_SERVER}" --nsExclude 'admin.system.*' --nsExclude 'config.*'
+//go:embed scripts/mongo-users.py
+var mongoUsersPy string
+
 if [ -n "${MONGO_DB}" ] && [ -n "${SRC_DB}" ] && [ "${SRC_DB}" != "${MONGO_DB}" ]; then
   if printf '%s\n' "${DBS}" | grep -qxF "${MONGO_DB}"; then
     echo "==> the dump's database ${SRC_DB} would go into ${MONGO_DB}, but the dump holds a ${MONGO_DB} of its own; restore into an addon whose database has another name. Nothing was touched" >&2; exit 1
@@ -594,10 +597,12 @@ fi
 echo "==> restoring via mongorestore: $(printf '%s ' ${DBS})"
 mongorestore "$@"
 # Merged without --drop: users and roles made since the dump stay, and kuso's
-# own user is in neither.
+# own user is in neither. MongoDB 7 and older refuse both without the dump's
+# auth version; mongorestore reads that and restores no version.
 if [ -n "${USERS_KEY}" ]; then
-  mongorestore --uri "${MONGO_SERVER}" --archive=/tmp/dump.archive.gz --gzip --nsInclude 'admin.system.roles'
-  mongorestore --uri "${MONGO_SERVER}" --archive=/tmp/users.archive.gz --gzip --nsInclude 'admin.system.users'
+  mongorestore --uri "${MONGO_SERVER}" --archive=/tmp/dump.archive.gz --gzip --nsInclude 'admin.system.roles' --nsInclude 'admin.system.version'
+  gunzip -c /tmp/users.archive.gz | python3 -c "${UNPACK_USERS}" /tmp/users
+  mongorestore --uri "${MONGO_SERVER}" --dir=/tmp/users
 fi
 echo "==> done"
 `
@@ -642,6 +647,7 @@ echo "==> piping into mysql"
 # identity is NOT verified. MySQL self-signs its cert and kuso issues no CA
 # to check it against; the connection stays in-cluster to the addon's
 # Service. A per-addon CA would let this verify.
+UNPACK_USERS=` + shellQuote(mongoUsersPy) + `
 cat > /tmp/generated.awk <<'KUSOAWK'
 ` + mysqlGeneratedAwk + `KUSOAWK
 # The app user can create neither a view, routine, trigger or event whose
