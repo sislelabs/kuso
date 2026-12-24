@@ -43,25 +43,25 @@ type Application struct {
 	// multiple domains into one string, we split.
 	FQDN string `json:"fqdn"`
 	// Build/runtime knobs.
-	BuildCommand        string `json:"build_command,omitempty"`
-	InstallCommand      string `json:"install_command,omitempty"`
-	StartCommand        string `json:"start_command,omitempty"`
+	BuildCommand   string `json:"build_command,omitempty"`
+	InstallCommand string `json:"install_command,omitempty"`
+	StartCommand   string `json:"start_command,omitempty"`
 	// Dockerfile is the text of an app made from a pasted Dockerfile.
-	Dockerfile          string `json:"dockerfile,omitempty"`
-	DockerfileLocation  string `json:"dockerfile_location,omitempty"`
-	DockerfileTarget    string `json:"dockerfile_target_build,omitempty"`
-	PortsExposes        string `json:"ports_exposes,omitempty"` // comma-separated
-	PortsMappings       string `json:"ports_mappings,omitempty"`
-	HealthCheckEnabled  bool   `json:"health_check_enabled,omitempty"`
-	HealthCheckPath     string `json:"health_check_path,omitempty"`
-	HealthCheckPort     string `json:"health_check_port,omitempty"`
-	PublishDirectory    string `json:"publish_directory,omitempty"`
+	Dockerfile         string `json:"dockerfile,omitempty"`
+	DockerfileLocation string `json:"dockerfile_location,omitempty"`
+	DockerfileTarget   string `json:"dockerfile_target_build,omitempty"`
+	PortsExposes       string `json:"ports_exposes,omitempty"` // comma-separated
+	PortsMappings      string `json:"ports_mappings,omitempty"`
+	HealthCheckEnabled bool   `json:"health_check_enabled,omitempty"`
+	HealthCheckPath    string `json:"health_check_path,omitempty"`
+	HealthCheckPort    string `json:"health_check_port,omitempty"`
+	PublishDirectory   string `json:"publish_directory,omitempty"`
 	// build_pack=dockerimage: a prebuilt registry image, no git repo.
 	DockerRegistryImageName string `json:"docker_registry_image_name,omitempty"`
 	DockerRegistryImageTag  string `json:"docker_registry_image_tag,omitempty"`
-	EnvironmentID       int    `json:"environment_id"`
-	CreatedAt           string `json:"created_at"`
-	UpdatedAt           string `json:"updated_at"`
+	EnvironmentID           int    `json:"environment_id"`
+	CreatedAt               string `json:"created_at"`
+	UpdatedAt               string `json:"updated_at"`
 }
 
 // Service is Coolify's pre-baked one-click stack (a docker-compose
@@ -80,18 +80,18 @@ type Service struct {
 // The redis variant returns "standalone-redis" — we strip the prefix
 // when mapping onto kuso addon kinds.
 type Database struct {
-	UUID            string `json:"uuid"`
-	Name            string `json:"name"`
-	DatabaseType    string `json:"database_type"`
-	Image           string `json:"image,omitempty"`
-	EnvironmentID   int    `json:"environment_id"`
-	IsPublic        bool   `json:"is_public,omitempty"`
-	PublicPort      int    `json:"public_port,omitempty"`
-	InternalDBURL   string `json:"internal_db_url,omitempty"`
-	ExternalDBURL   string `json:"external_db_url,omitempty"`
-	IsLogDrain      bool   `json:"is_log_drain_enabled,omitempty"`
-	CreatedAt       string `json:"created_at"`
-	UpdatedAt       string `json:"updated_at"`
+	UUID          string `json:"uuid"`
+	Name          string `json:"name"`
+	DatabaseType  string `json:"database_type"`
+	Image         string `json:"image,omitempty"`
+	EnvironmentID int    `json:"environment_id"`
+	IsPublic      bool   `json:"is_public,omitempty"`
+	PublicPort    int    `json:"public_port,omitempty"`
+	InternalDBURL string `json:"internal_db_url,omitempty"`
+	ExternalDBURL string `json:"external_db_url,omitempty"`
+	IsLogDrain    bool   `json:"is_log_drain_enabled,omitempty"`
+	CreatedAt     string `json:"created_at"`
+	UpdatedAt     string `json:"updated_at"`
 	// Postgres-specific (omitempty silently noop on other kinds):
 	PostgresUser     string `json:"postgres_user,omitempty"`
 	PostgresPassword string `json:"postgres_password,omitempty"`
