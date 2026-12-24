@@ -3,6 +3,7 @@ package errorscan
 import (
 	"context"
 	"fmt"
+	"strings"
 )
 
 // Rows written before fingerprints ignored timestamps/durations and before
@@ -59,6 +60,11 @@ func (s *Scanner) refingerprintStep(ctx context.Context) error {
 		}
 		for _, r := range rows {
 			title := titleFromRaw(r.RawLine)
+			if title == pyTitleLost && r.Message != "" {
+				// The stored text was cut before the exception line; the
+				// scanner saw it whole when it named the group.
+				title = canonicalTitle(r.Message, strings.Split(r.RawLine, "\n"))
+			}
 			fp, msg := fingerprintFor(title), truncateForMessage(title)
 			if fp != r.Fingerprint || msg != r.Message {
 				if err := s.DB.SetErrorEventFingerprint(ctx, r.ID, fp, msg); err != nil {
