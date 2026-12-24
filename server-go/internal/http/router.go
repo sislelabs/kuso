@@ -400,6 +400,9 @@ func NewRouter(d Deps) http.Handler {
 	// bearer-gated subrouter below.
 	if d.DB != nil {
 		reviewH := &httphandlers.PreviewReviewHandler{DB: d.DB, Kube: d.Kube, Namespace: d.Namespace}
+		if d.Previews != nil {
+			reviewH.Announce = d.Previews.AnnounceReviewDecision
+		}
 		reviewH.Mount(r)
 	}
 

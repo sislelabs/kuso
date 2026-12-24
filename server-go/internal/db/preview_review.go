@@ -2,8 +2,8 @@
 // table definition. Rows are created by the dispatcher on PR open
 // when at least one service in the project has spec.previews.reviewUrl=true.
 // They're updated when the reviewer clicks Approve / Request Changes /
-// Deny on the public reviewer page, then read by the dispatcher's
-// PR-comment hook to post the decision back to GitHub.
+// Deny on the public reviewer page, which the dispatcher then posts on the
+// pull request (github.AnnounceReviewDecision).
 
 package db
 
@@ -31,6 +31,7 @@ var ErrReviewClosed = errors.New("review is closed")
 type PreviewReview struct {
 	ID              string
 	Project         string
+	Repo            string // kube.RepoIdentity of the PR's repo, "" on old rows
 	PRNumber        int
 	PRTitle         string
 	PRBody          string
@@ -47,15 +48,32 @@ type PreviewReview struct {
 	ClosedAt        *time.Time
 }
 
-// CreatePreviewReview inserts a new reviewer row + mints a fresh
-// 32-byte hex token. Idempotent on (project, prNumber) — re-running
-// for the same PR returns the existing row instead of creating a
-// duplicate (handles PR sync events that re-fire the dispatcher).
-func (d *DB) CreatePreviewReview(ctx context.Context, in PreviewReview) (*PreviewReview, error) {
-	if existing, err := d.GetPreviewReviewByPR(ctx, in.Project, in.PRNumber); err == nil && existing != nil {
-		return existing, nil
-	} else if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		return nil, fmt.Errorf("check existing review: %w", err)
+// CreatePreviewReview returns the PR's reviewer row, inserting one with a
+// fresh 32-byte hex token when it has none; created says which. A PR that
+// was closed and reopened keeps its row, open again, so the link already in
+// its conversation works.
+func (d *DB) CreatePreviewReview(ctx context.Context, in PreviewReview) (rev *PreviewReview, created bool, err error) {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, false, fmt.Errorf("begin review: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	// Two replicas may handle two events of one PR at once.
+	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock(hashtext('previewreview:' || $1 || ':' || $2::text))`, in.Project, in.PRNumber); err != nil {
+		return nil, false, fmt.Errorf("lock review: %w", err)
+	}
+	// A row without a repo is from before the column: it is this PR's.
+	existing, err := scanPreviewReview(tx.QueryRowContext(ctx, `
+		UPDATE "PreviewReview" SET "closedAt" = NULL, "repo" = $3
+		 WHERE id = (SELECT id FROM "PreviewReview"
+		              WHERE project = $1 AND "prNumber" = $2 AND "repo" IN ($3, '')
+		              ORDER BY "repo" DESC, "createdAt" LIMIT 1)
+		RETURNING `+previewReviewCols, in.Project, in.PRNumber, in.Repo))
+	if err == nil {
+		return existing, false, tx.Commit()
+	}
+	if !errors.Is(err, sql.ErrNoRows) {
+		return nil, false, fmt.Errorf("check existing review: %w", err)
 	}
 	if in.ID == "" {
 		in.ID = randomHexID(16)
@@ -66,44 +84,33 @@ func (d *DB) CreatePreviewReview(ctx context.Context, in PreviewReview) (*Previe
 	if in.CreatedAt.IsZero() {
 		in.CreatedAt = time.Now().UTC()
 	}
-	_, err := d.ExecContext(ctx, `
+	if _, err := tx.ExecContext(ctx, `
 		INSERT INTO "PreviewReview"
-		    (id, project, "prNumber", "prTitle", "prBody", "prAuthor",
+		    (id, project, "repo", "prNumber", "prTitle", "prBody", "prAuthor",
 		     "baseRef", "headRef", token, "reviewerEmail", "createdAt")
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
-	`, in.ID, in.Project, in.PRNumber, in.PRTitle, in.PRBody, in.PRAuthor,
-		in.BaseRef, in.HeadRef, in.Token, in.ReviewerEmail, in.CreatedAt)
-	if err != nil {
-		return nil, fmt.Errorf("insert review: %w", err)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
+	`, in.ID, in.Project, in.Repo, in.PRNumber, in.PRTitle, in.PRBody, in.PRAuthor,
+		in.BaseRef, in.HeadRef, in.Token, in.ReviewerEmail, in.CreatedAt); err != nil {
+		return nil, false, fmt.Errorf("insert review: %w", err)
 	}
-	return &in, nil
+	return &in, true, tx.Commit()
 }
 
 // GetPreviewReviewByToken is the path the public reviewer page uses.
 // Token is the only credential the reviewer carries.
 func (d *DB) GetPreviewReviewByToken(ctx context.Context, token string) (*PreviewReview, error) {
-	return d.getOnePreviewReview(ctx, `token = $1`, token)
+	return scanPreviewReview(d.QueryRowContext(ctx, `SELECT `+previewReviewCols+` FROM "PreviewReview" WHERE token = $1`, token))
 }
 
-// GetPreviewReviewByPR is the dispatcher's lookup path on PR sync /
-// PR close events.
-func (d *DB) GetPreviewReviewByPR(ctx context.Context, project string, prNumber int) (*PreviewReview, error) {
-	return d.getOnePreviewReview(ctx, `project = $1 AND "prNumber" = $2`, project, prNumber)
-}
-
-func (d *DB) getOnePreviewReview(ctx context.Context, whereClause string, args ...any) (*PreviewReview, error) {
-	row := d.QueryRowContext(ctx, `
-		SELECT id, project, "prNumber", "prTitle", "prBody", "prAuthor",
+const previewReviewCols = `id, project, "repo", "prNumber", "prTitle", "prBody", "prAuthor",
 		       "baseRef", "headRef", token, "reviewerEmail",
 		       decision, "decisionComment", "decidedAt", "decidedBy",
-		       "createdAt", "closedAt"
-		  FROM "PreviewReview"
-		 WHERE `+whereClause+`
-		 LIMIT 1
-	`, args...)
+		       "createdAt", "closedAt"`
+
+func scanPreviewReview(row *sql.Row) (*PreviewReview, error) {
 	var r PreviewReview
 	if err := row.Scan(
-		&r.ID, &r.Project, &r.PRNumber, &r.PRTitle, &r.PRBody, &r.PRAuthor,
+		&r.ID, &r.Project, &r.Repo, &r.PRNumber, &r.PRTitle, &r.PRBody, &r.PRAuthor,
 		&r.BaseRef, &r.HeadRef, &r.Token, &r.ReviewerEmail,
 		&r.Decision, &r.DecisionComment, &r.DecidedAt, &r.DecidedBy,
 		&r.CreatedAt, &r.ClosedAt,
@@ -158,12 +165,12 @@ func (d *DB) SetPreviewReviewDecision(ctx context.Context, token, decision, comm
 // ClosePreviewReview stamps closedAt so the row sits in the audit
 // log instead of the live-previews list. Called on PR merge/close.
 // Doesn't delete the row — review history survives env-CR cleanup.
-func (d *DB) ClosePreviewReview(ctx context.Context, project string, prNumber int) error {
+func (d *DB) ClosePreviewReview(ctx context.Context, project, repo string, prNumber int) error {
 	_, err := d.ExecContext(ctx, `
 		UPDATE "PreviewReview"
-		   SET "closedAt" = $3
-		 WHERE project = $1 AND "prNumber" = $2 AND "closedAt" IS NULL
-	`, project, prNumber, time.Now().UTC())
+		   SET "closedAt" = $4
+		 WHERE project = $1 AND "repo" = $2 AND "prNumber" = $3 AND "closedAt" IS NULL
+	`, project, repo, prNumber, time.Now().UTC())
 	return err
 }
 
