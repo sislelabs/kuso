@@ -121,6 +121,19 @@ latest("false", "v0.58.2")
 latest("false", "v0.59.5")
 latest("true", "v0.59.11")
 latest("false", "v0.60.0-rc.1")
+# A final carries its candidates: a breaking one makes it breaking, and a
+# candidate is never the release before the next one.
+publish("v0.60.0-rc.1", True, "v0.59.0")
+refused("v0.60.0-rc.1 was shipped as breaking", GREEN, version="v0.60.0")
+refused("v0.60.0-rc.1 was shipped as breaking", GREEN, version="v0.60.1")
+ships("true green []", GREEN, version="v0.60.0", breaking="yes")
+ships("false green []", GREEN, version="v0.60.0-rc.2")
+min_server("v0.59.0", "v0.60.0", breaking="yes")
+rc, out = gate(GREEN, version="v0.60.0", dry="1")
+assert rc == 0 and "v0.60.0-rc.1 was shipped as breaking" in out, out
+publish("v0.60.0-rc.1", False, "v0.59.0")
+ships("false green []", GREEN, version="v0.60.0")
+os.remove(os.path.join(releases, "v0.60.0-rc.1"))
 # A published version is never shipped again; a dry run only warns.
 refused("v0.59.0 is already published", GREEN, version="v0.59.0")
 refused("v0.58.1 is already published", GREEN, version="v0.58.1", breaking="yes")
