@@ -347,27 +347,38 @@ PGPASSWORD=$(kubectl -n kuso get secret kuso-postgres-conn -o jsonpath='{.data.p
 ## CNPG password divergence (rare)
 
 In v0.9.38+ the bundled metadata DB is a CloudNativePG-managed Cluster.
-The `kuso-postgres-conn` Secret holds the credentials kuso-server reads
-to connect; the password authoritatively comes from CNPG's own
-`kuso-postgres-app` Secret (created during `bootstrap.initdb`). The
-`kuso-postgres-dsn-stamp` Job runs after every Cluster apply and copies
-the CNPG-managed password into `kuso-postgres-conn` — so if anything
-ever drifts, re-running the Job reconciles it.
+The `kuso-postgres-conn` Secret holds the password: CNPG creates the
+`kuso` role from it at bootstrap (`bootstrap.initdb.secret`), and
+kuso-server and the PgBouncer userlist read it. The
+`kuso-postgres-dsn-stamp` Job only copies that same password into the
+composed `dsn` key. It never reads anything else, so re-running it
+can't fix a mismatch.
 
-Symptoms of divergence:
-- kuso-server logs `pq: password authentication failed for user "kuso"`
-- `install.sh` warns `kuso-postgres-conn.password diverges from kuso-postgres-app.password`
+The password drifts when the Secret changes after bootstrap, for example
+when it was deleted and `install.sh` minted a new one while the role
+kept the old password.
 
-Recovery:
+Symptom: kuso-server logs `pq: password authentication failed for user "kuso"`.
+
+Recovery: set the role's password to the one in the Secret, then restart
+kuso-server. This changes neither the Cluster nor the Secret.
 
 ```bash
-# Re-run the dsn-stamp Job — it overwrites kuso-postgres-conn with
-# whatever CNPG actually has in kuso-postgres-app.
-kubectl -n kuso delete job kuso-postgres-dsn-stamp
-curl -sfL https://raw.githubusercontent.com/sislelabs/kuso/main/deploy/postgres.yaml | kubectl apply -f -
-kubectl -n kuso wait --for=condition=Complete job/kuso-postgres-dsn-stamp --timeout=300s
+PASS=$(kubectl -n kuso get secret kuso-postgres-conn -o jsonpath='{.data.password}' | base64 -d)
+PRIMARY=$(kubectl -n kuso get cluster kuso-postgres -o jsonpath='{.status.currentPrimary}')
+kubectl -n kuso exec -i "$PRIMARY" -c postgres -- \
+  psql -U postgres -v ON_ERROR_STOP=1 -v pass="$PASS" <<'SQL'
+ALTER ROLE kuso PASSWORD :'pass';
+SQL
 kubectl -n kuso rollout restart deployment kuso-server
 ```
+
+`password_encryption` is `md5` on this Cluster, so the new password is
+stored the way PgBouncer expects. Don't re-apply `deploy/postgres.yaml`
+from the repo to fix this: it carries `instances: 1` and a 10Gi volume,
+and on an HA or resized install that drops the standbys and asks for a
+smaller disk. `install.sh` rewrites both to the live values before it
+applies the file.
 
 If the Cluster itself is broken (failed bootstrap, missing
 `kuso-postgres-app` Secret, primary stuck `Pending`), the fix is a fresh

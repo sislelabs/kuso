@@ -1408,8 +1408,8 @@ else
     APP_PASS=$(kubectl -n kuso get secret kuso-postgres-app -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null || echo "")
     CONN_PASS=$(kubectl -n kuso get secret kuso-postgres-conn -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null || echo "")
     if [[ -n "$APP_PASS" && -n "$CONN_PASS" && "$APP_PASS" != "$CONN_PASS" ]]; then
-      warn "kuso-postgres-conn.password diverges from kuso-postgres-app.password — dsn-stamp should have caught this; kuso-server may fail to authenticate. To recover:"
-      warn "  kubectl -n kuso delete job kuso-postgres-dsn-stamp && kubectl apply -f deploy/postgres.yaml"
+      warn "kuso-postgres-conn.password diverges from kuso-postgres-app.password; kuso-server may fail to authenticate."
+      warn "  To recover, set the kuso role's password from kuso-postgres-conn: docs/BACKUP_RESTORE.md, \"CNPG password divergence\"."
     fi
   fi
 
@@ -1417,7 +1417,7 @@ else
   # but the dsn-stamp Job fully timed out. Operator can re-run the
   # Job; it's idempotent.
   if kubectl -n kuso get job kuso-postgres-dsn-stamp -o jsonpath='{.status.failed}' 2>/dev/null | grep -q '^[1-9]'; then
-    warn "dsn-stamp Job has failures — to retry: kubectl -n kuso delete job kuso-postgres-dsn-stamp && kubectl apply -f deploy/postgres.yaml"
+    warn "dsn-stamp Job has failures — to retry: kubectl -n kuso delete job kuso-postgres-dsn-stamp, then re-run this installer (it applies deploy/postgres.yaml with the live instances and volume size)"
   fi
 fi
 
