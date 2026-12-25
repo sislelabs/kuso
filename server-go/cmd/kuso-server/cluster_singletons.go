@@ -214,7 +214,7 @@ func (cp *controlPlane) startDeps(workCtx context.Context) depsTrigger {
 			Identity:  cp.ghDeps.Client.AppBotIdentity,
 			Logger:    logger.With("component", "deps"),
 
-			StatusesWritable: cp.ghDeps.Client.StatusesWritable,
+			MissingPermissions: cp.ghDeps.Client.MissingDepsPermissions,
 		}
 		if cp.ghDeps.Cache != nil {
 			depsCache := cp.ghDeps.Cache

@@ -40,10 +40,17 @@ const (
 
 var ErrDisabled = errors.New("dependency updates are turned off")
 
-// ErrCannotPostStatuses means an installation can't post commit statuses,
-// so kuso's deploy check would never reach its PRs and Renovate would
-// merge on CI alone. Such installations don't run.
-var ErrCannotPostStatuses = errors.New("GitHub App installation lacks statuses:write")
+// ErrMissingPermissions means the App installation lacks a permission a
+// run needs: GitHub would refuse the token, or (statuses:write) kuso's
+// deploy check would never reach the PRs and Renovate would merge on CI
+// alone. Such installations don't run.
+var ErrMissingPermissions = errors.New("GitHub App installation lacks permissions")
+
+// PermissionError says what installation inst lacks and how to fix it.
+func PermissionError(inst int64, missing []string) error {
+	return fmt.Errorf("%w for dependency updates: installation %d needs %s (add them in the App's settings on GitHub, then accept the new permissions on the account)",
+		ErrMissingPermissions, inst, strings.Join(missing, ", "))
+}
 
 // ImageFromEnv is the Renovate image: KUSO_DEPS_IMAGE or the pinned one.
 func ImageFromEnv() string {
@@ -69,9 +76,9 @@ type Worker struct {
 	// Installation resolves the installation of a repo whose services pin
 	// none; nil = those services are left out.
 	Installation InstallationResolver
-	// StatusesWritable gates each launch on the installation being able to
-	// post the deploy check; nil = no gate.
-	StatusesWritable func(ctx context.Context, inst int64) (bool, error)
+	// MissingPermissions lists what an installation lacks for a run; one
+	// that lacks anything isn't launched. nil = not checked.
+	MissingPermissions func(ctx context.Context, inst int64) ([]string, error)
 	// ChunkRepos is the most repos one Job runs; 0 = defaultChunkRepos.
 	ChunkRepos int
 	Now        func() time.Time
@@ -293,7 +300,7 @@ func (w *Worker) triggerRepoLocked(ctx context.Context, key string, jobs map[int
 	}
 	if err := w.launch(ctx, *target, runRepo, ""); err != nil {
 		w.log().Warn("deps: repo run", "repo", key, "err", err)
-		if errors.Is(err, ErrCannotPostStatuses) {
+		if errors.Is(err, ErrMissingPermissions) {
 			w.dequeueRepo(key) // no retry helps until someone grants it
 			return
 		}
@@ -572,13 +579,13 @@ func (w *Worker) launch(ctx context.Context, r Run, kind, continues string) erro
 		}
 		r.Repos = r.Repos[:limit]
 	}
-	if w.StatusesWritable != nil {
-		ok, err := w.StatusesWritable(ctx, r.InstallationID)
+	if w.MissingPermissions != nil {
+		missing, err := w.MissingPermissions(ctx, r.InstallationID)
 		if err != nil {
-			return fmt.Errorf("check statuses permission: %w", err)
+			return fmt.Errorf("check installation permissions: %w", err)
 		}
-		if !ok {
-			return fmt.Errorf("%w: installation %d (grant it in the App settings, then accept on the account)", ErrCannotPostStatuses, r.InstallationID)
+		if len(missing) > 0 {
+			return PermissionError(r.InstallationID, missing)
 		}
 	}
 	author := w.Author

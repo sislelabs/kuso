@@ -32,15 +32,24 @@ Open https://github.com/organizations/sislelabs/settings/apps/new and fill in:
 | Pull requests | Read & write |
 | Commit statuses | Read & write (`kuso/<service>` status on every build, `kuso/kuso.yml` on a push that applies the file) |
 | Checks | Read-only (wait-for-CI gate) |
+| Issues | Read-only (dependency updates; GitHub refuses the whole run without it) |
 | Deployments | Read & write |
-
-kuso flags installations that are missing `statuses:write` or `checks:read` — permission changes on the App only apply once each installation accepts them.
 
 ### Account permissions
 
 | Permission | Access |
 | --- | --- |
-| Email addresses | Read-only |
+| Email addresses | Read-only (sign-up with GitHub; the scopes kuso asks for have no effect on a GitHub App) |
+
+### Permissions on an App you already have
+
+Apps created before kuso asked for **Issues** and **Email addresses** don't get them by themselves. Add them on the App's settings page under **Permissions & events**, then accept the new permissions on every account that has the App installed. Until then:
+
+- `kuso doctor` lists installations that lack `statuses:write`, `checks:read` or `issues:read`.
+- Dependency updates don't run for an installation that lacks a permission they need. `kuso deps list` and the server log name it.
+- Without **Email addresses**, a new user's account gets their GitHub noreply address (`<id>+<login>@users.noreply.github.com`), which they can change in their profile. The server log says so. Existing users sign in as before.
+
+A new user whose GitHub account has no verified email address can't sign up; the login page says what to do.
 
 ### Subscribe to events
 

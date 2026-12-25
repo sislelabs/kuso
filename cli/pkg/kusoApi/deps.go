@@ -22,7 +22,8 @@ type BumpPR struct {
 	OpenedAt string `json:"openedAt"`
 }
 
-// DepsRepoError is a repo whose PRs couldn't be read.
+// DepsRepoError is a repo whose PRs couldn't be read, or that gets none
+// because its GitHub App installation lacks a permission.
 type DepsRepoError struct {
 	Project string `json:"project"`
 	Repo    string `json:"repo"`

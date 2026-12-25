@@ -766,6 +766,7 @@ func mountAuthenticatedRoutes(
 			}
 			if d.Github != nil && d.Github.Client != nil {
 				depsH.PRs = d.Github.Client
+				depsH.MissingPermissions = d.Github.Client.MissingDepsPermissions
 			}
 			if d.Github != nil && d.Github.Cache != nil {
 				cache := d.Github.Cache

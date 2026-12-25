@@ -26,10 +26,9 @@ type Client struct {
 
 	appTransport http.RoundTripper
 
-	// baseURL, when non-empty, overrides the go-github API base URL for
-	// the App client. Production leaves it empty (→ api.github.com); tests
-	// point it at an httptest server to assert request shapes (e.g. that
-	// MintRepoScopedToken carries the repository restriction).
+	// baseURL, when non-empty, overrides the API base URL of every client
+	// and token request. Production leaves it empty (→ api.github.com);
+	// tests point it at an httptest server.
 	baseURL string
 
 	mu         sync.Mutex
@@ -64,7 +63,11 @@ const apiTimeout = 30 * time.Second
 // App returns a go-github client signed with the App JWT. Use for
 // App-level calls only (e.g. ListInstallations).
 func (c *Client) App() *gogithub.Client {
-	cli := gogithub.NewClient(&http.Client{Transport: c.appTransport, Timeout: apiTimeout})
+	return c.apiClient(c.appTransport)
+}
+
+func (c *Client) apiClient(rt http.RoundTripper) *gogithub.Client {
+	cli := gogithub.NewClient(&http.Client{Transport: rt, Timeout: apiTimeout})
 	if c.baseURL != "" {
 		// WithEnterpriseURLs normalises the trailing-slash / /api/v3 quirks;
 		// on parse failure we keep the default rather than panic.
@@ -80,15 +83,27 @@ func (c *Client) App() *gogithub.Client {
 func (c *Client) Installation(installationID int64) (*gogithub.Client, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if t, ok := c.transports[installationID]; ok {
-		return gogithub.NewClient(&http.Client{Transport: t, Timeout: apiTimeout}), nil
+	t, ok := c.transports[installationID]
+	if !ok {
+		var err error
+		if t, err = c.newInstallationTransport(installationID); err != nil {
+			return nil, err
+		}
 	}
+	return c.apiClient(t), nil
+}
+
+// newInstallationTransport builds and caches the transport. Holds c.mu.
+func (c *Client) newInstallationTransport(installationID int64) (*ghinstallation.Transport, error) {
 	itr, err := ghinstallation.New(http.DefaultTransport, c.cfg.AppID, installationID, c.cfg.PrivateKey)
 	if err != nil {
 		return nil, fmt.Errorf("github: installation transport: %w", err)
 	}
+	if c.baseURL != "" {
+		itr.BaseURL = c.baseURL
+	}
 	c.transports[installationID] = itr
-	return gogithub.NewClient(&http.Client{Transport: itr, Timeout: apiTimeout}), nil
+	return itr, nil
 }
 
 // MintInstallationToken returns a fresh installation token for the given
@@ -209,13 +224,7 @@ func (c *Client) AppBotIdentity(ctx context.Context) (username, gitAuthor string
 	}
 	login := app.GetSlug() + "[bot]"
 	// GET /users is not an App-JWT endpoint; it is public.
-	pub := gogithub.NewClient(&http.Client{Timeout: apiTimeout})
-	if c.baseURL != "" {
-		if ec, err := pub.WithEnterpriseURLs(c.baseURL, c.baseURL); err == nil {
-			pub = ec
-		}
-	}
-	user, _, err := pub.Users.Get(ctx, login)
+	user, _, err := c.apiClient(nil).Users.Get(ctx, login)
 	if err != nil {
 		return "", "", fmt.Errorf("github: get bot user %s: %w", login, err)
 	}
@@ -235,12 +244,7 @@ func (c *Client) installationTransport(installationID int64) (*ghinstallation.Tr
 		}
 		return nil, errors.New("github: cached transport is not *ghinstallation.Transport")
 	}
-	itr, err := ghinstallation.New(http.DefaultTransport, c.cfg.AppID, installationID, c.cfg.PrivateKey)
-	if err != nil {
-		return nil, fmt.Errorf("github: installation transport: %w", err)
-	}
-	c.transports[installationID] = itr
-	return itr, nil
+	return c.newInstallationTransport(installationID)
 }
 
 // CheckRepoAccess does a HEAD-like preflight: GET /repos/{owner}/{repo}

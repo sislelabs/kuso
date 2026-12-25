@@ -40,19 +40,8 @@ func (c *Client) InstallationPermissionGaps(ctx context.Context) ([]PermissionGa
 			return nil, fmt.Errorf("github: list installations: %w", err)
 		}
 		for _, ins := range insts {
-			granted := map[string]string{
-				"statuses": ins.GetPermissions().GetStatuses(),
-				"checks":   ins.GetPermissions().GetChecks(),
-				"issues":   ins.GetPermissions().GetIssues(),
-			}
-			var missing []string
-			for perm, level := range RequiredInstallationPermissions {
-				if !permissionCovers(granted[perm], level) {
-					missing = append(missing, perm+":"+level)
-				}
-			}
+			missing := missingPermissions(ins.GetPermissions(), RequiredInstallationPermissions)
 			if len(missing) > 0 {
-				sort.Strings(missing)
 				out = append(out, PermissionGap{
 					InstallationID: ins.GetID(),
 					Account:        ins.GetAccount().GetLogin(),
@@ -67,14 +56,43 @@ func (c *Client) InstallationPermissionGaps(ctx context.Context) ([]PermissionGa
 	}
 }
 
-// StatusesWritable reports whether installationID may post commit
-// statuses. Without it kuso's deploy check never reaches a PR.
-func (c *Client) StatusesWritable(ctx context.Context, installationID int64) (bool, error) {
+// depsPermissions are what a dependency run needs: the ones MintDepsToken
+// asks for (GitHub refuses the whole token if one isn't granted), and
+// statuses:write, without which kuso's deploy check never reaches its PRs.
+var depsPermissions = map[string]string{
+	"contents":      "write",
+	"pull_requests": "write",
+	"statuses":      "write",
+	"checks":        "read",
+	"issues":        "read",
+}
+
+// MissingDepsPermissions lists what installationID lacks for dependency
+// runs, as "<permission>:<level>"; empty = nothing.
+func (c *Client) MissingDepsPermissions(ctx context.Context, installationID int64) ([]string, error) {
 	ins, _, err := c.App().Apps.GetInstallation(ctx, installationID)
 	if err != nil {
-		return false, fmt.Errorf("github: get installation %d: %w", installationID, err)
+		return nil, fmt.Errorf("github: get installation %d: %w", installationID, err)
 	}
-	return permissionCovers(ins.GetPermissions().GetStatuses(), "write"), nil
+	return missingPermissions(ins.GetPermissions(), depsPermissions), nil
+}
+
+func missingPermissions(p *gogithub.InstallationPermissions, required map[string]string) []string {
+	granted := map[string]string{
+		"contents":      p.GetContents(),
+		"pull_requests": p.GetPullRequests(),
+		"statuses":      p.GetStatuses(),
+		"checks":        p.GetChecks(),
+		"issues":        p.GetIssues(),
+	}
+	var missing []string
+	for perm, level := range required {
+		if !permissionCovers(granted[perm], level) {
+			missing = append(missing, perm+":"+level)
+		}
+	}
+	sort.Strings(missing)
+	return missing
 }
 
 func permissionCovers(granted, want string) bool {
