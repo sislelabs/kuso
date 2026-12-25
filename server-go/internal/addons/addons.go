@@ -1271,6 +1271,11 @@ func (s *Service) SetPlacement(ctx context.Context, project, name string, p *kub
 		return err
 	}
 	if cur, err := s.Kube.GetKusoAddon(ctx, ns, fqn); err == nil && addonOwnedByProject(cur, project) && !reflect.DeepEqual(cur.Spec.Placement, p) {
+		if p != nil {
+			if err := s.placementKeepsData(ctx, ns, fqn, func(n *corev1.Node) bool { return placement.Matches(p, n.Name, n.Labels) }); err != nil {
+				return err
+			}
+		}
 		_, done, err := s.beginOp(ctx, ns, fqn, addonop.Resize, addonop.StartTTL)
 		if err != nil {
 			return err

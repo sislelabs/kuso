@@ -20,6 +20,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
@@ -34,8 +35,10 @@ type KubernetesHandler struct {
 	Kube      *kube.Client
 	Namespace string
 	DB        *db.DB
-	Audit     *audit.Service
-	Logger    *slog.Logger
+	// Addons rebuilds the HA replicas a removed node held. Optional.
+	Addons *addons.Service
+	Audit  *audit.Service
+	Logger *slog.Logger
 	// RegistryAuth: see NodeBootstrapHandler.
 	RegistryAuth *registryauth.Store
 
