@@ -3,6 +3,7 @@ package backupscope
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"slices"
@@ -43,9 +44,11 @@ func (r *Refresher) Run(ctx context.Context) {
 	t := time.NewTicker(Interval)
 	defer t.Stop()
 	for {
-		if rep, err := r.RefreshOnce(ctx); err != nil {
+		rep, err := r.RefreshOnce(ctx)
+		if err != nil {
 			r.Logger.Warn("backup keys: refresh", "err", err)
-		} else if rep.Err != nil {
+		}
+		if rep.Err != nil {
 			r.Logger.Warn("backup keys: some projects use the instance key", "projects", rep.Shared, "err", rep.Err)
 		}
 		select {
@@ -80,74 +83,86 @@ func (r *Refresher) RefreshOnce(ctx context.Context) (Report, error) {
 	if err != nil {
 		return rep, err
 	}
-	now := time.Now
-	if r.Now != nil {
-		now = r.Now
-	}
+	// One project's Secret that can't be read or written keeps only that
+	// project from a fresh key.
+	var errs []error
 	for i := range projects {
 		p := &projects[i]
 		if slices.ContainsFunc(admin, func(c kube.ScopedBackupCredential) bool { return c.Project == p.Name }) {
 			continue
 		}
-		cur, err := r.Kube.MintedBackupCredentialOf(ctx, p.Name)
-		if err != nil {
-			return rep, err
+		if err := r.refreshProject(ctx, s, p, &rep); err != nil {
+			errs = append(errs, fmt.Errorf("project %s: %w", p.Name, err))
 		}
-		if r.Off {
-			if cur != nil {
-				if err := r.Kube.DropMintedBackupCredential(ctx, p.Name); err != nil {
-					return rep, err
-				}
-			}
-			continue
+		if ctx.Err() != nil {
+			break
 		}
-		ns := p.Spec.Namespace
-		if ns == "" {
-			ns = kube.ServerSANamespace
-		}
-		buckets, err := r.buckets(ctx, ns, p.Name, s.Bucket)
-		if err != nil {
-			return rep, err
-		}
-		scope := ScopeOf(s, buckets)
-		t := now()
-		if cur != nil && cur.Scope == scope && t.Before(cur.Issued.Add(cur.Expires.Sub(cur.Issued)/2)) {
-			rep.Minted = append(rep.Minted, p.Name)
-			continue
-		}
-		ready, err := r.Kube.BackupReadersTakeSessionToken(ctx, ns, p.Name)
-		if err != nil {
-			return rep, err
-		}
-		if !ready {
-			rep.Waiting = append(rep.Waiting, p.Name)
-			continue
-		}
-		cred, merr := r.Mint(ctx, s, p.Name, buckets)
-		if merr == nil {
-			if err := r.Kube.WriteMintedBackupSecret(ctx, p.Name, cred); err != nil {
-				return rep, err
-			}
-			if err := r.Kube.SyncBackupSecretCopy(ctx, ns); err != nil {
-				r.Logger.Warn("backup keys: drop the instance key's copy", "namespace", ns, "err", err)
-			}
-			rep.Minted = append(rep.Minted, p.Name)
-			continue
-		}
-		rep.Err = merr
-		// Still good for an hour: try again next tick.
-		if cur != nil && cur.Scope == scope && t.Add(time.Hour).Before(cur.Expires) {
-			rep.Minted = append(rep.Minted, p.Name)
-			continue
-		}
+	}
+	return rep, errors.Join(errs...)
+}
+
+func (r *Refresher) refreshProject(ctx context.Context, s Settings, p *kube.KusoProject, rep *Report) error {
+	cur, err := r.Kube.MintedBackupCredentialOf(ctx, p.Name)
+	if err != nil {
+		return err
+	}
+	if r.Off {
 		if cur != nil {
 			if err := r.Kube.DropMintedBackupCredential(ctx, p.Name); err != nil {
-				return rep, err
+				return err
 			}
 		}
-		rep.Shared = append(rep.Shared, p.Name)
+		return nil
 	}
-	return rep, nil
+	ns := p.Spec.Namespace
+	if ns == "" {
+		ns = kube.ServerSANamespace
+	}
+	buckets, err := r.buckets(ctx, ns, p.Name, s.Bucket)
+	if err != nil {
+		return err
+	}
+	scope := ScopeOf(s, buckets)
+	t := time.Now()
+	if r.Now != nil {
+		t = r.Now()
+	}
+	if cur != nil && cur.Scope == scope && t.Before(cur.Issued.Add(cur.Expires.Sub(cur.Issued)/2)) {
+		rep.Minted = append(rep.Minted, p.Name)
+		return nil
+	}
+	ready, err := r.Kube.BackupReadersTakeSessionToken(ctx, ns, p.Name)
+	if err != nil {
+		return err
+	}
+	if !ready {
+		rep.Waiting = append(rep.Waiting, p.Name)
+		return nil
+	}
+	cred, merr := r.Mint(ctx, s, p.Name, buckets)
+	if merr == nil {
+		if err := r.Kube.WriteMintedBackupSecret(ctx, p.Name, cred); err != nil {
+			return err
+		}
+		if err := r.Kube.SyncBackupSecretCopy(ctx, ns); err != nil {
+			r.Logger.Warn("backup keys: drop the instance key's copy", "namespace", ns, "err", err)
+		}
+		rep.Minted = append(rep.Minted, p.Name)
+		return nil
+	}
+	rep.Err = merr
+	// Still good for an hour: try again next tick.
+	if cur != nil && cur.Scope == scope && t.Add(time.Hour).Before(cur.Expires) {
+		rep.Minted = append(rep.Minted, p.Name)
+		return nil
+	}
+	if cur != nil {
+		if err := r.Kube.DropMintedBackupCredential(ctx, p.Name); err != nil {
+			return err
+		}
+	}
+	rep.Shared = append(rep.Shared, p.Name)
+	return nil
 }
 
 // buckets are where project's backups go: the instance bucket and any
