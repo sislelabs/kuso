@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"testing"
@@ -79,7 +80,12 @@ func TestAddDomain_OneHostTwoProjectsAtOnce(t *testing.T) {
 		seedService("p", "web", kube.KusoServiceSpec{Project: "p"}), seedEnv("p", "web", "production", "main", "p-web-production"),
 		seedService("q", "web", kube.KusoServiceSpec{Project: "q"}), seedEnv("q", "web", "production", "main", "q-web-production"))
 	s.Kube.Clientset = k8sfake.NewClientset()
-	for _, hosts := range [][2]string{{"a.example.com", "a.example.com"}, {"*.wild.example.com", "b.wild.example.com"}} {
+	// Many rounds: one alone rarely gets both past the check.
+	for i := range 12 {
+		hosts := [2]string{fmt.Sprintf("a%d.example.com", i), fmt.Sprintf("a%d.example.com", i)}
+		if i%2 == 1 {
+			hosts = [2]string{fmt.Sprintf("*.w%d.example.com", i), fmt.Sprintf("b.w%d.example.com", i)}
+		}
 		errs := make([]error, 2)
 		var wg sync.WaitGroup
 		for i, project := range []string{"p", "q"} {
