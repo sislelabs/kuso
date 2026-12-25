@@ -119,3 +119,38 @@ func TestRefs_ErrorNeverLeaksTheToken(t *testing.T) {
 		t.Errorf("err = %v; must be non-nil and must not contain the token", err)
 	}
 }
+
+// SourceHut answers 404 and Launchpad 401 for the ".git" form.
+func TestRefs_HostWithoutDotGitAddresses(t *testing.T) {
+	for _, status := range []int{http.StatusNotFound, http.StatusUnauthorized, http.StatusOK} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path != "/~acme/app/info/refs" {
+				w.Header().Set("Content-Type", "text/html; charset=utf-8")
+				w.WriteHeader(status)
+				_, _ = w.Write([]byte("<html>"))
+				return
+			}
+			_, _ = w.Write([]byte(advertisement()))
+		}))
+		in := &Inspector{HTTP: srv.Client()}
+		info, err := in.Refs(context.Background(), srv.URL+"/~acme/app", "")
+		if err != nil || info.DefaultBranch != "trunk" {
+			t.Errorf(".git answers %d: %+v, %v", status, info, err)
+		}
+		if _, err := in.Refs(context.Background(), srv.URL+"/~acme/gone", ""); status != http.StatusOK && !errors.Is(err, ErrNotAccessible) {
+			t.Errorf("missing repo: err = %v, want ErrNotAccessible", err)
+		}
+		srv.Close()
+	}
+}
+
+func TestRefs_ErrorNeverLeaksCredentialsInTheURL(t *testing.T) {
+	srv := gitServer(t, "right")
+	in := &Inspector{HTTP: srv.Client()}
+	host := strings.TrimPrefix(srv.URL, "http://")
+	for _, u := range []string{"http://user:s3cr3t@" + host + "/acme/app", "http://user:s3cr3t@127.0.0.1:1/acme/app", "ssh://user:s3cr3t@" + host + "/acme/app"} {
+		if _, err := in.Refs(context.Background(), u, ""); err == nil || strings.Contains(err.Error(), "s3cr3t") {
+			t.Errorf("err = %v", err)
+		}
+	}
+}
