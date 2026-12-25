@@ -101,11 +101,20 @@ done
 
 if [[ "${KUSO_SANDBOX_S3:-1}" == "1" ]]; then
   log "pointing backup settings at the sandbox S3"
-  "${SANDBOX_DIR}/kuso" backup settings set --bucket kuso-backups \
-    --endpoint http://s3.sandbox.test --region us-east-1 \
-    --access-key-id kuso-sandbox --secret-access-key kuso-sandbox-s3-secret \
-    --allow-insecure-http >/dev/null \
-    || die "saving the backup settings failed"
+  # The server asks the bucket before saving, and CoreDNS takes up to a minute
+  # to load the zone that names it.
+  saved=0
+  for _ in $(seq 1 30); do
+    if save_err="$("${SANDBOX_DIR}/kuso" backup settings set --bucket kuso-backups \
+      --endpoint http://s3.sandbox.test --region us-east-1 \
+      --access-key-id kuso-sandbox --secret-access-key kuso-sandbox-s3-secret \
+      --allow-insecure-http 2>&1)"; then
+      saved=1
+      break
+    fi
+    sleep 3
+  done
+  [[ "$saved" == "1" ]] || die "saving the backup settings failed: ${save_err}"
 fi
 
 name_env=""
