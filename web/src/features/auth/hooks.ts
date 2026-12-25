@@ -9,7 +9,7 @@ import { getAuthMethods, getProfile, getSession, login as loginApi } from "./api
 import type { LoginInput } from "./schemas";
 import { safeRedirectTarget } from "./redirect";
 import { guardLeave, stashDrafts } from "@/lib/unsaved-guard";
-import { resetStaged } from "@/features/staged/store";
+import { claimStaged, resetStaged } from "@/features/staged/store";
 import { coversEnvironment } from "@/features/users/envLimit";
 import type { EnvironmentRole } from "@/types/api";
 
@@ -43,6 +43,7 @@ export function useSession() {
       try {
         const [s, p] = await Promise.all([getSession(), getProfile()]);
         if (!s.isAuthenticated) return null;
+        claimStaged(p.id);
         const fullName = [p.firstName, p.lastName].filter(Boolean).join(" ");
         return {
           user: {
