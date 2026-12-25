@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"maps"
 	"reflect"
 	"slices"
@@ -77,6 +78,13 @@ func unsetMountsOf(anns map[string]string) map[string]unsetMount {
 		return nil
 	}
 	return out
+}
+
+// ListCronsWithUnsetCopies returns the crons that mount filtered copies.
+func (c *Client) ListCronsWithUnsetCopies(ctx context.Context) ([]KusoCron, error) {
+	return listFiltered[KusoCron](ctx, c, GVRCrons, "", "", func(u *unstructured.Unstructured) bool {
+		return u.GetAnnotations()[annUnsetMounts] != ""
+	})
 }
 
 func shortSum(s string) string {
@@ -172,9 +180,17 @@ func foldMount[V mountVar](vars []V, envFrom []string, name string, isCopy func(
 	if i < 0 {
 		return vars, envFrom
 	}
-	envFrom = slices.Clone(envFrom)
-	envFrom[i] = name
-	return slices.DeleteFunc(slices.Clone(vars), func(v V) bool { return isAnchor(v, name, anchor) }), envFrom
+	// A release that doesn't know of the copies puts the original back
+	// next to one.
+	folded := make([]string, 0, len(envFrom))
+	for j, n := range envFrom {
+		if j == i {
+			folded = append(folded, name)
+		} else if n != name {
+			folded = append(folded, n)
+		}
+	}
+	return slices.DeleteFunc(slices.Clone(vars), func(v V) bool { return isAnchor(v, name, anchor) }), folded
 }
 
 // foldMounts gives a decoded object the original Secret names.
@@ -206,6 +222,29 @@ func storedForm(obj any) any {
 		return &c
 	}
 	return obj
+}
+
+// sameMounts reports whether two stored CRs name the same Secrets and
+// variables in the same order. Decoding hides an original Secret mounted next
+// to, or in place of, its copy, so only the stored forms can tell.
+func sameMounts(a, b map[string]any) bool {
+	return slices.Equal(mountNames(a), mountNames(b))
+}
+
+func mountNames(obj map[string]any) []string {
+	spec, _ := obj["spec"].(map[string]any)
+	var out []string
+	for _, field := range []string{"envFromSecrets", "envVars", "env"} {
+		list, _ := spec[field].([]any)
+		for _, e := range list {
+			if v, ok := e.(map[string]any); ok {
+				e = v["name"]
+			}
+			name, _ := e.(string)
+			out = append(out, field+"/"+name)
+		}
+	}
+	return out
 }
 
 // WithUnsetMounts is anns, of a cron or run that mounts what env does, with
@@ -326,7 +365,7 @@ func (c *Client) planUnsetMounts(ctx context.Context, ns string, env *KusoEnviro
 			m.Anchor = anchorFor(env, name, had[name].Anchor, data[name], last)
 		}
 		mounts[name] = m
-		filled, err := c.writeUnsetCopy(ctx, ns, env, name, m.Copy, data[name])
+		filled, err := c.writeUnsetCopy(ctx, ns, env, name, m.Copy)
 		if err != nil {
 			return false, fmt.Errorf("write the copy of %s without what %s unsets: %w", name, env.Name, err)
 		}
@@ -370,7 +409,49 @@ func anchorFor(env *KusoEnvironment, secret, had string, data map[string][]byte,
 	return ""
 }
 
-func (c *Client) writeUnsetCopy(ctx context.Context, ns string, env *KusoEnvironment, of, name string, data map[string][]byte) (filled bool, err error) {
+// unsetData is what env gets of secret: empty while there is no such Secret.
+func (c *Client) unsetData(ctx context.Context, ns string, env *KusoEnvironment, secret string) (map[string][]byte, error) {
+	sec, err := c.Clientset.CoreV1().Secrets(ns).Get(ctx, secret, metav1.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return nil, err
+	}
+	out := map[string][]byte{}
+	if err == nil {
+		for k, v := range sec.Data {
+			if !env.Unsets(secret, k) {
+				out[k] = v
+			}
+		}
+	}
+	return out, nil
+}
+
+// dropUnownedCopies removes the copies made for an env that was then not
+// created.
+func (c *Client) dropUnownedCopies(ctx context.Context, ns string, env *KusoEnvironment) {
+	mounts := unsetMountsOf(env.Annotations)
+	if len(mounts) == 0 || c.Clientset == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(WithServerValues(context.WithoutCancel(ctx)), 10*time.Second)
+	defer cancel()
+	// A create that failed for the caller may have gone through.
+	if _, err := c.Dynamic.Resource(GVREnvironments).Namespace(ns).Get(ctx, env.Name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+		return
+	}
+	api := c.Clientset.CoreV1().Secrets(ns)
+	for of, m := range mounts {
+		sec, err := api.Get(ctx, m.Copy, metav1.GetOptions{})
+		if err == nil && sec.Annotations[annCopyOf] == of && len(sec.OwnerReferences) == 0 {
+			err = api.Delete(ctx, m.Copy, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &sec.UID, ResourceVersion: &sec.ResourceVersion}})
+		}
+		if err != nil && !apierrors.IsNotFound(err) {
+			slog.WarnContext(ctx, "remove the filtered secret of an env that was not created", "env", env.Name, "secret", m.Copy, "err", err)
+		}
+	}
+}
+
+func (c *Client) writeUnsetCopy(ctx context.Context, ns string, env *KusoEnvironment, of, name string) (filled bool, err error) {
 	ctx = WithServerValues(ctx)
 	api := c.Clientset.CoreV1().Secrets(ns)
 	var owners []metav1.OwnerReference
@@ -379,7 +460,17 @@ func (c *Client) writeUnsetCopy(ctx context.Context, ns string, env *KusoEnviron
 	}
 	err = RetryOnConflict(DefaultRetry, func() error {
 		cur, err := api.Get(ctx, name, metav1.GetOptions{})
-		if apierrors.IsNotFound(err) {
+		if err != nil && !apierrors.IsNotFound(err) {
+			return err
+		}
+		missing := err != nil
+		// Read after the copy: when another replica saves a value in
+		// between, writing the copy is a conflict and starts over.
+		data, err := c.unsetData(ctx, ns, env, of)
+		if err != nil {
+			return err
+		}
+		if missing {
 			_, err = api.Create(ctx, &corev1.Secret{
 				ObjectMeta: metav1.ObjectMeta{
 					Name: name, Namespace: ns, OwnerReferences: owners,
@@ -388,9 +479,9 @@ func (c *Client) writeUnsetCopy(ctx context.Context, ns string, env *KusoEnviron
 				},
 				Type: corev1.SecretTypeOpaque, Data: data,
 			}, metav1.CreateOptions{})
-			return err
-		}
-		if err != nil {
+			if apierrors.IsAlreadyExists(err) {
+				return apierrors.NewConflict(corev1.Resource("secrets"), name, err)
+			}
 			return err
 		}
 		if cur.Annotations[annCopyOf] != of {

@@ -185,6 +185,11 @@ that sends connections only to the pod reporting `role:master`.
   ```
 
   The other two are rebuilt from it once the lost node is removed.
+- **Everything went down and pod 0 came back with an empty volume**: it
+  doesn't start, so it can't replace the other pods' data with nothing.
+  Its log says `empty, waiting for a peer with data to be promoted`.
+  Promote one of the others the same way and pod 0 copies the data from
+  it.
 
 Addons created before `<addon>-primary` existed had `REDIS_URL` on pod 0,
 which stops being the master after the first failover; writes then

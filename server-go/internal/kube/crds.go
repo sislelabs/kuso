@@ -538,7 +538,7 @@ func updateWithRetryAs[T any](
 		if terr != nil {
 			return terr
 		}
-		if equality.Semantic.DeepEqual(before.Object, u.Object) {
+		if equality.Semantic.DeepEqual(before.Object, u.Object) && sameMounts(raw.Object, u.Object) {
 			// Nothing changed: skip the write. Callers like the addon
 			// env refresh run this per env on every event.
 			return fromUnstructured(u, &out)
@@ -773,7 +773,11 @@ func (c *Client) CreateKusoEnvironmentOf(ctx context.Context, namespace string, 
 		return nil, err
 	}
 	out, err := create[KusoEnvironment](ctx, c, GVREnvironments, "KusoEnvironment", namespace, e)
-	if err != nil || len(unsetMountsOf(out.Annotations)) == 0 {
+	if err != nil {
+		c.dropUnownedCopies(ctx, namespace, e)
+		return out, err
+	}
+	if len(unsetMountsOf(out.Annotations)) == 0 {
 		return out, err
 	}
 	// Again, now that there is an env to own the copies. The repair loop

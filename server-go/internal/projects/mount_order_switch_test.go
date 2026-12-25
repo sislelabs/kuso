@@ -1,0 +1,77 @@
+package projects
+
+import (
+	"context"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+
+	"kuso/server/internal/kube"
+)
+
+func mountSecret(name, url string) *corev1.Secret {
+	return &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso"}, Data: map[string][]byte{"DATABASE_URL": []byte(url)}}
+}
+
+func podDatabase(t *testing.T, s *Service, env string) (string, []string) {
+	t.Helper()
+	e, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", env)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := ""
+	for _, n := range e.Spec.EnvFromSecrets {
+		if sec, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Get(context.Background(), n, metav1.GetOptions{}); err == nil && sec.Data["DATABASE_URL"] != nil {
+			got = string(sec.Data["DATABASE_URL"])
+		}
+	}
+	return got, e.Spec.EnvFromSecrets
+}
+
+func twoDatabasesService(t *testing.T) *Service {
+	t.Helper()
+	s := fakeServiceWithSecrets(t, []runtime.Object{
+		mountSecret("alpha-web-secrets", "postgres://OLD-EXTERNAL"), mountSecret("alpha-db-conn", "postgres://db"), mountSecret("alpha-db17-conn", "postgres://db17"), mountSecret("alpha-testdb-conn", "postgres://testdb"),
+	},
+		seedAddon("alpha", "db", "postgres"), seedAddon("alpha", "db17", "postgres"), seedAddon("alpha", "testdb", "postgres"),
+		seedProject("alpha", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 8080, SubscribedAddons: []string{"db"}, SharedEnvKeys: []string{}}),
+		// Set first, subscribed later: the addon wins, as every release until now mounted it.
+		seedEnvSpec("alpha", "web", "production", "alpha-web-production", kube.KusoEnvironmentSpec{Project: "alpha", Service: "alpha-web", Kind: "production", EnvFromSecrets: []string{"alpha-web-secrets", "alpha-db-conn"}}),
+		seedEnvSpec("alpha", "web", "staging", "alpha-web-staging", kube.KusoEnvironmentSpec{Project: "alpha", Service: "alpha-web", Kind: "production",
+			EnvFromSecrets: []string{"alpha-web-secrets", "alpha-testdb-conn"}, Overrides: &kube.KusoEnvOverrides{Fields: []string{"subscriptions"}}}),
+	)
+	conns := func(context.Context, string) ([]string, error) {
+		return []string{"alpha-db-conn", "alpha-db17-conn", "alpha-testdb-conn"}, nil
+	}
+	s.AddonConnSecrets, s.AutoMountConnSecrets = conns, conns
+	return s
+}
+
+// `kuso addon upgrade db` moves the service from db to db17.
+func TestSwitchAddon_KeepsTheAddonWinning(t *testing.T) {
+	t.Parallel()
+	s := twoDatabasesService(t)
+	if _, err := s.SwitchAddon(context.Background(), "alpha", "db", "db17"); err != nil {
+		t.Fatal(err)
+	}
+	got, from := podDatabase(t, s, "alpha-web-production")
+	if got != "postgres://db17" {
+		t.Errorf("production left its addon for %s: %v", got, from)
+	}
+}
+
+// Rotating production's DATABASE_URL on the service, with staging pinned to a test database.
+func TestSetEnvValue_LeavesAnEnvOnItsOwnAddon(t *testing.T) {
+	t.Parallel()
+	s := twoDatabasesService(t)
+	if _, err := s.SetEnvValue(context.Background(), "alpha", "web", "DATABASE_URL", "postgres://PRODUCTION"); err != nil {
+		t.Fatal(err)
+	}
+	got, from := podDatabase(t, s, "alpha-web-staging")
+	if got != "postgres://testdb" {
+		t.Errorf("staging left its test database for %s: %v", got, from)
+	}
+}

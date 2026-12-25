@@ -154,3 +154,40 @@ func TestPush_RenameBeforeTheIDWasRecorded(t *testing.T) {
 		})
 	}
 }
+
+// Every service of the project has to accept the new repository, so the
+// notification names the ones that didn't, again after one of them did.
+func TestEvents_NotificationNamesWhatStillHoldsTheOldRepository(t *testing.T) {
+	ctx := context.Background()
+	const u = "https://github.com/example/alpha"
+	d := newDispatcher(t, seedProj("alpha", "", "main", false, 0),
+		seedSvcWithRepo("alpha", "web", u, nil), seedSvcWithRepo("alpha", "api", u, nil))
+	rec := &recordingEmitter{}
+	d.Notifier = rec
+	push := func(id int64, sha string) {
+		t.Helper()
+		if err := d.Dispatch(ctx, "push", repoPush(id, "example/alpha", sha)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	push(9, "1")
+	push(77, "2")
+	push(77, "3")
+	if _, err := d.Kube.UpdateKusoServiceWithRetry(ctx, "kuso", "alpha-web", func(s *kube.KusoService) error {
+		delete(s.Annotations, kube.AnnotationGithubRepo) // what `service set --repo <same URL>` does
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	push(77, "4")
+	var said []string
+	for _, e := range rec.events {
+		if strings.HasPrefix(e.Title, "Not deployed") {
+			said = append(said, e.Body)
+		}
+	}
+	const web, api = "service set alpha web --repo", "service set alpha api --repo"
+	if len(said) != 2 || !strings.Contains(said[0], web) || !strings.Contains(said[0], api) || strings.Contains(said[1], web) || !strings.Contains(said[1], api) {
+		t.Errorf("notifications: %q", said)
+	}
+}

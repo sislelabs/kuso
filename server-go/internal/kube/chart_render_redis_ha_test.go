@@ -177,7 +177,7 @@ host=""; while [ $# -gt 0 ]; do case "$1" in -h) host=$2; shift 2;; -p|-a) shift
 case "$*" in
   ROLE) tr -d '\r' < "$S/$host.info" | sed -n 's/^role://p' ;;
   PING) [ -s "$S/$host.info" ] || exit 1; echo "${PING_REPLY:-PONG}" ;;
-  DBSIZE) echo "${DBSIZE:-0}" ;;
+  DBSIZE) [ -s "$S/$host.info" ] || exit 1; echo "${DBSIZE:-0}" ;;
   INFO)
     if [ -s "$S/$host.later" ]; then
       n=$(cat "$S/$host.count" 2>/dev/null || echo 0); echo $((n+1)) > "$S/$host.count"
@@ -359,12 +359,14 @@ func TestRedisHAChart_EmptyPodNeverReplacesAPeersData(t *testing.T) {
 	const peer = "test-addon-2.test-addon"
 	for _, tc := range []struct {
 		name, dbsize, want string
-		promoted           bool
+		promoted, late     bool
 	}{
-		{"peer has data", "5", "waiting", false},
-		{"peer is loading its data", "LOADING Redis is loading the dataset in memory", "waiting", false},
-		{"peer was promoted", "5", "redis-server /conf/redis.conf --replicaof " + peer + " 6379", true},
-		{"new cluster", "0", "redis-server /conf/redis.conf\n", false},
+		{"peer has data", "5", "waiting", false, false},
+		{"peer with data starts later", "5", "waiting for a peer with data", false, true},
+		{"peer is loading its data", "LOADING Redis is loading the dataset in memory", "waiting", false, false},
+		{"peer was promoted", "5", "redis-server /conf/redis.conf --replicaof " + peer + " 6379", true, false},
+		{"new cluster", "0", "redis-server /conf/redis.conf\n", false, false},
+		{"new cluster, peers start later", "0", "redis-server /conf/redis.conf\n", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, state, bin := redisScript(t, "ready.sh")
@@ -372,15 +374,20 @@ func TestRedisHAChart_EmptyPodNeverReplacesAPeersData(t *testing.T) {
 			if tc.promoted {
 				role = "role:master\r\n"
 			}
-			writeState(t, filepath.Join(state, peer+".info"), role)
+			up := ".info"
+			if tc.late {
+				up = ".starting"
+			}
+			writeState(t, filepath.Join(state, peer+up), role)
+			writeState(t, filepath.Join(state, "test-addon-1.test-addon"+up), "role:slave\r\n")
 			writeState(t, filepath.Join(bin, "redis-server"), "#!/bin/bash\necho redis-server \"$@\"\n")
-			writeState(t, filepath.Join(bin, "sleep"), "#!/bin/bash\nn=$(cat "+state+"/slept 2>/dev/null || echo 0); echo $((n+1)) > "+state+"/slept; [ $n -lt 120 ] || { echo waiting; kill $PPID; }\n")
+			writeState(t, filepath.Join(bin, "sleep"), "#!/bin/bash\nn=$(cat "+state+"/slept 2>/dev/null || echo 0); echo $((n+1)) > "+state+"/slept; [ $n -ne 10 ] || for f in "+state+"/*.starting; do [ ! -e $f ] || mv $f ${f%.starting}.info; done; [ $n -lt 120 ] || { echo waiting; kill $PPID; }\n")
 			objs := renderRedisHA(t)
 			script := strings.ReplaceAll(objs["StatefulSet/test-addon"].Spec.Template.Spec.Containers[0].Args[0], ". /raw/lib.sh", objs["ConfigMap/test-addon-conf"].Data["lib.sh"])
 			cmd := testsh.Command(t, strings.ReplaceAll(script, "/conf/master-gone", state+"/gone"))
 			cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOSTNAME=test-addon-0", "REDIS_PASSWORD=x", "DBSIZE=" + tc.dbsize}
 			out, _ := cmd.CombinedOutput()
-			if !strings.Contains(string(out), tc.want) || (tc.want == "waiting" && strings.Contains(string(out), "redis-server")) {
+			if !strings.Contains(string(out), tc.want) || (strings.HasPrefix(tc.want, "waiting") && strings.Contains(string(out), "redis-server")) {
 				t.Errorf("want %q, got:\n%s", tc.want, out)
 			}
 		})

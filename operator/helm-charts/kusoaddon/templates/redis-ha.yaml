@@ -424,7 +424,7 @@ spec:
           {{- include "kusoaddon.containerSecurityContext" . | nindent 10 }}
           # A pod with data waits up to a minute for anyone to answer
           # before falling back to pod 0: guessing wrong makes a second
-          # master. An empty one is a new cluster.
+          # master. An empty one only asks whether its peers have any.
           command: ["/bin/sh", "-c"]
           args:
             - |
@@ -449,6 +449,20 @@ spec:
                 find_master "${SELF}"
                 if [ "${ANSWERED}" = 1 ] || ! has_data; then break; fi
                 echo "no peer or sentinel answers yet (${i})"; sleep 3
+              done
+              # An empty pod 0 is a new cluster or a replaced volume. Only the
+              # peers can tell, and after an outage of everything they may
+              # start later than this one.
+              peers_answer() {
+                for p in 0 1 2; do
+                  h="{{ $name }}-${p}.{{ $name }}"
+                  [ "${h}" = "${SELF}" ] || [ -n "$(rcli "${h}" 6379 PING)" ] || return 1
+                done
+              }
+              for i in $(seq 1 80); do
+                if [ "${MASTER}" != "${SELF}" ] || has_data || peers_answer; then break; fi
+                echo "empty, waiting to hear whether the other pods have data (${i})"; sleep 3
+                find_master "${SELF}"
               done
               # Named the master with an empty disk (a replaced volume) while a
               # peer has data: starting would make the peers drop theirs.
