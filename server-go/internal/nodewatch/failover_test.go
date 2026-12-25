@@ -62,6 +62,7 @@ func TestTickEvictsStatelessPodsFromUnreachableNode(t *testing.T) {
 		nodePod("web-elsewhere", "alive", "kusoenvironment", true, false),
 		nodePod("act", "dead", "kuso-activator", true, false),
 		inNS(nodePod("traefik-1", "dead", "traefik", true, false), "traefik"),
+		inNS(nodePod("cnpg-operator", "dead", "cloudnative-pg", true, false), "cnpg-system"),
 		inNS(nodePod("tenant-act", "dead", "kuso-activator", true, false), "tenant"),
 	)
 	w := &Watcher{Kube: &kube.Client{Clientset: cs}, Logger: slogDiscard(),
@@ -78,6 +79,9 @@ func TestTickEvictsStatelessPodsFromUnreachableNode(t *testing.T) {
 	}
 	if _, err := cs.CoreV1().Pods("traefik").Get(context.Background(), "traefik-1", metav1.GetOptions{}); err == nil {
 		t.Error("traefik pod on the dead node was not evicted")
+	}
+	if _, err := cs.CoreV1().Pods("cnpg-system").Get(context.Background(), "cnpg-operator", metav1.GetOptions{}); err == nil {
+		t.Error("the CloudNativePG operator on the dead node was not evicted, so no HA Postgres fails over")
 	}
 	if _, err := cs.CoreV1().Pods("tenant").Get(context.Background(), "tenant-act", metav1.GetOptions{}); err != nil {
 		t.Error("a tenant pod merely labelled kuso-activator must not be evicted")
