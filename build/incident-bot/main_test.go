@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -204,5 +205,48 @@ func TestSplitForDiscord(t *testing.T) {
 	}
 	if reassembled != string(big) {
 		t.Errorf("reassembled chunks != original")
+	}
+}
+
+// Findings quote attacker-influenced logs: whatever mentions they hold
+// must not ping anyone (hostile-4).
+func TestPostsParseNoMentions(t *testing.T) {
+	kuso := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "{}") }))
+	defer kuso.Close()
+	t.Setenv("DISCORD_BOT_TOKEN", "x")
+	t.Setenv("DISCORD_CHANNEL_ID", "chan")
+	t.Setenv("KUSO_API_URL", kuso.URL)
+	t.Setenv("KUSO_BOT_TOKEN", "x")
+	t.Setenv("DISCORD_OPERATOR_IDS", "1")
+	cfg, err := loadConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dg, _ := discordgo.New("Bot x")
+	var posts []map[string]json.RawMessage
+	dg.Client = &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		body := `{"id":"th1"}`
+		if r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/messages") {
+			var m map[string]json.RawMessage
+			_ = json.NewDecoder(r.Body).Decode(&m)
+			posts = append(posts, m)
+			body = "{}"
+		}
+		return &http.Response{StatusCode: 200, Header: http.Header{"Content-Type": {"application/json"}}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+	})}
+	b := newBot(cfg, dg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	in := incident{ID: "inc-1", Project: "shop", Service: "web", Title: "crash",
+		Findings: "The log line says: @everyone <@&123456789> <@42>"}
+	if err := b.openThread(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	b.refuse("th1", "7", "go")
+	if len(posts) < 2 {
+		t.Fatalf("got %d posts, want the findings and a refusal", len(posts))
+	}
+	for _, p := range posts {
+		if got := string(p["allowed_mentions"]); got != `{"parse":[],"replied_user":false}` {
+			t.Errorf("post %s: allowed_mentions = %s, want nothing parsed", p["content"], got)
+		}
 	}
 }
