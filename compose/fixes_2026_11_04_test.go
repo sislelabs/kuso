@@ -19,6 +19,9 @@ func TestParseUploaded_RefusesServerFileReferences(t *testing.T) {
 		"aliased extends":                   "x-base: &b\n  file: " + secret + "\n  service: y\nservices:\n  x:\n    extends: *b\n",
 		"include":                           "include:\n  - " + secret + "\nservices:\n  x:\n    image: nginx\n",
 		"extends.file in a second document": "services:\n  x:\n    image: nginx\n---\nservices:\n  x:\n    extends: {file: " + secret + ", service: y}\n",
+		"label_file":                        "services:\n  x:\n    image: nginx\n    label_file: " + secret + "\n",
+		"label_file list":                   "services:\n  x:\n    image: nginx\n    label_file: [" + secret + "]\n",
+		"label_file in a second document":   "services:\n  x:\n    image: nginx\n---\nservices:\n  x:\n    label_file: " + secret + "\n",
 		"include in a second document":      "services:\n  x:\n    image: nginx\n---\ninclude:\n  - " + secret + "\n",
 	}
 	for name, doc := range cases {
