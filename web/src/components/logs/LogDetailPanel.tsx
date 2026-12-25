@@ -13,6 +13,7 @@ import { AnsiText } from "./AnsiText";
 import { LogLineText } from "./LogLineText";
 import { fmtClock, parseJsonLine, stripAnsi } from "./logParse";
 import type { LogLevel } from "./logParse";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 interface DetailLine {
   key: string;
@@ -102,7 +103,7 @@ export function LogDetailPanel({
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(stripAnsi(line.line));
+      await copyTextOrThrow(stripAnsi(line.line));
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {

@@ -38,6 +38,7 @@ import { openLogsAt } from "@/components/logs/logViewStore";
 import { fmtClock, stripAnsi } from "@/components/logs/logParse";
 import { buildLiveAt, plural, traceFrames } from "@/components/logs/errorInsights";
 import { fmtFull } from "@/components/shared/s3-TimeSeriesChart";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 interface Props {
   project: string;
@@ -524,7 +525,7 @@ function ErrorDetail({
 
   const copy = async (text: string, what: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyTextOrThrow(text);
       toast.success(`Copied ${what}`);
     } catch {
       toast.error("Copy failed — clipboard unavailable");

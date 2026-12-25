@@ -26,6 +26,7 @@ import { useFieldErrors } from "@/lib/use-field-errors";
 import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { FieldError } from "@/components/ui/field-error";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 interface Label {
   key: string;
@@ -1360,8 +1361,10 @@ function AddNodeModal({
                   size="sm"
                   variant="ghost"
                   onClick={() => {
-                    void navigator.clipboard.writeText(selectedKey.publicKey);
-                    toast.success("Public key copied");
+                    void copyTextOrThrow(selectedKey.publicKey).then(
+                      () => toast.success("Public key copied"),
+                      () => toast.error("Couldn't copy to the clipboard"),
+                    );
                   }}
                 >
                   Copy public key
@@ -1720,8 +1723,10 @@ function BootstrapBody({
                   size="sm"
                   variant="outline"
                   onClick={() => {
-                    void navigator.clipboard.writeText(minted.oneLiner);
-                    toast.success("Command copied");
+                    void copyTextOrThrow(minted.oneLiner).then(
+                      () => toast.success("Command copied"),
+                      () => toast.error("Couldn't copy to the clipboard"),
+                    );
                   }}
                 >
                   Copy command

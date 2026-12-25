@@ -20,6 +20,7 @@ import { toastError } from "@/lib/errors";
 import { hostScheme } from "@/lib/host-scheme";
 import { useFieldErrors } from "@/lib/use-field-errors";
 import { FieldError } from "@/components/ui/field-error";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 // "Sign in with GitHub" provisioning helper for a deployed service.
 //
@@ -87,7 +88,7 @@ export function AddOauthAppDialog({
 
   async function copy(value: string, label: string) {
     try {
-      await navigator.clipboard.writeText(value);
+      await copyTextOrThrow(value);
       toast.success(`${label} copied`);
     } catch {
       toast.error(`Couldn't copy ${label}`);

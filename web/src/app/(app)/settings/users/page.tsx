@@ -40,6 +40,7 @@ import {
   envLimitLabel,
   type ProjectGrantDraft,
 } from "@/features/users";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 interface UserRow {
   id: string;
@@ -313,7 +314,7 @@ function InviteLink({ url }: { url: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(url);
+      await copyTextOrThrow(url);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {

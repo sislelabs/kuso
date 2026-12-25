@@ -53,6 +53,7 @@ import {
 import type { LogRange, LogViewState } from "./logViewStore";
 import { useFieldErrors } from "@/lib/use-field-errors";
 import { FieldError } from "@/components/ui/field-error";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 // The archive's substring search needs a trigram; shorter queries scan
 // the whole table and the server rejects them.
@@ -359,7 +360,7 @@ export function LogViewer({
 
   const copyVisible = async () => {
     try {
-      await navigator.clipboard.writeText(linesToText(visible, false));
+      await copyTextOrThrow(linesToText(visible, false));
       toast.success(`Copied ${visible.length} line${visible.length === 1 ? "" : "s"}`);
     } catch {
       toast.error("Copy failed — clipboard unavailable");

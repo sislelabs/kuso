@@ -35,6 +35,7 @@ import { nodeActionButtonClass, nodeBorderClass, nodeCardClass, nodeNameClass, n
 import { StagedDot } from "@/components/staged";
 import { DomainWarning } from "@/components/shared/DomainWarning";
 import type { UptimeServiceStatus } from "@/features/uptime";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 export interface ServiceNodeData extends CanvasNodeA11y {
   project: string;
@@ -389,7 +390,7 @@ function UrlPill({ url, href }: { url: string; href: string }) {
     e.preventDefault();
     e.stopPropagation();
     try {
-      await navigator.clipboard.writeText(url);
+      await copyTextOrThrow(url);
       setCopied(true);
       toast.success("URL copied");
       window.setTimeout(() => setCopied(false), 1200);

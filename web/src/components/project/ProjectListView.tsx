@@ -29,6 +29,7 @@ import { relativeTime } from "@/lib/format";
 import { cn, serviceShortName } from "@/lib/utils";
 import { serviceLabel } from "@/lib/env-target";
 import { sortBySeverity } from "./listSort";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 interface Props {
   project: string;
@@ -339,7 +340,7 @@ function UrlCell({ url, href }: { url: string; href: string }) {
         aria-label={`Copy ${display}`}
         onClick={async () => {
           try {
-            await navigator.clipboard.writeText(url);
+            await copyTextOrThrow(url);
             setCopied(true);
             toast.success("URL copied");
             window.setTimeout(() => setCopied(false), 1200);

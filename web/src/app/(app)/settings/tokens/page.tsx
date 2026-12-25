@@ -27,6 +27,7 @@ import { useCan, Perms } from "@/features/auth";
 import { useFieldErrors } from "@/lib/use-field-errors";
 import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { FieldError } from "@/components/ui/field-error";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 // Preset expiry choices. There is no "Never": the server clamps every
 // personal token to 365 days (baked-in perms must not outlive a demotion),
@@ -98,7 +99,7 @@ export default function TokensPage() {
 
   const copy = async (s: string) => {
     try {
-      await navigator.clipboard.writeText(s);
+      await copyTextOrThrow(s);
     } catch {
       toast.error("Clipboard unavailable — select the token and copy it manually");
       return;

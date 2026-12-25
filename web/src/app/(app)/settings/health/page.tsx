@@ -47,6 +47,7 @@ import { KubeEventsSection } from "@/components/health/KubeEventsSection";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { SettingsPage } from "@/components/settings/SettingsPage";
 import { SettingsNotice, SettingsSection } from "@/components/settings/SettingsSection";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 type Severity = ReconcileIssue["severity"];
 
@@ -437,7 +438,7 @@ function CopyableCommand({ command }: { command: string }) {
   const [copied, setCopied] = useState(false);
   const onCopy = async () => {
     try {
-      await navigator.clipboard.writeText(command);
+      await copyTextOrThrow(command);
       setCopied(true);
       window.setTimeout(() => setCopied(false), 1500);
     } catch {

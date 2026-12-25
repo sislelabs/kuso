@@ -27,6 +27,7 @@ import { TokenScopeChip, TokenScopeFields } from "./TokenScope";
 import { NEW_TOKEN_SCOPE, type TokenScope } from "@/features/profile/token-scope";
 import { useFieldErrors } from "@/lib/use-field-errors";
 import { FieldError } from "@/components/ui/field-error";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 // The server clamps every token to 365 days, admin-issued ones included.
 const EXPIRY_DAYS = [30, 90, 365] as const;
@@ -102,7 +103,7 @@ export function AdminTokensSection() {
 
   const copy = async (s: string) => {
     try {
-      await navigator.clipboard.writeText(s);
+      await copyTextOrThrow(s);
     } catch {
       toast.error("Clipboard unavailable — select the token and copy it manually");
       return;

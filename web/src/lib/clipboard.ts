@@ -24,3 +24,8 @@ export async function copyText(text: string): Promise<boolean> {
     return false;
   }
 }
+
+// copyTextOrThrow is copyText for callers that handle failure in a catch.
+export async function copyTextOrThrow(text: string): Promise<void> {
+  if (!(await copyText(text))) throw new Error("Clipboard unavailable");
+}
