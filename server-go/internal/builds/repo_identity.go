@@ -58,7 +58,7 @@ func (s *Service) checkRepoIdentity(ctx context.Context, ns string, proj *kube.K
 	own := svc.Spec.Repo != nil && svc.Spec.Repo.URL != ""
 	bound := BoundRepoID(proj, svc, repoURL)
 	if bound != 0 && bound != id {
-		return "", fmt.Errorf("%w: github.com/%s is not the repository this service was set up with: that one was renamed, moved or deleted, and another has its name. To build from the new one, run `kuso service set %s %s --repo` with the same URL (`kuso project update %s --repo` if it uses the project's default repository)", ErrInvalid, name, proj.Name, strings.TrimPrefix(svc.Name, proj.Name+"-"), proj.Name)
+		return "", fmt.Errorf("%w: github.com/%s is not the repository this service was set up with: that one was renamed, moved or deleted, and another has its name. To build from the new one, run `kuso project service set %s %s --repo` with the same URL (`kuso project update %s --repo` if it uses the project's default repository)", ErrInvalid, name, proj.Name, strings.TrimPrefix(svc.Name, proj.Name+"-"), proj.Name)
 	}
 	if bound == 0 && kube.GithubFullName("https://github.com/"+fullName) == name {
 		var err error

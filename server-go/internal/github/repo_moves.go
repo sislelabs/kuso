@@ -328,7 +328,7 @@ func (d *Dispatcher) reportForeignRepo(project string, ev eventRepo) {
 		Type:  "build.failed",
 		Title: "Not deployed: another repository is now called " + ev.FullName,
 		Body: fmt.Sprintf("%s deployed the repository that had this name before. That one was renamed, moved or deleted, and kuso doesn't deploy the new one in its place. "+
-			"If you want it to, run `kuso service set %s <service> --repo` with the same URL (`kuso project update %s --repo` for the project's default repository).", project, project, project),
+			"If you want it to, run `kuso project service set %s <service> --repo` with the same URL (`kuso project update %s --repo` for the project's default repository).", project, project, project),
 		Project:  project,
 		Severity: "warn",
 	})
