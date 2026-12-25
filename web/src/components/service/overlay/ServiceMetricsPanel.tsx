@@ -156,7 +156,8 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
     [serverHist, pods.samples],
   );
   const resGapMs = serverHist ? Math.max(60_000, serverHist.stepSeconds * 1000 * 2.5) : 60_000;
-  const replicas = `${podCount} replica${podCount === 1 ? "" : "s"}`;
+  const noMetrics = pods.data?.metricsAvailable === false;
+  const replicas = noMetrics ? "replicas unknown" : `${podCount} replica${podCount === 1 ? "" : "s"}`;
   const resNote = serverHist
     ? `last ${rangeLabel(range)} · ${replicas} · server-sampled every 30s`
     : `live · ${replicas} · sampled every 15s while this tab is open`;
@@ -359,6 +360,11 @@ export function ServiceMetricsPanel({ project, service, env, memoryLimit, onView
         )}
         {pods.isError ? (
           <QueryErrorState what="CPU and memory" error={pods.error} onRetry={() => void pods.refetch()} />
+        ) : noMetrics && resSamples.length === 0 ? (
+          <EmptyPanel>
+            CPU and memory aren&apos;t available: the cluster&apos;s metrics-server didn&apos;t answer. Check that it is
+            installed and running. This says nothing about whether the service is up.
+          </EmptyPanel>
         ) : (
           <ResourceCharts
             samples={resSamples}
