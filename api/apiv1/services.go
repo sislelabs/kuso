@@ -182,9 +182,10 @@ type EnvVar struct {
 // ServiceScale holds the HPA-equivalent knobs. Zero values mean
 // chart defaults (Min=1, Max=5, TargetCPU=70).
 type ServiceScale struct {
-	Min       int `json:"min,omitempty"`
-	Max       int `json:"max,omitempty"`
-	TargetCPU int `json:"targetCPU,omitempty"`
+	// Min 0 is scale to zero; nil is the default of 1.
+	Min       *int `json:"min,omitempty"`
+	Max       int  `json:"max,omitempty"`
+	TargetCPU int  `json:"targetCPU,omitempty"`
 	// HPA speed overrides; unset keeps the chart defaults.
 	ScaleUpStabilizationSeconds   *int `json:"scaleUpStabilizationSeconds,omitempty"`
 	ScaleUpPods                   int  `json:"scaleUpPods,omitempty"`

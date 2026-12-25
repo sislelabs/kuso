@@ -926,8 +926,11 @@ func newServiceScale(req CreateServiceRequest, createVolumes []kube.KusoVolume) 
 	scale := &kube.KusoScaleSpec{Max: 5, TargetCPU: 70}
 	scale.SetMin(1)
 	if req.Scale != nil {
-		if req.Scale.Min > 0 {
-			scale.SetMin(req.Scale.Min)
+		if req.Scale.Min != nil {
+			if *req.Scale.Min < 0 {
+				return nil, fmt.Errorf("%w: scale.min must be >= 0", ErrInvalid)
+			}
+			scale.SetMin(*req.Scale.Min)
 		}
 		if req.Scale.Max > 0 {
 			scale.Max = req.Scale.Max
