@@ -111,14 +111,17 @@ func (d *Dispatcher) applyConfigOnPush(ctx context.Context, proj *kube.KusoProje
 // newerConfig returns the head of p's branch when it is another commit with a
 // different kuso.yaml, so a push delivered late or again doesn't put an old
 // file back over a newer one. The same file is still applied: the newer push
-// may be one kuso ignores ([skip ci]). "" when the head can't be read.
+// may be one kuso ignores ([skip ci]). A head that can't be read is an error,
+// as for a build: the push may be an old one.
 func (d *Dispatcher) newerConfig(ctx context.Context, fetch fetchFunc, owner, repo string, p configPush) (string, error) {
 	hctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
 	head, err := d.Client.ResolveBranchSHA(hctx, p.installationID, owner, repo, p.branch)
-	if err != nil || head == "" {
-		d.Logger.Warn("config-as-code: branch head unknown, not checking for a newer kuso.yaml", "repo", p.repoFullName, "branch", p.branch, "err", err)
-		return "", nil
+	if err == nil && head == "" {
+		err = errors.New("GitHub named no commit")
+	}
+	if err != nil {
+		return "", fmt.Errorf("the head of branch %s could not be read, so a newer kuso.yaml can't be ruled out; push again or run `kuso apply`: %w", p.branch, err)
 	}
 	if head == p.sha {
 		return "", nil

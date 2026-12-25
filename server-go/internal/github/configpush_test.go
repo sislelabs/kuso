@@ -103,6 +103,14 @@ func TestPushedConfig_OldPushDoesNotRevertNewerFile(t *testing.T) {
 	if got := webVarA(t, d); got != "new" {
 		t.Errorf("delivering the old push again set A=%q", got)
 	}
+	repo.head, repo.statuses = "", nil // GitHub can't say what the head is
+	push(old)
+	if got := webVarA(t, d); got != "new" {
+		t.Errorf("the old push without a readable head set A=%q", got)
+	}
+	if len(repo.statuses) != 1 || !strings.Contains(repo.statuses[0], "failure") {
+		t.Errorf("nothing says the file was not applied: %q", repo.statuses)
+	}
 }
 
 func TestPushedConfig_ResultIsOnTheCommit(t *testing.T) {
