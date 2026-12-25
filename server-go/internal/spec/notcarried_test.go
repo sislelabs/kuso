@@ -117,3 +117,12 @@ func TestExportNotCarriedComment(t *testing.T) {
 		t.Errorf("the list leaked into the YAML:\n%s", out)
 	}
 }
+
+func TestExportNotCarriedComment_StaysAComment(t *testing.T) {
+	f := &File{NotCarried: []string{"environment staging, service web: varsUnset.A\nprune: true\u2028b\u0085c"}}
+	for _, line := range strings.FieldsFunc(f.NotCarriedComment(), func(r rune) bool { return strings.ContainsRune("\n\r\u0085\u2028\u2029", r) }) {
+		if !strings.HasPrefix(line, "#") {
+			t.Errorf("line outside the comment: %q", line)
+		}
+	}
+}
