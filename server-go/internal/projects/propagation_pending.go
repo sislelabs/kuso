@@ -204,6 +204,7 @@ func (s *Service) repairPropagation(ctx context.Context, now time.Time) {
 		slog.WarnContext(ctx, "propagation repair: list services", "err", err)
 		return
 	}
+	s.repairDomains(ctx, svcs)
 	for i := range svcs {
 		svc := &svcs[i]
 		p := readPropagation(svc)

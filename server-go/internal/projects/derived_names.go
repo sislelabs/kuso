@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"golang.org/x/net/publicsuffix"
@@ -519,7 +520,7 @@ func (s *Service) checkFree(ctx context.Context, project, skipEnv string, claims
 	for i, c := range check {
 		hosts[i] = c.host
 	}
-	envs, err := EnvsOverlapping(ctx, s.Kube, hosts...)
+	envs, err := envsOverlapping(ctx, s.Kube, hosts...)
 	if err != nil {
 		return fmt.Errorf("list envs for conflict check: %w", err)
 	}
@@ -693,7 +694,32 @@ func CheckPreviewHost(envs []kube.KusoEnvironment, host, project, envName string
 // EnvsOverlapping returns the cluster's environments that serve one of hosts
 // or a wildcard overlapping it: all a host check can find a conflict with.
 func EnvsOverlapping(ctx context.Context, k *kube.Client, hosts ...string) ([]kube.KusoEnvironment, error) {
-	return k.ListKusoEnvironmentsFiltered(ctx, "", "", func(u *unstructured.Unstructured) bool {
+	return k.ListKusoEnvironmentsFiltered(ctx, "", "", overlapping(hosts))
+}
+
+// envsOverlapping is EnvsOverlapping, from the apiserver under lockHosts.
+func envsOverlapping(ctx context.Context, k *kube.Client, hosts ...string) ([]kube.KusoEnvironment, error) {
+	if !hostsLocked(ctx) {
+		return EnvsOverlapping(ctx, k, hosts...)
+	}
+	var out []kube.KusoEnvironment
+	keep := overlapping(hosts)
+	err := k.EachLive(ctx, kube.GVREnvironments, "", func(u *unstructured.Unstructured) error {
+		if !keep(u) {
+			return nil
+		}
+		var e kube.KusoEnvironment
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &e); err != nil {
+			return fmt.Errorf("decode environment %s: %w", u.GetName(), err)
+		}
+		out = append(out, e)
+		return nil
+	})
+	return out, err
+}
+
+func overlapping(hosts []string) func(*unstructured.Unstructured) bool {
+	return func(u *unstructured.Unstructured) bool {
 		spec, _ := u.Object["spec"].(map[string]any)
 		overlaps := func(v any) bool {
 			x, _ := v.(string)
@@ -708,7 +734,7 @@ func EnvsOverlapping(ctx context.Context, k *kube.Client, hosts ...string) ([]ku
 				m, _ := w.(map[string]any)
 				return overlaps(m["host"])
 			})
-	})
+	}
 }
 
 func servedHosts(e *kube.KusoEnvironment) []string {

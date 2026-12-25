@@ -482,6 +482,17 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	if err := s.checkReleaseNameFree(ctx, ns, fqn, fqn+"-production"); err != nil {
 		return nil, err
 	}
+	if !checkOnly && len(req.Domains) > 0 {
+		hosts := make([]string, len(req.Domains))
+		for i, d := range req.Domains {
+			hosts[i] = d.Host
+		}
+		var unlock func()
+		if ctx, unlock, err = s.lockHosts(ctx, hosts...); err != nil {
+			return nil, err
+		}
+		defer unlock()
+	}
 	if err := s.checkDomainsFree(ctx, project, req.Name, nil, req.Domains); err != nil {
 		return nil, err
 	}
@@ -3072,6 +3083,18 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		}
 	}
 
+	if req.Domains != nil && !checkOnly {
+		cur, err := s.GetService(ctx, project, service)
+		if err != nil {
+			return nil, err
+		}
+		var unlock func()
+		hosts := append(changedDomains(cur.Spec.Domains, convertDomains(*req.Domains)), owedDomains(cur)...)
+		if ctx, unlock, err = s.lockHosts(ctx, hosts...); err != nil {
+			return nil, err
+		}
+		defer unlock()
+	}
 	defer s.lockServiceHeld(ctx, project, service)()
 
 	// Ensure the service exists up front so a missing CR returns the
@@ -3132,7 +3155,6 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 	var oldEffBranch, newEffBranch string
 	var before PatchServiceRequest
 	var undoable bool
-	var oldDomains []kube.KusoDomain
 	// A supplied repo clone token is stored ONCE here, before the retry
 	// loop — storing it inside the closure would re-write the Secret on
 	// every 409 retry. newRepoTokenSecret carries the resulting Secret name
@@ -3180,8 +3202,9 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		}
 		domainsChanged := false
 		if req.Domains != nil {
-			oldDomains = append([]kube.KusoDomain(nil), svc.Spec.Domains...)
-			svc.Spec.Domains = convertDomains(*req.Domains)
+			domains := convertDomains(*req.Domains)
+			oweDomains(svc, changedDomains(svc.Spec.Domains, domains)...)
+			svc.Spec.Domains = domains
 			domainsChanged = true
 		}
 		internalChanged := false
@@ -3555,7 +3578,7 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 	// a PATCH (and `kuso apply`) reports success while no Ingress changes.
 	var domainErr error
 	if changed.Domains {
-		domainErr = s.mirrorDomainDiffToProduction(ctx, project, service, oldDomains, updated.Spec.Domains)
+		domainErr = s.settleDomains(ctx, ns, project, service, updated, owedDomains(updated))
 	}
 	// Recorded even when propagation above failed — the spec change is real.
 	if now, _ := json.Marshal(updated.Spec); s.RecordRevision != nil && !bytes.Equal(now, replayed) {
