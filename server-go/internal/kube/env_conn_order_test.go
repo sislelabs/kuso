@@ -45,6 +45,18 @@ func TestCloneConnsLast(t *testing.T) {
 			in:    []string{"b-staging-conn", "z-conn", "a-staging-conn", "y-conn"},
 			want:  []string{"z-conn", "y-conn", "b-staging-conn", "a-staging-conn"},
 		},
+		{
+			name:  "a read-only key beats the service's Secret, not the env's own",
+			scope: "staging",
+			in:    []string{"a-files-readonly", "a-cache-conn", "a-web-secrets", "a-web-staging-secrets", "a-db-staging-conn"},
+			want:  []string{"a-cache-conn", "a-web-secrets", "a-files-readonly", "a-web-staging-secrets", "a-db-staging-conn"},
+		},
+		{
+			name:  "a read-only key without the service's Secret stays where it is",
+			scope: "preview-pr-5",
+			in:    []string{"a-files-readonly", "a-cache-conn", "a-web-pr-5-secrets"},
+			want:  []string{"a-files-readonly", "a-cache-conn", "a-web-pr-5-secrets"},
+		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -71,5 +83,13 @@ func TestIsEnvScopedConn(t *testing.T) {
 	}
 	if IsEnvScopedConn("tickero-db-staging-conn", "production") {
 		t.Error("another env's clone is not this env's")
+	}
+}
+
+func TestServiceSecretWins_KeepsTheEnvsOwnSecretLast(t *testing.T) {
+	got := ServiceSecretWins([]string{"a-web-secrets", "a-testdb-conn", "a-web-staging-secrets", "a-cache-conn"}, "staging", map[string]bool{"a-testdb-conn": true})
+	want := []string{"a-cache-conn", "a-web-secrets", "a-testdb-conn", "a-web-staging-secrets"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got %v, want %v", got, want)
 	}
 }

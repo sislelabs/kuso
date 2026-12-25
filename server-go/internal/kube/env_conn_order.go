@@ -33,6 +33,10 @@ func IsEnvScopedConn(secretName, envScope string) bool {
 // list used to be alphabetical, so "psdb" beat "db-staging" by spelling.
 // tickero-api-staging ran its migration release hook against production's
 // DIRECT_URL that way. The clone was minted for this env; it wins.
+//
+// A read-only key the env has in place of production's comes after the
+// service's Secret, which can hold the write key. The env's own Secret still
+// beats it.
 func CloneConnsLast(envFromSecrets []string, envScope string) []string {
 	if len(envFromSecrets) < 2 {
 		return envFromSecrets
@@ -46,7 +50,34 @@ func CloneConnsLast(envFromSecrets []string, envScope string) []string {
 			rest = append(rest, s)
 		}
 	}
-	return append(rest, clones...)
+	return append(readOnlyKeysAfterService(rest, envScope), clones...)
+}
+
+func readOnlyKeysAfterService(list []string, envScope string) []string {
+	if envScope == "" || envScope == "production" {
+		return list
+	}
+	at := -1
+	for i, n := range list {
+		if strings.HasSuffix(n, "-secrets") && !isEnvScopedSecret(n, envScope) {
+			at = i
+		}
+	}
+	var before, keys []string
+	for _, n := range list[:at+1] {
+		if strings.HasSuffix(n, "-readonly") {
+			keys = append(keys, n)
+		} else {
+			before = append(before, n)
+		}
+	}
+	return slices.Concat(before, keys, list[at+1:])
+}
+
+// isEnvScopedSecret reports whether name is an env's own Secret, see
+// EnvScopeSecretName.
+func isEnvScopedSecret(name, envScope string) bool {
+	return envScope != "" && envScope != "production" && strings.HasSuffix(name, EnvScopeSecretName("", "", envScope)[1:])
 }
 
 // PreserveEnvFromOrder returns desired's set in existing's order: names already
@@ -110,11 +141,13 @@ func PreserveEnvFromOrder(existing, desired []string) []string {
 }
 
 // ServiceSecretWins moves the service's own Secrets after every mount but the
-// env's own clones and envOnly, the conns only this env mounts.
+// env's own clones, envOnly (the conns only this env mounts) and its own Secret.
 func ServiceSecretWins(envFromSecrets []string, envScope string, envOnly map[string]bool) []string {
-	var rest, own, last []string
+	var rest, own, last, envOwn []string
 	for _, n := range envFromSecrets {
-		if strings.HasSuffix(n, "-secrets") {
+		if isEnvScopedSecret(n, envScope) {
+			envOwn = append(envOwn, n)
+		} else if strings.HasSuffix(n, "-secrets") {
 			own = append(own, n)
 		} else if envOnly[n] {
 			last = append(last, n)
@@ -122,5 +155,5 @@ func ServiceSecretWins(envFromSecrets []string, envScope string, envOnly map[str
 			rest = append(rest, n)
 		}
 	}
-	return CloneConnsLast(slices.Concat(rest, own, last), envScope)
+	return CloneConnsLast(slices.Concat(rest, own, last, envOwn), envScope)
 }

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sort"
+	"strings"
 	"sync"
 	"testing"
 
@@ -694,5 +695,25 @@ func TestUnsetKey_LastKeyForgetsGuardCopy(t *testing.T) {
 	}
 	if _, ok := hist.LiveSecret("alpha-web-secrets"); ok {
 		t.Error("kuso's copy survived the delete: the guard would restore an unset variable")
+	}
+}
+
+// Staging shares production's bucket through its read-only key.
+func TestSetKey_ServiceKeyStaysBelowTheReadOnlyOne(t *testing.T) {
+	t.Parallel()
+	for _, mounts := range [][]string{{"alpha-files-readonly"}, {"alpha-files-readonly", "alpha-web-secrets"}} {
+		seed := seedEnvKindLabel("alpha-web-staging", "alpha", "web", "production", "staging")
+		seed.env.Spec.EnvFromSecrets = mounts
+		s := fakeService(t, seed)
+		if err := s.SetKey(context.Background(), "alpha", "web", "", "S3_ACCESS_KEY", "write"); err != nil {
+			t.Fatal(err)
+		}
+		env, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-staging")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(env.Spec.EnvFromSecrets, " "); got != "alpha-web-secrets alpha-files-readonly" {
+			t.Errorf("mounted %v before: %s", mounts, got)
+		}
 	}
 }

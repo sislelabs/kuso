@@ -119,7 +119,7 @@ func TestSetEnvValue_LeavesAnEnvOnTheReadOnlyKey(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	for _, overrides := range []*kube.KusoEnvOverrides{nil, {Fields: []string{"subscriptions"}}} {
-		for _, mounted := range []bool{true, false} {
+		for _, start := range [][]string{{"alpha-web-secrets", "alpha-files-readonly"}, {"alpha-files-readonly"}, {"alpha-files-readonly", "alpha-web-secrets"}} {
 			s := twoDatabasesService(t)
 			for name, key := range map[string]string{"alpha-files-conn": "rw", "alpha-files-readonly": "ro"} {
 				sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso"}, Data: map[string][]byte{"S3_ACCESS_KEY": []byte(key)}}
@@ -129,11 +129,8 @@ func TestSetEnvValue_LeavesAnEnvOnTheReadOnlyKey(t *testing.T) {
 			}
 			for env, from := range map[string][]string{
 				"alpha-web-production": {"alpha-web-secrets", "alpha-files-conn"},
-				"alpha-web-staging":    {"alpha-web-secrets", "alpha-files-readonly"},
+				"alpha-web-staging":    start,
 			} {
-				if !mounted {
-					from = from[1:]
-				}
 				if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, "kuso", env, func(e *kube.KusoEnvironment) error {
 					e.Spec.EnvFromSecrets = from
 					if env == "alpha-web-staging" {
@@ -148,10 +145,10 @@ func TestSetEnvValue_LeavesAnEnvOnTheReadOnlyKey(t *testing.T) {
 				t.Fatal(err)
 			}
 			if got, from := storedPodEnv(t, s, "alpha-web-staging"); got["S3_ACCESS_KEY"] != "ro" {
-				t.Errorf("override %v, mounted before %v: staging gets S3_ACCESS_KEY=%s from %v", overrides != nil, mounted, got["S3_ACCESS_KEY"], from)
+				t.Errorf("override %v, mounts %v: staging gets S3_ACCESS_KEY=%s from %v", overrides != nil, start, got["S3_ACCESS_KEY"], from)
 			}
 			if got, from := storedPodEnv(t, s, "alpha-web-production"); got["S3_ACCESS_KEY"] != "production-write" {
-				t.Errorf("override %v, mounted before %v: production gets S3_ACCESS_KEY=%s from %v", overrides != nil, mounted, got["S3_ACCESS_KEY"], from)
+				t.Errorf("override %v, mounts %v: production gets S3_ACCESS_KEY=%s from %v", overrides != nil, start, got["S3_ACCESS_KEY"], from)
 			}
 		}
 	}
