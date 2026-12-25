@@ -101,6 +101,7 @@ export function CellEditor({
             onChange={(e) => setDraft(e.target.value)}
             wrapperClassName="flex-1"
           >
+            {draft === "" && <option value="">—</option>}
             <option value="true">true</option>
             <option value="false">false</option>
           </Select>
@@ -113,6 +114,7 @@ export function CellEditor({
             onChange={(e) => setDraft(e.target.value)}
             wrapperClassName="flex-1"
           >
+            {!(col.enumValues ?? []).includes(draft) && <option value={draft}>{draft || "—"}</option>}
             {(col.enumValues ?? []).map((v) => (
               <option key={v} value={v}>
                 {v}
