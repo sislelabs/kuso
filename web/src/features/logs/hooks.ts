@@ -40,6 +40,10 @@ export interface LogLine {
 const REPLAY_QUIET_MS = 400;
 const REPLAY_MAX_MS = 3_000;
 
+// The server sends a ping frame every 20s (logs/stream.go); three missed
+// ones mean the connection is gone even though the socket looks open.
+const STREAM_IDLE_MS = 60_000;
+
 // hasPreciseTimestamp: kubelet stamps are RFC3339Nano with a fraction;
 // the old server's receipt stamp is whole-second RFC3339.
 export function hasPreciseTimestamp(ts: string | undefined): boolean {
@@ -169,6 +173,7 @@ export function useLogStream(
     const path = `/ws/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/logs?env=${encodeURIComponent(env)}&tail=${tail}`;
     const ws = new ReconnectingWS<LogFrame>({
       path,
+      idleTimeoutMs: STREAM_IDLE_MS,
       onStatus: (s, info) => {
         setStatus(s);
         if (s === "open") {

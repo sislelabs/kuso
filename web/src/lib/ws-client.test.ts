@@ -344,3 +344,52 @@ describe("caller close()", () => {
     expect(frames).toEqual([]);
   });
 });
+
+describe("idle timeout", () => {
+  function makeIdleWS() {
+    return new ReconnectingWS({
+      path: "/ws/projects/p/services/s/logs?env=production",
+      onFrame: () => {},
+      onStatus: (status, info) => statuses.push({ status, code: info?.code }),
+      protocols: () => ["kuso.ticket", "t"],
+      idleTimeoutMs: 60_000,
+    });
+  }
+
+  it("reconnects a socket that stays open but silent", () => {
+    const ws = makeIdleWS();
+    ws.open();
+    const first = lastSocket();
+    first.simulateOpen();
+
+    vi.advanceTimersByTime(59_999);
+    expect(socketCount()).toBe(1);
+    vi.advanceTimersByTime(1);
+    expect(first.readyState).toBe(FakeWebSocket.CLOSED);
+    expect(statuses.at(-1)).toEqual({ status: "closed", code: 4000 });
+
+    vi.advanceTimersByTime(500);
+    expect(socketCount()).toBe(2);
+  });
+
+  it("keeps a socket that receives heartbeats", () => {
+    const ws = makeIdleWS();
+    ws.open();
+    lastSocket().simulateOpen();
+    for (let i = 0; i < 6; i++) {
+      vi.advanceTimersByTime(20_000);
+      lastSocket().onmessage?.({ data: JSON.stringify({ type: "ping" }) });
+    }
+    expect(socketCount()).toBe(1);
+    expect(statuses.at(-1)?.status).toBe("open");
+  });
+
+  it("stops after the caller closes", () => {
+    const ws = makeIdleWS();
+    ws.open();
+    lastSocket().simulateOpen();
+    ws.close();
+    vi.advanceTimersByTime(120_000);
+    expect(socketCount()).toBe(1);
+  });
+});
