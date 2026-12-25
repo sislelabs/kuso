@@ -102,3 +102,17 @@ services:
 		}
 	}
 }
+
+// Without a host variable beside it, only the image's default user ties the
+// value to the database.
+func TestConvert_DefaultPostgresUser(t *testing.T) {
+	doc, _ := convertString(t, `
+services:
+  db: { image: "postgres:16", environment: { POSTGRES_PASSWORD: secret } }
+  app: { image: acme/app:1, ports: ["80:80"], environment: { DB_USER: postgres, DB_NAME: postgres } }
+`)
+	env := findService(doc, "app").Env
+	if env["DB_USER"] != "${{ db.POSTGRES_USER }}" || env["DB_NAME"] != "${{ db.POSTGRES_DB }}" {
+		t.Errorf("env = %v", env)
+	}
+}
