@@ -389,7 +389,10 @@ fi
 	if b != nil && b.Annotations[builds.AnnRefOnBranch] != "" {
 		refCheck = refOnBranchScript
 	}
+	// A host that accepts the connection and then sends nothing would hold
+	// the build until the Job deadline (an hour) without a word.
 	script := `set -e
+export GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=180 GIT_TERMINAL_PROMPT=0
 cd /workspace
 ` + cloneCmd + `
 cd /workspace/src
