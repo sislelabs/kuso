@@ -93,9 +93,10 @@ risk.
    on the legacy `LogLine` table for the rename phase (sub-second);
    the copy phase runs in 100k-row batches outside the lock but does
    write enough WAL to slow concurrent writers noticeably on a busy
-   install. Plan ~15-30 min for a 50 GB table on a c2 cnpg cluster;
-   the migration runs under a hard 30-minute timeout, so a bigger
-   table aborts mid-copy (see Rollback).
+   install. Plan ~15-30 min for a 50 GB table on a c2 cnpg cluster.
+   Until the copy is done, log search misses the lines it hasn't
+   reached, the newest ones last. If the server restarts or the leader
+   changes, the next leader resumes the copy where it stopped.
 
 2. Set the env on the kuso-server Deployment:
 
@@ -121,16 +122,20 @@ risk.
 4. After the migration completes the daily cleanup tick takes over.
    It runs at boot and every 24h thereafter:
    - Provisions the next 3 daily partitions so writes never hit
-     "no partition for row" at the midnight boundary.
+     "no partition for row" at the midnight boundary. If this pass
+     doesn't run, the log writer creates a missing day itself.
    - Drops every partition whose end-of-day is past the configured
      retention window (`KUSO_LOG_RETENTION_DAYS`, default 7 days).
 
 ## Rollback
 
 If something goes wrong during the migration (e.g. disk fills during
-the copy phase, or the 30-minute timeout hits), the legacy table is
-renamed to `LogLine_legacy` and still holds every row (it is only
-dropped once the copy finishes). Restore by:
+the copy phase), the legacy table is renamed to `LogLine_legacy` and
+still holds every row (it is only dropped once the copy finishes).
+Fix the cause and restart the server to finish the copy. The server
+logs a warning at every start while `LogLine_legacy` exists and
+`KUSO_LOG_PARTITIONING` is off. To go back instead (this drops the lines
+written since the migration started):
 
 ```sql
 DROP TABLE "LogLine" CASCADE;          -- drops the partial partitioned

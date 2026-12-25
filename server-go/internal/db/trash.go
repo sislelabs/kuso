@@ -16,7 +16,8 @@ var ErrTrashExists = errors.New("already in the recycle bin")
 var ErrTrashBusy = errors.New("being restored or purged already")
 
 // trashClaimTTL is how long a claim holds; one older than this belongs to
-// a server that died mid-way, and the next claim takes it over.
+// a server that died mid-way, and the next claim takes it over. trashSelect
+// has it too.
 const trashClaimTTL = time.Hour
 
 // TrashChange is one object a move into the bin stopped: Kind is
@@ -43,13 +44,18 @@ type TrashItem struct {
 	DeletedAt     time.Time `json:"deletedAt"`
 	PurgeAt       time.Time `json:"purgeAt"`
 	LastError     string    `json:"lastError,omitempty"`
+	// Claimed: a delete, restore or purge of it is under way, or was when its
+	// server died. Cut: it was, so its objects may be half moved.
+	Claimed bool `json:"-"`
+	Cut     bool `json:"-"`
 }
 
 const trashColumns = `"id","kind","project","name","namespace","purgeData","changes","deletedBy","deletedAt","purgeAt","lastError"`
 
 // trashSelect reads trashColumns plus the deleter's username.
 const trashSelect = `SELECT t."id",t."kind",t."project",t."name",t."namespace",t."purgeData",t."changes",t."deletedBy",
-	t."deletedAt",t."purgeAt",t."lastError",COALESCE(u."username",'')
+	t."deletedAt",t."purgeAt",t."lastError",COALESCE(u."username",''),
+	t."claimedAt" IS NOT NULL, COALESCE(t."claimedAt" < now() - interval '1 hour', false)
 	FROM "TrashItem" t LEFT JOIN "User" u ON u."id" = t."deletedBy"`
 
 // InsertTrashItem records it; ErrTrashExists when the object is in the bin.
@@ -121,6 +127,31 @@ func (d *DB) ClaimTrashItem(ctx context.Context, id string) error {
 	return sql.ErrNoRows
 }
 
+// ExpireTrashClaim marks a claim whose holder is known to be gone as Cut, so
+// the next one needn't wait for trashClaimTTL. An unclaimed item stays so.
+func (d *DB) ExpireTrashClaim(ctx context.Context, project, kind, name string) error {
+	_, err := d.ExecContext(ctx, `UPDATE "TrashItem" SET "claimedAt"='epoch'
+		WHERE "project"=$1 AND "kind"=$2 AND "name"=$3 AND "claimedAt" IS NOT NULL`, project, kind, name)
+	return err
+}
+
+// ReclaimTrashItem starts the move of an object over under the item it has
+// already, claimed again. sql.ErrNoRows when the item is gone.
+func (d *DB) ReclaimTrashItem(ctx context.Context, it *TrashItem) error {
+	changes, err := json.Marshal(it.Changes)
+	if err != nil {
+		return err
+	}
+	return d.QueryRowContext(ctx, `UPDATE "TrashItem" SET "namespace"=$2,"purgeData"=$3,"changes"=$4,"deletedBy"=$5,
+		"deletedAt"=$6,"purgeAt"=$7,"lastError"='',"claimedAt"=now() WHERE "id"=$1 RETURNING "id"`,
+		it.ID, it.Namespace, it.PurgeData, changes, it.DeletedBy, it.DeletedAt, it.PurgeAt).Scan(&it.ID)
+}
+
+// TrashItemOf is the item of one object; sql.ErrNoRows when it has none.
+func (d *DB) TrashItemOf(ctx context.Context, project, kind, name string) (*TrashItem, error) {
+	return d.oneTrashItem(ctx, `t."project"=$1 AND t."kind"=$2 AND t."name"=$3`, project, kind, name)
+}
+
 // ReleaseTrashItem lets the next restore or purge claim the item.
 func (d *DB) ReleaseTrashItem(ctx context.Context, id string) error {
 	_, err := d.ExecContext(ctx, `UPDATE "TrashItem" SET "claimedAt"=NULL WHERE "id"=$1`, id)
@@ -139,7 +170,11 @@ func (d *DB) DeleteTrashItem(ctx context.Context, id string) (bool, error) {
 
 // GetTrashItem returns sql.ErrNoRows when there is none.
 func (d *DB) GetTrashItem(ctx context.Context, id string) (*TrashItem, error) {
-	rows, err := d.QueryContext(ctx, trashSelect+` WHERE t."id"=$1`, id)
+	return d.oneTrashItem(ctx, `t."id"=$1`, id)
+}
+
+func (d *DB) oneTrashItem(ctx context.Context, where string, args ...any) (*TrashItem, error) {
+	rows, err := d.QueryContext(ctx, trashSelect+` WHERE `+where, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -179,7 +214,8 @@ func scanTrash(rows *sql.Rows) ([]TrashItem, error) {
 		var it TrashItem
 		var changes []byte
 		if err := rows.Scan(&it.ID, &it.Kind, &it.Project, &it.Name, &it.Namespace, &it.PurgeData, &changes,
-			&it.DeletedBy, &it.DeletedAt, &it.PurgeAt, &it.LastError, &it.DeletedByName); err != nil {
+			&it.DeletedBy, &it.DeletedAt, &it.PurgeAt, &it.LastError, &it.DeletedByName,
+			&it.Claimed, &it.Cut); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(changes, &it.Changes); err != nil {

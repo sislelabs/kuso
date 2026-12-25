@@ -199,6 +199,9 @@ type Service struct {
 	svcMutexesMu sync.Mutex
 	svcMutexes   map[string]*svcMutexEntry
 
+	// hostQueues has a one-place channel per parent domain; see queueForHosts.
+	hostQueues sync.Map
+
 	// metricsSF coalesces concurrent metrics.k8s.io list calls per
 	// namespace so an open dashboard with N envs in the same project
 	// doesn't fire N parallel metrics-server queries — they all share

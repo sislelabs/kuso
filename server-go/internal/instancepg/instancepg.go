@@ -40,6 +40,7 @@ import (
 
 	_ "github.com/lib/pq"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
@@ -356,6 +357,9 @@ func (s *Service) ProvisionManaged(ctx context.Context, req ProvisionManagedRequ
 	}
 	if req.StorageSize == "" {
 		req.StorageSize = "20Gi"
+	}
+	if q, err := resource.ParseQuantity(req.StorageSize); err != nil || q.Sign() <= 0 {
+		return fmt.Errorf("%w: storageSize %q must be a disk size such as 20Gi", ErrInvalid, req.StorageSize)
 	}
 
 	// Build the addon CR directly. We don't go through addons.Add

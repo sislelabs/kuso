@@ -30,6 +30,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/cronsched"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
 	"kuso/server/internal/platformdrift"
@@ -458,6 +459,12 @@ func ComputeAddons(ctx context.Context, kc *kube.Client, namespace string) ([]Ad
 				st.Healthy = true
 				st.Detail = "no backup CronJob for this addon shape (external) — schedule is inert"
 			}
+			out = append(out, st)
+			continue
+		}
+		if _, err := cronsched.Normalize(st.Schedule); err != nil {
+			st.Healthy = false
+			st.Detail = "no backup runs, because Kubernetes refuses the schedule: " + err.Error()
 			out = append(out, st)
 			continue
 		}

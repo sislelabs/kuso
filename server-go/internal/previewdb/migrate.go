@@ -206,6 +206,8 @@ const (
 	migrateImageAnnotation = "kuso.sislelabs.com/migrate-image-tag"
 )
 
+var errOtherRun = errors.New("a migrate job of that name belongs to a different run")
+
 // createMigrateJob creates job, or adopts an existing Job of the same name
 // when it is the same run (same nonce and image tag) — a dedupe, whose
 // outcome the caller can wait on. Any other existing Job is an error: its
@@ -240,8 +242,8 @@ func (c *Cloner) createMigrateJob(ctx context.Context, ns string, job *batchv1.J
 	}
 	for _, k := range []string{migrateNonceAnnotation, migrateImageAnnotation} {
 		if existing.Annotations[k] != job.Annotations[k] {
-			return fmt.Errorf("migrate job %s already exists for a different run (%s %q, want %q)",
-				job.Name, k, existing.Annotations[k], job.Annotations[k])
+			return fmt.Errorf("%w: %s (%s %q, want %q)",
+				errOtherRun, job.Name, k, existing.Annotations[k], job.Annotations[k])
 		}
 	}
 	return nil
@@ -424,9 +426,10 @@ func (c *Cloner) migrateAfterSeed(ctx context.Context, ns, project string, envSc
 	// A preview that was already up is on its previous push's image here; the
 	// new one lands when its build finishes and needs its migration too.
 	migrated := map[string]string{}
+	unsure := map[string]migrateTry{}
 	defer func() {
 		if ctx.Err() == nil && slices.ContainsFunc(targets, func(e kube.KusoEnvironment) bool { return e.Spec.Kind == "preview" }) {
-			c.migrateOnImageAfter(ns, project, envScope, cloneFQN, migrated)
+			c.migrateOnImageAfter(ns, project, envScope, cloneFQN, migrated, unsure)
 		}
 	}()
 	for i := range targets {
@@ -447,7 +450,6 @@ func (c *Cloner) migrateAfterSeed(ctx context.Context, ns, project string, envSc
 				"env", targets[i].Name, "clone", cloneFQN)
 			continue
 		}
-		migrated[env.Name] = env.Spec.Image.Tag
 		mounted, err := c.Kube.RenewUnsetMounts(ctx, env)
 		if err != nil {
 			c.Logger.Warn("preview migrate: settle mounts", "env", env.Name, "clone", cloneFQN, "err", err)
@@ -456,8 +458,12 @@ func (c *Cloner) migrateAfterSeed(ctx context.Context, ns, project string, envSc
 		job := buildMigrateJob(ns, project, cloneFQN, mounted, ownerUID, nonce)
 		if err := c.createMigrateJob(ctx, ns, job); err != nil {
 			c.Logger.Warn("preview migrate: create job", "env", env.Name, "clone", cloneFQN, "err", err)
+			if !errors.Is(err, errOtherRun) {
+				unsure[env.Name] = migrateTry{tag: env.Spec.Image.Tag, nonce: nonce}
+			}
 			continue
 		}
+		migrated[env.Name] = env.Spec.Image.Tag
 		if err := c.waitForJobComplete(ctx, ns, job.Name, 10*time.Minute); err != nil {
 			c.Logger.Warn("preview migrate failed", "env", env.Name, "clone", cloneFQN, "job", job.Name, "err", err)
 			continue
@@ -530,12 +536,21 @@ func (c *Cloner) startMigrateOnNewImage(ns, project, envScope, cloneFQN string) 
 	if c.Kube == nil || c.Kube.Clientset == nil || c.BaseCtx == nil {
 		return
 	}
-	c.migrateOnImageAfter(ns, project, envScope, cloneFQN, c.migrateTargetTags(c.BaseCtx, ns, envScope, cloneFQN))
+	c.migrateOnImageAfter(ns, project, envScope, cloneFQN, c.migrateTargetTags(c.BaseCtx, ns, envScope, cloneFQN), nil)
+}
+
+// migrateTry is a migrate Job whose create failed. The Job may exist all the
+// same (the call timed out), so a retry reuses its nonce and adopts it instead
+// of running the migration a second time.
+type migrateTry struct {
+	tag   string
+	nonce int64
 }
 
 // migrateOnImageAfter is startMigrateOnNewImage counting from baseline, the
-// env name -> image tag already migrated.
-func (c *Cloner) migrateOnImageAfter(ns, project, envScope, cloneFQN string, baseline map[string]string) {
+// env name -> image tag already migrated. unsure holds the envs whose Job
+// create failed, by name.
+func (c *Cloner) migrateOnImageAfter(ns, project, envScope, cloneFQN string, baseline map[string]string, unsure map[string]migrateTry) {
 	if c.Kube == nil || c.Kube.Clientset == nil || c.BaseCtx == nil {
 		return
 	}
@@ -552,7 +567,7 @@ func (c *Cloner) migrateOnImageAfter(ns, project, envScope, cloneFQN string, bas
 
 	go func() {
 		defer cancel()
-		c.watchAndMigrate(ctx, ns, project, envScope, cloneFQN, baseline, cmp.Or(c.migrateEvery, migrateWatchEvery))
+		c.watchAndMigrate(ctx, ns, project, envScope, cloneFQN, baseline, unsure, cmp.Or(c.migrateEvery, migrateWatchEvery))
 	}()
 }
 
@@ -581,7 +596,10 @@ func (c *Cloner) migrateTargetTags(ctx context.Context, ns, envScope, cloneFQN s
 
 // watchAndMigrate polls until ctx ends, running a migrate Job for each target
 // env whose image tag moved off its baseline.
-func (c *Cloner) watchAndMigrate(ctx context.Context, ns, project, envScope, cloneFQN string, baseline map[string]string, every time.Duration) {
+func (c *Cloner) watchAndMigrate(ctx context.Context, ns, project, envScope, cloneFQN string, baseline map[string]string, unsure map[string]migrateTry, every time.Duration) {
+	if unsure == nil {
+		unsure = map[string]migrateTry{}
+	}
 	var ownerUID types.UID
 	var before []string
 	if clone, err := c.Kube.GetKusoAddon(ctx, ns, cloneFQN); err == nil && clone != nil {
@@ -613,17 +631,25 @@ func (c *Cloner) watchAndMigrate(ctx context.Context, ns, project, envScope, clo
 			if env.Spec.Image.Tag == baseline[env.Name] {
 				continue
 			}
-			baseline[env.Name] = env.Spec.Image.Tag
 			mounted, err := c.Kube.RenewUnsetMounts(ctx, env)
 			if err != nil {
 				c.Logger.Warn("preview migrate: settle mounts", "env", env.Name, "clone", cloneFQN, "err", err)
 				continue
 			}
-			job := buildMigrateJob(ns, project, cloneFQN, mounted, ownerUID, time.Now().Unix())
+			try := unsure[env.Name]
+			if try.tag != env.Spec.Image.Tag {
+				try = migrateTry{tag: env.Spec.Image.Tag, nonce: time.Now().Unix()}
+			}
+			job := buildMigrateJob(ns, project, cloneFQN, mounted, ownerUID, try.nonce)
 			if err := c.createMigrateJob(ctx, ns, job); err != nil {
 				c.Logger.Warn("preview migrate: create job", "env", env.Name, "clone", cloneFQN, "err", err)
+				if errors.Is(err, errOtherRun) {
+					try = migrateTry{}
+				}
+				unsure[env.Name] = try
 				continue
 			}
+			baseline[env.Name] = try.tag
 			if err := c.waitForJobComplete(ctx, ns, job.Name, 10*time.Minute); err != nil {
 				c.Logger.Warn("preview migrate failed", "env", env.Name, "clone", cloneFQN, "job", job.Name, "err", err)
 				continue

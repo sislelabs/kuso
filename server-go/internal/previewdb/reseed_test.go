@@ -110,7 +110,7 @@ func TestWatchAndMigrate_MigratesOnlyOnNewImage(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel()
-	c.watchAndMigrate(ctx, "kuso", "alpha", "preview-pr-7", "alpha-pg-pr-7", map[string]string{"alpha-web-pr-7": "new"}, 10*time.Millisecond)
+	c.watchAndMigrate(ctx, "kuso", "alpha", "preview-pr-7", "alpha-pg-pr-7", map[string]string{"alpha-web-pr-7": "new"}, nil, 10*time.Millisecond)
 	jobs, _ := c.Kube.Clientset.BatchV1().Jobs("kuso").List(context.Background(), metav1.ListOptions{})
 	if len(jobs.Items) != 0 {
 		t.Fatalf("unchanged image migrated: %d jobs", len(jobs.Items))
@@ -118,7 +118,7 @@ func TestWatchAndMigrate_MigratesOnlyOnNewImage(t *testing.T) {
 
 	ctx2, cancel2 := context.WithTimeout(context.Background(), 200*time.Millisecond)
 	defer cancel2()
-	c.watchAndMigrate(ctx2, "kuso", "alpha", "preview-pr-7", "alpha-pg-pr-7", map[string]string{"alpha-web-pr-7": "old"}, 10*time.Millisecond)
+	c.watchAndMigrate(ctx2, "kuso", "alpha", "preview-pr-7", "alpha-pg-pr-7", map[string]string{"alpha-web-pr-7": "old"}, nil, 10*time.Millisecond)
 	jobs, _ = c.Kube.Clientset.BatchV1().Jobs("kuso").List(context.Background(), metav1.ListOptions{})
 	if len(jobs.Items) != 1 {
 		t.Fatalf("new image: %d migrate jobs, want 1", len(jobs.Items))

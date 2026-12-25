@@ -9,7 +9,9 @@ package trash
 
 import (
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -22,6 +24,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/addons"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
@@ -47,8 +50,11 @@ var (
 	ErrInBin = errors.New("already in the recycle bin")
 	// ErrNotKept: this object is deleted right away, never kept in the bin.
 	ErrNotKept = errors.New("not kept in the recycle bin")
-	// ErrBusy: another restore or purge of the item is under way.
-	ErrBusy = errors.New("another restore or purge of it is under way")
+	// ErrBusy: another delete, restore or purge of the object is under way.
+	ErrBusy = errors.New("another delete, restore or purge of it is under way")
+	// ErrNotPurged: the item's objects are not in the bin, so a purge left
+	// them alone.
+	ErrNotPurged = errors.New("nothing was deleted")
 )
 
 // DefaultRetention is how long a deleted object is kept.
@@ -113,7 +119,19 @@ func (s *Service) Put(ctx context.Context, kind, project, name, by string, purge
 	if kind == KindProject {
 		name = project
 	}
-	if err := s.check(ctx, kind, ns, project, name); err != nil {
+	ctx, unlock, err := s.hold(ctx, project, kind, name)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	old, err := s.DB.TrashItemOf(ctx, project, kind, name)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if old != nil && old.Claimed && !old.Cut {
+		return nil, fmt.Errorf("%w: %s %s", ErrBusy, kind, name)
+	}
+	if err := s.check(ctx, kind, ns, project, name); err != nil && !(errors.Is(err, ErrInBin) && old != nil && old.Cut) {
 		return nil, err
 	}
 	now := s.clock()
@@ -121,13 +139,24 @@ func (s *Service) Put(ctx context.Context, kind, project, name, by string, purge
 		DeletedBy: by, DeletedAt: now, PurgeAt: now.Add(s.Retention)}
 	// Claimed until the move is done, so a restore can't run against a
 	// half-moved object and leave the rest marked under no item (C8-1).
-	if err := s.DB.InsertClaimedTrashItem(ctx, it); err != nil {
-		if errors.Is(err, db.ErrTrashExists) {
-			return nil, fmt.Errorf("%w: %s %s", ErrInBin, kind, name)
+	if old != nil {
+		// Its delete was cut short, or the row outlived a restore. The same
+		// id, because objects may carry its mark already.
+		it.ID = old.ID
+		if old.Cut {
+			it.Changes = old.Changes
 		}
+		err = s.DB.ReclaimTrashItem(ctx, it)
+	} else {
+		err = s.DB.InsertClaimedTrashItem(ctx, it)
+	}
+	if errors.Is(err, db.ErrTrashExists) {
+		return nil, fmt.Errorf("%w: %s %s", ErrInBin, kind, name)
+	}
+	if err != nil {
 		return nil, err
 	}
-	m := &mover{s: s, it: it}
+	m := &mover{s: s, it: it, changes: it.Changes}
 	if err := m.move(ctx); err != nil {
 		// Leave nothing half-moved: put back what was stopped.
 		uerr := s.undo(context.WithoutCancel(ctx), it, m.changes)
@@ -235,9 +264,16 @@ type mover struct {
 	changes []db.TrashChange
 }
 
-func (m *mover) record(ctx context.Context, c db.TrashChange) error {
-	m.changes = append(m.changes, c)
-	return m.s.DB.UpdateTrashChanges(ctx, m.it.ID, m.changes)
+// record notes that an object is about to be stopped and returns what it was
+// before the bin: what an earlier try recorded, as that try stopped it.
+func (m *mover) record(ctx context.Context, kind, name string, was bool) (bool, error) {
+	for _, c := range m.changes {
+		if c.Kind == kind && c.Name == name {
+			return c.Was, nil
+		}
+	}
+	m.changes = append(m.changes, db.TrashChange{Kind: kind, Name: name, Was: was})
+	return was, m.s.DB.UpdateTrashChanges(ctx, m.it.ID, m.changes)
 }
 
 func (m *mover) move(ctx context.Context) error {
@@ -347,8 +383,16 @@ func (m *mover) serviceWithCopies(ctx context.Context) error {
 	return m.service(ctx, kube.ServiceFQN(m.it.Project, m.it.Name))
 }
 
-// service stops a service and suspends its crons.
+// service stops a service and suspends its crons. The service is marked last,
+// so one with this item's mark is done.
 func (m *mover) service(ctx context.Context, fqn string) error {
+	svc, err := m.s.Kube.GetKusoService(ctx, m.it.Namespace, fqn)
+	if err != nil {
+		return err
+	}
+	if svc.Annotations[kube.AnnInBin] == m.it.ID {
+		return nil
+	}
 	crons, err := m.s.Kube.ListKusoCronsLive(ctx, m.it.Namespace, map[string]string{kube.LabelProject: m.it.Project})
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
@@ -362,12 +406,8 @@ func (m *mover) service(ctx context.Context, fqn string) error {
 			return err
 		}
 	}
-	svc, err := m.s.Kube.GetKusoService(ctx, m.it.Namespace, fqn)
+	was, err := m.record(ctx, KindService, fqn, svc.Spec.Stopped)
 	if err != nil {
-		return err
-	}
-	was := svc.Spec.Stopped
-	if err := m.record(ctx, db.TrashChange{Kind: KindService, Name: fqn, Was: was}); err != nil {
 		return err
 	}
 	if !was {
@@ -408,7 +448,7 @@ func (m *mover) stop(ctx context.Context, gvr schema.GroupVersionResource, kind,
 		return notFound(err, kind+" "+name)
 	}
 	was, _, _ := unstructuredBool(u.Object, "spec", field)
-	if err := m.record(ctx, db.TrashChange{Kind: kind, Name: name, Was: was}); err != nil {
+	if was, err = m.record(ctx, kind, name, was); err != nil {
 		return err
 	}
 	return m.mark(ctx, gvr, m.it.Namespace, name, was, map[string]any{field: true})
@@ -456,7 +496,7 @@ func (m *mover) project(ctx context.Context) error {
 			return err
 		}
 	}
-	if err := m.record(ctx, db.TrashChange{Kind: KindProject, Name: project}); err != nil {
+	if _, err := m.record(ctx, KindProject, project, false); err != nil {
 		return err
 	}
 	return m.mark(ctx, kube.GVRProjects, m.s.Namespace, project, false, nil)
@@ -509,11 +549,14 @@ func (s *Service) Restore(ctx context.Context, project, id string) (*db.TrashIte
 	if err != nil {
 		return nil, err
 	}
-	if err := s.claim(ctx, it); err != nil {
+	ctx, unlock, err := s.claim(ctx, it)
+	if err != nil {
 		return nil, err
 	}
+	defer unlock()
 	if err := s.undo(ctx, it, it.Changes); err != nil {
-		_ = s.DB.ReleaseTrashItem(context.WithoutCancel(ctx), it.ID)
+		// Half restored: a delete must go on from what the item recorded.
+		_ = s.DB.ExpireTrashClaim(context.WithoutCancel(ctx), it.Project, it.Kind, it.Name)
 		return nil, err
 	}
 	if _, err := s.DB.DeleteTrashItem(ctx, it.ID); err != nil {
@@ -522,17 +565,68 @@ func (s *Service) Restore(ctx context.Context, project, id string) (*db.TrashIte
 	return it, nil
 }
 
-// claim takes the item for one restore or purge, so a second one at the
-// same time, or a purge round holding an old copy of it, does nothing.
-func (s *Service) claim(ctx context.Context, it *db.TrashItem) error {
-	err := s.DB.ClaimTrashItem(ctx, it.ID)
+// LockName is the operation lock of one object's deletes, restores and purges.
+func LockName(project, kind, name string) string {
+	sum := sha256.Sum256([]byte(project + "/" + kind + "/" + name))
+	return "bin-" + hex.EncodeToString(sum[:10])
+}
+
+const binAction addonop.Op = "recycle bin action"
+
+// hold keeps deletes, restores and purges of one object apart. The claim in
+// the database says that one is under way; this says whether its server is
+// still alive, so a claim left by one that isn't can be marked cut.
+func (s *Service) hold(ctx context.Context, project, kind, name string) (context.Context, func(), error) {
+	if s.Kube.Clientset == nil {
+		return ctx, func() {}, nil
+	}
+	lock := LockName(project, kind, name)
+	_, err := s.Kube.Clientset.CoreV1().Secrets(s.Namespace).Get(ctx, lock+addonop.LockSuffix, metav1.GetOptions{})
+	if err != nil && !apierrors.IsNotFound(err) {
+		return ctx, nil, fmt.Errorf("read recycle bin lock: %w", err)
+	}
+	left := err == nil
+	l, err := addonop.For(s.Kube).Lock(ctx, s.Namespace, lock, binAction, addonop.KeepTTL)
+	if errors.Is(err, addonop.ErrBusy) {
+		return ctx, nil, fmt.Errorf("%w: %s %s", ErrBusy, kind, name)
+	}
+	if err != nil {
+		return ctx, nil, err
+	}
+	if left {
+		if err := s.DB.ExpireTrashClaim(ctx, project, kind, name); err != nil {
+			l.Abandon(ctx)
+			return ctx, nil, err
+		}
+	}
+	held, stop := l.Keep(l.Holding(ctx))
+	return held, func() { stop(); l.Release(ctx) }, nil
+}
+
+// claim takes the item for one restore or purge and re-reads it, so a second
+// one at the same time, or a purge round holding an old copy of it, does
+// nothing.
+func (s *Service) claim(ctx context.Context, it *db.TrashItem) (context.Context, func(), error) {
+	held, unlock, err := s.hold(ctx, it.Project, it.Kind, it.Name)
+	if err != nil {
+		return ctx, nil, err
+	}
+	cur, err := s.DB.GetTrashItem(ctx, it.ID)
+	if err == nil {
+		err = s.DB.ClaimTrashItem(ctx, it.ID)
+	}
+	if err == nil {
+		*it = *cur
+		return held, unlock, nil
+	}
+	unlock()
 	switch {
 	case errors.Is(err, db.ErrTrashBusy):
-		return fmt.Errorf("%w: %s %s", ErrBusy, it.Kind, it.Name)
+		err = fmt.Errorf("%w: %s %s", ErrBusy, it.Kind, it.Name)
 	case errors.Is(err, sql.ErrNoRows):
-		return fmt.Errorf("%w: %s %s is no longer in the bin", ErrNotFound, it.Kind, it.Name)
+		err = fmt.Errorf("%w: %s %s is no longer in the bin", ErrNotFound, it.Kind, it.Name)
 	}
-	return err
+	return ctx, nil, err
 }
 
 // undo reverses changes, last first. An object marked by another item, or
@@ -615,29 +709,43 @@ func (s *Service) List(ctx context.Context, project string) ([]db.TrashItem, err
 // Purge deletes the item's object for good, the way the API deleted it
 // before the bin, and drops the item.
 func (s *Service) Purge(ctx context.Context, it *db.TrashItem) error {
-	if err := s.claim(ctx, it); err != nil {
+	return s.purgeItem(ctx, it, false)
+}
+
+func (s *Service) purgeItem(ctx context.Context, it *db.TrashItem, due bool) error {
+	ctx, unlock, err := s.claim(ctx, it)
+	if err != nil {
 		return err
 	}
-	err := s.purge(ctx, it)
-	if err != nil {
+	defer unlock()
+	stale, err := s.stale(ctx, it)
+	switch {
+	case err != nil:
+	case stale && it.Cut && !due:
+		err = fmt.Errorf("%w: the delete or restore of %s %s was cut short, so it is not in the recycle bin. Delete it again, or restore it",
+			ErrNotPurged, it.Kind, it.Name)
+	case stale:
+		// Nobody finished it in all its time in the bin, or a control-plane
+		// database restored to before the item's restore brought the row back
+		// for objects that are live again: drop the row, never the objects.
+		s.logger().Warn("trash: item's objects are not in the bin, dropping only the row", "item", it.ID, "kind", it.Kind, "name", it.Name)
+		if _, err := s.DB.DeleteTrashItem(ctx, it.ID); err != nil {
+			return err
+		}
+		return fmt.Errorf("%w: %s %s is no longer in the recycle bin", ErrNotPurged, it.Kind, it.Name)
+	default:
+		err = s.purge(ctx, it)
+	}
+	if err != nil && it.Cut {
+		_ = s.DB.ExpireTrashClaim(context.WithoutCancel(ctx), it.Project, it.Kind, it.Name)
+	} else if err != nil {
 		_ = s.DB.ReleaseTrashItem(context.WithoutCancel(ctx), it.ID)
 	}
 	return err
 }
 
 func (s *Service) purge(ctx context.Context, it *db.TrashItem) error {
-	stale, err := s.stale(ctx, it)
-	if err != nil {
-		return err
-	}
-	if stale {
-		// A control-plane database restored to before the item's restore
-		// brings the row back for objects that are live again: drop the row,
-		// never the objects.
-		s.logger().Warn("trash: item outlived its restore, dropping only the row", "item", it.ID, "kind", it.Kind, "name", it.Name)
-		_, derr := s.DB.DeleteTrashItem(ctx, it.ID)
-		return derr
-	}
+	var err error
 	switch it.Kind {
 	case KindService:
 		err = s.Projects.DeleteService(ctx, it.Project, it.Name)
@@ -682,8 +790,8 @@ func (s *Service) PurgeDue(ctx context.Context) {
 	}
 	for i := range due {
 		it := &due[i]
-		err := s.Purge(ctx, it)
-		if errors.Is(err, ErrBusy) || errors.Is(err, ErrNotFound) {
+		err := s.purgeItem(ctx, it, true)
+		if errors.Is(err, ErrBusy) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotPurged) {
 			continue
 		}
 		if err != nil {
@@ -703,12 +811,13 @@ func (s *Service) PurgeDue(ctx context.Context) {
 // PurgeInterval is how often Run looks for items whose time is up.
 const PurgeInterval = 5 * time.Minute
 
-// Run rebuilds lost items and purges due ones until ctx ends. Leader-only.
+// Run rebuilds lost items, stops what was created under a deleted parent and purges due ones until ctx ends. Leader-only.
 func (s *Service) Run(ctx context.Context) {
 	t := time.NewTicker(PurgeInterval)
 	defer t.Stop()
 	for {
 		s.Recover(ctx)
+		s.Sweep(ctx)
 		s.PurgeDue(ctx)
 		select {
 		case <-ctx.Done():

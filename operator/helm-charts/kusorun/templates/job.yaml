@@ -126,7 +126,7 @@ spec:
         at once when none is set. Soft mode: an addon that never answers is
         logged and the command runs anyway (a URL the command never touches
         must not fail the run). Same env as the run container via
-        kusorun.envBlock. Script is a verbatim copy of the Go const — see
+        kusorun.envBlock. Script is a copy of the Go const — see
         kusorun.waitForAddonsScript in _helpers.tpl.
       */}}
       initContainers:
