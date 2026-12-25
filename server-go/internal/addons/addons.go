@@ -515,8 +515,12 @@ func validateStorageSize(s string) error {
 	if strings.ContainsAny(s, " \t\r\n") {
 		return fmt.Errorf("storageSize must not contain whitespace")
 	}
-	if _, err := resource.ParseQuantity(s); err != nil {
+	q, err := resource.ParseQuantity(s)
+	if err != nil {
 		return fmt.Errorf("storageSize %q is not a valid quantity (e.g. 10Gi, 500Mi)", s)
+	}
+	if q.Sign() <= 0 {
+		return fmt.Errorf("storageSize %q must be more than zero (e.g. 10Gi)", s)
 	}
 	return nil
 }
@@ -524,17 +528,16 @@ func validateStorageSize(s string) error {
 // validateResources lets only quantities through: the chart renders the
 // block as it is.
 func validateResources(res map[string]any) error {
-	for section, raw := range res {
-		values, ok := raw.(map[string]any)
-		if !ok || (section != "requests" && section != "limits") {
-			return fmt.Errorf("%w: resources takes only requests and limits", ErrInvalid)
-		}
+	for _, section := range []string{"requests", "limits"} {
+		values, _ := res[section].(map[string]any)
 		for name, v := range values {
-			q, _ := v.(string)
-			if n, err := resource.ParseQuantity(q); err != nil || n.Sign() < 0 || !slices.Contains([]string{"cpu", "memory", "ephemeral-storage"}, name) {
-				return fmt.Errorf("%w: resources.%s.%s %q: want a quantity of cpu, memory or ephemeral-storage (e.g. 250m, 512Mi)", ErrInvalid, section, name, q)
+			if _, ok := v.(string); !ok || !slices.Contains([]string{"cpu", "memory", "ephemeral-storage"}, name) {
+				return fmt.Errorf("%w: resources.%s.%s %v: want a quantity of cpu, memory or ephemeral-storage (e.g. 250m, 512Mi)", ErrInvalid, section, name, v)
 			}
 		}
+	}
+	if err := kube.CheckResources(res); err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalid, err.Error())
 	}
 	return nil
 }

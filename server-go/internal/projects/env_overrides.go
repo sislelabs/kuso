@@ -355,11 +355,6 @@ func applySetFields(spec *kube.KusoEnvironmentSpec, set map[string]json.RawMessa
 	if _, ok := set["replicaCount"]; ok && next.ReplicaCountValue() < 0 {
 		return fmt.Errorf("%w: replicaCount must be >= 0", ErrInvalid)
 	}
-	if _, ok := set["resources"]; ok {
-		if err := validateResources(next.Resources); err != nil {
-			return err
-		}
-	}
 	if _, ok := set["healthcheck"]; ok && next.Healthcheck != nil {
 		if next.Healthcheck, err = normalizeHealthcheck(*next.Healthcheck); err != nil {
 			return err
@@ -370,6 +365,13 @@ func applySetFields(spec *kube.KusoEnvironmentSpec, set map[string]json.RawMessa
 			next.Release = nil
 		} else if next.Release.TimeoutSeconds <= 0 {
 			next.Release.TimeoutSeconds = 900
+		}
+	}
+	_, setsResources := set["resources"]
+	_, setsScale := set["autoscaling"]
+	if setsResources || setsScale {
+		if err := validateNewResources(spec.Resources, next.Resources, envScale(spec), envScale(&next)); err != nil {
+			return err
 		}
 	}
 	if err := checkSetScale(&next, set); err != nil {

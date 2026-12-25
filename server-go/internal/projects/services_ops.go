@@ -620,6 +620,12 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	if err != nil {
 		return nil, err
 	}
+	if err := validateResources(resources, scale); err != nil {
+		if req.Resources == nil {
+			return nil, fmt.Errorf("%w (from the pod size; an admin can correct it: kuso instance-config podsize list)", err)
+		}
+		return nil, err
+	}
 	if err := validateScaleCeiling(scale, resources); err != nil {
 		return nil, err
 	}
@@ -1008,9 +1014,6 @@ func (s *Service) newServiceResources(ctx context.Context, project string, req C
 	switch {
 	case sized:
 	case req.Resources != nil:
-		if err := validateResources(*req.Resources); err != nil {
-			return nil, err
-		}
 		if len(*req.Resources) > 0 {
 			resources = *req.Resources
 		}
@@ -3145,6 +3148,11 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 	var replayed []byte
 	mutate := func(svc *kube.KusoService) error {
 		before, undoable = inversePatch(req, svc.Spec)
+		resourcesBefore := svc.Spec.Resources
+		var scaleBefore *kube.KusoScaleSpec
+		if svc.Spec.Scale != nil {
+			scaleBefore = new(*svc.Spec.Scale)
+		}
 		if revertOf(ctx) != "" {
 			replayed, _ = json.Marshal(svc.Spec)
 		}
@@ -3283,9 +3291,7 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		if req.Resources != nil {
 			// Replace verbatim. An empty/nil map clears resources (chart
 			// falls back to its default). The map is the k8s
-			// ResourceRequirements shape; we don't validate the inner
-			// quantities here — kube rejects a malformed quantity at apply
-			// time with a clear error, and the UI sends well-formed values.
+			// ResourceRequirements shape, checked below.
 			if len(*req.Resources) == 0 {
 				svc.Spec.Resources = nil
 			} else {
@@ -3296,6 +3302,9 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		// Only when this request touches scale or resources: a service
 		// set up before the rule existed keeps accepting unrelated edits.
 		if req.Scale != nil || req.Resources != nil {
+			if err := validateNewResources(resourcesBefore, svc.Spec.Resources, scaleBefore, svc.Spec.Scale); err != nil {
+				return err
+			}
 			if err := validateScaleCeiling(svc.Spec.Scale, svc.Spec.Resources); err != nil {
 				return err
 			}
@@ -4313,11 +4322,6 @@ func validatePatchRequest(req *PatchServiceRequest) ([]string, error) {
 	}
 	if req.Volumes != nil {
 		if err := validateVolumes(*req.Volumes); err != nil {
-			return nil, err
-		}
-	}
-	if req.Resources != nil {
-		if err := validateResources(*req.Resources); err != nil {
 			return nil, err
 		}
 	}

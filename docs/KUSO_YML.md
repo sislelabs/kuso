@@ -71,7 +71,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `snapshotBeforeDeploy` | bool | Back up the service's Postgres addons before its release hook runs. Left out = keep. |
 | `displayName` | string | The label the UI shows. Left out = keep. |
 | `dockerfile` | string | Dockerfile to build, relative to `path`. Left out = keep (`Dockerfile` for a new service). |
-| `resources` | `{requests, limits}` | CPU and memory of each pod, e.g. `{requests: {cpu: 100m}, limits: {memory: 512Mi}}`. Written whole; `{}` goes back to the chart default. Left out = keep. |
+| `resources` | `{requests, limits}` | CPU and memory of each pod, e.g. `{requests: {cpu: 100m}, limits: {memory: 512Mi}}`. Written whole; `{}` goes back to the chart default. Left out = keep. A request above its limit is refused; a device such as `nvidia.com/gpu` needs a limit equal to its request. |
 | `strictBuildSecrets` | bool | Variables that look like credentials reach a Dockerfile build only as BuildKit secrets, never as build args. No build fails over it, but a Dockerfile that reads one through `ARG` gets no value. Left out = keep (on for a new service). |
 | `sharedEnvKeys` | list of strings | Names of the project's shared secrets the service gets (`kuso env share`). `[]` gets none. Left out = keep (a new service gets every one there is; none on a push). |
 | `crons` | list | [Service crons](#service-crons). Left out = keep. |
