@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -57,5 +58,30 @@ func TestFail_PropagationPendingTellsTheCaller(t *testing.T) {
 	h.fail(rec, "patch service", fmt.Errorf("%w: update env alpha-web-production: 409", projects.ErrPropagationPending))
 	if body := rec.Body.String(); rec.Code != http.StatusServiceUnavailable || !strings.Contains(body, "saved") || strings.Contains(body, "alpha-web-production") {
 		t.Errorf("got %d %q", rec.Code, body)
+	}
+}
+
+// A write the apiserver didn't answer in time is not a save.
+func TestFail_TimedOutSaveSaysNotSaved(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	err := fmt.Errorf("update service: %w", context.DeadlineExceeded)
+	for name, fail := range map[string]func(http.ResponseWriter, string, error){
+		"projects":        (&ProjectsHandler{Logger: log}).fail,
+		"addons":          (&AddonsHandler{Logger: log}).fail,
+		"secrets":         (&SecretsHandler{Logger: log}).fail,
+		"project secrets": (&ProjectSecretsHandler{Logger: log}).fail,
+		"shared secrets":  (&InstanceSecretsHandler{Logger: log}).fail,
+		"crons":           (&CronsHandler{Logger: log}).fail,
+	} {
+		rec := httptest.NewRecorder()
+		fail(rec, "patch", err)
+		if body := rec.Body.String(); rec.Code != http.StatusGatewayTimeout || !strings.Contains(body, "not saved") {
+			t.Errorf("%s: got %d %q", name, rec.Code, body)
+		}
+	}
+	rec := httptest.NewRecorder()
+	(&ProjectsHandler{Logger: log}).fail(rec, "patch", fmt.Errorf("%w: %w", projects.ErrPropagationPending, context.DeadlineExceeded))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("saved but not applied everywhere: got %d %q", rec.Code, rec.Body.String())
 	}
 }

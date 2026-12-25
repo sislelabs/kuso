@@ -116,6 +116,9 @@ func (h *RegistryCredsHandler) fail(w http.ResponseWriter, op string, err error)
 		writeErr(w, http.StatusConflict, err.Error())
 	default:
 		h.Logger.Error("registry credentials handler", "op", op, "err", err)
+		if writeTimedOut(w, err) {
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "internal")
 	}
 }

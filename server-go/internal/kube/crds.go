@@ -16,7 +16,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/util/retry"
 )
 
 // fromUnstructured decodes a single unstructured object into out.
@@ -504,7 +503,7 @@ func updateWithRetryAs[T any](
 ) (*T, error) {
 	var out T
 	var refused error
-	err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	err := RetryOnConflict(DefaultBackoff, func() error {
 		refused = nil
 		raw, gerr := c.Dynamic.Resource(gvr).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
 		if gerr != nil {

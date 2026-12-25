@@ -155,6 +155,9 @@ func (h *ProjectSecretsHandler) fail(w http.ResponseWriter, op string, err error
 		writeErr(w, http.StatusServiceUnavailable, projectsecrets.ErrRollPending.Error())
 	default:
 		h.Logger.Error("project secrets handler", "op", op, "err", err)
+		if writeTimedOut(w, err) {
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "internal")
 	}
 }

@@ -11,7 +11,8 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/util/retry"
+
+	"kuso/server/internal/kube"
 )
 
 // NodeIPBlockSetting is the Setting row holding "on"/"off". Unset falls
@@ -133,7 +134,7 @@ const (
 // the next pass puts them back.
 func (s *Syncer) syncBuildkitEgress(ctx context.Context, cidrs []string) error {
 	pols := s.Kube.Clientset.NetworkingV1().NetworkPolicies(s.HomeNS)
-	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	err := kube.RetryOnConflict(kube.DefaultRetry, func() error {
 		np, err := pols.Get(ctx, buildkitEgressPolicy, metav1.GetOptions{})
 		if err != nil {
 			return err

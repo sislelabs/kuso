@@ -3190,6 +3190,9 @@ func (h *ProjectsHandler) fail(w http.ResponseWriter, op string, err error) {
 		writeErr(w, http.StatusNotFound, kindFromOp(op)+" not found")
 	default:
 		h.Logger.Error("projects handler", "op", op, "err", err)
+		if writeTimedOut(w, err) {
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "internal")
 	}
 }

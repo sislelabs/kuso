@@ -8,7 +8,6 @@ import (
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/kube"
 )
@@ -51,7 +50,7 @@ func decodeRunRequest(v string) (project, service string) {
 // any requests still pending rather than replacing them.
 func RequestRun(ctx context.Context, kc *kube.Client, namespace, project, service string) error {
 	entry := encodeRunRequest(project, service)
-	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	err := kube.RetryOnConflict(kube.DefaultRetry, func() error {
 		cr, err := kusoCR(ctx, kc, namespace)
 		if err != nil {
 			return err
@@ -147,7 +146,7 @@ func (w *Worker) consumeRunRequest(ctx context.Context, enabled bool) {
 	for _, r := range reqs {
 		done[r] = true
 	}
-	err = retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	err = kube.RetryOnConflict(kube.DefaultRetry, func() error {
 		cr, err := kusoCR(ctx, w.Kube, w.Namespace)
 		if err != nil {
 			return err
