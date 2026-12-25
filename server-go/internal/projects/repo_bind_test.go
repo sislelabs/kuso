@@ -31,7 +31,25 @@ func TestSavingTheRepoAcceptsWhatHasTheNameNow(t *testing.T) {
 		t.Fatalf("an unrelated edit dropped the recorded repository: %v", cur.Annotations)
 	}
 
-	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Repo: &PatchRepoRequest{URL: url}}); err != nil {
+	// A branch change, which a kuso.yml can bring too, accepts nothing.
+	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Repo: &PatchRepoRequest{URL: url, Branch: "next"}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(ctx, "alpha", UpdateProjectRequest{DefaultRepo: &CreateProjectRepoSpec{URL: url, DefaultBranch: "next"}}); err != nil {
+		t.Fatal(err)
+	}
+	if cur, err = s.Kube.GetKusoService(ctx, "kuso", "alpha-web"); err != nil {
+		t.Fatal(err)
+	}
+	p, err := s.Kube.GetKusoProject(ctx, "kuso", "alpha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if kube.BoundGithubRepoID(cur.Annotations, url) != 7 || kube.BoundGithubRepoID(p.Annotations, url) != 7 {
+		t.Fatalf("a branch change dropped the recorded repository: %v, %v", cur.Annotations, p.Annotations)
+	}
+
+	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Repo: &PatchRepoRequest{URL: url, Branch: "next"}}); err != nil {
 		t.Fatal(err)
 	}
 	if cur, err = s.Kube.GetKusoService(ctx, "kuso", "alpha-web"); err != nil {
@@ -44,8 +62,7 @@ func TestSavingTheRepoAcceptsWhatHasTheNameNow(t *testing.T) {
 	if _, err := s.Update(ctx, "alpha", UpdateProjectRequest{DefaultRepo: &CreateProjectRepoSpec{URL: url}}); err != nil {
 		t.Fatal(err)
 	}
-	p, err := s.Kube.GetKusoProject(ctx, "kuso", "alpha")
-	if err != nil {
+	if p, err = s.Kube.GetKusoProject(ctx, "kuso", "alpha"); err != nil {
 		t.Fatal(err)
 	}
 	if id := kube.BoundGithubRepoID(p.Annotations, url); id != 0 || p.Annotations["other"] != "kept" {

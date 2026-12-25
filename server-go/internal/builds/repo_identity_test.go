@@ -13,10 +13,11 @@ type namedRepo struct {
 	lineage
 	id       int64
 	fullName string
+	err      error
 }
 
 func (n *namedRepo) LookupRepo(context.Context, int64, string, string) (int64, string, error) {
-	return n.id, n.fullName, nil
+	return n.id, n.fullName, n.err
 }
 
 // A manual build has no webhook to compare: it asks GitHub what the name
@@ -48,5 +49,45 @@ func TestCreate_ChecksWhichRepositoryHasTheName(t *testing.T) {
 	}
 	if _, err := build(77, "example/web", "c"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "another has its name") {
 		t.Errorf("another repository under the name: err = %v, want a refusal", err)
+	}
+}
+
+// Without the App (uninstalled, or never on that account) a public repo is
+// cloned by name, so a recorded id has to be checked all the same.
+func TestRepoIdentityWithoutAnInstallation(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	svc := seedService("alpha", "web")
+	s := fakeService(t, seedProject("alpha", "main", "", 0), svc, seedService("alpha", "unbound"))
+	if _, err := s.Kube.UpdateKusoServiceWithRetry(ctx, "kuso", "alpha-web", func(cur *kube.KusoService) error {
+		kube.BindGithubRepo(cur, cur.Spec.Repo.URL, 9)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	build := func(service string) error {
+		_, err := s.Create(ctx, "alpha", service, CreateBuildRequest{Branch: "main", Ref: strings.Repeat("a", 40), TriggeredBy: "user"})
+		return err
+	}
+	s.RepoAccess = &namedRepo{id: 77, fullName: "example/web"}
+	if err := build("web"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("another repository: err = %v, want a refusal", err)
+	}
+	if _, err := s.CloneSource(ctx, "alpha", "web"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("sandbox clone of another repository: err = %v, want a refusal", err)
+	}
+	s.RepoAccess = &namedRepo{err: errors.New("rate limited")}
+	if err := build("web"); !errors.Is(err, ErrInvalid) {
+		t.Errorf("unverifiable: err = %v, want a refusal", err)
+	}
+	if err := build("unbound"); err != nil {
+		t.Errorf("a repo without a recorded id must not need GitHub's answer: %v", err)
+	}
+	s.RepoAccess = &namedRepo{id: 9, fullName: "example/site"}
+	if src, err := s.CloneSource(ctx, "alpha", "web"); err != nil || src.URL != "https://github.com/example/site" {
+		t.Errorf("sandbox clone after a rename: %+v, %v", src, err)
+	}
+	if err := build("web"); err != nil {
+		t.Errorf("same repository: %v", err)
 	}
 }
