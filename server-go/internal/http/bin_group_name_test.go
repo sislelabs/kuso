@@ -22,7 +22,7 @@ func TestRecycleBinHoldsAGroupsNameForSingleEnvironments(t *testing.T) {
 	if got := g.cr(t, kube.GVREnvironments, "alpha-worker-staging"); got.exists {
 		t.Error("it was created all the same")
 	}
-	if w := call(g.r, admin, http.MethodDelete, "/api/projects/alpha/trash/envgroup:staging", ""); w.Code >= 300 {
+	if w := call(g.r, admin, http.MethodDelete, "/api/projects/alpha/trash/envgroup:staging?confirm=staging", ""); w.Code >= 300 {
 		t.Fatalf("purge: %d %s", w.Code, w.Body)
 	}
 	if w := call(g.r, admin, http.MethodPost, envs, body); w.Code != http.StatusCreated {
