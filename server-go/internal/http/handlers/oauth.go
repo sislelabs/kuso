@@ -161,7 +161,9 @@ func safeNextPath(raw string) string {
 		return ""
 	}
 	clean := path.Clean(u.Path)
-	if strings.HasPrefix(u.Path, "//") || strings.Contains(u.Path, "\\") {
+	// Dot segments and doubled slashes ("/.//evil.com") read as a host once
+	// the browser has resolved them.
+	if (clean != u.Path && clean+"/" != u.Path) || strings.Contains(u.Path, "\\") {
 		return ""
 	}
 	for _, prefix := range []string{"/api", "/ws", "/login"} {
