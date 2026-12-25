@@ -809,7 +809,7 @@ if [ -n "$KUSO_ENV_SPEC" ]; then
         k = substr(spec[i], 1, eq - 1)
         v = ENVIRON[substr(spec[i], eq + 1)]
         if (v ~ /[\n\r]/) {
-          printf "  ! ENV %s not baked into the image: value contains a newline (build commands still get it via --env)\n", k > "/dev/stderr"
+          printf "  ! ENV %s: value contains a newline, so kuso adds no ENV line for it. Build commands still get it via --env, and nixpacks may still write it into the image through its own ARG/ENV lines\n", k > "/dev/stderr"
           continue
         }
         printf "ENV %s=\"%s\"\n", k, esc(v)
