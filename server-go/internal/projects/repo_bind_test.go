@@ -38,6 +38,10 @@ func TestSavingTheRepoAcceptsWhatHasTheNameNow(t *testing.T) {
 	if _, err := s.Update(ctx, "alpha", UpdateProjectRequest{DefaultRepo: &CreateProjectRepoSpec{URL: url, DefaultBranch: "next"}}); err != nil {
 		t.Fatal(err)
 	}
+	// Nor does a new credential or installation.
+	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Repo: &PatchRepoRequest{URL: url, Branch: "next", InstallationID: 42}}); err != nil {
+		t.Fatal(err)
+	}
 	if cur, err = s.Kube.GetKusoService(ctx, "kuso", "alpha-web"); err != nil {
 		t.Fatal(err)
 	}

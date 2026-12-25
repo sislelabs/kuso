@@ -80,6 +80,23 @@ func (g *GithubRepoResolver) Resolve(ctx context.Context, in db.Incident) (RepoI
 		instID = proj.Spec.GitHub.InstallationID
 	}
 
+	// The agent must not get, or push to, a repository that only took over
+	// the name of the one the service was set up with.
+	if li, ok := g.Tokens.(builds.RepoIdentifier); ok {
+		if bound := builds.BoundRepoID(proj, svc, repoURL); bound != 0 {
+			id, fullName, err := li.LookupRepo(ctx, instID, owner, name)
+			if err != nil {
+				return RepoInfo{}, fmt.Errorf("check the repository of %s: %w", svcCR, err)
+			}
+			if id != bound {
+				return RepoInfo{}, fmt.Errorf("github.com/%s/%s is not the repository service %s was set up with", owner, name, svcCR)
+			}
+			if kube.ValidGithubFullName(fullName) {
+				owner, name, _ = strings.Cut(fullName, "/")
+			}
+		}
+	}
+
 	info := RepoInfo{Owner: owner, Name: name, DefaultBranch: branch}
 	if g.Tokens != nil && instID > 0 {
 		tok, terr := g.Tokens.MintRepoPushToken(ctx, instID, owner, name)

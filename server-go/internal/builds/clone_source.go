@@ -62,11 +62,8 @@ func (s *Service) CloneSource(ctx context.Context, project, service string) (Clo
 		}
 	}
 	owner, repo := splitGithubURL(out.URL)
-	if owner == "" {
-		return out, nil
-	}
 	id := GithubInstallationID(proj, svc)
-	if id == 0 && s.InstallResolver != nil {
+	if owner != "" && id == 0 && s.InstallResolver != nil {
 		if got, err := s.InstallResolver.ResolveInstallationForRepo(ctx, owner, repo); err == nil {
 			id = got
 		}
@@ -74,10 +71,10 @@ func (s *Service) CloneSource(ctx context.Context, project, service string) (Clo
 	if out.URL, err = s.identifyRepo(ctx, ns, proj, svc, id, out.URL); err != nil {
 		return CloneSource{}, err
 	}
-	if id == 0 || s.Tokens == nil {
+	owner, repo = splitGithubURL(out.URL)
+	if owner == "" || id == 0 || s.Tokens == nil {
 		return out, nil
 	}
-	owner, repo = splitGithubURL(out.URL)
 	rs, ok := s.Tokens.(RepoScopedTokenMinter)
 	if !ok {
 		return CloneSource{}, fmt.Errorf("mint clone token: cannot scope a token to %s/%s", owner, repo)

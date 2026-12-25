@@ -10,13 +10,23 @@ import (
 )
 
 // identifyRepo asks GitHub what the service's repo URL stands for now and
-// checks it (see checkRepoIdentity). Without an installation it only does so
-// for a URL with a recorded id.
+// checks it (see checkRepoIdentity). A URL with a recorded id is always
+// checked, any other one only where the App has to be able to read the repo.
 func (s *Service) identifyRepo(ctx context.Context, ns string, proj *kube.KusoProject, svc *kube.KusoService, installationID int64, repoURL string) (string, error) {
 	li, ok := s.RepoAccess.(RepoIdentifier)
-	owner, repo := splitGithubURL(repoURL)
-	if !ok || owner == "" || (installationID == 0 && boundRepoID(proj, svc, repoURL) == 0) {
+	owner, repo, isGithub := strings.Cut(kube.GithubFullName(repoURL), "/")
+	if !ok || !isGithub {
 		return repoURL, nil
+	}
+	if BoundRepoID(proj, svc, repoURL) == 0 {
+		// Credentials in the URL may reach what the App can't.
+		if installationID == 0 || kube.RepoURLHasCredentials(repoURL) {
+			return repoURL, nil
+		}
+	} else if installationID == 0 && s.InstallResolver != nil {
+		if id, err := s.InstallResolver.ResolveInstallationForRepo(ctx, owner, repo); err == nil {
+			installationID = id
+		}
 	}
 	id, fullName, err := li.LookupRepo(ctx, installationID, owner, repo)
 	if err != nil {
@@ -25,8 +35,9 @@ func (s *Service) identifyRepo(ctx context.Context, ns string, proj *kube.KusoPr
 	return s.checkRepoIdentity(ctx, ns, proj, svc, repoURL, id, fullName)
 }
 
-// boundRepoID is the GitHub id recorded for repoURL on whatever holds it.
-func boundRepoID(proj *kube.KusoProject, svc *kube.KusoService, repoURL string) int64 {
+// BoundRepoID is the GitHub id recorded for repoURL on the service or
+// project that holds it; 0 = none.
+func BoundRepoID(proj *kube.KusoProject, svc *kube.KusoService, repoURL string) int64 {
 	if svc.Spec.Repo != nil && svc.Spec.Repo.URL != "" {
 		return kube.BoundGithubRepoID(svc.Annotations, repoURL)
 	}
@@ -45,7 +56,7 @@ func (s *Service) checkRepoIdentity(ctx context.Context, ns string, proj *kube.K
 		return repoURL, nil
 	}
 	own := svc.Spec.Repo != nil && svc.Spec.Repo.URL != ""
-	bound := boundRepoID(proj, svc, repoURL)
+	bound := BoundRepoID(proj, svc, repoURL)
 	if bound != 0 && bound != id {
 		return "", fmt.Errorf("%w: github.com/%s is not the repository this service was set up with: that one was renamed, moved or deleted, and another has its name. To build from the new one, run `kuso service set %s %s --repo` with the same URL (`kuso project update %s --repo` if it uses the project's default repository)", ErrInvalid, name, proj.Name, strings.TrimPrefix(svc.Name, proj.Name+"-"), proj.Name)
 	}
