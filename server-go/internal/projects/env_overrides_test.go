@@ -145,3 +145,36 @@ func TestPatchEnvOverrides_ReplyIsTheWrittenEnv(t *testing.T) {
 		t.Errorf("port = %+v, want this env's own 9999", f)
 	}
 }
+
+// An override follows the rules a service edit follows: a value the service
+// refuses would only fail later, in the environment's Helm release.
+func TestPatchEnvOverrides_RefusesWhatAServiceRefuses(t *testing.T) {
+	ctx := context.Background()
+	for name, tc := range map[string]struct {
+		env  kube.KusoEnvironmentSpec
+		req  string
+		want error
+	}{
+		"health check path":         {req: `{"set":{"healthcheck":{"path":"healthz"}}}`, want: ErrInvalid},
+		"health check period":       {req: `{"set":{"healthcheck":{"path":"/healthz","periodSeconds":-5}}}`, want: ErrInvalid},
+		"autoscaling min over max":  {req: `{"set":{"autoscaling":{"enabled":true,"minReplicas":9,"maxReplicas":2}}}`, want: ErrInvalid},
+		"min over the default max":  {req: `{"set":{"autoscaling":{"enabled":true,"minReplicas":9}}}`, want: ErrInvalid},
+		"autoscaling CPU target":    {req: `{"set":{"autoscaling":{"enabled":true,"maxReplicas":2,"targetCPUUtilizationPercentage":300}}}`, want: ErrInvalid},
+		"fast scale-up, no limit":   {req: `{"set":{"autoscaling":{"enabled":true,"maxReplicas":4,"scaleUpPods":3}}}`, want: ErrInvalid},
+		"replicas on one disk":      {env: kube.KusoEnvironmentSpec{Volumes: []kube.KusoVolume{{Name: "data", MountPath: "/data"}}}, req: `{"set":{"replicaCount":3}}`, want: ErrInvalid},
+		"sleep with fixed replicas": {env: kube.KusoEnvironmentSpec{ReplicaCount: intp(2)}, req: `{"set":{"sleep":{"enabled":true}}}`, want: ErrInvalid},
+		"build arg name":            {req: `{"buildArgs":{"bad-name":"x"}}`, want: ErrInvalid},
+		"valid values": {req: `{"set":{"healthcheck":{"path":"/healthz","periodSeconds":5},` +
+			`"autoscaling":{"enabled":true,"minReplicas":2,"maxReplicas":4}},"buildArgs":{"GOOD_NAME":"x"}}`},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var req PatchEnvOverridesRequest
+			if err := json.Unmarshal([]byte(tc.req), &req); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := overridesFixture(t, tc.env).PatchEnvOverrides(ctx, "alpha", "web", "staging", req); !errors.Is(err, tc.want) {
+				t.Errorf("err = %v, want %v", err, tc.want)
+			}
+		})
+	}
+}
