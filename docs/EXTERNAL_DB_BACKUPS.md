@@ -6,30 +6,31 @@ Kuso's addon backup CronJob handles this for any `kind=postgres` addon whose `sp
 
 ## Setup
 
-1. **Create a Secret** with `DATABASE_URL` pointing at your managed instance:
+1. **Connect the database as an addon.** kuso creates the source Secret
+   (`<project>-<name>-external`) and the addon's `<project>-<name>-conn`
+   Secret from the values you pass:
 
    ```bash
-   kubectl -n <project-namespace> create secret generic tickero-planetscale \
-     --from-literal=DATABASE_URL='postgres://user:pass@aws.connect.psdb.cloud/db?sslmode=require'
+   kuso project addon connect-external tickero db --kind postgres \
+     --set DATABASE_URL='postgres://user:pass@aws.connect.psdb.cloud/db?sslmode=require'
    ```
 
-2. **Author the addon** (via `kuso.yaml`, the UI, or `kubectl apply`):
+   To adopt a Secret you made yourself, pass `--secret <name>` instead. It
+   must be labelled `kuso.sislelabs.com/addon=<project>-<name>`
+   (`tickero-db` here), or kuso refuses to copy it.
 
-   ```yaml
-   apiVersion: application.kuso.sislelabs.com/v1alpha1
-   kind: KusoAddon
-   metadata:
-     name: tickero-db
-     namespace: kuso                    # or the project's spec.namespace
-   spec:
-     project: tickero
-     kind: postgres
-     external:
-       secretName: tickero-planetscale   # the secret you created above
-     backup:
-       schedule: "0 3 * * *"             # 03:00 UTC daily
-       retentionDays: 14                 # default 14; 0 = keep forever
+   Don't `kubectl apply` a KusoAddon CR for this: only kuso-server creates
+   the `-conn` Secret the backup Job reads, so the Job never starts, and a
+   CR without the `kuso.sislelabs.com/project` label doesn't show in
+   `kuso get addons`.
+
+2. **Schedule the backup:**
+
+   ```bash
+   kuso addon-backup schedule tickero db --schedule "0 3 * * *" --retention 14
    ```
+
+   `--retention` is in days (default 14; 0 keeps every dump).
 
 3. **Make sure `kuso-backup-s3` is configured.** This is the cluster-wide Secret holding S3 credentials for the bucket where dumps land. Configure it in **Settings → Backups** in the UI, or `kubectl create secret generic kuso-backup-s3 -n kuso` with keys `bucket`, `endpoint`, `accessKeyId`, `secretAccessKey`, `region` (optional). `kuso backup settings set` writes the same Secret. To send one addon's dumps elsewhere, set `spec.backup.bucket` (or `kuso addon-backup schedule <project> <addon> --bucket <name>`); endpoint and credentials still come from `kuso-backup-s3`.
 
