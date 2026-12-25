@@ -12,6 +12,9 @@ export interface EnvMetricsResponse {
   env: string;
   window?: string;
   pods: PodMetric[];
+  // false: metrics-server didn't answer, so no pods means "unknown".
+  // Absent on older servers.
+  metricsAvailable?: boolean;
 }
 
 // Points are [unixSeconds, value].
