@@ -3,6 +3,7 @@ package addons
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/kube"
 )
@@ -35,6 +37,19 @@ func fakeService(t *testing.T, seeds ...seed) *Service {
 			t.Fatalf("seed: %v", err)
 		}
 	}
+	// The fake lists sorted by name; the informer cache production reads
+	// has no fixed order. Reverse addon lists so code that forgets to sort
+	// shows it.
+	dyn.PrependReactor("list", kube.GVRAddons.Resource, func(a k8stesting.Action) (bool, runtime.Object, error) {
+		_, obj, err := k8stesting.ObjectReaction(dyn.Tracker())(a)
+		if err != nil {
+			return true, nil, err
+		}
+		if l, ok := obj.(*unstructured.UnstructuredList); ok {
+			slices.Reverse(l.Items)
+		}
+		return true, obj, nil
+	})
 	return &Service{Kube: &kube.Client{Dynamic: dyn}, Namespace: "kuso"}
 }
 
@@ -752,5 +767,26 @@ func TestAdd_EnvScopedClone_DoesNotLeakIntoProjectEnvs(t *testing.T) {
 				t.Errorf("env %s leaked the env-scoped clone conn alpha-db-pr-35-conn: %+v", envName, envCR.Spec.EnvFromSecrets)
 			}
 		}
+	}
+}
+
+// envFrom is last-source-wins, so two envs seeded with the same conn
+// secrets in different orders resolve a shared key differently, and the
+// next refresh rolls their pods over a no-op diff.
+func TestConnSecretsForProject_NameSorted(t *testing.T) {
+	t.Parallel()
+	addon := func(n string) seed {
+		return typedSeed(kube.GVRAddons, "KusoAddon", &kube.KusoAddon{
+			ObjectMeta: metav1.ObjectMeta{Name: n, Labels: map[string]string{"kuso.sislelabs.com/project": "p"}},
+			Spec:       kube.KusoAddonSpec{Project: "p", Kind: "redis"},
+		})
+	}
+	s := fakeService(t, seedProj("p"), addon("p-zeta"), addon("p-alpha"), addon("p-mid"))
+	got, err := s.ConnSecretsForProject(context.Background(), "p")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"p-alpha-conn", "p-mid-conn", "p-zeta-conn"}; !slices.Equal(got, want) {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }
