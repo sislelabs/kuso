@@ -331,6 +331,27 @@ func TestRedisHAChart_MasterHandsOverOnlyToAReplicaInSync(t *testing.T) {
 	}
 }
 
+// With ordered start a pod whose node is gone kept every other one from being
+// recreated.
+func TestRedisHAChart_PodsStartIndependently(t *testing.T) {
+	var sts struct {
+		Metadata struct{ Annotations map[string]string }
+		Spec     struct {
+			PodManagementPolicy string `yaml:"podManagementPolicy"`
+		}
+	}
+	for _, doc := range strings.Split(helmTemplateAddon(t, "redis", "ha=true"), "\n---\n") {
+		if strings.Contains(doc, "\nkind: StatefulSet\n") {
+			if err := yaml.Unmarshal([]byte(doc), &sts); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if sts.Spec.PodManagementPolicy != "Parallel" || sts.Metadata.Annotations["kuso.sislelabs.com/pod-management"] != "Parallel" {
+		t.Errorf("StatefulSet = %+v", sts)
+	}
+}
+
 // Pod 0 came back with a replaced volume while no Sentinel could promote the
 // one pod that still had the data. It must never start as an empty master:
 // that pod would sync from it and drop its copy.

@@ -606,8 +606,9 @@ back them up first, or pass --accept-data-loss to remove the node anyway.
 			return err
 		}
 		var out struct {
-			Removed      string `json:"removed"`
-			UninstallOut string `json:"uninstallOut"`
+			Removed      string   `json:"removed"`
+			UninstallOut string   `json:"uninstallOut"`
+			Rebuilding   []string `json:"rebuilding"`
 		}
 		if err := json.Unmarshal(resp.Body(), &out); err != nil {
 			return fmt.Errorf("decode: %w", err)
@@ -616,6 +617,9 @@ back them up first, or pass --accept-data-loss to remove the node anyway.
 			fmt.Fprintln(cmd.ErrOrStderr(), out.UninstallOut)
 		}
 		fmt.Printf("Node %s removed.\n", out.Removed)
+		if len(out.Rebuilding) > 0 {
+			fmt.Printf("These replicas of HA addons are rebuilt on another node from a healthy copy, and their lost volumes deleted: %s\n", strings.Join(out.Rebuilding, ", "))
+		}
 		return nil
 	},
 }

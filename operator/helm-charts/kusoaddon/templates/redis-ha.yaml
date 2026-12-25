@@ -67,6 +67,10 @@
 {{- if and $existing $existing.data (index $existing.data "REDIS_HOST") -}}
   {{- $existingHost = index $existing.data "REDIS_HOST" | b64dec -}}
 {{- end -}}
+{{- $podManagement := "Parallel" -}}
+{{- if $existingSts -}}
+{{- $podManagement = $existingSts.spec.podManagementPolicy | default "OrderedReady" -}}
+{{- end -}}
 {{- /* Longer than an ordered start of all three pods takes. */ -}}
 {{- $promoteStaleAfter := 180 -}}
 {{- if or (not $existingSts) (eq $existingHost (printf "%s-primary" $name)) (and $proxy $proxy.status (gt (int ($proxy.status.readyReplicas | default 0)) 0)) -}}
@@ -345,13 +349,19 @@ metadata:
   name: {{ $name }}
   labels:
     {{- include "kusoaddon.labels" . | nindent 4 }}
+  annotations:
+    # Tells kuso-server that this chart can recreate the StatefulSet with it.
+    kuso.sislelabs.com/pod-management: Parallel
 spec:
   serviceName: {{ $name }}
   replicas: {{ if .Values.stopped }}0{{ else }}3{{ end }}
   # Sentinel re-reads its replicas every 10s. A roll that waits for that
   # finds the new replica usable at once, instead of holding writes.
   minReadySeconds: 12
-  podManagementPolicy: OrderedReady
+  # Parallel: with OrderedReady a pod 0 whose node is gone keeps every other
+  # pod from being recreated. The field is immutable, so an existing
+  # StatefulSet keeps what it has until kuso-server swaps it (adoptPodManagement in server-go).
+  podManagementPolicy: {{ $podManagement }}
   selector:
     matchLabels:
       {{- include "kusoaddon.selectorLabels" . | nindent 6 }}
