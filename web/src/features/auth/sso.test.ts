@@ -19,6 +19,7 @@ describe("ssoStartPath", () => {
 describe("ssoErrorMessage", () => {
   it("words a known reason and never echoes an unknown one", () => {
     expect(ssoErrorMessage("?error=denied")).toMatch(/cancelled/);
+    expect(ssoErrorMessage("?error=no_email")).toMatch(/verify one.*Email addresses/);
     expect(ssoErrorMessage("?error=<b>hi</b>")).toMatch(/didn't work/);
     expect(ssoErrorMessage("?error=constructor")).toMatch(/didn't work/);
     expect(ssoErrorMessage("?next=/projects")).toBeNull();

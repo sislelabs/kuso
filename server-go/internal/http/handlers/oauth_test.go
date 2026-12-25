@@ -25,7 +25,7 @@ import (
 //
 //   - POST /login/oauth/access_token  → opaque access_token + token_type
 //   - GET  /user                       → {id, login, name, email}
-//   - GET  /user/emails                → list (only hit if /user.email is empty)
+//   - GET  /user/emails                → list of addresses, verified or not
 //
 // Tests configure GithubOAuth.Cfg.Endpoint.TokenURL at the mock and
 // GithubOAuth.APIBase at the mock so both halves of the exchange
@@ -39,6 +39,9 @@ type githubMock struct {
 	exchanges   int
 	userHits    int
 	emailHits   int
+	// emailsStatus != 0 makes /user/emails fail with it.
+	emailsStatus int
+	emailsHeader map[string]string
 }
 
 func newGithubMock(t *testing.T) *githubMock {
@@ -53,6 +56,7 @@ func newGithubMock(t *testing.T) *githubMock {
 			"email":      "octocat@github.example",
 			"avatar_url": "https://example.invalid/octocat.png",
 		},
+		emails: []map[string]any{{"email": "octocat@github.example", "primary": true, "verified": true}},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
@@ -84,6 +88,14 @@ func newGithubMock(t *testing.T) *githubMock {
 	})
 	mux.HandleFunc("/user/emails", func(w http.ResponseWriter, r *http.Request) {
 		gm.emailHits++
+		if gm.emailsStatus != 0 {
+			for k, v := range gm.emailsHeader {
+				w.Header().Set(k, v)
+			}
+			w.WriteHeader(gm.emailsStatus)
+			_, _ = w.Write([]byte(`{"message":"Resource not accessible by integration"}`))
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(gm.emails)
 	})
@@ -388,6 +400,64 @@ func TestOAuth_FallsBackToUserEmailsWhenPrimaryHidden(t *testing.T) {
 	}
 	if user.Email != "real@example.com" {
 		t.Errorf("email fallback failed: %q", user.Email)
+	}
+}
+
+// An App made before kuso asked for the email permission can't list the
+// addresses. Sign-up still works, on the address GitHub gives the account,
+// and never on the public one, which nothing says is verified.
+func TestOAuth_SignUpWithoutEmailPermission(t *testing.T) {
+	for _, public := range []any{nil, "someone@example.com"} {
+		r, _, gm, d := newOAuthHarness(t)
+		gm.user["email"] = public
+		gm.emailsStatus = http.StatusForbidden
+		if err := d.CreateUser(context.Background(), db.CreateUserInput{
+			ID: "local", Username: "someone", Email: "someone@example.com", PasswordHash: "x", IsActive: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if rr := drive(t, r, gm); rr.Header().Get("Location") != "/?login=ok" {
+				t.Fatalf("public email %v: callback %d to %q", public, rr.Code, rr.Header().Get("Location"))
+			}
+		}
+		u, err := d.FindUserByUsername(context.Background(), "octocat")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u.Email != "424242+octocat@users.noreply.github.com" || u.ID == "local" {
+			t.Errorf("public email %v: signed in as %s <%s>", public, u.ID, u.Email)
+		}
+	}
+}
+
+func TestOAuth_SignUpRefusedWithoutVerifiedEmail(t *testing.T) {
+	for name, set := range map[string]func(gm *githubMock){
+		"unverified": func(gm *githubMock) {
+			gm.emails = []map[string]any{{"email": "octocat@github.example", "primary": true, "verified": false}}
+		},
+		"outage": func(gm *githubMock) { gm.emailsStatus = http.StatusBadGateway },
+		"rate limit": func(gm *githubMock) {
+			gm.emailsStatus, gm.emailsHeader = http.StatusForbidden, map[string]string{"X-RateLimit-Remaining": "0"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _, gm, d := newOAuthHarness(t)
+			verified := gm.emails
+			set(gm)
+			wantLoginError(t, drive(t, r, gm), "no_email")
+			if _, err := d.FindUserByUsername(context.Background(), "octocat"); err == nil {
+				t.Error("an account was created")
+			}
+			// Someone who has an account doesn't need the email to sign in.
+			gm.emails, gm.emailsStatus = verified, 0
+			for _, step := range []string{"sign-up", "existing user"} {
+				if loc := drive(t, r, gm).Header().Get("Location"); loc != "/?login=ok" {
+					t.Fatalf("%s went to %q", step, loc)
+				}
+				set(gm)
+			}
+		})
 	}
 }
 
