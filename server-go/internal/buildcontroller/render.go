@@ -1215,7 +1215,20 @@ if [ -z "$(ls -A "$OUTPUT_DIR")" ]; then
   echo "ERROR: outputDir $OUTPUT_DIR is empty"
   exit 1
 fi
-printf '\n.git\n' >> .dockerignore
+# buildkit reads this file in place of the repo's .dockerignore. It keeps
+# the repo's patterns except those naming OUTPUT_DIR or a folder above it:
+# repos often ignore their own build output (dist, build), which is
+# exactly what the COPY ships.
+{
+  if [ -f .dockerignore ]; then
+    awk -v out="$OUTPUT_DIR" '
+      function norm(p) { sub(/^[ \t]+/, "", p); sub(/[ \t\r]+$/, "", p); sub(/^\.?\//, "", p); sub(/\/(\*\*?)?$/, "", p); return p }
+      BEGIN { out = norm(out) }
+      { p = norm($0); if (out != "." && p != "" && (p == out || index(out, p "/") == 1)) next; print }
+    ' .dockerignore
+  fi
+  printf '.git\n'
+} > .kuso-static.Dockerfile.dockerignore
 cat > .kuso-static.Dockerfile <<EOF
 FROM $RUNTIME_IMAGE
 COPY $OUTPUT_DIR /usr/share/nginx/html

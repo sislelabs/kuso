@@ -135,13 +135,13 @@ func TestStaticPlan_IgnoresGitDirInContext(t *testing.T) {
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("static-plan script failed: %v\n%s", err, out)
 	}
-	ignore, err := os.ReadFile(filepath.Join(dir, ".dockerignore"))
+	ignore, err := os.ReadFile(filepath.Join(dir, ".kuso-static.Dockerfile.dockerignore"))
 	if err != nil {
-		t.Fatalf("read .dockerignore: %v", err)
+		t.Fatalf("read the generated Dockerfile's ignore file: %v", err)
 	}
 	lines := strings.Split(string(ignore), "\n")
 	if !sliceContains(lines, ".git") || !sliceContains(lines, "node_modules") {
-		t.Errorf(".dockerignore must keep the repo's patterns and add .git, got %q", ignore)
+		t.Errorf("ignore file must keep the repo's patterns and add .git, got %q", ignore)
 	}
 }
 

@@ -132,3 +132,45 @@ func TestStaticRuntime_ServesWithoutPrivileges_Docker(t *testing.T) {
 		})
 	}
 }
+
+// A repo's .dockerignore commonly lists its build output; the generated
+// COPY of that folder must not be filtered by it (exec-1).
+func TestStaticPlan_RepoDockerignoreDoesNotHideOutput(t *testing.T) {
+	dir := staticSite(t)
+	if err := os.MkdirAll(filepath.Join(dir, "dist"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "dist", "index.html"), []byte("built"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	repoIgnore := "node_modules\n/dist/\n  dist  \n./dist/**\napps\n**/.env\ndist/*.map\ndistribution\n"
+	if err := os.WriteFile(filepath.Join(dir, ".dockerignore"), []byte(repoIgnore), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	staticPlanDockerfile(t, dir, &kube.KusoStaticSpec{OutputDir: "dist", RuntimeImage: "ghcr.io/me/server:1"})
+	ignore, err := os.ReadFile(filepath.Join(dir, ".kuso-static.Dockerfile.dockerignore"))
+	if err != nil {
+		t.Fatalf("no ignore file for the generated Dockerfile, so buildkit applies the repo's (which drops dist): %v", err)
+	}
+	if want := "node_modules\napps\n**/.env\ndist/*.map\ndistribution\n.git\n"; string(ignore) != want {
+		t.Errorf("generated Dockerfile's ignore file = %q, want %q", ignore, want)
+	}
+	if b, _ := os.ReadFile(filepath.Join(dir, ".dockerignore")); string(b) != repoIgnore {
+		t.Errorf("repo .dockerignore changed to %q", b)
+	}
+
+	// A nested output folder: a pattern for its parent hides it too.
+	if err := os.WriteFile(filepath.Join(dir, ".dockerignore"), []byte("build\nbuild/cache\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "build", "web"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "build", "web", "index.html"), []byte("built"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	staticPlanDockerfile(t, dir, &kube.KusoStaticSpec{OutputDir: "./build/web/", RuntimeImage: "ghcr.io/me/server:1"})
+	if ignore, _ = os.ReadFile(filepath.Join(dir, ".kuso-static.Dockerfile.dockerignore")); string(ignore) != "build/cache\n.git\n" {
+		t.Errorf("nested output: ignore file = %q, want %q", ignore, "build/cache\n.git\n")
+	}
+}
