@@ -9,7 +9,7 @@ import (
 func TestBuildSelect(t *testing.T) {
 	t.Parallel()
 	// No ORDER BY.
-	q, args := buildSelect("public", "users", "", "", 100, 0)
+	q, args := buildSelect("public", "users", nil, "", 100, 0)
 	if q != `SELECT * FROM "public"."users" LIMIT $1 OFFSET $2` {
 		t.Errorf("no-order SQL = %q", q)
 	}
@@ -18,14 +18,14 @@ func TestBuildSelect(t *testing.T) {
 	}
 	// With ORDER BY + DESC. orderBy is quoted (injection-safe even though
 	// the caller validates it against the real column set first).
-	q2, _ := buildSelect("public", "users", "created_at", "desc", 50, 50)
-	if q2 != `SELECT * FROM "public"."users" ORDER BY "created_at" DESC LIMIT $1 OFFSET $2` {
+	q2, _ := buildSelect("public", "users", []string{"created_at", "id"}, "desc", 50, 50)
+	if q2 != `SELECT * FROM "public"."users" ORDER BY "created_at" DESC, "id" DESC LIMIT $1 OFFSET $2` {
 		t.Errorf("ordered SQL = %q", q2)
 	}
 	// A would-be-injection column name is simply quoted (defence in depth);
 	// the handler rejects it earlier, but quoting means even if it slipped
 	// through it's an identifier, not executable SQL.
-	q3, _ := buildSelect("public", "t", `x"; DROP TABLE u; --`, "asc", 10, 0)
+	q3, _ := buildSelect("public", "t", []string{`x"; DROP TABLE u; --`}, "asc", 10, 0)
 	if want := `ORDER BY "x""; DROP TABLE u; --" ASC`; !strings.Contains(q3, want) {
 		t.Errorf("injection col not safely quoted: %q", q3)
 	}
