@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/meta"
@@ -74,6 +75,14 @@ func TestServiceCreateCutShort(t *testing.T) {
 				}
 				t.Setenv("HOSTNAME", "server-2")
 
+				// The operator uninstalls a deleted service before it is gone.
+				s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("delete", "kusoservices", func(k8stesting.Action) (bool, runtime.Object, error) {
+					go func() {
+						time.Sleep(100 * time.Millisecond)
+						_ = s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient).Tracker().Delete(kube.GVRServices, "kuso", "p-api")
+					}()
+					return true, nil, nil
+				})
 				if finish == "retry" {
 					if _, err := s.AddService(ctx, "p", req); (err != nil) != tc.kept || tc.kept && !errors.Is(err, ErrConflict) {
 						t.Fatalf("retry: %v, complete already: %v", err, tc.kept)

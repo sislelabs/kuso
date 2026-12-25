@@ -23,6 +23,10 @@ const annCreating = "kuso.sislelabs.com/creating"
 // its server is alive.
 const serviceCreateBudget = 5 * time.Minute
 
+// serviceGoneWait is how long a retried create waits for the operator to let
+// go of the service it replaces.
+const serviceGoneWait = 10 * time.Second
+
 type serviceCreating struct {
 	At time.Time `json:"at"`
 	By string    `json:"by,omitempty"`
@@ -74,6 +78,20 @@ func (s *Service) undoCreate(ctx context.Context, ns, project, service string, k
 	return errors.Join(errs...)
 }
 
+// poll asks until done says yes; false when ctx ends first.
+func poll(ctx context.Context, done func() bool) bool {
+	for {
+		if done() {
+			return true
+		}
+		select {
+		case <-ctx.Done():
+			return false
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
 func (s *Service) doneCreating(ctx context.Context, ns, name string) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 	defer cancel()
@@ -120,6 +138,11 @@ func (s *Service) settleCreate(ctx context.Context, ns, project, service string)
 		return false, fmt.Errorf("remove what a create that was cut short left: %w", err)
 	}
 	slog.InfoContext(ctx, "removed a service whose create was cut short", "project", project, "service", service)
+	wctx, stop := context.WithTimeout(ctx, serviceGoneWait)
+	defer stop()
+	if !poll(wctx, func() bool { _, err := s.Kube.GetKusoService(wctx, ns, fqn); return apierrors.IsNotFound(err) }) {
+		return false, fmt.Errorf("%w: what an earlier try to create %s/%s left is still being removed; try again in a minute", ErrConflict, project, service)
+	}
 	return true, nil
 }
 
