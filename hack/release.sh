@@ -406,6 +406,34 @@ print(low)' "$prev" 2>/dev/null)"; then
   warn "$why (dry-run: not blocking; a real ship stops here)"
   MIN_SERVER="unknown"
 }
+# A published version is never shipped again: its images, binaries and
+# signed release.json would be replaced by other code under the same name,
+# and installs already on it would never be offered the new build. A draft
+# left by a failed ship is fine. Only the highest version becomes "latest",
+# so a fix for an older line doesn't take every install back to it.
+RELEASE_LATEST=true
+published_gate() {
+  local repo="${KUSO_RELEASE_REPO:-sislelabs/kuso}" tags why=""
+  if ! tags="$(gh release list --repo "$repo" --limit 5000 --json tagName,isDraft \
+      --jq '.[] | select(.isDraft | not) | .tagName' 2>/dev/null)"; then
+    why="can't list the releases of ${repo} (try 'gh auth status'), so can't tell whether ${VERSION} is already published"
+  elif grep -qxF -- "$VERSION" <<<"$tags"; then
+    why="${VERSION} is already published; ship the next version"
+  else
+    RELEASE_LATEST="$(python3 -c '
+import re, sys
+def num(tag):
+    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)(-.*)?", tag)
+    return tuple(map(int, m.groups()[:3])) if m else None
+v = sys.argv[1]
+newer = [t for t in sys.stdin.read().split() if num(t) and "-" not in t and num(t) >= num(v)]
+print("false" if "-" in v or newer else "true")' "$VERSION" <<<"$tags")"
+    [[ "$RELEASE_LATEST" == "true" ]] || log "${VERSION} won't be marked latest: a newer release is published"
+    return 0
+  fi
+  [[ "$DRY_RUN" == "1" ]] || fail "$why"
+  warn "$why (dry-run: not blocking; a real ship stops here)"
+}
 FORCE="${FORCE:-}"
 dirty_gate
 if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
@@ -413,6 +441,7 @@ if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   breaking_gate
   branch_gate
   ci_gate
+  published_gate
   min_server_gate
 else
   BREAKING=false
@@ -1837,6 +1866,7 @@ publish_gh_release() {
   for try in 1 2 3; do
     # A pre-release must not become the "latest" every install polls.
     local channel=(--latest)
+    [[ "$RELEASE_LATEST" == "true" ]] || channel=(--latest=false)
     [[ "$VERSION" == *-* ]] && channel=(--prerelease --latest=false)
     if gh release edit "${VERSION}" --draft=false "${channel[@]}" >/dev/null 2>&1; then
       ok=1; break
@@ -1846,7 +1876,7 @@ publish_gh_release() {
   done
   if [[ "$ok" != "1" ]]; then
     fail "couldn't publish GH release ${VERSION} — it is still a DRAFT (updaters can't see it).
-       Publish manually once GH recovers: gh release edit ${VERSION} --draft=false --latest"
+       Publish manually once GH recovers: gh release edit ${VERSION} --draft=false ${channel[*]}"
   fi
   log "GH release ${VERSION} published (${channel[*]})"
 }
