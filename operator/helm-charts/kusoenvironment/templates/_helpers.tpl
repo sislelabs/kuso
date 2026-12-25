@@ -25,7 +25,7 @@ app.kubernetes.io/instance: {{ .Release.Name | quote }}
 kusoenvironment.waitForAddonsScript — body of the wait-for-addons initContainer.
 An older copy of server-go/internal/releaserun/releaserun.go
 (waitForAddonsScript): any change here restarts every app on upgrade, see
-TestWaitForAddonsScript_AppPodsKeepTheirs.
+TestWaitForAddonsScript_AppsAndRunsKeepTheirs.
 */}}
 {{- define "kusoenvironment.waitForAddonsScript" -}}
 set -u

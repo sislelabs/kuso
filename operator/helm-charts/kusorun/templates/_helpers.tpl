@@ -14,39 +14,21 @@ kuso.sislelabs.com/run: {{ .Release.Name | quote }}
 
 {{/*
 kusorun.waitForAddonsScript — body of the wait-for-addons initContainer.
-Copied VERBATIM from server-go/internal/releaserun/releaserun.go
-(waitForAddonsScript); TestWaitForAddonsScript_ChartMatchesGo fails the
-build if the two drift. Edit the Go const, then paste here.
+An older copy of server-go/internal/releaserun/releaserun.go
+(waitForAddonsScript): any change here fails the release of every run under
+way on upgrade, see TestWaitForAddonsScript_AppsAndRunsKeepTheirs.
 */}}
 {{- define "kusorun.waitForAddonsScript" -}}
 set -u
-# default_port <scheme> <port when there is no scheme> -> the port a URL
-# without one means, or nothing when that is not known.
-default_port() {
-  case "${1%%+*}" in
-    '')                            printf '%s' "$2" ;;
-    postgres|postgresql|postgis)   echo 5432 ;;
-    mysql|mysql2|mariadb)          echo 3306 ;;
-    mongodb)                       [ "$1" = mongodb ] && echo 27017 ;;
-    sqlserver|mssql)               echo 1433 ;;
-    redis|rediss|valkey|valkeys)   echo 6379 ;;
-    nats|tls)                      echo 4222 ;;
-  esac
-}
-
-# host_port_from_url <url> <port when there is no scheme> -> prints
-# "host port" parsed from a scheme://[user[:pass]]@host[:port]/... connection
-# string, or nothing when there is no host and port to wait for (a SQLite
-# file, a mongodb+srv:// name).
+# host_port_from_url <url> -> prints "host port" parsed from a
+# scheme://[user[:pass]]@host[:port]/... connection string, or nothing.
 host_port_from_url() {
   u=$1
-  case "$u" in
-    *://*) scheme=$(printf '%s' "${u%%://*}" | tr 'A-Z' 'a-z') ;;
-    file:*|sqlite:*|*=*|*'('*) return 0 ;; # a file or a driver's own DSN
-    *) scheme= ;;
-  esac
+  # NATS HA seeds are comma-separated (nats://a@h1,nats://a@h2); keep
+  # only the first seed so the rest of the parse sees one authority.
+  first=$(printf '%s' "$u" | sed -e 's#,.*$##')
   # drop the scheme.
-  rest=$(printf '%s' "$u" | sed -e 's#^[a-zA-Z][a-zA-Z0-9+.-]*://##')
+  rest=$(printf '%s' "$first" | sed -e 's#^[a-zA-Z][a-zA-Z0-9+.-]*://##')
   # authority is everything before the first / or ? (the path/query).
   authority=$(printf '%s' "$rest" | sed -e 's#[/?].*$##')
   # strip userinfo up to the LAST @ (passwords can contain @, e.g.
@@ -55,25 +37,16 @@ host_port_from_url() {
     *@*) hostport=$(printf '%s' "$authority" | sed -e 's#^.*@##') ;;
     *)   hostport=$authority ;;
   esac
-  # Several hosts are comma-separated (nats://a@h1,nats://a@h2): wait for
-  # the first. Only now, a password can hold a comma too.
-  hostport=${hostport%%,*}
-  case "$hostport" in
-    \[*\]*) # [IPv6]:port
-      host=${hostport#\[}; host=${host%%\]*}
-      port=$(printf '%s' "${hostport##*\]}" | sed -n 's#^:\([0-9][0-9]*\).*$#\1#p') ;;
-    *)
-      host=$(printf '%s' "$hostport" | sed -e 's#:.*$##')
-      port=$(printf '%s' "$hostport" | sed -n 's#^[^:]*:\([0-9][0-9]*\).*$#\1#p') ;;
-  esac
-  [ -z "$port" ] && port=$(default_port "$scheme" "$2")
-  { [ -z "$host" ] || [ -z "$port" ]; } && return 0
+  host=$(printf '%s' "$hostport" | sed -e 's#:.*$##')
+  port=$(printf '%s' "$hostport" | sed -n 's#^[^:]*:\([0-9][0-9]*\).*$#\1#p')
+  [ -z "$host" ] && return 0
   printf '%s %s' "$host" "$port"
 }
 
 wait_one() {
   name=$1; host=$2; port=$3
   [ -z "$host" ] && return 0
+  [ -z "$port" ] && port=$4
   echo "wait-for-addons: waiting for $name at $host:$port"
   # WAIT_FOR_ADDONS_ATTEMPTS counts the 2s slots of the old fixed retry;
   # callers size their budget with it, so it still means attempts x 2s.
@@ -97,13 +70,13 @@ wait_one() {
 # One background probe per addon: the wait is the slowest addon, not the sum.
 pids=""
 if [ -n "${DATABASE_URL:-}" ]; then
-  set -- $(host_port_from_url "$DATABASE_URL" 5432); wait_one postgres "${1:-}" "${2:-}" & pids="$pids $!"
+  set -- $(host_port_from_url "$DATABASE_URL"); wait_one postgres "${1:-}" "${2:-}" 5432 & pids="$pids $!"
 fi
 if [ -n "${REDIS_URL:-}" ]; then
-  set -- $(host_port_from_url "$REDIS_URL" 6379); wait_one redis "${1:-}" "${2:-}" & pids="$pids $!"
+  set -- $(host_port_from_url "$REDIS_URL"); wait_one redis "${1:-}" "${2:-}" 6379 & pids="$pids $!"
 fi
 if [ -n "${NATS_URL:-}" ]; then
-  set -- $(host_port_from_url "$NATS_URL" 4222); wait_one nats "${1:-}" "${2:-}" & pids="$pids $!"
+  set -- $(host_port_from_url "$NATS_URL"); wait_one nats "${1:-}" "${2:-}" 4222 & pids="$pids $!"
 fi
 rc=0
 for pid in $pids; do

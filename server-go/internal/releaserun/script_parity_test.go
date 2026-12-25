@@ -11,17 +11,16 @@ import (
 )
 
 // The wait-for-addons script exists as this package's Go const (the release
-// Job's initContainer) and as a Helm define in the charts whose Jobs start
-// against project addons: kusorun (`kuso run`) and kusocron. Helm can't read Go and the operator image
-// can't read this repo at render time, so the copies are deliberate — and
-// this test is what stops them drifting apart.
+// Job's initContainer) and as a Helm define in the kusocron chart. Helm can't
+// read Go and the operator image can't read this repo at render time, so the
+// copy is deliberate — and this test is what stops them drifting apart.
 func TestWaitForAddonsScript_ChartMatchesGo(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
 	}
 	goScript := strings.TrimSpace(waitForAddonsScript)
-	for _, chart := range []string{"kusorun", "kusocron"} {
+	for _, chart := range []string{"kusocron"} {
 		t.Run(chart, func(t *testing.T) {
 			raw, err := os.ReadFile(filepath.Join(root, "operator", "helm-charts", chart, "templates", "_helpers.tpl"))
 			if err != nil {
@@ -46,18 +45,21 @@ func chartWaitScript(t *testing.T, chart string, helpers []byte) string {
 	return strings.TrimSpace(string(m[1]))
 }
 
-// App pods run an older copy: it is part of their pod template, so any change
-// restarts every app on upgrade. It waits on port 5432 for a DATABASE_URL
-// without a port, which only delays a start by 30s there. Bring it back in
-// line with the Go const in a release that restarts the apps anyway.
-func TestWaitForAddonsScript_AppPodsKeepTheirs(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "operator", "helm-charts", "kusoenvironment", "templates", "_helpers.tpl"))
-	if err != nil {
-		t.Fatal(err)
-	}
+// App pods and one-off runs keep an older copy. Any change to it restarts
+// every app on upgrade, and fails the release of every run under way: a Job's
+// pod template can't change. It waits on port 5432 for a DATABASE_URL without
+// a port, which only delays the start there. Bring the apps' copy back in line
+// with the Go const in a release that restarts them anyway.
+func TestWaitForAddonsScript_AppsAndRunsKeepTheirs(t *testing.T) {
 	const want = "32d357f572490c61cbcb89a184c2c388131f6e1c251855bde64bfafab3970358"
-	if got := fmt.Sprintf("%x", sha256.Sum256([]byte(chartWaitScript(t, "kusoenvironment", raw)))); got != want {
-		t.Errorf("the app pods' wait script changed (%s); every app restarts on upgrade", got)
+	for _, chart := range []string{"kusoenvironment", "kusorun"} {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "operator", "helm-charts", chart, "templates", "_helpers.tpl"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprintf("%x", sha256.Sum256([]byte(chartWaitScript(t, chart, raw)))); got != want {
+			t.Errorf("%s: the wait script changed (%s)", chart, got)
+		}
 	}
 }
 
