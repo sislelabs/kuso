@@ -35,6 +35,11 @@ def _bounds(o, n, path, problems):
             if key == "pattern" and _pattern_widened(o.get(key), n[key]):
                 continue
             problems.append(f"{path}: {key} added/changed {o.get(key)!r} -> {n[key]!r}")
+    # A new step is wider only when it divides the old one.
+    if "multipleOf" in n and n["multipleOf"] != o.get("multipleOf"):
+        om, nm = o.get("multipleOf"), n["multipleOf"]
+        if not (isinstance(om, int) and isinstance(nm, int) and nm and om % nm == 0):
+            problems.append(f"{path}: multipleOf added/changed {om!r} -> {nm!r}")
     if o.get("nullable") is True and n.get("nullable") is not True:
         problems.append(f"{path}: nullable removed")
 
@@ -98,6 +103,10 @@ def walk(o, n, path, problems):
                 problems.append(f"{path}: enum values removed: {removed}")
         else:
             problems.append(f"{path}: enum added to previously-unrestricted field: {ne}")
+    # The apiserver applies a default when it reads a stored CR, so CRs that
+    # left the field unset change meaning.
+    if "default" in n and "default" not in o:
+        problems.append(f"{path}: default {n['default']!r} added to an existing field")
     if "default" in o:
         if "default" not in n:
             problems.append(f"{path}: default removed (was {o['default']!r})")
@@ -120,6 +129,7 @@ def walk(o, n, path, problems):
                 problems.append(f"{path}.{k}: field removed")
             else:
                 walk(ov, np[k], f"{path}.{k}", problems)
+
     oi, ni = o.get("items"), n.get("items")
     if isinstance(oi, dict):
         if isinstance(ni, dict):
@@ -166,6 +176,14 @@ def compare(old, new):
             continue
         if oldv.get("served", True) and not nv[name].get("served", True):
             problems.append(f"version {name}: served flipped to false")
+        # kuso writes status through the /status subresource; removing it
+        # (or scale) removes that endpoint.
+        osub, nsub = oldv.get("subresources") or {}, nv[name].get("subresources") or {}
+        for sub in osub:
+            if sub not in nsub:
+                problems.append(f"version {name}: subresource {sub} removed")
+            elif osub[sub] != nsub[sub]:
+                problems.append(f"version {name}: subresource {sub} changed")
         os_ = ((oldv.get("schema") or {}).get("openAPIV3Schema")) or {}
         ns_ = ((nv[name].get("schema") or {}).get("openAPIV3Schema")) or {}
         walk(os_, ns_, name, problems)

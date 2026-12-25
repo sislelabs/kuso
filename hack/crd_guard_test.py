@@ -205,5 +205,34 @@ class CRDGuardTest(unittest.TestCase):
         self.assertEqual(rc, 1)
 
 
+    # supply-6
+    def test_multiple_of_added_is_breaking(self):
+        self.assertBreaking(lambda d: spec(d)["properties"]["count"].update(multipleOf=5), "multipleOf")
+
+    def test_multiple_of_widened_is_additive(self):
+        old = copy.deepcopy(BASE)
+        spec(old)["properties"]["count"]["multipleOf"] = 10
+        new = copy.deepcopy(old)
+        spec(new)["properties"]["count"]["multipleOf"] = 5
+        rc, err = run_guard(old, new)
+        self.assertEqual(rc, 0, err)
+
+    def test_default_added_to_existing_field_is_breaking(self):
+        self.assertBreaking(lambda d: spec(d)["properties"]["name"].update(default="x"), "default 'x' added")
+
+    def test_new_field_with_default_is_additive(self):
+        self.assertAdditive(lambda d: spec(d)["properties"].update(extra={"type": "string", "default": "x"}))
+
+    def test_status_subresource_removed_is_breaking(self):
+        old = copy.deepcopy(BASE)
+        old["spec"]["versions"][0]["subresources"] = {"status": {}}
+        rc, err = run_guard(old, BASE)
+        self.assertEqual(rc, 1)
+        self.assertIn("subresource status removed", err)
+
+    def test_status_subresource_added_is_additive(self):
+        self.assertAdditive(lambda d: d["spec"]["versions"][0].update(subresources={"status": {}}))
+
+
 if __name__ == "__main__":
     unittest.main()
