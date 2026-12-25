@@ -9,7 +9,7 @@
 // Picking "the service's production env" by spec.kind==="production"
 // wrongly selects a staging clone → duplicate canvas node, wrong URLs,
 // wrong live counts. Select by the label instead.
-import type { KusoEnvironmentSummary } from "@/types/projects";
+import type { KusoAddon, KusoEnvironmentSummary, KusoService } from "@/types/projects";
 
 export const ENV_GROUP_LABEL = "kuso.sislelabs.com/env";
 
@@ -78,6 +78,23 @@ export function wakeEnvParam(e: KusoEnvironmentSummary | undefined, group: strin
 }
 
 type Labels = Record<string, string> | undefined;
+
+/**
+ * Whether a new env group gets its own copy of the addon when asked for a
+ * fresh one. A copy of another addon (a restore, the other half of an
+ * upgrade) joins only if a service uses it by name: productionAddons in
+ * server-go/internal/projects/env_groups.go.
+ */
+export function envGroupCopiesAddon(addon: KusoAddon, services: readonly KusoService[], project: string): boolean {
+  const notes = addon.metadata.annotations ?? {};
+  if (!addon.spec.restoreFrom && !notes["kuso.sislelabs.com/standby"] && !notes["kuso.sislelabs.com/mount-on-request"]) return true;
+  const cr = addon.metadata.name;
+  return services.some(
+    ({ spec }) =>
+      (spec.subscribedAddons ?? []).some((s) => s === cr || `${project}-${s}` === cr) ||
+      (spec.envVars ?? []).some((v) => (v.valueFrom?.secretKeyRef as { name?: string } | undefined)?.name === `${cr}-conn`),
+  );
+}
 
 /**
  * Env-group a KusoService / KusoAddon CR belongs to. Env-group clones

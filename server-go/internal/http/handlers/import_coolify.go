@@ -120,22 +120,7 @@ func (h *ImportCoolifyHandler) Preview(w http.ResponseWriter, r *http.Request) {
 	c := coolify.NewWithHTTPClient(req.BaseURL, req.Token, httpx.SSRFSafeClient(30*time.Second))
 	inv, err := coolify.Snapshot(ctx, c)
 	if err != nil {
-		// Surface as 502 so the SPA can show "couldn't reach Coolify"
-		// instead of "server error." Don't leak err.Error() to the
-		// client: coolify.getRaw embeds up to 256 bytes of the
-		// upstream response body in its error, which compounds the
-		// SSRF concern — an internal target (kube apiserver,
-		// metadata service) would surface its error body inside a
-		// 502. Detailed error stays in slog; the wire response is
-		// generic.
-		if errors.Is(err, context.DeadlineExceeded) {
-			writeErr(w, http.StatusGatewayTimeout, "coolify request timed out")
-			return
-		}
-		if h.Logger != nil {
-			h.Logger.Warn("coolify snapshot", "err", err)
-		}
-		writeErr(w, http.StatusBadGateway, "couldn't reach Coolify (check server logs for detail)")
+		h.snapshotFailed(w, "coolify preview", err)
 		return
 	}
 	resp := PreviewResponse{
@@ -163,6 +148,24 @@ func (h *ImportCoolifyHandler) Preview(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)
+}
+
+// snapshotFailed answers for a Coolify that couldn't be read. The reply is
+// generic: coolify.getRaw puts up to 256 bytes of the upstream's body in its
+// error, and that upstream may be an internal target reached by SSRF. The
+// detail goes to the server log.
+func (h *ImportCoolifyHandler) snapshotFailed(w http.ResponseWriter, op string, err error) {
+	if h.Logger != nil {
+		h.Logger.Warn(op, "err", err)
+	}
+	switch {
+	case errors.Is(err, coolify.ErrTokenRefused):
+		writeErr(w, http.StatusUnprocessableEntity, "Coolify refused the token. Check that it is correct and has read access.")
+	case errors.Is(err, context.DeadlineExceeded):
+		writeErr(w, http.StatusGatewayTimeout, "coolify request timed out")
+	default:
+		writeErr(w, http.StatusBadGateway, "couldn't reach Coolify (check server logs for detail)")
+	}
 }
 
 // CommitRequest is the wire shape for POST /api/import/coolify/commit.
@@ -234,14 +237,7 @@ func (h *ImportCoolifyHandler) Commit(w http.ResponseWriter, r *http.Request) {
 	c := coolify.NewWithHTTPClient(req.BaseURL, req.Token, httpx.SSRFSafeClient(30*time.Second))
 	inv, err := coolify.Snapshot(ctx, c)
 	if err != nil {
-		if errors.Is(err, context.DeadlineExceeded) {
-			writeErr(w, http.StatusGatewayTimeout, "coolify request timed out")
-			return
-		}
-		if h.Logger != nil {
-			h.Logger.Warn("coolify commit snapshot", "err", err)
-		}
-		writeErr(w, http.StatusBadGateway, "couldn't reach Coolify (check server logs for detail)")
+		h.snapshotFailed(w, "coolify commit", err)
 		return
 	}
 

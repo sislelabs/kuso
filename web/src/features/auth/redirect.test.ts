@@ -17,6 +17,9 @@ describe("safeRedirectTarget", () => {
     ["absolute", "https://evil.com/"],
     ["javascript", "javascript:alert(1)"],
     ["relative without slash", "projects"],
+    ["dot segment before a host", "/.//evil.com"],
+    ["parent segment before a host", "/x/..//evil.com"],
+    ["encoded parent segment before a host", "/x/%2e%2e//evil.com"],
     ["empty", ""],
   ])("rejects %s", (_, raw) => {
     expect(safeRedirectTarget(raw, origin)).toBeNull();

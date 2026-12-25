@@ -18,7 +18,7 @@ import {
 import { Plus, Database, Share2, Sparkles, AlertTriangle } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import { isProductionResource } from "@/lib/env-group";
+import { envGroupCopiesAddon, isProductionResource } from "@/lib/env-group";
 import Link from "next/link";
 import { servicePageHref } from "@/components/service/workspace/hrefs";
 import { serviceShortName } from "@/lib/utils";
@@ -84,17 +84,18 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated, initia
 
   const addonShorts = useMemo(() => {
     const list = addons.data ?? [];
-    const out: { short: string; kind: string }[] = [];
+    const out: { short: string; kind: string; copied: boolean }[] = [];
     for (const a of list) {
       if (!isProductionResource(a.metadata.labels)) continue;
       const fqn = a.metadata.name;
       const prefix = project + "-";
       const short = fqn.startsWith(prefix) ? fqn.slice(prefix.length) : fqn;
-      out.push({ short, kind: a.spec?.kind ?? "" });
+      out.push({ short, kind: a.spec?.kind ?? "", copied: envGroupCopiesAddon(a, services, project) });
     }
     out.sort((a, b) => a.short.localeCompare(b.short));
     return out;
-  }, [addons.data, project]);
+  }, [addons.data, services, project]);
+  const freshCount = addonShorts.filter((a) => a.copied && policy[a.short] === "fresh").length;
 
   // The form resets only when the dialog opens; an addon refetch while
   // it's open only fills in defaults for addons it hasn't seen.
@@ -161,6 +162,9 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated, initia
   };
 
   if (warned) {
+    const warnings = warned.warnings ?? [];
+    const leftOut = warnings.filter((w) => w.startsWith("addon "));
+    const variables = warnings.filter((w) => !w.startsWith("addon "));
     const finish = () => {
       onCreated?.(warned.name);
       onClose();
@@ -171,18 +175,17 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated, initia
           <DialogHeader className="gap-0.5 border-b border-[var(--border-subtle)] px-4 py-3 pr-10">
             <DialogTitle className="flex items-center gap-1.5 font-heading">
               <AlertTriangle className="h-4 w-4 text-[var(--warning)]" aria-hidden />
-              &ldquo;{warned.name}&rdquo; created — check these variables
+              &ldquo;{warned.name}&rdquo; created{variables.length > 0 ? " — check these variables" : ", with an addon left out"}
             </DialogTitle>
             <DialogDescription className="text-xs text-[var(--text-secondary)]">
-              These variables still name a production host kuso couldn&apos;t map to a clone, or hold
-              production&apos;s secret values. Until you change them, this environment may read from or write
-              to production. Secrets left empty need a value of the environment&apos;s own; only a project admin
-              can copy production&apos;s.
+              {variables.length > 0
+                ? "These variables still name a production host kuso couldn’t map to a clone, or hold production’s secret values. Until you change them, this environment may read from or write to production. Secrets left empty need a value of the environment’s own; only a project admin can copy production’s."
+                : "Subscribe a service to the addon first if this environment needs one of its own."}
             </DialogDescription>
           </DialogHeader>
           <div className="flex-1 space-y-3 overflow-y-auto p-4">
             <ul className="space-y-1 rounded-md border border-[var(--warning)]/40 bg-[var(--warning-subtle)] p-3 text-xs text-[var(--text-primary)]">
-              {(warned.warnings ?? []).map((w) => (
+              {[...variables, ...leftOut].map((w) => (
                 <li key={w} className="[overflow-wrap:anywhere]">
                   {webHint(w, warned.name)}
                   {warnedService(w, services.map((s) => serviceShortName(project, s.metadata.name)), warned.name) && (
@@ -219,7 +222,7 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated, initia
           </div>
           <DialogFooter className="m-0 rounded-b-2xl px-4 py-3">
             <Button size="sm" onClick={finish}>
-              I&apos;ll review them
+              {variables.length > 0 ? "I’ll review them" : "Done"}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -371,6 +374,9 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated, initia
                             <div className="text-xs font-medium text-[var(--text-secondary)] first-letter:uppercase">
                               {a.kind}
                             </div>
+                            {!a.copied && policy[a.short] === "fresh" && (
+                              <div className="text-xs text-[var(--text-secondary)]">Not copied: no service uses it</div>
+                            )}
                           </div>
                         </div>
                         <div className="flex shrink-0 items-center gap-1 rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-0.5 text-xs">
@@ -413,15 +419,7 @@ export function NewEnvironmentDialog({ project, open, onClose, onCreated, initia
                 ) : (
                   <>
                     Will create {services.length} {services.length === 1 ? "service" : "services"}
-                    {addonShorts.filter((a) => policy[a.short] === "fresh").length > 0 && (
-                      <>
-                        {" "}+ {addonShorts.filter((a) => policy[a.short] === "fresh").length}{" "}
-                        fresh addon
-                        {addonShorts.filter((a) => policy[a.short] === "fresh").length === 1
-                          ? ""
-                          : "s"}
-                      </>
-                    )}
+                    {freshCount > 0 && ` + ${freshCount} fresh addon${freshCount === 1 ? "" : "s"}`}
                   </>
                 )}
               </p>

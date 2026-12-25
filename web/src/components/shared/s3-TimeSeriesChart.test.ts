@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { axisLabels, niceTicks, seriesMarks, seriesShape, timeTicks, yAxisWidth } from "./s3-TimeSeriesChart";
 import type { Point } from "./s3-TimeSeriesChart";
 
@@ -18,6 +18,22 @@ describe("timeTicks", () => {
     expect(ticks.length).toBeGreaterThan(1);
     expect(ticks.every((t) => t >= t0 && t <= t0 + 3_600_000)).toBe(true);
     expect(ticks[1] - ticks[0]).toBe(15 * 60_000);
+  });
+
+  describe("across a clock change", () => {
+    afterEach(() => vi.unstubAllEnvs());
+    const DAY = 86_400_000;
+    const local = (t: number) => `${new Date(t).getDate()}/${new Date(t).getHours()}`;
+
+    it.each([
+      ["autumn, daily", "2026-10-28T12:00:00Z", 7, 12, ["22/0", "23/0", "24/0", "25/0", "26/0", "27/0", "28/0"]],
+      ["spring, daily", "2026-04-01T12:00:00Z", 7, 12, ["26/0", "27/0", "28/0", "29/0", "30/0", "31/0", "1/0"]],
+      ["autumn, 12-hourly", "2026-10-26T12:00:00Z", 2, 5, ["25/0", "25/12", "26/0", "26/12"]],
+    ])("%s ticks keep local time", (_, end, days, max, want) => {
+      vi.stubEnv("TZ", "Europe/Sofia");
+      const t1 = Date.parse(end);
+      expect(timeTicks(t1 - days * DAY, t1, max).map(local)).toEqual(want);
+    });
   });
 });
 

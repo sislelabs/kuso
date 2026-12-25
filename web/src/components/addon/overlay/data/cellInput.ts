@@ -30,6 +30,12 @@ export function validateCell(
     return null;
   }
   const kind = inputKindFor(col);
+  if (kind === "bool" && raw !== "true" && raw !== "false") {
+    return col.nullable ? "choose true, false or null" : "choose true or false";
+  }
+  if (kind === "enum" && !(col.enumValues ?? []).includes(raw)) {
+    return col.nullable ? "choose a value or null" : "choose a value";
+  }
   if (kind === "json") {
     try {
       JSON.parse(raw);

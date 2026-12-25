@@ -257,6 +257,7 @@ func PlanService(a *Application) ServicePlan {
 		drop("health_check_path", a.HealthCheckPath, "kuso probes the service port by runtime; configure a health check after import")
 		drop("health_check_port", a.HealthCheckPort, "kuso probes the service port by runtime")
 	}
+	drop("domains", a.FQDN, "the app gets a kuso URL; add its domains in kuso once it is healthy there, then move the DNS")
 	if p.Port == 0 && p.Runtime != "static" {
 		p.Dropped = append(p.Dropped, "no port is set in Coolify — kuso assumes 8080 and keeps restarting a service that doesn't answer on its port; set the port, or for a background process add it again with --runtime worker")
 	}

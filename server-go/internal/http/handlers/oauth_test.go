@@ -296,9 +296,7 @@ func TestOAuth_RejectsStateMismatch(t *testing.T) {
 	}
 	cbRR := httptest.NewRecorder()
 	r.ServeHTTP(cbRR, cbReq)
-	if cbRR.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d body=%q", cbRR.Code, cbRR.Body.String())
-	}
+	wantLoginError(t, cbRR, "expired")
 }
 
 // TestOAuth_ForwardsAppInstallRedirect covers the self-heal for a
@@ -343,9 +341,7 @@ func TestOAuth_RejectsMissingStateCookie(t *testing.T) {
 		nil)
 	cbRR := httptest.NewRecorder()
 	r.ServeHTTP(cbRR, cbReq)
-	if cbRR.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d", cbRR.Code)
-	}
+	wantLoginError(t, cbRR, "expired")
 	if gm.exchanges != 0 {
 		t.Errorf("must not have exchanged code without valid state cookie; exchanges=%d", gm.exchanges)
 	}
@@ -365,9 +361,7 @@ func TestOAuth_RejectsMissingCode(t *testing.T) {
 	}
 	cbRR := httptest.NewRecorder()
 	r.ServeHTTP(cbRR, cbReq)
-	if cbRR.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 on missing code, got %d", cbRR.Code)
-	}
+	wantLoginError(t, cbRR, "failed")
 }
 
 func TestOAuth_FallsBackToUserEmailsWhenPrimaryHidden(t *testing.T) {
@@ -472,9 +466,7 @@ func TestOAuth_UsernameCollision_LocalAccount_Rejected(t *testing.T) {
 	}
 
 	rr := drive(t, r, gm)
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("status: %d (want 409) body=%q", rr.Code, rr.Body.String())
-	}
+	wantLoginError(t, rr, "conflict")
 	if jwtCookie(rr) != nil {
 		t.Error("session cookie issued despite account collision")
 	}
@@ -498,9 +490,7 @@ func TestOAuth_EmailCollision_Rejected(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	rr := drive(t, r, gm)
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("status: %d (want 409) body=%q", rr.Code, rr.Body.String())
-	}
+	wantLoginError(t, rr, "conflict")
 	if jwtCookie(rr) != nil {
 		t.Error("session cookie issued despite email collision")
 	}
@@ -625,9 +615,7 @@ func TestOAuth2_StubAccountUsernameCollision_NotAutoLinked(t *testing.T) {
 	}
 
 	rr := driveOAuth2(t, r, code)
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("status: %d (want 409) body=%q", rr.Code, rr.Body.String())
-	}
+	wantLoginError(t, rr, "conflict")
 	if jwtCookie(rr) != nil {
 		t.Error("session cookie issued for unproven oauth2 username collision")
 	}
@@ -654,9 +642,7 @@ func TestOAuth_StubAccountWithoutLink_Rejected(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	rr := drive(t, r, gm)
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("status: %d (want 409) body=%q", rr.Code, rr.Body.String())
-	}
+	wantLoginError(t, rr, "conflict")
 	if jwtCookie(rr) != nil {
 		t.Error("session cookie issued for unproven stub-account collision")
 	}
@@ -680,9 +666,7 @@ func TestOAuth_DisabledUser_Unauthorized(t *testing.T) {
 	}
 
 	rr := drive(t, r, gm)
-	if rr.Code != http.StatusUnauthorized {
-		t.Fatalf("status: %d (want 401) body=%q", rr.Code, rr.Body.String())
-	}
+	wantLoginError(t, rr, "disabled")
 	if jwtCookie(rr) != nil {
 		t.Error("session cookie issued for a disabled account")
 	}
@@ -772,4 +756,94 @@ func TestOAuth_CallbackClearsStateCookie(t *testing.T) {
 		}
 	}
 	t.Fatalf("callback did not clear the state cookie: %+v", rr.Result().Cookies())
+}
+
+// wantLoginError checks a failed sign-in ends on /login with a reason and no
+// session.
+func wantLoginError(t *testing.T, rr *httptest.ResponseRecorder, reason string) {
+	t.Helper()
+	loc, err := url.Parse(rr.Header().Get("Location"))
+	if rr.Code != http.StatusFound || err != nil || loc.Path != "/login" || loc.Query().Get("error") != reason {
+		t.Fatalf("got %d to %q, want a redirect to /login?error=%s", rr.Code, rr.Header().Get("Location"), reason)
+	}
+	if jwtCookie(rr) != nil {
+		t.Error("session cookie issued by a failed sign-in")
+	}
+}
+
+// signInFrom starts a sign-in with ?next= and returns the callback's answer
+// to the given query.
+func signInFrom(t *testing.T, r http.Handler, next string, answer url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	// Starts are capped per address, and these all come from one.
+	handlers.ResetRateLimiterForTesting()
+	startRR := httptest.NewRecorder()
+	r.ServeHTTP(startRR, httptest.NewRequest(http.MethodGet, "/api/auth/github?next="+url.QueryEscape(next), nil))
+	if startRR.Code != http.StatusFound {
+		t.Fatalf("next=%q: start answered %d: %s", next, startRR.Code, startRR.Body)
+	}
+	loc, err := url.Parse(startRR.Header().Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer.Set("state", loc.Query().Get("state"))
+	req := httptest.NewRequest(http.MethodGet, "/api/auth/github/callback?"+answer.Encode(), nil)
+	for _, c := range startRR.Result().Cookies() {
+		req.AddCookie(c)
+	}
+	rr := httptest.NewRecorder()
+	r.ServeHTTP(rr, req)
+	return rr
+}
+
+func TestOAuth_ReturnsToThePageAskedFor(t *testing.T) {
+	r, _, gm, _ := newOAuthHarness(t)
+	const page = "/projects/shop/services/web?tab=logs&env=staging"
+	for next, want := range map[string]string{
+		page:                             page,
+		"":                               "/?login=ok",
+		"https://evil.example/":          "/?login=ok",
+		"//evil.example/":                "/?login=ok",
+		"///evil.example/":               "/?login=ok",
+		`/\evil.example/`:                "/?login=ok",
+		`\\evil.example/`:                "/?login=ok",
+		"/\t/evil.example/":              "/?login=ok",
+		"/\n/evil.example/":              "/?login=ok",
+		"/%2f/evil.example/":             "/?login=ok",
+		"/%5cevil.example/":              "/?login=ok",
+		"/%09/evil.example/":             "/%09/evil.example/",
+		"javascript:alert(1)":            "/?login=ok",
+		"/.//evil.example/":              "/?login=ok",
+		"/x/..//evil.example/":           "/?login=ok",
+		"/projects/%2e%2e//evil.example": "/?login=ok",
+		"/projects/shop/":                "/projects/shop/",
+		"/x#/../api/auth/logout":         "/?login=ok",
+		"/x#/../login":                   "/?login=ok",
+		"/projects/a?tab=logs#x":         "/projects/a?tab=logs#x",
+		"/api/auth/logout":               "/?login=ok",
+		"/projects/../api/auth/logout":   "/?login=ok",
+		"/%61pi/invites/x":               "/?login=ok",
+		"/login?next=/login":             "/?login=ok",
+		"/" + strings.Repeat("a", 3000):  "/?login=ok",
+	} {
+		rr := signInFrom(t, r, next, url.Values{"code": {gm.wantCode}})
+		got := rr.Header().Get("Location")
+		if rr.Code != http.StatusFound || got != want {
+			t.Errorf("next=%q: got %d to %q, want %q", next, rr.Code, got, want)
+		}
+		base, _ := url.Parse("https://kuso.example/api/auth/github/callback")
+		if u, err := base.Parse(got); err != nil || u.Host != "kuso.example" {
+			t.Errorf("next=%q leaves the site: %q", next, got)
+		}
+	}
+}
+
+func TestOAuth_DeniedAtTheProvider(t *testing.T) {
+	r, _, _, _ := newOAuthHarness(t)
+	rr := signInFrom(t, r, "/projects/shop", url.Values{"error": {"access_denied"}})
+	wantLoginError(t, rr, "denied")
+	loc, _ := url.Parse(rr.Header().Get("Location"))
+	if loc.Query().Get("next") != "/projects/shop" {
+		t.Errorf("the page asked for is lost: %q", rr.Header().Get("Location"))
+	}
 }

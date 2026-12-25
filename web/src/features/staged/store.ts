@@ -7,6 +7,7 @@ import type { StagedEnv, StagedHealthcheckTest, StagedProject, StagedService, St
 // and to the server (sync.ts) so a closed tab and teammates do too.
 
 const STORAGE_KEY = "kuso.staged.v1";
+const OWNER_KEY = "kuso.staged.owner";
 // Write-only credential: never persisted, even per tab.
 const VOLATILE_FIELDS = new Set(["repoToken"]);
 const EMPTY: StagedState = {};
@@ -278,6 +279,20 @@ export function resetStaged() {
     }
   }
   for (const l of listeners) l();
+}
+
+// claimStaged records who is signed in and drops what another account left in
+// this tab. It has to run before anything reads the store for that user.
+export function claimStaged(userId: string) {
+  if (typeof window === "undefined") return;
+  try {
+    const owner = window.sessionStorage.getItem(OWNER_KEY);
+    if (owner === userId) return;
+    if (owner !== null) resetStaged();
+    window.sessionStorage.setItem(OWNER_KEY, userId);
+  } catch {
+    // Storage blocked: nothing outlives the page that staged it.
+  }
 }
 
 // hasUnpersistedStaged: some of the project's staged edits exist only in

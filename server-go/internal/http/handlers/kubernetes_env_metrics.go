@@ -40,6 +40,9 @@ type envMetricsResponse struct {
 	Env    string         `json:"env"`
 	Window string         `json:"window,omitempty"`
 	Pods   []podMetricRow `json:"pods"`
+	// MetricsAvailable is false when metrics-server didn't answer: then no
+	// pods means "unknown", not "none running".
+	MetricsAvailable bool `json:"metricsAvailable"`
 }
 
 type podMetricRow struct {
@@ -52,8 +55,8 @@ type podMetricRow struct {
 // EnvMetrics returns the current CPU + memory usage for every pod in
 // the named env. Sources from metrics.k8s.io/v1beta1 PodMetrics via
 // the dynamic client (avoids pulling in k8s.io/metrics as a separate
-// module dep). Returns an empty list when metrics-server isn't
-// installed or the env has no pods yet.
+// module dep). Returns an empty list when the env has no pods yet, and with
+// metricsAvailable=false when metrics-server isn't installed.
 func (h *KubernetesHandler) EnvMetrics(w http.ResponseWriter, r *http.Request) {
 	envName := chi.URLParam(r, "env")
 	if envName == "" {
@@ -79,8 +82,6 @@ func (h *KubernetesHandler) EnvMetrics(w http.ResponseWriter, r *http.Request) {
 	// just warmed the entry, opening the overlay costs nothing upstream.
 	items, ok := listPodMetricsCached(ctx, h.Kube, envNS)
 	if !ok {
-		// metrics-server not installed → return empty so the UI shows
-		// a "no metrics yet" state rather than an error banner.
 		writeJSON(w, http.StatusOK, envMetricsResponse{Env: envName, Pods: []podMetricRow{}})
 		return
 	}
@@ -90,7 +91,7 @@ func (h *KubernetesHandler) EnvMetrics(w http.ResponseWriter, r *http.Request) {
 			mine = append(mine, items[i])
 		}
 	}
-	out := envMetricsResponse{Env: envName, Pods: make([]podMetricRow, 0, len(mine))}
+	out := envMetricsResponse{Env: envName, MetricsAvailable: true, Pods: make([]podMetricRow, 0, len(mine))}
 	for i := range mine {
 		item := mine[i].Object
 		row := podMetricRow{Pod: mine[i].GetName()}

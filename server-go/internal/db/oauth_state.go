@@ -48,32 +48,32 @@ func (d *DB) MintOAuthState(ctx context.Context, state, redirectTo string) error
 // behaviour by also detecting "no row affected" — Postgres reports
 // the same shape regardless of whether the row exists.
 //
+// On success it returns the redirectTo the state was minted with.
+//
 // We accept states up to `maxAge` old; older rows are ignored as
 // expired. Pruning happens in the daily cleanup goroutine.
-func (d *DB) ConsumeOAuthState(ctx context.Context, state string, maxAge time.Duration) error {
+func (d *DB) ConsumeOAuthState(ctx context.Context, state string, maxAge time.Duration) (string, error) {
 	if state == "" {
-		return ErrStateAlreadyConsumed
+		return "", ErrStateAlreadyConsumed
 	}
 	cutoff := time.Now().UTC().Add(-maxAge)
-	res, err := d.ExecContext(ctx,
+	var redirectTo string
+	err := d.QueryRowContext(ctx,
 		`UPDATE "OAuthState"
 		   SET consumed = true
 		 WHERE state = $1
 		   AND consumed = false
-		   AND "createdAt" >= $2`,
+		   AND "createdAt" >= $2
+		RETURNING COALESCE("redirectTo", '')`,
 		state, cutoff,
-	)
+	).Scan(&redirectTo)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrStateAlreadyConsumed
+	}
 	if err != nil {
-		return fmt.Errorf("ConsumeOAuthState: %w", err)
+		return "", fmt.Errorf("ConsumeOAuthState: %w", err)
 	}
-	n, err := res.RowsAffected()
-	if err != nil {
-		return fmt.Errorf("ConsumeOAuthState rows: %w", err)
-	}
-	if n == 0 {
-		return ErrStateAlreadyConsumed
-	}
-	return nil
+	return redirectTo, nil
 }
 
 // PruneOAuthStates deletes rows older than `before`. Called from the
