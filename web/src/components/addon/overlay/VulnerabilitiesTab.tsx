@@ -30,7 +30,7 @@ export function VulnerabilitiesTab({ project, addon }: { project: string; addon:
             <AddonImageUpdatePanel project={project} addon={addon} update={q.data.imageUpdate} canEdit={canEdit} />
           ) : undefined
         }
-        modeOffHint="Vulnerability scanning is disabled for this instance. An admin can enable it under Settings → Vulnerability scanning."
+        modeOffHint="Vulnerability scanning is disabled for this instance. An admin can enable it under Settings → Vulnerabilities."
         onRescan={() => rescan.mutate(undefined, { onSuccess: () => toast.success("Rescan queued") })}
         rescanPending={rescan.isPending}
       />

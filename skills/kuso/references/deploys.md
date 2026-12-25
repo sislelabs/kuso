@@ -122,7 +122,7 @@ kuso service set shop web --verify-checks-clear
 
 When something regressed or failed, `kuso build why <p> <s> [--env e]` (MCP `diagnose`) ends with a **fix brief**: the last good build and the first bad one, the commits and files between them (GitHub repos behind the App), configuration changes by variable name (values never), the image change, addon images kuso updated since, the nodes, and one next action: `rollback`, `undo`, `fix-code <file>`, `set-env <KEY>`, `set-branch` (the branch the build cloned is gone) `retry-release` (the image built but its release hook failed) or `rebuild` (a server or build daemon restart cut the build off; the code is fine), with the command. API: `GET /api/projects/{p}/services/{s}/fix-brief?env=&build=`.
 
-For pull requests, each preview deploy keeps one **deploy report** comment on the PR up to date (preview URL, migration, vulnerability gate, verdict, new errors, p95 against the version before) and posts a `kuso/<service> deploy check` commit status (red on regressed), so `gh pr checks` sees it. A GitHub App without `issues: write` (or a GitLab token without API scope) skips the comment.
+For pull requests, each preview deploy keeps one **deploy report** comment on the PR up to date (preview URL, migration, vulnerability gate, verdict, new errors, p95 against the version before) and posts a `kuso/<service> deploy check` commit status (red on regressed), so `gh pr checks` sees it. A GitHub App with neither `pull_requests: write` nor `issues: write` (or a GitLab token without API scope) skips the comment; an App made from kuso's manifest has `pull_requests: write`.
 
 ## Preview (PR) environments
 

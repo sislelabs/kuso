@@ -3,7 +3,7 @@
 ## Backups — addon data and control plane
 
 ```bash
-# On-demand dump straight to your disk — no S3 config needed (editor role).
+# On-demand dump straight to your disk — no S3 config needed (project admin: the dump holds secret values).
 # postgres → .sql.gz, s3 → .tar.gz; other kinds not supported.
 kuso addon-backup download <p> <addon> [--file dump.sql.gz] [--force]
 

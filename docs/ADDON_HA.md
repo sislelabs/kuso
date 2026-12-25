@@ -83,7 +83,7 @@ From the operator's side what changes:
 **Single-node clusters.** CNPG defaults to pod anti-affinity per
 node — on a single-node cluster the 2nd and 3rd replicas will hang
 in `Pending`. For dev / staging accept the SPOF with
-`spec.singleNode: true` (CR field only — no CLI flag or UI toggle):
+`spec.singleNode: true` (the CR field, or `singleNode: true` on the addon in kuso.yml; no CLI flag or UI toggle):
 
 ```yaml
 spec:

@@ -109,7 +109,7 @@ export function ServiceVulnerabilitiesPanel({
       modeOffHint={
         data?.policy === "off"
           ? "This service's policy is off. Choose another policy above to scan it."
-          : "Vulnerability scanning is disabled for this instance. An admin can enable it under Settings → Vulnerability scanning."
+          : "Vulnerability scanning is disabled for this instance. An admin can enable it under Settings → Vulnerabilities."
       }
       header={
         data && (
