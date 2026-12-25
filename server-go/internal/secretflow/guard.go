@@ -436,6 +436,9 @@ func (g *guard) object(ctx context.Context, gvr schema.GroupVersionResource, ns 
 }
 
 func decode2[T any](cur, next *unstructured.Unstructured) (before, after *T, err error) {
+	if _, ok := any(after).(*kube.KusoEnvironment); ok {
+		cur, next = kube.UnfilteredEnv(cur), kube.UnfilteredEnv(next)
+	}
 	if cur != nil {
 		before = new(T)
 		if err = runtime.DefaultUnstructuredConverter.FromUnstructured(cur.Object, before); err != nil {

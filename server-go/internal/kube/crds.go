@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -25,6 +26,9 @@ import (
 func fromUnstructured(u *unstructured.Unstructured, out any) error {
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, out); err != nil {
 		return fmt.Errorf("kube: decode %s/%s: %w", u.GetKind(), u.GetName(), err)
+	}
+	if e, ok := out.(*KusoEnvironment); ok {
+		foldUnsetMounts(e)
 	}
 	return nil
 }
@@ -313,6 +317,9 @@ func toUnstructured(obj any, gvr schema.GroupVersionResource, kind string) (*uns
 	// no-op update into a write (which would roll pods on its own).
 	if e, ok := obj.(*KusoEnvironment); ok && e != nil {
 		e.Spec.EnvScope = e.Labels[LabelEnv]
+		stored := *e
+		stored.Spec.EnvVars, stored.Spec.EnvFromSecrets = PodMounts(e)
+		obj = &stored
 	}
 	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
 	if err != nil {
@@ -503,6 +510,7 @@ func updateWithRetryAs[T any](
 ) (*T, error) {
 	var out T
 	var refused error
+	var roll bool
 	err := RetryOnConflict(DefaultBackoff, func() error {
 		refused = nil
 		raw, gerr := c.Dynamic.Resource(gvr).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
@@ -521,6 +529,15 @@ func updateWithRetryAs[T any](
 			// Don't retry — the callback decided this op is done.
 			refused = merr
 			return merr
+		}
+		if e, ok := any(latest).(*KusoEnvironment); ok {
+			filled, perr := c.planUnsetMounts(ctx, namespace, e)
+			if perr != nil {
+				return perr
+			}
+			if roll = roll || filled; roll {
+				e.Spec.SecretsRev = strconv.FormatInt(time.Now().UnixMilli(), 10)
+			}
 		}
 		u, terr := toUnstructured(latest, gvr, kind)
 		if terr != nil {
@@ -757,7 +774,19 @@ func (c *Client) CreateKusoEnvironmentOf(ctx context.Context, namespace string, 
 	if svc != nil {
 		e.Spec.ServiceConfig = ServiceConfigHash(svc.Spec)
 	}
-	return create[KusoEnvironment](ctx, c, GVREnvironments, "KusoEnvironment", namespace, e)
+	if _, err := c.planUnsetMounts(ctx, namespace, e); err != nil {
+		return nil, err
+	}
+	out, err := create[KusoEnvironment](ctx, c, GVREnvironments, "KusoEnvironment", namespace, e)
+	if err != nil || len(unsetMountsOf(out.Annotations)) == 0 {
+		return out, err
+	}
+	// Again, now that there is an env to own the copies. The repair loop
+	// does it when this fails.
+	if _, err := c.planUnsetMounts(ctx, namespace, out); err != nil {
+		slog.WarnContext(ctx, "own the filtered secrets of a new env", "env", out.Name, "err", err)
+	}
+	return out, nil
 }
 
 // CreateKusoBuild creates a new KusoBuild CR.

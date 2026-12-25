@@ -37,7 +37,7 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 	production := isProductionEnv(env) || (svc.Labels[labelEnv] != "" && svc.Labels[labelEnv] == env.Labels[labelEnv])
 
 	shared := kube.ServiceSecretName(project, owner)
-	winners, err := s.envFromWinners(ctx, ns, env.Spec.EnvFromSecrets)
+	winners, err := s.envFromWinners(ctx, ns, env)
 	if err != nil {
 		return nil, err
 	}

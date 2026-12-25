@@ -283,7 +283,11 @@ func (r *Runner) Run(ctx context.Context, ns string, env *kube.KusoEnvironment, 
 		return Result{JobName: jobName}, err
 	}
 	defer release()
-	job := r.buildJob(env, image, jobName, int32(timeout))
+	mounted, err := r.Kube.RenewUnsetMounts(ctx, env)
+	if err != nil {
+		return Result{JobName: jobName}, fmt.Errorf("settle what the release hook mounts: %w", err)
+	}
+	job := r.buildJob(mounted, image, jobName, int32(timeout))
 	if _, err := r.Kube.Clientset.BatchV1().Jobs(ns).Create(ctx, job, metav1.CreateOptions{}); err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			// Race: another caller created it between our GET and
@@ -467,9 +471,10 @@ func (r *Runner) buildJob(env *kube.KusoEnvironment, image *kube.KusoImage, name
 	// pods get them — the release Job MUST too, or a release command that reads,
 	// say, DATABASE_URI (aliased from the addon's DATABASE_URL) sees an empty
 	// value and connects to localhost.
-	envVars := kube.CoreEnvVars(env.Spec.EnvVars)
-	envFrom := make([]corev1.EnvFromSource, 0, len(env.Spec.EnvFromSecrets))
-	for _, secret := range env.Spec.EnvFromSecrets {
+	podVars, podSecrets := kube.PodMounts(env)
+	envVars := kube.CoreEnvVars(podVars)
+	envFrom := make([]corev1.EnvFromSource, 0, len(podSecrets))
+	for _, secret := range podSecrets {
 		envFrom = append(envFrom, corev1.EnvFromSource{
 			SecretRef: &corev1.SecretEnvSource{
 				LocalObjectReference: corev1.LocalObjectReference{Name: secret},

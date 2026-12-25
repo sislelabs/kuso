@@ -67,8 +67,10 @@ replicaCount, autoscaling, port, command, resources, sleep, stopped, internal,
 privateEgress, platformApiEgress, release, snapshotBeforeDeploy, healthcheck,
 tcpLiveness.
 
---unset-vars lists service variables this environment does not get, and
---build-arg the build args only its builds use; each replaces the old list.
+--unset-vars lists variables this environment does not get, whether they come
+from the service, a shared secret or an addon; its pods, crons, runs and release
+hook start without them. A value set for this environment alone still applies.
+--build-arg gives the build args only its builds use. Each replaces the old list.
 Production and previews can't be overridden. 'kuso environment reset' undoes it.`,
 	Example: `  kuso environment override shop web --env staging --set replicaCount=1 --keep sleep
   kuso environment override shop web --env staging --unset-vars STRIPE_LIVE_KEY`,

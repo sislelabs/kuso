@@ -1470,9 +1470,11 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		env.Spec.InheritService(&proj.Spec, &svc.Spec)
 	}
 	env.Spec.Release = svcRelease // the base env's when the service has none
+	projects.InheritOverrides(&env.Spec, &base.Env.Spec)
 	// Not inherited: a stopped service must not boot every new preview dead,
 	// and previews have their own scale-down and scheduling (Sleep, Placement).
 
+	var written *kube.KusoEnvironment
 	if existing != nil {
 		// Update in place rather than delete + recreate. The previous
 		// flow (delete, then Create) was racing with helm-operator's
@@ -1508,7 +1510,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		// read at the top; re-read it inside the closure so a change that
 		// landed in between survives.
 		desiredSpec := env.Spec
-		if _, err := d.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(cur *kube.KusoEnvironment) error {
+		if written, err = d.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(cur *kube.KusoEnvironment) error {
 			spec := desiredSpec
 			spec.EnvFromSecrets = scrub(cur.Spec.EnvFromSecrets)
 			// The last build keeps serving until the new one is promoted.
@@ -1540,7 +1542,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		if err != nil {
 			return err
 		}
-		if _, err := d.Kube.CreateKusoEnvironment(ctx, ns, env); err != nil {
+		if written, err = d.Kube.CreateKusoEnvironment(ctx, ns, env); err != nil {
 			return fmt.Errorf("create preview env: %w", err)
 		}
 	}
@@ -1557,8 +1559,9 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	// reviewer sees "seed failed" on the reviewer page.
 	if buildErr == nil && parentSvc != nil && parentSvc.Spec.Previews != nil && parentSvc.Spec.Previews.Seed != "" {
 		buildImage := previewSeedImage(seedBuild, proj.Name, short, pr.HeadSHA)
-		seedEnvVars := envVarsForSeed(mergedEnvVars)
-		if err := d.runPreviewSeedJob(ctx, proj.Name, envName, t.scope(), buildImage, parentSvc.Spec.Previews.Seed, envFromSecrets, seedEnvVars, parentSvc.Spec.PrivateEgress, parentSvc.Spec.PlatformAPIEgress, parentSvc.Spec.SecurityContext); err != nil {
+		podVars, podSecrets := kube.PodMounts(&kube.KusoEnvironment{ObjectMeta: written.ObjectMeta, Spec: kube.KusoEnvironmentSpec{EnvVars: mergedEnvVars, EnvFromSecrets: envFromSecrets}})
+		seedEnvVars := envVarsForSeed(podVars)
+		if err := d.runPreviewSeedJob(ctx, proj.Name, envName, t.scope(), buildImage, parentSvc.Spec.Previews.Seed, podSecrets, seedEnvVars, parentSvc.Spec.PrivateEgress, parentSvc.Spec.PlatformAPIEgress, parentSvc.Spec.SecurityContext); err != nil {
 			d.Logger.Warn("preview seed job", "env", envName, "err", err)
 		}
 	}
@@ -2897,6 +2900,9 @@ func (d *Dispatcher) clonePerEnvSecretsForPreview(
 			prData = map[string][]byte{}
 		}
 		for k, v := range src.Data {
+			if base.Env.Unsets(n, k) {
+				continue
+			}
 			if prodVals.has(k, v) {
 				delete(prData, k)
 				withheld[k] = true

@@ -570,7 +570,7 @@ func (s *Service) GetEnvScoped(ctx context.Context, project, service, envName st
 	}
 	// A secret set for this env only lives in the env's own Secret, not on
 	// the CR: list it too, so the read shows everything the env sets.
-	winners, err := s.envFromWinners(ctx, ns, envCR.Spec.EnvFromSecrets)
+	winners, err := s.envFromWinners(ctx, ns, envCR)
 	if err != nil {
 		return nil, err
 	}

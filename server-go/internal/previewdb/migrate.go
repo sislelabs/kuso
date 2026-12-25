@@ -87,8 +87,9 @@ func buildMigrateJob(ns, project, cloneFQN string, env *kube.KusoEnvironment, ow
 		})
 	}
 
-	envFrom := make([]corev1.EnvFromSource, 0, len(env.Spec.EnvFromSecrets))
-	for _, secret := range env.Spec.EnvFromSecrets {
+	podVars, podSecrets := kube.PodMounts(env)
+	envFrom := make([]corev1.EnvFromSource, 0, len(podSecrets))
+	for _, secret := range podSecrets {
 		envFrom = append(envFrom, corev1.EnvFromSource{
 			SecretRef: &corev1.SecretEnvSource{
 				LocalObjectReference: corev1.LocalObjectReference{Name: secret},
@@ -99,7 +100,7 @@ func buildMigrateJob(ns, project, cloneFQN string, env *kube.KusoEnvironment, ow
 	// Preserve valueFrom (addon-aliased secretKeyRefs) — see kube.CoreEnvVars.
 	// Without this the post-seed migrate against the preview-DB clone reads an
 	// empty DATABASE_URI and falls back to localhost.
-	envVars := kube.CoreEnvVars(env.Spec.EnvVars)
+	envVars := kube.CoreEnvVars(podVars)
 	podLabels := map[string]string{
 		"kuso.sislelabs.com/role":    "preview-migrate",
 		"kuso.sislelabs.com/project": project,
@@ -447,7 +448,12 @@ func (c *Cloner) migrateAfterSeed(ctx context.Context, ns, project string, envSc
 			continue
 		}
 		migrated[env.Name] = env.Spec.Image.Tag
-		job := buildMigrateJob(ns, project, cloneFQN, env, ownerUID, nonce)
+		mounted, err := c.Kube.RenewUnsetMounts(ctx, env)
+		if err != nil {
+			c.Logger.Warn("preview migrate: settle mounts", "env", env.Name, "clone", cloneFQN, "err", err)
+			continue
+		}
+		job := buildMigrateJob(ns, project, cloneFQN, mounted, ownerUID, nonce)
 		if err := c.createMigrateJob(ctx, ns, job); err != nil {
 			c.Logger.Warn("preview migrate: create job", "env", env.Name, "clone", cloneFQN, "err", err)
 			continue
@@ -608,7 +614,12 @@ func (c *Cloner) watchAndMigrate(ctx context.Context, ns, project, envScope, clo
 				continue
 			}
 			baseline[env.Name] = env.Spec.Image.Tag
-			job := buildMigrateJob(ns, project, cloneFQN, env, ownerUID, time.Now().Unix())
+			mounted, err := c.Kube.RenewUnsetMounts(ctx, env)
+			if err != nil {
+				c.Logger.Warn("preview migrate: settle mounts", "env", env.Name, "clone", cloneFQN, "err", err)
+				continue
+			}
+			job := buildMigrateJob(ns, project, cloneFQN, mounted, ownerUID, time.Now().Unix())
 			if err := c.createMigrateJob(ctx, ns, job); err != nil {
 				c.Logger.Warn("preview migrate: create job", "env", env.Name, "clone", cloneFQN, "err", err)
 				continue

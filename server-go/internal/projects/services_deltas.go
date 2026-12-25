@@ -30,9 +30,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -848,8 +846,7 @@ func (s *Service) tryRemoveManagedSecretKey(ctx context.Context, ns, project, se
 // the changed Secret value. This is the minimal rollout equivalent to what
 // propagateChangedToEnvs achieves for spec-field changes — a value-only
 // Secret write leaves the env CRs otherwise untouched, so without this the
-// running pods keep the stale value until the next unrelated save. Mirrors
-// secrets.bumpRev (same {"spec":{"secretsRev":...}} patch shape).
+// running pods keep the stale value until the next unrelated save.
 func (s *Service) bumpSecretsRevForService(ctx context.Context, ns, project, service string) error {
 	if b := rolloutBatchFrom(ctx); b != nil {
 		b.markSecretsRev()
@@ -862,12 +859,9 @@ func (s *Service) bumpSecretsRevForService(ctx context.Context, ns, project, ser
 	if err != nil {
 		return fmt.Errorf("list envs for secretsRev bump: %w", err)
 	}
-	rev := strconv.FormatInt(time.Now().UnixMilli(), 10)
-	patch := fmt.Sprintf(`{"spec":{"secretsRev":%q}}`, rev)
 	var errs []error
 	for i := range envs {
-		if _, perr := s.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).
-			Patch(ctx, envs[i].Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); perr != nil {
+		if perr := s.Kube.BumpSecretsRev(ctx, ns, &envs[i]); perr != nil {
 			errs = append(errs, fmt.Errorf("patch env %s: %w", envs[i].Name, perr))
 		}
 	}
