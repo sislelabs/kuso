@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"slices"
 	"strings"
+	"unicode"
 
 	"kuso/server/internal/kube"
 )
@@ -66,9 +67,19 @@ func (f *File) NotCarriedComment() string {
 	if len(f.NotCarried) == 0 {
 		return ""
 	}
+	// A name with a line break would end the comment and become YAML.
+	lines := make([]string, len(f.NotCarried))
+	for i, l := range f.NotCarried {
+		lines[i] = strings.Map(func(r rune) rune {
+			if !unicode.IsPrint(r) {
+				return '?'
+			}
+			return r
+		}, l)
+	}
 	return "# Set on the live project but not carried by this file. Applying the file leaves\n" +
 		"# them alone; a project recreated from it needs them set again:\n" +
-		"#   " + strings.Join(f.NotCarried, "\n#   ") + "\n"
+		"#   " + strings.Join(lines, "\n#   ") + "\n"
 }
 
 func (f *File) notCarried(resource string, spec any, carried []string, also ...string) {

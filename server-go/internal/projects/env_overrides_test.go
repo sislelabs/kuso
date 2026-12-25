@@ -163,6 +163,7 @@ func TestPatchEnvOverrides_RefusesWhatAServiceRefuses(t *testing.T) {
 		"fast scale-up, no limit":   {req: `{"set":{"autoscaling":{"enabled":true,"maxReplicas":4,"scaleUpPods":3}}}`, want: ErrInvalid},
 		"replicas on one disk":      {env: kube.KusoEnvironmentSpec{Volumes: []kube.KusoVolume{{Name: "data", MountPath: "/data"}}}, req: `{"set":{"replicaCount":3}}`, want: ErrInvalid},
 		"sleep with fixed replicas": {env: kube.KusoEnvironmentSpec{ReplicaCount: intp(2)}, req: `{"set":{"sleep":{"enabled":true}}}`, want: ErrInvalid},
+		"unset name":                {req: `{"varsUnset":["A\\nprune: true"]}`, want: ErrInvalid},
 		"build arg name":            {req: `{"buildArgs":{"bad-name":"x"}}`, want: ErrInvalid},
 		"valid values": {req: `{"set":{"healthcheck":{"path":"/healthz","periodSeconds":5},` +
 			`"autoscaling":{"enabled":true,"minReplicas":2,"maxReplicas":4}},"buildArgs":{"GOOD_NAME":"x"}}`},

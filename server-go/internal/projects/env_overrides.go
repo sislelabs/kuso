@@ -11,6 +11,8 @@ import (
 	"sort"
 	"strings"
 
+	"k8s.io/apimachinery/pkg/util/validation"
+
 	"kuso/server/internal/kube"
 	"kuso/server/internal/redact"
 )
@@ -292,6 +294,9 @@ func validateOverridePatch(req PatchEnvOverridesRequest) ([]string, error) {
 		for _, n := range *req.VarsUnset {
 			if strings.TrimSpace(n) == "" {
 				return nil, fmt.Errorf("%w: an unset variable needs a name", ErrInvalid)
+			}
+			if errs := validation.IsEnvVarName(strings.TrimSpace(n)); len(errs) > 0 {
+				return nil, fmt.Errorf("%w: %q is not a variable name: %s", ErrInvalid, n, errs[0])
 			}
 		}
 	}
