@@ -351,6 +351,9 @@ func (s *Service) Create(ctx context.Context, req CreateProjectRequest) (*kube.K
 		}
 	}
 	out, err := s.Kube.CreateKusoProject(ctx, s.Namespace, p)
+	if apierrors.IsAlreadyExists(err) {
+		return nil, fmt.Errorf("%w: project %s already exists", ErrConflict, req.Name)
+	}
 	if err != nil {
 		return nil, err
 	}

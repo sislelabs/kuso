@@ -461,6 +461,9 @@ func (s *Service) add(ctx context.Context, project, service string, req CreateCr
 		},
 	}
 	created, err := s.Kube.CreateKusoCron(ctx, ns, cr)
+	if apierrors.IsAlreadyExists(err) {
+		return nil, fmt.Errorf("%w: cron %s already exists", ErrConflict, fqn)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("create cron: %w", err)
 	}
@@ -595,6 +598,9 @@ func (s *Service) addProject(ctx context.Context, project string, req CreateProj
 		return cr, nil
 	}
 	created, err := s.Kube.CreateKusoCron(ctx, ns, cr)
+	if apierrors.IsAlreadyExists(err) {
+		return nil, fmt.Errorf("%w: cron %s already exists", ErrConflict, fqn)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("create project cron: %w", err)
 	}
