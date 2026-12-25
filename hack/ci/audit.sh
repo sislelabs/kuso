@@ -4,7 +4,7 @@
 #
 #   hack/ci/audit.sh             every step
 #   hack/ci/audit.sh fast        the offline ones (the pre-push hook runs these)
-#   hack/ci/audit.sh STEP...     gofmt shell scripts sandbox vuln operator pnpm
+#   hack/ci/audit.sh STEP...     gofmt shell scripts sandbox vuln operator pnpm tidy
 #
 # BASE (gofmt): files changed since this commit are checked; default is the
 # merge base with origin/main.
@@ -12,7 +12,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 
 FAST=(gofmt shell scripts sandbox)
-ALL=("${FAST[@]}" vuln operator pnpm)
+ALL=("${FAST[@]}" vuln operator pnpm tidy)
 
 # Only changed files: some older ones are not formatted.
 step_gofmt() {
@@ -72,6 +72,15 @@ step_operator() {
   GOWORK=off GOBIN="$bin" go install golang.org/x/vuln/cmd/govulncheck@v1.6.0
   hack/ci/operator-vuln.sh "$bin/govulncheck" || rc=1
   rm -rf "$bin"
+  return "$rc"
+}
+
+# Each module must build on its own (GOWORK=off), as a packager builds it.
+step_tidy() {
+  local m rc=0
+  for m in $(go list -m -f '{{.Dir}}'); do
+    (cd "$m" && GOWORK=off go mod tidy -diff) || { echo "untidy: ${m#"$PWD"/} (run: cd ${m#"$PWD"/} && GOWORK=off go mod tidy)" >&2; rc=1; }
+  done
   return "$rc"
 }
 
