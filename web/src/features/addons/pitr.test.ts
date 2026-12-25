@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { fromLocalInput, inWindows, toLocalInput, utcText, windowBounds, type PitrWindow } from "./pitr";
+import { afterEach, describe, expect, it } from "vitest";
+import { fromLocalInput, inWindows, localInstants, toLocalInput, utcText, windowBounds, type PitrWindow } from "./pitr";
 
 const w = (start: string, end: string): PitrWindow => ({ generation: "g", start, end });
 
@@ -27,5 +27,33 @@ describe("local input", () => {
   it("treats an empty or partial value as no time", () => {
     expect(fromLocalInput("")).toBeNull();
     expect(fromLocalInput("nonsense")).toBeNull();
+  });
+});
+
+describe("localInstants", () => {
+  const tz = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = tz;
+  });
+
+  it("offers both instants of the hour repeated when clocks go back", () => {
+    process.env.TZ = "Europe/Sofia";
+    // 2026-10-25: 04:00 EEST becomes 03:00 EET, so 03:30 happens twice.
+    expect(localInstants("2026-10-25T03:30:00").map((d) => d.toISOString())).toEqual([
+      "2026-10-25T00:30:00.000Z",
+      "2026-10-25T01:30:00.000Z",
+    ]);
+  });
+
+  it("gives one instant for an ordinary time", () => {
+    process.env.TZ = "Europe/Sofia";
+    expect(localInstants("2026-10-25T05:30:00").map((d) => d.toISOString())).toEqual(["2026-10-25T03:30:00.000Z"]);
+    expect(localInstants("2026-07-01T12:00:00").map((d) => d.toISOString())).toEqual(["2026-07-01T09:00:00.000Z"]);
+    expect(localInstants("")).toEqual([]);
+  });
+
+  it("still gives an instant for a time skipped when clocks go forward", () => {
+    process.env.TZ = "Europe/Sofia";
+    expect(localInstants("2026-03-29T03:30:00")).toHaveLength(1);
   });
 });

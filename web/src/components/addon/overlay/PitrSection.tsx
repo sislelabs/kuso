@@ -5,9 +5,9 @@ import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import {
-  fromLocalInput,
   getPitr,
   inWindows,
+  localInstants,
   pitrQueryKey,
   purgePitr,
   restorePitr,
@@ -23,6 +23,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useProjectRole } from "@/features/auth";
@@ -204,9 +205,13 @@ function RestoreForm({
   const qc = useQueryClient();
   const short = addon.startsWith(`${project}-`) ? addon.slice(project.length + 1) : addon;
   const [when, setWhen] = useState("");
+  const [second, setSecond] = useState(false);
   const [into, setInto] = useState(`${short}-restored`);
   const [started, setStarted] = useState<string | null>(null);
-  const target = fromLocalInput(when);
+  // In the hour repeated when clocks go back, the field's time names two
+  // instants; the reader picks which.
+  const instants = localInstants(when);
+  const target = (second ? instants[1] : undefined) ?? instants[0] ?? null;
   const bounds = status.windows.map(windowBounds);
   const ok = target !== null && inWindows(target, status.windows);
   const nameOk = NAME_RE.test(into);
@@ -255,11 +260,31 @@ function RestoreForm({
             min={toLocalInput(bounds[0].min)}
             max={toLocalInput(bounds[bounds.length - 1].max)}
             value={when}
-            onChange={(e) => setWhen(e.target.value)}
+            onChange={(e) => {
+              setWhen(e.target.value);
+              setSecond(false);
+            }}
             aria-invalid={when !== "" && !ok}
             className="h-8 w-56 text-xs"
           />
         </div>
+        {instants.length > 1 && (
+          <div className="space-y-1">
+            <label htmlFor="pitr-occurrence" className="block text-xs font-medium text-[var(--text-secondary)]">
+              This time happens twice
+            </label>
+            <Select
+              id="pitr-occurrence"
+              size="sm"
+              value={second ? "second" : "first"}
+              onChange={(e) => setSecond(e.target.value === "second")}
+              wrapperClassName="w-56"
+            >
+              <option value="first">First: {utcText(instants[0])}</option>
+              <option value="second">Second: {utcText(instants[1])}</option>
+            </Select>
+          </div>
+        )}
         <div className="space-y-1">
           <label htmlFor="pitr-into" className="block text-xs font-medium text-[var(--text-secondary)]">
             New addon name
