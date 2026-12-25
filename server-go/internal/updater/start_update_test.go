@@ -296,3 +296,42 @@ func TestStartUpdate_DowngradeNeedsOverride(t *testing.T) {
 func (s *Service) StartUpdate(ctx context.Context, targetVersion string) (string, error) {
 	return s.StartUpdateWith(ctx, targetVersion, UpdateOptions{})
 }
+
+// An updater image that can't be pulled looked like a hung update for 45
+// minutes and blocked every retry.
+func TestStatus_NamesWhyTheUpdaterCannotStart(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		age     time.Duration
+		reason  string
+		phase   string
+		message string
+		job     bool
+	}{
+		{"image pull fails", time.Minute, "ImagePullBackOff", "pending", "ghcr.io is down", true},
+		{"image pull keeps failing", 6 * time.Minute, "ImagePullBackOff", "failed", "ghcr.io is down", false},
+		{"slow pull", 6 * time.Minute, "ContainerCreating", "pending", "", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			ctx := context.Background()
+			started := time.Now().Add(-tc.age)
+			cm := statusCM("pending")
+			cm.Data["status"] = `{"phase":"pending","started":"` + started.UTC().Format(time.RFC3339) + `","updated":"` + started.UTC().Format(time.RFC3339) + `"}`
+			pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "kuso", Labels: map[string]string{"job-name": "kuso-update-1"}},
+				Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: tc.reason, Message: "ghcr.io is down"}}}}}}
+			s := &Service{Kube: &kube.Client{Clientset: fake.NewSimpleClientset(cm, pod, updaterJob("kuso-update-1", started, batchv1.JobStatus{Active: 1}))}, Namespace: "kuso"}
+			if err := s.giveUpUnstartedUpdate(ctx); err != nil {
+				t.Fatal(err)
+			}
+			st, _ := s.Status(ctx)
+			if st.Phase != tc.phase || !strings.Contains(st.Message, tc.message) || (tc.message == "") != (st.Message == "") {
+				t.Errorf("status = %+v", st)
+			}
+			if job, err := s.activeUpdateJob(ctx); err != nil || (job != "") != tc.job {
+				t.Errorf("job = %q, %v", job, err)
+			}
+		})
+	}
+}

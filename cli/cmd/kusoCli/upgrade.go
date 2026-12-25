@@ -329,7 +329,7 @@ const maxUpgradePollFailures = 20
 // classifyUpgradePhase decides whether an update-status phase is terminal.
 // It matches the phase vocabulary the in-cluster updater actually writes
 // (updater.go UpdateStatus.Phase): pending | applying-crds | rolling-server
-// | rolling-operator | done | failed, plus rolled-back / rollback-failed from
+// | reverting | rolling-operator | done | failed, plus rolled-back / rollback-failed from
 // the auto-rollback path. The capitalized aliases ("Done", "Succeeded",
 // "Failed", "Error") are defensive only — the updater never emits them, and
 // matching ONLY those is what made a successful upgrade ("done") fall through

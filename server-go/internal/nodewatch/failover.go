@@ -100,8 +100,8 @@ func takesPods(n *corev1.Node) bool {
 // eviction would do at 300s. Volume-backed pods are skipped: a node-bound
 // RWO volume can't attach anywhere else, so a replacement could only hang.
 //
-// The platform proxies in front of those services (kuso-activator, and
-// traefik in its install namespace) qualify too: with both replicas on
+// The CloudNativePG operator and the platform proxies in front of those
+// services (kuso-activator, and traefik in its install namespace) qualify too: with both replicas on
 // the dead node, every sleep-routed host was down for the full 300s
 // taint eviction even after the apps themselves had moved.
 func evictablePod(p *corev1.Pod) bool {
@@ -144,6 +144,10 @@ func evictableApp(p *corev1.Pod) bool {
 		// hack/install.sh installs traefik into "traefik"; k3s' bundled
 		// one lives in kube-system.
 		return p.Namespace == "traefik" || p.Namespace == "kube-system"
+	case "cloudnative-pg":
+		// The operator promotes the standbys of every HA Postgres, so none
+		// fails over while it is on the dead node.
+		return p.Namespace == "cnpg-system"
 	}
 	return false
 }

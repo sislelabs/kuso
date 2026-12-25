@@ -32,7 +32,9 @@
        tenants of every project, so it must not get a project-scoped
        ingress allow-list: any ingress policy selecting its pods denies
        everything else. Tenant reach is narrowed on the egress side below. */}}
-{{- if and (not .Values.external) (not .Values.useInstanceAddon) (ne $project "kuso-instance") }}
+{{- /* An external addon has pods of its own only with a pooler in front. */}}
+{{- $ownPods := or (not .Values.external) (and .Values.pooler .Values.pooler.enabled) }}
+{{- if and $ownPods (not .Values.useInstanceAddon) (ne $project "kuso-instance") }}
 {{- /* Redpanda (Kafka + admin API) and Mailpit (inbox) have no auth, so
        env membership is not enough: only subscribers get in. */}}
 {{- $credentialless := has .Values.kind (list "redpanda" "mailpit") }}
