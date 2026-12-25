@@ -2,7 +2,10 @@ package github
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
+	"net/http"
 	"strings"
 
 	"kuso/server/internal/db"
@@ -138,46 +141,94 @@ func (c *dbCache) Delete(ctx context.Context, id int64) error {
 	return c.DB.DeleteGithubInstallation(ctx, id)
 }
 
+// ErrInstallationRefresh wraps the installations a refresh couldn't read;
+// the others were refreshed.
+var ErrInstallationRefresh = errors.New("some GitHub App installations could not be refreshed")
+
 // RefreshInstallations pulls the App's current installation list and
 // every installation's repo list from GitHub, then writes them through
-// to the cache. Idempotent.
+// to the cache. Suspended installations, and ones whose repos can't be
+// read, keep what was cached; ones GitHub no longer has are dropped.
 func (c *Client) RefreshInstallations(ctx context.Context, store CacheStore) error {
 	if c == nil || store == nil {
 		return nil
+	}
+	// Read before GitHub is asked, so an installation added meanwhile by
+	// its webhook isn't taken for a removed one.
+	cached, err := store.List(ctx)
+	if err != nil {
+		return fmt.Errorf("github: list cached installations: %w", err)
 	}
 	insts, err := c.FetchInstallations(ctx)
 	if err != nil {
 		return fmt.Errorf("github: refresh installations: %w", err)
 	}
+	known, listed := map[int64]bool{}, map[int64]bool{}
+	for _, ins := range cached {
+		known[ins.ID] = true
+	}
+	var failed []error
 	for _, ins := range insts {
+		listed[ins.ID] = true
+		if ins.Suspended {
+			continue
+		}
+		repos, rerr := c.fetchCacheRepos(ctx, ins.ID)
+		if rerr != nil {
+			failed = append(failed, fmt.Errorf("%s (%d): %w", ins.AccountLogin, ins.ID, rerr))
+			if known[ins.ID] {
+				continue
+			}
+		}
+		body, err := json.Marshal(repos)
+		if err != nil {
+			return fmt.Errorf("github: encode repos of %d: %w", ins.ID, err)
+		}
 		if err := store.Upsert(ctx, db.GithubInstallation{
-			ID:           ins.ID,
-			AccountLogin: ins.AccountLogin,
-			AccountType:  ins.AccountType,
-			AccountID:    ins.AccountID,
+			ID:               ins.ID,
+			AccountLogin:     ins.AccountLogin,
+			AccountType:      ins.AccountType,
+			AccountID:        ins.AccountID,
+			RepositoriesJSON: string(body),
 		}); err != nil {
 			return fmt.Errorf("github: cache upsert %d: %w", ins.ID, err)
 		}
-		if err := c.RefreshInstallationRepos(ctx, store, ins.ID); err != nil {
-			return fmt.Errorf("github: cache repos %d: %w", ins.ID, err)
+	}
+	for _, ins := range cached {
+		if listed[ins.ID] {
+			continue
 		}
+		// Paging can skip an entry when the list changes under it.
+		if _, resp, err := c.App().Apps.GetInstallation(ctx, ins.ID); err == nil || resp == nil || resp.StatusCode != http.StatusNotFound {
+			continue
+		}
+		if err := store.Delete(ctx, ins.ID); err != nil {
+			return fmt.Errorf("github: cache delete %d: %w", ins.ID, err)
+		}
+	}
+	if len(failed) > 0 {
+		return fmt.Errorf("%w: %w", ErrInstallationRefresh, errors.Join(failed...))
 	}
 	return nil
 }
 
 // RefreshInstallationRepos pulls a single installation's repo list and
-// stores it. Used both by RefreshInstallations and the
-// installation_repositories webhook handler.
+// stores it. Used by the installation_repositories webhook handler.
 func (c *Client) RefreshInstallationRepos(ctx context.Context, store CacheStore, id int64) error {
-	repos, err := c.FetchInstallationRepos(ctx, id)
+	repos, err := c.fetchCacheRepos(ctx, id)
 	if err != nil {
 		return err
 	}
+	return store.SetRepos(ctx, id, repos)
+}
+
+func (c *Client) fetchCacheRepos(ctx context.Context, id int64) ([]db.GithubRepo, error) {
+	repos, err := c.FetchInstallationRepos(ctx, id)
 	dbRepos := make([]db.GithubRepo, len(repos))
 	for i, r := range repos {
 		dbRepos[i] = db.GithubRepo{
 			ID: r.ID, Name: r.Name, FullName: r.FullName, Private: r.Private, DefaultBranch: r.DefaultBranch, PushedAt: r.PushedAt,
 		}
 	}
-	return store.SetRepos(ctx, id, dbRepos)
+	return dbRepos, err
 }
