@@ -6,6 +6,7 @@ import (
 	"errors"
 	"slices"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -465,12 +466,17 @@ func TestWorkerTick_DisabledClearsRunRequest(t *testing.T) {
 	}
 }
 
-func TestRunNow_RefusesInstallationThatCannotPostStatuses(t *testing.T) {
+func TestRunNow_RefusesInstallationThatLacksPermissions(t *testing.T) {
 	tw, cs := newTestWorker(t, true)
-	tw.StatusesWritable = func(_ context.Context, inst int64) (bool, error) { return inst != 7, nil }
+	tw.MissingPermissions = func(_ context.Context, inst int64) ([]string, error) {
+		if inst == 7 {
+			return []string{"issues:read"}, nil
+		}
+		return nil, nil
+	}
 	n, err := tw.RunNow(context.Background(), "", "")
-	if !errors.Is(err, ErrCannotPostStatuses) {
-		t.Fatalf("err = %v, want ErrCannotPostStatuses", err)
+	if !errors.Is(err, ErrMissingPermissions) || !strings.Contains(err.Error(), "issues:read") {
+		t.Fatalf("err = %v, want ErrMissingPermissions naming issues:read", err)
 	}
 	jobs := listJobs(t, cs)
 	if n != 1 || len(jobs) != 1 || jobs[0].Labels[labelInstallation] != "9" {
@@ -478,7 +484,7 @@ func TestRunNow_RefusesInstallationThatCannotPostStatuses(t *testing.T) {
 	}
 	for _, m := range tw.mints {
 		if m.inst == 7 {
-			t.Fatal("minted a token for installation 7, which can't post statuses")
+			t.Fatal("minted a token for installation 7, which GitHub would refuse")
 		}
 	}
 }

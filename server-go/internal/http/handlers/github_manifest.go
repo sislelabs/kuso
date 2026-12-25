@@ -123,6 +123,11 @@ func (h *GithubConfigureHandler) ManifestConfig(w http.ResponseWriter, r *http.R
 			// wait-for-CI gate reading check runs + other statuses.
 			"statuses": "write",
 			"checks":   "read",
+			// Renovate reads the bot's issues on every dependency run.
+			"issues": "read",
+			// Sign-in: a user token can only list the user's email
+			// addresses when the App has this account permission.
+			"emails": "read",
 		},
 	}
 
