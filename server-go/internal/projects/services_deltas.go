@@ -94,7 +94,7 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 	if err != nil {
 		return nil, err
 	}
-	ctx, unlock, err := s.lockHosts(ctx, host)
+	ctx, unlock, err := s.lockServiceHosts(ctx, project, service, host)
 	if err != nil {
 		return nil, err
 	}
@@ -211,7 +211,7 @@ func (s *Service) RemoveDomain(ctx context.Context, project, service, host strin
 	}
 
 	ctx, rev := s.beginRevision(ctx)
-	ctx, unlock, err := s.lockHosts(ctx, host)
+	ctx, unlock, err := s.lockServiceHosts(ctx, project, service, host)
 	if err != nil {
 		return nil, err
 	}

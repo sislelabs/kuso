@@ -138,7 +138,7 @@ func (s *Service) repairDomains(ctx context.Context, svcs []kube.KusoService) {
 }
 
 func (s *Service) repairServiceDomains(ctx context.Context, ns, project, service string, hosts []string) error {
-	ctx, unlock, err := s.lockHosts(ctx, hosts...)
+	ctx, unlock, err := s.lockServiceHosts(ctx, project, service, hosts...)
 	if err != nil {
 		return err
 	}

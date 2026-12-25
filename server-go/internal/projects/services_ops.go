@@ -496,7 +496,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 			hosts[i] = d.Host
 		}
 		var unlock func()
-		if ctx, unlock, err = s.lockHosts(ctx, hosts...); err != nil {
+		if ctx, unlock, err = s.lockHosts(ctx, ns, fqn+"-production", hosts...); err != nil {
 			return nil, err
 		}
 		defer unlock()
@@ -3102,7 +3102,7 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		}
 		var unlock func()
 		hosts := append(changedDomains(cur.Spec.Domains, convertDomains(*req.Domains)), owedDomains(cur)...)
-		if ctx, unlock, err = s.lockHosts(ctx, hosts...); err != nil {
+		if ctx, unlock, err = s.lockServiceHosts(ctx, project, service, hosts...); err != nil {
 			return nil, err
 		}
 		defer unlock()
