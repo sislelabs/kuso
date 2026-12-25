@@ -166,6 +166,12 @@ func safeNextPath(raw string) string {
 	if (clean != u.Path && clean+"/" != u.Path) || strings.Contains(u.Path, "\\") {
 		return ""
 	}
+	// http.Redirect cleans everything before the "?", fragment included, so
+	// "/x#/../api" would leave as "/api".
+	sent, _, _ := strings.Cut(raw, "?")
+	if c := path.Clean(sent); c != sent && c+"/" != sent {
+		return ""
+	}
 	for _, prefix := range []string{"/api", "/ws", "/login"} {
 		if clean == prefix || strings.HasPrefix(clean, prefix+"/") {
 			return ""
