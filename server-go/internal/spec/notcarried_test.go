@@ -2,7 +2,9 @@ package spec
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/projects"
 )
 
 // Every field of a live CR is in the exported file, or named as left out, or
@@ -65,6 +68,25 @@ func TestExportNamesWhatItLeavesOut(t *testing.T) {
 		f.cronNotCarried("cron c", cr.Spec, projectCronCarried)
 		return text(exportCron("shop", cr)), f.NotCarried
 	})
+}
+
+// What an environment keeps as its own has no form in the file, so a project
+// made from the export would run production's settings there unannounced.
+func TestExportNamesEnvironmentOverrides(t *testing.T) {
+	k, r := idempotenceHarness(t)
+	mustApply(t, k, r, mustParse(t, "services: [{name: web, runtime: dockerfile, env: {PLAIN: a}}]\nenvironments: {staging: {services: {web: {branch: dev}}}}\n"))
+	unset, args := []string{"PLAIN"}, map[string]string{"MODE": "staging"}
+	if _, err := r.Projects.(*projects.Service).PatchEnvOverrides(t.Context(), "shop", "web", "staging", projects.PatchEnvOverridesRequest{
+		Set: map[string]json.RawMessage{"command": json.RawMessage(`["serve"]`)}, VarsUnset: &unset, BuildArgs: &args}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := Export(t.Context(), k, "kuso", "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "environment staging, service web: buildArgs.MODE, command, varsUnset.PLAIN"; !slices.Contains(f.NotCarried, want) {
+		t.Errorf("not carried = %q, want %q", f.NotCarried, want)
+	}
 }
 
 func TestExportNotCarriedComment(t *testing.T) {
