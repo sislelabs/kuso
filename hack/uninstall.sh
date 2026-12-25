@@ -11,6 +11,7 @@
 #   - kuso's entries in /etc/rancher/k3s/registries.yaml (the file itself
 #     when nothing else is in it)
 #   - the k3s service drop-in that raises its CPU/IO weight
+#   - /var/lib/kuso/buildkit, the build cache (unless --keep-cluster)
 #
 # What it does NOT touch (data-loss guard): nothing outside the above. If
 # you installed onto a PRE-EXISTING k3s (KUSO_SKIP_K3S=1), pass
@@ -66,6 +67,15 @@ if [[ "$KEEP_CLUSTER" -eq 0 ]]; then
     /usr/local/bin/k3s-uninstall.sh || warn "k3s-uninstall.sh returned non-zero; continuing cleanup"
   else
     warn "k3s-uninstall.sh not found — k3s may not have been installed by us; skipping cluster teardown"
+  fi
+  if [[ -d /var/lib/kuso/buildkit ]]; then
+    if [[ -x /usr/local/bin/k3s ]]; then
+      warn "k3s is still installed, so the build cache may be in use: kept /var/lib/kuso/buildkit (up to 16 GB, contains app source)"
+    else
+      log "removing the build cache /var/lib/kuso/buildkit"
+      rm -rf /var/lib/kuso/buildkit
+      rmdir /var/lib/kuso 2>/dev/null || true
+    fi
   fi
 else
   log "--keep-cluster: leaving k3s in place"
@@ -190,8 +200,14 @@ Left in place, because they may be in use by more than kuso:
     /etc/rancher/k3s/registries.yaml and /etc/hosts. Run this script with
     --keep-cluster on each of them to remove those, and
     /usr/local/bin/k3s-agent-uninstall.sh there to take the node out.
+    A node that ran builds also has its build cache in
+    /var/lib/kuso/buildkit (up to 16 GB, contains app source). Delete it
+    once the node is out of the cluster.
 EOF
 if [[ "$KEEP_CLUSTER" -eq 1 ]]; then
+  if [[ -d /var/lib/kuso/buildkit ]]; then
+    warn "kept /var/lib/kuso/buildkit, the build cache (up to 16 GB, contains app source): delete it once kuso is out of the cluster."
+  fi
   if [[ -f /etc/rancher/k3s/config.yaml.d/50-kuso-agent-token.yaml ]]; then
     warn "kept /etc/rancher/k3s/config.yaml.d/50-kuso-agent-token.yaml: the agent token of the k3s that install.sh set up, which k3s reads on start; remove it only together with k3s."
   fi
