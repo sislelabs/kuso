@@ -98,6 +98,30 @@ func (f *File) serviceNotCarried(name string, cr kube.KusoService) {
 	f.notCarried("service "+name, cr.Spec, serviceCarried, also...)
 }
 
+// environmentsNotCarried names the settings environments keep as their own.
+func (f *File) environmentsNotCarried(live map[string]*envView) {
+	for name, v := range live {
+		for svc, e := range v.services {
+			o := e.Spec.Overrides
+			if o == nil {
+				continue
+			}
+			own := slices.Clone(o.Fields)
+			for _, n := range o.VarsUnset {
+				own = append(own, "varsUnset."+n)
+			}
+			for n := range o.BuildArgs {
+				own = append(own, "buildArgs."+n)
+			}
+			if len(own) == 0 {
+				continue
+			}
+			slices.Sort(own)
+			f.NotCarried = append(f.NotCarried, "environment "+name+", service "+svc+": "+strings.Join(own, ", "))
+		}
+	}
+}
+
 func (f *File) cronNotCarried(resource string, spec kube.KusoCronSpec, carried []string) {
 	// 3 is the CRD default for both.
 	if spec.SuccessfulJobsHistoryLimit == 3 {
