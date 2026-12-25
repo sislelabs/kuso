@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -58,6 +59,39 @@ func (s *Service) attachServiceSecretToEnvs(ctx context.Context, ns, project, se
 	if err := s.refreshServiceCrons(ctx, ns, project, service); err != nil {
 		slog.WarnContext(ctx, "secret attach: refresh service crons failed",
 			"project", project, "service", service, "err", err)
+	}
+	return nil
+}
+
+// raiseServiceSecret makes the service's value of name win in the envs where a
+// Secret mounted after it (an addon subscribed later) publishes name too. An
+// env's own clone still wins: the value set for the service can be
+// production's.
+func (s *Service) raiseServiceSecret(ctx context.Context, ns, project, service, name string) error {
+	secretName := kube.ServiceSecretName(project, service)
+	envs, err := s.Kube.ListKusoEnvironmentsLive(ctx, ns, map[string]string{labelProject: project, labelService: service})
+	if err != nil {
+		return fmt.Errorf("list envs for the order of their secrets: %w", err)
+	}
+	for i := range envs {
+		env := &envs[i]
+		if i := slices.Index(env.Spec.EnvFromSecrets, secretName); i < 0 || i == len(env.Spec.EnvFromSecrets)-1 {
+			continue
+		}
+		winners, err := s.envFromWinners(ctx, ns, env)
+		if err != nil {
+			return fmt.Errorf("read what %s mounts: %w", env.Name, err)
+		}
+		from := winners[name]
+		if from == "" || strings.HasSuffix(from, "-secrets") || kube.IsEnvScopedConn(from, env.Labels[labelEnv]) {
+			continue
+		}
+		if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(live *kube.KusoEnvironment) error {
+			live.Spec.EnvFromSecrets = kube.ServiceSecretWins(live.Spec.EnvFromSecrets, live.Labels[labelEnv])
+			return nil
+		}); err != nil {
+			return fmt.Errorf("mount %s after %s in env %s: %w", secretName, from, env.Name, err)
+		}
 	}
 	return nil
 }

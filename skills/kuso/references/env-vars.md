@@ -140,7 +140,8 @@ keys it inherits) and `subscribedAddons` (which addon conn secrets it mounts).
   a redis, or an addon whose variable you set yourself is mounted nowhere:
   `addon add` says why and prints the subscribe command. Once subscribed, the
   addon mounted last wins, and `kuso env list` names the one a variable comes
-  from.
+  from. A value set with `kuso env set` beats every addon, except that a staging
+  or preview environment's own copy of an addon keeps its variables.
 - `kuso shared-secret set` reports how many services subscribe to the key.
   "no service subscribes" means the value landed but no pod sees it; run
   `kuso env share <p> <service> KEY`.

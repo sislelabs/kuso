@@ -329,6 +329,9 @@ func (s *Service) setEnvVarLocked(ctx context.Context, ns, project, service, nam
 		if err := s.attachServiceSecretToEnvs(ctx, ns, project, service); err != nil {
 			return nil, fmt.Errorf("attach managed secret to envs: %w", err)
 		}
+		if err := s.raiseServiceSecret(ctx, ns, project, service, name); err != nil {
+			return nil, err
+		}
 		// Value-only Secret changes do NOT restart pods on their own —
 		// the helm chart re-renders the Deployment only when a watched
 		// env-CR field changes. Bump spec.secretsRev on every owned env
