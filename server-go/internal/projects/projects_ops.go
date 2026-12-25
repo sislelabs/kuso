@@ -535,6 +535,8 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 				cur.Spec.DefaultRepo = &kube.KusoRepoRef{}
 			}
 			if req.DefaultRepo.URL != "" {
+				// See patchRepo.
+				delete(cur.Annotations, kube.AnnotationGithubRepo)
 				// Round-trip credential preservation: API reads redact
 				// the userinfo from deploy-token URLs, so an edit that
 				// saves the redacted form back (same repo, no creds)

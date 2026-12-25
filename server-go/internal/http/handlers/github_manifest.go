@@ -109,7 +109,7 @@ func (h *GithubConfigureHandler) ManifestConfig(w http.ResponseWriter, r *http.R
 		Public:       false,
 		// No "installation": GitHub always delivers it to Apps and rejects
 		// the whole manifest if it's listed as a subscribable event.
-		DefaultEvents: []string{"push", "pull_request"},
+		DefaultEvents: []string{"push", "pull_request", "repository"},
 		DefaultPermissions: map[string]string{
 			"contents":      "write",
 			"metadata":      "read",
