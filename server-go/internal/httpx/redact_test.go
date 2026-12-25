@@ -44,9 +44,13 @@ func TestRefusedRedirectNamesOnlyTheHost(t *testing.T) {
 }
 
 func TestHideURL(t *testing.T) {
-	const target = "https://logs.example/v1/input/s3cr3t?dd-api-key=k3y"
-	for _, reply := range []string{"Cannot POST /v1/input/s3cr3t", "no route /v1/input/s3cr3t?dd-api-key=k3y", "bad query dd-api-key=k3y"} {
-		if got := HideURL(reply, target); strings.Contains(got, "s3cr3t") || strings.Contains(got, "k3y") {
+	const target = "https://logs.example/v1/input/s3cr3t-token?dd-api-key=k3y-of-mine&v=2"
+	for _, reply := range []string{
+		"Cannot POST /v1/input/s3cr3t-token", "no route /v1/input/s3cr3t-token?dd-api-key=k3y-of-mine&v=2",
+		"no route /v1/input/s3cr3t-token?dd-api-key=k3y-of-mine&amp;v=2", "unknown token s3cr3t-token", "bad key k3y-of-mine",
+		`{"path":"\/v1\/input\/s3cr3t-token"}`, strings.Repeat("x", 245) + "/v1/input/s3cr3t-token",
+	} {
+		if got := ReplySnippet(strings.NewReader(reply), target); strings.Contains(got, "s3cr") || strings.Contains(got, "k3y") || len(got) > 256 {
 			t.Errorf("%q", got)
 		}
 	}

@@ -189,12 +189,11 @@ func (s *Sender) post(ctx context.Context, d Drain, body []byte) (int, error) {
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
-		return resp.StatusCode, &upstreamError{status: resp.StatusCode, body: httpx.HideURL(strings.TrimSpace(string(snippet)), d.URL)}
+		return resp.StatusCode, &upstreamError{status: resp.StatusCode, body: httpx.ReplySnippet(resp.Body, d.URL)}
 	}
 	reply, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if d.Type == TypeOTLP {
-		if err := otlpRejected(reply); err != nil {
+		if err := otlpRejected(httpx.HideURL(string(reply), d.URL)); err != nil {
 			return resp.StatusCode, err
 		}
 	}
@@ -203,7 +202,7 @@ func (s *Sender) post(ctx context.Context, d Drain, body []byte) (int, error) {
 
 // otlpRejected reads an OTLP export response. A reply that isn't one says
 // nothing.
-func otlpRejected(reply []byte) error {
+func otlpRejected(reply string) error {
 	var r struct {
 		PartialSuccess struct {
 			// An int64, which protobuf's JSON writes as a string.
@@ -211,7 +210,7 @@ func otlpRejected(reply []byte) error {
 			ErrorMessage       string          `json:"errorMessage"`
 		} `json:"partialSuccess"`
 	}
-	if json.Unmarshal(reply, &r) != nil {
+	if json.Unmarshal([]byte(reply), &r) != nil {
 		return nil
 	}
 	n, err := strconv.Atoi(strings.Trim(string(r.PartialSuccess.RejectedLogRecords), `"`))
