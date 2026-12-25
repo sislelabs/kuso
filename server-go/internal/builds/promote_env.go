@@ -138,9 +138,9 @@ func (s *Service) bakedDifferences(ctx context.Context, project string, b *kube.
 	if err != nil {
 		return nil, fmt.Errorf("get service: %w", err)
 	}
-	vars := to.Spec.EnvVars
+	vars, args := to.Spec.EnvVars, buildArgsFor(svc, to)
 	if kube.IsProductionEnv(to) {
-		vars = svc.Spec.EnvVars
+		vars, args = svc.Spec.EnvVars, svc.Spec.BuildArgs
 	}
 	var out []string
 	for _, k := range b.Spec.PublicEnv {
@@ -161,7 +161,7 @@ func (s *Service) bakedDifferences(ctx context.Context, project string, b *kube.
 		}
 	}
 	diff(bakedLiterals(b.Spec.BuildEnv, b.Spec.PublicEnv), bakedLiterals(s.resolveBuildEnv(ctx, to.Namespace, vars), b.Spec.PublicEnv))
-	diff(b.Spec.BuildArgs, svc.Spec.BuildArgs)
+	diff(b.Spec.BuildArgs, args)
 	sort.Strings(out)
 	return slices.Compact(out), nil
 }
