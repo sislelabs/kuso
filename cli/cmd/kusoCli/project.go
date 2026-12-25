@@ -1884,7 +1884,8 @@ PlanetScale) or managed Redis (Upstash / ElastiCache).
 
 Two ways to supply the credentials:
 
-  --secret NAME   adopt a kube Secret that already exists
+  --secret NAME   adopt a kube Secret that already exists, labelled
+                  kuso.sislelabs.com/addon=<project>-<name>
   --set K=V       hand kuso the values and let it create the Secret
 
 Use --set when you have a connection string and nothing else — there is no
@@ -2449,7 +2450,7 @@ func init() {
 	addonListCmd.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
 	addonResyncExternalCmd.Flags().StringArrayVar(&addonResyncCreds, "set", nil, "KEY=VALUE credential to rotate before re-mirroring; repeat per key (kuso-created Secrets only)")
 	addonConnectExternalCmd.Flags().StringVar(&addonExtKind, "kind", "", "addon kind (required: postgres, redis, ...)")
-	addonConnectExternalCmd.Flags().StringVar(&addonExtSecret, "secret", "", "name of an existing kube Secret to mirror as the addon's conn secret (or use --set)")
+	addonConnectExternalCmd.Flags().StringVar(&addonExtSecret, "secret", "", "name of an existing kube Secret to mirror as the addon's conn secret; it must be labelled kuso.sislelabs.com/addon=<project>-<name> (or use --set)")
 	addonConnectExternalCmd.Flags().StringSliceVar(&addonExtKeys, "key", nil, "optional key allowlist; repeat or comma-separate. Empty = mirror every key")
 	addonConnectExternalCmd.Flags().StringArrayVar(&addonExtCreds, "set", nil, "KEY=VALUE credential for a Secret kuso creates; repeat per key. Must include the kind's connection URL (DATABASE_URL, REDIS_URL, ...)")
 	_ = addonConnectExternalCmd.MarkFlagRequired("kind")

@@ -43,14 +43,22 @@ Both should be present + Ready.
 
 ## Enabling HA on an addon
 
-Set `ha: true` on the KusoAddon spec when you create it — that's the
-entire user-side change:
+Set `ha: true` on the addon when you create it:
+`kuso project addon add <project> <name> --kind postgres --ha`, or the UI:
+Add addon → "High availability (multi-replica + anti-affinity)".
+
+A KusoAddon applied with kubectl needs the labels kuso-server would set,
+or `kuso get addons` and the UI don't list it:
 
 ```yaml
 apiVersion: application.kuso.sislelabs.com/v1alpha1
 kind: KusoAddon
 metadata:
   name: my-project-pg
+  labels:
+    kuso.sislelabs.com/project: my-project
+    kuso.sislelabs.com/addon: pg
+    kuso.sislelabs.com/addon-kind: postgres
 spec:
   project: my-project
   kind: postgres
@@ -58,9 +66,7 @@ spec:
   ha: true
 ```
 
-Or `kuso project addon add <project> <name> --kind postgres --ha`, or
-the UI: Add addon → "High availability (multi-replica +
-anti-affinity)". From the operator's side what changes:
+From the operator's side what changes:
 
 - Single `StatefulSet` is replaced with a CNPG `Cluster` resource.
 - 3 Postgres pods spin up (~60s on warm caches, ~3 min on cold).
