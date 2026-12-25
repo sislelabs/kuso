@@ -248,6 +248,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: hack/ci/audit.sh sandbox
 
+      - name: every module tidy outside the workspace
+        if: ${{ !cancelled() }}
+        run: hack/ci/audit.sh tidy
+
   # The *_Docker tests run real images (backup prune in the backup image,
   # the s3 snapshot round trip against two MinIOs) and skip unless
   # KUSO_TEST_DOCKER=1. Their own job so they run alongside the main one;

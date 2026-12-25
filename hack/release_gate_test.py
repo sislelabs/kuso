@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 src = open(os.path.join(HERE, "release.sh")).read()
 gates = re.search(r"^# Ship gates\..*?^SOURCE_COMMIT=[^\n]*\n", src, re.S | re.M).group(0)
 helpers = "".join(re.search(rf"^{n}\(\) .*\n", src, re.M).group(0) for n in ("log", "warn", "fail"))
-SCRIPT = f'set -euo pipefail\n{helpers}{gates}echo "RESULT $BREAKING $CI_STATE [$GATE_FORCED] $CI_URL"\necho "MIN $MIN_SERVER"\n'
+SCRIPT = f'set -euo pipefail\n{helpers}{gates}echo "RESULT $BREAKING $CI_STATE [$GATE_FORCED] $CI_URL"\necho "MIN $MIN_SERVER"\necho "LATEST $RELEASE_LATEST"\n'
 
 GREEN, RED = "completed success", "completed failure"
 URL = "https://github.com/acme/kuso/actions/runs/1"
@@ -56,7 +56,7 @@ publish("v0.57.2", False, "v0.4.0")
 publish("v0.58.0", True, "v0.4.0")
 
 
-def gate(run, force="", breaking="no", dry="0", version="v0.58.1", **extra):
+def gate(run, force="", breaking="no", dry="0", version="v0.62.0", **extra):
     env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
     env.update(PATH=bindir + ":" + env["PATH"], GH_RUN=f"{run} {URL}" if " " in run else run,
                FORCE=force, BREAKING=breaking, DRY_RUN=dry, VERSION=version, GH_RELEASES=releases, **extra)
@@ -108,10 +108,37 @@ min_server("v0.59.0", "v0.60.0-rc.1")
 publish("v0.59.9", False, "v0.59.0")
 publish("v0.59.10", False, "v0.59.0")
 min_server("v0.59.0", "v0.59.11")
-# A fix for an older line, and a second try at a published version, look past
-# what is newer.
+# A fix for an older line looks past what is newer, and doesn't become latest.
 min_server("v0.58.0", "v0.58.2")
-min_server("v0.58.0", "v0.59.0")
+
+
+def latest(want, version, **kw):
+    rc, out = gate(GREEN, version=version, **kw)
+    assert rc == 0 and f"\nLATEST {want}\n" in out, (version, kw, out)
+
+
+latest("false", "v0.58.2")
+latest("false", "v0.59.5")
+latest("true", "v0.59.11")
+latest("false", "v0.60.0-rc.1")
+# A final carries its candidates: a breaking one makes it breaking, and a
+# candidate is never the release before the next one.
+publish("v0.60.0-rc.1", True, "v0.59.0")
+refused("v0.60.0-rc.1 was shipped as breaking", GREEN, version="v0.60.0")
+refused("v0.60.0-rc.1 was shipped as breaking", GREEN, version="v0.60.1")
+ships("true green []", GREEN, version="v0.60.0", breaking="yes")
+ships("false green []", GREEN, version="v0.60.0-rc.2")
+min_server("v0.59.0", "v0.60.0", breaking="yes")
+rc, out = gate(GREEN, version="v0.60.0", dry="1")
+assert rc == 0 and "v0.60.0-rc.1 was shipped as breaking" in out, out
+publish("v0.60.0-rc.1", False, "v0.59.0")
+ships("false green []", GREEN, version="v0.60.0")
+os.remove(os.path.join(releases, "v0.60.0-rc.1"))
+# A published version is never shipped again; a dry run only warns.
+refused("v0.59.0 is already published", GREEN, version="v0.59.0")
+refused("v0.58.1 is already published", GREEN, version="v0.58.1", breaking="yes")
+rc, out = gate(GREEN, version="v0.59.0", dry="1")
+assert rc == 0 and "v0.59.0 is already published" in out, out
 # Whatever can't be read stops the ship.
 refused("can't list the releases", GREEN, GH_LIST_DOWN="1")
 refused("no release before v0.1.0", GREEN, version="v0.1.0")

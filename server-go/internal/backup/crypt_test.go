@@ -99,15 +99,9 @@ func TestKeyIDMatchesChartShell(t *testing.T) {
 }
 
 // The CronJob encrypts with the openssl CLI; the server must read that
-// and openssl must read ours. Skipped when no OpenSSL 3 binary is present.
+// and openssl must read ours. Skipped when no OpenSSL 3 or newer is present.
 func TestOpenSSLCompatibility(t *testing.T) {
-	bin, err := exec.LookPath("openssl")
-	if err != nil {
-		t.Skip("openssl not installed")
-	}
-	if out, _ := exec.Command(bin, "version").Output(); !strings.HasPrefix(string(out), "OpenSSL 3") {
-		t.Skipf("need OpenSSL 3 for -pbkdf2, have %q", out)
-	}
+	bin := requireOpenSSL(t)
 	plain := randBytes(t, 100_001)
 	args := []string{"enc", "-aes-256-cbc", "-pbkdf2", "-iter", strconv.Itoa(PBKDF2Iter), "-md", "sha256", "-pass", "env:BACKUP_ENCRYPTION_KEY"}
 	env := append(os.Environ(), "BACKUP_ENCRYPTION_KEY=s3cret")

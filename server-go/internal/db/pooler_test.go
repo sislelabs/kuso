@@ -3,11 +3,17 @@ package db
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"os"
+	"os/exec"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 )
+
+// The pooler image the kusoaddon chart runs.
+const testPgBouncerImage = "edoburu/pgbouncer:v1.26.1-p0"
 
 func TestDirectDSN(t *testing.T) {
 	t.Setenv("KUSO_DB_DIRECT_DSN", "")
@@ -34,17 +40,71 @@ func TestDirectDSN(t *testing.T) {
 func pgbouncerDSNs(t *testing.T) (pooled, direct string) {
 	t.Helper()
 	pooled, direct = os.Getenv("KUSO_TEST_PGBOUNCER_DSN"), os.Getenv("KUSO_TEST_PGBOUNCER_DIRECT_DSN")
-	if pooled == "" || direct == "" {
-		t.Skip("KUSO_TEST_PGBOUNCER_DSN / KUSO_TEST_PGBOUNCER_DIRECT_DSN not set")
+	if pooled != "" && direct != "" {
+		return pooled, direct
 	}
-	return pooled, direct
+	if os.Getenv("KUSO_TEST_DOCKER") == "" {
+		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) or KUSO_TEST_PGBOUNCER_DSN / KUSO_TEST_PGBOUNCER_DIRECT_DSN to run it")
+	}
+	return startPgBouncer(t)
+}
+
+// startPgBouncer runs Postgres with database appdb owned by the non-superuser
+// app, and a transaction-mode PgBouncer in front of it.
+func startPgBouncer(t *testing.T) (pooled, direct string) {
+	t.Helper()
+	docker, err := exec.LookPath("docker")
+	if err != nil {
+		t.Fatal("KUSO_TEST_DOCKER is set but docker is not on PATH")
+	}
+	run := func(args ...string) string {
+		t.Helper()
+		out, err := exec.Command(docker, args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	id := fmt.Sprintf("kuso-pooler-%d", time.Now().UnixNano())
+	t.Cleanup(func() {
+		_ = exec.Command(docker, "rm", "-fv", id+"-pg", id+"-pgb").Run()
+		_ = exec.Command(docker, "network", "rm", id).Run()
+	})
+	run("network", "create", id)
+	run("run", "-d", "--name", id+"-pg", "--network", id, "-p", "127.0.0.1::5432",
+		"-e", "POSTGRES_PASSWORD=rootpw", "postgres:16-alpine")
+	run("exec", id+"-pg", "sh", "-c", `for i in $(seq 1 60); do pg_isready -h 127.0.0.1 -U postgres -q && break; sleep 0.5; done
+psql -v ON_ERROR_STOP=1 -h 127.0.0.1 -U postgres -c "CREATE ROLE app LOGIN PASSWORD 'apppw'" -c "CREATE DATABASE appdb OWNER app"`)
+	run("run", "-d", "--name", id+"-pgb", "--network", id, "-p", "127.0.0.1::5432",
+		"-e", "DB_HOST="+id+"-pg", "-e", "DB_USER=app", "-e", "DB_PASSWORD=apppw", "-e", "DB_NAME=appdb",
+		"-e", "POOL_MODE=transaction", "-e", "AUTH_TYPE=scram-sha-256", testPgBouncerImage)
+	port := func(name string) string {
+		return strings.Split(run("port", name, "5432/tcp"), "\n")[0]
+	}
+	pooled = "postgres://app:apppw@" + port(id+"-pgb") + "/appdb?sslmode=disable"
+	direct = "postgres://app:apppw@" + port(id+"-pg") + "/appdb?sslmode=disable"
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		db, err := sql.Open("postgres", pooled)
+		if err == nil {
+			err = db.Ping()
+			_ = db.Close()
+		}
+		if err == nil {
+			return pooled, direct
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("pgbouncer never accepted a connection: %v", err)
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
 }
 
 // SC1: statement_timeout can't ride a startup parameter through PgBouncer,
 // so it is a role default. New pooled backends must see it, SET LOCAL must
 // still raise it inside one transaction, and re-applying changes nothing.
-func TestRoleTimeouts_ThroughTransactionPooler(t *testing.T) {
-	pooled, _ := pgbouncerDSNs(t)
+func TestRoleTimeouts_ThroughTransactionPooler_Docker(t *testing.T) {
+	pooled, direct := pgbouncerDSNs(t)
 	ctx := context.Background()
 	t.Setenv("KUSO_DB_STATEMENT_TIMEOUT", "1500ms")
 	t.Setenv("KUSO_DB_IDLE_TX_TIMEOUT", "")
@@ -62,7 +122,6 @@ func TestRoleTimeouts_ThroughTransactionPooler(t *testing.T) {
 	}
 	// Existing pooled backends keep the old value until PgBouncer recycles
 	// them; recycle them now so the next one starts with the new default.
-	_, direct := pgbouncerDSNs(t)
 	if dc, err := sql.Open("postgres", direct); err == nil {
 		_, _ = dc.Exec(`SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE usename = current_user AND pid <> pg_backend_pid()`)
 		_ = dc.Close()
@@ -106,16 +165,16 @@ func TestRoleTimeouts_ThroughTransactionPooler(t *testing.T) {
 		t.Fatalf("reset: %v", err)
 	}
 	var cfg sql.NullString
-	_ = raw.QueryRow(`SELECT array_to_string(setconfig, ',') FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = current_user`).Scan(&cfg)
-	if cfg.String != "idle_in_transaction_session_timeout=300000" {
-		t.Fatalf("after reset: %q, want only the idle timeout", cfg.String)
+	_ = raw.QueryRow(`SELECT array_to_string(array(SELECT unnest(setconfig) ORDER BY 1), ',') FROM pg_db_role_setting s JOIN pg_roles r ON r.oid = s.setrole WHERE r.rolname = current_user`).Scan(&cfg)
+	if cfg.String != "idle_in_transaction_session_timeout=300000,jit=off" {
+		t.Fatalf("after reset: %q, want only the idle timeout and jit=off", cfg.String)
 	}
 }
 
 // SC2: behind a transaction pooler the migration lock is per transaction.
 // Two boots racing the same pending migration must both succeed and
 // record it once.
-func TestRunMigrationsXact_ThroughTransactionPooler(t *testing.T) {
+func TestRunMigrationsXact_ThroughTransactionPooler_Docker(t *testing.T) {
 	pooled, direct := pgbouncerDSNs(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
@@ -167,7 +226,7 @@ func TestRunMigrationsXact_ThroughTransactionPooler(t *testing.T) {
 
 // Open through the pooler with the direct path available: maintenance work
 // goes direct, with no statement timeout, and migrations take the session lock.
-func TestOpen_UsesDirectMaintenancePool(t *testing.T) {
+func TestOpen_UsesDirectMaintenancePool_Docker(t *testing.T) {
 	pooled, direct := pgbouncerDSNs(t)
 	t.Setenv("KUSO_DB_DIRECT_DSN", direct)
 	d, err := Open(pooled)
