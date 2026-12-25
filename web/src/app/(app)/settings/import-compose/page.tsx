@@ -78,7 +78,7 @@ export default function ImportComposePage() {
   // No draft: a compose file often holds passwords.
   useUnsavedGuard("import-compose", !!composeText.trim() && composeText !== appliedText, {
     label: "Compose import",
-    onDiscard: () => setComposeText(""),
+    onDiscard: () => editCompose(""),
   });
 
   const preview = useMutation<ComposeResponse, Error>({
@@ -99,10 +99,9 @@ export default function ImportComposePage() {
   // /apply answers 200 even when individual steps fail, so the per-step
   // errors are the real outcome. Resolves "conflict" when the project
   // name is taken and the caller hasn't opted into merging.
-  const apply = useMutation<"applied" | "conflict", Error, { yaml: string; merge: boolean }>({
+  const apply = useMutation<"applied" | "conflict", Error, { project: string; yaml: string; source: string; merge: boolean }>({
     meta: { skipGlobalErrorToast: true },
-    mutationFn: async ({ yaml, merge }) => {
-      const proj = preview.data?.project ?? project;
+    mutationFn: async ({ project: proj, yaml, merge }) => {
       // spec.Apply creates services/addons/crons but not the project
       // itself — ensure it exists first.
       try {
@@ -119,10 +118,9 @@ export default function ImportComposePage() {
       setStepErrors(res.errors ?? []);
       return "applied";
     },
-    onSuccess: (outcome) => {
+    onSuccess: (outcome, { project: proj, source }) => {
       if (outcome === "conflict") return;
-      setAppliedText(composeText);
-      const proj = preview.data?.project ?? project;
+      setAppliedText(source);
       void qc.invalidateQueries({ queryKey: projectsQueryKey, exact: true });
       void qc.invalidateQueries({ queryKey: projectsSummaryQueryKey, exact: true });
       void qc.invalidateQueries({ queryKey: projectQueryKey(proj) });
@@ -130,15 +128,31 @@ export default function ImportComposePage() {
     onError: (err) => toastError(err, "Compose import failed"),
   });
 
+  // A preview is of one name and one file: after an edit, Apply would
+  // create what the page no longer shows.
+  function editProject(name: string) {
+    setProject(name);
+    dropPreview();
+  }
+  function editCompose(text: string) {
+    setComposeText(text);
+    dropPreview();
+  }
+  function dropPreview() {
+    preview.reset();
+    setNameTaken(null);
+    setStepErrors([]);
+  }
+
   function onFile(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
     if (!file) return;
     file.text().then((t) => {
-      setComposeText(t);
+      editCompose(t);
       // Default the project name from the file's directory-ish name.
       if (!project) {
         const base = file.name.replace(/\.(ya?ml)$/i, "");
-        if (base && base !== "docker-compose" && base !== "compose") setProject(base);
+        if (base && base !== "docker-compose" && base !== "compose") editProject(base);
       }
     });
   }
@@ -181,10 +195,8 @@ export default function ImportComposePage() {
             <Input
               id="compose-project"
               value={project}
-              onChange={(e) => {
-                setProject(e.target.value);
-                setNameTaken(null);
-              }}
+              onChange={(e) => editProject(e.target.value)}
+              disabled={apply.isPending}
               placeholder="e.g. my-app"
               className="font-mono"
               required
@@ -195,7 +207,7 @@ export default function ImportComposePage() {
             hint="Paste the file or upload it."
             htmlFor="compose-yaml"
             aside={
-              <Button type="button" size="xs" variant="outline" onClick={() => fileRef.current?.click()}>
+              <Button type="button" size="xs" variant="outline" disabled={apply.isPending} onClick={() => fileRef.current?.click()}>
                 Upload file
               </Button>
             }
@@ -204,7 +216,8 @@ export default function ImportComposePage() {
             <textarea
               id="compose-yaml"
               value={composeText}
-              onChange={(e) => setComposeText(e.target.value)}
+              onChange={(e) => editCompose(e.target.value)}
+              disabled={apply.isPending}
               placeholder="services:&#10;  web:&#10;    build: .&#10;    ports: [&quot;80:3000&quot;]&#10;  db:&#10;    image: postgres:16"
               className="h-48 w-full resize-y rounded-sm border bg-input p-3 font-mono text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
               required
@@ -222,7 +235,7 @@ export default function ImportComposePage() {
           applyPending={apply.isPending}
           nameTaken={nameTaken}
           stepErrors={stepErrors}
-          onApply={(merge) => apply.mutate({ yaml: preview.data!.yaml, merge })}
+          onApply={(merge) => apply.mutate({ project: preview.data!.project, yaml: preview.data!.yaml, source: composeText, merge })}
         />
       )}
     </SettingsPage>
