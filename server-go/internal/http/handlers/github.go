@@ -752,6 +752,10 @@ func (h *GithubHandler) RefreshInstallations(w http.ResponseWriter, r *http.Requ
 	defer cancel()
 	if err := h.refreshInstallations(ctx); err != nil {
 		h.Logger.Error("github: refresh", "err", err)
+		if errors.Is(err, github.ErrInstallationRefresh) {
+			writeErr(w, http.StatusBadGateway, err.Error())
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
 	}

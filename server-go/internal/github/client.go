@@ -433,6 +433,8 @@ type CachedInstallation struct {
 	AccountType  string    `json:"accountType"`
 	AccountID    int64     `json:"accountId"`
 	UpdatedAt    time.Time `json:"updatedAt"`
+	// Suspended installations get no tokens.
+	Suspended bool `json:"suspended,omitempty"`
 }
 
 // CachedRepo is the wire shape stored in GithubInstallation.repositoriesJson.
@@ -466,6 +468,7 @@ func (c *Client) FetchInstallations(ctx context.Context) ([]CachedInstallation, 
 				AccountType:  ins.GetAccount().GetType(),
 				AccountID:    ins.GetAccount().GetID(),
 				UpdatedAt:    time.Now(),
+				Suspended:    ins.SuspendedAt != nil,
 			})
 		}
 		if resp.NextPage == 0 {
