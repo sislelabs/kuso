@@ -375,15 +375,15 @@ breaking_gate() {
 MIN_SERVER=""
 min_server_gate() {
   local repo="${KUSO_RELEASE_REPO:-sislelabs/kuso}" tags prev min why=""
-  if ! tags="$(gh release list --repo "$repo" --limit 5000 --json tagName,isDraft,isPrerelease \
-      --jq '.[] | select((.isDraft or .isPrerelease) | not) | .tagName' 2>/dev/null)"; then
+  if ! tags="$(gh release list --repo "$repo" --limit 5000 --json tagName,isDraft \
+      --jq '.[] | select(.isDraft | not) | .tagName' 2>/dev/null)"; then
     why="can't list the releases of ${repo} (try 'gh auth status')"
   elif ! prev="$(python3 -c '
 import re, sys
 def num(tag):
     m = re.match(r"v(\d+)\.(\d+)\.(\d+)(-.*)?$", tag)
     return tuple(map(int, m.groups()[:3])) if m else None
-older = [t for t in sys.stdin.read().split() if num(t) and num(t) < num(sys.argv[1])]
+older = [t for t in sys.stdin.read().split() if num(t) and "-" not in t and num(t) < num(sys.argv[1])]
 print(max(older, key=num, default=""))' "$VERSION" <<<"$tags")"; then
     why="can't tell which release comes before ${VERSION}"
   elif [[ -z "$prev" ]]; then
@@ -399,6 +399,7 @@ print(low)' "$prev" 2>/dev/null)"; then
   else
     MIN_SERVER="$min"
     log "servers older than ${MIN_SERVER} have to install that release before ${VERSION}"
+    prerelease_breaking_gate "$repo" "$prev" "$tags"
     return 0
   fi
   why="${why}, so can't say which breaking release servers must not skip"
@@ -431,6 +432,29 @@ print("false" if "-" in v or newer else "true")' "$VERSION" <<<"$tags")"
     [[ "$RELEASE_LATEST" == "true" ]] || log "${VERSION} won't be marked latest: a newer release is published"
     return 0
   fi
+  [[ "$DRY_RUN" == "1" ]] || fail "$why"
+  warn "$why (dry-run: not blocking; a real ship stops here)"
+}
+# A final carries every candidate shipped since the previous final, and
+# only finals reach installs, so a candidate that broke something makes
+# its final breaking too.
+prerelease_breaking_gate() {
+  local repo="$1" prev="$2" tags="$3" rc why=""
+  [[ "$VERSION" != *-* && "$BREAKING" != "true" && "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]] || return 0
+  for rc in $(python3 -c '
+import re, sys
+def num(tag):
+    m = re.match(r"v(\d+)\.(\d+)\.(\d+)(-.*)?$", tag)
+    return tuple(map(int, m.groups()[:3])) if m else None
+lo, hi = num(sys.argv[1]), num(sys.argv[2])
+print(" ".join(t for t in sys.stdin.read().split() if "-" in t and num(t) and lo < num(t) <= hi))' "$prev" "$VERSION" <<<"$tags"); do
+    if ! gh release download "$rc" --repo "$repo" --pattern release.json --output - 2>/dev/null \
+        | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin)["breaking"] is False else 1)' 2>/dev/null; then
+      why="${rc} was shipped as breaking (or its release.json can't be read), and ${VERSION} carries it: ship with BREAKING=yes"
+      break
+    fi
+  done
+  [[ -n "$why" ]] || return 0
   [[ "$DRY_RUN" == "1" ]] || fail "$why"
   warn "$why (dry-run: not blocking; a real ship stops here)"
 }
@@ -479,7 +503,16 @@ fi
 # ONLY after the manual migration has been applied over ssh (see the
 # crds.yaml bundling comment in step 4b).
 
-CRD_GUARD_PREV_TAG="$(git tag --list 'v*' --sort=-v:refname | grep -v "^${VERSION}\$" | head -1 || true)"
+# The previous release is the newest final below VERSION: a candidate's
+# changes ship to installs only with its final, and a fix for an older line
+# compares with that line, not with what is newer.
+CRD_GUARD_PREV_TAG="$(git tag --list 'v*' | python3 -c '
+import re, sys
+def num(tag):
+    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)(-.*)?", tag)
+    return tuple(map(int, m.groups()[:3])) if m else None
+older = [t for t in sys.stdin.read().split() if num(t) and "-" not in t and num(t) < num(sys.argv[1])]
+print(max(older, key=num, default=""))' "$VERSION")"
 if [[ "$ALLOW_BREAKING_CRDS" == "1" ]]; then
   warn "--allow-breaking-crds set — SKIPPING the CRD breaking-change guard"
 elif [[ -z "$CRD_GUARD_PREV_TAG" ]]; then
@@ -879,8 +912,7 @@ operator_should_build() {
   if [[ "${KUSO_RELEASE_OPERATOR:-auto}" == "0" ]]; then
     return 1
   fi
-  local last
-  last="$(git describe --tags --abbrev=0 2>/dev/null || echo)"
+  local last="$CRD_GUARD_PREV_TAG"
   if [[ -z "$last" ]]; then
     # No previous tag → can't diff. Build to be safe.
     return 0
@@ -1903,10 +1935,10 @@ if [[ "${KUSO_RELEASE_GH:-0}" == "1" ]]; then
       # hasn't at this point in the script — gh release create makes
       # it).
       if ! git-cliff -c cliff.toml --unreleased --strip header --tag "$VERSION" > "$NOTES_FILE" 2>/dev/null; then
-        git log --pretty=format:'- %s' "$(git describe --tags --abbrev=0 2>/dev/null || echo HEAD)..HEAD" > "$NOTES_FILE" || true
+        git log --pretty=format:'- %s' "${CRD_GUARD_PREV_TAG:-HEAD}..HEAD" > "$NOTES_FILE" || true
       fi
     else
-      git log --pretty=format:'- %s' "$(git describe --tags --abbrev=0 2>/dev/null || echo HEAD)..HEAD" > "$NOTES_FILE" || true
+      git log --pretty=format:'- %s' "${CRD_GUARD_PREV_TAG:-HEAD}..HEAD" > "$NOTES_FILE" || true
     fi
     # GitHub rejects a release body over 125000 characters, and gh's
     # error is swallowed below; leave room for the upgrade notes.
