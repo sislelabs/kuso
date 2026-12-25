@@ -115,7 +115,7 @@ func inversePatch(req PatchServiceRequest, cur kube.KusoServiceSpec) (PatchServi
 			out.Buildpacks = &ServiceBuildpacksSpec{BuilderImage: b.BuilderImage, LifecycleImage: b.LifecycleImage}
 		}
 	}
-	if req.Image != nil {
+	if req.Image != nil || req.Runtime != nil && cur.Image != nil {
 		out.Image = &ServiceImageSpec{PullSecret: new("")}
 		if i := cur.Image; i != nil {
 			out.Image = &ServiceImageSpec{Repository: i.Repository, Tag: i.Tag, PullSecret: new(i.PullSecret)}
