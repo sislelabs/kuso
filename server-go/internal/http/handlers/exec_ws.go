@@ -24,6 +24,7 @@ import (
 	"io"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -39,6 +40,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/redact"
 	"kuso/server/internal/releaserun"
 )
 
@@ -265,7 +267,7 @@ func (h *TerminalWSHandler) auditExec(ctx context.Context, claims *auth.Claims, 
 	if h.Audit == nil {
 		return
 	}
-	cmd := redactRunCommand(command)
+	cmd := auditArgv(command)
 	if len(cmd) > 512 {
 		cmd = strings.ToValidUTF8(cmd[:512], "") + "…"
 	}
@@ -277,8 +279,21 @@ func (h *TerminalWSHandler) auditExec(ctx context.Context, claims *auth.Claims, 
 		Phase:    t.env,
 		App:      service,
 		Resource: "kuspod",
-		Message:  fmt.Sprintf("ran %q in pod %s (container %s)", cmd, t.pod, t.container),
+		Message:  fmt.Sprintf("ran %s in pod %s (container %s)", cmd, t.pod, t.container),
 	})
+}
+
+// auditArgv is the redacted argv with its argument boundaries kept: an
+// argument with anything but plain characters is quoted, so
+// ["sh","-c","a; b"] and ["sh","-c","a;","b"] read differently.
+func auditArgv(argv []string) string {
+	parts := redact.Argv(argv)
+	for i, a := range parts {
+		if a == "" || strings.Trim(a, "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_-./:=@%+,") != "" {
+			parts[i] = strconv.Quote(a)
+		}
+	}
+	return strings.Join(parts, " ")
 }
 
 // execInPod runs the command over the kubelet's exec stream.

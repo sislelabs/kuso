@@ -161,7 +161,9 @@ func cpUpload(t execTarget, local, remote string, warn io.Writer) (int, error) {
 		_ = pw.CloseWithError(err)
 	}()
 	var stderr bytes.Buffer
-	code, err := runExec(t, []string{"tar", "xf", "-", "-C", dir}, pr, io.Discard, &limitWriter{w: &stderr, left: 4 << 10})
+	// Naming the archive's only top entry changes nothing tar writes, but
+	// the server's audit row then shows the path, not just its folder.
+	code, err := runExec(t, []string{"tar", "xf", "-", "-C", dir, "--", base}, pr, io.Discard, &limitWriter{w: &stderr, left: 4 << 10})
 	_ = pr.CloseWithError(errors.New("copy stopped"))
 	n := <-count
 	if err != nil {
