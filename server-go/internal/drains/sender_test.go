@@ -5,9 +5,11 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -31,7 +33,7 @@ func TestSenderPostsHeadersAndSignature(t *testing.T) {
 
 	s := &Sender{Client: srv.Client(), Retry: fastRetry()}
 	d := Drain{Type: TypeLoki, URL: srv.URL, Secret: "k", Headers: map[string]string{"Authorization": "Bearer t"}}
-	if err := s.Deliver(context.Background(), d, sampleLines()); err != nil {
+	if _, err := s.Deliver(context.Background(), d, sampleLines()); err != nil {
 		t.Fatal(err)
 	}
 	if gotPath != "/loki/api/v1/push" || gotAuth != "Bearer t" || gotCT != "application/json" {
@@ -56,7 +58,7 @@ func TestSenderSignsTimestamp(t *testing.T) {
 	}))
 	defer srv.Close()
 	s := &Sender{Client: srv.Client(), Retry: fastRetry()}
-	if err := s.Deliver(context.Background(), Drain{Type: TypeHTTP, URL: srv.URL, Secret: "k"}, sampleLines()); err != nil {
+	if _, err := s.Deliver(context.Background(), Drain{Type: TypeHTTP, URL: srv.URL, Secret: "k"}, sampleLines()); err != nil {
 		t.Fatal(err)
 	}
 	mac := hmac.New(sha256.New, []byte("k"))
@@ -98,7 +100,7 @@ func TestSenderRetryPolicy(t *testing.T) {
 			}))
 			defer srv.Close()
 			s := &Sender{Client: srv.Client(), Retry: fastRetry()}
-			err := s.Deliver(context.Background(), Drain{Type: TypeHTTP, URL: srv.URL}, sampleLines())
+			_, err := s.Deliver(context.Background(), Drain{Type: TypeHTTP, URL: srv.URL}, sampleLines())
 			if (err != nil) != tc.wantErr {
 				t.Fatalf("err=%v, wantErr=%v", err, tc.wantErr)
 			}
@@ -141,5 +143,87 @@ func TestSenderTestReportsUpstreamStatus(t *testing.T) {
 	status, err := s.Test(context.Background(), Drain{Type: TypeOTLP, URL: srv.URL})
 	if err != nil || status != http.StatusAccepted {
 		t.Fatalf("status=%d err=%v", status, err)
+	}
+}
+
+func manyLines(n, size int) []Line {
+	out := make([]Line, n)
+	for i := range out {
+		out[i] = Line{Project: "p", Service: "web", Env: "e", Line: strconv.Itoa(i) + strings.Repeat("x", size)}
+	}
+	return out
+}
+
+func TestSenderSplitsWhatIsTooBigForOneRequest(t *testing.T) {
+	limit := 1 << 20
+	var got []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		if len(body) > limit {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+			return
+		}
+		var ls []httpLine
+		_ = json.Unmarshal(body, &ls)
+		for _, l := range ls {
+			got = append(got, l.Line)
+		}
+	}))
+	defer srv.Close()
+	s := &Sender{Client: srv.Client(), Retry: fastRetry()}
+	d := Drain{Type: TypeHTTP, URL: srv.URL}
+	check := func(lines []Line, wantLost int) {
+		t.Helper()
+		got = nil
+		lost, err := s.Deliver(context.Background(), d, lines)
+		if lost != wantLost || (err != nil) != (wantLost > 0) || len(got) != len(lines)-wantLost {
+			t.Fatalf("lost %d, err %v, %d of %d lines arrived; want %d lost", lost, err, len(got), len(lines), wantLost)
+		}
+	}
+	lines := manyLines(500, 2500)
+	check(lines, 0)
+	for i, l := range lines {
+		if got[i] != l.Line {
+			t.Fatalf("line %d is out of order", i)
+		}
+	}
+	limit = 100 << 10 // smaller than ours: found by the 413
+	check(lines, 0)
+	lines[100].Line = strings.Repeat("y", 200<<10) // one line nothing can shrink
+	check(lines, 1)
+}
+
+func TestSenderStopsSplittingWhenTheUpstreamIsDown(t *testing.T) {
+	requests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if requests++; requests > 1 {
+			w.WriteHeader(http.StatusForbidden)
+		}
+	}))
+	defer srv.Close()
+	s := &Sender{Client: srv.Client(), Retry: fastRetry()}
+	lost, err := s.Deliver(context.Background(), Drain{Type: TypeHTTP, URL: srv.URL}, manyLines(400, 9000))
+	if err == nil || lost != 300 || requests != 2 {
+		t.Fatalf("lost %d of 400 after %d requests, err %v; want the first 100 through and one refusal", lost, requests, err)
+	}
+}
+
+func TestSenderReportsRecordsAnOTLPUpstreamRejects(t *testing.T) {
+	for _, n := range []string{`"2"`, `2`} {
+		requests := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			requests++
+			_, _ = io.WriteString(w, `{"partialSuccess":{"rejectedLogRecords":`+n+`,"errorMessage":"too old"}}`)
+		}))
+		s := &Sender{Client: srv.Client(), Retry: fastRetry()}
+		d := Drain{Type: TypeOTLP, URL: srv.URL}
+		lost, err := s.Deliver(context.Background(), d, manyLines(5, 1))
+		if lost != 2 || err == nil || !strings.Contains(err.Error(), "too old") || requests != 1 {
+			t.Errorf("rejected %s: lost %d, err %v after %d requests", n, lost, err, requests)
+		}
+		if _, err := s.Test(context.Background(), d); err == nil {
+			t.Error("the test send says a rejected line arrived")
+		}
+		srv.Close()
 	}
 }

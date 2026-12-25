@@ -18,12 +18,12 @@ type fakeDeliverer struct {
 	err     error
 }
 
-func (f *fakeDeliverer) Deliver(ctx context.Context, d Drain, lines []Line) error {
+func (f *fakeDeliverer) Deliver(ctx context.Context, d Drain, lines []Line) (int, error) {
 	if f.block != nil {
 		select {
 		case <-f.block:
 		case <-ctx.Done():
-			return ctx.Err()
+			return len(lines), ctx.Err()
 		}
 	}
 	f.mu.Lock()
@@ -32,7 +32,10 @@ func (f *fakeDeliverer) Deliver(ctx context.Context, d Drain, lines []Line) erro
 		f.batches = map[string][][]Line{}
 	}
 	f.batches[d.ID] = append(f.batches[d.ID], append([]Line(nil), lines...))
-	return f.err
+	if f.err != nil {
+		return len(lines), f.err
+	}
+	return 0, nil
 }
 
 func (f *fakeDeliverer) sizes(id string) []int {
