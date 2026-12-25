@@ -51,6 +51,9 @@ type Service struct {
 	// so an expired log can be told apart from a build that never existed.
 	BuildHistory          BuildHistoryReader
 	BuildLogRetentionDays int
+	// BuildRedactor returns the redaction the build log archive applies,
+	// for a build pod's live lines. Nil = lines pass as they are.
+	BuildRedactor func(ctx context.Context, ns, buildName string) func(string) string
 }
 
 // BuildHistoryReader is the build-record lookup; ok is false unless the
@@ -322,6 +325,10 @@ func (s *Service) tailBuildPods(ctx context.Context, ns, buildName string, lines
 			tail = 1
 		}
 	}
+	redact := func(l string) string { return l }
+	if s.BuildRedactor != nil {
+		redact = s.BuildRedactor(ctx, ns, buildName)
+	}
 	out := make([]Line, 0, lines)
 	for i := range pods.Items {
 		pod := &pods.Items[i]
@@ -345,7 +352,7 @@ func (s *Service) tailBuildPods(ctx context.Context, ns, buildName string, lines
 				if line == "" {
 					continue
 				}
-				out = append(out, Line{Pod: pod.Name + "/" + c, Line: line})
+				out = append(out, Line{Pod: pod.Name + "/" + c, Line: redact(line)})
 			}
 			stream.Close()
 		}

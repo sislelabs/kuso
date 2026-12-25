@@ -256,6 +256,9 @@ func (cp *controlPlane) wireReaders() {
 	cp.logsSvc.BuildLogs = cp.database
 	cp.logsSvc.BuildHistory = cp.database
 	cp.logsSvc.BuildLogRetentionDays = envInt("KUSO_BUILD_LOG_RETENTION_DAYS", 30)
+	if cp.buildSvc != nil {
+		cp.logsSvc.BuildRedactor = cp.buildSvc.BuildLogRedactor
+	}
 	cp.cfgSvc = config.New(kc, cp.namespace)
 	cp.statSvc = status.New(kc, 5*time.Minute)
 }
