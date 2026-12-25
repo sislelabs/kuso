@@ -375,7 +375,30 @@ func (m *mover) service(ctx context.Context, fqn string) error {
 			return fmt.Errorf("stop service: %w", err)
 		}
 	}
+	if err := m.pinnedEnvs(ctx, fqn); err != nil {
+		return err
+	}
 	return m.mark(ctx, kube.GVRServices, m.it.Namespace, fqn, was, nil)
+}
+
+// pinnedEnvs stops the service's environments that keep a stopped setting
+// of their own: they don't stop with the service.
+func (m *mover) pinnedEnvs(ctx context.Context, fqn string) error {
+	envs, err := m.s.Kube.ListKusoEnvironmentsLive(ctx, m.it.Namespace, map[string]string{kube.LabelProject: m.it.Project})
+	if err != nil {
+		return fmt.Errorf("list environments: %w", err)
+	}
+	for i := range envs {
+		e := &envs[i]
+		if e.Spec.Service != fqn || e.Spec.Project != m.it.Project || e.Spec.Stopped || kube.InBin(e.Annotations) ||
+			!e.Spec.Overrides.HasField(projects.OverrideStopped) {
+			continue
+		}
+		if err := m.stop(ctx, kube.GVREnvironments, KindEnvironment, e.Name, "stopped"); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // stop sets field (stopped or suspend) of a CR and marks it.
