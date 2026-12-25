@@ -55,7 +55,7 @@ func (s *Service) deleteReleaseJobs(ctx context.Context, ns string, b *kube.Kuso
 	list, err := jobs.List(ctx, metav1.ListOptions{LabelSelector: kube.LabelSelector(map[string]string{
 		"kuso.sislelabs.com/role":        "release",
 		"kuso.sislelabs.com/service":     b.Spec.Service,
-		"kuso.sislelabs.com/release-tag": b.Spec.Image.Tag,
+		"kuso.sislelabs.com/release-tag": kube.LabelValueOf(b.Spec.Image.Tag),
 	})})
 	if err != nil {
 		slog.Default().Warn("builds: list release jobs on cancel", "err", err, "build", b.Name)
