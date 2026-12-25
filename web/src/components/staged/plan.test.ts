@@ -30,6 +30,11 @@ describe("planService", () => {
     expect(plan.conflicts).toEqual(["port"]);
   });
 
+  it("doesn't call it a conflict when the live value is the staged one", () => {
+    const plan = planService(svc, { settings: { fields: { port: "8080" }, base: { port: "3000" } } });
+    expect(plan.conflicts).toEqual([]);
+  });
+
   it("attaches the last health check test to the staged path", () => {
     const settings = { fields: { hcEnabled: true, hcPath: "/healthz" }, base: { hcEnabled: false, hcPath: "" } };
     const test = { path: "/healthz", port: "8080", passed: false, summary: "404 Not Found", at: 1 };

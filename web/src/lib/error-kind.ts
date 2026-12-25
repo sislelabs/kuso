@@ -28,3 +28,10 @@ export function errorMessage(error: unknown): string {
   if (typeof error === "string" && error) return error;
   return "Unknown error";
 }
+
+// answerLost: the request may have been carried out, but its answer never
+// arrived (the connection dropped, or a proxy gave up waiting).
+export function answerLost(error: unknown): boolean {
+  if (error instanceof ApiError) return error.status === 502 || error.status === 503 || error.status === 504;
+  return classifyError(error) === "network";
+}
