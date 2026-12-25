@@ -383,8 +383,16 @@ func (m *mover) serviceWithCopies(ctx context.Context) error {
 	return m.service(ctx, kube.ServiceFQN(m.it.Project, m.it.Name))
 }
 
-// service stops a service and suspends its crons.
+// service stops a service and suspends its crons. The service is marked last,
+// so one with this item's mark is done.
 func (m *mover) service(ctx context.Context, fqn string) error {
+	svc, err := m.s.Kube.GetKusoService(ctx, m.it.Namespace, fqn)
+	if err != nil {
+		return err
+	}
+	if svc.Annotations[kube.AnnInBin] == m.it.ID {
+		return nil
+	}
 	crons, err := m.s.Kube.ListKusoCronsLive(ctx, m.it.Namespace, map[string]string{kube.LabelProject: m.it.Project})
 	if err != nil {
 		return fmt.Errorf("list crons: %w", err)
@@ -397,10 +405,6 @@ func (m *mover) service(ctx context.Context, fqn string) error {
 		if err := m.stop(ctx, kube.GVRCrons, kindCron, c.Name, "suspend"); err != nil {
 			return err
 		}
-	}
-	svc, err := m.s.Kube.GetKusoService(ctx, m.it.Namespace, fqn)
-	if err != nil {
-		return err
 	}
 	was, err := m.record(ctx, KindService, fqn, svc.Spec.Stopped)
 	if err != nil {
