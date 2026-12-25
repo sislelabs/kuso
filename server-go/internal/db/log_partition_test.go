@@ -2,7 +2,9 @@ package db
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 )
@@ -206,5 +208,99 @@ func restoreUnpartitionedLogLine(t *testing.T, d *DB) {
 	}
 	if err := d.BuildDeferredIndexes(ctx, nil); err != nil {
 		t.Errorf("restore LogLine: deferred indexes: %v", err)
+	}
+}
+
+// stopHandler cancels a migration once it has copied its first batch.
+type stopHandler struct {
+	slog.Handler
+	stop func()
+}
+
+func (h stopHandler) Handle(ctx context.Context, r slog.Record) error {
+	if strings.Contains(r.Message, "copy progress") {
+		h.stop()
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+func seedLogLines(t *testing.T, d *DB, table string, n int) {
+	t.Helper()
+	if _, err := d.ExecContext(context.Background(), fmt.Sprintf(`INSERT INTO %q ("ts","pod","project","service","env","line")
+		SELECT now() - interval '3 days' + g * interval '1 second', 'p', 'alpha', 'web', 'production', 'l' || g FROM generate_series(1, %d) g`, table, n)); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func countLogLines(t *testing.T, d *DB) (rows, distinctLines int) {
+	t.Helper()
+	if err := d.QueryRowContext(context.Background(), `SELECT COUNT(*), COUNT(DISTINCT "line") FROM "LogLine"`).Scan(&rows, &distinctLines); err != nil {
+		t.Fatal(err)
+	}
+	return rows, distinctLines
+}
+
+func TestMigrateLogLineToPartitioned_ResumesAnInterruptedCopy(t *testing.T) {
+	d := openTestDB(t)
+	t.Cleanup(func() { restoreUnpartitionedLogLine(t, d) })
+	restoreUnpartitionedLogLine(t, d)
+	const n = 150_000
+	seedLogLines(t, d, "LogLine", n)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := d.MigrateLogLineToPartitioned(ctx, slog.New(stopHandler{slog.Default().Handler(), cancel})); err == nil {
+		t.Fatal("the interrupted migration reported success")
+	}
+	st, err := d.LogPartitionState(context.Background())
+	if err != nil || !st.Partitioned || !st.CopyPending {
+		t.Fatalf("state after the interruption = %+v, %v", st, err)
+	}
+	if rows, _ := countLogLines(t, d); rows == 0 || rows >= n {
+		t.Fatalf("%d of %d lines copied, want a partial copy", rows, n)
+	}
+	if err := d.AsLogDB().InsertLogLines(context.Background(), []LogLine{{Ts: time.Now(), Pod: "p", Project: "alpha", Service: "web", Line: "meanwhile"}}); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := d.MigrateLogLineToPartitioned(context.Background(), slog.Default()); err != nil {
+		t.Fatal(err)
+	}
+	if rows, lines := countLogLines(t, d); rows != n+1 || lines != n+1 {
+		t.Fatalf("after the resume: %d rows, %d distinct lines, want %d of each", rows, lines, n+1)
+	}
+	if st, err := d.LogPartitionState(context.Background()); err != nil || st.CopyPending {
+		t.Fatalf("state after the resume = %+v, %v", st, err)
+	}
+	var newest string
+	if err := d.QueryRowContext(context.Background(), `SELECT "line" FROM "LogLine" ORDER BY "id" DESC LIMIT 1`).Scan(&newest); err != nil || newest != "meanwhile" {
+		t.Fatalf("highest id is %q (%v), want the line written during the copy", newest, err)
+	}
+}
+
+// An older server that died between its rename and its create left a regular
+// LogLine, made by the next boot, beside the legacy one.
+func TestMigrateLogLineToPartitioned_RenamedButNotCreated(t *testing.T) {
+	d := openTestDB(t)
+	t.Cleanup(func() { restoreUnpartitionedLogLine(t, d) })
+	restoreUnpartitionedLogLine(t, d)
+	seedLogLines(t, d, "LogLine", 100)
+	if _, err := d.ExecContext(context.Background(), `ALTER TABLE "LogLine" RENAME TO "LogLine_legacy"`); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.applySchema(); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.AsLogDB().InsertLogLines(context.Background(), []LogLine{{Ts: time.Now(), Pod: "p", Project: "alpha", Service: "web", Line: "after"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.MigrateLogLineToPartitioned(context.Background(), slog.Default()); err != nil {
+		t.Fatal(err)
+	}
+	if rows, lines := countLogLines(t, d); rows != 101 || lines != 101 {
+		t.Fatalf("%d rows, %d distinct lines, want 101", rows, lines)
+	}
+	if st, err := d.LogPartitionState(context.Background()); err != nil || !st.Partitioned || st.CopyPending {
+		t.Fatalf("state = %+v, %v", st, err)
 	}
 }
