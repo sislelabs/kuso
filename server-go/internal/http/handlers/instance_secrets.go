@@ -246,5 +246,8 @@ func (h *InstanceSecretsHandler) fail(w http.ResponseWriter, op string, err erro
 		return
 	}
 	h.Logger.Error("instance secrets handler", "op", op, "err", err)
+	if writeTimedOut(w, err) {
+		return
+	}
 	writeErr(w, http.StatusInternalServerError, "internal")
 }

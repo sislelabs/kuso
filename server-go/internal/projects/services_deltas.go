@@ -38,7 +38,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/kube"
 )
@@ -701,7 +700,7 @@ func (s *Service) upsertManagedSecretKey(ctx context.Context, ns, project, servi
 		return err
 	}
 	s.Kube.KeepSecretValues(ctx, ns, project, service)
-	if err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	if err := kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 		return s.tryUpsertManagedSecretKey(ctx, ns, project, service, key, value, plain)
 	}); err != nil {
 		return err
@@ -803,7 +802,7 @@ func (s *Service) patchManagedSecretKey(ctx context.Context, ns, name, key, valu
 // lock) may have set a key since.
 func (s *Service) removeManagedSecretKey(ctx context.Context, ns, project, service, key string) (removed bool, err error) {
 	s.Kube.KeepSecretValues(ctx, ns, project, service)
-	err = retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	err = kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 		removed, err = s.tryRemoveManagedSecretKey(ctx, ns, project, service, key)
 		return err
 	})

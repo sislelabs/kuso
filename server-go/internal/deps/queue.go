@@ -9,7 +9,6 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/kube"
 )
@@ -88,7 +87,7 @@ func (w *Worker) saveQueueLocked(ctx context.Context) {
 	if v == w.savedQueue {
 		return
 	}
-	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+	err := kube.RetryOnConflict(kube.DefaultRetry, func() error {
 		cr, err := kusoCR(ctx, w.Kube, w.Namespace)
 		if err != nil {
 			return err

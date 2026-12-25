@@ -1,6 +1,8 @@
 package handlers
 
 import (
+	"context"
+	"errors"
 	"net/http"
 	"net/url"
 	"strings"
@@ -148,4 +150,20 @@ func RefuseUnsupportedDryRun(supported map[string]string) func(http.Handler) htt
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// timedOutMsg fits reads and changes: fail helpers don't know which it was.
+// It must not say the change was lost for certain, since a write can land
+// after kuso stopped waiting for the answer.
+const timedOutMsg = "the cluster did not answer in time; a change was not saved, or could not be confirmed as saved: check it, then try again"
+
+// writeTimedOut answers 504 when err is the cluster not answering within the
+// request's budget. false means err is something else and nothing was written.
+func writeTimedOut(w http.ResponseWriter, err error) bool {
+	if !errors.Is(err, context.DeadlineExceeded) && !errors.Is(err, context.Canceled) &&
+		!apierrors.IsTimeout(err) && !apierrors.IsServerTimeout(err) {
+		return false
+	}
+	writeErr(w, http.StatusGatewayTimeout, timedOutMsg)
+	return true
 }

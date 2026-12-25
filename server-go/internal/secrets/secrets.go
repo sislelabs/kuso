@@ -30,7 +30,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/kube"
 )
@@ -610,7 +609,7 @@ type removeResult struct {
 // delete is conditional on the Secret still being the one just read, since
 // another replica may have set a key in between.
 func (s *Service) removeKey(ctx context.Context, ns, project, service, name, key string) (res removeResult, err error) {
-	err = retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	err = kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 		res, err = s.tryRemoveKey(ctx, ns, project, service, name, key)
 		return err
 	})
