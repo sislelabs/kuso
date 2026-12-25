@@ -72,30 +72,47 @@ func ParseUploaded(ctx context.Context, raw []byte) (*types.Project, error) {
 func rejectFileReferences(raw []byte) error {
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	for {
-		var doc map[string]any
+		var doc any
 		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
 			return nil
 		} else if err != nil {
 			return fmt.Errorf("parse compose: %w", err)
 		}
-		if err := rejectFileReferencesDoc(doc); err != nil {
+		if err := rejectFileReferencesDoc(stringKeys(doc)); err != nil {
 			return err
 		}
 	}
+}
+
+// stringKeys returns v as a map keyed the way the loader reads it: a
+// mapping with a tagged or non-string key decodes as map[any]any, which a
+// map[string]any assertion would skip.
+func stringKeys(v any) map[string]any {
+	out := map[string]any{}
+	switch m := v.(type) {
+	case map[string]any:
+		for k, e := range m {
+			out[k] = e
+		}
+	case map[any]any:
+		for k, e := range m {
+			out[fmt.Sprint(k)] = e
+		}
+	}
+	return out
 }
 
 func rejectFileReferencesDoc(doc map[string]any) error {
 	if _, ok := doc["include"]; ok {
 		return fmt.Errorf("parse compose: `include:` is not supported for uploaded compose files — inline the included services")
 	}
-	services, _ := doc["services"].(map[string]any)
+	services := stringKeys(doc["services"])
 	for name, s := range services {
-		svc, _ := s.(map[string]any)
+		svc := stringKeys(s)
 		if _, ok := svc["label_file"]; ok {
 			return fmt.Errorf("parse compose: service %q: `label_file` is not supported for uploaded compose files — inline the labels", name)
 		}
-		ext, _ := svc["extends"].(map[string]any)
-		if _, ok := ext["file"]; ok {
+		if _, ok := stringKeys(svc["extends"])["file"]; ok {
 			return fmt.Errorf("parse compose: service %q: `extends.file` is not supported for uploaded compose files — inline the base service", name)
 		}
 	}
