@@ -55,7 +55,7 @@ func TestRunOutputSurvivesThePod(t *testing.T) {
 	if _, err := s.Stream(ctx, "alpha", "web", "run:alpha-web-run-1", 100, &f); err != nil {
 		t.Fatal(err)
 	}
-	if len(f) != 3 || f[0].Line != "one" || f[2].Value != "completed" {
+	if len(f) != 3 || f[0].Line != "one" || f[0].Ts == "" || f[2].Value != "completed" {
 		t.Errorf("stream frames = %+v", f)
 	}
 }
