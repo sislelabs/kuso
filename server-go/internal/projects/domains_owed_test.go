@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
@@ -101,5 +102,42 @@ func TestAddDomain_OneHostTwoProjectsAtOnce(t *testing.T) {
 		if (errs[0] == nil) == (errs[1] == nil) || !errors.Is(errors.Join(errs...), ErrConflict) {
 			t.Errorf("%v: got %v and %v, want one of them refused", hosts, errs[0], errs[1])
 		}
+	}
+}
+
+// The informer may not have what another replica wrote a moment ago.
+func TestAddDomain_CacheLagsBehindTheLastChange(t *testing.T) {
+	ctx := context.Background()
+	s := fakeService(t, seedProject("p", kube.KusoProjectSpec{}), seedProject("q", kube.KusoProjectSpec{}),
+		seedService("p", "web", kube.KusoServiceSpec{Project: "p"}), seedEnv("p", "web", "production", "main", "p-web-production"),
+		seedService("q", "web", kube.KusoServiceSpec{Project: "q"}), seedEnv("q", "web", "production", "main", "q-web-production"))
+	s.Kube.Clientset = k8sfake.NewClientset()
+	dyn := s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient)
+	freeze := func() {
+		old, err := dyn.Resource(kube.GVREnvironments).List(ctx, metav1.ListOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		dyn.PrependReactor("list", "kusoenvironments", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, old.DeepCopy(), nil
+		})
+	}
+	const host = "shop.example.com"
+	freeze()
+	if _, err := s.AddDomain(ctx, "p", "web", AddDomainRequest{Host: host}); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []AddDomainRequest{{Host: host}, {Host: "*.example.com", TLSSecret: "wild-tls"}} {
+		if _, err := s.AddDomain(ctx, "q", "web", h); !errors.Is(err, ErrConflict) {
+			t.Errorf("q added %s, which p has: %v", h.Host, err)
+		}
+	}
+	dyn.ReactionChain = dyn.ReactionChain[1:]
+	freeze()
+	if _, err := s.RemoveDomain(ctx, "p", "web", host); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddDomain(ctx, "q", "web", AddDomainRequest{Host: host}); err != nil {
+		t.Errorf("p gave %s up: %v", host, err)
 	}
 }

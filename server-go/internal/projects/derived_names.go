@@ -12,7 +12,6 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/validation"
 
 	"golang.org/x/net/publicsuffix"
@@ -520,7 +519,7 @@ func (s *Service) checkFree(ctx context.Context, project, skipEnv string, claims
 	for i, c := range check {
 		hosts[i] = c.host
 	}
-	envs, err := envsOverlapping(ctx, s.Kube, hosts...)
+	envs, err := s.envsOverlapping(ctx, hosts...)
 	if err != nil {
 		return fmt.Errorf("list envs for conflict check: %w", err)
 	}
@@ -697,25 +696,10 @@ func EnvsOverlapping(ctx context.Context, k *kube.Client, hosts ...string) ([]ku
 	return k.ListKusoEnvironmentsFiltered(ctx, "", "", overlapping(hosts))
 }
 
-// envsOverlapping is EnvsOverlapping, from the apiserver under lockHosts.
-func envsOverlapping(ctx context.Context, k *kube.Client, hosts ...string) ([]kube.KusoEnvironment, error) {
-	if !hostsLocked(ctx) {
-		return EnvsOverlapping(ctx, k, hosts...)
-	}
-	var out []kube.KusoEnvironment
-	keep := overlapping(hosts)
-	err := k.EachLive(ctx, kube.GVREnvironments, "", func(u *unstructured.Unstructured) error {
-		if !keep(u) {
-			return nil
-		}
-		var e kube.KusoEnvironment
-		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &e); err != nil {
-			return fmt.Errorf("decode environment %s: %w", u.GetName(), err)
-		}
-		out = append(out, e)
-		return nil
+func hostOverlaps(x string, hosts []string) bool {
+	return slices.ContainsFunc(hosts, func(h string) bool {
+		return strings.EqualFold(x, h) || wildcardCovers(x, h) || wildcardCovers(h, x)
 	})
-	return out, err
 }
 
 func overlapping(hosts []string) func(*unstructured.Unstructured) bool {
@@ -723,9 +707,7 @@ func overlapping(hosts []string) func(*unstructured.Unstructured) bool {
 		spec, _ := u.Object["spec"].(map[string]any)
 		overlaps := func(v any) bool {
 			x, _ := v.(string)
-			return x != "" && slices.ContainsFunc(hosts, func(h string) bool {
-				return strings.EqualFold(x, h) || wildcardCovers(x, h) || wildcardCovers(h, x)
-			})
+			return x != "" && hostOverlaps(x, hosts)
 		}
 		extra, _ := spec["additionalHosts"].([]any)
 		wild, _ := spec["wildcardDomains"].([]any)
