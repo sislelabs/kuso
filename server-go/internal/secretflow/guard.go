@@ -12,7 +12,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
-	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	corev1ac "k8s.io/client-go/applyconfigurations/core/v1"
@@ -420,7 +419,7 @@ func (g *guard) object(ctx context.Context, gvr schema.GroupVersionResource, ns 
 		// may hold only what the caller can reach anyway.
 		if cur == nil {
 			var run kube.KusoRun
-			if err = runtime.DefaultUnstructuredConverter.FromUnstructured(next.Object, &run); err == nil {
+			if err = kube.Decode(next, &run); err == nil {
 				if run.IsSandbox() {
 					fields, err = s.sandbox(&run)
 				} else {
@@ -438,12 +437,12 @@ func (g *guard) object(ctx context.Context, gvr schema.GroupVersionResource, ns 
 func decode2[T any](cur, next *unstructured.Unstructured) (before, after *T, err error) {
 	if cur != nil {
 		before = new(T)
-		if err = runtime.DefaultUnstructuredConverter.FromUnstructured(cur.Object, before); err != nil {
+		if err = kube.Decode(cur, before); err != nil {
 			return nil, nil, err
 		}
 	}
 	after = new(T)
-	err = runtime.DefaultUnstructuredConverter.FromUnstructured(next.Object, after)
+	err = kube.Decode(next, after)
 	return before, after, err
 }
 

@@ -2,10 +2,14 @@ package kube
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
+	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/util/validation"
 )
 
 // MaxReleaseNameLen is helm's release-name limit. The helm-operator
@@ -39,6 +43,25 @@ func ValidateLabelValue(value string) error {
 			ErrNameTooLong, value, len(value), MaxLabelValueLen)
 	}
 	return nil
+}
+
+// LabelValueOf is v as a label value: v itself when Kubernetes takes it,
+// otherwise its valid characters, cut to size, and a digest of the whole.
+func LabelValueOf(v string) string {
+	if len(validation.IsValidLabelValue(v)) == 0 {
+		return v
+	}
+	sum := sha256.Sum256([]byte(v))
+	digest := hex.EncodeToString(sum[:])[:8]
+	out := strings.Map(func(r rune) rune {
+		if r == '-' || r == '_' || r == '.' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' {
+			return r
+		}
+		return '-'
+	}, v)
+	out = strings.TrimLeft(out, "-_.")
+	out = out[:min(len(out), MaxLabelValueLen-len(digest)-1)]
+	return strings.TrimLeft(out+"-"+digest, "-")
 }
 
 // ProjectHoldsRelease reports whether a KusoProject's helm release already

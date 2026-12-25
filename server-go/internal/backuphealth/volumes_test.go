@@ -84,6 +84,25 @@ func TestVolumeHealthTruth(t *testing.T) {
 	}
 }
 
+// Kubernetes refuses this schedule, so the CronJob is never made.
+func TestVolumeHealth_InvalidScheduleIsReported(t *testing.T) {
+	t.Parallel()
+	v := scheduledVol("data")
+	v["backup"].(map[string]any)["schedule"] = "0 25 * * *"
+	kc := fakeKube(t, svcCR("kuso", "web", map[string]any{"project": "alpha", "volumes": []any{v}}))
+	var objs []runtime.Object
+	for k, o := range volumeObjects(batchv1.CronJobStatus{}) {
+		if k != "cron" {
+			objs = append(objs, o)
+		}
+	}
+	kc.Clientset = kubefake.NewSimpleClientset(objs...)
+	rows, _ := ComputeServiceVolumes(context.Background(), kc, "kuso")
+	if got := rows[0].Items[0]; got.Healthy || !strings.Contains(got.Detail, "refuses the schedule") || len(FailingVolumes(rows)) != 1 {
+		t.Errorf("status = %+v", got)
+	}
+}
+
 // An environment clone has no schedule by design and doesn't turn the rollup
 // red.
 func TestVolumeHealth_CloneIsExempt(t *testing.T) {

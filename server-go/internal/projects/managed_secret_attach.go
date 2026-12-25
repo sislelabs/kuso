@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -46,7 +47,11 @@ func (s *Service) attachServiceSecretToEnvs(ctx context.Context, ns, project, se
 		// letting updateWithRetry re-read on conflict keeps both edits.
 		if _, uerr := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(live *kube.KusoEnvironment) error {
 			if !hasEnvFromSecret(live.Spec.EnvFromSecrets, secretName) {
-				live.Spec.EnvFromSecrets = kube.CloneConnsLast(append(live.Spec.EnvFromSecrets, secretName), live.Labels[kube.LabelEnv])
+				live.Spec.EnvFromSecrets = append(live.Spec.EnvFromSecrets, secretName)
+				if only := envOnlyConns(live, envs); len(only) > 0 {
+					live.Spec.EnvFromSecrets = kube.ServiceSecretWins(live.Spec.EnvFromSecrets, live.Labels[kube.LabelEnv], secretName, only)
+				}
+				live.Spec.EnvFromSecrets = kube.CloneConnsLast(live.Spec.EnvFromSecrets, live.Labels[kube.LabelEnv], secretName)
 			}
 			return nil
 		}); uerr != nil {
@@ -60,6 +65,70 @@ func (s *Service) attachServiceSecretToEnvs(ctx context.Context, ns, project, se
 			"project", project, "service", service, "err", err)
 	}
 	return nil
+}
+
+// raiseServiceSecret makes the service's value of name win in the envs where a
+// Secret mounted after it (an addon subscribed later) publishes name too. An
+// env's own clone still wins, and so do an addon only it subscribes to and a
+// read-only key: the value set for the service can be production's.
+func (s *Service) raiseServiceSecret(ctx context.Context, ns, project, service, name string) error {
+	secretName := kube.ServiceSecretName(project, service)
+	envs, err := s.Kube.ListKusoEnvironmentsLive(ctx, ns, map[string]string{labelProject: project, labelService: service})
+	if err != nil {
+		return fmt.Errorf("list envs for the order of their secrets: %w", err)
+	}
+	for j := range envs {
+		env := &envs[j]
+		mounts, scope := env.Spec.EnvFromSecrets, env.Labels[labelEnv]
+		i := slices.Index(mounts, secretName)
+		inOrder := slices.Equal(mounts, kube.CloneConnsLast(mounts, scope, secretName))
+		if i < 0 || i == len(mounts)-1 && inOrder {
+			continue
+		}
+		winners, err := s.envFromWinners(ctx, ns, env)
+		if err != nil {
+			return fmt.Errorf("read what %s mounts: %w", env.Name, err)
+		}
+		from := winners[name]
+		keep := from == "" || strings.HasSuffix(from, "-secrets") || strings.HasSuffix(from, "-readonly") ||
+			kube.IsEnvScopedConn(from, scope) || envOnlyConns(env, envs)[from]
+		if keep && inOrder {
+			continue
+		}
+		if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(live *kube.KusoEnvironment) error {
+			if keep {
+				live.Spec.EnvFromSecrets = kube.CloneConnsLast(live.Spec.EnvFromSecrets, scope, secretName)
+			} else {
+				live.Spec.EnvFromSecrets = kube.ServiceSecretWins(live.Spec.EnvFromSecrets, scope, secretName, envOnlyConns(live, envs))
+			}
+			return nil
+		}); err != nil {
+			return fmt.Errorf("mount %s after %s in env %s: %w", secretName, from, env.Name, err)
+		}
+	}
+	return nil
+}
+
+// envOnlyConns are the addon conns env mounts by a subscription of its own
+// that production, among envs, doesn't have.
+func envOnlyConns(env *kube.KusoEnvironment, envs []kube.KusoEnvironment) map[string]bool {
+	if isProductionEnv(env) || !env.Spec.Overrides.HasField(OverrideSubscriptions) {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, n := range env.Spec.EnvFromSecrets {
+		if strings.HasSuffix(n, "-conn") {
+			out[n] = true
+		}
+	}
+	for i := range envs {
+		if isProductionEnv(&envs[i]) {
+			for _, n := range envs[i].Spec.EnvFromSecrets {
+				delete(out, n)
+			}
+		}
+	}
+	return out
 }
 
 // envServesServiceSecret reports whether env gets the managed service Secret:

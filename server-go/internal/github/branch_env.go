@@ -399,7 +399,7 @@ func previewBaseDomain(proj *kube.KusoProject) string {
 // only b.Project. deleted pushes tear the branch's envs down. The error is
 // what a redelivery could fix.
 func (d *Dispatcher) onBranchPush(ctx context.Context, b *branchPush, deleted bool) error {
-	projects, err := d.Kube.ListKusoProjects(ctx, d.Namespace)
+	projects, err := d.listProjects(ctx)
 	if err != nil {
 		return fmt.Errorf("list projects: %w", err)
 	}

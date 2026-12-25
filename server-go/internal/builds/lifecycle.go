@@ -55,7 +55,7 @@ func (s *Service) deleteReleaseJobs(ctx context.Context, ns string, b *kube.Kuso
 	list, err := jobs.List(ctx, metav1.ListOptions{LabelSelector: kube.LabelSelector(map[string]string{
 		"kuso.sislelabs.com/role":        "release",
 		"kuso.sislelabs.com/service":     b.Spec.Service,
-		"kuso.sislelabs.com/release-tag": b.Spec.Image.Tag,
+		"kuso.sislelabs.com/release-tag": kube.LabelValueOf(b.Spec.Image.Tag),
 	})})
 	if err != nil {
 		slog.Default().Warn("builds: list release jobs on cancel", "err", err, "build", b.Name)
@@ -434,8 +434,8 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 	if err != nil {
 		return nil, fmt.Errorf("re-read env: %w", err)
 	}
-	var e kube.KusoEnvironment
-	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(envRaw.Object, &e); err != nil {
+	e, err := kube.DecodeEnvironment(envRaw)
+	if err != nil {
 		return nil, fmt.Errorf("decode rolled-back env %s: %w", envCRName, err)
 	}
 	// Crons inherit the production image; leaving them on the bad build
@@ -453,9 +453,9 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 	s.emitRolledBack(project, service, group, buildName, prevBuild, imageTag, opts)
 	if len(behind) > 0 {
 		slog.WarnContext(ctx, "rollback: what follows the environment did not all move", "project", project, "service", service, "env", group, "err", errors.Join(behind...))
-		return &e, fmt.Errorf("%w: %w", ErrFollowersBehind, errors.Join(behind...))
+		return e, fmt.Errorf("%w: %w", ErrFollowersBehind, errors.Join(behind...))
 	}
-	return &e, nil
+	return e, nil
 }
 
 // checkRollbackSource refuses a build promotion would not have put on env.

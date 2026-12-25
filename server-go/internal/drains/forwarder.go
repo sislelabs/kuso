@@ -22,7 +22,7 @@ var (
 	}, []string{"drain"})
 	linesDropped = promauto.NewCounterVec(prometheus.CounterOpts{
 		Name: "kuso_drain_lines_dropped_total",
-		Help: "Log lines a drain dropped: reason=buffer_full (upstream too slow) or send_failed (retries exhausted).",
+		Help: "Log lines a drain dropped: reason=buffer_full (upstream too slow) or send_failed (retries exhausted, or refused by the upstream).",
 	}, []string{"drain", "reason"})
 )
 
@@ -248,13 +248,15 @@ func (f *Forwarder) runSink(ctx context.Context, s *sink) {
 		if len(batch) == 0 {
 			return
 		}
-		if err := f.Deliverer.Deliver(ctx, s.drain, batch); err != nil {
-			s.dropped.Add(int64(len(batch)))
-			linesDropped.WithLabelValues(s.drain.ID, "send_failed").Add(float64(len(batch)))
-			f.Logger.Warn("drains: batch dropped", "drain", s.drain.Name, "lines", len(batch), "err", err)
-		} else {
-			linesSent.WithLabelValues(s.drain.ID).Add(float64(len(batch)))
+		lost, err := f.Deliverer.Deliver(ctx, s.drain, batch)
+		if err != nil {
+			f.Logger.Warn("drains: lines dropped", "drain", s.drain.Name, "lines", lost, "of", len(batch), "err", err)
 		}
+		if lost > 0 {
+			s.dropped.Add(int64(lost))
+			linesDropped.WithLabelValues(s.drain.ID, "send_failed").Add(float64(lost))
+		}
+		linesSent.WithLabelValues(s.drain.ID).Add(float64(len(batch) - lost))
 		batch = make([]Line, 0, f.BatchSize)
 	}
 	for {

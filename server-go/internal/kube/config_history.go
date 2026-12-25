@@ -21,7 +21,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/util/retry"
 )
 
 // What a running rollout was configured with: the env chart copies the env's
@@ -525,7 +524,7 @@ func (c *Client) editConfigHistory(ctx context.Context, ns, project, service str
 	defer cancel()
 	name := ConfigHistorySecretName(project, service)
 	secrets := c.Clientset.CoreV1().Secrets(ns)
-	return retry.OnError(retry.DefaultBackoff, func(err error) bool {
+	return RetryOnError(DefaultBackoff, func(err error) bool {
 		return apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err)
 	}, func() error {
 		sec, err := c.GetOwnedSecret(ctx, ns, project, name)

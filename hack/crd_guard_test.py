@@ -73,6 +73,14 @@ class CRDGuardTest(unittest.TestCase):
         rc, err = run_guard(BASE, new)
         self.assertEqual(rc, 0, err)
 
+    def test_enum_value_the_type_cannot_hold_may_go(self):
+        old, new = copy.deepcopy(BASE), copy.deepcopy(BASE)
+        spec(old)["properties"]["name"]["enum"] = ["on", False]
+        spec(new)["properties"]["name"]["enum"] = ["on", "off"]
+        self.assertEqual(run_guard(old, new)[0], 0)
+        spec(new)["properties"]["name"]["enum"] = ["off"]
+        self.assertEqual(run_guard(old, new)[0], 1)
+
     def test_unchanged(self):
         self.assertAdditive(lambda d: None)
 

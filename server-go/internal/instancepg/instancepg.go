@@ -40,6 +40,7 @@ import (
 
 	_ "github.com/lib/pq"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
@@ -329,12 +330,20 @@ func (s *Service) ProvisionManaged(ctx context.Context, req ProvisionManagedRequ
 		if err != nil {
 			return fmt.Errorf("check retained data: %w", err)
 		}
+		// An HA server's volumes belong to its CloudNativePG cluster.
+		haPVCs, err := s.Kube.Clientset.CoreV1().PersistentVolumeClaims(s.Namespace).List(ctx, metav1.ListOptions{
+			LabelSelector: "cnpg.io/cluster=" + addonCRName(),
+		})
+		if err != nil {
+			return fmt.Errorf("check retained data: %w", err)
+		}
+		pvcs.Items = append(pvcs.Items, haPVCs.Items...)
 		if len(pvcs.Items) > 0 {
 			names := make([]string, 0, len(pvcs.Items))
 			for i := range pvcs.Items {
 				names = append(names, pvcs.Items[i].Name)
 			}
-			return fmt.Errorf("%w: data from an earlier managed cluster PG is still on volume(s) %s; set reattachData to reuse it (same Postgres major version only), or remove the volume(s) yourself first to start empty",
+			return fmt.Errorf("%w: data from an earlier managed cluster PG is still on volume(s) %s; set reattachData to reuse it (same Postgres major version only), or remove them yourself first to start empty (for an HA server, delete its CloudNativePG cluster: that stops it and deletes its volumes)",
 				ErrConflict, strings.Join(names, ", "))
 		}
 	}
@@ -348,6 +357,9 @@ func (s *Service) ProvisionManaged(ctx context.Context, req ProvisionManagedRequ
 	}
 	if req.StorageSize == "" {
 		req.StorageSize = "20Gi"
+	}
+	if q, err := resource.ParseQuantity(req.StorageSize); err != nil || q.Sign() <= 0 {
+		return fmt.Errorf("%w: storageSize %q must be a disk size such as 20Gi", ErrInvalid, req.StorageSize)
 	}
 
 	// Build the addon CR directly. We don't go through addons.Add
@@ -909,6 +921,10 @@ func parseDSNDisplay(dsn string) (host, port, user string) {
 // pingDSN opens, pings, and closes a connection to verify a DSN.
 // 5s timeout — long enough to ride out a slow remote PG, short
 // enough that a wedged form submit doesn't pin the request.
+// errNotAdmin: every project gets its own database and role on this server.
+var errNotAdmin = errors.New("the user can't create databases and roles; it needs CREATEDB and CREATEROLE")
+
+// pingDSN connects and checks that the user can administer the server.
 func pingDSN(ctx context.Context, dsn string) error {
 	pctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -920,9 +936,12 @@ func pingDSN(ctx context.Context, dsn string) error {
 	if err := db.PingContext(pctx); err != nil {
 		return fmt.Errorf("ping: %w", err)
 	}
-	var n int
-	if err := db.QueryRowContext(pctx, `SELECT 1`).Scan(&n); err != nil {
-		return fmt.Errorf("select 1: %w", err)
+	var admin bool
+	if err := db.QueryRowContext(pctx, `SELECT rolsuper OR (rolcreatedb AND rolcreaterole) FROM pg_catalog.pg_roles WHERE rolname = current_user`).Scan(&admin); err != nil {
+		return fmt.Errorf("read the user's rights: %w", err)
+	}
+	if !admin {
+		return errNotAdmin
 	}
 	return nil
 }

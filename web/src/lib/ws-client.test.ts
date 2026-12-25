@@ -5,11 +5,10 @@ import { ReconnectingWS, type WSStatus } from "./ws-client";
 // ReconnectingWS reconnect policy.
 //
 // The contract under test (ws-client.ts onclose handler):
-//   - close codes 1000 (Normal) and 1001 (Going Away) are clean shutdowns
-//     — the server ended the stream on purpose (build streams end!) and
-//     the client must NOT reconnect, or it would re-ship the archive and
-//     re-fire phase=completed forever.
-//   - any other close (1006 abnormal, 1011 server error, …) schedules a
+//   - close code 1000 (Normal) means the server ended the stream on
+//     purpose (build streams end!) and the client must NOT reconnect, or it
+//     would re-ship the archive and re-fire phase=completed forever.
+//   - any other close (1001 server restarting, 1006 abnormal, …) schedules a
 //     reconnect with capped exponential backoff (500ms · 2^attempt, max 30s).
 //   - caller-initiated close() suppresses all reconnects.
 //   - maxAttempts bounds the retries.
@@ -120,14 +119,32 @@ describe("reconnect policy", () => {
     expect(statuses.at(-1)).toEqual({ status: "closed", code: 1000 });
   });
 
-  it("does NOT reconnect on going-away (1001)", () => {
+  it("reconnects when the server restarts (1001)", () => {
     const ws = makeWS();
     ws.open();
     lastSocket().simulateOpen();
 
+    lastSocket().serverClose(1001, "kuso-server is restarting");
+    vi.advanceTimersByTime(500);
+    expect(socketCount()).toBe(2);
+  });
+
+  it("asks for reconnectPath once a socket has opened", () => {
+    const ws = new ReconnectingWS({
+      path: "/ws/x?tail=200",
+      reconnectPath: "/ws/x?tail=1000",
+      onFrame: () => {},
+      protocols: (path) => ["kuso.ticket", path],
+    });
+    ws.open();
+    lastSocket().serverClose(1006);
+    vi.advanceTimersByTime(500);
+    expect(lastSocket().protocols?.[1]).toBe("/ws/x?tail=200");
+    lastSocket().simulateOpen();
     lastSocket().serverClose(1001);
-    vi.advanceTimersByTime(120_000);
-    expect(socketCount()).toBe(1);
+    vi.advanceTimersByTime(500);
+    expect(lastSocket().url).toContain("tail=1000");
+    expect(lastSocket().protocols?.[1]).toBe("/ws/x?tail=1000");
   });
 
   it("reconnects on non-clean server-error codes (1011)", () => {

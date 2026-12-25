@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"time"
 
@@ -16,7 +17,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/util/retry"
 )
 
 // fromUnstructured decodes a single unstructured object into out.
@@ -27,6 +27,7 @@ func fromUnstructured(u *unstructured.Unstructured, out any) error {
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, out); err != nil {
 		return fmt.Errorf("kube: decode %s/%s: %w", u.GetKind(), u.GetName(), err)
 	}
+	foldMounts(out)
 	return nil
 }
 
@@ -315,7 +316,7 @@ func toUnstructured(obj any, gvr schema.GroupVersionResource, kind string) (*uns
 	if e, ok := obj.(*KusoEnvironment); ok && e != nil {
 		e.Spec.EnvScope = e.Labels[LabelEnv]
 	}
-	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(storedForm(obj))
 	if err != nil {
 		return nil, fmt.Errorf("kube: encode %s: %w", kind, err)
 	}
@@ -504,7 +505,8 @@ func updateWithRetryAs[T any](
 ) (*T, error) {
 	var out T
 	var refused error
-	err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	var roll bool
+	err := RetryOnConflict(DefaultBackoff, func() error {
 		refused = nil
 		raw, gerr := c.Dynamic.Resource(gvr).Namespace(namespace).Get(ctx, name, metav1.GetOptions{})
 		if gerr != nil {
@@ -523,11 +525,20 @@ func updateWithRetryAs[T any](
 			refused = merr
 			return merr
 		}
+		if e, ok := any(latest).(*KusoEnvironment); ok {
+			filled, perr := c.planUnsetMounts(ctx, namespace, e)
+			if perr != nil {
+				return perr
+			}
+			if roll = roll || filled; roll {
+				e.Spec.SecretsRev = strconv.FormatInt(time.Now().UnixMilli(), 10)
+			}
+		}
 		u, terr := toUnstructured(latest, gvr, kind)
 		if terr != nil {
 			return terr
 		}
-		if equality.Semantic.DeepEqual(before.Object, u.Object) {
+		if equality.Semantic.DeepEqual(before.Object, u.Object) && sameMounts(raw.Object, u.Object) {
 			// Nothing changed: skip the write. Callers like the addon
 			// env refresh run this per env on every event.
 			return fromUnstructured(u, &out)
@@ -758,7 +769,23 @@ func (c *Client) CreateKusoEnvironmentOf(ctx context.Context, namespace string, 
 	if svc != nil {
 		e.Spec.ServiceConfig = ServiceConfigHash(svc.Spec)
 	}
-	return create[KusoEnvironment](ctx, c, GVREnvironments, "KusoEnvironment", namespace, e)
+	if _, err := c.planUnsetMounts(ctx, namespace, e); err != nil {
+		return nil, err
+	}
+	out, err := create[KusoEnvironment](ctx, c, GVREnvironments, "KusoEnvironment", namespace, e)
+	if err != nil {
+		c.dropUnownedCopies(ctx, namespace, e)
+		return out, err
+	}
+	if len(unsetMountsOf(out.Annotations)) == 0 {
+		return out, err
+	}
+	// Again, now that there is an env to own the copies. The repair loop
+	// does it when this fails.
+	if _, err := c.planUnsetMounts(ctx, namespace, out); err != nil {
+		slog.WarnContext(ctx, "own the filtered secrets of a new env", "env", out.Name, "err", err)
+	}
+	return out, nil
 }
 
 // CreateKusoBuild creates a new KusoBuild CR.

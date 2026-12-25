@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"net/http/httptest"
 	"net/url"
 	"strings"
@@ -8,6 +9,7 @@ import (
 	"time"
 
 	"kuso/server/internal/auth"
+	"kuso/server/internal/github"
 )
 
 func manifestIssuer(t *testing.T) *auth.Issuer {
@@ -59,5 +61,29 @@ func TestManifestAppName(t *testing.T) {
 	}
 	if n := manifestAppName("localhost:8080"); strings.Contains(n, ":") {
 		t.Error(n)
+	}
+}
+
+// The App kuso creates must have every permission kuso flags as missing.
+func TestManifestAsksForWhatKusoNeeds(t *testing.T) {
+	req := httptest.NewRequest("GET", "/api/github/manifest", nil)
+	req = req.WithContext(auth.WithClaimsForTest(req.Context(), adminClaims))
+	w := httptest.NewRecorder()
+	(&GithubConfigureHandler{Issuer: manifestIssuer(t), Logger: quietLogger()}).ManifestConfig(w, req)
+	var out struct {
+		Manifest struct {
+			Permissions map[string]string `json:"default_permissions"`
+		} `json:"manifest"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil {
+		t.Fatalf("%d %s", w.Code, w.Body)
+	}
+	for perm, level := range github.RequiredInstallationPermissions {
+		if out.Manifest.Permissions[perm] != level {
+			t.Errorf("%s = %q, kuso needs %q", perm, out.Manifest.Permissions[perm], level)
+		}
+	}
+	if got := out.Manifest.Permissions["emails"]; got != "read" {
+		t.Errorf("emails = %q; sign-in can't read a private address without it", got)
 	}
 }

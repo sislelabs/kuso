@@ -2,10 +2,13 @@ package drains
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -28,9 +31,13 @@ type RetryPolicy struct {
 // dropped. Longer would only let the buffer behind it overflow.
 var DefaultRetry = RetryPolicy{Attempts: 4, Base: time.Second, Max: 8 * time.Second}
 
-// Deliverer ships one batch to one drain.
+// maxBody keeps a request under the 1 MB many log services take.
+const maxBody = 900 << 10
+
+// Deliverer ships one batch to one drain. lost is how many of the lines
+// didn't arrive; err says why.
 type Deliverer interface {
-	Deliver(ctx context.Context, d Drain, lines []Line) error
+	Deliver(ctx context.Context, d Drain, lines []Line) (lost int, err error)
 }
 
 // Sender is the HTTP Deliverer. Drain URLs are admin-supplied, so the
@@ -55,7 +62,22 @@ func (e *upstreamError) Error() string {
 	return fmt.Sprintf("upstream %d: %s", e.status, e.body)
 }
 
+// rejectedError is an OTLP "partial success": a 2xx for a request whose
+// records weren't all taken. Sending it again would double the others.
+type rejectedError struct {
+	records int
+	message string
+}
+
+func (e *rejectedError) Error() string {
+	return fmt.Sprintf("upstream rejected %d records: %s", e.records, e.message)
+}
+
 func retryable(err error) bool {
+	var re *rejectedError
+	if errors.As(err, &re) {
+		return false
+	}
 	ue, ok := err.(*upstreamError)
 	if !ok {
 		// Transport errors (refused, timeout, reset) are transient —
@@ -65,19 +87,48 @@ func retryable(err error) bool {
 	return ue.status == http.StatusTooManyRequests || ue.status >= 500
 }
 
-// Deliver encodes lines and POSTs them, retrying transient failures.
-func (s *Sender) Deliver(ctx context.Context, d Drain, lines []Line) error {
+// Deliver encodes lines and POSTs them, in several requests when they are
+// too big for one, retrying transient failures.
+func (s *Sender) Deliver(ctx context.Context, d Drain, lines []Line) (lost int, err error) {
 	body, err := Encode(d.Type, lines)
 	if err != nil {
-		return err
+		return len(lines), err
 	}
+	if len(lines) == 1 || len(body) <= maxBody {
+		err = s.postRetrying(ctx, d, body)
+		if err == nil {
+			return 0, nil
+		}
+		var re *rejectedError
+		if errors.As(err, &re) {
+			return min(re.records, len(lines)), err
+		}
+		var ue *upstreamError
+		if len(lines) == 1 || !errors.As(err, &ue) || ue.status != http.StatusRequestEntityTooLarge {
+			return len(lines), err
+		}
+	}
+	half := len(lines) / 2
+	lost, err = s.Deliver(ctx, d, lines[:half])
+	var ue *upstreamError
+	var re *rejectedError
+	tooLarge := errors.As(err, &ue) && ue.status == http.StatusRequestEntityTooLarge
+	if err != nil && !tooLarge && !errors.As(err, &re) {
+		// The upstream is down or refuses the drain, not these lines.
+		return lost + len(lines) - half, err
+	}
+	lost2, err2 := s.Deliver(ctx, d, lines[half:])
+	return lost + lost2, cmp.Or(err, err2)
+}
+
+func (s *Sender) postRetrying(ctx context.Context, d Drain, body []byte) error {
 	attempts := s.Retry.Attempts
 	if attempts < 1 {
 		attempts = 1
 	}
 	wait := s.Retry.Base
 	for i := 1; ; i++ {
-		_, err = s.post(ctx, d, body)
+		_, err := s.post(ctx, d, body)
 		if err == nil || i >= attempts || !retryable(err) {
 			return err
 		}
@@ -109,7 +160,7 @@ func (s *Sender) Test(ctx context.Context, d Drain) (int, error) {
 func (s *Sender) post(ctx context.Context, d Drain, body []byte) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, Endpoint(d.Type, d.URL), bytes.NewReader(body))
 	if err != nil {
-		return 0, fmt.Errorf("build request: %w", err)
+		return 0, fmt.Errorf("build request: %w", httpx.WithoutURL(err))
 	}
 	for k, v := range d.Headers {
 		req.Header.Set(k, v)
@@ -134,13 +185,38 @@ func (s *Sender) post(ctx context.Context, d Drain, body []byte) (int, error) {
 	}
 	resp, err := s.Client.Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("post: %w", err)
+		return 0, fmt.Errorf("post: %w", httpx.WithoutURL(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
-		return resp.StatusCode, &upstreamError{status: resp.StatusCode, body: strings.TrimSpace(string(snippet))}
+		return resp.StatusCode, &upstreamError{status: resp.StatusCode, body: httpx.ReplySnippet(resp.Body, d.URL)}
 	}
-	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+	reply, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+	if d.Type == TypeOTLP {
+		if err := otlpRejected(httpx.HideURL(string(reply), d.URL)); err != nil {
+			return resp.StatusCode, err
+		}
+	}
 	return resp.StatusCode, nil
+}
+
+// otlpRejected reads an OTLP export response. A reply that isn't one says
+// nothing.
+func otlpRejected(reply string) error {
+	var r struct {
+		PartialSuccess struct {
+			// An int64, which protobuf's JSON writes as a string.
+			RejectedLogRecords json.RawMessage `json:"rejectedLogRecords"`
+			ErrorMessage       string          `json:"errorMessage"`
+		} `json:"partialSuccess"`
+	}
+	if json.Unmarshal([]byte(reply), &r) != nil {
+		return nil
+	}
+	n, err := strconv.Atoi(strings.Trim(string(r.PartialSuccess.RejectedLogRecords), `"`))
+	if err != nil || n <= 0 {
+		return nil
+	}
+	msg := r.PartialSuccess.ErrorMessage
+	return &rejectedError{records: n, message: strings.ToValidUTF8(msg[:min(len(msg), 256)], "")}
 }

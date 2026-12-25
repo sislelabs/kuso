@@ -108,6 +108,10 @@ type Dispatcher struct {
 	// refused for lack of a staging env, per project/repo#PR. Guarded by
 	// closedMu.
 	skipReported map[string]bool
+	// foreignReported dedupes reportForeignRepo, repoUnknownAt spaces out
+	// lookupHeldRepo's questions. Guarded by closedMu.
+	foreignReported map[string]bool
+	repoUnknownAt   map[string]time.Time
 }
 
 // PreviewDB is the surface dispatcher needs from previewdb.Cloner.
@@ -140,7 +144,7 @@ func (d *Dispatcher) listProjectServices(ctx context.Context, project string) ([
 			for _, u := range items {
 				out = append(out, *u)
 			}
-			return out, nil
+			return withMovedRepos(ctx, out), nil
 		}
 	}
 	raw, err := d.Kube.Dynamic.Resource(kube.GVRServices).Namespace(ns).
@@ -148,7 +152,7 @@ func (d *Dispatcher) listProjectServices(ctx context.Context, project string) ([
 	if err != nil {
 		return nil, err
 	}
-	return raw.Items, nil
+	return withMovedRepos(ctx, raw.Items), nil
 }
 
 // NewDispatcher constructs a Dispatcher. namespace falls back to "kuso".
@@ -178,11 +182,26 @@ func (d *Dispatcher) Dispatch(ctx context.Context, event string, body []byte) (e
 	// histogram with the no-op default branch (its near-zero samples
 	// would skew p50 toward zero and hide the real dispatch latency).
 	switch event {
-	case "push", "pull_request", "installation", "installation_repositories":
+	case "push", "pull_request", "installation", "installation_repositories", "repository":
 		start := time.Now()
 		defer func() { metrics.ObserveWebhookDispatch(event, start, err) }()
 	}
 	switch event {
+	case "push", "pull_request", "repository":
+		tracked, terr := d.trackRepo(ctx, parseEventRepo(body))
+		if tracked == nil {
+			return terr
+		}
+		ctx = tracked
+		defer func() {
+			if terr != nil {
+				err = errors.Join(terr, err)
+			}
+		}()
+	}
+	switch event {
+	case "repository":
+		return nil // renamed, transferred: trackRepo did it
 	case "push":
 		return d.onPush(ctx, body)
 	case "pull_request":
@@ -354,7 +373,7 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 	}
 	repoFullName := p.Repository.FullName
 
-	projects, err := d.Kube.ListKusoProjects(ctx, d.Namespace)
+	projects, err := d.listProjects(ctx)
 	if err != nil {
 		return fmt.Errorf("list projects: %w", err)
 	}
@@ -613,7 +632,7 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 		return nil
 	}
 
-	projects, err := d.Kube.ListKusoProjects(ctx, d.Namespace)
+	projects, err := d.listProjects(ctx)
 	if err != nil {
 		return fmt.Errorf("list projects: %w", err)
 	}
@@ -1470,9 +1489,11 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		env.Spec.InheritService(&proj.Spec, &svc.Spec)
 	}
 	env.Spec.Release = svcRelease // the base env's when the service has none
+	projects.InheritOverrides(&env.Spec, &base.Env.Spec)
 	// Not inherited: a stopped service must not boot every new preview dead,
 	// and previews have their own scale-down and scheduling (Sleep, Placement).
 
+	var written *kube.KusoEnvironment
 	if existing != nil {
 		// Update in place rather than delete + recreate. The previous
 		// flow (delete, then Create) was racing with helm-operator's
@@ -1508,7 +1529,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		// read at the top; re-read it inside the closure so a change that
 		// landed in between survives.
 		desiredSpec := env.Spec
-		if _, err := d.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(cur *kube.KusoEnvironment) error {
+		if written, err = d.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(cur *kube.KusoEnvironment) error {
 			spec := desiredSpec
 			spec.EnvFromSecrets = scrub(cur.Spec.EnvFromSecrets)
 			// The last build keeps serving until the new one is promoted.
@@ -1540,7 +1561,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		if err != nil {
 			return err
 		}
-		if _, err := d.Kube.CreateKusoEnvironment(ctx, ns, env); err != nil {
+		if written, err = d.Kube.CreateKusoEnvironment(ctx, ns, env); err != nil {
 			return fmt.Errorf("create preview env: %w", err)
 		}
 	}
@@ -1557,8 +1578,9 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	// reviewer sees "seed failed" on the reviewer page.
 	if buildErr == nil && parentSvc != nil && parentSvc.Spec.Previews != nil && parentSvc.Spec.Previews.Seed != "" {
 		buildImage := previewSeedImage(seedBuild, proj.Name, short, pr.HeadSHA)
-		seedEnvVars := envVarsForSeed(mergedEnvVars)
-		if err := d.runPreviewSeedJob(ctx, proj.Name, envName, t.scope(), buildImage, parentSvc.Spec.Previews.Seed, envFromSecrets, seedEnvVars, parentSvc.Spec.PrivateEgress, parentSvc.Spec.PlatformAPIEgress, parentSvc.Spec.SecurityContext); err != nil {
+		podVars, podSecrets := kube.PodMounts(&kube.KusoEnvironment{ObjectMeta: written.ObjectMeta, Spec: kube.KusoEnvironmentSpec{EnvVars: mergedEnvVars, EnvFromSecrets: envFromSecrets}})
+		seedEnvVars := envVarsForSeed(podVars)
+		if err := d.runPreviewSeedJob(ctx, proj.Name, envName, t.scope(), buildImage, parentSvc.Spec.Previews.Seed, podSecrets, seedEnvVars, parentSvc.Spec.PrivateEgress, parentSvc.Spec.PlatformAPIEgress, parentSvc.Spec.SecurityContext); err != nil {
 			d.Logger.Warn("preview seed job", "env", envName, "err", err)
 		}
 	}
@@ -2897,6 +2919,9 @@ func (d *Dispatcher) clonePerEnvSecretsForPreview(
 			prData = map[string][]byte{}
 		}
 		for k, v := range src.Data {
+			if base.Env.Unsets(n, k) {
+				continue
+			}
 			if prodVals.has(k, v) {
 				delete(prData, k)
 				withheld[k] = true

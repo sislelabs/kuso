@@ -20,6 +20,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/backup"
+	"kuso/server/internal/cronsched"
 	"kuso/server/internal/kube"
 )
 
@@ -328,6 +329,11 @@ func RetentionDays(b *kube.KusoVolumeBackup) int {
 func CronJob(t Target, b *kube.KusoVolumeBackup, s3Secret string, p Placement) *batchv1.CronJob {
 	p.Beside = t.Env.Name
 	labels := jobLabels(t, RoleBackup, "scheduled", b.StopDuring)
+	// Older versions stored Sunday as 7, which Kubernetes refuses.
+	schedule := b.Schedule
+	if norm, err := cronsched.Normalize(schedule); err == nil {
+		schedule = norm
+	}
 	cj := &batchv1.CronJob{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: CronJobName(t.Env.Name, t.Volume), Namespace: t.Env.Namespace,
@@ -335,7 +341,7 @@ func CronJob(t Target, b *kube.KusoVolumeBackup, s3Secret string, p Placement) *
 			OwnerReferences: []metav1.OwnerReference{kube.OwnerRefForEnvironment(t.Env)},
 		},
 		Spec: batchv1.CronJobSpec{
-			Schedule:                   b.Schedule,
+			Schedule:                   schedule,
 			TimeZone:                   ptr("Etc/UTC"),
 			ConcurrencyPolicy:          batchv1.ForbidConcurrent,
 			StartingDeadlineSeconds:    ptr(int64(3600)),

@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"os"
 	"time"
+
+	"kuso/server/internal/httpx"
 )
 
 // Heartbeat is an outbound dead-man's switch: the singletons leader GETs
@@ -81,12 +83,12 @@ func (h *Heartbeat) beat(ctx context.Context) error {
 	defer cancel()
 	req, err := http.NewRequestWithContext(rctx, http.MethodGet, h.URL, nil)
 	if err != nil {
-		return fmt.Errorf("heartbeat url: %w", err)
+		return fmt.Errorf("heartbeat url: %w", httpx.WithoutURL(err))
 	}
 	req.Header.Set("User-Agent", "kuso-heartbeat")
 	resp, err := c.Do(req)
 	if err != nil {
-		return fmt.Errorf("heartbeat ping: %w", err)
+		return fmt.Errorf("heartbeat ping: %w", httpx.WithoutURL(err))
 	}
 	defer resp.Body.Close()
 	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))

@@ -130,6 +130,9 @@ func (h *InstancePGHandler) fail(w http.ResponseWriter, op string, err error) {
 		writeErr(w, http.StatusNotFound, notFoundMsg(err, instancepg.ErrNotFound, kindFromOp(op)))
 	default:
 		slog.Default().Error("instance-pg handler", "op", op, "err", err)
+		if writeTimedOut(w, err) {
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "internal")
 	}
 }

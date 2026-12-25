@@ -12,14 +12,22 @@ package notify
 // plain-text SMTP message.
 
 import (
+	"bytes"
+	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"mime"
+	"mime/quotedprintable"
 	"net"
+	"net/mail"
 	"net/smtp"
+	"net/textproto"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -268,7 +276,8 @@ func (d *Dispatcher) sendPushoverSync(ctx context.Context, token, user string, e
 // sendEmailSync delivers an Event as a plain-text email over SMTP.
 // Config carries {host, port, username, password, from, to}. Port 465
 // is SMTPS (TLS from the first byte); on any other port STARTTLS is used
-// when the server offers it. `to` may be a comma-separated list.
+// when the server offers it. `to` may be a comma-separated list; an address
+// the server refuses doesn't keep the mail from the others, but is reported.
 func (d *Dispatcher) sendEmailSync(ctx context.Context, cfg map[string]any, e Event) error {
 	host, _ := cfg["host"].(string)
 	from, _ := cfg["from"].(string)
@@ -278,34 +287,26 @@ func (d *Dispatcher) sendEmailSync(ctx context.Context, cfg map[string]any, e Ev
 	if host == "" || from == "" || toRaw == "" {
 		return fmt.Errorf("email channel needs host, from and to")
 	}
-	port := "587"
-	if p, ok := cfg["port"].(string); ok && p != "" {
-		port = p
+	port, err := SMTPPort(cfg["port"])
+	if err != nil {
+		return fmt.Errorf("email channel needs a valid port: %w", err)
 	}
-	recipients := make([]string, 0, 4)
-	for _, r := range strings.Split(toRaw, ",") {
-		if r = strings.TrimSpace(r); r != "" {
-			recipients = append(recipients, r)
-		}
+	sender := &mail.Address{Address: from}
+	if a, err := mail.ParseAddress(from); err == nil {
+		sender = a
 	}
+	recipients, header := splitRecipients(toRaw)
 	if len(recipients) == 0 {
 		return fmt.Errorf("email channel has no valid recipients")
 	}
-
-	subject := severityEmoji(e) + " " + e.Title
-	msg := "From: " + from + "\r\n" +
-		"To: " + strings.Join(recipients, ", ") + "\r\n" +
-		"Subject: " + mime.BEncoding.Encode("UTF-8", subject) + "\r\n" +
-		"Content-Type: text/plain; charset=UTF-8\r\n" +
-		"\r\n" +
-		plainSummary(e, 0) + "\r\n"
 
 	var auth smtp.Auth
 	if username != "" {
 		auth = smtp.PlainAuth("", username, password, host)
 	}
 
-	if err := smtpSendMail(ctx, host, port, port == "465", auth, from, recipients, []byte(msg)); err != nil {
+	msg := emailMessage(sender, header, severityEmoji(e)+" "+e.Title, plainSummary(e, 0))
+	if err := smtpSendMail(ctx, host, port, port == "465", auth, sender.Address, recipients, msg); err != nil {
 		// Context cancellation closes the conn mid-conversation, which
 		// surfaces as an opaque I/O error — report the cancellation.
 		if cerr := ctx.Err(); cerr != nil {
@@ -314,6 +315,93 @@ func (d *Dispatcher) sendEmailSync(ctx context.Context, cfg map[string]any, e Ev
 		return fmt.Errorf("smtp: %w", err)
 	}
 	return nil
+}
+
+// SMTPPort reads a channel's port, text or a JSON number; empty is 587.
+func SMTPPort(v any) (string, error) {
+	s := ""
+	switch p := v.(type) {
+	case nil:
+	case string:
+		s = strings.TrimSpace(p)
+	case float64:
+		s = strconv.FormatFloat(p, 'f', -1, 64)
+	default:
+		return "", fmt.Errorf("port %v is not a number", v)
+	}
+	if s == "" {
+		return "587", nil
+	}
+	if n, err := strconv.ParseUint(s, 10, 16); err != nil || n == 0 {
+		return "", fmt.Errorf("port %q is not between 1 and 65535", s)
+	}
+	return s, nil
+}
+
+// splitRecipients reads the comma-separated "to" of a channel: the bare
+// addresses for the envelope, and how the To header shows them.
+func splitRecipients(raw string) (addrs, header []string) {
+	if list, err := mail.ParseAddressList(raw); err == nil {
+		for _, a := range list {
+			addrs = append(addrs, a.Address)
+			header = append(header, headerAddress(a))
+		}
+		return addrs, header
+	}
+	for _, r := range strings.Split(raw, ",") {
+		if r = strings.TrimSpace(r); r != "" {
+			addrs = append(addrs, r)
+		}
+	}
+	return addrs, addrs
+}
+
+func headerAddress(a *mail.Address) string {
+	if a.Name == "" {
+		return a.Address
+	}
+	return a.String()
+}
+
+// emailMessage renders a plain-text mail. Quoted-printable keeps every line
+// under the 998 characters SMTP allows; log lines are often longer.
+func emailMessage(from *mail.Address, to []string, subject, body string) []byte {
+	_, domain, _ := strings.Cut(from.Address, "@")
+	var b bytes.Buffer
+	for _, h := range [][2]string{
+		{"From", headerAddress(from)},
+		{"To", strings.Join(to, ",\r\n ")},
+		{"Subject", strings.ReplaceAll(mime.BEncoding.Encode("UTF-8", subject), "?= =?", "?=\r\n =?")},
+		{"Date", time.Now().Format(time.RFC1123Z)},
+		{"Message-ID", "<" + rand.Text() + "@" + cmp.Or(domain, "kuso") + ">"},
+		{"MIME-Version", "1.0"},
+		{"Content-Type", "text/plain; charset=UTF-8"},
+		{"Content-Transfer-Encoding", "quoted-printable"},
+	} {
+		b.WriteString(h[0] + ": " + h[1] + "\r\n")
+	}
+	b.WriteString("\r\n")
+	qp := quotedprintable.NewWriter(&b)
+	_, _ = io.WriteString(qp, body+"\n") // a bytes.Buffer takes every write
+	_ = qp.Close()
+	return b.Bytes()
+}
+
+// refusedRecipientsError: the mail server turned down some addresses.
+type refusedRecipientsError struct {
+	refused []string // "<address>: <answer>"
+	// sent: the others got the mail, so it must not be sent again.
+	sent bool
+	// final: no address may be taken later (every answer was a 5xx).
+	final bool
+}
+
+func (e *refusedRecipientsError) Error() string {
+	who := "every recipient"
+	if e.sent {
+		who = "some recipients"
+	}
+	return "the mail server refused " + who + ": " + strings.Join(e.refused, "; ")
 }
 
 // smtpIsReservedIP guards the SMTP dial against reserved/private
@@ -410,10 +498,22 @@ func smtpSendMail(ctx context.Context, host, port string, implicitTLS bool, auth
 	if err := c.Mail(from); err != nil {
 		return err
 	}
+	refused := &refusedRecipientsError{final: true}
 	for _, rcpt := range recipients {
-		if err := c.Rcpt(rcpt); err != nil {
-			return err
+		err := c.Rcpt(rcpt)
+		if err == nil {
+			refused.sent = true
+			continue
 		}
+		var answer *textproto.Error
+		if !errors.As(err, &answer) {
+			return err // the connection, not the address
+		}
+		refused.refused = append(refused.refused, rcpt+": "+answer.Error())
+		refused.final = refused.final && answer.Code >= 500
+	}
+	if !refused.sent {
+		return refused
 	}
 	wc, err := c.Data()
 	if err != nil {
@@ -426,5 +526,10 @@ func smtpSendMail(ctx context.Context, host, port string, implicitTLS bool, auth
 	if err := wc.Close(); err != nil {
 		return err
 	}
-	return c.Quit()
+	// The server has the mail. A connection lost now must not send it again.
+	_ = c.Quit()
+	if len(refused.refused) > 0 {
+		return refused
+	}
+	return nil
 }

@@ -99,5 +99,8 @@ func (h *EnvIsolationHandler) fail(w http.ResponseWriter, project string, err er
 		return
 	}
 	h.Logger.Error("env isolation", "project", project, "err", err)
+	if writeTimedOut(w, err) {
+		return
+	}
 	writeErr(w, http.StatusInternalServerError, "env isolation: internal error")
 }

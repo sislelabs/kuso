@@ -44,6 +44,18 @@ func TestComputeAddons_InstanceTenantPendingFirstBackup(t *testing.T) {
 	}
 }
 
+// Kubernetes refuses this schedule, and with it the whole Helm release.
+func TestComputeAddons_InvalidScheduleIsReported(t *testing.T) {
+	t.Parallel()
+	kc := instanceKube(t, []*unstructured.Unstructured{
+		addonCR(t, "acme-pg", "acme", kube.KusoAddonSpec{Kind: "postgres", Backup: &kube.KusoBackup{Schedule: "0 25 * * *"}}),
+	})
+	rows, _ := ComputeAddons(context.Background(), kc, "kuso")
+	if r := rowFor(t, rows, "acme-pg"); r.Healthy || !strings.Contains(r.Detail, "refuses the schedule") {
+		t.Errorf("status = %+v", r)
+	}
+}
+
 // An unscheduled native database is unprotected data, not a neutral gap;
 // an unscheduled cache, external addon or env clone is not.
 func TestComputeAddons_UnscheduledDatabaseUnprotected(t *testing.T) {

@@ -26,6 +26,8 @@ Use it in one of two ways:
                  Settings -> Webhooks, content type application/json, "Just
                  the push event"). kuso builds pushes to a branch one of the
                  service's environments deploys and ignores everything else.
+                 GitLab, Gitea, Forgejo and Bitbucket push webhooks work the
+                 same way.
   PR previews    GitLab, Gitea and Forgejo: also send merge request / pull
                  request events and set the webhook's secret token (GitLab)
                  or secret (Gitea, Forgejo) to the hook's webhook secret

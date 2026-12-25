@@ -35,7 +35,10 @@ type DepsHandler struct {
 	PRs BumpPRLister
 	// Installation resolves repos whose services pin no installation.
 	Installation deps.InstallationResolver
-	Logger       *slog.Logger
+	// MissingPermissions lists what an installation lacks for a run, so the
+	// list says why its repos get no PRs; nil = not checked.
+	MissingPermissions func(ctx context.Context, inst int64) ([]string, error)
+	Logger             *slog.Logger
 }
 
 func (h *DepsHandler) Mount(r chi.Router) {
@@ -106,11 +109,30 @@ func (h *DepsHandler) ListPRs(w http.ResponseWriter, r *http.Request) {
 			results[i], errs[i] = h.PRs.ListBumpPRs(ctx, j.inst, j.repo.Owner, j.repo.Repo)
 		}()
 	}
+	missing := make(map[int64]error)
+	if h.MissingPermissions != nil {
+		for _, j := range jobs {
+			if _, ok := missing[j.inst]; ok {
+				continue
+			}
+			lacks, err := h.MissingPermissions(ctx, j.inst)
+			if err != nil {
+				h.Logger.Warn("deps prs: check permissions", "installation", j.inst, "err", err)
+			}
+			missing[j.inst] = nil
+			if len(lacks) > 0 {
+				missing[j.inst] = deps.PermissionError(j.inst, lacks)
+			}
+		}
+	}
 	wg.Wait()
 
 	prs := []github.BumpPR{}
 	repoErrs := []depsRepoError{}
 	for i, j := range jobs {
+		if err := missing[j.inst]; err != nil {
+			repoErrs = append(repoErrs, depsRepoError{j.project, j.repo.Owner + "/" + j.repo.Repo, err.Error()})
+		}
 		if errs[i] != nil {
 			h.Logger.Warn("deps prs: list", "project", j.project, "repo", j.repo.Owner+"/"+j.repo.Repo, "err", errs[i])
 			repoErrs = append(repoErrs, depsRepoError{j.project, j.repo.Owner + "/" + j.repo.Repo, errs[i].Error()})

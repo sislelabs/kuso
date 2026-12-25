@@ -30,15 +30,12 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
-	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/kube"
 )
@@ -62,8 +59,9 @@ type AddDomainRequest struct {
 // with a different TLS setting is a way to flip the flag).
 //
 // Returns ErrConflict if the host is already present with the same TLS
-// flag — that way an idempotent retry surfaces clearly without a noop
-// round-trip rewriting the same spec. (HTTP layer maps to 409.)
+// flag and served — that way an idempotent retry surfaces clearly without a
+// noop round-trip rewriting the same spec. (HTTP layer maps to 409.) A retry
+// of an add that did not reach the production environment finishes it.
 func (s *Service) AddDomain(ctx context.Context, project, service string, req AddDomainRequest) (*kube.KusoService, error) {
 	host := strings.ToLower(strings.TrimSpace(req.Host))
 	if host == "" {
@@ -96,6 +94,11 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 	if err != nil {
 		return nil, err
 	}
+	ctx, unlock, err := s.lockServiceHosts(ctx, project, service, host)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	// Refuse a host another env already serves before writing anything;
 	// the production mirror below would otherwise reject it after the
 	// service spec was already saved.
@@ -116,6 +119,7 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 		return nil, err
 	}
 	var dupConflict bool
+	var stored kube.KusoDomain
 	var before []kube.KusoDomain
 	updated, err := s.updateOwnedServiceWithRetry(ctx, ns, project, service, func(svc *kube.KusoService) error {
 		before = slices.Clone(svc.Spec.Domains)
@@ -126,8 +130,10 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 				sameRules := cur.KusoDomainRules.Equal(rules) || (rules.IsZero() && !req.Replace)
 				if cur.TLSSecret == req.TLSSecret && sameRules {
 					dupConflict = true
+					stored = *cur
 					return kube.ErrAbortRetry
 				}
+				oweDomains(svc, host)
 				cur.TLSSecret = req.TLSSecret
 				cur.TLS = DomainServesTLS(*cur)
 				if !sameRules {
@@ -139,13 +145,27 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 		added := kube.KusoDomain{Host: host, TLSSecret: req.TLSSecret, KusoDomainRules: rules}
 		added.TLS = DomainServesTLS(added)
 		svc.Spec.Domains = append(svc.Spec.Domains, added)
+		oweDomains(svc, host)
 		return checkRedirectChains(serviceDomains(svc.Spec.Domains))
 	})
 	if dupConflict {
-		return nil, fmt.Errorf("%w: domain %q already configured", ErrConflict, host)
-	}
-	if err != nil {
+		env, err := s.productionEnvOf(ctx, ns, project, service)
+		if err != nil {
+			return nil, err
+		}
+		if env == nil || serves(env, stored) {
+			return nil, fmt.Errorf("%w: domain %q already configured", ErrConflict, host)
+		}
+		// An earlier add saved the domain but did not reach the environment.
+		rules, req.Replace = stored.KusoDomainRules, true
+		if updated, err = s.getOwnedService(ctx, ns, project, service); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
 		return nil, fmt.Errorf("update service: %w", err)
+	} else {
+		// Recorded even when the environment can't be written: it is saved.
+		defer recordServiceDomains(ctx, rev, project, service, "domain add "+host, before, updated)
 	}
 	// Mirror the domain onto the PRODUCTION env so it actually reaches
 	// the Ingress + TLS cert. The chart renders hosts/certs from the env
@@ -170,7 +190,7 @@ func (s *Service) AddDomain(ctx context.Context, project, service string, req Ad
 			return updated, fmt.Errorf("mirror domain to production env: %w", perr)
 		}
 	}
-	recordServiceDomains(ctx, rev, project, service, "domain add "+host, before, updated)
+	s.clearOwedDomains(ctx, ns, updated, host)
 	return updated, nil
 }
 
@@ -191,6 +211,11 @@ func (s *Service) RemoveDomain(ctx context.Context, project, service, host strin
 	}
 
 	ctx, rev := s.beginRevision(ctx)
+	ctx, unlock, err := s.lockServiceHosts(ctx, project, service, host)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	mu := s.lockService(project, service)
 	defer mu.Unlock()
 
@@ -217,13 +242,26 @@ func (s *Service) RemoveDomain(ctx context.Context, project, service, host strin
 			return kube.ErrAbortRetry
 		}
 		svc.Spec.Domains = out
+		oweDomains(svc, host)
 		return nil
 	})
 	if notFound {
-		return nil, fmt.Errorf("%w: domain %q", ErrNotFound, host)
-	}
-	if err != nil {
+		env, err := s.productionEnvOf(ctx, ns, project, service)
+		if err != nil {
+			return nil, err
+		}
+		if env == nil || !extraHost(env, host) {
+			return nil, fmt.Errorf("%w: domain %q", ErrNotFound, host)
+		}
+		// Production still serves it: an earlier remove did not reach it.
+		if updated, err = s.getOwnedService(ctx, ns, project, service); err != nil {
+			return nil, err
+		}
+	} else if err != nil {
 		return nil, fmt.Errorf("update service: %w", err)
+	} else {
+		// Recorded even when the environment can't be written: it is saved.
+		defer recordServiceDomains(ctx, rev, project, service, "domain remove "+host, before, updated)
 	}
 	// Mirror the removal onto the production env (see AddDomain). Idempotent
 	// — RemoveEnvDomain on an absent host is a no-op, so this is safe even
@@ -233,7 +271,7 @@ func (s *Service) RemoveDomain(ctx context.Context, project, service, host strin
 			return updated, fmt.Errorf("mirror domain removal to production env: %w", perr)
 		}
 	}
-	recordServiceDomains(ctx, rev, project, service, "domain remove "+host, before, updated)
+	s.clearOwedDomains(ctx, ns, updated, host)
 	return updated, nil
 }
 
@@ -331,6 +369,9 @@ func (s *Service) setEnvVarLocked(ctx context.Context, ns, project, service, nam
 		// the pod while `env list` still shows it (the koreni bug).
 		if err := s.attachServiceSecretToEnvs(ctx, ns, project, service); err != nil {
 			return nil, fmt.Errorf("attach managed secret to envs: %w", err)
+		}
+		if err := s.raiseServiceSecret(ctx, ns, project, service, name); err != nil {
+			return nil, err
 		}
 		// Value-only Secret changes do NOT restart pods on their own —
 		// the helm chart re-renders the Deployment only when a watched
@@ -701,7 +742,7 @@ func (s *Service) upsertManagedSecretKey(ctx context.Context, ns, project, servi
 		return err
 	}
 	s.Kube.KeepSecretValues(ctx, ns, project, service)
-	if err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	if err := kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 		return s.tryUpsertManagedSecretKey(ctx, ns, project, service, key, value, plain)
 	}); err != nil {
 		return err
@@ -803,7 +844,7 @@ func (s *Service) patchManagedSecretKey(ctx context.Context, ns, name, key, valu
 // lock) may have set a key since.
 func (s *Service) removeManagedSecretKey(ctx context.Context, ns, project, service, key string) (removed bool, err error) {
 	s.Kube.KeepSecretValues(ctx, ns, project, service)
-	err = retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	err = kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 		removed, err = s.tryRemoveManagedSecretKey(ctx, ns, project, service, key)
 		return err
 	})
@@ -849,8 +890,7 @@ func (s *Service) tryRemoveManagedSecretKey(ctx context.Context, ns, project, se
 // the changed Secret value. This is the minimal rollout equivalent to what
 // propagateChangedToEnvs achieves for spec-field changes — a value-only
 // Secret write leaves the env CRs otherwise untouched, so without this the
-// running pods keep the stale value until the next unrelated save. Mirrors
-// secrets.bumpRev (same {"spec":{"secretsRev":...}} patch shape).
+// running pods keep the stale value until the next unrelated save.
 func (s *Service) bumpSecretsRevForService(ctx context.Context, ns, project, service string) error {
 	if b := rolloutBatchFrom(ctx); b != nil {
 		b.markSecretsRev()
@@ -863,12 +903,9 @@ func (s *Service) bumpSecretsRevForService(ctx context.Context, ns, project, ser
 	if err != nil {
 		return fmt.Errorf("list envs for secretsRev bump: %w", err)
 	}
-	rev := strconv.FormatInt(time.Now().UnixMilli(), 10)
-	patch := fmt.Sprintf(`{"spec":{"secretsRev":%q}}`, rev)
 	var errs []error
 	for i := range envs {
-		if _, perr := s.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).
-			Patch(ctx, envs[i].Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); perr != nil {
+		if perr := s.Kube.BumpSecretsRev(ctx, ns, &envs[i]); perr != nil {
 			errs = append(errs, fmt.Errorf("patch env %s: %w", envs[i].Name, perr))
 		}
 	}

@@ -11,7 +11,11 @@
 
 package kusoApi
 
-import "github.com/go-resty/resty/v2"
+import (
+	"time"
+
+	"github.com/go-resty/resty/v2"
+)
 
 // NodeSummary mirrors server-go internal/nodeshape.Summary — the slim
 // per-node wire shape the UI consumes. Only kuso-managed labels are
@@ -156,8 +160,7 @@ func (k *KusoClient) ValidateNode(req ValidateNodeRequest) (*resty.Response, err
 // {"output": "<install log>", "nodeName": "<name>"}. On a remote-side
 // failure the server returns 502 with {"error", "output"}.
 func (k *KusoClient) JoinNode(req JoinNodeRequest) (*resty.Response, error) {
-	k.client.SetBody(req)
-	return k.client.Post("/api/kubernetes/nodes/join")
+	return k.postSlow("/api/kubernetes/nodes/join", req, 200*time.Second) // the server allows 3 min
 }
 
 // RemoveNode cordons → drains → deletes the node, optionally SSHing in
@@ -167,12 +170,11 @@ func (k *KusoClient) JoinNode(req JoinNodeRequest) (*resty.Response, error) {
 // node unless acceptDataLoss sets ?force=true, which is separate from the
 // body's drain Force.
 func (k *KusoClient) RemoveNode(name string, req RemoveNodeRequest, acceptDataLoss bool) (*resty.Response, error) {
-	k.client.SetBody(req)
 	path := "/api/kubernetes/nodes/" + esc(name) + "/remove"
 	if acceptDataLoss {
 		path += "?force=true"
 	}
-	return k.client.Post(path)
+	return k.postSlow(path, req, 150*time.Second) // the server allows 2 min
 }
 
 // NodeUpdates returns the per-node host package-update advisory.

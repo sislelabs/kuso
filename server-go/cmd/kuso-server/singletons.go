@@ -381,10 +381,14 @@ func (cp *controlPlane) startSweeps(workCtx context.Context) {
 	// haven't opted in.
 	if os.Getenv("KUSO_LOG_PARTITIONING") == "true" {
 		cp.goSafe(logger, "log-partition-migration", func() {
-			mctx, mcancel := context.WithTimeout(workCtx, 30*time.Minute)
-			defer mcancel()
-			if err := cp.database.Maintenance().MigrateLogLineToPartitioned(mctx, logger.With("component", "log-partition")); err != nil {
-				logger.Error("log-partition migration failed", "err", err)
+			if err := cp.database.Maintenance().MigrateLogLineToPartitioned(workCtx, logger.With("component", "log-partition")); err != nil {
+				logger.Error("log-partition migration stopped; the next start resumes it", "err", err)
+			}
+		})
+	} else {
+		cp.goSafe(logger, "log-partition-check", func() {
+			if st, err := cp.database.Maintenance().LogPartitionState(workCtx); err == nil && st.CopyPending {
+				logger.Warn("log-partition: an interrupted migration left lines in LogLine_legacy that search can't see; set KUSO_LOG_PARTITIONING=true to finish it")
 			}
 		})
 	}
@@ -419,6 +423,9 @@ func (cp *controlPlane) startSpecRepairs(workCtx context.Context) {
 	// registry, for the reason propagation-repair isn't.
 	if cp.binSvc.Enabled() {
 		cp.goSafe(logger, "trash-purge", func() { cp.binSvc.Run(workCtx) })
+	}
+	if cp.cronSvc != nil {
+		cp.goSafe(logger, "schedule-heal", func() { cp.cronSvc.HealSchedules(workCtx, logger.With("component", "schedule-heal")) })
 	}
 	cp.goSafe(logger, "platform-manifests", func() {
 		platformdrift.Run(workCtx, kc, cp.namespace, logger.With("component", "platform-manifests"))

@@ -19,7 +19,9 @@ import (
 type envPodMetrics struct {
 	Env    string `json:"env"`
 	Window string `json:"window,omitempty"`
-	Pods   []struct {
+	// nil from servers that don't report it.
+	MetricsAvailable *bool `json:"metricsAvailable,omitempty"`
+	Pods             []struct {
 		Pod           string `json:"pod"`
 		Timestamp     string `json:"timestamp,omitempty"`
 		CPUMillicores int64  `json:"cpuMillicores"`
@@ -144,7 +146,9 @@ means nothing hit the env in the window.`,
 			}
 
 			fmt.Printf("env %s\n", envCR)
-			if len(pods.Pods) == 0 {
+			if pods.MetricsAvailable != nil && !*pods.MetricsAvailable {
+				fmt.Println("no pod metrics: metrics-server didn't answer (is it installed?), so usage is unknown")
+			} else if len(pods.Pods) == 0 {
 				fmt.Println("no pod metrics (scaled to zero, or metrics-server has no sample yet)")
 			} else {
 				t := tablewriter.NewWriter(os.Stdout)

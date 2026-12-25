@@ -57,7 +57,7 @@ var wantLoops = map[string]map[string]string{
 		"updater":      "", "resume-pending-seeds": "", "addon-boot-heal": "", "db-outage-report": "", "secretguard": "",
 		"heartbeat": "", "preview-cleanup": "", "finalizer-sweep": "", "helm-history": "", "controlplane-backup-key": "",
 		"daily-cleanup": "", "log-partition-migration": "", "platformharden": "", "propagation-repair": "", "env-group-ops": "",
-		"rename-repair": "", "addon-mounts-repair": "", "trash-purge": "", "platform-manifests": "",
+		"rename-repair": "", "schedule-heal": "", "addon-mounts-repair": "", "trash-purge": "", "platform-manifests": "",
 		"shared-env-keys-migration": "", "subscribed-addons-migration": "", "production-rule-notice": "",
 	},
 	clusterSingles: {
@@ -82,7 +82,7 @@ var wantLoops = map[string]map[string]string{
 		"remediate":          serverstate.LoopAutoRemediate,
 		"envisolation-sync":  "", "vulnscan-worker": "", "drains": "", "backupsecret-heal": "", "backup-scoped-keys": "",
 		"backupgate": "", "backup-jobs": "", "restore-finisher": "", "clusterstate": "", "credential-recovery": "",
-		"collation-watch": "", "addon-upgrade": "", "rehearsals": "", "pitr": "", "host-claim-audit": "",
+		"collation-watch": "", "addon-upgrade": "", "addon-workload-heal": "", "rehearsals": "", "pitr": "", "host-claim-audit": "",
 	},
 }
 

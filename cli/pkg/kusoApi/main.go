@@ -410,6 +410,29 @@ func (k *KusoClient) Download(path string) (*resty.Response, error) {
 	return resp, nil
 }
 
+// postSlow POSTs a call the server itself may take minutes over, with room
+// for its answer instead of the per-request timeout.
+func (k *KusoClient) postSlow(path string, body any, timeout time.Duration) (*resty.Response, error) {
+	if err := k.ensureReady(); err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	r := k.client.dl.R()
+	if k.client.session != "" {
+		r.SetHeader(SessionHeader, k.client.session)
+	}
+	return r.SetContext(ctx).
+		SetAuthScheme("Bearer").
+		SetAuthToken(k.client.token).
+		SetHeader("Host", k.client.host).
+		SetHeader("Accept", "application/json").
+		SetHeader("Content-Type", "application/json").
+		SetHeader("User-Agent", k.client.ua).
+		SetBody(body).
+		Post(path)
+}
+
 // RawGet hits an arbitrary path under the configured base URL. Used
 // by the few endpoints that don't have a typed wrapper yet (system
 // version checks, etc.). Path must start with "/".

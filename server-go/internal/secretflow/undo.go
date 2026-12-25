@@ -17,7 +17,8 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/client-go/dynamic"
 	typedcorev1 "k8s.io/client-go/kubernetes/typed/core/v1"
-	"k8s.io/client-go/util/retry"
+
+	"kuso/server/internal/kube"
 )
 
 // A request is judged write by write, so a refusal can come after writes of
@@ -145,7 +146,7 @@ func undoWrite(ri dynamic.ResourceInterface, was, wrote *unstructured.Unstructur
 		if len(paths) == 0 {
 			return nil
 		}
-		return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		return kube.RetryOnConflict(kube.DefaultRetry, func() error {
 			now, err := ri.Get(ctx, was.GetName(), metav1.GetOptions{})
 			if apierrors.IsNotFound(err) {
 				return undoDelete(ri, was)(ctx)
@@ -255,7 +256,7 @@ func undoSecretWrite(si typedcorev1.SecretInterface, was, wrote *corev1.Secret) 
 		if len(data)+len(labels)+len(annos) == 0 {
 			return nil
 		}
-		return retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		return kube.RetryOnConflict(kube.DefaultRetry, func() error {
 			now, err := si.Get(ctx, was.Name, metav1.GetOptions{})
 			if apierrors.IsNotFound(err) {
 				return undoSecretDelete(si, was)(ctx)

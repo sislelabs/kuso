@@ -2,6 +2,7 @@ package projects
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -475,12 +476,31 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		return nil, err
 	}
 	if existing, err := s.Kube.GetKusoService(ctx, ns, fqn); err == nil && existing != nil {
-		return nil, fmt.Errorf("%w: service %s/%s already exists", ErrConflict, project, req.Name)
+		_, free := s.createCut(ctx, existing)
+		if free && !checkOnly {
+			if free, err = s.settleCreate(ctx, ns, project, req.Name); err != nil {
+				return nil, err
+			}
+		}
+		if !free {
+			return nil, fmt.Errorf("%w: service %s/%s already exists", ErrConflict, project, req.Name)
+		}
 	} else if err != nil && !apierrors.IsNotFound(err) {
 		return nil, fmt.Errorf("preflight: %w", err)
 	}
 	if err := s.checkReleaseNameFree(ctx, ns, fqn, fqn+"-production"); err != nil {
 		return nil, err
+	}
+	if !checkOnly && len(req.Domains) > 0 {
+		hosts := make([]string, len(req.Domains))
+		for i, d := range req.Domains {
+			hosts[i] = d.Host
+		}
+		var unlock func()
+		if ctx, unlock, err = s.lockHosts(ctx, ns, fqn+"-production", hosts...); err != nil {
+			return nil, err
+		}
+		defer unlock()
 	}
 	if err := s.checkDomainsFree(ctx, project, req.Name, nil, req.Domains); err != nil {
 		return nil, err
@@ -620,6 +640,12 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	if err != nil {
 		return nil, err
 	}
+	if err := validateResources(resources, scale); err != nil {
+		if req.Resources == nil {
+			return nil, fmt.Errorf("%w (from the pod size; an admin can correct it: kuso instance-config podsize list)", err)
+		}
+		return nil, err
+	}
 	if err := validateScaleCeiling(scale, resources); err != nil {
 		return nil, err
 	}
@@ -718,6 +744,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	}
 	// The CR first: it is what makes the name this call's, and with it every
 	// Secret below.
+	markCreating(svc, secretValues)
 	created, err := s.Kube.CreateKusoService(ctx, ns, svc)
 	if err != nil {
 		if apierrors.IsAlreadyExists(err) {
@@ -725,28 +752,31 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		}
 		return nil, fmt.Errorf("create service: %w", err)
 	}
-	dropToken := func() {}
+	// Best effort: the marker lets the repair loop remove what is left.
+	stored := 0
+	undo := func() {
+		keys := make([]string, stored)
+		for i := range keys {
+			keys[i] = secretValues[i].Name
+		}
+		if err := s.undoCreate(ctx, ns, project, req.Name, keys); err != nil {
+			slog.WarnContext(ctx, "create service: could not undo a failed create", "service", fqn, "err", err)
+		}
+	}
 	if storeToken {
 		if _, err := s.storeRepoToken(ctx, project, req.Name, req.Repo.Token); err != nil {
-			_ = s.Kube.DeleteKusoService(ctx, ns, fqn)
+			undo()
 			return nil, err
 		}
-		dropToken = func() { _ = s.deleteRepoTokenSecret(ctx, ns, project, req.Name) }
 	}
 	// Secret-stored create values land before the production env exists,
 	// so its first pod already reads them (the env mounts <svc>-secrets).
-	dropSecrets := func(vals []EnvValue) {
-		for _, v := range vals {
-			_, _ = s.removeManagedSecretKey(ctx, ns, project, req.Name, v.Name)
-		}
-	}
-	for i, v := range secretValues {
+	for _, v := range secretValues {
 		if err := s.upsertManagedSecretKey(ctx, ns, project, req.Name, v.Name, v.Value, plainUnlessCredential(v.Name, v.Value)); err != nil {
-			dropSecrets(secretValues[:i])
-			dropToken()
-			_ = s.Kube.DeleteKusoService(ctx, ns, fqn)
+			undo()
 			return nil, fmt.Errorf("store variables: %w", err)
 		}
+		stored++
 	}
 
 	// Auto-create production env. Image is left blank — first build
@@ -871,6 +901,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	}
 	env.Spec.InheritService(&proj.Spec, &created.Spec)
 	if env.Spec.Files, err = s.envFiles(ctx, ns, project, req.Name, created.Spec.Files, env); err != nil {
+		undo()
 		return nil, err
 	}
 	if envPendingImage != nil {
@@ -879,12 +910,11 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		kube.StampPromotedAt(env, time.Now())
 	}
 	if _, err := s.Kube.CreateKusoEnvironment(ctx, ns, env); err != nil {
-		// Best-effort cleanup so we don't leak a service without its env.
-		dropToken()
-		dropSecrets(secretValues)
-		_ = s.Kube.DeleteKusoService(ctx, ns, fqn)
+		undo()
 		return nil, fmt.Errorf("create production env: %w", err)
 	}
+	s.doneCreating(ctx, ns, fqn)
+	delete(created.Annotations, annCreating)
 	s.levelNewEnv(ctx, ns, project, req.Name, env, created.Spec, nil)
 	// An image service's first tag is the oldest release it can roll back
 	// to, so it gets a replayable revision like every later tag change.
@@ -926,8 +956,11 @@ func newServiceScale(req CreateServiceRequest, createVolumes []kube.KusoVolume) 
 	scale := &kube.KusoScaleSpec{Max: 5, TargetCPU: 70}
 	scale.SetMin(1)
 	if req.Scale != nil {
-		if req.Scale.Min > 0 {
-			scale.SetMin(req.Scale.Min)
+		if req.Scale.Min != nil {
+			if *req.Scale.Min < 0 {
+				return nil, fmt.Errorf("%w: scale.min must be >= 0", ErrInvalid)
+			}
+			scale.SetMin(*req.Scale.Min)
 		}
 		if req.Scale.Max > 0 {
 			scale.Max = req.Scale.Max
@@ -1005,9 +1038,6 @@ func (s *Service) newServiceResources(ctx context.Context, project string, req C
 	switch {
 	case sized:
 	case req.Resources != nil:
-		if err := validateResources(*req.Resources); err != nil {
-			return nil, err
-		}
 		if len(*req.Resources) > 0 {
 			resources = *req.Resources
 		}
@@ -1504,13 +1534,14 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 		svc.Spec.Release != nil && len(svc.Spec.Release.Command) > 0 &&
 		svc.Spec.RegistryImage() {
 		envPendingImage = svc.Spec.Image
-	} else {
+	} else if svc.Spec.RegistryImage() {
 		envImage = svc.Spec.Image
 	}
 
 	if prod, err := s.Kube.GetKusoEnvironment(ctx, ns, productionEnvName(project, service)); err == nil {
 		envFromSecrets = orderLikeProduction(prod, envFromSecrets, envCloneByOrigin)
 	}
+	envFromSecrets = kube.CloneConnsLast(envFromSecrets, req.Name, kube.ServiceSecretName(project, service))
 	env := &kube.KusoEnvironment{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: envCRName,
@@ -3066,6 +3097,18 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		}
 	}
 
+	if req.Domains != nil && !checkOnly {
+		cur, err := s.GetService(ctx, project, service)
+		if err != nil {
+			return nil, err
+		}
+		var unlock func()
+		hosts := append(changedDomains(cur.Spec.Domains, convertDomains(*req.Domains)), owedDomains(cur)...)
+		if ctx, unlock, err = s.lockServiceHosts(ctx, project, service, hosts...); err != nil {
+			return nil, err
+		}
+		defer unlock()
+	}
 	defer s.lockServiceHeld(ctx, project, service)()
 
 	// Ensure the service exists up front so a missing CR returns the
@@ -3126,7 +3169,6 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 	var oldEffBranch, newEffBranch string
 	var before PatchServiceRequest
 	var undoable bool
-	var oldDomains []kube.KusoDomain
 	// A supplied repo clone token is stored ONCE here, before the retry
 	// loop — storing it inside the closure would re-write the Secret on
 	// every 409 retry. newRepoTokenSecret carries the resulting Secret name
@@ -3142,6 +3184,11 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 	var replayed []byte
 	mutate := func(svc *kube.KusoService) error {
 		before, undoable = inversePatch(req, svc.Spec)
+		resourcesBefore := svc.Spec.Resources
+		var scaleBefore *kube.KusoScaleSpec
+		if svc.Spec.Scale != nil {
+			scaleBefore = new(*svc.Spec.Scale)
+		}
 		if revertOf(ctx) != "" {
 			replayed, _ = json.Marshal(svc.Spec)
 		}
@@ -3169,8 +3216,9 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		}
 		domainsChanged := false
 		if req.Domains != nil {
-			oldDomains = append([]kube.KusoDomain(nil), svc.Spec.Domains...)
-			svc.Spec.Domains = convertDomains(*req.Domains)
+			domains := convertDomains(*req.Domains)
+			oweDomains(svc, changedDomains(svc.Spec.Domains, domains)...)
+			svc.Spec.Domains = domains
 			domainsChanged = true
 		}
 		internalChanged := false
@@ -3280,9 +3328,7 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		if req.Resources != nil {
 			// Replace verbatim. An empty/nil map clears resources (chart
 			// falls back to its default). The map is the k8s
-			// ResourceRequirements shape; we don't validate the inner
-			// quantities here — kube rejects a malformed quantity at apply
-			// time with a clear error, and the UI sends well-formed values.
+			// ResourceRequirements shape, checked below.
 			if len(*req.Resources) == 0 {
 				svc.Spec.Resources = nil
 			} else {
@@ -3293,6 +3339,9 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		// Only when this request touches scale or resources: a service
 		// set up before the rule existed keeps accepting unrelated edits.
 		if req.Scale != nil || req.Resources != nil {
+			if err := validateNewResources(resourcesBefore, svc.Spec.Resources, scaleBefore, svc.Spec.Scale); err != nil {
+				return err
+			}
 			if err := validateScaleCeiling(svc.Spec.Scale, svc.Spec.Resources); err != nil {
 				return err
 			}
@@ -3387,6 +3436,11 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 				return err
 			}
 			imageChanged = true
+		}
+		// A new environment would start on the image of a service that
+		// builds its own.
+		if runtimeChanged && svc.Spec.Runtime != "image" && svc.Spec.Runtime != "worker" {
+			svc.Spec.Image = nil
 		}
 		if req.Dockerfile != nil {
 			if err := validateDockerfile(*req.Dockerfile); err != nil {
@@ -3538,7 +3592,7 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 	// a PATCH (and `kuso apply`) reports success while no Ingress changes.
 	var domainErr error
 	if changed.Domains {
-		domainErr = s.mirrorDomainDiffToProduction(ctx, project, service, oldDomains, updated.Spec.Domains)
+		domainErr = s.settleDomains(ctx, ns, project, service, updated, owedDomains(updated))
 	}
 	// Recorded even when propagation above failed — the spec change is real.
 	if now, _ := json.Marshal(updated.Spec); s.RecordRevision != nil && !bytes.Equal(now, replayed) {
@@ -3589,6 +3643,7 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 	// old path." Empty URL clears the repo.
 	if req.Repo.URL == "" {
 		svc.Spec.Repo = nil
+		delete(svc.Annotations, kube.AnnotationGithubRepo)
 	} else {
 		if err := validateRepoPath(req.Repo.Path); err != nil {
 			return err
@@ -3626,6 +3681,10 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 		if newRepoTokenSecret != "" {
 			ref.TokenSecret = newRepoTokenSecret
 		}
+		otherInstallation := req.Repo.InstallationID > 0 && (svc.Spec.Github == nil || svc.Spec.Github.InstallationID != req.Repo.InstallationID)
+		if !editsSameRepo(svc.Spec.Repo, ref, req.Repo.Token != "" || otherInstallation) {
+			delete(svc.Annotations, kube.AnnotationGithubRepo)
+		}
 		svc.Spec.Repo = ref
 	}
 	// installationId is recorded so the build path can mint a
@@ -3635,6 +3694,18 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 		svc.Spec.Github = &kube.KusoServiceGithubSpec{InstallationID: req.Repo.InstallationID}
 	}
 	return nil
+}
+
+// editsSameRepo reports whether next is the GitHub repo old was, with
+// another branch, path, spelling or credential (accessChanged): the id
+// recorded for it still counts.
+// Saving the repo as it is, on the other hand, is how a user accepts
+// another repository that took over the name.
+func editsSameRepo(old, next *kube.KusoRepoRef, accessChanged bool) bool {
+	if old == nil || next == nil || kube.GithubFullName(old.URL) != kube.GithubFullName(next.URL) {
+		return false
+	}
+	return accessChanged || old.URL != next.URL || old.DefaultBranch != next.DefaultBranch || cmp.Or(old.Path, ".") != cmp.Or(next.Path, ".")
 }
 
 func patchVolumes(svc *kube.KusoService, volumes []VolumePatch) error {
@@ -4305,11 +4376,6 @@ func validatePatchRequest(req *PatchServiceRequest) ([]string, error) {
 	}
 	if req.Volumes != nil {
 		if err := validateVolumes(*req.Volumes); err != nil {
-			return nil, err
-		}
-	}
-	if req.Resources != nil {
-		if err := validateResources(*req.Resources); err != nil {
 			return nil, err
 		}
 	}

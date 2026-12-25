@@ -87,7 +87,7 @@ type UsageResponse struct {
 	Totals []db.CostTotal     `json:"totals"`
 	Rates  UsageRates         `json:"rates"`
 	// Projected is the next-30-days projection in operator currency.
-	// Trivial extrapolation: scale Totals × (30/days). Operators see
+	// Trivial extrapolation: scale Totals × (30 / days with samples). Operators see
 	// "if usage continues, you'll spend $X next month" as the
 	// headline.
 	Projected UsageProjection `json:"projected"`
@@ -143,6 +143,12 @@ func (h *UsageHandler) Get(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
 	}
+	sampled, err := h.DB.NodeSampledDays(ctx, days)
+	if err != nil {
+		h.logErr("usage: node samples", err)
+		writeErr(w, http.StatusInternalServerError, "internal")
+		return
+	}
 	rates := readRates(h.Cfg)
 	resp := UsageResponse{
 		Days:   days,
@@ -150,7 +156,7 @@ func (h *UsageHandler) Get(w http.ResponseWriter, r *http.Request) {
 		Totals: totals,
 		Rates:  rates,
 	}
-	resp.Projected = project(totals, rates, days)
+	resp.Projected = project(totals, rates, sampled)
 	writeJSON(w, http.StatusOK, resp)
 }
 
@@ -203,6 +209,12 @@ func (h *UsageHandler) GetProjects(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
 	}
+	sampled, err := h.DB.ProjectSampledDays(ctx, days)
+	if err != nil {
+		h.logErr("usage: project samples", err)
+		writeErr(w, http.StatusInternalServerError, "internal")
+		return
+	}
 	totals := db.ProjectCostTotals(daily, days)
 	rates := readRates(h.Cfg)
 	var live map[string]bool
@@ -219,10 +231,7 @@ func (h *UsageHandler) GetProjects(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	scale := 30.0 / float64(days)
-	if days <= 0 {
-		scale = 1
-	}
+	scale := monthScale(sampled)
 	var clusterCPUMilli int64
 	var clusterMemGB float64
 	for _, t := range totals {
@@ -299,15 +308,20 @@ func readRates(cfg *config.Service) UsageRates {
 	return r
 }
 
+// monthScale turns usage over sampledDays into usage over 30 days.
+func monthScale(sampledDays float64) float64 {
+	if sampledDays <= 0 {
+		return 1
+	}
+	return 30 / sampledDays
+}
+
 // project extrapolates the windowed totals to a 30-day projection
 // at the configured rates. cpuMilliHours / 1000 = cpu-hours;
 // memGBHours stays as-is. Sum per-node first to keep cluster total
 // accurate.
-func project(totals []db.CostTotal, rates UsageRates, windowDays int) UsageProjection {
-	if windowDays <= 0 {
-		windowDays = 30
-	}
-	scale := 30.0 / float64(windowDays)
+func project(totals []db.CostTotal, rates UsageRates, sampledDays float64) UsageProjection {
+	scale := monthScale(sampledDays)
 	var cpuMilliHr int64
 	var memGBHr float64
 	for _, t := range totals {

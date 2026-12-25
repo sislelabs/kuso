@@ -29,7 +29,7 @@ import {
   type StagedService,
 } from "@/features/staged";
 import { buildServicePatch } from "@/components/service/overlay/settings/buildServicePatch";
-import type { KusoService } from "@/types/projects";
+import type { KusoEnvVar, KusoService } from "@/types/projects";
 import { useAddons, useProject } from "@/features/projects";
 import { addonShortByConnSecret, envScopesOf } from "@/components/service/envVarTransforms";
 import { snapshotRollout, trackRollout } from "@/features/projects/rolloutToast";
@@ -148,10 +148,11 @@ export function StagedReviewDialog({
   });
   const addons = useAddons(open ? project : "");
   const proj = useProject(open ? project : "");
+  const toLive = (vars: readonly KusoEnvVar[]) =>
+    liveEnv(vars, project, addonShortByConnSecret(addons.data ?? [], project), envScopesOf(proj.data?.environments));
   const liveOf = (i: number) => {
     const vars = envQueries[i]?.data?.envVars;
-    if (!vars || addons.isPending || proj.isPending) return undefined;
-    return liveEnv(vars, project, addonShortByConnSecret(addons.data ?? [], project), envScopesOf(proj.data?.environments));
+    return !vars || addons.isPending || proj.isPending ? undefined : toLive(vars);
   };
   // Nothing has ever built: the first apply has to start the first build.
   const neverDeployed = (i: number) => {
@@ -205,6 +206,7 @@ export function StagedReviewDialog({
     let ok = 0;
     let failed = 0;
     let notRolledOut = 0;
+    let unanswered = 0;
     let requested: string | null = null;
     // Services go one at a time so a failure is attributed cleanly; each
     // service is a single request and a single rollout.
@@ -224,6 +226,7 @@ export function StagedReviewDialog({
           neverDeployed: neverDeployed(services.indexOf(service)),
           envSeen: shown?.live && envSeenOf(current.env, shown.live),
           settingsSeen: svcByName.get(service) && svcPlan?.baseline,
+          toLive,
         });
         if (out.requested) {
           requested = out.requested.message;
@@ -248,6 +251,7 @@ export function StagedReviewDialog({
         setStagedErrors(project, service, errCount ? out.errors : undefined);
         if (errCount) {
           failed++;
+          if (out.unanswered) unanswered++;
           if (Object.keys(out.errors).every((k) => k === "rollout")) notRolledOut++;
         } else {
           ok++;
@@ -272,6 +276,8 @@ export function StagedReviewDialog({
       onOpenChange(false);
     } else if (notRolledOut === failed) {
       toast.error(`${failed} ${failed === 1 ? "service" : "services"} saved, but the rollout didn't start. Redeploy to apply.`);
+    } else if (unanswered === failed) {
+      toast.error(`The server didn't answer for ${failed} ${failed === 1 ? "service" : "services"}. Check what is still staged before deploying again.`);
     } else {
       toast.error(`${failed} ${failed === 1 ? "service" : "services"} had changes that didn't apply. They're still staged.`);
     }

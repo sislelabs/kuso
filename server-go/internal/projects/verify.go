@@ -34,6 +34,15 @@ func verifyCheckRequests(in []kube.KusoVerifyCheck) []VerifyCheck {
 
 const maxVerifyChecks = 10
 
+// CheckVerify reports what a save of req would be refused for.
+func CheckVerify(req *UpdateVerifySpec) error {
+	if req == nil {
+		return nil
+	}
+	_, err := applyVerify(nil, req)
+	return err
+}
+
 // applyVerify returns cur with req applied, nil when nothing is left set.
 func applyVerify(cur *kube.KusoServiceVerify, req *UpdateVerifySpec) (*kube.KusoServiceVerify, error) {
 	out := kube.KusoServiceVerify{}

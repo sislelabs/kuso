@@ -20,7 +20,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/kube"
 )
@@ -227,7 +226,7 @@ func (s *Service) storeVarHistory(ctx context.Context, ns, project, service, id 
 	}
 	name := kube.VarHistorySecretName(project, shortServiceName(project, service))
 	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
-	return retry.OnError(retry.DefaultBackoff, func(err error) bool {
+	return kube.RetryOnError(kube.DefaultBackoff, func(err error) bool {
 		return apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err)
 	}, func() error {
 		sec, err := s.Kube.GetOwnedSecret(ctx, ns, project, name)
@@ -673,7 +672,7 @@ func (s *Service) writeManagedSecretKeys(ctx context.Context, u *VarUndo, cur ma
 	name := kube.ServiceSecretName(u.project, service)
 	secrets := s.Kube.Clientset.CoreV1().Secrets(u.ns)
 	s.Kube.KeepSecretValues(ctx, u.ns, u.project, service)
-	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	return kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 		sec, err := secrets.Get(ctx, name, metav1.GetOptions{})
 		missing := apierrors.IsNotFound(err)
 		if missing {

@@ -17,6 +17,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 )
@@ -131,4 +132,31 @@ func (d *DB) CostTotals(ctx context.Context, days int) ([]CostTotal, error) {
 		out = append(out, r)
 	}
 	return out, rows.Err()
+}
+
+// NodeSampledDays is how many days of the last `days` NodeMetric holds:
+// retention is shorter than the window can be.
+func (d *DB) NodeSampledDays(ctx context.Context, days int) (float64, error) {
+	return d.sampledDays(ctx, `SELECT MIN("ts"), MAX("ts") FROM "NodeMetric" WHERE "ts" >= $1`, days)
+}
+
+// ProjectSampledDays is NodeSampledDays for ProjectMetric.
+func (d *DB) ProjectSampledDays(ctx context.Context, days int) (float64, error) {
+	return d.sampledDays(ctx, `SELECT MIN("ts"), MAX("ts") FROM "ProjectMetric" WHERE "ts" >= $1`, days)
+}
+
+func (d *DB) sampledDays(ctx context.Context, query string, days int) (float64, error) {
+	if days <= 0 || days > 365 {
+		days = 30
+	}
+	since := time.Now().UTC().AddDate(0, 0, -days).Truncate(24 * time.Hour)
+	var first, last sql.NullTime
+	if err := d.QueryRowContext(ctx, query, since).Scan(&first, &last); err != nil {
+		return 0, fmt.Errorf("sampled days: %w", err)
+	}
+	if !first.Valid {
+		return 0, nil
+	}
+	// The rollups count each sample as five minutes, the last one too.
+	return (last.Time.Sub(first.Time) + 5*time.Minute).Hours() / 24, nil
 }

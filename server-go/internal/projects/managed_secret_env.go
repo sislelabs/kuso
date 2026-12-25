@@ -125,15 +125,15 @@ func (s *Service) EnrichServiceWithManagedSecretKeys(ctx context.Context, projec
 
 // envFromWinners maps each key an envFrom list mounts to the Secret the pod
 // takes it from. The kubelet lets a later source win, so the last one does.
-func (s *Service) envFromWinners(ctx context.Context, ns string, envFrom []string) (map[string]string, error) {
+func (s *Service) envFromWinners(ctx context.Context, ns string, env *kube.KusoEnvironment) (map[string]string, error) {
 	out := map[string]string{}
-	for _, name := range slices.Backward(envFrom) {
+	for _, name := range slices.Backward(env.Spec.EnvFromSecrets) {
 		keys, err := s.listSecretKeys(ctx, ns, name)
 		if err != nil {
 			return nil, err
 		}
 		for _, k := range keys {
-			if _, ok := out[k]; !ok {
+			if _, ok := out[k]; !ok && !env.Unsets(name, k) {
 				out[k] = name
 			}
 		}
@@ -171,7 +171,7 @@ func (s *Service) EnrichEnvWithManagedSecretKeys(ctx context.Context, project st
 	}
 	// Addon conn mounts too: their keys reach the pod via envFrom with no
 	// spec.envVars entry, so without this DATABASE_URL & co. are invisible.
-	if winners, err := s.envFromWinners(ctx, ns, env.Spec.EnvFromSecrets); err == nil {
+	if winners, err := s.envFromWinners(ctx, ns, env); err == nil {
 		env.Spec.EnvVars = mergeAddonWinners(env.Spec.EnvVars, winners, addonConnSecretNames(env.Spec.EnvFromSecrets, project))
 	}
 	// spec.service is the CR name (<project>-<svc>); the secret helpers
@@ -182,6 +182,7 @@ func (s *Service) EnrichEnvWithManagedSecretKeys(ctx context.Context, project st
 		if err != nil {
 			continue
 		}
+		keys = slices.DeleteFunc(keys, func(k string) bool { return env.Unsets(secretName, k) })
 		env.Spec.EnvVars = mergeManagedSecretKeys(env.Spec.EnvVars, secretName, keys)
 	}
 }
@@ -207,7 +208,7 @@ func (s *Service) EnrichServiceWithAddonSecretKeys(ctx context.Context, project,
 		return nil
 	}
 	found := addonConnSecretNames(env.Spec.EnvFromSecrets, project)
-	winners, err := s.envFromWinners(ctx, ns, env.Spec.EnvFromSecrets)
+	winners, err := s.envFromWinners(ctx, ns, env)
 	if err != nil {
 		return nil
 	}

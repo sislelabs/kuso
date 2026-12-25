@@ -22,6 +22,8 @@ export type WSStatus = "connecting" | "open" | "closed" | "error";
 export interface WSOptions<F = unknown> {
   /** Path on the kuso server, e.g. /ws/projects/foo/services/bar/logs?env=production */
   path: string;
+  /** Path for every attempt after the first socket opened. Default: path. */
+  reconnectPath?: string;
   onFrame: (frame: F) => void;
   onStatus?: (status: WSStatus, info?: { code?: number; reason?: string; gaveUp?: boolean }) => void;
   /** Max reconnect attempts before giving up. Default Infinity. */
@@ -55,6 +57,7 @@ export class ReconnectingWS<F = unknown> {
   private closed = false;
   private handshakeFailures = 0;
   private idleTimer: ReturnType<typeof setTimeout> | null = null;
+  private everOpened = false;
 
   constructor(opts: WSOptions<F>) {
     this.opts = opts;
@@ -63,7 +66,7 @@ export class ReconnectingWS<F = unknown> {
   open() {
     if (this.closed) return;
     this.opts.onStatus?.("connecting");
-    const protocols = (this.opts.protocols ?? wsTicketProtocols)(this.opts.path);
+    const protocols = (this.opts.protocols ?? wsTicketProtocols)(this.path());
     if (Array.isArray(protocols)) {
       this.connect(protocols);
       return;
@@ -77,9 +80,13 @@ export class ReconnectingWS<F = unknown> {
     );
   }
 
+  private path(): string {
+    return (this.everOpened && this.opts.reconnectPath) || this.opts.path;
+  }
+
   private connect(protocols: string[]) {
     if (this.closed) return;
-    const ws = new WebSocket(wsUrl(this.opts.path), protocols);
+    const ws = new WebSocket(wsUrl(this.path()), protocols);
     this.ws = ws;
     let opened = false;
     const armIdle = () => {
@@ -101,6 +108,7 @@ export class ReconnectingWS<F = unknown> {
     ws.onopen = () => {
       opened = true;
       armIdle();
+      this.everOpened = true;
       this.attempt = 0;
       this.handshakeFailures = 0;
       this.opts.onStatus?.("open");
@@ -117,11 +125,11 @@ export class ReconnectingWS<F = unknown> {
     ws.onclose = (e) => {
       this.clearIdle();
       this.opts.onStatus?.("closed", { code: e.code, reason: e.reason });
-      // 1000 (Normal) + 1001 (Going Away) are clean shutdowns; the
-      // server explicitly signalled end-of-stream. Don't reconnect —
+      // 1000 (Normal) is the end of the stream. Don't reconnect —
       // build streams end, that's the point. Auto-retry would re-ship
-      // the archive and re-trigger phase=completed forever.
-      if (e.code === 1000 || e.code === 1001) return;
+      // the archive and re-trigger phase=completed forever. 1001 (Going
+      // Away) is the server restarting: what it streamed goes on.
+      if (e.code === 1000) return;
       if (!opened) {
         void this.handleHandshakeFailure(e.code, e.reason);
         return;

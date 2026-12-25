@@ -1,9 +1,12 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { ApiError } from "@/lib/api-client";
+import { answerLost } from "@/lib/error-kind";
 import { describeError } from "@/lib/errors";
 import { ChangeRequested, inRequestMode } from "@/lib/requestMode";
+import type { KusoEnvVar } from "@/types/projects";
 import {
   getService,
+  getServiceEnv,
   patchService,
   setServiceEnvValue,
   triggerBuild,
@@ -13,7 +16,8 @@ import {
 import { applyServiceChanges, type SeenVar, type ServiceChangesResult } from "@/features/staged";
 import type { StagedService } from "@/features/staged";
 import type { FormState } from "@/components/service/overlay/settings/_primitives";
-import { planService, unseenChanges } from "./plan";
+import type { LiveVar } from "./liveEnv";
+import { planService, unseenChanges, type ServicePlan } from "./plan";
 
 export interface ServiceApplyOutcome {
   appliedEnv: string[];
@@ -29,6 +33,9 @@ export interface ServiceApplyOutcome {
   // Request mode: nothing was applied, the whole batch became one change
   // request for the project admins.
   requested?: ChangeRequested;
+  // The server never answered, and what is live doesn't show all of it
+  // applied: whether it still will be is unknown.
+  unanswered?: boolean;
 }
 
 // applyStagedService applies one service's staged edits. It reads the
@@ -45,6 +52,8 @@ export async function applyStagedService(
     envSeen?: Record<string, SeenVar | null>;
     // The settings the review showed as current.
     settingsSeen?: FormState;
+    // Reads the server's variables the way the editor writes them.
+    toLive?: (vars: readonly KusoEnvVar[]) => ReadonlyMap<string, LiveVar>;
   } = {},
 ): Promise<ServiceApplyOutcome> {
   const svc = await getService(project, service);
@@ -64,6 +73,7 @@ export async function applyStagedService(
 
   let res: ServiceChangesResult | null = null;
   let sequential = false;
+  let unanswered = false;
   if (plan.envSet.length || plan.envUnset.length || patch) {
     try {
       res = await applyServiceChanges(project, service, {
@@ -83,15 +93,23 @@ export async function applyStagedService(
       if (e instanceof ApiError && e.code === "env_changed") {
         return { appliedEnv: [], settingsApplied: false, errors: { ...errors, request: e.message }, sequential };
       }
-      if (!(e instanceof ApiError && (e.status === 404 || e.status === 405))) {
+      if (answerLost(e)) {
+        if (inRequestMode(project)) {
+          errors.request = "The server didn't answer. Look under Change requests before asking again.";
+          return { appliedEnv: [], settingsApplied: false, errors, sequential, unanswered: true };
+        }
+        res = await findApplied(project, service, staged, plan, opts.toLive);
+        unanswered = res.results.some((r) => !r.ok);
+      } else if (!(e instanceof ApiError && (e.status === 404 || e.status === 405))) {
         const msg = describeError(e, "Request failed");
         for (const s of plan.envSet) errors[`env:${s.name}`] = msg;
         for (const n of plan.envUnset) errors[`env:${n}`] = msg;
         if (patch) errors.settings = msg;
         return { appliedEnv: [], settingsApplied: false, errors, sequential };
+      } else {
+        sequential = true;
+        res = await applySequentially(project, service, plan.envSet, plan.envUnset, patch);
       }
-      sequential = true;
-      res = await applySequentially(project, service, plan.envSet, plan.envUnset, patch);
     }
   }
 
@@ -120,7 +138,58 @@ export async function applyStagedService(
       build = { ok: false, error: describeError(e, "Request failed") };
     }
   }
-  return { appliedEnv, settingsApplied, errors, sequential, build };
+  return { appliedEnv, settingsApplied, errors, sequential, build, ...(unanswered ? { unanswered } : {}) };
+}
+
+// Between looks at the live service after a lost answer. The server may
+// still be working on the request, or be restarting.
+const LOOK_AGAIN_MS = [1000, 2000, 4000, 8000];
+
+// findApplied works out what became of a request whose answer was lost, by
+// comparing the live service with what was sent.
+async function findApplied(
+  project: string,
+  service: string,
+  staged: StagedService,
+  sent: ServicePlan,
+  toLive: ((vars: readonly KusoEnvVar[]) => ReadonlyMap<string, LiveVar>) | undefined,
+): Promise<ServiceChangesResult> {
+  const sentEnv = sent.envSet.length > 0 || sent.envUnset.length > 0;
+  let results: ServiceChangesResult["results"] = [];
+  for (const wait of LOOK_AGAIN_MS) {
+    await new Promise((r) => setTimeout(r, wait));
+    let svc, env;
+    try {
+      [svc, env] = await Promise.all([
+        getService(project, service),
+        sentEnv && toLive ? getServiceEnv(project, service, true) : undefined,
+      ]);
+    } catch {
+      // Still away.
+    }
+    const vars = env && toLive?.(env.envVars);
+    const outcome = (live: boolean | undefined) =>
+      live
+        ? { ok: true }
+        : {
+            ok: false,
+            error:
+              live === false
+                ? "The server didn't answer, and this isn't in place yet. Deploy again to send it once more."
+                : "The server didn't answer, and the value it has now can't be read. Check it before deploying again.",
+          };
+    const now = svc && planService(svc, staged);
+    results = [
+      ...sent.envSet.map((e) => {
+        const v = vars?.get(e.name);
+        return { kind: "env-set" as const, name: e.name, ...outcome(vars && (v ? (v.value === undefined ? undefined : v.value === e.value) : false)) };
+      }),
+      ...sent.envUnset.map((name) => ({ kind: "env-unset" as const, name, ...outcome(vars && !vars.has(name)) })),
+      ...(sent.patch ? [{ kind: "patch" as const, ...outcome(now && !now.settingsError && !now.patch) }] : []),
+    ];
+    if (results.every((r) => r.ok)) break;
+  }
+  return { results, rolledOut: true };
 }
 
 async function applySequentially(

@@ -93,6 +93,11 @@ func (s *Service) PutEnvDomain(ctx context.Context, project, service, envName st
 		}
 		d.Rules = &rules
 	}
+	ctx, unlock, err := s.lockHosts(ctx, ns, envCRName, host)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	cur, err := s.envOrNil(ctx, ns, envCRName)
 	if err != nil {
 		return nil, err
@@ -266,6 +271,11 @@ func (s *Service) SetEnvDomains(ctx context.Context, project, service, envName s
 			added = append(added, h)
 		}
 	}
+	ctx, unlock, err := s.lockHosts(ctx, ns, envCRName, added...)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	if err := s.checkClaimedHostsFree(ctx, project, envCRName, added...); err != nil {
 		return nil, err
 	}
@@ -570,7 +580,7 @@ func (s *Service) GetEnvScoped(ctx context.Context, project, service, envName st
 	}
 	// A secret set for this env only lives in the env's own Secret, not on
 	// the CR: list it too, so the read shows everything the env sets.
-	winners, err := s.envFromWinners(ctx, ns, envCR.Spec.EnvFromSecrets)
+	winners, err := s.envFromWinners(ctx, ns, envCR)
 	if err != nil {
 		return nil, err
 	}

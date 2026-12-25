@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	"k8s.io/apimachinery/pkg/runtime"
@@ -130,7 +131,8 @@ func TestNewEnv_KeepsProductionsWinnerAndOwnsItsAddons(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := env.Spec.EnvFromSecrets; len(got) < 2 || got[0] != "p-db3-staging-conn" || got[1] != "p-db-staging-conn" {
+	got := slices.DeleteFunc(slices.Clone(env.Spec.EnvFromSecrets), func(n string) bool { return !strings.HasSuffix(n, "-conn") })
+	if !slices.Equal(got, []string{"p-db3-staging-conn", "p-db-staging-conn"}) {
 		t.Errorf("staging's order differs from production's: %v", got)
 	}
 	if !addons.OwnsAddons(env.Annotations) {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -43,7 +44,8 @@ func (s *Service) refreshServiceCrons(ctx context.Context, ns, project, service 
 			errs = append(errs, fmt.Errorf("cron %s: resolve env: %w", c.Name, err))
 			continue
 		}
-		if slices.Equal(c.Spec.EnvFromSecrets, src.Spec.EnvFromSecrets) && reflect.DeepEqual(c.Spec.Env, crons.EnvForCron(src.Spec.EnvVars)) {
+		if !kube.MountsUnsetCopies(c.Annotations) && slices.Equal(c.Spec.EnvFromSecrets, src.Spec.EnvFromSecrets) && reflect.DeepEqual(c.Spec.Env, crons.EnvForCron(src.Spec.EnvVars)) &&
+			maps.Equal(c.Annotations, kube.WithUnsetMounts(c.Annotations, src)) {
 			continue
 		}
 		if _, uerr := s.Kube.UpdateKusoCronWithRetry(ctx, ns, c.Name, func(live *kube.KusoCron) error {
@@ -53,6 +55,7 @@ func (s *Service) refreshServiceCrons(ctx context.Context, ns, project, service 
 			if err != nil {
 				return err
 			}
+			live.Annotations = kube.WithUnsetMounts(live.Annotations, env)
 			live.Spec.EnvFromSecrets = slices.Clone(env.Spec.EnvFromSecrets)
 			live.Spec.Env = crons.EnvForCron(env.Spec.EnvVars)
 			return nil

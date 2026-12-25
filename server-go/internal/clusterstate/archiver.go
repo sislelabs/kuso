@@ -20,6 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/s3compat"
 )
 
 // BackupSecret configures the control-plane backup: the same Secret the
@@ -193,10 +194,7 @@ func putS3(ctx context.Context, c s3Config, key string, body []byte) error {
 	cli := s3.NewFromConfig(cfg, func(o *s3.Options) {
 		o.BaseEndpoint = aws.String(c.endpoint)
 		o.UsePathStyle = true
-		// Hetzner and B2 reject the SDK's default checksum headers.
-		o.RequestChecksumCalculation = aws.RequestChecksumCalculationWhenRequired
-		o.ResponseChecksumValidation = aws.ResponseChecksumValidationWhenRequired
-	})
+	}, s3compat.Checksums)
 	_, err = cli.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String(c.bucket), Key: aws.String(key),
 		Body: bytes.NewReader(body), ContentLength: aws.Int64(int64(len(body)))})
 	return err

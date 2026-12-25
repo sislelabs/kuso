@@ -189,13 +189,15 @@ func TestAddDomain_Rejects(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			env := seedEnv("alpha", "web", "production", "main", "alpha-web-production")
+			env.obj.Object["spec"].(map[string]any)["additionalHosts"] = []any{"api.example.com"}
 			s := fakeService(t,
 				seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
 				seedService("alpha", "web", kube.KusoServiceSpec{
 					Project: "alpha", Port: 8080,
 					Domains: []kube.KusoDomain{{Host: "api.example.com", TLS: true}},
 				}),
-				seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
+				env,
 			)
 			_, err := s.AddDomain(context.Background(), "alpha", "web", tc.req)
 			if !errors.Is(err, tc.wantErr) {
