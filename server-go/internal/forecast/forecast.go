@@ -90,11 +90,12 @@ func Fit(samples []Sample, capacity float64, now time.Time) Result {
 	if days < 0 {
 		days = 0
 	}
-	ahead := time.Duration(days * 24 * float64(time.Hour))
-	if ahead > Horizon {
+	// Checked as a float: a nearly flat line is further out than a Duration
+	// can hold, and converting that gives a date in the past on amd64.
+	if days > Horizon.Hours()/24 {
 		return res
 	}
-	at := now.Add(ahead).UTC()
+	at := now.Add(time.Duration(days * 24 * float64(time.Hour))).UTC()
 	res.FullAt = &at
 	res.Days = int(days)
 	return res

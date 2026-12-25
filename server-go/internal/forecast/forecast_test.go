@@ -61,3 +61,14 @@ func TestFit_AlreadyFullIsZeroDays(t *testing.T) {
 		t.Fatalf("fit = %+v", r)
 	}
 }
+
+// Only amd64 turns the overflow into a past date; arm64 saturates.
+func TestFit_NearlyFlatLineIsQuiet(t *testing.T) {
+	now := time.Now()
+	for _, perStep := range []float64{1, 1e-6} {
+		r := Fit(series(now, 8, 24*time.Hour, 24<<20, perStep), 5<<30, now)
+		if r.FullAt != nil || r.Days != -1 {
+			t.Fatalf("perStep=%v fit = %+v", perStep, r)
+		}
+	}
+}
