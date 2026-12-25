@@ -100,6 +100,12 @@ func (d *LogDB) insertLogLinesChunk(ctx context.Context, chunk []LogLine) error 
 		return nil
 	}
 	err := d.insertLogLinesStmt(ctx, chunk)
+	if isNoPartition(err) {
+		if err := d.createPartitionsFor(ctx, chunk); err != nil {
+			return err
+		}
+		err = d.insertLogLinesStmt(ctx, chunk)
+	}
 	if err == nil || !isRowDataError(err) {
 		return err
 	}
@@ -118,6 +124,29 @@ func (d *LogDB) insertLogLinesChunk(ctx context.Context, chunk []LogLine) error 
 	return d.insertLogLinesChunk(ctx, chunk[mid:])
 }
 
+// isNoPartition reports an insert into a partitioned LogLine that has no
+// partition for the line's day. Postgres gives it a constraint violation's
+// class, but the line is fine.
+func isNoPartition(err error) bool {
+	var pqErr *pq.Error
+	return errors.As(err, &pqErr) && pqErr.Code == "23514" && pqErr.Routine == "ExecFindPartition"
+}
+
+func (d *LogDB) createPartitionsFor(ctx context.Context, lines []LogLine) error {
+	days := map[string]bool{}
+	for _, l := range lines {
+		day := l.Ts.UTC().Format(time.DateOnly)
+		if days[day] {
+			continue
+		}
+		days[day] = true
+		if err := createLogPartition(ctx, d.DB, l.Ts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // isRowDataError reports whether err is caused by a row's content
 // (data exception class 22 or integrity violation class 23) rather
 // than the connection or the database being unavailable.
@@ -127,7 +156,7 @@ func isRowDataError(err error) bool {
 		return false
 	}
 	class := string(pqErr.Code.Class())
-	return class == "22" || class == "23"
+	return (class == "22" || class == "23") && !isNoPartition(err)
 }
 
 func (d *LogDB) insertLogLinesStmt(ctx context.Context, chunk []LogLine) error {

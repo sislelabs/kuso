@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"reflect"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -15,6 +16,8 @@ import (
 	"kuso/server/internal/config"
 	"kuso/server/internal/db"
 	"kuso/server/internal/envisolation"
+	"kuso/server/internal/kube"
+	"kuso/server/internal/podsizes"
 )
 
 // SettingsHandler exposes /api/admin/settings/* — admin-only knobs
@@ -178,6 +181,12 @@ func (p buildSettingsPatch) apply(in *db.BuildSettings) {
 	}
 }
 
+func buildResources(b db.BuildSettings) map[string]any {
+	return podsizes.Resources(db.PodSize{
+		CPURequest: b.CPURequest, CPULimit: b.CPULimit, MemoryRequest: b.MemoryRequest, MemoryLimit: b.MemoryLimit,
+	})
+}
+
 // PutBuild validates + writes the new values. Quantity strings must
 // parse via resource.ParseQuantity so a typo here doesn't break
 // every future build with a kube-apiserver validation error.
@@ -222,6 +231,12 @@ func (h *SettingsHandler) PutBuild(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusBadRequest, name+": invalid quantity ("+err.Error()+")")
 			return
 		}
+	}
+	// Settings saved before this check stay editable.
+	stored, next := buildResources(cur), buildResources(in)
+	if err := kube.CheckResources(next); err != nil && (kube.CheckResources(stored) == nil || !reflect.DeepEqual(stored, next)) {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 	defer cancel()

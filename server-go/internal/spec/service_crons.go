@@ -31,7 +31,7 @@ func parseServiceCrons(s ServiceSpec) error {
 		return nil
 	}
 	seen := map[string]bool{}
-	for _, c := range *s.Crons {
+	for i, c := range *s.Crons {
 		at := fmt.Sprintf("service %s: cron %s", s.Name, c.Name)
 		switch {
 		case c.Name == "" || strings.Contains(c.Name, "/"):
@@ -47,9 +47,11 @@ func parseServiceCrons(s ServiceSpec) error {
 		case c.StartingDeadlineSeconds < 0:
 			return fmt.Errorf("%w: %s: startingDeadlineSeconds can't be negative", ErrInvalid, at)
 		}
-		if err := crons.ValidateSchedule(c.Schedule); err != nil {
+		schedule, err := crons.NormalizeSchedule(c.Schedule)
+		if err != nil {
 			return fmt.Errorf("%w: %s: %v", ErrInvalid, at, err)
 		}
+		(*s.Crons)[i].Schedule = schedule
 		seen[c.Name] = true
 	}
 	return nil

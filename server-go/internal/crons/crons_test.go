@@ -9,7 +9,7 @@ import (
 	"kuso/server/internal/kube"
 )
 
-func TestValidateSchedule(t *testing.T) {
+func TestNormalizeSchedule(t *testing.T) {
 	cases := []struct {
 		name    string
 		in      string
@@ -27,11 +27,8 @@ func TestValidateSchedule(t *testing.T) {
 		{"empty", "", false, "required"},
 		{"whitespace-only", "   ", false, "required"},
 
-		// Quartz `?` — pass-4 P1-6 flagged this as the "validator
-		// lies" bug. kube CronJob rejects it; we should too, with a
-		// clear error, before it ever reaches the apiserver.
-		{"quartz-dom-q", "0 0 ? * *", false, "5-field"},
-		{"quartz-dow-q", "0 0 1 * ?", false, "5-field"},
+		// Kubernetes reads a Quartz `?` as `*`; it is stored as `*`.
+		{"quartz-dom-q", "0 0 ? * *", true, ""},
 
 		// @-descriptors: kube's parser (robfig/cron standard) takes these.
 		{"at-hourly", "@hourly", true, ""},
@@ -47,7 +44,7 @@ func TestValidateSchedule(t *testing.T) {
 
 		// Accepted by the old check, rejected by kube.
 		{"reversed-range", "0 0 * * 5-1", false, "reversed"},
-		{"bare-step", "/5 * * * *", false, "range"},
+		{"bare-step", "/5 * * * *", false, "5-field"},
 
 		// 6-field (Quartz/Vixie with seconds).
 		{"6-field-seconds", "0 0 0 * * *", false, "5-field"},
@@ -68,16 +65,17 @@ func TestValidateSchedule(t *testing.T) {
 		{"dom-0", "0 0 0 * *", false, "range"},
 		{"dom-32", "0 0 32 * *", false, "range"},
 		{"month-13", "0 0 1 13 *", false, "range"},
-		{"dow-7", "0 0 * * 7", false, "range"},
+		{"dow-7", "0 0 * * 7", true, ""},
+		{"dow-8", "0 0 * * 8", false, "range"},
 		{"range-endpoint-oob", "0 0-24 * * *", false, "range"},
 		{"list-elem-oob", "0 1,25 * * *", false, "range"},
 		{"zero-step", "*/0 * * * *", false, "range"},
 	}
 	for _, c := range cases {
-		err := validateSchedule(c.in)
+		_, err := NormalizeSchedule(c.in)
 		gotOK := err == nil
 		if gotOK != c.wantOK {
-			t.Errorf("%s: validateSchedule(%q) ok=%v, want %v (err=%v)", c.name, c.in, gotOK, c.wantOK, err)
+			t.Errorf("%s: NormalizeSchedule(%q) ok=%v, want %v (err=%v)", c.name, c.in, gotOK, c.wantOK, err)
 			continue
 		}
 		if !c.wantOK {

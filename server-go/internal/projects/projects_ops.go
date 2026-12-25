@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -351,6 +352,9 @@ func (s *Service) Create(ctx context.Context, req CreateProjectRequest) (*kube.K
 		}
 	}
 	out, err := s.Kube.CreateKusoProject(ctx, s.Namespace, p)
+	if apierrors.IsAlreadyExists(err) {
+		return nil, fmt.Errorf("%w: project %s already exists", ErrConflict, req.Name)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -390,6 +394,16 @@ func validateProjectQuota(q *kube.KusoProjectQuota) error {
 		// The chart renders these unquoted, so nothing but a quantity may pass.
 		if n, err := resource.ParseQuantity(v); err != nil || n.Sign() < 0 {
 			return fmt.Errorf("%w: quota.%s %q is not a valid quantity (e.g. 4, 500m, 8Gi)", ErrInvalid, name, v)
+		}
+	}
+	// What is left out takes the kusoproject chart's default.
+	for _, d := range []struct{ kind, request, limit string }{
+		{"CPU", cmp.Or(q.DefaultPodCPURequest, "50m"), cmp.Or(q.DefaultPodCPULimit, "1")},
+		{"Memory", cmp.Or(q.DefaultPodMemoryRequest, "128Mi"), cmp.Or(q.DefaultPodMemoryLimit, "1Gi")},
+	} {
+		request, limit := resource.MustParse(d.request), resource.MustParse(d.limit)
+		if request.Cmp(limit) > 0 {
+			return fmt.Errorf("%w: quota.defaultPod%sRequest (%s) is above quota.defaultPod%sLimit (%s); lower the request or raise the limit", ErrInvalid, d.kind, d.request, d.kind, d.limit)
 		}
 	}
 	return nil

@@ -2,8 +2,11 @@ package backupscope
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -15,6 +18,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/kube"
 )
@@ -176,5 +180,22 @@ func TestRefresherOffDropsMintedKeys(t *testing.T) {
 	}
 	if a := g.secret(t, "kuso", kube.ProjectBackupSecretName("alpha")); a == nil || string(a.Data["accessKeyId"]) != "ROOT" {
 		t.Errorf("KUSO_BACKUP_SCOPED_KEYS=off left a minted key: %+v", a)
+	}
+}
+
+func TestRefresh_OneProjectsErrorKeepsTheOthersGoing(t *testing.T) {
+	g := newRig(t)
+	g.cs.PrependReactor("create", "secrets", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if a.(k8stesting.CreateAction).GetObject().(*corev1.Secret).Name == kube.ProjectBackupSecretName("alpha") {
+			return true, nil, errors.New("admission webhook denied the request")
+		}
+		return false, nil, nil
+	})
+	rep, err := g.r.RefreshOnce(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "alpha") {
+		t.Errorf("err = %v, want one that names alpha", err)
+	}
+	if !slices.Contains(rep.Minted, "delta") || slices.Contains(rep.Minted, "alpha") {
+		t.Errorf("minted %v, want delta and not alpha", rep.Minted)
 	}
 }

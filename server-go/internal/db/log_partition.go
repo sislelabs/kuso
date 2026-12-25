@@ -14,7 +14,7 @@
 //     window. On first boot with the flag, the migration runs:
 //     rename the old table, create the partitioned replacement, copy
 //     data in batches, swap. Subsequent boots see the partitioned
-//     state and skip the migration.
+//     state and skip the migration, or finish an interrupted copy.
 //   - Once partitioned, an EnsurePartitionForDay tick runs daily so
 //     writes never hit "no partition for row".
 //   - Prune switches from chunked DELETE to DROP PARTITION — O(1)
@@ -28,6 +28,7 @@ package db
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -43,6 +44,9 @@ type PartitionState struct {
 	// zero otherwise. Useful for boot logging so operators see
 	// "20 daily partitions" at a glance.
 	PartitionCount int
+	// CopyPending: "LogLine_legacy" is still there, so a migration was
+	// interrupted and search misses the lines it had not copied.
+	CopyPending bool
 }
 
 // LogPartitionState returns the current partition state for LogLine.
@@ -58,8 +62,12 @@ func (d *DB) LogPartitionState(ctx context.Context) (PartitionState, error) {
 	`).Scan(&partitioned); err != nil {
 		return PartitionState{}, fmt.Errorf("query partition state: %w", err)
 	}
+	var legacy bool
+	if err := d.QueryRowContext(ctx, `SELECT to_regclass('"LogLine_legacy"') IS NOT NULL`).Scan(&legacy); err != nil {
+		return PartitionState{}, fmt.Errorf("query legacy log table: %w", err)
+	}
 	if !partitioned {
-		return PartitionState{}, nil
+		return PartitionState{CopyPending: legacy}, nil
 	}
 	var count int
 	if err := d.QueryRowContext(ctx, `
@@ -69,7 +77,7 @@ func (d *DB) LogPartitionState(ctx context.Context) (PartitionState, error) {
 	`).Scan(&count); err != nil {
 		return PartitionState{}, fmt.Errorf("count partitions: %w", err)
 	}
-	return PartitionState{Partitioned: true, PartitionCount: count}, nil
+	return PartitionState{Partitioned: true, PartitionCount: count, CopyPending: legacy}, nil
 }
 
 // EnsureLogPartitionForDay creates the daily partition covering the
@@ -92,6 +100,15 @@ func (d *DB) EnsureLogPartitionForDay(ctx context.Context, day time.Time) error 
 	if !st.Partitioned {
 		return nil
 	}
+	return createLogPartition(ctx, d, day)
+}
+
+// logExecer is a *DB or a *Tx.
+type logExecer interface {
+	ExecContext(ctx context.Context, query string, args ...any) (sql.Result, error)
+}
+
+func createLogPartition(ctx context.Context, x logExecer, day time.Time) error {
 	// Normalise to UTC midnight; partition bounds are [start, end).
 	start := time.Date(day.UTC().Year(), day.UTC().Month(), day.UTC().Day(), 0, 0, 0, 0, time.UTC)
 	end := start.Add(24 * time.Hour)
@@ -101,7 +118,7 @@ func (d *DB) EnsureLogPartitionForDay(ctx context.Context, day time.Time) error 
 		PARTITION OF "LogLine"
 		FOR VALUES FROM ('%s') TO ('%s')
 	`, partName, start.Format("2006-01-02 15:04:05"), end.Format("2006-01-02 15:04:05"))
-	if _, err := d.ExecContext(ctx, stmt); err != nil {
+	if _, err := x.ExecContext(ctx, stmt); err != nil {
 		return fmt.Errorf("create partition %s: %w", partName, err)
 	}
 	return nil
@@ -209,25 +226,24 @@ func dayPartitionEnd(name string) (time.Time, bool) {
 }
 
 // MigrateLogLineToPartitioned converts a regular LogLine table into a
-// partitioned table. Called only when KUSO_LOG_PARTITIONING=true AND
-// the current state is unpartitioned. NOT idempotent across replicas —
-// the caller must hold the singleton lease (leader-elected wiring) so
-// only one replica attempts the migration.
+// partitioned table. Called only when KUSO_LOG_PARTITIONING=true. The
+// caller holds the singleton lease (leader-elected wiring) so only one
+// replica attempts the migration.
 //
 // The migration shape:
 //
-//  1. Rename "LogLine" → "LogLine_legacy".
-//  2. Create the new partitioned "LogLine" with PRIMARY KEY (id, ts).
-//  3. Provision partitions covering the legacy data + a future window.
-//  4. Copy legacy rows into the new table in 100k-row batches.
-//  5. Drop the legacy table.
+//  1. In one transaction: rename "LogLine" → "LogLine_legacy" and create the
+//     partitioned "LogLine" with PRIMARY KEY (id, ts), its indexes and the
+//     partitions new lines need.
+//  2. Copy legacy rows into the new table in 100k-row batches, oldest id
+//     first, each batch its own statement.
+//  3. Drop the legacy table.
 //
-// Holds an EXCLUSIVE lock on the legacy table for the rename + drop —
-// brief (<1s). The copy phase runs in batches outside any explicit
-// lock; logship will see a moment of "table doesn't exist" between
-// step 1 and step 2 and retry on its next flush.
+// Step 1 holds an exclusive lock on the table, briefly (<1s). While
+// "LogLine_legacy" exists the migration isn't finished: a later call picks
+// the copy up where it stopped.
 //
-// Returns nil + no-ops when already partitioned. Logs progress at
+// Returns nil + no-ops when there is nothing left to do. Logs progress at
 // info level so operators see the copy advance during the maintenance
 // window.
 func (d *DB) MigrateLogLineToPartitioned(ctx context.Context, logger *slog.Logger) error {
@@ -238,24 +254,42 @@ func (d *DB) MigrateLogLineToPartitioned(ctx context.Context, logger *slog.Logge
 	if err != nil {
 		return err
 	}
-	if st.Partitioned {
+	if st.Partitioned && !st.CopyPending {
 		logger.Info("log-partition: already partitioned, skipping migration")
 		return nil
 	}
-	logger.Info("log-partition: starting migration to partitioned LogLine")
-	// 1. Rename in its own txn so we own the lock briefly.
-	if _, err := d.ExecContext(ctx, `ALTER TABLE "LogLine" RENAME TO "LogLine_legacy"`); err != nil {
-		return fmt.Errorf("rename legacy: %w", err)
+	if st.Partitioned {
+		logger.Warn("log-partition: an earlier migration was interrupted, resuming its copy")
+	} else {
+		logger.Info("log-partition: starting migration to partitioned LogLine")
+		if err := d.createPartitionedLogLine(ctx, logger, st.CopyPending); err != nil {
+			return err
+		}
 	}
-	logger.Info("log-partition: renamed LogLine → LogLine_legacy")
+	return d.copyLegacyLogLines(ctx, logger)
+}
+
+// createPartitionedLogLine is step 1. legacyExists: an older version died
+// between its rename and its create, and the next boot made a regular LogLine
+// beside the legacy table; its lines join the legacy ones.
+func (d *DB) createPartitionedLogLine(ctx context.Context, logger *slog.Logger, legacyExists bool) error {
+	tx, err := d.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("begin partitioning: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	setup := []string{`ALTER TABLE "LogLine" RENAME TO "LogLine_legacy"`}
+	if legacyExists {
+		setup = []string{
+			`INSERT INTO "LogLine_legacy" ("ts","pod","project","service","env","line")
+			 SELECT "ts","pod","project","service","env","line" FROM "LogLine" ORDER BY "id"`,
+			`DROP TABLE "LogLine"`,
+		}
+	}
 	// Postgres carries the table's indexes along with the RENAME, keeping
-	// their ORIGINAL names — so "LogLine_project_service_ts_idx" et al.
-	// now sit on LogLine_legacy. Index names are schema-global, so the
-	// CREATE INDEX calls below (same names, new partitioned table) would
-	// collide with "relation already exists". Drop them now: the legacy
-	// table is read only via SELECT MIN/MAX + a PK-ordered batched copy
-	// (the PK index survives), then dropped entirely at the end, so its
-	// secondary indexes are dead weight from this point on.
+	// their ORIGINAL names, and index names are schema-global: the CREATE
+	// INDEX calls below would collide. The legacy table is only read in
+	// PK order from here on, so its secondary indexes are dead weight.
 	for _, idx := range []string{
 		"LogLine_project_service_ts_idx",
 		"LogLine_project_service_id_idx",
@@ -264,14 +298,12 @@ func (d *DB) MigrateLogLineToPartitioned(ctx context.Context, logger *slog.Logge
 		"LogLine_ts_idx",
 		"LogLine_line_trgm_idx",
 	} {
-		if _, err := d.ExecContext(ctx, `DROP INDEX IF EXISTS "`+idx+`"`); err != nil {
-			return fmt.Errorf("drop legacy index %s: %w", idx, err)
-		}
+		setup = append(setup, `DROP INDEX IF EXISTS "`+idx+`"`)
 	}
-	// 2. Create the new partitioned table. The PK must include the
-	// partition key (ts) — Postgres rule for partitioned tables.
-	if _, err := d.ExecContext(ctx, `
-		CREATE TABLE "LogLine" (
+	setup = append(setup,
+		// The PK must include the partition key (ts) — Postgres rule for
+		// partitioned tables.
+		`CREATE TABLE "LogLine" (
 			"id" BIGSERIAL,
 			"ts" TIMESTAMPTZ NOT NULL,
 			"pod" TEXT NOT NULL,
@@ -280,148 +312,141 @@ func (d *DB) MigrateLogLineToPartitioned(ctx context.Context, logger *slog.Logge
 			"env" TEXT NOT NULL DEFAULT '',
 			"line" TEXT NOT NULL DEFAULT '',
 			PRIMARY KEY ("id", "ts")
-		) PARTITION BY RANGE ("ts")
-	`); err != nil {
-		return fmt.Errorf("create partitioned: %w", err)
+		) PARTITION BY RANGE ("ts")`,
+		// The indexes propagate to every partition the table parents.
+		`CREATE INDEX "LogLine_project_service_ts_idx" ON "LogLine"("project","service","ts" DESC)`,
+		// Migration 0012's keyset-paging index: without it log search falls
+		// back to ~1s per page.
+		`CREATE INDEX "LogLine_project_service_id_idx" ON "LogLine"("project","service","id" DESC)`,
+		`CREATE INDEX "LogLine_project_service_env_id_idx" ON "LogLine"("project","service","env","id" DESC)`,
+		`CREATE INDEX "LogLine_project_id_idx" ON "LogLine"("project","id" DESC)`,
+		`CREATE INDEX "LogLine_ts_idx" ON "LogLine"("ts")`,
+	)
+	for _, stmt := range setup {
+		if _, err := tx.ExecContext(ctx, stmt); err != nil {
+			return fmt.Errorf("create partitioned LogLine: %w", err)
+		}
 	}
-	// Recreate the indexes — they propagate to every partition the
-	// table parents. The trigram index needs pg_trgm; we don't gate
-	// on its presence because the schema.sql apply path will have
-	// already attempted CREATE EXTENSION before this code runs.
-	if _, err := d.ExecContext(ctx, `CREATE INDEX "LogLine_project_service_ts_idx" ON "LogLine"("project","service","ts" DESC)`); err != nil {
-		return fmt.Errorf("create idx project_service_ts: %w", err)
-	}
-	// Migration 0012's keyset-paging index: without it log search falls
-	// back to ~1s per page.
-	if _, err := d.ExecContext(ctx, `CREATE INDEX "LogLine_project_service_id_idx" ON "LogLine"("project","service","id" DESC)`); err != nil {
-		return fmt.Errorf("create idx project_service_id: %w", err)
-	}
-	if _, err := d.ExecContext(ctx, `CREATE INDEX "LogLine_project_service_env_id_idx" ON "LogLine"("project","service","env","id" DESC)`); err != nil {
-		return fmt.Errorf("create idx project_service_env_id: %w", err)
-	}
-	if _, err := d.ExecContext(ctx, `CREATE INDEX "LogLine_project_id_idx" ON "LogLine"("project","id" DESC)`); err != nil {
-		return fmt.Errorf("create idx project_id: %w", err)
-	}
-	if _, err := d.ExecContext(ctx, `CREATE INDEX "LogLine_ts_idx" ON "LogLine"("ts")`); err != nil {
-		return fmt.Errorf("create idx ts: %w", err)
-	}
-	// Start the new sequence above every legacy id BEFORE the copy.
-	// Lines shipped during the copy otherwise got ids from 1 up, below
-	// the error scanner's id watermark (skipped) and duplicating copied
-	// ids (the PK is (id, ts), so nothing rejected them).
-	if _, err := d.ExecContext(ctx, `
-		SELECT setval(pg_get_serial_sequence('"LogLine"', 'id'),
-		              COALESCE((SELECT MAX("id") FROM "LogLine_legacy"), 0) + 1,
-		              false)
-	`); err != nil {
-		return fmt.Errorf("seed serial above legacy ids: %w", err)
+	if err := raiseLogLineSequence(ctx, tx); err != nil {
+		return err
 	}
 	if !LogTrigramIndexEnabled() {
 		logger.Info("log-partition: trigram index skipped (KUSO_LOG_SEARCH_INDEX=none)")
-	} else if _, err := d.ExecContext(ctx, `CREATE INDEX "LogLine_line_trgm_idx" ON "LogLine" USING GIN ("line" gin_trgm_ops)`); err != nil {
+	} else if err := createTrigramIndex(ctx, tx); err != nil {
 		// pg_trgm missing → the schema apply also skipped it. Not
 		// fatal — alert performance is degraded but logs work.
 		logger.Warn("log-partition: trigram index skipped", "err", err)
 	}
-	// 3. Provision partitions for the legacy data span + the future
-	// window. Query MIN(ts) / MAX(ts) on the legacy table to bound it.
+	for i := -1; i < 3; i++ {
+		if err := createLogPartition(ctx, tx, time.Now().AddDate(0, 0, i)); err != nil {
+			return err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit partitioned LogLine: %w", err)
+	}
+	logger.Info("log-partition: renamed LogLine → LogLine_legacy")
+	return nil
+}
+
+func createTrigramIndex(ctx context.Context, tx *Tx) error {
+	if _, err := tx.ExecContext(ctx, `SAVEPOINT trgm`); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, `CREATE INDEX "LogLine_line_trgm_idx" ON "LogLine" USING GIN ("line" gin_trgm_ops)`)
+	if err != nil {
+		_, _ = tx.ExecContext(ctx, `ROLLBACK TO SAVEPOINT trgm`)
+	}
+	return err
+}
+
+// raiseLogLineSequence starts new ids above every legacy one. Lines shipped
+// during the copy otherwise get ids from 1 up, below the error scanner's id
+// watermark (skipped) and duplicating copied ids (the PK is (id, ts), so
+// nothing rejects them).
+func raiseLogLineSequence(ctx context.Context, x logExecer) error {
+	if _, err := x.ExecContext(ctx, `
+		SELECT setval(s.seq, m.max + 1, false)
+		FROM (SELECT pg_get_serial_sequence('"LogLine"', 'id')::regclass AS seq) s,
+		     (SELECT COALESCE(MAX("id"), 0) AS max FROM "LogLine_legacy") m
+		WHERE COALESCE(pg_sequence_last_value(s.seq), 0) <= m.max
+	`); err != nil {
+		return fmt.Errorf("seed serial above legacy ids: %w", err)
+	}
+	return nil
+}
+
+// copyLegacyLogLines is steps 2 and 3, from wherever an earlier copy stopped.
+func (d *DB) copyLegacyLogLines(ctx context.Context, logger *slog.Logger) error {
+	if err := raiseLogLineSequence(ctx, d); err != nil {
+		return err
+	}
+	// Batches go in id order, so the highest legacy id in the new table is
+	// the last one copied. The ts must match too: a line written since can
+	// have the id of a legacy one if an older version died before it raised
+	// the sequence.
+	var lastID int64
+	if err := d.QueryRowContext(ctx, `
+		SELECT COALESCE((
+			SELECT n."id" FROM "LogLine" n
+			JOIN "LogLine_legacy" l ON l."id" = n."id" AND l."ts" = n."ts"
+			WHERE n."id" <= (SELECT MAX("id") FROM "LogLine_legacy")
+			ORDER BY n."id" DESC LIMIT 1), 0)
+	`).Scan(&lastID); err != nil {
+		return fmt.Errorf("find last copied line: %w", err)
+	}
+	if lastID > 0 {
+		logger.Info("log-partition: resuming copy", "lastId", lastID)
+	}
 	var minTs, maxTs *time.Time
-	if err := d.QueryRowContext(ctx, `SELECT MIN("ts"), MAX("ts") FROM "LogLine_legacy"`).Scan(&minTs, &maxTs); err != nil {
+	if err := d.QueryRowContext(ctx, `SELECT MIN("ts"), MAX("ts") FROM "LogLine_legacy" WHERE "id" > $1`, lastID).Scan(&minTs, &maxTs); err != nil {
 		return fmt.Errorf("scan legacy bounds: %w", err)
 	}
-	if minTs == nil || maxTs == nil {
-		// Legacy table was empty — just provision the standard window.
-		if err := d.EnsureLogPartitionWindow(ctx, time.Now(), 3); err != nil {
-			return err
-		}
-	} else {
-		day := minTs.UTC().Truncate(24 * time.Hour)
+	if minTs != nil && maxTs != nil {
 		end := maxTs.UTC().Add(24 * time.Hour).Truncate(24 * time.Hour)
-		for day.Before(end) {
-			if err := d.EnsureLogPartitionForDay(ctx, day); err != nil {
+		for day := minTs.UTC().Truncate(24 * time.Hour); day.Before(end); day = day.Add(24 * time.Hour) {
+			if err := createLogPartition(ctx, d, day); err != nil {
 				return err
 			}
-			day = day.Add(24 * time.Hour)
-		}
-		// Also future window so first-write-after-migration doesn't
-		// race the daily tick.
-		if err := d.EnsureLogPartitionWindow(ctx, time.Now(), 3); err != nil {
-			return err
 		}
 	}
-	// 4. Copy data in batches. id is preserved so error-scan
-	// watermarks keep working across the cutover.
-	//
-	// Paginate by the actual last-id seen (WHERE id > lastID), NOT by a
-	// running row count. After time-based pruning the legacy table has
-	// id GAPS — using the copied-row count as the `id >` watermark would
-	// terminate the loop the moment the count fell short of the next id
-	// (e.g. 50 rows copied, next ids start at 1000: `id > 50` still
-	// matches, but `id > <count>` logic drifts and skips/duplicates rows
-	// as gaps accumulate). Tracking the max id actually copied is
-	// gap-safe: each batch strictly advances past the highest id written.
+	// id is preserved so error-scan watermarks keep working across the
+	// cutover. Paginate by the last id seen, not a running row count: a
+	// pruned legacy table has id gaps.
 	const batch = 100_000
-	var (
-		copiedTotal int64
-		lastID      int64
-	)
+	var copiedTotal int64
 	for {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		// RETURNING the copied ids lets us both count the batch and pick
-		// up its max id as the next watermark in a single round-trip.
-		rows, err := d.QueryContext(ctx, `
-			WITH moved AS (
-				INSERT INTO "LogLine" ("id", "ts", "pod", "project", "service", "env", "line")
+		var n, batchMax int64
+		if err := d.QueryRowContext(ctx, `
+			WITH src AS (
 				SELECT "id", "ts", "pod", "project", "service", "env", "line"
 				FROM "LogLine_legacy"
 				WHERE "id" > $1
 				ORDER BY "id" ASC
 				LIMIT $2
-				RETURNING "id"
+			), moved AS (
+				INSERT INTO "LogLine" ("id", "ts", "pod", "project", "service", "env", "line")
+				SELECT "id", "ts", "pod", "project", "service", "env", "line" FROM src
+				ON CONFLICT DO NOTHING
 			)
-			SELECT COUNT(*), COALESCE(MAX("id"), 0) FROM moved
-		`, lastID, batch)
-		if err != nil {
+			SELECT COUNT(*), COALESCE(MAX("id"), 0) FROM src
+		`, lastID, batch).Scan(&n, &batchMax); err != nil {
 			return fmt.Errorf("copy batch: %w", err)
 		}
-		var (
-			n        int64
-			batchMax int64
-			scanErr  error
-			haveRow  bool
-		)
-		if rows.Next() {
-			haveRow = true
-			scanErr = rows.Scan(&n, &batchMax)
-		}
-		rows.Close()
-		if scanErr != nil {
-			return fmt.Errorf("scan copy batch: %w", scanErr)
-		}
-		if !haveRow || n == 0 {
+		if n == 0 {
 			break
 		}
 		copiedTotal += n
 		lastID = batchMax
 		logger.Info("log-partition: copy progress", "rows", copiedTotal, "lastId", lastID)
 	}
-	// 5. Drop the legacy table. The new partitioned table now carries
-	// every row that was in it, plus any new writes that landed
-	// between step 2 and now (those went to the new table directly).
+	// The new partitioned table now carries every row that was in the legacy
+	// one, plus the lines written since step 1.
 	if _, err := d.ExecContext(ctx, `DROP TABLE "LogLine_legacy"`); err != nil {
 		return fmt.Errorf("drop legacy: %w", err)
-	}
-	// Reseed the BIGSERIAL so future inserts continue past the
-	// max(id) we copied — without this, the SERIAL nextval is back
-	// at 1 and the first new insert collides with a copied id.
-	if _, err := d.ExecContext(ctx, `
-		SELECT setval(pg_get_serial_sequence('"LogLine"', 'id'),
-		              COALESCE((SELECT MAX("id") FROM "LogLine"), 0) + 1,
-		              false)
-	`); err != nil {
-		return fmt.Errorf("reseed serial: %w", err)
 	}
 	logger.Info("log-partition: migration complete", "totalRows", copiedTotal)
 	return nil

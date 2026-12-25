@@ -1,6 +1,10 @@
 package addons
 
-import "testing"
+import (
+	"errors"
+	"strings"
+	"testing"
+)
 
 // The database name reaches DDL that runs as the addon's Postgres
 // SUPERUSER (EnsureBrowserRole → psql -c). Identifiers can't be bound
@@ -99,6 +103,8 @@ func TestValidateStorageSize(t *testing.T) {
 		{"tab", "10Gi\tx"},
 		{"not a quantity", "big"},
 		{"yaml fragment", "{}"},
+		{"zero", "0"},
+		{"negative", "-1Gi"},
 		{"negative-ish garbage", "10Gi; rm -rf /"},
 	}
 	for _, tc := range invalid {
@@ -107,5 +113,12 @@ func TestValidateStorageSize(t *testing.T) {
 				t.Errorf("validateStorageSize(%q) = nil, want error", tc.in)
 			}
 		})
+	}
+}
+
+func TestValidateResources_RequestAboveLimit(t *testing.T) {
+	err := validateResources(map[string]any{"requests": map[string]any{"memory": "4Gi"}, "limits": map[string]any{"memory": "1Gi"}})
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "raise resources.limits.memory") {
+		t.Errorf("got %v", err)
 	}
 }

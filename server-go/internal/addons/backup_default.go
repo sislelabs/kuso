@@ -10,6 +10,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/cronsched"
 	"kuso/server/internal/kube"
 )
 
@@ -35,6 +36,17 @@ func DefaultBackupSchedule(crName string) string {
 // replication story, so they stay opt-in.
 var defaultBackupKinds = map[string]bool{"postgres": true, "mysql": true, "mongodb": true}
 
+// normalizeBackupSchedule matters more here than for a cron: the CronJob is
+// part of the addon's Helm release, so one Kubernetes refuses keeps the whole
+// addon from installing.
+func normalizeBackupSchedule(s string) (string, error) {
+	out, err := cronsched.Normalize(s)
+	if err != nil {
+		return "", fmt.Errorf("%w: backup schedule: %v", ErrInvalid, err)
+	}
+	return out, nil
+}
+
 // validateCreateBackup checks an explicit create-time schedule. "" is a
 // deliberate opt-out and always valid.
 func validateCreateBackup(req CreateAddonRequest) error {
@@ -45,8 +57,8 @@ func validateCreateBackup(req CreateAddonRequest) error {
 	if s == "" {
 		return nil
 	}
-	if !cronExpr5.MatchString(s) {
-		return fmt.Errorf("%w: backup schedule %q must be a 5-field cron expression (e.g. `0 3 * * *`)", ErrInvalid, s)
+	if _, err := normalizeBackupSchedule(s); err != nil {
+		return err
 	}
 	if !kube.AddonKindHasBackupProducer(req.Kind) {
 		return fmt.Errorf("%w: kuso has no backup producer for kind %s, so a backup schedule would never run; back it up outside kuso", ErrInvalid, req.Kind)
@@ -68,6 +80,9 @@ func (s *Service) createBackup(ctx context.Context, crName string, req CreateAdd
 		sched := strings.TrimSpace(*req.BackupSchedule)
 		if sched == "" {
 			return nil
+		}
+		if norm, err := normalizeBackupSchedule(sched); err == nil {
+			sched = norm
 		}
 		return &kube.KusoBackup{Schedule: sched, RetentionDays: DefaultBackupRetentionDays}
 	}

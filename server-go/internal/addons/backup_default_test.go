@@ -64,7 +64,7 @@ func TestDefaultBackupSchedulesAreSpread(t *testing.T) {
 	per := map[string]int{}
 	for i := range 500 {
 		sched := DefaultBackupSchedule(fmt.Sprintf("p%03d-db", i))
-		if sched != DefaultBackupSchedule(fmt.Sprintf("p%03d-db", i)) || !cronExpr5.MatchString(sched) {
+		if norm, err := normalizeBackupSchedule(sched); sched != DefaultBackupSchedule(fmt.Sprintf("p%03d-db", i)) || err != nil || norm != sched {
 			t.Fatalf("schedule %q", sched)
 		}
 		var m, h int

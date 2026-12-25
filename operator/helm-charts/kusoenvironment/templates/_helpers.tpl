@@ -23,9 +23,9 @@ app.kubernetes.io/instance: {{ .Release.Name | quote }}
 
 {{/*
 kusoenvironment.waitForAddonsScript — body of the wait-for-addons initContainer.
-Copied VERBATIM from server-go/internal/releaserun/releaserun.go
-(waitForAddonsScript); TestWaitForAddonsScript_ChartMatchesGo fails the
-build if the two drift. Edit the Go const, then paste here.
+An older copy of server-go/internal/releaserun/releaserun.go
+(waitForAddonsScript): any change here restarts every app on upgrade, see
+TestWaitForAddonsScript_AppsAndRunsKeepTheirs.
 */}}
 {{- define "kusoenvironment.waitForAddonsScript" -}}
 set -u
