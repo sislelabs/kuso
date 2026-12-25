@@ -135,6 +135,50 @@ func TestRecycleBinKeepsEveryKind(t *testing.T) {
 	})
 }
 
+// TestRecycleBinRestoreKeepsWhatWasStopped: an environment, addon or cron
+// that was stopped before its delete comes back stopped, not running.
+func TestRecycleBinRestoreKeepsWhatWasStopped(t *testing.T) {
+	g, d, _ := binRig(t)
+	admin := g.session(t, "padmin", nil)
+	ctx := t.Context()
+	stop := func(gvr schema.GroupVersionResource, name, patch string) {
+		t.Helper()
+		if _, err := g.dyn.Resource(gvr).Namespace("kuso").Patch(ctx, name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		path string
+		gvr  schema.GroupVersionResource
+		cr   string
+	}{
+		{"/api/projects/alpha/envs/alpha-web-qa", kube.GVREnvironments, "alpha-web-qa"},
+		{"/api/projects/alpha/addons/db-qa?confirm=db-qa", kube.GVRAddons, "alpha-db-qa"},
+	} {
+		stop(tc.gvr, tc.cr, `{"spec":{"stopped":true}}`)
+		it := binDelete(t, g, admin, tc.path)
+		if _, err := g.restarted(d).Restore(ctx, "alpha", it.ID); err != nil {
+			t.Fatal(err)
+		}
+		if got := g.cr(t, tc.gvr, tc.cr); !got.exists || !got.stopped || got.inBin != "" {
+			t.Errorf("%s stopped before its delete, after restore: %+v, want stopped and unmarked", tc.cr, got)
+		}
+	}
+
+	stop(kube.GVRCrons, "alpha-nightly", `{"spec":{"suspend":true}}`)
+	stop(kube.GVRAddons, "alpha-db", `{"spec":{"stopped":true}}`)
+	it := binDelete(t, g, admin, "/api/projects/alpha?confirm=alpha")
+	if _, err := g.restarted(d).Restore(ctx, "alpha", it.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got := g.cr(t, kube.GVRCrons, "alpha-nightly"); !got.suspended || got.inBin != "" {
+		t.Errorf("cron suspended before the project's delete, after restore: %+v, want suspended", got)
+	}
+	if got := g.cr(t, kube.GVRAddons, "alpha-db"); !got.stopped || got.inBin != "" {
+		t.Errorf("addon stopped before the project's delete, after restore: %+v, want stopped", got)
+	}
+}
+
 // TestRecycleBinProject: a project's delete stops all it has and its
 // restore leaves stopped what was stopped before.
 func TestRecycleBinProject(t *testing.T) {
