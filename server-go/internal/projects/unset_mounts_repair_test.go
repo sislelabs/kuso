@@ -209,3 +209,34 @@ func TestUnsetVar_OriginalInPlaceOfItsCopyIsReplaced(t *testing.T) {
 	}
 	leak("env set of another variable")
 }
+
+func TestUnsetVar_CronMountingTheOriginalIsRepaired(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := unsetFixture(t)
+	if _, err := s.SetEnvValue(ctx, "alpha", "web", "STRIPE_LIVE_KEY", "sk_live_1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Kube.CreateKusoCron(ctx, "kuso", &kube.KusoCron{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-nightly", Namespace: "kuso", Labels: map[string]string{labelProject: "alpha", labelService: "alpha-web"}},
+		Spec:       kube.KusoCronSpec{Project: "alpha", Service: "alpha-web", EnvScope: "staging", EnvFromSecrets: []string{"alpha-web-secrets"}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	unsetVars(t, s, "STRIPE_LIVE_KEY")
+	c := s.Kube.Dynamic.Resource(kube.GVRCrons).Namespace("kuso")
+	u, err := c.Get(ctx, "alpha-web-nightly", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := unstructured.SetNestedStringSlice(u.Object, []string{"alpha-web-secrets"}, "spec", "envFromSecrets"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Update(ctx, u, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	s.renewUnsetMounts(ctx)
+	if from, got := cronFrom(t, s); got["STRIPE_LIVE_KEY"] != "" {
+		t.Errorf("staging's cron still gets STRIPE_LIVE_KEY from %v", from)
+	}
+}

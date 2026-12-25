@@ -110,15 +110,17 @@ func PreserveEnvFromOrder(existing, desired []string) []string {
 }
 
 // ServiceSecretWins moves the service's own Secrets after every mount but the
-// env's own clones.
-func ServiceSecretWins(envFromSecrets []string, envScope string) []string {
-	var rest, own []string
+// env's own clones and envOnly, the conns only this env mounts.
+func ServiceSecretWins(envFromSecrets []string, envScope string, envOnly map[string]bool) []string {
+	var rest, own, last []string
 	for _, n := range envFromSecrets {
 		if strings.HasSuffix(n, "-secrets") {
 			own = append(own, n)
+		} else if envOnly[n] {
+			last = append(last, n)
 		} else {
 			rest = append(rest, n)
 		}
 	}
-	return CloneConnsLast(append(rest, own...), envScope)
+	return CloneConnsLast(slices.Concat(rest, own, last), envScope)
 }

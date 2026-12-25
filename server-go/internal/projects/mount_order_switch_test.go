@@ -63,6 +63,43 @@ func TestSwitchAddon_KeepsTheAddonWinning(t *testing.T) {
 	}
 }
 
+// Both envs mount one more addon that production has too. Setting a variable
+// that one publishes must not move the service's DATABASE_URL up with it.
+func TestSetEnvValue_OfASharedAddonLeavesTheOwnOneAlone(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, mounted := range []bool{true, false} {
+		s := twoDatabasesService(t)
+		cache := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "alpha-cache-conn", Namespace: "kuso"}, Data: map[string][]byte{"REDIS_URL": []byte("redis://cache")}}
+		if _, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Create(ctx, cache, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		for env, from := range map[string][]string{
+			"alpha-web-production": {"alpha-web-secrets", "alpha-db-conn", "alpha-cache-conn"},
+			"alpha-web-staging":    {"alpha-web-secrets", "alpha-testdb-conn", "alpha-cache-conn"},
+		} {
+			if !mounted {
+				from = from[1:]
+			}
+			if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, "kuso", env, func(e *kube.KusoEnvironment) error {
+				e.Spec.EnvFromSecrets = from
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if _, err := s.SetEnvValue(ctx, "alpha", "web", "REDIS_URL", "redis://mine"); err != nil {
+			t.Fatal(err)
+		}
+		if got, from := podDatabase(t, s, "alpha-web-staging"); got != "postgres://testdb" {
+			t.Errorf("service Secret mounted before: %v; staging left its test database for %s: %v", mounted, got, from)
+		}
+		if got, from := storedPodEnv(t, s, "alpha-web-staging"); got["REDIS_URL"] != "redis://mine" {
+			t.Errorf("service Secret mounted before: %v; staging gets REDIS_URL=%s from %v", mounted, got["REDIS_URL"], from)
+		}
+	}
+}
+
 // Rotating production's DATABASE_URL on the service, with staging pinned to a test database.
 func TestSetEnvValue_LeavesAnEnvOnItsOwnAddon(t *testing.T) {
 	t.Parallel()

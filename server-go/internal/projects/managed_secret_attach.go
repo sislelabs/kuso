@@ -47,7 +47,11 @@ func (s *Service) attachServiceSecretToEnvs(ctx context.Context, ns, project, se
 		// letting updateWithRetry re-read on conflict keeps both edits.
 		if _, uerr := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(live *kube.KusoEnvironment) error {
 			if !hasEnvFromSecret(live.Spec.EnvFromSecrets, secretName) {
-				live.Spec.EnvFromSecrets = kube.CloneConnsLast(append(live.Spec.EnvFromSecrets, secretName), live.Labels[kube.LabelEnv])
+				live.Spec.EnvFromSecrets = append(live.Spec.EnvFromSecrets, secretName)
+				if only := envOnlyConns(live, envs); len(only) > 0 {
+					live.Spec.EnvFromSecrets = kube.ServiceSecretWins(live.Spec.EnvFromSecrets, live.Labels[kube.LabelEnv], only)
+				}
+				live.Spec.EnvFromSecrets = kube.CloneConnsLast(live.Spec.EnvFromSecrets, live.Labels[kube.LabelEnv])
 			}
 			return nil
 		}); uerr != nil {
@@ -73,14 +77,6 @@ func (s *Service) raiseServiceSecret(ctx context.Context, ns, project, service, 
 	if err != nil {
 		return fmt.Errorf("list envs for the order of their secrets: %w", err)
 	}
-	inProduction := map[string]bool{}
-	for i := range envs {
-		if isProductionEnv(&envs[i]) {
-			for _, n := range envs[i].Spec.EnvFromSecrets {
-				inProduction[n] = true
-			}
-		}
-	}
 	for i := range envs {
 		env := &envs[i]
 		if i := slices.Index(env.Spec.EnvFromSecrets, secretName); i < 0 || i == len(env.Spec.EnvFromSecrets)-1 {
@@ -94,17 +90,39 @@ func (s *Service) raiseServiceSecret(ctx context.Context, ns, project, service, 
 		if from == "" || strings.HasSuffix(from, "-secrets") || kube.IsEnvScopedConn(from, env.Labels[labelEnv]) {
 			continue
 		}
-		if env.Spec.Overrides.HasField(OverrideSubscriptions) && !inProduction[from] {
+		if envOnlyConns(env, envs)[from] {
 			continue
 		}
 		if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(live *kube.KusoEnvironment) error {
-			live.Spec.EnvFromSecrets = kube.ServiceSecretWins(live.Spec.EnvFromSecrets, live.Labels[labelEnv])
+			live.Spec.EnvFromSecrets = kube.ServiceSecretWins(live.Spec.EnvFromSecrets, live.Labels[labelEnv], envOnlyConns(live, envs))
 			return nil
 		}); err != nil {
 			return fmt.Errorf("mount %s after %s in env %s: %w", secretName, from, env.Name, err)
 		}
 	}
 	return nil
+}
+
+// envOnlyConns are the addon conns env mounts by a subscription of its own
+// that production, among envs, doesn't have.
+func envOnlyConns(env *kube.KusoEnvironment, envs []kube.KusoEnvironment) map[string]bool {
+	if isProductionEnv(env) || !env.Spec.Overrides.HasField(OverrideSubscriptions) {
+		return nil
+	}
+	out := map[string]bool{}
+	for _, n := range env.Spec.EnvFromSecrets {
+		if strings.HasSuffix(n, "-conn") {
+			out[n] = true
+		}
+	}
+	for i := range envs {
+		if isProductionEnv(&envs[i]) {
+			for _, n := range envs[i].Spec.EnvFromSecrets {
+				delete(out, n)
+			}
+		}
+	}
+	return out
 }
 
 // envServesServiceSecret reports whether env gets the managed service Secret:

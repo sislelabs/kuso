@@ -2877,6 +2877,11 @@ func (h *ProjectsHandler) AddEnvironment(w http.ResponseWriter, r *http.Request)
 			return
 		}
 	}
+	// It would carry the deleted group's label, and go with it.
+	if it := heldInBin(ctx, h.Bin, trash.KindEnvGroup, project, isName(req.Name)); it != nil {
+		h.fail(w, "add environment", binHeldErr(projects.ErrConflict, it))
+		return
+	}
 	out, err := h.Svc.AddEnvironment(ctx,
 		project,
 		service,
