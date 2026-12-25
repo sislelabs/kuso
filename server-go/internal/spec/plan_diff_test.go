@@ -8,6 +8,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
 
@@ -506,5 +507,29 @@ func TestApply_BranchWithoutRepo(t *testing.T) {
 	req, fields = diffServiceSpec(live, d)
 	if req.Repo != nil || len(fields) != 0 {
 		t.Fatalf("same branch must be a no-op: %+v %+v", req.Repo, fields)
+	}
+}
+
+// Writing a release block without rehearse turns the production rehearsal
+// gate off; the plan must say that loses something.
+func TestPlanFor_DroppingRehearseIsDestructive(t *testing.T) {
+	seed := seedRichService("shop", "api")
+	if err := unstructured.SetNestedField(seed.obj.Object, true, "spec", "release", "rehearse"); err != nil {
+		t.Fatal(err)
+	}
+	k, ns := fakeKube(t, seedProject("shop"), seed)
+	f, _ := exportAndPlan(t, k, ns, "shop")
+	if !f.Services[0].Release.Rehearse {
+		t.Fatalf("export lost rehearse: %+v", f.Services[0].Release)
+	}
+	f.Services[0].Release.Rehearse = false
+
+	plan, err := PlanFor(context.Background(), k, ns, f)
+	if err != nil {
+		t.Fatalf("PlanFor: %v", err)
+	}
+	fc := fieldFor(changeFor(plan, "service:api"), "release")
+	if fc == nil || !fc.Destructive {
+		t.Fatalf("release rehearsed -> not rehearsed must be destructive: %+v", fc)
 	}
 }

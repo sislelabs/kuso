@@ -407,7 +407,9 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 		req.Release = nil
 	} else {
 		from, to = renderRelease(projects.RedactRelease(was)), renderRelease(projects.RedactRelease(want))
-		add("release", from, newValue(from, to), ls.Release != nil && len(ls.Release.Command) > 0 && to == "(none)")
+		dropped := ls.Release != nil && len(ls.Release.Command) > 0 && to == "(none)"
+		unrehearsed := ls.Release != nil && ls.Release.Rehearse && (want == nil || !want.Rehearse)
+		add("release", from, newValue(from, to), dropped || unrehearsed)
 	}
 
 	from, to = renderList(ls.WatchPaths), renderList(*req.WatchPaths)
