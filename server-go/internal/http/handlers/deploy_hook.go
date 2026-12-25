@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"crypto/hmac"
 	"crypto/sha256"
@@ -13,6 +14,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -25,8 +27,55 @@ import (
 	"kuso/server/internal/projects"
 )
 
-// maxHookBody bounds a webhook payload read; GitHub caps its own at 25 MB.
-const maxHookBody = 25 << 20
+// MaxWebhookBytes bounds a webhook payload; GitHub caps its own at 25 MB.
+const MaxWebhookBytes = 25 << 20
+
+const (
+	smallHookBody  = 1 << 20
+	maxLargeHooks  = 4
+	largeHookQueue = 20 * time.Second
+)
+
+// largeHooks limits how many payloads over smallHookBody are in memory at
+// once: a delivery's signature can only be checked after it was read.
+var largeHooks = make(chan struct{}, maxLargeHooks)
+
+var errHookBusy = errors.New("too many large webhook deliveries at once, redeliver it later")
+
+// readHookBody reads a webhook payload. release frees its slot; call it when
+// the body is no longer used.
+func readHookBody(r *http.Request) (body []byte, release func(), err error) {
+	release = func() {}
+	body, err = io.ReadAll(io.LimitReader(r.Body, smallHookBody+1))
+	if err != nil || len(body) <= smallHookBody {
+		return body, release, err
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), largeHookQueue)
+	defer cancel()
+	select {
+	case largeHooks <- struct{}{}:
+		release = func() { <-largeHooks }
+	case <-ctx.Done():
+		return nil, release, errHookBusy
+	}
+	rest, err := io.ReadAll(io.LimitReader(r.Body, MaxWebhookBytes-smallHookBody))
+	if err == nil && len(body)+len(rest) > MaxWebhookBytes {
+		err = &http.MaxBytesError{Limit: MaxWebhookBytes}
+	}
+	return append(body, rest...), release, err
+}
+
+func failHookBody(w http.ResponseWriter, err error) {
+	var tooBig *http.MaxBytesError
+	switch {
+	case errors.As(err, &tooBig):
+		writeErr(w, http.StatusRequestEntityTooLarge, fmt.Sprintf("payload is over %d MiB", tooBig.Limit>>20))
+	case errors.Is(err, errHookBusy):
+		writeErr(w, http.StatusServiceUnavailable, err.Error())
+	default:
+		writeErr(w, http.StatusBadRequest, "read body: "+err.Error())
+	}
+}
 
 // hookBuilds is the slice of builds.Service the public trigger needs.
 type hookBuilds interface {
@@ -198,7 +247,8 @@ func (h *DeployHookHandler) audit(ctx context.Context, action, project, service 
 //   - a GitHub repo webhook (X-GitHub-Event): builds pushes to a branch one
 //     of the service's environments deploys, at the pushed commit; every
 //     other event is acknowledged and skipped;
-//   - a GitLab push hook (X-Gitlab-Event): same;
+//   - a GitLab push hook (X-Gitlab-Event) or a Bitbucket one (X-Event-Key):
+//     same;
 //   - a GitLab merge request hook, or a Gitea/Forgejo pull request hook:
 //     runs the project's PR previews for the service's repo. These must
 //     also carry the hook's webhook secret as the webhook's secret token
@@ -226,9 +276,14 @@ func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 
 	req := builds.CreateBuildRequest{TriggeredBy: "api"}
 	if event := pushEventName(r); event != "" {
-		body, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody))
+		body, release, err := readHookBody(r)
+		defer release()
 		if err != nil {
-			writeErr(w, http.StatusBadRequest, "read body: "+err.Error())
+			failHookBody(w, err)
+			return
+		}
+		if r.Header.Get("X-Event-Key") != "" {
+			h.bitbucketHook(ctx, w, project, service, event, body)
 			return
 		}
 		push, skip := parsePushHook(event, body)
@@ -346,9 +401,10 @@ func hookSecretMatches(r *http.Request, secret string, body []byte) bool {
 // eventually disable) a hook that also carries the pushes.
 func (h *DeployHookHandler) pullRequestHook(w http.ResponseWriter, r *http.Request, project, service string,
 	parse func([]byte) (*github.PullRequestEvent, string), newForge func(string, string) (github.HookForge, error)) {
-	body, err := io.ReadAll(io.LimitReader(r.Body, maxHookBody))
+	body, release, err := readHookBody(r)
+	defer release()
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "read body: "+err.Error())
+		failHookBody(w, err)
 		return
 	}
 	// The webhook secret, never the hook token: a close tears a preview and
@@ -399,7 +455,7 @@ func pushEventName(r *http.Request) string {
 	if e := r.Header.Get("X-GitHub-Event"); e != "" {
 		return e
 	}
-	return r.Header.Get("X-Gitlab-Event")
+	return cmp.Or(r.Header.Get("X-Gitlab-Event"), r.Header.Get("X-Event-Key"))
 }
 
 // hookPush is what a GitHub or GitLab push payload says.
@@ -449,6 +505,88 @@ func parsePushHook(event string, body []byte) (hookPush, string) {
 		return out, "branch " + branch + " was deleted"
 	}
 	return out, ""
+}
+
+// parseBitbucketPush reads the branches a Bitbucket Cloud (repo:push) or Data
+// Center (repo:refs_changed) delivery moved; one delivery can carry several.
+func parseBitbucketPush(event string, body []byte) (pushes []hookPush, skip string) {
+	if event != "repo:push" && event != "repo:refs_changed" {
+		return nil, "event " + event + " ignored (only pushes build)"
+	}
+	type ref struct {
+		Type   string `json:"type"`
+		Name   string `json:"name"`
+		Target struct {
+			Hash string `json:"hash"`
+		} `json:"target"`
+	}
+	var p struct {
+		Push struct {
+			Changes []struct {
+				New *ref `json:"new"` // null = deleted
+			} `json:"changes"`
+		} `json:"push"`
+		Changes []struct {
+			Ref struct {
+				ID string `json:"id"`
+			} `json:"ref"`
+			ToHash string `json:"toHash"`
+			Type   string `json:"type"`
+		} `json:"changes"`
+	}
+	if err := json.Unmarshal(body, &p); err != nil {
+		return nil, "push payload is not JSON"
+	}
+	for _, c := range p.Push.Changes {
+		if c.New != nil && c.New.Type == "branch" && c.New.Name != "" {
+			pushes = append(pushes, hookPush{branch: c.New.Name, sha: c.New.Target.Hash})
+		}
+	}
+	for _, c := range p.Changes {
+		if branch, ok := strings.CutPrefix(c.Ref.ID, "refs/heads/"); ok && c.Type != "DELETE" {
+			pushes = append(pushes, hookPush{branch: branch, sha: c.ToHash})
+		}
+	}
+	if len(pushes) == 0 {
+		return nil, "the push moved no branch"
+	}
+	return pushes, ""
+}
+
+// bitbucketHook builds every pushed branch one of the service's
+// environments deploys.
+func (h *DeployHookHandler) bitbucketHook(ctx context.Context, w http.ResponseWriter, project, service, event string, body []byte) {
+	pushes, skip := parseBitbucketPush(event, body)
+	if skip != "" {
+		writeJSON(w, http.StatusOK, map[string]string{"skipped": skip})
+		return
+	}
+	deployed, err := h.Hooks.DeployedBranches(ctx, project, service)
+	if err != nil {
+		h.fail(w, "deploy hook branches", err)
+		return
+	}
+	var last *builds.CreateOutcome
+	for _, p := range pushes {
+		if !containsString(deployed, p.branch) {
+			continue
+		}
+		out, err := h.Hooks.CreateWithOutcome(ctx, project, service, builds.CreateBuildRequest{
+			Branch: p.branch, Ref: p.sha, TriggeredBy: "webhook", TrackedBranchOnly: true,
+		})
+		if err != nil {
+			h.fail(w, "deploy hook build", err)
+			return
+		}
+		h.Logger.Info("deploy hook: build started", "project", project, "service", service, "branch", p.branch, "ref", p.sha, "existing", out.Existing)
+		last = &out
+	}
+	if last == nil {
+		writeJSON(w, http.StatusOK, map[string]string{"skipped": fmt.Sprintf("no environment of %s/%s deploys branch %q", project, service, pushes[0].branch)})
+		return
+	}
+	status, resp := createBuildResponse(*last)
+	writeJSON(w, status, resp)
 }
 
 // branchPush hands a push to a branch the service doesn't deploy to the

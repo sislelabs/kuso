@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
 	"log/slog"
 	"net/http"
 	"sort"
@@ -408,12 +407,18 @@ func (h *GithubHandler) Webhook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusServiceUnavailable, "webhook not configured")
 		return
 	}
-	body, err := io.ReadAll(io.LimitReader(r.Body, 5<<20)) // 5 MiB ceiling
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
+	sig := r.Header.Get("X-Hub-Signature-256")
+	if sig == "" {
+		writeErr(w, http.StatusBadRequest, "invalid signature")
 		return
 	}
-	sig := r.Header.Get("X-Hub-Signature-256")
+	body, release, err := readHookBody(r)
+	defer release()
+	if err != nil {
+		h.Logger.Error("github webhook: read payload", "delivery", r.Header.Get("X-GitHub-Delivery"), "event", r.Header.Get("X-GitHub-Event"), "err", err)
+		failHookBody(w, err)
+		return
+	}
 	if !github.VerifySignature(h.Cfg.WebhookSecret, body, sig) {
 		// Use 400 (not 401) to match the TS server, and to keep our
 		// error surface generic — GitHub retries on 5xx but not 4xx.
