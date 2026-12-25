@@ -562,7 +562,7 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 				}
 				cur.Spec.DefaultRepo.Path = req.DefaultRepo.Path
 			}
-			if req.DefaultRepo.URL != "" && !editsSameRepo(&before, cur.Spec.DefaultRepo) {
+			if req.DefaultRepo.URL != "" && !editsSameRepo(&before, cur.Spec.DefaultRepo, false) {
 				delete(cur.Annotations, kube.AnnotationGithubRepo)
 			}
 		}

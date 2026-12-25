@@ -57,24 +57,30 @@ func TestCreate_ChecksWhichRepositoryHasTheName(t *testing.T) {
 func TestRepoIdentityWithoutAnInstallation(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	svc := seedService("alpha", "web")
-	s := fakeService(t, seedProject("alpha", "main", "", 0), svc, seedService("alpha", "unbound"))
-	if _, err := s.Kube.UpdateKusoServiceWithRetry(ctx, "kuso", "alpha-web", func(cur *kube.KusoService) error {
-		kube.BindGithubRepo(cur, cur.Spec.Repo.URL, 9)
-		return nil
-	}); err != nil {
-		t.Fatal(err)
+	s := fakeService(t, seedProject("alpha", "main", "", 0), seedService("alpha", "web"), seedService("alpha", "token"), seedService("alpha", "unbound"))
+	for _, name := range []string{"alpha-web", "alpha-token"} {
+		if _, err := s.Kube.UpdateKusoServiceWithRetry(ctx, "kuso", name, func(cur *kube.KusoService) error {
+			if name == "alpha-token" {
+				cur.Spec.Repo.URL = "https://user:pat@github.com/example/token"
+			}
+			kube.BindGithubRepo(cur, cur.Spec.Repo.URL, 9)
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
 	}
 	build := func(service string) error {
 		_, err := s.Create(ctx, "alpha", service, CreateBuildRequest{Branch: "main", Ref: strings.Repeat("a", 40), TriggeredBy: "user"})
 		return err
 	}
 	s.RepoAccess = &namedRepo{id: 77, fullName: "example/web"}
-	if err := build("web"); !errors.Is(err, ErrInvalid) {
-		t.Errorf("another repository: err = %v, want a refusal", err)
-	}
-	if _, err := s.CloneSource(ctx, "alpha", "web"); !errors.Is(err, ErrInvalid) {
-		t.Errorf("sandbox clone of another repository: err = %v, want a refusal", err)
+	for _, name := range []string{"web", "token"} {
+		if err := build(name); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: another repository: err = %v, want a refusal", name, err)
+		}
+		if _, err := s.CloneSource(ctx, "alpha", name); !errors.Is(err, ErrInvalid) {
+			t.Errorf("%s: sandbox clone of another repository: err = %v, want a refusal", name, err)
+		}
 	}
 	s.RepoAccess = &namedRepo{err: errors.New("rate limited")}
 	if err := build("web"); !errors.Is(err, ErrInvalid) {

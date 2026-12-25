@@ -3636,7 +3636,8 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 		if newRepoTokenSecret != "" {
 			ref.TokenSecret = newRepoTokenSecret
 		}
-		if !editsSameRepo(svc.Spec.Repo, ref) {
+		otherInstallation := req.Repo.InstallationID > 0 && (svc.Spec.Github == nil || svc.Spec.Github.InstallationID != req.Repo.InstallationID)
+		if !editsSameRepo(svc.Spec.Repo, ref, req.Repo.Token != "" || otherInstallation) {
 			delete(svc.Annotations, kube.AnnotationGithubRepo)
 		}
 		svc.Spec.Repo = ref
@@ -3651,14 +3652,15 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 }
 
 // editsSameRepo reports whether next is the GitHub repo old was, with
-// another branch, path or spelling: the id recorded for it still counts.
+// another branch, path, spelling or credential (accessChanged): the id
+// recorded for it still counts.
 // Saving the repo as it is, on the other hand, is how a user accepts
 // another repository that took over the name.
-func editsSameRepo(old, next *kube.KusoRepoRef) bool {
+func editsSameRepo(old, next *kube.KusoRepoRef, accessChanged bool) bool {
 	if old == nil || next == nil || kube.GithubFullName(old.URL) != kube.GithubFullName(next.URL) {
 		return false
 	}
-	return old.URL != next.URL || old.DefaultBranch != next.DefaultBranch || cmp.Or(old.Path, ".") != cmp.Or(next.Path, ".")
+	return accessChanged || old.URL != next.URL || old.DefaultBranch != next.DefaultBranch || cmp.Or(old.Path, ".") != cmp.Or(next.Path, ".")
 }
 
 func patchVolumes(svc *kube.KusoService, volumes []VolumePatch) error {
