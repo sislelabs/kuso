@@ -20,6 +20,7 @@ import (
 
 	"kuso/server/internal/httpx"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/s3compat"
 )
 
 // ArchiverName is the archiver Deployment (and its Secret) of an addon.
@@ -89,7 +90,7 @@ func OpenStore(ctx context.Context, kc *kube.Client, homeNS string, a *kube.Kuso
 	return Store{Bucket: bucket, Client: s3.NewFromConfig(cfg, func(o *s3.Options) {
 		o.BaseEndpoint = aws.String(string(sec.Data["endpoint"]))
 		o.UsePathStyle = true
-	})}, nil
+	}, s3compat.Checksums)}, nil
 }
 
 // ownsFrom decides which generations are cr's: those started in its

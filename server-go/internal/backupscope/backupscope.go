@@ -27,6 +27,7 @@ import (
 
 	"kuso/server/internal/httpx"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/s3compat"
 )
 
 // ErrUnsupported: the storage can't hand out a key limited to a prefix.
@@ -127,7 +128,7 @@ func NewS3Client(ctx context.Context, hc *http.Client, endpoint, region, akid, s
 			o.BaseEndpoint = aws.String(endpoint)
 			o.UsePathStyle = true // Most S3-compatible stores need this
 		}
-	}), nil
+	}, s3compat.Checksums), nil
 }
 
 // ScopeOf is what a key for project in buckets is minted against: a key
