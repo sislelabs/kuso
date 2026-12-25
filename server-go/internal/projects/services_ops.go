@@ -475,7 +475,15 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		return nil, err
 	}
 	if existing, err := s.Kube.GetKusoService(ctx, ns, fqn); err == nil && existing != nil {
-		return nil, fmt.Errorf("%w: service %s/%s already exists", ErrConflict, project, req.Name)
+		_, free := s.createCut(ctx, existing)
+		if free && !checkOnly {
+			if free, err = s.settleCreate(ctx, ns, project, req.Name); err != nil {
+				return nil, err
+			}
+		}
+		if !free {
+			return nil, fmt.Errorf("%w: service %s/%s already exists", ErrConflict, project, req.Name)
+		}
 	} else if err != nil && !apierrors.IsNotFound(err) {
 		return nil, fmt.Errorf("preflight: %w", err)
 	}
@@ -735,6 +743,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	}
 	// The CR first: it is what makes the name this call's, and with it every
 	// Secret below.
+	markCreating(svc, secretValues)
 	created, err := s.Kube.CreateKusoService(ctx, ns, svc)
 	if err != nil {
 		if apierrors.IsAlreadyExists(err) {
@@ -742,28 +751,31 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		}
 		return nil, fmt.Errorf("create service: %w", err)
 	}
-	dropToken := func() {}
+	// Best effort: the marker lets the repair loop remove what is left.
+	stored := 0
+	undo := func() {
+		keys := make([]string, stored)
+		for i := range keys {
+			keys[i] = secretValues[i].Name
+		}
+		if err := s.undoCreate(ctx, ns, project, req.Name, keys); err != nil {
+			slog.WarnContext(ctx, "create service: could not undo a failed create", "service", fqn, "err", err)
+		}
+	}
 	if storeToken {
 		if _, err := s.storeRepoToken(ctx, project, req.Name, req.Repo.Token); err != nil {
-			_ = s.Kube.DeleteKusoService(ctx, ns, fqn)
+			undo()
 			return nil, err
 		}
-		dropToken = func() { _ = s.deleteRepoTokenSecret(ctx, ns, project, req.Name) }
 	}
 	// Secret-stored create values land before the production env exists,
 	// so its first pod already reads them (the env mounts <svc>-secrets).
-	dropSecrets := func(vals []EnvValue) {
-		for _, v := range vals {
-			_, _ = s.removeManagedSecretKey(ctx, ns, project, req.Name, v.Name)
-		}
-	}
-	for i, v := range secretValues {
+	for _, v := range secretValues {
 		if err := s.upsertManagedSecretKey(ctx, ns, project, req.Name, v.Name, v.Value, plainUnlessCredential(v.Name, v.Value)); err != nil {
-			dropSecrets(secretValues[:i])
-			dropToken()
-			_ = s.Kube.DeleteKusoService(ctx, ns, fqn)
+			undo()
 			return nil, fmt.Errorf("store variables: %w", err)
 		}
+		stored++
 	}
 
 	// Auto-create production env. Image is left blank — first build
@@ -888,6 +900,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	}
 	env.Spec.InheritService(&proj.Spec, &created.Spec)
 	if env.Spec.Files, err = s.envFiles(ctx, ns, project, req.Name, created.Spec.Files, env); err != nil {
+		undo()
 		return nil, err
 	}
 	if envPendingImage != nil {
@@ -896,12 +909,11 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		kube.StampPromotedAt(env, time.Now())
 	}
 	if _, err := s.Kube.CreateKusoEnvironment(ctx, ns, env); err != nil {
-		// Best-effort cleanup so we don't leak a service without its env.
-		dropToken()
-		dropSecrets(secretValues)
-		_ = s.Kube.DeleteKusoService(ctx, ns, fqn)
+		undo()
 		return nil, fmt.Errorf("create production env: %w", err)
 	}
+	s.doneCreating(ctx, ns, fqn)
+	delete(created.Annotations, annCreating)
 	s.levelNewEnv(ctx, ns, project, req.Name, env, created.Spec, nil)
 	// An image service's first tag is the oldest release it can roll back
 	// to, so it gets a replayable revision like every later tag change.
