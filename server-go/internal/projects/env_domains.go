@@ -93,6 +93,11 @@ func (s *Service) PutEnvDomain(ctx context.Context, project, service, envName st
 		}
 		d.Rules = &rules
 	}
+	ctx, unlock, err := s.lockHosts(ctx, host)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	cur, err := s.envOrNil(ctx, ns, envCRName)
 	if err != nil {
 		return nil, err
@@ -266,6 +271,11 @@ func (s *Service) SetEnvDomains(ctx context.Context, project, service, envName s
 			added = append(added, h)
 		}
 	}
+	ctx, unlock, err := s.lockHosts(ctx, added...)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
 	if err := s.checkClaimedHostsFree(ctx, project, envCRName, added...); err != nil {
 		return nil, err
 	}
