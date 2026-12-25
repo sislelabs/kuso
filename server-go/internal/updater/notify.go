@@ -177,6 +177,9 @@ func (s *Service) checkUpdateOutcome(ctx context.Context) {
 	if s.Notify == nil || s.Kube == nil {
 		return
 	}
+	if err := s.giveUpUnstartedUpdate(ctx); err != nil && s.Logger != nil {
+		s.Logger.Warn("updater: give up an update that can't start", "err", err)
+	}
 	st, ok := s.Status(ctx)
 	if ok {
 		s.notifyOutcome(ctx, st, time.Now())
