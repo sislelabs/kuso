@@ -1236,6 +1236,9 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		if err := validatePlannedScale(ls, req); err != nil {
 			plan.Errors = append(plan.Errors, StepError{Resource: "service:" + short, Op: "update", Message: err.Error()})
 		}
+		if err := projects.CheckVerify(desired.Verify.patch()); err != nil {
+			plan.Errors = append(plan.Errors, StepError{Resource: "service:" + short, Op: "update", Message: err.Error()})
+		}
 		envFields, crEnvChanged, warns := envs.diff(ls, short, desired)
 		plan.Warnings = append(plan.Warnings, warns...)
 		fields = append(fields, envFields...)
