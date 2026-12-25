@@ -18,9 +18,7 @@ func TestS3FetchShellDecryptsAndPassesLegacy(t *testing.T) {
 	if err != nil {
 		t.Skip("bash not installed")
 	}
-	if out, err := exec.Command("openssl", "version").Output(); err != nil || !strings.HasPrefix(string(out), "OpenSSL 3") {
-		t.Skip("need OpenSSL 3")
-	}
+	requireOpenSSL(t)
 	dir := t.TempDir()
 	stub := filepath.Join(dir, "bin")
 	if err := os.Mkdir(stub, 0o755); err != nil {
