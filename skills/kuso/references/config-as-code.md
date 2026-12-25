@@ -110,7 +110,7 @@ environments:
         env: { LOG_LEVEL: debug }  # exactly staging's overrides; left out = keep
 ```
 
-On an existing addon apply changes a larger `storageSize`, `pooler` and `backup`; every other difference is reported "not applied". For `runtime: image`, leaving `image.tag` out keeps the deployed tag (so CI can deploy tags with `kuso deploy image`).
+On an existing addon apply changes a larger `storageSize`, `pooler`, `backup`, `publicTCP` and `webUI`; turning the pooler off, closing the public port, stopping backups or shortening their retention is marked destructive in the plan. Every other difference is reported "not applied". For `runtime: image`, leaving `image.tag` out keeps the deployed tag (so CI can deploy tags with `kuso deploy image`).
 
 ## Importing a docker-compose project
 
