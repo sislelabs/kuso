@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -102,7 +103,7 @@ func TestMintDepsToken_Scope(t *testing.T) {
 	defer srv.Close()
 
 	c := testClient(t, srv.URL)
-	tok, err := c.MintDepsToken(context.Background(), 42, []string{"web", "api"})
+	tok, _, err := c.MintDepsToken(context.Background(), 42, []string{"web", "api"})
 	if err != nil || tok != "ghs_deps" {
 		t.Fatalf("MintDepsToken = %q, %v", tok, err)
 	}
@@ -137,7 +138,7 @@ func TestMintDepsToken_RefusesUnscoped(t *testing.T) {
 		tooMany[i] = "r"
 	}
 	for _, repos := range [][]string{nil, {""}, tooMany} {
-		if _, err := c.MintDepsToken(context.Background(), 1, repos); err == nil {
+		if _, _, err := c.MintDepsToken(context.Background(), 1, repos); err == nil {
 			t.Fatalf("MintDepsToken(%d repos) must fail", len(repos))
 		}
 	}
@@ -210,7 +211,7 @@ func TestDepsTokenPermissionsAreAllChecked(t *testing.T) {
 		_, _ = w.Write([]byte(`{"token":"t","expires_at":"2099-01-01T00:00:00Z"}`))
 	}))
 	defer srv.Close()
-	if _, err := testClient(t, srv.URL).MintDepsToken(context.Background(), 1, []string{"web"}); err != nil {
+	if _, _, err := testClient(t, srv.URL).MintDepsToken(context.Background(), 1, []string{"web"}); err != nil {
 		t.Fatal(err)
 	}
 	if len(body.Permissions) == 0 {
@@ -243,5 +244,35 @@ func TestInstallationClientFollowsBaseURL(t *testing.T) {
 	}
 	if len(paths) != 2 {
 		t.Fatalf("stub saw %v, want the token request and the repo", paths)
+	}
+}
+
+func TestMintDepsToken_LeavesOutInaccessibleRepos(t *testing.T) {
+	status := http.StatusUnprocessableEntity
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct{ Repositories []string }
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		w.Header().Set("Content-Type", "application/json")
+		if slices.Contains(body.Repositories, "gone") {
+			w.WriteHeader(status)
+			_, _ = w.Write([]byte(`{"message":"There is at least one repository that does not exist or is not accessible to the parent installation."}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"token":"for-` + strings.Join(body.Repositories, "+") + `","expires_at":"2099-01-01T00:00:00Z"}`))
+	}))
+	defer srv.Close()
+	c := testClient(t, srv.URL)
+	ctx := context.Background()
+
+	tok, missing, err := c.MintDepsToken(ctx, 1, []string{"web", "gone", "api"})
+	if err != nil || tok != "for-web+api" || !slices.Equal(missing, []string{"gone"}) {
+		t.Errorf("got %q, %v, %v", tok, missing, err)
+	}
+	if tok, missing, err = c.MintDepsToken(ctx, 1, []string{"gone"}); err != nil || tok != "" || !slices.Equal(missing, []string{"gone"}) {
+		t.Errorf("only an inaccessible repo: got %q, %v, %v", tok, missing, err)
+	}
+	status = http.StatusBadGateway
+	if _, missing, err = c.MintDepsToken(ctx, 1, []string{"web", "gone"}); err == nil || missing != nil {
+		t.Errorf("a GitHub outage must fail, not drop repos: %v, %v", missing, err)
 	}
 }

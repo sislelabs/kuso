@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"sort"
 	"strings"
@@ -90,9 +91,9 @@ func newTestWorker(t *testing.T, enabled bool) (*testWorker, *k8sfake.Clientset)
 		Image:     "renovate:test",
 		Author:    DefaultAuthor,
 		Settings:  func() Settings { return Settings{Enabled: enabled, Hour: 3} },
-		Mint: func(_ context.Context, inst int64, repos []string) (string, error) {
+		Mint: func(_ context.Context, inst int64, repos []string) (string, []string, error) {
 			tw.mints = append(tw.mints, mintCall{inst, repos})
-			return "ghs_secret", nil
+			return "ghs_secret", nil, nil
 		},
 		Now:  func() time.Time { return tw.now },
 		Beat: func() { tw.beats++ },
@@ -415,14 +416,14 @@ func TestWorkerTick_ConsumesRunRequest(t *testing.T) {
 
 	// A request for every project lands while project a's run launches:
 	// clearing must not swallow it.
-	tw.Mint = func(_ context.Context, inst int64, repos []string) (string, error) {
+	tw.Mint = func(_ context.Context, inst int64, repos []string) (string, []string, error) {
 		tw.mints = append(tw.mints, mintCall{inst, repos})
 		if len(tw.mints) == 1 {
 			if err := RequestRun(ctx, tw.Kube, testNS, "", ""); err != nil {
 				t.Fatal(err)
 			}
 		}
-		return "ghs_secret", nil
+		return "ghs_secret", nil, nil
 	}
 	tw.tick(ctx)
 	if n := len(listJobs(t, cs)); n != 1 || tw.mints[0].inst != 7 {
@@ -701,9 +702,9 @@ func TestQueuedRepoSurvivesFailedLaunch(t *testing.T) {
 	completeAll(t, cs)
 	before := len(listJobs(t, cs))
 	mint, tries := tw.Mint, 0
-	tw.Mint = func(context.Context, int64, []string) (string, error) {
+	tw.Mint = func(context.Context, int64, []string) (string, []string, error) {
 		tries++
-		return "", errors.New("github: 502")
+		return "", nil, errors.New("github: 502")
 	}
 	for range 5 {
 		tw.now = tw.now.Add(time.Minute)
@@ -717,5 +718,58 @@ func TestQueuedRepoSurvivesFailedLaunch(t *testing.T) {
 	tw.tick(ctx)
 	if n := len(listJobs(t, cs)); n != before+1 || len(tw.queuedOldestFirst()) != 0 {
 		t.Errorf("after GitHub came back: %d new Jobs, queue %v; want the queued run started", n-before, tw.queuedOldestFirst())
+	}
+}
+
+func TestRunLeavesOutReposTheAppCannotAccess(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	ctx := context.Background()
+	gone := []string{"ra2"}
+	tw.Mint = func(_ context.Context, inst int64, repos []string) (string, []string, error) {
+		tw.mints = append(tw.mints, mintCall{inst, repos})
+		var missing []string
+		for _, r := range repos {
+			if slices.Contains(gone, r) {
+				missing = append(missing, r)
+			}
+		}
+		if len(missing) == len(repos) {
+			return "", missing, nil
+		}
+		return "ghs_secret", missing, nil
+	}
+	launch := func(kind string, repos ...string) error {
+		r := Run{InstallationID: 7}
+		for _, n := range repos {
+			r.Repos = append(r.Repos, RepoPolicy{Owner: "o", Repo: n})
+		}
+		return tw.launch(ctx, r, kind, "")
+	}
+	if err := launch(runScheduled, "ra", "ra2"); err != nil {
+		t.Fatal(err)
+	}
+	jobs := listJobs(t, cs)
+	if len(jobs) != 1 {
+		t.Fatalf("%d jobs, want one for the healthy repo", len(jobs))
+	}
+	if got := fmt.Sprint(jobConfig(t, jobs[0])["repositories"]); !strings.Contains(got, "o/ra") || strings.Contains(got, "ra2") {
+		t.Errorf("repositories = %s, want o/ra alone", got)
+	}
+
+	// A chunk of nothing but unreachable repos goes on with the next one.
+	tw.ChunkRepos = 1
+	tw.now = tw.now.Add(time.Minute)
+	if err := launch(runScheduled, "ra2", "ra", "rb"); err != nil {
+		t.Fatal(err)
+	}
+	jobs = listJobs(t, cs)
+	if len(jobs) != 2 {
+		t.Fatalf("%d jobs, want 2", len(jobs))
+	}
+	if got := jobs[1].Annotations[annotationPending]; got != "o/rb" {
+		t.Errorf("pending = %q, want o/rb", got)
+	}
+	if err := launch(runRepo, "ra2"); !errors.Is(err, ErrInaccessibleRepos) || !strings.Contains(err.Error(), "ra2") {
+		t.Errorf("err = %v, want ErrInaccessibleRepos naming ra2", err)
 	}
 }
