@@ -108,6 +108,10 @@ type Dispatcher struct {
 	// refused for lack of a staging env, per project/repo#PR. Guarded by
 	// closedMu.
 	skipReported map[string]bool
+	// foreignReported dedupes reportForeignRepo, repoUnknownAt spaces out
+	// lookupHeldRepo's questions. Guarded by closedMu.
+	foreignReported map[string]bool
+	repoUnknownAt   map[string]time.Time
 }
 
 // PreviewDB is the surface dispatcher needs from previewdb.Cloner.
@@ -140,7 +144,7 @@ func (d *Dispatcher) listProjectServices(ctx context.Context, project string) ([
 			for _, u := range items {
 				out = append(out, *u)
 			}
-			return out, nil
+			return withMovedRepos(ctx, out), nil
 		}
 	}
 	raw, err := d.Kube.Dynamic.Resource(kube.GVRServices).Namespace(ns).
@@ -148,7 +152,7 @@ func (d *Dispatcher) listProjectServices(ctx context.Context, project string) ([
 	if err != nil {
 		return nil, err
 	}
-	return raw.Items, nil
+	return withMovedRepos(ctx, raw.Items), nil
 }
 
 // NewDispatcher constructs a Dispatcher. namespace falls back to "kuso".
@@ -178,11 +182,23 @@ func (d *Dispatcher) Dispatch(ctx context.Context, event string, body []byte) (e
 	// histogram with the no-op default branch (its near-zero samples
 	// would skew p50 toward zero and hide the real dispatch latency).
 	switch event {
-	case "push", "pull_request", "installation", "installation_repositories":
+	case "push", "pull_request", "installation", "installation_repositories", "repository":
 		start := time.Now()
 		defer func() { metrics.ObserveWebhookDispatch(event, start, err) }()
 	}
 	switch event {
+	case "push", "pull_request", "repository":
+		tracked, terr := d.trackRepo(ctx, parseEventRepo(body))
+		ctx = tracked
+		defer func() {
+			if terr != nil {
+				err = errors.Join(terr, err)
+			}
+		}()
+	}
+	switch event {
+	case "repository":
+		return nil // renamed, transferred: trackRepo did it
 	case "push":
 		return d.onPush(ctx, body)
 	case "pull_request":
@@ -354,7 +370,7 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 	}
 	repoFullName := p.Repository.FullName
 
-	projects, err := d.Kube.ListKusoProjects(ctx, d.Namespace)
+	projects, err := d.listProjects(ctx)
 	if err != nil {
 		return fmt.Errorf("list projects: %w", err)
 	}
@@ -613,7 +629,7 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 		return nil
 	}
 
-	projects, err := d.Kube.ListKusoProjects(ctx, d.Namespace)
+	projects, err := d.listProjects(ctx)
 	if err != nil {
 		return fmt.Errorf("list projects: %w", err)
 	}

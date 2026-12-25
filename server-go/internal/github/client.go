@@ -257,23 +257,31 @@ func (c *Client) installationTransport(installationID int64) (*ghinstallation.Tr
 // + clone before we know the repo is unreachable. This is one HTTP
 // round-trip, ~150ms.
 func (c *Client) CheckRepoAccess(ctx context.Context, installationID int64, owner, repo string) error {
+	_, _, err := c.LookupRepo(ctx, installationID, owner, repo)
+	return err
+}
+
+// LookupRepo is CheckRepoAccess that also returns the repository's GitHub id
+// and present full name. GitHub answers for a repo that was renamed or moved
+// under its old name, until another one takes that name.
+func (c *Client) LookupRepo(ctx context.Context, installationID int64, owner, repo string) (id int64, fullName string, err error) {
 	cli, err := c.Installation(installationID)
 	if err != nil {
-		return err
+		return 0, "", err
 	}
-	_, resp, err := cli.Repositories.Get(ctx, owner, repo)
+	r, resp, err := cli.Repositories.Get(ctx, owner, repo)
 	if err != nil {
 		if resp != nil {
 			switch resp.StatusCode {
 			case 404:
-				return ErrRepoNotFound
+				return 0, "", ErrRepoNotFound
 			case 403:
-				return ErrRepoForbidden
+				return 0, "", ErrRepoForbidden
 			}
 		}
-		return fmt.Errorf("github: get repo: %w", err)
+		return 0, "", fmt.Errorf("github: get repo: %w", err)
 	}
-	return nil
+	return r.GetID(), r.GetFullName(), nil
 }
 
 // ErrRepoNotFound is returned by CheckRepoAccess when the App

@@ -3636,6 +3636,9 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 		}
 		svc.Spec.Repo = ref
 	}
+	// Naming the repository says which one is meant, also when another one
+	// has taken the name of the one kuso knew.
+	delete(svc.Annotations, kube.AnnotationGithubRepo)
 	// installationId is recorded so the build path can mint a
 	// fresh installation token without re-asking the user. Per-
 	// service installation, separate from the project's default.

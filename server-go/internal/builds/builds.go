@@ -107,6 +107,12 @@ type RepoAccessChecker interface {
 	CheckRepoAccess(ctx context.Context, installationID int64, owner, repo string) error
 }
 
+// RepoIdentifier is a RepoAccessChecker that also says which repository the
+// name stands for now. The github.Client wired as RepoAccess implements it.
+type RepoIdentifier interface {
+	LookupRepo(ctx context.Context, installationID int64, owner, repo string) (id int64, fullName string, err error)
+}
+
 // RegistryHost is the in-cluster registry every build pushes to. The
 // helm chart for kuso-registry exposes this as a Service.
 const RegistryHost = "kuso-registry.kuso.svc.cluster.local:5000"
@@ -1193,7 +1199,19 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	// — those clone unauthenticated and that's fine.
 	if installationID > 0 && s.RepoAccess != nil {
 		if owner, repoName := splitGithubURL(repoURL); owner != "" {
-			if err := s.RepoAccess.CheckRepoAccess(ctx, installationID, owner, repoName); err != nil {
+			var err error
+			if li, ok := s.RepoAccess.(RepoIdentifier); ok {
+				var id int64
+				var fullName string
+				if id, fullName, err = li.LookupRepo(ctx, installationID, owner, repoName); err == nil {
+					if repoURL, err = s.checkRepoIdentity(ctx, ns, proj, svcCR, repoURL, id, fullName); err != nil {
+						return nil, false, err
+					}
+				}
+			} else {
+				err = s.RepoAccess.CheckRepoAccess(ctx, installationID, owner, repoName)
+			}
+			if err != nil {
 				return nil, false, fmt.Errorf("%w: github preflight failed for %s/%s: %v — install the kuso GitHub App on this repo's owner OR change the repo URL", ErrInvalid, owner, repoName, err)
 			}
 		}

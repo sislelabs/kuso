@@ -55,8 +55,15 @@ A new user whose GitHub account has no verified email address can't sign up; the
 
 - ✅ Push
 - ✅ Pull request
+- ✅ Repository (optional: a rename or transfer is followed at once; without it, at the next push)
 
 `installation` and `installation_repositories` events are delivered to every GitHub App without a checkbox; kuso handles both to refresh its installation cache.
+
+### Renamed and moved repositories
+
+kuso records the GitHub id of each repository it deploys. When a repository is renamed, or moved to an account that has the App installed, kuso checks the id and deploys it under the new name. A `kuso.yml` that names the old address has to be edited: kuso refuses it as a repository the project doesn't use.
+
+A different repository that later takes the old name is not deployed, and kuso sends a notification. To deploy it on purpose, set the repository again in the service's settings, or in the project's for its default repository.
 
 ### Where can this GitHub App be installed?
 
