@@ -551,9 +551,10 @@ func (r *Runner) buildJob(env *kube.KusoEnvironment, image *kube.KusoImage, name
 				"kuso.sislelabs.com/project":     env.Spec.Project,
 				"kuso.sislelabs.com/service":     env.Spec.Service,
 				"kuso.sislelabs.com/env":         env.Name,
-				"kuso.sislelabs.com/release-tag": image.Tag,
+				"kuso.sislelabs.com/release-tag": kube.LabelValueOf(image.Tag),
 				"kuso.sislelabs.com/role":        "release",
 			},
+			Annotations: map[string]string{"kuso.sislelabs.com/release-tag": image.Tag},
 			OwnerReferences: []metav1.OwnerReference{
 				{
 					APIVersion:         "application.kuso.sislelabs.com/v1alpha1",
