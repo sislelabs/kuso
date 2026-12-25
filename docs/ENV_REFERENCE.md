@@ -203,6 +203,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_ACTIVATOR_MAX_HELD_PER_ENV` | `100` | Requests held per environment. |
 | `KUSO_ACTIVATOR_MAX_PROXY` | `2500` | Requests proxied at once. |
 | `KUSO_ACTIVATOR_MAX_PROXY_PER_ENV` | `500` | Requests proxied per environment. |
+| `KUSO_ACTIVATOR_BIG_HEADER_BUDGET_MB` | `32` | Header memory for requests with more than 16 KiB of headers, shared by all of them; past it they get a 503. |
 | `KUSO_ACTIVATOR_RESPONSE_HEADER_SECONDS` | `300` | How long to wait for the app's response headers. |
 | `KUSO_ACTIVATOR_DRAIN_SECONDS` | `20` | Time for in-flight requests at shutdown, 1 to 300. |
 | `KUSO_ACTIVATOR_STALE_CACHE_MB` | `64` | Memory for pages served while a service wakes. |
