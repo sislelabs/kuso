@@ -900,6 +900,14 @@ TRAEFIK_HA_ARGS=(
   --set resources.requests.memory=256Mi
   --set resources.limits.memory=1Gi
 )
+# Request headers: traefik's default is 1 MiB per request. Held and
+# proxied requests keep theirs in memory (traefik's and the activator's),
+# so a few hundred 1 MiB requests to one sleeping host could OOM either.
+# 64 KiB matches the activator's own limit.
+TRAEFIK_HEADER_ARGS=(
+  --set ports.web.http.maxHeaderBytes=65536
+  --set ports.websecure.http.maxHeaderBytes=65536
+)
 if (( PLATFORM_REPLICAS > 1 )); then
   TRAEFIK_HA_ARGS+=(
     --set podDisruptionBudget.enabled=true
@@ -960,6 +968,7 @@ if ! kubectl get svc -n traefik traefik >/dev/null 2>&1; then
     --set service.spec.type=LoadBalancer \
     --set providers.kubernetesIngress.allowExternalNameServices=true \
     "${TRAEFIK_HA_ARGS[@]}" \
+    "${TRAEFIK_HEADER_ARGS[@]}" \
     ${TRAEFIK_ACCESS_LOG_ARGS[@]+"${TRAEFIK_ACCESS_LOG_ARGS[@]}"} \
     "${TCP_POOL_ARGS[@]}" \
     --wait --timeout=180s >/dev/null
@@ -984,6 +993,12 @@ else
     warn "traefik writes no access log, so no requests are recorded. kuso never reconfigures an existing traefik."
     warn "To turn it on (rolls traefik once, one pod at a time; chart 42+, older charts: docs/REQUEST_LOG.md):"
     warn "  helm upgrade traefik traefik/traefik -n traefik --reuse-values --version <installed chart version> ${TRAEFIK_ACCESS_LOG_ARGS[*]}"
+  fi
+  if ! kubectl get deploy -n traefik traefik \
+      -o jsonpath='{.spec.template.spec.containers[*].args}' 2>/dev/null | grep -q -- 'websecure.http.maxHeaderBytes='; then
+    warn "traefik accepts up to 1 MiB of request headers, enough for one client to run it or the activator out of memory."
+    warn "To cap them at 64 KiB (rolls traefik once; chart 42+):"
+    warn "  helm upgrade traefik traefik/traefik -n traefik --reuse-values --version <installed chart version> ${TRAEFIK_HEADER_ARGS[*]}"
   fi
   traefik_replicas="$(kubectl get deploy -n traefik traefik -o jsonpath='{.spec.replicas}' 2>/dev/null || true)"
   if [[ "$traefik_replicas" == "1" ]] && (( PLATFORM_REPLICAS > 1 )); then
