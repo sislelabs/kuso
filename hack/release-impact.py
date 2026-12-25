@@ -108,6 +108,9 @@ BUNDLED_KINDS = {
     "ServiceAccount", "Role", "RoleBinding", "ClusterRole", "ClusterRoleBinding",
     "PriorityClass", "NetworkPolicy", "PodDisruptionBudget",
 }
+# Keep in step with KNOWN_NS in hack/release.sh: the bundle drops docs in
+# any other namespace.
+BUNDLE_NAMESPACES = {"kuso", "kuso-operator-system"}
 # Compared with the live cluster by internal/platformdrift.
 LIVE_CHECKED_KINDS = {"Deployment", "DaemonSet", "CronJob", "ConfigMap"}
 # Delivered by kuso-server on boot (internal/platformdrift/deliver.go).
@@ -149,12 +152,41 @@ def manifest_changes(old, new):
     return out
 
 
+def bundle_misses(old, new):
+    """[(kind, name, file, what)] for docs of a bundled kind that the upgrade
+    bundle doesn't deliver: removed ones (the updater never deletes), and
+    added or changed ones it excludes or whose namespace it drops. Excluded
+    Roles and ClusterRoles are rbac_section's."""
+    def norm(d):
+        return OWN_IMAGE.sub(r"\1", json.dumps(d, sort_keys=True, default=str))
+    out = []
+    for key in sorted(set(old) | set(new), key=str):
+        kind, name, _ = key
+        if kind not in BUNDLED_KINDS:
+            continue
+        if key not in new:
+            if not any(k[:2] == key[:2] for k in new):
+                out.append((*key, "removed; the updater doesn't delete it"))
+            continue
+        if key in old and norm(old[key]) == norm(new[key]):
+            continue
+        what = "added" if key not in old else "changed"
+        ns = (new[key].get("metadata") or {}).get("namespace")
+        if (kind, name) in BUNDLE_EXCLUDED:
+            if kind not in ("Role", "ClusterRole"):
+                out.append((*key, f"{what}; it is excluded from the upgrade bundle"))
+        elif ns is not None and ns not in BUNDLE_NAMESPACES:
+            out.append((*key, f"{what} in namespace {ns}, which the upgrade bundle drops"))
+    return out
+
+
 def manifests_section(prev):
-    changes = [c for c in manifest_changes(deploy_docs(prev), deploy_docs(None)) if c[:2] not in SELF_DELIVERED]
+    old, new = deploy_docs(prev), deploy_docs(None)
+    changes = [c for c in manifest_changes(old, new) + bundle_misses(old, new) if c[:2] not in SELF_DELIVERED]
     if not changes:
         return ""
     lines = [f"- `{kind}/{name}` ({f}) {what}." for kind, name, f, what in changes]
-    if any(f.endswith("buildkitd.yaml") for _, _, f, _ in changes):
+    if any(f.endswith("buildkitd.yaml") and kind not in BUNDLED_KINDS for kind, _, f, _ in changes):
         lines.append("\nApplying `buildkitd.yaml` restarts the build daemons, which fails the builds running on them: "
                      "apply it when none are.")
     return ("### Platform manifests to apply by hand\n\n"
@@ -181,10 +213,11 @@ def header_lines(new, releases):
     out = []
     for key in sorted(new, key=str):
         kind, name, f = key
-        if kind in BUNDLED_KINDS or kind in LIVE_CHECKED_KINDS:
+        if kind in LIVE_CHECKED_KINDS:
             continue
         for tag, old in releases:
-            if any(c[:3] == key for c in manifest_changes({key: old[key]} if key in old else {}, {key: new[key]})):
+            before = {key: old[key]} if key in old else {}
+            if any(c[:3] == key for c in manifest_changes(before, {key: new[key]}) + bundle_misses(before, {key: new[key]})):
                 out.append(f"# kuso-manual-apply: {kind}/{name} ({f}) after {tag}\n")
                 break
     return out
