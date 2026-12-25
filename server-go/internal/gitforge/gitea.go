@@ -222,7 +222,7 @@ func (g *Gitea) ChangedFiles(ctx context.Context) github.PRChanges {
 			Filename         string `json:"filename"`
 			PreviousFilename string `json:"previous_filename"`
 		}
-		_, err := call(ctx, "GET", g.api(fmt.Sprintf("/pulls/%d/files?limit=50&page=%d", g.number, page)), g.auth(), nil, &batch)
+		hdr, err := call(ctx, "GET", g.api(fmt.Sprintf("/pulls/%d/files?limit=50&page=%d", g.number, page)), g.auth(), nil, &batch)
 		if err != nil {
 			ch = github.PRChanges{Reason: "changed files unavailable: " + err.Error()}
 			break
@@ -233,7 +233,9 @@ func (g *Gitea) ChangedFiles(ctx context.Context) github.PRChanges {
 				files = append(files, f.PreviousFilename)
 			}
 		}
-		if len(batch) < 50 {
+		// The server's MAX_RESPONSE_ITEMS can be below the limit asked for,
+		// so a short page isn't the last one.
+		if len(batch) == 0 || hdr.Get("X-HasMore") == "false" {
 			if len(files) > 0 {
 				ch = github.PRChanges{Known: true, Files: files}
 			}
