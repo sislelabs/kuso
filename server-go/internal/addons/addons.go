@@ -2067,7 +2067,8 @@ func (s *Service) refreshPass(ctx context.Context, project, onlyScope string, se
 			// postgres addon publishes the same keys, so an alphabetical list let
 			// "psdb" beat "db-staging" and pointed staging's DIRECT_URL at
 			// production. See kube.CloneConnsLast.
-			live.Spec.EnvFromSecrets = kube.CloneConnsLast(perEnv, live.Labels[kube.LabelEnv])
+			live.Spec.EnvFromSecrets = kube.CloneConnsLast(perEnv, live.Labels[kube.LabelEnv],
+				kube.ServiceSecretName(live.Labels[kube.LabelProject], live.Labels[kube.LabelService]))
 			return nil
 		}
 		// The list is live: an env that is right in it needs no write, and
