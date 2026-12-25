@@ -180,16 +180,50 @@ const maxTokenRepos = 500
 // MintDepsToken mints a token for the Renovate run of one installation,
 // restricted to repos (bare names, same owner) with exactly the
 // permissions Renovate needs to push branches, open PRs and read checks.
-func (c *Client) MintDepsToken(ctx context.Context, installationID int64, repos []string) (string, error) {
+// GitHub refuses the whole request over one repo the installation can't
+// reach, so those are found and left out; they come back in inaccessible,
+// with an empty token when none is left.
+func (c *Client) MintDepsToken(ctx context.Context, installationID int64, repos []string) (token string, inaccessible []string, err error) {
 	if len(repos) == 0 || len(repos) > maxTokenRepos {
-		return "", fmt.Errorf("github: deps token needs 1-%d repos, got %d", maxTokenRepos, len(repos))
+		return "", nil, fmt.Errorf("github: deps token needs 1-%d repos, got %d", maxTokenRepos, len(repos))
 	}
 	for _, r := range repos {
 		if r == "" {
-			return "", errors.New("github: deps token repo name is empty")
+			return "", nil, errors.New("github: deps token repo name is empty")
 		}
 	}
-	tok, _, err := c.App().Apps.CreateInstallationToken(ctx, installationID, &gogithub.InstallationTokenOptions{
+	token, refused, err := c.mintDepsToken(ctx, installationID, repos)
+	if err != nil || !refused {
+		return token, nil, err
+	}
+	if len(repos) == 1 {
+		return "", repos, nil
+	}
+	var rest []string
+	for _, r := range repos {
+		_, refused, err := c.mintDepsToken(ctx, installationID, []string{r})
+		if err != nil {
+			return "", nil, err
+		}
+		if refused {
+			inaccessible = append(inaccessible, r)
+		} else {
+			rest = append(rest, r)
+		}
+	}
+	if len(rest) == 0 {
+		return "", inaccessible, nil
+	}
+	token, refused, err = c.mintDepsToken(ctx, installationID, rest)
+	if err == nil && refused {
+		err = fmt.Errorf("github: deps token for installation %d refused for repos that are accessible one by one", installationID)
+	}
+	return token, inaccessible, err
+}
+
+// mintDepsToken is one token request; refused = GitHub answered 422.
+func (c *Client) mintDepsToken(ctx context.Context, installationID int64, repos []string) (token string, refused bool, err error) {
+	tok, resp, err := c.App().Apps.CreateInstallationToken(ctx, installationID, &gogithub.InstallationTokenOptions{
 		Repositories: repos,
 		Permissions: &gogithub.InstallationPermissions{
 			Contents:     gogithub.String("write"),
@@ -202,9 +236,12 @@ func (c *Client) MintDepsToken(ctx context.Context, installationID int64, repos 
 		},
 	})
 	if err != nil {
-		return "", fmt.Errorf("github: mint deps token for installation %d: %w", installationID, err)
+		if resp != nil && resp.StatusCode == http.StatusUnprocessableEntity {
+			return "", true, nil
+		}
+		return "", false, fmt.Errorf("github: mint deps token for installation %d: %w", installationID, err)
 	}
-	return tok.GetToken(), nil
+	return tok.GetToken(), false, nil
 }
 
 // AppBotIdentity returns the App's bot login ("<slug>[bot]") and the git
