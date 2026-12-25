@@ -1066,11 +1066,13 @@ if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   if [[ "$DRY_RUN" == "1" ]]; then
     dry "docker buildx build --platform linux/amd64,linux/arm64 --push -t ${BACKUP_IMAGE}:${VERSION} -t ${BACKUP_IMAGE}:latest -f build/backup/Dockerfile build/backup"
   else
+    latest_tag=()
+    [[ "$RELEASE_LATEST" != "true" ]] || latest_tag=(-t "${BACKUP_IMAGE}:latest")
     docker buildx build \
       --platform linux/amd64,linux/arm64 \
       --push \
       -t "${BACKUP_IMAGE}:${VERSION}" \
-      -t "${BACKUP_IMAGE}:latest" \
+      ${latest_tag[@]+"${latest_tag[@]}"} \
       -f build/backup/Dockerfile \
       build/backup >/dev/null
     # Capture first: grep -q exits on the first match, and under pipefail
@@ -1264,11 +1266,13 @@ if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   if [[ "$DRY_RUN" == "1" ]]; then
     dry "docker buildx build --platform linux/amd64 --push -t ${UPDATER_IMAGE}:${VERSION} -t ${UPDATER_IMAGE}:latest -f build/updater/Dockerfile build/updater"
   else
+    latest_tag=()
+    [[ "$RELEASE_LATEST" != "true" ]] || latest_tag=(-t "${UPDATER_IMAGE}:latest")
     docker buildx build \
       --platform linux/amd64 \
       --push \
       -t "${UPDATER_IMAGE}:${VERSION}" \
-      -t "${UPDATER_IMAGE}:latest" \
+      ${latest_tag[@]+"${latest_tag[@]}"} \
       -f build/updater/Dockerfile \
       build/updater >/dev/null
     log "updater image pushed: ${UPDATER_IMAGE}:${VERSION}"
