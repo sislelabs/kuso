@@ -55,6 +55,8 @@ var (
 	// envGroupOpBudget bounds one run, envGroupRollbackBudget undoing it.
 	envGroupOpBudget       = 10 * time.Minute
 	envGroupRollbackBudget = 2 * time.Minute
+	// addonGoneWait is how much of the latter goes to waiting for the operator.
+	addonGoneWait = time.Minute
 )
 
 // EnvGroupOperation is a create or delete of an env group: the one under way,
@@ -295,6 +297,7 @@ func (s *Service) rollbackEnvGroup(ctx context.Context, ns, project, group, id s
 		}
 		fail("KusoService", n, s.Kube.DeleteKusoService(ctx, ns, n))
 	})
+	var gone []string
 	each(kube.GVRAddons, "KusoAddon", func(n string, u *unstructured.Unstructured) {
 		// The database and role before the CR: CleanupInstanceAddon reads
 		// the CR's spec.useInstanceAddon to find the shared server.
@@ -309,12 +312,34 @@ func (s *Service) rollbackEnvGroup(ctx context.Context, ns, project, group, id s
 		fail("KusoAddon", n, err)
 		// Its database is still there: keep the credentials that reach it.
 		if !left && (err == nil || apierrors.IsNotFound(err)) {
-			for _, err := range s.reclaimCloneAddonData(ctx, ns, n) {
-				fail("CloneAddonData", n, err)
-			}
+			gone = append(gone, n)
 		}
 	})
+	wctx, stop := context.WithTimeout(ctx, addonGoneWait)
+	defer stop()
+	for _, n := range gone {
+		fail("KusoAddon", n, s.waitAddonGone(wctx, ns, n))
+		for _, err := range s.reclaimCloneAddonData(ctx, ns, n) {
+			fail("CloneAddonData", n, err)
+		}
+	}
 	return errors.Join(errs...)
+}
+
+// waitAddonGone waits for the operator to uninstall a deleted addon. It may
+// still be installing it, and a disk or Secret that install makes after the
+// reclaim stays, which refuses the next group of that name.
+func (s *Service) waitAddonGone(ctx context.Context, ns, name string) error {
+	for {
+		if _, err := s.Kube.GetKusoAddon(ctx, ns, name); apierrors.IsNotFound(err) {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return errors.New("the operator has not uninstalled it yet; its disk may stay behind")
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
 }
 
 // withEnvGroupOps adds the operations recorded on the project to groups.
