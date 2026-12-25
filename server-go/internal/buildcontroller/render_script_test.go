@@ -120,8 +120,10 @@ func TestNixpacksEnvInjectScriptPreservesValues(t *testing.T) {
 		t.Errorf("ENV order = %v", order)
 	}
 	log := out.String()
-	if !strings.Contains(log, "ENV NL not baked") {
-		t.Errorf("skip of multi-line value not logged:\n%s", log)
+	// nixpacks writes ARG/ENV for every --env key itself, so the value can
+	// still reach the image: the note must not promise otherwise (exec-3).
+	if !strings.Contains(log, "ENV NL: value contains a newline, so kuso adds no ENV line") || strings.Contains(log, "not baked") {
+		t.Errorf("skip of multi-line value not logged accurately:\n%s", log)
 	}
 	if strings.Contains(log, "temp") || strings.Contains(log, "line1") {
 		t.Errorf("build log leaks values:\n%s", log)

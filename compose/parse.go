@@ -21,8 +21,11 @@
 package compose
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -63,21 +66,53 @@ func ParseUploaded(ctx context.Context, raw []byte) (*types.Project, error) {
 }
 
 // rejectFileReferences refuses the compose keys that make the loader
-// read other files. Decoding through yaml.v3 resolves anchors and merge
-// keys, so an aliased `extends` mapping is caught too.
+// read other files (env_file is never read: SkipResolveEnvironment). Decoding through yaml.v3 resolves anchors and merge
+// keys, so an aliased `extends` mapping is caught too. Every document is
+// checked: the loader merges all of them.
 func rejectFileReferences(raw []byte) error {
-	var doc map[string]any
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return fmt.Errorf("parse compose: %w", err)
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc any
+		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("parse compose: %w", err)
+		}
+		if err := rejectFileReferencesDoc(stringKeys(doc)); err != nil {
+			return err
+		}
 	}
+}
+
+// stringKeys returns v as a map keyed the way the loader reads it: a
+// mapping with a tagged or non-string key decodes as map[any]any, which a
+// map[string]any assertion would skip.
+func stringKeys(v any) map[string]any {
+	out := map[string]any{}
+	switch m := v.(type) {
+	case map[string]any:
+		for k, e := range m {
+			out[k] = e
+		}
+	case map[any]any:
+		for k, e := range m {
+			out[fmt.Sprint(k)] = e
+		}
+	}
+	return out
+}
+
+func rejectFileReferencesDoc(doc map[string]any) error {
 	if _, ok := doc["include"]; ok {
 		return fmt.Errorf("parse compose: `include:` is not supported for uploaded compose files — inline the included services")
 	}
-	services, _ := doc["services"].(map[string]any)
+	services := stringKeys(doc["services"])
 	for name, s := range services {
-		svc, _ := s.(map[string]any)
-		ext, _ := svc["extends"].(map[string]any)
-		if _, ok := ext["file"]; ok {
+		svc := stringKeys(s)
+		if _, ok := svc["label_file"]; ok {
+			return fmt.Errorf("parse compose: service %q: `label_file` is not supported for uploaded compose files — inline the labels", name)
+		}
+		if _, ok := stringKeys(svc["extends"])["file"]; ok {
 			return fmt.Errorf("parse compose: service %q: `extends.file` is not supported for uploaded compose files — inline the base service", name)
 		}
 	}

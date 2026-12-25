@@ -1,6 +1,7 @@
 package kusoCli
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -157,12 +158,38 @@ func oneLine(s string) string {
 	return strings.Join(strings.Fields(s), " ")
 }
 
+// truncate shortens a server-provided string for a table cell or summary
+// line. It also escapes control characters: app logs and commit messages
+// reach these cells, and an ESC sequence there could write the clipboard
+// (OSC 52) or move the cursor to hide or forge rows.
 func truncate(s string, n int) string {
+	s = escapeControls(s)
 	r := []rune(s)
 	if len(r) <= n {
 		return s
 	}
 	return string(r[:n-1]) + "…"
+}
+
+// escapeControls writes C0 and C1 control characters other than tab, and
+// DEL, as \xNN.
+func escapeControls(s string) string {
+	if !strings.ContainsFunc(s, isEscapedControl) {
+		return s
+	}
+	var b strings.Builder
+	for _, c := range s {
+		if isEscapedControl(c) {
+			fmt.Fprintf(&b, `\x%02x`, c)
+			continue
+		}
+		b.WriteRune(c)
+	}
+	return b.String()
+}
+
+func isEscapedControl(c rune) bool {
+	return c != '\t' && (c < 0x20 || (c >= 0x7f && c <= 0x9f))
 }
 
 // envStatusShortReason is envStatusReason for a table cell: a failing

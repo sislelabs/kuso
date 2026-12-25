@@ -61,6 +61,16 @@ type Frame struct {
 	backlog bool
 }
 
+type redactingSink struct {
+	Sink
+	redact func(string) string
+}
+
+func (r redactingSink) Write(f Frame) error {
+	f.Line = r.redact(f.Line)
+	return r.Sink.Write(f)
+}
+
 // Sink is the writer side of a streaming session. The handler implements
 // it (writes frames to a WS connection); tests can supply a buffered
 // channel.
@@ -164,6 +174,10 @@ func (s *Service) Stream(ctx context.Context, project, service, env string, tail
 				_ = sink.Write(Frame{Type: "phase", Value: "completed"})
 				return env, nil
 			}
+		}
+		// The archive paths above are redacted when the archive is written.
+		if s.BuildRedactor != nil {
+			sink = redactingSink{Sink: sink, redact: s.BuildRedactor(ctx, ns, buildName)}
 		}
 		pods, err := s.Kube.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{
 			LabelSelector: "app.kubernetes.io/instance=" + buildName,

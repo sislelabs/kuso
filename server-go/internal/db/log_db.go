@@ -299,6 +299,48 @@ func (d *LogDB) SearchLogs(ctx context.Context, req SearchLogsRequest) ([]LogLin
 	if err != nil {
 		return nil, err
 	}
+	query, args := searchLogsQuery(req, terms, limit)
+	forward := req.BeforeID <= 0 && req.AfterID > 0
+
+	out := []LogLine{}
+	err = d.withLogQueryTimeout(ctx, func(tx *sql.Tx) error {
+		rows, err := tx.QueryContext(ctx, query, args...)
+		if err != nil {
+			return err
+		}
+		defer rows.Close()
+		for rows.Next() {
+			var ll LogLine
+			var ts sql.NullTime
+			if err := rows.Scan(&ll.ID, &ts, &ll.Pod, &ll.Project, &ll.Service, &ll.Env, &ll.Line); err != nil {
+				return fmt.Errorf("scan: %w", err)
+			}
+			if ts.Valid {
+				ll.Ts = ts.Time
+			}
+			out = append(out, ll)
+		}
+		return rows.Err()
+	})
+	if err != nil {
+		return nil, fmt.Errorf("search logs: %w", err)
+	}
+	// Forward pages are fetched oldest-first (so the LIMIT keeps the rows
+	// nearest the anchor) but returned newest-first like every other page.
+	if forward {
+		for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+			out[i], out[j] = out[j], out[i]
+		}
+	}
+	return out, nil
+}
+
+// untilIDPad is how much later than until the row that bounds a search's
+// ids must be stamped. logship flushes every second with a 10s insert
+// timeout and drops a batch that fails, so minutes is ample.
+const untilIDPad = 5 * time.Minute
+
+func searchLogsQuery(req SearchLogsRequest, terms []string, limit int) (string, []any) {
 	var sqlStr strings.Builder
 	args := []any{}
 	n := 0
@@ -343,6 +385,14 @@ func (d *LogDB) SearchLogs(ctx context.Context, req SearchLogsRequest) ([]LogLin
 		n++
 		fmt.Fprintf(&sqlStr, ` AND ts < $%d`, n)
 		args = append(args, req.Until.UTC())
+		// The same bound as an id, found through the ts index: with only
+		// the ts filter, the planner walks the pkey down from the newest
+		// row and reads every row after until. ts is the ingest time and
+		// a batch lands within seconds, so a row stamped untilIDPad later
+		// was inserted after every row in the window.
+		n++
+		fmt.Fprintf(&sqlStr, ` AND id < COALESCE((SELECT id FROM "LogLine" WHERE ts >= $%d ORDER BY ts LIMIT 1), 9223372036854775807)`, n)
+		args = append(args, req.Until.Add(untilIDPad).UTC())
 	}
 	forward := req.BeforeID <= 0 && req.AfterID > 0
 	if req.BeforeID > 0 {
@@ -361,38 +411,7 @@ func (d *LogDB) SearchLogs(ctx context.Context, req SearchLogsRequest) ([]LogLin
 		fmt.Fprintf(&sqlStr, ` ORDER BY id DESC LIMIT $%d`, n)
 	}
 	args = append(args, limit)
-
-	out := []LogLine{}
-	err = d.withLogQueryTimeout(ctx, func(tx *sql.Tx) error {
-		rows, err := tx.QueryContext(ctx, sqlStr.String(), args...)
-		if err != nil {
-			return err
-		}
-		defer rows.Close()
-		for rows.Next() {
-			var ll LogLine
-			var ts sql.NullTime
-			if err := rows.Scan(&ll.ID, &ts, &ll.Pod, &ll.Project, &ll.Service, &ll.Env, &ll.Line); err != nil {
-				return fmt.Errorf("scan: %w", err)
-			}
-			if ts.Valid {
-				ll.Ts = ts.Time
-			}
-			out = append(out, ll)
-		}
-		return rows.Err()
-	})
-	if err != nil {
-		return nil, fmt.Errorf("search logs: %w", err)
-	}
-	// Forward pages are fetched oldest-first (so the LIMIT keeps the rows
-	// nearest the anchor) but returned newest-first like every other page.
-	if forward {
-		for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-			out[i], out[j] = out[j], out[i]
-		}
-	}
-	return out, nil
+	return sqlStr.String(), args
 }
 
 // logSearchTerms is Query and Queries, trimmed, blanks and repeats

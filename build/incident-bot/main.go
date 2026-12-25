@@ -234,7 +234,7 @@ func (b *bot) openThread(ctx context.Context, in incident) error {
 
 	body := findingsMessage(in)
 	for _, chunk := range splitForDiscord(body) {
-		if _, err := b.dg.ChannelMessageSend(th.ID, chunk); err != nil {
+		if _, err := b.send(th.ID, chunk); err != nil {
 			b.log.Warn("incident-bot: post findings chunk", "incident", in.ID, "err", err)
 		}
 	}
@@ -248,6 +248,15 @@ func (b *bot) openThread(ctx context.Context, in incident) error {
 	}
 	b.log.Info("incident-bot: thread opened", "incident", in.ID, "thread", th.ID)
 	return nil
+}
+
+// send posts content with no mentions parsed. Findings quote app logs, so
+// an @everyone, <@id> or <@&role> in a log line would otherwise ping.
+func (b *bot) send(channelID, content string) (*discordgo.Message, error) {
+	return b.dg.ChannelMessageSendComplex(channelID, &discordgo.MessageSend{
+		Content:         content,
+		AllowedMentions: &discordgo.MessageAllowedMentions{Parse: []discordgo.AllowedMentionType{}},
+	})
 }
 
 // rebuildMap repopulates byThread from every incident the API knows about
@@ -347,7 +356,7 @@ func (b *bot) refuse(threadID, userID, action string) {
 		return
 	}
 	b.log.Warn("incident-bot: refused", "thread", threadID, "user", userID, "action", action)
-	if _, err := b.dg.ChannelMessageSend(threadID, refusalMessage(userID, len(b.cfg.OperatorIDs) == 0)); err != nil {
+	if _, err := b.send(threadID, refusalMessage(userID, len(b.cfg.OperatorIDs) == 0)); err != nil {
 		b.log.Warn("incident-bot: post refusal", "thread", threadID, "err", err)
 	}
 }

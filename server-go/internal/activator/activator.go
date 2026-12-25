@@ -144,6 +144,13 @@ type Activator struct {
 	heldByEnv     map[string]int64
 	maxHeldPerEnv int64
 
+	// bigHeaderBytes sums the header memory of open requests whose headers
+	// are over freeHeaderBytes; bigHeaderBudget caps it. The count caps
+	// above assume small requests: thousands of open requests near
+	// MaxHeaderBytes would otherwise fit under them and still OOM the pod.
+	bigHeaderBytes  atomic.Int64
+	bigHeaderBudget int64
+
 	// podFail caches the newest pod's terminal start failure per env
 	// (podfail.go). podCheckOff latches when the activator's RBAC lacks
 	// pods list, so an older ClusterRole just loses the fail-fast.
@@ -213,6 +220,7 @@ func New(kc *kube.Client, logger *slog.Logger) *Activator {
 		nowFn:      time.Now,
 		wakeDeps:   scaledown.WakeDependencies,
 	}
+	a.bigHeaderBudget = int64(envInt("KUSO_ACTIVATOR_BIG_HEADER_BUDGET_MB", 32)) << 20
 	a.hosts = &hostResolver{
 		// Every env kind: non-production envs (named, env-group clones,
 		// previews) sleep by default, and a stopped env of any kind routes
@@ -321,12 +329,60 @@ func isActivatorProbeHost(hostport string) bool {
 	return !strings.Contains(host, ".") || strings.HasSuffix(host, ".svc") || strings.Contains(host, ".svc.")
 }
 
+// MaxHeaderBytes is the activator server's request header limit. The
+// held and proxied request caps are sized against it.
+const MaxHeaderBytes = 64 << 10
+
+// freeHeaderBytes is the header memory up to which a request is bounded
+// by the request count caps alone. Ordinary requests, cookies included,
+// are well under it.
+const freeHeaderBytes = 16 << 10
+
+// headerValueOverhead is roughly what one header value costs in memory
+// beyond its bytes (map entry, slice, string headers, the proxy's clone).
+// Measured: 60 KiB of one-byte headers held ~565 KB per request.
+const headerValueOverhead = 128
+
+// headerBytes estimates the memory a request's headers hold.
+func headerBytes(r *http.Request) int64 {
+	n := len(r.RequestURI) + len(r.Host)
+	for k, vs := range r.Header {
+		for _, v := range vs {
+			n += len(k) + len(v) + headerValueOverhead
+		}
+	}
+	return int64(n)
+}
+
+// reserveHeaderBytes charges a request with big headers against the
+// shared budget. ok is false when the budget is spent; release undoes a
+// successful charge.
+func (a *Activator) reserveHeaderBytes(r *http.Request) (release func(), ok bool) {
+	n := headerBytes(r)
+	if n <= freeHeaderBytes || a.bigHeaderBudget <= 0 {
+		return func() {}, true
+	}
+	if a.bigHeaderBytes.Add(n) > a.bigHeaderBudget {
+		a.bigHeaderBytes.Add(-n)
+		return nil, false
+	}
+	return func() { a.bigHeaderBytes.Add(-n) }, true
+}
+
 func (a *Activator) serve(w http.ResponseWriter, r *http.Request) {
 	host := hostOnly(r.Host)
 	if host == "" {
 		http.Error(w, "activator: missing host", http.StatusBadRequest)
 		return
 	}
+	release, ok := a.reserveHeaderBytes(r)
+	if !ok {
+		w.Header().Set("Retry-After", "5")
+		w.Header().Set("Cache-Control", "no-store")
+		http.Error(w, "too many open requests with large headers, please retry", http.StatusServiceUnavailable)
+		return
+	}
+	defer release()
 	ctx := r.Context()
 
 	t, err := a.resolveTarget(ctx, host, r.URL.Path)
