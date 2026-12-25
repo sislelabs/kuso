@@ -171,7 +171,7 @@ func checkSkillLine(t *testing.T, file, line string) {
 	}
 }
 
-// linkOutOfSkill makes skill's SKILL.md and references/a.md lead to a file
+// linkOutOfSkill makes skill's SKILL.md, .installed and references/a.md lead to a file
 // outside it, as a repo's own links could, and returns that file.
 func linkOutOfSkill(t *testing.T, skill string) string {
 	t.Helper()
@@ -182,7 +182,7 @@ func linkOutOfSkill(t *testing.T, skill string) string {
 	if err := os.MkdirAll(skill, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	for link, to := range map[string]string{"SKILL.md": outside, "references": filepath.Dir(outside)} {
+	for link, to := range map[string]string{"SKILL.md": outside, ".installed": outside, "references": filepath.Dir(outside)} {
 		if err := os.Symlink(to, filepath.Join(skill, link)); err != nil {
 			t.Fatal(err)
 		}

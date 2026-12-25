@@ -109,6 +109,7 @@ fi
 
 # Track the version we installed so future runs of this script can
 # detect drift / show a "newer version available" hint.
+rm -f "${TARGET_DIR}/.installed"
 {
   echo "ref: ${REF}"
   echo "installedAt: $(date -u +%Y-%m-%dT%H:%M:%SZ)"

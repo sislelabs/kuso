@@ -767,7 +767,11 @@ func installSkill(dir string) (string, error) {
 			}
 		}
 		stamp := fmt.Sprintf("ref: %s\ninstalledAt: %s\nsource: %s/%s/skills/kuso/SKILL.md\nfiles:%s\n", ref, time.Now().UTC().Format(time.RFC3339), skillBase, ref, stamped)
-		if err := os.WriteFile(filepath.Join(dir, ".installed"), []byte(stamp), 0o644); err != nil {
+		stampPath := filepath.Join(dir, ".installed")
+		if err := os.Remove(stampPath); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return "", err
+		}
+		if err := os.WriteFile(stampPath, []byte(stamp), 0o644); err != nil {
 			return "", err
 		}
 		return ref, nil
