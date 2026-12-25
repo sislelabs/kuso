@@ -67,6 +67,19 @@ func TestRecycleBinDeleteCutShort(t *testing.T) {
 			t.Errorf("after the restore: %+v, want it running as before the first delete", got)
 		}
 	})
+	t.Run("delete again when all was marked", func(t *testing.T) {
+		g, d, _ := binRig(t)
+		admin := g.session(t, "padmin", nil)
+		it := binDelete(t, g, admin, svc)
+		if _, err := d.ExecContext(t.Context(), `UPDATE "TrashItem" SET "claimedAt" = now()`); err != nil {
+			t.Fatal(err)
+		}
+		dead(t, g)
+		binDelete(t, g, admin, svc)
+		if got := g.cr(t, kube.GVRServices, "alpha-web-staging"); got.inBin != it.ID || !got.stopped {
+			t.Errorf("after the second delete: %+v, want it still in the bin under %s", got, it.ID)
+		}
+	})
 	t.Run("restore undoes it", func(t *testing.T) {
 		g, _, _, do := setup(t)
 		dead(t, g)
