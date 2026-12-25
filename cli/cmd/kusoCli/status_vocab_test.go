@@ -140,3 +140,16 @@ func TestFailingRequestsLines(t *testing.T) {
 		t.Fatalf("got %q\nwant %q", got, want)
 	}
 }
+
+// An error-group title or commit message carries whatever an app logged:
+// its escape sequences must not reach the terminal (hostile-5).
+func TestTruncateEscapesControls(t *testing.T) {
+	in := "boom \x1b]52;c;ZWNobyBvd25lZA==\a\x1b[2K\x1b[1Ahidden\r\nrow\u009b\x7f\ttab é"
+	want := `boom \x1b]52;c;ZWNobyBvd25lZA==\x07\x1b[2K\x1b[1Ahidden\x0d\x0arow\x9b\x7f` + "\ttab é"
+	if got := truncate(in, 200); got != want {
+		t.Errorf("truncate = %q\nwant      %q", got, want)
+	}
+	if got := truncate("plain text", 5); got != "plai…" {
+		t.Errorf("truncate(plain, 5) = %q", got)
+	}
+}
