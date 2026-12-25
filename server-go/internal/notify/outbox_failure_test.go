@@ -17,6 +17,7 @@ import (
 
 type outboxState struct {
 	attempts      int
+	delivered     bool
 	lastError     string
 	nextAttemptIn time.Duration
 }
@@ -25,9 +26,9 @@ func readOutboxRow(t *testing.T, d *db.DB, id int64) outboxState {
 	t.Helper()
 	var st outboxState
 	var secs float64
-	if err := d.DB.QueryRow(`SELECT "attempts", COALESCE("lastError", ''),
+	if err := d.DB.QueryRow(`SELECT "attempts", "deliveredAt" IS NOT NULL, COALESCE("lastError", ''),
 		EXTRACT(EPOCH FROM ("nextAttemptAt" - (now() AT TIME ZONE 'UTC')))
-		FROM "NotificationOutbox" WHERE id = $1`, id).Scan(&st.attempts, &st.lastError, &secs); err != nil {
+		FROM "NotificationOutbox" WHERE id = $1`, id).Scan(&st.attempts, &st.delivered, &st.lastError, &secs); err != nil {
 		t.Fatal(err)
 	}
 	st.nextAttemptIn = time.Duration(secs * float64(time.Second))
