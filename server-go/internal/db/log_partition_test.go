@@ -304,3 +304,22 @@ func TestMigrateLogLineToPartitioned_RenamedButNotCreated(t *testing.T) {
 		t.Fatalf("state = %+v, %v", st, err)
 	}
 }
+
+func TestInsertLogLines_CreatesAMissingDay(t *testing.T) {
+	d := openTestDB(t)
+	t.Cleanup(func() { restoreUnpartitionedLogLine(t, d) })
+	restoreUnpartitionedLogLine(t, d)
+	if err := d.MigrateLogLineToPartitioned(context.Background(), slog.Default()); err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().AddDate(0, 0, 10)
+	if err := d.AsLogDB().InsertLogLines(context.Background(), []LogLine{
+		{Ts: later, Pod: "p", Project: "alpha", Service: "web", Line: "one"},
+		{Ts: later.AddDate(0, 0, 1), Pod: "p", Project: "alpha", Service: "web", Line: "two"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if rows, _ := countLogLines(t, d); rows != 2 {
+		t.Fatalf("stored %d of 2 lines", rows)
+	}
+}
