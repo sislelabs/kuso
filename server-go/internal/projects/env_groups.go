@@ -433,7 +433,7 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 	if err != nil {
 		return nil, fmt.Errorf("list addons: %w", err)
 	}
-	prodAddons, restoredConn := productionAddons(addons, services, project)
+	prodAddons, notCopied, restoredConn := productionAddons(addons, services, project)
 
 	policy, err := envGroupAddonPolicy(req, prodAddons, project)
 	if err != nil {
@@ -592,6 +592,13 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 	prodHosts, cloneHosts := s.envGroupHostMap(ctx, ns, project, proj.Spec.BaseDomain, req.Name, ordered)
 	domainSuffix := projectDomainSuffix(project, proj.Spec.BaseDomain)
 	var rewrittenKeys, hostWarnings []string
+	for _, short := range notCopied {
+		if policy[short] != AddonShared {
+			hostWarnings = append(hostWarnings, fmt.Sprintf(
+				"addon %s: not copied, because no service in the project uses it; %s has no %s of its own",
+				short, req.Name, short))
+		}
+	}
 	// literalNotes reports a literal's rewrite and any project-domain host
 	// left in it that maps to no clone. Warnings name the host, never the
 	// value: managed-secret values are copied through here too.
@@ -962,15 +969,15 @@ func productionServices(allServices []kube.KusoService) ([]kube.KusoService, err
 	return services, nil
 }
 
-// productionAddons returns the addons an env group clones or shares, and the
+// productionAddons returns the addons an env group clones or shares, the
+// short names of the ones left out because no service uses them, and the
 // conns of the ones that don't mount by themselves.
 // Filter to only THIS project's production addons. Other
 // projects' addons share the namespace (kuso namespace is the
 // default home for everything); without the project filter we'd
 // clone an unrelated project's postgres into our env. Skip
 // addons labelled for a different env-group too.
-func productionAddons(addons []kube.KusoAddon, services []kube.KusoService, project string) ([]kube.KusoAddon, map[string]bool) {
-	var prodAddons []kube.KusoAddon
+func productionAddons(addons []kube.KusoAddon, services []kube.KusoService, project string) (prodAddons []kube.KusoAddon, unused []string, _ map[string]bool) {
 	restoredConn := map[string]bool{}
 	for i := range addons {
 		a := addons[i]
@@ -989,12 +996,13 @@ func productionAddons(addons []kube.KusoAddon, services []kube.KusoService, proj
 			// A copy of another addon publishes its source's keys, so it
 			// joins a group only where a service asked for it by name.
 			if !wantsAddon(services, project, a.Name) {
+				unused = append(unused, strings.TrimPrefix(a.Name, project+"-"))
 				continue
 			}
 		}
 		prodAddons = append(prodAddons, a)
 	}
-	return prodAddons, restoredConn
+	return prodAddons, unused, restoredConn
 }
 
 // envGroupAddonPolicy returns the policy of every addon by short name.
