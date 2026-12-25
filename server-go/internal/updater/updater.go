@@ -747,7 +747,7 @@ const updateConfigMapName = "kuso-update-status"
 // keeps writing until it exits, so we always see the last reported
 // step.
 type UpdateStatus struct {
-	Phase   string    `json:"phase"` // pending | applying-crds | rolling-server | rolling-operator | done | failed
+	Phase   string    `json:"phase"` // pending | applying-crds | rolling-server | reverting | rolling-operator | done | failed
 	Message string    `json:"message,omitempty"`
 	Started time.Time `json:"started"`
 	Updated time.Time `json:"updated"`
