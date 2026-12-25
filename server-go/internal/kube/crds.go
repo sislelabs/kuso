@@ -27,9 +27,7 @@ func fromUnstructured(u *unstructured.Unstructured, out any) error {
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, out); err != nil {
 		return fmt.Errorf("kube: decode %s/%s: %w", u.GetKind(), u.GetName(), err)
 	}
-	if e, ok := out.(*KusoEnvironment); ok {
-		foldUnsetMounts(e)
-	}
+	foldMounts(out)
 	return nil
 }
 
@@ -317,11 +315,8 @@ func toUnstructured(obj any, gvr schema.GroupVersionResource, kind string) (*uns
 	// no-op update into a write (which would roll pods on its own).
 	if e, ok := obj.(*KusoEnvironment); ok && e != nil {
 		e.Spec.EnvScope = e.Labels[LabelEnv]
-		stored := *e
-		stored.Spec.EnvVars, stored.Spec.EnvFromSecrets = PodMounts(e)
-		obj = &stored
 	}
-	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(storedForm(obj))
 	if err != nil {
 		return nil, fmt.Errorf("kube: encode %s: %w", kind, err)
 	}

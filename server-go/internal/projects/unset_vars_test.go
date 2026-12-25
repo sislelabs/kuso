@@ -9,6 +9,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"kuso/server/internal/kube"
@@ -217,12 +218,21 @@ func TestUnsetVars_CronsFollowTheEnv(t *testing.T) {
 		t.Fatal(err)
 	}
 	unsetVars(t, s, "STRIPE_LIVE_KEY")
+	u, err := s.Kube.Dynamic.Resource(kube.GVRCrons).Namespace("kuso").Get(ctx, "alpha-web-nightly", metav1.GetOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	from, _, _ := unstructured.NestedStringSlice(u.Object, "spec", "envFromSecrets")
+	if got := podEnvOf(t, s, nil, from); len(from) == 0 || got["STRIPE_LIVE_KEY"] != "" {
+		t.Errorf("staging's cron still gets STRIPE_LIVE_KEY from %v", from)
+	}
+	// What decides who may read the cron compares its mounts with production's.
 	c, err := s.Kube.GetKusoCron(ctx, "kuso", "alpha-web-nightly")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := podEnvOf(t, s, nil, c.Spec.EnvFromSecrets); got["STRIPE_LIVE_KEY"] != "" {
-		t.Errorf("staging's cron still gets STRIPE_LIVE_KEY from %v", c.Spec.EnvFromSecrets)
+	if !slices.Contains(c.Spec.EnvFromSecrets, "alpha-web-secrets") {
+		t.Errorf("the cron reads as mounting %v, want the original Secret", c.Spec.EnvFromSecrets)
 	}
 }
 

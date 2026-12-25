@@ -356,9 +356,6 @@ func sandboxMounts(t sandboxTarget, project string, svcOwned bool, addons []kube
 			withheld = append(withheld, "$"+v.Name)
 		}
 	}
-	mounted := &kube.KusoEnvironment{ObjectMeta: t.env.ObjectMeta, Spec: kube.KusoEnvironmentSpec{EnvFromSecrets: from, EnvVars: t.env.Spec.EnvVars}}
-	podVars, from := kube.PodMounts(mounted)
-	vars = append(vars, mergeRunEnv(podVars[len(t.env.Spec.EnvVars):], nil)...)
 	return from, vars, withheld
 }
 
@@ -528,6 +525,9 @@ func (s *Service) CreateSandbox(ctx context.Context, project string, req Sandbox
 			Mode:              kube.RunModeSandbox,
 			Sandbox:           sandbox,
 		},
+	}
+	if t.env != nil {
+		run.Annotations = kube.WithUnsetMounts(run.Annotations, t.env)
 	}
 	out, err := s.Kube.CreateKusoRun(ctx, ns, run)
 	if err != nil {

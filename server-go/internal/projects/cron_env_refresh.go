@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"reflect"
 	"slices"
 
@@ -43,7 +44,8 @@ func (s *Service) refreshServiceCrons(ctx context.Context, ns, project, service 
 			errs = append(errs, fmt.Errorf("cron %s: resolve env: %w", c.Name, err))
 			continue
 		}
-		if podVars, podSecrets := kube.PodMounts(src); slices.Equal(c.Spec.EnvFromSecrets, podSecrets) && reflect.DeepEqual(c.Spec.Env, crons.EnvForCron(podVars)) {
+		if slices.Equal(c.Spec.EnvFromSecrets, src.Spec.EnvFromSecrets) && reflect.DeepEqual(c.Spec.Env, crons.EnvForCron(src.Spec.EnvVars)) &&
+			maps.Equal(c.Annotations, kube.WithUnsetMounts(c.Annotations, src)) {
 			continue
 		}
 		if _, uerr := s.Kube.UpdateKusoCronWithRetry(ctx, ns, c.Name, func(live *kube.KusoCron) error {
@@ -53,9 +55,9 @@ func (s *Service) refreshServiceCrons(ctx context.Context, ns, project, service 
 			if err != nil {
 				return err
 			}
-			podVars, podSecrets := kube.PodMounts(env)
-			live.Spec.EnvFromSecrets = slices.Clone(podSecrets)
-			live.Spec.Env = crons.EnvForCron(podVars)
+			live.Annotations = kube.WithUnsetMounts(live.Annotations, env)
+			live.Spec.EnvFromSecrets = slices.Clone(env.Spec.EnvFromSecrets)
+			live.Spec.Env = crons.EnvForCron(env.Spec.EnvVars)
 			return nil
 		}); uerr != nil {
 			errs = append(errs, fmt.Errorf("update cron %s: %w", c.Name, uerr))

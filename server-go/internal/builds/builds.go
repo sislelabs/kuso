@@ -4229,9 +4229,9 @@ func (s *Service) repointCrons(ctx context.Context, ns, project, sourceShortName
 			pinned := img
 			live.Spec.Image = &pinned
 			if perr == nil {
-				podVars, podSecrets := kube.PodMounts(prod)
-				live.Spec.EnvFromSecrets = podSecrets
-				live.Spec.Env = cronspkg.EnvForCron(podVars)
+				live.Annotations = kube.WithUnsetMounts(live.Annotations, prod)
+				live.Spec.EnvFromSecrets = prod.Spec.EnvFromSecrets
+				live.Spec.Env = cronspkg.EnvForCron(prod.Spec.EnvVars)
 				live.Spec.SecurityContext = prod.Spec.SecurityContext
 			}
 			return nil

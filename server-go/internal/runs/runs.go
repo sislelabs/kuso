@@ -260,8 +260,7 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 	// same configured env (DATABASE_URL aliases, app URLs, feature flags, …) the
 	// real pods do — its documented contract ("Env overlays on top of the
 	// service's resolved env") and what migration/seed/script tasks expect.
-	podVars, podSecrets := kube.PodMounts(envCR)
-	envOverlay := mergeRunEnv(podVars, req.Env)
+	envOverlay := mergeRunEnv(envCR.Spec.EnvVars, req.Env)
 	if envCR.Spec.Image == nil || envCR.Spec.Image.Tag == "" {
 		return nil, fmt.Errorf("%w: %s env has no image yet — wait for first deploy", ErrInvalid, envLabel(envCR))
 	}
@@ -310,7 +309,7 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 			Command:           append([]string{}, req.Command...),
 			Env:               envOverlay,
 			Image:             envCR.Spec.Image,
-			EnvFromSecrets:    podSecrets,
+			EnvFromSecrets:    envCR.Spec.EnvFromSecrets,
 			Placement:         envCR.Spec.Placement,
 			PrivateEgress:     privateEgress,
 			PlatformAPIEgress: platformAPIEgress,
@@ -322,6 +321,7 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 			TriggeredByUser:   req.TriggeredByUser,
 		},
 	}
+	run.Annotations = kube.WithUnsetMounts(run.Annotations, envCR)
 	out, err := s.Kube.CreateKusoRun(ctx, ns, run)
 	if err != nil {
 		if apierrors.IsAlreadyExists(err) {

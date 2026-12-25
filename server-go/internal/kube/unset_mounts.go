@@ -25,12 +25,13 @@ import (
 // envFrom mounts a Secret whole, so a variable an env unsets
 // (spec.overrides.varsUnset) can only be kept out of its pods by mounting a
 // copy of the Secret without that key. The stored CR, which the chart
-// renders, names the copies. Everything that decodes an env through this
-// package sees the original names, so writers never compare, reorder or drop
-// a copy; PodMounts gives what a pod of the env must mount.
+// renders, names the copies, and so do the CRs of crons and runs made from
+// the env. Everything that decodes one through this package sees the original
+// names, so what judges or changes the mounts needn't know of the copies;
+// PodMounts gives what a pod of the env must mount.
 
-// annUnsetMounts is a JSON object {Secret: unsetMount} on an env: the
-// Secrets its pods get a copy of.
+// annUnsetMounts is a JSON object {Secret: unsetMount} on an env, cron or
+// run: the Secrets its pods get a copy of.
 const annUnsetMounts = "kuso.sislelabs.com/unset-mounts"
 
 // annCopyOf names, on a copy, the Secret it was made from.
@@ -92,22 +93,52 @@ func copyName(env, secret string, unset []string) string {
 	return copyPrefix(env, secret) + shortSum(strings.Join(names, "\n")) + "-secrets"
 }
 
-func secretRef(v KusoEnvVar) (name, key string) {
-	ref, _ := v.ValueFrom["secretKeyRef"].(map[string]any)
-	name, _ = ref["name"].(string)
-	key, _ = ref["key"].(string)
-	return name, key
+// mountVar is a variable of an env, or of a cron or run made from one.
+type mountVar interface{ KusoEnvVar | KusoRunEnv }
+
+func varParts[V mountVar](v V) (name string, valueFrom map[string]any) {
+	switch v := any(v).(type) {
+	case KusoEnvVar:
+		return v.Name, v.ValueFrom
+	case KusoRunEnv:
+		return v.Name, v.ValueFrom
+	}
+	return "", nil
 }
 
-func isAnchor(v KusoEnvVar, secret, key string) bool {
+func refVar[V mountVar](name, secret string) V {
+	from := map[string]any{"secretKeyRef": map[string]any{"name": secret, "key": name}}
+	var out V
+	switch v := any(&out).(type) {
+	case *KusoEnvVar:
+		v.Name, v.ValueFrom = name, from
+	case *KusoRunEnv:
+		v.Name, v.ValueFrom = name, from
+	}
+	return out
+}
+
+func secretRef[V mountVar](v V) (secret, key string) {
+	_, from := varParts(v)
+	ref, _ := from["secretKeyRef"].(map[string]any)
+	secret, _ = ref["name"].(string)
+	key, _ = ref["key"].(string)
+	return secret, key
+}
+
+func isAnchor[V mountVar](v V, secret, key string) bool {
+	name, _ := varParts(v)
 	n, k := secretRef(v)
-	return key != "" && v.Name == key && k == key && n == secret
+	return key != "" && name == key && k == key && n == secret
 }
 
 // PodMounts is the variables and envFrom Secrets a pod of env gets.
 func PodMounts(env *KusoEnvironment) (vars []KusoEnvVar, envFrom []string) {
-	vars, envFrom = env.Spec.EnvVars, env.Spec.EnvFromSecrets
-	mounts := unsetMountsOf(env.Annotations)
+	return podMounts(env.Annotations, env.Spec.EnvVars, env.Spec.EnvFromSecrets)
+}
+
+func podMounts[V mountVar](anns map[string]string, vars []V, envFrom []string) ([]V, []string) {
+	mounts := unsetMountsOf(anns)
 	if len(mounts) == 0 {
 		return vars, envFrom
 	}
@@ -119,30 +150,81 @@ func PodMounts(env *KusoEnvironment) (vars []KusoEnvVar, envFrom []string) {
 			continue
 		}
 		envFrom[i] = m.Copy
-		if m.Anchor != "" && !slices.ContainsFunc(vars, func(v KusoEnvVar) bool { return v.Name == m.Anchor }) {
-			vars = append(vars, KusoEnvVar{Name: m.Anchor, ValueFrom: map[string]any{"secretKeyRef": map[string]any{"name": name, "key": m.Anchor}}})
+		if m.Anchor != "" && !slices.ContainsFunc(vars, func(v V) bool { n, _ := varParts(v); return n == m.Anchor }) {
+			vars = append(vars, refVar[V](m.Anchor, name))
 		}
 	}
 	return vars, envFrom
 }
 
-// foldUnsetMounts turns a decoded env back to the original Secret names.
-func foldUnsetMounts(env *KusoEnvironment) {
-	mounts := unsetMountsOf(env.Annotations)
+// foldUnsetMounts turns what podMounts gave back to the original names.
+func foldUnsetMounts[V mountVar](anns map[string]string, vars []V, envFrom []string) ([]V, []string) {
+	mounts := unsetMountsOf(anns)
 	for _, name := range slices.Sorted(maps.Keys(mounts)) {
 		m := mounts[name]
-		foldMount(&env.Spec, name, func(n string) bool { return n == m.Copy }, m.Anchor)
+		vars, envFrom = foldMount(vars, envFrom, name, func(n string) bool { return n == m.Copy }, m.Anchor)
+	}
+	return vars, envFrom
+}
+
+func foldMount[V mountVar](vars []V, envFrom []string, name string, isCopy func(string) bool, anchor string) ([]V, []string) {
+	i := slices.IndexFunc(envFrom, isCopy)
+	if i < 0 {
+		return vars, envFrom
+	}
+	envFrom = slices.Clone(envFrom)
+	envFrom[i] = name
+	return slices.DeleteFunc(slices.Clone(vars), func(v V) bool { return isAnchor(v, name, anchor) }), envFrom
+}
+
+// foldMounts gives a decoded object the original Secret names.
+func foldMounts(obj any) {
+	switch o := obj.(type) {
+	case *KusoEnvironment:
+		o.Spec.EnvVars, o.Spec.EnvFromSecrets = foldUnsetMounts(o.Annotations, o.Spec.EnvVars, o.Spec.EnvFromSecrets)
+	case *KusoCron:
+		o.Spec.Env, o.Spec.EnvFromSecrets = foldUnsetMounts(o.Annotations, o.Spec.Env, o.Spec.EnvFromSecrets)
+	case *KusoRun:
+		o.Spec.Env, o.Spec.EnvFromSecrets = foldUnsetMounts(o.Annotations, o.Spec.Env, o.Spec.EnvFromSecrets)
 	}
 }
 
-func foldMount(spec *KusoEnvironmentSpec, name string, isCopy func(string) bool, anchor string) {
-	i := slices.IndexFunc(spec.EnvFromSecrets, isCopy)
-	if i < 0 {
-		return
+// storedForm is obj as its chart must read it: mounting the copies.
+func storedForm(obj any) any {
+	switch o := obj.(type) {
+	case *KusoEnvironment:
+		c := *o
+		c.Spec.EnvVars, c.Spec.EnvFromSecrets = PodMounts(o)
+		return &c
+	case *KusoCron:
+		c := *o
+		c.Spec.Env, c.Spec.EnvFromSecrets = podMounts(o.Annotations, o.Spec.Env, o.Spec.EnvFromSecrets)
+		return &c
+	case *KusoRun:
+		c := *o
+		c.Spec.Env, c.Spec.EnvFromSecrets = podMounts(o.Annotations, o.Spec.Env, o.Spec.EnvFromSecrets)
+		return &c
 	}
-	spec.EnvFromSecrets = slices.Clone(spec.EnvFromSecrets)
-	spec.EnvFromSecrets[i] = name
-	spec.EnvVars = slices.DeleteFunc(slices.Clone(spec.EnvVars), func(v KusoEnvVar) bool { return isAnchor(v, name, anchor) })
+	return obj
+}
+
+// WithUnsetMounts is anns, of a cron or run that mounts what env does, with
+// the copies env's pods get in place of the Secrets it unsets variables of.
+func WithUnsetMounts(anns map[string]string, env *KusoEnvironment) map[string]string {
+	raw := env.Annotations[annUnsetMounts]
+	if raw == anns[annUnsetMounts] {
+		return anns
+	}
+	anns = maps.Clone(anns)
+	if raw == "" {
+		delete(anns, annUnsetMounts)
+		return anns
+	}
+	if anns == nil {
+		anns = map[string]string{}
+	}
+	anns[annUnsetMounts] = raw
+	return anns
 }
 
 // FoldRolloutMounts gives ran, the spec an earlier rollout of env was
@@ -160,7 +242,7 @@ func FoldRolloutMounts(env *KusoEnvironment, ran *KusoEnvironmentSpec) {
 				anchor = v.Name
 			}
 		}
-		foldMount(ran, name, func(n string) bool { return strings.HasPrefix(n, prefix) }, anchor)
+		ran.EnvVars, ran.EnvFromSecrets = foldMount(ran.EnvVars, ran.EnvFromSecrets, name, func(n string) bool { return strings.HasPrefix(n, prefix) }, anchor)
 	}
 }
 
@@ -173,7 +255,10 @@ func DecodeEnvironment(u *unstructured.Unstructured) (*KusoEnvironment, error) {
 	return out, nil
 }
 
-// UnfilteredEnv is u with the original Secret names; u itself when it
+// Decode decodes a CR read through the dynamic client.
+func Decode(u *unstructured.Unstructured, out any) error { return fromUnstructured(u, out) }
+
+// UnfilteredEnv is the env u with the original Secret names; u itself when it
 // mounts no copy.
 func UnfilteredEnv(u *unstructured.Unstructured) *unstructured.Unstructured {
 	if u == nil || u.GetAnnotations()[annUnsetMounts] == "" {
