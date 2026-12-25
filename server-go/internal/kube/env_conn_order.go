@@ -1,6 +1,9 @@
 package kube
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // IsEnvScopedConn reports whether secretName is the conn secret of an addon
 // clone minted for envScope. Clones follow "<base>-<scope>-conn" for named
@@ -48,7 +51,9 @@ func CloneConnsLast(envFromSecrets []string, envScope string) []string {
 
 // PreserveEnvFromOrder returns desired's set in existing's order: names already
 // mounted keep their position, names new to the env are appended in desired's
-// order, names no longer desired are dropped.
+// order, names no longer desired are dropped. A new mount goes before the
+// service's own Secrets when those are last: what someone set for the service
+// beats what an addon publishes, whichever came first.
 //
 // The pod template hashes envFrom in list order, so writing the same set in a
 // different order is a rollout. Writers that rebuild the list from scratch
@@ -70,11 +75,35 @@ func PreserveEnvFromOrder(existing, desired []string) []string {
 			seen[e] = true
 		}
 	}
+	at := len(out)
+	for at > 0 && strings.HasSuffix(out[at-1], "-secrets") {
+		at--
+	}
 	for _, d := range desired {
-		if !seen[d] {
-			out = append(out, d)
-			seen[d] = true
+		if seen[d] {
+			continue
 		}
+		seen[d] = true
+		if strings.HasSuffix(d, "-secrets") {
+			out = append(out, d)
+			continue
+		}
+		out = slices.Insert(out, at, d)
+		at++
 	}
 	return out
+}
+
+// ServiceSecretWins moves the service's own Secrets after every mount but the
+// env's own clones.
+func ServiceSecretWins(envFromSecrets []string, envScope string) []string {
+	var rest, own []string
+	for _, n := range envFromSecrets {
+		if strings.HasSuffix(n, "-secrets") {
+			own = append(own, n)
+		} else {
+			rest = append(rest, n)
+		}
+	}
+	return CloneConnsLast(append(rest, own...), envScope)
 }
