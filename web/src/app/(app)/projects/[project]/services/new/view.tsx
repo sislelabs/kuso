@@ -135,9 +135,15 @@ export function AddServiceView() {
   // path; the full form opens on Edit (or on a validation error).
   const [advanced, setAdvanced] = useState(false);
 
+  const detectedPort = useRef("");
   const detection = useRepoDetection(picked, path, (rt, p) => {
     setRuntime(rt);
-    if (p) setPort(String(p));
+    // Nothing declared here: a port read from another directory goes, one
+    // the user typed stays.
+    const found = p ? String(p) : "";
+    const before = detectedPort.current;
+    detectedPort.current = found;
+    setPort((cur) => found || (cur === before ? "" : cur));
     clearFieldError("runtime");
   });
 
@@ -220,6 +226,7 @@ export function AddServiceView() {
     setName("");
     setPath("");
     setRuntime("");
+    setPort("");
     setAddonPicks(new Set());
   };
 

@@ -32,9 +32,10 @@ func TestPlanService_ReportsDroppedSettings(t *testing.T) {
 		BuildPack: "nixpacks", GitRepository: "acme/shop",
 		InstallCommand: "pnpm i", BuildCommand: "pnpm build", StartCommand: "pnpm start",
 		HealthCheckEnabled: true, HealthCheckPath: "/healthz", HealthCheckPort: "9000",
+		FQDN: "https://shop.example.com,https://www.shop.example.com",
 	})
 	got := strings.Join(p.Dropped, "\n")
-	for _, want := range []string{"install_command", "build_command", "start_command", "health_check_path", "health_check_port", "no port is set"} {
+	for _, want := range []string{"install_command", "build_command", "start_command", "health_check_path", "health_check_port", "no port is set", `domains="https://shop.example.com,https://www.shop.example.com"`} {
 		if !strings.Contains(got, want) {
 			t.Errorf("Dropped has no line for %s:\n%s", want, got)
 		}

@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -1930,11 +1931,9 @@ func runReadOnlyPGQuery(ctx context.Context, conn *sql.DB, query string, limit i
 		cols = []string{} // SET etc. have no columns; clients expect [] not null
 	}
 	out := SQLQueryResponse{Columns: cols, Rows: make([][]string, 0, limit), Nulls: make([][]bool, 0, limit)}
-	if cts, err := rows.ColumnTypes(); err == nil && len(cts) == len(cols) && len(cols) > 0 {
-		out.Types = make([]string, len(cts))
-		for i, ct := range cts {
-			out.Types[i] = ct.DatabaseTypeName()
-		}
+	dbTypes := columnTypeNames(rows, len(cols))
+	if len(cols) > 0 {
+		out.Types = dbTypes
 	}
 	for rows.Next() {
 		if len(out.Rows) >= limit {
@@ -1952,7 +1951,7 @@ func runReadOnlyPGQuery(ctx context.Context, conn *sql.DB, query string, limit i
 		row := make([]string, len(cols))
 		nulls := make([]bool, len(cols))
 		for i, v := range raw {
-			row[i] = stringifyCell(v)
+			row[i] = stringifyCell(v, dbTypes[i])
 			nulls[i] = v == nil
 		}
 		out.Rows = append(out.Rows, row)
@@ -1990,22 +1989,58 @@ func (h *BackupsHandler) auditSQLQuery(ctx context.Context, r *http.Request, pro
 // stringifyCell turns whatever the pg driver returned into a JSON-
 // safe string. We don't try to preserve numeric types — the client
 // is rendering a table, not feeding the value into a calculation.
-func stringifyCell(v any) string {
+// dbType is the driver's type name; the row editor writes the string back,
+// so it has to be a form Postgres accepts for that type.
+func stringifyCell(v any, dbType string) string {
 	if v == nil {
 		return ""
 	}
 	switch x := v.(type) {
 	case []byte:
+		if dbType == "BYTEA" {
+			return `\x` + hex.EncodeToString(x)
+		}
 		return string(x)
 	case string:
 		return x
 	case time.Time:
+		if dbType == "TIME" || dbType == "TIMETZ" {
+			return formatTimeOfDay(x, dbType == "TIMETZ")
+		}
 		// Full precision: the row editor sends this string back as the
 		// primary key, and Postgres timestamps carry microseconds.
 		return x.UTC().Format(time.RFC3339Nano)
 	default:
 		return fmt.Sprintf("%v", x)
 	}
+}
+
+// formatTimeOfDay renders the time.Time lib/pq builds for a time column. It
+// puts 24:00, which Postgres allows, on the day after its 0000-01-01 base.
+func formatTimeOfDay(t time.Time, zoned bool) string {
+	clock := t.Format("15:04:05.999999")
+	if t.Day() == 2 {
+		clock = "24:00:00"
+	}
+	if !zoned {
+		return clock
+	}
+	if _, offset := t.Zone(); offset%60 != 0 {
+		return clock + t.Format("Z07:00:00")
+	}
+	return clock + t.Format("Z07:00")
+}
+
+// columnTypeNames returns the driver's type name of each of the n result
+// columns, "" where it can't tell.
+func columnTypeNames(rows *sql.Rows, n int) []string {
+	out := make([]string, n)
+	if cts, err := rows.ColumnTypes(); err == nil && len(cts) == n {
+		for i, ct := range cts {
+			out[i] = ct.DatabaseTypeName()
+		}
+	}
+	return out
 }
 
 // buildRestoreJob renders the restore Job. env carries KEY (the artifact)

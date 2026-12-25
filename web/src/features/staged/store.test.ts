@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   __resetStagedForTests,
+  claimStaged,
   clearApplied,
   clearRequested,
   countServiceChanges,
@@ -187,5 +188,35 @@ describe("edits being sent", () => {
     expect(getStagedState().p?.api?.settings).toBeDefined();
     markSending("p", "api", false);
     expect(store.get("kuso.staged.v1")).toContain("9090");
+  });
+});
+
+describe("edits left in the tab by a session that ended", () => {
+  const store = new Map<string, string>();
+  beforeEach(() => {
+    __resetStagedForTests();
+    store.clear();
+    vi.stubGlobal("window", {
+      sessionStorage: {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => void store.set(k, v),
+        removeItem: (k: string) => void store.delete(k),
+      },
+    });
+    claimStaged("admin");
+    stageSettings("p", "web", { fields: { port: "9292" }, base: { port: "8080" } });
+    __resetStagedForTests(); // the page is reloaded
+  });
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("come back for the same user", () => {
+    claimStaged("admin");
+    expect(getStagedState().p?.web?.settings?.fields).toEqual({ port: "9292" });
+  });
+
+  it("are dropped when someone else signs in", () => {
+    claimStaged("padmin");
+    expect(getStagedState()).toEqual({});
+    expect(store.has("kuso.staged.v1")).toBe(false);
   });
 });

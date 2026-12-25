@@ -15,5 +15,8 @@ export function safeRedirectTarget(raw: unknown, origin: string): string | null 
     return null;
   }
   if (u.origin !== origin) return null;
+  // Dot segments are gone by now: "/.//evil.com" is the path "//evil.com",
+  // which would name a host when it is resolved again.
+  if (u.pathname.startsWith("//")) return null;
   return u.pathname + u.search + u.hash;
 }

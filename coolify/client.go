@@ -12,12 +12,17 @@ package coolify
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"strings"
 	"time"
 )
+
+// ErrTokenRefused is a 401 or 403 from Coolify: the token is wrong, or not
+// allowed to read.
+var ErrTokenRefused = errors.New("coolify refused the token")
 
 // Client wraps a base URL + bearer token. Construct with New + use
 // Get to fetch a typed resource.
@@ -123,7 +128,11 @@ func (c *Client) getRaw(ctx context.Context, path string) ([]byte, error) {
 		if len(head) > 256 {
 			head = head[:256]
 		}
-		return nil, fmt.Errorf("coolify GET %s: %d %s — %s", path, resp.StatusCode, resp.Status, strings.TrimSpace(string(head)))
+		err := fmt.Errorf("coolify GET %s: %d %s — %s", path, resp.StatusCode, resp.Status, strings.TrimSpace(string(head)))
+		if resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden {
+			return nil, fmt.Errorf("%w: %w", ErrTokenRefused, err)
+		}
+		return nil, err
 	}
 	return body, nil
 }

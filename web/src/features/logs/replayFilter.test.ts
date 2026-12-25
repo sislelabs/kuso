@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { createReplayFilter, hasPreciseTimestamp } from "./hooks";
+import { createReplayFilter, hasPreciseTimestamp, streamEnded } from "./hooks";
 
 const line = (pod: string, ts: string, text: string) => ({ pod, ts, line: text });
 
@@ -44,5 +44,14 @@ describe("hasPreciseTimestamp", () => {
     expect(hasPreciseTimestamp("2026-11-08T19:01:35.123456789Z")).toBe(true);
     expect(hasPreciseTimestamp("2026-11-08T19:01:35Z")).toBe(false);
     expect(hasPreciseTimestamp(undefined)).toBe(false);
+  });
+});
+
+describe("streamEnded", () => {
+  it("ends on the server's completed frame or notice, not on one pod's state", () => {
+    expect(streamEnded({ type: "phase", value: "completed" })).toBe(true);
+    expect(streamEnded({ type: "notice" })).toBe(true);
+    expect(streamEnded({ type: "phase", pod: "web-1", value: "Completed" })).toBe(false);
+    expect(streamEnded({ type: "log" })).toBe(false);
   });
 });

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import type { KusoEnvironment } from "@/types/projects";
+import type { KusoAddon, KusoEnvironment, KusoService } from "@/types/projects";
 import {
   cloneBaseName,
+  envGroupCopiesAddon,
   envGroupName,
   groupReferenceNames,
   isProductionGroup,
@@ -99,5 +100,28 @@ describe("resource group membership", () => {
     expect(groupReferenceNames(items, "production")).toEqual(["api", "worker"]);
     expect(groupReferenceNames(items, "staging")).toEqual(["api", "worker"]);
     expect(groupReferenceNames([items[2]], "staging")).toEqual(["api"]);
+  });
+});
+
+describe("envGroupCopiesAddon", () => {
+  const addon = (annotations?: Record<string, string>, spec = {}) =>
+    ({ metadata: { name: "shop-spare", annotations }, spec: { project: "shop", kind: "postgres", ...spec } }) as KusoAddon;
+  const svc = (spec: object) => ({ metadata: { name: "shop-api" }, spec: { project: "shop", ...spec } }) as KusoService;
+  const onRequest = addon({ "kuso.sislelabs.com/mount-on-request": "db" });
+
+  it("copies an ordinary addon nobody subscribes to", () => {
+    expect(envGroupCopiesAddon(addon(), [svc({ subscribedAddons: [] })], "shop")).toBe(true);
+  });
+
+  it("leaves out a copy of another addon that no service names", () => {
+    const services = [svc({}), svc({ subscribedAddons: ["db"] })];
+    expect(envGroupCopiesAddon(onRequest, services, "shop")).toBe(false);
+    expect(envGroupCopiesAddon(addon(undefined, { restoreFrom: { id: "r" } }), services, "shop")).toBe(false);
+  });
+
+  it("copies it once a service subscribes or references it", () => {
+    expect(envGroupCopiesAddon(onRequest, [svc({ subscribedAddons: ["spare"] })], "shop")).toBe(true);
+    const ref = { name: "URL", valueFrom: { secretKeyRef: { name: "shop-spare-conn", key: "URL" } } };
+    expect(envGroupCopiesAddon(onRequest, [svc({ envVars: [ref] })], "shop")).toBe(true);
   });
 });

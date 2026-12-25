@@ -83,7 +83,8 @@ export function planService(
   const target = overlaySettings(baseline, fields);
   const conflicts = Object.keys(fields ?? {}).filter((k) => {
     const base = staged.settings?.base;
-    return base !== undefined && k in base && !same(base[k], (baseline as unknown as Record<string, unknown>)[k]);
+    const live = (baseline as unknown as Record<string, unknown>)[k];
+    return base !== undefined && k in base && !same(base[k], live) && !same(fields?.[k], live);
   });
   let patch: PatchServiceBody | undefined;
   let settingsError: string | undefined;
