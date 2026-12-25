@@ -101,6 +101,7 @@ import { addonPageHref, servicePageHref } from "@/components/service/workspace/h
 import { isProductionResource } from "@/lib/env-group";
 import { claimEscape } from "@/lib/escape-layer";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 // Row + the pure transform helpers live in ./envVarTransforms; raw-mode
 // parsing, diffing and the sensitivity heuristic live in ./envvars. This
@@ -733,7 +734,7 @@ export function EnvVarsEditor({
       return next;
     });
   const copy = (value: string, name: string) => {
-    void navigator.clipboard.writeText(value).then(
+    void copyTextOrThrow(value).then(
       () => toast.success(`Copied ${name}`),
       () => toast.error("Couldn't copy"),
     );

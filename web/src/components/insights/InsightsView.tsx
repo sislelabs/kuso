@@ -33,6 +33,7 @@ import {
 import { InsightsChart, type ChartDeploy, type ChartSeries } from "./InsightsChart";
 import { OverviewView } from "./OverviewView";
 import { ScrollX } from "@/components/ui/scroll-x";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 const panel = "rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-secondary)]";
 const MAX_DEPLOY_ROWS = 10;
@@ -159,7 +160,7 @@ function CopyLink() {
       type="button"
       onClick={async () => {
         try {
-          await navigator.clipboard.writeText(window.location.href);
+          await copyTextOrThrow(window.location.href);
           setCopied(true);
           setTimeout(() => setCopied(false), 1500);
         } catch {

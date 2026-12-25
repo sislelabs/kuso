@@ -40,6 +40,7 @@ import {
   type Tone,
 } from "./domainHelpers";
 import { ScrollX } from "@/components/ui/scroll-x";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 // DomainsCard lists every hostname this service answers on in the viewed
 // environment (the generated default plus custom and wildcard domains)
@@ -206,7 +207,7 @@ export function DomainsCard({
                         ? {
                             label: "Copy value",
                             onClick: () => {
-                              void navigator.clipboard.writeText(rec.value).then(
+                              void copyTextOrThrow(rec.value).then(
                                 () => toast.success(`${rec.value} copied`),
                                 () => toast.error("Couldn't copy to the clipboard"),
                               );

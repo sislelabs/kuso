@@ -96,6 +96,7 @@ import {
 import { SETTINGS_NAV } from "@/components/settings/nav";
 import { guardLeave } from "@/lib/unsaved-guard";
 import { addonPageHref, servicePageHref } from "@/components/service/workspace/hrefs";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 const ACTION_ICON: Record<ServiceActionKind, ReactNode> = {
   logs: <ScrollText />,
@@ -481,7 +482,7 @@ export function CommandPalette() {
 
   const copy = async (text: string, what: string) => {
     try {
-      await navigator.clipboard.writeText(text);
+      await copyTextOrThrow(text);
       toast.success(`${what} copied`);
     } catch {
       toast.error("Couldn't copy to the clipboard");

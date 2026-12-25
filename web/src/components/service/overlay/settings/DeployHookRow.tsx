@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { getDeployHook, enableDeployHook, disableDeployHook, type DeployHook } from "@/features/github";
 import { Field } from "./_primitives";
 import { useCanChangeService } from "@/features/services";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 // DeployHookRow manages the service's deploy hook: a secret URL that
 // starts a build. It is how pushes deploy when no GitHub App installation
@@ -46,7 +47,7 @@ export function DeployHookRow({ project, service }: { project: string; service: 
 
   const copy = async () => {
     try {
-      await navigator.clipboard.writeText(url);
+      await copyTextOrThrow(url);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
     } catch {

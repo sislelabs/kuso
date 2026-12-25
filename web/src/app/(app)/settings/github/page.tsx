@@ -38,6 +38,7 @@ import {
   User as UserIcon,
   Loader2,
 } from "lucide-react";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 // submitManifest builds a throwaway HTML form that POSTs the GitHub App
 // manifest to GitHub's app-creation endpoint (postURL) with the CSRF
@@ -718,7 +719,7 @@ function CopyChip({ value }: { value: string }) {
       type="button"
       onClick={async () => {
         try {
-          await navigator.clipboard.writeText(value);
+          await copyTextOrThrow(value);
           setCopied(true);
           setTimeout(() => setCopied(false), 1200);
         } catch {

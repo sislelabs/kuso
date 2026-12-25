@@ -7,6 +7,7 @@ import { ChevronDown, Copy, Search, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
 import { AnsiText } from "./AnsiText";
+import { copyTextOrThrow } from "@/lib/clipboard";
 
 interface Props {
   project: string;
@@ -119,7 +120,7 @@ export function LogStream({ project, service, env = "production", height = "40vh
               // app's own log lines, joined with newlines.
               const text = lines.map((l) => l.line).join("\n");
               try {
-                await navigator.clipboard.writeText(text);
+                await copyTextOrThrow(text);
                 toast.success(`Copied ${lines.length} lines`);
               } catch {
                 toast.error("Copy failed (clipboard API unavailable)");
