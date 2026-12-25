@@ -47,6 +47,37 @@ assert got == [
     f"# kuso-manual-apply: ValidatingAdmissionPolicy/fence ({F}) after v0.53.1\n",
 ], got
 
+# supply-5: bundled kinds the bundle won't deliver are reported: a removed
+# one, a changed excluded binding, and one in a namespace the bundle drops.
+NP = lambda ns, sel: {"kind": "NetworkPolicy", "metadata": {"namespace": ns}, "spec": {"podSelector": sel}}
+old = {
+    ("NetworkPolicy", "gone", F): NP("kuso", {}),
+    ("NetworkPolicy", "moved", F): NP("kuso", {}),
+    ("NetworkPolicy", "same", F): NP("kuso", {}),
+    ("NetworkPolicy", "delivered", F): NP("kuso", {}),
+    ("ClusterRoleBinding", "kuso-operator", F): {"kind": "ClusterRoleBinding", "subjects": []},
+    ("ClusterRole", "kuso-operator", F): {"kind": "ClusterRole", "rules": []},
+}
+new = {
+    ("NetworkPolicy", "moved", "deploy/y.yaml"): NP("kuso", {}),
+    ("NetworkPolicy", "same", F): NP("kuso", {}),
+    ("NetworkPolicy", "delivered", F): NP("kuso", {"a": "b"}),
+    ("NetworkPolicy", "elsewhere", F): NP("kube-system", {}),
+    ("ClusterRoleBinding", "kuso-operator", F): {"kind": "ClusterRoleBinding", "subjects": [1]},
+    ("ClusterRole", "kuso-operator", F): {"kind": "ClusterRole", "rules": [1]},
+}
+got = ri.bundle_misses(old, new)
+assert got == [
+    ("ClusterRoleBinding", "kuso-operator", F, "changed; it is excluded from the upgrade bundle"),
+    ("NetworkPolicy", "elsewhere", F, "added in namespace kube-system, which the upgrade bundle drops"),
+    ("NetworkPolicy", "gone", F, "removed; the updater doesn't delete it"),
+], got
+got = ri.header_lines(new, [("v0.55.0", old)])
+assert got == [
+    f"# kuso-manual-apply: ClusterRoleBinding/kuso-operator ({F}) after v0.55.0\n",
+    f"# kuso-manual-apply: NetworkPolicy/elsewhere ({F}) after v0.55.0\n",
+], got
+
 # OPS-L2: every addon shape that renders its own pods is diffed, and a CNPG
 # Cluster or Pooler counts as a pod template.
 shapes = {(c, r) for c, r, _ in ri.POD_FIXTURES}
@@ -62,4 +93,6 @@ src = open(os.path.join(HERE, "release.sh")).read()
 safe = src.split("SAFE_KINDS = {", 1)[1].split("}", 1)[0]
 kinds = {k.strip().strip('"') for k in safe.split(",") if k.strip()}
 assert kinds == ri.BUNDLED_KINDS, f"release.sh SAFE_KINDS {kinds} != BUNDLED_KINDS"
+known = src.split("KNOWN_NS = {", 1)[1].split("}", 1)[0]
+assert {n.strip().strip('"') for n in known.split(",") if n.strip()} == ri.BUNDLE_NAMESPACES, known
 print("release-impact fixtures ok")

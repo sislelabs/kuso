@@ -35,9 +35,7 @@ func TestManifestMac_ChartSignsRestoreVerifies(t *testing.T) {
 	if err != nil {
 		t.Skip("bash not installed")
 	}
-	if out, err := exec.Command("openssl", "version").Output(); err != nil || !strings.HasPrefix(string(out), "OpenSSL 3") {
-		t.Skip("need OpenSSL 3")
-	}
+	requireOpenSSL(t)
 	dir := t.TempDir()
 	art := filepath.Join(dir, "dump.gz")
 	if err := os.WriteFile(art, []byte("payload"), 0o644); err != nil {

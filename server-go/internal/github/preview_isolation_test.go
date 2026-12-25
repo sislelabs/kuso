@@ -246,3 +246,49 @@ func TestDispatch_PROpened_SkipsEnvGroupCloneServices(t *testing.T) {
 		t.Errorf("service explicitly labelled env=production lost its preview: %v", err)
 	}
 }
+
+// A PR's clones are made per project, so a service that unsubscribed from
+// db while the PR was open still finds alpha-db-pr-7-conn on its preview.
+// A clone is no project addon conn, so the subscription filter alone lets
+// it through; the preview must still lose its copy of production data.
+func TestDispatch_PRSynced_DropsCloneOfUnsubscribedAddon(t *testing.T) {
+	t.Parallel()
+	svc := typedSeed(kube.GVRServices, "KusoService", &kube.KusoService{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "alpha-api", Namespace: "kuso",
+			Labels: map[string]string{kube.LabelProject: "alpha", kube.LabelService: "api"},
+		},
+		Spec: kube.KusoServiceSpec{Project: "alpha", Port: 3000, SubscribedAddons: []string{"cache"}},
+	})
+	stale := typedSeed(kube.GVREnvironments, "KusoEnvironment", &kube.KusoEnvironment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "alpha-api-pr-7", Namespace: "kuso",
+			Labels: map[string]string{kube.LabelProject: "alpha", kube.LabelService: "api", kube.LabelEnv: "preview-pr-7"},
+		},
+		Spec: kube.KusoEnvironmentSpec{
+			Project: "alpha", Service: "alpha-api", Kind: "preview",
+			PullRequest:    &kube.KusoPullRequest{Number: 7},
+			EnvFromSecrets: []string{"alpha-cache-pr-7-conn", "alpha-db-pr-7-conn", "alpha-api-pr-7-secrets"},
+		},
+	})
+	base := e2eShapedBaseEnv()
+	_ = unstructured.SetNestedStringSlice(base.obj.Object, []string{"cache"}, "spec", "subscribedAddons")
+	_ = unstructured.SetNestedStringSlice(base.obj.Object, []string{"alpha-cache-conn", "alpha-api-secrets"}, "spec", "envFromSecrets")
+	d := newDispatcher(t, seedProj("alpha", "https://github.com/example/alpha", "main", true, 5), svc, base, stale)
+	d.AddonConnSecrets = func(context.Context, string) ([]string, error) {
+		return []string{"alpha-cache-conn", "alpha-db-conn"}, nil
+	}
+	d.PreviewDB = stubPreviewDB{pairs: map[string]string{
+		"alpha-db-conn":    "alpha-db-pr-7-conn",
+		"alpha-cache-conn": "alpha-cache-pr-7-conn",
+	}}
+	got := dispatchPR7(t, d).Spec.EnvFromSecrets
+	for _, db := range []string{"alpha-db-pr-7-conn", "alpha-db-conn"} {
+		if slices.Contains(got, db) {
+			t.Errorf("preview of a service unsubscribed from db mounts %s: %v", db, got)
+		}
+	}
+	if !slices.Contains(got, "alpha-cache-pr-7-conn") {
+		t.Errorf("preview lost its subscribed cache clone: %v", got)
+	}
+}

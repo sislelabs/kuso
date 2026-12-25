@@ -375,15 +375,15 @@ breaking_gate() {
 MIN_SERVER=""
 min_server_gate() {
   local repo="${KUSO_RELEASE_REPO:-sislelabs/kuso}" tags prev min why=""
-  if ! tags="$(gh release list --repo "$repo" --limit 5000 --json tagName,isDraft,isPrerelease \
-      --jq '.[] | select((.isDraft or .isPrerelease) | not) | .tagName' 2>/dev/null)"; then
+  if ! tags="$(gh release list --repo "$repo" --limit 5000 --json tagName,isDraft \
+      --jq '.[] | select(.isDraft | not) | .tagName' 2>/dev/null)"; then
     why="can't list the releases of ${repo} (try 'gh auth status')"
   elif ! prev="$(python3 -c '
 import re, sys
 def num(tag):
     m = re.match(r"v(\d+)\.(\d+)\.(\d+)(-.*)?$", tag)
     return tuple(map(int, m.groups()[:3])) if m else None
-older = [t for t in sys.stdin.read().split() if num(t) and num(t) < num(sys.argv[1])]
+older = [t for t in sys.stdin.read().split() if num(t) and "-" not in t and num(t) < num(sys.argv[1])]
 print(max(older, key=num, default=""))' "$VERSION" <<<"$tags")"; then
     why="can't tell which release comes before ${VERSION}"
   elif [[ -z "$prev" ]]; then
@@ -399,12 +399,64 @@ print(low)' "$prev" 2>/dev/null)"; then
   else
     MIN_SERVER="$min"
     log "servers older than ${MIN_SERVER} have to install that release before ${VERSION}"
+    prerelease_breaking_gate "$repo" "$prev" "$tags"
     return 0
   fi
   why="${why}, so can't say which breaking release servers must not skip"
   [[ "$DRY_RUN" == "1" ]] || fail "$why"
   warn "$why (dry-run: not blocking; a real ship stops here)"
   MIN_SERVER="unknown"
+}
+# A published version is never shipped again: its images, binaries and
+# signed release.json would be replaced by other code under the same name,
+# and installs already on it would never be offered the new build. A draft
+# left by a failed ship is fine. Only the highest version becomes "latest",
+# so a fix for an older line doesn't take every install back to it.
+RELEASE_LATEST=true
+published_gate() {
+  local repo="${KUSO_RELEASE_REPO:-sislelabs/kuso}" tags why=""
+  if ! tags="$(gh release list --repo "$repo" --limit 5000 --json tagName,isDraft \
+      --jq '.[] | select(.isDraft | not) | .tagName' 2>/dev/null)"; then
+    why="can't list the releases of ${repo} (try 'gh auth status'), so can't tell whether ${VERSION} is already published"
+  elif grep -qxF -- "$VERSION" <<<"$tags"; then
+    why="${VERSION} is already published; ship the next version"
+  else
+    RELEASE_LATEST="$(python3 -c '
+import re, sys
+def num(tag):
+    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)(-.*)?", tag)
+    return tuple(map(int, m.groups()[:3])) if m else None
+v = sys.argv[1]
+newer = [t for t in sys.stdin.read().split() if num(t) and "-" not in t and num(t) >= num(v)]
+print("false" if "-" in v or newer else "true")' "$VERSION" <<<"$tags")"
+    [[ "$RELEASE_LATEST" == "true" ]] || log "${VERSION} won't be marked latest: a newer release is published"
+    return 0
+  fi
+  [[ "$DRY_RUN" == "1" ]] || fail "$why"
+  warn "$why (dry-run: not blocking; a real ship stops here)"
+}
+# A final carries every candidate shipped since the previous final, and
+# only finals reach installs, so a candidate that broke something makes
+# its final breaking too.
+prerelease_breaking_gate() {
+  local repo="$1" prev="$2" tags="$3" rc why=""
+  [[ "$VERSION" != *-* && "$BREAKING" != "true" && "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]] || return 0
+  for rc in $(python3 -c '
+import re, sys
+def num(tag):
+    m = re.match(r"v(\d+)\.(\d+)\.(\d+)(-.*)?$", tag)
+    return tuple(map(int, m.groups()[:3])) if m else None
+lo, hi = num(sys.argv[1]), num(sys.argv[2])
+print(" ".join(t for t in sys.stdin.read().split() if "-" in t and num(t) and lo < num(t) <= hi))' "$prev" "$VERSION" <<<"$tags"); do
+    if ! gh release download "$rc" --repo "$repo" --pattern release.json --output - 2>/dev/null \
+        | python3 -c 'import json, sys; sys.exit(0 if json.load(sys.stdin)["breaking"] is False else 1)' 2>/dev/null; then
+      why="${rc} was shipped as breaking (or its release.json can't be read), and ${VERSION} carries it: ship with BREAKING=yes"
+      break
+    fi
+  done
+  [[ -n "$why" ]] || return 0
+  [[ "$DRY_RUN" == "1" ]] || fail "$why"
+  warn "$why (dry-run: not blocking; a real ship stops here)"
 }
 FORCE="${FORCE:-}"
 dirty_gate
@@ -413,6 +465,7 @@ if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   breaking_gate
   branch_gate
   ci_gate
+  published_gate
   min_server_gate
 else
   BREAKING=false
@@ -450,7 +503,16 @@ fi
 # ONLY after the manual migration has been applied over ssh (see the
 # crds.yaml bundling comment in step 4b).
 
-CRD_GUARD_PREV_TAG="$(git tag --list 'v*' --sort=-v:refname | grep -v "^${VERSION}\$" | head -1 || true)"
+# The previous release is the newest final below VERSION: a candidate's
+# changes ship to installs only with its final, and a fix for an older line
+# compares with that line, not with what is newer.
+CRD_GUARD_PREV_TAG="$(git tag --list 'v*' | python3 -c '
+import re, sys
+def num(tag):
+    m = re.fullmatch(r"v(\d+)\.(\d+)\.(\d+)(-.*)?", tag)
+    return tuple(map(int, m.groups()[:3])) if m else None
+older = [t for t in sys.stdin.read().split() if num(t) and "-" not in t and num(t) < num(sys.argv[1])]
+print(max(older, key=num, default=""))' "$VERSION")"
 if [[ "$ALLOW_BREAKING_CRDS" == "1" ]]; then
   warn "--allow-breaking-crds set — SKIPPING the CRD breaking-change guard"
 elif [[ -z "$CRD_GUARD_PREV_TAG" ]]; then
@@ -850,8 +912,7 @@ operator_should_build() {
   if [[ "${KUSO_RELEASE_OPERATOR:-auto}" == "0" ]]; then
     return 1
   fi
-  local last
-  last="$(git describe --tags --abbrev=0 2>/dev/null || echo)"
+  local last="$CRD_GUARD_PREV_TAG"
   if [[ -z "$last" ]]; then
     # No previous tag → can't diff. Build to be safe.
     return 0
@@ -961,9 +1022,10 @@ if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   # against the registry tag; on hit we skip the whole 30 MB push.
   # That makes flaky-ghcr re-shipping idempotent (the previous push
   # of v0.9.5 timed out at this step after 10000s on layer push).
-  # Override with KUSO_RELEASE_FORCE_NIXPACKS=1 when changing the
-  # nixpacks Dockerfile without bumping NIXPACKS_VERSION.
+  # A change under build/nixpacks since the previous release rebuilds it
+  # under the same tag; KUSO_RELEASE_FORCE_NIXPACKS=1 rebuilds regardless.
   if [[ "${KUSO_RELEASE_FORCE_NIXPACKS:-0}" != "1" ]] \
+      && [[ -n "${CRD_GUARD_PREV_TAG:-}" ]] && git diff --quiet "$CRD_GUARD_PREV_TAG" -- build/nixpacks \
       && image_has_platforms "${NIXPACKS_IMAGE}:${NIXPACKS_VERSION}" linux/amd64 linux/arm64; then
     log "nixpacks image ${NIXPACKS_IMAGE}:${NIXPACKS_VERSION} already on ghcr — skipping rebuild"
   else
@@ -997,6 +1059,7 @@ ENV_DETECT_TAG="${KUSO_RELEASE_ENV_DETECT_TAG:-v2}"
 ENV_DETECT_IMAGE="${KUSO_RELEASE_ENV_DETECT_IMAGE:-ghcr.io/sislelabs/kuso-env-detect}"
 if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   if [[ "${KUSO_RELEASE_FORCE_ENV_DETECT:-0}" != "1" ]] \
+      && [[ -n "${CRD_GUARD_PREV_TAG:-}" ]] && git diff --quiet "$CRD_GUARD_PREV_TAG" -- build/env-detect \
       && image_has_platforms "${ENV_DETECT_IMAGE}:${ENV_DETECT_TAG}" linux/amd64 linux/arm64; then
     log "env-detect image ${ENV_DETECT_IMAGE}:${ENV_DETECT_TAG} already on ghcr — skipping rebuild"
   else
@@ -1037,11 +1100,13 @@ if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   if [[ "$DRY_RUN" == "1" ]]; then
     dry "docker buildx build --platform linux/amd64,linux/arm64 --push -t ${BACKUP_IMAGE}:${VERSION} -t ${BACKUP_IMAGE}:latest -f build/backup/Dockerfile build/backup"
   else
+    latest_tag=()
+    [[ "$RELEASE_LATEST" != "true" ]] || latest_tag=(-t "${BACKUP_IMAGE}:latest")
     docker buildx build \
       --platform linux/amd64,linux/arm64 \
       --push \
       -t "${BACKUP_IMAGE}:${VERSION}" \
-      -t "${BACKUP_IMAGE}:latest" \
+      ${latest_tag[@]+"${latest_tag[@]}"} \
       -f build/backup/Dockerfile \
       build/backup >/dev/null
     # Capture first: grep -q exits on the first match, and under pipefail
@@ -1235,11 +1300,13 @@ if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   if [[ "$DRY_RUN" == "1" ]]; then
     dry "docker buildx build --platform linux/amd64 --push -t ${UPDATER_IMAGE}:${VERSION} -t ${UPDATER_IMAGE}:latest -f build/updater/Dockerfile build/updater"
   else
+    latest_tag=()
+    [[ "$RELEASE_LATEST" != "true" ]] || latest_tag=(-t "${UPDATER_IMAGE}:latest")
     docker buildx build \
       --platform linux/amd64 \
       --push \
       -t "${UPDATER_IMAGE}:${VERSION}" \
-      -t "${UPDATER_IMAGE}:latest" \
+      ${latest_tag[@]+"${latest_tag[@]}"} \
       -f build/updater/Dockerfile \
       build/updater >/dev/null
     log "updater image pushed: ${UPDATER_IMAGE}:${VERSION}"
@@ -1837,6 +1904,7 @@ publish_gh_release() {
   for try in 1 2 3; do
     # A pre-release must not become the "latest" every install polls.
     local channel=(--latest)
+    [[ "$RELEASE_LATEST" == "true" ]] || channel=(--latest=false)
     [[ "$VERSION" == *-* ]] && channel=(--prerelease --latest=false)
     if gh release edit "${VERSION}" --draft=false "${channel[@]}" >/dev/null 2>&1; then
       ok=1; break
@@ -1846,7 +1914,7 @@ publish_gh_release() {
   done
   if [[ "$ok" != "1" ]]; then
     fail "couldn't publish GH release ${VERSION} — it is still a DRAFT (updaters can't see it).
-       Publish manually once GH recovers: gh release edit ${VERSION} --draft=false --latest"
+       Publish manually once GH recovers: gh release edit ${VERSION} --draft=false ${channel[*]}"
   fi
   log "GH release ${VERSION} published (${channel[*]})"
 }
@@ -1869,10 +1937,10 @@ if [[ "${KUSO_RELEASE_GH:-0}" == "1" ]]; then
       # hasn't at this point in the script — gh release create makes
       # it).
       if ! git-cliff -c cliff.toml --unreleased --strip header --tag "$VERSION" > "$NOTES_FILE" 2>/dev/null; then
-        git log --pretty=format:'- %s' "$(git describe --tags --abbrev=0 2>/dev/null || echo HEAD)..HEAD" > "$NOTES_FILE" || true
+        git log --pretty=format:'- %s' "${CRD_GUARD_PREV_TAG:-HEAD}..HEAD" > "$NOTES_FILE" || true
       fi
     else
-      git log --pretty=format:'- %s' "$(git describe --tags --abbrev=0 2>/dev/null || echo HEAD)..HEAD" > "$NOTES_FILE" || true
+      git log --pretty=format:'- %s' "${CRD_GUARD_PREV_TAG:-HEAD}..HEAD" > "$NOTES_FILE" || true
     fi
     # GitHub rejects a release body over 125000 characters, and gh's
     # error is swallowed below; leave room for the upgrade notes.
@@ -2135,8 +2203,18 @@ if [[ "${KUSO_RELEASE_COMMIT:-0}" == "1" ]]; then
     log "committed: release: ${VERSION}"
   fi
 
-  if git rev-parse "${VERSION}" >/dev/null 2>&1; then
+  if git rev-parse "${VERSION}" >/dev/null 2>&1 && [[ "$(git rev-list -n1 "${VERSION}")" == "$(git rev-parse HEAD)" ]]; then
     warn "tag ${VERSION} already exists — skipping tag"
+  elif git rev-parse "${VERSION}" >/dev/null 2>&1; then
+    # Left by an earlier attempt whose push was refused (main moved on and
+    # this branch was rebased): the artifacts are built from HEAD, so the
+    # tag follows it. The push below repoints a stale tag on origin too.
+    warn "tag ${VERSION} is on $(git rev-list -n1 "${VERSION}" | cut -c1-12), not HEAD — moving it to HEAD"
+    if [[ "$DRY_RUN" == "1" ]]; then
+      dry "git tag -f -a ${VERSION} -m 'release ${VERSION}'"
+    else
+      git tag -f -a "${VERSION}" -m "release ${VERSION}" >/dev/null
+    fi
   else
     if [[ "$DRY_RUN" == "1" ]]; then
       dry "git tag -a ${VERSION} -m 'release ${VERSION}'"
