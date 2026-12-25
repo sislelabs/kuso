@@ -147,6 +147,8 @@ For pull requests, each preview deploy keeps one **deploy report** comment on th
   draft gets its preview when marked ready) and `--previews-require-label
   preview` (adding the label deploys one). kuso.yml: `previews: {skipDrafts,
   requireLabel}`. A preview that already exists keeps running either way.
+- **Bitbucket**: the deploy hook takes its push webhook and builds the branches
+  an environment deploys. No previews or branch envs.
 - **GitLab, Gitea, Forgejo**: no App; use the service's deploy hook
   (`kuso service deploy-hook <p> <svc> --enable`). Add it as the repo webhook
   with push and merge/pull request events, and set the webhook's secret

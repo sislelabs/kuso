@@ -1208,6 +1208,11 @@ func maxBodyBytes(n int64) func(http.Handler) http.Handler {
 				if isSandboxExecPath(r.URL.Path) {
 					limit = httphandlers.MaxSandboxExecRequestBytes
 				}
+				// GitHub sends payloads of up to 25 MB, for a push with a
+				// long commit list. Both check a credential of their own.
+				if r.URL.Path == "/api/webhooks/github" || r.URL.Path == "/api/github/webhook" || strings.HasPrefix(r.URL.Path, "/api/hooks/deploy/") {
+					limit = httphandlers.MaxWebhookBytes
+				}
 				r.Body = http.MaxBytesReader(w, r.Body, limit)
 			}
 			next.ServeHTTP(w, r)

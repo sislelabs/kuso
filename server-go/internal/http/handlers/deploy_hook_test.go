@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -57,6 +58,42 @@ func postHook(h http.Handler, path, event, body string) *httptest.ResponseRecord
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, req)
 	return rec
+}
+
+func TestDeployHook_Bitbucket(t *testing.T) {
+	const sha, other = "46fe4156ba59e4cd0afd264febce9890068f253d", "1111111111111111111111111111111111111111"
+	change := func(branch, hash string) string {
+		return `{"new":{"type":"branch","name":"` + branch + `","target":{"hash":"` + hash + `"}}}`
+	}
+	want := func(branch, hash string) builds.CreateBuildRequest {
+		return builds.CreateBuildRequest{Branch: branch, Ref: hash, TriggeredBy: "webhook", TrackedBranchOnly: true}
+	}
+	cloud := func(changes string) string { return `{"push":{"changes":[` + changes + `]}}` }
+	for name, c := range map[string]struct {
+		event, body string
+		want        []builds.CreateBuildRequest
+	}{
+		"push to a deployed branch": {"repo:push", cloud(change("main", sha)), []builds.CreateBuildRequest{want("main", sha)}},
+		"push to another branch":    {"repo:push", cloud(change("feature-x", sha)), nil},
+		"one push, three branches":  {"repo:push", cloud(change("feature-x", sha) + "," + change("staging", other) + "," + change("main", sha)), []builds.CreateBuildRequest{want("staging", other), want("main", sha)}},
+		"branch deleted":            {"repo:push", cloud(`{"new":null,"old":{"type":"branch","name":"main"}}`), nil},
+		"tag":                       {"repo:push", cloud(`{"new":{"type":"tag","name":"main","target":{"hash":"` + sha + `"}}}`), nil},
+		"comment":                   {"issue:comment_created", `{"comment":{"id":1}}`, nil},
+		"Data Center push":          {"repo:refs_changed", `{"changes":[{"ref":{"id":"refs/heads/main","type":"BRANCH"},"toHash":"` + sha + `","type":"UPDATE"}]}`, []builds.CreateBuildRequest{want("main", sha)}},
+		"Data Center delete":        {"repo:refs_changed", `{"changes":[{"ref":{"id":"refs/heads/main","type":"BRANCH"},"toHash":"0000000000000000000000000000000000000000","type":"DELETE"}]}`, nil},
+	} {
+		f := &fakeHookBuilds{token: "tok", branches: []string{"main", "staging"}}
+		req := httptest.NewRequest(http.MethodPost, "/api/hooks/deploy/shop/api/tok", strings.NewReader(c.body))
+		req.Header.Set("X-Event-Key", c.event)
+		rec := httptest.NewRecorder()
+		hookServer(f).ServeHTTP(rec, req)
+		if !reflect.DeepEqual(f.created, c.want) {
+			t.Errorf("%s: builds = %+v, want %+v", name, f.created, c.want)
+		}
+		if skipped := strings.Contains(rec.Body.String(), "skipped"); rec.Code >= 300 || skipped != (c.want == nil) {
+			t.Errorf("%s: HTTP %d %s", name, rec.Code, rec.Body)
+		}
+	}
 }
 
 func TestDeployHook_PlainPostBuildsTheDefaultBranch(t *testing.T) {
