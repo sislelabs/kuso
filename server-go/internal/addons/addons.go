@@ -1271,6 +1271,11 @@ func (s *Service) SetPlacement(ctx context.Context, project, name string, p *kub
 		return err
 	}
 	if cur, err := s.Kube.GetKusoAddon(ctx, ns, fqn); err == nil && addonOwnedByProject(cur, project) && !reflect.DeepEqual(cur.Spec.Placement, p) {
+		if p != nil {
+			if err := s.placementKeepsData(ctx, ns, fqn, func(n *corev1.Node) bool { return placement.Matches(p, n.Name, n.Labels) }); err != nil {
+				return err
+			}
+		}
 		_, done, err := s.beginOp(ctx, ns, fqn, addonop.Resize, addonop.StartTTL)
 		if err != nil {
 			return err
@@ -2322,7 +2327,12 @@ func poolerConnKeys(addonFQN string, pooler *kube.KusoAddonPooler, data map[stri
 	}
 	user := string(data["POSTGRES_USER"])
 	pass := string(data["POSTGRES_PASSWORD"])
+	// The app's DATABASE_URL names the database it uses; POSTGRES_DB is often
+	// missing from a provider's Secret.
 	db := string(data["POSTGRES_DB"])
+	if u, err := url.Parse(string(data["DATABASE_URL"])); err == nil && strings.Trim(u.Path, "/") != "" {
+		db = strings.Trim(u.Path, "/")
+	}
 	if user == "" || pass == "" {
 		// Without credentials the URL would be unusable; the host/port keys
 		// alone are still worth publishing.
@@ -2338,7 +2348,7 @@ func poolerConnKeys(addonFQN string, pooler *kube.KusoAddonPooler, data map[stri
 		"POOLER_HOST": []byte(addonFQN + "-pooler"),
 		"POOLER_PORT": []byte("6432"),
 		"POOLER_URL": []byte(fmt.Sprintf("postgres://%s:%s@%s-pooler:6432/%s?sslmode=disable",
-			user, url.QueryEscape(pass), addonFQN, db)),
+			user, url.QueryEscape(pass), addonFQN, url.PathEscape(db))),
 	}
 }
 

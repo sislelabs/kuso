@@ -1,10 +1,26 @@
 package instancepg
 
 import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
 	"log/slog"
+	"net/url"
+	"os"
 	"regexp"
 	"strings"
 	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	kubefake "k8s.io/client-go/kubernetes/fake"
+
+	"kuso/server/internal/instancesecrets"
+	"kuso/server/internal/kube"
 )
 
 // TestBuildAdminDSN pins the DSN composition from the kusoaddon
@@ -334,5 +350,49 @@ func TestIsLocalHost(t *testing.T) {
 		if isLocalHost(h) {
 			t.Errorf("isLocalHost(%q) = true, want false", h)
 		}
+	}
+}
+
+// An HA server's volumes carry its cluster's label, not the chart's.
+func TestProvisionManaged_SeesRetainedHAData(t *testing.T) {
+	k := &kube.Client{
+		Dynamic: dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{kube.GVRAddons: "KusoAddonList"}),
+		Clientset: kubefake.NewSimpleClientset(&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
+			Name: "kuso-instance-pg-1", Namespace: "kuso", Labels: map[string]string{"cnpg.io/cluster": "kuso-instance-pg"},
+		}}),
+	}
+	s := &Service{Kube: k, Namespace: "kuso", Logger: slog.Default(), Secrets: instancesecrets.New(k, "kuso")}
+	if err := s.ProvisionManaged(context.Background(), ProvisionManagedRequest{HA: true}); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "kuso-instance-pg-1") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// The server said "ready" while no project could get a database on it.
+func TestPingDSN_NeedsAnAdmin(t *testing.T) {
+	dsn := os.Getenv("KUSO_TEST_PG_DSN")
+	if dsn == "" {
+		t.Skip("KUSO_TEST_PG_DSN not set")
+	}
+	ctx := context.Background()
+	if err := pingDSN(ctx, dsn); err != nil {
+		t.Fatalf("superuser: %v", err)
+	}
+	db, err := sql.Open("postgres", dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	role := fmt.Sprintf("plain_%d", os.Getpid())
+	if _, err := db.Exec(`CREATE ROLE ` + role + ` LOGIN PASSWORD 'pw'`); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _, _ = db.Exec(`DROP ROLE ` + role) }()
+	u, err := url.Parse(dsn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	u.User = url.UserPassword(role, "pw")
+	if err := pingDSN(ctx, u.String()); !errors.Is(err, errNotAdmin) {
+		t.Errorf("plain user: %v", err)
 	}
 }

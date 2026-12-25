@@ -173,6 +173,9 @@ func (h *BackupsHandler) Drill(w http.ResponseWriter, r *http.Request) {
 	case isExternalAddon(cr):
 		writeErr(w, http.StatusBadRequest, "restore drills do not create scratch databases on external providers; restore into a kuso addon with 'addon-backup restore --into' instead")
 		return
+	case cr.Spec.HA:
+		writeErr(w, http.StatusBadRequest, fmt.Sprintf("restore drills are not supported for HA Postgres (its user cannot create a scratch database); to test a backup, restore it into another addon: kuso addon-backup restore %s %s <key> --into <addon>", project, addon))
+		return
 	case cr.Spec.UseInstanceAddon != "":
 		writeErr(w, http.StatusBadRequest, "restore drills are not supported for instance-shared databases (the tenant role cannot create a scratch database)")
 		return

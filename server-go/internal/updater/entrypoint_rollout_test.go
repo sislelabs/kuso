@@ -87,3 +87,28 @@ func TestEntrypointSummariesSurviveLongLists(t *testing.T) {
 		}
 	}
 }
+
+// The CLI and the notification stop at the first final phase, so there must be
+// one, after the revert.
+func TestEntrypointReportsAFailedServerOnceTheRevertIsOver(t *testing.T) {
+	for rollout, want := range map[string]string{
+		"true":  "failed: server image new did not start; reverted to working old",
+		"false": "failed: server image new did not start AND revert to old did not stabilise",
+	} {
+		got := runBash(t, `NS=kuso PRIOR_SERVER_IMAGE=old KUSO_SERVER_IMAGE=new SERVER_ROLLOUT_TIMEOUT=1s
+write_status() { echo "$1: $2"; }
+kubectl() { [ "$1" != rollout ] || `+rollout+`; }
+curl() { :; }
+`+entrypointFunc(t, "revert_server")+`
+( revert_server "did not start" ) || true`)
+		var final []string
+		for _, l := range strings.Split(got, "\n") {
+			if phase, _, _ := strings.Cut(l, ": "); terminalPhase(phase) {
+				final = append(final, l)
+			}
+		}
+		if len(final) != 1 || !strings.HasPrefix(final[0], want) {
+			t.Errorf("rollout %s: final phases %q, want one: %s", rollout, final, want)
+		}
+	}
+}

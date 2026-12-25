@@ -917,7 +917,7 @@ func mountAuthenticatedRoutes(
 			bootstrapH.MountAdmin(r)
 		}
 		if d.Logs != nil { // Logs implies a kube client; reuse it for /api/kubernetes/*.
-			kubeH := &httphandlers.KubernetesHandler{Kube: d.Logs.Kube, Namespace: d.Logs.Namespace, DB: d.DB, Audit: d.Audit, Logger: d.Logger, RegistryAuth: d.RegistryAuth}
+			kubeH := &httphandlers.KubernetesHandler{Kube: d.Logs.Kube, Namespace: d.Logs.Namespace, DB: d.DB, Addons: d.Addons, Audit: d.Audit, Logger: d.Logger, RegistryAuth: d.RegistryAuth}
 			kubeH.Mount(r)
 			r.Get("/api/kubernetes/nodes/{name}/remove-preflight", kubeH.RemoveNodePreflight)
 			r.Post("/api/kubernetes/nodes/{name}/uncordon", kubeH.UncordonNode)

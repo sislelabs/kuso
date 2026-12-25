@@ -12,8 +12,13 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
+	"kuso/server/internal/addons"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
 )
@@ -100,5 +105,39 @@ func TestRemoveNode_ForceRemovesDespitePinnedData(t *testing.T) {
 	rec := removeNodeRequest(t, cs, "?force=true")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRemoveNode_ReportsTheReplicasItRebuilds(t *testing.T) {
+	d := openTestDB(t)
+	claim := localPVC("kuso", "data-shop-cache-0", "worker-1", map[string]string{
+		"app.kubernetes.io/name": "kusoaddon", "app.kubernetes.io/instance": "shop-cache",
+	})
+	claim.UID = "claim-1"
+	claim.Annotations["volume.kubernetes.io/storage-provisioner"] = "rancher.io/local-path"
+	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&kube.KusoAddon{
+		ObjectMeta: metav1.ObjectMeta{Name: "shop-cache", Namespace: "kuso"},
+		Spec:       kube.KusoAddonSpec{Project: "shop", Kind: "redis", HA: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	u := &unstructured.Unstructured{Object: m}
+	u.SetGroupVersionKind(kube.GVRAddons.GroupVersion().WithKind("KusoAddon"))
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		kube.GVRAddons: "KusoAddonList", kube.GVRProjects: "KusoProjectList",
+	})
+	if err := dyn.Tracker().Create(kube.GVRAddons, u, "kuso"); err != nil {
+		t.Fatal(err)
+	}
+	k := &kube.Client{Dynamic: dyn, Clientset: kubefake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "worker-1"}}, claim)}
+	h := &KubernetesHandler{Kube: k, DB: d, Addons: addons.New(k, "kuso"), Logger: slog.Default()}
+	got := h.recordLostClaims(context.Background(), "worker-1", pinnedVolumesOnNode([]corev1.PersistentVolumeClaim{*claim}, "worker-1"))
+	raw, err := d.GetSetting(context.Background(), "addons.lostClaims")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0] != "kuso/data-shop-cache-0" || !strings.Contains(raw, `"uid":"claim-1"`) {
+		t.Errorf("rebuilding = %v, recorded = %s", got, raw)
 	}
 }
