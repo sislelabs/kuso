@@ -110,12 +110,14 @@ Symptom: `kuso-server` pod failing with Postgres errors that don't match the sch
      -c "SELECT datname, pg_database_size(datname) FROM pg_database;"
    ```
    If it's a recoverable error (e.g. a single index needs `REINDEX`), do that. If the data files are bad, restore.
-3. Restore from the latest dump:
-   ```bash
-   kubectl -n kuso scale deployment kuso-server --replicas=1
-   kubectl -n kuso rollout status deployment/kuso-server
-   kuso restore /backups/last-good.sql.gz
-   ```
+3. Restore from the latest dump. Which way depends on whether Postgres still answers:
+   - It answers (the `psql` query above returned rows): start kuso-server and restore through it.
+     ```bash
+     kubectl -n kuso scale deployment kuso-server --replicas=1
+     kubectl -n kuso rollout status deployment/kuso-server
+     kuso restore /backups/last-good.sql.gz
+     ```
+   - It doesn't: kuso-server stays unready until its database answers, so `rollout status` never finishes and `kuso login` and `kuso restore` get a 503. Follow [Rebuilding the control-plane database](#rebuilding-the-control-plane-database) instead.
 
 If you're using external managed Postgres, point-in-time recovery from the provider is faster than a `kuso restore` — restore the cluster, then `kubectl rollout restart deployment/kuso-server`.
 
@@ -380,9 +382,11 @@ and on an HA or resized install that drops the standbys and asks for a
 smaller disk. `install.sh` rewrites both to the live values before it
 applies the file.
 
-If the Cluster itself is broken (failed bootstrap, missing
-`kuso-postgres-app` Secret, primary stuck `Pending`), the fix is a fresh
-Cluster plus a restore. **Deleting the Cluster deletes its data.** CNPG
+## Rebuilding the control-plane database
+
+If the Cluster itself is broken (failed bootstrap, data files that won't
+start, primary stuck `Pending`), the fix is a fresh Cluster plus a
+restore. **Deleting the Cluster deletes its data.** CNPG
 sets an ownerReference from every `kuso-postgres-N` PVC to the
 `Cluster/kuso-postgres` object, so a plain `kubectl delete cluster`
 garbage-collects the PVCs with it. A new Cluster bootstraps with
@@ -418,12 +422,22 @@ done
 #    step 2 stay behind as Released.
 kubectl -n kuso delete cluster kuso-postgres
 # 4. DESTRUCTIVE: delete the now-stale credentials Secrets.
-kubectl -n kuso delete secret kuso-postgres-conn kuso-postgres-app
+kubectl -n kuso delete secret kuso-postgres-conn kuso-postgres-app --ignore-not-found
 # 5. Re-run install.sh. It mints fresh credentials and CNPG bootstraps a
 #    new, EMPTY Cluster.
-# 6. Load the dump from step 1 (add --key-file <file> for an S3 dump):
+# 6. The new database has no users or tokens yet: kuso-server seeds only
+#    the admin account, with the password in kuso-admin-credentials.
+kubectl -n kuso get secret kuso-admin-credentials -o jsonpath='{.data.password}' | base64 -d
+kuso login --api https://kuso.example.com -u admin -p '<that password>'
+# 7. Load the dump from step 1 (add --key-file <file> for an S3 dump):
 kuso restore kuso-pre-rebuild.sql.gz
 ```
+
+The control-plane backup runs daily at 23:00 UTC
+(`deploy/postgres-backup.yaml`) and its bucket settings live in the
+`kuso-postgres-backup` Secret, which this procedure keeps. If it runs
+between steps 5 and 7, it uploads the empty database over that day's
+slot. Do steps 5 to 7 in one sitting, away from 23:00 UTC.
 
 Check the restore (log in, `kuso get projects`, spot-check row counts)
 before you clean up. Only then delete the retained PVs from step 2 with
