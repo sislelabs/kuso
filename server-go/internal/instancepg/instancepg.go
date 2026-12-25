@@ -342,7 +342,7 @@ func (s *Service) ProvisionManaged(ctx context.Context, req ProvisionManagedRequ
 			for i := range pvcs.Items {
 				names = append(names, pvcs.Items[i].Name)
 			}
-			return fmt.Errorf("%w: data from an earlier managed cluster PG is still on volume(s) %s; set reattachData to reuse it (same Postgres major version only), or remove the volume(s) yourself first to start empty",
+			return fmt.Errorf("%w: data from an earlier managed cluster PG is still on volume(s) %s; set reattachData to reuse it (same Postgres major version only), or remove them yourself first to start empty (for an HA server, delete its CloudNativePG cluster: that stops it and deletes its volumes)",
 				ErrConflict, strings.Join(names, ", "))
 		}
 	}

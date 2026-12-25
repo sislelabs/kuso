@@ -164,7 +164,10 @@ var instancePGDisableCmd = &cobra.Command{
 	Aliases: []string{"down", "rm"},
 	Short:   "Disable the cluster Postgres (refuses while consumers exist)",
 	Long: `Tears down whichever mode is active:
-  * managed mode  — deletes the on-cluster StatefulSet. ALL DATA LOST.
+  * managed mode  — removes the server from kuso. Its data volumes are
+    kept: 'kuso instance-pg provision --reattach-data' brings them back.
+    A server made with --ha also keeps running until an admin deletes its
+    CloudNativePG cluster with kubectl, which deletes the data.
   * external mode — just disconnects; the remote PG is untouched.
 
 Refuses with a non-zero exit when any project still has an addon
@@ -175,7 +178,7 @@ projects so you know what to migrate before tearing down.`,
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
 		if err := confirmDestructive(instancePGDisableYes,
-			"Disable the cluster Postgres? In managed mode this deletes the StatefulSet and ALL ITS DATA."); err != nil {
+			"Disable the cluster Postgres? In managed mode this removes the server; its data volumes are kept."); err != nil {
 			return err
 		}
 		resp, err := api.DisableInstancePG()

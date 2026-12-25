@@ -20,7 +20,6 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
-	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
@@ -487,7 +486,7 @@ func (h *KubernetesHandler) PutNodeLabels(w http.ResponseWriter, r *http.Request
 // away, so it carries the resourceVersion it was read at: a taint someone
 // else adds meanwhile is a conflict and read again.
 func (h *KubernetesHandler) reconcileRegionTaint(ctx context.Context, name, desiredValue string) error {
-	return retry.RetryOnConflict(retry.DefaultRetry, func() error { return h.putRegionTaint(ctx, name, desiredValue) })
+	return kube.RetryOnConflict(kube.DefaultRetry, func() error { return h.putRegionTaint(ctx, name, desiredValue) })
 }
 
 func (h *KubernetesHandler) putRegionTaint(ctx context.Context, name, desiredValue string) error {
