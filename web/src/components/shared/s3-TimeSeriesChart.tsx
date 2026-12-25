@@ -430,10 +430,24 @@ export function timeTicks(t0: number, t1: number, maxTicks: number): number[] {
   const span = t1 - t0;
   if (span <= 0) return [];
   const step = STEPS.find((s) => span / s <= maxTicks) ?? 7 * DAY;
-  const tz = new Date(t0).getTimezoneOffset() * MIN;
-  let t = Math.ceil((t0 - tz) / step) * step + tz;
   const out: number[] = [];
-  for (; t <= t1; t += step) out.push(t);
+  if (step < HOUR) {
+    const tz = new Date(t0).getTimezoneOffset() * MIN;
+    for (let t = Math.ceil((t0 - tz) / step) * step + tz; t <= t1; t += step) out.push(t);
+    return out;
+  }
+  // Hours and days step by the wall clock: a day of a clock change isn't 24h.
+  const days = Math.max(1, step / DAY);
+  const day = new Date(t0);
+  const epochDay = Date.UTC(day.getFullYear(), day.getMonth(), day.getDate()) / DAY;
+  day.setHours(0, 0, 0, 0);
+  day.setDate(day.getDate() - (epochDay % days));
+  for (; day.getTime() <= t1; day.setDate(day.getDate() + days)) {
+    for (let h = 0; h < 24; h += step / HOUR) {
+      const t = new Date(day.getFullYear(), day.getMonth(), day.getDate(), h).getTime();
+      if (t >= t0 && t <= t1 && t > (out.at(-1) ?? -Infinity)) out.push(t);
+    }
+  }
   return out;
 }
 
