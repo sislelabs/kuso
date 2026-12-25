@@ -1261,9 +1261,8 @@ func cloneServiceCron(src *kube.KusoCron, project, cloneShort, group string, clo
 		cp := *image
 		spec.Image = &cp
 	}
-	podVars, podSecrets := kube.PodMounts(cloneEnv)
-	spec.EnvFromSecrets = slices.Clone(podSecrets)
-	spec.Env = crons.EnvForCron(podVars)
+	spec.EnvFromSecrets = slices.Clone(cloneEnv.Spec.EnvFromSecrets)
+	spec.Env = crons.EnvForCron(cloneEnv.Spec.EnvVars)
 	spec.Placement = cloneEnv.Spec.Placement
 	spec.PrivateEgress = cloneSvc.Spec.PrivateEgress
 	spec.PlatformAPIEgress = cloneSvc.Spec.PlatformAPIEgress
@@ -1279,9 +1278,9 @@ func cloneServiceCron(src *kube.KusoCron, project, cloneShort, group string, clo
 				"kuso.sislelabs.com/cron": short,
 				labelEnv:                  group,
 			},
-			Annotations: map[string]string{
+			Annotations: kube.WithUnsetMounts(map[string]string{
 				"kuso.sislelabs.com/env-group-source-cron": src.Name,
-			},
+			}, cloneEnv),
 			OwnerReferences: []metav1.OwnerReference{kube.OwnerRefForService(cloneSvc)},
 		},
 		Spec: spec,
