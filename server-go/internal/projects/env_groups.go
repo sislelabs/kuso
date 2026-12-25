@@ -846,10 +846,13 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 				// segment while EnvSecretName appends req.Name as the ENV
 				// segment; both call sites pass the same two args, so the two
 				// names match exactly (no mismatch to reconcile).
-				EnvFromSecrets: append(svcEnvFrom,
+				//
+				// The group's own addons go last, as every later write orders
+				// them: a copied DATABASE_URL may still name production's.
+				EnvFromSecrets: kube.CloneConnsLast(append(svcEnvFrom,
 					kube.ServiceSecretName(project, newSvcShort),
 					kube.EnvSecretName(project, newSvcShort, req.Name),
-				),
+				), req.Name),
 				EnvVars:      envEnvVars,
 				Image:        inheritImage,
 				Placement:    ResolvePlacement(proj.Spec.Placement, item.svc.Spec.Placement),

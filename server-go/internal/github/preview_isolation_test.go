@@ -134,6 +134,11 @@ func TestDispatch_PROpened_ReplacesSourceConnWithClone(t *testing.T) {
 	t.Parallel()
 	env := dispatchPR7(t, e2eShapedDispatcher(t, []string{"SHARED_TOKEN"}))
 	assertNoSourceConns(t, env.Spec.EnvFromSecrets)
+	// The base's Secret can hold a DATABASE_URL of its own; the clone wins.
+	from := env.Spec.EnvFromSecrets
+	if last := from[len(from)-2:]; !slices.Contains(last, "alpha-db-pr-7-conn") || !slices.Contains(last, "alpha-cache-pr-7-conn") {
+		t.Errorf("mounts are %v, want the preview's own addons last", from)
+	}
 }
 
 // F8a, resync: an env created before the fix keeps its envFromSecrets across
