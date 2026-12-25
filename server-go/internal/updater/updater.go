@@ -1110,6 +1110,10 @@ func (s *Service) Status(ctx context.Context) (UpdateStatus, bool) {
 	if !terminalPhase(st.Phase) {
 		name, failed, found, err := s.latestUpdateJob(ctx)
 		switch {
+		case err == nil && found && !failed && st.Phase == "pending":
+			if why, _ := s.updaterCantStart(ctx, name); why != "" {
+				st.Message = why
+			}
 		case failed:
 			st.Message = fmt.Sprintf("updater job %s failed while %q (%s) — see its pod logs", name, st.Phase, st.Message)
 			st.Phase = "failed"
@@ -1122,6 +1126,55 @@ func (s *Service) Status(ctx context.Context) (UpdateStatus, bool) {
 		}
 	}
 	return st, true
+}
+
+// updaterStartBudget is how long an updater Job may fail to pull its image
+// before it is given up, so the update can be started again.
+const updaterStartBudget = 5 * time.Minute
+
+// updaterCantStart says why the pod of updater Job job can't start, "" when it
+// runs or is only being created.
+func (s *Service) updaterCantStart(ctx context.Context, job string) (string, error) {
+	pods, err := s.Kube.Clientset.CoreV1().Pods(s.Namespace).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + job})
+	if err != nil {
+		return "", err
+	}
+	for i := range pods.Items {
+		for _, cs := range pods.Items[i].Status.ContainerStatuses {
+			w := cs.State.Waiting
+			if w == nil {
+				continue
+			}
+			switch w.Reason {
+			case "ErrImagePull", "ImagePullBackOff", "InvalidImageName", "CreateContainerConfigError":
+				return fmt.Sprintf("the updater can't start (%s: %s); nothing has been changed", w.Reason, w.Message), nil
+			}
+		}
+	}
+	return "", nil
+}
+
+// giveUpUnstartedUpdate ends an update whose Job never got to run. Nothing
+// was changed yet, and while the Job exists no other update can start.
+func (s *Service) giveUpUnstartedUpdate(ctx context.Context) error {
+	st, ok := s.Status(ctx)
+	if !ok || st.Phase != "pending" || time.Since(st.Started) < updaterStartBudget {
+		return nil
+	}
+	name, err := s.activeUpdateJob(ctx)
+	if err != nil || name == "" {
+		return err
+	}
+	why, err := s.updaterCantStart(ctx, name)
+	if err != nil || why == "" {
+		return err
+	}
+	bg := metav1.DeletePropagationBackground
+	if err := s.Kube.Clientset.BatchV1().Jobs(s.Namespace).Delete(ctx, name, metav1.DeleteOptions{PropagationPolicy: &bg}); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("delete updater job %s: %w", name, err)
+	}
+	st.Phase, st.Message, st.Updated = "failed", why+". Start the update again once the image can be pulled.", time.Now().UTC()
+	return s.writeStatus(ctx, st)
 }
 
 func terminalPhase(p string) bool { return p == "done" || unfinishedPhase(p) }
