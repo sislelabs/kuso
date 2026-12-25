@@ -27,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { useProjects } from "@/features/projects";
 import { Cpu, MemoryStick, Server, Folder, ChevronDown, ChevronRight, Database, Archive } from "lucide-react";
 import { CostRatesSection } from "@/components/settings/CostRatesSection";
+import { formatUtcDay } from "@/lib/format-time";
 
 // Rows are keyed by the pods' project label, which also covers the
 // synthetic instance-addon project and history from projects deleted
@@ -435,13 +436,12 @@ function DailySpark({ days }: { days: ProjectCostDay[] }) {
       <div className="flex h-12 items-end gap-1">
         {days.map((d) => {
           const h = Math.max(2, (d.cpuMilliHours / max) * 100);
-          const date = new Date(d.day);
           return (
             <div
               key={d.day}
               className="flex-1 rounded-sm bg-[var(--success)]/40"
               style={{ height: `${h}%`, minWidth: 4 }}
-              title={`${date.toLocaleDateString(undefined, { month: "short", day: "numeric" })}: ${qty(d.cpuMilliHours / 1000)} CPU-hours`}
+              title={`${formatUtcDay(d.day)}: ${qty(d.cpuMilliHours / 1000)} CPU-hours`}
             />
           );
         })}

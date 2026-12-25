@@ -1,5 +1,5 @@
-import { describe, expect, it } from "vitest";
-import { describeCron, formatAbsoluteTime, formatTimeRange } from "./format-time";
+import { afterEach, describe, expect, it } from "vitest";
+import { describeCron, formatAbsoluteTime, formatTimeRange, formatUtcDay } from "./format-time";
 
 describe("describeCron", () => {
   it.each([
@@ -29,5 +29,18 @@ describe("formatAbsoluteTime", () => {
 describe("formatTimeRange", () => {
   it("names the zone once and drops the end date within a day", () => {
     expect(formatTimeRange("2026-11-09T09:00:00Z", "2026-11-09T10:30:00Z", { timeZone: "UTC" })).toBe("Nov 9, 09:00 – 10:30 UTC");
+  });
+});
+
+describe("formatUtcDay", () => {
+  const tz = process.env.TZ;
+  afterEach(() => {
+    process.env.TZ = tz;
+  });
+
+  it("names the UTC day west of UTC", () => {
+    process.env.TZ = "America/New_York";
+    expect(new Date("2026-12-24T00:00:00Z").getDate()).toBe(23);
+    expect(formatUtcDay("2026-12-24T00:00:00Z")).toMatch(/24/);
   });
 });

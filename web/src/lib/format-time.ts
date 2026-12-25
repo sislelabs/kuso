@@ -89,3 +89,9 @@ export function describeCron(expr: string): string {
   if (int(dom, 1, 31) && dow === "*") return `Monthly on the ${ordinal(+dom)} at ${at()}`;
   return `${s} (UTC)`;
 }
+
+// formatUtcDay labels a server day bucket ("Dec 24"). Buckets start at UTC
+// midnight, so the viewer's zone would name the day before west of UTC.
+export function formatUtcDay(input: string | Date): string {
+  return new Date(input).toLocaleDateString(undefined, { month: "short", day: "numeric", timeZone: "UTC" });
+}
