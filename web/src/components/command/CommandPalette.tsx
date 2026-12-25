@@ -97,6 +97,7 @@ import { SETTINGS_NAV } from "@/components/settings/nav";
 import { guardLeave } from "@/lib/unsaved-guard";
 import { addonPageHref, servicePageHref } from "@/components/service/workspace/hrefs";
 import { copyTextOrThrow } from "@/lib/clipboard";
+import { shortcutKey } from "@/lib/shortcut-key";
 
 const ACTION_ICON: Record<ServiceActionKind, ReactNode> = {
   logs: <ScrollText />,
@@ -369,7 +370,8 @@ export function CommandPalette() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.key === "k" || e.key === "K") && (e.metaKey || e.ctrlKey)) {
+      const key = shortcutKey(e);
+      if ((key === "k" || key === "K") && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
         setOpen((v) => !v);
       }

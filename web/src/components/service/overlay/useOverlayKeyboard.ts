@@ -3,6 +3,7 @@
 import { useEffect, useRef } from "react";
 import { NESTED_SURFACE_SELECTOR } from "@/lib/escape-layer";
 import { singleKeyShortcutsOn } from "@/lib/shortcuts";
+import { shortcutKey } from "@/lib/shortcut-key";
 
 const CHORD_TIMEOUT_MS = 1200;
 const HANDOFF_MS = 5000;
@@ -103,7 +104,7 @@ export function useOverlayKeyboard({
         (!manageFocus && !(target instanceof Element && target.closest(NESTED_SURFACE_SELECTOR)));
 
       if (!singleKeyShortcutsOn() || !insideOrBody || e.metaKey || e.ctrlKey || e.altKey || isTypingTarget(e.target)) return;
-      const key = e.key.toLowerCase();
+      const key = shortcutKey(e).toLowerCase();
       const now = Date.now();
       if (pendingG && now - pendingG < CHORD_TIMEOUT_MS) {
         pendingG = 0;

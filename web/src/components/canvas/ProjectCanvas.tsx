@@ -88,6 +88,7 @@ import { toastDeleted, type BinnedItem } from "@/features/trash";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { peekWidthNow } from "@/components/service/workspace/PeekFrame";
+import { shortcutKey } from "@/lib/shortcut-key";
 
 const edgeTypes = { routed: RoutedEdge };
 
@@ -795,7 +796,8 @@ export function ProjectCanvas({
       // under an overlay with unsaved edits).
       if (e.defaultPrevented || anySurfaceOpen()) return;
       if (e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.key === "g") {
+      const key = shortcutKey(e);
+      if (key === "g") {
         lastG.current = e.timeStamp;
         return;
       }
@@ -805,11 +807,11 @@ export function ProjectCanvas({
       }
       lastG.current = 0;
       const svcOrder = order.filter((id) => id.startsWith("svc:"));
-      if (e.key === "j" || e.key === "k") {
+      if (key === "j" || key === "k") {
         if (svcOrder.length === 0) return;
         e.preventDefault();
         const cur = activeId ? svcOrder.indexOf(activeId) : -1;
-        const delta = e.key === "j" ? 1 : -1;
+        const delta = key === "j" ? 1 : -1;
         const next = cur < 0 ? (delta > 0 ? 0 : svcOrder.length - 1) : (cur + delta + svcOrder.length) % svcOrder.length;
         focusNode(svcOrder[next]);
         return;
@@ -817,11 +819,11 @@ export function ProjectCanvas({
       const active = activeId?.startsWith("svc:") ? nodes.find((n) => n.id === activeId) : undefined;
       if (!active) return;
       const short = serviceShortName(project, (active.data as ServiceNodeData).service.metadata.name);
-      const tab = ({ l: "logs", v: "variables", s: "settings" } as Record<string, string>)[e.key];
+      const tab = ({ l: "logs", v: "variables", s: "settings" } as Record<string, string>)[key];
       if (tab) {
         e.preventDefault();
         onSelectService?.(short, tab);
-      } else if (e.key === "r") {
+      } else if (key === "r") {
         e.preventDefault();
         if (!canDeploy) {
           toast.error("Redeploying requires editor access on this project");

@@ -19,6 +19,7 @@ import {
 } from "@/lib/shortcuts";
 import { Switch } from "@/components/ui/switch";
 import { globalKeyBlocked } from "./globalKeyGuard";
+import { shortcutKey } from "@/lib/shortcut-key";
 
 const GO_TO: Record<string, { href: string; label: string }> = {
   p: { href: "/projects", label: "Go to projects" },
@@ -44,10 +45,11 @@ export function KeyboardShortcuts() {
       const target = e.target instanceof Element ? e.target : null;
       if (globalKeyBlocked(target, isTypingTarget(e.target), open, document)) return;
 
+      const key = shortcutKey(e);
       if (pendingG.current !== null) {
         window.clearTimeout(pendingG.current);
         pendingG.current = null;
-        const dest = GO_TO[e.key.toLowerCase()];
+        const dest = GO_TO[key.toLowerCase()];
         if (dest) {
           e.preventDefault();
           guardLeave(dest.href, () => router.push(dest.href));
@@ -59,7 +61,7 @@ export function KeyboardShortcuts() {
         setShortcutsHelpOpen(!open);
       } else if (e.key === "/" && !open) {
         if (focusPrimarySearch()) e.preventDefault();
-      } else if (e.key === "g" && !open) {
+      } else if (key === "g" && !open) {
         pendingG.current = window.setTimeout(() => {
           pendingG.current = null;
         }, SEQUENCE_TIMEOUT_MS);
