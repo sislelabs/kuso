@@ -5,6 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { LoginForm } from "@/features/auth/components/LoginForm";
 import { SocialButtons } from "@/features/auth/components/SocialButtons";
 import { useAuthMethods } from "@/features/auth/hooks";
+import { ssoErrorMessage } from "@/features/auth/sso";
 import { CopyButton } from "@/components/ui/copy-button";
 
 const ADMIN_PASSWORD_CMD =
@@ -15,11 +16,13 @@ export default function LoginPage() {
   // staging / prod) which one they're about to type credentials into.
   // Client-only because static export can't see request headers.
   const [host, setHost] = useState<string>("");
+  const [ssoError, setSSOError] = useState<string | null>(null);
   const methods = useAuthMethods();
   const local = methods.data?.local ?? true;
   const hasSSO = !!(methods.data?.github || methods.data?.oauth2);
   useEffect(() => {
-    if (typeof window !== "undefined") setHost(window.location.host);
+    setHost(window.location.host);
+    setSSOError(ssoErrorMessage(window.location.search));
   }, []);
 
   return (
@@ -34,6 +37,12 @@ export default function LoginPage() {
           </>
         )}
       </p>
+
+      {ssoError && (
+        <p role="alert" className="mt-4 text-sm text-[var(--error)]">
+          {ssoError}
+        </p>
+      )}
 
       <div className="mt-8">
         {local && <LoginForm />}
