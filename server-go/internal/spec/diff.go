@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -1120,11 +1121,20 @@ func orNone(s string) string {
 	return s
 }
 
+// renderList quotes the elements a space-joined list would make ambiguous:
+// the diff compares lists by this text.
 func renderList(in []string) string {
 	if len(in) == 0 {
 		return "(none)"
 	}
-	return "[" + strings.Join(in, " ") + "]"
+	parts := make([]string, len(in))
+	for i, s := range in {
+		parts[i] = s
+		if q := strconv.Quote(s); s == "" || strings.Contains(s, " ") || q != `"`+s+`"` {
+			parts[i] = q
+		}
+	}
+	return "[" + strings.Join(parts, " ") + "]"
 }
 
 func renderMap(in map[string]string) string {
