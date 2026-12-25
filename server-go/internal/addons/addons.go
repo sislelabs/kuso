@@ -1132,15 +1132,6 @@ type AddonPoolerPatch struct {
 	PoolSize        *int32  `json:"poolSize,omitempty"`
 }
 
-// cronExpr5 matches a standard five-field cron expression. Mirrors
-// crons.cronExpr (kept private there) — duplicated rather than
-// imported to avoid a cross-package dependency just for one regex.
-// The chart's CronJob template forwards whatever string we set, so
-// the validator's only job is to refuse obvious typos at the API
-// boundary; helm-operator + kube would also reject malformed values
-// downstream, just with a worse error.
-var cronExpr5 = regexp.MustCompile(`^[\d\*\/\,\-\?]+\s+[\d\*\/\,\-\?]+\s+[\d\*\/\,\-\?]+\s+[\d\*\/\,\-\?]+\s+[\d\*\/\,\-\?]+$`)
-
 // Update applies the partial UpdateAddonRequest to a KusoAddon CR.
 // Unset fields stay as they are. Helm-operator picks up the spec
 // change on its next reconcile (or via watch) and re-renders.
@@ -2752,11 +2743,12 @@ func (s *Service) updateMutation(ctx context.Context, ns, project, name string, 
 			if req.Backup.Schedule != nil {
 				s := strings.TrimSpace(*req.Backup.Schedule)
 				// Empty disables the cronjob — that's the canonical "turn
-				// off backups" path. Non-empty must look like a five-field
-				// cron expression so the user sees the error here, not
-				// when the cronjob fails to parse hours later.
-				if s != "" && !cronExpr5.MatchString(s) {
-					return fmt.Errorf("%w: backup schedule %q must be a 5-field cron expression (e.g. `0 3 * * *`)", ErrInvalid, s)
+				// off backups" path.
+				if s != "" {
+					var err error
+					if s, err = normalizeBackupSchedule(s); err != nil {
+						return err
+					}
 				}
 				// Only a changed schedule is checked, so re-applying an
 				// existing config (kuso apply) keeps working.

@@ -573,7 +573,7 @@ function ConfirmRestore({
   );
 }
 
-// 5-field cron regex mirrors the server's addons.cronExpr5. Pre-flight
+// 5-field cron regex, looser than the server (cronsched.Normalize). Pre-flight
 // check so a typo (in CronPicker's Custom mode) turns the Save button
 // into a visible warning rather than a 400 toast after the round-trip.
 // Inside character classes \* and \/ are unnecessary escapes — eslint

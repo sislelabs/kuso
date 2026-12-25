@@ -424,6 +424,9 @@ func (cp *controlPlane) startSpecRepairs(workCtx context.Context) {
 	if cp.binSvc.Enabled() {
 		cp.goSafe(logger, "trash-purge", func() { cp.binSvc.Run(workCtx) })
 	}
+	if cp.cronSvc != nil {
+		cp.goSafe(logger, "schedule-heal", func() { cp.cronSvc.HealSchedules(workCtx, logger.With("component", "schedule-heal")) })
+	}
 	cp.goSafe(logger, "platform-manifests", func() {
 		platformdrift.Run(workCtx, kc, cp.namespace, logger.With("component", "platform-manifests"))
 	})
