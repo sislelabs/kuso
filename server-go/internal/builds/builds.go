@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"regexp"
 	"sort"
@@ -1209,7 +1210,7 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		}
 	}
 
-	buildEnvVars, err := s.buildEnvVarsFor(ctx, ns, project, service, branch, defaultBranch, svcCR, req.PreviewEnv, targetEnv)
+	buildEnvVars, builtFor, err := s.buildEnvVarsFor(ctx, ns, project, service, branch, defaultBranch, svcCR, req.PreviewEnv, targetEnv)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1322,7 +1323,7 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		// Build-time env config (see KusoServiceSpec): --build-arg inputs
 		// and the sentinel-baked public-env names. Plain pass-through —
 		// the build Job + env chart consume these.
-		BuildArgs: svcCR.Spec.BuildArgs,
+		BuildArgs: buildArgsFor(svcCR, builtFor),
 		PublicEnv: svcCR.Spec.PublicEnv,
 
 		StrictBuildSecrets: svcCR.Spec.StrictBuildSecrets,
@@ -1468,8 +1469,23 @@ func buildRepo(proj *kube.KusoProject, svcCR *kube.KusoService) (string, string,
 	return repoURL, repoPath, nil
 }
 
-// buildEnvVarsFor returns the env vars a build resolves its build-time env from.
-func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, branch, defaultBranch string, svcCR *kube.KusoService, previewEnv string, targetEnv *kube.KusoEnvironment) ([]kube.KusoEnvVar, error) {
+// buildArgsFor is the service's build args with env's own over them. env is
+// nil for a build that is no environment's in particular.
+func buildArgsFor(svc *kube.KusoService, env *kube.KusoEnvironment) map[string]string {
+	if env == nil || env.Spec.Overrides == nil || len(env.Spec.Overrides.BuildArgs) == 0 {
+		return svc.Spec.BuildArgs
+	}
+	out := maps.Clone(svc.Spec.BuildArgs)
+	if out == nil {
+		out = map[string]string{}
+	}
+	maps.Copy(out, env.Spec.Overrides.BuildArgs)
+	return out
+}
+
+// buildEnvVarsFor returns the env vars a build resolves its build-time env
+// from, and the environment they are of when it isn't the service itself.
+func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, branch, defaultBranch string, svcCR *kube.KusoService, previewEnv string, targetEnv *kube.KusoEnvironment) ([]kube.KusoEnvVar, *kube.KusoEnvironment, error) {
 	// Build-time env: stamp env vars onto the CR so the build job can use
 	// them. Literals pass verbatim (baked as build args / ENV — apps that
 	// read env at build, e.g. Next.js NEXT_PUBLIC_*, require this);
@@ -1489,6 +1505,7 @@ func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, bra
 	// own preview DB creds (or nothing) exposed to the build — never
 	// production's.
 	buildEnvVars := svcCR.Spec.EnvVars
+	var from *kube.KusoEnvironment
 	if previewEnv == "" {
 		// A redeploy of a staging / custom / preview env (branch-matched or
 		// asked for by name) bakes that env's vars, not production's.
@@ -1498,17 +1515,17 @@ func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, bra
 		if targetEnv == nil {
 			var err error
 			if envs, err = s.serviceEnvs(ctx, ns, project, service); err != nil {
-				return nil, fmt.Errorf("read the environments the build takes its variables from: %w", err)
+				return nil, nil, fmt.Errorf("read the environments the build takes its variables from: %w", err)
 			}
 		}
 		if src := buildEnvSource(envs, branch, defaultBranch, targetEnv); src != nil {
-			buildEnvVars = src.Spec.EnvVars
+			buildEnvVars, from = src.Spec.EnvVars, src
 		}
 	}
 	if previewEnv != "" {
 		if penv, perr := s.Kube.GetKusoEnvironment(ctx, ns, previewEnv); perr == nil && penv != nil {
 			// Use the preview env's isolated, post-swap vars.
-			buildEnvVars = penv.Spec.EnvVars
+			buildEnvVars, from = penv.Spec.EnvVars, penv
 		} else {
 			// Preview env not readable — refuse to fall back to the
 			// service's production vars, which would leak prod secrets.
@@ -1521,7 +1538,7 @@ func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, bra
 			buildEnvVars = nil
 		}
 	}
-	return buildEnvVars, nil
+	return buildEnvVars, from, nil
 }
 
 // applyBuildSettings sets the registry transport, credentials and resources.
