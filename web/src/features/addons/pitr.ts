@@ -64,6 +64,23 @@ export function fromLocalInput(v: string): Date | null {
   return Number.isNaN(d.getTime()) ? null : d;
 }
 
+// localInstants is every instant that shows as v in the browser's zone:
+// none when empty or incomplete, two in the hour repeated when clocks go
+// back (new Date picks only one of them), else one, earliest first.
+export function localInstants(v: string): Date[] {
+  const guess = fromLocalInput(v);
+  if (!guess) return [];
+  const day = 86_400_000;
+  // The wall time read as UTC, minus each offset in force around it.
+  const wall = guess.getTime() - guess.getTimezoneOffset() * 60_000;
+  const offsets = new Set([new Date(wall - day).getTimezoneOffset(), new Date(wall + day).getTimezoneOffset()]);
+  const out = [...offsets]
+    .map((o) => new Date(wall + o * 60_000))
+    .filter((d) => toLocalInput(d) === toLocalInput(guess))
+    .sort((a, b) => a.getTime() - b.getTime());
+  return out.length ? out : [guess];
+}
+
 // windowBounds are the whole seconds inside a window: the input has
 // one-second resolution and the window usually doesn't start on one.
 export function windowBounds(w: PitrWindow): { min: Date; max: Date } {

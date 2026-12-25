@@ -40,6 +40,7 @@ export {
   pitrQueryKey,
   toLocalInput,
   fromLocalInput,
+  localInstants,
   windowBounds,
   inWindows,
   utcText,
