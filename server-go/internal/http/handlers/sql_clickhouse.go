@@ -477,19 +477,58 @@ func parseClickHouseEnum(chType string) ([]string, bool) {
 	return labels, len(labels) > 0
 }
 
+// clickhouseTieBreak returns the ORDER BY expressions that make a sorted page
+// order total (see pageOrder). A ClickHouse primary key isn't unique, so
+// MergeTree tables tie on the row's physical position after it. Views and the
+// other engines have no such column and tie on the whole row's content.
+func (h *BackupsHandler) clickhouseTieBreak(ctx context.Context, info chConnInfo, database, table, orderBy string, pk []string) []string {
+	var out []string
+	for _, c := range pk {
+		if c != orderBy {
+			out = append(out, chIdentifier(c))
+		}
+	}
+	res, err := h.chSelectParams(ctx, info,
+		"SELECT engine FROM system.tables WHERE database = {db:String} AND name = {tbl:String}",
+		map[string]string{"db": database, "tbl": table})
+	if err == nil && len(res.Rows) == 1 && len(res.Rows[0]) == 1 && strings.HasSuffix(res.Rows[0][0], "MergeTree") {
+		return append(out, "_part", "_part_offset")
+	}
+	return append(out, "formatRowNoNewline('RowBinary', *)")
+}
+
 // clickhouseRows renders a paginated single-table read. dir/orderBy are already
 // validated (orderBy must be a real column). Returns the shared rowsResponse.
-func (h *BackupsHandler) clickhouseRows(ctx context.Context, info chConnInfo, database, table, orderBy, dir string, limit, offset int) (rowsResponse, error) {
+func (h *BackupsHandler) clickhouseRows(ctx context.Context, info chConnInfo, database, table, orderBy, dir string, pk []string, limit, offset int) (rowsResponse, error) {
 	q := chIdentifier(database) + "." + chIdentifier(table)
-	var b strings.Builder
-	fmt.Fprintf(&b, "SELECT * FROM %s", q)
-	if orderBy != "" {
-		fmt.Fprintf(&b, " ORDER BY %s %s", chIdentifier(orderBy), validClickHouseDir(dir))
-	}
 	// limit+1 to detect truncation, matching the pg path.
-	fmt.Fprintf(&b, " LIMIT %d OFFSET %d", limit+1, offset)
-
-	res, err := h.chSelect(ctx, info, b.String())
+	page := func(order []string) string {
+		var b strings.Builder
+		fmt.Fprintf(&b, "SELECT * FROM %s", q)
+		for i, expr := range order {
+			sep := ", "
+			if i == 0 {
+				sep = " ORDER BY "
+			}
+			fmt.Fprintf(&b, "%s%s %s", sep, expr, validClickHouseDir(dir))
+		}
+		fmt.Fprintf(&b, " LIMIT %d OFFSET %d", limit+1, offset)
+		if len(order) == 0 {
+			// Parallel readers return an unsorted scan in a different
+			// order each time.
+			b.WriteString(" SETTINGS max_threads = 1")
+		}
+		return b.String()
+	}
+	var order []string
+	if orderBy != "" {
+		order = append([]string{chIdentifier(orderBy)}, h.clickhouseTieBreak(ctx, info, database, table, orderBy, pk)...)
+	}
+	res, err := h.chSelect(ctx, info, page(order))
+	if err != nil && len(order) > 1 && ctx.Err() == nil {
+		// The tie-breaker must not make a table unreadable.
+		res, err = h.chSelect(ctx, info, page(order[:1]))
+	}
 	if err != nil {
 		return rowsResponse{}, err
 	}

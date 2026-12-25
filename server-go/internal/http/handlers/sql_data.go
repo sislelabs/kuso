@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"database/sql"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -50,8 +51,9 @@ func (c cellValue) bind() any {
 // column names (lower-cased compare is NOT done — Postgres identifiers are
 // case-sensitive once quoted, so we match exactly) plus the primary key.
 type colSet struct {
-	cols map[string]bool // column name -> exists
-	pk   []string        // primary-key column names, in key order
+	cols  map[string]bool // column name -> exists
+	pk    []string        // primary-key column names, in key order
+	bytea map[string]bool // columns holding raw bytes
 }
 
 func newColSet(columns []string, pk []string) colSet {
@@ -95,16 +97,42 @@ func validOrderDir(dir string) string {
 	return "ASC"
 }
 
-// buildSelect renders a paginated single-table SELECT. orderBy "" means no
-// ORDER BY. orderBy, when set, MUST be a real column (caller validates via
-// colSet.has). limit/offset bind as $1/$2. Returns the SQL + args.
-func buildSelect(schema, table, orderBy, dir string, limit, offset int) (string, []any) {
+// pageOrder returns the ORDER BY columns for one page of a table: the chosen
+// column, then enough to make the order total. Pages are separate queries,
+// so rows that tie could otherwise show up on two pages or on none. A table
+// without a primary key ties on the physical row (tableoid because ctid
+// repeats across partitions). With no key and no chosen column it is empty:
+// sorting a whole table to show its first rows isn't worth it.
+func pageOrder(cs colSet, orderBy string) []string {
+	var out []string
+	if orderBy != "" {
+		out = append(out, orderBy)
+	}
+	for _, c := range cs.pk {
+		if c != orderBy {
+			out = append(out, c)
+		}
+	}
+	if len(out) > 0 && !cs.hasPK() {
+		out = append(out, "tableoid", "ctid")
+	}
+	return out
+}
+
+// buildSelect renders a paginated single-table SELECT. order holds real
+// column names (caller validates via colSet.has), all sorted in dir so an
+// index on them still serves the page. limit/offset bind as $1/$2.
+func buildSelect(schema, table string, order []string, dir string, limit, offset int) (string, []any) {
 	var b strings.Builder
 	b.WriteString("SELECT * FROM ")
 	b.WriteString(qualifiedName(schema, table))
-	if orderBy != "" {
-		b.WriteString(" ORDER BY ")
-		b.WriteString(pq.QuoteIdentifier(orderBy))
+	for i, c := range order {
+		if i == 0 {
+			b.WriteString(" ORDER BY ")
+		} else {
+			b.WriteString(", ")
+		}
+		b.WriteString(pq.QuoteIdentifier(c))
 		b.WriteString(" ")
 		b.WriteString(validOrderDir(dir))
 	}
@@ -203,6 +231,28 @@ func validateWriteIdentifiers(cs colSet, maps ...map[string]cellValue) string {
 		}
 	}
 	return ""
+}
+
+// decodeByteaCells turns the \x… text the grid shows for a bytea cell back into
+// bytes. The driver sends a string bound to a bytea column as its own
+// characters, so the text would be stored literally. Other text is kept: it
+// is how a caller writes plain characters into the column.
+func decodeByteaCells(cs colSet, maps ...map[string]cellValue) error {
+	for _, m := range maps {
+		for col, cell := range m {
+			text, isText := cell.Value.(string)
+			if !cs.bytea[col] || !isText || !strings.HasPrefix(text, `\x`) {
+				continue
+			}
+			raw, err := hex.DecodeString(text[2:])
+			if err != nil {
+				return fmt.Errorf("%s: not valid hex after \\x: %w", col, err)
+			}
+			cell.Value = raw
+			m[col] = cell
+		}
+	}
+	return nil
 }
 
 // sortedKeys returns the map keys sorted, for deterministic statement
@@ -421,10 +471,14 @@ func (h *BackupsHandler) dataGuard(w http.ResponseWriter, r *http.Request, schem
 		return nil, colSet{}, false
 	}
 	names := make([]string, len(cols.Columns))
+	bytea := map[string]bool{}
 	for i, c := range cols.Columns {
 		names[i] = c.Name
+		bytea[c.Name] = c.UDTName == "bytea"
 	}
-	return conn, newColSet(names, cols.PrimaryKey), true
+	cs = newColSet(names, cols.PrimaryKey)
+	cs.bytea = bytea
+	return conn, cs, true
 }
 
 // SQLColumns — GET /sql/columns?schema=&table=
@@ -525,6 +579,7 @@ func (h *BackupsHandler) SQLRows(w http.ResponseWriter, r *http.Request) {
 			offset = 0
 		}
 		orderBy := q.Get("orderBy")
+		var pk []string
 		if orderBy != "" {
 			cols, cerr2 := h.clickhouseColumns(cctx, info, schema, table)
 			if cerr2 != nil {
@@ -542,9 +597,10 @@ func (h *BackupsHandler) SQLRows(w http.ResponseWriter, r *http.Request) {
 				writeErr(w, http.StatusBadRequest, "unknown orderBy column")
 				return
 			}
+			pk = cols.PrimaryKey
 		}
 		start := time.Now()
-		out, err := h.clickhouseRows(cctx, info, schema, table, orderBy, q.Get("dir"), limit, offset)
+		out, err := h.clickhouseRows(cctx, info, schema, table, orderBy, q.Get("dir"), pk, limit, offset)
 		if err != nil {
 			writeErr(w, http.StatusUnprocessableEntity, err.Error())
 			return
@@ -591,14 +647,14 @@ func (h *BackupsHandler) SQLRows(w http.ResponseWriter, r *http.Request) {
 	}
 
 	start := time.Now()
-	selSQL, args := buildSelect(schema, table, orderBy, q.Get("dir"), limit+1, offset)
-	rows, err := pinned.QueryContext(cctx, selSQL, args...)
+	rows, err := queryPage(cctx, pinned, cs, schema, table, orderBy, q.Get("dir"), limit+1, offset)
 	if err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 	defer rows.Close()
 	cols, _ := rows.Columns()
+	dbTypes := columnTypeNames(rows, len(cols))
 	out := rowsResponse{Columns: cols, Rows: [][]string{}, Nulls: [][]bool{}}
 	for rows.Next() {
 		if len(out.Rows) >= limit {
@@ -619,7 +675,7 @@ func (h *BackupsHandler) SQLRows(w http.ResponseWriter, r *http.Request) {
 			if v == nil {
 				nulls[i] = true
 			}
-			strs[i] = stringifyCell(v)
+			strs[i] = stringifyCell(v, dbTypes[i])
 		}
 		out.Rows = append(out.Rows, strs)
 		out.Nulls = append(out.Nulls, nulls)
@@ -638,6 +694,27 @@ func (h *BackupsHandler) SQLRows(w http.ResponseWriter, r *http.Request) {
 	_ = pinned.QueryRowContext(cctx, buildCount(schema, table)).Scan(&out.Total)
 	out.Elapsed = time.Since(start).Round(time.Millisecond).String()
 	writeJSON(w, http.StatusOK, out)
+}
+
+// queryPage runs the SELECT for one page of the grid.
+func queryPage(ctx context.Context, conn *sql.Conn, cs colSet, schema, table, orderBy, dir string, limit, offset int) (*sql.Rows, error) {
+	order := pageOrder(cs, orderBy)
+	if len(order) == 0 {
+		// Best effort: keep an unsorted scan in heap order, so its pages
+		// line up. Otherwise it may start wherever another scan is.
+		_, _ = conn.ExecContext(ctx, "SET synchronize_seqscans = off")
+		_, _ = conn.ExecContext(ctx, "SET max_parallel_workers_per_gather = 0")
+	}
+	q, args := buildSelect(schema, table, order, dir, limit, offset)
+	rows, err := conn.QueryContext(ctx, q, args...)
+	var pqErr *pq.Error
+	if orderBy != "" && !cs.hasPK() && errors.As(err, &pqErr) && pqErr.Code.Name() != "query_canceled" {
+		// An external database may speak the Postgres protocol without a
+		// usable ctid (CockroachDB, compressed Timescale chunks).
+		q, args = buildSelect(schema, table, []string{orderBy}, dir, limit, offset)
+		return conn.QueryContext(ctx, q, args...)
+	}
+	return rows, err
 }
 
 // writeRowRequest is the body of POST/PATCH/DELETE /sql/rows.
@@ -689,6 +766,10 @@ func (h *BackupsHandler) SQLInsertRow(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "unknown column: "+bad)
 		return
 	}
+	if err := decodeByteaCells(cs, req.Values); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	q, args, err := buildInsert(req.Schema, req.Table, req.Values)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -736,6 +817,10 @@ func (h *BackupsHandler) SQLUpdateRow(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "unknown column: "+bad)
 		return
 	}
+	if err := decodeByteaCells(cs, req.Set, req.PK); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	q, args, err := buildUpdate(req.Schema, req.Table, req.Set, req.PK)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
@@ -774,6 +859,10 @@ func (h *BackupsHandler) SQLDeleteRow(w http.ResponseWriter, r *http.Request) {
 	}
 	if bad := validateWriteIdentifiers(cs, req.PK); bad != "" {
 		writeErr(w, http.StatusBadRequest, "unknown column: "+bad)
+		return
+	}
+	if err := decodeByteaCells(cs, req.PK); err != nil {
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
 	q, args, err := buildDelete(req.Schema, req.Table, req.PK)
@@ -850,6 +939,7 @@ func updateExactlyOne(ctx context.Context, conn *sql.DB, q string, args []any) (
 		rows.Close()
 		return nil, nil, err
 	}
+	dbTypes := columnTypeNames(rows, len(cols))
 	n := 0
 	for rows.Next() {
 		n++
@@ -867,7 +957,7 @@ func updateExactlyOne(ctx context.Context, conn *sql.DB, q string, args []any) (
 		}
 		row = make([]string, len(cols))
 		for i, v := range raw {
-			row[i] = stringifyCell(v)
+			row[i] = stringifyCell(v, dbTypes[i])
 		}
 	}
 	if err := rows.Err(); err != nil {
@@ -900,6 +990,7 @@ func queryOneRow(ctx context.Context, conn *sql.DB, q string, args []any) (row [
 	if !rows.Next() {
 		return nil, cols, nil
 	}
+	dbTypes := columnTypeNames(rows, len(cols))
 	raw := make([]any, len(cols))
 	ptrs := make([]any, len(cols))
 	for i := range raw {
@@ -910,7 +1001,7 @@ func queryOneRow(ctx context.Context, conn *sql.DB, q string, args []any) (row [
 	}
 	row = make([]string, len(cols))
 	for i, v := range raw {
-		row[i] = stringifyCell(v)
+		row[i] = stringifyCell(v, dbTypes[i])
 	}
 	return row, cols, nil
 }
