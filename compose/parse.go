@@ -66,7 +66,7 @@ func ParseUploaded(ctx context.Context, raw []byte) (*types.Project, error) {
 }
 
 // rejectFileReferences refuses the compose keys that make the loader
-// read other files. Decoding through yaml.v3 resolves anchors and merge
+// read other files (env_file is never read: SkipResolveEnvironment). Decoding through yaml.v3 resolves anchors and merge
 // keys, so an aliased `extends` mapping is caught too. Every document is
 // checked: the loader merges all of them.
 func rejectFileReferences(raw []byte) error {
@@ -91,6 +91,9 @@ func rejectFileReferencesDoc(doc map[string]any) error {
 	services, _ := doc["services"].(map[string]any)
 	for name, s := range services {
 		svc, _ := s.(map[string]any)
+		if _, ok := svc["label_file"]; ok {
+			return fmt.Errorf("parse compose: service %q: `label_file` is not supported for uploaded compose files — inline the labels", name)
+		}
 		ext, _ := svc["extends"].(map[string]any)
 		if _, ok := ext["file"]; ok {
 			return fmt.Errorf("parse compose: service %q: `extends.file` is not supported for uploaded compose files — inline the base service", name)
