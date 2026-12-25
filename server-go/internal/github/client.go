@@ -300,11 +300,14 @@ func (c *Client) CheckRepoAccess(ctx context.Context, installationID int64, owne
 
 // LookupRepo is CheckRepoAccess that also returns the repository's GitHub id
 // and present full name. GitHub answers for a repo that was renamed or moved
-// under its old name, until another one takes that name.
+// under its old name, until another one takes that name. Installation 0
+// asks without credentials, which only finds public repos.
 func (c *Client) LookupRepo(ctx context.Context, installationID int64, owner, repo string) (id int64, fullName string, err error) {
-	cli, err := c.Installation(installationID)
-	if err != nil {
-		return 0, "", err
+	cli := c.apiClient(nil)
+	if installationID != 0 {
+		if cli, err = c.Installation(installationID); err != nil {
+			return 0, "", err
+		}
 	}
 	r, resp, err := cli.Repositories.Get(ctx, owner, repo)
 	if err != nil {

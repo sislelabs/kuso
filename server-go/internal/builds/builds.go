@@ -1197,21 +1197,14 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	// never installed on the repo's owner. We never block on a
 	// resolver miss for public github URLs (installationID still 0)
 	// — those clone unauthenticated and that's fine.
-	if installationID > 0 && s.RepoAccess != nil {
+	if _, ok := s.RepoAccess.(RepoIdentifier); ok {
+		var err error
+		if repoURL, err = s.identifyRepo(ctx, ns, proj, svcCR, installationID, repoURL); err != nil {
+			return nil, false, err
+		}
+	} else if installationID > 0 && s.RepoAccess != nil {
 		if owner, repoName := splitGithubURL(repoURL); owner != "" {
-			var err error
-			if li, ok := s.RepoAccess.(RepoIdentifier); ok {
-				var id int64
-				var fullName string
-				if id, fullName, err = li.LookupRepo(ctx, installationID, owner, repoName); err == nil {
-					if repoURL, err = s.checkRepoIdentity(ctx, ns, proj, svcCR, repoURL, id, fullName); err != nil {
-						return nil, false, err
-					}
-				}
-			} else {
-				err = s.RepoAccess.CheckRepoAccess(ctx, installationID, owner, repoName)
-			}
-			if err != nil {
+			if err := s.RepoAccess.CheckRepoAccess(ctx, installationID, owner, repoName); err != nil {
 				return nil, false, fmt.Errorf("%w: github preflight failed for %s/%s: %v — install the kuso GitHub App on this repo's owner OR change the repo URL", ErrInvalid, owner, repoName, err)
 			}
 		}

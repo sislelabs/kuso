@@ -2,6 +2,7 @@ package projects
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -3597,6 +3598,7 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 	// old path." Empty URL clears the repo.
 	if req.Repo.URL == "" {
 		svc.Spec.Repo = nil
+		delete(svc.Annotations, kube.AnnotationGithubRepo)
 	} else {
 		if err := validateRepoPath(req.Repo.Path); err != nil {
 			return err
@@ -3634,11 +3636,11 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 		if newRepoTokenSecret != "" {
 			ref.TokenSecret = newRepoTokenSecret
 		}
+		if !editsSameRepo(svc.Spec.Repo, ref) {
+			delete(svc.Annotations, kube.AnnotationGithubRepo)
+		}
 		svc.Spec.Repo = ref
 	}
-	// Naming the repository says which one is meant, also when another one
-	// has taken the name of the one kuso knew.
-	delete(svc.Annotations, kube.AnnotationGithubRepo)
 	// installationId is recorded so the build path can mint a
 	// fresh installation token without re-asking the user. Per-
 	// service installation, separate from the project's default.
@@ -3646,6 +3648,17 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 		svc.Spec.Github = &kube.KusoServiceGithubSpec{InstallationID: req.Repo.InstallationID}
 	}
 	return nil
+}
+
+// editsSameRepo reports whether next is the GitHub repo old was, with
+// another branch, path or spelling: the id recorded for it still counts.
+// Saving the repo as it is, on the other hand, is how a user accepts
+// another repository that took over the name.
+func editsSameRepo(old, next *kube.KusoRepoRef) bool {
+	if old == nil || next == nil || kube.GithubFullName(old.URL) != kube.GithubFullName(next.URL) {
+		return false
+	}
+	return old.URL != next.URL || old.DefaultBranch != next.DefaultBranch || cmp.Or(old.Path, ".") != cmp.Or(next.Path, ".")
 }
 
 func patchVolumes(svc *kube.KusoService, volumes []VolumePatch) error {

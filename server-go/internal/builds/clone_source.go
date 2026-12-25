@@ -71,9 +71,13 @@ func (s *Service) CloneSource(ctx context.Context, project, service string) (Clo
 			id = got
 		}
 	}
+	if out.URL, err = s.identifyRepo(ctx, ns, proj, svc, id, out.URL); err != nil {
+		return CloneSource{}, err
+	}
 	if id == 0 || s.Tokens == nil {
 		return out, nil
 	}
+	owner, repo = splitGithubURL(out.URL)
 	rs, ok := s.Tokens.(RepoScopedTokenMinter)
 	if !ok {
 		return CloneSource{}, fmt.Errorf("mint clone token: cannot scope a token to %s/%s", owner, repo)

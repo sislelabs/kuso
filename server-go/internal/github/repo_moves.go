@@ -102,14 +102,14 @@ func withMovedRepos(ctx context.Context, items []unstructured.Unstructured) []un
 // builds from. It records the id of a name it sees for the first time,
 // follows a repository that proves by its id to be a renamed or moved one,
 // and keeps the event away from projects that knew another repository under
-// this name.
+// this name. A nil context means nothing could be checked.
 func (d *Dispatcher) trackRepo(ctx context.Context, ev eventRepo) (context.Context, error) {
 	if ev.ID == 0 || !kube.ValidGithubFullName(ev.FullName) {
 		return ctx, nil
 	}
 	projects, err := d.Kube.ListKusoProjects(ctx, d.Namespace)
 	if err != nil {
-		return ctx, fmt.Errorf("list projects: %w", err)
+		return nil, fmt.Errorf("list projects: %w", err)
 	}
 	name := strings.ToLower(ev.FullName)
 	m := &repoMoves{projectURL: map[string]string{}, serviceURL: map[string]string{}, refused: map[string]bool{}}
@@ -119,6 +119,8 @@ func (d *Dispatcher) trackRepo(ctx context.Context, ev eventRepo) (context.Conte
 		p := &projects[i]
 		services, err := d.listProjectServices(ctx, p.Name)
 		if err != nil {
+			// Unchecked, so not acted on.
+			m.refused[p.Name] = true
 			failed = append(failed, fmt.Errorf("list services of %s: %w", p.Name, err))
 			continue
 		}
@@ -326,7 +328,7 @@ func (d *Dispatcher) reportForeignRepo(project string, ev eventRepo) {
 		Type:  "build.failed",
 		Title: "Not deployed: another repository is now called " + ev.FullName,
 		Body: fmt.Sprintf("%s deployed the repository that had this name before. That one was renamed, moved or deleted, and kuso doesn't deploy the new one in its place. "+
-			"If you want it to, set the repository again in the service's settings (or the project's, for its default repository).", project),
+			"If you want it to, run `kuso service set %s <service> --repo` with the same URL (`kuso project update %s --repo` for the project's default repository).", project, project, project),
 		Project:  project,
 		Severity: "warn",
 	})

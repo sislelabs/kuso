@@ -189,6 +189,9 @@ func (d *Dispatcher) Dispatch(ctx context.Context, event string, body []byte) (e
 	switch event {
 	case "push", "pull_request", "repository":
 		tracked, terr := d.trackRepo(ctx, parseEventRepo(body))
+		if tracked == nil {
+			return terr
+		}
 		ctx = tracked
 		defer func() {
 			if terr != nil {

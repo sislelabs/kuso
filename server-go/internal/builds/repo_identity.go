@@ -4,9 +4,34 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"kuso/server/internal/kube"
 )
+
+// identifyRepo asks GitHub what the service's repo URL stands for now and
+// checks it (see checkRepoIdentity). Without an installation it only does so
+// for a URL with a recorded id.
+func (s *Service) identifyRepo(ctx context.Context, ns string, proj *kube.KusoProject, svc *kube.KusoService, installationID int64, repoURL string) (string, error) {
+	li, ok := s.RepoAccess.(RepoIdentifier)
+	owner, repo := splitGithubURL(repoURL)
+	if !ok || owner == "" || (installationID == 0 && boundRepoID(proj, svc, repoURL) == 0) {
+		return repoURL, nil
+	}
+	id, fullName, err := li.LookupRepo(ctx, installationID, owner, repo)
+	if err != nil {
+		return "", fmt.Errorf("%w: github preflight failed for %s/%s: %v — install the kuso GitHub App on this repo's owner OR change the repo URL", ErrInvalid, owner, repo, err)
+	}
+	return s.checkRepoIdentity(ctx, ns, proj, svc, repoURL, id, fullName)
+}
+
+// boundRepoID is the GitHub id recorded for repoURL on whatever holds it.
+func boundRepoID(proj *kube.KusoProject, svc *kube.KusoService, repoURL string) int64 {
+	if svc.Spec.Repo != nil && svc.Spec.Repo.URL != "" {
+		return kube.BoundGithubRepoID(svc.Annotations, repoURL)
+	}
+	return kube.BoundGithubRepoID(proj.Annotations, repoURL)
+}
 
 // checkRepoIdentity compares what GitHub has under the service's repo URL
 // now (id, fullName) with the repository the URL was bound to, and refuses
@@ -20,12 +45,9 @@ func (s *Service) checkRepoIdentity(ctx context.Context, ns string, proj *kube.K
 		return repoURL, nil
 	}
 	own := svc.Spec.Repo != nil && svc.Spec.Repo.URL != ""
-	bound := kube.BoundGithubRepoID(proj.Annotations, repoURL)
-	if own {
-		bound = kube.BoundGithubRepoID(svc.Annotations, repoURL)
-	}
+	bound := boundRepoID(proj, svc, repoURL)
 	if bound != 0 && bound != id {
-		return "", fmt.Errorf("%w: github.com/%s is not the repository this service was set up with: that one was renamed, moved or deleted, and another has its name. Set the service's repository again (or the project's default one, if it uses that) to build from the new one", ErrInvalid, name)
+		return "", fmt.Errorf("%w: github.com/%s is not the repository this service was set up with: that one was renamed, moved or deleted, and another has its name. To build from the new one, run `kuso service set %s %s --repo` with the same URL (`kuso project update %s --repo` if it uses the project's default repository)", ErrInvalid, name, proj.Name, strings.TrimPrefix(svc.Name, proj.Name+"-"), proj.Name)
 	}
 	if bound == 0 && kube.GithubFullName("https://github.com/"+fullName) == name {
 		var err error
