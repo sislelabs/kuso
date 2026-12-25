@@ -37,8 +37,9 @@ import { JsonSummary } from "./LogLineText";
 import { LogDetailPanel } from "./LogDetailPanel";
 import { TimeRangePicker } from "@/components/shared/TimeRangePicker";
 import { timeRangeMs, timeRangeSpan } from "@/lib/time-range";
-import { buildMatcher, dayChange, detectLevel, fmtClock, focusBlock, isCollectorNote, levelCountText, linesToText, LOG_FILTER_LEVELS, parseJsonLine, shortPod, sortByTime, splitLeadingTimestamp, stripAnsi } from "./logParse";
-import { foldBlocks } from "./logLevel";
+import { buildMatcher, dayChange, fmtClock, focusBlock, levelCountText, linesToText, LOG_FILTER_LEVELS, shortPod, stripAnsi } from "./logParse";
+import { buildRows } from "./logRows";
+import type { Row, ViewLine } from "./logRows";
 import type { LogLevel } from "./logParse";
 import {
   getLogView,
@@ -66,62 +67,9 @@ function retainedSpan(r: ArchivePage["retention"]): string | null {
   return hours < 48 ? `${Math.max(1, Math.floor(hours))} hours` : `${Math.floor(hours / 24)} days`;
 }
 
-// One row in the viewer, from either the live tail or the archive.
-export interface ViewLine {
-  key: string;
-  id?: number; // archive id (absent for live lines)
-  ts: string;
-  pod: string;
-  line: string;
-  stream?: string;
-  service?: string;
-  env?: string;
-  // ts is only the arrival time (live frame without a real timestamp).
-  approx?: boolean;
-  // Replayed from before the stream connected, with no time at all.
-  backlog?: boolean;
-  // The source object, used as the level-cache key.
-  src: object;
-}
-
-interface Row extends ViewLine {
-  level: LogLevel;
-  json: Record<string, unknown> | null;
-  // Same pod + same instant as the previous row: a multi-line frame
-  // (stack trace) split by the shipper. Inherits the head's level.
-  cont: boolean;
-}
-
 const ARCHIVE_PAGE = 200;
 const LIVE_PRESETS = ["live", "15m", "1h", "6h", "24h", "7d"] as const;
 const ARCHIVE_PRESETS = ["15m", "1h", "6h", "24h", "7d"] as const;
-
-// Level detection + JSON parsing is regex work; cache it per line
-// object so a live flush only classifies the rows it added.
-interface Parsed {
-  level: LogLevel;
-  json: Record<string, unknown> | null;
-  // The app's own timestamp from a JSON line, when it parses.
-  appTs?: string;
-  // The line minus a leading ISO timestamp the app printed itself, and
-  // that stamp's instant when it names its zone.
-  lead?: { ts?: string; rest: string };
-  // Written by the kubelet / log collector, not the app.
-  note: boolean;
-}
-const parseCache = new WeakMap<object, Parsed>();
-function parsedOf(obj: object, line: string, rowHasTime: boolean): Parsed {
-  let p = parseCache.get(obj);
-  if (!p) {
-    const json = parseJsonLine(line);
-    const t = json ? (json.time ?? json.timestamp ?? json.ts ?? json["@timestamp"]) : undefined;
-    const appTs = typeof t === "string" && !Number.isNaN(Date.parse(t)) ? t : undefined;
-    const lead = json ? null : splitLeadingTimestamp(line, rowHasTime);
-    p = { level: detectLevel(line), json, appTs, lead: lead ?? undefined, note: isCollectorNote(line) };
-    parseCache.set(obj, p);
-  }
-  return p;
-}
 
 export interface LogViewerProps {
   project: string;
@@ -237,42 +185,7 @@ export function LogViewer({
     return out;
   }, [live, stream.lines, archive.data]);
 
-  const { rows, notes } = useMemo(() => {
-    const notes: ViewLine[] = [];
-    const kept: { l: ViewLine; p: Parsed }[] = [];
-    for (const l of rawLines) {
-      const p = parsedOf(l.src, l.line, !l.approx && !l.backlog);
-      // Collector notes go to their own strip, never between app lines.
-      if (p.note) notes.push(l);
-      else kept.push({ l, p });
-    }
-    // A continuation (stack frame, a printed object's fields) joins its
-    // head, and the block shares its most severe level.
-    const folded = foldBlocks(
-      kept.map(({ l, p }) => ({ pod: l.pod, t: Date.parse(l.ts), backlog: l.backlog, level: p.level, json: !!p.json, text: stripAnsi(l.line) })),
-    );
-    const built: Row[] = [];
-    kept.forEach(({ l, p }, i) => {
-      const f = folded[i];
-      // The app's own time beats an arrival time; a precise collector
-      // time is kept and the app's duplicate stamp just hidden.
-      const ownTs = p.appTs ?? (l.approx || l.backlog ? p.lead?.ts : undefined);
-      // A continuation takes its head's time (detail panel, copy, export
-      // and sorting all read the head's instant, not a write a moment later).
-      const head = f.cont ? built[f.head] : null;
-      built.push({
-        ...l,
-        line: p.lead?.rest ?? l.line,
-        ts: head ? head.ts : (ownTs ?? l.ts),
-        approx: head ? head.approx : ownTs ? false : l.approx,
-        backlog: head ? head.backlog : ownTs ? false : l.backlog,
-        level: f.level,
-        cont: f.cont,
-        json: p.json,
-      });
-    });
-    return { rows: sortByTime(built), notes };
-  }, [rawLines]);
+  const { rows, notes } = useMemo(() => buildRows(rawLines), [rawLines]);
 
   const liveMatcher = useMemo(() => (live ? buildMatcher(view.q) : null), [live, view.q]);
   const highlightRe = useMemo(() => buildMatcher(view.q || view.focus?.needle || "")?.re ?? null, [view.q, view.focus]);
