@@ -112,3 +112,47 @@ func TestSetEnvValue_LeavesAnEnvOnItsOwnAddon(t *testing.T) {
 		t.Errorf("staging left its test database for %s: %v", got, from)
 	}
 }
+
+// Staging shares production's bucket through its read-only key. The write key
+// set on the service must not reach it.
+func TestSetEnvValue_LeavesAnEnvOnTheReadOnlyKey(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, overrides := range []*kube.KusoEnvOverrides{nil, {Fields: []string{"subscriptions"}}} {
+		for _, mounted := range []bool{true, false} {
+			s := twoDatabasesService(t)
+			for name, key := range map[string]string{"alpha-files-conn": "rw", "alpha-files-readonly": "ro"} {
+				sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso"}, Data: map[string][]byte{"S3_ACCESS_KEY": []byte(key)}}
+				if _, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Create(ctx, sec, metav1.CreateOptions{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for env, from := range map[string][]string{
+				"alpha-web-production": {"alpha-web-secrets", "alpha-files-conn"},
+				"alpha-web-staging":    {"alpha-web-secrets", "alpha-files-readonly"},
+			} {
+				if !mounted {
+					from = from[1:]
+				}
+				if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, "kuso", env, func(e *kube.KusoEnvironment) error {
+					e.Spec.EnvFromSecrets = from
+					if env == "alpha-web-staging" {
+						e.Spec.Overrides = overrides
+					}
+					return nil
+				}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if _, err := s.SetEnvValue(ctx, "alpha", "web", "S3_ACCESS_KEY", "production-write"); err != nil {
+				t.Fatal(err)
+			}
+			if got, from := storedPodEnv(t, s, "alpha-web-staging"); got["S3_ACCESS_KEY"] != "ro" {
+				t.Errorf("override %v, mounted before %v: staging gets S3_ACCESS_KEY=%s from %v", overrides != nil, mounted, got["S3_ACCESS_KEY"], from)
+			}
+			if got, from := storedPodEnv(t, s, "alpha-web-production"); got["S3_ACCESS_KEY"] != "production-write" {
+				t.Errorf("override %v, mounted before %v: production gets S3_ACCESS_KEY=%s from %v", overrides != nil, mounted, got["S3_ACCESS_KEY"], from)
+			}
+		}
+	}
+}
