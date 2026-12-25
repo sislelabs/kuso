@@ -553,6 +553,7 @@ func (s *Service) add(ctx context.Context, project, service string, req CreateCr
 		objMeta.OwnerReferences = []metav1.OwnerReference{kube.OwnerRefForService(parent)}
 	}
 	privateEgress, platformAPIEgress := s.serviceEgress(ctx, ns, project, serviceFQN)
+	podVars, podSecrets := kube.PodMounts(prod)
 	cr := &kube.KusoCron{
 		ObjectMeta: objMeta,
 		Spec: kube.KusoCronSpec{
@@ -566,8 +567,8 @@ func (s *Service) add(ctx context.Context, project, service string, req CreateCr
 			ActiveDeadlineSeconds:   defaultActiveDeadline(req.ActiveDeadlineSeconds, req.Schedule, time.Now()),
 			StartingDeadlineSeconds: defaultStartingDeadline(req.StartingDeadlineSeconds),
 			Image:                   prod.Spec.Image,
-			EnvFromSecrets:          prod.Spec.EnvFromSecrets,
-			Env:                     EnvForCron(prod.Spec.EnvVars),
+			EnvFromSecrets:          podSecrets,
+			Env:                     EnvForCron(podVars),
 			Placement:               prod.Spec.Placement,
 			PrivateEgress:           privateEgress,
 			PlatformAPIEgress:       platformAPIEgress,
@@ -1004,8 +1005,9 @@ func (s *Service) SyncFromService(ctx context.Context, project, service, name st
 			return err
 		}
 		cr.Spec.Image = prod.Spec.Image
-		cr.Spec.EnvFromSecrets = prod.Spec.EnvFromSecrets
-		cr.Spec.Env = EnvForCron(prod.Spec.EnvVars)
+		podVars, podSecrets := kube.PodMounts(prod)
+		cr.Spec.EnvFromSecrets = podSecrets
+		cr.Spec.Env = EnvForCron(podVars)
 		cr.Spec.Placement = prod.Spec.Placement
 		cr.Spec.EnvScope = prod.Spec.EnvScope
 		cr.Spec.SecurityContext = prod.Spec.SecurityContext

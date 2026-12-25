@@ -291,6 +291,9 @@ func podEnvValues(project string, env *kube.KusoEnvironment, read func(name stri
 			return nil, nil, rerr
 		}
 		for k, v := range data {
+			if env.Unsets(name, k) {
+				continue
+			}
 			set(k, v, secretSource(project, name), map[string]bool{name: true})
 		}
 	}

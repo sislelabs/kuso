@@ -1261,8 +1261,9 @@ func cloneServiceCron(src *kube.KusoCron, project, cloneShort, group string, clo
 		cp := *image
 		spec.Image = &cp
 	}
-	spec.EnvFromSecrets = slices.Clone(cloneEnv.Spec.EnvFromSecrets)
-	spec.Env = crons.EnvForCron(cloneEnv.Spec.EnvVars)
+	podVars, podSecrets := kube.PodMounts(cloneEnv)
+	spec.EnvFromSecrets = slices.Clone(podSecrets)
+	spec.Env = crons.EnvForCron(podVars)
 	spec.Placement = cloneEnv.Spec.Placement
 	spec.PrivateEgress = cloneSvc.Spec.PrivateEgress
 	spec.PlatformAPIEgress = cloneSvc.Spec.PlatformAPIEgress

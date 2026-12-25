@@ -192,6 +192,7 @@ func (s *Service) RunPropagationRepair(ctx context.Context) {
 			return
 		case <-t.C:
 			s.repairPropagation(ctx, time.Now())
+			s.renewUnsetMounts(ctx)
 		}
 	}
 }

@@ -3562,15 +3562,15 @@ func (p *Poller) promoteEnvImageCAS(ctx context.Context, ns, envName, bName, bTr
 			}
 			return false, fmt.Errorf("get env %s: %w", envName, err)
 		}
-		var e kube.KusoEnvironment
-		if derr := runtime.DefaultUnstructuredConverter.FromUnstructured(raw.Object, &e); derr != nil {
+		e, derr := kube.DecodeEnvironment(raw)
+		if derr != nil {
 			return false, fmt.Errorf("decode env %s: %w", envName, derr)
 		}
 		// Re-evaluate the last-trigger-wins guard against the fresh
 		// annotation, not the stale List snapshot. Compare parsed times,
 		// not raw strings — see promotedAtIsNewer for why the lexicographic
 		// compare is unsound across the whole-second vs fractional stamps.
-		if prev := kube.LastDeployAt(&e); promotedAtIsNewer(prev, bTrigger) {
+		if prev := kube.LastDeployAt(e); promotedAtIsNewer(prev, bTrigger) {
 			p.logger().Info("build promote skipped (older trigger than current, CAS recheck)",
 				"env", envName, "build", bName, "buildTrigger", bTrigger, "envPromotedAt", prev)
 			return false, nil
@@ -3804,14 +3804,14 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 	releaseBlocked := false
 	claimed := false
 	for i := range raw.Items {
-		var e kube.KusoEnvironment
-		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw.Items[i].Object, &e); err != nil {
+		e, err := kube.DecodeEnvironment(&raw.Items[i])
+		if err != nil {
 			continue
 		}
 		if e.Spec.Service != b.Spec.Service {
 			continue
 		}
-		if !previewPromotionAllowed(b, &e, true) {
+		if !previewPromotionAllowed(b, e, true) {
 			continue
 		}
 		if !promotionBranchMatches(b.Spec.Branch, e.Spec.Branch, defaultBranch) {
@@ -3825,7 +3825,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 		// Parsed-time compare (see promotedAtIsNewer) — a raw string
 		// compare inverts ordering within a second and lets an auto-promote
 		// clobber a user rollback.
-		if prev := kube.LastDeployAt(&e); promotedAtIsNewer(prev, bTrigger) {
+		if prev := kube.LastDeployAt(e); promotedAtIsNewer(prev, bTrigger) {
 			p.logger().Info("build promote skipped (older trigger than current)",
 				"env", e.Name, "build", b.Name, "buildTrigger", bTrigger, "envPromotedAt", prev)
 			continue
@@ -3840,14 +3840,14 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 		// Idempotency: the Job name is per-(env, repository:tag), so a
 		// re-deploy of the same tag is a no-op (Job exists, already
 		// succeeded). See releaserun.JobName.
-		if shouldRunRelease(&e) && p.ReleaseRunner != nil {
+		if shouldRunRelease(e) && p.ReleaseRunner != nil {
 			// Pre-deploy snapshot: when the env opts in, snapshot its
 			// subscribed postgres addon(s) BEFORE the migration runs so a
 			// bad migration has a one-click restore. A snapshot infra
 			// failure blocks the deploy — if we promised a safety net and
 			// couldn't take it, don't proceed into the migration.
-			if shouldSnapshot(&e, p.Snapshotter) && !releaseWillSkip(ctx, p.ReleaseRunner, ns, &e) {
-				snapKeys, serr := p.snapshotBeforeRelease(ctx, ns, b, &e)
+			if shouldSnapshot(e, p.Snapshotter) && !releaseWillSkip(ctx, p.ReleaseRunner, ns, e) {
+				snapKeys, serr := p.snapshotBeforeRelease(ctx, ns, b, e)
 				if errors.Is(serr, addonop.ErrBusy) {
 					p.noteReleaseWait(ctx, ns, b, e.Name+": "+serr.Error())
 					return matched, fmt.Errorf("%w: %s waits: %w", errReleaseStillRunning, e.Name, serr)
@@ -3868,7 +3868,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 					// observeNamespace forever. The deploy never happened,
 					// no retry is possible, and the UI shows a green build
 					// while production runs the old image.
-					p.markReleaseFailed(ctx, ns, b, &e, releaserun.Result{
+					p.markReleaseFailed(ctx, ns, b, e, releaserun.Result{
 						Outcome: releaserun.OutcomeFailed,
 						Message: "pre-deploy snapshot failed: " + serr.Error(),
 					})
@@ -3877,7 +3877,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 				p.logger().Info("pre-deploy snapshot taken",
 					"env", e.Name, "build", b.Name, "keys", snapKeys)
 			}
-			res, rerr := p.ReleaseRunner.Run(ctx, ns, &e, b.Spec.Image)
+			res, rerr := p.ReleaseRunner.Run(ctx, ns, e, b.Spec.Image)
 			// The hook can run for minutes; a Cancel in that window
 			// (which also deletes the release Job) must win over both
 			// the CAS promote and a release-failed stamp.
@@ -3889,7 +3889,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 			if errors.Is(rerr, addonop.ErrBusy) {
 				// Not started; the next tick tries again, with a snapshot of
 				// what the database is by then.
-				if err := p.forgetSnapshot(ctx, ns, b, &e); err != nil {
+				if err := p.forgetSnapshot(ctx, ns, b, e); err != nil {
 					return matched, err
 				}
 				p.noteReleaseWait(ctx, ns, b, e.Name+": "+strings.TrimPrefix(rerr.Error(), "release hook: "))
@@ -3923,7 +3923,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 				// retry path at all. Failing loudly is recoverable (the
 				// release Job is keyed per env+tag, so a re-trigger is
 				// idempotent); failing silently-green is not.
-				p.markReleaseFailed(ctx, ns, b, &e, releaserun.Result{
+				p.markReleaseFailed(ctx, ns, b, e, releaserun.Result{
 					Outcome: releaserun.OutcomeFailed,
 					Message: "release hook could not be started (infra error): " + rerr.Error(),
 				})
@@ -3933,7 +3933,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 				releaseBlocked = true
 				p.logger().Warn("release hook failed — skipping image promote",
 					"env", e.Name, "build", b.Name, "outcome", res.Outcome, "job", res.JobName, "msg", res.Message)
-				p.markReleaseFailed(ctx, ns, b, &e, res)
+				p.markReleaseFailed(ctx, ns, b, e, res)
 				continue
 			}
 			if res.Skipped {
@@ -4082,11 +4082,11 @@ func (p *Poller) promoteToFromServiceConsumers(ctx context.Context, ns string, b
 		}
 		workerPromoted := 0
 		for j := range rawEnvs.Items {
-			var e kube.KusoEnvironment
-			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(rawEnvs.Items[j].Object, &e); err != nil {
+			e, err := kube.DecodeEnvironment(&rawEnvs.Items[j])
+			if err != nil {
 				continue
 			}
-			if !previewPromotionAllowed(b, &e, false) {
+			if !previewPromotionAllowed(b, e, false) {
 				continue
 			}
 			if !promotionBranchMatches(b.Spec.Branch, e.Spec.Branch, defaultBranch) {
@@ -4094,7 +4094,7 @@ func (p *Poller) promoteToFromServiceConsumers(ctx context.Context, ns string, b
 			}
 			// Parsed-time compare (see promotedAtIsNewer) — raw string
 			// compare is unsound across whole-second vs fractional stamps.
-			if prev := kube.LastDeployAt(&e); promotedAtIsNewer(prev, bTrigger) {
+			if prev := kube.LastDeployAt(e); promotedAtIsNewer(prev, bTrigger) {
 				continue
 			}
 			promoted, err := p.promoteEnvImageCAS(ctx, ns, e.Name, b.Name, bTrigger, pinned())
@@ -4229,8 +4229,9 @@ func (s *Service) repointCrons(ctx context.Context, ns, project, sourceShortName
 			pinned := img
 			live.Spec.Image = &pinned
 			if perr == nil {
-				live.Spec.EnvFromSecrets = prod.Spec.EnvFromSecrets
-				live.Spec.Env = cronspkg.EnvForCron(prod.Spec.EnvVars)
+				podVars, podSecrets := kube.PodMounts(prod)
+				live.Spec.EnvFromSecrets = podSecrets
+				live.Spec.Env = cronspkg.EnvForCron(podVars)
 				live.Spec.SecurityContext = prod.Spec.SecurityContext
 			}
 			return nil

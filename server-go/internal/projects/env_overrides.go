@@ -188,6 +188,11 @@ func (s *Service) PatchEnvOverrides(ctx context.Context, project, service, envNa
 	if err := refuseOverrideEnv(env); err != nil {
 		return nil, err
 	}
+	if req.VarsUnset != nil {
+		if err := checkUnsettable(env, normalizeNames(*req.VarsUnset)); err != nil {
+			return nil, err
+		}
+	}
 	short := kube.ServiceShort(project, svc.Name)
 	mu := s.lockService(project, short)
 	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, env.Name, func(e *kube.KusoEnvironment) error {

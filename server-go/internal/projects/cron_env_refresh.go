@@ -43,7 +43,7 @@ func (s *Service) refreshServiceCrons(ctx context.Context, ns, project, service 
 			errs = append(errs, fmt.Errorf("cron %s: resolve env: %w", c.Name, err))
 			continue
 		}
-		if slices.Equal(c.Spec.EnvFromSecrets, src.Spec.EnvFromSecrets) && reflect.DeepEqual(c.Spec.Env, crons.EnvForCron(src.Spec.EnvVars)) {
+		if podVars, podSecrets := kube.PodMounts(src); slices.Equal(c.Spec.EnvFromSecrets, podSecrets) && reflect.DeepEqual(c.Spec.Env, crons.EnvForCron(podVars)) {
 			continue
 		}
 		if _, uerr := s.Kube.UpdateKusoCronWithRetry(ctx, ns, c.Name, func(live *kube.KusoCron) error {
@@ -53,8 +53,9 @@ func (s *Service) refreshServiceCrons(ctx context.Context, ns, project, service 
 			if err != nil {
 				return err
 			}
-			live.Spec.EnvFromSecrets = slices.Clone(env.Spec.EnvFromSecrets)
-			live.Spec.Env = crons.EnvForCron(env.Spec.EnvVars)
+			podVars, podSecrets := kube.PodMounts(env)
+			live.Spec.EnvFromSecrets = slices.Clone(podSecrets)
+			live.Spec.Env = crons.EnvForCron(podVars)
 			return nil
 		}); uerr != nil {
 			errs = append(errs, fmt.Errorf("update cron %s: %w", c.Name, uerr))

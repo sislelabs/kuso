@@ -184,6 +184,7 @@ func (s *Service) planServingRevert(ctx context.Context, project, ns, envCR stri
 	if st.ran, ranSums, err = decodeRolloutConfig(raw); err != nil {
 		return nil, fmt.Errorf("decode the serving config of %s: %w", envCR, err)
 	}
+	kube.FoldRolloutMounts(env, &st.ran)
 	if st.cur, err = withChartDefaults(env.Spec); err != nil {
 		return nil, err
 	}
