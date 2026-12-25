@@ -208,7 +208,7 @@ func VulnBaselineComplete(images, withFixableCritical int) Event {
 	if withFixableCritical > 0 {
 		sev = "warn"
 	}
-	msg := fmt.Sprintf("Baseline vulnerability scan complete: %d images, %d with fixable criticals — see Settings → Vulnerability scanning",
+	msg := fmt.Sprintf("Baseline vulnerability scan complete: %d images, %d with fixable criticals — see Settings → Vulnerabilities",
 		images, withFixableCritical)
 	return Event{
 		Type:        EventVulnsFound,

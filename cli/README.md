@@ -86,7 +86,8 @@ kuso secret list|set|unset <project> <service> …   # K8s-Secret-backed
 kuso shared-secret list|set|unset <project>        # project-level
 
 # Builds, runs, logs, debugging
-kuso build trigger|list|latest|rollback|cancel|why <project> <service>
+kuso build trigger|list|rollback|cancel|why <project> <service>
+kuso build latest <project>
 kuso redeploy <project> <service>
 kuso run <project> <service> [--env staging] -- <cmd…>  # one-shot Job
 kuso logs <project> <service> [-f]  ·  kuso logs search --q "…"

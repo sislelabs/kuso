@@ -28,7 +28,7 @@ A failed run on schedule is tried twice more, each try a fresh start of the comm
 
 The cluster keeps the last three successful and three failed runs of a cron. Older output: `kuso logs search <p> <svc> --q …` (service crons appear under their service; project crons under the project). Two arguments name a project cron, three a service cron. A run is refused while one is going unless the cron was added with `--concurrency Allow`.
 
-Crons can POST an HMAC-signed payload to a webhook when they fail — anything where silent cron failure is a revenue leak. Project crons (`add-http` / `add-command` / `edit`) take it as flags; it is not a kuso.yml field:
+Crons can POST an HMAC-signed payload to a webhook when they fail — anything where silent cron failure is a revenue leak. Project crons (`add-http` / `add-command` / `edit`) take it as flags; in kuso.yml it is the cron's `onFailure` block:
 
 ```bash
 kuso cron edit shop refund-deadline-sweep \

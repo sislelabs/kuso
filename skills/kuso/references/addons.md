@@ -104,9 +104,10 @@ kuso run <project> <service> -- python manage.py migrate
 
 Rules that save you:
 
-- **Snapshot first for anything destructive.** `spec.snapshotBeforeDeploy` on the
-  env takes a pre-deploy Postgres snapshot automatically; for a manual one use
-  the backup surface before you start.
+- **Snapshot first for anything destructive.** `snapshotBeforeDeploy` is an
+  opt-in service setting: with it on, a deploy of a service with a release hook
+  snapshots its subscribed Postgres addons before the hook runs. It does nothing
+  without a hook. For a manual snapshot use the backup surface before you start.
 - **`kuso run` carries REAL production secrets** — the same `envFromSecrets` the
   service runs with. A "quick test" here writes to live data. Without `--env` it runs
   in production. To try it first, run it in staging, which has its own databases

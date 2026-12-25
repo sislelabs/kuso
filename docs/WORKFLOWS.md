@@ -379,7 +379,10 @@ Wire envelope: `{ success: bool, data?: ..., message?: string }`.
   addons but the web UI calls them via /addons anyway.)*
 
 ### `DELETE /api/projects/{project}` ✅
-- Cascade-deletes envs, services, addons and builds. Addon PVCs are kept
+- Puts the project in the recycle bin (48 hours by default), stopped;
+  `kuso trash restore <project> project/<project>` brings it back. When
+  that time is up, or with `?now=true` (`kuso project delete --now`), it
+  cascade-deletes envs, services, addons and builds. Addon PVCs are kept
   unless `?purgeData=true` is set (`kuso project delete --purge-data`).
 
 ### `GET /api/projects/{project}/services` ✅

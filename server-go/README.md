@@ -91,6 +91,6 @@ The image is a `FROM scratch` static binary; no shell, no package manager, no CG
 - `kuso-server` runs as a Deployment with `RollingUpdate`. Replicas can be scaled freely.
 - Singleton background workers (build poller, alert engine, nodewatch, nodemetrics, daily cleanup, …) are leader-elected via `coordination.k8s.io/Lease`. Lease writes are granted by the home-namespace Role; without them no replica ever wins and the singletons never run. `KUSO_DISABLE_LEADER_ELECTION=true` runs them unconditionally (single-replica only, or replicas double-fire).
 - The notify dispatcher enqueues every event into a Postgres outbox from any replica; delivery is a leader-gated drain (`FOR UPDATE SKIP LOCKED`, retries with backoff), so webhooks are at-least-once and not N-times. The bell-icon feed is read from Postgres too.
-- Connection pool: `MaxOpenConns=25` per replica (`KUSO_DB_MAX_CONNS` overrides). The bundled install routes the DSN through `kuso-pgbouncer` in front of the CNPG cluster (`max_connections=100`); with managed Postgres, point `KUSO_DB_DSN` at its pooler.
+- Connection pool: `MaxOpenConns=25` per replica (`KUSO_DB_MAX_CONNS` overrides). The bundled install points the DSN straight at the CNPG primary (`kuso-postgres-rw:5432`, `max_connections=100`), not at `kuso-pgbouncer`: lib/pq's prepared statements take two round trips, which transaction pooling breaks. With managed Postgres, point `KUSO_DB_DSN` at a connection that isn't transaction-pooled.
 
 See the repo-root `CLAUDE.md` for the full runtime shape.

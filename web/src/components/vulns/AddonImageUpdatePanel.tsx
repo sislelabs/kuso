@@ -72,7 +72,7 @@ export function AddonImageUpdatePanel({
           <p className="text-xs text-[var(--text-secondary)]">
             {update.auto
               ? `On. Each night between ${hour(update.windowHourUTC)} and ${hour(update.windowHourUTC + 4)} UTC, kuso moves this addon onto the newest build of its version once that build is scanned and has no more fixable critical/high findings. The version never changes. The new image is pulled first, so the restart itself is short; with the connection pooler on, pooled queries wait through it instead of failing.`
-              : "Off. An admin can turn on nightly auto-updates under Settings → Vulnerability scanning."}
+              : "Off. An admin can turn on nightly auto-updates under Settings → Vulnerabilities."}
           </p>
         </div>
         {canEdit && (
