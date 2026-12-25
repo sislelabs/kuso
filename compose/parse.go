@@ -21,8 +21,11 @@
 package compose
 
 import (
+	"bytes"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 
@@ -64,12 +67,24 @@ func ParseUploaded(ctx context.Context, raw []byte) (*types.Project, error) {
 
 // rejectFileReferences refuses the compose keys that make the loader
 // read other files. Decoding through yaml.v3 resolves anchors and merge
-// keys, so an aliased `extends` mapping is caught too.
+// keys, so an aliased `extends` mapping is caught too. Every document is
+// checked: the loader merges all of them.
 func rejectFileReferences(raw []byte) error {
-	var doc map[string]any
-	if err := yaml.Unmarshal(raw, &doc); err != nil {
-		return fmt.Errorf("parse compose: %w", err)
+	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	for {
+		var doc map[string]any
+		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
+			return nil
+		} else if err != nil {
+			return fmt.Errorf("parse compose: %w", err)
+		}
+		if err := rejectFileReferencesDoc(doc); err != nil {
+			return err
+		}
 	}
+}
+
+func rejectFileReferencesDoc(doc map[string]any) error {
 	if _, ok := doc["include"]; ok {
 		return fmt.Errorf("parse compose: `include:` is not supported for uploaded compose files — inline the included services")
 	}
