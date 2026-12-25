@@ -287,23 +287,27 @@ func resolveHoldTimeout() time.Duration {
 	return time.Duration(secs) * time.Second
 }
 
-// Handler returns the http.Handler that fronts scaled-to-zero traffic.
+// Handler returns the http.Handler that fronts scaled-to-zero traffic. It is
+// not a ServeMux: that answers a path with "//" or ".." in it with a redirect,
+// which a webhook sender doesn't follow, where an awake app gets the request.
 func (a *Activator) Handler() http.Handler {
-	mux := http.NewServeMux()
-	// Activator's own health endpoint so kube can probe it without
-	// triggering a wake — but only for probe hosts. A user's host is the
-	// app's /healthz: answering it here told uptime monitors a sleeping
-	// app was healthy, and never woke it.
-	mux.HandleFunc("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		if !isActivatorProbeHost(r.Host) {
-			a.serve(w, r)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Activator's own health endpoint so kube can probe it without
+		// triggering a wake — but only for probe hosts. A user's host is the
+		// app's /healthz: answering it here told uptime monitors a sleeping
+		// app was healthy, and never woke it.
+		if r.URL.Path == "/healthz" && isActivatorProbeHost(r.Host) {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte("ok"))
 			return
 		}
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
+		// Neither CONNECT nor "*" names a page of an app.
+		if r.Method == http.MethodConnect || r.RequestURI == "*" {
+			http.Error(w, "activator: bad request", http.StatusBadRequest)
+			return
+		}
+		a.serve(w, r)
 	})
-	mux.HandleFunc("/", a.serve)
-	return mux
 }
 
 // isActivatorProbeHost reports whether a request is addressed to the
