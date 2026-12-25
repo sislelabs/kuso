@@ -80,10 +80,14 @@ func unsetMountsOf(anns map[string]string) map[string]unsetMount {
 	return out
 }
 
+// MountsUnsetCopies reports whether the CR with these annotations mounts
+// filtered copies. Its decoded form can't tell whether it still does.
+func MountsUnsetCopies(anns map[string]string) bool { return anns[annUnsetMounts] != "" }
+
 // ListCronsWithUnsetCopies returns the crons that mount filtered copies.
 func (c *Client) ListCronsWithUnsetCopies(ctx context.Context) ([]KusoCron, error) {
 	return listFiltered[KusoCron](ctx, c, GVRCrons, "", "", func(u *unstructured.Unstructured) bool {
-		return u.GetAnnotations()[annUnsetMounts] != ""
+		return MountsUnsetCopies(u.GetAnnotations())
 	})
 }
 
