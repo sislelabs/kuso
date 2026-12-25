@@ -2201,8 +2201,18 @@ if [[ "${KUSO_RELEASE_COMMIT:-0}" == "1" ]]; then
     log "committed: release: ${VERSION}"
   fi
 
-  if git rev-parse "${VERSION}" >/dev/null 2>&1; then
+  if git rev-parse "${VERSION}" >/dev/null 2>&1 && [[ "$(git rev-list -n1 "${VERSION}")" == "$(git rev-parse HEAD)" ]]; then
     warn "tag ${VERSION} already exists — skipping tag"
+  elif git rev-parse "${VERSION}" >/dev/null 2>&1; then
+    # Left by an earlier attempt whose push was refused (main moved on and
+    # this branch was rebased): the artifacts are built from HEAD, so the
+    # tag follows it. The push below repoints a stale tag on origin too.
+    warn "tag ${VERSION} is on $(git rev-list -n1 "${VERSION}" | cut -c1-12), not HEAD — moving it to HEAD"
+    if [[ "$DRY_RUN" == "1" ]]; then
+      dry "git tag -f -a ${VERSION} -m 'release ${VERSION}'"
+    else
+      git tag -f -a "${VERSION}" -m "release ${VERSION}" >/dev/null
+    fi
   else
     if [[ "$DRY_RUN" == "1" ]]; then
       dry "git tag -a ${VERSION} -m 'release ${VERSION}'"
