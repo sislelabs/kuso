@@ -228,7 +228,16 @@ A restore copies the snapshot's objects into the bucket and overwrites those wit
 
 ### An addon deleted by mistake
 
-A plain delete keeps the data volume, the password and the backup key. Bring the addon back over them:
+A delete first puts the addon in the recycle bin for 48 hours by default: the addon stays in the cluster, stopped. Look there first:
+
+```bash
+kuso trash list <project>
+kuso trash restore <project> addon/<addon>
+```
+
+While the addon is in the bin, `retained` doesn't list it and `reattach` is refused, because the addon still exists.
+
+Once its time in the bin is up, or if it was deleted with `--now`, the addon itself is gone. Unless it was deleted with `--purge-data`, the data volume, the password and the backup key are kept. Bring the addon back over them:
 
 ```bash
 kuso project addon retained <project>
