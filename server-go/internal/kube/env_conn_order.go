@@ -53,7 +53,9 @@ func CloneConnsLast(envFromSecrets []string, envScope string) []string {
 // mounted keep their position, names new to the env are appended in desired's
 // order, names no longer desired are dropped. A new mount goes before the
 // service's own Secrets when those are last: what someone set for the service
-// beats what an addon publishes, whichever came first.
+// beats what an addon publishes, whichever came first. A conn that replaces a
+// dropped one (an addon switched for its upgraded copy) takes its place, so
+// the same one keeps winning.
 //
 // The pod template hashes envFrom in list order, so writing the same set in a
 // different order is a rollout. Writers that rebuild the list from scratch
@@ -69,7 +71,20 @@ func PreserveEnvFromOrder(existing, desired []string) []string {
 	}
 	out := make([]string, 0, len(desired))
 	seen := make(map[string]bool, len(desired))
+	have := make(map[string]bool, len(existing))
 	for _, e := range existing {
+		have[e] = true
+	}
+	var added []string
+	for _, d := range desired {
+		if strings.HasSuffix(d, "-conn") && !have[d] && !slices.Contains(added, d) {
+			added = append(added, d)
+		}
+	}
+	for _, e := range existing {
+		if !want[e] && strings.HasSuffix(e, "-conn") && len(added) > 0 {
+			e, added = added[0], added[1:]
+		}
 		if want[e] && !seen[e] {
 			out = append(out, e)
 			seen[e] = true

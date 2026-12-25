@@ -33,6 +33,7 @@ var swallowedEnvWrites = map[string]string{
 	"projects/image_promoted_at.go:HealImagePromotedAt:UpdateKusoEnvironmentWithRetry (only logged)":            "a boot heal of a display-only stamp; the next boot retries",
 	"projects/ingress_auth_marker.go:HealIngressAuthMarkers:UpdateKusoEnvironmentWithRetry (only logged)":       "a boot heal; the next boot retries",
 	"projects/heal_production_conn_refs.go:HealProductionConnRefs:UpdateKusoEnvironmentWithRetry (only logged)": "a boot heal; the next boot retries, and every write withholds the same",
+	"projects/unset_mounts.go:renewUnsetMounts:UpdateKusoEnvironmentWithRetry (only logged)":                    "the repair loop: the next pass, 30s later, writes the same",
 	"scaledown/failover.go:tick:UpdateKusoEnvironmentWithRetry (only logged)":                                   "decided from live state every tick; the next tick retries",
 }
 

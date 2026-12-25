@@ -32,17 +32,33 @@ func (s *Service) renewUnsetMounts(ctx context.Context) {
 		slog.WarnContext(ctx, "unset variables: list environments", "err", err)
 		return
 	}
+	// Crons are brought level even when their environment already is: the
+	// write that changed both can have failed in between.
+	type service struct{ ns, project, name string }
+	due := map[service]bool{}
 	for i := range envs {
 		env := &envs[i]
 		if len(env.UnsetVars()) == 0 || env.DeletionTimestamp != nil {
 			continue
 		}
-		updated, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, env.Namespace, env.Name, func(*kube.KusoEnvironment) error { return nil })
-		if err == nil && updated.ResourceVersion != env.ResourceVersion {
-			err = s.refreshServiceCrons(ctx, env.Namespace, env.Spec.Project, env.Spec.Service)
-		}
-		if err != nil {
+		if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, env.Namespace, env.Name, func(*kube.KusoEnvironment) error { return nil }); err != nil {
 			slog.WarnContext(ctx, "unset variables: renew what the environment mounts", "env", env.Name, "err", err)
+		}
+		due[service{env.Namespace, env.Spec.Project, kube.ServiceShort(env.Spec.Project, env.Spec.Service)}] = true
+	}
+	crons, err := s.Kube.ListCronsWithUnsetCopies(ctx)
+	if err != nil {
+		slog.WarnContext(ctx, "unset variables: list crons", "err", err)
+	}
+	for i := range crons {
+		c := &crons[i]
+		if c.Spec.Service != "" {
+			due[service{c.Namespace, c.Spec.Project, kube.ServiceShort(c.Spec.Project, c.Spec.Service)}] = true
+		}
+	}
+	for svc := range due {
+		if err := s.refreshServiceCrons(ctx, svc.ns, svc.project, svc.name); err != nil {
+			slog.WarnContext(ctx, "unset variables: refresh crons", "project", svc.project, "service", svc.name, "err", err)
 		}
 	}
 }

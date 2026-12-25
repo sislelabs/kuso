@@ -117,6 +117,7 @@ func (d *Dispatcher) trackRepo(ctx context.Context, ev eventRepo) (context.Conte
 	var failed []error
 	for i := range projects {
 		p := &projects[i]
+		var holders []string // what still names the other repository
 		services, err := d.listProjectServices(ctx, p.Name)
 		if err != nil {
 			// Unchecked, so not acted on.
@@ -126,7 +127,7 @@ func (d *Dispatcher) trackRepo(ctx context.Context, ev eventRepo) (context.Conte
 		}
 		// A service's own repo and the project's default one are held, and
 		// so recorded and renamed, separately.
-		check := func(annotations map[string]string, repoURL string) (bind, move bool) {
+		check := func(holder string, annotations map[string]string, repoURL string) (bind, move bool) {
 			held := kube.GithubFullName(repoURL)
 			if held == "" {
 				return false, false
@@ -135,6 +136,7 @@ func (d *Dispatcher) trackRepo(ctx context.Context, ev eventRepo) (context.Conte
 			if held == name {
 				if bound != 0 && bound != ev.ID {
 					m.refused[p.Name] = true
+					holders = append(holders, holder)
 				}
 				return bound == 0, false
 			}
@@ -144,7 +146,7 @@ func (d *Dispatcher) trackRepo(ctx context.Context, ev eventRepo) (context.Conte
 			return false, bound == ev.ID
 		}
 		if p.Spec.DefaultRepo != nil {
-			if bind, move := check(p.Annotations, p.Spec.DefaultRepo.URL); bind || move {
+			if bind, move := check("", p.Annotations, p.Spec.DefaultRepo.URL); bind || move {
 				u, err := d.holdProjectRepo(ctx, p, services, ev)
 				if err != nil && bind {
 					d.Logger.Warn("record the id of a repository", "project", p.Name, "err", err)
@@ -159,7 +161,8 @@ func (d *Dispatcher) trackRepo(ctx context.Context, ev eventRepo) (context.Conte
 		for j := range services {
 			s := &services[j]
 			old, _, _ := unstructured.NestedString(s.Object, "spec", "repo", "url")
-			bind, move := check(s.GetAnnotations(), old)
+			short := strings.TrimPrefix(s.GetName(), p.Name+"-")
+			bind, move := check(short, s.GetAnnotations(), old)
 			if !bind && !move {
 				continue
 			}
@@ -170,11 +173,11 @@ func (d *Dispatcher) trackRepo(ctx context.Context, ev eventRepo) (context.Conte
 				failed = append(failed, err)
 			} else if move && u != "" {
 				m.serviceURL[s.GetName()] = u
-				d.reportRepoMoved(ctx, p.Name, strings.TrimPrefix(s.GetName(), p.Name+"-"), old, ev)
+				d.reportRepoMoved(ctx, p.Name, short, old, ev)
 			}
 		}
-		if m.refused[p.Name] {
-			d.reportForeignRepo(p.Name, ev)
+		if len(holders) > 0 {
+			d.reportForeignRepo(p.Name, holders, ev)
 		}
 	}
 	return context.WithValue(ctx, repoMovesKey{}, m), errors.Join(failed...)
@@ -309,11 +312,12 @@ func (d *Dispatcher) reportRepoMoved(ctx context.Context, project, service, oldU
 	})
 }
 
-// reportForeignRepo says, once per project and repository, that events of a
-// repository that only took over the name are ignored.
-func (d *Dispatcher) reportForeignRepo(project string, ev eventRepo) {
+// reportForeignRepo says that events of a repository that only took over the
+// name are ignored, and what has to accept it first: holders are services, ""
+// the project's default repository. Said again when some of them did.
+func (d *Dispatcher) reportForeignRepo(project string, holders []string, ev eventRepo) {
 	d.Logger.Warn("event ignored: another repository has the name of the one this project deploys", "project", project, "repo", ev.FullName, "id", ev.ID)
-	key := fmt.Sprintf("%s#%d", project, ev.ID)
+	key := fmt.Sprintf("%s#%d#%s", project, ev.ID, strings.Join(holders, ","))
 	d.closedMu.Lock()
 	if d.foreignReported == nil {
 		d.foreignReported = map[string]bool{}
@@ -324,11 +328,19 @@ func (d *Dispatcher) reportForeignRepo(project string, ev eventRepo) {
 	if !first || d.Notifier == nil {
 		return
 	}
+	accept := make([]string, 0, len(holders))
+	for _, h := range holders {
+		if h == "" {
+			accept = append(accept, fmt.Sprintf("`kuso project update %s --repo`", project))
+		} else {
+			accept = append(accept, fmt.Sprintf("`kuso project service set %s %s --repo`", project, h))
+		}
+	}
 	d.Notifier.Emit(builds.EventEnvelope{
 		Type:  "build.failed",
 		Title: "Not deployed: another repository is now called " + ev.FullName,
 		Body: fmt.Sprintf("%s deployed the repository that had this name before. That one was renamed, moved or deleted, and kuso doesn't deploy the new one in its place. "+
-			"If you want it to, run `kuso project service set %s <service> --repo` with the same URL (`kuso project update %s --repo` for the project's default repository).", project, project, project),
+			"If you want it to, run %s with the same URL; pushes start building once nothing in the project is left on the old one.", project, strings.Join(accept, " and ")),
 		Project:  project,
 		Severity: "warn",
 	})

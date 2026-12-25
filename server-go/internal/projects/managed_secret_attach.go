@@ -65,13 +65,21 @@ func (s *Service) attachServiceSecretToEnvs(ctx context.Context, ns, project, se
 
 // raiseServiceSecret makes the service's value of name win in the envs where a
 // Secret mounted after it (an addon subscribed later) publishes name too. An
-// env's own clone still wins: the value set for the service can be
-// production's.
+// env's own clone still wins, and so does an addon only it subscribes to: the
+// value set for the service can be production's.
 func (s *Service) raiseServiceSecret(ctx context.Context, ns, project, service, name string) error {
 	secretName := kube.ServiceSecretName(project, service)
 	envs, err := s.Kube.ListKusoEnvironmentsLive(ctx, ns, map[string]string{labelProject: project, labelService: service})
 	if err != nil {
 		return fmt.Errorf("list envs for the order of their secrets: %w", err)
+	}
+	inProduction := map[string]bool{}
+	for i := range envs {
+		if isProductionEnv(&envs[i]) {
+			for _, n := range envs[i].Spec.EnvFromSecrets {
+				inProduction[n] = true
+			}
+		}
 	}
 	for i := range envs {
 		env := &envs[i]
@@ -84,6 +92,9 @@ func (s *Service) raiseServiceSecret(ctx context.Context, ns, project, service, 
 		}
 		from := winners[name]
 		if from == "" || strings.HasSuffix(from, "-secrets") || kube.IsEnvScopedConn(from, env.Labels[labelEnv]) {
+			continue
+		}
+		if env.Spec.Overrides.HasField(OverrideSubscriptions) && !inProduction[from] {
 			continue
 		}
 		if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(live *kube.KusoEnvironment) error {
