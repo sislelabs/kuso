@@ -104,14 +104,16 @@ func (s *Service) raiseServiceSecret(ctx context.Context, ns, project, service, 
 }
 
 // envOnlyConns are the addon conns env mounts by a subscription of its own
-// that production, among envs, doesn't have.
+// that production, among envs, doesn't have, and the read-only keys it has in
+// place of production's.
 func envOnlyConns(env *kube.KusoEnvironment, envs []kube.KusoEnvironment) map[string]bool {
-	if isProductionEnv(env) || !env.Spec.Overrides.HasField(OverrideSubscriptions) {
+	if isProductionEnv(env) {
 		return nil
 	}
+	subscribes := env.Spec.Overrides.HasField(OverrideSubscriptions)
 	out := map[string]bool{}
 	for _, n := range env.Spec.EnvFromSecrets {
-		if strings.HasSuffix(n, "-conn") {
+		if strings.HasSuffix(n, "-readonly") || subscribes && strings.HasSuffix(n, "-conn") {
 			out[n] = true
 		}
 	}
