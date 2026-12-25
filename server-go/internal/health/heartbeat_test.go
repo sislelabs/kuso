@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 )
@@ -23,5 +24,13 @@ func TestHeartbeatSkipsPingWhenCheckFails(t *testing.T) {
 	dbErr = errors.New("db down")
 	if err := h.beat(context.Background()); err == nil || hits.Load() != 1 {
 		t.Fatalf("unhealthy beat pinged anyway: err=%v hits=%d", err, hits.Load())
+	}
+}
+
+// A heartbeat URL (healthchecks.io and the like) is a credential.
+func TestHeartbeatErrorDoesNotQuoteTheURL(t *testing.T) {
+	h := &Heartbeat{URL: "http://127.0.0.1:1/ping/s3cr3t"}
+	if err := h.beat(context.Background()); err == nil || strings.Contains(err.Error(), "s3cr3t") {
+		t.Errorf("err = %v", err)
 	}
 }

@@ -13,6 +13,7 @@ import (
 	"kuso/server/internal/builds"
 	"kuso/server/internal/github"
 	"kuso/server/internal/gitremote"
+	"kuso/server/internal/kube"
 )
 
 // repoInspector is the slice of gitremote.Inspector this handler uses.
@@ -78,7 +79,7 @@ func (h *ReposHandler) Inspect(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	case err != nil:
-		h.Logger.Warn("repos: inspect", "repo", repoURL, "err", err)
+		h.Logger.Warn("repos: inspect", "repo", kube.StripRepoURLCredentials(repoURL), "err", err)
 		writeErr(w, http.StatusBadGateway, "could not reach the repository's git host")
 		return
 	}
@@ -103,7 +104,7 @@ func (h *ReposHandler) Inspect(w http.ResponseWriter, r *http.Request) {
 	case errors.Is(derr, gitremote.ErrUnsupported):
 		out.RuntimeNote = "runtime detection only works for github.com repos; pick the runtime yourself"
 	default:
-		h.Logger.Info("repos: detect runtime", "repo", repoURL, "err", derr)
+		h.Logger.Info("repos: detect runtime", "repo", kube.StripRepoURLCredentials(repoURL), "err", derr)
 		out.RuntimeNote = "couldn't detect the runtime (" + derr.Error() + "); pick it yourself"
 	}
 	writeJSON(w, http.StatusOK, out)
