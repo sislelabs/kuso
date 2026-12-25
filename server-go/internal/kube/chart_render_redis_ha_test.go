@@ -4,8 +4,11 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"gopkg.in/yaml.v3"
 
@@ -151,6 +154,213 @@ find_master "$SELF"; echo "$MASTER $ANSWERED"`)
 			}
 			if got, want := strings.TrimSpace(string(out)), tc.master+" "+tc.answered; got != want {
 				t.Errorf("got %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// redisScript is one of the chart's scripts as a pod runs it, with lib.sh
+// inlined and /conf in a scratch directory. The redis-cli stub answers from
+// files in dir/state: <host>.info, sentinels, replicas, master.
+func redisScript(t *testing.T, name string) (script, state, bin string) {
+	t.Helper()
+	conf := renderRedisHA(t)["ConfigMap/test-addon-conf"].Data
+	if conf[name] == "" {
+		t.Fatalf("no %s", name)
+	}
+	dir := t.TempDir()
+	state, bin = filepath.Join(dir, "state"), filepath.Join(dir, "bin")
+	stub := `#!/bin/bash
+S="` + state + `"
+host=""; while [ $# -gt 0 ]; do case "$1" in -h) host=$2; shift 2;; -p|-a) shift 2;; --no-auth-warning) shift;; *) break;; esac; done
+[ "$1 $2" = "INFO replication" ] && set -- INFO
+case "$*" in
+  ROLE) tr -d '\r' < "$S/$host.info" | sed -n 's/^role://p' ;;
+  PING) [ -s "$S/$host.info" ] || exit 1; echo "${PING_REPLY:-PONG}" ;;
+  DBSIZE) echo "${DBSIZE:-0}" ;;
+  INFO)
+    if [ -s "$S/$host.later" ]; then
+      n=$(cat "$S/$host.count" 2>/dev/null || echo 0); echo $((n+1)) > "$S/$host.count"
+      [ "$n" -lt 3 ] || mv "$S/$host.later" "$S/$host.info"
+    fi
+    cat "$S/$host.info" ;;
+  "CLIENT PAUSE"*) echo "$host $*" >> "$S/log"; [ ! -f "$S/master.paused" ] || mv "$S/master.paused" "$S/master"; echo OK ;;
+  "SENTINEL SENTINELS"*) cat "$S/sentinels" ;;
+  "SENTINEL REPLICAS"*) cat "$S/replicas" ;;
+  "SENTINEL FAILOVER"*) echo "FAILOVER with $(sed -n 's/^slave_repl_offset://p' "$S"/r*.info | tr -d '\r' | sort -u | tr '\n' ' ')" >> "$S/log"; echo r1 > "$S/master"; echo OK ;;
+  "SENTINEL get-master"*) cat "$S/master" ;;
+  "CONFIG SET replica-priority"*)
+    echo "$host priority $4" >> "$S/log"
+    [ ! -f "$S/replicas.after" ] || mv "$S/replicas.after" "$S/replicas"; echo OK ;;
+  *) echo "$host $*" >> "$S/log"; echo OK ;;
+esac
+`
+	for p, body := range map[string]string{
+		"bin/redis-cli": stub,
+		"bin/timeout":   "#!/bin/bash\nshift; exec \"$@\"\n",
+		"state/log":     "",
+		"state/master":  "test-addon-0.test-addon\n",
+		"conf/x":        "",
+	} {
+		writeState(t, filepath.Join(dir, p), body)
+	}
+	script = strings.ReplaceAll(conf[name], ". /raw/lib.sh", conf["lib.sh"])
+	return strings.ReplaceAll(script, "/conf/", dir+"/conf/"), state, bin
+}
+
+func writeState(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func replicaInfo(link, offset, runID string) string {
+	return "role:slave\r\nmaster_host:m\r\nmaster_link_status:" + link + "\r\nslave_repl_offset:" + offset + "\r\nslave_priority:0\r\nrun_id:" + runID + "\r\n"
+}
+
+// A new replica answers PING while it is still empty. Counting that as Ready
+// let a roll go on to the master, and Sentinel then promoted the empty one.
+func TestRedisHAChart_ReplicaIsReadyOnceInSync(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		self, master string
+		goneFor      time.Duration
+		env          []string
+		ready        bool
+		priority     string
+	}{
+		{name: "in sync", self: replicaInfo("up", "9", "a"), master: "role:master\n", ready: true, priority: "80"},
+		{name: "not synced yet, master is up", self: replicaInfo("down", "0", "a"), master: "role:master\n"},
+		{name: "not synced yet, master is loading its data", self: replicaInfo("down", "0", "a"), master: "x", env: []string{"PING_REPLY=LOADING Redis is loading the dataset in memory"}},
+		{name: "master just went away", self: replicaInfo("down", "0", "a")},
+		{name: "no master to wait for: an ordered start must go on, without promoting it", self: replicaInfo("down", "0", "a"), goneFor: 20 * time.Second, env: []string{"DBSIZE=5"}, ready: true},
+		{name: "master never came back", self: replicaInfo("down", "0", "a"), goneFor: 200 * time.Second, env: []string{"DBSIZE=5"}, ready: true, priority: "80"},
+		{name: "master never came back, but this one is empty", self: replicaInfo("down", "0", "a"), goneFor: 200 * time.Second, ready: true},
+		{name: "the master has to sync again before a later promotion", self: "role:master\r\n", ready: true, priority: "0"},
+		{name: "redis does not answer"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			script, state, bin := redisScript(t, "ready.sh")
+			writeState(t, state+"/127.0.0.1.info", tc.self)
+			if tc.master != "" {
+				writeState(t, state+"/m.info", tc.master)
+			}
+			if tc.goneFor > 0 {
+				writeState(t, state+"/../conf/master-gone", strconv.FormatInt(time.Now().Add(-tc.goneFor).Unix(), 10))
+			}
+			cmd := testsh.Command(t, script)
+			cmd.Env = append([]string{"PATH=" + bin + ":/usr/bin:/bin", "HOSTNAME=test-addon-2", "REDIS_PASSWORD=x"}, tc.env...)
+			out, err := cmd.CombinedOutput()
+			if (err == nil) != tc.ready {
+				t.Errorf("ready = %v, want %v\n%s", err == nil, tc.ready, out)
+			}
+			log, _ := os.ReadFile(state + "/log")
+			want := ""
+			if tc.priority != "" {
+				want = "127.0.0.1 priority " + tc.priority + "\n"
+			}
+			if string(log) != want {
+				t.Errorf("priority set %q, want %q", log, want)
+			}
+		})
+	}
+}
+
+func TestRedisHAChart_MasterHandsOverOnlyToAReplicaInSync(t *testing.T) {
+	const self = "role:master\r\nmaster_repl_offset:100\r\n"
+	entry := func(host, runID, prio string) string {
+		return "name\n" + host + "\nip\n" + host + "\nrunid\n" + runID + "\nflags\nslave\nslave-priority\n" + prio + "\n"
+	}
+	run := func(t *testing.T, files map[string]string) []string {
+		script, state, bin := redisScript(t, "prestop.sh")
+		writeState(t, state+"/127.0.0.1.info", self)
+		writeState(t, state+"/sentinels", "name\ns1\nip\ns1\nflags\nsentinel\n")
+		writeState(t, state+"/test-addon-1.test-addon.info", "x")
+		for f, body := range files {
+			writeState(t, filepath.Join(state, f), body)
+		}
+		cmd := testsh.Command(t, script)
+		cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOSTNAME=test-addon-0", "REDIS_PASSWORD=x"}
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		log, _ := os.ReadFile(state + "/log")
+		return strings.Split(strings.TrimSpace(string(log)), "\n")
+	}
+	const pause, follow, unpause = "127.0.0.1 CLIENT PAUSE 60000 WRITE", "127.0.0.1 REPLICAOF r1 6379", "127.0.0.1 CLIENT UNPAUSE"
+
+	const other = "127.0.0.1 REPLICAOF r2 6379"
+	for _, tc := range []struct {
+		name  string
+		files map[string]string
+		want  []string
+	}{
+		{"waits for the last writes", map[string]string{
+			"replicas": entry("r1", "a", "90"),
+			"r1.info":  replicaInfo("up", "40", "a"), "r1.later": replicaInfo("up", "100", "a"),
+		}, []string{pause, "FAILOVER with 100 ", follow, unpause}},
+		{"does not pause writes for one that is still syncing, and rules it out", map[string]string{
+			"replicas":       entry("r1", "a", "90") + entry("r2", "b", "80"),
+			"replicas.after": entry("r1", "a", "90") + entry("r2", "b", "0"),
+			"r1.info":        replicaInfo("up", "100", "a"), "r2.info": replicaInfo("down", "0", "b"),
+		}, []string{"r2 priority 0", pause, "FAILOVER with 0 100 ", follow, unpause}},
+		{"does not trust what sentinel remembers of a replaced pod", map[string]string{
+			"replicas":       entry("r1", "a", "90") + entry("r2", "old", "80"),
+			"replicas.after": entry("r1", "a", "90"),
+			"r1.info":        replicaInfo("up", "100", "a"), "r2.info": replicaInfo("up", "100", "new"),
+		}, []string{"r2 priority 0", pause, "FAILOVER with 100 ", follow, unpause}},
+		// Asking then would take the role from the new master, which is not paused.
+		{"follows a master sentinel already chose", map[string]string{
+			"replicas": entry("r1", "a", "90"), "master": "r2\n",
+			"r1.info": replicaInfo("up", "100", "a"),
+		}, []string{other, unpause}},
+		{"follows a master sentinel chose during the pause", map[string]string{
+			"replicas": entry("r1", "a", "90"), "master.paused": "r2\n",
+			"r1.info": replicaInfo("up", "100", "a"),
+		}, []string{pause, other, unpause}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := run(t, tc.files); !slices.Equal(got, tc.want) {
+				t.Errorf("log = %q\nwant  %q", got, tc.want)
+			}
+		})
+	}
+}
+
+// Pod 0 came back with a replaced volume while no Sentinel could promote the
+// one pod that still had the data. It must never start as an empty master:
+// that pod would sync from it and drop its copy.
+func TestRedisHAChart_EmptyPodNeverReplacesAPeersData(t *testing.T) {
+	const peer = "test-addon-2.test-addon"
+	for _, tc := range []struct {
+		name, dbsize, want string
+		promoted           bool
+	}{
+		{"peer has data", "5", "waiting", false},
+		{"peer is loading its data", "LOADING Redis is loading the dataset in memory", "waiting", false},
+		{"peer was promoted", "5", "redis-server /conf/redis.conf --replicaof " + peer + " 6379", true},
+		{"new cluster", "0", "redis-server /conf/redis.conf\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, state, bin := redisScript(t, "ready.sh")
+			role := "role:slave\r\n"
+			if tc.promoted {
+				role = "role:master\r\n"
+			}
+			writeState(t, filepath.Join(state, peer+".info"), role)
+			writeState(t, filepath.Join(bin, "redis-server"), "#!/bin/bash\necho redis-server \"$@\"\n")
+			writeState(t, filepath.Join(bin, "sleep"), "#!/bin/bash\nn=$(cat "+state+"/slept 2>/dev/null || echo 0); echo $((n+1)) > "+state+"/slept; [ $n -lt 120 ] || { echo waiting; kill $PPID; }\n")
+			objs := renderRedisHA(t)
+			script := strings.ReplaceAll(objs["StatefulSet/test-addon"].Spec.Template.Spec.Containers[0].Args[0], ". /raw/lib.sh", objs["ConfigMap/test-addon-conf"].Data["lib.sh"])
+			cmd := testsh.Command(t, strings.ReplaceAll(script, "/conf/master-gone", state+"/gone"))
+			cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOSTNAME=test-addon-0", "REDIS_PASSWORD=x", "DBSIZE=" + tc.dbsize}
+			out, _ := cmd.CombinedOutput()
+			if !strings.Contains(string(out), tc.want) || (tc.want == "waiting" && strings.Contains(string(out), "redis-server")) {
+				t.Errorf("want %q, got:\n%s", tc.want, out)
 			}
 		})
 	}

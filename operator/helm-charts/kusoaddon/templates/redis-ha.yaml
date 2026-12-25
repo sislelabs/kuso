@@ -26,11 +26,16 @@
       as master. Starting pod 0 as master unconditionally made it a
       second master after every failover: writes to it were answered
       OK and then thrown away when Sentinel resynced it.
+    - A replica is Ready, and may be promoted, only once it has synced
+      (ready.sh). Answering PING was not enough: a roll went on to the
+      master while the new replica was still empty, and Sentinel then
+      promoted that one.
     - A master being stopped (drain, roll, delete) hands over first:
-      preStop pauses writes, lets the replicas catch up and asks
-      Sentinel to fail over. replica-priority prefers the highest
-      ordinal, which a StatefulSet roll replaces first, so a roll fails
-      over at most twice and ends on an updated pod.
+      preStop waits until every replica Sentinel could pick is in sync,
+      pauses writes until they have the last ones, and asks Sentinel to
+      fail over. replica-priority prefers the highest ordinal, which a
+      StatefulSet roll replaces first, so a roll fails over at most
+      twice and ends on an updated pod.
     - 3 Sentinel pods (separate Deployment, not StatefulSet — they're
       stateless quorum participants, restart-friendly). Quorum is 2.
       A new Sentinel monitors the master its peers (or the pods) name,
@@ -62,6 +67,8 @@
 {{- if and $existing $existing.data (index $existing.data "REDIS_HOST") -}}
   {{- $existingHost = index $existing.data "REDIS_HOST" | b64dec -}}
 {{- end -}}
+{{- /* Longer than an ordered start of all three pods takes. */ -}}
+{{- $promoteStaleAfter := 180 -}}
 {{- if or (not $existingSts) (eq $existingHost (printf "%s-primary" $name)) (and $proxy $proxy.status (gt (int ($proxy.status.readyReplicas | default 0)) 0)) -}}
 {{- $host = printf "%s-primary" $name -}}
 {{- end }}
@@ -81,7 +88,9 @@ data:
     # Replica-only knobs (no-ops on primary):
     replica-announce-ip POD_FQDN_PLACEHOLDER
     replica-read-only yes
-    replica-priority REPLICA_PRIORITY_PLACEHOLDER
+    # Sentinel never promotes a priority 0. ready.sh raises it once this
+    # process has the master's data.
+    replica-priority 0
   # Sourced by the redis and sentinel containers.
   lib.sh: |
     rcli() { # host port command...
@@ -104,33 +113,148 @@ data:
       done
       MASTER="${_live:-${_sm:-{{ $name }}-0.{{ $name }}}}"
     }
+  # Readiness. A replica counts once it is in sync with its master, and only
+  # then gets the priority that lets Sentinel promote it.
+  ready.sh: |
+    . /raw/lib.sh
+    GONE=/conf/master-gone
+    me() { rcli 127.0.0.1 6379 "$@"; }
+    INFO=$(me INFO replication | tr -d '\r')
+    field() { printf '%s\n' "${INFO}" | sed -n "s/^$1://p"; }
+    promotable() {
+      [ "$(field slave_priority)" != 0 ] || me CONFIG SET replica-priority "$((100 - ${HOSTNAME##*-} * 10))" >/dev/null
+    }
+    case "$(field role)" in
+      master)
+        rm -f "${GONE}"
+        # Once demoted it has to sync before it can be promoted again.
+        me CONFIG SET replica-priority 0 >/dev/null
+        exit 0 ;;
+      slave) ;;
+      *) exit 1 ;;
+    esac
+    if [ "$(field master_link_status)" = up ]; then
+      rm -f "${GONE}"; promotable; exit 0
+    fi
+    # Any answer, LOADING included, means there is a master to wait for.
+    if [ -n "$(rcli "$(field master_host)" 6379 PING)" ]; then
+      rm -f "${GONE}"; exit 1
+    fi
+    # No master to sync with. Ready anyway: the StatefulSet may start the
+    # master's pod only after this one. Promotable only when the master has
+    # had time to come back, since its disk may hold newer writes.
+    NOW=$(date +%s)
+    [ -s "${GONE}" ] || echo "${NOW}" > "${GONE}"
+    DOWN=$((NOW - $(cat "${GONE}")))
+    if [ "${DOWN}" -ge {{ $promoteStaleAfter }} ] && [ "$(me DBSIZE)" -gt 0 ] 2>/dev/null; then promotable; fi
+    [ "${DOWN}" -ge 15 ]
   # A master that is being stopped hands over first, so no acknowledged
   # write is lost and clients see a short pause instead of errors.
   prestop.sh: |
     . /raw/lib.sh
     SELF="${HOSTNAME}.{{ $name }}"
     me() { rcli 127.0.0.1 6379 "$@"; }
-    info() { me INFO replication | tr -d '\r'; }
-    [ "$(me ROLE | head -n 1)" = master ] || exit 0
-    [ "$(info | sed -n 's/^connected_slaves://p')" -gt 0 ] 2>/dev/null || exit 0
-    # Pausing writes needs 6.2; without it the handover can lose the last writes.
-    me CLIENT PAUSE 30000 WRITE >/dev/null
-    for _i in 1 2 3 4 5 6 7 8 9 10; do
-      _off=$(info | sed -n 's/^master_repl_offset://p')
-      info | grep '^slave[0-9]*:' | grep -q "offset=${_off}," && break
-      sleep 0.5
-    done
-    if [ "$(rcli {{ $name }}-sentinel 26379 SENTINEL FAILOVER {{ $name }})" = OK ]; then
+    value() { tr -d '\r' | sed -n "s/^$1://p"; }
+    if [ "$(me ROLE | head -n 1)" != master ]; then
+      # After a stop of the whole addon everyone follows pod 0, so pod 0
+      # leaves last. No Sentinel left is how it can tell.
+      [ "${HOSTNAME##*-}" = 0 ] || exit 0
+      sleep 3
+      [ -z "$(rcli {{ $name }}-sentinel 26379 PING)" ] || exit 0
       for _i in $(seq 1 40); do
-        _m=$(rcli {{ $name }}-sentinel 26379 SENTINEL get-master-addr-by-name {{ $name }} | head -n 1)
-        if [ -n "${_m}" ] && [ "${_m}" != "${SELF}" ]; then
-          me REPLICAOF "${_m}" 6379 >/dev/null
-          break
-        fi
+        [ "$(me INFO replication | value master_link_status)" = up ] || break
         sleep 0.5
       done
+      exit 0
     fi
-    me CLIENT UNPAUSE >/dev/null
+    peers_gone() {
+      for _i in 0 1 2; do
+        [ "{{ $name }}-${_i}.{{ $name }}" != "${SELF}" ] || continue
+        [ -z "$(rcli "{{ $name }}-${_i}.{{ $name }}" 6379 PING)" ] || return 1
+      done
+    }
+    # Replies are key and value lines; prints "$2 $3 ..." of each live entry.
+    entries() {
+      awk -v want="$1" 'function out(  n, f, i, l) { if (!("flags" in v) || v["flags"] ~ /down|disconnected/) return
+          n = split(want, f, " "); l = v[f[1]]; for (i = 2; i <= n; i++) l = l " " v[f[i]]; print l }
+        NR % 2 { k = $0; next } k == "name" { out(); delete v } { v[k] = $0 } END { out() }'
+    }
+    # Whether every replica Sentinel $1 could promote is in sync and has all
+    # writes up to offset $2. The run id tells a restarted pod from Sentinel's
+    # older view of it. With $3, one that isn't in sync is ruled out when
+    # another is; Sentinel needs up to 10s to notice.
+    replicas_fit() {
+      _fit=0; _lag=""
+      while read -r _h _run _prio; do
+        [ -n "${_h}" ] && [ "${_prio}" != 0 ] || continue
+        _in=$(rcli "${_h}" 6379 INFO)
+        if [ "$(echo "${_in}" | value run_id)" = "${_run}" ] \
+          && [ "$(echo "${_in}" | value master_link_status)" = up ] \
+          && [ "$(echo "${_in}" | value slave_repl_offset)" -ge "$2" ] 2>/dev/null; then
+          _fit=1
+        else
+          _lag="${_lag} ${_h}"
+        fi
+      done <<EOF
+    $(rcli "$1" 26379 SENTINEL REPLICAS {{ $name }} | entries "ip runid slave-priority")
+    EOF
+      [ "${_fit}" = 1 ] || return 1
+      [ -n "${_lag}" ] || return 0
+      if [ -n "${3:-}" ]; then
+        for _h in ${_lag}; do rcli "${_h}" 6379 CONFIG SET replica-priority 0 >/dev/null; done
+      fi
+      return 1
+    }
+    # The master Sentinel ${S} names, when it is another pod.
+    switched() {
+      _m=$(rcli "${S}" 26379 SENTINEL get-master-addr-by-name {{ $name }} | head -n 1)
+      [ -n "${_m}" ] && [ "${_m}" != "${SELF}" ]
+    }
+    # One try: 0 when another pod is the master, or was asked to be.
+    hand_over() {
+      if ! switched; then
+        replicas_fit "${S}" 0 rule-out || return 1
+        # The pause also holds Sentinel's own messages, and after 5s of
+        # silence it fails over by itself, so everything slow comes before.
+        # Pausing writes needs 6.2; without it the last ones can be lost.
+        me CLIENT PAUSE 60000 WRITE >/dev/null
+        _off=$(me INFO replication | value master_repl_offset)
+        _asked=0
+        for _i in 1 2 3 4 5 6; do
+          ! switched || break
+          if replicas_fit "${S}" "${_off}"; then
+            [ "$(rcli "${S}" 26379 SENTINEL FAILOVER {{ $name }})" != OK ] || _asked=1
+            break
+          fi
+          sleep 0.5
+        done
+        if [ "${_asked}" = 0 ] && ! switched; then
+          me CLIENT UNPAUSE >/dev/null
+          return 1
+        fi
+        for _i in $(seq 1 40); do
+          ! switched || break
+          ! peers_gone || break
+          sleep 0.5
+        done
+      fi
+      if switched; then me REPLICAOF "${_m}" 6379 >/dev/null; fi
+      me CLIENT UNPAUSE >/dev/null
+    }
+    START=$(date +%s); SEEN=${START}
+    while [ $(($(date +%s) - START)) -lt 25 ]; do
+      # Each Sentinel has its own view, so the one asked for the failover
+      # is the one whose view was checked.
+      S=$(rcli {{ $name }}-sentinel 26379 SENTINEL SENTINELS {{ $name }} | entries ip | head -n 1)
+      if [ -n "${S}" ]; then
+        SEEN=$(date +%s)
+        ! hand_over || break
+      elif [ $(($(date +%s) - SEEN)) -ge 6 ]; then
+        break
+      fi
+      ! peers_gone || break
+      sleep 0.5
+    done
   # <name>-primary: routes to whichever pod reports role:master and cuts
   # the connections of one that stops doing so. HAProxy's resolver ignores
   # search domains, hence the suffix from resolv.conf.
@@ -224,9 +348,9 @@ metadata:
 spec:
   serviceName: {{ $name }}
   replicas: {{ if .Values.stopped }}0{{ else }}3{{ end }}
-  # OrderedReady (the default) so pod 0 is up + replicating before
-  # 1 + 2 try to RESLAVEOF it. This matters on first boot; once
-  # Sentinel is monitoring, pod restart order is irrelevant.
+  # Sentinel re-reads its replicas every 10s. A roll that waits for that
+  # finds the new replica usable at once, instead of holding writes.
+  minReadySeconds: 12
   podManagementPolicy: OrderedReady
   selector:
     matchLabels:
@@ -268,7 +392,6 @@ spec:
               FQDN="${POD_NAME}.{{ $name }}"
               sed -e "s#REDIS_PW_PLACEHOLDER#${REDIS_PASSWORD}#g" \
                   -e "s#POD_FQDN_PLACEHOLDER#${FQDN}#g" \
-                  -e "s#REPLICA_PRIORITY_PLACEHOLDER#$((100 - ${POD_NAME##*-} * 10))#g" \
                   /raw/redis.conf > /conf/redis.conf
           env:
             - name: POD_NAME
@@ -302,10 +425,26 @@ spec:
                 for f in /data/appendonlydir /data/appendonly.aof /data/dump.rdb; do [ ! -e "$f" ] || return 0; done
                 return 1
               }
+              rm -f /conf/master-gone
+              peer_data() {
+                for p in 0 1 2; do
+                  h="{{ $name }}-${p}.{{ $name }}"
+                  [ "${h}" != "${SELF}" ] || continue
+                  # LOADING counts: it is reading its data.
+                  case "$(rcli "${h}" 6379 DBSIZE)" in ""|0) ;; *) return 0 ;; esac
+                done
+                return 1
+              }
               for i in $(seq 1 20); do
                 find_master "${SELF}"
                 if [ "${ANSWERED}" = 1 ] || ! has_data; then break; fi
                 echo "no peer or sentinel answers yet (${i})"; sleep 3
+              done
+              # Named the master with an empty disk (a replaced volume) while a
+              # peer has data: starting would make the peers drop theirs.
+              while [ "${MASTER}" = "${SELF}" ] && ! has_data && peer_data; do
+                echo "empty, waiting for a peer with data to be promoted"; sleep 3
+                find_master "${SELF}"
               done
               if [ "${MASTER}" = "${SELF}" ]; then
                 echo "starting as master"
@@ -340,8 +479,9 @@ spec:
             failureThreshold: 1800
           readinessProbe:
             exec:
-              command: ["sh", "-c", "redis-cli -a \"$REDIS_PASSWORD\" ping | grep -q PONG"]
-            periodSeconds: 15
+              command: ["/bin/sh", "/raw/ready.sh"]
+            periodSeconds: 5
+            timeoutSeconds: 10
           resources:
             {{- include "kusoaddon.resources" . | nindent 12 }}
       volumes:
