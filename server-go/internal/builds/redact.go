@@ -102,6 +102,21 @@ func secretKeyRefName(valueFrom map[string]any) string {
 	return name
 }
 
+// BuildLogRedactor returns what the build log archive applies, for the
+// live log stream of the named build: its pods print build args (a RUN
+// step naming one shows it expanded) and may echo anything they read.
+func (s *Service) BuildLogRedactor(ctx context.Context, ns, buildName string) func(string) string {
+	if s == nil || s.Kube == nil {
+		return func(l string) string { return l }
+	}
+	b, err := s.Kube.GetKusoBuild(ctx, ns, buildName)
+	if err != nil {
+		return func(string) string { return redactedMarker + " (build secrets could not be read)" }
+	}
+	values := s.secretValuesForBuild(ctx, ns, b)
+	return func(l string) string { return redactLog(l, values) }
+}
+
 // redactSecrets replaces every occurrence of a known secret value in s.
 // Longest values first, so a secret that contains another is replaced
 // whole rather than leaving its remainder behind.

@@ -131,3 +131,20 @@ func TestRedactLog(t *testing.T) {
 		}
 	}
 }
+
+func TestBuildLogRedactor_ScrubsServiceSecrets(t *testing.T) {
+	t.Parallel()
+	build := &kube.KusoBuild{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-api-def", Namespace: "kuso"},
+		Spec:       kube.KusoBuildSpec{Project: "alpha", Service: "alpha-api", Ref: "def"},
+	}
+	s := fakeService(t, seedBuild(build))
+	mkSecret(t, s, kube.ServiceSecretName("alpha", "api"), "STRIPE_KEY", "sk_live_51abcdef")
+	redact := s.BuildLogRedactor(context.Background(), "kuso", "alpha-api-def")
+	if got := redact("#7 RUN echo sk_live_51abcdef"); got != "#7 RUN echo "+redactedMarker {
+		t.Errorf("redacted = %q", got)
+	}
+	if got := s.BuildLogRedactor(context.Background(), "kuso", "missing")("plain sk_live_51abcdef"); strings.Contains(got, "sk_live") {
+		t.Errorf("unreadable build passed the line through: %q", got)
+	}
+}
