@@ -1504,7 +1504,7 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 		svc.Spec.Release != nil && len(svc.Spec.Release.Command) > 0 &&
 		svc.Spec.RegistryImage() {
 		envPendingImage = svc.Spec.Image
-	} else {
+	} else if svc.Spec.RegistryImage() {
 		envImage = svc.Spec.Image
 	}
 
@@ -3387,6 +3387,11 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 				return err
 			}
 			imageChanged = true
+		}
+		// A new environment would start on the image of a service that
+		// builds its own.
+		if runtimeChanged && svc.Spec.Runtime != "image" && svc.Spec.Runtime != "worker" {
+			svc.Spec.Image = nil
 		}
 		if req.Dockerfile != nil {
 			if err := validateDockerfile(*req.Dockerfile); err != nil {
