@@ -527,12 +527,11 @@ cd "$SRC"
 FROM_DOTENV=""
 for f in .env.example .env.template .env.sample .env.dist; do
   if [ -f "$f" ]; then
-    while IFS= read -r line; do
+    while IFS= read -r line || [ -n "$line" ]; do
       case "$line" in
         \#*|"") continue ;;
       esac
-      name="${line%%=*}"
-      name="${name## }"; name="${name%% }"
+      name="$(printf '%s' "${line%%=*}" | sed -E 's/^[[:space:]]*(export[[:space:]]+)?//; s/[[:space:]]+$//')"
       if echo "$name" | grep -qE '^[A-Z][A-Z0-9_]*$'; then
         FROM_DOTENV="${FROM_DOTENV}${name}\n"
       fi
