@@ -2,11 +2,15 @@ package incidents
 
 import (
 	"context"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -305,6 +309,22 @@ git checkout -q -b message base && git commit -q --allow-empty -m "` + token + `
 	}
 	if _, err := bash(load + "echo 'see " + token + "' > ../f; no_secrets_in ../f"); err == nil {
 		t.Error("text with a token passed")
+	}
+	rev := []byte(token)
+	slices.Reverse(rev)
+	encoded := map[string]string{
+		"reversed":  string(rev),
+		"hex":       hex.EncodeToString([]byte(token)),
+		"HEX":       strings.ToUpper(hex.EncodeToString([]byte(token))),
+		"base64url": base64.URLEncoding.EncodeToString([]byte("?>" + token)),
+	}
+	for k := 0; k < 3; k++ {
+		encoded[fmt.Sprintf("base64 at offset %d", k)] = base64.StdEncoding.EncodeToString([]byte(strings.Repeat("x", k) + token + "tail"))
+	}
+	for name, text := range encoded {
+		if _, err := bash(load + "echo 'see " + text + "' > ../f; no_secrets_in ../f"); err == nil {
+			t.Errorf("text with the token %s passed", name)
+		}
 	}
 	if _, err := bash(`SECRET_VALUES=""; no_secrets_in a`); err == nil {
 		t.Error("a scan with nothing to look for passed")

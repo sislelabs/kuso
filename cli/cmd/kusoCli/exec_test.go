@@ -207,6 +207,18 @@ func TestCpRoundTrip(t *testing.T) {
 	if n, err := cpUpload(webTarget, filepath.Join(here, "up", "a.txt"), pod+"/copy/sub/", &warn); err != nil || n != 1 || read(pod+"/copy/sub/a.txt") != "a" {
 		t.Errorf("upload into a directory: %d %v", n, err)
 	}
+	// The command is what the server audits: it must name what is written,
+	// not only the folder (exec-6).
+	if got, want := strings.Join((*ran)[len(*ran)-1], " "), "tar xf - -C "+pod+"/copy/sub -- a.txt"; got != want {
+		t.Errorf("upload ran %q, want %q", got, want)
+	}
+	write(filepath.Join(here, "-dash"), "d", 0o644)
+	if err := os.MkdirAll(pod+"/other", 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := cpUpload(webTarget, filepath.Join(here, "-dash"), pod+"/other/", &warn); err != nil || n != 1 || read(pod+"/other/-dash") != "d" {
+		t.Errorf("upload of a name starting with -: %d %v", n, err)
+	}
 	if _, err := cpUpload(webTarget, filepath.Join(here, "up", "a.txt"), pod+"/missing/x", &warn); err == nil || !strings.Contains(err.Error(), "exited with") {
 		t.Errorf("upload into a missing directory: %v", err)
 	}

@@ -389,7 +389,10 @@ fi
 	if b != nil && b.Annotations[builds.AnnRefOnBranch] != "" {
 		refCheck = refOnBranchScript
 	}
+	// A host that accepts the connection and then sends nothing would hold
+	// the build until the Job deadline (an hour) without a word.
 	script := `set -e
+export GIT_HTTP_LOW_SPEED_LIMIT=1 GIT_HTTP_LOW_SPEED_TIME=180 GIT_TERMINAL_PROMPT=0
 cd /workspace
 ` + cloneCmd + `
 cd /workspace/src
@@ -412,7 +415,7 @@ fi
 echo "checked out: $(git rev-parse HEAD)"
 # Drop clone credentials from .git/config: the workspace is the build context.
 git remote set-url origin "$(printf '%s' ` + shellQuote(repoURL) + ` | sed -E 's|^(https?://)[^/]*@|\1|')"
-`
+` + submoduleScript
 
 	c := corev1.Container{
 		Name:            "clone",
@@ -429,6 +432,20 @@ git remote set-url origin "$(printf '%s' ` + shellQuote(repoURL) + ` | sed -E 's
 	}
 	return c
 }
+
+// submoduleScript fetches the checkout's submodules after origin lost its
+// credentials, without them: the clone token can read other repos on the
+// host, and .gitmodules is whatever the branch (or a fork's PR) says. A
+// submodule that can't be fetched anonymously is named in a warning
+// rather than failing a build that never had it.
+const submoduleScript = `if [ -f .gitmodules ]; then
+  echo "fetching submodules"
+  git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | while read -r _ p; do
+    git submodule update --init --recursive --depth 1 -- "$p" ||
+      echo "WARNING: submodule $p could not be fetched (only public submodules are); the build continues without it"
+  done
+fi
+`
 
 // refOnBranchScript fails the clone unless REF is the cloned branch's head
 // or an ancestor of it (builds.AnnRefOnBranch). Git hosts serve any commit
@@ -505,12 +522,11 @@ cd "$SRC"
 FROM_DOTENV=""
 for f in .env.example .env.template .env.sample .env.dist; do
   if [ -f "$f" ]; then
-    while IFS= read -r line; do
+    while IFS= read -r line || [ -n "$line" ]; do
       case "$line" in
         \#*|"") continue ;;
       esac
-      name="${line%%=*}"
-      name="${name## }"; name="${name%% }"
+      name="$(printf '%s' "${line%%=*}" | sed -E 's/^[[:space:]]*(export[[:space:]]+)?//; s/[[:space:]]+$//')"
       if echo "$name" | grep -qE '^[A-Z][A-Z0-9_]*$'; then
         FROM_DOTENV="${FROM_DOTENV}${name}\n"
       fi
@@ -787,7 +803,7 @@ if [ -n "$KUSO_ENV_SPEC" ]; then
         k = substr(spec[i], 1, eq - 1)
         v = ENVIRON[substr(spec[i], eq + 1)]
         if (v ~ /[\n\r]/) {
-          printf "  ! ENV %s not baked into the image: value contains a newline (build commands still get it via --env)\n", k > "/dev/stderr"
+          printf "  ! ENV %s: value contains a newline, so kuso adds no ENV line for it. Build commands still get it via --env, and nixpacks may still write it into the image through its own ARG/ENV lines\n", k > "/dev/stderr"
           continue
         }
         printf "ENV %s=\"%s\"\n", k, esc(v)
@@ -1215,7 +1231,20 @@ if [ -z "$(ls -A "$OUTPUT_DIR")" ]; then
   echo "ERROR: outputDir $OUTPUT_DIR is empty"
   exit 1
 fi
-printf '\n.git\n' >> .dockerignore
+# buildkit reads this file in place of the repo's .dockerignore. It keeps
+# the repo's patterns except those naming OUTPUT_DIR or a folder above it:
+# repos often ignore their own build output (dist, build), which is
+# exactly what the COPY ships.
+{
+  if [ -f .dockerignore ]; then
+    awk -v out="$OUTPUT_DIR" '
+      function norm(p) { sub(/^[ \t]+/, "", p); sub(/[ \t\r]+$/, "", p); sub(/^\.?\//, "", p); sub(/\/(\*\*?)?$/, "", p); return p }
+      BEGIN { out = norm(out) }
+      { p = norm($0); if (out != "." && p != "" && (p == out || index(out, p "/") == 1)) next; print }
+    ' .dockerignore
+  fi
+  printf '.git\n'
+} > .kuso-static.Dockerfile.dockerignore
 cat > .kuso-static.Dockerfile <<EOF
 FROM $RUNTIME_IMAGE
 COPY $OUTPUT_DIR /usr/share/nginx/html

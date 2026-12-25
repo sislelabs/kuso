@@ -13,6 +13,18 @@ import (
 	"kuso/server/internal/kube"
 )
 
+func newActivatorServer(addr string, h http.Handler) *http.Server {
+	return &http.Server{
+		Addr:              addr,
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		// No WriteTimeout: it would cut WebSocket/SSE streams. Idle
+		// keep-alive connections from traefik are what this bounds.
+		IdleTimeout:    120 * time.Second,
+		MaxHeaderBytes: activator.MaxHeaderBytes,
+	}
+}
+
 // runActivator runs the scale-to-zero activator proxy (the --activator
 // mode). It builds only a kube client + an HTTP server — no DB, no
 // router, no leader election. Several activator replicas can run; they
@@ -25,14 +37,7 @@ func runActivator(addr string, logger *slog.Logger) {
 		os.Exit(2)
 	}
 	act := activator.New(kc, logger.With("component", "activator"))
-	srv := &http.Server{
-		Addr:              addr,
-		Handler:           act.Handler(),
-		ReadHeaderTimeout: 10 * time.Second,
-		// No WriteTimeout: it would cut WebSocket/SSE streams. Idle
-		// keep-alive connections from traefik are what this bounds.
-		IdleTimeout: 120 * time.Second,
-	}
+	srv := newActivatorServer(addr, act.Handler())
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	act.WatchEnvs(ctx)

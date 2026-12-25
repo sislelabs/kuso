@@ -16,6 +16,7 @@ package handlers
 // Server→client frames are raw stdout/stderr bytes (binary).
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -159,17 +160,7 @@ func (h *TerminalWSHandler) Terminal(w http.ResponseWriter, r *http.Request) {
 	}
 	defer conn.Close()
 
-	if h.Audit != nil {
-		h.Audit.Log(r.Context(), audit.Entry{
-			User:     claims.UserID,
-			Severity: "warn",
-			Action:   "service.terminal",
-			Pipeline: project,
-			App:      service,
-			Resource: "kuspod",
-			Message:  "browser terminal opened on pod " + pod.Name + " (container " + container + ")",
-		})
-	}
+	h.auditTerminal(r.Context(), claims, project, service, env, pod.Name, container)
 
 	ctx, cancel := context.WithCancel(r.Context())
 	defer cancel()
@@ -395,4 +386,22 @@ func (w *wsStdout) Write(p []byte) (int, error) {
 		return 0, err
 	}
 	return len(p), nil
+}
+
+// auditTerminal records a shell session. env is as the caller gave it;
+// ListPods reads "" as production.
+func (h *TerminalWSHandler) auditTerminal(ctx context.Context, claims *auth.Claims, project, service, env, pod, container string) {
+	if h.Audit == nil {
+		return
+	}
+	h.Audit.Log(ctx, audit.Entry{
+		User:     claims.UserID,
+		Severity: "warn",
+		Action:   "service.terminal",
+		Pipeline: project,
+		Phase:    cmp.Or(env, "production"),
+		App:      service,
+		Resource: "kuspod",
+		Message:  "browser terminal opened on pod " + pod + " (container " + container + ")",
+	})
 }
