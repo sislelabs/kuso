@@ -62,7 +62,7 @@ func TestWatchAndMigrate_OneCloneOwnsTheHook(t *testing.T) {
 		mustSeed(t, dyn, kube.GVREnvironments, "KusoEnvironment", &env)
 		c := &Cloner{Kube: &kube.Client{Dynamic: dyn, Clientset: kubefake.NewSimpleClientset()}, Logger: slog.Default(), Namespace: "kuso", BaseCtx: context.Background()}
 		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
-		c.watchAndMigrate(ctx, "kuso", "alpha", "preview-pr-7", tc.watch, map[string]string{}, 10*time.Millisecond)
+		c.watchAndMigrate(ctx, "kuso", "alpha", "preview-pr-7", tc.watch, map[string]string{}, nil, 10*time.Millisecond)
 		cancel()
 		jobs, err := c.Kube.Clientset.BatchV1().Jobs("kuso").List(context.Background(), metav1.ListOptions{})
 		if err != nil || len(jobs.Items) != tc.jobs {
