@@ -775,8 +775,13 @@ func wantLoginError(t *testing.T, rr *httptest.ResponseRecorder, reason string) 
 // to the given query.
 func signInFrom(t *testing.T, r http.Handler, next string, answer url.Values) *httptest.ResponseRecorder {
 	t.Helper()
+	// Starts are capped per address, and these all come from one.
+	handlers.ResetRateLimiterForTesting()
 	startRR := httptest.NewRecorder()
 	r.ServeHTTP(startRR, httptest.NewRequest(http.MethodGet, "/api/auth/github?next="+url.QueryEscape(next), nil))
+	if startRR.Code != http.StatusFound {
+		t.Fatalf("next=%q: start answered %d: %s", next, startRR.Code, startRR.Body)
+	}
 	loc, err := url.Parse(startRR.Header().Get("Location"))
 	if err != nil {
 		t.Fatal(err)
