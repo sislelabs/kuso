@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -19,6 +20,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
+	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
@@ -481,37 +483,34 @@ func (h *KubernetesHandler) PutNodeLabels(w http.ResponseWriter, r *http.Request
 
 // reconcileRegionTaint ensures spec.taints contains exactly one kuso
 // region taint matching desiredValue (empty string = remove the taint).
-// We send the full taint list so SMP doesn't merge — which is the
-// only way to make a kube taint go away via patch.
+// A JSON merge patch replaces the list, the only way to make a taint go
+// away, so it carries the resourceVersion it was read at: a taint someone
+// else adds meanwhile is a conflict and read again.
 func (h *KubernetesHandler) reconcileRegionTaint(ctx context.Context, name, desiredValue string) error {
+	return retry.RetryOnConflict(retry.DefaultRetry, func() error { return h.putRegionTaint(ctx, name, desiredValue) })
+}
+
+func (h *KubernetesHandler) putRegionTaint(ctx context.Context, name, desiredValue string) error {
 	const taintKey = kusoLabelPrefix + "region"
 	live, err := h.Kube.Clientset.CoreV1().Nodes().Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		return fmt.Errorf("get: %w", err)
 	}
-	out := []map[string]any{}
-	for _, t := range live.Spec.Taints {
-		if t.Key == taintKey {
-			continue
-		}
-		out = append(out, map[string]any{"key": t.Key, "value": t.Value, "effect": string(t.Effect), "timeAdded": t.TimeAdded})
-	}
+	out := slices.DeleteFunc(slices.Clone(live.Spec.Taints), func(t corev1.Taint) bool { return t.Key == taintKey })
 	if desiredValue != "" {
-		out = append(out, map[string]any{
-			"key":    taintKey,
-			"value":  desiredValue,
-			"effect": "NoSchedule",
-		})
+		out = append(out, corev1.Taint{Key: taintKey, Value: desiredValue, Effect: corev1.TaintEffectNoSchedule})
+	}
+	if slices.EqualFunc(out, live.Spec.Taints, func(a, b corev1.Taint) bool { return a == b }) {
+		return nil
 	}
 	patch, err := json.Marshal(map[string]any{
-		"spec": map[string]any{"$retainKeys": []string{"taints"}, "taints": out},
+		"metadata": map[string]any{"resourceVersion": live.ResourceVersion},
+		"spec":     map[string]any{"taints": out},
 	})
 	if err != nil {
 		return err
 	}
-	_, err = h.Kube.Clientset.CoreV1().Nodes().Patch(
-		ctx, name, "application/strategic-merge-patch+json", patch, metav1.PatchOptions{},
-	)
+	_, err = h.Kube.Clientset.CoreV1().Nodes().Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{})
 	return err
 }
 
