@@ -2,6 +2,7 @@ package projects
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -300,6 +301,9 @@ func validateOverridePatch(req PatchEnvOverridesRequest) ([]string, error) {
 				return nil, fmt.Errorf("%w: a build arg needs a name", ErrInvalid)
 			}
 		}
+		if err := validateBuildArgs(*req.BuildArgs); err != nil {
+			return nil, err
+		}
 	}
 	return setGroups, nil
 }
@@ -351,8 +355,71 @@ func applySetFields(spec *kube.KusoEnvironmentSpec, set map[string]json.RawMessa
 			return err
 		}
 	}
+	if _, ok := set["healthcheck"]; ok && next.Healthcheck != nil {
+		if next.Healthcheck, err = normalizeHealthcheck(*next.Healthcheck); err != nil {
+			return err
+		}
+	}
+	if _, ok := set["release"]; ok && next.Release != nil {
+		if len(next.Release.Command) == 0 {
+			next.Release = nil
+		} else if next.Release.TimeoutSeconds <= 0 {
+			next.Release.TimeoutSeconds = 900
+		}
+	}
+	if err := checkSetScale(&next, set); err != nil {
+		return err
+	}
 	*spec = next
 	return nil
+}
+
+// checkSetScale applies the service's scale rules to the replicas an env
+// ends up with when set changes something they depend on.
+func checkSetScale(spec *kube.KusoEnvironmentSpec, set map[string]json.RawMessage) error {
+	sets := func(names ...string) bool {
+		return slices.ContainsFunc(names, func(n string) bool { _, ok := set[n]; return ok })
+	}
+	sc := envScale(spec)
+	if sets("autoscaling") && spec.Autoscaling != nil {
+		if err := validateScalePatch(&PatchScaleRequest{Min: sc.Min, Max: &sc.Max, TargetCPU: &sc.TargetCPU}); err != nil {
+			return err
+		}
+		if err := validateScaleSpeed(sc.ScaleUpStabilizationSeconds, sc.ScaleUpPods, sc.ScaleUpPercent, sc.ScaleDownStabilizationSeconds); err != nil {
+			return err
+		}
+	}
+	if sets("autoscaling", "resources") {
+		if err := validateScaleCeiling(sc, spec.Resources); err != nil {
+			return err
+		}
+	}
+	if sets("autoscaling", "replicaCount") {
+		if err := ValidateVolumeScale(spec.Volumes, sc); err != nil {
+			return err
+		}
+	}
+	if sets("autoscaling", "replicaCount", "sleep") && spec.Sleep != nil {
+		return validateSleepScale(&kube.KusoServiceSleep{Enabled: spec.Sleep.Enabled}, sc)
+	}
+	return nil
+}
+
+// envScale is the service scale block that gives an env its replicas, with
+// the chart's defaults for what the autoscaling block leaves out.
+func envScale(spec *kube.KusoEnvironmentSpec) *kube.KusoScaleSpec {
+	sc := &kube.KusoScaleSpec{Max: spec.ReplicaCountValue()}
+	sc.SetMin(sc.Max)
+	a := spec.Autoscaling
+	if a == nil || !a.Enabled {
+		return sc
+	}
+	sc.SetMin(cmp.Or(a.MinReplicas, 1))
+	sc.Max = cmp.Or(a.MaxReplicas, 5)
+	sc.TargetCPU = a.TargetCPUUtilizationPercentage
+	sc.ScaleUpStabilizationSeconds, sc.ScaleDownStabilizationSeconds = a.ScaleUpStabilizationSeconds, a.ScaleDownStabilizationSeconds
+	sc.ScaleUpPods, sc.ScaleUpPercent = a.ScaleUpPods, a.ScaleUpPercent
+	return sc
 }
 
 // Mask blanks the values that can be credentials: build args, the contents
