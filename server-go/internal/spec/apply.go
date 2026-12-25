@@ -508,12 +508,9 @@ func serviceCreateReq(s ServiceSpec) projects.CreateServiceRequest {
 	}
 	if s.Scale != nil {
 		req.Scale = &projects.ServiceScale{
-			Max: s.Scale.Max, TargetCPU: s.Scale.TargetCPU,
+			Min: s.Scale.Min, Max: s.Scale.Max, TargetCPU: s.Scale.TargetCPU,
 			ScaleUpStabilizationSeconds: s.Scale.ScaleUpStabilizationSeconds, ScaleUpPods: s.Scale.ScaleUpPods,
 			ScaleUpPercent: s.Scale.ScaleUpPercent, ScaleDownStabilizationSeconds: s.Scale.ScaleDownStabilizationSeconds,
-		}
-		if s.Scale.Min != nil {
-			req.Scale.Min = *s.Scale.Min
 		}
 	}
 	if s.Sleep != nil {

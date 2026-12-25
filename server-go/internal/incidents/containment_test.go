@@ -62,6 +62,44 @@ func TestResolverMintsTokenForTheIncidentRepoOnly(t *testing.T) {
 	}
 }
 
+type identifyingMinter struct {
+	recMinter
+	id       int64
+	fullName string
+}
+
+func (m *identifyingMinter) LookupRepo(context.Context, int64, string, string) (int64, string, error) {
+	return m.id, m.fullName, nil
+}
+
+func TestResolverRefusesARepositoryThatTookTheName(t *testing.T) {
+	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+	for gvr, o := range map[schema.GroupVersionResource]map[string]any{
+		kube.GVRProjects: {"kind": "KusoProject", "metadata": map[string]any{"name": "shop", "namespace": "kuso"}},
+		kube.GVRServices: {"kind": "KusoService",
+			"metadata": map[string]any{"name": "shop-web", "namespace": "kuso", "annotations": map[string]any{kube.AnnotationGithubRepo: "acme/shop#7"}},
+			"spec": map[string]any{
+				"repo":   map[string]any{"url": "https://github.com/acme/shop"},
+				"github": map[string]any{"installationId": int64(42)},
+			}},
+	} {
+		o["apiVersion"] = "application.kuso.sislelabs.com/v1alpha1"
+		if err := dyn.Tracker().Create(gvr, &unstructured.Unstructured{Object: o}, "kuso"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	m := &identifyingMinter{id: 77, fullName: "acme/shop"}
+	r := &GithubRepoResolver{Kube: &kube.Client{Dynamic: dyn}, Tokens: m, Namespace: "kuso"}
+	in := db.Incident{ID: "inc-1", Project: "shop", Service: "web"}
+	if info, err := r.Resolve(context.Background(), in); err == nil || info.GitToken != "" || m.repo != "" {
+		t.Errorf("got %+v, %v; want a refusal and no token", info, err)
+	}
+	m.id, m.fullName = 7, "acme/store"
+	if info, err := r.Resolve(context.Background(), in); err != nil || info.Name != "store" || m.repo != "store" {
+		t.Errorf("renamed: got %+v, %v, token for %q; want acme/store", info, err, m.repo)
+	}
+}
+
 func TestBuildAgentSecret(t *testing.T) {
 	in := db.Incident{ID: "inc-1", AgentToken: "iat-1"}
 	owner := metav1.OwnerReference{APIVersion: "batch/v1", Kind: "Job", Name: "j", UID: "u"}

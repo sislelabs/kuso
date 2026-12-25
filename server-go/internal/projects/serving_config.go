@@ -20,7 +20,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/addons"
 	"kuso/server/internal/builds"
@@ -185,6 +184,7 @@ func (s *Service) planServingRevert(ctx context.Context, project, ns, envCR stri
 	if st.ran, ranSums, err = decodeRolloutConfig(raw); err != nil {
 		return nil, fmt.Errorf("decode the serving config of %s: %w", envCR, err)
 	}
+	kube.FoldRolloutMounts(env, &st.ran)
 	if st.cur, err = withChartDefaults(env.Spec); err != nil {
 		return nil, err
 	}
@@ -1045,7 +1045,7 @@ func (s *Service) putSecretKeys(ctx context.Context, st *servingState, name stri
 		}
 		return out
 	}
-	err = retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	err = kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 		old = map[string][]byte{}
 		sec, err := s.Kube.GetOwnedSecret(ctx, st.ns, st.project, name)
 		if apierrors.IsNotFound(err) {

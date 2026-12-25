@@ -366,6 +366,9 @@ func (h *CronsHandler) fail(w http.ResponseWriter, op string, err error) {
 		writeErr(w, http.StatusConflict, kube.ErrProjectDeleting.Error())
 	default:
 		h.Logger.Error("crons handler", "op", op, "err", err)
+		if writeTimedOut(w, err) {
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "internal")
 	}
 }

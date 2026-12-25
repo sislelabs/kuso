@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"kuso/server/internal/httpx"
+	"kuso/server/internal/kube"
 )
 
 var (
@@ -27,6 +28,8 @@ var (
 	ErrBranchNotFound = errors.New("branch not found")
 	// ErrUnsupported: the URL isn't one this package can talk to (ssh).
 	ErrUnsupported = errors.New("unsupported repository URL")
+
+	errNotGit = errors.New("the address answers with a web page, not a git repository")
 )
 
 // maxAdvertisement bounds the ref listing we'll read; a repo with tens of
@@ -60,13 +63,24 @@ func (in *Inspector) client() *http.Client {
 
 // Refs lists the repo's branches and its default branch.
 func (in *Inspector) Refs(ctx context.Context, repoURL, token string) (*Info, error) {
-	base, err := httpBase(repoURL)
+	bases, err := httpBases(repoURL)
 	if err != nil {
 		return nil, err
 	}
+	info, err := in.refsAt(ctx, bases[0], repoURL, token)
+	if len(bases) > 1 && (errors.Is(err, ErrNotAccessible) || errors.Is(err, errNotGit)) {
+		if other, oerr := in.refsAt(ctx, bases[1], repoURL, token); oerr == nil {
+			return other, nil
+		}
+	}
+	return info, err
+}
+
+func (in *Inspector) refsAt(ctx context.Context, base, repoURL, token string) (*Info, error) {
+	shown := kube.StripRepoURLCredentials(base)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/info/refs?service=git-upload-pack", nil)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", ErrUnsupported, repoURL)
+		return nil, fmt.Errorf("%w: %s", ErrUnsupported, shown)
 	}
 	req.Header.Set("User-Agent", "git/kuso")
 	if token != "" {
@@ -74,16 +88,18 @@ func (in *Inspector) Refs(ctx context.Context, repoURL, token string) (*Info, er
 	}
 	resp, err := in.client().Do(req)
 	if err != nil {
-		// *url.Error embeds the request URL, never the Authorization header.
-		return nil, fmt.Errorf("reach %s: %w", base, err)
+		return nil, fmt.Errorf("reach %s: %w", shown, httpx.WithoutURL(err))
 	}
 	defer resp.Body.Close()
 	switch resp.StatusCode {
 	case http.StatusOK:
 	case http.StatusUnauthorized, http.StatusForbidden, http.StatusNotFound:
-		return nil, fmt.Errorf("%w: %s (HTTP %d)", ErrNotAccessible, base, resp.StatusCode)
+		return nil, fmt.Errorf("%w: %s (HTTP %d)", ErrNotAccessible, shown, resp.StatusCode)
 	default:
-		return nil, fmt.Errorf("list refs of %s: HTTP %d", base, resp.StatusCode)
+		return nil, fmt.Errorf("list refs of %s: HTTP %d", shown, resp.StatusCode)
+	}
+	if ct := resp.Header.Get("Content-Type"); strings.HasPrefix(ct, "text/html") {
+		return nil, fmt.Errorf("%w: %s", errNotGit, shown)
 	}
 	return parseAdvertisement(io.LimitReader(resp.Body, maxAdvertisement))
 }
@@ -102,17 +118,19 @@ func (in *Inspector) HeadSHA(ctx context.Context, repoURL, branch, token string)
 	return "", fmt.Errorf("%w: %s", ErrBranchNotFound, branch)
 }
 
-// httpBase normalises a repo URL to the smart-HTTP base (always ".git").
-func httpBase(repoURL string) (string, error) {
+// httpBases are the smart-HTTP bases to try for a repo URL: with ".git",
+// which most hosts take, then as given (SourceHut and Launchpad have no
+// ".git" addresses).
+func httpBases(repoURL string) ([]string, error) {
 	u := strings.TrimSpace(repoURL)
 	if !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
-		return "", fmt.Errorf("%w: %s (only http/https)", ErrUnsupported, repoURL)
+		return nil, fmt.Errorf("%w: %s (only http/https)", ErrUnsupported, kube.StripRepoURLCredentials(repoURL))
 	}
 	u = strings.TrimRight(u, "/")
-	if !strings.HasSuffix(u, ".git") {
-		u += ".git"
+	if strings.HasSuffix(u, ".git") {
+		return []string{u}, nil
 	}
-	return u, nil
+	return []string{u + ".git", u}, nil
 }
 
 // tokenUser is the basic-auth username each host expects next to a token.

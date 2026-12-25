@@ -2,7 +2,9 @@ package spec
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -11,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/projects"
 )
 
 // Every field of a live CR is in the exported file, or named as left out, or
@@ -67,6 +70,25 @@ func TestExportNamesWhatItLeavesOut(t *testing.T) {
 	})
 }
 
+// What an environment keeps as its own has no form in the file, so a project
+// made from the export would run production's settings there unannounced.
+func TestExportNamesEnvironmentOverrides(t *testing.T) {
+	k, r := idempotenceHarness(t)
+	mustApply(t, k, r, mustParse(t, "services: [{name: web, runtime: dockerfile, env: {PLAIN: a}}]\nenvironments: {staging: {services: {web: {branch: dev}}}}\n"))
+	unset, args := []string{"PLAIN"}, map[string]string{"MODE": "staging"}
+	if _, err := r.Projects.(*projects.Service).PatchEnvOverrides(t.Context(), "shop", "web", "staging", projects.PatchEnvOverridesRequest{
+		Set: map[string]json.RawMessage{"command": json.RawMessage(`["serve"]`)}, VarsUnset: &unset, BuildArgs: &args}); err != nil {
+		t.Fatal(err)
+	}
+	f, err := Export(t.Context(), k, "kuso", "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "environment staging, service web: buildArgs.MODE, command, varsUnset.PLAIN"; !slices.Contains(f.NotCarried, want) {
+		t.Errorf("not carried = %q, want %q", f.NotCarried, want)
+	}
+}
+
 func TestExportNotCarriedComment(t *testing.T) {
 	ctx := context.Background()
 	project := seedProject("shop")
@@ -93,5 +115,14 @@ func TestExportNotCarriedComment(t *testing.T) {
 	}
 	if out, _ := yaml.Marshal(f); strings.Contains(string(out), "NotCarried") || strings.Contains(string(out), "notcarried") {
 		t.Errorf("the list leaked into the YAML:\n%s", out)
+	}
+}
+
+func TestExportNotCarriedComment_StaysAComment(t *testing.T) {
+	f := &File{NotCarried: []string{"environment staging, service web: varsUnset.A\nprune: true\u2028b\u0085c"}}
+	for _, line := range strings.FieldsFunc(f.NotCarriedComment(), func(r rune) bool { return strings.ContainsRune("\n\r\u0085\u2028\u2029", r) }) {
+		if !strings.HasPrefix(line, "#") {
+			t.Errorf("line outside the comment: %q", line)
+		}
 	}
 }

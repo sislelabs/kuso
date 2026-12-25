@@ -9,6 +9,7 @@ import (
 	"reflect"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 
 	"k8s.io/apimachinery/pkg/api/resource"
@@ -131,6 +132,10 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 
 	if req.Verify != nil {
 		live, want := renderVerify(ls.Verify), renderVerifyPatch(req.Verify)
+		// A bad window renders as the default, so it could read as no change.
+		if projects.CheckVerify(req.Verify) != nil {
+			want += " (refused)"
+		}
 		if live == want {
 			req.Verify = nil
 		} else {
@@ -281,8 +286,7 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 		}
 	}
 
-	// Placement: nil and an empty override both mean "no constraint of
-	// our own", so they compare equal.
+	// Placement: nil is the project default, an empty override any node.
 	from = renderPlacement(ls.Placement)
 	if req.Placement.Clear {
 		to = renderPlacement(nil)
@@ -1122,11 +1126,20 @@ func orNone(s string) string {
 	return s
 }
 
+// renderList quotes the elements a space-joined list would make ambiguous:
+// the diff compares lists by this text.
 func renderList(in []string) string {
 	if len(in) == 0 {
 		return "(none)"
 	}
-	return "[" + strings.Join(in, " ") + "]"
+	parts := make([]string, len(in))
+	for i, s := range in {
+		parts[i] = s
+		if q := strconv.Quote(s); s == "" || strings.Contains(s, " ") || q != `"`+s+`"` {
+			parts[i] = q
+		}
+	}
+	return "[" + strings.Join(parts, " ") + "]"
 }
 
 func renderMap(in map[string]string) string {
@@ -1244,8 +1257,11 @@ func renderVolumePatches(in []projects.VolumePatch) string {
 }
 
 func renderPlacement(p *kube.KusoPlacement) string {
-	if p == nil || (len(p.Labels) == 0 && len(p.Nodes) == 0) {
+	if p == nil {
 		return "(project default)"
+	}
+	if len(p.Labels) == 0 && len(p.Nodes) == 0 {
+		return "(any node)"
 	}
 	var parts []string
 	if len(p.Labels) > 0 {
@@ -1257,8 +1273,10 @@ func renderPlacement(p *kube.KusoPlacement) string {
 	return strings.Join(parts, " ")
 }
 
+// renderPlacementSpec renders an addon's placement; empty and none are the
+// same there.
 func renderPlacementSpec(p *PlacementSpec) string {
-	if p == nil {
+	if p == nil || len(p.Labels)+len(p.Nodes) == 0 {
 		return renderPlacement(nil)
 	}
 	return renderPlacement(&kube.KusoPlacement{Labels: p.Labels, Nodes: p.Nodes})

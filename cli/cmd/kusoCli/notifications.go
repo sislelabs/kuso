@@ -48,6 +48,8 @@ the channel's keys:
   pushover  {"token": "...", "user": "..."}
   email     {"host": "...", "port": "587", "from": "...", "to": "...",
              "username": "...", "password": "..."}
+            from may carry a name ("kuso <kuso@example.com>"); to takes
+            several addresses, separated by commas
 
 --mention (discord only) pings on matching events: here, everyone,
 role:<id> or none. Without --mention-on it applies to every event;

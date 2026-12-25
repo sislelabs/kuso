@@ -503,7 +503,7 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				// Env-scoped clones last — the env's own database must win the
 				// last-source-wins race against a project-level addon of the same
 				// kind. See kube.CloneConnsLast.
-				env.Spec.EnvFromSecrets = kube.CloneConnsLast(prunedFrom, envScope)
+				env.Spec.EnvFromSecrets = kube.CloneConnsLast(kube.PreserveEnvFromOrder(env.Spec.EnvFromSecrets, prunedFrom), envScope, kube.ServiceSecretName(project, service))
 			}
 			if (changed.Files || changed.SecretsRev != "") && !env.Spec.Overrides.HasField(OverrideFiles) {
 				files, err := s.envFiles(ctx, ns, project, service, svc.Spec.Files, env)

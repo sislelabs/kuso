@@ -30,6 +30,7 @@ import (
 	"kuso/server/internal/db"
 	"kuso/server/internal/httpx"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/s3compat"
 )
 
 // Download streams a fresh, on-demand dump of the addon's data straight
@@ -464,6 +465,6 @@ func (h *BackupsHandler) addonS3Client(ctx context.Context, ns, releaseName stri
 			o.BaseEndpoint = aws.String(endpoint)
 			o.UsePathStyle = true // MinIO + most S3-compatible stores need this
 		}
-	})
+	}, s3compat.Checksums)
 	return cli, bucket, nil
 }

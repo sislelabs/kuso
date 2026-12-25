@@ -1,8 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { KusoService } from "@/types/projects";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { KusoEnvVar, KusoService } from "@/types/projects";
 
 const api = vi.hoisted(() => ({
   getService: vi.fn(),
+  getServiceEnv: vi.fn(),
   patchService: vi.fn(),
   setServiceEnvValue: vi.fn(),
   unsetServiceEnvVar: vi.fn(),
@@ -117,5 +118,58 @@ describe("live variables in the review", () => {
       NEW: null,
       FLAG: { name: "FLAG", value: "theirs" },
     });
+  });
+});
+
+describe("a deploy whose answer is lost", () => {
+  const staged = {
+    settings: { fields: { port: "9090" }, base: { port: "8080" } },
+    env: { set: [{ name: "FLAG", value: "b", before: "a", sensitive: false }], unset: [{ name: "OLD", before: "x", sensitive: false }] },
+  };
+  const live = (port: number) => ({ spec: { ...svc.spec, port } }) as KusoService;
+  const toLive = (vars: readonly KusoEnvVar[]) => liveEnv(vars, "p", new Map(), []);
+  const deploy = async () => {
+    const out = applyStagedService("p", "api", staged, "", { toLive });
+    await vi.runAllTimersAsync();
+    return out;
+  };
+  beforeEach(() => {
+    vi.resetAllMocks();
+    vi.useFakeTimers();
+    api.getService.mockResolvedValueOnce(live(8080));
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it.each([new TypeError("Failed to fetch"), new ApiError(504, "", "Gateway Timeout")])(
+    "succeeds when everything it sent is live (%s)",
+    async (lost) => {
+      api.applyServiceChanges.mockRejectedValue(lost);
+      // Restarting at the first look.
+      api.getService.mockRejectedValueOnce(new TypeError("Failed to fetch")).mockResolvedValue(live(9090));
+      api.getServiceEnv.mockResolvedValue({ envVars: [{ name: "FLAG", value: "b" }] });
+      const out = await deploy();
+      expect(out.errors).toEqual({});
+      expect(out).toMatchObject({ appliedEnv: ["FLAG", "OLD"], settingsApplied: true });
+      expect(out.unanswered).toBeUndefined();
+      expect(api.applyServiceChanges).toHaveBeenCalledOnce();
+    },
+  );
+
+  it("keeps what isn't live, without claiming it failed", async () => {
+    api.applyServiceChanges.mockRejectedValue(new TypeError("Failed to fetch"));
+    api.getService.mockResolvedValue(live(8080));
+    api.getServiceEnv.mockResolvedValue({ envVars: [{ name: "FLAG", value: "b" }, { name: "OLD", value: "x" }] });
+    const out = await deploy();
+    expect(out).toMatchObject({ appliedEnv: ["FLAG"], settingsApplied: false, unanswered: true });
+    expect(Object.keys(out.errors).sort()).toEqual(["env:OLD", "settings"]);
+  });
+
+  it("says so when a value can't be read back", async () => {
+    api.applyServiceChanges.mockRejectedValue(new TypeError("Failed to fetch"));
+    api.getService.mockResolvedValue(live(9090));
+    api.getServiceEnv.mockResolvedValue({ envVars: [{ name: "FLAG", value: "••••••••" }] });
+    const out = await deploy();
+    expect(Object.keys(out.errors)).toEqual(["env:FLAG"]);
+    expect(out.errors["env:FLAG"]).toMatch(/can't be read/);
   });
 });

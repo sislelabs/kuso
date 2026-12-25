@@ -880,6 +880,9 @@ func (h *BuildsHandler) fail(w http.ResponseWriter, op string, err error) {
 		writeErr(w, http.StatusConflict, kube.ErrProjectDeleting.Error())
 	default:
 		h.Logger.Error("builds handler", "op", op, "err", err)
+		if writeTimedOut(w, err) {
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "internal")
 	}
 }

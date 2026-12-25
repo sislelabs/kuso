@@ -542,7 +542,7 @@ spec:
                       type: boolean
                     automerge:
                       type: string
-                      enum: [minor, all, off]
+                      enum: [minor, all, "off"]
                 previews:
                   type: object
                   description: |

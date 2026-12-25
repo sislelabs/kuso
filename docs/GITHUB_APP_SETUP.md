@@ -32,22 +32,38 @@ Open https://github.com/organizations/sislelabs/settings/apps/new and fill in:
 | Pull requests | Read & write |
 | Commit statuses | Read & write (`kuso/<service>` status on every build, `kuso/kuso.yml` on a push that applies the file) |
 | Checks | Read-only (wait-for-CI gate) |
+| Issues | Read-only (dependency updates; GitHub refuses the whole run without it) |
 | Deployments | Read & write |
-
-kuso flags installations that are missing `statuses:write` or `checks:read` — permission changes on the App only apply once each installation accepts them.
 
 ### Account permissions
 
 | Permission | Access |
 | --- | --- |
-| Email addresses | Read-only |
+| Email addresses | Read-only (sign-up with GitHub; the scopes kuso asks for have no effect on a GitHub App) |
+
+### Permissions on an App you already have
+
+Apps created before kuso asked for **Issues** and **Email addresses** don't get them by themselves. Add them on the App's settings page under **Permissions & events**, then accept the new permissions on every account that has the App installed. Until then:
+
+- `kuso doctor` lists installations that lack `statuses:write`, `checks:read` or `issues:read`.
+- Dependency updates don't run for an installation that lacks a permission they need. `kuso deps list` and the server log name it.
+- Without **Email addresses**, a new user's account gets their GitHub noreply address (`<id>+<login>@users.noreply.github.com`), which they can change in their profile. The server log says so. Existing users sign in as before.
+
+A new user whose GitHub account has no verified email address can't sign up; the login page says what to do.
 
 ### Subscribe to events
 
 - ✅ Push
 - ✅ Pull request
+- ✅ Repository (optional: a rename or transfer is followed at once; without it, at the next push)
 
 `installation` and `installation_repositories` events are delivered to every GitHub App without a checkbox; kuso handles both to refresh its installation cache.
+
+### Renamed and moved repositories
+
+kuso records the GitHub id of each repository it deploys. When a repository is renamed, or moved to an account that has the App installed, kuso checks the id and deploys it under the new name. A `kuso.yml` that names the old address has to be edited: kuso refuses it as a repository the project doesn't use.
+
+A different repository that later takes the old name is not deployed, and kuso sends a notification. To deploy it on purpose, run `kuso project service set <project> <service> --repo <the same URL>`, or `kuso project update <project> --repo <the same URL>` for the project's default repository. Changing the branch or the path does not count.
 
 ### Where can this GitHub App be installed?
 

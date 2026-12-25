@@ -2,6 +2,7 @@ package projects
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,6 +10,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"k8s.io/apimachinery/pkg/util/validation"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/redact"
@@ -188,6 +191,11 @@ func (s *Service) PatchEnvOverrides(ctx context.Context, project, service, envNa
 	if err := refuseOverrideEnv(env); err != nil {
 		return nil, err
 	}
+	if req.VarsUnset != nil {
+		if err := checkUnsettable(env, normalizeNames(*req.VarsUnset)); err != nil {
+			return nil, err
+		}
+	}
 	short := kube.ServiceShort(project, svc.Name)
 	mu := s.lockService(project, short)
 	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, env.Name, func(e *kube.KusoEnvironment) error {
@@ -287,6 +295,9 @@ func validateOverridePatch(req PatchEnvOverridesRequest) ([]string, error) {
 			if strings.TrimSpace(n) == "" {
 				return nil, fmt.Errorf("%w: an unset variable needs a name", ErrInvalid)
 			}
+			if errs := validation.IsEnvVarName(strings.TrimSpace(n)); len(errs) > 0 {
+				return nil, fmt.Errorf("%w: %q is not a variable name: %s", ErrInvalid, n, errs[0])
+			}
 		}
 	}
 	if req.BuildArgs != nil {
@@ -294,6 +305,9 @@ func validateOverridePatch(req PatchEnvOverridesRequest) ([]string, error) {
 			if strings.TrimSpace(k) == "" {
 				return nil, fmt.Errorf("%w: a build arg needs a name", ErrInvalid)
 			}
+		}
+		if err := validateBuildArgs(*req.BuildArgs); err != nil {
+			return nil, err
 		}
 	}
 	return setGroups, nil
@@ -341,13 +355,78 @@ func applySetFields(spec *kube.KusoEnvironmentSpec, set map[string]json.RawMessa
 	if _, ok := set["replicaCount"]; ok && next.ReplicaCountValue() < 0 {
 		return fmt.Errorf("%w: replicaCount must be >= 0", ErrInvalid)
 	}
-	if _, ok := set["resources"]; ok {
-		if err := validateResources(next.Resources); err != nil {
+	if _, ok := set["healthcheck"]; ok && next.Healthcheck != nil {
+		if next.Healthcheck, err = normalizeHealthcheck(*next.Healthcheck); err != nil {
 			return err
 		}
 	}
+	if _, ok := set["release"]; ok && next.Release != nil {
+		if len(next.Release.Command) == 0 {
+			next.Release = nil
+		} else if next.Release.TimeoutSeconds <= 0 {
+			next.Release.TimeoutSeconds = 900
+		}
+	}
+	_, setsResources := set["resources"]
+	_, setsScale := set["autoscaling"]
+	if setsResources || setsScale {
+		if err := validateNewResources(spec.Resources, next.Resources, envScale(spec), envScale(&next)); err != nil {
+			return err
+		}
+	}
+	if err := checkSetScale(&next, set); err != nil {
+		return err
+	}
 	*spec = next
 	return nil
+}
+
+// checkSetScale applies the service's scale rules to the replicas an env
+// ends up with when set changes something they depend on.
+func checkSetScale(spec *kube.KusoEnvironmentSpec, set map[string]json.RawMessage) error {
+	sets := func(names ...string) bool {
+		return slices.ContainsFunc(names, func(n string) bool { _, ok := set[n]; return ok })
+	}
+	sc := envScale(spec)
+	if sets("autoscaling") && spec.Autoscaling != nil {
+		if err := validateScalePatch(&PatchScaleRequest{Min: sc.Min, Max: &sc.Max, TargetCPU: &sc.TargetCPU}); err != nil {
+			return err
+		}
+		if err := validateScaleSpeed(sc.ScaleUpStabilizationSeconds, sc.ScaleUpPods, sc.ScaleUpPercent, sc.ScaleDownStabilizationSeconds); err != nil {
+			return err
+		}
+	}
+	if sets("autoscaling", "resources") {
+		if err := validateScaleCeiling(sc, spec.Resources); err != nil {
+			return err
+		}
+	}
+	if sets("autoscaling", "replicaCount") {
+		if err := ValidateVolumeScale(spec.Volumes, sc); err != nil {
+			return err
+		}
+	}
+	if sets("autoscaling", "replicaCount", "sleep") && spec.Sleep != nil {
+		return validateSleepScale(&kube.KusoServiceSleep{Enabled: spec.Sleep.Enabled}, sc)
+	}
+	return nil
+}
+
+// envScale is the service scale block that gives an env its replicas, with
+// the chart's defaults for what the autoscaling block leaves out.
+func envScale(spec *kube.KusoEnvironmentSpec) *kube.KusoScaleSpec {
+	sc := &kube.KusoScaleSpec{Max: spec.ReplicaCountValue()}
+	sc.SetMin(sc.Max)
+	a := spec.Autoscaling
+	if a == nil || !a.Enabled {
+		return sc
+	}
+	sc.SetMin(cmp.Or(a.MinReplicas, 1))
+	sc.Max = cmp.Or(a.MaxReplicas, 5)
+	sc.TargetCPU = a.TargetCPUUtilizationPercentage
+	sc.ScaleUpStabilizationSeconds, sc.ScaleDownStabilizationSeconds = a.ScaleUpStabilizationSeconds, a.ScaleDownStabilizationSeconds
+	sc.ScaleUpPods, sc.ScaleUpPercent = a.ScaleUpPods, a.ScaleUpPercent
+	return sc
 }
 
 // Mask blanks the values that can be credentials: build args, the contents

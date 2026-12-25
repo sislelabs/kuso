@@ -221,3 +221,46 @@ func TestValidClickHouseDir(t *testing.T) {
 		t.Error("non-desc should default to ASC")
 	}
 }
+
+func TestClickhouseRows_TotalOrder(t *testing.T) {
+	for _, tc := range []struct{ name, engine, orderBy, want string }{
+		{"merge tree", "ReplicatedMergeTree", "grp",
+			"SELECT * FROM `d`.`t` ORDER BY `grp` DESC, `day` DESC, _part DESC, _part_offset DESC LIMIT 11 OFFSET 20"},
+		{"view", "View", "grp",
+			"SELECT * FROM `d`.`t` ORDER BY `grp` DESC, `day` DESC, formatRowNoNewline('RowBinary', *) DESC LIMIT 11 OFFSET 20"},
+		{"no sort", "Log", "",
+			"SELECT * FROM `d`.`t` LIMIT 11 OFFSET 20 SETTINGS max_threads = 1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var pages []string
+			failFirst := tc.engine == "View"
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				b, _ := io.ReadAll(r.Body)
+				switch {
+				case strings.Contains(string(b), "SELECT engine"):
+					_, _ = io.WriteString(w, `{"meta":[{"name":"engine","type":"String"}],"data":[["`+tc.engine+`"]]}`)
+				case strings.HasPrefix(string(b), "SELECT * "):
+					pages = append(pages, string(b))
+					if failFirst && len(pages) == 1 {
+						w.WriteHeader(http.StatusBadRequest)
+						return
+					}
+					_, _ = io.WriteString(w, `{"meta":[{"name":"grp","type":"Int32"}],"data":[[1]]}`)
+				default:
+					_, _ = io.WriteString(w, `{"meta":[{"name":"count()","type":"UInt64"}],"data":[["1"]]}`)
+				}
+			}))
+			defer srv.Close()
+			out, err := (&BackupsHandler{}).clickhouseRows(context.Background(), chConnInfo{baseURL: srv.URL}, "d", "t", tc.orderBy, "desc", []string{"day", "grp"}, 10, 20)
+			if err != nil || len(out.Rows) != 1 {
+				t.Fatalf("clickhouseRows = %+v, %v", out, err)
+			}
+			if pages[0] != tc.want {
+				t.Errorf("page SQL\n got %s\nwant %s", pages[0], tc.want)
+			}
+			if failFirst && (len(pages) != 2 || strings.Contains(pages[1], "formatRow")) {
+				t.Errorf("no plain retry after the tie-breaker was refused: %q", pages)
+			}
+		})
+	}
+}

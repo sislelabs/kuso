@@ -820,7 +820,7 @@ var validateWebhookURLFn = validateWebhookURL
 func validateWebhookURL(raw string) error {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil {
-		return fmt.Errorf("invalid URL: %w", err)
+		return fmt.Errorf("invalid URL: %w", httpx.WithoutURL(err))
 	}
 	if u.Scheme != "http" && u.Scheme != "https" {
 		return fmt.Errorf("scheme must be http or https")
@@ -907,7 +907,7 @@ func (w *Watcher) dispatchWebhook(ctx context.Context, cron *kube.KusoCron, job 
 		}
 		req, err := http.NewRequestWithContext(ctx, http.MethodPost, cron.Spec.OnFailure.WebhookURL, bytes.NewReader(body))
 		if err != nil {
-			return fmt.Errorf("build request: %w", err)
+			return fmt.Errorf("build request: %w", httpx.WithoutURL(err))
 		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("User-Agent", "kuso-cronwatch/1")
@@ -916,7 +916,7 @@ func (w *Watcher) dispatchWebhook(ctx context.Context, cron *kube.KusoCron, job 
 		}
 		resp, err := w.httpClient().Do(req)
 		if err != nil {
-			lastErr = err
+			lastErr = httpx.WithoutURL(err)
 			continue
 		}
 		ok := resp.StatusCode >= 200 && resp.StatusCode < 300

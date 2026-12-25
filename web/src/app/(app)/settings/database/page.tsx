@@ -175,7 +175,7 @@ export default function DatabasePage() {
           status.data?.projectsUsing && status.data.projectsUsing > 0
             ? `${status.data.projectsUsing} project(s) currently use this database. You must remove their addons first.`
             : status.data?.mode === "managed"
-              ? "This deletes the on-cluster Postgres StatefulSet. ALL data is destroyed. There is no undo."
+              ? "This removes the on-cluster Postgres server. Its data volumes are kept and can be reattached with kuso instance-pg provision --reattach-data. A high-availability server keeps running until its CloudNativePG cluster is deleted with kubectl."
               : "Disconnect the external Postgres. Projects will lose their database connection on the next pod reconcile."
         }
         typeToConfirm={status.data?.mode === "managed" ? "delete cluster database" : undefined}
@@ -280,7 +280,7 @@ function ManagedCard({ status, onDisable }: { status: Status; onDisable: () => v
       <div className="mt-4 flex justify-end">
         <Button variant="outline" size="sm" onClick={onDisable} className="gap-1.5 text-[var(--error)]">
           <Trash2 className="h-3 w-3" />
-          Disable + delete
+          Disable
         </Button>
       </div>
     </div>

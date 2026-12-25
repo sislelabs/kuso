@@ -2,8 +2,11 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"kuso/server/internal/kube"
 )
@@ -59,7 +62,12 @@ func (s *Service) setProjectStopped(ctx context.Context, project string, stopped
 		verb = "stop"
 	}
 	var failed []string
+	var causes []error
 	for i := range svcs {
+		// In the recycle bin it is stopped, and stays so until it is restored.
+		if kube.InBin(svcs[i].Annotations) || svcs[i].DeletionTimestamp != nil {
+			continue
+		}
 		// ListServices returns FQN names (<project>-<service>); the
 		// per-service methods take the short name and re-prefix, so strip
 		// the project prefix here to avoid double-prefixing.
@@ -70,15 +78,42 @@ func (s *Service) setProjectStopped(ctx context.Context, project string, stopped
 		} else {
 			perr = s.StartService(ctx, project, short)
 		}
-		if perr != nil {
-			failed = append(failed, short)
+		if perr == nil || s.gone(ctx, &svcs[i]) {
+			continue
 		}
+		failed = append(failed, short)
+		causes = append(causes, fmt.Errorf("%s: %w", short, perr))
 	}
 	if len(failed) > 0 {
-		return fmt.Errorf("%s failed for %d service(s): %s", verb, len(failed), strings.Join(failed, ", "))
+		return &ServicesFailedError{Verb: verb, Services: failed, err: errors.Join(causes...)}
 	}
 	return nil
 }
+
+// gone reports a service that was deleted, or moved to the recycle bin,
+// after it was listed.
+func (s *Service) gone(ctx context.Context, listed *kube.KusoService) bool {
+	svc, err := s.Kube.GetKusoService(ctx, listed.Namespace, listed.Name)
+	if err != nil {
+		return apierrors.IsNotFound(err)
+	}
+	return svc.DeletionTimestamp != nil || kube.InBin(svc.Annotations)
+}
+
+// ServicesFailedError names the services a project-wide stop or start did
+// not reach. The causes hold kube errors, so only the log gets them (Cause).
+type ServicesFailedError struct {
+	Verb     string
+	Services []string
+	err      error
+}
+
+func (e *ServicesFailedError) Error() string {
+	return fmt.Sprintf("%s failed for %d service(s): %s; the others are done, try again", e.Verb, len(e.Services), strings.Join(e.Services, ", "))
+}
+
+// Cause is why each of them failed.
+func (e *ServicesFailedError) Cause() error { return e.err }
 
 // envSleepFrom maps a service's sleep spec to the env's slimmer sleep
 // spec (the kusoenvironment chart only reads sleep.enabled, to route the

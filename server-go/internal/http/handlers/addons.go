@@ -864,6 +864,9 @@ func (h *AddonsHandler) fail(w http.ResponseWriter, op string, err error) {
 			return
 		}
 		h.Logger.Error("addons handler", "op", op, "err", err)
+		if writeTimedOut(w, err) {
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "internal")
 	}
 }

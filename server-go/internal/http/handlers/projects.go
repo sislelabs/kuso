@@ -2757,7 +2757,7 @@ func (h *ProjectsHandler) StopProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Svc.StopProject(ctx, project); err != nil {
-		h.fail(w, "stop project", err)
+		h.failProjectStop(w, "stop project", err)
 		return
 	}
 	if h.Audit != nil {
@@ -2773,6 +2773,15 @@ func (h *ProjectsHandler) StopProject(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusAccepted)
 }
 
+func (h *ProjectsHandler) failProjectStop(w http.ResponseWriter, op string, err error) {
+	if failed, ok := errors.AsType[*projects.ServicesFailedError](err); ok {
+		h.Logger.Error("projects handler", "op", op, "err", failed.Cause())
+		writeErr(w, http.StatusInternalServerError, failed.Error())
+		return
+	}
+	h.fail(w, op, err)
+}
+
 // StartProject clears the hard-stop on every service in a project.
 // Editor-gated, audited.
 func (h *ProjectsHandler) StartProject(w http.ResponseWriter, r *http.Request) {
@@ -2783,7 +2792,7 @@ func (h *ProjectsHandler) StartProject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.Svc.StartProject(ctx, project); err != nil {
-		h.fail(w, "start project", err)
+		h.failProjectStop(w, "start project", err)
 		return
 	}
 	if h.Audit != nil {
@@ -2867,6 +2876,11 @@ func (h *ProjectsHandler) AddEnvironment(w http.ResponseWriter, r *http.Request)
 			refuseNewBranch(w, service, req.Branch)
 			return
 		}
+	}
+	// It would carry the deleted group's label, and go with it.
+	if it := heldInBin(ctx, h.Bin, trash.KindEnvGroup, project, isName(req.Name)); it != nil {
+		h.fail(w, "add environment", binHeldErr(projects.ErrConflict, it))
+		return
 	}
 	out, err := h.Svc.AddEnvironment(ctx,
 		project,
@@ -3190,6 +3204,9 @@ func (h *ProjectsHandler) fail(w http.ResponseWriter, op string, err error) {
 		writeErr(w, http.StatusNotFound, kindFromOp(op)+" not found")
 	default:
 		h.Logger.Error("projects handler", "op", op, "err", err)
+		if writeTimedOut(w, err) {
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "internal")
 	}
 }

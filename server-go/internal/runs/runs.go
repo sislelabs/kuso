@@ -26,6 +26,7 @@
 package runs
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -321,6 +322,7 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 			TriggeredByUser:   req.TriggeredByUser,
 		},
 	}
+	run.Annotations = kube.WithUnsetMounts(run.Annotations, envCR)
 	out, err := s.Kube.CreateKusoRun(ctx, ns, run)
 	if err != nil {
 		if apierrors.IsAlreadyExists(err) {
@@ -484,10 +486,9 @@ func (s *Service) List(ctx context.Context, project, service string) ([]kube.Kus
 		}
 		out = append(out, r)
 	}
-	// Newest-first.
-	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
-		out[i], out[j] = out[j], out[i]
-	}
+	slices.SortFunc(out, func(a, b kube.KusoRun) int {
+		return cmp.Or(b.CreationTimestamp.Compare(a.CreationTimestamp.Time), cmp.Compare(b.Name, a.Name))
+	})
 	return out, nil
 }
 

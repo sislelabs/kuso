@@ -766,6 +766,7 @@ func mountAuthenticatedRoutes(
 			}
 			if d.Github != nil && d.Github.Client != nil {
 				depsH.PRs = d.Github.Client
+				depsH.MissingPermissions = d.Github.Client.MissingDepsPermissions
 			}
 			if d.Github != nil && d.Github.Cache != nil {
 				cache := d.Github.Cache
@@ -916,7 +917,7 @@ func mountAuthenticatedRoutes(
 			bootstrapH.MountAdmin(r)
 		}
 		if d.Logs != nil { // Logs implies a kube client; reuse it for /api/kubernetes/*.
-			kubeH := &httphandlers.KubernetesHandler{Kube: d.Logs.Kube, Namespace: d.Logs.Namespace, DB: d.DB, Audit: d.Audit, Logger: d.Logger, RegistryAuth: d.RegistryAuth}
+			kubeH := &httphandlers.KubernetesHandler{Kube: d.Logs.Kube, Namespace: d.Logs.Namespace, DB: d.DB, Addons: d.Addons, Audit: d.Audit, Logger: d.Logger, RegistryAuth: d.RegistryAuth}
 			kubeH.Mount(r)
 			r.Get("/api/kubernetes/nodes/{name}/remove-preflight", kubeH.RemoveNodePreflight)
 			r.Post("/api/kubernetes/nodes/{name}/uncordon", kubeH.UncordonNode)
@@ -1206,6 +1207,11 @@ func maxBodyBytes(n int64) func(http.Handler) http.Handler {
 				// A sandbox command's stdin is a file `kuso sandbox cp` uploads.
 				if isSandboxExecPath(r.URL.Path) {
 					limit = httphandlers.MaxSandboxExecRequestBytes
+				}
+				// GitHub sends payloads of up to 25 MB, for a push with a
+				// long commit list. Both check a credential of their own.
+				if r.URL.Path == "/api/webhooks/github" || r.URL.Path == "/api/github/webhook" || strings.HasPrefix(r.URL.Path, "/api/hooks/deploy/") {
+					limit = httphandlers.MaxWebhookBytes
 				}
 				r.Body = http.MaxBytesReader(w, r.Body, limit)
 			}

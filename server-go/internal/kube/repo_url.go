@@ -1,8 +1,12 @@
 package kube
 
 import (
+	"maps"
 	"regexp"
+	"strconv"
 	"strings"
+
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
 
 // repoUserinfoRe matches an optional scheme followed by a userinfo@
@@ -149,4 +153,65 @@ func isAllDigits(s string) bool {
 		}
 	}
 	return true
+}
+
+// AnnotationGithubRepo, on the object that holds a repo URL (a service, or
+// a project for its default repo), says which GitHub repository the URL
+// stood for: "<owner>/<name>#<id>". GitHub keeps the id through a rename or
+// transfer, and the name can go to another repository afterwards. It only
+// counts while the URL still has that name.
+const AnnotationGithubRepo = "kuso.sislelabs.com/github-repo"
+
+// GithubFullName is the lower-case "owner/name" of a github.com repo URL,
+// "" for any other.
+func GithubFullName(repoURL string) string {
+	name, ok := strings.CutPrefix(RepoIdentity(repoURL), "github.com/")
+	if !ok || strings.Count(name, "/") != 1 {
+		return ""
+	}
+	return name
+}
+
+var githubFullNameRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]*/[A-Za-z0-9._-]+$`)
+
+// ValidGithubFullName reports whether s is an "owner/name" that is safe in a
+// clone URL.
+func ValidGithubFullName(s string) bool { return githubFullNameRe.MatchString(s) }
+
+// BoundGithubRepoID is the GitHub id repoURL is bound to; 0 = none.
+func BoundGithubRepoID(annotations map[string]string, repoURL string) int64 {
+	name, id, ok := strings.Cut(annotations[AnnotationGithubRepo], "#")
+	if !ok || name == "" || name != GithubFullName(repoURL) {
+		return 0
+	}
+	n, err := strconv.ParseInt(id, 10, 64)
+	if err != nil {
+		return 0
+	}
+	return n
+}
+
+// BindGithubRepo records on o that repoURL is the GitHub repository id.
+func BindGithubRepo(o metav1.Object, repoURL string, id int64) {
+	name := GithubFullName(repoURL)
+	if name == "" || id == 0 {
+		return
+	}
+	a := maps.Clone(o.GetAnnotations())
+	if a == nil {
+		a = map[string]string{}
+	}
+	a[AnnotationGithubRepo] = name + "#" + strconv.FormatInt(id, 10)
+	o.SetAnnotations(a)
+}
+
+// RenameGithubRepo is repoURL with fullName in place of its owner/name;
+// scheme, credentials and a ".git" ending stay.
+func RenameGithubRepo(repoURL, fullName string) string {
+	old := GithubFullName(repoURL)
+	i := strings.LastIndex(strings.ToLower(repoURL), old)
+	if old == "" || i < 0 || i+len(old) > len(repoURL) {
+		return repoURL
+	}
+	return repoURL[:i] + fullName + repoURL[i+len(old):]
 }

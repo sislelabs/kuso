@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"os"
 	"regexp"
 	"sort"
@@ -104,6 +105,12 @@ type BranchSHAResolver interface {
 // noisily but gets the same job done).
 type RepoAccessChecker interface {
 	CheckRepoAccess(ctx context.Context, installationID int64, owner, repo string) error
+}
+
+// RepoIdentifier is a RepoAccessChecker that also says which repository the
+// name stands for now. The github.Client wired as RepoAccess implements it.
+type RepoIdentifier interface {
+	LookupRepo(ctx context.Context, installationID int64, owner, repo string) (id int64, fullName string, err error)
 }
 
 // RegistryHost is the in-cluster registry every build pushes to. The
@@ -1190,7 +1197,12 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	// never installed on the repo's owner. We never block on a
 	// resolver miss for public github URLs (installationID still 0)
 	// — those clone unauthenticated and that's fine.
-	if installationID > 0 && s.RepoAccess != nil {
+	if _, ok := s.RepoAccess.(RepoIdentifier); ok {
+		var err error
+		if repoURL, err = s.identifyRepo(ctx, ns, proj, svcCR, installationID, repoURL); err != nil {
+			return nil, false, err
+		}
+	} else if installationID > 0 && s.RepoAccess != nil {
 		if owner, repoName := splitGithubURL(repoURL); owner != "" {
 			if err := s.RepoAccess.CheckRepoAccess(ctx, installationID, owner, repoName); err != nil {
 				return nil, false, fmt.Errorf("%w: github preflight failed for %s/%s: %v — install the kuso GitHub App on this repo's owner OR change the repo URL", ErrInvalid, owner, repoName, err)
@@ -1209,7 +1221,7 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		}
 	}
 
-	buildEnvVars, err := s.buildEnvVarsFor(ctx, ns, project, service, branch, defaultBranch, svcCR, req.PreviewEnv, targetEnv)
+	buildEnvVars, builtFor, err := s.buildEnvVarsFor(ctx, ns, project, service, branch, defaultBranch, svcCR, req.PreviewEnv, targetEnv)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1322,7 +1334,7 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		// Build-time env config (see KusoServiceSpec): --build-arg inputs
 		// and the sentinel-baked public-env names. Plain pass-through —
 		// the build Job + env chart consume these.
-		BuildArgs: svcCR.Spec.BuildArgs,
+		BuildArgs: buildArgsFor(svcCR, builtFor),
 		PublicEnv: svcCR.Spec.PublicEnv,
 
 		StrictBuildSecrets: svcCR.Spec.StrictBuildSecrets,
@@ -1468,8 +1480,23 @@ func buildRepo(proj *kube.KusoProject, svcCR *kube.KusoService) (string, string,
 	return repoURL, repoPath, nil
 }
 
-// buildEnvVarsFor returns the env vars a build resolves its build-time env from.
-func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, branch, defaultBranch string, svcCR *kube.KusoService, previewEnv string, targetEnv *kube.KusoEnvironment) ([]kube.KusoEnvVar, error) {
+// buildArgsFor is the service's build args with env's own over them. env is
+// nil for a build that is no environment's in particular.
+func buildArgsFor(svc *kube.KusoService, env *kube.KusoEnvironment) map[string]string {
+	if env == nil || env.Spec.Overrides == nil || len(env.Spec.Overrides.BuildArgs) == 0 {
+		return svc.Spec.BuildArgs
+	}
+	out := maps.Clone(svc.Spec.BuildArgs)
+	if out == nil {
+		out = map[string]string{}
+	}
+	maps.Copy(out, env.Spec.Overrides.BuildArgs)
+	return out
+}
+
+// buildEnvVarsFor returns the env vars a build resolves its build-time env
+// from, and the environment they are of when it isn't the service itself.
+func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, branch, defaultBranch string, svcCR *kube.KusoService, previewEnv string, targetEnv *kube.KusoEnvironment) ([]kube.KusoEnvVar, *kube.KusoEnvironment, error) {
 	// Build-time env: stamp env vars onto the CR so the build job can use
 	// them. Literals pass verbatim (baked as build args / ENV — apps that
 	// read env at build, e.g. Next.js NEXT_PUBLIC_*, require this);
@@ -1489,6 +1516,7 @@ func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, bra
 	// own preview DB creds (or nothing) exposed to the build — never
 	// production's.
 	buildEnvVars := svcCR.Spec.EnvVars
+	var from *kube.KusoEnvironment
 	if previewEnv == "" {
 		// A redeploy of a staging / custom / preview env (branch-matched or
 		// asked for by name) bakes that env's vars, not production's.
@@ -1498,17 +1526,17 @@ func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, bra
 		if targetEnv == nil {
 			var err error
 			if envs, err = s.serviceEnvs(ctx, ns, project, service); err != nil {
-				return nil, fmt.Errorf("read the environments the build takes its variables from: %w", err)
+				return nil, nil, fmt.Errorf("read the environments the build takes its variables from: %w", err)
 			}
 		}
 		if src := buildEnvSource(envs, branch, defaultBranch, targetEnv); src != nil {
-			buildEnvVars = src.Spec.EnvVars
+			buildEnvVars, from = src.Spec.EnvVars, src
 		}
 	}
 	if previewEnv != "" {
 		if penv, perr := s.Kube.GetKusoEnvironment(ctx, ns, previewEnv); perr == nil && penv != nil {
 			// Use the preview env's isolated, post-swap vars.
-			buildEnvVars = penv.Spec.EnvVars
+			buildEnvVars, from = penv.Spec.EnvVars, penv
 		} else {
 			// Preview env not readable — refuse to fall back to the
 			// service's production vars, which would leak prod secrets.
@@ -1521,7 +1549,7 @@ func (s *Service) buildEnvVarsFor(ctx context.Context, ns, project, service, bra
 			buildEnvVars = nil
 		}
 	}
-	return buildEnvVars, nil
+	return buildEnvVars, from, nil
 }
 
 // applyBuildSettings sets the registry transport, credentials and resources.
@@ -3562,15 +3590,15 @@ func (p *Poller) promoteEnvImageCAS(ctx context.Context, ns, envName, bName, bTr
 			}
 			return false, fmt.Errorf("get env %s: %w", envName, err)
 		}
-		var e kube.KusoEnvironment
-		if derr := runtime.DefaultUnstructuredConverter.FromUnstructured(raw.Object, &e); derr != nil {
+		e, derr := kube.DecodeEnvironment(raw)
+		if derr != nil {
 			return false, fmt.Errorf("decode env %s: %w", envName, derr)
 		}
 		// Re-evaluate the last-trigger-wins guard against the fresh
 		// annotation, not the stale List snapshot. Compare parsed times,
 		// not raw strings — see promotedAtIsNewer for why the lexicographic
 		// compare is unsound across the whole-second vs fractional stamps.
-		if prev := kube.LastDeployAt(&e); promotedAtIsNewer(prev, bTrigger) {
+		if prev := kube.LastDeployAt(e); promotedAtIsNewer(prev, bTrigger) {
 			p.logger().Info("build promote skipped (older trigger than current, CAS recheck)",
 				"env", envName, "build", bName, "buildTrigger", bTrigger, "envPromotedAt", prev)
 			return false, nil
@@ -3804,14 +3832,14 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 	releaseBlocked := false
 	claimed := false
 	for i := range raw.Items {
-		var e kube.KusoEnvironment
-		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(raw.Items[i].Object, &e); err != nil {
+		e, err := kube.DecodeEnvironment(&raw.Items[i])
+		if err != nil {
 			continue
 		}
 		if e.Spec.Service != b.Spec.Service {
 			continue
 		}
-		if !previewPromotionAllowed(b, &e, true) {
+		if !previewPromotionAllowed(b, e, true) {
 			continue
 		}
 		if !promotionBranchMatches(b.Spec.Branch, e.Spec.Branch, defaultBranch) {
@@ -3825,7 +3853,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 		// Parsed-time compare (see promotedAtIsNewer) — a raw string
 		// compare inverts ordering within a second and lets an auto-promote
 		// clobber a user rollback.
-		if prev := kube.LastDeployAt(&e); promotedAtIsNewer(prev, bTrigger) {
+		if prev := kube.LastDeployAt(e); promotedAtIsNewer(prev, bTrigger) {
 			p.logger().Info("build promote skipped (older trigger than current)",
 				"env", e.Name, "build", b.Name, "buildTrigger", bTrigger, "envPromotedAt", prev)
 			continue
@@ -3840,14 +3868,14 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 		// Idempotency: the Job name is per-(env, repository:tag), so a
 		// re-deploy of the same tag is a no-op (Job exists, already
 		// succeeded). See releaserun.JobName.
-		if shouldRunRelease(&e) && p.ReleaseRunner != nil {
+		if shouldRunRelease(e) && p.ReleaseRunner != nil {
 			// Pre-deploy snapshot: when the env opts in, snapshot its
 			// subscribed postgres addon(s) BEFORE the migration runs so a
 			// bad migration has a one-click restore. A snapshot infra
 			// failure blocks the deploy — if we promised a safety net and
 			// couldn't take it, don't proceed into the migration.
-			if shouldSnapshot(&e, p.Snapshotter) && !releaseWillSkip(ctx, p.ReleaseRunner, ns, &e) {
-				snapKeys, serr := p.snapshotBeforeRelease(ctx, ns, b, &e)
+			if shouldSnapshot(e, p.Snapshotter) && !releaseWillSkip(ctx, p.ReleaseRunner, ns, e) {
+				snapKeys, serr := p.snapshotBeforeRelease(ctx, ns, b, e)
 				if errors.Is(serr, addonop.ErrBusy) {
 					p.noteReleaseWait(ctx, ns, b, e.Name+": "+serr.Error())
 					return matched, fmt.Errorf("%w: %s waits: %w", errReleaseStillRunning, e.Name, serr)
@@ -3868,7 +3896,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 					// observeNamespace forever. The deploy never happened,
 					// no retry is possible, and the UI shows a green build
 					// while production runs the old image.
-					p.markReleaseFailed(ctx, ns, b, &e, releaserun.Result{
+					p.markReleaseFailed(ctx, ns, b, e, releaserun.Result{
 						Outcome: releaserun.OutcomeFailed,
 						Message: "pre-deploy snapshot failed: " + serr.Error(),
 					})
@@ -3877,7 +3905,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 				p.logger().Info("pre-deploy snapshot taken",
 					"env", e.Name, "build", b.Name, "keys", snapKeys)
 			}
-			res, rerr := p.ReleaseRunner.Run(ctx, ns, &e, b.Spec.Image)
+			res, rerr := p.ReleaseRunner.Run(ctx, ns, e, b.Spec.Image)
 			// The hook can run for minutes; a Cancel in that window
 			// (which also deletes the release Job) must win over both
 			// the CAS promote and a release-failed stamp.
@@ -3889,7 +3917,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 			if errors.Is(rerr, addonop.ErrBusy) {
 				// Not started; the next tick tries again, with a snapshot of
 				// what the database is by then.
-				if err := p.forgetSnapshot(ctx, ns, b, &e); err != nil {
+				if err := p.forgetSnapshot(ctx, ns, b, e); err != nil {
 					return matched, err
 				}
 				p.noteReleaseWait(ctx, ns, b, e.Name+": "+strings.TrimPrefix(rerr.Error(), "release hook: "))
@@ -3923,7 +3951,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 				// retry path at all. Failing loudly is recoverable (the
 				// release Job is keyed per env+tag, so a re-trigger is
 				// idempotent); failing silently-green is not.
-				p.markReleaseFailed(ctx, ns, b, &e, releaserun.Result{
+				p.markReleaseFailed(ctx, ns, b, e, releaserun.Result{
 					Outcome: releaserun.OutcomeFailed,
 					Message: "release hook could not be started (infra error): " + rerr.Error(),
 				})
@@ -3933,7 +3961,7 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 				releaseBlocked = true
 				p.logger().Warn("release hook failed — skipping image promote",
 					"env", e.Name, "build", b.Name, "outcome", res.Outcome, "job", res.JobName, "msg", res.Message)
-				p.markReleaseFailed(ctx, ns, b, &e, res)
+				p.markReleaseFailed(ctx, ns, b, e, res)
 				continue
 			}
 			if res.Skipped {
@@ -4082,11 +4110,11 @@ func (p *Poller) promoteToFromServiceConsumers(ctx context.Context, ns string, b
 		}
 		workerPromoted := 0
 		for j := range rawEnvs.Items {
-			var e kube.KusoEnvironment
-			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(rawEnvs.Items[j].Object, &e); err != nil {
+			e, err := kube.DecodeEnvironment(&rawEnvs.Items[j])
+			if err != nil {
 				continue
 			}
-			if !previewPromotionAllowed(b, &e, false) {
+			if !previewPromotionAllowed(b, e, false) {
 				continue
 			}
 			if !promotionBranchMatches(b.Spec.Branch, e.Spec.Branch, defaultBranch) {
@@ -4094,7 +4122,7 @@ func (p *Poller) promoteToFromServiceConsumers(ctx context.Context, ns string, b
 			}
 			// Parsed-time compare (see promotedAtIsNewer) — raw string
 			// compare is unsound across whole-second vs fractional stamps.
-			if prev := kube.LastDeployAt(&e); promotedAtIsNewer(prev, bTrigger) {
+			if prev := kube.LastDeployAt(e); promotedAtIsNewer(prev, bTrigger) {
 				continue
 			}
 			promoted, err := p.promoteEnvImageCAS(ctx, ns, e.Name, b.Name, bTrigger, pinned())
@@ -4229,6 +4257,7 @@ func (s *Service) repointCrons(ctx context.Context, ns, project, sourceShortName
 			pinned := img
 			live.Spec.Image = &pinned
 			if perr == nil {
+				live.Annotations = kube.WithUnsetMounts(live.Annotations, prod)
 				live.Spec.EnvFromSecrets = prod.Spec.EnvFromSecrets
 				live.Spec.Env = cronspkg.EnvForCron(prod.Spec.EnvVars)
 				live.Spec.SecurityContext = prod.Spec.SecurityContext

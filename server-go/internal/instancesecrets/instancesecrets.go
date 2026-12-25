@@ -20,7 +20,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/kube"
 )
@@ -67,7 +66,7 @@ func (s *Service) SetKey(ctx context.Context, key, value string) error {
 	// Re-read + Update under RetryOnConflict so two concurrent SetKey /
 	// UnsetKey calls don't clobber each other: a stale resourceVersion
 	// would otherwise let the second write drop the first key.
-	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	return kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 		sec, err := s.Kube.Clientset.CoreV1().Secrets(s.Namespace).Get(ctx, SecretName, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
 			fresh := &corev1.Secret{
@@ -108,7 +107,7 @@ func (s *Service) SetKey(ctx context.Context, key, value string) error {
 func (s *Service) UnsetKey(ctx context.Context, key string) error {
 	// RetryOnConflict so a concurrent SetKey/UnsetKey on the same Secret
 	// doesn't clobber the other's change via a stale resourceVersion.
-	return retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	return kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 		sec, err := s.Kube.Clientset.CoreV1().Secrets(s.Namespace).Get(ctx, SecretName, metav1.GetOptions{})
 		if apierrors.IsNotFound(err) {
 			return nil

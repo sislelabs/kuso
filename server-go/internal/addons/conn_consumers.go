@@ -43,7 +43,7 @@ func connDataEqual(a, b map[string][]byte) bool {
 // and the caller's write still stands.
 func (s *Service) restartConnConsumers(ctx context.Context, ns, connName string) {
 	envs, err := s.Kube.ListKusoEnvironmentsFiltered(ctx, ns, "", func(u *unstructured.Unstructured) bool {
-		return mentions(u.Object["spec"], connName)
+		return mentions(kube.UnfilteredEnv(u).Object["spec"], connName)
 	})
 	if err != nil {
 		slog.Default().Warn("addons: list envs to restart conn consumers", "conn", connName, "err", err)
@@ -54,6 +54,9 @@ func (s *Service) restartConnConsumers(ctx context.Context, ns, connName string)
 	for _, e := range envs {
 		if !envReadsConn(e.Spec.EnvFromSecrets, e.Spec.EnvVars, connName) {
 			continue
+		}
+		if _, err := s.Kube.RenewUnsetMounts(ctx, &e); err != nil {
+			slog.Default().Warn("addons: renew what a conn consumer mounts", "env", e.Name, "conn", connName, "err", err)
 		}
 		if _, err := s.Kube.Clientset.AppsV1().Deployments(ns).Patch(ctx, e.Name, types.StrategicMergePatchType, patch, metav1.PatchOptions{}); err != nil {
 			slog.Default().Warn("addons: restart conn consumer", "env", e.Name, "conn", connName, "err", err)

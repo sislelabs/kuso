@@ -97,3 +97,22 @@ func TestMirrorExternalSecret_NoPoolerKeysWhenDisabled(t *testing.T) {
 		t.Error("POOLER_URL present with no pooler enabled")
 	}
 }
+
+// A provider's Secret often has no POSTGRES_DB; the pooler URL then named the
+// database "postgres" while DATABASE_URL named the app's.
+func TestPoolerConnKeys_SameDatabaseAsDatabaseURL(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct{ dsn, db, want string }{
+		"only in the URL":  {"postgres://u:pw@ext:5432/shop?sslmode=require", "", "/shop?"},
+		"URL wins":         {"postgres://u:pw@ext:5432/shop", "other", "/shop?"},
+		"URL without one":  {"postgres://u:pw@ext:5432", "other", "/other?"},
+		"neither names it": {"", "", "/postgres?"},
+	} {
+		got := string(poolerConnKeys("a-db", &kube.KusoAddonPooler{Enabled: true}, map[string][]byte{
+			"POSTGRES_USER": []byte("u"), "POSTGRES_PASSWORD": []byte("pw"), "POSTGRES_DB": []byte(tc.db), "DATABASE_URL": []byte(tc.dsn),
+		})["POOLER_URL"])
+		if !strings.Contains(got, tc.want) {
+			t.Errorf("%s: %s, want %s", name, got, tc.want)
+		}
+	}
+}

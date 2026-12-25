@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { extractFailureLines, hintLineNumber } from "./logs";
+import { createBuildLogFeed, extractFailureLines, hintLineNumber } from "./logs";
 
 describe("extractFailureLines", () => {
   it("returns buildkit's failure summary block when present", () => {
@@ -42,5 +42,31 @@ describe("hintLineNumber", () => {
     expect(hintLineNumber(log, "fatal: Remote branch main…")).toBe(3);
     expect(hintLineNumber(log, "something else")).toBe(0);
     expect(hintLineNumber(log, "")).toBe(0);
+  });
+});
+
+describe("createBuildLogFeed", () => {
+  const line = (sec: number, text = `#${sec}`) => ({ pod: "b-1", ts: `2026-12-24T10:00:0${sec}.5Z`, stream: "stdout", line: text });
+
+  it("adds only what a reconnect hasn't shown yet", () => {
+    const feed = createBuildLogFeed();
+    feed.open();
+    expect([line(1), line(2)].map(feed.take)).toEqual(["add", "add"]);
+    feed.open();
+    expect([line(1), line(2), line(3)].map(feed.take)).toEqual(["drop", "drop", "add"]);
+  });
+
+  it("starts over when the reconnect brings the stored log", () => {
+    const feed = createBuildLogFeed();
+    feed.open();
+    feed.take(line(1));
+    feed.open();
+    expect(["a", "b"].map((l) => feed.take({ pod: "b-1", line: l }))).toEqual(["restart", "add"]);
+  });
+
+  it("adds the stored log of a first connect", () => {
+    const feed = createBuildLogFeed();
+    feed.open();
+    expect(["a", "b"].map((l) => feed.take({ pod: "b-1", line: l }))).toEqual(["add", "add"]);
   });
 });

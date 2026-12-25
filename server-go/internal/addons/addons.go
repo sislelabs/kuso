@@ -515,8 +515,12 @@ func validateStorageSize(s string) error {
 	if strings.ContainsAny(s, " \t\r\n") {
 		return fmt.Errorf("storageSize must not contain whitespace")
 	}
-	if _, err := resource.ParseQuantity(s); err != nil {
+	q, err := resource.ParseQuantity(s)
+	if err != nil {
 		return fmt.Errorf("storageSize %q is not a valid quantity (e.g. 10Gi, 500Mi)", s)
+	}
+	if q.Sign() <= 0 {
+		return fmt.Errorf("storageSize %q must be more than zero (e.g. 10Gi)", s)
 	}
 	return nil
 }
@@ -524,17 +528,16 @@ func validateStorageSize(s string) error {
 // validateResources lets only quantities through: the chart renders the
 // block as it is.
 func validateResources(res map[string]any) error {
-	for section, raw := range res {
-		values, ok := raw.(map[string]any)
-		if !ok || (section != "requests" && section != "limits") {
-			return fmt.Errorf("%w: resources takes only requests and limits", ErrInvalid)
-		}
+	for _, section := range []string{"requests", "limits"} {
+		values, _ := res[section].(map[string]any)
 		for name, v := range values {
-			q, _ := v.(string)
-			if n, err := resource.ParseQuantity(q); err != nil || n.Sign() < 0 || !slices.Contains([]string{"cpu", "memory", "ephemeral-storage"}, name) {
-				return fmt.Errorf("%w: resources.%s.%s %q: want a quantity of cpu, memory or ephemeral-storage (e.g. 250m, 512Mi)", ErrInvalid, section, name, q)
+			if _, ok := v.(string); !ok || !slices.Contains([]string{"cpu", "memory", "ephemeral-storage"}, name) {
+				return fmt.Errorf("%w: resources.%s.%s %v: want a quantity of cpu, memory or ephemeral-storage (e.g. 250m, 512Mi)", ErrInvalid, section, name, v)
 			}
 		}
+	}
+	if err := kube.CheckResources(res); err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalid, err.Error())
 	}
 	return nil
 }
@@ -1132,15 +1135,6 @@ type AddonPoolerPatch struct {
 	PoolSize        *int32  `json:"poolSize,omitempty"`
 }
 
-// cronExpr5 matches a standard five-field cron expression. Mirrors
-// crons.cronExpr (kept private there) — duplicated rather than
-// imported to avoid a cross-package dependency just for one regex.
-// The chart's CronJob template forwards whatever string we set, so
-// the validator's only job is to refuse obvious typos at the API
-// boundary; helm-operator + kube would also reject malformed values
-// downstream, just with a worse error.
-var cronExpr5 = regexp.MustCompile(`^[\d\*\/\,\-\?]+\s+[\d\*\/\,\-\?]+\s+[\d\*\/\,\-\?]+\s+[\d\*\/\,\-\?]+\s+[\d\*\/\,\-\?]+$`)
-
 // Update applies the partial UpdateAddonRequest to a KusoAddon CR.
 // Unset fields stay as they are. Helm-operator picks up the spec
 // change on its next reconcile (or via watch) and re-renders.
@@ -1271,6 +1265,11 @@ func (s *Service) SetPlacement(ctx context.Context, project, name string, p *kub
 		return err
 	}
 	if cur, err := s.Kube.GetKusoAddon(ctx, ns, fqn); err == nil && addonOwnedByProject(cur, project) && !reflect.DeepEqual(cur.Spec.Placement, p) {
+		if p != nil {
+			if err := s.placementKeepsData(ctx, ns, fqn, func(n *corev1.Node) bool { return placement.Matches(p, n.Name, n.Labels) }); err != nil {
+				return err
+			}
+		}
 		_, done, err := s.beginOp(ctx, ns, fqn, addonop.Resize, addonop.StartTTL)
 		if err != nil {
 			return err
@@ -2068,7 +2067,8 @@ func (s *Service) refreshPass(ctx context.Context, project, onlyScope string, se
 			// postgres addon publishes the same keys, so an alphabetical list let
 			// "psdb" beat "db-staging" and pointed staging's DIRECT_URL at
 			// production. See kube.CloneConnsLast.
-			live.Spec.EnvFromSecrets = kube.CloneConnsLast(perEnv, live.Labels[kube.LabelEnv])
+			live.Spec.EnvFromSecrets = kube.CloneConnsLast(perEnv, live.Labels[kube.LabelEnv],
+				kube.ServiceSecretName(live.Labels[kube.LabelProject], live.Labels[kube.LabelService]))
 			return nil
 		}
 		// The list is live: an env that is right in it needs no write, and
@@ -2322,7 +2322,12 @@ func poolerConnKeys(addonFQN string, pooler *kube.KusoAddonPooler, data map[stri
 	}
 	user := string(data["POSTGRES_USER"])
 	pass := string(data["POSTGRES_PASSWORD"])
+	// The app's DATABASE_URL names the database it uses; POSTGRES_DB is often
+	// missing from a provider's Secret.
 	db := string(data["POSTGRES_DB"])
+	if u, err := url.Parse(string(data["DATABASE_URL"])); err == nil && strings.Trim(u.Path, "/") != "" {
+		db = strings.Trim(u.Path, "/")
+	}
 	if user == "" || pass == "" {
 		// Without credentials the URL would be unusable; the host/port keys
 		// alone are still worth publishing.
@@ -2338,7 +2343,7 @@ func poolerConnKeys(addonFQN string, pooler *kube.KusoAddonPooler, data map[stri
 		"POOLER_HOST": []byte(addonFQN + "-pooler"),
 		"POOLER_PORT": []byte("6432"),
 		"POOLER_URL": []byte(fmt.Sprintf("postgres://%s:%s@%s-pooler:6432/%s?sslmode=disable",
-			user, url.QueryEscape(pass), addonFQN, db)),
+			user, url.QueryEscape(pass), addonFQN, url.PathEscape(db))),
 	}
 }
 
@@ -2752,11 +2757,12 @@ func (s *Service) updateMutation(ctx context.Context, ns, project, name string, 
 			if req.Backup.Schedule != nil {
 				s := strings.TrimSpace(*req.Backup.Schedule)
 				// Empty disables the cronjob — that's the canonical "turn
-				// off backups" path. Non-empty must look like a five-field
-				// cron expression so the user sees the error here, not
-				// when the cronjob fails to parse hours later.
-				if s != "" && !cronExpr5.MatchString(s) {
-					return fmt.Errorf("%w: backup schedule %q must be a 5-field cron expression (e.g. `0 3 * * *`)", ErrInvalid, s)
+				// off backups" path.
+				if s != "" {
+					var err error
+					if s, err = normalizeBackupSchedule(s); err != nil {
+						return err
+					}
 				}
 				// Only a changed schedule is checked, so re-applying an
 				// existing config (kuso apply) keeps working.

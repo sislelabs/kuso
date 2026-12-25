@@ -25,7 +25,7 @@ import (
 //
 //   - POST /login/oauth/access_token  → opaque access_token + token_type
 //   - GET  /user                       → {id, login, name, email}
-//   - GET  /user/emails                → list (only hit if /user.email is empty)
+//   - GET  /user/emails                → list of addresses, verified or not
 //
 // Tests configure GithubOAuth.Cfg.Endpoint.TokenURL at the mock and
 // GithubOAuth.APIBase at the mock so both halves of the exchange
@@ -39,6 +39,9 @@ type githubMock struct {
 	exchanges   int
 	userHits    int
 	emailHits   int
+	// emailsStatus != 0 makes /user/emails fail with it.
+	emailsStatus int
+	emailsHeader map[string]string
 }
 
 func newGithubMock(t *testing.T) *githubMock {
@@ -53,6 +56,7 @@ func newGithubMock(t *testing.T) *githubMock {
 			"email":      "octocat@github.example",
 			"avatar_url": "https://example.invalid/octocat.png",
 		},
+		emails: []map[string]any{{"email": "octocat@github.example", "primary": true, "verified": true}},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/login/oauth/access_token", func(w http.ResponseWriter, r *http.Request) {
@@ -84,6 +88,14 @@ func newGithubMock(t *testing.T) *githubMock {
 	})
 	mux.HandleFunc("/user/emails", func(w http.ResponseWriter, r *http.Request) {
 		gm.emailHits++
+		if gm.emailsStatus != 0 {
+			for k, v := range gm.emailsHeader {
+				w.Header().Set(k, v)
+			}
+			w.WriteHeader(gm.emailsStatus)
+			_, _ = w.Write([]byte(`{"message":"Resource not accessible by integration"}`))
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(gm.emails)
 	})
@@ -296,9 +308,7 @@ func TestOAuth_RejectsStateMismatch(t *testing.T) {
 	}
 	cbRR := httptest.NewRecorder()
 	r.ServeHTTP(cbRR, cbReq)
-	if cbRR.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d body=%q", cbRR.Code, cbRR.Body.String())
-	}
+	wantLoginError(t, cbRR, "expired")
 }
 
 // TestOAuth_ForwardsAppInstallRedirect covers the self-heal for a
@@ -343,9 +353,7 @@ func TestOAuth_RejectsMissingStateCookie(t *testing.T) {
 		nil)
 	cbRR := httptest.NewRecorder()
 	r.ServeHTTP(cbRR, cbReq)
-	if cbRR.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400, got %d", cbRR.Code)
-	}
+	wantLoginError(t, cbRR, "expired")
 	if gm.exchanges != 0 {
 		t.Errorf("must not have exchanged code without valid state cookie; exchanges=%d", gm.exchanges)
 	}
@@ -365,9 +373,7 @@ func TestOAuth_RejectsMissingCode(t *testing.T) {
 	}
 	cbRR := httptest.NewRecorder()
 	r.ServeHTTP(cbRR, cbReq)
-	if cbRR.Code != http.StatusBadRequest {
-		t.Fatalf("expected 400 on missing code, got %d", cbRR.Code)
-	}
+	wantLoginError(t, cbRR, "failed")
 }
 
 func TestOAuth_FallsBackToUserEmailsWhenPrimaryHidden(t *testing.T) {
@@ -394,6 +400,64 @@ func TestOAuth_FallsBackToUserEmailsWhenPrimaryHidden(t *testing.T) {
 	}
 	if user.Email != "real@example.com" {
 		t.Errorf("email fallback failed: %q", user.Email)
+	}
+}
+
+// An App made before kuso asked for the email permission can't list the
+// addresses. Sign-up still works, on the address GitHub gives the account,
+// and never on the public one, which nothing says is verified.
+func TestOAuth_SignUpWithoutEmailPermission(t *testing.T) {
+	for _, public := range []any{nil, "someone@example.com"} {
+		r, _, gm, d := newOAuthHarness(t)
+		gm.user["email"] = public
+		gm.emailsStatus = http.StatusForbidden
+		if err := d.CreateUser(context.Background(), db.CreateUserInput{
+			ID: "local", Username: "someone", Email: "someone@example.com", PasswordHash: "x", IsActive: true,
+		}); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if rr := drive(t, r, gm); rr.Header().Get("Location") != "/?login=ok" {
+				t.Fatalf("public email %v: callback %d to %q", public, rr.Code, rr.Header().Get("Location"))
+			}
+		}
+		u, err := d.FindUserByUsername(context.Background(), "octocat")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if u.Email != "424242+octocat@users.noreply.github.com" || u.ID == "local" {
+			t.Errorf("public email %v: signed in as %s <%s>", public, u.ID, u.Email)
+		}
+	}
+}
+
+func TestOAuth_SignUpRefusedWithoutVerifiedEmail(t *testing.T) {
+	for name, set := range map[string]func(gm *githubMock){
+		"unverified": func(gm *githubMock) {
+			gm.emails = []map[string]any{{"email": "octocat@github.example", "primary": true, "verified": false}}
+		},
+		"outage": func(gm *githubMock) { gm.emailsStatus = http.StatusBadGateway },
+		"rate limit": func(gm *githubMock) {
+			gm.emailsStatus, gm.emailsHeader = http.StatusForbidden, map[string]string{"X-RateLimit-Remaining": "0"}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r, _, gm, d := newOAuthHarness(t)
+			verified := gm.emails
+			set(gm)
+			wantLoginError(t, drive(t, r, gm), "no_email")
+			if _, err := d.FindUserByUsername(context.Background(), "octocat"); err == nil {
+				t.Error("an account was created")
+			}
+			// Someone who has an account doesn't need the email to sign in.
+			gm.emails, gm.emailsStatus = verified, 0
+			for _, step := range []string{"sign-up", "existing user"} {
+				if loc := drive(t, r, gm).Header().Get("Location"); loc != "/?login=ok" {
+					t.Fatalf("%s went to %q", step, loc)
+				}
+				set(gm)
+			}
+		})
 	}
 }
 
@@ -472,9 +536,7 @@ func TestOAuth_UsernameCollision_LocalAccount_Rejected(t *testing.T) {
 	}
 
 	rr := drive(t, r, gm)
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("status: %d (want 409) body=%q", rr.Code, rr.Body.String())
-	}
+	wantLoginError(t, rr, "conflict")
 	if jwtCookie(rr) != nil {
 		t.Error("session cookie issued despite account collision")
 	}
@@ -498,9 +560,7 @@ func TestOAuth_EmailCollision_Rejected(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	rr := drive(t, r, gm)
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("status: %d (want 409) body=%q", rr.Code, rr.Body.String())
-	}
+	wantLoginError(t, rr, "conflict")
 	if jwtCookie(rr) != nil {
 		t.Error("session cookie issued despite email collision")
 	}
@@ -625,9 +685,7 @@ func TestOAuth2_StubAccountUsernameCollision_NotAutoLinked(t *testing.T) {
 	}
 
 	rr := driveOAuth2(t, r, code)
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("status: %d (want 409) body=%q", rr.Code, rr.Body.String())
-	}
+	wantLoginError(t, rr, "conflict")
 	if jwtCookie(rr) != nil {
 		t.Error("session cookie issued for unproven oauth2 username collision")
 	}
@@ -654,9 +712,7 @@ func TestOAuth_StubAccountWithoutLink_Rejected(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	rr := drive(t, r, gm)
-	if rr.Code != http.StatusConflict {
-		t.Fatalf("status: %d (want 409) body=%q", rr.Code, rr.Body.String())
-	}
+	wantLoginError(t, rr, "conflict")
 	if jwtCookie(rr) != nil {
 		t.Error("session cookie issued for unproven stub-account collision")
 	}
@@ -680,9 +736,7 @@ func TestOAuth_DisabledUser_Unauthorized(t *testing.T) {
 	}
 
 	rr := drive(t, r, gm)
-	if rr.Code != http.StatusUnauthorized {
-		t.Fatalf("status: %d (want 401) body=%q", rr.Code, rr.Body.String())
-	}
+	wantLoginError(t, rr, "disabled")
 	if jwtCookie(rr) != nil {
 		t.Error("session cookie issued for a disabled account")
 	}
@@ -772,4 +826,94 @@ func TestOAuth_CallbackClearsStateCookie(t *testing.T) {
 		}
 	}
 	t.Fatalf("callback did not clear the state cookie: %+v", rr.Result().Cookies())
+}
+
+// wantLoginError checks a failed sign-in ends on /login with a reason and no
+// session.
+func wantLoginError(t *testing.T, rr *httptest.ResponseRecorder, reason string) {
+	t.Helper()
+	loc, err := url.Parse(rr.Header().Get("Location"))
+	if rr.Code != http.StatusFound || err != nil || loc.Path != "/login" || loc.Query().Get("error") != reason {
+		t.Fatalf("got %d to %q, want a redirect to /login?error=%s", rr.Code, rr.Header().Get("Location"), reason)
+	}
+	if jwtCookie(rr) != nil {
+		t.Error("session cookie issued by a failed sign-in")
+	}
+}
+
+// signInFrom starts a sign-in with ?next= and returns the callback's answer
+// to the given query.
+func signInFrom(t *testing.T, r http.Handler, next string, answer url.Values) *httptest.ResponseRecorder {
+	t.Helper()
+	// Starts are capped per address, and these all come from one.
+	handlers.ResetRateLimiterForTesting()
+	startRR := httptest.NewRecorder()
+	r.ServeHTTP(startRR, httptest.NewRequest(http.MethodGet, "/api/auth/github?next="+url.QueryEscape(next), nil))
+	if startRR.Code != http.StatusFound {
+		t.Fatalf("next=%q: start answered %d: %s", next, startRR.Code, startRR.Body)
+	}
+	loc, err := url.Parse(startRR.Header().Get("Location"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	answer.Set("state", loc.Query().Get("state"))
+	req := httptest.NewRequest(http.MethodGet, "/api/auth/github/callback?"+answer.Encode(), nil)
+	for _, c := range startRR.Result().Cookies() {
+		req.AddCookie(c)
+	}
+	rr := httptest.NewRecorder()
+	r.ServeHTTP(rr, req)
+	return rr
+}
+
+func TestOAuth_ReturnsToThePageAskedFor(t *testing.T) {
+	r, _, gm, _ := newOAuthHarness(t)
+	const page = "/projects/shop/services/web?tab=logs&env=staging"
+	for next, want := range map[string]string{
+		page:                             page,
+		"":                               "/?login=ok",
+		"https://evil.example/":          "/?login=ok",
+		"//evil.example/":                "/?login=ok",
+		"///evil.example/":               "/?login=ok",
+		`/\evil.example/`:                "/?login=ok",
+		`\\evil.example/`:                "/?login=ok",
+		"/\t/evil.example/":              "/?login=ok",
+		"/\n/evil.example/":              "/?login=ok",
+		"/%2f/evil.example/":             "/?login=ok",
+		"/%5cevil.example/":              "/?login=ok",
+		"/%09/evil.example/":             "/%09/evil.example/",
+		"javascript:alert(1)":            "/?login=ok",
+		"/.//evil.example/":              "/?login=ok",
+		"/x/..//evil.example/":           "/?login=ok",
+		"/projects/%2e%2e//evil.example": "/?login=ok",
+		"/projects/shop/":                "/projects/shop/",
+		"/x#/../api/auth/logout":         "/?login=ok",
+		"/x#/../login":                   "/?login=ok",
+		"/projects/a?tab=logs#x":         "/projects/a?tab=logs#x",
+		"/api/auth/logout":               "/?login=ok",
+		"/projects/../api/auth/logout":   "/?login=ok",
+		"/%61pi/invites/x":               "/?login=ok",
+		"/login?next=/login":             "/?login=ok",
+		"/" + strings.Repeat("a", 3000):  "/?login=ok",
+	} {
+		rr := signInFrom(t, r, next, url.Values{"code": {gm.wantCode}})
+		got := rr.Header().Get("Location")
+		if rr.Code != http.StatusFound || got != want {
+			t.Errorf("next=%q: got %d to %q, want %q", next, rr.Code, got, want)
+		}
+		base, _ := url.Parse("https://kuso.example/api/auth/github/callback")
+		if u, err := base.Parse(got); err != nil || u.Host != "kuso.example" {
+			t.Errorf("next=%q leaves the site: %q", next, got)
+		}
+	}
+}
+
+func TestOAuth_DeniedAtTheProvider(t *testing.T) {
+	r, _, _, _ := newOAuthHarness(t)
+	rr := signInFrom(t, r, "/projects/shop", url.Values{"error": {"access_denied"}})
+	wantLoginError(t, rr, "denied")
+	loc, _ := url.Parse(rr.Header().Get("Location"))
+	if loc.Query().Get("next") != "/projects/shop" {
+		t.Errorf("the page asked for is lost: %q", rr.Header().Get("Location"))
+	}
 }

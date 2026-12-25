@@ -12,7 +12,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -75,23 +77,117 @@ type mountable interface {
 	Get(string, http.HandlerFunc)
 }
 
+// begin sends the browser to the provider. The state is kept in a cookie and
+// in the OAuthState table, together with the page to return to (?next=).
+func (h *OAuthHandler) begin(w http.ResponseWriter, r *http.Request, authCodeURL func(state string) string) {
+	next := safeNextPath(r.URL.Query().Get("next"))
+	state, err := auth.NewState()
+	if err != nil {
+		h.fail(w, r, "state", next, err)
+		return
+	}
+	if err := h.DB.MintOAuthState(r.Context(), state, next); err != nil {
+		h.fail(w, r, "mint state", next, err)
+		return
+	}
+	setStateCookie(w, r, state)
+	http.Redirect(w, r, authCodeURL(state), http.StatusFound)
+}
+
+// finishAuthorize checks the state of a provider callback and returns its
+// code and the page to return to. On failure it has already answered.
+func (h *OAuthHandler) finishAuthorize(w http.ResponseWriter, r *http.Request) (code, next string, ok bool) {
+	q := r.URL.Query()
+	if !verifyStateCookie(r) {
+		redirectToLogin(w, r, loginErrExpired, "")
+		return "", "", false
+	}
+	clearStateCookie(w, r)
+	// Single-use: a replayed callback finds its state already consumed.
+	next, err := h.DB.ConsumeOAuthState(r.Context(), q.Get("state"), 10*time.Minute)
+	if errors.Is(err, db.ErrStateAlreadyConsumed) {
+		redirectToLogin(w, r, loginErrExpired, "")
+		return "", "", false
+	}
+	if err != nil {
+		h.fail(w, r, "consume state", "", err)
+		return "", "", false
+	}
+	next = safeNextPath(next)
+	if q.Get("error") == "access_denied" {
+		redirectToLogin(w, r, loginErrDenied, next)
+		return "", "", false
+	}
+	code = q.Get("code")
+	if code == "" {
+		h.Logger.Warn("oauth: provider returned no code", "error", q.Get("error"), "description", q.Get("error_description"))
+		redirectToLogin(w, r, loginErrFailed, next)
+		return "", "", false
+	}
+	return code, next, true
+}
+
+// Reasons /login?error= understands (web/src/features/auth/sso.ts). A
+// failed sign-in is a page load, so the answer has to be a page.
+const (
+	loginErrDenied   = "denied"
+	loginErrExpired  = "expired"
+	loginErrDisabled = "disabled"
+	loginErrConflict = "conflict"
+	loginErrNoEmail  = "no_email"
+	loginErrFailed   = "failed"
+)
+
+func redirectToLogin(w http.ResponseWriter, r *http.Request, reason, next string) {
+	q := url.Values{"error": {reason}}
+	if next != "" {
+		q.Set("next", next)
+	}
+	http.Redirect(w, r, "/login?"+q.Encode(), http.StatusFound)
+}
+
+// safeNextPath returns raw when it is a page of this UI, else "". The value
+// comes from the query string, so anything a browser could read as another
+// host is refused (it drops tabs and newlines and takes "\" for "/"), and so
+// are API routes, which could act on the fresh session.
+func safeNextPath(raw string) string {
+	if len(raw) > 2048 || !strings.HasPrefix(raw, "/") {
+		return ""
+	}
+	if strings.ContainsFunc(raw, func(c rune) bool { return c < 0x20 || c == 0x7f || c == '\\' }) {
+		return ""
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "" || u.Host != "" || u.User != nil {
+		return ""
+	}
+	clean := path.Clean(u.Path)
+	// Dot segments and doubled slashes ("/.//evil.com") read as a host once
+	// the browser has resolved them.
+	if (clean != u.Path && clean+"/" != u.Path) || strings.Contains(u.Path, "\\") {
+		return ""
+	}
+	// http.Redirect cleans everything before the "?", fragment included, so
+	// "/x#/../api" would leave as "/api".
+	sent, _, _ := strings.Cut(raw, "?")
+	if c := path.Clean(sent); c != sent && c+"/" != sent {
+		return ""
+	}
+	for _, prefix := range []string{"/api", "/ws", "/login"} {
+		if clean == prefix || strings.HasPrefix(clean, prefix+"/") {
+			return ""
+		}
+	}
+	return raw
+}
+
 // GithubStart writes a state cookie + persists the state in the
 // OAuthState DB table for single-use enforcement. Redirects to GH.
 func (h *OAuthHandler) GithubStart(w http.ResponseWriter, r *http.Request) {
 	if !h.requireOAuthDB(w) {
 		return
 	}
-	state, err := auth.NewState()
-	if err != nil {
-		h.fail(w, "state", err)
-		return
-	}
-	if err := h.DB.MintOAuthState(r.Context(), state, ""); err != nil {
-		h.fail(w, "mint state", err)
-		return
-	}
-	setStateCookie(w, r, state)
-	http.Redirect(w, r, h.Github.AuthCodeURL(state), http.StatusFound)
+	h.begin(w, r, h.Github.AuthCodeURL)
 }
 
 // GithubCallback exchanges the code, upserts the local user, and
@@ -118,32 +214,15 @@ func (h *OAuthHandler) GithubCallback(w http.ResponseWriter, r *http.Request) {
 	if !h.requireOAuthDB(w) {
 		return
 	}
-	if !verifyStateCookie(r) {
-		writeErr(w, http.StatusBadRequest, "state mismatch")
-		return
-	}
-	clearStateCookie(w, r)
-	// Single-use enforcement — replay protection. ConsumeOAuthState
-	// is atomic in Postgres (UPDATE … WHERE consumed=false); the
-	// second callback for the same state lands here with 0 rows
-	// affected and we bail.
-	{
-		state := r.URL.Query().Get("state")
-		if err := h.DB.ConsumeOAuthState(r.Context(), state, 10*time.Minute); err != nil {
-			writeErr(w, http.StatusBadRequest, "state already used or expired")
-			return
-		}
-	}
-	code := r.URL.Query().Get("code")
-	if code == "" {
-		writeErr(w, http.StatusBadRequest, "missing code")
+	code, next, ok := h.finishAuthorize(w, r)
+	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	prof, tok, err := h.Github.Exchange(ctx, code)
 	if err != nil {
-		h.fail(w, "github exchange", err)
+		h.fail(w, r, "github exchange", next, err)
 		return
 	}
 	// Invite redemption: if the user came from /api/invites/redeem/oauth/start,
@@ -164,7 +243,7 @@ func (h *OAuthHandler) GithubCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	jwt, user, err := h.loginAndIssue(ctx, prof, "oauth2", inviteToken)
 	if err != nil {
-		h.failLogin(w, "github login", err)
+		h.failLogin(w, r, "github login", next, err)
 		return
 	}
 	h.stampLogin(ctx, r, user)
@@ -178,7 +257,7 @@ func (h *OAuthHandler) GithubCallback(w http.ResponseWriter, r *http.Request) {
 			AccessToken: nullStringFrom(access),
 		})
 	}
-	redirectWithJWT(w, r, jwt)
+	redirectWithJWT(w, r, jwt, next)
 }
 
 // OAuth2Start kicks off the generic OAuth2 flow.
@@ -186,17 +265,7 @@ func (h *OAuthHandler) OAuth2Start(w http.ResponseWriter, r *http.Request) {
 	if !h.requireOAuthDB(w) {
 		return
 	}
-	state, err := auth.NewState()
-	if err != nil {
-		h.fail(w, "state", err)
-		return
-	}
-	if err := h.DB.MintOAuthState(r.Context(), state, ""); err != nil {
-		h.fail(w, "mint state", err)
-		return
-	}
-	setStateCookie(w, r, state)
-	http.Redirect(w, r, h.OAuth2.AuthCodeURL(state), http.StatusFound)
+	h.begin(w, r, h.OAuth2.AuthCodeURL)
 }
 
 // OAuth2Callback handles the generic OAuth2 callback.
@@ -204,37 +273,24 @@ func (h *OAuthHandler) OAuth2Callback(w http.ResponseWriter, r *http.Request) {
 	if !h.requireOAuthDB(w) {
 		return
 	}
-	if !verifyStateCookie(r) {
-		writeErr(w, http.StatusBadRequest, "state mismatch")
-		return
-	}
-	clearStateCookie(w, r)
-	{
-		state := r.URL.Query().Get("state")
-		if err := h.DB.ConsumeOAuthState(r.Context(), state, 10*time.Minute); err != nil {
-			writeErr(w, http.StatusBadRequest, "state already used or expired")
-			return
-		}
-	}
-	code := r.URL.Query().Get("code")
-	if code == "" {
-		writeErr(w, http.StatusBadRequest, "missing code")
+	code, next, ok := h.finishAuthorize(w, r)
+	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	prof, _, err := h.OAuth2.Exchange(ctx, code)
 	if err != nil {
-		h.fail(w, "oauth2 exchange", err)
+		h.fail(w, r, "oauth2 exchange", next, err)
 		return
 	}
 	jwt, user, err := h.loginAndIssue(ctx, prof, "oauth2", "")
 	if err != nil {
-		h.failLogin(w, "oauth2 login", err)
+		h.failLogin(w, r, "oauth2 login", next, err)
 		return
 	}
 	h.stampLogin(ctx, r, user)
-	redirectWithJWT(w, r, jwt)
+	redirectWithJWT(w, r, jwt, next)
 }
 
 // stampLogin records lastLogin + lastIp like the password path does.
@@ -249,8 +305,8 @@ func (h *OAuthHandler) stampLogin(ctx context.Context, r *http.Request, user *db
 }
 
 // Sentinel errors for the OAuth login flow. Wrapped with context via
-// fmt.Errorf("%w: …") at the emit sites; failLogin maps them to HTTP
-// statuses via errors.Is, matching the codebase's error convention.
+// fmt.Errorf("%w: …") at the emit sites; failLogin maps them to the reason
+// /login shows.
 var (
 	// errOAuthAccountConflict: the OAuth identity's username/email
 	// collides with an existing account that is NOT linked to this
@@ -259,6 +315,9 @@ var (
 	errOAuthAccountConflict = errors.New("oauth: account conflict")
 	// errOAuthAccountDisabled: the resolved account has isActive=false.
 	errOAuthAccountDisabled = errors.New("oauth: account disabled")
+	// errOAuthNoEmail: a new account needs an email and the provider gave
+	// none that can be used.
+	errOAuthNoEmail = errors.New("oauth: no email address")
 )
 
 // loginAndIssue resolves the OAuth profile to a kuso User by its
@@ -408,6 +467,16 @@ func (h *OAuthHandler) resolveOAuthUser(ctx context.Context, prof *auth.OAuthPro
 		} else if !errors.Is(err, db.ErrNotFound) {
 			return nil, fmt.Errorf("find user by email: %w", err)
 		}
+	}
+	if prof.Email == "" {
+		problem := prof.EmailProblem
+		if problem == "" {
+			problem = prof.Provider + " returned no email address for you"
+		}
+		return nil, fmt.Errorf("%w: cannot create an account: %s", errOAuthNoEmail, problem)
+	}
+	if prof.EmailProblem != "" {
+		h.Logger.Warn("oauth: new account gets a stand-in email", "provider", prof.Provider, "username", prof.Username, "email", prof.Email, "reason", prof.EmailProblem)
 	}
 	// Fresh signup. Password hash is a bcrypt of a random secret so
 	// password login is impossible — the user is OAuth-only until they
@@ -601,26 +670,27 @@ func containsStr(haystack []string, s string) bool {
 	return false
 }
 
-func (h *OAuthHandler) fail(w http.ResponseWriter, op string, err error) {
+func (h *OAuthHandler) fail(w http.ResponseWriter, r *http.Request, op, next string, err error) {
 	h.Logger.Error("oauth handler", "op", op, "err", err)
-	writeErr(w, http.StatusInternalServerError, "internal")
+	redirectToLogin(w, r, loginErrFailed, next)
 }
 
-// failLogin maps the login-flow sentinels onto HTTP statuses. Disabled
-// accounts get the same opaque 401 the local login path emits; account
-// collisions get a 409 whose body explains the conflict (the user is
-// mid-browser-redirect, so the text is what they'll see). Everything
-// else is an internal error.
-func (h *OAuthHandler) failLogin(w http.ResponseWriter, op string, err error) {
+// failLogin sends the browser back to /login with the reason the account
+// can't be used. The provider has already proven who this is, so saying that
+// the account is disabled tells nobody else anything.
+func (h *OAuthHandler) failLogin(w http.ResponseWriter, r *http.Request, op, next string, err error) {
 	switch {
 	case errors.Is(err, errOAuthAccountDisabled):
 		h.Logger.Warn("oauth: login rejected — account disabled", "op", op, "err", err)
-		writeErr(w, http.StatusUnauthorized, "unauthorized")
+		redirectToLogin(w, r, loginErrDisabled, next)
 	case errors.Is(err, errOAuthAccountConflict):
 		h.Logger.Warn("oauth: login rejected — account collision", "op", op, "err", err)
-		writeErr(w, http.StatusConflict, err.Error())
+		redirectToLogin(w, r, loginErrConflict, next)
+	case errors.Is(err, errOAuthNoEmail):
+		h.Logger.Warn("oauth: sign-up rejected — no email", "op", op, "err", err)
+		redirectToLogin(w, r, loginErrNoEmail, next)
 	default:
-		h.fail(w, op, err)
+		h.fail(w, r, op, next, err)
 	}
 }
 
@@ -721,7 +791,7 @@ func cookieMaxAgeFromJWT(tok string) int {
 }
 
 // redirectWithJWT finalises an OAuth flow by setting the HttpOnly
-// session cookie and bouncing the browser to "/?login=ok". The SPA
+// session cookie and bouncing the browser to next, or "/?login=ok". The SPA
 // reads session identity via /api/auth/session (which rides the
 // cookie); JS never sees the JWT bytes.
 //
@@ -732,9 +802,12 @@ func cookieMaxAgeFromJWT(tok string) int {
 // is dead code. Closing it removes the window where the token sits
 // in browser history / analytics referer / third-party scripts on
 // the landing page.
-func redirectWithJWT(w http.ResponseWriter, r *http.Request, jwt string) {
+func redirectWithJWT(w http.ResponseWriter, r *http.Request, jwt, next string) {
 	setJWTCookie(w, r, jwt)
-	http.Redirect(w, r, "/?login=ok", http.StatusFound)
+	if next == "" {
+		next = "/?login=ok"
+	}
+	http.Redirect(w, r, next, http.StatusFound)
 }
 
 func randomHex(n int) string {

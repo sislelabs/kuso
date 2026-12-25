@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 
+	"kuso/server/internal/addons"
 	"kuso/server/internal/audit"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/nodejoin"
@@ -296,6 +298,7 @@ func (h *KubernetesHandler) RemoveNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, "delete node: "+err.Error())
 		return
 	}
+	rebuilding := h.recordLostClaims(ctx, name, pinned)
 	// Best-effort: also clean up the host so the VM isn't left in a
 	// broken half-installed state.
 	uninstallOut := ""
@@ -308,7 +311,10 @@ func (h *KubernetesHandler) RemoveNode(w http.ResponseWriter, r *http.Request) {
 	}
 	msg := "node removed"
 	if len(pinned) > 0 {
-		msg = fmt.Sprintf("node removed with %d node-local volume(s) stranded", len(pinned))
+		msg = fmt.Sprintf("node removed with %d node-local volume(s) lost", len(pinned))
+	}
+	if len(rebuilding) > 0 {
+		msg += "; HA replicas rebuilt elsewhere: " + strings.Join(rebuilding, ", ")
 	}
 	h.Audit.Log(ctx, audit.Entry{
 		User:     auditUser(ctx),
@@ -320,7 +326,30 @@ func (h *KubernetesHandler) RemoveNode(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"removed":      name,
 		"uninstallOut": uninstallOut,
+		"rebuilding":   rebuilding,
 	})
+}
+
+// recordLostClaims hands the volumes that went with the node to the addon
+// heal loop, and returns the ones it will rebuild from another replica.
+func (h *KubernetesHandler) recordLostClaims(ctx context.Context, node string, pinned []PinnedVolume) []string {
+	out := []string{}
+	if len(pinned) == 0 || h.Addons == nil || h.DB == nil {
+		return out
+	}
+	claims := make([]addons.LostClaim, 0, len(pinned))
+	for _, p := range pinned {
+		claims = append(claims, addons.LostClaim{Namespace: p.Namespace, Name: p.PVC, UID: p.uid, Node: node})
+	}
+	lost, err := h.Addons.RecordLostClaims(ctx, h.DB, claims)
+	if err != nil {
+		h.Logger.Error("node removed, but its HA replicas can't be rebuilt: delete their volume claims by hand", "node", node, "err", err)
+		return out
+	}
+	for _, c := range lost {
+		out = append(out, c.Namespace+"/"+c.Name)
+	}
+	return out
 }
 
 // PutNodeLabels replaces the kuso-managed labels for a node. Body is
@@ -453,37 +482,34 @@ func (h *KubernetesHandler) PutNodeLabels(w http.ResponseWriter, r *http.Request
 
 // reconcileRegionTaint ensures spec.taints contains exactly one kuso
 // region taint matching desiredValue (empty string = remove the taint).
-// We send the full taint list so SMP doesn't merge — which is the
-// only way to make a kube taint go away via patch.
+// A JSON merge patch replaces the list, the only way to make a taint go
+// away, so it carries the resourceVersion it was read at: a taint someone
+// else adds meanwhile is a conflict and read again.
 func (h *KubernetesHandler) reconcileRegionTaint(ctx context.Context, name, desiredValue string) error {
+	return kube.RetryOnConflict(kube.DefaultRetry, func() error { return h.putRegionTaint(ctx, name, desiredValue) })
+}
+
+func (h *KubernetesHandler) putRegionTaint(ctx context.Context, name, desiredValue string) error {
 	const taintKey = kusoLabelPrefix + "region"
 	live, err := h.Kube.Clientset.CoreV1().Nodes().Get(ctx, name, metav1.GetOptions{})
 	if err != nil {
 		return fmt.Errorf("get: %w", err)
 	}
-	out := []map[string]any{}
-	for _, t := range live.Spec.Taints {
-		if t.Key == taintKey {
-			continue
-		}
-		out = append(out, map[string]any{"key": t.Key, "value": t.Value, "effect": string(t.Effect), "timeAdded": t.TimeAdded})
-	}
+	out := slices.DeleteFunc(slices.Clone(live.Spec.Taints), func(t corev1.Taint) bool { return t.Key == taintKey })
 	if desiredValue != "" {
-		out = append(out, map[string]any{
-			"key":    taintKey,
-			"value":  desiredValue,
-			"effect": "NoSchedule",
-		})
+		out = append(out, corev1.Taint{Key: taintKey, Value: desiredValue, Effect: corev1.TaintEffectNoSchedule})
+	}
+	if slices.EqualFunc(out, live.Spec.Taints, func(a, b corev1.Taint) bool { return a == b }) {
+		return nil
 	}
 	patch, err := json.Marshal(map[string]any{
-		"spec": map[string]any{"$retainKeys": []string{"taints"}, "taints": out},
+		"metadata": map[string]any{"resourceVersion": live.ResourceVersion},
+		"spec":     map[string]any{"taints": out},
 	})
 	if err != nil {
 		return err
 	}
-	_, err = h.Kube.Clientset.CoreV1().Nodes().Patch(
-		ctx, name, "application/strategic-merge-patch+json", patch, metav1.PatchOptions{},
-	)
+	_, err = h.Kube.Clientset.CoreV1().Nodes().Patch(ctx, name, types.MergePatchType, patch, metav1.PatchOptions{})
 	return err
 }
 
@@ -652,6 +678,8 @@ type PinnedVolume struct {
 	// Owner is the addon CR name or "<service>/<volume>".
 	Owner string `json:"owner,omitempty"`
 	Size  string `json:"size,omitempty"`
+
+	uid types.UID
 }
 
 // selectedNodeAnnotation is stamped on a claim by the scheduler when its
@@ -671,7 +699,7 @@ func pinnedVolumesOnNode(pvcs []corev1.PersistentVolumeClaim, node string) []Pin
 		if pvc.Annotations[selectedNodeAnnotation] != node {
 			continue
 		}
-		pin := PinnedVolume{Namespace: pvc.Namespace, PVC: pvc.Name, Kind: "other"}
+		pin := PinnedVolume{Namespace: pvc.Namespace, PVC: pvc.Name, Kind: "other", uid: pvc.UID}
 		if q, ok := pvc.Status.Capacity[corev1.ResourceStorage]; ok {
 			pin.Size = q.String()
 		}
@@ -681,6 +709,11 @@ func pinnedVolumesOnNode(pvcs []corev1.PersistentVolumeClaim, node string) []Pin
 		case l["app.kubernetes.io/name"] == "kusoaddon":
 			pin.Kind = "addon"
 			pin.Owner = l["app.kubernetes.io/instance"]
+		case l["cnpg.io/cluster"] != "":
+			pin.Owner = l["cnpg.io/cluster"]
+			if pin.Owner != "kuso-postgres" {
+				pin.Kind = "addon"
+			}
 		case l["kuso.sislelabs.com/volume"] != "":
 			pin.Kind = "volume"
 			pin.Owner = l["kuso.sislelabs.com/service"] + "/" + l["kuso.sislelabs.com/volume"]

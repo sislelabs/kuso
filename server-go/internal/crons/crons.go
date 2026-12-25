@@ -15,7 +15,6 @@ import (
 	"log/slog"
 	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -303,134 +302,17 @@ type OnFailureUpdate struct {
 	Clear      bool                   `json:"clear,omitempty"`
 }
 
-// 5-field cron expression: m h dom mon dow. Plus the * / , - ranges
-// + step syntax.
-//
-// `?` is INTENTIONALLY excluded. The Quartz cron dialect uses `?` in
-// the dom/dow slots to mean "no specific value"; kube CronJob is
-// standard-cron and rejects `?` with a confusing apiserver error
-// hours after submission. The pass-4 review flagged this as a
-// "validator lies" bug — we accepted Quartz-form strings here only
-// to have helm-operator fail in production. Symptom: cron CR
-// appears to save successfully, never fires, no UI feedback.
-//
-// Standard 5-field grammar plus the macros in cronMacros; the
-// 6-field-with-seconds form is rejected (kube CronJob takes the
-// standard form, anything else is a surprise hop).
-var cronExpr = regexp.MustCompile(`^[\d\*\/\,\-]+\s+[\d\*\/\,\-]+\s+[\d\*\/\,\-]+\s+[\dA-Za-z\*\/\,\-]+\s+[\dA-Za-z\*\/\,\-]+$`)
-
-var cronMacros = map[string]bool{
-	"@yearly": true, "@annually": true, "@monthly": true, "@weekly": true,
-	"@daily": true, "@midnight": true, "@hourly": true,
-}
-
-// cronNames are the month and day-of-week names robfig/cron accepts in
-// fields 4 and 5 (case-insensitive).
-var cronNames = map[string]map[string]int{
-	"month":       {"jan": 1, "feb": 2, "mar": 3, "apr": 4, "may": 5, "jun": 6, "jul": 7, "aug": 8, "sep": 9, "oct": 10, "nov": 11, "dec": 12},
-	"day-of-week": {"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6},
-}
-
-// validateSchedule returns ErrInvalid for anything that wouldn't
-// pass `kubectl create cronjob --schedule=…`. Cheap — we don't
-// emulate the full parser, just reject obviously-broken strings so
-// the user sees the error inline instead of hitting it in helm.
-func validateSchedule(s string) error {
-	s = strings.TrimSpace(s)
-	if s == "" {
-		return fmt.Errorf("%w: schedule is required", ErrInvalid)
+// NormalizeSchedule is the stored form of a schedule, or ErrInvalid for one
+// Kubernetes would refuse.
+func NormalizeSchedule(s string) (string, error) {
+	if strings.TrimSpace(s) == "" {
+		return "", fmt.Errorf("%w: schedule is required", ErrInvalid)
 	}
-	// kube CronJob parses with robfig/cron's standard parser, which
-	// takes these descriptors (but not @every or @reboot).
-	if strings.HasPrefix(s, "@") {
-		if cronMacros[s] {
-			return nil
-		}
-		return fmt.Errorf("%w: schedule %q is not a supported macro (@yearly, @monthly, @weekly, @daily, @hourly) — or use the 5-field form (e.g. `0 * * * *`)", ErrInvalid, s)
+	out, err := cronsched.Normalize(s)
+	if err != nil {
+		return "", fmt.Errorf("%w: %v", ErrInvalid, err)
 	}
-	if !cronExpr.MatchString(s) {
-		return fmt.Errorf("%w: schedule %q does not look like a 5-field cron expression (e.g. `*/15 * * * *`)", ErrInvalid, s)
-	}
-	// Shape passing the regex isn't enough: `0 25 * * *` matches the
-	// grammar but hour=25 is out of range. kube CronJob accepts the CR
-	// (201) then silently rejects it at reconcile — the "validator lies"
-	// class of bug. Range-check each field's numeric values against the
-	// standard-cron bounds so the user sees the error inline.
-	fields := strings.Fields(s)
-	// cronExpr already guarantees exactly five fields; belt-and-braces.
-	if len(fields) != 5 {
-		return fmt.Errorf("%w: schedule %q must have exactly 5 fields", ErrInvalid, s)
-	}
-	bounds := [5]struct {
-		name     string
-		min, max int
-	}{
-		{"minute", 0, 59},
-		{"hour", 0, 23},
-		{"day-of-month", 1, 31},
-		{"month", 1, 12},
-		{"day-of-week", 0, 6},
-	}
-	for i, f := range fields {
-		if err := checkCronField(f, bounds[i].name, bounds[i].min, bounds[i].max); err != nil {
-			return err
-		}
-	}
-	return nil
-}
-
-// checkCronField range-checks one cron field's numeric literals against
-// [min,max]. Handles the *, /step, a-b range, and a,b,c list syntax the
-// regex admits — every bare integer that appears (in a range endpoint, a
-// list element, or standalone) must fall in bounds. `*` and the step
-// value after `/` are not range-checked (a step of 0 is the only invalid
-// step and is rejected explicitly).
-func checkCronField(field, name string, min, max int) error {
-	invalid := func() error {
-		return fmt.Errorf("%w: cron %s field %q is out of range (%d-%d)", ErrInvalid, name, field, min, max)
-	}
-	for _, part := range strings.Split(field, ",") {
-		if part == "" {
-			return invalid()
-		}
-		// Split off an optional step: "<value>/<step>".
-		value := part
-		if slash := strings.Index(part, "/"); slash >= 0 {
-			step := part[slash+1:]
-			if n, err := strconv.Atoi(step); err != nil || n <= 0 {
-				return invalid()
-			}
-			value = part[:slash]
-		}
-		if value == "*" {
-			// "*" or "*/step" — whole-range base, nothing to bound-check.
-			continue
-		}
-		if value == "" {
-			// A bare "/5" has no base; kube's parser rejects it.
-			return invalid()
-		}
-		// Range "a-b" or a single value; names only in month/day-of-week.
-		ends := strings.SplitN(value, "-", 2)
-		nums := make([]int, 0, 2)
-		for _, endpoint := range ends {
-			n, ok := cronNames[name][strings.ToLower(endpoint)]
-			if !ok {
-				var err error
-				if n, err = strconv.Atoi(endpoint); err != nil {
-					return invalid()
-				}
-			}
-			if n < min || n > max {
-				return invalid()
-			}
-			nums = append(nums, n)
-		}
-		if len(nums) == 2 && nums[0] > nums[1] {
-			return fmt.Errorf("%w: cron %s field %q has a reversed range", ErrInvalid, name, field)
-		}
-	}
-	return nil
+	return out, nil
 }
 
 func (s *Service) List(ctx context.Context, project string) ([]kube.KusoCron, error) {
@@ -493,9 +375,11 @@ func (s *Service) add(ctx context.Context, project, service string, req CreateCr
 	if req.Name == "" {
 		return nil, fmt.Errorf("%w: name is required", ErrInvalid)
 	}
-	if err := validateSchedule(req.Schedule); err != nil {
+	schedule, err := NormalizeSchedule(req.Schedule)
+	if err != nil {
 		return nil, err
 	}
+	req.Schedule = schedule
 	if len(req.Command) == 0 {
 		return nil, fmt.Errorf("%w: command is required", ErrInvalid)
 	}
@@ -553,6 +437,7 @@ func (s *Service) add(ctx context.Context, project, service string, req CreateCr
 		objMeta.OwnerReferences = []metav1.OwnerReference{kube.OwnerRefForService(parent)}
 	}
 	privateEgress, platformAPIEgress := s.serviceEgress(ctx, ns, project, serviceFQN)
+	objMeta.Annotations = kube.WithUnsetMounts(nil, prod)
 	cr := &kube.KusoCron{
 		ObjectMeta: objMeta,
 		Spec: kube.KusoCronSpec{
@@ -576,6 +461,9 @@ func (s *Service) add(ctx context.Context, project, service string, req CreateCr
 		},
 	}
 	created, err := s.Kube.CreateKusoCron(ctx, ns, cr)
+	if apierrors.IsAlreadyExists(err) {
+		return nil, fmt.Errorf("%w: cron %s already exists", ErrConflict, fqn)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("create cron: %w", err)
 	}
@@ -602,9 +490,11 @@ func (s *Service) addProject(ctx context.Context, project string, req CreateProj
 	if req.Name == "" {
 		return nil, fmt.Errorf("%w: name is required", ErrInvalid)
 	}
-	if err := validateSchedule(req.Schedule); err != nil {
+	schedule, err := NormalizeSchedule(req.Schedule)
+	if err != nil {
 		return nil, err
 	}
+	req.Schedule = schedule
 	if _, err := keepCommand(req.Command, nil); err != nil {
 		return nil, err
 	}
@@ -708,6 +598,9 @@ func (s *Service) addProject(ctx context.Context, project string, req CreateProj
 		return cr, nil
 	}
 	created, err := s.Kube.CreateKusoCron(ctx, ns, cr)
+	if apierrors.IsAlreadyExists(err) {
+		return nil, fmt.Errorf("%w: cron %s already exists", ErrConflict, fqn)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("create project cron: %w", err)
 	}
@@ -721,9 +614,11 @@ func (s *Service) Update(ctx context.Context, project, service, name string, req
 	// Validate the schedule once outside the retry loop — it's pure
 	// input validation and doesn't depend on the CR's current state.
 	if req.Schedule != nil {
-		if err := validateSchedule(*req.Schedule); err != nil {
+		schedule, err := NormalizeSchedule(*req.Schedule)
+		if err != nil {
 			return nil, err
 		}
+		req.Schedule = &schedule
 	}
 	if req.ConcurrencyPolicy != nil {
 		switch *req.ConcurrencyPolicy {
@@ -1004,6 +899,7 @@ func (s *Service) SyncFromService(ctx context.Context, project, service, name st
 			return err
 		}
 		cr.Spec.Image = prod.Spec.Image
+		cr.Annotations = kube.WithUnsetMounts(cr.Annotations, prod)
 		cr.Spec.EnvFromSecrets = prod.Spec.EnvFromSecrets
 		cr.Spec.Env = EnvForCron(prod.Spec.EnvVars)
 		cr.Spec.Placement = prod.Spec.Placement
@@ -1119,9 +1015,11 @@ func (s *Service) updateProject(ctx context.Context, project, name string, req U
 	fqn := project + "-" + name
 	// Validate pure-input fields before entering the retry loop.
 	if req.Schedule != nil {
-		if err := validateSchedule(*req.Schedule); err != nil {
+		schedule, err := NormalizeSchedule(*req.Schedule)
+		if err != nil {
 			return nil, err
 		}
+		req.Schedule = &schedule
 	}
 	if req.ConcurrencyPolicy != nil {
 		switch *req.ConcurrencyPolicy {
@@ -1263,7 +1161,3 @@ func (s *Service) DeleteProject(ctx context.Context, project, name string) error
 	s.recordRevision(ctx, project, fqn, "cron.delete", "cron delete", nil, nil)
 	return nil
 }
-
-// ValidateSchedule is validateSchedule for callers outside the cron routes
-// (kuso.yml parsing) so both entry points accept exactly the same schedules.
-func ValidateSchedule(s string) error { return validateSchedule(s) }

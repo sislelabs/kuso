@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"slices"
+	"strings"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -45,8 +46,13 @@ func TestCreateEnvGroup_RestoredCopyNeedsASubscription(t *testing.T) {
 			ad := addons.New(s.Kube, "kuso")
 			s.AddonConnSecrets = ad.ConnSecretsForProject
 			s.AutoMountConnSecrets = ad.AutoMountConnSecrets
-			if _, err := s.CreateEnvGroup(ctx, "acme", CreateEnvGroupRequest{Name: "staging", AddonPolicy: tc.policy}); err != nil {
+			sum, err := s.CreateEnvGroup(ctx, "acme", CreateEnvGroupRequest{Name: "staging", AddonPolicy: tc.policy})
+			if err != nil {
 				t.Fatal(err)
+			}
+			warned := slices.ContainsFunc(sum.Warnings, func(w string) bool { return strings.HasPrefix(w, "addon pg-restored: not copied") })
+			if want := !tc.wantClone && tc.policy == nil; warned != want {
+				t.Errorf("warned about the addon left out = %v, want %v: %q", warned, want, sum.Warnings)
 			}
 			clone, _ := s.Kube.GetKusoAddon(ctx, "kuso", "acme-pg-restored-staging")
 			if (clone != nil) != tc.wantClone {

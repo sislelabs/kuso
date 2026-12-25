@@ -183,3 +183,26 @@ func TestDepsHandler_RunWithoutGithubApp503(t *testing.T) {
 		t.Fatalf("no app: %d %s", rr.Code, rr.Body)
 	}
 }
+
+// An installation that lacks a permission gets no runs at all; the list is
+// where people look when no PRs turn up.
+func TestDepsHandler_ListReportsMissingPermissions(t *testing.T) {
+	r := chi.NewRouter()
+	(&DepsHandler{
+		Kube: depsKube(t), Namespace: "kuso", Logger: quietLogger(), PRs: &stubBumps{},
+		MissingPermissions: func(_ context.Context, inst int64) ([]string, error) {
+			if inst == 7 {
+				return []string{"issues:read"}, nil
+			}
+			return nil, nil
+		},
+	}).Mount(r)
+	var body struct{ Errors []depsRepoError }
+	rr := depsDo(r, adminClaims, http.MethodGet, "/api/deps/prs", "")
+	if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Errors) != 1 || body.Errors[0].Repo != "o/ra" || !strings.Contains(body.Errors[0].Error, "issues:read") {
+		t.Fatalf("errors = %+v, want o/ra lacking issues:read", body.Errors)
+	}
+}

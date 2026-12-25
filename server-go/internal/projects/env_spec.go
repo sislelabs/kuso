@@ -1,8 +1,10 @@
 package projects
 
 import (
+	"maps"
 	"reflect"
 	"slices"
+	"strings"
 
 	"kuso/server/internal/kube"
 )
@@ -193,6 +195,39 @@ func computeEnvSpec(svc *kube.KusoService, env *kube.KusoEnvironment, in envSpec
 		spec.Command = svc.Spec.Command
 	}
 	return spec
+}
+
+// previewOwnGroups are the settings a preview has a value of its own for.
+var previewOwnGroups = []string{OverrideScale, OverrideSleep, OverrideStopped, OverridePlacement, OverrideVolumes, OverrideFiles}
+
+// InheritOverrides gives a preview what its base environment keeps as its
+// own instead of following the service. Subscriptions follow the base with
+// or without an override; the caller resolves them.
+func InheritOverrides(preview, base *kube.KusoEnvironmentSpec) {
+	if base.Overrides == nil {
+		return
+	}
+	out := kube.KusoEnvOverrides{VarsUnset: slices.Clone(base.Overrides.VarsUnset), BuildArgs: maps.Clone(base.Overrides.BuildArgs)}
+	// previewEnvVars can give previews a variable the base goes without.
+	out.VarsUnset = slices.DeleteFunc(out.VarsUnset, func(n string) bool {
+		return slices.ContainsFunc(preview.EnvVars, func(v kube.KusoEnvVar) bool { return v.Name == n })
+	})
+	for _, g := range base.Overrides.Fields {
+		if !IsOverrideFieldGroup(g) || slices.Contains(previewOwnGroups, g) {
+			continue
+		}
+		out.Fields = append(out.Fields, g)
+	}
+	to, from := reflect.ValueOf(preview).Elem(), reflect.ValueOf(base).Elem()
+	for i := range to.NumField() {
+		name, _, _ := strings.Cut(to.Type().Field(i).Tag.Get("json"), ",")
+		if g := envSpecFieldClass[name]; g != OverrideSubscriptions && out.HasField(g) {
+			to.Field(i).Set(from.Field(i))
+		}
+	}
+	if len(out.Fields)+len(out.VarsUnset)+len(out.BuildArgs) > 0 {
+		preview.Overrides = &out
+	}
 }
 
 // driftFieldGroup is the override group a drift field name belongs to, or

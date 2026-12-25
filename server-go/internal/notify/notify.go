@@ -27,7 +27,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -1288,7 +1287,7 @@ func (d *Dispatcher) postSync(ctx context.Context, target string, body any, extr
 	}
 	req, err := http.NewRequestWithContext(ctx, "POST", target, bytes.NewReader(buf))
 	if err != nil {
-		return fmt.Errorf("build request: %w", stripURLFromErr(err))
+		return fmt.Errorf("build request: %w", httpx.WithoutURL(err))
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "kuso-server")
@@ -1299,17 +1298,16 @@ func (d *Dispatcher) postSync(ctx context.Context, target string, body any, extr
 	}
 	resp, err := d.client.Do(req)
 	if err != nil {
-		return fmt.Errorf("post: %w", stripURLFromErr(err))
+		return fmt.Errorf("post: %w", httpx.WithoutURL(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		// Read up to 256 bytes of the response body so the user
+		// Keep the start of the response body so the user
 		// sees the actual upstream error (Discord returns useful
 		// JSON: {"message":"Invalid Webhook Token","code":50027}).
-		buf, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 		return &upstreamError{
 			Status:     resp.StatusCode,
-			Body:       strings.TrimSpace(string(buf)),
+			Body:       httpx.ReplySnippet(resp.Body, target),
 			RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
 		}
 	}
@@ -1378,17 +1376,6 @@ func (d *Dispatcher) sendWebhookSync(ctx context.Context, url, secret string, e 
 //   - Discord et al.: the secret is the last `/`-segment
 //     (`/.../<id>/<token>`); drop it, keeping the id so different
 //     channels stay distinguishable in logs.
-//
-// stripURLFromErr drops the URL a *url.Error wraps around its cause,
-// keeping the cause (and its type, for errors.As) intact.
-func stripURLFromErr(err error) error {
-	var ue *url.Error
-	if errors.As(err, &ue) {
-		return ue.Err
-	}
-	return err
-}
-
 func redact(url string) string {
 	if strings.Contains(url, "api.telegram.org") {
 		// Telegram token is mid-URL, not the trailing segment; redactTelegram

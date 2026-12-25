@@ -304,6 +304,9 @@ func (h *SecretsHandler) fail(w http.ResponseWriter, op string, err error) {
 		writeErr(w, http.StatusConflict, kube.ErrProjectDeleting.Error())
 	default:
 		h.Logger.Error("secrets handler", "op", op, "err", err)
+		if writeTimedOut(w, err) {
+			return
+		}
 		writeErr(w, http.StatusInternalServerError, "internal")
 	}
 }

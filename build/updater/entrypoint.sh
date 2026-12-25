@@ -343,7 +343,9 @@ revert_server() {
   local why="$1"
   if [ -n "$PRIOR_SERVER_IMAGE" ] && [ "$PRIOR_SERVER_IMAGE" != "${KUSO_SERVER_IMAGE}" ]; then
     echo "==> reverting kuso-server to ${PRIOR_SERVER_IMAGE}"
-    write_status "failed" "server image ${KUSO_SERVER_IMAGE} ${why}; reverting to ${PRIOR_SERVER_IMAGE}"
+    # Not "failed" yet: the CLI and the notification stop at the first final
+    # phase, and whether the revert worked is what matters.
+    write_status "reverting" "server image ${KUSO_SERVER_IMAGE} ${why}; reverting to ${PRIOR_SERVER_IMAGE}"
     kubectl set image -n "$NS" deploy/kuso-server "server=${PRIOR_SERVER_IMAGE}" >/dev/null || true
     if kubectl rollout status -n "$NS" deploy/kuso-server --timeout="$SERVER_ROLLOUT_TIMEOUT"; then
       # The failed image may have migrated the database before it died;

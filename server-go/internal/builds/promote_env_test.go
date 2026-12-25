@@ -51,6 +51,9 @@ func TestCheckPromotable(t *testing.T) {
 	}
 	prod := promoEnv("production", "main", "t0", "b0")
 	same := kube.KusoEnvVar{Name: "APP_NAME", Value: "shop"}
+	prodBuilt, ownArgs := promoEnv("production", "develop", "t1", "b1"), promoEnv("staging", "develop", "t0", "b0")
+	ownArgs.Spec.EnvVars = []kube.KusoEnvVar{same}
+	ownArgs.Spec.Overrides = &kube.KusoEnvOverrides{BuildArgs: map[string]string{"MODE": "staging"}}
 	cases := []struct {
 		name  string
 		svc   seed
@@ -68,6 +71,8 @@ func TestCheckPromotable(t *testing.T) {
 		{name: "baked value forced", svc: svc(kube.KusoEnvVar{Name: "APP_NAME", Value: "other"}), from: promoEnv("staging", "develop", "t1", "b1"), to: prod, force: true, cross: true},
 		{name: "new literal in production", svc: svc(same, kube.KusoEnvVar{Name: "REGION", Value: "eu"}), from: promoEnv("staging", "develop", "t1", "b1"), to: prod, want: ErrInvalid, msg: "REGION"},
 		{name: "public env not substituted in production", svc: svc(same), mut: func(b *kube.KusoBuild) { b.Spec.PublicEnv = []string{"NEXT_PUBLIC_X"} }, from: promoEnv("staging", "develop", "t1", "b1"), to: prod, want: ErrInvalid, msg: "NEXT_PUBLIC_X"},
+		{name: "build args of the target's own", svc: svc(same), from: prodBuilt, to: ownArgs, want: ErrInvalid, msg: "MODE"},
+		{name: "built with the target's own build args", svc: svc(same), mut: func(b *kube.KusoBuild) { b.Spec.BuildArgs = map[string]string{"MODE": "staging"} }, from: prodBuilt, to: ownArgs},
 		{name: "pull request build, even forced", svc: svc(same), mut: func(b *kube.KusoBuild) { b.Annotations[AnnPreviewEnv] = "alpha-web-pr-7" }, from: promoEnv("staging", "develop", "t1", "b1"), to: prod, force: true, want: ErrForbidden},
 		{name: "another image than the build's", svc: svc(same), from: promoEnv("staging", "develop", "t9", "b1"), to: prod, force: true, want: ErrInvalid},
 		{name: "no build recorded", svc: svc(same), from: promoEnv("staging", "develop", "t1", ""), to: prod, force: true, want: ErrInvalid},

@@ -16,15 +16,11 @@ import (
 	"log/slog"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
-	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/secrets"
@@ -167,7 +163,7 @@ func (s *Service) SetKey(ctx context.Context, project, key, value string, opts S
 	// on this project's shared Secret can't clobber each other through a
 	// stale resourceVersion. The dependent-env rollout runs once after,
 	// outside the loop, since it's idempotent and doesn't touch the Secret.
-	if err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	if err := kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 		sec, err := s.read(ctx, ns, name)
 		if apierrors.IsNotFound(err) {
 			// Create fresh.
@@ -258,7 +254,7 @@ func (s *Service) UnsetKey(ctx context.Context, project, key string) (UnsetResul
 	// missing tracks whether the key (or whole Secret) was absent, so we
 	// can skip the dependent-env rollout — there's nothing to propagate.
 	var missing bool
-	if err := retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	if err := kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 		sec, err := s.read(ctx, ns, name)
 		if apierrors.IsNotFound(err) {
 			missing = true
@@ -328,8 +324,6 @@ func (s *Service) rollDependentEnvs(ctx context.Context, project, ns, secretName
 	if err != nil {
 		return 0, fmt.Errorf("list envs: %w", err)
 	}
-	rev := strconv.FormatInt(time.Now().UnixMilli(), 10)
-	patch := fmt.Sprintf(`{"spec":{"secretsRev":%q}}`, rev)
 	rolled := 0
 	var missed []error
 	for _, e := range envs {
@@ -343,9 +337,7 @@ func (s *Service) rollDependentEnvs(ctx context.Context, project, ns, secretName
 		if !hasIt {
 			continue
 		}
-		_, perr := s.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).
-			Patch(ctx, e.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{})
-		if perr != nil {
+		if perr := s.Kube.BumpSecretsRev(ctx, ns, &e); perr != nil {
 			missed = append(missed, fmt.Errorf("env %s: %w", e.Name, perr))
 			continue
 		}

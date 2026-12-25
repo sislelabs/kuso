@@ -526,6 +526,9 @@ func (s *Service) CreateSandbox(ctx context.Context, project string, req Sandbox
 			Sandbox:           sandbox,
 		},
 	}
+	if t.env != nil {
+		run.Annotations = kube.WithUnsetMounts(run.Annotations, t.env)
+	}
 	out, err := s.Kube.CreateKusoRun(ctx, ns, run)
 	if err != nil {
 		return nil, fmt.Errorf("create sandbox: %w", err)

@@ -510,8 +510,10 @@ var runServiceAdd = func(cmd *cobra.Command, args []string) error {
 	}
 	if serviceAddMinReplicas > 0 || serviceAddMaxReplicas > 0 {
 		req.Scale = &kusoApi.ServiceScale{
-			Min: serviceAddMinReplicas,
 			Max: serviceAddMaxReplicas,
+		}
+		if serviceAddMinReplicas > 0 {
+			req.Scale.Min = &serviceAddMinReplicas
 		}
 		// If only min is set, default max to min so the autoscaler
 		// doesn't render a Max < Min and refuse to schedule. Mirrors

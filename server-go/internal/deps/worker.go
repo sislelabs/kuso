@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -40,10 +41,20 @@ const (
 
 var ErrDisabled = errors.New("dependency updates are turned off")
 
-// ErrCannotPostStatuses means an installation can't post commit statuses,
-// so kuso's deploy check would never reach its PRs and Renovate would
-// merge on CI alone. Such installations don't run.
-var ErrCannotPostStatuses = errors.New("GitHub App installation lacks statuses:write")
+// ErrMissingPermissions means the App installation lacks a permission a
+// run needs: GitHub would refuse the token, or (statuses:write) kuso's
+// deploy check would never reach the PRs and Renovate would merge on CI
+// alone. Such installations don't run.
+var ErrMissingPermissions = errors.New("GitHub App installation lacks permissions")
+
+// ErrInaccessibleRepos means the installation reaches none of a run's repos.
+var ErrInaccessibleRepos = errors.New("the GitHub App can't access the repos (deleted, renamed, or not in the App's repository list)")
+
+// PermissionError says what installation inst lacks and how to fix it.
+func PermissionError(inst int64, missing []string) error {
+	return fmt.Errorf("%w for dependency updates: installation %d needs %s (add them in the App's settings on GitHub, then accept the new permissions on the account)",
+		ErrMissingPermissions, inst, strings.Join(missing, ", "))
+}
 
 // ImageFromEnv is the Renovate image: KUSO_DEPS_IMAGE or the pinned one.
 func ImageFromEnv() string {
@@ -63,15 +74,18 @@ type Worker struct {
 	// Author is the commit author when Identity is nil or fails.
 	Author   string
 	Settings func() Settings
-	Mint     func(ctx context.Context, inst int64, repos []string) (string, error)
+	// Mint makes the run's token. inaccessible names the repos it leaves
+	// out because the installation can't reach them; the token is empty
+	// when that is all of them.
+	Mint func(ctx context.Context, inst int64, repos []string) (token string, inaccessible []string, err error)
 	// Identity returns the App's bot login and git author.
 	Identity func(ctx context.Context) (username, gitAuthor string, err error)
 	// Installation resolves the installation of a repo whose services pin
 	// none; nil = those services are left out.
 	Installation InstallationResolver
-	// StatusesWritable gates each launch on the installation being able to
-	// post the deploy check; nil = no gate.
-	StatusesWritable func(ctx context.Context, inst int64) (bool, error)
+	// MissingPermissions lists what an installation lacks for a run; one
+	// that lacks anything isn't launched. nil = not checked.
+	MissingPermissions func(ctx context.Context, inst int64) ([]string, error)
 	// ChunkRepos is the most repos one Job runs; 0 = defaultChunkRepos.
 	ChunkRepos int
 	Now        func() time.Time
@@ -293,8 +307,8 @@ func (w *Worker) triggerRepoLocked(ctx context.Context, key string, jobs map[int
 	}
 	if err := w.launch(ctx, *target, runRepo, ""); err != nil {
 		w.log().Warn("deps: repo run", "repo", key, "err", err)
-		if errors.Is(err, ErrCannotPostStatuses) {
-			w.dequeueRepo(key) // no retry helps until someone grants it
+		if errors.Is(err, ErrMissingPermissions) || errors.Is(err, ErrInaccessibleRepos) {
+			w.dequeueRepo(key) // no retry helps until someone fixes it
 			return
 		}
 		w.queueRepo(key)
@@ -565,21 +579,42 @@ func (w *Worker) launch(ctx context.Context, r Run, kind, continues string) erro
 	if limit <= 0 {
 		limit = defaultChunkRepos
 	}
-	var rest []string
+	var later []RepoPolicy
 	if len(r.Repos) > limit {
-		for _, p := range r.Repos[limit:] {
-			rest = append(rest, repoName(p))
-		}
-		r.Repos = r.Repos[:limit]
+		r.Repos, later = r.Repos[:limit], r.Repos[limit:]
 	}
-	if w.StatusesWritable != nil {
-		ok, err := w.StatusesWritable(ctx, r.InstallationID)
+	var rest []string
+	for _, p := range later {
+		rest = append(rest, repoName(p))
+	}
+	if w.MissingPermissions != nil {
+		missing, err := w.MissingPermissions(ctx, r.InstallationID)
 		if err != nil {
-			return fmt.Errorf("check statuses permission: %w", err)
+			return fmt.Errorf("check installation permissions: %w", err)
 		}
-		if !ok {
-			return fmt.Errorf("%w: installation %d (grant it in the App settings, then accept on the account)", ErrCannotPostStatuses, r.InstallationID)
+		if len(missing) > 0 {
+			return PermissionError(r.InstallationID, missing)
 		}
+	}
+	repos := make([]string, len(r.Repos))
+	for i, p := range r.Repos {
+		repos[i] = p.Repo
+	}
+	token, inaccessible, err := w.Mint(ctx, r.InstallationID, repos)
+	if err != nil {
+		return fmt.Errorf("mint token: %w", err)
+	}
+	if len(inaccessible) > 0 {
+		w.log().Warn("deps: repos left out, the GitHub App can't access them; point the services at a repo that exists or add it to the App's repository list",
+			"installation", r.InstallationID, "repos", inaccessible)
+		r.Repos = slices.DeleteFunc(slices.Clone(r.Repos), func(p RepoPolicy) bool { return slices.Contains(inaccessible, p.Repo) })
+		repos = slices.DeleteFunc(repos, func(name string) bool { return slices.Contains(inaccessible, name) })
+	}
+	if len(r.Repos) == 0 {
+		if len(later) > 0 {
+			return w.launch(ctx, Run{InstallationID: r.InstallationID, Repos: later}, kind, continues)
+		}
+		return fmt.Errorf("%w: %s", ErrInaccessibleRepos, strings.Join(inaccessible, ", "))
 	}
 	author := w.Author
 	if author == "" {
@@ -588,14 +623,6 @@ func (w *Worker) launch(ctx context.Context, r Run, kind, continues string) erro
 	cfg, err := RenovateConfig(r, author)
 	if err != nil {
 		return fmt.Errorf("render config: %w", err)
-	}
-	repos := make([]string, len(r.Repos))
-	for i, p := range r.Repos {
-		repos[i] = p.Repo
-	}
-	token, err := w.Mint(ctx, r.InstallationID, repos)
-	if err != nil {
-		return fmt.Errorf("mint token: %w", err)
 	}
 	var username, gitAuthor string
 	if w.Identity != nil {

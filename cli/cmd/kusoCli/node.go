@@ -323,9 +323,24 @@ var nodeLabelSetCmd = &cobra.Command{
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}
+		if err := nodeLabelsWarning(resp.Body()); err != nil {
+			return err
+		}
 		fmt.Printf("Labels updated on %s: %s\n", name, formatLabels(current))
 		return nil
 	},
+}
+
+// nodeLabelsWarning is the part of a label change that did not work: the
+// answer has a body only then.
+func nodeLabelsWarning(body []byte) error {
+	var out struct {
+		Warning string `json:"warning"`
+	}
+	if json.Unmarshal(body, &out) != nil || out.Warning == "" {
+		return nil
+	}
+	return errors.New(out.Warning)
 }
 
 var nodeLabelRmYes bool
@@ -365,6 +380,9 @@ Prompts for confirmation unless --yes.`,
 		}
 		resp, err := api.SetNodeLabels(name, kusoApi.SetNodeLabelsRequest{Labels: current})
 		if err := checkRespErr(resp, err); err != nil {
+			return err
+		}
+		if err := nodeLabelsWarning(resp.Body()); err != nil {
 			return err
 		}
 		fmt.Printf("Labels updated on %s: %s\n", name, formatLabels(current))
@@ -606,8 +624,9 @@ back them up first, or pass --accept-data-loss to remove the node anyway.
 			return err
 		}
 		var out struct {
-			Removed      string `json:"removed"`
-			UninstallOut string `json:"uninstallOut"`
+			Removed      string   `json:"removed"`
+			UninstallOut string   `json:"uninstallOut"`
+			Rebuilding   []string `json:"rebuilding"`
 		}
 		if err := json.Unmarshal(resp.Body(), &out); err != nil {
 			return fmt.Errorf("decode: %w", err)
@@ -616,6 +635,9 @@ back them up first, or pass --accept-data-loss to remove the node anyway.
 			fmt.Fprintln(cmd.ErrOrStderr(), out.UninstallOut)
 		}
 		fmt.Printf("Node %s removed.\n", out.Removed)
+		if len(out.Rebuilding) > 0 {
+			fmt.Printf("These replicas of HA addons are rebuilt on another node from a healthy copy, and their lost volumes deleted: %s\n", strings.Join(out.Rebuilding, ", "))
+		}
 		return nil
 	},
 }

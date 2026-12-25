@@ -3,14 +3,17 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/github"
 )
 
 type memGithubCache struct {
@@ -100,6 +103,18 @@ func TestGithubRefreshInstallations_AdminRefreshes(t *testing.T) {
 	h.RefreshInstallations(rr, req)
 	if rr.Code != http.StatusOK || calls != 1 {
 		t.Fatalf("status=%d calls=%d want 200/1", rr.Code, calls)
+	}
+}
+
+func TestGithubRefreshInstallations_NamesTheAccountThatFailed(t *testing.T) {
+	t.Parallel()
+	h := &GithubHandler{Logger: discardLogger(), refreshFn: func(context.Context) error {
+		return fmt.Errorf("%w: acme (12): 403", github.ErrInstallationRefresh)
+	}}
+	rr := httptest.NewRecorder()
+	h.RefreshInstallations(rr, withPerms(httptest.NewRequest(http.MethodPost, "/", nil), auth.PermSettingsAdmin))
+	if rr.Code != http.StatusBadGateway || !strings.Contains(rr.Body.String(), "acme (12)") {
+		t.Fatalf("got %d %s", rr.Code, rr.Body)
 	}
 }
 

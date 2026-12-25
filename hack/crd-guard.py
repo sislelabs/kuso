@@ -98,7 +98,9 @@ def walk(o, n, path, problems):
     oe, ne = o.get("enum"), n.get("enum")
     if isinstance(ne, list):
         if isinstance(oe, list):
-            removed = [v for v in oe if v not in ne]
+            # A string field never held a non-string: an unquoted YAML
+            # `off` is a boolean no stored object can have matched.
+            removed = [v for v in oe if v not in ne and not (o.get("type") == "string" and not isinstance(v, str))]
             if removed:
                 problems.append(f"{path}: enum values removed: {removed}")
         else:

@@ -82,7 +82,7 @@ var guardedCommands = []struct {
 	{"node label rm", nodeLabelRmCmd, []string{"placement"}},
 	{"remote delete", remoteDeleteCmd, []string{"config"}},
 	{"instance-addon unregister", instanceAddonUnregisterCmd, []string{"recoverable"}},
-	{"instance-pg disable", instancePGDisableCmd, []string{"data lost"}},
+	{"instance-pg disable", instancePGDisableCmd, []string{"--reattach-data"}},
 	{"addon public-tcp disable", addonPublicTCPDisableCmd, []string{"cut off"}},
 
 	// 2026-10-01 review: these acted on prod with no prompt at all.

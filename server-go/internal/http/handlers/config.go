@@ -17,6 +17,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/config"
 	"kuso/server/internal/db"
+	"kuso/server/internal/kube"
 	"kuso/server/internal/podsizes"
 	"kuso/server/internal/projects"
 )
@@ -250,6 +251,10 @@ func (h *ConfigHandler) CreatePodSize(w http.ResponseWriter, r *http.Request) {
 		}
 		p.ID = id
 	}
+	if err := kube.CheckResources(podsizes.Resources(p)); err != nil {
+		writeErr(w, http.StatusBadRequest, "pod size "+p.Name+": "+err.Error())
+		return
+	}
 	ctx, cancel := cfgCtx(r)
 	defer cancel()
 	if err := h.DB.CreatePodSize(ctx, &p); err != nil {
@@ -269,6 +274,10 @@ func (h *ConfigHandler) UpdatePodSize(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p.ID = chi.URLParam(r, "id")
+	if err := kube.CheckResources(podsizes.Resources(p)); err != nil {
+		writeErr(w, http.StatusBadRequest, "pod size "+p.Name+": "+err.Error())
+		return
+	}
 	ctx, cancel := cfgCtx(r)
 	defer cancel()
 	if err := h.DB.UpdatePodSize(ctx, &p); err != nil {

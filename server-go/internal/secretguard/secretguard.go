@@ -180,7 +180,7 @@ func (g *Guard) SweepChanged(ctx context.Context, ns string, names map[string]bo
 	mounted := map[serviceKey]map[string]bool{}
 	err := g.Kube.EachCR(ctx, kube.GVREnvironments, ns, func(u *unstructured.Unstructured) {
 		// Most envs mount none of names: look before copying anything out.
-		spec, _ := u.Object["spec"].(map[string]any)
+		spec, _ := kube.UnfilteredEnv(u).Object["spec"].(map[string]any)
 		from, _ := spec["envFromSecrets"].([]any)
 		var hit []string
 		for _, v := range from {

@@ -107,7 +107,7 @@ environment.
 | Image / pending image | env `spec.image` | per env | per env |
 | Domains, TLS, routes | env `spec.additionalHosts` … | per env | per env |
 | Access: password, IP allowlist, maintenance | env spec | per env | per env, plus an environment-level default in metadata (P3, optional) |
-| Variables (literal, ref) | env `spec.envVars` + `spec.envOverrides` | pinned names | pinned names + `overrides.varsUnset` (service vars this env does not get) |
+| Variables (literal, ref) | env `spec.envVars` + `spec.envOverrides` | pinned names | pinned names + `overrides.varsUnset` (vars this env does not get; Secrets that hold one are mounted as a copy without it) |
 | Variables (secret) | `<p>-<svc>-<env>-secrets` | env-scoped Secret | same; see 3.5 for the service-level Secret |
 | Files | env `spec.files` | follows service | override field `files` |
 | Scale (replicas, HPA, spread) | env spec | follows service (previews pinned) | override field `scale` |

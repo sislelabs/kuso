@@ -63,7 +63,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `runtime` | string | `dockerfile`, `nixpacks`, `static`, `image` or `worker`. A .NET project needs a Dockerfile. |
 | `port` | int | The port the app listens on. kuso sets `$PORT` to this. |
 | `internal` | bool | No public ingress. |
-| `privateEgress` | bool | Allow egress to private ranges. |
+| `privateEgress` | bool | Cut the pods off from the public internet: they reach only the cluster. |
 | `files` | list | [Files](#files) mounted into the containers. `[]` mounts none. Left out = keep. |
 | `fromService` | string | `runtime: worker` only, which needs this or `image`: the service whose image it runs. Set at creation; it can't change on an existing service. |
 | `addons` | list of strings | The addons the service mounts. `[]` mounts none. Left out = keep (a new service mounts every addon that brings variables it has nowhere else; on a push, see [above](#applying-on-push)). |
@@ -71,8 +71,8 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `snapshotBeforeDeploy` | bool | Back up the service's Postgres addons before its release hook runs. Left out = keep. |
 | `displayName` | string | The label the UI shows. Left out = keep. |
 | `dockerfile` | string | Dockerfile to build, relative to `path`. Left out = keep (`Dockerfile` for a new service). |
-| `resources` | `{requests, limits}` | CPU and memory of each pod, e.g. `{requests: {cpu: 100m}, limits: {memory: 512Mi}}`. Written whole; `{}` goes back to the chart default. Left out = keep. |
-| `strictBuildSecrets` | bool | Fail a build that would bake a secret into the image. Left out = keep. |
+| `resources` | `{requests, limits}` | CPU and memory of each pod, e.g. `{requests: {cpu: 100m}, limits: {memory: 512Mi}}`. Written whole; `{}` goes back to the chart default. Left out = keep. A request above its limit is refused; a device such as `nvidia.com/gpu` needs a limit equal to its request. |
+| `strictBuildSecrets` | bool | Variables that look like credentials reach a Dockerfile build only as BuildKit secrets, never as build args. No build fails over it, but a Dockerfile that reads one through `ARG` gets no value. Left out = keep (on for a new service). |
 | `sharedEnvKeys` | list of strings | Names of the project's shared secrets the service gets (`kuso env share`). `[]` gets none. Left out = keep (a new service gets every one there is; none on a push). |
 | `crons` | list | [Service crons](#service-crons). Left out = keep. |
 | `previews` | `{disabled, seed}` | `disabled: true` keeps the service out of pull request previews. `seed` is a shell command run once in each new preview; setting it needs the project admin role. Written whole. Left out = keep. |
@@ -87,7 +87,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `scale` | `{min, max, targetCPU, scaleUpStabilizationSeconds, scaleUpPods, scaleUpPercent, scaleDownStabilizationSeconds}` | A key you leave out (or the whole block) gets its default: min 1, max 5 (or `min`, if that is higher), targetCPU 70. With a ReadWriteOnce volume `max` defaults to `min`, because one pod can use the disk. `min: 0` means scale to zero. The last four set how fast the autoscaler moves; see [Autoscaling speed](#autoscaling-speed). |
 | `requestLimits` | `{maxConcurrent, ratePerSecond, burst}` | This service's [ingress limits](#ingress-limits). Leave the block out to keep whatever is set in the UI or CLI. |
 | `sleep` | `{enabled, afterMinutes, nonProduction, serveStale, wakeOn}` | If you leave it out, it resets to enabled false, afterMinutes 30. `nonProduction: off` keeps non-production envs awake. `serveStale` answers from the last cached page while the service wakes; left out = keep. `wakeOn: {excludePaths: [/webhook]}` keeps the service awake so those paths always answer; `[]` clears it, left out = keep. |
-| `placement` | `{labels: map, nodes: list}` | If you leave it out, the project default applies. |
+| `placement` | `{labels: map, nodes: list}` | If you leave it out, the project default applies. `{}` means any node, whatever the project default is. |
 | `volumes` | list | `{name, mountPath, sizeGi, backup}`. `backup` is `{enabled, schedule, retentionDays, stopDuring}`: [scheduled backups](./BACKUP_RESTORE.md#service-volumes) of the volume in production. Leave it out to keep whatever is set in the UI or CLI; `enabled: false` turns it off. |
 | `static` | `{buildCmd, outputDir}` | For `runtime: static`. |
 | `image` | `{repository, tag, pullSecret}` | For `runtime: image`. `repository` has no tag. `tag` left out keeps the deployed one (`latest` for a new service), so CI can deploy tags while the file holds the rest; a tag in the file is applied every time. `pullSecret` names a registry login (`kuso registry login`). |
@@ -285,6 +285,7 @@ Export names these when they are set, and apply never touches them:
 - Turning previews on, with their triggers and host settings. That needs a staging environment first.
 - An addon's `backup.bucket` (an instance admin setting, checked against the S3 account), point-in-time recovery, and `passwordSecret`, which would lock kuso out of an existing database.
 - A volume's storage class and access mode, which can't change once it exists.
+- What one environment keeps as its own (`kuso environment override`): its settings, the variables it doesn't get and its build args. Variables set for one environment are in the file.
 
 ## Example
 

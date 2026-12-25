@@ -50,7 +50,7 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 	// Export re-emits `{generate: KIND}` rather than dropping them (their
 	// values live only in the per-service Secret, never on the CR).
 	secSvc := secrets.New(k, namespace)
-	svcRefs := serviceRefValues(project, namespace, liveSvcs)
+	svcRefs := serviceRefValues(project, newEnvDiffer(ctx, k, namespace, project, liveSvcs).svcRefs, liveSvcs)
 	liveCrons, err := k.ListProjectCrons(ctx, namespace, project)
 	if err != nil {
 		return nil, fmt.Errorf("list crons: %w", err)
@@ -111,9 +111,12 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 	}
 	sort.Slice(f.Addons, func(i, j int) bool { return f.Addons[i].Name < f.Addons[j].Name })
 
-	if f.Environments, err = exportEnvironments(ctx, k, namespace, project, liveAddons); err != nil {
+	liveEnvs, err := liveEnvironments(ctx, k, namespace, project)
+	if err != nil {
 		return nil, err
 	}
+	f.Environments = exportEnvironments(project, liveEnvs, liveAddons)
+	f.environmentsNotCarried(liveEnvs)
 
 	// Crons.
 	for _, lc := range liveCrons {
@@ -274,26 +277,32 @@ func exportService(project string, cr kube.KusoService) ServiceSpec {
 	s.DisplayName = cr.Spec.DisplayName
 	s.Dockerfile = cr.Spec.Dockerfile
 	s.Resources = exportResources(cr.Spec.Resources)
-	if cr.Spec.StrictBuildSecrets {
-		s.StrictBuildSecrets = new(true)
-	}
+	s.StrictBuildSecrets = new(cr.Spec.StrictBuildSecrets)
 	s.Previews = exportServicePreviews(cr.Spec.Previews)
 	s.DependencyUpdates = exportDependencyUpdates(cr.Spec.DependencyUpdates)
 	s.Env = exportEnv(project, cr.Spec.EnvVars)
 	return s
 }
 
-// serviceRefValues maps the in-cluster addresses a ${{ svc.URL }} or
-// ${{ svc.HOST }} ref is stored as back to the ref.
-func serviceRefValues(project, ns string, svcs []kube.KusoService) map[string]string {
+// serviceRefValues maps the addresses a ${{ svc.URL }}, ${{ svc.HOST }},
+// ${{ svc.PUBLIC_URL }} or ${{ svc.PUBLIC_HOST }} ref is stored as back to
+// the ref. A public address two services share names neither.
+func serviceRefValues(project string, refs map[string]projects.ServiceRef, svcs []kube.KusoService) map[string]string {
 	out := map[string]string{}
 	for _, s := range svcs {
 		if s.Spec.Project != project || envScoped(s.Labels) {
 			continue
 		}
-		ref := projects.ServiceRef{FQN: s.Name, NS: ns}
-		for _, key := range []string{"HOST", "URL"} {
-			out[projects.ExpandServiceKey(ref, key)] = "${{ " + shortName(project, s.Name) + "." + key + " }}"
+		for _, key := range []string{"HOST", "URL", "PUBLIC_HOST", "PUBLIC_URL"} {
+			v := projects.ExpandServiceKey(refs[s.Name], key)
+			if v == "" {
+				continue
+			}
+			if _, shared := out[v]; shared {
+				out[v] = ""
+				continue
+			}
+			out[v] = "${{ " + shortName(project, s.Name) + "." + key + " }}"
 		}
 	}
 	return out

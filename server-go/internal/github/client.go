@@ -26,10 +26,9 @@ type Client struct {
 
 	appTransport http.RoundTripper
 
-	// baseURL, when non-empty, overrides the go-github API base URL for
-	// the App client. Production leaves it empty (→ api.github.com); tests
-	// point it at an httptest server to assert request shapes (e.g. that
-	// MintRepoScopedToken carries the repository restriction).
+	// baseURL, when non-empty, overrides the API base URL of every client
+	// and token request. Production leaves it empty (→ api.github.com);
+	// tests point it at an httptest server.
 	baseURL string
 
 	mu         sync.Mutex
@@ -64,7 +63,11 @@ const apiTimeout = 30 * time.Second
 // App returns a go-github client signed with the App JWT. Use for
 // App-level calls only (e.g. ListInstallations).
 func (c *Client) App() *gogithub.Client {
-	cli := gogithub.NewClient(&http.Client{Transport: c.appTransport, Timeout: apiTimeout})
+	return c.apiClient(c.appTransport)
+}
+
+func (c *Client) apiClient(rt http.RoundTripper) *gogithub.Client {
+	cli := gogithub.NewClient(&http.Client{Transport: rt, Timeout: apiTimeout})
 	if c.baseURL != "" {
 		// WithEnterpriseURLs normalises the trailing-slash / /api/v3 quirks;
 		// on parse failure we keep the default rather than panic.
@@ -80,15 +83,27 @@ func (c *Client) App() *gogithub.Client {
 func (c *Client) Installation(installationID int64) (*gogithub.Client, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if t, ok := c.transports[installationID]; ok {
-		return gogithub.NewClient(&http.Client{Transport: t, Timeout: apiTimeout}), nil
+	t, ok := c.transports[installationID]
+	if !ok {
+		var err error
+		if t, err = c.newInstallationTransport(installationID); err != nil {
+			return nil, err
+		}
 	}
+	return c.apiClient(t), nil
+}
+
+// newInstallationTransport builds and caches the transport. Holds c.mu.
+func (c *Client) newInstallationTransport(installationID int64) (*ghinstallation.Transport, error) {
 	itr, err := ghinstallation.New(http.DefaultTransport, c.cfg.AppID, installationID, c.cfg.PrivateKey)
 	if err != nil {
 		return nil, fmt.Errorf("github: installation transport: %w", err)
 	}
+	if c.baseURL != "" {
+		itr.BaseURL = c.baseURL
+	}
 	c.transports[installationID] = itr
-	return gogithub.NewClient(&http.Client{Transport: itr, Timeout: apiTimeout}), nil
+	return itr, nil
 }
 
 // MintInstallationToken returns a fresh installation token for the given
@@ -165,16 +180,50 @@ const maxTokenRepos = 500
 // MintDepsToken mints a token for the Renovate run of one installation,
 // restricted to repos (bare names, same owner) with exactly the
 // permissions Renovate needs to push branches, open PRs and read checks.
-func (c *Client) MintDepsToken(ctx context.Context, installationID int64, repos []string) (string, error) {
+// GitHub refuses the whole request over one repo the installation can't
+// reach, so those are found and left out; they come back in inaccessible,
+// with an empty token when none is left.
+func (c *Client) MintDepsToken(ctx context.Context, installationID int64, repos []string) (token string, inaccessible []string, err error) {
 	if len(repos) == 0 || len(repos) > maxTokenRepos {
-		return "", fmt.Errorf("github: deps token needs 1-%d repos, got %d", maxTokenRepos, len(repos))
+		return "", nil, fmt.Errorf("github: deps token needs 1-%d repos, got %d", maxTokenRepos, len(repos))
 	}
 	for _, r := range repos {
 		if r == "" {
-			return "", errors.New("github: deps token repo name is empty")
+			return "", nil, errors.New("github: deps token repo name is empty")
 		}
 	}
-	tok, _, err := c.App().Apps.CreateInstallationToken(ctx, installationID, &gogithub.InstallationTokenOptions{
+	token, refused, err := c.mintDepsToken(ctx, installationID, repos)
+	if err != nil || !refused {
+		return token, nil, err
+	}
+	if len(repos) == 1 {
+		return "", repos, nil
+	}
+	var rest []string
+	for _, r := range repos {
+		_, refused, err := c.mintDepsToken(ctx, installationID, []string{r})
+		if err != nil {
+			return "", nil, err
+		}
+		if refused {
+			inaccessible = append(inaccessible, r)
+		} else {
+			rest = append(rest, r)
+		}
+	}
+	if len(rest) == 0 {
+		return "", inaccessible, nil
+	}
+	token, refused, err = c.mintDepsToken(ctx, installationID, rest)
+	if err == nil && refused {
+		err = fmt.Errorf("github: deps token for installation %d refused for repos that are accessible one by one", installationID)
+	}
+	return token, inaccessible, err
+}
+
+// mintDepsToken is one token request; refused = GitHub answered 422.
+func (c *Client) mintDepsToken(ctx context.Context, installationID int64, repos []string) (token string, refused bool, err error) {
+	tok, resp, err := c.App().Apps.CreateInstallationToken(ctx, installationID, &gogithub.InstallationTokenOptions{
 		Repositories: repos,
 		Permissions: &gogithub.InstallationPermissions{
 			Contents:     gogithub.String("write"),
@@ -187,9 +236,12 @@ func (c *Client) MintDepsToken(ctx context.Context, installationID int64, repos 
 		},
 	})
 	if err != nil {
-		return "", fmt.Errorf("github: mint deps token for installation %d: %w", installationID, err)
+		if resp != nil && resp.StatusCode == http.StatusUnprocessableEntity {
+			return "", true, nil
+		}
+		return "", false, fmt.Errorf("github: mint deps token for installation %d: %w", installationID, err)
 	}
-	return tok.GetToken(), nil
+	return tok.GetToken(), false, nil
 }
 
 // AppBotIdentity returns the App's bot login ("<slug>[bot]") and the git
@@ -209,13 +261,7 @@ func (c *Client) AppBotIdentity(ctx context.Context) (username, gitAuthor string
 	}
 	login := app.GetSlug() + "[bot]"
 	// GET /users is not an App-JWT endpoint; it is public.
-	pub := gogithub.NewClient(&http.Client{Timeout: apiTimeout})
-	if c.baseURL != "" {
-		if ec, err := pub.WithEnterpriseURLs(c.baseURL, c.baseURL); err == nil {
-			pub = ec
-		}
-	}
-	user, _, err := pub.Users.Get(ctx, login)
+	user, _, err := c.apiClient(nil).Users.Get(ctx, login)
 	if err != nil {
 		return "", "", fmt.Errorf("github: get bot user %s: %w", login, err)
 	}
@@ -235,12 +281,7 @@ func (c *Client) installationTransport(installationID int64) (*ghinstallation.Tr
 		}
 		return nil, errors.New("github: cached transport is not *ghinstallation.Transport")
 	}
-	itr, err := ghinstallation.New(http.DefaultTransport, c.cfg.AppID, installationID, c.cfg.PrivateKey)
-	if err != nil {
-		return nil, fmt.Errorf("github: installation transport: %w", err)
-	}
-	c.transports[installationID] = itr
-	return itr, nil
+	return c.newInstallationTransport(installationID)
 }
 
 // CheckRepoAccess does a HEAD-like preflight: GET /repos/{owner}/{repo}
@@ -253,23 +294,34 @@ func (c *Client) installationTransport(installationID int64) (*ghinstallation.Tr
 // + clone before we know the repo is unreachable. This is one HTTP
 // round-trip, ~150ms.
 func (c *Client) CheckRepoAccess(ctx context.Context, installationID int64, owner, repo string) error {
-	cli, err := c.Installation(installationID)
-	if err != nil {
-		return err
+	_, _, err := c.LookupRepo(ctx, installationID, owner, repo)
+	return err
+}
+
+// LookupRepo is CheckRepoAccess that also returns the repository's GitHub id
+// and present full name. GitHub answers for a repo that was renamed or moved
+// under its old name, until another one takes that name. Installation 0
+// asks without credentials, which only finds public repos.
+func (c *Client) LookupRepo(ctx context.Context, installationID int64, owner, repo string) (id int64, fullName string, err error) {
+	cli := c.apiClient(nil)
+	if installationID != 0 {
+		if cli, err = c.Installation(installationID); err != nil {
+			return 0, "", err
+		}
 	}
-	_, resp, err := cli.Repositories.Get(ctx, owner, repo)
+	r, resp, err := cli.Repositories.Get(ctx, owner, repo)
 	if err != nil {
 		if resp != nil {
 			switch resp.StatusCode {
 			case 404:
-				return ErrRepoNotFound
+				return 0, "", ErrRepoNotFound
 			case 403:
-				return ErrRepoForbidden
+				return 0, "", ErrRepoForbidden
 			}
 		}
-		return fmt.Errorf("github: get repo: %w", err)
+		return 0, "", fmt.Errorf("github: get repo: %w", err)
 	}
-	return nil
+	return r.GetID(), r.GetFullName(), nil
 }
 
 // ErrRepoNotFound is returned by CheckRepoAccess when the App
@@ -384,6 +436,8 @@ type CachedInstallation struct {
 	AccountType  string    `json:"accountType"`
 	AccountID    int64     `json:"accountId"`
 	UpdatedAt    time.Time `json:"updatedAt"`
+	// Suspended installations get no tokens.
+	Suspended bool `json:"suspended,omitempty"`
 }
 
 // CachedRepo is the wire shape stored in GithubInstallation.repositoriesJson.
@@ -417,6 +471,7 @@ func (c *Client) FetchInstallations(ctx context.Context) ([]CachedInstallation, 
 				AccountType:  ins.GetAccount().GetType(),
 				AccountID:    ins.GetAccount().GetID(),
 				UpdatedAt:    time.Now(),
+				Suspended:    ins.SuspendedAt != nil,
 			})
 		}
 		if resp.NextPage == 0 {

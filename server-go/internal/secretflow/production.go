@@ -151,6 +151,9 @@ func (g *guard) readsProductionConn(ctx context.Context, gvr schema.GroupVersion
 	if next == nil || gvr != kube.GVREnvironments && gvr != kube.GVRServices {
 		return false, nil
 	}
+	if gvr == kube.GVREnvironments {
+		cur, next = kube.UnfilteredEnv(cur), kube.UnfilteredEnv(next)
+	}
 	had := map[string]bool{}
 	if cur != nil {
 		from, _, _ := unstructured.NestedStringSlice(cur.Object, "spec", "envFromSecrets")

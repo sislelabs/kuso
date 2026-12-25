@@ -3,9 +3,9 @@ package projects
 import (
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"sort"
-	"strconv"
 	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -519,7 +519,7 @@ func (s *Service) checkFree(ctx context.Context, project, skipEnv string, claims
 	for i, c := range check {
 		hosts[i] = c.host
 	}
-	envs, err := EnvsOverlapping(ctx, s.Kube, hosts...)
+	envs, err := s.envsOverlapping(ctx, hosts...)
 	if err != nil {
 		return fmt.Errorf("list envs for conflict check: %w", err)
 	}
@@ -693,13 +693,21 @@ func CheckPreviewHost(envs []kube.KusoEnvironment, host, project, envName string
 // EnvsOverlapping returns the cluster's environments that serve one of hosts
 // or a wildcard overlapping it: all a host check can find a conflict with.
 func EnvsOverlapping(ctx context.Context, k *kube.Client, hosts ...string) ([]kube.KusoEnvironment, error) {
-	return k.ListKusoEnvironmentsFiltered(ctx, "", "", func(u *unstructured.Unstructured) bool {
+	return k.ListKusoEnvironmentsFiltered(ctx, "", "", overlapping(hosts))
+}
+
+func hostOverlaps(x string, hosts []string) bool {
+	return slices.ContainsFunc(hosts, func(h string) bool {
+		return strings.EqualFold(x, h) || wildcardCovers(x, h) || wildcardCovers(h, x)
+	})
+}
+
+func overlapping(hosts []string) func(*unstructured.Unstructured) bool {
+	return func(u *unstructured.Unstructured) bool {
 		spec, _ := u.Object["spec"].(map[string]any)
 		overlaps := func(v any) bool {
 			x, _ := v.(string)
-			return x != "" && slices.ContainsFunc(hosts, func(h string) bool {
-				return strings.EqualFold(x, h) || wildcardCovers(x, h) || wildcardCovers(h, x)
-			})
+			return x != "" && hostOverlaps(x, hosts)
 		}
 		extra, _ := spec["additionalHosts"].([]any)
 		wild, _ := spec["wildcardDomains"].([]any)
@@ -708,7 +716,7 @@ func EnvsOverlapping(ctx context.Context, k *kube.Client, hosts ...string) ([]ku
 				m, _ := w.(map[string]any)
 				return overlaps(m["host"])
 			})
-	})
+	}
 }
 
 func servedHosts(e *kube.KusoEnvironment) []string {
@@ -758,42 +766,34 @@ func HostClaimProblems(envs []kube.KusoEnvironment) []string {
 	return out
 }
 
-// validateResources checks a ResourceRequirements-shaped map
-// ({"requests":{"cpu":"100m"},"limits":{...}}). The env chart drops
-// malformed quantities silently, so the user would never see why their
-// limit didn't apply.
-func validateResources(res map[string]any) error {
-	for section, raw := range res {
-		if section != "requests" && section != "limits" {
-			return fmt.Errorf("%w: resources.%s: only requests and limits are supported", ErrInvalid, section)
-		}
-		m, ok := raw.(map[string]any)
-		if !ok {
-			if raw == nil {
-				continue
-			}
-			return fmt.Errorf("%w: resources.%s must be an object", ErrInvalid, section)
-		}
-		for name, v := range m {
-			var q string
-			switch t := v.(type) {
-			case string:
-				q = t
-			case float64:
-				q = strconv.FormatFloat(t, 'f', -1, 64)
-			case int:
-				q = strconv.Itoa(t)
-			case int64:
-				q = strconv.FormatInt(t, 10)
-			default:
-				return fmt.Errorf("%w: resources.%s.%s must be a quantity string", ErrInvalid, section, name)
-			}
-			if _, err := resource.ParseQuantity(q); err != nil {
-				return fmt.Errorf("%w: resources.%s.%s %q is not a valid quantity (e.g. 250m, 512Mi)", ErrInvalid, section, name, q)
-			}
+// validateResources refuses requests and limits the pod could not be made
+// with, on a service or env scaled by sc.
+func validateResources(res map[string]any, sc *kube.KusoScaleSpec) error {
+	if err := kube.CheckResources(res); err != nil {
+		return fmt.Errorf("%w: %s", ErrInvalid, err.Error())
+	}
+	if sc == nil || sc.Max <= sc.MinValue() {
+		return nil
+	}
+	// The chart gives an autoscaled container without a CPU request this one.
+	requests, _ := res["requests"].(map[string]any)
+	limits, _ := res["limits"].(map[string]any)
+	if v := limits["cpu"]; v != nil && requests["cpu"] == nil {
+		if q, err := resource.ParseQuantity(fmt.Sprint(v)); err == nil && q.Cmp(resource.MustParse("100m")) < 0 {
+			return fmt.Errorf("%w: resources: autoscaling (scale.max above scale.min) asks for 100m CPU when no request is set, above the cpu limit (%s); set resources.requests.cpu, or raise resources.limits.cpu", ErrInvalid, q.String())
 		}
 	}
 	return nil
+}
+
+// validateNewResources is validateResources for an edit. What was stored
+// before the rule existed is no reason to refuse the rest of the edit.
+func validateNewResources(before, after map[string]any, scBefore, scAfter *kube.KusoScaleSpec) error {
+	err := validateResources(after, scAfter)
+	if err != nil && reflect.DeepEqual(before, after) && validateResources(before, scBefore) != nil {
+		return nil
+	}
+	return err
 }
 
 // validateVolumes rejects what the env chart would otherwise drop

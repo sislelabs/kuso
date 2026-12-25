@@ -62,6 +62,7 @@ import (
 	"kuso/server/internal/addons"
 	"kuso/server/internal/cost"
 	"kuso/server/internal/crons"
+	"kuso/server/internal/cronsched"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 )
@@ -845,14 +846,23 @@ func Parse(raw []byte) (*File, error) {
 		if a.External != nil && a.UseInstanceAddon != "" {
 			return nil, fmt.Errorf("%w: addon %s sets both external and useInstanceAddon", ErrInvalid, a.Name)
 		}
+		// As it is stored, so the plan shows no change that isn't one. The
+		// addon checks report a schedule that isn't valid.
+		if a.Backup != nil {
+			if schedule, err := cronsched.Normalize(a.Backup.Schedule); err == nil {
+				a.Backup.Schedule = schedule
+			}
+		}
 	}
-	for _, c := range f.Crons {
+	for i, c := range f.Crons {
 		if c.Name == "" {
 			return nil, fmt.Errorf("%w: every cron needs a name", ErrInvalid)
 		}
-		if err := crons.ValidateSchedule(c.Schedule); err != nil {
+		schedule, err := crons.NormalizeSchedule(c.Schedule)
+		if err != nil {
 			return nil, fmt.Errorf("%w: cron %s: %v", ErrInvalid, c.Name, err)
 		}
+		f.Crons[i].Schedule = schedule
 		if o := c.OnFailure; o != nil && o.WebhookURL == "" && o.SecretRef != nil {
 			return nil, fmt.Errorf("%w: cron %s: onFailure.secretRef needs a webhookURL", ErrInvalid, c.Name)
 		}
@@ -1234,6 +1244,9 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		checkRefs(short, ls, desired)
 		req, fields := diffServiceSpec(ls, desired)
 		if err := validatePlannedScale(ls, req); err != nil {
+			plan.Errors = append(plan.Errors, StepError{Resource: "service:" + short, Op: "update", Message: err.Error()})
+		}
+		if err := projects.CheckVerify(desired.Verify.patch()); err != nil {
 			plan.Errors = append(plan.Errors, StepError{Resource: "service:" + short, Op: "update", Message: err.Error()})
 		}
 		envFields, crEnvChanged, warns := envs.diff(ls, short, desired)

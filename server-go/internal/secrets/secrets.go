@@ -21,16 +21,13 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
-	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/kube"
 )
@@ -374,7 +371,7 @@ func (s *Service) setKey(ctx context.Context, project, service, env, key, value 
 		if err := s.attachToEnv(ctx, ns, envCR.Name, name); err != nil {
 			return err
 		}
-		return s.patchEnv(ctx, ns, envCR.Name, secretsRevPatch())
+		return s.rollEnv(ctx, ns, envCR)
 	}
 	if err := s.attachToAllEnvs(ctx, project, service, name); err != nil {
 		return err
@@ -457,7 +454,7 @@ func (s *Service) unsetKey(ctx context.Context, project, service, env, key strin
 		}
 	}
 	if envCR != nil {
-		return s.patchEnv(ctx, ns, envCR.Name, secretsRevPatch())
+		return s.rollEnv(ctx, ns, envCR)
 	}
 	return s.bumpRev(ctx, project, service, "")
 }
@@ -610,7 +607,7 @@ type removeResult struct {
 // delete is conditional on the Secret still being the one just read, since
 // another replica may have set a key in between.
 func (s *Service) removeKey(ctx context.Context, ns, project, service, name, key string) (res removeResult, err error) {
-	err = retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+	err = kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 		res, err = s.tryRemoveKey(ctx, ns, project, service, name, key)
 		return err
 	})
@@ -771,11 +768,12 @@ func (s *Service) detachFromEnv(ctx context.Context, ns, envName, secretName str
 func (s *Service) editEnvFrom(ctx context.Context, ns, envName string, edit func([]string) []string) error {
 	_, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, envName, func(live *kube.KusoEnvironment) error {
 		before := live.Spec.EnvFromSecrets
-		next := edit(append([]string(nil), before...))
+		next := kube.CloneConnsLast(edit(append([]string(nil), before...)), live.Labels[kube.LabelEnv],
+			kube.ServiceSecretName(live.Labels[kube.LabelProject], live.Labels[kube.LabelService]))
 		if slices.Equal(next, before) {
 			return nil
 		}
-		live.Spec.EnvFromSecrets = kube.CloneConnsLast(next, live.Labels[kube.LabelEnv])
+		live.Spec.EnvFromSecrets = next
 		return nil
 	})
 	if err != nil {
@@ -835,36 +833,29 @@ func (s *Service) detachFromAllEnvs(ctx context.Context, project, service, secre
 // re-renders the Deployment template — without this, value-only Secret
 // updates do NOT restart pods (§6.2 landmine).
 func (s *Service) bumpRev(ctx context.Context, project, service, env string) error {
-	patch := secretsRevPatch()
 	ns := s.nsFor(ctx, project)
 	if env != "" {
 		envCR, err := s.findEnv(ctx, project, service, env)
 		if err != nil {
 			return err
 		}
-		return s.patchEnv(ctx, ns, envCR.Name, patch)
+		return s.rollEnv(ctx, ns, envCR)
 	}
 	envs, err := s.envsForService(ctx, project, service)
 	if err != nil {
 		return err
 	}
-	for _, e := range envs {
-		if err := s.patchEnv(ctx, ns, e.Name, patch); err != nil {
+	for i := range envs {
+		if err := s.rollEnv(ctx, ns, &envs[i]); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func secretsRevPatch() string {
-	return fmt.Sprintf(`{"spec":{"secretsRev":%q}}`, strconv.FormatInt(time.Now().UnixMilli(), 10))
-}
-
-func (s *Service) patchEnv(ctx context.Context, ns, name, mergePatch string) error {
-	_, err := s.Kube.Dynamic.Resource(kube.GVREnvironments).Namespace(ns).
-		Patch(ctx, name, types.MergePatchType, []byte(mergePatch), metav1.PatchOptions{})
-	if err != nil {
-		return fmt.Errorf("patch env %s: %w", name, err)
+func (s *Service) rollEnv(ctx context.Context, ns string, env *kube.KusoEnvironment) error {
+	if err := s.Kube.BumpSecretsRev(ctx, ns, env); err != nil {
+		return fmt.Errorf("patch env %s: %w", env.Name, err)
 	}
 	return nil
 }

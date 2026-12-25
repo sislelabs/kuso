@@ -14,9 +14,9 @@ kuso.sislelabs.com/run: {{ .Release.Name | quote }}
 
 {{/*
 kusorun.waitForAddonsScript — body of the wait-for-addons initContainer.
-Copied VERBATIM from server-go/internal/releaserun/releaserun.go
-(waitForAddonsScript); TestWaitForAddonsScript_ChartMatchesGo fails the
-build if the two drift. Edit the Go const, then paste here.
+An older copy of server-go/internal/releaserun/releaserun.go
+(waitForAddonsScript): any change here fails the release of every run under
+way on upgrade, see TestWaitForAddonsScript_AppsAndRunsKeepTheirs.
 */}}
 {{- define "kusorun.waitForAddonsScript" -}}
 set -u

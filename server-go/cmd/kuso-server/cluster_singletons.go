@@ -214,7 +214,7 @@ func (cp *controlPlane) startDeps(workCtx context.Context) depsTrigger {
 			Identity:  cp.ghDeps.Client.AppBotIdentity,
 			Logger:    logger.With("component", "deps"),
 
-			StatusesWritable: cp.ghDeps.Client.StatusesWritable,
+			MissingPermissions: cp.ghDeps.Client.MissingDepsPermissions,
 		}
 		if cp.ghDeps.Cache != nil {
 			depsCache := cp.ghDeps.Cache
@@ -509,6 +509,11 @@ func (cp *controlPlane) startAddonWatchers(workCtx context.Context) {
 		cp.goSafe(logger, "credential-recovery", func() {
 			cp.addonSvc.RunCredentialRecovery(workCtx, logger.With("component", "credential-recovery"))
 		})
+		if cp.kubeClient.Clientset != nil && cp.database != nil {
+			cp.goSafe(logger, "addon-workload-heal", func() {
+				cp.addonSvc.RunWorkloadHeal(workCtx, logger.With("component", "addon-workload-heal"), cp.database)
+			})
+		}
 		cp.goSafe(logger, "collation-watch", func() {
 			cp.addonSvc.RunCollationWatch(workCtx, logger.With("component", "collation-watch"), func(project, addon, databases string) {
 				cp.notifyDisp.Emit(notify.AddonCollationChanged(project, addon, databases))

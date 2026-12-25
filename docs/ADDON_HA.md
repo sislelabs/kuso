@@ -77,6 +77,8 @@ From the operator's side what changes:
   consumer services don't need a code change.
 - The `READONLY_DATABASE_URL` key is added for apps that want to
   send read traffic to a replica.
+- With `--pooler`, `POOLER_URL` uses port 5432 (CNPG's PgBouncer), not
+  the 6432 of a single-node addon.
 
 ## Operational notes
 
@@ -91,7 +93,17 @@ spec:
   singleNode: true   # 3 replicas may colocate on the same node
 ```
 
-**Failover.** Primary loss takes ~30s to detect + promote a standby.
+**Failover.** The CNPG operator promotes a standby about 30s after the
+primary is lost, as long as the operator itself is still running. It is
+one pod in `cnpg-system`. If it was on the node that died, kuso moves it
+to another node first and writes fail for about 3 minutes; if the only
+kuso-server pod was on that node as well, it takes more than 5. A second
+operator pod on another node avoids the wait:
+
+```bash
+kubectl -n cnpg-system scale deploy/cnpg-controller-manager --replicas=2
+```
+
 Apps using a long-lived connection pool see `connection reset`
 during the switchover. Use a driver retry policy
 (`pgx.WithReconnectOnError` / pgbouncer / your ORM's "retry on
@@ -114,6 +126,10 @@ spec:
   cluster:
     name: my-project-pg
 ```
+
+Restore drills don't work on an HA Postgres: its user can't create the
+scratch database. To test a backup, restore it into another addon with
+`kuso addon-backup restore <project> <addon> <key> --into <other>`.
 
 (Native plumbing for ScheduledBackup via KusoAddon.spec.backup is
 on the roadmap; not in v0.10.)
@@ -158,12 +174,42 @@ that sends connections only to the pod reporting `role:master`.
   is lost. Clients see a pause of a second or two. Sentinel prefers the
   highest-numbered pod, which a roll replaces first, so a roll fails
   over at most twice and leaves the master on an updated pod.
+- **A replica counts only once it has synced.** Until then it isn't
+  Ready and Sentinel won't promote it, so a roll waits for each new pod
+  to copy the data. The larger the dataset, the longer the roll.
+- **After a full stop** all pods start at once and sync from the last
+  master. If that pod doesn't come back, another one is promoted after
+  about 3 minutes, since the missing disk may hold newer writes.
+- **Losing two pods at once, the master among them** (easy on two
+  nodes): the remaining copy is kept, but no Sentinel promotes it. Do it
+  by hand, on the pod that still has the data:
+
+  ```bash
+  kubectl -n <ns> exec <addon>-2 -c redis -- sh -c \
+    'redis-cli -a "$REDIS_PASSWORD" REPLICAOF NO ONE'
+  kubectl -n <ns> delete pod -l app.kubernetes.io/instance=<addon>,kuso.sislelabs.com/component=sentinel
+  ```
+
+  The other two are rebuilt from it once the lost node is removed.
+- **Everything went down and pod 0 came back with an empty volume**: it
+  doesn't start, so it can't replace the other pods' data with nothing.
+  Its log says `empty, waiting for a peer with data to be promoted`.
+  Promote one of the others the same way and pod 0 copies the data from
+  it.
 
 Addons created before `<addon>-primary` existed had `REDIS_URL` on pod 0,
 which stops being the master after the first failover; writes then
 fail with `READONLY`. The conn Secret moves to `<addon>-primary` once
 its proxy is ready (the operator's next reconcile, within 30 minutes of
 the upgrade). Services read it at start, so redeploy them once.
+
+## Losing a node for good
+
+`kuso node remove <node> --accept-data-loss` gives up the volumes on that
+node. For HA Redis, NATS and Postgres, kuso deletes the lost replica's
+volume claim as soon as another copy is confirmed healthy, and the replica
+is rebuilt on a node that is still there. The command lists which ones.
+Volumes of addons without another copy are never deleted this way.
 
 ## When NOT to use ha
 

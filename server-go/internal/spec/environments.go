@@ -368,10 +368,9 @@ func (r *Reconciler) applyEnvironment(ctx context.Context, project, name string,
 }
 
 // exportEnvironments maps the live environments back into the file's form.
-func exportEnvironments(ctx context.Context, k *kube.Client, ns, project string, addonsLive []kube.KusoAddon) (map[string]EnvironmentSpec, error) {
-	live, err := liveEnvironments(ctx, k, ns, project)
-	if err != nil || len(live) == 0 {
-		return nil, err
+func exportEnvironments(project string, live map[string]*envView, addonsLive []kube.KusoAddon) map[string]EnvironmentSpec {
+	if len(live) == 0 {
+		return nil
 	}
 	out := map[string]EnvironmentSpec{}
 	for name, v := range live {
@@ -405,5 +404,5 @@ func exportEnvironments(ctx context.Context, k *kube.Client, ns, project string,
 		}
 		out[name] = e
 	}
-	return out, nil
+	return out
 }
