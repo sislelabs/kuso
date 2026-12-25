@@ -1,5 +1,5 @@
 // Package cronsched computes fire times for the standard 5-field cron
-// schedules KusoCron accepts (crons.validateSchedule), with the same
+// schedules kuso accepts (Normalize), with the same
 // semantics as the robfig/cron parser the kube CronJob controller uses:
 // month/day-of-week names, the @hourly..@yearly macros, and OR-matching
 // of day-of-month and day-of-week when both are restricted.
@@ -32,6 +32,8 @@ var names = [5]map[string]int{
 	4: {"sun": 0, "mon": 1, "tue": 2, "wed": 3, "thu": 4, "fri": 5, "sat": 6},
 }
 
+var fieldNames = [5]string{"minute", "hour", "day-of-month", "month", "day-of-week"}
+
 var bounds = [5][2]int{{0, 59}, {0, 23}, {1, 31}, {1, 12}, {0, 7}}
 
 // Parse parses a 5-field expression or one of the @ macros.
@@ -40,16 +42,19 @@ func Parse(spec string) (*Schedule, error) {
 	if m, ok := macros[strings.ToLower(spec)]; ok {
 		spec = m
 	}
+	if strings.HasPrefix(spec, "@") {
+		return nil, fmt.Errorf("%w: %q is not a supported macro (@yearly, @monthly, @weekly, @daily, @hourly); or use the 5-field form, e.g. `0 * * * *`", ErrInvalid, spec)
+	}
 	fields := strings.Fields(spec)
 	if len(fields) != 5 {
-		return nil, fmt.Errorf("%w: %q must have 5 fields", ErrInvalid, spec)
+		return nil, fmt.Errorf("%w: %q is not a 5-field cron expression, e.g. `*/15 * * * *`", ErrInvalid, spec)
 	}
 	var bits [5]uint64
 	var star [5]bool
 	for i, f := range fields {
 		b, s, err := parseField(strings.ToLower(f), i)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %q: %v", ErrInvalid, spec, err)
+			return nil, fmt.Errorf("%w: %q is not a valid 5-field cron expression: %v", ErrInvalid, spec, err)
 		}
 		bits[i], star[i] = b, s
 	}
@@ -58,6 +63,47 @@ func Parse(spec string) (*Schedule, error) {
 		bits[4] |= 1
 	}
 	return &Schedule{minute: bits[0], hour: bits[1], dom: bits[2], month: bits[3], dow: bits[4], domStar: star[2], dowStar: star[4]}, nil
+}
+
+// Normalize is the form of spec Kubernetes takes, or an error for one it
+// would refuse: single spaces, lower-case macros, and Sunday as 0. Crontab
+// also calls Sunday 7, but a CronJob with a 7 is invalid. Every schedule a
+// user can set goes through here before it is stored.
+func Normalize(spec string) (string, error) {
+	if _, err := Parse(spec); err != nil {
+		return "", err
+	}
+	fields := strings.Fields(spec)
+	if len(fields) == 1 {
+		return strings.ToLower(fields[0]), nil
+	}
+	for i := range fields {
+		fields[i] = strings.ReplaceAll(fields[i], "?", "*")
+	}
+	fields[4] = sundayAsZero(fields[4])
+	return strings.Join(fields, " "), nil
+}
+
+// sundayAsZero spells out the parts of a valid day-of-week field that name
+// day 7. The others stay as written.
+func sundayAsZero(field string) string {
+	parts := strings.Split(field, ",")
+	for i, part := range parts {
+		days, _, _ := strings.Cut(part, "/")
+		from, to, _ := strings.Cut(days, "-")
+		if from != "7" && to != "7" {
+			continue
+		}
+		bits, _, _ := parseField(strings.ToLower(part), 4)
+		var out []string
+		for d := range 8 {
+			if bits&(1<<d) != 0 && !(d == 7 && bits&1 != 0) {
+				out = append(out, strconv.Itoa(d%7))
+			}
+		}
+		parts[i] = strings.Join(out, ",")
+	}
+	return strings.Join(parts, ",")
 }
 
 func parseField(f string, idx int) (uint64, bool, error) {
@@ -70,7 +116,7 @@ func parseField(f string, idx int) (uint64, bool, error) {
 		if hasStep {
 			n, err := strconv.Atoi(stepStr)
 			if err != nil || n <= 0 {
-				return 0, false, fmt.Errorf("bad step in %q", part)
+				return 0, false, fmt.Errorf("the step in %q is out of range", part)
 			}
 			step = n
 		}
@@ -92,12 +138,19 @@ func parseField(f string, idx int) (uint64, bool, error) {
 				if end, err = value(b, idx); err != nil {
 					return 0, false, err
 				}
-			} else if hasStep {
+			} else if hasStep && !(idx == 4 && start == 7) {
 				end = hi
+				if idx == 4 {
+					// Kubernetes ends an open day-of-week range at Saturday.
+					end = 6
+				}
 			}
 		}
-		if start < lo || end > hi || start > end {
-			return 0, false, fmt.Errorf("%q out of range %d-%d", part, lo, hi)
+		if start < lo || end > hi {
+			return 0, false, fmt.Errorf("%s %q is out of range %d-%d", fieldNames[idx], part, lo, hi)
+		}
+		if start > end {
+			return 0, false, fmt.Errorf("%s %q is a reversed range", fieldNames[idx], part)
 		}
 		for v := start; v <= end; v += step {
 			out |= 1 << uint(v)

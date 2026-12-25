@@ -24,6 +24,7 @@ func overlapFixture(t *testing.T, extra ...*kube.KusoCron) *Service {
 		kube.GVRServices:     "KusoServiceList",
 		kube.GVREnvironments: "KusoEnvironmentList",
 		kube.GVRProjects:     "KusoProjectList",
+		kube.GVRAddons:       "KusoAddonList",
 	})
 	seed := func(gvr schema.GroupVersionResource, kind string, obj any) {
 		m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)

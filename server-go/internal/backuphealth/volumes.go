@@ -11,6 +11,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/backup"
+	"kuso/server/internal/cronsched"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/volbackup"
 )
@@ -118,6 +119,11 @@ func (r *volumeReader) judge(ctx context.Context, project string, env *kube.Kuso
 	}
 	if !st.Scheduled {
 		st.Detail = "no backup schedule; if this disk is lost its data is gone"
+		return st, nil
+	}
+	if _, err := cronsched.Normalize(st.Schedule); err != nil {
+		st.Covered = true
+		st.Detail = "no backup runs, because Kubernetes refuses the schedule: " + err.Error()
 		return st, nil
 	}
 	if !st.SecretPresent {

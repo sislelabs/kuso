@@ -29,13 +29,16 @@ func VolumeBackupPatchFrom(b *kube.KusoVolumeBackup) *VolumeBackupPatch {
 	return &VolumeBackupPatch{Enabled: b.Enabled, Schedule: b.Schedule, RetentionDays: b.RetentionDays, StopDuring: b.StopDuring}
 }
 
-// Normalized is the stored form: whitespace dropped, the default schedule
-// filled in. nil for a nil patch.
+// Normalized is the stored form: the schedule as Kubernetes takes it, the
+// default one filled in. nil for a nil patch.
 func (p *VolumeBackupPatch) Normalized() *kube.KusoVolumeBackup {
 	if p == nil {
 		return nil
 	}
 	out := &kube.KusoVolumeBackup{Enabled: p.Enabled, Schedule: strings.Join(strings.Fields(p.Schedule), " "), RetentionDays: p.RetentionDays, StopDuring: p.StopDuring}
+	if norm, err := cronsched.Normalize(out.Schedule); err == nil {
+		out.Schedule = norm
+	}
 	if out.Enabled && out.Schedule == "" {
 		out.Schedule = DefaultVolumeBackupSchedule
 	}
@@ -47,8 +50,8 @@ func validateVolumeBackup(v VolumePatch) error {
 		return nil
 	}
 	if s := strings.Join(strings.Fields(v.Backup.Schedule), " "); s != "" {
-		if _, err := cronsched.Parse(s); err != nil {
-			return fmt.Errorf("%w: volume %q: backup schedule %q must be a 5-field cron expression, e.g. \"30 2 * * *\": %s", ErrInvalid, v.Name, s, err)
+		if _, err := cronsched.Normalize(s); err != nil {
+			return fmt.Errorf("%w: volume %q: backup schedule: %v", ErrInvalid, v.Name, err)
 		}
 	}
 	if d := v.Backup.RetentionDays; d != nil && (*d < 0 || *d > 36500) {
