@@ -415,7 +415,7 @@ fi
 echo "checked out: $(git rev-parse HEAD)"
 # Drop clone credentials from .git/config: the workspace is the build context.
 git remote set-url origin "$(printf '%s' ` + shellQuote(repoURL) + ` | sed -E 's|^(https?://)[^/]*@|\1|')"
-`
+` + submoduleScript
 
 	c := corev1.Container{
 		Name:            "clone",
@@ -432,6 +432,25 @@ git remote set-url origin "$(printf '%s' ` + shellQuote(repoURL) + ` | sed -E 's
 	}
 	return c
 }
+
+// submoduleScript fetches the checkout's submodules after origin lost its
+// credentials, so relative submodule URLs resolve without them and none
+// is stored. The clone's credentials reach the same host only through
+// url.insteadOf (https and scp-style URLs); other hosts are fetched
+// anonymously. A submodule that can't be fetched is named in a warning
+// rather than failing a build that never had it.
+const submoduleScript = `if [ -f .gitmodules ]; then
+  HOST_BASE="$(git remote get-url origin | sed -E 's|^(https?://[^/]+/).*|\1|')"
+  AUTH_BASE="$(printf '%s' "$AUTH_URL" | sed -E 's|^(https?://[^/]+/).*|\1|')"
+  HOST="$(printf '%s' "$HOST_BASE" | sed -E 's|^https?://([^/]+)/$|\1|')"
+  set -- -c "url.$AUTH_BASE.insteadOf=$HOST_BASE" -c "url.$AUTH_BASE.insteadOf=git@$HOST:" -c "url.$AUTH_BASE.insteadOf=ssh://git@$HOST/"
+  echo "fetching submodules"
+  if ! git "$@" submodule update --init --recursive --depth 1; then
+    echo "WARNING: some submodules could not be fetched; the build continues without them:"
+    git submodule status --recursive | sed -n 's/^-/  missing: /p'
+  fi
+fi
+`
 
 // refOnBranchScript fails the clone unless REF is the cloned branch's head
 // or an ancestor of it (builds.AnnRefOnBranch). Git hosts serve any commit
