@@ -683,6 +683,9 @@ func validateNotificationConfig(typ string, cfg map[string]any) error {
 		if str("host") == "" || str("from") == "" || str("to") == "" {
 			return errors.New("email notifications require config.host, config.from and config.to")
 		}
+		if _, err := notify.SMTPPort(cfg["port"]); err != nil {
+			return fmt.Errorf("config.port: %w", err)
+		}
 	default:
 		return fmt.Errorf("unsupported notification type %q", typ)
 	}

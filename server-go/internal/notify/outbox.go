@@ -218,6 +218,16 @@ func (d *Dispatcher) drainOne(ctx context.Context, claimed func()) (processed bo
 		return true, nil
 	}
 	derr := d.deliverViaChannel(ctx, notif, ev)
+	var rr *refusedRecipientsError
+	if errors.As(derr, &rr) {
+		switch {
+		case rr.sent:
+			d.logger.Warn("notify: email not delivered to every address", "channelId", notif.ID, "channel", notif.Name, "err", rr)
+			derr = nil
+		case rr.final:
+			return true, d.rejectOutboxRow(ctx, row, ev, derr)
+		}
+	}
 	if derr == nil {
 		if merr := d.db.MarkOutboxDelivered(ctx, row.ID); merr != nil {
 			return true, merr
@@ -228,13 +238,7 @@ func (d *Dispatcher) drainOne(ctx context.Context, claimed func()) (processed bo
 	var ue *upstreamError
 	if errors.As(derr, &ue) {
 		if ue.permanent() {
-			if merr := d.deadLetterOutboxRow(ctx, row.ID, derr.Error()); merr != nil {
-				return true, merr
-			}
-			d.logger.Error("notify: channel rejected delivery permanently — dead-letter",
-				"row", row.ID, "channelId", notif.ID, "type", string(ev.Type),
-				"lastError", derr.Error())
-			return true, nil
+			return true, d.rejectOutboxRow(ctx, row, ev, derr)
 		}
 		if ue.Status == http.StatusTooManyRequests {
 			return true, d.holdChannel(ctx, row, derr.Error(), ue.RetryAfter)
@@ -298,6 +302,17 @@ func (d *Dispatcher) recordFailedAttempt(ctx context.Context, row *db.OutboxRow,
 			"row", row.ID, "channelId", row.NotificationID, "type", row.EventType,
 			"lastError", reason)
 	}
+	return nil
+}
+
+// rejectOutboxRow gives up on a delivery that no retry can save.
+func (d *Dispatcher) rejectOutboxRow(ctx context.Context, row *db.OutboxRow, ev Event, derr error) error {
+	if err := d.deadLetterOutboxRow(ctx, row.ID, derr.Error()); err != nil {
+		return err
+	}
+	d.logger.Error("notify: channel rejected delivery permanently — dead-letter",
+		"row", row.ID, "channelId", row.NotificationID, "type", string(ev.Type),
+		"lastError", derr.Error())
 	return nil
 }
 

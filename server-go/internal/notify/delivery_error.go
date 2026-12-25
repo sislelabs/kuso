@@ -43,6 +43,10 @@ func SafeDeliveryError(err error) string {
 		return "couldn't connect"
 	case strings.Contains(msg, "channel needs") || strings.Contains(msg, "has no webhook url") || strings.Contains(msg, "no valid recipients") || strings.Contains(msg, "is disabled"):
 		return "channel is misconfigured"
+	case strings.Contains(msg, "refused some recipients"):
+		return "sent, but the mail server refused some of the addresses"
+	case strings.Contains(msg, "refused every recipient"):
+		return "the mail server refused every address"
 	case strings.HasPrefix(msg, "smtp"):
 		return "mail server refused the message"
 	default:
