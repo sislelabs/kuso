@@ -323,9 +323,24 @@ var nodeLabelSetCmd = &cobra.Command{
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}
+		if err := nodeLabelsWarning(resp.Body()); err != nil {
+			return err
+		}
 		fmt.Printf("Labels updated on %s: %s\n", name, formatLabels(current))
 		return nil
 	},
+}
+
+// nodeLabelsWarning is the part of a label change that did not work: the
+// answer has a body only then.
+func nodeLabelsWarning(body []byte) error {
+	var out struct {
+		Warning string `json:"warning"`
+	}
+	if json.Unmarshal(body, &out) != nil || out.Warning == "" {
+		return nil
+	}
+	return errors.New(out.Warning)
 }
 
 var nodeLabelRmYes bool
@@ -365,6 +380,9 @@ Prompts for confirmation unless --yes.`,
 		}
 		resp, err := api.SetNodeLabels(name, kusoApi.SetNodeLabelsRequest{Labels: current})
 		if err := checkRespErr(resp, err); err != nil {
+			return err
+		}
+		if err := nodeLabelsWarning(resp.Body()); err != nil {
 			return err
 		}
 		fmt.Printf("Labels updated on %s: %s\n", name, formatLabels(current))
