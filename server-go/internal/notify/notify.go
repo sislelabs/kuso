@@ -27,7 +27,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -1303,13 +1302,12 @@ func (d *Dispatcher) postSync(ctx context.Context, target string, body any, extr
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
-		// Read up to 256 bytes of the response body so the user
+		// Keep the start of the response body so the user
 		// sees the actual upstream error (Discord returns useful
 		// JSON: {"message":"Invalid Webhook Token","code":50027}).
-		buf, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
 		return &upstreamError{
 			Status:     resp.StatusCode,
-			Body:       httpx.HideURL(strings.TrimSpace(string(buf)), target),
+			Body:       httpx.ReplySnippet(resp.Body, target),
 			RetryAfter: parseRetryAfter(resp.Header.Get("Retry-After"), time.Now()),
 		}
 	}
