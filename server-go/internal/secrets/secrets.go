@@ -768,7 +768,8 @@ func (s *Service) detachFromEnv(ctx context.Context, ns, envName, secretName str
 func (s *Service) editEnvFrom(ctx context.Context, ns, envName string, edit func([]string) []string) error {
 	_, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, envName, func(live *kube.KusoEnvironment) error {
 		before := live.Spec.EnvFromSecrets
-		next := kube.CloneConnsLast(edit(append([]string(nil), before...)), live.Labels[kube.LabelEnv])
+		next := kube.CloneConnsLast(edit(append([]string(nil), before...)), live.Labels[kube.LabelEnv],
+			kube.ServiceSecretName(live.Labels[kube.LabelProject], live.Labels[kube.LabelService]))
 		if slices.Equal(next, before) {
 			return nil
 		}

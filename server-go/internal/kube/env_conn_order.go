@@ -36,8 +36,9 @@ func IsEnvScopedConn(secretName, envScope string) bool {
 //
 // A read-only key the env has in place of production's comes after the
 // service's Secret, which can hold the write key. The env's own Secret still
-// beats it.
-func CloneConnsLast(envFromSecrets []string, envScope string) []string {
+// beats it. serviceSecret is the ServiceSecretName: a service called
+// web-staging has one that reads like staging's own.
+func CloneConnsLast(envFromSecrets []string, envScope, serviceSecret string) []string {
 	if len(envFromSecrets) < 2 {
 		return envFromSecrets
 	}
@@ -50,16 +51,16 @@ func CloneConnsLast(envFromSecrets []string, envScope string) []string {
 			rest = append(rest, s)
 		}
 	}
-	return append(readOnlyKeysAfterService(rest, envScope), clones...)
+	return append(readOnlyKeysAfterService(rest, envScope, serviceSecret), clones...)
 }
 
-func readOnlyKeysAfterService(list []string, envScope string) []string {
+func readOnlyKeysAfterService(list []string, envScope, serviceSecret string) []string {
 	if envScope == "" || envScope == "production" {
 		return list
 	}
 	at := -1
 	for i, n := range list {
-		if strings.HasSuffix(n, "-secrets") && !isEnvScopedSecret(n, envScope) {
+		if strings.HasSuffix(n, "-secrets") && !isEnvScopedSecret(n, envScope, serviceSecret) {
 			at = i
 		}
 	}
@@ -76,8 +77,8 @@ func readOnlyKeysAfterService(list []string, envScope string) []string {
 
 // isEnvScopedSecret reports whether name is an env's own Secret, see
 // EnvScopeSecretName.
-func isEnvScopedSecret(name, envScope string) bool {
-	return envScope != "" && envScope != "production" && strings.HasSuffix(name, EnvScopeSecretName("", "", envScope)[1:])
+func isEnvScopedSecret(name, envScope, serviceSecret string) bool {
+	return name != serviceSecret && envScope != "" && envScope != "production" && strings.HasSuffix(name, EnvScopeSecretName("", "", envScope)[1:])
 }
 
 // PreserveEnvFromOrder returns desired's set in existing's order: names already
@@ -142,10 +143,10 @@ func PreserveEnvFromOrder(existing, desired []string) []string {
 
 // ServiceSecretWins moves the service's own Secrets after every mount but the
 // env's own clones, envOnly (the conns only this env mounts) and its own Secret.
-func ServiceSecretWins(envFromSecrets []string, envScope string, envOnly map[string]bool) []string {
+func ServiceSecretWins(envFromSecrets []string, envScope, serviceSecret string, envOnly map[string]bool) []string {
 	var rest, own, last, envOwn []string
 	for _, n := range envFromSecrets {
-		if isEnvScopedSecret(n, envScope) {
+		if isEnvScopedSecret(n, envScope, serviceSecret) {
 			envOwn = append(envOwn, n)
 		} else if strings.HasSuffix(n, "-secrets") {
 			own = append(own, n)
@@ -155,5 +156,5 @@ func ServiceSecretWins(envFromSecrets []string, envScope string, envOnly map[str
 			rest = append(rest, n)
 		}
 	}
-	return CloneConnsLast(slices.Concat(rest, own, last, envOwn), envScope)
+	return CloneConnsLast(slices.Concat(rest, own, last, envOwn), envScope, serviceSecret)
 }

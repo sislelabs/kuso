@@ -49,9 +49,9 @@ func (s *Service) attachServiceSecretToEnvs(ctx context.Context, ns, project, se
 			if !hasEnvFromSecret(live.Spec.EnvFromSecrets, secretName) {
 				live.Spec.EnvFromSecrets = append(live.Spec.EnvFromSecrets, secretName)
 				if only := envOnlyConns(live, envs); len(only) > 0 {
-					live.Spec.EnvFromSecrets = kube.ServiceSecretWins(live.Spec.EnvFromSecrets, live.Labels[kube.LabelEnv], only)
+					live.Spec.EnvFromSecrets = kube.ServiceSecretWins(live.Spec.EnvFromSecrets, live.Labels[kube.LabelEnv], secretName, only)
 				}
-				live.Spec.EnvFromSecrets = kube.CloneConnsLast(live.Spec.EnvFromSecrets, live.Labels[kube.LabelEnv])
+				live.Spec.EnvFromSecrets = kube.CloneConnsLast(live.Spec.EnvFromSecrets, live.Labels[kube.LabelEnv], secretName)
 			}
 			return nil
 		}); uerr != nil {
@@ -81,7 +81,7 @@ func (s *Service) raiseServiceSecret(ctx context.Context, ns, project, service, 
 		env := &envs[j]
 		mounts, scope := env.Spec.EnvFromSecrets, env.Labels[labelEnv]
 		i := slices.Index(mounts, secretName)
-		inOrder := slices.Equal(mounts, kube.CloneConnsLast(mounts, scope))
+		inOrder := slices.Equal(mounts, kube.CloneConnsLast(mounts, scope, secretName))
 		if i < 0 || i == len(mounts)-1 && inOrder {
 			continue
 		}
@@ -97,9 +97,9 @@ func (s *Service) raiseServiceSecret(ctx context.Context, ns, project, service, 
 		}
 		if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(live *kube.KusoEnvironment) error {
 			if keep {
-				live.Spec.EnvFromSecrets = kube.CloneConnsLast(live.Spec.EnvFromSecrets, scope)
+				live.Spec.EnvFromSecrets = kube.CloneConnsLast(live.Spec.EnvFromSecrets, scope, secretName)
 			} else {
-				live.Spec.EnvFromSecrets = kube.ServiceSecretWins(live.Spec.EnvFromSecrets, scope, envOnlyConns(live, envs))
+				live.Spec.EnvFromSecrets = kube.ServiceSecretWins(live.Spec.EnvFromSecrets, scope, secretName, envOnlyConns(live, envs))
 			}
 			return nil
 		}); err != nil {

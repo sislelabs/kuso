@@ -852,7 +852,7 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 				EnvFromSecrets: kube.CloneConnsLast(append(svcEnvFrom,
 					kube.ServiceSecretName(project, newSvcShort),
 					kube.EnvSecretName(project, newSvcShort, req.Name),
-				), req.Name),
+				), req.Name, kube.ServiceSecretName(project, newSvcShort)),
 				EnvVars:      envEnvVars,
 				Image:        inheritImage,
 				Placement:    ResolvePlacement(proj.Spec.Placement, item.svc.Spec.Placement),
