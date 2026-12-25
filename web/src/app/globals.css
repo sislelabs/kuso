@@ -602,3 +602,13 @@ textarea::placeholder {
     outline: 1px solid CanvasText;
   }
 }
+
+/* iOS Safari zooms the page into a focused field whose text is under 16px.
+   Unlayered, so it wins over the text-xs / text-[13px] utilities on fields. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"]),
+  textarea,
+  select {
+    font-size: 16px;
+  }
+}
