@@ -1,9 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { api, ApiError } from "@/lib/api-client";
 import { ReconnectingWS } from "@/lib/ws-client";
+import { createReplayFilter, MAX_TAIL, streamEnded } from "@/features/logs/hooks";
 import { buildsQueryKey } from "@/features/services/hooks";
 
 export interface BuildLogLine {
@@ -45,12 +46,39 @@ export type LiveLogState = "connecting" | "live" | "reconnecting" | "ended" | "o
 
 interface LiveFrame {
   type: "log" | "ping" | "phase" | "error" | "notice";
+  pod?: string;
+  stream?: string;
+  ts?: string;
   line?: string;
   value?: string;
   message?: string;
 }
 
-const TERMINAL_PHASES = new Set(["completed", "succeeded", "failed", "cancelled"]);
+// createBuildLogFeed decides what a log frame does to the lines shown. A
+// reconnect replays the pod's tail, so lines already shown are dropped. If
+// the build finished while the socket was down, the server sends its stored
+// log instead, whose lines carry no time to match on: that log starts over.
+export function createBuildLogFeed() {
+  const accept = createReplayFilter();
+  let opened = false;
+  let reconnected = false;
+  return {
+    open() {
+      reconnected = opened;
+      opened = true;
+    },
+    take(f: Pick<LiveFrame, "pod" | "stream" | "ts" | "line">): "add" | "drop" | "restart" {
+      if (f.ts) {
+        reconnected = false;
+        return accept({ pod: f.pod ?? "", ts: f.ts, line: f.line ?? "" }) ? "add" : "drop";
+      }
+      // With a stream it is the server's note about a container.
+      if (f.stream || !reconnected) return "add";
+      reconnected = false;
+      return "restart";
+    },
+  };
+}
 
 // useLiveBuildLog follows a running build's pod over the logs WebSocket.
 // Drops reconnect with backoff (state "reconnecting"); after the handshake
@@ -60,16 +88,15 @@ export function useLiveBuildLog(project: string, service: string, buildId: strin
   const [state, setState] = useState<LiveLogState>("connecting");
   const [message, setMessage] = useState<string | null>(null);
   const [nonce, setNonce] = useState(0);
-  const endedRef = useRef(false);
   const qc = useQueryClient();
 
   useEffect(() => {
     if (!enabled || !project || !service || !buildId) return;
-    endedRef.current = false;
     setLines([]);
     setMessage(null);
     setState("connecting");
 
+    const feed = createBuildLogFeed();
     let nextId = 0;
     let pending: BuildLogLine[] = [];
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -84,22 +111,18 @@ export function useLiveBuildLog(project: string, service: string, buildId: strin
       });
     };
 
-    const path = `/ws/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/logs?env=${encodeURIComponent(`build:${buildId}`)}&tail=1000`;
+    const path = `/ws/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/logs?env=${encodeURIComponent(`build:${buildId}`)}&tail=${MAX_TAIL}`;
     const ws = new ReconnectingWS<LiveFrame>({
       path,
-      maxHandshakeFailures: 6,
       onStatus: (s, info) => {
-        if (endedRef.current) return;
         if (s === "open") {
-          // Every (re)connect replays the pod's tail from the start, and
-          // build lines carry no timestamps to dedupe on, so start clean.
-          pending = [];
-          setLines([]);
-          nextId = 0;
+          feed.open();
+          setMessage(null);
           setState("live");
           return;
         }
-        if (info?.gaveUp) {
+        // A 1000 close with no end of the build isn't retried.
+        if (info?.gaveUp || (s === "closed" && info?.code === 1000)) {
           setState("offline");
           return;
         }
@@ -107,19 +130,22 @@ export function useLiveBuildLog(project: string, service: string, buildId: strin
       },
       onFrame: (f) => {
         if (f.type === "log") {
+          const what = feed.take(f);
+          if (what === "drop") return;
+          if (what === "restart") {
+            pending = [];
+            setLines([]);
+          }
           pending.push({ id: nextId++, line: f.line ?? "" });
           if (timer === null) timer = setTimeout(flush, 50);
-        } else if (f.type === "phase" && f.value && TERMINAL_PHASES.has(f.value.toLowerCase())) {
-          endedRef.current = true;
+        } else if (f.type === "notice" || f.type === "error") {
+          setMessage(f.message ?? null);
+        }
+        if (streamEnded(f)) {
+          ws.close();
           flush();
           setState("ended");
           void qc.invalidateQueries({ queryKey: buildsQueryKey(project, service) });
-        } else if (f.type === "notice") {
-          endedRef.current = true;
-          setMessage(f.message ?? null);
-          setState("ended");
-        } else if (f.type === "error") {
-          setMessage(f.message ?? null);
         }
       },
     });

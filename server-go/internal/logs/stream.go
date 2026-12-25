@@ -212,7 +212,7 @@ func (s *Service) Stream(ctx context.Context, project, service, env string, tail
 				if err == nil && len(pods2.Items) > 0 {
 					_ = sink.Write(Frame{Type: "phase", Value: "starting"})
 					err = s.streamPods(ctx, ns, pods2.Items, tailLines, sink, nil)
-					_ = sink.Write(Frame{Type: "phase", Value: "completed"})
+					writeCompleted(ctx, sink)
 					return env, err
 				}
 			}
@@ -225,7 +225,7 @@ func (s *Service) Stream(ctx context.Context, project, service, env string, tail
 		// client closes the WS cleanly instead of showing
 		// "connection lost".
 		err = s.streamPods(ctx, ns, pods.Items, tailLines, sink, nil)
-		_ = sink.Write(Frame{Type: "phase", Value: "completed"})
+		writeCompleted(ctx, sink)
 		return env, err
 	}
 
@@ -252,7 +252,7 @@ func (s *Service) Stream(ctx context.Context, project, service, env string, tail
 		if len(pods.Items) == 0 {
 			archived := s.archivedRunLines(ctx, project, runName, 2000, time.Time{})
 			for _, l := range archived {
-				if err := sink.Write(Frame{Type: "log", Pod: runName, Line: l.Line}); err != nil {
+				if err := sink.Write(Frame{Type: "log", Pod: runName, Line: l.Line, Ts: l.TS}); err != nil {
 					return env, nil
 				}
 			}
@@ -265,7 +265,7 @@ func (s *Service) Stream(ctx context.Context, project, service, env string, tail
 			return env, nil
 		}
 		err = s.streamPods(ctx, ns, pods.Items, tailLines, sink, nil)
-		_ = sink.Write(Frame{Type: "phase", Value: "completed"})
+		writeCompleted(ctx, sink)
 		return env, err
 	}
 
@@ -288,6 +288,15 @@ func (s *Service) Stream(ctx context.Context, project, service, env string, tail
 		return s.listEnvPods(ctx, ns, envName)
 	}
 	return envName, s.streamPods(ctx, ns, pods.Items, tailLines, sink, relist)
+}
+
+// writeCompleted ends a followed build or run. streamPods also returns when
+// ctx is cancelled (the server is stopping), and that is not the end of the
+// build: the client has to reconnect.
+func writeCompleted(ctx context.Context, sink Sink) {
+	if ctx.Err() == nil {
+		_ = sink.Write(Frame{Type: "phase", Value: "completed"})
+	}
 }
 
 // listEnvPods lists an env's pods, from the pod informer when it's synced.

@@ -65,6 +65,17 @@ export interface UseLogStreamResult {
 
 const MAX_LINES = 10_000;
 
+// The most lines per pod the server replays on connect. A reconnect asks
+// for all of them, so what was logged while the socket was down isn't cut
+// to the opening tail; createReplayFilter drops the part already shown.
+export const MAX_TAIL = 1000;
+
+// streamEnded: the server's own end-of-stream frame. A phase with a pod is
+// that pod's state ("Completed" for one replica of many).
+export function streamEnded(f: { type: string; pod?: string; value?: string }): boolean {
+  return f.type === "notice" || (f.type === "phase" && !f.pod && f.value === "completed");
+}
+
 // createReplayFilter drops lines a reconnect replays. Every new socket
 // asks for the same ?tail=N, so after a drop the server re-sends up to
 // N lines per pod we already have. Kube log timestamps are per-pod
@@ -109,14 +120,6 @@ export function useLogStream(
   const [notice, setNotice] = useState<string | null>(null);
   const wsRef = useRef<ReconnectingWS<LogFrame> | null>(null);
 
-  // Track end-of-stream so the close handler can distinguish a
-  // healthy "build finished, server hung up" from a genuine drop.
-  // Build streams legitimately end (kaniko exits, archive ships,
-  // server sends phase=completed + Close frame); without this the
-  // UI would always flash "connection lost" right after a successful
-  // build. We use a ref instead of state because the WS callbacks
-  // close over the initial render and wouldn't see state updates.
-  const completedRef = useRef(false);
   const qc = useQueryClient();
 
   useEffect(() => {
@@ -126,7 +129,6 @@ export function useLogStream(
     setNotice(null);
     setStatus("connecting");
     setConnection("connecting");
-    completedRef.current = false;
     let everOpened = false;
 
     const accept = createReplayFilter();
@@ -166,9 +168,12 @@ export function useLogStream(
       });
     };
 
-    const path = `/ws/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/logs?env=${encodeURIComponent(env)}&tail=${tail}`;
+    const path = `/ws/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}/logs?env=${encodeURIComponent(env)}&tail=`;
+    // A run has one pod, and its archived output names the run instead.
+    const onePod = env.startsWith("run:");
     const ws = new ReconnectingWS<LogFrame>({
-      path,
+      path: path + tail,
+      reconnectPath: path + MAX_TAIL,
       onStatus: (s, info) => {
         setStatus(s);
         if (s === "open") {
@@ -178,21 +183,13 @@ export function useLogStream(
           setConnection("live");
           return;
         }
-        // Suppress error chrome once the server has signalled
-        // end-of-stream — a 1000 close after phase=completed is the
-        // expected exit, and even a 1006 (no Close frame) is fine if
-        // we already saw the completed phase.
-        if (completedRef.current) {
-          if (s === "closed") setConnection("ended");
-          return;
-        }
         if (info?.gaveUp) {
           setError("can't connect to the log stream");
           setConnection("failed");
           return;
         }
-        if (s === "closed" && (info?.code === 1000 || info?.code === 1001)) {
-          // Clean server close: ReconnectingWS won't retry these.
+        if (s === "closed" && info?.code === 1000) {
+          // Clean server close: ReconnectingWS won't retry it.
           setConnection("ended");
           return;
         }
@@ -228,7 +225,7 @@ export function useLogStream(
             ts: f.ts,
             stream: f.stream,
           };
-          if (!accept(l)) return;
+          if (!accept(onePod ? { ...l, pod: "" } : l)) return;
           const approx = !hasPreciseTimestamp(l.ts);
           let ts = l.ts ?? "";
           let backlog = false;
@@ -249,19 +246,17 @@ export function useLogStream(
           if (timer === null) timer = setTimeout(flush, 50);
         } else if (f.type === "phase" && f.value) {
           setPhase(f.value);
-          // Terminal phases the build poller emits at end-of-stream.
-          // Any future close on this WS is expected, not a drop.
-          const v = f.value.toLowerCase();
-          if (v === "completed" || v === "succeeded" || v === "failed" || v === "cancelled") {
-            completedRef.current = true;
-          }
         } else if (f.type === "error") {
           setError(f.message ?? "stream error");
         } else if (f.type === "notice") {
-          completedRef.current = true;
           setNotice(f.message ?? "");
         }
         // ping is ignored — its purpose is keep-alive
+        if (streamEnded(f)) {
+          ws.close();
+          setStatus("closed");
+          setConnection("ended");
+        }
       },
     });
     wsRef.current = ws;
