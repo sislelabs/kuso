@@ -3,6 +3,11 @@
 import { Github } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useAuthMethods } from "../hooks";
+import { ssoStartPath } from "../sso";
+
+function startSSO(provider: "github" | "oauth2") {
+  window.location.href = ssoStartPath(provider, window.location.href);
+}
 
 export function SocialButtons() {
   const { data } = useAuthMethods();
@@ -15,7 +20,7 @@ export function SocialButtons() {
           variant="outline"
           className="w-full"
           onClick={() => {
-            window.location.href = "/api/auth/github";
+            startSSO("github");
           }}
           type="button"
         >
@@ -28,7 +33,7 @@ export function SocialButtons() {
           variant="outline"
           className="w-full"
           onClick={() => {
-            window.location.href = "/api/auth/oauth2";
+            startSSO("oauth2");
           }}
           type="button"
         >
