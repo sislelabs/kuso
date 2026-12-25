@@ -160,7 +160,7 @@ func (s *Sender) Test(ctx context.Context, d Drain) (int, error) {
 func (s *Sender) post(ctx context.Context, d Drain, body []byte) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, Endpoint(d.Type, d.URL), bytes.NewReader(body))
 	if err != nil {
-		return 0, fmt.Errorf("build request: %w", err)
+		return 0, fmt.Errorf("build request: %w", httpx.WithoutURL(err))
 	}
 	for k, v := range d.Headers {
 		req.Header.Set(k, v)
@@ -185,12 +185,12 @@ func (s *Sender) post(ctx context.Context, d Drain, body []byte) (int, error) {
 	}
 	resp, err := s.Client.Do(req)
 	if err != nil {
-		return 0, fmt.Errorf("post: %w", err)
+		return 0, fmt.Errorf("post: %w", httpx.WithoutURL(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode >= 300 {
 		snippet, _ := io.ReadAll(io.LimitReader(resp.Body, 256))
-		return resp.StatusCode, &upstreamError{status: resp.StatusCode, body: strings.TrimSpace(string(snippet))}
+		return resp.StatusCode, &upstreamError{status: resp.StatusCode, body: httpx.HideURL(strings.TrimSpace(string(snippet)), d.URL)}
 	}
 	reply, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
 	if d.Type == TypeOTLP {

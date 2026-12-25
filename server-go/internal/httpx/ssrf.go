@@ -126,7 +126,7 @@ func SSRFSafeNoRedirectClient(timeout time.Duration) *http.Client {
 	c := &http.Client{
 		Transport: sharedTransport(),
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			return fmt.Errorf("httpx: refusing redirect to %s — redirects are disabled for this client", req.URL.Redacted())
+			return fmt.Errorf("httpx: refusing redirect to %s — redirects are disabled for this client", req.URL.Scheme+"://"+req.URL.Host)
 		},
 	}
 	if timeout > 0 {

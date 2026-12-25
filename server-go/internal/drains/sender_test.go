@@ -227,3 +227,18 @@ func TestSenderReportsRecordsAnOTLPUpstreamRejects(t *testing.T) {
 		srv.Close()
 	}
 }
+
+// The URL of many log services carries the token.
+func TestSenderErrorsDoNotQuoteTheURL(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Error(w, "Cannot POST "+r.URL.RequestURI(), http.StatusNotFound)
+	}))
+	defer srv.Close()
+	s := &Sender{Client: srv.Client(), Retry: fastRetry()}
+	for _, host := range []string{srv.URL, "http://127.0.0.1:1", "http://bad host"} {
+		_, err := s.Deliver(context.Background(), Drain{Type: TypeHTTP, URL: host + "/v1/input/s3cr3t"}, sampleLines())
+		if err == nil || strings.Contains(err.Error(), "s3cr3t") {
+			t.Errorf("%s: err = %v", host, err)
+		}
+	}
+}
