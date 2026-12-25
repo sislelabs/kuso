@@ -144,6 +144,10 @@ func (s *Service) provisionInstanceAddonDB(ctx context.Context, adminDSN, projec
 	owner := instanceDBOwnerTag(project, addonShort)
 	if exists != 1 {
 		if _, err := db.ExecContext(ctx, fmt.Sprintf(`CREATE DATABASE %s`, pq.QuoteIdentifier(dbName))); err != nil {
+			var pqErr *pq.Error
+			if errors.As(err, &pqErr) && pqErr.Code == "42501" {
+				return "", "", false, fmt.Errorf("%w: the shared server's admin user may not create databases; on a server just provisioned with HA, try again in a minute, else an instance admin has to grant it CREATEDB and CREATEROLE", ErrInvalid)
+			}
 			return "", "", false, fmt.Errorf("create db %s: %w", dbName, err)
 		}
 	}
