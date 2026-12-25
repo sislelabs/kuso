@@ -105,3 +105,53 @@ func TestScripts_NoAwkInt32(t *testing.T) {
 		}
 	}
 }
+
+// Preview seeds and addon upgrades must dump with the client whose major is
+// the newer of the two servers: an older one refuses the source, a newer
+// one writes SET options the destination rejects (an 18 dump into PG16).
+func TestPGCopyShell_PicksTheServersPgDumpMajor(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	cases := []struct{ src, dst, want string }{
+		{"160004", "160004", "16"},
+		{"160004", "170002", "17"},
+		{"170002", "160004", "17"},
+		{"180001", "", "18"},
+		{"190000", "160004", "18"},
+	}
+	for _, tc := range cases {
+		dir := t.TempDir()
+		bin, root := filepath.Join(dir, "bin"), filepath.Join(dir, "libexec")
+		stubs := map[string]string{
+			filepath.Join(bin, "pg_isready"): "exit 0",
+			filepath.Join(bin, "psql"):       `case "$*" in *"-h src"*) echo ` + tc.src + `;; *"-h dst"*) echo ` + tc.dst + `;; esac`,
+		}
+		for _, v := range []string{"16", "17", "18"} {
+			for _, tool := range []string{"pg_dump", "psql"} {
+				stubs[filepath.Join(root, "postgresql"+v, tool)] = "exec " + tool + ` "$@"`
+			}
+		}
+		for path, body := range stubs {
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+				t.Fatal(err)
+			}
+		}
+		script := strings.ReplaceAll(PGCopyShell, "/usr/libexec/", root+"/") + `echo "PG_DUMP=${PG_DUMP}"`
+		cmd := exec.Command(bash, "-c", script)
+		cmd.Env = []string{"PATH=" + bin + ":" + os.Getenv("PATH"),
+			"SRC_HOST=src", "SRC_USER=u", "SRC_PASSWORD=p", "SRC_DB=d",
+			"DST_HOST=dst", "DST_USER=u", "DST_PASSWORD=p", "DST_DB=d"}
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("src %s dst %s: %v\n%s", tc.src, tc.dst, err, out)
+		}
+		if want := "PG_DUMP=" + root + "/postgresql" + tc.want + "/pg_dump\n"; !strings.Contains(string(out), want) {
+			t.Errorf("src %s dst %s: want %q:\n%s", tc.src, tc.dst, want, out)
+		}
+	}
+}
