@@ -88,6 +88,8 @@ export function useLiveBuildLog(project: string, service: string, buildId: strin
     const ws = new ReconnectingWS<LiveFrame>({
       path,
       maxHandshakeFailures: 6,
+      // Same server heartbeat as the service log stream (logs/stream.go).
+      idleTimeoutMs: 60_000,
       onStatus: (s, info) => {
         if (endedRef.current) return;
         if (s === "open") {

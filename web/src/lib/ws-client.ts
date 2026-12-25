@@ -38,6 +38,13 @@ export interface WSOptions<F = unknown> {
   maxHandshakeFailures?: number;
   /** Subprotocols for one attempt. Default: a fresh ticket from wsTicketProtocols. */
   protocols?: (path: string) => Promise<string[]> | string[];
+  /**
+   * Reconnect when an open socket receives nothing for this long. A
+   * connection that dies without a close (sleep, VPN switch, dropped NAT
+   * entry) otherwise looks open; protocol pings are invisible to page
+   * code, so this needs a server that sends its own heartbeat frames.
+   */
+  idleTimeoutMs?: number;
 }
 
 export class ReconnectingWS<F = unknown> {
@@ -47,6 +54,7 @@ export class ReconnectingWS<F = unknown> {
   private timer: ReturnType<typeof setTimeout> | null = null;
   private closed = false;
   private handshakeFailures = 0;
+  private idleTimer: ReturnType<typeof setTimeout> | null = null;
 
   constructor(opts: WSOptions<F>) {
     this.opts = opts;
@@ -74,13 +82,31 @@ export class ReconnectingWS<F = unknown> {
     const ws = new WebSocket(wsUrl(this.opts.path), protocols);
     this.ws = ws;
     let opened = false;
+    const armIdle = () => {
+      this.clearIdle();
+      const ms = this.opts.idleTimeoutMs;
+      if (!ms) return;
+      this.idleTimer = setTimeout(() => {
+        if (this.ws !== ws || this.closed) return;
+        this.ws = null;
+        ws.onopen = null;
+        ws.onmessage = null;
+        ws.onclose = null;
+        ws.onerror = null;
+        ws.close();
+        this.opts.onStatus?.("closed", { code: 4000, reason: "no data from the server" });
+        this.scheduleReconnect();
+      }, ms);
+    };
     ws.onopen = () => {
       opened = true;
+      armIdle();
       this.attempt = 0;
       this.handshakeFailures = 0;
       this.opts.onStatus?.("open");
     };
     ws.onmessage = (e) => {
+      armIdle();
       try {
         const data = JSON.parse(e.data) as F;
         this.opts.onFrame(data);
@@ -89,6 +115,7 @@ export class ReconnectingWS<F = unknown> {
       }
     };
     ws.onclose = (e) => {
+      this.clearIdle();
       this.opts.onStatus?.("closed", { code: e.code, reason: e.reason });
       // 1000 (Normal) + 1001 (Going Away) are clean shutdowns; the
       // server explicitly signalled end-of-stream. Don't reconnect —
@@ -119,6 +146,7 @@ export class ReconnectingWS<F = unknown> {
   close() {
     this.closed = true;
     if (this.timer) clearTimeout(this.timer);
+    this.clearIdle();
     const ws = this.ws;
     this.ws = null;
     if (ws) {
@@ -148,6 +176,11 @@ export class ReconnectingWS<F = unknown> {
       return;
     }
     this.scheduleReconnect();
+  }
+
+  private clearIdle() {
+    if (this.idleTimer) clearTimeout(this.idleTimer);
+    this.idleTimer = null;
   }
 
   private scheduleReconnect() {
