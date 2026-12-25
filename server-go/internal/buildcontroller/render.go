@@ -434,21 +434,16 @@ git remote set-url origin "$(printf '%s' ` + shellQuote(repoURL) + ` | sed -E 's
 }
 
 // submoduleScript fetches the checkout's submodules after origin lost its
-// credentials, so relative submodule URLs resolve without them and none
-// is stored. The clone's credentials reach the same host only through
-// url.insteadOf (https and scp-style URLs); other hosts are fetched
-// anonymously. A submodule that can't be fetched is named in a warning
+// credentials, without them: the clone token can read other repos on the
+// host, and .gitmodules is whatever the branch (or a fork's PR) says. A
+// submodule that can't be fetched anonymously is named in a warning
 // rather than failing a build that never had it.
 const submoduleScript = `if [ -f .gitmodules ]; then
-  HOST_BASE="$(git remote get-url origin | sed -E 's|^(https?://[^/]+/).*|\1|')"
-  AUTH_BASE="$(printf '%s' "$AUTH_URL" | sed -E 's|^(https?://[^/]+/).*|\1|')"
-  HOST="$(printf '%s' "$HOST_BASE" | sed -E 's|^https?://([^/]+)/$|\1|')"
-  set -- -c "url.$AUTH_BASE.insteadOf=$HOST_BASE" -c "url.$AUTH_BASE.insteadOf=git@$HOST:" -c "url.$AUTH_BASE.insteadOf=ssh://git@$HOST/"
   echo "fetching submodules"
-  if ! git "$@" submodule update --init --recursive --depth 1; then
-    echo "WARNING: some submodules could not be fetched; the build continues without them:"
-    git submodule status --recursive | sed -n 's/^-/  missing: /p'
-  fi
+  git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | while read -r _ p; do
+    git submodule update --init --recursive --depth 1 -- "$p" ||
+      echo "WARNING: submodule $p could not be fetched (only public submodules are); the build continues without it"
+  done
 fi
 `
 
