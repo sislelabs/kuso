@@ -203,3 +203,46 @@ func TestWaitForAddonsScript_NothingToWaitFor(t *testing.T) {
 		t.Fatalf("exit %d calls %q, want 0 and no probes", r.code, r.calls)
 	}
 }
+
+// DATABASE_URL isn't always Postgres. Waiting on a port the URL doesn't mean
+// fails a release hook before it starts.
+func TestWaitForAddonsScript_PortComesFromTheScheme(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct{ env, probe string }{
+		{"DATABASE_URL=postgres://u:p@db.example.com/app", "db.example.com 5432"},
+		{"DATABASE_URL=postgresql+asyncpg://u:p@db.example.com/app", "db.example.com 5432"},
+		{"DATABASE_URL=mysql://u:p@db.example.com/app", "db.example.com 3306"},
+		{"DATABASE_URL=MariaDB://u:p@db.example.com/app", "db.example.com 3306"},
+		{"DATABASE_URL=mongodb://u:p@db.example.com/app", "db.example.com 27017"},
+		{"DATABASE_URL=mongodb://u:p@a.example.com:27018,b.example.com/app", "a.example.com 27018"},
+		{"DATABASE_URL=postgres://u:p@[2001:db8::1]:6543/app", "2001:db8::1 6543"},
+		{"DATABASE_URL=postgres://u:p@[2001:db8::1]/app", "2001:db8::1 5432"},
+		{"DATABASE_URL=libsql://db.example.io:8080", "db.example.io 8080"},
+		{"DATABASE_URL=pg:5433/app", "pg 5433"},
+		{"REDIS_URL=rediss://cache.example.com", "cache.example.com 6379"},
+		{"REDIS_URL=cache", "cache 6379"},
+		{"NATS_URL=nats://a@h1,nats://a@h2", "h1 4222"},
+		{"NATS_URL=nats://h1:4223,nats://h2:4223", "h1 4223"},
+		{"DATABASE_URL=postgres://u:a,b@db.example.com:6432/app", "db.example.com 6432"},
+		{"DATABASE_URL=host=db.example.com user=u dbname=app", ""},
+		{"DATABASE_URL=u:p@tcp(db.example.com:3306)/app", ""},
+		{"DATABASE_URL=mongodb+srv://u:p@c0.example.net/app", ""},
+		{"DATABASE_URL=prisma+postgres://accelerate.example.net/?api_key=x", ""},
+		{"DATABASE_URL=libsql://db.example.io", ""},
+		{"DATABASE_URL=file:./dev.db", ""},
+		{"DATABASE_URL=sqlite:///data/app.db", ""},
+		{"DATABASE_URL=sqlite://./app.db", ""},
+	} {
+		t.Run(tc.env, func(t *testing.T) {
+			t.Parallel()
+			r := runWaitScript(t, []string{tc.env}, nil)
+			want := ""
+			if tc.probe != "" {
+				want = "-z -w 1 " + tc.probe + "\n"
+			}
+			if r.code != 0 || r.calls != want {
+				t.Fatalf("exit %d, probed %q, want %q\nstderr:%s", r.code, r.calls, want, r.stderr)
+			}
+		})
+	}
+}
