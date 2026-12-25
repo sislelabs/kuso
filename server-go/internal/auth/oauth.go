@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"strings"
+	"time"
 
 	"golang.org/x/oauth2"
 	"golang.org/x/oauth2/github"
@@ -26,6 +27,9 @@ type OAuthProfile struct {
 	Email      string
 	Image      string
 	Login      string // GitHub-specific; same as Username for GitHub
+	// EmailProblem says why Email is empty, or why it is GitHub's noreply
+	// address instead of the user's own.
+	EmailProblem string
 }
 
 // GithubOAuth bundles the env config the GitHub strategy needs.
@@ -146,13 +150,9 @@ func fetchGithubUser(ctx context.Context, cli *http.Client, apiBase string) (*OA
 		ProviderID: fmt.Sprintf("%d", u.ID),
 		Username:   u.Login,
 		Login:      u.Login,
-		Email:      u.Email,
 		Image:      u.AvatarURL,
 	}
-	if prof.Email == "" {
-		// Email is hidden by default — fall back to /user/emails.
-		prof.Email = fetchGithubPrimaryEmail(ctx, cli, apiBase)
-	}
+	setGithubEmail(ctx, cli, apiBase, prof, u.Email)
 	if prof.Username == "" && prof.Email != "" {
 		prof.Username = prof.Email
 	}
@@ -162,16 +162,61 @@ func fetchGithubUser(ctx context.Context, cli *http.Client, apiBase string) (*OA
 	return prof, nil
 }
 
-func fetchGithubPrimaryEmail(ctx context.Context, cli *http.Client, apiBase string) string {
-	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, apiBase+"/user/emails", nil)
+// errGithubEmailsForbidden: the token may not list the user's emails.
+var errGithubEmailsForbidden = errors.New("GitHub refused to list the user's email addresses")
+
+// setGithubEmail puts a verified address on prof, the public one when it is
+// among them. When the App may not read the addresses, nothing says which
+// one is verified, so it takes the noreply address GitHub gives the
+// account: that is the account's own and nobody else's. Any other failure
+// leaves the email empty, because it may be gone on the next try.
+func setGithubEmail(ctx context.Context, cli *http.Client, apiBase string, prof *OAuthProfile, public string) {
+	verified, err := fetchGithubVerifiedEmails(ctx, cli, apiBase)
+	switch {
+	case errors.Is(err, errGithubEmailsForbidden):
+		if prof.Login == "" {
+			prof.EmailProblem = err.Error()
+			return
+		}
+		prof.Email = prof.ProviderID + "+" + prof.Login + "@users.noreply.github.com"
+		prof.EmailProblem = `the GitHub App may not read email addresses; grant it the account permission "Email addresses: Read-only" in the App's settings on GitHub`
+	case err != nil:
+		prof.EmailProblem = "GitHub did not return the email addresses: " + err.Error()
+	case len(verified) == 0:
+		prof.EmailProblem = "the GitHub account has no verified email address"
+	default:
+		prof.Email = verified[0]
+		for _, e := range verified {
+			if strings.EqualFold(e, public) {
+				prof.Email = e
+			}
+		}
+	}
+}
+
+// fetchGithubVerifiedEmails lists the verified addresses, primary first.
+func fetchGithubVerifiedEmails(ctx context.Context, cli *http.Client, apiBase string) ([]string, error) {
+	// Only a sign-up needs the email: a slow answer must not use up the
+	// time an existing user's sign-in has.
+	ctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiBase+"/user/emails?per_page=100", nil)
+	if err != nil {
+		return nil, fmt.Errorf("github emails: %w", err)
+	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	resp, err := cli.Do(req)
 	if err != nil {
-		return ""
+		return nil, fmt.Errorf("github emails: %w", err)
 	}
 	defer resp.Body.Close()
-	if resp.StatusCode/100 != 2 {
-		return ""
+	// A rate limit is a 403 too, and passes.
+	limited := resp.Header.Get("Retry-After") != "" || resp.Header.Get("X-RateLimit-Remaining") == "0"
+	switch {
+	case (resp.StatusCode == http.StatusForbidden || resp.StatusCode == http.StatusNotFound) && !limited:
+		return nil, errGithubEmailsForbidden
+	case resp.StatusCode/100 != 2:
+		return nil, fmt.Errorf("github emails: %s", resp.Status)
 	}
 	var emails []struct {
 		Email    string `json:"email"`
@@ -179,19 +224,19 @@ func fetchGithubPrimaryEmail(ctx context.Context, cli *http.Client, apiBase stri
 		Verified bool   `json:"verified"`
 	}
 	if err := json.NewDecoder(resp.Body).Decode(&emails); err != nil {
-		return ""
+		return nil, fmt.Errorf("github emails decode: %w", err)
 	}
+	var out []string
 	for _, e := range emails {
-		if e.Primary && e.Verified {
-			return e.Email
+		switch {
+		case !e.Verified || e.Email == "":
+		case e.Primary:
+			out = append([]string{e.Email}, out...)
+		default:
+			out = append(out, e.Email)
 		}
 	}
-	for _, e := range emails {
-		if e.Verified {
-			return e.Email
-		}
-	}
-	return ""
+	return out, nil
 }
 
 // GenericOAuth bundles env-driven config for a generic OAuth2 provider.

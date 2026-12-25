@@ -134,6 +134,7 @@ const (
 	loginErrExpired  = "expired"
 	loginErrDisabled = "disabled"
 	loginErrConflict = "conflict"
+	loginErrNoEmail  = "no_email"
 	loginErrFailed   = "failed"
 )
 
@@ -314,6 +315,9 @@ var (
 	errOAuthAccountConflict = errors.New("oauth: account conflict")
 	// errOAuthAccountDisabled: the resolved account has isActive=false.
 	errOAuthAccountDisabled = errors.New("oauth: account disabled")
+	// errOAuthNoEmail: a new account needs an email and the provider gave
+	// none that can be used.
+	errOAuthNoEmail = errors.New("oauth: no email address")
 )
 
 // loginAndIssue resolves the OAuth profile to a kuso User by its
@@ -463,6 +467,16 @@ func (h *OAuthHandler) resolveOAuthUser(ctx context.Context, prof *auth.OAuthPro
 		} else if !errors.Is(err, db.ErrNotFound) {
 			return nil, fmt.Errorf("find user by email: %w", err)
 		}
+	}
+	if prof.Email == "" {
+		problem := prof.EmailProblem
+		if problem == "" {
+			problem = prof.Provider + " returned no email address for you"
+		}
+		return nil, fmt.Errorf("%w: cannot create an account: %s", errOAuthNoEmail, problem)
+	}
+	if prof.EmailProblem != "" {
+		h.Logger.Warn("oauth: new account gets a stand-in email", "provider", prof.Provider, "username", prof.Username, "email", prof.Email, "reason", prof.EmailProblem)
 	}
 	// Fresh signup. Password hash is a bcrypt of a random secret so
 	// password login is impossible — the user is OAuth-only until they
@@ -672,6 +686,9 @@ func (h *OAuthHandler) failLogin(w http.ResponseWriter, r *http.Request, op, nex
 	case errors.Is(err, errOAuthAccountConflict):
 		h.Logger.Warn("oauth: login rejected — account collision", "op", op, "err", err)
 		redirectToLogin(w, r, loginErrConflict, next)
+	case errors.Is(err, errOAuthNoEmail):
+		h.Logger.Warn("oauth: sign-up rejected — no email", "op", op, "err", err)
+		redirectToLogin(w, r, loginErrNoEmail, next)
 	default:
 		h.fail(w, r, op, next, err)
 	}
