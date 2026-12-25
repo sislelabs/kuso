@@ -1022,9 +1022,10 @@ if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   # against the registry tag; on hit we skip the whole 30 MB push.
   # That makes flaky-ghcr re-shipping idempotent (the previous push
   # of v0.9.5 timed out at this step after 10000s on layer push).
-  # Override with KUSO_RELEASE_FORCE_NIXPACKS=1 when changing the
-  # nixpacks Dockerfile without bumping NIXPACKS_VERSION.
+  # A change under build/nixpacks since the previous release rebuilds it
+  # under the same tag; KUSO_RELEASE_FORCE_NIXPACKS=1 rebuilds regardless.
   if [[ "${KUSO_RELEASE_FORCE_NIXPACKS:-0}" != "1" ]] \
+      && [[ -n "${CRD_GUARD_PREV_TAG:-}" ]] && git diff --quiet "$CRD_GUARD_PREV_TAG" -- build/nixpacks \
       && image_has_platforms "${NIXPACKS_IMAGE}:${NIXPACKS_VERSION}" linux/amd64 linux/arm64; then
     log "nixpacks image ${NIXPACKS_IMAGE}:${NIXPACKS_VERSION} already on ghcr — skipping rebuild"
   else
@@ -1058,6 +1059,7 @@ ENV_DETECT_TAG="${KUSO_RELEASE_ENV_DETECT_TAG:-v2}"
 ENV_DETECT_IMAGE="${KUSO_RELEASE_ENV_DETECT_IMAGE:-ghcr.io/sislelabs/kuso-env-detect}"
 if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   if [[ "${KUSO_RELEASE_FORCE_ENV_DETECT:-0}" != "1" ]] \
+      && [[ -n "${CRD_GUARD_PREV_TAG:-}" ]] && git diff --quiet "$CRD_GUARD_PREV_TAG" -- build/env-detect \
       && image_has_platforms "${ENV_DETECT_IMAGE}:${ENV_DETECT_TAG}" linux/amd64 linux/arm64; then
     log "env-detect image ${ENV_DETECT_IMAGE}:${ENV_DETECT_TAG} already on ghcr — skipping rebuild"
   else
