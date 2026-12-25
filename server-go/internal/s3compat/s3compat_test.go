@@ -39,7 +39,9 @@ func TestNoChecksumHeadersReachTheStore(t *testing.T) {
 		}
 	}))
 	defer srv.Close()
-	cli := s3.New(s3.Options{Region: "eu", BaseEndpoint: aws.String(srv.URL), UsePathStyle: true, HTTPClient: srv.Client(),
+	// The defaults a loaded AWS config gives a client.
+	cli := s3.New(s3.Options{RequestChecksumCalculation: aws.RequestChecksumCalculationWhenSupported, ResponseChecksumValidation: aws.ResponseChecksumValidationWhenSupported,
+		Region: "eu", BaseEndpoint: aws.String(srv.URL), UsePathStyle: true, HTTPClient: srv.Client(),
 		Credentials: credentials.NewStaticCredentialsProvider("k", "s", "")}, Checksums)
 	ctx := context.Background()
 	if _, err := cli.PutObject(ctx, &s3.PutObjectInput{Bucket: aws.String("b"), Key: aws.String("a"), Body: bytes.NewReader([]byte("dump"))}); err != nil {

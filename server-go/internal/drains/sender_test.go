@@ -155,11 +155,12 @@ func manyLines(n, size int) []Line {
 }
 
 func TestSenderSplitsWhatIsTooBigForOneRequest(t *testing.T) {
-	limit := 1 << 20
+	limit, refused := 1<<20, 0
 	var got []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)
 		if len(body) > limit {
+			refused++
 			w.WriteHeader(http.StatusRequestEntityTooLarge)
 			return
 		}
@@ -182,6 +183,9 @@ func TestSenderSplitsWhatIsTooBigForOneRequest(t *testing.T) {
 	}
 	lines := manyLines(500, 2500)
 	check(lines, 0)
+	if refused != 0 {
+		t.Errorf("%d requests were over 1 MiB", refused)
+	}
 	for i, l := range lines {
 		if got[i] != l.Line {
 			t.Fatalf("line %d is out of order", i)
