@@ -55,8 +55,10 @@ var (
 	// envGroupOpBudget bounds one run, envGroupRollbackBudget undoing it.
 	envGroupOpBudget       = 10 * time.Minute
 	envGroupRollbackBudget = 2 * time.Minute
-	// addonGoneWait is how much of the latter goes to waiting for the operator.
-	addonGoneWait = time.Minute
+	// Of the latter, how much goes to waiting for the operator to finish
+	// installing the copied addons, and then to uninstall them.
+	addonInstallWait = 30 * time.Second
+	addonGoneWait    = time.Minute
 )
 
 // EnvGroupOperation is a create or delete of an env group: the one under way,
@@ -297,6 +299,11 @@ func (s *Service) rollbackEnvGroup(ctx context.Context, ns, project, group, id s
 		}
 		fail("KusoService", n, s.Kube.DeleteKusoService(ctx, ns, n))
 	})
+	// The operator adds its finalizer after it has installed an addon. Before
+	// that a delete takes effect at once, and what the install still makes (the
+	// disk, the conn Secret) stays and refuses the next group of that name.
+	ictx, stopWait := context.WithTimeout(ctx, addonInstallWait)
+	defer stopWait()
 	var gone []string
 	each(kube.GVRAddons, "KusoAddon", func(n string, u *unstructured.Unstructured) {
 		// The database and role before the CR: CleanupInstanceAddon reads
@@ -308,6 +315,10 @@ func (s *Service) rollbackEnvGroup(ctx context.Context, ns, project, group, id s
 			left = cerr != nil && !apierrors.IsNotFound(cerr)
 			fail("InstanceAddon", short, cerr)
 		}
+		poll(ictx, func() bool {
+			a, err := s.Kube.GetKusoAddon(ictx, ns, n)
+			return apierrors.IsNotFound(err) || err == nil && len(a.Finalizers) > 0
+		})
 		err := s.Kube.DeleteKusoAddon(ctx, ns, n)
 		fail("KusoAddon", n, err)
 		// Its database is still there: keep the credentials that reach it.
@@ -318,28 +329,26 @@ func (s *Service) rollbackEnvGroup(ctx context.Context, ns, project, group, id s
 	wctx, stop := context.WithTimeout(ctx, addonGoneWait)
 	defer stop()
 	for _, n := range gone {
-		fail("KusoAddon", n, s.waitAddonGone(wctx, ns, n))
+		if !poll(wctx, func() bool { _, err := s.Kube.GetKusoAddon(wctx, ns, n); return apierrors.IsNotFound(err) }) {
+			fail("KusoAddon", n, errors.New("the operator has not uninstalled it yet; its disk may stay behind"))
+		}
 		for _, err := range s.reclaimCloneAddonData(ctx, ns, n) {
 			fail("CloneAddonData", n, err)
 		}
 	}
+	// A disk goes once its pod has; the next group must not find it.
+	for _, n := range gone {
+		poll(wctx, func() bool { return s.addonDisksGone(wctx, ns, n) })
+	}
 	return errors.Join(errs...)
 }
 
-// waitAddonGone waits for the operator to uninstall a deleted addon. It may
-// still be installing it, and a disk or Secret that install makes after the
-// reclaim stays, which refuses the next group of that name.
-func (s *Service) waitAddonGone(ctx context.Context, ns, name string) error {
-	for {
-		if _, err := s.Kube.GetKusoAddon(ctx, ns, name); apierrors.IsNotFound(err) {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return errors.New("the operator has not uninstalled it yet; its disk may stay behind")
-		case <-time.After(500 * time.Millisecond):
-		}
+func (s *Service) addonDisksGone(ctx context.Context, ns, name string) bool {
+	if s.Kube.Clientset == nil {
+		return true
 	}
+	list, err := s.Kube.Clientset.CoreV1().PersistentVolumeClaims(ns).List(ctx, metav1.ListOptions{LabelSelector: "app.kubernetes.io/instance=" + name})
+	return err == nil && len(list.Items) == 0
 }
 
 // withEnvGroupOps adds the operations recorded on the project to groups.
