@@ -50,7 +50,7 @@ func TestAddService_RefusesSleepWithMultiReplicaFloor(t *testing.T) {
 		BaseDomain:  "alpha.example.com",
 	}))
 	_, err := s.AddService(context.Background(), "alpha", CreateServiceRequest{
-		Name: "web", Runtime: "dockerfile", Port: 3000, Scale: &ServiceScale{Min: 3, Max: 3}, Sleep: &ServiceSleep{Enabled: true},
+		Name: "web", Runtime: "dockerfile", Port: 3000, Scale: &ServiceScale{Min: intp(3), Max: 3}, Sleep: &ServiceSleep{Enabled: true},
 	})
 	if !errors.Is(err, ErrInvalid) {
 		t.Errorf("create with sleep and min 3: err=%v, want invalid", err)

@@ -100,11 +100,11 @@ func TestScaleMinAboveStoredMaxIsRefused(t *testing.T) {
 	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Scale: &PatchScaleRequest{Max: &one}}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("max 1 under min 5: err=%v, want invalid", err)
 	}
-	svc, err := s.AddService(ctx, "alpha", CreateServiceRequest{Name: "big", Runtime: "dockerfile", Port: 3000, Scale: &ServiceScale{Min: 8}})
+	svc, err := s.AddService(ctx, "alpha", CreateServiceRequest{Name: "big", Runtime: "dockerfile", Port: 3000, Scale: &ServiceScale{Min: intp(8)}})
 	if err != nil || svc.Spec.Scale.Max != 8 {
 		t.Errorf("create with min 8 and no max: %+v, %v; want max 8", svc, err)
 	}
-	if _, err := s.AddService(ctx, "alpha", CreateServiceRequest{Name: "bad", Runtime: "dockerfile", Port: 3000, Scale: &ServiceScale{Min: 8, Max: 2}}); !errors.Is(err, ErrInvalid) {
+	if _, err := s.AddService(ctx, "alpha", CreateServiceRequest{Name: "bad", Runtime: "dockerfile", Port: 3000, Scale: &ServiceScale{Min: intp(8), Max: 2}}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("create with min 8, max 2: err=%v, want invalid", err)
 	}
 }
