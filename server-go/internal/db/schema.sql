@@ -1,16 +1,65 @@
--- Postgres schema for kuso. Migrated from the original Prisma SQLite
--- dump in v0.9. The shape mirrors the SQLite version 1:1 with the
--- usual dialect substitutions:
---
---   INTEGER ... AUTOINCREMENT → BIGSERIAL
---   DATETIME                  → TIMESTAMPTZ
---   BOOLEAN ... DEFAULT false → unchanged (Postgres native)
---   `?` placeholders          → `$N` (handled by the driver wrapper)
---
--- Tables that exist purely because Prisma's m:n shape names them with
--- a leading underscore (`_UserToUserGroup`, `_PermissionToRole`,
--- `_PermissionToToken`) keep that convention so existing query
--- helpers don't need renaming.
+-- Baseline schema for the control-plane database, applied on every boot.
+-- Every statement must be safe to re-run; anything that isn't goes in
+-- migrations/. Tables named with a leading underscore are join tables.
+
+-- Unused since runpacks were removed. These six go in a later release, together
+-- with the migration that drops them, so upgraded and fresh databases match.
+CREATE TABLE IF NOT EXISTS "SecurityContext" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "runAsUser" INTEGER NOT NULL,
+    "runAsGroup" INTEGER NOT NULL,
+    "runAsNonRoot" BOOLEAN NOT NULL,
+    "readOnlyRootFilesystem" BOOLEAN NOT NULL,
+    "allowPrivilegeEscalation" BOOLEAN NOT NULL,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+
+CREATE TABLE IF NOT EXISTS "RunpackPhase" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "repository" TEXT NOT NULL,
+    "tag" TEXT NOT NULL,
+    "command" TEXT,
+    "readOnlyAppStorage" BOOLEAN NOT NULL,
+    "securityContextId" TEXT NOT NULL,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "RunpackPhase_securityContextId_fkey" FOREIGN KEY ("securityContextId") REFERENCES "SecurityContext" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "Runpack" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "name" TEXT NOT NULL,
+    "language" TEXT NOT NULL,
+    "fetchId" TEXT NOT NULL,
+    "buildId" TEXT NOT NULL,
+    "runId" TEXT NOT NULL,
+    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CONSTRAINT "Runpack_fetchId_fkey" FOREIGN KEY ("fetchId") REFERENCES "RunpackPhase" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "Runpack_buildId_fkey" FOREIGN KEY ("buildId") REFERENCES "RunpackPhase" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT "Runpack_runId_fkey" FOREIGN KEY ("runId") REFERENCES "RunpackPhase" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "Capability" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "securityCtxId" TEXT NOT NULL,
+    CONSTRAINT "Capability_securityCtxId_fkey" FOREIGN KEY ("securityCtxId") REFERENCES "SecurityContext" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "CapabilityAdd" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "value" TEXT NOT NULL,
+    "capabilityId" TEXT NOT NULL,
+    CONSTRAINT "CapabilityAdd_capabilityId_fkey" FOREIGN KEY ("capabilityId") REFERENCES "Capability" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
+
+CREATE TABLE IF NOT EXISTS "CapabilityDrop" (
+    "id" TEXT NOT NULL PRIMARY KEY,
+    "value" TEXT NOT NULL,
+    "capabilityId" TEXT NOT NULL,
+    CONSTRAINT "CapabilityDrop_capabilityId_fkey" FOREIGN KEY ("capabilityId") REFERENCES "Capability" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
+);
 
 CREATE TABLE IF NOT EXISTS "User" (
     "id" TEXT NOT NULL PRIMARY KEY,
@@ -100,43 +149,6 @@ CREATE TABLE IF NOT EXISTS "Permission" (
     "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
-CREATE TABLE IF NOT EXISTS "SecurityContext" (
-    "id" TEXT NOT NULL PRIMARY KEY,
-    "runAsUser" INTEGER NOT NULL,
-    "runAsGroup" INTEGER NOT NULL,
-    "runAsNonRoot" BOOLEAN NOT NULL,
-    "readOnlyRootFilesystem" BOOLEAN NOT NULL,
-    "allowPrivilegeEscalation" BOOLEAN NOT NULL,
-    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS "RunpackPhase" (
-    "id" TEXT NOT NULL PRIMARY KEY,
-    "repository" TEXT NOT NULL,
-    "tag" TEXT NOT NULL,
-    "command" TEXT,
-    "readOnlyAppStorage" BOOLEAN NOT NULL,
-    "securityContextId" TEXT NOT NULL,
-    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT "RunpackPhase_securityContextId_fkey" FOREIGN KEY ("securityContextId") REFERENCES "SecurityContext" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS "Runpack" (
-    "id" TEXT NOT NULL PRIMARY KEY,
-    "name" TEXT NOT NULL,
-    "language" TEXT NOT NULL,
-    "fetchId" TEXT NOT NULL,
-    "buildId" TEXT NOT NULL,
-    "runId" TEXT NOT NULL,
-    "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT "Runpack_fetchId_fkey" FOREIGN KEY ("fetchId") REFERENCES "RunpackPhase" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
-    CONSTRAINT "Runpack_buildId_fkey" FOREIGN KEY ("buildId") REFERENCES "RunpackPhase" ("id") ON DELETE RESTRICT ON UPDATE CASCADE,
-    CONSTRAINT "Runpack_runId_fkey" FOREIGN KEY ("runId") REFERENCES "RunpackPhase" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
-);
-
 CREATE TABLE IF NOT EXISTS "PodSize" (
     "id" TEXT NOT NULL PRIMARY KEY,
     "name" TEXT NOT NULL,
@@ -147,26 +159,6 @@ CREATE TABLE IF NOT EXISTS "PodSize" (
     "description" TEXT,
     "createdAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
-);
-
-CREATE TABLE IF NOT EXISTS "Capability" (
-    "id" TEXT NOT NULL PRIMARY KEY,
-    "securityCtxId" TEXT NOT NULL,
-    CONSTRAINT "Capability_securityCtxId_fkey" FOREIGN KEY ("securityCtxId") REFERENCES "SecurityContext" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS "CapabilityAdd" (
-    "id" TEXT NOT NULL PRIMARY KEY,
-    "value" TEXT NOT NULL,
-    "capabilityId" TEXT NOT NULL,
-    CONSTRAINT "CapabilityAdd_capabilityId_fkey" FOREIGN KEY ("capabilityId") REFERENCES "Capability" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS "CapabilityDrop" (
-    "id" TEXT NOT NULL PRIMARY KEY,
-    "value" TEXT NOT NULL,
-    "capabilityId" TEXT NOT NULL,
-    CONSTRAINT "CapabilityDrop_capabilityId_fkey" FOREIGN KEY ("capabilityId") REFERENCES "Capability" ("id") ON DELETE RESTRICT ON UPDATE CASCADE
 );
 
 CREATE TABLE IF NOT EXISTS "Notification" (
@@ -191,6 +183,9 @@ CREATE TABLE IF NOT EXISTS "Notification" (
     "updatedAt" TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 ALTER TABLE "Notification" ADD COLUMN IF NOT EXISTS "mentions" TEXT;
+-- Every setting of the channel as JSON. The per-type columns above hold the
+-- same values for servers from before this column.
+ALTER TABLE "Notification" ADD COLUMN IF NOT EXISTS "config" TEXT;
 
 CREATE TABLE IF NOT EXISTS "GithubInstallation" (
     "id" BIGSERIAL PRIMARY KEY,
@@ -226,6 +221,8 @@ CREATE TABLE IF NOT EXISTS "_PermissionToRole" (
     CONSTRAINT "_PermissionToRole_B_fkey" FOREIGN KEY ("B") REFERENCES "Role" ("id") ON DELETE CASCADE ON UPDATE CASCADE
 );
 
+-- Unused. A dump without it can't be restored over an older release, whose
+-- copy of this table references "Permission" and "Token".
 CREATE TABLE IF NOT EXISTS "_PermissionToToken" (
     "A" TEXT NOT NULL,
     "B" TEXT NOT NULL,

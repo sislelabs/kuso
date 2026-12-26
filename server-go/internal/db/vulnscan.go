@@ -142,7 +142,7 @@ type rowScanner interface{ Scan(dest ...any) error }
 
 func scanVulnScan(r rowScanner) (VulnScan, error) {
 	var s VulnScan
-	var dbUpdated, created, started, finished prismaTime
+	var dbUpdated, created, started, finished dbTime
 	err := r.Scan(&s.ID, &s.Digest, &s.ImageRef, &s.Status, &s.Error, &s.TrivyVersion,
 		&dbUpdated, &created, &started, &finished,
 		&s.Counts.Critical, &s.Counts.High, &s.Counts.Medium, &s.Counts.Low, &s.Counts.Unknown,
@@ -437,7 +437,7 @@ func (d *DB) CompleteVulnScan(ctx context.Context, id int64, res VulnScanResult)
 			"critical" = $5, "high" = $6, "medium" = $7, "low" = $8, "unknown" = $9,
 			"fixableCritical" = $10, "fixableHigh" = $11
 		WHERE "id" = $1 AND "status" = 'running'`,
-		id, res.Digest, res.TrivyVersion, prismaTime{res.DBUpdatedAt},
+		id, res.Digest, res.TrivyVersion, dbTime{res.DBUpdatedAt},
 		c.Critical, c.High, c.Medium, c.Low, c.Unknown, c.FixableCritical, c.FixableHigh)
 	if err != nil {
 		return fmt.Errorf("complete vuln scan: %w", err)
@@ -562,7 +562,7 @@ func (d *DB) ListVulnImages(ctx context.Context, f VulnImageFilter) ([]VulnImage
 	out := []VulnImage{}
 	for rows.Next() {
 		var im VulnImage
-		var first, last prismaTime
+		var first, last dbTime
 		if err := rows.Scan(&im.Digest, &im.ImageRef, &im.OwnerKind, &im.Project, &im.Service, &im.Env,
 			&im.Addon, &im.Namespace, &im.Workload, &im.PullSecret, &first, &last); err != nil {
 			return nil, fmt.Errorf("scan vuln image: %w", err)
@@ -644,7 +644,7 @@ func (d *DB) queryVulnIgnores(ctx context.Context, where string, args ...any) ([
 	out := []VulnIgnore{}
 	for rows.Next() {
 		var ig VulnIgnore
-		var exp, created prismaTime
+		var exp, created dbTime
 		if err := rows.Scan(&ig.ID, &ig.Scope, &ig.Project, &ig.Service, &ig.VulnID, &ig.Reason,
 			&exp, &ig.CreatedBy, &created); err != nil {
 			return nil, fmt.Errorf("scan vuln ignore: %w", err)
@@ -657,11 +657,11 @@ func (d *DB) queryVulnIgnores(ctx context.Context, where string, args ...any) ([
 
 // CreateVulnIgnore inserts an ignore and returns it with id + createdAt.
 func (d *DB) CreateVulnIgnore(ctx context.Context, ig VulnIgnore) (VulnIgnore, error) {
-	var created prismaTime
+	var created dbTime
 	if err := d.QueryRowContext(ctx, `
 		INSERT INTO "VulnIgnore" ("scope","project","service","vulnId","reason","expiresAt","createdBy")
 		VALUES ($1,$2,$3,$4,$5,$6,$7) RETURNING "id","createdAt"`,
-		ig.Scope, ig.Project, ig.Service, ig.VulnID, ig.Reason, prismaTime{ig.ExpiresAt}, ig.CreatedBy,
+		ig.Scope, ig.Project, ig.Service, ig.VulnID, ig.Reason, dbTime{ig.ExpiresAt}, ig.CreatedBy,
 	).Scan(&ig.ID, &created); err != nil {
 		return VulnIgnore{}, fmt.Errorf("create vuln ignore: %w", err)
 	}

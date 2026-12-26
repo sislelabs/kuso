@@ -33,7 +33,7 @@ type ConfigHandler struct {
 // Mount registers the config routes. Reads (banner, listings, the
 // cached Kuso CR view) are fine for any authenticated user — the UI
 // reads these on every page. Mutations (UpdateSettings,
-// CreatePodSize/UpdatePodSize/DeletePodSize, DeleteRunpack) gate on
+// CreatePodSize/UpdatePodSize/DeletePodSize) gate on
 // settings:admin via a chi.Group middleware so a future addition
 // can't accidentally bypass the check (the bug class that produced
 // the BackupsHandler / NotificationsHandler / ConfigHandler
@@ -44,7 +44,6 @@ func (h *ConfigHandler) Mount(r chi.Router) {
 	r.Get("/api/config/domain", h.Domain)
 	r.Get("/api/config/registry", h.Registry)
 	r.Get("/api/config/clusterissuer", h.ClusterIssuer)
-	r.Get("/api/config/runpacks", h.ListRunpacks)
 	r.Get("/api/config/podsizes", h.ListPodSizes)
 	r.Get("/api/config/default-podsize", h.GetDefaultPodSize)
 	r.Get("/api/config/templates", h.Templates)
@@ -52,7 +51,6 @@ func (h *ConfigHandler) Mount(r chi.Router) {
 	r.Group(func(r chi.Router) {
 		r.Use(AdminOnly)
 		r.Post("/api/config", h.UpdateSettings)
-		r.Delete("/api/config/runpacks/{id}", h.DeleteRunpack)
 		r.Post("/api/config/podsizes", h.CreatePodSize)
 		r.Put("/api/config/podsizes/{id}", h.UpdatePodSize)
 		r.Delete("/api/config/podsizes/{id}", h.DeletePodSize)
@@ -190,36 +188,6 @@ func (h *ConfigHandler) Templates(w http.ResponseWriter, _ *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, out)
-}
-
-// ListRunpacks returns every Runpack with phases joined.
-func (h *ConfigHandler) ListRunpacks(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := cfgCtx(r)
-	defer cancel()
-	out, err := h.DB.ListRunpacks(ctx)
-	if err != nil {
-		h.Logger.Error("list runpacks", "err", err)
-		writeErr(w, http.StatusInternalServerError, "internal")
-		return
-	}
-	writeJSON(w, http.StatusOK, out)
-}
-
-// DeleteRunpack removes a runpack + its phase rows.
-func (h *ConfigHandler) DeleteRunpack(w http.ResponseWriter, r *http.Request) {
-	ctx, cancel := cfgCtx(r)
-	defer cancel()
-	if err := h.DB.DeleteRunpack(ctx, chi.URLParam(r, "id")); err != nil {
-		if errors.Is(err, db.ErrNotFound) {
-			writeErr(w, http.StatusNotFound, "runpack not found")
-			return
-		}
-		h.Logger.Error("delete runpack", "err", err)
-		writeErr(w, http.StatusInternalServerError, "internal")
-		return
-	}
-	auditAccess(r.Context(), h.Audit, "warn", "runpack.delete", "runpack/"+chi.URLParam(r, "id"), "deleted runpack")
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // ListPodSizes returns every PodSize.

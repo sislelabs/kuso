@@ -262,7 +262,7 @@ func (d *DB) ListProjectGrants(ctx context.Context, project string) ([]ProjectGr
 func (d *DB) SetUserInstanceRole(ctx context.Context, userID string, role InstanceRole) error {
 	res, err := d.ExecContext(ctx,
 		`UPDATE "User" SET "instanceRole" = $1, "updatedAt" = $2 WHERE id = $3`,
-		sqlNullable(string(role)), prismaNow(), userID)
+		sqlNullable(string(role)), dbNow(), userID)
 	if err != nil {
 		return fmt.Errorf("db: set user instance role: %w", err)
 	}

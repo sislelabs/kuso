@@ -357,7 +357,7 @@ func (d *DB) RedeemInviteNewUser(ctx context.Context, token string, user InviteN
 	if err != nil {
 		return nil, err
 	}
-	now := prismaNow()
+	now := dbNow()
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO "User" (id, username, email, password, "twoFaEnabled", "isActive", provider, "createdAt", "updatedAt")
 VALUES ($1, $2, $3, $4, false, true, 'local', $5, $6)`,
@@ -419,7 +419,7 @@ func applyInviteGrantsTx(ctx context.Context, tx *Tx, inv *Invite, userID string
 		if rankInstance(wanted) > rankInstance(InstanceRole(current.String)) {
 			if _, err := tx.ExecContext(ctx,
 				`UPDATE "User" SET "instanceRole" = $1, "updatedAt" = $2 WHERE id = $3`,
-				string(wanted), prismaNow(), userID); err != nil {
+				string(wanted), dbNow(), userID); err != nil {
 				return fmt.Errorf("db: redeem invite: set instance role: %w", err)
 			}
 		}
@@ -444,7 +444,7 @@ func applyInviteGrantsTx(ctx context.Context, tx *Tx, inv *Invite, userID string
 	} else if granted == 0 {
 		// No group and no project configured → pending, so an admin can find them.
 		// Mirrors AddUserToPendingGroup but stays inside the tx.
-		now := prismaNow()
+		now := dbNow()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO "UserGroup" (id, name, description, "instanceRole", "projectMemberships", "createdAt", "updatedAt")
 VALUES ('grp-pending', 'kuso-pending', 'users awaiting admin approval', 'pending', '[]', $1, $2)
