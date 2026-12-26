@@ -20,9 +20,9 @@ type StatsSnapshot struct {
 	WriteErrors uint64 `json:"writeErrors"`
 	// PoolOpen / PoolInUse / PoolIdle come from sql.DB.Stats() —
 	// surfaced here so the admin endpoint has a single struct.
-	PoolOpen   int `json:"poolOpen"`
-	PoolInUse  int `json:"poolInUse"`
-	PoolIdle   int `json:"poolIdle"`
+	PoolOpen  int `json:"poolOpen"`
+	PoolInUse int `json:"poolInUse"`
+	PoolIdle  int `json:"poolIdle"`
 }
 
 // GetStats returns a point-in-time snapshot. Safe to call concurrently

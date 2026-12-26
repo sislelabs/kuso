@@ -5,15 +5,15 @@ import "testing"
 func TestRepoProviderForURL(t *testing.T) {
 	t.Parallel()
 	cases := map[string]RepoProvider{
-		"https://github.com/acme/app.git":       ProviderGitHub,
-		"https://github.com/acme/app":           ProviderGitHub,
-		"git@github.com:acme/app.git":           ProviderGitHub,
-		"https://gitlab.com/acme/app.git":       ProviderGitLab,
-		"git@gitlab.com:acme/app.git":           ProviderGitLab,
-		"https://gitlab.acme.com/team/app.git":  ProviderGitLab, // self-hosted
-		"gitlab.example.org/team/app":           ProviderGitLab, // no scheme
-		"https://code.acme.com/team/app.git":    ProviderGitHub, // unknown → default github (preserves today)
-		"":                                      ProviderGitHub,
+		"https://github.com/acme/app.git":      ProviderGitHub,
+		"https://github.com/acme/app":          ProviderGitHub,
+		"git@github.com:acme/app.git":          ProviderGitHub,
+		"https://gitlab.com/acme/app.git":      ProviderGitLab,
+		"git@gitlab.com:acme/app.git":          ProviderGitLab,
+		"https://gitlab.acme.com/team/app.git": ProviderGitLab, // self-hosted
+		"gitlab.example.org/team/app":          ProviderGitLab, // no scheme
+		"https://code.acme.com/team/app.git":   ProviderGitHub, // unknown → default github (preserves today)
+		"":                                     ProviderGitHub,
 	}
 	for url, want := range cases {
 		if got := RepoProviderForURL(url); got != want {

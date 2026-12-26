@@ -38,12 +38,12 @@ type Inventory struct {
 	Items          []Item
 	// Stats: pre-computed counters so the report header doesn't have
 	// to walk Items twice.
-	NumApps    int
-	NumDBs     int
+	NumApps     int
+	NumDBs      int
 	NumServices int
-	NumSkipped int
-	NumMigrate int
-	NumFlag    int
+	NumSkipped  int
+	NumMigrate  int
+	NumFlag     int
 }
 
 // Snapshot collects every resource from the Coolify instance and
