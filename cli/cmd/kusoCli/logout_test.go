@@ -15,19 +15,13 @@ func withTempCredentials(t *testing.T) string {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
-	oldCreds, oldList, oldNames := credentialsConfig, instanceList, instanceNameList
-	oldName, oldInst := currentInstanceName, currentInstance
-	t.Cleanup(func() {
-		credentialsConfig, instanceList, instanceNameList = oldCreds, oldList, oldNames
-		currentInstanceName, currentInstance = oldName, oldInst
-	})
+	oldCreds, oldSaved := credentialsConfig, saved
+	t.Cleanup(func() { credentialsConfig, saved = oldCreds, oldSaved })
 	credentialsConfig = viper.NewWithOptions(viper.KeyDelimiter("\x00"))
-	instanceList = map[string]Instance{
+	saved = savedInstances{selected: "prod.example.com", byName: map[string]Instance{
 		"prod.example.com":  {ApiUrl: "https://prod.example.com"},
 		"stage.example.com": {ApiUrl: "https://stage.example.com"},
-	}
-	instanceNameList = []string{"prod.example.com", "stage.example.com"}
-	currentInstanceName, currentInstance = "prod.example.com", instanceList["prod.example.com"]
+	}}
 	for name, tok := range map[string]string{"prod.example.com": "prod-token", "stage.example.com": "stage-token"} {
 		if err := saveToken(name, tok); err != nil {
 			t.Fatal(err)
@@ -68,7 +62,7 @@ func TestLogoutRemovesTokenButKeepsInstance(t *testing.T) {
 	if strings.Contains(string(body), "prod-token") || !strings.Contains(string(body), "stage-token") {
 		t.Errorf("logout of the current instance should drop only its token:\n%s", body)
 	}
-	if _, ok := instanceList["prod.example.com"]; !ok {
+	if _, ok := saved.byName["prod.example.com"]; !ok {
 		t.Error("logout must keep the instance entry")
 	}
 	if err := logout("nope"); err == nil {

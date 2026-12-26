@@ -401,10 +401,9 @@ func TestSavingInstancesKeepsAutoUpdateOff(t *testing.T) {
 	if err := os.WriteFile(path, []byte("autoUpdate: false\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	origList, origName, origCur := instanceList, currentInstanceName, currentInstance
-	t.Cleanup(func() { instanceList, currentInstanceName, currentInstance = origList, origName, origCur })
-	instanceList = map[string]Instance{"k": {Name: "k", ApiUrl: "https://k.example"}}
-	currentInstanceName, currentInstance = "k", Instance{}
+	orig := saved
+	t.Cleanup(func() { saved = orig })
+	saved = savedInstances{selected: "k", byName: map[string]Instance{"k": {Name: "k", ApiUrl: "https://k.example"}}}
 	if err := saveInstances(); err != nil {
 		t.Fatal(err)
 	}

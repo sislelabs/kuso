@@ -1,3 +1,5 @@
+# Instance settings, read by server-go/internal/config. This one turns off the
+# browser console and shell access for everyone.
 apiVersion: application.kuso.sislelabs.com/v1alpha1
 kind: Kuso
 metadata:
@@ -5,9 +7,5 @@ metadata:
   namespace: kuso
 spec:
   kuso:
-    console:
-      enabled: false
-    admin:
-      disabled: false
-    shell:
-      disabled: false
+    console: {enabled: false}
+    shell: {disabled: true}

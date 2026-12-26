@@ -19,8 +19,8 @@ func TestSetApiUrl_LocalhostRewriteIsExactHostMatch(t *testing.T) {
 	for _, c := range cases {
 		k := &KusoClient{}
 		k.SetApiUrl(c.in, "tok")
-		if k.BaseURL() != c.wantBase || k.host != c.wantHost {
-			t.Errorf("SetApiUrl(%q): base=%q host=%q, want base=%q host=%q", c.in, k.BaseURL(), k.host, c.wantBase, c.wantHost)
+		if k.BaseURL() != c.wantBase || k.HostHeader() != c.wantHost {
+			t.Errorf("SetApiUrl(%q): base=%q host=%q, want base=%q host=%q", c.in, k.BaseURL(), k.HostHeader(), c.wantBase, c.wantHost)
 		}
 	}
 }

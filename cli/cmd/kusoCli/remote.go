@@ -41,11 +41,13 @@ type remoteRow struct {
 }
 
 func remoteRows() []remoteRow {
-	rows := make([]remoteRow, 0, len(instanceNameList))
-	for _, name := range instanceNameList {
+	names := saved.names()
+	rows := make([]remoteRow, 0, len(names))
+	for _, name := range names {
+		inst := saved.byName[name]
 		rows = append(rows, remoteRow{
-			Name: name, APIURL: instanceList[name].ApiUrl, Active: name == currentInstanceName,
-			Authenticated: credentialsConfig.GetString(name) != "", Config: instanceList[name].ConfigPath,
+			Name: name, APIURL: inst.ApiUrl, Active: name == saved.selected,
+			Authenticated: credentialsConfig.GetString(name) != "", Config: inst.ConfigPath,
 		})
 	}
 	return rows
@@ -72,7 +74,7 @@ var remoteSelectCmd = &cobra.Command{
 			name = args[0]
 		}
 		if name == "" {
-			name = selectFromList("Pick an instance", instanceNameList, currentInstanceName)
+			name = selectFromList("Pick an instance", saved.names(), saved.selected)
 		}
 		if name == "" {
 			return fmt.Errorf("no instance selected")
@@ -101,7 +103,7 @@ Prompts for confirmation unless --yes.`,
 			name = args[0]
 		}
 		if name == "" {
-			name = selectFromList("Pick an instance to delete", instanceNameList, "")
+			name = selectFromList("Pick an instance to delete", saved.names(), "")
 		}
 		if name == "" {
 			return fmt.Errorf("no instance selected")
@@ -158,21 +160,7 @@ func createRemote() error {
 		return fmt.Errorf("API URL is required")
 	}
 
-	if instanceList == nil {
-		instanceList = map[string]Instance{}
-	}
-	cfgPath := defaultConfigPath()
-	instanceList[name] = Instance{
-		Name:       name,
-		ApiUrl:     apiURL,
-		IacBaseDir: ".kuso",
-		ConfigPath: cfgPath,
-	}
-	if !contains(instanceNameList, name) {
-		instanceNameList = append(instanceNameList, name)
-	}
-	currentInstanceName = name
-	currentInstance = instanceList[name]
+	saved.put(name, apiURL)
 	if err := saveInstances(); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
@@ -186,12 +174,11 @@ func createRemote() error {
 // client at it. We swap the bearer token at the same time so the next
 // request is authenticated against the chosen instance.
 func selectRemote(name string) error {
-	inst, ok := instanceList[name]
+	inst, ok := saved.byName[name]
 	if !ok {
 		return fmt.Errorf("instance %q not found", name)
 	}
-	currentInstanceName = name
-	currentInstance = inst
+	saved.selected = name
 	if err := saveInstances(); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}
@@ -204,21 +191,10 @@ func selectRemote(name string) error {
 // credentials.yaml — a token left behind is still picked up by the
 // hostname fallback in resolveToken whenever KUSO_URL points there.
 func deleteRemote(name string) error {
-	if _, ok := instanceList[name]; !ok {
+	if _, ok := saved.byName[name]; !ok {
 		return fmt.Errorf("instance %q not found", name)
 	}
-	delete(instanceList, name)
-	out := instanceNameList[:0]
-	for _, n := range instanceNameList {
-		if n != name {
-			out = append(out, n)
-		}
-	}
-	instanceNameList = out
-	if currentInstanceName == name {
-		currentInstanceName = ""
-		currentInstance = Instance{}
-	}
+	saved.remove(name)
 	if err := saveInstances(); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}

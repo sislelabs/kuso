@@ -27,12 +27,12 @@ tokens from the web UI if the machine is no longer trusted.`,
 
 func logout(name string) error {
 	if name == "" {
-		name = currentInstanceName
+		name = saved.selected
 	}
 	if name == "" {
 		return fmt.Errorf("no instance selected — pass the instance name")
 	}
-	if _, ok := instanceList[name]; !ok {
+	if _, ok := saved.byName[name]; !ok {
 		return fmt.Errorf("instance %q not found", name)
 	}
 	removed, err := deleteToken(name)
