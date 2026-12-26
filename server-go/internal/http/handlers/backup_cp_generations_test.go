@@ -226,6 +226,7 @@ func TestControlPlaneRestore_EveryGeneration_Docker(t *testing.T) {
 			SELECT 'col ' || table_name || '.' || column_name || ' ' || data_type FROM information_schema.columns WHERE table_schema = 'public' AND table_name !~ '^LogLine_'
 			UNION SELECT 'con ' || conrelid::regclass || ' ' || contype::text || ' ' || pg_get_constraintdef(oid) FROM pg_constraint WHERE connamespace = 'public'::regnamespace AND conrelid::regclass::text !~ 'LogLine_'
 			UNION SELECT 'idx ' || indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename !~ '^LogLine_'
+			UNION SELECT 'trg ' || tgrelid::regclass || ' ' || pg_get_triggerdef(oid) FROM pg_trigger WHERE NOT tgisinternal
 			UNION SELECT 'ext ' || extname FROM pg_extension
 			UNION SELECT 'mig ' || "version" FROM "SchemaMigration"
 			ORDER BY 1`)
