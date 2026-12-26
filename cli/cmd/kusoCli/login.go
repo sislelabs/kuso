@@ -80,7 +80,7 @@ trading credentials.`,
 			}
 		}
 
-		if currentInstance.ApiUrl == "" {
+		if saved.current().ApiUrl == "" {
 			return fmt.Errorf("no API URL configured for the current instance")
 		}
 
@@ -136,20 +136,7 @@ func upsertInstanceFromFlags() {
 		name = "default"
 	}
 
-	if instanceList == nil {
-		instanceList = map[string]Instance{}
-	}
-	instanceList[name] = Instance{
-		Name:       name,
-		ApiUrl:     loginAPIURL,
-		IacBaseDir: ".kuso",
-		ConfigPath: defaultConfigPath(),
-	}
-	if !contains(instanceNameList, name) {
-		instanceNameList = append(instanceNameList, name)
-	}
-	currentInstanceName = name
-	currentInstance = instanceList[name]
+	saved.put(name, loginAPIURL)
 	api.SetApiUrl(loginAPIURL, "")
 }
 
@@ -157,13 +144,13 @@ func upsertInstanceFromFlags() {
 // no instances yet we drop straight into the create wizard; otherwise
 // they pick one (or create a new one).
 func pickOrCreateInstance() error {
-	if len(instanceNameList) == 0 {
+	const createNew = "<create new>"
+	names := saved.names()
+	if len(names) == 0 {
 		return createRemote()
 	}
-	options := append([]string{}, instanceNameList...)
-	options = append(options, "<create new>")
-	pick := selectFromList("Pick an instance", options, currentInstanceName)
-	if pick == "<create new>" {
+	pick := selectFromList("Pick an instance", append(names, createNew), saved.selected)
+	if pick == createNew {
 		return createRemote()
 	}
 	return selectRemote(pick)
@@ -245,10 +232,10 @@ func runUsernamePasswordLogin() error {
 // successfully and then every real command (and kuso doctor) said the
 // user isn't logged in.
 func persistToken(token string) error {
-	if currentInstanceName == "" {
+	if saved.selected == "" {
 		return fmt.Errorf("no current instance to attach token to")
 	}
-	api.SetApiUrl(currentInstance.ApiUrl, token)
+	api.SetApiUrl(saved.current().ApiUrl, token)
 	verified := false
 	if resp, err := api.RawGet("/api/users/profile"); errors.Is(err, kusoApi.ErrNotKuso) {
 		return fmt.Errorf("the token was not saved: %w", err)
@@ -256,14 +243,14 @@ func persistToken(token string) error {
 		// Can't reach the instance at all. Save anyway (CI boxes may
 		// mint before the server is routable) but be honest about it.
 		fmt.Fprintf(os.Stderr, "warning: could not verify token against %s (%v) — saved unverified.\n",
-			currentInstance.ApiUrl, err)
+			saved.current().ApiUrl, err)
 	} else if resp.StatusCode() == 401 || resp.StatusCode() == 403 {
 		return fmt.Errorf("token rejected by %s (%d).\n\nThe token was NOT saved. Likely causes:\n  - it expired (web-session JWTs are short-lived — mint a long-lived API token at %s/settings/tokens)\n  - it was minted on a different instance\n  - the paste got truncated",
-			currentInstance.ApiUrl, resp.StatusCode(), strings.TrimRight(currentInstance.ApiUrl, "/"))
+			saved.current().ApiUrl, resp.StatusCode(), strings.TrimRight(saved.current().ApiUrl, "/"))
 	} else if resp.StatusCode() >= 200 && resp.StatusCode() < 300 {
 		verified = true
 	}
-	if err := saveToken(currentInstanceName, token); err != nil {
+	if err := saveToken(saved.selected, token); err != nil {
 		return fmt.Errorf("save token: %w", err)
 	}
 	if err := saveInstances(); err != nil {

@@ -31,9 +31,9 @@ func TestLoginAcceptsPositionalURL(t *testing.T) {
 // doctor read KUSO_SERVER while every other command read KUSO_API_URL,
 // so it vouched for a server the CLI wasn't using.
 func TestResolveAPIURL_EnvPrecedence(t *testing.T) {
-	orig := currentInstance
-	t.Cleanup(func() { currentInstance = orig })
-	currentInstance.ApiUrl = "https://saved.example.com"
+	orig := saved
+	t.Cleanup(func() { saved = orig })
+	saved = savedInstances{byName: map[string]Instance{"k": {ApiUrl: "https://saved.example.com"}}, selected: "k"}
 
 	t.Setenv("KUSO_API_URL", "")
 	t.Setenv("KUSO_URL", "")
@@ -63,11 +63,9 @@ func TestFailedLoginKeepsTheCurrentInstance(t *testing.T) {
 	defer srv.Close()
 
 	t.Setenv("HOME", t.TempDir())
-	origAPI, origList, origNames := api, instanceList, instanceNameList
-	origName, origInst, origCreds := currentInstanceName, currentInstance, credentialsConfig
+	origAPI, origSaved, origCreds := api, saved, credentialsConfig
 	t.Cleanup(func() {
-		api, instanceList, instanceNameList = origAPI, origList, origNames
-		currentInstanceName, currentInstance, credentialsConfig = origName, origInst, origCreds
+		api, saved, credentialsConfig = origAPI, origSaved, origCreds
 		loginAPIURL, loginInstance, loginToken = "", "", ""
 	})
 	cfg := defaultConfigPath()
@@ -75,16 +73,14 @@ func TestFailedLoginKeepsTheCurrentInstance(t *testing.T) {
 		api = new(kusoApi.KusoClient)
 		api.Init("https://good.example", "")
 		credentialsConfig = viper.New()
-		currentInstanceName = "good"
-		currentInstance = Instance{Name: "good", ApiUrl: "https://good.example", ConfigPath: cfg}
-		instanceList = map[string]Instance{"good": currentInstance}
-		instanceNameList = []string{"good"}
+		saved = savedInstances{}
+		saved.put("good", "https://good.example")
 		if err := saveInstances(); err != nil {
 			t.Fatal(err)
 		}
 		loginAPIURL, loginInstance, loginToken = srv.URL, "typo", "tok"
 	}
-	saved := func() string {
+	onDisk := func() string {
 		b, err := os.ReadFile(cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -93,11 +89,11 @@ func TestFailedLoginKeepsTheCurrentInstance(t *testing.T) {
 	}
 
 	reset()
-	before := saved()
+	before := onDisk()
 	if err := loginCmd.RunE(loginCmd, nil); err == nil {
 		t.Fatal("a rejected token logged in")
 	}
-	if got := saved(); got != before {
+	if got := onDisk(); got != before {
 		t.Errorf("a failed login changed the config:\n%s", got)
 	}
 
@@ -106,7 +102,7 @@ func TestFailedLoginKeepsTheCurrentInstance(t *testing.T) {
 	if err := loginCmd.RunE(loginCmd, nil); err == nil {
 		t.Error("a web page passed as a kuso instance")
 	}
-	if got := saved(); got != before {
+	if got := onDisk(); got != before {
 		t.Errorf("a login to something else changed the config:\n%s", got)
 	}
 
@@ -115,7 +111,7 @@ func TestFailedLoginKeepsTheCurrentInstance(t *testing.T) {
 	if err := loginCmd.RunE(loginCmd, nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := saved(); !strings.Contains(got, "currentInstance: typo") {
+	if got := onDisk(); !strings.Contains(got, "currentInstance: typo") {
 		t.Errorf("a good login did not switch the instance:\n%s", got)
 	}
 }

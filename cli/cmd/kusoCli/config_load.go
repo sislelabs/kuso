@@ -32,11 +32,11 @@ import (
 // individual instance tokens without re-loading.
 var credentialsConfig *viper.Viper
 
-// loadInstances reads ~/.kuso/kuso.yaml into instanceList +
-// currentInstanceName. Missing file is fine — first-run users have no
+// loadInstances reads ~/.kuso/kuso.yaml into saved.
+// Missing file is fine — first-run users have no
 // instances yet and `kuso login` creates one.
 func loadInstances() {
-	instanceList = map[string]Instance{}
+	saved = savedInstances{byName: map[string]Instance{}}
 	cfgPath := defaultConfigPath()
 
 	raw, err := os.ReadFile(cfgPath)
@@ -55,20 +55,16 @@ func loadInstances() {
 			if !ok {
 				continue
 			}
-			instanceList[name] = Instance{
+			saved.byName[name] = Instance{
 				Name:       name,
 				ApiUrl:     stringFrom(m["apiurl"]),
 				IacBaseDir: stringFrom(m["iacBaseDir"]),
 				ConfigPath: cfgPath,
 			}
-			instanceNameList = append(instanceNameList, name)
 		}
 	}
 	if v, ok := doc["currentInstance"].(string); ok {
-		currentInstanceName = v
-		if cur, ok := instanceList[currentInstanceName]; ok {
-			currentInstance = cur
-		}
+		saved.selected = v
 	}
 }
 
@@ -90,12 +86,10 @@ func loadCredentials() {
 	}
 }
 
-// saveInstances rewrites ~/.kuso/kuso.yaml from the in-memory
-// instanceList + currentInstanceName. Atomicity: write to a tempfile
-// and rename so a crash mid-write doesn't leave a half-truncated
-// config.
+// saveInstances rewrites ~/.kuso/kuso.yaml from saved. Written to a
+// tempfile and renamed, so a crash mid-write can't truncate the config.
 func saveInstances() error {
-	cfgPath := currentInstance.ConfigPath
+	cfgPath := saved.current().ConfigPath
 	if cfgPath == "" {
 		cfgPath = defaultConfigPath()
 	}
@@ -104,7 +98,7 @@ func saveInstances() error {
 	}
 	doc := map[string]any{}
 	insts := map[string]any{}
-	for name, inst := range instanceList {
+	for name, inst := range saved.byName {
 		insts[name] = map[string]any{
 			"apiurl":     inst.ApiUrl,
 			"iacBaseDir": inst.IacBaseDir,
@@ -114,8 +108,8 @@ func saveInstances() error {
 	if on, set := autoUpdateSetting(cfgPath); set {
 		doc["autoUpdate"] = on
 	}
-	if currentInstanceName != "" {
-		doc["currentInstance"] = currentInstanceName
+	if saved.selected != "" {
+		doc["currentInstance"] = saved.selected
 	}
 	body, err := yaml.Marshal(doc)
 	if err != nil {

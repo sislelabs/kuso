@@ -1,13 +1,13 @@
+# Build output and test artefacts.
 /kuso
-kuso.yaml
-credentials.yaml
-.kuso
 *.test
 *.out
 
-# Embedded VERSION files used to be regenerated at build time and were
-# gitignored — but the `*VERSION` glob also matched the case-insensitive
-# `version/` directory on macOS APFS, silently swallowing the entire
-# `cmd/kusoCli/version/` package from git tracking. We now commit the
-# VERSION files and let release.sh rewrite them. Anchored with a
-# leading slash so they match files only, not directories.
+# Config of the person running the CLI from this directory. Never commit it:
+# credentials.yaml holds login tokens.
+/.kuso/
+/kuso.yaml
+/credentials.yaml
+
+# The VERSION files are committed: hack/release.sh rewrites them. Don't add a
+# *VERSION pattern, on macOS it also hides cmd/kusoCli/version/.

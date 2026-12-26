@@ -26,14 +26,6 @@ import (
 var (
 	api *kusoApi.KusoClient
 
-	// instanceList + currentInstanceName are populated from
-	// ~/.kuso/kuso.yaml. instanceNameList is the ordered slice for
-	// table rendering (`kuso remote`) and survey prompts.
-	instanceList        map[string]Instance
-	instanceNameList    []string
-	currentInstanceName string
-	currentInstance     Instance
-
 	// outputFormat is wired by `kuso get -o json` and read by table
 	// renderers to decide between human + machine output.
 	//
@@ -109,7 +101,7 @@ func resolveAPIURL() string {
 	if v := envAPIURL(); v != "" {
 		return v
 	}
-	return currentInstance.ApiUrl
+	return saved.current().ApiUrl
 }
 
 func envAPIURL() string {
@@ -147,13 +139,13 @@ func resolveSavedToken() (tok, instance string) {
 	}
 	envURL := envAPIURL()
 	if envURL == "" {
-		if currentInstanceName == "" {
+		if saved.selected == "" {
 			return "", ""
 		}
-		return strings.TrimSpace(credentialsConfig.GetString(currentInstanceName)), currentInstanceName
+		return strings.TrimSpace(credentialsConfig.GetString(saved.selected)), saved.selected
 	}
 	want := strings.TrimRight(envURL, "/")
-	for name, inst := range instanceList {
+	for name, inst := range saved.byName {
 		if strings.TrimRight(strings.TrimSpace(inst.ApiUrl), "/") == want {
 			if tok := strings.TrimSpace(credentialsConfig.GetString(name)); tok != "" {
 				return tok, name
@@ -162,7 +154,7 @@ func resolveSavedToken() (tok, instance string) {
 	}
 	if u, err := url.Parse(envURL); err == nil && u.Hostname() != "" {
 		host := u.Hostname()
-		for name := range instanceList {
+		for name := range saved.byName {
 			if strings.EqualFold(name, host) {
 				if tok := strings.TrimSpace(credentialsConfig.GetString(name)); tok != "" {
 					return tok, name

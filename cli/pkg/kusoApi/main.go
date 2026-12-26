@@ -31,10 +31,8 @@ var embeddedVersion string
 // KusoClient wraps the resty client the CLI reuses across calls so every
 // method is just `client.Method(path)`.
 type KusoClient struct {
-	baseURL     string
-	bearerToken string
-	host        string
-	client      *request
+	baseURL string
+	client  *request
 
 	skipImageCheck bool
 
@@ -188,21 +186,21 @@ func (k *KusoClient) Init(baseURL, bearerToken string) *resty.Request {
 // "kuso.localhost" Host header. Lets developers run a local server on
 // a vhost name without reaching for /etc/hosts edits.
 func (k *KusoClient) SetApiUrl(apiURL, bearerToken string) {
+	host := apiURL
 	parsed, err := url.Parse(apiURL)
 	if err != nil {
 		// Fall back to the raw input — the user's next request will
 		// fail with a clearer error than parse-stage panic.
 		k.baseURL = apiURL
-		k.host = apiURL
 	} else if h := strings.ToLower(parsed.Hostname()); h == "localhost" || strings.HasSuffix(h, ".localhost") {
 		k.baseURL = parsed.Scheme + "://localhost"
 		if parsed.Port() != "" {
 			k.baseURL += ":" + parsed.Port()
 		}
-		k.host = "kuso.localhost"
+		host = "kuso.localhost"
 	} else {
 		k.baseURL = apiURL
-		k.host = parsed.Host
+		host = parsed.Host
 	}
 
 	ua := "kuso-cli/" + strings.TrimSpace(embeddedVersion)
@@ -220,8 +218,7 @@ func (k *KusoClient) SetApiUrl(apiURL, bearerToken string) {
 	rc := k.newResty(timeout)
 	// Downloads (backup dumps) can legitimately run far past the
 	// per-request timeout, so they get their own client without one.
-	k.client = &request{rc: rc, dl: k.newResty(0), token: bearerToken, host: k.host, ua: ua, session: SessionFromEnv(os.Getenv, cwdOrEmpty())}
-	k.bearerToken = bearerToken
+	k.client = &request{rc: rc, dl: k.newResty(0), token: bearerToken, host: host, ua: ua, session: SessionFromEnv(os.Getenv, cwdOrEmpty())}
 }
 
 func cwdOrEmpty() string {
@@ -349,12 +346,20 @@ func (k *KusoClient) BaseURL() string { return k.baseURL }
 
 // HostHeader is the Host header REST calls send (differs from BaseURL's
 // host under the localhost dev rewrite).
-func (k *KusoClient) HostHeader() string { return k.host }
+func (k *KusoClient) HostHeader() string { return k.conn().host }
 
 // BearerToken exposes the JWT so the WebSocket dialer can pass it as
 // a Sec-WebSocket-Protocol value (browsers can't set Authorization on
 // WS upgrades; we follow the same convention).
-func (k *KusoClient) BearerToken() string { return k.bearerToken }
+func (k *KusoClient) BearerToken() string { return k.conn().token }
+
+// conn is the configured connection, empty before Init.
+func (k *KusoClient) conn() request {
+	if k.client == nil {
+		return request{}
+	}
+	return *k.client
+}
 
 // ensureReady returns an error if the client wasn't initialized via
 // Init/SetApiUrl. Used by methods that perform real I/O.
