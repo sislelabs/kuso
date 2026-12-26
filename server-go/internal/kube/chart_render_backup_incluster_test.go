@@ -96,7 +96,7 @@ func TestInClusterPostgresBackup_VersionProbeGatesDump(t *testing.T) {
 	}
 }
 
-func runInClusterBackup(t *testing.T, script, nc, psql string) (string, bool, error) {
+func runInClusterBackup(t *testing.T, script, nc, psql string, replace ...string) (string, bool, error) {
 	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
@@ -116,8 +116,9 @@ func runInClusterBackup(t *testing.T, script, nc, psql string) (string, bool, er
 			t.Fatal(err)
 		}
 	}
-	// The script stages the dump in /tmp; parallel runs would race on it.
-	cmd := pipefailShell(t, strings.ReplaceAll(script, "/tmp/", dir+"/"))
+	// The script stages the dump in /tmp; parallel runs would race on it. One
+	// pass: on Linux the caller's own replacements hold /tmp/ paths too.
+	cmd := pipefailShell(t, strings.NewReplacer(append(replace, "/tmp/", dir+"/")...).Replace(script))
 	cmd.Dir = dir
 	cmd.Env = []string{
 		"PATH=" + bin + ":" + os.Getenv("PATH"),
