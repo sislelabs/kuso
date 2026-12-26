@@ -4,11 +4,19 @@ Copyright (C) 2026 SisleLabs and kuso contributors
 Licensed under the GNU Affero General Public License v3.0.
 See LICENSE for the full text.
 
-History
--------
+Third-party origins
+-------------------
 
-Early versions of the kuso CLI (pre-v0.6.0) descended from
-kubero-cli (https://github.com/kubero-dev/kubero-cli), licensed
-under GPL-3.0. As of v0.6.0, all CLI source files have been
-rewritten clean-room and the operator + server + web frontend
-are independent works.
+kuso started on 2026-04-30 as a modified copy of three projects by the
+Kubero authors (https://github.com/kubero-dev):
+
+- kubero (GPL-3.0). The TypeScript server and Vue client were removed in
+  May 2026. The Go server in server-go/ was first written as a port of
+  that server, and parts of it, including tables in
+  server-go/internal/db/schema.sql, still derive from it.
+- kubero-operator (GPL-3.0). Its charts and scaffolding have been replaced
+  or removed. Fragments remain in operator/.
+- kubero-cli (Apache-2.0). Most of it was rewritten in v0.6.0. Fragments
+  remain in cli/.
+
+License texts: licenses/GPL-3.0.txt and licenses/Apache-2.0.txt.

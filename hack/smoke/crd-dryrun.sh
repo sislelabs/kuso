@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 #
-# CRD dry-run smoke test (smoke level "3b" from docs/PRD.md phasing).
+# CRD dry-run smoke test.
 #
 # Spins up a kind cluster, applies every kuso CRD, and validates that
 # every sample CR in operator/config/samples/ is accepted by the API
-# server. Confirms the rebrand didn't break operator schemas.
+# server.
 #
 # Does NOT install the operator binary or the kuso server. For a full
 # end-to-end install, see docs/INSTALL.md (TODO: not written yet).
