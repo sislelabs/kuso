@@ -21,11 +21,8 @@ import (
 	"kuso/server/internal/logship"
 )
 
-// AdminHandler hosts the read-mostly /api routes that drive the admin
-// pages of the Vue UI: users, roles, groups, audit, and the user's own
-// tokens. Full CRUD on users/roles/groups is intentionally deferred —
-// see kuso/Phase 8 — and lives behind the same JWT
-// middleware so the listing surface is enough for the cutover.
+// AdminHandler serves the read-mostly admin routes: users, roles, groups,
+// audit, and the user's own tokens.
 type AdminHandler struct {
 	DB     *db.DB
 	Issuer *auth.Issuer
@@ -598,9 +595,7 @@ func newID() (string, error) {
 }
 
 // nullStr returns the string value of a sql.NullString, or "" when
-// invalid. We emit empty strings on the wire because the Vue client
-// treats null and "" the same and the existing TS server also returns
-// empty for missing columns.
+// invalid. Clients treat null and "" the same.
 func nullStr(n sql.NullString) string {
 	if !n.Valid {
 		return ""

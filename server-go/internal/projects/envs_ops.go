@@ -230,8 +230,7 @@ func previewPRNumberFromEnv(e *kube.KusoEnvironment) (int, bool) {
 }
 
 // DeleteEnvironment removes a preview env. Production envs cannot be
-// deleted directly — service deletion handles those. Mirrors the TS
-// behaviour because preview teardown is the legitimate use case here.
+// deleted directly — service deletion handles those.
 //
 // We also wipe the per-env Secret (the helm-operator's finalizer tears
 // down the helm release but leaves the underlying Secret CR), so

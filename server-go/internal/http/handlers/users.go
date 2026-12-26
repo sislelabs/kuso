@@ -62,7 +62,6 @@ func usersCtx(r *http.Request) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(r.Context(), 5*time.Second)
 }
 
-// createUserRequest mirrors the TS payload shape.
 type createUserRequest struct {
 	Username  string `json:"username"`
 	Email     string `json:"email"`

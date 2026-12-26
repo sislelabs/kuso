@@ -228,7 +228,7 @@ func TestGetKuso_PreservesUnknownSpec(t *testing.T) {
 				"enabled": true,
 			},
 		},
-		"runpacks": []any{
+		"notifications": []any{
 			map[string]any{"name": "go", "language": "go"},
 		},
 	}))
@@ -245,9 +245,9 @@ func TestGetKuso_PreservesUnknownSpec(t *testing.T) {
 	if !ok || templates["enabled"] != true {
 		t.Errorf("spec.kuso.templates: %+v", kuso["templates"])
 	}
-	runpacks, ok := got.Spec["runpacks"].([]any)
-	if !ok || len(runpacks) != 1 {
-		t.Fatalf("spec.runpacks: %+v", got.Spec["runpacks"])
+	notifications, ok := got.Spec["notifications"].([]any)
+	if !ok || len(notifications) != 1 {
+		t.Fatalf("spec.notifications: %+v", got.Spec["notifications"])
 	}
 }
 

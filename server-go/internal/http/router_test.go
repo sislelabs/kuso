@@ -14,9 +14,8 @@ import (
 	"kuso/server/internal/version"
 )
 
-// healthz must remain unauthenticated and stable in shape — Phase 0
-// shipped {status, version}; the Vue client + uptime probes depend on
-// it.
+// healthz must remain unauthenticated and stable in shape — uptime
+// probes depend on {status, version}.
 func TestHealthz_Unauthenticated(t *testing.T) {
 	t.Parallel()
 	iss, err := auth.NewIssuer("test-secret-irrelevant-for-this-route", 0)

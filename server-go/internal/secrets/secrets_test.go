@@ -218,11 +218,7 @@ func TestSetKey_AdditiveOnExisting(t *testing.T) {
 	}
 }
 
-// TestSetKey_Concurrent_DifferentKeys is the §6.4 regression probe.
-//
-// The TS fix guarantees: two parallel SetKey calls with different keys
-// must both land. The Go port uses the same merge-patch semantics, so
-// this test asserts the same invariant against the typed-fake clientset.
+// Two parallel SetKey calls with different keys must both land.
 //
 // (Note: client-go's fake doesn't simulate true concurrency at the
 // kube-API level — operations serialise through a tracker mutex — but

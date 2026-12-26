@@ -420,8 +420,7 @@ func (h *GithubHandler) Webhook(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !github.VerifySignature(h.Cfg.WebhookSecret, body, sig) {
-		// Use 400 (not 401) to match the TS server, and to keep our
-		// error surface generic — GitHub retries on 5xx but not 4xx.
+		// 400, not 401, to keep our error surface generic. GitHub retries on 5xx but not 4xx.
 		writeErr(w, http.StatusBadRequest, "invalid signature")
 		return
 	}

@@ -12,11 +12,15 @@ Kubero authors (https://github.com/kubero-dev):
 
 - kubero (GPL-3.0). The TypeScript server and Vue client were removed in
   May 2026. The Go server in server-go/ was first written as a port of
-  that server, and parts of it, including tables in
-  server-go/internal/db/schema.sql, still derive from it.
+  that server. Its storage code has since been rewritten, but the user,
+  role, token, audit, notification and pod-size tables in
+  server-go/internal/db/schema.sql still follow kubero's data model, and
+  some API routes keep its paths and field names.
 - kubero-operator (GPL-3.0). Its charts and scaffolding have been replaced
-  or removed. Fragments remain in operator/.
-- kubero-cli (Apache-2.0). Most of it was rewritten in v0.6.0. Fragments
-  remain in cli/.
+  or removed. What is left in operator/ is a few dozen lines, mostly
+  output of operator-sdk and `helm create`.
+- kubero-cli (Apache-2.0). Most of it was rewritten in v0.6.0. What is
+  left in cli/ is about a hundred lines, mostly imports and command
+  registration.
 
 License texts: licenses/GPL-3.0.txt and licenses/Apache-2.0.txt.

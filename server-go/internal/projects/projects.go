@@ -390,8 +390,7 @@ const (
 	labelEnv     = kube.LabelEnv
 )
 
-// serviceCRName is the FQN convention "<project>-<service>" used by the
-// TS server. The CRD `metadata.name` must be RFC-1123, so callers should
+// serviceCRName is the FQN convention "<project>-<service>". The CRD `metadata.name` must be RFC-1123, so callers should
 // pass already-validated project/service names.
 //
 // Guards an already-FQN input: callers sometimes hand us the short name

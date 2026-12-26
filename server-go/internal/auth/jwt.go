@@ -1,7 +1,6 @@
 // Package auth handles password verification, JWT issuance/validation,
-// and the bearer-token middleware. It MUST stay wire-compatible with the
-// TS server's JWT shape so existing CLI tokens keep working through the
-// cutover (kuso/acceptance #1).
+// and the bearer-token middleware. The claim names are a
+// wire contract: issued CLI tokens and the web client depend on them.
 package auth
 
 import (
@@ -39,12 +38,8 @@ func IssuedBefore(iat, watermark time.Time) bool {
 	return iat.Add(TokenTimePrecision).Before(watermark.Truncate(TokenTimePrecision))
 }
 
-// Claims mirrors the payload the TS auth.service.ts emits via JwtService.
-//
-// Field tags match the TS shape exactly — the existing CLI parses these
-// keys, and the JWT spec is case-sensitive on field names. `sub` is added
-// in addition to `userId` as a small forward-compat hedge; the TS jwt
-// strategy ignores fields it does not look up by name.
+// Claims is the token payload. The CLI and web client parse these keys, so
+// renaming one breaks tokens already issued. `sub` repeats `userId`.
 type Claims struct {
 	UserID      string   `json:"userId"`
 	Username    string   `json:"username"`
@@ -86,9 +81,7 @@ type Claims struct {
 	jwt.RegisteredClaims
 }
 
-// Issuer signs and verifies tokens with HS256. The secret is shared with
-// the TS server (process.env.JWT_SECRET) so tokens round-trip between
-// implementations during the staged cutover.
+// Issuer signs and verifies tokens with HS256.
 //
 // previous holds retired secrets (KUSO_JWT_PREVIOUS_SECRETS) that still
 // verify but never sign, so rotating JWT_SECRET doesn't log everyone out

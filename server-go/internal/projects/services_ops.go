@@ -297,7 +297,7 @@ func (s *Service) GetService(ctx context.Context, project, service string) (*kub
 }
 
 // AddService validates + persists a new KusoService and auto-creates its
-// production KusoEnvironment, mirroring the TS addService flow.
+// production KusoEnvironment.
 //
 // Name + DisplayName policy:
 //   - DisplayName (when supplied) is the canonical label and gets
@@ -1951,7 +1951,7 @@ func (s *Service) deleteServiceCRs(ctx context.Context, gvr schema.GroupVersionR
 
 // GetEnv returns the plain env vars on a service. Secret-backed entries
 // (valueFrom.secretKeyRef) come back with values redacted to their keys
-// only — same contract as the TS endpoint.
+// only.
 func (s *Service) GetEnv(ctx context.Context, project, service string) ([]EnvVar, error) {
 	return s.getEnv(ctx, project, service, false)
 }
@@ -2141,9 +2141,8 @@ func (s *Service) GetDetectedEnv(ctx context.Context, project, service string) (
 }
 
 // SetEnv replaces the env list on a service. Concurrent writes carry the
-// usual replaceNamespaced lost-update risk; per the TS code, env-list
-// edits are admin actions issued one at a time, so we don't bother with
-// the secrets §6.4 patch dance here.
+// usual replaceNamespaced lost-update risk; env-list edits
+// are admin actions issued one at a time, so there is no merge patch here.
 //
 // Variable references of the form `${{ <addon>.<KEY> }}` (whole-string
 // only) are rewritten into valueFrom.secretKeyRef entries pointing at

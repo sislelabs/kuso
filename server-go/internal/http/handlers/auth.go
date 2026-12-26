@@ -79,9 +79,8 @@ type loginRequest struct {
 	Code string `json:"code"`
 }
 
-// loginResponse mirrors {access_token: string} from the TS controller.
-// Field name has a leading underscore-style snake_case because the Vue
-// client + CLI both already parse "access_token".
+// loginResponse is snake_case because the CLI and web client parse
+// "access_token".
 type loginResponse struct {
 	AccessToken string `json:"access_token"`
 }
@@ -254,8 +253,6 @@ func (h *AuthHandler) Session(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.Config != nil {
 		feats := h.Config.Features()
-		// Field names match what the TS server emits so the Vue client's
-		// store layer doesn't need a remap.
 		resp["adminDisabled"] = feats.AdminDisabled
 		resp["consoleEnabled"] = feats.ConsoleEnabled
 		resp["shellEnabled"] = !feats.ShellDisabled

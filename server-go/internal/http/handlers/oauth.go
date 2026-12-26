@@ -57,7 +57,7 @@ const inviteOAuthCookie = "kuso_invite_token"
 
 // MountPublic registers the OAuth start + callback routes onto the
 // unauthenticated router group. The flow ends with a redirect to "/"
-// carrying the JWT in a cookie, matching the TS behaviour.
+// carrying the JWT in a cookie.
 func (h *OAuthHandler) MountPublic(r mountable) {
 	if h.Github != nil {
 		// Init endpoints share the per-IP login bucket (S10 audit fix).

@@ -3680,11 +3680,9 @@ func (p *Poller) promoteEnvImageCAS(ctx context.Context, ns, envName, bName, bTr
 //     branch as the PR they're testing — that's a no-op for production
 //     in practice because webhook flows separate the two.
 //
-// The TS server only patched production; preview envs sat at
-// InvalidImageName until a human manually edited spec.image. Per the
-// rewrite plan §5 / TS comment in github-webhooks.service.ts, that was
-// a known-incomplete feature. We close it here by matching on
-// spec.branch over the env list filtered to this build's service.
+// Matching is on spec.branch over the env list filtered to this build's
+// service.
+//
 // previewPromotionAllowed keeps preview builds and persistent envs apart.
 // Branch matching alone can't: a PR's head branch can be a branch a
 // persistent env tracks (a staging -> main release PR, or head = main).
