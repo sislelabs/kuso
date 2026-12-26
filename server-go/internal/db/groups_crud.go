@@ -8,37 +8,57 @@ import (
 	"fmt"
 )
 
-// CreateGroup inserts a new UserGroup row.
-func (d *DB) CreateGroup(ctx context.Context, id, name, description string) error {
-	if id == "" || name == "" {
-		return errors.New("db: id and name required")
-	}
-	now := prismaNow()
-	_, err := d.ExecContext(ctx, `
-INSERT INTO "UserGroup" (id, name, description, "createdAt", "updatedAt") VALUES ($1, $2, $3, $4, $5)`,
-		id, name, sqlNullable(description), now, now,
-	)
-	if err != nil {
-		return fmt.Errorf("db: create group: %w", err)
-	}
-	return nil
+// Group is a set of users that share access.
+type Group struct {
+	ID          string
+	Name        string
+	Description sql.NullString
 }
 
-// GetGroup returns a Group by ID, or ErrNotFound. Cheap lookup used
-// by invite validation to confirm a configured groupId actually
-// exists before we mint the link. Reuses the Group struct defined
-// in queries.go.
-func (d *DB) GetGroup(ctx context.Context, id string) (*Group, error) {
-	row := d.QueryRowContext(ctx,
-		`SELECT id, name, description FROM "UserGroup" WHERE id = $1`, id)
-	var g Group
-	if err := row.Scan(&g.ID, &g.Name, &g.Description); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return nil, ErrNotFound
+// ListGroups returns the groups by name.
+func (d *DB) ListGroups(ctx context.Context) ([]Group, error) {
+	rows, err := d.QueryContext(ctx, `SELECT "id", "name", "description" FROM "UserGroup" ORDER BY "name"`)
+	if err != nil {
+		return nil, fmt.Errorf("db: list groups: %w", err)
+	}
+	defer rows.Close()
+
+	var groups []Group
+	for rows.Next() {
+		var g Group
+		if err := rows.Scan(&g.ID, &g.Name, &g.Description); err != nil {
+			return nil, fmt.Errorf("db: scan group: %w", err)
 		}
+		groups = append(groups, g)
+	}
+	return groups, rows.Err()
+}
+
+// GetGroup looks a group up by id.
+func (d *DB) GetGroup(ctx context.Context, id string) (*Group, error) {
+	g := Group{ID: id}
+	err := d.QueryRowContext(ctx, `SELECT "name", "description" FROM "UserGroup" WHERE "id" = $1`, id).
+		Scan(&g.Name, &g.Description)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
 		return nil, fmt.Errorf("db: get group: %w", err)
 	}
 	return &g, nil
+}
+
+// CreateGroup adds a group that confers no access yet.
+func (d *DB) CreateGroup(ctx context.Context, id, name, description string) error {
+	if id == "" || name == "" {
+		return errors.New("db: group needs an id and a name")
+	}
+	if _, err := d.ExecContext(ctx,
+		`INSERT INTO "UserGroup" ("id", "name", "description") VALUES ($1, $2, $3)`,
+		id, name, sqlNullable(description)); err != nil {
+		return fmt.Errorf("db: create group: %w", err)
+	}
+	return nil
 }
 
 // AddUserToPendingGroup ensures a "kuso-pending" group exists with
@@ -116,19 +136,11 @@ RETURNING m."A"`,
 	return n, rows.Err()
 }
 
-// UpdateGroup replaces name + description.
+// UpdateGroup overwrites a group's name and description.
 func (d *DB) UpdateGroup(ctx context.Context, id, name, description string) error {
-	res, err := d.ExecContext(ctx, `
-UPDATE "UserGroup" SET name = $1, description = $2, "updatedAt" = $3 WHERE id = $4`,
-		name, sqlNullable(description), prismaNow(), id,
-	)
-	if err != nil {
-		return fmt.Errorf("db: update group: %w", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return d.execOne(ctx, "update group",
+		`UPDATE "UserGroup" SET "name" = $2, "description" = $3, "updatedAt" = $4 WHERE "id" = $1`,
+		id, name, sqlNullable(description), dbNow())
 }
 
 // InstanceRole is the cluster-wide role a principal (user or group)
@@ -220,7 +232,7 @@ func (d *DB) SetGroupTenancy(ctx context.Context, groupID string, t GroupTenancy
 	}
 	res, err := d.ExecContext(ctx,
 		`UPDATE "UserGroup" SET "instanceRole" = $1, "projectMemberships" = $2, "updatedAt" = $3 WHERE id = $4`,
-		string(t.InstanceRole), string(memBytes), prismaNow(), groupID)
+		string(t.InstanceRole), string(memBytes), dbNow(), groupID)
 	if err != nil {
 		return fmt.Errorf("db: set group tenancy: %w", err)
 	}

@@ -576,7 +576,7 @@ func (d *DB) ListNotificationEventsForProjects(ctx context.Context, limit int, p
 		projects = projects[:maxIN]
 	}
 	// Build a $N placeholder list. We use sql.NamedArg-style numbered
-	// placeholders inline because the prismaTime/lib-pq driver
+	// placeholders inline because the lib-pq driver
 	// rewriter doesn't expand IN ? with a slice for us.
 	placeholders := make([]string, len(projects))
 	args := make([]any, 0, len(projects)+1)
@@ -591,7 +591,7 @@ func (d *DB) ListNotificationEventsForProjects(ctx context.Context, limit int, p
 		WHERE "project" IN (%s)%s
 		ORDER BY "id" DESC
 		LIMIT $%d
-	`, joinComma(placeholders), attentionClause(attentionOnly), len(projects)+1)
+	`, strings.Join(placeholders, ", "), attentionClause(attentionOnly), len(projects)+1)
 	rows, err := d.QueryContext(ctx, q, args...)
 	if err != nil {
 		return nil, fmt.Errorf("list scoped notification events: %w", err)

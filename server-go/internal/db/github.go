@@ -11,7 +11,7 @@ import (
 	"time"
 )
 
-// GithubInstallation mirrors the Prisma GithubInstallation model.
+// GithubInstallation is a cached GitHub App installation.
 type GithubInstallation struct {
 	ID               int64
 	AccountLogin     string
@@ -55,7 +55,7 @@ func GithubRepoPushedFirst(a, b GithubRepo) bool {
 	return strings.ToLower(a.FullName) < strings.ToLower(b.FullName)
 }
 
-// GithubUserLink mirrors the Prisma GithubUserLink model.
+// GithubUserLink ties a user to their GitHub account.
 type GithubUserLink struct {
 	ID          string
 	UserID      string
@@ -71,7 +71,7 @@ func (d *DB) UpsertGithubInstallation(ctx context.Context, in GithubInstallation
 	if in.ID == 0 {
 		return errors.New("db: github installation id required")
 	}
-	now := prismaNow()
+	now := dbNow()
 	if in.CreatedAt.IsZero() {
 		in.CreatedAt = now.Time
 	}
@@ -87,7 +87,7 @@ ON CONFLICT(id) DO UPDATE SET
   "accountId" = excluded."accountId",
   "repositoriesJson" = excluded."repositoriesJson",
   "updatedAt" = excluded."updatedAt"`,
-		in.ID, in.AccountLogin, in.AccountType, in.AccountID, in.RepositoriesJSON, prismaAt(in.CreatedAt), now,
+		in.ID, in.AccountLogin, in.AccountType, in.AccountID, in.RepositoriesJSON, dbTimeAt(in.CreatedAt), now,
 	)
 	if err != nil {
 		return fmt.Errorf("db: upsert github installation: %w", err)
@@ -107,7 +107,7 @@ func (d *DB) SetGithubInstallationRepos(ctx context.Context, id int64, repos []G
 	}
 	res, err := d.ExecContext(ctx, `
 UPDATE "GithubInstallation" SET "repositoriesJson" = $1, "updatedAt" = $2 WHERE id = $3`,
-		string(body), prismaNow(), id)
+		string(body), dbNow(), id)
 	if err != nil {
 		return fmt.Errorf("db: set installation repos: %w", err)
 	}
@@ -137,7 +137,7 @@ FROM "GithubInstallation" ORDER BY "accountLogin"`)
 	var out []GithubInstallation
 	for rows.Next() {
 		var g GithubInstallation
-		var createdAt, updatedAt prismaTime
+		var createdAt, updatedAt dbTime
 		if err := rows.Scan(&g.ID, &g.AccountLogin, &g.AccountType, &g.AccountID, &g.RepositoriesJSON, &createdAt, &updatedAt); err != nil {
 			return nil, err
 		}
@@ -173,7 +173,7 @@ func (d *DB) UpsertGithubUserLink(ctx context.Context, link GithubUserLink) erro
 	if link.ID == "" {
 		link.ID = mustRandomID()
 	}
-	now := prismaNow()
+	now := dbNow()
 	if link.CreatedAt.IsZero() {
 		link.CreatedAt = now.Time
 	}
@@ -185,7 +185,7 @@ ON CONFLICT("userId") DO UPDATE SET
   "githubId" = excluded."githubId",
   "accessToken" = excluded."accessToken",
   "updatedAt" = excluded."updatedAt"`,
-		link.ID, link.UserID, link.GithubLogin, link.GithubID, link.AccessToken, prismaAt(link.CreatedAt), now,
+		link.ID, link.UserID, link.GithubLogin, link.GithubID, link.AccessToken, dbTimeAt(link.CreatedAt), now,
 	)
 	if err != nil {
 		return fmt.Errorf("db: upsert github user link: %w", err)

@@ -5,196 +5,96 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lib/pq"
 )
 
-// User mirrors the columns the auth + users modules read. Optional fields
-// in Prisma (NULLable in SQLite) use sql.Null* so we can tell apart "field
-// is empty string" from "field is missing".
-type User struct {
-	ID            string
-	Username      string
-	FirstName     sql.NullString
-	LastName      sql.NullString
-	Email         string
-	EmailVerified sql.NullTime // see scanUser below — backed by a prismaTime adapter
-	Password      string
-	TwoFaEnabled  bool
-	TwoFaSecret   sql.NullString
-	Image         sql.NullString
-	RoleID        sql.NullString
-	IsActive      bool
-	LastLogin     sql.NullTime
-	LastIP        sql.NullString
-	Provider      sql.NullString
-	ProviderID    sql.NullString
-	CreatedAt     time.Time
-	UpdatedAt     time.Time
-}
-
-// ErrNotFound is returned when a lookup yields no row.
+// ErrNotFound is returned when a lookup or a write matches no row.
 var ErrNotFound = errors.New("db: not found")
 
-const userColumns = `id, username, "firstName", "lastName", email, "emailVerified",
-  password, "twoFaEnabled", "twoFaSecret", image, "roleId", "isActive",
-  "lastLogin", "lastIp", provider, "providerId", "createdAt", "updatedAt"`
+// ErrConflictingProviderLink is a provider link that would replace a
+// different identity already on the user.
+var ErrConflictingProviderLink = errors.New("db: user linked to a different provider identity")
 
-func scanUser(s interface {
-	Scan(...any) error
-}) (*User, error) {
+// User is an account. Password holds the bcrypt hash.
+type User struct {
+	ID           string
+	Username     string
+	Email        string
+	FirstName    sql.NullString
+	LastName     sql.NullString
+	Image        sql.NullString
+	Password     string
+	TwoFaEnabled bool
+	TwoFaSecret  sql.NullString
+	RoleID       sql.NullString
+	IsActive     bool
+	Provider     sql.NullString
+	ProviderID   sql.NullString
+	LastLogin    sql.NullTime
+	LastIP       sql.NullString
+	CreatedAt    time.Time
+	UpdatedAt    time.Time
+}
+
+// findUser loads the account matching where, which must select at most one.
+func (d *DB) findUser(ctx context.Context, by, where string, args ...any) (*User, error) {
 	var u User
-	var (
-		emailVerified, lastLogin nullPrismaTime
-		createdAt, updatedAt     prismaTime
-	)
-	if err := s.Scan(
-		&u.ID, &u.Username, &u.FirstName, &u.LastName, &u.Email, &emailVerified,
-		&u.Password, &u.TwoFaEnabled, &u.TwoFaSecret, &u.Image, &u.RoleID, &u.IsActive,
-		&lastLogin, &u.LastIP, &u.Provider, &u.ProviderID, &createdAt, &updatedAt,
-	); err != nil {
-		return nil, err
+	var lastLogin, created, updated dbTime
+	err := d.QueryRowContext(ctx, `
+		SELECT "id", "username", "email", "firstName", "lastName", "image",
+			"password", "twoFaEnabled", "twoFaSecret", "roleId", "isActive",
+			"provider", "providerId", "lastLogin", "lastIp", "createdAt", "updatedAt"
+		FROM "User" WHERE `+where, args...).
+		Scan(&u.ID, &u.Username, &u.Email, &u.FirstName, &u.LastName, &u.Image,
+			&u.Password, &u.TwoFaEnabled, &u.TwoFaSecret, &u.RoleID, &u.IsActive,
+			&u.Provider, &u.ProviderID, &lastLogin, &u.LastIP, &created, &updated)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return nil, ErrNotFound
+	case err != nil:
+		return nil, fmt.Errorf("db: find user by %s: %w", by, err)
 	}
-	u.EmailVerified = sql.NullTime{Time: emailVerified.Time, Valid: emailVerified.Valid}
-	u.LastLogin = sql.NullTime{Time: lastLogin.Time, Valid: lastLogin.Valid}
-	u.CreatedAt = createdAt.Time
-	u.UpdatedAt = updatedAt.Time
+	u.LastLogin = lastLogin.null()
+	u.CreatedAt, u.UpdatedAt = created.Time, updated.Time
 	return &u, nil
 }
 
-// FindUserByUsername returns the User with the given username, or
-// ErrNotFound. Username comparison is case-sensitive, matching Prisma's
-// default and the existing TS behaviour.
+// FindUserByID looks an account up by id.
+func (d *DB) FindUserByID(ctx context.Context, id string) (*User, error) {
+	return d.findUser(ctx, "id", `"id" = $1`, id)
+}
+
+// FindUserByUsername looks an account up by its exact, case-sensitive name.
 func (d *DB) FindUserByUsername(ctx context.Context, username string) (*User, error) {
-	row := d.QueryRowContext(ctx, `SELECT `+userColumns+` FROM "User" WHERE username = $1 LIMIT 1`, username)
-	u, err := scanUser(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("db: find user by username: %w", err)
-	}
-	return u, nil
+	return d.findUser(ctx, "username", `"username" = $1`, username)
 }
 
-// FindUserByEmail returns the User with the given email, or
-// ErrNotFound. Used by signup paths to detect duplicates before
-// creating a row (and to surface a clean 409 instead of a unique
-// constraint error from the underlying DB).
+// FindUserByEmail looks an account up by its exact email. Sign-up checks it
+// first, to answer a taken address with a 409.
 func (d *DB) FindUserByEmail(ctx context.Context, email string) (*User, error) {
-	row := d.QueryRowContext(ctx, `SELECT `+userColumns+` FROM "User" WHERE email = $1 LIMIT 1`, email)
-	u, err := scanUser(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("db: find user by email: %w", err)
-	}
-	return u, nil
+	return d.findUser(ctx, "email", `"email" = $1`, email)
 }
 
-// FindUserByProvider returns the User linked to the given OAuth
-// identity — the immutable (provider, providerID) pair — or
-// ErrNotFound. This is the ONLY lookup the OAuth login path may use to
-// resolve an existing account: usernames are mutable/reassignable on
-// every provider, so matching on them lets a colliding identity
-// authenticate as someone else's account.
+// FindUserByProvider looks an account up by its OAuth identity. OAuth login
+// must resolve accounts through this and never by username: a username can
+// be renamed and taken over at the provider, the id can't.
 func (d *DB) FindUserByProvider(ctx context.Context, provider, providerID string) (*User, error) {
 	if provider == "" || providerID == "" {
 		return nil, ErrNotFound
 	}
-	row := d.QueryRowContext(ctx,
-		`SELECT `+userColumns+` FROM "User" WHERE provider = $1 AND "providerId" = $2 LIMIT 1`,
-		provider, providerID)
-	u, err := scanUser(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("db: find user by provider: %w", err)
-	}
-	return u, nil
+	return d.findUser(ctx, "provider", `"provider" = $1 AND "providerId" = $2`, provider, providerID)
 }
 
-// LinkUserProvider stamps an OAuth identity onto an existing user row.
-// Refuses (ErrConflictingProviderLink) when the user is already linked
-// to a different identity — re-linking the SAME identity is an
-// idempotent no-op. Callers must have verified the link is legitimate
-// (see the auto-link rules in the OAuth handler) before calling.
-func (d *DB) LinkUserProvider(ctx context.Context, userID, provider, providerID string) error {
-	if userID == "" || provider == "" || providerID == "" {
-		return errors.New("db: link provider: userID, provider, providerID required")
-	}
-	res, err := d.ExecContext(ctx, `
-UPDATE "User" SET provider = $1, "providerId" = $2, "updatedAt" = $3
-WHERE id = $4
-  AND ("providerId" IS NULL OR (provider = $1 AND "providerId" = $2))`,
-		provider, providerID, prismaNow(), userID)
-	if err != nil {
-		return fmt.Errorf("db: link user provider: %w", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		// Either the user vanished or they're linked to a different
-		// identity already. Disambiguate for the caller.
-		if _, ferr := d.FindUserByID(ctx, userID); errors.Is(ferr, ErrNotFound) {
-			return ErrNotFound
-		}
-		return fmt.Errorf("%w: user %s already linked to another identity", ErrConflictingProviderLink, userID)
-	}
-	return nil
-}
-
-// ErrConflictingProviderLink is returned when a provider-link write
-// would overwrite a different existing OAuth identity on the user.
-var ErrConflictingProviderLink = errors.New("db: user linked to a different provider identity")
-
-// CreateOAuthUserInput is the field set for OAuth-originated signups.
-// PasswordHash must be the stub hash (see auth.StubPasswordCost) — the
-// account is OAuth-only until the user sets a real password.
-type CreateOAuthUserInput struct {
-	ID           string
-	Username     string
-	Email        string
-	PasswordHash string
-	Provider     string
-	ProviderID   string
-}
-
-// CreateOAuthUser inserts a user row that carries its OAuth identity
-// from birth, so subsequent logins resolve by (provider, providerId)
-// instead of the mutable username. Kept separate from CreateUser
-// (which hardcodes provider='local') so the admin create-user handler
-// keeps its shape.
-func (d *DB) CreateOAuthUser(ctx context.Context, in CreateOAuthUserInput) error {
-	if in.ID == "" || in.Username == "" || in.Email == "" || in.PasswordHash == "" {
-		return errors.New("db: create oauth user: id, username, email, password required")
-	}
-	if in.Provider == "" || in.ProviderID == "" {
-		return errors.New("db: create oauth user: provider identity required")
-	}
-	now := prismaNow()
-	_, err := d.ExecContext(ctx, `
-INSERT INTO "User" (id, username, email, password, "twoFaEnabled", "isActive", provider, "providerId", "createdAt", "updatedAt")
-VALUES ($1, $2, $3, $4, false, true, $5, $6, $7, $8)`,
-		in.ID, in.Username, in.Email, in.PasswordHash, in.Provider, in.ProviderID, now, now)
-	if err != nil {
-		return fmt.Errorf("db: create oauth user: %w", err)
-	}
-	return nil
-}
-
-// FindUserIDByGithubLink resolves the kuso user linked to a GitHub
-// account through the GithubUserLink table (written on every GitHub
-// OAuth login and by the explicit repo-access link flow). Used as the
-// migration path for accounts created before the User row recorded
-// (provider, providerId): a GithubUserLink row proves this exact
-// GitHub identity authenticated as (or was linked by) that user
-// before, so auto-linking is safe.
+// FindUserIDByGithubLink returns the user a GitHub account is linked to.
+// Accounts older than User.providerId have only this record, and the link
+// proves the same GitHub account signed in as that user, so login may
+// auto-link on it.
 func (d *DB) FindUserIDByGithubLink(ctx context.Context, githubID int64) (string, error) {
 	var userID string
-	err := d.QueryRowContext(ctx,
-		`SELECT "userId" FROM "GithubUserLink" WHERE "githubId" = $1 LIMIT 1`, githubID).Scan(&userID)
+	err := d.QueryRowContext(ctx, `SELECT "userId" FROM "GithubUserLink" WHERE "githubId" = $1`, githubID).Scan(&userID)
 	if errors.Is(err, sql.ErrNoRows) {
 		return "", ErrNotFound
 	}
@@ -204,125 +104,216 @@ func (d *DB) FindUserIDByGithubLink(ctx context.Context, githubID int64) (string
 	return userID, nil
 }
 
-// FindUserByID returns the User with the given id, or ErrNotFound.
-func (d *DB) FindUserByID(ctx context.Context, id string) (*User, error) {
-	row := d.QueryRowContext(ctx, `SELECT `+userColumns+` FROM "User" WHERE id = $1 LIMIT 1`, id)
-	u, err := scanUser(row)
-	if errors.Is(err, sql.ErrNoRows) {
-		return nil, ErrNotFound
-	}
-	if err != nil {
-		return nil, fmt.Errorf("db: find user by id: %w", err)
-	}
-	return u, nil
+// CreateUserInput is a new local account. PasswordHash is already hashed.
+type CreateUserInput struct {
+	ID           string
+	Username     string
+	Email        string
+	FirstName    string
+	LastName     string
+	PasswordHash string
+	RoleID       string
+	IsActive     bool
 }
 
-// UpdateUserLogin records a successful login (lastLogin + lastIp).
-//
-// Best-effort — failure here MUST NOT block authentication, since the
-// session is already established at the call site. Callers log and move
-// on.
-func (d *DB) UpdateUserLogin(ctx context.Context, userID, ip string, when time.Time) error {
-	_, err := d.ExecContext(ctx,
-		`UPDATE "User" SET "lastLogin" = $1, "lastIp" = $2, "updatedAt" = $3 WHERE id = $4`,
-		when, ip, when, userID,
-	)
-	if err != nil {
-		return fmt.Errorf("db: update user login: %w", err)
+// CreateUser adds an account that signs in with a password.
+func (d *DB) CreateUser(ctx context.Context, in CreateUserInput) error {
+	if in.ID == "" || in.Username == "" || in.Email == "" || in.PasswordHash == "" {
+		return errors.New("db: create user: id, username, email and password hash are required")
+	}
+	if _, err := d.ExecContext(ctx, `
+		INSERT INTO "User" ("id", "username", "email", "firstName", "lastName", "password", "roleId", "isActive", "provider")
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'local')`,
+		in.ID, in.Username, in.Email, sqlNullable(in.FirstName), sqlNullable(in.LastName),
+		in.PasswordHash, sqlNullable(in.RoleID), in.IsActive); err != nil {
+		return fmt.Errorf("db: create user: %w", err)
 	}
 	return nil
 }
 
-// TouchUserLastSeen bumps "lastLogin" for an already-authenticated
-// request (long-lived sessions / CLI tokens never hit a login handler).
-// Leaves lastIp and updatedAt alone, and never moves lastLogin
-// backwards when a slow write lands after a newer one.
+// CreateOAuthUserInput is a new account that signs in through a provider.
+// PasswordHash is a stub nobody knows the password of (auth.StubPasswordCost).
+type CreateOAuthUserInput struct {
+	ID           string
+	Username     string
+	Email        string
+	PasswordHash string
+	Provider     string
+	ProviderID   string
+}
+
+// CreateOAuthUser adds an active account with its provider identity set, so
+// its next login finds it through FindUserByProvider.
+func (d *DB) CreateOAuthUser(ctx context.Context, in CreateOAuthUserInput) error {
+	if in.ID == "" || in.Username == "" || in.Email == "" || in.PasswordHash == "" {
+		return errors.New("db: create oauth user: id, username, email and password hash are required")
+	}
+	if in.Provider == "" || in.ProviderID == "" {
+		return errors.New("db: create oauth user: provider identity required")
+	}
+	if _, err := d.ExecContext(ctx, `
+		INSERT INTO "User" ("id", "username", "email", "password", "isActive", "provider", "providerId")
+		VALUES ($1, $2, $3, $4, true, $5, $6)`,
+		in.ID, in.Username, in.Email, in.PasswordHash, in.Provider, in.ProviderID); err != nil {
+		return fmt.Errorf("db: create oauth user: %w", err)
+	}
+	return nil
+}
+
+// LinkUserProvider records an OAuth identity on an account. Linking the
+// same identity again is fine; a different one is refused with
+// ErrConflictingProviderLink. The caller decides whether the link is
+// legitimate.
+func (d *DB) LinkUserProvider(ctx context.Context, userID, provider, providerID string) error {
+	if userID == "" || provider == "" || providerID == "" {
+		return errors.New("db: link provider: user and provider identity required")
+	}
+	err := d.execOne(ctx, "link user provider", `
+		UPDATE "User" SET "provider" = $2, "providerId" = $3, "updatedAt" = $4
+		WHERE "id" = $1 AND ("providerId" IS NULL OR ("provider", "providerId") = ($2, $3))`,
+		userID, provider, providerID, dbNow())
+	if !errors.Is(err, ErrNotFound) {
+		return err
+	}
+	if _, err := d.FindUserByID(ctx, userID); err != nil {
+		return err
+	}
+	return fmt.Errorf("%w: user %s", ErrConflictingProviderLink, userID)
+}
+
+// UpdateUserInput changes the fields that are set. An empty string clears
+// the field.
+type UpdateUserInput struct {
+	FirstName *string
+	LastName  *string
+	Email     *string
+	RoleID    *string
+	IsActive  *bool
+	Image     *string
+}
+
+// UpdateUser applies a partial change to an account.
+func (d *DB) UpdateUser(ctx context.Context, id string, in UpdateUserInput) error {
+	args := []any{id, dbNow()}
+	set := []string{`"updatedAt" = $2`}
+	assign := func(column string, value any) {
+		args = append(args, value)
+		set = append(set, fmt.Sprintf("%s = $%d", pq.QuoteIdentifier(column), len(args)))
+	}
+	for column, v := range map[string]*string{
+		"firstName": in.FirstName, "lastName": in.LastName, "roleId": in.RoleID, "image": in.Image,
+	} {
+		if v != nil {
+			assign(column, sqlNullable(*v))
+		}
+	}
+	if in.Email != nil {
+		assign("email", *in.Email)
+	}
+	if in.IsActive != nil {
+		assign("isActive", *in.IsActive)
+	}
+	return d.execOne(ctx, "update user", `UPDATE "User" SET `+strings.Join(set, ", ")+` WHERE "id" = $1`, args...)
+}
+
+// UpdateUserPassword stores a new password hash.
+func (d *DB) UpdateUserPassword(ctx context.Context, id, hash string) error {
+	return d.execOne(ctx, "update password",
+		`UPDATE "User" SET "password" = $2, "updatedAt" = $3 WHERE "id" = $1`, id, hash, dbNow())
+}
+
+// DeleteUser removes an account with its tokens, group memberships and
+// GitHub link. Its audit entries stay.
+func (d *DB) DeleteUser(ctx context.Context, id string) error {
+	return d.inTx(ctx, "delete user", func(tx *Tx) error {
+		// The tokens' foreign key restricts deleting their owner.
+		for _, q := range []string{
+			`DELETE FROM "Token" WHERE "userId" = $1`,
+			`DELETE FROM "GithubUserLink" WHERE "userId" = $1`,
+			`DELETE FROM "_UserToUserGroup" WHERE "A" = $1`,
+		} {
+			if _, err := tx.ExecContext(ctx, q, id); err != nil {
+				return err
+			}
+		}
+		return oneRow(tx.ExecContext(ctx, `DELETE FROM "User" WHERE "id" = $1`, id))
+	})
+}
+
+// UpdateUserLogin records a login. The session already exists by then, so
+// callers log a failure and carry on.
+func (d *DB) UpdateUserLogin(ctx context.Context, userID, ip string, when time.Time) error {
+	if _, err := d.ExecContext(ctx,
+		`UPDATE "User" SET "lastLogin" = $2, "updatedAt" = $2, "lastIp" = $3 WHERE "id" = $1`,
+		userID, when, ip); err != nil {
+		return fmt.Errorf("db: record login: %w", err)
+	}
+	return nil
+}
+
+// TouchUserLastSeen moves lastLogin forward for a request on an existing
+// session or token, which never pass a login handler. A late write can't
+// move it back.
 func (d *DB) TouchUserLastSeen(ctx context.Context, userID string, when time.Time) error {
-	_, err := d.ExecContext(ctx,
-		`UPDATE "User" SET "lastLogin" = $1 WHERE id = $2 AND ("lastLogin" IS NULL OR "lastLogin" < $1)`,
-		when, userID,
-	)
-	if err != nil {
+	if _, err := d.ExecContext(ctx, `
+		UPDATE "User" SET "lastLogin" = $2
+		WHERE "id" = $1 AND COALESCE("lastLogin" < $2, true)`, userID, when); err != nil {
 		return fmt.Errorf("db: touch user last seen: %w", err)
 	}
 	return nil
 }
 
-// UserPermissions returns the role-scoped permissions for the given user
-// as "<resource>:<action>" strings, matching the JWT permissions[] claim
-// the TS server emits.
+// UserPermissions returns the "<resource>:<action>" pairs of the user's
+// role. Reserved instance permissions are left out even when stored (roles
+// from before they were reserved, the bootstrap admin role): only
+// auth.Compute grants those.
 func (d *DB) UserPermissions(ctx context.Context, userID string) ([]string, error) {
-	const q = `
-SELECT p.resource || ':' || p.action
-FROM "User" u
-JOIN "Role" r ON r.id = u."roleId"
-JOIN "_PermissionToRole" pr ON pr."B" = r.id
-JOIN "Permission" p ON p.id = pr."A"
-WHERE u.id = $1`
-	rows, err := d.QueryContext(ctx, q, userID)
-	if err != nil {
+	var roleID sql.NullString
+	err := d.QueryRowContext(ctx, `SELECT "roleId" FROM "User" WHERE "id" = $1`, userID).Scan(&roleID)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		return nil, fmt.Errorf("db: user permissions: %w", err)
 	}
-	defer rows.Close()
-
-	var out []string
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			return nil, fmt.Errorf("db: scan permission: %w", err)
-		}
-		// Reserved instance perms come only from auth.Compute for a real
-		// instance admin. Roles that predate the insert-time filter (the
-		// "admin" Role BootstrapAdmin seeds carries user:write,
-		// audit:read, settings:read) must not confer them.
-		if _, reserved := reservedInstancePerms[s]; reserved {
-			continue
-		}
-		out = append(out, s)
+	if !roleID.Valid {
+		return nil, nil
 	}
-	return out, rows.Err()
+	stored, err := d.RolePermissions(ctx, roleID.String)
+	if err != nil {
+		return nil, err
+	}
+	var perms []string
+	for _, p := range stored {
+		if _, reserved := reservedInstancePerms[p]; !reserved {
+			perms = append(perms, p)
+		}
+	}
+	return perms, nil
 }
 
-// UserRoleName returns the role name attached to the user, or "" if the
-// user has no role. The JWT emits "none" in that case — that's a concern
-// of the auth layer, not this query.
+// UserRoleName returns the name of the user's role, "" without one.
 func (d *DB) UserRoleName(ctx context.Context, userID string) (string, error) {
-	const q = `SELECT r.name FROM "User" u LEFT JOIN "Role" r ON r.id = u."roleId" WHERE u.id = $1`
-	var name sql.NullString
-	if err := d.QueryRowContext(ctx, q, userID).Scan(&name); err != nil {
-		if errors.Is(err, sql.ErrNoRows) {
-			return "", ErrNotFound
-		}
+	var name string
+	err := d.QueryRowContext(ctx, `
+		SELECT COALESCE((SELECT "name" FROM "Role" WHERE "id" = u."roleId"), '')
+		FROM "User" u WHERE u."id" = $1`, userID).Scan(&name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	if err != nil {
 		return "", fmt.Errorf("db: user role name: %w", err)
 	}
-	if !name.Valid {
-		return "", nil
-	}
-	return name.String, nil
+	return name, nil
 }
 
-// UserGroupNames returns the group names a user belongs to, in stable order.
+// UserGroupNames returns the names of the user's groups, sorted.
 func (d *DB) UserGroupNames(ctx context.Context, userID string) ([]string, error) {
-	const q = `
-SELECT g.name
-FROM "_UserToUserGroup" ug
-JOIN "UserGroup" g ON g.id = ug."B"
-WHERE ug."A" = $1
-ORDER BY g.name`
-	rows, err := d.QueryContext(ctx, q, userID)
-	if err != nil {
-		return nil, fmt.Errorf("db: user groups: %w", err)
+	var names []string
+	if err := d.QueryRowContext(ctx, `
+		SELECT array_agg("name" ORDER BY "name") FROM "UserGroup"
+		WHERE "id" IN (SELECT "B" FROM "_UserToUserGroup" WHERE "A" = $1)`, userID).
+		Scan(pq.Array(&names)); err != nil {
+		return nil, fmt.Errorf("db: user group names: %w", err)
 	}
-	defer rows.Close()
-	var out []string
-	for rows.Next() {
-		var s string
-		if err := rows.Scan(&s); err != nil {
-			return nil, fmt.Errorf("db: scan group: %w", err)
-		}
-		out = append(out, s)
-	}
-	return out, rows.Err()
+	return names, nil
 }
 
 // UserDisplay is what any signed-in user may see of another: the name

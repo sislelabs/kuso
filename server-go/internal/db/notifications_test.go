@@ -7,7 +7,7 @@ import (
 
 // TestNotification_MentionsRoundTrip is the regression guard for the
 // bug where a Discord channel's per-event mention rules were dropped on
-// save: configCols only persisted the typed URL column, so an explicit
+// save: the storage code only persisted the typed URL column, so an explicit
 // "none" (whose absence reverts an error event to the @here default)
 // never reached the DB and reverted on reload. PG-backed; skips without
 // KUSO_TEST_PG_DSN.
@@ -68,7 +68,7 @@ func TestNotification_MentionsRoundTrip(t *testing.T) {
 
 // TestNotification_ChannelConfigRoundTrip is the regression guard for
 // M14: telegram / pushover / mattermost / email config (bot tokens,
-// chat ids, SMTP creds) had no persisted home — configCols only wrote
+// chat ids, SMTP creds) had no persisted home — the storage code only wrote
 // the typed webhook/slack/discord columns — so at delivery time
 // deliverViaChannel saw empty config and every send dead-lettered. The
 // generic "config" JSON column now carries the full map for all types.

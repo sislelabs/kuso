@@ -1,7 +1,6 @@
 // Package db wraps the kuso Postgres database.
 //
-// The original SQLite-backed schema (Prisma-generated) was replaced
-// in v0.9 with a Postgres-native version. The dialect change unlocks:
+// The original SQLite schema was replaced in v0.9 with Postgres. The dialect change unlocks:
 //
 //   - HA: kuso-server can run replicas behind a leader-elected
 //     poller. Postgres handles concurrent writes; we don't pin a

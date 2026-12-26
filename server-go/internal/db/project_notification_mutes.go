@@ -34,7 +34,7 @@ func (d *DB) ListProjectNotificationMutes(ctx context.Context) ([]ProjectNotific
 	out := []ProjectNotificationMute{}
 	for rows.Next() {
 		var m ProjectNotificationMute
-		var created prismaTime
+		var created dbTime
 		if err := rows.Scan(&m.Project, &created, &m.CreatedBy); err != nil {
 			return nil, fmt.Errorf("scan project notification mute: %w", err)
 		}

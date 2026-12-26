@@ -23,11 +23,7 @@ import (
 
 // NotificationsHandler handles /api/notifications full CRUD.
 //
-// Wire shape mirrors the TS controller:
-//
-//	{ success: true, data: ..., message?: string }
-//
-// We keep that envelope so the Vue store doesn't need a remap.
+// Responses are wrapped as { success, data, message? }.
 // notifySink is the minimal interface the handler needs from the
 // notify dispatcher (avoids importing the full type into router/Deps).
 //
@@ -517,7 +513,7 @@ func (h *NotificationsHandler) Create(w http.ResponseWriter, r *http.Request) {
 	auditAccess(r.Context(), h.Audit, "warn", "notification.create", "notification/"+n.ID,
 		fmt.Sprintf("created %s alert channel %q (enabled=%v)", n.Type, n.Name, n.Enabled))
 	masked := maskNotificationConfig(*n)
-	writeJSON(w, http.StatusCreated, map[string]any{"success": true, "data": masked, "message": "Notification created successfully"})
+	writeJSON(w, http.StatusCreated, map[string]any{"success": true, "data": masked, "message": "channel created"})
 }
 
 func (h *NotificationsHandler) Update(w http.ResponseWriter, r *http.Request) {
@@ -612,7 +608,7 @@ func (h *NotificationsHandler) Update(w http.ResponseWriter, r *http.Request) {
 	auditAccess(r.Context(), h.Audit, "warn", "notification.update", "notification/"+existing.ID,
 		fmt.Sprintf("updated %s alert channel %q (enabled=%v, %d event filter(s))", existing.Type, existing.Name, existing.Enabled, len(existing.Events)))
 	masked := maskNotificationConfig(*existing)
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": masked, "message": "Notification updated successfully"})
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "data": masked, "message": "channel updated"})
 }
 
 func (h *NotificationsHandler) Delete(w http.ResponseWriter, r *http.Request) {
@@ -626,7 +622,7 @@ func (h *NotificationsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		h.Notify.InvalidateNotifications()
 	}
 	auditAccess(r.Context(), h.Audit, "warn", "notification.delete", "notification/"+chi.URLParam(r, "id"), "deleted alert channel")
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "message": "Notification deleted successfully"})
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "message": "channel deleted"})
 }
 
 func (h *NotificationsHandler) fail(w http.ResponseWriter, op string, err error) {

@@ -52,7 +52,7 @@ func (d *DB) ListUptimeStates(ctx context.Context, project string) ([]UptimeStat
 	out := []UptimeState{}
 	for rows.Next() {
 		var s UptimeState
-		var downSince, okSince, lastAlert, lastChecked prismaTime
+		var downSince, okSince, lastAlert, lastChecked dbTime
 		if err := rows.Scan(&s.Namespace, &s.Env, &s.Project, &s.Service, &s.Paused, &s.Hold,
 			&s.FailStreak, &s.OkStreak, &downSince, &okSince, &s.Alerted, &lastAlert, &lastChecked,
 			&s.LastResult, &s.LastStatusCode, &s.LastLatencyMs, &s.LastError); err != nil {
@@ -84,7 +84,7 @@ func (d *DB) SaveUptimeStates(ctx context.Context, rows []UptimeState, del []Upt
 				"lastResult"=EXCLUDED."lastResult","lastStatusCode"=EXCLUDED."lastStatusCode",
 				"lastLatencyMs"=EXCLUDED."lastLatencyMs","lastError"=EXCLUDED."lastError","updatedAt"=now()`,
 			s.Namespace, s.Env, s.Project, s.Service, s.Paused, s.Hold, s.FailStreak, s.OkStreak,
-			prismaTime{s.DownSince}, prismaTime{s.OkSince}, s.Alerted, prismaTime{s.LastAlertAt}, prismaTime{s.LastCheckedAt},
+			dbTime{s.DownSince}, dbTime{s.OkSince}, s.Alerted, dbTime{s.LastAlertAt}, dbTime{s.LastCheckedAt},
 			s.LastResult, s.LastStatusCode, s.LastLatencyMs, s.LastError)
 		if err != nil {
 			return fmt.Errorf("upsert uptime state %s/%s: %w", s.Namespace, s.Env, err)

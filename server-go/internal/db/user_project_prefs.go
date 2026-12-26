@@ -41,7 +41,7 @@ func (d *DB) ListUserProjectPrefs(ctx context.Context, userID string) ([]UserPro
 	for rows.Next() {
 		var p UserProjectPref
 		var folder sql.NullString
-		var updated prismaTime
+		var updated dbTime
 		if err := rows.Scan(&p.Project, &p.Starred, &folder, &updated); err != nil {
 			return nil, fmt.Errorf("scan user project pref: %w", err)
 		}

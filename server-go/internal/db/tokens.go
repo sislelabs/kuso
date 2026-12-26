@@ -9,8 +9,8 @@ import (
 	"time"
 )
 
-// Token mirrors the shape the TS server returns from /api/tokens/my,
-// minus the fields the client doesn't read.
+// Token is the record of an API token. The token itself is a JWT whose jti
+// is ID and is never stored.
 type Token struct {
 	ID        string
 	Name      sql.NullString
@@ -25,51 +25,44 @@ type Token struct {
 	Scope string
 }
 
-// CreateToken inserts a new Token row. The token's value lives only in
-// the bearer JWT — the DB row is the audit + revocation surface, NOT
-// the token material itself, matching the TS scheme.
+// CreateToken records an issued token. A zero CreatedAt becomes now.
 func (d *DB) CreateToken(ctx context.Context, t *Token) error {
 	if t.ID == "" {
 		return errors.New("db: token id required")
 	}
-	now := prismaNow()
 	if t.CreatedAt.IsZero() {
-		t.CreatedAt = now.Time
+		t.CreatedAt = dbNow().Time
 	}
-	_, err := d.ExecContext(ctx, `
-INSERT INTO "Token" (id, name, "userId", "expiresAt", "isActive", role, groups, "createdAt", "updatedAt", scope)
-VALUES ($1, $2, $3, $4, $5, '', '', $6, $7, $8)`,
-		t.ID, t.Name, t.UserID, prismaAt(t.ExpiresAt), t.IsActive, prismaAt(t.CreatedAt), now, t.Scope,
-	)
-	if err != nil {
+	if _, err := d.ExecContext(ctx, `
+		INSERT INTO "Token" ("id", "userId", "name", "scope", "isActive", "expiresAt", "createdAt", "role", "groups")
+		VALUES ($1, $2, $3, $4, $5, $6, $7, '', '')`,
+		t.ID, t.UserID, t.Name, t.Scope, t.IsActive, dbTimeAt(t.ExpiresAt), dbTimeAt(t.CreatedAt)); err != nil {
 		return fmt.Errorf("db: create token: %w", err)
 	}
 	return nil
 }
 
-// ListTokensForUser returns the user's tokens, newest first.
+// ListTokensForUser returns a user's tokens, newest first.
 func (d *DB) ListTokensForUser(ctx context.Context, userID string) ([]Token, error) {
 	rows, err := d.QueryContext(ctx, `
-SELECT id, name, "userId", "expiresAt", "isActive", "lastUsed", "lastIp", "createdAt", scope
-FROM "Token" WHERE "userId" = $1 ORDER BY "createdAt" DESC`, userID)
+		SELECT "id", "userId", "name", "scope", "isActive", "expiresAt", "createdAt", "lastUsed", "lastIp"
+		FROM "Token" WHERE "userId" = $1 ORDER BY "createdAt" DESC`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("db: list tokens: %w", err)
 	}
 	defer rows.Close()
-	var out []Token
+
+	var tokens []Token
 	for rows.Next() {
 		var t Token
-		var expiresAt, createdAt prismaTime
-		var lastUsed nullPrismaTime
-		if err := rows.Scan(&t.ID, &t.Name, &t.UserID, &expiresAt, &t.IsActive, &lastUsed, &t.LastIP, &createdAt, &t.Scope); err != nil {
+		var expires, created, used dbTime
+		if err := rows.Scan(&t.ID, &t.UserID, &t.Name, &t.Scope, &t.IsActive, &expires, &created, &used, &t.LastIP); err != nil {
 			return nil, fmt.Errorf("db: scan token: %w", err)
 		}
-		t.ExpiresAt = expiresAt.Time
-		t.CreatedAt = createdAt.Time
-		t.LastUsed = sql.NullTime{Time: lastUsed.Time, Valid: lastUsed.Valid}
-		out = append(out, t)
+		t.ExpiresAt, t.CreatedAt, t.LastUsed = expires.Time, created.Time, used.null()
+		tokens = append(tokens, t)
 	}
-	return out, rows.Err()
+	return tokens, rows.Err()
 }
 
 // DeleteUserToken removes a single token belonging to userID. Refusing
@@ -87,7 +80,7 @@ func (d *DB) DeleteUserToken(ctx context.Context, userID, tokenID string) error 
 		tokenID, tokenID, userID)
 }
 
-// AdminToken includes the username for the admin all-users list view.
+// AdminToken is a token with its owner, for the admin list.
 type AdminToken struct {
 	ID        string
 	Name      sql.NullString
@@ -101,32 +94,30 @@ type AdminToken struct {
 	Scope     string
 }
 
-// ListAllTokens returns every token row joined with the owner's
-// username + email. Admin-only — the slim shape the /api/tokens
-// management page reads.
+// ListAllTokens returns every user's tokens, newest first.
 func (d *DB) ListAllTokens(ctx context.Context) ([]AdminToken, error) {
 	rows, err := d.QueryContext(ctx, `
-SELECT t.id, t.name, t."userId", u.username, u.email, t."expiresAt", t."isActive", t."lastUsed", t."createdAt", t.scope
-FROM "Token" t JOIN "User" u ON u.id = t."userId"
-ORDER BY t."createdAt" DESC`)
+		SELECT t."id", t."name", t."scope", t."isActive", t."expiresAt", t."createdAt", t."lastUsed",
+			owner."id", owner."username", owner."email"
+		FROM "Token" t JOIN "User" owner ON owner."id" = t."userId"
+		ORDER BY t."createdAt" DESC`)
 	if err != nil {
 		return nil, fmt.Errorf("db: list all tokens: %w", err)
 	}
 	defer rows.Close()
-	var out []AdminToken
+
+	var tokens []AdminToken
 	for rows.Next() {
-		var a AdminToken
-		var expiresAt, createdAt prismaTime
-		var lastUsed nullPrismaTime
-		if err := rows.Scan(&a.ID, &a.Name, &a.UserID, &a.Username, &a.Email, &expiresAt, &a.IsActive, &lastUsed, &createdAt, &a.Scope); err != nil {
-			return nil, err
+		var t AdminToken
+		var expires, created, used dbTime
+		if err := rows.Scan(&t.ID, &t.Name, &t.Scope, &t.IsActive, &expires, &created, &used,
+			&t.UserID, &t.Username, &t.Email); err != nil {
+			return nil, fmt.Errorf("db: scan token with owner: %w", err)
 		}
-		a.ExpiresAt = expiresAt.Time
-		a.CreatedAt = createdAt.Time
-		a.LastUsed = sql.NullTime{Time: lastUsed.Time, Valid: lastUsed.Valid}
-		out = append(out, a)
+		t.ExpiresAt, t.CreatedAt, t.LastUsed = expires.Time, created.Time, used.null()
+		tokens = append(tokens, t)
 	}
-	return out, rows.Err()
+	return tokens, rows.Err()
 }
 
 // DeleteToken removes a token by id (admin-only). Cross-user safe via
@@ -161,7 +152,7 @@ func (d *DB) deleteAndRevokeToken(ctx context.Context, deleteQuery, jti string, 
 		}
 	}()
 
-	var expiresAt prismaTime
+	var expiresAt dbTime
 	if err := tx.QueryRowContext(ctx, deleteQuery, deleteArgs...).Scan(&expiresAt); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			return ErrNotFound
@@ -215,7 +206,7 @@ func (d *DB) RenewedSuccessor(ctx context.Context, oldID, userID string) (*Token
 		return nil, ErrNotFound
 	}
 	t := Token{ID: id}
-	var exp, created prismaTime
+	var exp, created dbTime
 	err = d.QueryRowContext(ctx, `SELECT name, "expiresAt", "createdAt" FROM "Token" WHERE id = $1 AND "userId" = $2 AND "isActive"`,
 		id, userID).Scan(&t.Name, &exp, &created)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -261,14 +252,14 @@ func (d *DB) RenewToken(ctx context.Context, oldID, userID string, oldExp time.T
 		}
 		return ErrNotFound
 	}
-	now := prismaNow()
+	now := dbNow()
 	if !next.CreatedAt.IsZero() {
-		now = prismaAt(next.CreatedAt)
+		now = dbTimeAt(next.CreatedAt)
 	}
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO "Token" (id, name, "userId", "expiresAt", "isActive", role, groups, "createdAt", "updatedAt", scope)
 VALUES ($1, $2, $3, $4, true, '', '', $5, $5, $6)`,
-		next.ID, next.Name, userID, prismaAt(next.ExpiresAt), now, next.Scope,
+		next.ID, next.Name, userID, dbTimeAt(next.ExpiresAt), now, next.Scope,
 	); err != nil {
 		return fmt.Errorf("db: renew token insert: %w", err)
 	}

@@ -12,8 +12,7 @@ import (
 // Idempotent: if either already exists, the call is a no-op.
 //
 //   - role "admin" gets a wildcard permission set covering every kuso
-//     resource the UI gates on (matches the TS seed in
-//     server/src/database/seed/seed.ts).
+//     resource the UI gates on.
 //   - user is inserted with the supplied username + email + bcrypt of
 //     password, role pointing at "admin", isActive=true, provider=local.
 //
@@ -35,7 +34,7 @@ func (d *DB) BootstrapAdmin(ctx context.Context, username, email, passwordHash s
 		return nil
 	}
 
-	now := prismaNow()
+	now := dbNow()
 	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
 		return fmt.Errorf("db: bootstrap: begin: %w", err)
@@ -50,7 +49,7 @@ VALUES ($1, 'admin', 'Full access (auto-seeded on first boot)', $2, $3)`,
 	}
 
 	// Permissions modelled as one row per (resource, action) pair, linked
-	// via _PermissionToRole. Wildcard set covers what the Vue UI guards
+	// via _PermissionToRole. Wildcard set covers what the UI guards
 	// most often — admins can do everything anyway, but the JWT carries
 	// these so the UI panel-gating logic short-circuits cleanly.
 	type perm struct {
@@ -114,7 +113,7 @@ func (d *DB) EnsureAdminGroup(ctx context.Context, seedUsername string) error {
 	err := row.Scan(&groupID)
 	if err == sql.ErrNoRows {
 		groupID = "grp-bootstrap-admins"
-		now := prismaNow()
+		now := dbNow()
 		if _, err := d.ExecContext(ctx, `
 INSERT INTO "UserGroup" (id, name, description, "instanceRole", "projectMemberships", "createdAt", "updatedAt")
 VALUES ($1, 'kuso-admins', 'instance administrators (auto-created)', 'admin', '[]', $2, $3) ON CONFLICT DO NOTHING`,
@@ -282,7 +281,7 @@ func (d *DB) PromoteUserToAdminIfNoAdmin(ctx context.Context, userID string) (bo
 	if err := tx.QueryRowContext(ctx,
 		`SELECT id FROM "UserGroup" WHERE "instanceRole" = 'admin' LIMIT 1`).Scan(&groupID); err == sql.ErrNoRows {
 		groupID = "grp-bootstrap-admins"
-		now := prismaNow()
+		now := dbNow()
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO "UserGroup" (id, name, description, "instanceRole", "projectMemberships", "createdAt", "updatedAt")
 VALUES ($1, 'kuso-admins', 'instance administrators (auto-created on first login)', 'admin', '[]', $2, $3)`,
@@ -334,7 +333,7 @@ func (d *DB) PromoteUsernameToAdmin(ctx context.Context, username string) error 
 			return fmt.Errorf("db: promote: find admin group: %w", err)
 		}
 		adminGroupID = "grp-bootstrap-admins"
-		now := prismaNow()
+		now := dbNow()
 		if _, err := d.ExecContext(ctx, `
 INSERT INTO "UserGroup" (id, name, description, "instanceRole", "projectMemberships", "createdAt", "updatedAt")
 VALUES ($1, 'kuso-admins', 'instance administrators (auto-created)', 'admin', '[]', $2, $3) ON CONFLICT DO NOTHING`,
@@ -368,7 +367,7 @@ AND "B" IN (SELECT id FROM "UserGroup" WHERE "instanceRole" = 'pending')`,
 // when is the timestamp the row was last updated, surfaced for callers
 // that want to log it.
 func (d *DB) EnsureAdminPassword(ctx context.Context, username, passwordHash string) (when time.Time, err error) {
-	now := prismaNow()
+	now := dbNow()
 	res, err := d.ExecContext(ctx, `
 UPDATE "User" SET password = $1, "updatedAt" = $2 WHERE username = $3`, passwordHash, now, username)
 	if err != nil {
