@@ -2,6 +2,12 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.32.4] — 2026-11-03
+
+### Other
+- Sync embedded install-cli.sh with hack/install-cli.sh ([876f226](https://github.com/sislelabs/kuso/commit/876f2262f05970b453dafa80737091eb16dd8a8c))
+- Stop the apply-updates drain from evicting its own pod ([72d7dc5](https://github.com/sislelabs/kuso/commit/72d7dc5e32f9cf55e20c2ea821164aa6e87c2be2))
+
 ## [0.32.3] — 2026-10-25
 
 ### Other
