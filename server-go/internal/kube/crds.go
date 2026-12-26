@@ -291,9 +291,7 @@ func (c *Client) GetKusoBuild(ctx context.Context, namespace, name string) (*Kus
 }
 
 // GetKuso fetches the singleton Kuso config CR by name (typically "kuso").
-//
-// The TS server reads this on boot to seed runpacks/podsizes. The spec is
-// preserve-unknown-fields, so callers index into Spec[...] directly.
+// The spec is preserve-unknown-fields, so callers index into Spec[...] directly.
 func (c *Client) GetKuso(ctx context.Context, namespace, name string) (*Kuso, error) {
 	return get[Kuso](ctx, c, GVRKuso, namespace, name)
 }

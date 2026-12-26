@@ -11,7 +11,7 @@ import (
 )
 
 // StatusHandler exposes /api/status, the public version surface the
-// Vue UI's footer + the install probe both read.
+// UI's footer + the install probe both read.
 type StatusHandler struct {
 	Status *status.Service
 	Logger *slog.Logger

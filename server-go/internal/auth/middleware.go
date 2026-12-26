@@ -97,9 +97,8 @@ func (i *Issuer) SetTenancyResolver(fn TenancyResolver) {
 // request context. Requests without a token, or with an invalid token,
 // receive 401 — except for the routes in skip, which pass through.
 //
-// We intentionally don't read tokens from cookies or query strings; the
-// TS server only accepts Authorization: Bearer, and matching keeps the
-// surface tight.
+// We intentionally don't read tokens from cookies or query strings:
+// a cookie would open the API to CSRF, and query strings end up in logs.
 func (i *Issuer) Middleware(skip ...string) func(http.Handler) http.Handler {
 	skipSet := make(map[string]struct{}, len(skip))
 	for _, p := range skip {

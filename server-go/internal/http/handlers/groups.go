@@ -29,7 +29,7 @@ func (h *GroupsHandler) Mount(r chi.Router) {
 	r.Delete("/api/groups/{id}", h.Delete)
 	// Tenancy (v0.5): instanceRole + projectMemberships are stored in
 	// the Group row but not exposed by Update (which only carries
-	// name + description, mirroring the legacy Vue UI). Separate
+	// name + description). Separate
 	// endpoint so /api/groups/{id}/tenancy is the only place that
 	// can change permission shape — easier to gate + audit.
 	r.Get("/api/groups/{id}/tenancy", h.GetTenancy)

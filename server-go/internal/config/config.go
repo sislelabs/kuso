@@ -1,5 +1,5 @@
 // Package config wraps the KusoConfig CR (CRD `Kuso`, plural `kusoes`)
-// and the runpacks/podsizes seeded into the SQLite DB on first boot.
+// and the feature flags derived from it.
 //
 // Two surfaces:
 //   - Settings: read/write the entire spec of the singleton Kuso CR
@@ -162,8 +162,7 @@ func (s *Service) Reload(ctx context.Context) error {
 	}
 
 	sleep := false
-	// zeropod-system namespace presence is the cheap heuristic the TS
-	// server uses for "sleep mode is supported".
+	// zeropod-system namespace presence is a cheap heuristic for "sleep mode is supported".
 	if s.Kube.Clientset != nil {
 		_, nsErr := s.Kube.Clientset.CoreV1().Namespaces().Get(ctx, "zeropod-system", metav1Get())
 		sleep = nsErr == nil

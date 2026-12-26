@@ -336,11 +336,10 @@ func parseExposePort(dockerfile string) int {
 	return n
 }
 
-// guessNodePort returns 3000 by default for Node packages — same fallback
-// the TS server uses.
+// guessNodePort returns 3000 by default for Node packages.
 func guessNodePort(pkgJSON string) int {
 	// PORT references in package.json scripts are common; we don't try
-	// to be clever and parse them. The TS code has the same heuristic.
+	// to be clever and parse them.
 	if pkgJSON == "" {
 		return 3000
 	}

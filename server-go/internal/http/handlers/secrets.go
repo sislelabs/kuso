@@ -58,7 +58,7 @@ func secretsCtx(r *http.Request) (context.Context, context.CancelFunc) {
 }
 
 // List returns the keys of the scoped Secret. Values are NEVER returned —
-// only key listings, matching the TS contract.
+// only key listings.
 func (h *SecretsHandler) List(w http.ResponseWriter, r *http.Request) {
 	env := r.URL.Query().Get("env")
 	ctx, cancel := secretsCtx(r)
