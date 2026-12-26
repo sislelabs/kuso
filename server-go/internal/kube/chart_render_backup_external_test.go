@@ -98,7 +98,7 @@ func TestExternalPostgresBackup_VersionProbeGatesDump(t *testing.T) {
 
 // runExternalBackup executes the rendered script against stubbed client
 // binaries and reports whether pg_dump was invoked.
-func runExternalBackup(t *testing.T, script, pgIsReady, psql string) (string, bool, error) {
+func runExternalBackup(t *testing.T, script, pgIsReady, psql string, replace ...string) (string, bool, error) {
 	t.Helper()
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "bin")
@@ -118,8 +118,9 @@ func runExternalBackup(t *testing.T, script, pgIsReady, psql string) (string, bo
 			t.Fatal(err)
 		}
 	}
-	// The script stages the dump in /tmp; parallel runs would race on it.
-	cmd := pipefailShell(t, strings.ReplaceAll(script, "/tmp/", dir+"/"))
+	// The script stages the dump in /tmp; parallel runs would race on it. One
+	// pass: on Linux the caller's own replacements hold /tmp/ paths too.
+	cmd := pipefailShell(t, strings.NewReplacer(append(replace, "/tmp/", dir+"/")...).Replace(script))
 	cmd.Dir = dir
 	cmd.Env = []string{
 		"PATH=" + bin + ":" + os.Getenv("PATH"),

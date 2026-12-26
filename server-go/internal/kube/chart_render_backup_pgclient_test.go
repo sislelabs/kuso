@@ -45,9 +45,13 @@ func TestPostgresBackup_RunsTheServersPgDumpMajor(t *testing.T) {
 	for _, tc := range cases {
 		tc := tc
 		psql := `case "$*" in *server_version_num*) echo ` + tc.versionNum + `;; esac`
-		runs := map[string]func(string) (string, bool, error){
-			"in-cluster": func(s string) (string, bool, error) { return runInClusterBackup(t, s, "exit 0", psql) },
-			"external":   func(s string) (string, bool, error) { return runExternalBackup(t, s, "exit 0", psql) },
+		runs := map[string]func(string, ...string) (string, bool, error){
+			"in-cluster": func(s string, r ...string) (string, bool, error) {
+				return runInClusterBackup(t, s, "exit 0", psql, r...)
+			},
+			"external": func(s string, r ...string) (string, bool, error) {
+				return runExternalBackup(t, s, "exit 0", psql, r...)
+			},
 		}
 		scripts := map[string]string{"in-cluster": inCluster, "external": external}
 		for name, run := range runs {
@@ -55,7 +59,7 @@ func TestPostgresBackup_RunsTheServersPgDumpMajor(t *testing.T) {
 			t.Run(name+"/"+tc.versionNum, func(t *testing.T) {
 				t.Parallel()
 				root := fakePGClientRoot(t)
-				out, dumped, err := run(strings.ReplaceAll(scripts[name], "/usr/libexec/", root+"/"))
+				out, dumped, err := run(scripts[name], "/usr/libexec/", root+"/")
 				if err != nil || !dumped {
 					t.Fatalf("run failed (dumped=%v): %v\n%s", dumped, err, out)
 				}
