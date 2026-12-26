@@ -48,13 +48,11 @@ func promptLine(question, hint, def string) string {
 	}
 
 	fmt.Print(prefix)
-	reader := bufio.NewReader(os.Stdin)
-	text, _ := reader.ReadString('\n')
-	text = strings.TrimSpace(text)
-	if text == "" {
-		text = def
+	line, _ := bufio.NewReader(os.Stdin).ReadString('\n')
+	if answer := strings.TrimSpace(line); answer != "" {
+		return answer
 	}
-	return text
+	return def
 }
 
 // selectFromList shows a survey-style picker. Falls back to the
@@ -64,17 +62,13 @@ func selectFromList(question string, options []string, def string) string {
 	if def != "" && force {
 		return def
 	}
-	answer := def
-	prompt := &survey.Select{
-		Message: question,
-		Options: options,
-		Default: def,
-	}
-	if err := survey.AskOne(prompt, &answer); err != nil {
+	picked := def
+	err := survey.AskOne(&survey.Select{Message: question, Options: options, Default: def}, &picked)
+	if err != nil {
 		fmt.Fprintln(os.Stderr, "kuso:", err)
 		return ""
 	}
-	return answer
+	return picked
 }
 
 // stdinIsTerminal reports whether stdin is an interactive terminal.

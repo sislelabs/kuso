@@ -1,13 +1,6 @@
-/*
-Copyright © 2022 NAME HERE <EMAIL ADDRESS>
-*/
+// Command kuso is the command-line client for a kuso server.
 package main
 
 import "kuso/cmd/kusoCli"
 
-func main() {
-
-	kusoCli.Execute()
-}
-
-// var configPath = os.Getenv("HOME") + "/.config/kuso-cli"
+func main() { kusoCli.Execute() }

@@ -153,4 +153,3 @@
   # runs GC's deletes would hang in Terminating.
   reconcilePeriod: 1h
   maxConcurrentReconciles: 4
-#+kubebuilder:scaffold:watch
