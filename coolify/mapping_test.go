@@ -72,12 +72,12 @@ func TestNormalizeRepoURL(t *testing.T) {
 func TestSelectEnvVars(t *testing.T) {
 	in := []EnvVar{
 		{Key: "NODE_VERSION", Value: "22", IsPreview: false},
-		{Key: "NODE_VERSION", Value: "22", IsPreview: true},  // preview dup → dropped
-		{Key: "PORT", Value: "3000", IsCoolify: true},        // coolify-managed → dropped
+		{Key: "NODE_VERSION", Value: "22", IsPreview: true},        // preview dup → dropped
+		{Key: "PORT", Value: "3000", IsCoolify: true},              // coolify-managed → dropped
 		{Key: "API_URL", RealValue: "https://api", Value: "{{X}}"}, // real_value wins
-		{Key: "", Value: "x"},                                 // empty key → dropped
+		{Key: "", Value: "x"},                                      // empty key → dropped
 		{Key: "DUP", Value: "first"},
-		{Key: "DUP", Value: "second"},                         // last-wins
+		{Key: "DUP", Value: "second"}, // last-wins
 	}
 	out := SelectEnvVars(in)
 	got := map[string]string{}
@@ -107,7 +107,7 @@ func TestNormalizeBaseDir(t *testing.T) {
 	}{
 		{"", ""},
 		{"  ", ""},
-		{"/", ""},        // Coolify repo-root → kuso empty path
+		{"/", ""}, // Coolify repo-root → kuso empty path
 		{"/apps/web", "apps/web"},
 		{"apps/web", "apps/web"},
 		{"/apps/web/", "apps/web"},

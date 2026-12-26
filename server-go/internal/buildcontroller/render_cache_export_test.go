@@ -62,4 +62,3 @@ func TestBuildScript_CacheExportFailureAfterPush(t *testing.T) {
 		t.Errorf("clean build: rc=%d, want 0", rc)
 	}
 }
-

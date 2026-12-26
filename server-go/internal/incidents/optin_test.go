@@ -50,9 +50,9 @@ func TestProjectMonitored(t *testing.T) {
 		project string
 		want    bool
 	}{
-		{"alpha", true},      // opted in
-		{"tickero", false},   // explicitly off
-		{"missing", false},   // unknown project → fail closed
+		{"alpha", true},    // opted in
+		{"tickero", false}, // explicitly off
+		{"missing", false}, // unknown project → fail closed
 	}
 	for _, c := range cases {
 		if got := m.projectMonitored(context.Background(), c.project); got != c.want {
