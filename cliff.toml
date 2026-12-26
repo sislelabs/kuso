@@ -60,6 +60,11 @@ split_commits = false
 # matters — earlier patterns win. We keep these tolerant so a sloppy
 # `Fix the thing` still lands in Bug Fixes.
 commit_parsers = [
+  # Initial import and rename commits; NOTICE covers the project's origins.
+  { sha = "b96cc57c82fe4a821dd569c1dce282a23cff8376", skip = true },
+  { sha = "3a30d232c3273abc8c01c9ab0c0b5b23cbc432d0", skip = true },
+  { sha = "f8c47a202819aec20543902005818b0c6d3ecd1e", skip = true },
+  { sha = "8d9de15d7e84a8f3e61691a1f97405b7e300659b", skip = true },
   { message = "^[Rr]elease:", skip = true },
   { message = "^v[0-9]+\\.[0-9]+\\.[0-9]+", skip = true },   # release commits
   { message = "^[Mm]erge ", skip = true },
