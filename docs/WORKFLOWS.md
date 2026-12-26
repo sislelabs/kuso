@@ -348,12 +348,6 @@ Wire envelope: `{ success: bool, data?: ..., message?: string }`.
 ### `GET /api/config/templates` ✅
 - `{ enabled, catalogs }`.
 
-### `GET /api/config/runpacks` ✅
-- Full runpack list with phases + capabilities joined.
-
-### `DELETE /api/config/runpacks/{id}` ✅
-- Cascades the 3 phase rows.
-
 ### `GET /api/config/podsizes` ✅
 ### `POST /api/config/podsizes` ✅
 - Body: `{ id?, name, cpuLimit, memoryLimit, cpuRequest, memoryRequest, description? }`.
@@ -564,7 +558,7 @@ from there.
 | Settings → Roles                 | `GET /api/roles/full`, `POST /api/roles`, `PUT /api/roles/{id}`, `DELETE /api/roles/{id}`                                                                    |
 | Settings → Groups                | `GET /api/groups`, `POST /api/groups`, `PUT /api/groups/{id}`, `DELETE /api/groups/{id}`                                                                     |
 | Settings → Notifications         | full `/api/notifications` CRUD                                                                                                                                |
-| Settings → Config                | `GET /api/config`, `POST /api/config`, runpacks/podsizes CRUD                                                                                                |
+| Settings → Config                | `GET /api/config`, `POST /api/config`, podsizes CRUD                                                                                                   |
 | Settings → Tokens (My / Admin)   | `/api/tokens/my*` and `/api/tokens*`                                                                                                                          |
 | GitHub webhooks (server-side)    | `POST /api/webhooks/github`                                                                                                                                   |
 | GitHub install redirect          | `GET /api/github/setup-callback`                                                                                                                              |

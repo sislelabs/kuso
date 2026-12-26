@@ -73,12 +73,10 @@ var guardedCommands = []struct {
 	// the hardcoded list had let these ship unguarded.
 	//
 	//	instance-config podsize delete — cluster-wide preset removal
-	//	instance-config runpack delete — cluster-wide runpack removal
 	//	node label rm                  — placements pinned to the label
 	//	                                 stop scheduling on the node
 	//	remote delete                  — active-instance config removal
 	{"instance-config podsize delete", instanceConfigPodSizeDeleteCmd, []string{"recoverable"}},
-	{"instance-config runpack delete", instanceConfigRunpackDeleteCmd, []string{"recoverable"}},
 	{"node label rm", nodeLabelRmCmd, []string{"placement"}},
 	{"remote delete", remoteDeleteCmd, []string{"config"}},
 	{"instance-addon unregister", instanceAddonUnregisterCmd, []string{"recoverable"}},
@@ -165,7 +163,7 @@ func TestGuardedCommands(t *testing.T) {
 
 // TestDestructiveVerbCommands_Discovery walks the actual command tree
 // instead of trusting a hardcoded list — the hardcoded sweep above let
-// four destructive commands (podsize/runpack delete, node label rm,
+// several destructive commands (podsize delete, node label rm,
 // remote delete) ship unguarded because nobody added them. Any runnable
 // command whose name or alias is a destructive verb must register
 // --yes/-y (the confirmDestructive contract), so the NEXT escape fails

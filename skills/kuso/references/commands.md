@@ -567,9 +567,6 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso instance-config production-access get`: Show whether editors may change production, and who they are
 - `kuso instance-config production-access set editorsMayEditProduction=true|false`: Let project editors change production, or only deploy it
 - `kuso instance-config registry`: Show image-registry config
-- `kuso instance-config runpack`: Inspect / remove runpacks (admin)
-- `kuso instance-config runpack delete <id>`: Delete a runpack (instance-wide)
-- `kuso instance-config runpack list`: List runpacks
 - `kuso instance-config session-settings`: Read/write the instance session settings (admin)
 - `kuso instance-config session-settings get`: Show session settings (how long an unused login lasts + never-expire toggle)
 - `kuso instance-config session-settings set <key>=<value> [<key>=<value> ...]`: Set session-settings keys (read-modify-write)

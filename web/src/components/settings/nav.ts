@@ -55,7 +55,7 @@ export const SETTINGS_GROUPS: { id: SettingsGroupId; label: string; hint: string
 
 export const SETTINGS_NAV: SettingsNavItem[] = [
   // Cluster
-  { href: "/settings/config", title: "Cluster config", description: "Instance info, default pod size, presets, runpacks and the raw Kuso spec.", icon: SettingsIcon, perm: Perms.SettingsRead, group: "cluster", keywords: "cert-manager letsencrypt domain dns base hostname clusterissuer pod size runpack preset raw spec" },
+  { href: "/settings/config", title: "Cluster config", description: "Instance info, default pod size, presets and the raw Kuso spec.", icon: SettingsIcon, perm: Perms.SettingsRead, group: "cluster", keywords: "cert-manager letsencrypt domain dns base hostname clusterissuer pod size preset raw spec" },
   { href: "/settings/nodes", title: "Nodes", description: "Label nodes for placement, cordon, drain and join new ones.", icon: Server, perm: Perms.SettingsAdmin, group: "cluster", keywords: "node labels placement cordon drain join bootstrap server" },
   { href: "/settings/database", title: "Shared database", description: "The Postgres projects share: who uses it, sizes, connections and setup.", icon: Database, perm: Perms.SettingsAdmin, group: "cluster", keywords: "postgres pg database shared cluster instance addons external neon rds supabase dsn health connections size" },
   { href: "/settings/instance-secrets", title: "Instance secrets", description: "Env vars mounted into every service in every project.", icon: Globe, perm: Perms.SettingsAdmin, group: "cluster", keywords: "env environment variable global secret shared" },

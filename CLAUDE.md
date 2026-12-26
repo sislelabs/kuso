@@ -40,7 +40,7 @@ When you need to check the state of the live cluster (services, addons, builds, 
 - The output format is stable and scriptable; raw kubectl JSON is verbose and re-shapes between server versions.
 
 The CLI has web-UI parity for operator tasks: roles (`kuso role`/`get roles`),
-pod-size & runpack config, backup settings/health, addon placement, the DB
+pod-size config, backup settings/health, addon placement, the DB
 browser (`kuso db sql/tables/columns/rows`), service pods/errors, and the
 github/user/invite/notification helpers all have commands. `kuso <group> --help`
 lists them. If you reach for the web UI or kubectl for a kuso-managed resource,

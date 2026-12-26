@@ -3,15 +3,12 @@ export {
   createPodSize,
   defaultPodSizeQueryKey,
   deletePodSize,
-  deleteRunpack,
   getInstanceInfo,
   instanceInfoQueryKey,
   isValidQuantity,
   listPodSizeRows,
-  listRunpacks,
   podSizeToInput,
   podSizesQueryKey,
-  runpacksQueryKey,
   updatePodSize,
   validatePodSize,
 } from "./api";
@@ -22,7 +19,5 @@ export type {
   PodSizeInput,
   PodSizeRow,
   RegistryInfo,
-  Runpack,
-  RunpackPhase,
   TemplatesInfo,
 } from "./api";

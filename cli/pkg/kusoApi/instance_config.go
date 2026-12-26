@@ -87,17 +87,6 @@ func (k *KusoClient) SetDefaultPodSize(name string) (*resty.Response, error) {
 	return k.client.Put("/api/config/default-podsize")
 }
 
-// ListRunpacks returns every runpack (with phases inlined). Read-only —
-// there is no create/update route; delete is the only mutation.
-func (k *KusoClient) ListRunpacks() (*resty.Response, error) {
-	return k.client.Get("/api/config/runpacks")
-}
-
-// DeleteRunpack removes a runpack by id. DELETE /api/config/runpacks/{id}.
-func (k *KusoClient) DeleteRunpack(id string) (*resty.Response, error) {
-	return k.client.Delete("/api/config/runpacks/" + esc(id))
-}
-
 // GetConfigTemplates returns the service templates. GET /api/config/templates.
 func (k *KusoClient) GetConfigTemplates() (*resty.Response, error) {
 	return k.client.Get("/api/config/templates")
