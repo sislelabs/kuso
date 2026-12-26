@@ -34,7 +34,7 @@ func init() {
 		githubRefreshCmd, githubConfigureCmd, githubOauthAppPrepareCmd, githubOauthAppSetCmd,
 		instanceConfigSetCmd, buildSettingsSetCmd, sessionSettingsSetCmd, networkSettingsSetCmd, authSettingsSetCmd,
 		instanceConfigPodSizeCreateCmd, instanceConfigPodSizeEditCmd, instanceConfigPodSizeDeleteCmd, instanceConfigPodSizeDefaultCmd,
-		instanceConfigRunpackDeleteCmd, trashPurgeCmd,
+		trashPurgeCmd,
 	)
 	markOutput(outputJSONOnly,
 		instanceConfigGetCmd, buildSettingsGetCmd, sessionSettingsGetCmd,

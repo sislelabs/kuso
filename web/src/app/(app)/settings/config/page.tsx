@@ -10,7 +10,6 @@ import { settingsPatch, updateClusterSettings } from "@/features/cluster-config/
 import { DefaultPodSizeSection } from "@/components/settings/DefaultPodSizeSection";
 import { InstanceInfoSection } from "@/components/settings/InstanceInfoSection";
 import { PodSizePresetsSection } from "@/components/settings/PodSizePresetsSection";
-import { RunpacksSection } from "@/components/settings/RunpacksSection";
 import { instanceInfoQueryKey } from "@/features/instance-config";
 import { toast } from "sonner";
 import { restoreDraft } from "@/lib/restore-draft";
@@ -203,7 +202,6 @@ export default function ClusterConfigPage() {
 
       <PodSizePresetsSection canEdit={canEdit} />
 
-      <RunpacksSection canEdit={canEdit} />
 
       <SettingsSection
         title="Raw spec"

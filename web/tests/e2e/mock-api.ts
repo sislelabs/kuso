@@ -269,7 +269,6 @@ const fixed: Record<string, unknown> = {
   "/api/config/ingress": { ips: ["203.0.113.10"], hostnames: [], source: "nodes" },
   "/api/config/default-podsize": { name: "small" },
   "/api/config/podsizes": ["small", "medium", "large"].map((n, i) => ({ ID: n, Name: n, CPURequest: `${(i + 1) * 100}m`, CPULimit: `${i + 1}`, MemoryRequest: `${(i + 1) * 256}Mi`, MemoryLimit: `${i + 1}Gi`, Description: { String: "", Valid: false } })),
-  "/api/config/runpacks": [],
   "/api/drains": [{ id: "d1", name: "Loki", type: "loki", url: "https://loki.example.com", enabled: true, createdAt: ago(9000), updatedAt: ago(9000) }],
   "/api/instance-pg": { mode: "managed", phase: "ready", host: "kuso-postgres", port: "5432", user: "kuso", version: "16", size: "small", ha: false, storageSize: "20Gi", projectsUsing: 2 },
   "/api/instance-addons": { addons: [{ name: "pg", host: "kuso-postgres", port: "5432", user: "kuso", kind: "postgres" }, { name: "analytics", host: "analytics.example.com", kind: "postgres" }] },

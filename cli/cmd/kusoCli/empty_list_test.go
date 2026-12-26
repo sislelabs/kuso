@@ -55,7 +55,6 @@ func TestEmptyListsAreJSON(t *testing.T) {
 	}{
 		{[]string{"domains", "list", "p", "web"}, `{"spec":{}}`, "[]"},
 		{[]string{"domains", "list", "p", "web", "--env", "staging"}, `{"spec":{"host":"h"}}`, "[]"},
-		{[]string{"instance-config", "runpack", "list"}, `null`, "[]"},
 		{[]string{"env", "list", "p"}, `[]`, "{}"},
 	} {
 		scriptedServer(t, []scriptedResp{{200, c.body}})

@@ -1,9 +1,9 @@
 import { api } from "@/lib/api-client";
 import type { PodSize } from "@/features/cluster-config/api";
 
-// /api/config/* reads + the admin-only preset/runpack mutations
-// (server-go handlers/config.go). PodSize and Runpack are untagged Go
-// structs, so keys are capitalised and sql.NullString fields arrive as
+// /api/config/* reads + the admin-only preset mutations
+// (server-go handlers/config.go). PodSize is an untagged Go
+// struct, so keys are capitalised and sql.NullString fields arrive as
 // {String, Valid}.
 
 export interface NullString {
@@ -28,7 +28,6 @@ export interface PodSizeInput {
 
 export const podSizesQueryKey = ["admin", "podsizes"] as const;
 export const defaultPodSizeQueryKey = ["admin", "default-podsize"] as const;
-export const runpacksQueryKey = ["admin", "runpacks"] as const;
 export const instanceInfoQueryKey = ["config", "instance-info"] as const;
 
 // Kubernetes resource.Quantity, loosely: what the API server will accept
@@ -101,31 +100,6 @@ export function podSizeToInput(p: PodSizeRow): PodSizeInput {
     MemoryLimit: p.MemoryLimit,
     Description: p.Description?.Valid ? p.Description.String : "",
   };
-}
-
-export interface RunpackPhase {
-  ID: string;
-  Repository: string;
-  Tag: string;
-  Command?: NullString;
-  ReadOnlyAppStorage: boolean;
-}
-
-export interface Runpack {
-  ID: string;
-  Name: string;
-  Language: string;
-  Fetch?: RunpackPhase | null;
-  Build?: RunpackPhase | null;
-  Run?: RunpackPhase | null;
-}
-
-export async function listRunpacks(): Promise<Runpack[]> {
-  return (await api<Runpack[] | null>("/api/config/runpacks")) ?? [];
-}
-
-export async function deleteRunpack(id: string): Promise<void> {
-  await api<void>(`/api/config/runpacks/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
 export interface Banner {

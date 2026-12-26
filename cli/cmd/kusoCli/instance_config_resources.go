@@ -1,6 +1,5 @@
-// `kuso instance-config` sub-resources — pod-size presets (full CRUD),
-// runpacks (list/delete; no create route exists), and the read-only
-// config views (templates, banner, clusterissuer, registry). All are
+// `kuso instance-config` sub-resources — pod-size presets (full CRUD)
+// and the read-only config views (templates, banner, clusterissuer, registry). All are
 // admin-gated server-side.
 //
 //   kuso instance-config podsize list [-o json]
@@ -8,8 +7,6 @@
 //   kuso instance-config podsize edit <id> --name ...
 //   kuso instance-config podsize delete <id>
 //   kuso instance-config podsize default [<name>|none]
-//   kuso instance-config runpack list [-o json]
-//   kuso instance-config runpack delete <id>
 //   kuso instance-config templates|banner|clusterissuer|registry [-o json]
 
 package kusoCli
@@ -227,74 +224,6 @@ changed. Setting requires settings:admin.`,
 	},
 }
 
-var instanceConfigRunpackCmd = &cobra.Command{
-	Use:     "runpack",
-	Aliases: []string{"runpacks"},
-	Short:   "Inspect / remove runpacks (admin)",
-}
-
-var instanceConfigRunpackListCmd = &cobra.Command{
-	Use:     "list",
-	Aliases: []string{"ls"},
-	Short:   "List runpacks",
-	Args:    cobra.NoArgs,
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if api == nil {
-			return fmt.Errorf("not logged in; run 'kuso login' first")
-		}
-		resp, err := api.ListRunpacks()
-		if err := checkRespErr(resp, err); err != nil {
-			return fmt.Errorf("list runpacks: %w", err)
-		}
-		var packs []map[string]any
-		if err := json.Unmarshal(resp.Body(), &packs); err != nil {
-			return fmt.Errorf("decode response: %w", err)
-		}
-		switch outputFormat {
-		case "json":
-			return jsonOut(packs)
-		case "table", "":
-			t := tablewriter.NewWriter(os.Stdout)
-			t.SetHeader([]string{"ID", "NAME", "LANGUAGE"})
-			for _, p := range packs {
-				t.Append([]string{asString(p["ID"]), asString(p["Name"]), asString(p["Language"])})
-			}
-			t.Render()
-			return nil
-		default:
-			return fmt.Errorf("unsupported output format %q", outputFormat)
-		}
-	},
-}
-
-var runpackDeleteYes bool
-
-var instanceConfigRunpackDeleteCmd = &cobra.Command{
-	Use:     "delete <id>",
-	Aliases: []string{"rm", "remove"},
-	Short:   "Delete a runpack (instance-wide)",
-	Long: `Delete a runpack. This is instance-wide: runs referencing it stop
-resolving and the runpack definition is not recoverable from the CLI.
-
-Prompts for confirmation unless --yes.`,
-	Args: cobra.ExactArgs(1),
-	RunE: func(cmd *cobra.Command, args []string) error {
-		if api == nil {
-			return fmt.Errorf("not logged in; run 'kuso login' first")
-		}
-		if err := confirmDestructive(runpackDeleteYes,
-			fmt.Sprintf("Delete runpack %s? This is instance-wide and the runpack is not recoverable.", args[0])); err != nil {
-			return err
-		}
-		resp, err := api.DeleteRunpack(args[0])
-		if err := checkRespErr(resp, err); err != nil {
-			return fmt.Errorf("delete runpack: %w", err)
-		}
-		fmt.Printf("runpack %s deleted\n", args[0])
-		return nil
-	},
-}
-
 // simpleConfigReadCmd builds a read-only `instance-config <name>` command
 // that dumps a config sub-resource as JSON.
 func simpleConfigReadCmd(use, short string, fetch func() (*resty.Response, error)) *cobra.Command {
@@ -328,11 +257,6 @@ func init() {
 	instanceConfigPodSizeCmd.AddCommand(instanceConfigPodSizeDeleteCmd)
 	instanceConfigPodSizeCmd.AddCommand(instanceConfigPodSizeDefaultCmd)
 	instanceConfigPodSizeDeleteCmd.Flags().BoolVarP(&podSizeDeleteYes, "yes", "y", false, "skip the confirmation prompt")
-
-	instanceConfigCmd.AddCommand(instanceConfigRunpackCmd)
-	instanceConfigRunpackCmd.AddCommand(instanceConfigRunpackListCmd)
-	instanceConfigRunpackCmd.AddCommand(instanceConfigRunpackDeleteCmd)
-	instanceConfigRunpackDeleteCmd.Flags().BoolVarP(&runpackDeleteYes, "yes", "y", false, "skip the confirmation prompt")
 
 	for _, c := range []*cobra.Command{instanceConfigPodSizeCreateCmd, instanceConfigPodSizeEditCmd} {
 		c.Flags().StringVar(&podSizeName, "name", "", "preset name")
