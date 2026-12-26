@@ -14,10 +14,10 @@ import (
 // ParseGithubRepoURL extracts owner + repo from a GitHub URL. Accepts
 // the shapes the user types into the AddService dialog:
 //
-//   https://github.com/owner/repo
-//   https://github.com/owner/repo.git
-//   git@github.com:owner/repo.git
-//   github.com/owner/repo
+//	https://github.com/owner/repo
+//	https://github.com/owner/repo.git
+//	git@github.com:owner/repo.git
+//	github.com/owner/repo
 //
 // Returns ("", "") when the URL is not on github.com or the path
 // doesn't have at least two segments. Strips the trailing ".git"
