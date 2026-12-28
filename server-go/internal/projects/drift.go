@@ -511,7 +511,7 @@ func compareDeploymentToEnv(ctx context.Context, s *Service, ns string, env kube
 		c := p.Spec.Containers[0]
 		podEnv := map[string]string{}
 		for _, e := range c.Env {
-			if e.Name == "PORT" || e.Name == "HOSTNAME" {
+			if chartSetEnv(e.Name) {
 				continue
 			}
 			if e.ValueFrom != nil {
@@ -551,6 +551,11 @@ func compareDeploymentToEnv(ctx context.Context, s *Service, ns string, env kube
 	return out
 }
 
+// chartSetEnv is a variable the kusoenvironment chart adds on its own.
+func chartSetEnv(name string) bool {
+	return name == "PORT" || name == "HOSTNAME" || name == "KUSO_PUBLIC_ENV"
+}
+
 // compareDeploymentTemplateToEnv is the no-pods fallback for
 // compareDeploymentToEnv. Same checks against the Deployment's pod
 // template — used only when no pods exist yet.
@@ -563,7 +568,7 @@ func compareDeploymentTemplateToEnv(ctx context.Context, s *Service, ns string, 
 	depEnv := map[string]string{}
 	for _, c := range dep.Spec.Template.Spec.Containers {
 		for _, e := range c.Env {
-			if e.Name == "PORT" || e.Name == "HOSTNAME" {
+			if chartSetEnv(e.Name) {
 				continue
 			}
 			if e.ValueFrom != nil {

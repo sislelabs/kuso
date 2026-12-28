@@ -65,6 +65,9 @@ func (s *Service) repairRenames(ctx context.Context) {
 				slog.WarnContext(ctx, "rename repair", "project", p.Name, "service", svcs[j].Name, "err", err)
 			}
 		}
+		if err := s.repairStrandedCopies(ctx, ns, p.Name, svcs); err != nil {
+			slog.WarnContext(ctx, "rename repair: environment copies", "project", p.Name, "err", err)
+		}
 	}
 }
 

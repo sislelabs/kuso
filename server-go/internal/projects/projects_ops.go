@@ -337,7 +337,10 @@ func (s *Service) Create(ctx context.Context, req CreateProjectRequest) (*kube.K
 	// in the static deploy bundle.)
 	if req.Namespace != "" && req.Namespace != s.Namespace {
 		if err := s.Kube.EnsureNamespace(ctx, req.Namespace); err != nil {
-			return nil, fmt.Errorf("%w: prepare namespace %q (create the namespace + kuso-server RBAC): %s", ErrInvalid, req.Namespace, err.Error())
+			if apierrors.IsForbidden(err) || apierrors.IsInvalid(err) || apierrors.IsBadRequest(err) {
+				return nil, fmt.Errorf("%w: prepare namespace %q (create the namespace + kuso-server RBAC): %s", ErrInvalid, req.Namespace, err.Error())
+			}
+			return nil, fmt.Errorf("prepare namespace %q: %w", req.Namespace, err)
 		}
 		if err := s.restoreArchivedBackupKeys(ctx, req.Namespace); err != nil {
 			slog.Warn("project create: backup keys of an earlier project in this namespace not restored; its dumps need them imported by hand",

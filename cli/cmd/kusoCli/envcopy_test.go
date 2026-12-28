@@ -58,7 +58,11 @@ func (f *copyProject) serve(t *testing.T) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
-		f.paths = append(f.paths, r.Method+" "+r.URL.Path)
+		path := r.URL.Path
+		if r.Method == http.MethodDelete {
+			path = r.URL.RequestURI()
+		}
+		f.paths = append(f.paths, r.Method+" "+path)
 		f.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		base := "/api/projects/" + f.project
@@ -282,16 +286,16 @@ func TestCopyNamedAsItselfDefaultsToItsEnvironment(t *testing.T) {
 	}
 }
 
-// Deleting web says its staging environment survives, and
-// --with-environments deletes it too.
+// Deleting web takes its staging environment along, so it needs
+// --with-environments.
 func TestServiceDeleteNamesItsEnvironments(t *testing.T) {
 	for _, tc := range []struct {
 		args    []string
 		deletes string
 		out     string
 	}{
-		{[]string{"service", "delete", "shop", "web", "--yes"}, "/api/projects/shop/services/web", "its staging environment still run"},
-		{[]string{"service", "delete", "shop", "web", "--yes", "--with-environments"}, "/api/projects/shop/services/web-staging /api/projects/shop/services/web", "deleted the staging environment of shop/web"},
+		{[]string{"service", "delete", "shop", "web", "--yes"}, "", "deletes it from the staging environment"},
+		{[]string{"service", "delete", "shop", "web", "--yes", "--with-environments"}, "/api/projects/shop/services/web?withEnvironments=true", "shop/web and its staging environment deleted"},
 		{[]string{"service", "delete", "shop", "web-staging", "--yes"}, "/api/projects/shop/services/web-staging", "deleted the staging environment of shop/web"},
 	} {
 		t.Run(strings.Join(tc.args, " "), func(t *testing.T) {
@@ -300,8 +304,10 @@ func TestServiceDeleteNamesItsEnvironments(t *testing.T) {
 			f.serve(t)
 			var err error
 			out := captureStdout(t, func() { _, err = runRoot(t, tc.args...) })
-			if err != nil {
+			if refused := tc.deletes == ""; (err != nil) != refused {
 				t.Fatal(err)
+			} else if refused {
+				out = err.Error()
 			}
 			var deleted []string
 			for _, p := range f.paths {

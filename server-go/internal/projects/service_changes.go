@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"kuso/server/internal/kube"
 )
 
 // rolloutBatch collects the env-CR writes that the env-var and patch
@@ -23,6 +25,7 @@ type rolloutBatch struct {
 	mu         sync.Mutex
 	changed    changedFields
 	secretsRev bool
+	rolls      []kube.SecretRoll
 }
 
 type rolloutBatchKey struct{}
@@ -51,6 +54,14 @@ func (b *rolloutBatch) record(c changedFields) {
 func (b *rolloutBatch) markSecretsRev() {
 	b.mu.Lock()
 	b.secretsRev = true
+	b.mu.Unlock()
+}
+
+// owe keeps the mark of a managed Secret write until the flush restarted
+// the pods.
+func (b *rolloutBatch) owe(r kube.SecretRoll) {
+	b.mu.Lock()
+	b.rolls = append(b.rolls, r)
 	b.mu.Unlock()
 }
 
@@ -265,7 +276,13 @@ func (s *Service) flushRolloutBatch(ctx context.Context, project, service string
 	if err != nil {
 		return err
 	}
-	return s.propagateChangedToEnvs(ctx, ns, project, service, svc, changed)
+	if err := s.propagateChangedToEnvs(ctx, ns, project, service, svc, changed); err != nil {
+		return err
+	}
+	if len(b.rolls) > 0 {
+		s.settleSecretRolls(ctx, ns, project, service, b.rolls...)
+	}
+	return nil
 }
 
 // ServiceChangesPreview is what ApplyServiceChanges would do, without doing

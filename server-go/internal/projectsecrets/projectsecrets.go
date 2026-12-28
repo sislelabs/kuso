@@ -122,7 +122,7 @@ type SetOptions struct {
 }
 
 // SetResult says who a SetKey reaches. Rolled counts envs whose pods were
-// restarted to pick the value up (kube resolves envFrom and secretKeyRef at
+// restarted (none for a value that was set already) to pick the value up (kube resolves envFrom and secretKeyRef at
 // pod start, so a Secret-only update is invisible to running pods).
 // Subscribers are the short names of services that receive the key:
 // subscribed by name in sharedEnvKeys, or nil sharedEnvKeys (legacy
@@ -163,6 +163,7 @@ func (s *Service) SetKey(ctx context.Context, project, key, value string, opts S
 	// on this project's shared Secret can't clobber each other through a
 	// stale resourceVersion. The dependent-env rollout runs once after,
 	// outside the loop, since it's idempotent and doesn't touch the Secret.
+	var roll kube.SecretRoll
 	if err := kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 		sec, err := s.read(ctx, ns, name)
 		if apierrors.IsNotFound(err) {
@@ -176,9 +177,9 @@ func (s *Service) SetKey(ctx context.Context, project, key, value string, opts S
 						"kuso.sislelabs.com/role":    "shared-project-envs",
 					},
 				},
-				Data: map[string][]byte{key: []byte(value)},
 				Type: corev1.SecretTypeOpaque,
 			}
+			roll = kube.SetSecretKey(fresh, key, value)
 			if _, cerr := s.Kube.CreateProjectSecret(ctx, ns, fresh); cerr != nil {
 				// A racing create won: retry into the read+update path.
 				if apierrors.IsAlreadyExists(cerr) {
@@ -191,10 +192,9 @@ func (s *Service) SetKey(ctx context.Context, project, key, value string, opts S
 		if err != nil {
 			return fmt.Errorf("read shared secret: %w", err)
 		}
-		if sec.Data == nil {
-			sec.Data = map[string][]byte{}
+		if roll = kube.SetSecretKey(sec, key, value); !roll.Owed() {
+			return nil
 		}
-		sec.Data[key] = []byte(value)
 		if _, uerr := s.Kube.Clientset.CoreV1().Secrets(ns).Update(ctx, sec, metav1.UpdateOptions{}); uerr != nil {
 			return fmt.Errorf("update shared secret: %w", uerr)
 		}
@@ -210,9 +210,13 @@ func (s *Service) SetKey(ctx context.Context, project, key, value string, opts S
 		}
 		resynced = n
 	}
-	rolled, err := s.rollDependentEnvs(ctx, project, ns, name, key)
-	if err != nil {
-		return SetResult{}, err
+	var rolled int
+	if roll.Owed() {
+		var err error
+		if rolled, err = s.rollDependentEnvs(ctx, project, ns, name, key); err != nil {
+			return SetResult{}, err
+		}
+		s.settle(ctx, ns, project, name, roll)
 	}
 	subs, err := s.subscribers(ctx, project, ns, key)
 	if err != nil {
@@ -245,7 +249,8 @@ func (s *Service) subscribers(ctx context.Context, project, ns, key string) ([]s
 
 // UnsetKey removes one entry. No-op (rolled=0) when the key (or the
 // whole Secret) doesn't exist — matches the "delete is idempotent"
-// expectation for kuso secrets. When a key is actually removed, rolls
+// expectation for kuso secrets — unless an earlier UnsetKey of it stopped
+// halfway: that one is finished. When a key is actually removed, rolls
 // every env that has the shared Secret attached so the removal takes
 // effect on already-running pods.
 func (s *Service) UnsetKey(ctx context.Context, project, key string) (UnsetResult, error) {
@@ -254,6 +259,7 @@ func (s *Service) UnsetKey(ctx context.Context, project, key string) (UnsetResul
 	// missing tracks whether the key (or whole Secret) was absent, so we
 	// can skip the dependent-env rollout — there's nothing to propagate.
 	var missing bool
+	var roll kube.SecretRoll
 	if err := kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 		sec, err := s.read(ctx, ns, name)
 		if apierrors.IsNotFound(err) {
@@ -263,16 +269,10 @@ func (s *Service) UnsetKey(ctx context.Context, project, key string) (UnsetResul
 		if err != nil {
 			return fmt.Errorf("read shared secret: %w", err)
 		}
-		if sec.Data == nil {
-			missing = true
+		roll = kube.RemoveSecretKey(sec, key)
+		if missing = !roll.Owed(); missing {
 			return nil
 		}
-		if _, ok := sec.Data[key]; !ok {
-			missing = true
-			return nil
-		}
-		missing = false
-		delete(sec.Data, key)
 		if _, uerr := s.Kube.Clientset.CoreV1().Secrets(ns).Update(ctx, sec, metav1.UpdateOptions{}); uerr != nil {
 			return fmt.Errorf("update shared secret: %w", uerr)
 		}
@@ -298,7 +298,16 @@ func (s *Service) UnsetKey(ctx context.Context, project, key string) (UnsetResul
 		return UnsetResult{}, err
 	}
 	res.Rolled = rolled
+	s.settle(ctx, ns, project, name, roll)
 	return res, nil
+}
+
+// settle's failure only costs a needless restart when the same write is
+// repeated.
+func (s *Service) settle(ctx context.Context, ns, project, name string, roll kube.SecretRoll) {
+	if err := s.Kube.SettleSecretRolls(ctx, ns, project, "", name, roll); err != nil {
+		slog.Warn("projectsecrets: restart mark stays", "project", project, "secret", name, "err", err)
+	}
 }
 
 // rollDependentEnvs bumps spec.secretsRev on every KusoEnvironment in

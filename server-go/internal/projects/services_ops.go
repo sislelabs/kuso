@@ -771,12 +771,18 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	}
 	// Secret-stored create values land before the production env exists,
 	// so its first pod already reads them (the env mounts <svc>-secrets).
+	var rolls []kube.SecretRoll
 	for _, v := range secretValues {
-		if err := s.upsertManagedSecretKey(ctx, ns, project, req.Name, v.Name, v.Value, plainUnlessCredential(v.Name, v.Value)); err != nil {
+		roll, err := s.upsertManagedSecretKey(ctx, ns, project, req.Name, v.Name, v.Value, plainUnlessCredential(v.Name, v.Value))
+		if err != nil {
 			undo()
 			return nil, fmt.Errorf("store variables: %w", err)
 		}
+		rolls = append(rolls, roll)
 		stored++
+	}
+	if len(rolls) > 0 {
+		s.settleSecretRolls(ctx, ns, project, req.Name, rolls...)
 	}
 
 	// Auto-create production env. Image is left blank — first build
@@ -793,7 +799,11 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	if port == 0 {
 		port = 8080
 	}
-	envFromSecrets, prodEnvVars := s.newServiceMounts(ctx, ns, project, req.Name, created)
+	envFromSecrets, prodEnvVars, err := s.newServiceMounts(ctx, ns, project, req.Name, created)
+	if err != nil {
+		undo()
+		return nil, err
+	}
 	// Workers have no HTTP surface — the env chart drops the
 	// Service+Ingress for runtime=worker. Stamping a Host anyway
 	// produces a dangling KusoEnvironment.spec.host that some chart
@@ -909,7 +919,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	} else if envImage != nil && created.Spec.RegistryImage() {
 		kube.StampPromotedAt(env, time.Now())
 	}
-	if _, err := s.Kube.CreateKusoEnvironment(ctx, ns, env); err != nil {
+	if _, err := s.createEnvWithHost(ctx, ns, project, env, s.checkHostsFree, s.Kube.CreateKusoEnvironment); err != nil {
 		undo()
 		return nil, fmt.Errorf("create production env: %w", err)
 	}
@@ -1054,14 +1064,17 @@ func (s *Service) newServiceResources(ctx context.Context, project string, req C
 
 // newServiceMounts returns the Secrets and variables the first production env
 // of created starts with.
-func (s *Service) newServiceMounts(ctx context.Context, ns, project, service string, created *kube.KusoService) ([]string, []kube.KusoEnvVar) {
+func (s *Service) newServiceMounts(ctx context.Context, ns, project, service string, created *kube.KusoService) ([]string, []kube.KusoEnvVar, error) {
 	// Pre-populate envFromSecrets with whatever addon conn-secrets the
 	// project already has. Without this, a service added AFTER an addon
 	// boots without the addon's env vars (DATABASE_URL etc.) and the
 	// app crashloops with "DATABASE_URL not set". The addons package
 	// also fans out attach to envs on its own when an addon is added,
 	// but that path runs on the OPPOSITE order (addon before service).
-	envFromSecrets := s.seedConnSecrets(ctx, project, created.Spec.SubscribedAddons)
+	envFromSecrets, err := s.seedConnSecrets(ctx, project, created.Spec.SubscribedAddons)
+	if err != nil {
+		return nil, nil, err
+	}
 	// Always include the project's shared secret. The Secret may not
 	// exist yet — the env helm chart marks the entry optional:true so
 	// the pod boots cleanly even when no shared secret has been set.
@@ -1077,7 +1090,10 @@ func (s *Service) newServiceMounts(ctx context.Context, ns, project, service str
 	// subscription guarantee only kicked in on the next save. New
 	// services were silently over-subscribed until then.
 	if created.Spec.SubscribedAddons != nil {
-		projectAddons := s.listProjectAddonConnSecrets(ctx, project)
+		projectAddons, err := s.listProjectAddonConnSecrets(ctx, project)
+		if err != nil {
+			return nil, nil, err
+		}
 		envFromSecrets = filterEnvFromForSubscription(envFromSecrets, created.Spec.SubscribedAddons, projectAddons, project)
 	}
 	prodEnvVars := created.Spec.EnvVars
@@ -1102,7 +1118,7 @@ func (s *Service) newServiceMounts(ctx context.Context, ns, project, service str
 			envFromSecrets = pruneSharedSecretsFromEnvFrom(project, envFromSecrets)
 		}
 	}
-	return envFromSecrets, prodEnvVars
+	return envFromSecrets, prodEnvVars, nil
 }
 
 // envNameRE matches a kube-friendly env short name. Same rules
@@ -1323,6 +1339,14 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	if err := s.checkReleaseNameFree(ctx, ns, envCRName); err != nil {
 		return nil, err
 	}
+	// The copy of a renamed service is under another name.
+	group, err := s.Kube.ListKusoEnvironmentsLive(ctx, ns, map[string]string{labelProject: project, labelEnv: req.Name})
+	if err != nil {
+		return nil, fmt.Errorf("list environments: %w", err)
+	}
+	if slices.ContainsFunc(group, func(e kube.KusoEnvironment) bool { return kube.IsGroupEnvOf(&e, svc.Name, req.Name) }) {
+		return nil, fmt.Errorf("%w: %s already has environment %s", ErrConflict, service, req.Name)
+	}
 	host := strings.ToLower(strings.TrimSpace(req.HostOverride))
 	if host != "" && !validHostname(host) {
 		return nil, fmt.Errorf("%w: %q is not a valid hostname", ErrInvalid, host)
@@ -1358,13 +1382,19 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	// opted into a subset. Without this filter, AddEnvironment used
 	// to bypass the entire subscription guarantee on day-1 of every
 	// staging/qa env (B2.1+B3.1 from the v0.17.0 audit).
-	envFromSecrets := s.seedConnSecrets(ctx, project, svc.Spec.SubscribedAddons)
+	envFromSecrets, err := s.seedConnSecrets(ctx, project, svc.Spec.SubscribedAddons)
+	if err != nil {
+		return nil, err
+	}
 	envFromSecrets = append(envFromSecrets, kube.SharedSecretNames(project)...)
 	// Managed <project>-<service>-secrets mount — same seed as the
 	// AddService production env (optional:true, safe pre-creation).
 	envFromSecrets = append(envFromSecrets, kube.ServiceSecretName(project, service))
+	projectAddons, err := s.listProjectAddonConnSecrets(ctx, project)
+	if err != nil {
+		return nil, err
+	}
 	if svc.Spec.SubscribedAddons != nil {
-		projectAddons := s.listProjectAddonConnSecrets(ctx, project)
 		envFromSecrets = filterEnvFromForSubscription(envFromSecrets, svc.Spec.SubscribedAddons, projectAddons, project)
 	}
 
@@ -1430,7 +1460,6 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 		// env's DATABASE_URL/REDIS_URL/etc. resolve to its OWN addons. Every
 		// stateful addon gets a clone, but only clones of subscribed sources
 		// are mounted — the subscription filter above never saw them.
-		projectAddons := s.listProjectAddonConnSecrets(ctx, project)
 		envFromSecrets = dropProjectAddonConns(envFromSecrets, projectAddons)
 		envFromSecrets = append(envFromSecrets, subscribedClones(clones, cloneByOrigin, svc.Spec.SubscribedAddons, project)...)
 		// Rescope only refs to conns this env stopped mounting (the project
@@ -1515,10 +1544,11 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 			envFromSecrets,
 			nil, // brand-new env: no deliberate per-env overrides yet
 		)
-		if err == nil {
-			mergedEnvVars = merged
-			envFromSecrets = prunedFrom
+		if err != nil {
+			return nil, fmt.Errorf("resolve sharedEnvKeys: %w", err)
 		}
+		mergedEnvVars = merged
+		envFromSecrets = prunedFrom
 	}
 
 	// runtime=image services carry a real image from the service spec —
@@ -1630,7 +1660,8 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	} else if envImage != nil && svc.Spec.RegistryImage() {
 		kube.StampPromotedAt(env, time.Now())
 	}
-	created, err := s.Kube.CreateKusoEnvironment(ctx, ns, env)
+	// Copying the addons took a while; somebody may have taken the host since.
+	created, err := s.createEnvWithHost(ctx, ns, project, env, check, s.Kube.CreateKusoEnvironment)
 	if apierrors.IsAlreadyExists(err) {
 		return nil, fmt.Errorf("%w: environment %s already exists", ErrConflict, envCRName)
 	}
@@ -1642,6 +1673,26 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 		fmt.Sprintf("env %s: create (branch %s)", req.Name, req.Branch),
 		revisionSnapshot{Op: revOpEnvCreate, Informational: true, Service: shortServiceName(project, service), Env: req.Name, Branch: req.Branch})
 	return created, nil
+}
+
+// createEnvWithHost creates env while no other environment can take its host.
+func (s *Service) createEnvWithHost(
+	ctx context.Context, ns, project string, env *kube.KusoEnvironment,
+	check func(ctx context.Context, project, skipEnv string, hosts ...string) error,
+	create func(ctx context.Context, ns string, env *kube.KusoEnvironment) (*kube.KusoEnvironment, error),
+) (*kube.KusoEnvironment, error) {
+	if env.Spec.Host == "" {
+		return create(ctx, ns, env)
+	}
+	ctx, unlock, err := s.lockHosts(ctx, ns, env.Name, env.Spec.Host)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	if err := check(ctx, project, "", env.Spec.Host); err != nil {
+		return nil, err
+	}
+	return create(ctx, ns, env)
 }
 
 // statefulAddonKinds returns the distinct addon kinds an env can have its own
@@ -1768,7 +1819,7 @@ func (s *Service) DeleteService(ctx context.Context, project, service string) er
 	if svc.Annotations[annRenamedFrom] != "" && beingRenamed(svc) {
 		return fmt.Errorf("%w: %s is being renamed to %s right now", ErrConflict, svc.Annotations[annRenamedFrom], service)
 	}
-	copies, err := s.EnvGroupCopies(ctx, project, service)
+	copies, err := s.envGroupCopies(ctx, project, svc)
 	if err != nil {
 		return err
 	}
@@ -1791,6 +1842,14 @@ func (s *Service) DeleteService(ctx context.Context, project, service string) er
 // EnvGroupCopies lists, from the apiserver, the services env groups made
 // as copies of service.
 func (s *Service) EnvGroupCopies(ctx context.Context, project, service string) ([]kube.KusoService, error) {
+	svc, err := s.GetService(ctx, project, service)
+	if err != nil {
+		return nil, err
+	}
+	return s.envGroupCopies(ctx, project, svc)
+}
+
+func (s *Service) envGroupCopies(ctx context.Context, project string, source *kube.KusoService) ([]kube.KusoService, error) {
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
 		return nil, err
@@ -1799,10 +1858,9 @@ func (s *Service) EnvGroupCopies(ctx context.Context, project, service string) (
 	if err != nil {
 		return nil, fmt.Errorf("list env group copies: %w", err)
 	}
-	fqn := serviceCRName(project, service)
 	var out []kube.KusoService
 	for i := range all {
-		if kube.IsEnvGroupCopyOf(&all[i], project, fqn) {
+		if kube.IsEnvGroupCopyOf(&all[i], source) {
 			out = append(out, all[i])
 		}
 	}
@@ -1866,7 +1924,7 @@ func (s *Service) deleteServiceWith(ctx context.Context, project, service string
 	// inherited by a service recreated at the same name. A rename keeps it
 	// out of scope: the new service's repo still points at the old name.
 	// The deploy hook's URL must not start builds of a different service
-	// that later takes this name.
+	// that later takes this name; a rename has moved it.
 	if dropHistory {
 		if derr := s.deleteDeployHookSecret(ctx, ns, project, service); derr != nil && firstErr == nil {
 			firstErr = derr
@@ -3006,7 +3064,7 @@ type PatchSleepRequest struct {
 	// WakeOn carries the must-stay-warm signal for services that
 	// receive third-party callbacks (Stripe, ePay, GitHub, Slack).
 	// When ExcludePaths is non-empty the deployment stays at min 1
-	// regardless of scale.Min. Send wakeOn:null to clear it.
+	// regardless of scale.Min. An empty list or clear drops it.
 	WakeOn *PatchWakeOnRequest `json:"wakeOn,omitempty"`
 	// NonProduction: "" / "on" = non-production envs sleep when idle
 	// (the default); "off" = they never sleep. nil = leave alone.
@@ -3271,12 +3329,14 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 			if req.Sleep.ServeStale != nil {
 				svc.Spec.Sleep.ServeStale = *req.Sleep.ServeStale
 			}
-			if req.Sleep.WakeOn != nil {
-				if req.Sleep.WakeOn.Clear {
+			if w := req.Sleep.WakeOn; w != nil {
+				// Written back: the recorded patch drops an empty list.
+				w.Clear = w.Clear || w.ExcludePaths != nil && len(w.ExcludePaths) == 0
+				if w.Clear {
 					svc.Spec.Sleep.WakeOn = nil
 					scaleChanged = true
-				} else if len(req.Sleep.WakeOn.ExcludePaths) > 0 {
-					svc.Spec.Sleep.WakeOn = wakeOn(req.Sleep.WakeOn.ExcludePaths)
+				} else if len(w.ExcludePaths) > 0 {
+					svc.Spec.Sleep.WakeOn = wakeOn(w.ExcludePaths)
 					// Changing wakeOn affects effective replicaCount —
 					// treat as a scale change so propagation re-stamps
 					// env.spec.replicaCount.

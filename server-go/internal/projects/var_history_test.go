@@ -162,7 +162,7 @@ func TestVarUndoRefusesWhatItCannotRestoreExactly(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Written behind the history's back (kuso secret set).
-	if err := s.upsertManagedSecretKey(ctx, "kuso", "alpha", "web", "FOO", "elsewhere", false); err != nil {
+	if _, err := s.upsertManagedSecretKey(ctx, "kuso", "alpha", "web", "FOO", "elsewhere", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := undoFrom(t, s, "", *revs, 0); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "FOO") || strings.Contains(err.Error(), "elsewhere") {
@@ -182,7 +182,8 @@ func TestRecordSecretWriteIsUndoable(t *testing.T) {
 	ctx := context.Background()
 	write := func(key, value string) func(context.Context) error {
 		return func(ctx context.Context) error {
-			return s.upsertManagedSecretKey(ctx, "kuso", "alpha", "web", key, value, false)
+			_, err := s.upsertManagedSecretKey(ctx, "kuso", "alpha", "web", key, value, false)
+			return err
 		}
 	}
 	if err := s.RecordSecretWrite(ctx, "alpha", "web", "API_KEY", "secret set API_KEY", write("API_KEY", "new-v4lue")); err != nil {

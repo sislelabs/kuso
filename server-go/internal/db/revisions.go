@@ -248,3 +248,31 @@ func (d *DB) ImageReplaced(ctx context.Context, project, service, repository, ta
 	}
 	return ok, nil
 }
+
+// ServiceRename is one recorded rename of a service.
+type ServiceRename struct {
+	From, To string
+	At       time.Time
+}
+
+// ServiceRenames returns the renames of project's services, oldest first.
+func (d *DB) ServiceRenames(ctx context.Context, project string) ([]ServiceRename, error) {
+	rows, err := d.QueryContext(ctx, `
+		SELECT "snapshot"->>'from', "name", "createdAt" FROM "Revision"
+		WHERE "project" = $1 AND "kind" = 'service' AND "snapshot"->>'op' = 'service.rename' AND "snapshot"->>'from' <> ''
+		ORDER BY "createdAt"
+	`, project)
+	if err != nil {
+		return nil, fmt.Errorf("list renames: %w", err)
+	}
+	defer rows.Close()
+	var out []ServiceRename
+	for rows.Next() {
+		var r ServiceRename
+		if err := rows.Scan(&r.From, &r.To, &r.At); err != nil {
+			return nil, fmt.Errorf("scan rename: %w", err)
+		}
+		out = append(out, r)
+	}
+	return out, rows.Err()
+}

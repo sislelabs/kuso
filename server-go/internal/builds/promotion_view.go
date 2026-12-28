@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/imagerelease"
 	"kuso/server/internal/kube"
@@ -208,9 +209,13 @@ func (s *Service) Copies(ctx context.Context, project, service string) ([]string
 	if err != nil {
 		return nil, fmt.Errorf("list services of %s: %w", project, err)
 	}
+	source := kube.KusoService{ObjectMeta: metav1.ObjectMeta{Name: project + "-" + service}}
+	if i := slices.IndexFunc(svcs, func(v kube.KusoService) bool { return v.Name == source.Name }); i >= 0 {
+		source = svcs[i]
+	}
 	var out []string
 	for i := range svcs {
-		if svcs[i].Spec.Project == project && svcs[i].Annotations[annGroupSource] == project+"-"+service {
+		if svcs[i].Spec.Project == project && kube.IsEnvGroupCopyOf(&svcs[i], &source) {
 			out = append(out, strings.TrimPrefix(svcs[i].Name, project+"-"))
 		}
 	}

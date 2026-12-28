@@ -133,6 +133,15 @@ func TestDeriveEnvState(t *testing.T) {
 			in.BuildPhase = "release-failed"
 			in.Ready = 2
 		}), stateReleaseFailed, ""},
+		// A change after the failed build is what a wait asks about.
+		{"rollout after a failed release hook", mod(func(in *envStateInput) {
+			in.BuildPhase = "release-failed"
+			in.Updated = 1
+		}), stateDeploying, "release hook of the latest build failed"},
+		{"rollout after a failed build, nothing ready", mod(func(in *envStateInput) {
+			in.BuildPhase = "failed"
+			in.Ready, in.Updated = 0, 1
+		}), stateDeploying, "latest build failed"},
 		// Sleeping never claims an env with ready pods.
 		{"sleep marker with ready pods is running", mod(func(in *envStateInput) {
 			in.SleepMarked = true

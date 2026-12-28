@@ -19,6 +19,7 @@ import (
 	"sort"
 
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/kube"
@@ -59,8 +60,11 @@ type Service struct {
 
 func (s *Service) project(ctx context.Context, project string) (*kube.KusoProject, error) {
 	p, err := s.Kube.GetKusoProject(ctx, s.HomeNS, project)
-	if err != nil || p == nil {
+	if apierrors.IsNotFound(err) {
 		return nil, fmt.Errorf("%w: %s", ErrNotFound, project)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("get project: %w", err)
 	}
 	return p, nil
 }

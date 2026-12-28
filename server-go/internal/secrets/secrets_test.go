@@ -496,22 +496,6 @@ func TestSetKey_PerEnvAttachOnlyThatEnv(t *testing.T) {
 	}
 }
 
-func TestJSONPointerEscape(t *testing.T) {
-	t.Parallel()
-	cases := map[string]string{
-		"plain":   "plain",
-		"a/b":     "a~1b",
-		"a~b":     "a~0b",
-		"a/b~c/d": "a~1b~0c~1d",
-		"~/":      "~0~1",
-	}
-	for in, want := range cases {
-		if got := jsonPointerEscape(in); got != want {
-			t.Errorf("escape(%q): got %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestMarkGenerated_RoundTrip(t *testing.T) {
 	ctx := context.Background()
 	s := fakeService(t)

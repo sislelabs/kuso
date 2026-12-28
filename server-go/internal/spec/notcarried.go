@@ -1,12 +1,14 @@
 package spec
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
 	"unicode"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/projects"
 )
 
 // A CR field is either in the file or in one of these lists; anything else
@@ -34,7 +36,8 @@ var (
 		"volumes.name", "volumes.mountPath", "volumes.sizeGi", "volumes.backup",
 		"release", "snapshotBeforeDeploy", "waitForCI", "strictBuildSecrets", "uptime", "verify",
 
-		"project", "repo.provider", "github", "tcpLiveness", "image.pullPolicy", "image.digest", "image.digestRef",
+		"project", "repo.provider", "github", "tcpLiveness", // off is reported by serviceNotCarried
+		"image.pullPolicy", "image.digest", "image.digestRef",
 	}
 	addonCarried = []string{
 		"kind", "version", "size", "ha", "storageSize", "database", "variant", "useInstanceAddon", "tls",
@@ -106,30 +109,62 @@ func (f *File) serviceNotCarried(name string, cr kube.KusoService) {
 			also = append(also, "env."+e.Name)
 		}
 	}
+	// On for a new service, so off is what a recreated one loses.
+	probed := cr.Spec.Healthcheck != nil && cr.Spec.Healthcheck.Path != ""
+	if !cr.Spec.TCPLiveness && !probed && cr.Spec.Runtime != "worker" {
+		also = append(also, "tcpLiveness (off)")
+	}
 	f.notCarried("service "+name, cr.Spec, serviceCarried, also...)
 }
 
 // environmentsNotCarried names the settings environments keep as their own.
-func (f *File) environmentsNotCarried(live map[string]*envView) {
-	for name, v := range live {
-		for svc, e := range v.services {
-			o := e.Spec.Overrides
-			if o == nil {
-				continue
-			}
-			own := slices.Clone(o.Fields)
+func (f *File) environmentsNotCarried(project string, envs []kube.KusoEnvironment) {
+	inFile := map[string]bool{}
+	for _, s := range f.Services {
+		for _, d := range s.Domains {
+			inFile[s.Name+" "+strings.ToLower(d.Host)] = true
+		}
+	}
+	for i := range envs {
+		e := &envs[i]
+		name := cmp.Or(e.Labels[kube.LabelEnv], "production")
+		if e.Spec.Project != project || e.Spec.Kind == "preview" || strings.HasPrefix(name, "preview-") {
+			continue
+		}
+		svc := projects.EnvSourceService(project, e)
+		var own []string
+		if o := e.Spec.Overrides; o != nil {
+			own = slices.Clone(o.Fields)
 			for _, n := range o.VarsUnset {
 				own = append(own, "varsUnset."+n)
 			}
 			for n := range o.BuildArgs {
 				own = append(own, "buildArgs."+n)
 			}
-			if len(own) == 0 {
-				continue
-			}
-			slices.Sort(own)
-			f.NotCarried = append(f.NotCarried, "environment "+name+", service "+svc+": "+strings.Join(own, ", "))
 		}
+		hosts := slices.Clone(e.Spec.AdditionalHosts)
+		for _, w := range e.Spec.WildcardDomains {
+			hosts = append(hosts, w.Host)
+		}
+		for _, h := range hosts {
+			if name != "production" || !inFile[svc+" "+strings.ToLower(h)] {
+				own = append(own, "domains."+h)
+			}
+		}
+		if e.Spec.BasicAuthSecret != "" {
+			own = append(own, "password")
+		}
+		if e.Spec.IPAllowList != nil {
+			own = append(own, "ipAllowList")
+		}
+		if e.Spec.Maintenance != nil {
+			own = append(own, "maintenance")
+		}
+		if len(own) == 0 {
+			continue
+		}
+		slices.Sort(own)
+		f.NotCarried = append(f.NotCarried, "environment "+name+", service "+svc+": "+strings.Join(own, ", "))
 	}
 }
 

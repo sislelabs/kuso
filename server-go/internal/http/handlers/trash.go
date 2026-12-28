@@ -379,13 +379,17 @@ func binFail(w http.ResponseWriter, err error) {
 	}
 }
 
+func keepsInBin(r *http.Request, bin *trash.Service) bool {
+	return bin.Enabled() && r.URL.Query().Get("now") != "true"
+}
+
 // moveToBin is a delete that keeps what it deletes in the recycle bin. It
 // answers and returns true when it did; false means the caller deletes
 // right away, as before the bin: the bin is off, ?now=true asked for it,
 // or the object is never kept (a pull request's preview), or a purge of
 // data whose object is gone already, which the bin has nothing to keep of.
 func moveToBin(ctx context.Context, w http.ResponseWriter, r *http.Request, bin *trash.Service, a *audit.Service, kind, project, name string, purgeData bool) bool {
-	if !bin.Enabled() || r.URL.Query().Get("now") == "true" {
+	if !keepsInBin(r, bin) {
 		return false
 	}
 	it, err := bin.Put(ctx, kind, project, name, auditUser(ctx), purgeData)

@@ -34,7 +34,8 @@ import (
 //     copied. One that moved is copied again first.
 //
 // Between 3 and 4 the rest of the project is pointed at the new addresses
-// (rename_refs.go).
+// (rename_refs.go), and the copies env groups made of the service at its new
+// name (rename_copies.go). The copies keep their own names.
 //
 // Not carried over: preview envs, builds in flight, crons and volumes (both
 // refused), and links held outside kuso.
@@ -393,9 +394,13 @@ func (r *rename) run(ctx context.Context, st *renameState) (*kube.KusoService, e
 		return nil, fmt.Errorf("%w: service %s/%s keeps changing; nothing was renamed, try again when it is quiet", ErrConflict, r.project, r.oldN)
 	}
 	r.pastTheSwitch = true
+	// While the old service is there, asking for the rename again retries this.
+	if err := r.repointCopies(ctx, st.svc); err != nil {
+		return r.target, err
+	}
 	// Workers name their image source by short name; left alone they'd stay
 	// pinned to the old service's last image until it's GC'd.
-	consumerErr := errors.Join(r.s.repointFromServiceConsumers(ctx, r.ns, r.project, r.oldN, r.newN), r.repointAddresses(ctx))
+	consumerErr := errors.Join(r.s.repointFromServiceConsumers(ctx, r.ns, r.project, r.oldN, r.newN), r.repointAddresses(ctx), r.moveDeployHook(ctx))
 	if err := r.removeOld(ctx, st); err != nil {
 		return r.target, errors.Join(err, consumerErr)
 	}
@@ -420,6 +425,9 @@ func (r *rename) newService(st *renameState) *kube.KusoService {
 	delete(anns, annRenameClaim)
 	delete(anns, annRenameClaimBy)
 	anns[annRenamedFrom] = r.oldN
+	if since := kube.ServiceSince(st.svc); !since.IsZero() {
+		anns[kube.AnnFirstCreated] = since.UTC().Format(time.RFC3339)
+	}
 	spec := st.svc.Spec
 	spec.EnvVars, _ = r.hosts.vars(renameSecretRefs(spec.EnvVars, r.renamedSecrets(st)))
 	if spec.Previews != nil {

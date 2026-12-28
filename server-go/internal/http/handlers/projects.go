@@ -1724,7 +1724,42 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	h.Logger.Info("apply", "project", f.Project, "plan", plan.Summary(), "errs", len(res.Errors))
-	writeJSON(w, http.StatusOK, res)
+	out := applyResponse{ApplyResult: res}
+	// Asked for by the caller: kuso launch starts the build itself.
+	if r.URL.Query().Get("firstBuild") == "1" {
+		out.FirstBuilds = h.applyFirstBuilds(ctx, f.Project, res)
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+type applyResponse struct {
+	*spec.ApplyResult
+	// FirstBuilds is the first build of each created service that has
+	// something to build, by service name.
+	FirstBuilds map[string]*firstBuildResult `json:"firstBuilds,omitempty"`
+}
+
+func (h *ProjectsHandler) applyFirstBuilds(ctx context.Context, project string, res *spec.ApplyResult) map[string]*firstBuildResult {
+	out := map[string]*firstBuildResult{}
+	for _, name := range res.Plan.ServicesToCreate {
+		svc, err := h.Svc.GetService(ctx, project, name)
+		if err != nil {
+			if !errors.Is(err, projects.ErrNotFound) {
+				out[name] = &firstBuildResult{Error: err.Error()}
+			}
+			continue
+		}
+		unfinished := slices.ContainsFunc(res.Errors, func(e spec.StepError) bool { return e.Resource == "service:"+name })
+		fb := h.triggerFirstBuild(ctx, project, svc, unfinished)
+		if fb == nil {
+			continue
+		}
+		if fb.Skipped {
+			fb = &firstBuildResult{Error: "part of the service was not applied, see the errors"}
+		}
+		out[name] = fb
+	}
+	return out
 }
 
 // maskSpecEnv replaces the literal values of an exported env block.
@@ -2199,6 +2234,17 @@ func (h *ProjectsHandler) DeleteService(w http.ResponseWriter, r *http.Request) 
 	service := chi.URLParam(r, "service")
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
+	}
+	if r.URL.Query().Get("withEnvironments") != "true" {
+		err := h.Svc.CheckNoCopies(ctx, project, service, keepsInBin(r, h.Bin))
+		if has, ok := errors.AsType[*projects.HasCopiesError](err); ok {
+			writeErrExtra(w, http.StatusConflict, has.Error(), "has_environments", map[string]any{"environments": has.Copies})
+			return
+		}
+		if err != nil {
+			h.fail(w, "delete service", err)
+			return
+		}
 	}
 	if moveToBin(ctx, w, r, h.Bin, h.Audit, trash.KindService, project, service, false) {
 		return

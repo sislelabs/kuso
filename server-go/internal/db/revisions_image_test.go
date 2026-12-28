@@ -30,3 +30,27 @@ func TestListImageDeploysSince(t *testing.T) {
 		t.Fatalf("deploys = %+v", got)
 	}
 }
+
+func TestServiceRenames(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Millisecond)
+	for _, r := range []Revision{
+		{ID: "2", Project: "shop", Name: "site", Snapshot: []byte(`{"op":"service.rename","informational":true,"from":"api"}`), CreatedAt: now},
+		{ID: "1", Project: "shop", Name: "api", Snapshot: []byte(`{"op":"service.rename","informational":true,"from":"web"}`), CreatedAt: now.Add(-time.Hour)},
+		{ID: "3", Project: "shop", Name: "api", Snapshot: []byte(`{"patch":{"port":80}}`), CreatedAt: now},
+		{ID: "4", Project: "other", Name: "b", Snapshot: []byte(`{"op":"service.rename","from":"a"}`), CreatedAt: now},
+	} {
+		r.Kind = "service"
+		if err := d.InsertRevision(ctx, r); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := d.ServiceRenames(ctx, "shop")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].From != "web" || got[0].To != "api" || got[1].From != "api" || got[1].To != "site" || !got[1].At.Equal(now) {
+		t.Fatalf("renames = %+v", got)
+	}
+}
