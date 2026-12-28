@@ -83,8 +83,12 @@ func TestRepoIdentityWithoutAnInstallation(t *testing.T) {
 		}
 	}
 	s.RepoAccess = &namedRepo{err: errors.New("rate limited")}
+	if err := build("web"); !errors.Is(err, ErrGitHubUnavailable) || errors.Is(err, ErrInvalid) {
+		t.Errorf("GitHub gave no answer: err = %v, want a refusal that can be tried again", err)
+	}
+	s.RepoAccess = &namedRepo{err: ErrNoRepoAccess}
 	if err := build("web"); !errors.Is(err, ErrInvalid) {
-		t.Errorf("unverifiable: err = %v, want a refusal", err)
+		t.Errorf("GitHub says no: err = %v, want ErrInvalid", err)
 	}
 	if err := build("unbound"); err != nil {
 		t.Errorf("a repo without a recorded id must not need GitHub's answer: %v", err)

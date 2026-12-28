@@ -84,7 +84,9 @@ func (d *Dispatcher) runBumpBuildChecks(ctx context.Context, proj *kube.KusoProj
 			continue
 		case err != nil:
 			d.Logger.Warn("bump build check", "project", proj.Name, "service", short, "pr", pr.Number, "err", err)
-			if !permanentBuildError(err) {
+			if permanentBuildError(err) {
+				d.notifyBuildRefused(proj.Name, short, fmt.Sprintf("the check of pull request #%d", pr.Number), err)
+			} else {
 				failed = append(failed, fmt.Errorf("build check of %s/%s: %w", proj.Name, short, err))
 			}
 			continue
