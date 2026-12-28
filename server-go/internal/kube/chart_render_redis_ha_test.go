@@ -84,6 +84,9 @@ func TestRedisHAChart_FollowsTheMaster(t *testing.T) {
 	if !strings.Contains(conf["sentinel.conf"], "sentinel monitor test-addon MASTER_PLACEHOLDER 6379 2") {
 		t.Errorf("a new sentinel monitors a fixed pod:\n%s", conf["sentinel.conf"])
 	}
+	if !slices.Contains(strings.Split(conf["redis.conf"], "\n"), "replica-priority 0") {
+		t.Errorf("Sentinel may promote a replica that never synced:\n%s", conf["redis.conf"])
+	}
 	if !strings.Contains(conf["prestop.sh"], "SENTINEL FAILOVER") {
 		t.Errorf("preStop does not fail over:\n%s", conf["prestop.sh"])
 	}

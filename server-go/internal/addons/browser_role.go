@@ -171,7 +171,8 @@ func (s *Service) ensurePGRole(ctx context.Context, ns, releaseName, adminUser, 
 	// postgres OS user). Try -h /var/run/postgresql first, then the plain
 	// form, matching RepairPassword's fallback.
 	argv := func(hostFlag bool) []string {
-		a := []string{"env", pinnedSearchPath, "psql", "-v", "ON_ERROR_STOP=1", "-U", psqlUser, "-d", dbName}
+		// Not -d: a name with a "=" in it is read as connection settings.
+		a := []string{"env", pinnedSearchPath, "PGDATABASE=" + dbName, "psql", "-v", "ON_ERROR_STOP=1", "-U", psqlUser}
 		if hostFlag {
 			a = append(a, "-h", "/var/run/postgresql")
 		}

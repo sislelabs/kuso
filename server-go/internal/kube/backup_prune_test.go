@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -35,7 +37,12 @@ func renderedPruneBlock(t *testing.T, kind string, sets ...string) string {
 	if start < 0 || end < start {
 		t.Fatalf("kind=%s: prune markers not found in rendered chart", kind)
 	}
-	return out[start : end+len(pruneEnd)]
+	block := out[start : end+len(pruneEnd)]
+	if from := strings.Index(out, "db_key() {"); from >= 0 {
+		fn, _, _ := strings.Cut(out[from:], "\n")
+		block = fn + "\n" + block
+	}
+	return block
 }
 
 // requireDocker gates the tests that run real images. They are opt-in
@@ -313,6 +320,58 @@ func TestBackupPrune_DroppedDatabaseSeriesAgesOut_Docker(t *testing.T) {
 		keepMinOnly = append(keepMinOnly, s, strings.Replace(s, ".db-my tenant.", ".db-kuso-preview-pr-7.", 1))
 	}
 	assertDeleted(t, runPrune(t, docker, unknown+block, strings.Join(listing, "\n"), 0), keepMinOnly)
+}
+
+// A dump of "a/b" went a path level deeper, where the prune never saw it, and
+// a "|" shifted the prune's own fields.
+func TestBackupPrune_OddDatabaseNames(t *testing.T) {
+	// handlers.TestSiblingDumpDB reads the same keys back.
+	live := []string{"a/b", "x|y", "100%", `q"r`, `s\t`}
+	keys := []string{"a%2Fb", "x%7Cy", "100%25", "q%22r", "s%5Ct"}
+	now := time.Now().UTC()
+	var listing, want []string
+	for _, days := range []int{100, 90, 80, 70} {
+		s := stampDaysAgo(now, days)
+		for _, k := range keys {
+			listing = append(listing, fileLine(s+".db-"+k+".sql.gz"))
+			if days == 100 { // the newest three of a live database stay
+				want = append(want, s+".db-"+k+".sql.gz")
+			}
+		}
+		listing = append(listing, fileLine(s+".db-dropped%2Fone.sql.gz"))
+		want = append(want, s+".db-dropped%2Fone.sql.gz")
+	}
+	dir := t.TempDir()
+	for name, body := range map[string]string{
+		"date": `case "$*" in *-d*) echo "$CUTOFF_AT" ;; *) echo 1796986800 ;; esac`,
+		"aws":  `if [ "$2" = ls ]; then printf '%s\n' "$LISTING"; elif [ "$2" = rm ]; then echo "RM $5"; else exit 1; fi`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := pipefailShell(t, "set -euo pipefail\n"+renderedPruneBlock(t, "postgres")+`
+printf '%s\n' "$ALL_DBS" | while IFS= read -r db; do echo "KEY $(db_key "$db")"; done`)
+	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "BUCKET=bkt", "S3_ENDPOINT=e", "PREFIX=alpha/db/", "RETENTION_DAYS=30",
+		"CUTOFF_AT="+now.AddDate(0, 0, -30).Format("20060102150405"), "DBLIST_OK=1", "ALL_DBS="+strings.Join(live, "\n"), "LISTING="+strings.Join(listing, "\n"))
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v\n%s", err, out)
+	}
+	got := pruneRun{stdout: string(out)}
+	var gotKeys []string
+	for _, l := range strings.Split(string(out), "\n") {
+		if n, ok := strings.CutPrefix(l, "RM s3://bkt/alpha/db/"); ok {
+			got.deleted = append(got.deleted, n)
+		} else if k, ok := strings.CutPrefix(l, "KEY "); ok {
+			gotKeys = append(gotKeys, k)
+		}
+	}
+	sort.Strings(got.deleted)
+	assertDeleted(t, got, want)
+	if !slices.Equal(gotKeys, keys) {
+		t.Errorf("keys %q, want %q", gotKeys, keys)
+	}
 }
 
 // Anything short of a clean listing must delete nothing.

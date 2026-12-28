@@ -198,3 +198,31 @@ func TestTickNotifiesRejectedRelease(t *testing.T) {
 		t.Fatalf("want update.rejected for an unsigned release, got %+v", em.events)
 	}
 }
+
+// GitHub failing to serve release.json.sig is not a tampered release, and
+// must not use up the one announcement a real refusal gets.
+func TestTick_SignatureDownloadFailureIsNotARefusal(t *testing.T) {
+	em, sigCode := &recEmitter{}, http.StatusServiceUnavailable
+	s := &Service{Repo: "sislelabs/kuso", Current: "v0.60.0", Notify: em, settings: memSettings{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	s.client = &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
+		switch r.URL.Path {
+		case "/release.json":
+			return jsonResp(200, `{"version":"v0.61.0"}`), nil
+		case "/release.json.sig":
+			return jsonResp(sigCode, "bm90IGEgc2lnbmF0dXJl"), nil
+		}
+		return jsonResp(200, `{"tag_name":"v0.61.0","assets":[{"name":"release.json","browser_download_url":"https://x/release.json"},{"name":"release.json.sig","browser_download_url":"https://x/release.json.sig"}]}`), nil
+	})}
+	s.tick(context.Background())
+	if len(em.events) != 0 {
+		t.Fatalf("a failed download was announced: %+v", em.events)
+	}
+	if s.State().LastCheckError == "" {
+		t.Error("the failed check left no error")
+	}
+	sigCode = 200
+	s.tick(context.Background())
+	if len(em.events) != 1 || em.events[0].Type != notify.EventUpdateRejected {
+		t.Fatalf("a signature that does not match: %+v, want one refusal", em.events)
+	}
+}

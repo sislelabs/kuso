@@ -244,8 +244,12 @@ done
 
 // snapshotSeries returns the manifest name, minus its stamp, that the
 // pre-restore snapshot writes for the data a restore of key overwrites:
-// the same series as key ("" when key carries no stamp).
-func snapshotSeries(key string) string {
+// the same series as key ("" when key carries no stamp). siblingDB is the
+// database of a per-database dump.
+func snapshotSeries(key, siblingDB string) string {
+	if siblingDB != "" {
+		return ".db-" + dbKeyEscape.Replace(siblingDB) + ".sql.gz.manifest.json"
+	}
 	base := key[strings.LastIndex(key, "/")+1:]
 	if m := backupStampRe.FindString(base); m == "" || m == base {
 		return ""
@@ -262,12 +266,12 @@ func snapshotWaitContainer(s3Secret, bucketOverride, prefix string, since time.T
 	env := append([]corev1.EnvVar{
 		{Name: "SNAP_PREFIX", Value: prefix},
 		{Name: "SNAP_SINCE", Value: since.UTC().Format(backupStampLayout)},
-		{Name: "SNAP_SERIES", Value: series},
+		literalEnv("SNAP_SERIES", series),
 		{Name: "SNAP_WAIT_SECONDS", Value: fmt.Sprintf("%d", int(snapshotWait.Seconds()))},
 	}, restoreS3EnvFrom(s3Secret, bucketOverride)...)
 	if siblingDB != "" {
 		env = append(env,
-			corev1.EnvVar{Name: "SNAP_DB", Value: siblingDB},
+			literalEnv("SNAP_DB", siblingDB),
 			corev1.EnvVar{Name: "SNAP_PRIMARY_SERIES", Value: ".sql.gz.manifest.json"},
 		)
 		env = append(env, connEnv...)

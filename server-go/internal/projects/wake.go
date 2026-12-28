@@ -25,7 +25,7 @@ func (s *Service) WakeService(ctx context.Context, project, service string) erro
 // the env gets its pre-sleep replica count back, a fresh last-activity
 // stamp (otherwise the next scaledown tick re-sleeps it immediately), and
 // a Deployment patch, which is what reactivates an HPA env whose chart
-// omits spec.replicas. A hard-stopped service or env is refused: wake must
+// follows the live count. A hard-stopped service or env is refused: wake must
 // not silently undo `kuso stop`.
 func (s *Service) WakeServiceEnv(ctx context.Context, project, service, envName string) error {
 	service, envName = s.envTarget(ctx, project, service, envName)

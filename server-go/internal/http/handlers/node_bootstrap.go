@@ -326,8 +326,8 @@ func (h *NodeBootstrapHandler) ServeScript(w http.ResponseWriter, r *http.Reques
 
 // RegisterNode is what the bootstrap script POSTs back. We:
 //
-//  1. Consume the token (single-use; replay → 410).
-//  2. Read the k3s server token from the hostPath mount.
+//  1. Read the k3s server token from the hostPath mount.
+//  2. Consume the token (single-use; replay → 410).
 //  3. Merge operator labels with VM-reported facts (arch, instance-type).
 //  4. Build the install command via the shared helper (so SSH and pull
 //     paths use identical flag escaping).
@@ -347,9 +347,7 @@ func (h *NodeBootstrapHandler) RegisterNode(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusBadRequest, "missing token")
 		return
 	}
-	fromIP := clientIP(r)
-	tok, err := h.DB.ConsumeNodeBootstrapToken(r.Context(), jti, fromIP)
-	if err != nil {
+	refuse := func(err error) {
 		switch {
 		case errors.Is(err, db.ErrTokenNotFound):
 			writeErr(w, http.StatusNotFound, "token not found")
@@ -358,12 +356,16 @@ func (h *NodeBootstrapHandler) RegisterNode(w http.ResponseWriter, r *http.Reque
 			errors.Is(err, db.ErrTokenRevoked):
 			writeErr(w, http.StatusGone, err.Error())
 		default:
-			h.Logger.Error("consume bootstrap token", "err", err)
+			h.Logger.Error("bootstrap token", "err", err)
 			writeErr(w, http.StatusInternalServerError, "internal")
 		}
+	}
+	// The script retries a 5xx with the same token, so everything that can
+	// fail comes before the token is used up.
+	if _, err := h.DB.PeekNodeBootstrapToken(r.Context(), jti); err != nil {
+		refuse(err)
 		return
 	}
-
 	if err := nodejoin.CheckJoinTokenPolicy(); err != nil {
 		writeErr(w, http.StatusConflict, err.Error())
 		return
@@ -377,6 +379,13 @@ func (h *NodeBootstrapHandler) RegisterNode(w http.ResponseWriter, r *http.Reque
 	k3sURL := controlPlaneJoinURL()
 	if k3sURL == "" {
 		writeErr(w, http.StatusServiceUnavailable, "control-plane URL not configured (set KUSO_K3S_URL)")
+		return
+	}
+
+	fromIP := clientIP(r)
+	tok, err := h.DB.ConsumeNodeBootstrapToken(r.Context(), jti, fromIP)
+	if err != nil {
+		refuse(err)
 		return
 	}
 

@@ -60,7 +60,7 @@ if [ -n "${RETENTION_DAYS:-}" ] && [ "${RETENTION_DAYS}" -gt 0 ]; then
       printf '%s\n' "${NAMES}" \
         | sed -n 's/^\([0-9]\{8\}\)T\([0-9]\{6\}\)Z\(.*\)$/\1\2|\3|&/p' \
         | sort -t '|' -k2,2 -k1,1r \
-        | awk -F '|' -v keep="${KEEP_MIN}" -v cutoff="${CUTOFF}" {{- if .dbSeries }} -v listed="${DBLIST_OK:-0}" -v live="$(printf '%s' "${ALL_DBS:-}" | tr '\n' '/')"{{ end }} \
+        | awk -F '|' -v keep="${KEEP_MIN}" -v cutoff="${CUTOFF}" {{- if .dbSeries }} -v listed="${DBLIST_OK:-0}" -v live="$(db_key "${ALL_DBS:-}" | tr '\n' '/')"{{ end }} \
             {{- if .dbSeries }}
             'BEGIN { nl = split(live, l, "/"); for (i = 1; i <= nl; i++) if (l[i] != "") alive[l[i]] = 1 }
              { if ($2 != prev) { n = 0; prev = $2; k = keep
@@ -84,6 +84,17 @@ if [ -n "${RETENTION_DAYS:-}" ] && [ "${RETENTION_DAYS}" -gt 0 ]; then
     fi ; } || true
 fi
 # retention-prune:end
+{{- end -}}
+
+{{- /*
+kusoaddon.backupDBKeyFn — db_key prints a database's name (or a list, one a
+line) as it goes into a backup key. A "/" would put the dump a path level
+deeper, where the prune and the restore don't see it as this database's; the
+rest breaks the manifest or the prune's own fields. dbKeyUnescape in
+handlers/backups.go reads it back.
+*/ -}}
+{{- define "kusoaddon.backupDBKeyFn" -}}
+db_key() { printf '%s\n' "$1" | sed 's/%/%25/g; s#/#%2F#g; s/|/%7C/g; s/"/%22/g; s/\\/%5C/g'; }
 {{- end -}}
 
 {{- /*

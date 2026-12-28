@@ -203,8 +203,7 @@ type RegisterResponse struct {
 // MergeFactLabels takes the operator-supplied label set and the
 // facts the agent reported, and returns the merged label set we'll
 // pin on the new node. Operator labels win on conflict — facts are a
-// convenience, not policy. Labels emitted only when the fact has a
-// non-empty value (we don't want `arch=""` taints).
+// convenience, not policy. A fact becomes a label only when it has a value.
 //
 // Facts → labels mapping:
 //
@@ -228,10 +227,7 @@ func MergeFactLabels(operator map[string]string, req RegisterRequest) map[string
 		out["region"] = req.Region
 	}
 	for k, v := range operator {
-		if v == "" {
-			continue
-		}
-		out[k] = v
+		out[k] = v // "" is a flag label such as gpu=
 	}
 	return out
 }
@@ -356,6 +352,9 @@ while [ "$ATTEMPT" -lt "$MAX_ATTEMPTS" ]; do
       break
       ;;
     410)
+      if [ "$ATTEMPT" -gt 1 ]; then
+        err "an earlier attempt reached kuso and used the token, but its answer was lost on the way"
+      fi
       err "this bootstrap token is already used, expired, or revoked"
       err "ask your kuso admin for a new one"
       exit 2

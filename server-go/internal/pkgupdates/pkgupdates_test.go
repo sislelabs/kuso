@@ -137,7 +137,7 @@ func TestDigestAndAppliedCards(t *testing.T) {
 	if d.Severity != "warn" || d.Description == "" || d.Description != d.Body {
 		t.Errorf("digest severity/description = %q / %q", d.Severity, d.Description)
 	}
-	a := notifyApplyDone("server2")
+	a := notifyApplyDone("server2", " and uncordoned")
 	if a.Title != "✓ Host updates applied · server2" || a.Severity != "info" {
 		t.Errorf("applied Title/Severity = %q / %q", a.Title, a.Severity)
 	}
