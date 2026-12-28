@@ -3,7 +3,7 @@
 import { Labeled } from "@/components/ui/labeled";
 import { Switch } from "@/components/ui/switch";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
 import {
   useMutation,
@@ -32,7 +32,7 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { guardDiscard, useUnsavedGuard } from "@/lib/unsaved-guard";
+import { guardDiscard, takeStashedDraft, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { EmptyState } from "@/components/shared/EmptyState";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
@@ -42,6 +42,7 @@ import {
   type NotificationEventGroup,
   type NotificationEventType,
 } from "@/features/notifications";
+import { CHANNEL_DRAFT_KEY, channelDraft, type ChannelDraft } from "./channelDraft";
 import { cleanMentionRules } from "./mentions";
 import { useProjects } from "@/features/projects";
 import { SettingsPage } from "@/components/settings/SettingsPage";
@@ -214,6 +215,31 @@ export default function NotificationsPage() {
     },
   });
   const [editing, setEditing] = useState<string | null>(null);
+  // The edit a lost session interrupted, reopened after signing in.
+  const [draft, setDraft] = useState<ChannelDraft<ChannelForm> | null>(null);
+  const loaded = useRef(false);
+  useEffect(() => {
+    if (!list.data || loaded.current) return;
+    loaded.current = true;
+    const stashed = takeStashedDraft<ChannelDraft<ChannelForm>>(CHANNEL_DRAFT_KEY);
+    if (!stashed?.form) return;
+    const { id = null, form, secretsDropped = false } = stashed;
+    if (id !== null && !list.data.some((n) => n.id === id)) {
+      toast("The channel you were editing no longer exists.");
+      return;
+    }
+    setDraft({ id, form, secretsDropped });
+    setEditing(id ?? "__new__");
+    toast(
+      secretsDropped
+        ? "Your unsaved edits are back, except the connection secret. Enter it again, then save."
+        : "Your unsaved edits are back. Save them to keep them.",
+    );
+  }, [list.data]);
+  const edit = (id: string | null) => {
+    setDraft(null);
+    setEditing(id);
+  };
 
   return (
     <SettingsPage
@@ -230,7 +256,7 @@ export default function NotificationsPage() {
         </>
       }
       actions={
-        <Button size="sm" onClick={() => guardDiscard(() => setEditing("__new__"))} disabled={editing === "__new__"}>
+        <Button size="sm" onClick={() => guardDiscard(() => edit("__new__"))} disabled={editing === "__new__"}>
           <Plus className="h-3.5 w-3.5" />
           New channel
         </Button>
@@ -240,7 +266,7 @@ export default function NotificationsPage() {
 
       {editing === "__new__" && (
         <SettingsSection title="New channel" description="Pick a destination, then choose which projects and events reach it.">
-          <NotificationEditor notification={null} onClose={() => setEditing(null)} />
+          <NotificationEditor notification={null} draft={draft?.form} onClose={() => edit(null)} />
         </SettingsSection>
       )}
 
@@ -269,8 +295,9 @@ export default function NotificationsPage() {
                 <NotificationRow
                   n={n}
                   isEditing={editing === n.id}
-                  onEdit={() => guardDiscard(() => setEditing(n.id))}
-                  onClose={() => setEditing(null)}
+                  draft={draft?.id === n.id ? draft.form : undefined}
+                  onEdit={() => guardDiscard(() => edit(n.id))}
+                  onClose={() => edit(null)}
                 />
               </li>
             ))}
@@ -447,11 +474,13 @@ function notifKindLabel(kind: NotifKind): string {
 function NotificationRow({
   n,
   isEditing,
+  draft,
   onEdit,
   onClose,
 }: {
   n: Notification;
   isEditing: boolean;
+  draft?: Partial<ChannelForm>;
   onEdit: () => void;
   onClose: () => void;
 }) {
@@ -479,7 +508,7 @@ function NotificationRow({
     mutationFn: (enabled: boolean) =>
       api(`/api/notifications/${encodeURIComponent(n.id)}`, {
         method: "PUT",
-        body: { ...n, enabled },
+        body: { enabled },
       }),
     onSuccess: (_d, enabled) => {
       toast.success(enabled ? `${n.name} enabled` : `${n.name} disabled`);
@@ -550,7 +579,7 @@ function NotificationRow({
       </div>
       {isEditing && (
         <div className="border-t border-[var(--border-subtle)] bg-[var(--bg-primary)]/40 p-4 sm:p-5">
-          <NotificationEditor notification={n} onClose={onClose} />
+          <NotificationEditor notification={n} draft={draft} onClose={onClose} />
         </div>
       )}
       <ConfirmDialog
@@ -627,7 +656,9 @@ function editorSnapshot(n: Notification) {
   };
 }
 
-const BLANK_CHANNEL: ReturnType<typeof editorSnapshot> = {
+type ChannelForm = ReturnType<typeof editorSnapshot>;
+
+const BLANK_CHANNEL: ChannelForm = {
   name: "",
   type: "discord",
   enabled: true,
@@ -640,49 +671,46 @@ const BLANK_CHANNEL: ReturnType<typeof editorSnapshot> = {
 
 function NotificationEditor({
   notification,
+  draft,
   onClose,
 }: {
   notification: Notification | null;
+  // Edits to start from instead of the stored values.
+  draft?: Partial<ChannelForm>;
   onClose: () => void;
 }) {
   const isNew = !notification;
   const qc = useQueryClient();
-  const [name, setName] = useState(notification?.name ?? "");
-  const [type, setType] = useState<NotifKind>(notification?.type ?? "discord");
-  const [enabled, setEnabled] = useState(notification?.enabled ?? true);
+  const fieldId = useId();
+  const stored = notification ? editorSnapshot(notification) : BLANK_CHANNEL;
+  const [initial] = useState<ChannelForm>(() => ({ ...stored, ...draft, cfg: { ...stored.cfg, ...draft?.cfg } }));
+  const [name, setName] = useState(initial.name);
+  const [type, setType] = useState<NotifKind>(initial.type);
+  const [enabled, setEnabled] = useState(initial.enabled);
   // cfg holds every per-type config key (url / botToken / host / ...).
   // Keys not relevant to the current type are simply ignored on save.
-  const [cfg, setCfg] = useState<Record<string, string>>(() => {
-    const c: Record<string, string> = {};
-    for (const [k, v] of Object.entries(notification?.config ?? {})) {
-      if (typeof v === "string") c[k] = v;
-      else if (typeof v === "number") c[k] = String(v);
-    }
-    return c;
-  });
+  const [cfg, setCfg] = useState(initial.cfg);
   // Empty events = every event type, including ones added in later
   // releases. eventsMode makes that explicit: "custom" with nothing
   // ticked would silently mean "all" on the server, so save is blocked
   // in that state instead.
-  const [events, setEvents] = useState<string[]>(notification?.events ?? []);
+  const [events, setEvents] = useState(initial.events);
   const [eventsMode, setEventsMode] = useState<"all" | "custom">(
-    (notification?.events ?? []).length === 0 ? "all" : "custom"
+    initial.events.length === 0 ? "all" : "custom"
   );
   // pipelines is the per-channel project whitelist; empty = all projects.
   // Carried through on save so a filter set via the CLI isn't wiped.
-  const [pipelines, setPipelines] = useState<string[]>(notification?.pipelines ?? []);
+  const [pipelines, setPipelines] = useState(initial.pipelines);
   const [projectsMode, setProjectsMode] = useState<"all" | "selected">(
-    (notification?.pipelines ?? []).length === 0 ? "all" : "selected"
+    initial.pipelines.length === 0 ? "all" : "selected"
   );
   const eventTypes = useNotificationEventTypes();
   // Per-event mention rules. Special key "*" applies to events
   // without an explicit entry. Server-side default (when nothing
   // here matches) is @here for error-severity events, none
   // otherwise — see notify.mentionFor.
-  const [mentions, setMentions] = useState<Record<string, string>>(
-    (notification?.config.mentions as Record<string, string> | undefined) ?? {}
-  );
-  const [skipCritical, setSkipCritical] = useState(notification?.config.skipCritical === true);
+  const [mentions, setMentions] = useState(initial.mentions);
+  const [skipCritical, setSkipCritical] = useState(initial.skipCritical);
 
   // A refetch (someone else's save, the row's own switch) updates only the
   // fields that weren't edited here.
@@ -727,21 +755,22 @@ function NotificationEditor({
   const projectsIncomplete = projectsMode === "selected" && pipelines.length === 0;
   // Edits compare against the stored channel; a new channel is always
   // savable once complete.
-  const edited =
-    JSON.stringify(notification ? editorSnapshot(notification) : BLANK_CHANNEL) !==
-      JSON.stringify({
-        name,
-        type,
-        enabled,
-        cfg: Object.fromEntries(Object.entries(cfg).filter(([, v]) => v !== "")),
-        events: eventsMode === "all" ? [] : events,
-        pipelines: projectsMode === "all" ? [] : pipelines,
-        mentions,
-        skipCritical,
-      });
+  const form: ChannelForm = {
+    name,
+    type,
+    enabled,
+    cfg: Object.fromEntries(Object.entries(cfg).filter(([, v]) => v !== "")),
+    events: eventsMode === "all" ? [] : events,
+    pipelines: projectsMode === "all" ? [] : pipelines,
+    mentions,
+    skipCritical,
+  };
+  const edited = JSON.stringify(stored) !== JSON.stringify(form);
   const dirty = isNew || edited;
-  // No draft: the form can hold a webhook URL or a password.
-  useUnsavedGuard("notification-channel", edited, { label: name ? `the channel ${name}` : "the new channel" });
+  useUnsavedGuard(CHANNEL_DRAFT_KEY, edited, {
+    label: name ? `the channel ${name}` : "the new channel",
+    draft: () => channelDraft(notification?.id ?? null, form, stored),
+  });
 
   const save = useMutation({
     mutationFn: () => {
@@ -795,8 +824,9 @@ function NotificationEditor({
   return (
     <div>
       <div className="space-y-5">
-        <SettingsField label="Name" hint="Only shown to you, in this list and in test messages.">
+        <SettingsField label="Name" htmlFor={`${fieldId}-name`} hint="Only shown to you, in this list and in test messages.">
           <Input
+            id={`${fieldId}-name`}
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="e.g. team-discord"
@@ -804,12 +834,13 @@ function NotificationEditor({
           />
         </SettingsField>
         <SettingsField label="Destination">
-          <div className="inline-flex flex-wrap gap-1 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-0.5">
+          <div role="group" aria-label="Destination" className="inline-flex flex-wrap gap-1 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-0.5">
             {NOTIF_KINDS.map(({ kind: k, label }) => (
               <button
                 key={k}
                 type="button"
                 onClick={() => setType(k)}
+                aria-pressed={type === k}
                 className={cn(
                   "inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-sm transition-colors [&_svg]:h-4 [&_svg]:w-4",
                   type === k
@@ -824,8 +855,9 @@ function NotificationEditor({
           </div>
         </SettingsField>
         {kindFields(type).map((f) => (
-          <SettingsField key={f.key} label={f.label} hint={f.hint}>
+          <SettingsField key={f.key} label={f.label} htmlFor={`${fieldId}-${f.key}`} hint={f.hint}>
             <Input
+              id={`${fieldId}-${f.key}`}
               value={cfg[f.key] ?? ""}
               onChange={(e) => setCfg((c) => ({ ...c, [f.key]: e.target.value }))}
               placeholder={f.placeholder}
@@ -1240,7 +1272,9 @@ function EventRow({
         type="button"
         onClick={onToggle}
         disabled={!toggleable}
-        aria-label={picked ? `Disable ${id}` : `Enable ${id}`}
+        role="switch"
+        aria-checked={picked}
+        aria-label={id}
         className={cn(
           "inline-flex h-5 w-9 shrink-0 items-center rounded-full border transition-colors",
           picked
@@ -1275,6 +1309,7 @@ function EventRow({
       {mention !== null ? (
         <div className="col-start-2 sm:col-start-auto">
         <MentionPicker
+          event={id}
           value={mention}
           onChange={onMentionChange}
           defaultMention={defaultMention}
@@ -1304,11 +1339,13 @@ function EventRow({
 // mode. We don't try to fetch the guild's roles because the bot
 // scope kuso uses (incoming-webhook) doesn't have permission.
 function MentionPicker({
+  event,
   value,
   onChange,
   defaultMention,
   disabled,
 }: {
+  event: string;
   value: string;
   onChange: (v: string) => void;
   defaultMention: string;
@@ -1337,6 +1374,7 @@ function MentionPicker({
     <Popover>
       <PopoverTrigger
         disabled={disabled}
+        aria-label={`Mention for ${event}: ${triggerLabel}`}
         className={cn(
           "inline-flex h-7 w-full items-center justify-between gap-1 rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-2 font-mono text-xs text-[var(--text-primary)]",
           "hover:border-[var(--border-strong)] data-[popup-open]:border-[var(--border-strong)]",
