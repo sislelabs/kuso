@@ -286,12 +286,16 @@ fi
 # can't read the prior image from there: it is kept in its own ConfigMap
 # (kuso-server replaces the status one on every start) until the roll is done.
 PRIOR_CM=kuso-update-prior-images
-# prior_image <component> <live image> <target image>
+# prior_image <component> <live image> <target image> <namespace> <deployment>
+# A saved image means the last roll never finished. The live image replaces it
+# only when it came up after all, or a later version would go back to one that
+# never worked.
 prior_image() {
-  local saved=""
-  if [ "$2" = "$3" ]; then
-    saved=$(kubectl get configmap "$PRIOR_CM" -n "$NS" -o jsonpath="{.data.$1}" 2>/dev/null) || saved=""
-  elif [ -n "$2" ]; then
+  local saved
+  saved=$(kubectl get configmap "$PRIOR_CM" -n "$NS" -o jsonpath="{.data.$1}" 2>/dev/null) || saved=""
+  if [ -n "$2" ] && [ "$2" != "$3" ] \
+    && { [ -z "$saved" ] || kubectl rollout status -n "$4" "deploy/$5" --timeout=10s >/dev/null 2>&1; }; then
+    saved="$2"
     kubectl create configmap "$PRIOR_CM" -n "$NS" >/dev/null 2>&1 || true
     set_prior_image "$1" "$(jq -n --arg v "$2" '$v')" \
       || echo "==> WARNING: could not record the current $1 image; an interrupted roll could not be reverted" >&2
@@ -313,7 +317,7 @@ write_status "rolling-server" "${KUSO_SERVER_IMAGE}"
 # is missing; we guard on that below before attempting a revert.
 PRIOR_SERVER_IMAGE=$(kubectl get -n "$NS" deploy/kuso-server \
   -o jsonpath='{.spec.template.spec.containers[?(@.name=="server")].image}' 2>/dev/null || true)
-PRIOR_SERVER_IMAGE=$(prior_image server "$PRIOR_SERVER_IMAGE" "$KUSO_SERVER_IMAGE")
+PRIOR_SERVER_IMAGE=$(prior_image server "$PRIOR_SERVER_IMAGE" "$KUSO_SERVER_IMAGE" "$NS" kuso-server)
 
 # The rollout wait must outlast the server's own startupProbe budget
 # (boot-time schema migrations run inside it). A shorter wait declared a
@@ -425,7 +429,7 @@ if kubectl get -n "$NS" deploy/kuso-activator >/dev/null 2>&1; then
   # with a stricter securityContext, so it can fail where the server didn't.
   PRIOR_ACTIVATOR_IMAGE=$(kubectl get -n "$NS" deploy/kuso-activator \
     -o jsonpath='{.spec.template.spec.containers[?(@.name=="activator")].image}' 2>/dev/null || true)
-  PRIOR_ACTIVATOR_IMAGE=$(prior_image activator "$PRIOR_ACTIVATOR_IMAGE" "$KUSO_SERVER_IMAGE")
+  PRIOR_ACTIVATOR_IMAGE=$(prior_image activator "$PRIOR_ACTIVATOR_IMAGE" "$KUSO_SERVER_IMAGE" "$NS" kuso-activator)
   kubectl set image -n "$NS" deploy/kuso-activator "activator=${KUSO_SERVER_IMAGE}" >/dev/null
   if ! kubectl rollout status -n "$NS" deploy/kuso-activator --timeout=180s; then
     echo "==> kuso-activator rollout to ${KUSO_SERVER_IMAGE} did NOT become ready"
@@ -479,7 +483,7 @@ else
       PRIOR_OPERATOR_IMAGE=$(kubectl get -n "$OP_NS" "deploy/$d" \
         -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)
     fi
-    PRIOR_OPERATOR_IMAGE=$(prior_image operator "$PRIOR_OPERATOR_IMAGE" "$KUSO_OPERATOR_IMAGE")
+    PRIOR_OPERATOR_IMAGE=$(prior_image operator "$PRIOR_OPERATOR_IMAGE" "$KUSO_OPERATOR_IMAGE" "$OP_NS" "$d")
     kubectl set image -n "$OP_NS" "deploy/$d" "${OP_CONTAINER}=${KUSO_OPERATOR_IMAGE}" >/dev/null
     if ! kubectl rollout status -n "$OP_NS" "deploy/$d" --timeout="$OP_TIMEOUT"; then
       echo "==> operator rollout to ${KUSO_OPERATOR_IMAGE} did NOT become ready within ${OP_TIMEOUT}"
