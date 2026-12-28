@@ -31,7 +31,9 @@ func TestConvert_ManyServicesAndDatastores(t *testing.T) {
 	start := time.Now()
 	doc, _ := Convert(proj, "p")
 	took := time.Since(start)
-	if took > 10*time.Second { // under a second; a minute when each service scans every datastore
+	// Under a second normally, up to 17s with -race on a CI machine. When each
+	// service scans every datastore it is a minute, and several with -race.
+	if took > 45*time.Second {
 		t.Errorf("converting took %s", took)
 	}
 	if got := findService(doc, "app3").Env["V7_URL"]; got != "${{ db7.DATABASE_URL }}" {
