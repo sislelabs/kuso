@@ -151,6 +151,9 @@ func (s *Service) SetKey(ctx context.Context, project, key, value string, opts S
 	if key == "" {
 		return SetResult{}, fmt.Errorf("%w: key required", ErrInvalid)
 	}
+	if err := kube.CheckSecretKey(key); err != nil {
+		return SetResult{}, fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
 	ns := s.nsFor(ctx, project)
 	if !opts.Force {
 		shadow, _ := secrets.CheckSharedSetShadow(ctx, s.Kube, project, ns, key)
