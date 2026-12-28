@@ -86,7 +86,7 @@ import {
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { toastDeleted, type BinnedItem } from "@/features/trash";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { peekWidthNow } from "@/components/service/workspace/PeekFrame";
 import { shortcutKey } from "@/lib/shortcut-key";
@@ -575,21 +575,6 @@ export function ProjectCanvas({
   const redeployBranch = confirmRedeploy
     ? envs.find((e) => serviceShortName(project, e.spec.service) === confirmRedeploy)?.spec.branch
     : undefined;
-
-  // ?add=addon|cron opens the matching dialog (the ⌘K palette links
-  // here). Strip the param afterwards so a reload doesn't reopen it.
-  const router = useRouter();
-  const search = useSearchParams();
-  const addParam = search?.get("add");
-  useEffect(() => {
-    if (addParam !== "addon" && addParam !== "cron") return;
-    if (addParam === "addon") setShowAddAddon(true);
-    else setShowAddCron(true);
-    const next = new URLSearchParams(search?.toString() ?? "");
-    next.delete("add");
-    const qs = next.toString();
-    router.replace(`/projects/${encodeURIComponent(project)}${qs ? `?${qs}` : ""}`);
-  }, [addParam, search, router, project]);
 
   // Edge category visibility. The two kinds today:
   //   - addon: the project's addon-conn Secret is mounted on every
