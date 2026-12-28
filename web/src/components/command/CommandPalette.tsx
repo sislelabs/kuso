@@ -57,7 +57,7 @@ import { getProjectsSummary, projectsSummaryQueryKey, useAddons } from "@/featur
 import { useLiveUrl } from "@/features/projects/liveDomain";
 import { useFleetUptimeChecks } from "@/features/uptime";
 import { useProjectPrefs } from "@/features/userprefs";
-import { useSession, useSignOut } from "@/features/auth";
+import { useCan, useSession, useSignOut } from "@/features/auth";
 import { buildTriggerMessage, buildsQueryKey, restartService, triggerBuild, useBuilds } from "@/features/services";
 import { buildNeverReady, buildRefLabel, buildTitle, liveBuildId, previousDeployTarget, rollbackToBuild } from "@/features/builds";
 import { useEnvironments } from "@/features/projects/hooks";
@@ -297,6 +297,7 @@ function Row({
 }
 
 export function CommandPalette() {
+  const canCreate = useCan("projects:create");
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   const [pages, setPages] = useState<Page[]>([]);
@@ -762,9 +763,11 @@ export function CommandPalette() {
         )}
 
         <Group heading="Create">
-          <Row value="new project" keywords={["create", "add", "repo", "deploy"]} onSelect={() => go("/projects/new")} icon={<Plus />}>
-            New project
-          </Row>
+          {canCreate && (
+            <Row value="new project" keywords={["create", "add", "repo", "deploy"]} onSelect={() => go("/projects/new")} icon={<Plus />}>
+              New project
+            </Row>
+          )}
           <Row value="marketplace templates" keywords={["template", "app", "one-click", "deploy"]} onSelect={() => go("/marketplace")} icon={<Store />}>
             Deploy a template
           </Row>

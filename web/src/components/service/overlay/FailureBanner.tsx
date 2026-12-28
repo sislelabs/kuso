@@ -2,6 +2,7 @@
 
 import { AlertTriangle, X } from "lucide-react";
 import { useState } from "react";
+import { AnsiText } from "@/components/logs/AnsiText";
 
 // FailureKind mirrors the server-side internal/failures.Kind enum.
 // Stable strings — adding a new kind here means adding the matching
@@ -236,8 +237,8 @@ export function FailureBanner({ kind, lineHint, remediation, onDismiss, onNaviga
             </button>
           ) : null}
           {lineHint ? (
-            <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap rounded-md bg-[var(--bg-secondary)] px-2 py-1.5 font-mono text-[0.75rem] text-[var(--text-secondary)]">
-              {lineHint}
+            <pre tabIndex={0} role="region" aria-label="The line that failed" className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap rounded-md bg-[var(--bg-secondary)] px-2 py-1.5 font-mono text-[0.75rem] text-[var(--text-secondary)]">
+              <AnsiText text={lineHint} />
             </pre>
           ) : null}
           {remediation ? (
@@ -249,7 +250,7 @@ export function FailureBanner({ kind, lineHint, remediation, onDismiss, onNaviga
                 </p>
               ) : null}
               {remediation.fix ? (
-                <pre className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-[var(--bg-secondary)] px-2 py-1.5 font-mono text-[0.75rem]">
+                <pre tabIndex={0} role="region" aria-label="Suggested fix" className="mt-1.5 max-h-40 overflow-auto whitespace-pre-wrap rounded bg-[var(--bg-secondary)] px-2 py-1.5 font-mono text-[0.75rem]">
                   {remediation.fix}
                 </pre>
               ) : null}

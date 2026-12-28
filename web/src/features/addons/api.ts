@@ -1,4 +1,5 @@
 import { api } from "@/lib/api-client";
+import { CONN_KEYS } from "./connKeys";
 import type { CreateAddonRequest } from "@/types/generated";
 import type { KusoAddon, Narrow } from "@/types/projects";
 
@@ -35,6 +36,12 @@ export function connectionURLKey(kind: string): string {
     default:
       return "DATABASE_URL";
   }
+}
+
+// The variables an addon created with this body gives a connected service: an
+// external one has only the URL it was given.
+export function createdAddonKeys(body: Pick<CreateAddonBody, "kind" | "externalCredentials">): readonly string[] {
+  return body.externalCredentials ? Object.keys(body.externalCredentials) : (CONN_KEYS[body.kind] ?? []);
 }
 
 export interface SubscribedAddons {

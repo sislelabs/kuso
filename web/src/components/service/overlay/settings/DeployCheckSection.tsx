@@ -36,7 +36,7 @@ export function DeployCheckSection({ state, setState, worker }: SectionProps & {
           hint={
             <>
               Pages the new version must answer before it counts as deployed, one per line: <Code>/checkout=200#Add to cart</Code>{" "}
-              (path, expected status, text the page contains). A failed check takes the deploy back.
+              (path, expected status, text the page contains). Add a time for a slow page: <Code>/report 25s</Code>. A failed check takes the deploy back.
             </>
           }
           htmlFor="verify-checks"

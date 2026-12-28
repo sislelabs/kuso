@@ -40,6 +40,10 @@ export interface NodeSummary {
 
 export const nodesQueryKey = ["kubernetes", "nodes"] as const;
 
+export function getNodes(): Promise<NodeSummary[]> {
+  return api<NodeSummary[]>("/api/kubernetes/nodes");
+}
+
 // useNodes reads the cluster node list, which the server serves to
 // instance admins only. For anyone else the request is never sent and
 // canRead is false: callers must treat the list as unknown, not empty.
@@ -47,7 +51,7 @@ export function useNodes({ enabled = true, poll = false }: { enabled?: boolean; 
   const canRead = useCan(Perms.SettingsAdmin);
   const query = useQuery({
     queryKey: nodesQueryKey,
-    queryFn: () => api<NodeSummary[]>("/api/kubernetes/nodes"),
+    queryFn: getNodes,
     enabled: canRead && enabled,
     staleTime: 15_000,
     refetchInterval: poll ? STATUS_POLL_MS : false,

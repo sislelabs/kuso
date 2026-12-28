@@ -5,6 +5,8 @@ import { ApiError } from "@/lib/api-client";
 import { formatLatency, relativeTime } from "@/lib/format";
 import { TONE_CLASSES, type StatusMeta, type StatusTone } from "@/lib/status";
 import { cn } from "@/lib/utils";
+import { AnsiText } from "@/components/logs/AnsiText";
+import { stripAnsi } from "@/components/logs/logParse";
 import { isCurrentPod, useServicePods } from "@/features/pods";
 import { podServingSplit, rolloutInFlight } from "@/features/services";
 import { lastDeployedAt } from "@/features/projects/facts";
@@ -112,8 +114,8 @@ function NeverRanBanner({
           )}
         </p>
         {reason && !onDeployments && (
-          <p className="mt-0.5 line-clamp-2 break-words text-xs text-[var(--text-secondary)]" title={reason}>
-            {reason}
+          <p className="mt-0.5 line-clamp-2 break-words text-xs text-[var(--text-secondary)]" title={stripAnsi(reason)}>
+            <AnsiText text={reason} />
           </p>
         )}
       </div>

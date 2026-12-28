@@ -19,7 +19,18 @@ import { cn } from "@/lib/utils";
 import { formatCpu, formatCpuOf, relativeTime } from "@/lib/format";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useCan, Perms } from "@/features/auth";
-import { nodesQueryKey, useNodes, type NodeSummary } from "@/features/cluster";
+import {
+  getNodes,
+  labelMap,
+  labelRows,
+  nodesQueryKey,
+  rebaseLabels,
+  sameLabels,
+  useNodes,
+  type LabelMap,
+  type NodeLabel,
+  type NodeSummary,
+} from "@/features/cluster";
 import { useReserveBarSpace } from "@/components/staged/StagedChangesBar";
 import { nodePressures, roleLabels } from "@/components/layout/nodeHealth";
 import { useFieldErrors } from "@/lib/use-field-errors";
@@ -27,11 +38,6 @@ import { useUnsavedGuard } from "@/lib/unsaved-guard";
 import { FieldError } from "@/components/ui/field-error";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
 import { copyTextOrThrow } from "@/lib/clipboard";
-
-interface Label {
-  key: string;
-  value: string;
-}
 
 // NodeUpdateAdvisory mirrors the server's pkgupdates.Advisory — the
 // host package-update summary the pkg-probe DaemonSet writes per node.
@@ -52,29 +58,8 @@ interface NodeUpdateAdvisory {
 // it first + with a marker icon on the chip.
 const SUGGESTED_KEYS = ["region", "tier", "gpu", "arch", "instance-type", "zone"] as const;
 
-// All labels we manage — Map<nodeName, Label[]> — keyed off the
-// initial server response so we can diff per-card without each
-// NodeCard owning its own dirty state.
-type NodeLabels = Record<string, Label[]>;
-
-function fromNodes(nodes: NodeSummary[]): NodeLabels {
-  const out: NodeLabels = {};
-  for (const n of nodes) {
-    out[n.name] = Object.entries(n.kusoLabels ?? {}).map(([k, v]) => ({ key: k, value: v }));
-  }
-  return out;
-}
-
-// Stable serialization for diffing. Sort by key so a re-order of
-// labels (which doesn't matter to k8s) doesn't show as dirty.
-function serialize(labels: Label[]): string {
-  return JSON.stringify(
-    [...labels]
-      .filter((l) => l.key.trim() !== "")
-      .sort((a, b) => a.key.localeCompare(b.key))
-      .map((l) => [l.key.trim(), l.value])
-  );
-}
+// A node's edited rows and the labels they were edited from.
+type LabelEdits = Record<string, { rows: NodeLabel[]; base: LabelMap }>;
 
 export function NodesView() {
   const qc = useQueryClient();
@@ -127,22 +112,7 @@ export function NodesView() {
   // covering every node's pending changes — same pattern as service
   // settings. Per-node Save buttons hidden in tiny card headers were
   // the original DX bug.
-  const [edits, setEdits] = useState<NodeLabels>({});
-  const baseline = useMemo(() => fromNodes(nodes.data ?? []), [nodes.data]);
-  const baselineRef = useRef(baseline);
-
-  // Re-baseline when the server data changes AND the user has no
-  // pending edits. Otherwise typing would get clobbered every
-  // refetch.
-  useEffect(() => {
-    const dirtyAny = Object.keys(edits).length > 0;
-    if (!dirtyAny) {
-      baselineRef.current = baseline;
-      setEdits({});
-    } else {
-      baselineRef.current = baseline;
-    }
-  }, [baseline]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [edits, setEdits] = useState<LabelEdits>({});
 
   // The server endpoint takes ONE node at a time. We fan out a Save
   // by submitting a mutation per dirty node and tracking aggregate
@@ -152,12 +122,11 @@ export function NodesView() {
     setSaving(true);
     try {
       const warnings: string[] = [];
-      for (const [nodeName, labels] of Object.entries(edits)) {
-        const body = {
-          labels: Object.fromEntries(
-            labels.filter((l) => l.key.trim()).map((l) => [l.key.trim(), l.value])
-          ),
-        };
+      // The PUT replaces a node's labels, so start from what they are now.
+      const now = await qc.fetchQuery({ queryKey: nodesQueryKey, queryFn: getNodes, staleTime: 0 });
+      for (const [nodeName, { rows, base }] of Object.entries(edits)) {
+        const node = now.find((n) => n.name === nodeName);
+        const body = { labels: labelMap(rebaseLabels(rows, base, node?.kusoLabels ?? base)) };
         // 200 + {warning} = labels landed but the region taint didn't.
         const res = await api<{ warning?: string } | undefined>(
           `/api/kubernetes/nodes/${encodeURIComponent(nodeName)}/labels`,
@@ -186,19 +155,17 @@ export function NodesView() {
   const dirtyCount = Object.keys(edits).length;
   useUnsavedGuard("node-labels", dirtyCount > 0, { label: "Node labels", onDiscard: () => setEdits({}) });
 
-  // Each NodeCard reads from edits[node] when present, else baseline.
-  const labelsFor = (n: NodeSummary): Label[] =>
-    edits[n.name] ?? baseline[n.name] ?? [];
-  const setLabels = (n: NodeSummary, next: Label[]) => {
-    const baseSer = serialize(baseline[n.name] ?? []);
-    const nextSer = serialize(next);
+  // An open edit follows label changes made elsewhere meanwhile.
+  const labelsFor = (n: NodeSummary): NodeLabel[] => {
+    const edit = edits[n.name];
+    return edit ? rebaseLabels(edit.rows, edit.base, n.kusoLabels ?? {}) : labelRows(n.kusoLabels ?? {});
+  };
+  const setLabels = (n: NodeSummary, rows: NodeLabel[]) => {
+    const base = n.kusoLabels ?? {};
     setEdits((cur) => {
       const copy = { ...cur };
-      if (nextSer === baseSer) {
-        delete copy[n.name];
-      } else {
-        copy[n.name] = next;
-      }
+      if (sameLabels(labelMap(rows), base)) delete copy[n.name];
+      else copy[n.name] = { rows, base };
       return copy;
     });
   };
@@ -374,8 +341,8 @@ function NodeCard({
   advisoryFailed,
 }: {
   node: NodeSummary;
-  labels: Label[];
-  onChange: (next: Label[]) => void;
+  labels: NodeLabel[];
+  onChange: (next: NodeLabel[]) => void;
   isDirty: boolean;
   advisory?: NodeUpdateAdvisory;
   advisoryFailed?: boolean;
@@ -635,8 +602,8 @@ function ChipStrip({
   labels,
   onChange,
 }: {
-  labels: Label[];
-  onChange: (next: Label[]) => void;
+  labels: NodeLabel[];
+  onChange: (next: NodeLabel[]) => void;
 }) {
   const [adding, setAdding] = useState(false);
   const [draftKey, setDraftKey] = useState("");
@@ -716,7 +683,7 @@ function ChipStrip({
   );
 }
 
-function Chip({ label, onRemove }: { label: Label; onRemove: () => void }) {
+function Chip({ label, onRemove }: { label: NodeLabel; onRemove: () => void }) {
   // region is special — server-side it auto-applies a matching
   // NoSchedule taint. Surface that with the MapPin icon so users
   // know this chip means more than "metadata."
@@ -1505,7 +1472,7 @@ function AddNodeModal({
           )}
 
           {output && (
-            <pre className="max-h-48 overflow-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 font-mono text-xs text-[var(--text-secondary)]">
+            <pre tabIndex={0} role="region" aria-label="Command output" className="max-h-48 overflow-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 font-mono text-xs text-[var(--text-secondary)]">
               {output}
             </pre>
           )}

@@ -11,6 +11,7 @@ import { toastError } from "@/lib/errors";
 import { relativeTime } from "@/lib/format";
 import { toast } from "@/lib/toast";
 import { cn } from "@/lib/utils";
+import { AnsiText } from "@/components/logs/AnsiText";
 
 const PHASE_TONE: Record<string, StatusChipTone> = { Running: "building", Succeeded: "success", Failed: "danger" };
 
@@ -149,8 +150,8 @@ function RunLog({ project, path, run }: { project: string; path: string; run: Cr
               : "The run's pod is gone, so its output can't be read here."}
         </p>
       ) : (
-        <pre className="max-h-64 overflow-auto font-mono text-xs whitespace-pre-wrap text-[var(--text-primary)]">
-          {lines.join("\n")}
+        <pre tabIndex={0} role="region" aria-label="Run output" className="max-h-64 overflow-auto font-mono text-xs whitespace-pre-wrap text-[var(--text-primary)]">
+          <AnsiText text={lines.join("\n")} />
         </pre>
       )}
     </div>

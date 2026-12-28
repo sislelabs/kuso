@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { Select } from "@/components/ui/select";
 import { updateAddon } from "@/features/projects";
 import { Button } from "@/components/ui/button";
+import { AnsiText } from "@/components/logs/AnsiText";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
@@ -81,8 +82,8 @@ function LogBlock({ log }: { log: AddonLog }) {
         {log.previous && <span className="text-[var(--warning)]"> · before its last restart</span>}
       </p>
       {log.lines.length > 0 ? (
-        <pre tabIndex={0} aria-label={`Log of ${log.pod}`} className="max-h-96 overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-xs text-[var(--text-primary)]">
-          {log.lines.join("\n")}
+        <pre tabIndex={0} role="region" aria-label={`Log of ${log.pod}`} className="max-h-96 overflow-auto whitespace-pre-wrap break-words p-3 font-mono text-xs text-[var(--text-primary)]">
+          <AnsiText text={log.lines.join("\n")} />
         </pre>
       ) : (
         <p className="px-3 py-3 text-xs text-[var(--text-secondary)]">{log.error ?? "Nothing logged yet."}</p>
@@ -125,8 +126,8 @@ export function AddonProblemCard({
                 Last log lines of <span className="font-mono">{words.pod}</span>
                 {words.previous ? " before its last restart" : ""}
               </p>
-              <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2.5 font-mono text-xs text-[var(--text-primary)]">
-                {words.lines.join("\n")}
+              <pre tabIndex={0} role="region" aria-label="Last log lines" className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2.5 font-mono text-xs text-[var(--text-primary)]">
+                <AnsiText text={words.lines.join("\n")} />
               </pre>
             </div>
           )}

@@ -28,7 +28,7 @@ import {
   useStagedProject,
   type StagedService,
 } from "@/features/staged";
-import { buildServicePatch } from "@/components/service/overlay/settings/buildServicePatch";
+import { buildServicePatch, type StoredSettings } from "@/components/service/overlay/settings/buildServicePatch";
 import type { KusoEnvVar, KusoService } from "@/types/projects";
 import { useAddons, useProject } from "@/features/projects";
 import { addonShortByConnSecret, envScopesOf } from "@/components/service/envVarTransforms";
@@ -98,13 +98,18 @@ function stagedAgainst(before: string | null | undefined, sensitive: boolean): s
 
 // Form fields whose edit produces `patchKey`, so a per-row discard drops
 // exactly what made that row.
-function fieldsBehind(plan: ServicePlan, staged: StagedService, patchKey: string): string[] {
+function fieldsBehind(
+  plan: ServicePlan,
+  stored: StoredSettings,
+  staged: StagedService,
+  patchKey: string,
+): string[] {
   const fields = staged.settings?.fields ?? {};
   const full = JSON.stringify(plan.patch?.[patchKey as keyof typeof plan.patch]);
   return Object.keys(fields).filter((f) => {
     const rest = { ...fields };
     delete rest[f];
-    const res = buildServicePatch(overlaySettings(plan.baseline, rest), plan.baseline, {});
+    const res = buildServicePatch(overlaySettings(plan.baseline, rest), plan.baseline, stored);
     if ("error" in res) return true;
     return JSON.stringify(res.body[patchKey as keyof typeof res.body]) !== full;
   });
@@ -486,7 +491,7 @@ export function StagedReviewDialog({
                           }
                           check={check && <HealthcheckCheckLine check={check} />}
                           error={errors.settings}
-                          onDiscard={busy ? undefined : () => discardFields(service, fieldsBehind(plan, st, f))}
+                          onDiscard={busy ? undefined : () => discardFields(service, fieldsBehind(plan, svcByName.get(service)?.spec ?? {}, st, f))}
                         />
                       );
                     })}

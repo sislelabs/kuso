@@ -67,7 +67,7 @@ export function ChangeRequestsCard({ project, isProjectAdmin, me }: { project: s
                     {cr.query ? `?${cr.query}` : ""}
                   </code>
                   {cr.body?.trim() && (
-                    <pre className="mt-1 max-h-48 overflow-auto rounded bg-[var(--bg-tertiary)] px-2 py-1 font-mono">
+                    <pre tabIndex={0} role="region" aria-label="Request body" className="mt-1 max-h-48 overflow-auto rounded bg-[var(--bg-tertiary)] px-2 py-1 font-mono">
                       {prettyBody(cr.body)}
                     </pre>
                   )}

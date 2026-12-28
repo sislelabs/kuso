@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Input } from "@/components/ui/input";
+import { ValueField } from "@/components/ui/value-field";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
 import { useCan, Perms } from "@/features/auth";
@@ -177,14 +178,13 @@ export default function InstanceSecretsPage() {
               <FieldError {...f.error("key")} />
             </SettingsField>
             <SettingsField label="Value" htmlFor="instance-secret-value" hint="Write-only: it is never shown again.">
-              <Input
+              <ValueField
                 id="instance-secret-value"
                 value={newValue}
-                onChange={(e) => setNewValue(e.target.value)}
-                type="password"
+                onValueChange={setNewValue}
+                secret
                 placeholder="Paste the secret value"
                 className="font-mono"
-                spellCheck={false}
                 autoComplete="new-password"
               />
             </SettingsField>

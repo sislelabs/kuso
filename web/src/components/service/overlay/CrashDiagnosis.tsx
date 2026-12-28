@@ -7,6 +7,8 @@ import { fillCommand } from "@/lib/fix-command";
 import { CopyButton } from "@/components/ui/copy-button";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { AnsiText } from "@/components/logs/AnsiText";
+import { stripAnsi } from "@/components/logs/logParse";
 import { plainReason } from "@/lib/plain-status";
 import { missingVarFromCrash, needsMigrations } from "@/lib/quick-fix";
 import { QuickFixButtons, useMissingVarFixes } from "./QuickFixes";
@@ -74,7 +76,7 @@ function CrashDetails({
   const capability = cls?.kind === "missing_capability";
   const meaning = exitMeaning(crash.exitCode, crash.reason);
   // The server may have clipped the hint with an ellipsis.
-  const hint = cls?.lineHint?.trim().replace(/…$/, "");
+  const hint = cls?.lineHint && stripAnsi(cls.lineHint).trim().replace(/…$/, "");
   const plain = plainReason(crash.reason);
   const missingVar = missingVarFromCrash(cls?.kind === "missing_env" ? cls.summary : undefined, crash.log);
   const varFixes = useMissingVarFixes(project, service, missingVar);
@@ -169,13 +171,13 @@ function CrashDetails({
               </button>
             )}
           </div>
-          <pre className="max-h-48 overflow-auto bg-[var(--console-bg)] p-2 font-mono text-xs leading-relaxed text-[var(--console-fg)]">
+          <pre tabIndex={0} role="region" aria-label="Last lines before the crash" className="dark max-h-48 overflow-auto bg-[var(--console-bg)] p-2 font-mono text-xs leading-relaxed text-[var(--console-fg)]">
             {crash.log.map((l, i) => (
               <span
                 key={i}
-                className={cn("block whitespace-pre-wrap break-words", hint && l.includes(hint) && "bg-[var(--error)]/20")}
+                className={cn("block whitespace-pre-wrap break-words", hint && stripAnsi(l).includes(hint) && "bg-[var(--error)]/20")}
               >
-                {l}
+                <AnsiText text={l} />
               </span>
             ))}
           </pre>
@@ -188,8 +190,8 @@ function CrashDetails({
         </p>
       )}
       {crash.log.length === 0 && crash.terminationMessage && (
-        <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--console-bg)] p-2 font-mono text-xs leading-relaxed text-[var(--console-fg)]">
-          {crash.terminationMessage}
+        <pre tabIndex={0} role="region" aria-label="Last message of the container" className="dark max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--console-bg)] p-2 font-mono text-xs leading-relaxed text-[var(--console-fg)]">
+          <AnsiText text={crash.terminationMessage} />
         </pre>
       )}
     </div>

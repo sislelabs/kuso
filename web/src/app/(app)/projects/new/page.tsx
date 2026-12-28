@@ -37,7 +37,8 @@ import { slugifyServiceName } from "@/features/services/slug";
 import { useInstallations } from "@/features/github";
 import { HostClashHint } from "@/components/shared/HostClashHint";
 import { RuntimeIcon } from "@/components/service/RuntimeIcon";
-import { useCan, Perms } from "@/features/auth";
+import { useCan, useSession, Perms } from "@/features/auth";
+import { EmptyState } from "@/components/shared/EmptyState";
 import { defaultServiceHost, useInstanceDomain } from "@/lib/default-host";
 import { hostScheme } from "@/lib/host-scheme";
 import { defaultServiceName } from "@/lib/default-service-name";
@@ -74,6 +75,22 @@ const monoInputClass = "h-9 font-mono text-[13px]";
 // service + first build in one step). Templates, compose and archive
 // imports and an empty project sit below as secondary options.
 export default function NewProjectPage() {
+  const session = useSession();
+  const canCreate = useCan("projects:create");
+  if (canCreate) return <NewProject />;
+  if (session.isPending) return null;
+  return (
+    <EmptyState
+      page
+      icon={<FolderPlus />}
+      title="You can't create projects"
+      description="Your role can work in the projects you were added to. Ask an instance admin for the editor role to create new ones."
+      primaryAction={{ label: "Back to projects", href: "/projects" }}
+    />
+  );
+}
+
+function NewProject() {
   const router = useRouter();
   const qc = useQueryClient();
   const create = useCreateProject();

@@ -43,6 +43,9 @@ function renderBlock(b: Block, key: number): ReactNode {
       return (
         <pre
           key={key}
+          tabIndex={0}
+          role="region"
+          aria-label="Code"
           className="overflow-x-auto rounded-sm border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 font-mono text-xs text-[var(--text-primary)]"
         >
           {b.value}

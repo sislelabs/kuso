@@ -14,9 +14,9 @@ import { friendlyApiError } from "@/features/projects/names";
 import { discardService } from "@/features/staged";
 import { toastDeleted, type BinnedItem } from "@/features/trash";
 import { serviceShortName } from "@/lib/utils";
-import { resourceGroup } from "@/lib/env-group";
 import { Section, Code } from "./_primitives";
 import { envGroupCopies, exclusiveAddons, serviceEnvs } from "./deletePlan";
+import { CopiesNotice, copiesBlocked, useCopiesRefusal, useCopyPlans } from "./CopiesNotice";
 
 // DangerSection deletes the service (and only the service). The confirm
 // dialog lists exactly what the server's DeleteService tears down
@@ -49,7 +49,11 @@ export function DangerSection({
   const crons = useServiceCrons(open ? project : "", service);
   const envs = useEnvironments(project);
   const [alsoDelete, setAlsoDelete] = useState<string[]>([]);
+  const [withCopies, setWithCopies] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const [working, setWorking] = useState(false);
+  const plans = useCopyPlans(project, open ? service : "");
+  const copiesRefusal = useCopiesRefusal(project);
 
   const volumes = svc.data?.spec.volumes ?? [];
   const varCount = (svc.data?.spec.envVars ?? []).length;
@@ -67,7 +71,10 @@ export function DangerSection({
     () => exclusiveAddons(project, service, services.data ?? [], addons.data ?? []),
     [project, service, services.data, addons.data],
   );
-  const kept = (addons.data ?? []).filter((a) => !alsoDelete.includes(a.metadata.name));
+  const leaving = plans.flatMap((p) => p.databases);
+  const kept = (addons.data ?? []).filter(
+    (a) => !alsoDelete.includes(a.metadata.name) && !leaving.includes(serviceShortName(project, a.metadata.name)),
+  );
   const copies = useMemo(() => envGroupCopies(project, service, services.data ?? []), [project, service, services.data]);
   const otherServices = (services.data ?? []).filter(
     (s) => serviceShortName(project, s.metadata.name) !== service && !copies.includes(s),
@@ -77,9 +84,11 @@ export function DangerSection({
     setWorking(true);
     let binned: BinnedItem | null;
     try {
-      binned = await del.mutateAsync();
+      binned = await del.mutateAsync({ withEnvironments: withCopies && plans.length > 0 });
     } catch (e) {
-      toastError(e, "Failed to delete the service");
+      const reason = copiesRefusal(e);
+      setRefusal(reason);
+      if (!reason) toastError(e, "Failed to delete the service");
       setWorking(false);
       return;
     }
@@ -131,6 +140,8 @@ export function DangerSection({
           title={canWrite ? undefined : "Your role can't delete services"}
           onClick={() => {
             setAlsoDelete([]);
+            setWithCopies(false);
+            setRefusal(null);
             setOpen(true);
           }}
         >
@@ -142,6 +153,7 @@ export function DangerSection({
         title={`Delete ${service}?`}
         body={
           <div className="max-h-[50vh] space-y-4 overflow-y-auto pr-1 text-[13px]">
+            <CopiesNotice plans={plans} confirmed={withCopies} onConfirmedChange={setWithCopies} refusal={refusal} />
             <div className="space-y-2">
               <p className="font-medium text-[var(--text-primary)]">Moved to the recycle bin</p>
               <p className="text-xs text-[var(--text-secondary)]">
@@ -153,12 +165,6 @@ export function DangerSection({
                   title={`${myEnvs.length || "All"} environment${myEnvs.length === 1 ? "" : "s"}`}
                   detail={myEnvs.length > 0 ? myEnvs.map((e) => e.label).join(", ") : "production and any previews"}
                 />
-                {copies.length > 0 && (
-                  <PlanItem
-                    title={`Its copies in ${copies.map((c) => resourceGroup(c.metadata.labels)).join(", ")}`}
-                    detail="Each environment's own copy of this service, with its volumes and variables"
-                  />
-                )}
                 <PlanItem
                   title={volumes.length === 0 ? "No volumes" : `${volumes.length} volume${volumes.length === 1 ? "" : "s"} and their data`}
                   detail={
@@ -246,6 +252,7 @@ export function DangerSection({
         }
         confirmLabel={alsoDelete.length > 0 ? `Delete service and ${alsoDelete.length} addon${alsoDelete.length === 1 ? "" : "s"}` : "Delete service"}
         typeToConfirm={service}
+        blocked={copiesBlocked(plans, withCopies)}
         pending={working || del.isPending}
         onConfirm={() => void onDelete()}
         onCancel={() => {

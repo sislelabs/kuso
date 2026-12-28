@@ -3,11 +3,22 @@
 import { Select } from "@/components/ui/select";
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { connectionURLKey, createAddon, noBackupNote, POSTGRES_VERSIONS, type CreateAddonBody } from "@/features/addons";
+import {
+  connectionURLKey,
+  createAddon,
+  createdAddonKeys,
+  noBackupNote,
+  POSTGRES_VERSIONS,
+  takeovers,
+  useSubscribedAddonsForServices,
+  type CreateAddonBody,
+  type Takeover,
+} from "@/features/addons";
 import { connectServices } from "@/features/addons/connectServices";
 import { api } from "@/lib/api-client";
 import { AddonIcon, addonLabel } from "@/components/addon/AddonIcon";
 import { RetainedAddons } from "@/components/addon/RetainedAddons";
+import { TakeoverNote } from "@/components/addon/TakeoverNote";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { Callout } from "@/components/ui/callout";
@@ -21,7 +32,8 @@ import {
 } from "@/components/ui/dialog";
 import { Plus } from "lucide-react";
 import { toast } from "sonner";
-import { useEnvGroups, useServices } from "@/features/projects";
+import { useAddons, useEnvGroups, useServices } from "@/features/projects";
+import { useServiceVarSources } from "@/features/services";
 import { isProductionResource } from "@/lib/env-group";
 import { cn, serviceShortName } from "@/lib/utils";
 
@@ -133,6 +145,7 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
       setVersion("");
       setHA(false);
       setStorageSize("");
+      setVariant("");
       setRequireTLS(false);
       setConnectTo(null);
     }
@@ -165,32 +178,52 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [kind, open, availableInstanceNames.length]);
 
+  const newBody = (): CreateAddonBody => {
+    const body: CreateAddonBody = { name, kind };
+    if (mode === "external") {
+      body.externalCredentials = { [connectionURLKey(kind)]: extURL.trim() };
+    } else if (mode === "instance") {
+      body.useInstanceAddon = instName.trim();
+    } else {
+      if (version.trim()) body.version = version.trim();
+      if (ha) body.ha = true;
+      if (storageSize.trim()) body.storageSize = storageSize.trim();
+      if (kind === "postgres" && requireTLS) body.tls = "require";
+      if (kind === "postgres" && variant) body.variant = variant;
+    }
+    return body;
+  };
+
   const serviceList = useServices(project);
   const services = (serviceList.data ?? [])
     .filter((s) => isProductionResource(s.metadata.labels))
     .map((s) => serviceShortName(project, s.metadata.name))
     .sort();
-  // A lone service most likely wants it; with several, the user picks.
+  // What connecting would take away from the databases each service uses now;
+  // undefined while that isn't known.
+  const addonList = useAddons(open ? project : "");
+  const wanted = open && !!kind ? services : [];
+  const varSources = useServiceVarSources(project, wanted, "production", open);
+  const subscriptions = useSubscribedAddonsForServices(project, wanted);
+  const takes = new Map<string, Takeover[] | undefined>(
+    wanted.map((svc, i) => {
+      const vars = varSources[i]?.data?.envVars;
+      const subscribed = subscriptions[i]?.data?.subscribed;
+      if (!vars || !subscribed || !addonList.data) return [svc, undefined];
+      const connected = addonList.data
+        .map((a) => ({ name: serviceShortName(project, a.metadata.name), kind: a.spec.kind ?? "" }))
+        .filter((a) => subscribed.includes(a.name));
+      return [svc, takeovers(name.trim(), createdAddonKeys(newBody()), vars, connected)];
+    }),
+  );
+  const unchecked = wanted.filter((_, i) => varSources[i]?.isError || subscriptions[i]?.isError || addonList.isError);
+  // A lone service most likely wants it, unless that would move it off a
+  // database it already uses; with several, the user picks.
   const [connectTo, setConnectTo] = useState<ReadonlySet<string> | null>(null);
-  const connect = connectTo ?? new Set(services.length === 1 ? services : []);
+  const connect = connectTo ?? new Set(services.length === 1 && takes.get(services[0])?.length === 0 ? services : []);
 
   const create = useMutation({
-    mutationFn: () => {
-      const body: CreateAddonBody = { name, kind };
-      if (mode === "external") {
-        body.externalCredentials = { [connectionURLKey(kind)]: extURL.trim() };
-      } else if (mode === "instance") {
-        body.useInstanceAddon = instName.trim();
-      }
-      if (mode === "managed") {
-        if (version.trim()) body.version = version.trim();
-        if (ha) body.ha = true;
-        if (storageSize.trim()) body.storageSize = storageSize.trim();
-        if (kind === "postgres" && requireTLS) body.tls = "require";
-        if (kind === "postgres" && variant) body.variant = variant;
-      }
-      return createAddon(project, body);
-    },
+    mutationFn: () => createAddon(project, newBody()),
     onSuccess: async () => {
       const verb = mode === "external" ? "added" : mode === "instance" ? "provisioned" : "created";
       const failed = await connectServices(project, name, services, connect);
@@ -261,7 +294,18 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
                   <button
                     key={k}
                     type="button"
+                    aria-pressed={active}
                     onClick={() => {
+                      if (k !== kind) {
+                        // These were picked for the other kind.
+                        setVersion("");
+                        setVariant("");
+                        setConnectTo(null);
+                        if (mode === "instance" && k !== "postgres") {
+                          setMode("managed");
+                          setInstName("");
+                        }
+                      }
                       setKind(k);
                       clearError("kind");
                       clearError("name");
@@ -596,6 +640,9 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
             <ConnectServices
               services={services}
               connect={connect}
+              addon={name.trim() || kind || "the new database"}
+              takes={takes}
+              unchecked={unchecked}
               onToggle={(svc, on) =>
                 setConnectTo((prev) => {
                   const next = new Set(prev ?? connect);
@@ -642,14 +689,26 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
 function ConnectServices({
   services,
   connect,
+  addon,
+  takes,
+  unchecked,
   onToggle,
 }: {
   services: readonly string[];
   connect: ReadonlySet<string>;
+  addon: string;
+  // Per service, the variables connecting it moves off another database.
+  takes: ReadonlyMap<string, Takeover[] | undefined>;
+  // Services whose current variables couldn't be read.
+  unchecked: readonly string[];
   onToggle: (service: string, on: boolean) => void;
 }) {
   if (services.length === 0) return null;
   const n = services.filter((s) => connect.has(s)).length;
+  const moving = services.filter((s) => connect.has(s) && takes.get(s)?.length);
+  const unknown = services.filter((s) => connect.has(s) && unchecked.includes(s));
+  // Why the only service isn't ticked.
+  const kept = services.length === 1 && n === 0 ? takes.get(services[0]) : undefined;
   return (
     <fieldset className="space-y-1.5 px-4 pt-3">
       <legend className="text-xs font-medium text-[var(--text-primary)]">Connect to</legend>
@@ -668,9 +727,26 @@ function ConnectServices({
       </div>
       <p className="text-xs text-[var(--text-secondary)]">
         {n === 0
-          ? "No service gets its connection variables. Connect one later from the database's Overview."
+          ? kept?.length
+            ? `Off because ${services[0]} already uses ${kept.map((t) => t.from).join(" and ")} for the same variables.`
+            : "No service gets its connection variables. Connect one later from the database's Overview."
           : `${n === 1 ? "It restarts" : `These ${n} restart`} once to get the connection variables. The running version serves until the new one is ready.`}
       </p>
+      {moving.length > 0 && (
+        <Callout tone="warning" role="status" title={`${moving.join(", ")} ${moving.length === 1 ? "switches" : "switch"} database`}>
+          <div className="space-y-3">
+            {moving.map((s) => (
+              <TakeoverNote key={s} service={s} addon={addon} items={takes.get(s) ?? []} />
+            ))}
+          </div>
+        </Callout>
+      )}
+      {unknown.length > 0 && (
+        <Callout tone="warning" role="status">
+          Couldn&apos;t check which variables {unknown.join(", ")} {unknown.length === 1 ? "has" : "have"} now. If another
+          database sets the same ones, connecting replaces them.
+        </Callout>
+      )}
     </fieldset>
   );
 }

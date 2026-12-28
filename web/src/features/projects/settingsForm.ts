@@ -110,6 +110,10 @@ export function sectionPatch(
         // Services without their own repo inherit this; emptying the URL
         // clears it (the server ignores an empty defaultRepo).
         if (form.repoURL.trim()) {
+          // The server reads a missing branch as "leave alone".
+          if (!form.repoBranch.trim() && base.repoBranch) {
+            return { ok: false, error: "Enter the default branch, for example main." };
+          }
           body.defaultRepo = { url: form.repoURL.trim(), defaultBranch: form.repoBranch.trim() || undefined };
         } else if (base.repoURL) {
           body.clearDefaultRepo = true;
@@ -130,8 +134,8 @@ export function sectionPatch(
       }
       const branchChanged = changed("branchEnvsPattern") || changed("branchEnvsTtl");
       body.previews = {
-        enabled: form.previewsEnabled,
-        ttlDays: clampPreviewTtl(form.previewsTtl),
+        ...(changed("previewsEnabled") ? { enabled: form.previewsEnabled } : {}),
+        ...(changed("previewsTtl") ? { ttlDays: clampPreviewTtl(form.previewsTtl) } : {}),
         ...(changed("previewsDomain") ? { baseDomain: form.previewsDomain.trim() } : {}),
         ...(changed("previewsSkipDrafts") ? { skipDrafts: form.previewsSkipDrafts } : {}),
         ...(changed("previewsLabel") ? { requireLabel: form.previewsLabel.trim() } : {}),

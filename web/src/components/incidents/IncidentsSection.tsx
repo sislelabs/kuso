@@ -254,7 +254,7 @@ function IncidentDetail({ id }: { id: string }) {
       <div>
         <h4 className="mb-1 text-xs text-[var(--text-secondary)] font-medium">Findings</h4>
         {inc.findings ? (
-          <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 font-mono text-xs text-[var(--text-secondary)]">
+          <pre tabIndex={0} role="region" aria-label="Findings" className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 font-mono text-xs text-[var(--text-secondary)]">
             {inc.findings}
           </pre>
         ) : (
@@ -283,7 +283,7 @@ function IncidentDetail({ id }: { id: string }) {
           <summary className="cursor-pointer text-xs text-[var(--text-secondary)] font-medium">
             Context pack
           </summary>
-          <pre className="mt-1 max-h-64 overflow-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 font-mono text-xs text-[var(--text-secondary)]">
+          <pre tabIndex={0} role="region" aria-label="Context pack" className="mt-1 max-h-64 overflow-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 font-mono text-xs text-[var(--text-secondary)]">
             {contextJSON}
           </pre>
         </details>
