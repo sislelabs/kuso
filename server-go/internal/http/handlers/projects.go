@@ -2200,6 +2200,17 @@ func (h *ProjectsHandler) DeleteService(w http.ResponseWriter, r *http.Request) 
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
+	if r.URL.Query().Get("withEnvironments") != "true" {
+		err := h.Svc.CheckNoCopies(ctx, project, service, keepsInBin(r, h.Bin))
+		if has, ok := errors.AsType[*projects.HasCopiesError](err); ok {
+			writeErrExtra(w, http.StatusConflict, has.Error(), "has_environments", map[string]any{"environments": has.Copies})
+			return
+		}
+		if err != nil {
+			h.fail(w, "delete service", err)
+			return
+		}
+	}
 	if moveToBin(ctx, w, r, h.Bin, h.Audit, trash.KindService, project, service, false) {
 		return
 	}

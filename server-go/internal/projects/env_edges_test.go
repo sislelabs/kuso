@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -138,5 +139,23 @@ func TestBuildOfImageFindsTheServicesBuild(t *testing.T) {
 	st := &servingState{ns: "kuso", project: "alpha", service: "web", svc: &kube.KusoService{}}
 	if got := s.buildOfImage(context.Background(), st, &kube.KusoImage{Repository: "reg/alpha/web", Tag: "1"}); got != "alpha-web-1" {
 		t.Errorf("build of the image = %q, want alpha-web-1", got)
+	}
+}
+
+func TestCheckNoCopiesNamesTheDatabaseThatGoes(t *testing.T) {
+	ctx := context.Background()
+	s := fakeServiceWithSecrets(t, nil, seedProject("alpha", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
+		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
+		seedGroupService("alpha", "web-qa", "qa", "web"), seedGroupEnv("alpha", "web-qa", "qa", ""),
+		typedSeed(kube.GVRAddons, "KusoAddon", "alpha-pg-qa", &kube.KusoAddon{
+			ObjectMeta: metav1.ObjectMeta{Name: "alpha-pg-qa", Namespace: "kuso", Labels: map[string]string{labelProject: "alpha", labelEnv: "qa"}},
+			Spec:       kube.KusoAddonSpec{Project: "alpha", Kind: "postgres"}}))
+	err := s.CheckNoCopies(ctx, "alpha", "web", false)
+	if !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "qa environment") || !strings.Contains(err.Error(), "pg-qa") {
+		t.Errorf("err = %v, want a refusal naming qa and pg-qa", err)
+	}
+	if err := s.CheckNoCopies(ctx, "alpha", "web-qa", false); err != nil {
+		t.Errorf("a copy itself: %v", err)
 	}
 }
