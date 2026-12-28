@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -200,4 +201,38 @@ func TestForwarderLineUsesKubeletTimestampAndEnvMeta(t *testing.T) {
 	if !l.Ts.Equal(emitted) || l.Service != "web" || l.Env != "shop-web-production" || l.EnvKind != "production" || l.Observed.IsZero() {
 		t.Fatalf("line meta wrong: %+v", l)
 	}
+}
+
+// Editing a drain that hangs or fails is how it gets fixed: the batch it was
+// sending goes to the new config instead of being dropped.
+func TestForwarderEditHandsOverTheBatchBeingSent(t *testing.T) {
+	started := make(chan struct{})
+	del := &urlDeliverer{started: started}
+	f := newTestForwarder(del, 2, 100, 10*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer func() { cancel(); f.Wait() }()
+	f.Apply(ctx, []Drain{{ID: "d1", Type: TypeHTTP, Enabled: true, URL: "https://hangs.example"}})
+	f.Tap(tapLine("shop", "a"))
+	f.Tap(tapLine("shop", "b"))
+	<-started
+	f.Apply(ctx, []Drain{{ID: "d1", Type: TypeHTTP, Enabled: true, URL: "https://ok.example"}})
+	waitFor(t, "both lines through the new config", func() bool { return del.sent.Load() == 2 })
+	if d := f.Dropped("d1"); d != 0 {
+		t.Errorf("dropped = %d, want 0", d)
+	}
+}
+
+type urlDeliverer struct {
+	started chan struct{}
+	sent    atomic.Int64
+}
+
+func (u *urlDeliverer) Deliver(ctx context.Context, d Drain, lines []Line) (int, error) {
+	if d.URL == "https://hangs.example" {
+		close(u.started)
+		<-ctx.Done()
+		return len(lines), ctx.Err()
+	}
+	u.sent.Add(int64(len(lines)))
+	return 0, nil
 }
