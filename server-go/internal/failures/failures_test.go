@@ -576,6 +576,11 @@ func TestClassify_CloneUnreachable(t *testing.T) {
 	if c.Remediation == nil {
 		t.Error("want a remediation")
 	}
+	// The host was reached and said no.
+	c = Classify([]string{"fatal: unable to access 'https://github.com/acme/reports.git/': The requested URL returned error: 403"}, Signal{})
+	if c.Kind != KindCloneUnreachable || !strings.Contains(c.Summary, "HTTP 403") || !strings.Contains(c.Remediation.Title, "access") {
+		t.Errorf("403 = %+v", c)
+	}
 }
 
 // scubatony 319fea9 (2026-11-10): a clean frozen install, the image

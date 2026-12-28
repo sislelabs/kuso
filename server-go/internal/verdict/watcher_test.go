@@ -73,7 +73,17 @@ func (m *memStore) SetDeployVerdictGuard(_ context.Context, id int64, guard, det
 
 func (m *memStore) PruneDeployVerdicts(context.Context, time.Time) (int64, error) { return 0, nil }
 
-func (m *memStore) NewErrorFingerprints(context.Context, string, string, string, time.Time, time.Time, time.Duration, int) ([]db.NewErrorGroup, error) {
+func (m *memStore) SupersedeDeployVerdicts(_ context.Context, namespace, envName string, servingSince time.Time, state, summary string, at time.Time) error {
+	for i := range m.rows {
+		r := &m.rows[i]
+		if r.Namespace == namespace && r.EnvName == envName && r.ServingSince.Before(servingSince) && r.State == StateWatching {
+			r.State, r.Summary, r.DecidedAt = state, summary, at
+		}
+	}
+	return nil
+}
+
+func (m *memStore) NewErrorFingerprints(context.Context, string, string, string, db.ReplicaSetRef, time.Time, time.Time, time.Duration, int) ([]db.NewErrorGroup, error) {
 	return nil, nil
 }
 
@@ -392,11 +402,11 @@ func TestWatcherStart_StaleNonBumpBaselineNotReported(t *testing.T) {
 // deadlineStore refuses an expired context, as database/sql does.
 type deadlineStore struct{ *memStore }
 
-func (s deadlineStore) NewErrorFingerprints(ctx context.Context, project, svc, env string, from, to time.Time, lookback time.Duration, limit int) ([]db.NewErrorGroup, error) {
+func (s deadlineStore) NewErrorFingerprints(ctx context.Context, project, svc, env string, rs db.ReplicaSetRef, from, to time.Time, lookback time.Duration, limit int) ([]db.NewErrorGroup, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	return s.memStore.NewErrorFingerprints(ctx, project, svc, env, from, to, lookback, limit)
+	return s.memStore.NewErrorFingerprints(ctx, project, svc, env, rs, from, to, lookback, limit)
 }
 
 // A version that accepts connections and never answers used up the whole

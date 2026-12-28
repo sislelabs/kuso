@@ -39,3 +39,15 @@ func TestPruneBuildLogs_KeepsLiveBuilds(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveBuildLog_KeepsALogWithBytesPostgresRefuses(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	if err := d.SaveBuildLog(ctx, "b1", "alpha", "web", "failed", "got \x00\x01\nparam\xe8tre\nERROR: test X"); err != nil {
+		t.Fatal(err)
+	}
+	got, err := d.GetBuildLog(ctx, "alpha", "b1")
+	if want := "got \x01\nparam\uFFFDtre\nERROR: test X"; err != nil || got != want {
+		t.Errorf("archived %q, %v; want %q", got, err, want)
+	}
+}

@@ -2,9 +2,12 @@ package builds
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"regexp"
 	"strings"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/kube"
@@ -258,15 +261,19 @@ func secretKeyRefOf(valueFrom map[string]any) (name, key string) {
 // literals verbatim, secret-sourced vars as kuso-secret-ref:// references
 // (the cluster read only proves the secret+key exist — plaintext is never
 // stamped onto the CR). Used at build-trigger to populate
-// KusoBuild.spec.buildEnv. A missing/unreadable secret just omits that var
-// (logged by the caller) — never fatal.
-func (s *Service) resolveBuildEnv(ctx context.Context, ns string, vars []kube.KusoEnvVar) map[string]string {
+// KusoBuild.spec.buildEnv. A var whose secret doesn't exist is omitted; one
+// whose secret can't be read is an error, so no build runs without it.
+func (s *Service) resolveBuildEnv(ctx context.Context, ns string, vars []kube.KusoEnvVar) (map[string]string, error) {
 	cache := map[string]map[string][]byte{}
+	var unreadable error
 	lookup := func(secret, key string) (string, bool) {
 		data, seen := cache[secret]
 		if !seen {
 			sec, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, secret, metav1.GetOptions{})
 			if err != nil {
+				if !apierrors.IsNotFound(err) {
+					unreadable = errors.Join(unreadable, fmt.Errorf("read secret %s for the build env: %w", secret, err))
+				}
 				cache[secret] = nil
 				return "", false
 			}
@@ -279,5 +286,6 @@ func (s *Service) resolveBuildEnv(ctx context.Context, ns string, vars []kube.Ku
 		b, ok := data[key]
 		return string(b), ok
 	}
-	return buildEnvFromVars(vars, lookup)
+	out := buildEnvFromVars(vars, lookup)
+	return out, unreadable
 }

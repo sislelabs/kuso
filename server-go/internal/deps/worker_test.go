@@ -773,3 +773,30 @@ func TestRunLeavesOutReposTheAppCannotAccess(t *testing.T) {
 		t.Errorf("err = %v, want ErrInaccessibleRepos naming ra2", err)
 	}
 }
+
+// A run asked for one service must not end the daily run it came between.
+func TestWorkerTick_ScopedRunKeepsTheDailyChain(t *testing.T) {
+	tw, cs := newTestWorker(t, true)
+	tw.ChunkRepos = 1
+	ctx := context.Background()
+	tw.tick(ctx)
+	completeAll(t, cs)
+	tw.now = tw.now.Add(30 * time.Second)
+	if n, err := tw.RunNow(ctx, "a", "web"); n != 1 || err != nil {
+		t.Fatal(n, err)
+	}
+	for range 5 {
+		completeAll(t, cs)
+		tw.now = tw.now.Add(time.Minute)
+		tw.tick(ctx)
+	}
+	ran := 0
+	for _, m := range tw.mints {
+		if m.inst == 7 && slices.Contains(m.repos, "ra2") {
+			ran++
+		}
+	}
+	if ran != 1 {
+		t.Errorf("the daily run's pending repo ran %d times, want 1; runs: %+v", ran, tw.mints)
+	}
+}

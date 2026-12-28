@@ -63,6 +63,9 @@ type reuseKeyFields struct {
 	Static     *kube.KusoStaticSpec     `json:"static"`
 	Buildpacks *kube.KusoBuildpacksSpec `json:"buildpacks"`
 	PublicEnv  []string                 `json:"publicEnv"`
+	// StrictBuildSecrets decides whether BuildEnv's credentials reach the
+	// Dockerfile's ARGs.
+	StrictBuildSecrets bool `json:"strictBuildSecrets"`
 	// Preview is empty for a non-preview build and names the pull request
 	// for a preview one. Preview builds use a per-preview buildkit cache
 	// namespace a PR can poison, so a production build must never copy a
@@ -118,7 +121,10 @@ func reuseKey(b *kube.KusoBuild) (string, bool) {
 		Static:     b.Spec.Static,
 		Buildpacks: b.Spec.Buildpacks,
 		PublicEnv:  publicEnv,
-		Preview:    reusePreviewScope(b),
+
+		StrictBuildSecrets: b.Spec.StrictBuildSecrets,
+
+		Preview: reusePreviewScope(b),
 	})
 	if err != nil {
 		return "", false

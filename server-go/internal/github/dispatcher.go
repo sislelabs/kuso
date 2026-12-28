@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	gogithub "github.com/google/go-github/v66/github"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -399,11 +400,11 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 	}
 	// [skip ci] / [ci skip] / [skip kuso] in the HEAD commit: kuso ignores
 	// the push entirely (no builds, no config-as-code apply).
-	if directive, ok := skipCIDirective(p.HeadCommit.Message); ok {
+	if directive, ok := SkipCIDirective(p.HeadCommit.Message); ok {
 		d.Logger.Info("push skipped by commit directive", "repo", repoFullName, "branch", branch, "directive", directive)
 		return nil
 	}
-	changes := parsePushChanges(body)
+	changes := ParsePushChanges(body)
 	var failed []error
 	for _, proj := range projects {
 		// Repo matching is now PER-SERVICE (multi-repo projects): a
@@ -579,7 +580,9 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 					// worker, a deleted service); anything else may pass
 					// on a redelivery, so the delivery must not be
 					// recorded as handled.
-					if !permanentBuildError(err) {
+					if permanentBuildError(err) {
+						d.notifyBuildRefused(proj.Name, short, fmt.Sprintf("the push of %s to %s", headSHA[:min(len(headSHA), 7)], branch), err)
+					} else {
 						failed = append(failed, fmt.Errorf("build %s/%s: %w", proj.Name, short, err))
 					}
 				}
@@ -592,6 +595,22 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 // permanentBuildError: a redelivery would be refused the same way.
 func permanentBuildError(err error) bool {
 	return errors.Is(err, builds.ErrInvalid) || errors.Is(err, builds.ErrNotFound)
+}
+
+// notifyBuildRefused reports a build a webhook asked for and that will never
+// start: the delivery counts as handled, so nothing else would say so.
+func (d *Dispatcher) notifyBuildRefused(project, service, what string, cause error) {
+	if d.Notifier == nil || errors.Is(cause, builds.ErrBuildsNothing) || errors.Is(cause, builds.ErrNotFound) {
+		return
+	}
+	d.Notifier.Emit(builds.EventEnvelope{
+		Type:     "build.failed",
+		Title:    fmt.Sprintf("Not built: %s/%s", project, service),
+		Body:     fmt.Sprintf("kuso did not build %s: %s", what, strings.TrimPrefix(cause.Error(), builds.ErrInvalid.Error()+": ")),
+		Project:  project,
+		Service:  service,
+		Severity: "error",
+	})
 }
 
 func (d *Dispatcher) onPullRequest(ctx context.Context, body []byte) error {
@@ -637,6 +656,7 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 		return fmt.Errorf("list projects: %w", err)
 	}
 	var failed []error
+	headChecked := false
 	for _, proj := range projects {
 		if pr.Project != "" && proj.Name != pr.Project {
 			continue
@@ -675,6 +695,10 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 			}
 			failed = append(failed, d.teardownPreview(ctx, &proj, svcItems, pr, previewsOn))
 			continue
+		}
+		if !headChecked {
+			headChecked = true
+			d.adoptPRHead(ctx, &proj, pr)
 		}
 		failed = append(failed, d.runBumpBuildChecks(ctx, &proj, svcItems, pr))
 		if !previewsOn || !previewActionDeploys(proj.Spec.Previews, pr) {
@@ -724,6 +748,33 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 		failed = append(failed, d.deployPreviews(ctx, &proj, svcItems, pr, requestedBase, previewsOn))
 	}
 	return errors.Join(failed...)
+}
+
+// adoptPRHead points a GitHub delivery at the pull request's current head: a
+// late or redelivered one names an older commit, which would replace the
+// newer one in the preview.
+func (d *Dispatcher) adoptPRHead(ctx context.Context, proj *kube.KusoProject, pr *PullRequestEvent) {
+	owner, name, ok := strings.Cut(pr.Repo, "/")
+	inst := pr.InstallationID
+	if inst == 0 && proj.Spec.GitHub != nil {
+		inst = proj.Spec.GitHub.InstallationID
+	}
+	if pr.Forge != nil || d.Client == nil || inst == 0 || !ok || pr.Number <= 0 {
+		return
+	}
+	cli, err := d.Client.Installation(inst)
+	if err == nil {
+		var cur *gogithub.PullRequest
+		cur, _, err = cli.PullRequests.Get(ctx, owner, name, pr.Number)
+		// The API can lag behind the delivery.
+		if head := cur.GetHead().GetSHA(); err == nil && head != "" && head != pr.HeadSHA && !cur.GetUpdatedAt().Before(pr.UpdatedAt) {
+			d.Logger.Info("pull request delivery names an older commit; using the current head", "repo", pr.Repo, "pr", pr.Number, "delivered", pr.HeadSHA, "head", head)
+			pr.HeadSHA = head
+		}
+	}
+	if err != nil {
+		d.Logger.Warn("current head of the pull request unavailable; using the delivery's", "repo", pr.Repo, "pr", pr.Number, "err", err)
+	}
 }
 
 // previewCandidate is a service a PR event deploys a preview for.
@@ -780,7 +831,7 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 				c := forge.ChangedFiles(ctx)
 				changes = &c
 			}
-			if ok, reason := pushTouchesService(paths, pushChanges{Known: changes.Known, Files: changes.Files}); !ok {
+			if ok, reason := pushTouchesService(paths, PushChanges{Known: changes.Known, Files: changes.Files}); !ok {
 				d.Logger.Info("preview skipped", "project", proj.Name, "service", short, "pr", pr.Number, "existing", existing, "reason", reason)
 				continue
 			}
@@ -1806,7 +1857,9 @@ func (d *Dispatcher) startPreviewBuild(ctx context.Context, ns string, proj *kub
 					"service", serviceFQN, "pr", pr.Number)
 			} else {
 				d.Logger.Warn("preview build trigger", "service", serviceFQN, "pr", pr.Number, "err", err)
-				if !permanentBuildError(err) {
+				if permanentBuildError(err) {
+					d.notifyBuildRefused(proj.Name, short, "the preview for "+t.String(), err)
+				} else {
 					buildErr = fmt.Errorf("build: %w", err)
 				}
 			}

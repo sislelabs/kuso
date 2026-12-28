@@ -324,6 +324,21 @@ func DeadlineExceeded(dep *appsv1.Deployment) bool {
 	return false
 }
 
+var progressedRE = regexp.MustCompile(`^ReplicaSet "([^"]+)" has successfully progressed`)
+
+// CurrentReplicaSet is the ReplicaSet whose rollout CompletedAt dates, ""
+// when the Deployment's condition doesn't name it.
+func CurrentReplicaSet(dep *appsv1.Deployment) string {
+	for _, c := range dep.Status.Conditions {
+		if c.Type == appsv1.DeploymentProgressing && c.Reason == "NewReplicaSetAvailable" {
+			if m := progressedRE.FindStringSubmatch(c.Message); m != nil {
+				return m[1]
+			}
+		}
+	}
+	return ""
+}
+
 // CompletedAt is when the Deployment's current ReplicaSet became
 // fully available; zero while a rollout is in flight or never finished.
 func CompletedAt(dep *appsv1.Deployment) time.Time {

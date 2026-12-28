@@ -109,6 +109,18 @@ func (d *DB) SetDeployVerdictGuard(ctx context.Context, id int64, guard, detail 
 	return nil
 }
 
+// SupersedeDeployVerdicts ends the checks of an environment's rollouts from
+// before servingSince that never got a verdict.
+func (d *DB) SupersedeDeployVerdicts(ctx context.Context, namespace, envName string, servingSince time.Time, state, summary string, at time.Time) error {
+	if _, err := d.ExecContext(ctx, `
+		UPDATE "DeployVerdict" SET "state"=$4, "summary"=$5, "decidedAt"=$6
+		WHERE "namespace"=$1 AND "envName"=$2 AND "servingSince" < $3 AND "state"='watching'`,
+		namespace, envName, servingSince.UTC(), state, summary, at.UTC()); err != nil {
+		return fmt.Errorf("supersede deploy verdicts: %w", err)
+	}
+	return nil
+}
+
 // LatestDeployVerdicts returns the newest row of every environment, keyed
 // "<namespace>/<envName>". It steps from one environment to the next on
 // DeployVerdict_env_idx instead of reading every row: it runs on each tick
@@ -238,11 +250,26 @@ type NewErrorGroup struct {
 	FirstSeen   time.Time `json:"firstSeen"`
 }
 
+// ReplicaSetRef names a Deployment's current ReplicaSet; Name "" when it
+// isn't known.
+type ReplicaSetRef struct{ Deployment, Name string }
+
+// maxPodPrefix is what the API server keeps of a generateName: the name
+// limit less its five random characters.
+const maxPodPrefix = 58
+
 // NewErrorFingerprints returns the error groups of an environment seen in
 // [from, to) and never in the lookback before from, most frequent first.
-func (d *DB) NewErrorFingerprints(ctx context.Context, project, serviceFQN, env string, from, to time.Time, lookback time.Duration, limit int) ([]NewErrorGroup, error) {
+// Pods of the Deployment's other ReplicaSets are left out: what a pod logs
+// while it is replaced says nothing about the version that replaces it.
+func (d *DB) NewErrorFingerprints(ctx context.Context, project, serviceFQN, env string, current ReplicaSetRef, from, to time.Time, lookback time.Duration, limit int) ([]NewErrorGroup, error) {
 	if limit <= 0 || limit > 50 {
 		limit = 10
+	}
+	currentPods, anyPods := "", ""
+	if current.Name != "" {
+		currentPods, anyPods = current.Name+"-", current.Deployment+"-"
+		currentPods = currentPods[:min(len(currentPods), maxPodPrefix)]
 	}
 	rows, err := d.QueryContext(ctx, `
 		SELECT e.fingerprint, MIN(e.message), SUM(e."count"), MIN(e.ts)
@@ -251,10 +278,12 @@ func (d *DB) NewErrorFingerprints(ctx context.Context, project, serviceFQN, env 
 		  AND NOT EXISTS (SELECT 1 FROM "ErrorEvent" p
 		      WHERE p.project=e.project AND p.service=e.service AND p.fingerprint=e.fingerprint
 		        AND p.ts >= $6 AND p.ts < $4)
+		  AND ($8 = '' OR starts_with(e.pod, $8) OR NOT starts_with(e.pod, $9)
+		       OR substr(e.pod, length($9) + 1) !~ '^[a-z0-9]{1,10}-?[a-z0-9]{5}$')
 		GROUP BY e.fingerprint
 		ORDER BY SUM(e."count") DESC, MIN(e.ts)
 		LIMIT $7`,
-		project, serviceFQN, env, from.UTC(), to.UTC(), from.Add(-lookback).UTC(), limit)
+		project, serviceFQN, env, from.UTC(), to.UTC(), from.Add(-lookback).UTC(), limit, currentPods, anyPods)
 	if err != nil {
 		return nil, fmt.Errorf("new error fingerprints: %w", err)
 	}
