@@ -899,17 +899,19 @@ var serviceDeleteCmd = &cobra.Command{
 			}
 		}
 		sort.Slice(envs, func(i, j int) bool { return envs[i].group < envs[j].group })
+		groups := make([]string, len(envs))
+		for i, e := range envs {
+			groups[i] = e.group
+		}
+		// A refusal answers with what would go too, not with the service list
+		// read to find that out.
+		jsonResult = map[string]any{"environments": groups}
 		prompt := fmt.Sprintf("Delete service %s/%s?", project, name)
 		if c, ok := copies[name]; ok {
 			prompt = fmt.Sprintf("Delete the %s environment of %s/%s?", c.group, project, c.base)
 		}
 		if len(envs) > 0 {
 			if !serviceDeleteWithEnvs {
-				groups := make([]string, len(envs))
-				for i, e := range envs {
-					groups[i] = e.group
-				}
-				jsonResult = map[string]any{"environments": groups}
 				return fmt.Errorf("deleting %s also deletes it from the %s %s, with that environment's databases when no other service is left in it; add --with-environments to do that",
 					name, envCopyGroups(envs), envWord(len(envs)))
 			}
@@ -918,6 +920,7 @@ var serviceDeleteCmd = &cobra.Command{
 		if err := confirmDestructive(serviceDeleteYes, prompt); err != nil {
 			return err
 		}
+		jsonResult = nil
 		resp, err := api.DeleteService(project, args[1], serviceDeleteWithEnvs)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("delete service: %w", err)
