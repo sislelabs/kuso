@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	"k8s.io/apimachinery/pkg/util/validation"
@@ -25,7 +26,8 @@ var ErrEnvNotFound = errors.New("kube: environment not found")
 //
 //  1. an env of this service labelled env=<env>;
 //  2. for a non-production group, the env labelled env=<env> on the group's
-//     clone "<fqn>-<env>" — so `logs web --env staging` reaches web-staging;
+//     clone of the service, normally "<fqn>-<env>", so `logs web --env staging`
+//     reaches web-staging;
 //  3. CR-name forms (<env>, <fqn>-<env>, <fqn>-pr-N) owned by this service —
 //     unlabelled legacy CRs and `web-staging --env production`.
 //
@@ -48,16 +50,14 @@ func (c *Client) ResolveServiceEnv(ctx context.Context, ns, project, service, en
 	if err != nil {
 		return nil, fmt.Errorf("list envs of %s: %w", project, err)
 	}
-	owners := []string{fqn}
-	if env != "production" {
-		owners = append(owners, fqn+"-"+env)
+	for i := range labelled {
+		if e := &labelled[i]; e.Spec.Project == project && e.Spec.Service == fqn {
+			return e, nil
+		}
 	}
-	for _, owner := range owners {
-		for i := range labelled {
-			e := &labelled[i]
-			if e.Spec.Project == project && e.Spec.Service == owner {
-				return e, nil
-			}
+	for i := range labelled {
+		if e := &labelled[i]; e.Spec.Project == project && IsGroupEnvOf(e, fqn, env) {
+			return e, nil
 		}
 	}
 
@@ -118,12 +118,37 @@ func (c *Client) ServiceEnvTarget(ctx context.Context, ns, project, service, env
 // AnnEnvGroupSource names the service an env group's copy was made from.
 const AnnEnvGroupSource = "kuso.sislelabs.com/env-group-source-service"
 
-// IsEnvGroupCopyOf reports whether svc is a copy an env group made of the
-// service sourceFQN of project.
-func IsEnvGroupCopyOf(svc *KusoService, project, sourceFQN string) bool {
+// AnnFirstCreated is on a renamed service: when the service it began as was
+// created. Its own creationTimestamp is the rename's, later than its copies'.
+const AnnFirstCreated = "kuso.sislelabs.com/first-created-at"
+
+// ServiceSince is when svc was created, under whatever name.
+func ServiceSince(svc *KusoService) time.Time {
+	if t, err := time.Parse(time.RFC3339, svc.Annotations[AnnFirstCreated]); err == nil {
+		return t
+	}
+	return svc.CreationTimestamp.Time
+}
+
+// IsEnvGroupCopyOf reports whether svc is a copy an env group made of source.
+// A copy older than source was made from another service that had the name.
+func IsEnvGroupCopyOf(svc, source *KusoService) bool {
 	g := svc.Labels[LabelEnv]
-	return svc.Name != sourceFQN && svc.Labels[LabelProject] == project && g != "" && g != "production" &&
-		svc.Annotations[AnnEnvGroupSource] == sourceFQN
+	return svc.Name != source.Name && g != "" && g != "production" &&
+		svc.Annotations[AnnEnvGroupSource] == source.Name && !svc.CreationTimestamp.Time.Before(ServiceSince(source))
+}
+
+// IsGroupEnvOf reports whether e is the env of group's copy of the service
+// sourceFQN. The copy keeps its name when the source is renamed, so the name
+// counts only where the source isn't recorded.
+func IsGroupEnvOf(e *KusoEnvironment, sourceFQN, group string) bool {
+	if group == "" || group == "production" || e.Labels[LabelEnv] != group || e.Spec.Service == sourceFQN {
+		return false
+	}
+	if src := e.Annotations[AnnEnvGroupSource]; src != "" {
+		return src == sourceFQN
+	}
+	return e.Spec.Service == sourceFQN+"-"+group
 }
 
 // EnvShownAs is the short service and env name e is shown under, as

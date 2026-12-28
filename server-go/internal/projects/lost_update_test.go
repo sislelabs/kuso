@@ -134,7 +134,7 @@ func TestSetEnvValue_RefClearsSupersededSecret(t *testing.T) {
 	}
 }
 
-// CON-05: a key set between the last-key read and the delete must survive.
+// CON-05: a key set just before the emptied Secret is deleted must survive.
 // The fake clientset ignores delete preconditions, so a reactor plays the
 // apiserver's part.
 func TestRemoveManagedSecretKey_LastKeyDeleteRace(t *testing.T) {
@@ -148,7 +148,7 @@ func TestRemoveManagedSecretKey_LastKeyDeleteRace(t *testing.T) {
 		if !raced.CompareAndSwap(false, true) {
 			return false, nil, nil
 		}
-		if err := cs.Tracker().Update(corev1.SchemeGroupVersion.WithResource("secrets"), connSecret(name, "OLD", "NEW"), "kuso"); err != nil {
+		if err := cs.Tracker().Update(corev1.SchemeGroupVersion.WithResource("secrets"), connSecret(name, "NEW"), "kuso"); err != nil {
 			t.Error(err)
 		}
 		if a.(k8stesting.DeleteActionImpl).DeleteOptions.Preconditions == nil {
@@ -156,8 +156,13 @@ func TestRemoveManagedSecretKey_LastKeyDeleteRace(t *testing.T) {
 		}
 		return true, nil, apierrors.NewConflict(schema.GroupResource{Resource: "secrets"}, name, errors.New("rv changed"))
 	})
-	if removed, err := s.removeManagedSecretKey(ctx, "kuso", "alpha", "web", "OLD"); err != nil || !removed {
-		t.Fatalf("remove = %v, %v", removed, err)
+	roll, err := s.removeManagedSecretKey(ctx, "kuso", "alpha", "web", "OLD")
+	if err != nil || !roll.Owed() {
+		t.Fatalf("remove = %v, %v", roll, err)
+	}
+	s.settleSecretRolls(ctx, "kuso", "alpha", "web", roll)
+	if !raced.Load() {
+		t.Fatal("the empty Secret was not deleted")
 	}
 	sec, err := cs.CoreV1().Secrets("kuso").Get(ctx, name, metav1.GetOptions{})
 	if err != nil {

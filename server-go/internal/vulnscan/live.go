@@ -102,10 +102,11 @@ func (l Live) ServiceImage(ctx context.Context, project, service, env string) (*
 	}
 	// The second is an env group's copy of the service (kube.ResolveServiceEnv).
 	var e *kube.KusoEnvironment
-	for _, short := range []string{service, service + "-" + env} {
+	fqn := kube.ServiceFQN(project, service)
+	for _, copied := range []bool{false, true} {
 		for i := range envs {
-			if e == nil && envs[i].Spec.Project == project && envs[i].Spec.Service == project+"-"+short {
-				e, service = &envs[i], short
+			if e == nil && envs[i].Spec.Project == project && (envs[i].Spec.Service == fqn || copied && kube.IsGroupEnvOf(&envs[i], fqn, env)) {
+				e, service = &envs[i], kube.ServiceShort(project, envs[i].Spec.Service)
 			}
 		}
 	}

@@ -469,7 +469,10 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				// changed, and mounted the production source instead.
 				prunedFrom = s.ensureEnvClones(ctx, ns, project, envScope, prunedFrom, subscribedAddons, addons.IsPreviewEnv(env))
 				if subscribedAddons != nil {
-					projectAddons := s.listProjectAddonConnSecrets(ctx, project)
+					projectAddons, err := s.listProjectAddonConnSecrets(ctx, project)
+					if err != nil {
+						return err
+					}
 					prunedFrom = filterEnvFromForSubscription(prunedFrom, subscribedAddons, projectAddons, project)
 				}
 				prunedFrom = addons.DropExcludedAddonConns(prunedFrom, env.Annotations)
@@ -527,8 +530,11 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 			// promotes pendingImage→image.
 			if changed.Image && svc.Spec.RegistryImage() && env.Annotations[kube.AnnOwnImage] == "" &&
 				(explicit.Image || !imageArrived(env, svc.Spec.Image) && !kube.DeployedSince(env, owed.savedAt())) {
-				if svc.Spec.Image != nil &&
-					svc.Spec.Release != nil && len(svc.Spec.Release.Command) > 0 {
+				hook := svc.Spec.Release
+				if env.Spec.Overrides.HasField(OverrideRelease) {
+					hook = env.Spec.Release
+				}
+				if svc.Spec.Image != nil && hook != nil && len(hook.Command) > 0 {
 					kube.SetPendingImage(env, svc.Spec.Image, "", time.Now())
 					// Setting the image again is how a user retries a
 					// release the watcher gave up on; drop its give-up
@@ -695,21 +701,32 @@ func (s *Service) propagateBaseDomain(ctx context.Context, project, oldBase, new
 		if newHost == env.Spec.Host {
 			continue
 		}
-		if err := s.checkHostsFree(ctx, project, env.Name, newHost); err != nil {
-			errs = append(errs, fmt.Errorf("env %s keeps %s: %w", env.Name, env.Spec.Host, err))
-			continue
-		}
-		// RMW retry so a status-patch race doesn't lose the new
-		// host while the helm-operator status-patches in parallel.
-		if _, uerr := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(live *kube.KusoEnvironment) error {
-			live.Spec.Host = newHost
-			live.Spec.TLSHosts = computeTLSHosts(live.Spec.Host, live.Spec.AdditionalHosts)
-			return nil
-		}); uerr != nil {
-			errs = append(errs, fmt.Errorf("update env %s: %w", env.Name, uerr))
+		if err := s.moveHost(ctx, ns, project, env, newHost); err != nil {
+			errs = append(errs, err)
 		}
 	}
 	return errors.Join(errs...)
+}
+
+func (s *Service) moveHost(ctx context.Context, ns, project string, env *kube.KusoEnvironment, newHost string) error {
+	ctx, unlock, err := s.lockHosts(ctx, ns, env.Name, newHost)
+	if err != nil {
+		return fmt.Errorf("env %s keeps %s: %w", env.Name, env.Spec.Host, err)
+	}
+	defer unlock()
+	if err := s.checkHostsFree(ctx, project, env.Name, newHost); err != nil {
+		return fmt.Errorf("env %s keeps %s: %w", env.Name, env.Spec.Host, err)
+	}
+	// RMW retry so a status-patch race doesn't lose the new
+	// host while the helm-operator status-patches in parallel.
+	if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, env.Name, func(live *kube.KusoEnvironment) error {
+		live.Spec.Host = newHost
+		live.Spec.TLSHosts = computeTLSHosts(live.Spec.Host, live.Spec.AdditionalHosts)
+		return nil
+	}); err != nil {
+		return fmt.Errorf("update env %s: %w", env.Name, err)
+	}
+	return nil
 }
 
 // propagateDefaultBranch restamps env.Spec.Branch on every owned env

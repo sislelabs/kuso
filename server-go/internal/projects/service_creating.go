@@ -67,8 +67,9 @@ func (s *Service) undoCreate(ctx context.Context, ns, project, service string, k
 	var errs []error
 	if s.Kube.Clientset != nil {
 		for _, k := range keys {
-			_, err := s.removeManagedSecretKey(ctx, ns, project, service, k)
+			roll, err := s.removeManagedSecretKey(ctx, ns, project, service, k)
 			errs = append(errs, err)
+			s.settleSecretRolls(ctx, ns, project, service, roll)
 		}
 		errs = append(errs, s.deleteRepoTokenSecret(ctx, ns, project, service))
 	}

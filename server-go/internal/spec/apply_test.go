@@ -313,6 +313,7 @@ type fakeProjects struct {
 	created        []projectsCreateCall
 	patched        []projectsPatchCall
 	deleted        []string
+	copies         map[string][]projects.ServiceCopy
 	envSet         []projectsEnvCall
 	// existing backs GetService for the mask-sentinel resolution tests:
 	// service name → live CR. Names absent from the map return an error.
@@ -341,6 +342,13 @@ func (f *fakeProjects) PatchService(_ context.Context, project, service string, 
 	return &kube.KusoService{}, nil
 }
 
+func (f *fakeProjects) CheckNoCopies(_ context.Context, project, service string, _ bool) error {
+	if copies := f.copies[service]; len(copies) > 0 {
+		return &projects.HasCopiesError{Project: project, Service: service, Copies: copies}
+	}
+	return nil
+}
+
 func (f *fakeProjects) DeleteService(_ context.Context, _, service string) error {
 	f.deleted = append(f.deleted, service)
 	return nil
@@ -364,6 +372,7 @@ type fakeAddons struct {
 	deleted []string
 	kept    []addons.RetainedAddon
 	adopted []string
+	back    kube.KusoAddonSpec // what a Reattach brings back
 }
 
 func (f *fakeAddons) ListRetained(context.Context, string) ([]addons.RetainedAddon, error) {
@@ -372,7 +381,7 @@ func (f *fakeAddons) ListRetained(context.Context, string) ([]addons.RetainedAdd
 
 func (f *fakeAddons) Reattach(_ context.Context, _, name string, _ addons.ReattachRequest) (*kube.KusoAddon, error) {
 	f.adopted = append(f.adopted, name)
-	return &kube.KusoAddon{}, nil
+	return &kube.KusoAddon{Spec: f.back}, nil
 }
 
 func (f *fakeAddons) Add(_ context.Context, _ string, req addons.CreateAddonRequest) (*kube.KusoAddon, error) {
@@ -675,5 +684,19 @@ func TestDiff_HealthcheckDefaultsAreNotAChange(t *testing.T) {
 	}
 	if renderHealthcheck(&kube.KusoHealthcheck{Path: "/", PeriodSeconds: 30}) == renderHealthcheck(live) {
 		t.Error("a real change is hidden")
+	}
+}
+
+// Pruning a service must not take staging's database along.
+func TestApply_PruneKeepsAnEnvironmentsDatabase(t *testing.T) {
+	fp := &fakeProjects{copies: map[string][]projects.ServiceCopy{"old": {{Environment: "qa", Service: "old-qa"}},
+		"web": {{Environment: "staging", Service: "web-staging", Addons: []string{"pg-staging"}}}}}
+	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
+	res, err := r.Apply(context.Background(), &Plan{ServicesToDelete: []string{"old", "web"}}, &File{Project: "alpha", Prune: true}, ApplyOpts{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(fp.deleted, []string{"old"}) || len(res.Errors) != 1 || !strings.Contains(res.Errors[0].Message, "staging") {
+		t.Errorf("deleted %v, errors %+v; want only old deleted and web refused", fp.deleted, res.Errors)
 	}
 }

@@ -101,6 +101,7 @@ var proposable = func() map[string]string {
 // never proposed: purge it from the bin once it is there.
 var proposableQuery = map[string][]string{
 	"DELETE /api/projects/{project}/addons/{addon}":                   {"confirm"},
+	"DELETE /api/projects/{project}/services/{service}":               {"withEnvironments"},
 	"DELETE /api/projects/{project}/services/{service}/secrets/{key}": {"env"},
 }
 

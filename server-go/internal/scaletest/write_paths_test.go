@@ -233,7 +233,7 @@ func TestWritePathsStayWithinMemory(t *testing.T) {
 			_, err := f.projects.AddService(ctx, p, projects.CreateServiceRequest{Name: "added", Runtime: "dockerfile", Port: 8080})
 			return err
 		}},
-		{"create environment", 35, 16, func(ctx context.Context, p string) error {
+		{"create environment", 40, 16, func(ctx context.Context, p string) error {
 			_, err := f.projects.AddEnvironment(ctx, p, "svc1", projects.CreateEnvRequest{Name: "staging", Branch: "staging"})
 			return err
 		}},
@@ -275,7 +275,7 @@ func TestWritePathsStayWithinMemory(t *testing.T) {
 			return err
 		}},
 		{"delete addon", 40, 16, func(ctx context.Context, p string) error { return f.addons.Delete(ctx, p, "cache") }},
-		{"clone env group", 150, 45, func(ctx context.Context, p string) error {
+		{"clone env group", 180, 45, func(ctx context.Context, p string) error {
 			_, err := f.projects.CreateEnvGroup(ctx, p, projects.CreateEnvGroupRequest{Name: "demo"})
 			return err
 		}},

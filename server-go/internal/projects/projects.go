@@ -175,6 +175,10 @@ type Service struct {
 	// revision history (single-tenant servers booting without DB).
 	RecordRevision func(ctx context.Context, project, kind, name, summary string, snapshot []byte)
 
+	// ServiceRenames reads project's recorded renames, oldest first. nil
+	// without a database.
+	ServiceRenames func(ctx context.Context, project string) ([]ServiceRename, error)
+
 	nsMu    sync.RWMutex
 	nsCache map[string]nsCacheEntry
 

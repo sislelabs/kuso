@@ -75,6 +75,8 @@ func TestWaitRollout(t *testing.T) {
 		"volume backup":               {[]string{`{"state":"stopped","stateDetail":"stopped while a volume backup runs; kuso starts it again afterwards"}`, ok}, "", ""},
 		"asleep":                      {[]string{`{"state":"sleeping"}`}, "", ""},
 		"render error":                {[]string{`{"state":"running","applyError":"template: boom"}`}, "apply_failed", "boom"},
+		"after a failed release hook": {[]string{`{"state":"release_failed","stateDetail":"last green build still serving","rolloutPending":"starting"}`, `{"state":"release_failed","stateDetail":"last green build still serving"}`}, "", ""},
+		"image held by its hook":      {[]string{`{"state":"release_failed","stateDetail":"migrate failed; the previous image keeps serving"}`}, "release_failed", "migrate failed"},
 		"running, pods not replaced":  {[]string{`{"state":"running","rolloutPending":"starting"}`, ok}, "", ""},
 	} {
 		t.Run(name, func(t *testing.T) {

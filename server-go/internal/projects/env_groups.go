@@ -514,18 +514,14 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 	// cloned service then mounts only what its source subscribes to.
 	var sharedConn, projectAddonConns []string
 	if s.AddonConnSecrets != nil {
-		if all, _ := s.AddonConnSecrets(ctx, project); len(all) > 0 {
-			projectAddonConns = all
-			for _, sec := range all {
-				// sec is "<project>-<addon>-conn". Recover short.
-				trimmed := strings.TrimSuffix(strings.TrimPrefix(sec, project+"-"), "-conn")
-				if trimmed == "" {
-					sharedConn = append(sharedConn, sec)
-					continue
-				}
-				if policy[trimmed] == AddonShared {
-					sharedConn = append(sharedConn, sec)
-				}
+		if projectAddonConns, err = s.AddonConnSecrets(ctx, project); err != nil {
+			return nil, failCreate(fmt.Errorf("list addons: %w", err))
+		}
+		for _, sec := range projectAddonConns {
+			// sec is "<project>-<addon>-conn". Recover short.
+			trimmed := strings.TrimSuffix(strings.TrimPrefix(sec, project+"-"), "-conn")
+			if trimmed == "" || policy[trimmed] == AddonShared {
+				sharedConn = append(sharedConn, sec)
 			}
 		}
 	}
@@ -885,7 +881,10 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 		if made[kube.GVREnvironments][envCRName] != nil {
 			createdEnv, err = s.Kube.GetKusoEnvironment(ctx, ns, envCRName)
 		} else {
-			createdEnv, err = s.Kube.CreateKusoEnvironmentOf(ctx, ns, createdClone, envCR)
+			createdEnv, err = s.createEnvWithHost(ctx, ns, project, envCR, s.checkHostsFree,
+				func(ctx context.Context, ns string, env *kube.KusoEnvironment) (*kube.KusoEnvironment, error) {
+					return s.Kube.CreateKusoEnvironmentOf(ctx, ns, createdClone, env)
+				})
 		}
 		if err != nil {
 			return nil, failCreate(fmt.Errorf("clone env for %s: %w", item.short, err))
@@ -1508,12 +1507,10 @@ func (s *Service) SetServiceBranchInEnv(ctx context.Context, project, env, servi
 	}
 	// serviceShort is the base service ("web") or its copy ("web-staging").
 	matchSvc := fmt.Sprintf("%s-%s-%s", project, serviceShort, env)
-	names := []string{matchSvc}
-	if strings.HasSuffix(serviceShort, "-"+env) {
-		names = append(names, project+"-"+serviceShort)
-	}
+	fqn := project + "-" + serviceShort
 	for i := range envs {
-		if !slices.Contains(names, envs[i].Spec.Service) {
+		named := envs[i].Spec.Service == fqn && (envs[i].Annotations[annEnvGroupSource] != "" || strings.HasSuffix(serviceShort, "-"+env))
+		if !named && !kube.IsGroupEnvOf(&envs[i], fqn, env) {
 			continue
 		}
 		envCRName, matchSvc = envs[i].Name, envs[i].Spec.Service

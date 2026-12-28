@@ -143,7 +143,8 @@ type envStateInput struct {
 //  6. release_failed — the release-hook gate held promotion; state
 //     is release_failed even while the last green
 //     image keeps serving (that serving is BY
-//     DESIGN and the detail says so).
+//     DESIGN and the detail says so). A later change
+//     that is still rolling out comes first.
 //  7. unknown        — no deployment info; can't reason further.
 //  8. deploying      — desired==0 without stop or sleep markers: a start
 //     the Deployment hasn't caught up with.
@@ -209,7 +210,10 @@ func deriveEnvState(in envStateInput) (string, string) {
 		}
 		return stateReleaseFailed, strings.TrimSuffix(in.ReleaseHook, "; the previous image keeps serving") + "; no replicas are ready"
 	}
-	if in.BuildPhase == "release-failed" {
+	// A change made after the failed build still rolls out; until it has,
+	// that is what the state is about.
+	rolling := in.HasReplicaInfo && (in.Rollout.InFlight || in.Updated < in.Desired)
+	if in.BuildPhase == "release-failed" && !rolling {
 		if in.Ready > 0 {
 			return stateReleaseFailed, "last green build still serving"
 		}
@@ -219,8 +223,11 @@ func deriveEnvState(in envStateInput) (string, string) {
 	// replicas are still serving, the state stays runtime-derived and
 	// the failure travels in the detail (see precedence 9).
 	failedNote := ""
-	if in.BuildPhase == "failed" {
+	switch in.BuildPhase {
+	case "failed":
 		failedNote = "latest build failed; "
+	case "release-failed":
+		failedNote = "release hook of the latest build failed; "
 	}
 	if !in.HasReplicaInfo {
 		if failedNote != "" {
@@ -235,13 +242,13 @@ func deriveEnvState(in envStateInput) (string, string) {
 		return stateDeploying, "starting: no replica requested yet"
 	}
 	if in.Ready == 0 {
-		if failedNote != "" {
+		if in.BuildPhase == "failed" && !rolling {
 			return stateBuildFailed, "nothing is running"
 		}
 		if in.PortHint != "" {
 			return stateDeploying, in.PortHint
 		}
-		return stateDeploying, fmt.Sprintf("0/%d replicas ready — rollout in progress", in.Desired)
+		return stateDeploying, fmt.Sprintf("%s0/%d replicas ready — rollout in progress", failedNote, in.Desired)
 	}
 	// Old pods still around next to fully-updated new ones (or a change
 	// the operator hasn't applied yet): the deployment arithmetic says

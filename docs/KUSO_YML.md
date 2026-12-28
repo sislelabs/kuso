@@ -9,7 +9,8 @@ Source of truth: `server-go/internal/spec/spec.go` (schema and parser) and `appl
 - **Strict parsing.** Unknown keys are an error, not a no-op, and so are unknown keys inside an `env` mapping. A typo fails `kuso apply` instead of being silently ignored.
 - **The file wins.** Every apply resets each service to exactly what the file says. If you leave a field out, the live value goes back to its default rather than keeping its old value. Edits made in the UI get overwritten on the next apply. The exceptions, which keep their live value when left out, say "left out = keep" below.
 - **One project per file.** `project` has to match the project you apply to. A second YAML document (`---`) is an error, and so are two services, addons or crons with the same name.
-- **Deletes are opt-in.** Services, addons and project crons that exist live but are missing from the file are deleted only when `prune: true`. Without it they are listed as "not pruned". With prune on, the CLI shows what it will delete and asks first. `--yes` skips the question, and you need it when not running on a TTY.
+- **Deletes are opt-in.** Services, addons and project crons that exist live but are missing from the file are deleted only when `prune: true`. Without it they are listed as "not pruned". With prune on, the CLI shows what it will delete and asks first. `--yes` skips the question, and you need it when not running on a TTY. A deleted service also goes from its environments (staging and the like), unless one of them would lose its databases with it: then apply keeps the service and says so.
+- **A new service that has something to build starts its first build**, unless you pass `kuso apply --no-build` (set its secrets first, then `kuso build trigger`). `--wait` waits for that build too.
 - `kuso apply --dry-run` prints the plan and writes nothing. Run it first.
 
 ## Applying on push

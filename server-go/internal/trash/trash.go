@@ -163,6 +163,10 @@ func (s *Service) Put(ctx context.Context, kind, project, name, by string, purge
 		if uerr == nil {
 			_, uerr = s.DB.DeleteTrashItem(context.WithoutCancel(ctx), it.ID)
 		}
+		if uerr != nil {
+			// Half moved: the next delete finishes it, a restore undoes it.
+			_ = s.DB.ExpireTrashClaim(context.WithoutCancel(ctx), project, kind, name)
+		}
 		return nil, errors.Join(err, uerr)
 	}
 	it.Changes = m.changes
@@ -560,6 +564,7 @@ func (s *Service) Restore(ctx context.Context, project, id string) (*db.TrashIte
 		return nil, err
 	}
 	if _, err := s.DB.DeleteTrashItem(ctx, it.ID); err != nil {
+		_ = s.DB.ExpireTrashClaim(context.WithoutCancel(ctx), it.Project, it.Kind, it.Name)
 		return nil, err
 	}
 	return it, nil

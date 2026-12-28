@@ -67,29 +67,33 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 				svc.Env[key] = EnvValue{Value: ref}
 			}
 		}
-		if gk, gerr := secSvc.GeneratedKinds(ctx, project, shortName); gerr == nil {
-			for key, kind := range gk {
-				if svc.Env == nil {
-					svc.Env = map[string]EnvValue{}
-				}
-				svc.Env[key] = EnvValue{Generate: kind}
+		gk, err := secSvc.GeneratedKinds(ctx, project, shortName)
+		if err != nil {
+			return nil, fmt.Errorf("read generated keys of %s: %w", shortName, err)
+		}
+		for key, kind := range gk {
+			if svc.Env == nil {
+				svc.Env = map[string]EnvValue{}
 			}
+			svc.Env[key] = EnvValue{Generate: kind}
 		}
 		// Every other key in the managed Secret (the unified env write's
 		// default storage) exports as {secret: true}: named so it isn't
 		// silently lost, never with its value. A key the CR also carries
 		// is skipped — the inline CR value shadows the Secret's.
 		if k.Clientset != nil {
-			if keys, kerr := secSvc.ListKeys(ctx, project, shortName, ""); kerr == nil {
-				for _, key := range keys {
-					if _, onCR := svc.Env[key]; onCR {
-						continue
-					}
-					if svc.Env == nil {
-						svc.Env = map[string]EnvValue{}
-					}
-					svc.Env[key] = EnvValue{Secret: true}
+			keys, err := secSvc.ListKeys(ctx, project, shortName, "")
+			if err != nil {
+				return nil, fmt.Errorf("list secret keys of %s: %w", shortName, err)
+			}
+			for _, key := range keys {
+				if _, onCR := svc.Env[key]; onCR {
+					continue
 				}
+				if svc.Env == nil {
+					svc.Env = map[string]EnvValue{}
+				}
+				svc.Env[key] = EnvValue{Secret: true}
 			}
 		}
 		f.Services = append(f.Services, svc)
@@ -111,12 +115,12 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 	}
 	sort.Slice(f.Addons, func(i, j int) bool { return f.Addons[i].Name < f.Addons[j].Name })
 
-	liveEnvs, err := liveEnvironments(ctx, k, namespace, project)
+	envCRs, err := k.ListProjectEnvironments(ctx, namespace, project)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("list environments: %w", err)
 	}
-	f.Environments = exportEnvironments(project, liveEnvs, liveAddons)
-	f.environmentsNotCarried(liveEnvs)
+	f.Environments = exportEnvironments(project, environmentViews(project, envCRs), liveAddons)
+	f.environmentsNotCarried(project, envCRs)
 
 	// Crons.
 	for _, lc := range liveCrons {

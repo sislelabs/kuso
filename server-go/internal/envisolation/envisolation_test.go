@@ -12,6 +12,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/kube"
 )
@@ -143,5 +144,18 @@ func TestStamp_OnlyLabelsPlainProduction(t *testing.T) {
 	}
 	if len(rep.UnlabelledEnvs) != 1 || len(rep.UnstampedEnvs) != 0 {
 		t.Fatalf("readiness after stamp: %+v", rep)
+	}
+}
+
+func TestReadiness_KubeErrorIsNotNotFound(t *testing.T) {
+	s := newSvc(t, nil, nil)
+	if _, err := s.Readiness(context.Background(), "nope"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown project: %v, want ErrNotFound", err)
+	}
+	s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "kusoprojects", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("etcdserver: request timed out")
+	})
+	if _, err := s.Readiness(context.Background(), "p"); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("kube API down: %v, want an error that isn't ErrNotFound", err)
 	}
 }

@@ -208,7 +208,11 @@ func (s *Service) planServingRevert(ctx context.Context, project, ns, envCR stri
 	if err := s.checkServingRefs(ctx, st); err != nil {
 		return no("%s", err)
 	}
-	out.Kept = append(out.Kept, s.planServingMounts(ctx, st)...)
+	kept, err := s.planServingMounts(ctx, st)
+	if err != nil {
+		return nil, err
+	}
+	out.Kept = append(out.Kept, kept...)
 	s.planServingEnv(st)
 	out.Changes = st.changes()
 	out.exec = s.servingExecFields(ctx, st)
@@ -639,12 +643,16 @@ func (s *Service) checkServingRefs(ctx context.Context, st *servingState) error 
 // planServingMounts works out which whole Secrets the env mounts after the
 // revert: today's, filtered by the restored addon subscription, in the
 // serving version's order. Returned is what it can't put back.
-func (s *Service) planServingMounts(ctx context.Context, st *servingState) (kept []string) {
+func (s *Service) planServingMounts(ctx context.Context, st *servingState) (kept []string, err error) {
 	cur := st.env.Spec.EnvFromSecrets
 	target := st.targetService()
 	next := slices.Clone(cur)
 	if target.SubscribedAddons != nil {
-		next = filterEnvFromForSubscription(next, target.SubscribedAddons, s.listProjectAddonConnSecrets(ctx, st.project), st.project)
+		conns, err := s.listProjectAddonConnSecrets(ctx, st.project)
+		if err != nil {
+			return nil, err
+		}
+		next = filterEnvFromForSubscription(next, target.SubscribedAddons, conns, st.project)
 	}
 	next = addons.DropExcludedAddonConns(next, st.env.Annotations)
 	own := func(name string) bool {
@@ -667,7 +675,7 @@ func (s *Service) planServingMounts(ctx context.Context, st *servingState) (kept
 		}
 	}
 	st.envFrom = ordered
-	return kept
+	return kept, nil
 }
 
 func (s *Service) planServingEnv(st *servingState) {
@@ -1154,7 +1162,7 @@ func (s *Service) buildOfImage(ctx context.Context, st *servingState, img *kube.
 	if img == nil || st.svc.Spec.RegistryImage() {
 		return ""
 	}
-	builds, err := s.Kube.ListKusoBuildsByLabels(ctx, st.ns, map[string]string{labelProject: st.project, labelService: st.service})
+	builds, err := s.Kube.ListKusoBuildsByLabels(ctx, st.ns, map[string]string{labelProject: st.project})
 	if err != nil {
 		return ""
 	}

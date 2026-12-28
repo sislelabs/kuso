@@ -67,16 +67,14 @@ safe to repeat.
 		if outputFormat == "json" {
 			return jsonOut(out)
 		}
-		scope := "all environments"
-		if secretEnvFlag != "" {
-			scope = secretEnvFlag
-		}
+		reach := reachOfSecret(args[0], args[1], args[2])
 		if !out.Generated {
-			fmt.Printf("secret %s already set on %s/%s [%s]; left as it is\n", args[2], args[0], args[1], scope)
+			fmt.Printf("secret %s already set on %s/%s [%s]; left as it is\n", args[2], args[0], displayService(args[1]), reach)
 			return nil
 		}
-		fmt.Printf("secret %s generated on %s/%s [%s]: %d %s characters, %s\n", args[2], args[0], args[1], scope, out.Length, out.Format, out.Fingerprint)
+		fmt.Printf("secret %s generated on %s/%s [%s]: %d %s characters, %s\n", args[2], args[0], displayService(args[1]), reach, out.Length, out.Format, out.Fingerprint)
 		fmt.Println("The value is stored only on the server; the service's pods are rolling out to pick it up.")
+		reach.noteSeparate(cmd.ErrOrStderr())
 		return nil
 	},
 }

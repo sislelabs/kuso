@@ -88,6 +88,10 @@ func liveEnvironments(ctx context.Context, k *kube.Client, ns, project string) (
 	if err != nil {
 		return nil, fmt.Errorf("list environments: %w", err)
 	}
+	return environmentViews(project, envs), nil
+}
+
+func environmentViews(project string, envs []kube.KusoEnvironment) map[string]*envView {
 	out := map[string]*envView{}
 	for i := range envs {
 		e := &envs[i]
@@ -111,7 +115,7 @@ func liveEnvironments(ctx context.Context, k *kube.Client, ns, project string) (
 			sort.Strings(v.shared)
 		}
 	}
-	return out, nil
+	return out
 }
 
 // overridesOf is an environment's own variables in their canonical form

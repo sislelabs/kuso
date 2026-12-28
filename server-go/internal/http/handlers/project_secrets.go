@@ -148,6 +148,8 @@ func (h *ProjectSecretsHandler) fail(w http.ResponseWriter, op string, err error
 		writeErr(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, projectsecrets.ErrNotFound):
 		writeErr(w, http.StatusNotFound, notFoundMsg(err, projectsecrets.ErrNotFound, "secret"))
+	case errors.Is(err, projects.ErrNotFound):
+		writeErr(w, http.StatusNotFound, notFoundMsg(err, projects.ErrNotFound, "project"))
 	case errors.Is(err, kube.ErrProjectDeleting):
 		writeErr(w, http.StatusConflict, kube.ErrProjectDeleting.Error())
 	case errors.Is(err, projectsecrets.ErrRollPending):

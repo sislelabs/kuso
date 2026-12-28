@@ -33,8 +33,10 @@ kuso trash list [project]
 kuso trash restore shop service/web     # or addon/db, environment/staging (a whole environment; envgroup/staging also works), project/shop
 kuso trash purge shop addon/db          # delete for good now, asks for the name
 kuso service delete shop web --now      # skip the bin
+kuso service delete shop web --with-environments   # web is in staging too
 ```
 
+- A service that an environment (staging and the like) has a copy of is only deleted with `--with-environments`: the copies go with it, and so do the databases of an environment that has no service left. Without the flag the delete is refused and names them.
 - After 48 hours (the server's `KUSO_TRASH_RETENTION`; `0` turns the bin off) the item is deleted the way the delete asked, with `--purge-data` too if it was given.
 - A delete that was cut short (the server restarted) is finished by deleting again, or undone with a restore. A purge then answers 409, "nothing was deleted", and leaves the item in the bin.
 - A pull request's preview is never kept.

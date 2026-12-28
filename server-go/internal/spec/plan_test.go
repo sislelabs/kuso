@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -277,13 +278,13 @@ func TestPlan_StoredBrokenRefOnlyWarns(t *testing.T) {
 func TestApply_AdoptsKeptAddonData(t *testing.T) {
 	ctx := context.Background()
 	k, ns := fakeKube(t)
-	f := &File{Project: "alpha", Addons: []AddonSpec{{Name: "db", Kind: "postgres"}, {Name: "new", Kind: "redis"}}}
+	f := &File{Project: "alpha", Addons: []AddonSpec{{Name: "db", Kind: "postgres", Size: "large", StorageSize: "20Gi"}, {Name: "new", Kind: "redis"}}}
 	for _, adopt := range []bool{false, true} {
 		plan, err := PlanFor(ctx, k, ns, f)
 		if err != nil {
 			t.Fatal(err)
 		}
-		fa := &fakeAddons{kept: []addons.RetainedAddon{{Name: "db", Kind: "postgres", Version: "16"}, {Name: "other", Kind: "redis"}}}
+		fa := &fakeAddons{kept: []addons.RetainedAddon{{Name: "db", Kind: "postgres", Version: "16"}, {Name: "other", Kind: "redis"}}, back: kube.KusoAddonSpec{Kind: "postgres", Size: "small", StorageSize: "10Gi"}}
 		r := &Reconciler{Projects: &fakeProjects{}, Addons: fa, Crons: &fakeCrons{}}
 		if err := r.MarkRetained(ctx, plan, "alpha"); err != nil {
 			t.Fatal(err)
@@ -296,6 +297,16 @@ func TestApply_AdoptsKeptAddonData(t *testing.T) {
 		}
 		if adopt != (len(fa.adopted) == 1) || adopt == strings.Contains(strings.Join(fa.added, ","), "db") {
 			t.Errorf("adopt=%v: adopted %v, added %v", adopt, fa.adopted, fa.added)
+		}
+		if !adopt {
+			continue
+		}
+		// The file's settings land in the same apply; what can't change is named.
+		if len(fa.updated) != 1 || fa.updated[0].req.StorageSize == nil || *fa.updated[0].req.StorageSize != "20Gi" {
+			t.Errorf("updated after the reattach = %+v, want storageSize 20Gi", fa.updated)
+		}
+		if i := slices.IndexFunc(plan.Changes, func(c ResourceChange) bool { return c.Resource == "addon:db" && c.NotApplied }); i < 0 {
+			t.Errorf("size small -> large is not reported: %+v", plan.Changes)
 		}
 	}
 }
