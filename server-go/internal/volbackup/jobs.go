@@ -212,6 +212,9 @@ func podTemplate(t Target, role, pvc string, c corev1.Container, p Placement) co
 		ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{
 			LabelRole: role, LabelEnv: t.Env.Name, kube.LabelProject: t.Project,
 			"kuso.sislelabs.com/network-egress-public": "true",
+			// The project gets its own bucket key only once every backup
+			// pod says it passes the session token (storageEnv does).
+			kube.LabelS3SessionToken: "true",
 		}},
 		Spec: corev1.PodSpec{
 			RestartPolicy:                corev1.RestartPolicyNever,

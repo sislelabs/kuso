@@ -350,3 +350,14 @@ func TestJobs_PlacementAndNames(t *testing.T) {
 		t.Error("names of different volumes collide")
 	}
 }
+
+// A scheduled volume backup must not keep its project on the bucket-wide key.
+func TestCronJob_LetsTheProjectHaveItsOwnKey(t *testing.T) {
+	ctx := context.Background()
+	cj := CronJob(Target{Project: "alpha", Env: prodEnv(nil), Volume: "data"}, &kube.KusoVolumeBackup{Schedule: "0 1 * * *"}, kube.BackupSecretName, Placement{})
+	kc := &kube.Client{Clientset: kubefake.NewSimpleClientset(cj)}
+	ready, err := kc.BackupReadersTakeSessionToken(ctx, cj.Namespace, "alpha")
+	if err != nil || !ready {
+		t.Fatalf("ready=%v err=%v, want the volume backup to accept a project key", ready, err)
+	}
+}
