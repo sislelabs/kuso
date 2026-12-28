@@ -821,7 +821,7 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	if destCR.Spec.Kind == "postgres" {
 		restoreEnv = append(restoreEnv, corev1.EnvVar{Name: "PGOPTIONS", Value: "-c lock_timeout=" + restoreLockTimeout})
 	}
-	restoreEnv = append(restoreEnv, mysqlAdminEnv(destCR)...)
+	restoreEnv = append(append(restoreEnv, mysqlAdminEnv(destCR)...), postgresAdminEnv(destCR)...)
 	// A multi-DB addon's sibling dump (`<ts>.db-<name>.sql.gz`) is a
 	// `--clean` dump of THAT logical database. Fed to the conn Secret's
 	// POSTGRES_DB it would drop and replace the primary DB's tables.
@@ -1083,6 +1083,18 @@ func restoreConnEnv(kind, releaseName string, external bool) []corev1.EnvVar {
 		envFromSecret("POSTGRES_USER", releaseName+"-conn", "POSTGRES_USER"),
 		envFromSecret("POSTGRES_DB", releaseName+"-conn", "POSTGRES_DB"),
 		envFromSecret("POSTGRES_PASSWORD", releaseName+"-conn", "POSTGRES_PASSWORD"),
+	}
+}
+
+// postgresAdminEnv is the superuser a postgres restore creates the dump's
+// untrusted extensions as. Only an appRole addon has the Secret.
+func postgresAdminEnv(cr *kube.KusoAddon) []corev1.EnvVar {
+	if cr.Spec.Kind != "postgres" || isExternalAddon(cr) || !cr.Spec.AppRole {
+		return nil
+	}
+	return []corev1.EnvVar{
+		envFromSecretOptional("POSTGRES_ADMIN_USER", cr.Name+"-admin", "ADMIN_USER"),
+		envFromSecretOptional("POSTGRES_ADMIN_PASSWORD", cr.Name+"-admin", "ADMIN_PASSWORD"),
 	}
 }
 
