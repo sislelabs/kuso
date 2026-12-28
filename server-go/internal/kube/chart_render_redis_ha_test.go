@@ -25,7 +25,8 @@ type redisHAObj struct {
 		Selector map[string]any `yaml:"selector"`
 		Template struct {
 			Spec struct {
-				TerminationGracePeriodSeconds int `yaml:"terminationGracePeriodSeconds"`
+				TerminationGracePeriodSeconds int  `yaml:"terminationGracePeriodSeconds"`
+				ShareProcessNamespace         bool `yaml:"shareProcessNamespace"`
 				Containers                    []struct {
 					Name      string   `yaml:"name"`
 					Args      []string `yaml:"args"`
@@ -110,6 +111,15 @@ func TestRedisHAChart_FollowsTheMaster(t *testing.T) {
 
 // find_master picks the master the pods and Sentinel agree on. Run with a
 // redis-cli stub that answers ROLE per host and the Sentinel query from env.
+// Every probe leaves an orphan (busybox timeout) that redis-server as PID 1
+// never reaps: after about 26 hours no process could start in the pod, and a
+// failed save makes Redis refuse writes.
+func TestRedisHAChart_ProbeOrphansAreReaped(t *testing.T) {
+	if !renderRedisHA(t)["StatefulSet/test-addon"].Spec.Template.Spec.ShareProcessNamespace {
+		t.Error("redis-server is PID 1, so the probes' orphans are never reaped")
+	}
+}
+
 func TestRedisHAChart_FindMaster(t *testing.T) {
 	lib := renderRedisHA(t)["ConfigMap/test-addon-conf"].Data["lib.sh"]
 	if lib == "" {
