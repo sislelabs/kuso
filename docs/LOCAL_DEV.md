@@ -105,8 +105,11 @@ or SIGHUP, then it is killed. kuso exits with its exit code.
   reads any value. `--force` skips the check.
 - A file kuso did not write is kept unless you pass `--force`.
 - Tools that expand variables in env files (Next.js) change values that contain
-  `$`. The command names those variables, and any value whose mix of quotes no
-  env file can hold exactly; `-o shell` prints those as they are.
+  `$`. The command names those variables.
+- The file is safe to source in a shell: no value in it runs. Env file readers
+  differ on values that mix a single quote with `"`, `\`, `$` or a backtick, and
+  on some backslashes. The command names those too; `-o shell` prints the exact
+  values.
 
 ## Why there is no `kuso up`
 

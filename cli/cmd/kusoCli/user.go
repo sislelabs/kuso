@@ -319,14 +319,14 @@ func init() {
 
 	userCreateCmd.Flags().StringVar(&userCreateUsername, "username", "", "username (required)")
 	userCreateCmd.Flags().StringVar(&userCreateEmail, "email", "", "email (required)")
-	userCreateCmd.Flags().StringVar(&userCreatePassword, "password", "", "password (required)")
+	userCreateCmd.Flags().StringVar(&userCreatePassword, "password", "", "password, 8 characters to 72 bytes (required)")
 	userCreateCmd.Flags().StringVar(&userCreateFirstName, "first-name", "", "first name")
 	userCreateCmd.Flags().StringVar(&userCreateLastName, "last-name", "", "last name")
 	userCreateCmd.Flags().StringVar(&userCreateRoleID, "role-id", "", "`role-id` to assign (list them with kuso get roles)")
 
 	userDeleteCmd.Flags().BoolVarP(&userYes, "yes", "y", false, "skip the confirmation prompt")
 
-	userSetPasswordCmd.Flags().StringVar(&userSetPassword, "password", "", "new password (required)")
+	userSetPasswordCmd.Flags().StringVar(&userSetPassword, "password", "", "new password, 8 characters to 72 bytes (required)")
 
 	userRoleCmd.Flags().StringVar(&userRoleValue, "role", "", "admin|editor|viewer, or empty to clear")
 }
