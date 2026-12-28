@@ -117,7 +117,7 @@ func TestPlainSummary_FieldsAndLogTail(t *testing.T) {
 func TestSlackPayload_FooterOverride(t *testing.T) {
 	e := NodeRecovered("node-1", 0)
 	e.Footer = "custom footer"
-	att := slackPayload(e)["attachments"].([]map[string]any)[0]
+	att := slackPayload(e, markupSlack)["attachments"].([]map[string]any)[0]
 	if att["footer"] != "custom footer" {
 		t.Errorf("footer %v, want the event's Footer override", att["footer"])
 	}

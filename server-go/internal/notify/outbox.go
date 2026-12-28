@@ -375,7 +375,11 @@ func (d *Dispatcher) deliverViaChannel(ctx context.Context, n db.Notification, e
 		if url == "" {
 			return errors.New("channel has no webhook URL")
 		}
-		return d.sendSlackSync(ctx, url, e)
+		m := markupSlack
+		if n.Type == "mattermost" {
+			m = markupMattermost
+		}
+		return d.sendSlackSync(ctx, url, e, m)
 	case "telegram":
 		token, _ := n.Config["botToken"].(string)
 		chatID, _ := n.Config["chatId"].(string)
