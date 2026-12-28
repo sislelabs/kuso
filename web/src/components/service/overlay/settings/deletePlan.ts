@@ -3,17 +3,22 @@ import { ENV_GROUP_LABEL, resourceGroup } from "@/lib/env-group";
 import { serviceShortName } from "@/lib/utils";
 
 const SOURCE_SERVICE = "kuso.sislelabs.com/env-group-source-service";
+const FIRST_CREATED = "kuso.sislelabs.com/first-created-at";
 
 // envGroupCopies are the services env groups made as copies of service
 // (its staging, etc.). The server's DeleteService deletes them with it,
 // mirroring kube.IsEnvGroupCopyOf.
 export function envGroupCopies(project: string, service: string, services: readonly KusoService[]): KusoService[] {
   const fqn = `${project}-${service}`;
+  const self = services.find((s) => s.metadata.name === fqn)?.metadata;
+  // An older copy was made from another service that had the name.
+  const since = Date.parse(self?.annotations?.[FIRST_CREATED] ?? "") || Date.parse(self?.creationTimestamp ?? "");
   return services.filter(
     (s) =>
       s.metadata.name !== fqn &&
       resourceGroup(s.metadata.labels) !== "production" &&
-      s.metadata.annotations?.[SOURCE_SERVICE] === fqn,
+      s.metadata.annotations?.[SOURCE_SERVICE] === fqn &&
+      !(Date.parse(s.metadata.creationTimestamp ?? "") < since),
   );
 }
 
@@ -74,7 +79,8 @@ export function addonsUsedBy(project: string, svc: KusoService, allAddons: reado
 }
 
 // exclusiveAddons are the project addons this service uses and no other
-// service does: candidates for an optional follow-up delete. Crons and
+// service does: candidates for an optional follow-up delete. Another
+// environment's own addons aren't: copyPlans says what becomes of them. Crons and
 // runs aren't checked (they borrow a service's env), so the UI says so.
 export function exclusiveAddons(
   project: string,
@@ -94,7 +100,9 @@ export function exclusiveAddons(
   }
   return addons.filter((a) => {
     const short = serviceShortName(project, a.metadata.name);
-    return mine.has(short) && !others.has(short);
+    const group = resourceGroup(a.metadata.labels);
+    const elsewhere = group !== "production" && group !== resourceGroup(self.metadata.labels);
+    return !elsewhere && mine.has(short) && !others.has(short);
   });
 }
 
