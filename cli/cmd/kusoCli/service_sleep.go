@@ -39,7 +39,8 @@ few seconds).
                     them always on
   --after           idle window before sleeping (default 30m), shared by
                     production and non-production envs. A deploy, or
-                    turning sleep on, starts a new window
+                    turning sleep on, starts a new window. A window under
+                    6m still takes 5 to 7 minutes
   --exclude-path    a callback path (repeatable) that must never hit a cold
                     start, e.g. /webhooks/stripe. Any path keeps EVERY env
                     of the service warm (min 1 replica). Replaces the list.
@@ -142,6 +143,10 @@ func fetchSleep(project, service string) (sleepWire, error) {
 	return *w.Spec.Sleep, nil
 }
 
+// shortestSleepWindow in minutes: the server records activity only every few
+// minutes and waits at least this long (scaledown.stampWindow).
+const shortestSleepWindow = 6
+
 func describeSleep(s sleepWire) string {
 	after := s.AfterMinutes
 	if after <= 0 {
@@ -152,6 +157,9 @@ func describeSleep(s sleepWire) string {
 		prod = "on"
 	}
 	out := fmt.Sprintf("sleep production=%s non-production=%s after=%dm", prod, s.nonProduction(), after)
+	if after < shortestSleepWindow {
+		out += " (in practice 5 to 7 minutes)"
+	}
 	if s.ServeStale {
 		out += " serve-stale=on"
 	}

@@ -28,7 +28,9 @@ lives in `scaledown/policy.go`:
 | Production (`kind=production`, no env-group label) | only if `spec.sleep.enabled` (or `scale.min=0`) |
 | Named envs (`kind=custom`), env-group clones (service/env labelled `kuso.sislelabs.com/env=<group>`), PR previews | **yes, by default**. `spec.sleep.nonProduction: "off"` opts the service out |
 
-`sleep.afterMinutes` (default 30) is the idle window for both. A finished
+`sleep.afterMinutes` (default 30) is the idle window for both. Activity is
+recorded only every 4 minutes, so a window under 6 minutes still takes 5 to 7.
+A finished
 deploy, and turning sleep on, start a new window. Nothing
 sleeps if the env is a worker or `internal` (no Ingress, so nothing can
 reach the activator to wake it), if the service has
