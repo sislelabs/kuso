@@ -28,7 +28,6 @@ import (
 	"net/url"
 	"os"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
@@ -574,20 +573,10 @@ func requestsInWindow(traffic map[int]map[string]float64, ns, envName string, id
 		return 0, fmt.Errorf("no request counts for the last %dm", idleMin)
 	}
 	var n float64
-	for svc, v := range byService {
-		if traefikServiceOf(svc, ns, envName) {
-			n += v
-		}
+	for _, svc := range kube.TraefikServices(ns, envName) {
+		n += byService[svc]
 	}
 	return n, nil
-}
-
-// traefikServiceOf reports whether a traefik service label,
-// "<namespace>-<envname>-<port>@kubernetes", is the env's. The "-" after
-// the env name keeps preview pr-1 from also counting pr-10..pr-19's
-// traffic (and so never going idle).
-func traefikServiceOf(label, ns, envName string) bool {
-	return strings.HasPrefix(label, ns+"-"+envName+"-") && strings.HasSuffix(label, "@kubernetes")
 }
 
 // PreSleepReplicasAnnotation records the replica count an env had just

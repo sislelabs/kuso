@@ -590,3 +590,19 @@ func TestFireBody_ListsEveryTarget(t *testing.T) {
 		t.Errorf("two targets = %q, want %q", got, want)
 	}
 }
+
+// An env-scoped rule sees only its own env: staging must not count
+// staging-eu's requests.
+func TestPerEnv_SkipsSiblingEnv(t *testing.T) {
+	envs := []envTarget{{namespace: "kuso", name: "shop-web-staging"}}
+	got := perEnv(envs, map[string]float64{
+		"kuso-shop-web-staging-http@kubernetes":    100,
+		"kuso-shop-web-staging-eu-http@kubernetes": 900,
+	}, sum)
+	if got["shop-web-staging"] != 100 {
+		t.Errorf("staging = %v, want 100", got["shop-web-staging"])
+	}
+	if m := traefikMatcher(envs); strings.Contains(m, ".*") {
+		t.Errorf("matcher %q isn't exact", m)
+	}
+}

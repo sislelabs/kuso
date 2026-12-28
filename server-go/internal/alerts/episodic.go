@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -414,53 +413,29 @@ func thresholdInt(r *db.AlertRule, def int64) int64 {
 
 // ---- http_5xx_rate / http_p95_latency --------------------------------
 
-// traefikMatcher builds a service=~ matcher covering the envs' traefik
-// services. Traefik labels them "<namespace>-<k8s service>-<port>@kubernetes"
-// and the k8s Service is named after the env CR.
+// traefikMatcher builds a service=~ matcher for the envs' traefik services.
 func traefikMatcher(envs []envTarget) string {
-	alts := make([]string, 0, len(envs))
+	var alts []string
 	for _, t := range envs {
-		alts = append(alts, regexp.QuoteMeta(t.namespace+"-"+t.name))
+		alts = append(alts, kube.TraefikServices(t.namespace, t.name)...)
 	}
 	sort.Strings(alts)
-	return promLabelEscape("(" + strings.Join(alts, "|") + ")-.*@kubernetes")
-}
-
-func promLabelEscape(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	return strings.ReplaceAll(s, `"`, `\"`)
-}
-
-// envForService maps a traefik service label back to its env: the
-// longest "<ns>-<env>-" prefix wins, so "shop-web-production-2" doesn't
-// swallow "shop-web-production"'s traffic or vice versa.
-func envForService(envs []envTarget, label string) (envTarget, bool) {
-	var best envTarget
-	found := false
-	for _, t := range envs {
-		p := t.namespace + "-" + t.name + "-"
-		if strings.HasPrefix(label, p) && (!found || len(p) > len(best.namespace)+len(best.name)+2) {
-			best, found = t, true
-		}
-	}
-	return best, found
+	return "(" + strings.Join(alts, "|") + ")"
 }
 
 // perEnv sums a by-service vector into per-env totals. NaN samples
 // (histogram_quantile over zero traffic) are skipped.
 func perEnv(envs []envTarget, vec map[string]float64, combine func(a, b float64) float64) map[string]float64 {
 	out := map[string]float64{}
-	for label, v := range vec {
-		if math.IsNaN(v) || math.IsInf(v, 0) {
-			continue
-		}
-		t, ok := envForService(envs, label)
-		if !ok {
-			continue
-		}
-		if cur, seen := out[t.name]; seen {
-			out[t.name] = combine(cur, v)
-		} else {
+	for _, t := range envs {
+		for _, svc := range kube.TraefikServices(t.namespace, t.name) {
+			v, ok := vec[svc]
+			if !ok || math.IsNaN(v) || math.IsInf(v, 0) {
+				continue
+			}
+			if cur, seen := out[t.name]; seen {
+				v = combine(cur, v)
+			}
 			out[t.name] = v
 		}
 	}
