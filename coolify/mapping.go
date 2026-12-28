@@ -286,7 +286,7 @@ func PlanService(a *Application) ServicePlan {
 		drop("scheduled_task", t, "add it as a kuso cron")
 	}
 	if len(a.Unchecked) > 0 {
-		p.Dropped = append(p.Dropped, strings.Join(a.Unchecked, " and ")+" could not be read from this Coolify — look in the app there; neither is carried over")
+		p.Dropped = append(p.Dropped, strings.Join(a.Unchecked, " and ")+" could not be read from this Coolify — look in the app there; nothing of it is carried over")
 	}
 	if p.Runtime == "static" {
 		drop("custom_nginx_configuration", string(a.CustomNginxConfig), "kuso serves static files with its own nginx configuration")
