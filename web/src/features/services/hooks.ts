@@ -353,7 +353,7 @@ export function useDeleteService(project: string, service: string) {
   const qc = useQueryClient();
   return useMutation({
     meta: selfHandledErrors,
-    mutationFn: () => deleteService(project, service),
+    mutationFn: (opts: { withEnvironments: boolean }) => deleteService(project, service, opts),
     onSuccess: () => {
       // Cascade: project detail (rolls services + envs into one shape)
       // and the bare services list both need a refetch. Easiest: nuke

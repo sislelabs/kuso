@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const apiMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/api-client", () => ({ api: apiMock }));
 
-import { getServiceEnvOverrides, wakeService } from "./api";
+import { deleteService, getServiceEnvOverrides, wakeService } from "./api";
 
 describe("getServiceEnvOverrides", () => {
   beforeEach(() => apiMock.mockReset());
@@ -42,6 +42,19 @@ describe("wakeService", () => {
     expect(apiMock.mock.calls.map((c) => c[0])).toEqual([
       "/api/projects/shop/services/api/wake",
       "/api/projects/shop/services/api/wake?env=shop-api-pr-7",
+    ]);
+  });
+});
+
+describe("deleteService", () => {
+  it("takes the environment copies only when told to", async () => {
+    apiMock.mockReset();
+    apiMock.mockResolvedValue(undefined);
+    await deleteService("shop", "api");
+    await deleteService("shop", "api", { withEnvironments: true });
+    expect(apiMock.mock.calls.map((c) => c[0])).toEqual([
+      "/api/projects/shop/services/api",
+      "/api/projects/shop/services/api?withEnvironments=true",
     ]);
   });
 });
