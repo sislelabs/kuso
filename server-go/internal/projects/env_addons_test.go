@@ -404,6 +404,7 @@ func TestAddEnvironment_FailedCreateUndoesClones(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			ctx := context.Background()
 			clone := seedAddon("alpha", "pg-staging", "postgres")
+			clone.obj.SetFinalizers([]string{"helm.sdk.operatorframework.io/uninstall-release"})
 			clone.obj.SetLabels(map[string]string{labelProject: "alpha", labelEnv: "staging"})
 			seeds := []seed{
 				seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
