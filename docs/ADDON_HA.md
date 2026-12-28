@@ -104,6 +104,10 @@ operator pod on another node avoids the wait:
 kubectl -n cnpg-system scale deploy/cnpg-controller-manager --replicas=2
 ```
 
+Replication is asynchronous: a commit returns before a standby has it.
+When the primary's node dies, the commits of the last moments before it
+can be lost.
+
 Apps using a long-lived connection pool see `connection reset`
 during the switchover. Use a driver retry policy
 (`pgx.WithReconnectOnError` / pgbouncer / your ORM's "retry on

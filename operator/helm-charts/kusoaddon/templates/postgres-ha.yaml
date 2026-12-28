@@ -7,8 +7,9 @@ HA Postgres via CloudNativePG. Rendered when:
 
 CNPG must be installed cluster-wide for this to work — the operator
 ships its own CRDs and reconciles `postgresql.cnpg.io/v1/Cluster`
-into a 3-node Postgres with synchronous replication, automated
-failover, and pgbouncer-style read pools. We don't manage the CNPG
+into a 3-node Postgres with asynchronous replication (a failover can
+lose the last commits), automated failover, and pgbouncer-style read
+pools. We don't manage the CNPG
 operator itself; the kuso install docs flag it as a one-shot
 prerequisite for HA addons.
 

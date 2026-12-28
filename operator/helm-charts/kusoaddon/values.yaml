@@ -27,9 +27,9 @@ version: ""
 size: small
 
 # ha: when true, render a clustered/replicated variant of the engine.
-#   postgres → CloudNativePG Cluster with 3 replicas, synchronous
-#              replication, automated failover, and a -rw / -ro
-#              Service pair. Requires the CNPG operator pre-installed
+#   postgres → CloudNativePG Cluster with 3 replicas, asynchronous
+#              replication (a failover can lose the last commits),
+#              automated failover, and a -rw / -ro Service pair. Requires the CNPG operator pre-installed
 #              cluster-wide (one-shot, not managed by kuso). See
 #              docs/ADDON_HA.md for the install command.
 #   redis    → sentinel mode (3-pod replicated, automatic failover)
