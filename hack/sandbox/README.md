@@ -155,7 +155,7 @@ It needs internet access to clone the repo and pull base images.
   Docker build cache when the disk has less than 15 GB free or is over 80% used. It never
   touches images or volumes, and it refuses to start below 8 GB free.
   `make sandbox-doctor` shows what each instance uses; remove ones you no longer need.
-  `KUSO_SANDBOX_MIN_FREE_GB`, `KUSO_SANDBOX_PRUNE_BELOW_GB` and `KUSO_SANDBOX_MAX_USED_PCT`
+  `KUSO_SANDBOX_MIN_FREE_GB`, `KUSO_SANDBOX_MIN_HOST_FREE_GB` (the Mac's own disk), `KUSO_SANDBOX_PRUNE_BELOW_GB` and `KUSO_SANDBOX_MAX_USED_PCT`
   move the thresholds.
 - **Pods evicted, "low on resource: ephemeral-storage".** The Docker VM disk is full; see
   above.
