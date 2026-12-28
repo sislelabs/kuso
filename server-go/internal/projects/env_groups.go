@@ -1508,12 +1508,10 @@ func (s *Service) SetServiceBranchInEnv(ctx context.Context, project, env, servi
 	}
 	// serviceShort is the base service ("web") or its copy ("web-staging").
 	matchSvc := fmt.Sprintf("%s-%s-%s", project, serviceShort, env)
-	names := []string{matchSvc}
-	if strings.HasSuffix(serviceShort, "-"+env) {
-		names = append(names, project+"-"+serviceShort)
-	}
+	fqn := project + "-" + serviceShort
 	for i := range envs {
-		if !slices.Contains(names, envs[i].Spec.Service) {
+		named := envs[i].Spec.Service == fqn && (envs[i].Annotations[annEnvGroupSource] != "" || strings.HasSuffix(serviceShort, "-"+env))
+		if !named && !kube.IsGroupEnvOf(&envs[i], fqn, env) {
 			continue
 		}
 		envCRName, matchSvc = envs[i].Name, envs[i].Spec.Service

@@ -139,6 +139,14 @@ func (cp *controlPlane) wireRevisions(ctx context.Context) {
 				Snapshot: snapshot,
 			})
 		}
+		cp.projSvc.ServiceRenames = func(ctx context.Context, project string) ([]projects.ServiceRename, error) {
+			rows, err := cp.database.ServiceRenames(ctx, project)
+			out := make([]projects.ServiceRename, len(rows))
+			for i, r := range rows {
+				out[i] = projects.ServiceRename(r)
+			}
+			return out, err
+		}
 		if n, err := podsizes.Seed(ctx, cp.database); err != nil {
 			logger.Warn("podsizes: seed presets", "err", err)
 		} else if n > 0 {

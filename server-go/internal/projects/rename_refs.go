@@ -11,6 +11,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
 )
 
@@ -19,12 +20,12 @@ import (
 type RenameRefs struct {
 	Updated []RenameRef `json:"updated"`
 	// Remaining still hold the old address: values kept in a Secret, which
-	// a rename doesn't rewrite.
+	// a rename doesn't rewrite, and whatever calls the deploy hook's URL.
 	Remaining []RenameRef `json:"remaining"`
 }
 
 // RenameRef is one object and its variables. Kind is "service",
-// "environment", "cron" or "secret".
+// "environment", "cron", "secret" or "deploy hook".
 type RenameRef struct {
 	Kind string   `json:"kind"`
 	Name string   `json:"name"`
@@ -261,5 +262,32 @@ func (r *rename) findSecretAddresses(ctx context.Context, svcs []kube.KusoServic
 			r.refs.Remaining = append(r.refs.Remaining, RenameRef{Kind: "secret", Name: name, Vars: keys})
 		}
 	}
+	return nil
+}
+
+// moveDeployHook gives the hook to the new name. Its URL has the service's
+// name in it, so what calls it needs the new one.
+func (r *rename) moveDeployHook(ctx context.Context) error {
+	if r.s.Kube.Clientset == nil {
+		return nil
+	}
+	secrets := r.s.Kube.Clientset.CoreV1().Secrets(r.ns)
+	hook, err := secrets.Get(ctx, builds.DeployHookSecretName(r.project, r.oldN), metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read deploy hook: %w", err)
+	}
+	if hook.Labels[labelProject] != r.project || hook.Labels[labelService] != r.oldN {
+		return nil
+	}
+	if err := r.copySecret(ctx, hook, builds.DeployHookSecretName(r.project, r.newN)); err != nil {
+		return err
+	}
+	if err := secrets.Delete(ctx, hook.Name, metav1.DeleteOptions{Preconditions: &metav1.Preconditions{UID: &hook.UID}}); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("delete deploy hook of %s: %w", r.oldN, err)
+	}
+	r.refs.Remaining = append(r.refs.Remaining, RenameRef{Kind: "deploy hook", Name: r.newN, Vars: []string{"URL"}})
 	return nil
 }

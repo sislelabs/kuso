@@ -238,7 +238,8 @@ func failingRollouts(project, service string) ([]failingRollout, error) {
 	var out []failingRollout
 	for _, e := range envs {
 		svc, group := short(asString(mapAt(e, "spec")["service"]), project), envGroupOf(e)
-		if !envMatches(svc, group, project, []string{service}, nil) {
+		base := envBaseService(e, project)
+		if !envMatches(base, group, project, []string{service}, nil) && !namesCopy(svc, base, project, []string{service}) {
 			continue
 		}
 		status := mapAt(e, "status")

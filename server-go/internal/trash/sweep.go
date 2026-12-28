@@ -66,6 +66,7 @@ type stray struct {
 func (m *mover) strays(ctx context.Context) ([]stray, error) {
 	it, k := m.it, m.s.Kube
 	sel := map[string]string{kube.LabelProject: it.Project}
+	var source *kube.KusoService // of a service item
 	switch it.Kind {
 	case KindProject:
 		p, err := k.GetKusoProject(ctx, m.s.Namespace, it.Project)
@@ -77,6 +78,7 @@ func (m *mover) strays(ctx context.Context) ([]stray, error) {
 		if err != nil || svc.Annotations[kube.AnnInBin] != it.ID {
 			return nil, notMissing(err)
 		}
+		source = svc
 	case KindEnvGroup:
 	default:
 		return nil, nil
@@ -87,9 +89,7 @@ func (m *mover) strays(ctx context.Context) ([]stray, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
 	}
-	copied := func(svc *kube.KusoService) bool {
-		return it.Kind == KindService && kube.IsEnvGroupCopyOf(svc, it.Project, kube.ServiceFQN(it.Project, it.Name))
-	}
+	copied := func(svc *kube.KusoService) bool { return source != nil && kube.IsEnvGroupCopyOf(svc, source) }
 	envs, err := k.ListKusoEnvironmentsLive(ctx, it.Namespace, sel)
 	if err != nil {
 		return nil, fmt.Errorf("list environments: %w", err)

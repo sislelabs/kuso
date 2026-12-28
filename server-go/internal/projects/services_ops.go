@@ -1323,6 +1323,14 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	if err := s.checkReleaseNameFree(ctx, ns, envCRName); err != nil {
 		return nil, err
 	}
+	// The copy of a renamed service is under another name.
+	group, err := s.Kube.ListKusoEnvironmentsLive(ctx, ns, map[string]string{labelProject: project, labelEnv: req.Name})
+	if err != nil {
+		return nil, fmt.Errorf("list environments: %w", err)
+	}
+	if slices.ContainsFunc(group, func(e kube.KusoEnvironment) bool { return kube.IsGroupEnvOf(&e, svc.Name, req.Name) }) {
+		return nil, fmt.Errorf("%w: %s already has environment %s", ErrConflict, service, req.Name)
+	}
 	host := strings.ToLower(strings.TrimSpace(req.HostOverride))
 	if host != "" && !validHostname(host) {
 		return nil, fmt.Errorf("%w: %q is not a valid hostname", ErrInvalid, host)
@@ -1768,7 +1776,7 @@ func (s *Service) DeleteService(ctx context.Context, project, service string) er
 	if svc.Annotations[annRenamedFrom] != "" && beingRenamed(svc) {
 		return fmt.Errorf("%w: %s is being renamed to %s right now", ErrConflict, svc.Annotations[annRenamedFrom], service)
 	}
-	copies, err := s.EnvGroupCopies(ctx, project, service)
+	copies, err := s.envGroupCopies(ctx, project, svc)
 	if err != nil {
 		return err
 	}
@@ -1791,6 +1799,14 @@ func (s *Service) DeleteService(ctx context.Context, project, service string) er
 // EnvGroupCopies lists, from the apiserver, the services env groups made
 // as copies of service.
 func (s *Service) EnvGroupCopies(ctx context.Context, project, service string) ([]kube.KusoService, error) {
+	svc, err := s.GetService(ctx, project, service)
+	if err != nil {
+		return nil, err
+	}
+	return s.envGroupCopies(ctx, project, svc)
+}
+
+func (s *Service) envGroupCopies(ctx context.Context, project string, source *kube.KusoService) ([]kube.KusoService, error) {
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
 		return nil, err
@@ -1799,10 +1815,9 @@ func (s *Service) EnvGroupCopies(ctx context.Context, project, service string) (
 	if err != nil {
 		return nil, fmt.Errorf("list env group copies: %w", err)
 	}
-	fqn := serviceCRName(project, service)
 	var out []kube.KusoService
 	for i := range all {
-		if kube.IsEnvGroupCopyOf(&all[i], project, fqn) {
+		if kube.IsEnvGroupCopyOf(&all[i], source) {
 			out = append(out, all[i])
 		}
 	}
@@ -1866,7 +1881,7 @@ func (s *Service) deleteServiceWith(ctx context.Context, project, service string
 	// inherited by a service recreated at the same name. A rename keeps it
 	// out of scope: the new service's repo still points at the old name.
 	// The deploy hook's URL must not start builds of a different service
-	// that later takes this name.
+	// that later takes this name; a rename has moved it.
 	if dropHistory {
 		if derr := s.deleteDeployHookSecret(ctx, ns, project, service); derr != nil && firstErr == nil {
 			firstErr = derr
