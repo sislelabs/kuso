@@ -96,7 +96,7 @@ func (s *Service) EnvGroupBranchExecFields(ctx context.Context, project, group, 
 	if err != nil {
 		return nil, err
 	}
-	clone, err := s.GetService(ctx, project, service+"-"+group)
+	clone, err := s.envGroupClone(ctx, project, group, service)
 	if err != nil {
 		return nil, err
 	}

@@ -138,7 +138,7 @@ func waitRollout(project string, services, groups []string, timeout time.Duratio
 		for _, e := range envs {
 			svc, group := short(asString(mapAt(e, "spec")["service"]), project), envGroupOf(e)
 			base := envBaseService(e, project)
-			if !envMatches(svc, group, project, services, groups) && !envMatches(base, group, project, services, groups) && !namesCopy(svc, base, project, services) {
+			if !envMatches(base, group, project, services, groups) && !namesCopy(svc, base, project, services) {
 				continue
 			}
 			matched++

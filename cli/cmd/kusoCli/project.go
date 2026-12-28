@@ -951,6 +951,9 @@ resource names are immutable, so the operation has real cost:
   - values stored as secrets are not rewritten: the ones still holding
     the old address are listed, set those again
   - an address baked into an image at build time needs a rebuild
+  - the service's copies in other environments (staging) go with it; they
+    keep their own names and addresses
+  - a deploy hook moves too, but its URL changes: paste the new one
   - in-flight builds keyed on the old name finish but don't promote
   - preview envs are dropped (they regenerate on the next PR event)`,
 	Example: `  kuso project service rename beacon api web
@@ -981,6 +984,9 @@ resource names are immutable, so the operation has real cost:
 			return fmt.Errorf("decode response: %w", err)
 		}
 		printRenameReferences(os.Stdout, out.References)
+		if slices.ContainsFunc(out.References.Remaining, func(r renameReference) bool { return r.Kind == "deploy hook" }) {
+			fmt.Printf("the deploy hook has a new URL: kuso project service deploy-hook %s %s\n", project, newName)
+		}
 		return nil
 	},
 }

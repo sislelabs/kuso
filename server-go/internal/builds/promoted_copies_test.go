@@ -31,6 +31,7 @@ func TestPromotionIndex_ServedCopyImages(t *testing.T) {
 	}
 	copySvc := &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-staging", Namespace: "kuso",
+			Labels:      map[string]string{kube.LabelProject: "alpha", kube.LabelEnv: "staging"},
 			Annotations: map[string]string{"kuso.sislelabs.com/env-group-source-service": "alpha-web"}},
 		Spec: kube.KusoServiceSpec{Project: "alpha"},
 	}
@@ -74,6 +75,7 @@ func TestRollback_ToACopysBuildProductionServed(t *testing.T) {
 	}
 	copySvc := &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-staging", Namespace: "kuso",
+			Labels:      map[string]string{kube.LabelProject: "alpha", kube.LabelEnv: "staging"},
 			Annotations: map[string]string{"kuso.sislelabs.com/env-group-source-service": "alpha-web"}},
 		Spec: kube.KusoServiceSpec{Project: "alpha"},
 	}

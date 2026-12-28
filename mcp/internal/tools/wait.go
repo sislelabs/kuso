@@ -373,8 +373,9 @@ func (w *waiter) findBuild(ctx context.Context) (buildSummary, error) {
 func (w *waiter) rolloutStep(ctx context.Context, want []string) (text string, settled bool, err error) {
 	var envs []struct {
 		Metadata struct {
-			Name   string            `json:"name"`
-			Labels map[string]string `json:"labels"`
+			Name        string            `json:"name"`
+			Labels      map[string]string `json:"labels"`
+			Annotations map[string]string `json:"annotations"`
 		} `json:"metadata"`
 		Spec struct {
 			Service string `json:"service"`
@@ -391,7 +392,10 @@ func (w *waiter) rolloutStep(ctx context.Context, want []string) (text string, s
 		env := fallback(e.Metadata.Labels["kuso.sislelabs.com/env"], envShortName(e.Metadata.Name, e.Spec.Service, e.Spec.Kind))
 		svc := shortServiceName(e.Spec.Service, w.args.Project)
 		mine := shortServiceName(w.args.Service, w.args.Project)
-		if !slices.Contains(want, env) || svc != mine && svc != mine+"-"+env {
+		// The copy an environment made of a service keeps its name when the
+		// service is renamed.
+		src := shortServiceName(e.Metadata.Annotations["kuso.sislelabs.com/env-group-source-service"], w.args.Project)
+		if !slices.Contains(want, env) || svc != mine && src != mine && (src != "" || svc != mine+"-"+env) {
 			continue
 		}
 		matched++

@@ -60,7 +60,9 @@ func (s *Service) CheckPromotable(ctx context.Context, project string, from, to 
 	var tag string
 	switch {
 	case !archived:
-		if b.Spec.Project != project || b.Spec.Service != builtFor {
+		// Builds from before a rename name the service as it was then.
+		sameImage := b.Spec.Image != nil && b.Spec.Image.Repository == img.Repository && b.Spec.Image.Tag == img.Tag
+		if b.Spec.Project != project || b.Spec.Service != builtFor && !sameImage {
 			return nil, fmt.Errorf("%w: build %s", ErrNotFound, name)
 		}
 		if b.Spec.Image != nil {
@@ -113,16 +115,14 @@ func (s *Service) inheritedBuild(ctx context.Context, project string, from *kube
 	if source == "" {
 		return "", nil
 	}
-	list, err := s.Kube.ListKusoBuildsByLabels(ctx, from.Namespace, map[string]string{
-		kube.LabelProject: project,
-		kube.LabelService: clampLabelValue(source),
-	})
+	// Not only the source's: builds from before a rename name it as it was.
+	list, err := s.Kube.ListKusoBuildsByLabels(ctx, from.Namespace, map[string]string{kube.LabelProject: project})
 	if err != nil {
 		return "", fmt.Errorf("list builds of %s: %w", source, err)
 	}
 	for i := range list {
 		b := &list[i]
-		if b.Spec.Service == source && b.Spec.Image != nil && b.Spec.Image.Repository == from.Spec.Image.Repository && b.Spec.Image.Tag == from.Spec.Image.Tag {
+		if b.Spec.Project == project && b.Spec.Image != nil && b.Spec.Image.Repository == from.Spec.Image.Repository && b.Spec.Image.Tag == from.Spec.Image.Tag {
 			return b.Name, nil
 		}
 	}
