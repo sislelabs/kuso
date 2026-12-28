@@ -145,15 +145,20 @@ func same(path, a, b string) bool {
 	return false
 }
 
-// ownImages are rolled from release.json, never by the manifest.
-const ownImages = "ghcr.io/sislelabs/"
+// rolledImages are the ones the updater rolls from release.json, so the
+// manifest's version says nothing about them. kuso's other images (backup,
+// incident bot and agent) are pinned in the manifests and rolled by nobody.
+var rolledImages = map[string]bool{
+	"ghcr.io/sislelabs/kuso-server-go": true,
+	"ghcr.io/sislelabs/kuso-operator":  true,
+}
 
 // sameImage ignores a digest only one side carries: install.sh pins the
 // tag the manifest names.
 func sameImage(a, b string) bool {
 	aRef, aDigest, _ := strings.Cut(a, "@")
 	bRef, bDigest, _ := strings.Cut(b, "@")
-	if strings.HasPrefix(aRef, ownImages) {
+	if rolledImages[imageRepo(aRef)] {
 		return imageRepo(aRef) == imageRepo(bRef)
 	}
 	return aRef == bRef && (aDigest == bDigest || aDigest == "" || bDigest == "")
