@@ -238,6 +238,37 @@ func TestBootstrap_ReplayConsumed_410(t *testing.T) {
 	}
 }
 
+// The join script retries a 5xx with the same token.
+func TestBootstrap_FailedRegistrationKeepsTheToken(t *testing.T) {
+	t.Setenv("KUSO_K3S_AGENT_TOKEN", "")
+	t.Setenv("KUSO_K3S_TOKEN", "")
+	r, d, _ := newBootstrapServer(t)
+	const jti = "retry-jti-fixed-id"
+	if err := d.MintNodeBootstrapToken(context.Background(), db.NodeBootstrapToken{Cleartext: jti, ExpiresAt: time.Now().UTC().Add(15 * time.Minute)}); err != nil {
+		t.Fatal(err)
+	}
+	register := func() int {
+		req := httptest.NewRequest(http.MethodPost, "/bootstrap/register-node", strings.NewReader(`{"token":"`+jti+`","hostname":"h"}`))
+		req.Header.Set("Content-Type", "application/json")
+		rr := httptest.NewRecorder()
+		r.ServeHTTP(rr, req)
+		return rr.Code
+	}
+	for i := 1; i <= 2; i++ {
+		if code := register(); code != http.StatusServiceUnavailable {
+			t.Fatalf("attempt %d without a k3s token: %d, want 503", i, code)
+		}
+	}
+	t.Setenv("KUSO_K3S_AGENT_TOKEN", "k3s")
+	t.Setenv("KUSO_K3S_URL", "https://cp:6443")
+	if code := register(); code != http.StatusOK {
+		t.Fatalf("once the cause is gone: %d, want 200", code)
+	}
+	if code := register(); code != http.StatusGone {
+		t.Fatalf("replay: %d, want 410", code)
+	}
+}
+
 func TestBootstrap_RegisterMissingToken_400(t *testing.T) {
 	r, _, _ := newBootstrapServer(t)
 	body := strings.NewReader(`{"hostname":"h"}`)

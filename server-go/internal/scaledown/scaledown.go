@@ -14,8 +14,8 @@
 // the HPA into Kubernetes' implicit maintenance mode (ScalingActive=
 // False, "scaling is disabled since the replica count of the target is
 // zero") and it stays paused until the activator raises replicas again.
-// The chart omits spec.replicas whenever the HPA is on, so the operator
-// never re-stamps it either.
+// The chart renders 0 for an HPA env that carries the pre-sleep annotation
+// (or omits spec.replicas), so the operator doesn't raise it either.
 package scaledown
 
 import (

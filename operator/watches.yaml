@@ -84,6 +84,9 @@
   chart: helm-charts/kusoenvironment
   watchDependentResources: false
   reconcilePeriod: 30m
+  # An autoscaled env looks up its live replica count; a client dry-run
+  # can't, and would upgrade the release every period.
+  dryRunOption: server
   maxConcurrentReconciles: 8
   # Per-service ingress limits render only when the operator Deployment
   # carries KUSO_INGRESS_LIMITS=true, which goes with the traefik.io

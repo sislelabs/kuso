@@ -378,7 +378,9 @@ if [[ "${KUSO_SKIP_DNS_CHECK:-0}" != "1" ]]; then
   if [[ -z "$PUBLIC_IP" ]]; then
     warn "couldn't determine this host's public IP — skipping DNS check"
   else
-    RESOLVED=$(getent hosts "$KUSO_DOMAIN" | awk '{print $1}' | head -1 || true)
+    # A name with an AAAA record answers "getent hosts" with that first.
+    RESOLVED=$(getent ahostsv4 "$KUSO_DOMAIN" | awk '{print $1}' | sort -u || true)
+    [[ -n "$RESOLVED" ]] || RESOLVED=$(getent hosts "$KUSO_DOMAIN" | awk '{print $1}' || true)
     if [[ -z "$RESOLVED" ]]; then
       die "DNS lookup for ${KUSO_DOMAIN} returned no answer.
 
@@ -388,8 +390,8 @@ Add an A record pointing ${KUSO_DOMAIN} at ${PUBLIC_IP} (and a wildcard
 Or pass --no-dns-check to skip this guard (Let's Encrypt will still
 fail, but you'll be on your own for diagnosis)."
     fi
-    if [[ "$RESOLVED" != "$PUBLIC_IP" ]]; then
-      warn "DNS for ${KUSO_DOMAIN} resolves to ${RESOLVED} but this host is ${PUBLIC_IP}."
+    if ! grep -qxF -- "$PUBLIC_IP" <<<"$RESOLVED"; then
+      warn "DNS for ${KUSO_DOMAIN} resolves to ${RESOLVED//$'\n'/, } but this host is ${PUBLIC_IP}."
       warn "Let's Encrypt will fail until DNS converges."
       if [[ "$KUSO_LE_ENV" == "prod" ]]; then
         warn "You're on LE prod (default). Each failed validation eats your 5/hour budget."
@@ -1385,16 +1387,17 @@ else
   echo "$PG_MANIFEST" | kubectl apply -f - >/dev/null
 
   log "waiting for kuso-postgres Cluster primary to come up (up to 5 min)"
-  # CNPG creates the primary pod with a -1 suffix; wait for it to
-  # exist first, then for Ready.
+  # Found by role, not as kuso-postgres-1: CNPG gives a rebuilt instance the
+  # next number. Wait for it to exist first, then for Ready.
+  PG_PRIMARY=cnpg.io/cluster=kuso-postgres,cnpg.io/instanceRole=primary
   for i in $(seq 1 60); do
-    if kubectl -n kuso get pod kuso-postgres-1 >/dev/null 2>&1; then
+    if [[ -n "$(kubectl -n kuso get pod -l "$PG_PRIMARY" -o name 2>/dev/null)" ]]; then
       break
     fi
     sleep 5
   done
   kubectl -n kuso wait --for=condition=Ready --timeout=300s \
-    pod/kuso-postgres-1 || warn "kuso-postgres-1 not yet Ready"
+    pod -l "$PG_PRIMARY" || warn "the kuso-postgres primary is not Ready yet"
 
   # Wait for the dsn-stamp Job to complete so kuso-server can find
   # the dsn key in kuso-postgres-conn. The Job is part of the

@@ -153,6 +153,7 @@ func TestMergeFactLabels_OperatorWins(t *testing.T) {
 		map[string]string{
 			"region": "eu-west", // operator override
 			"tier":   "premium",
+			"gpu":    "", // kuso node add-token --label gpu=
 		},
 		RegisterRequest{
 			Arch:          "arm64",
@@ -172,6 +173,9 @@ func TestMergeFactLabels_OperatorWins(t *testing.T) {
 	}
 	if got["instance-type"] != "cax21" {
 		t.Errorf("fact instance-type dropped: %v", got)
+	}
+	if _, ok := got["gpu"]; !ok {
+		t.Errorf("flag label dropped: %v", got)
 	}
 	if got["tier"] != "premium" {
 		t.Errorf("operator tier missing: %v", got)

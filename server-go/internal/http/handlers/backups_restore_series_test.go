@@ -17,7 +17,7 @@ func TestSnapshotSeries(t *testing.T) {
 		"shop/shop-mongo/20261110T030000Z.archive.gz":    ".archive.gz.manifest.json",
 		"shop/shop-db/legacy.sql.gz":                     "",
 	} {
-		if got := snapshotSeries(key); got != want {
+		if got := snapshotSeries(key, ""); got != want {
 			t.Errorf("snapshotSeries(%q) = %q, want %q", key, got, want)
 		}
 	}
@@ -29,7 +29,7 @@ func TestSnapshotWaitShell_WaitsForTheRestoredSeries(t *testing.T) {
 	t.Parallel()
 	since := time.Date(2026, 11, 11, 10, 0, 0, 0, time.UTC)
 	key := "shop/shop-db/20261110T030000Z.db-my orders.sql.gz"
-	c := snapshotWaitContainer("kuso-backup-s3", "", "shop/shop-db/", since, snapshotSeries(key), "my orders", nil)
+	c := snapshotWaitContainer("kuso-backup-s3", "", "shop/shop-db/", since, snapshotSeries(key, "my orders"), "my orders", nil)
 	primaryOnly := "2026-11-11 10:00:06   1234 20261111T100001Z.sql.gz.manifest.json\n2026-11-11 10:00:07   99 20261111T100001Z.db-my orders.sql.gz"
 	withOrders := primaryOnly + "\n2026-11-11 10:00:09   1234 20261111T100001Z.db-my orders.sql.gz.manifest.json"
 	for _, tc := range []struct {
@@ -82,7 +82,7 @@ func TestSnapshotWaitShell_MySQLDatabaseGone(t *testing.T) {
 	key := "shop/shop-my/20261110T030000Z.db-crm.sql.gz"
 	conn := []corev1.EnvVar{{Name: "MYSQL_HOST", Value: "h"}, {Name: "MYSQL_USER", Value: "kuso"}, {Name: "MYSQL_PASSWORD", Value: "p"},
 		{Name: "MYSQL_ADMIN_USER", Value: "root"}, {Name: "MYSQL_ADMIN_PASSWORD", Value: "r"}}
-	c := snapshotWaitContainer("kuso-backup-s3", "", "shop/shop-my/", since, snapshotSeries(key), "crm", conn)
+	c := snapshotWaitContainer("kuso-backup-s3", "", "shop/shop-my/", since, snapshotSeries(key, "crm"), "crm", conn)
 	for _, tc := range []struct {
 		name, mysql string
 		ok          bool

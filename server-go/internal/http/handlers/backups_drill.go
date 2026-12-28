@@ -108,7 +108,7 @@ func drillScript() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return drillScriptPrelude + "(\nexport POSTGRES_DB=\"${DRILL_DB}\" RESTORE_NO_GLOBALS=1\n" + restore + "\n)\n" + drillScriptEpilogue, nil
+	return drillScriptPrelude + "(\nexport POSTGRES_DB=\"${DRILL_DB}\" RESTORE_NO_GLOBALS=1 POSTGRES_ADMIN_USER=\"${DRILL_ADMIN_USER}\" POSTGRES_ADMIN_PASSWORD=\"${DRILL_ADMIN_PASSWORD}\"\n" + restore + "\n)\n" + drillScriptEpilogue, nil
 }
 
 // addonVolumeBytes mirrors the chart's kusoaddon.storageSize default.
@@ -383,7 +383,7 @@ func (h *BackupsHandler) drillLog(ctx context.Context, ns, job string) string {
 }
 
 var drillResultRe = regexp.MustCompile(`(?m)^DRILL_RESULT tables=(\d+) rows=(\d+)$`)
-var drillMessageRe = regexp.MustCompile(`(?m)^(?:DRILL_UNSUPPORTED|DRILL_ERROR): (.*)$|^==> (.*(?:MISMATCH|refusing|unreachable|could not|NOT encrypted|no backup encryption key).*)$`)
+var drillMessageRe = regexp.MustCompile(`(?m)^(?:DRILL_UNSUPPORTED|DRILL_ERROR): (.*)$|^==> (.*(?:MISMATCH|refusing|unreachable|could not|only a superuser|does not own|NOT encrypted|no backup encryption key).*)$`)
 
 func parseDrillLog(log string, st *DrillStatus) {
 	if m := drillResultRe.FindStringSubmatch(log); m != nil {
