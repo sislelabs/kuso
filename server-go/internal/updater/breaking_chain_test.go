@@ -56,6 +56,25 @@ func TestBreakingReleaseBehindANewerOne(t *testing.T) {
 	}
 }
 
+func TestBreakingReleaseIsNotOneClick(t *testing.T) {
+	ctx := context.Background()
+	s := chainService(t, "v0.58.0")
+	breaking := strings.TrimSuffix(releaseJSON("v0.58.1"), "}") + `,"breaking":true}`
+	tags := s.client.Transport
+	s.client = &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {
+		if r.URL.Path == "/v0.58.1/release.json" {
+			return jsonResp(200, breaking), nil
+		}
+		return tags.RoundTrip(r)
+	})}
+	if st := s.Refresh(ctx); !st.NeedsUpdate || st.CanAutoUpgrade || !strings.Contains(st.BlockedReason, "breaking") {
+		t.Errorf("state = %+v, want blocked as breaking", st)
+	}
+	if job, err := s.StartUpdateWith(ctx, "", UpdateOptions{}); err == nil {
+		t.Errorf("one click started %s for a breaking release", job)
+	}
+}
+
 func TestBlockedReasonNamesTheReleaseToInstallFirst(t *testing.T) {
 	s := chainService(t, "v0.57.2")
 	em := &recEmitter{}
