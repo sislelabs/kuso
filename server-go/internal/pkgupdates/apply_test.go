@@ -722,3 +722,46 @@ func TestSetApplyStateKeepsAColouredLog(t *testing.T) {
 		t.Errorf("state = %q (%v)", n.Annotations[ApplyStateAnnotation], err)
 	}
 }
+
+// Someone cordoned the node by hand (failing disk) before its updates were
+// applied: the end of the apply must not put it back into service.
+func TestApplyKeepsAnOperatorsCordon(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, byHand := range []bool{true, false} {
+		for _, end := range []string{"rebooting", "done", "failed"} {
+			cs := kubefake.NewSimpleClientset(&corev1.Node{
+				ObjectMeta: metav1.ObjectMeta{Name: "a", Annotations: map[string]string{Annotation: `{"count":3,"pkgMgr":"apt"}`}},
+				Spec:       corev1.NodeSpec{Unschedulable: byHand},
+				Status: corev1.NodeStatus{NodeInfo: corev1.NodeSystemInfo{BootID: "one"},
+					Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}},
+			})
+			w := &Watcher{Kube: &kube.Client{Clientset: cs}}
+			if err := w.Apply(ctx, "a", true); err != nil {
+				t.Fatal(err)
+			}
+			n, err := cs.CoreV1().Nodes().Get(ctx, "a", metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !n.Spec.Unschedulable || n.Annotations[CordonAnnotation] != "true" {
+				t.Fatalf("while applying: %+v %v", n.Spec, n.Annotations)
+			}
+			n.Status.NodeInfo.BootID = "two"
+			if _, err := cs.CoreV1().Nodes().Update(ctx, n, metav1.UpdateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.setApplyState(ctx, "a", end, ""); err != nil {
+				t.Fatal(err)
+			}
+			w.reconcileReboots(ctx, slogDiscard())
+			n, err = cs.CoreV1().Nodes().Get(ctx, "a", metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if n.Spec.Unschedulable != byHand || n.Annotations[CordonAnnotation] != "" || n.Annotations[keepCordonAnnotation] != "" {
+				t.Errorf("cordoned by hand %v, apply ended %s: unschedulable=%v annotations=%v", byHand, end, n.Spec.Unschedulable, n.Annotations)
+			}
+		}
+	}
+}
