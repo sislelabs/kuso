@@ -13,6 +13,7 @@ export { Segmented } from "@/components/ui/segmented";
 import { formatCommand } from "@/lib/command";
 import { cn } from "@/lib/utils";
 import { displayImageTag } from "@/features/services/imageRef";
+import { formatBuildArgs } from "./servicePatchExtras";
 import { formatVerifyChecks } from "./verifyChecks";
 
 // ----- shape of the entire editable surface -----
@@ -112,7 +113,7 @@ export interface FormState {
   // uptimePath "" = health check path, or "/".
   uptimeEnabled: boolean;
   uptimePath: string;
-  // Deploy check: verifyChecks is one PATH[=STATUS][#TEXT] per line.
+  // Deploy check: verifyChecks is one PATH[=STATUS][ Ns][#TEXT] per line.
   verifyGuard: boolean;
   verifyWindow: string;
   verifyChecks: string;
@@ -242,10 +243,10 @@ export function fromSvc(svc?: KusoService): FormState {
     sleepAfter: String(svc?.spec.sleep?.afterMinutes || 30),
     sleepNonProduction: svc?.spec.sleep?.nonProduction ?? "",
     sleepServeStale: !!svc?.spec.sleep?.serveStale,
-    cpuRequest: svc?.spec.resources?.requests?.cpu ?? "",
-    cpuLimit: svc?.spec.resources?.limits?.cpu ?? "",
-    memRequest: svc?.spec.resources?.requests?.memory ?? "",
-    memLimit: svc?.spec.resources?.limits?.memory ?? "",
+    cpuRequest: String(svc?.spec.resources?.requests?.cpu ?? ""),
+    cpuLimit: String(svc?.spec.resources?.limits?.cpu ?? ""),
+    memRequest: String(svc?.spec.resources?.requests?.memory ?? ""),
+    memLimit: String(svc?.spec.resources?.limits?.memory ?? ""),
     runtime: svc?.spec.runtime ?? "dockerfile",
     dockerfile: svc?.spec.dockerfile ?? "",
     imageRepository: svc?.spec.image?.repository ?? "",
@@ -291,10 +292,7 @@ export function fromSvc(svc?: KusoService): FormState {
     platformApiEgress: !!svc?.spec.platformApiEgress,
     snapshotBeforeDeploy: !!svc?.spec.snapshotBeforeDeploy,
     startCommand: formatCommand(svc?.spec.command ?? []),
-    buildArgs: Object.keys(svc?.spec.buildArgs ?? {})
-      .sort()
-      .map((k) => `${k}=${svc?.spec.buildArgs?.[k] ?? ""}`)
-      .join("\n"),
+    buildArgs: formatBuildArgs(svc?.spec.buildArgs ?? {}),
     publicEnv: (svc?.spec.publicEnv ?? []).join("\n"),
     staticBuilderImage: svc?.spec.static?.builderImage ?? "",
     staticRuntimeImage: svc?.spec.static?.runtimeImage ?? "",
