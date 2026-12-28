@@ -105,7 +105,9 @@ export default function UpdatesPage() {
       {refresh.isPending ? "Checking…" : "Check for updates"}
     </Button>
   );
-  const description = "kuso checks for new releases every 6 hours. Nothing installs until you press Update.";
+  const description = version.data?.checksDisabled
+    ? "kuso isn't checking for new releases: checks are turned off on this server."
+    : "kuso checks for new releases every 6 hours. Nothing installs until you press Update.";
 
   if (version.isPending) {
     return <SettingsPageLoading title="Updates" rows={1} />;
