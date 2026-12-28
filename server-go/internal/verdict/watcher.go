@@ -79,9 +79,11 @@ type Env struct {
 	// ServingSince is when the Deployment's current ReplicaSet became
 	// available; zero while a rollout is in flight.
 	ServingSince time.Time
-	Desired      int32
-	ReleaseHook  bool
-	Verify       *kube.KusoServiceVerify
+	// ReplicaSet is that ReplicaSet's name, "" when the Deployment doesn't say.
+	ReplicaSet  string
+	Desired     int32
+	ReleaseHook bool
+	Verify      *kube.KusoServiceVerify
 }
 
 func (e Env) key() string { return e.Namespace + "/" + e.Name }
@@ -103,7 +105,8 @@ type Store interface {
 	DecideDeployVerdict(ctx context.Context, v db.DeployVerdict) (bool, error)
 	SetDeployVerdictGuard(ctx context.Context, id int64, guard, detail string) error
 	PruneDeployVerdicts(ctx context.Context, before time.Time) (int64, error)
-	NewErrorFingerprints(ctx context.Context, project, serviceFQN, env string, from, to time.Time, lookback time.Duration, limit int) ([]db.NewErrorGroup, error)
+	SupersedeDeployVerdicts(ctx context.Context, namespace, envName string, servingSince time.Time, state, summary string, at time.Time) error
+	NewErrorFingerprints(ctx context.Context, project, serviceFQN, env string, current db.ReplicaSetRef, from, to time.Time, lookback time.Duration, limit int) ([]db.NewErrorGroup, error)
 }
 
 // Requests reads the request log (*db.LogDB).
@@ -331,7 +334,10 @@ func (w *Watcher) start(ctx context.Context, d *dueEnv) bool {
 	since := e.ServingSince.UTC().Truncate(time.Microsecond)
 	bump := e.bumpPreview()
 	deployed := since
-	if !e.PromotedAt.IsZero() && e.PromotedAt.Before(since) && since.Sub(e.PromotedAt) < baselineLookback {
+	// With the image unchanged only the config did, and what was logged since
+	// the promotion is what that change may have fixed.
+	configOnly := d.seen && prev.Image == e.Image
+	if !configOnly && !e.PromotedAt.IsZero() && e.PromotedAt.Before(since) && since.Sub(e.PromotedAt) < baselineLookback {
 		deployed = e.PromotedAt.UTC().Truncate(time.Microsecond)
 	}
 	v := db.DeployVerdict{
@@ -362,6 +368,11 @@ func (w *Watcher) start(ctx context.Context, d *dueEnv) bool {
 	}
 	if !inserted {
 		return false
+	}
+	if d.seen {
+		if err := w.DB.SupersedeDeployVerdicts(ctx, e.Namespace, e.Name, since, StateInconclusive, SupersededSummary, now); err != nil {
+			w.Logger.Warn("deploy check: end the checks before this rollout", "env", e.key(), "err", err)
+		}
 	}
 	if v.State == StateBaseline && bump && w.Reporter != nil {
 		// Its pending deploy check gates automerge: fail it, don't leave it.
@@ -463,7 +474,7 @@ func (w *Watcher) decide(ctx context.Context, e Env, v db.DeployVerdict, checks 
 
 func (w *Watcher) signals(ctx context.Context, e Env, v db.DeployVerdict, end time.Time) (Signals, error) {
 	s := Signals{Window: end.Sub(v.ServingSince), RequestLog: w.RequestLog(ctx)}
-	newErrs, err := w.DB.NewErrorFingerprints(ctx, e.Project, e.ServiceFQN, e.Group, v.DeployedAt, end, errorLookback, 10)
+	newErrs, err := w.DB.NewErrorFingerprints(ctx, e.Project, e.ServiceFQN, e.Group, db.ReplicaSetRef{Deployment: e.Name, Name: e.ReplicaSet}, v.DeployedAt, end, errorLookback, 10)
 	if err != nil {
 		return s, err
 	}
