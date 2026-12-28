@@ -114,7 +114,7 @@ On an existing addon apply changes a larger `storageSize`, `pooler`, `backup`, `
 
 ## Importing a docker-compose project
 
-`kuso import compose <docker-compose.yml>` converts a local compose file into kuso resources. Datastore services become managed **addons**; app services become build (`runtime=dockerfile`) or image (`runtime=image`) services; `depends_on` env refs are rewritten to `${{ addon.KEY }}`, and an env value that is another app service's address (`http://api:4000`, `API_HOST: api`) to `${{ api.URL }}` / `HOST` / `PORT`; other uses of a compose name are flagged, since it doesn't resolve in kuso. Services behind `profiles:` are flagged, not imported. Anything kuso has no equivalent for is **reported, never silently dropped**.
+`kuso import compose <docker-compose.yml>` converts a local compose file into kuso resources. Datastore services become managed **addons**; app services become build (`runtime=dockerfile`) or image (`runtime=image`) services; `depends_on` env refs are rewritten to `${{ addon.KEY }}`, and an env value that is another app service's address (`http://api:4000`, `API_HOST: api`) to `${{ api.URL }}` / `HOST` / `PORT`; other uses of a compose name, also inside mounted files, are flagged, since it doesn't resolve in kuso. `container_name`, `hostname`, network aliases and `links` aliases count as names. `build.dockerfile` becomes `dockerfile:`. What the server would refuse (variable names with dots, replicas on a service with a volume) and jobs compose runs once are flagged. Services behind `profiles:` are flagged, not imported. Anything kuso has no equivalent for is **reported, never silently dropped**.
 
 ```bash
 kuso import compose docker-compose.yml                  # dry-run: prints the report + generated kuso.yaml

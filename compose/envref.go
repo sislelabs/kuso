@@ -213,12 +213,12 @@ func (s valueShape) any() bool { return s.url || s.host || s.hostPort || s.credR
 func shapeFor(name, val string, a addonRef) valueShape {
 	var s valueShape
 	for _, h := range urlHosts(val) {
-		if strings.EqualFold(h, a.composeName) {
+		if a.named(h) {
 			s.url = true
 		}
 	}
-	s.host = strings.EqualFold(val, a.composeName)
-	if m := hostPortRE.FindStringSubmatch(val); m != nil && strings.EqualFold(m[1], a.composeName) {
+	s.host = a.named(val)
+	if m := hostPortRE.FindStringSubmatch(val); m != nil && a.named(m[1]) {
 		s.hostPort = true
 	}
 	role, prefix := nameRole(name)
@@ -300,9 +300,9 @@ func chooseAddonEnv(name, val string, addons []addonRef) envChoice {
 			}
 			return ok(keys.url, "URL/DSN value → the kind's connection URL")
 		case s.host:
-			c := ok(keys.host, "value is the bare hostname `"+a.composeName+"`")
+			c := ok(keys.host, "value is the bare hostname `"+val+"`")
 			c.flag = true
-			c.why = "value is the bare hostname `" + a.composeName + "` but the name doesn't say HOST, so it gets the HOST key (not the URL) — check the app expects a hostname here"
+			c.why = "value is the bare hostname `" + val + "` but the name doesn't say HOST, so it gets the HOST key (not the URL) — check the app expects a hostname here"
 			return c
 		case s.hostPort:
 			if keys.hostPort != "" {
@@ -368,6 +368,8 @@ type appRef struct {
 	svc      types.ServiceConfig
 	callers  []string // services that call it by name
 	neededBy []string // services that only depends_on or link it
+	// oneShot: something waits for it to complete.
+	oneShot bool
 }
 
 // reach reports whether a call to port arrives: kuso serves one port per
@@ -402,7 +404,7 @@ func rewriteAppRefs(svc types.ServiceConfig, keys []string, env map[string]strin
 			hosts = append(hosts, m[1])
 		}
 		if len(hosts) == 0 {
-			if strings.EqualFold(val, svc.Name) && role != roleHost {
+			if self := apps[svc.Name]; self != nil && find(val) == self && role != roleHost {
 				continue // its own name, not an address
 			}
 			hosts = []string{val}
