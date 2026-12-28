@@ -37,3 +37,39 @@ func TestVolumeScripts_TarBannerInPieces(t *testing.T) {
 		}
 	}
 }
+
+// An endpoint error that merely contains "404" (a port, a key) was read as a
+// backup without a manifest, and the restore gave up without a retry.
+func TestVolumeRestore_OnlyA404MeansNoManifest(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("no bash")
+	}
+	raw, err := os.ReadFile(filepath.Join("scripts", "volume-restore.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, tc := range map[string]struct{ awsErr, want string }{
+		"404 in the endpoint": {`Could not connect to the endpoint URL: "http://minio:4040/b/k.manifest.json"`, "could not download the manifest"},
+		"no such object":      {"fatal error: An error occurred (404) when calling the HeadObject operation: Key \"k.manifest.json\" does not exist", "has no manifest"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			for stub, body := range map[string]string{
+				"tar":   "echo 'tar (GNU tar) 1.35'",
+				"sleep": "exit 0",
+				"aws":   "printf '%s\\n' \"$AWS_ERR\" >&2; exit 1",
+			} {
+				if err := os.WriteFile(filepath.Join(dir, stub), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cmd := exec.Command(bash, "-c", strings.ReplaceAll(string(raw), "/tmp/", dir+"/"))
+			cmd.Env = []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "AWS_ERR=" + tc.awsErr, "BACKUP_ENCRYPTION_KEY=k", "BUCKET=b", "KEY=k", "S3_ENDPOINT=e", "VOLUME_DIR=" + t.TempDir()}
+			out, err := cmd.CombinedOutput()
+			if err == nil || !strings.Contains(string(out), tc.want) {
+				t.Errorf("err %v, want %q in:\n%s", err, tc.want, out)
+			}
+		})
+	}
+}
