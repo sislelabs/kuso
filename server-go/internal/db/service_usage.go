@@ -1,8 +1,10 @@
 package db
 
 import (
+	"cmp"
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 )
@@ -23,8 +25,13 @@ type ServiceUsage struct {
 const serviceUsageBatch = 500
 
 // SaveServiceUsage inserts buckets, skipping any another replica
-// already wrote.
+// already wrote. The rows go in key order: two replicas save the same buckets
+// at once, and inserting them in different orders deadlocks.
 func (d *DB) SaveServiceUsage(ctx context.Context, rows []ServiceUsage) error {
+	rows = slices.Clone(rows)
+	slices.SortFunc(rows, func(a, b ServiceUsage) int {
+		return cmp.Or(a.Ts.Compare(b.Ts), cmp.Compare(a.Project, b.Project), cmp.Compare(a.Service, b.Service), cmp.Compare(a.Env, b.Env))
+	})
 	for len(rows) > 0 {
 		n := min(len(rows), serviceUsageBatch)
 		chunk := rows[:n]
