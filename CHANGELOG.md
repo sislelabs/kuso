@@ -19,6 +19,12 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.61.2] — 2026-12-28
+
+### Other
+- Give the large compose test room for a slow CI machine ([ec8b677](https://github.com/sislelabs/kuso/commit/ec8b67728b0245d9ba0755ab477774eec0463c86))
+- Give projects with volume backups their own backup key ([705e462](https://github.com/sislelabs/kuso/commit/705e462959bf8ba73e1de3c56701795a20023f47))
+
 ## [0.61.1] — 2026-12-28
 
 ### Other
@@ -2862,11 +2868,6 @@ messages on every release. The format is loosely based on
 
 ### Other
 - Reuse the image of an identical sibling build instead of rebuilding ([d365c15](https://github.com/sislelabs/kuso/commit/d365c15e9d87e0e1c03891cd6c395f4f1b580987))
-
-## [0.34.2] — 2026-11-07
-
-### Other
-- Show the top consumers of a node's CPU, RAM and disk ([472038c](https://github.com/sislelabs/kuso/commit/472038cd14c3522b0fe0441aeac93b12bb3a88b4))
 
 
 ---
