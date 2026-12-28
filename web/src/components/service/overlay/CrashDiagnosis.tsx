@@ -171,7 +171,7 @@ function CrashDetails({
               </button>
             )}
           </div>
-          <pre tabIndex={0} role="region" aria-label="Last lines before the crash" className="max-h-48 overflow-auto bg-[var(--console-bg)] p-2 font-mono text-xs leading-relaxed text-[var(--console-fg)]">
+          <pre tabIndex={0} role="region" aria-label="Last lines before the crash" className="dark max-h-48 overflow-auto bg-[var(--console-bg)] p-2 font-mono text-xs leading-relaxed text-[var(--console-fg)]">
             {crash.log.map((l, i) => (
               <span
                 key={i}
@@ -190,7 +190,7 @@ function CrashDetails({
         </p>
       )}
       {crash.log.length === 0 && crash.terminationMessage && (
-        <pre tabIndex={0} role="region" aria-label="Last message of the container" className="max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--console-bg)] p-2 font-mono text-xs leading-relaxed text-[var(--console-fg)]">
+        <pre tabIndex={0} role="region" aria-label="Last message of the container" className="dark max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-[var(--border-subtle)] bg-[var(--console-bg)] p-2 font-mono text-xs leading-relaxed text-[var(--console-fg)]">
           <AnsiText text={crash.terminationMessage} />
         </pre>
       )}

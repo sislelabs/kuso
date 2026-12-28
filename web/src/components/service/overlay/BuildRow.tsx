@@ -654,7 +654,7 @@ function ReleaseFailure({ message, job, logTail }: { message?: string; job?: str
       </p>
       {message && <p className="break-words font-mono text-xs text-[var(--text-secondary)]">{message}</p>}
       {logTail && (
-        <pre tabIndex={0} role="region" aria-label="Release command output" className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--console-bg)] p-2 font-mono text-xs text-[var(--console-fg)]">
+        <pre tabIndex={0} role="region" aria-label="Release command output" className="dark max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--console-bg)] p-2 font-mono text-xs text-[var(--console-fg)]">
           <AnsiText text={logTail} />
         </pre>
       )}
