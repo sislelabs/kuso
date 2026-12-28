@@ -126,7 +126,9 @@ is not a terminal).`,
 			}
 		} else {
 			err := printApplyResult(resp.Body(), applyDryRun)
-			fmt.Print(firstBuildLines(project, resp.Body()))
+			if !applyDryRun {
+				fmt.Print(firstBuildLines(project, resp.Body(), applyNoBuild))
+			}
 			if err != nil {
 				return err
 			}
@@ -151,9 +153,14 @@ func waitApplied(project string, result []byte) error {
 	until := pollNow().Add(applyWaitTimeout)
 	left := func() time.Duration { return max(until.Sub(pollNow()), time.Second) }
 	var services []string
-	if applyNoBuild && len(res.Plan.ServicesToCreate) > 0 {
-		services = slices.Concat(res.Plan.ServicesToUpdate, res.Plan.ServicesUnchanged)
-		fmt.Printf("not waiting for %s: no first build was started (--no-build)\n", strings.Join(res.Plan.ServicesToCreate, ", "))
+	skip, why := res.Plan.ServicesToCreate, "--no-build"
+	if !applyNoBuild {
+		skip, why = servicesLeftUnbuilt(project, result), "this server doesn't start them on apply"
+	}
+	if len(skip) > 0 {
+		services = slices.DeleteFunc(slices.Concat(res.Plan.ServicesToCreate, res.Plan.ServicesToUpdate, res.Plan.ServicesUnchanged),
+			func(name string) bool { return slices.Contains(skip, name) })
+		fmt.Printf("not waiting for %s: no first build was started (%s)\n", strings.Join(skip, ", "), why)
 		if len(services) == 0 {
 			return nil
 		}
@@ -175,8 +182,9 @@ func waitApplied(project string, result []byte) error {
 	return nil
 }
 
-// firstBuildLines says what the created services are waiting for.
-func firstBuildLines(project string, body []byte) string {
+// firstBuildLines says what the created services are waiting for. noBuild
+// is the user's own choice, which needs no reminder.
+func firstBuildLines(project string, body []byte, noBuild bool) string {
 	var res struct {
 		FirstBuilds map[string]*serviceFirstBuild `json:"firstBuilds"`
 	}
@@ -189,7 +197,45 @@ func firstBuildLines(project string, body []byte) string {
 			fmt.Fprintf(&b, "%s: first build did not start: %s. Start it with: kuso build trigger %s %s\n", name, fb.Error, project, name)
 		}
 	}
+	if !noBuild {
+		for _, name := range servicesLeftUnbuilt(project, body) {
+			fmt.Fprintf(&b, "%s: this server doesn't start first builds on apply. Start it with: kuso build trigger %s %s\n", name, project, name)
+		}
+	}
 	return b.String()
+}
+
+// servicesLeftUnbuilt are the created services that build from a repo and
+// of which the answer has no first build: a server before v0.61 ignores
+// firstBuild.
+func servicesLeftUnbuilt(project string, body []byte) []string {
+	var res struct {
+		Plan        applyPlan                     `json:"plan"`
+		FirstBuilds map[string]*serviceFirstBuild `json:"firstBuilds"`
+	}
+	_ = json.Unmarshal(body, &res)
+	var out []string
+	for _, name := range res.Plan.without(applyErrors(body, false)).ServicesToCreate {
+		if res.FirstBuilds[name] != nil {
+			continue
+		}
+		var svc struct {
+			Spec struct {
+				Runtime string `json:"runtime"`
+				Repo    *struct {
+					URL string `json:"url"`
+				} `json:"repo"`
+			} `json:"spec"`
+		}
+		resp, err := api.GetService(project, name)
+		if checkRespErr(resp, err) != nil || json.Unmarshal(resp.Body(), &svc) != nil {
+			continue
+		}
+		if s := svc.Spec; s.Runtime != "image" && s.Runtime != "worker" && s.Repo != nil && s.Repo.URL != "" {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 // confirmApplyDeletes fetches the server's plan for body and, when it

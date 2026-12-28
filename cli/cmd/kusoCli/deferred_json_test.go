@@ -38,7 +38,7 @@ func TestDeferredAnswerIsJSON(t *testing.T) {
 				_, _ = io.WriteString(w, answer.body)
 				return
 			}
-			_, _ = io.WriteString(w, `{}`)
+			_, _ = io.WriteString(w, `[]`)
 		}))
 		defer srv.Close()
 		child := exec.Command(os.Args[0], "-test.run=^TestDeferredAnswerIsJSON$")

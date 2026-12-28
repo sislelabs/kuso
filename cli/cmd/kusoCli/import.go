@@ -162,7 +162,9 @@ without a default or bare "- KEY" pass-through env (override with
 			return applyResultJSON(resp.Body(), importDryRun)
 		}
 		err = printApplyResult(resp.Body(), importDryRun)
-		fmt.Print(firstBuildLines(doc.Project, resp.Body()))
+		if !importDryRun {
+			fmt.Print(firstBuildLines(doc.Project, resp.Body(), false))
+		}
 		return err
 	},
 }
