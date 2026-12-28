@@ -353,7 +353,8 @@ func newServiceErrorResolveCmd(reopen bool) *cobra.Command {
 	if reopen {
 		use, short = "reopen", "Reopen a resolved error group"
 	}
-	return &cobra.Command{
+	var env string
+	c := &cobra.Command{
 		Use:   use + " <project> <service> <fingerprint>",
 		Short: short,
 		Args:  cobra.ExactArgs(3),
@@ -362,6 +363,9 @@ func newServiceErrorResolveCmd(reopen bool) *cobra.Command {
 				return fmt.Errorf("not logged in; run 'kuso login' first")
 			}
 			path := fmt.Sprintf("/api/projects/%s/services/%s/errors/%s/resolve", escPath(args[0]), escPath(args[1]), escPath(args[2]))
+			if env != "" {
+				path += "?env=" + url.QueryEscape(env)
+			}
 			method := "POST"
 			if reopen {
 				method = "DELETE"
@@ -378,6 +382,8 @@ func newServiceErrorResolveCmd(reopen bool) *cobra.Command {
 			return nil
 		},
 	}
+	c.Flags().StringVar(&env, "env", "", "the environment the error is from, when it has its own copy of the service (e.g. staging)")
+	return c
 }
 
 // errorGroupState mirrors the web's errorGroupState: open (never

@@ -14,7 +14,8 @@ func TestMissingTargetsAreRefused(t *testing.T) {
 	if _, err := d.ExecContext(t.Context(), `TRUNCATE "ErrorEvent", "Revision"`); err != nil {
 		t.Fatal(err)
 	}
-	if err := d.RecordErrors(t.Context(), []db.ErrorEvent{{Project: "alpha", Service: "alpha-web", Env: "production", Pod: "p", Fingerprint: "065dc963", Message: "m", RawLine: "m", Ts: time.Now(), Count: 1}}, nil); err != nil {
+	if err := d.RecordErrors(t.Context(), []db.ErrorEvent{{Project: "alpha", Service: "alpha-web", Env: "production", Pod: "p", Fingerprint: "065dc963", Message: "m", RawLine: "m", Ts: time.Now(), Count: 1},
+		{Project: "alpha", Service: "alpha-web-staging", Env: "staging", Pod: "p", Fingerprint: "5ta91", Message: "m", RawLine: "m", Ts: time.Now(), Count: 1}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	owner := g.session(t, "owner", nil)
@@ -26,6 +27,8 @@ func TestMissingTargetsAreRefused(t *testing.T) {
 		{http.MethodPost, web + "/errors/nope/resolve", "", http.StatusNotFound},
 		{http.MethodPost, web + "/errors/065dc963/resolve", "", http.StatusOK},
 		{http.MethodDelete, web + "/errors/065dc963/resolve", "", http.StatusNoContent},
+		{http.MethodPost, web + "/errors/5ta91/resolve", "", http.StatusNotFound},
+		{http.MethodPost, web + "/errors/5ta91/resolve?env=staging", "", http.StatusOK},
 		{http.MethodGet, "/api/projects/alpha/revisions/service/nope", "", http.StatusNotFound},
 		{http.MethodGet, "/api/projects/alpha/revisions/addon/nope", "", http.StatusNotFound},
 		{http.MethodGet, "/api/projects/alpha/revisions/service/web", "", http.StatusOK},

@@ -122,6 +122,8 @@ func (h *ErrorsHandler) Resolve(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid fingerprint")
 		return
 	}
+	// Errors of an env group's copy are under the copy's name.
+	service, _ = envGroupTarget(ctx, h.Kube, h.Namespace, project, service, r.URL.Query().Get("env"))
 	service = kube.ServiceFQN(project, service)
 	if known, err := h.DB.HasErrorGroup(ctx, project, service, fingerprint); err != nil {
 		h.Logger.Error("errors: find group", "err", err, "project", project, "service", service)
