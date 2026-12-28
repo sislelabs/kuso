@@ -245,11 +245,11 @@ func TestDispatchHookBranchPush_SkipsWhatGetsNoEnv(t *testing.T) {
 		branch  string
 		deleted bool
 	}{{"feature/x", false}, {"agent/never-deployed", true}} {
-		if err := d.DispatchHookBranchPush(ctx, "alpha", "api", c.branch, "abc", "", "", c.deleted, nil); !errors.Is(err, ErrHookSkipped) {
+		if err := d.DispatchHookBranchPush(ctx, "alpha", "api", c.branch, "abc", "", "", PushChanges{}, c.deleted, nil); !errors.Is(err, ErrHookSkipped) {
 			t.Errorf("%s (deleted %v): err = %v, want skipped", c.branch, c.deleted, err)
 		}
 	}
-	if err := d.DispatchHookBranchPush(ctx, "alpha", "api", "agent/x", "abc", "", "", false, nil); err != nil {
+	if err := d.DispatchHookBranchPush(ctx, "alpha", "api", "agent/x", "abc", "", "", PushChanges{}, false, nil); err != nil {
 		t.Errorf("matching branch refused: %v", err)
 	}
 }
@@ -283,7 +283,7 @@ func TestDispatchHookBranchPush_FailureIsReturned(t *testing.T) {
 			down := true
 			failWhile(d, &down, tc.verb, tc.res)
 			push := func() error {
-				return d.DispatchHookBranchPush(context.Background(), "alpha", "api", "agent/x", "5f3c2d1e0b9a8f7e6d5c4b3a2918070605040302", "", "", tc.deleted, nil)
+				return d.DispatchHookBranchPush(context.Background(), "alpha", "api", "agent/x", "5f3c2d1e0b9a8f7e6d5c4b3a2918070605040302", "", "", PushChanges{}, tc.deleted, nil)
 			}
 			if err := push(); err == nil || errors.Is(err, ErrHookSkipped) {
 				t.Fatalf("err = %v, want the failure", err)
@@ -386,7 +386,7 @@ func TestDispatchHookBranchPush_BuildChecksTheSHAIsOnTheBranch(t *testing.T) {
 	seedSecret(t, d, "alpha-api-staging-secrets", map[string]string{"SITE": "x"})
 	ctx := context.Background()
 	const sha = "5f3c2d1e0b9a8f7e6d5c4b3a2918070605040302"
-	if err := d.DispatchHookBranchPush(ctx, "alpha", "api", "agent/fix-login", sha, "dev", "msg", false, nil); err != nil {
+	if err := d.DispatchHookBranchPush(ctx, "alpha", "api", "agent/fix-login", sha, "dev", "msg", PushChanges{}, false, nil); err != nil {
 		t.Fatal(err)
 	}
 	done := make(chan struct{})

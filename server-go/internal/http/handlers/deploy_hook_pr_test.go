@@ -36,7 +36,7 @@ type branchCall struct {
 	deleted, forge      bool
 }
 
-func (f *fakeHookPreviews) DispatchHookBranchPush(_ context.Context, _, _, branch, sha, pusher, _ string, deleted bool,
+func (f *fakeHookPreviews) DispatchHookBranchPush(_ context.Context, _, _, branch, sha, pusher, _ string, _ github.PushChanges, deleted bool,
 	newForge func(string, string) (github.HookForge, error)) error {
 	f.branches = append(f.branches, branchCall{branch: branch, sha: sha, pusher: pusher, deleted: deleted, forge: newForge != nil})
 	return f.branchErr

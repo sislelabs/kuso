@@ -23,6 +23,7 @@ type fakeHookBuilds struct {
 	token         string
 	webhookSecret string
 	branches      []string
+	watchPaths    []string
 	created       []builds.CreateBuildRequest
 }
 
@@ -36,6 +37,10 @@ func (f *fakeHookBuilds) DeployHookWebhookSecret(context.Context, string, string
 
 func (f *fakeHookBuilds) DeployedBranches(context.Context, string, string) ([]string, error) {
 	return f.branches, nil
+}
+
+func (f *fakeHookBuilds) WatchPaths(context.Context, string, string) ([]string, error) {
+	return f.watchPaths, nil
 }
 
 func (f *fakeHookBuilds) CreateWithOutcome(_ context.Context, _, _ string, req builds.CreateBuildRequest) (builds.CreateOutcome, error) {
@@ -77,6 +82,7 @@ func TestDeployHook_Bitbucket(t *testing.T) {
 		"push to another branch":    {"repo:push", cloud(change("feature-x", sha)), nil},
 		"one push, three branches":  {"repo:push", cloud(change("feature-x", sha) + "," + change("staging", other) + "," + change("main", sha)), []builds.CreateBuildRequest{want("staging", other), want("main", sha)}},
 		"branch deleted":            {"repo:push", cloud(`{"new":null,"old":{"type":"branch","name":"main"}}`), nil},
+		"skip ci":                   {"repo:push", cloud(strings.Replace(change("main", sha), `"hash"`, `"message":"docs [skip ci]","hash"`, 1)), nil},
 		"tag":                       {"repo:push", cloud(`{"new":{"type":"tag","name":"main","target":{"hash":"` + sha + `"}}}`), nil},
 		"comment":                   {"issue:comment_created", `{"comment":{"id":1}}`, nil},
 		"Data Center push":          {"repo:refs_changed", `{"changes":[{"ref":{"id":"refs/heads/main","type":"BRANCH"},"toHash":"` + sha + `","type":"UPDATE"}]}`, []builds.CreateBuildRequest{want("main", sha)}},
@@ -92,6 +98,41 @@ func TestDeployHook_Bitbucket(t *testing.T) {
 		}
 		if skipped := strings.Contains(rec.Body.String(), "skipped"); rec.Code >= 300 || skipped != (c.want == nil) {
 			t.Errorf("%s: HTTP %d %s", name, rec.Code, rec.Body)
+		}
+	}
+}
+
+// A hook push builds what the same push through the GitHub App would, and
+// builds when the payload can't say which files changed.
+func TestDeployHook_PushFollowsWatchPathsAndSkipDirectives(t *testing.T) {
+	const older = "1111111111111111111111111111111111111111"
+	body := func(before, message, file string, more string) string {
+		return `{"ref":"refs/heads/main","before":"` + before + `","after":"` + hookSHA + `","commits":[` +
+			`{"id":"` + hookSHA + `","message":"` + message + `","added":[],"modified":["` + file + `"],"removed":[]},` +
+			`{"id":"` + older + `","message":"older","added":[],"modified":[],"removed":[]}]` + more + `}`
+	}
+	for name, c := range map[string]struct {
+		body  string
+		paths []string
+		skip  string
+	}{
+		"file outside the watch paths": {body(older, "docs", "README.md", ""), []string{"apps/web/**"}, "watch paths"},
+		"file inside them":             {body(older, "fix", "apps/web/a.ts", ""), []string{"apps/web/**"}, ""},
+		"no watch paths":               {body(older, "docs", "README.md", ""), []string{""}, ""},
+		"skip directive":               {body(older, "docs [skip ci]", "apps/web/a.ts", ""), nil, "[skip ci]"},
+		"new branch":                   {body(strings.Repeat("0", 40), "docs", "README.md", ""), []string{"apps/web/**"}, ""},
+		"GitLab cut the commit list":   {body(older, "docs", "README.md", `,"total_commits_count":30`), []string{"apps/web/**"}, ""},
+		"Gitea cut the commit list":    {body(older, "docs", "README.md", `,"total_commits":30`), []string{"apps/web/**"}, ""},
+	} {
+		for header, event := range map[string]string{"X-GitHub-Event": "push", "X-Gitlab-Event": "Push Hook"} {
+			f := &fakeHookBuilds{token: "tok", branches: []string{"main"}, watchPaths: c.paths}
+			req := httptest.NewRequest(http.MethodPost, "/api/hooks/deploy/shop/web/tok", strings.NewReader(c.body))
+			req.Header.Set(header, event)
+			rec := httptest.NewRecorder()
+			hookServer(f).ServeHTTP(rec, req)
+			if built := len(f.created) == 1; built != (c.skip == "") || !built && (rec.Code != 200 || !strings.Contains(rec.Body.String(), c.skip)) {
+				t.Errorf("%s (%s): %d builds, HTTP %d %s", name, event, len(f.created), rec.Code, rec.Body)
+			}
 		}
 	}
 }

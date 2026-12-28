@@ -83,9 +83,11 @@ kuso project addon list shop web                   # verify what's mounted
 #    List shared code the service depends on too:
 #      kuso project service set shop web --watch-paths 'apps/web/**,packages/ui/**'
 #    ('' clears them; kuso.yml: `watchPaths: [...]`). A push whose file
-#    list GitHub truncated builds anyway. `[skip ci]`, `[ci skip]` or
+#    list the git host truncated builds anyway. `[skip ci]`, `[ci skip]` or
 #    `[skip kuso]` in the head commit message makes kuso ignore the push
-#    entirely (no builds, no kuso.yml apply). A PR preview follows the
+#    entirely (no builds, no kuso.yml apply). Both also hold for deploy
+#    hooks on GitLab, Gitea and Forgejo; Bitbucket sends no file list, so
+#    there watch paths don't stop a build. A PR preview follows the
 #    same watch paths against every file the PR changes (all services when
 #    the host can't list them); skip directives don't apply to previews.
 kuso build list shop web
