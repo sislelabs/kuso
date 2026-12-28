@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"net/url"
 	"os"
-	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -372,12 +371,6 @@ func (h *KubernetesHandler) EnvTimeseries(w http.ResponseWriter, r *http.Request
 	end := time.Now().UTC()
 	start := end.Add(-dur)
 
-	// Service-name selector for traefik. Actual label format is
-	//   service="<namespace>-<envname>-http@kubernetes"
-	// (with namespace prefix and -http suffix for the typical http
-	// backend). The Ingress's underlying k8s Service is named after
-	// the env CR, in the env's namespace. The trailing "-" anchors the
-	// env name so preview pr-1 doesn't also count pr-10..pr-19.
 	matcher := envTraefikMatcher(envNS, envName)
 
 	// The rate window scales with the step. A fixed [1m] window at the
@@ -440,10 +433,9 @@ func (h *KubernetesHandler) EnvTimeseries(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, out)
 }
 
-// envTraefikMatcher is the PromQL regex for an env's Traefik service
-// label, "<namespace>-<envname>-<port>@kubernetes".
+// envTraefikMatcher is the PromQL regex for an env's Traefik service label.
 func envTraefikMatcher(namespace, envName string) string {
-	return escapePromLabel(regexp.QuoteMeta(namespace+"-"+envName+"-")) + ".*@kubernetes"
+	return "(" + strings.Join(kube.TraefikServices(namespace, envName), "|") + ")"
 }
 
 // projectNamespace is the namespace a project's env CRs and pods live
@@ -533,15 +525,6 @@ func pickStep(rangeStr string) string {
 	default:
 		return "6h"
 	}
-}
-
-// escapePromLabel escapes characters that have meaning inside a PromQL
-// label-matcher value. We only need to handle backslashes and double
-// quotes since the matcher is wrapped in `"..."`.
-func escapePromLabel(s string) string {
-	s = strings.ReplaceAll(s, `\`, `\\`)
-	s = strings.ReplaceAll(s, `"`, `\"`)
-	return s
 }
 
 // promQueryRange executes a PromQL `query_range` and returns the

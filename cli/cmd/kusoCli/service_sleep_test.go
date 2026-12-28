@@ -2,6 +2,7 @@ package kusoCli
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"kuso/pkg/kusoApi"
@@ -65,5 +66,14 @@ func TestBuildSleepPatch(t *testing.T) {
 		if string(b) != c.want {
 			t.Errorf("%s: body = %s, want %s", c.name, b, c.want)
 		}
+	}
+}
+
+func TestDescribeSleep_SaysAShortWindowTakesLonger(t *testing.T) {
+	if got := describeSleep(sleepWire{Enabled: true, AfterMinutes: 1}); !strings.Contains(got, "after=1m (in practice 5 to 7 minutes)") {
+		t.Errorf("1m: %q", got)
+	}
+	if got := describeSleep(sleepWire{Enabled: true, AfterMinutes: 6}); strings.Contains(got, "in practice") {
+		t.Errorf("6m: %q", got)
 	}
 }

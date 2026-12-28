@@ -138,3 +138,38 @@ func TestTickEpisodeResolvesInsideThrottle(t *testing.T) {
 		t.Errorf("flap inside throttle paged again: %v", got)
 	}
 }
+
+// With the failed build's CR swept, the archive says whether a later build
+// of the service went out.
+func TestEvalDeployFailed_ReadsArchivedBuilds(t *testing.T) {
+	d := openAlertsTestDB(t)
+	ctx := t.Context()
+	if err := d.DeleteBuildRecordsForProject(ctx, "shop"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	fired := now.Add(-time.Hour)
+	r := &db.AlertRule{Kind: db.AlertKindDeployFailed, Project: "shop", FiringSince: &fired, FiringTargets: []string{"shop/api"}}
+	e := newTestEngine(t, d, fakeKube(crObj("KusoService", "shop-api", map[string]any{"project": "shop"})))
+	save := func(name, status string, at time.Time) {
+		t.Helper()
+		if err := d.SaveBuildRecord(ctx, db.BuildRecord{BuildName: name, Project: "shop", Service: "api", Status: status, FinishedAt: at.UTC().Format(time.RFC3339)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	check := func(want string) {
+		t.Helper()
+		f, err := e.evalDeployFailed(ctx, r, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(f.targets, ","); got != want {
+			t.Errorf("targets = %q, want %q", got, want)
+		}
+	}
+	save("b1", "succeeded", now.Add(-30*time.Minute))
+	save("b2", "failed", now.Add(-20*time.Minute))
+	check("shop/api")
+	save("b3", "succeeded", now.Add(-10*time.Minute))
+	check("")
+}

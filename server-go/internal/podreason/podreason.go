@@ -108,6 +108,20 @@ type Issue struct {
 	Pod string
 }
 
+// WaitingKind is the Kind of a container waiting on reason when it won't start
+// without help, "" while it is only starting.
+func WaitingKind(reason string) string {
+	switch reason {
+	case "ImagePullBackOff", "ErrImagePull", "InvalidImageName", "ErrImageNeverPull":
+		return KindImagePull
+	case "CreateContainerConfigError", "CreateContainerError", "RunContainerError":
+		return KindConfig
+	case "CrashLoopBackOff":
+		return KindCrashLoop
+	}
+	return ""
+}
+
 // Summarize maps a waiting/condition reason plus its raw message to a
 // plain sentence. Unknown reasons fall back to the raw text.
 func Summarize(reason, message string) string {
@@ -121,6 +135,8 @@ func Summarize(reason, message string) string {
 		return "The image can't be pulled (check the image name, tag and registry access)"
 	case "InvalidImageName":
 		return "The image name is invalid"
+	case "ErrImageNeverPull":
+		return "The image isn't on the node and may not be pulled"
 	case "CreateContainerConfigError":
 		if miss, ok := parseMissing(message); ok {
 			return "The" + strings.TrimPrefix(miss.text(), "the")
@@ -260,16 +276,7 @@ func ForPod(p *corev1.Pod, now time.Time) *Issue {
 			if w == nil {
 				continue
 			}
-			kind := ""
-			switch w.Reason {
-			case "ImagePullBackOff", "ErrImagePull", "InvalidImageName":
-				kind = KindImagePull
-			case "CreateContainerConfigError", "CreateContainerError", "RunContainerError":
-				kind = KindConfig
-			case "CrashLoopBackOff":
-				kind = KindCrashLoop
-			}
-			if kind != "" {
+			if kind := WaitingKind(w.Reason); kind != "" {
 				reason := w.Reason
 				if t := list[i].LastTerminationState.Terminated; kind == KindCrashLoop && t != nil && t.Reason == "OOMKilled" {
 					reason = t.Reason

@@ -15,7 +15,9 @@ func TestEnvTraefikMatcher_AnchorsEnvName(t *testing.T) {
 	if !re.MatchString("kuso-orchid-orchid-api-pr-1-http@kubernetes") {
 		t.Errorf("own env not matched by %q", m)
 	}
-	if re.MatchString("kuso-orchid-orchid-api-pr-10-http@kubernetes") {
-		t.Errorf("pr-10 matched by pr-1 matcher %q", m)
+	for _, sibling := range []string{"kuso-orchid-orchid-api-pr-10-http@kubernetes", "kuso-orchid-orchid-api-pr-1-eu-http@kubernetes"} {
+		if re.MatchString(sibling) {
+			t.Errorf("%s matched by pr-1 matcher %q", sibling, m)
+		}
 	}
 }

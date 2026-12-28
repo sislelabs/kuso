@@ -340,3 +340,25 @@ func TestCheckPods_AllNamespacesAndSkipsJobPods(t *testing.T) {
 		t.Errorf("crash events %v, want exactly [cmp/web] (custom namespace seen, Job pod skipped)", projects)
 	}
 }
+
+// Every reason a container can't start on counts: a worker or addon stuck on
+// one has no other check that would notice.
+func TestPodBadReason_CoversEveryStuckStart(t *testing.T) {
+	for reason, want := range map[string]string{
+		"ErrImagePull": "Image pull failed", "InvalidImageName": "Image pull failed", "ErrImageNeverPull": "Image pull failed",
+		"CreateContainerError": "Can't start", "RunContainerError": "Can't start",
+		"CrashLoopBackOff": "Crashing",
+	} {
+		p := &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: reason}}}}}}
+		if got := podBadReason(p); got != reason {
+			t.Errorf("podBadReason = %q, want %q", got, reason)
+		}
+		if title := notify.PodCrashed(notify.PodCrash{Service: "web", Reason: reason}).Title; !strings.Contains(title, want) {
+			t.Errorf("%s: title %q, want %q in it", reason, title, want)
+		}
+	}
+	p := &corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}}}}}}
+	if got := podBadReason(p); got != "" {
+		t.Errorf("a starting container is bad: %q", got)
+	}
+}

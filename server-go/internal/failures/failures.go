@@ -362,7 +362,7 @@ func classifyFromSignal(sig Signal) (Classification, bool) {
 			Tab:     TabLogs,
 			Summary: "Crashes on start. The last lines it printed before exiting show why.",
 		}, true
-	case "ErrImagePull", "ImagePullBackOff":
+	case "ErrImagePull", "ImagePullBackOff", "InvalidImageName", "ErrImageNeverPull":
 		return Classification{Kind: KindImagePullFailed, Tab: TabSettings, Summary: imagePullSummary(sig)}, true
 	case "CreateContainerConfigError":
 		// CreateContainerConfigError on a kuso pod almost always means

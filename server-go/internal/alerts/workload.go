@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -12,6 +13,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 
+	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/rollout"
@@ -113,19 +115,112 @@ func crashSuffix(backingOff bool) string {
 // ---- deploy_failed -----------------------------------------------------
 
 func (e *Engine) evalDeployFailed(ctx context.Context, r *db.AlertRule, now time.Time) (finding, error) {
-	builds, err := e.Kube.ListKusoBuilds(ctx, "")
+	all, err := e.Kube.ListKusoBuilds(ctx, "")
 	if err != nil {
 		return finding{}, fmt.Errorf("list builds: %w", err)
 	}
-	return deployFailedFinding(r, builds, now), nil
+	svcs, err := e.Kube.ListKusoServices(ctx, "")
+	if err != nil {
+		return finding{}, fmt.Errorf("list services: %w", err)
+	}
+	live := make(map[string]bool, len(svcs))
+	for i := range svcs {
+		live[svcs[i].Spec.Project+"/"+strings.TrimPrefix(svcs[i].Name, svcs[i].Spec.Project+"-")] = true
+	}
+	archived, err := e.archivedBuilds(ctx, r, all)
+	if err != nil {
+		return finding{}, err
+	}
+	all = append(all, archived...)
+	if r.Env != "" {
+		if all, live, err = e.buildsForEnv(ctx, r, all, svcs); err != nil {
+			return finding{}, err
+		}
+	}
+	return deployFailedFinding(r, all, live, now), nil
+}
+
+// archivedBuilds reads what became of a firing rule's builds since it fired:
+// the retention sweep deletes the CRs after a day.
+func (e *Engine) archivedBuilds(ctx context.Context, r *db.AlertRule, live []kube.KusoBuild) ([]kube.KusoBuild, error) {
+	if e.DB == nil || r.FiringSince == nil || len(r.FiringTargets) == 0 {
+		return nil, nil
+	}
+	seen := make(map[string]bool, len(live))
+	for i := range live {
+		seen[live[i].Name] = true
+	}
+	var out []kube.KusoBuild
+	for _, phase := range []string{"succeeded", "failed", "release-failed"} {
+		recs, err := e.DB.ListBuildRecordsSince(ctx, *r.FiringSince, phase)
+		if err != nil {
+			return nil, err
+		}
+		for _, rec := range recs {
+			key := rec.Project + "/" + rec.Service
+			if seen[rec.BuildName] || !slices.Contains(r.FiringTargets, key) {
+				continue
+			}
+			out = append(out, kube.KusoBuild{
+				ObjectMeta: metav1.ObjectMeta{Name: rec.BuildName, Annotations: map[string]string{
+					annBuildPhase: rec.Status, annBuildCompletedAt: rec.FinishedAt,
+					builds.AnnPreviewEnv: rec.PreviewEnv, builds.AnnTargetEnv: rec.TargetEnv,
+				}},
+				Spec: kube.KusoBuildSpec{Project: rec.Project, Service: rec.Project + "-" + rec.Service, Branch: rec.Branch, Ref: rec.CommitSha},
+			})
+		}
+	}
+	return out, nil
+}
+
+// buildsForEnv keeps the builds that deploy to an env the rule names, and
+// the services that have one.
+func (e *Engine) buildsForEnv(ctx context.Context, r *db.AlertRule, all []kube.KusoBuild, svcs []kube.KusoService) ([]kube.KusoBuild, map[string]bool, error) {
+	envs, err := e.Kube.ListProjectEnvironments(ctx, "", r.Project)
+	if err != nil {
+		return nil, nil, fmt.Errorf("list environments: %w", err)
+	}
+	projs, err := e.Kube.ListKusoProjects(ctx, "")
+	if err != nil {
+		return nil, nil, fmt.Errorf("list projects: %w", err)
+	}
+	var proj *kube.KusoProject
+	for i := range projs {
+		if projs[i].Name == r.Project {
+			proj = &projs[i]
+		}
+	}
+	live := map[string]bool{}
+	var out []kube.KusoBuild
+	for i := range envs {
+		env := &envs[i]
+		if !inScope(r, toEnvTarget(env)) {
+			continue
+		}
+		live[env.Spec.Project+"/"+strings.TrimPrefix(env.Spec.Service, env.Spec.Project+"-")] = true
+		var svc *kube.KusoService
+		for j := range svcs {
+			if svcs[j].Name == env.Spec.Service && svcs[j].Namespace == env.Namespace {
+				svc = &svcs[j]
+			}
+		}
+		branch := builds.EffectiveDefaultBranch(proj, svc)
+		for j := range all {
+			if builds.DeploysTo(&all[j], env, branch) {
+				out = append(out, all[j])
+			}
+		}
+	}
+	return out, live, nil
 }
 
 // deployFailedFinding flags a service whose newest finished build failed
 // (build or release hook). Only failures inside the window open a target,
 // so a new rule doesn't page for last month's broken branch; an open
 // target stays firing until a later build of that service succeeds.
-// Cancelled builds (deleted branch, superseded) are not failures.
-func deployFailedFinding(r *db.AlertRule, builds []kube.KusoBuild, now time.Time) finding {
+// Cancelled builds (deleted branch, superseded) are not failures. live holds
+// the "project/service" keys that still exist.
+func deployFailedFinding(r *db.AlertRule, builds []kube.KusoBuild, live map[string]bool, now time.Time) finding {
 	type latest struct {
 		at    time.Time
 		phase string
@@ -182,6 +277,11 @@ func deployFailedFinding(r *db.AlertRule, builds []kube.KusoBuild, now time.Time
 		}
 		f.add(key, key+": "+what)
 	}
+	for _, key := range r.FiringTargets {
+		if _, known := newest[key]; !known && live[key] {
+			f.add(key, key+": the last build failed")
+		}
+	}
 	sort.Strings(f.targets)
 	return f
 }
@@ -196,13 +296,25 @@ func (e *Engine) evalHealthcheck(ctx context.Context, r *db.AlertRule, now time.
 	if err != nil {
 		return finding{}, err
 	}
+	if r.Env != "" {
+		if e.Kube == nil || e.Kube.Dynamic == nil {
+			return finding{}, nil
+		}
+		envs, err := e.scopedEnvs(ctx, r)
+		if err != nil {
+			return finding{}, err
+		}
+		rows = slices.DeleteFunc(rows, func(row db.UptimeState) bool {
+			return !slices.ContainsFunc(envs, func(t envTarget) bool { return t.namespace == row.Namespace && t.name == row.Env })
+		})
+	}
 	return healthcheckFinding(r, rows, now), nil
 }
 
 // healthcheckFinding flags an env whose uptime check has been failing for
 // at least ThresholdInt minutes. Paused envs (stopped, sleeping, rolling
-// out) and rows whose last check is stale are left alone: a stale row is
-// the uptime loop being down, not the service.
+// out) are left alone. A row whose last check is stale is the uptime loop
+// being down, not the service: it opens nothing and closes nothing.
 func healthcheckFinding(r *db.AlertRule, rows []db.UptimeState, now time.Time) finding {
 	minFor := time.Duration(thresholdInt(r, defaultHealthcheckMins)) * time.Minute
 	var f finding
@@ -213,13 +325,11 @@ func healthcheckFinding(r *db.AlertRule, rows []db.UptimeState, now time.Time) f
 		if want := strings.TrimPrefix(r.Service, r.Project+"-"); want != "" && row.Service != want {
 			continue
 		}
-		if r.Env != "" && row.Env != r.Env && !strings.HasSuffix(row.Env, "-"+r.Env) {
-			continue
-		}
 		if row.Paused != "" || row.DownSince.IsZero() || row.LastCheckedAt.IsZero() {
 			continue
 		}
-		if now.Sub(row.LastCheckedAt) > uptime.StaleAfter {
+		key := row.Namespace + "/" + row.Env
+		if now.Sub(row.LastCheckedAt) > uptime.StaleAfter && !slices.Contains(r.FiringTargets, key) {
 			continue
 		}
 		down := now.Sub(row.DownSince)
@@ -232,7 +342,7 @@ func healthcheckFinding(r *db.AlertRule, rows []db.UptimeState, now time.Time) f
 		} else if row.LastStatusCode != 0 {
 			detail += fmt.Sprintf(" — HTTP %d", row.LastStatusCode)
 		}
-		f.add(row.Namespace+"/"+row.Env, detail)
+		f.add(key, detail)
 	}
 	sort.Strings(f.targets)
 	return f

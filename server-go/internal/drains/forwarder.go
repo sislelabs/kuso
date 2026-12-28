@@ -77,6 +77,17 @@ type sink struct {
 	ch      chan Line
 	cancel  context.CancelFunc
 	dropped atomic.Int64
+	// next replaced this sink after an edit; it takes the unsent lines.
+	next atomic.Pointer[sink]
+}
+
+func (s *sink) offer(l Line) {
+	select {
+	case s.ch <- l:
+	default:
+		s.dropped.Add(1)
+		linesDropped.WithLabelValues(s.drain.ID, "buffer_full").Inc()
+	}
 }
 
 // Tap implements logship.LineTap. Non-blocking by construction.
@@ -101,12 +112,7 @@ func (f *Forwarder) Tap(tl logship.TappedLine) {
 		if !s.drain.Matches(l.Project) {
 			continue
 		}
-		select {
-		case s.ch <- l:
-		default:
-			s.dropped.Add(1)
-			linesDropped.WithLabelValues(s.drain.ID, "buffer_full").Inc()
-		}
+		s.offer(l)
 	}
 }
 
@@ -192,10 +198,11 @@ func (f *Forwarder) Apply(ctx context.Context, ds []Drain) {
 			delete(want, id)
 			continue
 		}
-		s.cancel()
 		delete(f.sinks, id)
 		if ok {
 			replaced[id] = s
+		} else {
+			s.cancel()
 		}
 	}
 	for id, d := range want {
@@ -203,6 +210,8 @@ func (f *Forwarder) Apply(ctx context.Context, ds []Drain) {
 		s := &sink{drain: d, sig: signature(d), ch: make(chan Line, f.BufferSize), cancel: cancel}
 		if old := replaced[id]; old != nil {
 			s.dropped.Store(old.dropped.Load())
+			old.next.Store(s)
+			old.cancel()
 			moveQueued(old, s)
 		}
 		f.sinks[id] = s
@@ -222,12 +231,7 @@ func moveQueued(old, next *sink) {
 	for {
 		select {
 		case l := <-old.ch:
-			select {
-			case next.ch <- l:
-			default:
-				next.dropped.Add(1)
-				linesDropped.WithLabelValues(next.drain.ID, "buffer_full").Inc()
-			}
+			next.offer(l)
 		default:
 			return
 		}
@@ -249,6 +253,14 @@ func (f *Forwarder) runSink(ctx context.Context, s *sink) {
 			return
 		}
 		lost, err := f.Deliverer.Deliver(ctx, s.drain, batch)
+		if next := s.next.Load(); next != nil && err != nil && ctx.Err() != nil {
+			// Cut short by the edit. Lines go out in order, so what is left
+			// is the end of the batch.
+			for _, l := range batch[len(batch)-lost:] {
+				next.offer(l)
+			}
+			batch, lost, err = batch[:len(batch)-lost], 0, nil
+		}
 		if err != nil {
 			f.Logger.Warn("drains: lines dropped", "drain", s.drain.Name, "lines", lost, "of", len(batch), "err", err)
 		}
@@ -262,6 +274,12 @@ func (f *Forwarder) runSink(ctx context.Context, s *sink) {
 	for {
 		select {
 		case <-ctx.Done():
+			if next := s.next.Load(); next != nil {
+				for _, l := range batch {
+					next.offer(l)
+				}
+				return
+			}
 			// Best-effort final flush of the open batch on a fresh
 			// context; lines still queued in the channel are abandoned.
 			fctx, cancel := context.WithTimeout(context.Background(), finalFlushTimeout)
