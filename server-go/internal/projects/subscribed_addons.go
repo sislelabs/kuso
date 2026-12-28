@@ -157,19 +157,19 @@ func hasCloneOf(mounted []string, projectConn string, projectAddonSet map[string
 // seedConnSecrets is the addon conn list a new env starts from. A service
 // with no subscription list mounts everything that auto-mounts; one with a
 // list is filtered by the caller, so it needs the full set.
-func (s *Service) seedConnSecrets(ctx context.Context, project string, subscribed []string) []string {
+func (s *Service) seedConnSecrets(ctx context.Context, project string, subscribed []string) ([]string, error) {
 	list := s.AddonConnSecrets
 	if subscribed == nil && s.AutoMountConnSecrets != nil {
 		list = s.AutoMountConnSecrets
 	}
 	if list == nil {
-		return nil
+		return nil, nil
 	}
 	secs, err := list(ctx, project)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("list addons: %w", err)
 	}
-	return secs
+	return secs, nil
 }
 
 // listProjectAddonConnSecrets resolves the full list of addon-conn
@@ -177,13 +177,13 @@ func (s *Service) seedConnSecrets(ctx context.Context, project string, subscribe
 // callback. Returns the empty slice when the callback isn't wired
 // (test harnesses + early-boot) so the filter degrades to a no-op
 // rather than stripping every secret.
-func (s *Service) listProjectAddonConnSecrets(ctx context.Context, project string) []string {
+func (s *Service) listProjectAddonConnSecrets(ctx context.Context, project string) ([]string, error) {
 	if s.AddonConnSecrets == nil {
-		return nil
+		return nil, nil
 	}
 	secs, err := s.AddonConnSecrets(ctx, project)
 	if err != nil {
-		return nil
+		return nil, fmt.Errorf("list addons: %w", err)
 	}
 	out := make([]string, 0, len(secs))
 	for _, sec := range secs {
@@ -192,7 +192,7 @@ func (s *Service) listProjectAddonConnSecrets(ctx context.Context, project strin
 		}
 	}
 	sort.Strings(out)
-	return out
+	return out, nil
 }
 
 // rescopeAddonConnRefsByOrigin rewrites explicit secretKeyRef env-vars that
@@ -305,7 +305,10 @@ func dropProjectAddonConns(secrets, projectAddonConns []string) []string {
 // as short addon names: what its production env already reads, plus addons
 // it would get that don't take over variables it has (GuardAutoMounts).
 func (s *Service) unlistedSubscription(ctx context.Context, project, service string) ([]string, error) {
-	auto := s.seedConnSecrets(ctx, project, nil)
+	auto, err := s.seedConnSecrets(ctx, project, nil)
+	if err != nil {
+		return nil, err
+	}
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
 		return nil, err
@@ -322,8 +325,12 @@ func (s *Service) unlistedSubscription(ctx context.Context, project, service str
 		return nil, fmt.Errorf("list addons: %w", err)
 	}
 	mounted := env.Spec.EnvFromSecrets
+	conns, err := s.listProjectAddonConnSecrets(ctx, project)
+	if err != nil {
+		return nil, err
+	}
 	var want []string
-	for _, conn := range s.listProjectAddonConnSecrets(ctx, project) {
+	for _, conn := range conns {
 		if slices.Contains(mounted, conn) || slices.Contains(auto, conn) {
 			want = append(want, conn)
 		}
@@ -357,7 +364,10 @@ func (s *Service) ListSubscribableAddons(ctx context.Context, project, service s
 	if err != nil {
 		return nil, err
 	}
-	available := s.listProjectAddonConnSecrets(ctx, project)
+	available, err := s.listProjectAddonConnSecrets(ctx, project)
+	if err != nil {
+		return nil, err
+	}
 	// Strip "-conn" + project prefix to get short addon names.
 	shortAvailable := make([]string, 0, len(available))
 	for _, full := range available {

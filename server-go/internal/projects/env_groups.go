@@ -514,18 +514,14 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 	// cloned service then mounts only what its source subscribes to.
 	var sharedConn, projectAddonConns []string
 	if s.AddonConnSecrets != nil {
-		if all, _ := s.AddonConnSecrets(ctx, project); len(all) > 0 {
-			projectAddonConns = all
-			for _, sec := range all {
-				// sec is "<project>-<addon>-conn". Recover short.
-				trimmed := strings.TrimSuffix(strings.TrimPrefix(sec, project+"-"), "-conn")
-				if trimmed == "" {
-					sharedConn = append(sharedConn, sec)
-					continue
-				}
-				if policy[trimmed] == AddonShared {
-					sharedConn = append(sharedConn, sec)
-				}
+		if projectAddonConns, err = s.AddonConnSecrets(ctx, project); err != nil {
+			return nil, failCreate(fmt.Errorf("list addons: %w", err))
+		}
+		for _, sec := range projectAddonConns {
+			// sec is "<project>-<addon>-conn". Recover short.
+			trimmed := strings.TrimSuffix(strings.TrimPrefix(sec, project+"-"), "-conn")
+			if trimmed == "" || policy[trimmed] == AddonShared {
+				sharedConn = append(sharedConn, sec)
 			}
 		}
 	}

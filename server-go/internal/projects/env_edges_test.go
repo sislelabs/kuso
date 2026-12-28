@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -211,5 +212,54 @@ func TestCreateProjectSaysWhoseFaultTheNamespaceIs(t *testing.T) {
 		if err == nil || errors.Is(err, ErrInvalid) != tc.invalid {
 			t.Errorf("%v: err = %v, want ErrInvalid: %v", tc.err, err, tc.invalid)
 		}
+	}
+}
+
+// Read as "no addons", a failed list mounts nothing, or unsubscribes a
+// service from everything it uses.
+func TestAFailedAddonListIsNotAnEmptyOne(t *testing.T) {
+	ctx := context.Background()
+	s := fakeServiceWithSecrets(t, nil,
+		seedProject("alpha", kube.KusoProjectSpec{BaseDomain: "ex.com"}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 3000}),
+		seedEnv("alpha", "web", "production", "main", "alpha-web-production"))
+	s.AddonConnSecrets = func(context.Context, string) ([]string, error) {
+		return nil, errors.New("etcdserver: request timed out")
+	}
+	for name, run := range map[string]func() error{
+		"create service": func() error {
+			_, err := s.AddService(ctx, "alpha", CreateServiceRequest{Name: "api", Port: 3000})
+			return err
+		},
+		"create environment": func() error {
+			_, err := s.AddEnvironment(ctx, "alpha", "web", CreateEnvRequest{Name: "qa", Branch: "qa", ShareAddons: true})
+			return err
+		},
+		"create env group": func() error {
+			_, err := s.CreateEnvGroup(ctx, "alpha", CreateEnvGroupRequest{Name: "staging"})
+			return err
+		},
+		"list subscriptions": func() error { _, err := s.ListSubscribableAddons(ctx, "alpha", "web"); return err },
+	} {
+		if err := run(); err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Errorf("%s: err = %v, want the failed list", name, err)
+		}
+	}
+}
+
+func TestEmptyExcludePathsClearsTheList(t *testing.T) {
+	ctx := context.Background()
+	s := fakeServiceWithSecrets(t, nil,
+		seedProject("alpha", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 3000, Sleep: &kube.KusoServiceSleep{
+			WakeOn: &kube.KusoServiceWake{ExcludePaths: []string{"/hook"}}}}),
+		seedEnv("alpha", "web", "production", "main", "alpha-web-production"))
+	var req PatchServiceRequest
+	if err := json.Unmarshal([]byte(`{"sleep":{"wakeOn":{"excludePaths":[]}}}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	svc, err := s.PatchService(ctx, "alpha", "web", req)
+	if err != nil || svc.Spec.Sleep.WakeOn != nil {
+		t.Fatalf("wakeOn = %+v, %v; want it cleared", svc.Spec.Sleep.WakeOn, err)
 	}
 }
