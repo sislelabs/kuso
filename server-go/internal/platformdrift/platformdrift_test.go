@@ -161,6 +161,29 @@ func TestDeliverBackupCronJob_UpdatesOldInstallAndKeepsTuning(t *testing.T) {
 	}
 }
 
+// kuso's own images look alike, but the updater rolls only two of them.
+func TestDeliverBackupCronJob_NewBackupImage(t *testing.T) {
+	ctx := context.Background()
+	want := shippedBackup(t).Spec.JobTemplate.Spec.Template.Spec.InitContainers[0].Image
+	old := "ghcr.io/sislelabs/kuso-backup:v0.59.0@sha256:" + strings.Repeat("a", 64)
+	raw, err := os.ReadFile("../../../deploy/postgres-backup.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var live batchv1.CronJob
+	decode(t, []byte(strings.ReplaceAll(string(raw), want, old)), "CronJob", backupCronJob, &live)
+	kc := client(&live)
+	if it, _ := BackupCronJob(ctx, kc, "kuso"); it.State != StateOutdated {
+		t.Errorf("item = %+v, want outdated", it)
+	}
+	if changed, err := DeliverBackupCronJob(ctx, kc, "kuso"); err != nil || !changed {
+		t.Fatalf("deliver = %v, %v", changed, err)
+	}
+	if got := getBackup(t, kc).Spec.JobTemplate.Spec.Template.Spec.InitContainers[0].Image; got != want {
+		t.Errorf("image = %s, want %s", got, want)
+	}
+}
+
 func TestDeliverBackupCronJob_LeavesHandEditedScriptAlone(t *testing.T) {
 	ctx := context.Background()
 	live := oldBackup(t)
