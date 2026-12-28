@@ -29,6 +29,17 @@ export const CONN_KEYS: Readonly<Record<string, readonly string[]>> = {
 export interface Takeover {
   from: string;
   keys: string[];
+  // The service still reads other variables from it.
+  partial: boolean;
+}
+
+// readsAddon: from its connection Secret, mounted whole or named by a
+// variable of the service's own (${{ db.KEY }}).
+function readsAddon(v: Pick<KusoEnvVar, "source" | "addon" | "valueFrom">, addon: string): boolean {
+  if (v.source === "addon-secret") return v.addon === addon;
+  const ref = v.valueFrom?.secretKeyRef;
+  const secret = ref && typeof ref === "object" && "name" in ref ? ref.name : undefined;
+  return typeof secret === "string" && secret.endsWith(`-${addon}-conn`);
 }
 
 // takeovers says what connecting an addon that provides `keys` replaces in a
@@ -39,7 +50,7 @@ export interface Takeover {
 export function takeovers(
   addon: string,
   keys: readonly string[],
-  vars: readonly Pick<KusoEnvVar, "name" | "source" | "addon">[],
+  vars: readonly Pick<KusoEnvVar, "name" | "source" | "addon" | "valueFrom">[],
   connected: readonly { name: string; kind: string }[],
 ): Takeover[] {
   const from = new Map<string, string[]>();
@@ -55,5 +66,8 @@ export function takeovers(
     const pending = connected.find((a) => a.name !== addon && !listed.has(a.name) && CONN_KEYS[a.kind]?.includes(key));
     if (pending) add(pending.name, key);
   }
-  return [...from].map(([name, list]) => ({ from: name, keys: list.sort() }));
+  const partial = (name: string, moved: readonly string[]) =>
+    vars.some((v) => !moved.includes(v.name ?? "") && readsAddon(v, name)) ||
+    (!listed.has(name) && connected.some((a) => a.name === name && CONN_KEYS[a.kind]?.some((k) => !moved.includes(k))));
+  return [...from].map(([name, list]) => ({ from: name, keys: list.sort(), partial: partial(name, list) }));
 }

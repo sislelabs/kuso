@@ -39,9 +39,12 @@ export function connectionURLKey(kind: string): string {
 }
 
 // The variables an addon created with this body gives a connected service: an
-// external one has only the URL it was given.
+// external one has only the URL it was given, and the server repeats a
+// DATABASE_URL as DIRECT_URL (mirrorExternalSecret).
 export function createdAddonKeys(body: Pick<CreateAddonBody, "kind" | "externalCredentials">): readonly string[] {
-  return body.externalCredentials ? Object.keys(body.externalCredentials) : (CONN_KEYS[body.kind] ?? []);
+  if (!body.externalCredentials) return CONN_KEYS[body.kind] ?? [];
+  const given = Object.keys(body.externalCredentials);
+  return given.includes("DATABASE_URL") && !given.includes("DIRECT_URL") ? [...given, "DIRECT_URL"] : given;
 }
 
 export interface SubscribedAddons {
