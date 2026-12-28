@@ -90,22 +90,6 @@ func TestBumpBuildCheck_OnlyServicesWithoutPreview(t *testing.T) {
 	}
 }
 
-func TestBumpBuildCheck_TriggerMissingBaseBranch(t *testing.T) {
-	t.Parallel()
-	d := newDispatcher(t,
-		seedPreviewProj("mono", "https://github.com/example/mono", kube.KusoPreviewsSpec{
-			Triggers: []kube.KusoPreviewTrigger{{Branch: "develop"}},
-		}),
-		seedSvc("mono", "web"),
-	)
-	if err := d.handlePullRequest(context.Background(), bumpPR(&fakeForge{})); err != nil {
-		t.Fatal(err)
-	}
-	if got := buildChecks(t, d, "mono", "web"); got["web"] != 1 {
-		t.Fatalf("build checks = %v, want one for web", got)
-	}
-}
-
 func TestBumpBuildCheck_Skipped(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

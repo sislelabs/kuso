@@ -37,7 +37,7 @@ func TestWithholdProductionConnsAndRefsAgree(t *testing.T) {
 				vars = append(vars, kube.KusoEnvVar{Name: a.Name, ValueFrom: map[string]any{"secretKeyRef": map[string]any{"name": a.Name + "-conn", "key": "URL"}}})
 			}
 			_, mounts := WithholdProductionConns(conns, nil, addons, "uat", false, owns)
-			_, refs := WithholdProductionConnRefs(vars, nil, nil, addons, "uat", false, owns, nil)
+			_, refs := WithholdProductionConnRefs(vars, nil, nil, addons, "uat", false, owns)
 			for i := range refs {
 				refs[i] = strings.SplitN(refs[i], "->", 2)[1]
 			}

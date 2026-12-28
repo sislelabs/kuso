@@ -802,10 +802,9 @@ ALTER TABLE "NotificationEvent"
 
 -- v0.17.0: per-PR reviewer page state.
 --
--- Each preview env that has at least one service flagged
--- spec.previews.reviewUrl=true gets a row here on PR open. The
+-- Each PR with a preview gets a row here. The
 -- token is the unguessable URL segment kuso embeds in the GitHub PR
--- comment + (optionally) emails to defaultReviewerEmail. Decision +
+-- comment. Decision +
 -- comment land here when the reviewer clicks one of the three
 -- buttons; the dispatcher reads from here when posting the GH PR
 -- comment that closes the review loop.

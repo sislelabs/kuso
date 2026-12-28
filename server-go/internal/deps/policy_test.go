@@ -196,22 +196,6 @@ func TestPlan(t *testing.T) {
 			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor"}}}},
 		},
 		{
-			name: "triggers missing the default branch cap automerge at minor",
-			projects: []kube.KusoProject{withPreviews(proj("p", repoURL, 7, &kube.KusoDependencyUpdates{Automerge: "all"}), &kube.KusoPreviewsSpec{
-				Enabled: true, Triggers: []kube.KusoPreviewTrigger{{Branch: "develop"}},
-			})},
-			services: []kube.KusoService{svc("p", "web", nil, nil)},
-			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor"}}}},
-		},
-		{
-			name: "triggers covering the service default branch keep automerge",
-			projects: []kube.KusoProject{withPreviews(proj("p", repoURL, 7, nil), &kube.KusoPreviewsSpec{
-				Enabled: true, Triggers: []kube.KusoPreviewTrigger{{Branch: "develop"}, {Branch: "master"}},
-			})},
-			services: []kube.KusoService{svc("p", "web", &kube.KusoRepoRef{URL: repoURL, DefaultBranch: "master"}, nil)},
-			want:     []Run{{InstallationID: 7, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "minor"}}}},
-		},
-		{
 			name: "requireLabel keeps automerge and labels the PRs",
 			projects: []kube.KusoProject{withPreviews(proj("p", repoURL, 7, nil), &kube.KusoPreviewsSpec{
 				Enabled: true, RequireLabel: " preview ",

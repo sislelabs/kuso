@@ -187,13 +187,6 @@ func (d *Dispatcher) deployBranchEnvs(ctx context.Context, proj *kube.KusoProjec
 		}
 		return 0, reportedError{err}
 	}
-	requestedBase := ""
-	for _, tr := range proj.Spec.Previews.Triggers {
-		if tr.Branch == ev.BaseRef {
-			requestedBase = tr.BaseEnv
-			break
-		}
-	}
 	previewed := map[string]bool{}
 	var noBase []string
 	type candidate struct {
@@ -214,7 +207,7 @@ func (d *Dispatcher) deployBranchEnvs(ctx context.Context, proj *kube.KusoProjec
 			d.Logger.Info("branch env skipped", "project", proj.Name, "service", short, "branch", b.Branch, "existing", existing, "reason", reason)
 			continue
 		}
-		base, err := d.resolvePreviewBase(ctx, ns, proj.Name, fqn, ev.BaseRef, requestedBase)
+		base, err := d.resolvePreviewBase(ctx, ns, proj.Name, fqn, ev.BaseRef)
 		if errors.Is(err, errNoStagingEnv) {
 			noBase = append(noBase, short)
 			continue
@@ -243,7 +236,7 @@ func (d *Dispatcher) deployBranchEnvs(ctx context.Context, proj *kube.KusoProjec
 		deployed++
 	}
 	if len(noBase) > 0 {
-		d.reportPreviewSkipped(ctx, proj, ev, previewBaseName(requestedBase), noBase, deployed == 0)
+		d.reportPreviewSkipped(ctx, proj, ev, noBase, deployed == 0)
 	}
 	if deployed > 0 {
 		d.postBranchStatus(ctx, proj, b, CIStateSuccess, "Environment for this branch: https://"+host, "https://"+host)

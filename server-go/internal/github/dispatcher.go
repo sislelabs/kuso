@@ -704,22 +704,6 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 		if !previewsOn || !previewActionDeploys(proj.Spec.Previews, pr) {
 			continue
 		}
-		// Trigger gating (v0.17.0). When the project declares
-		// previews.triggers[] the PR's base ref MUST match one of the
-		// entries; the matched baseEnv tells us which existing env to
-		// clone vars + addon subscriptions from.
-		//
-		// The base is always a non-production env: "staging" unless a
-		// trigger names another one (a trigger naming production falls
-		// back to staging). A service without one gets no preview — see
-		// resolvePreviewBase.
-		requestedBase, matched := PreviewTrigger(proj.Spec.Previews, pr.BaseRef)
-		if !matched {
-			d.Logger.Info("preview skipped: PR base branch not in triggers",
-				"project", proj.Name, "pr", pr.Number,
-				"base", pr.BaseRef)
-			continue
-		}
 		// SECURITY GATE (fork-PR RCE): a preview env builds the PR's
 		// head SHA and mounts the project's production addon + shared
 		// secrets into the pod (see ensurePreviewEnv), then runs a
@@ -727,15 +711,14 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 		// opened by an untrusted author that is arbitrary code
 		// execution in-cluster with production credentials. Only
 		// auto-deploy when the PR is same-repo OR the author has
-		// write-level association, unless the project has explicitly
-		// opted into fork previews. Skipping is per-project so a
+		// write-level association. Skipping is per-project so a
 		// multi-repo project's trusted PRs are unaffected.
 		var projInstallation int64
 		if proj.Spec.GitHub != nil {
 			projInstallation = proj.Spec.GitHub.InstallationID
 		}
-		if pr.Fork && !proj.Spec.Previews.AllowForkPreviews && !d.authorMayWrite(ctx, pr, projInstallation) {
-			d.Logger.Warn("preview skipped: untrusted fork PR (set previews.allowForkPreviews to override)",
+		if pr.Fork && !d.authorMayWrite(ctx, pr, projInstallation) {
+			d.Logger.Warn("preview skipped: untrusted fork PR",
 				"project", proj.Name, "pr", pr.Number, "headRepo", pr.HeadRepo, "author", pr.Author)
 			continue
 		}
@@ -745,7 +728,7 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 			d.Logger.Info("preview skipped: "+reason, "project", proj.Name, "pr", pr.Number)
 			continue
 		}
-		failed = append(failed, d.deployPreviews(ctx, &proj, svcItems, pr, requestedBase, previewsOn))
+		failed = append(failed, d.deployPreviews(ctx, &proj, svcItems, pr, previewsOn))
 	}
 	return errors.Join(failed...)
 }
@@ -785,7 +768,7 @@ type previewCandidate struct {
 
 // deployPreviews brings up or refreshes PR pr's previews for the services
 // of proj that track its repo. The error is what a redelivery could fix.
-func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject, svcItems []unstructured.Unstructured, pr *PullRequestEvent, requestedBase string, previewsOn bool) error {
+func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject, svcItems []unstructured.Unstructured, pr *PullRequestEvent, previewsOn bool) error {
 	ns := d.nsFor(ctx, proj.Name)
 	forge := d.forgeFor(proj, pr)
 	var changes *PRChanges
@@ -836,7 +819,7 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 				continue
 			}
 		}
-		base, err := d.resolvePreviewBase(ctx, ns, proj.Name, fqn, pr.BaseRef, requestedBase)
+		base, err := d.resolvePreviewBase(ctx, ns, proj.Name, fqn, pr.BaseRef)
 		if errors.Is(err, errNoStagingEnv) {
 			// An existing preview is left running untouched; only
 			// new spawns and resyncs are refused.
@@ -869,7 +852,7 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 		return d.teardownPreview(ctx, proj, svcItems, pr, previewsOn)
 	}
 	if len(noBase) > 0 {
-		d.reportPreviewSkipped(ctx, proj, pr, previewBaseName(requestedBase), noBase, previewDeployed == 0)
+		d.reportPreviewSkipped(ctx, proj, pr, noBase, previewDeployed == 0)
 	}
 	// Reviewer page (v0.17.0 Phase 2). Only fires on the event that
 	// first brings the preview up — we don't re-post the URL on every
@@ -1289,10 +1272,9 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	envFromSecrets = swapPGCloneSecrets(envFromSecrets, pgCloneMap)
 	// The project- and instance-shared Secrets are never mounted whole on a
 	// preview (ISO-2); keys it needs arrive through the base env's own
-	// Secret or the service's previewEnvVars.
+	// Secret.
 	port := int32(8080)
 	var parentSvc *kube.KusoService
-	var svcPreviewEnvVars []kube.KusoEnvVar
 	var svcSharedEnvKeys []string
 	var svcSubscribedAddons []string
 	var svcRelease *kube.KusoReleaseSpec
@@ -1325,16 +1307,12 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		svcSharedEnvKeys = svc.Spec.SharedEnvKeys
 		svcSubscribedAddons = svc.Spec.SubscribedAddons
 		svcVolumes = kube.VolumesForEnv(svc.Spec.Volumes, false)
-		if svc.Spec.Previews != nil {
-			svcPreviewEnvVars = svc.Spec.Previews.PreviewEnvVars
-		}
 	}
 	// Inherit env vars from the matched baseEnv (post-v0.17.0). The
 	// previous behaviour stamped no inline EnvVars on the preview,
 	// which meant per-env URL overrides like NEXT_PUBLIC_API_URL never
 	// reached the reviewer's browser. Now: clone the baseEnv's EnvVars
-	// outright as the foundation. Per-service previewEnvVars overlay
-	// on top so "DEMO_MODE=true" survives every resync.
+	// outright.
 	var baseEnvVars []kube.KusoEnvVar
 	var baseEnvFromSecrets []string
 	var baseEnvOverrides []string
@@ -1384,15 +1362,11 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 		}
 		return false
 	})
-	// Merge in previewEnvVars: by name, preview overrides win over
-	// the baseEnv copy. Empty list = no overrides (most common).
-	mergedEnvVars := mergePreviewEnvVars(baseEnvVars, svcPreviewEnvVars)
 	// Same rule as the envFrom scrub: no per-key path into the production
-	// service or env secret, nor into the shared Secrets beyond what
-	// previewEnvVars opts in.
-	mergedEnvVars = dropSecretKeyRefsTo(mergedEnvVars, kube.ServiceSecretName(proj.Name, short))
+	// service or env secret, nor into the shared Secrets.
+	mergedEnvVars := dropSecretKeyRefsTo(baseEnvVars, kube.ServiceSecretName(proj.Name, short))
 	mergedEnvVars = dropSecretKeyRefsTo(mergedEnvVars, kube.EnvSecretName(proj.Name, short, "production"))
-	mergedEnvVars = addons.DropPreviewSharedRefs(mergedEnvVars, proj.Name, svcPreviewEnvVars)
+	mergedEnvVars = addons.DropPreviewSharedRefs(mergedEnvVars, proj.Name)
 
 	// Per-preview URL rewrite (v0.17.4). The cloned envVars carry
 	// production URLs (NEXT_PUBLIC_API_URL=https://api.tickero.bg) —
@@ -1415,7 +1389,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	mergedEnvVars = slices.DeleteFunc(slices.Clone(mergedEnvVars), func(v kube.KusoEnvVar) bool {
 		ref, _ := v.ValueFrom["secretKeyRef"].(map[string]any)
 		name, _ := ref["name"].(string)
-		if unclonedProd[name] && !previewEnvVarOptIn(svcPreviewEnvVars, v.Name, name) {
+		if unclonedProd[name] {
 			withheldVars = append(withheldVars, v.Name+"->"+name)
 			return true
 		}
@@ -1446,7 +1420,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	{
 		swapped, err := d.clonePerEnvSecretsForPreview(
 			ctx, ns, proj.Name, short, base, t,
-			envFromSecrets, mergedEnvVars, hostRewrite, svcPreviewEnvVars,
+			envFromSecrets, mergedEnvVars, hostRewrite,
 		)
 		if err != nil {
 			// Never mount the base's Secrets directly: they skip the host
@@ -1942,7 +1916,7 @@ func (d *Dispatcher) notifyPreviewWithheld(project, service string, t previewTar
 	}
 	if len(keys) > 0 {
 		parts = append(parts, fmt.Sprintf("These keys were not copied because the staging value is identical to production's: %s. "+
-			"Give staging its own value (kuso env set on the staging env) or list the key in the service's previewEnvVars.", strings.Join(keys, ", ")))
+			"Give staging its own value (kuso env set on the staging env).", strings.Join(keys, ", ")))
 	}
 	link, links := t.cardLinks(project, service)
 	d.Notifier.Emit(builds.EventEnvelope{
@@ -2040,17 +2014,6 @@ func (d *Dispatcher) settlePreviewAuth(ctx context.Context, ns, project, envName
 	return nil
 }
 
-// previewEnvVarOptIn reports whether the service's previews.previewEnvVars
-// deliberately names this var as a secretKeyRef into secret: the only way
-// an external addon's conn reaches a preview.
-func previewEnvVarOptIn(optIn []kube.KusoEnvVar, name, secret string) bool {
-	return slices.ContainsFunc(optIn, func(v kube.KusoEnvVar) bool {
-		ref, _ := v.ValueFrom["secretKeyRef"].(map[string]any)
-		n, _ := ref["name"].(string)
-		return v.Name == name && n == secret
-	})
-}
-
 // previewBuildImage returns the image tag the preview build will
 // produce. Mirrors the convention in services_ops / builds:
 //
@@ -2077,7 +2040,7 @@ func previewBuildImage(project, service, sha string) string {
 	return fmt.Sprintf("kuso-registry.kuso.svc.cluster.local:5000/%s/%s:%s", project, service, tag)
 }
 
-// envVarsForSeed converts the merged baseEnv + previewEnvVars list
+// envVarsForSeed converts the merged env var list
 // (kube.KusoEnvVar shape, with map[string]any ValueFrom) into the
 // preview_seed.envVar shape used to render a corev1.Container env.
 // Drops entries that have neither a literal Value nor a recognisable
@@ -2544,49 +2507,12 @@ func swapPGCloneSecretRefsInEnvVars(vars []kube.KusoEnvVar, cloneByOrigin map[st
 	return out
 }
 
-// mergePreviewEnvVars overlays per-service preview overrides on top of
-// the baseEnv-inherited envVars list. By name: an entry in overrides
-// with the same Name as one in base replaces the base entry; net-new
-// entries in overrides are appended. Empty overrides = base verbatim;
-// nil base + non-empty overrides = overrides verbatim. Stable order
-// matters for downstream propagation comparisons (extractEnvOnlyOverrides
-// in projects.shared_env_keys does name-equality, so we preserve the
-// base-then-overrides ordering instead of sorting).
-func mergePreviewEnvVars(base, overrides []kube.KusoEnvVar) []kube.KusoEnvVar {
-	if len(overrides) == 0 {
-		return base
-	}
-	overrideByName := make(map[string]kube.KusoEnvVar, len(overrides))
-	for _, e := range overrides {
-		overrideByName[e.Name] = e
-	}
-	seen := make(map[string]bool, len(base)+len(overrides))
-	out := make([]kube.KusoEnvVar, 0, len(base)+len(overrides))
-	for _, e := range base {
-		if rep, ok := overrideByName[e.Name]; ok {
-			out = append(out, rep)
-			seen[e.Name] = true
-			continue
-		}
-		out = append(out, e)
-		seen[e.Name] = true
-	}
-	for _, e := range overrides {
-		if !seen[e.Name] {
-			out = append(out, e)
-		}
-	}
-	return out
-}
-
 // ensureReviewerSurface makes sure the PR has an open PreviewReview row, and
 // posts the magic-link reviewer URL as a PR comment when the row is new. Best-effort: any failure logs but doesn't
 // propagate — the preview env is already up and serving, the
 // missing reviewer URL is a UX regression not a correctness one.
 //
-// reviewerEmail picking order: PR label `reviewer:<email>` → project
-// defaultReviewerEmail → "" (no email sent; URL still posted as PR
-// comment so authors with repo access can copy + send it manually).
+// The reviewer's email is the PR label `reviewer:<email>`, if any.
 func (d *Dispatcher) ensureReviewerSurface(ctx context.Context, proj *kube.KusoProject, pr *PullRequestEvent) {
 	if d.DB == nil || d.ReviewBaseURL == "" {
 		return
@@ -2597,9 +2523,6 @@ func (d *Dispatcher) ensureReviewerSurface(ctx context.Context, proj *kube.KusoP
 			reviewerEmail = strings.TrimSpace(strings.TrimPrefix(lbl, "reviewer:"))
 			break
 		}
-	}
-	if reviewerEmail == "" && proj.Spec.Previews != nil {
-		reviewerEmail = proj.Spec.Previews.DefaultReviewerEmail
 	}
 	row, created, err := d.DB.CreatePreviewReview(ctx, db.PreviewReview{
 		Project:       proj.Name,
@@ -2922,8 +2845,7 @@ type secretSwapResult struct {
 // verbatim copy of production's service Secret, and only a staging override
 // makes a key safe to hand to PR code. Such keys are left out of the per-PR
 // Secret, and env vars that read them (by secretKeyRef, or as a literal
-// equal to production's value) are dropped unless previewEnvVars names
-// them (optIn).
+// equal to production's value) are dropped.
 //
 // When none of the base Secrets exists, nothing new is written: a new
 // preview gets no per-PR Secret, and an existing one keeps the per-PR
@@ -2937,7 +2859,6 @@ func (d *Dispatcher) clonePerEnvSecretsForPreview(
 	envFromSecrets []string,
 	envVars []kube.KusoEnvVar,
 	hostRewrite map[string]string,
-	optIn []kube.KusoEnvVar,
 ) (*secretSwapResult, error) {
 	if d.Kube == nil || d.Kube.Clientset == nil {
 		return &secretSwapResult{envFromSecrets: envFromSecrets, envVars: envVars}, nil
@@ -2987,9 +2908,6 @@ func (d *Dispatcher) clonePerEnvSecretsForPreview(
 	finish := func(newly bool) *secretSwapResult {
 		out := swapAll()
 		out.envVars = slices.DeleteFunc(slices.Clone(out.envVars), func(v kube.KusoEnvVar) bool {
-			if slices.ContainsFunc(optIn, func(o kube.KusoEnvVar) bool { return o.Name == v.Name }) {
-				return false
-			}
 			ref, _ := v.ValueFrom["secretKeyRef"].(map[string]any)
 			name, _ := ref["name"].(string)
 			key, _ := ref["key"].(string)

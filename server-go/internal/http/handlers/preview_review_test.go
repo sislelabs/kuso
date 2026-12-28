@@ -14,7 +14,7 @@ import (
 	httphandlers "kuso/server/internal/http/handlers"
 )
 
-// A preview where no service opted into reviewUrl must serialise
+// A preview with no reachable service must serialise
 // services as [] — the public /r page calls .length/.map on it and
 // crashed on null.
 func TestPreviewReview_GetByToken_EmptyServicesIsArray(t *testing.T) {

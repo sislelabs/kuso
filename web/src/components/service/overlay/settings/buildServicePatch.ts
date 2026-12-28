@@ -230,7 +230,7 @@ export function buildServicePatch(
   }
   if (state.previewsDisabled !== baseline.previewsDisabled) {
     // The server merges `disabled` into spec.previews; {clear:true}
-    // would also wipe seed/reviewUrl/previewEnvVars.
+    // would also wipe the seed command.
     body.previews = { disabled: state.previewsDisabled };
   }
   if (state.waitForCI !== baseline.waitForCI) {

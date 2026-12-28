@@ -47,11 +47,11 @@ func (s *Service) HealProductionConnRefs(ctx context.Context, logger *slog.Logge
 				continue
 			}
 			var withheld []string
-			if _, withheld = addons.WithholdProductionConnRefs(e.Spec.EnvVars, nil, e.Spec.EnvFromSecrets, all, scope, false, addons.OwnsAddons(e.Annotations), nil); len(withheld) == 0 {
+			if _, withheld = addons.WithholdProductionConnRefs(e.Spec.EnvVars, nil, e.Spec.EnvFromSecrets, all, scope, false, addons.OwnsAddons(e.Annotations)); len(withheld) == 0 {
 				continue
 			}
 			_, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, e.Name, func(cur *kube.KusoEnvironment) error {
-				cur.Spec.EnvVars, withheld = addons.WithholdProductionConnRefs(cur.Spec.EnvVars, nil, cur.Spec.EnvFromSecrets, all, scope, false, addons.OwnsAddons(cur.Annotations), nil)
+				cur.Spec.EnvVars, withheld = addons.WithholdProductionConnRefs(cur.Spec.EnvVars, nil, cur.Spec.EnvFromSecrets, all, scope, false, addons.OwnsAddons(cur.Annotations))
 				return nil
 			})
 			if err != nil {

@@ -224,7 +224,7 @@ func TestResolvePreviewBase_PrefersBranchMatch(t *testing.T) {
 	d := newDispatcherNoStaging(t, plain, group)
 	ctx := context.Background()
 	for ref, want := range map[string]string{"staging": "alpha-api-staging-production", "develop": "alpha-api-staging", "main": "alpha-api-staging"} {
-		b, err := d.resolvePreviewBase(ctx, "kuso", "alpha", "alpha-api", ref, "")
+		b, err := d.resolvePreviewBase(ctx, "kuso", "alpha", "alpha-api", ref)
 		if err != nil {
 			t.Fatalf("base ref %s: %v", ref, err)
 		}
@@ -232,7 +232,7 @@ func TestResolvePreviewBase_PrefersBranchMatch(t *testing.T) {
 			t.Errorf("base ref %s: got %s, want %s", ref, b.Env.Name, want)
 		}
 	}
-	if _, err := d.resolvePreviewBase(ctx, "kuso", "alpha", "alpha-web", "main", ""); err == nil {
+	if _, err := d.resolvePreviewBase(ctx, "kuso", "alpha", "alpha-web", "main"); err == nil {
 		t.Error("service without a staging env resolved a base")
 	}
 }

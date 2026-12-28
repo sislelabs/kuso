@@ -111,17 +111,12 @@ export function ProjectSettingsView() {
 
   const spec = project.data?.project?.spec;
   const specKey = JSON.stringify(spec ?? null);
-  // Previews copy a staging env (or the env a trigger names), never
-  // production; the server refuses to turn them on without one.
+  // Previews copy a staging env never production; the server refuses to turn them on without one.
   const envGroups = useEnvGroups(projectName);
   const hasPreviewBase = useMemo(() => {
     if (!envGroups.data) return true; // unknown yet: don't block, the server checks
-    const bases = new Set(["staging"]);
-    for (const t of spec?.previews?.triggers ?? []) {
-      if (t.baseEnv && t.baseEnv !== "production") bases.add(t.baseEnv);
-    }
-    return envGroups.data.some((g) => g.kind !== "preview" && bases.has(g.name));
-  }, [envGroups.data, spec]);
+    return envGroups.data.some((g) => g.kind !== "preview" && g.name === "staging");
+  }, [envGroups.data]);
   const [form, setForm] = useState<ProjectSettingsForm>(() => formFromSpec(undefined));
   // What the form was last seeded with; each card diffs against it.
   const [base, setBase] = useState<ProjectSettingsForm>(() => formFromSpec(undefined));

@@ -1625,18 +1625,18 @@ func TestPatchService_VolumesKeepStorageClassAndAccessMode(t *testing.T) {
 	}
 }
 
-func TestPatchService_PreviewToggleKeepsSeedAndReviewURL(t *testing.T) {
+func TestPatchService_PreviewToggleKeepsSeed(t *testing.T) {
 	t.Parallel()
 	s := fakeService(t,
 		seedProject("alpha", kube.KusoProjectSpec{}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Previews: &kube.KusoServicePreviews{ReviewURL: true, Seed: "npm run seed"}}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Previews: &kube.KusoServicePreviews{Seed: "npm run seed"}}),
 	)
 	out, err := s.PatchService(context.Background(), "alpha", "web", PatchServiceRequest{Previews: &PatchPreviewsRequest{Disabled: true}})
 	if err != nil {
 		t.Fatalf("PatchService: %v", err)
 	}
 	p := out.Spec.Previews
-	if p == nil || !p.Disabled || !p.ReviewURL || p.Seed != "npm run seed" {
+	if p == nil || !p.Disabled || p.Seed != "npm run seed" {
 		t.Fatalf("previews = %+v", p)
 	}
 }

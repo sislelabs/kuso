@@ -1232,21 +1232,6 @@ func TestDispatch_PRFork(t *testing.T) {
 			number:  "71", association: "OWNER",
 			wantPreview: true,
 		},
-		{
-			// With previews.allowForkPreviews the project accepts untrusted fork
-			// PRs (private/trusted-repo opt-in).
-			name: "OptInAllowsUntrusted",
-			project: typedSeed(kube.GVRProjects, "KusoProject", &kube.KusoProject{
-				ObjectMeta: metav1.ObjectMeta{Name: "alpha", Namespace: "kuso"},
-				Spec: kube.KusoProjectSpec{
-					DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/example/alpha", DefaultBranch: "main"},
-					BaseDomain:  "alpha.example.com",
-					Previews:    &kube.KusoPreviewsSpec{Enabled: true, TTLDays: 5, AllowForkPreviews: true},
-				},
-			}),
-			number: "68", headRepo: "attacker/alpha", association: "NONE",
-			wantPreview: true,
-		},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

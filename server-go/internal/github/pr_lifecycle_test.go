@@ -154,32 +154,6 @@ func TestPRClose_TearsDownAfterPreviewsDisabled(t *testing.T) {
 	}
 }
 
-func TestPRClose_TearsDownAfterRetargetOffTrigger(t *testing.T) {
-	t.Parallel()
-	proj := &kube.KusoProject{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha", Namespace: "kuso"},
-		Spec: kube.KusoProjectSpec{
-			DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/example/alpha", DefaultBranch: "main"},
-			BaseDomain:  "alpha.example.com",
-			Previews: &kube.KusoPreviewsSpec{Enabled: true, Triggers: []kube.KusoPreviewTrigger{
-				{Branch: "develop", BaseEnv: "production"},
-			}},
-		},
-	}
-	d := newDispatcher(t,
-		typedSeed(kube.GVRProjects, "KusoProject", proj),
-		seedSvc("alpha", "web"),
-		seedPreviewEnv("alpha", "web", 4, "feat/x"),
-	)
-	// prBody's base ref is "main", which is not a trigger branch.
-	if err := d.Dispatch(context.Background(), "pull_request", prBody("closed", "example/alpha", "example/alpha", "feat/x", 4)); err != nil {
-		t.Fatalf("close: %v", err)
-	}
-	if envExists(d, "alpha-web-pr-4") {
-		t.Error("preview leaked: close skipped because the base branch is no longer a trigger")
-	}
-}
-
 // BLD-13: close cancels the SHA-keyed build; on reopen that dead build used
 // to block a rebuild of the same commit, leaving the preview with no image.
 func TestPRReopen_RebuildsCancelledBuild(t *testing.T) {

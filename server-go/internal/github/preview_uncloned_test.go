@@ -28,7 +28,7 @@ func seedPreviewAddon(short, kind string, external bool) seed {
 // external s3, …) must not reach the preview with its PRODUCTION conn —
 // neither as an envFrom mount nor as an explicit secretKeyRef. A native
 // bucket is shared through its read-only Secret only (BLOB-2), including
-// for secretKeyRefs; an external one only via an explicit previewEnvVars ref.
+// for secretKeyRefs; an external one not at all.
 func TestDispatch_PROpened_DropsUnclonedProductionConns(t *testing.T) {
 	t.Parallel()
 	prod := typedSeed(kube.GVREnvironments, "KusoEnvironment", &kube.KusoEnvironment{
@@ -59,12 +59,7 @@ func TestDispatch_PROpened_DropsUnclonedProductionConns(t *testing.T) {
 			Name: "alpha-api", Namespace: "kuso",
 			Labels: map[string]string{kube.LabelProject: "alpha", kube.LabelService: "api"},
 		},
-		Spec: kube.KusoServiceSpec{Project: "alpha", Port: 3000, Previews: &kube.KusoServicePreviews{
-			PreviewEnvVars: []kube.KusoEnvVar{{
-				Name:      "R2_BUCKET",
-				ValueFrom: map[string]any{"secretKeyRef": map[string]any{"name": "alpha-r2-conn", "key": "S3_BUCKET"}},
-			}},
-		}},
+		Spec: kube.KusoServiceSpec{Project: "alpha", Port: 3000},
 	})
 	d := newDispatcher(t,
 		seedProj("alpha", "https://github.com/example/alpha", "main", true, 5),
@@ -98,7 +93,7 @@ func TestDispatch_PROpened_DropsUnclonedProductionConns(t *testing.T) {
 		name, _ := ref["name"].(string)
 		refs[v.Name] = name
 	}
-	want := map[string]string{"BUCKET_KEY": "alpha-storage-readonly", "R2_BUCKET": "alpha-r2-conn"}
+	want := map[string]string{"BUCKET_KEY": "alpha-storage-readonly"}
 	if len(refs) != len(want) {
 		t.Errorf("preview env var refs = %v, want %v", refs, want)
 	}

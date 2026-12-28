@@ -173,8 +173,7 @@ func TestDispatch_PRSynced_ScrubsSourceConnFromExistingPreview(t *testing.T) {
 }
 
 // ISO-2: a preview inherits no shared-secret key, neither as a blanket
-// mount nor as the base env's per-key secretKeyRef, unless the service opts
-// it in through previews.previewEnvVars.
+// mount nor as the base env's per-key secretKeyRef.
 func TestDispatch_PROpened_DropsInheritedSharedKeys(t *testing.T) {
 	t.Parallel()
 	env := dispatchPR7(t, e2eShapedDispatcher(t, []string{"SHARED_TOKEN"}))
@@ -187,15 +186,6 @@ func TestDispatch_PROpened_DropsInheritedSharedKeys(t *testing.T) {
 		if v.Name == "SHARED_TOKEN" {
 			t.Errorf("preview inherited the shared SHARED_TOKEN ref: %+v", v)
 		}
-	}
-
-	optIn := e2eShapedService([]string{"SHARED_TOKEN"})
-	ref := map[string]any{"secretKeyRef": map[string]any{"name": "alpha-shared", "key": "SHARED_TOKEN"}}
-	_ = unstructured.SetNestedSlice(optIn.obj.Object, []any{map[string]any{"name": "SHARED_TOKEN", "valueFrom": ref}}, "spec", "previews", "previewEnvVars")
-	d := newDispatcher(t, seedProj("alpha", "https://github.com/example/alpha", "main", true, 5), optIn, e2eShapedBaseEnv())
-	env = dispatchPR7(t, d)
-	if !slices.ContainsFunc(env.Spec.EnvVars, func(v kube.KusoEnvVar) bool { return v.Name == "SHARED_TOKEN" && v.ValueFrom != nil }) {
-		t.Errorf("previewEnvVars opt-in for SHARED_TOKEN was dropped: %+v", env.Spec.EnvVars)
 	}
 }
 

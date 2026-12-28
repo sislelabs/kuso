@@ -139,7 +139,7 @@ func BuildCachePVCName(fqn string, preview bool) string {
 // the build still runs without the cache (just slower). The cache
 // is a perf optimisation, not a correctness requirement.
 //
-// Preview builds run PR code (forks too, with allowForkPreviews) in
+// Preview builds run PR code in
 // containers that mount this cache read-write (static-plan's npm cache,
 // the buildctl client's dep caches), so they get their own
 // <fqn>-build-cache-preview PVC: a PR can't plant objects the next

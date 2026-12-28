@@ -449,12 +449,8 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 					}
 					merged = rescopeAddonConnRefsByOrigin(merged, clones)
 				}
-				var optIn []kube.KusoEnvVar
-				if svc.Spec.Previews != nil {
-					optIn = svc.Spec.Previews.PreviewEnvVars
-				}
 				if addons.IsPreviewEnv(env) {
-					merged = addons.DropPreviewSharedRefs(merged, project, optIn)
+					merged = addons.DropPreviewSharedRefs(merged, project)
 				}
 				prevEnvVars := env.Spec.EnvVars
 				env.Spec.EnvVars = dropUnsetVars(merged, env)
@@ -490,7 +486,7 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 							"project", project, "env", envName, "withheld", withheld)
 					}
 					var withheldVars []string
-					env.Spec.EnvVars, withheldVars = addons.WithholdProductionConnRefs(env.Spec.EnvVars, prevEnvVars, env.Spec.EnvFromSecrets, all, envScope, preview, addons.OwnsAddons(env.Annotations), optIn)
+					env.Spec.EnvVars, withheldVars = addons.WithholdProductionConnRefs(env.Spec.EnvVars, prevEnvVars, env.Spec.EnvFromSecrets, all, envScope, preview, addons.OwnsAddons(env.Annotations))
 					if len(withheldVars) > 0 {
 						slog.WarnContext(ctx, "propagate: env vars referencing production addon conns withheld from an isolated env (no clone for it)",
 							"project", project, "env", envName, "withheld", withheldVars)
