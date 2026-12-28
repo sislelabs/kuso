@@ -40,6 +40,24 @@ const ApplyStateAnnotation = "kuso.sislelabs.com/pkg-apply-state"
 // operator or nodewatch cordoned for another reason).
 const CordonAnnotation = "kuso.sislelabs.com/cordoned-by-pkgupdates"
 
+// keepCordonAnnotation goes with CordonAnnotation on a node that was already
+// cordoned by someone else when the apply began: its cordon stays when the
+// apply ends. A separate mark, because nodewatch reads CordonAnnotation as
+// "planned reboot" and the apply script stamps it again.
+const keepCordonAnnotation = "kuso.sislelabs.com/pkg-apply-keep-cordon"
+
+// endCordon takes our marks off node and uncordons it, unless it was cordoned
+// before the apply.
+func (w *Watcher) endCordon(ctx context.Context, node *corev1.Node) error {
+	spec := `"spec":{"unschedulable":false},`
+	if node.Annotations[keepCordonAnnotation] == "true" {
+		spec = ""
+	}
+	patch := fmt.Sprintf(`{%s"metadata":{"annotations":{%q:null,%q:null}}}`, spec, CordonAnnotation, keepCordonAnnotation)
+	_, err := w.Kube.Clientset.CoreV1().Nodes().Patch(ctx, node.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{})
+	return err
+}
+
 // BootIDAnnotation records the node's bootID when a reboot-apply starts.
 // The kubelet keeps reporting Ready for ~40s after `systemctl reboot`, so
 // Ready alone can't tell "rebooted and back" from "not down yet"; a
@@ -140,9 +158,16 @@ func (w *Watcher) Apply(ctx context.Context, node string, allowReboot bool) erro
 	// patch turns out not to need a reboot, the Job leaves the node
 	// cordoned only briefly; we uncordon on a non-reboot 'done' too.
 	if allowReboot {
+		keep := ""
+		switch {
+		case !live.Spec.Unschedulable:
+			keep = fmt.Sprintf(`,%q:null`, keepCordonAnnotation)
+		case live.Annotations[CordonAnnotation] != "true":
+			keep = fmt.Sprintf(`,%q:"true"`, keepCordonAnnotation)
+		}
 		patch := fmt.Sprintf(
-			`{"spec":{"unschedulable":true},"metadata":{"annotations":{%q:"true",%q:%q}}}`,
-			CordonAnnotation, BootIDAnnotation, live.Status.NodeInfo.BootID)
+			`{"spec":{"unschedulable":true},"metadata":{"annotations":{%q:"true",%q:%q%s}}}`,
+			CordonAnnotation, BootIDAnnotation, live.Status.NodeInfo.BootID, keep)
 		if _, err := w.Kube.Clientset.CoreV1().Nodes().Patch(
 			ctx, node, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
 			return fmt.Errorf("cordon before apply: %w", err)
@@ -258,10 +283,7 @@ func (w *Watcher) failApply(ctx context.Context, node, reason string) {
 	if err != nil || live.Annotations[CordonAnnotation] != "true" {
 		return
 	}
-	patch := fmt.Sprintf(
-		`{"spec":{"unschedulable":false},"metadata":{"annotations":{%q:null}}}`,
-		CordonAnnotation)
-	_, _ = w.Kube.Clientset.CoreV1().Nodes().Patch(ctx, node, types.MergePatchType, []byte(patch), metav1.PatchOptions{})
+	_ = w.endCordon(ctx, live)
 }
 
 // reconcileStalledApply fails a running/draining apply whose Job can no
@@ -373,22 +395,14 @@ func (w *Watcher) reconcileReboots(ctx context.Context, logger *slog.Logger) {
 		// without needing a reboot) and only our up-front cordon is left.
 		// Lift it, but keep the phase + reason: this node did not reboot.
 		if ours && (st.Phase == "failed" || st.Phase == "done") {
-			patch := fmt.Sprintf(
-				`{"spec":{"unschedulable":false},"metadata":{"annotations":{%q:null}}}`,
-				CordonAnnotation)
-			if _, err := w.Kube.Clientset.CoreV1().Nodes().Patch(
-				ctx, n.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+			if err := w.endCordon(ctx, n); err != nil {
 				logger.Warn("pkgupdates: uncordon after finished apply", "node", n.Name, "err", err)
 			}
 			continue
 		}
 		// Back up. Uncordon iff our marker is set.
 		if n.Annotations[CordonAnnotation] == "true" {
-			patch := fmt.Sprintf(
-				`{"spec":{"unschedulable":false},"metadata":{"annotations":{%q:null}}}`,
-				CordonAnnotation)
-			if _, err := w.Kube.Clientset.CoreV1().Nodes().Patch(
-				ctx, n.Name, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
+			if err := w.endCordon(ctx, n); err != nil {
 				logger.Warn("pkgupdates: uncordon after reboot", "node", n.Name, "err", err)
 				continue
 			}
@@ -429,15 +443,19 @@ func (w *Watcher) reconcileReboots(ctx context.Context, logger *slog.Logger) {
 			// transition once (when we first arrive here from rebooting)
 			// so we don't churn the annotation every 15s.
 			if st.Phase != "settling" {
-				_ = w.setApplyState(ctx, n.Name, "settling", "node back + uncordoned; watching for stranded pods")
+				_ = w.setApplyState(ctx, n.Name, "settling", "node back; watching for stranded pods")
 				logger.Info("pkgupdates: node back, settling", "node", n.Name)
 			}
 			continue
 		}
 
-		_ = w.setApplyState(ctx, n.Name, "done", "patched + rebooted; node back and uncordoned")
+		cordoned := " and uncordoned"
+		if n.Spec.Unschedulable {
+			cordoned = ", still cordoned"
+		}
+		_ = w.setApplyState(ctx, n.Name, "done", "patched + rebooted; node back"+cordoned)
 		if w.Notify != nil {
-			w.Notify.Emit(notifyApplyDone(n.Name))
+			w.Notify.Emit(notifyApplyDone(n.Name, cordoned))
 		}
 		logger.Info("pkgupdates: node finished patch+reboot", "node", n.Name)
 	}
@@ -472,7 +490,7 @@ func rebootObserved(n *corev1.Node, st ApplyState) bool {
 func (w *Watcher) giveUpOnReboot(ctx context.Context, node string, logger *slog.Logger) {
 	reason := fmt.Sprintf("node stayed Ready without rebooting for %s after the reboot was scheduled; "+
 		"left cordoned: check it, reboot it by hand if needed, then uncordon", rebootEvidenceTimeout)
-	patch := fmt.Sprintf(`{"spec":{"unschedulable":true},"metadata":{"annotations":{%q:null}}}`, CordonAnnotation)
+	patch := fmt.Sprintf(`{"spec":{"unschedulable":true},"metadata":{"annotations":{%q:null,%q:null}}}`, CordonAnnotation, keepCordonAnnotation)
 	if _, err := w.Kube.Clientset.CoreV1().Nodes().Patch(
 		ctx, node, types.MergePatchType, []byte(patch), metav1.PatchOptions{}); err != nil {
 		logger.Warn("pkgupdates: drop cordon marker after missing reboot", "node", node, "err", err)

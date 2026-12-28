@@ -265,8 +265,8 @@ func parseApplyState(raw string) ApplyState {
 }
 
 // notifyApplyDone builds the "patch+reboot finished" notification.
-func notifyApplyDone(node string) notify.Event {
-	desc := "Patched and rebooted — back online and uncordoned."
+func notifyApplyDone(node, cordoned string) notify.Event {
+	desc := "Patched and rebooted — back online" + cordoned + "."
 	return notify.Event{
 		Type:        notify.EventNodeUpdatesApplied,
 		Timestamp:   time.Now().UTC(),
