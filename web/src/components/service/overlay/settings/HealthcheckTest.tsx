@@ -164,7 +164,7 @@ export function HealthcheckTestResultView({ runner }: { runner: HealthcheckTestR
         )}
       </p>
       {result.bodySnippet && (
-        <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded bg-[var(--bg-tertiary)] p-2 font-mono text-[12px] text-[var(--text-primary)]">
+        <pre tabIndex={0} role="region" aria-label="Response" className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded bg-[var(--bg-tertiary)] p-2 font-mono text-[12px] text-[var(--text-primary)]">
           {result.bodySnippet}
         </pre>
       )}
