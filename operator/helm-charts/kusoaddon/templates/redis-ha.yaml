@@ -372,6 +372,11 @@ spec:
         {{- include "kusoaddon.labels" . | nindent 8 }}
         kuso.sislelabs.com/component: redis
     spec:
+      # busybox's timeout (lib.sh) leaves a child behind for PID 1 to reap.
+      # redis-server never does, so every probe kept one process slot until
+      # the pod had none left and could no longer save. With a shared PID
+      # namespace the pause container is PID 1, and it reaps.
+      shareProcessNamespace: true
       {{- include "kusoaddon.podSecurityContext" . | nindent 6 }}
       {{- include "kusoaddon.placement" . | nindent 6 }}
       # Spread Redis replicas across nodes. Without this, kube can
