@@ -140,19 +140,26 @@ func severityEmoji(e Event) string {
 // --- Slack / Mattermost ---------------------------------------------
 
 // slackPayload builds the Slack "incoming webhook" body. Mattermost
-// accepts the same shape, so both channels reuse this. The colour bar
-// comes from the same severity logic as the Discord embed.
-func slackPayload(e Event) map[string]any {
-	const m = markupSlack
-	desc := cardDescription(e)
+// accepts the same shape, so both channels reuse this; m is markupSlack or
+// markupMattermost. The colour bar comes from the same severity logic as the
+// Discord embed.
+func slackPayload(e Event, m markup) map[string]any {
+	desc := escapeText(cardDescription(e), m)
 	desc = discordToMarkup(expandTimes(desc, m), m)
-	if diag := diagnosisText(e.Classification, m, false); diag != "" {
+	title := escapeText(e.Title, m)
+	texts := make([]EventField, len(e.Fields))
+	for i, f := range e.Fields {
+		f.Name, f.Value = escapeText(f.Name, m), escapeText(f.Value, m)
+		texts[i] = f
+	}
+	e.Fields = texts
+	if diag := escapeText(diagnosisText(e.Classification, m, false), m); diag != "" {
 		desc = strings.TrimSpace(desc + "\n" + diag)
 	}
 	att := map[string]any{
-		"fallback": e.Title,
+		"fallback": title,
 		"color":    slackColor(e),
-		"title":    e.Title,
+		"title":    title,
 		"text":     desc,
 		"ts":       e.Timestamp.UTC().Unix(),
 	}
@@ -182,7 +189,7 @@ func slackPayload(e Event) map[string]any {
 	text := desc
 	if tail := strings.TrimSpace(e.LogTail); tail != "" && !isCompact(e) {
 		// Slack renders triple-backtick as a monospace block.
-		text = strings.TrimSpace(text + "\n" + codeFence(truncateRunes(tail, 2000)))
+		text = strings.TrimSpace(text + "\n" + codeFence(escapeText(strings.TrimSpace(keepTailRunes(tail, 2000)), m)))
 	}
 	var last []string
 	if facts := factsLine(e.Fields, m); facts != "" {
@@ -196,7 +203,7 @@ func slackPayload(e Event) map[string]any {
 	}
 	att["text"] = text
 	return map[string]any{
-		"text":        severityEmoji(e) + " " + e.Title,
+		"text":        severityEmoji(e) + " " + title,
 		"attachments": []map[string]any{att},
 	}
 }
@@ -208,11 +215,15 @@ func slackColor(e Event) string {
 }
 
 // sendSlackSync posts the Slack/Mattermost incoming-webhook payload.
-func (d *Dispatcher) sendSlackSync(ctx context.Context, url string, e Event) error {
-	return d.postSync(ctx, url, slackPayload(e), nil)
+func (d *Dispatcher) sendSlackSync(ctx context.Context, url string, e Event, m markup) error {
+	return d.postSync(ctx, url, slackPayload(e, m), nil)
 }
 
 // --- Telegram -------------------------------------------------------
+
+// telegramMaxRunes stays under Telegram's 4096, which may count an emoji as
+// two.
+const telegramMaxRunes = 4000
 
 // sendTelegramSync posts to the Telegram Bot API sendMessage method.
 // Config carries {botToken, chatId}. The message is plain text (no
@@ -225,7 +236,7 @@ func (d *Dispatcher) sendTelegramSync(ctx context.Context, botToken, chatID stri
 	api := "https://api.telegram.org/bot" + url.PathEscape(botToken) + "/sendMessage"
 	body := map[string]any{
 		"chat_id":                  chatID,
-		"text":                     plainSummary(e, 4096),
+		"text":                     plainSummary(e, telegramMaxRunes),
 		"disable_web_page_preview": true,
 	}
 	// The bot token is embedded in `api`, and Go's http client formats
