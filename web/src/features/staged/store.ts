@@ -7,6 +7,8 @@ import type { StagedEnv, StagedHealthcheckTest, StagedProject, StagedService, St
 // and to the server (sync.ts) so a closed tab and teammates do too.
 
 const STORAGE_KEY = "kuso.staged.v1";
+// sync.ts keeps it, but resetStaged runs on pages that never load sync.ts.
+export const SYNCED_KEY = "kuso.staged.synced";
 const OWNER_KEY = "kuso.staged.owner";
 // Write-only credential: never persisted, even per tab.
 const VOLATILE_FIELDS = new Set(["repoToken"]);
@@ -274,6 +276,7 @@ export function resetStaged() {
   if (typeof window !== "undefined") {
     try {
       window.sessionStorage.removeItem(STORAGE_KEY);
+      window.sessionStorage.removeItem(SYNCED_KEY);
     } catch {
       // Storage blocked: nothing was persisted either.
     }
