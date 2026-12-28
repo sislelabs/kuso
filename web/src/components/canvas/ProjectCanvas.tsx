@@ -59,6 +59,7 @@ import { AddAddonDialog } from "@/components/addon/AddAddonDialog";
 import { AddCronDialog } from "@/components/cron/AddCronDialog";
 import { EditCronDialog } from "@/components/cron/EditCronDialog";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { CopiesNotice, copiesBlocked, useCopiesRefusal, useCopyPlans } from "@/components/service/overlay/settings/CopiesNotice";
 import { cn, serviceShortName } from "@/lib/utils";
 import { isProductionGroup } from "@/lib/env-group";
 import { cronsForEnv } from "@/features/projects/facts";
@@ -548,7 +549,13 @@ export function ProjectCanvas({
     kind: "service" | "addon";
     short: string;
     nodeId: string;
+    // The user ticked the service's copies in other environments.
+    withCopies?: boolean;
+    // Why the server refused the last try.
+    refusal?: string;
   } | null>(null);
+  const copies = useCopyPlans(project, confirmDelete?.kind === "service" ? confirmDelete.short : "");
+  const copiesRefusal = useCopiesRefusal(project);
   const [deleting, setDeleting] = useState(false);
   // Pending stop-confirm. Set when the user picks "Stop service" from
   // the right-click menu; the ConfirmDialog below warns that stopping
@@ -1486,14 +1493,22 @@ export function ProjectCanvas({
         }
         body={
           confirmDelete?.kind === "service" ? (
-            <>
-              Stops every environment of{" "}
-              <span className="font-mono text-[var(--text-primary)]">
-                {confirmDelete?.short}
-              </span>{" "}
-              and moves it to the recycle bin, where it can be restored until the bin empties (48 hours by default). The
-              git repo is untouched.
-            </>
+            <div className="space-y-3">
+              <p>
+                Stops every environment of{" "}
+                <span className="font-mono text-[var(--text-primary)]">
+                  {confirmDelete?.short}
+                </span>{" "}
+                and moves it to the recycle bin, where it can be restored until the bin empties (48 hours by default). The
+                git repo is untouched.
+              </p>
+              <CopiesNotice
+                plans={copies}
+                confirmed={!!confirmDelete.withCopies}
+                onConfirmedChange={(on) => setConfirmDelete((c) => c && { ...c, withCopies: on })}
+                refusal={confirmDelete.refusal}
+              />
+            </div>
           ) : (
             <>
               Stops{" "}
@@ -1506,6 +1521,7 @@ export function ProjectCanvas({
           )
         }
         typeToConfirm={confirmDelete?.short}
+        blocked={copiesBlocked(copies, !!confirmDelete?.withCopies)}
         confirmLabel={
           confirmDelete?.kind === "service" ? "Delete service" : "Delete addon"
         }
@@ -1514,6 +1530,7 @@ export function ProjectCanvas({
         onConfirm={async () => {
           if (!confirmDelete) return;
           const { short, nodeId, kind } = confirmDelete;
+          const withEnvironments = !!confirmDelete.withCopies && copies.length > 0;
           setDeleting(true);
 
           // Optimistic: pull the node out of state immediately. The
@@ -1530,7 +1547,7 @@ export function ProjectCanvas({
             let binned: BinnedItem | null;
             if (kind === "service") {
               const { deleteService } = await import("@/features/services/api");
-              binned = await deleteService(project, short);
+              binned = await deleteService(project, short, { withEnvironments });
             } else {
               const { deleteAddon } = await import("@/features/projects/api");
               binned = await deleteAddon(project, short);
@@ -1542,7 +1559,9 @@ export function ProjectCanvas({
           } catch (err) {
             // Restore the node so the canvas matches reality.
             setNodes(prevNodes);
-            toastError(err, "Failed to delete");
+            const refusal = kind === "service" ? copiesRefusal(err) : null;
+            if (refusal) setConfirmDelete({ kind, short, nodeId, refusal });
+            else toastError(err, "Failed to delete");
           } finally {
             setDeleting(false);
           }
