@@ -103,3 +103,18 @@ func TestSnapshot_RefusesAnEndlessList(t *testing.T) {
 		t.Errorf("err = %v", err)
 	}
 }
+
+// Only the answer about one project may carry environments.
+func TestListProjects_IgnoresNestedEnvironments(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write([]byte(`[{"uuid":"p1","name":"shop","environments":[{"id":1},{"id":2}]}]`))
+	}))
+	defer srv.Close()
+	got, err := New(srv.URL, "t").ListProjects(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Name != "shop" || got[0].Environments != nil {
+		t.Errorf("projects = %+v", got)
+	}
+}

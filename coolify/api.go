@@ -20,7 +20,15 @@ func (c *Client) Version(ctx context.Context) (string, error) {
 }
 
 func (c *Client) ListProjects(ctx context.Context) ([]Project, error) {
-	return list[Project](ctx, c, "/projects", maxResponseBytes, nil)
+	listed, err := list[listedProject](ctx, c, "/projects", maxResponseBytes, nil)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Project, len(listed))
+	for i := range listed {
+		out[i] = listed[i].Project
+	}
+	return out, nil
 }
 
 // GetProject hydrates the .Environments slice that's missing from
