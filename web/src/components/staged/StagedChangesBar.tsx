@@ -168,10 +168,10 @@ export function StagedChangesBar({
           ref={placement === "fixed" ? setFixedEl : undefined}
           className={cn(
             "pointer-events-none z-30 flex justify-center px-3",
-            // On phones the fixed bar clears the bottom nav and the service
-            // page's action bar above it instead of covering their buttons.
+            // On phones the bar clears the bottom nav; the space it reserves
+            // moves a service page's action bar above it.
             placement === "fixed"
-              ? "fixed inset-x-0 bottom-[calc(var(--mobile-nav-h)*2+env(safe-area-inset-bottom))] sm:bottom-4"
+              ? "fixed inset-x-0 bottom-[calc(var(--mobile-nav-h)+0.5rem+env(safe-area-inset-bottom))] sm:bottom-4"
               : "sticky bottom-3",
             className,
           )}
@@ -215,7 +215,7 @@ export function StagedChangesBar({
               </Button>
               {canWrite && (
                 <Button size="sm" onClick={() => setReviewOpen(true)} title="Review and deploy (⌘⇧↵)">
-                  Review<span className="max-sm:sr-only"> and deploy</span>
+                  <span>Review<span className="max-sm:sr-only"> and deploy</span></span>
                 </Button>
               )}
             </div>
@@ -268,7 +268,7 @@ function TeammatesStaged({
       className={cn(
         "pointer-events-none z-30 flex justify-center px-3",
         placement === "fixed"
-          ? "fixed inset-x-0 bottom-[calc(var(--mobile-nav-h)*2+env(safe-area-inset-bottom))] sm:bottom-4"
+          ? "fixed inset-x-0 bottom-[calc(var(--mobile-nav-h)+0.5rem+env(safe-area-inset-bottom))] sm:bottom-4"
           : "sticky bottom-3",
         className,
       )}
