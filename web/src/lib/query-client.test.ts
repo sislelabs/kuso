@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { MutationObserver, onlineManager } from "@tanstack/react-query";
+import { ApiError } from "./api-client";
+import { __resetStagedForTests, getStagedState, hasUnpersistedStaged, stageEnv } from "@/features/staged/store";
 import { createQueryClient, warningText } from "./query-client";
 
 describe("createQueryClient mutations while offline", () => {
@@ -45,5 +47,22 @@ describe("warningText", () => {
   });
   it("leaves other warnings alone", () => {
     expect(warningText({ method: "PATCH", path: "/api/projects/p/services/web", message: mount })).toBe(mount);
+  });
+});
+
+describe("an expired session", () => {
+  it("leaves staged edits for the user to come back to, without asking on the way out", async () => {
+    __resetStagedForTests();
+    stageEnv("p", "api", { set: [{ name: "TOKEN", value: "t", before: null, sensitive: true }], unset: [] });
+    expect(hasUnpersistedStaged("p")).toBe(true);
+    const observer = new MutationObserver(createQueryClient(), {
+      mutationFn: async () => {
+        throw new ApiError(401, { error: "unauthorized" }, "401");
+      },
+    });
+    await observer.mutate().catch(() => {});
+    expect(getStagedState().p?.api).toBeDefined();
+    expect(hasUnpersistedStaged("p")).toBe(false);
+    __resetStagedForTests();
   });
 });
