@@ -8,7 +8,7 @@ import {
   type Mutation,
 } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { clearJwt, onApiWarning } from "./api-client";
+import { clearJwt, onApiWarning, type ApiWarning } from "./api-client";
 import { kt } from "./toast";
 import { toastError } from "./errors";
 import { stashDrafts } from "./unsaved-guard";
@@ -180,8 +180,25 @@ export function createQueryClient(): QueryClient {
   return qc;
 }
 
+// Every screen that creates an addon connects it to the services the user
+// ticked and says which, so the server's "not mounted anywhere" (written
+// before that) would contradict it.
+export function warningText(w: ApiWarning): string {
+  if (w.method !== "POST" || !/\/addons$/.test(w.path)) return w.message;
+  return w.message
+    .replace(/not mounted anywhere: .*?\(it then replaces those variables\)(; )?/, "")
+    .replace(/; $/, "");
+}
+
 export function QueryProvider({ children }: { children: React.ReactNode }) {
   const [client] = useState(createQueryClient);
-  useEffect(() => onApiWarning((w) => kt.warning(w.message)), []);
+  useEffect(
+    () =>
+      onApiWarning((w) => {
+        const text = warningText(w);
+        if (text) kt.warning(text);
+      }),
+    [],
+  );
   return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
