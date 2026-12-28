@@ -1,6 +1,7 @@
 "use client";
 
 import { addonLabel } from "@/components/addon/AddonIcon";
+import { isProductionResource } from "@/lib/env-group";
 import type { KusoAddon } from "@/types/projects";
 
 // Kinds an app talks to as its database: connected by default. Caches,
@@ -15,7 +16,10 @@ export interface ExistingAddon {
 
 export function existingAddons(addons: readonly KusoAddon[] | undefined, project: string): ExistingAddon[] {
   const prefix = `${project}-`;
+  // An environment's own copy never connects to production, where a new
+  // service starts.
   return (addons ?? [])
+    .filter((a) => isProductionResource(a.metadata.labels))
     .map((a) => ({
       short: a.metadata.name.startsWith(prefix) ? a.metadata.name.slice(prefix.length) : a.metadata.name,
       kind: a.spec.kind ?? "",
@@ -27,17 +31,17 @@ export function connectedByDefault(kind: string): boolean {
   return DATABASE_KINDS.has(kind);
 }
 
-// subscriptionFor turns the checkboxes into the service's addon list.
-// undefined = leave the server default (every addon, including ones
-// added later), which is what "everything checked" means.
+// subscriptionFor turns the checkboxes into the service's addon list. The
+// server's default for undefined skips an addon it won't mount unasked, so
+// a ticked one is always named; undefined only when there is nothing to
+// choose from.
 export function subscriptionFor(
   existing: readonly ExistingAddon[],
   connected: (a: ExistingAddon) => boolean,
   created: readonly string[],
 ): string[] | undefined {
-  const on = existing.filter(connected).map((a) => a.short);
-  if (on.length === existing.length) return undefined;
-  return [...on, ...created];
+  if (existing.length === 0 && created.length === 0) return undefined;
+  return [...existing.filter(connected).map((a) => a.short), ...created];
 }
 
 // ConnectAddons asks, per existing project addon, whether the new service

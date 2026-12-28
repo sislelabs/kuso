@@ -17,10 +17,8 @@ import {
 import { friendlyApiError } from "@/features/projects/names";
 import { useProductionGate } from "@/features/auth";
 import { cn, serviceShortName } from "@/lib/utils";
-import { isProductionResource } from "@/lib/env-group";
+import { ENV_CLONE_KINDS, isProductionResource } from "@/lib/env-group";
 import { webHint } from "@/lib/cliHint";
-
-const STATEFUL_KINDS = ["postgres", "redis", "s3"];
 
 // ServiceEnvironmentForm creates a long-lived environment for ONE service
 // (POST /services/{s}/envs) — the per-service counterpart of the env-group
@@ -54,8 +52,8 @@ export function ServiceEnvironmentForm({
   const [error, setError] = useState<string | null>(null);
 
   // Stateful kinds the project actually has (clones carry an env label).
-  const kinds = STATEFUL_KINDS.filter((k) =>
-    (addons.data ?? []).some((a) => a.spec?.kind === k && isProductionResource(a.metadata.labels)),
+  const kinds = ENV_CLONE_KINDS.filter((k) =>
+    (addons.data ?? []).some((a) => a.spec?.kind === k && !a.spec.external && isProductionResource(a.metadata.labels)),
   );
   const seedSources = (groups.data ?? []).filter((g) => g.kind !== "preview").map((g) => g.name);
   const picked = services.find((s) => serviceShortName(project, s.metadata.name) === service)?.spec;
