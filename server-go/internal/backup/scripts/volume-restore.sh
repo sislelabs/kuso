@@ -16,7 +16,7 @@ die() { echo "ERROR: $*" >&2; exit 1; }
 
 i=0
 until aws s3 cp --endpoint-url "${S3_ENDPOINT}" "${URL}.manifest.json" /tmp/manifest.json >/dev/null 2>/tmp/s3.err; do
-  if grep -q '404' /tmp/s3.err; then die "this backup has no manifest, so it did not finish; the volume was NOT touched"; fi
+  if grep -qF 'An error occurred (404)' /tmp/s3.err; then die "this backup has no manifest, so it did not finish; the volume was NOT touched"; fi
   i=$((i+1))
   if [ "${i}" -ge 30 ]; then cat /tmp/s3.err >&2; die "could not download the manifest after 60s; the volume was NOT touched"; fi
   sleep 2
