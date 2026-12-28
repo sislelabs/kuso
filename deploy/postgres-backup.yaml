@@ -79,7 +79,7 @@ spec:
               # The addon backup image: it carries pg_dump 16, 17 and 18,
               # and an external control-plane database may be any of them.
               # release.sh moves this pin with the addon one.
-              image: ghcr.io/sislelabs/kuso-backup:v0.61.0@sha256:27a990c78f3ed9882b6f9ecac62a94d67016056b765feaefd01128e5f17b4ab3
+              image: ghcr.io/sislelabs/kuso-backup:v0.61.1@sha256:8a1198090592c7646b5ba15bbdbc28cafff98bc42a7d81898f14b04f84d17b71
               command: ["/bin/bash", "-c"]
               args:
                 - |
