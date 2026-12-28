@@ -212,6 +212,9 @@ var groupMemberRemoveCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if err := requireGroupMember(args[0], user, args[1]); err != nil {
+			return err
+		}
 		resp, err := api.RemoveGroupMember(args[0], user)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("remove member: %w", err)
@@ -219,6 +222,30 @@ var groupMemberRemoveCmd = &cobra.Command{
 		fmt.Printf("user %s removed from group %s\n", args[1], args[0])
 		return nil
 	},
+}
+
+// requireGroupMember fails when user isn't in the group, which the server's
+// remove answers with success. A list this can't read is left to the server.
+func requireGroupMember(group, user, shown string) error {
+	resp, err := api.ListGroupMembers(group)
+	if err := checkRespErr(resp, err); err != nil {
+		return fmt.Errorf("list group members: %w", err)
+	}
+	var env struct {
+		Data json.RawMessage `json:"data"`
+	}
+	var members []struct {
+		ID string `json:"id"`
+	}
+	if json.Unmarshal(resp.Body(), &env) != nil || len(env.Data) == 0 || json.Unmarshal(env.Data, &members) != nil {
+		return nil
+	}
+	for _, m := range members {
+		if m.ID == user {
+			return nil
+		}
+	}
+	return fmt.Errorf("user %s is not in group %s", shown, group)
 }
 
 var groupRoleCmd = &cobra.Command{

@@ -10,6 +10,20 @@ import (
 	"kuso/pkg/kusoApi"
 )
 
+func TestRevisionListNamesAMissingResource(t *testing.T) {
+	newParityServer(t, map[string]string{
+		"GET /api/projects/shop/revisions/service/web":  `[]`,
+		"GET /api/projects/shop/revisions/service/nope": `[]`,
+		"GET /api/projects/shop/services":               `[{"metadata":{"name":"shop-web"}}]`,
+	})
+	if out, err := runParity(t, "revision", "list", "shop", "service", "web"); err != nil || !strings.Contains(out, "no revisions yet") {
+		t.Errorf("web: %v %s", err, out)
+	}
+	if _, err := runParity(t, "revision", "list", "shop", "service", "nope"); err == nil || !strings.Contains(err.Error(), `no service "nope"`) {
+		t.Errorf("nope: %v", err)
+	}
+}
+
 // The server's Revision JSON carries the change description as "summary"
 // (live e2e payload below); the table read "reason" and always rendered
 // an empty REASON column.

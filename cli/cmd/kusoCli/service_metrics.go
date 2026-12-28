@@ -114,7 +114,10 @@ means nothing hit the env in the window.`,
 			if output != "table" && output != "json" && output != "" {
 				return fmt.Errorf("unsupported output format %q", output)
 			}
-			envCR := envCRName(args[0], args[1], env)
+			envCR, _, err := findServiceEnv(args[0], args[1], env)
+			if err != nil {
+				return err
+			}
 			resp, err := api.EnvMetrics(envCR)
 			if err := checkRespErr(resp, err); err != nil {
 				return fmt.Errorf("metrics for %s: %w", envCR, err)

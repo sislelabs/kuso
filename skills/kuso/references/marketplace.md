@@ -6,7 +6,7 @@
 kuso marketplace list                     # catalog (~45 apps): gitea, grafana, metabase, n8n,
 kuso marketplace info uptime-kuma         #   obsidian-livesync, plausible, umami, uptime-kuma, vaultwarden, …
 kuso marketplace deploy uptime-kuma --project tools --set host=status.example.com   # prompt keys: `info`
-kuso marketplace deploy n8n --dry-run     # render without applying
+kuso marketplace deploy n8n --set host=n8n.example.com --dry-run   # render without applying
 ```
 
 Deploy renders the app's kuso.yaml server-side (prompts filled via `--set`), ensures the project exists, and applies it through the normal apply flow — so the result is ordinary kuso services/addons you manage like any other.

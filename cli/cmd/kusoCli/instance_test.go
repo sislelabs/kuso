@@ -13,7 +13,12 @@ func TestSavedInstances(t *testing.T) {
 	saved = savedInstances{}
 	saved.put("stage", "https://stage.example")
 	saved.put("prod", "https://old.example")
-	saved.put("prod", "https://prod.example")
+	if err := saved.put("prod", "https://prod.example"); err != nil {
+		t.Fatal(err)
+	}
+	if err := saved.put("Prod", "https://other.example"); err == nil {
+		t.Error("Prod and prod would share one stored token")
+	}
 	if err := saveInstances(); err != nil {
 		t.Fatal(err)
 	}

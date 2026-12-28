@@ -48,6 +48,34 @@ func envCRName(project, service, env string) string {
 	return project + "-" + short + "-" + env
 }
 
+// findServiceEnv returns the KusoEnvironment users call env of service, and
+// its CR name. The name can't be built: a group's copy is
+// <project>-<service>-<env>-production.
+func findServiceEnv(project, service, env string) (string, json.RawMessage, error) {
+	if envCopyTarget != nil && service == envCopyTarget.name {
+		env = envCopyTarget.group
+	}
+	resp, err := api.GetEnvironments(project)
+	if err := checkRespErr(resp, err); err != nil {
+		return "", nil, fmt.Errorf("list environments: %w", err)
+	}
+	var envs []json.RawMessage
+	if err := json.Unmarshal(resp.Body(), &envs); err != nil {
+		return "", nil, fmt.Errorf("decode environments: %w", err)
+	}
+	for _, raw := range envs {
+		var e map[string]any
+		if err := json.Unmarshal(raw, &e); err != nil {
+			return "", nil, fmt.Errorf("decode environments: %w", err)
+		}
+		svc, base, group := short(asString(mapAt(e, "spec")["service"]), project), envBaseService(e, project), envGroupOf(e)
+		if envMatches(svc, group, project, []string{service}, []string{env}) || envMatches(base, group, project, []string{service}, []string{env}) || namesCopy(svc, base, project, []string{service}) {
+			return resourceName(e), raw, nil
+		}
+	}
+	return "", nil, &apiError{msg: fmt.Sprintf("%s/%s has no %s environment; list them with: kuso environment list %s", project, displayService(service), env, project), status: 404, code: "not_found"}
+}
+
 var domainsListCmd = &cobra.Command{
 	Use:   "list <project> <service>",
 	Short: "List custom domains on a service (or one env with --env)",
@@ -61,9 +89,9 @@ var domainsListCmd = &cobra.Command{
 		// --env: read the env CR's host + additionalHosts directly (no
 		// service-level spec.domains involved).
 		if domainsEnv != "" {
-			resp, err := api.GetEnvironment(project, envCRName(project, service, domainsEnv))
-			if err := checkRespErr(resp, err); err != nil {
-				return fmt.Errorf("get environment: %w", err)
+			_, raw, err := findServiceEnv(project, service, domainsEnv)
+			if err != nil {
+				return err
 			}
 			var env struct {
 				Spec struct {
@@ -75,7 +103,7 @@ var domainsListCmd = &cobra.Command{
 					} `json:"domainRoutes"`
 				} `json:"spec"`
 			}
-			if err := json.Unmarshal(resp.Body(), &env); err != nil {
+			if err := json.Unmarshal(raw, &env); err != nil {
 				return fmt.Errorf("decode environment: %w", err)
 			}
 			if domainsListOutput == "json" {
@@ -90,7 +118,7 @@ var domainsListCmd = &cobra.Command{
 				fmt.Printf("%s\t(custom, env=%s)%s\n", h, domainsEnv, rules[strings.ToLower(h)])
 			}
 			if len(env.Spec.AdditionalHosts) == 0 {
-				fmt.Printf("no custom domains on %s/%s env=%s\n", project, service, domainsEnv)
+				fmt.Printf("no custom domains on %s/%s env=%s\n", project, displayService(service), domainsEnv)
 			}
 			return nil
 		}

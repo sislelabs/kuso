@@ -93,7 +93,8 @@ func TestDotenvValue(t *testing.T) {
 		{"line1\nline2", "'line1\nline2'"},
 		{"a$b", "'a$b'"},
 		{"it's", `"it's"`},
-		{"it's \"q\"\n", `"it's \"q\"\n"`},
+		{"it's \"q\"\n", "`it's \"q\"\n`"},
+		{"`it's` \"q\"", `"` + "`it's` " + `\"q\""`},
 		{"", ""},
 	} {
 		if got := dotenvValue(c[0]); got != c[1] {

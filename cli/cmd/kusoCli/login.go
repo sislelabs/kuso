@@ -73,7 +73,9 @@ trading credentials.`,
 			loginAPIURL = args[0]
 		}
 		if loginAPIURL != "" {
-			upsertInstanceFromFlags()
+			if err := upsertInstanceFromFlags(); err != nil {
+				return err
+			}
 		} else {
 			if err := pickOrCreateInstance(); err != nil {
 				return err
@@ -127,7 +129,7 @@ func init() {
 // job can run `kuso login --api ... --token ...` on a fresh machine
 // without an interactive setup step. persistToken saves it, so a failed
 // login leaves the current instance as it was.
-func upsertInstanceFromFlags() {
+func upsertInstanceFromFlags() error {
 	name := loginInstance
 	if name == "" {
 		name = hostFromURL(loginAPIURL)
@@ -136,8 +138,11 @@ func upsertInstanceFromFlags() {
 		name = "default"
 	}
 
-	saved.put(name, loginAPIURL)
+	if err := saved.put(name, loginAPIURL); err != nil {
+		return err
+	}
 	api.SetApiUrl(loginAPIURL, "")
+	return nil
 }
 
 // pickOrCreateInstance is the interactive selector. If the user has

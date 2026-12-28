@@ -45,3 +45,10 @@ func TestMarketplaceDeployWarnsAboutLogins(t *testing.T) {
 		})
 	}
 }
+
+func TestMarketplaceDeployNamesTheMissingAnswerFlag(t *testing.T) {
+	scriptedServer(t, []scriptedResp{{400, `{"error":"marketplace: render: missing required answer \"host\""}`}})
+	if _, err := runRoot(t, "marketplace", "deploy", "n8n"); err == nil || !strings.Contains(err.Error(), "--set key=value") {
+		t.Errorf("err = %v", err)
+	}
+}

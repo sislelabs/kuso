@@ -1,8 +1,10 @@
 package kusoCli
 
 import (
+	"fmt"
 	"maps"
 	"slices"
+	"strings"
 )
 
 // Instance is one kuso server the CLI knows about. Stored in
@@ -39,13 +41,20 @@ func (s *savedInstances) names() []string {
 func (s *savedInstances) current() Instance { return s.byName[s.selected] }
 
 // put saves an instance under name, replacing one already there, and
-// selects it.
-func (s *savedInstances) put(name, apiURL string) {
+// selects it. Tokens are stored by the lower-cased name, so two names that
+// differ only in case would send one server's token to the other.
+func (s *savedInstances) put(name, apiURL string) error {
+	for _, other := range s.names() {
+		if other != name && strings.EqualFold(other, name) {
+			return fmt.Errorf("instance %q exists already, and names that differ only in case would share one token; pick another name, or remove it with `kuso remote delete %s`", other, other)
+		}
+	}
 	if s.byName == nil {
 		s.byName = map[string]Instance{}
 	}
 	s.byName[name] = Instance{Name: name, ApiUrl: apiURL, IacBaseDir: ".kuso", ConfigPath: defaultConfigPath()}
 	s.selected = name
+	return nil
 }
 
 // remove forgets an instance; if it was the selected one, none is.
