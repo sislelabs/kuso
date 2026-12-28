@@ -12,7 +12,7 @@ adds a rule; `kuso alert list` shows each rule's threshold and whether it is fir
 | `cert_expiry` | days before expiry (default 14) | also fires on a cert-manager Certificate not Ready for 15m+, with its reason |
 | `dns_mismatch` | none | env host doesn't resolve to the cluster's ingress IPs; Cloudflare-proxied hosts are skipped |
 | `crashloop` | restarts (default 3) inside `--window` | also fires on CrashLoopBackOff |
-| `deploy_failed` | none | newest build or release hook failed |
+| `deploy_failed` | none | newest build or release hook failed; with `--env`, the newest one that deploys to that environment |
 | `healthcheck_failing` | minutes the uptime check has failed (default 5) | |
 | `rollout_failing` | none | the new version fails while the previous one still serves |
 | `log_match` / `node_cpu`, `node_mem`, `node_disk` | match count / percent | shortcuts: `kuso alert add-log-match --query …`, `kuso alert add-node-pressure <cpu/mem/disk>` |

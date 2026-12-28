@@ -173,6 +173,9 @@ func fakeKube(objs ...runtime.Object) *kube.Client {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{
 			kube.GVREnvironments:      "KusoEnvironmentList",
+			kube.GVRBuilds:            "KusoBuildList",
+			kube.GVRServices:          "KusoServiceList",
+			kube.GVRProjects:          "KusoProjectList",
 			hostcheck.GVRCertificates: "CertificateList",
 		}, objs...)
 	cs := kubefake.NewSimpleClientset(&corev1.Node{
