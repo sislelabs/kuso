@@ -650,6 +650,54 @@ func (s *Service) reclaimCloneAddonData(ctx context.Context, ns, addonFQN string
 	return errs
 }
 
+// envScopeClones lists the addons made for the named env, from the apiserver.
+func (s *Service) envScopeClones(ctx context.Context, ns, project, scope string) ([]unstructured.Unstructured, error) {
+	list, err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(ns).List(ctx, metav1.ListOptions{
+		LabelSelector: kube.LabelSelector(map[string]string{kube.LabelProject: project, kube.LabelEnv: scope}),
+	})
+	if err != nil {
+		return nil, err
+	}
+	return list.Items, nil
+}
+
+// undoEnvClones removes the addons a failed AddEnvironment made for an env
+// that had none before. They stay when an environment sits in the scope after
+// all: another service got the same env meanwhile, or the create went through
+// and only its answer was lost.
+func (s *Service) undoEnvClones(ctx context.Context, ns, project, scope string) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	defer cancel()
+	log := slog.With("project", project, "env", scope)
+	users, err := s.liveEnvsInScope(ctx, ns, project, scope, "")
+	if err != nil {
+		log.Warn("create env: could not undo the env's addons", "err", err)
+		return
+	}
+	if len(users) > 0 {
+		return
+	}
+	clones, err := s.envScopeClones(ctx, ns, project, scope)
+	if err != nil {
+		log.Warn("create env: could not undo the env's addons", "err", err)
+		return
+	}
+	for i := range clones {
+		name := clones[i].GetName()
+		instance, _, _ := unstructured.NestedString(clones[i].Object, "spec", "useInstanceAddon")
+		err := s.cleanupInstanceClone(ctx, project, name, clones[i].GetLabels(), instance)
+		if derr := s.Kube.DeleteKusoAddon(ctx, ns, name); derr != nil && !apierrors.IsNotFound(derr) {
+			err = errors.Join(err, derr)
+		}
+		if err == nil {
+			err = errors.Join(s.reclaimCloneAddonData(ctx, ns, name)...)
+		}
+		if err != nil {
+			log.Warn("create env: an addon of the env stays behind", "addon", name, "err", err)
+		}
+	}
+}
+
 // inferServiceFQNFromEnv reconstructs the service FQN when the env CR
 // is already gone. Convention: env names are "<service-fqn>-<suffix>"
 // where suffix is either "production" or "pr-<N>". Strip the suffix

@@ -905,6 +905,11 @@ var serviceDeleteCmd = &cobra.Command{
 		}
 		if len(envs) > 0 {
 			if !serviceDeleteWithEnvs {
+				groups := make([]string, len(envs))
+				for i, e := range envs {
+					groups[i] = e.group
+				}
+				jsonResult = map[string]any{"environments": groups}
 				return fmt.Errorf("deleting %s also deletes it from the %s %s, with that environment's databases when no other service is left in it; add --with-environments to do that",
 					name, envCopyGroups(envs), envWord(len(envs)))
 			}

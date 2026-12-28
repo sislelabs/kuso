@@ -531,6 +531,26 @@ type buildRow struct {
 		Kind    string `json:"kind"`
 		Summary string `json:"summary"`
 	} `json:"stalled,omitempty"`
+	// DeployChecks: how the build did on each env it served.
+	DeployChecks []buildDeployCheck `json:"deployChecks,omitempty"`
+}
+
+type buildDeployCheck struct {
+	Environment string `json:"environment"`
+	State       string `json:"state"`
+	Summary     string `json:"summary,omitempty"`
+	Guard       string `json:"guard,omitempty"`
+}
+
+// deployCheck is the state of the build's deploy check on env. A check starts
+// once the build's pods serve, so "" means it never did (or predates checks).
+func (b buildRow) deployCheck(env string) string {
+	for _, c := range b.DeployChecks {
+		if c.Environment == env {
+			return c.State
+		}
+	}
+	return ""
 }
 
 // liveText is the LIVE cell: the envs serving the build, then the ones it
@@ -568,8 +588,9 @@ func rowReason(b buildRow) string {
 }
 
 // previousBuild picks the rollback target for `build rollback --previous`:
-// the newest succeeded build, older than the one live on env, from the
-// same branch. items must be newest-first (the server's order).
+// the newest succeeded build of the same branch that served env without a
+// regression, older than the one live on it; without such a build, the newest
+// succeeded one. items must be newest-first (the server's order).
 func previousBuild(items []buildRow, env string) (string, error) {
 	live := -1
 	for i, b := range items {
@@ -593,10 +614,20 @@ func previousBuild(items []buildRow, env string) (string, error) {
 	// A build promoted from a copy is of the copy's branch; what the env
 	// ran before is any earlier build (the server checks it ran there).
 	promoted := items[live].PromotedFrom != ""
+	newest := ""
 	for _, b := range items[live+1:] {
-		if b.Status == "succeeded" && (promoted || b.Branch == branch) && b.ImageTag != "" {
+		if b.Status != "succeeded" || b.ImageTag == "" || (!promoted && b.Branch != branch) {
+			continue
+		}
+		if c := b.deployCheck(env); c != "" && c != "regressed" {
 			return b.ID, nil
 		}
+		if newest == "" {
+			newest = b.ID
+		}
+	}
+	if newest != "" {
+		return newest, nil
 	}
 	return "", fmt.Errorf("no earlier succeeded build of branch %q to roll %s back to", branch, env)
 }
@@ -919,8 +950,8 @@ Defaults to the production env. Pass --env to roll back a named env
 (staging, qa, preview-pr-N) instead — without it a rollback aimed at
 staging would silently roll PRODUCTION back.
 
---previous picks the build for you: the newest succeeded build of the
-same branch older than the one live on the env. Unless --force (project
+--previous picks the build for you: the newest older build of the same
+branch that served the env without a regression. Unless --force (project
 admin), the server refuses a build from a different branch than the env
 deploys, and one made for a pull request or another env.
 

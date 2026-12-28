@@ -2,10 +2,13 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"kuso/server/internal/kube"
 )
@@ -382,5 +385,67 @@ func TestAddEnvironment_PassesSeedFromToCloner(t *testing.T) {
 	}
 	if gotSeedFrom != "staging" {
 		t.Fatalf("seedFrom passed to cloner = %q, want staging", gotSeedFrom)
+	}
+}
+
+// A create that fails after the env's addons were made takes them back, unless
+// another environment uses them or they were there before.
+func TestAddEnvironment_FailedCreateUndoesClones(t *testing.T) {
+	for _, c := range []struct {
+		name     string
+		sibling  bool
+		existing bool
+		keep     bool
+	}{
+		{name: "nobody else"},
+		{name: "a sibling service got the env meanwhile", sibling: true, keep: true},
+		{name: "the addon was there before", existing: true, keep: true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			ctx := context.Background()
+			clone := seedAddon("alpha", "pg-staging", "postgres")
+			clone.obj.SetLabels(map[string]string{labelProject: "alpha", labelEnv: "staging"})
+			seeds := []seed{
+				seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
+				seedService("alpha", "web", kube.KusoServiceSpec{Runtime: "dockerfile", Port: 3000}),
+				seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
+				seedAddon("alpha", "pg", "postgres"),
+			}
+			if c.existing {
+				seeds = append(seeds, clone)
+			}
+			s := fakeService(t, seeds...)
+			s.EnvAddons = func(ctx context.Context, _, _ string, _ []string, _ bool) ([]string, map[string]string, error) {
+				create := func(gvr schema.GroupVersionResource, obj *unstructured.Unstructured) {
+					if _, err := s.Kube.Dynamic.Resource(gvr).Namespace("kuso").Create(ctx, obj, metav1.CreateOptions{}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				if !c.existing {
+					create(kube.GVRAddons, clone.obj)
+				}
+				if c.sibling {
+					env := seedEnv("alpha", "api", "custom", "main", "alpha-api-staging")
+					env.obj.SetLabels(map[string]string{labelProject: "alpha", labelEnv: "staging"})
+					create(kube.GVREnvironments, env.obj)
+				}
+				// Somebody took the host while the copies were made.
+				taken := seedEnv("alpha", "other", "custom", "main", "alpha-other-qa")
+				_ = unstructured.SetNestedField(taken.obj.Object, "x.example.com", "spec", "host")
+				create(kube.GVREnvironments, taken.obj)
+				return []string{"alpha-pg-staging-conn"}, map[string]string{"alpha-pg-conn": "alpha-pg-staging-conn"}, nil
+			}
+			_, err := s.AddEnvironment(ctx, "alpha", "web", CreateEnvRequest{Name: "staging", Branch: "staging", HostOverride: "x.example.com"})
+			if !errors.Is(err, ErrConflict) {
+				t.Fatalf("err = %v, want a conflict", err)
+			}
+			left, err := s.envScopeClones(ctx, "kuso", "alpha", "staging")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (len(left) > 0) != c.keep {
+				t.Errorf("clones left = %d, want kept %v", len(left), c.keep)
+			}
+		})
 	}
 }

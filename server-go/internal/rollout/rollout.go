@@ -112,20 +112,17 @@ func PullFailureCause(pullCause, image string) string {
 	return "the new version's image can't be pulled"
 }
 
-// ImageTag is the tag of an image reference ("repo:tag" → "tag"), a
-// digest's first 12 hex characters, or "" for an untagged reference.
+// ImageTag is the tag of an image reference ("repo:tag" and
+// "repo:tag@sha256:…" → "tag"), the digest's first 12 hex characters without
+// a tag, or "" with neither. "latest@sha256:…" is how kuso stores a bare
+// digest, so that reads as the digest.
 func ImageTag(ref string) string {
-	if i := strings.LastIndex(ref, "@"); i >= 0 {
-		d := strings.TrimPrefix(ref[i+1:], "sha256:")
-		if len(d) > 12 {
-			d = d[:12]
-		}
-		return d
+	name, digest, _ := strings.Cut(ref, "@")
+	if i := strings.LastIndex(name, ":"); i > strings.LastIndex(name, "/") && (digest == "" || name[i+1:] != "latest") {
+		return name[i+1:]
 	}
-	if i := strings.LastIndex(ref, ":"); i > strings.LastIndex(ref, "/") {
-		return ref[i+1:]
-	}
-	return ""
+	digest = strings.TrimPrefix(digest, "sha256:")
+	return digest[:min(len(digest), 12)]
 }
 
 // AppImage is the image of the env's app container (named "app" by the

@@ -90,6 +90,9 @@ type TrashItem struct {
 	// Label is how a person reads Name ("web · staging"), from a server
 	// that sends it.
 	Label string `json:"label,omitempty"`
+	// Environments are the env groups whose copies of a service go with it,
+	// from a server that sends them.
+	Environments []string `json:"environments,omitempty"`
 }
 
 // ListTrash lists a project's recycle bin, or every visible project's

@@ -1408,6 +1408,7 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	// per-env-addon block.
 	var envCloneByOrigin map[string]string
 	var excludedConns []string
+	created := false
 	if !req.ShareAddons && s.EnvAddons == nil && s.EnvAddonsFrom == nil {
 		// Nothing can be copied here, so every ref to a project addon would
 		// read production's.
@@ -1444,6 +1445,17 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 		if len(leaked) > 0 {
 			return nil, fmt.Errorf("%w: %s would still point at production addons that env %q does not get its own copy of (%s); pass --share-addons to share them deliberately, or reference an addon kuso can clone",
 				ErrInvalid, service, req.Name, strings.Join(leaked, ", "))
+		}
+		before, err := s.envScopeClones(ctx, ns, project, req.Name)
+		if err != nil {
+			return nil, fmt.Errorf("list addons of env %s: %w", req.Name, err)
+		}
+		if len(before) == 0 {
+			defer func() {
+				if !created {
+					s.undoEnvClones(ctx, ns, project, req.Name)
+				}
+			}()
 		}
 		var clones []string
 		var cloneByOrigin map[string]string
@@ -1661,18 +1673,19 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 		kube.StampPromotedAt(env, time.Now())
 	}
 	// Copying the addons took a while; somebody may have taken the host since.
-	created, err := s.createEnvWithHost(ctx, ns, project, env, check, s.Kube.CreateKusoEnvironment)
+	out, err := s.createEnvWithHost(ctx, ns, project, env, check, s.Kube.CreateKusoEnvironment)
 	if apierrors.IsAlreadyExists(err) {
 		return nil, fmt.Errorf("%w: environment %s already exists", ErrConflict, envCRName)
 	}
 	if err != nil {
 		return nil, fmt.Errorf("create env: %w", err)
 	}
-	s.levelNewEnv(ctx, ns, project, service, created, readSpec, readConns)
+	created = true
+	s.levelNewEnv(ctx, ns, project, service, out, readSpec, readConns)
 	rev.record(ctx, project, "environment", envRevisionName(project, service, req.Name),
 		fmt.Sprintf("env %s: create (branch %s)", req.Name, req.Branch),
 		revisionSnapshot{Op: revOpEnvCreate, Informational: true, Service: shortServiceName(project, service), Env: req.Name, Branch: req.Branch})
-	return created, nil
+	return out, nil
 }
 
 // createEnvWithHost creates env while no other environment can take its host.

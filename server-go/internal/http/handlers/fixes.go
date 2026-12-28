@@ -377,10 +377,26 @@ type fixBuild struct {
 	CommitMessage string   `json:"commitMessage"`
 	LiveEnvs      []string `json:"liveEnvs"`
 	PromotedFrom  string   `json:"promotedFrom"`
+	DeployChecks  []struct {
+		Environment string `json:"environment"`
+		State       string `json:"state"`
+	} `json:"deployChecks"`
 }
 
-// previousGoodBuild is the newest succeeded build of the same branch,
-// older than the one live on env (builds newest first). It mirrors
+// deployCheck is the state of the build's deploy check on env. A check starts
+// once the build's pods serve, so "" means it never did (or predates checks).
+func (b fixBuild) deployCheck(env string) string {
+	for _, c := range b.DeployChecks {
+		if c.Environment == env {
+			return c.State
+		}
+	}
+	return ""
+}
+
+// previousGoodBuild is the newest succeeded build of the same branch that
+// served env without a regression, older than the one live on it (builds
+// newest first); without such a build, the newest succeeded one. It mirrors
 // `kuso build rollback --previous`.
 func previousGoodBuild(builds []fixBuild, env string) (prev, live fixBuild, err error) {
 	at := -1
@@ -400,9 +416,18 @@ func previousGoodBuild(builds []fixBuild, env string) (prev, live fixBuild, err 
 	}
 	live = builds[at]
 	for _, b := range builds[at+1:] {
-		if b.Status == "succeeded" && b.ImageTag != "" && (live.PromotedFrom != "" || b.Branch == live.Branch) {
+		if b.Status != "succeeded" || b.ImageTag == "" || (live.PromotedFrom == "" && b.Branch != live.Branch) {
+			continue
+		}
+		if c := b.deployCheck(env); c != "" && c != "regressed" {
 			return b, live, nil
 		}
+		if prev.ID == "" {
+			prev = b
+		}
+	}
+	if prev.ID != "" {
+		return prev, live, nil
 	}
 	return prev, live, fmt.Errorf("no earlier good build of branch %q to roll %s back to", live.Branch, env)
 }

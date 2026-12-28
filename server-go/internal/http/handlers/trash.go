@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strconv"
 	"time"
 
@@ -29,6 +30,9 @@ type BinItem struct {
 	// Label is the name a person reads when Name is how kuso stores it: an
 	// environment or an env group's copy of a service as "web · staging".
 	Label string `json:"label,omitempty"`
+	// Environments are the env groups whose copies of the service go for good
+	// with it, each with its databases when no other service is left in it.
+	Environments []string `json:"environments,omitempty"`
 }
 
 func binItem(it db.TrashItem) BinItem {
@@ -52,6 +56,16 @@ func (h *TrashHandler) listed(ctx context.Context, it db.TrashItem) BinItem {
 			if src := s.Annotations[kube.AnnEnvGroupSource]; src != "" && s.Labels[kube.LabelEnv] != "" {
 				out.Label = kube.ServiceShort(it.Project, src) + " · " + s.Labels[kube.LabelEnv]
 			}
+			copies, err := h.Kube.ListKusoServicesByLabels(ctx, it.Namespace, map[string]string{kube.LabelProject: it.Project})
+			if err != nil {
+				return out
+			}
+			for i := range copies {
+				if kube.IsEnvGroupCopyOf(&copies[i], s) {
+					out.Environments = append(out.Environments, copies[i].Labels[kube.LabelEnv])
+				}
+			}
+			slices.Sort(out.Environments)
 		}
 	}
 	return out

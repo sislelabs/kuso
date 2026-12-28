@@ -256,10 +256,6 @@ var trashListCmd = &cobra.Command{
 		t := tablewriter.NewWriter(os.Stdout)
 		t.SetHeader([]string{"PROJECT", "WHAT", "DELETED BY", "GONE IN", "DATA TOO", "RESTORE"})
 		for _, it := range list {
-			data := "no"
-			if it.PurgeData {
-				data = "yes"
-			}
 			left := time.Until(it.PurgeAt).Round(time.Minute).String()
 			if it.LastError != "" {
 				left += " (purge failed: " + it.LastError + ")"
@@ -268,11 +264,25 @@ var trashListCmd = &cobra.Command{
 			if by == "" {
 				by = it.DeletedBy
 			}
-			t.Append([]string{it.Project, trashWhat(it), by, left, data, it.Restore})
+			t.Append([]string{it.Project, trashWhat(it), by, left, trashData(it), it.Restore})
 		}
 		t.Render()
 		return nil
 	},
+}
+
+// trashData is the DATA TOO column. A named environment has databases of its
+// own, which go with the last service in it whatever the delete asked for.
+func trashData(it kusoApi.TrashItem) string {
+	switch {
+	case it.PurgeData:
+		return "yes"
+	case it.Kind == "environment" || it.Kind == "envgroup":
+		return "its own databases"
+	case len(it.Environments) > 0:
+		return "only " + strings.Join(it.Environments, ", ") + "'s databases"
+	}
+	return "no"
 }
 
 // trashWhat is the WHAT column: what a person calls the item. RESTORE
