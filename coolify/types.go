@@ -16,9 +16,15 @@ type Project struct {
 	UUID        string `json:"uuid"`
 	Name        string `json:"name"`
 	Description string `json:"description"`
-	// Environments populates only on the per-project endpoint, not
-	// on the list endpoint. We use it for project→env mapping.
+	// Environments comes from the per-project endpoint only: the list
+	// answer is large enough for thousands of projects with thousands each.
 	Environments capped[Environment] `json:"environments,omitempty"`
+}
+
+// listedProject is a Project in the list answer.
+type listedProject struct {
+	Project
+	Environments json.RawMessage `json:"environments"`
 }
 
 type Environment struct {
