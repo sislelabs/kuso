@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"regexp"
+	"strconv"
 	"strings"
 
 	gogithub "github.com/google/go-github/v66/github"
@@ -336,12 +337,22 @@ func parseExposePort(dockerfile string) int {
 	return n
 }
 
-// guessNodePort returns 3000 by default for Node packages.
+var startPortRE = regexp.MustCompile(`(?:^|\s)(?:-p[ =]?|--port[ =]|PORT=)["']?(\d{2,5})(?:["'\s]|$)`)
+
+// guessNodePort returns the port the start script names as a number, else
+// 3000: kuso sets PORT, which most frameworks follow.
 func guessNodePort(pkgJSON string) int {
-	// PORT references in package.json scripts are common; we don't try
-	// to be clever and parse them.
-	if pkgJSON == "" {
-		return 3000
+	var pkg struct {
+		Scripts struct {
+			Start string `json:"start"`
+		} `json:"scripts"`
+	}
+	if json.Unmarshal([]byte(pkgJSON), &pkg) == nil {
+		if m := startPortRE.FindStringSubmatch(pkg.Scripts.Start); m != nil {
+			if n, err := strconv.Atoi(m[1]); err == nil && n <= 65535 {
+				return n
+			}
+		}
 	}
 	return 3000
 }
