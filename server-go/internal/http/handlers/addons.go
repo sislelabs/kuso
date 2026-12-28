@@ -110,7 +110,7 @@ type AddonsHandler struct {
 // Mount registers the routes onto the given chi router.
 func (h *AddonsHandler) Mount(r chi.Router) {
 	r.Get("/api/projects/{project}/addons", h.List)
-	r.Get("/api/instance-addons/{name}/overview", h.InstanceOverview)
+	r.Get("/api/instance-addons/{name}/overview", timed(h.InstanceOverview))
 	r.Post("/api/projects/{project}/addons", h.Add)
 	r.Delete("/api/projects/{project}/addons/{addon}", h.Delete)
 	// Deleted addons whose data was kept, and bringing one back.

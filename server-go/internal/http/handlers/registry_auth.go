@@ -22,7 +22,7 @@ type RegistryAuthHandler struct {
 }
 
 func (h *RegistryAuthHandler) Mount(r chi.Router) {
-	r.Get("/api/admin/registry-auth", h.Get)
+	r.Get("/api/admin/registry-auth", timed(h.Get))
 	r.Post("/api/admin/registry-auth/credentials", h.Mint)
 	r.Post("/api/admin/registry-auth/probe", h.Probe)
 }

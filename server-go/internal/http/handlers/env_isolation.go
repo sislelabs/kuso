@@ -24,7 +24,7 @@ type EnvIsolationHandler struct {
 }
 
 func (h *EnvIsolationHandler) Mount(r chi.Router) {
-	r.Get("/api/projects/{project}/env-isolation", h.Get)
+	r.Get("/api/projects/{project}/env-isolation", timed(h.Get))
 	r.Post("/api/projects/{project}/env-isolation/stamp", h.Stamp)
 	r.Put("/api/projects/{project}/env-isolation", h.Set)
 }
