@@ -1,0 +1,142 @@
+package projects
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	k8sfake "k8s.io/client-go/kubernetes/fake"
+	k8stesting "k8s.io/client-go/testing"
+
+	"kuso/server/internal/kube"
+)
+
+// A new environment that can't read the shared secret must not mount all of it.
+func TestAddEnvironmentRefusesWhenSharedKeysCannotBeRead(t *testing.T) {
+	s := fakeServiceWithSecrets(t, []runtime.Object{&corev1.Secret{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-shared", Namespace: "kuso"},
+		Data:       map[string][]byte{"PUBLIC_KEY": []byte("p"), "STRIPE_SECRET": []byte("s")}}},
+		seedProject("alpha", kube.KusoProjectSpec{BaseDomain: "ex.com"}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 3000, SharedEnvKeys: []string{"PUBLIC_KEY"}, SubscribedAddons: []string{}}),
+		seedEnv("alpha", "web", "production", "main", "alpha-web-production"))
+	s.Kube.Clientset.(*k8sfake.Clientset).PrependReactor("get", "secrets", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if a.(k8stesting.GetAction).GetName() == "alpha-shared" {
+			return true, nil, errors.New("etcdserver: request timed out")
+		}
+		return false, nil, nil
+	})
+	env, err := s.AddEnvironment(context.Background(), "alpha", "web", CreateEnvRequest{Name: "staging", Branch: "staging", ShareAddons: true})
+	if err == nil {
+		t.Fatalf("created with envFromSecrets=%v", env.Spec.EnvFromSecrets)
+	}
+}
+
+func TestImagePatchWaitsForAnEnvironmentsOwnReleaseHook(t *testing.T) {
+	ctx := context.Background()
+	old := &kube.KusoImage{Repository: "ghcr.io/x/app", Tag: "v1"}
+	s := fakeServiceWithSecrets(t, nil,
+		seedProject("alpha", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 3000, Runtime: "image", Image: old}),
+		seedEnvSpec("alpha", "web", "production", "alpha-web-production", kube.KusoEnvironmentSpec{Kind: "production", Image: old}),
+		seedEnvSpec("alpha", "web", "staging", "alpha-web-staging", kube.KusoEnvironmentSpec{Kind: "custom", Image: old,
+			Release:   &kube.KusoReleaseSpec{Command: []string{"npm", "run", "migrate"}},
+			Overrides: &kube.KusoEnvOverrides{Fields: []string{OverrideRelease}}}))
+	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Image: &ServiceImageSpec{Repository: "ghcr.io/x/app", Tag: "v2"}}); err != nil {
+		t.Fatal(err)
+	}
+	e, err := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-web-staging")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e.Spec.Image.Tag != "v1" || e.Spec.PendingImage == nil || e.Spec.PendingImage.Tag != "v2" {
+		t.Errorf("staging image=%+v pending=%+v, want v2 waiting for the hook", e.Spec.Image, e.Spec.PendingImage)
+	}
+}
+
+func TestRetriedEnvironmentDeleteTakesItsDatabase(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct{ name, svc, env string }{
+		{"environment", "web", "alpha-web-staging"},
+		{"environment group copy", "web-staging", "alpha-web-staging-production"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			addon := typedSeed(kube.GVRAddons, "KusoAddon", "alpha-pg-staging", &kube.KusoAddon{
+				ObjectMeta: metav1.ObjectMeta{Name: "alpha-pg-staging", Namespace: "kuso", Labels: map[string]string{labelProject: "alpha", labelEnv: "staging"}},
+				Spec:       kube.KusoAddonSpec{Project: "alpha", Kind: "postgres"}})
+			s, dyn, _ := newCascadeFixture(t, []seed{seedProject("alpha", kube.KusoProjectSpec{}),
+				seedService("alpha", tc.svc, kube.KusoServiceSpec{Project: "alpha"}),
+				seedEnv("alpha", tc.svc, "staging", "main", tc.env), addon})
+			fail := true
+			dyn.PrependReactor("delete", "kusoaddons", func(k8stesting.Action) (bool, runtime.Object, error) {
+				if fail {
+					fail = false
+					return true, nil, errors.New("etcdserver: request timed out")
+				}
+				return false, nil, nil
+			})
+			if err := s.DeleteEnvironment(ctx, "alpha", tc.env); err == nil {
+				t.Fatal("first delete hid the failure")
+			}
+			if err := s.DeleteEnvironment(ctx, "alpha", tc.env); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := dyn.Resource(kube.GVRAddons).Namespace("kuso").Get(ctx, "alpha-pg-staging", metav1.GetOptions{}); !apierrors.IsNotFound(err) {
+				t.Errorf("staging's database is still there: %v", err)
+			}
+		})
+	}
+}
+
+func TestPublicEnvIsNotDrift(t *testing.T) {
+	spec := kube.KusoEnvironmentSpec{Kind: "production", Port: 3000, PublicEnv: []string{"NEXT_PUBLIC_X"},
+		EnvVars: []kube.KusoEnvVar{{Name: "NEXT_PUBLIC_X", Value: "1"}}, Image: &kube.KusoImage{Repository: "r/a", Tag: "1"}}
+	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "kuso", Labels: map[string]string{"app.kubernetes.io/instance": "alpha-web-production"}},
+		Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "app", Image: "r/a:1", Env: []corev1.EnvVar{
+			{Name: "PORT", Value: "3000"}, {Name: "KUSO_PUBLIC_ENV", Value: "NEXT_PUBLIC_X"}, {Name: "NEXT_PUBLIC_X", Value: "1"}}}}},
+		Status: corev1.PodStatus{Phase: corev1.PodRunning}}
+	s := fakeServiceWithSecrets(t, []runtime.Object{pod}, seedProject("alpha", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 3000, PublicEnv: spec.PublicEnv, EnvVars: spec.EnvVars}),
+		seedEnvSpec("alpha", "web", "production", "alpha-web-production", spec))
+	d, err := s.GetDrift(context.Background(), "alpha", "web", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(d.PodsStale) > 0 {
+		t.Errorf("an up-to-date pod reads as stale: %v", d.PodsStale)
+	}
+}
+
+// Another project claims the host while the new environment's addon copies
+// are being made.
+func TestAddEnvironmentChecksItsHostAgain(t *testing.T) {
+	ctx := context.Background()
+	s := fakeServiceWithSecrets(t, nil,
+		seedProject("alpha", kube.KusoProjectSpec{}), seedProject("beta", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 3000}),
+		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
+		seedService("beta", "shop", kube.KusoServiceSpec{Project: "beta", Port: 3000}),
+		seedEnv("beta", "shop", "production", "main", "beta-shop-production"))
+	s.EnvAddons = func(context.Context, string, string, []string, bool) ([]string, map[string]string, error) {
+		_, err := s.AddEnvDomain(ctx, "beta", "shop", "production", "shop.example.com", "")
+		return nil, nil, err
+	}
+	_, err := s.AddEnvironment(ctx, "alpha", "web", CreateEnvRequest{Name: "staging", Branch: "staging", HostOverride: "shop.example.com"})
+	if !errors.Is(err, ErrConflict) {
+		t.Errorf("err = %v, want a conflict: beta serves the host already", err)
+	}
+}
+
+func TestBuildOfImageFindsTheServicesBuild(t *testing.T) {
+	s := fakeServiceWithSecrets(t, nil, seedProject("alpha", kube.KusoProjectSpec{}),
+		typedSeed(kube.GVRBuilds, "KusoBuild", "alpha-web-1", &kube.KusoBuild{
+			ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-1", Namespace: "kuso", Labels: map[string]string{labelProject: "alpha", labelService: "alpha-web"}},
+			Spec:       kube.KusoBuildSpec{Project: "alpha", Service: "alpha-web", Image: &kube.KusoImage{Repository: "reg/alpha/web", Tag: "1"}}}))
+	st := &servingState{ns: "kuso", project: "alpha", service: "web", svc: &kube.KusoService{}}
+	if got := s.buildOfImage(context.Background(), st, &kube.KusoImage{Repository: "reg/alpha/web", Tag: "1"}); got != "alpha-web-1" {
+		t.Errorf("build of the image = %q, want alpha-web-1", got)
+	}
+}
