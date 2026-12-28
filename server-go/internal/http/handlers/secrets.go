@@ -294,6 +294,8 @@ func (h *SecretsHandler) fail(w http.ResponseWriter, op string, err error) {
 	switch {
 	case errors.Is(err, secrets.ErrNotFound):
 		writeErr(w, http.StatusNotFound, notFoundMsg(err, secrets.ErrNotFound, "secret"))
+	case errors.Is(err, projects.ErrNotFound):
+		writeErr(w, http.StatusNotFound, notFoundMsg(err, projects.ErrNotFound, "project"))
 	case errors.Is(err, secrets.ErrInvalid):
 		writeErr(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, kube.ErrServiceRenamed):

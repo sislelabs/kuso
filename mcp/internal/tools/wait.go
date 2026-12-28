@@ -405,6 +405,11 @@ func (w *waiter) rolloutStep(ctx context.Context, want []string) (text string, s
 		applyErr := str("applyError")
 		failing := applyErr != "" || slices.Contains([]string{"rollout_failing", "crashlooping", "stuck", "release_failed", "build_failed", "no_image"}, state) ||
 			state == "stopped" && !strings.Contains(detail, "kuso starts it again") && detail != "scaled to 0 replicas"
+		if state == "release_failed" && detail == "last green build still serving" && applyErr == "" {
+			// Only the newest build was held back; the build before runs,
+			// with every change made since.
+			failing, state = false, "running"
+		}
 		switch {
 		case pending == "applying":
 			waiting = true
