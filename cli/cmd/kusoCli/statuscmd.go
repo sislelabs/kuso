@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -294,8 +295,9 @@ var statusCmd = &cobra.Command{
 					fmt.Printf("    branch %s\n", e.Spec.Branch)
 				}
 				if e.Spec.Image != nil && built {
-					if b := servingBuild(allBuilds, e.Spec.Image.Tag); b != nil {
-						fmt.Printf("    serving build %s\n", b.ID)
+					name := envName(e.Metadata.Name, e.Spec.Service, e.Spec.Kind)
+					for _, line := range envBuildLines(allBuilds, name, e.Spec.Image.Tag, state) {
+						fmt.Printf("    %s\n", line)
 					}
 				}
 			}
@@ -354,6 +356,7 @@ type statusBuild struct {
 	CreatedAt    string      `json:"createdAt,omitempty"`
 	ErrorMessage string      `json:"errorMessage,omitempty"`
 	Stalled      *buildStall `json:"stalled,omitempty"`
+	ServingEnvs  []string    `json:"servingEnvs,omitempty"`
 }
 
 // lastBuildLine summarises the newest build. The list is live CRs
@@ -376,9 +379,33 @@ func lastBuildLine(builds []statusBuild) string {
 	return line
 }
 
-// servingBuild is the build that made the image tag an environment runs:
+// envBuildLines names the build an environment is set to and, while that one's
+// pods don't run, the build that serves instead.
+func envBuildLines(builds []statusBuild, env, tag, state string) []string {
+	set := buildOfTag(builds, tag)
+	if set == nil {
+		return nil
+	}
+	var lines []string
+	switch state {
+	case "deploying":
+		lines = append(lines, "deploying build "+set.ID)
+	case "rollout_failing", "crashlooping", "stuck":
+		lines = append(lines, "deployed build "+set.ID+" (not serving)")
+	default:
+		return []string{"serving build " + set.ID}
+	}
+	for _, b := range builds {
+		if b.ID != set.ID && slices.Contains(b.ServingEnvs, env) {
+			lines = append(lines, "serving build "+b.ID)
+		}
+	}
+	return lines
+}
+
+// buildOfTag is the build that made the image tag an environment is set to:
 // after a rollback or a promote it isn't the newest one.
-func servingBuild(builds []statusBuild, tag string) *statusBuild {
+func buildOfTag(builds []statusBuild, tag string) *statusBuild {
 	if tag == "" {
 		return nil
 	}

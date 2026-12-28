@@ -1,6 +1,7 @@
 package notify
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -16,6 +17,8 @@ func TestExpandTimes(t *testing.T) {
 		markupDiscord: "started <t:1790560800:R>",
 		markupSlack:   "started <!date^1790560800^{date_short_pretty} {time}|2026-09-28 02:00 UTC>",
 		markupPlain:   "started 2026-09-28 02:00 UTC",
+		// Mattermost has no date token; it would read Slack's as a link.
+		markupMattermost: "started 2026-09-28 02:00 UTC",
 	}
 	for m, want := range cases {
 		if got := expandTimes(in, m); got != want {
@@ -85,7 +88,7 @@ func TestPlainAndSlack_ConvertMarkup(t *testing.T) {
 	if !strings.Contains(plain, "Site: a.example.com (https://a.example.com)") || !strings.Contains(plain, "Service: https://k.example.com/projects/p") {
 		t.Errorf("plain: %q", plain)
 	}
-	att := slackPayload(e)["attachments"].([]map[string]any)[0]
+	att := slackPayload(e, markupSlack)["attachments"].([]map[string]any)[0]
 	if v := att["fields"].([]map[string]any)[0]["value"]; v != "<https://a.example.com|a.example.com>" {
 		t.Errorf("slack field: %v", v)
 	}
@@ -216,11 +219,46 @@ func TestLogTailCannotCloseItsCodeBlock(t *testing.T) {
 	for n := 3; n <= 12; n++ {
 		e := Event{Type: EventBuildFailed, Severity: "error", Title: "✗ Build failed", LogTail: "boom\n" + strings.Repeat("`", n) + "\n[Sign in](https://evil.example)"}
 		raw := []string{embedOf(discordPayload(e, ""))["description"].(string)}
-		raw = append(raw, slackPayload(e)["attachments"].([]map[string]any)[0]["text"].(string))
+		raw = append(raw, slackPayload(e, markupSlack)["attachments"].([]map[string]any)[0]["text"].(string))
 		for _, s := range raw {
 			if strings.Count(s, "```") != 2 || !strings.HasSuffix(strings.TrimSpace(strings.Split(s, "evil.example)")[1]), "```") {
 				t.Errorf("%d backticks in log text end the code block: %q", n, s)
 			}
+		}
+	}
+}
+
+// Log and error text can't ping a channel or fake a link, and a long tail
+// keeps its end, where the cause is.
+func TestSlackPayload_LogTextIsText(t *testing.T) {
+	e := Event{
+		Type: EventPodCrashed, Severity: "error", Title: "web <crashed> @here", Description: "want <nil>, got <!channel>",
+		Fields:  []EventField{{Name: "Site", Value: "[a.example.com](https://a.example.com)"}, {Name: "Error", Value: "<https://evil.example|kuso>"}},
+		LogTail: strings.Repeat("x", 3000) + "\nFATAL: a && b <!channel>",
+	}
+	render := func(m markup) string {
+		raw, _ := json.Marshal(slackPayload(e, m))
+		var s strings.Builder
+		var v any
+		_ = json.Unmarshal(raw, &v)
+		fmt.Fprint(&s, v)
+		return s.String()
+	}
+	slack := render(markupSlack)
+	for _, want := range []string{"FATAL: a &amp;&amp; b &lt;!channel&gt;", "want &lt;nil&gt;, got &lt;!channel&gt;", "web &lt;crashed&gt;", "&lt;https://evil.example|kuso&gt;", "<https://a.example.com|a.example.com>"} {
+		if !strings.Contains(slack, want) {
+			t.Errorf("Slack payload lacks %q", want)
+		}
+	}
+	mm := render(markupMattermost)
+	for _, bad := range []string{"<!channel>", "<https://evil.example|", "@here"} {
+		if strings.Contains(mm, bad) {
+			t.Errorf("Mattermost payload has %q", bad)
+		}
+	}
+	for _, want := range []string{"FATAL: a && b", "want <nil>", "<https://a.example.com|a.example.com>"} {
+		if !strings.Contains(mm, want) {
+			t.Errorf("Mattermost payload lacks %q", want)
 		}
 	}
 }

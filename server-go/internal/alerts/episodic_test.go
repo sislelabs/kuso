@@ -173,6 +173,9 @@ func fakeKube(objs ...runtime.Object) *kube.Client {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{
 			kube.GVREnvironments:      "KusoEnvironmentList",
+			kube.GVRBuilds:            "KusoBuildList",
+			kube.GVRServices:          "KusoServiceList",
+			kube.GVRProjects:          "KusoProjectList",
 			hostcheck.GVRCertificates: "CertificateList",
 		}, objs...)
 	cs := kubefake.NewSimpleClientset(&corev1.Node{
@@ -588,5 +591,21 @@ func TestFireBody_ListsEveryTarget(t *testing.T) {
 	}
 	if got, want := fireBody(f, f.targets, 3), "• a.example.com expires in 3 days\n• b.example.com expires in 3 days\n(1 more already firing)"; got != want {
 		t.Errorf("two targets = %q, want %q", got, want)
+	}
+}
+
+// An env-scoped rule sees only its own env: staging must not count
+// staging-eu's requests.
+func TestPerEnv_SkipsSiblingEnv(t *testing.T) {
+	envs := []envTarget{{namespace: "kuso", name: "shop-web-staging"}}
+	got := perEnv(envs, map[string]float64{
+		"kuso-shop-web-staging-http@kubernetes":    100,
+		"kuso-shop-web-staging-eu-http@kubernetes": 900,
+	}, sum)
+	if got["shop-web-staging"] != 100 {
+		t.Errorf("staging = %v, want 100", got["shop-web-staging"])
+	}
+	if m := traefikMatcher(envs); strings.Contains(m, ".*") {
+		t.Errorf("matcher %q isn't exact", m)
 	}
 }

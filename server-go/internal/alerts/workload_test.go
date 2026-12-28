@@ -1,13 +1,18 @@
 package alerts
 
 import (
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 
+	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 )
@@ -79,7 +84,7 @@ func TestDeployFailedFinding(t *testing.T) {
 		build("blog-1", "blog", "web", "failed", wlNow.Add(-time.Minute)),
 	}
 	r := &db.AlertRule{Kind: db.AlertKindDeployFailed, Project: "shop", WindowSeconds: 600}
-	f := deployFailedFinding(r, builds, wlNow)
+	f := deployFailedFinding(r, builds, nil, wlNow)
 	want := []string{"shop/api", "shop/job"}
 	if strings.Join(f.targets, ",") != strings.Join(want, ",") {
 		t.Fatalf("targets = %v, want %v", f.targets, want)
@@ -90,12 +95,12 @@ func TestDeployFailedFinding(t *testing.T) {
 	// The card names the build by branch + commit, never its CR name.
 	named := build("shop-api-c850e9b0ef35-mw883yzn", "shop", "api", "failed", wlNow.Add(-time.Minute))
 	named.Spec.Branch, named.Spec.Ref = "main", "c850e9b0ef35aa11"
-	if d := deployFailedFinding(r, []kube.KusoBuild{named}, wlNow).details["shop/api"]; d != "shop/api: build of main@c850e9b failed" {
+	if d := deployFailedFinding(r, []kube.KusoBuild{named}, nil, wlNow).details["shop/api"]; d != "shop/api: build of main@c850e9b failed" {
 		t.Errorf("detail = %q", d)
 	}
 	// An already-firing target stays open past the window until a later build succeeds.
 	r.FiringTargets = []string{"shop/stale"}
-	f = deployFailedFinding(r, builds, wlNow)
+	f = deployFailedFinding(r, builds, nil, wlNow)
 	if _, ok := f.details["shop/stale"]; !ok {
 		t.Errorf("open episode for shop/stale dropped: %v", f.targets)
 	}
@@ -125,9 +130,65 @@ func TestHealthcheckFinding(t *testing.T) {
 	if !strings.Contains(f.details["shop/shop-web-production"], "HTTP 502") {
 		t.Errorf("detail = %q", f.details["shop/shop-web-production"])
 	}
-	r.Env = "staging"
-	if f := healthcheckFinding(r, rows, wlNow); len(f.targets) != 0 {
-		t.Errorf("env scope ignored: %v", f.targets)
+	// While the loop is down, an open outage stays open: nobody saw it end.
+	r.FiringTargets = []string{"shop/shop-old-production"}
+	if f := healthcheckFinding(r, rows, wlNow); strings.Join(f.targets, ",") != "shop/shop-old-production,shop/shop-web-production" {
+		t.Errorf("stale firing target: %v", f.targets)
+	}
+}
+
+// The retention sweep deletes a failed build a day later; that is not a fix.
+func TestDeployFailedFinding_PrunedBuildKeepsFiring(t *testing.T) {
+	t.Parallel()
+	r := &db.AlertRule{Kind: db.AlertKindDeployFailed, Project: "shop", FiringTargets: []string{"shop/api", "shop/deleted"}}
+	f := deployFailedFinding(r, nil, map[string]bool{"shop/api": true}, wlNow)
+	if strings.Join(f.targets, ",") != "shop/api" {
+		t.Errorf("targets = %v, want [shop/api]", f.targets)
+	}
+}
+
+func crObj(kind, name string, spec map[string]any) *unstructured.Unstructured {
+	u := &unstructured.Unstructured{Object: map[string]any{"apiVersion": "application.kuso.sislelabs.com/v1alpha1", "kind": kind, "spec": spec}}
+	u.SetNamespace("kuso")
+	u.SetName(name)
+	return u
+}
+
+func buildObj(name, branch, phase string, completed time.Time, ann map[string]string) *unstructured.Unstructured {
+	u := crObj("KusoBuild", name, map[string]any{"project": "shop", "service": "shop-api", "branch": branch})
+	a := map[string]string{annBuildPhase: phase, annBuildCompletedAt: completed.Format(time.RFC3339)}
+	maps.Copy(a, ann)
+	u.SetAnnotations(a)
+	return u
+}
+
+func TestEvalDeployFailed_EnvScope(t *testing.T) {
+	t.Parallel()
+	env := envObj(envFixture{ns: "kuso", project: "shop", service: "api", env: "production"})
+	base := []runtime.Object{env, crObj("KusoService", "shop-api", map[string]any{"project": "shop"}),
+		crObj("KusoProject", "shop", map[string]any{"defaultRepo": map[string]any{"defaultBranch": "trunk"}})}
+	r := &db.AlertRule{Kind: db.AlertKindDeployFailed, Project: "shop", Service: "api", Env: "production"}
+	feature := buildObj("f", "feature-x", "failed", wlNow.Add(-time.Minute), nil)
+	fixed := buildObj("p", "feature-x", "succeeded", wlNow.Add(-time.Minute), nil)
+	trunk := buildObj("m", "trunk", "failed", wlNow.Add(-2*time.Minute), nil)
+	staging := buildObj("s", "trunk", "failed", wlNow.Add(-time.Minute), map[string]string{builds.AnnTargetEnv: "staging"})
+	for name, tc := range map[string]struct {
+		builds []runtime.Object
+		want   string
+	}{
+		"a feature branch failed":           {[]runtime.Object{feature}, ""},
+		"trunk failed, a feature built":     {[]runtime.Object{trunk, fixed}, "shop/api"},
+		"a build asked for staging failed":  {[]runtime.Object{staging}, ""},
+		"trunk failed before a feature did": {[]runtime.Object{trunk, feature}, "shop/api"},
+	} {
+		e := testEngine(fakeKube(append(slices.Clone(base), tc.builds...)...), "")
+		f, err := e.evalDeployFailed(t.Context(), r, wlNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(f.targets, ","); got != tc.want {
+			t.Errorf("%s: targets = %q, want %q", name, got, tc.want)
+		}
 	}
 }
 

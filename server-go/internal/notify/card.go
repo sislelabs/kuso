@@ -32,6 +32,7 @@ type markup int
 const (
 	markupDiscord markup = iota
 	markupSlack
+	markupMattermost
 	markupPlain
 )
 
@@ -165,7 +166,7 @@ func bold(s string, m markup) string {
 	switch m {
 	case markupDiscord:
 		return "**" + s + "**"
-	case markupSlack:
+	case markupSlack, markupMattermost:
 		return "*" + s + "*"
 	default:
 		return s
@@ -179,12 +180,33 @@ var mdLinkRE = regexp.MustCompile(`\[([^\]]+)\]\((https?://[^)\s]+)\)`)
 
 func discordToMarkup(s string, m markup) string {
 	switch m {
-	case markupSlack:
+	case markupSlack, markupMattermost:
 		s = mdLinkRE.ReplaceAllString(s, "<$2|$1>")
 		return strings.ReplaceAll(s, "**", "*")
 	case markupPlain:
 		s = mdLinkRE.ReplaceAllString(s, "$1 ($2)")
 		return strings.ReplaceAll(s, "**", "")
+	}
+	return s
+}
+
+var (
+	slackEscaper = strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;")
+	// What Mattermost turns into a mention or a link in a Slack payload. It
+	// shows entities as typed inside a code block, so escaping is no use there.
+	mattermostControlRE = regexp.MustCompile(`<([!@]|[^\n<|>]+\|)|@(channel|all|here)\b`)
+)
+
+// escapeText defuses control sequences in text kuso didn't write (logs,
+// commit messages, errors). Call it before adding kuso's own links and dates.
+func escapeText(s string, m markup) string {
+	switch m {
+	case markupSlack:
+		return slackEscaper.Replace(s)
+	case markupMattermost:
+		return mattermostControlRE.ReplaceAllStringFunc(s, func(hit string) string {
+			return hit[:1] + "\u200b" + hit[1:]
+		})
 	}
 	return s
 }
@@ -243,7 +265,7 @@ func linksLine(e Event, m markup) string {
 		switch m {
 		case markupDiscord:
 			parts = append(parts, "["+l.Label+"]("+abs+")")
-		case markupSlack:
+		case markupSlack, markupMattermost:
 			parts = append(parts, "<"+abs+"|"+l.Label+">")
 		default:
 			parts = append(parts, l.Label+": "+abs)

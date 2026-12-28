@@ -33,6 +33,7 @@ import (
 	"kuso/server/internal/failures"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
+	"kuso/server/internal/podreason"
 	"kuso/server/internal/rollout"
 	"kuso/server/internal/serverstate"
 )
@@ -501,7 +502,7 @@ func (w *Watcher) alertCrash(ctx context.Context, p *corev1.Pod, reason string, 
 	// reaches KindOOM (and the exit-137 fallback).
 	termReason, exitCode := podTerminatedSignal(p)
 	sig := failures.Signal{Reason: sigReason, ExitCode: exitCode, Runtime: true, PreviousServing: previousServing}
-	if sigReason == "ErrImagePull" || sigReason == "ImagePullBackOff" {
+	if podreason.WaitingKind(sigReason) == podreason.KindImagePull {
 		sig.Image, sig.PullCause = w.pullFailure(ctx, p)
 	}
 	if termReason != "" {
@@ -531,7 +532,7 @@ func (w *Watcher) alertCrash(ctx context.Context, p *corev1.Pod, reason string, 
 func (w *Watcher) pullFailure(ctx context.Context, p *corev1.Pod) (image, cause string) {
 	for _, all := range [][]corev1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
 		for _, cs := range all {
-			if cs.State.Waiting == nil || (cs.State.Waiting.Reason != "ErrImagePull" && cs.State.Waiting.Reason != "ImagePullBackOff") {
+			if cs.State.Waiting == nil || podreason.WaitingKind(cs.State.Waiting.Reason) != podreason.KindImagePull {
 				continue
 			}
 			image, cause = cs.Image, rollout.PullCause(cs.State.Waiting.Message)
@@ -691,19 +692,13 @@ func podTerminatedSignal(p *corev1.Pod) (string, int32) {
 
 func podBadReason(p *corev1.Pod) string {
 	for _, cs := range p.Status.ContainerStatuses {
-		if cs.State.Waiting != nil {
-			r := cs.State.Waiting.Reason
-			if r == "CrashLoopBackOff" || r == "ImagePullBackOff" || r == "CreateContainerConfigError" || r == "ErrImagePull" {
-				return r
-			}
+		if w := cs.State.Waiting; w != nil && podreason.WaitingKind(w.Reason) != "" {
+			return w.Reason
 		}
 	}
 	for _, cs := range p.Status.InitContainerStatuses {
-		if cs.State.Waiting != nil {
-			r := cs.State.Waiting.Reason
-			if r == "CrashLoopBackOff" || r == "ImagePullBackOff" || r == "CreateContainerConfigError" || r == "ErrImagePull" {
-				return "init:" + r
-			}
+		if w := cs.State.Waiting; w != nil && podreason.WaitingKind(w.Reason) != "" {
+			return "init:" + w.Reason
 		}
 	}
 	return ""
@@ -809,10 +804,8 @@ func (w *Watcher) previousLogLines(p *corev1.Pod, reason string, n int) []string
 	if w == nil || w.Kube == nil || p == nil || n <= 0 {
 		return nil
 	}
-	// ImagePullBackOff has no prior container — skip the log read.
-	if reason == "ImagePullBackOff" || reason == "ErrImagePull" ||
-		reason == "CreateContainerConfigError" || reason == "init:ImagePullBackOff" ||
-		reason == "init:ErrImagePull" {
+	// A container that never started has no prior run — skip the log read.
+	if podreason.WaitingKind(strings.TrimPrefix(reason, "init:")) != podreason.KindCrashLoop {
 		return nil
 	}
 	// Find the first container with restart history. Main containers

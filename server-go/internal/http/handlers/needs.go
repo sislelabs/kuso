@@ -647,6 +647,10 @@ func workloadCause(b health.BadWorkload) (cause, fixKey string) {
 		return "The image it should run can't be downloaded: it was deleted, the name is wrong, or the registry refuses the pull.", "image"
 	case r == "CreateContainerConfigError":
 		return "A variable or secret it reads does not exist, so the app can't be started.", "config"
+	case podreason.WaitingKind(r) == podreason.KindImagePull:
+		return podreason.Summarize(r, "") + ".", "image"
+	case podreason.WaitingKind(r) == podreason.KindConfig:
+		return podreason.Summarize(r, "") + ".", "config"
 	}
 	return "The app starts and then exits, again and again. Its logs say why.", ""
 }

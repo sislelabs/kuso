@@ -33,6 +33,17 @@ func targetEnvAllows(b *kube.KusoBuild, e *kube.KusoEnvironment) bool {
 	return t == "" || t == envGroupName(e, e.Spec.Service)
 }
 
+// DeploysTo reports whether b, once built, is deployed to e.
+func DeploysTo(b *kube.KusoBuild, e *kube.KusoEnvironment, defaultBranch string) bool {
+	if b.Spec.DryRun || b.Spec.Service != e.Spec.Service {
+		return false
+	}
+	if preview := b.Annotations[AnnPreviewEnv]; preview != "" && preview == e.Name {
+		return true
+	}
+	return previewPromotionAllowed(b, e, false) && promotionBranchMatches(b.Spec.Branch, e.Spec.Branch, defaultBranch)
+}
+
 // serviceEnvs lists the env CRs belonging to project/service. Env labels
 // carry the SHORT service name; spec.service (the FQN) is re-checked so a
 // label collision across overlapping project names can't leak in.
