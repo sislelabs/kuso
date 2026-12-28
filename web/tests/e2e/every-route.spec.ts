@@ -168,7 +168,8 @@ for (const colorScheme of ["light", "dark"] as const) {
 }
 
 // Their own token and password are the only things a viewer may change.
-const VIEWER_MAY = /^(Issue token|Save|Change)$/;
+// "Back to projects" only links away from a page they can't use.
+const VIEWER_MAY = /^(Issue token|Save|Change|Back to projects)$/;
 
 test.describe("for a viewer", () => {
   for (const route of ROUTES) {
