@@ -86,8 +86,15 @@ func writeAddonErr(w http.ResponseWriter, err error) {
 		writeErr(w, http.StatusNotFound, err.Error())
 		return
 	}
+	if errors.Is(err, errSQLUnsupported) {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 	writeErr(w, http.StatusBadGateway, err.Error())
 }
+
+// errSQLUnsupported is an addon whose engine the SQL browser can't talk to.
+var errSQLUnsupported = errors.New("the SQL browser is not supported")
 
 const backupSecretName = "kuso-backup-s3"
 
@@ -1406,6 +1413,9 @@ func (h *BackupsHandler) pgTarget(ctx context.Context, project, addon, database 
 	}
 	t.pass = string(sec.Data["POSTGRES_PASSWORD"])
 	if t.pass == "" {
+		if cr.Spec.Kind != "postgres" {
+			return pgTarget{}, fmt.Errorf("%w for %s addons", errSQLUnsupported, cr.Spec.Kind)
+		}
 		return pgTarget{}, errors.New("addon -conn secret missing POSTGRES_PASSWORD")
 	}
 	// Optional logical-database override (multi-DB servers: one addon
@@ -1611,8 +1621,11 @@ func browserSSLMode(addon *kube.KusoAddon) string {
 }
 
 func pgDSN(host, port, user, pass, dbName, sslMode string) string {
+	quote := func(v string) string {
+		return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(v) + "'"
+	}
 	return fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s connect_timeout=5",
-		host, port, user, pass, dbName, sslMode)
+		quote(host), quote(port), quote(user), quote(pass), quote(dbName), sslMode)
 }
 
 func pgOpenAsWithSSL(host, port, user, pass, dbName, sslMode string) (*sql.DB, error) {
@@ -1711,11 +1724,6 @@ func (h *BackupsHandler) SQLTables(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// sqlCommentRe strips SQL comments (block and line) so they can't be
-// used to break up a denied token, e.g. `COPY/**/(...)`. Mirrors the
-// ClickHouse path's chCommentRe.
-var sqlCommentRe = regexp.MustCompile(`(?s)/\*.*?\*/|--[^\n]*`)
-
 // sqlDeniedTokenRe matches the high-blast-radius Postgres primitives as
 // whole tokens (word-boundaried), so `COPY` followed by ANY whitespace,
 // a comment, or an open paren is caught — not just `copy ` with a
@@ -1741,7 +1749,7 @@ var sqlUnicodeEscapeRe = regexp.MustCompile(`(?i)\bu&["']`)
 // boundaries. A bare substring scan (the previous implementation) was
 // evadable with a tab/newline/comment/paren after the keyword.
 func blockedSQLBuiltin(q string) string {
-	scrubbed := sqlCommentRe.ReplaceAllString(q, " ")
+	scrubbed, _ := sqlCode(q, dialectPostgres)
 	if sqlUnicodeEscapeRe.MatchString(scrubbed) {
 		return "Unicode-escaped names or strings (U&)"
 	}
@@ -1775,7 +1783,7 @@ func blockedSQLBuiltin(q string) string {
 var sqlTxControlRe = regexp.MustCompile(`(?i)^\s*(begin|start\s+transaction|commit|end|rollback|abort|savepoint|release|prepare\s+transaction|set\s+transaction|set\s+session|reset|discard)\b`)
 
 func blockedSQLTxControl(q string) string {
-	if sqlTxControlRe.MatchString(sqlCommentRe.ReplaceAllString(q, " ")) {
+	if code, _ := sqlCode(q, dialectPostgres); sqlTxControlRe.MatchString(code) {
 		return "transaction or session control is not allowed in the read-only runner"
 	}
 	return ""
