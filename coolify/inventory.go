@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"time"
 )
 
 // Item is the unified shape every Coolify resource decays into for
@@ -47,6 +48,12 @@ type Inventory struct {
 	NumFlag     int
 }
 
+const (
+	detailWorkers = 8
+	// detailTime leaves the import itself most of the caller's time.
+	detailTime = 40 * time.Second
+)
+
 // Snapshot collects every resource from the Coolify instance and
 // classifies each. Read-only; never mutates anything. Returns a
 // fully-populated Inventory or the first error.
@@ -71,8 +78,9 @@ func Snapshot(ctx context.Context, c *Client) (*Inventory, error) {
 		ProjectName string
 		EnvName     string
 	}{}
+	projectBudget := newBudget(maxProjectTotal)
 	for i := range projs {
-		full, err := c.GetProject(ctx, projs[i].UUID)
+		full, err := c.getProject(ctx, projs[i].UUID, projectBudget)
 		if err != nil {
 			// Soft-fail per project — we'd rather report N-1 than
 			// abort the whole snapshot for one broken UUID.
@@ -85,6 +93,7 @@ func Snapshot(ctx context.Context, c *Client) (*Inventory, error) {
 				EnvName     string
 			}{ProjectName: full.Name, EnvName: env.Name}
 		}
+		projs[i].Environments = nil // envByID has what is needed of them
 	}
 	inv.Projects = projs
 
@@ -152,20 +161,24 @@ func Snapshot(ctx context.Context, c *Client) (*Inventory, error) {
 	}
 
 	// Last, so a slow Coolify costs these details and not the inventory.
+	detailCtx, cancel := context.WithTimeout(ctx, detailTime)
+	defer cancel()
+	appBudget := newBudget(maxDetailTotal)
+	queue := make(chan *Application)
 	var wg sync.WaitGroup
-	slots := make(chan struct{}, 8)
-	for _, it := range inv.Items {
-		if it.App == nil || it.Verdict.Action != "migrate" {
-			continue
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			slots <- struct{}{}
-			defer func() { <-slots }()
-			c.readAppExtras(ctx, it.App)
-		}()
+	for range detailWorkers {
+		wg.Go(func() {
+			for a := range queue {
+				c.readAppExtras(detailCtx, a, appBudget)
+			}
+		})
 	}
+	for _, it := range inv.Items {
+		if it.App != nil && it.Verdict.Action == "migrate" {
+			queue <- it.App
+		}
+	}
+	close(queue)
 	wg.Wait()
 	return inv, nil
 }

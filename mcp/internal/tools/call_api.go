@@ -232,6 +232,12 @@ func registerCallAPI(server *mcp.Server, client *kusoclient.Client) {
 		if method != http.MethodGet && !args.Confirm {
 			return nil, struct{}{}, describeCall(ctx, client, method, path, tmpl, op, q, body)
 		}
+		if method == http.MethodDelete && tmpl == "/api/projects/{project}/services/{service}" && q.Get("withEnvironments") != "true" {
+			segs := strings.Split(strings.Trim(path, "/"), "/")
+			if err := refuseWithCopies(ctx, client, segs[2], segs[4]); err != nil {
+				return nil, struct{}{}, err
+			}
+		}
 		full := path
 		if len(q) > 0 {
 			full += "?" + q.Encode()

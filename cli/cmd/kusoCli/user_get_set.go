@@ -14,6 +14,7 @@ import (
 	"os"
 	"strings"
 	"syscall"
+	"unicode/utf8"
 
 	"github.com/spf13/cobra"
 	"golang.org/x/term"
@@ -165,12 +166,20 @@ func readPasswordChange(fromStdin bool) (string, string, error) {
 	return cur, next, nil
 }
 
+// checkNewPassword is the server's length rule.
+func checkNewPassword(pw string) error {
+	if utf8.RuneCountInString(pw) < 8 || len(pw) > 72 {
+		return fmt.Errorf("the new password must be at least 8 characters and at most 72 bytes")
+	}
+	return nil
+}
+
 var userProfileSetPasswordCmd = &cobra.Command{
 	Use:   "set-password",
 	Short: "Change your own password (logs you out everywhere)",
 	Long: `Change your own password. Prompts for the current and new password
 on the terminal; for scripts, pipe them as two lines with --stdin. The new
-password needs at least 8 characters.
+password needs 8 characters to 72 bytes.
 
 On success the server revokes every token you hold, including this CLI's
 session and API tokens you created, so run 'kuso login' afterwards.
@@ -189,8 +198,8 @@ Accounts that sign in with GitHub/OAuth only have no password to change.`,
 		if cur == "" {
 			return fmt.Errorf("current password is empty")
 		}
-		if len(next) < 8 {
-			return fmt.Errorf("new password must be at least 8 characters")
+		if err := checkNewPassword(next); err != nil {
+			return err
 		}
 		resp, err := api.ChangeMyPassword(cur, next)
 		if err := checkRespErr(resp, err); err != nil {

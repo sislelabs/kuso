@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"maps"
 	"net/url"
 	"slices"
 	"sort"
@@ -105,42 +106,62 @@ func databaseMismatch(a addonRef, name string) string {
 // datastore. One name maps onto the addon's own database whatever it was
 // called; of several, only the one the datastore was created with does.
 func findDatabases(names []string, services map[string]types.ServiceConfig, addons map[string]addonRef) {
-	for composeName, a := range addons {
-		if indexed(a.kind) {
+	used := map[string]map[string]bool{}
+	base := indexDatastores(addons)
+	for _, name := range names {
+		if _, isAddon := addons[name]; isAddon {
 			continue
 		}
-		used := map[string]bool{}
-		for _, name := range names {
-			if _, isAddon := addons[name]; isAddon {
+		svc := services[name]
+		d, _ := withLinks(svc, base, nil)
+		use := func(i int, db string) {
+			composeName := d.ordered[i].composeName
+			if used[composeName] == nil {
+				used[composeName] = map[string]bool{}
+			}
+			used[composeName][db] = true
+		}
+		about := map[string][]int{} // variable prefix → the datastores it is about
+		for k, vp := range svc.Environment {
+			if vp == nil || *vp == "" {
 				continue
 			}
-			linked, _ := withLinks(services[name], addons, nil)
-			a := linked[composeName]
-			env := services[name].Environment
-			groups := addonGroups(env, []addonRef{a})
-			for k, vp := range env {
-				if vp == nil || *vp == "" {
-					continue
+			role, prefix := nameRole(k)
+			if role == roleHost || role == roleURL || role == roleHostPort {
+				for _, i := range d.addressed(*vp) {
+					if !slices.Contains(about[prefix], i) {
+						about[prefix] = append(about[prefix], i)
+					}
 				}
-				role, prefix := nameRole(k)
-				if _, ok := groups[prefix]; ok && role == roleDB {
-					used[*vp] = true
-				}
-				if shapeFor(k, *vp, a).url {
+			}
+			for _, h := range urlHosts(*vp) {
+				for _, i := range d.byHost[strings.ToLower(h)] {
 					if db := parseDBURL(*vp).database; db != "" {
-						used[db] = true
+						use(i, db)
 					}
 				}
 			}
 		}
-		for db := range used {
-			a.databases = append(a.databases, db)
+		for k, vp := range svc.Environment {
+			if vp == nil || *vp == "" {
+				continue
+			}
+			if role, prefix := nameRole(k); role == roleDB {
+				for _, i := range about[prefix] {
+					use(i, *vp)
+				}
+			}
 		}
-		sort.Strings(a.databases)
+	}
+	for composeName, a := range addons {
+		if indexed(a.kind) {
+			continue
+		}
+		a.databases = slices.Sorted(maps.Keys(used[composeName]))
 		switch declared := a.creds[roleDB]; {
 		case len(a.databases) == 1:
 			a.db = a.databases[0]
-		case used[declared]:
+		case used[composeName][declared]:
 			a.db = declared
 		}
 		addons[composeName] = a
@@ -149,7 +170,7 @@ func findDatabases(names []string, services map[string]types.ServiceConfig, addo
 
 // addonGroups maps the prefix of a service's variables to the addon they are
 // about: DB_HOST=db makes DB_USER, DB_PASSWORD and DB_NAME that addon's too.
-func addonGroups(env types.MappingWithEquals, addons []addonRef) map[string]addonRef {
+func addonGroups(env types.MappingWithEquals, d *datastores) map[string]addonRef {
 	out := map[string]addonRef{}
 	for _, k := range sortedKeys(env) {
 		if env[k] == nil {
@@ -159,11 +180,11 @@ func addonGroups(env types.MappingWithEquals, addons []addonRef) map[string]addo
 		if role != roleHost && role != roleURL && role != roleHostPort {
 			continue
 		}
-		for _, a := range addons {
-			s := shapeFor(k, *env[k], a)
-			if _, taken := out[prefix]; !taken && (s.url || s.host || s.hostPort) {
-				out[prefix] = a
-			}
+		if _, taken := out[prefix]; taken {
+			continue
+		}
+		if at := d.addressed(*env[k]); len(at) > 0 {
+			out[prefix] = d.ordered[at[0]]
 		}
 	}
 	return out

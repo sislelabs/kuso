@@ -10,6 +10,7 @@
 package coolify
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -17,6 +18,7 @@ import (
 	"io"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -94,13 +96,40 @@ func (c *Client) guard(req *http.Request) error {
 // realistic inventory (thousands of apps fit comfortably).
 const maxResponseBytes = 32 << 20
 
+const (
+	// maxListItems bounds a decoded list: "{}," is three bytes on the wire
+	// and hundreds as a struct.
+	maxListItems = 5000
+	// maxDetailBytes is for the answer about one app or project, of which up
+	// to detailWorkers are read at once. The totals are for all apps and all
+	// projects.
+	maxDetailBytes  = 1 << 20
+	maxDetailTotal  = 32 << 20
+	maxProjectTotal = 8 << 20
+	maxEnvBytes     = 4 << 20
+)
+
+// budget is how many bytes a run of detail requests may still read.
+type budget struct{ left atomic.Int64 }
+
+func newBudget(n int64) *budget {
+	b := &budget{}
+	b.left.Store(n)
+	return b
+}
+
+var errBudget = errors.New("the answers before it were too large together")
+
 // getRaw fetches a path under /api/v1/. Threads ctx so the caller's
 // timeout actually cancels the underlying HTTP request — the
 // previous version constructed a plain http.NewRequest and the
 // import handler's 60s timeout was dead code. Non-2xx is surfaced
 // as an error including the status code + first 256 bytes of
-// response. Response body is capped via io.LimitReader (B5).
-func (c *Client) getRaw(ctx context.Context, path string) ([]byte, error) {
+// response. The body is capped at limit bytes and counted against b, if any.
+func (c *Client) getRaw(ctx context.Context, path string, limit int64, b *budget) ([]byte, error) {
+	if b != nil && b.left.Load() <= 0 {
+		return nil, fmt.Errorf("coolify GET %s: %w", path, errBudget)
+	}
 	url := c.baseURL + "/api/v1" + path
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
@@ -116,12 +145,15 @@ func (c *Client) getRaw(ctx context.Context, path string) ([]byte, error) {
 		return nil, fmt.Errorf("coolify GET %s: %w", path, err)
 	}
 	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes+1))
+	body, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
+	if b != nil {
+		b.left.Add(-int64(len(body)))
+	}
 	if err != nil {
 		return nil, fmt.Errorf("coolify GET %s: read body: %w", path, err)
 	}
-	if int64(len(body)) > maxResponseBytes {
-		return nil, fmt.Errorf("coolify GET %s: response exceeds %d bytes — refusing to buffer", path, maxResponseBytes)
+	if int64(len(body)) > limit {
+		return nil, fmt.Errorf("coolify GET %s: response exceeds %d bytes — refusing to buffer", path, limit)
 	}
 	if resp.StatusCode/100 != 2 {
 		head := body
@@ -138,15 +170,46 @@ func (c *Client) getRaw(ctx context.Context, path string) ([]byte, error) {
 }
 
 // get is the typed variant — decodes into the supplied destination.
-func get[T any](ctx context.Context, c *Client, path string) (T, error) {
-	var zero T
-	body, err := c.getRaw(ctx, path)
+func get[T any](ctx context.Context, c *Client, path string, limit int64, b *budget) (T, error) {
+	var out, zero T
+	body, err := c.getRaw(ctx, path, limit, b)
 	if err != nil {
 		return zero, err
 	}
-	var out T
 	if err := json.Unmarshal(body, &out); err != nil {
 		return zero, fmt.Errorf("decode %s: %w", path, err)
 	}
 	return out, nil
+}
+
+// list fetches a JSON array of at most maxListItems.
+func list[T any](ctx context.Context, c *Client, path string, limit int64, b *budget) ([]T, error) {
+	out, err := get[capped[T]](ctx, c, path, limit, b)
+	return out, err
+}
+
+// capped is a list that stops decoding at maxListItems.
+type capped[T any] []T
+
+func (l *capped[T]) UnmarshalJSON(raw []byte) error {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	switch t, err := dec.Token(); {
+	case err != nil:
+		return err
+	case t == nil:
+		return nil
+	case t != json.Delim('['):
+		return fmt.Errorf("got %v, want a list", t)
+	}
+	for dec.More() {
+		if len(*l) == maxListItems {
+			return fmt.Errorf("more than %d entries", maxListItems)
+		}
+		var v T
+		if err := dec.Decode(&v); err != nil {
+			return err
+		}
+		*l = append(*l, v)
+	}
+	return nil
 }

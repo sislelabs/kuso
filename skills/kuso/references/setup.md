@@ -103,8 +103,8 @@ kuso mcp --http 127.0.0.1:8765                # streamable HTTP at /mcp; callers
 - Change requests and the recycle bin: `change_requests` (propose, list, show; approve and reject need confirm) and `trash` (list; restore and purge need confirm). See [requests-and-trash.md](requests-and-trash.md).
 - `run` takes `environment`; empty is production. (`env` in it means extra variables.) In every other tool `env` is the environment.
 - A read-only session lists only the reading tools.
-- `apply` needs `confirm` only when the YAML sets `prune: true` or the plan has a destructive change (dropped volume or domain, cleared release hook, scale to 0). Run `plan` first.
-- Deletes and restores also need `confirmName`, the name as the user gave it. Deleting a service that staging or another environment has a copy of is refused with their names; show the user, and send `withEnvironments: true` only on their go.
+- `apply` needs `confirm` only when the YAML sets `prune: true` or the plan has a destructive change (dropped volume or domain, cleared release hook, scale to 0). Run `plan` first. A service it creates from a repo starts its first build, so `wait` instead of calling `build`; `noBuild: true` leaves the build to you.
+- Deletes and restores also need `confirmName`, the name as the user gave it. Deleting a service that staging or another environment has a copy of is refused with their names; show the user, and send `withEnvironments: true` only on their go. `manage_environment` `delete` without `service` takes the environment from every service, with its databases: it lists them and needs `wholeProject: true`, again only on the user's go.
 - `set_env` without `env` reaches every environment, production included. A new addon reaches a service only after `subscribe_addon`.
 - `build` with `compileOnly` runs a real build and promotes nothing. (The CLI's `--dry-run` creates nothing at all.)
 - `set_env` without `confirm` (and without `env`) asks the server what the write would do: which variables it adds, changes or removes, or the refusal it would get. Show that to the user before confirming.
