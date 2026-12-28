@@ -117,6 +117,15 @@ func Export(ctx context.Context, k *kube.Client, namespace, project string) (*Fi
 	}
 	f.Environments = exportEnvironments(project, liveEnvs, liveAddons)
 	f.environmentsNotCarried(liveEnvs)
+	envs, err := k.ListProjectEnvironments(ctx, namespace, project)
+	if err != nil {
+		return nil, fmt.Errorf("list environments: %w", err)
+	}
+	domains := map[string][]kube.KusoDomain{}
+	for _, ls := range liveSvcs {
+		domains[shortName(project, ls.Name)] = ls.Spec.Domains
+	}
+	f.environmentAccessNotCarried(project, envs, domains)
 
 	// Crons.
 	for _, lc := range liveCrons {
