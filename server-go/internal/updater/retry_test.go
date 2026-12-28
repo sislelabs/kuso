@@ -40,8 +40,8 @@ func TestStartUpdate_LatestCanBeRetriedOnlyWhenUnfinished(t *testing.T) {
 	}
 }
 
-// A run killed after `set image` leaves the target in the Deployment; the
-// retry must still know what to go back to.
+// A run killed after `set image` leaves the target in the Deployment; the next
+// run, for the same version or a later one, must still know what to go back to.
 func TestEntrypointPriorImageSurvivesInterruptedRoll(t *testing.T) {
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("no jq")
@@ -53,21 +53,24 @@ trap 'rm -f "$STORE"' EXIT
 kubectl() {
   case "$1" in
     create) return 1 ;;
+    rollout) [ -n "${UP:-}" ] ;;
     get) for a in "$@"; do case "$a" in jsonpath=*) a="${a#jsonpath=\{}"; jq -r "${a%\}} // empty" "$STORE" ;; esac; done ;;
     patch) while [ "$1" != -p ]; do shift; done; jq --argjson p "$2" '. * $p | .data |= with_entries(select(.value != null))' "$STORE" > "$STORE.n"; mv "$STORE.n" "$STORE" ;;
   esac
 }
 `
 	got := runBash(t, stub+fns+`
-echo "first $(prior_image server v1 v2)"
-echo "retry $(prior_image server v2 v2)"
-echo "other $(prior_image operator v2 v2)"
-echo "newer $(prior_image server v2 v3)"
-echo "newer-retry $(prior_image server v3 v3)"
+p() { prior_image "$@" kuso kuso-server; }
+echo "first $(p server v1 v2)"
+echo "retry $(p server v2 v2)"
+echo "other $(p operator v2 v2)"
+echo "newer $(p server v2 v3)"
+echo "newer-retry $(p server v3 v3)"
+echo "came-up-after-all $(UP=1; p server v2 v3)"
 set_prior_image server null
-echo "after-success $(prior_image server v3 v3)"
+echo "after-success $(p server v3 v3)"
 `)
-	if want := "first v1\nretry v1\nother v2\nnewer v2\nnewer-retry v2\nafter-success v3"; got != want {
+	if want := "first v1\nretry v1\nother v2\nnewer v1\nnewer-retry v1\ncame-up-after-all v2\nafter-success v3"; got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
