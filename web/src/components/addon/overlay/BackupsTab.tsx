@@ -43,6 +43,7 @@ import { BackupJobCallout, FollowedRestore } from "./BackupJobs";
 import { noPreRestoreCopy } from "./preRestoreCopy";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import { parseCron } from "@/lib/cron-next";
 import { nightlySchedule } from "@/lib/nightly-schedule";
 import { relativeTime } from "@/lib/format";
 import { ENV_GROUP_LABEL } from "@/lib/env-group";
@@ -573,14 +574,6 @@ function ConfirmRestore({
   );
 }
 
-// 5-field cron regex, looser than the server (cronsched.Normalize). Pre-flight
-// check so a typo (in CronPicker's Custom mode) turns the Save button
-// into a visible warning rather than a 400 toast after the round-trip.
-// Inside character classes \* and \/ are unnecessary escapes — eslint
-// flagged them. The hyphen is at the end of the class so it doesn't
-// need escaping either; keep classes spelled out for readability.
-const CRON_RE = /^[\d*/,?-]+\s+[\d*/,?-]+\s+[\d*/,?-]+\s+[\d*/,?-]+\s+[\d*/,?-]+$/;
-
 // BackupScheduleEditor lets the user enable / change / disable the
 // per-addon backup CronJob. Schedule = cron expression; retentionDays
 // = N days after which the cronjob's prune step deletes old objects
@@ -612,7 +605,7 @@ function BackupScheduleEditor({
   const setSchedule = (schedule: string) => setForm((cur) => ({ ...cur, schedule }));
 
   const trimmed = enabled ? form.schedule.trim() : "";
-  const scheduleValid = !enabled || CRON_RE.test(trimmed);
+  const scheduleValid = !enabled || parseCron(trimmed) !== null;
   const retentionNum = Number(retention);
   // An emptied field parses as 0 ("keep forever"); make it a typo instead.
   const retentionValid =
