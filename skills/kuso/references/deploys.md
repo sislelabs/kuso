@@ -103,8 +103,8 @@ It waits up to `--appear-timeout` (3m) for the build of the commit to show up, t
 Serving is not the same as working. Once a new version serves, kuso watches it for a window (2 minutes by default) and gives a verdict:
 
 - **healthy**: no new error fingerprints, no restarts, 5xx rate and p95 latency in line with the version before.
-- **regressed**: one of: an error never seen in the 7 days before the deploy (3+ times), a 5xx rate at least double the previous version's (and 2%+), p95 latency doubled and 200 ms+ slower, a container restart, a pod that stopped being ready, or a failed `verify` check. The evidence says which.
-- **inconclusive**: under about 20 requests in the window (or no request log), or a server running the new version restarted during it: nothing proven either way. The guard does nothing. An out-of-memory kill or a crash of the app itself still counts as regressed.
+- **regressed**: one of: an error never seen in the 7 days before the deploy (3+ times; what the replaced pods log while they stop doesn't count), a 5xx rate at least double the previous version's (and 2%+), p95 latency doubled and 200 ms+ slower, a container restart, a pod that stopped being ready, or a failed `verify` check. The evidence says which.
+- **inconclusive**: under about 20 requests in the window (or no request log), or a server running the new version restarted during it: nothing proven either way. The guard does nothing. A check also ends this way when a newer change goes out before it is done. An out-of-memory kill or a crash of the app itself still counts as regressed.
 
 `rollout wait`, `build wait` and `build trigger --follow` wait for it after the change serves and exit non-zero on `regressed` (code `regressed`, with the evidence and the command that goes back); `--no-verify` returns as soon as it serves. MCP `wait` answers `HEALTHY`, `SERVING, NOT VERIFIED` or `REGRESSED` (`skipCheck` skips it). `kuso service verdicts <p> <s> [--env e]` lists past verdicts; deployment rows in the UI show them; notifications are `deploy.verified` and `deploy.regressed`.
 

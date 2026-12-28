@@ -45,6 +45,7 @@ func TestPodHealth(t *testing.T) {
 		"lost, node never seen NotReady":   {pod("n1", true, "Unknown", 255, 30*time.Second), steady, Health{NodeRestarted: true}},
 		"stopped by a reboot":              {pod("n1", true, "Error", 143, 30*time.Second), rebooted, Health{NodeRestarted: true}},
 		"fails while the node comes back":  {pod("n1", true, "Error", 1, 70*time.Second), rebooted, Health{NodeRestarted: true}},
+		"crashes long after the reboot":    {pod("n1", true, "Error", 1, 7*time.Minute), rebooted, Health{Restarts: 1}},
 		"crashed before the reboot":        {pod("n1", true, "Error", 1, 30*time.Second), rebooted, Health{Restarts: 1}},
 		"out of memory around a reboot":    {pod("n1", true, "OOMKilled", 137, 30*time.Second), rebooted, Health{Restarts: 1}},
 		"not ready on a node that is down": {pod("n1", false, "", 0, 0), node("n1", -time.Hour, time.Minute, corev1.ConditionFalse), Health{NodeRestarted: true}},
