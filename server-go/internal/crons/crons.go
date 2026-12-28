@@ -638,7 +638,7 @@ func (s *Service) Update(ctx context.Context, project, service, name string, req
 			cr.Spec.DisplayName = strings.TrimSpace(*req.DisplayName)
 		}
 		if req.Schedule != nil {
-			cr.Spec.Schedule = *req.Schedule
+			setSchedule(cr, *req.Schedule, time.Now())
 		}
 		if req.Command != nil {
 			cmd, err := keepCommand(req.Command, cr.Spec.Command)
@@ -721,11 +721,6 @@ func (s *Service) checkReleaseName(ctx context.Context, ns, fqn string) error {
 	return nil
 }
 
-// defaultStartingDeadline returns the requested missed-schedule lookback,
-// defaulting to 300s when the caller left it unset (0). A finite deadline
-// stops a fallen-behind CronJob (>100 missed schedules) from wedging
-// permanently. Callers wanting kube's unbounded default can't express it
-// via the create path — that trade is intentional (self-heal by default).
 // defaultActiveDeadline bounds a new cron's runs when the request leaves
 // the deadline unset. Under the default Forbid policy a run that hangs
 // (a stuck socket, a lock wait) otherwise skips every later schedule
@@ -745,6 +740,20 @@ func defaultActiveDeadline(v int, schedule string, now time.Time) int {
 	return int(d.Seconds())
 }
 
+// setSchedule moves a deadline that came from the old schedule's default along
+// to the new schedule's.
+func setSchedule(cr *kube.KusoCron, schedule string, now time.Time) {
+	if cr.Spec.ActiveDeadlineSeconds == defaultActiveDeadline(0, cr.Spec.Schedule, now) {
+		cr.Spec.ActiveDeadlineSeconds = defaultActiveDeadline(0, schedule, now)
+	}
+	cr.Spec.Schedule = schedule
+}
+
+// defaultStartingDeadline returns the requested missed-schedule lookback,
+// defaulting to 300s when the caller left it unset (0). A finite deadline
+// stops a fallen-behind CronJob (>100 missed schedules) from wedging
+// permanently. Callers wanting kube's unbounded default can't express it
+// via the create path — that trade is intentional (self-heal by default).
 func defaultStartingDeadline(v int) int {
 	if v <= 0 {
 		return 300
@@ -1054,7 +1063,7 @@ func (s *Service) updateProject(ctx context.Context, project, name string, req U
 			return fmt.Errorf("%w: cron %s is a service cron; edit it via the service's cron endpoint", ErrInvalid, fqn)
 		}
 		if req.Schedule != nil {
-			cr.Spec.Schedule = *req.Schedule
+			setSchedule(cr, *req.Schedule, time.Now())
 		}
 		if req.DisplayName != nil {
 			cr.Spec.DisplayName = strings.TrimSpace(*req.DisplayName)
