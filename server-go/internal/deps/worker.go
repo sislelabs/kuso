@@ -176,12 +176,15 @@ func (w *Worker) tick(ctx context.Context) {
 		return
 	}
 	for inst, st := range jobs {
-		if st.active || st.next == nil {
+		if st.active {
 			continue
 		}
-		if w.continueChain(ctx, inst, st.next) {
-			st.active = true
-			jobs[inst] = st
+		for _, chunk := range st.next {
+			if w.continueChain(ctx, inst, chunk) {
+				st.active = true
+				jobs[inst] = st
+				break
+			}
 		}
 	}
 	// Oldest first: green checks keep re-queueing repos, and map order
@@ -234,6 +237,10 @@ func (w *Worker) RunNow(ctx context.Context, project, service string) (int, erro
 	if err != nil {
 		return 0, err
 	}
+	kind := runManual
+	if project != "" {
+		kind = runScoped
+	}
 	launched := 0
 	var errs []error
 	for _, r := range runs {
@@ -244,7 +251,7 @@ func (w *Worker) RunNow(ctx context.Context, project, service string) (int, erro
 			}
 			continue
 		}
-		if err := w.launch(ctx, r, runManual, ""); err != nil {
+		if err := w.launch(ctx, r, kind, ""); err != nil {
 			errs = append(errs, err)
 			continue
 		}
@@ -463,9 +470,9 @@ func onlyProject(projects []kube.KusoProject, services []kube.KusoService, proje
 type installationJobs struct {
 	active        bool
 	lastScheduled time.Time
-	// next is a finished chunk whose run has repos left and no
-	// continuation yet.
-	next *batchv1.Job
+	// next holds the finished chunks whose run has repos left and no
+	// continuation yet, oldest first.
+	next []*batchv1.Job
 }
 
 func (w *Worker) jobStates(ctx context.Context) (map[int64]installationJobs, error) {
@@ -478,6 +485,7 @@ func (w *Worker) jobStates(ctx context.Context) (map[int64]installationJobs, err
 	out := map[int64]installationJobs{}
 	tails := map[int64]*batchv1.Job{}
 	continued := map[string]bool{}
+	var unfinished []*batchv1.Job
 	for i := range list.Items {
 		j := &list.Items[i]
 		inst, err := strconv.ParseInt(j.Labels[labelInstallation], 10, 64)
@@ -494,7 +502,10 @@ func (w *Worker) jobStates(ctx context.Context) (map[int64]installationJobs, err
 				st.lastScheduled = started
 			}
 		}
-		// Only the newest full run's chain continues: a newer run
+		if jobFinished(j) && j.Annotations[annotationPending] != "" {
+			unfinished = append(unfinished, j)
+		}
+		// Only the newest full run's chain continues: a newer full run
 		// replans every repo itself.
 		if kind == runScheduled || kind == runManual {
 			if t := tails[inst]; t == nil || jobStartedAt(j).After(jobStartedAt(t)) {
@@ -506,12 +517,16 @@ func (w *Worker) jobStates(ctx context.Context) (map[int64]installationJobs, err
 		}
 		out[inst] = st
 	}
-	for inst, t := range tails {
-		if jobFinished(t) && t.Annotations[annotationPending] != "" && !continued[t.Name] {
-			st := out[inst]
-			st.next = t
-			out[inst] = st
+	slices.SortFunc(unfinished, func(a, b *batchv1.Job) int { return jobStartedAt(a).Compare(jobStartedAt(b)) })
+	for _, j := range unfinished {
+		inst, _ := strconv.ParseInt(j.Labels[labelInstallation], 10, 64)
+		tail := tails[inst]
+		if continued[j.Name] || tail != nil && tail != j && jobStartedAt(j).Before(jobStartedAt(tail)) {
+			continue
 		}
+		st := out[inst]
+		st.next = append(st.next, j)
+		out[inst] = st
 	}
 	return out, nil
 }
