@@ -31,7 +31,7 @@ var errAwake = errors.New("scaledown: env is already awake")
 // before replicas go up, or a scaledown tick in the cold-start window sees
 // a running "idle" env and re-sleeps it mid-hold. Persisting replicaCount
 // stops the helm-operator reverting a static-replica env to 0; for an HPA
-// env the chart omits spec.replicas, so raising the Deployment above 0 is
+// env the chart follows the live count, so raising the Deployment above 0 is
 // what reactivates the (implicitly paused) HPA.
 func Wake(ctx context.Context, kc *kube.Client, logger *slog.Logger, ns, name string, now time.Time) error {
 	return WakeIf(ctx, kc, logger, ns, name, now, nil)
