@@ -78,6 +78,47 @@ func TestPutNodeLabels_RegionTaintLeavesTheRestOfTheNode(t *testing.T) {
 	}
 }
 
+// A node joined with the one-line command has its cloud's region as a label
+// and no taint. Clients send the full label set, so adding any label tainted
+// it and new pods stopped fitting.
+func TestPutNodeLabels_OnlyAChangedRegionTaints(t *testing.T) {
+	t.Parallel()
+	cs := fake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1", Labels: map[string]string{kusoLabelPrefix + "region": "eu"}}})
+	h := &KubernetesHandler{Kube: &kube.Client{Clientset: cs}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	put := func(body string) (int, *corev1.Node) {
+		r := httptest.NewRequest(http.MethodPut, "/api/kubernetes/nodes/n1/labels", strings.NewReader(body))
+		rctx := chi.NewRouteContext()
+		rctx.URLParams.Add("name", "n1")
+		ctx := auth.WithClaimsForTest(context.WithValue(r.Context(), chi.RouteCtxKey, rctx), &auth.Claims{Permissions: []string{string(auth.PermSettingsAdmin)}})
+		rr := httptest.NewRecorder()
+		h.PutNodeLabels(rr, r.WithContext(ctx))
+		n, err := cs.CoreV1().Nodes().Get(context.Background(), "n1", metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rr.Code, n
+	}
+	if code, n := put(`{"labels":{"region":"eu","tier":"premium"}}`); code != http.StatusNoContent || len(n.Spec.Taints) != 0 || n.Labels[kusoLabelPrefix+"tier"] != "premium" {
+		t.Fatalf("unrelated label: http %d, taints %v, labels %v", code, n.Spec.Taints, n.Labels)
+	}
+
+	// A taint that can't be set leaves the label too, so a retry still sees a change.
+	failing := true
+	cs.PrependReactor("patch", "nodes", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if failing && strings.Contains(string(a.(k8stesting.PatchAction).GetPatch()), "taints") {
+			return true, nil, apierrors.NewForbidden(corev1.Resource("nodes"), "n1", nil)
+		}
+		return false, nil, nil
+	})
+	if code, n := put(`{"labels":{"region":"us"}}`); code < 400 || n.Labels[kusoLabelPrefix+"region"] != "eu" {
+		t.Fatalf("taint refused: http %d, labels %v", code, n.Labels)
+	}
+	failing = false
+	if code, n := put(`{"labels":{"region":"us"}}`); code != http.StatusNoContent || len(n.Spec.Taints) != 1 || n.Spec.Taints[0].Value != "us" {
+		t.Fatalf("changed region: http %d, taints %v", code, n.Spec.Taints)
+	}
+}
+
 // The patch replaces the whole list, so a taint added since it was read must
 // make it start over.
 func TestPutNodeLabels_RegionTaintKeepsOneAddedMeanwhile(t *testing.T) {
