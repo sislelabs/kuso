@@ -113,6 +113,23 @@ func TestStrandedCopyGoesBackToTheRenamedService(t *testing.T) {
 	}
 }
 
+// The bin's next sweep would stop the copy, and the purge delete its data.
+func TestStrandedCopyIsNotGivenToABinnedService(t *testing.T) {
+	ctx := context.Background()
+	renamed := renameDay.Add(2 * time.Hour)
+	site := bornAt(seedService("alpha", "site", kube.KusoServiceSpec{Project: "alpha", Port: 3000}), renamed)
+	site.obj.SetAnnotations(map[string]string{kube.AnnInBin: "item"})
+	s := fakeServiceWithSecrets(t, nil, seedProject("alpha", kube.KusoProjectSpec{}), site,
+		bornAt(seedGroupService("alpha", "web-staging", "staging", "web"), renameDay), copyEnvOf("web"))
+	s.ServiceRenames = func(context.Context, string) ([]ServiceRename, error) {
+		return []ServiceRename{{From: "web", To: "site", At: renamed.Add(time.Second)}}, nil
+	}
+	s.repairRenames(ctx)
+	if got := copyNames(t, s, "site"); len(got) != 0 {
+		t.Errorf("the binned site was given %v", got)
+	}
+}
+
 func TestRenameMovesTheDeployHook(t *testing.T) {
 	ctx := context.Background()
 	s := fakeServiceWithSecrets(t, nil, seedProject("alpha", kube.KusoProjectSpec{}),
