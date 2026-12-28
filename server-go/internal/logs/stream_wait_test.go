@@ -60,7 +60,11 @@ func TestStreamPods_WaitsForASlowContainer(t *testing.T) {
 	startupWait = 0
 	defer func() { startupWait = old }()
 
+	started := time.Now().Add(time.Second)
 	s := stubPod(t, func(logs int32) corev1.ContainerState {
+		if time.Now().Before(started) {
+			return corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "ContainerCreating"}}
+		}
 		if logs < 2 {
 			return corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}
 		}
