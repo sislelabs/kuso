@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"kuso/server/internal/failures"
+	"kuso/server/internal/podreason"
 	cmdredact "kuso/server/internal/redact"
 )
 
@@ -93,18 +94,16 @@ type PodCrash struct {
 // crashHeadline names what the pods are doing. Only a container that
 // starts and dies is "Crashing"; one that never started can't have.
 func crashHeadline(reason string, previousServing bool) string {
-	r := strings.TrimPrefix(reason, "init:")
+	kind := podreason.WaitingKind(strings.TrimPrefix(reason, "init:"))
 	switch {
-	case r == "ErrImagePull" || r == "ImagePullBackOff" || r == "CreateContainerConfigError":
-		if previousServing {
-			return "Rollout stuck"
-		}
-		if r == "CreateContainerConfigError" {
-			return "Can't start"
-		}
-		return "Image pull failed"
+	case kind != podreason.KindImagePull && kind != podreason.KindConfig:
+		return "Crashing"
+	case previousServing:
+		return "Rollout stuck"
+	case kind == podreason.KindConfig:
+		return "Can't start"
 	}
-	return "Crashing"
+	return "Image pull failed"
 }
 
 // crashFacts: the kubelet reason and restart count as card facts.
