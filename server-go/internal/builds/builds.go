@@ -713,6 +713,15 @@ const BuildpacksUnsupported = "runtime \"buildpacks\" is not supported: its buil
 var (
 	ErrNotFound = errors.New("builds: not found")
 	ErrInvalid  = errors.New("builds: invalid")
+	// ErrBuildsNothing is the ErrInvalid of a service that has no builds of
+	// its own: a push refused with it lost nothing.
+	ErrBuildsNothing = fmt.Errorf("%w", ErrInvalid)
+	// ErrNoRepoAccess is GitHub's definite answer that the App can't read a
+	// repository. RepoAccess implementations return errors that match it.
+	ErrNoRepoAccess = errors.New("no access to the repository")
+	// ErrGitHubUnavailable means GitHub gave no usable answer (5xx, timeout,
+	// rate limit): the same build may be accepted a minute later.
+	ErrGitHubUnavailable = errors.New("GitHub could not be asked about the repository, try again in a few minutes")
 	// ErrConflict is returned when an identical build (same project,
 	// service, and resolved SHA) is already being created. The HTTP
 	// layer maps this to 409; the GitHub webhook dispatcher swallows
@@ -1205,7 +1214,7 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	} else if installationID > 0 && s.RepoAccess != nil {
 		if owner, repoName := splitGithubURL(repoURL); owner != "" {
 			if err := s.RepoAccess.CheckRepoAccess(ctx, installationID, owner, repoName); err != nil {
-				return nil, false, fmt.Errorf("%w: github preflight failed for %s/%s: %v — install the kuso GitHub App on this repo's owner OR change the repo URL", ErrInvalid, owner, repoName, err)
+				return nil, false, repoLookupError(owner, repoName, err)
 			}
 		}
 	}
@@ -1423,14 +1432,14 @@ func checkBuildable(svcCR *kube.KusoService, project, service string) error {
 	// keeps the build pipeline honest: KusoBuild CRs only exist for
 	// services that actually build.
 	if svcCR.Spec.RegistryImage() {
-		return fmt.Errorf("%w: runtime=image services don't build — change image.tag and save the service spec to redeploy", ErrInvalid)
+		return fmt.Errorf("%w: runtime=image services don't build — change image.tag and save the service spec to redeploy", ErrBuildsNothing)
 	}
 	// A runtime=worker service with FromService set reuses a sibling
 	// service's image — it has nothing of its own to build. Refusing
 	// here (same as runtime=image) keeps KusoBuild CRs only for
 	// services that genuinely produce an image.
 	if svcCR.Spec.Runtime == "worker" && svcCR.Spec.FromService != "" {
-		return fmt.Errorf("%w: worker %q reuses %q's image — trigger a build on %q instead", ErrInvalid, service, svcCR.Spec.FromService, svcCR.Spec.FromService)
+		return fmt.Errorf("%w: worker %q reuses %q's image — trigger a build on %q instead", ErrBuildsNothing, service, svcCR.Spec.FromService, svcCR.Spec.FromService)
 	}
 	// The buildpacks Job runs the CNB lifecycle without any buildpacks or
 	// builder image, so it can never produce an image. Refuse instead of

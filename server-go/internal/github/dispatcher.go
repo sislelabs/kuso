@@ -579,7 +579,9 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 					// worker, a deleted service); anything else may pass
 					// on a redelivery, so the delivery must not be
 					// recorded as handled.
-					if !permanentBuildError(err) {
+					if permanentBuildError(err) {
+						d.notifyBuildRefused(proj.Name, short, fmt.Sprintf("the push of %s to %s", headSHA[:min(len(headSHA), 7)], branch), err)
+					} else {
 						failed = append(failed, fmt.Errorf("build %s/%s: %w", proj.Name, short, err))
 					}
 				}
@@ -592,6 +594,22 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 // permanentBuildError: a redelivery would be refused the same way.
 func permanentBuildError(err error) bool {
 	return errors.Is(err, builds.ErrInvalid) || errors.Is(err, builds.ErrNotFound)
+}
+
+// notifyBuildRefused reports a build a webhook asked for and that will never
+// start: the delivery counts as handled, so nothing else would say so.
+func (d *Dispatcher) notifyBuildRefused(project, service, what string, cause error) {
+	if d.Notifier == nil || errors.Is(cause, builds.ErrBuildsNothing) || errors.Is(cause, builds.ErrNotFound) {
+		return
+	}
+	d.Notifier.Emit(builds.EventEnvelope{
+		Type:     "build.failed",
+		Title:    fmt.Sprintf("Not built: %s/%s", project, service),
+		Body:     fmt.Sprintf("kuso did not build %s: %s", what, strings.TrimPrefix(cause.Error(), builds.ErrInvalid.Error()+": ")),
+		Project:  project,
+		Service:  service,
+		Severity: "error",
+	})
 }
 
 func (d *Dispatcher) onPullRequest(ctx context.Context, body []byte) error {
@@ -1806,7 +1824,9 @@ func (d *Dispatcher) startPreviewBuild(ctx context.Context, ns string, proj *kub
 					"service", serviceFQN, "pr", pr.Number)
 			} else {
 				d.Logger.Warn("preview build trigger", "service", serviceFQN, "pr", pr.Number, "err", err)
-				if !permanentBuildError(err) {
+				if permanentBuildError(err) {
+					d.notifyBuildRefused(proj.Name, short, "the preview for "+t.String(), err)
+				} else {
 					buildErr = fmt.Errorf("build: %w", err)
 				}
 			}

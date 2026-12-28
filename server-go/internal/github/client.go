@@ -10,6 +10,8 @@ import (
 
 	"github.com/bradleyfalzon/ghinstallation/v2"
 	gogithub "github.com/google/go-github/v66/github"
+
+	"kuso/server/internal/builds"
 )
 
 // Client owns the App-level transport (signed by the kuso App's PEM)
@@ -286,8 +288,9 @@ func (c *Client) installationTransport(installationID int64) (*ghinstallation.Tr
 
 // CheckRepoAccess does a HEAD-like preflight: GET /repos/{owner}/{repo}
 // via the installation transport. Returns nil when the App can read
-// the repo, ErrRepoNotFound on 404, ErrRepoForbidden on 403, and the
-// raw error for other failures (network, 5xx, etc.).
+// the repo, ErrRepoNotFound on 404, ErrRepoForbidden on 403,
+// ErrRateLimited on a rate limit (which is a 403 too), and the raw error
+// for other failures (network, 5xx, etc.).
 //
 // Why HEAD-like and not git ls-remote: ls-remote needs the kaniko Job
 // to spin up + fail, which costs ~30-60s of pod schedule + image pull
@@ -311,31 +314,35 @@ func (c *Client) LookupRepo(ctx context.Context, installationID int64, owner, re
 	}
 	r, resp, err := cli.Repositories.Get(ctx, owner, repo)
 	if err != nil {
-		if resp != nil {
-			switch resp.StatusCode {
-			case 404:
-				return 0, "", ErrRepoNotFound
-			case 403:
-				return 0, "", ErrRepoForbidden
-			}
+		// GitHub refuses a token for an installation that was removed (404)
+		// or suspended (403) before the repo is even asked for.
+		var mint *ghinstallation.HTTPError
+		if resp == nil && errors.As(err, &mint) && mint.Response != nil {
+			resp = &gogithub.Response{Response: mint.Response}
 		}
-		return 0, "", fmt.Errorf("github: get repo: %w", err)
+		return 0, "", classifyAPIError("github: get repo", resp, err)
 	}
 	return r.GetID(), r.GetFullName(), nil
 }
+
+// repoRefusal is GitHub's definite answer that a repo can't be read.
+type repoRefusal string
+
+func (e repoRefusal) Error() string        { return string(e) }
+func (e repoRefusal) Is(target error) bool { return target == builds.ErrNoRepoAccess }
 
 // ErrRepoNotFound is returned by CheckRepoAccess when the App
 // installation has no record of the requested repo. Most often
 // because the owner removed the repo from the installation, the
 // repo was deleted/renamed, or the App was never installed on the
 // owner's account.
-var ErrRepoNotFound = errors.New("github: repo not found or app has no access")
+var ErrRepoNotFound error = repoRefusal("github: repo not found or app has no access")
 
 // ErrRepoForbidden is returned when the App's installation is
 // suspended OR the App lacks the required scopes for the repo.
 // Less common than ErrRepoNotFound — usually a config issue on the
 // GitHub side that an admin needs to look at.
-var ErrRepoForbidden = errors.New("github: app installation forbidden from accessing repo")
+var ErrRepoForbidden error = repoRefusal("github: app installation forbidden from accessing repo")
 
 // ResolveBranchSHA returns the head commit SHA for owner/repo at the
 // given branch via the installation client. Empty string + no error
