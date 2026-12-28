@@ -1235,6 +1235,11 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		return nil, false, err
 	}
 
+	buildEnv, err := s.resolveBuildEnv(ctx, ns, buildEnvVars)
+	if err != nil {
+		return nil, false, err
+	}
+
 	// The chart's clone init container reads $GITHUB_INSTALLATION_TOKEN
 	// from a secret named "<release>-token" with key "token". The
 	// release name == the KusoBuild CR name. Mint a fresh installation
@@ -1348,8 +1353,8 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 
 		StrictBuildSecrets: svcCR.Spec.StrictBuildSecrets,
 	}
-	if be := s.resolveBuildEnv(ctx, ns, buildEnvVars); len(be) > 0 {
-		spec.BuildEnv = be
+	if len(buildEnv) > 0 {
+		spec.BuildEnv = buildEnv
 	}
 	if !queued {
 		spec.Image = &kube.KusoImage{Repository: imageRepo, Tag: ImageTag(tagRef)}
@@ -2714,7 +2719,10 @@ func (p *Poller) archiveLogs(ctx context.Context, ns string, b *kube.KusoBuild, 
 		fmt.Fprintf(&combined, "kuso: no build ran for this service. The image %s:%s was copied from build %s, which built the same repo, path, commit and build config.\n",
 			b.Spec.Image.Repository, b.Spec.Image.Tag, b.Annotations[AnnReuseFrom])
 	}
-	logs := redactLog(combined.String(), p.Svc.secretValuesForBuild(lctx, ns, b))
+	// Postgres can't hold NULs; dropped before redacting, so none of them
+	// splits a secret.
+	secretVals, _ := p.Svc.secretValuesForBuild(lctx, ns, b)
+	logs := redactLog(strings.ReplaceAll(combined.String(), "\x00", ""), secretVals)
 	// Extract detected-env BEFORE the tail truncation: the env-detect
 	// init container emits its sentinel block early in the build, so
 	// it'd get cut off when a long kaniko stage drowns the tail.
@@ -3242,7 +3250,7 @@ func (p *Poller) markFailedClassified(ctx context.Context, ns string, b *kube.Ku
 	// diverted to CANCELLED instead — the ref was deleted/force-pushed
 	// while the build sat queued, nothing is actually broken, and a
 	// build.failed here would page @here for a non-event.
-	secretVals := p.Svc.secretValuesForBuild(ctx, ns, b)
+	secretVals, _ := p.Svc.secretValuesForBuild(ctx, ns, b)
 	classifyLines := redactLines(p.tailBuildLogLines(ctx, ns, b, 50), secretVals)
 	msg = redactSecrets(failures.StripEscapes(msg), secretVals)
 	var sig failures.Signal
@@ -4362,7 +4370,7 @@ func (p *Poller) markReleaseFailed(ctx context.Context, ns string, b *kube.KusoB
 	now := time.Now().UTC().Format(time.RFC3339)
 	// Migrations print connection strings and tokens on failure; scrub
 	// before anything is stamped or sent to a channel.
-	secretVals := p.Svc.secretValuesForBuild(ctx, ns, b)
+	secretVals, _ := p.Svc.secretValuesForBuild(ctx, ns, b)
 	res.LogTail = redactSecrets(failures.StripEscapes(res.LogTail), secretVals)
 	res.LogTailLong = redactSecrets(failures.StripEscapes(res.LogTailLong), secretVals)
 	res.Message = redactSecrets(failures.StripEscapes(res.Message), secretVals)
