@@ -232,15 +232,7 @@ func (h *OAuthHandler) GithubCallback(w http.ResponseWriter, r *http.Request) {
 	// the disaster-recovery admin promotion for invite flows (an
 	// invitee gets exactly what the invite configured, never a
 	// bootstrap promotion to admin).
-	var inviteToken string
-	if c, err := r.Cookie(inviteOAuthCookie); err == nil && c.Value != "" {
-		inviteToken = c.Value
-		// Always clear the cookie — single use.
-		http.SetCookie(w, &http.Cookie{
-			Name: inviteOAuthCookie, Value: "", Path: "/", MaxAge: -1,
-			HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: isHTTPS(r),
-		})
-	}
+	inviteToken := takeInviteCookie(w, r)
 	jwt, user, err := h.loginAndIssue(ctx, prof, "oauth2", inviteToken)
 	if err != nil {
 		h.failLogin(w, r, "github login", next, err)
@@ -258,6 +250,20 @@ func (h *OAuthHandler) GithubCallback(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	redirectWithJWT(w, r, jwt, next)
+}
+
+// takeInviteCookie is the invite this sign-in redeems, "" when there is
+// none. It clears the cookie: single use.
+func takeInviteCookie(w http.ResponseWriter, r *http.Request) string {
+	c, err := r.Cookie(inviteOAuthCookie)
+	if err != nil || c.Value == "" {
+		return ""
+	}
+	http.SetCookie(w, &http.Cookie{
+		Name: inviteOAuthCookie, Value: "", Path: "/", MaxAge: -1,
+		HttpOnly: true, SameSite: http.SameSiteLaxMode, Secure: isHTTPS(r),
+	})
+	return c.Value
 }
 
 // OAuth2Start kicks off the generic OAuth2 flow.
@@ -284,7 +290,7 @@ func (h *OAuthHandler) OAuth2Callback(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, r, "oauth2 exchange", next, err)
 		return
 	}
-	jwt, user, err := h.loginAndIssue(ctx, prof, "oauth2", "")
+	jwt, user, err := h.loginAndIssue(ctx, prof, "oauth2", takeInviteCookie(w, r))
 	if err != nil {
 		h.failLogin(w, r, "oauth2 login", next, err)
 		return

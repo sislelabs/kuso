@@ -2,8 +2,9 @@
 
 // /invite/<token> — the public landing for an invitation link.
 // Two redemption paths:
-//   1. GitHub OAuth → bounce to /api/invites/redeem/oauth/start?token=…
-//      which sets the invite cookie and forwards to /api/auth/github.
+//   1. GitHub or SSO → bounce to /api/invites/redeem/oauth/start?token=…
+//      which sets the invite cookie and forwards to /api/auth/github or
+//      /api/auth/oauth2.
 //      The OAuth callback consumes the cookie + attaches the new
 //      user to the configured group.
 //   2. Local username + password → POST /api/invites/redeem; server
@@ -206,9 +207,18 @@ export function InviteRedeemView() {
         </a>
       )}
 
+      {methods?.oauth2 && (
+        <a
+          href={`/api/invites/redeem/oauth/start?provider=oauth2&token=${encodeURIComponent(token)}`}
+          className={`${buttonVariants({ variant: "secondary" })} w-full`}
+        >
+          Sign up with SSO
+        </a>
+      )}
+
       {methods?.local && (
         <>
-          {methods.github && (
+          {(methods.github || methods.oauth2) && (
             <div className="flex items-center gap-3 text-xs text-[var(--text-tertiary)]">
               <span className="h-px flex-1 bg-[var(--border-subtle)]" />
               <span>or</span>
