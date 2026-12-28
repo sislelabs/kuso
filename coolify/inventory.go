@@ -9,6 +9,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 )
 
 // Item is the unified shape every Coolify resource decays into for
@@ -149,6 +150,23 @@ func Snapshot(ctx context.Context, c *Client) (*Inventory, error) {
 		inv.NumDBs++
 		bumpStat(inv, v)
 	}
+
+	// Last, so a slow Coolify costs these details and not the inventory.
+	var wg sync.WaitGroup
+	slots := make(chan struct{}, 8)
+	for _, it := range inv.Items {
+		if it.App == nil || it.Verdict.Action != "migrate" {
+			continue
+		}
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			slots <- struct{}{}
+			defer func() { <-slots }()
+			c.readAppExtras(ctx, it.App)
+		}()
+	}
+	wg.Wait()
 	return inv, nil
 }
 
