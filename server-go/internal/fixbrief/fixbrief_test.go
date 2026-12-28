@@ -45,6 +45,16 @@ func TestMake(t *testing.T) {
 				Build{ID: "b3", Status: "failed", Branch: "main", FailureKind: "build_interrupted"}, good("b2", 0)), Files: []string{"src/a.ts"}},
 			kind: ActionRebuild, command: "kuso build trigger shop web --env staging --follow",
 		},
+		"clone can't reach the git host": {
+			f: Facts{Project: "shop", Service: "web", Builds: builds(
+				Build{ID: "b3", Status: "failed", Branch: "main", FailureKind: "clone_unreachable"}, good("b2", 0)), Files: []string{"src/a.ts"}},
+			kind: ActionRebuild, command: "kuso build trigger shop web --follow",
+		},
+		"skips a green build that never served": {
+			f: Facts{Builds: builds(failedBuild, good("b2", 2*time.Hour),
+				Build{ID: "b1", Status: "succeeded", Branch: "main", Verdict: "healthy"}, good("b0", 0))},
+			kind: ActionFixCode, lastGood: "b1",
+		},
 		"missing variable": {
 			f: Facts{Project: "shop", Service: "web", Env: "staging", Builds: builds(
 				Build{ID: "b3", Status: "failed", Branch: "main", FailureKind: "missing_env", FailureSummary: "Missing env var: STRIPE_KEY"}, good("b2", 0))},
