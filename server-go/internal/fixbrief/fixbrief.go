@@ -23,7 +23,8 @@ const (
 	ActionSetBranch = "set-branch"
 	// ActionRetryRelease: the image built; run its release hook again.
 	ActionRetryRelease = "retry-release"
-	// ActionRebuild: the build was cut off by kuso's side; build it again.
+	// ActionRebuild: the build failed on kuso's side or the network, not
+	// on the code; build it again.
 	ActionRebuild = "rebuild"
 )
 
@@ -39,7 +40,9 @@ type Build struct {
 	// FailureKind/FailureSummary come from the failure classifier.
 	FailureKind    string `json:"failureKind,omitempty"`
 	FailureSummary string `json:"failureSummary,omitempty"`
-	// Verdict is the deploy check state of the build on the env, if any.
+	// Verdict is the deploy check state of the build on the env. A check
+	// starts once the build's pods serve, so "" on a build newer than a
+	// checked one means it never did.
 	Verdict string `json:"verdict,omitempty"`
 }
 
@@ -162,9 +165,15 @@ func Pick(f Facts) (bad, good *Build, problem string) {
 		bad = b
 		for j := i + 1; j < len(f.Builds); j++ {
 			g := &f.Builds[j]
-			if g.Status == "succeeded" && g.Verdict != "regressed" && (b.Branch == "" || g.Branch == b.Branch) {
+			if g.Status != "succeeded" || g.Verdict == "regressed" || (b.Branch != "" && g.Branch != b.Branch) {
+				continue
+			}
+			if g.Verdict != "" {
 				good = g
 				break
+			}
+			if good == nil {
+				good = g // no check on record at all: the newest green build
 			}
 		}
 		return bad, good, problem
@@ -247,7 +256,7 @@ func next(f Facts, bad Build, good *Build, b Brief) Action {
 				cmd = fmt.Sprintf("kuso environment set-branch %s %s %s <branch>", f.Project, f.Env, f.Service)
 			}
 			return Action{Kind: ActionSetBranch, Command: cmd, Why: why}
-		case bad.FailureKind == "build_interrupted", bad.FailureKind == "build_daemon_lost":
+		case slices.Contains([]string{"build_interrupted", "build_daemon_lost", "clone_unreachable", "registry_unreachable"}, bad.FailureKind):
 			return Action{Kind: ActionRebuild, Why: why,
 				Command: fmt.Sprintf("kuso build trigger %s %s%s --follow", f.Project, f.Service, env)}
 		case bad.Status == "release-failed":
