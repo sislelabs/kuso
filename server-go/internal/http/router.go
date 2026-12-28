@@ -195,6 +195,7 @@ func NewRouter(d Deps) http.Handler {
 		caller = d.Issuer.Identify
 	}
 	r.Use(newInFlightLimiter(caller).middleware)
+	r.Use(refuseBadText)
 	// Boot-time CRD-stale gate. When the schema preflight at boot
 	// surfaces fields this build expects to write but the live CRDs
 	// don't carry, refuse /api/* mutating verbs with a 503 + the
