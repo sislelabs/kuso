@@ -15,6 +15,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
@@ -842,10 +844,10 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	}
 	if siblingDB != "" {
 		if destCR.Spec.Kind == "mysql" {
-			restoreEnv = overrideEnv(restoreEnv, corev1.EnvVar{Name: "MYSQL_DB", Value: siblingDB})
+			restoreEnv = overrideEnv(restoreEnv, literalEnv("MYSQL_DB", siblingDB))
 			restoreEnv = append(restoreEnv, corev1.EnvVar{Name: "RESTORE_CREATE_DB", Value: "1"})
 		} else {
-			restoreEnv = overrideEnv(restoreEnv, corev1.EnvVar{Name: "POSTGRES_DB", Value: siblingDB})
+			restoreEnv = overrideEnv(restoreEnv, literalEnv("POSTGRES_DB", siblingDB))
 			restoreEnv = append(restoreEnv, envFromSecret("RESTORE_ADMIN_DB", releaseName+"-conn", "POSTGRES_DB"))
 		}
 	}
@@ -868,7 +870,7 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	restoreEnv = append(restoreEnv, keyEnv)
 
 	job := buildRestoreJob(ns, jobName, project, destAddon, addon, restoreShell,
-		append([]corev1.EnvVar{{Name: "KEY", Value: req.Key}}, restoreEnv...))
+		append([]corev1.EnvVar{literalEnv("KEY", req.Key)}, restoreEnv...))
 	job.Labels[labelRestoreDest] = destCR.Name
 	if loaderImage != "" {
 		addRedisLoader(job, loaderImage)
@@ -891,7 +893,7 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 			preSnap = &db.PreRestoreSnapshot{Project: project, Addon: destCR.Name, Since: since, Job: snap.Name, RestoredKey: req.Key, RestoredBy: auditUsername(ctx)}
 			job.Spec.Template.Spec.InitContainers = append([]corev1.Container{
 				snapshotWaitContainer(credSecret, destCR.BackupBucket(""), project+"/"+destCR.Name+"/", since,
-					snapshotSeries(req.Key), siblingDB,
+					snapshotSeries(req.Key, siblingDB), siblingDB,
 					append(restoreConnEnv(destCR.Spec.Kind, destCR.Name, false), mysqlAdminEnv(destCR)...))}, job.Spec.Template.Spec.InitContainers...)
 			deadline := *job.Spec.ActiveDeadlineSeconds + int64(snapshotWait.Seconds())
 			job.Spec.ActiveDeadlineSeconds = &deadline
@@ -949,27 +951,50 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 // CronJobs write next to the primary one: <project>/<addon>/<ts>.db-<name>.sql.gz.
 var siblingDumpRe = regexp.MustCompile(`^\d{8}T\d{6}Z\.db-(.*)\.sql\.gz$`)
 
-// siblingDBName accepts every database name the CronJobs dump that no client
-// can read as a connection string or an option.
-var siblingDBName = regexp.MustCompile(`^[a-zA-Z0-9_][a-zA-Z0-9_$. -]{0,63}$`)
+// siblingKeyRe finds the same in a full key. The name may hold a "/" when the
+// dump is from before the CronJobs escaped it.
+var siblingKeyRe = regexp.MustCompile(`(?s)/\d{8}T\d{6}Z\.db-(.*)\.sql\.gz$`)
+
+// The characters db_key in the chart's _backup-prune.tpl escapes in a
+// database's part of its backup key.
+var (
+	dbKeyEscape   = strings.NewReplacer("%", "%25", "/", "%2F", "|", "%7C", `"`, "%22", `\`, "%5C")
+	dbKeyUnescape = strings.NewReplacer("%25", "%", "%2F", "/", "%7C", "|", "%22", `"`, "%5C", `\`)
+)
+
+// dumpedDBName reports whether a backup of a database with this name can be
+// restored. The scripts pass the name as data, so only what a server or a
+// line-based listing can't hold is out, and for mysql what would need
+// escaping inside its backquoted statements.
+func dumpedDBName(kind, name string) bool {
+	if name == "" || len(name) > 255 || !utf8.ValidString(name) || strings.ContainsFunc(name, unicode.IsControl) {
+		return false
+	}
+	return kind != "mysql" || !strings.ContainsAny(name, "`\\")
+}
+
+// literalEnv is an env var kubelet doesn't expand "$(VAR)" in.
+func literalEnv(name, value string) corev1.EnvVar {
+	return corev1.EnvVar{Name: name, Value: strings.ReplaceAll(value, "$", "$$")}
+}
 
 // siblingDumpDB returns the logical database a sibling dump key belongs to,
 // "" for a primary dump, or an error when the key claims to be a sibling
 // dump but the name can't be a database (restoring it into the
 // primary DB instead would overwrite the wrong data).
 func siblingDumpDB(kind, key string) (string, error) {
-	base := key[strings.LastIndex(key, "/")+1:]
-	m := siblingDumpRe.FindStringSubmatch(base)
+	m := siblingKeyRe.FindStringSubmatch(key)
 	if m == nil {
 		return "", nil
 	}
 	if kind != "" && kind != "postgres" && kind != "mysql" {
-		return "", fmt.Errorf("per-database dump %q can only be restored into a postgres or mysql addon", base)
+		return "", fmt.Errorf("per-database dump %q can only be restored into a postgres or mysql addon", key)
 	}
-	if !siblingDBName.MatchString(m[1]) {
-		return "", fmt.Errorf("per-database dump %q names an invalid database %q", base, m[1])
+	name := dbKeyUnescape.Replace(m[1])
+	if !dumpedDBName(kind, name) {
+		return "", fmt.Errorf("per-database dump %q names an invalid database %q", key, name)
 	}
-	return m[1], nil
+	return name, nil
 }
 
 // overrideEnv replaces the env var with the same name (or appends it).
@@ -1351,9 +1376,7 @@ func envFromSecretOptional(name, secretName, key string) corev1.EnvVar {
 // connection Secret (<release>-conn). Returns a *sql.DB the caller
 // must Close. Adds a 5s connect timeout so a wedged addon can't hang
 // the request.
-// validDBName gates the ?database= override: a Postgres identifier,
-// nothing else — this string ends up in a DSN, so the gate is what
-// keeps the override from becoming an injection surface.
+// validDBName is what kuso itself names an instance tenant's database.
 var validDBName = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_$]{0,62}$`)
 
 // pgTarget is everything pgConn needs to dial an addon: the resolved CR,
@@ -1412,7 +1435,7 @@ func (h *BackupsHandler) pgTarget(ctx context.Context, project, addon, database 
 	// hosting a database per tenant). The conn secret's credentials are
 	// the server admin, so they can browse every logical DB.
 	if database != "" {
-		if !validDBName.MatchString(database) {
+		if !dumpedDBName("postgres", database) {
 			return pgTarget{}, fmt.Errorf("invalid database name %q", database)
 		}
 		// An instance addon's credentials are a tenant role on a shared
@@ -1611,8 +1634,9 @@ func browserSSLMode(addon *kube.KusoAddon) string {
 }
 
 func pgDSN(host, port, user, pass, dbName, sslMode string) string {
-	return fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=%s connect_timeout=5",
-		host, port, user, pass, dbName, sslMode)
+	q := strings.NewReplacer(`\`, `\\`, `'`, `\'`)
+	return fmt.Sprintf("host=%s port=%s user='%s' password='%s' dbname='%s' sslmode=%s connect_timeout=5",
+		host, port, q.Replace(user), q.Replace(pass), q.Replace(dbName), sslMode)
 }
 
 func pgOpenAsWithSSL(host, port, user, pass, dbName, sslMode string) (*sql.DB, error) {

@@ -198,13 +198,14 @@ func (t *dbSeriesTally) visit(o s3types.Object) {
 	if m == nil {
 		return
 	}
-	b := t.series[m[1]]
+	name := dbKeyUnescape.Replace(m[1])
+	b := t.series[name]
 	if b == nil {
-		b = &BackupOrphan{Project: t.project, Addon: t.addon, Reason: "database-not-dumped:" + m[1]}
+		b = &BackupOrphan{Project: t.project, Addon: t.addon, Reason: "database-not-dumped:" + name}
 		if t.series == nil {
 			t.series = map[string]*BackupOrphan{}
 		}
-		t.series[m[1]] = b
+		t.series[name] = b
 	}
 	b.Objects++
 	b.Bytes += aws.ToInt64(o.Size)

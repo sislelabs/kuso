@@ -1,8 +1,13 @@
 package handlers
 
 import (
+	"database/sql"
+	"net/url"
+	"os"
 	"strings"
 	"testing"
+
+	"github.com/lib/pq"
 
 	"kuso/server/internal/kube"
 )
@@ -72,5 +77,36 @@ func TestPgOpenAsDSN_CarriesSSLMode(t *testing.T) {
 	}
 	if strings.Contains(dsn, "sslmode=disable") {
 		t.Errorf("dsn = %q still pins sslmode=disable", dsn)
+	}
+}
+
+// The database name is the caller's: it must stay one value of the DSN.
+func TestPgOpenAs_OddDatabaseName(t *testing.T) {
+	raw := os.Getenv("KUSO_TEST_PG_DSN")
+	if raw == "" {
+		t.Skip("KUSO_TEST_PG_DSN not set")
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pass, _ := u.User.Password()
+	open := func(name string) *sql.DB {
+		conn, err := pgOpenAsWithSSL(u.Hostname(), u.Port(), u.User.Username(), pass, name, "disable")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		return conn
+	}
+	admin := open(strings.TrimPrefix(u.Path, "/"))
+	const name = `kuso_odd' host=evil \ клиент@1`
+	if _, err := admin.Exec("CREATE DATABASE " + pq.QuoteIdentifier(name)); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _, _ = admin.Exec("DROP DATABASE " + pq.QuoteIdentifier(name) + " WITH (FORCE)") })
+	var got string
+	if err := open(name).QueryRow("SELECT current_database()").Scan(&got); err != nil || got != name {
+		t.Errorf("connected to %q, %v; want %q", got, err, name)
 	}
 }
