@@ -313,6 +313,7 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
                         // These were picked for the other kind.
                         setVersion("");
                         setVariant("");
+                        setHA(false);
                         setConnectTo(null);
                         if (mode === "instance" && k !== "postgres") {
                           setMode("managed");
