@@ -88,6 +88,26 @@ func TestPlanCost_LinesForWhatChanges(t *testing.T) {
 	}
 }
 
+func TestPlanCost_ReadsResourcesAndCountsWhatStays(t *testing.T) {
+	h := costRig(t)
+	three := 3
+	f := &spec.File{Project: "shop", Services: []spec.ServiceSpec{{Name: "big", Scale: &spec.ScaleSpec{Min: &three},
+		Resources: &spec.ResourcesSpec{Requests: map[string]string{"cpu": "2", "memory": "4Gi"}}}}}
+	c := h.planCost(t.Context(), "kuso", f, &spec.Plan{})
+	if c == nil || c.Delta != "+6 vCPU, +12 GiB memory" {
+		t.Fatalf("new service: %+v", c)
+	}
+	// web (0.1 vCPU, 256 MiB, 2 GiB) and db (0.1, 256 MiB, 5 GiB) stay.
+	if c.Before.Text != "0.2 vCPU, 512 MiB memory, 7 GiB disk" || c.After.Text != "6.2 vCPU, 12.5 GiB memory, 7 GiB disk" {
+		t.Fatalf("totals: %q then %q", c.Before.Text, c.After.Text)
+	}
+
+	f.Services = []spec.ServiceSpec{{Name: "web", Resources: &spec.ResourcesSpec{Requests: map[string]string{"cpu": "1", "memory": "256Mi"}}}}
+	if c := h.planCost(t.Context(), "kuso", f, &spec.Plan{}); c == nil || c.Lines[0].Delta != "+0.9 vCPU" {
+		t.Fatalf("raised resources: %+v", c)
+	}
+}
+
 func TestProjectCost_PerEnvAndAddon(t *testing.T) {
 	h := costRig(t)
 	r := httptest.NewRequest(http.MethodGet, "/api/projects/shop/cost", nil)
