@@ -33,6 +33,11 @@ func TestBlockedClickHouseBuiltin(t *testing.T) {
 		// Newer network table functions.
 		"SELECT * FROM mongodb('h','db','c','u','p','{}')",
 		"SELECT * FROM iceberg('s3://b/k')",
+		"SELECT * FROM icebergLocal('/etc')",
+		"SELECT * FROM fileCluster('c', '/etc/passwd', 'CSV')",
+		"SELECT * FROM gcs('https://b/k', 'CSV')",
+		"SELECT * FROM sqlite('/x.db', 't')",
+		"SELECT * FROM executable('x', 'CSV', 'a String')",
 		// A comment marker inside a string, a heredoc or a quoted name hides
 		// nothing, and a quoted name is a name.
 		"SELECT '/*', * FROM url('http://169.254.169.254/', 'RawBLOB') WHERE '*/' != ''",
