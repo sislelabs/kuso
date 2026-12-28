@@ -142,7 +142,7 @@ export function ScaleSection({
       )}
       {sleeps ? (
         <FieldGrid>
-          <Field label="Idle time before sleeping" htmlFor="sleep-after">
+          <Field label="Idle time before sleeping" hint="Below 6 it still takes 5 to 7 minutes." htmlFor="sleep-after">
             <WithSuffix suffix="minutes">{num("sleepAfter", "sleep-after", { min: 1 })}</WithSuffix>
           </Field>
           <Field label="Most instances when busy" hint="Above 1 adds instances under load." htmlFor="scale-max">
