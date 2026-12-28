@@ -165,8 +165,13 @@ export interface FoldResult {
 // trail by up to a second if it's trace-shaped), and either looks like a
 // continuation or has no level of its own after an error/warn head.
 // Replayed lines carry no time, so only the shape can tie them together.
+// A line without shape or level is measured from the block's last shaped
+// line, not from the line above: on a busy service that chain never ends.
+const MAX_UNSHAPED = 50;
+
 export function foldBlocks(lines: readonly FoldInput[]): FoldResult[] {
   const out: FoldResult[] = [];
+  let anchor = 0;
   for (let i = 0; i < lines.length; i++) {
     const l = lines[i];
     const prev = i > 0 ? lines[i - 1] : null;
@@ -175,13 +180,14 @@ export function foldBlocks(lines: readonly FoldInput[]): FoldResult[] {
     if (prev && prevRes && prev.pod === l.pod && !l.json) {
       const bothBacklog = !!prev.backlog && !!l.backlog;
       const shape = CONT_SHAPE.test(l.text);
-      const gap = Math.abs(prev.t - l.t);
-      const sameInstant = bothBacklog || gap <= 2 || (shape && gap <= 1000);
+      const near = shape ? Math.abs(prev.t - l.t) <= 1000 : Math.abs(lines[anchor].t - l.t) <= 2 && i - anchor <= MAX_UNSHAPED;
+      const sameInstant = bothBacklog || near;
       const blockLevel = prevRes.level;
       cont =
         sameInstant &&
         (shape || (l.level === "none" && !bothBacklog && (blockLevel === "error" || blockLevel === "warn")));
     }
+    if (!cont || CONT_SHAPE.test(l.text)) anchor = i;
     if (cont && prevRes) {
       const head = prevRes.head;
       const level = moreSevere(out[head].level, l.level);
