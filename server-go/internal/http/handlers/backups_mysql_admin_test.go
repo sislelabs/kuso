@@ -42,3 +42,29 @@ func TestMySQLAdminEnv(t *testing.T) {
 		}
 	}
 }
+
+// data-3: only an appRole addon has a superuser apart from its conn role.
+func TestPostgresAdminEnv(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		spec kube.KusoAddonSpec
+		want string
+	}{
+		{"appRole", kube.KusoAddonSpec{Kind: "postgres", AppRole: true}, "p-pg-admin"},
+		{"legacy", kube.KusoAddonSpec{Kind: "postgres"}, ""},
+		{"external", kube.KusoAddonSpec{Kind: "postgres", AppRole: true, External: &kube.KusoAddonExternal{SecretName: "x"}}, ""},
+		{"mysql", kube.KusoAddonSpec{Kind: "mysql", AppRole: true}, ""},
+	} {
+		got := ""
+		for _, e := range postgresAdminEnv(&kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: "p-pg"}, Spec: tc.spec}) {
+			got = e.ValueFrom.SecretKeyRef.Name
+			if !*e.ValueFrom.SecretKeyRef.Optional {
+				t.Errorf("%s: %s must be optional", tc.name, e.Name)
+			}
+		}
+		if got != tc.want {
+			t.Errorf("%s: secret %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

@@ -202,6 +202,7 @@ pg_query() {
   if [ -n "${RESTORE_DSN}" ]; then psql -X -qAt "${RESTORE_DSN}" -c "$1"
   else PGDATABASE="${POSTGRES_DB}" PGPASSWORD="${POSTGRES_PASSWORD}" PGOPTIONS="-c search_path=pg_catalog" psql -X -qAt -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -c "$1"; fi
 }
+` + adminExtsShell + `
 EXTS=" $(pg_query ` + shellQuote(keptExtsSQL) + ` | tr '\n' ' ')"
 if [ "${EXTS}" != " " ]; then echo "==> keeping the extensions this database already has:${EXTS}"; fi
 # kuso's own login roles are made on first use, so a rebuilt server may lack
@@ -224,6 +225,10 @@ if ! one_transaction restore_sql | pg_apply 2>/tmp/psql.err; then
   cat /tmp/psql.err >&2
   if grep -qE "other objects depend on it|already exists" /tmp/psql.err; then
     echo "==> the database has objects newer than this backup, so nothing was restored. Retry with replace (CLI --replace) to drop everything in the database first, in the same transaction, or restore into an empty addon with --into." >&2
+  elif grep -q "permission denied to create extension" /tmp/psql.err; then
+    echo "==> only a superuser may create that extension, so nothing was restored. Create it in ${POSTGRES_DB:-this database} as one (how: docs/BACKUP_RESTORE.md, 'Extensions and objects of another role'), then run the restore again." >&2
+  elif grep -q "must be owner of" /tmp/psql.err; then
+    echo "==> ${POSTGRES_USER:-the restoring role} does not own that object, so nothing was restored. Give it to ${POSTGRES_USER:-it} (how: docs/BACKUP_RESTORE.md, 'Extensions and objects of another role') and run the restore again, or restore into an empty addon with --into." >&2
   fi
   exit 1
 fi
@@ -231,6 +236,37 @@ cat /tmp/psql.err >&2
 echo "==> done"
 `
 }
+
+// adminExtsShell creates the dump's extensions that only a superuser may, as
+// POSTGRES_ADMIN_USER, when the conn role is none: a dump of an older addon,
+// whose role was one, otherwise can't be restored into a new one. An
+// extension's script runs as the superuser and may resolve names in public,
+// so this is for a dump signed with the backup key going into a database
+// where the app has put no function or operator there.
+const adminExtsShell = `
+if [ "${MAC_OK:-}" = 1 ] && [ -n "${POSTGRES_ADMIN_USER:-}" ] && [ "$(pg_query "` + adminExtsOKSQL + `")" = t ]; then
+  gunzip -c /tmp/dump.sql.gz | awk -v out=/tmp/dump.exts '
+    BEGIN { printf "" > out }` + pgCopyAwk + `
+    /^-- Name: .*; Type: / { ext = /; Type: EXTENSION;/ }
+    ext && /^CREATE EXTENSION IF NOT EXISTS [^ ]+ WITH SCHEMA public;$/ {
+      gsub(/"/, "", $6); if ($6 ~ /^[A-Za-z0-9_-]+$/) print $6 > out }' > /dev/null
+  while read -r _ext; do
+    _sql=$(pg_query "SELECT format('CREATE EXTENSION %I SCHEMA public', v.name) FROM pg_available_extensions a JOIN pg_available_extension_versions v ON v.name = a.name AND v.version = a.default_version
+      WHERE a.name = '${_ext}' AND a.installed_version IS NULL AND v.superuser AND NOT v.trusted" </dev/null)
+    if [ -z "${_sql}" ]; then continue; fi
+    echo "==> ${_sql} (as ${POSTGRES_ADMIN_USER})"
+    PGDATABASE="${POSTGRES_DB}" PGPASSWORD="${POSTGRES_ADMIN_PASSWORD}" PGOPTIONS="-c search_path=pg_catalog" psql -X -q -v ON_ERROR_STOP=1 \
+      -h "${POSTGRES_HOST}" -U "${POSTGRES_ADMIN_USER}" -c "${_sql}" </dev/null
+  done < /tmp/dump.exts
+fi
+`
+
+// adminExtsOKSQL: the role is no superuser, and public holds no function or
+// operator that isn't an extension's.
+const adminExtsOKSQL = `SELECT NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = current_user AND rolsuper)
+    AND NOT EXISTS (SELECT 1 FROM (SELECT 'pg_proc'::regclass AS cls, oid FROM pg_proc WHERE pronamespace = 'public'::regnamespace
+      UNION ALL SELECT 'pg_operator'::regclass, oid FROM pg_operator WHERE oprnamespace = 'public'::regnamespace) o
+      WHERE NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = o.cls AND d.objid = o.oid AND d.deptype = 'e'))`
 
 // OneTransactionShell defines one_transaction, which prints the SQL a command
 // writes between BEGIN and COMMIT. psql --single-transaction commits at the

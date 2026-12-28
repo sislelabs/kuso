@@ -199,13 +199,31 @@ Storage without an STS (Cloudflare R2, Hetzner) keeps the bucket-wide key, and `
 
 For the last row the Add dialog, `kuso project addon add`, the addon page and `kuso backup health` all say so. Keep a copy with the engine's own tools (`BACKUP TABLE` in ClickHouse, `rpk`, `nats stream backup`, `rabbitmqctl export_definitions`, Meilisearch dumps).
 
-A per-database dump (`<stamp>.db-<name>.sql.gz`) goes back into the database of that name; Postgres creates it when it is missing. Roles are only made when missing, and only by a restore into the same addon: `--into` leaves the source's roles, grants and MongoDB users behind.
+A per-database dump (`<stamp>.db-<name>.sql.gz`) goes back into the database of that name (`%`, `/`, `|`, `"` and `\` in a name are written `%25`, `%2F`, `%7C`, `%22` and `%5C`); Postgres creates it when it is missing. Roles are only made when missing, and only by a restore into the same addon: `--into` leaves the source's roles, grants and MongoDB users behind.
 
 An editor may restore an addon's own backups into that addon when it belongs to a non-production environment (a project admin for any, see ROLES.md). Into another addon (`--into`), or into an external one, it takes a project admin: the data could be read there, and a dump can carry code that runs in the database it is restored into.
 
 ### Restoring over a database that has moved on (Postgres)
 
 A dump drops and re-creates what it contains. If a migration has added a table, view or foreign key since, the restore can't drop the old table under it: it fails and changes nothing. If nothing depends on the old objects, the newer ones stay behind. `--replace` (a checkbox in the restore dialog) empties the database first, in the same transaction, so you get exactly the dump or no change at all. That covers large objects, publications, languages, foreign servers and the other objects outside a schema too, as long as the addon's role owns them. Extensions stay. `--into <empty addon>` is the other way out.
+
+### Extensions and objects of another role (Postgres)
+
+A restore runs as the addon's own user. On a newer addon, an HA one and an instance-shared one that user is no superuser, and two things need more:
+
+- **An extension only a superuser may create** (`pg_stat_statements`, `postgres_fdw`, PostGIS). On a single-node addon kuso creates the dump's extensions as the superuser first, when the backup is signed with the addon's backup key, the extension goes into `public`, and `public` holds no functions or operators of the app yet. Otherwise the restore fails with `permission denied to create extension` and changes nothing.
+- **A table or other object that belongs to another role**, such as one made with the superuser login. The restore fails with `must be owner of ...` and changes nothing.
+
+Fix it as the superuser and run the restore again:
+
+```bash
+# single node: <addon pod> is <project>-<addon>-0; HA: the primary, from `kubectl get cluster`
+kubectl -n <namespace> exec -it <addon pod> -c postgres -- psql -U postgres -d <database>
+CREATE EXTENSION pg_stat_statements SCHEMA public;
+ALTER TABLE orders OWNER TO kuso;
+```
+
+An extension that is already there stays as it is.
 
 ### MySQL and MongoDB
 

@@ -154,6 +154,10 @@ PVCs, so the flip would bootstrap an empty DB. Recommended flow:
 3. Restore into it:
    `kuso addon-backup restore my-project pg <s3-key> --into pg-ha --confirm pg-ha`
    (or replay a downloaded dump with `psql` via `kuso db connect`).
+   An HA addon's user is no superuser. If the database uses an extension
+   that needs one (`pg_stat_statements`, `postgres_fdw`, PostGIS), create it
+   in the new addon first; see "Extensions and objects of another role" in
+   [BACKUP_RESTORE.md](BACKUP_RESTORE.md).
 4. Repoint dependent services at the new addon (`kuso project addon
    subscribe` / update their `${{ }}` refs) and redeploy; the host is
    now `<addon>-rw`.
