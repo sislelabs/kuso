@@ -142,6 +142,46 @@ otherwise replicaCount. The PDB and topology spread both key on it.
 {{- end -}}
 
 {{/*
+kusoenvironment.liveReplicas — spec.replicas for an env whose HPA owns the
+count, or "" to leave the field out.
+
+Once a release's manifest has had the field (a fixed scale, the pre-build
+hold, a stop), leaving it out makes helm's three-way patch null it and the
+apiserver default it to 1: a service at 5 pods dropped to 1 when autoscaling
+was turned on. So such a Deployment keeps the field for as long as the HPA
+is on, tracking the live count, and an annotation remembers it. One that
+never had it (HPA there, no annotation) stays without.
+
+An env the scaler put to sleep renders 0: its CR is marked before its
+Deployment reaches 0, and the live count read in between would wake it.
+
+Needs lookup, so the KusoEnvironment watch sets dryRunOption: server.
+*/}}
+{{- define "kusoenvironment.liveReplicas" -}}
+{{- if and (.Values.autoscaling | default dict).enabled (.Values.image | default dict).repository (not .Values.stopped) -}}
+{{- $name := include "kusoenvironment.fullname" . -}}
+{{- $dep := lookup "apps/v1" "Deployment" .Release.Namespace $name -}}
+{{- if $dep -}}
+{{- $hpa := lookup "autoscaling/v2" "HorizontalPodAutoscaler" .Release.Namespace $name -}}
+{{- $follows := eq (get ($dep.metadata.annotations | default dict) "kuso.sislelabs.com/replicas-follow-live") "true" -}}
+{{- if or $follows (not $hpa) -}}
+{{- $live := int $dep.spec.replicas -}}
+{{- $cr := lookup "application.kuso.sislelabs.com/v1alpha1" "KusoEnvironment" .Release.Namespace .Release.Name | default dict -}}
+{{- if hasKey ((($cr).metadata).annotations | default dict) "kuso.sislelabs.com/pre-sleep-replicas" -}}
+0
+{{- else if and $hpa (gt $live 0) -}}
+{{- $live -}}
+{{- else if gt $live 0 -}}
+{{- max $live (int .Values.autoscaling.minReplicas) -}}
+{{- else -}}
+{{- max 1 (int .Values.replicaCount) (int .Values.autoscaling.minReplicas) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
 kusoenvironment.envVars — .Values.envVars minus entries whose valueFrom
 names no source. The CRD schema declares only valueFrom.secretKeyRef, so
 the apiserver prunes a configMapKeyRef/fieldRef written through the API to
