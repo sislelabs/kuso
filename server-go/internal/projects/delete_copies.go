@@ -47,6 +47,11 @@ func (e *HasCopiesError) Error() string {
 		e.Service, strings.Join(envs, ", "), word, also, e.Project, e.Service)
 }
 
+// TakesAddons reports whether addons, with their data, go too.
+func (e *HasCopiesError) TakesAddons() bool {
+	return slices.ContainsFunc(e.Copies, func(c ServiceCopy) bool { return len(c.Addons) > 0 })
+}
+
 func (e *HasCopiesError) Is(target error) bool { return target == ErrConflict }
 
 // CheckNoCopies returns a *HasCopiesError when deleting service would take

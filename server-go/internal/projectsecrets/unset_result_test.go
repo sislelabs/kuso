@@ -2,6 +2,7 @@ package projectsecrets
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -27,7 +28,7 @@ func TestUnsetKey_ReportsUnsubscribedAndRolled(t *testing.T) {
 		Data:       map[string][]byte{key: []byte("sk_live")},
 	})
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{kube.GVREnvironments: "KusoEnvironmentList"})
+		map[schema.GroupVersionResource]string{kube.GVREnvironments: "KusoEnvironmentList", kube.GVRServices: "KusoServiceList"})
 	envs := []struct {
 		name    string
 		envFrom []any
@@ -62,6 +63,27 @@ func TestUnsetKey_ReportsUnsubscribedAndRolled(t *testing.T) {
 	}
 	if res.Unsubscribed != 3 || res.Rolled != 1 {
 		t.Fatalf("result = %+v, want Unsubscribed=3 Rolled=1", res)
+	}
+
+	// A removal that failed halfway is finished by the same command.
+	if _, err := s.SetKey(context.Background(), project, key, "sk_live", SetOptions{Force: true}); err != nil {
+		t.Fatal(err)
+	}
+	hookFails := true
+	hook := s.OnKeyRemoved
+	s.OnKeyRemoved = func(ctx context.Context, p, k string) (int, error) {
+		if hookFails {
+			hookFails = false
+			return 0, errors.New("timeout")
+		}
+		return hook(ctx, p, k)
+	}
+	if _, err := s.UnsetKey(context.Background(), project, key); err == nil {
+		t.Fatal("the failed unsubscribe was not reported")
+	}
+	res, err = s.UnsetKey(context.Background(), project, key)
+	if err != nil || res != (UnsetResult{Unsubscribed: 3, Rolled: 1}) {
+		t.Fatalf("the same again: res=%+v err=%v, want the work finished", res, err)
 	}
 
 	// Absent key: nothing to report, hook must not run.

@@ -686,9 +686,10 @@ func TestDiff_HealthcheckDefaultsAreNotAChange(t *testing.T) {
 	}
 }
 
-// Pruning a service must not take its staging copy and database along.
-func TestApply_PruneLeavesAServiceWithCopies(t *testing.T) {
-	fp := &fakeProjects{copies: map[string][]projects.ServiceCopy{"web": {{Environment: "staging", Service: "web-staging"}}}}
+// Pruning a service must not take staging's database along.
+func TestApply_PruneKeepsAnEnvironmentsDatabase(t *testing.T) {
+	fp := &fakeProjects{copies: map[string][]projects.ServiceCopy{"old": {{Environment: "qa", Service: "old-qa"}},
+		"web": {{Environment: "staging", Service: "web-staging", Addons: []string{"pg-staging"}}}}}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
 	res, err := r.Apply(context.Background(), &Plan{ServicesToDelete: []string{"old", "web"}}, &File{Project: "alpha", Prune: true}, ApplyOpts{})
 	if err != nil {

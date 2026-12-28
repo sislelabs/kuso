@@ -771,12 +771,18 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	}
 	// Secret-stored create values land before the production env exists,
 	// so its first pod already reads them (the env mounts <svc>-secrets).
+	var rolls []kube.SecretRoll
 	for _, v := range secretValues {
-		if err := s.upsertManagedSecretKey(ctx, ns, project, req.Name, v.Name, v.Value, plainUnlessCredential(v.Name, v.Value)); err != nil {
+		roll, err := s.upsertManagedSecretKey(ctx, ns, project, req.Name, v.Name, v.Value, plainUnlessCredential(v.Name, v.Value))
+		if err != nil {
 			undo()
 			return nil, fmt.Errorf("store variables: %w", err)
 		}
+		rolls = append(rolls, roll)
 		stored++
+	}
+	if len(rolls) > 0 {
+		s.settleSecretRolls(ctx, ns, project, req.Name, rolls...)
 	}
 
 	// Auto-create production env. Image is left blank — first build
