@@ -2,6 +2,7 @@ package compose
 
 import (
 	"path"
+	"regexp"
 	"strings"
 )
 
@@ -30,6 +31,40 @@ const (
 	maxProjectSlug = 40
 	maxVolumeSlug  = 63
 )
+
+// maxReleaseName is Helm's limit, which <project>-<service>-production has to
+// fit in.
+const (
+	maxReleaseName = 53
+	minServiceSlug = 12
+)
+
+func serviceSlugLimit(project string) int {
+	return min(maxServiceSlug, maxReleaseName-len("-production")-len(project)-1)
+}
+
+// reservedServiceNames mirrors the server's reservedRouteNames.
+var reservedServiceNames = map[string]bool{
+	"new": true, "projects": true, "services": true, "addons": true, "envs": true,
+	"logs": true, "settings": true, "invite": true, "summary": true,
+}
+
+var (
+	envNameRE    = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	dockerfileRE = regexp.MustCompile(`^[A-Za-z0-9._-][A-Za-z0-9._/-]*$`)
+)
+
+// envNameRefused says why the server would refuse a variable name, which
+// would stop an apply half way; "" when it takes it.
+func envNameRefused(name string) string {
+	switch {
+	case !envNameRE.MatchString(name):
+		return "a kuso variable name has only letters, digits and _, and doesn't start with a digit"
+	case name == "HOSTNAME" || strings.HasPrefix(name, "KUBERNETES_"):
+		return "kubernetes sets it in every pod"
+	}
+	return ""
+}
 
 // slugify turns an arbitrary compose service / volume name into a
 // kube-safe slug of at most max characters: lowercase, runs of
@@ -82,14 +117,28 @@ func projectSlug(s string) string {
 // — the same scheme the coolify importer uses so report and apply
 // agree. The suffix skips names already handed out, so a literal
 // "worker-2" can't collide with a suffixed "worker".
-func dedupeSlugs(names []string) map[string]string {
+//
+// The result is a name the server takes in project: not starting with the
+// project's own name, not one of the console's page names, and short enough.
+func dedupeSlugs(names []string, project string) map[string]string {
 	out := map[string]string{}
 	taken := map[string]bool{}
+	limit := serviceSlugLimit(project)
+	if limit < minServiceSlug {
+		limit = maxServiceSlug
+	}
 	for _, n := range names {
 		if _, done := out[n]; done {
 			continue
 		}
-		out[n] = uniqueSlug(slugify(n, maxServiceSlug), taken, maxServiceSlug)
+		slug := strings.Trim(slugify(n, 255), "-")
+		for project != "" && strings.HasPrefix(slug, project+"-") {
+			slug = strings.TrimPrefix(slug, project+"-")
+		}
+		if reservedServiceNames[slug] {
+			slug += "-app"
+		}
+		out[n] = uniqueSlug(clampSlug(slug, limit), taken, limit)
 	}
 	return out
 }

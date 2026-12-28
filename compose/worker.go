@@ -1,6 +1,7 @@
 package compose
 
 import (
+	"maps"
 	"path"
 	"reflect"
 	"regexp"
@@ -44,16 +45,13 @@ func datastorePort(image string) int32 {
 // publishes and exposes none: its image's well-known port, or the port other
 // services call it on. It also records whether anything calls it.
 func findPorts(names []string, services map[string]types.ServiceConfig, apps map[string]*appRef, proj *types.Project, opts Options) {
-	aliases := make([]string, 0, len(apps))
-	for name, a := range apps {
-		aliases = append(aliases, name)
+	for _, a := range apps {
 		if a.slug != "" && a.port == 0 {
 			if a.port = datastorePort(a.svc.Image); a.port != 0 {
 				a.portFrom = "the port " + a.svc.Image + " listens on"
 			}
 		}
 	}
-	sort.Strings(aliases)
 
 	calledOn := func(a *appRef, caller string, port int32) {
 		if a.slug == "" {
@@ -72,6 +70,8 @@ func findPorts(names []string, services map[string]types.ServiceConfig, apps map
 			continue // a datastore: its config isn't imported
 		}
 		svc := services[caller]
+		_, apps := withLinks(svc, nil, apps)
+		aliases := slices.Sorted(maps.Keys(apps))
 		texts := []string{strings.Join(append(append([]string{}, svc.Entrypoint...), svc.Command...), " ")}
 		for _, k := range sortedKeys(svc.Environment) {
 			if v := svc.Environment[k]; v != nil {
@@ -100,8 +100,9 @@ func findPorts(names []string, services map[string]types.ServiceConfig, apps map
 				calledOn(apps[name], caller, port)
 			}
 		}
-		for name := range svc.DependsOn {
+		for name, dep := range svc.DependsOn {
 			if a := apps[name]; a != nil && a != self {
+				a.oneShot = a.oneShot || dep.Condition == types.ServiceConditionCompletedSuccessfully
 				a.neededBy = append(a.neededBy, caller)
 			}
 		}
@@ -109,6 +110,14 @@ func findPorts(names []string, services map[string]types.ServiceConfig, apps map
 			name, _, _ := strings.Cut(l, ":")
 			if a := apps[name]; a != nil && a != self && !slices.Contains(a.neededBy, caller) {
 				a.neededBy = append(a.neededBy, caller)
+			}
+		}
+	}
+	// PORT alone doesn't make a server: a worker often shares its app's env.
+	for _, a := range apps {
+		if v := a.svc.Environment["PORT"]; a.port == 0 && len(a.callers) > 0 && v != nil {
+			if a.port = parsePort(*v); a.port != 0 {
+				a.portFrom = "from env PORT"
 			}
 		}
 	}
@@ -202,4 +211,12 @@ func sameBuild(a, b *types.BuildConfig) bool {
 		return out
 	}
 	return reflect.DeepEqual(key(a), key(b))
+}
+
+// flagOneShot reports a job compose runs once: kuso would start it again every
+// time it ends.
+func flagOneShot(svc types.ServiceConfig, a *appRef, rep *Report) {
+	if a.oneShot || svc.Restart == "no" && len(svc.Ports) == 0 {
+		rep.flag(svc.Name, "compose runs it once, but a kuso service is started again every time it ends — remove it from kuso.yaml and run it as a service's release command (`release:`, for migrations before each deploy), a cron, or `kuso run`")
+	}
 }

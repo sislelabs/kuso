@@ -1,7 +1,9 @@
 package compose
 
 import (
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 
@@ -76,8 +78,93 @@ func flagCommandAddresses(svc types.ServiceConfig, command []string, addons map[
 		}
 		rep.flag(svc.Name, "command calls compose service `%s`, which doesn't resolve in kuso — kept as is; set env vars to `${{ %s.HOST }}` and `${{ %s.PORT }}` (or `${{ %s.URL }}`) and write them as `$(NAME)` in the command", name, slug, slug, slug)
 	}
-	for _, name := range addressedNames(text, addons) {
-		slug := addons[name].slug
+	byName := addonNames(addons)
+	for _, name := range addressedNames(text, byName) {
+		slug := byName[name].slug
 		rep.flag(svc.Name, "command calls datastore `%s`, which doesn't resolve in kuso — kept as is; use addon `%s`'s connection variables, written as `$(NAME)` in the command", name, slug)
 	}
+}
+
+// flagFileAddresses does the same for mounted files, which kuso stores as
+// they are.
+func flagFileAddresses(svc types.ServiceConfig, files []File, addons map[string]addonRef, apps map[string]*appRef, rep *Report) {
+	byName := addonNames(addons)
+	for _, f := range files {
+		for _, name := range addressedNames(f.Content, apps) {
+			if slug := apps[name].slug; slug == "" {
+				rep.flag(svc.Name, "file %s calls compose service `%s`, which was not imported", f.Path, name)
+			} else {
+				rep.flag(svc.Name, "file %s calls compose service `%s`, which doesn't resolve in kuso — kept as is; a file can't hold a reference, so write in the address `${{ %s.URL }}` stands for, or have the app read it from an env var", f.Path, name, slug)
+			}
+		}
+		for _, name := range addressedNames(f.Content, byName) {
+			rep.flag(svc.Name, "file %s calls datastore `%s`, which doesn't resolve in kuso — kept as is; have the app read addon `%s`'s connection variables instead", f.Path, name, byName[name].slug)
+		}
+	}
+}
+
+// aliasesOf lists the names compose resolves each service by besides its own.
+// A name two services share belongs to the first.
+func aliasesOf(names []string, services map[string]types.ServiceConfig) map[string][]string {
+	out := map[string][]string{}
+	taken := map[string]bool{}
+	for _, name := range names {
+		taken[strings.ToLower(name)] = true
+	}
+	for _, name := range names {
+		svc := services[name]
+		candidates := []string{svc.ContainerName, svc.Hostname}
+		for _, net := range slices.Sorted(maps.Keys(svc.Networks)) {
+			if cfg := svc.Networks[net]; cfg != nil {
+				candidates = append(candidates, cfg.Aliases...)
+			}
+		}
+		for _, c := range candidates {
+			if key := strings.ToLower(c); c != "" && !taken[key] {
+				taken[key] = true
+				out[name] = append(out[name], c)
+			}
+		}
+	}
+	return out
+}
+
+// withLinks adds the names svc's own `links:` give other services. Only svc
+// resolves them, so another service's link may give the same name to
+// something else.
+func withLinks(svc types.ServiceConfig, addons map[string]addonRef, apps map[string]*appRef) (map[string]addonRef, map[string]*appRef) {
+	addons, apps = maps.Clone(addons), maps.Clone(apps)
+	for _, l := range svc.Links {
+		target, alias, ok := strings.Cut(l, ":")
+		if !ok || alias == "" || alias == target {
+			continue
+		}
+		for name, a := range addons {
+			if name != target && a.named(alias) {
+				a.aliases = slices.DeleteFunc(slices.Clone(a.aliases), func(n string) bool { return strings.EqualFold(n, alias) })
+				addons[name] = a
+			}
+		}
+		delete(apps, alias)
+		if a, isAddon := addons[target]; isAddon {
+			a.aliases = append(slices.Clone(a.aliases), alias)
+			addons[target] = a
+		} else if a := apps[target]; a != nil {
+			apps[alias] = a
+		}
+	}
+	return addons, apps
+}
+
+// addonNames indexes the datastores by every name they have.
+func addonNames(addons map[string]addonRef) map[string]addonRef {
+	out := maps.Clone(addons)
+	for _, a := range sortedAddons(addons) {
+		for _, n := range a.aliases {
+			if _, taken := out[n]; !taken {
+				out[n] = a
+			}
+		}
+	}
+	return out
 }

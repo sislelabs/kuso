@@ -8,13 +8,13 @@ import (
 
 // convertString is a test helper: parse compose YAML + convert in one
 // step, failing the test on any error.
-func convertString(t *testing.T, yaml string) (*Doc, *Report) {
+func convertString(t *testing.T, yaml string, project ...string) (*Doc, *Report) {
 	t.Helper()
 	proj, err := Parse(context.Background(), []byte(yaml), "")
 	if err != nil {
 		t.Fatalf("parse: %v", err)
 	}
-	return Convert(proj, "demo")
+	return Convert(proj, append(project, "demo")[0])
 }
 
 func findService(d *Doc, name string) *Service {
@@ -414,20 +414,17 @@ services:
 	if _, ok := svc.BuildArgs["PASSTHRU"]; ok {
 		t.Error("valueless build arg must not be mapped (host-env pass-through)")
 	}
-	var sawDockerfile, sawTarget bool
+	if svc.Dockerfile != "Dockerfile.prod" {
+		t.Errorf("dockerfile = %q, want Dockerfile.prod", svc.Dockerfile)
+	}
+	var sawTarget bool
 	for _, n := range rep.Notes {
 		if n.Action != ActionFlag {
 			continue
 		}
-		if strings.Contains(n.Detail, "Dockerfile.prod") {
-			sawDockerfile = true
-		}
 		if strings.Contains(n.Detail, "build.target") {
 			sawTarget = true
 		}
-	}
-	if !sawDockerfile {
-		t.Error("custom dockerfile filename should be flagged")
 	}
 	if !sawTarget {
 		t.Error("build.target should be flagged")
