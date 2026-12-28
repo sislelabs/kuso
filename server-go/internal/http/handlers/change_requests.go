@@ -3,7 +3,9 @@ package handlers
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"database/sql"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -714,12 +716,17 @@ func (c *ChangeRequests) record(w http.ResponseWriter, r *http.Request, claims *
 			c.Logger.Warn("change request: validate before storing", "route", route, "err", err)
 		}
 	}
+	targets, err := c.targets(r.Context(), route, params, r.URL.Query(), body)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "record the change request: "+err.Error())
+		return
+	}
 	summary, omitted := describeChange(route, params, r.URL.Query(), body)
 	cr := &db.ChangeRequest{
 		// Escaped: a decoded %3F in a parameter would replay as a query.
 		Project: params["project"], Method: r.Method, Path: r.URL.EscapedPath(), Query: r.URL.RawQuery, Route: route,
 		Body: string(body), Summary: summary, Reason: reason,
-		Targets:     c.targets(r.Context(), params),
+		Targets:     targets,
 		RequestedBy: claims.UserID, RequesterName: c.requesterName(r.Context(), claims),
 		ExpiresAt: time.Now().UTC().Add(ChangeRequestTTL),
 	}
@@ -832,10 +839,10 @@ func (p *proposeWriter) release() {
 // targets is what the change acts on, as it is now: the addon, the
 // environment, the service or the project, whichever the path names most
 // narrowly. A later change to it makes the request stale.
-func (c *ChangeRequests) targets(ctx context.Context, params map[string]string) []db.ChangeTarget {
+func (c *ChangeRequests) targets(ctx context.Context, route string, params map[string]string, query url.Values, body []byte) ([]db.ChangeTarget, error) {
 	project := params["project"]
 	if c.Kube == nil || project == "" {
-		return []db.ChangeTarget{}
+		return []db.ChangeTarget{}, nil
 	}
 	ns := projectNamespace(ctx, c.Kube, c.Namespace, project)
 	var kind, name string
@@ -857,7 +864,69 @@ func (c *ChangeRequests) targets(ctx context.Context, params map[string]string) 
 	default:
 		kind, name, gvr, ns = "project", project, kube.GVRProjects, c.Namespace
 	}
-	return []db.ChangeTarget{{Kind: kind, Name: name, Generation: c.generation(ctx, gvr, ns, name)}}
+	value, err := c.valueFingerprint(ctx, ns, params, query, changedVars(route, params, body))
+	if err != nil {
+		return nil, err
+	}
+	return []db.ChangeTarget{{Kind: kind, Name: name, Generation: c.generation(ctx, gvr, ns, name), Value: value}}, nil
+}
+
+// changedVars names the variables and secrets of a service that a request
+// sets or removes, sorted.
+func changedVars(route string, params map[string]string, body []byte) []string {
+	var names []string
+	switch {
+	case params["service"] == "":
+	case strings.HasSuffix(route, "/env-vars/{name}"):
+		names = []string{params["name"]}
+	case strings.HasSuffix(route, "/secrets/{key}"):
+		names = []string{params["key"]}
+	case strings.HasSuffix(route, "/changes"):
+		var req projects.ServiceChangesRequest
+		if json.Unmarshal(body, &req) != nil {
+			return nil
+		}
+		for _, v := range req.EnvSet {
+			names = append(names, v.Name)
+		}
+		names = append(names, req.EnvUnset...)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// valueFingerprint hashes what the service's Secret, and the Secret of the
+// environment the request names, hold for names. "" without names.
+func (c *ChangeRequests) valueFingerprint(ctx context.Context, ns string, params map[string]string, query url.Values, names []string) (string, error) {
+	if len(names) == 0 {
+		return "", nil
+	}
+	project, env := params["project"], params["env"]
+	if env == "" {
+		env = query.Get("env")
+	}
+	service, _ := c.Kube.ServiceEnvTarget(ctx, ns, project, params["service"], env)
+	service = strings.TrimPrefix(kube.ServiceFQN(project, service), project+"-")
+	secrets := []string{kube.ServiceSecretName(project, service)}
+	if env != "" {
+		secrets = append(secrets, kube.EnvSecretName(project, service, env))
+	}
+	h := sha256.New()
+	for _, secret := range secrets {
+		sec, err := c.Kube.GetOwnedSecret(ctx, ns, project, secret)
+		if err != nil && !kube.IsNotFoundOrNotOwned(err) {
+			return "", fmt.Errorf("read the current value: %w", err)
+		}
+		for _, name := range names {
+			var value []byte
+			set := false
+			if err == nil {
+				value, set = sec.Data[name]
+			}
+			fmt.Fprintf(h, "%q %q %t %q\n", secret, name, set, value)
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 func (c *ChangeRequests) generation(ctx context.Context, gvr schema.GroupVersionResource, ns, name string) int64 {
@@ -881,7 +950,7 @@ func (c *ChangeRequests) generation(ctx context.Context, gvr schema.GroupVersion
 }
 
 // stale names the target that changed since the request was made.
-func (c *ChangeRequests) stale(ctx context.Context, cr *db.ChangeRequest) string {
+func (c *ChangeRequests) stale(ctx context.Context, cr *db.ChangeRequest) (string, error) {
 	params := map[string]string{"project": cr.Project}
 	rctx := chi.NewRouteContext()
 	if c.Replay != nil {
@@ -891,13 +960,24 @@ func (c *ChangeRequests) stale(ctx context.Context, cr *db.ChangeRequest) string
 			}
 		}
 	}
-	now := c.targets(ctx, params)
+	query, _ := url.ParseQuery(cr.Query)
+	now, err := c.targets(ctx, cr.Route, params, query, []byte(cr.Body))
+	if err != nil {
+		return "", err
+	}
 	for i, t := range cr.Targets {
-		if i >= len(now) || now[i] != t {
-			return t.Kind + " " + t.Name
+		if i >= len(now) {
+			return t.Kind + " " + t.Name, nil
+		}
+		if t.Value != "" && now[i].Value != t.Value {
+			return "the value of " + strings.Join(changedVars(cr.Route, params, []byte(cr.Body)), " or "), nil
+		}
+		now[i].Value = t.Value
+		if now[i] != t {
+			return t.Kind + " " + t.Name, nil
 		}
 	}
-	return ""
+	return "", nil
 }
 
 func (c *ChangeRequests) log(ctx context.Context, cr *db.ChangeRequest, action, sev, msg string) {
@@ -937,6 +1017,9 @@ func (c *ChangeRequests) List(w http.ResponseWriter, r *http.Request) {
 	}
 	q := r.URL.Query()
 	f := db.ChangeFilter{Status: q.Get("status"), RequestedBy: claims.UserID}
+	if claims.Scope != nil {
+		f.RequestedIn = claims.Scope.Projects
+	}
 	if !truthy(q.Get("mine")) {
 		f.Projects = c.adminProjects(ctx, q.Get("project"))
 	}
@@ -998,7 +1081,7 @@ func (c *ChangeRequests) load(w http.ResponseWriter, r *http.Request) (*db.Chang
 		return nil, false
 	}
 	claims, _ := auth.ClaimsFromContext(ctx)
-	if claims == nil || cr.RequestedBy != claims.UserID && callerRoleIn(ctx, c.DB, cr.Project) == "" {
+	if claims == nil || !claims.Scope.AllowsProject(cr.Project) || cr.RequestedBy != claims.UserID && callerRoleIn(ctx, c.DB, cr.Project) == "" {
 		writeErr(w, http.StatusNotFound, "no such change request")
 		return nil, false
 	}
@@ -1013,7 +1096,12 @@ func (c *ChangeRequests) Get(w http.ResponseWriter, r *http.Request) {
 	}
 	out := map[string]any{"changeRequest": cr}
 	if cr.Status == db.ChangePending {
-		if s := c.stale(r.Context(), cr); s != "" {
+		s, err := c.stale(r.Context(), cr)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+		if s != "" {
 			out["staleBecause"] = s + " changed since the request was made"
 		}
 		out["mayDecide"] = mayDecide(r.Context(), c.DB, cr.Project)
@@ -1096,7 +1184,12 @@ func (c *ChangeRequests) Approve(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if s := c.stale(ctx, cr); s != "" {
+	s, err := c.stale(ctx, cr)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if s != "" {
 		if err := c.DB.ClaimChangeRequest(ctx, cr.ID, db.ChangeStale, claims.UserID, callerName(claims), d.Note); err != nil {
 			c.decideFail(w, err)
 			return
