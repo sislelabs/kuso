@@ -135,8 +135,8 @@ For pull requests, each preview deploy keeps one **deploy report** comment on th
   its own copy of postgres (`<addon>-pr-<N>`, seeded from staging), and empty
   mysql, mongodb, redis and valkey ones; the release hook fills a database.
   Production's s3 buckets are mounted read-only. Every other addon kind and
-  external addons are withheld; a service that needs one in previews names it
-  in `previewEnvVars`.
+  external addons are withheld; give a preview the values it needs with
+  `kuso env set <p> <svc> KEY=value --env preview-pr-<N>`.
 - Only production services get previews. An environment made with
   `kuso environment create <p> qa` never does.
 - **Which services**: a service with watch paths gets a preview only when the
