@@ -115,10 +115,18 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 	t := time.NewTicker(24 * time.Hour)
 	defer t.Stop()
 	tick := func() {
-		c, cancel := context.WithTimeout(ctx, 5*time.Minute)
-		defer cancel()
+		// Every step gets its own time, so a slow one doesn't starve the
+		// ones after it.
+		cancel := func() {}
+		defer func() { cancel() }()
+		next := func() context.Context {
+			cancel()
+			var c context.Context
+			c, cancel = context.WithTimeout(ctx, 5*time.Minute)
+			return c
+		}
 		now := time.Now()
-		if n, err := database.PruneNotificationEvents(c, now.AddDate(0, 0, -notifyDays)); err != nil {
+		if n, err := database.PruneNotificationEvents(next(), now.AddDate(0, 0, -notifyDays)); err != nil {
 			logger.Warn("daily-cleanup notify", "err", err)
 		} else if n > 0 {
 			logger.Info("daily-cleanup notify pruned", "rows", n, "days", notifyDays)
@@ -127,20 +135,20 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 		// same window. Dead-letter rows (attempts >= cap, no deliveredAt)
 		// are kept deadLetterDays so operators can audit what was lost —
 		// non-zero dead-letter count is itself the alert.
-		if n, err := database.PruneOutboxDelivered(c, now.AddDate(0, 0, -notifyDays)); err != nil {
+		if n, err := database.PruneOutboxDelivered(next(), now.AddDate(0, 0, -notifyDays)); err != nil {
 			logger.Warn("daily-cleanup outbox", "err", err)
 		} else if n > 0 {
 			logger.Info("daily-cleanup outbox pruned", "rows", n, "days", notifyDays)
 		}
 		// Dead letters get a longer audit window, but not forever: each
 		// row is a full event payload.
-		if n, err := database.PruneOutboxDeadLetters(c, now.AddDate(0, 0, -deadLetterDays)); err != nil {
+		if n, err := database.PruneOutboxDeadLetters(next(), now.AddDate(0, 0, -deadLetterDays)); err != nil {
 			logger.Warn("daily-cleanup outbox dead letters", "err", err)
 		} else if n > 0 {
 			logger.Info("daily-cleanup outbox dead letters pruned", "rows", n, "days", deadLetterDays)
 		}
 		// Env-var hints carry a raw log line; keep them no longer than logs.
-		if n, err := database.PruneEnvHints(c, now.AddDate(0, 0, -logDays)); err != nil {
+		if n, err := database.PruneEnvHints(next(), now.AddDate(0, 0, -logDays)); err != nil {
 			logger.Warn("daily-cleanup env-hints", "err", err)
 		} else if n > 0 {
 			logger.Info("daily-cleanup env-hints pruned", "rows", n, "days", logDays)
@@ -148,7 +156,7 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 		// OAuth states past their TTL are dead weight; drop them
 		// daily. The window is fixed at 24h (way past any realistic
 		// callback latency) so we don't add yet another tunable.
-		if n, err := database.PruneOAuthStates(c, now.Add(-24*time.Hour)); err != nil {
+		if n, err := database.PruneOAuthStates(next(), now.Add(-24*time.Hour)); err != nil {
 			logger.Warn("daily-cleanup oauth-state", "err", err)
 		} else if n > 0 {
 			logger.Info("daily-cleanup oauth-state pruned", "rows", n)
@@ -157,7 +165,7 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 		// 7 days behind us. Consumed/revoked rows stay in the audit
 		// trail until then. This ALSO clears the hashed-jti rows so
 		// even a long-term DB leak doesn't ship live join handles.
-		if n, err := database.PruneNodeBootstrapTokens(c, now.AddDate(0, 0, -7)); err != nil {
+		if n, err := database.PruneNodeBootstrapTokens(next(), now.AddDate(0, 0, -7)); err != nil {
 			logger.Warn("daily-cleanup bootstrap-tokens", "err", err)
 		} else if n > 0 {
 			logger.Info("daily-cleanup bootstrap-tokens pruned", "rows", n)
@@ -165,7 +173,7 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 		// Error events: same retention as raw logs (default 7 days).
 		// Older error groups are no longer actionable; the dashboard's
 		// default lookback is 24h anyway.
-		if n, err := database.PruneErrorEvents(c, now.AddDate(0, 0, -logDays)); err != nil {
+		if n, err := database.PruneErrorEvents(next(), now.AddDate(0, 0, -logDays)); err != nil {
 			logger.Warn("daily-cleanup error-events", "err", err)
 		} else if n > 0 {
 			logger.Info("daily-cleanup error-events pruned", "rows", n, "days", logDays)
@@ -176,7 +184,7 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 		// every 6 minutes. Rows whose imageTag is still set are kept
 		// regardless of age (they are still rollback-able), as are the
 		// newest N per service, so deployment history never empties out.
-		if n, err := database.PruneBuildRecords(c,
+		if n, err := database.PruneBuildRecords(next(),
 			now.AddDate(0, 0, -buildRecordDays), buildRecordKeep); err != nil {
 			logger.Warn("daily-cleanup build-records", "err", err)
 		} else if n > 0 {
@@ -186,7 +194,7 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 		// Revoked-token rows beyond their natural expiry. The
 		// signature layer rejects expired tokens on its own — once
 		// past expiresAt, the revocation row is dead weight.
-		if n, err := database.PruneRevokedTokens(c); err != nil {
+		if n, err := database.PruneRevokedTokens(next()); err != nil {
 			logger.Warn("daily-cleanup revoked-tokens", "err", err)
 		} else if n > 0 {
 			logger.Info("daily-cleanup revoked-tokens pruned", "rows", n)
@@ -194,7 +202,7 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 		// GitHub webhook delivery seen-set. GitHub's last retry
 		// happens at ~24h; beyond that, replay protection is moot.
 		// Keep 48h of headroom for clock skew.
-		if n, err := database.PruneGithubDeliveries(c, now.Add(-48*time.Hour)); err != nil {
+		if n, err := database.PruneGithubDeliveries(next(), now.Add(-48*time.Hour)); err != nil {
 			logger.Warn("daily-cleanup github-deliveries", "err", err)
 		} else if n > 0 {
 			logger.Info("daily-cleanup github-deliveries pruned", "rows", n)
@@ -206,12 +214,12 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 			// PruneLogPartitionsBefore returns (0, nil) when the table
 			// isn't partitioned, so the call is safe on every install
 			// and the chunked DELETE fallback below still runs.
-			if dropped, err := database.PruneLogPartitionsBefore(c, now.AddDate(0, 0, -logDays)); err != nil {
+			if dropped, err := database.PruneLogPartitionsBefore(next(), now.AddDate(0, 0, -logDays)); err != nil {
 				logger.Warn("daily-cleanup log-partitions", "err", err)
 			} else if dropped > 0 {
 				logger.Info("daily-cleanup log-partitions dropped", "partitions", dropped, "days", logDays)
 			}
-			if n, err := logDB.PruneLogsOlderThan(c, now.AddDate(0, 0, -logDays)); err != nil {
+			if n, err := logDB.PruneLogsOlderThan(next(), now.AddDate(0, 0, -logDays)); err != nil {
 				logger.Warn("daily-cleanup logs", "err", err)
 			} else if n > 0 {
 				logger.Info("daily-cleanup logs pruned", "rows", n, "days", logDays)
@@ -220,7 +228,7 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 			// hit "no partition for row" when the clock crosses
 			// midnight. Idempotent + cheap (one CREATE IF NOT EXISTS
 			// per day in the window). No-op when not partitioned.
-			if err := database.EnsureLogPartitionWindow(c, now, 3); err != nil {
+			if err := database.EnsureLogPartitionWindow(next(), now, 3); err != nil {
 				logger.Warn("daily-cleanup log-partition-window", "err", err)
 			}
 		}
@@ -231,16 +239,16 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 			// would accumulate stale CRs forever.
 			nss := []string{namespace}
 			if buildSvc != nil {
-				nss = buildSvc.ScanNamespaces(c)
+				nss = buildSvc.ScanNamespaces(next())
 			}
 			totalBuilds, totalOrphans := 0, 0
 			for _, ns := range nss {
-				if n, err := builds.SweepFinishedBuilds(c, kc, ns, time.Duration(buildHours)*time.Hour, builds.LogAdapter(logger)); err != nil {
+				if n, err := builds.SweepFinishedBuilds(next(), kc, ns, time.Duration(buildHours)*time.Hour, builds.LogAdapter(logger)); err != nil {
 					logger.Warn("daily-cleanup builds", "ns", ns, "err", err)
 				} else {
 					totalBuilds += n
 				}
-				if n, err := builds.SweepOrphanHelmReleases(c, kc, ns, builds.LogAdapter(logger)); err != nil {
+				if n, err := builds.SweepOrphanHelmReleases(next(), kc, ns, builds.LogAdapter(logger)); err != nil {
 					logger.Warn("daily-cleanup orphans", "ns", ns, "err", err)
 				} else {
 					totalOrphans += n
@@ -264,6 +272,7 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 		var liveBuilds []string
 		liveOK := true
 		if buildSvc != nil {
+			c := next()
 			lb, err := buildSvc.LiveBuildNames(c, buildSvc.ScanNamespaces(c))
 			if err != nil {
 				logger.Warn("daily-cleanup build-logs: skipped, live builds unknown", "err", err)
@@ -272,7 +281,7 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 			liveBuilds = lb
 		}
 		if liveOK {
-			if n, err := database.PruneBuildLogs(c, now.AddDate(0, 0, -buildLogDays), liveBuilds); err != nil {
+			if n, err := database.PruneBuildLogs(next(), now.AddDate(0, 0, -buildLogDays), liveBuilds); err != nil {
 				logger.Warn("daily-cleanup build-logs", "err", err)
 			} else if n > 0 {
 				logger.Info("daily-cleanup build-logs pruned", "rows", n, "days", buildLogDays, "keptLive", len(liveBuilds))
