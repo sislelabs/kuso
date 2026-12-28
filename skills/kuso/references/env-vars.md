@@ -173,7 +173,9 @@ secrets, no DB/Redis/NATS conns. Previews respect subscriptions too.
   app at `DATABASE_URL` as-is if it tolerates it. Prisma migrations: use
   `DIRECT_URL` for `directUrl` (a pooled URL breaks advisory locks).
 - A migration release hook needs the addon ready; the release Job's
-  wait-for-addons step handles that. For `kuso run` one-shots against a
+  wait-for-addons step handles that. An environment's first deploy also waits
+  until a just-created addon is up, 10 minutes at most (`build wait` shows
+  `waiting for <addon> to start`). For `kuso run` one-shots against a
   just-created addon, wrap in a retry: `sh -c 'for i in $(seq 1 30); do nc -z -w2 <addon-host> 5432 && exec ./cmd; sleep 2; done'`.
 - `PORT` is reserved — kuso injects it (= the service port); you cannot
   override it via `env set`.
