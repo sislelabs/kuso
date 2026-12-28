@@ -2,6 +2,7 @@ package http
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -105,6 +106,23 @@ func TestMembershipOfUnknownUserOrGroup(t *testing.T) {
 	} {
 		if code, body := do(c[0], c[1], c[2]); code != http.StatusNotFound {
 			t.Errorf("%s %s %s: %d %s, want 404", c[0], c[1], c[2], code, body)
+		}
+	}
+}
+
+// An app on a sibling subdomain can send the session cookie, so signing out
+// checks the origin like every other change does.
+func TestLogoutChecksTheOrigin(t *testing.T) {
+	g, _, _ := binRig(t)
+	tok := g.session(t, "owner", nil)
+	for origin, want := range map[string]int{"https://app.example.com": http.StatusForbidden, "http://example.com": http.StatusNoContent} {
+		req := httptest.NewRequest(http.MethodPost, "http://example.com/api/auth/logout", nil)
+		req.Header.Set("Origin", origin)
+		req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: tok})
+		w := httptest.NewRecorder()
+		g.r.ServeHTTP(w, req)
+		if w.Code != want {
+			t.Errorf("logout from %s: %d %s, want %d", origin, w.Code, w.Body, want)
 		}
 	}
 }

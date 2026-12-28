@@ -306,7 +306,7 @@ func NewRouter(d Deps) http.Handler {
 	// cracking expensive, but online brute-force against a known
 	// username has been unrestricted; cap that here.
 	r.Post("/api/auth/login", httphandlers.RateLimitedLogin(authH.Login))
-	r.Post("/api/auth/logout", authH.Logout)
+	r.With(cookieCSRFMiddleware).Post("/api/auth/logout", authH.Logout)
 	r.Get("/api/auth/methods", authH.Methods)
 
 	// Marketplace app icons are static SVG brand marks with no secrets,
