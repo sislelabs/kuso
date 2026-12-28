@@ -2,6 +2,7 @@ export {
   useService,
   useCanChangeService,
   useServiceEnvFor,
+  useServiceVarSources,
   useCronRuns,
   useCronRunLogs,
   useRunCronNow,
