@@ -666,7 +666,7 @@ func (s *Service) envScopeClones(ctx context.Context, ns, project, scope string)
 // all: another service got the same env meanwhile, or the create went through
 // and only its answer was lost.
 func (s *Service) undoEnvClones(ctx context.Context, ns, project, scope string) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
 	defer cancel()
 	log := slog.With("project", project, "env", scope)
 	users, err := s.liveEnvsInScope(ctx, ns, project, scope, "")
@@ -682,6 +682,7 @@ func (s *Service) undoEnvClones(ctx context.Context, ns, project, scope string) 
 		log.Warn("create env: could not undo the env's addons", "err", err)
 		return
 	}
+	var deleted []string
 	for i := range clones {
 		name := clones[i].GetName()
 		instance, _, _ := unstructured.NestedString(clones[i].Object, "spec", "useInstanceAddon")
@@ -689,11 +690,23 @@ func (s *Service) undoEnvClones(ctx context.Context, ns, project, scope string) 
 		if derr := s.Kube.DeleteKusoAddon(ctx, ns, name); derr != nil && !apierrors.IsNotFound(derr) {
 			err = errors.Join(err, derr)
 		}
-		if err == nil {
-			err = errors.Join(s.reclaimCloneAddonData(ctx, ns, name)...)
-		}
 		if err != nil {
 			log.Warn("create env: an addon of the env stays behind", "addon", name, "err", err)
+			continue
+		}
+		deleted = append(deleted, name)
+	}
+	// The operator may still be installing the addon: it makes the disk and
+	// the Secrets that outlive the release until the uninstall is through.
+	wait, stop := context.WithTimeout(ctx, 15*time.Second)
+	defer stop()
+	for _, name := range deleted {
+		poll(wait, func() bool {
+			_, err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(ns).Get(wait, name, metav1.GetOptions{})
+			return apierrors.IsNotFound(err)
+		})
+		if err := errors.Join(s.reclaimCloneAddonData(ctx, ns, name)...); err != nil {
+			log.Warn("create env: data of an addon of the env stays behind", "addon", name, "err", err)
 		}
 	}
 }
