@@ -4,7 +4,7 @@ import { Select } from "@/components/ui/select";
 import { Check, MapPin, Plus, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { useNodes } from "@/features/cluster";
+import { nodeLabelValues, useNodes, withStored } from "@/features/cluster";
 import { cn } from "@/lib/utils";
 import {
   Section,
@@ -24,14 +24,9 @@ export function PlacementSection({ state, setState }: SectionProps) {
   // list is unknown, so no match preview is shown.
   const nodes = useNodes();
   const nodesKnown = nodes.isSuccess;
-  const allLabels = new Map<string, Set<string>>();
-  for (const n of nodes.data ?? []) {
-    for (const [k, v] of Object.entries(n.kusoLabels ?? {})) {
-      if (!allLabels.has(k)) allLabels.set(k, new Set());
-      allLabels.get(k)!.add(v);
-    }
-  }
-  const allHostnames = (nodes.data ?? []).map((n) => n.name);
+  const allLabels = nodeLabelValues(nodes.data ?? []);
+  const keyOptions = withStored(allLabels.keys(), state.placement.map((r) => r.key));
+  const nodeOptions = withStored((nodes.data ?? []).map((n) => n.name), state.placementNodes);
 
   // Live preview: which nodes match the current label+nodes selection?
   // A row with a value is exact-match; a row with a key but no value is a
@@ -117,11 +112,8 @@ export function PlacementSection({ state, setState }: SectionProps) {
           {state.placement.map((r, i) => {
             const valuesForKey = allLabels.get(r.key.trim());
             return (
-              // Key on (key, value) so removing a non-last rule doesn't
-              // leave the survivor's controlled select showing the
-              // deleted row's value.
               <div
-                key={r.key ? `k:${r.key}=${r.value}` : `empty:${i}`}
+                key={i}
                 className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_32px] items-center gap-2"
               >
                 {haveAnyLabels ? (
@@ -133,9 +125,9 @@ export function PlacementSection({ state, setState }: SectionProps) {
                     className="font-mono"
                   >
                     <option value="">Pick a label key</option>
-                    {[...allLabels.keys()].sort().map((k) => (
-                      <option key={k} value={k}>
-                        {k}
+                    {keyOptions.map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.missing ? `${o.value} (on no node)` : o.value}
                       </option>
                     ))}
                   </Select>
@@ -157,9 +149,9 @@ export function PlacementSection({ state, setState }: SectionProps) {
                     className="font-mono"
                   >
                     <option value="">Any value</option>
-                    {[...valuesForKey].sort().map((v) => (
-                      <option key={v} value={v}>
-                        {v}
+                    {withStored(valuesForKey, [r.value]).map((o) => (
+                      <option key={o.value} value={o.value}>
+                        {o.missing ? `${o.value} (on no node)` : o.value}
                       </option>
                     ))}
                   </Select>
@@ -199,13 +191,13 @@ export function PlacementSection({ state, setState }: SectionProps) {
             : `${state.placementNodes.length} pinned. Pods only run on these nodes.`
         }
       >
-        {!nodes.canRead ? (
+        {!nodes.canRead && nodeOptions.length === 0 ? (
           <p className="text-xs text-[var(--text-tertiary)]">The node list needs instance admin.</p>
-        ) : allHostnames.length === 0 ? (
+        ) : nodeOptions.length === 0 ? (
           nodesKnown && <p className="text-xs text-[var(--text-tertiary)]">No nodes visible.</p>
         ) : (
           <div className="flex flex-wrap gap-1.5">
-            {allHostnames.map((h) => {
+            {nodeOptions.map(({ value: h, missing }) => {
               const picked = state.placementNodes.includes(h);
               return (
                 <button
@@ -222,6 +214,7 @@ export function PlacementSection({ state, setState }: SectionProps) {
                 >
                   {picked && <Check className="h-3 w-3" />}
                   {h}
+                  {missing && nodesKnown && <span className="text-[var(--warning)]">gone</span>}
                 </button>
               );
             })}
