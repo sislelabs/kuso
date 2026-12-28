@@ -240,8 +240,8 @@ func capResult(s string) string {
 }
 
 // compactJSON renders v without the empty fields a decoded CR is full of.
-// subscribedAddons is kept as is: null (mount every addon) and [] (mount
-// none) mean different things.
+// subscribedAddons and sharedEnvKeys are kept as they are: null (every one)
+// and [] (none) mean different things.
 func compactJSON(v any) string {
 	raw, err := json.Marshal(v)
 	if err != nil {
@@ -271,7 +271,7 @@ func pruneEmpty(v any) any {
 	switch t := v.(type) {
 	case map[string]any:
 		for k, e := range t {
-			if k == "subscribedAddons" {
+			if k == "subscribedAddons" || k == "sharedEnvKeys" {
 				continue
 			}
 			if e = pruneEmpty(e); e == nil {

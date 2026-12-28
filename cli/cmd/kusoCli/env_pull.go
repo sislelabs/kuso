@@ -137,8 +137,9 @@ func writeShellEnv(w io.Writer, e *kusoApi.ResolvedEnv) error {
 var plainDotenv = regexp.MustCompile(`^[A-Za-z0-9_./:@%+,=?&~-]*$`)
 
 // dotenvValue quotes a value so the common dotenv parsers read it back
-// unchanged. Single quotes are literal in all of them; only a value with a
-// single quote needs double quotes, where parsers differ on escapes.
+// unchanged. Single quotes are literal in all of them. A value with a single
+// quote and more has no spelling they all read: Node and dotenv take
+// backticks literally but don't undo backslash escapes, others the reverse.
 func dotenvValue(v string) string {
 	switch {
 	case plainDotenv.MatchString(v):
@@ -147,19 +148,27 @@ func dotenvValue(v string) string {
 		return "'" + v + "'"
 	case !strings.ContainsAny(v, "\"\\\n$`"):
 		return `"` + v + `"`
+	case !strings.Contains(v, "`"):
+		return "`" + v + "`"
 	}
 	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "$", `\$`).Replace(v) + `"`
 }
 
 func writeDotenv(w io.Writer, e *kusoApi.ResolvedEnv) error {
-	var dollars []string
+	var dollars, tricky []string
 	for _, v := range e.Vars {
 		if strings.Contains(v.Value, "$") {
 			dollars = append(dollars, v.Name)
 		}
+		if strings.Contains(v.Value, "'") && strings.ContainsAny(v.Value, "\"\\\n$`") {
+			tricky = append(tricky, v.Name)
+		}
 		if _, err := fmt.Fprintf(w, "%s=%s\n", v.Name, dotenvValue(v.Value)); err != nil {
 			return err
 		}
+	}
+	if len(tricky) > 0 {
+		fmt.Fprintf(os.Stderr, "[kuso] %s: no quoting of this value reads the same everywhere. Node and dotenv read it as written here; other tools may not. -o shell is exact, and kuso dev is not affected\n", strings.Join(tricky, ", "))
 	}
 	if len(dollars) > 0 {
 		fmt.Fprintf(os.Stderr, "[kuso] %s contain $; tools that expand variables in env files (Next.js) read them differently. kuso dev is not affected\n", strings.Join(dollars, ", "))

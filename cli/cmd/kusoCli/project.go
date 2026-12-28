@@ -122,7 +122,8 @@ installation use --github-installation-clear (sets installationId to 0).`,
   kuso project update beacon --incident-monitoring=on
   kuso project update beacon --previews-skip-drafts=on --previews-require-label preview
   kuso project update beacon --branch-envs 'agent/*' --branch-envs-ttl 48h
-  kuso project update beacon --previews-reclaim-days 0`,
+  kuso project update beacon --previews-reclaim-days 0
+  kuso project update beacon --config-as-code off`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
@@ -229,6 +230,9 @@ installation use --github-installation-clear (sets installationId to 0).`,
 			}
 		}
 		req.RequestLimits = requestLimitFlags(cmd)
+		if err := configAsCodeFlags(cmd, &req); err != nil {
+			return err
+		}
 		resp, err := api.UpdateProject(args[0], req)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("update: %w", err)
@@ -2354,6 +2358,7 @@ func init() {
 	projectUpdateCmd.Flags().StringVar(&projectUpdateRepoPath, "repo-path", "", "default monorepo subpath new services build from, e.g. apps/api")
 	projectUpdateCmd.Flags().BoolVar(&projectUpdateRepoClear, "repo-clear", false, "remove the project's default repo")
 	addRequestLimitFlags(projectUpdateCmd, "platform default of 1000", "none")
+	addConfigAsCodeFlags(projectUpdateCmd)
 	projectCmd.AddCommand(projectDescribeCmd)
 	projectDescribeCmd.Flags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
 

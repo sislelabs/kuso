@@ -448,14 +448,18 @@ func TestHealthOrphansDelete(t *testing.T) {
 
 func TestReadOnlyParityRoutes(t *testing.T) {
 	p := newParityServer(t, map[string]string{
-		"GET /api/notifications/event-types":                   `[{"type":"build.failed","label":"Build failed","group":"build","defaultMention":"@here"}]`,
-		"GET /api/kubernetes/storageclasses":                   `[{"metadata":{"name":"local-path","annotations":{"storageclass.kubernetes.io/is-default-class":"true"}},"provisioner":"rancher.io/local-path"}]`,
-		"GET /api/kubernetes/domains":                          `["a.example.com","b.example.com"]`,
-		"GET /api/github/install-url":                          `{"configured":true,"url":"https://github.com/apps/kuso/installations/new"}`,
-		"GET /api/github/setup-status":                         `{"configured":true,"appSlug":"kuso-x","appId":"42"}`,
-		"GET /api/kubernetes/envs/shop-api-staging/metrics":    `{"env":"shop-api-staging","pods":[{"pod":"p1","cpuMillicores":12,"memBytes":1048576}]}`,
-		"GET /api/kubernetes/envs/shop-api-staging/timeseries": `{"env":"shop-api-staging","range":"24h","step":"5m","series":{"requests":[[1,2],[2,4]],"errors":[],"p95ms":[[1,30]]}}`,
-		"GET /api/github/installations/7/repos/acme/mono/tree": `[{"path":"services","type":"tree"},{"path":"README.md","type":"blob","size":10}]`,
+		"GET /api/notifications/event-types": `[{"type":"build.failed","label":"Build failed","group":"build","defaultMention":"@here"}]`,
+		"GET /api/kubernetes/storageclasses": `[{"metadata":{"name":"local-path","annotations":{"storageclass.kubernetes.io/is-default-class":"true"}},"provisioner":"rancher.io/local-path"}]`,
+		"GET /api/kubernetes/domains":        `["a.example.com","b.example.com"]`,
+		"GET /api/github/install-url":        `{"configured":true,"url":"https://github.com/apps/kuso/installations/new"}`,
+		"GET /api/github/setup-status":       `{"configured":true,"appSlug":"kuso-x","appId":"42"}`,
+		"GET /api/projects/shop/envs": `[{"metadata":{"name":"shop-api-staging","labels":{"kuso.sislelabs.com/env":"staging"}},"spec":{"service":"shop-api"}},
+			{"metadata":{"name":"shop-web-staging-production","labels":{"kuso.sislelabs.com/env":"staging"},"annotations":{"kuso.sislelabs.com/env-group-source-service":"shop-web"}},"spec":{"service":"shop-web-staging","host":"web-staging.example.com"}}]`,
+		"GET /api/kubernetes/envs/shop-web-staging-production/metrics":    `{"pods":[{"pod":"copy1","cpuMillicores":12,"memBytes":1048576}]}`,
+		"GET /api/kubernetes/envs/shop-web-staging-production/timeseries": `{"range":"1h"}`,
+		"GET /api/kubernetes/envs/shop-api-staging/metrics":               `{"env":"shop-api-staging","pods":[{"pod":"p1","cpuMillicores":12,"memBytes":1048576}]}`,
+		"GET /api/kubernetes/envs/shop-api-staging/timeseries":            `{"env":"shop-api-staging","range":"24h","step":"5m","series":{"requests":[[1,2],[2,4]],"errors":[],"p95ms":[[1,30]]}}`,
+		"GET /api/github/installations/7/repos/acme/mono/tree":            `[{"path":"services","type":"tree"},{"path":"README.md","type":"blob","size":10}]`,
 	})
 	for _, c := range []struct {
 		args []string
@@ -466,6 +470,9 @@ func TestReadOnlyParityRoutes(t *testing.T) {
 		{[]string{"get", "domains"}, "b.example.com"},
 		{[]string{"github", "status"}, "kuso-x"},
 		{[]string{"service", "metrics", "shop", "api", "--env", "staging", "--range", "24h"}, "p1"},
+		{[]string{"service", "metrics", "shop", "web", "--env", "staging"}, "copy1"},
+		{[]string{"service", "metrics", "shop", "web-staging"}, "copy1"},
+		{[]string{"domains", "list", "shop", "web", "--env", "staging"}, "web-staging.example.com"},
 		{[]string{"github", "tree", "acme/mono", "--installation-id", "7", "--ref", "main", "--path", "apps"}, "services/"},
 	} {
 		out, err := runParity(t, c.args...)

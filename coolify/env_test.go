@@ -81,3 +81,24 @@ func TestPlanEnv(t *testing.T) {
 		}
 	}
 }
+
+func TestEffectiveValueUndoesDotenvEscaping(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		env  EnvVar
+		want string
+	}{
+		{"literal", EnvVar{Value: "abc$def", RealValue: "'abc$def'", IsLiteral: true}, "abc$def"},
+		{"multiline", EnvVar{Value: "-----BEGIN\nx", RealValue: "'-----BEGIN\nx'", IsMultiline: true}, "-----BEGIN\nx"},
+		{"escaped", EnvVar{Value: `p"q\r'`, RealValue: `p\"q\\r\'`}, `p"q\r'`},
+		{"JSON is not escaped", EnvVar{Value: "{{team.CFG}}", RealValue: `{"a":"b\"c"}`}, `{"a":"b\"c"}`},
+		{"resolved reference", EnvVar{Value: "{{team.PW}}", RealValue: `p\"q\\r`}, `p"q\r`},
+		{"resolved literal reference", EnvVar{Value: "{{team.PW}}", RealValue: "'a$b'", IsLiteral: true}, "a$b"},
+		{"quotes of its own", EnvVar{Value: "'x'", RealValue: "'x'", IsLiteral: true}, "'x'"},
+		{"no real value", EnvVar{Value: "v"}, "v"},
+	} {
+		if got := c.env.EffectiveValue(); got != c.want {
+			t.Errorf("%s: %q, want %q", c.name, got, c.want)
+		}
+	}
+}

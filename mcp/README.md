@@ -104,7 +104,7 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `update_project`    | patch project fields, including branch environments and the idle-preview reclaim (mutating; `confirm: true`) |
 | `list_previews`     | a project's PR previews and branch environments: URLs, last push, when each is removed |
 | `add_service`       | add a service from a repo, an `image`, or as a worker (mutating; `confirm: true`) |
-| `manage_addon`      | add / delete addons (mutating; `confirm: true`; delete also needs `confirmName` equal to the addon name) |
+| `manage_addon`      | add, resize, delete or reattach an addon (mutating; `confirm: true`; delete and reattach also need `confirmName`, the addon name) |
 | `subscribe_addon`   | mount or unmount an addon's connection Secret on a service; services with a subscription list only get a new addon once subscribed (mutating; `confirm: true`) |
 | `get_env`           | a service's env vars, including addon `valueFrom` refs (read-only) |
 | `set_env`           | upsert / remove individual env vars, same storage rules as `kuso env set`; unnamed keys are untouched; `env` scopes the write to one environment's overrides (mutating; `confirm: true`) |
@@ -133,15 +133,24 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `list_crons`        | crons; with `name`, one cron's runs and their output (read-only) |
 | `manage_cron`       | add, edit, run or delete a cron (mutating; `confirm: true`; delete also needs `confirmName`) |
 | `domain_status`     | DNS and certificate state per hostname (read-only) |
-| `manage_domain`     | add or remove a hostname, one path of it, or a redirect (mutating; `confirm: true`; remove also needs `confirmName`) |
-| `manage_environment` | create or delete a staging-style environment; password, maintenance page (mutating; `confirm: true`; delete also needs `confirmName`) |
+| `manage_domain`     | add or remove a hostname, one path of it, or a redirect (mutating; `confirm: true`; remove also needs `confirmName` and fails when the environment does not have the host) |
+| `manage_environment` | create or delete a staging-style environment of the whole project or, with `service`, of one service; change the branch it deploys; password, maintenance page, settings of its own (mutating; `confirm: true`; delete also needs `confirmName`) |
 | `list_backups`      | stored backups, recent backup/restore jobs, point-in-time recovery windows (read-only) |
 | `manage_backup`     | run or restore a backup; turn point-in-time recovery on or off and restore to a time (mutating; `confirm: true`; restore also needs `confirmName`) |
-| `manage_service`    | restart, stop, start, wake or scale (mutating; `confirm: true`) |
+| `manage_service`    | restart, stop, start, wake, scale, change settings with `set`, configure the deploy check, or delete (mutating; `confirm: true`). delete also needs `confirmName`; when environments run copies of the service, kuso refuses and names them until `withEnvironments: true` |
 | `sandbox`           | disposable pod in one environment: create, list, exec, cp, extend, delete (mutating; delete needs `confirm: true`) |
 | `change_requests`   | propose, list, show, approve or reject production changes that need a project admin (approve and reject need `confirm: true`) |
 | `trash`             | list, restore or purge what is in the recycle bin (restore and purge need `confirm: true`; purge also needs `confirmName`) |
 | `call_api`          | any operation in `/api/openapi.json` that no other tool covers (anything but GET needs `confirm: true`) |
+
+### Left to `call_api`
+
+These have no tool of their own, because an agent needs them rarely or a person should be the one doing them. Each is one `call_api` call away for a token that may make it:
+
+- shared secrets, alerts, uptime checks, notification channels, metrics, error groups, volume backups, addon engine upgrades, renaming a service, deleting a project
+- instance settings, users, roles, groups, tokens, invites, nodes and kuso updates: admin work, better done with the CLI or in the dashboard
+
+Signing in, WebSockets (`kuso shell`, `kuso logs -f`, `kuso db pf`) and the web UIs of addons are refused by `call_api` too.
 
 `--read-only` leaves every mutating tool out of the list and refuses it when called.
 

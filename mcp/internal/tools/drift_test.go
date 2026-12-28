@@ -98,9 +98,9 @@ func TestAllowedAddonKindsMatchImplemented(t *testing.T) {
 	}
 }
 
-// TestManageAddonAdvertisesExactKinds asserts the tool description and
-// the kind arg's jsonschema hint list every implemented kind and no
-// reserved kind, so what the agent is told matches what the gate allows.
+// TestManageAddonAdvertisesExactKinds asserts the kind arg's enum lists
+// every implemented kind and neither it nor the description a reserved one,
+// so what the agent is told matches what the gate allows.
 func TestManageAddonAdvertisesExactKinds(t *testing.T) {
 	sess := newFullSurfaceSession(t)
 	var desc string
@@ -120,9 +120,6 @@ func TestManageAddonAdvertisesExactKinds(t *testing.T) {
 	kindHint := field.Tag.Get("enum")
 
 	for _, k := range implementedAddonKinds {
-		if !strings.Contains(desc, k) {
-			t.Errorf("manage_addon description omits implemented kind %q", k)
-		}
 		if !strings.Contains(kindHint, k) {
 			t.Errorf("manage_addon kind enum omits implemented kind %q", k)
 		}

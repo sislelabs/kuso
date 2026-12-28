@@ -54,7 +54,7 @@ func TestEmptyListsAreJSON(t *testing.T) {
 		body, want string
 	}{
 		{[]string{"domains", "list", "p", "web"}, `{"spec":{}}`, "[]"},
-		{[]string{"domains", "list", "p", "web", "--env", "staging"}, `{"spec":{"host":"h"}}`, "[]"},
+		{[]string{"domains", "list", "p", "web", "--env", "staging"}, `[{"metadata":{"name":"p-web-staging","labels":{"kuso.sislelabs.com/env":"staging"}},"spec":{"service":"p-web-staging","host":"h"}}]`, "[]"},
 		{[]string{"env", "list", "p"}, `[]`, "{}"},
 	} {
 		scriptedServer(t, []scriptedResp{{200, c.body}})

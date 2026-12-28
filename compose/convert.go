@@ -1,6 +1,8 @@
 package compose
 
 import (
+	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -22,12 +24,14 @@ type Doc struct {
 
 // Service mirrors spec.ServiceSpec (the subset the converter produces).
 type Service struct {
-	Name     string `yaml:"name"`
-	Runtime  string `yaml:"runtime,omitempty"`
-	Repo     string `yaml:"repo,omitempty"`
-	Path     string `yaml:"path,omitempty"`
-	Port     int32  `yaml:"port,omitempty"`
-	Internal bool   `yaml:"internal,omitempty"`
+	Name    string `yaml:"name"`
+	Runtime string `yaml:"runtime,omitempty"`
+	Repo    string `yaml:"repo,omitempty"`
+	Path    string `yaml:"path,omitempty"`
+	// Dockerfile is relative to Path; empty means "Dockerfile".
+	Dockerfile string `yaml:"dockerfile,omitempty"`
+	Port       int32  `yaml:"port,omitempty"`
+	Internal   bool   `yaml:"internal,omitempty"`
 	// FromService is the service whose image a runtime=worker service runs.
 	FromService string            `yaml:"fromService,omitempty"`
 	Command     []string          `yaml:"command,omitempty"`
@@ -92,7 +96,9 @@ type addonRef struct {
 	slug        string
 	kind        string
 	composeName string
-	creds       map[string]string
+	// aliases are the other names compose resolves it by.
+	aliases []string
+	creds   map[string]string
 	// admin are the root credentials the image also declares. The addon has
 	// one user, so an app that logs in as root gets that one.
 	admin map[string]string
@@ -100,6 +106,11 @@ type addonRef struct {
 	// one the addon's own database stands in for ("" when none can).
 	databases []string
 	db        string
+}
+
+// named reports whether host is this datastore under any of its names.
+func (a addonRef) named(host string) bool {
+	return strings.EqualFold(host, a.composeName) || slices.ContainsFunc(a.aliases, func(n string) bool { return strings.EqualFold(host, n) })
 }
 
 // Convert turns a parsed compose project into a kuso.yaml Doc and a
@@ -132,12 +143,21 @@ func ConvertWith(proj *types.Project, projectName string, opts Options) (*Doc, *
 
 	// First pass: classify each compose service as addon or app, and
 	// record the addon set so depends_on rewriting can reference it.
-	slugFor := dedupeSlugs(names)
+	slugFor := dedupeSlugs(names, doc.Project)
+	for _, name := range names {
+		if strings.HasPrefix(slugify(name, maxServiceSlug), doc.Project+"-") {
+			rep.service(name, "imported as `%s`: a kuso service name can't start with the project's name", slugFor[name])
+		}
+	}
+	if serviceSlugLimit(doc.Project) < minServiceSlug {
+		rep.flag("", "project name `%s` leaves too little room for service names (%d characters together) — pass a shorter --project", doc.Project, maxReleaseName-len("-production")-1)
+	}
+	aliases := aliasesOf(names, services)
 	addonByCompose := map[string]addonRef{} // compose service name → addon slug+kind
 	for _, name := range names {
 		svc := services[name]
 		if kind, _ := addonKind(svc); kind != "" {
-			addonByCompose[name] = addonRef{slug: slugFor[name], kind: kind, composeName: name,
+			addonByCompose[name] = addonRef{slug: slugFor[name], kind: kind, composeName: name, aliases: aliases[name],
 				creds: datastoreCreds(kind, svc.Environment), admin: adminCreds(kind, svc.Environment)}
 		}
 	}
@@ -154,8 +174,8 @@ func ConvertWith(proj *types.Project, projectName string, opts Options) (*Doc, *
 			}
 		}
 		apps[name] = a
-		if c := services[name].ContainerName; c != "" && apps[c] == nil {
-			apps[c] = a
+		for _, alias := range aliases[name] {
+			apps[alias] = a
 		}
 	}
 	disabled := make([]string, 0, len(proj.DisabledServices))
@@ -286,6 +306,7 @@ func convertAddon(svc types.ServiceConfig, slug, kind, version string, rep *Repo
 
 func convertService(svc types.ServiceConfig, slug string, names []string, addons map[string]addonRef, apps map[string]*appRef, proj *types.Project, opts Options, rep *Report) Service {
 	out := Service{Name: slug}
+	addons, apps = withLinks(svc, addons, apps)
 	app := apps[svc.Name]
 	var sibling *appRef
 	if app.portless() {
@@ -308,8 +329,15 @@ func convertService(svc types.ServiceConfig, slug string, names []string, addons
 			out.Path = p
 			rep.service(svc.Name, "build context %q → path: %q (assumes the compose file sits at the repo root — adjust if not)", svc.Build.Context, p)
 		}
-		if svc.Build.Dockerfile != "" && svc.Build.Dockerfile != "Dockerfile" {
-			rep.flag(svc.Name, "build.dockerfile=%q has no kuso field — kuso builds `Dockerfile` at the service path; rename or move it in the repo", svc.Build.Dockerfile)
+		switch df := path.Clean(svc.Build.Dockerfile); {
+		case svc.Build.DockerfileInline != "":
+			rep.flag(svc.Name, "build.dockerfile_inline NOT imported — kuso builds a Dockerfile from the repo; save it there as `Dockerfile`")
+		case df == "." || df == "Dockerfile":
+		case dockerfileRE.MatchString(df) && !strings.Contains(df, ".."):
+			out.Dockerfile = df
+			rep.service(svc.Name, "build.dockerfile %q → dockerfile: %q", svc.Build.Dockerfile, df)
+		default:
+			rep.flag(svc.Name, "build.dockerfile=%q NOT imported — kuso takes a path below the build context, of letters, digits and . _ / -; move it in the repo and set `dockerfile:`", svc.Build.Dockerfile)
 		}
 		if svc.Build.Target != "" {
 			rep.flag(svc.Name, "build.target=%q has no kuso field — kuso builds the Dockerfile's final stage", svc.Build.Target)
@@ -372,7 +400,9 @@ func convertService(svc types.ServiceConfig, slug string, names []string, addons
 
 	// scale / deploy.replicas → scale.
 	if n, ok := composeReplicas(svc); ok {
-		if n > 0 {
+		if n > 1 && len(out.Volumes) > 0 {
+			rep.flag(svc.Name, "replicas=%d NOT imported — only one pod can use volume `%s`, so the service runs one replica; move the files to object storage (s3 addon) to scale it", n, out.Volumes[0].Name)
+		} else if n > 0 {
 			out.Scale = &Scale{Min: n, Max: n}
 			rep.service(svc.Name, "replicas=%d → scale.min/max=%d", n, n)
 		} else {
@@ -396,6 +426,8 @@ func convertService(svc types.ServiceConfig, slug string, names []string, addons
 	}
 
 	flagCommandAddresses(svc, out.Command, addons, apps, rep)
+	flagFileAddresses(svc, out.Files, addons, apps, rep)
+	flagOneShot(svc, app, rep)
 
 	noteUnmapped(svc, rep)
 	return out
@@ -509,6 +541,21 @@ func convertEnv(svc types.ServiceConfig, addons map[string]addonRef, apps map[st
 	sort.Strings(keys)
 	for _, k := range keys {
 		vp := svc.Environment[k]
+		if k == "PORT" { // the server refuses it: it sets PORT to the service's port
+			switch port := apps[svc.Name].port; {
+			case vp != nil && port == 0 && parsePort(*vp) != 0:
+				rep.flag(svc.Name, "env PORT=%s NOT imported — kuso sets PORT itself; if the service answers on %s, set `port: %s`", *vp, *vp, *vp)
+			case vp != nil && port != 0 && parsePort(*vp) != port:
+				rep.flag(svc.Name, "env PORT=%s NOT imported — kuso sets PORT to the service's port, %d", *vp, port)
+			default:
+				rep.service(svc.Name, "env PORT is the service's port, which kuso sets by itself")
+			}
+			continue
+		}
+		if why := envNameRefused(k); why != "" {
+			rep.flag(svc.Name, "env %s NOT imported — %s; put it in a config file under `files:` or in the image", k, why)
+			continue
+		}
 		if vp == nil {
 			// `- KEY` passes the value through from the compose host's
 			// shell; the import can't see it.
@@ -543,8 +590,8 @@ func convertEnv(svc types.ServiceConfig, addons map[string]addonRef, apps map[st
 			rep.flag(svc.Name, "env %s looks like it points at addon `%s`: %s", k, ch.addon.slug, ch.why)
 		default:
 			env[k] = val
-			for _, name := range addressedNames(val, addons) {
-				rep.flag(svc.Name, "env %s names datastore `%s`, which doesn't resolve in kuso — kept as is; point it at the right `${{ %s.<KEY> }}` by hand", k, name, addons[name].slug)
+			for _, name := range addressedNames(val, addonNames(addons)) {
+				rep.flag(svc.Name, "env %s names datastore `%s`, which doesn't resolve in kuso — kept as is; point it at the right `${{ %s.<KEY> }}` by hand", k, name, addonNames(addons)[name].slug)
 			}
 		}
 	}
@@ -581,6 +628,10 @@ func convertBuildArgs(svc types.ServiceConfig, rep *Report) map[string]string {
 	for k, v := range svc.Build.Args {
 		if v == nil {
 			rep.flag(svc.Name, "build arg %s has no value in compose (host-env pass-through) — set it under `buildArgs:` by hand", k)
+			continue
+		}
+		if !envNameRE.MatchString(k) {
+			rep.flag(svc.Name, "build arg %s NOT imported — kuso takes names of letters, digits and _ that don't start with a digit", k)
 			continue
 		}
 		out[k] = *v

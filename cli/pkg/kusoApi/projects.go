@@ -33,6 +33,7 @@ func esc(s string) string { return url.PathEscape(s) }
 type (
 	CreateProjectRequest   = apiv1.CreateProjectRequest
 	UpdateProjectRequest   = apiv1.UpdateProjectRequest
+	ConfigAsCodePatch      = apiv1.ConfigAsCodePatch
 	RequestLimitsPatch     = apiv1.RequestLimitsPatch
 	UptimePatch            = apiv1.UptimePatch
 	RepoRef                = apiv1.RepoRef

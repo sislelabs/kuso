@@ -7,7 +7,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 
@@ -133,6 +136,11 @@ func registerDomains(server *mcp.Server, client *kusoclient.Client) {
 			if args.ConfirmName != args.Host {
 				return nil, struct{}{}, fmt.Errorf("remove cuts traffic to %s: pass confirmName equal to the hostname (got %q)", args.Host, args.ConfirmName)
 			}
+			if env := strings.TrimSpace(args.Env); env != "" {
+				if err := requireEnvDomain(ctx, client, args.Project, args.Service, env, args.Host); err != nil {
+					return nil, struct{}{}, err
+				}
+			}
 			if err := client.DeleteJSON(ctx, apiPath(append(seg, args.Host)...)); err != nil {
 				return nil, struct{}{}, fmt.Errorf("remove domain: %w", err)
 			}
@@ -146,13 +154,13 @@ func registerDomains(server *mcp.Server, client *kusoclient.Client) {
 
 type manageEnvironmentArgs struct {
 	Project     string         `json:"project"`
-	Service     string         `json:"service" jsonschema:"service short name"`
-	Action      string         `json:"action" jsonschema:"what to do" enum:"create,delete,protect,unprotect,maintenance_on,maintenance_off,override"`
+	Service     string         `json:"service,omitempty" jsonschema:"service short name; empty for create and delete = every service"`
+	Action      string         `json:"action" enum:"create,delete,set_branch,protect,unprotect,maintenance_on,maintenance_off,override"`
 	Name        string         `json:"name" jsonschema:"environment name, e.g. staging; production only for protect and maintenance"`
-	Branch      string         `json:"branch,omitempty" jsonschema:"create: the git branch it deploys (required)"`
+	Branch      string         `json:"branch,omitempty" jsonschema:"create (with service), set_branch: the git branch it deploys"`
 	Host        string         `json:"host,omitempty" jsonschema:"create: custom hostname (default: <service>-<name>.<base domain>)"`
 	SeedFrom    string         `json:"seedFrom,omitempty" jsonschema:"create: copy the databases of this environment, e.g. production (default: empty databases)"`
-	ShareAddons bool           `json:"shareAddons,omitempty" jsonschema:"create: use production's addons instead of its own (no isolation)"`
+	ShareAddons bool           `json:"shareAddons,omitempty" jsonschema:"create: use production's addons (no isolation)"`
 	Username    string         `json:"username,omitempty" jsonschema:"protect: default kuso"`
 	Password    string         `json:"password,omitempty" jsonschema:"protect: empty = kuso generates one and returns it once"`
 	Message     string         `json:"message,omitempty" jsonschema:"maintenance_on: text shown to visitors"`
@@ -160,23 +168,33 @@ type manageEnvironmentArgs struct {
 	Keep        []string       `json:"keep,omitempty" jsonschema:"override: settings it keeps when production changes (scale, sleep, resources, port, command, ...)"`
 	Set         map[string]any `json:"set,omitempty" jsonschema:"override: its own values, e.g. {\"replicaCount\":1}"`
 	Reset       []string       `json:"reset,omitempty" jsonschema:"override: settings that follow production again"`
-	ConfirmName string         `json:"confirmName,omitempty" jsonschema:"required for delete: the environment name typed again"`
-	Confirm     bool           `json:"confirm,omitempty" jsonschema:"must be true to actually create or delete"`
+	ConfirmName string         `json:"confirmName,omitempty" jsonschema:"delete: the environment name again"`
+	Confirm     bool           `json:"confirm,omitempty" jsonschema:"must be true"`
 }
 
 func registerEnvironments(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Create or delete environment", effect: overwrite}, &mcp.Tool{
 		Name:        "manage_environment",
-		Description: "Create a long-lived environment of a service (staging, qa) that deploys a git branch, by default with its own empty databases, or delete one. It starts with production's secret values; the result lists them. Pushes to the branch deploy it; for the first deploy call build with env set to its name (an image service starts on production's image: deploy_image for another tag). delete removes the environment and its own addons with their data, and also needs confirmName. Production can't be deleted. protect puts a password in front of it; maintenance_on answers every visitor with a 503 page (the pods keep running). override keeps settings of a non-production environment as its own (keep/set) or makes them follow production again (reset). REQUIRES confirm=true.",
+		Description: "Create a long-lived environment (staging, qa) of every service, or of one service on a git branch, by default with its own empty databases, or delete one. It starts with production's secret values; the result lists them. Pushes to its branch deploy it; for the first deploy call build with env set to its name (an image service: deploy_image). delete removes the environment and its own addons with their data, and also needs confirmName. protect puts a password in front of it; maintenance_on answers every visitor with a 503 page (the pods keep running). override keeps settings of a non-production environment as its own (keep/set) or makes them follow production again (reset). REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageEnvironmentArgs) (*mcp.CallToolResult, struct{}, error) {
 		if err := refuseMutation(client, "manage_environment", args.Confirm, "it creates or deletes workloads and databases"); err != nil {
 			return nil, struct{}{}, err
 		}
-		if args.Project == "" || args.Service == "" || args.Name == "" {
-			return nil, struct{}{}, errors.New("project, service and name are required")
+		if args.Project == "" || args.Name == "" {
+			return nil, struct{}{}, errors.New("project and name are required")
+		}
+		if args.Service == "" && args.Action != "create" && args.Action != "delete" {
+			return nil, struct{}{}, fmt.Errorf("%s needs service", args.Action)
 		}
 		switch args.Action {
 		case "create":
+			if args.Service == "" {
+				text, err := createProjectEnv(ctx, client, args)
+				if err != nil {
+					return nil, struct{}{}, fmt.Errorf("create environment: %w", err)
+				}
+				return textResult(text), struct{}{}, nil
+			}
 			if args.Branch == "" {
 				return nil, struct{}{}, errors.New("branch is required")
 			}
@@ -216,11 +234,31 @@ func registerEnvironments(server *mcp.Server, client *kusoclient.Client) {
 			if args.Name == "production" {
 				return nil, struct{}{}, errors.New("the production environment can't be deleted")
 			}
+			if args.Service == "" {
+				text, err := deleteProjectEnv(ctx, client, args)
+				if err != nil {
+					return nil, struct{}{}, fmt.Errorf("delete environment: %w", err)
+				}
+				return textResult(text), struct{}{}, nil
+			}
 			cr := args.Project + "-" + shortServiceName(args.Service, args.Project) + "-" + args.Name
 			if err := client.DeleteJSON(ctx, apiPath("api", "projects", args.Project, "envs", cr)); err != nil {
+				var api *kusoclient.APIError
+				if errors.As(err, &api) && api.Status == http.StatusNotFound {
+					err = fmt.Errorf("%w; an environment of the whole project is deleted without service", err)
+				}
 				return nil, struct{}{}, fmt.Errorf("delete environment: %w", err)
 			}
 			return textResult("environment " + cr + " deleted"), struct{}{}, nil
+		case "set_branch":
+			if args.Branch == "" {
+				return nil, struct{}{}, errors.New("branch is required")
+			}
+			path := apiPath("api", "projects", args.Project, "env-groups", args.Name, "services", args.Service, "branch")
+			if err := client.PatchJSON(ctx, path, map[string]string{"branch": args.Branch}, nil); err != nil {
+				return nil, struct{}{}, fmt.Errorf("set branch: %w", err)
+			}
+			return textResult(fmt.Sprintf("%s/%s in %s now deploys %s; deploy it with build env=%s", args.Project, args.Service, args.Name, args.Branch, args.Name)), struct{}{}, nil
 		case "override":
 			text, err := overrideEnv(ctx, client, args)
 			if err != nil {
@@ -234,7 +272,7 @@ func registerEnvironments(server *mcp.Server, client *kusoclient.Client) {
 			}
 			return textResult(text), struct{}{}, nil
 		}
-		return nil, struct{}{}, fmt.Errorf("unknown action %q (want create | delete | protect | unprotect | maintenance_on | maintenance_off | override)", args.Action)
+		return nil, struct{}{}, fmt.Errorf("unknown action %q (want create | delete | set_branch | protect | unprotect | maintenance_on | maintenance_off | override)", args.Action)
 	})
 }
 
@@ -527,21 +565,24 @@ func registerManageBackup(server *mcp.Server, client *kusoclient.Client) {
 // ---------- service lifecycle ----------
 
 type manageServiceArgs struct {
-	Project string    `json:"project"`
-	Service string    `json:"service" jsonschema:"service short name"`
-	Action  string    `json:"action" jsonschema:"what to do" enum:"restart,stop,start,wake,scale,check"`
-	Env     string    `json:"env,omitempty" jsonschema:"restart/wake: environment; empty = production"`
-	Min     *int      `json:"min,omitempty" jsonschema:"scale: minimum replicas, at least 1"`
-	Max     *int      `json:"max,omitempty" jsonschema:"scale: maximum replicas; equal to min = no autoscaling"`
-	Guard   *bool     `json:"guard,omitempty" jsonschema:"check: revert if regressed"`
-	Checks  *[]string `json:"checks,omitempty" jsonschema:"check: PATH[=STATUS][#TEXT] GETs"`
-	Confirm bool      `json:"confirm,omitempty" jsonschema:"must be true; stop takes the service offline until it is started again"`
+	Project     string         `json:"project"`
+	Service     string         `json:"service" jsonschema:"service short name"`
+	Action      string         `json:"action" enum:"restart,stop,start,wake,scale,set,check,delete"`
+	Env         string         `json:"env,omitempty" jsonschema:"restart/wake: environment; empty = production"`
+	Min         *int           `json:"min,omitempty" jsonschema:"scale: minimum replicas, at least 1"`
+	Max         *int           `json:"max,omitempty" jsonschema:"scale: maximum replicas; equal to min = no autoscaling"`
+	Set         map[string]any `json:"set,omitempty" jsonschema:"set: e.g. {\"port\":3000,\"resources\":{\"limits\":{\"memory\":\"1Gi\"}}}"`
+	Guard       *bool          `json:"guard,omitempty" jsonschema:"check: revert if regressed"`
+	Checks      *[]string      `json:"checks,omitempty" jsonschema:"check: PATH[=STATUS][#TEXT] GETs"`
+	WithEnvs    bool           `json:"withEnvironments,omitempty" jsonschema:"delete: also its copies in other environments"`
+	ConfirmName string         `json:"confirmName,omitempty" jsonschema:"delete: the service name again"`
+	Confirm     bool           `json:"confirm,omitempty" jsonschema:"must be true"`
 }
 
 func registerManageService(server *mcp.Server, client *kusoclient.Client) {
-	addTool(server, toolOpts{title: "Restart, stop or scale service", effect: overwrite, idempotent: true}, &mcp.Tool{
+	addTool(server, toolOpts{title: "Restart, stop, scale or delete service", effect: overwrite, idempotent: true}, &mcp.Tool{
 		Name:        "manage_service",
-		Description: "restart rolls an environment's pods on their current image. stop pins the service to zero and shows visitors a stopped page until start; wake brings a sleeping env up. scale sets minimum and maximum replicas. check sets the deploy check. To undo a bad deploy use rollback, not restart. REQUIRES confirm=true.",
+		Description: "restart rolls an environment's pods on their current image. stop pins the service to zero and shows visitors a stopped page until start; wake brings a sleeping env up. scale sets minimum and maximum replicas. set changes the settings named, spelled as in describe_project (command, healthcheck, resources, sleep, release, autoDeployPaused, ...), and keeps the rest; resources, healthcheck and any list are replaced whole. check sets the deploy check. delete (user's explicit wish, confirmName) moves the service to the trash; if environments like staging run copies of it, it answers 409 naming them: ask the user, then withEnvironments. To undo a bad deploy use rollback, not restart. REQUIRES confirm=true.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageServiceArgs) (*mcp.CallToolResult, struct{}, error) {
 		if err := refuseMutation(client, "manage_service", args.Confirm, "it changes what is running"); err != nil {
 			return nil, struct{}{}, err
@@ -579,6 +620,11 @@ func registerManageService(server *mcp.Server, client *kusoclient.Client) {
 				scale["max"] = *args.Max
 			}
 			err = client.PatchJSON(ctx, apiPath(base...), map[string]any{"scale": scale}, nil)
+		case "set":
+			if err := checkSettings(args.Set); err != nil {
+				return nil, struct{}{}, err
+			}
+			err = client.PatchJSON(ctx, apiPath(base...), args.Set, nil)
 		case "check":
 			verify := map[string]any{}
 			if args.Guard != nil {
@@ -595,12 +641,57 @@ func registerManageService(server *mcp.Server, client *kusoclient.Client) {
 				return nil, struct{}{}, errors.New("check needs guard and/or checks")
 			}
 			err = client.PatchJSON(ctx, apiPath(base...), map[string]any{"verify": verify}, nil)
+		case "delete":
+			text, derr := deleteService(ctx, client, args)
+			if derr != nil {
+				return nil, struct{}{}, fmt.Errorf("delete: %w", derr)
+			}
+			return textResult(text), struct{}{}, nil
 		default:
-			return nil, struct{}{}, fmt.Errorf("unknown action %q (want restart | stop | start | wake | scale | check)", args.Action)
+			return nil, struct{}{}, fmt.Errorf("unknown action %q (want restart | stop | start | wake | scale | set | check | delete)", args.Action)
 		}
 		if err != nil {
 			return nil, struct{}{}, fmt.Errorf("%s: %w", args.Action, err)
 		}
 		return textResult(fmt.Sprintf("%s of %s/%s accepted; call wait to see it serving", args.Action, args.Project, args.Service)), struct{}{}, nil
 	})
+}
+
+func deleteService(ctx context.Context, client *kusoclient.Client, args manageServiceArgs) (string, error) {
+	name := shortServiceName(args.Service, args.Project)
+	if args.ConfirmName != name {
+		return "", fmt.Errorf("this removes service %q: pass confirmName equal to its name (got %q)", name, args.ConfirmName)
+	}
+	path := apiPath("api", "projects", args.Project, "services", name)
+	if args.WithEnvs {
+		path += "?withEnvironments=true"
+	}
+	_, msg, err := deleteKept(ctx, client, path)
+	var api *kusoclient.APIError
+	if errors.As(err, &api) && api.Status == http.StatusConflict && !args.WithEnvs && strings.Contains(api.Body, "nvironment") {
+		return "", fmt.Errorf("%w\nnothing was deleted: show the user these environments, and only on their go call delete again with withEnvironments=true", err)
+	}
+	if err != nil {
+		return "", err
+	}
+	return fallback(msg, fmt.Sprintf("service %s/%s deleted", args.Project, name)), nil
+}
+
+// settingTools are the settings with a tool of their own: PATCH replaces
+// their whole list, so naming one entry here would drop the others.
+var settingTools = map[string]string{
+	"domains": "manage_domain", "volumes": "manage_volume", "files": "manage_file", "envVars": "set_env",
+	"subscribedAddons": "subscribe_addon", "stopped": "the stop and start actions", "verify": "the check action",
+}
+
+func checkSettings(set map[string]any) error {
+	if len(set) == 0 {
+		return errors.New("set needs set, the settings to change")
+	}
+	for _, k := range slices.Sorted(maps.Keys(set)) {
+		if tool := settingTools[k]; tool != "" {
+			return fmt.Errorf("change %s with %s", k, tool)
+		}
+	}
+	return nil
 }

@@ -31,7 +31,7 @@ The service is served at `web.shop.example.com`: each service gets `<service>.<p
 - **Environments that match how teams work.** PR previews with cloned, seeded, isolated databases. Long-lived `staging`/`qa` envs that track their own branch and auto-deploy on push. Per-env config overrides that can't rewrite production.
 - **Sleep, wake, stop.** Idle services scale to zero and wake on the next request via the activator. Payment-webhook paths can pin a service warm. Or hard-stop a service (or a whole project) — deliberately off, with a clean "stopped" page, until you say otherwise.
 - **Managed addons with batteries.** Postgres (optionally HA via CloudNativePG — 3 replicas, ~30s failover), Redis/Valkey, MySQL, MongoDB, RabbitMQ, ClickHouse, Redpanda (Kafka API), NATS, S3-compatible storage, Meilisearch, Mailpit. Connection secrets auto-inject; per-service subscriptions keep DB creds out of your public frontend; scheduled and on-demand backups included.
-- **A marketplace for the usual suspects.** `kuso marketplace deploy n8n` — 45 apps including Gitea, Metabase, n8n, Obsidian LiveSync, Plausible, Umami, Uptime Kuma, Vaultwarden, rendered into ordinary kuso services you manage like everything else.
+- **A marketplace for the usual suspects.** `kuso marketplace deploy n8n --set host=n8n.example.com` — 45 apps including Gitea, Metabase, n8n, Obsidian LiveSync, Plausible, Umami, Uptime Kuma, Vaultwarden, rendered into ordinary kuso services you manage like everything else.
 - **Self-healing, not just self-hosting.** `kuso doctor` diagnoses first-run setup (DNS, TLS, webhook delivery). `kuso health` flags stuck helm releases and drift cluster-wide, with one-command remediation. Failed builds come back with a classified cause and a suggested fix (`kuso build why`), not a raw log dump.
 - **Zero-downtime self-update.** Each instance checks GitHub for new releases. When one is out, Settings → Updates shows an Update button once the release is a day old (`KUSO_UPDATE_MIN_AGE_HOURS`), and `kuso upgrade` does the same from the CLI (it upgrades the server, not the CLI, and asks before starting): an in-cluster Job swaps the images, rolls the operator and applies CRDs. Nothing updates until you click or run it. Platform workloads your install customised are not overwritten: the update status and Settings → Health name any that need a manual `kubectl apply`. No ssh from your laptop.
 - **Built to scale up.** Postgres-backed, stateless, multi-replica control plane. Multi-node clusters with token-based bootstrap (NAT-friendly), label-driven placement, auto-cordon on node failure. Point the control plane at managed Postgres when you outgrow the bundled one.
@@ -107,7 +107,7 @@ kuso dev shop web --env staging -- pnpm dev       # run locally with staging's e
 kuso db sql shop db "SELECT count(*) FROM users"  # query an addon without exposing it
 kuso addon-backup download shop db                # on-demand pg_dump to your laptop
 kuso run shop api -- ./bin/console               # one-shot Job with the service's env
-kuso marketplace deploy uptime-kuma --project tools
+kuso marketplace deploy uptime-kuma --project tools --set host=status.example.com
 kuso upgrade --check                              # is a newer kuso out?
 ```
 

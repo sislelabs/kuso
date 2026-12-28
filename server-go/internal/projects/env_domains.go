@@ -16,6 +16,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"regexp"
@@ -160,6 +161,18 @@ func (s *Service) PutEnvDomain(ctx context.Context, project, service, envName st
 	}
 	s.recordEnvDomainsChange(ctx, rev, project, service, envName, before, updated)
 	return updated, nil
+}
+
+// UnbindEnvDomain is RemoveEnvDomain for a person's request. Production serves
+// the service's own domains, so there the host leaves spec.domains as well;
+// otherwise the service goes on listing a host nothing answers.
+func (s *Service) UnbindEnvDomain(ctx context.Context, project, service, envName, host string) (*kube.KusoEnvironment, error) {
+	if svc, env := s.envTarget(ctx, project, service, envName); env == "production" {
+		if _, err := s.RemoveDomain(ctx, project, svc, host); err != nil && !errors.Is(err, ErrNotFound) {
+			return nil, err
+		}
+	}
+	return s.RemoveEnvDomain(ctx, project, service, envName, host)
 }
 
 // RemoveEnvDomain drops a host from env.Spec.AdditionalHosts.

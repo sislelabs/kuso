@@ -13,6 +13,9 @@ func TestPickShellPodPrefersTheCurrentReplicaSet(t *testing.T) {
 	if got := pickShellPod(pods, "old"); got != "old" {
 		t.Errorf("got %s, want the named pod", got)
 	}
+	if got := pickShellPod(pods, "gone"); got != "" {
+		t.Errorf("got %s for a pod that is gone, want none", got)
+	}
 	if got := pickShellPod(pods[:1], ""); got != "old" {
 		t.Errorf("got %s, want old", got)
 	}

@@ -4,6 +4,11 @@
 
 package coolify
 
+import (
+	"encoding/json"
+	"strings"
+)
+
 // Project is a Coolify project — the top-level grouping that holds
 // environments, applications, services, databases.
 type Project struct {
@@ -62,7 +67,41 @@ type Application struct {
 	EnvironmentID           int    `json:"environment_id"`
 	CreatedAt               string `json:"created_at"`
 	UpdatedAt               string `json:"updated_at"`
+
+	// Only reported, never carried over.
+	PreDeploymentCommand   text `json:"pre_deployment_command,omitempty"`
+	PostDeploymentCommand  text `json:"post_deployment_command,omitempty"`
+	LimitsMemory           text `json:"limits_memory,omitempty"`
+	LimitsCPUs             text `json:"limits_cpus,omitempty"`
+	CustomDockerRunOptions text `json:"custom_docker_run_options,omitempty"`
+	CustomNetworkAliases   text `json:"custom_network_aliases,omitempty"`
+	CustomNginxConfig      text `json:"custom_nginx_configuration,omitempty"`
+	HTTPBasicAuthEnabled   text `json:"is_http_basic_auth_enabled,omitempty"`
+	HTTPBasicAuthUsername  text `json:"http_basic_auth_username,omitempty"`
+	SwarmReplicas          text `json:"swarm_replicas,omitempty"`
+
+	// Coolify serves these on their own endpoints; Snapshot fills them in.
+	Storages       []string `json:"-"` // one description per volume or file mount
+	ScheduledTasks []string `json:"-"`
+	// Unchecked names what Snapshot could not read about the app.
+	Unchecked []string `json:"-"`
 }
+
+// text decodes any JSON scalar. Coolify has changed the type of columns
+// between releases, and a setting we only report must not fail the import.
+type text string
+
+func (t *text) UnmarshalJSON(b []byte) error {
+	var s string
+	if json.Unmarshal(b, &s) == nil {
+		*t = text(s)
+		return nil
+	}
+	*t = text(b)
+	return nil
+}
+
+func (t text) on() bool { return t == "true" || t == "1" }
 
 // Service is Coolify's pre-baked one-click stack (a docker-compose
 // under the hood). We classify these as compose and skip — the user
@@ -98,10 +137,8 @@ type Database struct {
 	PostgresDB       string `json:"postgres_db,omitempty"`
 }
 
-// EnvVar is one application/service env var. With a write-scope
-// token both `value` and `real_value` come back populated; we prefer
-// real_value (it's the resolved value, after Coolify's variable-
-// reference expansion).
+// EnvVar is one application/service env var. With a write-scope token both
+// value and real_value come back populated; see EffectiveValue.
 type EnvVar struct {
 	UUID        string `json:"uuid"`
 	Key         string `json:"key"`
@@ -117,15 +154,32 @@ type EnvVar struct {
 	Order       int    `json:"order,omitempty"`
 }
 
-// EffectiveValue picks real_value over value because value can be a
-// reference like "{{ ANOTHER_VAR }}" that Coolify hasn't resolved yet
-// — real_value is what the running container actually sees.
+// EffectiveValue is the value the container sees. value can be a reference
+// like "{{ team.SECRET }}", which only real_value resolves, but real_value is
+// written for a .env file: single-quoted for a literal or multiline variable,
+// backslash-escaped otherwise, with JSON objects and arrays left alone.
 func (e EnvVar) EffectiveValue() string {
-	if e.RealValue != "" {
-		return e.RealValue
+	resolved := e.RealValue
+	if resolved == "" || resolved == e.Value || resolved == "'"+e.Value+"'" || resolved == envEscaper.Replace(e.Value) {
+		return e.Value
 	}
-	return e.Value
+	if e.IsLiteral || e.IsMultiline {
+		if n := len(resolved); n >= 2 && resolved[0] == '\'' && resolved[n-1] == '\'' {
+			return resolved[1 : n-1]
+		}
+		return resolved
+	}
+	if raw := envUnescaper.Replace(resolved); envEscaper.Replace(raw) == resolved {
+		return raw
+	}
+	return resolved // not escaped: JSON, or a Coolify that doesn't escape
 }
+
+// envEscaper is Coolify's escapeEnvVariables.
+var (
+	envEscaper   = strings.NewReplacer(`\`, `\\`, "\r", `\r`, "\t", `\t`, "\x00", `\0`, `"`, `\"`, `'`, `\'`)
+	envUnescaper = strings.NewReplacer(`\\`, `\`, `\r`, "\r", `\t`, "\t", `\0`, "\x00", `\"`, `"`, `\'`, `'`)
+)
 
 // SelectEnvVars normalizes a Coolify app's raw env list into the set
 // kuso should import: it drops Coolify-managed vars (is_coolify) and

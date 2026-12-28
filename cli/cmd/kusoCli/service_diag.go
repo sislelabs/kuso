@@ -345,6 +345,22 @@ func newServiceErrorShowCmd() *cobra.Command {
 	return c
 }
 
+// requireErrorGroup fails when the service has no such group: the server
+// marks any fingerprint. An answer this can't read is left to the server.
+func requireErrorGroup(project, service, fingerprint string) error {
+	resp, err := api.RawGet(fmt.Sprintf("/api/projects/%s/services/%s/errors/%s?since=30d", escPath(project), escPath(service), escPath(fingerprint)))
+	if err := checkRespErr(resp, err); err != nil {
+		return fmt.Errorf("error group: %w", err)
+	}
+	var d struct {
+		Occurrences *[]json.RawMessage `json:"occurrences"`
+	}
+	if json.Unmarshal(resp.Body(), &d) != nil || d.Occurrences == nil || len(*d.Occurrences) > 0 {
+		return nil
+	}
+	return fmt.Errorf("%s/%s has no error group %s in the last 30 days; list them with: kuso service errors %s %s --since 30d --resolved", project, service, fingerprint, project, service)
+}
+
 // newServiceErrorResolveCmd mints `errors resolve` (POST) or, with reopen,
 // `errors reopen` (DELETE). A resolved group is hidden from the list and
 // the counts until a newer occurrence arrives.
@@ -369,6 +385,9 @@ func newServiceErrorResolveCmd(reopen bool) *cobra.Command {
 			method := "POST"
 			if reopen {
 				method = "DELETE"
+			}
+			if err := requireErrorGroup(args[0], args[1], args[2]); err != nil {
+				return err
 			}
 			resp, err := api.Raw(method, path, nil, nil)
 			if err := checkRespErr(resp, err); err != nil {
