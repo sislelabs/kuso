@@ -492,13 +492,15 @@ var envUnsetCmd = &cobra.Command{
 // Secrets are mounted into the running pod via envFromSecrets on the
 // KusoEnvironment. There are two scopes:
 //
-//   - shared (default): one Secret per service, mounted on every env.
+//   - shared (default): one Secret per service, read by its production and
+//     by environments added to it. Not by previews, nor by an environment
+//     made with "kuso environment create": its copy has a Secret of its own.
 //   - per-env (--env <name>): a Secret only mounted on that env. Per-env
 //     values OVERRIDE shared, since shared is mounted first.
 //
 // Examples:
 //   kuso secret set hello web DATABASE_URL postgres://...
-//     # shared — every env gets it (production + every preview)
+//     # shared
 //   kuso secret set hello web SENTRY_DSN $prodDsn --env production
 //     # only the production env sees this
 //   kuso secret set hello web FEATURE_X 1 --env preview-pr-42
@@ -537,10 +539,7 @@ var secretListCmd = &cobra.Command{
 		case "json":
 			return jsonOut(data)
 		default:
-			scope := "all environments"
-			if secretEnvFlag != "" {
-				scope = secretEnvFlag
-			}
+			scope := reachOfSecret(args[0], args[1], "").String()
 			if len(data.Keys) == 0 {
 				fmt.Printf("(no secrets in scope %q)\n", scope)
 				return nil
@@ -559,7 +558,11 @@ var secretSetCmd = &cobra.Command{
 	Short: "Set or replace a secret value (default scope: shared; --env to scope to one env)",
 	Long: `Set or replace a secret value. VALUE "-" reads it from stdin and
 --from-file reads it from a file, which keeps it out of shell history
-and the process list.`,
+and the process list.
+
+Without --env it reaches production and the environments added to the
+service, not previews or environments made with "kuso environment create":
+those keep their own values, set with --env <name>. The output names both.`,
 	Example: `  pbpaste | kuso secret set shop api STRIPE_KEY -
   kuso secret set shop api TLS_KEY --from-file ./tls.key
   kuso secret generate shop api JWT_SECRET`,
@@ -611,11 +614,9 @@ and the process list.`,
 		if resp.StatusCode() >= 300 {
 			return checkRespErr(resp, nil)
 		}
-		scope := "all environments"
-		if secretEnvFlag != "" {
-			scope = secretEnvFlag
-		}
-		fmt.Printf("secret %s set on %s/%s [%s]\n", args[2], args[0], args[1], scope)
+		reach := reachOfSecret(args[0], args[1], args[2])
+		fmt.Printf("secret %s set on %s/%s [%s]\n", args[2], args[0], displayService(args[1]), reach)
+		reach.noteSeparate(cmd.ErrOrStderr())
 		return nil
 	},
 }
@@ -638,20 +639,18 @@ var secretUnsetCmd = &cobra.Command{
 		}
 		// Same guard as the twin `env unset` — the value is gone for good
 		// and the pods roll.
-		scope := "all environments"
-		if secretEnvFlag != "" {
-			scope = secretEnvFlag
-		}
+		reach := reachOfSecret(args[0], args[1], args[2])
 		if err := confirmDestructive(secretUnsetYes,
 			fmt.Sprintf("Unset secret %s on %s/%s [%s]? Pods will roll and the value is not recoverable.",
-				args[2], args[0], args[1], scope)); err != nil {
+				args[2], args[0], displayService(args[1]), reach)); err != nil {
 			return err
 		}
 		resp, err := api.UnsetSecret(args[0], args[1], args[2], secretEnvFlag)
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}
-		fmt.Printf("secret %s unset on %s/%s [%s]\n", args[2], args[0], args[1], scope)
+		fmt.Printf("secret %s unset on %s/%s [%s]\n", args[2], args[0], displayService(args[1]), reach)
+		reach.noteSeparate(cmd.ErrOrStderr())
 		return nil
 	},
 }
@@ -831,7 +830,7 @@ func init() {
 	rootCmd.AddCommand(secretCmd)
 	secretCmd.AddCommand(secretListCmd, secretSetCmd, secretUnsetCmd)
 	secretCmd.PersistentFlags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
-	secretCmd.PersistentFlags().StringVar(&secretEnvFlag, "env", "", "scope to one `environment` by name (e.g. production, staging, preview-pr-12); empty = shared across all envs")
+	secretCmd.PersistentFlags().StringVar(&secretEnvFlag, "env", "", "scope to one `environment` by name (e.g. production, staging, preview-pr-12); empty = the service's shared value")
 	secretSetCmd.Flags().StringVar(&secretSetFromFile, "from-file", "", "read the value from this `path`")
 	secretSetCmd.Flags().BoolVar(&secretForceFlag, "force", false, "override the shadow check (set even if a project-shared secret with the same key exists)")
 	secretUnsetCmd.Flags().BoolVarP(&secretUnsetYes, "yes", "y", false, "skip the confirmation prompt")

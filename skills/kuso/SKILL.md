@@ -71,7 +71,7 @@ Details are in `references/`, next to this file. Open the one that matches and s
 | `service set/add --release-cmd` | same as `--cmd` |
 | `service set --command` | one command line, or repeated once per argv word; `''` clears |
 | `env set` | `KEY=VALUE …`, `--env <name>` for one environment |
-| `secret set` | `<p> <s> KEY [VALUE]`, VALUE `-` = stdin |
+| `secret set` | `<p> <s> KEY [VALUE]`, VALUE `-` = stdin; without `--env` it reaches production, not staging copies or previews (the output names them) |
 | `shared-secret set` | one `KEY=value` per call |
 | `cron run`, `cron runs`, `cron logs` | `<p> <name>` for a project cron, `<p> <service> <name>` for a service cron |
 | `logs search` | the text is `--q "…"` (or `-q`), not positional; at least 3 characters; repeat it for lines with any of up to 10 texts |
