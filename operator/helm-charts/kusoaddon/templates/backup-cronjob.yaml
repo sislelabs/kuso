@@ -200,6 +200,7 @@ spec:
                   # still runs; the exit happens at the end with the rest.
                   # DBLIST_OK=0 means ALL_DBS is unknown, not empty: nothing
                   # may treat a series as belonging to a dropped DB then.
+                  {{- include "kusoaddon.backupDBKeyFn" . | nindent 18 }}
                   FAILED_DBS=""; DBLIST_OK=1
                   # kuso_drill_<unix time> is a restore drill's scratch copy.
                   # A drill Job is stopped after 6h, so one a day old was left
@@ -231,7 +232,7 @@ spec:
                     # Line by line: a database name may contain spaces.
                     printf '%s\n' "${OTHER_DBS}" > /tmp/other-dbs
                     while IFS= read -r DB <&3; do
-                      DBKEY="${PROJECT}/${ADDON}/${TS}.db-${DB}.sql.gz"
+                      DBKEY="${PROJECT}/${ADDON}/${TS}.db-$(db_key "${DB}").sql.gz"
                       if landed "${DBKEY}.manifest.json"; then continue; fi
                       echo "==> dumping ${DB} -> s3://${BUCKET}/${DBKEY}"
                       # Per-DB failure must not abort the run: the primary
@@ -966,6 +967,7 @@ spec:
                   fi
 
                   # Other databases, each under its own key, as for postgres.
+                  {{- include "kusoaddon.backupDBKeyFn" . | nindent 18 }}
                   FAILED_DBS=""; DBLIST_OK=1
                   if ! ALL_DBS=$(my -e "SHOW DATABASES"); then
                     echo "ERROR: could not list the databases on ${ADDON}; only ${MYSQL_DB} was dumped" >&2
@@ -975,7 +977,7 @@ spec:
                   # Line by line: a database name may contain spaces.
                   printf '%s\n' "${OTHER_DBS}" | sed '/^$/d' > /tmp/other-dbs
                   while IFS= read -r DB <&3; do
-                    DBKEY="${PROJECT}/${ADDON}/${TS}.db-${DB}.sql.gz"
+                    DBKEY="${PROJECT}/${ADDON}/${TS}.db-$(db_key "${DB}").sql.gz"
                     if landed "${DBKEY}.manifest.json"; then continue; fi
                     echo "==> dumping ${DB} -> s3://${BUCKET}/${DBKEY}"
                     if ! my_dump "${DB}" /tmp/db.sql.gz; then

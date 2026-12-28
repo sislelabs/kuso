@@ -176,9 +176,10 @@ pg_target_ready() {
   else pg_isready -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -q; fi
 }
 ` + StripPreambleGUCsShell + pgOwnershipFilterShell + stripRoleGrantsShell + pgReplaceShell + stripExtsShell + OneTransactionShell + `
+# By PGDATABASE: an argument with a "=" in it is read as connection settings.
 pg_apply() {
   if [ -n "${RESTORE_DSN}" ]; then psql -v ON_ERROR_STOP=1 "${RESTORE_DSN}"
-  else PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" "${POSTGRES_DB}"; fi
+  else PGDATABASE="${POSTGRES_DB}" PGPASSWORD="${POSTGRES_PASSWORD}" psql -v ON_ERROR_STOP=1 -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}"; fi
 }
 _i=0
 until pg_target_ready; do
@@ -199,7 +200,7 @@ fi
 # neither drop nor create pgvector or PostGIS, and the dump does both.
 pg_query() {
   if [ -n "${RESTORE_DSN}" ]; then psql -X -qAt "${RESTORE_DSN}" -c "$1"
-  else PGPASSWORD="${POSTGRES_PASSWORD}" PGOPTIONS="-c search_path=pg_catalog" psql -X -qAt -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -d "${POSTGRES_DB}" -c "$1"; fi
+  else PGDATABASE="${POSTGRES_DB}" PGPASSWORD="${POSTGRES_PASSWORD}" PGOPTIONS="-c search_path=pg_catalog" psql -X -qAt -h "${POSTGRES_HOST}" -U "${POSTGRES_USER}" -c "$1"; fi
 }
 EXTS=" $(pg_query ` + shellQuote(keptExtsSQL) + ` | tr '\n' ' ')"
 if [ "${EXTS}" != " " ]; then echo "==> keeping the extensions this database already has:${EXTS}"; fi
@@ -726,16 +727,16 @@ else
 fi
 # A per-database dump onto a server without that database, as for postgres.
 # The app user is granted a database made here, as on its own (GRANT reads _
-# in a database name as a wildcard).
+# and % in a database name as wildcards).
 if [ "${RESTORE_CREATE_DB:-}" = 1 ]; then
   if [ -n "${MYSQL_ADMIN_USER:-}" ] && admin -e "SHOW DATABASES" > /tmp/dbs 2>/dev/null; then
     if ! grep -qxF -e "${MYSQL_DB}" /tmp/dbs; then
       echo "==> creating database ${MYSQL_DB}"
       admin -e "CREATE DATABASE ` + "\\`${MYSQL_DB}\\`" + `"
-      GRANT_DB=$(printf '%s' "${MYSQL_DB}" | sed 's/_/\\_/g')
+      GRANT_DB=$(printf '%s' "${MYSQL_DB}" | sed 's/[_%]/\\&/g')
       admin -e "GRANT ALL ON ` + "\\`${GRANT_DB}\\`.* TO \\`${MYSQL_USER}\\`@\\`%\\`" + `"
     fi
-  elif ! MYSQL_PWD="${MYSQL_PASSWORD}" mysql --skip-ssl-verify-server-cert -N -B -h "${MYSQL_HOST}" -u "${MYSQL_USER}" "${MYSQL_DB}" -e "SELECT 1" >/dev/null 2>&1; then
+  elif ! MYSQL_PWD="${MYSQL_PASSWORD}" mysql --skip-ssl-verify-server-cert -N -B -h "${MYSQL_HOST}" -u "${MYSQL_USER}" --database="${MYSQL_DB}" -e "SELECT 1" >/dev/null 2>&1; then
     echo "==> database ${MYSQL_DB} does not exist here (or ${MYSQL_USER} may not use it) and the admin can't sign in to create it; create it first, then run the restore again" >&2
     exit 1
   fi
@@ -745,7 +746,7 @@ definers() {
   LC_ALL=C awk -v to="${DEFINER_TO}" '/^INSERT INTO / { print; next } { gsub(/DEFINER=` + "`[^`]*`@`[^`]*`" + `/, "DEFINER=" to); print }'
 }
 gunzip -c /tmp/dump.sql.gz | LC_ALL=C awk -f /tmp/generated.awk | definers \
-  | MYSQL_PWD="${RESTORE_PASSWORD}" mysql --skip-ssl-verify-server-cert --max-allowed-packet=1G -h "${MYSQL_HOST}" -u "${RESTORE_USER}" "${MYSQL_DB}"
+  | MYSQL_PWD="${RESTORE_PASSWORD}" mysql --skip-ssl-verify-server-cert --max-allowed-packet=1G -h "${MYSQL_HOST}" -u "${RESTORE_USER}" --database="${MYSQL_DB}"
 echo "==> done"
 `
 }
