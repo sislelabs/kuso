@@ -435,14 +435,25 @@ git remote set-url origin "$(printf '%s' ` + shellQuote(repoURL) + ` | sed -E 's
 
 // submoduleScript fetches the checkout's submodules after origin lost its
 // credentials, without them: the clone token can read other repos on the
-// host, and .gitmodules is whatever the branch (or a fork's PR) says. A
+// host, and .gitmodules is whatever the branch (or a fork's PR) says. SSH
+// URLs are fetched over https, since the build has no key either. A
 // submodule that can't be fetched anonymously is named in a warning
 // rather than failing a build that never had it.
 const submoduleScript = `if [ -f .gitmodules ]; then
+  unset KUSO_GIT_TOKEN AUTH_URL
   echo "fetching submodules"
+  origin="$(git remote get-url origin | sed -nE 's|^(https?://[^/]+/).*|\1|p')"
+  host="$(printf '%s' "$origin" | sed -E 's|^https?://([^/]+)/$|\1|')"
+  set --
+  for h in "$host" "${host%:*}" github.com gitlab.com bitbucket.org codeberg.org $(git config -f .gitmodules --get-regexp '^submodule\..*\.url$' |
+      sed -nE 's#^[^ ]+ (ssh://)?git@([A-Za-z0-9.-]+)[:/].*#\2#p'); do
+    [ -n "$h" ] || continue
+    case "$h" in "$host"|"${host%:*}") base="$origin" ;; *) base="https://$h/" ;; esac
+    set -- "$@" -c "url.$base.insteadOf=git@$h:" -c "url.$base.insteadOf=ssh://git@$h/"
+  done
   git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | while read -r _ p; do
-    git submodule update --init --recursive --depth 1 -- "$p" ||
-      echo "WARNING: submodule $p could not be fetched (only public submodules are); the build continues without it"
+    git "$@" submodule update --init --recursive --depth 1 -- "$p" ||
+      echo "WARNING: submodule $p could not be fetched over https without credentials (only public submodules are); the build continues without it"
   done
 fi
 `
@@ -1232,15 +1243,35 @@ if [ -z "$(ls -A "$OUTPUT_DIR")" ]; then
   exit 1
 fi
 # buildkit reads this file in place of the repo's .dockerignore. It keeps
-# the repo's patterns except those naming OUTPUT_DIR or a folder above it:
-# repos often ignore their own build output (dist, build), which is
-# exactly what the COPY ships.
+# the repo's patterns except those matching OUTPUT_DIR or a folder above it
+# (dist, **/dist, dist*, *): repos often ignore their own build output, which
+# is exactly what the COPY ships. Patterns for files inside it still count.
 {
   if [ -f .dockerignore ]; then
     awk -v out="$OUTPUT_DIR" '
       function norm(p) { sub(/^[ \t]+/, "", p); sub(/[ \t\r]+$/, "", p); sub(/^\.?\//, "", p); sub(/\/(\*\*?)?$/, "", p); return p }
+      function regex(p,   i, c, r) {
+        r = "^"
+        for (i = 1; i <= length(p); i++) {
+          c = substr(p, i, 1)
+          if (substr(p, i, 3) == "**/") { r = r "(.*/)?"; i += 2 }
+          else if (substr(p, i, 2) == "**") { r = r ".*"; i++ }
+          else if (c == "*") r = r "[^/]*"
+          else if (c == "?") r = r "[^/]"
+          else if (index(".+(){}|$", c)) r = r "[" c "]"
+          else if (c == "^") r = r "\\^"
+          else r = r c
+        }
+        return r "$"
+      }
+      function covers(p,   i, r) {
+        if (p == "" || p ~ /^[!#]/) return 0
+        r = regex(p)
+        for (i = 1; i <= length(out); i++) if (substr(out, i + 1, 1) ~ /^\/?$/ && substr(out, 1, i) ~ r) return 1
+        return 0
+      }
       BEGIN { out = norm(out) }
-      { p = norm($0); if (out != "." && p != "" && (p == out || index(out, p "/") == 1)) next; print }
+      { if (out != "." && covers(norm($0))) next; print }
     ' .dockerignore
   fi
   printf '.git\n'
@@ -1400,11 +1431,15 @@ if [ -n "${KUSO_SECRET_SCOPE:-}" ] && [ -f "$CTX/$DF" ] && grep -qi 'type=secret
         buf[1] = substr(buf[1], 1, RLENGTH) " " m substr(buf[1], RLENGTH + 1)
       }
       for (i = 1; i <= n; i++) print buf[i]
-      if (match(t, /<<-?["'"'"']?[A-Za-z_][A-Za-z0-9_]*/)) {
-        hd = substr(t, RSTART + 2, RLENGTH - 2)
-        sub(/^-/, "", hd); gsub(/["'"'"']/, "", hd)
-      }
+      hd = heredoc(t)
       n = 0; inrun = 0
+    }
+    # Only a word of its own opens one: not the << of $((1<<N)).
+    function heredoc(s) {
+      if (!match(s, /[ \t\n][0-9]*<<-?["'"'"']?[A-Za-z_][A-Za-z0-9_]*/)) return ""
+      s = substr(s, RSTART, RLENGTH)
+      sub(/^[ \t\n][0-9]*<<-?["'"'"']?/, "", s)
+      return s
     }
     function continued(s) {
       sub(/[ \t]+$/, "", s)
@@ -1431,11 +1466,7 @@ if [ -n "${KUSO_SECRET_SCOPE:-}" ] && [ -f "$CTX/$DF" ] && grep -qi 'type=secret
         flush(); next
       }
       print
-      if (match($0, /^[ \t]*[A-Za-z]+[ \t].*<<-?["'"'"']?[A-Za-z_][A-Za-z0-9_]*/)) {
-        match($0, /<<-?["'"'"']?[A-Za-z_][A-Za-z0-9_]*/)
-        hd = substr($0, RSTART + 2, RLENGTH - 2)
-        sub(/^-/, "", hd); gsub(/["'"'"']/, "", hd)
-      }
+      if (tolower($0) ~ /^[ \t]*(add|copy|onbuild)[ \t]/) hd = heredoc($0)
     }
     END { if (n) flush() }
   ' "$CTX/$DF" > /tmp/kuso-df/Dockerfile && [ -s /tmp/kuso-df/Dockerfile ]; then

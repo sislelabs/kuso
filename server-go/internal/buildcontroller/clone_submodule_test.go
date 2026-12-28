@@ -2,6 +2,7 @@ package buildcontroller
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/cgi"
 	"net/http/httptest"
@@ -21,6 +22,8 @@ import (
 // clone token, which can read other repos on the host and would go
 // wherever .gitmodules (a fork PR's included) points; a private one is
 // named in a warning.
+//
+// SSH URLs count too: they are fetched over https (deploy-8).
 func TestCloneScript_FetchesSubmodules(t *testing.T) {
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
@@ -61,13 +64,9 @@ func TestCloneScript_FetchesSubmodules(t *testing.T) {
 	app := repo("app", "index.html")
 	git(app, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, "vendor/lib")
 	git(app, "-c", "protocol.file.allow=always", "submodule", "add", "-q", secret, "vendor/secret")
-	git(app, "config", "-f", ".gitmodules", "submodule.vendor/lib.url", "../lib.git")
-	git(app, "config", "-f", ".gitmodules", "submodule.vendor/secret.url", "../private/secret.git")
-	git(app, "add", ".")
-	git(app, "commit", "-q", "-m", "submodules")
-	sha := git(app, "rev-parse", "HEAD")
-	git(root, "clone", "-q", "--bare", app, filepath.Join(root, "repo.git"))
-
+	for i := range 4 {
+		git(app, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, fmt.Sprintf("vendor/ssh%d", i))
+	}
 	var tokenSentToSubmodule atomic.Bool
 	backend := &cgi.Handler{Path: gitBin, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -83,6 +82,18 @@ func TestCloneScript_FetchesSubmodules(t *testing.T) {
 		backend.ServeHTTP(w, r)
 	}))
 	t.Cleanup(srv.Close)
+
+	git(app, "config", "-f", ".gitmodules", "submodule.vendor/lib.url", "../lib.git")
+	git(app, "config", "-f", ".gitmodules", "submodule.vendor/secret.url", "../private/secret.git")
+	host := strings.TrimPrefix(srv.URL, "https://")
+	bare, _, _ := strings.Cut(host, ":")
+	for i, url := range []string{"git@" + host + ":lib.git", "ssh://git@" + host + "/lib.git", "git@" + bare + ":lib.git", "ssh://git@" + bare + "/private/secret.git"} {
+		git(app, "config", "-f", ".gitmodules", fmt.Sprintf("submodule.vendor/ssh%d.url", i), url)
+	}
+	git(app, "add", ".")
+	git(app, "commit", "-q", "-m", "submodules")
+	sha := git(app, "rev-parse", "HEAD")
+	git(root, "clone", "-q", "--bare", app, filepath.Join(root, "repo.git"))
 
 	b := baseBuild()
 	b.Spec.GithubInstallationID = 1
@@ -103,6 +114,14 @@ func TestCloneScript_FetchesSubmodules(t *testing.T) {
 	}
 	if got, err := os.ReadFile(filepath.Join(ws, "src", "vendor", "lib", "lib.txt")); err != nil || string(got) != "from lib" {
 		t.Fatalf("public submodule file = %q, %v; want its content\n%s", got, err, out)
+	}
+	for i := range 3 {
+		if got, err := os.ReadFile(filepath.Join(ws, "src", "vendor", fmt.Sprintf("ssh%d", i), "lib.txt")); err != nil || string(got) != "from lib" {
+			t.Errorf("public submodule ssh%d = %q, %v; want it fetched over https\n%s", i, got, err, out)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(ws, "src", "vendor", "ssh3", "secret.txt")); err == nil {
+		t.Error("private submodule with an ssh URL was fetched")
 	}
 	if _, err := os.Stat(filepath.Join(ws, "src", "vendor", "secret", "secret.txt")); err == nil {
 		t.Error("private submodule was fetched")
