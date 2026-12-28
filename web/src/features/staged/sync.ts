@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 import { SLOW_POLL_MS } from "@/lib/polling";
 import { useProjectRole } from "@/features/auth/hooks";
-import { adoptStagedService, discardService, getStagedState, hasUnpersistedStaged, isSending, onStagedReset, persistable, subscribeStaged } from "./store";
+import { adoptStagedService, discardService, getStagedState, hasUnpersistedStaged, isSending, onStagedReset, persistable, subscribeStaged, SYNCED_KEY } from "./store";
 import type { StagedService } from "./types";
 
 // The server copy of staged edits (GET/PUT/DELETE /api/projects/{p}/staged).
@@ -35,7 +35,6 @@ async function putRemoteStaged(project: string, service: string, data: StagedSer
 export const remoteStagedQueryKey = (project: string) => ["projects", project, "staged"] as const;
 
 const DEBOUNCE_MS = 700;
-const SYNCED_KEY = "kuso.staged.synced";
 // What the server last has, per "project/service", as storedForm gives it
 // ("" = nothing). Kept in sessionStorage next to the edits: after a reload
 // it is what tells an edit still waiting to be sent from one that another
