@@ -1,6 +1,6 @@
 // Per-PR reviewer page state (v0.17.0). See schema.sql for the
-// table definition. Rows are created by the dispatcher on PR open
-// when at least one service in the project has spec.previews.reviewUrl=true.
+// table definition. Rows are created by the dispatcher when a
+// PR gets its first preview.
 // They're updated when the reviewer clicks Approve / Request Changes /
 // Deny on the public reviewer page, which the dispatcher then posts on the
 // pull request (github.AnnounceReviewDecision).

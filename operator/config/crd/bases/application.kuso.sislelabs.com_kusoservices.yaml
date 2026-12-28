@@ -548,23 +548,20 @@ spec:
                   description: |
                     Per-service preview config. `disabled` excludes the
                     service from PR previews entirely (workers, crons,
-                    internal-only services). `reviewUrl` flags this
-                    service as a reviewer-facing surface so kuso emits
-                    its preview URL on the reviewer page + the magic-
-                    link email. `seed` runs once after addons reach
-                    Ready (typical: `npm run db:seed`). `previewEnvVars`
-                    overlays preview-only env vars on top of whatever
-                    is inherited from the baseEnv.
+                    internal-only services). `seed` runs once after
+                    addons reach Ready (typical: `npm run db:seed`).
                   properties:
                     disabled:
                       type: boolean
                       default: false
                     reviewUrl:
+                      description: Unused since v0.61.1; kept because CRD changes must stay additive.
                       type: boolean
                       default: false
                     seed:
                       type: string
                     previewEnvVars:
+                      description: Unused since v0.61.1; kept because CRD changes must stay additive.
                       type: array
                       items:
                         type: object

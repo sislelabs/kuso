@@ -208,10 +208,6 @@ func InheritOverrides(preview, base *kube.KusoEnvironmentSpec) {
 		return
 	}
 	out := kube.KusoEnvOverrides{VarsUnset: slices.Clone(base.Overrides.VarsUnset), BuildArgs: maps.Clone(base.Overrides.BuildArgs)}
-	// previewEnvVars can give previews a variable the base goes without.
-	out.VarsUnset = slices.DeleteFunc(out.VarsUnset, func(n string) bool {
-		return slices.ContainsFunc(preview.EnvVars, func(v kube.KusoEnvVar) bool { return v.Name == n })
-	})
 	for _, g := range base.Overrides.Fields {
 		if !IsOverrideFieldGroup(g) || slices.Contains(previewOwnGroups, g) {
 			continue

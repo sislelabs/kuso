@@ -430,11 +430,6 @@ func (r *rename) newService(st *renameState) *kube.KusoService {
 	}
 	spec := st.svc.Spec
 	spec.EnvVars, _ = r.hosts.vars(renameSecretRefs(spec.EnvVars, r.renamedSecrets(st)))
-	if spec.Previews != nil {
-		p := *spec.Previews
-		p.PreviewEnvVars, _ = r.hosts.vars(p.PreviewEnvVars)
-		spec.Previews = &p
-	}
 	return &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:            serviceCRName(r.project, r.newN),

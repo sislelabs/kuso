@@ -123,14 +123,13 @@ func WithholdProductionConns(next, prev []string, all []kube.KusoAddon, envScope
 // list is clean (ISO-1/ISO-2). It runs after the clone rescope, so a
 // production conn still referenced has no clone for this env.
 //
-//   - preview envs: a ref to a conn not SharedWithPreviews is dropped
-//     unless optIn (previews.previewEnvVars) names that var and Secret; a
+//   - preview envs: a ref to a conn not SharedWithPreviews is dropped; a
 //     native s3 ref moves to its PreviewReadOnlyConn.
 //   - named envs that own at least one clone, or own their addons: a ref to
 //     a conn WithheldFromNamedEnv is dropped unless the env already read it,
 //     through the same var (prevVars) or a whole-Secret mount (prevFrom).
 //   - production and named envs without clones are untouched.
-func WithholdProductionConnRefs(vars, prevVars []kube.KusoEnvVar, prevFrom []string, all []kube.KusoAddon, envScope string, preview, owns bool, optIn []kube.KusoEnvVar) (kept []kube.KusoEnvVar, withheld []string) {
+func WithholdProductionConnRefs(vars, prevVars []kube.KusoEnvVar, prevFrom []string, all []kube.KusoAddon, envScope string, preview, owns bool) (kept []kube.KusoEnvVar, withheld []string) {
 	if !preview && (envScope == "" || envScope == "production") {
 		return vars, nil
 	}
@@ -164,10 +163,8 @@ func WithholdProductionConnRefs(vars, prevVars []kube.KusoEnvVar, prevFrom []str
 		switch {
 		case !ok:
 		case preview && !SharedWithPreviews(a):
-			if !hasRef(optIn, v.Name, conn) {
-				withheld = append(withheld, v.Name+"->"+conn)
-				continue
-			}
+			withheld = append(withheld, v.Name+"->"+conn)
+			continue
 		case preview && PreviewReadOnlyConn(a) != "":
 			v = withSecretRefName(v, PreviewReadOnlyConn(a))
 		case !preview && WithheldFromNamedEnv(a, owns) && !hasRef(prevVars, v.Name, conn) && !slices.Contains(prevFrom, conn):
@@ -284,24 +281,13 @@ func ScrubPreviewSharedMounts(list []string, project string) []string {
 
 // DropPreviewSharedRefs removes a preview's env vars that read a shared
 // Secret through secretKeyRef (the per-key sharedEnvKeys subscription it
-// would otherwise inherit, ISO-2). A var the service lists in its
-// previews.previewEnvVars as a shared-secret ref is the explicit opt-in and
-// stays.
-func DropPreviewSharedRefs(vars []kube.KusoEnvVar, project string, optIn []kube.KusoEnvVar) []kube.KusoEnvVar {
+// would otherwise inherit, ISO-2).
+func DropPreviewSharedRefs(vars []kube.KusoEnvVar, project string) []kube.KusoEnvVar {
 	shared := kube.SharedSecretNames(project)
-	refName := func(v kube.KusoEnvVar) string {
+	return slices.DeleteFunc(slices.Clone(vars), func(v kube.KusoEnvVar) bool {
 		ref, _ := v.ValueFrom["secretKeyRef"].(map[string]any)
 		name, _ := ref["name"].(string)
-		return name
-	}
-	allowed := map[string]bool{}
-	for _, v := range optIn {
-		if slices.Contains(shared, refName(v)) {
-			allowed[v.Name] = true
-		}
-	}
-	return slices.DeleteFunc(slices.Clone(vars), func(v kube.KusoEnvVar) bool {
-		return slices.Contains(shared, refName(v)) && !allowed[v.Name]
+		return slices.Contains(shared, name)
 	})
 }
 

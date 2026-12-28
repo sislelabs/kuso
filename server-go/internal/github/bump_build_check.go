@@ -22,11 +22,7 @@ func BumpGetsPreview(proj *kube.KusoProject, svc *kube.KusoService) bool {
 	if proj.Spec.Previews == nil || !proj.Spec.Previews.Enabled {
 		return false
 	}
-	if svc.Spec.Previews != nil && svc.Spec.Previews.Disabled {
-		return false
-	}
-	_, ok := PreviewTrigger(proj.Spec.Previews, builds.EffectiveDefaultBranch(proj, svc))
-	return ok
+	return svc.Spec.Previews == nil || !svc.Spec.Previews.Disabled
 }
 
 var fullSHA = regexp.MustCompile(`^[0-9a-f]{40}$`)

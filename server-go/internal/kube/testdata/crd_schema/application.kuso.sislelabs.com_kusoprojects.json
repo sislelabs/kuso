@@ -243,7 +243,7 @@
             "properties": {
               "allowForkPreviews": {
                 "default": false,
-                "description": "Opt INTO building preview envs for PRs from a fork opened by an untrusted author. Dangerous: a fork PR runs attacker-supplied build/seed code in-cluster with the project's production addon + shared secrets mounted. Default false — fork PRs are skipped unless the author is a repo OWNER/MEMBER/COLLABORATOR. Only enable for private/trusted repos.",
+                "description": "Unused since v0.61.1; kept because CRD changes must stay additive.",
                 "type": "boolean"
               },
               "baseDomain": {
@@ -285,7 +285,7 @@
                 "type": "object"
               },
               "defaultReviewerEmail": {
-                "description": "Address kuso sends the magic-link reviewer URL to when the PR has no `reviewer:\u003cemail\u003e` label. Empty = no email; operator gets the URL only from the dashboard + GitHub PR comment.",
+                "description": "Unused since v0.61.1; kept because CRD changes must stay additive.",
                 "type": "string"
               },
               "enabled": {
@@ -309,7 +309,7 @@
                 "type": "boolean"
               },
               "triggers": {
-                "description": "Gate preview-env spawn on PR target branch. Empty = pre-v0.17 behavior (spawn on every PR). Non-empty = only PRs targeting one of the listed branches spawn a preview; the matched entry's baseEnv selects which existing env to clone env-vars and addon subscriptions from.",
+                "description": "Unused since v0.61.1; kept because CRD changes must stay additive.",
                 "items": {
                   "properties": {
                     "baseEnv": {

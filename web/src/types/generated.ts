@@ -351,9 +351,6 @@ export interface KusoPreviewsSpec {
   enabled?: boolean;
   ttlDays?: number;
   baseDomain?: string;
-  triggers?: KusoPreviewTrigger[];
-  defaultReviewerEmail?: string;
-  allowForkPreviews?: boolean;
   skipDrafts?: boolean;
   requireLabel?: string;
   basicAuthSecret?: string;
@@ -515,9 +512,7 @@ export interface KusoServiceGithubSpec {
 
 export interface KusoServicePreviews {
   disabled?: boolean;
-  reviewUrl?: boolean;
   seed?: string;
-  previewEnvVars?: KusoEnvVar[];
 }
 
 export interface KusoReleaseSpec {
@@ -890,11 +885,6 @@ export interface AddonPoolerPatch {
   host?: string;
   port?: number;
   poolSize?: number;
-}
-
-export interface KusoPreviewTrigger {
-  branch: string;
-  baseEnv: string;
 }
 
 export interface KusoBranchEnvsSpec {

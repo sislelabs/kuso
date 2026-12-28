@@ -137,12 +137,9 @@ func (r *rename) repointAddresses(ctx context.Context) error {
 		return fmt.Errorf("list services that call %s: %w", r.oldN, err)
 	}
 	rewriteService := func(svc *kube.KusoService) []string {
-		var vars, preview []string
+		var vars []string
 		svc.Spec.EnvVars, vars = r.hosts.vars(svc.Spec.EnvVars)
-		if svc.Spec.Previews != nil {
-			svc.Spec.Previews.PreviewEnvVars, preview = r.hosts.vars(svc.Spec.Previews.PreviewEnvVars)
-		}
-		return append(vars, preview...)
+		return vars
 	}
 	for i := range svcs {
 		name := svcs[i].Name

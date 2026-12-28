@@ -20,8 +20,7 @@ import (
 // payment keys and webhook secrets a PR author must not read (ISO-1).
 var errNoStagingEnv = errors.New("no staging environment")
 
-// defaultPreviewBase is the env a preview inherits from when no trigger
-// names one.
+// defaultPreviewBase is the env a preview inherits from.
 const defaultPreviewBase = "staging"
 
 // previewBase is the non-production env a preview copies its env vars,
@@ -36,22 +35,13 @@ type previewBase struct {
 	Secrets []string
 }
 
-// previewBaseName resolves the env name a preview of a PR inherits from.
-// A trigger's baseEnv is honoured unless it names production.
-func previewBaseName(requested string) string {
-	if requested == "" || requested == "production" {
-		return defaultPreviewBase
-	}
-	return requested
-}
-
 // resolvePreviewBase finds the base env for a preview of serviceFQN. The
 // base is either a plain env of the service ("<fqn>-staging") or the env of
 // the service's env-group clone ("<fqn>-staging" service, env labelled
 // env=staging). When both exist the one tracking baseRef wins, else the
 // plain env. errNoStagingEnv when neither exists.
-func (d *Dispatcher) resolvePreviewBase(ctx context.Context, ns, project, serviceFQN, baseRef, requested string) (*previewBase, error) {
-	name := previewBaseName(requested)
+func (d *Dispatcher) resolvePreviewBase(ctx context.Context, ns, project, serviceFQN, baseRef string) (*previewBase, error) {
+	name := defaultPreviewBase
 	short := strings.TrimPrefix(serviceFQN, project+"-")
 	envs, err := d.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{
 		kube.LabelProject: project,
@@ -120,7 +110,8 @@ func previewSkipMessage(baseName string, services []string, wholeProject bool) s
 // visible: a failing kuso/preview commit status on the PR head (every
 // push), and once per PR a notification (bell feed + webhooks) and, when no
 // preview came up at all, a PR comment.
-func (d *Dispatcher) reportPreviewSkipped(ctx context.Context, proj *kube.KusoProject, pr *PullRequestEvent, baseName string, services []string, wholeProject bool) {
+func (d *Dispatcher) reportPreviewSkipped(ctx context.Context, proj *kube.KusoProject, pr *PullRequestEvent, services []string, wholeProject bool) {
+	baseName := defaultPreviewBase
 	msg := previewSkipMessage(baseName, services, wholeProject)
 	t := targetOf(pr)
 	d.Logger.Info(msg, "project", proj.Name, "preview", t.String())

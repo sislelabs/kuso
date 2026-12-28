@@ -144,15 +144,8 @@ func (h *PreviewReviewHandler) GetByToken(w http.ResponseWriter, r *http.Request
 		})
 		for i := range envs {
 			env := &envs[i]
-			// Only services flagged reviewUrl=true land in the public
-			// view. Need to fetch the parent service CR to check the
-			// flag — cheap enough at the rare-frequency this page is
-			// hit.
 			svc, err := h.Kube.GetKusoService(ctx, ns, env.Spec.Service)
 			if err != nil || svc == nil {
-				continue
-			}
-			if svc.Spec.Previews == nil || !svc.Spec.Previews.ReviewURL {
 				continue
 			}
 			if env.Spec.Host == "" {

@@ -3,7 +3,6 @@ package projects
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/redact"
@@ -33,20 +32,13 @@ func RedactStatic(s *kube.KusoStaticSpec) *kube.KusoStaticSpec {
 	return &out
 }
 
-// RedactPreviews returns a copy of p with its seed command redacted and its
-// variables' values masked.
+// RedactPreviews returns a copy of p with its seed command redacted.
 func RedactPreviews(p *kube.KusoServicePreviews) *kube.KusoServicePreviews {
 	if p == nil {
 		return nil
 	}
 	out := *p
 	out.Seed = redact.Command(p.Seed)
-	out.PreviewEnvVars = slices.Clone(p.PreviewEnvVars)
-	for i := range out.PreviewEnvVars {
-		if out.PreviewEnvVars[i].Value != "" {
-			out.PreviewEnvVars[i].Value = EnvMaskSentinel
-		}
-	}
 	return &out
 }
 

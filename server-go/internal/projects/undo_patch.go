@@ -86,10 +86,6 @@ func inversePatch(req PatchServiceRequest, cur kube.KusoServiceSpec) (PatchServi
 	if req.Previews != nil {
 		out.Previews = &PatchPreviewsRequest{Clear: cur.Previews == nil}
 		if p := cur.Previews; p != nil {
-			// A patch can't put these two back.
-			if req.Previews.Clear && (p.ReviewURL || len(p.PreviewEnvVars) > 0) {
-				return PatchServiceRequest{}, false
-			}
 			out.Previews.Disabled = p.Disabled
 			if req.Previews.Clear || req.Previews.Seed != nil {
 				out.Previews.Seed = new(p.Seed)

@@ -3001,8 +3001,6 @@ func applyPreviews(cur *kube.KusoServicePreviews, p *PatchPreviewsRequest) *kube
 	if p.Clear {
 		return nil
 	}
-	// Merge: reviewUrl and previewEnvVars have no PATCH field, so replacing
-	// the struct silently wiped them.
 	out := &kube.KusoServicePreviews{}
 	if cur != nil {
 		*out = *cur

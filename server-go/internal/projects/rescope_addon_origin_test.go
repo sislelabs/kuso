@@ -105,8 +105,8 @@ func TestPropagate_RescopesAddonRefsByRecordedOrigin(t *testing.T) {
 }
 
 // ISO-1 (2026-11-12): a service-level env save must not re-stamp the
-// production refs a preview had withheld: an external DB is dropped unless
-// previewEnvVars opts in, a native bucket goes through its read-only user.
+// production refs a preview had withheld: an external DB is dropped,
+// a native bucket goes through its read-only user.
 func TestPropagate_PreviewKeepsProductionRefsWithheld(t *testing.T) {
 	t.Parallel()
 	psdb := typedSeed(kube.GVRAddons, "KusoAddon", "acme-psdb", &kube.KusoAddon{
@@ -116,10 +116,8 @@ func TestPropagate_PreviewKeepsProductionRefsWithheld(t *testing.T) {
 	vars := []kube.KusoEnvVar{
 		connRef("PSDB_URL", "acme-psdb-conn"),
 		connRef("S3_SECRET", "acme-storage-conn"),
-		connRef("OPTED_URL", "acme-psdb-conn"),
 	}
-	svcSpec := kube.KusoServiceSpec{Project: "acme", EnvVars: vars,
-		Previews: &kube.KusoServicePreviews{PreviewEnvVars: []kube.KusoEnvVar{connRef("OPTED_URL", "acme-psdb-conn")}}}
+	svcSpec := kube.KusoServiceSpec{Project: "acme", EnvVars: vars}
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("acme", kube.KusoProjectSpec{}),
 		seedService("acme", "api", svcSpec),
@@ -146,9 +144,6 @@ func TestPropagate_PreviewKeepsProductionRefsWithheld(t *testing.T) {
 	}
 	if got := refConn(t, pr.Spec.EnvVars, "S3_SECRET"); got != "acme-storage-readonly" {
 		t.Errorf("S3_SECRET -> %q, want the read-only acme-storage-readonly", got)
-	}
-	if got := refConn(t, pr.Spec.EnvVars, "OPTED_URL"); got != "acme-psdb-conn" {
-		t.Errorf("OPTED_URL -> %q, want the previewEnvVars opt-in kept", got)
 	}
 }
 

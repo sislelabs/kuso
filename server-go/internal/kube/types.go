@@ -260,39 +260,6 @@ type KusoPreviewsSpec struct {
 	// + a working cert-manager HTTP-01 issuer (preview certs are
 	// minted per-host from env.spec.host, no chart change needed).
 	BaseDomain string `json:"baseDomain,omitempty"`
-	// Triggers gates preview-env spawn on the PR's target branch.
-	// Empty list (legacy) = spawn on EVERY PR regardless of base
-	// branch (pre-v0.17.0 behavior). Non-empty = only spawn when
-	// the PR's base ref matches one of the entries; the matched
-	// trigger's BaseEnv name selects which existing env to clone
-	// env-vars, per-env secrets + addon subscriptions from. Production is
-	// never a base: an empty or "production" BaseEnv means "staging", and
-	// a service with no such env gets no preview.
-	//
-	// Typical config:
-	//   triggers:
-	//     - branch: main      # PR → main inherits staging
-	//       baseEnv: staging
-	//     - branch: develop   # PR → develop inherits qa
-	//       baseEnv: qa
-	// PRs targeting branches NOT listed (e.g. feature → other-feature)
-	// silently produce no preview, which is the desired behavior:
-	// previews are reviewer-facing artifacts, not dev-branch noise.
-	Triggers []KusoPreviewTrigger `json:"triggers,omitempty"`
-	// DefaultReviewerEmail is the address kuso sends the magic-link
-	// reviewer URL to when the PR has no `reviewer:<email>` label.
-	// Empty = no email sent (operator gets the URL only via dashboard
-	// + GitHub PR comment).
-	DefaultReviewerEmail string `json:"defaultReviewerEmail,omitempty"`
-	// AllowForkPreviews opts the project INTO building preview envs for
-	// pull requests opened from a fork (head.repo != base.repo) by an
-	// untrusted author. This is dangerous: a fork PR runs attacker-
-	// supplied build/seed code inside the cluster with the project's
-	// production addon + shared secrets mounted (see ensurePreviewEnv).
-	// Default false — fork PRs are skipped unless the author is a repo
-	// OWNER/MEMBER/COLLABORATOR. Only enable for private/trusted repos
-	// where every PR author is already trusted with production creds.
-	AllowForkPreviews bool `json:"allowForkPreviews,omitempty"`
 	// SkipDrafts: draft pull requests get no preview until marked ready
 	// for review.
 	SkipDrafts bool `json:"skipDrafts,omitempty"`
@@ -322,14 +289,6 @@ type KusoBranchEnvsSpec struct {
 	// Max caps how many branch envs the project runs at once.
 	// 0 = DefaultBranchEnvMax.
 	Max int `json:"max,omitempty"`
-}
-
-// KusoPreviewTrigger pairs a PR target branch with the env whose
-// config (env vars, addon subscriptions) becomes the preview's
-// baseline.
-type KusoPreviewTrigger struct {
-	Branch  string `json:"branch"`
-	BaseEnv string `json:"baseEnv"`
 }
 
 // ---- KusoService ---------------------------------------------------------
@@ -591,13 +550,6 @@ type KusoDependencyUpdates struct {
 // out of it.
 type KusoServicePreviews struct {
 	Disabled bool `json:"disabled,omitempty"`
-	// ReviewURL marks this service as a reviewer surface. When true,
-	// kuso emits this service's preview URL on the reviewer page +
-	// includes it in the magic-link email. Multiple services can flip
-	// this on; reviewer sees all of them (typical: frontend yes,
-	// backoffice maybe, api/worker no — they're consumed via the
-	// frontend, not directly).
-	ReviewURL bool `json:"reviewUrl,omitempty"`
 	// Seed is an optional shell command run as a one-shot Job after
 	// the preview's addons reach Ready, before the reviewer URL goes
 	// live. Runs in a clone of the build image with the same env vars
@@ -606,11 +558,6 @@ type KusoServicePreviews struct {
 	// Failure surfaces on the reviewer page as "seed failed — retry?"
 	// rather than crashlooping the app.
 	Seed string `json:"seed,omitempty"`
-	// PreviewEnvVars overlay on top of whatever is inherited from
-	// the baseEnv (production / staging). Common use: feature flags
-	// only meaningful in preview ("DEMO_MODE=true"), reviewer-only
-	// instrumentation. Empty = inherit baseEnv unchanged.
-	PreviewEnvVars []KusoEnvVar `json:"previewEnvVars,omitempty"`
 }
 
 // KusoServiceGithubSpec is the per-service variant of the project-

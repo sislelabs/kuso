@@ -41,7 +41,6 @@ export type KusoServiceSpec = Narrow<
     sleep?: Narrow<gen.KusoServiceSleep, { nonProduction?: "on" | "off" }>;
     domains?: Narrow<gen.KusoDomain, { tls?: boolean }>[];
     envVars?: KusoEnvVar[];
-    previews?: Narrow<gen.KusoServicePreviews, { previewEnvVars?: KusoEnvVar[] }>;
     // null = never chosen (mount everything); [] = opted into nothing.
     sharedEnvKeys?: string[] | null;
     subscribedAddons?: string[] | null;

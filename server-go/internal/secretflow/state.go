@@ -303,11 +303,6 @@ func (s *state) serviceWorkload(svc *kube.KusoService) (Workload, error) {
 	}
 	if sp.Previews != nil {
 		w.Code[fieldPreviewSeed] = sp.Previews.Seed
-		ls, err := s.vars(sp.Previews.PreviewEnvVars)
-		if err != nil {
-			return w, err
-		}
-		w.Layers = append(w.Layers, ls...)
 	}
 	if sp.Buildpacks != nil {
 		w.Code[projects.ExecFieldBuildpackBuilder] = sp.Buildpacks.BuilderImage

@@ -263,13 +263,14 @@
             "type": "integer"
           },
           "previews": {
-            "description": "Per-service preview config. `disabled` excludes the\nservice from PR previews entirely (workers, crons,\ninternal-only services). `reviewUrl` flags this\nservice as a reviewer-facing surface so kuso emits\nits preview URL on the reviewer page + the magic-\nlink email. `seed` runs once after addons reach\nReady (typical: `npm run db:seed`). `previewEnvVars`\noverlays preview-only env vars on top of whatever\nis inherited from the baseEnv.\n",
+            "description": "Per-service preview config. `disabled` excludes the\nservice from PR previews entirely (workers, crons,\ninternal-only services). `seed` runs once after\naddons reach Ready (typical: `npm run db:seed`).\n",
             "properties": {
               "disabled": {
                 "default": false,
                 "type": "boolean"
               },
               "previewEnvVars": {
+                "description": "Unused since v0.61.1; kept because CRD changes must stay additive.",
                 "items": {
                   "properties": {
                     "name": {
@@ -315,6 +316,7 @@
               },
               "reviewUrl": {
                 "default": false,
+                "description": "Unused since v0.61.1; kept because CRD changes must stay additive.",
                 "type": "boolean"
               },
               "seed": {

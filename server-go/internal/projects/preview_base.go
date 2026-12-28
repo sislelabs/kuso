@@ -9,8 +9,8 @@ import (
 )
 
 // requirePreviewBaseEnv refuses to turn previews on for a project with no
-// env a preview could be based on: a "staging" env (plain or env group) or
-// a non-production env a preview trigger names. Previews copy that env's
+// env a preview could be based on: a "staging" env, plain or env group.
+// Previews copy that env's
 // config and secrets and never production's, so without one every PR would
 // be refused (github.resolvePreviewBase applies the same rule per service).
 func (s *Service) requirePreviewBaseEnv(ctx context.Context, proj *kube.KusoProject) error {
@@ -18,20 +18,12 @@ func (s *Service) requirePreviewBaseEnv(ctx context.Context, proj *kube.KusoProj
 	if err != nil {
 		return err
 	}
-	bases := map[string]bool{"staging": true}
-	if proj.Spec.Previews != nil {
-		for _, t := range proj.Spec.Previews.Triggers {
-			if t.BaseEnv != "" && t.BaseEnv != "production" {
-				bases[t.BaseEnv] = true
-			}
-		}
-	}
 	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{labelProject: proj.Name})
 	if err != nil {
 		return fmt.Errorf("list envs of %s: %w", proj.Name, err)
 	}
 	for i := range envs {
-		if bases[envs[i].Labels[labelEnv]] && !addons.IsPreviewEnv(&envs[i]) {
+		if envs[i].Labels[labelEnv] == "staging" && !addons.IsPreviewEnv(&envs[i]) {
 			return nil
 		}
 	}

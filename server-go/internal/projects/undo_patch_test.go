@@ -33,9 +33,6 @@ func TestInversePatchCoversEveryField(t *testing.T) {
 	if _, ok := inversePatch(PatchServiceRequest{BuildArgs: &map[string]string{}}, kube.KusoServiceSpec{BuildArgs: map[string]string{"NPM_TOKEN": "x"}}); ok {
 		t.Error("stored build args must not be kept in a revision")
 	}
-	if _, ok := inversePatch(PatchServiceRequest{Previews: &PatchPreviewsRequest{Clear: true}}, kube.KusoServiceSpec{Previews: &kube.KusoServicePreviews{ReviewURL: true}}); ok {
-		t.Error("a patch can't put a cleared reviewUrl back, so it isn't undoable")
-	}
 }
 
 // The first change of any field is undone to exactly what was there.

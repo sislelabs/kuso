@@ -634,7 +634,7 @@ func (s *Service) checkServingRefs(ctx context.Context, st *servingState) error 
 	if err != nil {
 		return fmt.Errorf("list addons: %w", err)
 	}
-	if _, withheld := addons.WithholdProductionConnRefs(st.ran.EnvVars, st.env.Spec.EnvVars, st.env.Spec.EnvFromSecrets, all, scope, false, addons.OwnsAddons(st.env.Annotations), nil); len(withheld) > 0 {
+	if _, withheld := addons.WithholdProductionConnRefs(st.ran.EnvVars, st.env.Spec.EnvVars, st.env.Spec.EnvFromSecrets, all, scope, false, addons.OwnsAddons(st.env.Annotations)); len(withheld) > 0 {
 		return fmt.Errorf("%s would point %s at production again", strings.Join(withheld, ", "), envGroupOf(st.env))
 	}
 	return nil
