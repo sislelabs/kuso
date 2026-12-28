@@ -31,6 +31,7 @@ type projectsReconciler interface {
 	CheckService(ctx context.Context, project string, req projects.CreateServiceRequest) error
 	CheckPatch(ctx context.Context, project, service string, req projects.PatchServiceRequest) error
 	DeleteService(ctx context.Context, project, service string) error
+	CheckNoCopies(ctx context.Context, project, service string, toBin bool) error
 	SetEnvPending(ctx context.Context, project, service string, envVars []projects.EnvVar) error
 	SetSubscribedAddons(ctx context.Context, project, service string, addons, expected []string) (*kube.KusoService, error)
 	SetSharedEnvKeys(ctx context.Context, project, service string, keys, expected []string) (*kube.KusoService, error)
@@ -402,7 +403,11 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 		}
 	}
 	for _, name := range plan.ServicesToDelete {
-		if err := r.Projects.DeleteService(ctx, f.Project, name); err != nil {
+		err := r.Projects.CheckNoCopies(ctx, f.Project, name, false)
+		if err == nil {
+			err = r.Projects.DeleteService(ctx, f.Project, name)
+		}
+		if err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "service:" + name, Op: "delete", Message: err.Error()})
 		}
 	}

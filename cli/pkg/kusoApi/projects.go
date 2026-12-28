@@ -188,8 +188,15 @@ func (k *KusoClient) AddService(project string, req CreateServiceRequest) (*rest
 	return k.client.Post("/api/projects/" + esc(project) + "/services" + k.imageCheckQuery())
 }
 
-func (k *KusoClient) DeleteService(project, service string) (*resty.Response, error) {
-	return k.client.Delete("/api/projects/" + esc(project) + "/services/" + esc(service))
+// DeleteService deletes a service. The server refuses with 409 when that
+// would also delete its copies in other environments, unless
+// withEnvironments is set.
+func (k *KusoClient) DeleteService(project, service string, withEnvironments bool) (*resty.Response, error) {
+	path := "/api/projects/" + esc(project) + "/services/" + esc(service)
+	if withEnvironments {
+		path += "?withEnvironments=true"
+	}
+	return k.client.Delete(path)
 }
 
 // PatchServiceDomain is the wire shape of one entry in the PATCH
