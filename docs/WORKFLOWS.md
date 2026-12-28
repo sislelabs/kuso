@@ -127,7 +127,7 @@ Conventions:
 - 204 on success.
 
 ### `PUT /api/users/profile/password` ✅
-- Body: `{ currentPassword, newPassword }`. newPassword must be ≥ 8 chars.
+- Body: `{ currentPassword, newPassword }`. newPassword must be 8 characters to 72 bytes long.
 - 204 on success; 403 on wrong current password.
 
 ### `POST /api/users/profile/avatar` ✅
