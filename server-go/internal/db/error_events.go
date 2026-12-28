@@ -300,6 +300,16 @@ func (d *DB) PruneErrorEvents(ctx context.Context, before time.Time) (int, error
 	return int(n), nil
 }
 
+// HasErrorGroup reports whether any error of the fingerprint is stored.
+func (d *DB) HasErrorGroup(ctx context.Context, project, service, fingerprint string) (bool, error) {
+	var ok bool
+	if err := d.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM "ErrorEvent" WHERE "project" = $1 AND "service" = $2 AND "fingerprint" = $3)`,
+		project, service, fingerprint).Scan(&ok); err != nil {
+		return false, fmt.Errorf("find error group: %w", err)
+	}
+	return ok, nil
+}
+
 // ErrorOccurrence is one captured event of a fingerprint.
 type ErrorOccurrence struct {
 	Ts      time.Time `json:"ts"`
