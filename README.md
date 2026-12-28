@@ -17,10 +17,7 @@
   <a href="#docs">Docs</a>
 </p>
 
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="./docs/images/project-dark.png">
-  <img src="./docs/images/project-light.png" alt="A kuso project: an API that was rolled back, a web front end, a worker and a nightly job, wired to Postgres and Redis">
-</picture>
+<img src="./docs/images/project.png" alt="A kuso project: an API that was rolled back, a web front end, a worker and a nightly job, wired to Postgres and Redis">
 
 kuso turns a Linux box into a platform for your team's apps. Connect a GitHub repo and every push builds, runs its migrations and rolls out over HTTPS. Databases, staging copies, pull request previews, backups and logs are built in. Add more boxes when you outgrow the first one.
 
