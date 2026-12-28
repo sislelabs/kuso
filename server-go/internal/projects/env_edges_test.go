@@ -3,8 +3,10 @@ package projects
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -157,5 +159,38 @@ func TestCheckNoCopiesNamesTheDatabaseThatGoes(t *testing.T) {
 	}
 	if err := s.CheckNoCopies(ctx, "alpha", "web-qa", false); err != nil {
 		t.Errorf("a copy itself: %v", err)
+	}
+}
+
+func TestSettingTheSameVariableDoesNotRestart(t *testing.T) {
+	ctx := context.Background()
+	s := fakeServiceWithSecrets(t, nil, seedProject("alpha", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 3000}),
+		seedEnv("alpha", "web", "production", "main", "alpha-web-production"))
+	set := func(value string, batch bool) string {
+		t.Helper()
+		if batch {
+			res, err := s.ApplyServiceChanges(ctx, "alpha", "web", ServiceChangesRequest{EnvSet: []ServiceChangeEnvSet{{Name: "GREETING", Value: value}}})
+			if err != nil || res.FlushError != "" || !res.Results[0].OK {
+				t.Fatalf("changes: %+v %v", res, err)
+			}
+		} else if _, err := s.SetEnvValue(ctx, "alpha", "web", "GREETING", value); err != nil {
+			t.Fatal(err)
+		}
+		e, err := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-web-production")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return e.Spec.SecretsRev
+	}
+	for _, batch := range []bool{false, true} {
+		first := set(fmt.Sprint("hi ", batch), batch)
+		time.Sleep(2 * time.Millisecond)
+		if again := set(fmt.Sprint("hi ", batch), batch); again != first {
+			t.Errorf("batch=%v: the same value again restarted the pods", batch)
+		}
+		if other := set("other", batch); other == first {
+			t.Errorf("batch=%v: a new value did not restart the pods", batch)
+		}
 	}
 }

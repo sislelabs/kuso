@@ -26,16 +26,16 @@ package projects
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/kube"
 )
@@ -359,7 +359,8 @@ func (s *Service) setEnvVarLocked(ctx context.Context, ns, project, service, nam
 	// EnrichServiceWithManagedSecretKeys. We return the (unchanged)
 	// service spec so the caller can re-baseline like the other branches.
 	if hasSecretValue {
-		if err := s.upsertManagedSecretKey(ctx, ns, project, service, name, *req.SecretValue, req.plain); err != nil {
+		roll, err := s.upsertManagedSecretKey(ctx, ns, project, service, name, *req.SecretValue, req.plain)
+		if err != nil {
 			return nil, err
 		}
 		// Mount the managed Secret on every non-preview env. Nothing else
@@ -379,7 +380,7 @@ func (s *Service) setEnvVarLocked(ctx context.Context, ns, project, service, nam
 		// (mirrors secrets.bumpRev) so the new value actually reaches a
 		// running pod. Best-effort: the Secret is the source of truth and
 		// the next reconcile/redeploy re-picks it up if the bump misses.
-		if err := s.bumpSecretsRevForService(ctx, ns, project, service); err != nil {
+		if err := s.rollForSecret(ctx, ns, project, service, roll); err != nil {
 			return nil, fmt.Errorf("bump secretsRev after secret write: %w", err)
 		}
 		rev.record(ctx, project, "service", shortServiceName(project, service),
@@ -518,9 +519,11 @@ func (s *Service) setEnvValueLocked(ctx context.Context, ns, project, service, n
 		return svc, err
 	}
 	if s.Kube.Clientset != nil {
-		if _, err := s.removeManagedSecretKey(ctx, ns, project, service, name); err != nil {
+		roll, err := s.removeManagedSecretKey(ctx, ns, project, service, name)
+		if err != nil {
 			return svc, err
 		}
+		s.settleSecretRolls(ctx, ns, project, service, roll)
 	}
 	return svc, nil
 }
@@ -684,14 +687,14 @@ func (s *Service) UnsetEnvVar(ctx context.Context, project, service, name string
 		// (set via SecretValue mode, which never touches spec.envVars).
 		// Remove it from <project>-<service>-secrets and roll the pods.
 		wasSecret := s.managedKeyIsSecret(ctx, ns, project, service, name)
-		removed, rerr := s.removeManagedSecretKey(ctx, ns, project, service, name)
+		roll, rerr := s.removeManagedSecretKey(ctx, ns, project, service, name)
 		if rerr != nil {
 			return nil, rerr
 		}
-		if !removed {
+		if !roll.Owed() {
 			return nil, fmt.Errorf("%w: env var %q", ErrNotFound, name)
 		}
-		if berr := s.bumpSecretsRevForService(ctx, ns, project, service); berr != nil {
+		if berr := s.rollForSecret(ctx, ns, project, service, roll); berr != nil {
 			return nil, fmt.Errorf("bump secretsRev after secret unset: %w", berr)
 		}
 		rev.record(ctx, project, "service", shortServiceName(project, service),
@@ -723,9 +726,10 @@ func btoi(b bool) int {
 
 // upsertManagedSecretKey writes (key, value) into the kuso-managed
 // <project>-<service>-secrets Secret via read-modify-write, preserving
-// every OTHER key AND all annotations (notably the
+// every OTHER key and their annotations (notably the
 // secrets.kuso.sislelabs.com/generated-* markers). Creates the Secret
-// with the kuso managed labels if it doesn't exist yet.
+// with the kuso managed labels if it doesn't exist yet. The returned roll
+// owes nothing when the value was there already.
 //
 // The chart marks envFromSecrets entries optional:true, so the mount can
 // exist before the Secret does. The mount itself is NOT assumed: callers
@@ -733,31 +737,32 @@ func btoi(b bool) int {
 // version of this comment claimed every env already mounted <svc>-secrets
 // — false, and the resulting gap silently dropped every literal env var
 // on pods; see managed_secret_attach.go).
-func (s *Service) upsertManagedSecretKey(ctx context.Context, ns, project, service, key, value string, plain bool) error {
+func (s *Service) upsertManagedSecretKey(ctx context.Context, ns, project, service, key, value string, plain bool) (roll kube.SecretRoll, err error) {
 	svc, err := s.Kube.GetKusoService(ctx, ns, serviceCRName(project, service))
 	if err == nil {
 		err = kube.ServiceWritable(svc)
 	}
 	if err != nil {
-		return err
+		return roll, err
 	}
 	s.Kube.KeepSecretValues(ctx, ns, project, service)
 	if err := kube.RetryOnConflict(kube.DefaultBackoff, func() error {
-		return s.tryUpsertManagedSecretKey(ctx, ns, project, service, key, value, plain)
-	}); err != nil {
+		roll, err = s.tryUpsertManagedSecretKey(ctx, ns, project, service, key, value, plain)
 		return err
+	}); err != nil {
+		return roll, err
 	}
 	s.Kube.RecordLiveSecret(ctx, ns, project, service, kube.ServiceSecretName(project, service))
-	return nil
+	return roll, nil
 }
 
-func (s *Service) tryUpsertManagedSecretKey(ctx context.Context, ns, project, service, key, value string, plain bool) error {
+func (s *Service) tryUpsertManagedSecretKey(ctx context.Context, ns, project, service, key, value string, plain bool) (kube.SecretRoll, error) {
 	name := kube.ServiceSecretName(project, service)
 	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
 	sec, err := secrets.Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		if berr := checkSecretVarBaseline(ctx, nil, key); berr != nil {
-			return berr
+			return kube.SecretRoll{}, berr
 		}
 		sec = &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{
@@ -774,115 +779,102 @@ func (s *Service) tryUpsertManagedSecretKey(ctx context.Context, ns, project, se
 				},
 			},
 			Type: corev1.SecretTypeOpaque,
-			Data: map[string][]byte{key: []byte(value)},
 		}
+		roll := kube.SetSecretKey(sec, key, value)
 		markEnvValueKind(sec, key, value, plain)
 		if _, cerr := secrets.Create(ctx, sec, metav1.CreateOptions{}); cerr != nil {
-			// A concurrent creator won the race — fall through to a
-			// read-modify-write patch so we don't clobber its keys.
+			// A concurrent creator won the race: read it and add to it.
 			if apierrors.IsAlreadyExists(cerr) {
-				if ctx.Value(envBaselineKey{}) != nil {
-					// Read it first: it may hold this key.
-					return apierrors.NewConflict(corev1.Resource("secrets"), name, cerr)
-				}
-				return s.patchManagedSecretKey(ctx, ns, name, key, value)
+				return kube.SecretRoll{}, apierrors.NewConflict(corev1.Resource("secrets"), name, cerr)
 			}
-			return fmt.Errorf("create secret %s: %w", name, cerr)
+			return kube.SecretRoll{}, fmt.Errorf("create secret %s: %w", name, cerr)
 		}
-		return nil
+		return roll, nil
 	}
 	if err != nil {
-		return fmt.Errorf("read secret %s: %w", name, err)
+		return kube.SecretRoll{}, fmt.Errorf("read secret %s: %w", name, err)
 	}
 	if err := checkSecretVarBaseline(ctx, sec.Data, key); err != nil {
-		return err
+		return kube.SecretRoll{}, err
 	}
-	// RMW: copy the existing Data, set only our key, write the whole
-	// object back. This preserves every other key; Update carries the
-	// existing annotations/labels through untouched (we never clear them).
-	if sec.Data == nil {
-		sec.Data = map[string][]byte{}
-	}
-	sec.Data[key] = []byte(value)
+	before := maps.Clone(sec.Annotations)
+	roll := kube.SetSecretKey(sec, key, value)
 	markEnvValueKind(sec, key, value, plain)
+	if !roll.Owed() && maps.Equal(before, sec.Annotations) {
+		return roll, nil
+	}
 	if _, uerr := secrets.Update(ctx, sec, metav1.UpdateOptions{}); uerr != nil {
-		return fmt.Errorf("update secret %s: %w", name, uerr)
+		return kube.SecretRoll{}, fmt.Errorf("update secret %s: %w", name, uerr)
 	}
-	return nil
-}
-
-// patchManagedSecretKey is the create-race fallback: merge-patch a single
-// key so a Secret another writer just created keeps all of its keys +
-// annotations. Mirrors secrets.upsertKey's merge-patch shape.
-func (s *Service) patchManagedSecretKey(ctx context.Context, ns, name, key, value string) error {
-	// Merge-patch a single key via .stringData — the apiserver writes it
-	// into .data (base64-encoding for us) and merges it in without
-	// disturbing the other keys or the annotations. Using stringData
-	// avoids doing the base64 dance by hand.
-	body, err := json.Marshal(map[string]any{
-		"stringData": map[string]string{key: value},
-	})
-	if err != nil {
-		return fmt.Errorf("marshal secret patch: %w", err)
-	}
-	if _, perr := s.Kube.Clientset.CoreV1().Secrets(ns).
-		Patch(ctx, name, types.MergePatchType, body, metav1.PatchOptions{}); perr != nil {
-		return fmt.Errorf("patch secret %s: %w", name, perr)
-	}
-	return nil
+	return roll, nil
 }
 
 // removeManagedSecretKey deletes key from <project>-<service>-secrets via
-// read-modify-write, leaving every OTHER key and all annotations intact.
-// Returns (false, nil) when the Secret or key is absent so the caller can
-// map that to ErrNotFound. Deletes the Secret entirely when the removed
-// key was its last one (mirrors secrets.UnsetKey), so an empty managed
-// Secret doesn't linger.
-//
-// The delete is conditional on the Secret still being the one-key object
-// just read: another replica (or the secrets service, which has its own
-// lock) may have set a key since.
-func (s *Service) removeManagedSecretKey(ctx context.Context, ns, project, service, key string) (removed bool, err error) {
+// read-modify-write, leaving every OTHER key and its annotations intact. The
+// returned roll owes nothing when the Secret or key is absent, so the caller
+// can map that to ErrNotFound; it does owe one when an earlier removal
+// stopped before the pods were restarted. A Secret left without keys goes
+// when that roll is settled.
+func (s *Service) removeManagedSecretKey(ctx context.Context, ns, project, service, key string) (roll kube.SecretRoll, err error) {
 	s.Kube.KeepSecretValues(ctx, ns, project, service)
 	err = kube.RetryOnConflict(kube.DefaultBackoff, func() error {
-		removed, err = s.tryRemoveManagedSecretKey(ctx, ns, project, service, key)
+		roll, err = s.tryRemoveManagedSecretKey(ctx, ns, project, service, key)
 		return err
 	})
-	if err == nil && removed {
+	if err == nil && roll.Owed() {
 		s.Kube.RecordLiveSecret(ctx, ns, project, service, kube.ServiceSecretName(project, service))
 	}
-	return removed, err
+	return roll, err
 }
 
-func (s *Service) tryRemoveManagedSecretKey(ctx context.Context, ns, project, service, key string) (bool, error) {
+func (s *Service) tryRemoveManagedSecretKey(ctx context.Context, ns, project, service, key string) (kube.SecretRoll, error) {
 	name := kube.ServiceSecretName(project, service)
 	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
 	sec, err := secrets.Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
-		return false, nil
+		return kube.SecretRoll{}, nil
 	}
 	if err != nil {
-		return false, fmt.Errorf("read secret %s: %w", name, err)
+		return kube.SecretRoll{}, fmt.Errorf("read secret %s: %w", name, err)
 	}
-	if _, ok := sec.Data[key]; !ok {
-		return false, nil
-	}
-	if err := checkSecretVarBaseline(ctx, sec.Data, key); err != nil {
-		return false, err
-	}
-	if len(sec.Data) == 1 {
-		if derr := s.Kube.DeleteManagedSecret(ctx, ns, project, service, name, metav1.DeleteOptions{
-			Preconditions: &metav1.Preconditions{UID: &sec.UID, ResourceVersion: &sec.ResourceVersion},
-		}); derr != nil && !apierrors.IsNotFound(derr) {
-			return false, fmt.Errorf("delete secret %s: %w", name, derr)
+	if _, ok := sec.Data[key]; ok {
+		if err := checkSecretVarBaseline(ctx, sec.Data, key); err != nil {
+			return kube.SecretRoll{}, err
 		}
-		return true, nil
 	}
-	delete(sec.Data, key)
+	roll := kube.RemoveSecretKey(sec, key)
+	if !roll.Owed() {
+		return roll, nil
+	}
 	if _, uerr := secrets.Update(ctx, sec, metav1.UpdateOptions{}); uerr != nil {
-		return false, fmt.Errorf("update secret %s: %w", name, uerr)
+		return kube.SecretRoll{}, fmt.Errorf("update secret %s: %w", name, uerr)
 	}
-	return true, nil
+	return roll, nil
+}
+
+// rollForSecret restarts the pods for a write to the managed Secret, if it
+// owes that.
+func (s *Service) rollForSecret(ctx context.Context, ns, project, service string, roll kube.SecretRoll) error {
+	if !roll.Owed() {
+		return nil
+	}
+	if err := s.bumpSecretsRevForService(ctx, ns, project, service); err != nil {
+		return err
+	}
+	if b := rolloutBatchFrom(ctx); b != nil {
+		b.owe(roll)
+		return nil
+	}
+	s.settleSecretRolls(ctx, ns, project, service, roll)
+	return nil
+}
+
+// settleSecretRolls's failure only costs a needless restart when the same
+// write is repeated.
+func (s *Service) settleSecretRolls(ctx context.Context, ns, project, service string, rolls ...kube.SecretRoll) {
+	if err := s.Kube.SettleSecretRolls(ctx, ns, project, service, kube.ServiceSecretName(project, service), rolls...); err != nil {
+		slog.WarnContext(ctx, "managed secret: restart mark stays", "project", project, "service", service, "err", err)
+	}
 }
 
 // bumpSecretsRevForService stamps a fresh spec.secretsRev on every owned

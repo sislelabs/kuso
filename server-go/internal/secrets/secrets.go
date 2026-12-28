@@ -17,9 +17,9 @@ package secrets
 import (
 	"cmp"
 	"context"
-	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
@@ -232,13 +232,12 @@ func (s *Service) ListKeys(ctx context.Context, project, service, env string) ([
 	return out, nil
 }
 
-// generatedAnnoPrefix marks a shared-scope secret key as kuso-generated
+// kube.AnnGeneratedPrefix marks a shared-scope secret key as kuso-generated
 // (via a kuso.yaml `{ generate: KIND }` directive) so config-as-code
 // Export can re-emit the `{generate}` form instead of dropping the key
 // (the value lives only in the Secret, never on the service CR). The
-// annotation key is generatedAnnoPrefix+<KEY>; its value is the kind
-// (e.g. "hex32").
-const generatedAnnoPrefix = "secrets.kuso.sislelabs.com/generated-"
+// annotation key is kube.AnnGeneratedPrefix+<KEY>; its value is the kind
+// (e.g. "hex32"). A value set by hand, or removed, loses it.
 
 // MarkGenerated records on the SHARED per-service Secret that `key` was
 // minted from a `{ generate: kind }` directive. Idempotent merge-patch
@@ -249,7 +248,7 @@ const generatedAnnoPrefix = "secrets.kuso.sislelabs.com/generated-"
 func (s *Service) MarkGenerated(ctx context.Context, project, service, key, kind string) error {
 	ns := s.nsFor(ctx, project)
 	name := Name(project, service, "")
-	anno := generatedAnnoPrefix + key
+	anno := kube.AnnGeneratedPrefix + key
 	patch := fmt.Sprintf(`{"metadata":{"annotations":{%q:%q}}}`, anno, kind)
 	_, err := s.Kube.Clientset.CoreV1().Secrets(ns).
 		Patch(ctx, name, types.MergePatchType, []byte(patch), metav1.PatchOptions{})
@@ -277,8 +276,8 @@ func (s *Service) GeneratedKinds(ctx context.Context, project, service string) (
 		return out, nil
 	}
 	for a, kind := range sec.Annotations {
-		if strings.HasPrefix(a, generatedAnnoPrefix) {
-			out[strings.TrimPrefix(a, generatedAnnoPrefix)] = kind
+		if strings.HasPrefix(a, kube.AnnGeneratedPrefix) {
+			out[strings.TrimPrefix(a, kube.AnnGeneratedPrefix)] = kind
 		}
 	}
 	return out, nil
@@ -320,10 +319,51 @@ func (s *Service) SetKey(ctx context.Context, project, service, env, key, value 
 // user before silently diverging values.
 func (s *Service) SetKeyOpts(ctx context.Context, project, service, env, key, value string, opts SetOptions) error {
 	service, env = s.target(ctx, project, service, env)
-	if err := s.setKey(ctx, project, service, env, key, value, opts); err != nil {
+	owed, err := s.setKey(ctx, project, service, env, key, value, opts)
+	if err != nil {
 		return err
 	}
-	return s.keyChanged(ctx, project, service, key)
+	if err := s.keyChanged(ctx, project, service, key); err != nil {
+		return err
+	}
+	return s.settle(ctx, project, service, owed)
+}
+
+// owedRoll is the roll a write left on the Secret name, mounted by env (nil:
+// by every env of the service). detached: it held no key any more.
+type owedRoll struct {
+	kube.SecretRoll
+	name     string
+	env      *kube.KusoEnvironment
+	detached bool
+}
+
+// settle finishes a write whose pods have been restarted. The mark it can't
+// remove only costs another restart when the write is repeated.
+func (s *Service) settle(ctx context.Context, project, service string, owed owedRoll) error {
+	if !owed.Owed() {
+		return nil
+	}
+	mu := s.lockService(project, service)
+	mu.Lock()
+	defer mu.Unlock()
+	ns := s.nsFor(ctx, project)
+	if err := s.Kube.SettleSecretRolls(ctx, ns, project, service, owed.name, owed.SecretRoll); err != nil {
+		slog.WarnContext(ctx, "secrets: restart mark stays", "project", project, "secret", owed.name, "err", err)
+	}
+	// Another replica may have set a key in the Secret unsetKey detached,
+	// and found it still attached just before.
+	if !owed.detached {
+		return nil
+	}
+	sec, err := s.read(ctx, ns, owed.name)
+	if err != nil || sec == nil || len(sec.Data) == 0 {
+		return err
+	}
+	if owed.env != nil {
+		return s.attachToEnv(ctx, ns, owed.env.Name, owed.name)
+	}
+	return s.attachToAllEnvs(ctx, project, service, owed.name)
 }
 
 func (s *Service) keyChanged(ctx context.Context, project, service, key string) error {
@@ -336,18 +376,18 @@ func (s *Service) keyChanged(ctx context.Context, project, service, key string) 
 	return nil
 }
 
-func (s *Service) setKey(ctx context.Context, project, service, env, key, value string, opts SetOptions) error {
+func (s *Service) setKey(ctx context.Context, project, service, env, key, value string, opts SetOptions) (owedRoll, error) {
 	if key == "" {
-		return fmt.Errorf("%w: key is required", ErrInvalid)
+		return owedRoll{}, fmt.Errorf("%w: key is required", ErrInvalid)
 	}
 	if err := s.requireWritableService(ctx, project, service); err != nil {
-		return err
+		return owedRoll{}, err
 	}
 	ns := s.nsFor(ctx, project)
 	if !opts.Force {
 		shadow, _ := CheckServiceSetShadow(ctx, s.Kube, project, ns, key)
 		if shadow != nil {
-			return shadow
+			return owedRoll{}, shadow
 		}
 	}
 	// Serialize the upsert→attach→bumpRev sequence per (project,
@@ -360,32 +400,41 @@ func (s *Service) setKey(ctx context.Context, project, service, env, key, value 
 
 	name, envCR, err := s.scopedSecret(ctx, ns, project, service, env)
 	if err != nil {
-		return err
+		return owedRoll{}, err
 	}
 	s.Kube.KeepSecretValues(ctx, ns, project, service)
-	if err := s.upsertKey(ctx, ns, project, name, key, value); err != nil {
-		return err
+	roll, err := s.upsertKey(ctx, ns, project, name, key, value)
+	if err != nil {
+		return owedRoll{}, err
 	}
 	s.Kube.RecordLiveSecret(ctx, ns, project, service, name)
 	if envCR != nil {
-		if err := s.attachToEnv(ctx, ns, envCR.Name, name); err != nil {
-			return err
-		}
-		return s.rollEnv(ctx, ns, envCR)
+		err = s.attachToEnv(ctx, ns, envCR.Name, name)
+	} else {
+		err = s.attachToAllEnvs(ctx, project, service, name)
 	}
-	if err := s.attachToAllEnvs(ctx, project, service, name); err != nil {
-		return err
+	if err != nil {
+		return owedRoll{}, err
+	}
+	owed := owedRoll{SecretRoll: roll, name: name, env: envCR}
+	if !roll.Owed() {
+		return owed, nil
+	}
+	return owed, s.roll(ctx, project, service, owed)
+}
+
+func (s *Service) roll(ctx context.Context, project, service string, owed owedRoll) error {
+	if owed.env != nil {
+		return s.rollEnv(ctx, s.nsFor(ctx, project), owed.env)
 	}
 	return s.bumpRev(ctx, project, service, "")
 }
 
 // UnsetKey removes a single key from the scoped Secret. Returns
-// ErrNotFound if the key wasn't present. If removing it leaves the
-// Secret empty, the Secret itself is deleted and detached from envs.
-//
-// The remove path uses RFC 6902 json-patch with `test`: a 422 from the
-// API means the path was already gone — concurrent UnsetKey for the
-// same key returns ErrNotFound rather than silently succeeding twice.
+// ErrNotFound if the key wasn't present, unless an earlier UnsetKey of it
+// stopped before every pod was restarted: that one is finished. If removing
+// it leaves the Secret empty, the Secret itself is deleted and detached from
+// envs.
 func (s *Service) UnsetKey(ctx context.Context, project, service, env, key string) error {
 	service, env = s.target(ctx, project, service, env)
 	if env == "" && s.CheckUnset != nil {
@@ -393,18 +442,22 @@ func (s *Service) UnsetKey(ctx context.Context, project, service, env, key strin
 			return err
 		}
 	}
-	if err := s.unsetKey(ctx, project, service, env, key); err != nil {
+	owed, err := s.unsetKey(ctx, project, service, env, key)
+	if err != nil {
 		return err
 	}
-	return s.keyChanged(ctx, project, service, key)
+	if err := s.keyChanged(ctx, project, service, key); err != nil {
+		return err
+	}
+	return s.settle(ctx, project, service, owed)
 }
 
-func (s *Service) unsetKey(ctx context.Context, project, service, env, key string) error {
+func (s *Service) unsetKey(ctx context.Context, project, service, env, key string) (owedRoll, error) {
 	if key == "" {
-		return fmt.Errorf("%w: key is required", ErrInvalid)
+		return owedRoll{}, fmt.Errorf("%w: key is required", ErrInvalid)
 	}
 	if err := s.requireWritableService(ctx, project, service); err != nil {
-		return err
+		return owedRoll{}, err
 	}
 	// Same per-(project, service) serialization as SetKey — the
 	// remove→detach→bumpRev sequence is symmetric and racing it
@@ -417,46 +470,29 @@ func (s *Service) unsetKey(ctx context.Context, project, service, env, key strin
 	ns := s.nsFor(ctx, project)
 	name, envCR, err := s.scopedSecret(ctx, ns, project, service, env)
 	if err != nil {
-		return err
+		return owedRoll{}, err
 	}
 	s.Kube.KeepSecretValues(ctx, ns, project, service)
-	res, err := s.removeKey(ctx, ns, project, service, name, key)
+	roll, empty, err := s.removeKey(ctx, ns, name, key)
 	if err != nil {
-		return err
+		return owedRoll{}, err
 	}
-	if !res.existed {
-		return ErrNotFound
+	if !roll.Owed() {
+		return owedRoll{}, ErrNotFound
 	}
-	if !res.empty {
-		s.Kube.RecordLiveSecret(ctx, ns, project, service, name)
-	}
-	if res.empty {
+	s.Kube.RecordLiveSecret(ctx, ns, project, service, name)
+	owed := owedRoll{SecretRoll: roll, name: name, env: envCR, detached: empty}
+	if empty {
 		if envCR != nil {
-			if err := s.detachFromEnv(ctx, ns, envCR.Name, name); err != nil {
-				return err
-			}
-		} else if err := s.detachFromAllEnvs(ctx, project, service, name); err != nil {
-			return err
+			err = s.detachFromEnv(ctx, ns, envCR.Name, name)
+		} else {
+			err = s.detachFromAllEnvs(ctx, project, service, name)
 		}
-		// Another replica may have recreated it and found it still
-		// attached, just before the detach above.
-		if sec, err := s.read(ctx, ns, name); err != nil {
-			return err
-		} else if sec != nil {
-			if envCR != nil {
-				err = s.attachToEnv(ctx, ns, envCR.Name, name)
-			} else {
-				err = s.attachToAllEnvs(ctx, project, service, name)
-			}
-			if err != nil {
-				return err
-			}
+		if err != nil {
+			return owedRoll{}, err
 		}
 	}
-	if envCR != nil {
-		return s.rollEnv(ctx, ns, envCR)
-	}
-	return s.bumpRev(ctx, project, service, "")
+	return owed, s.roll(ctx, project, service, owed)
 }
 
 // ---- low-level Secret ops ------------------------------------------------
@@ -560,91 +596,59 @@ func (s *Service) ScopeTargets(ctx context.Context, project, service, env, key s
 
 // upsertKey creates the Secret stamped with the project label, so later
 // ownership checks (kube.GetOwnedSecret) decide by label, not by name.
-func (s *Service) upsertKey(ctx context.Context, ns, project, name, key, value string) error {
-	enc := base64.StdEncoding.EncodeToString([]byte(value))
-	patch := fmt.Sprintf(`{"data":{%q:%q}}`, key, enc)
-	_, err := s.Kube.Clientset.CoreV1().Secrets(ns).
-		Patch(ctx, name, types.MergePatchType, []byte(patch), metav1.PatchOptions{})
-	if err == nil {
-		return nil
-	}
-	if !apierrors.IsNotFound(err) {
-		return fmt.Errorf("patch secret %s: %w", name, err)
-	}
-	dec, decErr := base64.StdEncoding.DecodeString(enc)
-	if decErr != nil {
-		return fmt.Errorf("encode value: %w", decErr)
-	}
-	sec := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      name,
-			Namespace: ns,
-			Labels:    map[string]string{kube.LabelProject: project},
-		},
-		Type: corev1.SecretTypeOpaque,
-		Data: map[string][]byte{key: dec},
-	}
-	if _, err := s.Kube.CreateProjectSecret(ctx, ns, sec); err != nil {
-		if apierrors.IsAlreadyExists(err) {
-			_, err2 := s.Kube.Clientset.CoreV1().Secrets(ns).
-				Patch(ctx, name, types.MergePatchType, []byte(patch), metav1.PatchOptions{})
-			if err2 != nil {
-				return fmt.Errorf("patch after create-race: %w", err2)
+func (s *Service) upsertKey(ctx context.Context, ns, project, name, key, value string) (roll kube.SecretRoll, err error) {
+	secrets := s.Kube.Clientset.CoreV1().Secrets(ns)
+	err = kube.RetryOnConflict(kube.DefaultBackoff, func() error {
+		sec, err := s.read(ctx, ns, name)
+		if err != nil {
+			return err
+		}
+		if sec == nil {
+			sec = &corev1.Secret{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns, Labels: map[string]string{kube.LabelProject: project}},
+				Type:       corev1.SecretTypeOpaque,
+			}
+			roll = kube.SetSecretKey(sec, key, value)
+			_, err := s.Kube.CreateProjectSecret(ctx, ns, sec)
+			if apierrors.IsAlreadyExists(err) {
+				return apierrors.NewConflict(corev1.Resource("secrets"), name, err)
+			}
+			if err != nil {
+				return fmt.Errorf("create secret %s: %w", name, err)
 			}
 			return nil
 		}
-		return fmt.Errorf("create secret %s: %w", name, err)
-	}
-	return nil
-}
-
-type removeResult struct {
-	existed bool
-	empty   bool
-}
-
-// removeKey drops key, and the Secret with it when it was the last one. That
-// delete is conditional on the Secret still being the one just read, since
-// another replica may have set a key in between.
-func (s *Service) removeKey(ctx context.Context, ns, project, service, name, key string) (res removeResult, err error) {
-	err = kube.RetryOnConflict(kube.DefaultBackoff, func() error {
-		res, err = s.tryRemoveKey(ctx, ns, project, service, name, key)
-		return err
-	})
-	return res, err
-}
-
-func (s *Service) tryRemoveKey(ctx context.Context, ns, project, service, name, key string) (removeResult, error) {
-	sec, err := s.read(ctx, ns, name)
-	if err != nil {
-		return removeResult{}, err
-	}
-	if sec == nil {
-		return removeResult{existed: false}, nil
-	}
-	if _, ok := sec.Data[key]; !ok {
-		return removeResult{existed: false}, nil
-	}
-	if len(sec.Data) == 1 {
-		err := s.Kube.DeleteManagedSecret(ctx, ns, project, service, name, metav1.DeleteOptions{
-			Preconditions: &metav1.Preconditions{UID: &sec.UID, ResourceVersion: &sec.ResourceVersion},
-		})
-		if err != nil && !apierrors.IsNotFound(err) {
-			return removeResult{}, fmt.Errorf("delete secret %s: %w", name, err)
+		generated := sec.Annotations[kube.AnnGeneratedPrefix+key] != ""
+		if roll = kube.SetSecretKey(sec, key, value); !roll.Owed() && !generated {
+			return nil
 		}
-		return removeResult{existed: true, empty: true}, nil
-	}
-	escaped := jsonPointerEscape(key)
-	patch := fmt.Sprintf(`[{"op":"remove","path":"/data/%s"}]`, escaped)
-	_, err = s.Kube.Clientset.CoreV1().Secrets(ns).
-		Patch(ctx, name, types.JSONPatchType, []byte(patch), metav1.PatchOptions{})
-	if err == nil {
-		return removeResult{existed: true, empty: false}, nil
-	}
-	if apierrors.IsInvalid(err) || isStatusUnprocessable(err) {
-		return removeResult{existed: false}, nil
-	}
-	return removeResult{}, fmt.Errorf("patch secret %s: %w", name, err)
+		if _, err := secrets.Update(ctx, sec, metav1.UpdateOptions{}); err != nil {
+			return fmt.Errorf("update secret %s: %w", name, err)
+		}
+		return nil
+	})
+	return roll, err
+}
+
+// removeKey drops key. The Secret stays when it was the last one, until the
+// pods run without it.
+func (s *Service) removeKey(ctx context.Context, ns, name, key string) (roll kube.SecretRoll, empty bool, err error) {
+	err = kube.RetryOnConflict(kube.DefaultBackoff, func() error {
+		roll = kube.SecretRoll{}
+		sec, err := s.read(ctx, ns, name)
+		if err != nil || sec == nil {
+			return err
+		}
+		if roll = kube.RemoveSecretKey(sec, key); !roll.Owed() {
+			return nil
+		}
+		empty = len(sec.Data) == 0
+		if _, err := s.Kube.Clientset.CoreV1().Secrets(ns).Update(ctx, sec, metav1.UpdateOptions{}); err != nil {
+			return fmt.Errorf("update secret %s: %w", name, err)
+		}
+		return nil
+	})
+	return roll, empty, err
 }
 
 func (s *Service) deleteSecret(ctx context.Context, ns, name string) error {
@@ -713,24 +717,6 @@ func (s *Service) DeleteForService(ctx context.Context, project, service string)
 		err = errors.Join(err, s.deleteOwnedSecret(ctx, project, service, name))
 	}
 	return err
-}
-
-// jsonPointerEscape per RFC 6901: ~ → ~0, / → ~1. Order matters — encode
-// ~ first or you'd encode the escape character itself.
-func jsonPointerEscape(s string) string {
-	return strings.ReplaceAll(strings.ReplaceAll(s, "~", "~0"), "/", "~1")
-}
-
-// isStatusUnprocessable matches the HTTP 422 returned by the API server
-// when a json-patch path doesn't exist. apierrors.IsInvalid covers most
-// 422 cases, but the json-patch test failure shape isn't always one of
-// the structured Reason values, so we fall back to a code check.
-func isStatusUnprocessable(err error) bool {
-	var st *apierrors.StatusError
-	if errors.As(err, &st) {
-		return st.Status().Code == 422
-	}
-	return false
 }
 
 // ---- env CR mutations ----------------------------------------------------

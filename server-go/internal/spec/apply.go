@@ -2,6 +2,7 @@ package spec
 
 import (
 	"context"
+	"errors"
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
@@ -403,8 +404,10 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 		}
 	}
 	for _, name := range plan.ServicesToDelete {
+		// Its copies go along, as in every prune before; a database only
+		// when somebody asks for that by name.
 		err := r.Projects.CheckNoCopies(ctx, f.Project, name, false)
-		if err == nil {
+		if has, ok := errors.AsType[*projects.HasCopiesError](err); err == nil || ok && !has.TakesAddons() {
 			err = r.Projects.DeleteService(ctx, f.Project, name)
 		}
 		if err != nil {
