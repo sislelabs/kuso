@@ -1,6 +1,7 @@
 export {
   createAddon,
   connectionURLKey,
+  createdAddonKeys,
   getSubscribedAddons,
   setSubscribedAddons,
 } from "./api";
@@ -65,3 +66,5 @@ export type { AddonEvent, AddonLog } from "./diagnose";
 export { useAddonHealth, runningImageOf } from "./status";
 export type { AddonHealth } from "./status";
 export { addonVersion, addonVersionLabel, POSTGRES_VERSIONS } from "./version";
+export { CONN_KEYS, takeovers } from "./connKeys";
+export type { Takeover } from "./connKeys";

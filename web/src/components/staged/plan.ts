@@ -89,10 +89,7 @@ export function planService(
   let patch: PatchServiceBody | undefined;
   let settingsError: string | undefined;
   if (fields && Object.keys(fields).length) {
-    const res = buildServicePatch(target, baseline, {
-      command: svc?.spec.command,
-      releaseCommand: svc?.spec.release?.command,
-    });
+    const res = buildServicePatch(target, baseline, svc?.spec ?? {});
     if ("error" in res) settingsError = res.error;
     else if (Object.keys(res.body).length) patch = res.body;
   }

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Labeled } from "@/components/ui/labeled";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
+import { ValueField } from "@/components/ui/value-field";
 import {
   useSharedSecrets,
   useSetSharedSecret,
@@ -154,13 +155,12 @@ export function SharedSecretsCard({ project }: { project: string }) {
             </button>
           </div>
           <Labeled label="New value">
-            <Input
+            <ValueField
               value={editingValue}
-              onChange={(e) => setEditingValue(e.target.value)}
-              type="password"
+              onValueChange={setEditingValue}
+              secret
               placeholder="Write-only"
               className="h-8 font-mono text-xs"
-              spellCheck={false}
               autoComplete="new-password"
               autoFocus
             />
@@ -399,13 +399,12 @@ function ManualAddRow({
         <FieldError {...f.error("key")} />
       </div>
       <Labeled label="Value" className="flex-1">
-        <Input
+        <ValueField
           value={v}
-          onChange={(e) => setV(e.target.value)}
-          type="password"
+          onValueChange={setV}
+          secret
           placeholder="Write-only"
           className="h-8 font-mono text-xs"
-          spellCheck={false}
           autoComplete="new-password"
         />
       </Labeled>

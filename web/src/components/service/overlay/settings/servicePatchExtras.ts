@@ -1,12 +1,26 @@
 import type { PatchServiceBody } from "@/features/services";
 import { formatCommand, parseCommand } from "@/lib/command";
+import { fromOneLine, toOneLine } from "@/lib/one-line";
 import type { FormState } from "./_primitives";
 
 // Mirrors the server's envNameValid: build-arg keys and public-env names
 // become env vars, so they must be POSIX identifiers.
 const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-export function parseBuildArgs(text: string): { args: Record<string, string> } | { error: string } {
+const buildArgLine = (key: string, value: string) => `${key}=${toOneLine(value)}`;
+
+export function formatBuildArgs(args: Record<string, string>): string {
+  return Object.keys(args)
+    .sort()
+    .map((k) => buildArgLine(k, args[k] ?? ""))
+    .join("\n");
+}
+
+// stored keeps the value of every line the user didn't touch.
+export function parseBuildArgs(
+  text: string,
+  stored: Record<string, string> = {},
+): { args: Record<string, string> } | { error: string } {
   const args: Record<string, string> = {};
   for (const raw of text.split("\n")) {
     const line = raw.trim();
@@ -17,7 +31,13 @@ export function parseBuildArgs(text: string): { args: Record<string, string> } |
       return { error: `Build arg "${key}" must be a POSIX env-var name (letters, digits, _; not starting with a digit)` };
     }
     if (key in args) return { error: `Build arg "${key}" is listed twice` };
-    args[key] = eq === -1 ? "" : line.slice(eq + 1);
+    const was = Object.hasOwn(stored, key) ? stored[key] : undefined;
+    if (was !== undefined && raw === buildArgLine(key, was)) {
+      args[key] = was;
+      continue;
+    }
+    const value = eq === -1 ? "" : line.slice(eq + 1);
+    args[key] = was !== undefined && toOneLine(was) !== was ? fromOneLine(value) : value;
   }
   return { args };
 }
@@ -40,7 +60,7 @@ export function parsePublicEnv(text: string): { names: string[] } | { error: str
 export function extraServicePatch(
   state: FormState,
   base: FormState,
-  originalCommand: string[] | undefined,
+  stored: { command?: string[]; buildArgs?: Record<string, string> },
 ): { body: PatchServiceBody } | { error: string } {
   const body: PatchServiceBody = {};
   if (state.privateEgress !== base.privateEgress) body.privateEgress = state.privateEgress;
@@ -53,11 +73,11 @@ export function extraServicePatch(
       ? parseCommand(state.startCommand)
       : ({ kind: "ok", argv: [] } as const);
     if (parsed.kind === "error") return { error: `Start command: ${parsed.error}` };
-    const same = formatCommand(parsed.argv) === formatCommand(originalCommand ?? []);
+    const same = formatCommand(parsed.argv) === formatCommand(stored.command ?? []);
     if (!same) body.command = [...parsed.argv];
   }
   if (state.buildArgs !== base.buildArgs) {
-    const parsed = parseBuildArgs(state.buildArgs);
+    const parsed = parseBuildArgs(state.buildArgs, stored.buildArgs);
     if ("error" in parsed) return parsed;
     body.buildArgs = parsed.args;
   }

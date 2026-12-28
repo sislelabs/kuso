@@ -11,6 +11,24 @@ vi.mock("@/lib/api-client", () => ({
 import { __resetStagedForTests, discardService, getStagedState, stageEnv } from "./store";
 import { __resetStagedSyncForTests, startSync, takeRemote } from "./sync";
 
+function fakeSession() {
+  const kept = new Map<string, string>();
+  vi.stubGlobal("window", {
+    history: { pushState() {}, replaceState() {} },
+    addEventListener() {},
+    sessionStorage: {
+      getItem: (k: string) => kept.get(k) ?? null,
+      setItem: (k: string, v: string) => void kept.set(k, v),
+      removeItem: (k: string) => void kept.delete(k),
+    },
+  });
+}
+
+async function reload() {
+  vi.resetModules();
+  return { store: await import("./store"), sync: await import("./sync") };
+}
+
 describe("staged sync", () => {
   let stop: () => void = () => {};
   beforeEach(() => {
@@ -83,11 +101,74 @@ describe("staged sync", () => {
     expect(getStagedState().shop?.web).toBeDefined();
   });
 
+  const row = (value: string) => ({
+    service: "web",
+    userId: "u",
+    username: "ana",
+    mine: true,
+    // The server hands keys back in its own order.
+    data: { env: { unset: [], set: [{ sensitive: false, value, name: "A", before: null }] } },
+    updatedAt: "",
+  });
+  const stageA = (value: string) => stageEnv("shop", "web", { set: [{ name: "A", value, before: null, sensitive: false }], unset: [] });
+  const stagedA = () => getStagedState().shop?.web?.env?.set[0].value;
+
+  it("follows an edit another tab changed, but not over one made here", async () => {
+    stageA("1");
+    await vi.advanceTimersByTimeAsync(1000);
+    takeRemote("shop", [row("1")], Date.now() + 1);
+    takeRemote("shop", [row("2")], Date.now() + 1);
+    expect(stagedA()).toBe("2");
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls).toHaveLength(1);
+    stageA("mine");
+    takeRemote("shop", [row("3")], Date.now() + 1);
+    expect(stagedA()).toBe("mine");
+  });
+
   it("leaves teammates' edits to them", async () => {
     const data = { env: { set: [{ name: "A", value: "1", before: null, sensitive: false }], unset: [] } };
     takeRemote("shop", [{ service: "web", userId: "u2", username: "bo", mine: false, data, updatedAt: "" }]);
     expect(getStagedState().shop).toBeUndefined();
     await vi.advanceTimersByTimeAsync(1000);
     expect(calls).toHaveLength(0);
+  });
+});
+
+describe("staged sync after a reload", () => {
+  const env = (value: string) => ({ set: [{ name: "A", value, before: null, sensitive: false }], unset: [] });
+  beforeEach(() => {
+    vi.useFakeTimers();
+    calls.length = 0;
+    fakeSession();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("drops an edit another tab deployed meanwhile", async () => {
+    const before = await reload();
+    before.sync.startSync("shop");
+    before.store.stageEnv("shop", "web", env("one"));
+    await vi.advanceTimersByTimeAsync(1000);
+    const after = await reload();
+    expect(after.store.getStagedState().shop?.web).toBeDefined();
+    after.sync.startSync("shop");
+    after.sync.takeRemote("shop", []);
+    expect(after.store.getStagedState().shop).toBeUndefined();
+  });
+
+  it("sends an edit the reload cut off", async () => {
+    const before = await reload();
+    before.sync.startSync("shop");
+    before.store.stageEnv("shop", "web", env("one"));
+    vi.clearAllTimers();
+    const after = await reload();
+    after.sync.startSync("shop");
+    after.sync.takeRemote("shop", []);
+    expect(after.store.getStagedState().shop?.web).toBeDefined();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls.map((c) => c.method)).toEqual(["PUT"]);
   });
 });

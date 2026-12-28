@@ -4,7 +4,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { Wrench } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { ValueField } from "@/components/ui/value-field";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { CopyButton } from "@/components/ui/copy-button";
 import { toastError } from "@/lib/errors";
@@ -83,7 +83,7 @@ export function FixButton({
               {needsValue && (
                 <label className="block">
                   <span className="mb-1 block text-xs text-[var(--text-secondary)]">Value of {target.key}</span>
-                  <Input value={value} onChange={(e) => setValue(e.target.value)} type="password" autoComplete="off" className="font-mono" />
+                  <ValueField value={value} onValueChange={setValue} secret autoComplete="off" className="font-mono" />
                 </label>
               )}
               <div className="flex items-center gap-2 rounded-md bg-[var(--bg-tertiary)] px-2 py-1.5 font-mono text-[11.5px] text-[var(--text-secondary)]">

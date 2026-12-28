@@ -11,6 +11,11 @@ describe("describeCron", () => {
     ["5 * * * *", "Hourly at :05"],
     ["*/15 * * * *", "Every 15 minutes"],
     ["0 */6 * * *", "Every 6 hours at :00 (UTC)"],
+    // These steps start over each hour or day, so they aren't "every N".
+    ["*/45 * * * *", "*/45 * * * * (UTC)"],
+    ["*/90 * * * *", "*/90 * * * * (UTC)"],
+    ["0 */36 * * *", "0 */36 * * * (UTC)"],
+    ["@daily", "Daily at 00:00 UTC"],
     ["0 0 1 1 *", "0 0 1 1 * (UTC)"],
     ["", "—"],
   ])("%s → %s", (expr, want) => {

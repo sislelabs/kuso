@@ -391,7 +391,7 @@ function ResultView({
         <summary className="cursor-pointer text-sm font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)]">
           Generated kuso.yaml
         </summary>
-        <pre className="mt-2 overflow-x-auto rounded-md bg-[var(--bg-primary)] p-3 font-mono text-xs text-[var(--text-secondary)]">
+        <pre tabIndex={0} role="region" aria-label="Generated kuso.yaml" className="mt-2 overflow-x-auto rounded-md bg-[var(--bg-primary)] p-3 font-mono text-xs text-[var(--text-secondary)]">
           {data.yaml}
         </pre>
       </details>

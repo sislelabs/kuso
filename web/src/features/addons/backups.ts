@@ -1,4 +1,5 @@
 import { api, ApiError } from "@/lib/api-client";
+import { expandMacro } from "@/lib/cron-macros";
 import { env } from "@/lib/env";
 import { verifyCompleteGzip } from "@/lib/gzip-verify";
 import { relativeTime } from "@/lib/format";
@@ -81,16 +82,17 @@ export function backupNowState(
 // describeCron turns the common backup schedules into words; anything
 // unusual falls back to the raw expression.
 export function describeCron(expr: string): string {
-  const f = expr.trim().split(/\s+/);
+  const f = expandMacro(expr).split(/\s+/);
   if (f.length !== 5) return expr;
   const [min, hour, dom, mon, dow] = f;
   const at = /^\d+$/.test(min) && /^\d+$/.test(hour) ? ` at ${hour.padStart(2, "0")}:${min.padStart(2, "0")}` : "";
   if (dom === "*" && mon === "*" && dow === "*" && at) return `daily${at}`;
-  if (dom === "*" && mon === "*" && /^\d$/.test(dow) && at) {
+  if (dom === "*" && mon === "*" && /^[0-7]$/.test(dow) && at) {
     const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
     return `weekly on ${days[Number(dow) % 7]}${at}`;
   }
-  if (/^\*\/\d+$/.test(hour) && dom === "*" && mon === "*" && dow === "*" && /^\d+$/.test(min)) return `every ${hour.slice(2)}h`;
+  // */7 starts again at midnight, so it isn't "every 7h".
+  if (/^\*\/\d+$/.test(hour) && 24 % Number(hour.slice(2)) === 0 && dom === "*" && mon === "*" && dow === "*" && /^\d+$/.test(min)) return `every ${hour.slice(2)}h`;
   return expr;
 }
 

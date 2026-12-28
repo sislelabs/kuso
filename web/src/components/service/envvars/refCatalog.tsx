@@ -6,6 +6,7 @@ import { Boxes, ChevronLeft, Database, Link2, Search } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { ValueField, type ValueElement } from "@/components/ui/value-field";
 import { useAddons, useProject } from "@/features/projects";
 import { listAddonSecretKeys } from "@/features/services/api";
 import { cloneBaseName, groupReferenceNames, resourceGroup } from "@/lib/env-group";
@@ -403,7 +404,7 @@ export const RefValueInput = forwardRef<
   { project, service, value, onChange, placeholder, ariaLabel, disabled, autoFocus, className, onSubmit },
   ref,
 ) {
-  const inputRef = useRef<HTMLInputElement>(null);
+  const inputRef = useRef<ValueElement>(null);
   useImperativeHandle(ref, () => ({ focus: () => inputRef.current?.focus() }));
   const [caret, setCaret] = useState(0);
   const [focused, setFocused] = useState(false);
@@ -480,14 +481,13 @@ export const RefValueInput = forwardRef<
 
   return (
     <div className="relative min-w-0 flex-1">
-      <Input
-        ref={inputRef}
+      <ValueField
+        fieldRef={inputRef}
         autoFocus={autoFocus}
         value={value}
         placeholder={placeholder}
         aria-label={ariaLabel}
         disabled={disabled}
-        spellCheck={false}
         autoComplete="off"
         role="combobox"
         aria-expanded={open}
@@ -498,9 +498,9 @@ export const RefValueInput = forwardRef<
           syncCaret();
         }}
         onBlur={() => setFocused(false)}
-        onChange={(e) => {
-          onChange(e.target.value);
-          setCaret(e.target.selectionStart ?? e.target.value.length);
+        onValueChange={(v, el) => {
+          onChange(v);
+          setCaret(el?.selectionStart ?? v.length);
           setDismissedAt(null);
         }}
         onSelect={syncCaret}
@@ -527,7 +527,9 @@ export const RefValueInput = forwardRef<
             setDismissedAt(trigger?.start ?? null);
             return;
           }
-          if (e.key === "Enter" && onSubmit) {
+          // In a value of several lines Enter is a new line.
+          const newLine = e.currentTarget instanceof HTMLTextAreaElement && !e.metaKey && !e.ctrlKey;
+          if (e.key === "Enter" && onSubmit && !newLine) {
             e.preventDefault();
             onSubmit();
           }

@@ -1,85 +1,114 @@
-// Minimal 5-field cron → "next N run times" computer, all in UTC (kuso schedules
-// are UTC, matching the picker + the rendered k8s CronJob). Supports the field
-// syntax kuso's CronPicker can emit and the common hand-written forms: "*",
-// lists "a,b", ranges "a-b", and steps "*/n" or "a-b/n". No external dependency
-// (cron-parser would pull ~30kB for this one read-only display need).
-//
-// Returns [] for an unparseable expression so callers can fall back to showing
-// the raw string. Bounded search: scans forward minute-by-minute up to ~366 days.
+// Next run times of a cron schedule, in UTC. Reads what the server's
+// cronsched package reads: 5 fields with lists, ranges and steps, month and
+// weekday names, and the @hourly..@yearly macros. An expression it can't
+// parse gives no runs, so callers can show it as it is.
 
+import { expandMacro } from "./cron-macros";
 import { formatAbsoluteTime } from "./format-time";
 
-type Field = { min: number; max: number };
+interface Field {
+  min: number;
+  max: number;
+  names?: readonly string[];
+}
 
-const FIELDS: Field[] = [
-  { min: 0, max: 59 }, // minute
-  { min: 0, max: 23 }, // hour
-  { min: 1, max: 31 }, // day of month
-  { min: 1, max: 12 }, // month
-  { min: 0, max: 6 }, // day of week (0 = Sunday)
+const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const WEEKDAYS = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"];
+
+const FIELDS: readonly Field[] = [
+  { min: 0, max: 59 },
+  { min: 0, max: 23 },
+  { min: 1, max: 31 },
+  { min: 1, max: 12, names: MONTHS },
+  // 0 and 7 are both Sunday.
+  { min: 0, max: 7, names: WEEKDAYS },
 ];
 
-function parseField(spec: string, { min, max }: Field): Set<number> | null {
-  const out = new Set<number>();
-  for (const part of spec.split(",")) {
-    const [rangePart, stepPart] = part.split("/");
-    const step = stepPart ? Number(stepPart) : 1;
-    if (!Number.isInteger(step) || step < 1) return null;
-    let lo = min;
-    let hi = max;
-    if (rangePart !== "*" && rangePart !== "") {
-      const bounds = rangePart.split("-");
-      lo = Number(bounds[0]);
-      hi = bounds.length > 1 ? Number(bounds[1]) : lo;
-      if (!Number.isInteger(lo) || !Number.isInteger(hi)) return null;
-      if (lo < min || hi > max || lo > hi) return null;
-    }
-    for (let v = lo; v <= hi; v += step) out.add(v);
-  }
-  return out.size ? out : null;
+function parseValue(raw: string, { min, max, names }: Field): number | null {
+  const named = names?.indexOf(raw.toLowerCase()) ?? -1;
+  const n = named >= 0 ? named + min : /^\d+$/.test(raw) ? Number(raw) : NaN;
+  return n >= min && n <= max ? n : null;
 }
 
-export function parseCron(
-  expr: string,
-): { minute: Set<number>; hour: Set<number>; dom: Set<number>; month: Set<number>; dow: Set<number>; domRestricted: boolean; dowRestricted: boolean } | null {
-  const parts = expr.trim().split(/\s+/);
+function parseField(spec: string, field: Field): { values: Set<number>; star: boolean } | null {
+  const values = new Set<number>();
+  let star = false;
+  for (const part of spec.split(",")) {
+    const [range, stepRaw, ...rest] = part.split("/");
+    if (rest.length > 0 || (stepRaw !== undefined && !/^\d+$/.test(stepRaw))) return null;
+    const step = stepRaw === undefined ? 1 : Number(stepRaw);
+    if (step < 1) return null;
+    let lo: number | null = field.min;
+    let hi: number | null = field.max;
+    if (range === "*" || range === "?") {
+      if (step === 1) star = true;
+    } else {
+      const [from, to, ...more] = range.split("-");
+      if (more.length > 0) return null;
+      lo = parseValue(from, field);
+      if (to !== undefined) hi = parseValue(to, field);
+      // "5/20" runs from 5 to the end of the field; Kubernetes ends an open
+      // weekday range at Saturday.
+      else if (stepRaw === undefined || (field.names === WEEKDAYS && lo === 7)) hi = lo;
+      else if (field.names === WEEKDAYS) hi = 6;
+    }
+    if (lo === null || hi === null || lo > hi) return null;
+    for (let v = lo; v <= hi; v += step) values.add(v);
+  }
+  return { values, star };
+}
+
+interface Cron {
+  minute: Set<number>;
+  hour: Set<number>;
+  dom: Set<number>;
+  month: Set<number>;
+  dow: Set<number>;
+  domRestricted: boolean;
+  dowRestricted: boolean;
+}
+
+export function parseCron(expr: string): Cron | null {
+  const parts = expandMacro(expr).split(/\s+/);
   if (parts.length !== 5) return null;
-  const sets = parts.map((p, i) => parseField(p, FIELDS[i]));
-  if (sets.some((s) => s === null)) return null;
-  const [minute, hour, dom, month, dow] = sets as Set<number>[];
+  const fields = parts.map((p, i) => parseField(p, FIELDS[i]));
+  const [minute, hour, dom, month, dow] = fields;
+  if (!minute || !hour || !dom || !month || !dow) return null;
+  if (dow.values.has(7)) dow.values.add(0);
   return {
-    minute,
-    hour,
-    dom,
-    month,
-    dow,
-    // Vixie-cron semantics: when BOTH day-of-month and day-of-week are
-    // restricted (not "*"), a run fires if EITHER matches. When only one is
-    // restricted, only that one constrains. "*" here means "unrestricted".
-    domRestricted: parts[2] !== "*",
-    dowRestricted: parts[4] !== "*",
+    minute: minute.values,
+    hour: hour.values,
+    dom: dom.values,
+    month: month.values,
+    dow: dow.values,
+    // When both day fields are restricted a run fires if either matches.
+    domRestricted: !dom.star,
+    dowRestricted: !dow.star,
   };
 }
+
+// Far enough to meet a Feb 29 on either side of a skipped leap year.
+const SEARCH_DAYS = 8 * 366;
 
 // Next `count` fire times strictly after `from` (default now), in UTC.
 export function nextRuns(expr: string, count = 3, from: Date = new Date()): Date[] {
   const c = parseCron(expr);
   if (!c) return [];
   const out: Date[] = [];
-  // Start at the next whole minute after `from`.
-  const t = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate(), from.getUTCHours(), from.getUTCMinutes() + 1, 0, 0));
-  const limit = 366 * 24 * 60; // one year of minutes — plenty for any real schedule
-  for (let i = 0; i < limit && out.length < count; i++) {
-    const dom = t.getUTCDate();
-    const dow = t.getUTCDay();
-    const dayOk =
-      c.domRestricted && c.dowRestricted
-        ? c.dom.has(dom) || c.dow.has(dow)
-        : (!c.domRestricted || c.dom.has(dom)) && (!c.dowRestricted || c.dow.has(dow));
-    if (c.minute.has(t.getUTCMinutes()) && c.hour.has(t.getUTCHours()) && c.month.has(t.getUTCMonth() + 1) && dayOk) {
-      out.push(new Date(t));
+  const hours = [...c.hour].sort((a, b) => a - b);
+  const minutes = [...c.minute].sort((a, b) => a - b);
+  for (let i = 0; i < SEARCH_DAYS && out.length < count; i++) {
+    const day = new Date(Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate() + i));
+    const dom = c.dom.has(day.getUTCDate());
+    const dow = c.dow.has(day.getUTCDay());
+    const dayOk = c.domRestricted && c.dowRestricted ? dom || dow : dom && dow;
+    if (!dayOk || !c.month.has(day.getUTCMonth() + 1)) continue;
+    for (const h of hours) {
+      for (const m of minutes) {
+        const t = new Date(day.getTime() + (h * 60 + m) * 60_000);
+        if (t > from && out.length < count) out.push(t);
+      }
     }
-    t.setUTCMinutes(t.getUTCMinutes() + 1);
   }
   return out;
 }

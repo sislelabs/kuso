@@ -13,6 +13,9 @@ import type { KusoAddon, KusoEnvironmentSummary, KusoService } from "@/types/pro
 
 export const ENV_GROUP_LABEL = "kuso.sislelabs.com/env";
 
+// addons.EnvCloneKinds in server-go: what a named environment can copy.
+export const ENV_CLONE_KINDS = ["postgres", "redis", "valkey", "mysql", "mongodb", "s3"] as const;
+
 /** The env-group this env belongs to (production / staging / preview-pr-N), or undefined for legacy CRs missing the label. */
 export function envGroupLabel(e: KusoEnvironmentSummary): string | undefined {
   return e.metadata?.labels?.[ENV_GROUP_LABEL];

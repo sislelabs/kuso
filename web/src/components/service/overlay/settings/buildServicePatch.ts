@@ -4,17 +4,24 @@ import type { FormState } from "./_primitives";
 import { releasePatch, withRehearse } from "./releasePatch";
 import { extraServicePatch } from "./servicePatchExtras";
 import type { PatchServiceBody } from "@/features/services";
+import type { KusoService } from "@/types/projects";
 import { describeHealthcheck, healthcheckPatch } from "./healthcheckPatch";
 import { parseVerifyChecks } from "./verifyChecks";
 
+// StoredSettings are the parts of the stored spec the form can't hold
+// whole. A list or block the server replaces starts from these, so saving
+// one field keeps what the form never showed.
+export type StoredSettings = Partial<
+  Pick<KusoService["spec"], "command" | "release" | "resources" | "verify" | "buildArgs">
+>;
+
 // buildServicePatch turns the edited form into the PATCH body, sending only
 // fields that differ from the baseline. Returns the first validation error
-// instead when a changed field is invalid. `command`/`releaseCommand` are
-// the stored argv, needed to tell "unchanged" from "re-split".
+// instead when a changed field is invalid.
 export function buildServicePatch(
   state: FormState,
   baseline: FormState,
-  stored: { command?: string[]; releaseCommand?: string[] },
+  stored: StoredSettings,
 ): { body: PatchServiceBody } | { error: string } {
   const body: PatchServiceBody = {};
   const portNum = Number(state.port);
@@ -123,18 +130,15 @@ export function buildServicePatch(
     state.memRequest !== baseline.memRequest ||
     state.memLimit !== baseline.memLimit
   ) {
-    // All-blank sends an empty object, which clears resources back to the
-    // chart default. The server validates quantities at apply time.
-    const req: Record<string, string> = {};
-    const lim: Record<string, string> = {};
-    if (state.cpuRequest.trim()) req.cpu = state.cpuRequest.trim();
-    if (state.memRequest.trim()) req.memory = state.memRequest.trim();
-    if (state.cpuLimit.trim()) lim.cpu = state.cpuLimit.trim();
-    if (state.memLimit.trim()) lim.memory = state.memLimit.trim();
-    const resources: Record<string, unknown> = {};
-    if (Object.keys(req).length) resources.requests = req;
-    if (Object.keys(lim).length) resources.limits = lim;
-    body.resources = resources;
+    // The server replaces the block whole, so entries without a field here
+    // (ephemeral-storage, GPUs) are sent back as stored. An empty object
+    // clears resources back to the chart default.
+    const requests = withCPUAndMemory(stored.resources?.requests, state.cpuRequest, state.memRequest);
+    const limits = withCPUAndMemory(stored.resources?.limits, state.cpuLimit, state.memLimit);
+    body.resources = {
+      ...(Object.keys(requests).length ? { requests } : {}),
+      ...(Object.keys(limits).length ? { limits } : {}),
+    };
   }
   if (state.runtime !== baseline.runtime) {
     body.runtime = state.runtime;
@@ -173,6 +177,18 @@ export function buildServicePatch(
     state.repoProvider !== baseline.repoProvider ||
     tokenToSend
   ) {
+    // Without a URL the server clears the service's repo and drops the rest.
+    if (!state.repoURL.trim()) {
+      const orphan =
+        state.repoBranch.trim() && state.repoBranch !== baseline.repoBranch
+          ? "branch"
+          : state.repoPath.trim() && state.repoPath !== baseline.repoPath
+            ? "path"
+            : tokenToSend
+              ? "token"
+              : "";
+      if (orphan) return { error: `Enter the repository this ${orphan} belongs to, or clear the ${orphan}.` };
+    }
     body.repo = {
       url: state.repoURL,
       branch: state.repoBranch || undefined,
@@ -201,6 +217,8 @@ export function buildServicePatch(
   if (JSON.stringify(state.volumes) !== JSON.stringify(baseline.volumes)) {
     for (const v of state.volumes) {
       if (!v.name || !v.mountPath) continue;
+      // A stored volume keeps the name it has, even one the form would refuse.
+      if (baseline.volumes.some((b) => b.name === v.name && b.mountPath === v.mountPath)) continue;
       if (!/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(v.name)) {
         return { error: `Volume name "${v.name}": lowercase letters, digits and dashes, up to 32 characters` };
       }
@@ -241,7 +259,7 @@ export function buildServicePatch(
       verify.window = w;
     }
     if (state.verifyChecks !== baseline.verifyChecks) {
-      const checks = parseVerifyChecks(state.verifyChecks);
+      const checks = parseVerifyChecks(state.verifyChecks, stored.verify?.checks);
       if ("error" in checks) return { error: checks.error };
       verify.checks = checks.checks;
     }
@@ -255,7 +273,7 @@ export function buildServicePatch(
           state.releaseTimeout,
           baseline.releaseCommand,
           baseline.releaseTimeout,
-          stored.releaseCommand,
+          stored.release?.command,
         ),
         state.releaseRehearse,
         baseline.releaseRehearse,
@@ -285,10 +303,20 @@ export function buildServicePatch(
   const hc = healthcheckPatch(state, baseline);
   if ("error" in hc) return { error: hc.error };
   if (hc.healthcheck) body.healthcheck = hc.healthcheck;
-  const extra = extraServicePatch(state, baseline, stored.command);
+  const extra = extraServicePatch(state, baseline, stored);
   if ("error" in extra) return { error: extra.error };
   Object.assign(body, extra.body);
   return { body };
+}
+
+function withCPUAndMemory(stored: object | undefined, cpu: string, memory: string): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(stored ?? {})) {
+    if (k !== "cpu" && k !== "memory") out[k] = String(v);
+  }
+  if (cpu.trim()) out.cpu = cpu.trim();
+  if (memory.trim()) out.memory = memory.trim();
+  return out;
 }
 
 function errorText(e: unknown): string {
@@ -386,7 +414,7 @@ export function fieldDiffValues(field: string, base: FormState, next: FormState)
     waitForCI: (s) => (s.waitForCI ? "wait for CI" : "build immediately"),
     healthcheck: describeHealthcheck,
     uptime: (s) => (s.uptimeEnabled ? `checked at ${s.uptimePath.trim() || "default path"}` : "not checked"),
-    deploycheck: (s) =>
+    verify: (s) =>
       [`watch ${s.verifyWindow.trim() || "2m"}`, s.verifyGuard && "guard on", s.verifyChecks.trim() && `checks: ${s.verifyChecks.trim().split("\n").join(", ")}`]
         .filter(Boolean)
         .join(" · "),

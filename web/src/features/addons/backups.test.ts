@@ -69,6 +69,8 @@ describe("describeCron", () => {
   it("words common schedules", () => {
     expect(describeCron("30 2 * * 1")).toBe("weekly on Monday at 02:30");
     expect(describeCron("0 */6 * * *")).toBe("every 6h");
+    expect(describeCron("0 */7 * * *")).toBe("0 */7 * * *");
+    expect(describeCron("@daily")).toBe("daily at 00:00");
     expect(describeCron("0 3 1 * *")).toBe("0 3 1 * *");
   });
 });

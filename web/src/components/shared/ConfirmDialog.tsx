@@ -18,6 +18,8 @@ interface Props {
   // exact string. Required for destructive ops that take data with
   // them (delete a service with a PVC, drop a project, etc).
   typeToConfirm?: string;
+  // Keeps the confirm button off, with this as the reason beside it.
+  blocked?: string;
   destructive?: boolean;
   pending?: boolean;
   onConfirm: () => void;
@@ -43,6 +45,7 @@ export function ConfirmDialog({
   body,
   confirmLabel = "Confirm",
   typeToConfirm,
+  blocked,
   destructive = true,
   pending = false,
   onConfirm,
@@ -76,8 +79,8 @@ export function ConfirmDialog({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [open, onCancel]);
 
-  const allow = () => !pending && (typeToConfirm ? text === typeToConfirm : true);
-  const gated = !!typeToConfirm && text !== typeToConfirm;
+  const allow = () => !pending && !blocked && (typeToConfirm ? text === typeToConfirm : true);
+  const gated = !!blocked || (!!typeToConfirm && text !== typeToConfirm);
 
   return (
     <AnimatePresence>
@@ -169,7 +172,7 @@ export function ConfirmDialog({
                   an empty placeholder), with the reason beside it. */}
               {gated && (
                 <span aria-hidden className="mr-auto text-xs text-[var(--text-tertiary)]">
-                  Type the name to enable
+                  {blocked ?? "Type the name to enable"}
                 </span>
               )}
               <Button type="button" variant="secondary" size="sm" onClick={onCancel} disabled={pending}>
@@ -180,7 +183,7 @@ export function ConfirmDialog({
                 variant={gated ? (destructive ? "destructive-subtle" : "secondary") : destructive ? "destructive" : "primary"}
                 size="sm"
                 disabled={!allow()}
-                disabledReason={gated ? `Type ${typeToConfirm} above to enable` : undefined}
+                disabledReason={blocked ?? (gated ? `Type ${typeToConfirm} above to enable` : undefined)}
                 loading={pending}
                 className={cn(gated && "shadow-none disabled:opacity-70 aria-disabled:opacity-70")}
               >

@@ -356,9 +356,9 @@ export function AddServiceView() {
     try {
       const out = await createServiceWithEnv(project, body, {
         envVars: env.vars,
-        // Unchecked addons aren't mounted: the service gets an explicit list,
-        // including the addons created just after it (they mount on arrival).
-        subscribedAddons: subscriptionFor(existing, isConnected, newAddons),
+        // The ticked addons plus the ones created just after the service
+        // (they mount on arrival). Nothing is said when the list didn't load.
+        subscribedAddons: projectAddons.data ? subscriptionFor(existing, isConnected, newAddons) : undefined,
         deploy,
         // Addons come after the service so a rejected service POST can't
         // leave a database behind.

@@ -159,7 +159,7 @@ export function LogDetailPanel({
       <div className="min-h-0 flex-1 overflow-y-auto">
         <section className="px-4 py-3">
           <h4 className="mb-1.5 text-xs font-medium text-[var(--text-secondary)]">Message</h4>
-          <pre className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 font-mono text-xs leading-relaxed text-[var(--text-primary)] [overflow-wrap:anywhere]">
+          <pre tabIndex={0} role="region" aria-label="Message" className="max-h-64 overflow-auto whitespace-pre-wrap rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-3 font-mono text-xs leading-relaxed text-[var(--text-primary)] [overflow-wrap:anywhere]">
             <AnsiText text={line.line} />
           </pre>
         </section>

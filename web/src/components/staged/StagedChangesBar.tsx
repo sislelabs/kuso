@@ -168,10 +168,10 @@ export function StagedChangesBar({
           ref={placement === "fixed" ? setFixedEl : undefined}
           className={cn(
             "pointer-events-none z-30 flex justify-center px-3",
-            // On phones the fixed bar clears the bottom nav and the service
-            // page's action bar above it instead of covering their buttons.
+            // On phones the bar clears the bottom nav; the space it reserves
+            // moves a service page's action bar above it.
             placement === "fixed"
-              ? "fixed inset-x-0 bottom-[calc(var(--mobile-nav-h)*2+env(safe-area-inset-bottom))] sm:bottom-4"
+              ? "fixed inset-x-0 bottom-[calc(var(--mobile-nav-h)+0.5rem+env(safe-area-inset-bottom))] sm:bottom-4"
               : "sticky bottom-3",
             className,
           )}
@@ -180,7 +180,7 @@ export function StagedChangesBar({
             ref={setBarEl}
             role="region"
             aria-label="Staged changes"
-            className="pointer-events-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[var(--accent)]/40 bg-[var(--bg-elevated)] py-2 pr-2 pl-3 shadow-[var(--shadow-lg)]"
+            className="pointer-events-auto flex max-w-full flex-wrap items-center relative gap-x-3 gap-y-2 rounded-lg border border-[var(--accent)]/40 bg-[var(--bg-elevated)] py-2 pr-2 pl-3 shadow-[var(--shadow-lg)]"
           >
             <span className="inline-flex min-w-0 items-center gap-2 text-[13px] text-[var(--text-primary)]">
               <span
@@ -189,12 +189,12 @@ export function StagedChangesBar({
               />
               <span>
                 <span className="font-medium">
-                  {changes} staged {changes === 1 ? "change" : "changes"}
+                  {changes} staged<span className="max-sm:sr-only"> {changes === 1 ? "change" : "changes"}</span>
                 </span>
                 {changedServices.length > 1 && (
-                  <span className="text-[var(--text-secondary)]"> across {changedServices.length} services</span>
+                  <span className="text-[var(--text-secondary)] max-sm:sr-only"> across {changedServices.length} services</span>
                 )}
-                {changedServices.length === 1 && <span className="text-[var(--text-secondary)]"> to {changedServices[0]}</span>}
+                {changedServices.length === 1 && <span className="text-[var(--text-secondary)] max-sm:sr-only"> to {changedServices[0]}</span>}
                 {lost > 0 && (
                   <span className="text-[var(--warning)]">
                     {" "}· {lost} {lost === 1 ? "needs its value" : "need their values"} again
@@ -215,7 +215,7 @@ export function StagedChangesBar({
               </Button>
               {canWrite && (
                 <Button size="sm" onClick={() => setReviewOpen(true)} title="Review and deploy (⌘⇧↵)">
-                  Review and deploy
+                  <span>Review<span className="max-sm:sr-only"> and deploy</span></span>
                 </Button>
               )}
             </div>
@@ -268,7 +268,7 @@ function TeammatesStaged({
       className={cn(
         "pointer-events-none z-30 flex justify-center px-3",
         placement === "fixed"
-          ? "fixed inset-x-0 bottom-[calc(var(--mobile-nav-h)*2+env(safe-area-inset-bottom))] sm:bottom-4"
+          ? "fixed inset-x-0 bottom-[calc(var(--mobile-nav-h)+0.5rem+env(safe-area-inset-bottom))] sm:bottom-4"
           : "sticky bottom-3",
         className,
       )}
@@ -331,11 +331,12 @@ function useWarnOnUnload(project: string) {
   useEffect(() => {
     if (!atRisk) return;
     const onUnload = (e: BeforeUnloadEvent) => {
+      if (!hasUnpersistedStaged(project)) return;
       e.preventDefault();
       // Chrome < 119 needs returnValue set.
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", onUnload);
     return () => window.removeEventListener("beforeunload", onUnload);
-  }, [atRisk]);
+  }, [atRisk, project]);
 }

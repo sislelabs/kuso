@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { IDLE_POLL_MS, projectSlowPollMs } from "@/lib/polling";
 import {
   addEnvDomain,
@@ -89,6 +89,18 @@ export function useServiceEnvFor(project: string, service: string, env: string, 
     queryKey: [...serviceEnvQueryKey(project, service), "effective", env, reveal] as const,
     queryFn: () => getServiceEnvFor(project, service, env, reveal),
     enabled: !!project && !!service && !!env,
+  });
+}
+
+// The variable names and sources of several services, without values.
+export function useServiceVarSources(project: string, services: readonly string[], env: string, enabled: boolean) {
+  return useQueries({
+    queries: services.map((service) => ({
+      queryKey: [...serviceEnvQueryKey(project, service), "effective", env, false] as const,
+      queryFn: () => getServiceEnvFor(project, service, env, false),
+      enabled: enabled && !!project && !!env,
+      meta: { skipGlobalErrorToast: true },
+    })),
   });
 }
 
@@ -341,7 +353,7 @@ export function useDeleteService(project: string, service: string) {
   const qc = useQueryClient();
   return useMutation({
     meta: selfHandledErrors,
-    mutationFn: () => deleteService(project, service),
+    mutationFn: (opts: { withEnvironments: boolean }) => deleteService(project, service, opts),
     onSuccess: () => {
       // Cascade: project detail (rolls services + envs into one shape)
       // and the bare services list both need a refetch. Easiest: nuke

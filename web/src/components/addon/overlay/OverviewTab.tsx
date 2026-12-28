@@ -5,7 +5,8 @@ import { ENV_GROUP_LABEL } from "@/lib/env-group";
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Copy, Eye, EyeOff } from "lucide-react";
-import { useEnvironments, useServices } from "@/features/projects";
+import { useAddons, useEnvironments, useServices } from "@/features/projects";
+import { useServiceEnvFor } from "@/features/services";
 import { addonReaders } from "@/features/addons/readers";
 import type { AddonSize } from "@/types/projects";
 import {
@@ -14,6 +15,8 @@ import {
   useAddonHealth,
   useSubscribedAddonsForServices,
   useToggleAddonSubscription,
+  CONN_KEYS,
+  takeovers,
   useAddonBackups,
   backupSummary,
   backupsApplicable,
@@ -33,11 +36,13 @@ import { cn, serviceShortName } from "@/lib/utils";
 import { resourceGroup } from "@/lib/env-group";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import { Callout } from "@/components/ui/callout";
 import { LoadingState } from "@/components/ui/loading-state";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { AddonProblemCard, addonHasPods } from "./LogsTab";
 import { RestoreResult } from "./PitrSection";
 import { AddonPodsSection } from "./AddonPodsSection";
+import { TakeoverNote } from "@/components/addon/TakeoverNote";
 import { InfraDetails } from "@/components/shared/InfraDetails";
 import { CopyButton } from "@/components/ui/copy-button";
 
@@ -117,6 +122,7 @@ export function OverviewTab({
         project={project}
         addon={serviceShortName(project, addon)}
         addonCR={cr?.metadata.name}
+        keys={Object.keys(conn.data?.values ?? {}).length > 0 ? Object.keys(conn.data?.values ?? {}) : (CONN_KEYS[kind] ?? [])}
         group={cr ? resourceGroup(cr.metadata.labels) : undefined}
       />
 
@@ -171,11 +177,14 @@ function UsedBy({
   project,
   addon,
   addonCR,
+  keys,
   group,
 }: {
   project: string;
   addon: string;
   addonCR: string | undefined;
+  // The variables a connected service gets.
+  keys: readonly string[];
   group: string | undefined;
 }) {
   const envs = useEnvironments(project);
@@ -195,6 +204,21 @@ function UsedBy({
   // Connecting/disconnecting rewrites the service's env and restarts its
   // pods (disconnect drops DATABASE_URL & co.), so it gets a confirm.
   const [confirm, setConfirm] = useState<{ svc: string; on: boolean } | null>(null);
+  const connecting = confirm?.on ? confirm.svc : "";
+  const vars = useServiceEnvFor(project, connecting, group ?? "", false);
+  const addonList = useAddons(connecting ? project : "");
+  const connected = subs[names.indexOf(connecting)]?.data?.subscribed;
+  const takes =
+    vars.data && addonList.data && connected
+      ? takeovers(
+          addon,
+          keys,
+          vars.data.envVars,
+          addonList.data
+            .map((a) => ({ name: serviceShortName(project, a.metadata.name), kind: a.spec.kind ?? "" }))
+            .filter((a) => connected.includes(a.name)),
+        )
+      : undefined;
   const apply = (svc: string, on: boolean) => {
     const q = subs[names.indexOf(svc)];
     if (!q?.data) return;
@@ -290,13 +314,33 @@ function UsedBy({
         open={confirm !== null}
         title={confirm?.on ? `Connect ${confirm.svc} to ${addon}?` : `Disconnect ${confirm?.svc ?? ""} from ${addon}?`}
         body={
-          confirm?.on
-            ? `${confirm.svc} gets ${addon}'s connection variables and restarts to pick them up.`
-            : `${confirm?.svc ?? ""} loses ${addon}'s connection variables (e.g. DATABASE_URL) and restarts without them.`
+          confirm?.on ? (
+            <div className="space-y-3">
+              <p>{`${confirm.svc} gets ${addon}'s connection variables and restarts to pick them up.`}</p>
+              {takes === undefined ? (
+                vars.isError || addonList.isError ? (
+                  <Callout tone="warning">
+                    Couldn&apos;t check which variables {confirm.svc} has now. If another database sets the same ones, this
+                    replaces them.
+                  </Callout>
+                ) : (
+                  <LoadingState kind="inline" />
+                )
+              ) : (
+                takes.length > 0 && (
+                  <Callout tone="warning" title={`${confirm.svc} switches database`}>
+                    <TakeoverNote service={confirm.svc} addon={addon} items={takes} />
+                  </Callout>
+                )
+              )}
+            </div>
+          ) : (
+            `${confirm?.svc ?? ""} loses ${addon}'s connection variables (e.g. ${keys[0] ?? "DATABASE_URL"}) and restarts without them.`
+          )
         }
         confirmLabel={confirm?.on ? "Connect & restart" : "Disconnect & restart"}
         destructive={!confirm?.on}
-        pending={pending !== null}
+        pending={pending !== null || (connecting !== "" && takes === undefined && !vars.isError && !addonList.isError)}
         onCancel={() => setConfirm(null)}
         onConfirm={() => confirm && apply(confirm.svc, confirm.on)}
       />

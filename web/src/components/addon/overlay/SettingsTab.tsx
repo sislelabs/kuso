@@ -32,7 +32,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import { useNodes } from "@/features/cluster";
+import { nodeLabelValues, useNodes, withStored } from "@/features/cluster";
 import { cn, serviceShortName } from "@/lib/utils";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
@@ -692,14 +692,9 @@ function PlacementSection({
 
   // Catalog of label keys + values that real cluster nodes carry, so
   // the rule editor offers them as native selects (no typo path).
-  const allLabels = new Map<string, Set<string>>();
-  for (const n of nodesQuery.data ?? []) {
-    for (const [k, v] of Object.entries(n.kusoLabels ?? {})) {
-      if (!allLabels.has(k)) allLabels.set(k, new Set());
-      allLabels.get(k)!.add(v);
-    }
-  }
-  const allHostnames = (nodesQuery.data ?? []).map((n) => n.name);
+  const allLabels = nodeLabelValues(nodesQuery.data ?? []);
+  const keyOptions = withStored(allLabels.keys(), labels.map((r) => r.key));
+  const nodeOptions = withStored((nodesQuery.data ?? []).map((n) => n.name), pickedNodes);
 
   // Live match preview — same logic as the service variant. Empty rules
   // schedule everywhere; a key with a blank value matches on presence.
@@ -795,9 +790,9 @@ function PlacementSection({
                   wrapperClassName="w-auto"
                 >
                   <option value="">pick label key</option>
-                  {[...allLabels.keys()].sort().map((k) => (
-                    <option key={k} value={k}>
-                      {k}
+                  {keyOptions.map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.missing ? `${o.value} (on no node)` : o.value}
                     </option>
                   ))}
                 </Select>
@@ -820,9 +815,9 @@ function PlacementSection({
                   wrapperClassName="w-auto"
                 >
                   <option value="">any value</option>
-                  {[...valuesForKey].sort().map((v) => (
-                    <option key={v} value={v}>
-                      {v}
+                  {withStored(valuesForKey, [r.value]).map((o) => (
+                    <option key={o.value} value={o.value}>
+                      {o.missing ? `${o.value} (on no node)` : o.value}
                     </option>
                   ))}
                 </Select>
@@ -868,11 +863,11 @@ function PlacementSection({
               : `${pickedNodes.length} pinned`}
           </span>
         </div>
-        {!nodesQuery.canRead ? (
+        {!nodesQuery.canRead && nodeOptions.length === 0 ? (
           <p className="text-xs text-[var(--text-tertiary)]">
             The node list needs instance admin.
           </p>
-        ) : allHostnames.length === 0 ? (
+        ) : nodeOptions.length === 0 ? (
           nodesQuery.isSuccess && (
             <p className="text-xs text-[var(--text-tertiary)]">
               No nodes visible yet.
@@ -880,12 +875,13 @@ function PlacementSection({
           )
         ) : (
           <div className="flex flex-wrap gap-1">
-            {allHostnames.map((h) => {
+            {nodeOptions.map(({ value: h, missing }) => {
               const picked = pickedNodes.includes(h);
               return (
                 <button
                   key={h}
                   type="button"
+                  aria-pressed={picked}
                   onClick={() => toggleNode(h)}
                   className={cn(
                     "inline-flex h-6 items-center rounded-md border px-2 font-mono text-xs transition-colors",
@@ -895,6 +891,7 @@ function PlacementSection({
                   )}
                 >
                   {h}
+                  {missing && nodesQuery.isSuccess && <span className="ml-1 text-[var(--warning)]">gone</span>}
                 </button>
               );
             })}

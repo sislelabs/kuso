@@ -1,5 +1,5 @@
 import type { KusoAddon, KusoEnvironment, KusoService } from "@/types/projects";
-import { resourceGroup } from "@/lib/env-group";
+import { ENV_GROUP_LABEL, resourceGroup } from "@/lib/env-group";
 import { serviceShortName } from "@/lib/utils";
 
 const SOURCE_SERVICE = "kuso.sislelabs.com/env-group-source-service";
@@ -15,6 +15,45 @@ export function envGroupCopies(project: string, service: string, services: reado
       resourceGroup(s.metadata.labels) !== "production" &&
       s.metadata.annotations?.[SOURCE_SERVICE] === fqn,
   );
+}
+
+export interface CopyPlan {
+  env: string;
+  // Short name of the copy.
+  service: string;
+  // The environment's own addons that go with the copy, or stay because
+  // other services still run there.
+  databases: string[];
+  keptDatabases: string[];
+}
+
+// copyPlans says what deleting service takes from each environment group.
+// The server deletes a group's own addons once no environment of another
+// service is left in it (deleteEnvironmentForce in server-go).
+export function copyPlans(
+  project: string,
+  service: string,
+  services: readonly KusoService[],
+  envs: readonly KusoEnvironment[],
+  addons: readonly KusoAddon[],
+): CopyPlan[] {
+  const copies = envGroupCopies(project, service, services);
+  const going = new Set([`${project}-${service}`, ...copies.map((c) => c.metadata.name)]);
+  return copies.map((c) => {
+    const env = resourceGroup(c.metadata.labels);
+    const own = addons.filter((a) => a.metadata.labels?.[ENV_GROUP_LABEL] === env).map((a) => serviceShortName(project, a.metadata.name));
+    const shared = envs.some((e) => e.metadata.labels?.[ENV_GROUP_LABEL] === env && !going.has(e.spec.service));
+    return {
+      env,
+      service: serviceShortName(project, c.metadata.name),
+      databases: shared ? [] : own,
+      keptDatabases: shared ? own : [],
+    };
+  });
+}
+
+export function listNames(names: readonly string[]): string {
+  return names.length < 2 ? (names[0] ?? "") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
 // addonsUsedBy returns the short names of the addons a service uses: the

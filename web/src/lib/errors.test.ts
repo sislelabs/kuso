@@ -66,6 +66,16 @@ describe("describeError", () => {
     expect(describeError(err(500, { error: "registry is full" }), FB)).toMatch(/unexpected error.*\(Registry is full\)$/);
   });
 
+  it("shows kuso's own reason on a 502-504, and not a proxy's", () => {
+    expect(describeError(err(502, { error: "test send failed: post: lookup hook.invalid: no such host", code: "internal" }), FB)).toBe(
+      "Test send failed: post: lookup hook.invalid: no such host.",
+    );
+    expect(describeError(err(502, { error: "test send failed: dial tcp 10.0.0.1:443: connection refused" }), FB)).toMatch(/connection refused/);
+    expect(describeError(err(503, { error: "no S3 storage is configured" }), FB)).toBe("No S3 storage is configured.");
+    expect(describeError(err(502, { error: "bad gateway" }), FB)).toMatch(/may be restarting/);
+    expect(describeError(err(502, "upstream connect error"), FB)).toMatch(/may be restarting/);
+  });
+
   it("falls back for unknown shapes", () => {
     expect(describeError(undefined, FB)).toBe(FB);
     expect(describeError({ weird: true }, FB)).toBe(FB);
