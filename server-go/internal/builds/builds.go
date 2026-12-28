@@ -4041,6 +4041,10 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 	if releaseBlocked {
 		p.logger().Warn("release hook blocked promotion — not propagating image to fromService consumers",
 			"service", b.Spec.Service, "build", b.Name)
+		if promoteErr != nil {
+			// The build has ended, so nothing retries this env by itself.
+			p.appendBuildMessage(ctx, ns, b.Name, fmt.Sprintf("Not deployed either: %s. `kuso build retry-release` tries both again.", promoteErr))
+		}
 		// A blocked release means the image is intentionally NOT promoted
 		// yet; that's not a promotion failure to retry here (markReleaseFailed
 		// already handled the source env). Report success so the build is
@@ -4363,6 +4367,17 @@ func shouldRunRelease(e *kube.KusoEnvironment) bool {
 		return false
 	}
 	return true
+}
+
+func (p *Poller) appendBuildMessage(ctx context.Context, ns, name, line string) {
+	cur, err := p.Svc.Kube.GetKusoBuild(ctx, ns, name)
+	if err == nil {
+		err = p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, name, kube.CRPatch{Annotations: map[string]any{
+			annMessage: strings.TrimSpace(cur.Annotations[annMessage] + "\n" + line)}})
+	}
+	if err != nil {
+		p.logger().Warn("add to build message", "build", name, "err", err)
+	}
 }
 
 // markReleaseFailed stamps the build CR with phase=release-failed and
