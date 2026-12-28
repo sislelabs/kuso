@@ -160,7 +160,11 @@ func (s *Service) bakedDifferences(ctx context.Context, project string, b *kube.
 			}
 		}
 	}
-	diff(bakedLiterals(b.Spec.BuildEnv, b.Spec.PublicEnv), bakedLiterals(s.resolveBuildEnv(ctx, to.Namespace, vars), b.Spec.PublicEnv))
+	want, err := s.resolveBuildEnv(ctx, to.Namespace, vars)
+	if err != nil {
+		return nil, err
+	}
+	diff(bakedLiterals(b.Spec.BuildEnv, b.Spec.PublicEnv), bakedLiterals(want, b.Spec.PublicEnv))
 	diff(b.Spec.BuildArgs, args)
 	sort.Strings(out)
 	return slices.Compact(out), nil
