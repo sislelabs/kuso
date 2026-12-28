@@ -90,7 +90,7 @@ func TestEveryServiceEnvRouteResolvesEnvGroups(t *testing.T) {
 			// The rig has no var FOO, host or secret to delete, and b-staging
 			// is web-staging's build.
 			missingItem := strings.Contains(msg, `env var \"FOO\"`) || strings.Contains(msg, `domain \"x.example.com\"`) ||
-				strings.Contains(msg, `"secret not found"`) || strings.Contains(msg, "build b-staging not found")
+				strings.Contains(msg, `"secret not found"`) || strings.Contains(msg, "build b-staging not found") || strings.Contains(msg, "no error x1 is recorded")
 			if (w.Code == http.StatusNotFound && !missingItem) || strings.Contains(msg, "no running pods") {
 				t.Errorf("%s (%s, %s): %d %s", rt, a.service, a.env, w.Code, strings.TrimSpace(msg))
 			}
