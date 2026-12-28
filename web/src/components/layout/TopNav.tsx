@@ -25,7 +25,7 @@ import {
   CommandSeparator,
 } from "@/components/ui/command";
 import { Logo } from "@/components/shared/Logo";
-import { useSession, useSignOut, useCanOnProject, Perms } from "@/features/auth";
+import { useCan, useSession, useSignOut, useCanOnProject, Perms } from "@/features/auth";
 import {
   useProjects,
   useProjectsSummary,
@@ -326,6 +326,7 @@ function Segment({ children, className }: { children: React.ReactNode; className
 }
 
 function ProjectPicker({ currentProject }: { currentProject: string }) {
+  const canCreate = useCan("projects:create");
   const projects = useProjects();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -409,20 +410,24 @@ function ProjectPicker({ currentProject }: { currentProject: string }) {
                 })}
               </CommandGroup>
             )}
-            <CommandSeparator />
-            <CommandGroup className="px-0">
-              <CommandItem
-                value="__new__"
-                onSelect={() => {
-                  setOpen(false);
-                  guardLeave("/projects/new", () => router.push("/projects/new"));
-                }}
-                className="px-2 py-1.5 text-[13px] text-[var(--accent)]"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                New project
-              </CommandItem>
-            </CommandGroup>
+            {canCreate && (
+              <>
+                <CommandSeparator />
+                <CommandGroup className="px-0">
+                  <CommandItem
+                    value="__new__"
+                    onSelect={() => {
+                      setOpen(false);
+                      guardLeave("/projects/new", () => router.push("/projects/new"));
+                    }}
+                    className="px-2 py-1.5 text-[13px] text-[var(--accent)]"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    New project
+                  </CommandItem>
+                </CommandGroup>
+              </>
+            )}
           </CommandList>
         </Command>
       </PopoverContent>
