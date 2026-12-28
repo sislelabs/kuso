@@ -78,6 +78,21 @@ describe("command round-trip", () => {
   });
 });
 
+describe("an edit", () => {
+  const spec = { displayName: "Nightly", schedule: "0 3 * * *", image: { repository: "r" }, url: "http://x" };
+  const seeded = cronEdit(spec);
+
+  it("sends only the fields that changed", () => {
+    const form = { ...seeded, seeded, initialCommand: [], displayName: "Every night " };
+    expect(serviceCronPatch({ ...form, kind: "service" })).toEqual({ displayName: "Every night" });
+    expect(projectCronPatch({ ...form, kind: "http" })).toEqual({ displayName: "Every night" });
+    expect(projectCronPatch({ ...form, kind: "command" }, spec.image)).toEqual({ displayName: "Every night" });
+    expect(projectCronPatch({ ...form, kind: "command", displayName: "Nightly", imageTag: "v3" }, spec.image)).toEqual({
+      image: { repository: "r", tag: "v3" },
+    });
+  });
+});
+
 describe("policy + onFailure", () => {
   const policy = { concurrencyPolicy: "Forbid", activeDeadlineSeconds: "600", startingDeadlineSeconds: "300" };
 
