@@ -47,7 +47,7 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 			ownWins[k] = true
 		}
 	}
-	svc.Spec.EnvVars = mergeAddonWinners(svc.Spec.EnvVars, winners, addonConnSecretNames(env.Spec.EnvFromSecrets, project))
+	svc.Spec.EnvVars = mergeAddonWinners(svc.Spec.EnvVars, winners, addonConnSecretNames(env.Spec.EnvFromSecrets, project), env)
 	s.EnrichServiceWithManagedSecretKeys(ctx, project, owner, svc)
 
 	sharedSec := s.readSecret(ctx, ns, project, shared)

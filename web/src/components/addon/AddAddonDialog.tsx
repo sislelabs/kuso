@@ -18,6 +18,7 @@ import { connectServices } from "@/features/addons/connectServices";
 import { api } from "@/lib/api-client";
 import { AddonIcon, addonLabel } from "@/components/addon/AddonIcon";
 import { RetainedAddons } from "@/components/addon/RetainedAddons";
+import { ProductionGateNote } from "@/components/shared/ProductionGateNote";
 import { TakeoverNote } from "@/components/addon/TakeoverNote";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -34,6 +35,9 @@ import { Plus } from "lucide-react";
 import { toast } from "sonner";
 import { useAddons, useEnvGroups, useServices } from "@/features/projects";
 import { useServiceVarSources } from "@/features/services";
+import { useProductionGate, useRequestsChange } from "@/features/auth";
+import { toastError } from "@/lib/errors";
+import { ChangeRequested } from "@/lib/requestMode";
 import { isProductionResource } from "@/lib/env-group";
 import { cn, serviceShortName } from "@/lib/utils";
 
@@ -97,6 +101,8 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
   const [kind, setKind] = useState<string>("");
   const [name, setName] = useState<string>("");
   const [mode, setMode] = useState<Mode>("managed");
+  const gated = useProductionGate(project) !== undefined;
+  const requests = useRequestsChange(project);
   const envGroups = useEnvGroups(open ? project : "");
   // Each named environment gets its own copy of a new managed addon.
   const copyGroups = (envGroups.data ?? []).filter((g) => g.kind === "custom").map((g) => g.name);
@@ -239,11 +245,17 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
       qc.invalidateQueries({ queryKey: ["projects", project, "addons"] });
       onClose();
     },
-    onError: (e) =>
+    onError: (e) => {
+      if (e instanceof ChangeRequested) {
+        toastError(e, "Failed to add it");
+        onClose();
+        return;
+      }
       setFieldErrors((prev) => ({
         ...prev,
         submit: e instanceof Error ? e.message : "Failed to add it",
-      })),
+      }));
+    },
   });
 
   const onSubmit = () => {
@@ -284,6 +296,7 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
               </DialogDescription>
             </DialogHeader>
 
+            <ProductionGateNote project={project} className="px-4 pt-3" />
             <RetainedAddons project={project} open={open} onDone={onClose} />
 
             {/* Kind picker grid */}
@@ -300,6 +313,7 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
                         // These were picked for the other kind.
                         setVersion("");
                         setVariant("");
+                        setHA(false);
                         setConnectTo(null);
                         if (mode === "instance" && k !== "postgres") {
                           setMode("managed");
@@ -637,21 +651,27 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
               )}
             </div>
 
-            <ConnectServices
-              services={services}
-              connect={connect}
-              addon={name.trim() || kind || "the new database"}
-              takes={takes}
-              unchecked={unchecked}
-              onToggle={(svc, on) =>
-                setConnectTo((prev) => {
-                  const next = new Set(prev ?? connect);
-                  if (on) next.add(svc);
-                  else next.delete(svc);
-                  return next;
-                })
-              }
-            />
+            {requests ? (
+              <p className="px-4 pt-3 text-xs text-[var(--text-secondary)]">
+                Once an admin has approved it, connect services from the database&apos;s Overview.
+              </p>
+            ) : (
+              <ConnectServices
+                services={services}
+                connect={connect}
+                addon={name.trim() || kind || "the new database"}
+                takes={takes}
+                unchecked={unchecked}
+                onToggle={(svc, on) =>
+                  setConnectTo((prev) => {
+                    const next = new Set(prev ?? connect);
+                    if (on) next.add(svc);
+                    else next.delete(svc);
+                    return next;
+                  })
+                }
+              />
+            )}
             {fieldErrors.submit && (
               <div className="px-4 pt-3">
                 <FieldError msg={fieldErrors.submit} />
@@ -664,7 +684,7 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
               <Button
                 size="sm"
                 onClick={onSubmit}
-                disabled={create.isPending}
+                disabled={create.isPending || gated}
               >
                 <Plus className="h-3 w-3" />
                 {create.isPending

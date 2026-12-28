@@ -159,6 +159,22 @@ describe("staged sync after a reload", () => {
     expect(after.store.getStagedState().shop).toBeUndefined();
   });
 
+  it("doesn't take the last user's server copy for the next user's", async () => {
+    const row = (value: string) => ({ service: "web", userId: "u", username: "u", mine: true, data: { env: env(value) }, updatedAt: "" });
+    const ana = await reload();
+    ana.store.claimStaged("ana");
+    ana.sync.startSync("shop");
+    ana.sync.takeRemote("shop", [row("ana")], Date.now() + 1);
+    // The login page never loads sync.ts.
+    vi.resetModules();
+    const store = await import("./store");
+    store.claimStaged("bo");
+    const sync = await import("./sync");
+    sync.startSync("shop");
+    sync.takeRemote("shop", [row("bo")], Date.now() + 1);
+    expect(store.getStagedState().shop?.web?.env?.set[0].value).toBe("bo");
+  });
+
   it("sends an edit the reload cut off", async () => {
     const before = await reload();
     before.sync.startSync("shop");

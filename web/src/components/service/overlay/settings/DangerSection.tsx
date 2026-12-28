@@ -5,14 +5,17 @@ import { useRouter } from "next/navigation";
 import { Check, Minus, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
+import { ChangeRequested } from "@/lib/requestMode";
 import { Button } from "@/components/ui/button";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useDeleteService, useService, useServiceCrons } from "@/features/services";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { deleteAddon, deleteEnvironment, useAddons, useEnvironments, useServices } from "@/features/projects";
 import { friendlyApiError } from "@/features/projects/names";
+import { useRequestsChange } from "@/features/auth";
 import { discardService } from "@/features/staged";
 import { toastDeleted, type BinnedItem } from "@/features/trash";
+import { resourceGroup } from "@/lib/env-group";
 import { serviceShortName } from "@/lib/utils";
 import { Section, Code } from "./_primitives";
 import { envGroupCopies, exclusiveAddons, serviceEnvs } from "./deletePlan";
@@ -55,6 +58,9 @@ export function DangerSection({
   const plans = useCopyPlans(project, open ? service : "");
   const copiesRefusal = useCopiesRefusal(project);
 
+  // A request covers the service only.
+  const requests = useRequestsChange(project, resourceGroup(svc.data?.metadata.labels));
+
   const volumes = svc.data?.spec.volumes ?? [];
   const varCount = (svc.data?.spec.envVars ?? []).length;
   const myEnvs = useMemo(() => serviceEnvs(project, service, envs.data ?? []), [project, service, envs.data]);
@@ -86,6 +92,7 @@ export function DangerSection({
     try {
       binned = await del.mutateAsync({ withEnvironments: withCopies && plans.length > 0 });
     } catch (e) {
+      if (e instanceof ChangeRequested) setOpen(false);
       const reason = copiesRefusal(e);
       setRefusal(reason);
       if (!reason) toastError(e, "Failed to delete the service");
@@ -192,7 +199,7 @@ export function DangerSection({
                 <PlanItem title="Build and run history" />
               </ul>
             </div>
-            {onlyMine.length > 0 && (
+            {!requests && onlyMine.length > 0 && (
               <div className="space-y-2">
                 <p className="font-medium text-[var(--text-primary)]">Also delete addons only this service uses?</p>
                 <ul className="space-y-1.5">

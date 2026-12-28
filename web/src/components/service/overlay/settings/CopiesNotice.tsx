@@ -22,12 +22,18 @@ export function useCopyPlans(project: string, service: string): CopyPlan[] {
   );
 }
 
-// useCopiesRefusal handles the server's 409 for copies the page didn't know
-// of: it re-reads the project and returns the reason to show, else null.
+// isCopiesRefusal: the server's 409 for copies the delete didn't mention. Its
+// other 409s (another delete or a rename under way) are plain failures.
+export function isCopiesRefusal(e: unknown): boolean {
+  return e instanceof ApiError && e.status === 409 && e.code === "has_environments";
+}
+
+// useCopiesRefusal re-reads the project for copies the page didn't know of
+// and returns the reason to show, or null for any other failure.
 export function useCopiesRefusal(project: string): (e: unknown) => string | null {
   const qc = useQueryClient();
   return (e) => {
-    if (!(e instanceof ApiError) || e.status !== 409) return null;
+    if (!isCopiesRefusal(e)) return null;
     void qc.invalidateQueries({ queryKey: servicesQueryKey(project) });
     void qc.invalidateQueries({ queryKey: ["projects", project] });
     return describeError(e, "The service has copies in other environments.");

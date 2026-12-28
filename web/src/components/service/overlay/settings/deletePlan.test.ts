@@ -46,6 +46,23 @@ describe("envGroupCopies", () => {
     const services = [svc("api", {}), svc("web", {}), copy("api-staging", "staging", "api"), copy("web-staging", "staging", "web")];
     expect(envGroupCopies("p", "api", services).map((s) => s.metadata.name)).toEqual(["p-api-staging"]);
   });
+  it("leaves out a copy older than the service, which the server keeps", () => {
+    const at = (s: KusoService, creationTimestamp: string, annotations = {}): KusoService => ({
+      ...s,
+      metadata: { ...s.metadata, creationTimestamp, annotations: { ...s.metadata.annotations, ...annotations } },
+    });
+    const old = at(copy("api-staging", "staging", "api"), "2026-12-01T00:00:00Z");
+    expect(envGroupCopies("p", "api", [at(svc("api", {}), "2026-12-20T00:00:00Z"), old])).toEqual([]);
+    // Renamed since: its own creation is the rename's.
+    const renamed = at(svc("api", {}), "2026-12-20T00:00:00Z", { "kuso.sislelabs.com/first-created-at": "2026-11-01T00:00:00Z" });
+    expect(envGroupCopies("p", "api", [renamed, old])).toEqual([old]);
+  });
+  it("doesn't offer another environment's own addon", () => {
+    const own = { ...addon("db-staging"), metadata: { name: "p-db-staging", labels: { "kuso.sislelabs.com/env": "staging" } } } as KusoAddon;
+    const services = [svc("api", {}), copy("api-staging", "staging", "api")];
+    expect(exclusiveAddons("p", "api", services, [addon("db"), own]).map((a) => a.metadata.name)).toEqual(["p-db"]);
+    expect(exclusiveAddons("p", "api-staging", services.slice(1), [own])).toEqual([own]);
+  });
   it("doesn't count a copy's addon use as another service's", () => {
     const services = [svc("api", { subscribedAddons: ["db"] }), { ...copy("api-staging", "staging", "api"), spec: { project: "p", subscribedAddons: ["db"] } } as KusoService];
     expect(exclusiveAddons("p", "api", services, [addon("db")]).map((a) => a.metadata.name)).toEqual(["p-db"]);
