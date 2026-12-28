@@ -113,6 +113,10 @@ function forStatus(status: number): string | null {
   return null;
 }
 
+function fromKuso(body: unknown): boolean {
+  return typeof body === "object" && body !== null && "error" in body && typeof body.error === "string" && body.error.trim() !== "";
+}
+
 // describeError turns anything thrown by api() (or elsewhere) into one
 // sentence a person can act on. `fallback` is used when nothing more
 // specific is known.
@@ -130,6 +134,13 @@ export function describeError(e: unknown, fallback: string): string {
     // server put there ("unauthorized", "kube: patch …"), except a short
     // human 5xx message, which we keep alongside.
     if (e.status === 401) return forStatus(401) ?? fallback;
+    // Kuso answers 502-504 for something it depends on (a webhook, a
+    // registry, S3), and its reason is what the user needs. A proxy in front
+    // of a dead kuso sends no such envelope.
+    if (e.status >= 502 && e.status <= 504 && fromKuso(e.body)) {
+      if (human) return human;
+      if (e.status === 502 && !BARE.has(reason.toLowerCase().replace(/[.!]+$/, ""))) return sentence(clip(reason));
+    }
     if (e.status >= 500) {
       const base = forStatus(e.status) ?? fallback;
       return human && e.status === 500 ? `${base} (${human.replace(/\.$/, "")})` : base;
