@@ -160,6 +160,7 @@ stamp_registry_host() {
 # Docker VM disk: the node's images, PVCs and build cache all live there.
 # k3s evicts pods when it fills, which looks like random breakage.
 SANDBOX_MIN_FREE_GB="${KUSO_SANDBOX_MIN_FREE_GB:-8}"
+SANDBOX_MIN_HOST_FREE_GB="${KUSO_SANDBOX_MIN_HOST_FREE_GB:-20}"
 SANDBOX_PRUNE_BELOW_GB="${KUSO_SANDBOX_PRUNE_BELOW_GB:-15}"
 SANDBOX_MAX_USED_PCT="${KUSO_SANDBOX_MAX_USED_PCT:-80}"
 
@@ -173,7 +174,16 @@ docker_disk() {
 # disk_guard [--check]: prune build cache (never images or volumes) when
 # space is low, then refuse to go on below the floor. --check only reports.
 disk_guard() {
-  local free="" pct=""
+  local free="" pct="" host
+  # Docker Desktop's VM disk is a sparse file on the Mac. When the Mac fills
+  # up, every container's filesystem goes read-only, not only the sandbox's.
+  if [[ "$(uname)" == Darwin ]]; then
+    host="$(df -Pk "$HOME" | awk 'NR==2 { printf "%d", $4/1048576 }')"
+    log "Mac disk: ${host} GB free"
+    if [[ "${1:-}" != "--check" ]] && (( host < SANDBOX_MIN_HOST_FREE_GB )); then
+      die "only ${host} GB free on this Mac; the sandbox needs ${SANDBOX_MIN_HOST_FREE_GB}. \`go clean -cache\` often frees the most. KUSO_SANDBOX_MIN_HOST_FREE_GB lowers the floor."
+    fi
+  fi
   read -r free pct < <(docker_disk) || true
   [[ -n "$free" ]] || { warn "could not measure the Docker disk; skipping the disk guard"; return 0; }
   log "Docker disk: ${free} GB free, ${pct}% used"
