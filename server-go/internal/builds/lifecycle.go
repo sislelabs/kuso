@@ -43,7 +43,7 @@ func (s *Service) Cancel(ctx context.Context, project, service, buildName string
 }
 
 // deleteReleaseJobs removes this build's release hook (migration) Jobs on
-// cancel, except ones with a pod running: killing a migration mid-flight
+// cancel, except ones whose command has started: killing a migration mid-flight
 // can leave a non-transactional schema change half-applied. A running
 // hook is left to finish; the cancelled phase already keeps the image
 // from being promoted. Best-effort.
@@ -63,7 +63,9 @@ func (s *Service) deleteReleaseJobs(ctx context.Context, ns string, b *kube.Kuso
 	}
 	bg := metav1.DeletePropagationBackground
 	for _, j := range list.Items {
-		if j.Status.Active > 0 {
+		// Active also counts a pod that still pulls its image or waits for
+		// the addons.
+		if j.Status.Active > 0 && s.releaseMayHaveStarted(ctx, ns, j.Name) {
 			slog.Default().Info("builds: release hook running on cancel; letting it finish, image will not be promoted",
 				"job", j.Name, "build", b.Name)
 			continue
@@ -72,6 +74,23 @@ func (s *Service) deleteReleaseJobs(ctx context.Context, ns string, b *kube.Kuso
 			slog.Default().Warn("builds: delete release job on cancel", "err", derr, "job", j.Name, "build", b.Name)
 		}
 	}
+}
+
+// releaseMayHaveStarted reports whether the hook's command ran in any pod of
+// job, or that can't be told.
+func (s *Service) releaseMayHaveStarted(ctx context.Context, ns, job string) bool {
+	pods, err := s.Kube.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: "job-name=" + job})
+	if err != nil || len(pods.Items) == 0 {
+		return true
+	}
+	for i := range pods.Items {
+		for _, c := range pods.Items[i].Status.ContainerStatuses {
+			if c.Name == "release" && (c.State.Waiting == nil || c.RestartCount > 0) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func envOwnedBy(e *kube.KusoEnvironment, project string) bool {
