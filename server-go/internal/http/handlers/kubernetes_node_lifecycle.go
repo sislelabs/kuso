@@ -358,7 +358,7 @@ func (h *KubernetesHandler) recordLostClaims(ctx context.Context, node string, p
 // strips it on the way out via Nodes() so the user never sees the
 // namespace mechanics.
 //
-// Convention: when the user sets `region`, the server also drops a
+// Convention: when the user changes `region`, the server also sets a
 // matching NoSchedule taint so workloads without a matching
 // toleration won't land here. Removing the region label removes
 // the matching taint. Other labels are pure metadata for now;
@@ -416,7 +416,23 @@ func (h *KubernetesHandler) PutNodeLabels(w http.ResponseWriter, r *http.Request
 		return
 	}
 
-	// Step 1 — labels patch. Set every key in body; delete any kuso-
+	// Only a changed region touches the taint: a node joined with the
+	// one-line command carries its cloud's region and no taint, and clients
+	// send that label back with every edit. Taint first, so when it fails
+	// the label is unchanged and a retry does both.
+	if region := body.Labels["region"]; region != live.Labels[kusoLabelPrefix+"region"] {
+		if err := h.reconcileRegionTaint(ctx, name, region); err != nil {
+			h.Logger.Error("reconcile region taint", "node", name, "err", err)
+			status, ok := kubeErrStatus(err)
+			if !ok {
+				status = http.StatusInternalServerError
+			}
+			writeErr(w, status, "labels not changed: updating the region taint failed: "+err.Error())
+			return
+		}
+	}
+
+	// Set every key in body; delete any kuso-
 	// namespaced label that's no longer in body. JSON merge-patch
 	// uses null to delete a key.
 	desired := map[string]any{}
@@ -461,21 +477,6 @@ func (h *KubernetesHandler) PutNodeLabels(w http.ResponseWriter, r *http.Request
 		Resource: name,
 		Message:  "kuso labels set to [" + strings.Join(labelPairs, ", ") + "]",
 	})
-
-	// Step 2 — region-derived taint. Re-fetch so we see the new label
-	// state, then ensure spec.taints carries exactly one
-	// kuso.sislelabs.com/region=<value>:NoSchedule taint matching the
-	// current label (or none, if the label is gone).
-	if err := h.reconcileRegionTaint(ctx, name, body.Labels["region"]); err != nil {
-		// The labels landed but the matching taint didn't, so pods
-		// without the region toleration can still schedule there. Say
-		// so instead of a bare 204.
-		h.Logger.Warn("reconcile region taint", "node", name, "err", err)
-		writeJSON(w, http.StatusOK, map[string]string{
-			"warning": "labels applied, but updating the region taint failed: " + err.Error(),
-		})
-		return
-	}
 
 	w.WriteHeader(http.StatusNoContent)
 }
