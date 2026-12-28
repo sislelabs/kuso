@@ -74,6 +74,13 @@ describe("foldBlocks", () => {
     expect(out[1]).toEqual({ cont: true, level: "error", head: 0 });
   });
 
+  it("doesn't paint a busy service's following lines with one error", () => {
+    const busy = (step: number) =>
+      foldBlocks([input("Error: boom"), ...Array.from({ length: 200 }, (_, i) => input(`GET /x${i} done`, T + (i + 1) * step))]);
+    expect(busy(1).filter((r) => r.level === "error")).toHaveLength(3);
+    expect(busy(0).filter((r) => r.level === "error").length).toBeLessThanOrEqual(51);
+  });
+
   it("doesn't fold across pods or across time", () => {
     expect(foldBlocks([input("{"), input("  severity: 'ERROR',", T, "web-2")])[1].cont).toBe(false);
     expect(foldBlocks([input("{"), input("  severity: 'ERROR',", T + 5_000)])[1].cont).toBe(false);
