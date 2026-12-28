@@ -42,14 +42,41 @@ getent() { return 2; }`
 		t.Errorf("no DNS record: err=%v\n%s", err, out)
 	}
 	const firstServiceDown = `curl() { case "$*" in *ipify*) return 28 ;; *) echo 203.0.113.5 ;; esac; }
-getent() { echo "203.0.113.5 kuso.example.com"; }`
+getent() { [ "$1" = hosts ] || printf '%s\n' "203.0.113.5 STREAM kuso.example.com" "203.0.113.5 DGRAM"; }`
 	if out, err := run(firstServiceDown); err != nil || !strings.Contains(out, "DNS check OK") || !strings.Contains(out, "REACHED") {
 		t.Errorf("first IP service down: err=%v\n%s", err, out)
+	}
+	const ipv6First = `curl() { echo 203.0.113.5; }
+getent() { case "$1" in hosts) echo "2001:db8::5 kuso.example.com" ;; ahostsv4) echo "203.0.113.5 STREAM kuso.example.com" ;; esac; }`
+	if out, err := run(ipv6First); err != nil || !strings.Contains(out, "DNS check OK") {
+		t.Errorf("AAAA record next to the right A record: err=%v\n%s", err, out)
+	}
+	const elsewhere = `curl() { echo 203.0.113.5; }
+getent() { [ "$1" = hosts ] || printf '%s\n' "198.51.100.1 STREAM a" "198.51.100.2 STREAM"; }`
+	if out, err := run(elsewhere); err != nil || !strings.Contains(out, "resolves to 198.51.100.1, 198.51.100.2 but this host is 203.0.113.5") {
+		t.Errorf("another host: err=%v\n%s", err, out)
 	}
 	const allDown = `curl() { return 28; }
 getent() { return 2; }`
 	if out, err := run(allDown); err != nil || !strings.Contains(out, "skipping DNS check") || !strings.Contains(out, "REACHED") {
 		t.Errorf("no IP service: err=%v\n%s", err, out)
+	}
+}
+
+// On a re-run after CNPG rebuilt the first instance, there is no
+// kuso-postgres-1: the installer waited five minutes and warned.
+func TestInstallerWaitsForThePrimaryUnderAnyName(t *testing.T) {
+	block := section(t, "install.sh", "log \"waiting for kuso-postgres Cluster primary", "# Wait for the dsn-stamp Job")
+	out, err := sh(t, shStubs+`sleep() { echo SLEPT; }
+kubectl() {
+  case "$*" in
+    *"-l cnpg.io/cluster=kuso-postgres,cnpg.io/instanceRole=primary"*) echo pod/kuso-postgres-2 ;;
+    *) return 1 ;;
+  esac
+}
+log "waiting`+block)
+	if err != nil || strings.Contains(out, "SLEPT") || strings.Contains(out, "WARN") {
+		t.Errorf("err=%v\n%s", err, out)
 	}
 }
 
