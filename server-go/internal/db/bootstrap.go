@@ -25,27 +25,54 @@ func (d *DB) BootstrapAdmin(ctx context.Context, username, email, passwordHash s
 		email = username + "@kuso.local"
 	}
 
+	return d.inTx(ctx, "bootstrap admin", func(tx *Tx) error {
+		return bootstrapAdmin(ctx, tx, username, email, passwordHash)
+	})
+}
+
+func bootstrapAdmin(ctx context.Context, tx *Tx, username, email, passwordHash string) error {
+	// Two replicas can start on the same empty database.
+	if err := adminGateLock(ctx, tx); err != nil {
+		return err
+	}
 	// Skip if any user already exists — only seed on a virgin DB.
 	var n int
-	if err := d.QueryRowContext(ctx, `SELECT COUNT(*) FROM "User"`).Scan(&n); err != nil {
-		return fmt.Errorf("db: bootstrap: count users: %w", err)
+	if err := tx.QueryRowContext(ctx, `SELECT COUNT(*) FROM "User"`).Scan(&n); err != nil {
+		return fmt.Errorf("count users: %w", err)
 	}
 	if n > 0 {
 		return nil
 	}
 
 	now := dbNow()
-	tx, err := d.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("db: bootstrap: begin: %w", err)
+	// The role outlives its users: with every account deleted it is still
+	// here, and keeps the permissions it has.
+	var roleID string
+	err := tx.QueryRowContext(ctx, `SELECT id FROM "Role" WHERE name = 'admin'`).Scan(&roleID)
+	if errors.Is(err, sql.ErrNoRows) {
+		roleID, err = insertAdminRole(ctx, tx, now)
 	}
+	if err != nil {
+		return fmt.Errorf("admin role: %w", err)
+	}
+
+	userID := mustRandomID()
+	if _, err := tx.ExecContext(ctx, `
+INSERT INTO "User" (id, username, email, password, "twoFaEnabled", "isActive", "roleId", provider, "createdAt", "updatedAt")
+VALUES ($1, $2, $3, $4, false, true, $5, 'local', $6, $7)`,
+		userID, username, email, passwordHash, roleID, now, now); err != nil {
+		return fmt.Errorf("insert user: %w", err)
+	}
+	return nil
+}
+
+func insertAdminRole(ctx context.Context, tx *Tx, now dbTime) (string, error) {
 	roleID := mustRandomID()
 	if _, err := tx.ExecContext(ctx, `
 INSERT INTO "Role" (id, name, description, "createdAt", "updatedAt")
 VALUES ($1, 'admin', 'Full access (auto-seeded on first boot)', $2, $3)`,
 		roleID, now, now); err != nil {
-		_ = tx.Rollback()
-		return fmt.Errorf("db: bootstrap: insert role: %w", err)
+		return "", fmt.Errorf("insert role: %w", err)
 	}
 
 	// Permissions modelled as one row per (resource, action) pair, linked
@@ -72,25 +99,15 @@ VALUES ($1, 'admin', 'Full access (auto-seeded on first boot)', $2, $3)`,
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO "Permission" (id, resource, action, "createdAt", "updatedAt") VALUES ($1, $2, $3, $4, $5)`,
 			permID, p.Resource, p.Action, now, now); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("db: bootstrap: insert permission: %w", err)
+			return "", fmt.Errorf("insert permission: %w", err)
 		}
 		if _, err := tx.ExecContext(ctx, `
 INSERT INTO "_PermissionToRole" ("A", "B") VALUES ($1, $2)`, permID, roleID); err != nil {
-			_ = tx.Rollback()
-			return fmt.Errorf("db: bootstrap: link permission: %w", err)
+			return "", fmt.Errorf("link permission: %w", err)
 		}
 	}
 
-	userID := mustRandomID()
-	if _, err := tx.ExecContext(ctx, `
-INSERT INTO "User" (id, username, email, password, "twoFaEnabled", "isActive", "roleId", provider, "createdAt", "updatedAt")
-VALUES ($1, $2, $3, $4, false, true, $5, 'local', $6, $7)`,
-		userID, username, email, passwordHash, roleID, now, now); err != nil {
-		_ = tx.Rollback()
-		return fmt.Errorf("db: bootstrap: insert user: %w", err)
-	}
-	return tx.Commit()
+	return roleID, nil
 }
 
 // EnsureAdminGroup makes sure there's always an admin escape hatch
@@ -248,10 +265,9 @@ func (d *DB) PromoteUserToAdminIfNoAdmin(ctx context.Context, userID string) (bo
 	// advisory lock. Without it, two parallel OAuth callbacks could
 	// both pass the COUNT(*)=0 check and both think they got
 	// promoted, leaving an inconsistent membership snapshot. The
-	// lock is auto-released on commit/rollback. Key (0xKUS0,0xADM1N)
-	// is arbitrary — just needs to be unique to this code path.
-	if _, err := tx.ExecContext(ctx, `SELECT pg_advisory_xact_lock($1, $2)`, 0x4B55_5330, 0x41444D31); err != nil {
-		return false, fmt.Errorf("db: promote: advisory lock: %w", err)
+	// lock is auto-released on commit/rollback.
+	if err := adminGateLock(ctx, tx); err != nil {
+		return false, fmt.Errorf("db: promote: %w", err)
 	}
 
 	consumed, err := oauthBootstrapConsumed(ctx, tx)

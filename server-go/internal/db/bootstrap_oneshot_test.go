@@ -50,7 +50,7 @@ func TestPromoteUserToAdminIfNoAdmin_ClosedByBootWhenAdminExisted(t *testing.T) 
 		t.Fatalf("boot with a real admin must close bootstrap: consumed=%v err=%v", consumed, err)
 	}
 
-	if err := d.SetUserInstanceRole(ctx, "boss", ""); err != nil {
+	if _, err := d.ExecContext(ctx, `UPDATE "User" SET "instanceRole" = NULL WHERE id = 'boss'`); err != nil {
 		t.Fatal(err)
 	}
 	seedUser(t, d, "stranger")

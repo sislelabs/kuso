@@ -88,9 +88,8 @@ func (h *UsersHandler) Create(w http.ResponseWriter, r *http.Request) {
 	if req.RoleID != "" && !requireRoleGrant(w, r, h.DB, "", req.RoleID) {
 		return
 	}
-	hash, err := auth.HashPassword(req.Password, 0)
-	if err != nil {
-		h.fail(w, "hash password", err)
+	hash, ok := hashNewPassword(w, h.Logger, req.Password)
+	if !ok {
 		return
 	}
 	id, err := randomID()
@@ -200,21 +199,6 @@ func (h *UsersHandler) Update(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "update user", err)
 		return
 	}
-	// Token invalidation only on permission-shrinking changes:
-	// role swap (could shrink), deactivation (always shrinks). A
-	// pure first-name edit doesn't warrant logging the user out.
-	shrinks := req.RoleID != nil || (req.IsActive != nil && !*req.IsActive)
-	if shrinks {
-		reason := "user.update"
-		if req.IsActive != nil && !*req.IsActive {
-			reason = "user.deactivate"
-		} else if req.RoleID != nil {
-			reason = "user.role.change"
-		}
-		if err := h.DB.InvalidateUserTokens(r.Context(), userID, reason, time.Now()); err != nil {
-			h.Logger.Warn("update user: invalidate tokens", "user", userID, "err", err)
-		}
-	}
 	h.auditUser(ctx, "warn", "user.update", userID, "updated user "+userID+describeUserUpdate(req))
 	w.WriteHeader(http.StatusNoContent)
 }
@@ -228,13 +212,6 @@ func (h *UsersHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	userID := chi.URLParam(r, "id")
 	if !requireGrantOverUser(w, r, h.DB, userID) {
 		return
-	}
-	// Bump the watermark before deletion — once the User row is
-	// gone the FK on UserTokenInvalidation has nothing to point at,
-	// but the row itself is keyed by userID (text PK, no FK), so
-	// it survives and keeps any leftover JWT for that userID dead.
-	if err := h.DB.InvalidateUserTokens(r.Context(), userID, "user.delete", time.Now()); err != nil {
-		h.Logger.Warn("delete user: invalidate tokens", "user", userID, "err", err)
 	}
 	if err := h.DB.DeleteUser(ctx, userID); err != nil {
 		h.fail(w, "delete user", err)
@@ -260,9 +237,8 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	if !requireGrantOverUser(w, r, h.DB, userID) {
 		return
 	}
-	hash, err := auth.HashPassword(body.Password, 0)
-	if err != nil {
-		h.fail(w, "hash", err)
+	hash, ok := hashNewPassword(w, h.Logger, body.Password)
+	if !ok {
 		return
 	}
 	ctx, cancel := usersCtx(r)
@@ -270,13 +246,6 @@ func (h *UsersHandler) UpdatePassword(w http.ResponseWriter, r *http.Request) {
 	if err := h.DB.UpdateUserPassword(ctx, userID, hash); err != nil {
 		h.fail(w, "update password", err)
 		return
-	}
-	// Password change kills all existing sessions — anyone who
-	// stole/borrowed the user's token before the rotation must lose
-	// access immediately. The user themselves will be bounced to
-	// /login on next request, which is exactly the expected UX.
-	if err := h.DB.InvalidateUserTokens(r.Context(), userID, "user.password.change", time.Now()); err != nil {
-		h.Logger.Warn("update password: invalidate tokens", "user", userID, "err", err)
 	}
 	h.auditUser(ctx, "warn", "user.password_reset", userID, "admin reset password for user "+userID)
 	w.WriteHeader(http.StatusNoContent)
@@ -328,8 +297,8 @@ func (h *UsersHandler) UpdateMyPassword(w http.ResponseWriter, r *http.Request) 
 		NewPassword     string `json:"newPassword"`
 	}
 	if err := decodeStrict(r.Body, &body); err != nil ||
-		body.CurrentPassword == "" || len(body.NewPassword) < 8 {
-		writeErr(w, http.StatusBadRequest, badBody(err, "currentPassword and newPassword (>=8 chars) required"))
+		body.CurrentPassword == "" || body.NewPassword == "" {
+		writeErr(w, http.StatusBadRequest, badBody(err, "currentPassword and newPassword required"))
 		return
 	}
 	ctx, cancel := usersCtx(r)
@@ -343,25 +312,14 @@ func (h *UsersHandler) UpdateMyPassword(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusForbidden, "current password incorrect")
 		return
 	}
-	hash, err := auth.HashPassword(body.NewPassword, 0)
-	if err != nil {
-		h.fail(w, "hash", err)
+	hash, ok := hashNewPassword(w, h.Logger, body.NewPassword)
+	if !ok {
 		return
 	}
+	// Ends every session, this one included.
 	if err := h.DB.UpdateUserPassword(ctx, claims.UserID, hash); err != nil {
 		h.fail(w, "update", err)
 		return
-	}
-	// Belt-and-braces: a self-service password change kills every
-	// existing token for this user. The browser session that just
-	// changed the password will get bounced to /login on its next
-	// request — that's the expected UX for "I just rotated my
-	// credential, log me out everywhere." Without this call, the
-	// stolen-token attack vector survives a self-service rotation:
-	// the original session keeps the old JWT, which is still
-	// signature-valid until natural expiry.
-	if err := h.DB.InvalidateUserTokens(r.Context(), claims.UserID, "user.password.change.self", time.Now()); err != nil {
-		h.Logger.Warn("update my password: invalidate tokens", "user", claims.UserID, "err", err)
 	}
 	h.auditUser(ctx, "info", "user.password_change", claims.UserID, "changed own password")
 	w.WriteHeader(http.StatusNoContent)
@@ -443,10 +401,33 @@ func userResponse(u *db.User) map[string]any {
 	}
 }
 
+// lastAdminMessage answers a change db.ErrLastAdmin refused.
+const lastAdminMessage = "this would leave no active instance admin; make another user an admin first"
+
+// hashNewPassword checks and hashes a password someone sets, answering the
+// request itself when it can't.
+func hashNewPassword(w http.ResponseWriter, log *slog.Logger, password string) (string, bool) {
+	if err := auth.CheckNewPassword(password); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return "", false
+	}
+	hash, err := auth.HashPassword(password, 0)
+	if err != nil {
+		log.Error("hash password", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal")
+		return "", false
+	}
+	return hash, true
+}
+
 func (h *UsersHandler) fail(w http.ResponseWriter, op string, err error) {
 	switch {
 	case errors.Is(err, db.ErrNotFound):
 		writeErr(w, http.StatusNotFound, notFoundMsg(err, db.ErrNotFound, "user"))
+	case errors.Is(err, db.ErrLastAdmin):
+		writeErr(w, http.StatusConflict, lastAdminMessage)
+	case db.IsForeignKeyViolation(err):
+		writeErr(w, http.StatusBadRequest, "no such role")
 	default:
 		h.Logger.Error("users handler", "op", op, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")

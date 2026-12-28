@@ -156,6 +156,10 @@ func (h *GroupsHandler) PutTenancy(w http.ResponseWriter, r *http.Request) {
 			writeErr(w, http.StatusNotFound, "group not found")
 			return
 		}
+		if errors.Is(err, db.ErrLastAdmin) {
+			writeErr(w, http.StatusConflict, lastAdminMessage)
+			return
+		}
 		h.Logger.Error("put tenancy", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
@@ -208,6 +212,10 @@ func (h *GroupsHandler) AddMember(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	userID := chi.URLParam(r, "userId")
 	if err := h.DB.AddUserToGroup(ctx, userID, chi.URLParam(r, "id")); err != nil {
+		if db.IsForeignKeyViolation(err) {
+			writeErr(w, http.StatusNotFound, "user or group not found")
+			return
+		}
 		h.Logger.Error("add group member", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
@@ -222,8 +230,8 @@ func (h *GroupsHandler) AddMember(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// RemoveMember detaches. Idempotent — missing pivot row → no rows
-// affected → still 204 from the user's perspective.
+// RemoveMember detaches. A user who isn't in the group is a 404, so a
+// mistyped name can't read as access taken away.
 func (h *GroupsHandler) RemoveMember(w http.ResponseWriter, r *http.Request) {
 	if !requireUserWrite(w, r) {
 		return
@@ -236,15 +244,16 @@ func (h *GroupsHandler) RemoveMember(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := h.DB.RemoveUserFromGroup(ctx, userID, groupID); err != nil {
-		h.Logger.Error("remove group member", "err", err)
-		writeErr(w, http.StatusInternalServerError, "internal")
+		switch {
+		case errors.Is(err, db.ErrNotFound):
+			writeErr(w, http.StatusNotFound, "the user is not in this group, or the group doesn't exist")
+		case errors.Is(err, db.ErrLastAdmin):
+			writeErr(w, http.StatusConflict, lastAdminMessage)
+		default:
+			h.Logger.Error("remove group member", "err", err)
+			writeErr(w, http.StatusInternalServerError, "internal")
+		}
 		return
-	}
-	// User just lost whatever access this group conferred — kill
-	// their existing tokens so the next request reissues with the
-	// reduced permission set.
-	if err := h.DB.InvalidateUserTokens(r.Context(), userID, "group.member.remove", time.Now()); err != nil {
-		h.Logger.Warn("remove member: invalidate user tokens", "user", userID, "group", groupID, "err", err)
 	}
 	auditAccess(r.Context(), h.Audit, "warn", "group.member.remove", "group/"+groupID, "removed user "+userID+" from group")
 	w.WriteHeader(http.StatusNoContent)
@@ -260,17 +269,10 @@ func (h *GroupsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if !requireGrantOverGroup(w, r, h.DB, groupID) {
 		return
 	}
-	// Bump every member's watermark BEFORE the cascade DELETE wipes
-	// the pivot rows — InvalidateUsersByGroup wouldn't find them
-	// after. Spare the acting admin so deleting a group they're in
-	// doesn't log them out.
-	if n, err := h.DB.InvalidateUsersByGroup(ctx, groupID, "group.delete", actingUserID(r)); err != nil {
-		h.Logger.Warn("delete group: invalidate user tokens", "group", groupID, "err", err)
-	} else if n > 0 {
-		h.Logger.Info("delete group: invalidated user tokens", "group", groupID, "users", n)
-	}
-	if err := h.DB.DeleteGroup(ctx, groupID); err != nil {
+	if err := h.DB.DeleteGroup(ctx, groupID, actingUserID(r)); err != nil {
 		switch {
+		case errors.Is(err, db.ErrLastAdmin):
+			writeErr(w, http.StatusConflict, lastAdminMessage)
 		case errors.Is(err, db.ErrNotFound):
 			writeErr(w, http.StatusNotFound, "group not found")
 		default:

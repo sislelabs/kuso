@@ -258,16 +258,17 @@ func (d *DB) ListProjectGrants(ctx context.Context, project string) ([]ProjectGr
 }
 
 // SetUserInstanceRole sets (or clears, with "") a user's direct instance
-// role. Evicts the user's tenancy cache.
+// role and ends their sessions.
 func (d *DB) SetUserInstanceRole(ctx context.Context, userID string, role InstanceRole) error {
-	res, err := d.ExecContext(ctx,
-		`UPDATE "User" SET "instanceRole" = $1, "updatedAt" = $2 WHERE id = $3`,
-		sqlNullable(string(role)), dbNow(), userID)
-	if err != nil {
-		return fmt.Errorf("db: set user instance role: %w", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
+	if err := d.keepingAnAdmin(ctx, "set user instance role", func(tx *Tx) error {
+		if err := oneRow(tx.ExecContext(ctx,
+			`UPDATE "User" SET "instanceRole" = $1, "updatedAt" = $2 WHERE id = $3`,
+			sqlNullable(string(role)), dbNow(), userID)); err != nil {
+			return err
+		}
+		return endUserSessions(ctx, tx, userID, "user.instance-role.update")
+	}); err != nil {
+		return err
 	}
 	d.EvictUserTenancy(userID)
 	return nil

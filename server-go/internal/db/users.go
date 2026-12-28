@@ -192,7 +192,8 @@ type UpdateUserInput struct {
 	Image     *string
 }
 
-// UpdateUser applies a partial change to an account.
+// UpdateUser applies a partial change to an account. A new role and a
+// deactivation end its sessions.
 func (d *DB) UpdateUser(ctx context.Context, id string, in UpdateUserInput) error {
 	args := []any{id, dbNow()}
 	set := []string{`"updatedAt" = $2`}
@@ -213,19 +214,45 @@ func (d *DB) UpdateUser(ctx context.Context, id string, in UpdateUserInput) erro
 	if in.IsActive != nil {
 		assign("isActive", *in.IsActive)
 	}
-	return d.execOne(ctx, "update user", `UPDATE "User" SET `+strings.Join(set, ", ")+` WHERE "id" = $1`, args...)
+	query := `UPDATE "User" SET ` + strings.Join(set, ", ") + ` WHERE "id" = $1`
+	reason := ""
+	switch {
+	case in.IsActive != nil && !*in.IsActive:
+		reason = "user.deactivate"
+	case in.RoleID != nil:
+		reason = "user.role.change"
+	default:
+		return d.execOne(ctx, "update user", query, args...)
+	}
+	if err := d.keepingAnAdmin(ctx, "update user", func(tx *Tx) error {
+		if err := oneRow(tx.ExecContext(ctx, query, args...)); err != nil {
+			return err
+		}
+		return endUserSessions(ctx, tx, id, reason)
+	}); err != nil {
+		return err
+	}
+	d.EvictUserTenancy(id)
+	return nil
 }
 
-// UpdateUserPassword stores a new password hash.
+// UpdateUserPassword stores a new password hash and ends the account's
+// sessions, so a stolen one doesn't outlive the old password.
 func (d *DB) UpdateUserPassword(ctx context.Context, id, hash string) error {
-	return d.execOne(ctx, "update password",
-		`UPDATE "User" SET "password" = $2, "updatedAt" = $3 WHERE "id" = $1`, id, hash, dbNow())
+	return d.inTx(ctx, "update password", func(tx *Tx) error {
+		if err := oneRow(tx.ExecContext(ctx,
+			`UPDATE "User" SET "password" = $2, "updatedAt" = $3 WHERE "id" = $1`, id, hash, dbNow())); err != nil {
+			return err
+		}
+		return endUserSessions(ctx, tx, id, "user.password.change")
+	})
 }
 
 // DeleteUser removes an account with its tokens, group memberships and
-// GitHub link. Its audit entries stay.
+// GitHub link. Its audit entries stay, and so does the watermark (it has no
+// foreign key), which keeps leftover sessions dead.
 func (d *DB) DeleteUser(ctx context.Context, id string) error {
-	return d.inTx(ctx, "delete user", func(tx *Tx) error {
+	if err := d.keepingAnAdmin(ctx, "delete user", func(tx *Tx) error {
 		// The tokens' foreign key restricts deleting their owner.
 		for _, q := range []string{
 			`DELETE FROM "Token" WHERE "userId" = $1`,
@@ -236,8 +263,15 @@ func (d *DB) DeleteUser(ctx context.Context, id string) error {
 				return err
 			}
 		}
-		return oneRow(tx.ExecContext(ctx, `DELETE FROM "User" WHERE "id" = $1`, id))
-	})
+		if err := oneRow(tx.ExecContext(ctx, `DELETE FROM "User" WHERE "id" = $1`, id)); err != nil {
+			return err
+		}
+		return endUserSessions(ctx, tx, id, "user.delete")
+	}); err != nil {
+		return err
+	}
+	d.EvictUserTenancy(id)
+	return nil
 }
 
 // UpdateUserLogin records a login. The session already exists by then, so
