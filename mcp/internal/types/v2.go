@@ -31,14 +31,83 @@ type ProjectSpec struct {
 		Enabled    bool   `json:"enabled,omitempty"`
 		TTLDays    int    `json:"ttlDays,omitempty"`
 		BaseDomain string `json:"baseDomain,omitempty"`
+
+		SkipDrafts       bool        `json:"skipDrafts,omitempty"`
+		RequireLabel     string      `json:"requireLabel,omitempty"`
+		BranchEnvs       *BranchEnvs `json:"branchEnvs,omitempty"`
+		ReclaimAfterDays *int        `json:"reclaimAfterDays,omitempty"`
 	} `json:"previews,omitempty"`
 	// Placement is the project-default node pinning; services without
 	// their own placement inherit it.
-	Placement *Placement `json:"placement,omitempty"`
+	Placement         *Placement         `json:"placement,omitempty"`
+	RequestLimits     *RequestLimits     `json:"requestLimits,omitempty"`
+	DependencyUpdates *DependencyUpdates `json:"dependencyUpdates,omitempty"`
+	Uptime            *Uptime            `json:"uptime,omitempty"`
+	ConfigAsCode      *struct {
+		Enabled    bool `json:"enabled"`
+		AllowPrune bool `json:"allowPrune,omitempty"`
+	} `json:"configAsCode,omitempty"`
 	// AlwaysOn disables sleep/scale-to-zero for every service in the
 	// project regardless of per-service sleep config.
 	AlwaysOn           bool `json:"alwaysOn,omitempty"`
 	IncidentMonitoring bool `json:"incidentMonitoring,omitempty"`
+}
+
+type BranchEnvs struct {
+	Pattern string `json:"pattern,omitempty"`
+	TTL     string `json:"ttl,omitempty"`
+	Max     int    `json:"max,omitempty"`
+}
+
+type RequestLimits struct {
+	MaxConcurrent int `json:"maxConcurrent,omitempty"`
+	RatePerSecond int `json:"ratePerSecond,omitempty"`
+	Burst         int `json:"burst,omitempty"`
+}
+
+type DependencyUpdates struct {
+	Enabled   *bool  `json:"enabled,omitempty"`
+	Automerge string `json:"automerge,omitempty"`
+}
+
+type Uptime struct {
+	Disabled bool   `json:"disabled,omitempty"`
+	Path     string `json:"path,omitempty"`
+}
+
+// Resources is the CPU and memory a pod asks for and may use.
+type Resources struct {
+	Requests map[string]any `json:"requests,omitempty"`
+	Limits   map[string]any `json:"limits,omitempty"`
+}
+
+// Healthcheck is the HTTP probe; a service without one is probed over TCP.
+type Healthcheck struct {
+	Path                string `json:"path,omitempty"`
+	Port                int    `json:"port,omitempty"`
+	InitialDelaySeconds int    `json:"initialDelaySeconds,omitempty"`
+	PeriodSeconds       int    `json:"periodSeconds,omitempty"`
+	TimeoutSeconds      int    `json:"timeoutSeconds,omitempty"`
+	FailureThreshold    int    `json:"failureThreshold,omitempty"`
+}
+
+// File is a mounted file without its content.
+type File struct {
+	Path      string `json:"path"`
+	SecretKey string `json:"secretKey,omitempty"`
+	Mode      string `json:"mode,omitempty"`
+}
+
+// Verify is the deploy check of a new version.
+type Verify struct {
+	Window string `json:"window,omitempty"`
+	Guard  bool   `json:"guard,omitempty"`
+	Checks []struct {
+		Path           string `json:"path"`
+		Status         int    `json:"status,omitempty"`
+		Contains       string `json:"contains,omitempty"`
+		TimeoutSeconds int    `json:"timeoutSeconds,omitempty"`
+	} `json:"checks,omitempty"`
 }
 
 // Placement pins workloads to a subset of cluster nodes. Labels AND
@@ -132,11 +201,31 @@ type ServiceSpec struct {
 	Sleep struct {
 		Enabled      bool `json:"enabled,omitempty"`
 		AfterMinutes int  `json:"afterMinutes,omitempty"`
+
+		NonProduction string `json:"nonProduction,omitempty"`
+		ServeStale    bool   `json:"serveStale,omitempty"`
+		WakeOn        *struct {
+			ExcludePaths []string `json:"excludePaths,omitempty"`
+		} `json:"wakeOn,omitempty"`
 	} `json:"sleep,omitempty"`
-	Healthcheck *struct {
-		Path string `json:"path,omitempty"`
-		Port int    `json:"port,omitempty"`
-	} `json:"healthcheck,omitempty"`
+	Healthcheck *Healthcheck `json:"healthcheck,omitempty"`
+	TCPLiveness bool         `json:"tcpLiveness,omitempty"`
+	Resources   *Resources   `json:"resources,omitempty"`
+	Files       []File       `json:"files,omitempty"`
+	WatchPaths  []string     `json:"watchPaths,omitempty"`
+	// FromService is the service whose image a worker runs.
+	FromService          string             `json:"fromService,omitempty"`
+	RequestLimits        *RequestLimits     `json:"requestLimits,omitempty"`
+	DependencyUpdates    *DependencyUpdates `json:"dependencyUpdates,omitempty"`
+	Uptime               *Uptime            `json:"uptime,omitempty"`
+	Verify               *Verify            `json:"verify,omitempty"`
+	WaitForCI            bool               `json:"waitForCI,omitempty"`
+	AutoDeployPaused     bool               `json:"autoDeployPaused,omitempty"`
+	SnapshotBeforeDeploy bool               `json:"snapshotBeforeDeploy,omitempty"`
+	StrictBuildSecrets   bool               `json:"strictBuildSecrets,omitempty"`
+	Previews             *struct {
+		Disabled bool `json:"disabled,omitempty"`
+	} `json:"previews,omitempty"`
 	SecurityContext *SecurityContext `json:"securityContext,omitempty"`
 	Static          *struct {
 		BuildCmd  string `json:"buildCmd,omitempty"`
@@ -161,7 +250,10 @@ type ServiceSpec struct {
 	Release *struct {
 		Command        []string `json:"command,omitempty"`
 		TimeoutSeconds int      `json:"timeoutSeconds,omitempty"`
+		Rehearse       bool     `json:"rehearse,omitempty"`
 	} `json:"release,omitempty"`
+	// SharedEnvKeys are the project shared secrets it gets. null = all.
+	SharedEnvKeys []string `json:"sharedEnvKeys"`
 }
 
 type Environment struct {
@@ -186,6 +278,27 @@ type EnvironmentSpec struct {
 		Repository string `json:"repository,omitempty"`
 		Tag        string `json:"tag,omitempty"`
 	} `json:"image,omitempty"`
+	WildcardDomains []struct {
+		Host string `json:"host"`
+	} `json:"wildcardDomains,omitempty"`
+	Stopped bool `json:"stopped,omitempty"`
+	// BasicAuthSecret is set when the environment asks for a password.
+	BasicAuthSecret string `json:"basicAuthSecret,omitempty"`
+	IPAllowList     *struct {
+		Ranges      []string `json:"ranges,omitempty"`
+		BehindProxy bool     `json:"behindProxy,omitempty"`
+	} `json:"ipAllowList,omitempty"`
+	Maintenance *struct {
+		Enabled           bool   `json:"enabled,omitempty"`
+		Message           string `json:"message,omitempty"`
+		RetryAfterSeconds int    `json:"retryAfterSeconds,omitempty"`
+	} `json:"maintenance,omitempty"`
+	// Overrides is what the environment keeps when production changes.
+	Overrides *struct {
+		Fields    []string          `json:"fields,omitempty"`
+		VarsUnset []string          `json:"varsUnset,omitempty"`
+		BuildArgs map[string]string `json:"buildArgs,omitempty"`
+	} `json:"overrides,omitempty"`
 	PullRequest *struct {
 		Number  int    `json:"number"`
 		HeadRef string `json:"headRef"`
@@ -229,7 +342,8 @@ type AddonSpec struct {
 		Enabled bool `json:"enabled,omitempty"`
 		Port    int  `json:"port,omitempty"`
 	} `json:"publicTCP,omitempty"`
-	WebUI *struct {
+	Stopped bool `json:"stopped,omitempty"`
+	WebUI   *struct {
 		Enabled bool `json:"enabled,omitempty"`
 	} `json:"webUI,omitempty"`
 }

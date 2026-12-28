@@ -193,7 +193,7 @@ func writePlanSections(b *strings.Builder, p planResult) {
 func registerPlan(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Plan kuso.yml", effect: reads}, &mcp.Tool{
 		Name:        "plan",
-		Description: "Diff a desired-state kuso.yml against a live project. Returns the set of services/addons/crons that would be created, updated, or deleted by an apply, plus wouldDelete: live resources absent from the YAML that a prune: true apply would remove. changes carries the field-level diff; fields marked destructive (volume or domain removal, release hook cleared, scale to 0) lose data or traffic, and apply needs confirm=true for them. Read-only — does NOT mutate the cluster. Use this before calling apply to see the blast radius.",
+		Description: "Diff a desired-state kuso.yml against a live project. Returns the services, addons and crons an apply would create, update or delete, plus wouldDelete: live resources absent from the YAML that a prune: true apply would remove. changes is the field-level diff; fields marked destructive (volume or domain removal, release hook cleared, scale to 0) lose data or traffic, and apply needs confirm=true for them. Read-only.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args planArgs) (*mcp.CallToolResult, planResult, error) {
 		if args.Project == "" {
 			return nil, planResult{}, errors.New("project is required")
