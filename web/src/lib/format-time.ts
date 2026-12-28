@@ -2,6 +2,8 @@
 // cron at "23:00" or a log window "09:00–10:00" can't be read in the
 // wrong timezone. Relative times stay in lib/format.ts (relativeTime).
 
+import { expandMacro } from "./cron-macros";
+
 export interface AbsoluteTimeOptions {
   // "UTC" for things that run on server time (cron schedules); the
   // viewer's zone otherwise.
@@ -63,27 +65,36 @@ function ordinal(n: number): string {
 export function describeCron(expr: string): string {
   const s = expr.trim();
   if (!s) return "—";
-  const f = s.split(/\s+/);
+  const f = expandMacro(s).split(/\s+/);
   if (f.length !== 5) return s;
   const [mn, hr, dom, mo, dow] = f;
   const int = (v: string, lo: number, hi: number) => /^\d+$/.test(v) && +v >= lo && +v <= hi;
   const pad = (v: string) => v.padStart(2, "0");
   const at = () => `${pad(hr)}:${pad(mn)} UTC`;
-  const step = (v: string) => /^\*\/(\d+)$/.exec(v)?.[1];
+  // Cron starts counting again every hour (or day), so only a step that
+  // divides it evenly runs "every N".
+  const step = (v: string, of: number) => {
+    const n = Number(/^\*\/(\d+)$/.exec(v)?.[1]);
+    return n >= 1 && of % n === 0 ? n : 0;
+  };
 
   if (mo !== "*") return `${s} (UTC)`;
-  if (step(mn) && hr === "*" && dom === "*" && dow === "*") {
-    const n = +step(mn)!;
+  if (step(mn, 60) && hr === "*" && dom === "*" && dow === "*") {
+    const n = step(mn, 60);
+    if (n === 60) return "Hourly at :00";
     return n === 1 ? "Every minute" : `Every ${n} minutes`;
   }
   if (mn === "*" && hr === "*" && dom === "*" && dow === "*") return "Every minute";
   if (int(mn, 0, 59) && hr === "*" && dom === "*" && dow === "*") return `Hourly at :${pad(mn)}`;
-  if (int(mn, 0, 59) && step(hr) && dom === "*" && dow === "*") {
-    return `Every ${step(hr)} hours at :${pad(mn)} (UTC)`;
+  if (int(mn, 0, 59) && step(hr, 24) && dom === "*" && dow === "*") {
+    const n = step(hr, 24);
+    if (n === 1) return `Hourly at :${pad(mn)}`;
+    if (n === 24) return `Daily at 00:${pad(mn)} UTC`;
+    return `Every ${n} hours at :${pad(mn)} (UTC)`;
   }
   if (!int(mn, 0, 59) || !int(hr, 0, 23)) return `${s} (UTC)`;
   if (dom === "*" && dow === "*") return `Daily at ${at()}`;
-  if (dom === "*" && (dow === "1-5" || dow === "MON-FRI")) return `Weekdays at ${at()}`;
+  if (dom === "*" && (dow === "1-5" || dow.toUpperCase() === "MON-FRI")) return `Weekdays at ${at()}`;
   if (dom === "*" && (dow === "0,6" || dow === "6,0")) return `Weekends at ${at()}`;
   if (dom === "*" && int(dow, 0, 7)) return `${DAYS[+dow % 7]}s at ${at()}`;
   if (int(dom, 1, 31) && dow === "*") return `Monthly on the ${ordinal(+dom)} at ${at()}`;
