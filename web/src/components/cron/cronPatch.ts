@@ -129,7 +129,8 @@ export interface CronForm {
   imageRepo: string;
   imageTag: string;
   cmd: string;
-  // The argv the form was seeded with, so an untouched field isn't sent.
+  // What the form was seeded with, so an untouched field isn't sent.
+  seeded?: CronEdit;
   initialCommand?: string[];
   // Policy knobs + their seeded values (only changed ones are sent).
   policy?: CronPolicy;
@@ -201,20 +202,30 @@ function editedCommand(form: CronForm): string[] | undefined {
   return form.cmd.trim() ? requireCommand(form.cmd) : [];
 }
 
+const BASICS = ["displayName", "schedule", "suspend", "pinImage"] as const;
+
+function changed(form: CronForm, key: keyof CronEdit & keyof CronForm): boolean {
+  return !form.seeded || form[key] !== form.seeded[key];
+}
+
+function basics(form: CronForm): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const key of BASICS) {
+    const v = form[key];
+    if (changed(form, key)) out[key] = typeof v === "string" ? v.trim() : v;
+  }
+  return out;
+}
+
 // Body for PATCH /api/projects/{p}/crons/{name} (kind=http|command).
 // The server replaces spec.image wholesale, so fields the form doesn't
 // edit (pullSecret, pullPolicy) are carried over from the current spec.
 export function projectCronPatch(form: CronForm, current?: CronImage): Record<string, unknown> {
-  const body: Record<string, unknown> = {
-    displayName: form.displayName.trim(),
-    schedule: form.schedule.trim(),
-    suspend: form.suspend,
-    pinImage: form.pinImage,
-  };
+  const body = basics(form);
   if (form.kind === "http") {
-    body.url = form.url.trim();
+    if (changed(form, "url")) body.url = form.url.trim();
   } else if (form.kind === "command") {
-    if (form.imageRepo.trim()) {
+    if (form.imageRepo.trim() && (changed(form, "imageRepo") || changed(form, "imageTag"))) {
       const image: CronImage = { repository: form.imageRepo.trim() };
       if (form.imageTag.trim()) image.tag = form.imageTag.trim();
       if (current?.pullPolicy) image.pullPolicy = current.pullPolicy;
@@ -229,12 +240,7 @@ export function projectCronPatch(form: CronForm, current?: CronImage): Record<st
 
 // Body for PATCH /api/projects/{p}/services/{svc}/crons/{name}.
 export function serviceCronPatch(form: CronForm): Record<string, unknown> {
-  const body: Record<string, unknown> = {
-    displayName: form.displayName.trim(),
-    schedule: form.schedule.trim(),
-    suspend: form.suspend,
-    pinImage: form.pinImage,
-  };
+  const body = basics(form);
   const command = editedCommand(form);
   if (command) body.command = command;
   return { ...body, ...extras(form, false) };

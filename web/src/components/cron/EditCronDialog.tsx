@@ -161,6 +161,7 @@ export function EditCronDialog({ project, cron, onClose }: Props) {
       const body: CronForm = {
         kind: (cron.spec.kind ?? "service").toLowerCase(),
         ...form,
+        seeded: cronEdit(cron.spec),
         initialCommand: cron.spec.command ?? [],
         initialPolicy: policyForm(cron.spec),
         initialOnFailure: onFailureForm(cron.spec.onFailure),
