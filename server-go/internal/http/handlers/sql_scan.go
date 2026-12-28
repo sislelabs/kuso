@@ -13,7 +13,7 @@ const (
 // sqlCode returns q as the statement filters read it, in one pass, so that a
 // comment marker inside a string can't hide what follows it. Comments become
 // a space. Postgres strings and quoted names stay as they are: a function
-// may run the text of a string. ClickHouse strings become ” and quoted
+// may run the text of a string. ClickHouse strings become empty and quoted
 // names `name`, with ? for a name that holds an escape. refused says why a
 // query can't be read the same way on every server version.
 func sqlCode(q string, d sqlDialect) (code, refused string) {
