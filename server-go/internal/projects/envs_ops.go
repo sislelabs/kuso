@@ -503,6 +503,7 @@ func (s *Service) deleteEnvironmentWith(ctx context.Context, project, env string
 	// Best-effort: a still-mounted PVC stamps a deletionTimestamp and
 	// GCs once the StatefulSet unmounts.
 	if s.Kube.Clientset != nil {
+		s.awaitAddonsGone(ctx, ns, deletedCloneAddons, 5*time.Second)
 		for _, addonFQN := range deletedCloneAddons {
 			for _, rerr := range s.reclaimCloneAddonData(ctx, ns, addonFQN) {
 				slog.Warn("env delete: clone addon reclaim failed; resource may be orphaned",
@@ -661,6 +662,20 @@ func (s *Service) envScopeClones(ctx context.Context, ns, project, scope string)
 	return list.Items, nil
 }
 
+// awaitAddonsGone waits, at most d, for the operator to finish uninstalling
+// deleted addons. Until then an install or upgrade under way can still make
+// the disk and the Secrets that outlive the release.
+func (s *Service) awaitAddonsGone(ctx context.Context, ns string, names []string, d time.Duration) {
+	ctx, cancel := context.WithTimeout(ctx, d)
+	defer cancel()
+	for _, name := range names {
+		poll(ctx, func() bool {
+			_, err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(ns).Get(ctx, name, metav1.GetOptions{})
+			return apierrors.IsNotFound(err)
+		})
+	}
+}
+
 // undoClaimWait is how long undoEnvClones waits for the operator to pick up an
 // addon it is about to delete.
 var undoClaimWait = 8 * time.Second
@@ -686,16 +701,13 @@ func (s *Service) undoEnvClones(ctx context.Context, ns, project, scope string) 
 		log.Warn("create env: could not undo the env's addons", "err", err)
 		return
 	}
-	addonCR := func(ctx context.Context, name string) (*unstructured.Unstructured, error) {
-		return s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(ns).Get(ctx, name, metav1.GetOptions{})
-	}
 	// Deleted before the operator put its finalizer on, an addon is gone at
 	// once and installed all the same, with nothing left to uninstall it.
 	claimed, stop := context.WithTimeout(ctx, undoClaimWait)
 	defer stop()
 	for i := range clones {
 		poll(claimed, func() bool {
-			a, err := addonCR(claimed, clones[i].GetName())
+			a, err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(ns).Get(claimed, clones[i].GetName(), metav1.GetOptions{})
 			return apierrors.IsNotFound(err) || err == nil && len(a.GetFinalizers()) > 0
 		})
 	}
@@ -713,15 +725,8 @@ func (s *Service) undoEnvClones(ctx context.Context, ns, project, scope string) 
 		}
 		deleted = append(deleted, name)
 	}
-	// Until the uninstall is through, the install can still make the disk and
-	// the Secrets that outlive it.
-	gone, stop := context.WithTimeout(ctx, 12*time.Second)
-	defer stop()
+	s.awaitAddonsGone(ctx, ns, deleted, 12*time.Second)
 	for _, name := range deleted {
-		poll(gone, func() bool {
-			_, err := addonCR(gone, name)
-			return apierrors.IsNotFound(err)
-		})
 		if err := errors.Join(s.reclaimCloneAddonData(ctx, ns, name)...); err != nil {
 			log.Warn("create env: data of an addon of the env stays behind", "addon", name, "err", err)
 		}
