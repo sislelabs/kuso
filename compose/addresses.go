@@ -68,7 +68,7 @@ func addressedNames[T any](text string, names map[string]T) []string {
 
 // flagCommandAddresses reports the compose services a command calls by name.
 // The names don't resolve in kuso, and a ${{ }} reference is only read in env.
-func flagCommandAddresses(svc types.ServiceConfig, command []string, addons map[string]addonRef, apps map[string]*appRef, rep *Report) {
+func flagCommandAddresses(svc types.ServiceConfig, command []string, addons *datastores, apps map[string]*appRef, rep *Report) {
 	text := strings.Join(command, " ")
 	for _, name := range addressedNames(text, apps) {
 		slug := apps[name].slug
@@ -78,7 +78,7 @@ func flagCommandAddresses(svc types.ServiceConfig, command []string, addons map[
 		}
 		rep.flag(svc.Name, "command calls compose service `%s`, which doesn't resolve in kuso — kept as is; set env vars to `${{ %s.HOST }}` and `${{ %s.PORT }}` (or `${{ %s.URL }}`) and write them as `$(NAME)` in the command", name, slug, slug, slug)
 	}
-	byName := addonNames(addons)
+	byName := addons.names
 	for _, name := range addressedNames(text, byName) {
 		slug := byName[name].slug
 		rep.flag(svc.Name, "command calls datastore `%s`, which doesn't resolve in kuso — kept as is; use addon `%s`'s connection variables, written as `$(NAME)` in the command", name, slug)
@@ -87,8 +87,8 @@ func flagCommandAddresses(svc types.ServiceConfig, command []string, addons map[
 
 // flagFileAddresses does the same for mounted files, which kuso stores as
 // they are.
-func flagFileAddresses(svc types.ServiceConfig, files []File, addons map[string]addonRef, apps map[string]*appRef, rep *Report) {
-	byName := addonNames(addons)
+func flagFileAddresses(svc types.ServiceConfig, files []File, addons *datastores, apps map[string]*appRef, rep *Report) {
+	byName := addons.names
 	for _, f := range files {
 		for _, name := range addressedNames(f.Content, apps) {
 			if slug := apps[name].slug; slug == "" {
@@ -132,39 +132,43 @@ func aliasesOf(names []string, services map[string]types.ServiceConfig) map[stri
 // withLinks adds the names svc's own `links:` give other services. Only svc
 // resolves them, so another service's link may give the same name to
 // something else.
-func withLinks(svc types.ServiceConfig, addons map[string]addonRef, apps map[string]*appRef) (map[string]addonRef, map[string]*appRef) {
-	addons, apps = maps.Clone(addons), maps.Clone(apps)
+func withLinks(svc types.ServiceConfig, d *datastores, apps map[string]*appRef) (*datastores, map[string]*appRef) {
+	owner := map[string]string{} // lowercased alias → the service it now names
+	linked := map[string][]string{}
 	for _, l := range svc.Links {
 		target, alias, ok := strings.Cut(l, ":")
-		if !ok || alias == "" || alias == target {
+		if !ok || alias == "" || alias == target || alias == svc.Name {
 			continue
 		}
-		for name, a := range addons {
-			if name != target && a.named(alias) {
-				a.aliases = slices.DeleteFunc(slices.Clone(a.aliases), func(n string) bool { return strings.EqualFold(n, alias) })
-				addons[name] = a
-			}
+		if len(owner) == 0 {
+			apps = maps.Clone(apps)
 		}
+		if owner[strings.ToLower(alias)] != target {
+			linked[target] = append(linked[target], alias)
+		}
+		owner[strings.ToLower(alias)] = target
 		delete(apps, alias)
-		if a, isAddon := addons[target]; isAddon {
-			a.aliases = append(slices.Clone(a.aliases), alias)
-			addons[target] = a
-		} else if a := apps[target]; a != nil {
+		if a := apps[target]; a != nil && d.byName[target].kind == "" {
 			apps[alias] = a
 		}
 	}
-	return addons, apps
-}
-
-// addonNames indexes the datastores by every name they have.
-func addonNames(addons map[string]addonRef) map[string]addonRef {
-	out := maps.Clone(addons)
-	for _, a := range sortedAddons(addons) {
-		for _, n := range a.aliases {
-			if _, taken := out[n]; !taken {
-				out[n] = a
+	if len(owner) == 0 || len(d.ordered) == 0 {
+		return d, apps
+	}
+	addons := maps.Clone(d.byName)
+	for name, a := range addons {
+		mine := func(n string) bool {
+			to, moved := owner[strings.ToLower(n)]
+			return !moved || to == name
+		}
+		var aliases []string
+		for _, n := range slices.Concat(a.aliases, linked[name]) {
+			if mine(n) {
+				aliases = append(aliases, n)
 			}
 		}
+		a.aliases = aliases
+		addons[name] = a
 	}
-	return out
+	return indexDatastores(addons), apps
 }

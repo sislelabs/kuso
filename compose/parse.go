@@ -54,7 +54,7 @@ func Parse(ctx context.Context, raw []byte, workingDir string) (*types.Project, 
 // outright, and the loader runs against an empty temp dir so nothing
 // relative resolves to a real file either.
 func ParseUploaded(ctx context.Context, raw []byte) (*types.Project, error) {
-	if err := rejectFileReferences(raw); err != nil {
+	if err := checkUpload(raw); err != nil {
 		return nil, err
 	}
 	dir, err := os.MkdirTemp("", "kuso-compose-")
@@ -65,22 +65,25 @@ func ParseUploaded(ctx context.Context, raw []byte) (*types.Project, error) {
 	return parse(ctx, raw, dir, true)
 }
 
-// rejectFileReferences refuses the compose keys that make the loader
+// checkUpload refuses a file too large to convert, and the compose keys that make the loader
 // read other files (env_file is never read: SkipResolveEnvironment). Decoding through yaml.v3 resolves anchors and merge
 // keys, so an aliased `extends` mapping is caught too. Every document is
 // checked: the loader merges all of them.
-func rejectFileReferences(raw []byte) error {
+func checkUpload(raw []byte) error {
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
+	var docs []map[string]any
 	for {
 		var doc any
 		if err := dec.Decode(&doc); errors.Is(err, io.EOF) {
-			return nil
+			return checkUploadSize(docs)
 		} else if err != nil {
 			return fmt.Errorf("parse compose: %w", err)
 		}
-		if err := rejectFileReferencesDoc(stringKeys(doc)); err != nil {
+		top := stringKeys(doc)
+		if err := rejectFileReferencesDoc(top); err != nil {
 			return err
 		}
+		docs = append(docs, top)
 	}
 }
 
