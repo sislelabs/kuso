@@ -132,6 +132,19 @@ func TestPreviousGoodBuild(t *testing.T) {
 	if _, _, err := previousGoodBuild(builds[:3], "production"); err == nil {
 		t.Fatal("no older build of the branch must refuse")
 	}
+
+	// Two crashing deploys in a row: b4 never served, so it got no check.
+	var crashed []fixBuild
+	if err := json.Unmarshal([]byte(`[
+		{"id":"b5","status":"succeeded","branch":"main","imageTag":"t5","liveEnvs":["production"]},
+		{"id":"b4","status":"succeeded","branch":"main","imageTag":"t4"},
+		{"id":"b3","status":"succeeded","branch":"main","imageTag":"t3","deployChecks":[{"environment":"production","state":"regressed"}]},
+		{"id":"b2","status":"succeeded","branch":"main","imageTag":"t2","deployChecks":[{"environment":"production","state":"healthy"}]}]`), &crashed); err != nil {
+		t.Fatal(err)
+	}
+	if prev, _, err := previousGoodBuild(crashed, "production"); err != nil || prev.ID != "b2" {
+		t.Fatalf("after crashing deploys: prev=%s err=%v; want b2", prev.ID, err)
+	}
 }
 
 func TestNewestConfigChangeSkipsRecords(t *testing.T) {

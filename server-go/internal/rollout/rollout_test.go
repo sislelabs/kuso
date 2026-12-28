@@ -161,6 +161,9 @@ func TestImageTag(t *testing.T) {
 		"localhost:5000/demo/api":                 "",
 		"localhost:5000/demo/api:c850e9b0ef35-mw": "c850e9b0ef35-mw",
 		"r/app@sha256:0123456789abcdef0123":       "0123456789ab",
+		// How kuso pins what it builds, and stores a bare digest.
+		"localhost:5000/demo/api:v2@sha256:0123456789abcdef0123": "v2",
+		"r/app:latest@sha256:0123456789abcdef0123":               "0123456789ab",
 	} {
 		if got := ImageTag(ref); got != want {
 			t.Errorf("ImageTag(%q) = %q, want %q", ref, got, want)

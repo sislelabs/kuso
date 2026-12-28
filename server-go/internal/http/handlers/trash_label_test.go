@@ -18,7 +18,7 @@ import (
 // The bin named an env group's copy by its CR, "p-web-staging-production".
 func TestTrashListed_LabelsEnvGroupCopy(t *testing.T) {
 	t.Parallel()
-	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{kube.GVRServices: "KusoServiceList"})
 	seed := func(gvr schema.GroupVersionResource, kind string, obj any) {
 		m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
 		if err != nil {
@@ -38,6 +38,8 @@ func TestTrashListed_LabelsEnvGroupCopy(t *testing.T) {
 	seed(kube.GVREnvironments, "KusoEnvironment", &kube.KusoEnvironment{ObjectMeta: copyMeta("p-web-staging-production"),
 		Spec: kube.KusoEnvironmentSpec{Project: "p", Service: "p-web-staging", Kind: "production"}})
 	seed(kube.GVRServices, "KusoService", &kube.KusoService{ObjectMeta: copyMeta("p-web-staging"), Spec: kube.KusoServiceSpec{Project: "p"}})
+	seed(kube.GVRServices, "KusoService", &kube.KusoService{Spec: kube.KusoServiceSpec{Project: "p"},
+		ObjectMeta: metav1.ObjectMeta{Name: "p-web", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "p"}}})
 	h := &TrashHandler{Kube: &kube.Client{Dynamic: dyn}}
 
 	for _, c := range []struct{ kind, name, want string }{
@@ -49,5 +51,11 @@ func TestTrashListed_LabelsEnvGroupCopy(t *testing.T) {
 		if got.Label != c.want || got.Name != c.name {
 			t.Errorf("%s/%s: label %q name %q, want label %q", c.kind, c.name, got.Label, got.Name, c.want)
 		}
+	}
+
+	// The service takes its staging copy along.
+	got := h.listed(context.Background(), db.TrashItem{Kind: trash.KindService, Project: "p", Name: "web", Namespace: "kuso"})
+	if len(got.Environments) != 1 || got.Environments[0] != "staging" {
+		t.Errorf("environments = %v, want [staging]", got.Environments)
 	}
 }

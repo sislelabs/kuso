@@ -54,6 +54,19 @@ func TestTrashList_SaysWhatIsHidden(t *testing.T) {
 	}
 }
 
+func TestTrashData(t *testing.T) {
+	for want, it := range map[string]kusoApi.TrashItem{
+		"yes":                      {Kind: "service", PurgeData: true, Environments: []string{"staging"}},
+		"no":                       {Kind: "service"},
+		"only staging's databases": {Kind: "service", Environments: []string{"staging"}},
+		"its own databases":        {Kind: "envgroup"},
+	} {
+		if got := trashData(it); got != want {
+			t.Errorf("%+v = %q, want %q", it, got, want)
+		}
+	}
+}
+
 // WHAT reads "environment web · staging", not the CR name or envgroup/<name>.
 func TestTrashWhat(t *testing.T) {
 	for _, c := range []struct {

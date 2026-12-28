@@ -201,14 +201,17 @@ export function rolloutFacts(status: Record<string, unknown> | undefined): Rollo
   return out;
 }
 
-// imageTag is the tag of an image ref ("repo:tag" → "tag"), the short
-// digest of "repo@sha256:…", or undefined for an untagged ref.
+// imageTag is the tag of an image ref ("repo:tag" and "repo:tag@sha256:…" →
+// "tag"), the short digest without a tag, or undefined with neither.
+// "latest@sha256:…" is how kuso stores a bare digest, so that reads as the
+// digest.
 export function imageTag(ref: string | undefined): string | undefined {
   if (!ref) return undefined;
-  const at = ref.lastIndexOf("@");
-  if (at >= 0) return ref.slice(at + 1).replace(/^sha256:/, "").slice(0, 12) || undefined;
-  const colon = ref.lastIndexOf(":");
-  return colon > ref.lastIndexOf("/") ? ref.slice(colon + 1) || undefined : undefined;
+  const [name = "", digest = ""] = ref.split("@");
+  const colon = name.lastIndexOf(":");
+  const tag = colon > name.lastIndexOf("/") ? name.slice(colon + 1) : "";
+  if (tag && !(digest && tag === "latest")) return tag;
+  return digest.replace(/^sha256:/, "").slice(0, 12) || undefined;
 }
 
 // pullProblem names a failed image pull by the registry's answer: a 404
