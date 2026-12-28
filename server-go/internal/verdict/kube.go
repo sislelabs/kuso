@@ -41,7 +41,9 @@ func (k KubeCluster) Envs(ctx context.Context) ([]Env, error) {
 			continue
 		}
 		svc := svcByKey[e.Namespace+"/"+e.Spec.Service]
-		out = append(out, EnvOf(e, svc, rollout.CompletedAt(dep), desired(dep.Spec.Replicas)))
+		view := EnvOf(e, svc, rollout.CompletedAt(dep), desired(dep.Spec.Replicas))
+		view.ReplicaSet = rollout.CurrentReplicaSet(dep)
+		out = append(out, view)
 	}
 	return out, nil
 }
