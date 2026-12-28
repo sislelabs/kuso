@@ -591,7 +591,7 @@ func init() {
 	cronAddCommand.Flags().BoolVar(&cronAddSuspend, "suspend", false, "create suspended")
 	cronAddCommand.Flags().BoolVar(&cronAddPinImage, "pin-image", false, "freeze the image instead of following the service's builds")
 	cronAddCommand.Flags().StringVar(&cronAddConcurrencyPolicy, "concurrency", "Forbid", "Allow|Forbid|Replace")
-	cronAddCommand.Flags().IntVar(&cronAddTimeout, "timeout", 0, "kill a run after this many seconds (0 = no limit)")
+	cronAddCommand.Flags().IntVar(&cronAddTimeout, "timeout", 0, "kill a run after this many seconds (0 or left out = one schedule interval, 10m to 24h)")
 	cronAddCommand.Flags().IntVar(&cronAddStartingDeadline, "starting-deadline", 0, "skip a missed run once it's this many seconds late (default 300)")
 	cronDeleteCmd.Flags().BoolVarP(&cronDeleteYes, "yes", "y", false, "skip the confirmation prompt")
 	cronCmd.AddCommand(cronDeleteCmd)
@@ -629,7 +629,11 @@ func init() {
 		c.Flags().StringVar(&pCronCmdString, "cmd", "", "command to run; shell syntax (pipes, &&, $VAR) is stored as sh -c '...'")
 		c.Flags().BoolVar(&pCronSuspend, "suspend", false, "create / set suspended")
 		c.Flags().StringVar(&pCronConcurrencyPolicy, "concurrency", "Forbid", "Allow|Forbid|Replace")
-		c.Flags().IntVar(&pCronTimeout, "timeout", 0, "kill a run after this many seconds (0 = no limit)")
+		timeoutDefault := "0 or left out = one schedule interval, 10m to 24h"
+		if c == cronEditCmd {
+			timeoutDefault = "0 = no limit"
+		}
+		c.Flags().IntVar(&pCronTimeout, "timeout", 0, "kill a run after this many seconds ("+timeoutDefault+")")
 		c.Flags().IntVar(&pCronStartingDeadline, "starting-deadline", 0, "skip a missed run once it's this many seconds late (default 300)")
 		c.Flags().StringVar(&pCronOnFailureWebhook, "on-failure-webhook", "", "URL to POST to when a run fails")
 		c.Flags().StringVar(&pCronOnFailureSecret, "on-failure-secret", "", "addon conn Secret key that signs the failure webhook, as <secret>:<key> (e.g. myproj-db-conn:POSTGRES_PASSWORD)")
