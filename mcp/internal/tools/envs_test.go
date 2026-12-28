@@ -69,30 +69,179 @@ func TestBuildStatusOfAnUnknownEnv(t *testing.T) {
 	}
 }
 
-// e2e-1: the refusal names the copies; the agent has to ask before it sends
-// the flag. Another conflict must not suggest it.
+const copyServices = `[{"metadata":{"name":"shop-web"}},{"metadata":{"name":"shop-api"}},
+ {"metadata":{"name":"shop-web-staging","labels":{"kuso.sislelabs.com/env":"staging"},"annotations":{"kuso.sislelabs.com/env-group-source-service":"shop-web"}}}]`
+
+func deletes(reqs []recordedReq) []string {
+	var out []string
+	for _, r := range reqs {
+		if r.Method == http.MethodDelete {
+			out = append(out, r.Path)
+		}
+	}
+	return out
+}
+
+// An older server deletes the copies along without a word, so both ways to
+// delete a service look for them first.
 func TestDeleteServiceWithCopies(t *testing.T) {
-	msg := `{"error":"web also runs in environments staging, qa; their databases go too","code":"conflict"}`
+	list, status, answer := copyServices, http.StatusOK, ""
+	sess, reqs := fullSession(t, false, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/api/openapi.json":
+			_, _ = io.WriteString(w, `{"paths":{"/api/projects/{project}/services/{service}":{"delete":{"summary":"Delete a service","x-kuso-scoped-token":"admin"}}}}`)
+		case r.Method == http.MethodDelete:
+			w.WriteHeader(status)
+			_, _ = io.WriteString(w, answer)
+		case list == "":
+			w.WriteHeader(http.StatusInternalServerError)
+		default:
+			_, _ = io.WriteString(w, list)
+		}
+	})
+	del := func(service string, with bool) map[string]any {
+		return map[string]any{"project": "shop", "service": service, "action": "delete", "confirmName": service, "confirm": true, "withEnvironments": with}
+	}
+	raw := map[string]any{"method": "DELETE", "path": "/api/projects/shop/services/web", "confirm": true}
+	for _, c := range []struct {
+		name, tool   string
+		args         map[string]any
+		list         string
+		status       int
+		answer, want string
+		sent         bool
+	}{
+		{"copies", "manage_service", del("web", false), copyServices, 204, "", "staging", false},
+		{"copies, call_api", "call_api", raw, copyServices, 204, "", "staging", false},
+		{"list fails", "manage_service", del("web", false), "", 204, "", "nothing was deleted", false},
+		{"no copies", "manage_service", del("api", false), copyServices, 204, "", "deleted", true},
+		{"the copy itself", "manage_service", del("web-staging", false), copyServices, 204, "", "deleted", true},
+		{"with the flag", "manage_service", del("web", true), copyServices, 200, `{"inBin":true,"message":"service web is in the recycle bin until tomorrow"}`, "recycle bin until tomorrow", true},
+		{"copy made meanwhile", "manage_service", del("api", false), copyServices, 409, `{"error":"deleting api also deletes it from the qa environment","code":"has_environments"}`, "withEnvironments=true", true},
+	} {
+		list, status, answer = c.list, c.status, c.answer
+		n := len(reqs())
+		text, isErr, err := callText(t, sess, c.tool, c.args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent := deletes(reqs()[n:])
+		if (len(sent) > 0) != c.sent || !strings.Contains(text, c.want) || isErr != (!c.sent || c.status >= 300) {
+			t.Errorf("%s: sent %v, error=%v: %s", c.name, sent, isErr, text)
+		}
+	}
+	list, status, answer = copyServices, http.StatusConflict, `{"error":"a rename of api is running in another environment","code":"conflict"}`
+	if text, isErr, _ := callText(t, sess, "manage_service", del("api", false)); !isErr || strings.Contains(text, "withEnvironments") {
+		t.Errorf("other 409: error=%v %s", isErr, text)
+	}
+}
+
+// Without service the delete takes the environment from every service: it
+// says what goes first, and a wrong service never leads there.
+func TestDeleteWholeEnvironment(t *testing.T) {
+	sess, reqs := fullSession(t, false, func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == http.MethodDelete && strings.Contains(r.URL.Path, "/envs/"):
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = io.WriteString(w, `{"error":"environment not found","code":"not_found"}`)
+		case strings.HasSuffix(r.URL.Path, "/services"):
+			_, _ = io.WriteString(w, copyServices)
+		case r.Method == http.MethodGet:
+			_, _ = io.WriteString(w, `{"name":"staging","services":["web","api"],"addons":["db"]}`)
+		default:
+			w.WriteHeader(http.StatusNoContent)
+		}
+	})
+	args := map[string]any{"project": "shop", "name": "staging", "action": "delete", "confirmName": "staging", "confirm": true}
+	text, isErr, _ := callText(t, sess, "manage_environment", args)
+	if !isErr || !strings.Contains(text, "web, api") || !strings.Contains(text, ": db") || !strings.Contains(text, "wholeProject=true") || len(deletes(reqs())) > 0 {
+		t.Errorf("without wholeProject: error=%v, sent %v: %s", isErr, deletes(reqs()), text)
+	}
+	args["service"] = "web"
+	text, isErr, _ = callText(t, sess, "manage_environment", args)
+	if !isErr || !strings.Contains(text, "delete the service web-staging") || strings.Contains(text, "without service") || strings.Contains(text, "wholeProject") {
+		t.Errorf("group environment by service: error=%v %s", isErr, text)
+	}
+	args["wholeProject"] = true
+	n := len(reqs())
+	if text, isErr, _ := callText(t, sess, "manage_environment", args); !isErr || len(reqs()) != n {
+		t.Errorf("service and wholeProject: error=%v %s", isErr, text)
+	}
+}
+
+// set refuses a name the server would drop and answer with success, and one
+// it would take for a list that has its own tool.
+func TestSettingNamesAreTheServersOwn(t *testing.T) {
+	src, err := os.ReadFile("../../../server-go/internal/projects/services_ops.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	body := regexp.MustCompile(`(?ms)^type PatchServiceRequest struct \{\n(.*?)^\}`).FindSubmatch(src)
+	if body == nil {
+		t.Fatal("no PatchServiceRequest")
+	}
+	var names []string
+	for _, m := range regexp.MustCompile("(?m)^\t\\w+ .*`json:\"([^\",]+)").FindAllSubmatch(body[1], -1) {
+		if settingTools[string(m[1])] == "" {
+			names = append(names, string(m[1]))
+		}
+	}
+	slices.Sort(names)
+	if !slices.Equal(names, settingNames) {
+		t.Errorf("settingNames differs from PatchServiceRequest:\n got %v\nwant %v", settingNames, names)
+	}
+}
+
+// A delete goes through the raw client, which has to ask for the change
+// request like every other write.
+func TestProposeADelete(t *testing.T) {
+	var query string
 	sess, _ := fullSession(t, false, func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Query().Get("withEnvironments") == "true" {
-			_, _ = io.WriteString(w, `{"inBin":true,"message":"service web is in the recycle bin until tomorrow"}`)
+		if r.Method != http.MethodDelete {
+			_, _ = io.WriteString(w, `[]`)
 			return
 		}
-		w.WriteHeader(http.StatusConflict)
-		_, _ = io.WriteString(w, msg)
+		query = r.URL.RawQuery
+		w.WriteHeader(http.StatusAccepted)
+		_, _ = io.WriteString(w, `{"changeRequest":{"id":"cr1"},"message":"asked an admin"}`)
 	})
-	args := map[string]any{"project": "shop", "service": "web", "action": "delete", "confirmName": "web", "confirm": true}
-	if text, isErr, _ := callText(t, sess, "manage_service", args); !isErr || !strings.Contains(text, "staging, qa") || !strings.Contains(text, "withEnvironments=true") {
-		t.Errorf("409: error=%v %s", isErr, text)
+	text, isErr, err := callText(t, sess, "change_requests", map[string]any{"action": "propose", "project": "shop", "tool": "manage_service", "reason": "unused",
+		"arguments": map[string]any{"project": "shop", "service": "web", "action": "delete", "confirmName": "web", "confirm": true}})
+	if err != nil || isErr || !strings.Contains(query, "propose=1") || !strings.Contains(text, "asked an admin") {
+		t.Errorf("error=%v %v, query %q: %s", isErr, err, query, text)
 	}
-	args["withEnvironments"] = true
-	if text, isErr, _ := callText(t, sess, "manage_service", args); isErr || !strings.Contains(text, "recycle bin until tomorrow") {
-		t.Errorf("with the flag: error=%v %s", isErr, text)
-	}
-	delete(args, "withEnvironments")
-	msg = `{"error":"a rename of web is running","code":"conflict"}`
-	if text, isErr, _ := callText(t, sess, "manage_service", args); !isErr || strings.Contains(text, "withEnvironments") {
-		t.Errorf("other 409: error=%v %s", isErr, text)
+}
+
+func TestApplyStartsFirstBuilds(t *testing.T) {
+	var query, answer string
+	sess, _ := fullSession(t, false, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("dryRun") == "1" {
+			_, _ = io.WriteString(w, `{}`)
+			return
+		}
+		query = r.URL.RawQuery
+		_, _ = io.WriteString(w, answer)
+	})
+	for _, c := range []struct {
+		noBuild       bool
+		answer, query string
+		want          []string
+	}{
+		{false, `{"plan":{"servicesToCreate":["api","web"]},"firstBuilds":{"api":{"triggered":true},"web":{"triggered":false,"error":"no such branch"}}}`, "firstBuild=1",
+			[]string{"api: first build started", "call wait", "web: its first build did NOT start: no such branch"}},
+		{false, `{"plan":{"servicesToCreate":["web"]}}`, "firstBuild=1", []string{"No first build was started for web", "call build"}},
+		{true, `{"plan":{"servicesToCreate":["web"]}}`, "", []string{"(noBuild)"}},
+	} {
+		answer = c.answer
+		text, isErr, err := callText(t, sess, "apply", map[string]any{"project": "shop", "yaml": "project: shop\n", "noBuild": c.noBuild})
+		if err != nil || isErr || query != c.query {
+			t.Errorf("error=%v %v, query %q: %s", isErr, err, query, text)
+		}
+		for _, w := range c.want {
+			if !strings.Contains(text, w) {
+				t.Errorf("no %q in:\n%s", w, text)
+			}
+		}
 	}
 }
 

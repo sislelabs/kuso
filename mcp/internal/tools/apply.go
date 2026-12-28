@@ -5,8 +5,7 @@
 // (create/update/delete services + addons). Mutating, so refused in
 // --read-only mode (PostRaw with readOnlyOk=false).
 //
-// Agent flow: plan (see the blast radius) → apply (commit) → build →
-// status. Pair with bootstrap_project / add_service for greenfield, or
+// Agent flow: plan (see the blast radius) → apply (commit) → wait. Pair with bootstrap_project / add_service for greenfield, or
 // just author a full kuso.yml and apply it.
 
 package tools
@@ -15,6 +14,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -26,6 +27,7 @@ import (
 type applyArgs struct {
 	Project string `json:"project" jsonschema:"project name; must match the project: field in the YAML"`
 	YAML    string `json:"yaml" jsonschema:"the full kuso.yml as a string"`
+	NoBuild bool   `json:"noBuild,omitempty" jsonschema:"don't build created services yet, e.g. to set secrets first"`
 	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true for prune: true or a destructive change"`
 }
 
@@ -51,6 +53,36 @@ func yamlSetsPruneTrue(y string) bool {
 type applyResult struct {
 	Plan   planResult  `json:"plan"`
 	Errors []stepError `json:"errors,omitempty"`
+	// FirstBuilds is by created service. Absent on older servers.
+	FirstBuilds map[string]firstBuildState `json:"firstBuilds,omitempty"`
+}
+
+// firstBuildText says which created services now build and what is left to
+// do for the others.
+func (r applyResult) firstBuildText(noBuild bool) string {
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(r.FirstBuilds)) {
+		if fb := r.FirstBuilds[name]; fb.Triggered {
+			fmt.Fprintf(&b, "%s: first build started; don't build it again, call wait\n", name)
+		} else {
+			fmt.Fprintf(&b, "%s: its first build did NOT start: %s. Fix that, then call build\n", name, fb.Error)
+		}
+	}
+	var rest []string
+	for _, name := range r.Plan.ServicesToCreate {
+		failed := slices.ContainsFunc(r.Errors, func(e stepError) bool { return e.Resource == "service:"+name })
+		if _, ok := r.FirstBuilds[name]; !ok && !failed {
+			rest = append(rest, name)
+		}
+	}
+	switch names := strings.Join(rest, ", "); {
+	case len(rest) == 0:
+	case noBuild:
+		fmt.Fprintf(&b, "No first build was started for %s (noBuild); call build when it is ready\n", names)
+	default:
+		fmt.Fprintf(&b, "No first build was started for %s: an image or worker service needs none; for one built from a repo call build\n", names)
+	}
+	return b.String()
 }
 
 // stepError mirrors spec.StepError.
@@ -63,7 +95,7 @@ type stepError struct {
 func registerApply(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Apply kuso.yml", effect: overwrite, idempotent: true}, &mcp.Tool{
 		Name:        "apply",
-		Description: "Apply a desired-state kuso.yml to a live project: creates and updates the services, addons and crons it names. A setting left out of one goes back to its default. Call plan first. Needs confirm=true when the YAML sets prune: true (which DELETES live services, addons and crons absent from it) or the plan has a destructive field change (volume or domain removal, release hook cleared, scale to 0). One bad resource doesn't stop the others: any per-step error marks the result as an error, a partly applied file.",
+		Description: "Apply a desired-state kuso.yml to a live project: creates and updates the services, addons and crons it names. A setting left out of one goes back to its default. Services it creates from a repo start building. Call plan first. Needs confirm=true when the YAML sets prune: true (which DELETES live services, addons and crons absent from it) or the plan has a destructive field change (volume or domain removal, release hook cleared, scale to 0). One bad resource doesn't stop the others; any per-step error marks the result as an error.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args applyArgs) (*mcp.CallToolResult, applyResult, error) {
 		if args.Project == "" {
 			return nil, applyResult{}, errors.New("project is required")
@@ -98,6 +130,9 @@ func registerApply(server *mcp.Server, client *kusoclient.Client) {
 		}
 		var out applyResult
 		path := apiPath("api", "projects", args.Project, "apply")
+		if !args.NoBuild {
+			path += "?firstBuild=1"
+		}
 		if err := client.PostRaw(ctx, path, "application/x-yaml", []byte(args.YAML), false, &out); err != nil {
 			return nil, applyResult{}, fmt.Errorf("apply: %w", err)
 		}
@@ -121,6 +156,7 @@ func registerApply(server *mcp.Server, client *kusoclient.Client) {
 			for _, e := range out.Errors {
 				fmt.Fprintf(&b, "  ✖ %s (%s): %s\n", e.Resource, e.Op, e.Message)
 			}
+			b.WriteString(out.firstBuildText(args.NoBuild))
 			return &mcp.CallToolResult{
 				IsError: true,
 				Content: []mcp.Content{&mcp.TextContent{Text: b.String()}},
@@ -129,7 +165,7 @@ func registerApply(server *mcp.Server, client *kusoclient.Client) {
 		if b.Len() == 0 {
 			b.WriteString("Applied: no changes — live state already matched the YAML.\n")
 		} else {
-			b.WriteString("Applied.\n")
+			b.WriteString("Applied.\n" + out.firstBuildText(args.NoBuild))
 		}
 		return &mcp.CallToolResult{
 			Content: []mcp.Content{&mcp.TextContent{Text: b.String()}},

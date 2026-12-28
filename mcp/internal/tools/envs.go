@@ -82,6 +82,7 @@ func requireEnvDomain(ctx context.Context, client *kusoclient.Client, project, s
 
 type envGroup struct {
 	Services  []string `json:"services"`
+	Addons    []string `json:"addons"`
 	Warnings  []string `json:"warnings"`
 	Operation *struct {
 		State string `json:"state"`
@@ -128,7 +129,16 @@ func createProjectEnv(ctx context.Context, client *kusoclient.Client, args manag
 }
 
 func deleteProjectEnv(ctx context.Context, client *kusoclient.Client, args manageEnvironmentArgs) (string, error) {
-	path := apiPath("api", "projects", args.Project, "env-groups", args.Name) + "?confirm=" + url.QueryEscape(args.ConfirmName)
+	base := apiPath("api", "projects", args.Project, "env-groups", args.Name)
+	if !args.WholeProj {
+		var g envGroup
+		if err := client.GetJSON(ctx, base, &g); err != nil {
+			return "", err
+		}
+		return "", fmt.Errorf("nothing was deleted: without service this deletes %s from the whole project: %s; and its databases with their data: %s. Tell the user, and only on their go retry with wholeProject=true; for one service's environment pass service",
+			args.Name, fallback(strings.Join(g.Services, ", "), "no services"), fallback(strings.Join(g.Addons, ", "), "none"))
+	}
+	path := base + "?confirm=" + url.QueryEscape(args.ConfirmName)
 	status, msg, err := deleteKept(ctx, client, path)
 	switch {
 	case err != nil:
