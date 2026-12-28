@@ -21,13 +21,13 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/labels"
 
@@ -354,44 +354,58 @@ func (s *Service) streamPods(ctx context.Context, ns string, pods []corev1.Pod, 
 	// aren't capped: a long-lived tail legitimately streams far more.
 	var backlogEmitted int
 
-	// seenPods is keyed by UID; seenRuns by UID + the primary container's
-	// restart count. A container restart ends the follow stream but
-	// keeps the UID, so a new run of a seen pod gets reattached.
-	seenPods := map[string]bool{}
-	seenRuns := map[string]bool{}
+	// One tail per pod at a time, keyed by UID. A container restart ends the
+	// tail but keeps the UID, so the new run is attached after the last line sent.
+	type podTail struct {
+		active bool
+		// run is the primary container's restart count when the tail opened.
+		run int32
+		containerTail
+	}
+	type endedTail struct {
+		pod string
+		containerTail
+	}
+	tails := map[string]*podTail{}
+	ended := make(chan endedTail)
 	podKey := func(p corev1.Pod) string { return p.Namespace + "/" + p.Name + "/" + string(p.UID) }
-	runKey := func(p corev1.Pod) string {
-		restarts := int32(0)
+	primaryRestarts := func(p corev1.Pod) int32 {
 		if len(p.Spec.Containers) > 0 {
-			for _, cs := range p.Status.ContainerStatuses {
-				if cs.Name == p.Spec.Containers[0].Name {
-					restarts = cs.RestartCount
-				}
+			if cs := containerStatus(&p, p.Spec.Containers[0].Name); cs != nil {
+				return cs.RestartCount
 			}
 		}
-		return podKey(p) + "/" + strconv.Itoa(int(restarts))
+		return 0
 	}
-	start := func(pod corev1.Pod, tail int) {
-		seenPods[podKey(pod)] = true
-		seenRuns[runKey(pod)] = true
+	open := func(pod corev1.Pod, tail func(containerTail) containerTail) {
+		key := podKey(pod)
+		t := tails[key]
+		if t == nil {
+			t = &podTail{}
+			tails[key] = t
+		}
+		t.active, t.run = true, primaryRestarts(pod)
+		from := t.containerTail
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			s.streamOnePod(streamCtx, ns, pod, tail, frames)
+			select {
+			case ended <- endedTail{pod: key, containerTail: tail(from)}:
+			case <-streamCtx.Done():
+			}
 		}()
+	}
+	start := func(pod corev1.Pod, lines int) {
+		open(pod, func(containerTail) containerTail {
+			return s.streamOnePod(streamCtx, ns, pod, lines, frames)
+		})
 	}
 	// reattach follows only the primary container: init containers and
 	// the phase watcher were already handled by the first attach.
 	reattach := func(pod corev1.Pod) {
-		seenRuns[runKey(pod)] = true
-		if len(pod.Spec.Containers) == 0 {
-			return
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			s.streamOneContainer(streamCtx, ns, pod.Name, pod.Spec.Containers[0].Name, false, maxTailLinesPerPod, frames)
-		}()
+		open(pod, func(from containerTail) containerTail {
+			return s.followContainer(streamCtx, ns, pod.Name, pod.Spec.Containers[0].Name, maxTailLinesPerPod, from, frames)
+		})
 	}
 	for i := range pods {
 		start(pods[i], tailLines)
@@ -446,6 +460,9 @@ func (s *Service) streamPods(ctx context.Context, ns string, pods []corev1.Pod, 
 				cancel()
 				return err
 			}
+		case e := <-ended:
+			t := tails[e.pod]
+			t.active, t.containerTail = false, e.containerTail
 		case <-relistC:
 			current, err := relist(streamCtx)
 			if err != nil {
@@ -453,11 +470,14 @@ func (s *Service) streamPods(ctx context.Context, ns string, pods []corev1.Pod, 
 			}
 			for i := range current {
 				p := current[i]
-				if seenRuns[runKey(p)] || p.DeletionTimestamp != nil {
+				t := tails[podKey(p)]
+				if p.DeletionTimestamp != nil || (t != nil && t.active) {
 					continue
 				}
-				if seenPods[podKey(p)] {
-					reattach(p)
+				if t != nil {
+					if primaryRestarts(p) != t.run {
+						reattach(p)
+					}
 					continue
 				}
 				// Everything a pod logged since it appeared is new to
@@ -493,7 +513,7 @@ func (s *Service) streamPods(ctx context.Context, ns string, pods []corev1.Pod, 
 // Pod-phase transitions are emitted as separate frames so the UI can
 // render "PodInitializing", "Running", "Succeeded" above the log
 // pane while logs are still flowing.
-func (s *Service) streamOnePod(ctx context.Context, ns string, pod corev1.Pod, tailLines int, frames chan<- Frame) {
+func (s *Service) streamOnePod(ctx context.Context, ns string, pod corev1.Pod, tailLines int, frames chan<- Frame) containerTail {
 	// Phase watcher: emits a "phase" frame on start + on each
 	// transition. Independent of the log stream so users see the pod's
 	// state evolve even while the kaniko container is still init'ing.
@@ -503,20 +523,114 @@ func (s *Service) streamOnePod(ctx context.Context, ns string, pod corev1.Pod, t
 	// container. Init container logs are bounded and short — we read
 	// them to completion before falling through to the main one.
 	for _, c := range pod.Spec.InitContainers {
-		s.streamOneContainer(ctx, ns, pod.Name, c.Name, true, tailLines, frames)
+		s.streamOneContainer(ctx, ns, pod.Name, c.Name, true, tailLines, containerTail{}, frames)
 	}
 	if len(pod.Spec.Containers) == 0 {
-		return
+		return containerTail{}
 	}
 	primary := pod.Spec.Containers[0].Name
-	s.streamOneContainer(ctx, ns, pod.Name, primary, false, tailLines, frames)
+	return s.followContainer(ctx, ns, pod.Name, primary, tailLines, containerTail{}, frames)
+}
+
+// containerTail is where a tail of a container ended.
+type containerTail struct {
+	// last is the time of the last line sent; a reopened tail skips up to it.
+	last time.Time
+	// failure is the last open error shown, so a retry doesn't repeat it.
+	failure string
+}
+
+// startupWait is how long a tail retries quietly before it says that its
+// container hasn't started. A var so tests can shorten it.
+var startupWait = 60 * time.Second
+
+// livePod reads the pod, from the informer when it can. gone means it was
+// deleted; a nil pod otherwise means it couldn't be read now.
+func (s *Service) livePod(ctx context.Context, ns, name string) (pod *corev1.Pod, gone bool) {
+	if s.Kube.Cache != nil {
+		if cached, ok := s.Kube.Cache.GetPod(ns, name); ok {
+			return cached, false
+		}
+	}
+	live, err := s.Kube.Clientset.CoreV1().Pods(ns).Get(ctx, name, metav1.GetOptions{})
+	if err != nil {
+		return nil, apierrors.IsNotFound(err)
+	}
+	return live, false
+}
+
+func containerStatus(p *corev1.Pod, name string) *corev1.ContainerStatus {
+	for _, all := range [][]corev1.ContainerStatus{p.Status.InitContainerStatuses, p.Status.ContainerStatuses} {
+		for i := range all {
+			if all[i].Name == name {
+				return &all[i]
+			}
+		}
+	}
+	return nil
+}
+
+// podPoll is how often a tail looks at its pod while there is nothing to read.
+const podPoll = 2 * time.Second
+
+func sleepCtx(ctx context.Context, d time.Duration) bool {
+	select {
+	case <-ctx.Done():
+		return false
+	case <-time.After(d):
+		return true
+	}
+}
+
+// awaitContainer blocks until the container has output to read. False when it
+// never will: the pod is gone or ended without it, or ctx is over.
+func (s *Service) awaitContainer(ctx context.Context, ns, podName, container string) bool {
+	for {
+		pod, gone := s.livePod(ctx, ns, podName)
+		if gone {
+			return false
+		}
+		if pod != nil {
+			if cs := containerStatus(pod, container); cs != nil &&
+				(cs.State.Running != nil || cs.State.Terminated != nil || cs.LastTerminationState.Terminated != nil) {
+				return true
+			}
+			if pod.Status.Phase == corev1.PodSucceeded || pod.Status.Phase == corev1.PodFailed {
+				return false
+			}
+		}
+		if !sleepCtx(ctx, podPoll) {
+			return false
+		}
+	}
+}
+
+// followContainer tails a container until it stops. The follow stream alone
+// doesn't say so: it also ends when the kubelet or the connection drops it.
+func (s *Service) followContainer(ctx context.Context, ns, podName, container string, tailLines int, from containerTail, frames chan<- Frame) containerTail {
+	for {
+		from = s.streamOneContainer(ctx, ns, podName, container, false, tailLines, from, frames)
+		pod, gone := s.livePod(ctx, ns, podName)
+		if gone {
+			return from
+		}
+		if pod != nil {
+			if cs := containerStatus(pod, container); cs == nil || cs.State.Running == nil {
+				return from
+			}
+		}
+		if !sleepCtx(ctx, podPoll) {
+			return from
+		}
+		tailLines = maxTailLinesPerPod
+	}
 }
 
 // streamOneContainer opens a kube log follow stream for a single
 // container in a pod. Init containers run to completion so we don't
 // pass Follow=true; the main container we follow until ctx cancels
 // or kaniko exits.
-func (s *Service) streamOneContainer(ctx context.Context, ns, podName, container string, isInit bool, tailLines int, frames chan<- Frame) {
+func (s *Service) streamOneContainer(ctx context.Context, ns, podName, container string, isInit bool, tailLines int, from containerTail, frames chan<- Frame) containerTail {
 	tail := int64(tailLines)
 	opts := &corev1.PodLogOptions{
 		Container: container,
@@ -526,17 +640,22 @@ func (s *Service) streamOneContainer(ctx context.Context, ns, podName, container
 		// keeps the time each line was written, not when we read it.
 		Timestamps: true,
 	}
+	if !from.last.IsZero() {
+		// Whole seconds on the wire; the rest is skipped while reading.
+		since := metav1.NewTime(from.last)
+		opts.SinceTime = &since
+	}
 	// Retry briefly for "container is waiting" / "container not found"
 	// — those are the *normal* lifecycle states for an init container
 	// that hasn't started yet or a main container we're racing into.
 	// Pre-fix we surfaced these as red stderr lines, which made every
 	// fresh build look like it was already failing. Now we silently
-	// poll for up to 60s; if the container still isn't startable
-	// after that, drop the attempt (the phase watcher carries the
-	// real status to the UI).
+	// poll for up to startupWait, then say so once and wait on the pod's
+	// status instead: a big image pull can take minutes.
 	var stream io.ReadCloser
 	var err error
-	deadline := time.Now().Add(60 * time.Second)
+	deadline := time.Now().Add(startupWait)
+	waited := false
 	for {
 		req := s.Kube.Clientset.CoreV1().Pods(ns).GetLogs(podName, opts)
 		stream, err = req.Stream(ctx)
@@ -553,26 +672,46 @@ func (s *Service) streamOneContainer(ctx context.Context, ns, podName, container
 			// OR we've waited long enough that this is no longer a
 			// transient-state error. Surface it but keep the styling
 			// soft — most failures here are still recoverable.
-			select {
-			case frames <- Frame{Type: "log", Pod: podName, Stream: "stderr", Line: "── " + container + ": " + msg + " ──"}:
-			case <-ctx.Done():
+			if msg != from.failure {
+				from.failure = msg
+				select {
+				case frames <- Frame{Type: "log", Pod: podName, Stream: "stderr", Line: "── " + container + ": " + msg + " ──"}:
+				case <-ctx.Done():
+					return from
+				}
 			}
-			return
+			if !transient || waited || !s.awaitContainer(ctx, ns, podName, container) {
+				return from
+			}
+			waited = true
+			deadline = time.Now().Add(startupWait)
+			continue
 		}
 		select {
 		case <-ctx.Done():
-			return
+			return from
 		case <-time.After(2 * time.Second):
 		}
 	}
 	defer stream.Close()
+	from.failure = ""
 
 	scanner := bufio.NewScanner(stream)
 	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
 	scanner.Split(linescan.Lines(linescan.DefaultMaxLine))
 	read := 0
+	sent := from.last
 	for scanner.Scan() {
 		read++
+		at, _ := splitTimestamp(scanner.Text())
+		if !at.IsZero() {
+			if !at.After(sent) {
+				continue
+			}
+			if at.After(from.last) {
+				from.last = at
+			}
+		}
 		ts, text := frameTimestamp(scanner.Text(), time.Now())
 		if text == "" {
 			continue
@@ -594,9 +733,10 @@ func (s *Service) streamOneContainer(ctx context.Context, ns, podName, container
 			backlog: isInit || read <= tailLines,
 		}:
 		case <-ctx.Done():
-			return
+			return from
 		}
 	}
+	return from
 }
 
 // watchPodPhase polls the pod's status and emits "phase" frames on
