@@ -141,11 +141,17 @@ func (s *Service) envFromWinners(ctx context.Context, ns string, env *kube.KusoE
 	return out, nil
 }
 
-// mergeAddonWinners adds a row for each key an addon's conn Secret wins.
-func mergeAddonWinners(vars []kube.KusoEnvVar, winners map[string]string, addonOf map[string]string) []kube.KusoEnvVar {
+// mergeAddonWinners adds a row for each key env reads from an addon's conn
+// Secret. A key env has an entry of its own for (a shared variable's ref) is
+// read from there; one env overrides keeps the row of the value it replaces.
+func mergeAddonWinners(vars []kube.KusoEnvVar, winners map[string]string, addonOf map[string]string, env *kube.KusoEnvironment) []kube.KusoEnvVar {
+	elsewhere := map[string]bool{}
+	for _, e := range env.Spec.EnvVars {
+		elsewhere[e.Name] = !slices.Contains(env.Spec.EnvOverrides, e.Name)
+	}
 	bySecret := map[string][]string{}
 	for k, name := range winners {
-		if addonOf[name] != "" {
+		if addonOf[name] != "" && !elsewhere[k] {
 			bySecret[name] = append(bySecret[name], k)
 		}
 	}
@@ -172,7 +178,7 @@ func (s *Service) EnrichEnvWithManagedSecretKeys(ctx context.Context, project st
 	// Addon conn mounts too: their keys reach the pod via envFrom with no
 	// spec.envVars entry, so without this DATABASE_URL & co. are invisible.
 	if winners, err := s.envFromWinners(ctx, ns, env); err == nil {
-		env.Spec.EnvVars = mergeAddonWinners(env.Spec.EnvVars, winners, addonConnSecretNames(env.Spec.EnvFromSecrets, project))
+		env.Spec.EnvVars = mergeAddonWinners(env.Spec.EnvVars, winners, addonConnSecretNames(env.Spec.EnvFromSecrets, project), env)
 	}
 	// spec.service is the CR name (<project>-<svc>); the secret helpers
 	// take the short name.
@@ -212,7 +218,7 @@ func (s *Service) EnrichServiceWithAddonSecretKeys(ctx context.Context, project,
 	if err != nil {
 		return nil
 	}
-	svc.Spec.EnvVars = mergeAddonWinners(svc.Spec.EnvVars, winners, found)
+	svc.Spec.EnvVars = mergeAddonWinners(svc.Spec.EnvVars, winners, found, env)
 	return found
 }
 

@@ -146,3 +146,28 @@ func TestGetEnvForEnv_CopyShowsItsOwnSharedValue(t *testing.T) {
 		}
 	}
 }
+
+// A shared variable reaches the pod as an entry of its own, which beats the
+// mounted conn: the list credited it to the addon connected last.
+func TestGetEnvForEnv_SharedVariableIsNotAnAddons(t *testing.T) {
+	t.Parallel()
+	prod := withEnvFrom(seedEnvWithVars("p", "web", "production", "main", "p-web-production"), "p-shared", "p-web-secrets")
+	s := fakeServiceWithSecrets(t, []runtime.Object{
+		resolvedSecret("p-shared", map[string]string{"DATABASE_URL": "postgres://elsewhere/prod"}),
+		resolvedSecret("p-pg-conn", map[string]string{"DATABASE_URL": "postgres://p-pg/new", "POSTGRES_HOST": "p-pg"}),
+	},
+		seedProject("p", kube.KusoProjectSpec{}),
+		seedService("p", "web", kube.KusoServiceSpec{SubscribedAddons: []string{}}),
+		seedAddon("p", "pg", "postgres"), prod)
+	s.AddonConnSecrets = func(context.Context, string) ([]string, error) { return []string{"p-pg-conn"}, nil }
+	if _, err := s.SetSubscribedAddons(context.Background(), "p", "web", []string{"pg"}, nil); err != nil {
+		t.Fatal(err)
+	}
+	rows := effectiveRows(t, s, "production")
+	if r, ok := rows["DATABASE_URL"]; ok && r.Addon != "" {
+		t.Errorf("DATABASE_URL: %+v, but the pod reads p-shared", r)
+	}
+	if r := rows["POSTGRES_HOST"]; r.Addon != "pg" {
+		t.Errorf("POSTGRES_HOST: %+v, want pg's", r)
+	}
+}
