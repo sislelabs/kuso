@@ -2,8 +2,12 @@ package db
 
 import (
 	"context"
+	"fmt"
+	"slices"
 	"testing"
 	"time"
+
+	"golang.org/x/sync/errgroup"
 )
 
 func TestServiceUsage_SaveListPrune(t *testing.T) {
@@ -54,5 +58,29 @@ func TestServiceUsageFor_OneEnvSinceOldestFirst(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].MemBytes != 1 || got[1].MemBytes != 2 {
 		t.Fatalf("got %+v, want the two production rows inside 7d, oldest first", got)
+	}
+}
+
+// Two replicas save the same buckets at once, each in its own map order.
+func TestSaveServiceUsage_TwoReplicasDontDeadlock(t *testing.T) {
+	d := openTestDB(t)
+	ts := time.Now().UTC().Truncate(time.Minute)
+	rows := make([]ServiceUsage, 450)
+	for i := range rows {
+		rows[i] = ServiceUsage{Project: fmt.Sprintf("p%03d", i), Service: "web", Env: "production", CPUMilli: 1}
+	}
+	reversed := slices.Clone(rows)
+	slices.Reverse(reversed)
+	for round := range 20 {
+		var g errgroup.Group
+		for _, own := range [][]ServiceUsage{slices.Clone(rows), slices.Clone(reversed)} {
+			for i := range own {
+				own[i].Ts = ts.Add(time.Duration(round) * time.Minute)
+			}
+			g.Go(func() error { return d.SaveServiceUsage(t.Context(), own) })
+		}
+		if err := g.Wait(); err != nil {
+			t.Fatal(err)
+		}
 	}
 }

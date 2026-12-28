@@ -89,3 +89,23 @@ func TestHTTPRequests(t *testing.T) {
 		t.Errorf("left %v, want [4]", got)
 	}
 }
+
+// A failed batch leaves nothing behind: the caller sends all of it again.
+func TestInsertHTTPRequests_AllOrNothing(t *testing.T) {
+	d := openTestDB(t).AsLogDB()
+	if _, err := d.ExecContext(t.Context(), `TRUNCATE "HttpRequest"`); err != nil {
+		t.Fatal(err)
+	}
+	rows := make([]HTTPRequest, httpRequestBatch+1)
+	for i := range rows {
+		rows[i] = HTTPRequest{Ts: time.Now(), Project: "alpha", Path: "/"}
+	}
+	rows[httpRequestBatch].Path = "\x00"
+	if err := d.InsertHTTPRequests(t.Context(), rows); err == nil {
+		t.Fatal("a row Postgres can't store was accepted")
+	}
+	var n int
+	if err := d.QueryRowContext(t.Context(), `SELECT count(*) FROM "HttpRequest"`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("%d rows of the failed batch are stored (%v)", n, err)
+	}
+}
