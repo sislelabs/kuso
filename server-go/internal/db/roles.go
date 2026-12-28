@@ -128,9 +128,10 @@ func (d *DB) CreateRole(ctx context.Context, id, name, description string, perms
 	})
 }
 
-// UpdateRole overwrites a role's name, description and permissions.
+// UpdateRole overwrites a role's name, description and permissions, and ends
+// the sessions of everyone who has it.
 func (d *DB) UpdateRole(ctx context.Context, id, name, description string, perms []PermissionInput) error {
-	return d.inTx(ctx, "update role", func(tx *Tx) error {
+	if err := d.inTx(ctx, "update role", func(tx *Tx) error {
 		if err := oneRow(tx.ExecContext(ctx,
 			`UPDATE "Role" SET "name" = $2, "description" = $3, "updatedAt" = $4 WHERE "id" = $1`,
 			id, name, sqlNullable(description), dbNow())); err != nil {
@@ -139,14 +140,30 @@ func (d *DB) UpdateRole(ctx context.Context, id, name, description string, perms
 		if _, err := tx.ExecContext(ctx, `DELETE FROM "_PermissionToRole" WHERE "B" = $1`, id); err != nil {
 			return err
 		}
-		return grantRolePermissions(ctx, tx, id, perms)
-	})
+		if err := grantRolePermissions(ctx, tx, id, perms); err != nil {
+			return err
+		}
+		return endRoleSessions(ctx, tx, id, "role.update")
+	}); err != nil {
+		return err
+	}
+	d.EvictAllTenancy()
+	return nil
 }
 
 // DeleteRole removes a role. Its permission links cascade, and users who
-// had it are left without a role.
+// had it are left without a role and with their sessions ended.
 func (d *DB) DeleteRole(ctx context.Context, id string) error {
-	return d.execOne(ctx, "delete role", `DELETE FROM "Role" WHERE "id" = $1`, id)
+	if err := d.inTx(ctx, "delete role", func(tx *Tx) error {
+		if err := endRoleSessions(ctx, tx, id, "role.delete"); err != nil {
+			return err
+		}
+		return oneRow(tx.ExecContext(ctx, `DELETE FROM "Role" WHERE "id" = $1`, id))
+	}); err != nil {
+		return err
+	}
+	d.EvictAllTenancy()
+	return nil
 }
 
 // grantRolePermissions stores perms on the role. Incomplete and reserved

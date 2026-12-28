@@ -441,8 +441,8 @@ func (h *InvitesHandler) RedeemLocal(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "token, username, email, password are required")
 		return
 	}
-	if len(req.Password) < 8 {
-		writeErr(w, http.StatusBadRequest, "password must be ≥ 8 chars")
+	if err := auth.CheckNewPassword(req.Password); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 	if !validUsername(req.Username) {

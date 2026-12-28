@@ -230,20 +230,30 @@ func (d *DB) SetGroupTenancy(ctx context.Context, groupID string, t GroupTenancy
 	if err != nil {
 		return fmt.Errorf("db: encode projectMemberships: %w", err)
 	}
-	res, err := d.ExecContext(ctx,
-		`UPDATE "UserGroup" SET "instanceRole" = $1, "projectMemberships" = $2, "updatedAt" = $3 WHERE id = $4`,
-		string(t.InstanceRole), string(memBytes), dbNow(), groupID)
-	if err != nil {
-		return fmt.Errorf("db: set group tenancy: %w", err)
+	if err := d.keepingAnAdmin(ctx, "set group tenancy", func(tx *Tx) error {
+		return oneRow(tx.ExecContext(ctx,
+			`UPDATE "UserGroup" SET "instanceRole" = $1, "projectMemberships" = $2, "updatedAt" = $3 WHERE id = $4`,
+			string(t.InstanceRole), string(memBytes), dbNow(), groupID))
+	}); err != nil {
+		return err
 	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		return ErrNotFound
+	d.EvictAllTenancy()
+	return nil
+}
+
+// SetGroupInstanceRole changes a group's instance role and ends the sessions
+// of its members but exceptUserID.
+func (d *DB) SetGroupInstanceRole(ctx context.Context, groupID string, role InstanceRole, exceptUserID string) error {
+	if err := d.keepingAnAdmin(ctx, "set group instance role", func(tx *Tx) error {
+		if err := oneRow(tx.ExecContext(ctx,
+			`UPDATE "UserGroup" SET "instanceRole" = $1, "updatedAt" = $2 WHERE id = $3`,
+			string(role), dbNow(), groupID)); err != nil {
+			return err
+		}
+		return endGroupSessions(ctx, tx, groupID, "group.instance-role.update", exceptUserID)
+	}); err != nil {
+		return err
 	}
-	// Group's project-membership shape changed — every member's
-	// cached tenancy is now stale. The matching InvalidateUsersByGroup
-	// call site already runs after this returns and would catch it,
-	// but evicting up-front avoids serving one stale request between
-	// the two writes.
 	d.EvictAllTenancy()
 	return nil
 }
@@ -471,13 +481,17 @@ INSERT INTO "_UserToUserGroup" ("A", "B") VALUES ($1, $2) ON CONFLICT DO NOTHING
 	return nil
 }
 
-// RemoveUserFromGroup is the inverse — used when an admin clicks
-// "remove from group" in the UI editor.
+// RemoveUserFromGroup takes the user out of the group and ends their
+// sessions. ErrNotFound when they are not in it.
 func (d *DB) RemoveUserFromGroup(ctx context.Context, userID, groupID string) error {
-	_, err := d.ExecContext(ctx, `
-DELETE FROM "_UserToUserGroup" WHERE "A" = $1 AND "B" = $2`, userID, groupID)
-	if err != nil {
-		return fmt.Errorf("db: remove user %s from group %s: %w", userID, groupID, err)
+	if err := d.keepingAnAdmin(ctx, "remove group member", func(tx *Tx) error {
+		if err := oneRow(tx.ExecContext(ctx,
+			`DELETE FROM "_UserToUserGroup" WHERE "A" = $1 AND "B" = $2`, userID, groupID)); err != nil {
+			return err
+		}
+		return endUserSessions(ctx, tx, userID, "group.member.remove")
+	}); err != nil {
+		return err
 	}
 	d.EvictUserTenancy(userID)
 	return nil
@@ -517,26 +531,22 @@ ORDER BY u.username`, groupID)
 	return out, rows.Err()
 }
 
-// DeleteGroup removes a group + its membership pivot rows.
-func (d *DB) DeleteGroup(ctx context.Context, id string) error {
-	tx, err := d.BeginTx(ctx, nil)
-	if err != nil {
-		return fmt.Errorf("db: begin: %w", err)
+// DeleteGroup removes a group with its memberships and ends the sessions of
+// its members but exceptUserID.
+func (d *DB) DeleteGroup(ctx context.Context, id, exceptUserID string) error {
+	if err := d.keepingAnAdmin(ctx, "delete group", func(tx *Tx) error {
+		if err := endGroupSessions(ctx, tx, id, "group.delete", exceptUserID); err != nil {
+			return err
+		}
+		if _, err := tx.ExecContext(ctx, `DELETE FROM "_UserToUserGroup" WHERE "B" = $1`, id); err != nil {
+			return err
+		}
+		return oneRow(tx.ExecContext(ctx, `DELETE FROM "UserGroup" WHERE id = $1`, id))
+	}); err != nil {
+		return err
 	}
-	if _, err := tx.ExecContext(ctx, `DELETE FROM "_UserToUserGroup" WHERE "B" = $1`, id); err != nil {
-		_ = tx.Rollback()
-		return fmt.Errorf("db: clear membership: %w", err)
-	}
-	res, err := tx.ExecContext(ctx, `DELETE FROM "UserGroup" WHERE id = $1`, id)
-	if err != nil {
-		_ = tx.Rollback()
-		return fmt.Errorf("db: delete group: %w", err)
-	}
-	if n, _ := res.RowsAffected(); n == 0 {
-		_ = tx.Rollback()
-		return ErrNotFound
-	}
-	return tx.Commit()
+	d.EvictAllTenancy()
+	return nil
 }
 
 // GroupProjectRoles returns the effective role each of a group's
