@@ -33,6 +33,19 @@ func TestBlockedClickHouseBuiltin(t *testing.T) {
 		// Newer network table functions.
 		"SELECT * FROM mongodb('h','db','c','u','p','{}')",
 		"SELECT * FROM iceberg('s3://b/k')",
+		// A comment marker inside a string, a heredoc or a quoted name hides
+		// nothing, and a quoted name is a name.
+		"SELECT '/*', * FROM url('http://169.254.169.254/', 'RawBLOB') WHERE '*/' != ''",
+		"SELECT '--', * FROM url('http://x/', 'RawBLOB')",
+		"SELECT $$'$$, * FROM url('http://x/', 'RawBLOB') WHERE '' = ''",
+		"SELECT `/*`, * FROM url('http://x/', 'RawBLOB') AS `*/`",
+		"SELECT '\\'/*', * FROM url('http://x/', 'RawBLOB') WHERE '*/' != ''",
+		"SELECT * FROM `url`('http://x/', 'RawBLOB')",
+		"SELECT * FROM \"URL\" ('http://x/', 'RawBLOB')",
+		"SELECT * FROM `\\x75rl`('http://x/', 'RawBLOB')",
+		// Read differently from one server version to the next.
+		"SELECT /* /* */ ' */ * FROM url('http://x/', 'RawBLOB') -- '",
+		"SELECT ‘'’, * FROM url('http://x/', 'RawBLOB') WHERE '' = ''",
 	}
 	for _, q := range blocked {
 		if reason := blockedClickHouseBuiltin(q); reason == "" {
@@ -50,6 +63,8 @@ func TestBlockedClickHouseBuiltin(t *testing.T) {
 		"SELECT * FROM my_files WHERE url_path = '/x'",
 		// A comment mentioning a blocked function is stripped, so it's allowed.
 		"SELECT count() FROM events -- reads the file table? no",
+		"SELECT count() FROM events WHERE q = 'url(x) into outfile, it’s fine'",
+		"SELECT `url` FROM events WHERE lower(`url`) = 'x'",
 	}
 	for _, q := range allowed {
 		if reason := blockedClickHouseBuiltin(q); reason != "" {
@@ -137,6 +152,7 @@ func TestBlockedClickHouseClause(t *testing.T) {
 		"SELECT count() FROM system.numbers settings max_result_rows=0",
 		"SELECT 1) SETTINGS max_execution_time=0 --",      // the subquery-wrap breakout
 		"SELECT 1 /*x*/ SETTINGS max_memory_usage=999999", // comment before doesn't hide it
+		"SELECT '/*' SETTINGS max_execution_time = 0, log_comment = '*/'",
 	}
 	for _, q := range blocked {
 		if reason := blockedClickHouseClause(q); reason == "" {
@@ -148,6 +164,7 @@ func TestBlockedClickHouseClause(t *testing.T) {
 		"SELECT * FROM events WHERE note = 'my settings are fine'", // 'settings' inside a literal
 		"SELECT 'settings' AS x",                                   // literal only
 		"SELECT settings_col FROM t",                               // word boundary: settings_col != settings
+		"SELECT `settings` FROM t",                                 // a quoted name
 	}
 	for _, q := range allowed {
 		if reason := blockedClickHouseClause(q); reason != "" {
