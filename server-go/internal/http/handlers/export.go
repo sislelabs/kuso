@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"archive/tar"
+	"bytes"
 	"compress/gzip"
 	"context"
 	"encoding/json"
@@ -12,6 +13,7 @@ import (
 	"maps"
 	"net/http"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -30,14 +32,14 @@ import (
 	"kuso/server/internal/version"
 )
 
-// ExportHandler streams a project's full spec (project + services +
+// ExportHandler sends a project's full spec (project + services +
 // envs + addons + secrets) as a tar.gz over a single HTTP response.
 //
 // Scope: this is a SPEC export. Addon data (postgres rows, redis
 // keys, S3 objects) is NOT included — moving live data is a separate
 // concern handled by `kuso addon-backup`. Including pg_dump inside an
 // HTTP response would block the request for the duration of the dump
-// and hold the whole archive in memory; the addon-backup tooling
+// and hold the data in memory; the addon-backup tooling
 // streams to S3 directly and is the right primitive for data motion.
 //
 // The export is deterministic enough for `diff` to be useful between
@@ -147,163 +149,20 @@ func (h *ExportHandler) Export(w http.ResponseWriter, r *http.Request) {
 		Addons:       len(addonList),
 	}
 
-	filename := fmt.Sprintf("kuso-export-%s-%s.tar.gz", project, time.Now().UTC().Format("20060102-150405"))
-	w.Header().Set("Content-Type", "application/gzip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, filename))
-
-	gz := gzip.NewWriter(w)
-	tw := tar.NewWriter(gz)
-	// We can't surface a 500 cleanly once the response has started
-	// streaming — log and close gracefully so the client at least
-	// gets a syntactically-valid (if short) tar.
-	defer func() {
-		if err := tw.Close(); err != nil {
-			h.Logger.Warn("export: tar close", "project", project, "err", err)
-		}
-		if err := gz.Close(); err != nil {
-			h.Logger.Warn("export: gzip close", "project", project, "err", err)
-		}
-	}()
-
-	writeFile := func(path string, body []byte) error {
-		hdr := &tar.Header{
-			Name:    path,
-			Size:    int64(len(body)),
-			Mode:    0o600,
-			ModTime: time.Now().UTC(),
-		}
-		if err := tw.WriteHeader(hdr); err != nil {
-			return err
-		}
-		_, err := tw.Write(body)
-		return err
-	}
-	writeJSON := func(path string, v any) error {
-		body, err := json.MarshalIndent(v, "", "  ")
-		if err != nil {
-			return err
-		}
-		return writeFile(path, body)
-	}
-
-	if err := writeJSON("manifest.json", manifest); err != nil {
-		h.Logger.Error("export: write manifest", "err", err)
+	// The archive is complete before the first byte goes out: a secret that
+	// can't be read fails the export, since an import takes one that isn't in
+	// the archive as one that had no values.
+	archive, err := h.exportArchive(ctx, project, manifest, desc, addonList)
+	if err != nil {
+		h.Logger.Error("export", "project", project, "err", err)
+		writeErr(w, http.StatusInternalServerError, "the project could not be read in full, so nothing was exported; try again")
 		return
 	}
-	if err := writeJSON("project.json", desc.Project); err != nil {
-		h.Logger.Error("export: write project", "err", err)
-		return
-	}
-	// Strip server-only metadata so re-import doesn't accidentally
-	// preserve managedFields / resourceVersion that would be wrong on
-	// the destination cluster. We keep .spec and .metadata.{name,
-	// labels, annotations} which is all the importer needs.
-	for i := range desc.Services {
-		stripServerMeta(&desc.Services[i].ObjectMeta)
-		if err := writeJSON(fmt.Sprintf("services/%s.json", desc.Services[i].Name), desc.Services[i]); err != nil {
-			h.Logger.Error("export: write service", "err", err)
-			return
-		}
-	}
-	for i := range desc.Environments {
-		stripServerMeta(&desc.Environments[i].ObjectMeta)
-		if err := writeJSON(fmt.Sprintf("envs/%s.json", desc.Environments[i].Name), desc.Environments[i]); err != nil {
-			h.Logger.Error("export: write env", "err", err)
-			return
-		}
-	}
-	for i := range addonList {
-		stripServerMeta(&addonList[i].ObjectMeta)
-		if err := writeJSON(fmt.Sprintf("addons/%s.json", addonList[i].Name), addonList[i]); err != nil {
-			h.Logger.Error("export: write addon", "err", err)
-			return
-		}
-	}
 
-	// Shared project secret (the "instance secrets attached to every
-	// env in this project" surface). Optional: if the Secret doesn't
-	// exist, just skip the file.
-	if h.ProjectSecrets != nil {
-		ns := h.nsFor(ctx, project)
-		if sec, err := h.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, projectsecrets.SecretName(project), metav1.GetOptions{}); err == nil {
-			data := map[string]string{}
-			for k, v := range sec.Data {
-				data[k] = string(v)
-			}
-			if err := writeJSON("secrets/project.json", data); err != nil {
-				h.Logger.Error("export: write project secret", "err", err)
-				return
-			}
-		} else if !apierrors.IsNotFound(err) {
-			h.Logger.Warn("export: project secret read", "err", err)
-		}
-	}
-
-	// Per-env Secrets. Convention: name is "<env>-secrets" in the
-	// project's namespace. We enumerate them via the env CR list +
-	// fetch each one's Secret by name.
-	ns := h.nsFor(ctx, project)
-	for _, env := range desc.Environments {
-		data, err := h.ownedSecretData(ctx, ns, project, env.Name+"-secrets")
-		if err != nil {
-			h.Logger.Warn("export: env secret read", "env", env.Name, "err", err)
-			continue
-		}
-		if data == nil {
-			continue
-		}
-		if err := writeJSON(fmt.Sprintf("secrets/envs/%s.json", env.Name), data); err != nil {
-			h.Logger.Error("export: write env secret", "env", env.Name, "err", err)
-			return
-		}
-	}
-
-	// Service-scoped Secrets (<project>-<service>-secrets): where `kuso env
-	// set` literals and `kuso secret set` without --env live. Keyed by the
-	// service CR name; the importer rebuilds the Secret name from it.
-	for _, svc := range desc.Services {
-		short := strings.TrimPrefix(svc.Name, project+"-")
-		data, err := h.ownedSecretData(ctx, ns, project, kube.ServiceSecretName(project, short))
-		if err != nil {
-			h.Logger.Warn("export: service secret read", "service", svc.Name, "err", err)
-			continue
-		}
-		if data == nil {
-			continue
-		}
-		if err := writeJSON(fmt.Sprintf("secrets/services/%s.json", svc.Name), data); err != nil {
-			h.Logger.Error("export: write service secret", "service", svc.Name, "err", err)
-			return
-		}
-	}
-
-	// External addons' credentials. Only a source Secret kuso minted for the
-	// addon (external-source=true) is exported; a Secret the user adopted
-	// with --secret is theirs and the importer reports it as missing.
-	for i := range addonList {
-		a := &addonList[i]
-		if a.Spec.External == nil || a.Spec.External.SecretName == "" {
-			continue
-		}
-		data, err := h.externalSourceData(ctx, ns, project, a)
-		if err != nil {
-			h.Logger.Warn("export: external addon secret read", "addon", a.Name, "err", err)
-			continue
-		}
-		if data == nil {
-			continue
-		}
-		if err := writeJSON(fmt.Sprintf("secrets/external/%s.json", a.Name), data); err != nil {
-			h.Logger.Error("export: write external addon secret", "addon", a.Name, "err", err)
-			return
-		}
-	}
-
-	// Audit the disclosure. Logged at the end so the entry reflects an
-	// export that actually streamed, and at severity=warn to match
-	// addon.secret_read — this is the strictly larger disclosure of the
-	// two (every secret in the project, not one addon's). Values are
-	// never recorded, only that a disclosure happened and by whom.
+	// Audited before the archive is sent, so a download cut short is on
+	// record too, and at severity=warn to match addon.secret_read — this is
+	// the strictly larger disclosure of the two (every secret in the project,
+	// not one addon's). Values are never recorded.
 	if h.Audit != nil {
 		h.Audit.Log(ctx, audit.Entry{
 			User:     auditUser(ctx),
@@ -321,6 +180,130 @@ func (h *ExportHandler) Export(w http.ResponseWriter, r *http.Request) {
 		"envs", manifest.Environments,
 		"addons", manifest.Addons,
 	)
+
+	filename := fmt.Sprintf("kuso-export-%s-%s.tar.gz", project, time.Now().UTC().Format("20060102-150405"))
+	w.Header().Set("Content-Type", "application/gzip")
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, filename))
+	w.Header().Set("Content-Length", strconv.Itoa(len(archive)))
+	if _, err := w.Write(archive); err != nil {
+		h.Logger.Warn("export: send", "project", project, "err", err)
+	}
+}
+
+// exportArchive builds the tar.gz of a project.
+func (h *ExportHandler) exportArchive(ctx context.Context, project string, manifest exportManifest, desc *projects.DescribeResponse, addonList []kube.KusoAddon) ([]byte, error) {
+	var buf bytes.Buffer
+	gz := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gz)
+	writeJSON := func(path string, v any) error {
+		body, err := json.MarshalIndent(v, "", "  ")
+		if err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		if err := tw.WriteHeader(&tar.Header{Name: path, Size: int64(len(body)), Mode: 0o600, ModTime: time.Now().UTC()}); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		if _, err := tw.Write(body); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		return nil
+	}
+	// writeSecret stores data, or nothing when the Secret isn't there.
+	writeSecret := func(path string, data map[string]string, err error) error {
+		if err != nil {
+			return fmt.Errorf("read for %s: %w", path, err)
+		}
+		if data == nil {
+			return nil
+		}
+		return writeJSON(path, data)
+	}
+
+	if err := writeJSON("manifest.json", manifest); err != nil {
+		return nil, err
+	}
+	if err := writeJSON("project.json", desc.Project); err != nil {
+		return nil, err
+	}
+	// Strip server-only metadata so re-import doesn't accidentally
+	// preserve managedFields / resourceVersion that would be wrong on
+	// the destination cluster. We keep .spec and .metadata.{name,
+	// labels, annotations} which is all the importer needs.
+	for i := range desc.Services {
+		stripServerMeta(&desc.Services[i].ObjectMeta)
+		if err := writeJSON(fmt.Sprintf("services/%s.json", desc.Services[i].Name), desc.Services[i]); err != nil {
+			return nil, err
+		}
+	}
+	for i := range desc.Environments {
+		stripServerMeta(&desc.Environments[i].ObjectMeta)
+		if err := writeJSON(fmt.Sprintf("envs/%s.json", desc.Environments[i].Name), desc.Environments[i]); err != nil {
+			return nil, err
+		}
+	}
+	for i := range addonList {
+		stripServerMeta(&addonList[i].ObjectMeta)
+		if err := writeJSON(fmt.Sprintf("addons/%s.json", addonList[i].Name), addonList[i]); err != nil {
+			return nil, err
+		}
+	}
+
+	ns := h.nsFor(ctx, project)
+	// The project's shared secrets.
+	if h.ProjectSecrets != nil {
+		var data map[string]string
+		sec, err := h.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, projectsecrets.SecretName(project), metav1.GetOptions{})
+		switch {
+		case err == nil:
+			data = secretStringData(sec)
+		case apierrors.IsNotFound(err):
+			err = nil
+		}
+		if err := writeSecret("secrets/project.json", data, err); err != nil {
+			return nil, err
+		}
+	}
+
+	// Per-env Secrets, "<env>-secrets" in the project's namespace.
+	for _, env := range desc.Environments {
+		data, err := h.ownedSecretData(ctx, ns, project, env.Name+"-secrets")
+		if err := writeSecret(fmt.Sprintf("secrets/envs/%s.json", env.Name), data, err); err != nil {
+			return nil, err
+		}
+	}
+
+	// Service-scoped Secrets (<project>-<service>-secrets): where `kuso env
+	// set` literals and `kuso secret set` without --env live. Keyed by the
+	// service CR name; the importer rebuilds the Secret name from it.
+	for _, svc := range desc.Services {
+		short := strings.TrimPrefix(svc.Name, project+"-")
+		data, err := h.ownedSecretData(ctx, ns, project, kube.ServiceSecretName(project, short))
+		if err := writeSecret(fmt.Sprintf("secrets/services/%s.json", svc.Name), data, err); err != nil {
+			return nil, err
+		}
+	}
+
+	// External addons' credentials. Only a source Secret kuso minted for the
+	// addon (external-source=true) is exported; a Secret the user adopted
+	// with --secret is theirs and the importer reports it as missing.
+	for i := range addonList {
+		a := &addonList[i]
+		if a.Spec.External == nil || a.Spec.External.SecretName == "" {
+			continue
+		}
+		data, err := h.externalSourceData(ctx, ns, project, a)
+		if err := writeSecret(fmt.Sprintf("secrets/external/%s.json", a.Name), data, err); err != nil {
+			return nil, err
+		}
+	}
+
+	if err := tw.Close(); err != nil {
+		return nil, err
+	}
+	if err := gz.Close(); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
 }
 
 // ownedSecretData returns the decoded data of the Secret name, or nil when
