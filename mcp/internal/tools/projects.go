@@ -493,17 +493,20 @@ func registerAddService(server *mcp.Server, client *kusoclient.Client) {
 
 type manageAddonArgs struct {
 	Project string `json:"project"`
-	Action  string `json:"action" jsonschema:"what to do" enum:"add,delete,reattach"`
+	Action  string `json:"action" enum:"add,update,delete,reattach"`
 	Name    string `json:"name" jsonschema:"addon name (used in connection-secret name)"`
 	Kind    string `json:"kind,omitempty" jsonschema:"required for add" enum:"postgres,redis,valkey,mongodb,mysql,rabbitmq,s3,mailpit,nats,meilisearch,clickhouse,redpanda"`
 	Version string `json:"version,omitempty"`
 	Size    string `json:"size,omitempty" jsonschema:"tiny|small|medium|large (default tiny for light engines, else small)"`
 	HA      bool   `json:"ha,omitempty"`
-	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true to actually mutate"`
+	// Variant can't change after the addon exists.
+	Variant     string `json:"variant,omitempty" jsonschema:"postgres with an extension; fixed once added" enum:"pgvector,postgis"`
+	StorageSize string `json:"storageSize,omitempty" jsonschema:"disk, e.g. 20Gi"`
+	Confirm     bool   `json:"confirm,omitempty" jsonschema:"must be true"`
 	// ConfirmName is forwarded as the server's ?confirm= data-loss
 	// guard; it must come from the caller, never be copied from Name.
-	ConfirmName string `json:"confirmName,omitempty" jsonschema:"required for delete and reattach: the addon name typed out again, exactly as the user named it"`
-	PurgeData   bool   `json:"purgeData,omitempty" jsonschema:"delete only: also destroy the addon's data volume and credentials (otherwise they are kept and reattach brings the addon back)"`
+	ConfirmName string `json:"confirmName,omitempty" jsonschema:"delete, reattach: the addon name again, as the user named it"`
+	PurgeData   bool   `json:"purgeData,omitempty" jsonschema:"delete: also destroy its data volume and credentials"`
 }
 
 type manageAddonResult struct {
@@ -522,8 +525,7 @@ type manageAddonResult struct {
 // kinds (memcached, elasticsearch, kafka, cockroachdb, couchdb) render
 // only a "pending" marker ConfigMap, so they're refused here rather
 // than letting an agent "create" a datastore that never comes up.
-// The manage_addon description is generated from this list so the two
-// can't drift.
+// The kind argument's enum tells the agent; a test compares the two.
 var allowedAddonKindList = []string{
 	"postgres", "redis", "valkey", "mongodb", "mysql", "rabbitmq",
 	"s3", "mailpit", "nats", "meilisearch", "clickhouse", "redpanda",
@@ -560,11 +562,37 @@ func runManageAddon(ctx context.Context, client *kusoclient.Client, args manageA
 			"size":    args.Size,
 			"ha":      args.HA,
 		}
+		if args.Variant != "" {
+			body["variant"] = args.Variant
+		}
+		if args.StorageSize != "" {
+			body["storageSize"] = args.StorageSize
+		}
 		warning, err := client.PostWithWarning(ctx, apiPath("api", "projects", args.Project, "addons"), body)
 		if err != nil {
 			return manageAddonResult{}, fmt.Errorf("add addon: %w", err)
 		}
 		return manageAddonResult{Project: args.Project, Addon: args.Name, Action: "add", Status: "added", Warning: warning}, nil
+	case "update":
+		body := map[string]any{}
+		for k, v := range map[string]string{"version": args.Version, "size": args.Size, "storageSize": args.StorageSize} {
+			if v != "" {
+				body[k] = v
+			}
+		}
+		if args.HA {
+			body["ha"] = true
+		}
+		if args.Kind != "" || args.Variant != "" {
+			return manageAddonResult{}, errors.New("kind and variant can't change on a live addon")
+		}
+		if len(body) == 0 {
+			return manageAddonResult{}, errors.New("update needs size, storageSize, ha or version")
+		}
+		if err := client.PatchJSON(ctx, apiPath("api", "projects", args.Project, "addons", args.Name), body, nil); err != nil {
+			return manageAddonResult{}, fmt.Errorf("update addon: %w", err)
+		}
+		return manageAddonResult{Project: args.Project, Addon: args.Name, Action: "update", Status: "updated; wait addon=" + args.Name + " blocks until it is up"}, nil
 	case "delete":
 		// The server's typed-confirmation guard: DELETE requires
 		// ?confirm=<addon-name> to acknowledge the data loss (the
@@ -602,17 +630,16 @@ func runManageAddon(ctx context.Context, client *kusoclient.Client, args manageA
 		}
 		return manageAddonResult{Project: args.Project, Addon: args.Name, Action: "reattach", Status: "back with its data", Warning: warning}, nil
 	default:
-		return manageAddonResult{}, fmt.Errorf("unknown action %q (want add | delete | reattach)", args.Action)
+		return manageAddonResult{}, fmt.Errorf("unknown action %q (want add | update | delete | reattach)", args.Action)
 	}
 }
 
 func registerManageAddon(server *mcp.Server, client *kusoclient.Client) {
-	addTool(server, toolOpts{title: "Add or delete addon", effect: overwrite, structured: true}, &mcp.Tool{
+	addTool(server, toolOpts{title: "Add, change or delete addon", effect: overwrite, structured: true}, &mcp.Tool{
 		Name: "manage_addon",
-		Description: "Add, delete or bring back an addon of a project. Adding creates the addon and its connection Secret (DATABASE_URL etc.). A service without a subscription list gets it, unless that would replace variables it already has (a second database): the result says so. Every other service needs subscribe_addon. " +
-			"Supported kinds: " + strings.Join(allowedAddonKindList, ", ") + ". " +
-			"Other kinds are reserved (no workload would be deployed) and are refused. " +
-			"REQUIRES confirm=true. delete removes the addon and additionally requires confirmName equal to the addon name — only delete an addon the user explicitly named. Its data volume and credentials are kept for reattach, which brings the addon back over them (project admin; also needs confirmName), unless purgeData=true, which DESTROYS the data.",
+		Description: "Add, change, delete or bring back an addon of a project. Adding creates the addon and its connection Secret (DATABASE_URL etc.). A service without a subscription list gets it, unless that would replace variables it already has (a second database): the result says so. Every other service needs subscribe_addon. " +
+			"update changes size, storageSize (grows only), ha or version within a major; the addon restarts. " +
+			"REQUIRES confirm=true. delete also needs confirmName: only delete an addon the user explicitly named. Its data volume and credentials are kept for reattach, which brings the addon back over them (project admin; also needs confirmName), unless purgeData=true, which DESTROYS the data.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args manageAddonArgs) (*mcp.CallToolResult, manageAddonResult, error) {
 		out, err := runManageAddon(ctx, client, args)
 		if err != nil {

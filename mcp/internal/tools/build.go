@@ -144,9 +144,6 @@ func promotionNotes(s buildSummary) string {
 	return b.String()
 }
 
-// newestBuild finds the newest build matching args. An env goes through
-// the server's env-aware latest-per-service view (it knows each env's
-// branch); a branch filters the newest-first list.
 // envCopies are service's env-group copies (staging of web runs as its own
 // service, web-staging), short name by environment; an env's builds are
 // its copy's, as `kuso build list --env` reads them.
@@ -177,6 +174,9 @@ func envCopies(ctx context.Context, client *kusoclient.Client, project, service 
 	return out, nil
 }
 
+// newestBuild finds the newest build matching args. An env goes through
+// the server's env-aware latest-per-service view (it knows each env's
+// branch); a branch filters the newest-first list.
 func newestBuild(ctx context.Context, client *kusoclient.Client, args buildStatusArgs) (buildSummary, bool, error) {
 	if args.Env != "" && args.Env != "production" {
 		copies, err := envCopies(ctx, client, args.Project, args.Service)
@@ -249,6 +249,11 @@ func registerBuild(server *mcp.Server, client *kusoclient.Client) {
 			return nil, buildSummary{}, err
 		}
 		if !ok {
+			if args.Env != "" {
+				if _, err := findServiceEnv(ctx, client, args.Project, args.Service, args.Env); err != nil {
+					return nil, buildSummary{}, err
+				}
+			}
 			what := args.Service
 			if args.Env != "" {
 				what += " in env " + args.Env
