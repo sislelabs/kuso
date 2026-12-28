@@ -546,13 +546,25 @@ func (h *InvitesHandler) RedeemOAuthStart(w http.ResponseWriter, r *http.Request
 		SameSite: http.SameSiteLaxMode,
 		Secure:   isHTTPS(r),
 	})
-	// Bounce to the OAuth start endpoint — the existing GH flow
+	// Bounce to the OAuth start endpoint — the existing sign-in flow
 	// handles the rest. The callback inspects the cookie and runs
 	// invite-redemption inline (see oauth.go).
-	http.Redirect(w, r, "/api/auth/github", http.StatusFound)
+	start := "/api/auth/github"
+	if provider := r.URL.Query().Get("provider"); provider == "oauth2" || provider == "" && h.onlyGenericOAuth() {
+		start = "/api/auth/oauth2"
+	}
+	http.Redirect(w, r, start, http.StatusFound)
 }
 
 // ---------- helpers ----------
+
+func (h *InvitesHandler) onlyGenericOAuth() bool {
+	if h.Config == nil {
+		return false
+	}
+	f := h.Config.Features()
+	return f.OAuth2Auth && !f.GithubAuth
+}
 
 func (h *InvitesHandler) signFor(ctx context.Context, userID, strategy string) (string, int, error) {
 	roleName, _ := h.DB.UserRoleName(ctx, userID)
