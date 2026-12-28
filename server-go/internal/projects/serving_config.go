@@ -1154,7 +1154,7 @@ func (s *Service) buildOfImage(ctx context.Context, st *servingState, img *kube.
 	if img == nil || st.svc.Spec.RegistryImage() {
 		return ""
 	}
-	builds, err := s.Kube.ListKusoBuildsByLabels(ctx, st.ns, map[string]string{labelProject: st.project, labelService: st.service})
+	builds, err := s.Kube.ListKusoBuildsByLabels(ctx, st.ns, map[string]string{labelProject: st.project})
 	if err != nil {
 		return ""
 	}

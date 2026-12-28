@@ -885,7 +885,10 @@ func (s *Service) createEnvGroup(outer context.Context, project string, req Crea
 		if made[kube.GVREnvironments][envCRName] != nil {
 			createdEnv, err = s.Kube.GetKusoEnvironment(ctx, ns, envCRName)
 		} else {
-			createdEnv, err = s.Kube.CreateKusoEnvironmentOf(ctx, ns, createdClone, envCR)
+			createdEnv, err = s.createEnvWithHost(ctx, ns, project, envCR, s.checkHostsFree,
+				func(ctx context.Context, ns string, env *kube.KusoEnvironment) (*kube.KusoEnvironment, error) {
+					return s.Kube.CreateKusoEnvironmentOf(ctx, ns, createdClone, env)
+				})
 		}
 		if err != nil {
 			return nil, failCreate(fmt.Errorf("clone env for %s: %w", item.short, err))

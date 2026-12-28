@@ -909,7 +909,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	} else if envImage != nil && created.Spec.RegistryImage() {
 		kube.StampPromotedAt(env, time.Now())
 	}
-	if _, err := s.Kube.CreateKusoEnvironment(ctx, ns, env); err != nil {
+	if _, err := s.createEnvWithHost(ctx, ns, project, env, s.checkHostsFree, s.Kube.CreateKusoEnvironment); err != nil {
 		undo()
 		return nil, fmt.Errorf("create production env: %w", err)
 	}
@@ -1523,10 +1523,11 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 			envFromSecrets,
 			nil, // brand-new env: no deliberate per-env overrides yet
 		)
-		if err == nil {
-			mergedEnvVars = merged
-			envFromSecrets = prunedFrom
+		if err != nil {
+			return nil, fmt.Errorf("resolve sharedEnvKeys: %w", err)
 		}
+		mergedEnvVars = merged
+		envFromSecrets = prunedFrom
 	}
 
 	// runtime=image services carry a real image from the service spec —
@@ -1638,7 +1639,8 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	} else if envImage != nil && svc.Spec.RegistryImage() {
 		kube.StampPromotedAt(env, time.Now())
 	}
-	created, err := s.Kube.CreateKusoEnvironment(ctx, ns, env)
+	// Copying the addons took a while; somebody may have taken the host since.
+	created, err := s.createEnvWithHost(ctx, ns, project, env, check, s.Kube.CreateKusoEnvironment)
 	if apierrors.IsAlreadyExists(err) {
 		return nil, fmt.Errorf("%w: environment %s already exists", ErrConflict, envCRName)
 	}
@@ -1650,6 +1652,26 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 		fmt.Sprintf("env %s: create (branch %s)", req.Name, req.Branch),
 		revisionSnapshot{Op: revOpEnvCreate, Informational: true, Service: shortServiceName(project, service), Env: req.Name, Branch: req.Branch})
 	return created, nil
+}
+
+// createEnvWithHost creates env while no other environment can take its host.
+func (s *Service) createEnvWithHost(
+	ctx context.Context, ns, project string, env *kube.KusoEnvironment,
+	check func(ctx context.Context, project, skipEnv string, hosts ...string) error,
+	create func(ctx context.Context, ns string, env *kube.KusoEnvironment) (*kube.KusoEnvironment, error),
+) (*kube.KusoEnvironment, error) {
+	if env.Spec.Host == "" {
+		return create(ctx, ns, env)
+	}
+	ctx, unlock, err := s.lockHosts(ctx, ns, env.Name, env.Spec.Host)
+	if err != nil {
+		return nil, err
+	}
+	defer unlock()
+	if err := check(ctx, project, "", env.Spec.Host); err != nil {
+		return nil, err
+	}
+	return create(ctx, ns, env)
 }
 
 // statefulAddonKinds returns the distinct addon kinds an env can have its own

@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -373,6 +374,13 @@ func (s *Service) deleteEnvironmentWith(ctx context.Context, project, env string
 			return fmt.Errorf("%w: environment %s", ErrNotFound, env)
 		}
 		serviceFQN = inferServiceFQNFromEnv(env)
+		scope, svcFQN, serr := s.leftoverScope(ctx, ns, project, env)
+		if serr != nil {
+			return serr
+		}
+		if scope != "" {
+			envScopeLabel, serviceFQN = scope, svcFQN
+		}
 	default:
 		return gerr
 	}
@@ -427,7 +435,7 @@ func (s *Service) deleteEnvironmentWith(ctx context.Context, project, env string
 			kube.LabelProject:               project,
 			"kuso.sislelabs.com/preview-pr": pr,
 		}
-	} else if scope := envScopeForDelete(e, env, project, serviceFQN); scope != "" && scope != "production" {
+	} else if scope := cmp.Or(envScopeLabel, envScopeForDelete(e, env, project, serviceFQN)); scope != "" && scope != "production" {
 		// Named env (staging/qa/...): its OWN DB/redis/s3 carry the canonical
 		// env label. Never "production": an addon labelled env=production is
 		// the project's own data, not a clone, and must survive a service
@@ -656,6 +664,28 @@ func inferServiceFQNFromEnv(env string) string {
 		return strings.TrimSuffix(env, "-production")
 	}
 	return ""
+}
+
+// leftoverScope finds the named environment and the service of an env CR that
+// is gone, from the addons a failed delete left behind.
+func (s *Service) leftoverScope(ctx context.Context, ns, project, env string) (scope, serviceFQN string, err error) {
+	left, err := s.Kube.ListKusoAddonsLive(ctx, ns, map[string]string{kube.LabelProject: project})
+	if err != nil {
+		return "", "", fmt.Errorf("list addons: %w", err)
+	}
+	for i := range left {
+		l := left[i].Labels[kube.LabelEnv]
+		if len(l) <= len(scope) || l == "production" || strings.HasPrefix(l, "preview-") {
+			continue
+		}
+		if svc, ok := strings.CutSuffix(env, "-"+l); ok && strings.HasPrefix(svc, project+"-") {
+			scope, serviceFQN = l, svc
+		} else if svc, ok := strings.CutSuffix(env, "-"+l+"-production"); ok && strings.HasPrefix(svc, project+"-") {
+			// The group's copy of the service, <svc>-<group>.
+			scope, serviceFQN = l, svc+"-"+l
+		}
+	}
+	return scope, serviceFQN, nil
 }
 
 // EnvScopeAddons are the addons deleting env would reclaim: the ones made for
