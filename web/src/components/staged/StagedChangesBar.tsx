@@ -180,7 +180,7 @@ export function StagedChangesBar({
             ref={setBarEl}
             role="region"
             aria-label="Staged changes"
-            className="pointer-events-auto flex max-w-full flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border border-[var(--accent)]/40 bg-[var(--bg-elevated)] py-2 pr-2 pl-3 shadow-[var(--shadow-lg)]"
+            className="pointer-events-auto flex max-w-full flex-wrap items-center relative gap-x-3 gap-y-2 rounded-lg border border-[var(--accent)]/40 bg-[var(--bg-elevated)] py-2 pr-2 pl-3 shadow-[var(--shadow-lg)]"
           >
             <span className="inline-flex min-w-0 items-center gap-2 text-[13px] text-[var(--text-primary)]">
               <span
@@ -189,12 +189,12 @@ export function StagedChangesBar({
               />
               <span>
                 <span className="font-medium">
-                  {changes} staged {changes === 1 ? "change" : "changes"}
+                  {changes} staged<span className="max-sm:sr-only"> {changes === 1 ? "change" : "changes"}</span>
                 </span>
                 {changedServices.length > 1 && (
-                  <span className="text-[var(--text-secondary)]"> across {changedServices.length} services</span>
+                  <span className="text-[var(--text-secondary)] max-sm:sr-only"> across {changedServices.length} services</span>
                 )}
-                {changedServices.length === 1 && <span className="text-[var(--text-secondary)]"> to {changedServices[0]}</span>}
+                {changedServices.length === 1 && <span className="text-[var(--text-secondary)] max-sm:sr-only"> to {changedServices[0]}</span>}
                 {lost > 0 && (
                   <span className="text-[var(--warning)]">
                     {" "}· {lost} {lost === 1 ? "needs its value" : "need their values"} again
@@ -215,7 +215,7 @@ export function StagedChangesBar({
               </Button>
               {canWrite && (
                 <Button size="sm" onClick={() => setReviewOpen(true)} title="Review and deploy (⌘⇧↵)">
-                  Review and deploy
+                  Review<span className="max-sm:sr-only"> and deploy</span>
                 </Button>
               )}
             </div>
