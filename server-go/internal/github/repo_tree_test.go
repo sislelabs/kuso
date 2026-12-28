@@ -37,3 +37,19 @@ func TestDetectFromFiles_DotNetInSubdirPointsAtPath(t *testing.T) {
 		t.Fatalf("got runtime=%s reason=%q, want nixpacks fallback with a --path MyApp hint", got.Runtime, got.Reason)
 	}
 }
+
+func TestGuessNodePort(t *testing.T) {
+	for start, want := range map[string]int{
+		"next start -p 3001":                                     3001,
+		"next start --port=4000 -H 0.0.0.0":                      4000,
+		"cross-env NODE_ENV=production PORT=5000 node server.js": 5000,
+		"next start -p ${PORT:-3001}":                            3000,
+		"next start":                                             3000,
+		"next start -p 99999":                                    3000,
+		"":                                                       3000,
+	} {
+		if got := guessNodePort(`{"scripts":{"dev":"next dev -p 9","start":"` + start + `"}}`); got != want {
+			t.Errorf("%q: port %d, want %d", start, got, want)
+		}
+	}
+}

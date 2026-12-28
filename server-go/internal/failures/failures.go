@@ -499,15 +499,30 @@ var logDetectors = []logDetector{
 		buildTime: true,
 		re:        regexp.MustCompile(`(?i)fatal: unable to access '[^']*'|could not resolve host:|ssh: could not resolve hostname`),
 		summarize: func(line string) string {
+			if m := cloneHTTPErrorRe.FindStringSubmatch(line); m != nil {
+				return "The git host answered the clone with HTTP " + m[1] + "."
+			}
 			if h := extractUnreachableHost(line); h != "" {
 				return "The build couldn't reach " + h + " to clone the repository (the host name didn't resolve or the connection failed)."
 			}
 			return "The build couldn't reach the git host to clone the repository (the host name didn't resolve or the connection failed)."
 		},
 		remediate: func(line string, tail []string) *Remediation {
+			if m := cloneHTTPErrorRe.FindStringSubmatch(line); m != nil {
+				if m[1][0] == '4' {
+					return &Remediation{
+						Title:  "Check the access to the repository",
+						Detail: "The git host refused the clone. Check that the GitHub App or the deploy token may still read this repository, then build again.",
+					}
+				}
+				return &Remediation{
+					Title:  "Build again",
+					Detail: "The git host had an error of its own. Nothing in the repository needs to change; build again once it recovers.",
+				}
+			}
 			return &Remediation{
 				Title:  "Check the cluster's outbound network and DNS",
-				Detail: "The clone step couldn't connect to the git host. The repository is fine; the build node couldn't resolve or reach the host. Check DNS and outbound internet access from the cluster's nodes, then redeploy.",
+				Detail: "The clone step couldn't connect to the git host. Nothing in the repository needs to change: the build node couldn't resolve or reach the host. Check DNS and outbound internet access from the cluster's nodes, then build again.",
 			}
 		},
 	},
@@ -813,6 +828,8 @@ var logDetectors = []logDetector{
 var envNameRE = regexp.MustCompile(`[A-Z][A-Z0-9_]{1,63}`)
 
 var buildPathMissingRe = regexp.MustCompile(`\bcd: (?:line \d+: )?(?:can't cd to )?/workspace/src/([^\s:]+)`)
+
+var cloneHTTPErrorRe = regexp.MustCompile(`unable to access '[^']*': The requested URL returned error: ([45]\d\d)`)
 
 var unreachableHostRe = regexp.MustCompile(`(?i)(?:could not resolve host(?:name)?:?\s*|unable to access 'https?://)([A-Za-z0-9.-]+)`)
 

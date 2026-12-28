@@ -2,11 +2,14 @@ package builds
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"regexp"
 	"sort"
 	"strings"
 	"time"
 
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/failures"
@@ -26,10 +29,11 @@ const redactedMarker = "[redacted]"
 // build's own secret-ref build env — so log excerpts can be scrubbed
 // before they are archived or sent to notification channels. A value
 // spanning several lines also contributes each line, since logs split
-// it. Best-effort: an unreadable Secret is skipped.
-func (s *Service) secretValuesForBuild(ctx context.Context, ns string, b *kube.KusoBuild) []string {
+// it. The error says what could not be read; the values are then what
+// could be.
+func (s *Service) secretValuesForBuild(ctx context.Context, ns string, b *kube.KusoBuild) ([]string, error) {
 	if s == nil || s.Kube == nil || s.Kube.Clientset == nil || b == nil {
-		return nil
+		return nil, nil
 	}
 	project := b.Spec.Project
 	short := strings.TrimPrefix(b.Spec.Service, project+"-")
@@ -42,15 +46,14 @@ func (s *Service) secretValuesForBuild(ctx context.Context, ns string, b *kube.K
 			names[sec] = true
 		}
 	}
-	if envs, err := s.serviceEnvs(ctx, ns, project, short); err == nil {
-		for i := range envs {
-			for _, n := range envs[i].Spec.EnvFromSecrets {
+	envs, unread := s.serviceEnvs(ctx, ns, project, short)
+	for i := range envs {
+		for _, n := range envs[i].Spec.EnvFromSecrets {
+			names[n] = true
+		}
+		for _, ev := range envs[i].Spec.EnvVars {
+			if n := secretKeyRefName(ev.ValueFrom); n != "" {
 				names[n] = true
-			}
-			for _, ev := range envs[i].Spec.EnvVars {
-				if n := secretKeyRefName(ev.ValueFrom); n != "" {
-					names[n] = true
-				}
 			}
 		}
 	}
@@ -68,6 +71,9 @@ func (s *Service) secretValuesForBuild(ctx context.Context, ns string, b *kube.K
 	for n := range names {
 		sec, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, n, metav1.GetOptions{})
 		if err != nil {
+			if !apierrors.IsNotFound(err) {
+				unread = errors.Join(unread, err)
+			}
 			continue
 		}
 		for k, raw := range sec.Data {
@@ -83,7 +89,7 @@ func (s *Service) secretValuesForBuild(ctx context.Context, ns string, b *kube.K
 			}
 		}
 	}
-	return out
+	return out, unread
 }
 
 // connIdentityRE matches the connection fields addon conn Secrets carry
@@ -109,11 +115,16 @@ func (s *Service) BuildLogRedactor(ctx context.Context, ns, buildName string) fu
 	if s == nil || s.Kube == nil {
 		return func(l string) string { return l }
 	}
+	withheld := func(string) string { return redactedMarker + " (build secrets could not be read)" }
 	b, err := s.Kube.GetKusoBuild(ctx, ns, buildName)
 	if err != nil {
-		return func(string) string { return redactedMarker + " (build secrets could not be read)" }
+		return withheld
 	}
-	values := s.secretValuesForBuild(ctx, ns, b)
+	values, err := s.secretValuesForBuild(ctx, ns, b)
+	if err != nil {
+		slog.Default().Warn("builds: live log withheld", "build", buildName, "err", err)
+		return withheld
+	}
 	return func(l string) string { return redactLog(l, values) }
 }
 

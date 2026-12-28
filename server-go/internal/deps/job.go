@@ -29,6 +29,7 @@ const (
 
 	runScheduled = "scheduled"
 	runManual    = "manual"
+	runScoped    = "scoped" // manual, for the repos of one project or service
 	runRepo      = "repo"
 
 	tokenKey = "token"

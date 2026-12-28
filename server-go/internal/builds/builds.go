@@ -713,6 +713,15 @@ const BuildpacksUnsupported = "runtime \"buildpacks\" is not supported: its buil
 var (
 	ErrNotFound = errors.New("builds: not found")
 	ErrInvalid  = errors.New("builds: invalid")
+	// ErrBuildsNothing is the ErrInvalid of a service that has no builds of
+	// its own: a push refused with it lost nothing.
+	ErrBuildsNothing = fmt.Errorf("%w", ErrInvalid)
+	// ErrNoRepoAccess is GitHub's definite answer that the App can't read a
+	// repository. RepoAccess implementations return errors that match it.
+	ErrNoRepoAccess = errors.New("no access to the repository")
+	// ErrGitHubUnavailable means GitHub gave no usable answer (5xx, timeout,
+	// rate limit): the same build may be accepted a minute later.
+	ErrGitHubUnavailable = errors.New("GitHub could not be asked about the repository, try again in a few minutes")
 	// ErrConflict is returned when an identical build (same project,
 	// service, and resolved SHA) is already being created. The HTTP
 	// layer maps this to 409; the GitHub webhook dispatcher swallows
@@ -1205,7 +1214,7 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	} else if installationID > 0 && s.RepoAccess != nil {
 		if owner, repoName := splitGithubURL(repoURL); owner != "" {
 			if err := s.RepoAccess.CheckRepoAccess(ctx, installationID, owner, repoName); err != nil {
-				return nil, false, fmt.Errorf("%w: github preflight failed for %s/%s: %v — install the kuso GitHub App on this repo's owner OR change the repo URL", ErrInvalid, owner, repoName, err)
+				return nil, false, repoLookupError(owner, repoName, err)
 			}
 		}
 	}
@@ -1222,6 +1231,11 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	}
 
 	buildEnvVars, builtFor, err := s.buildEnvVarsFor(ctx, ns, project, service, branch, defaultBranch, svcCR, req.PreviewEnv, targetEnv)
+	if err != nil {
+		return nil, false, err
+	}
+
+	buildEnv, err := s.resolveBuildEnv(ctx, ns, buildEnvVars)
 	if err != nil {
 		return nil, false, err
 	}
@@ -1339,8 +1353,8 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 
 		StrictBuildSecrets: svcCR.Spec.StrictBuildSecrets,
 	}
-	if be := s.resolveBuildEnv(ctx, ns, buildEnvVars); len(be) > 0 {
-		spec.BuildEnv = be
+	if len(buildEnv) > 0 {
+		spec.BuildEnv = buildEnv
 	}
 	if !queued {
 		spec.Image = &kube.KusoImage{Repository: imageRepo, Tag: ImageTag(tagRef)}
@@ -1423,14 +1437,14 @@ func checkBuildable(svcCR *kube.KusoService, project, service string) error {
 	// keeps the build pipeline honest: KusoBuild CRs only exist for
 	// services that actually build.
 	if svcCR.Spec.RegistryImage() {
-		return fmt.Errorf("%w: runtime=image services don't build — change image.tag and save the service spec to redeploy", ErrInvalid)
+		return fmt.Errorf("%w: runtime=image services don't build — change image.tag and save the service spec to redeploy", ErrBuildsNothing)
 	}
 	// A runtime=worker service with FromService set reuses a sibling
 	// service's image — it has nothing of its own to build. Refusing
 	// here (same as runtime=image) keeps KusoBuild CRs only for
 	// services that genuinely produce an image.
 	if svcCR.Spec.Runtime == "worker" && svcCR.Spec.FromService != "" {
-		return fmt.Errorf("%w: worker %q reuses %q's image — trigger a build on %q instead", ErrInvalid, service, svcCR.Spec.FromService, svcCR.Spec.FromService)
+		return fmt.Errorf("%w: worker %q reuses %q's image — trigger a build on %q instead", ErrBuildsNothing, service, svcCR.Spec.FromService, svcCR.Spec.FromService)
 	}
 	// The buildpacks Job runs the CNB lifecycle without any buildpacks or
 	// builder image, so it can never produce an image. Refuse instead of
@@ -2705,7 +2719,10 @@ func (p *Poller) archiveLogs(ctx context.Context, ns string, b *kube.KusoBuild, 
 		fmt.Fprintf(&combined, "kuso: no build ran for this service. The image %s:%s was copied from build %s, which built the same repo, path, commit and build config.\n",
 			b.Spec.Image.Repository, b.Spec.Image.Tag, b.Annotations[AnnReuseFrom])
 	}
-	logs := redactLog(combined.String(), p.Svc.secretValuesForBuild(lctx, ns, b))
+	// Postgres can't hold NULs; dropped before redacting, so none of them
+	// splits a secret.
+	secretVals, _ := p.Svc.secretValuesForBuild(lctx, ns, b)
+	logs := redactLog(strings.ReplaceAll(combined.String(), "\x00", ""), secretVals)
 	// Extract detected-env BEFORE the tail truncation: the env-detect
 	// init container emits its sentinel block early in the build, so
 	// it'd get cut off when a long kaniko stage drowns the tail.
@@ -3233,7 +3250,7 @@ func (p *Poller) markFailedClassified(ctx context.Context, ns string, b *kube.Ku
 	// diverted to CANCELLED instead — the ref was deleted/force-pushed
 	// while the build sat queued, nothing is actually broken, and a
 	// build.failed here would page @here for a non-event.
-	secretVals := p.Svc.secretValuesForBuild(ctx, ns, b)
+	secretVals, _ := p.Svc.secretValuesForBuild(ctx, ns, b)
 	classifyLines := redactLines(p.tailBuildLogLines(ctx, ns, b, 50), secretVals)
 	msg = redactSecrets(failures.StripEscapes(msg), secretVals)
 	var sig failures.Signal
@@ -3856,6 +3873,11 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 				"env", e.Name, "build", b.Name, "buildTrigger", bTrigger, "envPromotedAt", prev)
 			continue
 		}
+		if addon := p.startingAddon(ctx, ns, e, time.Now()); addon != "" {
+			p.noteWait(ctx, ns, b, annAddonWait, addon)
+			return matched, fmt.Errorf("%w: %s waits for %s", errAddonStarting, e.Name, addon)
+		}
+		p.noteWait(ctx, ns, b, annAddonWait, "")
 		// Release-hook gate: if the env carries a release command,
 		// run it as a Job against the NEW image BEFORE patching the
 		// env's image tag. On non-zero exit (or timeout) the build
@@ -4019,6 +4041,10 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 	if releaseBlocked {
 		p.logger().Warn("release hook blocked promotion — not propagating image to fromService consumers",
 			"service", b.Spec.Service, "build", b.Name)
+		if promoteErr != nil {
+			// The build has ended, so nothing retries this env by itself.
+			p.appendBuildMessage(ctx, ns, b.Name, fmt.Sprintf("Not deployed either: %s. `kuso build retry-release` tries both again.", promoteErr))
+		}
 		// A blocked release means the image is intentionally NOT promoted
 		// yet; that's not a promotion failure to retry here (markReleaseFailed
 		// already handled the source env). Report success so the build is
@@ -4343,6 +4369,17 @@ func shouldRunRelease(e *kube.KusoEnvironment) bool {
 	return true
 }
 
+func (p *Poller) appendBuildMessage(ctx context.Context, ns, name, line string) {
+	cur, err := p.Svc.Kube.GetKusoBuild(ctx, ns, name)
+	if err == nil {
+		err = p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, name, kube.CRPatch{Annotations: map[string]any{
+			annMessage: strings.TrimSpace(cur.Annotations[annMessage] + "\n" + line)}})
+	}
+	if err != nil {
+		p.logger().Warn("add to build message", "build", name, "err", err)
+	}
+}
+
 // markReleaseFailed stamps the build CR with phase=release-failed and
 // a human-readable message, and fires a notify event so the failure
 // is surfaced through the bell + webhook channels instead of buried
@@ -4353,7 +4390,7 @@ func (p *Poller) markReleaseFailed(ctx context.Context, ns string, b *kube.KusoB
 	now := time.Now().UTC().Format(time.RFC3339)
 	// Migrations print connection strings and tokens on failure; scrub
 	// before anything is stamped or sent to a channel.
-	secretVals := p.Svc.secretValuesForBuild(ctx, ns, b)
+	secretVals, _ := p.Svc.secretValuesForBuild(ctx, ns, b)
 	res.LogTail = redactSecrets(failures.StripEscapes(res.LogTail), secretVals)
 	res.LogTailLong = redactSecrets(failures.StripEscapes(res.LogTailLong), secretVals)
 	res.Message = redactSecrets(failures.StripEscapes(res.Message), secretVals)
@@ -4525,7 +4562,7 @@ func (p *Poller) promoteDetached(ctx context.Context, ns string, b *kube.KusoBui
 		// context so leadership loss unwinds it.
 		wctx, cancel := context.WithTimeout(ctx, promoteAsyncTimeout)
 		defer cancel()
-		if err := step(wctx, ns, build); err != nil && !apierrors.IsNotFound(err) {
+		if err := step(wctx, ns, build); err != nil && !apierrors.IsNotFound(err) && !errors.Is(err, errAddonStarting) {
 			// Non-terminal build + logged error: the next tick retries.
 			p.logger().Warn("build promote (async) failed; will retry next tick",
 				"build", build.Name, "ns", ns, "err", err)

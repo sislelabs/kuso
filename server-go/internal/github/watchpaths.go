@@ -36,7 +36,8 @@ const (
 
 var skipCIDirectives = []string{"[skip ci]", "[ci skip]", "[skip kuso]"}
 
-type pushChanges struct {
+// PushChanges is the changed-file set of a push.
+type PushChanges struct {
 	// Known is true only when Files is believed to be the complete set of
 	// paths the push changed.
 	Known  bool
@@ -44,32 +45,36 @@ type pushChanges struct {
 	Reason string // why Known is false
 }
 
-// parsePushChanges extracts the changed-file set from a push webhook
-// body. It decodes separately from pushEvent so the filter owns its own
-// wire shape.
-func parsePushChanges(body []byte) pushChanges {
+// ParsePushChanges extracts the changed-file set from a GitHub, GitLab or
+// Gitea push webhook body. It decodes separately from pushEvent so the
+// filter owns its own wire shape.
+func ParsePushChanges(body []byte) PushChanges {
 	var p struct {
-		Created bool `json:"created"`
-		Forced  bool `json:"forced"`
-		Commits []struct {
+		Created bool   `json:"created"`
+		Forced  bool   `json:"forced"`
+		Before  string `json:"before"`
+		// GitLab's and Gitea's counts: their commit lists are cut too.
+		TotalCommitsCount int `json:"total_commits_count"`
+		TotalCommits      int `json:"total_commits"`
+		Commits           []struct {
 			Added    []string `json:"added"`
 			Modified []string `json:"modified"`
 			Removed  []string `json:"removed"`
 		} `json:"commits"`
 	}
 	if err := json.Unmarshal(body, &p); err != nil {
-		return pushChanges{Reason: "push payload commits undecodable"}
+		return PushChanges{Reason: "push payload commits undecodable"}
 	}
 	switch {
-	case p.Created:
+	case p.Created, p.Before != "" && strings.Trim(p.Before, "0") == "":
 		// A new branch's commit list is relative to an unknown base.
-		return pushChanges{Reason: "branch created"}
+		return PushChanges{Reason: "branch created"}
 	case p.Forced:
-		return pushChanges{Reason: "force push"}
+		return PushChanges{Reason: "force push"}
 	case len(p.Commits) == 0:
-		return pushChanges{Reason: "no commits in payload"}
-	case len(p.Commits) >= pushCommitCap:
-		return pushChanges{Reason: "commit list may be truncated"}
+		return PushChanges{Reason: "no commits in payload"}
+	case len(p.Commits) >= pushCommitCap, max(p.TotalCommitsCount, p.TotalCommits) > len(p.Commits):
+		return PushChanges{Reason: "commit list may be truncated"}
 	}
 	seen := map[string]bool{}
 	total := 0
@@ -82,23 +87,23 @@ func parsePushChanges(body []byte) pushChanges {
 		}
 	}
 	if total >= pushFileCap {
-		return pushChanges{Reason: "file list may be truncated"}
+		return PushChanges{Reason: "file list may be truncated"}
 	}
 	if len(seen) == 0 {
 		// Empty commits are a common "redeploy please" gesture.
-		return pushChanges{Reason: "push lists no changed files"}
+		return PushChanges{Reason: "push lists no changed files"}
 	}
 	files := make([]string, 0, len(seen))
 	for f := range seen {
 		files = append(files, f)
 	}
 	sort.Strings(files)
-	return pushChanges{Known: true, Files: files}
+	return PushChanges{Known: true, Files: files}
 }
 
-// skipCIDirective reports whether a commit message asks kuso to skip
+// SkipCIDirective reports whether a commit message asks kuso to skip
 // the push, returning the matched directive.
-func skipCIDirective(message string) (string, bool) {
+func SkipCIDirective(message string) (string, bool) {
 	lower := strings.ToLower(message)
 	for _, d := range skipCIDirectives {
 		if strings.Contains(lower, d) {
@@ -113,9 +118,9 @@ func skipCIDirective(message string) (string, bool) {
 // service without watch paths still rebuilds on every push, because a
 // default of <path>/** would silently stop rebuilds when shared code
 // outside the service's directory (packages/, the lockfile) changes.
-func effectiveWatchPaths(spec *kube.KusoServiceSpec) []string {
+func effectiveWatchPaths(paths []string) []string {
 	var out []string
-	for _, p := range spec.WatchPaths {
+	for _, p := range paths {
 		if p = strings.TrimSpace(p); p != "" {
 			out = append(out, p)
 		}
@@ -131,7 +136,7 @@ func serviceWatchPaths(u *unstructured.Unstructured) []string {
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &svc); err != nil {
 		return nil
 	}
-	return effectiveWatchPaths(&svc.Spec)
+	return effectiveWatchPaths(svc.Spec.WatchPaths)
 }
 
 func serviceAutoDeployPaused(u *unstructured.Unstructured) bool {
@@ -141,7 +146,7 @@ func serviceAutoDeployPaused(u *unstructured.Unstructured) bool {
 
 // pushTouchesService decides whether a push should build a service with
 // the given watch patterns. A false result always carries a reason.
-func pushTouchesService(patterns []string, ch pushChanges) (bool, string) {
+func pushTouchesService(patterns []string, ch PushChanges) (bool, string) {
 	if len(patterns) == 0 || !ch.Known {
 		return true, ""
 	}
@@ -153,6 +158,13 @@ func pushTouchesService(patterns []string, ch pushChanges) (bool, string) {
 		}
 	}
 	return false, "no changed file matches watch paths " + strings.Join(patterns, ",")
+}
+
+// WatchPathsSkip says why a push with changes ch doesn't build a service with
+// the given watch paths; "" = it does.
+func WatchPathsSkip(watchPaths []string, ch PushChanges) string {
+	_, reason := pushTouchesService(effectiveWatchPaths(watchPaths), ch)
+	return reason
 }
 
 func normalizeWatchPath(p string) string {

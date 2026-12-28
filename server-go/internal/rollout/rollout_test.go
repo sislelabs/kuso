@@ -126,6 +126,10 @@ func TestRolloutCompletedAt(t *testing.T) {
 	if got := CompletedAt(dep); !got.Equal(done.Time) {
 		t.Fatalf("got %v, want %v", got, done.Time)
 	}
+	dep.Status.Conditions[1].Message = `ReplicaSet "shop-web-7c6b5f4d9c" has successfully progressed.`
+	if got := CurrentReplicaSet(dep); got != "shop-web-7c6b5f4d9c" {
+		t.Errorf("current ReplicaSet = %q", got)
+	}
 	dep.Status.Conditions[1].Reason = "ReplicaSetUpdated"
 	if got := CompletedAt(dep); !got.IsZero() {
 		t.Fatalf("in-flight rollout must have no completion, got %v", got)

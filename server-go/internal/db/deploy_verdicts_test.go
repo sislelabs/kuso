@@ -2,6 +2,7 @@ package db
 
 import (
 	"context"
+	"strings"
 	"testing"
 	"time"
 )
@@ -134,12 +135,38 @@ func TestNewErrorFingerprints(t *testing.T) {
 	if err := d.RecordErrors(ctx, events, nil); err != nil {
 		t.Fatal(err)
 	}
-	got, err := d.NewErrorFingerprints(ctx, "shop", "shop-web", "production", deploy, deploy.Add(10*time.Minute), 7*24*time.Hour, 10)
+	got, err := d.NewErrorFingerprints(ctx, "shop", "shop-web", "production", ReplicaSetRef{}, deploy, deploy.Add(10*time.Minute), 7*24*time.Hour, 10)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if len(got) != 2 || got[0].Fingerprint != "fresh" || got[0].Count != 5 || got[1].Fingerprint != "rare" {
 		t.Fatalf("new fingerprints = %+v, want fresh(5) then rare", got)
+	}
+}
+
+// npm logs "signal SIGTERM" as an error when a deploy stops the old pod.
+func TestNewErrorFingerprints_LeavesReplacedPodsOut(t *testing.T) {
+	long := strings.Repeat("a", 43) + "-production" // the pod name loses part of the hash
+	for _, dep := range []string{"shop-web-production", long} {
+		d := openTestDB(t)
+		ctx := context.Background()
+		deploy := time.Now().UTC().Truncate(time.Minute).Add(-10 * time.Minute)
+		pod := func(prefix string) string { return prefix[:min(len(prefix), maxPodPrefix)] + "x2x4z" }
+		ev := func(fp, pod string, n int64) ErrorEvent {
+			return ErrorEvent{Project: "shop", Service: "shop-web", Env: "production", Pod: pod, Fingerprint: fp, Message: fp, Ts: deploy.Add(time.Minute), Count: n}
+		}
+		if err := d.RecordErrors(ctx, []ErrorEvent{
+			ev("sigterm", pod(dep+"-5d9f7c8b6d-"), 9), ev("new", pod(dep+"-7c6b5f4d9c-"), 8), ev("hook", pod("shop-web-production-release-1a2b3c-"), 7),
+		}, nil); err != nil {
+			t.Fatal(err)
+		}
+		got, err := d.NewErrorFingerprints(ctx, "shop", "shop-web", "production", ReplicaSetRef{Deployment: dep, Name: dep + "-7c6b5f4d9c"}, deploy, deploy.Add(10*time.Minute), 7*24*time.Hour, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 2 || got[0].Fingerprint != "new" || got[1].Fingerprint != "hook" {
+			t.Errorf("%s: %+v, want the new pod's and the release hook's errors", dep, got)
+		}
 	}
 }
 
@@ -165,5 +192,32 @@ func TestRequestSamples(t *testing.T) {
 	}
 	if len(got) != 2 || got[0].Status != 502 || got[1] != (RequestSample{Status: 200, DurationMs: 12, Sampled: true}) {
 		t.Fatalf("samples = %+v", got)
+	}
+}
+
+func TestSupersedeDeployVerdicts(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	t0 := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	states := map[string]string{"old": "watching", "judged": "healthy", "new": "watching"}
+	for i, build := range []string{"old", "judged", "new"} {
+		at := t0.Add(time.Duration(i) * time.Minute)
+		if _, err := d.InsertDeployVerdict(ctx, &DeployVerdict{Namespace: "kuso", EnvName: "shop-web-production", Project: "shop", Service: "web", Env: "production",
+			Build: build, DeployedAt: at, ServingSince: at, WindowEndsAt: at, State: states[build]}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := d.SupersedeDeployVerdicts(ctx, "kuso", "shop-web-production", t0.Add(2*time.Minute), "inconclusive", "replaced", t0); err != nil {
+		t.Fatal(err)
+	}
+	states["old"] = "inconclusive"
+	rows, err := d.ListDeployVerdicts(ctx, "shop", "web", "", 10)
+	if err != nil || len(rows) != 3 {
+		t.Fatalf("%v %+v", err, rows)
+	}
+	for _, r := range rows {
+		if r.State != states[r.Build] {
+			t.Errorf("%s: %s, want %s", r.Build, r.State, states[r.Build])
+		}
 	}
 }

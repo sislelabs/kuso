@@ -17,6 +17,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/lib/pq"
@@ -28,6 +29,8 @@ func (d *DB) SaveBuildLog(ctx context.Context, buildName, project, service, phas
 	if buildName == "" {
 		return fmt.Errorf("SaveBuildLog: empty buildName")
 	}
+	// Postgres TEXT refuses NULs and invalid UTF-8, and this is the only copy.
+	logs = strings.ToValidUTF8(strings.ReplaceAll(logs, "\x00", ""), "\uFFFD")
 	_, err := d.ExecContext(ctx, `
 		INSERT INTO "BuildLog"("buildName","project","service","phase","logs")
 		VALUES($1, $2, $3, $4, $5)

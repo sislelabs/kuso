@@ -33,6 +33,10 @@ const (
 // and posts failure rather than a guess.
 const MissedRolloutSummary = "Deploy check missed this rollout; push to the branch to re-run"
 
+// SupersededSummary ends the check of a version that was replaced while it
+// was still being watched.
+const SupersededSummary = "a newer change went out before the check ended"
+
 // Evidence kinds. Wire strings: add, never rename.
 const (
 	KindCheckFailed = "check_failed"

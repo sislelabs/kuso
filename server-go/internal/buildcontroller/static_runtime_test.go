@@ -173,4 +173,17 @@ func TestStaticPlan_RepoDockerignoreDoesNotHideOutput(t *testing.T) {
 	if ignore, _ = os.ReadFile(filepath.Join(dir, ".kuso-static.Dockerfile.dockerignore")); string(ignore) != "build/cache\n.git\n" {
 		t.Errorf("nested output: ignore file = %q, want %q", ignore, "build/cache\n.git\n")
 	}
+
+	for pattern, kept := range map[string]bool{
+		"**/web": false, "**/build": false, "bui*": false, "*": false, "**": false, "*/web": false, "build/w?b": false, "[Bb]uild": false, "**/web/**": false,
+		"!src": true, "*.md": true, "**/*.map": true, "we*": true, "build/web/*.map": true, "b.ild": true, "buildx*": true,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, ".dockerignore"), []byte(pattern+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		staticPlanDockerfile(t, dir, &kube.KusoStaticSpec{OutputDir: "build/web", RuntimeImage: "ghcr.io/me/server:1"})
+		if ignore, _ = os.ReadFile(filepath.Join(dir, ".kuso-static.Dockerfile.dockerignore")); strings.Contains(string(ignore), pattern+"\n") != kept {
+			t.Errorf("pattern %q: kept = %v, want %v", pattern, !kept, kept)
+		}
+	}
 }

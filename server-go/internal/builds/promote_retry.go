@@ -17,6 +17,10 @@ import (
 // forever. Generous so a transient apiserver outage never trips it.
 const promoteRetryMaxAge = 6 * time.Hour
 
+// errAddonStarting: the deploy waits for a new addon to come up; bounded by
+// addonFirstStart.
+var errAddonStarting = errors.New("a new addon is still starting")
+
 // errReleaseStillRunning marks a promote attempt that ended because its
 // budget ran out while a release hook was still running. That is progress,
 // not a failure, so it never counts toward promoteRetryMaxAge.
@@ -29,24 +33,28 @@ const annReleaseWait = "kuso.sislelabs.com/release-wait"
 
 // noteReleaseWait records reason in annReleaseWait; "" clears it.
 func (p *Poller) noteReleaseWait(ctx context.Context, ns string, b *kube.KusoBuild, reason string) {
-	if b.Annotations[annReleaseWait] == reason {
+	p.noteWait(ctx, ns, b, annReleaseWait, reason)
+}
+
+func (p *Poller) noteWait(ctx context.Context, ns string, b *kube.KusoBuild, key, reason string) {
+	if b.Annotations[key] == reason {
 		return
 	}
-	annotations := map[string]any{annReleaseWait: nil}
+	annotations := map[string]any{key: nil}
 	if reason != "" {
-		annotations[annReleaseWait] = reason
+		annotations[key] = reason
 	}
 	if err := p.Svc.Kube.PatchCR(ctx, kube.GVRBuilds, ns, b.Name, kube.CRPatch{Annotations: annotations}); err != nil {
-		p.logger().Warn("release wait: annotate failed", "build", b.Name, "err", err)
+		p.logger().Warn("deploy wait: annotate failed", "build", b.Name, "err", err)
 		return
 	}
 	if b.Annotations == nil {
 		b.Annotations = map[string]string{}
 	}
 	if reason == "" {
-		delete(b.Annotations, annReleaseWait)
+		delete(b.Annotations, key)
 	} else {
-		b.Annotations[annReleaseWait] = reason
+		b.Annotations[key] = reason
 	}
 }
 
@@ -60,7 +68,7 @@ const notDeployedMessage = "built, not deployed: a newer build is already live o
 // the build instead of retrying. A missing or unparseable job-succeeded
 // stamp never expires (older CRs, or the stamp patch failed).
 func promoteRetryExhausted(b *kube.KusoBuild, err error, now time.Time) bool {
-	if errors.Is(err, errReleaseStillRunning) {
+	if errors.Is(err, errReleaseStillRunning) || errors.Is(err, errAddonStarting) {
 		return false
 	}
 	since, perr := time.Parse(time.RFC3339, b.Annotations[annJobSucceeded])

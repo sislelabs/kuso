@@ -2,6 +2,7 @@ package builds
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -24,15 +25,24 @@ func (s *Service) identifyRepo(ctx context.Context, ns string, proj *kube.KusoPr
 			return repoURL, nil
 		}
 	} else if installationID == 0 && s.InstallResolver != nil {
-		if id, err := s.InstallResolver.ResolveInstallationForRepo(ctx, owner, repo); err == nil {
-			installationID = id
+		// Asked without the App, GitHub calls a private repository missing.
+		var err error
+		if installationID, err = s.InstallResolver.ResolveInstallationForRepo(ctx, owner, repo); err != nil {
+			return "", fmt.Errorf("find the GitHub App installation of %s/%s: %w", owner, repo, err)
 		}
 	}
 	id, fullName, err := li.LookupRepo(ctx, installationID, owner, repo)
 	if err != nil {
-		return "", fmt.Errorf("%w: github preflight failed for %s/%s: %v — install the kuso GitHub App on this repo's owner OR change the repo URL", ErrInvalid, owner, repo, err)
+		return "", repoLookupError(owner, repo, err)
 	}
 	return s.checkRepoIdentity(ctx, ns, proj, svc, repoURL, id, fullName)
+}
+
+func repoLookupError(owner, repo string, err error) error {
+	if errors.Is(err, ErrNoRepoAccess) {
+		return fmt.Errorf("%w: github preflight failed for %s/%s: %w — install the kuso GitHub App on this repo's owner OR change the repo URL", ErrInvalid, owner, repo, err)
+	}
+	return fmt.Errorf("%w (%s/%s): %w", ErrGitHubUnavailable, owner, repo, err)
 }
 
 // BoundRepoID is the GitHub id recorded for repoURL on the service or

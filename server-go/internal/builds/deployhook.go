@@ -226,6 +226,15 @@ func (s *Service) DeployedBranches(ctx context.Context, project, service string)
 	return out, nil
 }
 
+// WatchPaths returns the service's watch paths.
+func (s *Service) WatchPaths(ctx context.Context, project, service string) ([]string, error) {
+	svc, err := s.Kube.GetOwnedService(ctx, s.nsFor(ctx, project), project, project+"-"+service)
+	if err != nil {
+		return nil, fmt.Errorf("get service %s/%s: %w", project, service, err)
+	}
+	return svc.Spec.WatchPaths, nil
+}
+
 // CommitOnBranchChecker reports whether sha is a branch's head or one of
 // its ancestors. The github.Client wired as RepoAccess implements it.
 type CommitOnBranchChecker interface {

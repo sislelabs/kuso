@@ -110,7 +110,10 @@ func TestSecretValuesForBuild_SkipsConnIdentityFields(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	vals := s.secretValuesForBuild(context.Background(), "kuso", build)
+	vals, err := s.secretValuesForBuild(context.Background(), "kuso", build)
+	if err != nil {
+		t.Fatal(err)
+	}
 	got := redactSecrets("apk add postgresql16-client; pw S3cretPassw0rd", vals)
 	if got != "apk add postgresql16-client; pw [redacted]" {
 		t.Fatalf("redacted = %q", got)

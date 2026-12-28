@@ -61,7 +61,7 @@ func TestBranchDeleted_ReportsPreviewsThatNeverCameUp(t *testing.T) {
 	d := newDispatcher(t, branchProj("agent/*", 0), seedSvc("alpha", "api"), seedSvc("alpha", "web"), seedBranchEnv("api", "agent/x"))
 	d.DeleteEnvironment = func(context.Context, string, string) error { return nil } // closes api's own
 	got := recordRemoved(d)
-	if err := d.DispatchHookBranchPush(context.Background(), "alpha", "api", "agent/x", "", "", "", true, nil); err != nil {
+	if err := d.DispatchHookBranchPush(context.Background(), "alpha", "api", "agent/x", "", "", "", PushChanges{}, true, nil); err != nil {
 		t.Fatal(err)
 	}
 	if want := []string{"alpha " + kube.BranchEnvScopePrefix + kube.BranchSlug("agent/x") + " web"}; !slices.Equal(*got, want) {

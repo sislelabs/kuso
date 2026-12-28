@@ -41,7 +41,9 @@ func (k KubeCluster) Envs(ctx context.Context) ([]Env, error) {
 			continue
 		}
 		svc := svcByKey[e.Namespace+"/"+e.Spec.Service]
-		out = append(out, EnvOf(e, svc, rollout.CompletedAt(dep), desired(dep.Spec.Replicas)))
+		view := EnvOf(e, svc, rollout.CompletedAt(dep), desired(dep.Spec.Replicas))
+		view.ReplicaSet = rollout.CurrentReplicaSet(dep)
+		out = append(out, view)
 	}
 	return out, nil
 }
@@ -179,16 +181,22 @@ func lost(t *corev1.ContainerStateTerminated) bool {
 	return t.Reason == failures.ReasonContainerLost || t.Reason == "ContainerStatusUnknown"
 }
 
+// nodeSettle is how long after a node came back what an app needs may still
+// be starting. A crash after that is the app's own.
+const nodeSettle = 5 * time.Minute
+
 // nodeCaused reports whether a container on a node that was back at back
 // ended because of the outage: it was lost, stopped by a signal on the way
-// down, or failed after the node came back, when what it needs may still
-// have been starting. Running out of memory is always the app's own.
+// down, or failed within nodeSettle of the node coming back. Running out of
+// memory is always the app's own.
 func nodeCaused(t *corev1.ContainerStateTerminated, back time.Time) bool {
 	switch {
 	case t.Reason == "OOMKilled":
 		return false
-	case lost(t), !t.FinishedAt.Time.Before(back):
+	case lost(t):
 		return true
+	case !t.FinishedAt.Time.Before(back):
+		return t.FinishedAt.Time.Before(back.Add(nodeSettle))
 	}
 	return t.ExitCode == 0 || t.ExitCode == 137 || t.ExitCode == 143
 }
