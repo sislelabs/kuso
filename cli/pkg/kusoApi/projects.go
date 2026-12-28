@@ -465,9 +465,10 @@ func (k *KusoClient) Apply(project string, yamlBody []byte, dryRun, rotateSecret
 }
 
 // ApplyOptions are the apply endpoint's switches. AdoptData brings back the
-// kept data of addons the plan would create.
+// kept data of addons the plan would create. FirstBuild starts the first
+// build of every service the apply creates.
 type ApplyOptions struct {
-	DryRun, RotateSecrets, AdoptData bool
+	DryRun, RotateSecrets, AdoptData, FirstBuild bool
 }
 
 // ApplyWith POSTs a kuso.yaml body with every switch.
@@ -482,6 +483,9 @@ func (k *KusoClient) ApplyWith(project string, yamlBody []byte, opts ApplyOption
 	}
 	if opts.AdoptData {
 		q = append(q, "adoptData=1")
+	}
+	if opts.FirstBuild {
+		q = append(q, "firstBuild=1")
 	}
 	if len(q) > 0 {
 		url += "?" + strings.Join(q, "&")

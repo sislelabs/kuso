@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -23,6 +25,7 @@ var (
 	applyOutput        string
 	applyWait          bool
 	applyWaitTimeout   time.Duration
+	applyNoBuild       bool
 )
 
 func init() {
@@ -34,6 +37,7 @@ func init() {
 	applyCmd.Flags().StringVarP(&applyOutput, "output", "o", "text", "output format [text, json]")
 	applyCmd.Flags().BoolVar(&applyWait, "wait", false, "block until every service's production is serving; non-zero exit if pods fail")
 	applyCmd.Flags().DurationVar(&applyWaitTimeout, "wait-timeout", 10*time.Minute, "with --wait, how long to wait")
+	applyCmd.Flags().BoolVar(&applyNoBuild, "no-build", false, "don't start the first build of the services this creates (set secrets first, then kuso build trigger)")
 	rootCmd.AddCommand(applyCmd)
 }
 
@@ -51,6 +55,9 @@ returns the plan but doesn't write anything.
 
 The file's "project:" field selects the target project — no flag
 needed.
+
+A service it creates from a repo starts its first build, unless you pass
+--no-build.
 
 With "prune: true" in the file, services, addons and project crons
 missing from it are deleted (addon data is not recoverable). A service's
@@ -105,7 +112,7 @@ is not a terminal).`,
 		}
 
 		resp, err := api.ApplyWith(project, body, kusoApi.ApplyOptions{
-			DryRun: applyDryRun, RotateSecrets: applyRotateSecrets, AdoptData: applyAdoptData,
+			DryRun: applyDryRun, RotateSecrets: applyRotateSecrets, AdoptData: applyAdoptData, FirstBuild: !applyNoBuild,
 		})
 		if err != nil {
 			return fmt.Errorf("apply: %w", err)
@@ -117,22 +124,72 @@ is not a terminal).`,
 			if err := applyResultJSON(resp.Body(), applyDryRun); err != nil {
 				return err
 			}
-		} else if err := printApplyResult(resp.Body(), applyDryRun); err != nil {
-			return err
+		} else {
+			err := printApplyResult(resp.Body(), applyDryRun)
+			fmt.Print(firstBuildLines(project, resp.Body()))
+			if err != nil {
+				return err
+			}
 		}
 		if !applyWait || applyDryRun {
 			return nil
 		}
-		return progressToStderr(cmd, func() error {
-			if err := waitRollout(project, nil, []string{"production"}, applyWaitTimeout); err != nil {
-				return err
-			}
-			if msg := rolloutDone(project, ""); msg != "" {
-				fmt.Println(msg)
-			}
-			return nil
-		})
+		return progressToStderr(cmd, func() error { return waitApplied(project, resp.Body()) })
 	},
+}
+
+// waitApplied waits for the first builds the apply started, then for every
+// production to serve.
+func waitApplied(project string, result []byte) error {
+	var res struct {
+		Plan        applyPlan                     `json:"plan"`
+		FirstBuilds map[string]*serviceFirstBuild `json:"firstBuilds"`
+	}
+	if err := json.Unmarshal(result, &res); err != nil {
+		return fmt.Errorf("decode: %w", err)
+	}
+	until := pollNow().Add(applyWaitTimeout)
+	left := func() time.Duration { return max(until.Sub(pollNow()), time.Second) }
+	var services []string
+	if applyNoBuild && len(res.Plan.ServicesToCreate) > 0 {
+		services = slices.Concat(res.Plan.ServicesToUpdate, res.Plan.ServicesUnchanged)
+		fmt.Printf("not waiting for %s: no first build was started (--no-build)\n", strings.Join(res.Plan.ServicesToCreate, ", "))
+		if len(services) == 0 {
+			return nil
+		}
+	}
+	for _, name := range slices.Sorted(maps.Keys(res.FirstBuilds)) {
+		if fb := res.FirstBuilds[name]; !fb.Triggered {
+			return &rolloutError{state: "build_failed", msg: fmt.Sprintf("the first build of %s did not start: %s", name, fb.Error)}
+		}
+		if err := waitBuild(project, name, "", false, left()); err != nil {
+			return err
+		}
+	}
+	if err := waitRollout(project, services, []string{"production"}, left()); err != nil {
+		return err
+	}
+	if msg := rolloutDone(project, ""); msg != "" {
+		fmt.Println(msg)
+	}
+	return nil
+}
+
+// firstBuildLines says what the created services are waiting for.
+func firstBuildLines(project string, body []byte) string {
+	var res struct {
+		FirstBuilds map[string]*serviceFirstBuild `json:"firstBuilds"`
+	}
+	_ = json.Unmarshal(body, &res)
+	var b strings.Builder
+	for _, name := range slices.Sorted(maps.Keys(res.FirstBuilds)) {
+		if fb := res.FirstBuilds[name]; fb.Triggered {
+			fmt.Fprintf(&b, "%s: first build started. Wait until it serves with: kuso build wait %s %s\n", name, project, name)
+		} else {
+			fmt.Fprintf(&b, "%s: first build did not start: %s. Start it with: kuso build trigger %s %s\n", name, fb.Error, project, name)
+		}
+	}
+	return b.String()
 }
 
 // confirmApplyDeletes fetches the server's plan for body and, when it

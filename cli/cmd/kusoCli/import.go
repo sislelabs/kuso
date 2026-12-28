@@ -151,7 +151,7 @@ without a default or bare "- KEY" pass-through env (override with
 				return fmt.Errorf("create project failed: %w", checkRespErr(pr, nil))
 			}
 		}
-		resp, err := api.ApplyConfig(doc.Project, yamlOut, importDryRun, false)
+		resp, err := api.ApplyWith(doc.Project, yamlOut, kusoApi.ApplyOptions{DryRun: importDryRun, FirstBuild: true})
 		if err != nil {
 			return fmt.Errorf("apply: %w", err)
 		}
@@ -161,7 +161,9 @@ without a default or bare "- KEY" pass-through env (override with
 		if asJSON {
 			return applyResultJSON(resp.Body(), importDryRun)
 		}
-		return printApplyResult(resp.Body(), importDryRun)
+		err = printApplyResult(resp.Body(), importDryRun)
+		fmt.Print(firstBuildLines(doc.Project, resp.Body()))
+		return err
 	},
 }
 
