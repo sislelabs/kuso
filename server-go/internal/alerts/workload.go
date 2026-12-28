@@ -176,7 +176,7 @@ func (e *Engine) archivedBuilds(ctx context.Context, r *db.AlertRule, live []kub
 // buildsForEnv keeps the builds that deploy to an env the rule names, and
 // the services that have one.
 func (e *Engine) buildsForEnv(ctx context.Context, r *db.AlertRule, all []kube.KusoBuild, svcs []kube.KusoService) ([]kube.KusoBuild, map[string]bool, error) {
-	envs, err := e.Kube.ListKusoEnvironments(ctx, "")
+	envs, err := e.Kube.ListProjectEnvironments(ctx, "", r.Project)
 	if err != nil {
 		return nil, nil, fmt.Errorf("list environments: %w", err)
 	}
