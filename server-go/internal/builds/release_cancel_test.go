@@ -6,6 +6,7 @@ import (
 	"time"
 
 	batchv1 "k8s.io/api/batch/v1"
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/kube"
@@ -88,5 +89,46 @@ func TestPoller_CancelDuringReleaseHookBlocksPromote(t *testing.T) {
 	}
 	if env.Spec.Image != nil && env.Spec.Image.Tag == "abc" {
 		t.Errorf("cancelled build's image promoted to production: %+v", env.Spec.Image)
+	}
+}
+
+// A hook whose pod still pulls its image has changed nothing yet, so cancel
+// removes it; one whose command runs is left alone.
+func TestCancel_RemovesAReleaseHookThatHasNotStarted(t *testing.T) {
+	t.Parallel()
+	waiting := corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: "PodInitializing"}}
+	running := corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}
+	for name, tc := range map[string]struct {
+		statuses []corev1.ContainerStatus
+		kept     bool
+	}{
+		"not scheduled": {nil, false},
+		"waiting":       {[]corev1.ContainerStatus{{Name: "release", State: waiting}}, false},
+		"running":       {[]corev1.ContainerStatus{{Name: "release", State: running}}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := fakeService(t, seedBuild(&kube.KusoBuild{
+				ObjectMeta: metav1.ObjectMeta{Name: "alpha-api-abc", Namespace: "kuso"},
+				Spec: kube.KusoBuildSpec{Project: "alpha", Service: "alpha-api", Ref: "abc",
+					Image: &kube.KusoImage{Repository: "registry/alpha/api", Tag: "abc"}},
+			}), seedService("alpha", "api"), seedEnvWithRelease("alpha", "api", []string{"migrate"}))
+			ctx := context.Background()
+			jobs := s.Kube.Clientset.BatchV1().Jobs("kuso")
+			if _, err := jobs.Create(ctx, &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "rel", Namespace: "kuso",
+				Labels: map[string]string{"kuso.sislelabs.com/role": "release", "kuso.sislelabs.com/service": "alpha-api", "kuso.sislelabs.com/release-tag": "abc"}},
+				Status: batchv1.JobStatus{Active: 1}}, metav1.CreateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.Kube.Clientset.CoreV1().Pods("kuso").Create(ctx, &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "rel-x", Namespace: "kuso",
+				Labels: map[string]string{"job-name": "rel"}}, Status: corev1.PodStatus{ContainerStatuses: tc.statuses}}, metav1.CreateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.Cancel(ctx, "alpha", "api", "alpha-api-abc"); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := jobs.Get(ctx, "rel", metav1.GetOptions{}); (err == nil) != tc.kept {
+				t.Errorf("hook kept = %v, want %v", err == nil, tc.kept)
+			}
+		})
 	}
 }
