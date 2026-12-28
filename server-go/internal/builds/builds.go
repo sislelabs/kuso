@@ -3873,6 +3873,11 @@ func (p *Poller) promoteImageCount(ctx context.Context, ns string, b *kube.KusoB
 				"env", e.Name, "build", b.Name, "buildTrigger", bTrigger, "envPromotedAt", prev)
 			continue
 		}
+		if addon := p.startingAddon(ctx, ns, e, time.Now()); addon != "" {
+			p.noteWait(ctx, ns, b, annAddonWait, addon)
+			return matched, fmt.Errorf("%w: %s waits for %s", errAddonStarting, e.Name, addon)
+		}
+		p.noteWait(ctx, ns, b, annAddonWait, "")
 		// Release-hook gate: if the env carries a release command,
 		// run it as a Job against the NEW image BEFORE patching the
 		// env's image tag. On non-zero exit (or timeout) the build
@@ -4542,7 +4547,7 @@ func (p *Poller) promoteDetached(ctx context.Context, ns string, b *kube.KusoBui
 		// context so leadership loss unwinds it.
 		wctx, cancel := context.WithTimeout(ctx, promoteAsyncTimeout)
 		defer cancel()
-		if err := step(wctx, ns, build); err != nil && !apierrors.IsNotFound(err) {
+		if err := step(wctx, ns, build); err != nil && !apierrors.IsNotFound(err) && !errors.Is(err, errAddonStarting) {
 			// Non-terminal build + logged error: the next tick retries.
 			p.logger().Warn("build promote (async) failed; will retry next tick",
 				"build", build.Name, "ns", ns, "err", err)
