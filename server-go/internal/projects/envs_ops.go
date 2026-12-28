@@ -688,14 +688,6 @@ func (s *Service) undoEnvClones(ctx context.Context, ns, project, scope string) 
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 25*time.Second)
 	defer cancel()
 	log := slog.With("project", project, "env", scope)
-	users, err := s.liveEnvsInScope(ctx, ns, project, scope, "")
-	if err != nil {
-		log.Warn("create env: could not undo the env's addons", "err", err)
-		return
-	}
-	if len(users) > 0 {
-		return
-	}
 	clones, err := s.envScopeClones(ctx, ns, project, scope)
 	if err != nil {
 		log.Warn("create env: could not undo the env's addons", "err", err)
@@ -713,9 +705,19 @@ func (s *Service) undoEnvClones(ctx context.Context, ns, project, scope string) 
 	}
 	var deleted []string
 	for i := range clones {
+		// Asked for each one, after the wait: a sibling service's env may have
+		// come into the scope meanwhile, and it uses the same addons.
+		users, err := s.liveEnvsInScope(ctx, ns, project, scope, "")
+		if err != nil {
+			log.Warn("create env: could not undo the env's addons", "err", err)
+			break
+		}
+		if len(users) > 0 {
+			break
+		}
 		name := clones[i].GetName()
 		instance, _, _ := unstructured.NestedString(clones[i].Object, "spec", "useInstanceAddon")
-		err := s.cleanupInstanceClone(ctx, project, name, clones[i].GetLabels(), instance)
+		err = s.cleanupInstanceClone(ctx, project, name, clones[i].GetLabels(), instance)
 		if derr := s.Kube.DeleteKusoAddon(ctx, ns, name); derr != nil && !apierrors.IsNotFound(derr) {
 			err = errors.Join(err, derr)
 		}
