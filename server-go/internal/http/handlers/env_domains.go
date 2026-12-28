@@ -100,7 +100,7 @@ func (h *ProjectsHandler) RemoveEnvDomain(w http.ResponseWriter, r *http.Request
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleEditor) {
 		return
 	}
-	updated, err := h.Svc.RemoveEnvDomain(ctx, project, chi.URLParam(r, "service"), chi.URLParam(r, "env"), chi.URLParam(r, "host"))
+	updated, err := h.Svc.UnbindEnvDomain(ctx, project, chi.URLParam(r, "service"), chi.URLParam(r, "env"), chi.URLParam(r, "host"))
 	if err != nil {
 		h.fail(w, "remove env domain", err)
 		return

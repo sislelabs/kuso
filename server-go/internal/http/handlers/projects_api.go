@@ -95,7 +95,7 @@ type ProjectsAPI interface {
 	// Per-env custom domains (v0.16.19). Replaces the service-level
 	// spec.domains propagation that used to clobber sibling envs.
 	PutEnvDomain(ctx context.Context, project, service, envName string, d projects.EnvDomain) (*kube.KusoEnvironment, error)
-	RemoveEnvDomain(ctx context.Context, project, service, envName, host string) (*kube.KusoEnvironment, error)
+	UnbindEnvDomain(ctx context.Context, project, service, envName, host string) (*kube.KusoEnvironment, error)
 	SetEnvDomains(ctx context.Context, project, service, envName string, hosts []string) (*kube.KusoEnvironment, error)
 	GetEnvAccess(ctx context.Context, project, service, envName string) (*projects.EnvAccess, error)
 	GetEnvOverrides(ctx context.Context, project, service, envName string) (*projects.EnvOverrides, error)

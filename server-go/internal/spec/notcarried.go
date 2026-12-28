@@ -1,12 +1,14 @@
 package spec
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
 	"unicode"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/projects"
 )
 
 // A CR field is either in the file or in one of these lists; anything else
@@ -106,7 +108,46 @@ func (f *File) serviceNotCarried(name string, cr kube.KusoService) {
 			also = append(also, "env."+e.Name)
 		}
 	}
+	if !cr.Spec.TCPLiveness && cr.Spec.Runtime != "worker" {
+		also = append(also, "tcpLiveness off") // a new service gets it on
+	}
 	f.notCarried("service "+name, cr.Spec, serviceCarried, also...)
+}
+
+// environmentAccessNotCarried names each environment's own hosts and what
+// stands in front of it, production included. Previews are made anew.
+func (f *File) environmentAccessNotCarried(project string, envs []kube.KusoEnvironment, domains map[string][]kube.KusoDomain) {
+	for i := range envs {
+		e := &envs[i]
+		if e.Spec.Project != project || kube.IsPreviewEnv(e) {
+			continue
+		}
+		group, svc := cmp.Or(e.Labels[kube.LabelEnv], "production"), projects.EnvSourceService(project, e)
+		var own []string
+		hosts := slices.Clone(e.Spec.AdditionalHosts)
+		for _, w := range e.Spec.WildcardDomains {
+			hosts = append(hosts, w.Host)
+		}
+		for _, h := range hosts {
+			inFile := group == "production" && slices.ContainsFunc(domains[svc], func(d kube.KusoDomain) bool { return strings.EqualFold(d.Host, h) })
+			if !inFile {
+				own = append(own, "domain "+h)
+			}
+		}
+		if e.Spec.BasicAuthSecret != "" {
+			own = append(own, "password")
+		}
+		if e.Spec.IPAllowList != nil {
+			own = append(own, "ipAllowList")
+		}
+		if e.Spec.Maintenance != nil {
+			own = append(own, "maintenance")
+		}
+		if len(own) > 0 {
+			slices.Sort(own)
+			f.NotCarried = append(f.NotCarried, "environment "+group+", service "+svc+": "+strings.Join(own, ", "))
+		}
+	}
 }
 
 // environmentsNotCarried names the settings environments keep as their own.
