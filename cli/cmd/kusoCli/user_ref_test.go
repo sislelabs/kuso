@@ -20,6 +20,10 @@ func TestUserCommandsTakeAUsername(t *testing.T) {
 			_, _ = w.Write([]byte(`[{"id":"u-123","username":"ana"}]`))
 			return
 		}
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"data":[{"id":"u-123"}]}`))
+			return
+		}
 		mu.Lock()
 		got = append(got, r.Method+" "+r.URL.Path)
 		mu.Unlock()

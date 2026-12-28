@@ -65,8 +65,29 @@ By default the listener picks a free local port. Use --port to pin it.`,
   psql "postgres://kuso:<password>@localhost:5433/myproj"`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if err := probeTunnel(args[0], args[1]); err != nil {
+			return err
+		}
 		return runPortForward(args[0], args[1], pfBindAddr, pfLocalPort, "")
 	},
+}
+
+// probeTunnel opens one stream and closes it. Each connection dials its own,
+// so an unknown addon or an expired login would otherwise show only once a
+// client connects.
+func probeTunnel(project, addon string) error {
+	if api == nil {
+		return fmt.Errorf("not logged in; run 'kuso login' first")
+	}
+	wsURL, err := buildPortForwardURL(tunnelKey{Project: project, Addon: addon})
+	if err != nil {
+		return err
+	}
+	ws, err := dialTunnel(context.Background(), wsURL, api.BearerToken())
+	if err != nil {
+		return err
+	}
+	return ws.Close()
 }
 
 var (

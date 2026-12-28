@@ -117,3 +117,25 @@ func TestStreamLogs_ErrorFrameFailsCommand(t *testing.T) {
 		t.Fatalf("want error carrying the server message, got %v", err)
 	}
 }
+
+// gorilla's own error is only "bad handshake"; the answer says why.
+func TestRefusedStreamsSayWhy(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.Contains(r.URL.Path, "/addons/") {
+			http.Error(w, `{"error":"addon nope not found"}`, http.StatusNotFound)
+			return
+		}
+		http.Error(w, `{"error":"session expired"}`, http.StatusUnauthorized)
+	}))
+	defer srv.Close()
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "test-token")
+	defer func() { api = nil }()
+
+	if err := streamLogs("p", "s", "production", 10); err == nil || !strings.Contains(err.Error(), "session expired") || !strings.Contains(err.Error(), "kuso login") {
+		t.Errorf("logs -f: %v", err)
+	}
+	if _, err := runRoot(t, "db", "pf", "p", "nope"); err == nil || !strings.Contains(err.Error(), "addon nope not found") {
+		t.Errorf("db pf: %v", err)
+	}
+}

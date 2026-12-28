@@ -245,6 +245,13 @@ func runKubectlShell(project, service string) error {
 		return fmt.Errorf("no pods running for %s/%s in env %s", project, service, shellEnv)
 	}
 	target := pickShellPod(info.Pods, shellPod)
+	if target == "" {
+		names := make([]string, 0, len(info.Pods))
+		for _, p := range info.Pods {
+			names = append(names, p.Name)
+		}
+		return fmt.Errorf("pod %s isn't running for %s/%s in env %s; running: %s", shellPod, project, service, shellEnv, strings.Join(names, ", "))
+	}
 
 	kArgs := []string{"--context", shellContext, "-n", info.Namespace, "exec", "-it", target}
 	if shellContainer != "" {
@@ -265,9 +272,9 @@ type kubectlShellPod struct {
 	Current bool   `json:"current"`
 }
 
-// pickShellPod is the server's pickPod: the named pod, else a Ready pod of
-// the current ReplicaSet (an old one's pod stays Ready while it drains), else
-// any Ready pod, else the first.
+// pickShellPod is the server's pickPod: the named pod, "" when it is gone.
+// With no name, a Ready pod of the current ReplicaSet (an old one's pod stays
+// Ready while it drains), else any Ready pod, else the first.
 func pickShellPod(pods []kubectlShellPod, want string) string {
 	for _, match := range []func(kubectlShellPod) bool{
 		func(p kubectlShellPod) bool { return want != "" && p.Name == want },
@@ -279,6 +286,9 @@ func pickShellPod(pods []kubectlShellPod, want string) string {
 				return p.Name
 			}
 		}
+	}
+	if want != "" {
+		return ""
 	}
 	return pods[0].Name
 }
