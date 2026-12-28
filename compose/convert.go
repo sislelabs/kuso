@@ -189,6 +189,7 @@ func ConvertWith(proj *types.Project, projectName string, opts Options) (*Doc, *
 	}
 	findPorts(names, services, apps, proj, opts)
 	findDatabases(names, services, addonByCompose)
+	addons := indexDatastores(addonByCompose)
 
 	for _, name := range names {
 		svc := services[name]
@@ -197,7 +198,7 @@ func ConvertWith(proj *types.Project, projectName string, opts Options) (*Doc, *
 			doc.Addons = append(doc.Addons, convertAddon(svc, slug, kind, version, rep))
 			continue
 		}
-		doc.Services = append(doc.Services, convertService(svc, slug, names, addonByCompose, apps, proj, opts, rep))
+		doc.Services = append(doc.Services, convertService(svc, slug, names, addons, apps, proj, opts, rep))
 	}
 	flagSharedVolumes(proj, names, addonByCompose, rep)
 
@@ -304,7 +305,7 @@ func convertAddon(svc types.ServiceConfig, slug, kind, version string, rep *Repo
 	return a
 }
 
-func convertService(svc types.ServiceConfig, slug string, names []string, addons map[string]addonRef, apps map[string]*appRef, proj *types.Project, opts Options, rep *Report) Service {
+func convertService(svc types.ServiceConfig, slug string, names []string, addons *datastores, apps map[string]*appRef, proj *types.Project, opts Options, rep *Report) Service {
 	out := Service{Name: slug}
 	addons, apps = withLinks(svc, addons, apps)
 	app := apps[svc.Name]
@@ -526,14 +527,13 @@ func portString(p types.ServicePortConfig) string {
 	return strconv.FormatUint(uint64(p.Target), 10)
 }
 
-func convertEnv(svc types.ServiceConfig, addons map[string]addonRef, apps map[string]*appRef, rep *Report) map[string]string {
+func convertEnv(svc types.ServiceConfig, addons *datastores, apps map[string]*appRef, rep *Report) map[string]string {
 	noteEnvFiles(svc, rep)
 	if len(svc.Environment) == 0 {
 		return nil
 	}
 	env := map[string]string{}
-	ordered := sortedAddons(addons)
-	groups := addonGroups(svc.Environment, ordered)
+	groups := addonGroups(svc.Environment, addons)
 	keys := make([]string, 0, len(svc.Environment))
 	for k := range svc.Environment {
 		keys = append(keys, k)
@@ -573,10 +573,10 @@ func convertEnv(svc types.ServiceConfig, addons map[string]addonRef, apps map[st
 		if a, ok := groups[prefix]; ok {
 			ch, ok = chooseGrouped(k, val, a)
 			if !ok {
-				ch = chooseAddonEnv(k, val, ordered)
+				ch = chooseAddonEnv(k, val, addons)
 			}
 		} else {
-			ch = chooseAddonEnv(k, val, ordered)
+			ch = chooseAddonEnv(k, val, addons)
 		}
 		switch {
 		case ch.ref != "" && ch.flag:
@@ -590,8 +590,8 @@ func convertEnv(svc types.ServiceConfig, addons map[string]addonRef, apps map[st
 			rep.flag(svc.Name, "env %s looks like it points at addon `%s`: %s", k, ch.addon.slug, ch.why)
 		default:
 			env[k] = val
-			for _, name := range addressedNames(val, addonNames(addons)) {
-				rep.flag(svc.Name, "env %s names datastore `%s`, which doesn't resolve in kuso — kept as is; point it at the right `${{ %s.<KEY> }}` by hand", k, name, addonNames(addons)[name].slug)
+			for _, name := range addressedNames(val, addons.names) {
+				rep.flag(svc.Name, "env %s names datastore `%s`, which doesn't resolve in kuso — kept as is; point it at the right `${{ %s.<KEY> }}` by hand", k, name, addons.names[name].slug)
 			}
 		}
 	}

@@ -53,3 +53,41 @@ func TestApplyWaitFollowsTheFirstBuild(t *testing.T) {
 		t.Fatalf("err = %v, query %q\n%s", err, applied, out)
 	}
 }
+
+// A v0.60 server ignores firstBuild and leaves firstBuilds out: the created
+// service needs a build, and waiting for it would only time out.
+func TestApplyOnAServerWithoutFirstBuilds(t *testing.T) {
+	file := t.TempDir() + "/kuso.yml"
+	if err := os.WriteFile(file, []byte("project: p\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fakeClock(t)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/apply"):
+			_, _ = io.WriteString(w, `{"plan":{"servicesToCreate":["web","img"]}}`)
+		case strings.HasSuffix(r.URL.Path, "/services/web"):
+			_, _ = io.WriteString(w, `{"spec":{"runtime":"dockerfile","repo":{"url":"https://example.com/r"}}}`)
+		case strings.HasSuffix(r.URL.Path, "/services/img"):
+			_, _ = io.WriteString(w, `{"spec":{"runtime":"image"}}`)
+		case strings.HasSuffix(r.URL.Path, "/envs"):
+			env := func(svc, state string) string {
+				return `{"metadata":{"name":"p-` + svc + `-production","labels":{"kuso.sislelabs.com/env":"production"}},"spec":{"service":"p-` + svc + `","kind":"production"},"status":{"state":"` + state + `"}}`
+			}
+			_, _ = io.WriteString(w, `[`+env("web", "not_deployed")+`,`+env("img", "running")+`]`)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer srv.Close()
+	t.Cleanup(func() { api = nil; rolloutWant = nil })
+	api = new(kusoApi.KusoClient)
+	api.Init(srv.URL, "")
+	var err error
+	out := captureStdout(t, func() { _, err = runRoot(t, "apply", file, "--yes", "--wait") })
+	if err != nil || !strings.Contains(out, "web: this server doesn't start first builds on apply. Start it with: kuso build trigger p web") ||
+		!strings.Contains(out, "not waiting for web:") || strings.Contains(out, "img: ") {
+		t.Fatalf("err = %v\n%s", err, out)
+	}
+}

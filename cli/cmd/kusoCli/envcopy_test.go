@@ -325,6 +325,25 @@ func TestServiceDeleteNamesItsEnvironments(t *testing.T) {
 	}
 }
 
+// A server before v0.61 deletes the copies along, so a delete that can't see
+// them isn't sent.
+func TestServiceDeleteNeedsTheListOfCopies(t *testing.T) {
+	t.Cleanup(func() { serviceDeleteYes, api = false, nil })
+	deleted := false
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		deleted = deleted || r.Method == http.MethodDelete
+		if r.Method == http.MethodGet {
+			w.WriteHeader(http.StatusInternalServerError)
+		}
+	}))
+	defer srv.Close()
+	api = new(kusoApi.KusoClient)
+	api.Init(srv.URL, "")
+	if _, err := runRoot(t, "service", "delete", "shop", "web", "--yes"); err == nil || deleted || !strings.Contains(err.Error(), "nothing was deleted") {
+		t.Fatalf("deleted=%v, err = %v", deleted, err)
+	}
+}
+
 // The old environment spellings still run and name the new command, which
 // takes the same arguments.
 func TestOldEnvironmentSpellingsNameTheNewCommand(t *testing.T) {

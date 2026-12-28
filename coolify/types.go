@@ -18,7 +18,7 @@ type Project struct {
 	Description string `json:"description"`
 	// Environments populates only on the per-project endpoint, not
 	// on the list endpoint. We use it for project→env mapping.
-	Environments []Environment `json:"environments,omitempty"`
+	Environments capped[Environment] `json:"environments,omitempty"`
 }
 
 type Environment struct {
@@ -83,7 +83,8 @@ type Application struct {
 	// Coolify serves these on their own endpoints; Snapshot fills them in.
 	Storages       []string `json:"-"` // one description per volume or file mount
 	ScheduledTasks []string `json:"-"`
-	// Unchecked names what Snapshot could not read about the app.
+	// Unchecked names what Snapshot could not read about the app, or left
+	// out because there was too much of it.
 	Unchecked []string `json:"-"`
 }
 

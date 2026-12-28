@@ -416,7 +416,7 @@ func (c *Client) Raw(ctx context.Context, method, path string, body []byte) (int
 	if body != nil {
 		rdr = strings.NewReader(string(body))
 	}
-	req, err := http.NewRequestWithContext(ctx, method, c.cfg.URL+path, rdr)
+	req, err := http.NewRequestWithContext(ctx, method, c.cfg.URL+proposePath(ctx, method, path), rdr)
 	if err != nil {
 		return 0, nil, fmt.Errorf("build request: %w", err)
 	}
@@ -430,6 +430,7 @@ func (c *Client) Raw(ctx context.Context, method, path string, body []byte) (int
 	}
 	defer resp.Body.Close()
 	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	recordProposal(ctx, resp.StatusCode, respBody)
 	return resp.StatusCode, respBody, nil
 }
 

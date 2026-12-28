@@ -116,7 +116,7 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `run_status`        | a run's phase and failure reason, to follow a `run` to completion (read-only) |
 | `exec`              | one command in a running pod of a service (argv, no TTY): exit code, stdout, stderr; project admin, `confirm: true`; refused while `kuso.shell.disabled` is set |
 | `plan`              | diff a kuso.yaml against live state (read-only) |
-| `apply`             | reconcile kuso.yaml (mutating; `confirm: true` when the YAML sets `prune: true` or the plan has a destructive field change such as a dropped volume or domain — other creates/updates apply without it, so `plan` first) |
+| `apply`             | reconcile kuso.yaml (mutating; `confirm: true` when the YAML sets `prune: true` or the plan has a destructive field change such as a dropped volume or domain — other creates/updates apply without it, so `plan` first). A service it creates from a repo starts its first build unless `noBuild: true` |
 | `list_builds`       | recent builds for a service, newest first (read-only) |
 | `wait`              | block until a change serves, or a build, run or backup job ends; FAILED carries the reason (read-only) |
 | `undo`              | put back what the newest settings or variable change replaced (mutating; `confirm: true`; without it, names the change) |
@@ -134,10 +134,10 @@ All tools are project-shaped (intent-grouped, not REST-mirrored). Registered tod
 | `manage_cron`       | add, edit, run or delete a cron (mutating; `confirm: true`; delete also needs `confirmName`) |
 | `domain_status`     | DNS and certificate state per hostname (read-only) |
 | `manage_domain`     | add or remove a hostname, one path of it, or a redirect (mutating; `confirm: true`; remove also needs `confirmName` and fails when the environment does not have the host) |
-| `manage_environment` | create or delete a staging-style environment of the whole project or, with `service`, of one service; change the branch it deploys; password, maintenance page, settings of its own (mutating; `confirm: true`; delete also needs `confirmName`) |
+| `manage_environment` | create or delete a staging-style environment of the whole project or, with `service`, of one service; change the branch it deploys; password, maintenance page, settings of its own (mutating; `confirm: true`; delete also needs `confirmName`, and without `service` it lists what goes and needs `wholeProject: true`) |
 | `list_backups`      | stored backups, recent backup/restore jobs, point-in-time recovery windows (read-only) |
 | `manage_backup`     | run or restore a backup; turn point-in-time recovery on or off and restore to a time (mutating; `confirm: true`; restore also needs `confirmName`) |
-| `manage_service`    | restart, stop, start, wake, scale, change settings with `set`, configure the deploy check, or delete (mutating; `confirm: true`). delete also needs `confirmName`; when environments run copies of the service, kuso refuses and names them until `withEnvironments: true` |
+| `manage_service`    | restart, stop, start, wake, scale, change settings with `set`, configure the deploy check, or delete (mutating; `confirm: true`). delete also needs `confirmName`; when environments run copies of the service, it refuses and names them until `withEnvironments: true`, whatever the server's version |
 | `sandbox`           | disposable pod in one environment: create, list, exec, cp, extend, delete (mutating; delete needs `confirm: true`) |
 | `change_requests`   | propose, list, show, approve or reject production changes that need a project admin (approve and reject need `confirm: true`) |
 | `trash`             | list, restore or purge what is in the recycle bin (restore and purge need `confirm: true`; purge also needs `confirmName`) |

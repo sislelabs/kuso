@@ -885,7 +885,10 @@ var serviceDeleteCmd = &cobra.Command{
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
 		project, name := args[0], stripPrefix(args[1], args[0]+"-")
-		copies, all, _ := envCopiesOf(project)
+		copies, all, err := envCopiesOf(project)
+		if err != nil && !serviceDeleteWithEnvs {
+			return fmt.Errorf("delete service: nothing was deleted: couldn't check for copies of %s in other environments: %w", name, err)
+		}
 		if !slices.Contains(all, name) {
 			name = args[1]
 		}

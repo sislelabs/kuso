@@ -332,7 +332,7 @@ var inviteAcceptCmd = &cobra.Command{
 	Long: `Redeem an invite token by creating a local account, the same as the
 signup page's username/password form. Doesn't need a login: pass the
 instance with --api (default: the current instance). The password needs
-at least 8 characters; usernames are lowercase letters, digits, '_' and
+8 characters to 72 bytes; usernames are lowercase letters, digits, '_' and
 '-'. To join with GitHub/OAuth instead, open the invite link in a browser.
 
 This doesn't touch your saved CLI session. Sign in as the new account
@@ -356,8 +356,8 @@ afterwards with 'kuso login --api <url> -u <username>'.`,
 		if err != nil {
 			return err
 		}
-		if len(pw) < 8 {
-			return fmt.Errorf("password must be at least 8 characters")
+		if err := checkNewPassword(pw); err != nil {
+			return err
 		}
 		// A fresh client with no bearer: the redeem route is public, and
 		// the caller's own session must not be attached to it.

@@ -4,9 +4,11 @@ package kusoCli
 
 import (
 	"bytes"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -93,12 +95,64 @@ func TestDotenvValue(t *testing.T) {
 		{"line1\nline2", "'line1\nline2'"},
 		{"a$b", "'a$b'"},
 		{"it's", `"it's"`},
-		{"it's \"q\"\n", "`it's \"q\"\n`"},
-		{"`it's` \"q\"", `"` + "`it's` " + `\"q\""`},
+		{"it's \"q\"\n", `"it's \"q\"` + "\n" + `"`},
+		{"`it's` \"q\"", `"\` + "`it's\\` " + `\"q\""`},
+		{"a&b", "'a&b'"},
 		{"", ""},
 	} {
 		if got := dotenvValue(c[0]); got != c[1] {
 			t.Errorf("%q: got %s, want %s", c[0], got, c[1])
+		}
+	}
+}
+
+// Sourcing a pulled file sets every value and runs none of them, and Node
+// reads back each one the command doesn't warn about.
+func TestDotenvIsSafeToSource(t *testing.T) {
+	marker := filepath.Join(t.TempDir(), "ran")
+	run := "touch " + marker
+	values := []string{
+		"it's `" + run + "`", "`" + run + "`", "it's $(" + run + ")", "x&" + run, "x;" + run, "it's \"; " + run + "; \"",
+		`it's \`, `it's \"; ` + run + `; \"`, "=ls", "x:=ls", "~root", "~", "a\nb's\n$HOME", "it's !x", `C:\dir\`, `a\\b`, "#x", "a #b", "é'ü", "*", "a=b==",
+	}
+	env := &kusoApi.ResolvedEnv{Vars: []kusoApi.ResolvedEnvVar{{Name: "X`" + run + "`", Value: "v"}}}
+	for i, v := range values {
+		env.Vars = append(env.Vars, kusoApi.ResolvedEnvVar{Name: fmt.Sprintf("V%d", i), Value: v})
+	}
+	file := filepath.Join(t.TempDir(), "env")
+	var b strings.Builder
+	if err := writeDotenv(&b, env); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(file, []byte(b.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, sh := range []string{"sh", "dash", "bash", "zsh"} {
+		if _, err := exec.LookPath(sh); err != nil {
+			continue
+		}
+		var print strings.Builder
+		for i := range values {
+			fmt.Fprintf(&print, `; printf '%%s\0' "$V%d"`, i)
+		}
+		out, err := exec.Command(sh, "-c", ". "+file+print.String()).CombinedOutput()
+		if got := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00"); err != nil || !slices.Equal(got, values) {
+			t.Errorf("%s: %v\n got %q\nwant %q", sh, err, got, values)
+		}
+		if _, err := os.Stat(marker); err == nil {
+			t.Fatalf("%s ran a value", sh)
+		}
+	}
+	if _, err := exec.LookPath("node"); err != nil {
+		return
+	}
+	for _, v := range values {
+		if dotenvMisread(v) {
+			continue
+		}
+		js := `process.stdout.write(require("util").parseEnv(process.argv[1]).V)`
+		if out, err := exec.Command("node", "-e", js, "V="+dotenvValue(v)+"\nW='x'\n").Output(); err != nil || string(out) != v {
+			t.Errorf("node read %q as %q (%v)", v, out, err)
 		}
 	}
 }

@@ -1,9 +1,9 @@
 package compose
 
 import (
+	"maps"
 	"regexp"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 
@@ -244,8 +244,9 @@ type envChoice struct {
 // does (a URL/DSN gets the kind's URL key). When name and value
 // disagree, or the kind has no key for the role, the literal is kept
 // and flagged — never a URL where the app expects a host.
-func chooseAddonEnv(name, val string, addons []addonRef) envChoice {
-	for _, a := range addons {
+func chooseAddonEnv(name, val string, d *datastores) envChoice {
+	for _, i := range d.candidates(name, val) {
+		a := d.ordered[i]
 		s := shapeFor(name, val, a)
 		if !s.any() {
 			continue
@@ -347,14 +348,59 @@ func orNone(k string) string {
 	return k
 }
 
-// sortedAddons gives chooseAddonEnv a deterministic scan order.
-func sortedAddons(m map[string]addonRef) []addonRef {
-	out := make([]addonRef, 0, len(m))
-	for _, a := range m {
-		out = append(out, a)
+// datastores is the addons of a compose file, indexed by what a variable's
+// value can match them on.
+type datastores struct {
+	// ordered makes the choice between two that both match deterministic.
+	ordered []addonRef
+	byName  map[string]addonRef // compose service name
+	names   map[string]addonRef // every name each has
+	// Positions in ordered.
+	byHost map[string][]int // lowercased name
+	byCred map[[2]string][]int
+}
+
+func indexDatastores(m map[string]addonRef) *datastores {
+	d := &datastores{byName: m, names: maps.Clone(m), byHost: map[string][]int{}, byCred: map[[2]string][]int{}}
+	d.ordered = slices.SortedFunc(maps.Values(m), func(a, b addonRef) int { return strings.Compare(a.composeName, b.composeName) })
+	for i, a := range d.ordered {
+		for _, n := range append([]string{a.composeName}, a.aliases...) {
+			key := strings.ToLower(n)
+			if at := d.byHost[key]; len(at) == 0 || at[len(at)-1] != i {
+				d.byHost[key] = append(at, i)
+			}
+			if _, taken := d.names[n]; !taken {
+				d.names[n] = a
+			}
+		}
+		for role, v := range a.creds {
+			d.byCred[[2]string{role, v}] = append(d.byCred[[2]string{role, v}], i)
+		}
 	}
-	sort.Slice(out, func(i, j int) bool { return out[i].composeName < out[j].composeName })
-	return out
+	return d
+}
+
+// addressed returns the datastores val names as a URL's host, as host:port or
+// bare, in order.
+func (d *datastores) addressed(val string) []int {
+	var out []int
+	for _, h := range urlHosts(val) {
+		out = append(out, d.byHost[strings.ToLower(h)]...)
+	}
+	out = append(out, d.byHost[strings.ToLower(val)]...)
+	if m := hostPortRE.FindStringSubmatch(val); m != nil {
+		out = append(out, d.byHost[strings.ToLower(m[1])]...)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
+}
+
+// candidates adds the datastores that declare val for name's role.
+func (d *datastores) candidates(name, val string) []int {
+	role, _ := nameRole(name)
+	out := append(d.addressed(val), d.byCred[[2]string{role, val}]...)
+	slices.Sort(out)
+	return slices.Compact(out)
 }
 
 // appRef is an app service other services may call by its compose name. port

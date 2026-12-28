@@ -70,7 +70,7 @@ func findPorts(names []string, services map[string]types.ServiceConfig, apps map
 			continue // a datastore: its config isn't imported
 		}
 		svc := services[caller]
-		_, apps := withLinks(svc, nil, apps)
+		_, apps := withLinks(svc, &datastores{}, apps)
 		aliases := slices.Sorted(maps.Keys(apps))
 		texts := []string{strings.Join(append(append([]string{}, svc.Entrypoint...), svc.Command...), " ")}
 		for _, k := range sortedKeys(svc.Environment) {

@@ -73,7 +73,7 @@ func TestChooseAddonEnv(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.addon.kind+"/"+c.name+"="+c.value, func(t *testing.T) {
-			ch := chooseAddonEnv(c.name, c.value, []addonRef{c.addon})
+			ch := chooseAddonEnv(c.name, c.value, indexDatastores(map[string]addonRef{c.addon.composeName: c.addon}))
 			if ch.ref != c.wantRef {
 				t.Errorf("ref = %q, want %q (why=%q)", ch.ref, c.wantRef, ch.why)
 			}
