@@ -242,6 +242,13 @@ export function useProductionRule(project: string, env?: string): string | undef
   return productionGate(role, env, data?.session.editorsMayEditProduction ?? false);
 }
 
+// useRequestsChange: what the caller changes in env goes to the project admins
+// as a change request instead of being made.
+export function useRequestsChange(project: string, env?: string): boolean {
+  const held = useProductionRule(project, env) !== undefined;
+  return useRequestMode(project) && held;
+}
+
 export function productionGate(
   role: "admin" | "editor" | "viewer" | "",
   env: string | undefined,
