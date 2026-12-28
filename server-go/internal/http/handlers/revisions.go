@@ -12,6 +12,8 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
@@ -114,11 +116,15 @@ func (h *ProjectsHandler) ListRevisions(w http.ResponseWriter, r *http.Request) 
 		h.fail(w, "list revisions", err)
 		return
 	}
-	// History outlives a deleted project, so only an empty result for a
-	// project that doesn't exist is a 404 (a typo, not "no revisions").
+	// History outlives what it is of, so only an empty result for a project
+	// or object that doesn't exist is a 404 (a typo, not "no revisions").
 	if len(out) == 0 && h.Svc != nil {
 		if _, gerr := h.Svc.Get(ctx, project); errors.Is(gerr, projects.ErrNotFound) {
 			h.fail(w, "list revisions", gerr)
+			return
+		}
+		if h.revisionObjectMissing(ctx, project, kind, name) {
+			writeErr(w, http.StatusNotFound, fmt.Sprintf("%s %s not found in project %s", kind, name, project))
 			return
 		}
 	}
@@ -160,6 +166,27 @@ func (h *ProjectsHandler) ListRevisions(w http.ResponseWriter, r *http.Request) 
 	h.markUndoable(ctx, project, out)
 	resolveRevisionActors(ctx, out, h.usernameForID)
 	writeJSON(w, http.StatusOK, out)
+}
+
+// revisionObjectMissing reports that project has no kind called name. A read
+// that fails, or a kind without objects of its own, says nothing.
+func (h *ProjectsHandler) revisionObjectMissing(ctx context.Context, project, kind, name string) bool {
+	gvr, ok := map[string]schema.GroupVersionResource{
+		"service": kube.GVRServices, "environment": kube.GVREnvironments, "addon": kube.GVRAddons, "cron": kube.GVRCrons,
+	}[kind]
+	if !ok || h.Kube == nil {
+		return false
+	}
+	ns := projectNamespace(ctx, h.Kube, h.Namespace, project)
+	if ns == "" {
+		return false
+	}
+	for _, cr := range []string{project + "-" + name, name} {
+		if _, err := lookupCR(ctx, h.Kube, gvr, ns, cr); !apierrors.IsNotFound(err) {
+			return false
+		}
+	}
+	return true
 }
 
 func (h *ProjectsHandler) resolveRevisionEnv(ctx context.Context, project, service, env string) (string, error) {

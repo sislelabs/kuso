@@ -113,86 +113,117 @@ func valueOr(v, def string) string {
 	return v
 }
 
-// chCommentRe strips SQL comments (block and line) so they can't be used to
-// break up a function name we're scanning for (fi/**/le is a CH syntax error,
-// but stripping comments first is cheap and removes the whole class).
-var chCommentRe = regexp.MustCompile(`(?s)/\*.*?\*/|--[^\n]*`)
-
-// chFuncCallRe matches a bareword identifier immediately followed by optional
-// whitespace and an open paren — i.e. a function call. ClickHouse accepts
-// `file ('x')` (whitespace before the paren), so a literal "file(" substring
-// scan is evadable; we normalize by extracting the function-name-before-paren.
-var chFuncCallRe = regexp.MustCompile(`([a-z0-9_]+)\s*\(`)
+// chFuncCallRe matches a name, quoted or not, followed by an open paren,
+// i.e. a function call; ClickHouse accepts `file ('x')` too.
+var chFuncCallRe = regexp.MustCompile("(?:`([^`]*)`|([a-z0-9_]+))\\s*\\(")
 
 // blockedFunctions maps a lowercased ClickHouse function name to the reason it
 // is denied. These reach the filesystem or the network (SSRF / local file
 // read), which readonly mode does NOT block (readonly only stops writes).
 var blockedFunctions = map[string]string{
-	"file":               "filesystem access (file table function)",
-	"url":                "outbound network (url table function)",
-	"urlcluster":         "outbound network (urlCluster table function)",
-	"remote":             "outbound network (remote table function)",
-	"remotesecure":       "outbound network (remoteSecure table function)",
-	"cluster":            "outbound network (cluster table function)",
-	"clusterallreplicas": "outbound network (clusterAllReplicas table function)",
-	"mysql":              "outbound network (mysql table function)",
-	"postgresql":         "outbound network (postgresql table function)",
-	"mongodb":            "outbound network (mongodb table function)",
-	"redis":              "outbound network (redis table function)",
-	"jdbc":               "outbound network (jdbc table function)",
-	"odbc":               "outbound network (odbc table function)",
-	"s3":                 "outbound network (s3 table function)",
-	"s3cluster":          "outbound network (s3Cluster table function)",
-	"hdfs":               "outbound network (hdfs table function)",
-	"hdfscluster":        "outbound network (hdfsCluster table function)",
-	"azureblobstorage":   "outbound network (azureBlobStorage table function)",
-	"deltalake":          "outbound network (deltaLake table function)",
-	"iceberg":            "outbound network (iceberg table function)",
-	"input":              "input() table function",
+	"file":                    "filesystem access (file table function)",
+	"url":                     "outbound network (url table function)",
+	"urlcluster":              "outbound network (urlCluster table function)",
+	"remote":                  "outbound network (remote table function)",
+	"remotesecure":            "outbound network (remoteSecure table function)",
+	"cluster":                 "outbound network (cluster table function)",
+	"clusterallreplicas":      "outbound network (clusterAllReplicas table function)",
+	"mysql":                   "outbound network (mysql table function)",
+	"postgresql":              "outbound network (postgresql table function)",
+	"mongodb":                 "outbound network (mongodb table function)",
+	"redis":                   "outbound network (redis table function)",
+	"jdbc":                    "outbound network (jdbc table function)",
+	"odbc":                    "outbound network (odbc table function)",
+	"s3":                      "outbound network (s3 table function)",
+	"s3cluster":               "outbound network (s3Cluster table function)",
+	"hdfs":                    "outbound network (hdfs table function)",
+	"hdfscluster":             "outbound network (hdfsCluster table function)",
+	"azureblobstorage":        "outbound network (azureBlobStorage table function)",
+	"deltalake":               "outbound network (deltaLake table function)",
+	"iceberg":                 "outbound network (iceberg table function)",
+	"filecluster":             "filesystem access (fileCluster function)",
+	"executable":              "filesystem access (executable function)",
+	"sqlite":                  "filesystem access (sqlite function)",
+	"catboostevaluate":        "filesystem access (catboostEvaluate function)",
+	"gcs":                     "outbound network (gcs table function)",
+	"gcscluster":              "outbound network (gcsCluster table function)",
+	"cosn":                    "outbound network (cosn table function)",
+	"oss":                     "outbound network (oss table function)",
+	"azureblobstoragecluster": "outbound network (azureBlobStorageCluster table function)",
+	"icebergs3":               "outbound network (icebergS3 table function)",
+	"icebergs3cluster":        "outbound network (icebergS3Cluster table function)",
+	"icebergazure":            "outbound network (icebergAzure table function)",
+	"icebergazurecluster":     "outbound network (icebergAzureCluster table function)",
+	"iceberghdfs":             "outbound network (icebergHDFS table function)",
+	"iceberghdfscluster":      "outbound network (icebergHDFSCluster table function)",
+	"iceberglocal":            "outbound network (icebergLocal table function)",
+	"icebergcluster":          "outbound network (icebergCluster table function)",
+	"deltalakes3":             "outbound network (deltaLakeS3 table function)",
+	"deltalakes3cluster":      "outbound network (deltaLakeS3Cluster table function)",
+	"deltalakeazure":          "outbound network (deltaLakeAzure table function)",
+	"deltalakeazurecluster":   "outbound network (deltaLakeAzureCluster table function)",
+	"deltalakelocal":          "outbound network (deltaLakeLocal table function)",
+	"deltalakecluster":        "outbound network (deltaLakeCluster table function)",
+	"hudi":                    "outbound network (hudi table function)",
+	"hudicluster":             "outbound network (hudiCluster table function)",
+	"paimon":                  "outbound network (paimon table function)",
+	"paimons3":                "outbound network (paimonS3 table function)",
+	"paimonazure":             "outbound network (paimonAzure table function)",
+	"paimonhdfs":              "outbound network (paimonHDFS table function)",
+	"paimonlocal":             "outbound network (paimonLocal table function)",
+	"paimoncluster":           "outbound network (paimonCluster table function)",
+	"paimons3cluster":         "outbound network (paimonS3Cluster table function)",
+	"paimonazurecluster":      "outbound network (paimonAzureCluster table function)",
+	"paimonhdfscluster":       "outbound network (paimonHDFSCluster table function)",
+	"arrowflight":             "outbound network (arrowFlight table function)",
+	"ytsaurus":                "outbound network (ytsaurus table function)",
+	"input":                   "input() table function",
 }
 
-// chSettingsRe matches a bareword SETTINGS keyword (case-insensitive) — the
-// query-level settings clause. Used to reject settings overrides that could
-// escape the subquery wrap and raise resource caps under readonly=2.
-var chSettingsRe = regexp.MustCompile(`(?i)\bsettings\b`)
+// chSettingsRe matches the bareword SETTINGS keyword, not a quoted name.
+var chSettingsRe = regexp.MustCompile("(?i)(?:^|[^`\\w])settings(?:[^`\\w]|$)")
+
+// chFileClauseRe matches the keywords that read or write a server file.
+var chFileClauseRe = regexp.MustCompile("(?:^|[^`\\w])(infile|outfile)(?:[^`\\w]|$)")
 
 // blockedClickHouseClause rejects query-level clauses the read browser must not
 // allow. Today that's a SETTINGS clause: under readonly=2 the user can raise
 // settings other than readonly, and combined with the subquery LIMIT wrap a
 // crafted `…) SETTINGS max_execution_time=0 --` would remove our resource caps
-// (unbounded scan → DoS). We strip string literals + comments first so a
-// literal containing the word "settings" doesn't false-positive.
+// (unbounded scan → DoS).
 func blockedClickHouseClause(q string) string {
-	scrubbed := chCommentRe.ReplaceAllString(q, " ")
-	scrubbed = chStringLiteralRe.ReplaceAllString(scrubbed, "''")
-	if chSettingsRe.MatchString(scrubbed) {
+	code, refused := sqlCode(q, dialectClickHouse)
+	if refused != "" {
+		return refused
+	}
+	if chSettingsRe.MatchString(code) {
 		return "query-level SETTINGS is not allowed in the SQL browser"
 	}
 	return ""
 }
 
-// chStringLiteralRe matches single-quoted string literals (with backslash and
-// doubled-quote escapes) so their contents can be blanked before keyword scans.
-var chStringLiteralRe = regexp.MustCompile(`'(?:\\.|''|[^'\\])*'`)
-
 // blockedClickHouseBuiltin rejects the SELECT-shaped table functions that reach
 // the filesystem or the network. readonly=2 already forbids table functions, so
-// this is defence-in-depth — but it must still resist evasion: we strip
-// comments, then match function-name-before-paren (tolerating whitespace like
-// `file (...)`), not a naive "file(" substring.
+// this is defence-in-depth.
 func blockedClickHouseBuiltin(q string) string {
-	lower := strings.ToLower(chCommentRe.ReplaceAllString(q, " "))
-	for _, m := range chFuncCallRe.FindAllStringSubmatch(lower, -1) {
-		if reason, bad := blockedFunctions[m[1]]; bad {
+	code, refused := sqlCode(q, dialectClickHouse)
+	if refused != "" {
+		return refused
+	}
+	code = strings.ToLower(code)
+	for _, m := range chFuncCallRe.FindAllStringSubmatch(code, -1) {
+		if m[1] == "?" {
+			return "an escaped function name"
+		}
+		if reason, bad := blockedFunctions[m[1]+m[2]]; bad {
 			return reason
 		}
 	}
-	// INFILE / OUTFILE are not function calls (they follow a keyword), so match
-	// them as bare words.
-	if strings.Contains(lower, "infile") {
+	switch m := chFileClauseRe.FindStringSubmatch(code); {
+	case m == nil:
+	case m[1] == "infile":
 		return "filesystem access (INFILE)"
-	}
-	if strings.Contains(lower, "outfile") {
+	default:
 		return "filesystem access (INTO OUTFILE)"
 	}
 	return ""

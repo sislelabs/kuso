@@ -748,7 +748,9 @@ func (h *KubernetesHandler) RemoveNodePreflight(w http.ResponseWriter, r *http.R
 		writeErr(w, http.StatusServiceUnavailable, "kube client not wired")
 		return
 	}
-	pinned, err := h.listPinnedVolumes(r.Context(), chiURLParam(r, "name"))
+	ctx, cancel := context.WithTimeout(r.Context(), readTimeout)
+	defer cancel()
+	pinned, err := h.listPinnedVolumes(ctx, chiURLParam(r, "name"))
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return

@@ -380,6 +380,9 @@ func (s *Service) setKey(ctx context.Context, project, service, env, key, value 
 	if key == "" {
 		return owedRoll{}, fmt.Errorf("%w: key is required", ErrInvalid)
 	}
+	if err := kube.CheckSecretKey(key); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
 	if err := s.requireWritableService(ctx, project, service); err != nil {
 		return owedRoll{}, err
 	}

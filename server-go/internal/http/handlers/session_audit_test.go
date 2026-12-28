@@ -17,11 +17,11 @@ func TestSessionAuditRows(t *testing.T) {
 	claims := &auth.Claims{UserID: "u1"}
 
 	h.auditTerminal(ctx, claims, "p1", "web", "staging", "web-1", "app")
-	h.auditTerminal(ctx, claims, "p1", "web", "", "web-2", "app")
-	t1 := execPod{pod: "web-1", container: "app", env: "production"}
-	h.auditExec(ctx, claims, "p1", "web", t1, []string{"sh", "-c", "a; b"})
-	h.auditExec(ctx, claims, "p1", "web", t1, []string{"sh", "-c", "a;", "b"})
-	h.auditExec(ctx, claims, "p1", "web", t1, []string{"psql", "postgres://u:hunter2@db/x", ""})
+	h.auditTerminal(ctx, claims, "p1", "web", "production", "web-2", "app")
+	t1 := execPod{pod: "web-1", container: "app", service: "web", env: "production"}
+	h.auditExec(ctx, claims, "p1", t1, []string{"sh", "-c", "a; b"})
+	h.auditExec(ctx, claims, "p1", t1, []string{"sh", "-c", "a;", "b"})
+	h.auditExec(ctx, claims, "p1", t1, []string{"psql", "postgres://u:hunter2@db/x", ""})
 
 	rows, err := d.DB.Query(`SELECT action, phase, message FROM "Audit" ORDER BY id`)
 	if err != nil {

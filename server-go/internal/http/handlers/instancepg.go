@@ -26,7 +26,7 @@ func (h *InstancePGHandler) Mount(rt interface {
 	Post(string, http.HandlerFunc)
 	Delete(string, http.HandlerFunc)
 }) {
-	rt.Get("/api/instance-pg", h.Status)
+	rt.Get("/api/instance-pg", timed(h.Status))
 	rt.Post("/api/instance-pg/managed", h.ProvisionManaged)
 	rt.Post("/api/instance-pg/external", h.ConfigureExternal)
 	rt.Delete("/api/instance-pg", h.Disable)

@@ -31,8 +31,16 @@ type HTTPRequest struct {
 // per row).
 const httpRequestBatch = 1000
 
-// InsertHTTPRequests stores rows.
+// InsertHTTPRequests stores all of rows or none, so the caller can retry.
 func (d *LogDB) InsertHTTPRequests(ctx context.Context, rows []HTTPRequest) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	tx, err := d.DB.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("insert http requests: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
 	for len(rows) > 0 {
 		n := min(len(rows), httpRequestBatch)
 		chunk := rows[:n]
@@ -48,9 +56,12 @@ func (d *LogDB) InsertHTTPRequests(ctx context.Context, rows []HTTPRequest) erro
 			fmt.Fprintf(&b, "($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)", p+1, p+2, p+3, p+4, p+5, p+6, p+7, p+8, p+9, p+10, p+11, p+12)
 			args = append(args, r.Ts.UTC(), r.Project, r.Service, r.Env, r.Pod, r.Host, r.Method, r.Path, r.Status, r.DurationMs, r.Bytes, r.Sampled)
 		}
-		if _, err := d.ExecContext(ctx, b.String(), args...); err != nil {
+		if _, err := tx.ExecContext(ctx, b.String(), args...); err != nil {
 			return fmt.Errorf("insert http requests: %w", err)
 		}
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("insert http requests: %w", err)
 	}
 	return nil
 }

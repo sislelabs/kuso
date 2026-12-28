@@ -165,11 +165,12 @@ func (h *ProjectsHandler) SetEnvScopedVar(w http.ResponseWriter, r *http.Request
 	if wire.SecretRef != nil {
 		req.SecretRef = &projects.SetEnvVarSecretRefBody{Name: wire.SecretRef.Name, Key: wire.SecretRef.Key}
 	}
-	if _, err := h.Svc.SetEnvScopedVar(ctx, project, service, env, name, req); err != nil {
+	e, err := h.Svc.SetEnvScopedVar(ctx, project, service, env, name, req)
+	if err != nil {
 		h.fail(w, "set env-scoped var", err)
 		return
 	}
-	h.auditEnvVar(ctx, "service.env.set", project, service, env, name)
+	h.auditEnvVar(ctx, "service.env.set", project, e, name)
 	// Don't echo the full env CR back: it carries every env-var override
 	// VALUE in plaintext, and an editor who lacks secrets:read must not
 	// see values (the read-secret-values boundary is admin-only). Respond
@@ -177,11 +178,13 @@ func (h *ProjectsHandler) SetEnvScopedVar(w http.ResponseWriter, r *http.Request
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// auditEnvVar records a change of one environment's variable, by name only.
-func (h *ProjectsHandler) auditEnvVar(ctx context.Context, action, project, service, env, name string) {
+// auditEnvVar records a change of one environment's variable, by name only,
+// under the names e is shown as.
+func (h *ProjectsHandler) auditEnvVar(ctx context.Context, action, project string, e *kube.KusoEnvironment, name string) {
 	if h.Audit == nil {
 		return
 	}
+	service, env := kube.EnvShownAs(project, e)
 	verb := map[string]string{"service.env.set": "set", "service.env.unset": "removed"}[action]
 	h.Audit.Log(ctx, audit.Entry{
 		User:     auditUser(ctx),
@@ -208,11 +211,12 @@ func (h *ProjectsHandler) UnsetEnvScopedVar(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	name := chi.URLParam(r, "name")
-	if _, err := h.Svc.UnsetEnvScopedVar(ctx, project, service, env, name); err != nil {
+	e, err := h.Svc.UnsetEnvScopedVar(ctx, project, service, env, name)
+	if err != nil {
 		h.fail(w, "unset env-scoped var", err)
 		return
 	}
-	h.auditEnvVar(ctx, "service.env.unset", project, service, env, name)
+	h.auditEnvVar(ctx, "service.env.unset", project, e, name)
 	// Don't echo the full env CR back: it carries every env-var override
 	// VALUE in plaintext, and an editor who lacks secrets:read must not see
 	// values (the read-secret-values boundary is admin-only). Respond 204

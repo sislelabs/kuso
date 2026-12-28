@@ -16,6 +16,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/db"
 	"kuso/server/internal/hostcheck"
+	"kuso/server/internal/kube"
 )
 
 var certificateGVR = schema.GroupVersionResource{Group: "cert-manager.io", Version: "v1", Resource: "certificates"}
@@ -89,8 +90,9 @@ func (h *ProjectsHandler) ReissueCert(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.Audit != nil {
+		service, env := kube.EnvShownAs(project, e)
 		h.Audit.Log(ctx, audit.Entry{
-			User: auditUser(ctx), Severity: "warn", Action: "certificate.reissue", Pipeline: project, App: service,
+			User: auditUser(ctx), Severity: "warn", Action: "certificate.reissue", Pipeline: project, App: service, Phase: env,
 			Resource: "certificate", Message: fmt.Sprintf("reissue %s (%s): deleted %s/%s", host, env, cert.Namespace, secret),
 		})
 	}

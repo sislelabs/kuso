@@ -143,7 +143,7 @@ func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
 		finishExec(out, execResult{Error: err.Error()})
 		return
 	}
-	h.auditExec(r.Context(), claims, project, service, t, req.Command)
+	h.auditExec(r.Context(), claims, project, t, req.Command)
 
 	stdinR, stdinW := io.Pipe()
 	defer stdinR.Close()
@@ -189,7 +189,8 @@ func (h *TerminalWSHandler) Exec(w http.ResponseWriter, r *http.Request) {
 }
 
 // execPod is the container a checked exec runs in.
-type execPod struct{ ns, pod, container, env string }
+// service and env are the names its environment is shown under.
+type execPod struct{ ns, pod, container, service, env string }
 
 // execTarget makes every check an exec makes, takes one of the caller's
 // shell slots and picks the container. On refusal it has answered and holds
@@ -260,10 +261,11 @@ func (h *TerminalWSHandler) pickExecPod(w http.ResponseWriter, r *http.Request, 
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("pod %s has no container %q (it has %s)", pod.Name, container, strings.Join(pod.Containers, ", ")))
 		return execPod{}, false
 	}
-	return execPod{ns: podList.Namespace, pod: pod.Name, container: container, env: podEnv}, true
+	shownSvc, shownEnv := shownAs(rctx, h.Kube, h.Namespace, project, service, env)
+	return execPod{ns: podList.Namespace, pod: pod.Name, container: container, service: shownSvc, env: shownEnv}, true
 }
 
-func (h *TerminalWSHandler) auditExec(ctx context.Context, claims *auth.Claims, project, service string, t execPod, command []string) {
+func (h *TerminalWSHandler) auditExec(ctx context.Context, claims *auth.Claims, project string, t execPod, command []string) {
 	if h.Audit == nil {
 		return
 	}
@@ -277,7 +279,7 @@ func (h *TerminalWSHandler) auditExec(ctx context.Context, claims *auth.Claims, 
 		Action:   "service.exec",
 		Pipeline: project,
 		Phase:    t.env,
-		App:      service,
+		App:      t.service,
 		Resource: "kuspod",
 		Message:  fmt.Sprintf("ran %s in pod %s (container %s)", cmd, t.pod, t.container),
 	})

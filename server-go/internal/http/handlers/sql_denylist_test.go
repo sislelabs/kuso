@@ -42,6 +42,14 @@ func TestBlockedSQLBuiltin_CopyBypasses(t *testing.T) {
 		// comment before the payload doesn't hide it
 		"-- harmless\nCOPY (SELECT 1) TO PROGRAM 'id'",
 		"/* x */ COPY (SELECT 1) TO PROGRAM 'id'",
+		// a comment marker inside a string or a quoted name is no comment
+		"SELECT '/*', pg_read_file('/etc/passwd'), '*/'",
+		"SELECT '--', pg_read_file('/etc/passwd')",
+		`SELECT E'\'/*', pg_read_file('/etc/passwd'), '*/'`,
+		"SELECT $a$/*$a$, pg_read_file('/etc/passwd'), '*/'",
+		`SELECT 1 AS "/*", pg_read_file('/etc/passwd') AS "*/"`,
+		// a string some functions run as a query
+		"SELECT query_to_xml('select pg_read_file(''/etc/passwd'')', true, false, '')",
 	}
 	for _, q := range blocked {
 		if q == "CO/**/PY" {
@@ -74,6 +82,7 @@ func TestBlockedSQLBuiltin_AllowsOrdinaryQueries(t *testing.T) {
 		"SELECT * FROM copy_log",                // 'copy' inside 'copy_log'
 		"SELECT dblink_id FROM my_dblink_table", // 'dblink' as part of an identifier column? see note
 		"SELECT lo_import_status FROM jobs",     // 'lo_import' inside identifier
+		"SELECT 1 /* copy /* of */ the copy */ -- a copy",
 	}
 	for _, q := range allowed {
 		// dblink/lo_import as a bare token WILL match by design (word

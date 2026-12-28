@@ -17,7 +17,7 @@ func TestListGroupMembers(t *testing.T) {
 	if err := d.CreateGroup(ctx, "grp-members-test", "qa", "test group"); err != nil {
 		t.Fatalf("CreateGroup: %v", err)
 	}
-	t.Cleanup(func() { _ = d.DeleteGroup(ctx, "grp-members-test") })
+	t.Cleanup(func() { _ = d.DeleteGroup(ctx, "grp-members-test", "") })
 
 	for _, u := range []struct{ id, name string }{
 		{"gm-u1", "alice"}, {"gm-u2", "bob"}, {"gm-u3", "carol"},

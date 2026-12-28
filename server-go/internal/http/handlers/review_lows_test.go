@@ -19,6 +19,7 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 
 	"kuso/server/internal/auth"
+	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 )
 
@@ -171,6 +172,13 @@ func TestResolveErrorGroups_Concurrent(t *testing.T) {
 	r := chi.NewRouter()
 	r.Post("/api/projects/{project}/services/{service}/errors/{fingerprint}/resolve", h.Resolve)
 	const n = 12
+	events := make([]db.ErrorEvent, n)
+	for i := range events {
+		events[i] = db.ErrorEvent{Project: "p1", Service: "p1-web", Fingerprint: fmt.Sprintf("fp%d", i), Ts: time.Now()}
+	}
+	if err := d.RecordErrors(t.Context(), events, nil); err != nil {
+		t.Fatal(err)
+	}
 	var wg sync.WaitGroup
 	for i := range n {
 		wg.Add(1)
