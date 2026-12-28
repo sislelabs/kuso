@@ -799,7 +799,11 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	if port == 0 {
 		port = 8080
 	}
-	envFromSecrets, prodEnvVars := s.newServiceMounts(ctx, ns, project, req.Name, created)
+	envFromSecrets, prodEnvVars, err := s.newServiceMounts(ctx, ns, project, req.Name, created)
+	if err != nil {
+		undo()
+		return nil, err
+	}
 	// Workers have no HTTP surface — the env chart drops the
 	// Service+Ingress for runtime=worker. Stamping a Host anyway
 	// produces a dangling KusoEnvironment.spec.host that some chart
@@ -1060,14 +1064,17 @@ func (s *Service) newServiceResources(ctx context.Context, project string, req C
 
 // newServiceMounts returns the Secrets and variables the first production env
 // of created starts with.
-func (s *Service) newServiceMounts(ctx context.Context, ns, project, service string, created *kube.KusoService) ([]string, []kube.KusoEnvVar) {
+func (s *Service) newServiceMounts(ctx context.Context, ns, project, service string, created *kube.KusoService) ([]string, []kube.KusoEnvVar, error) {
 	// Pre-populate envFromSecrets with whatever addon conn-secrets the
 	// project already has. Without this, a service added AFTER an addon
 	// boots without the addon's env vars (DATABASE_URL etc.) and the
 	// app crashloops with "DATABASE_URL not set". The addons package
 	// also fans out attach to envs on its own when an addon is added,
 	// but that path runs on the OPPOSITE order (addon before service).
-	envFromSecrets := s.seedConnSecrets(ctx, project, created.Spec.SubscribedAddons)
+	envFromSecrets, err := s.seedConnSecrets(ctx, project, created.Spec.SubscribedAddons)
+	if err != nil {
+		return nil, nil, err
+	}
 	// Always include the project's shared secret. The Secret may not
 	// exist yet — the env helm chart marks the entry optional:true so
 	// the pod boots cleanly even when no shared secret has been set.
@@ -1083,7 +1090,10 @@ func (s *Service) newServiceMounts(ctx context.Context, ns, project, service str
 	// subscription guarantee only kicked in on the next save. New
 	// services were silently over-subscribed until then.
 	if created.Spec.SubscribedAddons != nil {
-		projectAddons := s.listProjectAddonConnSecrets(ctx, project)
+		projectAddons, err := s.listProjectAddonConnSecrets(ctx, project)
+		if err != nil {
+			return nil, nil, err
+		}
 		envFromSecrets = filterEnvFromForSubscription(envFromSecrets, created.Spec.SubscribedAddons, projectAddons, project)
 	}
 	prodEnvVars := created.Spec.EnvVars
@@ -1108,7 +1118,7 @@ func (s *Service) newServiceMounts(ctx context.Context, ns, project, service str
 			envFromSecrets = pruneSharedSecretsFromEnvFrom(project, envFromSecrets)
 		}
 	}
-	return envFromSecrets, prodEnvVars
+	return envFromSecrets, prodEnvVars, nil
 }
 
 // envNameRE matches a kube-friendly env short name. Same rules
@@ -1372,13 +1382,19 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 	// opted into a subset. Without this filter, AddEnvironment used
 	// to bypass the entire subscription guarantee on day-1 of every
 	// staging/qa env (B2.1+B3.1 from the v0.17.0 audit).
-	envFromSecrets := s.seedConnSecrets(ctx, project, svc.Spec.SubscribedAddons)
+	envFromSecrets, err := s.seedConnSecrets(ctx, project, svc.Spec.SubscribedAddons)
+	if err != nil {
+		return nil, err
+	}
 	envFromSecrets = append(envFromSecrets, kube.SharedSecretNames(project)...)
 	// Managed <project>-<service>-secrets mount — same seed as the
 	// AddService production env (optional:true, safe pre-creation).
 	envFromSecrets = append(envFromSecrets, kube.ServiceSecretName(project, service))
+	projectAddons, err := s.listProjectAddonConnSecrets(ctx, project)
+	if err != nil {
+		return nil, err
+	}
 	if svc.Spec.SubscribedAddons != nil {
-		projectAddons := s.listProjectAddonConnSecrets(ctx, project)
 		envFromSecrets = filterEnvFromForSubscription(envFromSecrets, svc.Spec.SubscribedAddons, projectAddons, project)
 	}
 
@@ -1444,7 +1460,6 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 		// env's DATABASE_URL/REDIS_URL/etc. resolve to its OWN addons. Every
 		// stateful addon gets a clone, but only clones of subscribed sources
 		// are mounted — the subscription filter above never saw them.
-		projectAddons := s.listProjectAddonConnSecrets(ctx, project)
 		envFromSecrets = dropProjectAddonConns(envFromSecrets, projectAddons)
 		envFromSecrets = append(envFromSecrets, subscribedClones(clones, cloneByOrigin, svc.Spec.SubscribedAddons, project)...)
 		// Rescope only refs to conns this env stopped mounting (the project
@@ -3049,7 +3064,7 @@ type PatchSleepRequest struct {
 	// WakeOn carries the must-stay-warm signal for services that
 	// receive third-party callbacks (Stripe, ePay, GitHub, Slack).
 	// When ExcludePaths is non-empty the deployment stays at min 1
-	// regardless of scale.Min. Send wakeOn:null to clear it.
+	// regardless of scale.Min. An empty list or clear drops it.
 	WakeOn *PatchWakeOnRequest `json:"wakeOn,omitempty"`
 	// NonProduction: "" / "on" = non-production envs sleep when idle
 	// (the default); "off" = they never sleep. nil = leave alone.
@@ -3314,12 +3329,14 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 			if req.Sleep.ServeStale != nil {
 				svc.Spec.Sleep.ServeStale = *req.Sleep.ServeStale
 			}
-			if req.Sleep.WakeOn != nil {
-				if req.Sleep.WakeOn.Clear {
+			if w := req.Sleep.WakeOn; w != nil {
+				// Written back: the recorded patch drops an empty list.
+				w.Clear = w.Clear || w.ExcludePaths != nil && len(w.ExcludePaths) == 0
+				if w.Clear {
 					svc.Spec.Sleep.WakeOn = nil
 					scaleChanged = true
-				} else if len(req.Sleep.WakeOn.ExcludePaths) > 0 {
-					svc.Spec.Sleep.WakeOn = wakeOn(req.Sleep.WakeOn.ExcludePaths)
+				} else if len(w.ExcludePaths) > 0 {
+					svc.Spec.Sleep.WakeOn = wakeOn(w.ExcludePaths)
 					// Changing wakeOn affects effective replicaCount —
 					// treat as a scale change so propagation re-stamps
 					// env.spec.replicaCount.

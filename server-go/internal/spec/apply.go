@@ -254,11 +254,24 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 	for _, name := range plan.AddonsToCreate {
 		a := desiredAddons[name]
 		if i := slices.IndexFunc(plan.AddonsRetained, func(k RetainedAddon) bool { return k.Name == name }); i >= 0 && opts.AdoptData {
-			if _, err := r.Addons.Reattach(ctx, f.Project, name, addons.ReattachRequest{
+			back, err := r.Addons.Reattach(ctx, f.Project, name, addons.ReattachRequest{
 				Kind: a.Kind, Version: a.Version, Database: a.Database, Admin: opts.InstanceAdmin,
-			}); err != nil {
+			})
+			if err != nil {
 				out.Errors = append(out.Errors, StepError{Resource: "addon:" + name, Op: "reattach", Message: err.Error()})
+				continue
 			}
+			// It came back with the settings it was deleted with.
+			req, _, notApplied := diffAddon(exportAddon(f.Project, *back), a)
+			if len(notApplied) > 0 {
+				plan.Changes = append(plan.Changes, ResourceChange{Resource: "addon:" + name, Fields: notApplied, NotApplied: true})
+			}
+			if req != (addons.UpdateAddonRequest{}) {
+				if _, err := r.Addons.Update(ctx, f.Project, name, req); err != nil {
+					out.Errors = append(out.Errors, StepError{Resource: "addon:" + name, Op: "update", Message: err.Error()})
+				}
+			}
+			setPublicTCP(name, "update")
 			continue
 		}
 		created, err := r.Addons.Add(ctx, f.Project, addonCreateReq(a))

@@ -469,7 +469,10 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				// changed, and mounted the production source instead.
 				prunedFrom = s.ensureEnvClones(ctx, ns, project, envScope, prunedFrom, subscribedAddons, addons.IsPreviewEnv(env))
 				if subscribedAddons != nil {
-					projectAddons := s.listProjectAddonConnSecrets(ctx, project)
+					projectAddons, err := s.listProjectAddonConnSecrets(ctx, project)
+					if err != nil {
+						return err
+					}
 					prunedFrom = filterEnvFromForSubscription(prunedFrom, subscribedAddons, projectAddons, project)
 				}
 				prunedFrom = addons.DropExcludedAddonConns(prunedFrom, env.Annotations)

@@ -372,6 +372,7 @@ type fakeAddons struct {
 	deleted []string
 	kept    []addons.RetainedAddon
 	adopted []string
+	back    kube.KusoAddonSpec // what a Reattach brings back
 }
 
 func (f *fakeAddons) ListRetained(context.Context, string) ([]addons.RetainedAddon, error) {
@@ -380,7 +381,7 @@ func (f *fakeAddons) ListRetained(context.Context, string) ([]addons.RetainedAdd
 
 func (f *fakeAddons) Reattach(_ context.Context, _, name string, _ addons.ReattachRequest) (*kube.KusoAddon, error) {
 	f.adopted = append(f.adopted, name)
-	return &kube.KusoAddon{}, nil
+	return &kube.KusoAddon{Spec: f.back}, nil
 }
 
 func (f *fakeAddons) Add(_ context.Context, _ string, req addons.CreateAddonRequest) (*kube.KusoAddon, error) {

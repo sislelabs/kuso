@@ -27,7 +27,11 @@ func (s *Service) SwitchAddon(ctx context.Context, project, from, to string) ([]
 	}
 	fromConn, toConn := project+"-"+from+"-conn", project+"-"+to+"-conn"
 	refs := map[string]string{fromConn: toConn}
-	auto := shortConnNames(project, s.seedConnSecrets(ctx, project, nil))
+	autoConns, err := s.seedConnSecrets(ctx, project, nil)
+	if err != nil {
+		return nil, err
+	}
+	auto := shortConnNames(project, autoConns)
 	var changed []string
 	for i := range svcs {
 		service := strings.TrimPrefix(svcs[i].Name, project+"-")
