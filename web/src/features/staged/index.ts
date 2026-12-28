@@ -13,6 +13,7 @@ export {
   onStagedReviewRequest,
   recordHealthcheckTest,
   requestStagedReview,
+  keepStagedForSignIn,
   resetStaged,
   setStagedErrors,
   stageEnv,

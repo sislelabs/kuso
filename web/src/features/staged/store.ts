@@ -281,10 +281,20 @@ export function resetStaged() {
   for (const l of listeners) l();
 }
 
+// keepStagedForSignIn runs when the session expired and the page is about to
+// become the login screen. The edits stay in storage: claimStaged gives them
+// back to the same user and drops them for another.
+let sessionEnded = false;
+
+export function keepStagedForSignIn() {
+  sessionEnded = true;
+}
+
 // claimStaged records who is signed in and drops what another account left in
 // this tab. It has to run before anything reads the store for that user.
 export function claimStaged(userId: string) {
   if (typeof window === "undefined") return;
+  sessionEnded = false;
   try {
     const owner = window.sessionStorage.getItem(OWNER_KEY);
     if (owner === userId) return;
@@ -300,7 +310,8 @@ export function claimStaged(userId: string) {
 export function hasUnpersistedStaged(project: string): boolean {
   hydrate();
   const live = state[project];
-  if (!live) return false;
+  // The login screen replaces the page whatever the user would answer.
+  if (!live || sessionEnded) return false;
   const kept = persistable({ [project]: live })[project] ?? {};
   return Object.entries(live).some(([service, svc]) => lostNames(svc).length < lostNames(kept[service]).length);
 }
@@ -350,5 +361,6 @@ export function onStagedReviewRequest(project: string, open: () => void): () => 
 export function __resetStagedForTests() {
   state = EMPTY;
   hydrated = false;
+  sessionEnded = false;
   sending.clear();
 }

@@ -331,11 +331,12 @@ function useWarnOnUnload(project: string) {
   useEffect(() => {
     if (!atRisk) return;
     const onUnload = (e: BeforeUnloadEvent) => {
+      if (!hasUnpersistedStaged(project)) return;
       e.preventDefault();
       // Chrome < 119 needs returnValue set.
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", onUnload);
     return () => window.removeEventListener("beforeunload", onUnload);
-  }, [atRisk]);
+  }, [atRisk, project]);
 }

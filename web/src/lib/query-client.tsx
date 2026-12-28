@@ -12,7 +12,7 @@ import { clearJwt, onApiWarning, type ApiWarning } from "./api-client";
 import { kt } from "./toast";
 import { toastError } from "./errors";
 import { stashDrafts } from "./unsaved-guard";
-import { resetStaged } from "@/features/staged/store";
+import { keepStagedForSignIn } from "@/features/staged/store";
 
 // onAuthError centralises the "session expired" handling. Triggered
 // from BOTH the QueryCache and MutationCache so a 401 from any path
@@ -75,8 +75,7 @@ function onAuthError(err: unknown) {
   // the better UX.
   snapshotFormDrafts();
   stashDrafts();
-  // Whoever signs in next may not be this user: staged edits go too.
-  resetStaged();
+  keepStagedForSignIn();
   // Clear the bad token and bounce to login. The AuthGate would
   // eventually do this on the next session refetch, but doing it
   // here is faster and stops cascading failures from re-firing
