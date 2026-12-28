@@ -403,3 +403,18 @@ func TestReuseSource_PreviewScope(t *testing.T) {
 		t.Errorf("preview build reused production image %s", src.Name)
 	}
 }
+
+// strictBuildSecrets decides whether DATABASE_URL is a build-arg, so images
+// built with and without it differ.
+func TestReuseSource_StrictBuildSecretsIsPartOfTheKey(t *testing.T) {
+	now := time.Now()
+	loose, strict := reuseBuild("puncho-web-x", "web", now.Add(-time.Minute)), reuseBuild("puncho-worker-x", "worker", now)
+	strict.Spec.StrictBuildSecrets = true
+	if src := ReuseSource(strict, []*kube.KusoBuild{loose}); src != nil {
+		t.Errorf("reused %s", src.Name)
+	}
+	loose.Spec.StrictBuildSecrets = true
+	if src := ReuseSource(strict, []*kube.KusoBuild{loose}); src == nil {
+		t.Error("equal settings must still share an image")
+	}
+}
