@@ -56,6 +56,12 @@ func rolloutVerdict(status map[string]any) string {
 	if asString(status["applyError"]) != "" {
 		return rolloutFailing
 	}
+	if servesDespiteReleaseFailure(status) {
+		if pending == "" {
+			return rolloutSettled
+		}
+		return rolloutWaiting
+	}
 	switch state {
 	case "rollout_failing", "crashlooping", "stuck", "release_failed", "build_failed", "no_image":
 		return rolloutFailing
@@ -77,6 +83,12 @@ func rolloutVerdict(status map[string]any) string {
 	return rolloutWaiting
 }
 
+// servesDespiteReleaseFailure reports an env whose newest build was held back
+// by its release hook. It runs the build before, with every change made since.
+func servesDespiteReleaseFailure(status map[string]any) bool {
+	return asString(status["state"]) == "release_failed" && asString(status["stateDetail"]) == "last green build still serving"
+}
+
 // notApplied reports an env the operator hasn't rendered the change for:
 // still applying it, or a new service with no Deployment at all yet.
 func notApplied(status map[string]any) bool {
@@ -88,7 +100,13 @@ func notApplied(status map[string]any) bool {
 // gives up on it.
 func rolloutFailHold(status map[string]any) time.Duration {
 	switch asString(status["state"]) {
-	case "stopped", "no_image", "build_failed", "release_failed":
+	case "stopped", "no_image":
+		return 0
+	case "build_failed", "release_failed":
+		if asString(status["stateDetail"]) == "nothing is running" || asString(status["stateDetail"]) == "no replicas are ready" {
+			// It may be starting: the state is an older build's.
+			return time.Minute
+		}
 		return 0
 	}
 	if asString(mapAt(status, "rollout")["kind"]) == "healthcheck" {

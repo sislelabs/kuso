@@ -194,3 +194,22 @@ func TestSettingTheSameVariableDoesNotRestart(t *testing.T) {
 		}
 	}
 }
+
+func TestCreateProjectSaysWhoseFaultTheNamespaceIs(t *testing.T) {
+	for _, tc := range []struct {
+		err     error
+		invalid bool
+	}{
+		{errors.New("etcdserver: request timed out"), false},
+		{apierrors.NewForbidden(corev1.Resource("namespaces"), "ns1", errors.New("no")), true},
+	} {
+		s := fakeServiceWithSecrets(t, nil)
+		s.Kube.Clientset.(*k8sfake.Clientset).PrependReactor("create", "namespaces", func(k8stesting.Action) (bool, runtime.Object, error) {
+			return true, nil, tc.err
+		})
+		_, err := s.Create(context.Background(), CreateProjectRequest{Name: "alpha", Namespace: "ns1"})
+		if err == nil || errors.Is(err, ErrInvalid) != tc.invalid {
+			t.Errorf("%v: err = %v, want ErrInvalid: %v", tc.err, err, tc.invalid)
+		}
+	}
+}
