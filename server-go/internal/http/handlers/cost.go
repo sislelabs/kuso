@@ -252,8 +252,12 @@ func (h *ProjectsHandler) planCost(ctx context.Context, ns string, f *spec.File,
 		changes = append(changes, cost.Change{Resource: "service:" + s.Name, Before: before, After: h.plannedEnv(ctx, live[s.Name], s)})
 	}
 	for name, e := range live {
-		if !seen[name] && slices.Contains(plan.ServicesToDelete, name) {
-			changes = append(changes, cost.Change{Resource: "service:" + name, Before: cost.Env(e)})
+		if !seen[name] {
+			c := cost.Change{Resource: "service:" + name, Before: cost.Env(e)}
+			if !slices.Contains(plan.ServicesToDelete, name) {
+				c.After = c.Before
+			}
+			changes = append(changes, c)
 		}
 	}
 	seen = map[string]bool{}
@@ -263,7 +267,7 @@ func (h *ProjectsHandler) planCost(ctx context.Context, ns string, f *spec.File,
 		after := cost.Usage{}
 		if a.External == nil && a.UseInstanceAddon == "" {
 			size, storage, ha, kind := a.Size, a.StorageSize, a.HA, a.Kind
-			var res map[string]any
+			res := a.Resources.Map()
 			if cur != nil {
 				res = cur.Resources
 				if size == "" {
@@ -280,8 +284,12 @@ func (h *ProjectsHandler) planCost(ctx context.Context, ns string, f *spec.File,
 		changes = append(changes, cost.Change{Resource: "addon:" + a.Name, Before: cost.Addon(cur), After: after})
 	}
 	for name, a := range liveAddons {
-		if !seen[name] && slices.Contains(plan.AddonsToDelete, name) {
-			changes = append(changes, cost.Change{Resource: "addon:" + name, Before: cost.Addon(a)})
+		if !seen[name] {
+			c := cost.Change{Resource: "addon:" + name, Before: cost.Addon(a)}
+			if !slices.Contains(plan.AddonsToDelete, name) {
+				c.After = c.Before
+			}
+			changes = append(changes, c)
 		}
 	}
 	return h.rates().Plan(changes)
@@ -301,6 +309,9 @@ func (h *ProjectsHandler) plannedEnv(ctx context.Context, cur *kube.KusoEnvironm
 			res, _ = podsizes.DefaultResources(ctx, h.DB)
 		}
 		next.Resources = res
+	}
+	if s.Resources != nil {
+		next.Resources = s.Resources.Map()
 	}
 	if s.Scale != nil && s.Scale.Min != nil {
 		n := *s.Scale.Min
