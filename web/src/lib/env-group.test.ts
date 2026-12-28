@@ -1,6 +1,9 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
 import { describe, expect, it } from "vitest";
 import type { KusoAddon, KusoEnvironment, KusoService } from "@/types/projects";
 import {
+  ENV_CLONE_KINDS,
   cloneBaseName,
   envGroupCopiesAddon,
   envGroupName,
@@ -123,5 +126,13 @@ describe("envGroupCopiesAddon", () => {
     expect(envGroupCopiesAddon(onRequest, [svc({ subscribedAddons: ["spare"] })], "shop")).toBe(true);
     const ref = { name: "URL", valueFrom: { secretKeyRef: { name: "shop-spare-conn", key: "URL" } } };
     expect(envGroupCopiesAddon(onRequest, [svc({ envVars: [ref] })], "shop")).toBe(true);
+  });
+});
+
+describe("ENV_CLONE_KINDS", () => {
+  it("matches the server's list", () => {
+    const go = readFileSync(path.resolve(__dirname, "../../../server-go/internal/addons/isolated_envs.go"), "utf8");
+    const list = /var EnvCloneKinds = \[\]string\{([^}]*)\}/.exec(go)?.[1] ?? "";
+    expect([...list.matchAll(/"(\w+)"/g)].map((m) => m[1])).toEqual([...ENV_CLONE_KINDS]);
   });
 });
