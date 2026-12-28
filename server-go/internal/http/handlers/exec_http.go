@@ -86,7 +86,7 @@ func (h *TerminalWSHandler) RunExec(w http.ResponseWriter, r *http.Request) {
 	} else if req.TimeoutSeconds > 0 {
 		timeout = time.Duration(req.TimeoutSeconds) * time.Second
 	}
-	h.auditExec(r.Context(), claims, project, service, t, req.Command)
+	h.auditExec(r.Context(), claims, project, t, req.Command)
 
 	execs.running.Add(1)
 	defer execs.running.Done()

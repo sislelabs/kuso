@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"strings"
 
@@ -25,4 +26,19 @@ func envGroupTarget(ctx context.Context, k *kube.Client, homeNS, project, servic
 		ns = proj.Spec.Namespace
 	}
 	return k.ServiceEnvTarget(ctx, ns, project, service, env)
+}
+
+// shownAs is the short service and env name to record for what
+// service+env address, as kube.EnvShownAs has them. It returns its input
+// when there is no such env, with "" read as production.
+func shownAs(ctx context.Context, k *kube.Client, homeNS, project, service, env string) (string, string) {
+	env = cmp.Or(env, "production")
+	if k == nil {
+		return service, env
+	}
+	e, err := k.ResolveServiceEnv(ctx, projectNamespace(ctx, k, homeNS, project), project, service, env)
+	if err != nil {
+		return service, env
+	}
+	return kube.EnvShownAs(project, e)
 }

@@ -63,6 +63,9 @@ func (s *Service) SetKey(ctx context.Context, key, value string) error {
 	if key == "" {
 		return fmt.Errorf("%w: key required", ErrInvalid)
 	}
+	if err := kube.CheckSecretKey(key); err != nil {
+		return fmt.Errorf("%w: %w", ErrInvalid, err)
+	}
 	// Re-read + Update under RetryOnConflict so two concurrent SetKey /
 	// UnsetKey calls don't clobber each other: a stale resourceVersion
 	// would otherwise let the second write drop the first key.

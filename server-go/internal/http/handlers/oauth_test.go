@@ -642,7 +642,7 @@ func newOAuth2Harness(t *testing.T, userinfo map[string]any) (*chi.Mux, *db.DB, 
 }
 
 // driveOAuth2 runs the generic /api/auth/oauth2 → IdP → callback roundtrip.
-func driveOAuth2(t *testing.T, r http.Handler, code string) *httptest.ResponseRecorder {
+func driveOAuth2(t *testing.T, r http.Handler, code string, extra ...*http.Cookie) *httptest.ResponseRecorder {
 	t.Helper()
 	startReq := httptest.NewRequest(http.MethodGet, "/api/auth/oauth2", nil)
 	startReq.Header.Set("X-Forwarded-Proto", "https")
@@ -657,12 +657,36 @@ func driveOAuth2(t *testing.T, r http.Handler, code string) *httptest.ResponseRe
 		fmt.Sprintf("/api/auth/oauth2/callback?code=%s&state=%s",
 			url.QueryEscape(code), url.QueryEscape(state)), nil)
 	cbReq.Header.Set("X-Forwarded-Proto", "https")
-	for _, c := range startRR.Result().Cookies() {
+	for _, c := range append(startRR.Result().Cookies(), extra...) {
 		cbReq.AddCookie(c)
 	}
 	cbRR := httptest.NewRecorder()
 	r.ServeHTTP(cbRR, cbReq)
 	return cbRR
+}
+
+// An instance with only a generic provider can redeem an invite too.
+func TestOAuth2_RedeemsAnInvite(t *testing.T) {
+	r, d, code := newOAuth2Harness(t, map[string]any{"sub": "idp-1", "preferred_username": "bea", "email": "bea@idp.example"})
+	ctx := t.Context()
+	role := "viewer"
+	if err := d.CreateInvite(ctx, db.CreateInviteInput{ID: "inv-sso", Token: "invite-sso", InstanceRole: &role, MaxUses: 1}); err != nil {
+		t.Fatal(err)
+	}
+	(&handlers.InvitesHandler{DB: d, Logger: slog.Default()}).MountPublic(r)
+	w := httptest.NewRecorder()
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/invites/redeem/oauth/start?provider=oauth2&token=invite-sso", nil))
+	if got := w.Header().Get("Location"); got != "/api/auth/oauth2" {
+		t.Fatalf("start goes to %q (%d %s)", got, w.Code, w.Body)
+	}
+	rr := driveOAuth2(t, r, code, w.Result().Cookies()...)
+	if jwtCookie(rr) == nil {
+		t.Fatalf("no session: %d %s", rr.Code, rr.Header().Get("Location"))
+	}
+	inv, err := d.FindInviteByToken(ctx, "invite-sso")
+	if err != nil || inv.UsedCount != 1 {
+		t.Fatalf("the invite was not redeemed: %+v %v", inv, err)
+	}
 }
 
 // An unlinked stub-password account whose username collides with a

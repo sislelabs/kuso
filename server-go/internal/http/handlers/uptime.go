@@ -29,8 +29,8 @@ type UptimeHandler struct {
 }
 
 func (h *UptimeHandler) Mount(r chi.Router) {
-	r.Get("/api/projects/{project}/uptime", h.ProjectStatus)
-	r.Get("/api/uptime", h.FleetStatus)
+	r.Get("/api/projects/{project}/uptime", timed(h.ProjectStatus))
+	r.Get("/api/uptime", timed(h.FleetStatus))
 }
 
 // ProjectStatus returns one entry per production web service.

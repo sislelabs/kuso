@@ -166,6 +166,10 @@ func (h *GrantsHandler) SetUserInstanceRole(w http.ResponseWriter, r *http.Reque
 			writeErr(w, http.StatusNotFound, "user not found")
 			return
 		}
+		if errors.Is(err, db.ErrLastAdmin) {
+			writeErr(w, http.StatusConflict, lastAdminMessage)
+			return
+		}
 		h.Logger.Error("set user instance role", "user", userID, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
@@ -174,10 +178,6 @@ func (h *GrantsHandler) SetUserInstanceRole(w http.ResponseWriter, r *http.Reque
 		if _, err := h.DB.ClearStalePending(ctx, userID); err != nil {
 			h.Logger.Warn("set user role: clear pending", "user", userID, "err", err)
 		}
-	}
-	// Role change → reissue the user's tokens with the new perm set.
-	if err := h.DB.InvalidateUserTokens(ctx, userID, "user.instance-role.update", time.Now()); err != nil {
-		h.Logger.Warn("set user role: invalidate tokens", "user", userID, "err", err)
 	}
 	h.auditGrant(ctx, "", "user.instance-role.update", "user",
 		fmt.Sprintf("set instance role of user id=%s to %q", userID, roleForAudit(string(body.Role))))
@@ -354,27 +354,18 @@ func (h *GrantsHandler) SetGroupInstanceRole(w http.ResponseWriter, r *http.Requ
 	}
 	ctx, cancel := grantsCtx(r)
 	defer cancel()
-	// Preserve existing memberships; only swap the instance role.
-	cur, err := h.DB.GetGroupTenancy(ctx, groupID)
-	if err != nil {
+	if err := h.DB.SetGroupInstanceRole(ctx, groupID, body.Role, actingUserID(r)); err != nil {
 		if errors.Is(err, db.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, "group not found")
 			return
 		}
-		h.Logger.Error("get group tenancy", "group", groupID, "err", err)
-		writeErr(w, http.StatusInternalServerError, "internal")
-		return
-	}
-	cur.InstanceRole = body.Role
-	if err := h.DB.SetGroupTenancy(ctx, groupID, *cur); err != nil {
+		if errors.Is(err, db.ErrLastAdmin) {
+			writeErr(w, http.StatusConflict, lastAdminMessage)
+			return
+		}
 		h.Logger.Error("set group instance role", "group", groupID, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
-	}
-	if n, err := h.DB.InvalidateUsersByGroup(ctx, groupID, "group.instance-role.update", actingUserID(r)); err != nil {
-		h.Logger.Warn("set group role: invalidate tokens", "group", groupID, "err", err)
-	} else if n > 0 {
-		h.Logger.Info("set group role: invalidated tokens", "group", groupID, "users", n)
 	}
 	h.auditGrant(ctx, "", "group.instance-role.update", "group",
 		fmt.Sprintf("set instance role of group id=%s to %q", groupID, roleForAudit(string(body.Role))))
@@ -450,6 +441,10 @@ func (h *GrantsHandler) AddGrant(w http.ResponseWriter, r *http.Request) {
 	// the grants on every request, and the DB call drops the cached copy.
 	id, err := h.DB.SetProjectGrant(ctx, project, body.UserID, body.GroupID, body.Role, body.Environments)
 	if err != nil {
+		if db.IsForeignKeyViolation(err) {
+			writeErr(w, http.StatusNotFound, "user or group not found")
+			return
+		}
 		h.Logger.Error("add project grant", "project", project, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return

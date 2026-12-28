@@ -6,19 +6,19 @@ import (
 	"time"
 )
 
-// TestInvalidateUsersByGroup_SparesActingUser is the regression guard
+// TestGroupChange_SparesActingUser is the regression guard
 // for the "editing a group I'm in logs me out" bug: the acting admin
 // (passed as exceptUserID) must NOT get a token-invalidation watermark,
 // while every other member does. PG-backed; skips without
 // KUSO_TEST_PG_DSN.
-func TestInvalidateUsersByGroup_SparesActingUser(t *testing.T) {
+func TestGroupChange_SparesActingUser(t *testing.T) {
 	d := openTestDB(t)
 	ctx := context.Background()
 
 	if err := d.CreateGroup(ctx, "grp-inval-test", "ops", ""); err != nil {
 		t.Fatalf("CreateGroup: %v", err)
 	}
-	t.Cleanup(func() { _ = d.DeleteGroup(ctx, "grp-inval-test") })
+	t.Cleanup(func() { _ = d.DeleteGroup(ctx, "grp-inval-test", "") })
 
 	for _, u := range []struct{ id, name string }{{"inv-admin", "admin2"}, {"inv-other", "other"}} {
 		if _, err := d.ExecContext(ctx, `
@@ -36,12 +36,8 @@ VALUES ($1, $2, $3, 'h', false, true, 'local', NOW(), NOW())`, u.id, u.name, u.n
 	}
 
 	// Acting admin = inv-admin → spared.
-	n, err := d.InvalidateUsersByGroup(ctx, "grp-inval-test", "group.tenancy.update", "inv-admin")
-	if err != nil {
-		t.Fatalf("InvalidateUsersByGroup: %v", err)
-	}
-	if n != 1 {
-		t.Errorf("invalidated %d users, want 1 (admin spared)", n)
+	if err := d.SetGroupInstanceRole(ctx, "grp-inval-test", InstanceRoleViewer, "inv-admin"); err != nil {
+		t.Fatalf("SetGroupInstanceRole: %v", err)
 	}
 
 	// The other member has a watermark; the acting admin does not.
@@ -61,8 +57,8 @@ VALUES ($1, $2, $3, 'h', false, true, 'local', NOW(), NOW())`, u.id, u.name, u.n
 	}
 
 	// Sanity: exceptUserID="" invalidates everyone (the system path).
-	if _, err := d.InvalidateUsersByGroup(ctx, "grp-inval-test", "group.delete", ""); err != nil {
-		t.Fatalf("InvalidateUsersByGroup all: %v", err)
+	if err := d.DeleteGroup(ctx, "grp-inval-test", ""); err != nil {
+		t.Fatalf("DeleteGroup: %v", err)
 	}
 	adminWM2, _ := d.UserTokenWatermark(ctx, "inv-admin")
 	if adminWM2.IsZero() || time.Since(adminWM2) > time.Minute {

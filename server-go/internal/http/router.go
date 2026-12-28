@@ -195,6 +195,7 @@ func NewRouter(d Deps) http.Handler {
 		caller = d.Issuer.Identify
 	}
 	r.Use(newInFlightLimiter(caller).middleware)
+	r.Use(refuseBadText)
 	// Boot-time CRD-stale gate. When the schema preflight at boot
 	// surfaces fields this build expects to write but the live CRDs
 	// don't carry, refuse /api/* mutating verbs with a 503 + the
@@ -305,7 +306,7 @@ func NewRouter(d Deps) http.Handler {
 	// cracking expensive, but online brute-force against a known
 	// username has been unrestricted; cap that here.
 	r.Post("/api/auth/login", httphandlers.RateLimitedLogin(authH.Login))
-	r.Post("/api/auth/logout", authH.Logout)
+	r.With(cookieCSRFMiddleware).Post("/api/auth/logout", authH.Logout)
 	r.Get("/api/auth/methods", authH.Methods)
 
 	// Marketplace app icons are static SVG brand marks with no secrets,

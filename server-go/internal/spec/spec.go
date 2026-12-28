@@ -245,6 +245,14 @@ type ResourcesSpec struct {
 	Limits   map[string]string `yaml:"limits,omitempty"`
 }
 
+// Map is r in the shape of a CR's spec.resources, nil when r is unset.
+func (r *ResourcesSpec) Map() map[string]any {
+	if m := r.patch(); m != nil {
+		return *m
+	}
+	return nil
+}
+
 func (r *ResourcesSpec) patch() *map[string]any {
 	if r == nil {
 		return nil

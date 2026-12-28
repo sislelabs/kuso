@@ -56,13 +56,14 @@ func (h *BuildsHandler) Restart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if h.Audit != nil {
+		app, phase := kube.EnvShownAs(project, env)
 		h.Audit.Log(ctx, audit.Entry{
 			User:     auditUser(ctx),
 			Severity: "info",
 			Action:   "service.restart",
 			Pipeline: project,
-			Phase:    req.Env,
-			App:      service,
+			Phase:    phase,
+			App:      app,
 			Resource: "service",
 			Message:  restartMessage(project, env),
 		})

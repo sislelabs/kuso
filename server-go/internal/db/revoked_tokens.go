@@ -142,40 +142,6 @@ func (d *DB) IsTokenRevoked(ctx context.Context, jti string) (bool, error) {
 	return present == 1, nil
 }
 
-// InvalidateUserTokens bumps the per-user "valid-from" watermark to
-// `at` (typically time.Now()). Every JWT issued before that moment
-// is rejected by the auth middleware on next use, regardless of jti.
-//
-// Use cases:
-//   - role demotion: user was admin, now viewer; their old admin-
-//     claim JWT must die immediately.
-//   - group removal: same logic at the group layer.
-//   - user deactivation / deletion: kill everything.
-//   - password change: belt-and-braces — old token survives a
-//     password change in JWT-only auth, this closes that window.
-func (d *DB) InvalidateUserTokens(ctx context.Context, userID, reason string, at time.Time) error {
-	if userID == "" {
-		return fmt.Errorf("db: invalidate user tokens: empty userId")
-	}
-	if at.IsZero() {
-		at = time.Now()
-	}
-	_, err := d.ExecContext(ctx, `
-INSERT INTO "UserTokenInvalidation" ("userId", "invalidatedBefore", "reason", "updatedAt")
-VALUES ($1, $2, $3, $4)
-ON CONFLICT ("userId") DO UPDATE SET
-  "invalidatedBefore" = excluded."invalidatedBefore",
-  "reason" = excluded."reason",
-  "updatedAt" = excluded."updatedAt"`,
-		userID, at.UTC(), reason, at.UTC(),
-	)
-	if err != nil {
-		return fmt.Errorf("db: invalidate user tokens: %w", err)
-	}
-	d.EvictUserTenancy(userID)
-	return nil
-}
-
 // UserTokenWatermark returns the time before which all tokens for
 // `userID` are considered revoked. Zero time means no watermark set
 // (i.e. all tokens valid as far as this layer is concerned). Hot
@@ -205,72 +171,6 @@ func (d *DB) UserTokenWatermark(ctx context.Context, userID string) (time.Time, 
 		return time.Time{}, nil
 	}
 	return t.Time, nil
-}
-
-// InvalidateUsersByRole bumps the watermark for every user assigned
-// to `roleID`, with a single round-trip. Used when a Role's
-// permission set is edited or the Role itself is deleted — every
-// JWT that hard-coded the old permissions list must die.
-func (d *DB) InvalidateUsersByRole(ctx context.Context, roleID, reason string) (int64, error) {
-	if roleID == "" {
-		return 0, nil
-	}
-	now := time.Now().UTC()
-	res, err := d.ExecContext(ctx, `
-INSERT INTO "UserTokenInvalidation" ("userId", "invalidatedBefore", "reason", "updatedAt")
-SELECT u."id", $1, $2, $3
-FROM "User" u
-WHERE u."roleId" = $4
-ON CONFLICT ("userId") DO UPDATE SET
-  "invalidatedBefore" = excluded."invalidatedBefore",
-  "reason" = excluded."reason",
-  "updatedAt" = excluded."updatedAt"`,
-		now, reason, now, roleID,
-	)
-	if err != nil {
-		return 0, fmt.Errorf("db: invalidate users by role: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		d.EvictAllTenancy()
-	}
-	return n, nil
-}
-
-// InvalidateUsersByGroup is the group-membership analogue. Called
-// when a UserGroup's projectMemberships JSON is edited or the group
-// itself is deleted.
-//
-// exceptUserID, when non-empty, is spared the invalidation — used to
-// keep the acting admin logged in when they change a group they're a
-// member of. Their own access is re-resolved fresh per-request from the
-// (now-updated) DB anyway, and the JWT only carries instance-level
-// perms; only the OTHER members hold stale JWTs that need revoking.
-// Pass "" to invalidate every member (e.g. system-initiated changes).
-func (d *DB) InvalidateUsersByGroup(ctx context.Context, groupID, reason, exceptUserID string) (int64, error) {
-	if groupID == "" {
-		return 0, nil
-	}
-	now := time.Now().UTC()
-	res, err := d.ExecContext(ctx, `
-INSERT INTO "UserTokenInvalidation" ("userId", "invalidatedBefore", "reason", "updatedAt")
-SELECT m."A", $1, $2, $3
-FROM "_UserToUserGroup" m
-WHERE m."B" = $4 AND ($5 = '' OR m."A" <> $5)
-ON CONFLICT ("userId") DO UPDATE SET
-  "invalidatedBefore" = excluded."invalidatedBefore",
-  "reason" = excluded."reason",
-  "updatedAt" = excluded."updatedAt"`,
-		now, reason, now, groupID, exceptUserID,
-	)
-	if err != nil {
-		return 0, fmt.Errorf("db: invalidate users by group: %w", err)
-	}
-	n, _ := res.RowsAffected()
-	if n > 0 {
-		d.EvictAllTenancy()
-	}
-	return n, nil
 }
 
 // PruneRevokedTokens removes per-jti rows whose tokens have expired.

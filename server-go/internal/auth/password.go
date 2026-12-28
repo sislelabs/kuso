@@ -2,6 +2,7 @@ package auth
 
 import (
 	"errors"
+	"unicode/utf8"
 
 	"golang.org/x/crypto/bcrypt"
 )
@@ -34,6 +35,24 @@ func HashPassword(plaintext string, cost int) (string, error) {
 		return "", err
 	}
 	return string(h), nil
+}
+
+const (
+	minPasswordChars = 8
+	// maxPasswordBytes is bcrypt's limit; it refuses anything longer.
+	maxPasswordBytes = 72
+)
+
+// ErrPasswordLength is a new password bcrypt can't take or that is too short.
+var ErrPasswordLength = errors.New("password must be at least 8 characters and at most 72 bytes")
+
+// CheckNewPassword is the rule for every password a person sets. Existing
+// ones are never checked against it.
+func CheckNewPassword(plaintext string) error {
+	if utf8.RuneCountInString(plaintext) < minPasswordChars || len(plaintext) > maxPasswordBytes {
+		return ErrPasswordLength
+	}
+	return nil
 }
 
 // StubPasswordCost is the bcrypt cost the OAuth signup path uses when

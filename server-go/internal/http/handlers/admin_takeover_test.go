@@ -139,6 +139,9 @@ func TestSEC1_AdminStillManagesAdmins(t *testing.T) {
 	r, d, iss := newGrantsServer(t)
 	seedTakeoverFixture(t, d)
 	seedGrantsUser(t, d, "chief")
+	if err := d.SetUserInstanceRole(t.Context(), "chief", db.InstanceRoleAdmin); err != nil {
+		t.Fatal(err)
+	}
 	tok := mintToken(t, iss, "chief", auth.PermSettingsAdmin, auth.PermUserWrite)
 
 	for _, c := range takeoverCalls {

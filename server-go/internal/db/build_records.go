@@ -336,19 +336,18 @@ func (d *DB) PruneBuildRecords(ctx context.Context, before time.Time, keepPerSer
 	}
 	res, err := d.ExecContext(ctx, `
 DELETE FROM "BuildRecord" b
- WHERE b."createdAt" < $1
-   AND COALESCE(b."imageTag", '') = ''
-   AND b.ctid NOT IN (
-         SELECT ctid FROM (
-           SELECT ctid,
-                  row_number() OVER (
-                    PARTITION BY "project", "service"
-                    ORDER BY "createdAt" DESC
-                  ) AS rn
-             FROM "BuildRecord"
-         ) ranked
-          WHERE rn <= $2
-       )`, before.UTC(), keepPerService)
+ USING (
+         SELECT "buildName",
+                row_number() OVER (
+                  PARTITION BY "project", "service"
+                  ORDER BY "createdAt" DESC
+                ) AS rn
+           FROM "BuildRecord"
+       ) ranked
+ WHERE ranked."buildName" = b."buildName"
+   AND ranked.rn > $2
+   AND b."createdAt" < $1
+   AND COALESCE(b."imageTag", '') = ''`, before.UTC(), keepPerService)
 	if err != nil {
 		return 0, fmt.Errorf("PruneBuildRecords: %w", err)
 	}

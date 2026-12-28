@@ -4,6 +4,8 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"strings"
 	"testing"
@@ -89,6 +91,21 @@ func TestPGTarget_InstanceAddon(t *testing.T) {
 	}
 	if _, err := h.pgTarget(ctx, "e2e", "db", "novella_db"); err == nil {
 		t.Error("override onto another tenant's database on the shared server was allowed")
+	}
+}
+
+// The browser speaks Postgres and ClickHouse; any other addon is a bad
+// request that names its kind, not a broken upstream.
+func TestPGTarget_OtherEngineIsUnsupported(t *testing.T) {
+	h := customNSBackupsHandler(t, "mysql", map[string]string{"MYSQL_HOST": "h", "MYSQL_PASSWORD": "pw"})
+	_, err := h.pgTarget(context.Background(), "e2e", "db", "")
+	if err == nil {
+		t.Fatal("no error")
+	}
+	w := httptest.NewRecorder()
+	writeAddonErr(w, err)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "not supported for mysql addons") {
+		t.Errorf("%d %s", w.Code, w.Body)
 	}
 }
 

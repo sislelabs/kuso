@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"time"
 
 	"k8s.io/client-go/dynamic"
 	"k8s.io/client-go/kubernetes"
@@ -75,6 +76,10 @@ func NewClient() (*Client, error) {
 	return newClientFromConfig(cfg)
 }
 
+// leaseCallTimeout is the renew deadline (leader.withDefaults), so it cuts off
+// no renewal that would have counted.
+var leaseCallTimeout = 10 * time.Second
+
 func newClientFromConfig(cfg *rest.Config) (*Client, error) {
 	// Bump default QPS/burst. client-go ships with 5 QPS / 10 burst,
 	// fine for a CLI but way too tight for a long-running control-
@@ -105,6 +110,9 @@ func newClientFromConfig(cfg *rest.Config) (*Client, error) {
 	lcfg.RateLimiter = nil
 	lcfg.QPS = 10
 	lcfg.Burst = 20
+	// While contesting, client-go gives a call no deadline of its own: one
+	// that hangs kept this replica out of the election until it ended.
+	lcfg.Timeout = leaseCallTimeout
 	lcs, err := kubernetes.NewForConfig(lcfg)
 	if err != nil {
 		return nil, fmt.Errorf("kube: lease clientset: %w", err)

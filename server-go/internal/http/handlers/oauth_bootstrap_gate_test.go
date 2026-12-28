@@ -152,8 +152,7 @@ func TestOAuth_BootstrapGate_DeactivatedSeedAdminStillBlocks(t *testing.T) {
 	t.Setenv("KUSO_OAUTH_BOOTSTRAP_ADMIN", "")
 	r, h, gm, d := newOAuthHarness(t)
 	seedLocalAdmin(t, d)
-	inactive := false
-	if err := d.UpdateUser(context.Background(), "seed-admin", db.UpdateUserInput{IsActive: &inactive}); err != nil {
+	if _, err := d.ExecContext(context.Background(), `UPDATE "User" SET "isActive" = false WHERE id = 'seed-admin'`); err != nil {
 		t.Fatal(err)
 	}
 
@@ -176,7 +175,7 @@ func TestOAuth_BootstrapGate_NotReArmedByAdminRemoval(t *testing.T) {
 	if err := d.EnsureAdminGroup(ctx, ""); err != nil { // boot
 		t.Fatal(err)
 	}
-	if err := d.SetUserInstanceRole(ctx, "boss", ""); err != nil {
+	if _, err := d.ExecContext(ctx, `UPDATE "User" SET "instanceRole" = NULL WHERE id = 'boss'`); err != nil {
 		t.Fatal(err)
 	}
 
