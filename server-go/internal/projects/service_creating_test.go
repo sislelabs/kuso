@@ -83,6 +83,16 @@ func TestServiceCreateCutShort(t *testing.T) {
 					}()
 					return true, nil, nil
 				})
+				if tc.kept {
+					// An environment that can't be read is not a missing one.
+					down := true
+					s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "kusoenvironments", func(k8stesting.Action) (bool, runtime.Object, error) {
+						return down, nil, errors.New("apiserver hiccup")
+					})
+					repair()
+					time.Sleep(200 * time.Millisecond) // past the delayed delete above
+					down = false
+				}
 				if finish == "retry" {
 					if _, err := s.AddService(ctx, "p", req); (err != nil) != tc.kept || tc.kept && !errors.Is(err, ErrConflict) {
 						t.Fatalf("retry: %v, complete already: %v", err, tc.kept)

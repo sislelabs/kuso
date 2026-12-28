@@ -97,7 +97,7 @@ func TestEntrypointReportsAFailedServerOnceTheRevertIsOver(t *testing.T) {
 	} {
 		got := runBash(t, `NS=kuso PRIOR_SERVER_IMAGE=old KUSO_SERVER_IMAGE=new SERVER_ROLLOUT_TIMEOUT=1s
 write_status() { echo "$1: $2"; }
-kubectl() { [ "$1" != rollout ] || `+rollout+`; }
+kubectl() { case "$1" in rollout) `+rollout+` ;; set) echo "kubectl $*" >&2 ;; esac; }
 curl() { :; }
 `+entrypointFunc(t, "revert_server")+`
 ( revert_server "did not start" ) || true`)
@@ -109,6 +109,9 @@ curl() { :; }
 		}
 		if len(final) != 1 || !strings.HasPrefix(final[0], want) {
 			t.Errorf("rollout %s: final phases %q, want one: %s", rollout, final, want)
+		}
+		if !strings.Contains(got, "kubectl set image -n kuso deploy/kuso-server server=old") {
+			t.Errorf("rollout %s: the old image was not put back:\n%s", rollout, got)
 		}
 	}
 }
