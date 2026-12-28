@@ -261,7 +261,36 @@ func PlanService(a *Application) ServicePlan {
 	if p.Port == 0 && p.Runtime != "static" {
 		p.Dropped = append(p.Dropped, "no port is set in Coolify — kuso assumes 8080 and keeps restarting a service that doesn't answer on its port; set the port, or for a background process add it again with --runtime worker")
 	}
-	if p.Runtime != "static" {
+	drop("pre_deployment_command", string(a.PreDeploymentCommand), "kuso has one release command, which runs before a new version goes live")
+	drop("post_deployment_command", string(a.PostDeploymentCommand), "if it runs migrations, make it the service's release command, which runs before a new version goes live")
+	limit := func(field string, v text) {
+		if v != "0" {
+			drop(field, string(v), "set the service's size in kuso")
+		}
+	}
+	limit("limits_memory", a.LimitsMemory)
+	limit("limits_cpus", a.LimitsCPUs)
+	drop("ports_mappings", a.PortsMappings, "kuso serves one HTTP port on the service's domain and publishes no host ports")
+	drop("custom_docker_run_options", string(a.CustomDockerRunOptions), "kuso has no docker run options; capabilities go in the service's securityContext")
+	drop("custom_network_aliases", string(a.CustomNetworkAliases), "the names don't resolve in kuso; use `${{ <service>.URL }}`")
+	if a.HTTPBasicAuthEnabled.on() {
+		drop("http_basic_auth", "user "+string(a.HTTPBasicAuthUsername), "the app is PUBLIC in kuso until you set an environment password")
+	}
+	if n, err := strconv.Atoi(string(a.SwarmReplicas)); err == nil && n > 1 {
+		drop("swarm_replicas", string(a.SwarmReplicas), "set the service's scale in kuso")
+	}
+	for _, s := range a.Storages {
+		drop("storage", s, "add a kuso volume at that path and copy the data over; without one the app loses its files at every deploy")
+	}
+	for _, t := range a.ScheduledTasks {
+		drop("scheduled_task", t, "add it as a kuso cron")
+	}
+	if len(a.Unchecked) > 0 {
+		p.Dropped = append(p.Dropped, strings.Join(a.Unchecked, " and ")+" could not be read from this Coolify — look in the app there; neither is carried over")
+	}
+	if p.Runtime == "static" {
+		drop("custom_nginx_configuration", string(a.CustomNginxConfig), "kuso serves static files with its own nginx configuration")
+	} else {
 		drop("publish_directory", a.PublishDirectory, "only static apps serve a publish directory")
 	}
 	return p

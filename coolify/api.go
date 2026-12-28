@@ -37,6 +37,54 @@ func (c *Client) ListApplicationEnvs(ctx context.Context, appUUID string) ([]Env
 	return get[[]EnvVar](ctx, c, "/applications/"+appUUID+"/envs")
 }
 
+type appStorages struct {
+	Persistent []struct {
+		Name      string `json:"name"`
+		MountPath string `json:"mount_path"`
+		HostPath  string `json:"host_path"`
+	} `json:"persistent_storages"`
+	Files []struct {
+		MountPath   string `json:"mount_path"`
+		IsDirectory bool   `json:"is_directory"`
+	} `json:"file_storages"`
+}
+
+type scheduledTask struct {
+	Name      string `json:"name"`
+	Command   string `json:"command"`
+	Frequency string `json:"frequency"`
+}
+
+// readAppExtras fills in what the application list leaves out. Older Coolify
+// versions have neither endpoint.
+func (c *Client) readAppExtras(ctx context.Context, a *Application) {
+	if st, err := get[appStorages](ctx, c, "/applications/"+a.UUID+"/storages"); err != nil {
+		a.Unchecked = append(a.Unchecked, "persistent storage")
+	} else {
+		for _, v := range st.Persistent {
+			src := v.Name
+			if v.HostPath != "" {
+				src = "host path " + v.HostPath
+			}
+			a.Storages = append(a.Storages, fmt.Sprintf("volume %s at %s", src, v.MountPath))
+		}
+		for _, f := range st.Files {
+			kind := "file"
+			if f.IsDirectory {
+				kind = "directory"
+			}
+			a.Storages = append(a.Storages, kind+" at "+f.MountPath)
+		}
+	}
+	if tasks, err := get[[]scheduledTask](ctx, c, "/applications/"+a.UUID+"/scheduled-tasks"); err != nil {
+		a.Unchecked = append(a.Unchecked, "scheduled tasks")
+	} else {
+		for _, t := range tasks {
+			a.ScheduledTasks = append(a.ScheduledTasks, fmt.Sprintf("%s (%s): %s", t.Name, t.Frequency, t.Command))
+		}
+	}
+}
+
 func (c *Client) ListServices(ctx context.Context) ([]Service, error) {
 	return get[[]Service](ctx, c, "/services")
 }
