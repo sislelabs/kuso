@@ -5,6 +5,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
+import { ValueField } from "@/components/ui/value-field";
 import { useSetEnvScopedVar } from "@/features/services";
 import { snapshotRollout, trackRollout } from "@/features/projects/rolloutToast";
 import { describeError } from "@/lib/errors";
@@ -131,12 +132,11 @@ export function EnvOnlyDialog({
             <label htmlFor={`${id}-value`} className="text-xs font-medium text-[var(--text-primary)]">
               Value
             </label>
-            <Input
+            <ValueField
               id={`${id}-value`}
               value={value}
-              onChange={(e) => setValue(e.target.value)}
+              onValueChange={setValue}
               autoFocus={!!draft?.name}
-              spellCheck={false}
               autoComplete="off"
               className="h-8 font-mono text-[13px]"
             />
