@@ -224,11 +224,14 @@ func (s *Service) tick(ctx context.Context) {
 	}
 }
 
+// errRefused marks a release that was downloaded and did not verify.
+var errRefused = errors.New("verify manifest signature")
+
 // isVerificationError reports whether a poll error means the release
 // itself was refused (signature / unsigned-manifest gate), as opposed to
-// GitHub being unreachable.
+// GitHub not answering for the release, its manifest or its signature.
 func isVerificationError(err error) bool {
-	return err != nil && strings.Contains(err.Error(), "verify manifest signature")
+	return errors.Is(err, errRefused)
 }
 
 // pollOnce refreshes state from GitHub; reports whether the poll succeeded.
@@ -373,9 +376,9 @@ func (s *Service) fetchLatest(ctx context.Context) (string, *Manifest, error) {
 	if err := s.verifyManifestSignature(ctx, rel.Assets, body); err != nil {
 		if requireSignatures() {
 			if errors.Is(err, ErrUnsignedNoKey) {
-				return rel.TagName, nil, fmt.Errorf("verify manifest signature: no public key configured and no signature attached — generate one via hack/release-keygen.sh, commit releasekey.pub, OR set KUSO_REQUIRE_SIGNATURES=false to opt out (data-loss-class hole)")
+				return rel.TagName, nil, fmt.Errorf("%w: no public key configured and no signature attached — generate one via hack/release-keygen.sh, commit releasekey.pub, OR set KUSO_REQUIRE_SIGNATURES=false to opt out (data-loss-class hole)", errRefused)
 			}
-			return rel.TagName, nil, fmt.Errorf("verify manifest signature: %w", err)
+			return rel.TagName, nil, err
 		}
 		// require=false path — log + proceed. Distinguish the
 		// no-key sub-case so monitors can differentiate "haven't
@@ -400,7 +403,7 @@ func (s *Service) fetchLatest(ctx context.Context) (string, *Manifest, error) {
 	// A validly signed release.json from an older release, attached to
 	// the newest tag, would otherwise roll every cluster back to it.
 	if m.Version != rel.TagName {
-		return rel.TagName, nil, fmt.Errorf("verify manifest signature: release.json is for %s but is attached to %s", m.Version, rel.TagName)
+		return rel.TagName, nil, fmt.Errorf("%w: release.json is for %s but is attached to %s", errRefused, m.Version, rel.TagName)
 	}
 	if m.Notes == "" {
 		m.Notes = rel.Body
@@ -511,9 +514,9 @@ func (s *Service) fetchVersion(ctx context.Context, version string) (*Manifest, 
 	if err := s.verifyManifestSignature(ctx, relAssets, body); err != nil {
 		if requireSignatures() {
 			if errors.Is(err, ErrUnsignedNoKey) {
-				return nil, fmt.Errorf("verify manifest signature: no public key configured — generate via hack/release-keygen.sh OR set KUSO_REQUIRE_SIGNATURES=false")
+				return nil, fmt.Errorf("%w: no public key configured — generate via hack/release-keygen.sh OR set KUSO_REQUIRE_SIGNATURES=false", errRefused)
 			}
-			return nil, fmt.Errorf("verify manifest signature: %w", err)
+			return nil, err
 		}
 		if s.Logger != nil {
 			if errors.Is(err, ErrUnsignedNoKey) {
@@ -1326,7 +1329,7 @@ func requireSignatures() bool {
 //     the supply-chain gate.
 func (s *Service) synthAllowed(tag string) error {
 	if resolveReleasePubKey() != "" && requireSignatures() {
-		return fmt.Errorf("verify manifest signature: release %s has no release.json to verify but a release public key is configured — refusing to deploy an unsigned manifest (set KUSO_REQUIRE_SIGNATURES=false to opt out, or publish a signed release.json)", tag)
+		return fmt.Errorf("%w: release %s has no release.json to verify but a release public key is configured — refusing to deploy an unsigned manifest (set KUSO_REQUIRE_SIGNATURES=false to opt out, or publish a signed release.json)", errRefused, tag)
 	}
 	return nil
 }
@@ -1420,10 +1423,10 @@ func (s *Service) verifyManifestSignature(ctx context.Context, assets []struct {
 		return ErrUnsignedNoKey
 	}
 	if sigURL != "" && pubB64 == "" {
-		return fmt.Errorf("release is signed but no release public key configured")
+		return fmt.Errorf("%w: release is signed but no release public key configured", errRefused)
 	}
 	if sigURL == "" && pubB64 != "" {
-		return fmt.Errorf("public key configured but release.json.sig asset missing")
+		return fmt.Errorf("%w: public key configured but release.json.sig asset missing", errRefused)
 	}
 	sreq, _ := http.NewRequestWithContext(ctx, "GET", sigURL, nil)
 	sresp, err := s.client.Do(sreq)
@@ -1440,16 +1443,16 @@ func (s *Service) verifyManifestSignature(ctx context.Context, assets []struct {
 	}
 	sig, err := base64.StdEncoding.DecodeString(strings.TrimSpace(string(sigB64)))
 	if err != nil {
-		return fmt.Errorf("decode signature: %w", err)
+		return fmt.Errorf("%w: decode signature: %w", errRefused, err)
 	}
 	embedded := strings.TrimSpace(string(embeddedReleaseKey))
 	for _, k := range keys {
 		pub, err := base64.StdEncoding.DecodeString(k)
 		if err != nil {
-			return fmt.Errorf("decode public key: %w", err)
+			return fmt.Errorf("%w: decode public key: %w", errRefused, err)
 		}
 		if l := len(pub); l != ed25519.PublicKeySize {
-			return fmt.Errorf("public key wrong size: got %d want %d", l, ed25519.PublicKeySize)
+			return fmt.Errorf("%w: public key wrong size: got %d want %d", errRefused, l, ed25519.PublicKeySize)
 		}
 		if ed25519.Verify(ed25519.PublicKey(pub), manifestBody, sig) {
 			if k != embedded && s.Logger != nil {
@@ -1459,5 +1462,5 @@ func (s *Service) verifyManifestSignature(ctx context.Context, assets []struct {
 			return nil
 		}
 	}
-	return fmt.Errorf("signature does not match")
+	return fmt.Errorf("%w: signature does not match", errRefused)
 }
