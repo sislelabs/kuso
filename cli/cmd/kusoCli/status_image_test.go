@@ -55,3 +55,18 @@ func TestStatusImageServiceAndServingBuild(t *testing.T) {
 		t.Errorf("serving build not named:\n%s", out)
 	}
 }
+
+// A build whose pods crash isn't the one serving.
+func TestEnvBuildLines(t *testing.T) {
+	builds := []statusBuild{{ID: "new", ImageTag: "bbb", ServingEnvs: []string{"staging"}}, {ID: "old", ImageTag: "aaa", ServingEnvs: []string{"production"}}}
+	for state, want := range map[string]string{
+		"running":         "serving build new",
+		"sleeping":        "serving build new",
+		"rollout_failing": "deployed build new (not serving); serving build old",
+		"deploying":       "deploying build new; serving build old",
+	} {
+		if got := strings.Join(envBuildLines(builds, "production", "bbb", state), "; "); got != want {
+			t.Errorf("%s: %q, want %q", state, got, want)
+		}
+	}
+}
