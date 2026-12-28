@@ -19,6 +19,15 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.61.1] — 2026-12-28
+
+### Other
+- Stop Redis HA pods from filling up with dead probe processes ([fed283c](https://github.com/sislelabs/kuso/commit/fed283cc17f4709be129a59a4cc4399baf2717a9))
+- Allow the back link in the viewer test for New project ([8dd04c1](https://github.com/sislelabs/kuso/commit/8dd04c17169dbb7a330027c244d5336c631def3b))
+
+### 🧹 Chores
+- Remove preview settings nothing could set ([1ef0ff9](https://github.com/sislelabs/kuso/commit/1ef0ff96a8a97f6c51010931547bf109b8fd841d))
+
 ## [0.61.0] — 2026-12-28
 
 ### Other
@@ -2858,12 +2867,6 @@ messages on every release. The format is loosely based on
 
 ### Other
 - Show the top consumers of a node's CPU, RAM and disk ([472038c](https://github.com/sislelabs/kuso/commit/472038cd14c3522b0fe0441aeac93b12bb3a88b4))
-
-## [0.34.1] — 2026-11-07
-
-### Other
-- Lengthen the operator's periodic resync for projects, services, envs and crons ([c655b2f](https://github.com/sislelabs/kuso/commit/c655b2f50d300b03cb8d24fb7a93527ec9ac6ece))
-- Read node disk usage from the kubelet stats endpoint ([5844cb0](https://github.com/sislelabs/kuso/commit/5844cb0a67a90a1d4fcc49032f95e8c55c865816))
 
 
 ---

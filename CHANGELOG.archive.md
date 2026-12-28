@@ -2,6 +2,12 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.34.1] — 2026-11-07
+
+### Other
+- Lengthen the operator's periodic resync for projects, services, envs and crons ([c655b2f](https://github.com/sislelabs/kuso/commit/c655b2f50d300b03cb8d24fb7a93527ec9ac6ece))
+- Read node disk usage from the kubelet stats endpoint ([5844cb0](https://github.com/sislelabs/kuso/commit/5844cb0a67a90a1d4fcc49032f95e8c55c865816))
+
 ## [0.34.0] — 2026-11-07
 
 ### Other
