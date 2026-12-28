@@ -16,6 +16,7 @@ import { preloadOnIdle } from "@/lib/preload";
 import { MobileIncidentView } from "@/components/project/MobileIncidentView";
 import { ProjectStatusStrip } from "@/components/project/ProjectStatusStrip";
 import { TopNavPortal } from "@/components/layout/TopNav";
+import { AddFromLink } from "@/components/project/AddFromLink";
 import { EmptyProjectState } from "@/components/project/EmptyProjectState";
 import { DeletedProjectBanner } from "@/components/project/DeletedProjectBanner";
 import { useTrash } from "@/features/trash";
@@ -484,6 +485,7 @@ export function ProjectDetailView() {
           open={addAddonOpen}
           onClose={() => setAddAddonOpen(false)}
         />
+        <AddFromLink project={projectName} />
       </>
     );
   }
@@ -508,6 +510,7 @@ export function ProjectDetailView() {
         onSelectAddon={selectAddon}
         visible={phone}
       />
+      <AddFromLink project={projectName} />
       <StagedChangesBar project={projectName} />
       <div ref={surfaceRef} className="relative hidden h-[calc(100vh-3rem)] flex-col overflow-hidden sm:flex">
         {addons.isError && (
