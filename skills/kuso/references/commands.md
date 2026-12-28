@@ -168,7 +168,8 @@ kuso project update <name> [--domain <d>] [--previews=on|off] [--previews-ttl <d
        [--github-installation <id>] [--always-on on|off] \
        [--max-concurrent N] [--rate-limit RPS] [--rate-burst N] \
        [--repo <url>] [--branch <b>] [--repo-path <dir>] [--repo-clear] \
-       [--incident-monitoring on|off]
+       [--incident-monitoring on|off] \
+       [--config-as-code on|off] [--config-as-code-prune on|off]   # kuso.yml on push
 kuso project addon add <project> <name> --kind <kind> [--version <v>] \
        [--size tiny|small|medium|large] [--ha] [--tls disable|require] \
        [--storage-size 20Gi] [--database <name>] [--pooler [--pool-size N]]

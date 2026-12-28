@@ -112,7 +112,11 @@ var marketplaceDeployCmd = &cobra.Command{
 			return fmt.Errorf("app %q not found", app)
 		}
 		if resp.StatusCode() >= 400 {
-			return fmt.Errorf("render failed: %w", checkRespErr(resp, nil))
+			err := checkRespErr(resp, nil)
+			if strings.Contains(err.Error(), "missing required answer") {
+				return fmt.Errorf("render failed: %w; pass it with --set key=value (kuso marketplace info %s lists the keys)", err, app)
+			}
+			return fmt.Errorf("render failed: %w", err)
 		}
 		var rendered struct {
 			YAML  string                          `json:"yaml"`

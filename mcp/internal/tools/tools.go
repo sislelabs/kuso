@@ -37,10 +37,12 @@
 //   manage_cron        add | edit | run | delete a cron (mutating)
 //   domain_status      DNS + certificate state per hostname (read-only)
 //   manage_domain      add | remove a hostname (mutating)
-//   manage_environment create | delete an environment (mutating)
+//   manage_environment create | delete an environment, of one service or
+//                      the whole project (mutating)
 //   list_backups       stored backups + backup/restore jobs (read-only)
 //   manage_backup      run | restore a backup (mutating)
-//   manage_service     restart | stop | start | wake | scale (mutating)
+//   manage_service     restart | stop | start | wake | scale | set | check |
+//                      delete (mutating)
 //   get_vulnerabilities latest CVE scan + findings for a service or
 //                      addon image (read-only)
 //   wait               block until a change serves, a build or run ends
@@ -152,8 +154,8 @@ const Instructions = `kuso is a self-hosted PaaS: a project holds services, addo
 - env is always an environment name. Left empty it means production, also for run and rollback; but set_env, set_secret and manage_file without env change every environment. Try risky work on staging first: run environment=staging.
 - After any change (build, apply, deploy_image, set_env, manage_service, rollback, undo) call wait until it says SERVING or FAILED. A succeeded build is not a working deploy.
 - FAILED: call diagnose. Take back a settings or variable change with undo, a bad build with rollback.
-- Change a service's shape with plan, then apply (kuso.yml). Keep secrets out of kuso.yml: set_secret or set_env.
-- No tool for it (env groups, shared secrets, alerts, uptime, notifications, metrics, addon upgrades, deletes)? call_api, after finding the operation with call_api GET /api/openapi.json query.search=<word>.
+- Change one setting with manage_service set. A whole project's shape: plan, then apply (kuso.yml), starting from call_api GET /api/projects/{project}/spec: what a file leaves out of a service it names goes back to the default. Keep secrets out of kuso.yml: set_secret or set_env.
+- No tool for it (shared secrets, alerts, uptime, notifications, CPU and memory metrics, addon engine upgrades, service rename, project delete)? call_api, after finding the operation with call_api GET /api/openapi.json query.search=<word>.
 - To take back everything you changed in this session: call_api GET /api/sessions lists yours; POST /api/sessions/{session}/undo with query.dryRun=true shows what it would undo, then without dryRun (confirm=true) undoes it.
 - Read data with sql_query; write with run. A restore, a purge or a delete needs the user's explicit wish; confirmName is typed from what the user said.
 - A failed call has structuredContent {code, status}. rate_limited, unavailable, db_unavailable, unreachable: wait a few seconds, then retry the same call. not_found: check the names with describe_project. conflict: it exists or changed meanwhile; read it, don't create it again. shadowed: a project-wide secret or an addon has that name; force=true only if the user means it. bad_request, invalid, usage: fix the arguments the message names. confirm_required: tell the user what the message says it would change, and retry with confirm only on their go. forbidden, production_admin_required, read_only: final for this token; tell the user. declined: the user said no when asked; don't retry.

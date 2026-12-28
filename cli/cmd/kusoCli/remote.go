@@ -160,7 +160,9 @@ func createRemote() error {
 		return fmt.Errorf("API URL is required")
 	}
 
-	saved.put(name, apiURL)
+	if err := saved.put(name, apiURL); err != nil {
+		return err
+	}
 	if err := saveInstances(); err != nil {
 		return fmt.Errorf("save config: %w", err)
 	}

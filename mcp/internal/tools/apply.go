@@ -26,7 +26,7 @@ import (
 type applyArgs struct {
 	Project string `json:"project" jsonschema:"project name; must match the project: field in the YAML"`
 	YAML    string `json:"yaml" jsonschema:"the full kuso.yml as a string"`
-	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true when the YAML sets prune: true (deletes live services/addons/crons absent from the YAML) or the plan has a destructive field change (volume or domain removal, release hook cleared, scale to 0)"`
+	Confirm bool   `json:"confirm,omitempty" jsonschema:"must be true for prune: true or a destructive change"`
 }
 
 // yamlSetsPruneTrue reports whether the kuso.yml sets the top-level
@@ -63,7 +63,7 @@ type stepError struct {
 func registerApply(server *mcp.Server, client *kusoclient.Client) {
 	addTool(server, toolOpts{title: "Apply kuso.yml", effect: overwrite, idempotent: true}, &mcp.Tool{
 		Name:        "apply",
-		Description: "Apply a desired-state kuso.yml to a live project — reconciles services + addons + crons (create/update/delete, prune-gated; wouldDelete reports skipped prune candidates). Call plan first to preview the blast radius. When the YAML sets prune: true (which DELETES live services/addons/crons absent from the YAML), or the plan has a destructive field change (volume or domain removal, release hook cleared, scale to 0), you MUST also pass confirm=true. Returns the executed plan plus any per-step errors (apply does not abort on one bad resource — it surfaces every failure). Any per-step error marks the tool result as an error: treat that as a partially-failed apply, not success.",
+		Description: "Apply a desired-state kuso.yml to a live project: creates and updates the services, addons and crons it names. A setting left out of one goes back to its default. Call plan first. Needs confirm=true when the YAML sets prune: true (which DELETES live services, addons and crons absent from it) or the plan has a destructive field change (volume or domain removal, release hook cleared, scale to 0). One bad resource doesn't stop the others: any per-step error marks the result as an error, a partly applied file.",
 	}, func(ctx context.Context, _ *mcp.CallToolRequest, args applyArgs) (*mcp.CallToolResult, applyResult, error) {
 		if args.Project == "" {
 			return nil, applyResult{}, errors.New("project is required")

@@ -15,7 +15,7 @@ Source of truth: `server-go/internal/spec/spec.go` (schema and parser) and `appl
 
 ## Applying on push
 
-A push to the project's default branch also applies the file. This stays on for every project, including ones that never set it, so existing setups keep working. A project admin turns it off with `kuso api PATCH projects/<project> --data '{"configAsCode":{"enabled":false}}'`.
+A push to the project's default branch also applies the file. This stays on for every project, including ones that never set it, so existing setups keep working. A project admin turns it off with `kuso project update <project> --config-as-code off`.
 
 A push is held to tighter rules than `kuso apply`, because whoever can push to the repo may have no kuso account:
 
@@ -24,7 +24,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 - **A push gives no service new shared secrets.** `sharedEnvKeys` may drop keys, or name ones the service already gets. Adding a key, or listing any on a new service, refuses the whole file; use `kuso apply`. A new service that leaves `sharedEnvKeys` out gets none.
 - **A push gives no service an addon that was already there.** Naming one under `addons` or in a `${{ }}` reference, on a service that doesn't use it yet, refuses the whole file. A new service that leaves `addons` out mounts only the addons created by the same push. Its lists are then set, so later pushes add nothing to them. The audit entry and the server log name what the service was not given. Grant it with `kuso env share` and `kuso project addon subscribe`, or list it in the file and run `kuso apply`.
 - **An environment created by a push gets none of production's secrets.** Shared keys are not inherited and copied secrets are left empty. Set them with `kuso secret set --env`. An addon marked `shared` is still shared.
-- **`prune` is ignored** unless a project admin sets `{"configAsCode":{"allowPrune":true}}`. The rest of the file still applies.
+- **`prune` is ignored** unless a project admin runs `kuso project update <project> --config-as-code-prune on`. The rest of the file still applies.
 - **Addon changes that lose something are ignored** under the same setting: stopping backups, shortening their retention, turning a pooler off, closing a public port. So is a different `baseDomain`: apply used to ignore that field, and an old file must not move every generated host.
 - **A push can't do what needs an instance admin.** Changing `quota` or an addon's `publicTCP` refuses the whole file.
 - **An old commit never replaces a newer file.** If the branch has moved on and its `kuso.yml` is different, the push's file is skipped. The newer push applies its own.

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"os"
@@ -217,12 +218,19 @@ func streamLogs(project, service, env string, tail int) error {
 		q.Set("env", env)
 		q.Set("tail", fmt.Sprintf("%d", tail))
 		u.RawQuery = q.Encode()
-		conn, _, err := dialer.Dial(u.String(), wsHeader())
-		return conn, err
+		conn, resp, err := dialer.Dial(u.String(), wsHeader())
+		if err != nil && resp != nil {
+			body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+			return nil, newAPIError(resp.StatusCode, string(body))
+		}
+		if err != nil {
+			return nil, fmt.Errorf("ws connect: %w", err)
+		}
+		return conn, nil
 	}
 	conn, err := dial(tail)
 	if err != nil {
-		return fmt.Errorf("ws connect: %w", err)
+		return fmt.Errorf("follow logs: %w", err)
 	}
 
 	// ^C unwinds cleanly. Without this the CLI hangs on the

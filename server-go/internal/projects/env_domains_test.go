@@ -254,6 +254,40 @@ func TestRemoveEnvDomain_Idempotent(t *testing.T) {
 	}
 }
 
+// A service-level domain taken off production is gone from the service too,
+// and one only production has is still removed.
+func TestUnbindEnvDomain_ProductionDropsTheServiceDomain(t *testing.T) {
+	t.Parallel()
+	s := fakeService(t,
+		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
+		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
+	)
+	ctx := t.Context()
+	if _, err := s.AddDomain(ctx, "alpha", "web", AddDomainRequest{Host: "shop.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddEnvDomain(ctx, "alpha", "web", "production", "own.example.com", ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, host := range []string{"shop.example.com", "own.example.com", "gone.example.com"} {
+		env, err := s.UnbindEnvDomain(ctx, "alpha", "web", "production", host)
+		if err != nil {
+			t.Fatalf("%s: %v", host, err)
+		}
+		if containsHost(env.Spec.AdditionalHosts, host) {
+			t.Errorf("%s is still on production", host)
+		}
+	}
+	svc, err := s.GetService(ctx, "alpha", "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(svc.Spec.Domains) != 0 {
+		t.Errorf("service still lists %+v", svc.Spec.Domains)
+	}
+}
+
 func TestSetEnvDomains_NormalizesAndDedupes(t *testing.T) {
 	t.Parallel()
 	s := fakeService(t,

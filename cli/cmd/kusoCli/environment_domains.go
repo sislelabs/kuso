@@ -106,11 +106,11 @@ var environmentDomainRmCmd = &cobra.Command{
 }
 
 // requireEnvDomain fails when env doesn't serve host, which the server's
-// remove answers with success. An env this can't read is left to the server.
+// remove answers with success.
 func requireEnvDomain(project, service, env, host string) error {
-	resp, err := api.GetEnvironment(project, envCRName(project, service, env))
-	if checkRespErr(resp, err) != nil {
-		return nil
+	_, raw, err := findServiceEnv(project, service, env)
+	if err != nil {
+		return err
 	}
 	var cr struct {
 		Spec struct {
@@ -120,7 +120,7 @@ func requireEnvDomain(project, service, env, host string) error {
 			} `json:"wildcardDomains"`
 		} `json:"spec"`
 	}
-	if err := json.Unmarshal(resp.Body(), &cr); err != nil {
+	if err := json.Unmarshal(raw, &cr); err != nil {
 		return fmt.Errorf("decode environment: %w", err)
 	}
 	hosts := cr.Spec.AdditionalHosts
@@ -130,7 +130,7 @@ func requireEnvDomain(project, service, env, host string) error {
 	if slices.ContainsFunc(hosts, func(h string) bool { return strings.EqualFold(h, strings.TrimSpace(host)) }) {
 		return nil
 	}
-	return fmt.Errorf("%s is not bound to %s/%s env %s", host, project, service, env)
+	return fmt.Errorf("%s is not bound to %s/%s env %s", host, project, displayService(service), env)
 }
 
 var environmentDomainSetCmd = &cobra.Command{

@@ -114,6 +114,8 @@ func findDatabases(names []string, services map[string]types.ServiceConfig, addo
 			if _, isAddon := addons[name]; isAddon {
 				continue
 			}
+			linked, _ := withLinks(services[name], addons, nil)
+			a := linked[composeName]
 			env := services[name].Environment
 			groups := addonGroups(env, []addonRef{a})
 			for k, vp := range env {

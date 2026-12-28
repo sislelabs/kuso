@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 
+	"github.com/go-resty/resty/v2"
 	"github.com/olekukonko/tablewriter"
 	"github.com/spf13/cobra"
 )
@@ -45,6 +46,11 @@ var revisionListCmd = &cobra.Command{
 		if err := json.Unmarshal(resp.Body(), &items); err != nil {
 			return fmt.Errorf("decode: %w", err)
 		}
+		if len(items) == 0 {
+			if err := requireRevisionTarget(args[0], args[1], args[2]); err != nil {
+				return err
+			}
+		}
 		switch outputFormat {
 		case "json":
 			return jsonOut(items)
@@ -64,6 +70,31 @@ var revisionListCmd = &cobra.Command{
 			return fmt.Errorf("unsupported output format %q", outputFormat)
 		}
 	},
+}
+
+// requireRevisionTarget tells a resource without revisions from one that
+// doesn't exist.
+func requireRevisionTarget(project, kind, name string) error {
+	list, ok := map[string]func(string) (*resty.Response, error){
+		"service": api.GetServices, "environment": api.GetEnvironments, "addon": api.GetAddonsForProject, "cron": api.ListCrons,
+	}[kind]
+	if !ok {
+		return nil
+	}
+	resp, err := list(project)
+	if err := checkRespErr(resp, err); err != nil {
+		return fmt.Errorf("list %ss: %w", kind, err)
+	}
+	var items []map[string]any
+	if err := json.Unmarshal(resp.Body(), &items); err != nil {
+		return fmt.Errorf("decode %ss: %w", kind, err)
+	}
+	for _, it := range items {
+		if short(resourceName(it), project) == short(name, project) {
+			return nil
+		}
+	}
+	return fmt.Errorf("project %s has no %s %q", project, kind, name)
 }
 
 var revisionShowCmd = &cobra.Command{

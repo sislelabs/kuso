@@ -290,7 +290,7 @@ services:
 }
 
 func TestDedupeSlugs_NeverHandsOutSameNameTwice(t *testing.T) {
-	got := dedupeSlugs([]string{"Worker", "worker", "worker-2"})
+	got := dedupeSlugs([]string{"Worker", "worker", "worker-2"}, "")
 	seen := map[string]string{}
 	for in, slug := range got {
 		if prev, dup := seen[slug]; dup {
