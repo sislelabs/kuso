@@ -72,29 +72,29 @@ type VulnsHandler struct {
 }
 
 func (h *VulnsHandler) Mount(r chi.Router) {
-	r.Get("/api/projects/{project}/vulns", h.ProjectList)
-	r.Get("/api/vulns", h.FleetList)
+	r.Get("/api/projects/{project}/vulns", timed(h.ProjectList))
+	r.Get("/api/vulns", timed(h.FleetList))
 
-	r.Get("/api/projects/{project}/services/{service}/vulns", h.ServiceShow)
+	r.Get("/api/projects/{project}/services/{service}/vulns", timed(h.ServiceShow))
 	r.Post("/api/projects/{project}/services/{service}/vulns/scan", h.ServiceScan)
-	r.Get("/api/projects/{project}/services/{service}/vulns/policy", h.GetPolicy)
+	r.Get("/api/projects/{project}/services/{service}/vulns/policy", timed(h.GetPolicy))
 	r.Put("/api/projects/{project}/services/{service}/vulns/policy", h.PutPolicy)
-	r.Get("/api/projects/{project}/services/{service}/vulns/ignores", h.ServiceIgnores)
+	r.Get("/api/projects/{project}/services/{service}/vulns/ignores", timed(h.ServiceIgnores))
 	r.Post("/api/projects/{project}/services/{service}/vulns/ignores", h.ServiceIgnoreAdd)
 	r.Delete("/api/projects/{project}/services/{service}/vulns/ignores/{id}", h.ServiceIgnoreDelete)
 
-	r.Get("/api/projects/{project}/addons/{addon}/vulns", h.AddonShow)
+	r.Get("/api/projects/{project}/addons/{addon}/vulns", timed(h.AddonShow))
 	r.Post("/api/projects/{project}/addons/{addon}/vulns/scan", h.AddonScan)
 	r.Post("/api/projects/{project}/addons/{addon}/vulns/update-image", h.AddonUpdateImage)
-	r.Get("/api/projects/{project}/addons/{addon}/vulns/ignores", h.AddonIgnores)
+	r.Get("/api/projects/{project}/addons/{addon}/vulns/ignores", timed(h.AddonIgnores))
 	r.Post("/api/projects/{project}/addons/{addon}/vulns/ignores", h.AddonIgnoreAdd)
 	r.Delete("/api/projects/{project}/addons/{addon}/vulns/ignores/{id}", h.AddonIgnoreDelete)
 
-	r.Get("/api/admin/vulns/platform", h.PlatformList)
-	r.Get("/api/admin/vulns/platform/findings", h.PlatformFindings)
+	r.Get("/api/admin/vulns/platform", timed(h.PlatformList))
+	r.Get("/api/admin/vulns/platform/findings", timed(h.PlatformFindings))
 	r.Post("/api/admin/vulns/scan-all", h.ScanAll)
-	r.Get("/api/admin/vulns/scans/{id}", h.GetScan)
-	r.Get("/api/admin/settings/vulnscan", h.GetSettings)
+	r.Get("/api/admin/vulns/scans/{id}", timed(h.GetScan))
+	r.Get("/api/admin/settings/vulnscan", timed(h.GetSettings))
 	r.Put("/api/admin/settings/vulnscan", h.PutSettings)
 }
 

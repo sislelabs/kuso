@@ -105,7 +105,7 @@ func (h *NotificationsHandler) Mount(r chi.Router) {
 	// own project's external channel delivery (Discord/Slack/webhook/…);
 	// the bell feed keeps recording muted projects' events, so this is
 	// a "stop pinging us" switch, not an audit-trail eraser.
-	r.Get("/api/projects/{project}/notifications/mute", h.GetProjectMute)
+	r.Get("/api/projects/{project}/notifications/mute", timed(h.GetProjectMute))
 	r.Put("/api/projects/{project}/notifications/mute", h.MuteProject)
 	r.Delete("/api/projects/{project}/notifications/mute", h.UnmuteProject)
 }
