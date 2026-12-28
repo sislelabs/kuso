@@ -128,7 +128,8 @@ func (s *Service) repairStrandedCopies(ctx context.Context, ns, project string, 
 }
 
 // renamedSource follows the renames made since the copy c was. nil unless
-// they end at a service that is still the one the last of them made.
+// they end at a service that is still the one the last of them made, and is
+// not in the recycle bin: its next sweep would take the copy along.
 func renamedSource(project string, c *kube.KusoService, renames []ServiceRename, byName map[string]*kube.KusoService) *kube.KusoService {
 	cur, at := shortServiceName(project, c.Annotations[annEnvGroupSource]), c.CreationTimestamp.Time
 	moved := false
@@ -138,7 +139,7 @@ func renamedSource(project string, c *kube.KusoService, renames []ServiceRename,
 		}
 	}
 	svc := byName[serviceCRName(project, cur)]
-	if !moved || svc == nil || svc.Name == c.Name || svc.DeletionTimestamp != nil || svc.CreationTimestamp.Time.After(at) {
+	if !moved || svc == nil || svc.Name == c.Name || svc.DeletionTimestamp != nil || kube.InBin(svc.Annotations) || svc.CreationTimestamp.Time.After(at) {
 		return nil
 	}
 	return svc
