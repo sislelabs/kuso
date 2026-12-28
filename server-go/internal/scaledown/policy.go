@@ -1,8 +1,6 @@
 package scaledown
 
 import (
-	"strings"
-
 	"kuso/server/internal/kube"
 )
 
@@ -87,11 +85,7 @@ func isProductionEnv(svc *kube.KusoService, env *kube.KusoEnvironment) bool {
 // "-activator" suffix let a custom env named "activator", whose own
 // Service is <p>-<svc>-activator, pass as activator-routed.
 func activatorBackend(name, envName string) bool {
-	// Mirrors kusoenvironment.activatorService: fullname | trunc 53 | trimSuffix "-".
-	if len(envName) > 53 {
-		envName = envName[:53]
-	}
-	return name == activatorDeployment || name == strings.TrimSuffix(envName, "-")+"-activator"
+	return name == activatorDeployment || name == kube.ActivatorMirror(envName)
 }
 
 // IsProductionEnv exposes the production classification to other loops

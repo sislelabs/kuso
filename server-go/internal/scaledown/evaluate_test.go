@@ -254,8 +254,8 @@ func TestEvaluate_OneTrafficQueryPerTick(t *testing.T) {
 	prom := httptest.NewServer(http.HandlerFunc(func(rw http.ResponseWriter, _ *http.Request) {
 		queries++
 		_, _ = rw.Write([]byte(`{"status":"success","data":{"result":[
-			{"metric":{"service":"kuso-alpha-web-pr-1-3000@kubernetes"},"value":[0,"4"]},
-			{"metric":{"service":"kuso-alpha-web-pr-10-3000@kubernetes"},"value":[0,"0"]}]}}`))
+			{"metric":{"service":"kuso-alpha-web-pr-1-activator-80@kubernetes"},"value":[0,"4"]},
+			{"metric":{"service":"kuso-alpha-web-pr-10-activator-80@kubernetes"},"value":[0,"0"]}]}}`))
 	}))
 	t.Cleanup(prom.Close)
 	w.PromURL, w.httpc = prom.URL, prom.Client()
