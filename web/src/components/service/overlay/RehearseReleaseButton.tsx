@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { FlaskConical } from "lucide-react";
 import { toastError } from "@/lib/errors";
+import { AnsiText } from "@/components/logs/AnsiText";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@/components/ui/dialog";
 import { useRehearsal, useStartRehearsal, type Rehearsal } from "@/features/builds";
@@ -96,8 +97,8 @@ function RehearsalDialog({
         </DialogDescription>
         {q.isError && <p className="text-xs text-[var(--error)]">Couldn't read the rehearsal. Try again shortly.</p>}
         {r?.report && !live && (
-          <pre className="max-h-[50vh] overflow-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 font-mono text-xs whitespace-pre-wrap text-[var(--text-secondary)]">
-            {r.report}
+          <pre tabIndex={0} role="region" aria-label="Rehearsal output" className="max-h-[50vh] overflow-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 font-mono text-xs whitespace-pre-wrap text-[var(--text-secondary)]">
+            <AnsiText text={r.report} />
           </pre>
         )}
       </DialogContent>

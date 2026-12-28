@@ -140,7 +140,7 @@ export default function ReviewerPage() {
             </p>
           )}
           {view.prBody && (
-            <pre className="mt-4 max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 font-mono text-xs text-[var(--text-secondary)]">
+            <pre tabIndex={0} role="region" aria-label="Pull request description" className="mt-4 max-h-40 overflow-auto whitespace-pre-wrap rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-3 font-mono text-xs text-[var(--text-secondary)]">
               {view.prBody}
             </pre>
           )}
@@ -158,7 +158,7 @@ export default function ReviewerPage() {
             <strong>Preview seed failed.</strong> The app may not show realistic
             data until the developer fixes it.
             {view.seedError && (
-              <pre className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap font-mono text-xs text-[var(--text-secondary)]">
+              <pre tabIndex={0} role="region" aria-label="Seed error" className="mt-2 max-h-32 overflow-auto whitespace-pre-wrap font-mono text-xs text-[var(--text-secondary)]">
                 {view.seedError}
               </pre>
             )}

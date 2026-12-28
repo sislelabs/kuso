@@ -139,6 +139,22 @@ describe("charts", () => {
   });
 });
 
+describe("scrolling text blocks", () => {
+  // Safari gives a scroller no focus of its own, so its text can't be
+  // reached with the keyboard.
+  it("take focus and have a name", () => {
+    const out: string[] = [];
+    for (const f of files) {
+      walk(f.sf, (n) => {
+        if (!ts.isJsxOpeningElement(n) || n.tagName.getText() !== "pre") return;
+        if (!/\boverflow-(x-|y-)?auto\b/.test(attr(n, "className"))) return;
+        if (!attr(n, "tabIndex") || !attr(n, "role") || !attr(n, "aria-label")) out.push(at(f, n));
+      });
+    }
+    expect(out).toEqual([]);
+  });
+});
+
 describe("fixed bars", () => {
   // Anything pinned to the bottom of the viewport hides focus under it
   // (WCAG 2.4.11) unless the scroller reserves and scroll-pads its height.

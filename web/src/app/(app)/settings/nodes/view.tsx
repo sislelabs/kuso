@@ -1472,7 +1472,7 @@ function AddNodeModal({
           )}
 
           {output && (
-            <pre className="max-h-48 overflow-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 font-mono text-xs text-[var(--text-secondary)]">
+            <pre tabIndex={0} role="region" aria-label="Command output" className="max-h-48 overflow-auto rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] p-2 font-mono text-xs text-[var(--text-secondary)]">
               {output}
             </pre>
           )}

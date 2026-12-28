@@ -53,6 +53,8 @@ import {
 } from "@/features/builds";
 import { relativeTime } from "@/lib/format";
 import { cn } from "@/lib/utils";
+import { AnsiText } from "@/components/logs/AnsiText";
+import { stripAnsi } from "@/components/logs/logParse";
 import { BuildLogViewer } from "./BuildLogViewer";
 import { DeployCheckLine } from "./DeployCheckLine";
 import { RehearseReleaseButton } from "./RehearseReleaseButton";
@@ -292,9 +294,9 @@ export function BuildRow({
               {errorLine ? (
                 <p
                   className="rounded border-l-2 border-[var(--error)] bg-[var(--error-subtle)] px-2 py-1 font-mono text-xs text-[var(--text-primary)]"
-                  title={errorLine}
+                  title={stripAnsi(errorLine)}
                 >
-                  <span className="line-clamp-2 break-words">{errorLine}</span>
+                  <span className="line-clamp-2 break-words"><AnsiText text={errorLine} /></span>
                 </p>
               ) : (
                 !failureTitle && b.errorMessage && !(failedStepName && isGenericFailure(b.errorMessage)) && <p className="break-words text-xs text-[var(--error)]">{b.errorMessage}</p>
@@ -604,7 +606,7 @@ function FailureCard({
               {": "}
             </>
           )}
-          {errorLine}
+          <AnsiText text={errorLine} />
         </p>
       )}
       {rem && (
@@ -617,7 +619,7 @@ function FailureCard({
                 <span className="text-xs text-[var(--text-tertiary)]">{rem.fixLang || "Fix"}</span>
                 <CopyButton value={rem.fix} label="Copy" showLabel />
               </div>
-              <pre className="max-h-48 overflow-auto whitespace-pre-wrap break-words p-2 font-mono text-xs text-[var(--text-secondary)]">
+              <pre tabIndex={0} role="region" aria-label="Suggested fix" className="max-h-48 overflow-auto whitespace-pre-wrap break-words p-2 font-mono text-xs text-[var(--text-secondary)]">
                 {rem.fix}
               </pre>
             </div>
@@ -652,8 +654,8 @@ function ReleaseFailure({ message, job, logTail }: { message?: string; job?: str
       </p>
       {message && <p className="break-words font-mono text-xs text-[var(--text-secondary)]">{message}</p>}
       {logTail && (
-        <pre className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--console-bg)] p-2 font-mono text-xs text-[var(--console-fg)]">
-          {logTail}
+        <pre tabIndex={0} role="region" aria-label="Release command output" className="max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-md bg-[var(--console-bg)] p-2 font-mono text-xs text-[var(--console-fg)]">
+          <AnsiText text={logTail} />
         </pre>
       )}
     </div>
