@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	gogithub "github.com/google/go-github/v66/github"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -655,6 +656,7 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 		return fmt.Errorf("list projects: %w", err)
 	}
 	var failed []error
+	headChecked := false
 	for _, proj := range projects {
 		if pr.Project != "" && proj.Name != pr.Project {
 			continue
@@ -693,6 +695,10 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 			}
 			failed = append(failed, d.teardownPreview(ctx, &proj, svcItems, pr, previewsOn))
 			continue
+		}
+		if !headChecked {
+			headChecked = true
+			d.adoptPRHead(ctx, &proj, pr)
 		}
 		failed = append(failed, d.runBumpBuildChecks(ctx, &proj, svcItems, pr))
 		if !previewsOn || !previewActionDeploys(proj.Spec.Previews, pr) {
@@ -742,6 +748,33 @@ func (d *Dispatcher) handlePullRequest(ctx context.Context, pr *PullRequestEvent
 		failed = append(failed, d.deployPreviews(ctx, &proj, svcItems, pr, requestedBase, previewsOn))
 	}
 	return errors.Join(failed...)
+}
+
+// adoptPRHead points a GitHub delivery at the pull request's current head: a
+// late or redelivered one names an older commit, which would replace the
+// newer one in the preview.
+func (d *Dispatcher) adoptPRHead(ctx context.Context, proj *kube.KusoProject, pr *PullRequestEvent) {
+	owner, name, ok := strings.Cut(pr.Repo, "/")
+	inst := pr.InstallationID
+	if inst == 0 && proj.Spec.GitHub != nil {
+		inst = proj.Spec.GitHub.InstallationID
+	}
+	if pr.Forge != nil || d.Client == nil || inst == 0 || !ok || pr.Number <= 0 {
+		return
+	}
+	cli, err := d.Client.Installation(inst)
+	if err == nil {
+		var cur *gogithub.PullRequest
+		cur, _, err = cli.PullRequests.Get(ctx, owner, name, pr.Number)
+		// The API can lag behind the delivery.
+		if head := cur.GetHead().GetSHA(); err == nil && head != "" && head != pr.HeadSHA && !cur.GetUpdatedAt().Before(pr.UpdatedAt) {
+			d.Logger.Info("pull request delivery names an older commit; using the current head", "repo", pr.Repo, "pr", pr.Number, "delivered", pr.HeadSHA, "head", head)
+			pr.HeadSHA = head
+		}
+	}
+	if err != nil {
+		d.Logger.Warn("current head of the pull request unavailable; using the delivery's", "repo", pr.Repo, "pr", pr.Number, "err", err)
+	}
 }
 
 // previewCandidate is a service a PR event deploys a preview for.
