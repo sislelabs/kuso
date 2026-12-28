@@ -134,33 +134,49 @@ func writeShellEnv(w io.Writer, e *kusoApi.ResolvedEnv) error {
 	return nil
 }
 
-var plainDotenv = regexp.MustCompile(`^[A-Za-z0-9_./:@%+,=?&~-]*$`)
+// plainDotenv is a value that needs no quotes, also when a shell sources the
+// file: "&" would start what follows it, and zsh expands "=" at the start or
+// after a colon.
+var plainDotenv = regexp.MustCompile(`^([A-Za-z0-9_./@%+,?-]=*|:)*$`)
 
-// dotenvValue quotes a value so the common dotenv parsers read it back
-// unchanged. Single quotes are literal in all of them. A value with a single
-// quote and more has no spelling they all read: Node and dotenv take
-// backticks literally but don't undo backslash escapes, others the reverse.
+var dotenvName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_.-]*$`)
+
+// dotenvValue quotes a value so that sourcing the file with a shell sets it
+// and never runs any of it. Hence no backticks, although Node reads those.
 func dotenvValue(v string) string {
 	switch {
 	case plainDotenv.MatchString(v):
 		return v
 	case !strings.Contains(v, "'"):
 		return "'" + v + "'"
-	case !strings.ContainsAny(v, "\"\\\n$`"):
-		return `"` + v + `"`
-	case !strings.Contains(v, "`"):
-		return "`" + v + "`"
 	}
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "\n", `\n`, "$", `\$`).Replace(v) + `"`
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`, "$", `\$`, "`", "\\`").Replace(v) + `"`
+}
+
+// dotenvMisread reports a value that some dotenv readers don't read back from
+// what dotenvValue writes: they disagree on backslashes, and Node undoes no
+// escape in double quotes.
+func dotenvMisread(v string) bool {
+	if strings.Contains(v, "\r") {
+		return true
+	}
+	if strings.Contains(v, "'") {
+		return strings.ContainsAny(v, "\\\"$`")
+	}
+	return strings.HasSuffix(v, `\`) || strings.Contains(v, `\\`)
 }
 
 func writeDotenv(w io.Writer, e *kusoApi.ResolvedEnv) error {
 	var dollars, tricky []string
 	for _, v := range e.Vars {
+		if !dotenvName.MatchString(v.Name) {
+			fmt.Fprintf(os.Stderr, "[kuso] skipped %q: not a variable name an env file can hold\n", v.Name)
+			continue
+		}
 		if strings.Contains(v.Value, "$") {
 			dollars = append(dollars, v.Name)
 		}
-		if strings.Contains(v.Value, "'") && strings.ContainsAny(v.Value, "\"\\\n$`") {
+		if dotenvMisread(v.Value) {
 			tricky = append(tricky, v.Name)
 		}
 		if _, err := fmt.Fprintf(w, "%s=%s\n", v.Name, dotenvValue(v.Value)); err != nil {
@@ -168,7 +184,7 @@ func writeDotenv(w io.Writer, e *kusoApi.ResolvedEnv) error {
 		}
 	}
 	if len(tricky) > 0 {
-		fmt.Fprintf(os.Stderr, "[kuso] %s: no quoting of this value reads the same everywhere. Node and dotenv read it as written here; other tools may not. -o shell is exact, and kuso dev is not affected\n", strings.Join(tricky, ", "))
+		fmt.Fprintf(os.Stderr, "[kuso] %s: dotenv tools may misread the quotes or backslashes in this value. A shell reads it right; for the exact value use -o shell or -o json. kuso dev is not affected\n", strings.Join(tricky, ", "))
 	}
 	if len(dollars) > 0 {
 		fmt.Fprintf(os.Stderr, "[kuso] %s contain $; tools that expand variables in env files (Next.js) read them differently. kuso dev is not affected\n", strings.Join(dollars, ", "))
