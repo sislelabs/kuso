@@ -12,7 +12,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { CheckCircle2, Github, ArrowRight, ArrowDown, Rocket } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { defaultServiceHost, useInstanceDomain } from "@/lib/default-host";
+import { isUnroutedEndpoint } from "@/lib/api-client";
 import { toastError } from "@/lib/errors";
+import { useCan } from "@/features/auth";
 import { welcomeProgress, type WelcomeProgress } from "./progress";
 import { NextSteps } from "./NextSteps";
 import type { ProjectSummaryItem } from "@/features/projects/api";
@@ -53,6 +55,8 @@ export default function WelcomePage() {
   // installations endpoints, so instance editors can onboard too.
   const repos = useGithubRepos();
   const repoList = repos.data ?? [];
+  // Without a GitHub App the server has no such route: not set up, not broken.
+  const reposError = repos.isError && !isUnroutedEndpoint(repos.error) ? repos.error : null;
   const installCount = new Set(repoList.map((r) => r.installationId)).size;
   const hasGitHub = installCount > 0;
   const [pickedInstall, setPickedInstall] = useState<number | null>(null);
@@ -127,7 +131,7 @@ export default function WelcomePage() {
             installCount={installCount}
             isLoading={repos.isPending}
             isChecking={repos.isFetching}
-            error={repos.isError ? repos.error : null}
+            error={reposError}
             onCheckAgain={() => void repos.refetch()}
             onContinue={() => setStep(2)}
           />
@@ -136,7 +140,7 @@ export default function WelcomePage() {
           <Step2PickRepo
             repos={repoList}
             isLoading={repos.isPending}
-            error={repos.isError ? repos.error : null}
+            error={reposError}
             onRetry={() => void repos.refetch()}
             pickedInstall={pickedInstall}
             onPickInstall={setPickedInstall}
@@ -244,6 +248,7 @@ function StepLabel({
 // AllSet is step 3 when every project already runs a service: nothing
 // to prompt for, so point at the places a returning user goes next.
 function AllSet({ hasGitHub, projects }: { hasGitHub: boolean; projects: readonly ProjectSummaryItem[] }) {
+  const canCreate = useCan("projects:create");
   return (
     <div className="space-y-5">
       <NextSteps hasGitHub={hasGitHub} projects={projects} />
@@ -252,9 +257,11 @@ function AllSet({ hasGitHub, projects }: { hasGitHub: boolean; projects: readonl
           Open the dashboard
           <ArrowRight className="h-3 w-3" />
         </Link>
-        <Link href="/projects/new" className={buttonVariants({ variant: "secondary", size: "sm" })}>
-          New project
-        </Link>
+        {canCreate && (
+          <Link href="/projects/new" className={buttonVariants({ variant: "secondary", size: "sm" })}>
+            New project
+          </Link>
+        )}
       </div>
     </div>
   );
