@@ -6,6 +6,7 @@ import (
 	"unicode/utf8"
 
 	httphandlers "kuso/server/internal/http/handlers"
+	"kuso/server/internal/httperr"
 )
 
 // refuseBadText answers 400 for a path or query value with a NUL byte or
@@ -15,9 +16,7 @@ import (
 func refuseBadText(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasPrefix(r.URL.Path, "/api/") && !httphandlers.IsConsolePath(r.URL.Path) && !validText(r) {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"error":"the address contains a NUL or a character that is not valid UTF-8","code":"bad_request"}`))
+			httperr.Write(w, http.StatusBadRequest, "the address contains a NUL or a character that is not valid UTF-8")
 			return
 		}
 		next.ServeHTTP(w, r)
