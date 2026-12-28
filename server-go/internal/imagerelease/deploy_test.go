@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/releaserun"
 )
@@ -68,6 +69,43 @@ func TestRelease_SnapshotPrecedesTheHookAndPromotionIsReported(t *testing.T) {
 		}
 		if promoted != "alpha-web-production r:v2@"+digest+" b7" {
 			t.Errorf("%s: reported %q", c.name, promoted)
+		}
+	}
+}
+
+type scriptedRunner struct{ errs []error }
+
+func (r *scriptedRunner) Run(context.Context, string, *kube.KusoEnvironment, *kube.KusoImage) (releaserun.Result, error) {
+	err := r.errs[0]
+	r.errs = r.errs[1:]
+	return releaserun.Result{Outcome: releaserun.OutcomeSucceeded}, err
+}
+
+// A hook still running when the watcher's time ran out is picked up again
+// without a second snapshot; one that never started gets a fresh one.
+func TestRelease_ResumedHookIsNotSnapshottedAgain(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, c := range []struct {
+		err  error
+		want int
+	}{{context.DeadlineExceeded, 1}, {addonop.ErrBusy, 2}} {
+		kc := fakeKube(t, seedEnv("alpha-web-production", kube.KusoEnvironmentSpec{
+			Project: "alpha", Service: "alpha-web", Kind: "production", SnapshotBeforeDeploy: true,
+			Release:      &kube.KusoReleaseSpec{Command: []string{"migrate"}},
+			PendingImage: &kube.KusoImage{Repository: "r", Tag: "v2"},
+		}))
+		snaps := 0
+		w := &Watcher{Kube: kc, Namespace: "kuso", Logger: slog.Default(), Release: &scriptedRunner{errs: []error{c.err, nil}},
+			Snapshot: func(context.Context, string, *kube.KusoEnvironment) ([]string, error) { snaps++; return nil, nil }}
+		for range 2 {
+			if err := w.reconcileOnce(ctx); err != nil {
+				t.Fatal(err)
+			}
+			w.wait()
+		}
+		if snaps != c.want {
+			t.Errorf("after %v: %d snapshots, want %d", c.err, snaps, c.want)
 		}
 	}
 }

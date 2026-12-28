@@ -16,6 +16,7 @@ import (
 	"sync"
 	"time"
 
+	"kuso/server/internal/addonop"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/releaserun"
 	"kuso/server/internal/serverstate"
@@ -46,6 +47,25 @@ const (
 	AnnFailedAt       = "kuso.sislelabs.com/release-failed-at"
 	AnnFailedReason   = "kuso.sislelabs.com/release-failed-reason"
 )
+
+// annSnapshotTaken names the image and attempt the pre-deploy snapshot was
+// taken for: a run that is picked up again must not take one of a database
+// its hook has already changed.
+const annSnapshotTaken = "kuso.sislelabs.com/release-snapshot-taken"
+
+func snapshotMark(e *kube.KusoEnvironment) string {
+	attempt := "0"
+	if e.Annotations[AnnFailedImage] == imageKey(e.Spec.PendingImage) {
+		attempt = e.Annotations[AnnFailedAttempts]
+	}
+	return attempt + " " + e.Annotations[kube.AnnPendingAt] + " " + imageKey(e.Spec.PendingImage)
+}
+
+func (w *Watcher) noteSnapshot(ctx context.Context, ns string, e *kube.KusoEnvironment, mark any) {
+	if err := w.Kube.PatchCR(ctx, kube.GVREnvironments, ns, e.Name, kube.CRPatch{Annotations: map[string]any{annSnapshotTaken: mark}}); err != nil {
+		w.Logger.Warn("imagerelease: record the snapshot", "env", e.Name, "err", err)
+	}
+}
 
 // maxAttempts is how many times one pending image's release hook runs
 // before the watcher stops retrying it. A new image resets the count.
@@ -209,7 +229,9 @@ func (w *Watcher) release(ctx context.Context, e *kube.KusoEnvironment) {
 	if ns == "" {
 		ns = w.Namespace
 	}
-	if e.Spec.SnapshotBeforeDeploy && w.Snapshot != nil && !w.hookWillSkip(ctx, ns, e) {
+	mark := snapshotMark(e)
+	snapshots := e.Spec.SnapshotBeforeDeploy && w.Snapshot != nil
+	if snapshots && e.Annotations[annSnapshotTaken] != mark && !w.hookWillSkip(ctx, ns, e) {
 		if _, err := w.Snapshot(ctx, ns, e); err != nil {
 			if ctx.Err() != nil {
 				return
@@ -217,10 +239,14 @@ func (w *Watcher) release(ctx context.Context, e *kube.KusoEnvironment) {
 			w.failed(ctx, ns, e, releaserun.Result{}, "pre-deploy snapshot failed: "+err.Error())
 			return
 		}
+		w.noteSnapshot(ctx, ns, e, mark)
 	}
 	res, err := w.Release.Run(ctx, ns, e, e.Spec.PendingImage)
 	if err != nil {
 		w.Logger.Error("imagerelease: run", "env", e.Name, "err", err)
+		if snapshots && errors.Is(err, addonop.ErrBusy) {
+			w.noteSnapshot(ctx, ns, e, nil) // not started: the database may change until it is
+		}
 		return // transient — retry next tick (Job is idempotent per env,tag)
 	}
 	switch res.Outcome {
