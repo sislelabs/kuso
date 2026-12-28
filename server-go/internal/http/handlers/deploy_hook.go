@@ -82,6 +82,7 @@ type hookBuilds interface {
 	VerifyDeployHook(ctx context.Context, project, service, presented string) bool
 	DeployHookWebhookSecret(ctx context.Context, project, service string) (string, error)
 	DeployedBranches(ctx context.Context, project, service string) ([]string, error)
+	WatchPaths(ctx context.Context, project, service string) ([]string, error)
 	CreateWithOutcome(ctx context.Context, project, service string, req builds.CreateBuildRequest) (builds.CreateOutcome, error)
 }
 
@@ -89,7 +90,7 @@ type hookBuilds interface {
 type hookPreviews interface {
 	DispatchHookPullRequest(parent context.Context, project, service string, pr *github.PullRequestEvent,
 		newForge func(repoURL, token string) (github.HookForge, error)) error
-	DispatchHookBranchPush(parent context.Context, project, service, branch, sha, pusher, message string, deleted bool,
+	DispatchHookBranchPush(parent context.Context, project, service, branch, sha, pusher, message string, changes github.PushChanges, deleted bool,
 		newForge func(repoURL, token string) (github.HookForge, error)) error
 }
 
@@ -248,7 +249,9 @@ func (h *DeployHookHandler) audit(ctx context.Context, action, project, service 
 //     of the service's environments deploys, at the pushed commit; every
 //     other event is acknowledged and skipped;
 //   - a GitLab push hook (X-Gitlab-Event) or a Bitbucket one (X-Event-Key):
-//     same;
+//     same. Skip directives in the head commit and the service's watch paths
+//     apply as they do to the App's pushes, except that Bitbucket doesn't
+//     list the changed files, so there every push builds;
 //   - a GitLab merge request hook, or a Gitea/Forgejo pull request hook:
 //     runs the project's PR previews for the service's repo. These must
 //     also carry the hook's webhook secret as the webhook's secret token
@@ -306,6 +309,13 @@ func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 				}
 				skip = fmt.Sprintf("no environment of %s/%s deploys branch %q", project, service, branch)
 			}
+		}
+		if skip == "" && push.changes.Known {
+			paths, err := h.Hooks.WatchPaths(ctx, project, service)
+			if err != nil {
+				h.Logger.Warn("deploy hook: read watch paths, building anyway", "project", project, "service", service, "err", err)
+			}
+			skip = github.WatchPathsSkip(paths, push.changes)
 		}
 		if skip != "" {
 			// 200: a non-2xx makes the git host flag the webhook as failing.
@@ -461,7 +471,15 @@ func pushEventName(r *http.Request) string {
 // hookPush is what a GitHub or GitLab push payload says.
 type hookPush struct {
 	branch, sha, pusher, message string
+	changes                      github.PushChanges
 	deleted                      bool
+}
+
+func skipDirectiveReason(message string) string {
+	if d, ok := github.SkipCIDirective(message); ok {
+		return "the head commit says " + d
+	}
+	return ""
 }
 
 // parsePushHook reads a GitHub or GitLab push payload. skip is non-empty
@@ -483,6 +501,7 @@ func parsePushHook(event string, body []byte) (hookPush, string) {
 			Message string `json:"message"`
 		} `json:"head_commit"`
 		Commits []struct {
+			ID      string `json:"id"`
 			Message string `json:"message"`
 		} `json:"commits"`
 	}
@@ -497,14 +516,19 @@ func parsePushHook(event string, body []byte) (hookPush, string) {
 	if out.pusher == "" {
 		out.pusher = p.UserUsername
 	}
-	if out.message == "" && len(p.Commits) > 0 {
-		out.message = p.Commits[len(p.Commits)-1].Message
+	if out.message == "" {
+		for _, c := range p.Commits {
+			if c.ID == p.After {
+				out.message = c.Message
+			}
+		}
 	}
 	if p.Deleted || strings.Trim(p.After, "0") == "" {
 		out.deleted, out.sha = true, ""
 		return out, "branch " + branch + " was deleted"
 	}
-	return out, ""
+	out.changes = github.ParsePushChanges(body)
+	return out, skipDirectiveReason(out.message)
 }
 
 // parseBitbucketPush reads the branches a Bitbucket Cloud (repo:push) or Data
@@ -517,7 +541,8 @@ func parseBitbucketPush(event string, body []byte) (pushes []hookPush, skip stri
 		Type   string `json:"type"`
 		Name   string `json:"name"`
 		Target struct {
-			Hash string `json:"hash"`
+			Hash    string `json:"hash"`
+			Message string `json:"message"`
 		} `json:"target"`
 	}
 	var p struct {
@@ -539,7 +564,7 @@ func parseBitbucketPush(event string, body []byte) (pushes []hookPush, skip stri
 	}
 	for _, c := range p.Push.Changes {
 		if c.New != nil && c.New.Type == "branch" && c.New.Name != "" {
-			pushes = append(pushes, hookPush{branch: c.New.Name, sha: c.New.Target.Hash})
+			pushes = append(pushes, hookPush{branch: c.New.Name, sha: c.New.Target.Hash, message: c.New.Target.Message})
 		}
 	}
 	for _, c := range p.Changes {
@@ -569,6 +594,11 @@ func (h *DeployHookHandler) bitbucketHook(ctx context.Context, w http.ResponseWr
 	var last *builds.CreateOutcome
 	for _, p := range pushes {
 		if !containsString(deployed, p.branch) {
+			skip = cmp.Or(skip, fmt.Sprintf("no environment of %s/%s deploys branch %q", project, service, p.branch))
+			continue
+		}
+		if reason := skipDirectiveReason(p.message); reason != "" {
+			skip = reason
 			continue
 		}
 		out, err := h.Hooks.CreateWithOutcome(ctx, project, service, builds.CreateBuildRequest{
@@ -582,7 +612,7 @@ func (h *DeployHookHandler) bitbucketHook(ctx context.Context, w http.ResponseWr
 		last = &out
 	}
 	if last == nil {
-		writeJSON(w, http.StatusOK, map[string]string{"skipped": fmt.Sprintf("no environment of %s/%s deploys branch %q", project, service, pushes[0].branch)})
+		writeJSON(w, http.StatusOK, map[string]string{"skipped": skip})
 		return
 	}
 	status, resp := createBuildResponse(*last)
@@ -606,7 +636,7 @@ func (h *DeployHookHandler) branchPush(w http.ResponseWriter, r *http.Request, p
 	if r.Header.Get("X-Gitlab-Event") != "" {
 		newForge = gitforge.NewGitLabForge
 	}
-	err := h.Previews.DispatchHookBranchPush(parent, project, service, push.branch, push.sha, push.pusher, push.message, push.deleted, newForge)
+	err := h.Previews.DispatchHookBranchPush(parent, project, service, push.branch, push.sha, push.pusher, push.message, push.changes, push.deleted, newForge)
 	if errors.Is(err, github.ErrHookSkipped) {
 		return false
 	}

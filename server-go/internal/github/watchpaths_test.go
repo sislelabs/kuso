@@ -58,7 +58,7 @@ func TestEffectiveWatchPaths(t *testing.T) {
 		{"blank entries ignored", kube.KusoServiceSpec{WatchPaths: []string{" ", ""}, Repo: &kube.KusoRepoRef{Path: "apps/api"}}, nil},
 	}
 	for _, c := range cases {
-		got := effectiveWatchPaths(&c.spec)
+		got := effectiveWatchPaths(c.spec.WatchPaths)
 		if fmt.Sprint(got) != fmt.Sprint(c.want) {
 			t.Errorf("%s: got %v, want %v", c.name, got, c.want)
 		}
@@ -71,7 +71,7 @@ func TestParsePushChanges(t *testing.T) {
 		{"added":["apps/web/a.ts"],"modified":["README.md"],"removed":[]},
 		{"added":[],"modified":[],"removed":["apps/old/x.go"]}
 	]}`)
-	ch := parsePushChanges(body)
+	ch := ParsePushChanges(body)
 	if !ch.Known {
 		t.Fatalf("expected known file list, got unknown (%s)", ch.Reason)
 	}
@@ -91,7 +91,7 @@ func TestParsePushChanges(t *testing.T) {
 		"undecodable commits": `{"commits":"nope"}`,
 	}
 	for name, b := range unknown {
-		if ch := parsePushChanges([]byte(b)); ch.Known {
+		if ch := ParsePushChanges([]byte(b)); ch.Known {
 			t.Errorf("%s: expected unknown (build anyway), got known %v", name, ch.Files)
 		}
 	}
@@ -106,13 +106,13 @@ func TestSkipCIDirective(t *testing.T) {
 		"docs [SKIP CI]",
 	}
 	for _, m := range skip {
-		if _, ok := skipCIDirective(m); !ok {
+		if _, ok := SkipCIDirective(m); !ok {
 			t.Errorf("%q should skip", m)
 		}
 	}
 	keep := []string{"", "skip ci without brackets", "[skip-ci]", "feat: add ci skip toggle"}
 	for _, m := range keep {
-		if d, ok := skipCIDirective(m); ok {
+		if d, ok := SkipCIDirective(m); ok {
 			t.Errorf("%q should not skip (matched %q)", m, d)
 		}
 	}
@@ -120,18 +120,18 @@ func TestSkipCIDirective(t *testing.T) {
 
 func TestPushTouchesService(t *testing.T) {
 	t.Parallel()
-	known := pushChanges{Known: true, Files: []string{"apps/api/main.go", "README.md"}}
+	known := PushChanges{Known: true, Files: []string{"apps/api/main.go", "README.md"}}
 	cases := []struct {
 		name     string
 		patterns []string
-		ch       pushChanges
+		ch       PushChanges
 		want     bool
 	}{
 		{"no patterns = everything", nil, known, true},
 		{"matching pattern", []string{"apps/api/**"}, known, true},
 		{"second pattern matches", []string{"apps/web/**", "README.md"}, known, true},
 		{"no pattern matches", []string{"apps/web/**", "packages/**"}, known, false},
-		{"unknown files build anyway", []string{"apps/web/**"}, pushChanges{Known: false, Reason: "truncated"}, true},
+		{"unknown files build anyway", []string{"apps/web/**"}, PushChanges{Known: false, Reason: "truncated"}, true},
 	}
 	for _, c := range cases {
 		got, reason := pushTouchesService(c.patterns, c.ch)

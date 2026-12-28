@@ -400,11 +400,11 @@ func (d *Dispatcher) onPush(ctx context.Context, body []byte) error {
 	}
 	// [skip ci] / [ci skip] / [skip kuso] in the HEAD commit: kuso ignores
 	// the push entirely (no builds, no config-as-code apply).
-	if directive, ok := skipCIDirective(p.HeadCommit.Message); ok {
+	if directive, ok := SkipCIDirective(p.HeadCommit.Message); ok {
 		d.Logger.Info("push skipped by commit directive", "repo", repoFullName, "branch", branch, "directive", directive)
 		return nil
 	}
-	changes := parsePushChanges(body)
+	changes := ParsePushChanges(body)
 	var failed []error
 	for _, proj := range projects {
 		// Repo matching is now PER-SERVICE (multi-repo projects): a
@@ -831,7 +831,7 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 				c := forge.ChangedFiles(ctx)
 				changes = &c
 			}
-			if ok, reason := pushTouchesService(paths, pushChanges{Known: changes.Known, Files: changes.Files}); !ok {
+			if ok, reason := pushTouchesService(paths, PushChanges{Known: changes.Known, Files: changes.Files}); !ok {
 				d.Logger.Info("preview skipped", "project", proj.Name, "service", short, "pr", pr.Number, "existing", existing, "reason", reason)
 				continue
 			}

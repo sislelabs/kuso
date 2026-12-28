@@ -119,7 +119,7 @@ type branchPush struct {
 	SHA     string
 	Pusher  string
 	Message string
-	Changes pushChanges
+	Changes PushChanges
 	// Forge posts the commit status. nil = GitHub through the App.
 	Forge Forge
 	// Project limits the push to one project ("" = every project).
@@ -451,7 +451,7 @@ const hookAnswerWait = 4 * time.Second
 //
 // A failure within hookAnswerWait is returned, so the host marks the delivery
 // failed and it can be sent again. Every failure is reported to the bell.
-func (d *Dispatcher) DispatchHookBranchPush(parent context.Context, project, service, branch, sha, pusher, message string, deleted bool,
+func (d *Dispatcher) DispatchHookBranchPush(parent context.Context, project, service, branch, sha, pusher, message string, changes PushChanges, deleted bool,
 	newForge func(repoURL, token string) (HookForge, error)) error {
 	ns := d.nsFor(parent, project)
 	svc, err := d.Kube.GetKusoService(parent, ns, project+"-"+service)
@@ -488,7 +488,7 @@ func (d *Dispatcher) DispatchHookBranchPush(parent context.Context, project, ser
 		return fmt.Errorf("%w: branch %s gets no branch environment in %s", ErrHookSkipped, branch, project)
 	}
 	repoID := kube.RepoIdentity(repoURL)
-	b := &branchPush{Repo: repoID, RepoID: repoID, Branch: branch, SHA: sha, Pusher: pusher, Message: message, Project: project, shaOnBranch: true}
+	b := &branchPush{Repo: repoID, RepoID: repoID, Branch: branch, SHA: sha, Pusher: pusher, Message: message, Changes: changes, Project: project, shaOnBranch: true}
 	key := "push:" + strings.ToLower(repoID) + "@refs/heads/" + branch
 	push := notify.PushEvent{Source: "Deploy hook", Key: "hook:" + project + ":" + key}
 	done := make(chan error, 1)
