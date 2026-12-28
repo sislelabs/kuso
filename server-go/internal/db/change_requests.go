@@ -33,6 +33,17 @@ type ChangeTarget struct {
 	Kind       string `json:"kind"`
 	Name       string `json:"name"`
 	Generation int64  `json:"generation"`
+	// Value fingerprints the stored values of the variables the change
+	// names, which live in a Secret and move no generation. "" on requests
+	// that name none and on those from before it was kept. It never leaves
+	// the server: whoever sees a request may not be allowed the value.
+	Value string `json:"-"`
+}
+
+// storedTarget is a ChangeTarget as the "targets" column keeps it.
+type storedTarget struct {
+	ChangeTarget
+	Value string `json:"value,omitempty"`
 }
 
 // ChangeRequest is one row of "ChangeRequest" (schema.sql).
@@ -90,7 +101,11 @@ func (d *DB) InsertChangeRequest(ctx context.Context, c *ChangeRequest) error {
 		c.CreatedAt = time.Now().UTC()
 	}
 	c.Status = ChangePending
-	targets, err := json.Marshal(c.Targets)
+	stored := make([]storedTarget, len(c.Targets))
+	for i, t := range c.Targets {
+		stored[i] = storedTarget{ChangeTarget: t, Value: t.Value}
+	}
+	targets, err := json.Marshal(stored)
 	if err != nil {
 		return err
 	}
@@ -125,10 +140,12 @@ func (d *DB) GetChangeRequest(ctx context.Context, id string) (*ChangeRequest, e
 }
 
 // ChangeFilter narrows ListChangeRequests. Empty fields match anything;
-// Projects or RequestedBy, when both set, match either.
+// Projects or RequestedBy, when both set, match either. RequestedIn, when
+// set, limits the RequestedBy side to those projects.
 type ChangeFilter struct {
 	Projects    []string
 	RequestedBy string
+	RequestedIn []string
 	Status      string
 	Limit       int
 }
@@ -147,8 +164,9 @@ func (d *DB) ListChangeRequests(ctx context.Context, f ChangeFilter) ([]ChangeRe
 	}
 	rows, err := d.QueryContext(ctx, `SELECT `+changeColumns+` FROM "ChangeRequest"
 		WHERE ($1 = '' OR "status" = $1)
-		  AND ("project" = ANY($2) OR ($3 <> '' AND "requestedBy" = $3))
-		ORDER BY "createdAt" DESC LIMIT $4`, f.Status, pq.Array(projects), f.RequestedBy, f.Limit)
+		  AND ("project" = ANY($2) OR ($3 <> '' AND "requestedBy" = $3
+		       AND (cardinality($5::text[]) = 0 OR "project" = ANY($5))))
+		ORDER BY "createdAt" DESC LIMIT $4`, f.Status, pq.Array(projects), f.RequestedBy, f.Limit, pq.Array(append([]string{}, f.RequestedIn...)))
 	if err != nil {
 		return nil, err
 	}
@@ -194,8 +212,14 @@ func scanChanges(rows *sql.Rows) ([]ChangeRequest, error) {
 			t := decided.Time
 			c.DecidedAt = &t
 		}
-		if err := json.Unmarshal(targets, &c.Targets); err != nil {
+		var stored []storedTarget
+		if err := json.Unmarshal(targets, &stored); err != nil {
 			return nil, fmt.Errorf("change request %s: %w", c.ID, err)
+		}
+		c.Targets = make([]ChangeTarget, len(stored))
+		for i, t := range stored {
+			c.Targets[i] = t.ChangeTarget
+			c.Targets[i].Value = t.Value
 		}
 		out = append(out, c)
 	}

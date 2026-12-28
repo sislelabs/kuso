@@ -415,3 +415,94 @@ func TestChangeRequestRefusesRepeatedKeys(t *testing.T) {
 		t.Errorf("approval changed the cluster: %v", wr)
 	}
 }
+
+// A plain value lives in a Secret, so setting one moves no generation: the
+// request must still go stale when a variable it names changed, and only
+// then.
+func TestChangeRequestStaleWhenItsVariableChanged(t *testing.T) {
+	g, d, _ := binRig(t)
+	editor, admin := g.session(t, "editor", nil), g.session(t, "padmin", nil)
+	g.writes()
+	const web = "/api/projects/alpha/services/web"
+	set := func(name, value string) {
+		t.Helper()
+		if w := call(g.r, admin, http.MethodPut, web+"/env-vars/"+name, `{"value":"`+value+`","auto":true}`); w.Code != http.StatusOK {
+			t.Fatalf("set %s: %d %s", name, w.Code, w.Body)
+		}
+		g.writes()
+	}
+	set("MODE", "one")
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodPut, web + "/env-vars/MODE", `{"value":"old","auto":true}`},
+		{http.MethodDelete, web + "/env-vars/MODE", ""},
+		{http.MethodDelete, web + "/secrets/MODE", ""},
+		{http.MethodPost, web + "/changes", `{"envSet":[{"name":"MODE","value":"old"}]}`},
+	} {
+		cr := propose(t, g, editor, c.method, c.path+"?propose=1", c.body)
+		show := func() string {
+			return call(g.r, admin, http.MethodGet, "/api/change-requests/"+cr.ID, "").Body.String()
+		}
+		set("OTHER", c.method+cr.ID)
+		if s := show(); strings.Contains(s, "staleBecause") {
+			t.Errorf("%s %s: stale after another variable changed: %s", c.method, c.path, s)
+		}
+		set("MODE", "newer"+cr.ID)
+		s := show()
+		if !strings.Contains(s, "the value of MODE changed") {
+			t.Errorf("%s %s: not shown as out of date: %s", c.method, c.path, s)
+		}
+		var stored string
+		if err := d.QueryRowContext(t.Context(), `SELECT targets->0->>'value' FROM "ChangeRequest" WHERE id = $1`, cr.ID).Scan(&stored); err != nil {
+			t.Fatal(err)
+		}
+		if stored == "" || strings.Contains(s, stored) {
+			t.Errorf("the value's fingerprint is stored as %q, and the API must not show it: %s", stored, s)
+		}
+		if w := call(g.r, admin, http.MethodPost, "/api/change-requests/"+cr.ID+"/approve", ""); w.Code != http.StatusConflict || crStatus(t, d, cr.ID) != db.ChangeStale {
+			t.Errorf("%s %s: approved over a newer value: %d %s", c.method, c.path, w.Code, w.Body)
+		}
+	}
+	cr := propose(t, g, editor, http.MethodPut, web+"/env-vars/MODE?propose=1", `{"value":"wanted","auto":true}`)
+	if w := call(g.r, admin, http.MethodPost, "/api/change-requests/"+cr.ID+"/approve", ""); w.Code != http.StatusOK {
+		t.Errorf("unchanged variable: %d %s", w.Code, w.Body)
+	}
+}
+
+// A token limited to projects sees and withdraws its owner's requests in
+// those projects only.
+func TestChangeRequestsStayInsideTheTokensProjects(t *testing.T) {
+	g, d, _ := binRig(t)
+	requests := map[string]*db.ChangeRequest{}
+	for _, p := range []string{"alpha", "beta"} {
+		cr := &db.ChangeRequest{Project: p, Method: http.MethodPut, Path: "/api/projects/" + p + "/services/web/env-vars/MODE",
+			Route: "PUT /api/projects/{project}/services/{service}/env-vars/{name}", Body: `{"value":"` + p + `-only"}`,
+			Summary: "set variable MODE on web", RequestedBy: "editor", RequesterName: "editor", ExpiresAt: time.Now().Add(time.Hour)}
+		if err := d.InsertChangeRequest(t.Context(), cr); err != nil {
+			t.Fatal(err)
+		}
+		requests[p] = cr
+	}
+	limited := g.session(t, "editor", &auth.TokenScope{Access: auth.AccessFull, Projects: []string{"alpha"}})
+	for _, q := range []string{"", "?mine=1", "?project=beta"} {
+		body := call(g.r, limited, http.MethodGet, "/api/change-requests"+q, "").Body.String()
+		if strings.Contains(body, "beta-only") {
+			t.Errorf("list%s shows a request of beta: %s", q, body)
+		}
+		if q != "?project=beta" && !strings.Contains(body, "alpha-only") {
+			t.Errorf("list%s lacks the request of alpha: %s", q, body)
+		}
+	}
+	beta := "/api/change-requests/" + requests["beta"].ID
+	if w := call(g.r, limited, http.MethodGet, beta, ""); w.Code != http.StatusNotFound {
+		t.Errorf("get: %d %s", w.Code, w.Body)
+	}
+	if w := call(g.r, limited, http.MethodPost, beta+"/reject", `{}`); w.Code != http.StatusNotFound || crStatus(t, d, requests["beta"].ID) != db.ChangePending {
+		t.Errorf("withdraw: %d %s", w.Code, w.Body)
+	}
+	if w := call(g.r, limited, http.MethodPost, "/api/change-requests/"+requests["alpha"].ID+"/reject", `{}`); w.Code != http.StatusOK {
+		t.Errorf("withdraw in its own project: %d %s", w.Code, w.Body)
+	}
+	if w := call(g.r, g.session(t, "editor", nil), http.MethodPost, beta+"/reject", `{}`); w.Code != http.StatusOK {
+		t.Errorf("a session withdraws any of its requests: %d %s", w.Code, w.Body)
+	}
+}
