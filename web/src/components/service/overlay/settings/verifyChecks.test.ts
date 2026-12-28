@@ -15,6 +15,16 @@ describe("deploy check settings", () => {
     expect(parseVerifyChecks(text)).toEqual({ checks });
   });
 
+  it("keeps a check's timeout, and every field of a line left alone", () => {
+    const stored = [{ path: "/slow", status: 200, timeoutSeconds: 25 }, { path: "/a", contains: "x\ny " }];
+    const text = formatVerifyChecks(stored);
+    expect(text.split("\n")[0]).toBe("/slow=200 25s");
+    expect(parseVerifyChecks(`${text}\n/new 5s#ok`, stored)).toEqual({
+      checks: [...stored, { path: "/new", timeoutSeconds: 5, contains: "ok" }],
+    });
+    expect(parseVerifyChecks("/slow 31s")).toHaveProperty("error");
+  });
+
   it.each(["checkout", "/x=abc", "//evil"])("refuses %s", (line) => {
     expect("error" in parseVerifyChecks(line)).toBe(true);
   });

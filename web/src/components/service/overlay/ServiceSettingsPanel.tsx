@@ -275,10 +275,7 @@ export function ServiceSettingsPanel({ project, service, svc, env, onNavigate }:
   const requestSave = useCallback(
     (sections: SaveableSection[]) => {
       const target = scopedState(sections, state, baseline);
-      const res = buildServicePatch(target, baseline, {
-        command: svc?.spec.command,
-        releaseCommand: svc?.spec.release?.command,
-      });
+      const res = buildServicePatch(target, baseline, svc?.spec ?? {});
       if ("error" in res) {
         setErrors((e) => ({ ...e, ...Object.fromEntries(sections.map((s) => [s, res.error])) }));
         toast.error(res.error);
