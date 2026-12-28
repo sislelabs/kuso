@@ -2,6 +2,11 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.34.2] — 2026-11-07
+
+### Other
+- Show the top consumers of a node's CPU, RAM and disk ([472038c](https://github.com/sislelabs/kuso/commit/472038cd14c3522b0fe0441aeac93b12bb3a88b4))
+
 ## [0.34.1] — 2026-11-07
 
 ### Other
