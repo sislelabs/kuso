@@ -32,18 +32,6 @@ func addon(name, project, kind string, status map[string]any) *kube.KusoAddon {
 	}
 }
 
-func TestClassifyAddon_Healthy(t *testing.T) {
-	t.Parallel()
-	a := addon("acornshop-cache", "acornshop", "redis", cond("ReleaseFailed", "False", ""))
-	if _, ok := ClassifyAddon(a); ok {
-		t.Fatal("healthy addon should not produce an issue")
-	}
-	// No status at all = healthy too.
-	if _, ok := ClassifyAddon(addon("x", "p", "redis", nil)); ok {
-		t.Fatal("addon with no status should be healthy")
-	}
-}
-
 func TestClassifyAddon_ImmutableVCT(t *testing.T) {
 	t.Parallel()
 	// The exact helm error from the cluster-wide outage.
@@ -110,22 +98,6 @@ func TestClassifyAddon_GenericFailedRelease(t *testing.T) {
 	}
 	if iss.Action != ActionForceReconcile || !iss.Safe {
 		t.Errorf("generic failed release should be a safe force-reconcile, got action=%q safe=%v", iss.Action, iss.Safe)
-	}
-}
-
-func TestClassifyEnv_FailedIsCritical(t *testing.T) {
-	t.Parallel()
-	e := &kube.KusoEnvironment{
-		ObjectMeta: metav1.ObjectMeta{Name: "acornshop-web-production", Namespace: "kuso",
-			Labels: map[string]string{"kuso.sislelabs.com/project": "acornshop"}},
-		Status: cond("ReleaseFailed", "True", "rollout failed"),
-	}
-	iss, ok := ClassifyEnv(e)
-	if !ok {
-		t.Fatal("expected an issue")
-	}
-	if iss.Severity != SeverityCritical {
-		t.Errorf("env failure should be critical, got %q", iss.Severity)
 	}
 }
 

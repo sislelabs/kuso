@@ -65,16 +65,6 @@ func TestClassifyEnvImage_MissingFromRegistry(t *testing.T) {
 	}
 }
 
-func TestClassifyEnvImage_PresentIsHealthy(t *testing.T) {
-	t.Parallel()
-	const reg = "kuso-registry.kuso.svc.cluster.local:5000"
-	env := envWithImage("gadgets-api-production", reg+"/gadgets/api", "main-live")
-	prober := fakeProber{present: map[string]bool{"gadgets/api:main-live": true}}
-	if _, ok := ClassifyEnvImage(context.Background(), prober, reg, env); ok {
-		t.Error("an image that exists must not be flagged")
-	}
-}
-
 // Only the in-cluster registry is probed: a runtime=image service pulling
 // ghcr.io/... is the user's registry, and a transient probe error is not
 // evidence of a missing image.

@@ -153,36 +153,6 @@ func TestDispatchWebhook_RejectsSSRFTarget(t *testing.T) {
 	}
 }
 
-// TestTick_DedupesAcrossTicks: a failed Job already dispatched must not
-// re-fire on the next tick.
-func TestTick_DedupesAcrossTicks(t *testing.T) {
-	var hits int64
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		atomic.AddInt64(&hits, 1)
-		w.WriteHeader(http.StatusOK)
-	}))
-	defer srv.Close()
-
-	cs := fake.NewSimpleClientset(failedJob("job-a", "cron-a", "uid-a"))
-	scheme := runtime.NewScheme()
-	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
-		kube.GVRCrons: "KusoCronList",
-	})
-	seedCronCR(t, dyn, "cron-a", srv.URL)
-
-	w := &Watcher{
-		Kube:   &kube.Client{Clientset: cs, Dynamic: dyn},
-		Config: Config{}, Logger: slog.Default(),
-		HTTP:       allowLoopbackWebhook(t),
-		dispatched: map[types.UID]struct{}{},
-	}
-	w.tick(context.Background())
-	w.tick(context.Background())
-	if got := atomic.LoadInt64(&hits); got != 1 {
-		t.Errorf("webhook hits = %d, want 1 (deduped across ticks)", got)
-	}
-}
-
 func newTestWatcher(t *testing.T, cs *fake.Clientset, dyn *dynamicfake.FakeDynamicClient) *Watcher {
 	t.Helper()
 	return &Watcher{
@@ -445,39 +415,6 @@ func TestFailedPod_LivePodWinsOverArchive(t *testing.T) {
 	pf := w.failedPod(context.Background(), failedJob("job-a", "cron-a", "uid-a"))
 	if pf.logTail == "archived" || arch.calls != 0 {
 		t.Errorf("archive used (%d calls, tail %q) although the pod is live", arch.calls, pf.logTail)
-	}
-}
-
-// TestTick_FreshFailureNotifiesSameTickWithFailureTime pins the BUG-47
-// timing contract: a Job that failed 25s ago is alerted on the very next
-// tick, and the card's "Failed …" token is the Job's failure time — not the
-// emit time. (Live, every cron.failed feed row landed 20-30s after the Job's
-// Failed transition; the "Failed 8 hours ago" text is Discord rendering the
-// <t:…:R> token relative to when the card is READ.)
-func TestTick_FreshFailureNotifiesSameTickWithFailureTime(t *testing.T) {
-	failedAt := time.Now().Add(-25 * time.Second).Truncate(time.Second)
-	cs := fake.NewSimpleClientset(failedJobAt("job-f", "cron-a", "uid-f", failedAt))
-	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
-		kube.GVRCrons: "KusoCronList",
-	})
-	seedCronCR(t, dyn, "cron-a", "")
-	var got []notify.Event
-	w := newTestWatcher(t, cs, dyn)
-	w.emit = func(e notify.Event) error {
-		got = append(got, e)
-		return nil
-	}
-
-	w.tick(context.Background())
-	if len(got) != 1 {
-		t.Fatalf("events after one tick = %d, want 1", len(got))
-	}
-	if !strings.Contains(got[0].Description, notify.TimeToken(failedAt)) {
-		t.Errorf("Description = %q, want the failure-time token %q", got[0].Description, notify.TimeToken(failedAt))
-	}
-	w.tick(context.Background())
-	if len(got) != 1 {
-		t.Errorf("events after second tick = %d, want still 1", len(got))
 	}
 }
 

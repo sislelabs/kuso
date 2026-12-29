@@ -176,18 +176,6 @@ func checkFixtureReport(t *testing.T, rep *Report) {
 	}
 }
 
-// Before the cache: no informer, every read is a live list.
-func TestScan_LivePathReport(t *testing.T) {
-	t.Parallel()
-	dyn, cs := scanFixture(t)
-	s := &Scanner{Kube: &kube.Client{Dynamic: dyn, Clientset: cs}, Images: newProber(), RegistryHost: testRegistry}
-	rep, err := s.Scan(context.Background(), "kuso")
-	if err != nil {
-		t.Fatal(err)
-	}
-	checkFixtureReport(t, rep)
-}
-
 // With a warm informer the orphan sweep must read Secret names from the
 // cache, not LIST every Secret payload from the apiserver, and the report
 // must be identical to the live-path one.

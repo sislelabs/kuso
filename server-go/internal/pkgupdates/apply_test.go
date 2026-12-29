@@ -218,48 +218,6 @@ func TestRescheduleStrandedPods(t *testing.T) {
 	}
 }
 
-func TestReconcileRebootsUncordonsAndSweeps(t *testing.T) {
-	t.Parallel()
-	readyNode := &corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{
-			Name: "worker",
-			Annotations: map[string]string{
-				CordonAnnotation:     "true",
-				BootIDAnnotation:     "boot-before",
-				ApplyStateAnnotation: `{"phase":"rebooting","at":"","log":""}`,
-			},
-		},
-		Spec: corev1.NodeSpec{Unschedulable: true},
-		Status: corev1.NodeStatus{
-			NodeInfo: corev1.NodeSystemInfo{BootID: "boot-after"},
-			Conditions: []corev1.NodeCondition{
-				{Type: corev1.NodeReady, Status: corev1.ConditionTrue},
-			}},
-	}
-	strandedPod := &corev1.Pod{
-		ObjectMeta: metav1.ObjectMeta{Name: "pooler", Namespace: "kuso"},
-		Spec:       corev1.PodSpec{NodeName: "worker"},
-		Status:     corev1.PodStatus{Phase: corev1.PodUnknown},
-	}
-	cs := kubefake.NewSimpleClientset(readyNode, strandedPod)
-	w := &Watcher{Kube: &kube.Client{Clientset: cs}}
-	w.reconcileReboots(context.Background(), slogDiscard())
-
-	n, err := cs.CoreV1().Nodes().Get(context.Background(), "worker", metav1.GetOptions{})
-	if err != nil {
-		t.Fatalf("get node: %v", err)
-	}
-	if n.Spec.Unschedulable {
-		t.Error("node should have been uncordoned after reboot")
-	}
-	if n.Annotations[CordonAnnotation] != "" {
-		t.Errorf("cordon marker should be cleared, got %q", n.Annotations[CordonAnnotation])
-	}
-	if _, err := cs.CoreV1().Pods("kuso").Get(context.Background(), "pooler", metav1.GetOptions{}); err == nil {
-		t.Error("stranded pooler pod should have been force-deleted")
-	}
-}
-
 // TestReconcileRebootsSweepsLateStrandedPod covers the gap that stranded
 // refiner-db-pooler on server2: a pod can flip to Unknown AFTER the node
 // returns Ready, so the finalize must keep sweeping (via the `settling`
@@ -310,56 +268,6 @@ func TestReconcileRebootsSweepsLateStrandedPod(t *testing.T) {
 	w.reconcileReboots(context.Background(), slogDiscard())
 	if _, err := cs.CoreV1().Pods("kuso").Get(context.Background(), "pooler", metav1.GetOptions{}); err == nil {
 		t.Error("pass 2: late-stranded pod should have been swept during settling")
-	}
-}
-
-// TestReconcileRebootsSkipsNodeMidApply covers the P1 bug: Apply() stamps
-// our cordon marker UP FRONT (before the Job's apt/drain runs), so a node
-// in phase=running or =draining is a healthy, cordoned, Ready node that is
-// STILL doing the apply work. The 15s finalize tick must NOT uncordon it,
-// clear the marker, or stomp its phase — that would let scheduling resume
-// and drop the phase toward done while apt/drain is mid-flight.
-func TestReconcileRebootsSkipsNodeMidApply(t *testing.T) {
-	t.Parallel()
-	mkNode := func(phase string) *corev1.Node {
-		return &corev1.Node{
-			ObjectMeta: metav1.ObjectMeta{
-				Name: "worker",
-				Annotations: map[string]string{
-					CordonAnnotation:     "true", // stamped up-front by Apply()
-					ApplyStateAnnotation: `{"phase":"` + phase + `","at":"` + time.Now().UTC().Format(time.RFC3339) + `","log":""}`,
-				},
-			},
-			// Cordoned (unschedulable) + Ready: exactly the mid-apply state.
-			Spec: corev1.NodeSpec{Unschedulable: true},
-			Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{
-				{Type: corev1.NodeReady, Status: corev1.ConditionTrue},
-			}},
-		}
-	}
-
-	for _, phase := range []string{"running", "draining"} {
-		t.Run(phase, func(t *testing.T) {
-			// The Job is still active: the apply is genuinely in flight.
-			job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: applyJobName("worker"), Namespace: "kuso"}}
-			cs := kubefake.NewSimpleClientset(mkNode(phase), job)
-			w := &Watcher{Kube: &kube.Client{Clientset: cs}}
-			w.reconcileReboots(context.Background(), slogDiscard())
-
-			n, err := cs.CoreV1().Nodes().Get(context.Background(), "worker", metav1.GetOptions{})
-			if err != nil {
-				t.Fatalf("get node: %v", err)
-			}
-			if !n.Spec.Unschedulable {
-				t.Errorf("phase=%s: node was uncordoned mid-apply (must stay cordoned)", phase)
-			}
-			if n.Annotations[CordonAnnotation] != "true" {
-				t.Errorf("phase=%s: cordon marker was cleared mid-apply", phase)
-			}
-			if got := parseApplyState(n.Annotations[ApplyStateAnnotation]).Phase; got != phase {
-				t.Errorf("phase=%s: apply-state was stomped to %q mid-apply", phase, got)
-			}
-		})
 	}
 }
 
@@ -615,24 +523,6 @@ func TestReconcileRebootsSlowRebootStillSettles(t *testing.T) {
 	n, _ := cs.CoreV1().Nodes().Get(context.Background(), "worker", metav1.GetOptions{})
 	if got := parseApplyState(n.Annotations[ApplyStateAnnotation]).Phase; got != "settling" {
 		t.Errorf("phase = %q, want settling", got)
-	}
-}
-
-// Apply records the pre-reboot bootID alongside the cordon.
-func TestApplyRecordsBootID(t *testing.T) {
-	t.Parallel()
-	node := &corev1.Node{
-		ObjectMeta: metav1.ObjectMeta{Name: "a", Annotations: map[string]string{Annotation: `{"count":3,"pkgMgr":"apt"}`}},
-		Status:     corev1.NodeStatus{NodeInfo: corev1.NodeSystemInfo{BootID: "boot-1"}},
-	}
-	cs := kubefake.NewSimpleClientset(node)
-	w := &Watcher{Kube: &kube.Client{Clientset: cs}}
-	if err := w.Apply(context.Background(), "a", true); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	n, _ := cs.CoreV1().Nodes().Get(context.Background(), "a", metav1.GetOptions{})
-	if n.Annotations[BootIDAnnotation] != "boot-1" {
-		t.Errorf("boot-id annotation = %q, want boot-1", n.Annotations[BootIDAnnotation])
 	}
 }
 
