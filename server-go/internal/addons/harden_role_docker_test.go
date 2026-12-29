@@ -25,7 +25,7 @@ func TestHardenRole_Docker(t *testing.T) {
 	if os.Getenv("KUSO_TEST_DOCKER") != "1" {
 		t.Skip("set KUSO_TEST_DOCKER=1")
 	}
-	for _, image := range []string{"postgres:16-alpine", "postgres:18"} {
+	for _, image := range []string{"postgres:15-alpine", "postgres:16-alpine", "postgres:18"} {
 		t.Run(image, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
@@ -96,14 +96,16 @@ func TestHardenRole_Docker(t *testing.T) {
 			must("shop", `CREATE ROLE kuso_app_new SUPERUSER LOGIN PASSWORD 'planted'; GRANT pg_execute_server_program TO kuso_app_new;
 				CREATE ROLE side; GRANT pg_execute_server_program TO side; GRANT side TO kuso; ALTER ROLE kuso SET log_statement = 'none';
 				CREATE FUNCTION trg() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN END'; CREATE EVENT TRIGGER et ON ddl_command_end EXECUTE FUNCTION trg();
-				CREATE ROLE backdoor SUPERUSER LOGIN PASSWORD 'x'`, "")
-			if r := harden(HardenRoleOptions{DryRun: true}); !strings.Contains(r.Blocked, "et") || !strings.Contains(r.Blocked, "backdoor") {
+				CREATE ROLE backdoor SUPERUSER LOGIN PASSWORD 'x'; CREATE ROLE runner LOGIN; GRANT side TO runner; CREATE ROLE maker CREATEROLE;
+				CREATE ROLE heir LOGIN; GRANT kuso TO heir`, "")
+			if r := harden(HardenRoleOptions{DryRun: true}); !strings.Contains(r.Blocked, "et") || !strings.Contains(r.Blocked, "backdoor") ||
+				!strings.Contains(r.Blocked, "runner") || strings.Contains(r.Blocked, "maker") != strings.Contains(image, ":15") {
 				t.Fatalf("blocked = %q", r.Blocked)
 			}
 			if _, err := s.HardenRole(ctx, "alpha", "db", HardenRoleOptions{}); !errors.Is(err, ErrConflict) || !shell() {
 				t.Fatalf("converted next to an event trigger and a second superuser: %v", err)
 			}
-			must("shop", `ALTER EVENT TRIGGER et DISABLE; DROP ROLE backdoor`, "")
+			must("shop", `ALTER EVENT TRIGGER et DISABLE; DROP ROLE backdoor, runner, maker, side`, "")
 
 			dry := harden(HardenRoleOptions{DryRun: true})
 			named := fmt.Sprint(dry.Loses)
@@ -115,8 +117,16 @@ func TestHardenRole_Docker(t *testing.T) {
 				t.Fatal("the dry run changed the role")
 			}
 
+			// A session from before the switch stays superuser until it ends.
+			old := exec.Command("docker", "exec", "-e", "PGPASSWORD=app pw'1", box, "psql", "-h", "127.0.0.1", "-U", "kuso", "-d", "shop", "-c", "SELECT pg_sleep(600)")
+			if err := old.Start(); err != nil {
+				t.Fatal(err)
+			}
 			if r := harden(HardenRoleOptions{}); !r.Changed {
 				t.Fatalf("%+v", r)
+			}
+			if err := old.Wait(); err == nil {
+				t.Fatal("the old session ran on")
 			}
 			if shell() {
 				t.Fatal("the app can still run programs in the database pod")
@@ -125,6 +135,7 @@ func TestHardenRole_Docker(t *testing.T) {
 				t.Fatalf("the app owns an event trigger's function: %s", out)
 			}
 			must("shop", `SELECT rolsuper OR rolcreaterole OR rolcreatedb OR pg_has_role('pg_execute_server_program', 'MEMBER') FROM pg_roles WHERE rolname = current_user`, "f")
+			must("shop", `SELECT pg_has_role('heir', 'postgres', 'MEMBER'), pg_has_role('heir', 'kuso', 'MEMBER')`, "f|t")
 			must("shop", `SHOW search_path`, "billing, public")
 			must("shop", `SHOW work_mem`, "7MB")
 			must("shop", `ALTER TABLE invoices ADD COLUMN note text; ALTER TABLE "Odd Name" ADD x int; ALTER TYPE state ADD VALUE 'paid'`, "")
@@ -149,9 +160,11 @@ func TestHardenRole_Docker(t *testing.T) {
 			if r := harden(HardenRoleOptions{Undo: true}); !r.Changed || !shell() {
 				t.Fatalf("undo: %+v", r)
 			}
+			must("shop", `GRANT pg_execute_server_program TO kuso; GRANT postgres TO heir`, "")
 			if r := harden(HardenRoleOptions{}); !r.Changed || shell() {
 				t.Fatalf("hardening again: %+v", r)
 			}
+			must("shop", `SELECT pg_has_role('heir', 'postgres', 'MEMBER')`, "f")
 		})
 	}
 }

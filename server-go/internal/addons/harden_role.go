@@ -3,7 +3,6 @@ package addons
 import (
 	"context"
 	"encoding/json"
-
 	"fmt"
 	"slices"
 	"strings"
@@ -37,7 +36,40 @@ const (
 
 	hardenPlain = "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
 	// hardenPowerful selects the roles (p) that are superuser or as good as.
-	hardenPowerful = `SELECT 1 FROM pg_roles p WHERE (p.rolsuper OR p.rolname IN ('pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files'))`
+	// Up to PostgreSQL 15 CREATEROLE may grant itself the pg_* ones.
+	hardenPowerful = `SELECT 1 FROM pg_roles p WHERE (p.rolsuper OR p.rolname IN ('pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files')
+  OR p.rolcreaterole AND current_setting('server_version_num')::int < 160000)`
+	// hardenRevoke undoes a membership (m). From PostgreSQL 16 a REVOKE only
+	// reaches the grants of the grantor it names.
+	hardenRevoke = `SELECT format('REVOKE %I FROM %I%s CASCADE', pg_get_userbyid(m.roleid), pg_get_userbyid(m.member),
+  CASE WHEN current_setting('server_version_num')::int >= 160000 THEN format(' GRANTED BY %I', pg_get_userbyid(m.grantor)) ELSE '' END) FROM pg_auth_members m`
+
+	hardenUndoFirst = " (undo first, as only the superuser can do that, then run this again)"
+
+	// hardenSeal, in a transaction where kuso is no longer the bootstrap role,
+	// takes every way back to superuser from it or fails.
+	hardenSeal = hardenRevoke + ` WHERE m.roleid = 10 \gexec
+ALTER ROLE kuso ` + hardenPlain + `;
+DO $kuso$ DECLARE names text; BEGIN
+  SELECT string_agg(r.rolname, ', ') INTO names FROM pg_roles r WHERE r.oid >= 16384 AND r.rolname <> '` + hardenTmpRole + `'
+    AND EXISTS (` + hardenPowerful + ` AND pg_has_role(r.oid, p.oid, 'MEMBER'));
+  IF names IS NOT NULL THEN
+    RAISE EXCEPTION 'these roles still reach superuser rights: %', names;
+  END IF;
+END $kuso$;
+`
+	// hardenDisconnect ends the sessions that signed in while the app was
+	// superuser: they keep those rights.
+	hardenDisconnect = `DO $kuso$ BEGIN
+  FOR i IN 1..100 LOOP
+    PERFORM pg_stat_clear_snapshot();
+    PERFORM pg_terminate_backend(pid) FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND backend_start < now();
+    PERFORM pg_sleep(0.1);
+    PERFORM pg_stat_clear_snapshot();
+    IF NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND backend_start < now()) THEN RETURN; END IF;
+  END LOOP;
+  RAISE EXCEPTION 'sessions from before the switch do not end';
+END $kuso$`
 )
 
 // HardenRoleLoss is one thing the apps can do now and could not afterwards.
@@ -123,7 +155,9 @@ SELECT json_build_object(
      WHERE p.oid >= 16384 AND p.proowner = 10 AND p.prosecdef
        AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')),
   'forcedRLS', (SELECT coalesce(json_agg(oid::regclass::text ORDER BY 1), '[]') FROM pg_class WHERE relowner = 10 AND relrowsecurity AND relforcerowsecurity),
-  'superusers', (SELECT coalesce(json_agg(rolname ORDER BY 1), '[]') FROM pg_roles WHERE rolsuper AND oid <> 10 AND rolname NOT IN ('kuso', '` + hardenNewRole + `', '` + hardenTmpRole + `')),
+  'superusers', (SELECT coalesce(json_agg(rolname ORDER BY 1), '[]') FROM pg_roles r WHERE r.oid >= 16384 AND r.rolname NOT IN ('kuso', '` + hardenNewRole + `', '` + hardenTmpRole + `')
+     AND EXISTS (` + hardenPowerful + ` AND p.oid <> 10 AND p.rolname NOT IN ('kuso', '` + hardenNewRole + `') AND pg_has_role(r.oid, p.oid, 'MEMBER')
+       AND (p.oid = r.oid OR NOT (pg_has_role(r.oid, 'kuso', 'MEMBER') AND pg_has_role('kuso', p.oid, 'MEMBER'))))), -- those go with kuso's own
   'firingTriggers', (SELECT coalesce(json_agg(evtname ORDER BY 1), '[]') FROM pg_event_trigger e WHERE evtenabled <> 'D'
      AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_event_trigger'::regclass AND d.objid = e.oid AND d.deptype = 'e')),
   'eventTriggers', (SELECT coalesce(json_agg(evtname ORDER BY 1), '[]') FROM pg_event_trigger e
@@ -167,7 +201,7 @@ func hardenLosses(inv []hardenInventory) []HardenRoleLoss {
 
 // hardenBlocked names what would leave the app a way back to superuser. An
 // event trigger fires in kuso's own superuser sessions, and what its function
-// calls belongs to the app afterwards. A second superuser role was made by the
+// calls belongs to the app afterwards. Another powerful role was made by the
 // app's old one, so its password may be known too.
 func hardenBlocked(inv []hardenInventory) string {
 	var triggers, supers []string
@@ -180,7 +214,7 @@ func hardenBlocked(inv []hardenInventory) string {
 		out = append(out, "drop these event triggers or disable them (ALTER EVENT TRIGGER ... DISABLE), as they would run the app's code as the superuser: "+strings.Join(triggers, ", "))
 	}
 	if slices.Sort(supers); len(supers) > 0 {
-		out = append(out, "take SUPERUSER from these other roles or drop them: "+strings.Join(slices.Compact(supers), ", "))
+		out = append(out, "drop these other roles, or take from them what makes them superuser or lets them become it (SUPERUSER, membership in such a role or in pg_execute_server_program, pg_read_server_files or pg_write_server_files, and up to PostgreSQL 15 CREATEROLE): "+strings.Join(slices.Compact(supers), ", "))
 	}
 	return strings.Join(out, "; ")
 }
@@ -228,22 +262,19 @@ func (s *Service) HardenRole(ctx context.Context, project, name string, opts Har
 		return nil, err
 	}
 	if !opts.Undo {
-		var inv []hardenInventory
-		for _, d := range dbs {
-			raw, err := h.psql(ctx, d, hardenInventorySQL)
-			if err != nil {
-				return nil, err
-			}
-			var i hardenInventory
-			if err := json.Unmarshal([]byte(raw), &i); err != nil {
-				return nil, fmt.Errorf("read what %s holds: %w", d, err)
-			}
+		inv, err := h.inventories(ctx, dbs)
+		if err != nil {
+			return nil, err
+		}
+		for _, i := range inv {
 			rep.Objects += i.Objects
-			inv = append(inv, i)
 		}
 		rep.Databases, rep.Loses, rep.Blocked = dbs, hardenLosses(inv), hardenBlocked(inv)
 	}
 	if rep.Blocked != "" {
+		if !h.appIsSuper {
+			rep.Blocked += hardenUndoFirst
+		}
 		if !opts.DryRun {
 			return nil, fmt.Errorf("%w: %s", ErrConflict, rep.Blocked)
 		}
@@ -253,7 +284,7 @@ func (s *Service) HardenRole(ctx context.Context, project, name string, opts Har
 	if opts.DryRun {
 		rep.Message = fmt.Sprintf("would make kuso a plain role that owns the %d objects of %s. The database restarts once (some seconds without it). Password and DATABASE_URL stay the same", rep.Objects, strings.Join(dbs, ", "))
 		if h.converted {
-			rep.Message = "would make the app's role a plain one again. Nothing restarts"
+			rep.Message = "would make the app's role a plain one again. Open connections are closed once; nothing restarts"
 		}
 		return rep, nil
 	}
@@ -285,10 +316,11 @@ func (s *Service) HardenRole(ctx context.Context, project, name string, opts Har
 		if err := h.convert(ctx, db, dbs, appPw, adminPw); err != nil {
 			return nil, err
 		}
-	} else if h.appIsSuper {
-		if _, err := h.psql(ctx, "postgres", `ALTER ROLE kuso `+hardenPlain); err != nil {
-			return nil, err
-		}
+	} else if err := h.seal(ctx); err != nil {
+		return nil, fmt.Errorf("the app's role was not changed: %w", err)
+	}
+	if _, err := h.psql(ctx, "postgres", hardenDisconnect); err != nil {
+		return nil, fmt.Errorf("the app's role is plain now; run this again: %w", err)
 	}
 	// What an app created in another database during the switch, and all of it
 	// when an earlier run stopped here.
@@ -299,6 +331,17 @@ func (s *Service) HardenRole(ctx context.Context, project, name string, opts Har
 	}
 	if _, err := h.psql(ctx, "postgres", `DROP ROLE IF EXISTS `+hardenTmpRole); err != nil {
 		return nil, err
+	}
+	// Once more, for what those sessions did between the check and their end.
+	if err := h.seal(ctx); err != nil {
+		return nil, fmt.Errorf("the app's role is plain now, but the check after the switch failed%s: %w", hardenUndoFirst, err)
+	}
+	inv, err := h.inventories(ctx, dbs)
+	if err != nil {
+		return nil, err
+	}
+	if b := hardenBlocked(inv); b != "" {
+		return nil, fmt.Errorf("%w: the app's role is plain now, but this appeared during the switch: %s%s", ErrConflict, b, hardenUndoFirst)
 	}
 	rep.Message = "the app's role is a plain one again"
 	if !a.Spec.AppRole {
@@ -417,6 +460,32 @@ func (h *hardener) findSuperuser(ctx context.Context) error {
 	return nil
 }
 
+func (h *hardener) inventories(ctx context.Context, dbs []string) ([]hardenInventory, error) {
+	out := make([]hardenInventory, 0, len(dbs))
+	for _, d := range dbs {
+		raw, err := h.psql(ctx, d, hardenInventorySQL)
+		if err != nil {
+			return nil, err
+		}
+		var i hardenInventory
+		if err := json.Unmarshal([]byte(raw), &i); err != nil {
+			return nil, fmt.Errorf("read what %s holds: %w", d, err)
+		}
+		out = append(out, i)
+	}
+	return out, nil
+}
+
+func hardenRevokePowerfulFrom(role string) string {
+	return hardenRevoke + ` WHERE pg_get_userbyid(m.member) = '` + role + `' AND EXISTS (` + hardenPowerful + ` AND pg_has_role(m.roleid, p.oid, 'MEMBER')) \gexec
+`
+}
+
+func (h *hardener) seal(ctx context.Context) error {
+	_, err := h.psql(ctx, "postgres", "BEGIN;\nSET LOCAL search_path = pg_catalog;\n"+hardenRevokePowerfulFrom("kuso")+hardenSeal+"COMMIT;\n")
+	return err
+}
+
 // transfer gives to everything the bootstrap role owns in db. Each object is
 // its own transaction: a big database has more of them than one can lock.
 func (h *hardener) transfer(ctx context.Context, db, to string) error {
@@ -460,9 +529,7 @@ FROM pg_db_role_setting s, unnest(s.setconfig) c WHERE s.setrole = 10
   AND NOT EXISTS (SELECT 1 FROM pg_settings g WHERE g.name = split_part(c, '=', 1) AND g.context <> 'user') \gexec
 SET LOCAL search_path = pg_catalog;
 SET LOCAL statement_timeout = 0;
-SELECT format('REVOKE %I FROM `+hardenNewRole+`', pg_get_userbyid(roleid)) FROM pg_auth_members m WHERE member = (SELECT oid FROM pg_roles WHERE rolname = '`+hardenNewRole+`')
-  AND EXISTS (`+hardenPowerful+` AND pg_has_role(m.roleid, p.oid, 'MEMBER')) \gexec
-SELECT format('GRANT %I TO `+hardenNewRole+`', pg_get_userbyid(roleid)) FROM pg_auth_members m WHERE member = 10 AND roleid <> (SELECT oid FROM pg_roles WHERE rolname = '`+hardenNewRole+`')
+`+hardenRevokePowerfulFrom(hardenNewRole)+`SELECT format('GRANT %I TO `+hardenNewRole+`', pg_get_userbyid(roleid)) FROM pg_auth_members m WHERE member = 10 AND roleid <> (SELECT oid FROM pg_roles WHERE rolname = '`+hardenNewRole+`')
   AND NOT EXISTS (`+hardenPowerful+` AND pg_has_role(m.roleid, p.oid, 'MEMBER')) \gexec
 SELECT format('GRANT `+hardenNewRole+` TO %I', pg_get_userbyid(member)) FROM pg_auth_members WHERE roleid = 10 \gexec
 SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE `+hardenNewRole+` %s GRANT %s ON %s TO %s', CASE WHEN d.defaclnamespace = 0 THEN '' ELSE format('IN SCHEMA %I', d.defaclnamespace::regnamespace::text) END,
@@ -476,12 +543,7 @@ ALTER ROLE postgres PASSWORD `+pq.QuoteLiteral(adminPw)+`;
 ALTER ROLE `+hardenNewRole+` RENAME TO kuso;
 -- Attributes again: the role may have been there before this ran.
 ALTER ROLE kuso `+hardenPlain+` LOGIN PASSWORD `+pq.QuoteLiteral(appPw)+`;
-DO $kuso$ BEGIN
-  IF EXISTS (`+hardenPowerful+` AND pg_has_role('kuso', p.oid, 'MEMBER')) THEN
-    RAISE EXCEPTION 'the new role kuso still reaches superuser rights through a role it is a member of';
-  END IF;
-END $kuso$;
-COMMIT;
+`+hardenSeal+`COMMIT;
 `)
 	if err != nil {
 		return fmt.Errorf("the switch was rolled back and nothing has changed for the app: %w", err)
