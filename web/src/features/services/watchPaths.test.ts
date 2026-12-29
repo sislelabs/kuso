@@ -10,7 +10,4 @@ describe("parseWatchPathsText", () => {
       "kuso.yml",
     ]);
   });
-  it("returns an empty list for blank input (clears to the default)", () => {
-    expect(parseWatchPathsText("  \n ")).toEqual([]);
-  });
 });

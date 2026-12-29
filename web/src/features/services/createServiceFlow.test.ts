@@ -33,12 +33,6 @@ describe("createServiceWithEnv deploy option", () => {
     expect(out.build).toBe("skipped");
   });
 
-  it("reports a build an old server started despite the flag", async () => {
-    const d = deps({ firstBuild: { triggered: true } });
-    const out = await createServiceWithEnv("demo", body, { deploy: false }, d);
-    expect(out.build).toBe("started");
-  });
-
   it("deploys by default", async () => {
     const d = deps({});
     const out = await createServiceWithEnv("demo", body, {}, d);

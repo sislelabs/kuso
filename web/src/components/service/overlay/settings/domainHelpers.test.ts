@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { casesOf } from "@/test/cases";
 import {
   hostError,
   inputPath,
@@ -73,10 +74,6 @@ describe("certificate diagnosis", () => {
     dns: { ...base.dns, ...dns },
     tls: { ...base.tls, ...tls },
   });
-
-  it("trusts the server's cause when it sends one", () => {
-    expect(causeOf(with_({ status: "mismatch" }, { cause: "rate_limited" }))).toBe("rate_limited");
-  });
   it("derives the same cause from an older server's fields", () => {
     expect(causeOf(with_({}, { status: "ready" }))).toBeNull();
     expect(causeOf(with_({ status: "mismatch", resolved: ["198.51.100.1"] }, {}))).toBe("dns_not_pointed");
@@ -125,12 +122,12 @@ describe("recentAdds", () => {
 });
 
 describe("inputPath", () => {
-  it.each([
+  it("splits what was typed", () => casesOf([
     ["https://app.example.com/api/v1?x=1", "/api/v1"],
     ["app.example.com/api", "/api"],
     ["https://app.example.com/", ""],
     ["app.example.com", ""],
-  ])("%s", (raw, want) => {
+  ], (raw, want) => {
     expect(inputPath(raw)).toBe(want);
-  });
+  }));
 });

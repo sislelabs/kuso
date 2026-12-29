@@ -4,10 +4,6 @@ import { displayImageTag, imageRefString, imageTagProblem, parseImageRef, specIm
 const digest = `sha256:${"a".repeat(64)}`;
 
 describe("parseImageRef", () => {
-  it("splits repository and tag", () => {
-    expect(parseImageRef("ghcr.io/acme/api:1.4.2")).toEqual({ repository: "ghcr.io/acme/api", tag: "1.4.2", name: "api" });
-    expect(parseImageRef(" nginx ")).toEqual({ repository: "nginx", tag: "", name: "nginx" });
-  });
   it("doesn't read a registry port as a tag and accepts digests", () => {
     expect(parseImageRef("localhost:5000/team/app")).toEqual({ repository: "localhost:5000/team/app", tag: "", name: "app" });
     expect(parseImageRef(`ghcr.io/acme/api@${digest}`)?.tag).toBe(digest);

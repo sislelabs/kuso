@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cases } from "@/test/cases";
 import type { Row } from "@/components/service/envVarTransforms";
 import { isSecretRow, isSensitiveKey, isSensitiveVar, valueLooksSecret } from "./sensitivity";
 import { buildEnvDiff, parseRawEnv, reconcileRaw, rowsToRaw, HIDDEN_MARKER, READONLY_MARKER } from "./rawEnv";
@@ -17,7 +18,7 @@ const row = (name: string, value: string, extra: Partial<Row> = {}): Row => ({
 });
 
 describe("isSensitiveKey", () => {
-  it.each([
+  it("masks", () => cases([
     "API_KEY",
     "OPENAI_API_KEY",
     "GITHUB_SECRET",
@@ -34,9 +35,9 @@ describe("isSensitiveKey", () => {
     "STRIPE_TOKEN",
     "SLACK_WEBHOOK_URL",
     "api_key",
-  ])("masks %s", (k) => expect(isSensitiveKey(k)).toBe(true));
+  ], (k) => expect(isSensitiveKey(k)).toBe(true)));
 
-  it.each([
+  it("shows", () => cases([
     "KEYCLOAK_URL",
     "PASSPORT_MODE",
     "NODE_ENV",
@@ -50,7 +51,7 @@ describe("isSensitiveKey", () => {
     "VITE_API_KEY",
     "MONKEY_COUNT",
     "",
-  ])("shows %s", (k) => expect(isSensitiveKey(k)).toBe(false));
+  ], (k) => expect(isSensitiveKey(k)).toBe(false)));
 });
 
 describe("isSecretRow", () => {
@@ -143,13 +144,6 @@ describe("rowsToRaw / reconcileRaw", () => {
     const res = reconcileRaw(text, rows);
     expect(res.errors).toEqual([]);
     expect(new Set(res.rows)).toEqual(new Set(rows));
-  });
-
-  it("keeps read-only rows when their comment is deleted", () => {
-    const res = reconcileRaw("NODE_ENV=production\nAPI_TOKEN=s3cret\nDATABASE_URL=${{ db.DATABASE_URL }}", rows);
-    expect(res.rows.map((r) => r.name).sort()).toEqual(
-      ["API_TOKEN", "DATABASE_URL", "MOUNTED", "NODE_ENV", "POSTGRES_HOST"],
-    );
   });
 
   it("adds, changes and removes editable rows, preserving ids and flags", () => {

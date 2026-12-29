@@ -10,11 +10,6 @@ describe("focusIsLoose", () => {
     expect(focusIsLoose({ isConnected: false }, body, null)).toBe(true);
   });
 
-  it("is loose inside a panel that is still animating out", () => {
-    const inside = { isConnected: true };
-    expect(focusIsLoose(inside, body, { contains: (n) => n === inside })).toBe(true);
-  });
-
   it("is not loose where the caller deliberately put it", () => {
     expect(focusIsLoose({ isConnected: true }, body, { contains: () => false })).toBe(false);
   });

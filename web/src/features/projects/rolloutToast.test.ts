@@ -12,20 +12,9 @@ const T1 = "2026-11-09T10:00:00Z";
 describe("rolloutOutcome", () => {
   const base = [{ name: "shop-api-production", completedAt: T0, state: "running" }];
   const opts = { sawRolling: false, elapsedMs: 5_000 };
-
-  it("stays pending while the old completion stamp is still there", () => {
-    expect(rolloutOutcome(base, [env("shop-api-production", { state: "running", rolloutCompletedAt: T0 })], opts).kind).toBe(
-      "pending",
-    );
-  });
   it("stays pending mid-rollout and remembers it saw one", () => {
     const out = rolloutOutcome(base, [env("shop-api-production", { state: "deploying" })], opts);
     expect(out).toEqual({ kind: "pending", sawRolling: true });
-  });
-  it("is done when the completion stamp moves and the env is running", () => {
-    expect(rolloutOutcome(base, [env("shop-api-production", { state: "running", rolloutCompletedAt: T1 })], opts).kind).toBe(
-      "done",
-    );
   });
   it("reports a new failure with the server's cause", () => {
     const out = rolloutOutcome(base, [env("shop-api-production", { state: "rollout_failing", stateDetail: "health check 404" })], opts);

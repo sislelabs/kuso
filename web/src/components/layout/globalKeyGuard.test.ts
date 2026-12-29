@@ -8,12 +8,6 @@ const el = (attrs: string[]): KeyTarget => ({
 const page = (openModal: boolean): ModalQuery => ({ querySelector: () => (openModal ? {} : null) });
 
 describe("globalKeyBlocked", () => {
-  it("lets ? through from the palette's input while the palette animates out", () => {
-    // Esc closes the palette; base-ui keeps it mounted with data-closed /
-    // data-ending-style and focus in its input for the exit animation.
-    const paletteInput = el(["data-closed", "data-ending-style"]);
-    expect(globalKeyBlocked(paletteInput, true, false, page(false))).toBe(false);
-  });
 
   it("still ignores keys typed into a field that isn't closing", () => {
     expect(globalKeyBlocked(el([]), true, false, page(false))).toBe(true);

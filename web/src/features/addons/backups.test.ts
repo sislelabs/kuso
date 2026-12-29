@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { casesOf } from "@/test/cases";
 import { ApiError } from "@/lib/api-client";
 import { BACKUP_KINDS, backupNowState, backupSummary, backupsListState, describeCron, noBackupNote, type BackupsListState } from "./backups";
 import type { KusoAddon } from "@/types/projects";
@@ -15,7 +16,7 @@ describe("backupNowState", () => {
     expect(backupNowState(scheduled, { canWrite: true, list: ok([]) }).enabled).toBe(true);
     expect(backupNowState(scheduled, { canWrite: true, list: { kind: "error", message: "x" } }).enabled).toBe(true);
   });
-  it.each([
+  it("blocks and says why", () => casesOf([
     ["no schedule", pg(), true, ok([]), /schedule in the Backups tab/],
     ["viewer", scheduled, false, ok([]), /editor access/],
     ["no S3", scheduled, true, { kind: "no-s3" } as const, /Add S3 credentials/],
@@ -23,11 +24,11 @@ describe("backupNowState", () => {
     ["external", pg({ external: { secretName: "x" } }), true, ok([]), /provider/],
     ["not loaded", undefined, true, ok([]), /Loading/],
     ["list loading", scheduled, true, { kind: "loading" } as const, /Checking/],
-  ])("blocks %s and says why", (_n, cr, canWrite, list, reason) => {
+  ], (_n, cr, canWrite, list, reason) => {
     const st = backupNowState(cr, { canWrite, list });
     expect(st.enabled).toBe(false);
     expect(st.reason).toMatch(reason);
-  });
+  }));
 });
 
 describe("BACKUP_KINDS", () => {

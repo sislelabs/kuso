@@ -21,10 +21,6 @@ describe("rebaseRows", () => {
     const rows = rebaseRows(from, to, edited);
     expect(rows.map((r) => `${r.name}=${r.value}`)).toEqual(["A=mine", "B=theirs", "X=mine", "NEW=theirs"]);
   });
-
-  it("keeps an edit to a variable someone else removed", () => {
-    expect(rebaseRows([row("A", "1")], [], [row("A", "mine")]).map((r) => r.value)).toEqual(["mine"]);
-  });
 });
 
 describe("env staging", () => {

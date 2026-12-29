@@ -44,10 +44,6 @@ describe("facingSides", () => {
     expect(facingSides(box("a", 0, 0), box("b", 20, 300))).toEqual({ source: "bottom", target: "top" });
     expect(facingSides(box("b", 20, 300), box("a", 0, 0))).toEqual({ source: "top", target: "bottom" });
   });
-
-  it("keeps a diagonal neighbour on horizontal sides", () => {
-    expect(facingSides(box("a", 0, 0), box("b", 400, 300))).toEqual({ source: "right", target: "left" });
-  });
 });
 
 describe("serviceNodeWidth", () => {

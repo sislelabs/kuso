@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { casesOf } from "@/test/cases";
 import { buildMatcher, dayChange, detectLevel, focusBlock, parseAnsi, isCollectorNote, parseJsonLine, sortByTime, splitLeadingTimestamp, splitMatches, stripAnsi } from "./logParse";
 
 describe("detectLevel", () => {
-  it.each([
+  it("reads the level of a line", () => casesOf([
     ['{"level":"error","msg":"boom"}', "error"],
     ['{"level":50,"msg":"pino error"}', "error"],
     ['{"level":30,"msg":"pino info"}', "info"],
@@ -23,9 +24,9 @@ describe("detectLevel", () => {
     ["2026/11/09 12:00:00 [crit] 1#1: *3 SSL_do_handshake() failed", "error"],
     ["2026/11/09 12:00:00 [warn] 1#1: conflicting server name", "warn"],
     ["2026/11/09 12:00:00 [notice] 1#1: start worker processes", "info"],
-  ])("%s → %s", (line, want) => {
+  ], (line, want) => {
     expect(detectLevel(line)).toBe(want);
-  });
+  }));
 });
 
 describe("focusBlock", () => {

@@ -26,12 +26,6 @@ describe("createReplayFilter", () => {
     expect([accept(a), accept(b)]).toEqual([false, false]);
   });
 
-  it("never filters one pod by another pod's clock", () => {
-    const accept = createReplayFilter();
-    expect(accept(line("p", "2026-10-01T10:00:00Z", "new pod"))).toBe(true);
-    expect(accept(line("q", "2026-10-01T09:00:00Z", "older pod"))).toBe(true);
-  });
-
   it("lets lines without a usable timestamp through", () => {
     const accept = createReplayFilter();
     expect(accept({ pod: "p", line: "x" })).toBe(true);

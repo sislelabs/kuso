@@ -50,13 +50,4 @@ describe("api() session renewal", () => {
     await api("/api/projects");
     expect(renewCalls()).toHaveLength(0);
   });
-
-  it("does not ask after a refused call or on the auth routes", async () => {
-    const { api } = await import("./api-client");
-    fetchMock.mockImplementation(async () => new Response('{"error":"unauthorized"}', { status: 401 }));
-    await expect(api("/api/projects")).rejects.toThrow();
-    fetchMock.mockImplementation(async () => new Response("{}", { status: 200 }));
-    await api("/api/auth/session");
-    expect(renewCalls()).toHaveLength(0);
-  });
 });

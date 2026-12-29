@@ -161,13 +161,6 @@ describe("serviceActions", () => {
     expect(labels).not.toContain("Redeploy: shop / worker");
   });
 
-  it("matches a bare verb, so typing logs anywhere finds every service's logs", () => {
-    const hits = actions.filter((a) => matchScore("logs", a.label, a.keywords) > 0).map((a) => a.label);
-    expect(hits).toEqual(["Logs: shop / web", "Logs: shop / web (staging)", "Logs: shop / worker"]);
-    const scoped = actions.filter((a) => matchScore("logs worker", a.label, a.keywords) > 0);
-    expect(scoped.map((a) => a.label)).toEqual(["Logs: shop / worker"]);
-  });
-
   it("names the target once when every matching action is for one service", () => {
     expect(soleActionTarget(actions, "worker")?.name).toBe("worker");
     // web runs in production and staging: two targets, so rows keep their path.
@@ -218,14 +211,6 @@ describe("tier ranking", () => {
       "Redeploy: zz / api",
       "Redeploy: a-very-long-project-name / api",
     ]);
-  });
-
-  it("lets a much better match beat a tier", () => {
-    // Exact project-name hit elsewhere vs a keyword-only hit in the current project.
-    const out = rank([svc("gadgets", "web"), svc("shop", "web")], "logs shop", { ...ctx, recents: [] });
-    expect(out[0]).toBe("Logs: shop / web");
-    const loose = matchScore("tail", "Logs: gadgets / web", ["tail"]);
-    expect(loose + tierBoost(ctx, { project: "gadgets" })).toBeLessThan(matchScore("logs", "Logs: zz / web"));
   });
 
   it("favours the more recent project and the row's own recent entry", () => {

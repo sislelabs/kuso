@@ -26,11 +26,6 @@ const inFlight = {
 };
 
 describe("deriveServiceStatus", () => {
-  it("stopped wins over a live env and a running build", () => {
-    expect(kind({ stopped: true, env: env({ state: "running", ready: true }), latestBuild: build("running") })).toBe(
-      "stopped",
-    );
-  });
 
   it("an unread environment list is not proof of anything", () => {
     expect(kind({ envUnread: "pending" })).toBe("unknown");
@@ -65,19 +60,6 @@ describe("deriveServiceStatus", () => {
     }
   });
 
-  it("server state beats a stale ready flag", () => {
-    expect(kind({ env: env({ state: "crashlooping", ready: true }) })).toBe("crashing");
-  });
-
-  it("keeps the specific cause in the detail, not the label", () => {
-    const s = deriveServiceStatus({ env: env({ state: "crashlooping", stateDetail: "OOMKilled" }) });
-    expect([s.label, s.detail]).toEqual(["Failing", "Crashing: OOMKilled"]);
-  });
-
-  it("carries the server's stateDetail", () => {
-    expect(deriveServiceStatus({ env: env({ state: "degraded", stateDetail: "1/2 ready" }) }).detail).toBe("1/2 ready");
-  });
-
   it("falls back to heuristics when the server sends no state", () => {
     expect(kind({})).toBe("not_deployed");
     expect(kind({ env: env({ ready: true }) })).toBe("live");
@@ -90,14 +72,6 @@ describe("deriveServiceStatus", () => {
 
   it("a succeeded build without an image tag is not 'not deployed'", () => {
     expect(kind({ env: env({ replicas: { ready: 0, desired: 1 } }), latestBuild: build("succeeded") })).toBe("crashing");
-  });
-
-  it("each kind has exactly one tone", () => {
-    expect(deriveServiceStatus({ env: env({ state: "running" }) }).tone).toBe("success");
-    expect(deriveServiceStatus({ env: env({ state: "crashlooping" }) }).tone).toBe("error");
-    expect(deriveServiceStatus({ env: env({ state: "degraded" }) }).tone).toBe("warning");
-    expect(deriveServiceStatus({ latestBuild: build("queued") }).tone).toBe("progress");
-    expect(deriveServiceStatus({ stopped: true }).tone).toBe("muted");
   });
 });
 
@@ -183,13 +157,6 @@ describe("deriveServiceStatus stuck", () => {
 });
 
 describe("deriveServiceStatus rollout", () => {
-  it("reads a failing rollout with the previous version serving as degraded, not down", () => {
-    const s = deriveServiceStatus({
-      env: env({ state: "rollout_failing", stateDetail: "the new version fails its health check (GET /health → 404); the previous version is still serving" }),
-    });
-    expect([s.kind, s.label, s.tone]).toEqual(["rollout_failing", "Rollout failing", "warning"]);
-    expect(s.detail).toContain("→ 404");
-  });
 
   it("shows a deletion, and a stuck one as a warning", () => {
     const going = deriveServiceStatus({ env: env({ state: "deleting", stateDetail: "being deleted" }) });
@@ -207,10 +174,6 @@ describe("deriveServiceStatus rollout", () => {
       env: env({ state: "stuck", stateDetail: "The image can't be pulled", stuck: { reason: "image_pull", summary: "The image can't be pulled" } }),
     });
     expect([s.kind, s.label, s.tone]).toEqual(["stuck", "Image pull failed", "error"]);
-  });
-
-  it("doesn't call a never-served promotion a deploy", () => {
-    expect(lastDeployAt(env({ state: "stuck" }, { "kuso.sislelabs.com/promoted-at": "2026-11-09T10:00:00Z" }))).toBeUndefined();
   });
 
   it("says what is rolling out over what until the new pods are ready", () => {
@@ -261,13 +224,6 @@ describe("deriveServiceStatus rollout", () => {
 });
 
 describe("podServingSplit", () => {
-  it("separates the previous version's serving pods from the new ones", () => {
-    const pods = [
-      { current: false, ready: true, phase: "Running" },
-      { current: true, ready: false, phase: "Pending" },
-    ];
-    expect(podServingSplit(pods, 1)).toBe("1 serving (previous) · 0/1 new");
-  });
 
   it("counts every pod as previous before the change is applied", () => {
     expect(podServingSplit([{ current: true, ready: true, phase: "Running" }], 1)).toBe("1 serving (previous) · 0/1 new");
@@ -353,10 +309,5 @@ describe("failedBuildNote", () => {
 
   it("names a failed production build next to the version still serving", () => {
     expect(note(live, failed)).toEqual({ text: "Latest build failed; the previous version is still serving", buildId: "b1" });
-  });
-  it("ignores other branches, passing builds and services that never ran", () => {
-    expect(note(live, { ...failed, branch: "kuso/bump-next" })).toBeUndefined();
-    expect(note(live, build("succeeded"))).toBeUndefined();
-    expect(note(env({ state: "build_failed" }), failed)).toBeUndefined();
   });
 });

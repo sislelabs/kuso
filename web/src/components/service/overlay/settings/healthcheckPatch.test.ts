@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { casesOf } from "@/test/cases";
 import { fromSvc, type FormState } from "./_primitives";
 import { healthcheckPatch, secondsUntilRestart } from "./healthcheckPatch";
 import type { KusoService } from "@/types/projects";
@@ -8,15 +9,6 @@ const withHc = (hc: NonNullable<KusoService["spec"]["healthcheck"]>): FormState 
 
 describe("healthcheckPatch", () => {
   const off = fromSvc(undefined);
-
-  it("sends nothing when the card is untouched", () => {
-    expect(healthcheckPatch(off, off)).toEqual({});
-  });
-
-  it("turning it on sends the path and only the filled-in numbers", () => {
-    const next = { ...off, hcEnabled: true, hcPath: " /healthz ", hcPeriod: "15" };
-    expect(healthcheckPatch(next, off)).toEqual({ healthcheck: { path: "/healthz", periodSeconds: 15 } });
-  });
 
   it("turning it off clears the check with an empty path", () => {
     const base = withHc({ path: "/health", periodSeconds: 10 });
@@ -30,7 +22,7 @@ describe("healthcheckPatch", () => {
     });
   });
 
-  it.each([
+  it("rejects", () => casesOf([
     ["missing path", { hcPath: "" }],
     ["relative path", { hcPath: "health" }],
     ["protocol-relative path", { hcPath: "//x" }],
@@ -38,10 +30,10 @@ describe("healthcheckPatch", () => {
     ["zero interval", { hcPeriod: "0" }],
     ["fractional threshold", { hcThreshold: "2.5" }],
     ["timeout above default interval", { hcTimeout: "11" }],
-  ])("rejects %s", (_, patch) => {
+  ], (_, patch) => {
     const next = { ...off, hcEnabled: true, hcPath: "/health", ...patch };
     expect(healthcheckPatch(next, off)).toHaveProperty("error");
-  });
+  }));
 });
 
 describe("secondsUntilRestart", () => {

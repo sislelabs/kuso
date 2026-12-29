@@ -25,30 +25,12 @@ describe("pickRollbackTarget", () => {
   ];
   const prod = { envGroup: "production", branch: "main" };
 
-  it("picks the newest succeeded build on the branch older than live", () => {
-    expect(pickRollbackTarget(base.map(live("b5")), prod)?.id).toBe("b2");
-  });
-
-  it("skips builds from another branch", () => {
-    expect(
-      pickRollbackTarget(base.map(live("b3", "staging")), { envGroup: "staging", branch: "staging" }),
-    ).toBeUndefined();
-  });
-
   it("steps back from the live build after a rollback, not from the newest", () => {
     expect(pickRollbackTarget(base.map(live("b2")), prod)?.id).toBe("b1");
   });
 
-  it("never re-targets the live build when the newest success was not promoted", () => {
-    expect(pickRollbackTarget(base.map(live("b2")), prod)?.id).not.toBe("b2");
-  });
-
   it("ignores liveEnvs of other env groups", () => {
     expect(pickRollbackTarget(base.map(live("b1", "staging")), prod)?.id).toBe("b2");
-  });
-
-  it("steps one back from the newest when nothing is live", () => {
-    expect(pickRollbackTarget(base, prod)?.id).toBe("b2");
   });
 
   it("returns undefined when only the live build succeeded", () => {

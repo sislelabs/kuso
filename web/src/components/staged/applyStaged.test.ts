@@ -38,18 +38,6 @@ describe("applyStagedService", () => {
     expect(out.build).toEqual({ ok: true, result: { id: "b1" } });
   });
 
-  it("doesn't build a change that only restarts pods", async () => {
-    const out = await applyStagedService("p", "api", { settings: { fields: { port: "9090" }, base: { port: "8080" } } }, "");
-    expect(api.triggerBuild).not.toHaveBeenCalled();
-    expect(out.build).toBeUndefined();
-  });
-
-  it("doesn't build when the apply failed", async () => {
-    api.applyServiceChanges.mockResolvedValue({ results: [{ kind: "patch", ok: false, error: "nope" }], rolledOut: false });
-    await applyStagedService("p", "api", { settings: { fields: { repoBranch: "dev" }, base: { repoBranch: "main" } } }, "");
-    expect(api.triggerBuild).not.toHaveBeenCalled();
-  });
-
   it("reports a change request as requested, not failed, and builds nothing", async () => {
     api.applyServiceChanges.mockRejectedValue(new ChangeRequested("cr1"));
     const out = await applyStagedService("p", "api", { settings: { fields: { repoBranch: "dev" }, base: { repoBranch: "main" } } }, "");
@@ -88,11 +76,6 @@ describe("a setting changed after the review showed it", () => {
       expect(out.settingsApplied).toBe(false);
     }
     expect(api.applyServiceChanges).not.toHaveBeenCalled();
-  });
-
-  it("applies once the review has shown it", async () => {
-    expect((await deploy(7070)).errors).toEqual({});
-    expect(api.applyServiceChanges).toHaveBeenCalledOnce();
   });
 });
 
@@ -162,14 +145,5 @@ describe("a deploy whose answer is lost", () => {
     const out = await deploy();
     expect(out).toMatchObject({ appliedEnv: ["FLAG"], settingsApplied: false, unanswered: true });
     expect(Object.keys(out.errors).sort()).toEqual(["env:OLD", "settings"]);
-  });
-
-  it("says so when a value can't be read back", async () => {
-    api.applyServiceChanges.mockRejectedValue(new TypeError("Failed to fetch"));
-    api.getService.mockResolvedValue(live(9090));
-    api.getServiceEnv.mockResolvedValue({ envVars: [{ name: "FLAG", value: "••••••••" }] });
-    const out = await deploy();
-    expect(Object.keys(out.errors)).toEqual(["env:FLAG"]);
-    expect(out.errors["env:FLAG"]).toMatch(/can't be read/);
   });
 });

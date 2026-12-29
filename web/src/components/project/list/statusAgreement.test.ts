@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cases } from "@/test/cases";
 import { buildPaletteIndex } from "@/components/command/paletteIndex";
 import { railResources } from "@/components/service/workspace/railResources";
 import { deriveServiceStatus } from "@/features/services";
@@ -30,7 +31,7 @@ const CASES: { name: string; env: KusoEnvironment; label: string }[] = [
 ];
 
 describe("a service reads the same everywhere", () => {
-  it.each(CASES)("$name", ({ env: e, label }) => {
+  it("says the same everywhere", () => cases(CASES, ({ env: e, label }) => {
     const item = { project, services: [service], environments: [e] } as unknown as ProjectSummaryItem;
     expect(deriveServiceStatus({ env: e }).label).toBe(label);
     const palette = buildPaletteIndex([item]);
@@ -44,7 +45,7 @@ describe("a service reads the same everywhere", () => {
     expect(stopped).toBe(0);
     expect(card.stoppedCount).toBe(0);
     expect(card.status).not.toBe("stopped");
-  });
+  }));
 
   it("notes a failed build on production's branch only", () => {
     const e = env({ state: "running" });

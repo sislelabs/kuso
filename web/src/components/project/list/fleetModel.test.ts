@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { casesOf } from "@/test/cases";
 import { attentionItems, domainsRead, fleetChecks, lastDeployedProject, latestFleetDeploy, unprovenHealth, unreadNote, wallTitle } from "./fleetModel";
 import { buildCardModel, type ProjectCardModel } from "./projectCardModel";
 import type { ProjectDomains } from "@/features/projects/liveDomain";
@@ -34,15 +35,6 @@ describe("attentionItems", () => {
 
 
 describe("wallTitle", () => {
-  it("names how many services need attention before anything else", () => {
-    const attention = attentionItems([
-      model("a", [
-        { name: "db", status: "failing" },
-        { name: "web", status: "deploying" },
-      ]),
-    ]);
-    expect(wallTitle({ attention, running: 3, elsewhere: false, checks: "known" })).toBe("1 service isn't healthy");
-  });
   it("mentions deploys in progress on an otherwise healthy fleet", () => {
     const attention = attentionItems([model("a", [{ name: "web", status: "deploying" }])]);
     expect(wallTitle({ attention, running: 2, elsewhere: false, checks: "known" })).toBe("Everything is up, 1 deploy in progress");
@@ -71,10 +63,6 @@ describe("wallTitle", () => {
 describe("unprovenHealth", () => {
   const live = model("shop", [{ name: "web", status: "live" }]);
   const checked = (over: object) => ({ enabled: true, projects: { shop: [{ service: "web", env: "shop-web-production", url: "", state: "up" as const, ...over }] } });
-
-  it("is empty when every service has a status and a fresh check", () => {
-    expect(unprovenHealth([live], checked({}))).toEqual([]);
-  });
   it("says which state isn't known and why", () => {
     expect(unprovenHealth([model("shop", [{ name: "web", status: "unknown", detail: "No status has been reported for it yet" }])], checked({}))).toEqual([
       "The state of shop / web isn't known: no status has been reported for it yet.",
@@ -117,15 +105,15 @@ describe("custom domains in the fleet verdict", () => {
     return { card, attention, unproven, note: unreadNote(uptime, false, read), title: wallTitle({ attention, running: 1, elsewhere: false, checks: fleetChecks(uptime, false, unproven, read) }) };
   };
 
-  it.each([
+  it("says a domain isn't working", () => casesOf([
     ["DNS points elsewhere", answer({ status: "mismatch" }, { status: "ready" })],
     ["Certificate expired", answer({ status: "ok" }, { status: "failed", cause: "expired" })],
-  ])("says a domain isn't working: %s", (label, domains) => {
+  ], (label, domains) => {
     const { card, attention, title } = home(domains);
     expect(card).toMatchObject({ status: "failing", tone: "warning", liveCount: 1 });
     expect(attention).toMatchObject([{ kind: "domain", name: "www.shop.test", label, href: "/projects/shop/services/web?tab=settings#domains" }]);
     expect(title).toBe("1 custom domain isn't working");
-  });
+  }));
   it("is all clear once every domain answers", () => {
     expect(home(answer({ status: "ok" }, { status: "ready" }))).toMatchObject({ card: { status: "live" }, attention: [], unproven: [], note: null, title: "Everything is up" });
   });

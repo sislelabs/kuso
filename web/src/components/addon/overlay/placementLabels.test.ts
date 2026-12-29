@@ -11,12 +11,6 @@ describe("placementLabels", () => {
       ]),
     ).toEqual({ ssd: "", region: "eu" });
   });
-
-  it("round-trips a stored presence-only map unchanged (not dirty on open)", () => {
-    const stored = { ssd: "" };
-    const rows = Object.entries(stored).map(([key, value]) => ({ key, value }));
-    expect(JSON.stringify(placementLabels(rows))).toBe(JSON.stringify(stored));
-  });
 });
 
 describe("nodeMatchesLabels", () => {

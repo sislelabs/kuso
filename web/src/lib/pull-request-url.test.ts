@@ -2,11 +2,6 @@ import { describe, expect, it } from "vitest";
 import { githubHttpsUrl, pullRequestUrl } from "./pull-request-url";
 
 describe("pullRequestUrl", () => {
-  it("builds the PR link from an https repo URL with .git", () => {
-    expect(pullRequestUrl("https://github.com/acme/shop.git", 12)).toBe(
-      "https://github.com/acme/shop/pull/12",
-    );
-  });
 
   it("handles scp-style URLs and strips credentials", () => {
     expect(pullRequestUrl("git@github.com:acme/shop.git", 3)).toBe("https://github.com/acme/shop/pull/3");

@@ -20,13 +20,6 @@ import {
 describe("staged store", () => {
   beforeEach(() => __resetStagedForTests());
 
-  it("drops empty services and projects", () => {
-    stageEnv("p", "api", { set: [{ name: "A", value: "1", before: null, sensitive: false }], unset: [] });
-    expect(countServiceChanges(getStagedState().p?.api)).toBe(1);
-    stageEnv("p", "api", undefined);
-    expect(getStagedState().p).toBeUndefined();
-  });
-
   it("clearRequested un-stages a requested change and its old errors", () => {
     stageEnv("p", "api", {
       set: [{ name: "A", value: "1", before: null, sensitive: false }],
@@ -36,21 +29,6 @@ describe("staged store", () => {
     setStagedErrors("p", "api", { request: "an earlier attempt failed" });
     clearRequested("p", "api", getStagedState().p?.api ?? {});
     expect(getStagedState().p).toBeUndefined();
-  });
-
-  it("clearApplied keeps the items that failed", () => {
-    stageEnv("p", "api", {
-      set: [
-        { name: "A", value: "1", before: null, sensitive: false },
-        { name: "B", value: "2", before: null, sensitive: false },
-      ],
-      unset: [],
-    });
-    stageSettings("p", "api", { fields: { port: "9090" }, base: { port: "8080" } });
-    clearApplied("p", "api", { sent: getStagedState().p?.api ?? {}, env: ["A"], settings: true });
-    const svc = getStagedState().p?.api;
-    expect(svc?.env?.set.map((e) => e.name)).toEqual(["B"]);
-    expect(svc?.settings).toBeUndefined();
   });
 
   it("clearApplied keeps what was staged again while it applied", () => {

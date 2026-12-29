@@ -1,8 +1,9 @@
 import { afterEach, describe, expect, it } from "vitest";
+import { casesOf } from "@/test/cases";
 import { describeCron, formatAbsoluteTime, formatTimeRange, formatUtcDay } from "./format-time";
 
 describe("describeCron", () => {
-  it.each([
+  it("names each schedule", () => casesOf([
     ["0 23 * * *", "Daily at 23:00 UTC"],
     ["30 9 * * 1", "Mondays at 09:30 UTC"],
     ["0 9 * * 1-5", "Weekdays at 09:00 UTC"],
@@ -18,9 +19,9 @@ describe("describeCron", () => {
     ["@daily", "Daily at 00:00 UTC"],
     ["0 0 1 1 *", "0 0 1 1 * (UTC)"],
     ["", "—"],
-  ])("%s → %s", (expr, want) => {
+  ], (expr, want) => {
     expect(describeCron(expr)).toBe(want);
-  });
+  }));
 });
 
 describe("formatAbsoluteTime", () => {

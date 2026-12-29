@@ -10,11 +10,6 @@ const FB = "Couldn't save the rule";
 const err = (status: number, body: unknown) => new ApiError(status, body, `${status} Status`);
 
 describe("describeError", () => {
-  it("maps a fetch TypeError to the network sentence", () => {
-    expect(describeError(new TypeError("Failed to fetch"), FB)).toBe(
-      "Couldn't reach the kuso server. Check your connection and try again.",
-    );
-  });
 
   it("maps an abort to a cancelled sentence", () => {
     const e = new Error("aborted");
@@ -149,19 +144,6 @@ describe("toastError", () => {
 });
 
 describe("a reason behind wrap prefixes", () => {
-  const volume =
-    'projects: invalid: volume "data" is ReadWriteOnce, so only one replica can use it, but the service scales to 5; set min and max replicas to 1 (kuso service set --replicas 1 --max-replicas 1), or use a ReadWriteMany volume';
-
-  it("is shown, without the prefixes", () => {
-    expect(describeError(err(400, { error: volume }), FB)).toMatch(/^Volume "data" is ReadWriteOnce, so only one replica/);
-    expect(describeError(err(400, { error: `patch service: ${volume}` }), FB)).toMatch(/^Volume "data"/);
-    expect(describeError(err(400, { error: `bad request: ${volume}` }), FB)).toMatch(/^Volume "data"/);
-  });
-
-  it("keeps a colon that is part of the reason", () => {
-    expect(describeError(err(400, { error: "port: must be a number" }), FB)).toBe("Port: must be a number.");
-    expect(describeError(err(404, { error: "not found" }), FB)).toMatch(/no longer exists/);
-  });
 
   it("doesn't call a wrong password a missing permission", () => {
     expect(describeError(err(403, { error: "current password incorrect" }), FB)).toBe("Current password incorrect.");

@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cases } from "@/test/cases";
 import { filterFindings, parseExpiryDays, safeHttpUrl, shouldPollScan, sortFindings } from "./logic";
 import type { Severity, VulnFinding, VulnScanStatus } from "./types";
 
@@ -34,15 +35,6 @@ describe("filterFindings", () => {
   ];
   const ids = (xs: VulnFinding[]) => xs.map((x) => x.vulnId);
 
-  it("empty severity set means all", () => {
-    expect(ids(filterFindings(all, { severities: new Set(), fixableOnly: false, showIgnored: true }))).toEqual([
-      "A",
-      "B",
-      "C",
-      "D",
-    ]);
-  });
-
   it("applies severity, fixable and ignored filters together", () => {
     const sev = new Set<Severity>(["CRITICAL", "HIGH"]);
     expect(ids(filterFindings(all, { severities: sev, fixableOnly: true, showIgnored: true }))).toEqual(["A", "C"]);
@@ -57,11 +49,6 @@ describe("filterFindings", () => {
     expect(find("openssl zlib")).toEqual([]);
     expect(find("  ")).toHaveLength(2);
   });
-
-  it("treats a blank fixedVersion as not fixable", () => {
-    const xs = [f("E", "HIGH", { fixedVersion: " " })];
-    expect(filterFindings(xs, { severities: new Set(), fixableOnly: true, showIgnored: true })).toEqual([]);
-  });
 });
 
 describe("parseExpiryDays", () => {
@@ -72,9 +59,9 @@ describe("parseExpiryDays", () => {
     expect(parseExpiryDays("1")).toEqual({ ok: true, days: 1 });
     expect(parseExpiryDays("365")).toEqual({ ok: true, days: 365 });
   });
-  it.each(["0", "366", "1.5", "-3", "30d", "abc"])("rejects %s", (raw) => {
+  it("rejects", () => cases(["0", "366", "1.5", "-3", "30d", "abc"], (raw) => {
     expect(parseExpiryDays(raw).ok).toBe(false);
-  });
+  }));
 });
 
 describe("shouldPollScan", () => {

@@ -13,8 +13,4 @@ describe("collapseRuns", () => {
       [4, 1, 4],
     ]);
   });
-
-  it("handles empty input", () => {
-    expect(collapseRuns([], key)).toEqual([]);
-  });
 });

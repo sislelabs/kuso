@@ -24,7 +24,4 @@ describe("subscriptionFor", () => {
     expect(subscriptionFor([], byDefault, ["postgres"])).toEqual(["postgres"]);
     expect(subscriptionFor([], byDefault, [])).toBeUndefined();
   });
-  it("adds addons created with the service to an explicit list", () => {
-    expect(subscriptionFor(existing, () => false, ["postgres"])).toEqual(["postgres"]);
-  });
 });

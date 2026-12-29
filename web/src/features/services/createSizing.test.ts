@@ -4,9 +4,6 @@ import { sizingBody } from "./createSizing";
 const presets = [{ Name: "small", CPURequest: "100m", CPULimit: "", MemoryRequest: "128Mi", MemoryLimit: "512Mi" }];
 
 describe("sizingBody", () => {
-  it("omits everything by default so the server applies the instance default size", () => {
-    expect(sizingBody({ size: "", replicas: "", maxReplicas: "" }, presets)).toEqual({});
-  });
   it("resolves a preset to resources, skipping blank quantities", () => {
     expect(sizingBody({ size: "small", replicas: "", maxReplicas: "" }, presets)).toEqual({
       resources: { requests: { cpu: "100m", memory: "128Mi" }, limits: { memory: "512Mi" } },

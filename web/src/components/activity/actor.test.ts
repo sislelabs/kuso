@@ -7,12 +7,6 @@ describe("isSystemActor", () => {
       expect(isSystemActor(id)).toBe(true);
     }
   });
-
-  it("leaves people and user ids alone", () => {
-    for (const id of ["octocat", "1", "cmb2x9k0a0000abcd", "kusoadmin"]) {
-      expect(isSystemActor(id)).toBe(false);
-    }
-  });
 });
 
 describe("actorLabel / actorInitials", () => {

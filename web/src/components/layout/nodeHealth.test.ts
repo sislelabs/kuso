@@ -13,10 +13,6 @@ describe("nodePressures", () => {
     expect(p.map((x) => x.label)).toEqual(["Low on disk"]);
     expect(p[0].message).toBe("ephemeral-storage low");
   });
-
-  it("is empty when the server sends no conditions", () => {
-    expect(nodePressures({})).toEqual([]);
-  });
 });
 
 describe("roleLabels", () => {

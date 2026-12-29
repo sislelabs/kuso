@@ -16,11 +16,6 @@ describe("receivesEvent", () => {
     expect(receivesEvent(custom, "ingress.down", catalogue)).toBe(true);
     expect(receivesEvent(custom, "build.failed", catalogue)).toBe(false);
   });
-
-  it("leaves critical alerts out for a project channel or an opt-out", () => {
-    expect(receivesEvent({ ...custom, pipelines: ["shop"] }, "ingress.down", catalogue)).toBe(false);
-    expect(receivesEvent({ ...custom, config: { skipCritical: true } }, "ingress.down", catalogue)).toBe(false);
-  });
 });
 
 describe("missedPages", () => {

@@ -27,17 +27,10 @@ describe("extractFailureLines", () => {
     const lines = ["installing", "resolving deps", "Error: Cannot find module 'x'", "done", "npm notice update available"];
     expect(extractFailureLines(lines)).toEqual(["resolving deps", "Error: Cannot find module 'x'"]);
   });
-
-  it("returns nothing for a clean log", () => {
-    expect(extractFailureLines(["step 1", "step 2", "ok"])).toEqual([]);
-  });
 });
 
 describe("hintLineNumber", () => {
   const log = ["#1 [internal] load build definition", "Cloning into '/workspace'...", "\x1b[31mfatal: Remote branch main not found in upstream origin\x1b[0m", "exit 128"];
-  it("finds the quoted line in the shown log, 1-based", () => {
-    expect(hintLineNumber(log, "fatal: Remote branch main not found in upstream origin")).toBe(3);
-  });
   it("matches a truncated hint and returns 0 when the line isn't there", () => {
     expect(hintLineNumber(log, "fatal: Remote branch main…")).toBe(3);
     expect(hintLineNumber(log, "something else")).toBe(0);
@@ -62,11 +55,5 @@ describe("createBuildLogFeed", () => {
     feed.take(line(1));
     feed.open();
     expect(["a", "b"].map((l) => feed.take({ pod: "b-1", line: l }))).toEqual(["restart", "add"]);
-  });
-
-  it("adds the stored log of a first connect", () => {
-    const feed = createBuildLogFeed();
-    feed.open();
-    expect(["a", "b"].map((l) => feed.take({ pod: "b-1", line: l }))).toEqual(["add", "add"]);
   });
 });

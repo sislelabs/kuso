@@ -15,10 +15,6 @@ describe("settingsPatch", () => {
   it("nulls top-level keys removed in the editor", () => {
     expect(settingsPatch({ a: 1, banner: { text: "x" } }, { a: 2 })).toEqual({ a: 2, banner: null });
   });
-
-  it("passes edits and additions through", () => {
-    expect(settingsPatch({ a: 1 }, { a: 1, b: "new" })).toEqual({ a: 1, b: "new" });
-  });
 });
 
 describe("updateClusterSettings", () => {

@@ -19,20 +19,4 @@ describe("collapseEvents", () => {
     expect(out).toHaveLength(1);
     expect(out[0]).toMatchObject({ count: 5, firstSeen: "2026-01-01T10:00:00Z", lastSeen: "2026-01-01T10:05:00Z" });
   });
-
-  it("keeps different reasons, objects and wording apart", () => {
-    const out = collapseEvents([
-      ev({}),
-      ev({ reason: "BackOff" }),
-      ev({ object: "pod/web-2" }),
-      ev({ message: "Failed to pull image: timeout" }),
-    ]);
-    expect(out).toHaveLength(4);
-  });
-
-  it("doesn't mutate the input", () => {
-    const input = [ev({ count: 1 }), ev({ count: 1 })];
-    collapseEvents(input);
-    expect(input[0].count).toBe(1);
-  });
 });

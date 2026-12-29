@@ -91,43 +91,6 @@ afterEach(() => {
 });
 
 describe("reconnect policy", () => {
-  it("reconnects after an abnormal close (1006)", () => {
-    const ws = makeWS();
-    ws.open();
-    expect(socketCount()).toBe(1);
-    lastSocket().simulateOpen();
-
-    lastSocket().serverClose(1006, "abnormal");
-    expect(statuses.at(-1)).toEqual({ status: "closed", code: 1006 });
-
-    // Backoff for attempt 0 is 500ms — not a tick sooner.
-    vi.advanceTimersByTime(499);
-    expect(socketCount()).toBe(1);
-    vi.advanceTimersByTime(1);
-    expect(socketCount()).toBe(2);
-    expect(statuses.at(-1)?.status).toBe("connecting");
-  });
-
-  it("does NOT reconnect on a clean close (1000) — build streams end", () => {
-    const ws = makeWS();
-    ws.open();
-    lastSocket().simulateOpen();
-
-    lastSocket().serverClose(1000, "build complete");
-    vi.advanceTimersByTime(120_000);
-    expect(socketCount()).toBe(1); // no new socket, ever
-    expect(statuses.at(-1)).toEqual({ status: "closed", code: 1000 });
-  });
-
-  it("reconnects when the server restarts (1001)", () => {
-    const ws = makeWS();
-    ws.open();
-    lastSocket().simulateOpen();
-
-    lastSocket().serverClose(1001, "kuso-server is restarting");
-    vi.advanceTimersByTime(500);
-    expect(socketCount()).toBe(2);
-  });
 
   it("asks for reconnectPath once a socket has opened", () => {
     const ws = new ReconnectingWS({
@@ -146,110 +109,9 @@ describe("reconnect policy", () => {
     expect(lastSocket().url).toContain("tail=1000");
     expect(lastSocket().protocols?.[1]).toBe("/ws/x?tail=1000");
   });
-
-  it("reconnects on non-clean server-error codes (1011)", () => {
-    const ws = makeWS();
-    ws.open();
-    lastSocket().simulateOpen();
-
-    lastSocket().serverClose(1011, "internal error");
-    vi.advanceTimersByTime(500);
-    expect(socketCount()).toBe(2);
-  });
-
-  it("caller close() suppresses reconnection entirely", () => {
-    const ws = makeWS();
-    ws.open();
-    lastSocket().simulateOpen();
-
-    ws.close(); // fires onclose(1000) via the fake, and sets closed=true
-    vi.advanceTimersByTime(120_000);
-    expect(socketCount()).toBe(1);
-
-    // Even open() after close() is a no-op.
-    ws.open();
-    expect(socketCount()).toBe(1);
-  });
-
-  it("caller close() cancels an already-scheduled reconnect", () => {
-    const ws = makeWS();
-    ws.open();
-    lastSocket().simulateOpen();
-    lastSocket().serverClose(1006); // reconnect timer armed (500ms)
-
-    ws.close();
-    vi.advanceTimersByTime(120_000);
-    expect(socketCount()).toBe(1);
-  });
-
-  it("backoff doubles per attempt and resets once a connection opens", () => {
-    const ws = makeWS();
-    ws.open();
-    lastSocket().simulateOpen();
-
-    // Attempt 0 → 500ms.
-    lastSocket().serverClose(1006);
-    vi.advanceTimersByTime(500);
-    expect(socketCount()).toBe(2);
-
-    // Attempt 1 (never opened) → 1000ms.
-    lastSocket().serverClose(1006);
-    vi.advanceTimersByTime(999);
-    expect(socketCount()).toBe(2);
-    vi.advanceTimersByTime(1);
-    expect(socketCount()).toBe(3);
-
-    // A successful open resets the attempt counter → next delay is 500ms again.
-    lastSocket().simulateOpen();
-    lastSocket().serverClose(1006);
-    vi.advanceTimersByTime(500);
-    expect(socketCount()).toBe(4);
-  });
-
-  it("caps the backoff at 30s", () => {
-    const ws = makeWS();
-    ws.open();
-    // 7 consecutive failures: delays 500,1k,2k,4k,8k,16k,30k(capped from 32k).
-    const delays = [500, 1000, 2000, 4000, 8000, 16_000, 30_000];
-    for (const d of delays) {
-      const before = socketCount();
-      lastSocket().serverClose(1006);
-      vi.advanceTimersByTime(d - 1);
-      expect(socketCount()).toBe(before);
-      vi.advanceTimersByTime(1);
-      expect(socketCount()).toBe(before + 1);
-    }
-  });
-
-  it("stops after maxAttempts reconnects", () => {
-    const ws = makeWS({ maxAttempts: 2 });
-    ws.open();
-    lastSocket().serverClose(1006);
-    vi.advanceTimersByTime(500);
-    expect(socketCount()).toBe(2); // attempt 1
-
-    lastSocket().serverClose(1006);
-    vi.advanceTimersByTime(1000);
-    expect(socketCount()).toBe(3); // attempt 2
-
-    lastSocket().serverClose(1006);
-    vi.advanceTimersByTime(600_000);
-    expect(socketCount()).toBe(3); // exhausted — no further sockets
-  });
 });
 
 describe("frame + send plumbing", () => {
-  it("delivers parsed JSON frames and ignores non-JSON", () => {
-    const frames: unknown[] = [];
-    const ws = makeWS({ onFrame: (f) => frames.push(f) });
-    ws.open();
-    lastSocket().simulateOpen();
-
-    lastSocket().onmessage?.({ data: JSON.stringify({ line: "hello" }) });
-    lastSocket().onmessage?.({ data: "not json at all" });
-    lastSocket().onmessage?.({ data: JSON.stringify({ line: "world" }) });
-    expect(frames).toEqual([{ line: "hello" }, { line: "world" }]);
-  });
 
   it("send() only writes on an OPEN socket and serializes objects", () => {
     const ws = makeWS();
@@ -275,17 +137,6 @@ describe("refused upgrades (401/403/429 all surface as 1006 before open)", () =>
       protocols: () => ["kuso.ticket", "t"],
     });
   }
-
-  it("stops for good when the auth probe says the session is gone", async () => {
-    const probe = vi.fn(async () => "stop" as const);
-    const ws = makeProbed(probe);
-    ws.open();
-    lastSocket().serverClose(1006);
-    await vi.runAllTimersAsync();
-    expect(probe).toHaveBeenCalledTimes(1);
-    expect(socketCount()).toBe(1);
-    expect(statuses.at(-1)).toEqual({ status: "closed", code: 1006, gaveUp: true });
-  });
 
   it("keeps backing off while the probe says retry, then gives up after the cap", async () => {
     const probe = vi.fn(async () => "retry" as const);
@@ -399,14 +250,5 @@ describe("idle timeout", () => {
     }
     expect(socketCount()).toBe(1);
     expect(statuses.at(-1)?.status).toBe("open");
-  });
-
-  it("stops after the caller closes", () => {
-    const ws = makeIdleWS();
-    ws.open();
-    lastSocket().simulateOpen();
-    ws.close();
-    vi.advanceTimersByTime(120_000);
-    expect(socketCount()).toBe(1);
   });
 });

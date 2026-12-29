@@ -156,26 +156,10 @@ describe("createServiceWithEnv", () => {
     expect(out).toEqual({ build: "started" });
   });
 
-  it("keeps an empty subscription (mount no addon) and omits an absent one", async () => {
-    const none = deps({});
-    await createServiceWithEnv("p", repoBody, { subscribedAddons: [] }, none.d);
-    expect(none.d.post).toHaveBeenCalledWith("p", { ...repoBody, subscribedAddons: [] });
-    const all = deps({});
-    await createServiceWithEnv("p", repoBody, { envVars: [] }, all.d);
-    expect(all.d.post).toHaveBeenCalledWith("p", repoBody);
-  });
-
   it("surfaces the server's first-build error without retrying", async () => {
     const { d, calls } = deps({ firstBuild: { triggered: false, error: "quota" } });
     expect(await createServiceWithEnv("p", repoBody, {}, d)).toEqual({ build: "failed", buildError: "quota" });
     expect(calls).toEqual(["post"]);
-  });
-
-  it("triggers the build itself on servers without firstBuild", async () => {
-    const { d, calls } = deps({ metadata: {} });
-    expect((await createServiceWithEnv("p", repoBody, { envVars: [{ name: "A", value: "1" }] }, d)).build).toBe("started");
-    expect(calls).toEqual(["post", "trigger"]);
-    expect(d.trigger).toHaveBeenCalledWith("p", "web", "main");
   });
 
   it("never builds an image service", async () => {

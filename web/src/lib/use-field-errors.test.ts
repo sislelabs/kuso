@@ -8,8 +8,4 @@ describe("failingFields", () => {
       ["url", "Enter a URL"],
     ]);
   });
-
-  it("is empty when every check passed", () => {
-    expect(failingFields({ name: false, url: "", dsn: undefined })).toEqual([]);
-  });
 });

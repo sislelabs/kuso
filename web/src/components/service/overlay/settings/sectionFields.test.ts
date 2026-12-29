@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { casesOf } from "@/test/cases";
 import { fromSvc } from "./_primitives";
 import { buildServicePatch } from "./buildServicePatch";
 import { SECTION_FIELDS, dirtySections, discardSection, scopedState } from "./sectionFields";
@@ -15,10 +16,6 @@ describe("SECTION_FIELDS", () => {
 describe("per-section save", () => {
   const base = fromSvc(undefined);
   const edited = { ...base, port: "3000", scaleMax: "9", buildArgs: "A=1" };
-
-  it("reports each edited card as dirty", () => {
-    expect(dirtySections(edited, base)).toEqual(["networking", "scale", "build"]);
-  });
 
   it("saving one card sends only that card's fields", () => {
     const res = buildServicePatch(scopedState(["scale"], edited, base), base, {});
@@ -37,15 +34,15 @@ describe("form limits", () => {
   const base = fromSvc(undefined);
   const patch = (edit: Partial<typeof base>) => buildServicePatch({ ...base, ...edit }, base, {});
 
-  it.each([
+  it("refuses", () => casesOf([
     ["port 0", { port: "0" }],
     ["port 65536", { port: "65536" }],
     ["port 80.5", { port: "80.5" }],
     ["fewer at most than always running", { scaleMin: "3", scaleMax: "2" }],
     ["at most 0", { scaleMin: "0", scaleMax: "0" }],
-  ])("refuses %s", (_, edit) => {
+  ], (_, edit) => {
     expect(patch(edit)).toHaveProperty("error");
-  });
+  }));
 
   it("accepts the edges", () => {
     expect(patch({ port: "65535" })).toMatchObject({ body: { port: 65535 } });

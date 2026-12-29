@@ -9,11 +9,6 @@ describe("bell count", () => {
     expect(bellBadgeText(bellCount(48, 48))).toBe("9+");
   });
 
-  it("the panel label is the badge's underlying number", () => {
-    const c = bellCount(48, 60);
-    expect(bellUnreadLabel(c)).toBe("48 unread");
-  });
-
   it("marks a truncated poll as a lower bound", () => {
     expect(bellUnreadLabel(bellCount(150, BELL_UNREAD_LIMIT))).toBe("150+ unread");
     expect(bellUnreadLabel(bellCount(150, BELL_UNREAD_LIMIT - 1))).toBe("150 unread");

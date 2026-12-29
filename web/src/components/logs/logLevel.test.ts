@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { casesOf } from "@/test/cases";
 import { detectLevel, foldBlocks, stripAnsi } from "./logLevel";
 import type { FoldInput, LogLevel } from "./logLevel";
 
@@ -16,9 +17,9 @@ const fixture = JSON.parse(
 ) as { lines: FixtureLine[] };
 
 describe("detectLevel against the shared errorscan fixture", () => {
-  it.each(fixture.lines.map((l) => [l.line, l.level] as const))("%s → %s", (line, want) => {
+  it("agrees with every line", () => casesOf(fixture.lines.map((l) => [l.line, l.level] as const), (line, want) => {
     expect(detectLevel(line)).toBe(want);
-  });
+  }));
 
   it("calls every line the Errors tab counts an error line, unless it says why not", () => {
     const disagree = fixture.lines.filter((l) => l.errorscan && l.level !== "error" && !l.divergent);

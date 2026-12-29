@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cases } from "@/test/cases";
 import type { KusoService } from "@/types/projects";
 import { fromSvc } from "./_primitives";
 import { buildServicePatch } from "./buildServicePatch";
@@ -25,9 +26,9 @@ describe("deploy check settings", () => {
     expect(parseVerifyChecks("/slow 31s")).toHaveProperty("error");
   });
 
-  it.each(["checkout", "/x=abc", "//evil"])("refuses %s", (line) => {
+  it("refuses", () => cases(["checkout", "/x=abc", "//evil"], (line) => {
     expect("error" in parseVerifyChecks(line)).toBe(true);
-  });
+  }));
 
   it("sends only what changed", () => {
     const base = withVerify({ window: "2m", checks: [{ path: "/" }] });

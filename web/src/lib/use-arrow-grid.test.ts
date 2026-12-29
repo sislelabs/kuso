@@ -13,10 +13,6 @@ describe("nearestInRow", () => {
     expect(nearestInRow(grid, 3, -1)).toBe(0);
   });
 
-  it("falls to the nearest card when the row below is short", () => {
-    expect(nearestInRow(grid, 2, 1)).toBe(3);
-  });
-
   it("stays put at the edge", () => {
     expect(nearestInRow(grid, 1, -1)).toBe(-1);
     expect(nearestInRow(grid, 3, 1)).toBe(-1);

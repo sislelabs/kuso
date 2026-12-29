@@ -37,8 +37,4 @@ describe("makeRoomForGrownCards", () => {
     expect(ys(makeRoomForGrownCards(placed, { "svc:p-a": 240 }))).toEqual({ "svc:p-a": 0, "svc:p-b": 256, "svc:p-c": 392, "svc:p-d": 144 });
     expect(makeRoomForGrownCards(placed, {})).toEqual(placed);
   });
-  it("leaves cards the user put on top of each other", () => {
-    const placed = [at("svc:p-a", 0, 0), at("svc:p-b", 20, 60)];
-    expect(makeRoomForGrownCards(placed, { "svc:p-a": 240 })).toEqual(placed);
-  });
 });

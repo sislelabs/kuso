@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { casesOf } from "@/test/cases";
 import { safeRedirectTarget } from "./redirect";
 
 const origin = "https://kuso.example.com";
@@ -8,7 +9,7 @@ describe("safeRedirectTarget", () => {
     expect(safeRedirectTarget("/projects/a?tab=logs#x", origin)).toBe("/projects/a?tab=logs#x");
   });
 
-  it.each([
+  it("rejects", () => casesOf([
     ["tab", "/\t/evil.com"],
     ["newline", "/\n/evil.com"],
     ["carriage return", "/\r/evil.com"],
@@ -21,9 +22,9 @@ describe("safeRedirectTarget", () => {
     ["parent segment before a host", "/x/..//evil.com"],
     ["encoded parent segment before a host", "/x/%2e%2e//evil.com"],
     ["empty", ""],
-  ])("rejects %s", (_, raw) => {
+  ], (_, raw) => {
     expect(safeRedirectTarget(raw, origin)).toBeNull();
-  });
+  }));
 
   it("rejects non-strings", () => {
     expect(safeRedirectTarget(null, origin)).toBeNull();

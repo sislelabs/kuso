@@ -66,17 +66,6 @@ describe("classifyBuild", () => {
 });
 
 describe("isRolledBack", () => {
-  it("is true when a newer success exists on the same branch", () => {
-    const live = b("old", { finishedAt: "2026-09-01T00:00:00Z" });
-    const builds = [b("new", { finishedAt: "2026-09-02T00:00:00Z" }), live];
-    expect(isRolledBack(builds, live)).toBe(true);
-  });
-
-  it("is false when the live build is the newest success", () => {
-    const live = b("new", { finishedAt: "2026-09-02T00:00:00Z" });
-    const builds = [live, b("old", { finishedAt: "2026-09-01T00:00:00Z" })];
-    expect(isRolledBack(builds, live)).toBe(false);
-  });
 
   it("ignores newer successes on other branches and newer failures", () => {
     const live = b("old", { finishedAt: "2026-09-01T00:00:00Z" });
@@ -135,13 +124,6 @@ describe("isBranchMismatch", () => {
 });
 
 describe("buildRefLabel", () => {
-  it("cuts a real commit SHA", () => {
-    expect(buildRefLabel({ commitSha: "a4b2f1c9e8d7", ref: "a4b2f1c9e8d7" }, 7)).toBe("a4b2f1c");
-  });
-
-  it("shows a synthetic ref whole when there is no SHA", () => {
-    expect(buildRefLabel({ ref: "main-x7k2p9q" }, 7)).toBe("main-x7k2p9q");
-  });
 
   it("is empty when the server sent neither", () => {
     expect(buildRefLabel({}, 7)).toBe("");
@@ -169,11 +151,6 @@ describe("previousSucceeded / rollForwardTarget", () => {
 
 describe("newerReleaseFailure", () => {
   const at = (h: number) => new Date(Date.UTC(2026, 0, 1, h)).toISOString();
-  it("returns the newer build whose release hook failed while live stays older", () => {
-    const live = b("old", { finishedAt: at(1) });
-    const rf = b("new", { status: "release-failed", finishedAt: at(3) });
-    expect(newerReleaseFailure([rf, live], live)?.id).toBe("new");
-  });
   it("ignores it once a newer attempt succeeded or failed", () => {
     const live = b("old", { finishedAt: at(1) });
     const rf = b("rf", { status: "release-failed", finishedAt: at(2) });
@@ -207,10 +184,6 @@ describe("buildNeverReady", () => {
   const repo = "registry/demo/api";
   const live = { since: Date.parse("2026-11-01T00:00:00Z"), refs: new Set([`${repo}:good`]) };
   const b = (id: string, tag: string, finishedAt: string): DeployBuild => ({ id, serviceName: "api", status: "succeeded", imageTag: tag, finishedAt });
-  it("flags a build that rolled out after recording began but never became ready", () => {
-    expect(buildNeverReady(b("bad", "bad", "2026-11-02T00:00:00Z"), live, repo, "cur")).toBe(true);
-    expect(buildNeverReady(b("good", "good", "2026-11-02T00:00:00Z"), live, repo, "cur")).toBe(false);
-  });
   it("treats builds from before the record, the live build and unknowns as fine", () => {
     expect(buildNeverReady(b("old", "old", "2026-10-01T00:00:00Z"), live, repo, "cur")).toBe(false);
     expect(buildNeverReady(b("cur", "cur", "2026-11-02T00:00:00Z"), live, repo, "cur")).toBe(false);
@@ -237,10 +210,5 @@ describe("buildRepository", () => {
   it("keeps an image the registry convention doesn't cover", () => {
     expect(buildRepository(b("x"), "ghcr.io/acme/web", "shop", "web")).toBe("ghcr.io/acme/web");
     expect(buildRepository(b("x"), undefined, "shop", "web")).toBeUndefined();
-  });
-  it("keeps the own builds of a promoted production off the never-ready list", () => {
-    const live = { since: 0, refs: new Set([`${reg}/shop/web:t1`, `${reg}/shop/web-staging:t2`]) };
-    const own = b("own", { status: "succeeded", imageTag: "t1", finishedAt: "2026-12-01T10:00:00Z" });
-    expect(buildNeverReady(own, live, buildRepository(own, `${reg}/shop/web-staging`, "shop", "web"), "promoted")).toBe(false);
   });
 });

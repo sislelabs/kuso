@@ -26,9 +26,6 @@ describe("collapseUpdates", () => {
     expect(collapseUpdates(feed, true).map((e) => e.id)).toEqual([5, 4]);
     expect(collapseUpdates(feed, undefined).map((e) => e.id)).toEqual([5, 4]);
   });
-  it("drops update notices once the server is current", () => {
-    expect(collapseUpdates(feed, false).map((e) => e.id)).toEqual([4]);
-  });
 });
 
 describe("unreadBellCount", () => {

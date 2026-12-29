@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
+import { cases, casesOf } from "@/test/cases";
 import { contrastRatio } from "./contrast";
 
 const css = fs.readFileSync(path.resolve(__dirname, "../app/globals.css"), "utf8");
@@ -79,13 +80,13 @@ const root = tokens(":root");
 for (const [theme, vars] of [["light", root], ["dark", { ...root, ...tokens(".dark") }]] as const) {
   describe(`${theme} theme contrast`, () => {
     const get = resolver(vars);
-    it.each(TEXT)("--%s reaches 4.5:1 on every surface", (tok) => {
+    it("-- reaches 4.5:1 on every surface", () => cases(TEXT, (tok) => {
       for (const s of SURFACES) expect(contrastRatio(get(tok), get(s)), `${tok} on ${s}`).toBeGreaterThanOrEqual(4.5);
-    });
-    it.each(META)("--%s reaches 5.5:1 on every surface and 5:1 on a hovered row", (tok) => {
+    }));
+    it("-- reaches 5.5:1 on every surface and 5:1 on a hovered row", () => cases(META, (tok) => {
       for (const s of META_SURFACES) expect(contrastRatio(get(tok), get(s)), `${tok} on ${s}`).toBeGreaterThanOrEqual(5.5);
       expect(contrastRatio(get(tok), get("border-subtle")), `${tok} on border-subtle`).toBeGreaterThanOrEqual(5);
-    });
+    }));
     // Secondary text is body copy (descriptions, hints, inactive tabs), so
     // it keeps AA on popovers, cards and hovered rows too, and always reads
     // stronger than tertiary meta text so the hierarchy holds.
@@ -98,17 +99,17 @@ for (const [theme, vars] of [["light", root], ["dark", { ...root, ...tokens(".da
         ).toBeGreaterThan(contrastRatio(get("text-tertiary"), get(s)));
       }
     });
-    it.each(NON_TEXT)("--%s reaches 3:1 on every surface", (tok) => {
+    it("-- reaches 3:1 on every surface", () => cases(NON_TEXT, (tok) => {
       for (const s of SURFACES) expect(contrastRatio(get(tok), get(s)), `${tok} on ${s}`).toBeGreaterThanOrEqual(3);
-    });
+    }));
     it("--border-control reaches 3:1 on popovers, cards and the field fill", () => {
       for (const s of ["popover", "card", "input"])
         expect(contrastRatio(get("border-control"), get(s)), `border-control on ${s}`).toBeGreaterThanOrEqual(3);
     });
-    it.each(WIRES)("--%s reaches 3:1 on the canvas", (tok) => {
+    it("-- reaches 3:1 on the canvas", () => cases(WIRES, (tok) => {
       expect(contrastRatio(get(tok), get("canvas-bg"))).toBeGreaterThanOrEqual(3);
-    });
-    it.each(CHIPS)("--%s chip text on --%s reaches 4.5:1 over every card surface", (fg, tint) => {
+    }));
+    it("-- chip text on -- reaches 4.5:1 over every card surface", () => casesOf(CHIPS, (fg, tint) => {
       const raw = (name: string): string => {
         const v = vars[name];
         const ref = /^var\(--([a-z0-9-]+)\)$/.exec(v ?? "");
@@ -117,9 +118,9 @@ for (const [theme, vars] of [["light", root], ["dark", { ...root, ...tokens(".da
       for (const s of CHIP_SURFACES) {
         expect(contrastRatio(get(fg), over(raw(tint), get(s))), `${fg} on ${tint} over ${s}`).toBeGreaterThanOrEqual(4.5);
       }
-    });
-    it.each(FILLS)("--%s on --%s reaches 4.5:1", (fg, bg) => {
+    }));
+    it("-- on -- reaches 4.5:1", () => casesOf(FILLS, (fg, bg) => {
       expect(contrastRatio(get(fg), get(bg))).toBeGreaterThanOrEqual(4.5);
-    });
+    }));
   });
 }

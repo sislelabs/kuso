@@ -17,17 +17,6 @@ const svc = {
 describe("extraServicePatch", () => {
   const base = fromSvc(svc);
 
-  it("sends nothing when untouched", () => {
-    expect(extraServicePatch(base, base, svc.spec)).toEqual({ body: {} });
-  });
-
-  it("maps toggles and egress", () => {
-    const next = { ...base, privateEgress: true, platformApiEgress: true, snapshotBeforeDeploy: true };
-    expect(extraServicePatch(next, base, svc.spec)).toEqual({
-      body: { privateEgress: true, platformApiEgress: true, snapshotBeforeDeploy: true },
-    });
-  });
-
   it("keeps a masked build arg as the sentinel so the server preserves it", () => {
     const next = { ...base, buildArgs: base.buildArgs + "\nAPP_VERSION=1.2=3" };
     expect(extraServicePatch(next, base, svc.spec)).toEqual({

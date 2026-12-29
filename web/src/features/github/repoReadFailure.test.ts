@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { cases } from "@/test/cases";
 import { ApiError } from "@/lib/api-client";
 import { classifyRepoReadFailure, type RepoReadFailureInput } from "./repoReadFailure";
 
@@ -13,15 +14,12 @@ const url = (over: Partial<RepoReadFailureInput>): RepoReadFailureInput => ({ ..
 const internal = new ApiError(500, { error: "internal" }, "500 Internal Server Error");
 
 describe("classifyRepoReadFailure", () => {
-  it.each([new TypeError("Failed to fetch"), new TypeError("Load failed"), new Error("NetworkError when attempting to fetch resource.")])(
-    "network failure: %s",
-    (error) => {
+  it("network failure", () => cases([new TypeError("Failed to fetch"), new TypeError("Load failed"), new Error("NetworkError when attempting to fetch resource.")], (error) => {
       const f = classifyRepoReadFailure(app({ error }));
       expect(f.kind).toBe("network");
       expect(f.status).toBeUndefined();
       expect(f.retryable).toBe(true);
-    },
-  );
+    }));
 
   it("GitHub App not configured on the server", () => {
     const error = new ApiError(503, { error: "github not configured: an admin can set up the GitHub App under Settings -> GitHub" }, "503");

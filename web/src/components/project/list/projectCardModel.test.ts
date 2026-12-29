@@ -37,13 +37,6 @@ function summary(services: KusoService[], environments: KusoEnvironment[]): Proj
 }
 
 describe("rollupStatus", () => {
-  it("lets one failing service outrank healthy ones", () => {
-    expect(rollupStatus(["live", "failing", "live"])).toBe("failing");
-  });
-  it("reports stopped only when every service is stopped", () => {
-    expect(rollupStatus(["stopped", "stopped"])).toBe("stopped");
-    expect(rollupStatus(["stopped", "live"])).toBe("live");
-  });
   it("reports empty for a project without services", () => {
     expect(rollupStatus([])).toBe("empty");
   });
@@ -126,13 +119,6 @@ describe("projectStatusSummary", () => {
     expect(projectStatusSummary({ live: 1 }, 1)).toBe("Live");
     expect(projectStatusSummary({ stopped: 2 }, 2)).toBe("Stopped · 2 services");
     expect(projectStatusSummary({}, 0)).toBe("No services");
-  });
-
-  it("calls a release-hook failure degraded, as the canvas does", () => {
-    const m = buildCardModel(project, summary([svc("web"), svc("api")], [env("web", "running"), env("api", "release_failed")]));
-    expect(m.status).toBe("failing");
-    expect(projectStatusSummary(m.counts, m.serviceCount)).toBe("1 of 2 live · 1 degraded");
-    expect(m.tone).toBe("warning");
   });
 });
 

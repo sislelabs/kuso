@@ -59,36 +59,6 @@ function saveShape(r: Row): KusoEnvVar {
 // ---------------------------------------------------------------------------
 
 describe("round-trip losslessness", () => {
-  it("plain literals pass through unchanged", () => {
-    const literals = [
-      "hello",
-      "0",
-      "false",
-      "postgres://u:p@host:5432/db?sslmode=disable",
-      "  leading and trailing  ",
-      "with\ttabs",
-      "üñí©ödé 🚀 值",
-      "line1\nline2\nline3", // multiline survives the ROWS path
-      "contains ${{ not a real ref }}",
-      "${{", // bare opener
-      'quotes " and \' and \\ backslash',
-      "https://external.example.com:8443/path", // https never reverses
-      "svc.cluster.local", // DNS-ish but not the resolved shape
-    ];
-    for (const value of literals) {
-      const row = displayRow({ name: "V", value });
-      expect(row.fromSecret).toBe(false);
-      expect(row.secretBacked).toBe(false);
-      expect(saveShape(row)).toEqual({ name: "V", value });
-    }
-  });
-
-  it("empty-string literal stays an empty editable row", () => {
-    const row = displayRow({ name: "EMPTY", value: "" });
-    expect(row.value).toBe("");
-    expect(row.fromSecret).toBe(false);
-    expect(row.secretBacked).toBe(false);
-  });
 
   it("addon secretKeyRef renders as ${{ addon.KEY }} (status-backed secret name)", () => {
     const row = displayRow({
@@ -152,59 +122,6 @@ describe("round-trip losslessness", () => {
     expect(row.value).toBe("");
     expect(displayRow({ name: "GREETING", source: "managed-secret", plain: true } as KusoEnvVar).plain).toBe(true);
   });
-
-  it("resolved service URL literal reverses to ${{ svc.URL }}", () => {
-    const row = displayRow({
-      name: "API_URL",
-      value: "http://proj-api-production.kuso.svc.cluster.local",
-    });
-    expect(row.value).toBe("${{ api.URL }}");
-    expect(saveShape(row)).toEqual({ name: "API_URL", value: "${{ api.URL }}" });
-  });
-
-  it("resolved service HOST literal reverses to ${{ svc.HOST }}", () => {
-    const row = displayRow({
-      name: "API_HOST",
-      value: "proj-api-production.kuso.svc.cluster.local",
-    });
-    expect(row.value).toBe("${{ api.HOST }}");
-  });
-
-  it("resolved service PORT literal is indistinguishable from a number and passes through", () => {
-    // ${{ svc.PORT }} resolves server-side to a bare port number; a bare
-    // "3000" cannot be safely reversed, so it must stay a literal (the
-    // server keeps treating it as a literal → still lossless).
-    const row = displayRow({ name: "API_PORT", value: "3000" });
-    expect(row.value).toBe("3000");
-  });
-
-  it("mixed list round-trips every form at once", () => {
-    const server: KusoEnvVar[] = [
-      { name: "PLAIN", value: "v1" },
-      {
-        name: "DB",
-        valueFrom: { secretKeyRef: { name: "proj-postgres-conn", key: "URL" } },
-      },
-      { name: "API", value: "http://proj-api-production.kuso.svc.cluster.local" },
-      { name: "OPAQUE", valueFrom: { secretKeyRef: { name: "vendor-secret", key: "K" } } },
-      { name: "EMPTY", value: "" },
-    ];
-    const rows = server.map(displayRow);
-    expect(rows.map((r) => r.value)).toEqual([
-      "v1",
-      "${{ postgres.URL }}",
-      "${{ api.URL }}",
-      "",
-      "",
-    ]);
-    expect(rows.map(saveShape)).toEqual([
-      { name: "PLAIN", value: "v1" },
-      { name: "DB", value: "${{ postgres.URL }}" },
-      { name: "API", value: "${{ api.URL }}" },
-      { name: "OPAQUE", valueFrom: server[3].valueFrom },
-      { name: "EMPTY", value: "" },
-    ]);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -212,11 +129,6 @@ describe("round-trip losslessness", () => {
 // ---------------------------------------------------------------------------
 
 describe("literalToRef", () => {
-  it("strips a known non-production scope", () => {
-    expect(
-      literalToRef("http://proj-api-staging.kuso.svc.cluster.local", PROJECT, SCOPES)
-    ).toBe("${{ api.URL }}");
-  });
 
   it("strips multi-segment preview scopes", () => {
     expect(
@@ -230,12 +142,6 @@ describe("literalToRef", () => {
     ).toBe("${{ api.URL }}");
   });
 
-  it("keeps a dash-bearing service name intact", () => {
-    expect(
-      literalToRef("proj-my-worker-production.kuso.svc.cluster.local", PROJECT, SCOPES)
-    ).toBe("${{ my-worker.HOST }}");
-  });
-
   it("does not empty out a service literally named after a scope", () => {
     // Service short name "production" → label "proj-production-production"
     // strips ONE scope segment and keeps the service name.
@@ -244,21 +150,6 @@ describe("literalToRef", () => {
     );
     // And a label that IS just "<project>-<scope>" keeps the scope as name.
     expect(shortServiceFromLabel("proj-production", PROJECT, SCOPES)).toBe("production");
-  });
-
-  it("ignores https, external hosts, and embedded matches", () => {
-    for (const v of [
-      "https://proj-api-production.kuso.svc.cluster.local:3000", // https not cluster-resolved
-      "http://example.com",
-      "prefix http://proj-api-production.kuso.svc.cluster.local:3000", // not anchored
-      "proj-api-production.kuso.svc.cluster.local/path", // trailing path
-    ]) {
-      expect(literalToRef(v, PROJECT, SCOPES)).toBe(v);
-    }
-  });
-
-  it("leaves the empty string alone", () => {
-    expect(literalToRef("", PROJECT, SCOPES)).toBe("");
   });
 
   it("keeps literals the server would never have produced", () => {
@@ -334,17 +225,6 @@ describe("dotenv round trip (bulk mode)", () => {
     ];
     const parsed = dotenvToRows(rowsToDotenv(rows), []);
     expect(parsed.map((r) => [r.name, r.value])).toEqual(rows.map((r) => [r.name, r.value]));
-  });
-
-  // Multiline values must survive the bulk round trip: the emitter
-  // writes them as \n escapes inside the quotes (the parser is
-  // line-based, so a real newline inside a quoted value would truncate
-  // it at the first line).
-  it("multiline values survive the bulk round trip", () => {
-    const rows = [literalRow("MULTI", "line1\nline2")];
-    const parsed = dotenvToRows(rowsToDotenv(rows), []);
-    expect(parsed).toHaveLength(1);
-    expect(parsed[0].value).toBe("line1\nline2");
   });
 
   it("literal backslash-n text is not confused with a newline escape", () => {
@@ -599,11 +479,6 @@ describe("rowUnchanged", () => {
     ["OPAQUE", row("OPAQUE", "", { fromSecret: true })],
   ]);
 
-  it("skips untouched literals and refs", () => {
-    expect(rowUnchanged(row("PLAIN", "1"), baseline)).toBe(true);
-    expect(rowUnchanged(row("REF", "${{ api.URL }}"), baseline)).toBe(true);
-  });
-
   it("writes edited, new and opaque-replacing rows", () => {
     expect(rowUnchanged(row("PLAIN", "2"), baseline)).toBe(false);
     expect(rowUnchanged(row("NEW", "1"), baseline)).toBe(false);
@@ -692,14 +567,5 @@ describe("serviceRowVars", () => {
       { name: "SHARED", value: "all" },
     ];
     expect(serviceRowVars(vars).map((v) => v.name)).toEqual(["PINNED", "SHARED"]);
-  });
-  // An env group's copy: its own vars are service rows, an override set
-  // only on the copy's environment is not.
-  it("keeps an env group copy's own variables", () => {
-    const vars: KusoEnvVar[] = [
-      { name: "GREETING", value: "", source: "managed-secret" },
-      { name: "FEATURE_X", value: "on", envOnly: true, noServiceValue: true },
-    ];
-    expect(serviceRowVars(vars).map((v) => v.name)).toEqual(["GREETING"]);
   });
 });

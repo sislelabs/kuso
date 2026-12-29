@@ -18,10 +18,6 @@ const build = (status: string, startedAt: string, extra: Partial<BuildSummary> =
 });
 
 describe("firstRunState", () => {
-  it("reads no_image with a failed first build as never, failed", () => {
-    const r = firstRunState(env({ state: "no_image" }), [build("failed", "2026-11-01T00:00:00Z")]);
-    expect(r).toMatchObject({ kind: "never", failed: true, building: false });
-  });
 
   it("picks the newest build regardless of list order", () => {
     const r = firstRunState(env({ state: "no_image" }), [

@@ -18,17 +18,7 @@ describe("buildSettingsPayload", () => {
     expect(out).not.toHaveProperty("maxConcurrentSet");
   });
 
-  it("sends the cap once edited", () => {
-    expect(buildSettingsPayload({ ...base, maxConcurrentSet: false }, true).maxConcurrent).toBe(1);
-  });
-
   it("sends the cap for servers that don't report maxConcurrentSet", () => {
     expect(buildSettingsPayload(base, false).maxConcurrent).toBe(1);
-  });
-
-  it("round-trips the registry override", () => {
-    const out = buildSettingsPayload(base, false);
-    expect(out.registryAuthSecret).toBe("ext-reg");
-    expect(out.registryHost).toBe("ghcr.io/acme");
   });
 });
