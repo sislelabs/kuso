@@ -230,6 +230,8 @@ if ! one_transaction restore_sql | pg_apply 2>/tmp/psql.err; then
     echo "==> the database has objects newer than this backup, so nothing was restored. Retry with replace (CLI --replace) to drop everything in the database first, in the same transaction, or restore into an empty addon with --into." >&2
   elif grep -q "permission denied to create extension" /tmp/psql.err; then
     echo "==> only a superuser may create that extension, so nothing was restored. Create it in ${POSTGRES_DB:-this database} as one (how: docs/BACKUP_RESTORE.md, 'Extensions and objects of another role'), then run the restore again." >&2
+  elif grep -q 'must be able to SET ROLE' /tmp/psql.err; then
+    echo "==> the backup holds objects of a role ${POSTGRES_USER:-the restoring role} may not act as, so nothing was restored. Restore it into an empty addon with --into. For later backups, give those objects to ${POSTGRES_USER:-it} (how: docs/BACKUP_RESTORE.md, 'Extensions and objects of another role')." >&2
   elif grep -q "must be owner of" /tmp/psql.err; then
     echo "==> ${POSTGRES_USER:-the restoring role} does not own that object, so nothing was restored. Give it to ${POSTGRES_USER:-it} (how: docs/BACKUP_RESTORE.md, 'Extensions and objects of another role') and run the restore again, or restore into an empty addon with --into." >&2
   fi

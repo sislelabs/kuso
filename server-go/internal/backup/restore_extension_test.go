@@ -87,26 +87,31 @@ func TestPostgresRestore_UntrustedExtension(t *testing.T) {
 	t.Cleanup(func() { sql(main, "DROP DATABASE "+pq.QuoteIdentifier(db)+" WITH (FORCE)", "DROP ROLE "+role) })
 
 	dir := t.TempDir()
-	var dump strings.Builder
-	gz := gzip.NewWriter(&dump)
-	if _, err := gz.Write([]byte(extensionDump)); err != nil {
-		t.Fatal(err)
+	testsh.Stub(t, filepath.Join(dir, "aws"), "#!/bin/sh\ncase \"$5\" in *.manifest.json) cat "+dir+"/manifest ;; *) cat "+dir+"/dump ;; esac > \"$6\"\n")
+	store := func(sql string) {
+		t.Helper()
+		var dump strings.Builder
+		gz := gzip.NewWriter(&dump)
+		if _, err := gz.Write([]byte(sql)); err != nil {
+			t.Fatal(err)
+		}
+		if err := gz.Close(); err != nil {
+			t.Fatal(err)
+		}
+		sum := sha256.Sum256([]byte(dump.String()))
+		sha := hex.EncodeToString(sum[:])
+		mac := hmac.New(sha256.New, []byte("k"))
+		mac.Write([]byte("kuso-backup-mac:" + sha))
+		for name, body := range map[string]string{
+			"dump":     dump.String(),
+			"manifest": fmt.Sprintf(`{"artifacts":[{"sha256":"%s","mac":"%s"}]}`, sha, hex.EncodeToString(mac.Sum(nil))),
+		} {
+			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
-	if err := gz.Close(); err != nil {
-		t.Fatal(err)
-	}
-	sum := sha256.Sum256([]byte(dump.String()))
-	sha := hex.EncodeToString(sum[:])
-	mac := hmac.New(sha256.New, []byte("k"))
-	mac.Write([]byte("kuso-backup-mac:" + sha))
-	for name, body := range map[string]string{
-		"dump": dump.String(),
-		"manifest": fmt.Sprintf(`{"artifacts":[{"sha256":"%s","mac":"%s"}]}`,
-			sha, hex.EncodeToString(mac.Sum(nil))),
-		"aws": "#!/bin/sh\ncase \"$5\" in *.manifest.json) cat " + dir + "/manifest ;; *) cat " + dir + "/dump ;; esac > \"$6\"\n",
-	} {
-		testsh.Stub(t, filepath.Join(dir, name), body)
-	}
+	store(extensionDump)
 	restore := func(env ...string) (string, error) {
 		work := t.TempDir()
 		cmd := testsh.Command(t, strings.ReplaceAll(postgresProducer{}.RestoreScript(), "/tmp/", work+"/"))
@@ -137,5 +142,9 @@ func TestPostgresRestore_UntrustedExtension(t *testing.T) {
 	sql(db, "ALTER TABLE public.t OWNER TO "+pq.QuoteIdentifier(u.User.Username()))
 	if out, err := restore(admin...); err == nil || !strings.Contains(out, "does not own that object") {
 		t.Errorf("a table of another role: %v\n%s", err, out)
+	}
+	store("CREATE TABLE public.u (id integer);\nALTER TABLE public.u OWNER TO " + pq.QuoteIdentifier(u.User.Username()) + ";\n")
+	if out, err := restore(admin...); err == nil || !strings.Contains(out, "Restore it into an empty addon with --into") {
+		t.Errorf("a backup that names another role: %v\n%s", err, out)
 	}
 }
