@@ -2722,8 +2722,13 @@ func (p *Poller) archiveLogs(ctx context.Context, ns string, b *kube.KusoBuild, 
 	}
 	// Postgres can't hold NULs; dropped before redacting, so none of them
 	// splits a secret.
-	secretVals, _ := p.Svc.secretValuesForBuild(lctx, ns, b)
-	logs := redactLog(strings.ReplaceAll(combined.String(), "\x00", ""), secretVals)
+	secretVals, known := p.Svc.secretValuesToStore(ctx, ns, b)
+	lctx, cancelSave := context.WithTimeout(ctx, 10*time.Second)
+	defer cancelSave()
+	logs := ""
+	if known {
+		logs = redactLog(strings.ReplaceAll(combined.String(), "\x00", ""), secretVals)
+	}
 	// Extract detected-env BEFORE the tail truncation: the env-detect
 	// init container emits its sentinel block early in the build, so
 	// it'd get cut off when a long kaniko stage drowns the tail.
@@ -2738,8 +2743,12 @@ func (p *Poller) archiveLogs(ctx context.Context, ns string, b *kube.KusoBuild, 
 	// Tail cap. A noisy build (apt-get progress, nix derivations) can
 	// print 5k+ lines; the tail is where the failure usually is.
 	logs = capLogTail(logs, tailLines, archiveMaxBytes)
+	stored := logs
+	if !known {
+		stored = logWithheldNote
+	}
 	if err := p.LogArchive.SaveBuildLog(lctx, b.Name, b.Spec.Project,
-		strings.TrimPrefix(b.Spec.Service, b.Spec.Project+"-"), phase, logs); err != nil {
+		strings.TrimPrefix(b.Spec.Service, b.Spec.Project+"-"), phase, stored); err != nil {
 		slog.Default().Warn("builds: archive save", "err", err, "build", b.Name)
 	}
 	// On failed builds, replace the generic "Job has reached the
@@ -3251,8 +3260,11 @@ func (p *Poller) markFailedClassified(ctx context.Context, ns string, b *kube.Ku
 	// diverted to CANCELLED instead — the ref was deleted/force-pushed
 	// while the build sat queued, nothing is actually broken, and a
 	// build.failed here would page @here for a non-event.
-	secretVals, _ := p.Svc.secretValuesForBuild(ctx, ns, b)
-	classifyLines := redactLines(p.tailBuildLogLines(ctx, ns, b, 50), secretVals)
+	secretVals, known := p.Svc.secretValuesToStore(ctx, ns, b)
+	var classifyLines []string
+	if known {
+		classifyLines = redactLines(p.tailBuildLogLines(ctx, ns, b, 50), secretVals)
+	}
 	msg = redactSecrets(failures.StripEscapes(msg), secretVals)
 	var sig failures.Signal
 	if bp, perr := p.Svc.Kube.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{
@@ -4391,7 +4403,10 @@ func (p *Poller) markReleaseFailed(ctx context.Context, ns string, b *kube.KusoB
 	now := time.Now().UTC().Format(time.RFC3339)
 	// Migrations print connection strings and tokens on failure; scrub
 	// before anything is stamped or sent to a channel.
-	secretVals, _ := p.Svc.secretValuesForBuild(ctx, ns, b)
+	secretVals, known := p.Svc.secretValuesToStore(ctx, ns, b)
+	if !known {
+		res.LogTail, res.LogTailLong = "", ""
+	}
 	res.LogTail = redactSecrets(failures.StripEscapes(res.LogTail), secretVals)
 	res.LogTailLong = redactSecrets(failures.StripEscapes(res.LogTailLong), secretVals)
 	res.Message = redactSecrets(failures.StripEscapes(res.Message), secretVals)

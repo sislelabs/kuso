@@ -128,6 +128,32 @@ func (s *Service) BuildLogRedactor(ctx context.Context, ns, buildName string) fu
 	return func(l string) string { return redactLog(l, values) }
 }
 
+// logWithheldNote is stored in place of a log kuso could not redact.
+const logWithheldNote = "kuso: this log is not kept. The secrets the build used could not be read while it was saved, so they could not be blanked in it.\n"
+
+var secretReadRetry = time.Second
+
+// secretValuesToStore is secretValuesForBuild for text that is kept or sent
+// out: it tries again for a moment, and known=false means a log line may
+// hold a secret that is not in values.
+func (s *Service) secretValuesToStore(ctx context.Context, ns string, b *kube.KusoBuild) (values []string, known bool) {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	values, err := s.secretValuesForBuild(ctx, ns, b)
+	for try := 0; err != nil && try < 2 && ctx.Err() == nil; try++ {
+		select {
+		case <-ctx.Done():
+		case <-time.After(secretReadRetry):
+		}
+		values, err = s.secretValuesForBuild(ctx, ns, b)
+	}
+	if err == nil {
+		return values, true
+	}
+	slog.Default().Warn("builds: log withheld, its secrets could not be read", "build", b.Name, "err", err)
+	return values, false
+}
+
 // redactSecrets replaces every occurrence of a known secret value in s.
 // Longest values first, so a secret that contains another is replaced
 // whole rather than leaving its remainder behind.
