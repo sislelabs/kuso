@@ -97,6 +97,9 @@ type envStateInput struct {
 	ReleaseHook string
 	// Stuck is the worst pod issue podreason found (nil = none).
 	Stuck *podreason.Issue
+	// Placing is why no node has room for a pod that still has time to find
+	// one.
+	Placing string
 	// PortHint: a new pod runs while its port doesn't answer (podreason
 	// .NotListening), not long enough to be stuck.
 	PortHint string
@@ -420,6 +423,9 @@ func (s *Service) populateRollupState(ctx context.Context, ns string, e *kube.Ku
 			current := rollout.CurrentPods(pods)
 			in.CrashLooping, in.CrashDetail, crashPod = crashLoopSignal(current)
 			in.Stuck = podreason.Worst(current, time.Now())
+			if in.Stuck.AwaitingPlacement(time.Now()) {
+				in.Placing, in.Stuck = in.Stuck.Summary, nil
+			}
 			in.Rollout = rollout.Analyze(pods, e.Spec.Healthcheck, rollout.DeadlineExceeded(dep), time.Now())
 			if w, pod := portWait(current, time.Now()); w != nil {
 				listening := s.podListeningPort(ctx, ns, pod)
@@ -466,6 +472,9 @@ func (s *Service) populateRollupState(ctx context.Context, ns string, e *kube.Ku
 		}
 	}
 	state, detail := deriveEnvState(in)
+	if in.Placing != "" && state == stateDeploying {
+		detail = "waiting for a node: " + in.Placing
+	}
 	if state == stateRolloutFailing || (state == stateDeploying && in.Rollout.InFlight) {
 		hcPath := ""
 		if e.Spec.Healthcheck != nil {

@@ -8,6 +8,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/podreason"
 )
 
 // BadWorkload is one service environment or addon with a pod that can't
@@ -39,7 +40,7 @@ type BadWorkload struct {
 // UnschedulableAfter is how long a pod may wait for a node before it
 // counts as bad: a node often frees up within seconds (a terminating pod,
 // a rollout's old replica going away).
-const UnschedulableAfter = 2 * time.Minute
+const UnschedulableAfter = podreason.PlacementGrace
 
 // podUnschedulable returns the scheduler's message for a pending pod no
 // node has had room for since at least UnschedulableAfter ago.

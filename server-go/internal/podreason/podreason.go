@@ -108,6 +108,17 @@ type Issue struct {
 	Pod string
 }
 
+// PlacementGrace is how long a pod may wait for a node before that is a
+// failure: services rolling together free each other's room in seconds, and a
+// node autoscaler needs a minute or two.
+const PlacementGrace = 2 * time.Minute
+
+// AwaitingPlacement: no node has room yet, but it is too early to call that
+// a failure.
+func (i *Issue) AwaitingPlacement(now time.Time) bool {
+	return i != nil && i.Kind == KindUnschedulable && now.Sub(i.Since) < PlacementGrace
+}
+
 // WaitingKind is the Kind of a container waiting on reason when it won't start
 // without help, "" while it is only starting.
 func WaitingKind(reason string) string {
