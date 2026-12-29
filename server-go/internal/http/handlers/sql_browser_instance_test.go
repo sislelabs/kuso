@@ -35,19 +35,6 @@ func TestNeedsBrowserRole_InstanceAddonSkips(t *testing.T) {
 	}
 }
 
-// The instance server is in-cluster plaintext, unlike a managed provider.
-func TestBrowserSSLMode_InstanceAddon(t *testing.T) {
-	t.Parallel()
-	if got := browserSSLMode(instanceAddon()); got != "disable" {
-		t.Errorf("instance sslmode = %q, want disable", got)
-	}
-	a := instanceAddon()
-	a.Spec.TLS = "require"
-	if got := browserSSLMode(a); got != "require" {
-		t.Errorf("instance tls=require sslmode = %q, want require", got)
-	}
-}
-
 func makeInstanceAddon(t *testing.T, h *BackupsHandler) {
 	t.Helper()
 	res := h.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(customNS)

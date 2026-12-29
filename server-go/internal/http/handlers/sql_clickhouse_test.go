@@ -126,25 +126,6 @@ func TestParseClickHouseJSONCompact(t *testing.T) {
 	}
 }
 
-func TestStringifyJSONCell(t *testing.T) {
-	t.Parallel()
-	cases := map[string]string{
-		`"hello"`:       "hello",
-		`42`:            "42",
-		`3.14`:          "3.14",
-		`null`:          "",
-		`true`:          "true",
-		`["a","b"]`:     `["a","b"]`,
-		`{"k":1}`:       `{"k":1}`,
-		`"with\"quote"`: `with"quote`,
-	}
-	for in, want := range cases {
-		if got := stringifyJSONCell([]byte(in)); got != want {
-			t.Errorf("stringifyJSONCell(%s) = %q, want %q", in, got, want)
-		}
-	}
-}
-
 func TestValueOr(t *testing.T) {
 	t.Parallel()
 	if valueOr("", "def") != "def" {

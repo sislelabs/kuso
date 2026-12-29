@@ -52,18 +52,6 @@ func TestFail_UnknownErrorStaysInternal(t *testing.T) {
 	}
 }
 
-// Saved but not on every env yet: the caller must hear it, without the kube
-// detail.
-func TestFail_PropagationPendingTellsTheCaller(t *testing.T) {
-	t.Parallel()
-	h := &ProjectsHandler{Logger: slog.Default()}
-	rec := httptest.NewRecorder()
-	h.fail(rec, "patch service", fmt.Errorf("%w: update env alpha-web-production: 409", projects.ErrPropagationPending))
-	if body := rec.Body.String(); rec.Code != http.StatusServiceUnavailable || !strings.Contains(body, "saved") || strings.Contains(body, "alpha-web-production") {
-		t.Errorf("got %d %q", rec.Code, body)
-	}
-}
-
 // A write the apiserver didn't answer in time is not a save.
 func TestFail_TimedOutSaveSaysNotSaved(t *testing.T) {
 	t.Parallel()

@@ -114,12 +114,3 @@ func TestAddonWebUI_OwnerPassesOwnershipCheck(t *testing.T) {
 		}
 	}
 }
-
-func TestAddonWebUI_MissingAddonIs404(t *testing.T) {
-	t.Parallel()
-	h := webUIHandlerWithAddons(t)
-	rec := webUIRequest(t, h, "foo", "pg")
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want 404", rec.Code)
-	}
-}

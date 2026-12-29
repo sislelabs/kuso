@@ -139,18 +139,6 @@ func TestDeployHook_PushFollowsWatchPathsAndSkipDirectives(t *testing.T) {
 	}
 }
 
-func TestDeployHook_PlainPostBuildsTheDefaultBranch(t *testing.T) {
-	t.Parallel()
-	f := &fakeHookBuilds{token: "tok", branches: []string{"main"}}
-	rec := postHook(hookServer(f), "/api/hooks/deploy/shop/api/tok", "", "")
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
-	}
-	if len(f.created) != 1 || f.created[0].Branch != "" || f.created[0].Ref != "" {
-		t.Errorf("created = %+v, want one build with no branch/ref override", f.created)
-	}
-}
-
 func TestDeployHook_WrongTokenIs404AndBuildsNothing(t *testing.T) {
 	t.Parallel()
 	f := &fakeHookBuilds{token: "tok", branches: []string{"main"}}

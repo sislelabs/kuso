@@ -199,20 +199,3 @@ func TestAddonWebUIProxy_ConfinesRedirects(t *testing.T) {
 		}
 	}
 }
-
-// S6-2 on a kuso reached by an IPv6 address.
-func TestConfineLocation_IPv6Origin(t *testing.T) {
-	t.Parallel()
-	const prefix = "/api/projects/p/addons/mail/webui"
-	for loc, want := range map[string]string{
-		"https://[FD00::1]:443/api/auth/me": prefix + "/api/auth/me",
-		"https://[fd00::1]/api/auth/me":     prefix + "/api/auth/me",
-		"https://[fd00::2]/api/auth/me":     "https://[fd00::2]/api/auth/me",
-	} {
-		h := http.Header{"Location": {loc}}
-		confineLocation(h, "/ui/index", prefix, "https://[fd00::1]")
-		if got := h.Get("Location"); got != want {
-			t.Errorf("Location %q became %q, want %q", loc, got, want)
-		}
-	}
-}

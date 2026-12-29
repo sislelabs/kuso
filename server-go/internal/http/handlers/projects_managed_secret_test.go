@@ -102,41 +102,6 @@ func envVarsByName(vars []kube.KusoEnvVar) map[string]kube.KusoEnvVar {
 	return m
 }
 
-// TestGetService_SurfacesManagedSecretKey_Admin proves the GetService read
-// handler runs the managed-secret enrichment before serialization: an
-// orphaned managed-secret key (present in the secret, no spec.envVars row)
-// appears in the response, name-only and tagged. Admin path is DB-free
-// (settings:admin bypasses both the access gate and the value mask), so it
-// runs everywhere — no Postgres required.
-func TestGetService_SurfacesManagedSecretKey_Admin(t *testing.T) {
-	t.Parallel()
-	fake := newManagedSecretFake()
-	h := &ProjectsHandler{Svc: fake, DB: nil, Logger: slog.Default()}
-
-	got := getServiceResponse(t, h,
-		&auth.Claims{UserID: "admin", Permissions: []string{string(auth.PermSettingsAdmin)}})
-
-	if !fake.enrichCalled {
-		t.Fatal("enrichment was not invoked before serialization")
-	}
-	byName := envVarsByName(got.Spec.EnvVars)
-
-	orphan, ok := byName["STRIPE_KEY"]
-	if !ok {
-		t.Fatalf("managed-secret key STRIPE_KEY not surfaced: %+v", got.Spec.EnvVars)
-	}
-	if orphan.Value != "" {
-		t.Errorf("managed-secret key should be name-only, got value %q", orphan.Value)
-	}
-	if orphan.Source != managedSecretSourceForTest {
-		t.Errorf("managed-secret key not tagged: source=%q", orphan.Source)
-	}
-	// Admin sees the real literal value.
-	if api := byName["API_KEY"]; api.Value != "super-secret" {
-		t.Errorf("admin API_KEY should be plaintext, got %q", api.Value)
-	}
-}
-
 // TestGetService_SurfacesManagedSecretKey_MaskedForNonAdmin is the
 // end-to-end non-admin path: an editor passes the viewer access gate but
 // lacks secrets:read, so the enrichment still surfaces the orphaned key

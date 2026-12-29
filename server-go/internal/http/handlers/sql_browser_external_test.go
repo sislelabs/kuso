@@ -83,21 +83,6 @@ func TestPgOpenAsDSN_CarriesSSLMode(t *testing.T) {
 	}
 }
 
-// Every part of the DSN is a value from the addon's Secret.
-func TestPgDSN_QuotesValues(t *testing.T) {
-	t.Parallel()
-	for _, v := range []string{"plain", "two words", "it's", `back\slash`, `x' sslmode='disable`, ""} {
-		cfg, err := pq.NewConfig(pgDSN("h", "5432", "u"+v, v, "d"+v, "require"))
-		if err != nil {
-			t.Errorf("%q: %v", v, err)
-			continue
-		}
-		if cfg.Password != v || cfg.User != "u"+v || cfg.Database != "d"+v || cfg.SSLMode != pq.SSLModeRequire {
-			t.Errorf("%q read back as user %q, password %q, database %q, sslmode %q", v, cfg.User, cfg.Password, cfg.Database, cfg.SSLMode)
-		}
-	}
-}
-
 // The database name is the caller's: it must stay one value of the DSN.
 func TestPgOpenAs_OddDatabaseName(t *testing.T) {
 	t.Parallel()

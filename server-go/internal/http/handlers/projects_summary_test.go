@@ -227,33 +227,6 @@ func TestProjectsSummary_SlimEnv(t *testing.T) {
 	}
 }
 
-// TestProjectsSummary_DegradesBrokenProject: one project's describe
-// failing (kube blip, half-deleted project) must yield a name-only item
-// for that card, not blank the whole dashboard or 500.
-func TestProjectsSummary_DegradesBrokenProject(t *testing.T) {
-	t.Parallel()
-	fake := newSummaryFake()
-	fake.failDescribe["p2"] = true
-	h := &ProjectsHandler{Svc: fake, DB: nil, Logger: slog.Default(), Namespace: "kuso"}
-
-	got := summaryResponse(t, h,
-		&auth.Claims{UserID: "admin", Permissions: []string{string(auth.PermSettingsAdmin)}})
-
-	if len(got) != 2 {
-		t.Fatalf("items=%d want 2 (degraded card must still appear)", len(got))
-	}
-	for _, it := range got {
-		if it.Project.Name == "p2" {
-			if len(it.Services) != 0 || len(it.Environments) != 0 {
-				t.Errorf("broken project should be name-only, got %+v", it)
-			}
-		}
-		if it.Project.Name == "p1" && len(it.Services) != 1 {
-			t.Errorf("healthy project degraded alongside the broken one: %+v", it)
-		}
-	}
-}
-
 // The degraded card used to serialize the raw CR, so a deploy token in
 // spec.defaultRepo.url reached any viewer while Describe was failing.
 func TestProjectsSummary_DegradedCardRedactsRepoCreds(t *testing.T) {

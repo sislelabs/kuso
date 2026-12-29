@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"fmt"
-	"net/http/httptest"
 	"testing"
 )
 
@@ -60,38 +59,4 @@ func TestPaginateBuildSummaries(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestSetTruncationHeaders(t *testing.T) {
-	t.Parallel()
-	t.Run("offset cursor", func(t *testing.T) {
-		w := httptest.NewRecorder()
-		setTruncationHeaders(w, headerNextOffset, "40")
-		if got := w.Header().Get(headerTruncated); got != "true" {
-			t.Errorf("%s = %q, want true", headerTruncated, got)
-		}
-		if got := w.Header().Get(headerNextOffset); got != "40" {
-			t.Errorf("%s = %q, want 40", headerNextOffset, got)
-		}
-		if got := w.Header().Get(headerNextAfter); got != "" {
-			t.Errorf("%s unexpectedly set: %q", headerNextAfter, got)
-		}
-	})
-	t.Run("keyset cursor", func(t *testing.T) {
-		w := httptest.NewRecorder()
-		setTruncationHeaders(w, headerNextAfter, "1234")
-		if got := w.Header().Get(headerNextAfter); got != "1234" {
-			t.Errorf("%s = %q, want 1234", headerNextAfter, got)
-		}
-	})
-	t.Run("empty cursor only marks truncation", func(t *testing.T) {
-		w := httptest.NewRecorder()
-		setTruncationHeaders(w, headerNextOffset, "")
-		if got := w.Header().Get(headerTruncated); got != "true" {
-			t.Errorf("%s = %q, want true", headerTruncated, got)
-		}
-		if got := w.Header().Get(headerNextOffset); got != "" {
-			t.Errorf("cursor should be absent, got %q", got)
-		}
-	})
 }

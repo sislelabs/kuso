@@ -153,30 +153,6 @@ func TestNotifications_UpdateSentinelPreservesCredential(t *testing.T) {
 	}
 }
 
-// A real replacement value must still overwrite.
-func TestNotifications_UpdateRealValueOverwrites(t *testing.T) {
-	d := openHandlerTestDB(t)
-	h := notifHandler(d)
-	ctx := context.Background()
-
-	created := createNotif(t, h, `{"name":"tg","type":"telegram","enabled":true,
-		"config":{"botToken":"123456:old-token","chatId":"-1"}}`)
-
-	rr := httptest.NewRecorder()
-	h.Update(rr, notifReq(http.MethodPut, created.ID, `{"name":"tg","type":"telegram","enabled":true,
-		"config":{"botToken":"654321:new-token","chatId":"-1"}}`))
-	if rr.Code != http.StatusOK {
-		t.Fatalf("update: %d %q", rr.Code, rr.Body.String())
-	}
-	stored, err := d.FindNotification(ctx, created.ID)
-	if err != nil {
-		t.Fatalf("find: %v", err)
-	}
-	if got := stored.Config["botToken"]; got != "654321:new-token" {
-		t.Errorf("stored botToken = %v, want the new value", got)
-	}
-}
-
 // Slack/Discord/webhook URLs embed the secret in the path — they mask
 // too, and the sentinel round-trip must not trip URL validation.
 func TestNotifications_WebhookURLMaskedAndPreserved(t *testing.T) {

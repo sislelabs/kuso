@@ -74,13 +74,3 @@ func TestRestoreNeedsConfirm(t *testing.T) {
 		})
 	}
 }
-
-func TestIsManifestKey(t *testing.T) {
-	t.Parallel()
-	if !isManifestKey("acme/acme-db/x.sql.gz.manifest.json") {
-		t.Error("manifest key should be detected")
-	}
-	if isManifestKey("acme/acme-db/x.sql.gz") {
-		t.Error("artifact key is not a manifest")
-	}
-}

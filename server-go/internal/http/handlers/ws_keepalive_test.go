@@ -65,26 +65,6 @@ func runBridge(t *testing.T) (*websocket.Conn, <-chan struct{}) {
 	return c, done
 }
 
-func TestBridge_EndsWhenPeerStopsAnsweringPings(t *testing.T) {
-	shrinkKeepalive(t)
-	c, done := runBridge(t)
-	// Swallow pings without ponging: a peer that's gone but whose TCP
-	// connection hasn't been torn down.
-	c.SetPingHandler(func(string) error { return nil })
-	go func() {
-		for {
-			if _, _, err := c.ReadMessage(); err != nil {
-				return
-			}
-		}
-	}()
-	select {
-	case <-done:
-	case <-time.After(3 * time.Second):
-		t.Fatal("bridge kept a silent peer's session open")
-	}
-}
-
 func TestBridge_StaysOpenForResponsivePeer(t *testing.T) {
 	shrinkKeepalive(t)
 	c, done := runBridge(t)

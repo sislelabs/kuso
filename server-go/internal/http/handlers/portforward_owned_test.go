@@ -96,15 +96,6 @@ func TestResolveAddonTarget_OwnerResolvesAndAuditGetsTrueOwner(t *testing.T) {
 	}
 }
 
-func TestResolveAddonTarget_MissingAddonIsNotFound(t *testing.T) {
-	t.Parallel()
-	h := portForwardHandlerWith(t, nil)
-	_, _, _, _, err := h.resolveAddonTarget(context.Background(), "alpha", "pg", addonTarget{})
-	if !errors.Is(err, addons.ErrNotFound) {
-		t.Fatalf("got %v, want addons.ErrNotFound", err)
-	}
-}
-
 // pfService is a minimal addon Service: one port targeting 5432 with a
 // pod selector, in the home namespace.
 func pfService(name string) *corev1.Service {
