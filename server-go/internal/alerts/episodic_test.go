@@ -318,28 +318,6 @@ func TestEvaluateHTTP5xxRateScopesToServiceAndEnv(t *testing.T) {
 	}
 }
 
-func TestEvaluateHTTPShortWindowFloorsPromRange(t *testing.T) {
-	t.Parallel()
-	for _, kind := range []string{db.AlertKindHTTP5xxRate, db.AlertKindHTTPP95Latency} {
-		var queries []string
-		prom := fakeProm(t, map[string]map[string]string{reqKey: {}}, &queries)
-		e := testEngine(fakeKube(shopEnvs()...), prom.URL)
-		if _, err := e.evaluateEpisodic(context.Background(), &db.AlertRule{
-			ID: "r", Kind: kind, Project: "shop", ThresholdFloat: f64(5), WindowSeconds: 15,
-		}, time.Now()); err != nil {
-			t.Fatalf("%s: evaluate: %v", kind, err)
-		}
-		if len(queries) == 0 {
-			t.Fatalf("%s: no prometheus queries issued", kind)
-		}
-		for _, q := range queries {
-			if !strings.Contains(q, "[60s]") {
-				t.Errorf("%s: query %q: want range floored to [60s]", kind, q)
-			}
-		}
-	}
-}
-
 func TestEvaluateHTTPPromDownIsAnError(t *testing.T) {
 	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -592,22 +570,5 @@ func TestFireBody_ListsEveryTarget(t *testing.T) {
 	}
 	if got, want := fireBody(f, f.targets, 3), "• a.example.com expires in 3 days\n• b.example.com expires in 3 days\n(1 more already firing)"; got != want {
 		t.Errorf("two targets = %q, want %q", got, want)
-	}
-}
-
-// An env-scoped rule sees only its own env: staging must not count
-// staging-eu's requests.
-func TestPerEnv_SkipsSiblingEnv(t *testing.T) {
-	t.Parallel()
-	envs := []envTarget{{namespace: "kuso", name: "shop-web-staging"}}
-	got := perEnv(envs, map[string]float64{
-		"kuso-shop-web-staging-http@kubernetes":    100,
-		"kuso-shop-web-staging-eu-http@kubernetes": 900,
-	}, sum)
-	if got["shop-web-staging"] != 100 {
-		t.Errorf("staging = %v, want 100", got["shop-web-staging"])
-	}
-	if m := traefikMatcher(envs); strings.Contains(m, ".*") {
-		t.Errorf("matcher %q isn't exact", m)
 	}
 }

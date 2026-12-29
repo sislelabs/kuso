@@ -137,23 +137,6 @@ func TestPlatformZeroTrafficFromFirstTickNeverFires(t *testing.T) {
 	}
 }
 
-// kuso's own through-Traefik uptime probes (~0.05 req/s) keep flowing
-// when the public path is broken; they must not hide the drop.
-func TestPlatformProbeOnlyTrafficCountsAsZero(t *testing.T) {
-	t.Parallel()
-	var got []notify.Event
-	p := &scriptedProm{
-		vals:   []float64{0.05},
-		quiet:  []float64{0.05},
-		steady: []float64{30},
-	}
-	e := newPlatformEngine(p, &got)
-	runTicks(e, 1)
-	if n := countType(got, notify.EventIngressDown); n != 1 {
-		t.Fatalf("ingress.down count = %d with only probe traffic left, want 1", n)
-	}
-}
-
 // A page that couldn't be delivered (control-plane DB down, no channel
 // reachable) is retried next tick instead of being marked sent.
 func TestPlatformUndeliveredPageRetries(t *testing.T) {

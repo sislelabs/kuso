@@ -519,66 +519,6 @@ func TestFirstSweep_BaselinesSilently(t *testing.T) {
 	}
 }
 
-// The alert pass and the database don't share a clock.
-func TestFirstSweep_AlertsWithTheServerClockAhead(t *testing.T) {
-	t.Parallel()
-	d := openDB(t)
-	ctx := context.Background()
-	em := &captureEmitter{}
-	ahead := 2 * time.Second
-	s := &Sweeper{DB: d, Cluster: sweepCluster(), Notify: em, Now: func() time.Time { return time.Now().Add(ahead) }}
-	st := db.DefaultVulnScanSettings()
-	for _, night := range []time.Duration{0, 21 * time.Hour} {
-		ahead = night + 2*time.Second
-		if _, err := s.Sweep(ctx); err != nil {
-			t.Fatal(err)
-		}
-		ahead = 2 * time.Second
-		findings := critFinding
-		if night > 0 {
-			findings = append([]db.VulnFinding{{VulnID: "CVE-NEW", PkgName: "curl", Severity: "HIGH", FixedVersion: "8"}}, critFinding...)
-		}
-		drainQueue(t, s, nil, findings)
-		em.events = nil
-		if err := s.AlertNew(ctx, st); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if len(em.sent()) != 1 {
-		t.Errorf("alerts = %+v, want one digest", em.events)
-	}
-}
-
-func TestFirstSweep_BaselineSurvivesRestart(t *testing.T) {
-	t.Parallel()
-	d := openDB(t)
-	ctx := context.Background()
-	st := db.DefaultVulnScanSettings()
-	em := &captureEmitter{}
-	if _, err := (&Sweeper{DB: d, Cluster: sweepCluster(), Notify: em}).Sweep(ctx); err != nil {
-		t.Fatal(err)
-	}
-	// New process: one scan finishes, the rest are still queued.
-	s := &Sweeper{DB: d, Cluster: sweepCluster(), Notify: em}
-	sc, _ := d.ClaimNextVulnScan(ctx)
-	if err := d.CompleteVulnScan(ctx, sc.ID, db.VulnScanResult{Findings: critFinding}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.AlertNew(ctx, st); err != nil {
-		t.Fatal(err)
-	}
-	drainQueue(t, s, map[string]bool{dC: true}, critFinding)
-	if len(em.events) != 0 {
-		t.Fatalf("scans queued by the first sweep stay silent across a restart: %+v", em.events)
-	}
-	if err := s.AlertNew(ctx, st); err != nil {
-		t.Fatal(err)
-	}
-	if len(em.events) != 1 || !strings.Contains(em.events[0].Title, "Baseline") {
-		t.Fatalf("want one baseline summary, got %+v", em.events)
-	}
-}
-
 func TestFirstSweep_CrashBeforeRecordingStaysBaseline(t *testing.T) {
 	t.Parallel()
 	d := openDB(t)

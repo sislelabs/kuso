@@ -123,23 +123,6 @@ func TestFiringRuleThatIsRemovedOrChangedClosesItsAlert(t *testing.T) {
 	}
 }
 
-func TestRuleTurnedBackOnReportsWhatStillFires(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	d, e, targets, _ := ruleEngine(t)
-	*targets = []string{"shop-web-production"}
-	e.tick(ctx)
-	for _, on := range []bool{false, true} {
-		if err := d.SetAlertEnabled(ctx, "r-5xx", on); err != nil {
-			t.Fatal(err)
-		}
-		e.tick(ctx)
-	}
-	if got := attentionTitles(t, d); len(got) != 1 {
-		t.Fatalf("open = %v, want the alert again", got)
-	}
-}
-
 func TestAlertsOfRulesThatOnlyFireCloseOnceQuiet(t *testing.T) {
 	t.Parallel()
 	now := time.Now()

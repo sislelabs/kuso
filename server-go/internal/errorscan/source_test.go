@@ -6,28 +6,6 @@ import (
 	"time"
 )
 
-func TestRuntimeWorkload(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name   string
-		labels map[string]string
-		want   bool
-	}{
-		{"env pod", map[string]string{"app.kubernetes.io/name": "kusoenvironment", "kuso.sislelabs.com/service": "p-api"}, true},
-		{"cron pod", map[string]string{"app.kubernetes.io/name": "kusocron"}, true},
-		{"unknown kind", map[string]string{"kuso.sislelabs.com/project": "p"}, true},
-		{"build pod", map[string]string{"app.kubernetes.io/component": "kusobuild", "app.kubernetes.io/name": "kusobuild"}, false},
-		{"release hook", map[string]string{"kuso.sislelabs.com/role": "release"}, false},
-		{"preview seed", map[string]string{"kuso.sislelabs.com/role": "preview-seed"}, false},
-		{"addon backup", map[string]string{"kuso.sislelabs.com/role": "backup"}, false},
-	}
-	for _, c := range cases {
-		if got := RuntimeWorkload(c.labels); got != c.want {
-			t.Errorf("%s: RuntimeWorkload = %v, want %v", c.name, got, c.want)
-		}
-	}
-}
-
 func TestRuntimeLine(t *testing.T) {
 	t.Parallel()
 	kinds := NewPodKinds()

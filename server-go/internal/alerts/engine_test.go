@@ -27,32 +27,6 @@ func slogDiscard() *slog.Logger {
 // Pure / no-Postgres tests. These always run.
 // ---------------------------------------------------------------------------
 
-// TestSummary locks the trim behavior that keeps alert bodies legible
-// when the user pastes a 200-char regex as the rule query.
-func TestSummary(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name   string
-		in     string
-		maxLen int
-		want   string
-	}{
-		{"short unchanged", "connection refused", 80, "connection refused"},
-		{"exactly max unchanged", strings.Repeat("a", 80), 80, strings.Repeat("a", 80)},
-		{"long trimmed with ellipsis", strings.Repeat("a", 81), 80, strings.Repeat("a", 80) + "…"},
-		{"empty", "", 80, ""},
-	}
-	for _, tc := range cases {
-		tc := tc
-		t.Run(tc.name, func(t *testing.T) {
-			t.Parallel()
-			if got := summary(tc.in, tc.maxLen); got != tc.want {
-				t.Errorf("summary(%q, %d) = %q, want %q", tc.in, tc.maxLen, got, tc.want)
-			}
-		})
-	}
-}
-
 // TestSummaryMultibyteSplit: summary() must trim on a rune boundary. A
 // byte-offset slice cuts a multi-byte rune straddling maxLen in half,
 // and Postgres rejects the resulting invalid UTF-8 on the

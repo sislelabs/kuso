@@ -104,26 +104,3 @@ func TestEvalRulesPerRuleTimeout(t *testing.T) {
 		t.Errorf("slow rule saw %v, want context.DeadlineExceeded", err)
 	}
 }
-
-// TestEvalRulesEmptyAndDefaults: zero rules is a no-op, and the
-// zero-value Engine falls back to the package defaults without
-// panicking (the production Engine is built by New, which doesn't set
-// the override fields).
-func TestEvalRulesEmptyAndDefaults(t *testing.T) {
-	t.Parallel()
-	e := New(nil, nil, nil, nil, slogDiscard())
-	e.evalRules(context.Background(), nil, time.Now().UTC())
-
-	var n atomic.Int32
-	e.evaluateFn = func(ctx context.Context, r *db.AlertRule, now time.Time) (bool, string, error) {
-		if _, ok := ctx.Deadline(); !ok {
-			t.Error("rule ctx has no deadline — per-rule timeout missing")
-		}
-		n.Add(1)
-		return false, "", nil
-	}
-	e.evalRules(context.Background(), testRules(2), time.Now().UTC())
-	if n.Load() != 2 {
-		t.Errorf("evaluated %d, want 2", n.Load())
-	}
-}

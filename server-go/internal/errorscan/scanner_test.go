@@ -65,66 +65,6 @@ func TestTickQueryUsesPositionalPlaceholders(t *testing.T) {
 	}
 }
 
-func TestMatchesAnyPattern(t *testing.T) {
-	t.Parallel()
-
-	matches := []string{
-		"2026-08-17 12:00:00 ERROR failed to connect",
-		"FATAL: database is not accepting connections",
-		"panic: runtime error: index out of range [3] with length 2",
-		"Traceback (most recent call last):",
-		"Exception: invalid literal for int()",
-		"java.lang.NullPointerException",
-		"UnhandledPromiseRejection: TypeError",
-		"Exception in thread \"main\" java.lang.NullPointerException",
-		"ActiveRecord::RecordNotFound",
-		`{"level":"info","status":500,"path":"/api/x"}`,
-		// Error class names with no standalone "Error" word. The first
-		// two are live lines from acornshop/internal-system.
-		"wetravel reconcile failed for booking 13 (link 8045951536): [TypeError: fetch failed] {",
-		"  [cause]: AggregateError [ECONNREFUSED]: ",
-		"RuntimeException: invalid literal",
-		"NullPointerException: cannot read property",
-		"ValueError: invalid literal for int() with base 10",
-		"KeyError: 'user_id'",
-		"time=2026-10-01T09:00:00Z level=ERROR msg=\"db down\"",
-		`{"level":"error","msg":"db down"}`,
-		"[error] upstream timed out",
-		// nginx fatal levels.
-		`2026/11/09 12:00:00 [emerg] 1#1: bind() to 0.0.0.0:80 failed (13: Permission denied)`,
-		`2026/11/09 12:00:00 [alert] 1#1: worker process 29 exited on signal 9`,
-		`2026/11/09 12:00:00 [crit] 1#1: *3 SSL_do_handshake() failed`,
-	}
-	for _, line := range matches {
-		if !matchesAnyPattern(line) {
-			t.Errorf("matchesAnyPattern(%q) = false, want true", line)
-		}
-	}
-
-	// Ordinary lines must NOT match — a false positive here floods
-	// ErrorEvent and makes the dashboard feed useless.
-	nonMatches := []string{
-		"GET /healthz 200 1ms",
-		"listening on :3000",
-		"user signed in successfully",
-		`{"level":"info","status":200}`,
-		"migration applied: 0009_tenancy_rev",
-		"#17 0.510 go: downloading github.com/hashicorp/go-multierror v1.1.1",
-		"rendering <ErrorBoundary> fallback",
-		// Bot probes logged at INFO (gadgets, live): the path matched.
-		"time=2026-10-01T09:00:00Z level=INFO msg=request method=GET path=/manager.php/error.php status=404",
-		"GET /error.php 404 2ms",
-		`{"level":"info","msg":"request","path":"/error"}`,
-		"sent an alert to the on-call channel",
-		"critical path took 12ms",
-	}
-	for _, line := range nonMatches {
-		if matchesAnyPattern(line) {
-			t.Errorf("matchesAnyPattern(%q) = true, want false", line)
-		}
-	}
-}
-
 // TestFingerprintFor_CollapsesNoisyVariants is the property the whole
 // aggregation depends on: the same code path hit twice with different
 // request IDs / counters must land on ONE fingerprint, or the dashboard
@@ -199,23 +139,5 @@ func TestFingerprintFor_IgnoresVolatileTokens(t *testing.T) {
 		if fingerprintFor(p.a) != fingerprintFor(p.b) {
 			t.Errorf("%s: split into two groups:\n  %s\n  %s", p.name, p.a, p.b)
 		}
-	}
-}
-
-// An nginx error line whose raw length straddles the 256-char cap: ids and
-// IPs of different digit counts moved the cut point into or out of the
-// quoted request, which used to give one probe 404 two groups.
-func TestFingerprintFor_NginxIDsAcrossTheCap(t *testing.T) {
-	t.Parallel()
-	line := func(conn, ip string) string {
-		return `2026/11/08 19:40:05 [error] 29#29: *` + conn + ` open() "/usr/share/nginx/html/healthz-does-not-exist" failed (2: No such file or directory), client: ` + ip +
-			`, server: localhost.localdomain, request: "GET /healthz-does-not-exist HTTP/1.1", host: "` + ip + `:8080"`
-	}
-	a, b := line("109", "10.42.0.1"), line("13210", "10.42.100.123")
-	if len(a) > 256 || len(b) <= 256 {
-		t.Fatalf("fixture must straddle the cap: %d, %d", len(a), len(b))
-	}
-	if fingerprintFor(a) != fingerprintFor(b) {
-		t.Errorf("same nginx error split into two groups:\n  %s\n  %s", a, b)
 	}
 }

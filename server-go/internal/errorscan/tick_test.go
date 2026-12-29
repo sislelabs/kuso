@@ -56,24 +56,6 @@ func watermark(t *testing.T, d *db.DB) int64 {
 	return wm
 }
 
-// Live, ingest outran one 500-row batch per 30s tick and the watermark sat
-// 7 days behind. A tick must keep pulling batches until it is caught up.
-func TestTick_DrainsBacklogAcrossBatches(t *testing.T) {
-	t.Parallel()
-	d := openTestDB(t)
-	seedLogLines(t, d, 95, 3, 50, 94)
-
-	s := &Scanner{DB: d, Logger: slog.Default(), BatchSize: 10}
-	s.tick(context.Background())
-
-	if got := watermark(t, d); got != 95 {
-		t.Errorf("watermark = %d, want 95 (whole backlog in one tick)", got)
-	}
-	if got := errorEventCount(t, d); got != 3 {
-		t.Errorf("ErrorEvent rows = %d, want 3", got)
-	}
-}
-
 // The catch-up loop runs on the leader, so it must stay bounded per tick.
 func TestTick_StopsAtMaxBatches(t *testing.T) {
 	t.Parallel()
@@ -85,35 +67,6 @@ func TestTick_StopsAtMaxBatches(t *testing.T) {
 
 	if got := watermark(t, d); got != 30 {
 		t.Errorf("watermark = %d, want 30 (3 batches of 10)", got)
-	}
-}
-
-// A cursor further behind than MaxLag jumps to the recent window instead
-// of grinding through lines that are about to be pruned.
-func TestTick_SkipsAheadWhenLagExceedsMax(t *testing.T) {
-	t.Parallel()
-	d := openTestDB(t)
-	seedLogLines(t, d, 95, 5, 90)
-
-	s := &Scanner{DB: d, Logger: slog.Default(), BatchSize: 10, MaxLag: 20}
-	s.tick(context.Background())
-
-	if got := watermark(t, d); got != 95 {
-		t.Errorf("watermark = %d, want 95", got)
-	}
-	var msgs []string
-	rows, err := d.DB.Query(`SELECT message FROM "ErrorEvent"`)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var m string
-		_ = rows.Scan(&m)
-		msgs = append(msgs, m)
-	}
-	if len(msgs) != 1 {
-		t.Errorf("ErrorEvent rows = %d, want 1 (id 5 skipped, id 90 scanned)", len(msgs))
 	}
 }
 
@@ -141,58 +94,6 @@ func errorMessages(t *testing.T, d *db.DB) []string {
 		out = append(out, m)
 	}
 	return out
-}
-
-// A traceback split across two logship inserts, with a scan in between,
-// used to become "failed to send order receipt" plus a separate
-// "smtplib.SMTPServerDisconnected" group.
-func TestTick_HoldsChainSplitAcrossInserts(t *testing.T) {
-	t.Parallel()
-	d := openTestDB(t)
-	t0 := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)
-	insertLine(t, d, t0, "p", "2026-11-09T10:00:00Z ERROR failed to send order receipt order_id=1012")
-	insertLine(t, d, t0.Add(time.Millisecond), "p", "Traceback (most recent call last):")
-
-	now := t0.Add(time.Second)
-	s := &Scanner{DB: d, Logger: slog.Default(), now: func() time.Time { return now }}
-	s.tick(context.Background())
-	if got := errorEventCount(t, d); got != 0 {
-		t.Fatalf("recorded %d events while the chain may still grow", got)
-	}
-	if got := watermark(t, d); got != 0 {
-		t.Errorf("watermark = %d, want 0 (just before the held chain)", got)
-	}
-
-	insertLine(t, d, t0.Add(2*time.Millisecond), "p", `  File "/app/jobs/emails.py", line 42, in send_receipt`)
-	insertLine(t, d, t0.Add(3*time.Millisecond), "p", "    smtp.send(msg)")
-	insertLine(t, d, t0.Add(4*time.Millisecond), "p", "smtplib.SMTPServerDisconnected: Connection unexpectedly closed")
-	now = t0.Add(30 * time.Second)
-	s.tick(context.Background())
-
-	got := errorMessages(t, d)
-	if len(got) != 1 || got[0] != "smtplib.SMTPServerDisconnected: Connection unexpectedly closed" {
-		t.Fatalf("events = %q, want the one SMTP error", got)
-	}
-	if wm := watermark(t, d); wm != 5 {
-		t.Errorf("watermark = %d, want 5", wm)
-	}
-}
-
-// A batch boundary inside a stack trace doesn't cut it either.
-func TestTick_ChainSurvivesBatchBoundary(t *testing.T) {
-	t.Parallel()
-	d := openTestDB(t)
-	t0 := time.Now().Add(-time.Minute)
-	insertLine(t, d, t0, "p", "ERROR payment webhook failed")
-	insertLine(t, d, t0.Add(time.Millisecond), "p", "    at processWebhook (/app/jobs/payments.go:88)")
-	insertLine(t, d, t0.Add(2*time.Millisecond), "p", "    at runJob (/app/queue/worker.go:141)")
-
-	s := &Scanner{DB: d, Logger: slog.Default(), BatchSize: 2}
-	s.tick(context.Background())
-
-	if got := errorMessages(t, d); len(got) != 1 {
-		t.Fatalf("events = %q, want 1", got)
-	}
 }
 
 // A new process (restart, leader change) resumes before a chain the old

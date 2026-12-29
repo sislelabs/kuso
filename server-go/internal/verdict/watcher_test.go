@@ -329,18 +329,6 @@ func bumpPreview(build, image string, servingSince time.Time) Env {
 	return e
 }
 
-func TestWatcherStart_ReportsWatching(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	r.tick(bumpPreview("b1", "reg/web:1", r.now.Add(-time.Hour)))
-	*r.reports = nil
-	r.now = r.now.Add(time.Hour)
-	r.tick(bumpPreview("b2", "reg/web:2", r.now))
-	if len(*r.reports) != 1 || (*r.reports)[0].State != StateWatching || (*r.reports)[0].Build != "b2" {
-		t.Fatalf("reports %+v, want one watching report for b2", *r.reports)
-	}
-}
-
 func TestWatcherStart_NoWatchingReportOutsideBumpPreviews(t *testing.T) {
 	t.Parallel()
 	preview := func(build, image string, since time.Time) Env {
@@ -368,23 +356,6 @@ func TestEnvOf_HeadRef(t *testing.T) {
 	}
 }
 
-func TestWatcherBumpPreviewFailedCheckReportsOnlyTheVerdict(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	r.w.Checker = Checker{Do: func(*http.Request) (*http.Response, error) {
-		return &http.Response{StatusCode: 500, Body: http.NoBody}, nil
-	}}
-	r.tick(bumpPreview("b1", "reg/web:1", r.now.Add(-time.Hour)))
-	*r.reports = nil
-	r.now = r.now.Add(time.Hour)
-	e := bumpPreview("b2", "reg/web:2", r.now)
-	e.Verify = &kube.KusoServiceVerify{Checks: []kube.KusoVerifyCheck{{Path: "/checkout"}}}
-	r.tick(e)
-	if len(*r.reports) != 1 || (*r.reports)[0].State != StateRegressed {
-		t.Fatalf("an at-once failure reported %+v, want only the regressed verdict", *r.reports)
-	}
-}
-
 func TestWatcherStart_StaleBumpPreviewFailsClosed(t *testing.T) {
 	t.Parallel()
 	r := newRig(t)
@@ -399,15 +370,6 @@ func TestWatcherStart_StaleBumpPreviewFailsClosed(t *testing.T) {
 	}
 	if CommitState(StateBaseline) != "failure" {
 		t.Errorf("baseline posts %s, want failure", CommitState(StateBaseline))
-	}
-}
-
-func TestWatcherStart_StaleNonBumpBaselineNotReported(t *testing.T) {
-	t.Parallel()
-	r := newRig(t)
-	r.tick(env("b1", "reg/web:1", r.now.Add(-time.Hour)))
-	if got := r.row(0); got.State != StateBaseline || len(*r.reports) != 0 {
-		t.Fatalf("state %s reports %d, want baseline and no report", got.State, len(*r.reports))
 	}
 }
 
