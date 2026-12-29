@@ -100,6 +100,12 @@ docker() {
     printf '{"digest":"%s","manifests":[{"platform":{"os":"linux","architecture":"%s"}}]}\n' "$digest" "$ARCH"
     return 0
   fi
+  # Docker Hub limits lookups per address; Google's mirror has the same digests.
+  if [[ "$1 ${2:-} ${3:-}" == "buildx imagetools inspect" && "${4%%/*}" != *.* ]]; then
+    name="$4"
+    [[ "$name" == */* ]] || name="library/${name}"
+    command docker buildx imagetools inspect "mirror.gcr.io/${name}" "${@:5}" 2>/dev/null && return 0
+  fi
   command docker "$@"
 }
 ARCH="$(command docker version -f '{{.Server.Arch}}')"
@@ -122,7 +128,8 @@ export KUSO_RELEASE_IMAGE OPERATOR_IMAGE UPDATER_IMAGE CRD_GUARD_PREV_TAG ALLOW_
 RIG_ROOT="$REPO_ROOT"
 REPO_ROOT="$TREE"
 say "${VERSION}: writing and signing the release assets"
-trap 'tail -20 "${OUT}.log" >&2' EXIT
+exec 4>&2
+trap 'tail -20 "${OUT}.log" >&4' EXIT
 section '^# ---- 4b\. release\.json' '^# ---- 4b2\.'
 # shellcheck disable=SC1090,SC1091
 source "${OUT}.part.sh" > "${OUT}.log" 2>&1
