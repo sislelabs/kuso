@@ -670,6 +670,12 @@ if [[ "$CURRENT" != "$VERSION" ]]; then
     rm skills/kuso/SKILL.md.bak
 
     log "rewrote VERSION + deploy/server-go.yaml + hack/install.sh + CLI VERSIONs"
+
+    # The manifests of every release before this one: an install that applied
+    # one of them unedited gets this release's without being asked. Before
+    # the image build, which embeds the file.
+    (cd server-go && KUSO_UPDATE_RELEASED=1 go test -count=1 ./internal/platformdrift -run '^TestReleasedManifestsAreKnown$' >/dev/null) \
+      || fail "could not list the released manifests (server-go/internal/platformdrift/released.json)"
   fi
 fi
 
@@ -1240,6 +1246,8 @@ COMMIT_FILES=(
   # The backup-image digest pin from step 4-pre.
   server-go/internal/backup/image.go
   operator/helm-charts/kusoaddon/templates/_helpers.tpl
+  # Every manifest published so far, from the version-bump step.
+  server-go/internal/platformdrift/released.json
   # The release's schema, from the tree step below.
   server-go/internal/http/handlers/backup_cp_generations_test.go
   server-go/internal/http/handlers/testdata/schema_generations

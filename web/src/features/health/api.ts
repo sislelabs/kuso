@@ -32,6 +32,16 @@ export interface ReconcileIssue {
   fix?: string;
   // runbookCmd is the copy-paste command for !safe issues.
   runbookCmd?: string;
+  // resolve is set when kuso waits for a decision about one of its own
+  // pieces after an update.
+  resolve?: { object: string; answers: PlatformAnswer[] };
+}
+
+export type PlatformAnswer = "keep-mine" | "take-release" | "retry";
+
+export interface ResolveRequest {
+  object: string;
+  answer: PlatformAnswer;
 }
 
 export interface ReconcileReport {
@@ -60,6 +70,10 @@ export interface RemediateResult {
 
 export async function getReconcileHealth(): Promise<ReconcileReport> {
   return api("/api/health/reconcile");
+}
+
+export async function resolvePlatform(body: ResolveRequest): Promise<ResolveRequest> {
+  return api("/api/system/update/resolve", { method: "POST", body });
 }
 
 export async function remediate(body: RemediateRequest): Promise<RemediateResult> {

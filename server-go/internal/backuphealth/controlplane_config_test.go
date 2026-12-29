@@ -39,7 +39,8 @@ func TestCompute_IncompleteControlPlaneConfigIsUnhealthy(t *testing.T) {
 	const ns = "kuso"
 	recent := metav1.NewTime(time.Now().Add(-time.Hour))
 	cron := &batchv1.CronJob{
-		ObjectMeta: metav1.ObjectMeta{Name: cronJobName, Namespace: ns},
+		// Delivered, so its script is not what makes it unhealthy.
+		ObjectMeta: metav1.ObjectMeta{Name: cronJobName, Namespace: ns, Annotations: map[string]string{"kuso.sislelabs.com/shipped-by": "v999.0.0"}},
 		Spec:       batchv1.CronJobSpec{Schedule: "0 23 * * *"},
 		Status:     batchv1.CronJobStatus{LastSuccessfulTime: &recent},
 	}

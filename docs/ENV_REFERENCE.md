@@ -16,6 +16,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | Variable | Default | Effect |
 |---|---|---|
 | `KUSO_UPDATE_KILL_SWITCH` | off | `true` refuses to start any update, from the dashboard or the CLI. |
+| `KUSO_PLATFORM_DELIVERY_DISABLED` | off | `true` stops kuso-server from updating its own Deployments, CronJobs and ConfigMaps after an upgrade; they are then listed to apply by hand. An update that was already half done is still finished or put back. |
 | `KUSO_UPDATE_MIN_AGE_HOURS` | `24` | A release younger than this shows "manual upgrade required" instead of an Update button. `0` removes the wait. |
 | `KUSO_UPDATE_CHANNEL` | stable | `canary` skips the age wait. |
 | `KUSO_FORCE_LOCAL_LOGIN` | off | `true` allows password login even when it was turned off (break-glass). |

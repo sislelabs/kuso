@@ -1,17 +1,14 @@
-// Package platformdrift compares the platform workloads running in the
-// cluster with the manifests this release ships (deploy/*.yaml).
+// Package platformdrift compares the platform objects running in the
+// cluster with the manifests this release ships (deploy/*.yaml) and updates
+// the ones kuso-server may write.
 //
-// The updater applies CRDs and RBAC/policy and rolls images; it does not
-// apply the Deployments, DaemonSets, CronJobs and ConfigMaps under
-// deploy/, because operators tune those. Without this check an upgrade
-// that changed one of them reported plain success while the old one kept
-// running.
-//
-// The manifest last applied (kubectl's last-applied annotation) is the
-// merge base: a live value equal to it is an older manifest, any other
-// value is an edit. The control-plane backup CronJob, which has no running
-// pods, is brought up to date that way on boot (deliver.go); everything
-// else is only reported.
+// The updater applies CRDs and RBAC/policy and rolls images. The
+// Deployments, CronJobs and ConfigMaps in the home namespace are delivered
+// by the new kuso-server afterwards (deliver.go), with a three-way merge
+// against the manifest delivered last (merge.go): what this cluster changed
+// stays, what only the release changed is taken, and what both changed waits
+// for an answer. DaemonSets, roles and the operator's namespace are only
+// reported.
 package platformdrift
 
 import (
@@ -49,6 +46,16 @@ const (
 	StateOutdated State = "outdated"
 	// StateEdited: the only differing fields were changed by hand.
 	StateEdited State = "edited"
+	// StatePending: kuso-server is about to update it.
+	StatePending State = "pending"
+	// StateConflict: this cluster and the release changed the same field.
+	StateConflict State = "conflict"
+	// StateFailed: updating it failed and the old state was put back.
+	StateFailed State = "failed"
+	// StateWaiting: its restart waits for running builds.
+	StateWaiting State = "waiting"
+	// StateHeld: it waits for another object.
+	StateHeld State = "held"
 	// StateUnverified: kuso-server couldn't read the object, or nothing
 	// was running to compare with.
 	StateUnverified State = "unverified"
@@ -61,6 +68,9 @@ type Item struct {
 	Name   string   `json:"name"`
 	State  State    `json:"state"`
 	Fields []string `json:"fields,omitempty"` // what differs
+
+	Detail    string     `json:"detail,omitempty"`
+	Conflicts []Conflict `json:"conflicts,omitempty"`
 }
 
 const (
@@ -68,6 +78,8 @@ const (
 	lastApplied    = "kubectl.kubernetes.io/last-applied-configuration"
 	backupCronJob  = "kuso-postgres-backup"
 	maxFieldsShown = 8
+	// configSha on a pod template restarts it with its ConfigMap.
+	configSha = "kuso.sislelabs.com/config-sha"
 )
 
 type manifest struct {
@@ -110,8 +122,18 @@ func Check(ctx context.Context, kc *kube.Client, ns string) ([]Item, error) {
 	if err != nil {
 		return nil, err
 	}
+	units, err := planOf(ctx, kc, ns, ms)
+	if err != nil {
+		return nil, err
+	}
 	var out []Item
+	for _, u := range units {
+		out = append(out, u.items()...)
+	}
 	for _, m := range ms {
+		if deliverable(m) {
+			continue
+		}
 		if it, ok := checkOne(ctx, kc, ns, m); ok {
 			out = append(out, it)
 		}
@@ -125,18 +147,20 @@ func Check(ctx context.Context, kc *kube.Client, ns string) ([]Item, error) {
 // BackupCronJob is the control-plane backup CronJob's item. False when the
 // CronJob isn't installed.
 func BackupCronJob(ctx context.Context, kc *kube.Client, ns string) (Item, bool) {
-	ms, err := loadShipped()
+	units, err := plan(ctx, kc, ns)
 	if err != nil {
-		return Item{}, false
+		return Item{Kind: "CronJob", Name: backupCronJob, State: StateUnverified}, true
 	}
-	for _, m := range ms {
-		if m.obj.GetKind() == "CronJob" && m.obj.GetName() == backupCronJob {
-			return checkOne(ctx, kc, ns, m)
+	for _, u := range units {
+		if u.lead().id() == "CronJob/"+backupCronJob {
+			items := u.items()
+			return items[len(items)-1], true
 		}
 	}
 	return Item{}, false
 }
 
+// checkOne compares an object kuso-server can't write.
 func checkOne(ctx context.Context, kc *kube.Client, ns string, m manifest) (Item, bool) {
 	it := Item{File: m.file, Kind: m.obj.GetKind(), Name: m.obj.GetName()}
 	objNS := m.obj.GetNamespace()
@@ -149,8 +173,6 @@ func checkOne(ctx context.Context, kc *kube.Client, ns string, m manifest) (Item
 	switch it.Kind {
 	case "Deployment":
 		live, err = kc.Clientset.AppsV1().Deployments(objNS).Get(ctx, it.Name, metav1.GetOptions{})
-	case "CronJob":
-		live, err = kc.Clientset.BatchV1().CronJobs(objNS).Get(ctx, it.Name, metav1.GetOptions{})
 	case "ConfigMap":
 		compared = "data"
 		live, err = kc.Clientset.CoreV1().ConfigMaps(objNS).Get(ctx, it.Name, metav1.GetOptions{})
@@ -241,7 +263,12 @@ func checkDaemonSet(ctx context.Context, kc *kube.Client, ns string, m manifest,
 		it.State = StateUnverified
 		return it, true
 	}
-	return withDiffs(it, append(diff(tpl, nil, live["spec"]), requestDiffs(tpl, live["spec"])...)), true
+	diffs := append(diff(tpl, nil, live["spec"]), requestDiffs(tpl, live["spec"])...)
+	want, _, _ := unstructured.NestedString(m.obj.Object, "spec", "template", "metadata", "annotations", configSha)
+	if want != "" && pod.Annotations[configSha] != want {
+		diffs = append(diffs, fieldDiff{path: ".metadata.annotations[" + configSha + "]"})
+	}
+	return withDiffs(it, diffs), true
 }
 
 var requestPath = regexp.MustCompile(`^\.(initContainers|containers)\[[^\]]+\]\.resources\.requests\.`)
@@ -268,9 +295,7 @@ func withDiffs(it Item, diffs []fieldDiff) Item {
 		}
 		it.Fields = append(it.Fields, strings.TrimPrefix(d.path, "."))
 	}
-	if n := len(it.Fields); n > maxFieldsShown {
-		it.Fields = append(it.Fields[:maxFieldsShown:maxFieldsShown], fmt.Sprintf("%d more", n-maxFieldsShown))
-	}
+	it.Fields = shorten(it.Fields)
 	return it
 }
 
@@ -310,9 +335,7 @@ func withMissingRules(it Item, m manifest, live []rbacv1.PolicyRule) Item {
 	if len(it.Fields) > 0 {
 		it.State = StateOutdated
 	}
-	if n := len(it.Fields); n > maxFieldsShown {
-		it.Fields = append(it.Fields[:maxFieldsShown:maxFieldsShown], fmt.Sprintf("%d more", n-maxFieldsShown))
-	}
+	it.Fields = shorten(it.Fields)
 	return it
 }
 
