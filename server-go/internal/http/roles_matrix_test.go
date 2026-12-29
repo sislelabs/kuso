@@ -52,6 +52,7 @@ var projectAdminRoutes = []string{
 var instanceOnlyProjectRoutes = []string{
 	"DELETE /api/projects/{project}/addons/{addon}/public-tcp",
 	"DELETE /api/projects/{project}/grants/{grantId}",
+	"POST /api/projects/{project}/addons/{addon}/harden-role",
 	"POST /api/projects/{project}/addons/{addon}/public-tcp",
 	"POST /api/projects/{project}/grants",
 }
