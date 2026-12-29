@@ -8,7 +8,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
 	"kuso/server/internal/failures"
 	"kuso/server/internal/kube"
 )
@@ -123,4 +122,21 @@ func TestArchiveLogs_GenericClassificationKeepsExitReason(t *testing.T) {
 	if got := b.Annotations[annMessage]; got != "container exited with code 2 (build)" {
 		t.Fatalf("message = %q, want the exit reason", got)
 	}
+}
+
+// B-05: the first queueArchive caller's ctx (markSucceeded's 30-min
+// promote ctx) must not bound the worker pool's lifetime.
+func TestQueueArchive_WorkersOutliveFirstCallerCtx(t *testing.T) {
+	t.Parallel()
+	arch := &signalArchiver{logs: make(chan string, 4)}
+	p := &Poller{Svc: fakeService(t), LogArchive: arch}
+
+	ctx1, cancel := context.WithCancel(context.Background())
+	p.queueArchive(ctx1, "kuso", archiveBuild("b1"), "succeeded")
+	waitLog(t, arch.logs, "b1")
+	cancel()
+	time.Sleep(50 * time.Millisecond)
+
+	p.queueArchive(context.Background(), "kuso", archiveBuild("b2"), "succeeded")
+	waitLog(t, arch.logs, "b2")
 }
