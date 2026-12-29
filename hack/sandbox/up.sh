@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 #
 # Bring up (or refresh) the kuso sandbox: build images from the working
-# tree, start a single-node k3s in Docker, install kuso into it.
+# tree, start k3s in Docker (one node, or three with KUSO_SANDBOX_AGENTS=2),
+# install kuso into it.
 # Safe to re-run. See README.md.
 
 set -euo pipefail
@@ -16,6 +17,7 @@ disk_guard
 
 printf 'KUSO_SANDBOX_PORT=%s\nKUSO_SANDBOX_API_PORT=%s\n' "$KUSO_SANDBOX_PORT" "$KUSO_SANDBOX_API_PORT" > "${STATE_DIR}/ports.env"
 echo "$KUSO_SANDBOX_NAME" > "${STATE_ROOT}/current"
+save_agents
 
 # Throwaway key for the sandbox-only GitHub App (see bootstrap.sh).
 if [[ ! -f "${STATE_DIR}/github-app.pem" ]]; then
@@ -26,6 +28,8 @@ fi
 IMAGES=(server operator nixpacks env-detect backup)
 # Images platform Jobs pull from ghcr.io, some with PullAlways.
 MIRRORED=(nixpacks env-detect backup)
+# Images are only loaded into the server node; the others pull them.
+[[ "$KUSO_SANDBOX_AGENTS" == "0" ]] || MIRRORED+=(server operator)
 
 if [[ "${KUSO_SANDBOX_SKIP_BUILD:-0}" != "1" ]]; then
   for img in "${IMAGES[@]}"; do build_image "$img"; done
@@ -70,6 +74,10 @@ for img in ${replaced[@]+"${replaced[@]}"}; do
 done
 
 stamp_registry_host
+for ((n = 1; n <= KUSO_SANDBOX_AGENTS; n++)); do
+  log "starting node $(agent_hostname "$n")"
+  start_agent "$n"
+done
 
 docker exec "$NODE" cat /output/kubeconfig.yaml \
   | sed "s#https://127.0.0.1:6443#https://127.0.0.1:${KUSO_SANDBOX_API_PORT}#" > "${STATE_DIR}/kubeconfig"

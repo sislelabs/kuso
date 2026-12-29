@@ -1,4 +1,5 @@
-# Single-node kuso sandbox. Driven by up.sh / down.sh — see README.md.
+# kuso sandbox: one k3s server, plus agents with KUSO_SANDBOX_AGENTS=1|2.
+# Driven by up.sh / down.sh — see README.md.
 name: ${KUSO_SANDBOX_NAME:-kuso-sandbox}
 
 services:
@@ -45,6 +46,40 @@ services:
       - "[::1]:${KUSO_SANDBOX_PORT:-80}:80"
       - "127.0.0.1:${KUSO_SANDBOX_API_PORT:-16443}:6443"
 
+  # Extra k3s nodes. up.sh starts them once the server has a node token.
+  agent1: &agent
+    image: ${KUSO_SANDBOX_K3S_IMAGE:-rancher/k3s:v1.36.6-k3s1}
+    container_name: ${KUSO_SANDBOX_NAME:-kuso-sandbox}-agent1
+    # Not the container name: a node rebuilt after `kuso node remove` joins
+    # under a new one, as a replacement machine would.
+    hostname: ${KUSO_SANDBOX_AGENT1_HOSTNAME:-agent1}
+    profiles: [agents]
+    command:
+      - agent
+      - --kubelet-arg=eviction-hard=imagefs.available<1%,nodefs.available<1%
+      - --kubelet-arg=eviction-minimum-reclaim=imagefs.available=1%,nodefs.available=1%
+    privileged: true
+    # Not restarted by Docker: suites kill nodes and expect them to stay dead.
+    restart: "no"
+    tmpfs: [/run, /var/run]
+    ulimits:
+      nproc: 65535
+      nofile: { soft: 65535, hard: 65535 }
+    environment:
+      K3S_URL: https://node:6443
+      K3S_TOKEN: ${KUSO_SANDBOX_NODE_TOKEN:-}
+    volumes:
+      - k3s-agent1:/var/lib/rancher/k3s
+      - ./registries.yaml:/etc/rancher/k3s/registries.yaml:ro
+
+  agent2:
+    <<: *agent
+    container_name: ${KUSO_SANDBOX_NAME:-kuso-sandbox}-agent2
+    hostname: ${KUSO_SANDBOX_AGENT2_HOSTNAME:-agent2}
+    volumes:
+      - k3s-agent2:/var/lib/rancher/k3s
+      - ./registries.yaml:/etc/rancher/k3s/registries.yaml:ro
+
   # Holds host-arch builds of the ghcr.io/sislelabs/* images platform Jobs
   # run (backup, env-detect, nixpacks). The node's containerd tries it
   # before ghcr.io (registries.yaml), so imagePullPolicy: Always pulls
@@ -78,6 +113,8 @@ services:
 
 volumes:
   k3s:
+  k3s-agent1:
+  k3s-agent2:
   buildkit:
   kubeconfig:
   mirror:

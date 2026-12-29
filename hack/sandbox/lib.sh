@@ -16,6 +16,18 @@ export KUSO_SANDBOX_NAME="${KUSO_SANDBOX_NAME:-$DEFAULT_SANDBOX_NAME}"
 [[ "$KUSO_SANDBOX_NAME" =~ ^[a-z0-9][a-z0-9-]*$ ]] || { echo "error: KUSO_SANDBOX_NAME must be lowercase letters, digits and dashes" >&2; exit 1; }
 STATE_DIR="${STATE_ROOT}/${KUSO_SANDBOX_NAME}"
 NODE="${KUSO_SANDBOX_NAME}-node"
+# Extra nodes: 0, 1 or 2. Remembered per instance (agents.env), with the
+# hostname each one last joined under.
+AGENTS_ENV="${STATE_DIR}/agents.env"
+if [[ -f "$AGENTS_ENV" ]]; then
+  while IFS='=' read -r k v; do
+    [[ -n "$k" && -z "${!k:-}" ]] && printf -v "$k" '%s' "$v"
+  done < "$AGENTS_ENV"
+fi
+export KUSO_SANDBOX_AGENTS="${KUSO_SANDBOX_AGENTS:-0}"
+export KUSO_SANDBOX_AGENT1_HOSTNAME="${KUSO_SANDBOX_AGENT1_HOSTNAME:-agent1}"
+export KUSO_SANDBOX_AGENT2_HOSTNAME="${KUSO_SANDBOX_AGENT2_HOSTNAME:-agent2}"
+[[ "$KUSO_SANDBOX_AGENTS" =~ ^[012]$ ]] || { echo "error: KUSO_SANDBOX_AGENTS must be 0, 1 or 2" >&2; exit 1; }
 
 # port_in_use <port>: something on the host listens there, or a sandbox
 # container (running or stopped) has it published.
@@ -65,6 +77,32 @@ die()  { printf '\033[1;31merror:\033[0m %s\n' "$*" >&2; exit 1; }
 compose()      { docker compose -f "${SANDBOX_DIR}/compose.yaml" "$@"; }
 node_kubectl() { docker exec "$NODE" kubectl "$@"; }
 node_running() { [[ "$(docker inspect -f '{{.State.Running}}' "$NODE" 2>/dev/null)" == "true" ]]; }
+
+# agent_hostname <1|2>: the node name of an agent container.
+agent_hostname() { local v="KUSO_SANDBOX_AGENT$1_HOSTNAME"; echo "${!v}"; }
+
+save_agents() {
+  printf 'KUSO_SANDBOX_AGENTS=%s\nKUSO_SANDBOX_AGENT1_HOSTNAME=%s\nKUSO_SANDBOX_AGENT2_HOSTNAME=%s\n' \
+    "$KUSO_SANDBOX_AGENTS" "$KUSO_SANDBOX_AGENT1_HOSTNAME" "$KUSO_SANDBOX_AGENT2_HOSTNAME" > "$AGENTS_ENV"
+}
+
+# start_agent <1|2>: start (or create) the agent, wait until its node is
+# Ready, and let it pull from the in-cluster registry.
+start_agent() {
+  local n="$1" host i
+  host="$(agent_hostname "$n")"
+  KUSO_SANDBOX_NODE_TOKEN="$(docker exec "$NODE" cat /var/lib/rancher/k3s/server/node-token)" \
+    compose --profile agents up -d --no-deps "agent${n}" >/dev/null
+  for i in $(seq 1 60); do
+    if node_kubectl get node "$host" --no-headers 2>/dev/null | grep -q ' Ready '; then break; fi
+    [[ "$i" == 60 ]] && { docker logs --tail 40 "${KUSO_SANDBOX_NAME}-agent${n}" >&2; die "node ${host} did not become Ready"; }
+    sleep 2
+  done
+  # The one build daemon stays on the server: a daemon per agent would not
+  # fit the memory of a small Docker VM.
+  node_kubectl label node "$host" kuso.sislelabs.com/build-daemon=off --overwrite >/dev/null
+  stamp_registry_host "${KUSO_SANDBOX_NAME}-agent${n}"
+}
 
 # The build controller hardcodes its builder image refs; read them from
 # there so the sandbox imports exactly what build Jobs will ask for.
@@ -147,11 +185,11 @@ mirror_image() {
 # on a real host. Docker regenerates the file on container restart, so this
 # runs on every `up`.
 stamp_registry_host() {
-  local ip
+  local ip container="${1:-$NODE}"
   ip="$(node_kubectl -n kuso get svc kuso-registry -o jsonpath='{.spec.clusterIP}')"
   [[ -n "$ip" ]] || die "kuso-registry Service has no ClusterIP"
   # /etc/hosts is a bind mount: rewrite in place, sed -i's rename would fail.
-  docker exec "$NODE" sh -c "
+  docker exec "$container" sh -c "
     grep -v ' ${REGISTRY_HOST}\$' /etc/hosts > /tmp/hosts.new
     echo '${ip} ${REGISTRY_HOST}' >> /tmp/hosts.new
     cat /tmp/hosts.new > /etc/hosts"
