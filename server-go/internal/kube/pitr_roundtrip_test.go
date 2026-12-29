@@ -753,6 +753,14 @@ func TestPITR_FailsLoudly_Docker(t *testing.T) {
 // and a new base; the old generation stays restorable to where it ended.
 func TestPITR_Gaps_Docker(t *testing.T) {
 	t.Parallel()
+	t.Run("lost spool", pitrGapLostSpool)
+	t.Run("lost slot", pitrGapLostSlot)
+	t.Run("lost segment", pitrGapLostSegment)
+	t.Run("lost newest segment", pitrGapLostNewestSegment)
+}
+
+func pitrGapLostSpool(t *testing.T) {
+	t.Parallel()
 	l := newPITRLab(t, "18", false, false)
 	a := l.archiver()
 	g1 := l.waitArchived(l.dbNow())
@@ -780,7 +788,7 @@ func TestPITR_Gaps_Docker(t *testing.T) {
 	l.sql(`SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots WHERE active`)
 	time.Sleep(time.Second)
 	l.sql(`SELECT pg_replication_slot_advance('kuso_pitr', pg_current_wal_lsn())`)
-	a3 := l.archiver()
+	l.archiver()
 	var g2 string
 	l.waitFor("a new generation after a lost spool", func() bool { g := l.gens(); g2 = g[len(g)-1]; return len(g) == 2 })
 	if st := l.obj("status.json"); !strings.Contains(st, "lost before it was archived") {
@@ -796,9 +804,14 @@ func TestPITR_Gaps_Docker(t *testing.T) {
 	if got := l.sqlAs(r.boot(), l.admin(), `SELECT string_agg(v, ',') FROM t`); got != "before" {
 		t.Errorf("old generation restored %q", got)
 	}
+}
 
-	// An invalidated slot.
-	l.must("kill", "-s", "KILL", a3)
+func pitrGapLostSlot(t *testing.T) {
+	t.Parallel()
+	l := newPITRLab(t, "18", false, false)
+	a := l.archiver()
+	l.waitBase(l.waitArchived(l.dbNow()))
+	l.must("kill", "-s", "KILL", a)
 	time.Sleep(time.Second)
 	l.sql(`SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots WHERE active`)
 	l.sql(`ALTER SYSTEM SET max_slot_wal_keep_size = '16MB'`)
@@ -817,44 +830,55 @@ func TestPITR_Gaps_Docker(t *testing.T) {
 	l.sql(`SELECT pg_reload_conf()`)
 	l.archiver()
 	var gens []string
-	l.waitFor("a new generation after a lost slot", func() bool { gens = l.gens(); return len(gens) == 3 })
-	g3 := gens[2]
-	l.waitBase(g3)
+	l.waitFor("a new generation after a lost slot", func() bool { gens = l.gens(); return len(gens) == 2 })
+	l.waitBase(gens[1])
 	l.waitArchived(l.dbNow())
+}
 
-	// An archived segment vanishes from the bucket: the next start marks the
-	// chain broken and begins again.
-	start := jsonField(l.obj(g3+"/base/"+l.bases(g3)[0]+".json"), "startWAL")
+// An archived segment vanishes from the bucket: the next start marks the
+// chain broken and begins again.
+func pitrGapLostSegment(t *testing.T) {
+	t.Parallel()
+	l := newPITRLab(t, "18", false, false)
+	l.archiver()
+	g := l.waitArchived(l.dbNow())
+	l.waitBase(g)
+	start := jsonField(l.obj(g+"/base/"+l.bases(g)[0]+".json"), "startWAL")
 	l.sql(`INSERT INTO t (v) VALUES ('after the base')`)
 	l.sql(`SELECT pg_switch_wal()`)
 	var victim string
 	l.waitFor("a segment after the base's first", func() bool {
-		segs := l.segs(g3)
+		segs := l.segs(g)
 		i := sort.SearchStrings(segs, start) + 1
 		if i < len(segs) {
 			victim = segs[i]
 		}
 		// Until the mark covers it, the archiver may still hold its own copy
 		// and just upload it again.
-		return victim != "" && jsonField(l.obj(g3+"/watermark.json"), "wal") >= victim
+		return victim != "" && jsonField(l.obj(g+"/watermark.json"), "wal") >= victim
 	})
-	l.mc("mc rm -q s3/backups/" + pitrPrefix + "/" + g3 + "/wal/" + victim + " >/dev/null")
+	l.mc("mc rm -q s3/backups/" + pitrPrefix + "/" + g + "/wal/" + victim + " >/dev/null")
 	l.must("kill", "-s", "KILL", fmt.Sprintf("%s-wal%d", l.id, l.n))
 	l.archiver()
-	l.waitFor("broken.json", func() bool { return jsonField(l.obj(g3+"/broken.json"), "missing") == victim })
-	l.waitFor("a new generation after the hole", func() bool { gens = l.gens(); return len(gens) == 4 })
+	l.waitFor("broken.json", func() bool { return jsonField(l.obj(g+"/broken.json"), "missing") == victim })
+	l.waitFor("a new generation after the hole", func() bool { return len(l.gens()) == 2 })
+}
 
-	// And when it was the newest one, which leaves no hole in the listing.
-	g4 := gens[3]
-	l.waitBase(g4)
+// The newest one leaves no hole in the listing.
+func pitrGapLostNewestSegment(t *testing.T) {
+	t.Parallel()
+	l := newPITRLab(t, "18", false, false)
+	l.archiver()
+	g := l.waitArchived(l.dbNow())
+	l.waitBase(g)
 	l.waitArchived(l.dbNow())
 	l.must("kill", "-s", "KILL", fmt.Sprintf("%s-wal%d", l.id, l.n))
-	victim = jsonField(l.obj(g4+"/watermark.json"), "wal")
-	l.mc("mc rm -q s3/backups/" + pitrPrefix + "/" + g4 + "/wal/" + victim + " >/dev/null")
+	victim := jsonField(l.obj(g+"/watermark.json"), "wal")
+	l.mc("mc rm -q s3/backups/" + pitrPrefix + "/" + g + "/wal/" + victim + " >/dev/null")
 	l.sql(`SELECT pg_switch_wal()`)
 	l.archiver()
-	l.waitFor("broken.json after the newest segment went", func() bool { return jsonField(l.obj(g4+"/broken.json"), "missing") == victim })
-	l.waitFor("a new generation after the lost end", func() bool { return len(l.gens()) == 5 })
+	l.waitFor("broken.json after the newest segment went", func() bool { return jsonField(l.obj(g+"/broken.json"), "missing") == victim })
+	l.waitFor("a new generation after the lost end", func() bool { return len(l.gens()) == 2 })
 }
 
 // Retention keeps the newest base older than the cutoff and everything it
