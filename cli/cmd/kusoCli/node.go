@@ -264,13 +264,14 @@ var nodeListCmd = &cobra.Command{
 			return nil
 		}
 		tw := tablewriter.NewWriter(os.Stdout)
-		tw.SetHeader([]string{"Name", "Status", "Roles", "Region", "CPU", "Mem", "Mem requested", "Pods", "Labels"})
+		tw.SetHeader([]string{"Name", "Status", "Roles", "Region", "Arch", "CPU", "Mem", "Mem requested", "Pods", "Labels"})
 		for _, n := range nodes {
 			tw.Append([]string{
 				n.Name,
 				nodeStatus(n),
 				strings.Join(n.Roles, ","),
 				dashIfEmpty(n.Region),
+				dashIfEmpty(n.Arch),
 				fmt.Sprintf("%s / %s", formatMilliCPU(n.CPUUsageMilli), formatMilliCPU(n.CPUCapacityMilli)),
 				fmt.Sprintf("%s / %s", humanBytes(n.MemUsageBytes), humanBytes(n.MemCapacityBytes)),
 				memRequestedText(n),

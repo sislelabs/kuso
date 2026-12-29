@@ -381,6 +381,7 @@ function NodeCard({
             {roleLabels(node.roles).map((r) => (
               <span key={r}>{r}</span>
             ))}
+            {node.arch && <span className="font-mono">{node.arch}</span>}
             {node.zone && <span>Zone <span className="font-mono">{node.zone}</span></span>}
             {!node.schedulable && !node.unreachable && <UncordonButton node={node.name} />}
           </div>

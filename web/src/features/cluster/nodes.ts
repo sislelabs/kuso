@@ -16,6 +16,8 @@ export interface NodeSummary {
   // namespace prefix stripped. Only this set is editable through the
   // UI; underlying kube labels stay invisible.
   kusoLabels: Record<string, string>;
+  // CPU type (amd64, arm64). Absent on older servers.
+  arch?: string;
   schedulable: boolean;
   unreachable?: boolean;
   createdAt?: string;

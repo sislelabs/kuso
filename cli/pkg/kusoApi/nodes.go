@@ -28,6 +28,7 @@ type NodeSummary struct {
 	Roles       []string          `json:"roles"`
 	Region      string            `json:"region,omitempty"`
 	Zone        string            `json:"zone,omitempty"`
+	Arch        string            `json:"arch,omitempty"`
 	KusoLabels  map[string]string `json:"kusoLabels"`
 	Schedulable bool              `json:"schedulable"`
 	Unreachable bool              `json:"unreachable,omitempty"`
