@@ -1,10 +1,18 @@
+import { readFileSync, readdirSync } from "node:fs";
 import path from "node:path";
 import { defineConfig } from "vitest/config";
 
-// Minimal unit-test setup: node environment, no jsdom, no component
-// rendering — these tests target pure transform modules only. The
-// Playwright e2e suite (playwright.config.ts) is separate; exclude its
-// tests/ dir so `vitest run` doesn't try to execute Playwright specs.
+// Unit tests of pure modules in a node environment: no jsdom, no component
+// rendering. The Playwright suite (playwright.config.ts) is separate.
+
+// A file that mocks a module or changes a global gets a process to itself.
+// The rest share workers, which spares each of them the imports.
+const alone = /\bvi\.|\bprocess\.env\b|\bglobalThis\b|\blocalStorage\b/;
+const files = readdirSync(path.join(__dirname, "src"), { recursive: true, encoding: "utf8" })
+  .filter((f) => /\.test\.tsx?$/.test(f))
+  .map((f) => path.posix.join("src", f.split(path.sep).join("/")));
+const isAlone = (f: string) => alone.test(readFileSync(path.join(__dirname, f), "utf8"));
+
 export default defineConfig({
   resolve: {
     alias: {
@@ -13,6 +21,9 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    include: ["src/**/*.test.{ts,tsx}"],
+    projects: [
+      { extends: true, test: { name: "pure", include: files.filter((f) => !isAlone(f)), pool: "threads", isolate: false } },
+      { extends: true, test: { name: "alone", include: files.filter(isAlone) } },
+    ],
   },
 });
