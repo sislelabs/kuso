@@ -25,6 +25,7 @@ func unsubFixture(t *testing.T) *dynamicfake.FakeDynamicClient {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList",
 		kube.GVREnvironments: "KusoEnvironmentList", kube.GVRAddons: "KusoAddonList",
+		kube.GVRCrons: "KusoCronList",
 	})
 	for _, sd := range []seed{
 		seedProj("alpha"),

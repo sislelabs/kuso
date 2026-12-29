@@ -87,6 +87,14 @@ class CRDGuardTest(unittest.TestCase):
     def test_new_optional_field_is_additive(self):
         self.assertAdditive(lambda d: spec(d)["properties"].update(extra={"type": "string", "maxLength": 5}))
 
+    def test_schema_on_a_free_form_field_warns(self):
+        new = copy.deepcopy(BASE)
+        spec(new)["properties"].update(extra={"type": "integer", "enum": [1, 2]}, note={"description": "still free-form"})
+        rc, err = run_guard(BASE, new)
+        self.assertEqual(rc, 0, err)
+        self.assertIn("v1.spec.extra", err)
+        self.assertNotIn("v1.spec.note", err)
+
     def test_loosened_bounds_are_additive(self):
         def loosen(d):
             spec(d)["properties"]["name"]["maxLength"] = 253

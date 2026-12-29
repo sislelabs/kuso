@@ -627,7 +627,13 @@ func (s *Shipper) podEnv(ctx context.Context, ns string, l map[string]string) (e
 
 // logContainer picks the container the API server would pick for a
 // GetLogs call without a container name; "" when it would refuse.
+//
+// Build pods have none: a build step can print a credential, and only the
+// build log's own archive masks those.
 func logContainer(p *corev1.Pod) string {
+	if p.Labels["app.kubernetes.io/component"] == "kusobuild" {
+		return ""
+	}
 	if len(p.Spec.Containers) == 1 {
 		return p.Spec.Containers[0].Name
 	}

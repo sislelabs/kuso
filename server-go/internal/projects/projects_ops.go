@@ -148,6 +148,22 @@ var reservedRouteNames = map[string]bool{
 // addon CR names ("<project>-<addon>"), so we cap length with headroom.
 var rfc1123Label = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?$`)
 
+// CheckReservedProjectName refuses the names kuso keeps for itself.
+func CheckReservedProjectName(name string) error {
+	if reservedRouteNames[name] {
+		return fmt.Errorf("%w: %q is reserved — it collides with a web route segment (new, projects, services, addons, envs, logs, settings, invite)", ErrInvalid, name)
+	}
+	// The "kuso-" prefix is reserved for kuso-internal resources (the
+	// cluster-PG addon uses the synthetic project "kuso-instance"). Reject
+	// it so a user project can never produce an addon CR ("<project>-<addon>")
+	// that collides with an internal one, and so the prefix stays available
+	// for future internal use.
+	if name == "kuso" || strings.HasPrefix(name, "kuso-") {
+		return fmt.Errorf("%w: \"kuso\" and project names starting with \"kuso-\" are reserved for kuso-internal resources", ErrInvalid)
+	}
+	return nil
+}
+
 // validateProjectName rejects names kube would reject, before the CR/namespace
 // write. Returns ErrInvalid so the HTTP layer maps it to 400.
 func validateProjectName(name string) error {
@@ -191,16 +207,8 @@ func (s *Service) Create(ctx context.Context, req CreateProjectRequest) (*kube.K
 	if err := validateProjectName(req.Name); err != nil {
 		return nil, err
 	}
-	if reservedRouteNames[req.Name] {
-		return nil, fmt.Errorf("%w: %q is reserved — it collides with a web route segment (new, projects, services, addons, envs, logs, settings, invite)", ErrInvalid, req.Name)
-	}
-	// The "kuso-" prefix is reserved for kuso-internal resources (the
-	// cluster-PG addon uses the synthetic project "kuso-instance"). Reject
-	// it so a user project can never produce an addon CR ("<project>-<addon>")
-	// that collides with an internal one, and so the prefix stays available
-	// for future internal use.
-	if req.Name == "kuso" || strings.HasPrefix(req.Name, "kuso-") {
-		return nil, fmt.Errorf("%w: \"kuso\" and project names starting with \"kuso-\" are reserved for kuso-internal resources", ErrInvalid)
+	if err := CheckReservedProjectName(req.Name); err != nil {
+		return nil, err
 	}
 	req.BaseDomain = strings.TrimSpace(req.BaseDomain)
 	if req.BaseDomain != "" && !isPublicFQDN(req.BaseDomain) {
@@ -598,7 +606,10 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 			if req.Previews.Enabled != nil {
 				cur.Spec.Previews.Enabled = *req.Previews.Enabled
 			}
-			if req.Previews.TTLDays != nil && *req.Previews.TTLDays > 0 {
+			if req.Previews.TTLDays != nil {
+				if *req.Previews.TTLDays < 1 {
+					return fmt.Errorf("%w: previews.ttlDays must be at least 1 (leave it out to keep the current value)", ErrInvalid)
+				}
 				cur.Spec.Previews.TTLDays = *req.Previews.TTLDays
 			}
 			if req.Previews.BaseDomain != nil {

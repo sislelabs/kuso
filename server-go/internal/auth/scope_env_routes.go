@@ -270,6 +270,7 @@ var envRoutes = map[string]EnvRule{
 	"GET /api/projects/{project}/addons/{addon}/secret":                              EnvNamed,
 	"POST /api/projects/{project}/addons/{addon}/resync-external":                    EnvRefused,
 	"POST /api/projects/{project}/addons/{addon}/resync-instance":                    EnvRefused,
+	"POST /api/projects/{project}/addons/{addon}/harden-role":                        EnvRefused,
 	"POST /api/projects/{project}/addons/{addon}/repair-password":                    EnvRefused,
 	"POST /api/projects/{project}/addons/{addon}/rotate-password":                    EnvRefused,
 	"POST /api/projects/{project}/addons/{addon}/s3/rotate-credentials":              EnvRefused,

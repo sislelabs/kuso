@@ -2,6 +2,7 @@ package errorscan
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -37,6 +38,10 @@ var (
 	pyFinalRe   = regexp.MustCompile(`^[A-Za-z_][\w.]*(?::\s|:?$)`)
 	pyChainedRe = regexp.MustCompile(`^(?:During handling of the above exception|The above exception was the direct cause)`)
 	tracebackRe = regexp.MustCompile(`(?i)Traceback \(most recent call last\)`)
+	// npm reports a failed script as a block of these lines.
+	npmErrRe = regexp.MustCompile(`^npm (?:error|ERR!)(?:\s|$)`)
+	// What npm and yarn print when the script they run is asked to stop.
+	stoppedRe = regexp.MustCompile(`^(?:npm (?:error|ERR!) signal SIGTERM|error Command failed with signal "SIGTERM"\.?)\s*$`)
 )
 
 type scanLine struct {
@@ -105,9 +110,16 @@ func (g *grouper) feed(l scanLine, isErr bool) {
 func (g *grouper) close(pod string) {
 	c := g.open[pod]
 	delete(g.open, pod)
-	if c != nil {
+	if c != nil && !c.stopped() {
 		g.emit(c)
 	}
+}
+
+// stopped reports whether the chain only says that Kubernetes ended the pod
+// (deploy, scale-down, sleep, drain). A pod killed for a failing probe gets
+// SIGTERM too, and shows up as a restart.
+func (c *errorChain) stopped() bool {
+	return slices.ContainsFunc(c.lines, stoppedRe.MatchString)
 }
 
 // flush emits every open chain (end of a scan batch).
@@ -121,6 +133,9 @@ func (c *errorChain) continues(line string, isErr bool, gap time.Duration) bool 
 	if strings.TrimSpace(line) == "" {
 		// Blank separators inside Go panics and chained Python tracebacks.
 		return c.goPanic || c.python
+	}
+	if npmErrRe.MatchString(line) && npmErrRe.MatchString(c.head.line) {
+		return true
 	}
 	// logging.exception writes "ERROR <msg>" and then the traceback; the
 	// traceback belongs to that error, named after its final exception.

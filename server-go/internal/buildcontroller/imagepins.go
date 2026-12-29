@@ -11,14 +11,14 @@ package buildcontroller
 // services are created with node:22-alpine) gets the pin too; any other
 // image a user names runs as given.
 var buildImageDigests = map[string]string{
-	"moby/buildkit:v0.34.2":                  "sha256:c5f8862f52499773af85bc07695b2379ef08e8002352b0df2c4864c91d78dabe",
-	"alpine:3.24":                            "sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf",
+	"moby/buildkit:v0.35.2":                  "sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c",
+	"busybox:1.38":                           "sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5",
 	"ghcr.io/sislelabs/kuso-env-detect:v2":   "sha256:e5c10578b4c862e27afe6370ab26de4cc2a423a0f97db01d712bf630cb7aa9af",
 	"ghcr.io/sislelabs/kuso-nixpacks:1.41.0": "sha256:ebc15410504847eab973dfdd9cc06a46f278e3bb473f36652e6de366297c502d",
 	"node:20-alpine":                         "sha256:fb4cd12c85ee03686f6af5362a0b0d56d50c58a04632e6c0fb8363f609372293",
 	"node:22-alpine":                         "sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400",
 	"nginx:1.30-alpine":                      "sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce",
-	"buildpacksio/lifecycle:0.21.28":         "sha256:da6997ca53ebfa165a6433db3fefadf651327b13ecb4a896a58c4ac90a29905e",
+	"buildpacksio/lifecycle:0.21.32":         "sha256:6b6846a64f27ef0a6b1db26248f0c38a30c4b00f90a1e813962aa610c9c431b5",
 }
 
 // pinnedImage returns ref@digest when ref is a pinned tag, else ref.

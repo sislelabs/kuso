@@ -330,7 +330,7 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 	var envs []fleetEnv
 	if h.Kube != nil {
 		// envKey ("<ns>-<env CR>") is how Traefik names the env's backend.
-		byEnvKey := map[string]int{}
+		byTraefik := map[string]int{}
 		hostProject := map[string]string{}
 		var lerr error
 		envs, lerr = h.envs(ctx)
@@ -348,7 +348,9 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 			if !e.production {
 				continue
 			}
-			byEnvKey[e.ns+"-"+e.name] = len(out.Services)
+			for _, svc := range kube.TraefikServices(e.ns, e.name) {
+				byTraefik[svc] = len(out.Services)
+			}
 			out.Services = append(out.Services, insightsService{
 				Project:   e.project,
 				Service:   strings.TrimPrefix(e.service, e.project+"-"),
@@ -362,7 +364,7 @@ func (h *ProjectsHandler) Insights(w http.ResponseWriter, r *http.Request) {
 			h.Logger.Warn("insights: prometheus", "err", terr)
 		} else {
 			out.RequestsAvailable = true
-			fillTraffic(out.Services, byEnvKey, tr)
+			fillTraffic(out.Services, byTraefik, tr)
 		}
 		if h.Kube.Dynamic != nil {
 			certs, cerr := h.insightsCerts.list(ctx, h.Kube.Dynamic)
@@ -526,11 +528,11 @@ func firstLine(s string) string {
 // fillTraffic maps Traefik's per-backend series onto services. An env
 // can have one backend per port: requests and 5xx add up, p95 takes the
 // slowest port. Requests become per-minute and 5xx a percentage.
-func fillTraffic(svcs []insightsService, byEnvKey map[string]int, tr insightsTraffic) {
+func fillTraffic(svcs []insightsService, byTraefik map[string]int, tr insightsTraffic) {
 	sum := func(a, b float64) float64 { return a + b }
-	req := mergeByEnv(tr.req, byEnvKey, sum)
-	errs := mergeByEnv(tr.errs, byEnvKey, sum)
-	p95 := mergeByEnv(tr.p95, byEnvKey, math.Max)
+	req := mergeByService(tr.req, byTraefik, sum)
+	errs := mergeByService(tr.errs, byTraefik, sum)
+	p95 := mergeByService(tr.p95, byTraefik, math.Max)
 	for i := range svcs {
 		s := &svcs[i]
 		for _, t := range sortedTimes(req[i]) {
@@ -548,14 +550,10 @@ func fillTraffic(svcs []insightsService, byEnvKey map[string]int, tr insightsTra
 	}
 }
 
-func mergeByEnv(series map[string][][2]float64, byEnvKey map[string]int, merge func(a, b float64) float64) map[int]map[float64]float64 {
+func mergeByService(series map[string][][2]float64, byTraefik map[string]int, merge func(a, b float64) float64) map[int]map[float64]float64 {
 	out := map[int]map[float64]float64{}
 	for label, pts := range series {
-		env, ok := traefikServiceEnv(label)
-		if !ok {
-			continue
-		}
-		i, ok := byEnvKey[env]
+		i, ok := byTraefik[label]
 		if !ok {
 			continue
 		}

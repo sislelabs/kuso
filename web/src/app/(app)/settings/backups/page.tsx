@@ -22,7 +22,7 @@ import { useCan, Perms } from "@/features/auth";
 import { ControlPlaneBackupSection } from "@/components/settings/ControlPlaneBackupSection";
 import { backupVerdict } from "@/components/health/backupCoverage";
 import { useFieldErrors } from "@/lib/use-field-errors";
-import { addonBadge, coverageDetail, volumeBadge, type CoverageBadge } from "@/components/settings/backupBadges";
+import { addonBadge, coverageDetail, restoreTestDetail, volumeBadge, type CoverageBadge } from "@/components/settings/backupBadges";
 import { FieldError } from "@/components/ui/field-error";
 
 interface HealthEntry {
@@ -47,6 +47,8 @@ interface AddonBackupRow {
   lastSuccessAt?: string;
   lastScheduleAt?: string;
   detail?: string;
+  // The last nightly test that restored its newest backup into a copy.
+  restoreTest?: { at: string; status: "passed" | "failed" | "error"; detail?: string };
 }
 interface ServiceVolumeRow {
   service: string;
@@ -185,7 +187,7 @@ function AddonBackupList({
             name={a.addon}
             badge={addonBadge(a)}
             age={a.lastSuccessAt ? relativeTime(a.lastSuccessAt) : undefined}
-            detail={coverageDetail(a.detail)}
+            detail={[coverageDetail(a.detail), restoreTestDetail(a.restoreTest)].filter(Boolean).join(" ") || undefined}
           />
         ))}
         {volumes.flatMap(volumeRows).map(({ key, ...row }) => (

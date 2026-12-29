@@ -17,6 +17,7 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -248,11 +249,26 @@ func (d *Dispatcher) sendTelegramSync(ctx context.Context, botToken, chatID stri
 		if errors.As(err, &ue) {
 			scrubbed := *ue
 			scrubbed.Body = redact(ue.Body)
+			if id := migratedChatID(ue.Body); id != 0 {
+				scrubbed.Body = fmt.Sprintf("the group became a supergroup; set this channel's chat ID to %d", id)
+			}
 			return &scrubbed
 		}
 		return fmt.Errorf("%s", redact(err.Error()))
 	}
 	return nil
+}
+
+// migratedChatID is the id Telegram gives a group that became a supergroup.
+// Messages to the old one are refused for good.
+func migratedChatID(reply string) int64 {
+	var r struct {
+		Parameters struct {
+			MigrateToChatID int64 `json:"migrate_to_chat_id"`
+		} `json:"parameters"`
+	}
+	_ = json.Unmarshal([]byte(reply), &r)
+	return r.Parameters.MigrateToChatID
 }
 
 // --- Pushover -------------------------------------------------------

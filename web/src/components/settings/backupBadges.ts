@@ -1,3 +1,5 @@
+import { relativeTime } from "@/lib/format";
+
 export type CoverageBadge = "on-schedule" | "overdue" | "first-pending" | "unprotected" | "via-instance" | "not-covered";
 
 export interface AddonCoverageLike {
@@ -34,4 +36,13 @@ export function coverageDetail(detail: string | undefined): string | undefined {
   if (!detail) return undefined;
   const text = detail.replace(/^[A-Z][A-Z ]+:\s*/, "").trim();
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : undefined;
+}
+
+// restoreTestDetail says how the last nightly restore test of an addon's
+// backup went.
+export function restoreTestDetail(t: { at: string; status: "passed" | "failed" | "error"; detail?: string } | undefined): string | undefined {
+  if (!t) return undefined;
+  if (t.status === "passed") return `Test restore passed ${relativeTime(t.at)}.`;
+  const what = t.status === "failed" ? "Test restore failed" : "Test restore couldn't run";
+  return `${what} ${relativeTime(t.at)}${t.detail ? `: ${t.detail}` : "."}`;
 }

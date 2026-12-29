@@ -65,7 +65,7 @@ func TestStallFor(t *testing.T) {
 	sched := StallFor([]corev1.Pod{pendingPod(started, func(p *corev1.Pod) {
 		p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: "Unschedulable", Message: "0/1 nodes are available: 1 Insufficient memory."}}
 	})}, started, now)
-	if sched.Summary != "Waiting for a node: no node has enough free memory for the pod's request" {
+	if sched.Summary != "Waiting for a node: no node has enough unreserved memory for the pod's request" {
 		t.Errorf("unschedulable summary = %q", sched.Summary)
 	}
 }

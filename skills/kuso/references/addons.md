@@ -133,7 +133,9 @@ Rules that save you:
 ## Connection pooler (postgres)
 
 An opt-in PgBouncer in front of a postgres addon. Apps reach it via
-`${{ <addon>.POOLER_URL }}`; `DATABASE_URL` stays direct.
+`${{ <addon>.POOLER_URL }}`; `DATABASE_URL` stays direct. It ignores a
+`search_path` sent at connect, so such an app gets the default schema: set it on
+the role or use `DATABASE_URL`.
 
 ```bash
 kuso project addon add <p> db --kind postgres --pooler [--pool-size 20]       # at create
@@ -156,6 +158,16 @@ external addon with keys that load code or redirect traffic (`NODE_OPTIONS`,
 Restoring a dump into another addon, or into an external one, needs the project
 admin role: the data could be read there, and a dump can carry code. So does
 `environment add --seed-from`.
+
+## Superuser app role on older postgres addons
+
+Addons made before kuso had a separate app role give apps the database superuser
+(`kuso health` lists them). `kuso project addon harden-role <p> <addon> --dry-run`
+says what the app would lose; without `--dry-run` it converts the addon in place:
+same data, password and `DATABASE_URL`, one database restart. `--undo` gives the
+superuser back. It refuses while another role could still become superuser or an event
+trigger is enabled, and names them. Instance admin only, and only when the user asks for it: an app that
+creates extensions or roles, or reads a replication slot, breaks.
 
 ## Public (external) addon access — the `:PORT` NodePort + `PUBLIC_URL`
 

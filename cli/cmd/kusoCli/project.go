@@ -1756,19 +1756,18 @@ var addonSubscribeCmd = &cobra.Command{
 		if unknown := missingFrom(add, append(sub.Available, sub.Subscribed...)); len(unknown) > 0 {
 			return fmt.Errorf("project %s has no addon %s (available: %s)", project, strings.Join(unknown, ", "), namesOrNone(sub.Available))
 		}
-		next := append([]string{}, sub.Subscribed...)
-		seen := map[string]bool{}
-		for _, a := range next {
-			seen[a] = true
-		}
-		for _, a := range add {
-			if !seen[a] {
-				seen[a] = true
-				next = append(next, a)
+		next, _, err := editSubscription(sub.Subscribed, func(cur []string) []string {
+			return addMissing(cur, add)
+		}, func(next, expected []string) (*resty.Response, error) {
+			return api.SetSubscribedAddons(project, service, next, expected)
+		}, func() ([]string, error) {
+			sub, err := readSubscribedAddons(project, service)
+			if err != nil {
+				return nil, err
 			}
-		}
-		resp, err := api.SetSubscribedAddons(project, service, next)
-		if err := checkRespErr(resp, err); err != nil {
+			return sub.Subscribed, nil
+		})
+		if err != nil {
 			return err
 		}
 		fmt.Printf("subscribed %s/%s — now subscribed to: %s\n", project, service, strings.Join(next, ", "))
@@ -1793,18 +1792,18 @@ var addonUnsubscribeCmd = &cobra.Command{
 		if unknown := missingFrom(drop, sub.Subscribed); len(unknown) > 0 {
 			return fmt.Errorf("%s/%s is not subscribed to %s (subscribed to: %s)", project, service, strings.Join(unknown, ", "), namesOrNone(sub.Subscribed))
 		}
-		dropSet := map[string]bool{}
-		for _, a := range drop {
-			dropSet[a] = true
-		}
-		next := make([]string, 0, len(sub.Subscribed))
-		for _, a := range sub.Subscribed {
-			if !dropSet[a] {
-				next = append(next, a)
+		next, _, err := editSubscription(sub.Subscribed, func(cur []string) []string {
+			return missingFrom(cur, drop)
+		}, func(next, expected []string) (*resty.Response, error) {
+			return api.SetSubscribedAddons(project, service, next, expected)
+		}, func() ([]string, error) {
+			sub, err := readSubscribedAddons(project, service)
+			if err != nil {
+				return nil, err
 			}
-		}
-		resp, err := api.SetSubscribedAddons(project, service, next)
-		if err := checkRespErr(resp, err); err != nil {
+			return sub.Subscribed, nil
+		})
+		if err != nil {
 			return err
 		}
 		fmt.Printf("unsubscribed %s/%s — now subscribed to: %s\n", project, service,
@@ -1817,6 +1816,7 @@ var addonUnsubscribeCmd = &cobra.Command{
 var (
 	addonDeleteYes   bool
 	addonDeletePurge bool
+	addonDeleteForce bool
 )
 
 var addonDeleteCmd = &cobra.Command{
@@ -1827,7 +1827,11 @@ var addonDeleteCmd = &cobra.Command{
 'kuso project addon reattach' brings the addon back over them, and adding a new
 one under the same name is refused until they are removed. --purge-data
 removes them too. It also works after an earlier plain delete, to clear
-the data that delete kept. Purged data is gone for good.`,
+the data that delete kept. Purged data is gone for good.
+
+An addon that variables still reference (${{ db.KEY }}) is not deleted; the
+error names them. --force deletes it anyway: pods using those variables then
+don't start.`,
 	Example: `  kuso project addon delete shop db
   kuso project addon delete shop db --purge-data -y`,
 	Args: cobra.ExactArgs(2),
@@ -1843,7 +1847,7 @@ the data that delete kept. Purged data is gone for good.`,
 			return err
 		}
 		mounted := addonSubscribers(args[0], args[1])
-		resp, err := api.DeleteAddonWith(args[0], args[1], addonDeletePurge)
+		resp, err := api.DeleteAddonWith(args[0], args[1], addonDeletePurge, addonDeleteForce)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("delete addon: %w", err)
 		}
@@ -1930,8 +1934,8 @@ Keep it below what the provider actually leaves you: PlanetScale's 25-slot
 plan spends ~13 on its own roles, so 6 is safe there. 0 = the in-cluster
 default of 25.
 
-The pooler needs POSTGRES_USER and POSTGRES_PASSWORD among the keys above to
-build its userlist.`,
+The pooler signs in with POSTGRES_USER and POSTGRES_PASSWORD, or with the login
+in DATABASE_URL when those two are missing.`,
 	Args: cobra.ExactArgs(2),
 	Example: `  kuso project addon connect-external beacon pg --kind postgres --secret hetzner-pg-creds
   kuso project addon connect-external beacon pg --kind postgres --secret hetzner-pg-creds --key DATABASE_URL --key POSTGRES_HOST
@@ -2468,6 +2472,7 @@ func init() {
 	projectAddonCmd.AddCommand(addonDeleteCmd)
 	addonDeleteCmd.Flags().BoolVar(&deleteNow, "now", false, "delete right away instead of keeping it in the recycle bin")
 	addonDeleteCmd.Flags().BoolVarP(&addonDeleteYes, "yes", "y", false, "skip the confirmation prompt")
+	addonDeleteCmd.Flags().BoolVar(&addonDeleteForce, "force", false, "delete it although variables still reference it")
 	addonDeleteCmd.Flags().BoolVar(&addonDeletePurge, "purge-data", false, "also erase the addon's data volume and credentials (irreversible)")
 
 	projectAddonCmd.AddCommand(addonConnectExternalCmd)

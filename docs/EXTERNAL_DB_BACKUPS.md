@@ -47,6 +47,8 @@ Each dump has a `.manifest.json` beside it with its sha256 and size. Dumps are e
 
 The dump is produced with `pg_dump --clean --if-exists --no-owner --no-acl`, using a `pg_dump` whose major version matches the server's (the run fails rather than guess) — `--no-owner --no-acl` is necessary for most managed providers because their dumps strip `GRANT`/`REVOKE` commands you don't have permission to recreate on restore. PlanetScale, Neon, and Supabase all document this same flag.
 
+A provider may install extensions of its own. Restoring the dump needs a Postgres that has them too; the ones kuso runs don't have PlanetScale's `hypopg`, for example. Drop such an extension at the provider if nothing uses it ([more](BACKUP_RESTORE.md#extensions-and-objects-of-another-role-postgres)).
+
 ## Restoring
 
 ```bash

@@ -52,7 +52,7 @@ func (h *UpdaterHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	writeJSON(w, http.StatusOK, h.Svc.State())
+	writeJSON(w, http.StatusOK, h.Svc.FreshState(r.Context()))
 }
 
 // RefreshVersion forces a synchronous GH poll and returns the

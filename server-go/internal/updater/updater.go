@@ -140,6 +140,7 @@ type Service struct {
 	// startMu makes StartUpdateWith single-flight within this replica; the
 	// active-Job check covers other replicas and earlier calls.
 	startMu sync.Mutex
+	freshMu sync.Mutex
 
 	mu    sync.RWMutex
 	state State
@@ -199,6 +200,30 @@ func (s *Service) State() State {
 	defer s.mu.RUnlock()
 	cp := s.state
 	return cp
+}
+
+// FreshState is State, after a check when this replica's own is missing or
+// old: only the leader polls.
+func (s *Service) FreshState(ctx context.Context) State {
+	if !s.State().stale(s.Interval, time.Now()) {
+		return s.State()
+	}
+	s.freshMu.Lock()
+	defer s.freshMu.Unlock()
+	if s.State().stale(s.Interval, time.Now()) {
+		// A caller that goes away must not leave a failed check behind.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		s.pollOnce(ctx)
+	}
+	return s.State()
+}
+
+const retryFailedCheck = 5 * time.Minute
+
+func (st State) stale(every time.Duration, now time.Time) bool {
+	age := now.Sub(st.LastChecked)
+	return st.LastChecked.IsZero() || age > every+time.Minute || st.LastCheckError != "" && age > retryFailedCheck
 }
 
 // Refresh runs one synchronous poll against the GH releases endpoint
@@ -884,13 +909,18 @@ func (s *Service) StartUpdateWith(ctx context.Context, targetVersion string, opt
 		return "", fmt.Errorf("an update is already running (job %s)", active)
 	}
 
-	if targetVersion == "" && !s.State().NeedsUpdate {
+	if targetVersion == "" {
 		// The server rolls first, so an update that stopped after it leaves
 		// the activator or operator behind a server that is on latest.
-		if st, ok := s.Status(ctx); !ok || !unfinishedPhase(st.Phase) {
-			return "", errors.New("already on latest")
+		if st := s.FreshState(ctx); !st.NeedsUpdate {
+			if run, ok := s.Status(ctx); !ok || !unfinishedPhase(run.Phase) {
+				if st.LastCheckError != "" {
+					return "", fmt.Errorf("couldn't check for a newer release: %s", st.LastCheckError)
+				}
+				return "", errors.New("already on latest")
+			}
+			targetVersion = s.Current
 		}
-		targetVersion = s.Current
 	}
 
 	var m *Manifest
@@ -1360,7 +1390,8 @@ func resolveReleasePubKey() string {
 }
 
 // releasePubKeys lists the Ed25519 keys a release.json signature may
-// verify under. The embedded key is authoritative and always first.
+// verify under. The embedded keys (one a line in releasekey.pub: more than
+// one, so that one can be dropped when it leaks) are authoritative and first.
 // KUSO_RELEASE_PUBLIC_KEY lives in a Secret anyone with secret write in
 // the kuso namespace can edit, so it never replaces the embedded key: it
 // is trusted only when nothing is embedded (a dev build), or as an
@@ -1368,16 +1399,12 @@ func resolveReleasePubKey() string {
 // so explicitly. Either way verifyManifestSignature logs loudly when a
 // release verified under it.
 func releasePubKeys() []string {
-	var keys []string
-	embedded := strings.TrimSpace(string(embeddedReleaseKey))
-	if embedded != "" {
-		keys = append(keys, embedded)
-	}
+	keys := strings.Fields(string(embeddedReleaseKey))
 	env := strings.TrimSpace(getenv("KUSO_RELEASE_PUBLIC_KEY"))
-	if env == "" || env == embedded {
+	if env == "" || slices.Contains(keys, env) {
 		return keys
 	}
-	if embedded == "" || getenv("KUSO_RELEASE_PUBLIC_KEY_ROTATION") == "true" {
+	if len(keys) == 0 || getenv("KUSO_RELEASE_PUBLIC_KEY_ROTATION") == "true" {
 		keys = append(keys, env)
 	}
 	return keys
@@ -1445,7 +1472,7 @@ func (s *Service) verifyManifestSignature(ctx context.Context, assets []struct {
 	if err != nil {
 		return fmt.Errorf("%w: decode signature: %w", errRefused, err)
 	}
-	embedded := strings.TrimSpace(string(embeddedReleaseKey))
+	embedded := strings.Fields(string(embeddedReleaseKey))
 	for _, k := range keys {
 		pub, err := base64.StdEncoding.DecodeString(k)
 		if err != nil {
@@ -1455,9 +1482,9 @@ func (s *Service) verifyManifestSignature(ctx context.Context, assets []struct {
 			return fmt.Errorf("%w: public key wrong size: got %d want %d", errRefused, l, ed25519.PublicKeySize)
 		}
 		if ed25519.Verify(ed25519.PublicKey(pub), manifestBody, sig) {
-			if k != embedded && s.Logger != nil {
+			if !slices.Contains(embedded, k) && s.Logger != nil {
 				s.Logger.Warn("updater: release verified under KUSO_RELEASE_PUBLIC_KEY, NOT the key built into this binary",
-					"embedded", embedded != "")
+					"embedded", len(embedded) > 0)
 			}
 			return nil
 		}

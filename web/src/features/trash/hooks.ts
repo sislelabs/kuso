@@ -26,7 +26,7 @@ export function usePurgeTrash(project: string) {
   const qc = useQueryClient();
   return useMutation({
     meta: { skipGlobalErrorToast: true },
-    mutationFn: (item: TrashItem) => purgeTrash(project, item),
+    mutationFn: ({ item, force }: { item: TrashItem; force?: boolean }) => purgeTrash(project, item, force),
     onSettled: () => qc.invalidateQueries({ queryKey: trashQueryKey(project) }),
   });
 }

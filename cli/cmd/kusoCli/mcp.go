@@ -23,7 +23,8 @@ import (
 	"kuso/cmd/kusoCli/version"
 )
 
-// releaseKey is the Ed25519 key SHA256SUMS is signed with: a copy of
+// releaseKey holds the Ed25519 keys SHA256SUMS may be signed with, one a
+// line: a copy of
 // server-go/internal/updater/releasekey.pub (a test pins them together).
 //
 //go:embed releasekey.pub
@@ -288,16 +289,21 @@ func releaseAsset(ctx context.Context, ver, name string, limit int64) ([]byte, e
 
 // verifyReleaseSig checks a base64 Ed25519 signature made by the release
 // key (hack/release.sh signs SHA256SUMS like release.json).
-func verifyReleaseSig(key string, msg, sig []byte) error {
-	pub, err := base64.StdEncoding.DecodeString(strings.TrimSpace(key))
-	if err != nil || len(pub) != ed25519.PublicKeySize {
-		return fmt.Errorf("the embedded release key is invalid")
-	}
+func verifyReleaseSig(keys string, msg, sig []byte) error {
 	raw, err := base64.StdEncoding.DecodeString(string(bytes.Join(bytes.Fields(sig), nil)))
-	if err != nil || len(raw) != ed25519.SignatureSize || !ed25519.Verify(pub, msg, raw) {
+	if err != nil || len(raw) != ed25519.SignatureSize {
 		return fmt.Errorf("bad signature, refusing to install")
 	}
-	return nil
+	for _, k := range strings.Fields(keys) {
+		pub, err := base64.StdEncoding.DecodeString(k)
+		if err != nil || len(pub) != ed25519.PublicKeySize {
+			return fmt.Errorf("the embedded release key is invalid")
+		}
+		if ed25519.Verify(pub, msg, raw) {
+			return nil
+		}
+	}
+	return fmt.Errorf("bad signature, refusing to install")
 }
 
 func sumFor(sums []byte, asset string) string {

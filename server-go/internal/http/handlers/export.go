@@ -589,6 +589,10 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	proj := arch.project
+	if err := projects.CheckReservedProjectName(proj.Name); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
 
 	policy := r.URL.Query().Get("policy")
 	if policy == "" {
@@ -903,7 +907,11 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 				(pathHasPrefix(name, desiredName+"-") && pathHasSuffix(name, "-secrets")) {
 				continue
 			}
-			if _, err := h.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{}); apierrors.IsNotFound(err) {
+			sec, err := h.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
+			if err == nil && sec.Labels[kube.LabelProject] != desiredName {
+				out.Warnings = append(out.Warnings, fmt.Sprintf("env %s mounts secret %s, which was already on this cluster and isn't from the archive; check that it is meant for this project", importedEnvs[i].Name, name))
+			}
+			if apierrors.IsNotFound(err) {
 				out.Warnings = append(out.Warnings, fmt.Sprintf("env %s mounts secret %s, which the archive does not contain and this cluster does not have", importedEnvs[i].Name, name))
 			}
 		}

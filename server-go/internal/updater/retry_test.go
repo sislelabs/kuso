@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 )
@@ -17,7 +18,7 @@ func TestStartUpdate_LatestCanBeRetriedOnlyWhenUnfinished(t *testing.T) {
 	} {
 		s, cs := pinnedService(t, "v0.58.1", "v0.58.1")
 		// A breaking release blocks a first install, not finishing it.
-		s.state = State{Current: "v0.58.1", Latest: "v0.58.1", CanAutoUpgrade: false, BlockedReason: "breaking"}
+		s.state = State{LastChecked: time.Now(), Current: "v0.58.1", Latest: "v0.58.1", CanAutoUpgrade: false, BlockedReason: "breaking"}
 		if phase != "" {
 			if _, err := cs.CoreV1().ConfigMaps("kuso").Create(context.Background(), statusCM(phase), metav1.CreateOptions{}); err != nil {
 				t.Fatal(err)

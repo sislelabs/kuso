@@ -114,7 +114,7 @@ func (s *Service) addRestored(ctx context.Context, project, into string, src *ku
 		return nil, err
 	}
 	// An HA cluster's app role is no superuser either.
-	rs := &restoreSource{from: from, appRole: src.Spec.AppRole || src.Spec.HA, spec: src.Spec}
+	rs := &restoreSource{from: from, appRole: restoredAppRole(src, from.TargetTime) || src.Spec.HA, spec: src.Spec}
 	variant := src.Spec.Variant
 	if src.Spec.HA {
 		// The copy runs the official image, which has tags for a major only
@@ -230,6 +230,6 @@ func (s *Service) haHasVector(ctx context.Context, ns, fqn string) bool {
 		return false
 	}
 	out, _, err := s.execInPod(ctx, ns, pod, "postgres", []string{"sh", "-c",
-		`PGDATABASE="$1" psql -X -h "${PGHOST:-/var/run/postgresql}" -U postgres -tAqc "SELECT 1 FROM pg_catalog.pg_extension WHERE extname = 'vector'"`, "sh", db})
+		`PGDATABASE="$1" PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h "${PGHOST:-/var/run/postgresql}" -U postgres -tAqc "SELECT 1 FROM pg_extension WHERE extname = 'vector'"`, "sh", db})
 	return err == nil && strings.TrimSpace(out) == "1"
 }

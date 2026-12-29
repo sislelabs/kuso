@@ -17,6 +17,8 @@ const SSO_ERRORS: Record<string, string> = {
     "An account with this username or email already exists and isn't linked to this sign-in. Sign in with its password, or ask an admin.",
   no_email:
     'The provider didn\'t share a verified email address, so no account was created. On GitHub, verify one under Settings > Emails, then try again. If you have one, ask an admin to check that the GitHub App has the account permission "Email addresses: Read-only".',
+  no_id:
+    'The provider sent no stable user id, so kuso can\'t tell accounts apart. An admin has to point OAUTH2_CLIENT_USER_INFO_URL at an endpoint that returns "sub" or "id".',
 };
 
 // ssoErrorMessage words the ?error= the server puts on /login after a failed

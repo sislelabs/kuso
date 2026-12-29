@@ -99,3 +99,24 @@ func TestHAPostgresChart_OptInSettings(t *testing.T) {
 		}
 	}
 }
+
+// One pooler pod made its node a single point of failure in front of a
+// database that fails over, and the pool size was stored but never used.
+func TestHAPostgresChart_PoolerSurvivesANode(t *testing.T) {
+	for _, c := range []struct {
+		sets []string
+		want []string
+	}{
+		{nil, []string{"\n  instances: 2\n"}},
+		{[]string{"pooler.poolSize=5"}, []string{"\n  instances: 2\n", `default_pool_size: "3"`}},
+		{[]string{"pooler.poolSize=5", "singleNode=true"}, []string{"\n  instances: 1\n", `default_pool_size: "5"`}},
+		{[]string{"stopped=true"}, []string{"\n  instances: 0\n"}},
+	} {
+		doc := haDoc(helmTemplateAddon(t, "postgres", append([]string{"ha=true", "pooler.enabled=true"}, c.sets...)...), "Pooler", "test-addon-pooler")
+		for _, want := range c.want {
+			if !strings.Contains(doc, want) {
+				t.Errorf("%v: no %q in\n%s", c.sets, want, doc)
+			}
+		}
+	}
+}

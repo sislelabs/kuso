@@ -91,7 +91,7 @@ spec:
         # values — we want the token inline in `authorization { ... }`
         # which doesn't expand env. Pre-process to /etc/nats/nats.conf.
         - name: render-conf
-          image: alpine:3.24
+          image: busybox:1.38
           {{- include "kusoaddon.containerSecurityContext" . | nindent 10 }}
           command: ["/bin/sh", "-c"]
           args:

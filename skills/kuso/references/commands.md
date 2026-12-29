@@ -41,7 +41,7 @@ kuso logs search <project> [service] --q "<query>" [--since 1h] [--limit 100]
                                                 # full-text search the persisted archive
                                                 # query is the --q FLAG, NOT positional
                                                 # repeat -q for lines with ANY of them: -q OOMKilled -q ECONNRESET
-                                                # build pods are archived too: the [project/service/env/pod] tag says which pod a match came from
+                                                # build output is not in it: read that with kuso logs --build <id>
 
 # Builds  (NB: a normal `git push`/merge to a tracked branch already deploys —
 #          these are for OUT-OF-BAND rebuilds, not the normal ship flow.)
@@ -687,6 +687,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso project addon connect-instance <project> <name>`: Provision a per-project database on an instance-shared server (admin must register the server via instance secrets first)
 - `kuso project addon delete <project> <name>`: Delete an addon (its data volume and credentials are kept unless --purge-data)
 - `kuso project addon events <project> <name>`: List recent kube events for an addon's pods, workload and volume
+- `kuso project addon harden-role <project> <name>`: Take the superuser away from the role apps use on an older postgres addon
 - `kuso project addon list <project> [service]`: List a project's addons, or which ones a service is subscribed to
 - `kuso project addon logs <project> <name>`: Show an addon's recent log lines, including the run before a restart
 - `kuso project addon placement`: Pin an addon to specific nodes (editor)

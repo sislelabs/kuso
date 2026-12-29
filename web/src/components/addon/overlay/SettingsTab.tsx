@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/select";
 import { useState } from "react";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
 import {
+  addonReferencedReason,
   deleteAddon,
   disableAddonPublicTCP,
   enableAddonPublicTCP,
@@ -18,6 +19,7 @@ import {
   type UpdateAddonBody,
 } from "@/features/projects";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { api } from "@/lib/api-client";
@@ -86,9 +88,10 @@ export function SettingsTab({
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [purgeData, setPurgeData] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const short = serviceShortName(project, addon);
   const del = useMutation({
-    mutationFn: () => deleteAddon(project, addon, purgeData),
+    mutationFn: () => deleteAddon(project, addon, { purgeData, force: refusal !== null }),
     onSuccess: (binned) => {
       toastDeleted({ what: `Addon ${short}`, binned, qc });
       qc.invalidateQueries({ queryKey: ["projects", project] });
@@ -97,7 +100,11 @@ export function SettingsTab({
       qc.invalidateQueries({ queryKey: ["addons", project] });
       onClose();
     },
-    onError: (e) => toastError(e, "Delete failed"),
+    onError: (e) => {
+      const reason = addonReferencedReason(e);
+      setRefusal(reason);
+      if (!reason) toastError(e, "Delete failed");
+    },
   });
   // An external addon is a pointer to someone else's database. kuso runs no
   // pod for it, so everything that configures a pod — placement, public TCP,
@@ -145,6 +152,7 @@ export function SettingsTab({
           className="mt-3"
           onClick={() => {
             setPurgeData(false);
+            setRefusal(null);
             setConfirming(true);
           }}
         >
@@ -156,10 +164,14 @@ export function SettingsTab({
           title={isExternal ? `Disconnect ${short}?` : `Delete ${short}?`}
           body={
             isExternal ? (
-              <p>{lost}</p>
+              <div className="space-y-2">
+                <p>{lost}</p>
+                {refusal && <Callout tone="danger">{refusal}</Callout>}
+              </div>
             ) : (
               <div className="space-y-2">
                 <p>{lost}</p>
+                {refusal && <Callout tone="danger">{refusal}</Callout>}
                 <label className="flex items-center gap-2 text-xs">
                   <input
                     type="checkbox"
@@ -178,7 +190,7 @@ export function SettingsTab({
             )
           }
           typeToConfirm={short}
-          confirmLabel={isExternal ? "Disconnect" : purgeData ? "Delete with data" : "Delete"}
+          confirmLabel={refusal ? "Delete anyway" : isExternal ? "Disconnect" : purgeData ? "Delete with data" : "Delete"}
           pending={del.isPending}
           onConfirm={() => del.mutate()}
           onCancel={() => setConfirming(false)}

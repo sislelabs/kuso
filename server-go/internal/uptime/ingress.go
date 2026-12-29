@@ -98,11 +98,12 @@ func ingressURL(base, target string) string {
 }
 
 // sampleIngress picks up to ingressSample targets that answered
-// in-cluster this tick and have a public host.
+// in-cluster this tick and have a public host. One that may sleep is left
+// out: scale-down counts the probe as traffic.
 func sampleIngress(targets []Target, results map[string]Result) []Target {
 	var out []Target
 	for _, t := range targets {
-		if t.Host == "" || t.Disabled || t.Paused != "" || t.Unknown {
+		if t.Host == "" || t.MaySleep || t.Disabled || t.Paused != "" || t.Unknown {
 			continue
 		}
 		if r, ok := results[t.Key()]; ok && r.OK {

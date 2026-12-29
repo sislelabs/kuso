@@ -30,6 +30,11 @@ type Policy struct {
 // Eligible reports whether the env may be scaled to zero once idle.
 func (p Policy) Eligible() bool { return p.Allowed && !p.Stopped }
 
+// MaySleep reports whether the env is scaled to zero when it gets no traffic.
+func MaySleep(proj *kube.KusoProject, svc *kube.KusoService, env *kube.KusoEnvironment) bool {
+	return resolvePolicy(proj, svc, env).Allowed
+}
+
 // resolvePolicy applies the sleep policy. proj may be nil (not found).
 func resolvePolicy(proj *kube.KusoProject, svc *kube.KusoService, env *kube.KusoEnvironment) Policy {
 	p := Policy{

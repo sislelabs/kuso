@@ -9,11 +9,12 @@ import (
 	"os"
 	"sort"
 	"strconv"
-	"strings"
 	"sync"
 	"time"
 
 	"golang.org/x/sync/singleflight"
+
+	"kuso/server/internal/kube"
 )
 
 const (
@@ -137,7 +138,7 @@ func (h *ProjectsHandler) Pulse(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if h.Kube != nil {
-		envProject := map[string]string{}
+		traefik := map[string]bool{}
 		envs, lerr := h.envs(ctx)
 		if lerr != nil {
 			h.Logger.Warn("projects pulse: list envs", "err", lerr)
@@ -145,14 +146,16 @@ func (h *ProjectsHandler) Pulse(w http.ResponseWriter, r *http.Request) {
 		for i := range envs {
 			e := &envs[i]
 			if _, ok := namespaces[e.ns]; ok && projects[e.project] {
-				envProject[e.ns+"-"+e.name] = e.project
+				for _, svc := range kube.TraefikServices(e.ns, e.name) {
+					traefik[svc] = true
+				}
 			}
 		}
 		series, perr := cachedTrafficBySeries(ctx, now)
 		if perr != nil {
 			h.Logger.Warn("projects pulse: prometheus", "err", perr)
 		} else {
-			out.Requests = sumVisibleTraffic(series, envProject)
+			out.Requests = sumVisibleTraffic(series, traefik)
 			out.RequestsAvailable = true
 		}
 	}
@@ -183,32 +186,12 @@ func (h *ProjectsHandler) Pulse(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// traefikServiceEnv turns Traefik's service label,
-// "<namespace>-<env>-<port>@kubernetes", into "<namespace>-<env>". A
-// sleep-enabled env is routed through its "<env>-activator" Service, so
-// that suffix is dropped too.
-func traefikServiceEnv(label string) (string, bool) {
-	base, ok := strings.CutSuffix(label, "@kubernetes")
-	if !ok {
-		return "", false
-	}
-	i := strings.LastIndexByte(base, '-')
-	if i <= 0 {
-		return "", false
-	}
-	return strings.TrimSuffix(base[:i], "-activator"), true
-}
-
-// sumVisibleTraffic adds up the series whose env belongs to a visible
-// project and converts requests/s to requests/min.
-func sumVisibleTraffic(series map[string][][2]float64, envProject map[string]string) [][2]float64 {
+// sumVisibleTraffic adds up the series of the given Traefik services and
+// converts requests/s to requests/min.
+func sumVisibleTraffic(series map[string][][2]float64, visible map[string]bool) [][2]float64 {
 	totals := map[float64]float64{}
 	for label, points := range series {
-		env, ok := traefikServiceEnv(label)
-		if !ok {
-			continue
-		}
-		if _, mine := envProject[env]; !mine {
+		if !visible[label] {
 			continue
 		}
 		for _, p := range points {

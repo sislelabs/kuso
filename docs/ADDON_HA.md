@@ -78,7 +78,19 @@ From the operator's side what changes:
 - The `READONLY_DATABASE_URL` key is added for apps that want to
   send read traffic to a replica.
 - With `--pooler`, `POOLER_URL` uses port 5432 (CNPG's PgBouncer), not
-  the 6432 of a single-node addon.
+  the 6432 of a single-node addon. Two pooler pods run, so losing a node
+  doesn't take the pooler with it (one with `singleNode`). `--pool-size`
+  is split between them.
+
+### Connection pooler
+
+`POOLER_URL` goes through PgBouncer in transaction mode, on HA and
+single-node addons alike. PgBouncer ignores `search_path`,
+`statement_timeout` and `idle_in_transaction_session_timeout` when they
+come as startup parameters (`?options=` or driver settings). An app that
+picks its schema by `search_path` therefore gets the default schema. Set
+it on the role instead (`ALTER ROLE kuso SET search_path = app`), qualify
+the names, or use `DATABASE_URL`.
 
 ## Operational notes
 
@@ -110,15 +122,16 @@ returns before a standby has it, so when the primary's node dies, the
 commits of its last moments can be lost.
 
 Apps using a long-lived connection pool see `connection reset`
-during the switchover. Use a driver retry policy
-(`pgx.WithReconnectOnError` / pgbouncer / your ORM's "retry on
-disconnect") to ride through cleanly. Apps that already do per-
-request connection acquisition won't notice.
+during the switchover. Retry failed queries on a fresh connection (most
+pools and ORMs have a setting for it; pgx's pool opens a new connection
+by itself, but the failed query is yours to repeat). Apps that already do
+per-request connection acquisition won't notice.
 
 **Backups.** The scheduled `pg_dump`, restores and restore drills work as on a
 single-node addon, against the `<addon>-rw` Service. For a drill, kuso makes the
 scratch database (and any extension only a superuser may create) on the primary
-first, since the addon's own user can't.
+first, since the addon's own user can't. The nightly
+[restore test](BACKUP_RESTORE.md#nightly-restore-tests) covers HA addons too.
 
 **Point-in-time recovery.** `kuso addon-backup pitr enable` works on an HA addon
 running Postgres 16 to 18; see [BACKUP_RESTORE.md](BACKUP_RESTORE.md). The
