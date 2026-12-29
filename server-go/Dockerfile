@@ -133,6 +133,9 @@ RUN apk add --no-cache postgresql16-client postgresql17-client postgresql18-clie
     addgroup -S kuso && adduser -S -G kuso kuso
 
 COPY --from=build /out/kuso-server /usr/local/bin/kuso-server
+# licenses/ holds THIRD_PARTY_NOTICES in a release build.
+COPY LICENSE NOTICE /usr/share/doc/kuso/
+COPY licenses /usr/share/doc/kuso/licenses
 
 # Pre-create the data directory writable by the kuso user. In a
 # deployment this is typically a PVC mount; the default lets the

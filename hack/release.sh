@@ -999,6 +999,18 @@ else
   cp hack/install-cli.sh server-go/internal/installscripts/scripts/install-cli.sh
 fi
 
+# ---- 3c. third-party notices ----------------------------------------
+#
+# The licences of the Go modules and npm packages in what we ship ask for
+# their text to go along. In the build context for the server image, and a
+# release asset for the binaries.
+NOTICES=licenses/THIRD_PARTY_NOTICES
+if [[ "$DRY_RUN" == "1" ]]; then
+  dry "python3 hack/third-party-notices.py ${NOTICES}"
+else
+  python3 hack/third-party-notices.py "$NOTICES" || fail "could not collect the third-party licence notices"
+fi
+
 # image_has_platforms REF PLATFORM... succeeds when REF is a multi-arch
 # index that carries every PLATFORM. A single-arch tag fails, which is
 # what makes the build steps below re-push an amd64-only tag as multi-arch.
@@ -2013,7 +2025,7 @@ if [[ "${KUSO_RELEASE_GH:-0}" == "1" ]]; then
           fail "couldn't create GH release after 3 tries"
         fi
       fi
-      ALL_ASSETS=( "$DIST_DIR/release.json" "$DIST_DIR/crds.yaml" "$DIST_DIR/upgrade-manifests.yaml" "$DIST_DIR/install-manifests.tar.gz" "${CLI_ASSETS[@]}" )
+      ALL_ASSETS=( "$DIST_DIR/release.json" "$DIST_DIR/crds.yaml" "$DIST_DIR/upgrade-manifests.yaml" "$DIST_DIR/install-manifests.tar.gz" "$NOTICES" "${CLI_ASSETS[@]}" )
       # Upload the signature too when present.
       if [[ -f "$DIST_DIR/release.json.sig" ]]; then
         ALL_ASSETS+=( "$DIST_DIR/release.json.sig" )
