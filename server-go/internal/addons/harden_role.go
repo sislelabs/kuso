@@ -34,6 +34,10 @@ const (
 	hardenNewRole = "kuso_app_new"
 	hardenTmpRole = "kuso_harden_tmp"
 	hardenBudget  = 15 * time.Minute
+
+	hardenPlain = "NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"
+	// hardenPowerful selects the roles (p) that are superuser or as good as.
+	hardenPowerful = `SELECT 1 FROM pg_roles p WHERE (p.rolsuper OR p.rolname IN ('pg_execute_server_program', 'pg_read_server_files', 'pg_write_server_files'))`
 )
 
 // HardenRoleLoss is one thing the apps can do now and could not afterwards.
@@ -51,7 +55,9 @@ type HardenRoleReport struct {
 	Databases []string         `json:"databases,omitempty"`
 	Objects   int              `json:"objects"`
 	Loses     []HardenRoleLoss `json:"loses"`
-	Message   string           `json:"message"`
+	// Blocked says what has to change first; nothing runs until then.
+	Blocked string `json:"blocked,omitempty"`
+	Message string `json:"message"`
 }
 
 // HardenRoleOptions tune HardenRole. Undo makes the app's role a superuser
@@ -69,6 +75,8 @@ type hardenInventory struct {
 	SecurityDefiner   []string `json:"securityDefiner"`
 	ForcedRLS         []string `json:"forcedRLS"`
 	EventTriggers     []string `json:"eventTriggers"`
+	FiringTriggers    []string `json:"firingTriggers"`
+	Superusers        []string `json:"superusers"`
 	AllTables         []string `json:"allTables"`
 	Subscriptions     []string `json:"subscriptions"`
 	Foreign           []string `json:"foreign"`
@@ -85,7 +93,7 @@ SELECT x.c, x.oid FROM (
   SELECT 'pg_namespace'::regclass AS c, oid, nspowner AS ow FROM pg_namespace WHERE nspname !~ '^pg_'
   UNION ALL SELECT 'pg_class'::regclass, r.oid, relowner FROM pg_class r WHERE relkind IN ('r','p','v','m','f','S') AND relpersistence <> 't'
     AND NOT (relkind = 'S' AND EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_class'::regclass AND d.objid = r.oid AND d.refclassid = 'pg_class'::regclass AND d.deptype IN ('a','i')))
-  UNION ALL SELECT 'pg_proc'::regclass, oid, proowner FROM pg_proc
+  UNION ALL SELECT 'pg_proc'::regclass, oid, proowner FROM pg_proc WHERE NOT EXISTS (SELECT 1 FROM pg_event_trigger t WHERE t.evtfoid = pg_proc.oid)
   UNION ALL SELECT 'pg_type'::regclass, t.oid, typowner FROM pg_type t WHERE typtype IN ('e','d','r') OR (typtype = 'b' AND typcategory <> 'A')
     OR (typtype = 'c' AND EXISTS (SELECT 1 FROM pg_class r WHERE r.oid = t.typrelid AND r.relkind = 'c'))
   UNION ALL SELECT 'pg_collation'::regclass, oid, collowner FROM pg_collation
@@ -115,6 +123,9 @@ SELECT json_build_object(
      WHERE p.oid >= 16384 AND p.proowner = 10 AND p.prosecdef
        AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_proc'::regclass AND d.objid = p.oid AND d.deptype = 'e')),
   'forcedRLS', (SELECT coalesce(json_agg(oid::regclass::text ORDER BY 1), '[]') FROM pg_class WHERE relowner = 10 AND relrowsecurity AND relforcerowsecurity),
+  'superusers', (SELECT coalesce(json_agg(rolname ORDER BY 1), '[]') FROM pg_roles WHERE rolsuper AND oid <> 10 AND rolname NOT IN ('kuso', '` + hardenNewRole + `', '` + hardenTmpRole + `')),
+  'firingTriggers', (SELECT coalesce(json_agg(evtname ORDER BY 1), '[]') FROM pg_event_trigger e WHERE evtenabled <> 'D'
+     AND NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_event_trigger'::regclass AND d.objid = e.oid AND d.deptype = 'e')),
   'eventTriggers', (SELECT coalesce(json_agg(evtname ORDER BY 1), '[]') FROM pg_event_trigger e
      WHERE NOT EXISTS (SELECT 1 FROM pg_depend d WHERE d.classid = 'pg_event_trigger'::regclass AND d.objid = e.oid AND d.deptype = 'e')),
   'allTables', (SELECT coalesce(json_agg(pubname ORDER BY 1), '[]') FROM pg_publication WHERE puballtables),
@@ -144,14 +155,34 @@ func hardenLosses(inv []hardenInventory) []HardenRoleLoss {
 	add("Creating or replacing functions in an untrusted language; these keep working", func(i hardenInventory) []string { return i.Untrusted })
 	add("SECURITY DEFINER functions that relied on superuser rights: they run as the plain role now", func(i hardenInventory) []string { return i.SecurityDefiner })
 	add("Bypassing row security on tables that force it: their policies now apply to the app", func(i hardenInventory) []string { return i.ForcedRLS })
-	add("Changing these event triggers; they keep firing", func(i hardenInventory) []string { return i.EventTriggers })
+	add("Changing or enabling these event triggers", func(i hardenInventory) []string { return i.EventTriggers })
 	add("Changing these FOR ALL TABLES publications; they keep publishing", func(i hardenInventory) []string { return i.AllTables })
 	add("Changing these subscriptions; they keep replicating", func(i hardenInventory) []string { return i.Subscriptions })
 	add("Creating foreign data wrappers, and reading through one without a user mapping that has a password", func(i hardenInventory) []string { return i.Foreign })
 	add("Logical replication: a reader of these slots (change data capture) that signs in as kuso stops", func(i hardenInventory) []string { return i.ReplicationSlots })
 	add("Creating or changing roles, and seeing tables these roles own unless they grant it", func(i hardenInventory) []string { return append(slices.Clone(i.OtherRoles), i.OthersObjects...) })
-	add("Settings only a superuser may change in a session", func(i hardenInventory) []string { return i.SuperuserSettings })
+	add("Role settings only a superuser may set; they are not carried over", func(i hardenInventory) []string { return i.SuperuserSettings })
 	return append(out, HardenRoleLoss{What: "Creating databases and roles, reading other sessions' queries, and superuser-only settings such as session_replication_role (pg_restore --disable-triggers, some fixtures loaders)"})
+}
+
+// hardenBlocked names what would leave the app a way back to superuser. An
+// event trigger fires in kuso's own superuser sessions, and what its function
+// calls belongs to the app afterwards. A second superuser role was made by the
+// app's old one, so its password may be known too.
+func hardenBlocked(inv []hardenInventory) string {
+	var triggers, supers []string
+	for _, i := range inv {
+		triggers = append(triggers, i.FiringTriggers...)
+		supers = append(supers, i.Superusers...)
+	}
+	var out []string
+	if len(triggers) > 0 {
+		out = append(out, "drop these event triggers or disable them (ALTER EVENT TRIGGER ... DISABLE), as they would run the app's code as the superuser: "+strings.Join(triggers, ", "))
+	}
+	if slices.Sort(supers); len(supers) > 0 {
+		out = append(out, "take SUPERUSER from these other roles or drop them: "+strings.Join(slices.Compact(supers), ", "))
+	}
+	return strings.Join(out, "; ")
 }
 
 // HardenRole makes the app's role of a single-node Postgres addon a plain one.
@@ -210,7 +241,14 @@ func (s *Service) HardenRole(ctx context.Context, project, name string, opts Har
 			rep.Objects += i.Objects
 			inv = append(inv, i)
 		}
-		rep.Databases, rep.Loses = dbs, hardenLosses(inv)
+		rep.Databases, rep.Loses, rep.Blocked = dbs, hardenLosses(inv), hardenBlocked(inv)
+	}
+	if rep.Blocked != "" {
+		if !opts.DryRun {
+			return nil, fmt.Errorf("%w: %s", ErrConflict, rep.Blocked)
+		}
+		rep.Message = "can't be converted yet: " + rep.Blocked
+		return rep, nil
 	}
 	if opts.DryRun {
 		rep.Message = fmt.Sprintf("would make kuso a plain role that owns the %d objects of %s. The database restarts once (some seconds without it). Password and DATABASE_URL stay the same", rep.Objects, strings.Join(dbs, ", "))
@@ -248,7 +286,7 @@ func (s *Service) HardenRole(ctx context.Context, project, name string, opts Har
 			return nil, err
 		}
 	} else if h.appIsSuper {
-		if _, err := h.psql(ctx, "postgres", `ALTER ROLE kuso NOSUPERUSER`); err != nil {
+		if _, err := h.psql(ctx, "postgres", `ALTER ROLE kuso `+hardenPlain); err != nil {
 			return nil, err
 		}
 	}
@@ -399,7 +437,7 @@ FROM (` + hardenOwned + `) o, LATERAL pg_identify_object(o.c, o.oid, 0) i`
 // was created since, is one transaction.
 func (h *hardener) convert(ctx context.Context, db string, dbs []string, appPw, adminPw string) error {
 	setup := ""
-	for _, r := range []struct{ name, attrs string }{{hardenNewRole, "NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS"}, {hardenTmpRole, "LOGIN SUPERUSER"}} {
+	for _, r := range []struct{ name, attrs string }{{hardenNewRole, "NOLOGIN " + hardenPlain}, {hardenTmpRole, "LOGIN SUPERUSER"}} {
 		setup += fmt.Sprintf(`SELECT 'CREATE ROLE %s %s' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '%s') \gexec`+"\n", r.name, r.attrs, r.name)
 	}
 	if _, err := h.psql(ctx, "postgres", setup); err != nil {
@@ -418,10 +456,14 @@ SET LOCAL lock_timeout = '10s';
 -- settings, memberships and default privileges of the old role
 SELECT format('SELECT set_config(%L, %L, true)', split_part(c, '=', 1), substr(c, strpos(c, '=') + 1)),
        format('ALTER ROLE `+hardenNewRole+`%s SET %I FROM CURRENT', CASE WHEN s.setdatabase = 0 THEN '' ELSE format(' IN DATABASE %I', (SELECT datname FROM pg_database WHERE oid = s.setdatabase)) END, split_part(c, '=', 1))
-FROM pg_db_role_setting s, unnest(s.setconfig) c WHERE s.setrole = 10 \gexec
+FROM pg_db_role_setting s, unnest(s.setconfig) c WHERE s.setrole = 10
+  AND NOT EXISTS (SELECT 1 FROM pg_settings g WHERE g.name = split_part(c, '=', 1) AND g.context <> 'user') \gexec
 SET LOCAL search_path = pg_catalog;
 SET LOCAL statement_timeout = 0;
-SELECT format('GRANT %I TO `+hardenNewRole+`', pg_get_userbyid(roleid)) FROM pg_auth_members WHERE member = 10 AND roleid <> (SELECT oid FROM pg_roles WHERE rolname = '`+hardenNewRole+`') \gexec
+SELECT format('REVOKE %I FROM `+hardenNewRole+`', pg_get_userbyid(roleid)) FROM pg_auth_members m WHERE member = (SELECT oid FROM pg_roles WHERE rolname = '`+hardenNewRole+`')
+  AND EXISTS (`+hardenPowerful+` AND pg_has_role(m.roleid, p.oid, 'MEMBER')) \gexec
+SELECT format('GRANT %I TO `+hardenNewRole+`', pg_get_userbyid(roleid)) FROM pg_auth_members m WHERE member = 10 AND roleid <> (SELECT oid FROM pg_roles WHERE rolname = '`+hardenNewRole+`')
+  AND NOT EXISTS (`+hardenPowerful+` AND pg_has_role(m.roleid, p.oid, 'MEMBER')) \gexec
 SELECT format('GRANT `+hardenNewRole+` TO %I', pg_get_userbyid(member)) FROM pg_auth_members WHERE roleid = 10 \gexec
 SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE `+hardenNewRole+` %s GRANT %s ON %s TO %s', CASE WHEN d.defaclnamespace = 0 THEN '' ELSE format('IN SCHEMA %I', d.defaclnamespace::regnamespace::text) END,
   x.privilege_type, CASE d.defaclobjtype WHEN 'r' THEN 'TABLES' WHEN 'S' THEN 'SEQUENCES' WHEN 'f' THEN 'FUNCTIONS' WHEN 'T' THEN 'TYPES' WHEN 'n' THEN 'SCHEMAS' END,
@@ -432,7 +474,13 @@ ALTER SCHEMA public OWNER TO `+hardenNewRole+`;
 ALTER ROLE kuso RENAME TO postgres;
 ALTER ROLE postgres PASSWORD `+pq.QuoteLiteral(adminPw)+`;
 ALTER ROLE `+hardenNewRole+` RENAME TO kuso;
-ALTER ROLE kuso LOGIN PASSWORD `+pq.QuoteLiteral(appPw)+`;
+-- Attributes again: the role may have been there before this ran.
+ALTER ROLE kuso `+hardenPlain+` LOGIN PASSWORD `+pq.QuoteLiteral(appPw)+`;
+DO $kuso$ BEGIN
+  IF EXISTS (`+hardenPowerful+` AND pg_has_role('kuso', p.oid, 'MEMBER')) THEN
+    RAISE EXCEPTION 'the new role kuso still reaches superuser rights through a role it is a member of';
+  END IF;
+END $kuso$;
 COMMIT;
 `)
 	if err != nil {

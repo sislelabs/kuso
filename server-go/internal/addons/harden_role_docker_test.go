@@ -3,6 +3,7 @@ package addons
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -91,6 +92,19 @@ func TestHardenRole_Docker(t *testing.T) {
 				return err == nil
 			}
 
+			// Ways an app that is superuser today could keep the rights.
+			must("shop", `CREATE ROLE kuso_app_new SUPERUSER LOGIN PASSWORD 'planted'; GRANT pg_execute_server_program TO kuso_app_new;
+				CREATE ROLE side; GRANT pg_execute_server_program TO side; GRANT side TO kuso; ALTER ROLE kuso SET log_statement = 'none';
+				CREATE FUNCTION trg() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN END'; CREATE EVENT TRIGGER et ON ddl_command_end EXECUTE FUNCTION trg();
+				CREATE ROLE backdoor SUPERUSER LOGIN PASSWORD 'x'`, "")
+			if r := harden(HardenRoleOptions{DryRun: true}); !strings.Contains(r.Blocked, "et") || !strings.Contains(r.Blocked, "backdoor") {
+				t.Fatalf("blocked = %q", r.Blocked)
+			}
+			if _, err := s.HardenRole(ctx, "alpha", "db", HardenRoleOptions{}); !errors.Is(err, ErrConflict) || !shell() {
+				t.Fatalf("converted next to an event trigger and a second superuser: %v", err)
+			}
+			must("shop", `ALTER EVENT TRIGGER et DISABLE; DROP ROLE backdoor`, "")
+
 			dry := harden(HardenRoleOptions{DryRun: true})
 			named := fmt.Sprint(dry.Loses)
 			if dry.Changed || dry.State != "superuser" || dry.Objects < 15 || !strings.Contains(named, "pageinspect") || strings.Contains(named, "hstore") ||
@@ -107,7 +121,10 @@ func TestHardenRole_Docker(t *testing.T) {
 			if shell() {
 				t.Fatal("the app can still run programs in the database pod")
 			}
-			must("shop", `SELECT rolsuper FROM pg_roles WHERE rolname = current_user`, "f")
+			if out, err := app("shop", `CREATE OR REPLACE FUNCTION billing.trg() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN END'`); err == nil {
+				t.Fatalf("the app owns an event trigger's function: %s", out)
+			}
+			must("shop", `SELECT rolsuper OR rolcreaterole OR rolcreatedb OR pg_has_role('pg_execute_server_program', 'MEMBER') FROM pg_roles WHERE rolname = current_user`, "f")
 			must("shop", `SHOW search_path`, "billing, public")
 			must("shop", `SHOW work_mem`, "7MB")
 			must("shop", `ALTER TABLE invoices ADD COLUMN note text; ALTER TABLE "Odd Name" ADD x int; ALTER TYPE state ADD VALUE 'paid'`, "")

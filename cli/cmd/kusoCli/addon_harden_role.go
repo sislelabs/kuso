@@ -18,6 +18,7 @@ type hardenRoleReport struct {
 		What  string   `json:"what"`
 		Names []string `json:"names"`
 	} `json:"loses"`
+	Blocked string `json:"blocked"`
 	Message string `json:"message"`
 }
 
@@ -68,6 +69,9 @@ role never was a superuser.`,
 					fmt.Fprintf(os.Stderr, "    here: %s\n", strings.Join(l.Names, ", "))
 				}
 			}
+		}
+		if plan.Blocked != "" {
+			return fmt.Errorf("%s", plan.Message)
 		}
 		if hardenRoleDryRun {
 			fmt.Println(plan.Message)
