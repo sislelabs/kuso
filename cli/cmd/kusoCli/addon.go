@@ -25,6 +25,7 @@ var (
 	addonUpdateDatabase    string
 	addonUpdateHA          bool
 	addonUpdateTLS         string
+	addonUpdateSync        string
 	addonSecretReveal      bool
 	addonSecretKeysOnly    bool
 )
@@ -254,9 +255,16 @@ func validateAddonTLSFlag(v string) error {
 	return nil
 }
 
+func validateSyncReplicationFlag(v string) error {
+	if v != "off" && v != "preferred" && v != "required" {
+		return fmt.Errorf("--sync-replication must be \"off\", \"preferred\" or \"required\", got %q", v)
+	}
+	return nil
+}
+
 var addonUpdateCmd = &cobra.Command{
 	Use:   "update <project> <addon>",
-	Short: "Update a live addon's spec (version, size, HA, storage, database, tls)",
+	Short: "Update a live addon's spec (version, size, HA, storage, database, tls, sync replication)",
 	Long: `Patch an addon's spec. Only the flags you pass are changed. Some fields
 trigger a rolling restart of the addon pod.
 
@@ -268,10 +276,17 @@ addon upgrade' to move a Postgres to a newer major.
 --tls flips in-cluster wire TLS on a postgres addon: the DB pod restarts
 serving (or dropping) TLS and the conn secret re-renders with the matching
 sslmode. Subscribed services keep the OLD sslmode until their pods restart —
-redeploy or restart them after the flip.`,
+redeploy or restart them after the flip. An HA Postgres always serves TLS, so
+there only the connection URLs change and the database doesn't restart.
+
+--sync-replication makes a commit on an HA Postgres wait until a standby has
+it, so a failover loses no acknowledged commit. 'preferred' goes on without a
+standby when none is up; 'required' stops writes until one is back. Nothing
+restarts.`,
 	Example: `  kuso project addon update beacon beacon-postgres --storage-size 50Gi
   kuso project addon update beacon beacon-cache --size medium
-  kuso project addon update beacon beacon-postgres --tls require`,
+  kuso project addon update beacon beacon-postgres --tls require
+  kuso project addon update beacon beacon-postgres --sync-replication required`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
@@ -306,8 +321,15 @@ redeploy or restart them after the flip.`,
 			req.TLS = &addonUpdateTLS
 			changed = true
 		}
+		if cmd.Flags().Changed("sync-replication") {
+			if err := validateSyncReplicationFlag(addonUpdateSync); err != nil {
+				return err
+			}
+			req.SyncReplication = &addonUpdateSync
+			changed = true
+		}
 		if !changed {
-			return fmt.Errorf("pass at least one of --version --size --storage-size --database --ha --tls")
+			return fmt.Errorf("pass at least one of --version --size --storage-size --database --ha --tls --sync-replication")
 		}
 		if addonUpdateDryRun {
 			return previewAddonUpdate(args[0], args[1], req)
@@ -343,5 +365,6 @@ func init() {
 	addonUpdateCmd.Flags().StringVar(&addonUpdateStorageSize, "storage-size", "", "disk size, e.g. 20Gi (can only grow, and only where the storage class can expand)")
 	addonUpdateCmd.Flags().StringVar(&addonUpdateDatabase, "database", "", "default database name")
 	addonUpdateCmd.Flags().BoolVar(&addonUpdateHA, "ha", false, "enable high-availability (multi-replica)")
+	addonUpdateCmd.Flags().StringVar(&addonUpdateSync, "sync-replication", "", "HA postgres: off|preferred|required (commits wait for a standby)")
 	addonUpdateCmd.Flags().StringVar(&addonUpdateTLS, "tls", "", "in-cluster wire TLS for postgres: disable|require (restart subscribed services after flipping)")
 }

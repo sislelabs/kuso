@@ -390,6 +390,7 @@ func exportAddon(project string, cr kube.KusoAddon) AddonSpec {
 		Variant:          cr.Spec.Variant,
 		UseInstanceAddon: cr.Spec.UseInstanceAddon,
 		TLS:              cr.Spec.TLS,
+		SyncReplication:  cr.Spec.SyncReplication,
 	}
 	if p := cr.Spec.Pooler; p != nil {
 		a.Pooler = &AddonPoolerSpec{Enabled: p.Enabled, Host: p.Host, Port: p.Port, PoolSize: p.PoolSize}

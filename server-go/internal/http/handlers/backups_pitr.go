@@ -18,7 +18,7 @@ import (
 	"kuso/server/internal/pitr"
 )
 
-// Point-in-time recovery of single-node postgres addons.
+// Point-in-time recovery of postgres addons.
 //
 //	GET  /api/projects/{p}/addons/{a}/pitr
 //	PUT  /api/projects/{p}/addons/{a}/pitr          {enabled}

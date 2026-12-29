@@ -40,6 +40,7 @@ func apiv1CreateAddonToDomain(in apiv1.CreateAddonRequest) addons.CreateAddonReq
 		Variant:          in.Variant,
 		UseInstanceAddon: in.UseInstanceAddon,
 		TLS:              in.TLS,
+		SyncReplication:  in.SyncReplication,
 		// Dropping this silently created the source Secret but left the addon
 		// non-external — see TestApiv1AddonMappingsCarryExternalCredentials.
 		ExternalCredentials: in.ExternalCredentials,
@@ -72,6 +73,8 @@ func apiv1UpdateAddonToDomain(in apiv1.UpdateAddonRequest) addons.UpdateAddonReq
 		StorageSize: in.StorageSize,
 		Database:    in.Database,
 		TLS:         in.TLS,
+
+		SyncReplication: in.SyncReplication,
 	}
 	if in.Backup != nil {
 		// A type conversion, not a field copy: a field added to one

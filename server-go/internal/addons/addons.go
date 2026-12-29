@@ -129,18 +129,30 @@ var noHAKinds = map[string]bool{
 	"mysql":    true,
 }
 
+// checkSyncReplication refuses the setting where the chart would ignore it.
+func checkSyncReplication(v, kind string, ha bool) error {
+	switch v {
+	case "", "off":
+		return nil
+	case "preferred", "required":
+	default:
+		return fmt.Errorf("%w: syncReplication must be \"off\", \"preferred\" or \"required\", got %q", ErrInvalid, v)
+	}
+	if kind != "postgres" || !ha {
+		return fmt.Errorf("%w: syncReplication needs an HA postgres: without standbys there is nothing to wait for", ErrInvalid)
+	}
+	return nil
+}
+
 // tlsRequireUnsupported names why tls=require can't be honoured, or "".
-// Only the single-node postgres chart serves TLS: postgres-ha hard-codes
-// sslmode=disable, and external / instance-shared conn data follow their
-// source DSN, so the field would be silently inert.
-func tlsRequireUnsupported(ha, external bool, instanceAddon string) string {
+// External and instance-shared conn data follow their source DSN, so the
+// field would be silently inert.
+func tlsRequireUnsupported(external bool, instanceAddon string) string {
 	switch {
 	case external:
 		return "tls=require does not apply to external addons — set sslmode in the external connection URL instead"
 	case instanceAddon != "":
 		return "tls=require does not apply to instance-shared databases — the connection follows the instance's admin DSN"
-	case ha:
-		return "tls=require is not supported with ha=true yet — the HA chart serves plaintext connection URLs; use ha=false or drop tls"
 	}
 	return ""
 }
@@ -265,6 +277,10 @@ type CreateAddonRequest struct {
 	// = serve TLS + sslmode=require, for apps that mandate encrypted
 	// DB connections. Ignored for non-postgres / external / instance.
 	TLS string `json:"tls,omitempty"`
+	// SyncReplication makes a commit on an HA postgres wait for a standby:
+	// "off" (default), "preferred" (skipped while no standby is up) or
+	// "required" (writes wait until one is).
+	SyncReplication string `json:"syncReplication,omitempty"`
 	// ExternalCredentials creates the source Secret that External mirrors,
 	// instead of requiring one to exist already. Without it, connecting a
 	// managed database meant producing a namespace Secret by hand — there
@@ -647,9 +663,12 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 		return nil, fmt.Errorf("%w: useInstanceAddon only supports kind=postgres", ErrInvalid)
 	}
 	if req.TLS == "require" {
-		if msg := tlsRequireUnsupported(req.HA, isExternal, req.UseInstanceAddon); msg != "" {
+		if msg := tlsRequireUnsupported(isExternal, req.UseInstanceAddon); msg != "" {
 			return nil, fmt.Errorf("%w: %s", ErrInvalid, msg)
 		}
+	}
+	if err := checkSyncReplication(req.SyncReplication, req.Kind, req.HA && !isExternal && req.UseInstanceAddon == ""); err != nil {
+		return nil, err
 	}
 	if err := checkVariant(req, isExternal); err != nil {
 		return nil, err
@@ -700,7 +719,7 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 		}
 		return &kube.KusoAddon{Spec: kube.KusoAddonSpec{
 			Project: project, Kind: req.Kind, Version: req.Version, Size: req.Size, HA: req.HA, StorageSize: req.StorageSize,
-			Database: req.Database, TLS: req.TLS, External: req.External, UseInstanceAddon: req.UseInstanceAddon, Pooler: req.Pooler,
+			Database: req.Database, TLS: req.TLS, SyncReplication: req.SyncReplication, External: req.External, UseInstanceAddon: req.UseInstanceAddon, Pooler: req.Pooler,
 		}}, nil
 	}
 	// A deleted native addon keeps its data PVC; re-adding the name would
@@ -796,6 +815,7 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 			Resources:        req.Resources,
 			SingleNode:       req.SingleNode,
 			TLS:              req.TLS,
+			SyncReplication:  req.SyncReplication,
 			Backup:           s.createBackup(ctx, CRName(project, req.Name), req),
 			AppRole:          newAddonGetsAppRole(req, isExternal),
 		},
@@ -1094,6 +1114,8 @@ type UpdateAddonRequest struct {
 	// Subscribed envs must restart to pick up the new sslmode (envFrom
 	// resolves at container start). Nil = leave alone.
 	TLS *string `json:"tls,omitempty"`
+	// SyncReplication: see CreateAddonRequest. Nil = leave alone.
+	SyncReplication *string `json:"syncReplication,omitempty"`
 	// WebUI opens or closes the addon's own console. kuso.yml only.
 	WebUI *bool `json:"-"`
 }
@@ -1203,13 +1225,14 @@ func (s *Service) Update(ctx context.Context, project, name string, req UpdateAd
 // restarts reports whether the update re-renders cur's own pods.
 func (req UpdateAddonRequest) restarts(cur *kube.KusoAddon) bool {
 	differs := func(p *string, v string) bool { return p != nil && *p != v }
-	return differs(req.Size, cur.Spec.Size) || differs(req.StorageSize, cur.Spec.StorageSize) || differs(req.TLS, cur.Spec.TLS)
+	// An HA postgres always serves TLS; only its connection URLs change.
+	return differs(req.Size, cur.Spec.Size) || differs(req.StorageSize, cur.Spec.StorageSize) || differs(req.TLS, cur.Spec.TLS) && !cur.Spec.HA
 }
 
 // revisionState expresses an addon's mutable config as an Update patch
 // that, replayed, restores exactly that config.
 func revisionState(spec kube.KusoAddonSpec) UpdateAddonRequest {
-	size, tls := spec.Size, spec.TLS
+	size, tls, sync := spec.Size, spec.TLS, spec.SyncReplication
 	backup := kube.KusoBackup{RetentionDays: DefaultBackupRetentionDays}
 	if spec.Backup != nil {
 		backup = *spec.Backup
@@ -1219,8 +1242,9 @@ func revisionState(spec kube.KusoAddonSpec) UpdateAddonRequest {
 		pooler = *spec.Pooler
 	}
 	return UpdateAddonRequest{
-		Size: &size,
-		TLS:  &tls,
+		Size:            &size,
+		SyncReplication: &sync,
+		TLS:             &tls,
 		Backup: &UpdateBackupPatch{
 			Schedule:      &backup.Schedule,
 			RetentionDays: &backup.RetentionDays,
@@ -2812,11 +2836,21 @@ func (s *Service) updateMutation(ctx context.Context, ns, project, name string, 
 			// that already carries the inert value still passes.
 			if v == "require" && v != addon.Spec.TLS {
 				ext := addon.Spec.External != nil && addon.Spec.External.SecretName != ""
-				if msg := tlsRequireUnsupported(addon.Spec.HA, ext, addon.Spec.UseInstanceAddon); msg != "" {
+				if msg := tlsRequireUnsupported(ext, addon.Spec.UseInstanceAddon); msg != "" {
 					return fmt.Errorf("%w: %s", ErrInvalid, msg)
 				}
 			}
 			addon.Spec.TLS = v
+		}
+		if req.SyncReplication != nil {
+			v := *req.SyncReplication
+			// A revision replay of an addon that never had it passes.
+			if v != addon.Spec.SyncReplication {
+				if err := checkSyncReplication(v, addon.Spec.Kind, addon.Spec.HA); err != nil {
+					return err
+				}
+			}
+			addon.Spec.SyncReplication = v
 		}
 		if req.WebUI != nil {
 			addon.Spec.WebUI = nil

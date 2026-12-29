@@ -178,7 +178,7 @@ For warm-spare DR (faster than re-running install), point `kuso-postgres-conn` a
 
 `kuso addon-backup` is the addon-data surface: `schedule` / `unschedule` set or drop a recurring dump to the cluster-wide S3 bucket (`kuso backup settings set` configures the bucket, i.e. the `kuso-backup-s3` Secret), `run` fires the scheduled backup now, `list` shows stored dumps, `restore` replays one, and `download` streams an on-demand dump straight to disk (postgres → `.sql.gz`, s3 → `.tar.gz`) with no S3 config needed. Scheduled dumps are encrypted with a per-addon key in the `<addon>-backup-key` Secret. The cluster state archive and `kuso backup keys export` both hold it; without it the dumps can't be decrypted. See `kuso addon-backup --help`. Snapshot the metadata DB **and** the addons on the same schedule — restoring one without the other is a guaranteed bad time.
 
-HA Postgres addons (CNPG-backed `KusoAddon.spec.ha = true`) get the same scheduled `pg_dump` job, pointed at the `<addon>-rw` primary Service. No CNPG/barman backup is configured for them; see `docs/ADDON_HA.md`.
+HA Postgres addons (CNPG-backed `KusoAddon.spec.ha = true`) get the same scheduled `pg_dump` job, restore drills and point-in-time recovery, pointed at the `<addon>-rw` primary Service. See [ADDON_HA.md](ADDON_HA.md) for what a failover does to recovery.
 
 ### Each project's backups use their own key
 
@@ -293,7 +293,7 @@ If no copy of the password is left, Postgres, RabbitMQ, Redis, Valkey, ClickHous
 
 ### Point-in-time recovery (Postgres)
 
-Scheduled dumps bring back last night. Point-in-time recovery (PITR) brings back any second, such as the one before a bad `DELETE`. It covers single-node Postgres 16, 17 and 18 addons that kuso runs. HA, external and instance-shared databases are refused.
+Scheduled dumps bring back last night. Point-in-time recovery (PITR) brings back any second, such as the one before a bad `DELETE`. It covers Postgres 16, 17 and 18 addons that kuso runs, HA ones included ([what a failover means for it](ADDON_HA.md#operational-notes)). External and instance-shared databases are refused.
 
 ```bash
 kuso addon-backup pitr enable  <project> <addon>
@@ -313,7 +313,7 @@ The same controls are on the addon's Backups tab.
 
 **Gaps.** If WAL is lost (the archiver was down past the cap, or an archived object disappeared from the bucket), kuso says so and starts again with a new base backup. `status` then lists two windows. Times between them can't be restored. Everything before the hole still can. Pointing the backup settings at another bucket is a gap too: a new archive starts there, and the old one is only readable while the settings point at the old bucket.
 
-**Restoring.** A restore always creates a new addon and never writes to the source. The copy has the source's version, size, placement and database name, its own password and its own backup key, and PITR off. Its disk is the source's plus room for the archived WAL between the base backup and the target, which the restore unpacks next to the data; a restore that still runs short stops before downloading and says how much it needs. No service is subscribed to it; subscribe one, or copy rows across, after you have looked at the data. The restore checks every object's checksum and signature before Postgres sees it, and fails if a segment is missing or damaged. `status` on the new addon shows progress and the time of the last transaction it holds. Logical-replication subscriptions in the copy are disabled. When the data is in, the copy restarts once without the internet access the download needed; `status` says done after that.
+**Restoring.** A restore always creates a new addon and never writes to the source. The copy has the source's version, size, placement and database name, its own password and its own backup key, and PITR off. Its disk is the source's plus room for the archived WAL between the base backup and the target, which the restore unpacks next to the data; a restore that still runs short stops before downloading and says how much it needs. No service is subscribed to it; subscribe one, or copy rows across, after you have looked at the data. The restore checks every object's checksum and signature before Postgres sees it, and fails if a segment is missing or damaged. `status` on the new addon shows progress and the time of the last transaction it holds. Logical-replication subscriptions in the copy are disabled. When the data is in, the copy restarts once without the internet access the download needed; `status` says done after that. A copy of an HA addon is a single-node addon with the official Postgres image; indexes with an explicit language collation (`COLLATE "en_US"`) should be reindexed in it, because the two images sort text differently.
 
 **Limits.** Times follow the database server's clock. Custom tablespaces are not supported: the base backup fails and says so. `max_slot_wal_keep_size` applies to every replication slot: while it is unset, enabling PITR sets it, which also caps WAL kept for your own logical slots, so a consumer that falls further behind than that loses its slot. Set your own value first and kuso leaves it alone, also when PITR is turned off. A restored addon keeps `spec.restoreFrom` for life; editing it by hand restarts the database. If its volume is lost it starts empty; the old restore does not run again. Export the backup keys (`kuso backup keys export`), because the archive is unreadable without them. Turning PITR off keeps what is already archived until PITR is turned on again (pruning runs in the archiver) or an admin purges the addon's backups.
 
@@ -504,17 +504,18 @@ not cover.
 - **Automatic restore.** Every restore is a destructive operation; we want the human in the loop.
 - **Cross-region active/active control plane.** Out of scope. Point at a managed Postgres with cross-region replication if you need it; for k8s state use the cluster state archive or datastore snapshots.
 
-## Moving a Postgres to a newer major or a bigger disk
+## Moving a Postgres to a newer major, a bigger disk or HA
 
 ```
 kuso project addon upgrade <project> <addon> --to 17 --into <new> --wait
 kuso project addon upgrade <project> <addon> --into <new> --storage-size 100Gi --wait
+kuso project addon upgrade <project> <addon> --into <new> --ha --wait
 kuso project addon upgrade status <project> <addon>
 kuso project addon upgrade switch <project> <addon> --wait
 kuso project addon upgrade rollback <project> <addon> --wait
 ```
 
-The same steps are on the addon's Settings tab. Covers single-node Postgres 16 to 18 that kuso runs.
+The same steps are on the addon's Settings tab. Covers single-node Postgres 16 to 18 that kuso runs. The new addon can be an HA cluster; [ADDON_HA.md](ADDON_HA.md) has the limits of that.
 
 **Copy.** Creates a new addon with the source's settings (size, disk, tier, TLS, pooler, placement, backup schedule, variant, database name) and its own password, then pipes `pg_dump` into it and compares the two: exact rows per table, every sequence, and counts of tables, indexes, constraints, triggers, functions and large objects. The source keeps serving. No service mounts the copy. Run the command again to copy again.
 

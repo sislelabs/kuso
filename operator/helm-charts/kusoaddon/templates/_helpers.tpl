@@ -744,6 +744,11 @@ data:
 {{- regexFind "^[0-9]+" (toString (.Values.version | default "16")) -}}
 {{- end -}}
 
+{{- /* Whether the addon gets a WAL archiver (postgres-pitr.yaml). */ -}}
+{{- define "kusoaddon.pitrOn" -}}
+{{- if and (eq .Values.kind "postgres") (not .Values.external) (not .Values.useInstanceAddon) (((.Values.backup).pitr).enabled) (has (include "kusoaddon.pgMajor" .) (list "16" "17" "18")) }}true{{ end -}}
+{{- end -}}
+
 {{- /* WAL a dead archiver's slot may hold on the database volume: a fifth of
        it, at least 512MB, never more than half. */ -}}
 {{- define "kusoaddon.pitrSlotKeepMB" -}}

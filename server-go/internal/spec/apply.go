@@ -858,6 +858,7 @@ func addonCreateReq(a AddonSpec) addons.CreateAddonRequest {
 		Variant:          a.Variant,
 		UseInstanceAddon: a.UseInstanceAddon,
 		TLS:              a.TLS,
+		SyncReplication:  a.SyncReplication,
 	}
 	if p := a.Pooler; p != nil {
 		req.Pooler = &kube.KusoAddonPooler{

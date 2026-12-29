@@ -31,8 +31,9 @@ Limitations the user should know about:
     override to allow co-located replicas (ack the SPOF).
   - Failover on primary loss takes ~30s. Apps that don't reconnect
     cleanly should pin a connection-retry policy.
-  - Backups are CNPG's barman backup, not our pg_dump cronjob.
-    The legacy backup-cronjob.yaml is suppressed in HA mode.
+  - Backups are the pg_dump CronJob and the WAL archiver of the
+    single-node chart, both pointed at <name>-rw. CNPG's own object
+    storage backup is deprecated and goes in 1.32.
 */}}
 {{- if and (eq .Values.kind "postgres") .Values.ha (not .Values.external) (not .Values.useInstanceAddon) -}}
 {{- $version := .Values.version | default "16" -}}
@@ -40,6 +41,10 @@ Limitations the user should know about:
 {{- $name := include "kusoaddon.fullname" . -}}
 {{- $secretName := include "kusoaddon.connSecretName" . -}}
 {{- $appSecret := printf "%s-app" $name -}}
+{{- $tlsOn := eq (.Values.tls | default "disable") "require" -}}
+{{- $sslmode := ternary "require" "disable" $tlsOn -}}
+{{- $pitr := eq (include "kusoaddon.pitrOn" .) "true" -}}
+{{- $sync := .Values.syncReplication | default "off" -}}
 
 {{- /* Password reuse — same lookup-or-generate dance as the
        single-node chart. The CNPG Cluster reads from $appSecret;
@@ -123,6 +128,33 @@ spec:
   primaryUpdateMethod: switchover
   storage:
     size: {{ include "kusoaddon.storageSize" . }}
+  {{- /* Everything here is applied with a reload, never a restart. */}}
+  {{- if or $pitr (has $sync (list "preferred" "required")) }}
+  postgresql:
+    {{- if has $sync (list "preferred" "required") }}
+    # A commit waits until one standby has it.
+    synchronous:
+      method: any
+      number: 1
+      dataDurability: {{ $sync }}
+      {{- if eq $sync "required" }}
+      # Promote only a standby known to hold every acknowledged commit.
+      failoverQuorum: true
+      {{- end }}
+    {{- end }}
+    {{- if $pitr }}
+    # For the WAL archiver (postgres-pitr.yaml).
+    pg_hba:
+      - {{ printf "%s replication kuso_pitr all scram-sha-256" (ternary "hostssl" "host" $tlsOn) }}
+    parameters:
+      max_slot_wal_keep_size: {{ printf "%sMB" (include "kusoaddon.pitrSlotKeepMB" .) | quote }}
+    {{- end }}
+  {{- end }}
+  {{- if $pitr }}
+  # The archiver sets up its replication role as the superuser, whose password
+  # CNPG then keeps in <name>-superuser. No app gets it.
+  enableSuperuserAccess: true
+  {{- end }}
   bootstrap:
     initdb:
       database: {{ $database | quote }}
@@ -196,14 +228,11 @@ data:
   POSTGRES_USER: {{ "kuso" | b64enc | quote }}
   POSTGRES_PASSWORD: {{ $password | b64enc | quote }}
   POSTGRES_DB: {{ $database | b64enc | quote }}
-  # CNPG serves TLS by default but we connect via the in-cluster Service
-  # ClusterIP with sslmode=disable: plaintext avoids cert-handshake latency
-  # and, more importantly, sidesteps the cross-driver self-signed-cert
-  # incompatibility (Go/pgx vs node-postgres disagree on which sslmode
-  # accepts an unverified chain — see the single-node postgres.yaml note).
-  # In-cluster isolation is the CNI + NetworkPolicies' job. Apps needing
-  # verified in-cluster TLS should pin CNPG's CA in their driver config.
-  DATABASE_URL: {{ printf "postgres://kuso:%s@%s-rw:5432/%s?sslmode=disable" ($password | urlquery) $name $database | b64enc | quote }}
+  # CNPG always serves TLS, with a certificate of its own CA, on Postgres and
+  # on its pooler; spec.tls only decides what these URLs ask for. "disable" is
+  # the default for the reason given in the single-node postgres.yaml: no one
+  # sslmode for an unverified certificate suits every driver.
+  DATABASE_URL: {{ printf "postgres://kuso:%s@%s-rw:5432/%s?sslmode=%s" ($password | urlquery) $name $database $sslmode | b64enc | quote }}
   {{- /* DIRECT_URL: un-pooled, session-safe DSN for Prisma `directUrl` and
          any migration tool that needs a sticky session. Points at the CNPG
          primary (-rw, direct :5432), never the -pooler endpoint, because
@@ -212,7 +241,7 @@ data:
          pooling and hangs `migrate deploy`. Emitted unconditionally so the
          ${{ <addon>.DIRECT_URL }} contract is identical across the
          single-node, HA, and instance-shared paths. */}}
-  DIRECT_URL: {{ printf "postgres://kuso:%s@%s-rw:5432/%s?sslmode=disable" ($password | urlquery) $name $database | b64enc | quote }}
+  DIRECT_URL: {{ printf "postgres://kuso:%s@%s-rw:5432/%s?sslmode=%s" ($password | urlquery) $name $database $sslmode | b64enc | quote }}
   {{- /* Pooler keys are ALWAYS emitted (empty when disabled), not
          conditionally rendered: helm-operator's 3-way merge does not
          prune individual stringData keys that vanish between
@@ -223,7 +252,7 @@ data:
   POOLER_HOST: {{ printf "%s-pooler" $name | b64enc | quote }}
   # CNPG's PgBouncer Service listens on 5432, unlike the single-node one.
   POOLER_PORT: {{ "5432" | b64enc | quote }}
-  POOLER_URL: {{ printf "postgres://kuso:%s@%s-pooler:5432/%s?sslmode=disable" ($password | urlquery) $name $database | b64enc | quote }}
+  POOLER_URL: {{ printf "postgres://kuso:%s@%s-pooler:5432/%s?sslmode=%s" ($password | urlquery) $name $database $sslmode | b64enc | quote }}
   {{- else }}
   POOLER_HOST: {{ "" | b64enc | quote }}
   POOLER_PORT: {{ "" | b64enc | quote }}
@@ -232,7 +261,7 @@ data:
   # Read-only fanout. Apps that want to send read traffic to a
   # replica wire READONLY_DATABASE_URL into their pool. Optional —
   # apps that don't care just use DATABASE_URL.
-  READONLY_DATABASE_URL: {{ printf "postgres://kuso:%s@%s-ro:5432/%s?sslmode=disable" ($password | urlquery) $name $database | b64enc | quote }}
+  READONLY_DATABASE_URL: {{ printf "postgres://kuso:%s@%s-ro:5432/%s?sslmode=%s" ($password | urlquery) $name $database $sslmode | b64enc | quote }}
 {{- /* Opt-in CNPG-native PgBouncer. CNPG manages the Pooler's own
        Deployment + a <name>-pooler Service and follows primary
        failover natively, so HA addons get pooling without a

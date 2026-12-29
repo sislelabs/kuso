@@ -56,3 +56,46 @@ func TestExternalPoolerChart_SubscribersMayConnect(t *testing.T) {
 		t.Error("a policy for an addon without pods")
 	}
 }
+
+// What an HA cluster gets from the opt-in settings, and that one without them
+// renders none of it: the operator must see no change on an existing cluster.
+func TestHAPostgresChart_OptInSettings(t *testing.T) {
+	plain := helmTemplateAddon(t, "postgres", "ha=true", "syncReplication=off", "tls=disable")
+	if c := haDoc(plain, "Cluster", "test-addon"); strings.Contains(c, "\n  postgresql:") || strings.Contains(c, "enableSuperuserAccess") {
+		t.Errorf("an existing cluster changes:\n%s", c)
+	}
+	if strings.Contains(plain, "wal-archiver") {
+		t.Error("an archiver nobody asked for")
+	}
+	preferred := haDoc(helmTemplateAddon(t, "postgres", "ha=true", "syncReplication=preferred"), "Cluster", "test-addon")
+	if !strings.Contains(preferred, "dataDurability: preferred") || strings.Contains(preferred, "failoverQuorum") {
+		t.Errorf("preferred:\n%s", preferred)
+	}
+	all := helmTemplateAddon(t, "postgres", "ha=true", "syncReplication=required", "tls=require", "backup.pitr.enabled=true", "pooler.enabled=true")
+	cluster := haDoc(all, "Cluster", "test-addon")
+	for _, want := range []string{"method: any", "number: 1", "dataDurability: required", "failoverQuorum: true",
+		"- hostssl replication kuso_pitr all scram-sha-256", "max_slot_wal_keep_size: \"1024MB\"", "enableSuperuserAccess: true"} {
+		if !strings.Contains(cluster, want) {
+			t.Errorf("no %q in\n%s", want, cluster)
+		}
+	}
+	archiver := renderedKind(t, all, "Deployment", "test-addon-wal")
+	for _, want := range []string{`value: "test-addon-rw"`, `secretName: "test-addon-superuser"`, "SETTINGS_BY_OPERATOR"} {
+		if !strings.Contains(archiver, want) {
+			t.Errorf("no %q in\n%s", want, archiver)
+		}
+	}
+	if renderedKind(t, all, "Secret", `"test-addon-backup-key"`) == "" {
+		t.Error("archiving without an encryption key Secret")
+	}
+	conn := haDoc(all, "Secret", "test-addon-conn")
+	for _, key := range []string{"DATABASE_URL", "DIRECT_URL", "POOLER_URL", "READONLY_DATABASE_URL"} {
+		m := regexp.MustCompile(`(?m)^  ` + key + `: "?([A-Za-z0-9+/=]+)`).FindStringSubmatch(conn)
+		if m == nil {
+			t.Fatalf("no %s in\n%s", key, conn)
+		}
+		if v, _ := base64.StdEncoding.DecodeString(m[1]); !strings.HasSuffix(string(v), "sslmode=require") {
+			t.Errorf("%s = %q", key, v)
+		}
+	}
+}

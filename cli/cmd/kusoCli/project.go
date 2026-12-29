@@ -1544,6 +1544,7 @@ var (
 	addonAddSize    string
 	addonAddHA      bool
 	addonAddTLS     string
+	addonAddSync    string
 	// addonAddStorageSize / addonAddDatabase mirror `addon update`.
 	addonAddStorageSize string
 	addonAddDatabase    string
@@ -1607,6 +1608,14 @@ After the add, the command prints which services mount it.`,
 				return fmt.Errorf("--tls require is only supported with --kind postgres")
 			}
 		}
+		if cmd.Flags().Changed("sync-replication") {
+			if err := validateSyncReplicationFlag(addonAddSync); err != nil {
+				return err
+			}
+			if addonAddSync != "off" && (addonAddKind != "postgres" || !addonAddHA) {
+				return fmt.Errorf("--sync-replication needs --kind postgres --ha: without standbys there is nothing to wait for")
+			}
+		}
 		// One-line HA reminder for fragile single-pod kinds; stderr so
 		// scripts parsing stdout stay clean.
 		if !addonAddHA {
@@ -1627,15 +1636,17 @@ After the add, the command prints which services mount it.`,
 			return fmt.Errorf("--pool-size must be >= 0 (0 = the default of 25)")
 		}
 		req := kusoApi.CreateAddonRequest{
-			Name:        args[1],
-			Kind:        addonAddKind,
-			Version:     addonAddVersion,
-			Size:        addonAddSize,
-			HA:          addonAddHA,
-			TLS:         addonAddTLS,
-			StorageSize: addonAddStorageSize,
-			Database:    addonAddDatabase,
-			Variant:     addonAddVariant,
+			Name:    args[1],
+			Kind:    addonAddKind,
+			Version: addonAddVersion,
+			Size:    addonAddSize,
+			HA:      addonAddHA,
+			TLS:     addonAddTLS,
+
+			SyncReplication: addonAddSync,
+			StorageSize:     addonAddStorageSize,
+			Database:        addonAddDatabase,
+			Variant:         addonAddVariant,
 		}
 		if addonAddPooler {
 			req.Pooler = &kusoApi.AddonPoolerSpec{Enabled: true, PoolSize: addonAddPoolSize}
@@ -2451,6 +2462,7 @@ func init() {
 	addonAddCmd.Flags().StringVar(&addonAddDatabase, "database", "", "default database name")
 	addonAddCmd.Flags().BoolVar(&addonAddPooler, "pooler", false, "put a PgBouncer pooler in front (postgres only; reach it via ${{ <addon>.POOLER_URL }})")
 	addonAddCmd.Flags().Int32Var(&addonAddPoolSize, "pool-size", 0, "pooler default_pool_size (with --pooler; 0 = default 25)")
+	addonAddCmd.Flags().StringVar(&addonAddSync, "sync-replication", "", "HA postgres: off|preferred|required (commits wait for a standby)")
 	addonAddCmd.Flags().StringVar(&addonAddTLS, "tls", "", "in-cluster wire TLS for postgres: disable|require (conn secret advertises the matching sslmode)")
 	_ = addonAddCmd.MarkFlagRequired("kind")
 	projectAddonCmd.AddCommand(addonDeleteCmd)

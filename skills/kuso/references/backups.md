@@ -23,8 +23,9 @@ kuso addon-backup adopt <p> <addon> --yes          # (admin) after a reinstall: 
 # A rabbitmq backup holds definitions (queues, users, policies), NOT messages.
 # Stop producers and consumers before restoring redpanda. Memory-only NATS streams come back empty.
 
-# Point-in-time recovery: single-node Postgres 16-18. Enabling never restarts
-# the DB. Restore always creates a NEW addon; nothing is subscribed to it.
+# Point-in-time recovery: Postgres 16-18, HA too. Enabling never restarts the
+# DB. Restore always creates a NEW single-node addon; nothing is subscribed to
+# it. On HA a failover leaves a gap until the next base backup.
 kuso addon-backup pitr enable|disable|status <p> <addon>
 kuso addon-backup pitr restore <p> <addon> --to 2026-11-30T14:32:07Z --into <new> --wait
 
