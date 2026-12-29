@@ -119,7 +119,7 @@ func TestDisable_PutsAnHAServerToSleep(t *testing.T) {
 		t.Fatal(err)
 	}
 	cs := k8sfake.NewClientset(
-		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: connSecretName(), Namespace: "kuso"}, Data: map[string][]byte{"DATABASE_URL": []byte("postgres://admin@db/pg")}})
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: connSecretName(), Namespace: "kuso"}, Data: map[string][]byte{"POSTGRES_HOST": []byte("db"), "POSTGRES_USER": []byte("admin"), "POSTGRES_PASSWORD": []byte("pw")}})
 	k := &kube.Client{Dynamic: dyn, Clientset: cs}
 	s := New(k, "kuso", instancesecrets.New(k, "kuso"), nil)
 

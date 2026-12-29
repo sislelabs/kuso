@@ -165,7 +165,8 @@ Addons made before kuso had a separate app role give apps the database superuser
 (`kuso health` lists them). `kuso project addon harden-role <p> <addon> --dry-run`
 says what the app would lose; without `--dry-run` it converts the addon in place:
 same data, password and `DATABASE_URL`, one database restart. `--undo` gives the
-superuser back. Instance admin only, and only when the user asks for it: an app that
+superuser back. It refuses while another role could still become superuser or an event
+trigger is enabled, and names them. Instance admin only, and only when the user asks for it: an app that
 creates extensions or roles, or reads a replication slot, breaks.
 
 ## Public (external) addon access — the `:PORT` NodePort + `PUBLIC_URL`
