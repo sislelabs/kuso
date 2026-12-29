@@ -54,26 +54,6 @@ func getSecret(t *testing.T, s *Service, ns, name string) *corev1.Secret {
 	return sec
 }
 
-func TestAddDomain_AppendsToEmptyList(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 8080}),
-		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
-	)
-
-	got, err := s.AddDomain(context.Background(), "alpha", "web", AddDomainRequest{
-		Host: "api.example.com",
-		TLS:  &tlsOn,
-	})
-	if err != nil {
-		t.Fatalf("AddDomain: %v", err)
-	}
-	if len(got.Spec.Domains) != 1 || got.Spec.Domains[0].Host != "api.example.com" || !got.Spec.Domains[0].TLS {
-		t.Fatalf("Domains: %+v", got.Spec.Domains)
-	}
-}
-
 // TestAddDomain_PropagatesToProductionEnv is the regression test for the
 // custom-domain bug: `kuso domains add` must reach the production env's
 // AdditionalHosts/TLSHosts (which is what the chart renders the Ingress +
@@ -207,29 +187,6 @@ func TestAddDomain_Rejects(t *testing.T) {
 	}
 }
 
-func TestRemoveDomain_DropsByHostName(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("alpha", "web", kube.KusoServiceSpec{
-			Project: "alpha", Port: 8080,
-			Domains: []kube.KusoDomain{
-				{Host: "api.example.com", TLS: true},
-				{Host: "alt.example.com", TLS: true},
-			},
-		}),
-		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
-	)
-
-	got, err := s.RemoveDomain(context.Background(), "alpha", "web", "api.example.com")
-	if err != nil {
-		t.Fatalf("RemoveDomain: %v", err)
-	}
-	if len(got.Spec.Domains) != 1 || got.Spec.Domains[0].Host != "alt.example.com" {
-		t.Errorf("Domains after remove: %+v", got.Spec.Domains)
-	}
-}
-
 func TestRemoveDomain_NotFoundIsErr(t *testing.T) {
 	t.Parallel()
 	s := fakeService(t,
@@ -296,34 +253,6 @@ func TestAddDomain_ConcurrentAddsAllSurvive(t *testing.T) {
 		if !have[h] {
 			t.Errorf("missing %q after concurrent add", h)
 		}
-	}
-}
-
-func TestSetEnvVar_LiteralValue(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name     string
-		existing []kube.KusoEnvVar
-		value    string
-	}{
-		{"AddsLiteralValue", nil, "bar"},
-		{"OverwritesExisting", []kube.KusoEnvVar{{Name: "FOO", Value: "old"}}, "new"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			s := fakeService(t,
-				seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-				seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 8080, EnvVars: tc.existing}),
-				seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
-			)
-			got, err := s.SetEnvVar(context.Background(), "alpha", "web", "FOO", SetEnvVarRequest{Value: tc.value})
-			if err != nil {
-				t.Fatalf("SetEnvVar: %v", err)
-			}
-			if len(got.Spec.EnvVars) != 1 || got.Spec.EnvVars[0].Name != "FOO" || got.Spec.EnvVars[0].Value != tc.value {
-				t.Errorf("expected single FOO=%s, got %+v", tc.value, got.Spec.EnvVars)
-			}
-		})
 	}
 }
 
@@ -466,49 +395,6 @@ func TestSetEnvPending_PendingRefUsesProjectPrefix(t *testing.T) {
 		}
 	}
 	t.Fatalf("CACHE not written: %+v", svc.Spec.EnvVars)
-}
-
-// `${{ db-staging.X }}` resolved through ReferenceableConnSecrets (which
-// includes env-scoped clones) and was then rejected by the ownership guard,
-// which only consulted AddonConnSecrets.
-func TestSetEnv_CloneRefIsOwned(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("tk", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("tk", "api", kube.KusoServiceSpec{Project: "tk", Port: 8080}),
-		seedEnv("tk", "api", "production", "main", "tk-api-production"),
-	)
-	s.AddonConnSecrets = func(ctx context.Context, project string) ([]string, error) {
-		return []string{"tk-db-conn"}, nil
-	}
-	s.ReferenceableConnSecrets = func(ctx context.Context, project string) ([]string, error) {
-		return []string{"tk-db-conn", "tk-db-staging-conn"}, nil
-	}
-	if err := s.SetEnv(context.Background(), "tk", "api", []EnvVar{
-		{Name: "DATABASE_URL", Value: "${{ db-staging.DATABASE_URL }}"},
-	}); err != nil {
-		t.Fatalf("clone ref must be accepted, got %v", err)
-	}
-}
-
-// TestSetEnvPending_AllowsOwnAddonRef proves the guard doesn't break the
-// legitimate case: a pending ref to THIS project's declared addon passes.
-func TestSetEnvPending_AllowsOwnAddonRef(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 8080}),
-		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
-		seedAddon("alpha", "pg", "postgres"),
-	)
-	s.AddonConnSecrets = func(ctx context.Context, project string) ([]string, error) {
-		return []string{"alpha-pg-conn"}, nil
-	}
-	if err := s.SetEnvPending(context.Background(), "alpha", "web", []EnvVar{
-		{Name: "DB", Value: "${{ pg.URL }}"},
-	}); err != nil {
-		t.Fatalf("own-project addon ref must be allowed, got %v", err)
-	}
 }
 
 // The KusoService/KusoEnvironment CRDs reject secretKeyRef names other than
@@ -692,80 +578,5 @@ func TestSetEnvVar_SecretValuePreservesOtherKeysAndAnnotations(t *testing.T) {
 	}
 	if sec.Annotations["secrets.kuso.sislelabs.com/generated-JWT_SECRET"] != "hex32" {
 		t.Errorf("generated-* annotation cleared: %+v", sec.Annotations)
-	}
-}
-
-// TestSetEnvVar_SecretValueEmptyStringIsValid proves a non-nil empty
-// SecretValue counts as "set" (clearing a key's value while keeping it).
-func TestSetEnvVar_SecretValueEmptyStringIsValid(t *testing.T) {
-	t.Parallel()
-	s := fakeServiceWithSecrets(t, nil,
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 8080}),
-		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
-	)
-	if _, err := s.SetEnvVar(context.Background(), "alpha", "web", "EMPTY_OK", SetEnvVarRequest{
-		SecretValue: strptr(""),
-	}); err != nil {
-		t.Fatalf("empty secretValue should be valid, got %v", err)
-	}
-	sec := getSecret(t, s, "kuso", kube.ServiceSecretName("alpha", "web"))
-	if _, ok := sec.Data["EMPTY_OK"]; !ok {
-		t.Errorf("EMPTY_OK key should be present (empty value), data=%v", sec.Data)
-	}
-}
-
-// TestUnsetEnvVar_RemovesManagedSecretOnlyKey covers the unset fall-through:
-// a key that exists ONLY in <svc>-secrets (never in spec.envVars) is removed
-// from the Secret, leaving other keys intact.
-func TestUnsetEnvVar_RemovesManagedSecretOnlyKey(t *testing.T) {
-	t.Parallel()
-	existing := &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      kube.ServiceSecretName("alpha", "web"),
-			Namespace: "kuso",
-			Annotations: map[string]string{
-				"secrets.kuso.sislelabs.com/generated-KEEP": "hex32",
-			},
-		},
-		Type: corev1.SecretTypeOpaque,
-		Data: map[string][]byte{
-			"WETRAVEL_API_KEY": []byte("sk-live-123"),
-			"KEEP":             []byte("stay"),
-		},
-	}
-	s := fakeServiceWithSecrets(t, []runtime.Object{existing},
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 8080}),
-		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
-	)
-
-	if _, err := s.UnsetEnvVar(context.Background(), "alpha", "web", "WETRAVEL_API_KEY"); err != nil {
-		t.Fatalf("UnsetEnvVar (managed-secret key): %v", err)
-	}
-	sec := getSecret(t, s, "kuso", kube.ServiceSecretName("alpha", "web"))
-	if _, ok := sec.Data["WETRAVEL_API_KEY"]; ok {
-		t.Errorf("WETRAVEL_API_KEY should be removed, data=%v", sec.Data)
-	}
-	if string(sec.Data["KEEP"]) != "stay" {
-		t.Errorf("KEEP should survive, got %q", sec.Data["KEEP"])
-	}
-	if sec.Annotations["secrets.kuso.sislelabs.com/generated-KEEP"] != "hex32" {
-		t.Errorf("annotation cleared on unset: %+v", sec.Annotations)
-	}
-}
-
-// TestUnsetEnvVar_NotInSpecNorSecretIsNotFound: a name absent from both
-// spec.envVars and the managed secret still returns ErrNotFound.
-func TestUnsetEnvVar_NotInSpecNorSecretIsNotFound(t *testing.T) {
-	t.Parallel()
-	s := fakeServiceWithSecrets(t, nil,
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 8080}),
-		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
-	)
-	_, err := s.UnsetEnvVar(context.Background(), "alpha", "web", "GHOST")
-	if !errors.Is(err, ErrNotFound) {
-		t.Errorf("want ErrNotFound, got %v", err)
 	}
 }

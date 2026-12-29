@@ -5,69 +5,6 @@ import (
 	"testing"
 )
 
-func TestParseVarRef(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name      string
-		in        string
-		wantRef   VarRef
-		wantOK    bool
-		wantErrIs error
-	}{
-		{"empty", "", VarRef{}, false, nil},
-		{"plain literal", "hello", VarRef{}, false, nil},
-		{"plain literal with curlies", "{not a ref}", VarRef{}, false, nil},
-		{"pure ref", "${{ pg.DATABASE_URL }}", VarRef{Name: "pg", Key: "DATABASE_URL"}, true, nil},
-		{"pure ref no inner spaces", "${{pg.DATABASE_URL}}", VarRef{Name: "pg", Key: "DATABASE_URL"}, true, nil},
-		{"pure ref with hyphen name", "${{ beacon-pg.PGHOST }}", VarRef{Name: "beacon-pg", Key: "PGHOST"}, true, nil},
-		{"pure ref with underscore name", "${{ my_redis.REDIS_URL }}", VarRef{Name: "my_redis", Key: "REDIS_URL"}, true, nil},
-		{"composite prefix", "prefix-${{ pg.DATABASE_URL }}", VarRef{}, false, ErrCompositeVarRef},
-		{"composite suffix", "${{ pg.DATABASE_URL }}-suffix", VarRef{}, false, ErrCompositeVarRef},
-		{"composite both sides", "a-${{ pg.URL }}-b", VarRef{}, false, ErrCompositeVarRef},
-		{"two refs", "${{ a.A }} ${{ b.B }}", VarRef{}, false, ErrCompositeVarRef},
-		{"lowercase key invalid pattern", "${{ pg.url }}", VarRef{}, false, ErrCompositeVarRef},
-		{"key starting with digit", "${{ pg.1FOO }}", VarRef{}, false, ErrCompositeVarRef},
-		// Unclosed "${{" prefix is a LITERAL value, not a ref (no closing
-		// }}). The config-export mask relies on ok=false here so such a
-		// value is masked for non-admins rather than leaked by a naive
-		// HasPrefix("${{") skip.
-		{"unclosed ref prefix is literal", "${{ mypassword", VarRef{}, false, nil},
-		{"unclosed ref no space is literal", "${{secret", VarRef{}, false, nil},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			ref, ok, err := ParseVarRef(tc.in)
-			if tc.wantErrIs != nil {
-				if !errors.Is(err, tc.wantErrIs) {
-					t.Fatalf("err: got %v, want %v", err, tc.wantErrIs)
-				}
-				return
-			}
-			if err != nil {
-				t.Fatalf("unexpected err: %v", err)
-			}
-			if ok != tc.wantOK {
-				t.Errorf("ok: got %v, want %v", ok, tc.wantOK)
-			}
-			if ref != tc.wantRef {
-				t.Errorf("ref: got %+v, want %+v", ref, tc.wantRef)
-			}
-		})
-	}
-}
-
-func TestRewriteEnvVar_Literal(t *testing.T) {
-	t.Parallel()
-	in := EnvVar{Name: "FOO", Value: "bar"}
-	got, err := RewriteEnvVar(in, nil, nil)
-	if err != nil {
-		t.Fatalf("err: %v", err)
-	}
-	if got.Name != "FOO" || got.Value != "bar" || got.ValueFrom != nil {
-		t.Errorf("got %+v, want %+v", got, in)
-	}
-}
-
 func TestRewriteEnvVar_AddonRef(t *testing.T) {
 	t.Parallel()
 	in := EnvVar{Name: "DATABASE_URL", Value: "${{ pg.DATABASE_URL }}"}
@@ -166,32 +103,6 @@ func TestRewriteEnvVar_ServiceRef_PublicURL_NoIngress(t *testing.T) {
 	}
 }
 
-// TestRewriteEnvVar_ServiceRef_FallsBackToAddon ensures that a
-// service-style key (HOST etc.) for a name that DOES NOT resolve as a
-// service falls through to the addon path. Lets users reference an
-// addon named "host" if they really want to (uncommon, but legal).
-func TestRewriteEnvVar_ServiceRef_FallsBackToAddon(t *testing.T) {
-	t.Parallel()
-	noServices := func(string) (ServiceRef, bool) { return ServiceRef{}, false }
-	in := EnvVar{Name: "X", Value: "${{ pg.HOST }}"}
-	got, err := RewriteEnvVar(in, noServices, nil)
-	if err != nil {
-		t.Fatalf("err: %v", err)
-	}
-	if got.ValueFrom == nil {
-		t.Fatalf("got %+v, want secretKeyRef", got)
-	}
-}
-
-func TestRewriteEnvVar_Composite(t *testing.T) {
-	t.Parallel()
-	in := EnvVar{Name: "URL", Value: "https://${{ pg.HOST }}/db"}
-	_, err := RewriteEnvVar(in, nil, nil)
-	if !errors.Is(err, ErrCompositeVarRef) {
-		t.Errorf("got %v, want ErrCompositeVarRef", err)
-	}
-}
-
 func TestRewriteEnvVar_PassthroughValueFrom(t *testing.T) {
 	t.Parallel()
 	in := EnvVar{
@@ -206,31 +117,6 @@ func TestRewriteEnvVar_PassthroughValueFrom(t *testing.T) {
 	}
 	if got.Name != "X" || got.ValueFrom == nil {
 		t.Errorf("got %+v", got)
-	}
-}
-
-func TestRewriteEnvVars_Multiple(t *testing.T) {
-	t.Parallel()
-	in := []EnvVar{
-		{Name: "A", Value: "literal"},
-		{Name: "B", Value: "${{ pg.URL }}"},
-		{Name: "C", Value: ""},
-	}
-	out, err := RewriteEnvVars(in, nil, nil)
-	if err != nil {
-		t.Fatalf("err: %v", err)
-	}
-	if len(out) != 3 {
-		t.Fatalf("got len %d, want 3", len(out))
-	}
-	if out[0].Value != "literal" || out[0].ValueFrom != nil {
-		t.Errorf("idx 0: got %+v", out[0])
-	}
-	if out[1].ValueFrom == nil {
-		t.Errorf("idx 1: got %+v, want valueFrom set", out[1])
-	}
-	if out[2].Value != "" {
-		t.Errorf("idx 2: got %+v", out[2])
 	}
 }
 

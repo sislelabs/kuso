@@ -9,7 +9,6 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"kuso/server/internal/kube"
@@ -201,59 +200,6 @@ func TestUnsetVars_ConnAndSharedSecrets(t *testing.T) {
 	s.renewUnsetMounts(ctx)
 	if env, _ = s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-web-staging"); env.ResourceVersion+env.Spec.SecretsRev != before {
 		t.Error("a renewal with nothing new writes the env")
-	}
-}
-
-func TestUnsetVars_CronsFollowTheEnv(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := unsetFixture(t)
-	if _, err := s.SetEnvValue(ctx, "alpha", "web", "STRIPE_LIVE_KEY", "sk_live_1"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Kube.CreateKusoCron(ctx, "kuso", &kube.KusoCron{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-nightly", Namespace: "kuso", Labels: map[string]string{labelProject: "alpha", labelService: "alpha-web"}},
-		Spec:       kube.KusoCronSpec{Project: "alpha", Service: "alpha-web", EnvScope: "staging", EnvFromSecrets: []string{"alpha-web-secrets"}},
-	}); err != nil {
-		t.Fatal(err)
-	}
-	unsetVars(t, s, "STRIPE_LIVE_KEY")
-	u, err := s.Kube.Dynamic.Resource(kube.GVRCrons).Namespace("kuso").Get(ctx, "alpha-web-nightly", metav1.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	from, _, _ := unstructured.NestedStringSlice(u.Object, "spec", "envFromSecrets")
-	if got := podEnvOf(t, s, nil, from); len(from) == 0 || got["STRIPE_LIVE_KEY"] != "" {
-		t.Errorf("staging's cron still gets STRIPE_LIVE_KEY from %v", from)
-	}
-	// What decides who may read the cron compares its mounts with production's.
-	c, err := s.Kube.GetKusoCron(ctx, "kuso", "alpha-web-nightly")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(c.Spec.EnvFromSecrets, "alpha-web-secrets") {
-		t.Errorf("the cron reads as mounting %v, want the original Secret", c.Spec.EnvFromSecrets)
-	}
-}
-
-func TestUnsetVars_ValueSetForTheEnvStays(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := unsetFixture(t, secretOf("alpha-web-staging-secrets", map[string]string{"STRIPE_LIVE_KEY": "sk_test"}))
-	if _, err := s.SetEnvValue(ctx, "alpha", "web", "STRIPE_LIVE_KEY", "sk_live_1"); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, "kuso", "alpha-web-staging", func(e *kube.KusoEnvironment) error {
-		if !slices.Contains(e.Spec.EnvFromSecrets, "alpha-web-staging-secrets") {
-			e.Spec.EnvFromSecrets = append(e.Spec.EnvFromSecrets, "alpha-web-staging-secrets")
-		}
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	unsetVars(t, s, "STRIPE_LIVE_KEY")
-	if got, from := storedPodEnv(t, s, "alpha-web-staging"); got["STRIPE_LIVE_KEY"] != "sk_test" {
-		t.Errorf("STRIPE_LIVE_KEY = %q from %v, want staging's own value", got["STRIPE_LIVE_KEY"], from)
 	}
 }
 

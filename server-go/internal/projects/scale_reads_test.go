@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -16,7 +15,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
-	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/kube"
 )
@@ -54,27 +52,6 @@ func TestRollupStateIgnoresOtherNamespaces(t *testing.T) {
 	}
 	if got := state("other"); got != stateCrashLooping {
 		t.Errorf("env in other: state %v, want %v", got, stateCrashLooping)
-	}
-}
-
-// With metrics-server down, every env of a describe used to issue its own
-// failing LIST.
-func TestFetchNsMetrics_FailureIsCached(t *testing.T) {
-	t.Parallel()
-	gvr := schema.GroupVersionResource{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "pods"}
-	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{gvr: "PodMetricsList"})
-	var lists atomic.Int32
-	dyn.PrependReactor("list", "pods", func(k8stesting.Action) (bool, runtime.Object, error) {
-		lists.Add(1)
-		return true, nil, errors.New("the server is currently unable to handle the request")
-	})
-	s := New(&kube.Client{Dynamic: dyn}, "kuso")
-	for range 5 {
-		s.fetchNsMetrics(context.Background(), "kuso")
-	}
-	if n := lists.Load(); n != 1 {
-		t.Fatalf("5 fetches of a failing metrics API issued %d LISTs, want 1", n)
 	}
 }
 

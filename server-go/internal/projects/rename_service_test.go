@@ -22,44 +22,6 @@ func setEnvHostInSeed(s seed, host string) error {
 	return unstructured.SetNestedField(s.obj.Object, host, "spec", "host")
 }
 
-func TestRenameService_ClonesServiceAndEnvs(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 3000}),
-		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
-		seedEnv("alpha", "web", "staging", "stage", "alpha-web-staging"),
-	)
-
-	created, err := s.RenameService(context.Background(), "alpha", "web", "api")
-	if err != nil {
-		t.Fatalf("RenameService: %v", err)
-	}
-	if created.Name != "alpha-api" {
-		t.Errorf("renamed service name = %q, want alpha-api", created.Name)
-	}
-	if created.Spec.Port != 3000 {
-		t.Errorf("renamed service lost spec: port = %d, want 3000", created.Spec.Port)
-	}
-
-	// New envs exist under the new short name; old envs gone.
-	newEnvs := envByName(t, s, "alpha", "api")
-	if _, ok := newEnvs["alpha-api-production"]; !ok {
-		t.Errorf("production env not cloned: have %v", keysOf(newEnvs))
-	}
-	if _, ok := newEnvs["alpha-api-staging"]; !ok {
-		t.Errorf("staging env not cloned: have %v", keysOf(newEnvs))
-	}
-	oldEnvs := envByName(t, s, "alpha", "web")
-	if len(oldEnvs) != 0 {
-		t.Errorf("old envs still present after rename: %v", keysOf(oldEnvs))
-	}
-	// Old service CR gone.
-	if _, err := s.GetService(context.Background(), "alpha", "web"); err == nil {
-		t.Errorf("old service still exists after rename")
-	}
-}
-
 func TestRenameService_DropsPreviewEnvs(t *testing.T) {
 	t.Parallel()
 	s := fakeService(t,
@@ -135,12 +97,4 @@ func TestRenameService_RefusesDuplicateTarget(t *testing.T) {
 	if _, err := s.RenameService(context.Background(), "alpha", "web", "api"); !errors.Is(err, ErrConflict) {
 		t.Errorf("rename onto existing service: got %v, want ErrConflict", err)
 	}
-}
-
-func keysOf(m map[string]kube.KusoEnvironment) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	return out
 }

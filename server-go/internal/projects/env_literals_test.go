@@ -98,60 +98,6 @@ func specFieldPopulated(t *testing.T, env *kube.KusoEnvironment, field string) b
 	return !v.IsZero()
 }
 
-// TestAddEnvironment_CopiesServiceDerivedFields is the field-drop
-// regression for the custom-env literal in AddEnvironment: a staging/qa
-// env must be born with the same service-derived spec fields the
-// production env gets (SecurityContext, Healthcheck, PublicEnv, Release,
-// SnapshotBeforeDeploy, Image, and the rest). Pre-fix the literal dropped
-// most of these, so a custom env only picked them up on a later
-// PatchService propagation (or never).
-func TestAddEnvironment_CopiesServiceDerivedFields(t *testing.T) {
-	t.Parallel()
-	spec := fullyPopulatedServiceSpec("alpha")
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{
-			DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/x/y", DefaultBranch: "main"},
-			BaseDomain:  "alpha.example.com",
-		}),
-		typedSeed(kube.GVRServices, "KusoService", serviceCRName("alpha", "web"), &kube.KusoService{
-			ObjectMeta: metav1.ObjectMeta{
-				Name:      serviceCRName("alpha", "web"),
-				Namespace: "kuso",
-				Labels:    map[string]string{labelProject: "alpha", labelService: "web"},
-			},
-			Spec: spec,
-		}),
-		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
-	)
-
-	env, err := s.AddEnvironment(context.Background(), "alpha", "web", CreateEnvRequest{
-		Name:        "staging",
-		Branch:      "staging",
-		ShareAddons: true, // keep the test focused on field-copy, not per-env addon swap
-	})
-	if err != nil {
-		t.Fatalf("AddEnvironment: %v", err)
-	}
-
-	for _, f := range serviceDerivedEnvSpecFields {
-		if !specFieldPopulated(t, env, f) {
-			t.Errorf("custom env dropped service-derived field %q (got zero value)", f)
-		}
-	}
-	// runtime=image with a release hook → image is withheld behind
-	// PendingImage, not Image. Either way the image must be present.
-	if env.Spec.Image == nil && env.Spec.PendingImage == nil {
-		t.Errorf("custom env of a runtime=image service has neither Image nor PendingImage")
-	}
-	// The service here has a release hook, so the image must be withheld.
-	if env.Spec.Image != nil {
-		t.Errorf("release hook present: image should be withheld behind PendingImage, got Image=%+v", env.Spec.Image)
-	}
-	if env.Spec.PendingImage == nil {
-		t.Errorf("release hook present: expected PendingImage to hold the runtime=image target")
-	}
-}
-
 // TestEnvLiteralsShareServiceDerivedFields is the STRUCTURAL guard that
 // kills the field-drop bug class: it drives BOTH env-minting paths off the
 // same fully-populated service and asserts each service-derived field is

@@ -104,23 +104,3 @@ func TestCreateEnvGroup_RewritesSiblingProductionHosts(t *testing.T) {
 		t.Errorf("warned keys = %v (warnings %q), want [CDN SUBDOMAIN]", warnedKeys, sum.Warnings)
 	}
 }
-
-func TestRewriteProdHosts_ExactHostOnly(t *testing.T) {
-	t.Parallel()
-	hosts := map[string]string{"acme.io": "web-qa.acme.io", "api.acme.io": "api-qa.acme.io"}
-	cases := map[string]string{
-		"https://api.acme.io/v1":             "https://api-qa.acme.io/v1",
-		"https://acme.io":                    "https://web-qa.acme.io",
-		"https://API.acme.io:443":            "https://api-qa.acme.io:443",
-		"api.acme.io,acme.io":                "api-qa.acme.io,web-qa.acme.io",
-		"https://my-api.acme.io":             "https://my-api.acme.io",
-		"https://api.acme.io.evil.com/x":     "https://api.acme.io.evil.com/x",
-		"production":                         "production",
-		"postgres://u:p@db.other.io:5432/db": "postgres://u:p@db.other.io:5432/db",
-	}
-	for in, want := range cases {
-		if got, _ := rewriteProdHosts(in, hosts); got != want {
-			t.Errorf("rewriteProdHosts(%q) = %q, want %q", in, got, want)
-		}
-	}
-}

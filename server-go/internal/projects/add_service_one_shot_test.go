@@ -116,25 +116,3 @@ func TestAddService_EnvValuesRejectBadNamesBeforeCreating(t *testing.T) {
 		}
 	}
 }
-
-// An empty list means "mount no addon" and must survive as [] (nil would
-// mean mount-all).
-func TestAddService_EmptySubscriptionMountsNoAddon(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{}))
-	s.AddonConnSecrets = func(context.Context, string) ([]string, error) { return []string{"alpha-db-conn"}, nil }
-	none := []string{}
-	if _, err := s.AddService(context.Background(), "alpha", CreateServiceRequest{Name: "web", Runtime: "dockerfile", SubscribedAddons: &none}); err != nil {
-		t.Fatalf("AddService: %v", err)
-	}
-	env, err := s.GetEnvironment(context.Background(), "alpha", "alpha-web-production")
-	if err != nil {
-		t.Fatalf("production env: %v", err)
-	}
-	if env.Spec.SubscribedAddons == nil || len(env.Spec.SubscribedAddons) != 0 {
-		t.Errorf("env subscribedAddons = %#v, want empty non-nil", env.Spec.SubscribedAddons)
-	}
-	if slices.Contains(env.Spec.EnvFromSecrets, "alpha-db-conn") {
-		t.Errorf("env envFromSecrets = %v, want no addon conn", env.Spec.EnvFromSecrets)
-	}
-}

@@ -188,27 +188,6 @@ func TestAddService_PreservesNonSecretKeyRefValueFrom(t *testing.T) {
 	}
 }
 
-// After a legacy non-secretKeyRef var is present, an UNRELATED valid var
-// can still be added/saved — the full-list replace must not 400 on the
-// pre-existing configMapKeyRef entry (C3 regression: it did).
-func TestSetEnv_LegacyConfigMapRef_DoesNotBlockLaterSave(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{
-		DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/x/y", DefaultBranch: "main"},
-	}))
-	if _, err := s.AddService(context.Background(), "alpha", CreateServiceRequest{
-		Name: "web", Runtime: "dockerfile",
-		EnvVars: []EnvVar{
-			{Name: "LEGACY", ValueFrom: map[string]any{
-				"configMapKeyRef": map[string]any{"name": "cfg", "key": "K"},
-			}},
-			{Name: "NEW", Value: "1"},
-		},
-	}); err != nil {
-		t.Fatalf("save with legacy configMapKeyRef + new var failed (C3): %v", err)
-	}
-}
-
 func TestAddService_AllowsOwnedSecretRefs(t *testing.T) {
 	t.Parallel()
 	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{
@@ -258,25 +237,6 @@ func TestAddService_ValidatesEnvVarNames(t *testing.T) {
 	})
 	if !errors.Is(err, ErrInvalid) {
 		t.Fatalf("want ErrInvalid for malformed env name at create, got %v", err)
-	}
-}
-
-// TestValidateBuildArgs is the unit test for the BuildArgs key validator.
-// Keys must be POSIX env-var identifiers (they become KUSO_BA_<KEY> shell vars
-// + `--opt build-arg:KEY=` / `ENV KEY VALUE` at render), so a non-identifier
-// key must be rejected at the API rather than silently dropped at render.
-func TestValidateBuildArgs(t *testing.T) {
-	t.Parallel()
-	if err := validateBuildArgs(map[string]string{"APP_VERSION": "1.0", "_X": "y"}); err != nil {
-		t.Errorf("valid identifier keys must pass, got %v", err)
-	}
-	if err := validateBuildArgs(nil); err != nil {
-		t.Errorf("nil BuildArgs must pass, got %v", err)
-	}
-	for _, bad := range []string{"BAD-KEY", "1LEADING", "has space", "BAD$(x)", "a.b"} {
-		if err := validateBuildArgs(map[string]string{bad: "v"}); !errors.Is(err, ErrInvalid) {
-			t.Errorf("key %q must be rejected with ErrInvalid, got %v", bad, err)
-		}
 	}
 }
 

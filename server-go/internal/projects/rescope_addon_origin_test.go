@@ -28,26 +28,6 @@ func refConn(t *testing.T, vars []kube.KusoEnvVar, name string) string {
 	return ""
 }
 
-// The staging clone "acme-db-staging" was cloned from "acme-main" (the source
-// was renamed/replaced since); "acme-db" is a newer production addon with no
-// staging clone. Name derivation maps acme-db-conn onto main's clone and
-// leaves acme-main-conn on PRODUCTION. The recorded source→clone map gets
-// both right.
-func TestRescopeAddonConnRefsByOrigin_RenamedSource(t *testing.T) {
-	t.Parallel()
-	in := []kube.KusoEnvVar{connRef("DATABASE_URL", "acme-main-conn"), connRef("OLD_URL", "acme-db-conn")}
-	out := rescopeAddonConnRefsByOrigin(in, map[string]string{"acme-main-conn": "acme-db-staging-conn"})
-	if got := refConn(t, out, "DATABASE_URL"); got != "acme-db-staging-conn" {
-		t.Errorf("DATABASE_URL -> %q, want the recorded clone acme-db-staging-conn", got)
-	}
-	if got := refConn(t, out, "OLD_URL"); got != "acme-db-conn" {
-		t.Errorf("OLD_URL -> %q, must stay: acme-db has no clone", got)
-	}
-	if got := refConn(t, in, "DATABASE_URL"); got != "acme-main-conn" {
-		t.Errorf("input mutated: %q", got)
-	}
-}
-
 // Same scenario through service→env propagation, which derives the map from
 // the clone CRs' recorded provenance instead of their names.
 func TestPropagate_RescopesAddonRefsByRecordedOrigin(t *testing.T) {

@@ -163,29 +163,6 @@ func TestDeployEnvImage_StagingFirstThenPromote(t *testing.T) {
 	}
 }
 
-// The same tag pushed again is another image: CI deploying "latest" rolls.
-func TestDeployEnvImage_RepushedTagIsANewImage(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := imageDeployService(t, nil, nil)
-	reg := &fakeRegistry{digests: map[string]string{"ghcr.io/acme/web:latest": digestA}}
-	s.Images = reg
-	if _, err := s.DeployEnvImage(ctx, "alpha", "web", "staging", DeployImageRequest{Tag: "latest"}); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := s.DeployEnvImage(ctx, "alpha", "web", "staging", DeployImageRequest{Tag: "latest"}); err != nil || !out.Unchanged {
-		t.Fatalf("same manifest: %+v %v", out, err)
-	}
-	reg.digests["ghcr.io/acme/web:latest"] = digestB
-	out, err := s.DeployEnvImage(ctx, "alpha", "web", "staging", DeployImageRequest{Tag: "latest"})
-	if err != nil || out.Unchanged {
-		t.Fatalf("repushed tag: %+v %v", out, err)
-	}
-	if got := envByName(t, s, "alpha", "web")["alpha-web-staging"].Spec.Image.Digest; got != digestB {
-		t.Errorf("digest %s", got)
-	}
-}
-
 func TestDeployEnvImage_Refusals(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

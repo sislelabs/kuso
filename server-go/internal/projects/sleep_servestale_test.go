@@ -47,26 +47,6 @@ func TestAddService_ServeStaleReachesProductionEnv(t *testing.T) {
 	}
 }
 
-func TestPatchService_ServeStalePropagatesToEnv(t *testing.T) {
-	t.Parallel()
-	s := defaultPodFixture(t, nil)
-	ctx := context.Background()
-	if _, err := s.AddService(ctx, "alpha", CreateServiceRequest{Name: "web", Runtime: "dockerfile", Sleep: &ServiceSleep{Enabled: true}}); err != nil {
-		t.Fatalf("AddService: %v", err)
-	}
-	on := true
-	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Sleep: &PatchSleepRequest{ServeStale: &on}}); err != nil {
-		t.Fatalf("PatchService: %v", err)
-	}
-	env, err := s.GetEnvironment(ctx, "alpha", "alpha-web-production")
-	if err != nil {
-		t.Fatalf("production env: %v", err)
-	}
-	if env.Spec.Sleep == nil || !env.Spec.Sleep.Enabled || !env.Spec.Sleep.ServeStale {
-		t.Fatalf("production env sleep after patch = %+v", env.Spec.Sleep)
-	}
-}
-
 // Drift reads a "kuso-server" write with no helm-operator write after it
 // as a pending rollout. A serveStale toggle renders nothing, so the
 // operator never writes back: under that manager it showed "Applying

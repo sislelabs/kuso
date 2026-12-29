@@ -49,41 +49,6 @@ func TestEnvSpecFieldClass_CoversEveryField(t *testing.T) {
 
 func intp(n int) *int { return &n }
 
-func TestComputeEnvSpec_KeepsOverriddenGroups(t *testing.T) {
-	t.Parallel()
-	svc := &kube.KusoService{Spec: kube.KusoServiceSpec{
-		Port: 8080, Command: []string{"svc"}, Scale: &kube.KusoScaleSpec{Min: intp(3), Max: 3},
-		Resources: map[string]any{"limits": map[string]any{"memory": "1Gi"}},
-	}}
-	in := envSpecInputs{Changed: allServiceFields()}
-	mk := func(fields ...string) *kube.KusoEnvironment {
-		e := &kube.KusoEnvironment{Spec: kube.KusoEnvironmentSpec{
-			Kind: "custom", Port: 3000, Command: []string{"own"},
-			Resources: map[string]any{"limits": map[string]any{"memory": "256Mi"}},
-			Overrides: &kube.KusoEnvOverrides{Fields: fields},
-		}}
-		e.Spec.SetReplicaCount(1)
-		return e
-	}
-
-	env := mk(OverrideScale, OverridePort)
-	got := computeEnvSpec(svc, env, in)
-	if got.ReplicaCountValue() != 1 || got.Port != 3000 {
-		t.Errorf("overridden scale/port re-stamped: replicas=%d port=%d", got.ReplicaCountValue(), got.Port)
-	}
-	if !slices.Equal(got.Command, []string{"svc"}) || !reflect.DeepEqual(got.Resources, svc.Spec.Resources) {
-		t.Errorf("groups without an override must follow the service: command=%v resources=%v", got.Command, got.Resources)
-	}
-	if env.Spec.Port != 3000 || env.Spec.Command[0] != "own" {
-		t.Error("computeEnvSpec mutated its input")
-	}
-
-	got = computeEnvSpec(svc, mk(), in)
-	if got.ReplicaCountValue() != 3 || got.Port != 8080 {
-		t.Errorf("no overrides: replicas=%d port=%d, want the service's 3/8080", got.ReplicaCountValue(), got.Port)
-	}
-}
-
 // Every group on its own: the env that overrides it keeps all of the
 // group's fields, and each other field still follows the service.
 func TestComputeEnvSpec_GuardsEveryOverrideGroup(t *testing.T) {

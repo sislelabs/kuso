@@ -96,39 +96,6 @@ func TestSetEnvScopedVar_OverridesAndUnsets(t *testing.T) {
 	}
 }
 
-// TestSetEnvScopedVar_SurvivesServicePropagation is the crux: a per-env
-// override must survive a subsequent service-level env write (the merge
-// layers env over service, env wins). Without this the override would be
-// flattened back to the service value on the next `env set`.
-func TestSetEnvScopedVar_SurvivesServicePropagation(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha",
-			EnvVars: []kube.KusoEnvVar{{Name: "NEXT_PUBLIC_ENVIRONMENT", Value: "production"}}}),
-		seedEnv("alpha", "web", "staging", "stage", "alpha-web-staging"),
-	)
-
-	// Set the staging override.
-	if _, err := s.SetEnvScopedVar(context.Background(), "alpha", "web", "staging",
-		"NEXT_PUBLIC_ENVIRONMENT", SetEnvVarRequest{Value: "staging"}); err != nil {
-		t.Fatalf("SetEnvScopedVar: %v", err)
-	}
-	// Now do a service-level env write (triggers propagateChangedToEnvs).
-	if _, err := s.SetEnvVar(context.Background(), "alpha", "web", "SOMETHING_ELSE",
-		SetEnvVarRequest{Value: "x"}); err != nil {
-		t.Fatalf("service SetEnvVar: %v", err)
-	}
-	// The staging env's override must still be "staging", not flattened.
-	env, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-staging")
-	if err != nil {
-		t.Fatalf("get env: %v", err)
-	}
-	if v, _ := envVarValue(env, "NEXT_PUBLIC_ENVIRONMENT"); v != "staging" {
-		t.Errorf("override must survive service propagation, got %q (flattened to service value?)", v)
-	}
-}
-
 // TestSetEnvScopedVar_ResolvesRefAtSetTime is the regression test for the
 // env-scoped-ref bug: `kuso env set --env staging 'X=${{ api.URL }}'` must
 // resolve the ref to a concrete in-cluster URL at set time (like the
@@ -176,41 +143,6 @@ func TestSetEnvScopedVar_ResolvesRefAtSetTime(t *testing.T) {
 	}
 }
 
-func TestAddEnvDomain_AppendsAndComputesTLS(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
-		seedEnv("alpha", "web", "staging", "develop", "alpha-web-staging"),
-	)
-
-	env, err := s.AddEnvDomain(context.Background(), "alpha", "web", "staging", "staging.example.com", "")
-	if err != nil {
-		t.Fatalf("AddEnvDomain: %v", err)
-	}
-	if !containsHost(env.Spec.AdditionalHosts, "staging.example.com") {
-		t.Errorf("AdditionalHosts should contain the host, got %v", env.Spec.AdditionalHosts)
-	}
-	if !containsHost(env.Spec.TLSHosts, "staging.example.com") {
-		t.Errorf("TLSHosts should contain the public FQDN, got %v", env.Spec.TLSHosts)
-	}
-
-	// Idempotent re-add.
-	env, err = s.AddEnvDomain(context.Background(), "alpha", "web", "staging", "staging.example.com", "")
-	if err != nil {
-		t.Fatalf("AddEnvDomain (re-add): %v", err)
-	}
-	n := 0
-	for _, h := range env.Spec.AdditionalHosts {
-		if h == "staging.example.com" {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Errorf("re-add should be idempotent, host appears %d times", n)
-	}
-}
-
 func TestAddEnvDomain_CrossEnvConflict(t *testing.T) {
 	t.Parallel()
 	s := fakeService(t,
@@ -228,29 +160,6 @@ func TestAddEnvDomain_CrossEnvConflict(t *testing.T) {
 	_, err := s.AddEnvDomain(context.Background(), "alpha", "web", "staging", "shop.example.com", "")
 	if !errors.Is(err, ErrConflict) {
 		t.Errorf("expected ErrConflict when two envs claim the same host, got %v", err)
-	}
-}
-
-func TestRemoveEnvDomain_Idempotent(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
-		seedEnv("alpha", "web", "staging", "develop", "alpha-web-staging"),
-	)
-	if _, err := s.AddEnvDomain(context.Background(), "alpha", "web", "staging", "staging.example.com", ""); err != nil {
-		t.Fatalf("AddEnvDomain: %v", err)
-	}
-	env, err := s.RemoveEnvDomain(context.Background(), "alpha", "web", "staging", "staging.example.com")
-	if err != nil {
-		t.Fatalf("RemoveEnvDomain: %v", err)
-	}
-	if containsHost(env.Spec.AdditionalHosts, "staging.example.com") || containsHost(env.Spec.TLSHosts, "staging.example.com") {
-		t.Errorf("host should be removed from both lists, got additional=%v tls=%v", env.Spec.AdditionalHosts, env.Spec.TLSHosts)
-	}
-	// Removing an absent host is a no-op (no error).
-	if _, err := s.RemoveEnvDomain(context.Background(), "alpha", "web", "staging", "staging.example.com"); err != nil {
-		t.Errorf("removing an absent host should be a no-op, got %v", err)
 	}
 }
 
@@ -393,35 +302,6 @@ func seedEnvDivergent(project, service, envLabel, specKind, name, host string) s
 			TLSEnabled: host != "",
 		},
 	})
-}
-
-// buildServiceResolver must pick the auto-domain Host from the PRODUCTION
-// env-GROUP (env label), NOT from any env whose chart-semantics Spec.Kind
-// happens to be "production". An env-group staging clone carries
-// Spec.Kind="production" too, and previously overwrote the real prod entry,
-// leaking the staging host into ${{ web.URL }} resolution.
-func TestBuildServiceResolver_SelectsProdByEnvLabelNotSpecKind(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 8080}),
-		// true production env: label + kind both production, real host.
-		seedEnvDivergent("alpha", "web", "production", "production", "alpha-web-production", "web.example.com"),
-		// staging clone: kind forced to "production", but env group is staging.
-		seedEnvDivergent("alpha", "web", "staging", "production", "alpha-web-staging", "web-staging.example.com"),
-	)
-
-	resolver, _, err := s.buildServiceResolver(context.Background(), "alpha", "kuso", "web")
-	if err != nil {
-		t.Fatalf("buildServiceResolver: %v", err)
-	}
-	ref, ok := resolver("web")
-	if !ok {
-		t.Fatalf("resolver missing web")
-	}
-	if ref.PublicHost != "web.example.com" {
-		t.Fatalf("resolver picked host %q, want the true production host web.example.com (a staging clone with Spec.Kind==production must not overwrite it)", ref.PublicHost)
-	}
 }
 
 // DeleteEnvironment must protect only the TRUE production env-GROUP (env

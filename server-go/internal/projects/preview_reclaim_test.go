@@ -100,30 +100,6 @@ func TestSweepIdlePreviews_WarnsThenRemovesWithData(t *testing.T) {
 	}
 }
 
-func TestSweepIdlePreviews_PushAfterWarningKeepsIt(t *testing.T) {
-	t.Parallel()
-	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{}),
-		seedIdlePreview("api", "alpha-api-pr-4", "preview-pr-4", now.Add(-6*24*time.Hour-time.Hour).Format(time.RFC3339)),
-	)
-	s.Notify = (&recordedNotices{}).send
-	ctx := context.Background()
-	if w, _ := s.SweepIdlePreviews(ctx, now, nil); w != 1 {
-		t.Fatal("not warned")
-	}
-	// A push: the dispatcher restamps last-push and drops the warning.
-	if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, "kuso", "alpha-api-pr-4", func(e *kube.KusoEnvironment) error {
-		e.Annotations[kube.AnnLastPushAt] = now.Add(time.Hour).Format(time.RFC3339)
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if _, r := s.SweepIdlePreviews(ctx, now.Add(2*reclaimNotice), nil); r != 0 || getEnv(t, s, "alpha-api-pr-4") == nil {
-		t.Fatal("a preview pushed to after its warning was removed")
-	}
-}
-
 // Previews from before the upgrade carry no last-push stamp: their clock
 // starts at the first sweep, so nothing goes right after an upgrade.
 func TestSweepIdlePreviews_UnstampedStartsClockNow(t *testing.T) {

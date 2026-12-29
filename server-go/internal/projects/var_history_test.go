@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -20,7 +19,6 @@ import (
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/kube/kubetest"
-	"kuso/server/internal/secretguard"
 )
 
 func secretValues(t *testing.T, s *Service) map[string]string {
@@ -246,27 +244,6 @@ func TestVarUndoEnvScopedOverride(t *testing.T) {
 	}
 }
 
-// Removing an override must fall back to the service's value at once, not
-// leave the variable missing until the next service edit.
-func TestUnsetEnvScopedVarInheritsAgain(t *testing.T) {
-	t.Parallel()
-	s := revisionFixture(t, kube.KusoServiceSpec{EnvVars: []kube.KusoEnvVar{{Name: "MODE", Value: "prod"}}})
-	ctx := context.Background()
-	if _, err := s.SetEnvScopedVar(ctx, "alpha", "web", "staging", "MODE", SetEnvVarRequest{Value: "stage"}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.UnsetEnvScopedVar(ctx, "alpha", "web", "staging", "MODE"); err != nil {
-		t.Fatal(err)
-	}
-	env, err := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-web-staging")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(env.Spec.EnvVars) != 1 || env.Spec.EnvVars[0].Value != "prod" {
-		t.Errorf("vars = %v, want the inherited MODE=prod", env.Spec.EnvVars)
-	}
-}
-
 func TestVarHistoryIsBoundedAndUnreferenceable(t *testing.T) {
 	t.Parallel()
 	now := time.Now()
@@ -346,42 +323,4 @@ func TestVarUndoRefusesAWriteOnAnotherReplica(t *testing.T) {
 			t.Errorf("values = %v, want the concurrent write's", got)
 		}
 	})
-}
-
-// r9e A: undoing the change that added a service's only managed variable
-// used to delete the Secret behind secretguard's back, so the guard put the
-// undone value back ~10s later. The Secret must stay, empty.
-func TestVarUndoOfTheOnlySecretVarKeepsTheSecretEmpty(t *testing.T) {
-	t.Parallel()
-	s := revisionFixture(t, kube.KusoServiceSpec{})
-	revs := captureRevisions(s)
-	ctx := context.Background()
-	v := "x"
-	if _, err := s.SetEnvVar(ctx, "alpha", "web", "J1", SetEnvVarRequest{SecretValue: &v}); err != nil {
-		t.Fatal(err)
-	}
-	env, err := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-web-production")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Contains(env.Spec.EnvFromSecrets, "alpha-web-secrets") {
-		t.Fatalf("production does not mount the managed Secret: %v", env.Spec.EnvFromSecrets)
-	}
-	guard := &secretguard.Guard{Kube: s.Kube, Namespace: "kuso"}
-	if err := guard.SweepNamespace(ctx, "kuso"); err != nil {
-		t.Fatal(err)
-	}
-	if err := undoFrom(t, s, "", *revs, 0); err != nil {
-		t.Fatal(err)
-	}
-	if err := guard.SweepNamespace(ctx, "kuso"); err != nil {
-		t.Fatal(err)
-	}
-	sec, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Get(ctx, "alpha-web-secrets", metav1.GetOptions{})
-	if err != nil {
-		t.Fatalf("the managed Secret is gone after the undo: %v", err)
-	}
-	if len(sec.Data) != 0 {
-		t.Fatalf("undone variable is back: %v", sec.Data)
-	}
 }

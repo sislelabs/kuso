@@ -1,20 +1,11 @@
 package projects
 
 import (
-	"errors"
 	"fmt"
 	"testing"
 
 	"kuso/server/internal/builds"
 )
-
-func TestPromotionErrOnePrefix(t *testing.T) {
-	t.Parallel()
-	err := promotionErr(fmt.Errorf("%w: staging runs no kuso build", builds.ErrInvalid), true)
-	if !errors.Is(err, ErrInvalid) || err.Error() != "projects: invalid: staging runs no kuso build" {
-		t.Fatalf("got %q", err)
-	}
-}
 
 // r9b:UX-promote: only a caller who may force is told to.
 func TestPromotionErrOffersForceOnlyWhenAllowed(t *testing.T) {

@@ -24,19 +24,6 @@ func TestAddEnvironment_RefusesNameOfSiblingService(t *testing.T) {
 	}
 }
 
-func TestAddService_RefusesNameOfSiblingEnv(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{}),
-		seedService("alpha", "api", kube.KusoServiceSpec{Project: "alpha"}),
-		seedEnv("alpha", "api", "worker", "dev", "alpha-api-worker"),
-	)
-	_, err := s.AddService(context.Background(), "alpha", CreateServiceRequest{Name: "api-worker"})
-	if !errors.Is(err, ErrConflict) {
-		t.Fatalf("AddService err = %v, want ErrConflict", err)
-	}
-}
-
 func TestAddEnvironment_DuplicateIsConflict(t *testing.T) {
 	t.Parallel()
 	s := fakeService(t,

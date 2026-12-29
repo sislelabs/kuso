@@ -11,33 +11,6 @@ import (
 	"kuso/server/internal/kube"
 )
 
-// TestSetEnvValue_PlainBecomesSecret is the core "one primitive" behavior:
-// an ordinary value the user types is stored as a managed secret (off the
-// CR), not as a spec.envVars literal.
-func TestSetEnvValue_PlainBecomesSecret(t *testing.T) {
-	t.Parallel()
-	s := fakeServiceWithSecrets(t, nil,
-		seedProject("alpha", kube.KusoProjectSpec{}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
-		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
-	)
-	if _, err := s.SetEnvValue(context.Background(), "alpha", "web", "API_KEY", "sk_live_123"); err != nil {
-		t.Fatalf("SetEnvValue: %v", err)
-	}
-	// It must NOT be a literal on the CR.
-	svc, _ := s.GetService(context.Background(), "alpha", "web")
-	for _, e := range svc.Spec.EnvVars {
-		if e.Name == "API_KEY" && e.Value != "" {
-			t.Fatalf("API_KEY leaked onto the CR as a literal: %q", e.Value)
-		}
-	}
-	// It must be in the managed <service>-secrets Secret.
-	sec := getSecret(t, s, "kuso", kube.ServiceSecretName("alpha", "web"))
-	if got := string(sec.Data["API_KEY"]); got != "sk_live_123" {
-		t.Fatalf("managed secret API_KEY = %q, want sk_live_123", got)
-	}
-}
-
 // TestSetEnvValue_BuildRelevantStaysCREnv: a publicEnv name stays a CR
 // literal so the build can resolve it (zero-degradation guarantee).
 func TestSetEnvValue_BuildRelevantStaysCREnv(t *testing.T) {

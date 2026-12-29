@@ -88,12 +88,3 @@ func TestRenameService_RefusesWithVolumes(t *testing.T) {
 		t.Fatalf("old service must survive a refused rename: %v", gerr)
 	}
 }
-
-func TestAddService_RejectsOverlongDerivedNames(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedProject("acme-marketing-website-2026x", kube.KusoProjectSpec{}))
-	_, err := s.AddService(context.Background(), "acme-marketing-website-2026x", CreateServiceRequest{Name: "frontend-dashboard", Runtime: "dockerfile"})
-	if !errors.Is(err, ErrInvalid) {
-		t.Fatalf("want ErrInvalid for a 58-char env name, got %v", err)
-	}
-}

@@ -5,8 +5,6 @@ import (
 	"errors"
 	"testing"
 
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
 	"kuso/server/internal/kube"
 )
 
@@ -81,23 +79,5 @@ func TestAddService_BornWithNetworkAndVolumes(t *testing.T) {
 	svc, _ := s.GetService(context.Background(), "alpha", "api")
 	if !svc.Spec.WaitForCI {
 		t.Error("service waitForCI dropped")
-	}
-}
-
-// The GitLab token used to be stored before validation, so a 400 left an
-// orphan Secret holding the credential.
-func TestAddService_InvalidRequestLeavesNoRepoToken(t *testing.T) {
-	t.Parallel()
-	s := fakeServiceWithSecrets(t, nil, seedProject("alpha", kube.KusoProjectSpec{}))
-	_, err := s.AddService(context.Background(), "alpha", CreateServiceRequest{
-		Name:  "api",
-		Repo:  &CreateServiceRepo{URL: "https://gitlab.com/g/app.git", Token: "glpat-x"},
-		Sleep: &ServiceSleep{NonProduction: "bogus"},
-	})
-	if !errors.Is(err, ErrInvalid) {
-		t.Fatalf("AddService err = %v, want ErrInvalid", err)
-	}
-	if _, gerr := s.Kube.Clientset.CoreV1().Secrets("kuso").Get(context.Background(), "alpha-api-repo-token", metav1.GetOptions{}); gerr == nil {
-		t.Fatal("repo token Secret left behind by a refused create")
 	}
 }

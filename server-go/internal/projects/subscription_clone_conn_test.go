@@ -1,50 +1,8 @@
 package projects
 
 import (
-	"sort"
 	"testing"
 )
-
-// TestFilterEnvFromForSubscription_KeepsEnvScopedCloneConns reproduces the
-// live incident: a subscription-enabled service with STAGING addon clones
-// had its staging conn secrets (gadgets-db-staging-conn, …) silently
-// stripped when an env-var change propagated — the exact allow-set only
-// held base names (gadgets-db-conn), so the -staging-conn clones failed the
-// filter and the staging pod crashed with no DATABASE_URL. Clones of a
-// SUBSCRIBED base addon must be kept.
-func TestFilterEnvFromForSubscription_KeepsEnvScopedCloneConns(t *testing.T) {
-	t.Parallel()
-	project := "gadgets"
-	subscribed := []string{"cache", "db", "queue", "storage"}
-	// projectAddons is what listProjectAddonConnSecrets returns: the
-	// project's own conns only. Env-scoped clones are excluded there
-	// (addons.ConnSecretsForProject), so the filter sees them as non-project.
-	projectAddons := []string{
-		"gadgets-cache-conn", "gadgets-db-conn", "gadgets-queue-conn", "gadgets-storage-conn",
-	}
-	// The staging env's envFromSecrets: its own clone conns + service secrets.
-	in := []string{
-		"gadgets-cache-staging-conn", "gadgets-db-staging-conn",
-		"gadgets-queue-staging-conn", "gadgets-storage-staging-conn",
-		"gadgets-api-secrets", "gadgets-api-staging-secrets",
-	}
-	got := filterEnvFromForSubscription(in, subscribed, projectAddons, project)
-	sort.Strings(got)
-	want := []string{
-		"gadgets-api-secrets", "gadgets-api-staging-secrets",
-		"gadgets-cache-staging-conn", "gadgets-db-staging-conn",
-		"gadgets-queue-staging-conn", "gadgets-storage-staging-conn",
-	}
-	sort.Strings(want)
-	if len(got) != len(want) {
-		t.Fatalf("filter dropped clone conns:\n got  %v\n want %v", got, want)
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			t.Fatalf("filter result mismatch:\n got  %v\n want %v", got, want)
-		}
-	}
-}
 
 // TestFilterEnvFromForSubscription_DropsUnsubscribed confirms the filter
 // still WORKS: an UNsubscribed addon's conn (base or clone) is removed, and

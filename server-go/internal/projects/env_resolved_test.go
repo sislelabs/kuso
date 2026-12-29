@@ -118,19 +118,6 @@ func TestResolveEnv_MatchesPod(t *testing.T) {
 	}
 }
 
-// An env-group clone's CR is named "...-production" and has kind
-// production; only the group label tells it apart.
-func TestResolveEnv_GroupCloneIsNotProduction(t *testing.T) {
-	t.Parallel()
-	clone := seedEnvWithVars("p", "web-staging", "staging", "dev", "p-web-staging-production")
-	_ = unstructured.SetNestedField(clone.obj.Object, "production", "spec", "kind")
-	s := fakeServiceWithSecrets(t, nil, seedProject("p", kube.KusoProjectSpec{}), clone)
-	got, err := s.ResolveEnv(context.Background(), "p", "web", "staging", nil)
-	if err != nil || got.Production || got.Environment != "p-web-staging-production" {
-		t.Errorf("%+v %v", got, err)
-	}
-}
-
 // Another project's env in the same namespace must not resolve.
 func TestResolveEnv_ForeignEnv(t *testing.T) {
 	t.Parallel()

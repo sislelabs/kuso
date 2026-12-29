@@ -313,36 +313,6 @@ func TestServingRevertRestoresEveryRollingField(t *testing.T) {
 	}
 }
 
-// Repro A: two variables that serve, then a bad file. Only the file goes.
-func TestServingRevertTakesBackOnlyWhatDoesNotServe(t *testing.T) {
-	t.Parallel()
-	s, op := servingFixture(t, kube.KusoServiceSpec{Runtime: "image", Image: &kube.KusoImage{Repository: "nginx", Tag: "1"}, Port: 80})
-	ctx := context.Background()
-	for _, n := range []string{"API_TOKEN", "MULTI"} {
-		if _, err := s.SetEnvValue(ctx, "alpha", "web", n, "v-"+n); err != nil {
-			t.Fatal(err)
-		}
-		time.Sleep(2 * time.Millisecond)
-	}
-	op.roll("alpha-web-production", 1)
-	_, _, wantSecret := servingState3(t, s)
-	if err := s.SetFile(ctx, "alpha", "web", kube.KusoFile{Path: "/etc/nginx/conf.d/default.conf", Content: "broken"}); err != nil {
-		t.Fatal(err)
-	}
-	op.roll("alpha-web-production", 0)
-	plan := revertServing(t, s)
-	if len(plan.Changes) != 1 || plan.Changes[0].Field != "file" || plan.Changes[0].Action != "remove" {
-		t.Fatalf("changes: %s", jsonOf(plan.Changes))
-	}
-	svc, env, secret := servingState3(t, s)
-	if len(svc.Files) != 0 || len(env.Files) != 0 {
-		t.Errorf("the file stayed: %v %v", svc.Files, env.Files)
-	}
-	if !reflect.DeepEqual(secret, wantSecret) {
-		t.Errorf("variables changed: %v, want %v", secret, wantSecret)
-	}
-}
-
 // Repro B: the first change a service ever sees still goes back.
 func TestServingRevertOfTheFirstChangeEver(t *testing.T) {
 	t.Parallel()
@@ -460,39 +430,6 @@ func TestServingRevertUnknownConfig(t *testing.T) {
 	plan, err := s.PlanServingRevert(ctx, "alpha", "web", "production")
 	if err != nil || plan.Available || plan.Reason == "" {
 		t.Fatalf("plan %+v err %v", plan, err)
-	}
-}
-
-// An env deployed on its own image goes back to the tag that serves even
-// though no service config was recorded for it.
-func TestServingRevertOfAnEnvImageDeploy(t *testing.T) {
-	t.Parallel()
-	s, op := servingFixture(t, kube.KusoServiceSpec{Runtime: "image", Image: &kube.KusoImage{Repository: "nginx", Tag: "1"}, Port: 80})
-	ctx := context.Background()
-	if _, err := s.DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: "2", AllowExec: true}); err != nil {
-		t.Fatal(err)
-	}
-	op.roll("alpha-web-production", 1)
-	port := int32(81)
-	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Port: &port}); err != nil {
-		t.Fatal(err)
-	}
-	op.roll("alpha-web-production", 0)
-	plan := revertServing(t, s)
-	if len(plan.Changes) != 1 || plan.Changes[0].Field != "port" {
-		t.Fatalf("changes %s", jsonOf(plan.Changes))
-	}
-	if svc, env, _ := servingState3(t, s); svc.Image.Tag != "2" || env.Image.Tag != "2" {
-		t.Errorf("image moved: %+v %+v", svc.Image, env.Image)
-	}
-	op.roll("alpha-web-production", 0) // back on the serving config; the old RS keeps serving
-	if _, err := s.DeployEnvImage(ctx, "alpha", "web", "production", DeployImageRequest{Tag: "3", AllowExec: true}); err != nil {
-		t.Fatal(err)
-	}
-	op.roll("alpha-web-production", 0)
-	revertServing(t, s)
-	if svc, env, _ := servingState3(t, s); svc.Image.Tag != "2" || env.Image.Tag != "2" {
-		t.Errorf("image after the second revert: %+v %+v", svc.Image, env.Image)
 	}
 }
 

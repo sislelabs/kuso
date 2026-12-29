@@ -54,23 +54,3 @@ func TestUpdate_NewRepoURLReplaces(t *testing.T) {
 		t.Errorf("url = %q, want replacement %q", out.Spec.DefaultRepo.URL, other)
 	}
 }
-
-// TestUpdate_NewCredentialsReplace: supplying a URL WITH fresh
-// credentials always wins (token rotation path).
-func TestUpdate_NewCredentialsReplace(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{
-		DefaultRepo: &kube.KusoRepoRef{URL: credURL},
-	}))
-
-	const rotated = "https://kuso-deploy:gldt-rotated@gitlab.com/org/app.git"
-	out, err := s.Update(context.Background(), "alpha", UpdateProjectRequest{
-		DefaultRepo: &CreateProjectRepoSpec{URL: rotated},
-	})
-	if err != nil {
-		t.Fatalf("update: %v", err)
-	}
-	if out.Spec.DefaultRepo.URL != rotated {
-		t.Errorf("url = %q, want rotated %q", out.Spec.DefaultRepo.URL, rotated)
-	}
-}

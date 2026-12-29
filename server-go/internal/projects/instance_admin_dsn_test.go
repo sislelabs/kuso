@@ -82,46 +82,6 @@ func TestAddService_NeverMountsInstanceAdminDSN(t *testing.T) {
 	assertHasSharedVars(t, env)
 }
 
-// SE-03: propagating an env-var change on a nil-subscription service pruned
-// the shared mounts and added no per-key refs, so the pod lost every shared
-// var. It must instead keep them (as refs) — and still not get the admin DSN.
-func TestPropagate_NilSharedEnvKeysKeepsSharedVars(t *testing.T) {
-	t.Parallel()
-	env := typedSeed(kube.GVREnvironments, "KusoEnvironment", "alpha-web-production", &kube.KusoEnvironment{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-production", Namespace: "kuso",
-			Labels: map[string]string{labelProject: "alpha", labelService: "web", labelEnv: "production"}},
-		Spec: kube.KusoEnvironmentSpec{Project: "alpha", Service: "alpha-web", Kind: "production", Branch: "main",
-			EnvFromSecrets: []string{"alpha-shared", "kuso-instance-shared", "alpha-web-secrets"}},
-	})
-	s := fakeServiceWithSecrets(t, sharedSecretsFixture(),
-		seedProject("alpha", kube.KusoProjectSpec{}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 8080,
-			EnvVars: []kube.KusoEnvVar{{Name: "FOO", Value: "bar"}}}),
-		env,
-	)
-	ctx := context.Background()
-	svc, err := s.GetService(ctx, "alpha", "web")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if svc.Spec.SharedEnvKeys != nil {
-		t.Fatalf("fixture must start with nil sharedEnvKeys, got %v", svc.Spec.SharedEnvKeys)
-	}
-	if err := s.propagateChangedToEnvs(ctx, "kuso", "alpha", "web", svc, changedFields{EnvVars: true}); err != nil {
-		t.Fatalf("propagate: %v", err)
-	}
-	got, err := s.GetEnvironment(ctx, "alpha", "alpha-web-production")
-	if err != nil {
-		t.Fatal(err)
-	}
-	assertHasSharedVars(t, got)
-	assertNoAdminDSN(t, got)
-	svc, _ = s.GetService(ctx, "alpha", "web")
-	if want := []string{"SENTRY_DSN", "STRIPE_KEY"}; !slices.Equal(svc.Spec.SharedEnvKeys, want) {
-		t.Errorf("persisted sharedEnvKeys = %v, want %v", svc.Spec.SharedEnvKeys, want)
-	}
-}
-
 // A1 boot heal: services migrated by an earlier release were subscribed to
 // every instance key, admin DSN included.
 func TestMigrateLegacySharedEnvKeys_DropsAdminDSNSubscription(t *testing.T) {

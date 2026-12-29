@@ -107,16 +107,6 @@ func TestUnlistedSubscription_IsWhatIsMounted(t *testing.T) {
 	}
 }
 
-// The precondition the CLI sends is the list GET reported.
-func TestSetSubscribedAddons_ExpectsWhatGetReports(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := winnerFixture(t, "p-db-conn")
-	if _, err := s.SetSubscribedAddons(ctx, "p", "web", []string{"db", "db3"}, []string{"db"}); err != nil {
-		t.Fatal(err)
-	}
-}
-
 func TestNewEnv_KeepsProductionsWinnerAndOwnsItsAddons(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

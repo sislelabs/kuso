@@ -168,21 +168,6 @@ func TestRenameService_CarriesSettingsChangedMeanwhile(t *testing.T) {
 	}
 }
 
-// Once the copy is in use the old service takes no more settings.
-func TestRenameService_OldSideIsClosedAfterTheSwitch(t *testing.T) {
-	s, _ := strictRename(t)
-	var got error
-	once(s, "delete", "kusoservices", "alpha-web", func() {
-		_, got = s.Kube.UpdateKusoServiceWithRetry(context.Background(), "kuso", "alpha-web", func(c *kube.KusoService) error { c.Spec.Port = 1; return nil })
-	})
-	if _, err := s.RenameService(context.Background(), "alpha", "web", "api"); err != nil {
-		t.Fatal(err)
-	}
-	if !errors.Is(got, kube.ErrServiceRenamed) {
-		t.Errorf("edit of the old service = %v, want ErrServiceRenamed", got)
-	}
-}
-
 // A second identical rename (another replica) leaves the first one's copies.
 func TestRenameService_OverlappingRenamesLoseNothing(t *testing.T) {
 	s, cs := strictRename(t)

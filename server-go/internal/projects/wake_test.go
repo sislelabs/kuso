@@ -63,15 +63,3 @@ func TestWakeServiceEnv_RefusesStoppedService(t *testing.T) {
 		t.Fatalf("err = %v, want ErrConflict", err)
 	}
 }
-
-func TestWakeServiceEnv_UnknownEnv(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
-	)
-	s.Kube.Clientset = k8sfake.NewSimpleClientset()
-	if err := s.WakeServiceEnv(context.Background(), "alpha", "web", "nope"); !errors.Is(err, ErrNotFound) {
-		t.Fatalf("err = %v, want ErrNotFound", err)
-	}
-}

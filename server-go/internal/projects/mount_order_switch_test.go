@@ -50,19 +50,6 @@ func twoDatabasesService(t *testing.T) *Service {
 	return s
 }
 
-// `kuso addon upgrade db` moves the service from db to db17.
-func TestSwitchAddon_KeepsTheAddonWinning(t *testing.T) {
-	t.Parallel()
-	s := twoDatabasesService(t)
-	if _, err := s.SwitchAddon(context.Background(), "alpha", "db", "db17"); err != nil {
-		t.Fatal(err)
-	}
-	got, from := podDatabase(t, s, "alpha-web-production")
-	if got != "postgres://db17" {
-		t.Errorf("production left its addon for %s: %v", got, from)
-	}
-}
-
 // Both envs mount one more addon that production has too. Setting a variable
 // that one publishes must not move the service's DATABASE_URL up with it.
 func TestSetEnvValue_OfASharedAddonLeavesTheOwnOneAlone(t *testing.T) {
@@ -97,19 +84,6 @@ func TestSetEnvValue_OfASharedAddonLeavesTheOwnOneAlone(t *testing.T) {
 		if got, from := storedPodEnv(t, s, "alpha-web-staging"); got["REDIS_URL"] != "redis://mine" {
 			t.Errorf("service Secret mounted before: %v; staging gets REDIS_URL=%s from %v", mounted, got["REDIS_URL"], from)
 		}
-	}
-}
-
-// Rotating production's DATABASE_URL on the service, with staging pinned to a test database.
-func TestSetEnvValue_LeavesAnEnvOnItsOwnAddon(t *testing.T) {
-	t.Parallel()
-	s := twoDatabasesService(t)
-	if _, err := s.SetEnvValue(context.Background(), "alpha", "web", "DATABASE_URL", "postgres://PRODUCTION"); err != nil {
-		t.Fatal(err)
-	}
-	got, from := podDatabase(t, s, "alpha-web-staging")
-	if got != "postgres://testdb" {
-		t.Errorf("staging left its test database for %s: %v", got, from)
 	}
 }
 

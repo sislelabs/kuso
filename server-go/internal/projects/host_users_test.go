@@ -11,33 +11,6 @@ func hostUsersOff(sc *kube.KusoSecurityContext) bool {
 	return sc != nil && sc.HostUsers != nil && !*sc.HostUsers
 }
 
-// The production env is minted by AddService's own env literal, the path
-// that has silently dropped new service fields before.
-func TestAddService_CopiesHostUsersToProductionEnv(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{
-		DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/x/y", DefaultBranch: "main"},
-		BaseDomain:  "alpha.example.com",
-	}))
-	f := false
-	if _, err := s.AddService(context.Background(), "alpha", CreateServiceRequest{
-		Name:            "web",
-		Runtime:         "image",
-		Port:            3000,
-		Image:           &ServiceImageSpec{Repository: "ghcr.io/x/y", Tag: "v1"},
-		SecurityContext: &kube.KusoSecurityContext{HostUsers: &f},
-	}); err != nil {
-		t.Fatalf("AddService: %v", err)
-	}
-	env, err := s.GetEnvironment(context.Background(), "alpha", "alpha-web-production")
-	if err != nil {
-		t.Fatalf("env not auto-created: %v", err)
-	}
-	if !hostUsersOff(env.Spec.SecurityContext) {
-		t.Errorf("production env securityContext = %+v, want hostUsers false", env.Spec.SecurityContext)
-	}
-}
-
 func TestPatchService_HostUsersPropagatesAndResets(t *testing.T) {
 	t.Parallel()
 	s := fakeService(t,

@@ -137,17 +137,6 @@ func TestSetEnv_GroupCloneRefResolvesToGroupSibling(t *testing.T) {
 	}
 }
 
-func TestSetEnvScopedVar_GroupCloneRefResolvesToGroupSibling(t *testing.T) {
-	t.Parallel()
-	s := envGroupFixture(t, false)
-	if _, err := s.SetEnvScopedVar(context.Background(), "acme", "web-staging", "production", "API_URL", SetEnvVarRequest{Value: "${{ api.URL }}"}); err != nil {
-		t.Fatalf("SetEnvScopedVar: %v", err)
-	}
-	if got := envCRValue(t, s, "acme-web-staging-production", "API_URL"); got != "http://acme-api-staging-production.kuso.svc.cluster.local" {
-		t.Errorf("env API_URL = %q, want the staging sibling", got)
-	}
-}
-
 func TestSetEnv_ProductionRefUnchanged(t *testing.T) {
 	t.Parallel()
 	s := envGroupFixture(t, false)

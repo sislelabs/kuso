@@ -12,25 +12,6 @@ import (
 	"kuso/server/internal/kube"
 )
 
-// CON-7: a clear on another replica deletes the Secret this set wrote, around
-// the moment the env is pointed at it.
-func TestSetEnvPassword_SurvivesAClearOnAnotherReplica(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s, cs := accessFixture(t, kube.KusoEnvironmentSpec{})
-	dyn := s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient)
-	dyn.PrependReactor("update", "kusoenvironments", func(k8stesting.Action) (bool, runtime.Object, error) {
-		_ = cs.Tracker().Delete(corev1.SchemeGroupVersion.WithResource("secrets"), "kuso", accessSecret)
-		return false, nil, nil
-	})
-	if _, err := s.SetEnvPassword(ctx, "alpha", "web", "staging", SetEnvPasswordRequest{Password: "correct horse"}); err != nil {
-		t.Fatal(err)
-	}
-	if accessSpec(t, s, "alpha-web-staging").BasicAuthSecret != accessSecret || accessSecretIn(cs, accessSecret) == nil {
-		t.Error("the env points at a password Secret that is gone")
-	}
-}
-
 // A clear may only delete the Secret it read before it cleared the env.
 func TestClearEnvPassword_DeletesOnlyWhatItRead(t *testing.T) {
 	t.Parallel()

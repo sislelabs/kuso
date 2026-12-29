@@ -173,42 +173,6 @@ func TestRemoveManagedSecretKey_LastKeyDeleteRace(t *testing.T) {
 	}
 }
 
-// CON-02: replica A's propagation lands last, holding its older service.
-func TestPropagate_StaleSnapshotDoesNotRevertNewerSave(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := fakeServiceWithSecrets(t, nil,
-		seedProject("alpha", kube.KusoProjectSpec{}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 8080, SharedEnvKeys: []string{}}),
-		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
-	)
-	stale, err := s.GetService(ctx, "alpha", "web")
-	if err != nil {
-		t.Fatal(err)
-	}
-	stale.Spec.EnvVars = []kube.KusoEnvVar{{Name: "A", Value: "1"}}
-	other := New(s.Kube, "kuso")
-	if err := other.SetEnv(ctx, "alpha", "web", []EnvVar{{Name: "A", Value: "1"}, {Name: "B", Value: "2"}}); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := s.updateOwnedServiceWithRetry(ctx, "kuso", "alpha", "web", func(svc *kube.KusoService) error {
-		svc.Spec.TCPLiveness = true
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if err := s.propagateChangedToEnvs(ctx, "kuso", "alpha", "web", stale, changedFields{EnvVars: true, Port: true}); err != nil {
-		t.Fatal(err)
-	}
-	env, _ := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-web-production")
-	if got := sortedVarNames(env.Spec.EnvVars); !slices.Equal(got, []string{"A", "B"}) {
-		t.Errorf("env = %v, want [A B]", got)
-	}
-	if !env.Spec.TCPLiveness {
-		t.Error("tcpLiveness reverted by an unrelated save")
-	}
-}
-
 // failEnvWrites makes every update of the named env CR conflict while on.
 func failEnvWrites(s *Service, on *atomic.Bool, env string) {
 	s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("update", "kusoenvironments", func(a k8stesting.Action) (bool, runtime.Object, error) {

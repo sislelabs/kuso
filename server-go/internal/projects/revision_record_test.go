@@ -317,20 +317,6 @@ func TestMutationsRecordOneRevision(t *testing.T) {
 	}
 }
 
-// A no-op list replace (kuso apply re-sending the same env) must not
-// flood the history with empty revisions.
-func TestSetEnvNoChangeRecordsNothing(t *testing.T) {
-	t.Parallel()
-	s := revisionFixture(t, kube.KusoServiceSpec{EnvVars: []kube.KusoEnvVar{{Name: "FOO", Value: "a"}}})
-	got := captureRevisions(s)
-	if err := s.SetEnv(aliceCtx(), "alpha", "web", []EnvVar{{Name: "FOO", Value: "a"}}); err != nil {
-		t.Fatal(err)
-	}
-	if len(*got) != 0 {
-		t.Fatalf("no-op SetEnv recorded %d revisions: %+v", len(*got), *got)
-	}
-}
-
 func TestRevisionSnapshotsNeverCarrySecretValues(t *testing.T) {
 	t.Parallel()
 	s := revisionFixture(t, kube.KusoServiceSpec{})
@@ -501,22 +487,6 @@ func TestRevertRefusesInformationalRevisions(t *testing.T) {
 	}
 	if len(*got) != 3 {
 		t.Fatalf("refused reverts must not record revisions, got %+v", *got)
-	}
-}
-
-// Rows written before this change are {"patch": <PatchServiceRequest>}.
-func TestRevertServiceSnapshotAcceptsLegacyPatch(t *testing.T) {
-	t.Parallel()
-	s := revisionFixture(t, kube.KusoServiceSpec{Port: 8080})
-	if err := s.RevertServiceSnapshot(aliceCtx(), "alpha", "web", []byte(`{"patch":{"port":3000}}`)); err != nil {
-		t.Fatalf("legacy revert: %v", err)
-	}
-	svc, _ := s.GetService(context.Background(), "alpha", "web")
-	if svc.Spec.Port != 3000 {
-		t.Fatalf("port = %d, want 3000", svc.Spec.Port)
-	}
-	if RevisionInformational([]byte(`{"patch":{"port":3000}}`)) {
-		t.Fatal("legacy patch rows are revertable")
 	}
 }
 

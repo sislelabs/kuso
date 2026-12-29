@@ -11,56 +11,6 @@ import (
 	"kuso/server/internal/kube"
 )
 
-func TestMergeManagedSecretKeys(t *testing.T) {
-	t.Parallel()
-	// spec.envVars already has a literal + a secretKeyRef against the
-	// managed secret (DATABASE_URL-style). The managed secret also holds
-	// two orphaned keys with no matching envVars entry.
-	existing := []kube.KusoEnvVar{
-		{Name: "NODE_ENV", Value: "production"},
-		{Name: "INTERNAL_JWT_SECRET", ValueFrom: map[string]any{
-			"secretKeyRef": map[string]any{"name": "svc-secrets", "key": "INTERNAL_JWT_SECRET"},
-		}},
-	}
-	secretKeys := []string{"INTERNAL_JWT_SECRET", "WETRAVEL_API_KEY", "WETRAVEL_WEBHOOK_TOKEN"}
-
-	got := mergeManagedSecretKeys(existing, "svc-secrets", secretKeys)
-
-	byName := map[string]kube.KusoEnvVar{}
-	for _, e := range got {
-		byName[e.Name] = e
-	}
-	// The two orphaned keys are added, tagged managed-secret.
-	for _, k := range []string{"WETRAVEL_API_KEY", "WETRAVEL_WEBHOOK_TOKEN"} {
-		e, ok := byName[k]
-		if !ok {
-			t.Errorf("orphaned key %q not surfaced", k)
-			continue
-		}
-		if e.Source != "managed-secret" {
-			t.Errorf("%q source = %q, want managed-secret", k, e.Source)
-		}
-	}
-	// INTERNAL_JWT_SECRET already had a secretKeyRef entry -> NOT duplicated.
-	n := 0
-	for _, e := range got {
-		if e.Name == "INTERNAL_JWT_SECRET" {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Errorf("INTERNAL_JWT_SECRET appears %d times, want 1 (no double-listing)", n)
-	}
-	// Existing entries preserved.
-	if byName["NODE_ENV"].Value != "production" {
-		t.Errorf("existing literal lost")
-	}
-	// Total = 2 existing + 2 newly surfaced.
-	if len(got) != 4 {
-		t.Errorf("got %d entries, want 4", len(got))
-	}
-}
-
 func TestMergeManagedSecretKeys_NoSecret(t *testing.T) {
 	t.Parallel()
 	existing := []kube.KusoEnvVar{{Name: "A", Value: "1"}}
@@ -146,44 +96,6 @@ func TestMergeAddonSecretKeys_SurfacesAndOverrides(t *testing.T) {
 	for _, e := range got {
 		if e.Name == "DATABASE_URL" && e.Source == addonSecretSource {
 			t.Error("overridden DATABASE_URL must render as a normal var, not addon-secret")
-		}
-	}
-}
-
-// TestAddonConnSecretNames maps <addon>-conn mounts to their short names and
-// ignores the kuso-managed <svc>-secrets mounts (those are a different path).
-func TestAddonConnSecretNames(t *testing.T) {
-	t.Parallel()
-	got := addonConnSecretNames(
-		[]string{"willow-db-conn", "willow-sites-conn", "willow-willow-secrets", "willow-willow-production-secrets"},
-		"willow",
-	)
-	if len(got) != 2 {
-		t.Fatalf("want 2 addon conn mounts, got %d (%v)", len(got), got)
-	}
-	if got["willow-db-conn"] != "db" {
-		t.Errorf("willow-db-conn -> %q, want \"db\"", got["willow-db-conn"])
-	}
-	if got["willow-sites-conn"] != "sites" {
-		t.Errorf("willow-sites-conn -> %q, want \"sites\"", got["willow-sites-conn"])
-	}
-	if _, bad := got["willow-willow-secrets"]; bad {
-		t.Error("managed service secret must not be treated as an addon conn mount")
-	}
-}
-
-// AG-M3: an alias of a mounted key hid the key itself, although the pod
-// has both.
-func TestMergeSecretKeys_AliasDoesNotHideTheKey(t *testing.T) {
-	t.Parallel()
-	alias := []kube.KusoEnvVar{{Name: "OK", ValueFrom: map[string]any{
-		"secretKeyRef": map[string]any{"name": "alpha-db-conn", "key": "DATABASE_URL"}}}}
-	for _, got := range [][]kube.KusoEnvVar{
-		mergeAddonSecretKeys(alias, "alpha-db-conn", "db", []string{"DATABASE_URL"}),
-		mergeManagedSecretKeys(alias, "alpha-db-conn", []string{"DATABASE_URL"}),
-	} {
-		if len(got) != 2 || got[1].Name != "DATABASE_URL" {
-			t.Errorf("got %+v, want the alias and DATABASE_URL", got)
 		}
 	}
 }

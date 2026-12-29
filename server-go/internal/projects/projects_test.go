@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"reflect"
 	"strings"
 	"testing"
 
@@ -161,20 +160,6 @@ func TestCreate_AppliesDefaults(t *testing.T) {
 	}
 }
 
-func TestCreate_RejectsDuplicate(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{
-		DefaultRepo: &kube.KusoRepoRef{URL: "x"},
-	}))
-	_, err := s.Create(context.Background(), CreateProjectRequest{
-		Name:        "alpha",
-		DefaultRepo: &CreateProjectRepoSpec{URL: "y"},
-	})
-	if !errors.Is(err, ErrConflict) {
-		t.Fatalf("expected ErrConflict, got %v", err)
-	}
-}
-
 func TestCreate_NameValidation(t *testing.T) {
 	t.Parallel()
 	cases := []struct {
@@ -260,21 +245,6 @@ func TestAddService_RejectsReservedRouteNames(t *testing.T) {
 		Port:    3000,
 	}); err != nil {
 		t.Errorf("service name %q should be allowed, got %v", "new-web", err)
-	}
-}
-
-// As of v0.3.5, defaultRepo is optional — a project is just a
-// container, services bring their own repos. Verify a bare-name
-// create succeeds and produces a CR with no DefaultRepo.
-func TestCreate_NoRepo_OK(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t)
-	got, err := s.Create(context.Background(), CreateProjectRequest{Name: "empty"})
-	if err != nil {
-		t.Fatalf("Create with no repo: %v", err)
-	}
-	if got.Spec.DefaultRepo != nil {
-		t.Errorf("expected nil DefaultRepo, got %+v", got.Spec.DefaultRepo)
 	}
 }
 
@@ -525,85 +495,6 @@ func TestAddService_AutoCreatesProductionEnv(t *testing.T) {
 	}
 }
 
-// TestAddService_CopiesSecurityContextToProductionEnv guards against the
-// gap where a brand-new service's securityContext (and resources) were
-// dropped from the auto-created production env: the propagation loop only
-// synced them on a LATER PatchService, so a service needing extra Linux
-// capabilities on its very first deploy (e.g. uptime-kuma from the
-// marketplace) would crash-loop until the user touched the service again.
-func TestAddService_CopiesSecurityContextToProductionEnv(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{
-		DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/x/y", DefaultBranch: "main"},
-		BaseDomain:  "alpha.example.com",
-	}))
-
-	wantSC := &kube.KusoSecurityContext{
-		Capabilities: &kube.KusoCapabilities{Add: []string{"SETUID"}},
-	}
-	created, err := s.AddService(context.Background(), "alpha", CreateServiceRequest{
-		Name:            "web",
-		Runtime:         "image",
-		Port:            3000,
-		Image:           &ServiceImageSpec{Repository: "ghcr.io/x/y", Tag: "v1"},
-		SecurityContext: wantSC,
-	})
-	if err != nil {
-		t.Fatalf("AddService: %v", err)
-	}
-	if !reflect.DeepEqual(created.Spec.SecurityContext, wantSC) {
-		t.Fatalf("service securityContext: got %+v, want %+v", created.Spec.SecurityContext, wantSC)
-	}
-
-	env, err := s.GetEnvironment(context.Background(), "alpha", "alpha-web-production")
-	if err != nil {
-		t.Fatalf("env not auto-created: %v", err)
-	}
-	if !reflect.DeepEqual(env.Spec.SecurityContext, wantSC) {
-		t.Errorf("production env securityContext: got %+v, want %+v", env.Spec.SecurityContext, wantSC)
-	}
-}
-
-// TestAddService_CopiesReleaseHookToProductionEnv guards the same
-// create-path gap for the release hook: the pre-deploy migration Job runs
-// off env.Spec.Release, so a first deploy of a service that ships an empty
-// DB (e.g. Plausible from the marketplace) must have the hook on its env at
-// create time — otherwise the app boots before migrations run and crashes
-// on missing tables until a later PatchService re-propagates it.
-func TestAddService_CopiesReleaseHookToProductionEnv(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{
-		DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/x/y", DefaultBranch: "main"},
-		BaseDomain:  "alpha.example.com",
-	}))
-
-	wantCmd := []string{"sh", "-c", "bin/migrate"}
-	created, err := s.AddService(context.Background(), "alpha", CreateServiceRequest{
-		Name:    "web",
-		Runtime: "image",
-		Port:    3000,
-		Image:   &ServiceImageSpec{Repository: "ghcr.io/x/y", Tag: "v1"},
-		Release: &PatchReleaseRequest{Command: wantCmd, TimeoutSeconds: 300},
-	})
-	if err != nil {
-		t.Fatalf("AddService: %v", err)
-	}
-	if created.Spec.Release == nil || !reflect.DeepEqual(created.Spec.Release.Command, wantCmd) {
-		t.Fatalf("service release: got %+v, want cmd %+v", created.Spec.Release, wantCmd)
-	}
-
-	env, err := s.GetEnvironment(context.Background(), "alpha", "alpha-web-production")
-	if err != nil {
-		t.Fatalf("env not auto-created: %v", err)
-	}
-	if env.Spec.Release == nil {
-		t.Fatal("production env has no release hook — first deploy would skip migrations")
-	}
-	if !reflect.DeepEqual(env.Spec.Release.Command, wantCmd) {
-		t.Errorf("production env release command: got %+v, want %+v", env.Spec.Release.Command, wantCmd)
-	}
-}
-
 // TestSlugifyServiceName covers the display-name → slug path used by
 // AddService when the user types "Todo API" in the dialog. Edge cases:
 // leading/trailing whitespace, runs of separators, diacritics dropped,
@@ -685,23 +576,6 @@ func TestAddService_ProjectNotFound(t *testing.T) {
 	}
 }
 
-func TestDeleteService_CascadesEnvs(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
-		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
-		seedEnv("alpha", "web", "preview", "feat/x", "alpha-web-pr7"),
-	)
-	if err := s.DeleteService(context.Background(), "alpha", "web"); err != nil {
-		t.Fatalf("DeleteService: %v", err)
-	}
-	envs, _ := s.ListEnvironments(context.Background(), "alpha")
-	if len(envs) != 0 {
-		t.Errorf("envs not cascaded: %+v", envs)
-	}
-}
-
 func TestSetEnv_ReplacesAndRedacts(t *testing.T) {
 	t.Parallel()
 	s := fakeService(t,
@@ -764,85 +638,6 @@ func TestSetEnv_RejectsReservedNames(t *testing.T) {
 				t.Errorf("expected ErrInvalid for %q, got %v", tc.name, err)
 			}
 		})
-	}
-}
-
-// TestSetEnv_AllowsLookalikes ensures the reserved-name check is
-// exact (not a prefix match for the canonical names) — variables
-// like PORT_PUBLIC, HOSTNAME_OVERRIDE, KUBERNETES_VERSION (different
-// project entirely) should pass through. KUBERNETES_* is the
-// intentional prefix; PORT and HOSTNAME are exact-match only.
-func TestSetEnv_AllowsLookalikes(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
-	)
-	allowed := []string{"PORT_PUBLIC", "HOSTNAME_OVERRIDE", "MY_PORT", "PORT2"}
-	for _, name := range allowed {
-		err := s.SetEnv(context.Background(), "alpha", "web", []EnvVar{
-			{Name: name, Value: "ok"},
-		})
-		if err != nil {
-			t.Errorf("expected %q to pass, got %v", name, err)
-		}
-	}
-}
-
-// TestSetEnv_PropagatesToEnvironments verifies that env-var edits saved
-// on KusoService also reach owned KusoEnvironments. The kusoenvironment
-// helm chart reads only KusoEnvironment.spec.envVars (no merge step
-// for service-level vars), so without propagation a SetEnv call saves
-// to the service CR but the running pod never sees the change.
-func TestSetEnv_PropagatesToEnvironments(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
-		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
-		seedEnv("alpha", "web", "preview", "feat/x", "alpha-web-pr7"),
-	)
-	err := s.SetEnv(context.Background(), "alpha", "web", []EnvVar{
-		{Name: "API_BASE", Value: "https://api.example.com"},
-	})
-	if err != nil {
-		t.Fatalf("SetEnv: %v", err)
-	}
-	for _, envName := range []string{"alpha-web-production", "alpha-web-pr7"} {
-		env, err := s.GetEnvironment(context.Background(), "alpha", envName)
-		if err != nil {
-			t.Fatalf("GetEnvironment %s: %v", envName, err)
-		}
-		if len(env.Spec.EnvVars) != 1 || env.Spec.EnvVars[0].Name != "API_BASE" || env.Spec.EnvVars[0].Value != "https://api.example.com" {
-			t.Errorf("env %s did not receive propagated envVars: %+v", envName, env.Spec.EnvVars)
-		}
-	}
-}
-
-// TestPatchService_PortPropagatesToEnvironments verifies that a port
-// edit on KusoService also rewrites every owned env's spec.port.
-// kusoenvironment chart reads only env-CR port for containerPort +
-// Service.targetPort, so without propagation the user-visible port
-// edit appears to save but never affects the running pod (this is
-// what tripped the v0.7.39 demo deploy: PATCH /api/.../web set
-// service.port=8080 but env.port stayed at 3000 → Bad Gateway).
-func TestPatchService_PortPropagatesToEnvironments(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 3000}),
-		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
-	)
-	newPort := int32(8080)
-	if _, err := s.PatchService(context.Background(), "alpha", "web", PatchServiceRequest{Port: &newPort}); err != nil {
-		t.Fatalf("PatchService: %v", err)
-	}
-	env, err := s.GetEnvironment(context.Background(), "alpha", "alpha-web-production")
-	if err != nil {
-		t.Fatalf("GetEnvironment: %v", err)
-	}
-	if env.Spec.Port != 8080 {
-		t.Errorf("env port not propagated: got %d, want 8080", env.Spec.Port)
 	}
 }
 

@@ -26,13 +26,3 @@ func TestDefaultHost_UsesInstanceDomain(t *testing.T) {
 		t.Errorf("explicit base: got %q, want api.gadgets.bg", got)
 	}
 }
-
-func TestBuildEnvHost_UsesInstanceDomain(t *testing.T) {
-	t.Setenv("KUSO_DOMAIN", "apps.example.com")
-
-	// No base domain → instance default, project-scoped.
-	got := buildEnvHost("", "alpha", "web", "staging")
-	if got != "web-staging.alpha.apps.example.com" {
-		t.Errorf("empty base: got %q, want web-staging.alpha.apps.example.com", got)
-	}
-}

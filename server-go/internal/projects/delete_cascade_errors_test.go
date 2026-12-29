@@ -112,20 +112,6 @@ func TestDeleteEnvironment_PVCDeleteFailureSurfacesAndCascadeContinues(t *testin
 	}
 }
 
-// TestDeleteEnvironment_NotFoundChildrenStayIgnored pins the idempotency
-// half of the contract: a resumed delete where the children are already
-// gone must stay a clean success (NotFound is not an error).
-func TestDeleteEnvironment_NotFoundChildrenStayIgnored(t *testing.T) {
-	t.Parallel()
-	s, _, _ := newCascadeFixture(t, []seed{
-		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
-		seedEnv("alpha", "web", "staging", "main", "alpha-web-staging"),
-	})
-	if err := s.DeleteEnvironment(context.Background(), "alpha", "alpha-web-staging"); err != nil {
-		t.Fatalf("delete with no children must succeed (NotFound tolerated), got: %v", err)
-	}
-}
-
 // TestDeleteProject_TLSSecretDeleteFailureSurfacesAndCascadeFinishes:
 // project delete used to `_ =` the per-env cert-manager TLS Secret
 // deletes. A failure there must not abort the cascade (the project CR

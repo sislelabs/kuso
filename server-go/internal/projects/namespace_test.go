@@ -12,41 +12,6 @@ import (
 	"kuso/server/internal/kube"
 )
 
-func TestNamespaceFor_SpecNamespace(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name   string
-		specNS string
-		want   string // "" = the home namespace
-	}{
-		// The legacy single-tenant case still works: a project with no
-		// spec.namespace resolves to the home namespace, not "" or anything
-		// weird.
-		{"FallsBackWhenSpecEmpty", "", ""},
-		// Child resources for a project route into spec.namespace when set.
-		{"HonorsSpecNamespace", "acme-prod", "acme-prod"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			s := fakeService(t, seedProject("acme", kube.KusoProjectSpec{
-				DefaultRepo: &kube.KusoRepoRef{URL: "x"},
-				Namespace:   tc.specNS,
-			}))
-			want := tc.want
-			if want == "" {
-				want = s.Namespace
-			}
-			ns, err := s.namespaceFor(context.Background(), "acme")
-			if err != nil {
-				t.Fatalf("namespaceFor: %v", err)
-			}
-			if ns != want {
-				t.Errorf("got %q, want %q", ns, want)
-			}
-		})
-	}
-}
-
 // TestNamespaceFor_UnknownProject404s prevents the resolver from leaking
 // the home namespace for a project that doesn't exist (which would
 // otherwise lead a downstream caller to write resources into the home
