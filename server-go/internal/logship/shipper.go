@@ -204,6 +204,13 @@ type Shipper struct {
 	// scanner's `id > watermark` cursor then skips the lower-id batch
 	// that committed last.
 	flushMu sync.Mutex
+	// OnLost, when set, is told how many lines were dropped unsaved.
+	OnLost func(ctx context.Context, lines int64)
+	// chunk is how many lines store writes at once. Guarded by flushMu.
+	chunk int
+	// insert replaces DB.InsertLogLines in tests, with insertTimeout.
+	insert        func(context.Context, []db.LogLine) error
+	insertTimeout time.Duration
 
 	// rate caps per-service log ingestion so one chatty service can't
 	// dominate the shared LogLine table (observed: a single worker
@@ -1082,19 +1089,59 @@ func (s *Shipper) flush(ctx context.Context) {
 	batch := s.buf
 	s.buf = nil
 	s.bufMu.Unlock()
-	flushCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	defer cancel()
-	if err := s.DB.InsertLogLines(flushCtx, batch); err != nil {
-		s.Logger.Warn("logship flush", "lines", len(batch), "err", err)
-		// Re-queue the lost batch so transient SQLite contention
-		// doesn't drop logs. Cap at 10× the batch size to avoid an
-		// unbounded buffer when the DB is genuinely down.
-		s.bufMu.Lock()
-		if len(s.buf)+len(batch) <= flushBatchSize*10 {
-			s.buf = append(batch, s.buf...)
-		}
-		s.bufMu.Unlock()
+	rest, err := s.store(ctx, batch)
+	if err == nil {
+		return
 	}
+	s.Logger.Warn("logship flush", "unsaved", len(rest), "err", err)
+	s.bufMu.Lock()
+	defer s.bufMu.Unlock()
+	s.buf = append(rest, s.buf...)
+	if over := len(s.buf) - flushBatchSize*10; over > 0 {
+		s.buf = append([]db.LogLine(nil), s.buf[over:]...)
+		s.Logger.Error("logship: log lines lost, the database didn't take them in time", "lines", over)
+		if s.OnLost != nil {
+			s.OnLost(ctx, int64(over))
+		}
+	}
+}
+
+// store writes lines in order, a chunk at a time, and returns what it could
+// not write. Long lines of random text cost the search index thousands of
+// entries each, so a chunk that runs out of time is retried at half the size
+// instead of whole, which would time out for ever. The size recovers with
+// every chunk that is quick. Runs under flushMu.
+func (s *Shipper) store(ctx context.Context, lines []db.LogLine) ([]db.LogLine, error) {
+	insert, timeout := s.insert, s.insertTimeout
+	if insert == nil {
+		insert, timeout = s.DB.InsertLogLines, 10*time.Second
+	}
+	if s.chunk == 0 {
+		s.chunk = flushBatchSize
+	}
+	giveUp := time.Now().Add(3 * timeout)
+	for len(lines) > 0 {
+		n := min(s.chunk, len(lines))
+		start := time.Now()
+		chunkCtx, cancel := context.WithTimeout(ctx, timeout)
+		err := insert(chunkCtx, lines[:n])
+		timedOut := chunkCtx.Err() != nil && ctx.Err() == nil
+		cancel()
+		if err != nil {
+			if timedOut && n > 1 {
+				s.chunk = n / 2
+				if time.Now().Before(giveUp) {
+					continue
+				}
+			}
+			return lines, err
+		}
+		lines = lines[n:]
+		if time.Since(start) < timeout/4 {
+			s.chunk = min(s.chunk*2, flushBatchSize)
+		}
+	}
+	return nil, nil
 }
 
 func (s *Shipper) runPruner(ctx context.Context) {

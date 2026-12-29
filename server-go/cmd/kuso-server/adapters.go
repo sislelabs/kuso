@@ -237,14 +237,34 @@ func (f ghInstallResolverFunc) ResolveInstallationForRepo(ctx context.Context, o
 // so the Errors tab and error alerts under-report until log volume
 // drops.
 func errorScanSkipNotifier(d *notify.Dispatcher) func(context.Context, int64) {
+	return hourlyCount(func(total int64) {
+		msg := fmt.Sprintf("Log volume outran the error scanner, so %d log lines were skipped without being checked for errors. "+
+			"The Errors tab and error alerts under-report while this lasts. Watch kuso_errorscan_lag_rows.", total)
+		emitLogWarning(d, "⚠ Error scanner fell behind", msg, "Skipped lines", strconv.FormatInt(total, 10)+" lines skipped")
+	})
+}
+
+// lostLogsNotifier says that log lines were dropped because the database
+// didn't store them in time.
+func lostLogsNotifier(d *notify.Dispatcher) func(context.Context, int64) {
+	return hourlyCount(func(total int64) {
+		msg := fmt.Sprintf("The control-plane database didn't store new log lines in time, so %d were dropped. "+
+			"Logs and the Errors tab have a gap; the apps themselves are not affected. `kuso health` shows the database's state.", total)
+		emitLogWarning(d, "⚠ Log lines were lost", msg, "Lost lines", strconv.FormatInt(total, 10)+" lines lost")
+	})
+}
+
+// hourlyCount sums what is reported and passes the total on at most once an
+// hour.
+func hourlyCount(emit func(total int64)) func(context.Context, int64) {
 	var (
 		mu   sync.Mutex
 		last time.Time
 		acc  int64
 	)
-	return func(_ context.Context, skipped int64) {
+	return func(_ context.Context, n int64) {
 		mu.Lock()
-		acc += skipped
+		acc += n
 		if !last.IsZero() && time.Since(last) < time.Hour {
 			mu.Unlock()
 			return
@@ -252,17 +272,15 @@ func errorScanSkipNotifier(d *notify.Dispatcher) func(context.Context, int64) {
 		total := acc
 		acc, last = 0, time.Now()
 		mu.Unlock()
-		msg := fmt.Sprintf("Log volume outran the error scanner, so %d log lines were skipped without being checked for errors. "+
-			"The Errors tab and error alerts under-report while this lasts. Watch kuso_errorscan_lag_rows.", total)
-		d.Emit(notify.Event{
-			Type:        notify.EventAlertFired,
-			Title:       "⚠ Error scanner fell behind",
-			Description: msg,
-			Body:        msg,
-			Severity:    "warn",
-			Fields:      []notify.EventField{{Name: "Skipped lines", Value: strconv.FormatInt(total, 10) + " lines skipped", Inline: true}},
-		})
+		emit(total)
 	}
+}
+
+func emitLogWarning(d *notify.Dispatcher, title, msg, field, value string) {
+	d.Emit(notify.Event{
+		Type: notify.EventAlertFired, Title: title, Description: msg, Body: msg, Severity: "warn",
+		Fields: []notify.EventField{{Name: field, Value: value, Inline: true}},
+	})
 }
 
 // productionReleaseRunner is the release runner of the paths that deploy

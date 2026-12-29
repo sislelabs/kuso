@@ -421,6 +421,7 @@ func (cp *controlPlane) startClusterAlerts(workCtx context.Context) {
 	if os.Getenv("KUSO_LOGSHIP_DISABLED") != "true" && cp.logDB != nil {
 		serverstate.RegisterLoop(serverstate.LoopLogship, logship.HeartbeatInterval)
 		ls := logship.New(cp.logDB, cp.kubeClient, cp.namespace, logger.With("component", "logship"))
+		ls.OnLost = lostLogsNotifier(cp.notifyDisp)
 		ls.PodKinds = cp.podKinds
 		ls.MaintDB = cp.database.Maintenance().AsLogDB()
 		ls.Notify = cp.notifyDisp
