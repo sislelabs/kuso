@@ -86,6 +86,8 @@ Conventions:
 
 ### `GET /api/auth/oauth2/callback` ✅
 - Same pattern; uses `OAUTH2_CLIENT_USER_INFO_URL` for profile.
+- That answer must hold `sub` or `id`. Without either the sign-in is refused:
+  a username can be given to someone else later.
 
 ### Two-factor login ✅
 - `GET /api/users/profile/totp`, `POST .../enroll` (password), `.../confirm`
