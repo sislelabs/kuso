@@ -139,10 +139,15 @@ verify_signature() {
   fi
   raw="$(mktemp)"; pub="$(mktemp)"
   tr -d '[:space:]' < "$sig" | "$ossl" base64 -d -A > "$raw" || true
-  # The fixed DER prefix of an Ed25519 public key, then its 32 bytes.
-  { printf '\060\052\060\005\006\003\053\145\160\003\041\000'; printf '%s' "$RELEASE_PUBKEY" | "$ossl" base64 -d -A; } > "$pub"
   ok=0
-  "$ossl" pkeyutl -verify -pubin -keyform DER -inkey "$pub" -rawin -in "$1" -sigfile "$raw" >/dev/null 2>&1 && ok=1
+  for key in $RELEASE_PUBKEY; do
+    # The fixed DER prefix of an Ed25519 public key, then its 32 bytes.
+    { printf '\060\052\060\005\006\003\053\145\160\003\041\000'; printf '%s' "$key" | "$ossl" base64 -d -A; } > "$pub"
+    if "$ossl" pkeyutl -verify -pubin -keyform DER -inkey "$pub" -rawin -in "$1" -sigfile "$raw" >/dev/null 2>&1; then
+      ok=1
+      break
+    fi
+  done
   rm -f "$sig" "$raw" "$pub"
   [ "$ok" = "1" ] || die "SHA256SUMS of ${VERSION} is not signed by the kuso release key — refusing to install"
   SIGNED=1

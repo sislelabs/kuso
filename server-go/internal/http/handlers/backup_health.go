@@ -57,10 +57,27 @@ func (h *BackupHandler) health() *snapshot.Cache[map[string]any] {
 	return h.healthSnap
 }
 
+// addonBackupRow is an addon's backup health with its last restore test.
+type addonBackupRow struct {
+	backuphealth.AddonBackupStatus
+	RestoreTest *RestoreTestStatus `json:"restoreTest,omitempty"`
+}
+
 func (h *BackupHandler) computeBackupHealth(ctx context.Context) (map[string]any, error) {
 	addons, addonsComplete := backuphealth.ComputeAddons(ctx, h.Kube, h.Namespace)
 	if !backuphealth.ApplyPITR(ctx, h.Kube, h.Namespace, addons) {
 		addonsComplete = false
+	}
+	tests, err := restoreTests(ctx, h.DB)
+	if err != nil {
+		h.Logger.Warn("backup health: read restore tests", "err", err)
+	}
+	rows := make([]addonBackupRow, len(addons))
+	for i, a := range addons {
+		rows[i] = addonBackupRow{AddonBackupStatus: a}
+		if t, ok := tests[a.Project+"/"+a.Addon]; ok {
+			rows[i].RestoreTest = &t
+		}
 	}
 	volumes, volumesComplete := backuphealth.ComputeServiceVolumes(ctx, h.Kube, h.Namespace)
 	cp := backuphealth.Compute(ctx, h.Kube, h.Namespace)
@@ -84,7 +101,7 @@ func (h *BackupHandler) computeBackupHealth(ctx context.Context) (map[string]any
 		// kuso-backup-s3 Secret reported nothing on any kuso surface.
 		// addonBackupsComplete=false → a list/GET failed mid-sweep and
 		// rows may be missing; don't treat the set as authoritative.
-		"addonBackups":         addons,
+		"addonBackups":         rows,
 		"addonBackupsHealthy":  backuphealth.AddonsHealthy(addons),
 		"addonBackupsComplete": addonsComplete,
 		// Per-service volume backups. A volume without a working backup is

@@ -78,7 +78,7 @@ export function UpgradeSection({
 
   return (
     <section className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-secondary)] p-4">
-      <h2 className="text-sm font-semibold">Upgrade or move to a bigger disk</h2>
+      <h2 className="text-sm font-semibold">Upgrade, move to a bigger disk or to high availability</h2>
       <p className="mt-1 text-xs text-[var(--text-tertiary)]">
         Copies this database into a new addon and compares the two. Services move only when you switch.
       </p>
@@ -173,7 +173,7 @@ function UpgradeStatus({ u }: { u: AddonUpgrade }) {
         {u.phase === "rolled-back" && <p>{u.targetAddon} still holds what was written to it since the switch.</p>}
         {u.tables !== undefined && u.rows !== undefined && (
           <p>
-            {u.tables} tables, {u.rows} rows (Postgres {u.targetVersion}).{" "}
+            {u.tables} tables, {u.rows} rows ({u.targetHA ? "HA " : ""}Postgres {u.targetVersion}).{" "}
             {u.drift ? "The old database changed during the copy; the switch copies again." : "Everything matches."}
           </p>
         )}
@@ -215,6 +215,7 @@ function StartForm({
   const [into, setInto] = useState(previous?.targetAddon ?? `${shortName(project, addon)}-new`);
   const [storage, setStorage] = useState("");
   const [variant, setVariant] = useState(cr.spec.variant ?? "");
+  const [ha, setHA] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const [saveFirst, setSaveFirst] = useState(true);
   const nameOk = NAME_RE.test(into);
@@ -224,7 +225,7 @@ function StartForm({
       startUpgrade(project, addon, {
         into,
         to,
-        ...(previous ? {} : { variant: variant || "standard" }),
+        ...(previous ? {} : ha ? { ha } : { variant: variant || "standard" }),
         ...(storage.trim() && !previous ? { storageSize: storage.trim() } : {}),
         ...(replaces ? { confirmReplace: replaces.targetAddon, skipSnapshot: !saveFirst } : {}),
       }),
@@ -288,7 +289,7 @@ function StartForm({
               <label htmlFor="upgrade-variant" className="block text-xs font-medium text-[var(--text-secondary)]">
                 Variant
               </label>
-              <Select id="upgrade-variant" size="sm" value={variant} onChange={(e) => setVariant(e.target.value)}>
+              <Select id="upgrade-variant" size="sm" value={ha ? "" : variant} disabled={ha} onChange={(e) => setVariant(e.target.value)}>
                 <option value="">Standard</option>
                 <option value="pgvector">pgvector</option>
                 <option value="postgis">PostGIS (amd64 nodes)</option>
@@ -297,6 +298,25 @@ function StartForm({
           </>
         )}
       </div>
+      {!previous && (
+        <div>
+          <label className="flex items-center gap-2 text-xs">
+            <input
+              type="checkbox"
+              checked={ha}
+              onChange={(e) => setHA(e.target.checked)}
+              disabled={cr.spec.variant === "postgis"}
+              className="h-3.5 w-3.5 accent-[var(--accent)]"
+            />
+            High availability: three servers with automatic failover
+          </label>
+          <p className="mt-1 pl-5 text-xs text-[var(--text-tertiary)]">
+            {cr.spec.variant === "postgis"
+              ? "Not available with PostGIS."
+              : "Uses three times the disk and memory. pgvector is included."}
+          </p>
+        </div>
+      )}
       <Button
         type="submit"
         size="sm"

@@ -18,6 +18,7 @@ import (
 	"kuso/server/internal/instancepg"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/leader"
+	"kuso/server/internal/nodejoin"
 	"kuso/server/internal/platformdrift"
 	"kuso/server/internal/platformharden"
 	"kuso/server/internal/runs"
@@ -362,6 +363,13 @@ func (cp *controlPlane) startSweeps(workCtx context.Context) {
 			logger.Warn("control-plane backup key: ensure failed; CP dumps stay unencrypted", "err", err)
 		} else if created {
 			logger.Info("control-plane backup key created; export it with `kuso backup keys export`")
+		}
+	})
+	cp.goSafe(logger, "ssh-keys", func() {
+		kctx, kcancel := context.WithTimeout(workCtx, time.Minute)
+		defer kcancel()
+		if err := (nodejoin.KeyStore{DB: cp.database, Client: kc.Clientset, Namespace: cp.namespace}).CopyToSecrets(kctx); err != nil {
+			logger.Warn("ssh keys: not all are copied to Secrets; tried again at the next start", "err", err)
 		}
 	})
 	if os.Getenv("KUSO_DAILY_CLEANUP_DISABLED") != "true" {

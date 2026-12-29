@@ -2,14 +2,11 @@ package projects
 
 import (
 	"context"
-	"fmt"
 	"sort"
 	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/fields"
 
 	"kuso/server/internal/podreason"
 )
@@ -43,41 +40,34 @@ const (
 )
 
 // ListPodEvents returns recent events for the env's current pods and its
-// Deployment, newest first. One field-selected LIST per object keeps it
-// cheap even in a busy shared namespace.
+// Deployment, newest first.
 func (s *Service) ListPodEvents(ctx context.Context, project, service, env string) (*PodEventList, error) {
 	ns, envCR, err := s.resolveOwnedEnv(ctx, project, service, env)
 	if err != nil {
 		return nil, err
 	}
-	pods, err := s.Kube.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{
-		LabelSelector: "app.kubernetes.io/instance=" + envCR.Name,
-	})
+	pods, err := s.Kube.InstancePods(ctx, ns, envCR.Name)
 	if err != nil {
-		return nil, fmt.Errorf("list pods: %w", err)
+		return nil, err
 	}
 	// Newest pods first: those are the ones a stuck rollout is about.
-	sort.Slice(pods.Items, func(i, j int) bool {
-		return pods.Items[j].CreationTimestamp.Before(&pods.Items[i].CreationTimestamp)
+	sort.Slice(pods, func(i, j int) bool {
+		return pods[j].CreationTimestamp.Before(&pods[i].CreationTimestamp)
 	})
 	type target struct{ kind, name string }
-	targets := []target{{"Deployment", envCR.Name}}
-	for i := range pods.Items {
-		if len(targets) > podEventsMaxPods {
-			break
-		}
-		targets = append(targets, target{"Pod", pods.Items[i].Name})
+	targets := map[target]bool{{"Deployment", envCR.Name}: true}
+	for i := range pods[:min(len(pods), podEventsMaxPods)] {
+		targets[target{"Pod", pods[i].Name}] = true
 	}
 
 	out := &PodEventList{Namespace: ns, Events: []PodEvent{}}
-	for _, t := range targets {
-		sel := fields.Set{"involvedObject.kind": t.kind, "involvedObject.name": t.name}.AsSelector().String()
-		list, err := s.Kube.Clientset.CoreV1().Events(ns).List(ctx, metav1.ListOptions{FieldSelector: sel})
-		if err != nil {
-			return nil, fmt.Errorf("list events: %w", err)
-		}
-		for i := range list.Items {
-			out.Events = append(out.Events, podEventOf(&list.Items[i]))
+	events, err := s.Kube.Events(ctx, ns)
+	if err != nil {
+		return nil, err
+	}
+	for i := range events {
+		if o := events[i].InvolvedObject; targets[target{o.Kind, o.Name}] {
+			out.Events = append(out.Events, podEventOf(&events[i]))
 		}
 	}
 	sort.SliceStable(out.Events, func(i, j int) bool { return out.Events[i].LastSeen > out.Events[j].LastSeen })

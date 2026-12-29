@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
@@ -154,9 +153,8 @@ func (h *BackupHandler) Download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stamp := time.Now().UTC().Format("20060102T150405Z")
-	cmd := exec.CommandContext(ctx, pgDump,
+	cmd := pgCommand(ctx, pgDump, dsn,
 		"--format=plain", "--no-owner", "--no-acl", "--clean", "--if-exists",
-		dsn,
 	)
 	streamGzipDump(h.Logger, w, cmd, fmt.Sprintf("kuso-backup-%s.sql.gz", stamp))
 }

@@ -18,7 +18,7 @@ import (
 func (d *DB) PurgeProjectState(ctx context.Context, project string) error {
 	var errs []error
 	for _, table := range []string{"AlertRule", "LogLine", "HttpRequest", "ErrorEvent", "UptimeState", "DeployVerdict", "EnvHint", "VulnPolicy", "VulnIgnore", "VulnImage", "ChangeRequest", "TrashItem",
-		"StagedChange", "NotificationEvent", "PreviewReview", "NeedsDismissal", "UserProjectPref", "PreRestoreSnapshot", "ProjectMetric", "ServiceUsage", "VolumeUsage", "ServiceRename"} {
+		"StagedChange", "NotificationEvent", "PreviewReview", "NeedsDismissal", "UserProjectPref", "PreRestoreSnapshot", "RestoreTest", "ProjectMetric", "ServiceUsage", "VolumeUsage", "ServiceRename"} {
 		if _, err := d.ExecContext(ctx, `DELETE FROM "`+table+`" WHERE "project"=$1`, project); err != nil {
 			errs = append(errs, fmt.Errorf("purge %s: %w", table, err))
 		}

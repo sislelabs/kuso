@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/olekukonko/tablewriter"
 )
@@ -44,8 +45,12 @@ type backupHealthView struct {
 		LastSuccessAt string `json:"lastSuccessAt"`
 		Healthy       bool   `json:"healthy"`
 		Unprotected   bool   `json:"unprotected"`
-		Unsupported   bool   `json:"unsupported"`
 		Detail        string `json:"detail"`
+		RestoreTest   *struct {
+			At     time.Time `json:"at"`
+			Status string    `json:"status"`
+			Detail string    `json:"detail"`
+		} `json:"restoreTest"`
 	} `json:"addonBackups"`
 	AddonBackupsComplete bool `json:"addonBackupsComplete"`
 	ServiceVolumes       []struct {
@@ -138,7 +143,7 @@ func renderBackupHealth(w io.Writer, h backupHealthView) {
 		fmt.Fprintln(w, "  none")
 	} else {
 		t := tablewriter.NewWriter(w)
-		t.SetHeader([]string{"ADDON", "KIND", "SCHEDULE", "COVERED", "LAST SUCCESS", "HEALTH", "DETAIL"})
+		t.SetHeader([]string{"ADDON", "KIND", "SCHEDULE", "COVERED", "LAST SUCCESS", "RESTORE TEST", "HEALTH", "DETAIL"})
 		for _, a := range h.AddonBackups {
 			name := a.Addon
 			if a.Project != "" {
@@ -148,10 +153,14 @@ func renderBackupHealth(w io.Writer, h backupHealthView) {
 			if a.Healthy && a.Unprotected {
 				health = "UNPROTECTED"
 			}
-			if a.Healthy && a.Unsupported {
-				health = "UNSUPPORTED"
+			tested, detail := "-", a.Detail
+			if rt := a.RestoreTest; rt != nil {
+				tested = rt.Status + " " + rt.At.UTC().Format("2006-01-02")
+				if rt.Status != "passed" && rt.Detail != "" {
+					detail = strings.TrimSpace(detail + " Restore test: " + rt.Detail)
+				}
 			}
-			t.Append([]string{name, a.Kind, orDash(a.Schedule), boolText(a.Covered), orDash(a.LastSuccessAt), health, a.Detail})
+			t.Append([]string{name, a.Kind, orDash(a.Schedule), boolText(a.Covered), orDash(a.LastSuccessAt), tested, health, detail})
 		}
 		t.Render()
 	}

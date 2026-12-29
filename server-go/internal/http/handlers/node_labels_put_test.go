@@ -152,3 +152,16 @@ func TestPutNodeLabels_RegionTaintKeepsOneAddedMeanwhile(t *testing.T) {
 		t.Errorf("taints = %+v", n.Spec.Taints)
 	}
 }
+
+func TestMintBootstrapToken_RefusesBadLabels(t *testing.T) {
+	t.Parallel()
+	for _, labels := range []string{`{"gpu":"not a valid value!"}`, `{"bad key":"x"}`, `{"":"x"}`} {
+		r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"labels":`+labels+`}`))
+		r = r.WithContext(auth.WithClaimsForTest(r.Context(), &auth.Claims{Permissions: []string{string(auth.PermSettingsAdmin)}}))
+		rr := httptest.NewRecorder()
+		(&NodeBootstrapHandler{Logger: slog.Default()}).MintToken(rr, r)
+		if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "label") {
+			t.Errorf("%s: %d %s, want 400", labels, rr.Code, rr.Body)
+		}
+	}
+}

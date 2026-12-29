@@ -52,6 +52,8 @@ type Service struct {
 
 	// execFn replaces the pod exec in tests.
 	execFn func(ctx context.Context, ns, pod, container string, argv []string) (stdout, stderr string, err error)
+	// execStdinFn does the same for execInPodStdin.
+	execStdinFn func(ctx context.Context, ns, pod, container string, argv []string, stdin string) (stdout, stderr string, err error)
 	// mountsSettled, in tests, hears when a settleMounts pass has ended.
 	mountsSettled func()
 
@@ -129,18 +131,30 @@ var noHAKinds = map[string]bool{
 	"mysql":    true,
 }
 
+// checkSyncReplication refuses the setting where the chart would ignore it.
+func checkSyncReplication(v, kind string, ha bool) error {
+	switch v {
+	case "", "off":
+		return nil
+	case "preferred", "required":
+	default:
+		return fmt.Errorf("%w: syncReplication must be \"off\", \"preferred\" or \"required\", got %q", ErrInvalid, v)
+	}
+	if kind != "postgres" || !ha {
+		return fmt.Errorf("%w: syncReplication needs an HA postgres: without standbys there is nothing to wait for", ErrInvalid)
+	}
+	return nil
+}
+
 // tlsRequireUnsupported names why tls=require can't be honoured, or "".
-// Only the single-node postgres chart serves TLS: postgres-ha hard-codes
-// sslmode=disable, and external / instance-shared conn data follow their
-// source DSN, so the field would be silently inert.
-func tlsRequireUnsupported(ha, external bool, instanceAddon string) string {
+// External and instance-shared conn data follow their source DSN, so the
+// field would be silently inert.
+func tlsRequireUnsupported(external bool, instanceAddon string) string {
 	switch {
 	case external:
 		return "tls=require does not apply to external addons — set sslmode in the external connection URL instead"
 	case instanceAddon != "":
 		return "tls=require does not apply to instance-shared databases — the connection follows the instance's admin DSN"
-	case ha:
-		return "tls=require is not supported with ha=true yet — the HA chart serves plaintext connection URLs; use ha=false or drop tls"
 	}
 	return ""
 }
@@ -265,6 +279,10 @@ type CreateAddonRequest struct {
 	// = serve TLS + sslmode=require, for apps that mandate encrypted
 	// DB connections. Ignored for non-postgres / external / instance.
 	TLS string `json:"tls,omitempty"`
+	// SyncReplication makes a commit on an HA postgres wait for a standby:
+	// "off" (default), "preferred" (skipped while no standby is up) or
+	// "required" (writes wait until one is).
+	SyncReplication string `json:"syncReplication,omitempty"`
 	// ExternalCredentials creates the source Secret that External mirrors,
 	// instead of requiring one to exist already. Without it, connecting a
 	// managed database meant producing a namespace Secret by hand — there
@@ -647,9 +665,12 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 		return nil, fmt.Errorf("%w: useInstanceAddon only supports kind=postgres", ErrInvalid)
 	}
 	if req.TLS == "require" {
-		if msg := tlsRequireUnsupported(req.HA, isExternal, req.UseInstanceAddon); msg != "" {
+		if msg := tlsRequireUnsupported(isExternal, req.UseInstanceAddon); msg != "" {
 			return nil, fmt.Errorf("%w: %s", ErrInvalid, msg)
 		}
+	}
+	if err := checkSyncReplication(req.SyncReplication, req.Kind, req.HA && !isExternal && req.UseInstanceAddon == ""); err != nil {
+		return nil, err
 	}
 	if err := checkVariant(req, isExternal); err != nil {
 		return nil, err
@@ -703,7 +724,7 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 		}
 		return &kube.KusoAddon{Spec: kube.KusoAddonSpec{
 			Project: project, Kind: req.Kind, Version: req.Version, Size: req.Size, HA: req.HA, StorageSize: req.StorageSize,
-			Database: req.Database, TLS: req.TLS, External: req.External, UseInstanceAddon: req.UseInstanceAddon, Pooler: req.Pooler,
+			Database: req.Database, TLS: req.TLS, SyncReplication: req.SyncReplication, External: req.External, UseInstanceAddon: req.UseInstanceAddon, Pooler: req.Pooler,
 		}}, nil
 	}
 	// A deleted native addon keeps its data PVC; re-adding the name would
@@ -720,7 +741,7 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 		if req.ExtraLabels["kuso.sislelabs.com/preview-pr"] == "" && req.ExtraLabels[kube.LabelPreviewBranch] == "" {
 			return nil, fmt.Errorf("%w: data from a previous %s still exists (%s) — bring it back with: kuso project addon reattach %s %s --confirm %s, pick another name, or remove it for good with: kuso project addon delete %s %s --purge-data", ErrConflict, req.Name, strings.Join(pvcs, ", "), project, req.Name, req.Name, project, req.Name)
 		}
-		if err := s.purgeNativeData(ctx, ns, fqn); err != nil {
+		if err := s.PurgeNativeData(ctx, ns, fqn); err != nil {
 			return nil, fmt.Errorf("remove the data of an earlier %s: %w", req.Name, err)
 		}
 	}
@@ -767,6 +788,13 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 				"(one of %s) — services read it as the addon's primary DSN",
 				ErrInvalid, strings.Join(connectionURLKeys, ", "))
 		}
+		login := map[string][]byte{}
+		for k, v := range req.ExternalCredentials {
+			login[k] = []byte(v)
+		}
+		if err := fillPoolerLogin(req.Pooler, login); err != nil {
+			return nil, err
+		}
 		secretName, err := s.createExternalSecret(ctx, ns, project, fqn, req.ExternalCredentials)
 		if err != nil {
 			return nil, fmt.Errorf("create external secret: %w", err)
@@ -799,6 +827,7 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 			Resources:        req.Resources,
 			SingleNode:       req.SingleNode,
 			TLS:              req.TLS,
+			SyncReplication:  req.SyncReplication,
 			Backup:           s.createBackup(ctx, CRName(project, req.Name), req),
 			AppRole:          newAddonGetsAppRole(req, isExternal),
 		},
@@ -1097,6 +1126,8 @@ type UpdateAddonRequest struct {
 	// Subscribed envs must restart to pick up the new sslmode (envFrom
 	// resolves at container start). Nil = leave alone.
 	TLS *string `json:"tls,omitempty"`
+	// SyncReplication: see CreateAddonRequest. Nil = leave alone.
+	SyncReplication *string `json:"syncReplication,omitempty"`
 	// WebUI opens or closes the addon's own console. kuso.yml only.
 	WebUI *bool `json:"-"`
 }
@@ -1206,13 +1237,14 @@ func (s *Service) Update(ctx context.Context, project, name string, req UpdateAd
 // restarts reports whether the update re-renders cur's own pods.
 func (req UpdateAddonRequest) restarts(cur *kube.KusoAddon) bool {
 	differs := func(p *string, v string) bool { return p != nil && *p != v }
-	return differs(req.Size, cur.Spec.Size) || differs(req.StorageSize, cur.Spec.StorageSize) || differs(req.TLS, cur.Spec.TLS)
+	// An HA postgres always serves TLS; only its connection URLs change.
+	return differs(req.Size, cur.Spec.Size) || differs(req.StorageSize, cur.Spec.StorageSize) || differs(req.TLS, cur.Spec.TLS) && !cur.Spec.HA
 }
 
 // revisionState expresses an addon's mutable config as an Update patch
 // that, replayed, restores exactly that config.
 func revisionState(spec kube.KusoAddonSpec) UpdateAddonRequest {
-	size, tls := spec.Size, spec.TLS
+	size, tls, sync := spec.Size, spec.TLS, spec.SyncReplication
 	backup := kube.KusoBackup{RetentionDays: DefaultBackupRetentionDays}
 	if spec.Backup != nil {
 		backup = *spec.Backup
@@ -1222,12 +1254,14 @@ func revisionState(spec kube.KusoAddonSpec) UpdateAddonRequest {
 		pooler = *spec.Pooler
 	}
 	return UpdateAddonRequest{
-		Size: &size,
-		TLS:  &tls,
+		Size:            &size,
+		SyncReplication: &sync,
+		TLS:             &tls,
 		Backup: &UpdateBackupPatch{
 			Schedule:      &backup.Schedule,
 			RetentionDays: &backup.RetentionDays,
 			Bucket:        &backup.Bucket,
+			Exempt:        &backup.Exempt,
 		},
 		Pooler: &AddonPoolerPatch{
 			Enabled:         &pooler.Enabled,
@@ -1333,9 +1367,11 @@ func (s *Service) validatePlacement(ctx context.Context, p *kube.KusoPlacement) 
 }
 
 // DeleteOptions tunes DeleteWith. PurgeData also removes the data PVCs
-// and conn Secret a native addon otherwise keeps.
+// and conn Secret a native addon otherwise keeps; Force deletes an addon
+// that variables still reference (CheckUnreferenced).
 type DeleteOptions struct {
 	PurgeData bool
+	Force     bool
 }
 
 // Delete removes a KusoAddon CR and refreshes every env's
@@ -1352,6 +1388,11 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			if opts.PurgeData {
+				if !opts.Force {
+					if err := s.CheckUnreferenced(ctx, project, name); err != nil {
+						return err
+					}
+				}
 				return s.purgeRetainedAddonData(ctx, ns, project, fqn)
 			}
 			return ErrNotFound
@@ -1363,6 +1404,11 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	// pre-qualified name "foo-bar-pg".
 	if !addonOwnedByProject(cr, project) {
 		return fmt.Errorf("%w: addon %s/%s", ErrNotFound, project, name)
+	}
+	if !opts.Force {
+		if err := s.CheckUnreferenced(ctx, project, name); err != nil {
+			return err
+		}
 	}
 	// A clone goes with its env whatever it is doing, and leaves nothing.
 	if !shouldDropInstanceDB(cr.Labels) {
@@ -1407,6 +1453,11 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 				"project", project, "addon", name, "instance", cr.Spec.UseInstanceAddon, "err", err)
 		}
 	default:
+		if cr.Spec.HA && cr.Spec.Kind == "postgres" {
+			if err := HibernateHAPostgres(ctx, s.Kube, ns, fqn); err != nil {
+				return err
+			}
+		}
 		s.keepSecrets(ctx, ns, cr)
 		s.KeepData(ctx, ns, project, cr)
 	}
@@ -1469,7 +1520,7 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	// reclaim the space or know the data will come back on re-add.
 	var purgeErr error
 	if opts.PurgeData {
-		purgeErr = s.purgeNativeData(ctx, ns, fqn)
+		purgeErr = s.PurgeNativeData(ctx, ns, fqn)
 	} else if pvcs, _ := s.retainedPVCsForAddon(ctx, ns, fqn); len(pvcs) > 0 {
 		slog.Default().Warn("addon deleted; data PVC(s) RETAINED (resource-policy=keep) — re-adding this name is refused until they are purged",
 			"project", project, "addon", name, "fqn", fqn, "pvcs", pvcs)
@@ -2346,7 +2397,7 @@ func poolerConnKeys(addonFQN string, pooler *kube.KusoAddonPooler, data map[stri
 		"POOLER_HOST": []byte(addonFQN + "-pooler"),
 		"POOLER_PORT": []byte("6432"),
 		"POOLER_URL": []byte(fmt.Sprintf("postgres://%s:%s@%s-pooler:6432/%s?sslmode=disable",
-			user, url.QueryEscape(pass), addonFQN, url.PathEscape(db))),
+			url.PathEscape(user), url.QueryEscape(pass), addonFQN, url.PathEscape(db))),
 	}
 }
 
@@ -2372,10 +2423,10 @@ func externalSourceError(err error, ext *kube.KusoAddonExternal, ns string) erro
 	return fmt.Errorf("mirror external secret: %w", err)
 }
 
-func (s *Service) mirrorExternalSecret(ctx context.Context, ns, project, addonFQN string, ext *kube.KusoAddonExternal, pooler *kube.KusoAddonPooler) error {
+func (s *Service) externalConnData(ctx context.Context, ns, addonFQN string, ext *kube.KusoAddonExternal, pooler *kube.KusoAddonPooler) (map[string][]byte, error) {
 	src, err := s.externalSource(ctx, ns, addonFQN, ext)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	data := map[string][]byte{}
 	if len(ext.SecretKeys) == 0 {
@@ -2400,11 +2451,22 @@ func (s *Service) mirrorExternalSecret(ctx context.Context, ns, project, addonFQ
 	if len(data["DIRECT_URL"]) == 0 && len(data["DATABASE_URL"]) > 0 {
 		data["DIRECT_URL"] = data["DATABASE_URL"]
 	}
+	if err := fillPoolerLogin(pooler, data); err != nil {
+		return nil, err
+	}
 	// Publish the pooler's address alongside the mirrored credentials so
 	// ${{ <addon>.POOLER_URL }} resolves, matching what the in-cluster chart
 	// renders for a native addon.
 	for k, v := range poolerConnKeys(addonFQN, pooler, data) {
 		data[k] = v
+	}
+	return data, nil
+}
+
+func (s *Service) mirrorExternalSecret(ctx context.Context, ns, project, addonFQN string, ext *kube.KusoAddonExternal, pooler *kube.KusoAddonPooler) error {
+	data, err := s.externalConnData(ctx, ns, addonFQN, ext, pooler)
+	if err != nil {
+		return err
 	}
 	connName := connSecretName(addonFQN)
 	dst := &corev1.Secret{
@@ -2475,6 +2537,7 @@ func (s *Service) ResyncExternal(ctx context.Context, project, name string, cred
 	// credentials until restarted, which fails once the old ones are
 	// revoked.
 	if !connDataEqual(before, s.connSecretData(ctx, ns, connSecretName(fqn))) {
+		s.restartPooler(ctx, ns, fqn)
 		s.restartConnConsumers(ctx, ns, connSecretName(fqn))
 	}
 	return nil
@@ -2579,10 +2642,10 @@ func (s *Service) deleteCloneDataPVCs(ctx context.Context, ns, addonFQN string) 
 	return errors.Join(append(errs, s.deleteS3CredentialSecrets(ctx, ns, addonFQN))...)
 }
 
-// purgeNativeData removes what a native addon keeps. The conn Secret goes
+// PurgeNativeData removes what a native addon keeps. The conn Secret goes
 // last: while data is left, its project label says whose that is, which is
 // what lets the purge be tried again.
-func (s *Service) purgeNativeData(ctx context.Context, ns, fqn string) error {
+func (s *Service) PurgeNativeData(ctx context.Context, ns, fqn string) error {
 	if err := errors.Join(s.deleteCloneDataPVCs(ctx, ns, fqn), PurgeHAPostgres(ctx, s.Kube, ns, fqn)); err != nil {
 		return err
 	}
@@ -2815,11 +2878,21 @@ func (s *Service) updateMutation(ctx context.Context, ns, project, name string, 
 			// that already carries the inert value still passes.
 			if v == "require" && v != addon.Spec.TLS {
 				ext := addon.Spec.External != nil && addon.Spec.External.SecretName != ""
-				if msg := tlsRequireUnsupported(addon.Spec.HA, ext, addon.Spec.UseInstanceAddon); msg != "" {
+				if msg := tlsRequireUnsupported(ext, addon.Spec.UseInstanceAddon); msg != "" {
 					return fmt.Errorf("%w: %s", ErrInvalid, msg)
 				}
 			}
 			addon.Spec.TLS = v
+		}
+		if req.SyncReplication != nil {
+			v := *req.SyncReplication
+			// A revision replay of an addon that never had it passes.
+			if v != addon.Spec.SyncReplication {
+				if err := checkSyncReplication(v, addon.Spec.Kind, addon.Spec.HA); err != nil {
+					return err
+				}
+			}
+			addon.Spec.SyncReplication = v
 		}
 		if req.WebUI != nil {
 			addon.Spec.WebUI = nil
@@ -2834,11 +2907,16 @@ func (s *Service) updateMutation(ctx context.Context, ns, project, name string, 
 			if addon.Spec.Pooler == nil {
 				addon.Spec.Pooler = &kube.KusoAddonPooler{}
 			}
-			before := PoolerTarget(addon.Spec.Pooler)
+			before := *addon.Spec.Pooler
 			req.Pooler.apply(addon.Spec.Pooler)
-			if PoolerTarget(addon.Spec.Pooler) != before || req.Pooler.PoolSize != nil {
+			if *addon.Spec.Pooler != before {
 				if err := validatePooler(*addon.Spec.Pooler); err != nil {
 					return err
+				}
+				if ext := addon.Spec.External; ext != nil && ext.SecretName != "" && addon.Spec.Pooler.Enabled {
+					if _, err := s.externalConnData(ctx, ns, addon.Name, ext, addon.Spec.Pooler); err != nil {
+						return externalSourceError(err, ext, ns)
+					}
 				}
 			}
 		}

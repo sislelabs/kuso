@@ -20,7 +20,7 @@
 
 # The web and Go stages run on the build machine and cross-compile, so a
 # second platform adds one `go build`, not an emulated toolchain.
-FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f AS web-build
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS web-build
 WORKDIR /web
 
 # Copy package metadata first so the install caches across SPA edits
@@ -118,6 +118,8 @@ RUN mkdir -p /tmp/kuso-data && chmod 777 /tmp/kuso-data
 
 FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
 ARG VERSION=v0.2.0-dev
+# The base tag is rebuilt rarely; take the package fixes released since.
+RUN apk upgrade --no-cache
 
 LABEL maintainer="https://kuso.sislelabs.com"
 LABEL version=$VERSION
@@ -137,6 +139,9 @@ RUN apk add --no-cache postgresql16-client postgresql17-client postgresql18-clie
     addgroup -S kuso && adduser -S -G kuso kuso
 
 COPY --from=build /out/kuso-server /usr/local/bin/kuso-server
+# licenses/ holds THIRD_PARTY_NOTICES in a release build.
+COPY LICENSE NOTICE /usr/share/doc/kuso/
+COPY licenses /usr/share/doc/kuso/licenses
 
 # Pre-create the data directory writable by the kuso user. In a
 # deployment this is typically a PVC mount; the default lets the

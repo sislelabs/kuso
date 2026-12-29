@@ -149,15 +149,13 @@ func (s *Service) CrashReport(ctx context.Context, project, service, env string)
 	if err != nil {
 		return nil, nil, err
 	}
-	pods, err := s.Kube.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{
-		LabelSelector: "app.kubernetes.io/instance=" + envCR.Name,
-	})
+	pods, err := s.Kube.InstancePods(ctx, ns, envCR.Name)
 	if err != nil {
-		return nil, nil, fmt.Errorf("list pods: %w", err)
+		return nil, nil, err
 	}
 	currentRS := s.currentReplicaSet(ctx, ns, envCR.Name)
-	waiting := pickWaiting(pods.Items, currentRS)
-	t := pickCrash(pods.Items, currentRS)
+	waiting := pickWaiting(pods, currentRS)
+	t := pickCrash(pods, currentRS)
 	if t == nil {
 		return nil, waiting, nil
 	}

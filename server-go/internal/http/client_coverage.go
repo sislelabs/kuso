@@ -408,6 +408,7 @@ var clientCoverage = map[string]string{
 	"POST /api/projects/{project}/addons/{addon}/pitr/restore":                           "cli:addon-backup pitr restore",
 	"POST /api/projects/{project}/addons/{addon}/public-tcp":                             "cli:project addon public-tcp enable",
 	"POST /api/projects/{project}/addons/{addon}/reattach":                               "cli:project addon reattach",
+	"POST /api/projects/{project}/addons/{addon}/harden-role":                            "cli:project addon harden-role",
 	"POST /api/projects/{project}/addons/{addon}/repair-password":                        "cli:project addon repair-password",
 	"POST /api/projects/{project}/addons/{addon}/restart":                                "cli:project addon restart",
 	"POST /api/projects/{project}/addons/{addon}/resync-external":                        "cli:project addon resync-external",
@@ -540,6 +541,8 @@ var clientCoverage = map[string]string{
 	"PUT /api/users/profile":                                                             "cli:user profile set",
 	"PUT /api/users/profile/password":                                                    "cli:user profile set-password",
 	"PUT /api/users/{userId}/instance-role":                                              "cli:user role",
+	"QUERY /api/projects/{project}/addons/{addon}/webui":                                 "web-only:an addon's own web UI, in a browser",
+	"QUERY /api/projects/{project}/addons/{addon}/webui/*":                               "web-only:an addon's own web UI, in a browser",
 	"TRACE /api/projects/{project}/addons/{addon}/webui":                                 "web-only:an addon's own web UI, in a browser",
 	"TRACE /api/projects/{project}/addons/{addon}/webui/*":                               "web-only:an addon's own web UI, in a browser",
 }

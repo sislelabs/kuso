@@ -486,11 +486,18 @@ func (h *ProjectsHandler) refuseExecEnvSets(ctx context.Context, w http.Response
 		h.fail(w, "set env", err)
 		return true
 	}
-	fields := projects.ExecEnvSetFields(cur.Spec.EnvVars, cur.Spec.PublicEnv, sets)
+	fields := projects.ExecEnvSetFields(cur.Spec.EnvVars, cur.Spec.PublicEnv, sets, h.isService(ctx, project))
 	if auto {
-		fields = projects.ExecEnvAutoFields(&cur.Spec, sets)
+		fields = projects.ExecEnvAutoFields(&cur.Spec, sets, h.isService(ctx, project))
 	}
 	return refuseExecUnlessAdmin(ctx, w, h.DB, project, fields)
+}
+
+func (h *ProjectsHandler) isService(ctx context.Context, project string) projects.IsServiceFunc {
+	return func(name string) bool {
+		svcs, err := h.Svc.ListServices(ctx, project)
+		return err == nil && projects.NamesService(project, svcs, name)
+	}
 }
 
 // callerCanRunSQL — may the caller use the SQL browser (list tables /

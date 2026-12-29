@@ -343,3 +343,14 @@ func TestLimiterFallsBackOnDBError(t *testing.T) {
 		}
 	}
 }
+
+func TestAuditFailedLogin_OncePerAccount(t *testing.T) {
+	f := newTOTPFixture(t)
+	h := &AuthHandler{DB: f.d, Audit: &audit.Service{DB: f.d, Enabled: true}, Logger: quietLogger()}
+	for _, u := range []string{"ana", "ana", "ana", "ben"} {
+		h.auditFailedLogin(t.Context(), u, "wrong password")
+	}
+	if rows := auditRowsFor(t, f.d, "login.failed"); len(rows) != 2 {
+		t.Errorf("%d login.failed rows, want one per account", len(rows))
+	}
+}

@@ -18,6 +18,9 @@ import (
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 
@@ -26,6 +29,7 @@ import (
 	"kuso/server/internal/kube"
 	"kuso/server/internal/nodejoin"
 	"kuso/server/internal/nodewatch"
+	"kuso/server/internal/placement"
 )
 
 // Mutating node lifecycle: SSH-driven join, pre-flight validate,
@@ -188,7 +192,7 @@ func (h *KubernetesHandler) resolveCreds(ctx context.Context, creds nodejoin.Cre
 	if h.DB == nil {
 		return creds, fmt.Errorf("ssh key library not wired")
 	}
-	key, err := h.DB.GetSSHKey(ctx, sshKeyID)
+	key, err := nodejoin.KeyStore{DB: h.DB, Client: h.Kube.Clientset, Namespace: h.Namespace}.Get(ctx, sshKeyID)
 	if err != nil {
 		return creds, fmt.Errorf("ssh key %s: %w", sshKeyID, err)
 	}
@@ -251,10 +255,27 @@ func (h *KubernetesHandler) RemoveNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, "preflight: "+err.Error())
 		return
 	}
-	if len(pinned) > 0 && r.URL.Query().Get("force") != "true" {
+	stranded, err := h.listStranded(r.Context(), name)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "preflight: "+err.Error())
+		return
+	}
+	if len(pinned)+len(stranded) > 0 && r.URL.Query().Get("force") != "true" {
+		var why []string
+		if len(pinned) > 0 {
+			why = append(why, fmt.Sprintf("%d volume(s) store data only on %s — move or back them up", len(pinned), name))
+		}
+		if len(stranded) > 0 {
+			names := make([]string, len(stranded))
+			for i, s := range stranded {
+				names[i] = s.Kind + " " + s.Name
+			}
+			why = append(why, fmt.Sprintf("the placement of %s allows no other node — change it, or their pods stay Pending", strings.Join(names, ", ")))
+		}
 		writeJSON(w, http.StatusConflict, map[string]any{
-			"error":  fmt.Sprintf("%d volume(s) store data only on %s — move or back them up, or retry with force=true", len(pinned), name),
-			"pinned": pinned,
+			"error":    strings.Join(why, "; ") + ", or retry with force=true",
+			"pinned":   pinned,
+			"stranded": stranded,
 		})
 		return
 	}
@@ -383,21 +404,9 @@ func (h *KubernetesHandler) PutNodeLabels(w http.ResponseWriter, r *http.Request
 	if body.Labels == nil {
 		body.Labels = map[string]string{}
 	}
-	for k, v := range body.Labels {
-		if k == "" {
-			writeErr(w, http.StatusBadRequest, "label key cannot be empty")
-			return
-		}
-		// Validate here so a bad key or value is a 400 naming the
-		// problem, not a 500 from the apiserver's rejection.
-		if errs := validation.IsQualifiedName(kusoLabelPrefix + k); len(errs) > 0 {
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("label key %q: %s", k, strings.Join(errs, "; ")))
-			return
-		}
-		if errs := validation.IsValidLabelValue(v); len(errs) > 0 {
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("label %q value %q: %s", k, v, strings.Join(errs, "; ")))
-			return
-		}
+	if err := checkNodeLabels(body.Labels); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	ctx, cancel := kubeCtx(r)
 	defer cancel()
@@ -738,9 +747,74 @@ func (h *KubernetesHandler) listPinnedVolumes(ctx context.Context, node string) 
 	return pinnedVolumesOnNode(pvcList.Items, node), nil
 }
 
-// RemoveNodePreflight lists the data that lives only on this node.
+// StrandedWorkload is an environment or addon that only the node being
+// removed may run.
+type StrandedWorkload struct {
+	Kind    string `json:"kind"` // "environment" or "addon"
+	Project string `json:"project"`
+	Name    string `json:"name"`
+}
+
+// onlyNode reports whether node is the one node p allows.
+func onlyNode(node string, nodes []corev1.Node, p *kube.KusoPlacement) bool {
+	if p == nil || len(p.Labels)+len(p.Nodes) == 0 {
+		return false
+	}
+	here := false
+	for i := range nodes {
+		if !placement.Matches(p, nodes[i].Name, nodes[i].Labels) {
+			continue
+		}
+		if nodes[i].Name != node {
+			return false
+		}
+		here = true
+	}
+	return here
+}
+
+func (h *KubernetesHandler) listStranded(ctx context.Context, node string) ([]StrandedWorkload, error) {
+	out := []StrandedWorkload{}
+	if h.Kube.Dynamic == nil {
+		return out, nil
+	}
+	nodes, err := h.Kube.Clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("list nodes: %w", err)
+	}
+	for _, k := range []struct {
+		gvr  schema.GroupVersionResource
+		kind string
+	}{{kube.GVREnvironments, "environment"}, {kube.GVRAddons, "addon"}} {
+		var bad error
+		err := h.Kube.EachCR(ctx, k.gvr, "", func(u *unstructured.Unstructured) {
+			raw, found, _ := unstructured.NestedFieldNoCopy(u.Object, "spec", "placement")
+			m, ok := raw.(map[string]any)
+			if !found || !ok {
+				return
+			}
+			var p kube.KusoPlacement
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(m, &p); err != nil {
+				bad = fmt.Errorf("placement of %s: %w", u.GetName(), err)
+				return
+			}
+			if onlyNode(node, nodes.Items, &p) {
+				project, _, _ := unstructured.NestedString(u.Object, "spec", "project")
+				out = append(out, StrandedWorkload{Kind: k.kind, Project: project, Name: u.GetName()})
+			}
+		})
+		if err := errors.Join(err, bad); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+// RemoveNodePreflight lists the data that lives only on this node and the
+// workloads no other node may run.
 //
-// GET /api/kubernetes/nodes/{name}/remove-preflight → {"pinned":[PinnedVolume]}
+// GET /api/kubernetes/nodes/{name}/remove-preflight →
+// {"pinned":[PinnedVolume],"stranded":[StrandedWorkload]}
 func (h *KubernetesHandler) RemoveNodePreflight(w http.ResponseWriter, r *http.Request) {
 	if !requireAdmin(w, r) {
 		return
@@ -759,7 +833,12 @@ func (h *KubernetesHandler) RemoveNodePreflight(w http.ResponseWriter, r *http.R
 	if pinned == nil {
 		pinned = []PinnedVolume{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"pinned": pinned})
+	stranded, err := h.listStranded(ctx, chiURLParam(r, "name"))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"pinned": pinned, "stranded": stranded})
 }
 
 // UncordonNode makes a node schedulable again and drops the nodewatch
@@ -799,4 +878,21 @@ func joinTokenKind() string {
 		return "server"
 	}
 	return "agent"
+}
+
+// checkNodeLabels names a bad key or value here, instead of leaving it to a
+// rejection by the apiserver or a kubelet that won't start.
+func checkNodeLabels(labels map[string]string) error {
+	for k, v := range labels {
+		if k == "" {
+			return errors.New("label key cannot be empty")
+		}
+		if errs := validation.IsQualifiedName(kusoLabelPrefix + k); len(errs) > 0 {
+			return fmt.Errorf("label key %q: %s", k, strings.Join(errs, "; "))
+		}
+		if errs := validation.IsValidLabelValue(v); len(errs) > 0 {
+			return fmt.Errorf("label %q value %q: %s", k, v, strings.Join(errs, "; "))
+		}
+	}
+	return nil
 }

@@ -262,3 +262,91 @@ func TestDiskSizeLinesAreRewritable(t *testing.T) {
 		}
 	}
 }
+
+// The old check compared the Secret with one this install never creates, so a
+// kuso-postgres-conn holding the wrong password went unnoticed.
+func TestInstallerTriesTheDatabasePassword(t *testing.T) {
+	block := section(t, "install.sh", "# The role keeps the password it was created with;", "# Recovery hint for the rare case")
+	run := func(answer string) string {
+		t.Helper()
+		out, err := sh(t, shStubs+`PG_PRIMARY=role=primary
+kubectl() { case "$*" in
+  *"get pod"*) echo kuso-postgres-4 ;;
+  *"get secret"*) printf 'c2VjcmV0' ;;
+  *"exec -i kuso-postgres-4"*) read -r pw; [ "$pw" = secret ] || { echo "got password $pw"; return 1; }; `+answer+` ;;
+esac; }
+#`+block)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return out
+	}
+	if out := run(`echo 'psql: error: FATAL:  password authentication failed for user "kuso"'; return 2`); !strings.Contains(out, "WARN the password in kuso-postgres-conn is not the one the database expects") {
+		t.Errorf("wrong password: no warning\n%s", out)
+	}
+	for _, answer := range []string{"echo 1", "echo 'error: unable to upgrade connection'; return 1"} {
+		if out := run(answer); strings.Contains(out, "WARN") {
+			t.Errorf("%s: %s", answer, out)
+		}
+	}
+}
+
+// With the chart's default policy traefik sees a node's address, so all
+// clients share one login limit. Local is only safe with one node.
+func TestInstallerKeepsClientAddressesOnOneNode(t *testing.T) {
+	args := section(t, "install.sh", "# Local keeps the client's address;", "# Request log (docs/REQUEST_LOG.md)")
+	install := section(t, "install.sh", `|| die "could not fetch a verified traefik chart;`, `  log "traefik already installed; skipping"`)
+	_, install, _ = strings.Cut(install, "\n")
+	run := func(nodes string) string {
+		out, err := sh(t, shStubs+`helm() { echo "HELM $*"; }
+TRAEFIK_CHART=c; KUSO_NODE_COUNT=`+nodes+`
+TRAEFIK_HA_ARGS=(--ha) TRAEFIK_HEADER_ARGS=(--h) TCP_POOL_ARGS=(--p)
+#`+args+strings.Replace(strings.TrimSuffix(strings.TrimSpace(install), "else"), "--wait --timeout=180s >/dev/null", "--wait", 1))
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		_, helm, _ := strings.Cut(out, "HELM ")
+		if (nodes == "1") == strings.Contains(out, "WARN") {
+			t.Errorf("%s nodes:\n%s", nodes, out)
+		}
+		return helm
+	}
+	const local = "service.spec.externalTrafficPolicy=Local"
+	if !strings.Contains(run("1"), local) || strings.Contains(run("3"), local) {
+		t.Errorf("1 node: %s\n3 nodes: %s", run("1"), run("3"))
+	}
+}
+
+// Without a digest the installer would run whatever the tag points at now.
+func TestInstallerWantsASignedDigest(t *testing.T) {
+	block := section(t, "install.sh", "# tag@digest. Run exactly those bytes when the tags match what we install.\n  local ref\n", "# kuso_manifest <repo path>")
+	run := func(version, server, operator string) (string, error) {
+		dir := t.TempDir()
+		release := `{
+  "version": "` + version + `",
+  "components": {
+    "server": { "image": "ghcr.io/sislelabs/kuso-server-go:` + server + `" },
+    "operator": { "image": "ghcr.io/sislelabs/kuso-operator:` + operator + `" }
+  }
+}`
+		if err := os.WriteFile(filepath.Join(dir, "release.json"), []byte(release), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return sh(t, shStubs+`KUSO_SERVER_VERSION=v1.2.3 KUSO_VERSION=v1.2.0 unverified_hint=hint
+f() { local dir="`+dir+`" ref got
+`+block+`
+f; echo "RUNS $KUSO_SERVER_IMAGE_REF"`)
+	}
+	const digest = "@sha256:abc"
+	if out, err := run("v1.2.3", "v1.2.3"+digest, "v1.2.0"+digest); err != nil || !strings.Contains(out, "RUNS v1.2.3"+digest) || strings.Contains(out, "WARN") {
+		t.Errorf("signed release: %v\n%s", err, out)
+	}
+	if out, err := run("v1.2.3", "v1.2.3"+digest, "v1.1.0"+digest); err != nil || !strings.Contains(out, "WARN") {
+		t.Errorf("operator from another version should only warn: %v\n%s", err, out)
+	}
+	for _, r := range [][2]string{{"v1.2.3", "v1.2.3"}, {"v1.2.2", "v1.2.3" + digest}, {"v1.2.3", "v1.2.2" + digest}} {
+		if out, err := run(r[0], r[1], "v1.2.0"+digest); err == nil {
+			t.Errorf("version %s, server %s: installed\n%s", r[0], r[1], out)
+		}
+	}
+}

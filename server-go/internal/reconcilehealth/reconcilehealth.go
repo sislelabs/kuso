@@ -212,6 +212,13 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 		}
 	}
 
+	if len(namespaces) > 1 {
+		if iss, ok := s.traefikNoExternalName(ctx); ok {
+			rep.Scanned++
+			rep.Issues = append(rep.Issues, iss)
+		}
+	}
+
 	for _, ns := range s.leftoverNamespaces(ctx) {
 		if !seenNS[ns] {
 			seenNS[ns] = true
@@ -274,6 +281,9 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 			if iss, ok := s.s3ConnHoldsRoot(ctx, &addons[i]); ok {
 				rep.Issues = append(rep.Issues, iss)
 				issued = true
+			}
+			if iss, ok := ClassifyPostgresSuperuser(&addons[i]); ok {
+				rep.Issues = append(rep.Issues, iss) // still counts as healthy
 			}
 			if iss, ok := ClassifyS3PublicTCP(&addons[i]); ok {
 				rep.Issues = append(rep.Issues, iss)

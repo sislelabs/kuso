@@ -46,9 +46,8 @@ type Sampler struct {
 	Logger *slog.Logger
 }
 
-// Run blocks until ctx is cancelled. Fires one sample immediately so
-// the rollup endpoint has data within seconds of a cold start (rather
-// than 5 minutes of empty per-project totals).
+// Run blocks until ctx is cancelled. The first sample is taken at once, or
+// one interval after the newest stored one.
 func (s *Sampler) Run(ctx context.Context) {
 	if s == nil || s.DB == nil || s.Kube == nil {
 		return
@@ -58,7 +57,13 @@ func (s *Sampler) Run(ctx context.Context) {
 		logger = slog.Default()
 	}
 	logger.Info("projectmetrics sampler starting", "interval", SampleInterval, "retention", Retention)
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(s.DB.NextSampleIn(ctx, db.ProjectSamples, SampleInterval)):
+	}
 	s.tick(ctx)
+	serverstate.LoopHeartbeat(serverstate.LoopProjectMetrics)
 	t := time.NewTicker(SampleInterval)
 	defer t.Stop()
 	for {

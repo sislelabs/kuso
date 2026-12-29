@@ -752,6 +752,11 @@ func newestPodCreatedAt(ctx context.Context, s *Service, ns, envName string) tim
 	return newest
 }
 
+// envAsleep: scaledown put the env to sleep and nothing woke it yet.
+func envAsleep(env *kube.KusoEnvironment) bool {
+	return env.Spec.ReplicaCount != nil && *env.Spec.ReplicaCount == 0 && env.Annotations[scaledown.PreSleepReplicasAnnotation] != ""
+}
+
 // envRestingReplicas is the replica count an env holds when it isn't
 // asleep. Sleep zeroes replicaCount and stashes the prior count on the
 // CR; comparing that 0 against the service's scale flagged every slept

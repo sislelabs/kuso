@@ -16,11 +16,11 @@ var newAddonVersions = map[string]string{
 	"mongodb":     "8",
 	"mysql":       "8.4",
 	"rabbitmq":    "4",
-	"nats":        "2.12-alpine",
-	"clickhouse":  "25.8-alpine",
-	"redpanda":    "v26.2.6",
-	"meilisearch": "v1.56",
-	"mailpit":     "v1.33",
+	"nats":        "2.15-alpine",
+	"clickhouse":  "26.8-alpine",
+	"redpanda":    "v26.3.2",
+	"meilisearch": "v1.60",
+	"mailpit":     "v1.35",
 	"s3":          "RELEASE.2026-08-04T00-00-00Z",
 }
 

@@ -13,14 +13,19 @@ kuso addon-backup list <p> <addon>                 # stored dumps
 kuso addon-backup run <p> <addon> --wait           # take a scheduled-style dump now and block until it ends
 kuso addon-backup download <p> <addon> --key <s3-key>   # fetch a stored dump (admin)
 kuso addon-backup restore <p> <addon> <s3-key> --confirm <target> --wait   # in-place or --into <sibling>; overwrites the target
-                                                   # postgres, mysql, mongodb, s3, redis, valkey; --replace (postgres) drops objects newer than the dump first
+                                                   # every kind but mailpit; --replace (postgres) drops objects newer than the dump first
 kuso addon-backup status <p> <addon> [job]         # recent backup/restore/drill jobs, or one with its failure reason
 kuso project addon retained <p>                    # deleted addons whose data was kept
 kuso project addon reattach <p> <addon> --confirm <addon>   # bring one back over its data
 kuso addon-backup adopt <p> <addon> --yes          # (admin) after a reinstall: give the addon the backups an earlier one of that name left
 
-# Point-in-time recovery: single-node Postgres 16-18. Enabling never restarts
-# the DB. Restore always creates a NEW addon; nothing is subscribed to it.
+# clickhouse, redpanda, nats, rabbitmq and meilisearch have no schedule until you set one.
+# A rabbitmq backup holds definitions (queues, users, policies), NOT messages.
+# Stop producers and consumers before restoring redpanda. Memory-only NATS streams come back empty.
+
+# Point-in-time recovery: Postgres 16-18, HA too. Enabling never restarts the
+# DB. Restore always creates a NEW single-node addon; nothing is subscribed to
+# it. On HA a failover leaves a gap until the next base backup.
 kuso addon-backup pitr enable|disable|status <p> <addon>
 kuso addon-backup pitr restore <p> <addon> --to 2026-11-30T14:32:07Z --into <new> --wait
 

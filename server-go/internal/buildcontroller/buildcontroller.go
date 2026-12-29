@@ -75,13 +75,13 @@ const (
 	defaultEnvDetectTag       = "v2"
 	defaultNixpacksImage      = "ghcr.io/sislelabs/kuso-nixpacks"
 	defaultNixpacksVersion    = "1.41.0"
-	defaultBuildpacksImage    = "buildpacksio/lifecycle:0.21.28"
+	defaultBuildpacksImage    = "buildpacksio/lifecycle:0.21.32"
 	defaultBuildpacksBuilder  = "paketobuildpacks/builder-jammy-base:latest"
 	defaultStaticBuilderImage = "node:20-alpine"
 	defaultStaticRuntimeImage = "nginx:1.30-alpine"
-	defaultBuildkitImage      = "moby/buildkit:v0.34.2"
-	defaultCloneImage         = "alpine/git:2.54.0@sha256:6a1fdb962814ca11508ca8d1bab94375b5b7ac4e4a9a40981c29fc32c02f095d"
-	defaultCacheInitImage     = "alpine:3.24"
+	defaultBuildkitImage      = "moby/buildkit:v0.35.2"
+	defaultCloneImage         = "alpine/git:2.56.1@sha256:6b1d697616ee661cada7b2eb3e46202087ccb6aa14cdee2b316b3cf0f2930d06"
+	defaultCacheInitImage     = "busybox:1.38"
 
 	// The buildkit container is a buildctl client: it streams the context
 	// to the project's buildkitd, which runs the build, so it needs little

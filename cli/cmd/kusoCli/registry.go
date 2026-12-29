@@ -43,6 +43,11 @@ var registryLoginCmd = &cobra.Command{
 	Short: "Store (or replace) a registry credential; the password is read from stdin",
 	Example: `  echo "$GHCR_TOKEN" | kuso registry login shop ghcr.io --username octo --password-stdin
   aws ecr get-login-password | kuso registry login shop 123456789.dkr.ecr.eu-west-1.amazonaws.com --username AWS --password-stdin`,
+	Long: `Store (or replace) a registry credential. The password is read from stdin.
+
+An AWS ECR password stops working after 12 hours. Pods that start later, on a
+node without the image, can't pull it: run the login again on a schedule, or
+use a registry with a lasting token.`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {

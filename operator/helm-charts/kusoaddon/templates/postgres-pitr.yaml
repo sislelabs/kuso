@@ -1,5 +1,10 @@
 {{- /*
-Point-in-time recovery for a single-node postgres addon.
+Point-in-time recovery for a postgres addon.
+
+HA (postgres-ha.yaml): the archiver streams from <name>-rw, so it follows the
+primary. A failover puts the server on a new timeline and the archiver starts a
+new archive there, with its own base backup. CNPG owns pg_hba.conf and the
+settings, so that chart sets what the archiver sets itself on a single node.
 
 Archiver (spec.backup.pitr.enabled): a separate Deployment, so turning it
 on, or a release that changes the backup image, never touches the
@@ -12,7 +17,16 @@ later change to the scripts doesn't change the pod template either.
 */ -}}
 {{- $native := and (eq .Values.kind "postgres") (not .Values.ha) (not .Values.external) (not .Values.useInstanceAddon) -}}
 {{- $major := include "kusoaddon.pgMajor" . -}}
-{{- if and $native (((.Values.backup).pitr).enabled) (has $major (list "16" "17" "18")) }}
+{{- if eq (include "kusoaddon.pitrOn" .) "true" }}
+{{- $adminSecret := include "kusoaddon.connSecretName" . }}
+{{- $adminKey := "POSTGRES_PASSWORD" }}
+{{- if .Values.ha }}
+{{- $adminSecret = printf "%s-superuser" (include "kusoaddon.fullname" .) }}
+{{- $adminKey = "password" }}
+{{- else if .Values.appRole }}
+{{- $adminSecret = printf "%s-admin" (include "kusoaddon.fullname" .) }}
+{{- $adminKey = "ADMIN_PASSWORD" }}
+{{- end }}
 {{- $name := include "kusoaddon.fullname" . }}
 {{- $wal := printf "%s-wal" $name }}
 {{- $existing := lookup "v1" "Secret" .Release.Namespace $wal }}
@@ -122,11 +136,14 @@ spec:
           env:
             - { name: PROJECT, value: {{ .Values.project | default "" | quote }} }
             - { name: ADDON, value: {{ .Release.Name | quote }} }
-            - { name: POSTGRES_HOST, value: {{ $name | quote }} }
+            - { name: POSTGRES_HOST, value: {{ ternary (printf "%s-rw" $name) $name (eq (toString .Values.ha) "true") | quote }} }
+            {{- if .Values.ha }}
+            - { name: SETTINGS_BY_OPERATOR, value: "1" }
+            {{- end }}
             - { name: PG_MAJOR, value: {{ $major | quote }} }
             - { name: PGSSLMODE_WANT, value: {{ ternary "require" "disable" (eq (.Values.tls | default "disable") "require") | quote }} }
-            - { name: ADMIN_USER, value: {{ ternary "postgres" "kuso" (eq (toString .Values.appRole) "true") | quote }} }
-            - { name: ADMIN_PASSWORD_FILE, value: {{ ternary "/etc/pitr/admin/ADMIN_PASSWORD" "/etc/pitr/admin/POSTGRES_PASSWORD" (eq (toString .Values.appRole) "true") | quote }} }
+            - { name: ADMIN_USER, value: {{ ternary "kuso" "postgres" (eq $adminKey "POSTGRES_PASSWORD") | quote }} }
+            - { name: ADMIN_PASSWORD_FILE, value: {{ printf "/etc/pitr/admin/%s" $adminKey | quote }} }
             - { name: PITR_SECRET_DIR, value: /etc/pitr/role }
             - { name: KEY_FILE, value: /etc/pitr/key/key }
             - { name: S3_DIR, value: /etc/pitr/s3 }
@@ -176,13 +193,8 @@ spec:
         - name: admin
           secret:
             defaultMode: 0440
-            {{- if .Values.appRole }}
-            secretName: {{ printf "%s-admin" $name | quote }}
-            items: [{ key: ADMIN_PASSWORD, path: ADMIN_PASSWORD }]
-            {{- else }}
-            secretName: {{ include "kusoaddon.connSecretName" . | quote }}
-            items: [{ key: POSTGRES_PASSWORD, path: POSTGRES_PASSWORD }]
-            {{- end }}
+            secretName: {{ $adminSecret | quote }}
+            items: [{ key: {{ $adminKey }}, path: {{ $adminKey }} }]
         - name: key
           secret:
             secretName: {{ include "kusoaddon.backupKeySecretName" . | quote }}

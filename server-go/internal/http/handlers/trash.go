@@ -338,7 +338,7 @@ func (h *TrashHandler) Purge(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, fmt.Sprintf("purging deletes %s %s for good: set ?confirm=%s to go on", it.Kind, it.Name, it.Name))
 		return
 	}
-	if err := h.Bin.Purge(ctx, it); err != nil {
+	if err := h.Bin.Purge(ctx, it, r.URL.Query().Get("force") == "true"); err != nil {
 		binFail(w, err)
 		return
 	}
@@ -382,6 +382,8 @@ func callerRoleIn(ctx context.Context, d *db.DB, project string) db.ProjectRole 
 
 func binFail(w http.ResponseWriter, err error) {
 	switch {
+	case errors.Is(err, addons.ErrReferenced):
+		writeErrCode(w, http.StatusConflict, err.Error(), addonReferencedCode)
 	case errors.Is(err, trash.ErrNotFound), errors.Is(err, projects.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err.Error())
 	case errors.Is(err, trash.ErrInBin), errors.Is(err, trash.ErrBusy), errors.Is(err, trash.ErrNotPurged), errors.Is(err, projects.ErrConflict):
@@ -406,7 +408,7 @@ func moveToBin(ctx context.Context, w http.ResponseWriter, r *http.Request, bin 
 	if !keepsInBin(r, bin) {
 		return false
 	}
-	it, err := bin.Put(ctx, kind, project, name, auditUser(ctx), purgeData)
+	it, err := bin.Put(ctx, kind, project, name, auditUser(ctx), trash.PutOptions{PurgeData: purgeData, Force: r.URL.Query().Get("force") == "true"})
 	if errors.Is(err, trash.ErrNotKept) || purgeData && errors.Is(err, trash.ErrNotFound) {
 		return false
 	}

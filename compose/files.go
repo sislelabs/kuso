@@ -148,7 +148,7 @@ func (s *fileSet) text(what, name string) (string, bool) {
 	return "", false
 }
 
-func octal(mode *uint32) string {
+func octal(mode *types.FileMode) string {
 	if mode == nil {
 		return ""
 	}
@@ -168,7 +168,7 @@ func convertFiles(svc types.ServiceConfig, proj *types.Project, opts Options, re
 			target = "/" + c.Source
 		}
 		what := fmt.Sprintf("config %q", c.Source)
-		f := File{Path: target, Mode: octal((*uint32)(c.Mode))}
+		f := File{Path: target, Mode: octal(c.Mode)}
 		switch {
 		case def.Content != "":
 			text, vars := interpolate(def.Content)
@@ -200,7 +200,7 @@ func convertFiles(svc types.ServiceConfig, proj *types.Project, opts Options, re
 		case !strings.HasPrefix(target, "/"):
 			target = "/run/secrets/" + target
 		}
-		s.add(fmt.Sprintf("secret %q", c.Source), File{Path: target, SecretKey: secretKeyName(c.Source), Mode: octal((*uint32)(c.Mode))})
+		s.add(fmt.Sprintf("secret %q", c.Source), File{Path: target, SecretKey: secretKeyName(c.Source), Mode: octal(c.Mode)})
 	}
 	for _, v := range svc.Volumes {
 		if v.Type != "bind" {

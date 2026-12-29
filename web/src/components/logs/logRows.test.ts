@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRows } from "./logRows";
+import { buildRows, firstMountedRow, MOUNTED_ROWS } from "./logRows";
 import type { ViewLine } from "./logRows";
 
 interface Src {
@@ -44,5 +44,23 @@ describe("buildRows", () => {
     expect(second[1].level).toBe("error");
     expect(second[1]).not.toBe(first[1]);
     expect(second[0]).toBe(first[0]);
+  });
+});
+
+describe("firstMountedRow", () => {
+  const rows = (from: number, n: number) => Array.from({ length: n }, (_, i) => ({ key: `l${from + i}` }));
+  const view = { follow: false, showAll: false, anchor: null as string | null };
+
+  it("mounts the newest rows while following", () => {
+    expect(firstMountedRow(rows(0, 100), { ...view, follow: true })).toBe(0);
+    expect(firstMountedRow(rows(0, MOUNTED_ROWS + 500), { ...view, follow: true, showAll: true })).toBe(500);
+  });
+  it("keeps a paused reader's rows as lines arrive and old ones drop out", () => {
+    expect(firstMountedRow(rows(0, MOUNTED_ROWS + 900), { ...view, anchor: "l500" })).toBe(500);
+    expect(firstMountedRow(rows(300, MOUNTED_ROWS + 900), { ...view, anchor: "l500" })).toBe(200);
+    expect(firstMountedRow(rows(600, MOUNTED_ROWS + 900), { ...view, anchor: "l500" })).toBe(900);
+  });
+  it("mounts everything once asked", () => {
+    expect(firstMountedRow(rows(0, MOUNTED_ROWS + 500), { ...view, showAll: true, anchor: "l500" })).toBe(0);
   });
 });

@@ -239,8 +239,8 @@ var schedulingCauses = []struct{ needle, text string }{
 	{"node.kubernetes.io/unreachable", "The node is unreachable, so the pod can't be scheduled"},
 	{"node.kubernetes.io/unschedulable", "The node is cordoned, so the pod can't be scheduled"},
 	{"node(s) were unschedulable", "The node is cordoned, so the pod can't be scheduled"},
-	{"insufficient cpu", "No node has enough free CPU for the pod's request"},
-	{"insufficient memory", "No node has enough free memory for the pod's request"},
+	{"insufficient cpu", "No node has enough unreserved CPU for the pod's request"},
+	{"insufficient memory", "No node has enough unreserved memory for the pod's request"},
 	{"insufficient ephemeral-storage", "No node has enough free disk for the pod's request"},
 	{"too many pods", "Every node is at its pod limit"},
 	{"didn't match pod's node affinity/selector", "No node matches the placement labels"},
@@ -255,6 +255,13 @@ var schedulingCauses = []struct{ needle, text string }{
 // SummarizeScheduling explains a PodScheduled=False message.
 func SummarizeScheduling(message string) string {
 	m := strings.ToLower(message)
+	if strings.Contains(m, "topology spread") {
+		for _, r := range []struct{ needle, name string }{{"insufficient cpu", "CPU"}, {"insufficient memory", "memory"}} {
+			if strings.Contains(m, r.needle) {
+				return "The replicas must run on different nodes, and no node left for this one has enough unreserved " + r.name + " for the pod's request"
+			}
+		}
+	}
 	for _, c := range schedulingCauses {
 		if strings.Contains(m, c.needle) {
 			if c.text == genericTaint {

@@ -59,6 +59,7 @@ import { AddAddonDialog } from "@/components/addon/AddAddonDialog";
 import { AddCronDialog } from "@/components/cron/AddCronDialog";
 import { EditCronDialog } from "@/components/cron/EditCronDialog";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
+import { Callout } from "@/components/ui/callout";
 import { CopiesNotice, copiesBlocked, useCopiesRefusal, useCopyPlans } from "@/components/service/overlay/settings/CopiesNotice";
 import { cn, serviceShortName } from "@/lib/utils";
 import { isProductionGroup } from "@/lib/env-group";
@@ -1502,19 +1503,24 @@ export function ProjectCanvas({
               </span>{" "}
               and moves it to the recycle bin with its data, where it can be restored until the bin empties (48 hours by
               default).
+              {confirmDelete?.refusal && (
+                <Callout tone="danger" className="mt-3">
+                  {confirmDelete.refusal}
+                </Callout>
+              )}
             </>
           )
         }
         typeToConfirm={confirmDelete?.short}
         blocked={copiesBlocked(copies, !!confirmDelete?.withCopies)}
         confirmLabel={
-          confirmDelete?.kind === "service" ? "Delete service" : "Delete addon"
+          confirmDelete?.kind === "service" ? "Delete service" : confirmDelete?.refusal ? "Delete anyway" : "Delete addon"
         }
         pending={deleting}
         onCancel={() => setConfirmDelete(null)}
         onConfirm={async () => {
           if (!confirmDelete) return;
-          const { short, nodeId, kind } = confirmDelete;
+          const { short, nodeId, kind, refusal: refused } = confirmDelete;
           const withEnvironments = !!confirmDelete.withCopies && copies.length > 0;
           setDeleting(true);
 
@@ -1534,8 +1540,16 @@ export function ProjectCanvas({
               const { deleteService } = await import("@/features/services/api");
               binned = await deleteService(project, short, { withEnvironments });
             } else {
-              const { deleteAddon } = await import("@/features/projects/api");
-              binned = await deleteAddon(project, short);
+              const { addonReferencedReason, deleteAddon } = await import("@/features/projects/api");
+              try {
+                binned = await deleteAddon(project, short, { force: refused !== undefined });
+              } catch (err) {
+                const reason = addonReferencedReason(err);
+                if (!reason) throw err;
+                setNodes(prevNodes);
+                setConfirmDelete({ kind, short, nodeId, refusal: reason });
+                return;
+              }
             }
             // Prefix match: describe, services, addons, envs. Without it
             // the node came back from cache on the next canvas rebuild.

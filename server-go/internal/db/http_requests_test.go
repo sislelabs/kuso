@@ -24,6 +24,9 @@ func TestHTTPRequests(t *testing.T) {
 		row("alpha", "web", "staging", "POST", "/usersX1", 404, 3000, 2*time.Hour),
 		row("alpha", "api", "production", "GET", "/a", 502, 1, time.Hour),
 		row("beta", "web", "production", "GET", "/a", 500, 1, 0),
+		// Its Traefik pod's log was read late.
+		row("gamma", "web", "production", "GET", "/new", 500, 1, time.Minute),
+		row("gamma", "web", "production", "GET", "/late", 500, 1, time.Hour),
 	}
 	if err := d.InsertHTTPRequests(ctx, rows); err != nil {
 		t.Fatal(err)
@@ -62,6 +65,8 @@ func TestHTTPRequests(t *testing.T) {
 		"duration":       {HTTPRequestQuery{Project: "alpha", MinMs: 10, MaxMs: 100}, []int64{2}},
 		"window":         {HTTPRequestQuery{Project: "alpha", Since: now.Add(-150 * time.Minute), Until: now.Add(-90 * time.Minute)}, []int64{3}},
 		"page":           {HTTPRequestQuery{Project: "alpha", BeforeID: 4, Limit: 2}, []int64{3, 2}},
+		"late row":       {HTTPRequestQuery{Project: "gamma"}, []int64{6, 7}},
+		"late row, page": {HTTPRequestQuery{Project: "gamma", BeforeID: 6}, []int64{7}},
 	} {
 		if got := ids(c.q); !reflect.DeepEqual(got, c.want) {
 			t.Errorf("%s: %v, want %v", name, got, c.want)

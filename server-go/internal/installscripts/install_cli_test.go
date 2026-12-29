@@ -33,7 +33,9 @@ func TestInstallCLI(t *testing.T) {
 	}
 	const line = `RELEASE_PUBKEY="`
 	i := strings.Index(string(src), line) + len(line)
-	script := string(src[:i]) + base64.StdEncoding.EncodeToString(pub) + string(src[i+strings.IndexByte(string(src[i:]), '"'):])
+	// Two trusted keys, the signer second.
+	keys := strings.Repeat("A", 43) + "= " + base64.StdEncoding.EncodeToString(pub)
+	script := string(src[:i]) + keys + string(src[i+strings.IndexByte(string(src[i:]), '"'):])
 
 	arch := map[string]string{"arm64": "arm64", "amd64": "amd64"}[runtime.GOARCH]
 	asset, mcp := "kuso-"+runtime.GOOS+"-"+arch, "kuso-mcp-"+runtime.GOOS+"-"+arch
@@ -136,7 +138,7 @@ func TestInstallScriptsCarryTheReleaseKey(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if !strings.Contains(string(b), strings.TrimSpace(string(key))) {
+		if !strings.Contains(string(b), `RELEASE_PUBKEY="`+strings.Join(strings.Fields(string(key)), " ")+`"`) {
 			t.Errorf("%s does not carry releasekey.pub", f)
 		}
 	}

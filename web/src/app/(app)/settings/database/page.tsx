@@ -175,7 +175,7 @@ export default function DatabasePage() {
           status.data?.projectsUsing && status.data.projectsUsing > 0
             ? `${status.data.projectsUsing} project(s) currently use this database. You must remove their addons first.`
             : status.data?.mode === "managed"
-              ? "This removes the on-cluster Postgres server. Its data volumes are kept and can be reattached with kuso instance-pg provision --reattach-data. A high-availability server keeps running until its CloudNativePG cluster is deleted with kubectl."
+              ? "This removes the on-cluster Postgres server. Its data volumes are kept and can be reattached with kuso instance-pg provision --reattach-data. kuso instance-pg disable --purge-data deletes them too."
               : "Disconnect the external Postgres. Projects will lose their database connection on the next pod reconcile."
         }
         typeToConfirm={status.data?.mode === "managed" ? "delete cluster database" : undefined}

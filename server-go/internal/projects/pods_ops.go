@@ -3,12 +3,13 @@ package projects
 import (
 	"context"
 	"errors"
-	"fmt"
+	"sync"
 	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/podreason"
@@ -88,16 +89,14 @@ func (s *Service) ListPods(ctx context.Context, project, service, env string) (*
 	}
 	envName := envCR.Name
 
-	pods, err := s.Kube.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{
-		LabelSelector: "app.kubernetes.io/instance=" + envName,
-	})
+	pods, err := s.Kube.InstancePods(ctx, ns, envName)
 	if err != nil {
-		return nil, fmt.Errorf("list pods: %w", err)
+		return nil, err
 	}
 	currentRS := s.currentReplicaSet(ctx, ns, envName)
-	out := &PodList{Namespace: ns, Pods: make([]PodSummary, 0, len(pods.Items))}
-	for i := range pods.Items {
-		p := &pods.Items[i]
+	out := &PodList{Namespace: ns, Pods: make([]PodSummary, 0, len(pods))}
+	for i := range pods {
+		p := &pods[i]
 		ready := false
 		var restarts int32
 		imageID := ""
@@ -145,6 +144,13 @@ func (s *Service) ListPods(ctx context.Context, project, service, env string) (*
 	return out, nil
 }
 
+type rsRevision struct{ revision, name string }
+
+var (
+	currentRSMu sync.Mutex
+	currentRS   = map[types.UID]rsRevision{} // by Deployment
+)
+
 // currentReplicaSet names the env Deployment's newest ReplicaSet (the one
 // whose revision matches the Deployment's). "" when it can't be told, in
 // which case every live pod counts as current.
@@ -169,6 +175,14 @@ func (s *Service) currentReplicaSet(ctx context.Context, ns, envName string) str
 	if rev == "" {
 		return ""
 	}
+	// A ReplicaSet keeps its revision until the Deployment moves on to a
+	// new one, so the answer never goes stale.
+	currentRSMu.Lock()
+	known := currentRS[dep.UID]
+	currentRSMu.Unlock()
+	if dep.UID != "" && known.revision == rev {
+		return known.name
+	}
 	rsList, err := s.Kube.Clientset.AppsV1().ReplicaSets(ns).List(ctx, metav1.ListOptions{
 		LabelSelector: "app.kubernetes.io/instance=" + envName,
 	})
@@ -178,6 +192,9 @@ func (s *Service) currentReplicaSet(ctx context.Context, ns, envName string) str
 	for i := range rsList.Items {
 		rs := &rsList.Items[i]
 		if owner := metav1.GetControllerOf(rs); owner != nil && owner.UID == dep.UID && rs.Annotations[revAnno] == rev {
+			currentRSMu.Lock()
+			currentRS[dep.UID] = rsRevision{rev, rs.Name}
+			currentRSMu.Unlock()
 			return rs.Name
 		}
 	}

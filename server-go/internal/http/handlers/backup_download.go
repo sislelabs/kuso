@@ -48,8 +48,7 @@ import (
 //     kuso-postgres-conn.
 //   - s3 — list the bucket and stream every object into one gzipped tar.
 //
-// Any other kind (redis, clickhouse, redpanda) → 400. Their dump tooling
-// differs and is out of scope.
+// Any other kind → 400; a stored backup of it can be downloaded by key.
 //
 // Both paths STREAM: nothing is buffered whole in RAM, so a 50 GB dataset
 // won't OOM the server. If the source dies mid-stream, the gzip is left
@@ -129,9 +128,8 @@ func (h *BackupsHandler) downloadPostgres(ctx context.Context, w http.ResponseWr
 		return
 	}
 
-	cmd := exec.CommandContext(ctx, pgDump,
+	cmd := pgCommand(ctx, pgDump, dsn,
 		"--format=plain", "--no-owner", "--no-acl", "--clean", "--if-exists",
-		dsn,
 	)
 	h.streamGzipCommand(ctx, w, cmd, fmt.Sprintf("%s-%s-%s.sql.gz", project, addon, stamp), project, addon)
 }

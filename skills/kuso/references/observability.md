@@ -66,7 +66,7 @@ kuso uptime set-path <project> <service> /health   # kuso.yml: services[].uptime
 ```bash
 kuso drain add --type otlp --url https://otlp-gateway-….grafana.net/otlp --header "Authorization=Basic <b64 id:token>"
 kuso drain add --type loki --url https://USER:TOKEN@logs-….grafana.net --project shop   # userinfo → Basic auth header
-kuso drain add --type http --url https://logs.example.com/in --secret "$HMAC_KEY"      # X-Kuso-Signature HMAC
+kuso drain add --type http --url https://logs.example.com/in --secret "$HMAC_KEY"      # HMAC headers, below
 kuso drain test <id>      # one sample line; prints upstream status (401 = bad creds)
 kuso drain list / delete <id>
 ```
@@ -74,6 +74,8 @@ kuso drain list / delete <id>
 Drains forward exactly what the log viewer stores (post per-service rate cap), batched (500 lines / 2s), retried 4x on 5xx/429/network errors, then dropped. A slow sink drops its own lines (`kuso_drain_lines_dropped_total{reason=buffer_full|send_failed}` on `/metrics`) and never slows log collection. Shipping runs on the leader replica only; config edits apply within ~30s. `/v1/logs` and `/loki/api/v1/push` are appended to base URLs. `service` is the short name; `env` is the env CR name.
 
 Metrics are pull-only: scrape `GET /api/metrics/export` (Prometheus text, bearer = admin API token or `KUSO_METRICS_SCRAPE_TOKEN`) for per-env `kuso_env_http_requests_per_second`, `_5xx_per_second`, `_p95_latency_seconds`, `kuso_env_cpu_cores`, `kuso_env_memory_bytes`, `kuso_env_pods` labelled project/service/env.
+
+Drains (`http`) and notification webhooks with a secret send `X-Kuso-Signature` (HMAC-SHA256 of the body), `X-Kuso-Timestamp`, and `X-Kuso-Signature-V2` (HMAC-SHA256 of `<timestamp>.<body>`). Check V2 and refuse an old timestamp: the first signature alone lets a captured request be replayed. Build output is not shipped to drains or log search.
 
 ## HTTP request log
 

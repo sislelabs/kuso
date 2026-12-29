@@ -138,7 +138,7 @@ spec:
                     values: ["on"]
       containers:
         - name: buildkitd
-          image: moby/buildkit:v0.34.2
+          image: moby/buildkit:v0.35.2
           # start.sh (kuso-buildkitd-config) listens on tcp://0.0.0.0:1234
           # with the overlayfs snapshotter and buildkitd.toml, and adds
           # mutual TLS when kuso-buildkitd-tls says enabled=true.
@@ -371,8 +371,9 @@ spec:
         - protocol: TCP
           port: 1234
 ---
-# Egress policy for the shared, privileged BuildKit daemon (review ISO-5 /
-# SEC-3 / OPEN.md N4). Default-on: release.sh bundles NetworkPolicies from
+# Egress policy for the shared, privileged BuildKit daemon.
+# Without it a Dockerfile RUN step reaches every project's pods and addons,
+# kuso-server, the registry and the cloud metadata address. Default-on: release.sh bundles NetworkPolicies from
 # deploy/*.yaml into upgrade-manifests.yaml, so `kuso upgrade` applies it.
 #
 # Dockerfile RUN steps leave through this pod's address (start.sh puts them

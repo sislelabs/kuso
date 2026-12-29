@@ -48,7 +48,7 @@
 #                               control-plane pooler (default: 1 on a
 #                               single node, 2 otherwise)
 #   KUSO_K3S_VERSION            pin the k3s release (e.g. v1.35.4+k3s1);
-#                               default: v1.36.6+k3s1 (bump deliberately)
+#                               default: v1.36.8+k3s1 (bump deliberately)
 #   KUSO_INSECURE_SECRETS=1     reuse the well-known dev secrets (kind/dev only)
 #   KUSO_SKIP_DNS_CHECK=1       skip the pre-flight DNS resolve
 #   KUSO_LE_ENV=staging|prod    which Let's Encrypt environment to use
@@ -70,8 +70,8 @@ set -euo pipefail
 # --- defaults ---
 KUSO_DOMAIN="${KUSO_DOMAIN:-}"
 KUSO_EMAIL="${KUSO_EMAIL:-}"
-KUSO_VERSION="${KUSO_VERSION:-v0.61.1}"
-KUSO_SERVER_VERSION="${KUSO_SERVER_VERSION:-v0.61.2}"
+KUSO_VERSION="${KUSO_VERSION:-v0.62.0}"
+KUSO_SERVER_VERSION="${KUSO_SERVER_VERSION:-v0.62.0}"
 KUSO_REPO="${KUSO_REPO:-sislelabs/kuso}"
 KUSO_LE_ENV="${KUSO_LE_ENV:-prod}"
 # Public-TCP entrypoint pool for addons (docs/superpowers/specs/
@@ -137,7 +137,7 @@ Flags / env:
   KUSO_PLATFORM_REPLICAS=1|2             replicas of traefik, the activator and the
                                          control-plane pooler (default 1 on a
                                          single node, 2 with more nodes)
-  KUSO_K3S_VERSION                       pin the k3s release (default: v1.36.6+k3s1)
+  KUSO_K3S_VERSION                       pin the k3s release (default: v1.36.8+k3s1)
   KUSO_TCP_PROXY_PORTS                   traefik entrypoint pool for addon
                                          public-TCP endpoints (default
                                          30000-30019; 0 disables)
@@ -180,8 +180,9 @@ warn() { printf '\033[1;33m==>\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m==>\033[0m %s\n' "$*" >&2; exit 1; }
 
 # --- signed release manifests ---
-# Ed25519 release-signing public key (server-go/internal/updater/
-# releasekey.pub; release.sh refuses to ship when the two differ).
+# Ed25519 release-signing public keys, separated by spaces; a release signed
+# by any of them is good (server-go/internal/updater/releasekey.pub;
+# release.sh refuses to ship when the two differ).
 KUSO_RELEASE_PUBKEY="PA/PGYRHPzk4HkFDek3poIQjFeOyMc+5Nq5zBLhnRks="
 KUSO_MANIFEST_TREE=""
 # Tag (or tag@digest once prepare_manifests verified release.json) the
@@ -214,12 +215,19 @@ prepare_manifests() {
     || die "could not download ${base}/release.json — ${unverified_hint}"
   curl -fsSL --retry 3 "${base}/release.json.sig" -o "${dir}/release.json.sig" \
     || die "release ${KUSO_SERVER_VERSION} has no release.json.sig — ${unverified_hint}"
-  # DER SubjectPublicKeyInfo for Ed25519: fixed 12-byte prefix + raw key.
-  { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'
-    printf '%s' "$KUSO_RELEASE_PUBKEY" | openssl base64 -d -A; } > "${dir}/pub.der"
   tr -d '[:space:]' < "${dir}/release.json.sig" | openssl base64 -d -A > "${dir}/sig.raw" || true
-  openssl pkeyutl -verify -pubin -keyform DER -inkey "${dir}/pub.der" -rawin \
-      -in "${dir}/release.json" -sigfile "${dir}/sig.raw" >/dev/null 2>&1 \
+  local key signed=0
+  for key in $KUSO_RELEASE_PUBKEY; do
+    # DER SubjectPublicKeyInfo for Ed25519: fixed 12-byte prefix + raw key.
+    { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'
+      printf '%s' "$key" | openssl base64 -d -A; } > "${dir}/pub.der"
+    if openssl pkeyutl -verify -pubin -keyform DER -inkey "${dir}/pub.der" -rawin \
+        -in "${dir}/release.json" -sigfile "${dir}/sig.raw" >/dev/null 2>&1; then
+      signed=1
+      break
+    fi
+  done
+  [[ "$signed" == "1" ]] \
     || die "release.json signature verification FAILED for ${KUSO_SERVER_VERSION} (tampered release, or openssl older than 3.0) — refusing to install. ${unverified_hint}"
   # Releases without the field were built for linux/amd64 only.
   local platforms
@@ -247,10 +255,20 @@ prepare_manifests() {
   # tag@digest. Run exactly those bytes when the tags match what we install.
   local ref
   ref="$(sed -nE 's|.*"server": *\{ *"image": *"[^"]*/kuso-server-go:([^"]+)".*|\1|p' "${dir}/release.json" | head -n1)"
-  [[ "$ref" == "${KUSO_SERVER_VERSION}@sha256:"* ]] && KUSO_SERVER_IMAGE_REF="$ref"
+  got="$(sed -nE 's|^ *"version": *"([^"]+)".*|\1|p' "${dir}/release.json" | head -n1)"
+  [[ "$got" == "$KUSO_SERVER_VERSION" ]] \
+    || die "the signed release.json of ${KUSO_SERVER_VERSION} is for version ${got:-?} — refusing to install"
+  # A tag can be moved after the release was signed; the digest can't.
+  [[ "$ref" == "${KUSO_SERVER_VERSION}@sha256:"* ]] \
+    || die "release ${KUSO_SERVER_VERSION} names no digest for the kuso-server image (${ref:-none}) — ${unverified_hint}"
+  KUSO_SERVER_IMAGE_REF="$ref"
   ref="$(sed -nE 's|.*"operator": *\{ *"image": *"[^"]*/kuso-operator:([^"]+)".*|\1|p' "${dir}/release.json" | head -n1)"
-  [[ -n "${KUSO_VERSION:-}" && "$ref" == "${KUSO_VERSION}@sha256:"* ]] && KUSO_OPERATOR_IMAGE_REF="$ref"
-  log "release ${KUSO_SERVER_VERSION} verified; manifests from its signed bundle (server ${KUSO_SERVER_IMAGE_REF:-?}, operator ${KUSO_OPERATOR_IMAGE_REF:-?})"
+  if [[ -n "${KUSO_VERSION:-}" && "$ref" == "${KUSO_VERSION}@sha256:"* ]]; then
+    KUSO_OPERATOR_IMAGE_REF="$ref"
+  else
+    warn "no signed digest for kuso-operator ${KUSO_VERSION:-?}: installing it by tag"
+  fi
+  log "release ${KUSO_SERVER_VERSION} verified; manifests from its signed bundle (server ${KUSO_SERVER_IMAGE_REF}, operator ${KUSO_OPERATOR_IMAGE_REF:-?})"
 }
 
 # kuso_manifest <repo path>: a manifest from the verified bundle, or from
@@ -511,11 +529,11 @@ if [[ "${KUSO_SKIP_K3S:-0}" != "1" ]] && ! command -v k3s >/dev/null 2>&1; then
   # The installer runs as root, so it is a pinned release's script checked
   # against its sha256, not whatever get.k3s.io serves today. It installs
   # any KUSO_K3S_VERSION. Bump together with nodejoin.K3sInstallerURL.
-  K3S_INSTALLER_URL="https://raw.githubusercontent.com/k3s-io/k3s/v1.36.6%2Bk3s1/install.sh"
+  K3S_INSTALLER_URL="https://raw.githubusercontent.com/k3s-io/k3s/v1.36.8%2Bk3s1/install.sh"
   K3S_INSTALLER_SHA256="46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad"
   k3s_installer="$(fetch_pinned "$K3S_INSTALLER_URL" "$K3S_INSTALLER_SHA256" "k3s installer")" \
     || die "could not download a verified k3s installer"
-  INSTALL_K3S_VERSION="${KUSO_K3S_VERSION:-v1.36.6+k3s1}" INSTALL_K3S_EXEC="${K3S_EXTRA}" sh "$k3s_installer"
+  INSTALL_K3S_VERSION="${KUSO_K3S_VERSION:-v1.36.8+k3s1}" INSTALL_K3S_EXEC="${K3S_EXTRA}" sh "$k3s_installer"
   rm -f "$k3s_installer"
   K3S_FRESH=1
 else
@@ -797,10 +815,10 @@ fi
 #
 # Bumping: set HELM_VERSION, then update the checksum from
 # https://get.helm.sh/helm-<version>-linux-<arch>.tar.gz.sha256sum
-HELM_VERSION="${KUSO_HELM_VERSION:-v3.22.1}"
+HELM_VERSION="${KUSO_HELM_VERSION:-v3.22.2}"
 declare -A HELM_SHA256=(
-  ["linux-amd64"]="896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea"
-  ["linux-arm64"]="4c29e286b279d170fa048ddfc3e4e83dcd069ca9c52102766ba672d7149e694d"
+  ["linux-amd64"]="ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd"
+  ["linux-arm64"]="1206981b10ab2ec836a94c9b9041712baf465d58bf89841d57366d4e04c80e7d"
 )
 
 install_helm() {
@@ -918,6 +936,15 @@ if (( PLATFORM_REPLICAS > 1 )); then
     --set-json "affinity=${TRAEFIK_AFFINITY}"
   )
 fi
+# Local keeps the client's address; the default (Cluster) shows traefik a
+# node's, so everyone shares one login limit and IP allowlists are refused.
+# But a node without a traefik pod then serves nothing, so it is only set
+# where there is one node.
+TRAEFIK_CLIENT_IP_ARGS=(--set service.spec.externalTrafficPolicy=Local)
+traefik_client_ip_hint() {
+  warn "To keep client addresses (every node your DNS points at then needs a traefik pod):"
+  warn "  helm upgrade traefik traefik/traefik -n traefik --reuse-values --version <installed chart version> ${TRAEFIK_CLIENT_IP_ARGS[*]}"
+}
 # Request log (docs/REQUEST_LOG.md): kuso-server reads traefik's access log
 # off its pods. Opt-in, because on a busy proxy every line is CPU and disk.
 # Query strings, headers and client addresses are never written.
@@ -970,6 +997,13 @@ if ! kubectl get svc -n traefik traefik >/dev/null 2>&1; then
     "https://traefik.github.io/charts/traefik/traefik-${TRAEFIK_CHART_VERSION}.tgz" \
     "$TRAEFIK_CHART_SHA256" "traefik chart ${TRAEFIK_CHART_VERSION}")" \
     || die "could not fetch a verified traefik chart; fix outbound network (or pass KUSO_TRAEFIK_CHART_SHA256 with KUSO_TRAEFIK_CHART_VERSION) and re-run this installer"
+  if (( ${KUSO_NODE_COUNT:-0} > 1 )); then
+    warn "several nodes: traefik will see a node's address instead of the client's, so clients share one login limit and IP allowlists are refused."
+    traefik_client_ip_hint
+    TRAEFIK_CLIENT_IP_ARGS=()
+  else
+    log "traefik keeps client addresses (externalTrafficPolicy=Local). If you add nodes, keep DNS on the one that runs traefik, or run traefik on each node DNS points at."
+  fi
   helm upgrade --install traefik "$TRAEFIK_CHART" \
     -n traefik --create-namespace \
     --set ports.web.expose.default=true \
@@ -978,6 +1012,7 @@ if ! kubectl get svc -n traefik traefik >/dev/null 2>&1; then
     --set providers.kubernetesIngress.allowExternalNameServices=true \
     "${TRAEFIK_HA_ARGS[@]}" \
     "${TRAEFIK_HEADER_ARGS[@]}" \
+    ${TRAEFIK_CLIENT_IP_ARGS[@]+"${TRAEFIK_CLIENT_IP_ARGS[@]}"} \
     ${TRAEFIK_IMAGE_ARGS[@]+"${TRAEFIK_IMAGE_ARGS[@]}"} \
     ${TRAEFIK_ACCESS_LOG_ARGS[@]+"${TRAEFIK_ACCESS_LOG_ARGS[@]}"} \
     "${TCP_POOL_ARGS[@]}" \
@@ -1010,6 +1045,10 @@ else
     warn "To cap them at 64 KiB (rolls traefik once; chart 42+):"
     warn "  helm upgrade traefik traefik/traefik -n traefik --reuse-values --version <installed chart version> ${TRAEFIK_HEADER_ARGS[*]}"
   fi
+  if [[ "$(kubectl get svc -n traefik traefik -o jsonpath='{.spec.externalTrafficPolicy}' 2>/dev/null || true)" == "Cluster" ]]; then
+    warn "traefik sees a node's address instead of the client's, so clients share one login limit and IP allowlists are refused."
+    traefik_client_ip_hint
+  fi
   traefik_replicas="$(kubectl get deploy -n traefik traefik -o jsonpath='{.spec.replicas}' 2>/dev/null || true)"
   if [[ "$traefik_replicas" == "1" ]] && (( PLATFORM_REPLICAS > 1 )); then
     warn "traefik runs a single replica with no PDB: one pod crash or node drain takes down all ingress."
@@ -1022,8 +1061,8 @@ fi
 if ! kubectl get ns cert-manager >/dev/null 2>&1; then
   log "installing cert-manager"
   CERT_MANAGER_MANIFEST="$(fetch_pinned \
-    https://github.com/cert-manager/cert-manager/releases/download/v1.21.3/cert-manager.yaml \
-    c04a51295adda2b1a775146751f973e787190778c7f35180861d9678876e5c74 "cert-manager v1.21.3")" \
+    https://github.com/cert-manager/cert-manager/releases/download/v1.21.4/cert-manager.yaml \
+    f991562a22be0eebbcc6d77da3cb12ae600648774a193f36233ecbeeff230e41 "cert-manager v1.21.4")" \
     || die "could not fetch a verified cert-manager manifest; fix outbound network and re-run this installer"
   kubectl apply -f "$CERT_MANAGER_MANIFEST" >/dev/null
 else
@@ -1422,19 +1461,16 @@ else
     warn "dsn key not yet present in kuso-postgres-conn — kuso-server may need a restart after the Job lands"
   fi
 
-  # Password-alignment guard. The dsn-stamp Job authoritatively
-  # writes whatever CNPG actually used during initdb, so in
-  # steady-state install.sh's PG_PASS guess might disagree with
-  # what's in the Secret. That's correct — we trust CNPG's view.
-  # But: surface the divergence so an operator who hand-edited
-  # kuso-postgres-conn outside install.sh sees the mismatch instead
-  # of debugging "auth failed" with kuso-server.
-  if kubectl -n kuso get secret kuso-postgres-app >/dev/null 2>&1 \
-     && kubectl -n kuso get secret kuso-postgres-conn >/dev/null 2>&1; then
-    APP_PASS=$(kubectl -n kuso get secret kuso-postgres-app -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null || echo "")
-    CONN_PASS=$(kubectl -n kuso get secret kuso-postgres-conn -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null || echo "")
-    if [[ -n "$APP_PASS" && -n "$CONN_PASS" && "$APP_PASS" != "$CONN_PASS" ]]; then
-      warn "kuso-postgres-conn.password diverges from kuso-postgres-app.password; kuso-server may fail to authenticate."
+  # The role keeps the password it was created with; a kuso-postgres-conn
+  # deleted or edited since holds another, and kuso-server can't sign in.
+  # Asked over TCP because the pod's own socket needs no password.
+  PG_PRIMARY_POD=$(kubectl -n kuso get pod -l "$PG_PRIMARY" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+  if [[ -n "$PG_PRIMARY_POD" ]]; then
+    PG_LOGIN=$(kubectl -n kuso get secret kuso-postgres-conn -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null \
+      | kubectl -n kuso exec -i "$PG_PRIMARY_POD" -c postgres -- sh -c \
+          'PGPASSWORD=$(cat); export PGPASSWORD; psql -h 127.0.0.1 -U kuso -d kuso -tAc "SELECT 1"' 2>&1 || true)
+    if [[ "$PG_LOGIN" == *"password authentication failed"* || "$PG_LOGIN" == *"no password supplied"* ]]; then
+      warn "the password in kuso-postgres-conn is not the one the database expects; kuso-server can't sign in."
       warn "  To recover, set the kuso role's password from kuso-postgres-conn: docs/BACKUP_RESTORE.md, \"CNPG password divergence\"."
     fi
   fi

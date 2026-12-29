@@ -21,6 +21,9 @@ agent-target.local.json
 *.swp
 *.swo
 
+# Written by make ship (hack/third-party-notices.py)
+/licenses/THIRD_PARTY_NOTICES
+
 # Python
 __pycache__/
 

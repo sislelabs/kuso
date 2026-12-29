@@ -462,6 +462,8 @@ CREATE TABLE IF NOT EXISTS "HttpRequest" (
     "bytes" BIGINT NOT NULL DEFAULT 0,
     "sampled" BOOLEAN NOT NULL DEFAULT FALSE
 );
+-- Unused since requests are searched by time. Kept for one release: an
+-- older server that is rolled back to would build it before it listens.
 CREATE INDEX IF NOT EXISTS "HttpRequest_project_service_id_idx" ON "HttpRequest"("project","service","id" DESC);
 CREATE INDEX IF NOT EXISTS "HttpRequest_ts_idx" ON "HttpRequest"("ts");
 
@@ -1089,3 +1091,20 @@ CREATE TABLE IF NOT EXISTS "PreRestoreSnapshot" (
     "createdAt"   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS "PreRestoreSnapshot_addon_idx" ON "PreRestoreSnapshot"("project", "addon", "since");
+
+-- Scheduled restore tests: each night one addon's newest backup is restored
+-- into a throwaway copy. "copy" and "job" name what is left to clean up.
+CREATE TABLE IF NOT EXISTS "RestoreTest" (
+    "id"         BIGSERIAL PRIMARY KEY,
+    "project"    TEXT NOT NULL,
+    "addon"      TEXT NOT NULL,
+    "namespace"  TEXT NOT NULL,
+    "key"        TEXT NOT NULL,
+    "copy"       TEXT NOT NULL DEFAULT '',
+    "job"        TEXT NOT NULL DEFAULT '',
+    "status"     TEXT NOT NULL,
+    "message"    TEXT NOT NULL DEFAULT '',
+    "startedAt"  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    "finishedAt" TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS "RestoreTest_addon_idx" ON "RestoreTest"("project", "addon", "id" DESC);

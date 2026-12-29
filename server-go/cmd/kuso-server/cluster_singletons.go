@@ -501,6 +501,15 @@ func (cp *controlPlane) startBackupWatchers(workCtx context.Context) {
 	cp.goSafe(logger, "backup-jobs", func() {
 		(&backupjobs.Watcher{Kube: cp.kubeClient, Notify: cp.notifyDisp, Logger: logger.With("component", "backup-jobs")}).Run(workCtx)
 	})
+	if cp.addonSvc != nil && cp.database != nil && cp.kubeClient.Clientset != nil {
+		cp.goSafe(logger, "restore-tests", func() {
+			log := logger.With("component", "restore-tests")
+			(&httphandlers.RestoreTester{
+				Backups: &httphandlers.BackupsHandler{Kube: cp.kubeClient, DB: cp.database, Audit: cp.auditSvc, Addons: cp.addonSvc, Namespace: cp.namespace, Logger: log},
+				Logger:  log, Off: strings.EqualFold(os.Getenv("KUSO_RESTORE_TESTS"), "off"), AnyHour: strings.EqualFold(os.Getenv("KUSO_RESTORE_TESTS"), "anytime"),
+			}).Run(workCtx)
+		})
+	}
 	cp.goSafe(logger, "restore-finisher", func() {
 		httphandlers.NewBackupHandler(cp.database, cp.kubeClient, cp.namespace, logger.With("component", "restore-finisher")).RunRestoreFinisher(workCtx)
 	})
@@ -587,6 +596,15 @@ func (cp *controlPlane) startRemediation(workCtx context.Context) {
 	remediateLoop := remediate.NewScannerLoop(
 		rhScanner, rhRemediator, cp.namespace, 5*time.Minute,
 		autoRemediateEnabled, logger.With("component", "auto-remediate"))
+	remediateLoop.GaveUp = func(iss reconcilehealth.Issue, attempts int) {
+		cp.notifyDisp.Emit(notify.Event{
+			Type:     notify.EventPlatformUnhealthy,
+			Severity: "warn",
+			Project:  iss.Project,
+			Title:    "Auto-remediation gave up on " + iss.Resource,
+			Body:     fmt.Sprintf("%s\n\nTried %d times without curing it, and won't try again while the problem lasts. See `kuso health`.", iss.Summary, attempts),
+		})
+	}
 	cp.goSafe(logger, "remediate", func() { remediateLoop.Run(workCtx) })
 	cp.goSafe(logger, "host-claim-audit", func() {
 		envs, err := cp.kubeClient.ListKusoEnvironments(workCtx, "")

@@ -385,7 +385,7 @@ func TestInstallerAndCLIAgreeOnSigning(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(raw, []byte(`RELEASE_PUBKEY="`+strings.TrimSpace(releaseKey)+`"`)) {
+	if !bytes.Contains(raw, []byte(`RELEASE_PUBKEY="`+strings.Join(strings.Fields(releaseKey), " ")+`"`)) {
 		t.Error("hack/install-cli.sh RELEASE_PUBKEY differs from cli/cmd/kusoCli/releasekey.pub")
 	}
 	m := regexp.MustCompile(`LAST_UNSIGNED="([0-9.]+)"`).FindSubmatch(raw)

@@ -70,8 +70,9 @@ def _cel(o, n, path, problems):
             problems.append(f"{path}: new x-kubernetes-validations rule {r.get('rule')!r}")
 
 
-def walk(o, n, path, problems):
-    """Recursively compare two openAPIV3Schema nodes; append breaking diffs."""
+def walk(o, n, path, problems, warnings):
+    """Recursively compare two openAPIV3Schema nodes; append breaking diffs
+    to problems and suspicious ones to warnings."""
     if not isinstance(o, dict):
         return
     if not isinstance(n, dict):
@@ -130,18 +131,25 @@ def walk(o, n, path, problems):
             if k not in np:
                 problems.append(f"{path}.{k}: field removed")
             else:
-                walk(ov, np[k], f"{path}.{k}", problems)
+                walk(ov, np[k], f"{path}.{k}", problems, warnings)
+
+        # A free-form field that gets a schema may hold other values in a
+        # stored CR. Most new fields land here too, so it only warns.
+        if o.get("x-kubernetes-preserve-unknown-fields") is True:
+            for k, nv in np.items():
+                if k not in op and set(nv or {}) - {"description", "x-kubernetes-preserve-unknown-fields"}:
+                    warnings.append(f"{path}.{k}")
 
     oi, ni = o.get("items"), n.get("items")
     if isinstance(oi, dict):
         if isinstance(ni, dict):
-            walk(oi, ni, path + "[]", problems)
+            walk(oi, ni, path + "[]", problems, warnings)
         else:
             problems.append(f"{path}[]: items schema removed")
     oa, na = o.get("additionalProperties"), n.get("additionalProperties")
     if isinstance(oa, dict):
         if isinstance(na, dict):
-            walk(oa, na, path + ".*", problems)
+            walk(oa, na, path + ".*", problems, warnings)
         elif na is False:
             problems.append(f"{path}.*: additionalProperties disallowed")
         elif na is None:
@@ -159,8 +167,9 @@ def _versions(doc):
 
 
 def compare(old, new):
-    """Return the list of breaking differences between two CRD documents."""
-    problems = []
+    """Return the breaking differences between two CRD documents, and the new
+    fields a stored CR may already hold another value in."""
+    problems, warnings = [], []
     # Identity fields: changing any of these re-keys every existing CR.
     for keys in (("spec", "group"), ("spec", "scope"),
                  ("spec", "names", "plural"), ("spec", "names", "kind")):
@@ -188,8 +197,8 @@ def compare(old, new):
                 problems.append(f"version {name}: subresource {sub} changed")
         os_ = ((oldv.get("schema") or {}).get("openAPIV3Schema")) or {}
         ns_ = ((nv[name].get("schema") or {}).get("openAPIV3Schema")) or {}
-        walk(os_, ns_, name, problems)
-    return problems
+        walk(os_, ns_, name, problems, warnings)
+    return problems, warnings
 
 
 def main(argv):
@@ -200,9 +209,14 @@ def main(argv):
         old = yaml.safe_load(fh)
     with open(new_path) as fh:
         new = yaml.safe_load(fh)
-    problems = compare(old, new)
+    problems, warnings = compare(old, new)
+    crd = (new.get("metadata") or {}).get("name", new_path)
+    if warnings:
+        print(f"  WARNING: {crd}: these fields were free-form and now have a schema. "
+              "If a stored CR may hold another value there, check it first:", file=sys.stderr)
+        for w in warnings:
+            print(f"    - {w}", file=sys.stderr)
     if problems:
-        crd = (new.get("metadata") or {}).get("name", new_path)
         print(f"  BREAKING: {crd}", file=sys.stderr)
         for p in problems:
             print(f"    - {p}", file=sys.stderr)

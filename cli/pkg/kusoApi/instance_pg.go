@@ -48,6 +48,12 @@ func (k *KusoClient) ConfigureExternalInstancePG(req ConfigureExternalInstancePG
 	return k.client.Post("/api/instance-pg/external")
 }
 
-func (k *KusoClient) DisableInstancePG() (*resty.Response, error) {
-	return k.client.Delete("/api/instance-pg")
+// DisableInstancePG disables the shared Postgres; purgeData also deletes a
+// managed server's data.
+func (k *KusoClient) DisableInstancePG(purgeData bool) (*resty.Response, error) {
+	path := "/api/instance-pg"
+	if purgeData {
+		path += "?purgeData=true"
+	}
+	return k.client.Delete(path)
 }
