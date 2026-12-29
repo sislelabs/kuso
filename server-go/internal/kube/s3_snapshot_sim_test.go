@@ -7,8 +7,8 @@ import (
 )
 
 // The s3 snapshot script against a bucket in memory: random histories with
-// runs that die halfway, addons made again and adopted, lost objects and
-// retention. testdata/engines/s3_snapshot_sim.py says what has to hold.
+// runs that die halfway, addons made again and adopted, lost objects,
+// retention, and days on the v0.62.0 chart with its own prune. testdata/engines/s3_snapshot_sim.py says what has to hold.
 func TestS3SnapshotRetention(t *testing.T) {
 	t.Parallel()
 	python, err := exec.LookPath("python3")

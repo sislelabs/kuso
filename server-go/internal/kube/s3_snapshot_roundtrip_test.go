@@ -117,7 +117,7 @@ func TestS3Snapshot_Docker(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CronJob script: %v\n%s", err, out)
 	}
-	const s1 = "20250219T212000Z" // the Job's name in minutes
+	const s1 = ".snap-20250219T212000Z" // the Job's name in minutes
 	if got := stored(s1 + "/"); len(got) != 1113+2 || !slices.Contains(got, "docs/invoice.pdf.bin") {
 		t.Fatalf("first snapshot stored %d names\n%s", len(got), out)
 	}
@@ -132,8 +132,8 @@ func TestS3Snapshot_Docker(t *testing.T) {
 	fixture("put", "files", "made later", "new")
 	fixture("delete", "files", "same/name")
 	second := fixture("show", "files")
-	const s2 = "20250221T030000Z"
-	out = backupRun(s2)
+	const s2 = ".snap-20250221T030000Z"
+	out = backupRun(strings.TrimPrefix(s2, ".snap-"))
 	got := stored(s2 + "/")
 	var man struct {
 		Bytes int64 `json:"bytes"`
@@ -186,17 +186,17 @@ func TestS3Snapshot_Docker(t *testing.T) {
 	if out, err := restore(s1, "gone", "BACKUP_ENCRYPTION_KEY="+key); err == nil || !strings.Contains(out, "past its retention") {
 		t.Fatalf("restoring an expired snapshot: %v\n%s", err, out)
 	}
-	mustRestore("20250222T030000Z", "restored3")
+	mustRestore(".snap-20250222T030000Z", "restored3")
 	check("restored3", third)
 
 	// A stored object that something else removed is noticed before anything
 	// is touched, and the next run copies the object again.
 	fixture("lose", root+s1+"/large.bin")
-	if out, err := restore("20250224T030000Z", "partial", "BACKUP_ENCRYPTION_KEY="+key); err == nil || !strings.Contains(out, "1 of the snapshot's") {
+	if out, err := restore(".snap-20250224T030000Z", "partial", "BACKUP_ENCRYPTION_KEY="+key); err == nil || !strings.Contains(out, "1 of the snapshot's") {
 		t.Fatalf("restoring with an object missing: %v\n%s", err, out)
 	}
 	backupRun("20250225T030000Z")
-	mustRestore("20250225T030000Z", "restored4")
+	mustRestore(".snap-20250225T030000Z", "restored4")
 	check("restored4", third)
 
 	// A snapshot as kuso took them before the index: a full copy.
@@ -216,6 +216,6 @@ echo '{"payloadKind":"s3-snapshot","encryption":{"alg":"rclone-crypt","keyId":"x
 	if got := stored("20250101T030000Z/"); len(got) != 0 {
 		t.Errorf("the expired old snapshot left %d objects", len(got))
 	}
-	mustRestore("20250226T030000Z", "restored5")
+	mustRestore(".snap-20250226T030000Z", "restored5")
 	check("restored5", third)
 }

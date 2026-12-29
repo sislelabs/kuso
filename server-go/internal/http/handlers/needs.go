@@ -936,7 +936,18 @@ func (h *ProjectsHandler) needsBackupDoubts(ctx context.Context, rows []backuphe
 			})
 		}
 	}
-	return out, errors.Join(terr, serr)
+	on, oerr := h.DB.RestoreTestsOn(ctx)
+	if oerr == nil && !on && slices.ContainsFunc(rows, hasBackup) {
+		out = append(out, needs.Item{
+			ID: needs.ID(needs.KindRestoreTests), Kind: needs.KindRestoreTests, Severity: needs.Low,
+			Title:  "Nobody checks that the backups can be restored",
+			Cause:  "Nightly restore tests are off. One restores the newest backup of one addon a night into a copy and deletes that again.",
+			Impact: "A backup that can't be restored is found out on the day it is needed.",
+			Fixes: []needs.Fix{needs.CommandFix("Turn on nightly restore tests", "kuso backup restore-tests on", "/settings/backups").
+				CallAPI(http.MethodPut, restoreTestsPath, map[string]bool{"enabled": true})},
+		})
+	}
+	return out, errors.Join(terr, serr, oerr)
 }
 
 func mbText(b int64) string { return fmt.Sprintf("%.1f MB", float64(b)/(1<<20)) }

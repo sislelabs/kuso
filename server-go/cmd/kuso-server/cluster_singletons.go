@@ -507,7 +507,7 @@ func (cp *controlPlane) startBackupWatchers(workCtx context.Context) {
 			log := logger.With("component", "restore-tests")
 			(&httphandlers.RestoreTester{
 				Backups: &httphandlers.BackupsHandler{Kube: cp.kubeClient, DB: cp.database, Audit: cp.auditSvc, Addons: cp.addonSvc, Namespace: cp.namespace, Logger: log},
-				Logger:  log, Off: strings.EqualFold(os.Getenv("KUSO_RESTORE_TESTS"), "off"), AnyHour: strings.EqualFold(os.Getenv("KUSO_RESTORE_TESTS"), "anytime"),
+				Logger:  log, AnyHour: strings.EqualFold(os.Getenv("KUSO_RESTORE_TESTS"), "anytime"),
 			}).Run(workCtx)
 		})
 	}

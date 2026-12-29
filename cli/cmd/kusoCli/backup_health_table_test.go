@@ -63,3 +63,19 @@ func TestRenderBackupHealth_KeysFailing(t *testing.T) {
 		t.Errorf("unexported keys past the grace must read FAILING:\n%s", out)
 	}
 }
+
+func TestRenderRestoreTests(t *testing.T) {
+	for body, want := range map[string]string{
+		`{"enabled":false,"skipped":[]}`: "off (turn on with: kuso backup restore-tests on)",
+		`{"enabled":true,"skipped":[{"project":"shop","addon":"shop-db","reason":"n1: the copy reserves 500m CPU, 1900m of 2000m are taken"}]}`: "shop-db: n1: the copy reserves",
+	} {
+		var s restoreTestSettings
+		if err := json.Unmarshal([]byte(body), &s); err != nil {
+			t.Fatal(err)
+		}
+		var buf bytes.Buffer
+		if renderRestoreTests(&buf, s); !strings.Contains(buf.String(), want) {
+			t.Errorf("%s\nwant %q", buf.String(), want)
+		}
+	}
+}

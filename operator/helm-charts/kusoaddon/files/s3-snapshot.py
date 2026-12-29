@@ -5,8 +5,8 @@
 
 In the backup bucket, under <project>/<addon>/:
 
-  <stamp>/                    snapshot of S3_BUCKET
-  <stamp>.bucket-<name>/      the same run's snapshot of another bucket
+  .snap-<stamp>/              snapshot of S3_BUCKET
+  .snap-<stamp>.bucket-<name>/  the same run's snapshot of another bucket
     <key>[.bin]               objects this run copied (.bin: rclone crypt)
     .kuso-snapshot.index      every object of the snapshot and the folder
                               that holds it; encrypted like a dump
@@ -18,7 +18,9 @@ In the backup bucket, under <project>/<addon>/:
 An object whose size, ETag and modification time are those in the last
 snapshot is not copied again; the index points at the folder that has it.
 Retention removes a stored object only when no snapshot that stays lists it.
-A snapshot from before the index holds all its objects itself.
+A snapshot from before the index is a folder <stamp>/ with all its objects.
+Kuso up to v0.62.0 lists, restores and prunes only those, each folder on its
+own: after a rollback it must not take these for them.
 
 Used by the backup CronJob (chart) and the restore Job (server-go); the two
 copies of this file must be identical.
@@ -41,7 +43,8 @@ import xml.etree.ElementTree as ET
 
 MARK = ".kuso-snapshot."
 MANIFEST, INDEX, PARTIAL, EXPIRED = (MARK + n for n in ("manifest.json", "index", "partial", "expired"))
-NAME = re.compile(r"(\d{8}T\d{6}Z)(\.bucket-.+)?")
+FOLDER = ".snap-"
+NAME = re.compile(r"(?:\.snap-)?(\d{8}T\d{6}Z)(\.bucket-.+)?")
 KEEP_MIN = 3
 # The backup Job's deadline is six hours, so an older unfinished run is dead.
 DEAD_AFTER = 7 * 3600
@@ -273,8 +276,17 @@ def missing(s3, entries):
     return [e[0] for e in entries if have[e[4]].get(e[0] + SUFFIX) != stored_size(e[1])]
 
 
+def stamp(name):
+    return NAME.fullmatch(name)[1]
+
+
+def series(name):
+    """What the snapshot is of: "" for S3_BUCKET, or .bucket-<name>."""
+    return NAME.fullmatch(name)[2] or ""
+
+
 def stamp_time(name):
-    return datetime.datetime.strptime(name[:16], "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.timezone.utc).timestamp()
+    return datetime.datetime.strptime(stamp(name), "%Y%m%dT%H%M%SZ").replace(tzinfo=datetime.timezone.utc).timestamp()
 
 
 def owned(s3):
@@ -283,7 +295,7 @@ def owned(s3):
     since, uid = os.environ.get("OWNER_SINCE", ""), os.environ.get("OWNER_UID", "")
     if not since or f'"addonUID":"{uid}"'.encode() in (s3.get(BUCKET, ROOT + ".kuso-owner.json") or b""):
         return lambda name: True
-    return lambda name: name[:8] + name[9:15] >= since
+    return lambda name: re.sub("[TZ]", "", stamp(name)) >= since
 
 
 def snapshot(s3, app, name, bucket, mine):
@@ -291,9 +303,9 @@ def snapshot(s3, app, name, bucket, mine):
     if manifest(s3, name) is not None:
         log(f"==> {name} is there from an earlier attempt of this run")
         return
-    series = name[16:]
     last = {}
-    for other in sorted((n for n in s3.folders(BUCKET, ROOT) if NAME.fullmatch(n) and n[16:] == series and n < name and mine(n)), reverse=True):
+    for other in sorted((n for n in s3.folders(BUCKET, ROOT) if n.startswith(FOLDER) and NAME.fullmatch(n)
+                         and series(n) == series(name) and n < name and mine(n)), reverse=True):
         try:
             man = manifest(s3, other)
             if man and "index" in man:
@@ -353,9 +365,6 @@ def snapshot(s3, app, name, bucket, mine):
     man = {"payloadKind": "s3-snapshot", "layout": "incremental", "bytes": sum(e[1] for e in entries), "index": index}
     if KEY:
         index["mac"] = sign(name, digest)
-        # Not "encryption": a kuso from before the index looks for that word
-        # and would restore this folder alone as if it were the snapshot.
-        # Without it, it refuses.
         man.update(cipher="rclone-crypt", keyId=KEY_ID)
     s3.ok("PUT", BUCKET, f"{ROOT}{name}/{INDEX}", body=openssl("-salt", data=raw) if KEY else raw)
     s3.ok("PUT", BUCKET, f"{ROOT}{name}/{MANIFEST}", body=json.dumps(man).encode())
@@ -396,8 +405,8 @@ def prune(s3, mine):
         return
     cutoff = time.time() - days * 86400
     log(f"==> pruning snapshots older than {days}d, keeping the newest {KEEP_MIN} of each bucket")
-    snaps, leftovers, series, broken = {}, [], {}, []
-    for name in sorted((n for n in s3.folders(BUCKET, ROOT) if NAME.fullmatch(n)), reverse=True):
+    snaps, leftovers, lines, broken = {}, [], {}, []
+    for name in sorted((n for n in s3.folders(BUCKET, ROOT) if NAME.fullmatch(n)), key=stamp, reverse=True):
         try:
             man = manifest(s3, name)
             if man is None:
@@ -414,9 +423,13 @@ def prune(s3, mine):
         except Unreadable as e:
             log(f"WARNING: {e}; it can't be restored")
             snaps[name], good = {"broken": True}, False
-        if mine(name):
-            series.setdefault(name[16:], []).append(name) if good else broken.append(name)
-    expired = [n for n in [n for names in series.values() for n in names[KEEP_MIN:]] + broken if stamp_time(n) < cutoff]
+        if not good and not mine(name):
+            # A deleted addon's: this one's snapshots never build on it, and
+            # nobody would ever clear it away.
+            del snaps[name]
+        elif mine(name):
+            lines.setdefault(series(name), []).append(name) if good else broken.append(name)
+    expired = [n for n in [n for names in lines.values() for n in names[KEEP_MIN:]] + broken if stamp_time(n) < cutoff]
 
     # What the snapshots that stay need from each folder. A folder lends only
     # to snapshots of its own key, so one whose index can't be read holds up
@@ -445,7 +458,7 @@ def prune(s3, mine):
         retire(s3, name, keep)
 
 
-def backup(stamp):
+def backup(taken):
     global ROOT
     e = os.environ
     ROOT = f"{e['PROJECT']}/{e['ADDON']}/"
@@ -456,7 +469,7 @@ def backup(stamp):
         drop_dead_runs(s3, mine)
     except CLEANUP_ERRORS as err:
         log(f"WARNING: an unfinished snapshot could not be removed: {err}")
-    snapshot(s3, app, stamp, main, mine)
+    snapshot(s3, app, FOLDER + taken, main, mine)
     failed = []
     # Buckets an app made besides S3_BUCKET.
     try:
@@ -469,7 +482,7 @@ def backup(stamp):
             continue
         # One bucket that fails must not cost the others their copy.
         try:
-            snapshot(s3, app, f"{stamp}.bucket-{bucket}", bucket, mine)
+            snapshot(s3, app, f"{FOLDER}{taken}.bucket-{bucket}", bucket, mine)
         except RuntimeError as err:
             log(f"ERROR: backup of bucket {bucket} failed: {err}")
             failed.append(bucket)
@@ -488,7 +501,7 @@ def restore(path):
     ROOT += "/"
     e = os.environ
     s3, app = store(), S3(e["TGT_ENDPOINT"], e["TGT_ACCESS_KEY"], e["TGT_SECRET_KEY"])
-    bucket = name[16:].removeprefix(".bucket-") or e["TGT_BUCKET"]
+    bucket = series(name).removeprefix(".bucket-") or e["TGT_BUCKET"]
     try:
         man = manifest(s3, name)
         if not KEY and man.get("cipher"):

@@ -26,6 +26,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/backupscope"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/registrybackup"
 )
 
 func TestCheckBackupEndpointScheme(t *testing.T) {
@@ -132,6 +133,8 @@ type fakeBucketState struct {
 	versioning s3types.BucketVersioningStatus
 	lock       bool
 	lockErr    error
+	rules      []s3types.LifecycleRule
+	rulesErr   error
 }
 
 func (f fakeBucketState) GetBucketVersioning(context.Context, *s3.GetBucketVersioningInput, ...func(*s3.Options)) (*s3.GetBucketVersioningOutput, error) {
@@ -147,6 +150,41 @@ func (f fakeBucketState) GetObjectLockConfiguration(context.Context, *s3.GetObje
 		out.ObjectLockConfiguration.ObjectLockEnabled = s3types.ObjectLockEnabledEnabled
 	}
 	return out, nil
+}
+
+func (f fakeBucketState) GetBucketLifecycleConfiguration(context.Context, *s3.GetBucketLifecycleConfigurationInput, ...func(*s3.Options)) (*s3.GetBucketLifecycleConfigurationOutput, error) {
+	return &s3.GetBucketLifecycleConfigurationOutput{Rules: f.rules}, f.rulesErr
+}
+
+func TestReadBucketExpiry(t *testing.T) {
+	t.Parallel()
+	rule := func(prefix string, days int32) s3types.LifecycleRule {
+		return s3types.LifecycleRule{ID: aws.String("old"), Status: s3types.ExpirationStatusEnabled, Filter: &s3types.LifecycleRuleFilter{Prefix: aws.String(prefix)},
+			Expiration: &s3types.LifecycleExpiration{Days: aws.Int32(days)}}
+	}
+	off, noncurrent, tagged := rule("", 30), rule("", 30), rule("", 30)
+	off.Status = s3types.ExpirationStatusDisabled
+	noncurrent.Expiration, noncurrent.NoncurrentVersionExpiration = nil, &s3types.NoncurrentVersionExpiration{NoncurrentDays: aws.Int32(30)}
+	tagged.Filter = &s3types.LifecycleRuleFilter{Tag: &s3types.Tag{Key: aws.String("tmp"), Value: aws.String("1")}}
+	for _, tc := range []struct {
+		name  string
+		state fakeBucketState
+		want  string
+	}{
+		{"whole bucket", fakeBucketState{rules: []s3types.LifecycleRule{rule("", 30)}}, "On"},
+		{"one project", fakeBucketState{rules: []s3types.LifecycleRule{rule("shop/shop-files/", 30)}}, "On"},
+		{"the registry", fakeBucketState{rules: []s3types.LifecycleRule{rule(registrybackup.Root, 30)}}, "On"},
+		{"somebody else's folder", fakeBucketState{rules: []s3types.LifecycleRule{rule("logs/", 30)}}, "Off"},
+		{"harmless", fakeBucketState{rules: []s3types.LifecycleRule{off, noncurrent, tagged}}, "Off"},
+		{"none", fakeBucketState{rulesErr: errors.New("api error NoSuchLifecycleConfiguration: no")}, "Off"},
+		{"not allowed", fakeBucketState{rulesErr: errors.New("api error AccessDenied: no")}, "unknown"},
+	} {
+		var out BackupBucketSafety
+		readBucketExpiry(context.Background(), tc.state, "b", []string{registrybackup.Root, "shop/"}, &out)
+		if out.ExpiryRule != tc.want || (len(out.Warnings) > 0) != (tc.want == "On") {
+			t.Errorf("%s: %+v", tc.name, out)
+		}
+	}
 }
 
 func TestReadBucketProtection(t *testing.T) {

@@ -63,7 +63,8 @@ type backupOwnerRecord struct {
 	ClaimedAt time.Time `json:"claimedAt"`
 }
 
-var backupStampRe = regexp.MustCompile(`^(\d{8}T\d{6}Z)`)
+// The prefix is that of s3 snapshots since they share objects.
+var backupStampRe = regexp.MustCompile(`^(?:\.snap-)?(\d{8}T\d{6}Z)`)
 
 // backupObjectTime is when a backup object was taken: the stamp every
 // backup key starts with, or the object's LastModified for a key without

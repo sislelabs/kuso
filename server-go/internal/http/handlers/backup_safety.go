@@ -20,6 +20,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/backupscope"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/registrybackup"
 )
 
 // backupInsecureHTTPKey in kuso-backup-s3 records that an admin accepted a
@@ -52,6 +53,9 @@ type BackupBucketSafety struct {
 	Versioning string `json:"versioning"`
 	// ObjectLock: Enabled | Off | unknown.
 	ObjectLock string `json:"objectLock"`
+	// ExpiryRule: On when a lifecycle rule deletes backups by age | Off |
+	// unknown.
+	ExpiryRule string `json:"expiryRule"`
 	// ScopedProjects have their own prefix-limited key; every other
 	// project's backup pods use the shared one.
 	ScopedProjects []string `json:"scopedProjects"`
@@ -61,6 +65,51 @@ type BackupBucketSafety struct {
 type bucketStateReader interface {
 	GetBucketVersioning(ctx context.Context, in *s3.GetBucketVersioningInput, opts ...func(*s3.Options)) (*s3.GetBucketVersioningOutput, error)
 	GetObjectLockConfiguration(ctx context.Context, in *s3.GetObjectLockConfigurationInput, opts ...func(*s3.Options)) (*s3.GetObjectLockConfigurationOutput, error)
+	GetBucketLifecycleConfiguration(ctx context.Context, in *s3.GetBucketLifecycleConfigurationInput, opts ...func(*s3.Options)) (*s3.GetBucketLifecycleConfigurationOutput, error)
+}
+
+// readBucketExpiry looks for lifecycle rules that delete objects by age.
+// Snapshots of s3 addons and of the registry share what hasn't changed, so an
+// old object is one the newest snapshot needs, and a point-in-time archive with
+// a hole ends there. Many keys may not read the rules: that is no warning.
+// roots are the folders kuso writes to.
+func readBucketExpiry(ctx context.Context, cli bucketStateReader, bucket string, roots []string, out *BackupBucketSafety) {
+	l, err := cli.GetBucketLifecycleConfiguration(ctx, &s3.GetBucketLifecycleConfigurationInput{Bucket: aws.String(bucket)})
+	if err != nil {
+		out.ExpiryRule = "unknown"
+		if strings.Contains(err.Error(), "NoSuchLifecycleConfiguration") {
+			out.ExpiryRule = "Off"
+		}
+		return
+	}
+	out.ExpiryRule = "Off"
+	for _, r := range l.Rules {
+		e := r.Expiration
+		if r.Status != s3types.ExpirationStatusEnabled || e == nil || aws.ToInt32(e.Days) == 0 && e.Date == nil {
+			continue
+		}
+		prefix := aws.ToString(r.Prefix) //nolint:staticcheck // older rules have it here
+		if f := r.Filter; f != nil {
+			// kuso puts no tags on what it stores.
+			if f.Tag != nil || f.And != nil && len(f.And.Tags) > 0 {
+				continue
+			}
+			prefix += aws.ToString(f.Prefix)
+			if f.And != nil {
+				prefix += aws.ToString(f.And.Prefix)
+			}
+		}
+		if !slices.ContainsFunc(roots, func(root string) bool { return strings.HasPrefix(root, prefix) || strings.HasPrefix(prefix, root) }) {
+			continue
+		}
+		out.ExpiryRule = "On"
+		when := fmt.Sprintf("%d days after they were stored", aws.ToInt32(e.Days))
+		if e.Date != nil {
+			when = "on " + e.Date.UTC().Format("2006-01-02")
+		}
+		out.Warnings = append(out.Warnings, fmt.Sprintf("lifecycle rule %q on the bucket deletes backups %s. S3 addon and registry backups store an unchanged object once, so an old one may be what the newest backup needs. "+
+			"Remove the rule, or let it expire only noncurrent versions: kuso deletes old backups itself", aws.ToString(r.ID), when))
+	}
 }
 
 // readBucketProtection reports whether anything stops a credential holder
@@ -114,10 +163,12 @@ func computeBackupBucketSafety(ctx context.Context, kc *kube.Client, ns string) 
 			out.ScopedProjects = append(out.ScopedProjects, s.Project)
 		}
 	}
+	roots := []string{registrybackup.Root, "kuso-"}
 	if projects, perr := kc.ListKusoProjects(ctx, ns); perr == nil {
 		var shared []string
 		for i := range projects {
 			p := projects[i].Name
+			roots = append(roots, p+"/")
 			if slices.Contains(out.ScopedProjects, p) {
 				continue
 			}
@@ -137,11 +188,12 @@ func computeBackupBucketSafety(ctx context.Context, kc *kube.Client, ns string) 
 	cli, err := newBackupS3Client(ctx, string(sec.Data["endpoint"]), string(sec.Data["region"]),
 		string(sec.Data["accessKeyId"]), string(sec.Data["secretAccessKey"]))
 	if err != nil {
-		out.Versioning, out.ObjectLock = "unknown", "unknown"
+		out.Versioning, out.ObjectLock, out.ExpiryRule = "unknown", "unknown", "unknown"
 		out.Warnings = append(out.Warnings, "could not build an S3 client: "+err.Error())
 		return out
 	}
 	readBucketProtection(ctx, cli, out.Bucket, out)
+	readBucketExpiry(ctx, cli, out.Bucket, roots, out)
 	return out
 }
 

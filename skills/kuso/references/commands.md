@@ -305,6 +305,9 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso backup keys keygen`: Create a recipient key pair for sealed exports
 - `kuso backup orphans`: List backups no live addon owns: deleted addons, or a re-created addon's predecessor (admin)
 - `kuso backup purge <project> <addon>`: Permanently delete the orphaned backups under <project>/<addon>/ (admin, audited)
+- `kuso backup restore-tests`: Show, or turn on or off, the nightly restore tests (admin)
+- `kuso backup restore-tests off`: Start no more tests; one that runs is finished
+- `kuso backup restore-tests on`: Test one backup a night
 - `kuso backup settings`: Read/write the off-cluster S3 backup settings (admin)
 - `kuso backup settings get`: Show the S3 backup settings (secret access key is never returned)
 - `kuso backup settings project-key`: Give a project its own backup key, limited to its prefix (admin)

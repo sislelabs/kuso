@@ -120,7 +120,7 @@ spec:
                   rm -f /tmp/dump.gz /tmp/manifest.json
                   echo "==> upload done (sha256=${SHA} bytes=${BYTES})"
 
-                  {{- include "kusoaddon.backupPrune" (dict "mode" "files") | nindent 18 }}
+                  {{- include "kusoaddon.backupPrune" dict | nindent 18 }}
                   echo "==> done"
               {{- $extras := fromYaml (include "kusoaddon.backupContainerExtras" .) }}
               {{- if eq .Values.kind "meilisearch" }}
