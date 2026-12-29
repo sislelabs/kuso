@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"kuso/server/internal/testsh"
 )
 
 // A kube CR struct decoded straight from a request body lets the client set
@@ -27,6 +29,7 @@ var decodableKubeTypes = map[string]string{
 
 func TestRequestTypesEmbedOnlyReviewedKubeStructs(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	root := filepath.Join("..", "..")
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") ||

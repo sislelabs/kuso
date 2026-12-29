@@ -25,6 +25,7 @@ import (
 	"kuso/server/internal/drains"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projectsecrets"
+	"kuso/server/internal/testsh"
 )
 
 // OPS-N7 / AH-4: these mutations used to leave no trace in GET /api/audit.
@@ -164,6 +165,8 @@ func TestAudit_AlertRuleDeleteAndDisable(t *testing.T) {
 
 func TestAudit_UserCreateAndTokenIssue(t *testing.T) {
 	t.Parallel()
+	// A real password hash under -race can outlast the handler's 5 s.
+	testsh.SkipUnderRace(t)
 	d := dbtest.Open(t)
 	if _, err := d.DB.Exec(`INSERT INTO "User" (id, username, email, password, "twoFaEnabled", "isActive", provider, "instanceRole", "createdAt", "updatedAt")
 VALUES ('u1', 'admin', 'a@b', 'h', false, true, 'local', 'admin', NOW(), NOW())`); err != nil {

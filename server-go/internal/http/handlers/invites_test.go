@@ -13,6 +13,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
 	httpsrv "kuso/server/internal/http"
+	"kuso/server/internal/testsh"
 )
 
 // invites are mounted by the minimal Deps router (DB + Issuer), so they
@@ -278,6 +279,8 @@ func TestDBStats_Admin_ReturnsCounters(t *testing.T) {
 // claim (S-review Finding 7 — the role used to be advertised but never
 // applied).
 func TestInvites_RedeemLocal_AppliesGroupAndRole(t *testing.T) {
+	// A real password hash under -race can outlast the handler's 5 s.
+	testsh.SkipUnderRace(t)
 	r, d, iss := newInviteServer(t)
 	ctx := context.Background()
 	if err := d.CreateGroup(ctx, "grp-eng", "engineering", ""); err != nil {

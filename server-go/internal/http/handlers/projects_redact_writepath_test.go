@@ -6,6 +6,8 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"kuso/server/internal/testsh"
 )
 
 // Guards the write-path credential leak: the repo-URL redaction
@@ -145,6 +147,7 @@ func allHandlerBodies(t *testing.T) map[string]string {
 // hand-written list, because the hand-written list is what failed before.
 func TestNoHandlerEchoesServiceWithoutMasking(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	// Handlers that legitimately echo a service-shaped payload the
 	// caller already supplied, or that serve admin-only routes where
 	// the value is intentionally visible, can be listed here WITH a
