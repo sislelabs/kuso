@@ -393,8 +393,8 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				in.SpreadPolicy = s.resolveSpreadPolicy(ctx)
 			}
 			env.Spec = computeEnvSpec(svc, env, in)
-			if floor := effectiveScaleMin(svc); in.Changed.Scale && envAsleep(env) && env.Spec.Kind != "preview" && !env.Spec.Overrides.HasField(OverrideScale) && envRestingReplicas(*env) < floor {
-				env.Annotations[scaledown.PreSleepReplicasAnnotation] = strconv.Itoa(floor)
+			if changed.Scale && envAsleep(env) && env.Spec.Kind != "preview" && !env.Spec.Overrides.HasField(OverrideScale) {
+				env.Annotations[scaledown.PreSleepReplicasAnnotation] = strconv.Itoa(wakeReplicas(svc, envRestingReplicas(*env)))
 			}
 			if !tuningOnly {
 				env.Spec.ServiceConfig = kube.ServiceConfigHash(svc.Spec)

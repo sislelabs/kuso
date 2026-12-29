@@ -757,6 +757,16 @@ func envAsleep(env *kube.KusoEnvironment) bool {
 	return env.Spec.ReplicaCount != nil && *env.Spec.ReplicaCount == 0 && env.Annotations[scaledown.PreSleepReplicasAnnotation] != ""
 }
 
+// wakeReplicas is what an env that slept at prior replicas wakes with under
+// svc's current scale.
+func wakeReplicas(svc *kube.KusoService, prior int) int {
+	floor := effectiveScaleMin(svc)
+	if a := autoscalingFromScale(svc.Spec.Scale); a != nil {
+		return max(floor, min(prior, a.MaxReplicas))
+	}
+	return floor
+}
+
 // envRestingReplicas is the replica count an env holds when it isn't
 // asleep. Sleep zeroes replicaCount and stashes the prior count on the
 // CR; comparing that 0 against the service's scale flagged every slept
