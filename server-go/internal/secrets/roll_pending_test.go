@@ -3,7 +3,9 @@ package secrets
 import (
 	"context"
 	"errors"
+	"strconv"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -47,6 +49,9 @@ func TestUnsetKey_RetryRestartsThePods(t *testing.T) {
 		})
 		if err := s.UnsetKey(ctx, "alpha", "web", "", "LEAKED"); err == nil {
 			t.Fatal("the failed restart was not reported")
+		}
+		// The revision is a millisecond clock; this can all happen within one.
+		for strconv.FormatInt(time.Now().UnixMilli(), 10) == before {
 		}
 		if err := s.UnsetKey(ctx, "alpha", "web", "", "LEAKED"); err != nil {
 			t.Fatalf("the same again: %v", err)
