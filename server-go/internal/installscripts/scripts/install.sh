@@ -241,10 +241,20 @@ prepare_manifests() {
   # tag@digest. Run exactly those bytes when the tags match what we install.
   local ref
   ref="$(sed -nE 's|.*"server": *\{ *"image": *"[^"]*/kuso-server-go:([^"]+)".*|\1|p' "${dir}/release.json" | head -n1)"
-  [[ "$ref" == "${KUSO_SERVER_VERSION}@sha256:"* ]] && KUSO_SERVER_IMAGE_REF="$ref"
+  got="$(sed -nE 's|^ *"version": *"([^"]+)".*|\1|p' "${dir}/release.json" | head -n1)"
+  [[ "$got" == "$KUSO_SERVER_VERSION" ]] \
+    || die "the signed release.json of ${KUSO_SERVER_VERSION} is for version ${got:-?} — refusing to install"
+  # A tag can be moved after the release was signed; the digest can't.
+  [[ "$ref" == "${KUSO_SERVER_VERSION}@sha256:"* ]] \
+    || die "release ${KUSO_SERVER_VERSION} names no digest for the kuso-server image (${ref:-none}) — ${unverified_hint}"
+  KUSO_SERVER_IMAGE_REF="$ref"
   ref="$(sed -nE 's|.*"operator": *\{ *"image": *"[^"]*/kuso-operator:([^"]+)".*|\1|p' "${dir}/release.json" | head -n1)"
-  [[ -n "${KUSO_VERSION:-}" && "$ref" == "${KUSO_VERSION}@sha256:"* ]] && KUSO_OPERATOR_IMAGE_REF="$ref"
-  log "release ${KUSO_SERVER_VERSION} verified; manifests from its signed bundle (server ${KUSO_SERVER_IMAGE_REF:-?}, operator ${KUSO_OPERATOR_IMAGE_REF:-?})"
+  if [[ -n "${KUSO_VERSION:-}" && "$ref" == "${KUSO_VERSION}@sha256:"* ]]; then
+    KUSO_OPERATOR_IMAGE_REF="$ref"
+  else
+    warn "no signed digest for kuso-operator ${KUSO_VERSION:-?}: installing it by tag"
+  fi
+  log "release ${KUSO_SERVER_VERSION} verified; manifests from its signed bundle (server ${KUSO_SERVER_IMAGE_REF}, operator ${KUSO_OPERATOR_IMAGE_REF:-?})"
 }
 
 # kuso_manifest <repo path>: a manifest from the verified bundle, or from
