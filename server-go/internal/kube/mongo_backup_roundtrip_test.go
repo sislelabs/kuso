@@ -21,6 +21,7 @@ func TestMongoBackupRestore_Docker(t *testing.T) {
 	t.Parallel()
 	for _, mongoImage := range []string{"mongo:7", "mongo:8"} {
 		t.Run(strings.ReplaceAll(mongoImage, ":", "-"), func(t *testing.T) {
+			t.Parallel()
 			testMongoRoundTrip(t, mongoImage)
 		})
 	}

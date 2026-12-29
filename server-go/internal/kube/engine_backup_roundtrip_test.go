@@ -70,7 +70,10 @@ func TestEngineBackupRestore_Docker(t *testing.T) {
 	t.Parallel()
 	for _, tc := range engineCases {
 		for _, image := range tc.images {
-			t.Run(tc.kind+"/"+image[strings.LastIndex(image, ":")+1:], func(t *testing.T) { testEngineRoundTrip(t, tc, image) })
+			t.Run(tc.kind+"/"+image[strings.LastIndex(image, ":")+1:], func(t *testing.T) {
+				t.Parallel()
+				testEngineRoundTrip(t, tc, image)
+			})
 		}
 	}
 }

@@ -25,6 +25,7 @@ func TestRedisBackupRestore_Docker(t *testing.T) {
 		{"valkey", "valkey/valkey:9-alpine", "valkey-server", "valkey-cli"},
 	} {
 		t.Run(strings.NewReplacer("/", "-", ":", "-").Replace(tc.image), func(t *testing.T) {
+			t.Parallel()
 			testRedisRoundTrip(t, tc.kind, tc.image, tc.server, tc.cli)
 		})
 	}
