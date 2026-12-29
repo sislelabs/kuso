@@ -494,6 +494,15 @@ func (cp *controlPlane) startBackupWatchers(workCtx context.Context) {
 	cp.goSafe(logger, "backup-jobs", func() {
 		(&backupjobs.Watcher{Kube: cp.kubeClient, Notify: cp.notifyDisp, Logger: logger.With("component", "backup-jobs")}).Run(workCtx)
 	})
+	if cp.addonSvc != nil && cp.database != nil && cp.kubeClient.Clientset != nil {
+		cp.goSafe(logger, "restore-tests", func() {
+			log := logger.With("component", "restore-tests")
+			(&httphandlers.RestoreTester{
+				Backups: &httphandlers.BackupsHandler{Kube: cp.kubeClient, DB: cp.database, Audit: cp.auditSvc, Addons: cp.addonSvc, Namespace: cp.namespace, Logger: log},
+				Logger:  log, Off: strings.EqualFold(os.Getenv("KUSO_RESTORE_TESTS"), "off"), AnyHour: strings.EqualFold(os.Getenv("KUSO_RESTORE_TESTS"), "anytime"),
+			}).Run(workCtx)
+		})
+	}
 	cp.goSafe(logger, "restore-finisher", func() {
 		httphandlers.NewBackupHandler(cp.database, cp.kubeClient, cp.namespace, logger.With("component", "restore-finisher")).RunRestoreFinisher(workCtx)
 	})

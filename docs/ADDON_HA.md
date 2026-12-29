@@ -78,7 +78,19 @@ From the operator's side what changes:
 - The `READONLY_DATABASE_URL` key is added for apps that want to
   send read traffic to a replica.
 - With `--pooler`, `POOLER_URL` uses port 5432 (CNPG's PgBouncer), not
-  the 6432 of a single-node addon.
+  the 6432 of a single-node addon. Two pooler pods run, so losing a node
+  doesn't take the pooler with it (one with `singleNode`). `--pool-size`
+  is split between them.
+
+### Connection pooler
+
+`POOLER_URL` goes through PgBouncer in transaction mode, on HA and
+single-node addons alike. PgBouncer ignores `search_path`,
+`statement_timeout` and `idle_in_transaction_session_timeout` when they
+come as startup parameters (`?options=` or driver settings). An app that
+picks its schema by `search_path` therefore gets the default schema. Set
+it on the role instead (`ALTER ROLE kuso SET search_path = app`), qualify
+the names, or use `DATABASE_URL`.
 
 ## Operational notes
 
@@ -109,34 +121,22 @@ When the primary's node dies, the commits of the last moments before it
 can be lost.
 
 Apps using a long-lived connection pool see `connection reset`
-during the switchover. Use a driver retry policy
-(`pgx.WithReconnectOnError` / pgbouncer / your ORM's "retry on
-disconnect") to ride through cleanly. Apps that already do per-
-request connection acquisition won't notice.
+during the switchover. Retry failed queries on a fresh connection (most
+pools and ORMs have a setting for it; pgx's pool opens a new connection
+by itself, but the failed query is yours to repeat). Apps that already do
+per-request connection acquisition won't notice.
 
 **Backups.** The normal kuso `pg_dump` cronjob runs in HA mode too
 (when `spec.backup.schedule` is set), dumping from the `<addon>-rw`
-Service. For physical backups / PITR, CNPG ships its own `Backup` CRD
-that uses `barman-cloud-backup` to S3 / GCS; configure it out-of-band:
+Service. See [BACKUP_RESTORE.md](BACKUP_RESTORE.md) for schedules and
+restores. kuso configures no CloudNativePG backup, so a `ScheduledBackup`
+of your own does nothing until the cluster has an object store or a
+backup plugin, which kuso doesn't set either.
 
-```yaml
-apiVersion: postgresql.cnpg.io/v1
-kind: ScheduledBackup
-metadata:
-  name: my-project-pg-daily
-  namespace: my-project
-spec:
-  schedule: "0 2 * * *"
-  cluster:
-    name: my-project-pg
-```
-
-Restore drills don't work on an HA Postgres: its user can't create the
-scratch database. To test a backup, restore it into another addon with
+The nightly [restore test](BACKUP_RESTORE.md#nightly-restore-tests)
+covers HA addons. `kuso addon-backup drill` doesn't: the user of an HA
+Postgres can't create the scratch database. To test one now, restore it into another addon with
 `kuso addon-backup restore <project> <addon> <key> --into <other>`.
-
-(Native plumbing for ScheduledBackup via KusoAddon.spec.backup is
-on the roadmap; not in v0.10.)
 
 **Storage.** Each replica gets its own PVC, sized via the same
 `size: tiny|small|medium|large` mapping used by single-node addons (5/5/20/100

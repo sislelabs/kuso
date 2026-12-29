@@ -314,7 +314,7 @@ func (w *Watcher) failed(ctx context.Context, ns string, e *kube.KusoEnvironment
 	}
 	next := fmt.Sprintf("retrying in %s (attempt %d of %d)", retryBackoff(attempts), attempts, maxAttempts)
 	if attempts >= maxAttempts {
-		next = fmt.Sprintf("giving up after %d attempts; set a new image to retry", attempts)
+		next = fmt.Sprintf("giving up after %d attempts; set an image (the same one will do) to retry", attempts)
 	}
 	w.Notify(e, msg+"; "+next)
 }

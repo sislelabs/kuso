@@ -606,7 +606,10 @@ func (s *Service) Update(ctx context.Context, name string, req UpdateProjectRequ
 			if req.Previews.Enabled != nil {
 				cur.Spec.Previews.Enabled = *req.Previews.Enabled
 			}
-			if req.Previews.TTLDays != nil && *req.Previews.TTLDays > 0 {
+			if req.Previews.TTLDays != nil {
+				if *req.Previews.TTLDays < 1 {
+					return fmt.Errorf("%w: previews.ttlDays must be at least 1 (leave it out to keep the current value)", ErrInvalid)
+				}
 				cur.Spec.Previews.TTLDays = *req.Previews.TTLDays
 			}
 			if req.Previews.BaseDomain != nil {

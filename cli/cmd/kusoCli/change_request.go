@@ -24,6 +24,7 @@ var (
 	crMine             bool
 	crNote             string
 	trashPurgeYes      bool
+	trashPurgeForce    bool
 )
 
 var processStdout = os.Stdout
@@ -350,7 +351,7 @@ var trashPurgeCmd = &cobra.Command{
 		if err := confirmTypedName(trashPurgeYes, name, fmt.Sprintf("Delete %s in %s for good? This can't be undone.", args[1], args[0])); err != nil {
 			return err
 		}
-		resp, err := api.PurgeTrash(args[0], ref, name)
+		resp, err := api.PurgeTrash(args[0], ref, name, trashPurgeForce)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("purge: %w", err)
 		}
@@ -380,6 +381,7 @@ func init() {
 	rootCmd.AddCommand(changeRequestCmd)
 
 	trashCmd.PersistentFlags().StringVarP(&outputFormat, "output", "o", "table", "output format [table, json]")
+	trashPurgeCmd.Flags().BoolVar(&trashPurgeForce, "force", false, "purge an addon that variables still reference")
 	trashPurgeCmd.Flags().BoolVarP(&trashPurgeYes, "yes", "y", false, "skip the typed confirmation")
 	trashCmd.AddCommand(trashListCmd, trashRestoreCmd, trashPurgeCmd)
 	rootCmd.AddCommand(trashCmd)

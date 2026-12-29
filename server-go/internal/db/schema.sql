@@ -1077,3 +1077,20 @@ CREATE TABLE IF NOT EXISTS "PreRestoreSnapshot" (
     "createdAt"   TIMESTAMPTZ NOT NULL DEFAULT now()
 );
 CREATE INDEX IF NOT EXISTS "PreRestoreSnapshot_addon_idx" ON "PreRestoreSnapshot"("project", "addon", "since");
+
+-- Scheduled restore tests: each night one addon's newest backup is restored
+-- into a throwaway copy. "copy" and "job" name what is left to clean up.
+CREATE TABLE IF NOT EXISTS "RestoreTest" (
+    "id"         BIGSERIAL PRIMARY KEY,
+    "project"    TEXT NOT NULL,
+    "addon"      TEXT NOT NULL,
+    "namespace"  TEXT NOT NULL,
+    "key"        TEXT NOT NULL,
+    "copy"       TEXT NOT NULL DEFAULT '',
+    "job"        TEXT NOT NULL DEFAULT '',
+    "status"     TEXT NOT NULL,
+    "message"    TEXT NOT NULL DEFAULT '',
+    "startedAt"  TIMESTAMPTZ NOT NULL DEFAULT now(),
+    "finishedAt" TIMESTAMPTZ
+);
+CREATE INDEX IF NOT EXISTS "RestoreTest_addon_idx" ON "RestoreTest"("project", "addon", "id" DESC);

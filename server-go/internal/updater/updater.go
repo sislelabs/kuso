@@ -1390,7 +1390,8 @@ func resolveReleasePubKey() string {
 }
 
 // releasePubKeys lists the Ed25519 keys a release.json signature may
-// verify under. The embedded key is authoritative and always first.
+// verify under. The embedded keys (one a line in releasekey.pub: more than
+// one, so that one can be dropped when it leaks) are authoritative and first.
 // KUSO_RELEASE_PUBLIC_KEY lives in a Secret anyone with secret write in
 // the kuso namespace can edit, so it never replaces the embedded key: it
 // is trusted only when nothing is embedded (a dev build), or as an
@@ -1398,16 +1399,12 @@ func resolveReleasePubKey() string {
 // so explicitly. Either way verifyManifestSignature logs loudly when a
 // release verified under it.
 func releasePubKeys() []string {
-	var keys []string
-	embedded := strings.TrimSpace(string(embeddedReleaseKey))
-	if embedded != "" {
-		keys = append(keys, embedded)
-	}
+	keys := strings.Fields(string(embeddedReleaseKey))
 	env := strings.TrimSpace(getenv("KUSO_RELEASE_PUBLIC_KEY"))
-	if env == "" || env == embedded {
+	if env == "" || slices.Contains(keys, env) {
 		return keys
 	}
-	if embedded == "" || getenv("KUSO_RELEASE_PUBLIC_KEY_ROTATION") == "true" {
+	if len(keys) == 0 || getenv("KUSO_RELEASE_PUBLIC_KEY_ROTATION") == "true" {
 		keys = append(keys, env)
 	}
 	return keys
@@ -1475,7 +1472,7 @@ func (s *Service) verifyManifestSignature(ctx context.Context, assets []struct {
 	if err != nil {
 		return fmt.Errorf("%w: decode signature: %w", errRefused, err)
 	}
-	embedded := strings.TrimSpace(string(embeddedReleaseKey))
+	embedded := strings.Fields(string(embeddedReleaseKey))
 	for _, k := range keys {
 		pub, err := base64.StdEncoding.DecodeString(k)
 		if err != nil {
@@ -1485,9 +1482,9 @@ func (s *Service) verifyManifestSignature(ctx context.Context, assets []struct {
 			return fmt.Errorf("%w: public key wrong size: got %d want %d", errRefused, l, ed25519.PublicKeySize)
 		}
 		if ed25519.Verify(ed25519.PublicKey(pub), manifestBody, sig) {
-			if k != embedded && s.Logger != nil {
+			if !slices.Contains(embedded, k) && s.Logger != nil {
 				s.Logger.Warn("updater: release verified under KUSO_RELEASE_PUBLIC_KEY, NOT the key built into this binary",
-					"embedded", embedded != "")
+					"embedded", len(embedded) > 0)
 			}
 			return nil
 		}

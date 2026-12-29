@@ -879,6 +879,12 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 	job := buildRestoreJob(ns, jobName, project, destAddon, addon, restoreShell,
 		append([]corev1.EnvVar{literalEnv("KEY", req.Key)}, restoreEnv...))
 	job.Labels[labelRestoreDest] = destCR.Name
+	if destCR.Labels[kube.LabelRestoreTest] != "" {
+		// A scheduled test of the source's backup: a drill to whoever watches.
+		job.Labels["kuso.sislelabs.com/role"] = drillRole
+		job.Labels["kuso.sislelabs.com/addon"] = srcCR.Name
+		job.Annotations = map[string]string{"kuso.sislelabs.com/drill-key": req.Key}
+	}
 	if loaderImage != "" {
 		addRedisLoader(job, loaderImage)
 	}

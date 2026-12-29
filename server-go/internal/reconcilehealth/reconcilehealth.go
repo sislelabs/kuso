@@ -276,6 +276,9 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 				rep.Issues = append(rep.Issues, iss)
 				issued = true
 			}
+			if iss, ok := ClassifyPostgresSuperuser(&addons[i]); ok {
+				rep.Issues = append(rep.Issues, iss) // still counts as healthy
+			}
 			if iss, ok := ClassifyS3PublicTCP(&addons[i]); ok {
 				rep.Issues = append(rep.Issues, iss)
 				issued = true

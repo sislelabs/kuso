@@ -103,6 +103,10 @@ metadata:
     "helm.sh/resource-policy": keep
     {{- if .Values.stopped }}
     cnpg.io/hibernation: "on"
+    {{- else if hasKey (dig "metadata" "annotations" dict ($existingCluster | default dict)) "cnpg.io/hibernation" }}
+    {{- /* Said outright: a release installed over a kept, sleeping cluster
+           doesn't remove an annotation it never had. */}}
+    cnpg.io/hibernation: "off"
     {{- end }}
 spec:
   imageName: {{ include "kusoaddon.image" (list $ (printf "ghcr.io/cloudnative-pg/postgresql:%s" $version)) }}
@@ -248,10 +252,19 @@ metadata:
 spec:
   cluster:
     name: {{ $name }}
-  instances: {{ if .Values.stopped }}0{{ else }}1{{ end }}
+  {{- /* Two, so losing a node doesn't cut apps off a database that failed
+         over. The scheduler spreads a Deployment's pods over nodes by itself;
+         an affinity here would restart every running pooler to say the same. */}}
+  {{- $poolers := ternary 1 2 (default false .Values.singleNode) }}
+  instances: {{ if .Values.stopped }}0{{ else }}{{ $poolers }}{{ end }}
   type: rw
   pgbouncer:
     poolMode: transaction
+    {{- with .Values.pooler.poolSize }}
+    parameters:
+      # poolSize is for the addon: each pooler gets its share.
+      default_pool_size: {{ div (add (int .) (sub $poolers 1)) $poolers | quote }}
+    {{- end }}
   {{- /* Same reason as the Cluster's inheritedMetadata: app pods reach the
          pooler only if it carries the project label. CNPG requires the
          containers key; empty keeps its default pgbouncer container. */}}

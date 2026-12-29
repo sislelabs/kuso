@@ -308,6 +308,9 @@ jobs:
       - name: CRD guard fixtures
         run: python3 hack/crd_guard_test.py
 
+      - name: release key fixtures
+        run: python3 hack/release_key_test.py
+
       - name: release impact fixtures
         run: python3 hack/release_impact_test.py
 

@@ -109,9 +109,16 @@ func (s *Service) namespace(ctx context.Context, project string) (string, error)
 	return s.Namespace, nil
 }
 
+// PutOptions tune Put. Force moves an addon that variables still reference,
+// and lets its purge go through too.
+type PutOptions struct {
+	PurgeData bool
+	Force     bool
+}
+
 // Put moves an object into the bin. name is the service's or addon's short
 // name, the environment's CR name or the env group's name; "" for a project.
-func (s *Service) Put(ctx context.Context, kind, project, name, by string, purgeData bool) (*db.TrashItem, error) {
+func (s *Service) Put(ctx context.Context, kind, project, name, by string, opts PutOptions) (*db.TrashItem, error) {
 	ns, err := s.namespace(ctx, project)
 	if err != nil {
 		return nil, err
@@ -134,8 +141,13 @@ func (s *Service) Put(ctx context.Context, kind, project, name, by string, purge
 	if err := s.check(ctx, kind, ns, project, name); err != nil && !(errors.Is(err, ErrInBin) && old != nil && old.Cut) {
 		return nil, err
 	}
+	if kind == KindAddon && !opts.Force && s.Addons != nil {
+		if err := s.Addons.CheckUnreferenced(ctx, project, name); err != nil {
+			return nil, err
+		}
+	}
 	now := s.clock()
-	it := &db.TrashItem{Kind: kind, Project: project, Name: name, Namespace: ns, PurgeData: purgeData,
+	it := &db.TrashItem{Kind: kind, Project: project, Name: name, Namespace: ns, PurgeData: opts.PurgeData,
 		DeletedBy: by, DeletedAt: now, PurgeAt: now.Add(s.Retention)}
 	// Claimed until the move is done, so a restore can't run against a
 	// half-moved object and leave the rest marked under no item (C8-1).
@@ -156,7 +168,7 @@ func (s *Service) Put(ctx context.Context, kind, project, name, by string, purge
 	if err != nil {
 		return nil, err
 	}
-	m := &mover{s: s, it: it, changes: it.Changes}
+	m := &mover{s: s, it: it, changes: it.Changes, force: opts.Force}
 	if err := m.move(ctx); err != nil {
 		// Leave nothing half-moved: put back what was stopped.
 		uerr := s.undo(context.WithoutCancel(ctx), it, m.changes)
@@ -263,6 +275,7 @@ func notFound(err error, what string) error {
 
 // mover stops one item's objects and records each step as it lands.
 type mover struct {
+	force   bool
 	s       *Service
 	it      *db.TrashItem
 	changes []db.TrashChange
@@ -291,6 +304,11 @@ func (m *mover) move(ctx context.Context) error {
 		fqn := addons.CRName(it.Project, it.Name)
 		if err := m.stop(ctx, kube.GVRAddons, KindAddon, fqn, "stopped"); err != nil {
 			return err
+		}
+		if m.force {
+			if err := m.s.mark(ctx, kube.GVRAddons, it.Namespace, fqn, map[string]any{addons.AnnDeleteForced: "true"}, nil); err != nil {
+				return err
+			}
 		}
 		return m.s.mounts(ctx, it.Project, fqn, true)
 	case KindProject:
@@ -532,7 +550,7 @@ func (m *mover) mark(ctx context.Context, gvr schema.GroupVersionResource, ns, n
 // mark sets the bin annotations (nil clears them) and spec fields.
 func (s *Service) mark(ctx context.Context, gvr schema.GroupVersionResource, ns, name string, ann map[string]any, spec map[string]any) error {
 	if ann == nil {
-		ann = map[string]any{kube.AnnInBin: nil, kube.AnnInBinItem: nil}
+		ann = map[string]any{kube.AnnInBin: nil, kube.AnnInBinItem: nil, addons.AnnDeleteForced: nil}
 	}
 	patch := map[string]any{"metadata": map[string]any{"annotations": ann}}
 	if len(spec) > 0 {
@@ -712,12 +730,13 @@ func (s *Service) List(ctx context.Context, project string) ([]db.TrashItem, err
 }
 
 // Purge deletes the item's object for good, the way the API deleted it
-// before the bin, and drops the item.
-func (s *Service) Purge(ctx context.Context, it *db.TrashItem) error {
-	return s.purgeItem(ctx, it, false)
+// before the bin, and drops the item. force purges an addon that variables
+// still reference.
+func (s *Service) Purge(ctx context.Context, it *db.TrashItem, force bool) error {
+	return s.purgeItem(ctx, it, false, force)
 }
 
-func (s *Service) purgeItem(ctx context.Context, it *db.TrashItem, due bool) error {
+func (s *Service) purgeItem(ctx context.Context, it *db.TrashItem, due, force bool) error {
 	ctx, unlock, err := s.claim(ctx, it)
 	if err != nil {
 		return err
@@ -739,7 +758,7 @@ func (s *Service) purgeItem(ctx context.Context, it *db.TrashItem, due bool) err
 		}
 		return fmt.Errorf("%w: %s %s is no longer in the recycle bin", ErrNotPurged, it.Kind, it.Name)
 	default:
-		err = s.purge(ctx, it)
+		err = s.purge(ctx, it, force)
 	}
 	if err != nil && it.Cut {
 		_ = s.DB.ExpireTrashClaim(context.WithoutCancel(ctx), it.Project, it.Kind, it.Name)
@@ -749,7 +768,7 @@ func (s *Service) purgeItem(ctx context.Context, it *db.TrashItem, due bool) err
 	return err
 }
 
-func (s *Service) purge(ctx context.Context, it *db.TrashItem) error {
+func (s *Service) purge(ctx context.Context, it *db.TrashItem, force bool) error {
 	var err error
 	switch it.Kind {
 	case KindService:
@@ -757,7 +776,7 @@ func (s *Service) purge(ctx context.Context, it *db.TrashItem) error {
 	case KindEnvironment:
 		err = s.Projects.DeleteEnvironment(ctx, it.Project, it.Name)
 	case KindAddon:
-		err = s.Addons.DeleteWith(ctx, it.Project, it.Name, addons.DeleteOptions{PurgeData: it.PurgeData})
+		err = s.Addons.DeleteWith(ctx, it.Project, it.Name, addons.DeleteOptions{PurgeData: it.PurgeData, Force: force})
 		if errors.Is(err, addons.ErrEnvRefresh) {
 			s.logger().Warn("trash: addon purged, env refresh failed", "project", it.Project, "addon", it.Name, "err", err)
 			err = nil
@@ -795,14 +814,16 @@ func (s *Service) PurgeDue(ctx context.Context) {
 	}
 	for i := range due {
 		it := &due[i]
-		err := s.purgeItem(ctx, it, true)
+		err := s.purgeItem(ctx, it, true, false)
 		if errors.Is(err, ErrBusy) || errors.Is(err, ErrNotFound) || errors.Is(err, ErrNotPurged) {
 			continue
 		}
 		if err != nil {
 			s.logger().Warn("trash: purge failed; retrying next round", "kind", it.Kind, "project", it.Project, "name", it.Name, "err", err)
 			_ = s.DB.SetTrashError(ctx, it.ID, err.Error())
-			if s.Event != nil {
+			// It waits for a person: say so once, not every round.
+			waiting := errors.Is(err, addons.ErrReferenced) && it.LastError == err.Error()
+			if s.Event != nil && !waiting {
 				s.Event(ctx, it, "trash.purge_failed", err.Error())
 			}
 			continue

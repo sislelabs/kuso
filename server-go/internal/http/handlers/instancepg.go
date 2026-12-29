@@ -100,17 +100,22 @@ func (h *InstancePGHandler) Disable(w http.ResponseWriter, r *http.Request) {
 	if !requireAdmin(w, r) {
 		return
 	}
-	if err := h.Svc.Disable(r.Context()); err != nil {
+	purge := r.URL.Query().Get("purgeData") == "true"
+	if err := h.Svc.Disable(r.Context(), purge); err != nil {
 		h.fail(w, "disable", err)
 		return
+	}
+	sev, msg := "warn", "disabled the instance-shared Postgres"
+	if purge {
+		sev, msg = "critical", msg+" and deleted its data"
 	}
 	if h.Audit != nil {
 		h.Audit.Log(r.Context(), audit.Entry{
 			User:     auditUser(r.Context()),
-			Severity: "warn",
+			Severity: sev,
 			Action:   "instancepg.disable",
 			Resource: "instance-pg",
-			Message:  "disabled the instance-shared Postgres",
+			Message:  msg,
 		})
 	}
 	w.WriteHeader(http.StatusNoContent)
