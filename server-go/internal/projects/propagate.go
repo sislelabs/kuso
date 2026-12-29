@@ -36,6 +36,7 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
 	"kuso/server/internal/addons"
+	"kuso/server/internal/builds"
 	"kuso/server/internal/imagerelease"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/scaledown"
@@ -187,6 +188,23 @@ func sleepTuningOnly(changed changedFields, envSleep *kube.KusoEnvSleep, svcSlee
 		return false
 	}
 	return (envSleep != nil && envSleep.Enabled) == (svcSleep != nil && svcSleep.Enabled)
+}
+
+// followServiceImage moves the env's crons and fromService workers onto img
+// once the env runs it. An env still holding img behind its release hook is
+// left to the imagerelease watcher, one with another image alone.
+func (s *Service) followServiceImage(ctx context.Context, ns, envName string, img *kube.KusoImage) error {
+	env, err := s.Kube.GetKusoEnvironment(ctx, ns, envName)
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("re-read env %s: %w", envName, err)
+	}
+	if img == nil || env.Spec.PendingImage != nil || !sameImage(env.Spec.Image, img) {
+		return nil
+	}
+	return s.Promotions.FollowImage(ctx, env, *img, "")
 }
 
 // propagateChangedToEnvs is the single chokepoint that mirrors a
@@ -604,6 +622,12 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 			continue
 		}
 		slog.InfoContext(ctx, "propagate: env updated", "env", envName)
+		if changed.Image && svc.Spec.RegistryImage() && s.Promotions != nil {
+			if err := s.followServiceImage(ctx, ns, envName, svc.Spec.Image); err != nil {
+				failed = append(failed, envName)
+				propagateErrs = append(propagateErrs, fmt.Errorf("%w: %w", builds.ErrFollowersBehind, err))
+			}
+		}
 	}
 	if len(propagateErrs) > 0 {
 		propagateErrs = []error{fmt.Errorf("propagate to %d/%d env(s) failed: %w",
