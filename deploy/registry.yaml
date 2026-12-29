@@ -212,6 +212,7 @@ metadata:
     app.kubernetes.io/name: kuso-registry-gc
 spec:
   schedule: "17 3 * * *"  # 03:17 daily (SCL-4: weekly let a busy week fill the PVC)
+  timeZone: Etc/UTC
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
