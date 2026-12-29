@@ -363,8 +363,8 @@ func applySetFields(spec *kube.KusoEnvironmentSpec, set map[string]json.RawMessa
 	if _, ok := set["release"]; ok && next.Release != nil {
 		if len(next.Release.Command) == 0 {
 			next.Release = nil
-		} else if next.Release.TimeoutSeconds <= 0 {
-			next.Release.TimeoutSeconds = 900
+		} else if next.Release.TimeoutSeconds, err = releaseTimeoutSeconds(next.Release.TimeoutSeconds, spec.Release); err != nil {
+			return err
 		}
 	}
 	_, setsResources := set["resources"]

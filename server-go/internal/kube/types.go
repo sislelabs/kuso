@@ -535,6 +535,21 @@ type KusoReleaseSpec struct {
 	Rehearse bool `json:"rehearse,omitempty"`
 }
 
+const (
+	defaultReleaseTimeoutSeconds = 900
+	// MaxReleaseTimeoutSeconds is the longest a release hook may run. What
+	// waits for one is bounded above it.
+	MaxReleaseTimeoutSeconds = 2 * 60 * 60
+)
+
+// Timeout is how long the hook may run.
+func (r *KusoReleaseSpec) Timeout() time.Duration {
+	if r == nil || r.TimeoutSeconds <= 0 {
+		return defaultReleaseTimeoutSeconds * time.Second
+	}
+	return time.Duration(r.TimeoutSeconds) * time.Second
+}
+
 type KusoDependencyUpdates struct {
 	// Enabled nil = inherit (project level: on).
 	Enabled *bool `json:"enabled,omitempty"`

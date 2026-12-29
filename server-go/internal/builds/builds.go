@@ -4498,10 +4498,10 @@ func repoTokenSecretOf(svc *kube.KusoService) string {
 }
 
 // promoteAsyncTimeout bounds a detached markSucceeded. Sized above the
-// release hook's own ceiling (spec.release.timeoutSeconds + 30s, default
-// 930s) so this never fires before the hook's internal deadline — it's a
-// backstop against a wedged goroutine, not the primary timeout.
-const promoteAsyncTimeout = 30 * time.Minute
+// longest release hook plus an hour for what runs around it (a rehearsal, a
+// pre-deploy snapshot) — it's a backstop against a wedged goroutine, not the
+// primary timeout.
+const promoteAsyncTimeout = kube.MaxReleaseTimeoutSeconds*time.Second + time.Hour
 
 // markSucceededAsync runs markSucceeded off the poller's tick goroutine.
 //

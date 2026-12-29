@@ -60,7 +60,7 @@ func addServiceSetFieldFlags(cmd *cobra.Command) {
 	f.StringArrayVar(&serviceSetCommand, "command", nil, "container command, replaces the current one: one command line, or repeated once per argv word ('' clears)")
 	f.StringVar(&serviceSetDockerfile, "dockerfile", "", "Dockerfile filename relative to the repo path (runtime=dockerfile; '' resets to Dockerfile)")
 	f.StringVar(&serviceSetReleaseCmd, "release-cmd", "", "pre-deploy release hook (migrations), e.g. 'npx prisma migrate deploy'; shell syntax is stored as sh -c '...'")
-	f.IntVar(&serviceSetReleaseTimeout, "release-timeout", 0, "release hook timeout in seconds (default 900)")
+	f.IntVar(&serviceSetReleaseTimeout, "release-timeout", 0, "release hook timeout in seconds (default 900, at most 7200)")
 	f.BoolVar(&serviceSetReleaseClear, "release-clear", false, "remove the release hook")
 	f.StringVar(&serviceSetRehearse, "release-rehearse", "", "before a production deploy, run the release hook on a throwaway copy of the Postgres data and deploy only if it passes (on|off)")
 	f.StringVar(&serviceSetSnapshot, "snapshot-before-deploy", "", "snapshot subscribed postgres addons before the release hook runs (on|off)")
@@ -415,7 +415,7 @@ var (
 func addServiceAddFieldFlags(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.StringVar(&serviceAddReleaseCmd, "release-cmd", "", "pre-deploy release hook (migrations), e.g. 'npx prisma migrate deploy'; shell syntax is stored as sh -c '...'")
-	f.IntVar(&serviceAddReleaseTimeout, "release-timeout", 0, "release hook timeout in seconds (default 900)")
+	f.IntVar(&serviceAddReleaseTimeout, "release-timeout", 0, "release hook timeout in seconds (default 900, at most 7200)")
 	f.StringVar(&serviceAddSnapshot, "snapshot-before-deploy", "", "snapshot subscribed postgres addons before the release hook runs (on|off)")
 	f.StringArrayVar(&serviceAddBuildArgs, "build-arg", nil, "build-time KEY=VALUE, repeatable (not for secrets)")
 	f.StringArrayVar(&serviceAddPublicEnv, "public-env", nil, "env var NAME baked as a placeholder at build and filled at pod start (NEXT_PUBLIC_*), repeatable")

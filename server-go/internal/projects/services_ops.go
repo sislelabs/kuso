@@ -633,9 +633,9 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	// an empty/omitted Command leaves it nil (no hook).
 	var releaseSpec *kube.KusoReleaseSpec
 	if req.Release != nil && !req.Release.Clear && len(req.Release.Command) > 0 {
-		timeout := req.Release.TimeoutSeconds
-		if timeout <= 0 {
-			timeout = 900
+		timeout, terr := releaseTimeoutSeconds(req.Release.TimeoutSeconds, nil)
+		if terr != nil {
+			return nil, terr
 		}
 		releaseSpec = &kube.KusoReleaseSpec{Command: req.Release.Command, TimeoutSeconds: timeout, Rehearse: req.Release.Rehearse != nil && *req.Release.Rehearse}
 	}
@@ -3898,9 +3898,9 @@ func patchRelease(svc *kube.KusoService, req PatchServiceRequest) error {
 		// such thing as a release hook with no argv.
 		svc.Spec.Release = nil
 	} else {
-		timeout := req.Release.TimeoutSeconds
-		if timeout <= 0 {
-			timeout = 900
+		timeout, err := releaseTimeoutSeconds(req.Release.TimeoutSeconds, svc.Spec.Release)
+		if err != nil {
+			return err
 		}
 		rehearse := svc.Spec.Release != nil && svc.Spec.Release.Rehearse
 		if req.Release.Rehearse != nil {
@@ -4515,4 +4515,16 @@ func (s *Service) ValidatePatch(ctx context.Context, project, service string, re
 		return fmt.Errorf("%w: scale.min (%d) must not exceed scale.max (%d); change both together", ErrInvalid, sc.MinValue(), sc.Max)
 	}
 	return nil
+}
+
+// releaseTimeoutSeconds is the timeout to store for a release hook. One saved
+// above the limit before there was one may stay.
+func releaseTimeoutSeconds(want int, cur *kube.KusoReleaseSpec) (int, error) {
+	if want <= 0 {
+		return 900, nil
+	}
+	if want > kube.MaxReleaseTimeoutSeconds && (cur == nil || cur.TimeoutSeconds != want) {
+		return 0, fmt.Errorf("%w: release.timeoutSeconds is %d; a release hook may run for at most %d seconds (2 hours)", ErrInvalid, want, kube.MaxReleaseTimeoutSeconds)
+	}
+	return want, nil
 }
