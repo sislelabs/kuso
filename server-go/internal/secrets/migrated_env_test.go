@@ -60,3 +60,33 @@ func TestMigratedEnvSecretWrites(t *testing.T) {
 		t.Errorf("staging mounts %v, %v; want %v", e.Spec.EnvFromSecrets, err, own)
 	}
 }
+
+// The list is only as good as who wrote it: a name on it that is another
+// project's Secret is neither read nor changed.
+func TestListedSecretOfAnotherProject(t *testing.T) {
+	ctx := context.Background()
+	const foreign, own = "beta-web-secrets", "alpha-web-staging-secrets"
+	stg := seedEnvKindLabel("alpha-web-staging", "alpha", "web", "custom", "staging")
+	stg.env.Annotations = map[string]string{kube.AnnManagedSecrets: foreign + "," + own}
+	stg.env.Spec.EnvFromSecrets = []string{own}
+	s := fakeService(t, stg)
+	for name, project := range map[string]string{foreign: "beta", own: "alpha"} {
+		if _, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Create(ctx, &corev1.Secret{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", Labels: map[string]string{kube.LabelProject: project}},
+			Data:       map[string][]byte{"KEY": []byte(project), "OF_" + project: nil},
+		}, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	keys, err := s.ListKeys(ctx, "alpha", "web", "staging")
+	if err != nil || slices.Contains(keys, "OF_beta") || !slices.Contains(keys, "OF_alpha") {
+		t.Errorf("keys = %v, %v", keys, err)
+	}
+	if err := s.UnsetKey(ctx, "alpha", "web", "staging", "KEY"); err != nil {
+		t.Fatal(err)
+	}
+	sec, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Get(ctx, foreign, metav1.GetOptions{})
+	if err != nil || string(sec.Data["KEY"]) != "beta" {
+		t.Errorf("the other project's Secret holds %v, %v", sec, err)
+	}
+}

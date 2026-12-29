@@ -99,6 +99,16 @@ func (d *DB) CreatePreviewReview(ctx context.Context, in PreviewReview) (rev *Pr
 	return &in, true, tx.Commit()
 }
 
+// DropUnpostedReview forgets a row whose link reached nobody, so that the
+// PR's next event makes a new one: the token can't be read back. A decided
+// row stays, because somebody did have the link.
+func (d *DB) DropUnpostedReview(ctx context.Context, id string) error {
+	if _, err := d.ExecContext(ctx, `DELETE FROM "PreviewReview" WHERE id = $1 AND decision = ''`, id); err != nil {
+		return fmt.Errorf("drop unposted review: %w", err)
+	}
+	return nil
+}
+
 // GetPreviewReviewByToken is the path the public reviewer page uses.
 // Token is the only credential the reviewer carries.
 func (d *DB) GetPreviewReviewByToken(ctx context.Context, token string) (*PreviewReview, error) {

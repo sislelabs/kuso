@@ -3,6 +3,7 @@ package github
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -91,7 +92,13 @@ func TestReviewerLink_OnePerPRAndOpenAfterReopen(t *testing.T) {
 	d.DB, d.PreviewDB, d.ReviewBaseURL = database, &recordingPreviewDB{}, "https://review.example.com/r"
 	send := func(action, repo string) {
 		t.Helper()
-		if err := d.Dispatch(ctx, "pull_request", prBody(action, repo, repo, "feat/x", 8)); err != nil {
+		var wire prEvent
+		if err := json.Unmarshal(prBody(action, repo, repo, "feat/x", 8), &wire); err != nil {
+			t.Fatal(err)
+		}
+		pr := wire.neutral()
+		pr.Forge = &fakeForge{}
+		if err := d.handlePullRequest(ctx, pr); err != nil {
 			t.Fatalf("%s %s: %v", action, repo, err)
 		}
 	}
@@ -212,5 +219,44 @@ func TestReviewerLink_OldRowIsNotGivenToAnotherReposPR(t *testing.T) {
 	same, created, err := database.CreatePreviewReview(ctx, db.PreviewReview{Project: "old-rows", Repo: "github.com/a/web", PRNumber: 9, HeadRef: "feat/web", PRAuthor: "ann"})
 	if err != nil || created || same.ID != old.ID {
 		t.Errorf("the row's own PR: created %v, err %v", created, err)
+	}
+}
+
+// The link's token can't be read back, so a comment that didn't post must
+// not be the PR's only chance of one. A review somebody decided is kept.
+func TestReviewerLink_AfterACommentThatFailed(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	if _, err := database.Exec(`TRUNCATE "PreviewReview"`); err != nil {
+		t.Fatal(err)
+	}
+	proj := &kube.KusoProject{}
+	proj.Name = "alpha"
+	d := newDispatcher(t)
+	d.DB, d.ReviewBaseURL = database, "https://review.example.com/r"
+	forge := &fakeForge{commentErr: errors.New("502 from the forge")}
+	pr := &PullRequestEvent{Forge: forge, RepoID: "github.com/example/web", Number: 9}
+	d.ensureReviewerSurface(ctx, proj, pr)
+	forge.commentErr = nil
+	for range 2 {
+		d.ensureReviewerSurface(ctx, proj, pr)
+	}
+	if len(forge.comments) != 1 {
+		t.Fatalf("comments = %q, want one link once the forge answers", forge.comments)
+	}
+	_, token, _ := strings.Cut(forge.comments[0], "https://review.example.com/r#")
+	token, _, _ = strings.Cut(token, "\n")
+	rev, err := database.GetPreviewReviewByToken(ctx, token)
+	if err != nil {
+		t.Fatalf("the posted link opens nothing: %v", err)
+	}
+	if err := database.SetPreviewReviewDecision(ctx, token, "approved", "", "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.DropUnpostedReview(ctx, rev.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := database.GetPreviewReviewByToken(ctx, token); err != nil {
+		t.Errorf("a decided review was dropped: %v", err)
 	}
 }

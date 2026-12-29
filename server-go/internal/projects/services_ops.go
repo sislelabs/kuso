@@ -2981,7 +2981,7 @@ type PatchServiceRequest struct {
 	// new repo is private and behind a different GitHub App
 	// installation than the original.
 	Repo *PatchRepoRequest `json:"repo,omitempty"`
-	// PrivateSubmodules replaces the repos ("owner/name", same owner as the
+	// PrivateSubmodules replaces the repos ("owner/name", same host and owner as the
 	// service's) whose private submodules its builds may fetch. nil leaves
 	// them, [] allows none.
 	PrivateSubmodules *[]string `json:"privateSubmodules,omitempty"`
@@ -3495,6 +3495,8 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 					return fmt.Errorf("%w: %s", ErrInvalid, err.Error())
 				}
 				svc.Spec.Repo.PrivateSubmodules = list
+				stored := append([]string{}, list...) // the revision records these
+				req.PrivateSubmodules = &stored
 			}
 		}
 		if req.Volumes != nil {
@@ -3882,11 +3884,8 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 		if svc.Spec.Repo != nil && sameRepoHost(svc.Spec.Repo.URL, effURL) && !dropsTLS(svc.Spec.Repo.URL, effURL) {
 			ref.TokenSecret = svc.Spec.Repo.TokenSecret
 		}
-		// Kept only while they are still the same owner's.
-		if svc.Spec.Repo != nil && sameRepoHost(svc.Spec.Repo.URL, effURL) {
-			if list, err := kube.SubmoduleRepos(effURL, svc.Spec.Repo.PrivateSubmodules); err == nil {
-				ref.PrivateSubmodules = list
-			}
+		if svc.Spec.Repo != nil {
+			ref.PrivateSubmodules = kube.SubmodulesOf(effURL, svc.Spec.Repo.PrivateSubmodules)
 		}
 		// A newly-supplied token was stored before the retry loop;
 		// point the ref at that Secret.
@@ -3925,7 +3924,11 @@ func editsSameRepo(old, next *kube.KusoRepoRef, accessChanged bool) bool {
 // another host.
 func takeRepoLogin(repoURL, token string) (string, kube.RepoLogin, error) {
 	clean, login := kube.RepoLogin{Token: token}.OutOf(repoURL)
-	if login.Token != token && strings.ContainsAny(login.User+login.Token, "/?#\\@ \t\r\n\"'`$") {
+	fromURL := login.User
+	if login.Token != token {
+		fromURL += login.Token
+	}
+	if strings.ContainsAny(fromURL, "/?#\\@ \t\r\n\"'`$") {
 		return "", kube.RepoLogin{}, fmt.Errorf("%w: the user name or token in the repo URL holds characters a URL can't carry; give the URL without them and the token separately", ErrInvalid)
 	}
 	return clean, login, nil

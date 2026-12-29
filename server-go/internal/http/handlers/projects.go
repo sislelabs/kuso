@@ -1886,9 +1886,6 @@ func (h *ProjectsHandler) PatchService(w http.ResponseWriter, r *http.Request) {
 	if req.Repo != nil && !h.requireRepoBound(ctx, w, project, []string{req.Repo.URL}, []int64{req.Repo.InstallationID}) {
 		return
 	}
-	if !h.requireSubmodulesBound(ctx, w, project, service, req.PrivateSubmodules) {
-		return
-	}
 	if !mayExec(ctx, h.DB, project) {
 		cur, err := h.Svc.GetService(ctx, project, service)
 		if err != nil {

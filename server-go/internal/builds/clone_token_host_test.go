@@ -118,14 +118,15 @@ func TestCreate_ScopedMintFailureDoesNotFallBackToInstallationWide(t *testing.T)
 }
 
 // The repos a service names as private submodules are added to its clone
-// token, but not to that of a pull request's build.
+// token, but not to that of a pull request's build. One allowed on another
+// host is not a repo of that name on this one.
 func TestCreate_PrivateSubmodulesWidenOnlyTheServicesOwnBuilds(t *testing.T) {
 	t.Parallel()
 	for _, preview := range []bool{false, true} {
 		svc := typedSeed(kube.GVRServices, "KusoService", &kube.KusoService{
 			ObjectMeta: metav1.ObjectMeta{Name: "alpha-web", Namespace: "kuso"},
 			Spec: kube.KusoServiceSpec{Project: "alpha", Repo: &kube.KusoRepoRef{
-				URL: "https://github.com/example/web", Path: ".", PrivateSubmodules: []string{"example/lib"}}},
+				URL: "https://github.com/example/web", Path: ".", PrivateSubmodules: []string{"example/bare", "github.com/example/lib", "gitlab.com/example/other"}}},
 		})
 		s := fakeService(t, seedProject("alpha", "main", "https://github.com/example/alpha", 4242), svc)
 		m := &recordingMinter{}

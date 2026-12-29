@@ -218,7 +218,10 @@ func (s *Service) ListKeys(ctx context.Context, project, service, env string) ([
 	if err != nil {
 		return nil, err
 	}
-	names := listedLayers(project, envCR)
+	names, err := s.listedLayers(ctx, ns, project, envCR)
+	if err != nil {
+		return nil, err
+	}
 	if names == nil {
 		names = []string{name}
 	}
@@ -484,12 +487,16 @@ func (s *Service) unsetKey(ctx context.Context, project, service, env, key strin
 	if err != nil {
 		return owedRoll{}, err
 	}
+	layers, err := s.listedLayers(ctx, ns, project, envCR)
+	if err != nil {
+		return owedRoll{}, err
+	}
 	s.Kube.KeepSecretValues(ctx, ns, project, service)
 	roll, empty, err := s.removeKey(ctx, ns, name, key)
 	if err != nil {
 		return owedRoll{}, err
 	}
-	if layers := listedLayers(project, envCR); layers != nil {
+	if layers != nil {
 		// The mounts are the env's record, and an earlier layer may hold
 		// the key too.
 		empty = false
@@ -543,14 +550,18 @@ func (s *Service) read(ctx context.Context, ns, name string) (*corev1.Secret, er
 }
 
 // listedLayers are the env's own Secrets when it lists them, else nil.
-func listedLayers(project string, env *kube.KusoEnvironment) []string {
+func (s *Service) listedLayers(ctx context.Context, ns, project string, env *kube.KusoEnvironment) ([]string, error) {
 	if env == nil {
-		return nil
+		return nil, nil
 	}
 	if _, listed := env.Annotations[kube.AnnManagedSecrets]; !listed {
-		return nil
+		return nil, nil
 	}
-	return kube.EnvOwnSecrets(project, env)
+	env, err := s.Kube.WithOwnedSecrets(ctx, ns, project, env)
+	if err != nil {
+		return nil, err
+	}
+	return kube.EnvOwnSecrets(project, env), nil
 }
 
 // target redirects a write for an env that lives on an env-group copy of the

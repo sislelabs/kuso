@@ -2,6 +2,7 @@ package kube
 
 import (
 	"net/url"
+	"regexp"
 	"strings"
 )
 
@@ -78,6 +79,10 @@ func repoHost(raw string) string {
 	return ""
 }
 
+// hostTokenRe matches the access tokens of GitHub, GitLab and Bitbucket,
+// which a URL can carry in place of a user name.
+var hostTokenRe = regexp.MustCompile(`^(gh[a-z]_|github_pat_|gl[a-z]+-|ATBB|ATATT|ATCTT)`)
+
 // RepoLogin is what a private clone authenticates with.
 type RepoLogin struct {
 	User  string
@@ -85,11 +90,20 @@ type RepoLogin struct {
 }
 
 // OutOf returns repoURL without the credentials in it, and the login to use
-// for it: l when it has a token, else the one the URL held.
+// for it: the one the URL held, or l's token when it has one, under the
+// URL's user name.
 func (l RepoLogin) OutOf(repoURL string) (string, RepoLogin) {
 	clean, user, token := SplitRepoURLCredentials(repoURL)
-	if l.Token == "" && token != "" {
-		l = RepoLogin{User: user, Token: token}
+	switch {
+	case l.Token == "":
+		if token != "" {
+			l = RepoLogin{User: user, Token: token}
+		}
+	case l.User == "" && user != "":
+		l.User = user
+	case l.User == "" && !hostTokenRe.MatchString(token) && !strings.Contains(repoURL, ":x-oauth-basic@"):
+		// Next to a token, a lone name in the URL is the user.
+		l.User = token
 	}
 	return clean, l
 }

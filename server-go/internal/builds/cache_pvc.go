@@ -48,8 +48,9 @@ func (s *Service) ensureCloneTokenSecret(ctx context.Context, ns, buildName stri
 		}
 		var also []string
 		if repoRef != nil {
-			for _, r := range repoRef.PrivateSubmodules {
-				also = append(also, strings.TrimPrefix(r, r[:strings.IndexByte(r, '/')+1]))
+			for _, r := range kube.SubmodulePaths(repoRef.URL, repoRef.PrivateSubmodules) {
+				_, name, _ := strings.Cut(r, "/")
+				also = append(also, name)
 			}
 		}
 		t, err := rs.MintRepoScopedToken(ctx, installationID, owner, repo, also...)

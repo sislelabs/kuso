@@ -53,7 +53,7 @@ func (k *KusoClient) ConfigureExternalInstancePG(req ConfigureExternalInstancePG
 func (k *KusoClient) DisableInstancePG(purgeData bool) (*resty.Response, error) {
 	path := "/api/instance-pg"
 	if purgeData {
-		path += "?purgeData=true"
+		path += "?purgeData=true&confirm=instance-pg"
 	}
 	return k.client.Delete(path)
 }

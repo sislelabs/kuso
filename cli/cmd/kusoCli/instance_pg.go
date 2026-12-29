@@ -178,10 +178,13 @@ projects so you know what to migrate before tearing down.`,
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
 		prompt := "Disable the cluster Postgres? In managed mode this stops and removes the server; its data volumes are kept."
+		confirm := func() error { return confirmDestructive(instancePGDisableYes, prompt) }
 		if instancePGDisablePurge {
-			prompt = "Disable the cluster Postgres AND permanently erase the data of a server kuso runs?"
+			confirm = func() error {
+				return confirmTypedName(instancePGDisableYes, "instance-pg", "This disables the cluster Postgres and permanently erases every database on a server kuso runs, those kept from deleted addons included.")
+			}
 		}
-		if err := confirmDestructive(instancePGDisableYes, prompt); err != nil {
+		if err := confirm(); err != nil {
 			return err
 		}
 		resp, err := api.DisableInstancePG(instancePGDisablePurge)

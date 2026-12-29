@@ -77,7 +77,7 @@ func TestCloneScript_FetchesSubmodules(t *testing.T) {
 		_, pw, _ := r.BasicAuth()
 		if pw == token && strings.HasPrefix(r.URL.Path, "/private/secret.git/") {
 			tokenSentToSecret.Store(true)
-		} else if pw == token && !strings.HasPrefix(r.URL.Path, "/repo.git/") {
+		} else if pw == token && !strings.HasPrefix(r.URL.Path, "/private/app.git/") {
 			tokenSentToSubmodule.Store(true)
 		}
 		if strings.HasPrefix(r.URL.Path, "/private/") && pw != token {
@@ -89,8 +89,8 @@ func TestCloneScript_FetchesSubmodules(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	git(app, "config", "-f", ".gitmodules", "submodule.vendor/lib.url", "../lib.git")
-	git(app, "config", "-f", ".gitmodules", "submodule.vendor/secret.url", "../private/secret.git")
+	git(app, "config", "-f", ".gitmodules", "submodule.vendor/lib.url", "../../lib.git")
+	git(app, "config", "-f", ".gitmodules", "submodule.vendor/secret.url", "../secret.git")
 	host := strings.TrimPrefix(srv.URL, "https://")
 	bare, _, _ := strings.Cut(host, ":")
 	for i, url := range []string{"git@" + host + ":lib.git", "ssh://git@" + host + "/lib.git", "git@" + bare + ":lib.git", "ssh://git@" + bare + "/private/secret.git"} {
@@ -99,12 +99,12 @@ func TestCloneScript_FetchesSubmodules(t *testing.T) {
 	git(app, "add", ".")
 	git(app, "commit", "-q", "-m", "submodules")
 	sha := git(app, "rev-parse", "HEAD")
-	git(root, "clone", "-q", "--bare", app, filepath.Join(root, "repo.git"))
+	git(root, "clone", "-q", "--bare", app, filepath.Join(root, "private", "app.git"))
 
 	b := baseBuild()
 	b.Spec.GithubInstallationID = 1
 	b.Spec.Ref = sha
-	b.Spec.Repo = &kube.KusoRepoRef{URL: srv.URL + "/repo.git"}
+	b.Spec.Repo = &kube.KusoRepoRef{URL: srv.URL + "/private/app.git"}
 	clone := func() (ws string, out []byte) {
 		t.Helper()
 		ws = filepath.Join(t.TempDir(), "workspace")
@@ -146,12 +146,18 @@ func TestCloneScript_FetchesSubmodules(t *testing.T) {
 
 	// A repo the service names is fetched with the token, and nothing else
 	// gets it. A pull request's build doesn't, whatever the CR says.
-	b.Spec.Repo.PrivateSubmodules = []string{"private/secret"}
+	b.Spec.Repo.PrivateSubmodules = []string{host + "/private/secret"}
 	b.Annotations = map[string]string{builds.AnnPreviewPR: "7"}
 	if ws, _ := clone(); tokenSentToSecret.Load() {
 		t.Errorf("a pull request's build got the private submodule in %s", ws)
 	}
 	b.Annotations = nil
+	allowed := b.Spec.Repo.PrivateSubmodules
+	b.Spec.Repo.PrivateSubmodules = []string{"private/secret", "elsewhere.example/private/secret"}
+	if clone(); tokenSentToSecret.Load() {
+		t.Error("a repo allowed on another host was fetched from this one")
+	}
+	b.Spec.Repo.PrivateSubmodules = allowed
 	ws, out = clone()
 	if got, err := os.ReadFile(filepath.Join(ws, "src", "vendor", "secret", "secret.txt")); err != nil || string(got) != "from secret" {
 		t.Errorf("named private submodule = %q, %v\n%s", got, err, out)

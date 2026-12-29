@@ -1,6 +1,9 @@
 package kube
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestRepoIdentity(t *testing.T) {
 	t.Parallel()
@@ -147,13 +150,22 @@ func TestSplitRepoURLCredentials(t *testing.T) {
 }
 
 func TestSubmoduleRepos(t *testing.T) {
-	got, err := SubmoduleRepos("https://github.com/Acme/web.git", []string{"acme/proto", "acme/lib.git", "acme/web", "acme/lib"})
-	if err != nil || len(got) != 2 || got[0] != "acme/lib" || got[1] != "acme/proto" {
+	got, err := SubmoduleRepos("https://github.com/Acme/web.git", []string{"GitHub.com/acme/proto", "acme/lib.git", "acme/web", "acme/lib"})
+	if err != nil || len(got) != 2 || got[0] != "github.com/acme/lib" || got[1] != "github.com/acme/proto" {
 		t.Errorf("got %v, %v", got, err)
 	}
-	for _, bad := range []string{"other/lib", "lib", "acme/../other/lib", "acme/li'b", "https://github.com/acme/lib"} {
+	for _, bad := range []string{"other/lib", "lib", "acme/../other/lib", "acme/li'b", "https://github.com/acme/lib", "gitlab.com/acme/lib"} {
 		if got, err := SubmoduleRepos("https://github.com/acme/web", []string{bad}); err == nil {
 			t.Errorf("%q accepted as %v", bad, got)
+		}
+	}
+	stored := []string{"acme/bare", "github.com/acme/lib", "gitlab.com/acme/lib", "github.com/other/lib"}
+	if got := SubmodulePaths("git@github.com:acme/web.git", stored); !slices.Equal(got, []string{"acme/lib"}) {
+		t.Errorf("a build of github.com/acme/web may read %v", got)
+	}
+	for _, url := range []string{"", "https://evil.example#@github.com/acme/web"} {
+		if got := SubmodulePaths(url, stored); len(got) > 0 {
+			t.Errorf("a build of %q may read %v", url, got)
 		}
 	}
 }
