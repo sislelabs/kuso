@@ -131,3 +131,13 @@ func TestWrongArgCountPrintsUseLine(t *testing.T) {
 		t.Errorf("want the use line exactly once, got %q", msg)
 	}
 }
+
+func TestBareGroupStillPrintsHelp(t *testing.T) {
+	out, err := runRoot(t, "get")
+	if err != nil {
+		t.Fatalf("bare `kuso get` must keep exiting 0, got %v", err)
+	}
+	if !strings.Contains(out, "Available Commands") {
+		t.Errorf("bare `kuso get` should print help, got:\n%s", out)
+	}
+}
