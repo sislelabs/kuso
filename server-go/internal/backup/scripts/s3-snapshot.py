@@ -347,8 +347,10 @@ def snapshot(s3, app, name, bucket, mine):
 
     raw = gzip.compress(b"".join(json.dumps(e, ensure_ascii=True).encode() + b"\n" for e in entries), 6)
     digest = hashlib.sha256(raw).hexdigest()
-    index = {"sha256": digest, "objects": len(entries), "bytes": sum(e[1] for e in entries)}
-    man = {"payloadKind": "s3-snapshot", "layout": "incremental", "index": index}
+    index = {"sha256": digest, "objects": len(entries)}
+    # bytes: the size of the whole snapshot, which kuso-server compares from
+    # one to the next, not of what this run copied.
+    man = {"payloadKind": "s3-snapshot", "layout": "incremental", "bytes": sum(e[1] for e in entries), "index": index}
     if KEY:
         index["mac"] = sign(name, digest)
         # Not "encryption": a kuso from before the index looks for that word
@@ -358,7 +360,7 @@ def snapshot(s3, app, name, bucket, mine):
     s3.ok("PUT", BUCKET, f"{ROOT}{name}/{INDEX}", body=openssl("-salt", data=raw) if KEY else raw)
     s3.ok("PUT", BUCKET, f"{ROOT}{name}/{MANIFEST}", body=json.dumps(man).encode())
     s3.request("DELETE", BUCKET, f"{ROOT}{name}/{PARTIAL}")
-    log(f"==> {bucket}: {len(entries)} objects, {index['bytes'] >> 20} MiB; copied {sum(e[4] == name for e in entries)} of them, {fresh >> 20} MiB")
+    log(f"==> {bucket}: {len(entries)} objects, {man['bytes'] >> 20} MiB; copied {sum(e[4] == name for e in entries)} of them, {fresh >> 20} MiB")
 
 
 def retire(s3, name, keep=()):

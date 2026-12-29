@@ -134,6 +134,12 @@ func TestS3Snapshot_Docker(t *testing.T) {
 	const s2 = "20250221T030000Z"
 	out = backupRun(s2)
 	got := stored(s2 + "/")
+	var man struct {
+		Bytes int64 `json:"bytes"`
+	}
+	if err := json.Unmarshal([]byte(fixture("cat", root+s2+"/.kuso-snapshot.manifest.json")), &man); err != nil || man.Bytes < 12<<20 {
+		t.Errorf("the manifest says %d bytes, want the whole bucket's: %v", man.Bytes, err)
+	}
 	slices.Sort(got)
 	if want := []string{".kuso-snapshot.index", ".kuso-snapshot.manifest.json", "docs/invoice.pdf.bin", "made later.bin"}; !slices.Equal(got, want) {
 		t.Fatalf("second snapshot stored %q, want %q\n%s", got, want, out)
