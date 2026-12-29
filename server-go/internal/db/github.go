@@ -61,7 +61,6 @@ type GithubUserLink struct {
 	UserID      string
 	GithubLogin string
 	GithubID    int64
-	AccessToken sql.NullString
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -178,14 +177,14 @@ func (d *DB) UpsertGithubUserLink(ctx context.Context, link GithubUserLink) erro
 		link.CreatedAt = now.Time
 	}
 	_, err := d.ExecContext(ctx, `
-INSERT INTO "GithubUserLink" (id, "userId", "githubLogin", "githubId", "accessToken", "createdAt", "updatedAt")
-VALUES ($1, $2, $3, $4, $5, $6, $7)
+INSERT INTO "GithubUserLink" (id, "userId", "githubLogin", "githubId", "createdAt", "updatedAt")
+VALUES ($1, $2, $3, $4, $5, $6)
 ON CONFLICT("userId") DO UPDATE SET
   "githubLogin" = excluded."githubLogin",
   "githubId" = excluded."githubId",
-  "accessToken" = excluded."accessToken",
+  "accessToken" = NULL,
   "updatedAt" = excluded."updatedAt"`,
-		link.ID, link.UserID, link.GithubLogin, link.GithubID, link.AccessToken, dbTimeAt(link.CreatedAt), now,
+		link.ID, link.UserID, link.GithubLogin, link.GithubID, dbTimeAt(link.CreatedAt), now,
 	)
 	if err != nil {
 		return fmt.Errorf("db: upsert github user link: %w", err)

@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/subtle"
-	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -244,10 +243,8 @@ func (h *OAuthHandler) GithubCallback(w http.ResponseWriter, r *http.Request) {
 		// Persist the GithubUserLink so the project flow knows which
 		// installations this user can see.
 		ghID, _ := strconv.ParseInt(prof.ProviderID, 10, 64)
-		access := tok.AccessToken
 		_ = h.DB.UpsertGithubUserLink(ctx, db.GithubUserLink{
 			UserID: user.ID, GithubLogin: prof.Login, GithubID: ghID,
-			AccessToken: nullStringFrom(access),
 		})
 	}
 	redirectWithJWT(w, r, jwt, next)
@@ -826,13 +823,4 @@ func randomHex(n int) string {
 		return ""
 	}
 	return hex.EncodeToString(b)
-}
-
-// nullStringFrom wraps an optional string in sql.NullString. Empty
-// input → Valid=false.
-func nullStringFrom(s string) sql.NullString {
-	if s == "" {
-		return sql.NullString{}
-	}
-	return sql.NullString{String: s, Valid: true}
 }
