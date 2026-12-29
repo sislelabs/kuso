@@ -156,7 +156,7 @@ in the shell history and other users of the machine can see it.`,
 	},
 }
 
-var instancePGDisableYes bool
+var instancePGDisableYes, instancePGDisablePurge bool
 
 var instancePGDisableCmd = &cobra.Command{
 	Use:     "disable",
@@ -166,8 +166,8 @@ var instancePGDisableCmd = &cobra.Command{
 	Long: `Tears down whichever mode is active:
   * managed mode  — removes the server from kuso. Its data volumes are
     kept: 'kuso instance-pg provision --reattach-data' brings them back.
-    A server made with --ha also keeps running until an admin deletes its
-    CloudNativePG cluster with kubectl, which deletes the data.
+    A server made with --ha is put to sleep. --purge-data deletes the
+    data for good, also after an earlier plain disable.
   * external mode — just disconnects; the remote PG is untouched.
 
 Refuses with a non-zero exit when any project still has an addon
@@ -177,11 +177,14 @@ projects so you know what to migrate before tearing down.`,
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		if err := confirmDestructive(instancePGDisableYes,
-			"Disable the cluster Postgres? In managed mode this removes the server; its data volumes are kept."); err != nil {
+		prompt := "Disable the cluster Postgres? In managed mode this stops and removes the server; its data volumes are kept."
+		if instancePGDisablePurge {
+			prompt = "Disable the cluster Postgres AND permanently erase the data of a server kuso runs?"
+		}
+		if err := confirmDestructive(instancePGDisableYes, prompt); err != nil {
 			return err
 		}
-		resp, err := api.DisableInstancePG()
+		resp, err := api.DisableInstancePG(instancePGDisablePurge)
 		if err := checkRespErr(resp, err); err != nil {
 			return err
 		}
@@ -296,5 +299,6 @@ func init() {
 	instancePGExternalCmd.Flags().StringVar(&externalDSNFile, "dsn-file", "", "read the DSN from this `path`")
 
 	instancePGCmd.AddCommand(instancePGDisableCmd)
+	instancePGDisableCmd.Flags().BoolVar(&instancePGDisablePurge, "purge-data", false, "also erase the data of a server kuso runs (irreversible)")
 	instancePGDisableCmd.Flags().BoolVarP(&instancePGDisableYes, "yes", "y", false, "skip the confirmation prompt")
 }

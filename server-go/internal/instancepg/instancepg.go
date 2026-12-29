@@ -343,7 +343,7 @@ func (s *Service) ProvisionManaged(ctx context.Context, req ProvisionManagedRequ
 			for i := range pvcs.Items {
 				names = append(names, pvcs.Items[i].Name)
 			}
-			return fmt.Errorf("%w: data from an earlier managed cluster PG is still on volume(s) %s; set reattachData to reuse it (same Postgres major version only), or remove them yourself first to start empty (for an HA server, delete its CloudNativePG cluster: that stops it and deletes its volumes)",
+			return fmt.Errorf("%w: data from an earlier managed cluster PG is still on volume(s) %s; set reattachData to reuse it (same Postgres major version only), or delete it first to start empty: kuso instance-pg disable --purge-data",
 				ErrConflict, strings.Join(names, ", "))
 		}
 	}
@@ -492,7 +492,11 @@ func isLocalHost(host string) bool {
 // every dependent project would lose its DB on the next reconcile.
 // The error message lists the offending projects so the operator
 // knows what to migrate first.
-func (s *Service) Disable(ctx context.Context) error {
+//
+// The data volumes stay unless purgeData. Helm keeps the CloudNativePG
+// cluster of an HA server, so that is put to sleep first: left alone, its
+// three pods would run on with nothing in kuso showing them.
+func (s *Service) Disable(ctx context.Context, purgeData bool) error {
 	inUse := func() error {
 		consumers, err := s.listConsumers(ctx)
 		if err != nil {
@@ -542,6 +546,11 @@ func (s *Service) Disable(ctx context.Context) error {
 		return err
 	}
 	if addon != nil {
+		if addon.Spec.HA && !purgeData {
+			if err := s.hibernate(ctx, addon.Name); err != nil {
+				return err
+			}
+		}
 		if err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(s.Namespace).
 			Delete(ctx, addon.Name, metav1.DeleteOptions{}); err != nil {
 			if !apierrors.IsNotFound(err) {
@@ -549,8 +558,40 @@ func (s *Service) Disable(ctx context.Context) error {
 			}
 		}
 	}
-	s.Logger.Info("instancepg: disabled")
+	if purgeData {
+		if err := addons.New(s.Kube, s.Namespace).PurgeNativeData(ctx, s.Namespace, addonCRName()); err != nil {
+			return fmt.Errorf("the server is disabled, but part of its data is left; disable with purgeData again: %w", err)
+		}
+	}
+	s.Logger.Info("instancepg: disabled", "purgeData", purgeData)
 	return nil
+}
+
+// hibernateWait bounds how long Disable waits for the operator to put an HA
+// server to sleep. A var for tests.
+var hibernateWait = 45 * time.Second
+
+// hibernate stops the server's addon and waits until its CloudNativePG
+// cluster is told to sleep. kuso-server may not write clusters itself.
+func (s *Service) hibernate(ctx context.Context, name string) error {
+	_, err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(s.Namespace).
+		Patch(ctx, name, types.MergePatchType, []byte(`{"spec":{"stopped":true}}`), metav1.PatchOptions{})
+	if err != nil {
+		return fmt.Errorf("stop the server: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, hibernateWait)
+	defer cancel()
+	for {
+		c, err := s.Kube.Dynamic.Resource(addons.GVRCNPGCluster).Namespace(s.Namespace).Get(ctx, name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) || err == nil && c.GetAnnotations()["cnpg.io/hibernation"] == "on" {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%w: the server is being stopped, but the operator has not picked that up yet; disable it again in a minute", ErrConflict)
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 // Reconcile is the background loop that promotes a managed addon from
@@ -577,6 +618,10 @@ func (s *Service) Reconcile(ctx context.Context) error {
 			s.probeAndRecord(ctx, dsn)
 			s.hardenOnce(ctx, dsn)
 		}
+		return nil
+	}
+	// Disable stopped it and is about to delete it: don't put its DSN back.
+	if addon.Spec.Stopped {
 		return nil
 	}
 	s.ensureBackupSchedule(ctx, addon)

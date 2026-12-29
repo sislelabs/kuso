@@ -103,6 +103,10 @@ metadata:
     "helm.sh/resource-policy": keep
     {{- if .Values.stopped }}
     cnpg.io/hibernation: "on"
+    {{- else if hasKey (dig "metadata" "annotations" dict ($existingCluster | default dict)) "cnpg.io/hibernation" }}
+    {{- /* Said outright: a release installed over a kept, sleeping cluster
+           doesn't remove an annotation it never had. */}}
+    cnpg.io/hibernation: "off"
     {{- end }}
 spec:
   imageName: {{ include "kusoaddon.image" (list $ (printf "ghcr.io/cloudnative-pg/postgresql:%s" $version)) }}

@@ -717,7 +717,7 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 		if req.ExtraLabels["kuso.sislelabs.com/preview-pr"] == "" && req.ExtraLabels[kube.LabelPreviewBranch] == "" {
 			return nil, fmt.Errorf("%w: data from a previous %s still exists (%s) — bring it back with: kuso project addon reattach %s %s --confirm %s, pick another name, or remove it for good with: kuso project addon delete %s %s --purge-data", ErrConflict, req.Name, strings.Join(pvcs, ", "), project, req.Name, req.Name, project, req.Name)
 		}
-		if err := s.purgeNativeData(ctx, ns, fqn); err != nil {
+		if err := s.PurgeNativeData(ctx, ns, fqn); err != nil {
 			return nil, fmt.Errorf("remove the data of an earlier %s: %w", req.Name, err)
 		}
 	}
@@ -1486,7 +1486,7 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	// reclaim the space or know the data will come back on re-add.
 	var purgeErr error
 	if opts.PurgeData {
-		purgeErr = s.purgeNativeData(ctx, ns, fqn)
+		purgeErr = s.PurgeNativeData(ctx, ns, fqn)
 	} else if pvcs, _ := s.retainedPVCsForAddon(ctx, ns, fqn); len(pvcs) > 0 {
 		slog.Default().Warn("addon deleted; data PVC(s) RETAINED (resource-policy=keep) — re-adding this name is refused until they are purged",
 			"project", project, "addon", name, "fqn", fqn, "pvcs", pvcs)
@@ -2608,10 +2608,10 @@ func (s *Service) deleteCloneDataPVCs(ctx context.Context, ns, addonFQN string) 
 	return errors.Join(append(errs, s.deleteS3CredentialSecrets(ctx, ns, addonFQN))...)
 }
 
-// purgeNativeData removes what a native addon keeps. The conn Secret goes
+// PurgeNativeData removes what a native addon keeps. The conn Secret goes
 // last: while data is left, its project label says whose that is, which is
 // what lets the purge be tried again.
-func (s *Service) purgeNativeData(ctx context.Context, ns, fqn string) error {
+func (s *Service) PurgeNativeData(ctx context.Context, ns, fqn string) error {
 	if err := errors.Join(s.deleteCloneDataPVCs(ctx, ns, fqn), PurgeHAPostgres(ctx, s.Kube, ns, fqn)); err != nil {
 		return err
 	}

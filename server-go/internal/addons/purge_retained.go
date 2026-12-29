@@ -80,7 +80,7 @@ func (s *Service) purgeRetainedAddonData(ctx context.Context, ns, project, fqn s
 			return err
 		}
 	}
-	if err := s.purgeNativeData(ctx, ns, fqn); err != nil {
+	if err := s.PurgeNativeData(ctx, ns, fqn); err != nil {
 		return fmt.Errorf("%w: part of the data is still there; purge it again: %w", ErrPurge, err)
 	}
 	return nil
