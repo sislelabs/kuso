@@ -917,6 +917,13 @@ func (s *Service) DeleteWithOptions(ctx context.Context, name string, opts Delet
 					keptConns[a.Name+"-conn"] = true
 				}
 			}
+			if a.Spec.HA && a.Spec.Kind == "postgres" && !opts.PurgeData && !isEnvClone(a.Labels) {
+				if herr := addons.HibernateHAPostgres(ctx, s.Kube, ns, a.Name); errors.Is(herr, addons.ErrConflict) {
+					return fmt.Errorf("%w: %w", ErrConflict, herr)
+				} else if herr != nil {
+					return herr
+				}
+			}
 			switch {
 			case isEnvClone(a.Labels):
 			case !opts.PurgeData && s.KeepAddonData != nil:

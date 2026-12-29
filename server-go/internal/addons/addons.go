@@ -1448,6 +1448,11 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 				"project", project, "addon", name, "instance", cr.Spec.UseInstanceAddon, "err", err)
 		}
 	default:
+		if cr.Spec.HA && cr.Spec.Kind == "postgres" {
+			if err := HibernateHAPostgres(ctx, s.Kube, ns, fqn); err != nil {
+				return err
+			}
+		}
 		s.keepSecrets(ctx, ns, cr)
 		s.KeepData(ctx, ns, project, cr)
 	}

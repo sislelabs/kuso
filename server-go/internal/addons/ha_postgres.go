@@ -4,10 +4,12 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime/schema"
+	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/kube"
 )
@@ -38,6 +40,39 @@ func haClusterName(ctx context.Context, k *kube.Client, ns, fqn string) (string,
 		return "", nil
 	}
 	return c.GetName(), nil
+}
+
+// HibernateWait bounds how long a delete waits for the operator to put an HA
+// Postgres to sleep. A var for tests.
+var HibernateWait = 45 * time.Second
+
+// HibernateHAPostgres stops an HA Postgres addon and waits until its
+// CloudNativePG cluster is told to sleep. An uninstall keeps the cluster, for
+// its data, so without this its three pods would run on with nothing in kuso
+// showing them. Only the operator may write clusters; it does so while the
+// addon is still there. ErrConflict: not asleep yet, try again.
+func HibernateHAPostgres(ctx context.Context, k *kube.Client, ns, fqn string) error {
+	name, err := haClusterName(ctx, k, ns, fqn)
+	if err != nil || name == "" {
+		return err
+	}
+	if _, err := k.Dynamic.Resource(kube.GVRAddons).Namespace(ns).
+		Patch(ctx, fqn, types.MergePatchType, []byte(`{"spec":{"stopped":true}}`), metav1.PatchOptions{}); err != nil {
+		return fmt.Errorf("stop %s: %w", fqn, err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, HibernateWait)
+	defer cancel()
+	for {
+		c, err := k.Dynamic.Resource(GVRCNPGCluster).Namespace(ns).Get(ctx, name, metav1.GetOptions{})
+		if apierrors.IsNotFound(err) || err == nil && c.GetAnnotations()["cnpg.io/hibernation"] == "on" {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("%w: %s is being stopped, but the operator has not picked that up yet; delete it again in a minute", ErrConflict, fqn)
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 // PurgeHAPostgres deletes an HA Postgres addon's CNPG Cluster and its
