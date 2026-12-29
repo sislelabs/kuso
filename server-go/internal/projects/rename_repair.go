@@ -58,6 +58,9 @@ func (s *Service) repairRenames(ctx context.Context) {
 			continue
 		}
 		for j := range svcs {
+			if err := s.repairHistory(ctx, ns, p.Name, &svcs[j]); err != nil {
+				slog.WarnContext(ctx, "rename repair: history", "project", p.Name, "service", svcs[j].Name, "err", err)
+			}
 			if svcs[j].Annotations[annRenamedFrom] == "" || svcs[j].DeletionTimestamp != nil || s.renameClaimHeld(ctx, &svcs[j]) {
 				continue
 			}
@@ -78,19 +81,24 @@ func (s *Service) repairRename(ctx context.Context, ns, project string, target *
 	old, err := s.Kube.GetKusoService(ctx, ns, serviceCRName(project, from))
 	switch {
 	case apierrors.IsNotFound(err):
-		// Finished except for the markers.
+		// Finished except for the markers, and maybe the history.
+		if err := s.moveHistory(ctx, project, from, target, time.Now()); err != nil {
+			return err
+		}
 		seen := target.ResourceVersion
 		_, err := s.Kube.UpdateKusoServiceWithRetry(ctx, ns, target.Name, func(c *kube.KusoService) error {
 			if c.ResourceVersion != seen {
 				return fmt.Errorf("%w: %s changed", ErrConflict, c.Name)
 			}
-			delete(c.Annotations, annRenamedFrom)
-			delete(c.Annotations, annRenameClaim)
-			delete(c.Annotations, annRenameClaimBy)
-			return nil
+			return dropRenameMarkers(c)
 		})
 		return err
 	case err != nil:
+		return err
+	case old.CreationTimestamp.After(target.CreationTimestamp.Time):
+		// The copy is made while the original is there, so this is another
+		// service that took the name: the rename was finished long ago.
+		_, err := s.Kube.UpdateKusoServiceWithRetry(ctx, ns, target.Name, dropRenameMarkers)
 		return err
 	case old.Annotations[kube.AnnotationRenamedTo] == to:
 		res, err := s.RenameService(ctx, project, from, to)

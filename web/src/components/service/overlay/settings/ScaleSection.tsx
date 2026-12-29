@@ -222,8 +222,8 @@ export function ScaleSection({
       {project && service && <ServiceCost project={project} service={service} />}
       {showAdvanced && (
         <div className="space-y-5 border-t border-[var(--border-subtle)] pt-5">
-          <Field label="CPU target" hint="Add an instance once average CPU passes this." htmlFor="scale-cpu">
-            <WithSuffix suffix="%">{num("scaleCPU", "scale-cpu", { min: 1, max: 100 })}</WithSuffix>
+          <Field label="CPU target" hint="Add an instance once average CPU passes this share of the CPU each one reserves. Above 100% is fine when little is reserved." htmlFor="scale-cpu">
+            <WithSuffix suffix="%">{num("scaleCPU", "scale-cpu", { min: 1, max: 1000 })}</WithSuffix>
           </Field>
           {autoscales && (
             <FieldGrid cols={3}>

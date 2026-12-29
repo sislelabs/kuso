@@ -130,3 +130,30 @@ func TestRepoIdentity_AmbiguousURLsNeverMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitRepoURLCredentials(t *testing.T) {
+	for raw, want := range map[string][3]string{
+		"https://gitlab+deploy-token-1:gldt@gitlab.com/o/r": {"https://gitlab.com/o/r", "gitlab+deploy-token-1", "gldt"},
+		"https://ghp_x@github.com/o/r":                      {"https://github.com/o/r", "", "ghp_x"},
+		"https://ghp_x:x-oauth-basic@github.com/o/r":        {"https://github.com/o/r", "", "ghp_x"},
+		"https://github.com/o/r":                            {"https://github.com/o/r", "", ""},
+		"git@github.com:o/r":                                {"git@github.com:o/r", "", ""},
+	} {
+		c, u, tok := SplitRepoURLCredentials(raw)
+		if got := [3]string{c, u, tok}; got != want {
+			t.Errorf("%s: %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestSubmoduleRepos(t *testing.T) {
+	got, err := SubmoduleRepos("https://github.com/Acme/web.git", []string{"acme/proto", "acme/lib.git", "acme/web", "acme/lib"})
+	if err != nil || len(got) != 2 || got[0] != "acme/lib" || got[1] != "acme/proto" {
+		t.Errorf("got %v, %v", got, err)
+	}
+	for _, bad := range []string{"other/lib", "lib", "acme/../other/lib", "acme/li'b", "https://github.com/acme/lib"} {
+		if got, err := SubmoduleRepos("https://github.com/acme/web", []string{bad}); err == nil {
+			t.Errorf("%q accepted as %v", bad, got)
+		}
+	}
+}

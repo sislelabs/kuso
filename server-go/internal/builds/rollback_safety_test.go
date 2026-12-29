@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"strings"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -166,7 +167,7 @@ type stubRecordLookup map[string]stubRecord
 
 func (m stubRecordLookup) GetBuildImage(_ context.Context, _ string, name string) (ArchivedBuildImage, bool, error) {
 	r, ok := m[name]
-	out := ArchivedBuildImage{Repo: r.repo, Tag: r.tag, Phase: r.phase, Branch: r.branch,
+	out := ArchivedBuildImage{Service: r.repo[strings.LastIndex(r.repo, "/")+1:], Repo: r.repo, Tag: r.tag, Phase: r.phase, Branch: r.branch,
 		PreviewPR: r.previewPR, TargetEnv: r.targetEnv}
 	if r.previewEnv != unrecorded {
 		out.PreviewEnv = &r.previewEnv

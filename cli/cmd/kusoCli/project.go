@@ -960,7 +960,9 @@ resource names are immutable, so the operation has real cost:
   - the service's copies in other environments (staging) go with it; they
     keep their own names and addresses
   - a deploy hook moves too, but its URL changes: paste the new one
-  - in-flight builds keyed on the old name finish but don't promote
+  - it waits for no build: while one runs, the rename is refused
+  - build history, logs, errors, requests and usage follow to the new name,
+    and you can still roll back to builds from before
   - preview envs are dropped (they regenerate on the next PR event)`,
 	Example: `  kuso project service rename beacon api web
   kuso project service rename beacon worker queue --yes`,
@@ -1166,7 +1168,7 @@ Settings → Source / Networking flow.
   --size medium                 # apply a pod-size preset's requests/limits (none clears)
   --memory-limit 1536Mi         # set one quantity, keeping the rest
   --memory-request 256Mi --cpu-request 100m
-  --target-cpu 70               # autoscaler CPU target (% of request)
+  --target-cpu 70               # autoscaler CPU target (% of request, may be above 100)
   --command ./worker            # replace the run argv ('' clears)
   --dockerfile Dockerfile.prod  # Dockerfile name relative to the repo path
   --release-cmd 'npm run migrate' --release-timeout 300   # pre-deploy hook
@@ -1521,6 +1523,9 @@ Secret and never returns it. Supply it via --repo-token, on stdin with
 			return fmt.Errorf("patch service: %w", imageCheckHint(err))
 		}
 		fmt.Printf("service %s/%s updated\n", args[0], args[1])
+		if warn := resp.Header().Get("X-Kuso-Warning"); warn != "" {
+			fmt.Fprintln(cmd.ErrOrStderr(), "warning: "+warn)
+		}
 		if req.Command != nil && len(*req.Command) > 0 {
 			fmt.Printf("  command: %s\n", shellArgv(*req.Command))
 		}
@@ -2428,7 +2433,7 @@ func init() {
 	serviceSetCmd.Flags().StringVar(&serviceSetStrictBuildSecrets, "strict-build-secrets", "", strictBuildSecretsHelp)
 	serviceSetCmd.Flags().StringVar(&serviceSetAutoDeploy, "auto-deploy", "", "build on GitHub pushes (on|off); off pauses push deploys, manual deploys still work")
 	serviceSetCmd.Flags().BoolVar(&serviceSkipImageCheck, "skip-image-check", false, "don't ask the registry whether the image exists")
-	serviceSetCmd.Flags().IntVar(&serviceSetMinReplicas, "replicas", 0, "set minimum replica count (HPA min), at least 1 and not above the maximum; going from 1 to 2+ or back replaces every pod, since spreading across nodes turns on or off")
+	serviceSetCmd.Flags().IntVar(&serviceSetMinReplicas, "replicas", 0, "set minimum replica count (HPA min), at least 1 and not above the maximum; going from 1 to 2+ or back replaces every pod, since spreading across nodes turns on or off (with a minimum of 1, pods added by autoscaling only prefer different nodes)")
 	serviceSetCmd.Flags().IntVar(&serviceSetMaxReplicas, "max-replicas", 0, "set maximum replica count (HPA max), at least 1")
 	serviceSetCmd.Flags().IntVar(&serviceSetScaleUpWindow, "scale-up-stabilization", 0, "seconds the autoscaler waits before adding pods (0-3600, default 120; -1 resets)")
 	serviceSetCmd.Flags().IntVar(&serviceSetScaleUpPods, "scale-up-pods", 0, "pods the autoscaler may add per 60s (1-100, default 1; 0 resets)")
@@ -2546,7 +2551,7 @@ func init() {
 	serviceSetTopCmd.Flags().StringVar(&serviceSetStrictBuildSecrets, "strict-build-secrets", "", strictBuildSecretsHelp)
 	serviceSetTopCmd.Flags().StringVar(&serviceSetAutoDeploy, "auto-deploy", "", "build on GitHub pushes (on|off); off pauses push deploys, manual deploys still work")
 	serviceSetTopCmd.Flags().BoolVar(&serviceSkipImageCheck, "skip-image-check", false, "don't ask the registry whether the image exists")
-	serviceSetTopCmd.Flags().IntVar(&serviceSetMinReplicas, "replicas", 0, "set minimum replica count (HPA min), at least 1 and not above the maximum; going from 1 to 2+ or back replaces every pod, since spreading across nodes turns on or off")
+	serviceSetTopCmd.Flags().IntVar(&serviceSetMinReplicas, "replicas", 0, "set minimum replica count (HPA min), at least 1 and not above the maximum; going from 1 to 2+ or back replaces every pod, since spreading across nodes turns on or off (with a minimum of 1, pods added by autoscaling only prefer different nodes)")
 	serviceSetTopCmd.Flags().IntVar(&serviceSetMaxReplicas, "max-replicas", 0, "set maximum replica count (HPA max), at least 1")
 	serviceSetTopCmd.Flags().IntVar(&serviceSetScaleUpWindow, "scale-up-stabilization", 0, "seconds the autoscaler waits before adding pods (0-3600, default 120; -1 resets)")
 	serviceSetTopCmd.Flags().IntVar(&serviceSetScaleUpPods, "scale-up-pods", 0, "pods the autoscaler may add per 60s (1-100, default 1; 0 resets)")

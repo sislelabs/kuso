@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"reflect"
@@ -206,6 +207,52 @@ func validatePort(p int32, allowZero bool) error {
 	return nil
 }
 
+// maxTargetCPU only keeps typos out. The target is a percentage of what a pod
+// reserves, not of a core, so a service that reserves little needs one well
+// above 100.
+const maxTargetCPU = 1000
+
+func validateTargetCPU(v int) error {
+	if v < 0 || v > maxTargetCPU {
+		return fmt.Errorf("%w: scale.targetCPU must be 0-%d (percent of the CPU a pod reserves)", ErrInvalid, maxTargetCPU)
+	}
+	return nil
+}
+
+// defaultAutoscaleCPU is the request the chart gives an autoscaled pod that
+// has none.
+const defaultAutoscaleCPU = "100m"
+
+// ScaleTriggerWarning says when a change of the CPU reservation makes pods be
+// added at much less CPU use than before: the autoscaler's target is a
+// percentage of the reservation, so lowering one lowers the other. "" when it
+// doesn't.
+func ScaleTriggerWarning(resBefore, resAfter map[string]any, before, after *kube.KusoScaleSpec) string {
+	trigger := func(res map[string]any, sc *kube.KusoScaleSpec) (request, at int64, ok bool) {
+		if sc == nil || sc.Max <= max(sc.MinValue(), 1) {
+			return 0, 0, false
+		}
+		requests, _ := res["requests"].(map[string]any)
+		raw := defaultAutoscaleCPU
+		if v := requests["cpu"]; v != nil {
+			raw = fmt.Sprint(v)
+		}
+		q, err := resource.ParseQuantity(raw)
+		if err != nil || q.MilliValue() <= 0 {
+			return 0, 0, false
+		}
+		return q.MilliValue(), q.MilliValue() * int64(cmp.Or(sc.TargetCPU, 70)) / 100, true
+	}
+	wasReq, was, ok1 := trigger(resBefore, before)
+	isReq, is, ok2 := trigger(resAfter, after)
+	if !ok1 || !ok2 || isReq >= wasReq || is*4 > was*3 {
+		return ""
+	}
+	same := min((was*100+isReq-1)/isReq, maxTargetCPU)
+	return fmt.Sprintf("each pod now reserves %dm CPU instead of %dm, so pods are added once they use %dm on average, before it was %dm; a CPU target of %d%% keeps it where it was",
+		isReq, wasReq, is, was, same)
+}
+
 func validateScalePatch(sc *PatchScaleRequest) error {
 	if sc == nil {
 		return nil
@@ -219,8 +266,10 @@ func validateScalePatch(sc *PatchScaleRequest) error {
 	if sc.Min != nil && sc.Max != nil && *sc.Max > 0 && *sc.Max < *sc.Min {
 		return fmt.Errorf("%w: scale.max (%d) must be >= scale.min (%d)", ErrInvalid, *sc.Max, *sc.Min)
 	}
-	if sc.TargetCPU != nil && (*sc.TargetCPU < 0 || *sc.TargetCPU > 100) {
-		return fmt.Errorf("%w: scale.targetCPU must be 0-100", ErrInvalid)
+	if sc.TargetCPU != nil {
+		if err := validateTargetCPU(*sc.TargetCPU); err != nil {
+			return err
+		}
 	}
 	// -1 on a window is the patch-only "clear the override" value.
 	for name, v := range map[string]*int{
@@ -779,8 +828,37 @@ func validateResources(res map[string]any, sc *kube.KusoScaleSpec) error {
 	requests, _ := res["requests"].(map[string]any)
 	limits, _ := res["limits"].(map[string]any)
 	if v := limits["cpu"]; v != nil && requests["cpu"] == nil {
-		if q, err := resource.ParseQuantity(fmt.Sprint(v)); err == nil && q.Cmp(resource.MustParse("100m")) < 0 {
+		if q, err := resource.ParseQuantity(fmt.Sprint(v)); err == nil && q.Cmp(resource.MustParse(defaultAutoscaleCPU)) < 0 {
 			return fmt.Errorf("%w: resources: autoscaling (scale.max above scale.min) asks for 100m CPU when no request is set, above the cpu limit (%s); set resources.requests.cpu, or raise resources.limits.cpu", ErrInvalid, q.String())
+		}
+	}
+	return nil
+}
+
+// checkDefaultLimits refuses a request above the limit the project's own
+// namespace gives a container that names none: Kubernetes fills that limit
+// in and then rejects the pod, so the new version never starts. What was
+// already stored is no reason to refuse an edit.
+func (s *Service) checkDefaultLimits(proj *kube.KusoProject, before, after map[string]any) error {
+	if proj == nil || proj.Spec.Quota == nil || proj.Spec.Quota.Enabled == nil || !*proj.Spec.Quota.Enabled ||
+		proj.Spec.Namespace == "" || proj.Spec.Namespace == s.Namespace || reflect.DeepEqual(before, after) {
+		return nil
+	}
+	requests, _ := after["requests"].(map[string]any)
+	limits, _ := after["limits"].(map[string]any)
+	for _, r := range []struct{ name, limit string }{
+		// The fallbacks are kusoproject's values.yaml.
+		{"cpu", cmp.Or(proj.Spec.Quota.DefaultPodCPULimit, "1")},
+		{"memory", cmp.Or(proj.Spec.Quota.DefaultPodMemoryLimit, "1Gi")},
+	} {
+		if requests[r.name] == nil || limits[r.name] != nil {
+			continue
+		}
+		request, err := resource.ParseQuantity(fmt.Sprint(requests[r.name]))
+		limit, lerr := resource.ParseQuantity(r.limit)
+		if err == nil && lerr == nil && request.Cmp(limit) > 0 {
+			return fmt.Errorf("%w: resources: the %s request (%s) is above the project's default %s limit (%s), which applies because resources.limits.%s is not set; set it to at least %s",
+				ErrInvalid, r.name, request.String(), r.name, limit.String(), r.name, request.String())
 		}
 	}
 	return nil

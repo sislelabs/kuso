@@ -3,6 +3,7 @@ package kusoCli
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 
@@ -186,6 +187,9 @@ func patchEnvOverrides(project, service, env, output string, req kusoApi.PatchEn
 	resp, err := api.PatchEnvOverrides(project, service, env, req)
 	if err := checkRespErr(resp, err); err != nil {
 		return fmt.Errorf("change overrides: %w", err)
+	}
+	if warn := resp.Header().Get("X-Kuso-Warning"); warn != "" {
+		fmt.Fprintln(os.Stderr, "warning: "+warn)
 	}
 	return printEnvOverrides(resp.Body(), output)
 }

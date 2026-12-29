@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"testing"
+	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
@@ -140,5 +141,13 @@ func TestReconcile_ReleaseOutcome(t *testing.T) {
 				t.Errorf("expected exactly one Notify call, got %+v", notified)
 			}
 		})
+	}
+}
+
+// A fixed 30 minutes ended the watch while a longer hook still ran.
+func TestReleaseTimeoutOutlastsTheHook(t *testing.T) {
+	e := &kube.KusoEnvironment{Spec: kube.KusoEnvironmentSpec{Release: &kube.KusoReleaseSpec{TimeoutSeconds: 3600}}}
+	if got := releaseTimeout(e); got <= time.Hour {
+		t.Errorf("watch ends after %s, the hook may run an hour", got)
 	}
 }

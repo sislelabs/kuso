@@ -139,6 +139,11 @@ spec:
                     Render enableServiceLinks=false on the pod (no Docker-link
                     env vars for every Service in the namespace). Set by
                     kuso-server on env CRs it creates.
+                waitScript:
+                  type: integer
+                  description: >-
+                    Which wait-for-addons script the pod runs; 0 is the one
+                    from before the field. Set by kuso-server.
                 ephemeralStorageLimit:
                   type: string
                   description: >-
@@ -175,6 +180,10 @@ spec:
                     # while digestRef == "<repository>:<tag>".
                     digest: { type: string }
                     digestRef: { type: string }
+                    # CPU architectures the image runs on; used while archRef names
+                    # "<repository>:<tag>", like digestRef.
+                    archs: { type: array, items: { type: string } }
+                    archRef: { type: string }
                 pendingImage:
                   type: object
                   description: >-
@@ -189,9 +198,17 @@ spec:
                     pullSecret: { type: string } # dockerconfigjson Secret (project registry credential)
                     digest: { type: string }
                     digestRef: { type: string }
+                    # CPU architectures the image runs on; used while archRef names
+                    # "<repository>:<tag>", like digestRef.
+                    archs: { type: array, items: { type: string } }
+                    archRef: { type: string }
                 port:
                   type: integer
                   format: int32
+                stopGraceSeconds:
+                  type: integer
+                  minimum: 0
+                  description: Propagated from KusoService.spec.stopGraceSeconds.
                 tcpLiveness:
                   type: boolean
                   description: Propagated from KusoService.spec.tcpLiveness.
@@ -209,6 +226,8 @@ spec:
                     periodSeconds: { type: integer }
                     timeoutSeconds: { type: integer }
                     failureThreshold: { type: integer }
+                    livenessPath: { type: string }
+                    livenessFailureThreshold: { type: integer }
                 replicaCount:
                   type: integer
                   default: 1
@@ -229,6 +248,9 @@ spec:
                     How multi-replica pods spread across nodes. "hard" =
                     topologySpreadConstraints DoNotSchedule (replicas forced onto
                     distinct nodes); "soft"/"" = ScheduleAnyway (single-node safe).
+                    Enforced only from 2 fixed or minimum replicas; an
+                    autoscaled service with a minimum of 1 only prefers
+                    different nodes.
                     Server-managed from the live schedulable-node count.
                 requestLimits:
                   type: object

@@ -534,7 +534,7 @@ func (r *Runner) buildJob(env *kube.KusoEnvironment, image *kube.KusoImage, name
 		podLabels[k] = v
 	}
 
-	nodeSelector, affinity, tolerations := PlacementScheduling(env.Spec.Placement)
+	nodeSelector, affinity, tolerations := PlacementScheduling(env.Spec.Placement, image.RunsOn())
 	fileVolumes, fileMounts := envFileVolumes(env)
 
 	backoff := int32(0) // One shot — never retry a failed migration.

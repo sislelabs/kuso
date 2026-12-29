@@ -24,9 +24,10 @@ import (
 // the routes: a request that may not change production can't write what
 // production runs with, whichever route or service the write came from.
 
-// servingFields are what deploying, rolling back and waking change.
+// servingFields are what deploying, rolling back and waking change. waitScript
+// is a version number kuso-server writes along with a new image.
 var servingFields = map[schema.GroupVersionResource][]string{
-	kube.GVREnvironments: {"image", "pendingImage", "replicaCount", "sleep"},
+	kube.GVREnvironments: {"image", "pendingImage", "replicaCount", "sleep", "waitScript"},
 	kube.GVRServices:     {"image"},
 }
 

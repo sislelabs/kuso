@@ -9,9 +9,14 @@ const NUM_FIELDS = [
   ["hcPeriod", "periodSeconds", "Check interval", 300],
   ["hcTimeout", "timeoutSeconds", "Timeout", 60],
   ["hcThreshold", "failureThreshold", "Failure threshold", 30],
+  ["hcLivenessThreshold", "livenessFailureThreshold", "Failures before a restart", 120],
 ] as const;
 
-const HC_FIELDS = ["hcEnabled", "hcPath", "hcPort", "hcDelay", "hcPeriod", "hcTimeout", "hcThreshold"] as const;
+const HC_FIELDS = ["hcEnabled", "hcPath", "hcPort", "hcDelay", "hcPeriod", "hcTimeout", "hcThreshold", "hcLivenessPath", "hcLivenessThreshold"] as const;
+
+function validPath(p: string): boolean {
+  return p.startsWith("/") && !p.startsWith("//") && !/\s|\\/.test(p) && p.length <= 512;
+}
 
 // healthcheckPatch mirrors the server's normalizeHealthcheck so a bad value
 // fails in the form, not as a 400. The server replaces the block wholesale,
@@ -26,10 +31,15 @@ export function healthcheckPatch(
   }
   const path = state.hcPath.trim();
   if (!path) return { error: "Health check path is required, e.g. /health" };
-  if (!path.startsWith("/") || path.startsWith("//") || /\s|\\/.test(path) || path.length > 512) {
+  if (!validPath(path)) {
     return { error: "Health check path must start with a single / and contain no spaces" };
   }
   const out: HealthcheckBody = { path };
+  const livenessPath = state.hcLivenessPath.trim();
+  if (livenessPath) {
+    if (!validPath(livenessPath)) return { error: "Restart path must start with a single / and contain no spaces" };
+    out.livenessPath = livenessPath;
+  }
   if (state.hcPort.trim()) {
     const port = Number(state.hcPort);
     if (!Number.isInteger(port) || port < 1 || port > 65535) {
@@ -46,20 +56,24 @@ export function healthcheckPatch(
     }
     out[key] = n;
   }
+  // The server keeps the saved threshold when none is sent.
+  if (!state.hcLivenessThreshold.trim() && base.hcLivenessThreshold.trim()) {
+    out.livenessFailureThreshold = out.failureThreshold ?? HC_DEFAULTS.threshold;
+  }
   const period = out.periodSeconds ?? HC_DEFAULTS.period;
   const timeout = out.timeoutSeconds ?? HC_DEFAULTS.timeout;
   if (timeout > period) return { error: "Timeout can't be longer than the check interval" };
   return { healthcheck: out };
 }
 
-// secondsUntilRestart is how long a pod that stops answering keeps getting
-// traffic before it's pulled and restarted.
+// secondsUntilRestart is how long a pod may stop answering before it is
+// restarted.
 export function secondsUntilRestart(state: FormState): number {
   const n = (v: string, d: number) => {
     const x = Number(v);
     return v.trim() && Number.isFinite(x) && x > 0 ? x : d;
   };
-  return n(state.hcPeriod, HC_DEFAULTS.period) * n(state.hcThreshold, HC_DEFAULTS.threshold);
+  return n(state.hcPeriod, HC_DEFAULTS.period) * n(state.hcLivenessThreshold, n(state.hcThreshold, HC_DEFAULTS.threshold));
 }
 
 export function describeHealthcheck(s: FormState): string {
@@ -71,6 +85,8 @@ export function describeHealthcheck(s: FormState): string {
     s.hcPeriod.trim() && `every ${s.hcPeriod.trim()}s`,
     s.hcTimeout.trim() && `timeout ${s.hcTimeout.trim()}s`,
     s.hcThreshold.trim() && `${s.hcThreshold.trim()} failures`,
+    s.hcLivenessPath.trim() && `restarts on ${s.hcLivenessPath.trim()}`,
+    s.hcLivenessThreshold.trim() && `restart after ${s.hcLivenessThreshold.trim()} failures`,
   ]
     .filter(Boolean)
     .join(", ");

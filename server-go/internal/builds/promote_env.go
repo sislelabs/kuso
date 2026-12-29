@@ -258,6 +258,7 @@ func (s *Service) followSource(ctx context.Context, ns, worker, source string, i
 		}
 		pinned := img
 		e.Spec.Image = &pinned
+		e.Spec.WaitScript = kube.CurrentWaitScript
 		if build != "" {
 			if e.Annotations == nil {
 				e.Annotations = map[string]string{}

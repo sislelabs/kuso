@@ -76,6 +76,9 @@ func (h *ProjectsHandler) PatchEnvOverrides(w http.ResponseWriter, r *http.Reque
 		h.fail(w, "patch env overrides", err)
 		return
 	}
+	if out.Warning != "" {
+		setWarning(w, []string{out.Warning})
+	}
 	h.auditEnvAccess(r, "environment.overrides.set", project, service,
 		fmt.Sprintf("overrides of %s/%s env %s now %s", project, service, env, overrideSummary(out)))
 	if !callerCanReadSecrets(ctx, h.DB, project) {

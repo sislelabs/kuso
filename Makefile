@@ -320,7 +320,7 @@ backup-image:
 .PHONY: updater-image
 UPDATER_VERSION ?= v0.4.2
 updater-image:
-	@docker buildx build --platform linux/amd64 --push \
+	@docker buildx build --platform linux/amd64,linux/arm64 --push \
 		-t ghcr.io/sislelabs/kuso-updater:$(UPDATER_VERSION) \
 		-t ghcr.io/sislelabs/kuso-updater:latest \
 		-f build/updater/Dockerfile build/updater

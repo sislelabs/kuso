@@ -40,6 +40,7 @@ export interface FormState {
   repoURL: string;
   repoBranch: string;
   repoPath: string;
+  privateSubmodules: string;
   repoInstallationID: number; // 0 = unchanged / inherit
   // repoProvider is the git-host override. "" = auto (server infers from
   // the URL host: gitlab.* → gitlab, else github). "github" | "gitlab"
@@ -135,6 +136,9 @@ export interface FormState {
   hcPeriod: string;
   hcTimeout: string;
   hcThreshold: string;
+  hcLivenessPath: string;
+  hcLivenessThreshold: string;
+  stopGrace: string;
   // Release hook — a one-off Job that runs before each deploy is
   // promoted (migrations etc). releaseCommand is the argv as command
   // text (lib/command); empty = no hook. releaseTimeout
@@ -221,6 +225,7 @@ export function fromSvc(svc?: KusoService): FormState {
     repoURL: repo?.url ?? "",
     repoBranch: repo?.defaultBranch ?? "",
     repoPath: repo?.path && repo.path !== "." ? repo.path : "",
+    privateSubmodules: (repo?.privateSubmodules ?? []).join(", "),
     repoInstallationID: ghSpec?.installationId ?? 0,
     repoProvider,
     // Write-only — never returned by the server, so always blank on load.
@@ -285,6 +290,9 @@ export function fromSvc(svc?: KusoService): FormState {
     hcPeriod: numStr(svc?.spec.healthcheck?.periodSeconds),
     hcTimeout: numStr(svc?.spec.healthcheck?.timeoutSeconds),
     hcThreshold: numStr(svc?.spec.healthcheck?.failureThreshold),
+    hcLivenessPath: svc?.spec.healthcheck?.livenessPath ?? "",
+    hcLivenessThreshold: numStr(svc?.spec.healthcheck?.livenessFailureThreshold),
+    stopGrace: numStr(svc?.spec.stopGraceSeconds),
     releaseCommand: formatCommand(svc?.spec.release?.command ?? []),
     releaseTimeout: svc?.spec.release?.timeoutSeconds ? String(svc.spec.release.timeoutSeconds) : "",
     releaseRehearse: !!svc?.spec.release?.rehearse,

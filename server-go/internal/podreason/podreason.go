@@ -108,6 +108,17 @@ type Issue struct {
 	Pod string
 }
 
+// PlacementGrace is how long a pod may wait for a node before that is a
+// failure: services rolling together free each other's room in seconds, and a
+// node autoscaler needs a minute or two.
+const PlacementGrace = 2 * time.Minute
+
+// AwaitingPlacement: no node has room yet, but it is too early to call that
+// a failure.
+func (i *Issue) AwaitingPlacement(now time.Time) bool {
+	return i != nil && i.Kind == KindUnschedulable && now.Sub(i.Since) < PlacementGrace
+}
+
 // WaitingKind is the Kind of a container waiting on reason when it won't start
 // without help, "" while it is only starting.
 func WaitingKind(reason string) string {
@@ -132,6 +143,9 @@ func Summarize(reason, message string) string {
 		// The kubelet alternates between these two while retrying, and only
 		// ErrImagePull carries the registry's reason, so the summary stays
 		// generic and the specific cause lives in the raw message.
+		if noArchVariant(message) {
+			return "The image has no build for this node's CPU; use an image built for it, or run this on another node"
+		}
 		return "The image can't be pulled (check the image name, tag and registry access)"
 	case "InvalidImageName":
 		return "The image name is invalid"
@@ -294,7 +308,11 @@ func ForPod(p *corev1.Pod, now time.Time) *Issue {
 	}
 	for _, c := range p.Status.Conditions {
 		if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse && c.Reason == "Unschedulable" {
-			return &Issue{Kind: KindUnschedulable, Summary: SummarizeScheduling(c.Message), Message: rawOf(c.Reason, c.Message), Since: timeOr(c.LastTransitionTime, p.CreationTimestamp)}
+			summary := archSummary(p)
+			if summary == "" {
+				summary = SummarizeScheduling(c.Message)
+			}
+			return &Issue{Kind: KindUnschedulable, Summary: summary, Message: rawOf(c.Reason, c.Message), Since: timeOr(c.LastTransitionTime, p.CreationTimestamp)}
 		}
 	}
 	if podReady(p) {

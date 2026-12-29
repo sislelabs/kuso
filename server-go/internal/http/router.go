@@ -954,7 +954,7 @@ func mountAuthenticatedRoutes(
 		}
 		// Mounted even without an updater: GET /api/system/version still
 		// reports the running version, and the write routes answer 503.
-		upH := &httphandlers.UpdaterHandler{Svc: d.Updater, Audit: d.Audit, Logger: d.Logger}
+		upH := &httphandlers.UpdaterHandler{Svc: d.Updater, Audit: d.Audit, Logger: d.Logger, Kube: d.Kube, Namespace: d.Namespace}
 		upH.Mount(r)
 		if ghHandler != nil {
 			ghHandler.MountAuthed(r)

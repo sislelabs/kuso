@@ -176,3 +176,27 @@ func TestCreateEnvGroup_ClonesEveryServiceCron(t *testing.T) {
 		t.Fatalf("got %d crons, want 5 (3 seeded + 2 clones; the http cron is project-scoped)", len(all))
 	}
 }
+
+// "bar" of project foo and "api" of project foo-bar share the CR name
+// prefix, so a guessed name reached the other project's env.
+func TestSetServiceBranchInEnv_RefusesAnotherProjectsEnv(t *testing.T) {
+	other := &kube.KusoEnvironment{
+		ObjectMeta: metav1.ObjectMeta{
+			Name: "foo-bar-api-staging-staging", Namespace: "kuso",
+			Labels: map[string]string{labelProject: "foo-bar", labelEnv: "staging"},
+		},
+		Spec: kube.KusoEnvironmentSpec{Project: "foo-bar", Service: "foo-bar-api-staging", Branch: "dev"},
+	}
+	s := fakeService(t, seedProject("foo", kube.KusoProjectSpec{}), seedProject("foo-bar", kube.KusoProjectSpec{}),
+		typedSeed(kube.GVREnvironments, "KusoEnvironment", other.Name, other))
+	ctx := context.Background()
+	if err := s.SetServiceBranchInEnv(ctx, "foo", "staging", "bar-api", "evil"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+	if err := s.setEnvBranch(ctx, nil, "kuso", "foo", other.Name, "evil"); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("setEnvBranch by name: err = %v, want ErrNotFound", err)
+	}
+	if got, _ := s.Kube.GetKusoEnvironment(ctx, "kuso", other.Name); got.Spec.Branch != "dev" {
+		t.Fatalf("foo-bar's branch changed to %q", got.Spec.Branch)
+	}
+}

@@ -48,7 +48,7 @@ services:
   # Holds host-arch builds of the ghcr.io/sislelabs/* images platform Jobs
   # run (backup, env-detect, nixpacks). The node's containerd tries it
   # before ghcr.io (registries.yaml), so imagePullPolicy: Always pulls
-  # get the arm64 build instead of the amd64-only release image. Anything
+  # get the build from this tree instead of the release image. Anything
   # it doesn't hold falls through to ghcr.io.
   mirror:
     image: registry:3.1.5

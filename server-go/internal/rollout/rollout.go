@@ -195,6 +195,8 @@ func Analyze(pods []*corev1.Pod, hc *kube.KusoHealthcheck, deadlineExceeded bool
 		f := out
 		f.NewPod, f.Since = p.Name, p.CreationTimestamp.Time
 		switch {
+		case issue.AwaitingPlacement(now):
+			continue
 		case issue != nil && issue.Kind == podreason.KindImagePull:
 			f.PullCause = PullCause(issue.Message)
 			f.Kind, f.Cause = KindImagePull, PullFailureCause(f.PullCause, f.NewImage)

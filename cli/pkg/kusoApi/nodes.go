@@ -28,6 +28,7 @@ type NodeSummary struct {
 	Roles       []string          `json:"roles"`
 	Region      string            `json:"region,omitempty"`
 	Zone        string            `json:"zone,omitempty"`
+	Arch        string            `json:"arch,omitempty"`
 	KusoLabels  map[string]string `json:"kusoLabels"`
 	Schedulable bool              `json:"schedulable"`
 	Unreachable bool              `json:"unreachable,omitempty"`
@@ -39,6 +40,8 @@ type NodeSummary struct {
 	MemUsageBytes    int64 `json:"memUsageBytes"`
 	// A pod is scheduled against what the node's pods request out of what
 	// it allows, not against what is in use.
+	CPUAllocatableMilli int64 `json:"cpuAllocatableMilli"`
+	CPURequestedMilli   int64 `json:"cpuRequestedMilli"`
 	MemAllocatableBytes int64 `json:"memAllocatableBytes"`
 	MemRequestedBytes   int64 `json:"memRequestedBytes"`
 	DiskCapacityBytes   int64 `json:"diskCapacityBytes"`

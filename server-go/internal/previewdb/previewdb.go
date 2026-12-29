@@ -282,8 +282,16 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 		// as-is and only re-seeded on an explicit Resync.
 		created := false
 		existing, _ := c.Kube.GetKusoAddon(ctx, ns, cloneFQN)
-		if opts.preview() && existing != nil && existing.DeletionTimestamp != nil {
-			existing = c.awaitCloneDeleted(ctx, ns, cloneFQN)
+		if existing != nil && existing.DeletionTimestamp != nil {
+			// A person is waiting for a named env; a PR's preview has time.
+			wait := cloneTeardownWait
+			if !opts.preview() {
+				wait = namedCloneTeardownWait
+			}
+			if existing = c.awaitCloneDeleted(ctx, ns, cloneFQN, wait); existing != nil && existing.DeletionTimestamp != nil {
+				return nil, nil, fmt.Errorf("%w: the environment's previous copy of %s (%s) is still being deleted; try again in a minute",
+					addons.ErrConflict, shortSrc, cloneFQN)
+			}
 		}
 		// Only adopt a CR that was minted as THIS env's clone. A project
 		// addon that merely sits at the clone's name (db-staging,
@@ -410,10 +418,13 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 // previous clone of the same name to end.
 const cloneTeardownWait = 90 * time.Second
 
-// awaitCloneDeleted returns nil once the closed PR's clone is gone, else what
+// namedCloneTeardownWait is cloneTeardownWait for a recreated named env.
+const namedCloneTeardownWait = 20 * time.Second
+
+// awaitCloneDeleted returns nil once the old env's clone is gone, else what
 // is still there.
-func (c *Cloner) awaitCloneDeleted(ctx context.Context, ns, cloneFQN string) *kube.KusoAddon {
-	deadline := time.Now().Add(cloneTeardownWait)
+func (c *Cloner) awaitCloneDeleted(ctx context.Context, ns, cloneFQN string, wait time.Duration) *kube.KusoAddon {
+	deadline := time.Now().Add(wait)
 	for {
 		a, err := c.Kube.GetKusoAddon(ctx, ns, cloneFQN)
 		if apierrors.IsNotFound(err) {

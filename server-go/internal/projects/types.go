@@ -125,6 +125,8 @@ type CreateServiceRequest struct {
 	Files []kube.KusoFile `json:"files,omitempty"`
 	// Healthcheck sets the HTTP health check at creation.
 	Healthcheck *kube.KusoHealthcheck `json:"healthcheck,omitempty"`
+	// StopGraceSeconds is how long a pod may finish its work after SIGTERM.
+	StopGraceSeconds int `json:"stopGraceSeconds,omitempty"`
 	// Previews and DependencyUpdates are what PatchServiceRequest takes.
 	// kuso.yml only.
 	Previews          *PatchPreviewsRequest   `json:"-"`

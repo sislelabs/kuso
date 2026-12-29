@@ -4,8 +4,13 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	kubefake "k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/builds"
 	"kuso/server/internal/imagecheck"
@@ -147,7 +152,7 @@ func TestDeployEnvImage_StagingFirstThenPromote(t *testing.T) {
 	if svc.Spec.Image.Tag != "v2" {
 		t.Errorf("service spec image %s, want production's", svc.Spec.Image.Tag)
 	}
-	if !reflect.DeepEqual(follow.followed, []string{"alpha-web-staging=ghcr.io/acme/web:v2", "alpha-web-production=ghcr.io/acme/web:v2"}) {
+	if !reflect.DeepEqual(follow.followed, []string{"alpha-web-staging=ghcr.io/acme/web:v2", "alpha-web-production=ghcr.io/acme/web:v1.1", "alpha-web-production=ghcr.io/acme/web:v2"}) {
 		t.Errorf("followed %v", follow.followed)
 	}
 
@@ -358,5 +363,56 @@ func TestDeployEnvImage_EnvGroup(t *testing.T) {
 	}
 	if got := envByName(t, s, "alpha", "web")["alpha-web-production"].Spec.Image.Tag; got != "v2" {
 		t.Errorf("production %s", got)
+	}
+}
+
+// Bumping the service's own image left its crons and workers on the old one.
+// An env that holds the image behind its release hook must not lead them.
+func TestPatchServiceImageMovesWhatFollowsIt(t *testing.T) {
+	for _, hook := range []bool{false, true} {
+		s := imageDeployService(t, nil, nil)
+		if hook {
+			if _, err := s.PatchService(context.Background(), "alpha", "web", PatchServiceRequest{Release: &PatchReleaseRequest{Command: []string{"migrate"}}}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		follow := &fakePromotions{}
+		s.Promotions = follow
+		if _, err := s.PatchService(context.Background(), "alpha", "web", PatchServiceRequest{Image: &ServiceImageSpec{Repository: "ghcr.io/acme/web", Tag: "9.9"}}); err != nil {
+			t.Fatal(err)
+		}
+		led := slices.Contains(follow.followed, "alpha-web-production=ghcr.io/acme/web:9.9")
+		if led == hook {
+			t.Errorf("release hook %v: followed %v", hook, follow.followed)
+		}
+	}
+}
+
+type archRegistry struct {
+	fakeRegistry
+	archs []string
+}
+
+func (r *archRegistry) Archs(context.Context, string, string, []byte) []string { return r.archs }
+
+func TestDeployEnvImage_RecordsAndChecksTheArch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := imageDeployService(t, nil, nil)
+	s.Kube.Clientset = kubefake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "a", Labels: map[string]string{corev1.LabelArchStable: "arm64"}}})
+	s.Images = &archRegistry{archs: []string{"amd64"}}
+	if _, err := s.DeployEnvImage(ctx, "alpha", "web", "staging", DeployImageRequest{Tag: "v2"}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "built for amd64, and this cluster only has arm64") {
+		t.Fatalf("an image no node can run: %v", err)
+	}
+	s.Images = &archRegistry{archs: []string{"amd64", "arm64"}}
+	if _, err := s.DeployEnvImage(ctx, "alpha", "web", "staging", DeployImageRequest{Tag: "v2"}); err != nil {
+		t.Fatal(err)
+	}
+	env, err := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-web-staging")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := env.Spec.Image.RunsOn(); !slices.Equal(got, []string{"amd64", "arm64"}) {
+		t.Errorf("recorded archs = %v", got)
 	}
 }

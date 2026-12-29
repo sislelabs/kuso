@@ -34,6 +34,7 @@ import (
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
 	"kuso/server/internal/platformdrift"
+	"kuso/server/internal/registrybackup"
 	"kuso/server/internal/serverstate"
 )
 
@@ -695,6 +696,9 @@ type Watcher struct {
 	// 15m is responsive enough without hammering the apiserver).
 	Interval time.Duration
 
+	// Images judges the registry backup. Optional.
+	Images func(ctx context.Context) (registrybackup.Health, error)
+
 	// lastState is the comma-joined SET of unhealthy subsystems last
 	// emitted ("" = all healthy). Edge-triggering on the SET, not a
 	// boolean, matters: with a plain healthy/unhealthy flag, an
@@ -757,6 +761,11 @@ func (w *Watcher) tick(ctx context.Context) {
 	volumes, volumesComplete := ComputeServiceVolumes(cctx, w.Kube, w.Namespace)
 	failingVolumes := w.settleVolumes(FailingVolumes(volumes))
 	keys := ComputeBackupKeys(cctx, w.Kube, time.Now(), s.Configured)
+	images := registrybackup.Health{Healthy: true}
+	var imagesErr error
+	if w.Images != nil {
+		images, imagesErr = w.Images(cctx)
+	}
 	cancel()
 	// Reads the bucket, so it gets its own, longer budget.
 	pctx, pcancel := context.WithTimeout(ctx, time.Minute)
@@ -774,12 +783,12 @@ func (w *Watcher) tick(ctx context.Context) {
 	// Carrying verdicts per subsystem was not enough, because severity
 	// and (after a restart) the addon part still moved, so one flake sent
 	// two spurious alerts. The next complete tick decides.
-	incomplete := s.Indeterminate || gc.Indeterminate || !addonsComplete || !volumesComplete || !keys.Complete || !pitrSettled
+	incomplete := s.Indeterminate || gc.Indeterminate || !addonsComplete || !volumesComplete || !keys.Complete || !pitrSettled || imagesErr != nil
 	if !incomplete {
 		w.incompleteTicks = 0
 	} else if w.incompleteTicks++; w.incompleteTicks < maxIncompleteTicks {
 		w.Logger.Warn("backup health: evaluation incomplete, keeping previous state",
-			"backup", !s.Indeterminate, "registryGC", !gc.Indeterminate, "addons", addonsComplete, "volumes", volumesComplete, "keys", keys.Complete, "pitr", pitrSettled)
+			"backup", !s.Indeterminate, "registryGC", !gc.Indeterminate, "addons", addonsComplete, "volumes", volumesComplete, "keys", keys.Complete, "pitr", pitrSettled, "registryBackup", imagesErr == nil)
 		return
 	}
 	backupOK, gcOK, addonsOK, keysOK := s.Healthy, gc.Healthy, AddonsHealthy(addons), keys.Healthy
@@ -805,6 +814,10 @@ func (w *Watcher) tick(ctx context.Context) {
 		if !keys.Complete {
 			keysOK = true
 			unreadable = append(unreadable, "backup-keys")
+		}
+		if imagesErr != nil {
+			images.Healthy = true
+			unreadable = append(unreadable, "registry-backup")
 		}
 	}
 
@@ -849,6 +862,12 @@ func (w *Watcher) tick(ctx context.Context) {
 		// overdue re-alerts even while older ones are still unexported.
 		parts = append(parts, "backup-keys("+strings.Join(keys.Overdue, "+")+")")
 		details = append(details, keys.Detail)
+	}
+	var failingImages *registrybackup.Health
+	if !images.Healthy {
+		failingImages = &images
+		parts = append(parts, "registry-backup")
+		details = append(details, "registry images: "+images.Detail)
 	}
 	if len(unreadable) > 0 {
 		parts = append(parts, "unreadable("+strings.Join(unreadable, "+")+")")
@@ -928,6 +947,7 @@ func (w *Watcher) tick(ctx context.Context) {
 			failingAddons:   failing,
 			failingVolumes:  failingVolumes,
 			keys:            keysForReport(keys, keysOK),
+			images:          failingImages,
 			unreadable:      unreadable,
 			incompleteTicks: w.incompleteTicks,
 			severity:        severity,
@@ -970,7 +990,9 @@ type unhealthyReport struct {
 	// failingVolumes are scheduled volume backups that don't land.
 	failingVolumes []VolumeBackupStatus
 	// keys is set only when unexported keys fail health (Overdue non-empty).
-	keys            BackupKeysStatus
+	keys BackupKeysStatus
+	// images is set only when the registry backup fails.
+	images          *registrybackup.Health
 	unreadable      []string
 	incompleteTicks int
 	severity        string
@@ -983,7 +1005,7 @@ type unhealthyReport struct {
 func failedEvent(r unhealthyReport) notify.Event {
 	what := "Control-plane backup unhealthy"
 	switch {
-	case len(r.unreadable) > 0 && r.backupOK && r.gcOK && len(r.failingAddons) == 0 && len(r.failingVolumes) == 0 && len(r.keys.Overdue) == 0:
+	case len(r.unreadable) > 0 && r.backupOK && r.gcOK && len(r.failingAddons) == 0 && len(r.failingVolumes) == 0 && len(r.keys.Overdue) == 0 && r.images == nil:
 		what = "Backup health can't be checked"
 	case !r.backupOK:
 		// control-plane backup outranks the rest; keep the default
@@ -993,6 +1015,8 @@ func failedEvent(r unhealthyReport) notify.Event {
 		what = "Volume backups failing"
 	case len(r.failingAddons) == 0 && len(r.keys.Overdue) > 0:
 		what = "Backup keys never exported off-cluster"
+	case len(r.failingAddons) == 0:
+		what = "Registry backup failing"
 	default:
 		what = "Addon backups failing"
 	}
@@ -1036,6 +1060,9 @@ func failedEvent(r unhealthyReport) notify.Event {
 	}
 	if len(r.keys.Overdue) > 0 {
 		lines = append(lines, "• **Backup keys** — "+r.keys.Detail)
+	}
+	if r.images != nil {
+		lines = append(lines, "• **Registry images** — "+r.images.Detail+lastSuccess(r.images.LastSuccessAt))
 	}
 	if len(r.unreadable) > 0 {
 		lines = append(lines, fmt.Sprintf(

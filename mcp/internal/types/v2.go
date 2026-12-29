@@ -89,6 +89,9 @@ type Healthcheck struct {
 	PeriodSeconds       int    `json:"periodSeconds,omitempty"`
 	TimeoutSeconds      int    `json:"timeoutSeconds,omitempty"`
 	FailureThreshold    int    `json:"failureThreshold,omitempty"`
+
+	LivenessPath             string `json:"livenessPath,omitempty"`
+	LivenessFailureThreshold int    `json:"livenessFailureThreshold,omitempty"`
 }
 
 // File is a mounted file without its content.
@@ -210,9 +213,11 @@ type ServiceSpec struct {
 	} `json:"sleep,omitempty"`
 	Healthcheck *Healthcheck `json:"healthcheck,omitempty"`
 	TCPLiveness bool         `json:"tcpLiveness,omitempty"`
-	Resources   *Resources   `json:"resources,omitempty"`
-	Files       []File       `json:"files,omitempty"`
-	WatchPaths  []string     `json:"watchPaths,omitempty"`
+	// StopGraceSeconds is how long a pod may finish after SIGTERM; 0 = 30.
+	StopGraceSeconds int        `json:"stopGraceSeconds,omitempty"`
+	Resources        *Resources `json:"resources,omitempty"`
+	Files            []File     `json:"files,omitempty"`
+	WatchPaths       []string   `json:"watchPaths,omitempty"`
 	// FromService is the service whose image a worker runs.
 	FromService          string             `json:"fromService,omitempty"`
 	RequestLimits        *RequestLimits     `json:"requestLimits,omitempty"`

@@ -73,7 +73,7 @@ func TestRefreshServiceCrons_FollowsTheCronsEnvScope(t *testing.T) {
 		seedCron("alpha-web-old", kube.KusoCronSpec{Project: "alpha", Service: "alpha-web"}),
 	)
 	ctx := context.Background()
-	if err := s.refreshServiceCrons(ctx, "kuso", "alpha", "web"); err != nil {
+	if err := s.RefreshProjectCrons(ctx, "alpha"); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string][]string{

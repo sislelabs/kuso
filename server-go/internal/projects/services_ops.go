@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"reflect"
 	"regexp"
@@ -46,9 +47,8 @@ func toStaticSpec(in *ServiceStaticSpec) *kube.KusoStaticSpec {
 
 // NewStaticBuilderImage is the builder a NEW static service is created
 // with. Services without a builder image fall back to the build
-// controller's default (node:20) at build time, so this is stamped on
-// create rather than changing that fallback: bumping it must not change
-// an existing site's next build.
+// controller's default at build time; stamping the image on create keeps a
+// later bump of that default from changing an existing site's next build.
 const NewStaticBuilderImage = "node:22-alpine"
 
 // newServiceStaticSpec is toStaticSpec for a service being created.
@@ -327,9 +327,12 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	if rawInput == "" {
 		rawInput = req.DisplayName
 	}
-	slug := SlugifyServiceName(rawInput)
+	slug := slugify(rawInput)
 	if slug == "" {
 		return nil, fmt.Errorf("%w: name has no alphanumeric characters", ErrInvalid)
+	}
+	if len(slug) > maxServiceSlug {
+		return nil, fmt.Errorf("%w: service name %q is %d characters, the most is %d; pick a shorter name (the display name can stay long)", ErrInvalid, slug, len(slug), maxServiceSlug)
 	}
 	if !serviceNameRE.MatchString(slug) {
 		return nil, fmt.Errorf("%w: slugified name %q must match [a-z0-9-], 1-32 chars", ErrInvalid, slug)
@@ -350,6 +353,9 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		displayName = strings.TrimSpace(req.Name)
 	}
 	if displayName != "" && !displayNameRE.MatchString(displayName) {
+		if strings.TrimSpace(req.DisplayName) == "" {
+			return nil, fmt.Errorf("%w: service name %q must be letters, digits, spaces and hyphens only; %q would work", ErrInvalid, displayName, slug)
+		}
 		return nil, fmt.Errorf("%w: display name must be 1-60 letters/digits/spaces/hyphens", ErrInvalid)
 	}
 	// Hand off the slug to the rest of the flow. req.Name was the
@@ -410,11 +416,14 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	}
 	var healthcheck *kube.KusoHealthcheck
 	if req.Healthcheck != nil {
-		hc, err := normalizeHealthcheck(*req.Healthcheck)
+		hc, err := editedHealthcheck(nil, *req.Healthcheck)
 		if err != nil {
 			return nil, err
 		}
 		healthcheck = hc
+	}
+	if err := validateStopGrace(req.StopGraceSeconds); err != nil {
+		return nil, err
 	}
 	if err := validateVolumes(req.Volumes); err != nil {
 		return nil, err
@@ -539,8 +548,10 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	repoPath := "."
 	repoProvider := ""
 	repoBranch := ""
+	repoLogin := kube.RepoLogin{}
 	if req.Repo != nil {
 		repoURL = req.Repo.URL
+		repoLogin.Token = req.Repo.Token
 		repoProvider = req.Repo.Provider
 		repoBranch = req.Repo.DefaultBranch
 		if req.Repo.Path != "" {
@@ -555,13 +566,16 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 			repoPath = req.Repo.Path
 		}
 	}
-	// A clone token supplied on create (GitLab token, GitHub PAT) is stored
-	// in a per-service Secret,
-	// but only once every validation below has passed.
-	storeToken := req.Repo != nil && req.Repo.Token != ""
 	if repoURL == "" && proj.Spec.DefaultRepo != nil {
 		repoURL = proj.Spec.DefaultRepo.URL
 	}
+	// A clone token supplied on create (GitLab token, GitHub PAT), alone or
+	// inside the URL, is stored in a per-service Secret,
+	// but only once every validation below has passed.
+	if repoURL, repoLogin, err = takeRepoLogin(repoURL, repoLogin.Token); err != nil {
+		return nil, err
+	}
+	storeToken := repoLogin.Token != ""
 
 	scale, err := newServiceScale(req, createVolumes)
 	if err != nil {
@@ -629,9 +643,9 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	// an empty/omitted Command leaves it nil (no hook).
 	var releaseSpec *kube.KusoReleaseSpec
 	if req.Release != nil && !req.Release.Clear && len(req.Release.Command) > 0 {
-		timeout := req.Release.TimeoutSeconds
-		if timeout <= 0 {
-			timeout = 900
+		timeout, terr := releaseTimeoutSeconds(req.Release.TimeoutSeconds, nil)
+		if terr != nil {
+			return nil, terr
 		}
 		releaseSpec = &kube.KusoReleaseSpec{Command: req.Release.Command, TimeoutSeconds: timeout, Rehearse: req.Release.Rehearse != nil && *req.Release.Rehearse}
 	}
@@ -644,6 +658,9 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		if req.Resources == nil {
 			return nil, fmt.Errorf("%w (from the pod size; an admin can correct it: kuso instance-config podsize list)", err)
 		}
+		return nil, err
+	}
+	if err := s.checkDefaultLimits(proj, nil, resources); err != nil {
 		return nil, err
 	}
 	if err := validateScaleCeiling(scale, resources); err != nil {
@@ -688,6 +705,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 			Release:              releaseSpec,
 			SnapshotBeforeDeploy: snapshotBeforeDeploy,
 			Healthcheck:          healthcheck,
+			StopGraceSeconds:     req.StopGraceSeconds,
 			Files:                files,
 			BuildArgs:            req.BuildArgs,
 			PublicEnv:            req.PublicEnv,
@@ -764,7 +782,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		}
 	}
 	if storeToken {
-		if _, err := s.storeRepoToken(ctx, project, req.Name, req.Repo.Token); err != nil {
+		if _, err := s.storeRepoToken(ctx, project, req.Name, repoLogin); err != nil {
 			undo()
 			return nil, err
 		}
@@ -832,8 +850,15 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	// "awaiting first build" state; promoteImage bumps it back to the
 	// service's min on the first promote. runtime=image services carry a
 	// real image from the start, so they skip the hold.
+	// A fromService worker starts on the image its sibling runs in production,
+	// if there is one yet; the sibling's next build may be weeks away.
+	sibling, err := s.siblingImage(ctx, ns, project, created.Spec.FromService)
+	if err != nil {
+		undo()
+		return nil, err
+	}
 	initialReplicas := scale.MinValue()
-	if created.Spec.Image == nil {
+	if created.Spec.Image == nil && sibling == nil {
 		initialReplicas = 0
 	}
 	// Withhold the image when a release hook must run first (runtime=image
@@ -914,7 +939,24 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		undo()
 		return nil, err
 	}
-	if envPendingImage != nil {
+	if sibling != nil {
+		build := sibling.Annotations[kube.AnnPromotedBuild]
+		if created.Spec.Release != nil && len(created.Spec.Release.Command) > 0 {
+			kube.SetPendingImage(env, sibling.Spec.Image, build, time.Now())
+		} else {
+			env.Spec.Image = sibling.Spec.Image
+			if build != "" {
+				setAnn(env, kube.AnnPromotedBuild, build)
+			}
+			// Dated with the sibling's own deploy, so any newer one of it
+			// still moves the worker.
+			at, terr := time.Parse(time.RFC3339Nano, sibling.Annotations[kube.AnnPromotedAt])
+			if terr != nil {
+				at = sibling.CreationTimestamp.Time
+			}
+			kube.StampPromotedAt(env, at)
+		}
+	} else if envPendingImage != nil {
 		kube.SetPendingImage(env, envPendingImage, "", time.Now())
 	} else if envImage != nil && created.Spec.RegistryImage() {
 		kube.StampPromotedAt(env, time.Now())
@@ -938,6 +980,25 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		}
 	}
 	return created, nil
+}
+
+// siblingImage is the production env of the service a worker takes its image
+// from, nil when that one has not been deployed yet.
+func (s *Service) siblingImage(ctx context.Context, ns, project, fromService string) (*kube.KusoEnvironment, error) {
+	if fromService == "" {
+		return nil, nil
+	}
+	env, err := s.Kube.HomeEnvOf(ctx, ns, project, kube.ServiceFQN(project, fromService))
+	if kube.IsNotFoundOrNotOwned(err) || errors.Is(err, kube.ErrEnvNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read what %s runs: %w", fromService, err)
+	}
+	if env.Spec.Image == nil || env.Spec.Image.Tag == "" {
+		return nil, nil
+	}
+	return env, nil
 }
 
 func newServiceVolumes(volumes []VolumePatch) ([]kube.KusoVolume, error) {
@@ -980,6 +1041,9 @@ func newServiceScale(req CreateServiceRequest, createVolumes []kube.KusoVolume) 
 		} else if scale.MinValue() > scale.Max {
 			scale.Max = scale.MinValue()
 		}
+		if err := validateTargetCPU(req.Scale.TargetCPU); err != nil {
+			return nil, err
+		}
 		if req.Scale.TargetCPU > 0 {
 			scale.TargetCPU = req.Scale.TargetCPU
 		}
@@ -1020,6 +1084,9 @@ func (s *Service) newServiceImage(ctx context.Context, project string, req Creat
 			return nil, err
 		}
 		imgSpec.PullSecret = name
+	}
+	if err := s.setImageArchs(ctx, project, imgSpec, nil); err != nil {
+		return nil, err
 	}
 	return imgSpec, nil
 }
@@ -1148,6 +1215,17 @@ var displayNameRE = regexp.MustCompile(`^[A-Za-z0-9 \-]{1,60}$`)
 // reject that with a clear error rather than letting kube fail on an
 // empty Name.
 func SlugifyServiceName(in string) string {
+	out := slugify(in)
+	if len(out) > maxServiceSlug {
+		out = strings.TrimRight(out[:maxServiceSlug], "-")
+	}
+	return out
+}
+
+const maxServiceSlug = 30
+
+// slugify is SlugifyServiceName without the cap.
+func slugify(in string) string {
 	in = strings.ToLower(strings.TrimSpace(in))
 	var b strings.Builder
 	prevDash := true // treat start as a dash so a leading separator is suppressed
@@ -1165,11 +1243,7 @@ func SlugifyServiceName(in string) string {
 			// drop anything else (diacritics, punctuation, emojis)
 		}
 	}
-	out := strings.TrimRight(b.String(), "-")
-	if len(out) > 30 {
-		out = strings.TrimRight(out[:30], "-")
-	}
-	return out
+	return strings.TrimRight(b.String(), "-")
 }
 
 // envNameRE_pod is the POSIX env-var name rule the kubelet actually
@@ -2340,6 +2414,17 @@ func CheckEnvVars(envVars []EnvVar) error {
 	return err
 }
 
+// storedValueFrom reports whether the service already holds ev as it is.
+func (s *Service) storedValueFrom(ctx context.Context, ns, project, service string, ev EnvVar) bool {
+	svc, err := s.Kube.GetOwnedService(ctx, ns, project, kube.ServiceFQN(project, service))
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(svc.Spec.EnvVars, func(cur kube.KusoEnvVar) bool {
+		return cur.Name == ev.Name && reflect.DeepEqual(cur.ValueFrom, ev.ValueFrom)
+	})
+}
+
 // validateAndRewriteEnvVars is the single admission pipeline for a
 // service's env-var list, shared by the create path (AddService) and
 // the update path (SetEnvWithOpts) so create-time input can't bypass
@@ -2408,15 +2493,15 @@ func (s *Service) validateAndRewriteEnvVars(ctx context.Context, ns, project, se
 			continue
 		}
 		if _, isSecretKeyRef := ev.ValueFrom["secretKeyRef"]; !isSecretKeyRef {
-			// Not a secretKeyRef (e.g. a configMapKeyRef or a fieldRef).
-			// We don't rewrite these, and they're not a cross-project
-			// SECRET vector — configMapKeyRef reads a ConfigMap, not another
-			// project's -conn Secret. Historically these were persisted
-			// verbatim (the pre-rewrite code did `if refName == "" { continue }`),
-			// so a single legacy entry on a pre-upgrade service must not make
-			// every subsequent full-list env save 400. Carry them through
-			// unchanged rather than reject the whole save.
-			continue
+			// The CRD keeps only secretKeyRef, so the apiserver would drop
+			// this source and the pod would never see the variable. What is
+			// already stored passes, or one old entry would refuse every
+			// later full-list save.
+			if len(ev.ValueFrom) == 0 || s.storedValueFrom(ctx, ns, project, service, ev) {
+				continue
+			}
+			return nil, fmt.Errorf("%w: env var %q: valueFrom %s is not supported; use a literal value, a ${{ addon.KEY }} reference or a secretKeyRef",
+				ErrInvalid, ev.Name, strings.Join(slices.Sorted(maps.Keys(ev.ValueFrom)), ", "))
 		}
 		// It IS a secretKeyRef: the only cross-project-secret vector, so its
 		// name must resolve to a secret this project owns. An empty name is a
@@ -2896,6 +2981,10 @@ type PatchServiceRequest struct {
 	// new repo is private and behind a different GitHub App
 	// installation than the original.
 	Repo *PatchRepoRequest `json:"repo,omitempty"`
+	// PrivateSubmodules replaces the repos ("owner/name", same owner as the
+	// service's) whose private submodules its builds may fetch. nil leaves
+	// them, [] allows none.
+	PrivateSubmodules *[]string `json:"privateSubmodules,omitempty"`
 	// Previews carries the per-service preview opt-out. Set
 	// {"disabled": true} to skip PR previews for this service even
 	// when the project toggle is on. Send {"disabled": false} or
@@ -2971,6 +3060,9 @@ type PatchServiceRequest struct {
 	// alone; an empty Path removes it (back to the default TCP probes).
 	// Zero timing fields fall back to the CRD defaults.
 	Healthcheck *kube.KusoHealthcheck `json:"healthcheck,omitempty"`
+	// StopGraceSeconds is how long a pod may finish its work after SIGTERM
+	// (at most 600). nil leaves it, 0 goes back to the default (30).
+	StopGraceSeconds *int `json:"stopGraceSeconds,omitempty"`
 	// TCPLiveness turns the default TCP liveness probe on or off. nil
 	// leaves it. Services created before it existed have it off; this is
 	// their opt-in (it rolls the service's pods once).
@@ -3242,12 +3334,27 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 	// every 409 retry. newRepoTokenSecret carries the resulting Secret name
 	// into the closure; empty when no token was supplied.
 	newRepoTokenSecret := ""
-	if req.Repo != nil && req.Repo.URL != "" && req.Repo.Token != "" && !checkOnly {
-		secName, serr := s.storeRepoToken(ctx, project, service, req.Repo.Token)
+	repoLogin := kube.RepoLogin{}
+	if req.Repo != nil {
+		repo := *req.Repo
+		if repo.URL, repoLogin, err = takeRepoLogin(repo.URL, repo.Token); err != nil {
+			return nil, err
+		}
+		repo.Token = repoLogin.Token
+		req.Repo = &repo
+	}
+	if req.Repo != nil && req.Repo.URL != "" && repoLogin.Token != "" && !checkOnly {
+		secName, serr := s.storeRepoToken(ctx, project, service, repoLogin)
 		if serr != nil {
 			return nil, serr
 		}
 		newRepoTokenSecret = secName
+	}
+	var limitsFrom *kube.KusoProject
+	if req.Resources != nil {
+		if limitsFrom, err = s.Kube.GetKusoProject(ctx, s.Namespace, project); err != nil {
+			return nil, fmt.Errorf("get project: %w", err)
+		}
 	}
 	var replayed []byte
 	mutate := func(svc *kube.KusoService) error {
@@ -3377,6 +3484,19 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 				newEffBranch = svc.Spec.Repo.DefaultBranch
 			}
 		}
+		if req.PrivateSubmodules != nil {
+			if svc.Spec.Repo == nil || svc.Spec.Repo.URL == "" {
+				if len(*req.PrivateSubmodules) > 0 {
+					return fmt.Errorf("%w: private submodules need a service that builds from a git repository", ErrInvalid)
+				}
+			} else {
+				list, err := kube.SubmoduleRepos(svc.Spec.Repo.URL, *req.PrivateSubmodules)
+				if err != nil {
+					return fmt.Errorf("%w: %s", ErrInvalid, err.Error())
+				}
+				svc.Spec.Repo.PrivateSubmodules = list
+			}
+		}
 		if req.Volumes != nil {
 			if err := patchVolumes(svc, *req.Volumes); err != nil {
 				return err
@@ -3410,6 +3530,9 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		// set up before the rule existed keeps accepting unrelated edits.
 		if req.Scale != nil || req.Resources != nil {
 			if err := validateNewResources(resourcesBefore, svc.Spec.Resources, scaleBefore, svc.Spec.Scale); err != nil {
+				return err
+			}
+			if err := s.checkDefaultLimits(limitsFrom, resourcesBefore, svc.Spec.Resources); err != nil {
 				return err
 			}
 			if err := validateScaleCeiling(svc.Spec.Scale, svc.Spec.Resources); err != nil {
@@ -3448,12 +3571,19 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		}
 		healthcheckChanged := false
 		if req.Healthcheck != nil {
-			hc, err := normalizeHealthcheck(*req.Healthcheck)
+			hc, err := editedHealthcheck(svc.Spec.Healthcheck, *req.Healthcheck)
 			if err != nil {
 				return err
 			}
 			svc.Spec.Healthcheck = hc
 			healthcheckChanged = true
+		}
+		if req.StopGraceSeconds != nil && *req.StopGraceSeconds != svc.Spec.StopGraceSeconds {
+			if err := validateStopGrace(*req.StopGraceSeconds); err != nil {
+				return err
+			}
+			svc.Spec.StopGraceSeconds = *req.StopGraceSeconds
+			healthcheckChanged = true // mirrored to every env like the probes
 		}
 		if req.TCPLiveness != nil && *req.TCPLiveness != svc.Spec.TCPLiveness {
 			svc.Spec.TCPLiveness = *req.TCPLiveness
@@ -3502,7 +3632,14 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 			svc.Spec.Buildpacks = toBuildpacksSpec(req.Buildpacks)
 		}
 		if req.Image != nil {
+			before := svc.Spec.Image
 			if err := patchImage(svc, project, req, pullSecretRef); err != nil {
+				return err
+			}
+			// Saving the same tag again restarts nothing.
+			if sameTag(before, svc.Spec.Image) {
+				svc.Spec.Image.SetArchs(before.RunsOn())
+			} else if err := s.setImageArchs(ctx, project, svc.Spec.Image, nil); err != nil {
 				return err
 			}
 			imageChanged = true
@@ -3726,8 +3863,7 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 		effURL := req.Repo.URL
 		if svc.Spec.Repo != nil {
 			stored := svc.Spec.Repo.URL
-			if !kube.RepoURLHasCredentials(effURL) &&
-				kube.RepoURLEchoesRedacted(stored, effURL) {
+			if req.Repo.Token == "" && kube.RepoURLEchoesRedacted(stored, effURL) {
 				// Redacted echo (current OR legacy redaction
 				// form) — keep the stored URL, userinfo intact.
 				effURL = stored
@@ -3743,8 +3879,14 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 		// doesn't supply a new token (e.g. changing the branch) — but
 		// only on the same host: git offers the credential to whoever
 		// answers 401, so a token must not follow the repo elsewhere.
-		if svc.Spec.Repo != nil && sameRepoHost(svc.Spec.Repo.URL, effURL) {
+		if svc.Spec.Repo != nil && sameRepoHost(svc.Spec.Repo.URL, effURL) && !dropsTLS(svc.Spec.Repo.URL, effURL) {
 			ref.TokenSecret = svc.Spec.Repo.TokenSecret
+		}
+		// Kept only while they are still the same owner's.
+		if svc.Spec.Repo != nil && sameRepoHost(svc.Spec.Repo.URL, effURL) {
+			if list, err := kube.SubmoduleRepos(effURL, svc.Spec.Repo.PrivateSubmodules); err == nil {
+				ref.PrivateSubmodules = list
+			}
 		}
 		// A newly-supplied token was stored before the retry loop;
 		// point the ref at that Secret.
@@ -3776,6 +3918,24 @@ func editsSameRepo(old, next *kube.KusoRepoRef, accessChanged bool) bool {
 		return false
 	}
 	return accessChanged || old.URL != next.URL || old.DefaultBranch != next.DefaultBranch || cmp.Or(old.Path, ".") != cmp.Or(next.Path, ".")
+}
+
+// takeRepoLogin splits the credentials out of a repo URL. They are put back
+// into one to clone, so nothing in them may end the userinfo early and name
+// another host.
+func takeRepoLogin(repoURL, token string) (string, kube.RepoLogin, error) {
+	clean, login := kube.RepoLogin{Token: token}.OutOf(repoURL)
+	if login.Token != token && strings.ContainsAny(login.User+login.Token, "/?#\\@ \t\r\n\"'`$") {
+		return "", kube.RepoLogin{}, fmt.Errorf("%w: the user name or token in the repo URL holds characters a URL can't carry; give the URL without them and the token separately", ErrInvalid)
+	}
+	return clean, login, nil
+}
+
+// dropsTLS: a stored token was given for https and must not start to travel
+// in the clear because the URL was edited.
+func dropsTLS(from, to string) bool {
+	plain := func(u string) bool { return strings.HasPrefix(strings.ToLower(strings.TrimSpace(u)), "http://") }
+	return plain(to) && !plain(from)
 }
 
 func patchVolumes(svc *kube.KusoService, volumes []VolumePatch) error {
@@ -3877,9 +4037,9 @@ func patchRelease(svc *kube.KusoService, req PatchServiceRequest) error {
 		// such thing as a release hook with no argv.
 		svc.Spec.Release = nil
 	} else {
-		timeout := req.Release.TimeoutSeconds
-		if timeout <= 0 {
-			timeout = 900
+		timeout, err := releaseTimeoutSeconds(req.Release.TimeoutSeconds, svc.Spec.Release)
+		if err != nil {
+			return err
 		}
 		rehearse := svc.Spec.Release != nil && svc.Spec.Release.Rehearse
 		if req.Release.Rehearse != nil {
@@ -4294,10 +4454,9 @@ func (s *Service) deleteDeployHookSecret(ctx context.Context, ns, project, servi
 }
 
 // storeRepoToken upserts the per-service repo-token Secret with the given
-// clone token (under kube.RepoTokenSecretKey) and returns the Secret
-// name. The token is stored ONLY here — never on the CR, never returned on
+// clone login and returns the Secret name. The token is stored ONLY here — never on the CR, never returned on
 // read.
-func (s *Service) storeRepoToken(ctx context.Context, project, service, token string) (string, error) {
+func (s *Service) storeRepoToken(ctx context.Context, project, service string, login kube.RepoLogin) (string, error) {
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
 		return "", err
@@ -4318,7 +4477,7 @@ func (s *Service) storeRepoToken(ctx context.Context, project, service, token st
 		// Write Data (bytes) rather than StringData: the real API server
 		// converts StringData→Data, but the fake clientset used in tests
 		// does not, so Data keeps prod + tests consistent.
-		Data: map[string][]byte{kube.RepoTokenSecretKey: []byte(token)},
+		Data: login.SecretData(),
 	}
 	_, err = s.Kube.CreateProjectSecret(ctx, ns, sec)
 	if apierrors.IsAlreadyExists(err) {
@@ -4372,16 +4531,54 @@ func normalizeHealthcheck(hc kube.KusoHealthcheck) (*kube.KusoHealthcheck, error
 		{"periodSeconds", hc.PeriodSeconds, 300},
 		{"timeoutSeconds", hc.TimeoutSeconds, 60},
 		{"failureThreshold", hc.FailureThreshold, 30},
+		{"livenessFailureThreshold", hc.LivenessFailureThreshold, 120},
 	}
 	for _, b := range bounds {
 		if b.v < 0 || b.v > b.max {
 			return nil, fmt.Errorf("%w: healthcheck.%s must be between 1 and %d", ErrInvalid, b.name, b.max)
 		}
 	}
+	if hc.LivenessPath = strings.TrimSpace(hc.LivenessPath); hc.LivenessPath != "" {
+		if _, err := normalizeHealthcheck(kube.KusoHealthcheck{Path: hc.LivenessPath}); err != nil {
+			return nil, fmt.Errorf("livenessPath: %w", err)
+		}
+	}
 	if hc.PeriodSeconds > 0 && hc.TimeoutSeconds > hc.PeriodSeconds {
 		return nil, fmt.Errorf("%w: healthcheck.timeoutSeconds can't be longer than periodSeconds", ErrInvalid)
 	}
 	return &hc, nil
+}
+
+// livenessPatience is how long a service's first HTTP health check lets the
+// path fail before pods are restarted: long enough for a database the path
+// asks to come back.
+const livenessPatience = 120
+
+// editedHealthcheck is what an edit of the health check saves. cur is the one
+// saved now. A service that gets its first one waits livenessPatience before
+// restarts; a later edit that doesn't name the threshold keeps the saved one.
+func editedHealthcheck(cur *kube.KusoHealthcheck, want kube.KusoHealthcheck) (*kube.KusoHealthcheck, error) {
+	hc, err := normalizeHealthcheck(want)
+	if err != nil || hc == nil || hc.LivenessFailureThreshold > 0 {
+		return hc, err
+	}
+	if cur != nil && cur.Path != "" {
+		hc.LivenessFailureThreshold = cur.LivenessFailureThreshold
+	} else if hc.FailureThreshold == 0 {
+		period := cmp.Or(hc.PeriodSeconds, 10)
+		hc.LivenessFailureThreshold = max(3, (livenessPatience+period-1)/period)
+	}
+	return hc, nil
+}
+
+// maxStopGrace also bounds how long a node drain waits (pkgupdates).
+const maxStopGrace = 600
+
+func validateStopGrace(s int) error {
+	if s < 0 || s > maxStopGrace {
+		return fmt.Errorf("%w: stopGraceSeconds must be between 0 and %d", ErrInvalid, maxStopGrace)
+	}
+	return nil
 }
 
 func normalizeUptimePath(p string) (string, error) {
@@ -4495,4 +4692,16 @@ func (s *Service) ValidatePatch(ctx context.Context, project, service string, re
 		return fmt.Errorf("%w: scale.min (%d) must not exceed scale.max (%d); change both together", ErrInvalid, sc.MinValue(), sc.Max)
 	}
 	return nil
+}
+
+// releaseTimeoutSeconds is the timeout to store for a release hook. One saved
+// above the limit before there was one may stay.
+func releaseTimeoutSeconds(want int, cur *kube.KusoReleaseSpec) (int, error) {
+	if want <= 0 {
+		return 900, nil
+	}
+	if want > kube.MaxReleaseTimeoutSeconds && (cur == nil || cur.TimeoutSeconds != want) {
+		return 0, fmt.Errorf("%w: release.timeoutSeconds is %d; a release hook may run for at most %d seconds (2 hours)", ErrInvalid, want, kube.MaxReleaseTimeoutSeconds)
+	}
+	return want, nil
 }

@@ -49,4 +49,4 @@ kuso run <p> <s> --env staging --follow -- npm run seed
 kuso logs <p> <s> --env run:<name>
 ```
 
-`--env` names the environment (default production); variables are `--set-env K=V`. A run on an environment that uses production's database is refused unless `--allow-production-data`. Output is kept after the run ends.
+`--env` names the environment (default production); variables are `--set-env K=V`. Their values, and credentials typed into the command, are kept in a Secret only while the run lasts; the record keeps names. A run on an environment that uses production's database is refused unless `--allow-production-data`. Output is kept after the run ends.

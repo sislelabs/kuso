@@ -57,12 +57,11 @@ func pickPromotedCopyBuilds(project string, byCopy map[string][]buildSummary, id
 	}
 	var out []buildSummary
 	for c, list := range byCopy {
-		repo := builds.ServiceRepo(project, c)
 		for _, b := range list {
 			if seen[b.ID] || b.Status != "succeeded" {
 				continue
 			}
-			if len(idx.LiveEnvs(b.ID)) > 0 || idx.Served(repo, b.ImageTag) {
+			if len(idx.LiveEnvs(b.ID)) > 0 || idx.Served(b.repo, b.ImageTag) {
 				b.PromotedFrom = c
 				out = append(out, b)
 				seen[b.ID] = true

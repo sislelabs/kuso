@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -96,6 +97,28 @@ func (s *Service) EnvGroupBranchExecFields(ctx context.Context, project, group, 
 	if err != nil {
 		return nil, err
 	}
+	ns, err := s.namespaceFor(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	envs, err := s.Kube.ListProjectEnvironments(ctx, ns, project)
+	if err != nil {
+		return nil, fmt.Errorf("list envs: %w", err)
+	}
+	src, err := s.GetService(ctx, project, service)
+	if err != nil && !errors.Is(err, ErrNotFound) {
+		return nil, err
+	}
+	// An environment of the service itself, not of a copy of it.
+	if src != nil && (src.Labels[labelEnv] == "" || src.Labels[labelEnv] == "production") {
+		if e := kube.FindServiceEnv(envs, project, src.Name, group); e != nil {
+			branches, err := s.deployedBranches(ctx, project, src, true)
+			if err != nil || branches[branch] || e.Spec.Branch == branch {
+				return nil, err
+			}
+			return []string{ExecFieldEnvBranch}, nil
+		}
+	}
 	clone, err := s.envGroupClone(ctx, project, group, service)
 	if err != nil {
 		return nil, err
@@ -103,7 +126,7 @@ func (s *Service) EnvGroupBranchExecFields(ctx context.Context, project, group, 
 	if branch == effectiveBranch(proj, clone) {
 		return nil, nil
 	}
-	if src, err := s.GetService(ctx, project, service); err == nil && branch == effectiveBranch(proj, src) {
+	if src != nil && branch == effectiveBranch(proj, src) {
 		return nil, nil
 	}
 	return []string{ExecFieldEnvBranch}, nil

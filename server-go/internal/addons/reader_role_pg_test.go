@@ -56,7 +56,7 @@ func TestReaderRoleDDL_PG(t *testing.T) {
 	})
 
 	exec(admin, `CREATE TABLE `+pre+` (id int PRIMARY KEY, v text); INSERT INTO `+pre+` VALUES (1, 'a')`)
-	ddl := readerRoleDDL(role, pass, dbName, adminUser)
+	ddl := readerRoleDDL(role, pgPasswordLiteral(pass), dbName, adminUser)
 	exec(admin, ddl)
 	exec(admin, `CREATE TABLE `+post+` (id serial PRIMARY KEY, v text); INSERT INTO `+post+` (v) VALUES ('b')`)
 	exec(admin, `CREATE SCHEMA `+sch+`; CREATE TABLE `+sch+`.t (id int); INSERT INTO `+sch+`.t VALUES (7)`)

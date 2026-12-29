@@ -46,6 +46,7 @@ import (
 
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/placement"
 )
 
 // Manifest is the wire shape of release.json that we publish on every
@@ -65,6 +66,9 @@ type Manifest struct {
 	Manifests ManifestBundle `json:"manifests,omitempty"`
 	Notes     string         `json:"notes,omitempty"`
 	Breaking  bool           `json:"breaking,omitempty"`
+	// Platforms the release's images are built for. Empty on releases that
+	// predate the field, which are linux/amd64 only.
+	Platforms []string `json:"platforms,omitempty"`
 }
 
 // ManifestBundle references an applyable YAML asset on the release.
@@ -671,6 +675,28 @@ func (s *Service) minServerBlock(m *Manifest) string {
 		m.Version, min, s.Current, min, min, notes)
 }
 
+// platformBlock says why m can't run on this cluster's nodes, or "". The
+// server, operator and updater pods may land on any node that isn't cordoned.
+func (s *Service) platformBlock(ctx context.Context, m *Manifest) (string, error) {
+	platforms := m.Platforms
+	if len(platforms) == 0 {
+		platforms = []string{"linux/amd64"}
+	}
+	nodes, err := s.Kube.ListNodesOrLive(ctx)
+	if err != nil {
+		return "", fmt.Errorf("list nodes: %w", err)
+	}
+	for i := range nodes {
+		arch := placement.NodeArch(&nodes[i])
+		if arch == "" || nodes[i].Spec.Unschedulable || slices.Contains(platforms, "linux/"+arch) {
+			continue
+		}
+		return fmt.Sprintf("%s has no %s images, and node %s is %s: kuso's own pods couldn't start there. Pick a release built for %s, or cordon that node first.",
+			m.Version, arch, nodes[i].Name, arch, arch), nil
+	}
+	return "", nil
+}
+
 // parseIntDefault parses s as an int, returning fallback when s
 // doesn't parse cleanly. Avoids pulling strconv just for this one
 // call site.
@@ -707,6 +733,9 @@ func compareTags(a, b string) int {
 	}
 	return comparePre(preRelease(a), preRelease(b))
 }
+
+// CompareVersions orders release versions: negative when a is older than b.
+func CompareVersions(a, b string) int { return compareTags(a, b) }
 
 func preRelease(v string) string {
 	v, _, _ = strings.Cut(v, "+")
@@ -775,7 +804,7 @@ const updateConfigMapName = "kuso-update-status"
 // keeps writing until it exits, so we always see the last reported
 // step.
 type UpdateStatus struct {
-	Phase   string    `json:"phase"` // pending | applying-crds | rolling-server | reverting | rolling-operator | done | failed
+	Phase   string    `json:"phase"` // pending | applying-crds | rolling-server | reverting | rolling-operator | delivering-manifests | done | failed
 	Message string    `json:"message,omitempty"`
 	Started time.Time `json:"started"`
 	Updated time.Time `json:"updated"`
@@ -959,6 +988,12 @@ func (s *Service) StartUpdateWith(ctx context.Context, targetVersion string, opt
 		return "", errors.New(reason)
 	}
 
+	if reason, err := s.platformBlock(ctx, m); err != nil {
+		return "", err
+	} else if reason != "" {
+		return "", errors.New(reason)
+	}
+
 	// Downgrade: the older release's CRDs lack the newer spec fields, and
 	// the apiserver would prune them from every stored CR on its next
 	// write — unrecoverable by upgrading again. Its upgrade-manifests
@@ -1107,6 +1142,21 @@ func (s *Service) activeUpdateJob(ctx context.Context) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// PhaseDelivering: every image is rolled and the updater Job only waits for
+// kuso-server to deliver the platform manifests.
+const PhaseDelivering = "delivering-manifests"
+
+// RollingImages reports whether an updater Job may still change a platform
+// Deployment.
+func (s *Service) RollingImages(ctx context.Context) (bool, error) {
+	job, err := s.activeUpdateJob(ctx)
+	if err != nil || job == "" {
+		return false, err
+	}
+	st, ok := s.Status(ctx)
+	return !ok || st.Phase != PhaseDelivering && !terminalPhase(st.Phase), nil
 }
 
 // killSwitchEngaged returns true when the operator has set a hard
