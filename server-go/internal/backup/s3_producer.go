@@ -1,12 +1,21 @@
 package backup
 
+import _ "embed"
+
+// s3SnapshotPy also runs in the backup CronJob, from the chart's
+// files/s3-snapshot.py (TestEngineScriptsMatchTheChart).
+//
+//go:embed scripts/s3-snapshot.py
+var s3SnapshotPy string
+
 // --- s3 (MinIO) ---------------------------------------------------------
 
 // s3Producer restores an s3 addon snapshot: the <stamp>/ prefix (or a
-// <stamp>.bucket-<name>/ sibling) the backup CronJob copied the addon's
-// buckets into. Snapshots written with a backup key are rclone-crypt
-// encrypted and say so in .kuso-snapshot.manifest.json (BLOB-6); older
-// snapshots have no manifest and are plaintext.
+// <stamp>.bucket-<name>/ sibling) the backup CronJob made of the addon's
+// buckets. One with an index (scripts/s3-snapshot.py) shares objects with
+// other snapshots and is restored by that script. An older one is a full
+// copy: rclone-crypt encrypted if .kuso-snapshot.manifest.json says so
+// (BLOB-6), or plaintext without a manifest.
 type s3Producer struct{}
 
 func (s3Producer) Kind() string        { return "s3" }
@@ -14,7 +23,7 @@ func (s3Producer) PayloadKind() string { return "s3-snapshot" }
 func (s3Producer) ArtifactExt() string { return "" }
 
 // S3SnapshotRestoreScript is exported for the real-image test.
-const S3SnapshotRestoreScript = `
+var S3SnapshotRestoreScript = `
 set -eu
 # KEY is any key inside a snapshot (the list shows objects): reduce it to
 # <project>/<addon>/<snapshot dir>.
@@ -50,7 +59,18 @@ until rclone lsd tgt: >/dev/null 2>&1; do
   sleep 2
 done
 SRC="bk:${BUCKET}/${SNAP}"
-if MANIFEST=$(rclone cat "bk:${BUCKET}/${SNAP}/.kuso-snapshot.manifest.json" 2>/dev/null) && case "${MANIFEST}" in *'"encryption"'*) true ;; *) false ;; esac; then
+MANIFEST=$(rclone cat "bk:${BUCKET}/${SNAP}/.kuso-snapshot.manifest.json" 2>/dev/null) || MANIFEST=""
+case "${MANIFEST}" in *'"index"'*)
+  cat > /tmp/s3-snapshot.py <<'KUSOPY'
+` + s3SnapshotPy + `KUSOPY
+  exec python3 /tmp/s3-snapshot.py restore "${SNAP}" ;;
+esac
+# What is left of an incremental snapshot is not the snapshot.
+if printf '%s\n' "${LISTING}" | grep -qE '^\.kuso-snapshot\.(index|partial|expired)$'; then
+  echo "==> snapshot ${SNAP} is unfinished or past its retention; nothing was touched" >&2
+  exit 1
+fi
+if case "${MANIFEST}" in *'"encryption"'*) true ;; *) false ;; esac; then
   if [ -z "${BACKUP_ENCRYPTION_KEY:-}" ]; then
     echo "==> snapshot is encrypted but the addon's backup key is missing; cannot restore" >&2
     exit 1

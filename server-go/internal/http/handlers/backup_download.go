@@ -48,8 +48,7 @@ import (
 //     kuso-postgres-conn.
 //   - s3 — list the bucket and stream every object into one gzipped tar.
 //
-// Any other kind (redis, clickhouse, redpanda) → 400. Their dump tooling
-// differs and is out of scope.
+// Any other kind → 400; a stored backup of it can be downloaded by key.
 //
 // Both paths STREAM: nothing is buffered whole in RAM, so a 50 GB dataset
 // won't OOM the server. If the source dies mid-stream, the gzip is left

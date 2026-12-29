@@ -213,6 +213,8 @@ kuso project addon add <p> db --kind postgres --version 17 --variant pgvector
 kuso project addon update <p> db --storage-size 40Gi
 kuso project addon upgrade <p> db --to 17 --into db17 --wait
 kuso project addon upgrade status <p> db17
+kuso project addon upgrade <p> db --into db-ha --ha --wait       # single node → HA (no PostGIS)
+kuso project addon update <p> db-ha --sync-replication preferred # commits wait for a standby; `required` also stops writes when none is up
 ```
 
 - `--variant pgvector|postgis` is fixed at create; postgres 16-18, single node; the extension is already created.

@@ -23,6 +23,9 @@ func NewDefaultRegistry() *Registry {
 	} {
 		r.byKind[p.Kind()] = p
 	}
+	for _, p := range engineProducers {
+		r.byKind[p.kind] = p
+	}
 	return r
 }
 

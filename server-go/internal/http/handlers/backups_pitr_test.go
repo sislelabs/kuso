@@ -76,7 +76,7 @@ func TestPITREndpoints(t *testing.T) {
 	}
 	h := backupsHandlerWithAddons(t,
 		a("alpha-db", kube.KusoAddonSpec{Project: "alpha", Kind: "postgres", Version: "18"}),
-		a("alpha-ha", kube.KusoAddonSpec{Project: "alpha", Kind: "postgres", Version: "18", HA: true}),
+		a("alpha-old", kube.KusoAddonSpec{Project: "alpha", Kind: "postgres", Version: "15"}),
 		a("alpha-on", kube.KusoAddonSpec{Project: "alpha", Kind: "postgres", Backup: &kube.KusoBackup{PITR: &kube.KusoBackupPITR{Enabled: true}}}),
 		a("alpha-src", kube.KusoAddonSpec{Project: "alpha", Kind: "postgres"}),
 		a("alpha-copy", kube.KusoAddonSpec{Project: "alpha", Kind: "postgres", RestoreFrom: &kube.KusoAddonRestoreFrom{Prefix: "alpha/alpha-src/pitr"}}),
@@ -102,7 +102,7 @@ func TestPITREndpoints(t *testing.T) {
 		want string
 	}{
 		"enable without storage":   {h.SetPITR, pitrRequest(t, "PUT", "alpha", "db", on), 412, "backup storage"},
-		"enable on HA":             {h.SetPITR, pitrRequest(t, "PUT", "alpha", "ha", on), 400, "HA"},
+		"enable on an old version": {h.SetPITR, pitrRequest(t, "PUT", "alpha", "old", on), 400, "16, 17 or 18"},
 		"enable a sibling's addon": {h.SetPITR, pitrRequest(t, "PUT", "alpha", "alpha-bar-db", on), 404, ""},
 		"enable with no body":      {h.SetPITR, pitrRequest(t, "PUT", "alpha", "db", map[string]any{}), 400, "enabled required"},
 		"status of a sibling's":    {h.GetPITR, pitrRequest(t, "GET", "alpha", "alpha-bar-db", nil), 404, ""},
@@ -111,7 +111,7 @@ func TestPITREndpoints(t *testing.T) {
 		"restore with a bad time":  {h.RestorePITR, pitrRequest(t, "POST", "alpha", "db", map[string]any{"targetTime": "yesterday", "into": "x"}), 400, "RFC 3339"},
 		"restore without a target": {h.RestorePITR, pitrRequest(t, "POST", "alpha", "db", map[string]any{"targetTime": "2026-09-05T00:00:00Z"}), 400, "required"},
 		"status off":               {h.GetPITR, pitrRequest(t, "GET", "alpha", "db", nil), 200, `"state":"off"`},
-		"status of an unsupported": {h.GetPITR, pitrRequest(t, "GET", "alpha", "ha", nil), 200, `"supported":false`},
+		"status of an unsupported": {h.GetPITR, pitrRequest(t, "GET", "alpha", "old", nil), 200, `"supported":false`},
 		"purge unconfirmed":        {h.PurgePITR, purge("db", "other"), 400, "acknowledge"},
 		"purge while on":           {h.PurgePITR, purge("on", "on"), 409, "Turn it off"},
 		"purge under a restore":    {h.PurgePITR, purge("src", "src"), 409, "alpha-copy"},

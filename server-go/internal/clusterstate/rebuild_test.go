@@ -79,7 +79,7 @@ func TestRestore_DropsOneShots(t *testing.T) {
 // Every addon spec field has been decided on: carried to a rebuilt cluster,
 // or dropped. A new one-shot field has to be added to addonDropSpec.
 func TestAddonSpecFieldsAreClassified(t *testing.T) {
-	carried := strings.Fields(`project kind version size ha singleNode storageSize resources passwordSecret database backup
+	carried := strings.Fields(`project kind version size ha singleNode syncReplication storageSize resources passwordSecret database backup
 		placement external podHardening envScope appRole useInstanceAddon pooler publicTCP webUI tls imagePin variant projectNetworkPolicy stopped`)
 	typ := reflect.TypeFor[kube.KusoAddonSpec]()
 	for i := range typ.NumField() {

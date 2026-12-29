@@ -715,8 +715,8 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso project addon secret <project> <addon>`: Show an addon's connection details (keys masked unless --reveal)
 - `kuso project addon subscribe <project> <service> <addon> [addon ...]`: Subscribe a service to project addons (inject their connection secrets)
 - `kuso project addon unsubscribe <project> <service> <addon> [addon ...]`: Unsubscribe a service from project addons (stop injecting their secrets)
-- `kuso project addon update <project> <addon>`: Update a live addon's spec (version, size, HA, storage, database, tls)
-- `kuso project addon upgrade <project> <addon> --into <new-addon>`: Copy a Postgres addon into a new one (newer major, bigger disk, other variant)
+- `kuso project addon update <project> <addon>`: Update a live addon's spec (version, size, HA, storage, database, tls, sync replication)
+- `kuso project addon upgrade <project> <addon> --into <new-addon>`: Copy a Postgres addon into a new one (newer major, bigger disk, other variant, HA)
 - `kuso project addon upgrade rollback <project> <addon>`: Move every service back to the old addon
 - `kuso project addon upgrade status <project> <addon>`: Show an addon's upgrade (either addon's name)
 - `kuso project addon upgrade switch <project> <addon>`: Move every service to the upgraded addon (brief write outage)

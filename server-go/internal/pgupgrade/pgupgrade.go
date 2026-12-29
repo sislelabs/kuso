@@ -1,5 +1,5 @@
 // Package pgupgrade moves a Postgres addon onto a new one: a newer major
-// version, a bigger disk or another variant. It copies into a new addon,
+// version, a bigger disk, another variant or an HA cluster. It copies into a new addon,
 // compares the two, and only on request makes the source read-only, copies
 // once more and points every service at the new addon. The source is never
 // deleted, so the switch can be undone.
@@ -106,6 +106,7 @@ type View struct {
 	TargetAddon   string `json:"targetAddon"`
 	SourceVersion string `json:"sourceVersion"`
 	TargetVersion string `json:"targetVersion"`
+	TargetHA      bool   `json:"targetHA,omitempty"`
 	Busy          bool   `json:"busy"`
 	// SourceReadOnly: the source takes no writes now.
 	SourceReadOnly bool `json:"sourceReadOnly,omitempty"`
@@ -127,6 +128,8 @@ type Addons interface {
 	EnvsReading(ctx context.Context, project, addonCR string) ([]string, error)
 	SetReadOnly(ctx context.Context, ns, fqn string, on bool) error
 	SetStandby(ctx context.Context, ns, fqn string, on bool) error
+	HAReady(ctx context.Context, ns, fqn string) (bool, error)
+	PrepareHATarget(ctx context.Context, ns, src, dst string) error
 }
 
 type Service struct {
@@ -155,6 +158,8 @@ type Request struct {
 	Variant     *string `json:"variant,omitempty"`
 	Size        *string `json:"size,omitempty"`
 	StorageSize *string `json:"storageSize,omitempty"`
+	// HA makes the new addon an HA cluster.
+	HA bool `json:"ha,omitempty"`
 	Replace
 }
 
@@ -243,7 +248,7 @@ func (s *Service) find(ctx context.Context, project, name string) (target *kube.
 
 func (s *Service) view(ctx context.Context, project string, target *kube.KusoAddon, st State) (*View, error) {
 	v := &View{State: st, TargetAddon: addons.ShortName(project, target.Name), SourceAddon: addons.ShortName(project, st.Source),
-		TargetVersion: target.Spec.Version, Busy: Busy(st.Phase), Blockers: []string{}}
+		TargetVersion: target.Spec.Version, TargetHA: target.Spec.HA, Busy: Busy(st.Phase), Blockers: []string{}}
 	src, err := s.Addons.GetOwned(ctx, project, st.Source)
 	if err != nil {
 		if errors.Is(err, addons.ErrNotFound) {
@@ -310,6 +315,9 @@ func (s *Service) Start(ctx context.Context, project, name string, req Request) 
 		if req.To != "" && req.To != t.Spec.Version {
 			return nil, fmt.Errorf("%w: %s runs Postgres %s", addons.ErrConflict, req.Into, t.Spec.Version)
 		}
+		if req.HA && !t.Spec.HA {
+			return nil, fmt.Errorf("%w: %s is not an HA addon; copy into another name", addons.ErrConflict, req.Into)
+		}
 		ctx, done, err := s.begin(ctx, t.Namespace, addonop.Copy, t.Name)
 		if err != nil {
 			return nil, err
@@ -332,7 +340,7 @@ func (s *Service) Start(ctx context.Context, project, name string, req Request) 
 		st.Warnings = append(st.Warnings, "the public TCP endpoint stays with the old addon; enable one on the new addon after the switch")
 	}
 	t, err := s.Addons.AddUpgradeTarget(ctx, project, src, addons.UpgradeTarget{
-		Name: req.Into, Version: req.To, Variant: req.Variant, Size: req.Size, StorageSize: req.StorageSize,
+		Name: req.Into, Version: req.To, Variant: req.Variant, Size: req.Size, StorageSize: req.StorageSize, HA: req.HA,
 		Annotations: map[string]string{stateAnnotation: encode(st), kube.AnnotationStandby: "true"},
 	})
 	if err != nil {
@@ -614,6 +622,11 @@ func (s *Service) step(ctx context.Context, target *kube.KusoAddon, st State) er
 			}
 			return nil
 		}
+		if err := s.prepare(ctx, target, st); errors.Is(err, addons.ErrExtension) {
+			return to(Failed, err.Error())
+		} else if err != nil {
+			return s.note(ctx, target, st, err)
+		}
 		if err := s.createJob(ctx, target, st, false); err != nil {
 			return err
 		}
@@ -653,6 +666,12 @@ func (s *Service) step(ctx context.Context, target *kube.KusoAddon, st State) er
 		if err := s.freeze(ctx, src, target); err != nil {
 			if s.now().Sub(st.Since) > freezeBudget {
 				return giveUp(SwitchFailed, "the source could not be made read-only: "+err.Error())
+			}
+			return err
+		}
+		if err := s.prepare(ctx, target, st); err != nil {
+			if s.now().Sub(st.Since) > freezeBudget || errors.Is(err, addons.ErrExtension) {
+				return giveUp(SwitchFailed, err.Error())
 			}
 			return err
 		}
@@ -745,11 +764,23 @@ func (s *Service) ready(ctx context.Context, a *kube.KusoAddon) (bool, error) {
 		}
 		return false, err
 	}
+	if a.Spec.HA {
+		// All of them: services move onto a cluster that can already fail over.
+		return s.Addons.HAReady(ctx, a.Namespace, a.Name)
+	}
 	ss, err := s.Kube.Clientset.AppsV1().StatefulSets(a.Namespace).Get(ctx, a.Name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return false, nil
 	}
 	return err == nil && ss.Status.ReadyReplicas >= 1, err
+}
+
+// prepare does what the copy Job can't do itself on an HA target.
+func (s *Service) prepare(ctx context.Context, target *kube.KusoAddon, st State) error {
+	if !target.Spec.HA {
+		return nil
+	}
+	return s.Addons.PrepareHATarget(ctx, target.Namespace, st.Source, target.Name)
 }
 
 func (s *Service) freeze(ctx context.Context, src, target *kube.KusoAddon) error {

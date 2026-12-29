@@ -28,8 +28,8 @@ func TestRegistryResolvesKinds(t *testing.T) {
 	if p, _ := r.For("mysql"); p.ArtifactExt() != "sql.gz" {
 		t.Errorf("mysql ArtifactExt = %q, want sql.gz", p.ArtifactExt())
 	}
-	if _, ok := r.For("nats"); ok {
-		t.Error("nats should not be backable yet")
+	if _, ok := r.For("mailpit"); ok {
+		t.Error("mailpit has no backup")
 	}
 }
 
