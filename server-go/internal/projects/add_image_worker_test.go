@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"testing"
+
+	"kuso/server/internal/kube"
 )
 
 // A headless process from a registry is a worker with an image of its own:
@@ -62,5 +64,51 @@ func TestAddService_WorkerNeedsOneImageSource(t *testing.T) {
 				t.Fatalf("err = %v, want ErrInvalid", err)
 			}
 		})
+	}
+}
+
+// A worker added to a deployed app sat at 0 pods until the app's next build.
+func TestAddFromServiceWorkerStartsOnTheSiblingsImage(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	for _, c := range []struct {
+		name     string
+		deployed bool
+		hook     []string
+	}{{"deployed", true, nil}, {"deployed, hook", true, []string{"migrate"}}, {"not deployed", false, nil}} {
+		spec := kube.KusoEnvironmentSpec{Kind: "production"}
+		if c.deployed {
+			spec.Image = &kube.KusoImage{Repository: "r/alpha/web", Tag: "abc"}
+		}
+		s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{}),
+			seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Runtime: "dockerfile"}),
+			seedEnvSpec("alpha", "web", "production", "alpha-web-production", spec))
+		req := CreateServiceRequest{Name: "jobs", Runtime: "worker", FromService: "web", Command: []string{"run"}}
+		if c.hook != nil {
+			req.Release = &PatchReleaseRequest{Command: c.hook}
+		}
+		if _, err := s.AddService(ctx, "alpha", req); err != nil {
+			t.Fatal(err)
+		}
+		env, err := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-jobs-production")
+		if err != nil {
+			t.Fatal(err)
+		}
+		tag := func(i *kube.KusoImage) string {
+			if i == nil {
+				return ""
+			}
+			return i.Tag
+		}
+		wantImage, wantPending, wantReplicas := "abc", "", 1
+		switch {
+		case !c.deployed:
+			wantImage, wantReplicas = "", 0
+		case c.hook != nil:
+			wantImage, wantPending = "", "abc"
+		}
+		if a, b, n := tag(env.Spec.Image), tag(env.Spec.PendingImage), env.Spec.ReplicaCountValue(); a != wantImage || b != wantPending || n != wantReplicas {
+			t.Errorf("%s: image %q pending %q replicas %d, want %q %q %d", c.name, a, b, n, wantImage, wantPending, wantReplicas)
+		}
 	}
 }

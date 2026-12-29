@@ -838,8 +838,15 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	// "awaiting first build" state; promoteImage bumps it back to the
 	// service's min on the first promote. runtime=image services carry a
 	// real image from the start, so they skip the hold.
+	// A fromService worker starts on the image its sibling runs in production,
+	// if there is one yet; the sibling's next build may be weeks away.
+	sibling, err := s.siblingImage(ctx, ns, project, created.Spec.FromService)
+	if err != nil {
+		undo()
+		return nil, err
+	}
 	initialReplicas := scale.MinValue()
-	if created.Spec.Image == nil {
+	if created.Spec.Image == nil && sibling == nil {
 		initialReplicas = 0
 	}
 	// Withhold the image when a release hook must run first (runtime=image
@@ -920,7 +927,24 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		undo()
 		return nil, err
 	}
-	if envPendingImage != nil {
+	if sibling != nil {
+		build := sibling.Annotations[kube.AnnPromotedBuild]
+		if created.Spec.Release != nil && len(created.Spec.Release.Command) > 0 {
+			kube.SetPendingImage(env, sibling.Spec.Image, build, time.Now())
+		} else {
+			env.Spec.Image = sibling.Spec.Image
+			if build != "" {
+				setAnn(env, kube.AnnPromotedBuild, build)
+			}
+			// Dated with the sibling's own deploy, so any newer one of it
+			// still moves the worker.
+			at, terr := time.Parse(time.RFC3339Nano, sibling.Annotations[kube.AnnPromotedAt])
+			if terr != nil {
+				at = sibling.CreationTimestamp.Time
+			}
+			kube.StampPromotedAt(env, at)
+		}
+	} else if envPendingImage != nil {
 		kube.SetPendingImage(env, envPendingImage, "", time.Now())
 	} else if envImage != nil && created.Spec.RegistryImage() {
 		kube.StampPromotedAt(env, time.Now())
@@ -944,6 +968,25 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		}
 	}
 	return created, nil
+}
+
+// siblingImage is the production env of the service a worker takes its image
+// from, nil when that one has not been deployed yet.
+func (s *Service) siblingImage(ctx context.Context, ns, project, fromService string) (*kube.KusoEnvironment, error) {
+	if fromService == "" {
+		return nil, nil
+	}
+	env, err := s.Kube.HomeEnvOf(ctx, ns, project, kube.ServiceFQN(project, fromService))
+	if kube.IsNotFoundOrNotOwned(err) || errors.Is(err, kube.ErrEnvNotFound) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read what %s runs: %w", fromService, err)
+	}
+	if env.Spec.Image == nil || env.Spec.Image.Tag == "" {
+		return nil, nil
+	}
+	return env, nil
 }
 
 func newServiceVolumes(volumes []VolumePatch) ([]kube.KusoVolume, error) {
