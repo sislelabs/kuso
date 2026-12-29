@@ -616,11 +616,8 @@ func (s *Service) nsFor(ctx context.Context, project string) string {
 	return s.NSResolver.NamespaceFor(ctx, project)
 }
 
-// genRunName produces a deterministic-ish CR name. unix-millis in
-// base36 keeps it short and time-ordered without colliding within
-// the same millisecond unless two callers race, in which case the
-// kube CreateAlreadyExists wins one of them and the loser retries
-// at the handler level.
+// genRunName is the CR name of a new run: short, time-ordered, and
+// different for two runs started in the same millisecond.
 //
 // The CR name is also the helm release name, so it must fit
 // kube.MaxReleaseNameLen; a long project+service prefix is cut and a hash

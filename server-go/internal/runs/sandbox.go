@@ -10,6 +10,7 @@ package runs
 
 import (
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -895,11 +896,11 @@ func (p *Poller) sweepEndedSandboxes(ctx context.Context, ns string, runs []kube
 	}
 }
 
-// genName is <prefix><infix><unix millis, base36>, cut to fit a helm
+// genName is <prefix><infix><unix millis, base36><4 random>, cut to fit a helm
 // release name with a hash of the full prefix so distinct prefixes stay
 // distinct.
 func genName(prefix, infix string) string {
-	tail := infix + strings.ToLower(base36(time.Now().UnixMilli()))
+	tail := infix + strings.ToLower(base36(time.Now().UnixMilli())+rand.Text()[:4])
 	if len(prefix)+len(tail) > kube.MaxReleaseNameLen {
 		sum := sha256.Sum256([]byte(prefix))
 		h := hex.EncodeToString(sum[:])[:8]
