@@ -1,6 +1,9 @@
 # Upgrades without ssh
 
-Status: design, nothing built. Written against `d2e5e967d` (after v0.61.2).
+Status: phase 1 is built (`server-go/internal/platformdrift`), phases 2 to 4
+are design. Written against `d2e5e967d` (after v0.61.2). Building phase 1
+showed that some claims were wrong; they are corrected in place and listed under
+[Phase 1 as built](#phase-1-as-built).
 
 ## Goal
 
@@ -174,7 +177,8 @@ Three classes of field:
 
 | Class | Fields | Rule |
 | --- | --- | --- |
-| Tuning | resources, replicas, placement, probes, schedule, suspend (`compare.go:67-69`), disk sizes (`compare.go:128`) | live always wins |
+| Per cluster | replicas, suspend, disk sizes (`compare.go`) | live always wins |
+| Tuning | resources, `GOMEMLIMIT`, placement, probes, schedule | live wins a disagreement and never conflicts; an untouched value follows the release once the base is one kuso delivered |
 | Everything else in workloads, ConfigMaps, Services | image, env, args, scripts, config text | three-way, below |
 | RBAC, admission policies, CRDs, the upgrader's own objects | all | release wins whole; removed live rules are listed first |
 
@@ -182,10 +186,12 @@ Three-way, per field: live equals base → take the release's value. Live
 differs and the release did not change it → keep live, list it as "edited".
 Both changed → **conflict**: the object is left untouched and named.
 
-The installer rewrites a few values before applying (`hack/install.sh:1156`,
-`:1210-1211`, `:1231`, `:1853-1854`). They land in the base, and all fall
-under the tuning class or the disk-size rule, so they survive. A test over
-every shipped manifest holds that.
+`last-applied-configuration` is a weak base: the installer rewrites a few
+values before applying, and an operator may apply an edited copy of a manifest,
+so a size in it can be somebody's choice. Each delivery therefore also writes
+the untouched release manifest into `kuso.sislelabs.com/shipped-manifest`, and
+that is the base from then on. A test over every shipped manifest holds that
+installer values survive the first delivery.
 
 No base (an object never applied with kubectl): on first run the upgrader
 stamps the annotation when live equals the running version's manifest outside
@@ -236,7 +242,9 @@ Before each patch the upgrader writes the object's live state to a journal
 ConfigMap in `kuso-upgrade` (gzip, split under 900 KB), then patches, then
 marks the gate passed.
 
-- Steps 2 to 5 only add. They are never rolled back.
+- Steps 2 to 5 only add and are never rolled back, except a ConfigMap that a
+  workload mounts: it is delivered and put back together with that workload.
+  The old pods would otherwise start with the new config.
 - A workload that fails its gate is put back from the journal and the run
   stops. Workloads that already passed stay on the new version; the updater
   already produces that state and resumes from it (`updater.go:888-894`).
@@ -334,7 +342,8 @@ Each ships alone and is useful alone.
 
 **Phase 1: deliver what kuso-server may already write.** No new identity, no
 manual step. kuso-server already holds patch on Deployments, StatefulSets,
-ConfigMaps and CronJobs in `kuso` (`deploy/server-go.yaml:397-476`). Widen
+ConfigMaps and CronJobs in `kuso` (`deploy/server-go.yaml:397-476`), but not on
+Services, and it may not create a Deployment. Widen
 `DeliverBackupCronJob` into a leader-elected delivery of every such object,
 with the merge rules and gates above, run by the new server after its own
 roll. Its own Deployment is patched with surge, and the old pod undoes it on
@@ -347,6 +356,50 @@ values produce an empty patch; a gate test with a fake clientset where a
 failed rollout restores the journal copy. One sandbox run: install the
 previous release, edit a resource limit and one conflicting field, upgrade,
 check both.
+
+#### Phase 1 as built
+
+- **When.** The leader starts once no updater Job is rolling images. The Job
+  then sits in the phase `delivering-manifests` for up to 10 minutes, so
+  `kuso upgrade` ends with the real result.
+- **Unit.** A workload and the ConfigMaps it mounts are merged, delivered and
+  put back as one. A conflict in the ConfigMap holds the workload too.
+- **Order.** Lone ConfigMaps, pgbouncer, kuso-server, activator, registry,
+  Prometheus and the rest, then CronJobs. Each patch is dry-run first and
+  carries the resourceVersion it was computed from.
+- **Gate.** The rollout must be complete and stay so for 20 seconds, within 5
+  minutes (kuso-server: its startup probe's budget plus 2, at most 10). A pod
+  that plainly can't start, such as one whose image can't be pulled, ends it
+  after a minute.
+- **Failure.** The previous state goes back, except fields somebody changed in
+  the meantime. Deployments behind a failed one wait until it is answered with
+  `--retry` or `--keep-mine`; CronJobs start no pods and go on.
+- **kuso-server.** Its own update ends the process that made it, so the next
+  leader reads the journal and gives the verdict. If the server's strategy on
+  this cluster would stop the old pod first, it is listed to apply by hand.
+- **Journal and answers.** ConfigMaps `kuso-platform-delivery` and
+  `kuso-upgrade-request` in `kuso`.
+- **Versions.** An object delivered by a newer release is left alone, so a
+  downgrade or a mixed rollout never goes backwards.
+- **Off.** `KUSO_PLATFORM_DELIVERY_DISABLED=true`. An update already half done
+  is still finished or put back.
+- **Still by hand.** DaemonSets, the operator's namespace, Services, roles and
+  policies, the CNPG `Cluster`, and workloads a release adds. A ConfigMap a
+  DaemonSet mounts waits for that DaemonSet, and a CronJob waits for its Role.
+
+What the design had wrong:
+
+- *Tuning always wins.* No resource change would ever have reached an install.
+- *Installer values all fall under tuning.* True only by luck; hence the second
+  base annotation.
+- *ConfigMaps are never rolled back.* That leaves a component down.
+- *An edited args list is a whole-field conflict.* Comparing field by field and
+  then patching the list would have dropped an operator's extra argument
+  without a word. The merge now treats lists without names as one value.
+- API server defaults look like edits when a release starts setting such a
+  field. The merge knows the defaults of the fields kuso uses; an unknown one
+  asks.
+- There is no StatefulSet under `deploy/`, so none is delivered.
 
 **Phase 2: the upgrader.** Namespace, ServiceAccount, fence policy, Deployment,
 bootstrap command, installer change; its own signature check; steps 2 to 5 and
@@ -423,12 +476,10 @@ Not planned: k3s and node files.
 
 ## Not checked
 
-- No part of this was run. The fence holes under Threat model come from
+- Phases 2 to 4 were not run. The fence holes under Threat model come from
   reading manifests.
 - Whether every object in `deploy/` carries a `last-applied` annotation on
   real installs. Objects created by Jobs or by `kubectl create` will not.
-- Strategic merge on list fields without a merge key (env is keyed by name,
-  args are not): an edited args list is a whole-field conflict.
 - The size of the journal for a full run.
 - Whether the kuso-server image starts fast enough as the upgrader on a small
   control-plane node.
