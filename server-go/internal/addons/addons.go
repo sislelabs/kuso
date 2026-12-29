@@ -52,6 +52,8 @@ type Service struct {
 
 	// execFn replaces the pod exec in tests.
 	execFn func(ctx context.Context, ns, pod, container string, argv []string) (stdout, stderr string, err error)
+	// execStdinFn does the same for execInPodStdin.
+	execStdinFn func(ctx context.Context, ns, pod, container string, argv []string, stdin string) (stdout, stderr string, err error)
 	// mountsSettled, in tests, hears when a settleMounts pass has ended.
 	mountsSettled func()
 

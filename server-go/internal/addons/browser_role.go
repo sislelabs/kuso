@@ -176,11 +176,11 @@ func (s *Service) ensurePGRole(ctx context.Context, ns, releaseName, adminUser, 
 		if hostFlag {
 			a = append(a, "-h", "/var/run/postgresql")
 		}
-		return append(a, "-c", ddl)
+		return append(a, "-1", "-f", "-")
 	}
-	_, stderr, err := s.execInPod(ctx, ns, podName, "postgres", argv(true))
+	_, stderr, err := s.execInPodStdin(ctx, ns, podName, "postgres", argv(true), ddl)
 	if err != nil {
-		_, stderr2, err2 := s.execInPod(ctx, ns, podName, "postgres", argv(false))
+		_, stderr2, err2 := s.execInPodStdin(ctx, ns, podName, "postgres", argv(false), ddl)
 		if err2 != nil {
 			// psql echoes the failing statement ("LINE 1: …"), which
 			// carries the password literal.
