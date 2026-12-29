@@ -29,6 +29,7 @@ import (
 	"log/slog"
 	"reflect"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -37,6 +38,7 @@ import (
 	"kuso/server/internal/addons"
 	"kuso/server/internal/imagerelease"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/scaledown"
 	"slices"
 )
 
@@ -373,6 +375,9 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				in.SpreadPolicy = s.resolveSpreadPolicy(ctx)
 			}
 			env.Spec = computeEnvSpec(svc, env, in)
+			if floor := effectiveScaleMin(svc); in.Changed.Scale && envAsleep(env) && env.Spec.Kind != "preview" && !env.Spec.Overrides.HasField(OverrideScale) && envRestingReplicas(*env) < floor {
+				env.Annotations[scaledown.PreSleepReplicasAnnotation] = strconv.Itoa(floor)
+			}
 			if !tuningOnly {
 				env.Spec.ServiceConfig = kube.ServiceConfigHash(svc.Spec)
 			}

@@ -10,6 +10,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/scaledown"
 )
 
 type rolloutFixture struct {
@@ -167,6 +168,7 @@ func TestRolloutWatch_NeverRolledOut(t *testing.T) {
 func TestRolloutWatch_AsleepAndSuperseded(t *testing.T) {
 	for name, mut := range map[string]func(*kube.KusoEnvironment){
 		"asleep":     func(e *kube.KusoEnvironment) { e.Spec.SetReplicaCount(0) },
+		"is asleep":  func(e *kube.KusoEnvironment) { e.Annotations[scaledown.PreSleepReplicasAnnotation] = "1" },
 		"stopped":    func(e *kube.KusoEnvironment) { e.Spec.Stopped = true },
 		"superseded": func(e *kube.KusoEnvironment) { e.Annotations[annPromotedBuild] = "b2" },
 	} {

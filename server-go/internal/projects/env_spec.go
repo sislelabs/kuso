@@ -164,7 +164,9 @@ func computeEnvSpec(svc *kube.KusoService, env *kube.KusoEnvironment, in envSpec
 	}
 	// Previews are pinned to one replica with no HPA (ensurePreviewEnv).
 	if ch.Scale && spec.Kind != "preview" && !keep(OverrideScale) {
-		spec.SetReplicaCount(effectiveScaleMin(svc))
+		if !envAsleep(env) {
+			spec.SetReplicaCount(effectiveScaleMin(svc))
+		}
 		spec.Autoscaling = autoscalingFromScale(svc.Spec.Scale)
 		spec.SpreadPolicy = in.SpreadPolicy
 	}

@@ -12,6 +12,7 @@ import (
 	"kuso/server/internal/kube"
 	"kuso/server/internal/podreason"
 	"kuso/server/internal/rollout"
+	"kuso/server/internal/scaledown"
 )
 
 // "Deployed" is said when the new version serves, not when it was promoted.
@@ -178,10 +179,18 @@ func rolloutOf(e *kube.KusoEnvironment, pods []*corev1.Pod, now time.Time) (roll
 		want = e.Spec.Image.Ref()
 	}
 	var current []*corev1.Pod
+	running := false
 	for _, pod := range pods {
-		if pod != nil && pod.DeletionTimestamp == nil && pod.Labels["pod-template-hash"] != "" && rollout.AppImage(&pod.Spec) == want {
+		if pod == nil || pod.DeletionTimestamp != nil || pod.Labels["pod-template-hash"] == "" {
+			continue
+		}
+		running = true
+		if rollout.AppImage(&pod.Spec) == want {
 			current = append(current, pod)
 		}
+	}
+	if !running && e.Annotations[scaledown.PreSleepReplicasAnnotation] != "" {
+		return rolloutIdle, "the service is asleep"
 	}
 	if len(current) == 0 {
 		return rolloutWaiting, "its pods still run another version; is kuso-operator running?"
