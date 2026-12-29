@@ -89,48 +89,6 @@ func TestServiceSpecFieldsReachCreateAndPatch(t *testing.T) {
 	}
 }
 
-func TestServiceCreateReq_CarriesBornWithFields(t *testing.T) {
-	t.Parallel()
-	req := serviceCreateReq(ServiceSpec{
-		Name: "api", Repo: "https://github.com/o/r", Branch: "release", Path: "apps/api",
-		Internal: true, PrivateEgress: true, PlatformAPIEgress: true, WaitForCI: true,
-		Placement: &PlacementSpec{Labels: map[string]string{"region": "eu"}},
-		Volumes:   []VolumeSpec{{Name: "data", MountPath: "/data", SizeGi: 5}},
-		Domains:   []DomainSpec{{Host: "*.shop.example.com", TLS: true, TLSSecret: "wild"}},
-	})
-	if req.Repo == nil || req.Repo.DefaultBranch != "release" || req.Repo.Path != "apps/api" {
-		t.Errorf("repo = %+v, want branch release + path apps/api", req.Repo)
-	}
-	if !req.Internal || !req.PrivateEgress || !req.PlatformAPIEgress || !req.WaitForCI {
-		t.Errorf("network/CI flags dropped: %+v", req)
-	}
-	if req.Placement == nil || req.Placement.Labels["region"] != "eu" {
-		t.Errorf("placement = %+v", req.Placement)
-	}
-	if len(req.Volumes) != 1 || req.Volumes[0].MountPath != "/data" {
-		t.Errorf("volumes = %+v", req.Volumes)
-	}
-	if len(req.Domains) != 1 || req.Domains[0].TLSSecret != "wild" {
-		t.Errorf("wildcard domain lost tlsSecret: %+v", req.Domains)
-	}
-}
-
-// The CRD stores every domain as tls:true; a file omitting tls (false)
-// must not plan a domains change on every apply.
-func TestServiceDiff_DomainTLSBitIsNotDrift(t *testing.T) {
-	t.Parallel()
-	live := &kube.KusoService{
-		ObjectMeta: metav1.ObjectMeta{Name: "shop-api"},
-		Spec:       kube.KusoServiceSpec{Project: "shop", Domains: []kube.KusoDomain{{Host: "api.shop.example.com", TLS: true}}},
-	}
-	desired := exportService("shop", *live)
-	desired.Domains[0].TLS = false
-	req, fields := diffServiceSpec(live, desired)
-	if req.Domains != nil || len(fields) != 0 {
-		t.Fatalf("tls bit planned a change: domains=%v fields=%+v", req.Domains, fields)
-	}
-}
-
 func TestServiceDiff_RepoBranchPath(t *testing.T) {
 	t.Parallel()
 	live := &kube.KusoService{

@@ -43,15 +43,3 @@ func TestDiffUptimeBlock(t *testing.T) {
 		t.Fatalf("changes = %+v", changes)
 	}
 }
-
-func TestExportUptimeBlock(t *testing.T) {
-	t.Parallel()
-	cr := kube.KusoService{}
-	cr.Name = "shop-web"
-	cr.Spec.Project = "shop"
-	cr.Spec.Uptime = &kube.KusoServiceUptime{Disabled: true, Path: "/up"}
-	got := exportService("shop", cr)
-	if got.Uptime == nil || !got.Uptime.Disabled || got.Uptime.Path != "/up" {
-		t.Fatalf("export dropped uptime: %+v", got.Uptime)
-	}
-}

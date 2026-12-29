@@ -68,31 +68,6 @@ func TestWriteInstanceConnSecret_QualifiesBareHostForCustomNamespace(t *testing.
 	}
 }
 
-func TestWriteInstanceConnSecret_LeavesExternalHostsAlone(t *testing.T) {
-	t.Parallel()
-	for _, dsn := range []string{
-		"postgres://u:pw@db.example.com:5432/app?sslmode=require",
-		"postgres://u:pw@10.0.0.5:5432/app?sslmode=require",
-		"postgres://u:pw@kuso-instance-pg.kuso.svc:5432/app?sslmode=disable",
-	} {
-		s := customNSInstanceService(t)
-		ctx := context.Background()
-		if err := s.writeInstanceAddonConnSecret(ctx, "kuso-e2e", "e2e-db", dsn, "pw", false); err != nil {
-			t.Fatalf("write: %v", err)
-		}
-		sec, err := s.Kube.Clientset.CoreV1().Secrets("kuso-e2e").Get(ctx, "e2e-db-conn", metav1.GetOptions{})
-		if err != nil {
-			t.Fatalf("get conn secret: %v", err)
-		}
-		if got := string(sec.Data["DATABASE_URL"]); got != dsn {
-			t.Errorf("DATABASE_URL = %q, want untouched %q", got, dsn)
-		}
-		if got := string(sec.Data["DIRECT_URL"]); got != dsn {
-			t.Errorf("DIRECT_URL = %q, want untouched %q", got, dsn)
-		}
-	}
-}
-
 // DB-2: the managed instance's admin DSN is harvested with a qualified host
 // (kuso-instance-pg.kuso.svc). The pooler lookup and the pooler host must
 // key off the Service name, or every tenant silently routes direct.

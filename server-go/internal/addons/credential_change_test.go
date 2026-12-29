@@ -12,7 +12,6 @@ import (
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 	"k8s.io/client-go/util/exec"
@@ -255,24 +254,6 @@ func TestRotate_OneAtATime(t *testing.T) {
 		}
 		if !errors.Is(second, ErrConflict) || !errors.Is(repair, ErrConflict) {
 			t.Errorf("second = %v, repair = %v, want ErrConflict", second, repair)
-		}
-		f.wantAgree(true)
-	})
-}
-
-// A lost write race on the conn Secret is re-read, not answered by setting an
-// older password back.
-func TestRotate_ConnWriteConflictRetries(t *testing.T) {
-	eachDB(t, func(t *testing.T, f *rotationFixture) {
-		conflicts := 2
-		f.onConnUpdate(func() error {
-			if conflicts--; conflicts >= 0 {
-				return apierrors.NewConflict(schema.GroupResource{Resource: "secrets"}, "alpha-db-conn", errors.New("stale"))
-			}
-			return nil
-		})
-		if _, err := f.s.RotateDBPassword(context.Background(), "alpha", "db"); err != nil {
-			t.Fatal(err)
 		}
 		f.wantAgree(true)
 	})

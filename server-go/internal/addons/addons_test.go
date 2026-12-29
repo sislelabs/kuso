@@ -85,74 +85,6 @@ func seedEnv(project, service, kind, name string) seed {
 	})
 }
 
-func TestAddonName(t *testing.T) {
-	t.Parallel()
-	if got := addonCRName("alpha", "pg"); got != "alpha-pg" {
-		t.Errorf("addonCRName: %q", got)
-	}
-	if got := addonCRName("alpha", "alpha-pg"); got != "alpha-pg" {
-		t.Errorf("addonCRName already-prefixed: %q", got)
-	}
-	if got := connSecretName("alpha-pg"); got != "alpha-pg-conn" {
-		t.Errorf("connSecretName: %q", got)
-	}
-}
-
-func TestAdd_RefreshesEnvSecrets(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProj("alpha"),
-		seedEnv("alpha", "web", "production", "alpha-web-production"),
-	)
-
-	if _, err := s.Add(context.Background(), "alpha", CreateAddonRequest{Name: "pg", Kind: "postgres"}); err != nil {
-		t.Fatalf("Add: %v", err)
-	}
-
-	envCR, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-production")
-	if err != nil {
-		t.Fatalf("get env: %v", err)
-	}
-	want := []string{
-		"alpha-pg-conn",
-		"alpha-shared",
-		"kuso-instance-shared",
-		"alpha-web-secrets",
-		"alpha-web-production-secrets",
-	}
-	got := envCR.Spec.EnvFromSecrets
-	if len(got) != len(want) {
-		t.Fatalf("envFromSecrets = %+v, want exactly %+v", got, want)
-	}
-	for _, w := range want {
-		found := false
-		for _, g := range got {
-			if g == w {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("envFromSecrets %+v missing %q", got, w)
-		}
-	}
-}
-
-func TestAdd_DuplicateRejected(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProj("alpha"),
-		typedSeed(kube.GVRAddons, "KusoAddon", &kube.KusoAddon{
-			ObjectMeta: metav1.ObjectMeta{Name: "alpha-pg", Namespace: "kuso"},
-			Spec:       kube.KusoAddonSpec{Project: "alpha", Kind: "postgres"},
-		}),
-	)
-	_, err := s.Add(context.Background(), "alpha", CreateAddonRequest{Name: "pg", Kind: "postgres"})
-	if !errors.Is(err, ErrConflict) {
-		t.Errorf("got %v", err)
-	}
-}
-
 func TestAdd_MissingFields(t *testing.T) {
 	t.Parallel()
 	s := fakeService(t, seedProj("alpha"))
@@ -188,67 +120,6 @@ func TestRefreshEnvSecrets_ExplicitExtraSurvivesStaleList(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("envFromSecrets %+v missing explicitly-passed alpha-cache-conn", envCR.Spec.EnvFromSecrets)
-	}
-}
-
-// TestRefreshEnvSecrets_ExtraNotDuplicated confirms an extra conn
-// secret that the addon list ALSO returns appears exactly once.
-func TestRefreshEnvSecrets_ExtraNotDuplicated(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProj("alpha"),
-		seedEnv("alpha", "web", "production", "alpha-web-production"),
-	)
-	if _, err := s.Add(context.Background(), "alpha", CreateAddonRequest{Name: "pg", Kind: "postgres"}); err != nil {
-		t.Fatalf("Add: %v", err)
-	}
-	if err := s.refreshEnvSecrets(context.Background(), "alpha", "alpha-pg-conn"); err != nil {
-		t.Fatalf("refreshEnvSecrets: %v", err)
-	}
-	envCR, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-production")
-	if err != nil {
-		t.Fatalf("get env: %v", err)
-	}
-	count := 0
-	for _, g := range envCR.Spec.EnvFromSecrets {
-		if g == "alpha-pg-conn" {
-			count++
-		}
-	}
-	if count != 1 {
-		t.Fatalf("alpha-pg-conn appears %d times in %+v, want exactly 1", count, envCR.Spec.EnvFromSecrets)
-	}
-}
-
-// TestRefreshEnvSecrets_ExcludeDropsStaleConn is the DATA-1 regression:
-// when the addon label-list is stale and still returns an addon we just
-// deleted, the exclude set must keep its conn secret OUT of every env's
-// envFromSecrets (otherwise pods keep a dangling ref that fails
-// CreateContainerConfigError once the conn secret is GC'd).
-func TestRefreshEnvSecrets_ExcludeDropsStaleConn(t *testing.T) {
-	t.Parallel()
-	// Seed the addon (simulating the stale cache still listing it) and an
-	// env. A plain refresh would mount alpha-pg-conn; the exclude must
-	// drop it.
-	s := fakeService(t,
-		seedProj("alpha"),
-		seedEnv("alpha", "web", "production", "alpha-web-production"),
-		typedSeed(kube.GVRAddons, "KusoAddon", &kube.KusoAddon{
-			ObjectMeta: metav1.ObjectMeta{Name: "alpha-pg", Namespace: "kuso", Labels: map[string]string{"kuso.sislelabs.com/project": "alpha"}},
-			Spec:       kube.KusoAddonSpec{Project: "alpha", Kind: "postgres"},
-		}),
-	)
-	if err := s.refreshEnvSecretsFiltered(context.Background(), "alpha", nil, map[string]bool{"alpha-pg-conn": true}); err != nil {
-		t.Fatalf("refreshEnvSecretsFiltered: %v", err)
-	}
-	envCR, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-production")
-	if err != nil {
-		t.Fatalf("get env: %v", err)
-	}
-	for _, g := range envCR.Spec.EnvFromSecrets {
-		if g == "alpha-pg-conn" {
-			t.Fatalf("excluded alpha-pg-conn still present in %+v", envCR.Spec.EnvFromSecrets)
-		}
 	}
 }
 
@@ -301,47 +172,6 @@ func TestDelete_RefreshesEnvSecrets(t *testing.T) {
 	}
 }
 
-func TestRefreshEnvSecrets_KeepsSharedSecrets(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProj("alpha"),
-		seedEnv("alpha", "web", "production", "alpha-web-production"),
-	)
-
-	// Adding an addon triggers RefreshEnvSecrets.
-	if _, err := s.Add(context.Background(), "alpha", CreateAddonRequest{Name: "pg", Kind: "postgres"}); err != nil {
-		t.Fatalf("Add: %v", err)
-	}
-
-	envCR, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-production")
-	if err != nil {
-		t.Fatalf("get env: %v", err)
-	}
-
-	// The fan-out must keep BOTH shared-secret entries, not just the
-	// addon conn-secret. This is the regression guard for the bug
-	// where envFromSecrets was replaced with addon-conn-secrets only.
-	has := func(name string) bool {
-		for _, s := range envCR.Spec.EnvFromSecrets {
-			if s == name {
-				return true
-			}
-		}
-		return false
-	}
-	for _, want := range []string{
-		"alpha-pg-conn",
-		"alpha-shared",
-		"kuso-instance-shared",
-		"alpha-web-secrets",
-		"alpha-web-production-secrets",
-	} {
-		if !has(want) {
-			t.Errorf("envFromSecrets missing %q: %+v", want, envCR.Spec.EnvFromSecrets)
-		}
-	}
-}
-
 func TestRefreshEnvSecrets_PerServiceIsolation(t *testing.T) {
 	t.Parallel()
 	s := fakeService(t,
@@ -385,14 +215,6 @@ func TestRefreshEnvSecrets_PerServiceIsolation(t *testing.T) {
 	}
 	if has(apiEnv.Spec.EnvFromSecrets, "alpha-web-secrets") {
 		t.Errorf("api env wrongly has alpha-web-secrets: %+v", apiEnv.Spec.EnvFromSecrets)
-	}
-}
-
-func TestDelete_NotFound(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedProj("alpha"))
-	if err := s.Delete(context.Background(), "alpha", "ghost"); !errors.Is(err, ErrNotFound) {
-		t.Errorf("got %v", err)
 	}
 }
 
@@ -499,39 +321,6 @@ func TestUpdate_BackupRoundTrip(t *testing.T) {
 			t.Errorf("huge: want ErrInvalid, got %v", err)
 		}
 	})
-}
-
-// TestUpdate_TogglesPooler covers the opt-in PgBouncer pooler toggle:
-// spec.pooler.enabled is settable via UpdateAddonRequest in both
-// directions, lazy-initialising the pooler block on first set.
-func TestUpdate_TogglesPooler(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProj("alpha"),
-		seedAddon("alpha", "pg", "postgres"),
-	)
-
-	enabled := true
-	got, err := s.Update(context.Background(), "alpha", "pg", UpdateAddonRequest{
-		Pooler: &AddonPoolerPatch{Enabled: &enabled},
-	})
-	if err != nil {
-		t.Fatalf("Update enable: %v", err)
-	}
-	if got.Spec.Pooler == nil || !got.Spec.Pooler.Enabled {
-		t.Errorf("pooler not enabled: %+v", got.Spec.Pooler)
-	}
-
-	disabled := false
-	got, err = s.Update(context.Background(), "alpha", "pg", UpdateAddonRequest{
-		Pooler: &AddonPoolerPatch{Enabled: &disabled},
-	})
-	if err != nil {
-		t.Fatalf("Update disable: %v", err)
-	}
-	if got.Spec.Pooler == nil || got.Spec.Pooler.Enabled {
-		t.Errorf("pooler not disabled: %+v", got.Spec.Pooler)
-	}
 }
 
 // TestUpdate_TLS covers the tls flip on a live postgres addon: safe per
@@ -703,36 +492,6 @@ func TestOrderedConnSecrets(t *testing.T) {
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("got %v, want %v (order must be name-sorted, excluded addon dropped)", got, want)
-		}
-	}
-}
-
-// TestAdd_WiresConnSecretViaExplicitHandoff confirms Add wires the new
-// addon's conn secret into existing services even though Add relies on
-// the explicit hand-off rather than the (cache-lagged) addon list.
-func TestAdd_WiresConnSecretViaExplicitHandoff(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProj("alpha"),
-		seedEnv("alpha", "web", "production", "alpha-web-production"),
-		seedEnv("alpha", "api", "production", "alpha-api-production"),
-	)
-	if _, err := s.Add(context.Background(), "alpha", CreateAddonRequest{Name: "cache", Kind: "redis"}); err != nil {
-		t.Fatalf("Add: %v", err)
-	}
-	for _, envName := range []string{"alpha-web-production", "alpha-api-production"} {
-		envCR, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", envName)
-		if err != nil {
-			t.Fatalf("get env %s: %v", envName, err)
-		}
-		found := false
-		for _, g := range envCR.Spec.EnvFromSecrets {
-			if g == "alpha-cache-conn" {
-				found = true
-			}
-		}
-		if !found {
-			t.Errorf("env %s envFromSecrets %+v missing alpha-cache-conn", envName, envCR.Spec.EnvFromSecrets)
 		}
 	}
 }

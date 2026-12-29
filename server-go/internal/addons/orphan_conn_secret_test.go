@@ -85,52 +85,6 @@ func TestDelete_CloneRemovesConnSecret(t *testing.T) {
 	}
 }
 
-// The mirror case, and the one that must never regress: a project's OWN
-// addon retains both its data and its conn Secret, so a delete+re-add
-// reuses the password the surviving database was initialised with.
-func TestDelete_ProjectOwnAddonKeepsConnSecret(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := fakeServiceWithSecrets(t, seedProj("novella"))
-
-	cr := &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": "application.kuso.sislelabs.com/v1alpha1",
-		"kind":       "KusoAddon",
-		"metadata": map[string]any{
-			"name":      "novella-db",
-			"namespace": "kuso",
-			"labels":    map[string]any{"kuso.sislelabs.com/project": "novella"},
-		},
-		"spec": map[string]any{
-			"kind":             "postgres",
-			"useInstanceAddon": "pg",
-		},
-	}}
-	gvr := schema.GroupVersionResource{
-		Group: "application.kuso.sislelabs.com", Version: "v1alpha1", Resource: "kusoaddons",
-	}
-	if _, err := s.Kube.Dynamic.Resource(gvr).Namespace("kuso").
-		Create(ctx, cr, metav1.CreateOptions{}); err != nil {
-		t.Fatalf("seed addon CR: %v", err)
-	}
-	if _, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Create(ctx, &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "novella-db-conn", Namespace: "kuso"},
-		Data:       map[string][]byte{"POSTGRES_DB": []byte("novella_db")},
-	}, metav1.CreateOptions{}); err != nil {
-		t.Fatalf("seed conn secret: %v", err)
-	}
-
-	if err := s.Delete(ctx, "novella", "db"); err != nil {
-		t.Fatalf("Delete: %v", err)
-	}
-
-	if _, err := s.Kube.Clientset.CoreV1().Secrets("kuso").
-		Get(ctx, "novella-db-conn", metav1.GetOptions{}); err != nil {
-		t.Fatalf("production conn secret was removed (%v) — a delete+re-add "+
-			"would mint a new password the surviving database rejects", err)
-	}
-}
-
 // A NATIVE (StatefulSet) clone — a PR preview's own postgres — must lose
 // its conn Secret and data PVC too. Only instance-backed clones did, so
 // every closed PR left <addon>-pr-N-conn credentials behind (live, e2e

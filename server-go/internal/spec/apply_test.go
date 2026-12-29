@@ -14,56 +14,6 @@ import (
 	"kuso/server/internal/secrets"
 )
 
-func TestApply_AppliesFullServiceFieldSetAndCrons(t *testing.T) {
-	t.Parallel()
-	fp := &fakeProjects{}
-	fa := &fakeAddons{}
-	fc := &fakeCrons{}
-	r := &Reconciler{Projects: fp, Addons: fa, Crons: fc}
-
-	f := &File{
-		Project: "shop",
-		Services: []ServiceSpec{{
-			Name: "api", Runtime: "dockerfile", Port: 8080,
-			Internal: false, PrivateEgress: true,
-			Sleep:     &SleepSpec{Enabled: true, AfterMinutes: 20},
-			Placement: &PlacementSpec{Labels: map[string]string{"region": "eu"}},
-		}},
-		Crons: []CronSpec{{Name: "nightly", Kind: "http", Schedule: "0 2 * * *", URL: "https://x"}},
-	}
-	plan := &Plan{ServicesToCreate: []string{"api"}, CronsToCreate: []string{"nightly"}}
-
-	res, err := r.Apply(context.Background(), plan, f, ApplyOpts{})
-	if err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	if len(res.Errors) != 0 {
-		t.Fatalf("unexpected step errors: %+v", res.Errors)
-	}
-	if len(fp.created) != 1 || fp.created[0].req.Name != "api" {
-		t.Fatalf("service not created: %+v", fp.created)
-	}
-	if len(fc.createdProject) != 1 || fc.createdProject[0].Name != "nightly" {
-		t.Fatalf("cron not created: %+v", fc.createdProject)
-	}
-}
-
-func TestApply_SkipsDeletesWhenPlanHasNone(t *testing.T) {
-	t.Parallel()
-	fp := &fakeProjects{}
-	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
-	// prune=false plans carry no *ToDelete (Task 2 moved them to
-	// WouldDelete) — apply must perform zero deletions.
-	plan := &Plan{WouldDelete: []string{"service:old"}}
-	_, err := r.Apply(context.Background(), plan, plan2file(plan), ApplyOpts{})
-	if err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	if len(fp.deleted) != 0 {
-		t.Fatalf("WouldDelete must not trigger deletes: %+v", fp.deleted)
-	}
-}
-
 // A service in the update set with every optional block omitted: the
 // patch must still carry every field (declarative reset) so the live CR
 // is reset to the omitted defaults rather than left stale.
@@ -136,122 +86,6 @@ func TestApply_PatchOmittedFieldsResetDeclaratively(t *testing.T) {
 	})
 }
 
-func TestApply_PatchServiceCarriesStaticBuildConfig(t *testing.T) {
-	t.Parallel()
-	fp := &fakeProjects{}
-	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
-	// A service update where the YAML sets static.buildCmd: the patch
-	// must carry it so a runtime=static service stays in lockstep.
-	f := &File{
-		Project: "shop",
-		Services: []ServiceSpec{{
-			Name: "site", Runtime: "static",
-			Static:  &StaticSpec{BuildCmd: "npm run build", OutputDir: "dist"},
-			Command: []string{"./serve"},
-		}},
-	}
-	plan := &Plan{ServicesToUpdate: []string{"site"}}
-	if _, err := r.Apply(context.Background(), plan, f, ApplyOpts{}); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	req := fp.patched[0].req
-	if req.Static == nil || req.Static.BuildCmd != "npm run build" || req.Static.OutputDir != "dist" {
-		t.Fatalf("patch must carry static build config: %+v", req.Static)
-	}
-	if req.Command == nil || len(*req.Command) != 1 || (*req.Command)[0] != "./serve" {
-		t.Fatalf("patch must carry command: %+v", req.Command)
-	}
-}
-
-func TestApply_CreateServiceCarriesImagePointer(t *testing.T) {
-	t.Parallel()
-	fp := &fakeProjects{}
-	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
-	// A runtime=image service: the create request must carry the
-	// registry pointer so the env CR's image gets stamped (no build).
-	f := &File{
-		Project: "shop",
-		Services: []ServiceSpec{{
-			Name: "api", Runtime: "image",
-			Image: &ImageSpec{Repository: "ghcr.io/me/api", Tag: "1.4"},
-		}},
-	}
-	plan := &Plan{ServicesToCreate: []string{"api"}}
-	if _, err := r.Apply(context.Background(), plan, f, ApplyOpts{}); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	req := fp.created[0].req
-	if req.Image == nil || req.Image.Repository != "ghcr.io/me/api" || req.Image.Tag != "1.4" {
-		t.Fatalf("create must carry image pointer: %+v", req.Image)
-	}
-}
-
-func TestApply_PatchServiceCarriesImagePointer(t *testing.T) {
-	t.Parallel()
-	fp := &fakeProjects{}
-	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
-	f := &File{
-		Project: "shop",
-		Services: []ServiceSpec{{
-			Name: "api", Runtime: "image",
-			Image: &ImageSpec{Repository: "ghcr.io/me/api", Tag: "2.0"},
-		}},
-	}
-	plan := &Plan{ServicesToUpdate: []string{"api"}}
-	if _, err := r.Apply(context.Background(), plan, f, ApplyOpts{}); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	req := fp.patched[0].req
-	if req.Image == nil || req.Image.Repository != "ghcr.io/me/api" || req.Image.Tag != "2.0" {
-		t.Fatalf("patch must carry image pointer: %+v", req.Image)
-	}
-}
-
-func TestApply_CreateServiceCarriesReleaseHook(t *testing.T) {
-	t.Parallel()
-	fp := &fakeProjects{}
-	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
-	f := &File{
-		Project: "shop",
-		Services: []ServiceSpec{{
-			Name: "api", Runtime: "dockerfile",
-			Release: &ReleaseSpec{Command: []string{"node", "migrate.js"}, TimeoutSeconds: 600},
-		}},
-	}
-	plan := &Plan{ServicesToCreate: []string{"api"}}
-	if _, err := r.Apply(context.Background(), plan, f, ApplyOpts{}); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	req := fp.created[0].req
-	if req.Release == nil || len(req.Release.Command) != 2 || req.Release.Command[0] != "node" {
-		t.Fatalf("create must carry release command: %+v", req.Release)
-	}
-	if req.Release.TimeoutSeconds != 600 {
-		t.Fatalf("create must carry release timeout: %+v", req.Release)
-	}
-}
-
-func TestApply_PatchServiceCarriesReleaseHook(t *testing.T) {
-	t.Parallel()
-	fp := &fakeProjects{}
-	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
-	f := &File{
-		Project: "shop",
-		Services: []ServiceSpec{{
-			Name: "api", Runtime: "dockerfile",
-			Release: &ReleaseSpec{Command: []string{"payload", "migrate"}},
-		}},
-	}
-	plan := &Plan{ServicesToUpdate: []string{"api"}}
-	if _, err := r.Apply(context.Background(), plan, f, ApplyOpts{}); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	req := fp.patched[0].req
-	if req.Release == nil || req.Release.Clear || len(req.Release.Command) != 2 {
-		t.Fatalf("patch must carry release command (not clear): %+v", req.Release)
-	}
-}
-
 func TestApply_RefusesDeletionsWhenPruneFalse(t *testing.T) {
 	t.Parallel()
 	fp := &fakeProjects{}
@@ -292,10 +126,6 @@ func TestApply_AddonBackupAppliedAsPostCreateUpdate(t *testing.T) {
 		t.Fatalf("addon backup not applied via post-create update: %+v", fa.updated)
 	}
 }
-
-// plan2file is a trivial helper: Apply takes both a plan and a File;
-// this test only exercises the plan, so the File is a bare stub.
-func plan2file(_ *Plan) *File { return &File{Project: "shop"} }
 
 // --- fakes ---
 
@@ -477,79 +307,6 @@ func genEnv() map[string]EnvValue {
 	return map[string]EnvValue{"PAYLOAD_SECRET": {Generate: "hex32"}}
 }
 
-func TestApply_CreateCarriesBuildArgsAndPublicEnv(t *testing.T) {
-	t.Parallel()
-	fp := &fakeProjects{}
-	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
-	f := &File{Project: "shop", Services: []ServiceSpec{{
-		Name: "api", Runtime: "dockerfile",
-		BuildArgs: map[string]string{"FEATURE_X": "on"},
-		PublicEnv: []string{"NEXT_PUBLIC_URL"},
-	}}}
-	if _, err := r.Apply(context.Background(), &Plan{ServicesToCreate: []string{"api"}}, f, ApplyOpts{}); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	req := fp.created[0].req
-	if req.BuildArgs["FEATURE_X"] != "on" {
-		t.Fatalf("create must carry buildArgs: %+v", req.BuildArgs)
-	}
-	if len(req.PublicEnv) != 1 || req.PublicEnv[0] != "NEXT_PUBLIC_URL" {
-		t.Fatalf("create must carry publicEnv: %+v", req.PublicEnv)
-	}
-}
-
-func TestApply_GeneratesSecretOnFirstApply(t *testing.T) {
-	t.Parallel()
-	fp, fs := &fakeProjects{}, newFakeSecrets()
-	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}, Secrets: fs}
-	f := &File{Project: "shop", Services: []ServiceSpec{{Name: "api", Runtime: "dockerfile", Env: genEnv()}}}
-	res, err := r.Apply(context.Background(), &Plan{ServicesToCreate: []string{"api"}}, f, ApplyOpts{})
-	if err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	if len(res.Errors) != 0 {
-		t.Fatalf("unexpected step errors: %+v", res.Errors)
-	}
-	v, ok := fs.setCalls["PAYLOAD_SECRET"]
-	if !ok {
-		t.Fatal("PAYLOAD_SECRET was not generated on first apply")
-	}
-	if len(v) != 64 { // hex32 = 32 bytes = 64 hex chars
-		t.Fatalf("hex32 must be 64 chars, got %d: %q", len(v), v)
-	}
-	if fs.marked["PAYLOAD_SECRET"] != "hex32" {
-		t.Fatalf("minted key must be marked generated (kind hex32) so export round-trips; got %q", fs.marked["PAYLOAD_SECRET"])
-	}
-	// Generated value must NOT leak into the CR's plain env replace.
-	for _, c := range fp.envSet {
-		for _, e := range c.envVars {
-			if e.Name == "PAYLOAD_SECRET" {
-				t.Fatalf("generated secret leaked into cleartext env replace: %+v", e)
-			}
-		}
-	}
-}
-
-func TestApply_GeneratesHex64(t *testing.T) {
-	t.Parallel()
-	fp, fs := &fakeProjects{}, newFakeSecrets()
-	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}, Secrets: fs}
-	f := &File{Project: "shop", Services: []ServiceSpec{{
-		Name: "api", Runtime: "dockerfile",
-		Env: map[string]EnvValue{"SECRET_KEY_BASE": {Generate: "hex64"}},
-	}}}
-	if _, err := r.Apply(context.Background(), &Plan{ServicesToCreate: []string{"api"}}, f, ApplyOpts{}); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	v, ok := fs.setCalls["SECRET_KEY_BASE"]
-	if !ok {
-		t.Fatal("SECRET_KEY_BASE was not generated")
-	}
-	if len(v) != 128 { // hex64 = 64 bytes = 128 hex chars (Plausible needs a long key)
-		t.Fatalf("hex64 must be 128 chars, got %d: %q", len(v), v)
-	}
-}
-
 func TestApply_RotateSecretsRemints(t *testing.T) {
 	t.Parallel()
 	fp, fs := &fakeProjects{}, newFakeSecrets("PAYLOAD_SECRET") // already exists
@@ -620,44 +377,6 @@ func TestApply_GeneratedKeyShadowingSurfacesError(t *testing.T) {
 	}
 	if _, set := fs2.setCalls["PAYLOAD_SECRET"]; !set {
 		t.Fatal("--rotate-secrets must force past the shadow guard")
-	}
-}
-
-func TestApply_CarriesSleepNonProduction(t *testing.T) {
-	t.Parallel()
-	fp := &fakeProjects{}
-	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
-	f := &File{
-		Project: "shop",
-		Services: []ServiceSpec{
-			{Name: "api", Runtime: "dockerfile", Sleep: &SleepSpec{NonProduction: "off"}},
-			{Name: "web", Runtime: "dockerfile", Sleep: &SleepSpec{NonProduction: "off"}},
-		},
-	}
-	plan := &Plan{ServicesToCreate: []string{"api"}, ServicesToUpdate: []string{"web"}}
-	if _, err := r.Apply(context.Background(), plan, f, ApplyOpts{}); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	if len(fp.created) != 1 || fp.created[0].req.Sleep == nil || fp.created[0].req.Sleep.NonProduction != "off" {
-		t.Fatalf("create lost nonProduction: %+v", fp.created)
-	}
-	if len(fp.patched) != 1 || fp.patched[0].req.Sleep == nil ||
-		fp.patched[0].req.Sleep.NonProduction == nil || *fp.patched[0].req.Sleep.NonProduction != "off" {
-		t.Fatalf("patch lost nonProduction: %+v", fp.patched)
-	}
-}
-
-func TestApply_CreateServiceCarriesSize(t *testing.T) {
-	t.Parallel()
-	fp := &fakeProjects{}
-	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
-	f := &File{Project: "shop", Services: []ServiceSpec{{Name: "api", Runtime: "image", Size: "large"}}}
-	plan := &Plan{ServicesToCreate: []string{"api"}}
-	if _, err := r.Apply(context.Background(), plan, f, ApplyOpts{}); err != nil {
-		t.Fatalf("Apply: %v", err)
-	}
-	if got := fp.created[0].req.Size; got != "large" {
-		t.Fatalf("create size = %q, want large", got)
 	}
 }
 

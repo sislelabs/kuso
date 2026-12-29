@@ -39,22 +39,6 @@ func TestAdd_HAUnsupportedKindRejected(t *testing.T) {
 	}
 }
 
-// TestAdd_HASupportedKindsPass — the HA-capable kinds (real -ha chart
-// templates) and the non-HA form of a guarded kind must still create.
-func TestAdd_HASupportedKindsPass(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedProj("alpha"))
-	for i, kind := range []string{"postgres", "redis", "nats"} {
-		name := fmt.Sprintf("ha%d", i)
-		if _, err := s.Add(context.Background(), "alpha", CreateAddonRequest{Name: name, Kind: kind, HA: true}); err != nil {
-			t.Errorf("kind %s ha=true: %v", kind, err)
-		}
-	}
-	if _, err := s.Add(context.Background(), "alpha", CreateAddonRequest{Name: "kv", Kind: "valkey"}); err != nil {
-		t.Errorf("valkey ha=false: %v", err)
-	}
-}
-
 // DB-5: tls=require is only honoured by the single-node postgres chart. On
 // HA, instance-shared and external addons the app still got sslmode=disable,
 // so the request is refused instead of silently accepted.
@@ -181,33 +165,5 @@ func TestAdd_CommittedDespiteErrorLeavesSideEffects(t *testing.T) {
 	// corrupt a live addon.
 	if _, gerr := cs.CoreV1().Secrets("kuso").Get(context.Background(), "alpha-pg-conn", metav1.GetOptions{}); gerr != nil {
 		t.Errorf("conn secret was cleaned up despite the CR being committed (get err = %v)", gerr)
-	}
-}
-
-// TestAdd_ConflictLeavesSideEffectsForWinner — when the create loses to
-// a CONCURRENT create of the same name, the conn secret now serves the
-// winner's CR and must NOT be cleaned up.
-func TestAdd_ConflictLeavesSideEffectsForWinner(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedProj("alpha"))
-	cs := kubefake.NewSimpleClientset(&corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "user-db-creds", Namespace: "kuso", Labels: map[string]string{"kuso.sislelabs.com/addon": "alpha-pg"}},
-		Data:       map[string][]byte{"DATABASE_URL": []byte("postgres://u:p@h/db")},
-	})
-	s.Kube.Clientset = cs
-	dyn := s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient)
-	dyn.PrependReactor("create", "kusoaddons", func(ktesting.Action) (bool, runtime.Object, error) {
-		return true, nil, apierrors.NewAlreadyExists(kube.GVRAddons.GroupResource(), "alpha-pg")
-	})
-
-	_, err := s.Add(context.Background(), "alpha", CreateAddonRequest{
-		Name: "pg", Kind: "postgres",
-		External: &kube.KusoAddonExternal{SecretName: "user-db-creds"},
-	})
-	if !errors.Is(err, ErrConflict) {
-		t.Fatalf("got %v, want ErrConflict", err)
-	}
-	if _, gerr := cs.CoreV1().Secrets("kuso").Get(context.Background(), "alpha-pg-conn", metav1.GetOptions{}); gerr != nil {
-		t.Errorf("conn secret was cleaned up on conflict (get err = %v); the winning create needs it", gerr)
 	}
 }

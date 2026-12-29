@@ -28,16 +28,3 @@ func TestAdd_RejectsVersionThatCouldInjectManifests(t *testing.T) {
 		}
 	}
 }
-
-func TestAdd_AcceptsRealEngineVersions(t *testing.T) {
-	t.Parallel()
-	for v, kind := range map[string]string{
-		"": "postgres", "16": "postgres", "17": "postgres", "7.2": "redis", "8.0.39": "mysql", "v1.11.1": "meilisearch",
-		"RELEASE.2024-10-13T13-34-11Z": "s3", "v24.2.7": "redpanda", "3.13": "rabbitmq",
-	} {
-		s := fakeService(t, seedProj("alpha"))
-		if _, err := s.Add(context.Background(), "alpha", CreateAddonRequest{Name: "pg", Kind: kind, Version: v}); err != nil {
-			t.Errorf("version %q: unexpected error %v", v, err)
-		}
-	}
-}

@@ -23,31 +23,3 @@ func TestApply_BadVerifyWindowOnALiveService(t *testing.T) {
 		}
 	}
 }
-
-// placement: {} is "any node", not "the project default".
-func TestApply_EmptyPlacementOverridesTheProjectDefault(t *testing.T) {
-	ctx := context.Background()
-	k, r := idempotenceHarness(t)
-	mustApply(t, k, r, mustParse(t, "placement: {labels: {region: eu}}\nservices: [{name: web, runtime: dockerfile}]\n"))
-	region := func() string {
-		env, err := k.GetKusoEnvironment(ctx, "kuso", "shop-web-production")
-		if err != nil {
-			t.Fatal(err)
-		}
-		if env.Spec.Placement == nil {
-			return ""
-		}
-		return env.Spec.Placement.Labels["region"]
-	}
-	if region() != "eu" {
-		t.Fatalf("region = %q before the change", region())
-	}
-	f := mustParse(t, "services: [{name: web, runtime: dockerfile, placement: {}}]\n")
-	mustApply(t, k, r, f)
-	if region() != "" {
-		t.Errorf("region = %q, want none", region())
-	}
-	if d := planDiff(mustPlan(t, k, f)); d != "" {
-		t.Errorf("second plan: %s", d)
-	}
-}

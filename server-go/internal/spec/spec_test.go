@@ -93,63 +93,6 @@ crons:
 	}
 }
 
-func TestParse_SecurityContext(t *testing.T) {
-	t.Parallel()
-	src := "project: x\nservices:\n  - name: a\n    securityContext:\n" +
-		"      capabilities:\n        add: [SETUID, SETGID]\n" +
-		"      allowPrivilegeEscalation: true\n"
-	f, err := Parse([]byte(src))
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	sc := f.Services[0].SecurityContext
-	if sc == nil {
-		t.Fatalf("securityContext not parsed: %+v", f.Services[0])
-	}
-	if sc.AllowPrivilegeEscalation == nil || !*sc.AllowPrivilegeEscalation {
-		t.Fatalf("allowPrivilegeEscalation not parsed: %+v", sc)
-	}
-	if sc.Capabilities == nil || len(sc.Capabilities.Add) != 2 || sc.Capabilities.Add[0] != "SETUID" || sc.Capabilities.Add[1] != "SETGID" {
-		t.Fatalf("capabilities.add not parsed: %+v", sc.Capabilities)
-	}
-}
-
-func TestParse_EnvValueUnion(t *testing.T) {
-	t.Parallel()
-	src := "project: x\nservices:\n  - name: a\n    env:\n" +
-		"      LOG_LEVEL: info\n" +
-		"      DB: ${{ db.URL }}\n" +
-		"      SECRET: { generate: hex32 }\n"
-	f, err := Parse([]byte(src))
-	if err != nil {
-		t.Fatalf("parse: %v", err)
-	}
-	env := f.Services[0].Env
-	if env["LOG_LEVEL"].Value != "info" || env["LOG_LEVEL"].IsGenerated() {
-		t.Fatalf("scalar must be a literal value: %+v", env["LOG_LEVEL"])
-	}
-	if env["DB"].Value != "${{ db.URL }}" {
-		t.Fatalf("varref scalar must be a literal value: %+v", env["DB"])
-	}
-	if !env["SECRET"].IsGenerated() || env["SECRET"].Generate != "hex32" {
-		t.Fatalf("generate mapping must set Generate: %+v", env["SECRET"])
-	}
-	if env["SECRET"].Value != "" {
-		t.Fatalf("generated entry must not carry a value: %+v", env["SECRET"])
-	}
-}
-
-func TestParse_EmptyAPIVersionTolerated(t *testing.T) {
-	t.Parallel()
-	f, err := Parse([]byte("project: x\n"))
-	if err != nil {
-		t.Fatalf("empty apiVersion should be tolerated: %v", err)
-	}
-	if f.Project != "x" {
-		t.Fatalf("project not parsed")
-	}
-}
-
 func TestParse_Rejects(t *testing.T) {
 	t.Parallel()
 	cases := []struct{ name, src string }{

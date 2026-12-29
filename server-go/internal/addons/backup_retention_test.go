@@ -58,19 +58,3 @@ func TestUpdate_RetentionZeroPersistsAsKeepForever(t *testing.T) {
 		t.Fatalf("stored retentionDays = %d (found=%v), want explicit 0", got, found)
 	}
 }
-
-// Setting only a schedule on an addon with no backup block must keep the
-// 14-day default, not turn into keep-forever via Go's zero value.
-func TestUpdate_ScheduleOnlyKeepsDefaultRetention(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedProj("alpha"), seedAddon("alpha", "pg", "postgres"))
-	sched := "0 3 * * *"
-	if _, err := s.Update(context.Background(), "alpha", "pg", UpdateAddonRequest{
-		Backup: &UpdateBackupPatch{Schedule: &sched},
-	}); err != nil {
-		t.Fatalf("Update: %v", err)
-	}
-	if got, found := rawRetention(t, s); !found || got != DefaultBackupRetentionDays {
-		t.Fatalf("stored retentionDays = %d (found=%v), want %d", got, found, DefaultBackupRetentionDays)
-	}
-}

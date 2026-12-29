@@ -85,19 +85,21 @@ func TestFetchNsMetrics_UsesTheCallersMetrics(t *testing.T) {
 func TestEventCacheDropsExpiredEntries(t *testing.T) {
 	t.Parallel()
 	s := New(&kube.Client{Clientset: kubefake.NewSimpleClientset()}, "kuso")
+	// The cache is the package's: other tests' pods, or this one's in an
+	// earlier run, may be in it.
+	ns := fmt.Sprintf("ns%d", time.Now().UnixNano())
 	for i := range 50 {
-		eventCache.Store(fmt.Sprintf("Failed/ns/gone-%d", i), eventCacheEntry{at: time.Now().Add(-2 * eventCacheTTL)})
+		eventCache.Store(fmt.Sprintf("Failed/%s/gone-%d", ns, i), eventCacheEntry{at: time.Now().Add(-2 * eventCacheTTL)})
 	}
-	s.pullFailure(context.Background(), "ns", "live")
-	// The cache is the package's: other tests' pods may be in it.
+	s.pullFailure(context.Background(), ns, "live")
 	var left []any
 	eventCache.Range(func(k, _ any) bool {
-		if strings.HasPrefix(k.(string), "Failed/ns/") {
+		if strings.HasPrefix(k.(string), "Failed/"+ns+"/") {
 			left = append(left, k)
 		}
 		return true
 	})
-	if len(left) != 1 || left[0] != "Failed/ns/live" {
+	if len(left) != 1 || left[0] != "Failed/"+ns+"/live" {
 		t.Errorf("event cache holds %v, want only the live pod", left)
 	}
 }

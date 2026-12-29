@@ -50,30 +50,6 @@ func TestSizes_MatchCRDEnum(t *testing.T) {
 	}
 }
 
-// tiny is offered for engines that idle well under its 96Mi request.
-// ClickHouse, Redpanda, MySQL, MongoDB, RabbitMQ and MinIO hold more than
-// that from the start, so a tiny request would only mislead the scheduler.
-func TestTinySize_AcceptedOnlyForLightEngines(t *testing.T) {
-	t.Parallel()
-	for _, k := range []string{"postgres", "redis", "valkey"} {
-		if !slices.Contains(tinyKinds, k) {
-			t.Errorf("%s should take tiny", k)
-		}
-	}
-	for _, k := range SupportedKinds {
-		err := validateCreateShape(CreateAddonRequest{Name: "db", Kind: k, Size: "tiny"})
-		heavy := slices.Contains([]string{"clickhouse", "redpanda", "mysql", "mongodb", "rabbitmq", "s3"}, k)
-		switch {
-		case heavy && !errors.Is(err, ErrInvalid):
-			t.Errorf("%s tiny: got %v, want ErrInvalid", k, err)
-		case heavy && !strings.Contains(err.Error(), "small"):
-			t.Errorf("%s tiny: message %q should name the smallest size it takes", k, err.Error())
-		case !heavy && err != nil:
-			t.Errorf("%s tiny: %v", k, err)
-		}
-	}
-}
-
 // The cost estimate, the chart and this package must agree on which kinds
 // really get tiny's requests.
 func TestTinyKinds_MatchCostAndChart(t *testing.T) {

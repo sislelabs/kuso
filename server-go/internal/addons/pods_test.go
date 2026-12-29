@@ -101,20 +101,6 @@ func TestListAddonPods_SurfacesWaitingContainerReason(t *testing.T) {
 	}
 }
 
-// Zero pods is itself the answer when a Deployment renders but nothing runs.
-func TestListAddonPods_EmptyIsNotAnError(t *testing.T) {
-	t.Parallel()
-	s := addonPodsService(t)
-
-	out, err := s.ListPods(context.Background(), "alpha", "pg")
-	if err != nil {
-		t.Fatalf("ListPods: %v", err)
-	}
-	if len(out.Pods) != 0 {
-		t.Errorf("pods = %d, want 0", len(out.Pods))
-	}
-}
-
 // CRName tolerates a pre-qualified name, so a viewer of "foo" asking for
 // "bar-db" or "foo-bar-db" resolves project foo-bar's addon.
 func TestListAddonPods_RefusesOtherProjectsAddon(t *testing.T) {

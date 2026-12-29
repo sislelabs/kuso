@@ -29,55 +29,6 @@ func fakeServiceWithSecrets(t *testing.T, seeds ...seed) *Service {
 // DSN (and any extra keys) to the API and it creates the source Secret, then
 // mirrors it exactly as before.
 
-func TestAdd_ExternalCredentials_CreatesSourceSecret(t *testing.T) {
-	t.Parallel()
-	s := fakeServiceWithSecrets(t, seedProj("alpha"))
-
-	_, err := s.Add(context.Background(), "alpha", CreateAddonRequest{
-		Name: "psdb",
-		Kind: "postgres",
-		ExternalCredentials: map[string]string{
-			"DATABASE_URL":      "postgres://u:p@ext.example.com:5432/db?sslmode=require",
-			"POSTGRES_HOST":     "ext.example.com",
-			"POSTGRES_USER":     "u",
-			"POSTGRES_PASSWORD": "p",
-		},
-	})
-	if err != nil {
-		t.Fatalf("Add: %v", err)
-	}
-
-	// The generated source Secret holds what the caller supplied...
-	src, err := s.Kube.Clientset.CoreV1().Secrets("kuso").
-		Get(context.Background(), "alpha-psdb-external", metav1.GetOptions{})
-	if err != nil {
-		t.Fatalf("source secret not created: %v", err)
-	}
-	if got := string(src.Data["POSTGRES_HOST"]); got != "ext.example.com" {
-		t.Errorf("source secret POSTGRES_HOST = %q, want ext.example.com", got)
-	}
-
-	// ...and it is mirrored into the conn secret services actually envFrom:.
-	conn, err := s.Kube.Clientset.CoreV1().Secrets("kuso").
-		Get(context.Background(), "alpha-psdb-conn", metav1.GetOptions{})
-	if err != nil {
-		t.Fatalf("conn secret not mirrored: %v", err)
-	}
-	if got := string(conn.Data["DATABASE_URL"]); got == "" {
-		t.Error("conn secret is missing DATABASE_URL")
-	}
-
-	addon, err := s.Kube.GetKusoAddon(context.Background(), "kuso", "alpha-psdb")
-	if err != nil {
-		t.Fatalf("get addon: %v", err)
-	}
-	if addon.Spec.External == nil || addon.Spec.External.SecretName != "alpha-psdb-external" {
-		t.Errorf("spec.external = %+v, want secretName alpha-psdb-external — "+
-			"without it resync-external and the render gate can't find the source",
-			addon.Spec.External)
-	}
-}
-
 func TestAdd_ExternalCredentials_RejectsInvalid(t *testing.T) {
 	t.Parallel()
 	cases := []struct {

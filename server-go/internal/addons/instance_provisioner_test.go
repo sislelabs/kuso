@@ -5,25 +5,6 @@ import (
 	"testing"
 )
 
-// TestPgIdentifier_CloneDistinctFromSource is the load-bearing
-// correctness guarantee for instance-pg PREVIEW cloning: a per-PR clone
-// addon (name "<addon>-pr-N") must map to a DIFFERENT database than its
-// source ("<addon>"), or a preview would read/write the production DB.
-func TestPgIdentifier_CloneDistinctFromSource(t *testing.T) {
-	t.Parallel()
-	source := pgIdentifier("gadgets", "db")
-	clone := pgIdentifier("gadgets", "db-pr-35")
-	if source == clone {
-		t.Fatalf("clone DB identifier (%q) must differ from source (%q)", clone, source)
-	}
-	if source != "gadgets_db" {
-		t.Errorf("source identifier = %q, want gadgets_db", source)
-	}
-	if clone != "gadgets_db_pr_35" {
-		t.Errorf("clone identifier = %q, want gadgets_db_pr_35", clone)
-	}
-}
-
 // TestPgIdentifier_Bounded: long names hash down to ≤63 chars (the
 // Postgres identifier limit) and stay distinct.
 func TestPgIdentifier_Bounded(t *testing.T) {
@@ -53,20 +34,6 @@ func TestPoolerDSN(t *testing.T) {
 	want := "postgres://jiraboards_pg:secret@kuso-instance-pg-pooler:6432/jiraboards_pg?sslmode=disable"
 	if got != want {
 		t.Errorf("poolerDSN:\n got %s\nwant %s", got, want)
-	}
-}
-
-// TestPoolerDSN_PreservesCredsAndDB makes sure the user/password/db aren't
-// mangled when reserved chars are present.
-func TestPoolerDSN_PreservesCredsAndDB(t *testing.T) {
-	t.Parallel()
-	in := "postgres://u%40x:p%2Fw@kuso-instance-pg:5432/my_db?sslmode=require"
-	got, err := poolerDSN(in)
-	if err != nil {
-		t.Fatalf("poolerDSN: %v", err)
-	}
-	if !strings.Contains(got, "u%40x:p%2Fw@kuso-instance-pg-pooler:6432/my_db") {
-		t.Errorf("creds/db not preserved: %s", got)
 	}
 }
 

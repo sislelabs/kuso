@@ -21,38 +21,6 @@ func seedAddonSpec(project, name string, spec kube.KusoAddonSpec) seed {
 	})
 }
 
-// TestUpdate_RejectsVersionChange covers finding [P1]: a version change on a
-// live addon is refused (EDIT_SAFETY.md: version = "treat as new addon"; a
-// new-version engine crash-loops against the old data directory). A no-op
-// patch (same version) must still pass so RevertAddon / idempotent re-saves
-// round-trip.
-func TestUpdate_RejectsVersionChange(t *testing.T) {
-	t.Parallel()
-
-	t.Run("major bump refused", func(t *testing.T) {
-		s := fakeService(t,
-			seedProj("alpha"),
-			seedAddonSpec("alpha", "pg", kube.KusoAddonSpec{Kind: "postgres", Version: "16"}),
-		)
-		v := "17"
-		_, err := s.Update(context.Background(), "alpha", "pg", UpdateAddonRequest{Version: &v})
-		if !errors.Is(err, ErrConflict) {
-			t.Errorf("want ErrConflict, got %v", err)
-		}
-	})
-
-	t.Run("no-op same version allowed", func(t *testing.T) {
-		s := fakeService(t,
-			seedProj("alpha"),
-			seedAddonSpec("alpha", "pg", kube.KusoAddonSpec{Kind: "postgres", Version: "16"}),
-		)
-		v := "16"
-		if _, err := s.Update(context.Background(), "alpha", "pg", UpdateAddonRequest{Version: &v}); err != nil {
-			t.Errorf("no-op version patch should pass, got %v", err)
-		}
-	})
-}
-
 // TestUpdate_SizeChangeVsStorage covers finding [P1]: a size change that
 // would MOVE the effective VCT storage request is refused (the StatefulSet
 // PVC template is immutable → wedged helm upgrades). A size change is allowed

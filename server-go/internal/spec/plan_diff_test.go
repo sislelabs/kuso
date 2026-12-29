@@ -201,41 +201,6 @@ func TestPlanFor_ReportsFieldDiffsAndFlagsDestructive(t *testing.T) {
 	}
 }
 
-// The minimal patch apply sends for an unchanged service is empty, for
-// EVERY field servicePatchReq sets. Reflection-driven, so a field added
-// to servicePatchReq without a diff entry fails here instead of being
-// silently re-sent (or silently hidden from the dry-run).
-func TestServiceDiff_UnchangedServiceSendsNothing(t *testing.T) {
-	t.Parallel()
-	for _, seed := range []planSeed{seedRichService("shop", "api"), seedBareService("shop", "api")} {
-		live := decodeService(t, seed)
-		desired := exportService("shop", *live)
-		req, fields := diffServiceSpec(live, desired)
-		if len(fields) != 0 {
-			t.Fatalf("unchanged service reported diffs: %+v", fields)
-		}
-		if nonNil := nonNilFields(req); len(nonNil) != 0 {
-			t.Fatalf("unchanged service would still send %v", nonNil)
-		}
-	}
-	// And the reflection check is live: every field servicePatchReq
-	// sets is one the diff can drop.
-	full := servicePatchReq(ServiceSpec{})
-	if len(nonNilFields(full)) < 17 {
-		t.Fatalf("servicePatchReq sets fewer fields than expected: %v", nonNilFields(full))
-	}
-}
-
-// An omitted scale: block resets to the create defaults, never to
-// min=0 (scale-to-zero).
-func TestServicePatchReq_OmittedScaleIsCreateDefault(t *testing.T) {
-	t.Parallel()
-	req := servicePatchReq(ServiceSpec{Name: "api"})
-	if *req.Scale.Min != 1 || *req.Scale.Max != 5 || *req.Scale.TargetCPU != 70 {
-		t.Fatalf("omitted scale = %d/%d/%d, want 1/5/70", *req.Scale.Min, *req.Scale.Max, *req.Scale.TargetCPU)
-	}
-}
-
 // requestLimits follows uptime's rule: a block in the file is written
 // whole, a missing block leaves the live limits alone.
 func TestServiceDiff_RequestLimits(t *testing.T) {

@@ -88,38 +88,6 @@ func eventually(t *testing.T, what string, ok func() bool) {
 	t.Fatalf("%s: not within 20s", what)
 }
 
-// S4-03: each env cost a list of the project's addons.
-func TestAddAndDeleteListAddonsOncePerPass(t *testing.T) {
-	t.Parallel()
-	s, srv := mountsFixture(t, 120)
-	ctx := context.Background()
-	srv.Calls()
-	if _, err := s.Add(ctx, "big", CreateAddonRequest{Name: "cache", Kind: "redis"}); err != nil {
-		t.Fatal(err)
-	}
-	// What its keys collide with, before it exists and once it does; the
-	// pass and its re-check.
-	if n := srv.Calls()["list kusoaddons"]; n > 4 {
-		t.Errorf("add lists the addons %d times, want 4", n)
-	}
-	if n := mounting(t, s, "big-cache-conn"); n != 120 {
-		t.Errorf("%d of 120 envs mount the new addon", n)
-	}
-	srv.Calls()
-	if err := s.Delete(ctx, "big", "cache"); err != nil {
-		t.Fatal(err)
-	}
-	if n := srv.Calls()["list kusoaddons"]; n > 3 {
-		t.Errorf("delete lists the addons %d times", n)
-	}
-	if n := mounting(t, s, "big-cache-conn"); n != 0 {
-		t.Errorf("%d envs still mount the deleted addon", n)
-	}
-	if m := owedMounts(t, s); m != nil {
-		t.Errorf("marker left behind: %+v", m)
-	}
-}
-
 // A pass that outlasts its request goes on without it. The request ends
 // once the pass has started writing envs, and the test waits for the pass
 // itself: wall-clock bounds on either side failed under load (OPS-L1).

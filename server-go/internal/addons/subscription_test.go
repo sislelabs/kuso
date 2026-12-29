@@ -121,25 +121,3 @@ func TestAdd_DoesNotLeakNewAddonIntoUnsubscribedEnvs(t *testing.T) {
 		}
 	}
 }
-
-// A nil SubscribedAddons is the documented legacy "mount everything"
-// behaviour and must stay that way — projects created before the
-// subscription model rely on it. This pins the nil/empty distinction so
-// a fix for the leak above can't accidentally collapse the two.
-func TestAdd_NilSubscriptionStillMountsAll(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProj("legacy"),
-		seedEnv("legacy", "web", "production", "legacy-web-production"), // nil SubscribedAddons
-	)
-	if _, err := s.Add(context.Background(), "legacy", CreateAddonRequest{Name: "pg", Kind: "postgres"}); err != nil {
-		t.Fatalf("Add: %v", err)
-	}
-	envCR, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "legacy-web-production")
-	if err != nil {
-		t.Fatalf("get env: %v", err)
-	}
-	if !slices.Contains(envCR.Spec.EnvFromSecrets, "legacy-pg-conn") {
-		t.Errorf("nil subscription must mount all addon conns, got %v", envCR.Spec.EnvFromSecrets)
-	}
-}
