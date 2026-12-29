@@ -281,7 +281,7 @@ esac; }
 		}
 		return out
 	}
-	if out := run(`echo 'psql: error: FATAL:  password authentication failed for user "kuso"'; return 2`); !strings.Contains(out, "is not the one the database expects") {
+	if out := run(`echo 'psql: error: FATAL:  password authentication failed for user "kuso"'; return 2`); !strings.Contains(out, "WARN the password in kuso-postgres-conn is not the one the database expects") {
 		t.Errorf("wrong password: no warning\n%s", out)
 	}
 	for _, answer := range []string{"echo 1", "echo 'error: unable to upgrade connection'; return 1"} {
