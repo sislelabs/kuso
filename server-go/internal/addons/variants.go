@@ -1,12 +1,14 @@
 package addons
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
 	"strings"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/placement"
 )
 
 // postgresVariants maps variant → Postgres major → the image a new addon
@@ -34,6 +36,22 @@ func NormVariant(v string) string {
 		return ""
 	}
 	return v
+}
+
+// checkVariantArch refuses a variant whose image runs on none of the nodes
+// the addon may use: only postgis, which is published for amd64 alone.
+func (s *Service) checkVariantArch(ctx context.Context, req CreateAddonRequest) error {
+	if req.Variant != "postgis" || s.Kube == nil || s.Kube.Clientset == nil {
+		return nil
+	}
+	nodes, err := s.Kube.ListNodesOrLive(ctx)
+	if err != nil {
+		return fmt.Errorf("list nodes: %w", err)
+	}
+	if have := placement.Archs(req.Placement, nodes); len(have) > 0 && !slices.Contains(have, "amd64") {
+		return fmt.Errorf("%w: variant postgis is only published for amd64, and the nodes this addon can use are %s; use variant pgvector or standard, or add an amd64 node", ErrInvalid, strings.Join(have, ", "))
+	}
+	return nil
 }
 
 // checkVariant validates a create request's variant against its other fields.

@@ -255,6 +255,9 @@ type Service struct {
 	// Images lets Rollback check the target image still exists in the
 	// in-cluster registry. Optional; nil skips the check.
 	Images ImageDeleter
+	// Archs looks up the CPU architectures of an image, nil when unknown
+	// (imagecheck.Resolver). nil = images are never pinned to one.
+	Archs ArchResolver
 	// RegistryAuth, when it holds a minted kuso-registry credential,
 	// gives in-cluster builds a push Secret. nil = anonymous pushes.
 	RegistryAuth *registryauth.Store
@@ -3638,6 +3641,10 @@ func (p *Poller) promoteEnvImageCAS(ctx context.Context, ns, envName, bName, bTr
 		if img.Digest != "" {
 			newImage["digest"] = img.Digest
 			newImage["digestRef"] = img.DigestRef
+		}
+		if archs := img.RunsOn(); len(archs) > 0 {
+			newImage["archs"] = stringsToAny(archs)
+			newImage["archRef"] = img.ArchRef
 		}
 		spec["image"] = newImage
 		// A promotion still waiting for its release hook would land later

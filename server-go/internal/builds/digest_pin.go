@@ -36,6 +36,10 @@ func (p *Poller) pinnedImage(ctx context.Context, ns string, b *kube.KusoBuild) 
 		}
 		digest = dg
 	}
+	img.SetArchs(p.Svc.imageArchs(ctx, ns, &img))
+	if img.RunsOn() == nil {
+		img.SetArchs(p.buildJobArch(ctx, ns, b.Name))
+	}
 	if !strings.HasPrefix(digest, "sha256:") {
 		return &img
 	}

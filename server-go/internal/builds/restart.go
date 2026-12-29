@@ -2,6 +2,7 @@ package builds
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -10,6 +11,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/placement"
 )
 
 // AnnRestartedAt is the pod-template annotation a restart bumps. Same
@@ -28,6 +30,9 @@ func (s *Service) Restart(ctx context.Context, project, service, env string) (ti
 	if err != nil {
 		return time.Time{}, nil, err
 	}
+	if err := s.pinArchs(ctx, ns, e); err != nil {
+		return time.Time{}, nil, err
+	}
 	now := time.Now().UTC().Truncate(time.Second)
 	patch := fmt.Appendf(nil, `{"spec":{"template":{"metadata":{"annotations":{%q:%q}}}}}`,
 		AnnRestartedAt, now.Format(time.RFC3339))
@@ -39,4 +44,37 @@ func (s *Service) Restart(ctx context.Context, project, service, env string) (ti
 		return time.Time{}, nil, fmt.Errorf("restart deployment %s: %w", e.Name, err)
 	}
 	return now, e, nil
+}
+
+// pinArchs records the CPU architectures of an image deployed before kuso
+// did, once the cluster has nodes of more than one. The pods are about to be
+// replaced anyway, and the new ones must not land on a node that can't run
+// them.
+func (s *Service) pinArchs(ctx context.Context, ns string, e *kube.KusoEnvironment) error {
+	if e.Spec.Image == nil || e.Spec.Image.RunsOn() != nil {
+		return nil
+	}
+	nodes, err := s.Kube.ListNodesOrLive(ctx)
+	if err != nil {
+		return fmt.Errorf("list nodes: %w", err)
+	}
+	if len(placement.ClusterArchs(nodes)) < 2 {
+		return nil
+	}
+	archs := s.imageArchs(ctx, ns, e.Spec.Image)
+	if len(archs) == 0 {
+		return nil
+	}
+	ref := e.Spec.Image.TagRef()
+	_, err = s.Kube.UpdateKusoEnvironmentWithRetry(ctx, ns, e.Name, func(live *kube.KusoEnvironment) error {
+		if live.Spec.Image == nil || live.Spec.Image.TagRef() != ref {
+			return kube.ErrAbortRetry
+		}
+		live.Spec.Image.SetArchs(archs)
+		return nil
+	})
+	if err != nil && !errors.Is(err, kube.ErrAbortRetry) {
+		return fmt.Errorf("record the image's CPU architecture: %w", err)
+	}
+	return nil
 }

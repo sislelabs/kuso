@@ -71,6 +71,15 @@
           },
           "image": {
             "properties": {
+              "archRef": {
+                "type": "string"
+              },
+              "archs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "digest": {
                 "type": "string"
               },

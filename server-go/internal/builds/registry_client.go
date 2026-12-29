@@ -24,6 +24,8 @@ import (
 	"net/http"
 	"net/url"
 	"time"
+
+	"kuso/server/internal/imagecheck"
 )
 
 // ImageDeleter unties an image tag from a registry. Exported so main.go
@@ -108,6 +110,43 @@ func (c *registryClient) DeleteImageTag(ctx context.Context, repo, tag string) e
 // it never deletes a manifest a protected tag shares.
 func (c *registryClient) ResolveTagDigest(ctx context.Context, repo, tag string) (string, error) {
 	return c.manifestDigest(ctx, repo, tag)
+}
+
+// ImageArchs returns the CPU architectures repo:tag runs on.
+func (c *registryClient) ImageArchs(ctx context.Context, repo, tag string) ([]string, error) {
+	m, err := c.getManifest(ctx, repo, tag)
+	if err != nil {
+		return nil, err
+	}
+	archs, config := imagecheck.ManifestArchs(m.body)
+	if len(archs) > 0 || !imagecheck.ValidDigest(config) {
+		return archs, nil
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url(fmt.Sprintf("/v2/%s/blobs/%s", repo, config)), nil)
+	if err != nil {
+		return nil, fmt.Errorf("registry config request: %w", err)
+	}
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("registry: get config of %s:%s: %w", repo, tag, err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("registry: get config of %s:%s: status %d", repo, tag, resp.StatusCode)
+	}
+	body, err := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	if err != nil {
+		return nil, fmt.Errorf("registry: read config of %s:%s: %w", repo, tag, err)
+	}
+	return imagecheck.ConfigArchs(body), nil
+}
+
+// NewInClusterArchs returns the in-cluster registry's architecture lookup.
+func NewInClusterArchs(host string) func(ctx context.Context, repo, tag string) ([]string, error) {
+	if host == "" {
+		return nil
+	}
+	return newRegistryClient(host).ImageArchs
 }
 
 // manifestDigest does a HEAD on the tagged manifest and returns the

@@ -37,6 +37,7 @@ export type FailureKind =
   | "release_failed"
   | "missing_capability"
   | "migration_lock"
+  | "wrong_arch"
   | "vuln-blocked";
 
 interface CopyPair {
@@ -153,6 +154,10 @@ const COPY: Record<FailureKind, CopyPair> = {
     headline: "Migrations timed out waiting for the database lock.",
     body: "Another migration is holding the lock, usually one that went through the connection pooler, or a second instance migrating at start. Run migrations once as a release hook on the direct database URL, not in the start command.",
     action: { label: "Open Settings → Release hook", tab: "settings", anchor: "release" },
+  },
+  wrong_arch: {
+    headline: "The image is built for a different type of CPU.",
+    body: "It started on a node that can't run it, for example an amd64 image on an arm64 node. Redeploy and kuso builds for the right one. If you brought your own image, use one that supports this node.",
   },
   generic: {
     headline: "Deploy failed.",

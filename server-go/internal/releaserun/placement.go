@@ -1,6 +1,7 @@
 package releaserun
 
 import (
+	"slices"
 	"sort"
 
 	corev1 "k8s.io/api/core/v1"
@@ -14,9 +15,14 @@ import (
 // DB). Value labels become a nodeSelector; empty-value labels (capability
 // flags) and the hostname pin share one AND-ed nodeAffinity term; a region
 // label tolerates the region taint.
-func PlacementScheduling(p *kube.KusoPlacement) (map[string]string, *corev1.Affinity, []corev1.Toleration) {
+//
+// archs are the CPU architectures the Job's image runs on, nil = unknown.
+func PlacementScheduling(p *kube.KusoPlacement, archs []string) (map[string]string, *corev1.Affinity, []corev1.Toleration) {
 	if p == nil {
-		return nil, nil, nil
+		if len(archs) == 0 {
+			return nil, nil, nil
+		}
+		p = &kube.KusoPlacement{}
 	}
 	var nodeSelector map[string]string
 	var exprs []corev1.NodeSelectorRequirement
@@ -32,6 +38,9 @@ func PlacementScheduling(p *kube.KusoPlacement) (map[string]string, *corev1.Affi
 		nodeSelector[key] = v
 	}
 	sort.Slice(exprs, func(i, j int) bool { return exprs[i].Key < exprs[j].Key })
+	if len(archs) > 0 {
+		exprs = append(exprs, corev1.NodeSelectorRequirement{Key: corev1.LabelArchStable, Operator: corev1.NodeSelectorOpIn, Values: slices.Clone(archs)})
+	}
 	if len(p.Nodes) > 0 {
 		exprs = append(exprs, corev1.NodeSelectorRequirement{
 			Key:      "kubernetes.io/hostname",

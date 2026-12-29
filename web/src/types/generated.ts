@@ -488,6 +488,8 @@ export interface KusoImage {
   pullSecret?: string;
   digest?: string;
   digestRef?: string;
+  archs?: string[];
+  archRef?: string;
 }
 
 export interface KusoFile {

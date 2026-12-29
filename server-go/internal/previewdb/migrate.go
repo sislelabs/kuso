@@ -122,7 +122,7 @@ func buildMigrateJob(ns, project, cloneFQN string, env *kube.KusoEnvironment, ow
 		podLabels[k] = v
 	}
 
-	nodeSelector, affinity, tolerations := releaserun.PlacementScheduling(env.Spec.Placement)
+	nodeSelector, affinity, tolerations := releaserun.PlacementScheduling(env.Spec.Placement, env.Spec.Image.RunsOn())
 
 	return &batchv1.Job{
 		ObjectMeta: metav1.ObjectMeta{

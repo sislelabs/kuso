@@ -181,7 +181,8 @@ func (cp *controlPlane) wireBuilds(ctx context.Context) {
 	cp.buildSvc.Remote = &gitremote.Inspector{}
 	cp.buildSvc.Images = builds.NewInClusterImageDeleter(builds.RegistryHost)
 	cp.projSvc.Promotions = cp.buildSvc
-	cp.projSvc.Images = &imagecheck.Resolver{InClusterHost: builds.RegistryHost, InCluster: cp.buildSvc.Images.ResolveTagDigest}
+	resolver := &imagecheck.Resolver{InClusterHost: builds.RegistryHost, InCluster: cp.buildSvc.Images.ResolveTagDigest, InClusterArchs: builds.NewInClusterArchs(builds.RegistryHost)}
+	cp.projSvc.Images, cp.buildSvc.Archs = resolver, resolver
 	if cp.vulnGate != nil {
 		cp.projSvc.ImageGate = cp.vulnGate
 	}

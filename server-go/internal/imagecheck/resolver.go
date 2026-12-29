@@ -17,6 +17,8 @@ type Resolver struct {
 	// "<project>/<service>" and a tag there ("" = no such tag).
 	InClusterHost string
 	InCluster     func(ctx context.Context, repo, tag string) (string, error)
+	// InClusterArchs reads the image's CPU architectures there.
+	InClusterArchs func(ctx context.Context, repo, tag string) ([]string, error)
 }
 
 // resolveTimeout bounds a lookup: it sits inside a deploy request.
