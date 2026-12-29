@@ -764,6 +764,13 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 				"(one of %s) — services read it as the addon's primary DSN",
 				ErrInvalid, strings.Join(connectionURLKeys, ", "))
 		}
+		login := map[string][]byte{}
+		for k, v := range req.ExternalCredentials {
+			login[k] = []byte(v)
+		}
+		if err := fillPoolerLogin(req.Pooler, login); err != nil {
+			return nil, err
+		}
 		secretName, err := s.createExternalSecret(ctx, ns, project, fqn, req.ExternalCredentials)
 		if err != nil {
 			return nil, fmt.Errorf("create external secret: %w", err)
@@ -2344,7 +2351,7 @@ func poolerConnKeys(addonFQN string, pooler *kube.KusoAddonPooler, data map[stri
 		"POOLER_HOST": []byte(addonFQN + "-pooler"),
 		"POOLER_PORT": []byte("6432"),
 		"POOLER_URL": []byte(fmt.Sprintf("postgres://%s:%s@%s-pooler:6432/%s?sslmode=disable",
-			user, url.QueryEscape(pass), addonFQN, url.PathEscape(db))),
+			url.PathEscape(user), url.QueryEscape(pass), addonFQN, url.PathEscape(db))),
 	}
 }
 
@@ -2370,10 +2377,10 @@ func externalSourceError(err error, ext *kube.KusoAddonExternal, ns string) erro
 	return fmt.Errorf("mirror external secret: %w", err)
 }
 
-func (s *Service) mirrorExternalSecret(ctx context.Context, ns, project, addonFQN string, ext *kube.KusoAddonExternal, pooler *kube.KusoAddonPooler) error {
+func (s *Service) externalConnData(ctx context.Context, ns, addonFQN string, ext *kube.KusoAddonExternal, pooler *kube.KusoAddonPooler) (map[string][]byte, error) {
 	src, err := s.externalSource(ctx, ns, addonFQN, ext)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	data := map[string][]byte{}
 	if len(ext.SecretKeys) == 0 {
@@ -2398,11 +2405,22 @@ func (s *Service) mirrorExternalSecret(ctx context.Context, ns, project, addonFQ
 	if len(data["DIRECT_URL"]) == 0 && len(data["DATABASE_URL"]) > 0 {
 		data["DIRECT_URL"] = data["DATABASE_URL"]
 	}
+	if err := fillPoolerLogin(pooler, data); err != nil {
+		return nil, err
+	}
 	// Publish the pooler's address alongside the mirrored credentials so
 	// ${{ <addon>.POOLER_URL }} resolves, matching what the in-cluster chart
 	// renders for a native addon.
 	for k, v := range poolerConnKeys(addonFQN, pooler, data) {
 		data[k] = v
+	}
+	return data, nil
+}
+
+func (s *Service) mirrorExternalSecret(ctx context.Context, ns, project, addonFQN string, ext *kube.KusoAddonExternal, pooler *kube.KusoAddonPooler) error {
+	data, err := s.externalConnData(ctx, ns, addonFQN, ext, pooler)
+	if err != nil {
+		return err
 	}
 	connName := connSecretName(addonFQN)
 	dst := &corev1.Secret{
@@ -2473,6 +2491,7 @@ func (s *Service) ResyncExternal(ctx context.Context, project, name string, cred
 	// credentials until restarted, which fails once the old ones are
 	// revoked.
 	if !connDataEqual(before, s.connSecretData(ctx, ns, connSecretName(fqn))) {
+		s.restartPooler(ctx, ns, fqn)
 		s.restartConnConsumers(ctx, ns, connSecretName(fqn))
 	}
 	return nil
@@ -2832,11 +2851,16 @@ func (s *Service) updateMutation(ctx context.Context, ns, project, name string, 
 			if addon.Spec.Pooler == nil {
 				addon.Spec.Pooler = &kube.KusoAddonPooler{}
 			}
-			before := PoolerTarget(addon.Spec.Pooler)
+			before := *addon.Spec.Pooler
 			req.Pooler.apply(addon.Spec.Pooler)
-			if PoolerTarget(addon.Spec.Pooler) != before || req.Pooler.PoolSize != nil {
+			if *addon.Spec.Pooler != before {
 				if err := validatePooler(*addon.Spec.Pooler); err != nil {
 					return err
+				}
+				if ext := addon.Spec.External; ext != nil && ext.SecretName != "" && addon.Spec.Pooler.Enabled {
+					if _, err := s.externalConnData(ctx, ns, addon.Name, ext, addon.Spec.Pooler); err != nil {
+						return externalSourceError(err, ext, ns)
+					}
 				}
 			}
 		}

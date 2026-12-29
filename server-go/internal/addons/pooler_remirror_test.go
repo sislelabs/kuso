@@ -3,6 +3,7 @@ package addons
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -70,7 +71,7 @@ func TestResyncExternal_RestartsConsumersOnChange(t *testing.T) {
 		seedEnvWithSecrets("alpha", "api", "production", "alpha-api-production", []string{"other"}, []string{"alpha-other-conn"}),
 	)
 	addExternalPSDB(t, s)
-	for _, name := range []string{"alpha-web-production", "alpha-api-production"} {
+	for _, name := range []string{"alpha-web-production", "alpha-api-production", "alpha-psdb-pooler"} {
 		if _, err := s.Kube.Clientset.AppsV1().Deployments("kuso").Create(context.Background(),
 			&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso"}}, metav1.CreateOptions{}); err != nil {
 			t.Fatal(err)
@@ -98,6 +99,9 @@ func TestResyncExternal_RestartsConsumersOnChange(t *testing.T) {
 	if !restarted("alpha-web-production") {
 		t.Fatal("consumer of the rotated conn secret was not restarted")
 	}
+	if !restarted("alpha-psdb-pooler") {
+		t.Fatal("the pooler, whose userlist is rendered at pod start, kept the old password")
+	}
 	if restarted("alpha-api-production") {
 		t.Fatal("env that doesn't mount the conn secret was restarted")
 	}
@@ -117,7 +121,7 @@ func TestUpdate_RevisionSnapshotIsFullState(t *testing.T) {
 	if _, err := s.Update(context.Background(), "alpha", "db", UpdateAddonRequest{Backup: &UpdateBackupPatch{Schedule: &sched}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.Update(context.Background(), "alpha", "db", UpdateAddonRequest{Pooler: &AddonPoolerPatch{Enabled: &on}}); err != nil {
+	if _, err := s.Update(context.Background(), "alpha", "db", UpdateAddonRequest{Backup: &UpdateBackupPatch{Exempt: &on}, Pooler: &AddonPoolerPatch{Enabled: &on}}); err != nil {
 		t.Fatal(err)
 	}
 	var rev1 struct {
@@ -136,7 +140,47 @@ func TestUpdate_RevisionSnapshotIsFullState(t *testing.T) {
 	if a.Spec.Pooler != nil && a.Spec.Pooler.Enabled {
 		t.Error("revert to rev 1 kept the pooler enabled by rev 2")
 	}
-	if a.Spec.Backup == nil || a.Spec.Backup.Schedule != sched {
-		t.Errorf("revert to rev 1 lost its backup schedule: %+v", a.Spec.Backup)
+	if a.Spec.Backup == nil || a.Spec.Backup.Schedule != sched || a.Spec.Backup.Exempt {
+		t.Errorf("revert to rev 1 did not restore its backup config: %+v", a.Spec.Backup)
+	}
+}
+
+// The chart can't render such a pooler, which blocked the addon's release.
+func TestPooler_ExternalBackendNeedsHost(t *testing.T) {
+	t.Parallel()
+	s := fakeServiceWithSecrets(t, seedProj("alpha"))
+	addExternalPSDB(t, s)
+	on, host := true, "ext.example.com"
+	if _, err := s.Update(context.Background(), "alpha", "psdb", UpdateAddonRequest{Pooler: &AddonPoolerPatch{ExternalBackend: &on}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Update(context.Background(), "alpha", "psdb", UpdateAddonRequest{Pooler: &AddonPoolerPatch{Enabled: &on}}); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("enable without a host: err = %v, want ErrInvalid", err)
+	}
+	if _, err := s.Update(context.Background(), "alpha", "psdb", UpdateAddonRequest{Pooler: &AddonPoolerPatch{Enabled: &on, Host: &host}}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// The pooler pod mounts POSTGRES_USER and POSTGRES_PASSWORD: without them it
+// hangs in ContainerCreating.
+func TestPooler_ExternalLoginFromDatabaseURL(t *testing.T) {
+	t.Parallel()
+	pooler := &kube.KusoAddonPooler{Enabled: true, ExternalBackend: true, Host: "h"}
+	add := func(s *Service, dsn string) error {
+		_, err := s.Add(context.Background(), "alpha", CreateAddonRequest{
+			Name: "psdb", Kind: "postgres", Pooler: pooler, ExternalCredentials: map[string]string{"DATABASE_URL": dsn},
+		})
+		return err
+	}
+	s := fakeServiceWithSecrets(t, seedProj("alpha"))
+	if err := add(s, "postgres://h:5432/db"); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "POSTGRES_PASSWORD") {
+		t.Fatalf("no login: err = %v, want ErrInvalid naming the keys", err)
+	}
+	if err := add(s, "postgres://app:p%40ss@h:5432/db"); err != nil {
+		t.Fatal(err)
+	}
+	if u, p := connKey(t, s, "POSTGRES_USER"), connKey(t, s, "POSTGRES_PASSWORD"); u != "app" || p != "p@ss" {
+		t.Fatalf("login = %q/%q, want app/p@ss", u, p)
 	}
 }
