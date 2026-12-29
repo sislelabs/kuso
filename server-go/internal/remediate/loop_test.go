@@ -150,3 +150,43 @@ func TestLoop_RunFirstTickAfterInterval(t *testing.T) {
 		t.Errorf("Run must not remediate before the first interval elapses, got %d entries", len(aud.entries))
 	}
 }
+
+func TestLoop_GivesUpOnAnIssueItCannotFix(t *testing.T) {
+	t.Parallel()
+	rem, _ := newLoopRemediator(t, "kuso")
+	now := time.Date(2026, 12, 29, 0, 0, 0, 0, time.UTC)
+	broken, scans, gaveUp := true, 0, 0
+	l := &Loop{
+		Scan: func(context.Context) ([]reconcilehealth.Issue, error) {
+			scans++
+			// Every other pass it looks healthy.
+			if !broken || scans%2 == 0 {
+				return nil, nil
+			}
+			return []reconcilehealth.Issue{safeIssue("kuso", "db")}, nil
+		},
+		Remediator: rem, Interval: 5 * time.Minute,
+		Enabled: func() bool { return true },
+		GaveUp:  func(reconcilehealth.Issue, int) { gaveUp++ },
+		Now:     func() time.Time { return now },
+	}
+	attempted := func() int {
+		if a := l.tried[issueKey{"kuso", "db", reconcilehealth.KindImmutableVCT}]; a != nil {
+			return a.n
+		}
+		return 0
+	}
+	for range 100 {
+		l.tick(t.Context())
+		now = now.Add(5 * time.Minute)
+	}
+	if attempted() != maxAttempts || gaveUp != 1 {
+		t.Errorf("%d attempts, gave up %d times; want %d and 1", attempted(), gaveUp, maxAttempts)
+	}
+	broken = false
+	now = now.Add(2 * forgetAfter)
+	l.tick(t.Context())
+	if attempted() != 0 {
+		t.Error("still remembered long after it cleared")
+	}
+}
