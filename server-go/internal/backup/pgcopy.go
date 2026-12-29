@@ -7,7 +7,7 @@ import "strings"
 // {HOST,PORT,USER,PASSWORD,DB}, and {SRC,DST}_ADMIN_USER/_PASSWORD when
 // that side's conn role is no superuser. It leaves PG_DUMP, PSQL,
 // SRC_MAJOR, DST_MAJOR and a strip_exts filter behind.
-const PGCopyShell = `
+var PGCopyShell = `
 # The admin sessions must not run a function or operator the app made in
 # public. pg_dump, and the dump it writes, set their own search_path.
 export PGOPTIONS="-c search_path=pg_catalog"
@@ -74,6 +74,10 @@ if [ -n "${DST_ADMIN_USER:-}" ]; then
     fi
     EXTS="${EXTS}${ext} "
   done < /tmp/exts
+else
+  # Without an admin (an HA addon) kuso-server has made the untrusted ones.
+  # The role can't touch those it does not own; one that is a superuser owns all.
+  EXTS=" $(PGPASSWORD="${DST_PASSWORD}" "${PSQL}" -X -h "${DST_HOST}" -U "${DST_USER}" -d "${DST_DB}" -qAt -c ` + shellQuote(keptExtsSQL) + ` | tr '\n' ' ')"
 fi
 ` + stripExtsShell
 

@@ -10,6 +10,7 @@ type AddonUpgradeRequest struct {
 	Variant     *string `json:"variant,omitempty"`
 	Size        *string `json:"size,omitempty"`
 	StorageSize *string `json:"storageSize,omitempty"`
+	HA          bool    `json:"ha,omitempty"`
 	AddonReplace
 }
 
