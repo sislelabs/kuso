@@ -67,10 +67,27 @@ func parse(t *testing.T, text string) []manifest {
 	}
 }
 
+// markPublished makes obj the only published manifest of its name.
+func markPublished(t *testing.T, obj map[string]any) {
+	t.Helper()
+	u := unstructured.Unstructured{Object: obj}
+	canon, err := canonical(u.GetKind(), obj)
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := u.GetKind() + "/" + u.GetName()
+	was := releasedHashes()[id]
+	t.Cleanup(func() { releasedHashes()[id] = was })
+	releasedHashes()[id] = map[string]bool{releasedHash(canon): true}
+}
+
 // install is what `kubectl apply` of the manifests leaves behind, with the
 // defaults the API server adds.
 func install(t *testing.T, ms []manifest) (*fake.Clientset, *Deliverer) {
 	t.Helper()
+	for _, m := range ms {
+		markPublished(t, m.obj.Object)
+	}
 	var objs []runtime.Object
 	for _, m := range ms {
 		raw, _ := json.Marshal(m.obj.Object)
@@ -304,6 +321,71 @@ func TestDeliver_WhenNotTo(t *testing.T) {
 
 func note(t *testing.T, cs *fake.Clientset, key, value string) {
 	edit(t, cs, func(dep *appsv1.Deployment) { dep.Annotations[key] = value })
+}
+
+// Somebody put their values into the file and applied it, so live and
+// last-applied agree and nothing looks edited.
+func TestDeliver_EditedCopyIsNotAnOldRelease(t *testing.T) {
+	for name, edited := range map[string]string{
+		"env value": strings.Replace(appV1, "value: slow", "value: mine", 1),
+		"size":      strings.Replace(appV1, "          resources: {limits: {memory: 256Mi}}\n", "", 1),
+	} {
+		_, _ = install(t, parse(t, appV1)) // published
+		known := releasedHashes()["Deployment/app"]
+		cs, d := install(t, parse(t, edited))
+		releasedHashes()["Deployment/app"] = known
+		before := app(t, cs)
+		d.shipped = parse(t, appV2)
+		pass(t, d)
+		if got := app(t, cs); !reflect.DeepEqual(got.Spec, before.Spec) {
+			t.Fatalf("%s: overwritten: %+v", name, got.Spec.Template.Spec)
+		}
+		u := stateOf(t, d)
+		if u.state != StateConflict || len(u.lead().conflicts) == 0 || !u.lead().editedCopy {
+			t.Errorf("%s: %s %+v", name, u.state, u.lead().conflicts)
+		}
+	}
+	// What the installer fills in is no edit.
+	_, _ = install(t, parse(t, appV1))
+	known := releasedHashes()["Deployment/app"]
+	cs, d := install(t, parse(t, strings.NewReplacer("replicas: 1", "replicas: 2", "size=2GB", "size=9GB", "256Mi", "1Gi",
+		"image: app:v1", "image: app:v1@sha256:"+strings.Repeat("a", 64)).Replace(appV1)))
+	releasedHashes()["Deployment/app"] = known
+	d.shipped = parse(t, appV2)
+	pass(t, d)
+	if c := app(t, cs).Spec.Template.Spec.Containers[0]; c.Image != "app:v2" || c.Args[1] != "--retention.size=9GB" || c.Resources.Limits.Memory().String() != "1Gi" {
+		t.Errorf("installer values: %s %v %v", c.Image, c.Args, c.Resources.Limits)
+	}
+}
+
+func TestDeliver_RegistryWaitsForBuilds(t *testing.T) {
+	v := func(s string) []manifest {
+		return parse(t, strings.ReplaceAll(s, "name: app, namespace", "name: kuso-registry, namespace"))
+	}
+	cs, d := install(t, v(appV1))
+	d.shipped = v(appV2)
+	running := 2
+	d.Builds = func(context.Context) (int, error) { return running, nil }
+	image := func() string {
+		dep, err := cs.AppsV1().Deployments("kuso").Get(context.Background(), "kuso-registry", metav1.GetOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dep.Spec.Template.Spec.Containers[0].Image
+	}
+	for range 2 {
+		if done, err := d.Pass(context.Background()); err != nil || done {
+			t.Fatalf("pass = %v, %v; want another one soon", done, err)
+		}
+		if u := stateOf(t, d); image() != "app:v1" || u.state != StateWaiting || !strings.Contains(u.detail, "2 running builds") {
+			t.Fatalf("image %s, state %s %q", image(), u.state, u.detail)
+		}
+	}
+	running = 0
+	pass(t, d)
+	if image() != "app:v2" {
+		t.Errorf("not delivered once no build ran: %s", image())
+	}
 }
 
 // An admission webhook or another controller may own a field.

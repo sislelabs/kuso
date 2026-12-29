@@ -477,7 +477,8 @@ func (cp *controlPlane) deliverPlatformManifests(workCtx context.Context) {
 	// Not cp.updaterSvc: it is nil when update checks are off, and a Job
 	// started before that still counts.
 	jobs := updater.New(cp.database, cp.kubeClient, cp.namespace, version.Version(), logger)
-	d := &platformdrift.Deliverer{Kube: cp.kubeClient, Namespace: cp.namespace, Logger: logger, Busy: jobs.RollingImages}
+	d := &platformdrift.Deliverer{Kube: cp.kubeClient, Namespace: cp.namespace, Logger: logger, Busy: jobs.RollingImages,
+		Builds: func(ctx context.Context) (int, error) { return buildsInFlight(ctx, cp.kubeClient) }}
 	if os.Getenv("KUSO_DISABLE_LEADER_ELECTION") != "true" {
 		d.Run(workCtx)
 		return

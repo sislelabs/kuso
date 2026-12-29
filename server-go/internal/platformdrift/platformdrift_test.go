@@ -71,6 +71,15 @@ func decode(t *testing.T, raw []byte, kind, name string, out metav1.Object) {
 	}
 }
 
+func publishLastApplied(t *testing.T, o metav1.Object) {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(o.GetAnnotations()[lastApplied]), &m); err != nil {
+		t.Fatal(err)
+	}
+	markPublished(t, m)
+}
+
 func oldBackup(t *testing.T) *batchv1.CronJob {
 	t.Helper()
 	raw, err := os.ReadFile("testdata/postgres-backup-v0.43.1.yaml")
@@ -175,6 +184,7 @@ func TestDeliver_BackupCronJob_NewBackupImage(t *testing.T) {
 	}
 	var live batchv1.CronJob
 	decode(t, []byte(strings.ReplaceAll(string(raw), want, old)), "CronJob", backupCronJob, &live)
+	publishLastApplied(t, &live)
 	kc := client(&live)
 	if it, _ := BackupCronJob(ctx, kc, "kuso"); it.State != StatePending {
 		t.Errorf("item = %+v, want pending", it)
@@ -261,6 +271,7 @@ func TestCheck_Deployment(t *testing.T) {
 	was := old.Spec.Template.Spec.Containers[0].Image
 	old.Spec.Template.Spec.Containers[0].Image = "prom/prometheus:v0.0.1"
 	old.Annotations[lastApplied] = strings.ReplaceAll(old.Annotations[lastApplied], was, "prom/prometheus:v0.0.1")
+	publishLastApplied(t, old)
 	if st, f := itemState(t, client(old), "Deployment", "kuso-prometheus"); st != StatePending || len(f) != 1 {
 		t.Fatalf("older manifest: %s %v", st, f)
 	}

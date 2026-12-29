@@ -95,12 +95,14 @@ func TestEntrypointOwedManualApplyOutlivesTheUpdateThatNamedIt(t *testing.T) {
 func TestEntrypointPlatformReport(t *testing.T) {
 	fn := entrypointFunc(t, "platform_report")
 	run := func(report string) string {
-		return runBash(t, "set -euo pipefail\nNS=kuso KUSO_TARGET_VERSION=v2.0.0 KUSO_MANIFEST_REPORT_SECONDS=0 KUSO_DELIVERY_SECONDS=0\n"+
+		return runBash(t, "set -euo pipefail\nNS=kuso KUSO_TARGET_VERSION=v2.0.0 KUSO_MANIFEST_REPORT_SECONDS=0 KUSO_DELIVERY_SECONDS=0 KUSO_BUILD_WAIT_SECONDS=0\n"+
 			"kubectl() { printf '%s' '"+report+"'; }\n"+fn+"\nrc=0; platform_report || rc=$?; printf ' rc=%s' $rc")
 	}
 	for report, want := range map[string]string{
 		`{"serverVersion":"v2.0.0","delivery":"idle","behind":["a"]}`: `{"serverVersion":"v2.0.0","delivery":"idle","behind":["a"]} rc=0`,
 		`{"serverVersion":"v2.0.0","delivery":"running"}`:             `{"serverVersion":"v2.0.0","delivery":"running"} rc=2`,
+		// Builds may run for an hour; the update ends and says so.
+		`{"serverVersion":"v2.0.0","delivery":"waiting-for-builds"}`: `{"serverVersion":"v2.0.0","delivery":"waiting-for-builds"} rc=0`,
 		// The previous server's report says nothing about this release.
 		`{"serverVersion":"v1.0.0","delivery":"idle"}`: " rc=1",
 		"":        " rc=1",

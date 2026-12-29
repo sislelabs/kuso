@@ -537,7 +537,9 @@ fi
 # platform manifests it may write (internal/platformdrift). It waits for
 # this Job to stop rolling images, so the phase must be delivering-manifests
 # first. Prints the last report and returns 2 when delivery is still running
-# at the deadline, 1 when nothing was published for this version.
+# at the deadline, 1 when nothing was published for this version. A restart
+# that waits for builds is given KUSO_BUILD_WAIT_SECONDS; kuso-server does it
+# later on its own.
 platform_report() {
   local start deadline report="" seen=""
   start=$(date +%s)
@@ -548,6 +550,13 @@ platform_report() {
       seen="$report"
       case "$(printf '%s' "$report" | jq -r '.delivery // "idle"' 2>/dev/null || true)" in
         idle) printf '%s' "$report"; return 0 ;;
+        waiting-for-builds)
+          if [ "$(date +%s)" -ge "$(( start + ${KUSO_BUILD_WAIT_SECONDS:-300} ))" ]; then
+            printf '%s' "$report"
+            return 0
+          fi
+          write_status "delivering-manifests" "waiting for builds: $(printf '%s' "$report" | jq -r '.waiting // [] | join("; ")' | cut -c1-300)"
+          ;;
       esac
     fi
     if [ -z "$seen" ] && [ "$(date +%s)" -ge "$(( start + ${KUSO_MANIFEST_REPORT_SECONDS:-60} ))" ]; then
@@ -567,6 +576,11 @@ if [ "${KUSO_SKIP_MANIFESTS:-}" != "1" ]; then
   if [ "$delivered" != 1 ]; then
     behind=$(printf '%s' "$report" | jq -r '.behind // [] | join(", ")')
     unresolved=$(printf '%s' "$report" | jq -r '.unresolved // [] | join("; ")')
+    waiting=$(printf '%s' "$report" | jq -r '.waiting // [] | join("; ")')
+    if [ -n "$waiting" ]; then
+      echo "==> not restarted while builds run: ${waiting}"
+      MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }kuso-server updates this on its own once no build runs: $(printf '%s' "$waiting" | cut -c1-300)"
+    fi
     if [ "$delivered" = 2 ]; then
       MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }kuso-server is still updating platform pieces; see Settings, Health"
     fi

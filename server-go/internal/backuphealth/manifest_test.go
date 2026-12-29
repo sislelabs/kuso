@@ -53,7 +53,7 @@ func TestCompute_OutdatedCronJobIsUnhealthy(t *testing.T) {
 			"AWS_ACCESS_KEY_ID": []byte("a"), "AWS_SECRET_ACCESS_KEY": []byte("b"), "KUSO_BACKUP_BUCKET": []byte("c"), "KUSO_BACKUP_ENDPOINT": []byte("d")}},
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: kube.ControlPlaneBackupKeySecret, Namespace: "kuso"}, Data: map[string][]byte{"key": []byte("k")}},
 		&batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: cronJobName, Namespace: "kuso", Annotations: map[string]string{
-			"kubectl.kubernetes.io/last-applied-configuration": `{"kind":"CronJob"}`}}, Status: batchv1.CronJobStatus{LastSuccessfulTime: &now}},
+			"kuso.sislelabs.com/shipped-manifest": `{"kind":"CronJob"}`}}, Status: batchv1.CronJobStatus{LastSuccessfulTime: &now}},
 	)}
 	s := Compute(context.Background(), kc, "kuso")
 	if s.Manifest == nil || s.Manifest.Healthy || s.Healthy {

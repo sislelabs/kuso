@@ -157,10 +157,10 @@ func (s *Scanner) manifestIssues(ctx context.Context, ns string) []Issue {
 			iss.Severity = SeverityInfo
 			iss.Summary = it.Kind + " " + it.Name + " keeps this cluster's values where this release has others"
 			iss.Fix, iss.RunbookCmd = "Nothing to do. To take the release's values, apply deploy/"+it.File+" as cluster-admin.", ""
-		case platformdrift.StatePending, platformdrift.StateHeld:
+		case platformdrift.StatePending, platformdrift.StateHeld, platformdrift.StateWaiting:
 			iss.Severity = SeverityInfo
 			iss.Summary = it.Kind + " " + it.Name + " is about to be updated to this release"
-			if it.State == platformdrift.StateHeld {
+			if it.State != platformdrift.StatePending {
 				iss.Summary = it.Kind + " " + it.Name + " " + it.Detail
 			}
 			iss.Fix, iss.RunbookCmd = "", ""
@@ -168,6 +168,9 @@ func (s *Scanner) manifestIssues(ctx context.Context, ns string) []Issue {
 			iss.Severity = SeverityWarning
 			iss.Summary = it.Kind + " " + it.Name + " was changed on this cluster and by this release, so kuso left it alone"
 			iss.Detail = conflictDetail(it.Conflicts)
+			if it.Detail != "" {
+				iss.Detail = strings.ToUpper(it.Detail[:1]) + it.Detail[1:] + ".\n" + iss.Detail
+			}
 			iss.Fix = "Keep your values or take the release's. Only the fields above are affected; everything else this release changed is updated either way. A config file counts as one field."
 			iss.Resolve = &Resolve{Object: id, Answers: []platformdrift.Answer{platformdrift.KeepMine, platformdrift.TakeRelease}}
 			iss.RunbookCmd = "kuso upgrade resolve " + id + " --keep-mine   # or --take-release"

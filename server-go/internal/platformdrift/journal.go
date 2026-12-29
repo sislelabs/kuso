@@ -33,6 +33,8 @@ const (
 	recordApplying recordState = "applying"
 	recordFailed   recordState = "failed"
 	recordSkipped  recordState = "skipped"
+	// recordWaiting: Reason says for what; Started is since when.
+	recordWaiting recordState = "waiting"
 )
 
 type record struct {

@@ -52,6 +52,9 @@ type object struct {
 	fields    []string // what delivering changes
 	stamp     bool     // only our annotations are behind
 	newer     bool     // a newer release delivered it
+	// editedCopy: what was applied last is no manifest kuso published, so it
+	// can't tell an edit from an older version.
+	editedCopy bool
 }
 
 func (o *object) kind() string { return o.obj.GetKind() }
@@ -164,7 +167,7 @@ func holdAfterFailure(units []*unit) {
 		switch {
 		case u.state == StateFailed && failed == "":
 			failed = u.lead().id()
-		case u.state == StatePending && failed != "" && u.deployment():
+		case (u.state == StatePending || u.state == StateWaiting) && failed != "" && u.deployment():
 			u.state, u.cause = StateHeld, failed
 			u.detail = "waits until " + failed + ", which failed to update, is resolved"
 		}
@@ -272,10 +275,15 @@ func (o *object) load(ctx context.Context, kc *kube.Client, ns string, a answer)
 		if json.Unmarshal([]byte(notes[c.annotation]), &m) != nil || len(m) == 0 {
 			continue
 		}
-		if m, err = canonical(o.kind(), m); err == nil {
-			base, trust = m, c.trust
-			break
+		if m, err = canonical(o.kind(), m); err != nil {
+			continue
 		}
+		if c.trust == baseApplied && !published(o.id(), m) {
+			o.editedCopy = true
+			continue
+		}
+		base, trust = m, c.trust
+		break
 	}
 	mg := &merger{trust: trust}
 	if a.Release == o.hash {
@@ -396,6 +404,8 @@ func (u *unit) settle(ctx context.Context, kc *kube.Client, ns string, ms []mani
 		u.state, u.detail = StateFailed, rec.Reason
 	case rec.State == recordSkipped && rec.Hash == u.hash():
 		u.state, u.detail = StateEdited, "left on the older version, as answered"
+	case rec.State == recordWaiting && rec.Hash == u.hash() && conflict == "" && !disabled():
+		u.state, u.detail = StateWaiting, rec.Reason
 	case rec.State == recordApplying:
 		u.state, u.detail = StatePending, "being updated now"
 	case conflict != "":
@@ -434,6 +444,12 @@ func (u *unit) byHand(ctx context.Context, kc *kube.Client, ns string, ms []mani
 	return ""
 }
 
+// breaksBuilds: every build pushes to the registry, so restarting it fails
+// the ones that run.
+func (u *unit) breaksBuilds() bool {
+	return u.workload != nil && u.workload.id() == "Deployment/kuso-registry" && (u.templateChanges() || u.configChanges())
+}
+
 func (u *unit) templateChanges() bool {
 	for _, f := range u.workload.fields {
 		if strings.HasPrefix(f, "spec.template.") {
@@ -467,6 +483,9 @@ func (u *unit) items() []Item {
 		case StateConflict:
 			if len(o.conflicts) > 0 {
 				it.Conflicts = o.conflicts
+				if o.editedCopy {
+					it.Detail = "it was applied from an edited file, so kuso can't tell which of these values you chose"
+				}
 				for _, c := range o.conflicts {
 					it.Fields = append(it.Fields, c.Field)
 				}

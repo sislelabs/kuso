@@ -193,19 +193,8 @@ func (cp *controlPlane) wireBuilds(ctx context.Context) {
 		// this turns it on (review ISO-1). It waits for an idle build
 		// queue so the daemon restart interrupts nothing.
 		buildkitTLS.AutoEnableLoop(ctx, 2*time.Minute, func(ctx context.Context) (bool, error) {
-			inFlight, err := kc.ListKusoBuildsFiltered(ctx, "", builds.LabelBuildState+"!="+builds.BuildStateDone, nil)
-			if err != nil {
-				return false, err
-			}
-			// A build Job is capped at 1h, so a non-done CR older than
-			// 3h is a stray that would otherwise hold this off forever.
-			cutoff := time.Now().Add(-3 * time.Hour)
-			for i := range inFlight {
-				if !inFlight[i].Spec.Done && inFlight[i].CreationTimestamp.After(cutoff) {
-					return true, nil
-				}
-			}
-			return false, nil
+			n, err := buildsInFlight(ctx, kc)
+			return n > 0, err
 		}, logger)
 	}()
 	cp.buildSvc.BuildkitTLS = buildkitTLS
@@ -514,4 +503,22 @@ func (cp *controlPlane) startConfigAndUpdater(ctx context.Context) {
 		})
 	})
 	cp.addonSvc.NSResolver = cp.nsResolver
+}
+
+// buildsInFlight counts the queued and running builds of every project.
+func buildsInFlight(ctx context.Context, kc *kube.Client) (int, error) {
+	inFlight, err := kc.ListKusoBuildsFiltered(ctx, "", builds.LabelBuildState+"!="+builds.BuildStateDone, nil)
+	if err != nil {
+		return 0, err
+	}
+	// A build Job is capped at 1h, so a non-done CR older than
+	// 3h is a stray that would otherwise hold a caller off forever.
+	cutoff := time.Now().Add(-3 * time.Hour)
+	n := 0
+	for i := range inFlight {
+		if !inFlight[i].Spec.Done && inFlight[i].CreationTimestamp.After(cutoff) {
+			n++
+		}
+	}
+	return n, nil
 }

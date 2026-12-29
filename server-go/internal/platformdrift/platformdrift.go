@@ -52,6 +52,8 @@ const (
 	StateConflict State = "conflict"
 	// StateFailed: updating it failed and the old state was put back.
 	StateFailed State = "failed"
+	// StateWaiting: its restart waits for running builds.
+	StateWaiting State = "waiting"
 	// StateHeld: it waits for another object.
 	StateHeld State = "held"
 	// StateUnverified: kuso-server couldn't read the object, or nothing

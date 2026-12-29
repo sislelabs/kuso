@@ -30,9 +30,12 @@ const ReportConfigMap = "kuso-platform-manifests"
 type Report struct {
 	ServerVersion string    `json:"serverVersion"`
 	CheckedAt     time.Time `json:"checkedAt"`
-	// Delivery is "waiting" for a running update, "running", or "idle" when
-	// kuso-server has nothing left it can deliver on its own.
+	// Delivery is "waiting" for a running update, "running",
+	// "waiting-for-builds" when only that keeps it from finishing, or "idle"
+	// when kuso-server has nothing left it can deliver on its own.
 	Delivery string `json:"delivery"`
+	// Waiting says what waits for builds, one line each.
+	Waiting []string `json:"waiting"`
 	// Behind lists objects that need a manual apply, Unresolved the ones
 	// that wait for `kuso upgrade resolve`; one line each.
 	Behind     []string `json:"behind"`
@@ -44,6 +47,7 @@ const (
 	deliveryWaiting = "waiting"
 	deliveryRunning = "running"
 	deliveryIdle    = "idle"
+	deliveryBuilds  = "waiting-for-builds"
 )
 
 // Deliverer brings the platform objects kuso-server may write up to the
@@ -54,6 +58,8 @@ type Deliverer struct {
 	Logger    *slog.Logger
 	// Busy reports that an update is still rolling images.
 	Busy func(context.Context) (bool, error)
+	// Builds counts the queued and running builds.
+	Builds func(context.Context) (int, error)
 
 	// Zero means the default; tests shorten them.
 	poll, settle, limit time.Duration
@@ -114,7 +120,7 @@ func (d *Deliverer) Pass(ctx context.Context) (bool, error) {
 	if err := d.applyAnswers(ctx); err != nil {
 		return false, err
 	}
-	tried := map[string]bool{}
+	tried, postponed := map[string]bool{}, map[string]bool{}
 	for {
 		units, err := d.plan(ctx)
 		if err != nil {
@@ -122,7 +128,7 @@ func (d *Deliverer) Pass(ctx context.Context) (bool, error) {
 		}
 		var next *unit
 		for _, u := range units {
-			if u.state == StatePending {
+			if (u.state == StatePending || u.state == StateWaiting) && !postponed[u.lead().key()] {
 				next = u
 				break
 			}
@@ -132,6 +138,9 @@ func (d *Deliverer) Pass(ctx context.Context) (bool, error) {
 				if u.state == StateCurrent {
 					d.stamp(ctx, u)
 				}
+			}
+			if len(postponed) > 0 {
+				return false, d.report(ctx, deliveryBuilds)
 			}
 			return true, d.report(ctx, deliveryIdle)
 		}
@@ -148,6 +157,13 @@ func (d *Deliverer) Pass(ctx context.Context) (bool, error) {
 		} else {
 			tried[key] = true
 		}
+		if wait, err := d.waitForBuilds(ctx, next); err != nil {
+			return false, err
+		} else if wait {
+			postponed[next.lead().key()] = true
+			delete(tried, next.lead().key())
+			continue
+		}
 		if err := d.report(ctx, deliveryRunning); err != nil {
 			return false, err
 		}
@@ -155,6 +171,41 @@ func (d *Deliverer) Pass(ctx context.Context) (bool, error) {
 			return false, fmt.Errorf("%s: %w", next.lead().id(), err)
 		}
 	}
+}
+
+// waitForBuilds reports whether u has to wait for the builds that run now,
+// and records that. The others go on meanwhile; Run asks again every tick.
+func (d *Deliverer) waitForBuilds(ctx context.Context, u *unit) (bool, error) {
+	if d.Builds == nil || !u.breaksBuilds() {
+		return false, nil
+	}
+	n, err := d.Builds(ctx)
+	if err != nil {
+		return false, fmt.Errorf("count running builds: %w", err)
+	}
+	if n == 0 {
+		return false, nil
+	}
+	records, err := readJournal(ctx, d.Kube, d.Namespace)
+	if err != nil {
+		return false, err
+	}
+	key := u.lead().key()
+	rec := record{State: recordWaiting, Version: version.Version(), Hash: u.hash(), Started: time.Now().UTC(),
+		Reason: fmt.Sprintf("waits for %d running builds, which its restart would fail", n)}
+	if n == 1 {
+		rec.Reason = "waits for 1 running build, which its restart would fail"
+	}
+	old := records[key]
+	if old.State == recordWaiting && old.Hash == rec.Hash {
+		if old.Reason == rec.Reason {
+			return true, nil
+		}
+		rec.Started = old.Started
+	} else {
+		d.Logger.Info("platform manifests: waiting for builds", "object", u.lead().id(), "builds", n)
+	}
+	return true, writeEntry(ctx, d.Kube, d.Namespace, journalConfigMap, rec, key)
 }
 
 func (d *Deliverer) busy(ctx context.Context) (bool, error) {
@@ -321,7 +372,7 @@ func (d *Deliverer) applyAnswers(ctx context.Context) error {
 	}
 	for key, a := range answers {
 		rec, ok := records[key]
-		if !ok || rec.State == recordApplying || rec.Hash != a.Release {
+		if !ok || rec.State == recordApplying || rec.State == recordWaiting || rec.Hash != a.Release {
 			continue
 		}
 		var next any
@@ -344,7 +395,7 @@ func (d *Deliverer) dropAnswers(ctx context.Context, u *unit) error {
 	if err != nil {
 		return err
 	}
-	if _, failed := records[u.lead().key()]; failed {
+	if records[u.lead().key()].State == recordFailed {
 		return nil // a retry needs them again
 	}
 	var keys []string
@@ -448,7 +499,7 @@ func (d *Deliverer) report(ctx context.Context, delivery string) error {
 		return err
 	}
 	r := Report{ServerVersion: version.Version(), CheckedAt: time.Now().UTC(), Delivery: delivery,
-		Behind: []string{}, Unresolved: []string{}, Items: items}
+		Behind: []string{}, Unresolved: []string{}, Waiting: []string{}, Items: items}
 	for _, it := range items {
 		switch it.State {
 		case StateOutdated:
@@ -458,6 +509,8 @@ func (d *Deliverer) report(ctx context.Context, delivery string) error {
 				d.Logger.Warn("platform manifest is older than this release; apply it by hand", "file", "deploy/"+it.File,
 					"kind", it.Kind, "name", it.Name, "fields", strings.Join(it.Fields, ", "), "why", it.Detail)
 			}
+		case StateWaiting:
+			r.Waiting = append(r.Waiting, fmt.Sprintf("%s/%s %s", it.Kind, it.Name, it.Detail))
 		case StateConflict:
 			r.Unresolved = append(r.Unresolved, fmt.Sprintf("%s/%s was changed on this cluster and by the release", it.Kind, it.Name))
 		case StateFailed:
