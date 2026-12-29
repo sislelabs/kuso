@@ -1745,19 +1745,18 @@ var addonSubscribeCmd = &cobra.Command{
 		if unknown := missingFrom(add, append(sub.Available, sub.Subscribed...)); len(unknown) > 0 {
 			return fmt.Errorf("project %s has no addon %s (available: %s)", project, strings.Join(unknown, ", "), namesOrNone(sub.Available))
 		}
-		next := append([]string{}, sub.Subscribed...)
-		seen := map[string]bool{}
-		for _, a := range next {
-			seen[a] = true
-		}
-		for _, a := range add {
-			if !seen[a] {
-				seen[a] = true
-				next = append(next, a)
+		next, _, err := editSubscription(sub.Subscribed, func(cur []string) []string {
+			return addMissing(cur, add)
+		}, func(next, expected []string) (*resty.Response, error) {
+			return api.SetSubscribedAddons(project, service, next, expected)
+		}, func() ([]string, error) {
+			sub, err := readSubscribedAddons(project, service)
+			if err != nil {
+				return nil, err
 			}
-		}
-		resp, err := api.SetSubscribedAddons(project, service, next)
-		if err := checkRespErr(resp, err); err != nil {
+			return sub.Subscribed, nil
+		})
+		if err != nil {
 			return err
 		}
 		fmt.Printf("subscribed %s/%s — now subscribed to: %s\n", project, service, strings.Join(next, ", "))
@@ -1782,18 +1781,18 @@ var addonUnsubscribeCmd = &cobra.Command{
 		if unknown := missingFrom(drop, sub.Subscribed); len(unknown) > 0 {
 			return fmt.Errorf("%s/%s is not subscribed to %s (subscribed to: %s)", project, service, strings.Join(unknown, ", "), namesOrNone(sub.Subscribed))
 		}
-		dropSet := map[string]bool{}
-		for _, a := range drop {
-			dropSet[a] = true
-		}
-		next := make([]string, 0, len(sub.Subscribed))
-		for _, a := range sub.Subscribed {
-			if !dropSet[a] {
-				next = append(next, a)
+		next, _, err := editSubscription(sub.Subscribed, func(cur []string) []string {
+			return missingFrom(cur, drop)
+		}, func(next, expected []string) (*resty.Response, error) {
+			return api.SetSubscribedAddons(project, service, next, expected)
+		}, func() ([]string, error) {
+			sub, err := readSubscribedAddons(project, service)
+			if err != nil {
+				return nil, err
 			}
-		}
-		resp, err := api.SetSubscribedAddons(project, service, next)
-		if err := checkRespErr(resp, err); err != nil {
+			return sub.Subscribed, nil
+		})
+		if err != nil {
 			return err
 		}
 		fmt.Printf("unsubscribed %s/%s — now subscribed to: %s\n", project, service,

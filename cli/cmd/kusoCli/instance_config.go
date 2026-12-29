@@ -57,11 +57,10 @@ var instanceConfigGetCmd = &cobra.Command{
 }
 
 var instanceConfigSetCmd = &cobra.Command{
-	Use:   "set <key>=<value> [<key>=<value> ...]",
-	Short: "Set top-level instance config keys (read-modify-write)",
-	Args:  cobra.MinimumNArgs(1),
-	Example: `  kuso instance-config set clusterissuer=letsencrypt-staging
-  kuso instance-config set 'registry={"enabled":true}'`,
+	Use:     "set <key>=<value> [<key>=<value> ...]",
+	Short:   "Set top-level instance config keys (read-modify-write)",
+	Args:    cobra.MinimumNArgs(1),
+	Example: `  kuso instance-config set 'registry={"enabled":true}'`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
@@ -94,7 +93,7 @@ var instanceConfigSetCmd = &cobra.Command{
 			}
 			// Try to parse the value as JSON (numbers, bools, objects,
 			// arrays); fall back to the raw string when it isn't valid
-			// JSON so `clusterissuer=letsencrypt-prod` works unquoted.
+			// JSON so `key=some-text` works unquoted.
 			var val any
 			if err := json.Unmarshal([]byte(raw), &val); err != nil {
 				val = raw

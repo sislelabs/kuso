@@ -462,6 +462,8 @@ CREATE TABLE IF NOT EXISTS "HttpRequest" (
     "bytes" BIGINT NOT NULL DEFAULT 0,
     "sampled" BOOLEAN NOT NULL DEFAULT FALSE
 );
+-- Unused since requests are searched by time. Kept for one release: an
+-- older server that is rolled back to would build it before it listens.
 CREATE INDEX IF NOT EXISTS "HttpRequest_project_service_id_idx" ON "HttpRequest"("project","service","id" DESC);
 CREATE INDEX IF NOT EXISTS "HttpRequest_ts_idx" ON "HttpRequest"("ts");
 

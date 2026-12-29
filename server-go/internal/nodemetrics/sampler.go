@@ -50,9 +50,8 @@ type Sampler struct {
 	Logger *slog.Logger
 }
 
-// Run blocks until ctx is cancelled. Fires one sample immediately so
-// the UI has at least one data point right after a fresh deploy
-// (otherwise an empty 7-day window stays empty for 30 min).
+// Run blocks until ctx is cancelled. The first sample is taken at once, or
+// one interval after the newest stored one.
 func (s *Sampler) Run(ctx context.Context) {
 	if s == nil || s.DB == nil || s.Kube == nil {
 		return
@@ -62,11 +61,13 @@ func (s *Sampler) Run(ctx context.Context) {
 		logger = slog.Default()
 	}
 	logger.Info("nodemetrics sampler starting", "interval", SampleInterval, "retention", Retention)
-	// Initial tick so /api/kubernetes/nodes/<name>/history returns a
-	// data point for the operator within seconds of the server
-	// starting. Without this, every cold-start = blank charts for
-	// up to 30 min.
+	select {
+	case <-ctx.Done():
+		return
+	case <-time.After(s.DB.NextSampleIn(ctx, db.NodeSamples, SampleInterval)):
+	}
 	s.tick(ctx)
+	serverstate.LoopHeartbeat(serverstate.LoopNodeMetrics)
 	t := time.NewTicker(SampleInterval)
 	defer t.Stop()
 	for {

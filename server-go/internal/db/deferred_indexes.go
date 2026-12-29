@@ -57,10 +57,13 @@ var deferredIndexes = []deferredIndex{
 	// project's lines are found by reading the newest of every project's
 	// (SCL-1, 3-4 s on 5M rows).
 	{name: "LogLine_project_id_idx", def: `("project", "id" DESC)`},
-	{name: "HttpRequest_project_id_idx", def: `("project", "id" DESC)`, table: "HttpRequest"},
+	// Request search orders by time: rows can arrive late, and a search that
+	// ends in the past must not read everything newer.
+	{name: "HttpRequest_project_ts_idx", def: `("project", "ts" DESC, "id" DESC)`, table: "HttpRequest", replaces: "HttpRequest_project_id_idx"},
+	{name: "HttpRequest_project_service_ts_idx", def: `("project", "service", "ts" DESC, "id" DESC)`, table: "HttpRequest"},
 	// Finds a rare status without reading every stored request: the service
 	// and status are checked in the index. Most rows are 2xx and left out.
-	{name: "HttpRequest_project_id_errors_idx", def: `("project", "id" DESC, "service", "status") WHERE "status" >= 300`, table: "HttpRequest"},
+	{name: "HttpRequest_project_ts_errors_idx", def: `("project", "ts" DESC, "id" DESC, "service", "status") WHERE "status" >= 300`, table: "HttpRequest", replaces: "HttpRequest_project_id_errors_idx"},
 	// The newest row of an error group, read once per group listed.
 	{name: "ErrorEvent_fingerprint_ts_idx", def: `("project", "service", "fingerprint", "ts" DESC)`, table: "ErrorEvent", replaces: "ErrorEvent_fingerprint_idx"},
 	// ListLatestUnsucceededBuilds: is there a newer build of the same branch.

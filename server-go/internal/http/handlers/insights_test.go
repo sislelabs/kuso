@@ -21,11 +21,11 @@ import (
 
 func TestFillTrafficMergesPortsAndSkipsUnknownEnvs(t *testing.T) {
 	svcs := []insightsService{{Project: "a", Service: "web"}}
-	byEnvKey := map[string]int{"kuso-a-web-production": 0}
+	byTraefik := map[string]int{"kuso-a-web-production-80@kubernetes": 0, "kuso-a-web-production-http@kubernetes": 0}
 	tr := insightsTraffic{
 		req: map[string][][2]float64{
 			"kuso-a-web-production-80@kubernetes":      {{100, 1}, {700, 2}},
-			"kuso-a-web-production-9000@kubernetes":    {{100, 1}},
+			"kuso-a-web-production-http@kubernetes":    {{100, 1}},
 			"kuso-secret-api-production-80@kubernetes": {{100, 50}},
 		},
 		errs: map[string][][2]float64{
@@ -33,10 +33,10 @@ func TestFillTrafficMergesPortsAndSkipsUnknownEnvs(t *testing.T) {
 		},
 		p95: map[string][][2]float64{
 			"kuso-a-web-production-80@kubernetes":   {{100, 40}},
-			"kuso-a-web-production-9000@kubernetes": {{100, 90}},
+			"kuso-a-web-production-http@kubernetes": {{100, 90}},
 		},
 	}
-	fillTraffic(svcs, byEnvKey, tr)
+	fillTraffic(svcs, byTraefik, tr)
 	s := svcs[0]
 	if want := [][2]float64{{100, 120}, {700, 120}}; !reflect.DeepEqual(s.Requests, want) {
 		t.Errorf("requests = %v, want %v", s.Requests, want)

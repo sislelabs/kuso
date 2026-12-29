@@ -58,7 +58,7 @@ export function InstanceInfoSection() {
               <span className={muted}>Disabled</span>
             )}
           </Row>
-          <Row label="ClusterIssuer"><span className="font-mono">{info.data.clusterIssuer}</span></Row>
+          <Row label="Certificate issuer"><span className="font-mono">{info.data.clusterIssuer}</span></Row>
           <Row label="Templates">
             {info.data.templates.catalogs.length === 0 ? (
               <span className={muted}>No catalogs</span>

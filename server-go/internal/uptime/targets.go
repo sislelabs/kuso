@@ -39,6 +39,8 @@ type Target struct {
 	URL       string
 	// Host is the env's public host, routed by Traefik ("" = none).
 	Host string
+	// MaySleep: requests through Traefik would keep it awake.
+	MaySleep bool
 	// Disabled: the project or service opted out. Not pinged, no row.
 	Disabled bool
 	// Paused: not serving on purpose ("" = serving).
@@ -136,6 +138,7 @@ func BuildTargets(
 		}
 		t.URL = TargetURL(t.Namespace, t.Env, path)
 		t.Host = env.Spec.Host
+		t.MaySleep = scaledown.MaySleep(projByName[project], svc, env)
 
 		w := workload[t.Key()]
 		switch {

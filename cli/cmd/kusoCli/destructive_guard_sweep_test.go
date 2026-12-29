@@ -67,6 +67,7 @@ var guardedCommands = []struct {
 	{"ssh-key rm", sshKeyRmCmd, []string{"recover"}},
 	{"shared-secret unset", sharedSecretUnsetCmd, []string{"recoverable"}},
 	{"instance secret unset", instanceSecretUnsetCmd, []string{"recoverable"}},
+	{"project import", projectImportCmd, []string{"DESTRUCTIVE", "--yes"}},
 	{"group member rm", groupMemberRemoveCmd, []string{"lose"}},
 
 	// Second escape wave (2026-08): found by the discovery sweep below —

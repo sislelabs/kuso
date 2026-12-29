@@ -580,6 +580,15 @@ func (cp *controlPlane) startRemediation(workCtx context.Context) {
 	remediateLoop := remediate.NewScannerLoop(
 		rhScanner, rhRemediator, cp.namespace, 5*time.Minute,
 		autoRemediateEnabled, logger.With("component", "auto-remediate"))
+	remediateLoop.GaveUp = func(iss reconcilehealth.Issue, attempts int) {
+		cp.notifyDisp.Emit(notify.Event{
+			Type:     notify.EventPlatformUnhealthy,
+			Severity: "warn",
+			Project:  iss.Project,
+			Title:    "Auto-remediation gave up on " + iss.Resource,
+			Body:     fmt.Sprintf("%s\n\nTried %d times without curing it, and won't try again while the problem lasts. See `kuso health`.", iss.Summary, attempts),
+		})
+	}
 	cp.goSafe(logger, "remediate", func() { remediateLoop.Run(workCtx) })
 	cp.goSafe(logger, "host-claim-audit", func() {
 		envs, err := cp.kubeClient.ListKusoEnvironments(workCtx, "")

@@ -376,21 +376,24 @@ AND "B" IN (SELECT id FROM "UserGroup" WHERE "instanceRole" = 'pending')`,
 	return d.consumeOAuthBootstrapIfRealAdmin(ctx)
 }
 
-// EnsureAdminPassword (re)sets the admin user's password. Idempotent —
-// no-op when the bcrypt hash already matches. Used by the boot path so
-// the live KUSO_ADMIN_PASSWORD always wins.
-//
-// when is the timestamp the row was last updated, surfaced for callers
-// that want to log it.
-func (d *DB) EnsureAdminPassword(ctx context.Context, username, passwordHash string) (when time.Time, err error) {
-	now := dbNow()
-	res, err := d.ExecContext(ctx, `
-UPDATE "User" SET password = $1, "updatedAt" = $2 WHERE username = $3`, passwordHash, now, username)
+// ResetAdminPassword sets the user's password and ends their sessions.
+func (d *DB) ResetAdminPassword(ctx context.Context, username, passwordHash string) error {
+	tx, err := d.BeginTx(ctx, nil)
 	if err != nil {
-		return time.Time{}, fmt.Errorf("db: ensure admin password: %w", err)
+		return fmt.Errorf("db: reset admin password: %w", err)
 	}
-	if rows, _ := res.RowsAffected(); rows == 0 {
-		return time.Time{}, ErrNotFound
+	defer func() { _ = tx.Rollback() }()
+	var id string
+	err = tx.QueryRowContext(ctx, `
+UPDATE "User" SET password = $1, "updatedAt" = $2 WHERE username = $3 RETURNING id`, passwordHash, dbNow(), username).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
 	}
-	return now.Time, nil
+	if err != nil {
+		return fmt.Errorf("db: reset admin password: %w", err)
+	}
+	if err := endUserSessions(ctx, tx, id, "admin-password-reset"); err != nil {
+		return err
+	}
+	return tx.Commit()
 }

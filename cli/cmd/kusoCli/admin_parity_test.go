@@ -278,12 +278,12 @@ func TestIncidentFeedbackSendsTextOnly(t *testing.T) {
 	}
 }
 
-const pinnedJSON = `{"pinned":[{"namespace":"kuso-shop","pvc":"data-shop-db-0","kind":"addon","owner":"shop-db","size":"5Gi"}]}`
+const pinnedJSON = `{"pinned":[{"namespace":"kuso-shop","pvc":"data-shop-db-0","kind":"addon","owner":"shop-db","size":"5Gi"}],"stranded":[{"kind":"environment","project":"shop","name":"shop-gpu-production"}]}`
 
 func TestNodeRemovePreflightRefusesBeforeRemove(t *testing.T) {
 	p := newParityServer(t, map[string]string{"GET /api/kubernetes/nodes/w2/remove-preflight": pinnedJSON})
 	_, err := runParity(t, "node", "remove", "w2", "--yes")
-	if err == nil || !strings.Contains(err.Error(), "data-shop-db-0") || !strings.Contains(err.Error(), "--accept-data-loss") {
+	if err == nil || !strings.Contains(err.Error(), "data-shop-db-0") || !strings.Contains(err.Error(), "shop-gpu-production") || !strings.Contains(err.Error(), "--accept-data-loss") {
 		t.Fatalf("want preflight refusal listing the volume, got %v", err)
 	}
 	if n := p.count("POST", "/api/kubernetes/nodes/w2/remove"); n != 0 {
