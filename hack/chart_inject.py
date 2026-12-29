@@ -130,7 +130,19 @@ def merge(base, over):
     return out
 
 
+# (chart, values) -> render. Most fields of the sample hold the harmless value
+# already, so their first render is the variant's own.
+renders = {}
+
+
 def helm(chart, values):
+    key = (chart, json.dumps(values, sort_keys=True))
+    if key not in renders:
+        renders[key] = render(chart, values)
+    return renders[key]
+
+
+def render(chart, values):
     with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as fh:
         json.dump(values, fh)
     try:
@@ -197,7 +209,7 @@ def ident(d):
     return (d.get("apiVersion"), d.get("kind"), "~" if tagged(name) else name)
 
 
-def compare(chart, path, want, out, payload):
+def compare(chart, path, want, out, *payloads):
     try:
         got = objects(out)
     except yaml.YAMLError as e:
@@ -214,8 +226,12 @@ def compare(chart, path, want, out, payload):
             return f"{w.get('kind')}/{w['metadata'].get('name')}: security-relevant field changed"
     for g in got:
         for where, s in strings(g):
-            rest = s.replace(payload, "").replace(payload.strip(), "").strip()
-            if MARK in s and "\n" in rest:
+            if MARK not in s:
+                continue
+            rest = s
+            for payload in payloads:
+                rest = rest.replace(payload, "").replace(payload.strip(), "")
+            if "\n" in rest.strip():
                 field = ".".join((g.get("kind"),) + where)
                 if (chart, field) not in MULTILINE_OK:
                     return f"{field}: value carried into a multi-line string"
@@ -244,6 +260,69 @@ def one(chart, base, path):
         if msg:
             bad.append((what, msg))
     return bad
+
+
+def get(values, path):
+    """The value put() would replace, or None."""
+    for p in path:
+        if isinstance(values, list):
+            values = values[0] if values else None
+        elif isinstance(values, dict):
+            if p == "{key}":
+                return next(iter(values), None) if "key" not in values else BENIGN
+            values = values.get(next(iter(values), "key") if p == "{val}" else p)
+        else:
+            return None
+    return values
+
+
+def takes_text(chart, base, path):
+    """Whether the harmless value at path leaves the variant's objects as they are."""
+    rc, out, _ = helm(chart, put(base, path, BENIGN))
+    if rc:
+        return False
+    was, now = objects(helm(chart, base)[1]), objects(out)
+    return skeleton(was) == skeleton(now) and [dict(sensitive(d)) for d in was] == [dict(sensitive(d)) for d in now]
+
+
+def together(chart, base, left):
+    """The paths of left, which all take the harmless value, that one() still
+    has to try.
+
+    All of them are replaced in one render, each by a payload with its own
+    marker. A field is proven when the render passes
+    compare() and carries its marker as often as the harmless render carried
+    the field's harmless one: nothing refused it, dropped it or switched it
+    off. A chart that refuses a value usually quotes it, which names the field
+    to leave out of the next try."""
+    # A map's key last: the paths through its value name it by position.
+    left = sorted(left, key=lambda p: p[-1] == "{key}")
+
+    def fill(fields, value):
+        out = base
+        for i, p in fields.items():
+            out = put(out, p, value(i))
+        return out
+
+    fields = dict(enumerate(left))
+    for payload in PAYLOADS.values():
+        hostile = {i: payload.replace(MARK, f"{MARK}{i:04d}") for i in fields}
+        while fields:
+            rc, plain, _ = helm(chart, fill(fields, lambda i: f"{BENIGN}{i:04d}"))
+            if rc:
+                return left
+            rc, out, err = helm(chart, fill(fields, hostile.get))
+            if not rc:
+                if compare(chart, ("",), objects(plain), out, *(hostile[i] for i in fields)):
+                    return left
+                fields = {i: p for i, p in fields.items() if out.count(f"{MARK}{i:04d}") == plain.count(f"{BENIGN}{i:04d}")}
+                break
+            named = {int(n) for n in re.findall(MARK + r"(\d{4})", err)} & set(fields)
+            if not named:
+                return left
+            fields = {i: p for i, p in fields.items() if i not in named}
+    proven = set(fields.values())
+    return [p for p in left if p not in proven]
 
 
 def variants():
@@ -312,7 +391,7 @@ def read_by(chart, field):
 
 def check(variants, log=lambda s: None):
     """variants: (chart, CRD kind, label, overrides on the full sample)."""
-    jobs, problems, rendered = [], [], set()
+    jobs, groups, checked, problems, rendered = [], [], 0, [], set()
     with concurrent.futures.ThreadPoolExecutor(max_workers=os.cpu_count() or 4) as pool:
         for chart, kind, label, over in variants:
             schema = schema_of(kind)
@@ -323,11 +402,19 @@ def check(variants, log=lambda s: None):
                 continue
             for d in objects(out):
                 rendered.add((chart, d["kind"]))
-            for path in leaves(schema):
-                if read_by(chart, path[0]):
-                    jobs.append((chart, label, path, pool.submit(one, chart, base, path)))
+            paths = [p for p in leaves(schema) if read_by(chart, p[0])]
+            checked += len(paths)
+            free = [p for p in paths if get(base, p) == BENIGN]
+            probes = {p: pool.submit(takes_text, chart, base, p) for p in paths if p not in free}
+            groups.append((chart, label, base, pool.submit(together, chart, base, free), probes))
+        for i, (chart, label, base, group, probes) in enumerate(groups):
+            text = [p for p, probe in probes.items() if probe.result()]
+            groups[i] = (chart, label, base, [group, pool.submit(together, chart, base, text)], set(probes) - set(text))
+        for chart, label, base, found, alone in groups:
+            for path in [*alone, *(p for group in found for p in group.result())]:
+                jobs.append((chart, label, path, pool.submit(one, chart, base, path)))
         for chart, label, path, job in jobs:
             for what, msg in job.result():
                 problems.append(f"{chart} ({label}) spec.{'.'.join(path)} [{what}]: {msg}")
                 log(problems[-1])
-    return problems, len(jobs), rendered
+    return problems, checked, rendered
