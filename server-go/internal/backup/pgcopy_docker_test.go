@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"kuso/server/internal/testsh"
 )
@@ -37,7 +38,7 @@ func newPGLab(t *testing.T) *pgLab {
 	if err != nil {
 		t.Fatal("KUSO_TEST_DOCKER is set but docker is not on PATH")
 	}
-	l := &pgLab{t: t, docker: docker, id: fmt.Sprintf("kuso-pgcopy-%d", os.Getpid()) + "-" + strings.ToLower(t.Name()[4:10]), dir: t.TempDir()}
+	l := &pgLab{t: t, docker: docker, id: fmt.Sprintf("kuso-pgcopy-%d", time.Now().UnixNano()), dir: t.TempDir()}
 	if err := os.Chmod(l.dir, 0o755); err != nil {
 		t.Fatal(err)
 	}

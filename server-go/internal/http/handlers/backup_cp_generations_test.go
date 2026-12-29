@@ -254,6 +254,7 @@ func TestControlPlaneRestore_EveryGeneration_Docker(t *testing.T) {
 
 	for _, g := range schemaGenerations {
 		t.Run(g.release, func(t *testing.T) {
+			t.Parallel()
 			old := "old_" + strings.ReplaceAll(strings.TrimPrefix(g.release, "v"), ".", "_")
 			live, fresh, back := old+"_live", old+"_fresh", old+"_back"
 			t.Cleanup(func() {
