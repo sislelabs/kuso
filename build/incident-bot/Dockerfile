@@ -21,7 +21,9 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 
 # Minimal runtime: static binary + CA roots for the HTTPS Discord gateway and
 # the (possibly TLS) kuso API.
-FROM alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
+# The base tag is rebuilt rarely; take the package fixes released since.
+RUN apk upgrade --no-cache
 RUN --mount=type=cache,target=/var/cache/apk apk add ca-certificates
 COPY --from=build /out/incident-bot /usr/local/bin/incident-bot
 USER 65534:65534

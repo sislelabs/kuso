@@ -152,8 +152,8 @@ spec:
       # creds with reserved chars round-trip intact.
       initContainers:
         - name: render-userlist
-          # Plain alpine: the script needs only sh, sed and printf.
-          image: alpine:3.24
+          # busybox: the script needs only sh, sed and printf.
+          image: busybox:1.38
           {{- include "kusoaddon.containerSecurityContext" . | nindent 10 }}
           command: [/bin/sh, -ec]
           args:
@@ -176,7 +176,7 @@ spec:
             - { name: shared, mountPath: /shared }
       containers:
         - name: pgbouncer
-          image: edoburu/pgbouncer:v1.26.1-p0
+          image: edoburu/pgbouncer:v1.26.2-p0
           imagePullPolicy: IfNotPresent
           {{- include "kusoaddon.containerSecurityContext" . | nindent 10 }}
           ports:

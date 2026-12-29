@@ -23,12 +23,12 @@
 # package and wants a real Node runtime — alpine/musl is unsupported by
 # some of its native deps. Debian-slim also gives us apt for kubectl/gh/git.
 
-FROM node:24-bookworm-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
+FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 # Which kuso CLI release artifact to bake in. The CLI is published on the
 # GitHub release as kuso-linux-<arch> (see hack/release.sh). Override at
-# build time: --build-arg KUSO_CLI_VERSION=v0.18.54.
-ARG KUSO_CLI_VERSION=v0.18.54
+# build time: --build-arg KUSO_CLI_VERSION=v0.61.2.
+ARG KUSO_CLI_VERSION=v0.61.2
 ARG TARGETARCH=amd64
 # Optional: COPY a locally-built CLI instead of downloading. Set to a path
 # under the build context (e.g. dist/kuso-linux-amd64) and pass
@@ -37,7 +37,7 @@ ARG KUSO_CLI_LOCAL=
 
 # Claude Code CLI version. Pin so a CC release doesn't silently change
 # prompt/flag behaviour under us.
-ARG CLAUDE_CODE_VERSION=2.1.322
+ARG CLAUDE_CODE_VERSION=2.1.358
 
 ENV DEBIAN_FRONTEND=noninteractive
 
@@ -57,9 +57,9 @@ RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
       apt-transport-https; \
     # --- kubectl (pinned stable channel, official Kubernetes apt repo) ---
     mkdir -p /etc/apt/keyrings; \
-    curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.35/deb/Release.key \
+    curl -fsSL https://pkgs.k8s.io/core:/stable:/v1.36/deb/Release.key \
       | gpg --dearmor -o /etc/apt/keyrings/kubernetes-apt-keyring.gpg; \
-    echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.35/deb/ /' \
+    echo 'deb [signed-by=/etc/apt/keyrings/kubernetes-apt-keyring.gpg] https://pkgs.k8s.io/core:/stable:/v1.36/deb/ /' \
       > /etc/apt/sources.list.d/kubernetes.list; \
     # --- gh (GitHub CLI, official apt repo) ---
     curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \

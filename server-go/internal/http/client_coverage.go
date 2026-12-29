@@ -535,6 +535,8 @@ var clientCoverage = map[string]string{
 	"PUT /api/users/profile":                                                             "cli:user profile set",
 	"PUT /api/users/profile/password":                                                    "cli:user profile set-password",
 	"PUT /api/users/{userId}/instance-role":                                              "cli:user role",
+	"QUERY /api/projects/{project}/addons/{addon}/webui":                                 "web-only:an addon's own web UI, in a browser",
+	"QUERY /api/projects/{project}/addons/{addon}/webui/*":                               "web-only:an addon's own web UI, in a browser",
 	"TRACE /api/projects/{project}/addons/{addon}/webui":                                 "web-only:an addon's own web UI, in a browser",
 	"TRACE /api/projects/{project}/addons/{addon}/webui/*":                               "web-only:an addon's own web UI, in a browser",
 }

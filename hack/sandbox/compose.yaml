@@ -3,7 +3,7 @@ name: ${KUSO_SANDBOX_NAME:-kuso-sandbox}
 
 services:
   node:
-    image: ${KUSO_SANDBOX_K3S_IMAGE:-rancher/k3s:v1.36.6-k3s1}
+    image: ${KUSO_SANDBOX_K3S_IMAGE:-rancher/k3s:v1.36.8-k3s1}
     container_name: ${KUSO_SANDBOX_NAME:-kuso-sandbox}-node
     hostname: ${KUSO_SANDBOX_NAME:-kuso-sandbox}
     command:
@@ -51,7 +51,7 @@ services:
   # get the arm64 build instead of the amd64-only release image. Anything
   # it doesn't hold falls through to ghcr.io.
   mirror:
-    image: registry:3.1.2
+    image: registry:3.1.5
     container_name: ${KUSO_SANDBOX_NAME:-kuso-sandbox}-mirror
     restart: unless-stopped
     environment:
@@ -62,7 +62,7 @@ services:
   # kubectl + helm. Shares the node's network namespace so the kubeconfig's
   # https://127.0.0.1:6443 works unmodified. Run on demand, never as a daemon.
   tools:
-    image: alpine/k8s:1.36.6
+    image: alpine/k8s:1.36.8
     profiles: [tools]
     network_mode: service:node
     environment:

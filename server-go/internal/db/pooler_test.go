@@ -13,7 +13,7 @@ import (
 )
 
 // The pooler image the kusoaddon chart runs.
-const testPgBouncerImage = "edoburu/pgbouncer:v1.26.1-p0"
+const testPgBouncerImage = "edoburu/pgbouncer:v1.26.2-p0"
 
 func TestDirectDSN(t *testing.T) {
 	t.Setenv("KUSO_DB_DIRECT_DSN", "")

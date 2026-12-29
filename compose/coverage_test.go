@@ -2,6 +2,7 @@ package compose
 
 import (
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/compose-spec/compose-go/v2/types"
@@ -74,6 +75,10 @@ func TestServiceConfigFieldCoverage(t *testing.T) {
 		"User":            "reported (skip) in noteUnmapped",
 		"Volumes":         "consumed → kuso volumes; ro/bind/tmpfs reported",
 		"WorkingDir":      "reported (skip) in noteUnmapped",
+		"Provider":        "reported (skip) in noteUnmapped",
+		"Models":          "reported (skip) in noteUnmapped",
+		"PreStart":        "reported (skip) in noteUnmapped",
+		"UseAPISocket":    "reported (skip) in noteUnmapped",
 		"PostStart":       "reported (skip) in noteUnmapped",
 		"PreStop":         "reported (skip) in noteUnmapped",
 	}
@@ -124,6 +129,7 @@ func TestServiceConfigFieldCoverage(t *testing.T) {
 		"OomKillDisable":    "oom-kill toggle, daemon-only",
 		"OomScoreAdj":       "oom score, daemon-only",
 		"PidsLimit":         "pids cgroup limit, not exposed on kuso",
+		"PullRefreshAfter":  "when to re-pull a tag, kuso sets its own pull policy",
 		"PullPolicy":        "image pull policy, kuso sets its own",
 		"Runtime":           "container runtime (runc/…), fixed on kuso",
 		"Scale":             "deprecated top-level scale — Deploy.Replicas used",
@@ -132,6 +138,7 @@ func TestServiceConfigFieldCoverage(t *testing.T) {
 		"StopSignal":        "custom stop signal, kuso uses SIGTERM",
 		"StorageOpt":        "storage driver opts, daemon-only",
 		"Tty":               "allocate a TTY, N/A for a deployed service",
+		"Umask":             "file mode mask, set it in the entrypoint",
 		"UserNSMode":        "userns mode, daemon-only",
 		"Uts":               "uts namespace mode, daemon-only",
 		"VolumeDriver":      "default volume driver, kuso uses its StorageClass",
@@ -140,8 +147,10 @@ func TestServiceConfigFieldCoverage(t *testing.T) {
 	}
 
 	tp := reflect.TypeOf(types.ServiceConfig{})
-	for i := 0; i < tp.NumField(); i++ {
-		name := tp.Field(i).Name
+	// compose-go keeps most of the service's keys in embedded structs.
+	fields := slices.DeleteFunc(reflect.VisibleFields(tp), func(f reflect.StructField) bool { return f.Anonymous })
+	for _, f := range fields {
+		name := f.Name
 		_, isHandled := handled[name]
 		_, isIgnored := ignored[name]
 		if isHandled && isIgnored {
@@ -160,8 +169,8 @@ func TestServiceConfigFieldCoverage(t *testing.T) {
 	// struct, so a rename doesn't leave a dangling entry masking a new
 	// unclassified field.
 	fieldSet := map[string]bool{}
-	for i := 0; i < tp.NumField(); i++ {
-		fieldSet[tp.Field(i).Name] = true
+	for _, f := range fields {
+		fieldSet[f.Name] = true
 	}
 	for name := range handled {
 		if !fieldSet[name] {
