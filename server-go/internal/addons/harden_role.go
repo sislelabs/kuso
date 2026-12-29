@@ -29,7 +29,9 @@ const AnnAppRoleSince = kube.LabelPrefix + "app-role-since"
 
 const (
 	// hardenNewRole owns the data between the copy and the switch;
-	// hardenTmpRole does the renaming, which a role can't do to itself.
+	// hardenTmpRole does the renaming, which a role can't do to itself, and
+	// then stays without rights until the last check passed: a run that
+	// stopped before that has to be run again.
 	hardenNewRole = "kuso_app_new"
 	hardenTmpRole = "kuso_harden_tmp"
 	hardenBudget  = 15 * time.Minute
@@ -49,9 +51,11 @@ const (
 	// hardenSeal, in a transaction where kuso is no longer the bootstrap role,
 	// takes every way back to superuser from it or fails.
 	hardenSeal = hardenRevoke + ` WHERE m.roleid = 10 \gexec
+SELECT 'CREATE ROLE ` + hardenTmpRole + `' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '` + hardenTmpRole + `') \gexec
 ALTER ROLE kuso ` + hardenPlain + `;
+ALTER ROLE ` + hardenTmpRole + ` NOLOGIN ` + hardenPlain + `;
 DO $kuso$ DECLARE names text; BEGIN
-  SELECT string_agg(r.rolname, ', ') INTO names FROM pg_roles r WHERE r.oid >= 16384 AND r.rolname <> '` + hardenTmpRole + `'
+  SELECT string_agg(r.rolname, ', ') INTO names FROM pg_roles r WHERE r.oid >= 16384
     AND EXISTS (` + hardenPowerful + ` AND pg_has_role(r.oid, p.oid, 'MEMBER'));
   IF names IS NOT NULL THEN
     RAISE EXCEPTION 'these roles still reach superuser rights: %', names;
@@ -59,14 +63,15 @@ DO $kuso$ DECLARE names text; BEGIN
 END $kuso$;
 `
 	// hardenDisconnect ends the sessions that signed in while the app was
-	// superuser: they keep those rights.
+	// superuser: they keep those rights. Replication sessions run SQL too, and
+	// so do the workers of extensions.
 	hardenDisconnect = `DO $kuso$ BEGIN
   FOR i IN 1..100 LOOP
     PERFORM pg_stat_clear_snapshot();
-    PERFORM pg_terminate_backend(pid) FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND backend_start < now();
+    PERFORM pg_terminate_backend(pid) FROM pg_stat_activity WHERE usesysid IS NOT NULL AND backend_type <> 'logical replication launcher' AND pid <> pg_backend_pid() AND backend_start < now();
     PERFORM pg_sleep(0.1);
     PERFORM pg_stat_clear_snapshot();
-    IF NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid <> pg_backend_pid() AND backend_start < now()) THEN RETURN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE usesysid IS NOT NULL AND backend_type <> 'logical replication launcher' AND pid <> pg_backend_pid() AND backend_start < now()) THEN RETURN; END IF;
   END LOOP;
   RAISE EXCEPTION 'sessions from before the switch do not end';
 END $kuso$`
@@ -253,7 +258,7 @@ func (s *Service) HardenRole(ctx context.Context, project, name string, opts Har
 	case opts.Undo && opts.DryRun:
 		rep.Message = "would make the app's role a superuser again. Nothing restarts"
 		return rep, nil
-	case !opts.Undo && !h.appIsSuper && a.Spec.AppRole:
+	case !opts.Undo && !h.appIsSuper && !h.unfinished && a.Spec.AppRole:
 		rep.Message = "the app's role is no superuser; nothing to do"
 		return rep, nil
 	}
@@ -298,7 +303,7 @@ func (s *Service) HardenRole(ctx context.Context, project, name string, opts Har
 	defer done()
 	rep.Changed = true
 	if opts.Undo {
-		if _, err := h.psql(ctx, "postgres", `ALTER ROLE kuso SUPERUSER`); err != nil {
+		if _, err := h.psql(ctx, "postgres", `ALTER ROLE kuso SUPERUSER; DROP ROLE IF EXISTS `+hardenTmpRole); err != nil {
 			return nil, err
 		}
 		rep.Message = "the app's role is a superuser again. Harden it once more with the same command without --undo"
@@ -316,8 +321,9 @@ func (s *Service) HardenRole(ctx context.Context, project, name string, opts Har
 		if err := h.convert(ctx, db, dbs, appPw, adminPw); err != nil {
 			return nil, err
 		}
-	} else if err := h.seal(ctx); err != nil {
-		return nil, fmt.Errorf("the app's role was not changed: %w", err)
+	}
+	if err := h.seal(ctx); err != nil {
+		return nil, fmt.Errorf("the app's role could not be made plain: %w", err)
 	}
 	if _, err := h.psql(ctx, "postgres", hardenDisconnect); err != nil {
 		return nil, fmt.Errorf("the app's role is plain now; run this again: %w", err)
@@ -329,9 +335,6 @@ func (s *Service) HardenRole(ctx context.Context, project, name string, opts Har
 			return nil, fmt.Errorf("the app's role is plain now, but %s still has objects it doesn't own; run this again: %w", d, err)
 		}
 	}
-	if _, err := h.psql(ctx, "postgres", `DROP ROLE IF EXISTS `+hardenTmpRole); err != nil {
-		return nil, err
-	}
 	// Once more, for what those sessions did between the check and their end.
 	if err := h.seal(ctx); err != nil {
 		return nil, fmt.Errorf("the app's role is plain now, but the check after the switch failed%s: %w", hardenUndoFirst, err)
@@ -342,6 +345,9 @@ func (s *Service) HardenRole(ctx context.Context, project, name string, opts Har
 	}
 	if b := hardenBlocked(inv); b != "" {
 		return nil, fmt.Errorf("%w: the app's role is plain now, but this appeared during the switch: %s%s", ErrConflict, b, hardenUndoFirst)
+	}
+	if _, err := h.psql(ctx, "postgres", `DROP ROLE IF EXISTS `+hardenTmpRole); err != nil {
+		return nil, err
 	}
 	rep.Message = "the app's role is a plain one again"
 	if !a.Spec.AppRole {
@@ -419,6 +425,8 @@ type hardener struct {
 	// converted: the bootstrap role has given up the name kuso.
 	converted  bool
 	appIsSuper bool
+	// unfinished: an earlier run stopped after making the role plain.
+	unfinished bool
 }
 
 func (h *hardener) run(ctx context.Context, user, db, sql string) (string, error) {
@@ -444,16 +452,16 @@ func (h *hardener) lines(ctx context.Context, db, sql string) ([]string, error) 
 }
 
 func (h *hardener) findSuperuser(ctx context.Context) error {
-	const q = `SELECT (SELECT rolname FROM pg_roles WHERE oid = 10), (SELECT rolsuper FROM pg_roles WHERE rolname = 'kuso'), EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres')`
+	const q = `SELECT (SELECT rolname FROM pg_roles WHERE oid = 10), (SELECT rolsuper FROM pg_roles WHERE rolname = 'kuso'), EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'postgres'), EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '` + hardenTmpRole + `')`
 	out, err := h.run(ctx, "kuso", "postgres", q)
 	if err != nil {
 		return err
 	}
 	f := strings.Split(out, "|")
-	if len(f) != 3 || f[0] != "kuso" && f[0] != "postgres" {
+	if len(f) != 4 || f[0] != "kuso" && f[0] != "postgres" {
 		return fmt.Errorf("%w: unexpected roles in %s: %q", ErrConflict, h.pod, out)
 	}
-	h.super, h.converted, h.appIsSuper = f[0], f[0] == "postgres", f[1] == "t"
+	h.super, h.converted, h.appIsSuper, h.unfinished = f[0], f[0] == "postgres", f[1] == "t", f[3] == "t"
 	if !h.converted && f[2] == "t" {
 		return fmt.Errorf("%w: there is a role named postgres in this database already; rename or drop it first", ErrConflict)
 	}
@@ -505,10 +513,11 @@ FROM (` + hardenOwned + `) o, LATERAL pg_identify_object(o.c, o.oid, 0) i`
 // app still is a superuser and notices nothing; the switch itself, with what
 // was created since, is one transaction.
 func (h *hardener) convert(ctx context.Context, db string, dbs []string, appPw, adminPw string) error {
-	setup := ""
-	for _, r := range []struct{ name, attrs string }{{hardenNewRole, "NOLOGIN " + hardenPlain}, {hardenTmpRole, "LOGIN SUPERUSER"}} {
-		setup += fmt.Sprintf(`SELECT 'CREATE ROLE %s %s' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '%s') \gexec`+"\n", r.name, r.attrs, r.name)
-	}
+	// One that is there already may have a password the app knows.
+	setup := `DROP ROLE IF EXISTS ` + hardenTmpRole + `;
+CREATE ROLE ` + hardenTmpRole + ` LOGIN SUPERUSER;
+SELECT 'CREATE ROLE ` + hardenNewRole + ` NOLOGIN ` + hardenPlain + `' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '` + hardenNewRole + `') \gexec
+`
 	if _, err := h.psql(ctx, "postgres", setup); err != nil {
 		return err
 	}

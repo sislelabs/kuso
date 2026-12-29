@@ -94,7 +94,7 @@ func TestHardenRole_Docker(t *testing.T) {
 
 			// Ways an app that is superuser today could keep the rights.
 			must("shop", `CREATE ROLE kuso_app_new SUPERUSER LOGIN PASSWORD 'planted'; GRANT pg_execute_server_program TO kuso_app_new;
-				CREATE ROLE side; GRANT pg_execute_server_program TO side; GRANT side TO kuso; ALTER ROLE kuso SET log_statement = 'none';
+				CREATE ROLE kuso_harden_tmp SUPERUSER LOGIN PASSWORD 'planted'; CREATE ROLE side; GRANT pg_execute_server_program TO side; GRANT side TO kuso; ALTER ROLE kuso SET log_statement = 'none';
 				CREATE FUNCTION trg() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN END'; CREATE EVENT TRIGGER et ON ddl_command_end EXECUTE FUNCTION trg();
 				CREATE ROLE backdoor SUPERUSER LOGIN PASSWORD 'x'; CREATE ROLE runner LOGIN; GRANT side TO runner; CREATE ROLE maker CREATEROLE;
 				CREATE ROLE heir LOGIN; GRANT kuso TO heir`, "")
@@ -118,7 +118,7 @@ func TestHardenRole_Docker(t *testing.T) {
 			}
 
 			// A session from before the switch stays superuser until it ends.
-			old := exec.Command("docker", "exec", "-e", "PGPASSWORD=app pw'1", box, "psql", "-h", "127.0.0.1", "-U", "kuso", "-d", "shop", "-c", "SELECT pg_sleep(600)")
+			old := exec.Command("docker", "exec", "-e", "PGPASSWORD=app pw'1", box, "psql", "-h", "127.0.0.1", "-U", "kuso", "-d", "dbname=shop replication=database", "-c", "SELECT pg_sleep(600)")
 			if err := old.Start(); err != nil {
 				t.Fatal(err)
 			}
@@ -156,6 +156,13 @@ func TestHardenRole_Docker(t *testing.T) {
 			}
 			if r := harden(HardenRoleOptions{}); r.Changed {
 				t.Errorf("a second run changed something: %+v", r)
+			}
+			// As a run leaves it that stopped before its last check.
+			if out, err := exec.Command("docker", "exec", box, "psql", "-U", "postgres", "-d", "shop", "-c", "CREATE ROLE kuso_harden_tmp").CombinedOutput(); err != nil {
+				t.Fatalf("%v %s", err, out)
+			}
+			if r := harden(HardenRoleOptions{}); !r.Changed {
+				t.Errorf("an unfinished run was taken for done: %+v", r)
 			}
 			if r := harden(HardenRoleOptions{Undo: true}); !r.Changed || !shell() {
 				t.Fatalf("undo: %+v", r)
