@@ -81,7 +81,7 @@ func addServiceSetFieldFlags(cmd *cobra.Command) {
 	f.StringVar(&serviceSetImageRepo, "image-repo", "", "(runtime=image) registry image, e.g. ghcr.io/owner/app")
 	f.StringVar(&serviceSetImageTag, "image-tag", "", "(runtime=image) image tag ('' = latest)")
 	f.StringVar(&serviceSetEnv, "env", "", "(runtime=image) with --image-tag: deploy the tag to this environment only")
-	f.IntVar(&serviceSetTargetCPU, "target-cpu", 0, "autoscaler CPU target in percent of the request")
+	f.IntVar(&serviceSetTargetCPU, "target-cpu", 0, "autoscaler CPU target in percent of the request (up to 1000; above 100 suits a service that reserves little CPU)")
 	f.StringVar(&serviceSetHCPath, "healthcheck-path", "", "HTTP health-check path, e.g. /healthz ('' = back to the default TCP port check); try it first with 'kuso service test-healthcheck'")
 	f.Int32Var(&serviceSetHCPort, "healthcheck-port", 0, "health-check port (default: the service port)")
 	f.Int32Var(&serviceSetHCInitialDelay, "healthcheck-initial-delay", 0, "seconds before the first probe (max 3600)")

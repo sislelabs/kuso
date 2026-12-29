@@ -49,6 +49,8 @@ type EnvOverrides struct {
 	// VarsUnset are service variables this env does not get.
 	VarsUnset []string          `json:"varsUnset"`
 	BuildArgs map[string]string `json:"buildArgs"`
+	// Warning is about the change that was just made.
+	Warning string `json:"-"`
 }
 
 // PatchEnvOverridesRequest changes what an env keeps as its own.
@@ -204,8 +206,9 @@ func (s *Service) PatchEnvOverrides(ctx context.Context, project, service, envNa
 	}
 	short := kube.ServiceShort(project, svc.Name)
 	mu := s.lockService(project, short)
+	warning := ""
 	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, env.Name, func(e *kube.KusoEnvironment) error {
-		resourcesBefore := e.Spec.Resources
+		resourcesBefore, scaleBefore := e.Spec.Resources, envScale(&e.Spec)
 		set, err := keptSetCommands(req.Set, &e.Spec)
 		if err != nil {
 			return err
@@ -216,6 +219,7 @@ func (s *Service) PatchEnvOverrides(ctx context.Context, project, service, envNa
 		if err := s.checkDefaultLimits(limitsFrom, resourcesBefore, e.Spec.Resources); err != nil {
 			return err
 		}
+		warning = ScaleTriggerWarning(resourcesBefore, e.Spec.Resources, scaleBefore, envScale(&e.Spec))
 		o := kube.KusoEnvOverrides{}
 		if e.Spec.Overrides != nil {
 			o = *e.Spec.Overrides
@@ -273,7 +277,9 @@ func (s *Service) PatchEnvOverrides(ctx context.Context, project, service, envNa
 		}
 	}
 	// Built from the written object: a cache re-read can predate the write.
-	return s.envOverridesOf(ctx, ns, project, svc, updated), nil
+	out := s.envOverridesOf(ctx, ns, project, svc, updated)
+	out.Warning = warning
+	return out, nil
 }
 
 func validateOverridePatch(req PatchEnvOverridesRequest) ([]string, error) {

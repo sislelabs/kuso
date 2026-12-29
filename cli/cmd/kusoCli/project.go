@@ -1166,7 +1166,7 @@ Settings → Source / Networking flow.
   --size medium                 # apply a pod-size preset's requests/limits (none clears)
   --memory-limit 1536Mi         # set one quantity, keeping the rest
   --memory-request 256Mi --cpu-request 100m
-  --target-cpu 70               # autoscaler CPU target (% of request)
+  --target-cpu 70               # autoscaler CPU target (% of request, may be above 100)
   --command ./worker            # replace the run argv ('' clears)
   --dockerfile Dockerfile.prod  # Dockerfile name relative to the repo path
   --release-cmd 'npm run migrate' --release-timeout 300   # pre-deploy hook
@@ -1521,6 +1521,9 @@ Secret and never returns it. Supply it via --repo-token, on stdin with
 			return fmt.Errorf("patch service: %w", imageCheckHint(err))
 		}
 		fmt.Printf("service %s/%s updated\n", args[0], args[1])
+		if warn := resp.Header().Get("X-Kuso-Warning"); warn != "" {
+			fmt.Fprintln(cmd.ErrOrStderr(), "warning: "+warn)
+		}
 		if req.Command != nil && len(*req.Command) > 0 {
 			fmt.Printf("  command: %s\n", shellArgv(*req.Command))
 		}

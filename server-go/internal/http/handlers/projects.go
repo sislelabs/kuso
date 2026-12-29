@@ -1906,10 +1906,19 @@ func (h *ProjectsHandler) PatchService(w http.ResponseWriter, r *http.Request) {
 	if h.refuseMissingImage(ctx, w, r, project, service, req.Image) {
 		return
 	}
+	var before *kube.KusoService
+	if req.Resources != nil {
+		before, _ = h.Svc.GetService(ctx, project, service) // only for the warning below
+	}
 	out, err := h.Svc.PatchService(ctx, project, service, req)
 	if err != nil {
 		h.fail(w, "patch service", err)
 		return
+	}
+	if before != nil {
+		if warn := projects.ScaleTriggerWarning(before.Spec.Resources, out.Spec.Resources, before.Spec.Scale, out.Spec.Scale); warn != "" {
+			setWarning(w, []string{warn})
+		}
 	}
 	if req.SecurityContext != nil && h.Audit != nil {
 		// Capabilities and the user namespace decide how much of the host

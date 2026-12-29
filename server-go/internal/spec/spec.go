@@ -1289,6 +1289,16 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		plan.ServicesToUpdate = append(plan.ServicesToUpdate, short)
 		plan.Changes = append(plan.Changes, ResourceChange{Resource: "service:" + short, Fields: fields})
 		plan.svcPatch[short] = req
+		if req.Resources != nil {
+			scale := ls.Spec.Scale
+			if req.Scale != nil {
+				scale = &kube.KusoScaleSpec{Max: *req.Scale.Max, TargetCPU: *req.Scale.TargetCPU}
+				scale.SetMin(*req.Scale.Min)
+			}
+			if warn := projects.ScaleTriggerWarning(ls.Spec.Resources, *req.Resources, ls.Spec.Scale, scale); warn != "" {
+				plan.Warnings = append(plan.Warnings, "service:"+short+": "+warn)
+			}
+		}
 		plan.svcEnvChanged[short] = crEnvChanged
 		ex := append(projects.ExecPatchFields(&ls.Spec, f.DefaultRepo, req), execEnvChanges(envFields, desired, isService)...)
 		if ex = append(ex, projects.VolumeExecFields(ctx, k, ls, req.Volumes)...); len(ex) > 0 {
