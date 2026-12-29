@@ -155,7 +155,7 @@ func (h *ProjectsHandler) SetEnvScopedVar(w http.ResponseWriter, r *http.Request
 	if svc, err := h.Svc.GetService(ctx, project, service); err == nil {
 		publicEnv = svc.Spec.PublicEnv
 	}
-	if f := projects.ExecEnvValueField(name, wire.Value, ref, publicEnv); f != "" {
+	if f := projects.ExecEnvValueField(name, wire.Value, ref, publicEnv, h.isService(ctx, project)); f != "" {
 		fields = append(fields, f)
 	}
 	if refuseExecUnlessAdmin(ctx, w, h.DB, project, fields) {

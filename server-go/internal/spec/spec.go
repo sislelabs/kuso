@@ -1226,6 +1226,10 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 			plan.liveAddons = append(plan.liveAddons, short)
 		}
 	}
+	isService := func(name string) bool {
+		_, declared := desiredSvcs[name]
+		return declared && !knownAddons[name] || projects.NamesService(f.Project, projectSvcs, name)
+	}
 	for _, s := range f.Services {
 		if s.Addons == nil {
 			continue
@@ -1280,7 +1284,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		plan.Changes = append(plan.Changes, ResourceChange{Resource: "service:" + short, Fields: fields})
 		plan.svcPatch[short] = req
 		plan.svcEnvChanged[short] = crEnvChanged
-		ex := append(projects.ExecPatchFields(&ls.Spec, f.DefaultRepo, req), execEnvChanges(envFields, desired)...)
+		ex := append(projects.ExecPatchFields(&ls.Spec, f.DefaultRepo, req), execEnvChanges(envFields, desired, isService)...)
 		if ex = append(ex, projects.VolumeExecFields(ctx, k, ls, req.Volumes)...); len(ex) > 0 {
 			plan.ExecChanges = append(plan.ExecChanges, ExecChange{Resource: "service:" + short, Fields: ex})
 		}
@@ -1292,7 +1296,7 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 			if err := validateCreateScale(s); err != nil {
 				plan.Errors = append(plan.Errors, StepError{Resource: "service:" + name, Op: "create", Message: err.Error()})
 			}
-			if ex := projects.ExecCreateFields(serviceCreateReq(s), f.DefaultRepo); len(ex) > 0 {
+			if ex := projects.ExecCreateFields(serviceCreateReq(s), f.DefaultRepo, isService); len(ex) > 0 {
 				plan.ExecChanges = append(plan.ExecChanges, ExecChange{Resource: "service:" + name, Fields: ex})
 			}
 			for _, key := range secretMarkedKeys(s.Env) {

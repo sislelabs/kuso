@@ -869,7 +869,7 @@ func (s *Service) servingExecFields(ctx context.Context, st *servingState) []str
 	for _, e := range st.ran.EnvVars {
 		sets = append(sets, EnvVar{Name: e.Name, Value: e.Value, ValueFrom: e.ValueFrom})
 	}
-	out = append(out, ExecEnvSetFields(st.env.Spec.EnvVars, st.env.Spec.PublicEnv, sets)...)
+	out = append(out, ExecEnvSetFields(st.env.Spec.EnvVars, st.env.Spec.PublicEnv, sets, nil)...)
 	for _, keys := range st.secretKeys {
 		out = append(out, ExecEnvNameFields(slices.Collect(maps.Keys(keys))...)...)
 	}

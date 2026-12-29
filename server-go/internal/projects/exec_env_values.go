@@ -50,6 +50,18 @@ func isPublicEnvName(name string, publicEnv []string) bool {
 	return slices.ContainsFunc(publicEnvPrefixes, func(p string) bool { return strings.HasPrefix(name, p) })
 }
 
+// IsServiceFunc reports whether a reference's name is a service of the
+// project. nil means the caller only has already resolved values.
+type IsServiceFunc func(name string) bool
+
+// NamesService reports whether a reference to name resolves to one of
+// services, by short or full name.
+func NamesService(project string, services []kube.KusoService, name string) bool {
+	return slices.ContainsFunc(services, func(s kube.KusoService) bool {
+		return s.Name == name || s.Name == project+"-"+name
+	})
+}
+
 // publicSentinel opens the placeholder an image swaps for a variable's
 // value at startup (docs/FRONTEND_BUILD_TIME_ENVS.md).
 const publicSentinel = "__KUSO_RUNTIME_"
@@ -57,11 +69,13 @@ const publicSentinel = "__KUSO_RUNTIME_"
 // refersToCredential reports whether the variable references a Secret key
 // that may hold a credential. Addon and shared Secrets also carry public
 // values (a bucket name, a publishable key), which stay editor-writable;
-// a key whose name doesn't say it is one counts as a credential.
-func refersToCredential(value string, valueFrom map[string]any) bool {
+// a key whose name doesn't say it is one counts as a credential. An
+// external addon may hold a key called URL, so that is an address only when
+// the reference names a service.
+func refersToCredential(value string, valueFrom map[string]any, isService IsServiceFunc) bool {
 	_, key := secretRefNameOf(valueFrom)
 	if ref, ok, _ := ParseVarRef(value); ok {
-		if IsServiceKey(ref.Key) {
+		if IsServiceKey(ref.Key) && isService != nil && isService(ref.Name) {
 			return false
 		}
 		key = ref.Key
@@ -108,7 +122,7 @@ func HasPublicPlaceholder(v string) bool { return strings.Contains(v, publicSent
 // PublishesCredential reports whether a variable read from key of a Secret
 // is baked into the browser bundle though it may hold a credential.
 func PublishesCredential(name, secret, key string, publicEnv []string) bool {
-	return isPublicEnvName(name, publicEnv) && refersToCredential("", map[string]any{"secretKeyRef": map[string]any{"name": secret, "key": key}})
+	return isPublicEnvName(name, publicEnv) && refersToCredential("", map[string]any{"secretKeyRef": map[string]any{"name": secret, "key": key}}, nil)
 }
 
 // SecretKeyRef is the Secret and key a valueFrom names, "" for other sources.
@@ -119,7 +133,7 @@ func SecretKeyRef(valueFrom map[string]any) (secret, key string) { return secret
 func ExecSecretValueFields(name, value string) []string {
 	out := ExecEnvNameFields(name)
 	// "$" is literal in a Secret.
-	if f := ExecEnvValueField(name, strings.ReplaceAll(value, "$", "$$"), nil, nil); f != "" {
+	if f := ExecEnvValueField(name, strings.ReplaceAll(value, "$", "$$"), nil, nil, nil); f != "" {
 		out = append(out, f)
 	}
 	return out
@@ -127,7 +141,7 @@ func ExecSecretValueFields(name, value string) []string {
 
 // ExecEnvValueField returns the exec-field label for a literal or
 // reference that would expose a secret, "" when it is fine.
-func ExecEnvValueField(name, value string, valueFrom map[string]any, publicEnv []string) string {
+func ExecEnvValueField(name, value string, valueFrom map[string]any, publicEnv []string, isService IsServiceFunc) string {
 	name = strings.TrimSpace(name)
 	switch {
 	case valueFrom == nil && HasEnvExpansion(value):
@@ -136,7 +150,7 @@ func ExecEnvValueField(name, value string, valueFrom map[string]any, publicEnv [
 		return ExecEnvField(name) + " (a " + publicSentinel + " placeholder publishes the variable it names)"
 	case redirectsCredential(name, value, valueFrom):
 		return ExecEnvField(name) + " (a stored password or API key would be sent there)"
-	case isPublicEnvName(name, publicEnv) && refersToCredential(value, valueFrom):
+	case isPublicEnvName(name, publicEnv) && refersToCredential(value, valueFrom, isService):
 		return ExecEnvField(name) + " (it would publish the secret it references)"
 	}
 	return ""
@@ -157,7 +171,7 @@ func sameEnvRef(value string, stored map[string]any) bool {
 // ExecEnvAutoFields is ExecEnvSetFields for a write whose storage the
 // server chooses (SetEnvValue): a value that lands in the managed Secret
 // is never expanded.
-func ExecEnvAutoFields(cur *kube.KusoServiceSpec, sets []EnvVar) []string {
+func ExecEnvAutoFields(cur *kube.KusoServiceSpec, sets []EnvVar, isService IsServiceFunc) []string {
 	var spec kube.KusoServiceSpec
 	if cur != nil {
 		spec = *cur
@@ -170,7 +184,7 @@ func ExecEnvAutoFields(cur *kube.KusoServiceSpec, sets []EnvVar) []string {
 			literal[i].Value = strings.ReplaceAll(e.Value, "$", "$$")
 		}
 	}
-	return ExecEnvSetFields(spec.EnvVars, spec.PublicEnv, literal)
+	return ExecEnvSetFields(spec.EnvVars, spec.PublicEnv, literal, isService)
 }
 
 // ExecFields is the exec gate for an undo: the names it would write, and
@@ -179,7 +193,7 @@ func (u *VarUndo) ExecFields() []string {
 	out := ExecEnvNameFields(u.Names()...)
 	for _, name := range u.Names() {
 		if spec := u.want[name].Spec; spec != nil {
-			if f := ExecEnvValueField(name, spec.Value, spec.ValueFrom, u.publicEnv); f != "" {
+			if f := ExecEnvValueField(name, spec.Value, spec.ValueFrom, u.publicEnv, nil); f != "" {
 				out = append(out, f)
 			}
 		}

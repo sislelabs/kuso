@@ -163,7 +163,7 @@ func publishesSecret(vars []kube.KusoEnvVar, cur, next []string) bool {
 			return true
 		}
 		for _, e := range vars {
-			if e.Name == name && refersToCredential(e.Value, e.ValueFrom) {
+			if e.Name == name && refersToCredential(e.Value, e.ValueFrom, nil) {
 				return true
 			}
 		}
@@ -222,7 +222,7 @@ func normDockerfile(d string) string {
 // default Dockerfile, returns none. Anything else picks other code to run
 // with the project's addon conns and shared secrets, like the same change
 // on PATCH does (SEC-2).
-func ExecCreateFields(req CreateServiceRequest, projRepo *kube.KusoRepoRef) []string {
+func ExecCreateFields(req CreateServiceRequest, projRepo *kube.KusoRepoRef, isService IsServiceFunc) []string {
 	var out []string
 	if req.Repo != nil {
 		var p kube.KusoRepoRef
@@ -277,12 +277,12 @@ func ExecCreateFields(req CreateServiceRequest, projRepo *kube.KusoRepoRef) []st
 	if publishesSecret(nil, nil, req.PublicEnv) {
 		out = append(out, ExecFieldPublicEnv)
 	}
-	out = append(out, ExecEnvSetFields(nil, req.PublicEnv, req.EnvVars)...)
+	out = append(out, ExecEnvSetFields(nil, req.PublicEnv, req.EnvVars, isService)...)
 	values := make([]EnvVar, 0, len(req.EnvValues))
 	for _, e := range req.EnvValues {
 		values = append(values, EnvVar{Name: e.Name, Value: e.Value})
 	}
-	return append(out, ExecEnvAutoFields(&kube.KusoServiceSpec{PublicEnv: req.PublicEnv, BuildArgs: req.BuildArgs}, values)...)
+	return append(out, ExecEnvAutoFields(&kube.KusoServiceSpec{PublicEnv: req.PublicEnv, BuildArgs: req.BuildArgs}, values, isService)...)
 }
 
 func appendIfSet(out []string, field, want, have string) []string {
@@ -451,7 +451,7 @@ func execEnvFieldsOf(names []string) []string {
 // (ExecEnvValueField). Re-sending a value already on the CR isn't a
 // change. A value held in the managed Secret compares as absent, so
 // writing such a name again is gated; non-admins can't read it anyway.
-func ExecEnvSetFields(cur []kube.KusoEnvVar, publicEnv []string, sets []EnvVar) []string {
+func ExecEnvSetFields(cur []kube.KusoEnvVar, publicEnv []string, sets []EnvVar, isService IsServiceFunc) []string {
 	stored := make(map[string]kube.KusoEnvVar, len(cur))
 	for _, e := range cur {
 		stored[e.Name] = e
@@ -465,7 +465,7 @@ func ExecEnvSetFields(cur []kube.KusoEnvVar, publicEnv []string, sets []EnvVar) 
 		}
 		if IsExecEnvName(name) {
 			names = append(names, name)
-		} else if f := ExecEnvValueField(name, e.Value, e.ValueFrom, publicEnv); f != "" {
+		} else if f := ExecEnvValueField(name, e.Value, e.ValueFrom, publicEnv, isService); f != "" {
 			values = append(values, f)
 		}
 	}
@@ -548,7 +548,7 @@ func execEnvReplayFields(snap, current []kube.KusoEnvVar, publicEnv []string) []
 		}
 		sets = append(sets, EnvVar{Name: e.Name, Value: e.Value, ValueFrom: e.ValueFrom})
 	}
-	return ExecEnvSetFields(current, publicEnv, sets)
+	return ExecEnvSetFields(current, publicEnv, sets, nil)
 }
 
 func (s *Service) envImageExecFields(ctx context.Context, project, service, env, repo string) ([]string, error) {
