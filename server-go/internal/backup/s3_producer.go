@@ -10,11 +10,11 @@ var s3SnapshotPy string
 
 // --- s3 (MinIO) ---------------------------------------------------------
 
-// s3Producer restores an s3 addon snapshot: the <stamp>/ prefix (or a
-// <stamp>.bucket-<name>/ sibling) the backup CronJob made of the addon's
-// buckets. One with an index (scripts/s3-snapshot.py) shares objects with
-// other snapshots and is restored by that script. An older one is a full
-// copy: rclone-crypt encrypted if .kuso-snapshot.manifest.json says so
+// s3Producer restores an s3 addon snapshot: the .snap-<stamp>/ prefix (or a
+// .snap-<stamp>.bucket-<name>/ sibling) the backup CronJob made of the addon's
+// buckets. It has an index (scripts/s3-snapshot.py), shares objects with
+// other snapshots and is restored by that script. An older one, <stamp>/, is a
+// full copy: rclone-crypt encrypted if .kuso-snapshot.manifest.json says so
 // (BLOB-6), or plaintext without a manifest.
 type s3Producer struct{}
 
@@ -29,7 +29,7 @@ set -eu
 # <project>/<addon>/<snapshot dir>.
 rest=${KEY#*/}; rest=${rest#*/}
 seg=${rest%%/*}
-case "${seg}" in
+case "${seg#.snap-}" in
   [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z) TB="${TGT_BUCKET}" ;;
   [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]T[0-9][0-9][0-9][0-9][0-9][0-9]Z.bucket-?*) TB="${seg#*.bucket-}" ;;
   *) echo "==> ${KEY} is not inside an s3 snapshot" >&2; exit 1 ;;

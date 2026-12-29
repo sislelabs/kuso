@@ -27,6 +27,7 @@ What it reports:
 | `backup-failing` / `backup-missing` | backups fail, or a database has none | `rerun-backup`, `kuso addon-backup schedule` |
 | `backup-shrunk` | the newest backup is under half the size of a recent one | check the data; `kuso addon-backup download` the older one before it ages out |
 | `restore-test-failed` | the nightly test couldn't restore the newest backup | `kuso addon-backup restore ... --into <empty addon>` and read the error |
+| `restore-tests-off` | nobody checks that backups can be restored (admins only) | `kuso backup restore-tests on`, if the servers have room for a copy of an addon at night |
 | `cert-failing` | a certificate failed or expires soon | check DNS, then `reissue-cert` |
 | `disk-filling` / `memory-filling` | full within 30 days at the last week's growth (or 85%+ now) | `grow-disk`, a bigger size |
 | `alert`, `site-down`, `node-down`, `platform` | open alerts, uptime failures, servers and kuso parts | the linked page |

@@ -324,6 +324,20 @@ func TestPrune_NeverTakesABlobAKeptSnapshotNeeds(t *testing.T) {
 	}
 }
 
+func TestLeftBehind_NamesTreesOfOtherKeys(t *testing.T) {
+	t.Parallel()
+	b := newBucket(t0)
+	v := NewVault(b, "k")
+	b.objs[v.snapshotKey("20261229T030000Z")] = []byte("x")
+	if got := v.leftBehind(t.Context()); got != "" {
+		t.Errorf("only its own tree, got %q", got)
+	}
+	b.objs[Root+"0123456789abcdef/blobs/sha256/aa"] = []byte("x")
+	if got := v.leftBehind(t.Context()); !strings.Contains(got, Root+"0123456789abcdef in") || strings.Contains(got, v.prefix) {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestRestore_IntoAnEmptyRegistry(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()

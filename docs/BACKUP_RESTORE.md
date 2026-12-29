@@ -216,9 +216,11 @@ A dump drops and re-creates what it contains. If a migration has added a table, 
 
 ### Nightly restore tests
 
-Each night between 04:00 and 08:00 UTC kuso takes the addon whose backup was tested longest ago, restores its newest backup into a throwaway copy, and deletes the copy again. Every kind with backups is covered, HA addons and databases on the shared server included. The copy goes on the node with the most free disk. If that would leave a node over 80% full, the addon is skipped and the next one gets the night.
+Off until an admin turns them on, with `kuso backup restore-tests on` or the switch in Settings, Backups. While they are off, `kuso needs` suggests it.
 
-`kuso backup health` and Settings, Backups show the last result. A backup that can't be restored shows up in `kuso needs` and goes out as a failed backup notification. `error` means the test itself couldn't run, for example because the copy didn't start. Set `KUSO_RESTORE_TESTS=off` on kuso-server to stop the tests.
+Each night between 04:00 and 08:00 UTC kuso takes the addon whose backup was tested longest ago, restores its newest backup into a throwaway copy, and deletes the copy again. Every kind with backups is covered, HA addons and databases on the shared server included. The copy takes the addon's CPU, memory and disk once more, next to the original, for as long as the restore runs. It goes on the node with the most free disk, and only where the disk stays under 80% and the CPU and memory pods reserve, and the memory in use, under 90%. If no node has that room, the addon is skipped and the next one gets the night; `kuso backup restore-tests` and the Backups page say which were skipped and why.
+
+`kuso backup health` and Settings, Backups show the last result. A backup that can't be restored shows up in `kuso needs` and goes out as a failed backup notification. `error` means the test itself couldn't run, for example because the copy didn't start. `kuso backup restore-tests off` stops them.
 
 `kuso needs` also says when the newest backup is under half the size of one from the last seven (and that one was over 10 MB). An emptied database makes a perfectly good small dump, and retention would go on to delete the last full one.
 
@@ -336,9 +338,9 @@ A run of an s3 addon copies only the objects that are new or changed since the l
 The first run after an upgrade copies everything once more, because an older full snapshot has no index to compare with. Older full snapshots still restore, and age out as before.
 
 - **Retention** takes an expired snapshot off the list and then deletes the objects no other snapshot uses. The rest stays in that snapshot's folder for as long as a newer one lists it, so an old folder in the bucket doesn't mean retention is broken. The newest three snapshots of each bucket always stay.
-- **Don't add a lifecycle rule** that deletes by age to the backup bucket: an object that never changes is stored once, on the day it was first backed up. If something does remove stored objects, a restore says how many are missing before it touches anything, and the next run copies them again.
+- **Don't add a lifecycle rule** that deletes by age to the backup bucket: an object that never changes is stored once, on the day it was first backed up. `kuso backup health` warns about such a rule when the backup key may read the bucket's lifecycle rules (`s3:GetLifecycleConfiguration`); `expiry rule=unknown` means it may not. If something does remove stored objects, a restore says how many are missing before it touches anything, and the next run copies them again.
 - **One stored copy.** An object that doesn't change isn't stored twice, so damage to it affects every snapshot that lists it. Turn on versioning at the storage provider if you want more than its own redundancy.
-- The index is encrypted and signed with the addon's backup key, like a dump. A kuso release from before this refuses to restore an incremental snapshot rather than restoring part of one, so after a downgrade you need the newer release to restore it.
+- The index is encrypted and signed with the addon's backup key, like a dump. Incremental snapshots are the folders named `.snap-<time>`. A kuso release from before this neither lists nor deletes those, so after a downgrade they wait, whole, for the newer release.
 - Names starting with `.kuso-snapshot.` belong to kuso and are left out of a snapshot.
 
 ### How a backup or restore ended

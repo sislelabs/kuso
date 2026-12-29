@@ -357,6 +357,7 @@ func (w *Worker) do(ctx context.Context, req Request, run *Run, report func(Prog
 	if _, _, err := v.Prune(ctx, w.clock(), cutoff); err != nil {
 		run.Warning = sentences(run.Warning, "Old backups were not cleaned up: "+err.Error())
 	}
+	run.Warning = sentences(run.Warning, v.leftBehind(ctx))
 	if n := len(snap.Failed); n > 0 {
 		return fmt.Errorf("%d of %d images could not be backed up: %s. The others were", n, len(images), joinSome(snap.Failed, 3))
 	}

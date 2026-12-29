@@ -1,13 +1,18 @@
 """Random histories of an s3 addon: objects come, go and change, runs die
 halfway, addons are re-created and adopted, retention passes. After every run,
 each snapshot that is still offered must give back exactly the bucket as it was
-when it was taken, and nothing may be stored that no snapshot needs."""
+when it was taken, and nothing may be stored that no snapshot needs. In
+between the operator may be back at v0.62.0 for some days, which takes full
+copies and runs its own prune, the real script."""
 
 import importlib.util
 import os
 import random
 import re
+import shutil
+import subprocess
 import sys
+import tempfile
 import time
 
 path, seeds = sys.argv[1], range(int(sys.argv[2]), int(sys.argv[3]))
@@ -68,6 +73,60 @@ def load():
     return m
 
 
+OLD_PRUNE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "s3_prune_v0.62.0.sh")
+box = tempfile.mkdtemp()
+for name, body in {
+    "aws": """case "$2" in
+  ls) cat "$BOX/listing" ;;
+  cp) cat "$BOX/owner" ;;
+  rm) for a; do case "$a" in s3://b/*) printf '%s\\n' "${a#s3://b/}" >> "$BOX/removed" ;; esac; done ;;
+esac""",
+    "date": 'case "$*" in "+%s") echo "$NOW" ;; *) echo "$CUTOFF_AT" ;; esac',
+}.items():
+    with open(f"{box}/{name}", "w") as f:
+        f.write("#!/bin/sh\n" + body + "\n")
+    os.chmod(f"{box}/{name}", 0o755)
+
+
+def old_prune(data):
+    with open(f"{box}/listing", "w") as f:
+        f.writelines(f"                           PRE {n}/\n" for n in data.folders("b", "p/a/"))
+    with open(f"{box}/owner", "wb") as f:
+        f.write(data.get("b", "p/a/.kuso-owner.json") or b"")
+    open(f"{box}/removed", "w").close()
+    out = subprocess.run(["bash", OLD_PRUNE], capture_output=True, text=True, env={
+        **os.environ, "PATH": f"{box}:{os.environ['PATH']}", "BOX": box, "PREFIX": "p/a/", "NOW": str(int(now)),
+        "CUTOFF_AT": time.strftime("%Y%m%d%H%M%S", time.gmtime(now - 5 * DAY))})
+    assert out.returncode == 0 and "==> pruning" in out.stdout and "listing failed" not in out.stdout, out
+    for prefix in open(f"{box}/removed").read().splitlines():
+        for k in [k for k in data.contents["b"] if k.startswith(prefix)]:
+            del data.contents["b"][k]
+
+
+def broken_predecessor():
+    """A damaged snapshot of a deleted addon of the same name, which nobody
+    would ever clear away, holds up nothing."""
+    global now
+    data, app = Fake(), Fake()
+    app.put("files", "k", b"v")
+    data.put("b", "p/a/.snap-20200101T000000Z/.kuso-snapshot.manifest.json", b"{")
+    os.environ.update(OWNER_SINCE="20200601000000", OWNER_UID="u")
+    m = load()
+    m.store, m.S3 = lambda: data, lambda *a, **k: app
+
+    def copy(src, dst, names, left):
+        for k in names:
+            data.put("b", f"p/a/{dst[5:]}/{k}", app.get(src[4:], k))
+        return left(names)
+
+    m.copy = copy
+    for day in range(10):
+        now += DAY
+        m.backup(time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now)))
+    kept = [k for k in data.contents["b"] if k.endswith(m.MANIFEST)]
+    assert len(kept) == 1 + 6, ("retention stopped", kept)
+
+
 def failing_bucket():
     """One bucket that can't be copied costs the others nothing, a retry
     copies nothing twice, and what it left goes with a later run."""
@@ -122,6 +181,8 @@ def failing_bucket():
 
 now, logs = 1_700_000_000.0, []
 failing_bucket()
+broken_predecessor()
+rollbacks = 0
 for seed in seeds:
     rnd = random.Random(seed)
     now, logs = 1_700_000_000.0, []
@@ -156,6 +217,27 @@ for seed in seeds:
                 for name in [n for n in truth if any(e == victim for e in truth[n][1])]:
                     del truth[name]
         m = load()
+        if rnd.random() < 0.02:  # the operator is rolled back for some days
+            m.ROOT = "p/a/"
+            ours = [n for n in truth if data.get("b", f"p/a/{n}/{m.MANIFEST}") is not None and data.get("b", f"p/a/{n}/{m.INDEX}") is not None]
+            for _ in range(rnd.randint(1, 8)):
+                now += DAY
+                stamp = time.strftime("%Y%m%dT%H%M%SZ", time.gmtime(now))
+                for bucket, name in (("files", stamp), ("extra", stamp + ".bucket-extra")):
+                    copied = {k: v[0] for k, v in app.contents[bucket].items()}
+                    for k, body in copied.items():
+                        data.put("b", f"p/a/{name}/{k}", body)
+                    data.put("b", f"p/a/{name}/{m.MANIFEST}", b'{"payloadKind":"s3-snapshot"}')
+                    taken_ever.add(name)
+                    truth[name] = (copied, {f"p/a/{name}/{k}" for k in copied})
+            old_prune(data)
+            for name in ours:
+                # What v0.62.0 lists and restores.
+                assert not re.match(r"\d{8}T\d{6}Z", name), (name, "is taken for a full copy")
+                got = {e[0]: data.get("b", f"p/a/{e[4]}/{e[0]}") for e in m.load_index(data, name, m.manifest(data, name))}
+                assert got == truth[name][0], (seed, step, name, "lost objects to the old prune")
+            rollbacks += bool(ours)
+            now += DAY / 2
         m.store = lambda: data
         m.S3 = lambda *a, **k: app
         dies = rnd.random() < 0.15
@@ -203,10 +285,16 @@ for seed in seeds:
         offered = [n for n in data.folders("b", "p/a/") if data.get("b", f"p/a/{n}/{m.MANIFEST}") is not None]
         needed = set()
         for name in offered:
-            entries = m.load_index(data, name, m.manifest(data, name))
+            man = m.manifest(data, name)
+            if "index" not in man:  # a full copy of the old chart
+                if name in truth:
+                    assert {k: data.get("b", f"p/a/{name}/{k}") for k in truth[name][0]} == truth[name][0], (seed, step, name)
+                needed |= {k for k in data.contents["b"] if k.startswith(f"p/a/{name}/")}
+                continue
+            entries = m.load_index(data, name, man)
             places = {f"p/a/{e[4]}/{e[0]}" for e in entries}
             needed |= places
-            if name[:16] == stamp:
+            if m.stamp(name) == stamp:
                 taken_ever.add(name)
                 truth[name] = ({e[0]: frozen["extra" if ".bucket" in name else "files"][e[0]] for e in entries}, places)
                 assert truth[name][0] == frozen["extra" if ".bucket" in name else "files"], (seed, name, "is not the bucket")
@@ -216,7 +304,7 @@ for seed in seeds:
                 assert got == truth[name][0], (seed, step, name, "no longer restores")
         # The newest three of each bucket always stay.
         for series in ("", ".bucket-extra"):
-            taken = sorted(n for n in taken_ever if n[16:] == series and m.stamp_time(n) >= owner_since)
+            taken = sorted((n for n in taken_ever if m.series(n) == series and m.stamp_time(n) >= owner_since), key=m.stamp)
             assert set(taken[-3:]) <= set(offered), (seed, step, "a recent snapshot is gone")
             if not dies:
                 old = [n for n in taken[:-3] if m.stamp_time(n) < now - 5 * DAY]
@@ -231,4 +319,6 @@ for seed in seeds:
                 young = now - m.stamp_time(folder) <= m.DEAD_AFTER
                 assert young, (seed, step, "stored for nothing", k)
     assert seed % 10 or shared, (seed, "nothing was ever shared")
-print("ok", len(seeds))
+assert rollbacks, "no history had a rollback"
+shutil.rmtree(box)
+print("ok", len(seeds), "rollbacks", rollbacks)

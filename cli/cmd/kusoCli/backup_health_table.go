@@ -53,7 +53,9 @@ type backupHealthView struct {
 		} `json:"restoreTest"`
 	} `json:"addonBackups"`
 	AddonBackupsComplete bool `json:"addonBackupsComplete"`
-	ServiceVolumes       []struct {
+	// nil from a server that has none.
+	RestoreTestsEnabled *bool `json:"restoreTestsEnabled"`
+	ServiceVolumes      []struct {
 		Service string   `json:"service"`
 		Project string   `json:"project"`
 		Volumes []string `json:"volumes"`
@@ -85,6 +87,7 @@ type backupHealthView struct {
 		InsecureEndpoint bool     `json:"insecureEndpoint"`
 		Versioning       string   `json:"versioning"`
 		ObjectLock       string   `json:"objectLock"`
+		ExpiryRule       string   `json:"expiryRule"`
 		ScopedProjects   []string `json:"scopedProjects"`
 		Warnings         []string `json:"warnings"`
 	} `json:"bucket"`
@@ -131,8 +134,8 @@ func renderBackupHealth(w io.Writer, h backupHealthView) {
 		if len(b.ScopedProjects) > 0 {
 			scoped = strings.Join(b.ScopedProjects, ", ")
 		}
-		fmt.Fprintf(w, "backup bucket %s: versioning=%s  object lock=%s  plain http=%s  own-key projects=%s\n",
-			b.Bucket, orDash(b.Versioning), orDash(b.ObjectLock), boolText(b.InsecureEndpoint), scoped)
+		fmt.Fprintf(w, "backup bucket %s: versioning=%s  object lock=%s  expiry rule=%s  plain http=%s  own-key projects=%s\n",
+			b.Bucket, orDash(b.Versioning), orDash(b.ObjectLock), orDash(b.ExpiryRule), boolText(b.InsecureEndpoint), scoped)
 		for _, warn := range b.Warnings {
 			fmt.Fprintf(w, "  WARNING: %s\n", warn)
 		}
@@ -166,6 +169,9 @@ func renderBackupHealth(w io.Writer, h backupHealthView) {
 	}
 	if !h.AddonBackupsComplete {
 		fmt.Fprintln(w, "  (incomplete: a lookup failed, rows may be missing)")
+	}
+	if on := h.RestoreTestsEnabled; on != nil && !*on {
+		fmt.Fprintln(w, "  nightly restore tests are off (turn on with: kuso backup restore-tests on)")
 	}
 
 	if len(h.ServiceVolumes) > 0 {

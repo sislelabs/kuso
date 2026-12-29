@@ -38,3 +38,9 @@ func (k *KusoClient) RestoreRegistryBackup(req RestoreRegistryRequest) (*resty.R
 	k.client.SetBody(req)
 	return k.client.Post("/api/admin/registry-backup/restore")
 }
+
+// SetRestoreTests turns the nightly restore tests on or off.
+func (k *KusoClient) SetRestoreTests(on bool) (*resty.Response, error) {
+	k.client.SetBody(map[string]bool{"enabled": on})
+	return k.client.Put("/api/admin/settings/restore-tests")
+}
