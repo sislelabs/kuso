@@ -1,0 +1,98 @@
+# Two empty servers and the few outside services a kuso install talks to
+# that cannot be real here. See README.md, "Hosts".
+name: ${KUSO_HOSTS_NAME:-kuso-hosts}
+
+services:
+  host1: &host
+    image: ${KUSO_HOSTS_NAME:-kuso-hosts}-server
+    build: .
+    container_name: ${KUSO_HOSTS_NAME:-kuso-hosts}-host1
+    hostname: host1
+    privileged: true
+    cgroup: private
+    tmpfs: [/run, /tmp:exec]
+    extra_hosts: &names
+      kuso.e2e.test: ${KUSO_HOSTS_NET:-192.168.213}.21
+      web.demo.kuso.e2e.test: ${KUSO_HOSTS_NET:-192.168.213}.21
+      api.ipify.org: ${KUSO_HOSTS_NET:-192.168.213}.10
+      github.com: ${KUSO_HOSTS_NET:-192.168.213}.10
+      api.github.com: ${KUSO_HOSTS_NET:-192.168.213}.10
+    volumes:
+      - host1-rancher:/var/lib/rancher
+      - host1-kubelet:/var/lib/kubelet
+      - host1-kuso:/var/lib/kuso
+    networks:
+      net: { ipv4_address: "${KUSO_HOSTS_NET:-192.168.213}.21" }
+
+  host2:
+    <<: *host
+    container_name: ${KUSO_HOSTS_NAME:-kuso-hosts}-host2
+    hostname: host2
+    profiles: [join]
+    volumes:
+      - host2-rancher:/var/lib/rancher
+      - host2-kubelet:/var/lib/kubelet
+      - host2-kuso:/var/lib/kuso
+    networks:
+      net: { ipv4_address: "${KUSO_HOSTS_NET:-192.168.213}.22" }
+
+  # github.com, api.github.com, api.ipify.org and the Let's Encrypt names.
+  # Serves this run's releases; everything else goes on to the real GitHub.
+  internet:
+    image: public.ecr.aws/docker/library/nginx:1.29-alpine
+    container_name: ${KUSO_HOSTS_NAME:-kuso-hosts}-internet
+    volumes:
+      - ./net/nginx.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ${KUSO_HOSTS_STATE:?run this through hack/sandbox/hosts/run.sh}/tls:/tls:ro
+      - ${KUSO_HOSTS_STATE}/www:/www:ro
+    environment:
+      HOST1_IP: ${KUSO_HOSTS_NET:-192.168.213}.21
+    depends_on: [acme]
+    networks:
+      net: { ipv4_address: "${KUSO_HOSTS_NET:-192.168.213}.10" }
+
+  # Let's Encrypt's own test server. It really fetches the http-01 answer.
+  acme:
+    image: ghcr.io/letsencrypt/pebble:2.10.3
+    container_name: ${KUSO_HOSTS_NAME:-kuso-hosts}-acme
+    command: [-config, /pebble.json, -dnsserver, "${KUSO_HOSTS_NET:-192.168.213}.13:8053"]
+    environment:
+      PEBBLE_VA_NOSLEEP: "1"
+    volumes:
+      - ./net/pebble.json:/pebble.json:ro
+      - ${KUSO_HOSTS_STATE}/tls:/tls:ro
+    networks:
+      net: { ipv4_address: "${KUSO_HOSTS_NET:-192.168.213}.11" }
+
+  # Public DNS as Let's Encrypt sees it: every name is host1.
+  dns:
+    image: ghcr.io/letsencrypt/pebble-challtestsrv:2.10.3
+    container_name: ${KUSO_HOSTS_NAME:-kuso-hosts}-dns
+    command: [-defaultIPv4, "${KUSO_HOSTS_NET:-192.168.213}.21", -defaultIPv6, "", -http01, "", -https01, "", -tlsalpn01, "", -doh, ""]
+    networks:
+      net: { ipv4_address: "${KUSO_HOSTS_NET:-192.168.213}.13" }
+
+  # ghcr.io for images built here; anything it lacks comes from ghcr.io.
+  registry:
+    image: registry:3.1.2
+    container_name: ${KUSO_HOSTS_NAME:-kuso-hosts}-registry
+    environment:
+      OTEL_TRACES_EXPORTER: none
+    ports: ["127.0.0.1:${KUSO_HOSTS_REGISTRY_PORT:-15001}:5000"]
+    volumes: [registry:/var/lib/registry]
+    networks:
+      net: { ipv4_address: "${KUSO_HOSTS_NET:-192.168.213}.12" }
+
+networks:
+  net:
+    ipam:
+      config: [{ subnet: "${KUSO_HOSTS_NET:-192.168.213}.0/24" }]
+
+volumes:
+  host1-rancher:
+  host1-kubelet:
+  host1-kuso:
+  host2-rancher:
+  host2-kubelet:
+  host2-kuso:
+  registry:

@@ -1,0 +1,62 @@
+resolver 127.0.0.11 ipv6=off;
+ssl_certificate     /tls/net.crt;
+ssl_certificate_key /tls/net.key;
+proxy_ssl_server_name on;
+proxy_http_version 1.1;
+# GitHub sends more header than nginx's default buffer holds.
+proxy_buffer_size 64k;
+proxy_buffers 8 64k;
+proxy_busy_buffers_size 128k;
+
+server {
+  listen 443 ssl;
+  server_name github.com;
+  location /sislelabs/kuso/releases/download/ {
+    alias /www/releases/;
+    error_page 404 = @real;
+    log_not_found off;
+  }
+  location / { error_page 418 = @real; return 418; }
+  location @real {
+    set $up github.com;
+    proxy_set_header Host github.com;
+    proxy_ssl_name github.com;
+    proxy_pass https://$up;
+  }
+}
+
+server {
+  listen 443 ssl;
+  server_name api.github.com;
+  default_type application/json;
+  location = /repos/sislelabs/kuso/releases/latest { alias /www/api/latest.json; }
+  location /repos/sislelabs/kuso/releases/tags/ { alias /www/api/; }
+  location / {
+    set $up api.github.com;
+    proxy_set_header Host api.github.com;
+    proxy_ssl_name api.github.com;
+    proxy_pass https://$up;
+  }
+}
+
+server {
+  listen 443 ssl;
+  server_name api.ipify.org;
+  default_type text/plain;
+  location / { return 200 "${HOST1_IP}"; }
+}
+
+server {
+  listen 443 ssl;
+  server_name acme-v02.api.letsencrypt.org acme-staging-v02.api.letsencrypt.org;
+  location = /directory { proxy_set_header Host $host; proxy_pass https://acme:14000/dir; }
+  location / { proxy_set_header Host $host; proxy_pass https://acme:14000; }
+}
+
+# The updater Job reads release assets over plain HTTP: it can't be given
+# our CA. It checks them against the signed sha256 either way.
+server {
+  listen 80;
+  server_name release.e2e.test;
+  location / { alias /www/releases/; }
+}

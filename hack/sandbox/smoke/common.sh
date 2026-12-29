@@ -64,7 +64,7 @@ run_group() {
   (
     set -e
     CURRENT_GROUP="$g"
-    source "${SANDBOX_DIR}/smoke/${g}.sh"
+    source "${GROUP_DIR:-${SANDBOX_DIR}/smoke}/${g}.sh"
     if [[ "${KEEP:-0}" != "1" ]] && declare -F "${g}_cleanup" >/dev/null; then
       trap '"${CURRENT_GROUP}_cleanup" >/dev/null 2>&1 || true' EXIT
     fi
