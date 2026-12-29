@@ -1,7 +1,8 @@
 # kuso sandbox
 
-A disposable single-node kuso in Docker, built from the working tree. Use it to test
-changes end to end without touching a live instance. It runs on arm64 Macs and amd64 Linux.
+A disposable kuso in Docker, built from the working tree, with one node or three. Use it to
+test changes end to end without touching a live instance. It runs on arm64 Macs and amd64
+Linux. The installer, node joins and updates have [their own rig](#hosts-install-join-upgrade).
 
 Host requirements: Docker, `curl`, `jq` and `openssl`. Go is used to build the CLI when it
 is installed; without it the CLI is cross-compiled in a container.
@@ -63,6 +64,20 @@ Cost per instance, idle after `up`: about 1.6 GB RAM (the node) plus 20 MB (the 
 and about 8.5 GB of Docker disk (7.8 GB node volume, 0.5 GB mirror). Builds and addons add
 to both: after `SMOKE=all` the node volume was 11.6 GB. Two instances fit an 8 GB Docker VM; running builds in both at once is tight.
 
+## More nodes
+
+```sh
+KUSO_SANDBOX_NAME=ha KUSO_SANDBOX_AGENTS=2 make sandbox-up
+```
+
+`KUSO_SANDBOX_AGENTS=1` or `2` adds k3s agents in containers of their own (`<name>-agent1`,
+`-agent2`), each with its own disk. The instance remembers the number. They pull kuso's
+images from the mirror registry and run no build daemon. An idle agent takes 100 to 200 MB of
+RAM. `docker kill <name>-agent1` is a machine losing power.
+
+The agents join with the k3s token, not with `kuso node add-token`; the `join` suite below
+covers that command.
+
 ## What is inside
 
 One privileged `rancher/k3s` container with traefik disabled, like a real install, plus a
@@ -119,8 +134,6 @@ a later `opened` for them until it restarts; send `reopened` instead.
   repos, commit statuses, PR comments, `kuso.yml` config-as-code on push) doesn't run.
 - **Not installed:** pkg-probe, postgres-backup (control-plane DB), the incident agent and
   bot, the updater. `manifests.sh` has the list.
-- **Not testable here:** the upgrade path, multi-node behaviour, `hack/install.sh` itself.
-
 `bootstrap.sh` is a second copy of `install.sh`'s sequence. `make verify-sandbox` fails when
 a file is added to `deploy/` without being listed in `manifests.sh`. A change to ordering or
 secrets inside `install.sh` still has to be ported by hand.
@@ -143,11 +156,60 @@ or `SMOKE=all`.
 | `sleep`     | idle env scales to 0; a request wakes it (wake time printed)                     | ~3 min |
 | `registry`  | anonymous pull and push refused; a build pushes; the env pins the pushed digest  | ~3 min |
 
+| `rbac`      | editors can't set code-loading env names; another project's apex host can't be claimed | ~2 min |
+| `pitr`      | archiving on, rows written and then deleted, restored to the second before into a new addon | ~3 min |
+| `failover`  | HA postgres, redis and nats under constant writes: primaries' pods deleted, then their node lost, `kuso node remove`, a replacement node, replicas rebuilt. Needs `KUSO_SANDBOX_AGENTS=2`; not in `SMOKE=all` | ~20 min |
+
+`failover` counts the seconds without a confirmed write and compares every confirmed write
+with what the engine holds afterwards. Its limits are the numbers in `docs/ADDON_HA.md`.
+`FAILOVER_ROUNDS=operator-up` runs one of its two node losses.
+
 Every check prints PASS or FAIL and the run ends with a summary. A failed check doesn't stop
 the run unless later checks depend on it. Each group deletes what it created. `KEEP=1`
 leaves it in place.
 
 It needs internet access to clone the repo and pull base images.
+
+## Hosts: install, join, upgrade
+
+`hack/sandbox/hosts/` runs what the sandbox above skips: `hack/install.sh` itself, on empty
+Ubuntu servers with systemd (containers), from a release built and signed out of this tree.
+
+| Command            | Checks                                                                          |
+| ------------------ | ------------------------------------------------------------------------------- |
+| `make e2e-install` | install.sh with `--le-staging`: DNS check, signed bundle, certificates over ACME, the switch to the production issuer; an app with TLS; a second run that must restart nothing; a password change |
+| `make e2e-join`    | the same install, then a second server joins with the command `kuso node add-token` prints; a wrong key pin is refused; a build runs on the new node; `kuso node remove` |
+| `make e2e-upgrade` | the last release with an app, databases and users on it; an update whose server never starts is rolled back; an update to this tree; data, logins and app pods untouched, no failed request |
+| `make e2e-failover`, `make e2e-pitr` | the smoke groups above, on a sandbox named `e2e`                |
+| `make e2e-down`    | deletes all of it                                                               |
+
+They need PyYAML for `python3` and OpenSSL 3, and take 8 GB of RAM with nothing else running.
+`KEEP=1` leaves the servers up afterwards; `docker exec -it kuso-hosts-host1 bash` gets you in.
+Logs are in `hack/sandbox/.state/hosts/`. `KUSO_HOSTS_NET=10.99.7` moves the containers to
+another /24 when 192.168.213.0/24 is taken.
+
+`.github/workflows/e2e.yml` runs all five every night, and by hand from the Actions tab.
+
+**What is not real:**
+
+- **Public DNS.** `/etc/hosts` on the servers, CoreDNS stub zones in the cluster, and a test
+  DNS server that answers host1 for every name the ACME server asks about.
+- **Let's Encrypt.** [Pebble](https://github.com/letsencrypt/pebble), its test server, behind
+  both of its host names. It fetches the http-01 answer through Traefik like the real one.
+  cert-manager gets the CA of the test network through `caBundle` on both issuers.
+- **kuso's GitHub releases.** Built from this tree and served by an nginx that is
+  `github.com` and `api.github.com` for the servers; it passes everything else on to the
+  real ones.
+- **The release key.** A key made for the run replaces kuso's in every file that pins it.
+- **The updater's downloads** of `crds.yaml` and `upgrade-manifests.yaml` use `http://`,
+  because the Job can't be given a CA. It still checks both against the signed release.
+- **ghcr.io and Docker Hub** go through a local registry and `mirror.gcr.io`
+  (`registries.yaml`, which the installer extends).
+- **The public IP.** `api.ipify.org` answers with the container's address.
+- **`/etc/hosts`** is unmounted from Docker at boot, so the installer can rename it.
+- **On arm64**, `KUSO_SKIP_ARCH_CHECK=1`, and the previous release is rebuilt from its git
+  tag: the published images are amd64 only. On amd64 `upgrade` starts from the published
+  ones. The old server gets this run's CA, key and `KUSO_UPDATE_CHANNEL=canary`.
 
 ## Troubleshooting
 

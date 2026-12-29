@@ -1,0 +1,74 @@
+# End-to-end suites on real clusters: the installer, a joining node, the
+# updater, HA failover and point-in-time restore. Separate from test.yml, which
+# gates merges and releases: these take long and pull from the internet, so a
+# failure here is something to read, not a stop sign. See hack/sandbox/README.md.
+name: e2e
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Suite to run
+        type: choice
+        default: all
+        options: [all, install, join, upgrade, failover, pitr]
+
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  suite:
+    name: ${{ matrix.suite }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: ${{ fromJSON((inputs.suite || 'all') == 'all' && '["install","join","upgrade","failover","pitr"]' || format('["{0}"]', inputs.suite)) }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+          # upgrade starts from the newest release tag.
+          fetch-depth: 0
+
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6.5.0
+        with:
+          go-version-file: go.work
+          cache-dependency-path: "**/go.sum"
+
+      # The runner starts with about 20 GB free; images, volumes and the build
+      # cache of one suite need most of that.
+      - name: make room
+        run: |
+          sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /opt/hostedtoolcache/CodeQL
+          df -h /
+
+      # Three kubelets need more than the default 128 inotify instances.
+      - name: raise inotify limits
+        run: sudo sysctl -w fs.inotify.max_user_instances=8192 fs.inotify.max_user_watches=1048576
+
+      - name: ${{ matrix.suite }}
+        env:
+          KEEP: "1"
+        run: make e2e-${{ matrix.suite }}
+
+      - name: cluster state
+        if: failure()
+        run: |
+          for node in kuso-hosts-host1 e2e-node; do
+            docker inspect "$node" >/dev/null 2>&1 || continue
+            echo "=== $node"
+            docker exec "$node" kubectl get nodes,pods -A -o wide || true
+            docker exec "$node" kubectl get events -A --sort-by=.lastTimestamp | tail -60 || true
+            docker exec "$node" kubectl -n kuso logs deploy/kuso-server --tail=80 || true
+          done
+          tail -n 80 hack/sandbox/.state/hosts/*.log || true
+          docker ps -a
+          df -h /
