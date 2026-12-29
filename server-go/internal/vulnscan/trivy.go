@@ -19,11 +19,11 @@ import (
 	"kuso/server/internal/db"
 )
 
-// TrivyImage is aquasec/trivy:0.76.2 pinned by its multi-arch index
+// TrivyImage is aquasec/trivy:0.77.0 pinned by its multi-arch index
 // digest. To bump: `docker buildx imagetools inspect aquasec/trivy:<v>`
 // (no pull needed) and take the top-level "Digest"; re-check the report
 // shape in trivyReport against pkg/types/report.go at that tag.
-const TrivyImage = "aquasec/trivy:0.76.2@sha256:8f6bb947dbc528902e11f2f5be52f7b519f6a39d5d148f41166f2040499768fb"
+const TrivyImage = "aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36"
 
 // Markers framing the scan Job's stdout. Everything between the report
 // markers is base64 of the gzipped JSON report.

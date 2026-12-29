@@ -138,7 +138,7 @@ spec:
                     values: ["on"]
       containers:
         - name: buildkitd
-          image: moby/buildkit:v0.34.2
+          image: moby/buildkit:v0.35.2
           # start.sh (kuso-buildkitd-config) listens on tcp://0.0.0.0:1234
           # with the overlayfs snapshotter and buildkitd.toml, and adds
           # mutual TLS when kuso-buildkitd-tls says enabled=true.

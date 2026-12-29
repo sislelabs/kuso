@@ -127,6 +127,10 @@ func ConvertWith(proj *types.Project, projectName string, opts Options) (*Doc, *
 	rep := &Report{}
 	doc := &Doc{APIVersion: "kuso/v1", Project: projectSlug(projectName)}
 
+	if len(proj.Jobs) > 0 {
+		rep.skip("", "jobs not imported — add them as kuso crons or runs")
+	}
+
 	// Deterministic order: compose stores services in a map.
 	names := make([]string, 0, len(proj.Services))
 	for name := range proj.Services {
@@ -786,6 +790,18 @@ func noteUnmapped(svc types.ServiceConfig, rep *Report) {
 	}
 	if svc.ContainerName != "" {
 		rep.skip(svc.Name, "container_name=%q not imported — kuso names pods from the service", svc.ContainerName)
+	}
+	if svc.Provider != nil {
+		rep.skip(svc.Name, "provider %q not imported — kuso does not run compose provider plugins; use an addon or an external service", svc.Provider.Type)
+	}
+	if len(svc.Models) > 0 {
+		rep.skip(svc.Name, "models not imported — kuso does not run AI models for you; set the model endpoint as an env var")
+	}
+	if len(svc.PreStart) > 0 {
+		rep.skip(svc.Name, "pre_start hook(s) not imported — use a release hook, or fold the logic into the entrypoint")
+	}
+	if svc.UseAPISocket {
+		rep.skip(svc.Name, "use_api_socket not imported — there is no Docker socket on kuso")
 	}
 	if len(svc.PostStart) > 0 {
 		rep.skip(svc.Name, "post_start hook(s) not imported — kuso has no lifecycle post-start hook; fold the logic into the entrypoint or a run")

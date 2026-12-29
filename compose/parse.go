@@ -109,11 +109,21 @@ func rejectFileReferencesDoc(doc map[string]any) error {
 	if _, ok := doc["include"]; ok {
 		return fmt.Errorf("parse compose: `include:` is not supported for uploaded compose files — inline the included services")
 	}
+	// Jobs take the same file references as services, and kuso imports none.
+	if _, ok := doc["jobs"]; ok {
+		return fmt.Errorf("parse compose: `jobs:` is not supported for uploaded compose files — remove it and add the jobs as kuso crons or runs")
+	}
 	services := stringKeys(doc["services"])
 	for name, s := range services {
 		svc := stringKeys(s)
-		if _, ok := svc["label_file"]; ok {
-			return fmt.Errorf("parse compose: service %q: `label_file` is not supported for uploaded compose files — inline the labels", name)
+		specs := []any{s}
+		if hooks, ok := svc["pre_start"].([]any); ok {
+			specs = append(specs, hooks...)
+		}
+		for _, spec := range specs {
+			if _, ok := stringKeys(spec)["label_file"]; ok {
+				return fmt.Errorf("parse compose: service %q: `label_file` is not supported for uploaded compose files — inline the labels", name)
+			}
 		}
 		if _, ok := stringKeys(svc["extends"])["file"]; ok {
 			return fmt.Errorf("parse compose: service %q: `extends.file` is not supported for uploaded compose files — inline the base service", name)
@@ -122,7 +132,17 @@ func rejectFileReferencesDoc(doc map[string]any) error {
 	return nil
 }
 
-func parse(ctx context.Context, raw []byte, workingDir string, skipInclude bool) (*types.Project, error) {
+// noFiles refuses every file the loader asks for, in case a new compose key
+// names one that rejectFileReferencesDoc doesn't know.
+type noFiles struct{}
+
+func (noFiles) Accept(string) bool { return true }
+func (noFiles) Load(context.Context, string) (string, error) {
+	return "", errors.New("other files are not supported for uploaded compose files")
+}
+func (noFiles) Dir(string) string { return "" }
+
+func parse(ctx context.Context, raw []byte, workingDir string, uploaded bool) (*types.Project, error) {
 	if workingDir == "" {
 		workingDir = "."
 	}
@@ -144,7 +164,11 @@ func parse(ctx context.Context, raw []byte, workingDir string, skipInclude bool)
 		o.SkipNormalization = false
 		o.ResolvePaths = false
 		o.SkipConsistencyCheck = true
-		o.SkipInclude = skipInclude
+		o.SkipInclude = uploaded
+		o.SkipResolveLabels = uploaded
+		if uploaded {
+			o.ResourceLoaders = []loader.ResourceLoader{noFiles{}}
+		}
 		// Don't read env_file contents off disk: an import shouldn't
 		// fail just because a referenced .env isn't present next to the
 		// compose file (and we don't inline those values anyway — we

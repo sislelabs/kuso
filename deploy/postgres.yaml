@@ -184,7 +184,7 @@ spec:
       serviceAccountName: kuso-postgres-dsn
       containers:
         - name: stamp
-          image: alpine/k8s:1.35.10
+          image: alpine/k8s:1.36.8
           command: [/bin/sh, -ec]
           args:
             - |
@@ -425,9 +425,9 @@ spec:
       # operator action.
       initContainers:
         - name: render-userlist
-          # Plain alpine: the script needs only sh, md5sum and awk, and
+          # busybox: the script needs only sh, md5sum and awk, and
           # alpine/k8s is ~300 MB for a kubectl this never runs.
-          image: alpine:3.24
+          image: busybox:1.38
           command: [/bin/sh, -ec]
           args:
             - |
@@ -467,7 +467,7 @@ spec:
           # previous "1.23.1" pulled 404 from the registry and wedged
           # the v0.13.0 rollout (server-go now routes through this
           # pooler, so a missing PgBouncer means crashlooping kuso pods).
-          image: edoburu/pgbouncer:v1.26.1-p0
+          image: edoburu/pgbouncer:v1.26.2-p0
           imagePullPolicy: IfNotPresent
           ports:
             - { name: pgbouncer, containerPort: 6432 }

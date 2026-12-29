@@ -94,7 +94,7 @@ spec:
       automountServiceAccountToken: false
       containers:
         - name: registry
-          image: registry:3.1.2
+          image: registry:3.1.5
           # Same as the image's entrypoint (registry serve <config>), plus
           # the opt-in htpasswd switch read from kuso-registry-auth.
           command: [/bin/sh, -ec]
@@ -247,7 +247,7 @@ spec:
           #     failure ceiling, so the registry can't stay read-only.
           initContainers:
             - name: readonly-on
-              image: alpine/k8s:1.35.10
+              image: alpine/k8s:1.36.8
               command: [/bin/sh, -ec]
               args:
                 - |
@@ -271,7 +271,7 @@ spec:
                   fi
           containers:
             - name: gc
-              image: registry:3.1.2
+              image: registry:3.1.5
               command: [/bin/sh, -ec]
               args:
                 - |
@@ -311,7 +311,7 @@ spec:
               #   - pod killed (Job backoffLimit exhausted deletes the
               #     pod) → TERM trap restores on the way out, inside
               #     the pod's 30s grace period.
-              image: alpine/k8s:1.35.10
+              image: alpine/k8s:1.36.8
               command: [/bin/sh, -ec]
               args:
                 - |

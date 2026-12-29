@@ -257,7 +257,7 @@ spec:
             - name: upload
               # Official image already carries the aws CLI — nothing to
               # install at runtime. Pinned for reproducibility.
-              image: amazon/aws-cli:2.39.6@sha256:eccdb3ec77e159d43ca6a750a70738c546883138be7f094498294a1477ec7e42
+              image: amazon/aws-cli:2.44.9@sha256:3bf049eeb7a834034d466c5b3ccd7e7bd77a59ccbb6b47d1ddae058296bd01f1
               command: ["/bin/sh", "-eu", "-c"]
               args:
                 - |
