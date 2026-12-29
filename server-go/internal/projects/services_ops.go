@@ -328,9 +328,12 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	if rawInput == "" {
 		rawInput = req.DisplayName
 	}
-	slug := SlugifyServiceName(rawInput)
+	slug := slugify(rawInput)
 	if slug == "" {
 		return nil, fmt.Errorf("%w: name has no alphanumeric characters", ErrInvalid)
+	}
+	if len(slug) > maxServiceSlug {
+		return nil, fmt.Errorf("%w: service name %q is %d characters, the most is %d; pick a shorter name (the display name can stay long)", ErrInvalid, slug, len(slug), maxServiceSlug)
 	}
 	if !serviceNameRE.MatchString(slug) {
 		return nil, fmt.Errorf("%w: slugified name %q must match [a-z0-9-], 1-32 chars", ErrInvalid, slug)
@@ -351,6 +354,9 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		displayName = strings.TrimSpace(req.Name)
 	}
 	if displayName != "" && !displayNameRE.MatchString(displayName) {
+		if strings.TrimSpace(req.DisplayName) == "" {
+			return nil, fmt.Errorf("%w: service name %q must be letters, digits, spaces and hyphens only; %q would work", ErrInvalid, displayName, slug)
+		}
 		return nil, fmt.Errorf("%w: display name must be 1-60 letters/digits/spaces/hyphens", ErrInvalid)
 	}
 	// Hand off the slug to the rest of the flow. req.Name was the
@@ -1197,6 +1203,17 @@ var displayNameRE = regexp.MustCompile(`^[A-Za-z0-9 \-]{1,60}$`)
 // reject that with a clear error rather than letting kube fail on an
 // empty Name.
 func SlugifyServiceName(in string) string {
+	out := slugify(in)
+	if len(out) > maxServiceSlug {
+		out = strings.TrimRight(out[:maxServiceSlug], "-")
+	}
+	return out
+}
+
+const maxServiceSlug = 30
+
+// slugify is SlugifyServiceName without the cap.
+func slugify(in string) string {
 	in = strings.ToLower(strings.TrimSpace(in))
 	var b strings.Builder
 	prevDash := true // treat start as a dash so a leading separator is suppressed
@@ -1214,11 +1231,7 @@ func SlugifyServiceName(in string) string {
 			// drop anything else (diacritics, punctuation, emojis)
 		}
 	}
-	out := strings.TrimRight(b.String(), "-")
-	if len(out) > 30 {
-		out = strings.TrimRight(out[:30], "-")
-	}
-	return out
+	return strings.TrimRight(b.String(), "-")
 }
 
 // envNameRE_pod is the POSIX env-var name rule the kubelet actually

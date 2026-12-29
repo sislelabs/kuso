@@ -3,6 +3,7 @@ package projects
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"kuso/server/internal/kube"
@@ -109,6 +110,20 @@ func TestAddFromServiceWorkerStartsOnTheSiblingsImage(t *testing.T) {
 		}
 		if a, b, n := tag(env.Spec.Image), tag(env.Spec.PendingImage), env.Spec.ReplicaCountValue(); a != wantImage || b != wantPending || n != wantReplicas {
 			t.Errorf("%s: image %q pending %q replicas %d, want %q %q %d", c.name, a, b, n, wantImage, wantPending, wantReplicas)
+		}
+	}
+}
+
+func TestAddServiceNamesTheNameProblem(t *testing.T) {
+	t.Parallel()
+	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{}))
+	for name, want := range map[string]string{
+		"internal-reporting-dashboard-api": "the most is 30",
+		"api/web":                          `service name "api/web"`,
+	} {
+		_, err := s.AddService(context.Background(), "alpha", CreateServiceRequest{Name: name, Runtime: "dockerfile"})
+		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: %v, want it to say %q", name, err, want)
 		}
 	}
 }
