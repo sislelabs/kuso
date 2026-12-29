@@ -152,6 +152,15 @@ type imageRetentionRecord struct {
 	imageTag  string
 	createdAt time.Time
 	succeeded bool
+	branch    string
+	// elsewhere: made for a pull request, another environment or a check,
+	// so production can't be rolled back to it.
+	elsewhere bool
+}
+
+// madeElsewhere reads a build's own record of what it was made for.
+func madeElsewhere(previewEnv, targetEnv string, check bool) bool {
+	return previewEnv != "" || check || (targetEnv != "" && targetEnv != "production")
 }
 
 // ArchivedImageRecord is the exported shape main.go's db adapter hands
@@ -164,6 +173,11 @@ type ArchivedImageRecord struct {
 	ImageTag  string
 	Status    string
 	CreatedAt time.Time
+	Branch    string
+	// PreviewEnv, TargetEnv and BuildCheck say what the build was made for.
+	PreviewEnv string
+	TargetEnv  string
+	BuildCheck bool
 }
 
 // ImageRecordLister supplies archived (CR-gone) build summaries for a
@@ -176,9 +190,9 @@ type ImageRecordLister interface {
 	ClearImageTag(ctx context.Context, project, buildName string) error
 }
 
-// SweepImagesPastWindow keeps the `keep` most-recent SUCCEEDED builds
-// per service (by createdAt, across live CRs + archived records) and
-// deletes the registry image TAG of every older succeeded build, so the
+// SweepImagesPastWindow keeps the `keep` most-recent SUCCEEDED builds of
+// each service's production branch, and as many of all its other builds
+// together (by createdAt, across live CRs + archived records), and deletes the registry image TAG of every older succeeded build, so the
 // registry doesn't grow unbounded. The DB record is left intact — the
 // Deployments tab still lists the build; it just can't be rolled back to
 // once its image is gone, and the next weekly registry GC reclaims the
@@ -237,6 +251,8 @@ func SweepImagesPastWindow(
 			imageTag:  b.Spec.Image.Tag,
 			createdAt: b.CreationTimestamp.Time,
 			succeeded: ph == "succeeded",
+			branch:    b.Spec.Branch,
+			elsewhere: madeElsewhere(b.Annotations[AnnPreviewEnv], b.Annotations[AnnTargetEnv], isBuildCheck(b)),
 		})
 	}
 	// Projects that actually live in THIS namespace. Archived rows are
@@ -283,6 +299,8 @@ func SweepImagesPastWindow(
 					imageTag:  a.ImageTag,
 					createdAt: a.CreatedAt,
 					succeeded: a.Status == "succeeded",
+					branch:    a.Branch,
+					elsewhere: madeElsewhere(a.PreviewEnv, a.TargetEnv, a.BuildCheck),
 				})
 			}
 			// Expected on every sweep of every namespace: archived rows
@@ -312,6 +330,7 @@ func SweepImagesPastWindow(
 		// while an over-eager one is not.
 		return 0, fmt.Errorf("image-sweep list envs: %w", eerr)
 	} else {
+		markNonProduction(byKey, envs)
 		for i := range envs {
 			// PendingImage is a held rollout (approval/promotion): nothing
 			// runs it yet, but approving it pulls it.
@@ -539,9 +558,35 @@ type untagTarget struct {
 	buildName string
 }
 
+// markNonProduction marks the records built from a branch the service's
+// production env doesn't deploy. A service whose production env (or its
+// branch) is unknown keeps the marks its builds carry themselves.
+func markNonProduction(byKey map[svcKey][]imageRetentionRecord, envs []kube.KusoEnvironment) {
+	branches := map[svcKey]string{}
+	for i := range envs {
+		e := &envs[i]
+		if kube.IsPreviewEnv(e) || (kube.EnvScope(e) != "production" && !kube.IsLegacyCopyEnv(e)) {
+			continue
+		}
+		branches[svcKey{e.Spec.Project, strings.TrimPrefix(e.Spec.Service, e.Spec.Project+"-")}] = e.Spec.Branch
+	}
+	for k, recs := range byKey {
+		home := branches[k]
+		if home == "" {
+			continue
+		}
+		for i := range recs {
+			if recs[i].branch != "" && recs[i].branch != home {
+				recs[i].elsewhere = true
+			}
+		}
+	}
+}
+
 // imagesToUntag is the pure decision: per (project, service) group, keep
-// the `keep` newest records and return the untag targets for every older
-// one. Extracted from SweepImagesPastWindow so the windowing logic is
+// the `keep` newest production records and the `keep` newest others, and
+// return the untag targets for every older one. One shared window let five
+// pull request builds take every image production could roll back to. Extracted from SweepImagesPastWindow so the windowing logic is
 // unit-testable without a cluster or registry.
 //
 // protected is a "<project>/<service>:<tag>" set of images a live
@@ -567,18 +612,21 @@ func imagesToUntag(byKey map[svcKey][]imageRetentionRecord, keep int, protected 
 		// Rebuilds of one commit share a tag; an aged-out record must not
 		// untag what a kept record still points at.
 		kept := map[string]bool{}
-		for i, r := range recs {
-			if i < keep {
+		var past []imageRetentionRecord
+		taken := map[bool]int{}
+		for _, r := range recs {
+			if taken[r.elsewhere] < keep {
+				taken[r.elsewhere]++
 				kept[r.imageTag] = true
+			} else {
+				past = append(past, r)
 			}
 		}
-		if len(recs) > keep {
-			for _, r := range recs[keep:] {
-				if protected[repo+":"+r.imageTag] || kept[r.imageTag] {
-					continue
-				}
-				out = append(out, untagTarget{repo: repo, tag: r.imageTag, project: k.project, buildName: r.buildName})
+		for _, r := range past {
+			if protected[repo+":"+r.imageTag] || kept[r.imageTag] {
+				continue
 			}
+			out = append(out, untagTarget{repo: repo, tag: r.imageTag, project: k.project, buildName: r.buildName})
 		}
 		// B-29: a build that pushed but never went live (release hook
 		// failed, hold expired, cancelled after push) never counted

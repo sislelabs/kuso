@@ -269,11 +269,11 @@ func (d *DB) ListArchivedImages(ctx context.Context, project string) ([]Archived
 	var err error
 	if project == "" {
 		rows, err = d.QueryContext(ctx, `
-			SELECT "buildName","project","service","imageTag","status","createdAt"
+			SELECT "buildName","project","service","imageTag","status","createdAt","branch",COALESCE("previewEnv",''),"targetEnv",COALESCE("buildCheck",false)
 			  FROM "BuildRecord" WHERE "imageTag" <> ''`)
 	} else {
 		rows, err = d.QueryContext(ctx, `
-			SELECT "buildName","project","service","imageTag","status","createdAt"
+			SELECT "buildName","project","service","imageTag","status","createdAt","branch",COALESCE("previewEnv",''),"targetEnv",COALESCE("buildCheck",false)
 			  FROM "BuildRecord" WHERE "project"=$1 AND "imageTag" <> ''`, project)
 	}
 	if err != nil {
@@ -283,7 +283,8 @@ func (d *DB) ListArchivedImages(ctx context.Context, project string) ([]Archived
 	var out []ArchivedImage
 	for rows.Next() {
 		var a ArchivedImage
-		if err := rows.Scan(&a.BuildName, &a.Project, &a.Service, &a.ImageTag, &a.Status, &a.CreatedAt); err != nil {
+		if err := rows.Scan(&a.BuildName, &a.Project, &a.Service, &a.ImageTag, &a.Status, &a.CreatedAt,
+			&a.Branch, &a.PreviewEnv, &a.TargetEnv, &a.BuildCheck); err != nil {
 			return nil, fmt.Errorf("ListArchivedImages scan: %w", err)
 		}
 		out = append(out, a)
@@ -299,6 +300,12 @@ type ArchivedImage struct {
 	ImageTag  string
 	Status    string
 	CreatedAt time.Time
+	// Branch, PreviewEnv, TargetEnv and BuildCheck say what the build was
+	// made for, as on BuildRecord.
+	Branch     string
+	PreviewEnv string
+	TargetEnv  string
+	BuildCheck bool
 }
 
 // ClearImageTag blanks the imageTag on a record after its registry

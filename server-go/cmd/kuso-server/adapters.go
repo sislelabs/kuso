@@ -124,6 +124,7 @@ func (a imageRecordsAdapter) ListArchivedImages(ctx context.Context, _ string) (
 		out = append(out, builds.ArchivedImageRecord{
 			BuildName: r.BuildName, Project: r.Project, Service: r.Service,
 			ImageTag: r.ImageTag, Status: r.Status, CreatedAt: r.CreatedAt,
+			Branch: r.Branch, PreviewEnv: r.PreviewEnv, TargetEnv: r.TargetEnv, BuildCheck: r.BuildCheck,
 		})
 	}
 	return out, nil
