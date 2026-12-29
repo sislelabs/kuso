@@ -15,7 +15,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/kube"
 )
@@ -111,7 +110,7 @@ func writeEntry(ctx context.Context, kc *kube.Client, ns, name string, v any, ke
 		return err
 	}
 	api := kc.Clientset.CoreV1().ConfigMaps(ns)
-	return retry.OnError(retry.DefaultRetry, func(err error) bool {
+	return kube.RetryOnError(kube.DefaultRetry, func(err error) bool {
 		return apierrors.IsConflict(err) || apierrors.IsAlreadyExists(err)
 	}, func() error {
 		cm, err := api.Get(ctx, name, metav1.GetOptions{})

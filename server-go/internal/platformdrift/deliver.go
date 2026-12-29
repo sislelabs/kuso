@@ -17,7 +17,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/strategicpatch"
-	"k8s.io/client-go/util/retry"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/version"
@@ -368,7 +367,7 @@ func (d *Deliverer) undo(ctx context.Context, rec record) error {
 		if err != nil {
 			return err
 		}
-		err = retry.RetryOnConflict(retry.DefaultBackoff, func() error {
+		err = kube.RetryOnConflict(kube.DefaultBackoff, func() error {
 			live, err := getObject(ctx, d.Kube, d.Namespace, c.Kind, c.Name)
 			if err != nil {
 				return err
