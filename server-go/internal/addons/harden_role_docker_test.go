@@ -34,9 +34,13 @@ func TestHardenRole_Docker(t *testing.T) {
 				t.Fatalf("docker run: %v\n%s", err, out)
 			}
 			t.Cleanup(func() { _ = exec.Command("docker", "rm", "-fv", box).Run() })
-			// app signs in over TCP with the password in its DATABASE_URL.
+			// login signs in like another pod does: the image trusts 127.0.0.1.
+			login := func(user, pw, db, sql string) *exec.Cmd {
+				return exec.Command("docker", "exec", "-e", "PGPASSWORD="+pw, box, "sh", "-c",
+					`exec psql -h "$(hostname -i)" -U "$1" -d "$2" -XqAt -v ON_ERROR_STOP=1 -c "$3"`, "sh", user, db, sql)
+			}
 			app := func(db, sql string) (string, error) {
-				out, err := exec.Command("docker", "exec", "-e", "PGPASSWORD=app pw'1", box, "psql", "-h", "127.0.0.1", "-U", "kuso", "-d", db, "-XqAt", "-v", "ON_ERROR_STOP=1", "-c", sql).CombinedOutput()
+				out, err := login("kuso", "app pw'1", db, sql).CombinedOutput()
 				return strings.TrimSpace(string(out)), err
 			}
 			must := func(db, sql, want string) {
@@ -64,6 +68,13 @@ func TestHardenRole_Docker(t *testing.T) {
 				CREATE PUBLICATION pubone FOR TABLE "Odd Name"; SELECT lo_create(4242);
 				CREATE ROLE reader LOGIN; ALTER DEFAULT PRIVILEGES IN SCHEMA billing GRANT SELECT ON TABLES TO reader;
 				ALTER ROLE kuso SET search_path = billing, public; ALTER ROLE kuso IN DATABASE shop SET work_mem = '7MB'`, "")
+			// Clients that can't do SCRAM sign in with an md5 password.
+			md5 := strings.Contains(image, ":15")
+			if md5 {
+				must("shop", `SET password_encryption = md5; ALTER ROLE kuso PASSWORD 'app pw''1'; COPY (SELECT 1) TO PROGRAM 'sed -i "s/scram-sha-256/md5/" "$PGDATA/pg_hba.conf"'; SELECT pg_reload_conf()`, "t")
+			}
+			must("shop", `ALTER SYSTEM SET log_statement = 'all'`, "")
+			must("shop", `SELECT pg_reload_conf()`, "t")
 			must("shop", `CREATE DATABASE second`, "")
 			must("second", `CREATE TABLE other (id int)`, "")
 
@@ -72,10 +83,10 @@ func TestHardenRole_Docker(t *testing.T) {
 			s := fakeService(t, seedProj("alpha"), typedSeed(kube.GVRAddons, "KusoAddon", addon))
 			s.Kube.Clientset = kubefake.NewClientset(&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "alpha-db-conn", Namespace: "kuso"},
 				Data: map[string][]byte{"POSTGRES_DB": []byte("shop"), "POSTGRES_PASSWORD": []byte("app pw'1")}})
-			s.execFn = func(_ context.Context, _, _, _ string, argv []string) (string, string, error) {
+			s.execStdinFn = func(_ context.Context, _, _, _ string, argv []string, stdin string) (string, string, error) {
 				var out, stderr bytes.Buffer
-				cmd := exec.Command("docker", append([]string{"exec", box}, argv...)...)
-				cmd.Stdout, cmd.Stderr = &out, &stderr
+				cmd := exec.Command("docker", append([]string{"exec", "-i", box}, argv...)...)
+				cmd.Stdin, cmd.Stdout, cmd.Stderr = strings.NewReader(stdin), &out, &stderr
 				err := cmd.Run()
 				return out.String(), stderr.String(), err
 			}
@@ -94,7 +105,7 @@ func TestHardenRole_Docker(t *testing.T) {
 
 			// Ways an app that is superuser today could keep the rights.
 			must("shop", `CREATE ROLE kuso_app_new SUPERUSER LOGIN PASSWORD 'planted'; GRANT pg_execute_server_program TO kuso_app_new;
-				CREATE ROLE kuso_harden_tmp SUPERUSER LOGIN PASSWORD 'planted'; CREATE ROLE side; GRANT pg_execute_server_program TO side; GRANT side TO kuso; ALTER ROLE kuso SET log_statement = 'none';
+				CREATE ROLE kuso_harden_tmp SUPERUSER LOGIN PASSWORD 'planted'; CREATE ROLE side; GRANT pg_execute_server_program TO side; GRANT side TO kuso; ALTER ROLE kuso SET log_duration = off;
 				CREATE FUNCTION trg() RETURNS event_trigger LANGUAGE plpgsql AS 'BEGIN END'; CREATE EVENT TRIGGER et ON ddl_command_end EXECUTE FUNCTION trg();
 				CREATE ROLE backdoor SUPERUSER LOGIN PASSWORD 'x'; CREATE ROLE runner LOGIN; GRANT side TO runner; CREATE ROLE maker CREATEROLE;
 				CREATE ROLE heir LOGIN; GRANT kuso TO heir`, "")
@@ -119,14 +130,26 @@ func TestHardenRole_Docker(t *testing.T) {
 
 			// A session from before the switch stays superuser until it ends.
 			old := exec.Command("docker", "exec", "-e", "PGPASSWORD=app pw'1", box, "psql", "-h", "127.0.0.1", "-U", "kuso", "-d", "dbname=shop replication=database", "-c", "SELECT pg_sleep(600)")
-			if err := old.Start(); err != nil {
-				t.Fatal(err)
+			// This one gives the superuser a password as soon as there is one.
+			thief := login("kuso", "app pw'1", "shop", `DO $$ BEGIN LOOP BEGIN ALTER ROLE postgres PASSWORD 'stolen'; EXCEPTION WHEN OTHERS THEN NULL; END; COMMIT; PERFORM pg_sleep(0.01); END LOOP; END $$`)
+			for _, c := range []*exec.Cmd{old, thief} {
+				if err := c.Start(); err != nil {
+					t.Fatal(err)
+				}
 			}
+			time.Sleep(time.Second)
 			if r := harden(HardenRoleOptions{}); !r.Changed {
 				t.Fatalf("%+v", r)
 			}
-			if err := old.Wait(); err == nil {
-				t.Fatal("the old session ran on")
+			if old.Wait() == nil || thief.Wait() == nil {
+				t.Fatal("an old session ran on")
+			}
+			if login("postgres", "stolen", "shop", "SELECT 1").Run() == nil {
+				t.Fatal("an old session's password for the superuser works")
+			}
+			must("shop", `SET ROLE kuso; SELECT current_user`, "kuso")
+			if out, err := exec.Command("docker", "exec", box, "psql", "-U", "postgres", "-d", "shop", "-XqAtc", `SELECT rolpassword LIKE 'md5%' FROM pg_authid WHERE rolname = 'kuso'`).CombinedOutput(); err != nil || (strings.TrimSpace(string(out)) == "t") != md5 {
+				t.Fatalf("app password stored as md5 = %s, want %t (%v)", out, md5, err)
 			}
 			if shell() {
 				t.Fatal("the app can still run programs in the database pod")
@@ -150,9 +173,12 @@ func TestHardenRole_Docker(t *testing.T) {
 				t.Fatalf("addon after: %+v %v", cur, err)
 			}
 			adminPw := string(s.secretValue(ctx, "kuso", "alpha-db-admin", "ADMIN_PASSWORD"))
-			if out, err := exec.Command("docker", "exec", "-e", "PGPASSWORD="+adminPw, box, "psql", "-h", "127.0.0.1", "-U", "postgres", "-d", "shop", "-XqAt", "-c",
-				`SELECT rolsuper, (SELECT count(*) FROM pg_roles WHERE rolname LIKE 'kuso\_%') FROM pg_roles WHERE rolname = current_user`).CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "t|0" {
+			if out, err := login("postgres", adminPw, "shop", `SELECT rolsuper, (SELECT count(*) FROM pg_roles WHERE rolname LIKE 'kuso\_%') FROM pg_roles WHERE rolname = current_user`).CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != "t|0" {
 				t.Fatalf("the superuser in alpha-db-admin: %v %s", err, out)
+			}
+			if logs, err := exec.Command("docker", "logs", box).CombinedOutput(); err != nil || !bytes.Contains(logs, []byte("ALTER ROLE postgres PASSWORD 'SCRAM-")) ||
+				bytes.Contains(logs, []byte("app pw")) || bytes.Contains(logs, []byte(adminPw)) {
+				t.Errorf("statement log: %v, or it holds a password", err)
 			}
 			if r := harden(HardenRoleOptions{}); r.Changed {
 				t.Errorf("a second run changed something: %+v", r)
