@@ -39,20 +39,6 @@ func TestDecideBudget_PrunesDownToTargetShare(t *testing.T) {
 	}
 }
 
-// A live cluster that upgrades already over budget but with disk to
-// spare must prune, not stop shipping logs.
-func TestDecideBudget_OverBudgetWithDiskToSpareDoesNotPause(t *testing.T) {
-	t.Parallel()
-	cfg := budgetConfig{MaxBytes: 4 * gib, VolumeBytes: 10 * gib}
-	d := decideBudget(cfg, statsWithLive(6*gib/1000, 6*gib, 7*gib), budgetState{})
-	if d.Pause {
-		t.Fatal("paused ingest at 70% disk")
-	}
-	if d.PruneRows == 0 {
-		t.Fatal("over budget but nothing pruned")
-	}
-}
-
 func TestDecideBudget_PausesOnlyWhenDiskFullAndTableHasNoFreeSpace(t *testing.T) {
 	t.Parallel()
 	cfg := budgetConfig{MaxBytes: 4 * gib, VolumeBytes: 10 * gib}

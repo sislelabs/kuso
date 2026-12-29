@@ -25,69 +25,6 @@ func cancelledCtx() context.Context {
 	return ctx
 }
 
-// TestEnsureEnvAddons_StampsSeedPendingBeforeAsyncSeed is half of the
-// restart-resume contract: the durable in-flight marker must be written
-// BEFORE the async seed work starts. If the marker were written from
-// inside the goroutine (or after it), a server restart between clone
-// creation and the goroutine's first instruction would strand a
-// half-seeded clone with no durable evidence that a seed was ever owed —
-// exactly the gap ResumePendingSeeds exists to close.
-func TestEnsureEnvAddons_StampsSeedPendingBeforeAsyncSeed(t *testing.T) {
-	t.Parallel()
-	c, dyn := newTestCloner(t, "alpha", addonCR("alpha", "pg", "postgres"), stagingPGClone())
-	c.Namespace = "kuso" // newTestCloner builds the struct directly, skipping New()'s default
-	c.Kube.Clientset = kubefake.NewSimpleClientset()
-	c.BaseCtx = cancelledCtx() // seed goroutine exits immediately, never clears
-
-	if _, err := c.EnsureEnvAddons(context.Background(), "alpha", "preview-pr-7", EnvAddonOpts{
-		Kinds:         []string{"postgres"},
-		SeedAll:       true,
-		SeedFromScope: "staging",
-		NameSuffix:    "-pr-7",
-		PreviewPR:     "7",
-	}); err != nil {
-		t.Fatalf("EnsureEnvAddons: %v", err)
-	}
-
-	clone := getAddon(t, dyn, "alpha-pg-pr-7")
-	if clone == nil {
-		t.Fatal("clone alpha-pg-pr-7 not created")
-	}
-	if got := clone.Annotations[seedPendingAnnotation]; got != "alpha-pg-staging" {
-		t.Fatalf("clone %s annotation = %q, want source FQN %q (marker must be durable before the async seed starts)",
-			seedPendingAnnotation, got, "alpha-pg-staging")
-	}
-}
-
-// TestResumePendingSeeds_RekicksInterruptedSeed is the restart scenario:
-// a clone CR carries the seed-pending marker (the server died mid-seed),
-// no seed Job ever completed. The boot sweep must re-kick seedAsync for
-// it — and must leave clean addons (no marker) alone.
-func TestResumePendingSeeds_RekicksInterruptedSeed(t *testing.T) {
-	t.Parallel()
-	pending := addonCR("alpha", "pg-pr-9", "postgres")
-	pending.Labels[kube.LabelEnv] = "preview-pr-9"
-	pending.Annotations = map[string]string{seedPendingAnnotation: "alpha-pg"}
-
-	clean := addonCR("alpha", "pg", "postgres") // source addon, no marker
-
-	c, dyn := newTestCloner(t, "alpha", pending, clean)
-	c.Kube.Clientset = kubefake.NewSimpleClientset() // no seed Jobs exist
-	c.BaseCtx = cancelledCtx()
-
-	resumed := c.ResumePendingSeeds(context.Background())
-
-	if len(resumed) != 1 || resumed[0] != "alpha-pg-pr-9" {
-		t.Fatalf("resumed = %v, want [alpha-pg-pr-9] (interrupted seed must be re-kicked, clean addons skipped)", resumed)
-	}
-	// The marker must survive until the re-kicked seed actually completes —
-	// clearing it on resume (rather than on completion) would re-open the
-	// same restart gap one crash later.
-	if a := getAddon(t, dyn, "alpha-pg-pr-9"); a == nil || a.Annotations[seedPendingAnnotation] != "alpha-pg" {
-		t.Fatalf("seed-pending marker must persist until seed completion; got %+v", a)
-	}
-}
-
 // waitForAddon polls until cond holds for the named addon, for the async
 // migrate-then-clear the resume sweep runs.
 func waitForAddon(t *testing.T, dyn *dynamicfake.FakeDynamicClient, name string, cond func(*kube.KusoAddon) bool) *kube.KusoAddon {

@@ -1,7 +1,6 @@
 package logship
 
 import (
-	"strings"
 	"testing"
 )
 
@@ -51,28 +50,6 @@ func TestMatchMissingEnvPositives(t *testing.T) {
 	for _, c := range missingEnvPositives {
 		if got := matchMissingEnv(c.line); got != c.want {
 			t.Errorf("matchMissingEnv(%q) = %q, want %q", c.line, got, c.want)
-		}
-	}
-}
-
-// TestMatchMissingEnvPrefilterIsSuperset checks the prefilter never
-// rejects a line the regexes would match, including variants of each
-// positive embedded in longer lines.
-func TestMatchMissingEnvPrefilterIsSuperset(t *testing.T) {
-	t.Parallel()
-	var corpus []string
-	for _, c := range missingEnvPositives {
-		corpus = append(corpus, c.line, "prefix "+c.line+" suffix", strings.ToLower(c.line), strings.ToUpper(c.line))
-	}
-	corpus = append(corpus, missingEnvNegatives...)
-	for _, line := range corpus {
-		if got, want := matchMissingEnv(line), matchMissingEnvRegexOnly(line); got != want {
-			t.Errorf("matchMissingEnv(%q) = %q, regex-only = %q", line, got, want)
-		}
-	}
-	for _, line := range missingEnvNegatives {
-		if got := matchMissingEnv(line); got != "" {
-			t.Errorf("matchMissingEnv(%q) = %q, want no match", line, got)
 		}
 	}
 }

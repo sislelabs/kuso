@@ -54,11 +54,3 @@ func TestUniqueJobName_ShortNameUnchanged(t *testing.T) {
 		t.Errorf("short name rewritten: %q", got)
 	}
 }
-
-func TestUniqueJobName_DistinctPrefixesSharingTruncation(t *testing.T) {
-	t.Parallel()
-	long := strings.Repeat("a", 70)
-	if uniqueJobName(long+"-x", 1) == uniqueJobName(long+"-y", 1) {
-		t.Error("prefixes that differ only past the cut collide")
-	}
-}

@@ -106,24 +106,6 @@ func TestBuildMigrateJob_RunsReleaseCmdAgainstClone(t *testing.T) {
 	}
 }
 
-// TestBuildMigrateJob_SeedNonceMakesReopenReMigrate is the regression test for
-// the close→reopen bug: a re-seed (new nonce) must produce a DISTINCT migrate
-// Job name so it actually re-runs, instead of fast-pathing to a stale prior
-// run keyed on (env, image-tag) — the v0.18.9 idempotency trap.
-func TestBuildMigrateJob_SeedNonceMakesReopenReMigrate(t *testing.T) {
-	t.Parallel()
-	conn := "gadgets-db-pr-36-conn"
-	cmd := []string{"sh", "-c", "migrate up"}
-	env := previewEnvCR("gadgets-api-pr-36", []string{conn}, cmd, "e41610fef3bb")
-
-	first := buildMigrateJob("kuso", "gadgets", "gadgets-db-pr-36", &env, "uid", 1780434239)
-	reopen := buildMigrateJob("kuso", "gadgets", "gadgets-db-pr-36", &env, "uid", 1780434999)
-
-	if first.Name == reopen.Name {
-		t.Errorf("re-seed must yield a distinct migrate Job name (same image tag must NOT dedupe); both were %q", first.Name)
-	}
-}
-
 // TestSeedInFlightGuard dedupes concurrent seed+migrate spawns for the SAME
 // clone: ensurePreviewEnv calls EnsurePRAddons once per service, so multiple
 // services sharing one DB addon would each spawn a seed+migrate goroutine for

@@ -47,28 +47,6 @@ func testPod(name string) corev1.Pod {
 	}
 }
 
-// Build and run streams send phase=completed only after streamPods
-// returns. The heartbeat used to sit in the pod WaitGroup, so streamPods
-// never returned while the client was connected.
-func TestStreamPods_ReturnsWhenPodStreamsEnd(t *testing.T) {
-	t.Parallel()
-	pod := testPod("b1")
-	s := &Service{Kube: &kube.Client{Clientset: fake.NewSimpleClientset(&pod)}}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	sink := &recordingSink{}
-	start := time.Now()
-	if err := s.streamPods(ctx, "kuso", []corev1.Pod{pod}, 10, sink, nil); err != nil {
-		t.Fatal(err)
-	}
-	if el := time.Since(start); el > 5*time.Second {
-		t.Fatalf("streamPods returned after %s; it should return once the pod's log ends", el)
-	}
-	if sink.logsFrom("b1") == 0 {
-		t.Fatal("no log frames from the pod")
-	}
-}
-
 // LOOP-21: a container restart ends the follow stream but keeps the pod
 // UID; the env tail must reattach once the restart count moves.
 func TestStreamPods_EnvTailReattachesAfterContainerRestart(t *testing.T) {

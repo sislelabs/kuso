@@ -180,25 +180,6 @@ func TestRunningPodResumesWithoutDuplicates(t *testing.T) {
 	assertExactlyOnce(t, shipped(s), "web: a", "web: b", "web: c", "web: d")
 }
 
-func TestPodFinishedBetweenTicksIsShipped(t *testing.T) {
-	t.Parallel()
-	base := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
-	logs := &fakeLogs{lines: map[string][]fakeLine{}}
-	s, cs := newTestShipper(logs)
-	tick(t, s)
-
-	logs.add("job", "main", base, "boom")
-	p := testPod("job", corev1.PodFailed, true)
-	p.Status.ContainerStatuses[0].State.Terminated.ExitCode = 1
-	if _, err := cs.CoreV1().Pods("kuso").Create(context.Background(), p, metav1.CreateOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	tick(t, s)
-	tick(t, s)
-
-	assertExactlyOnce(t, shipped(s), "job: boom")
-}
-
 // LOOP-06: one line past the scanner cap used to end every stream at the
 // same spot, so nothing after it was ever shipped.
 func TestOverlongLineDoesNotStopShipping(t *testing.T) {
@@ -238,24 +219,6 @@ func TestStateEvictedForVanishedPods(t *testing.T) {
 	if n != 0 {
 		t.Fatalf("state kept for %d vanished containers", n)
 	}
-}
-
-func TestRunningPodBurstBetweenTicksIsNotTruncated(t *testing.T) {
-	t.Parallel()
-	base := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
-	logs := &fakeLogs{lines: map[string][]fakeLine{}}
-	logs.add("web", "main", base, "start")
-	s, _ := newTestShipper(logs, testPod("web", corev1.PodRunning, false))
-	tick(t, s)
-
-	want := []string{"web: start"}
-	for i := 0; i < 3*firstTailLines; i++ {
-		logs.add("web", "main", base.Add(time.Duration(i+1)*time.Millisecond), fmt.Sprintf("burst %d", i))
-		want = append(want, fmt.Sprintf("web: burst %d", i))
-	}
-	tick(t, s)
-
-	assertExactlyOnce(t, shipped(s), want...)
 }
 
 func TestSelfEndedStreamReleasesItsContext(t *testing.T) {

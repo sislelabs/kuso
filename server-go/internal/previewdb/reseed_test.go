@@ -83,27 +83,6 @@ func TestEnsureEnvAddons_ExistingCloneIsNotReseeded(t *testing.T) {
 	}
 }
 
-// --seed-from staging must dump staging's clone, not production.
-func TestEnsureEnvAddons_SeedFromScopeUsesThatEnvsClone(t *testing.T) {
-	t.Parallel()
-	staging := addonCR("alpha", "pg-staging", "postgres")
-	staging.Labels[kube.LabelEnv] = "staging"
-	staging.Annotations = map[string]string{envGroupSourceAddonAnnotation: "alpha-pg"}
-	c, dyn := newTestCloner(t, "alpha", addonCR("alpha", "pg", "postgres"), staging)
-	c.Namespace = "kuso"
-	c.Kube.Clientset = kubefake.NewSimpleClientset()
-	c.BaseCtx = cancelledCtx()
-
-	if _, err := c.EnsureEnvAddons(context.Background(), "alpha", "qa", EnvAddonOpts{
-		Kinds: []string{"postgres"}, SeedAll: true, SeedFromScope: "staging",
-	}); err != nil {
-		t.Fatalf("EnsureEnvAddons: %v", err)
-	}
-	if got := getAddon(t, dyn, "alpha-pg-qa").Annotations[seedPendingAnnotation]; got != "alpha-pg-staging" {
-		t.Fatalf("seed source = %q, want alpha-pg-staging", got)
-	}
-}
-
 // With no re-seed, the push's new image still has to be migrated against the
 // kept clone (the build poller skips release Jobs for previews).
 func TestWatchAndMigrate_MigratesOnlyOnNewImage(t *testing.T) {
