@@ -15,6 +15,9 @@ up_app_pods() {
     | jq -r '.items[] | select(.status.phase == "Running") | "\(.metadata.name) \(.metadata.uid) \([.status.containerStatuses[].restartCount] | add)"' | sort
 }
 up_image() { node_kubectl -n "$1" get deploy "$2" -o jsonpath="{.spec.template.spec.containers[?(@.name==\"$3\")].image}"; }
+up_one_server() {
+  [[ "$(node_kubectl -n kuso get pods -l app.kubernetes.io/name=kuso-server --no-headers | wc -l | tr -d ' ')" == 1 ]]
+}
 up_customised() {
   [[ "$(node_kubectl -n kuso get deploy kuso-registry -o jsonpath='{.spec.template.spec.containers[?(@.name=="registry")].resources.limits.memory}')" == 777Mi ]] \
     && [[ "$(node_kubectl -n kuso get deploy kuso-activator -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="MINE")].value}')" == yes ]]
@@ -89,7 +92,9 @@ upgrade_main() {
   node_kubectl -n kuso patch deploy kuso-server --type=strategic -p '{"spec":{"template":{"spec":{"volumes":[{"name":"e2e-ca","configMap":{"name":"e2e-ca"}}],"containers":[{"name":"server","volumeMounts":[{"name":"e2e-ca","mountPath":"/e2e"}]}]}}}}' >/dev/null
   node_kubectl -n kuso set env deploy/kuso-server SSL_CERT_FILE=/e2e/ca.crt KUSO_UPDATE_CHANNEL=canary ${pub[@]+"${pub[@]}"} >/dev/null
   node_kubectl -n kuso rollout status deploy/kuso-server --timeout=300s >/dev/null
-  eventually 120 hk_login "$UP_PW" || true
+  # The old pod still answers for a moment, and never heard of the release.
+  require "one kuso-server pod is left" eventually 120 up_one_server
+  require "admin logs in again" eventually 120 hk_login "$UP_PW"
   UP_PODS="$(up_app_pods)"
   up_watch
 
@@ -97,14 +102,17 @@ upgrade_main() {
   offer "$BROKEN"
   if hk upgrade --yes --refresh > "${STATE_DIR}/upgrade-broken.log" 2>&1; then fail "kuso upgrade reports the failure"; else pass "kuso upgrade reports the failure"; fi
   sed 's/^/    /' "${STATE_DIR}/upgrade-broken.log" | tail -8
-  check "it says it went back to ${PREV}" bash -c 'grep -q "reverted to" "$1" && grep -q "$2" "$1"' _ "${STATE_DIR}/upgrade-broken.log" "$PREV"
+  require "it says it went back to ${PREV}" bash -c 'grep -q "reverted to" "$1" && grep -q "$2" "$1"' _ "${STATE_DIR}/upgrade-broken.log" "$PREV"
   check "kuso-server runs ${PREV} again" bash -c '[[ "$1" == *":$2"* ]]' _ "$(up_image kuso kuso-server server)" "$PREV"
   check "the operator was not touched" bash -c '[[ "$1" != *":$2"* ]]' _ "$(up_image kuso-operator-system kuso-operator-controller-manager manager)" "$BROKEN"
   up_checks "the rollback"
 
   step "update to ${CANDIDATE}, the working tree"
   offer "$CANDIDATE"
-  if hk upgrade --yes --refresh > "${STATE_DIR}/upgrade.log" 2>&1; then pass "kuso upgrade finishes"; else fail "kuso upgrade finishes"; fi
+  if hk upgrade --yes --refresh > "${STATE_DIR}/upgrade.log" 2>&1; then pass "kuso upgrade finishes"; else
+    tail -30 "${STATE_DIR}/upgrade.log" >&2
+    fail "kuso upgrade finishes"; exit 1
+  fi
   sed 's/^/    /' "${STATE_DIR}/upgrade.log" | tail -12
   check "kuso-server runs ${CANDIDATE}" bash -c '[[ "$1" == *":$2@sha256:"* ]]' _ "$(up_image kuso kuso-server server)" "$CANDIDATE"
   check "the activator runs ${CANDIDATE}" bash -c '[[ "$1" == *":$2@sha256:"* ]]' _ "$(up_image kuso kuso-activator activator)" "$CANDIDATE"
