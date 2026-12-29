@@ -1008,6 +1008,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 ### upgrade
 
 - `kuso upgrade`: Upgrade the kuso SERVER (control plane) to the latest release
+- `kuso upgrade resolve <kind/name>`: Decide about a platform piece an update couldn't change on its own
 - `kuso upgrade status`: Show the server's update job state; --wait blocks until it finishes
 
 ### uptime
