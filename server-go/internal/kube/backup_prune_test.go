@@ -160,7 +160,7 @@ func assertDeleted(t *testing.T, r pruneRun, want []string) {
 }
 
 // fileKinds are the variants whose backups are timestamp-named objects
-// (<ts>.sql.gz and friends); s3 backs up to <ts>/ prefixes instead.
+// (<ts>.sql.gz and friends); s3_snapshot_sim_test.go covers s3.
 var fileKinds = []struct {
 	name string
 	kind string
@@ -205,27 +205,6 @@ func TestBackupPrune_DeletesOnlyExpiredObjects_Docker(t *testing.T) {
 	}
 }
 
-func TestBackupPrune_S3SnapshotPrefixes_Docker(t *testing.T) {
-	t.Parallel()
-	docker := requireBackupImage(t)
-	now := time.Now().UTC()
-	block := renderedPruneBlock(t, "s3")
-
-	var listing, want []string
-	for _, days := range []int{90, 40, 31, 29, 20, 5, 0} {
-		s := stampDaysAgo(now, days)
-		listing = append(listing, prefixLine(s))
-		if days > 30 {
-			want = append(want, s+"/")
-		}
-	}
-	listing = append(listing, prefixLine("manual-copy"),
-		fileLine(stampDaysAgo(now, 90)+".stray"))
-
-	r := runPrune(t, docker, block, strings.Join(listing, "\n"), 0)
-	assertDeleted(t, r, want)
-}
-
 // If every backup is past retention (the job has been failing for weeks),
 // the newest three must survive: expiring the last good copy is worse than
 // keeping a stale one.
@@ -256,19 +235,6 @@ func TestBackupPrune_KeepsNewestThreeEvenWhenAllExpired_Docker(t *testing.T) {
 			fileLine(stampDaysAgo(now, 100) + ".sql.gz"),
 		}
 		assertDeleted(t, runPrune(t, docker, block, strings.Join(listing, "\n"), 0), nil)
-	})
-
-	t.Run("s3", func(t *testing.T) {
-		block := renderedPruneBlock(t, "s3")
-		var listing, want []string
-		for _, days := range []int{100, 80, 60, 50} {
-			s := stampDaysAgo(now, days)
-			listing = append(listing, prefixLine(s))
-			if days == 100 {
-				want = append(want, s+"/")
-			}
-		}
-		assertDeleted(t, runPrune(t, docker, block, strings.Join(listing, "\n"), 0), want)
 	})
 }
 
@@ -400,10 +366,8 @@ func TestBackupPrune_FailsSafe_Docker(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			for _, kind := range []string{"postgres", "s3"} {
-				block := renderedPruneBlock(t, kind)
-				assertDeleted(t, runPrune(t, docker, block, c.listing, c.rc), nil)
-			}
+			block := renderedPruneBlock(t, "postgres")
+			assertDeleted(t, runPrune(t, docker, block, c.listing, c.rc), nil)
 		})
 	}
 }

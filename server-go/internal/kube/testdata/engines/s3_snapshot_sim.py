@@ -214,10 +214,12 @@ for seed in seeds:
             if name in truth:
                 got = {e[0]: data.get("b", f"p/a/{e[4]}/{e[0]}") for e in entries}
                 assert got == truth[name][0], (seed, step, name, "no longer restores")
-        # The newest three of each bucket always stay.
+        # The newest three of each bucket always stay, and all within retention.
         for series in ("", ".bucket-extra"):
             taken = sorted(n for n in taken_ever if n[16:] == series and m.stamp_time(n) >= owner_since)
             assert set(taken[-3:]) <= set(offered), (seed, step, "a recent snapshot is gone")
+            fresh = {n for n in taken if m.stamp_time(n) > now - 5 * DAY}
+            assert fresh <= set(offered), (seed, step, "a snapshot went before its retention ended", fresh - set(offered))
             if not dies:
                 old = [n for n in taken[:-3] if m.stamp_time(n) < now - 5 * DAY]
                 assert not set(old) & set(offered), (seed, step, "expired snapshots stay", old)
