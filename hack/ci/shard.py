@@ -25,11 +25,13 @@ WEIGHTS = {
     "TestPITR_FailsLoudly_Docker": 60, "TestControlPlaneBackupRestore_Docker": 55, "TestVolumeRestore_RefusesAndLeavesVolume_Docker": 50,
     "TestVolumeRestore_ArchiveEscapes_Docker": 50, "TestPITR_RaisedMaxConnections_Docker": 45, "TestVolumeBackup_Prune_Docker": 45,
     "TestMongoBackupRestore_Docker": 45, "TestContextCheck_Docker": 35, "TestPITRCleanup_Docker": 35,
-    "TestS3Snapshot_EncryptedRoundTrip_Docker": 35, "TestPITR_RecreatedDatabase_Docker": 35, "TestStaticRuntime_ServesWithoutPrivileges_Docker": 30,
+    "TestS3Snapshot_Docker": 100, "TestPITR_RecreatedDatabase_Docker": 35, "TestStaticRuntime_ServesWithoutPrivileges_Docker": 30,
     "TestMySQLBackupRestore_Docker": 30, "TestPostgresBackupRestore_Docker": 30, "TestRunMigrationsXact_ThroughTransactionPooler_Docker": 30,
     "TestUpgradeScript_Docker": 25, "TestPITR_BucketChange_Docker": 25, "TestPostgresRestoreReplace_Docker": 25, "TestSourcePolicy_Docker": 25,
     "TestRestoreDrill_RoundTrip_Docker": 20, "TestSeedScript_AppRoleClone_Docker": 20, "TestRoleTimeouts_ThroughTransactionPooler_Docker": 20,
-    "TestBuildRunNetwork_Docker": 20, "TestForeignImageCheck_Docker": 20,
+    "TestBuildRunNetwork_Docker": 20, "TestForeignImageCheck_Docker": 20, "TestEngineBackupRestore_Docker": 150,
+    "TestRotateRabbitMQ_Docker": 60, "TestRotateMySQL_Docker": 50, "TestRotatePostgres_Docker": 40, "TestHardenRole_Docker": 40,
+    "TestPITR_FromHA_Docker": 50,
 }
 
 
