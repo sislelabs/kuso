@@ -916,7 +916,7 @@ func (s *Service) findEnv(ctx context.Context, project, service, env string) (*k
 			return e, nil
 		}
 		// "production" is also the suffix of a staging env moved off a copy.
-		if env == "production" && e.Labels[kube.LabelEnv] != "" {
+		if env == "production" && e.Labels[kube.LabelEnv] != "" && !kube.IsLegacyCopyEnv(e) {
 			continue
 		}
 		if strings.HasSuffix(e.Name, "-"+env) {
