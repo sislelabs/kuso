@@ -41,6 +41,13 @@ func TestRepoURLCredentialsGoToTheSecret(t *testing.T) {
 	}
 	svc, err = patch("https://dep2:new@gitlab.com/x/y", "")
 	check("patch", svc, err, "https://gitlab.com/x/y", "dep2", "new")
+	for _, c := range []struct{ url, user string }{
+		{"https://dep3@gitlab.com/x/y", "dep3"}, {"https://dep4:old@gitlab.com/x/y", "dep4"},
+		{"https://glpat-old@gitlab.com/x/y", ""}, {"https://old:x-oauth-basic@gitlab.com/x/y", ""},
+	} {
+		svc, err = patch(c.url, "separate")
+		check("a token next to "+c.url, svc, err, "https://gitlab.com/x/y", c.user, "separate")
+	}
 
 	// A service from before keeps its URL on an unrelated save, and loses
 	// the credentials in it once a token is set.
@@ -61,7 +68,9 @@ func TestRepoURLCredentialsGoToTheSecret(t *testing.T) {
 	if svc, err = patch("http://gitlab.com/x/y", ""); err != nil || svc.Spec.Repo.TokenSecret != "" {
 		t.Fatalf("https to http kept the token: %v, %+v", err, svc)
 	}
-	if _, err = patch("https://evil.example#:tok@gitlab.com/x/y", ""); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("credentials naming a host: %v", err)
+	for _, token := range []string{"", "separate"} {
+		if _, err = patch("https://evil.example#:tok@gitlab.com/x/y", token); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("credentials naming a host, token %q: %v", token, err)
+		}
 	}
 }

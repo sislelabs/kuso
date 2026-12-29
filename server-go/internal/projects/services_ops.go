@@ -3924,7 +3924,11 @@ func editsSameRepo(old, next *kube.KusoRepoRef, accessChanged bool) bool {
 // another host.
 func takeRepoLogin(repoURL, token string) (string, kube.RepoLogin, error) {
 	clean, login := kube.RepoLogin{Token: token}.OutOf(repoURL)
-	if login.Token != token && strings.ContainsAny(login.User+login.Token, "/?#\\@ \t\r\n\"'`$") {
+	fromURL := login.User
+	if login.Token != token {
+		fromURL += login.Token
+	}
+	if strings.ContainsAny(fromURL, "/?#\\@ \t\r\n\"'`$") {
 		return "", kube.RepoLogin{}, fmt.Errorf("%w: the user name or token in the repo URL holds characters a URL can't carry; give the URL without them and the token separately", ErrInvalid)
 	}
 	return clean, login, nil
