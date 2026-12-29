@@ -209,3 +209,24 @@ func TestLogout_RefusesWhileReferencedThenDeletes(t *testing.T) {
 		t.Errorf("second logout err = %v, want ErrNotFound", err)
 	}
 }
+
+func TestLogin_RefusesAHostSharingTheSecretName(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s, _ := newSvc(t)
+	if _, err := s.Login(ctx, "shop", "a-b.io", "u", "p1"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Login(ctx, "shop", "a.b.io", "u", "p2"); !errors.Is(err, ErrConflict) || !strings.Contains(err.Error(), "a-b.io") {
+		t.Errorf("login to the other host: %v, want a conflict naming a-b.io", err)
+	}
+	if _, err := s.Resolve(ctx, "shop", "a.b.io"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("resolve of the other host: %v", err)
+	}
+	if err := s.Logout(ctx, "shop", "a.b.io"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("logout of the other host: %v", err)
+	}
+	if _, err := s.Login(ctx, "shop", "a-b.io", "u", "p3"); err != nil {
+		t.Errorf("replacing the password: %v", err)
+	}
+}
