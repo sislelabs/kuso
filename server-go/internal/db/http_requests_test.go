@@ -8,6 +8,7 @@ import (
 )
 
 func TestHTTPRequests(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t).AsLogDB()
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `TRUNCATE "HttpRequest" RESTART IDENTITY`); err != nil {
@@ -92,6 +93,7 @@ func TestHTTPRequests(t *testing.T) {
 
 // A failed batch leaves nothing behind: the caller sends all of it again.
 func TestInsertHTTPRequests_AllOrNothing(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t).AsLogDB()
 	if _, err := d.ExecContext(t.Context(), `TRUNCATE "HttpRequest"`); err != nil {
 		t.Fatal(err)

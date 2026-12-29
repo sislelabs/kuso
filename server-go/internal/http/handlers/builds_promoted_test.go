@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
@@ -17,7 +16,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/builds"
-	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -84,15 +83,7 @@ func TestBuildList_HoldsTheBuildPromotedFromACopy(t *testing.T) {
 // worker last built long before its busy sibling's 150 builds and runs an
 // older build than its newest: the canvas still names both.
 func TestLatestPerService_QuietServiceNextToABusyOne(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	if err := d.DeleteBuildRecordsForProject(ctx, "p1"); err != nil {
 		t.Fatal(err)

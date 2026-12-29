@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"os"
 	"regexp"
 	"strings"
 	"testing"
@@ -13,8 +12,8 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 
-	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -22,18 +21,7 @@ import (
 // route is called without secrets:read: none may answer with a marker. What
 // an editor reads back masked and sends again must keep the stored value.
 func TestReadsWithoutSecretsReadShowNoCredential(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := d.Exec(`TRUNCATE "User", "ProjectGrant" CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	d.EvictAllTenancy()
 	g := newEnvScopeRigDB(t, d)
 	get := func(gvr schema.GroupVersionResource, name string) *unstructured.Unstructured {
@@ -105,9 +93,7 @@ func TestReadsWithoutSecretsReadShowNoCredential(t *testing.T) {
 		if _, err := d.AddProjectGrant(t.Context(), "alpha", who, "", role); err != nil {
 			t.Fatal(err)
 		}
-		if toks[who], err = g.iss.Sign(auth.Claims{UserID: who, Username: who}); err != nil {
-			t.Fatal(err)
-		}
+		toks[who] = g.session(t, who, nil)
 	}
 	marker := regexp.MustCompile(`CANARY-[a-z]+`)
 	for _, r := range allRoutes(t, g.r) {

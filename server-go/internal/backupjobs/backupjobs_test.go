@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"log/slog"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -17,6 +16,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
 	"kuso/server/internal/volbackup"
@@ -201,15 +201,7 @@ func TestWatcher_GoodBackupClosesTheOpenFailure(t *testing.T) {
 
 func testDB(t *testing.T) *db.DB {
 	t.Helper()
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	if _, err := d.Exec(`DELETE FROM "NotificationEvent"`); err != nil {
 		t.Fatal(err)
 	}

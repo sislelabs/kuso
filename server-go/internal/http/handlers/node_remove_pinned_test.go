@@ -20,6 +20,7 @@ import (
 
 	"kuso/server/internal/addons"
 	"kuso/server/internal/auth"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -109,7 +110,7 @@ func TestRemoveNode_ForceRemovesDespitePinnedData(t *testing.T) {
 }
 
 func TestRemoveNode_ReportsTheReplicasItRebuilds(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	claim := localPVC("kuso", "data-shop-cache-0", "worker-1", map[string]string{
 		"app.kubernetes.io/name": "kusoaddon", "app.kubernetes.io/instance": "shop-cache",
 	})

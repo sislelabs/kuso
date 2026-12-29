@@ -4,12 +4,12 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 // An agent refused with an editor's token must learn that no token of that
@@ -33,37 +33,6 @@ func TestRefuseAdminOnly_SaysATokenCantOutrankItsOwner(t *testing.T) {
 // authz.go is the chokepoint that projects/kubernetes/invites/addons all
 // funnel through. The handlers themselves call kube and are awkward to
 // test in isolation; the gate is pure HTTP and DB.
-
-// openTestDB returns a Postgres-backed *db.DB or skips when
-// KUSO_TEST_PG_DSN isn't set. Each invocation truncates every table
-// so tests are isolated even when run in series.
-func openTestDB(t *testing.T) *db.DB {
-	t.Helper()
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set; skipping postgres-backed test")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	if _, err := d.DB.Exec(`
-		TRUNCATE TABLE
-			"_PermissionToToken", "_PermissionToRole", "_UserToUserGroup",
-			"InviteRedemption", "Invite",
-			"NotificationEvent", "BuildLog", "BuildRecord", "AlertRule",
-			"NodeMetric", "LogLine", "SSHKey",
-			"OAuthState", "ErrorEvent", "ErrorScannerState",
-			"Audit", "Token", "Permission",
-			"Notification", "GithubInstallation", "GithubUserLink",
-			"User", "UserGroup", "Role", "Revision"
-		RESTART IDENTITY CASCADE
-	`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	return d
-}
 
 func reqWithClaims(claims *auth.Claims) *http.Request {
 	r := httptest.NewRequest(http.MethodGet, "/x", nil)
@@ -119,7 +88,7 @@ func TestRequirePerm_Granted_PassesThrough(t *testing.T) {
 // requireProjectAccess: ladder of cases.
 
 func TestRequireProjectAccess_NoClaims_401(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	rr := httptest.NewRecorder()
 	if requireProjectAccess(context.Background(), rr, d, "p1", db.ProjectRoleViewer) {
 		t.Fatal("expected deny")
@@ -130,7 +99,7 @@ func TestRequireProjectAccess_NoClaims_401(t *testing.T) {
 }
 
 func TestRequireProjectAccess_AdminBypasses(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	rr := httptest.NewRecorder()
 	c := &auth.Claims{UserID: "u1", Permissions: []string{string(auth.PermSettingsAdmin)}}
 	ctx := auth.WithClaimsForTest(context.Background(), c)
@@ -173,7 +142,7 @@ func TestRequireProjectAccess_Denies403(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			d := openTestDB(t)
+			d := dbtest.Open(t)
 			tc.seed(t, d)
 			rr := httptest.NewRecorder()
 			c := &auth.Claims{UserID: "u1", Permissions: []string{}}
@@ -189,7 +158,7 @@ func TestRequireProjectAccess_Denies403(t *testing.T) {
 }
 
 func TestRequireProjectAccess_RoleSufficient(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "u1", "p1", db.ProjectRoleEditor)
 	rr := httptest.NewRecorder()
 	c := &auth.Claims{UserID: "u1", Permissions: []string{}}

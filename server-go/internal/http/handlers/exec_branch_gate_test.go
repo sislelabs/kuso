@@ -17,6 +17,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 )
@@ -80,7 +81,7 @@ func execBranchRouter(t *testing.T, d *db.DB) http.Handler {
 // project's default repo, a new environment, an env-group branch, or a
 // revert of one) took only the editor role.
 func TestBranchChoicesNeedProjectAdmin(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed-branch", "p1", db.ProjectRoleEditor)
 	editor := &auth.Claims{UserID: "ed-branch", Username: "ed"}
 	if err := d.InsertRevision(context.Background(), db.Revision{ID: "s2-branch", Project: "p1", Kind: "environment", Name: "web-qa",
@@ -129,7 +130,7 @@ func TestBranchChoicesNeedProjectAdmin(t *testing.T) {
 // S-7: a project settings change must leave a row in the audit chain, with
 // what changed and without the repo's deploy token.
 func TestAudit_ProjectUpdateAndEnvironmentBranch(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	r := execBranchRouter(t, d)
 	if rr := auditDo(t, r, auditAdmin, http.MethodPatch, "/api/projects/p1",
 		`{"baseDomain":"apps.example.com","defaultRepo":{"url":"https://bot:other-tok@github.com/acme/other","defaultBranch":"release"}}`); rr.Code != http.StatusOK {

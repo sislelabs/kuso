@@ -22,6 +22,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 )
@@ -208,7 +209,7 @@ func execBodies() map[string]string {
 // write did not. On every route that takes a service patch, a request from
 // an editor either is refused or leaves what runs alone.
 func TestExecDefaultsNeedProjectAdmin(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed-def", "p1", db.ProjectRoleEditor)
 	claims := &auth.Claims{UserID: "ed-def", Username: "ed"}
 	bodies := execBodies()

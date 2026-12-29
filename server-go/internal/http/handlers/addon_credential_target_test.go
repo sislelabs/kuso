@@ -22,6 +22,7 @@ import (
 	"kuso/server/internal/addons"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -30,7 +31,7 @@ import (
 // patch, not through a revision, not by repointing one key of the source
 // Secret next to the kept password.
 func TestAddonCredentialTarget_NeedsSecretsRead(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed", "p1", db.ProjectRoleEditor)
 	seedUserWithProjectRole(t, d, "pa", "p1", db.ProjectRoleAdmin)
 

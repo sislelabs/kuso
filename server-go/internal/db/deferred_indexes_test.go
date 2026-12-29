@@ -12,6 +12,7 @@ import (
 // builder must create them, repair an INVALID leftover, and record the
 // stood-in migration. PG-backed.
 func TestDeferredIndexes_NotBuiltInOpen_ThenBuiltAndRecorded(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 

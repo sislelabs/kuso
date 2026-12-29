@@ -8,6 +8,7 @@ import (
 // TestProjectNotificationMutes covers the mute CRUD round-trip: mute is
 // idempotent (first muter wins), list reflects state, unmute clears.
 func TestProjectNotificationMutes(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 

@@ -3,7 +3,6 @@ package http
 import (
 	"context"
 	"log/slog"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -13,21 +12,14 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	httphandlers "kuso/server/internal/http/handlers"
 )
 
 // Writes are audited with the tool and the token's scope, reads aren't, and
 // one token can't run past its cap.
 func TestMCPAuditAndLimit(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	for _, q := range []string{`TRUNCATE "Audit"`, `TRUNCATE "LoginAttempt"`} {
 		if _, err := d.Exec(q); err != nil {
 			t.Fatal(err)
@@ -105,19 +97,8 @@ func quiet() *slog.Logger { return slog.New(slog.DiscardHandler) }
 // request through the router with the caller's token, so the token's scope
 // is judged again on every call.
 func TestMCPCallAPIFollowsTheToken(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	ctx := t.Context()
-	if _, err := d.ExecContext(ctx, `TRUNCATE "User", "UserGroup", "ProjectGrant" CASCADE`); err != nil {
-		t.Fatal(err)
-	}
 	d.EvictAllTenancy()
 	// The rig's tokens belong to "root", an instance admin.
 	if _, err := d.ExecContext(ctx, `INSERT INTO "User" (id, username, email, password, "isActive", provider, "createdAt", "updatedAt")

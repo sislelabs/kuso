@@ -13,12 +13,13 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
 // "No pods" and "nobody could count the pods" have to look different.
 func TestEnvMetrics_SaysWhenMetricsServerIsMissing(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{kube.GVREnvironments: "KusoEnvironmentList"})
 	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&kube.KusoEnvironment{

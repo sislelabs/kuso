@@ -11,6 +11,7 @@ import (
 )
 
 func TestServiceUsage_SaveListPrune(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Minute)
@@ -38,6 +39,7 @@ func TestServiceUsage_SaveListPrune(t *testing.T) {
 }
 
 func TestServiceUsageFor_OneEnvSinceOldestFirst(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Minute)
@@ -63,6 +65,7 @@ func TestServiceUsageFor_OneEnvSinceOldestFirst(t *testing.T) {
 
 // Two replicas save the same buckets at once, each in its own map order.
 func TestSaveServiceUsage_TwoReplicasDontDeadlock(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ts := time.Now().UTC().Truncate(time.Minute)
 	rows := make([]ServiceUsage, 450)

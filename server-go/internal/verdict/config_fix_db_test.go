@@ -2,11 +2,11 @@ package verdict
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -23,15 +23,7 @@ func (r realErrors) NewErrorFingerprints(ctx context.Context, p, s, e string, rs
 // b2 misses an env var and logs errors. The user sets it (same image, new
 // rollout): the errors from before must not make the fix a regression.
 func TestWatcherConfigFixIsNotBlamedForTheOldErrors(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
+	d := dbtest.Open(t)
 	r := newRig(t)
 	r.now = time.Now().UTC().Truncate(time.Minute).Add(-30 * time.Minute)
 	r.w.DB = realErrors{r.store, d}

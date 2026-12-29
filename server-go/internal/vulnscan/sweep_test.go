@@ -3,7 +3,6 @@ package vulnscan
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -13,6 +12,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
 )
@@ -21,14 +21,7 @@ import (
 // tables and settings wiped, or skips.
 func openDB(t *testing.T) *db.DB {
 	t.Helper()
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set; skipping postgres-backed test")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
+	d := dbtest.Open(t)
 	wipe := func() {
 		_, _ = d.Exec(`TRUNCATE TABLE "VulnFinding", "VulnScan", "VulnImage", "VulnPolicy", "VulnIgnore", "VulnNotified" RESTART IDENTITY CASCADE`)
 		_, _ = d.Exec(`DELETE FROM "Setting" WHERE key LIKE 'vulnscan.%'`)

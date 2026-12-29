@@ -40,6 +40,7 @@ func projectRoleOn(tenancy GroupTenancy, project string) ProjectRole {
 // TestProjectGrant_ResolvesRole covers how a user's effective role on a
 // project is resolved from direct grants, group grants and instance role.
 func TestProjectGrant_ResolvesRole(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		setup func(t *testing.T, ctx context.Context, d *DB)
@@ -106,6 +107,7 @@ func mustGrant(t *testing.T, ctx context.Context, d *DB, project, userID, groupI
 // TestProjectGrant_NoGrant_Invisible: a user with an instance role but no
 // grant sees no projects.
 func TestProjectGrant_NoGrant_Invisible(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	seedUser(t, d, "u1")
@@ -122,6 +124,7 @@ func TestProjectGrant_NoGrant_Invisible(t *testing.T) {
 // TestProjectGrant_Upsert: re-granting the same (project,user) updates the
 // override rather than creating a duplicate.
 func TestProjectGrant_Upsert(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	seedUser(t, d, "u1")
@@ -145,6 +148,7 @@ func TestProjectGrant_Upsert(t *testing.T) {
 
 // TestProjectGrant_Remove: removing a grant makes the project invisible.
 func TestProjectGrant_Remove(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	seedUser(t, d, "u1")
@@ -164,6 +168,7 @@ func TestProjectGrant_Remove(t *testing.T) {
 // TestProjectGrant_RemoveScopedToProject: a grant id from another project
 // must not be deletable through a different project's URL.
 func TestProjectGrant_RemoveScopedToProject(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	seedUser(t, d, "u1")
@@ -183,6 +188,7 @@ func TestProjectGrant_RemoveScopedToProject(t *testing.T) {
 // TestRoleV2Migration_WipesNonAdmins: the one-shot migration clears
 // non-admin group roles and leaves admins intact.
 func TestRoleV2Migration_WipesNonAdmins(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -231,6 +237,7 @@ func TestRoleV2Migration_WipesNonAdmins(t *testing.T) {
 // same name silently resurrects the old holders as admins/editors. Other
 // projects' grants must survive.
 func TestRemoveProjectGrantsForProject(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	seedUser(t, d, "u1")

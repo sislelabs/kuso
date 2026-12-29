@@ -3,7 +3,6 @@ package http
 import (
 	"encoding/json"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 
@@ -12,6 +11,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -20,18 +20,7 @@ import (
 // that call must be refused exactly as it would be made by hand, and a dry
 // run must change nothing.
 func TestFixIsJudgedAsTheCallItMakes(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set: the project role check reads the tenancy tables")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := d.ExecContext(t.Context(), `TRUNCATE "User" CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	d.EvictAllTenancy()
 	if _, err := d.ExecContext(t.Context(), `INSERT INTO "User" (id, username, email, password, "isActive", provider, "createdAt", "updatedAt")
 		VALUES ('root', 'root', 'root@example.com', 'h', true, 'local', NOW(), NOW())`); err != nil {
@@ -97,18 +86,7 @@ func TestFixIsJudgedAsTheCallItMakes(t *testing.T) {
 // C7-3: a fix runs the plan its dry run showed or nothing. A teammate's
 // grow since the dry run makes the same confirm a 409, not a second grow.
 func TestFixRunsOnlyThePlanShown(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set: the project role check reads the tenancy tables")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := d.ExecContext(t.Context(), `TRUNCATE "User" CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	d.EvictAllTenancy()
 	if _, err := d.ExecContext(t.Context(), `INSERT INTO "User" (id, username, email, password, "isActive", provider, "createdAt", "updatedAt")
 		VALUES ('root', 'root', 'root@example.com', 'h', true, 'local', NOW(), NOW())`); err != nil {

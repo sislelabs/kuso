@@ -9,13 +9,14 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/serverstate"
 )
 
 // ux-2: the web reads the profile before it shows any page, so an outage
 // must answer it from the cached access, and grant nothing beyond that.
 func TestProfile_DatabaseOutage(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "member", "p1", db.ProjectRoleViewer)
 	seedUserWithProjectRole(t, d, "unseen", "p1", db.ProjectRoleViewer)
 	h := &AdminHandler{DB: d, Logger: slog.Default()}

@@ -12,6 +12,7 @@ import (
 // while every other member does. PG-backed; skips without
 // KUSO_TEST_PG_DSN.
 func TestGroupChange_SparesActingUser(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 

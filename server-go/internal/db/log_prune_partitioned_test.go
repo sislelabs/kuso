@@ -13,6 +13,7 @@ import (
 // same (block,offset) in every day-partition, so pruning old rows also
 // deleted today's rows sitting at the same tids. PG-backed.
 func TestPruneLogsOlderThan_PartitionedKeepsFreshRows(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -20,7 +21,6 @@ func TestPruneLogsOlderThan_PartitionedKeepsFreshRows(t *testing.T) {
 		t.Fatalf("MigrateLogLineToPartitioned: %v", err)
 	}
 	// Put the shared test DB back to a regular LogLine for later tests.
-	t.Cleanup(func() { restoreUnpartitionedLogLine(t, d) })
 	st, err := d.LogPartitionState(ctx)
 	if err != nil || !st.Partitioned {
 		t.Fatalf("expected partitioned LogLine, got %+v err=%v", st, err)

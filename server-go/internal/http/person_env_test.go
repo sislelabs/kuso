@@ -3,13 +3,13 @@ package http
 import (
 	"context"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 	"testing"
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 // personRig is the env scope rig over a real database:
@@ -28,19 +28,8 @@ func personRig(t *testing.T) (*envScopeRig, *db.DB) {
 
 func personRigWith(t *testing.T, with func(*Deps)) (*envScopeRig, *db.DB) {
 	t.Helper()
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	ctx := t.Context()
-	if _, err := d.ExecContext(ctx, `TRUNCATE "User", "UserGroup", "ProjectGrant", "Audit" CASCADE`); err != nil {
-		t.Fatal(err)
-	}
 	d.EvictAllTenancy()
 	for _, u := range []string{"member", "nonprod", "stager", "mixed", "former", "editor", "padmin", "viewer", "qaeditor", "owner"} {
 		if _, err := d.ExecContext(ctx, `INSERT INTO "User" (id, username, email, password, "isActive", provider, "createdAt", "updatedAt")

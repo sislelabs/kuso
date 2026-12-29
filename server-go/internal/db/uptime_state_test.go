@@ -7,6 +7,7 @@ import (
 )
 
 func TestUptimeStateRoundTrip(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	since := time.Date(2026, 10, 2, 12, 0, 0, 0, time.UTC)

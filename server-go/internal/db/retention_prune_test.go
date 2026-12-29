@@ -8,6 +8,7 @@ import (
 
 // LOOP-25: EnvHint rows hold raw log text and never expired.
 func TestPruneEnvHints(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	t.Cleanup(func() { _, _ = d.ExecContext(ctx, `DELETE FROM "EnvHint" WHERE "project" = 'prune-hints'`) })
@@ -29,6 +30,7 @@ func TestPruneEnvHints(t *testing.T) {
 
 // LOOP-26: dead-letter outbox rows (full event JSON) were kept forever.
 func TestPruneOutboxDeadLetters(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	mk := func(age time.Duration, attempts int) int64 {

@@ -12,6 +12,7 @@ import (
 // replicas share one DB, so concurrent consumes must yield exactly one
 // winner.
 func TestConsumeWSTicket_SingleUseAcrossReplicas(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	jti := fmt.Sprintf("jti-%d", time.Now().UnixNano())

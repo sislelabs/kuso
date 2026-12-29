@@ -14,10 +14,11 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 func TestAuditVerifyAuthAndReport(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	if _, err := d.DB.Exec(`UPDATE "AuditChainHead" SET "seq" = 0, "hash" = decode(repeat('00', 32), 'hex'), "floorSeq" = 1`); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +57,7 @@ func TestAuditVerifyAuthAndReport(t *testing.T) {
 }
 
 func TestAuditList_NamesTheActorForAViewer(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	seedUserWithProjectRole(t, d, "viewer", "shop", db.ProjectRoleViewer)
 	if _, err := d.ExecContext(ctx, `

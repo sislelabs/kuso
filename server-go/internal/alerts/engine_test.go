@@ -4,7 +4,6 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +14,7 @@ import (
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
 )
@@ -171,17 +171,7 @@ func TestAlertEvent(t *testing.T) {
 // tables the engine reads/writes so tests don't see each other's rows.
 func openAlertsTestDB(t *testing.T) *db.DB {
 	t.Helper()
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set; skipping postgres-backed alerts test")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	if _, err := d.DB.Exec(`TRUNCATE TABLE "AlertRule", "NodeMetric", "LogLine", "NotificationEvent" RESTART IDENTITY CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	d := dbtest.Open(t)
 	t.Cleanup(func() { _ = d.Close() })
 	return d
 }

@@ -3,27 +3,19 @@ package http
 import (
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"strings"
 	"testing"
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 // accountsRig is the real router with one instance admin, "root", who is in
 // the admin group.
 func accountsRig(t *testing.T) (*db.DB, func(method, path, body string) (int, string)) {
 	t.Helper()
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	for _, table := range []string{"User", "Role", "UserGroup", "ProjectGrant", "ChangeRequest", "UserTokenInvalidation"} {
 		if _, err := d.Exec(`TRUNCATE "` + table + `" CASCADE`); err != nil {
 			t.Fatal(err)

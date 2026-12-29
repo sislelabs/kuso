@@ -19,6 +19,7 @@ import (
 	"kuso/server/internal/addons"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -28,7 +29,7 @@ import (
 // Re-sending the current value (a whole-form save) stays allowed for
 // editors.
 func TestAddonUpdate_BackupBucketChangeNeedsInstanceAdmin(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed", "p1", db.ProjectRoleEditor)
 	seedUserWithProjectRole(t, d, "pa", "p1", db.ProjectRoleAdmin)
 

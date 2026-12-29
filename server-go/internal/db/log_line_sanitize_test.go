@@ -44,6 +44,7 @@ func TestSanitizeLogLine(t *testing.T) {
 // regression: a >16KB line used to violate LogLine_line_len_chk and
 // fail the whole multi-VALUES insert. PG-backed.
 func TestInsertLogLines_OversizedAndBadRowsDontPoisonBatch(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t).AsLogDB()
 	ctx := context.Background()
 	now := time.Now().UTC()

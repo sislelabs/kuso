@@ -10,6 +10,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 // incidentTokenAuth + bearerToken are the agent-endpoint security
@@ -103,7 +104,7 @@ func TestResolveFeedbackAction(t *testing.T) {
 }
 
 func TestIncidentsList_PagesWithTruncationHeaders(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	if _, err := d.DB.Exec(`TRUNCATE TABLE "Incident"`); err != nil {
 		t.Fatal(err)
 	}

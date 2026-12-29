@@ -4,24 +4,15 @@ import (
 	"context"
 	"io"
 	"log/slog"
-	"os"
 	"testing"
 
-	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/notify"
 	"kuso/server/internal/serverstate"
 )
 
 func TestInsecureJWTNoticeClosesOnASafeBoot(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	n := notify.New(d, slog.New(slog.NewTextHandler(io.Discard, nil)), 0)
 	ev := notify.AlertFired("Insecure JWT secret", "x", "error", map[string]string{"rule_id": serverstate.InsecureJWTRuleID})

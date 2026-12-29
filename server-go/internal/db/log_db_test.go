@@ -15,6 +15,7 @@ import (
 // the query path is shorter; the contract (filter by project/service,
 // match by substring) is unchanged.
 func TestLogDB_InsertSearch(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t).AsLogDB()
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -97,6 +98,7 @@ func TestLogDB_SearchBounds(t *testing.T) {
 }
 
 func TestLogDB_LatestPodLogTs(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t).AsLogDB()
 	ctx := context.Background()
 	base := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
@@ -127,6 +129,7 @@ func TestLogDB_LatestPodLogTs(t *testing.T) {
 // the primary key rather than OFFSET, so concurrent inserts at the head
 // can't shift rows across a page boundary and duplicate or skip lines.
 func TestLogDB_SearchLogsPaging(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t).AsLogDB()
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -202,6 +205,7 @@ func TestLogDB_SearchLogsPaging(t *testing.T) {
 
 // Several search texts are ORed, each escaped like a single one.
 func TestLogDB_SearchAnyOfTerms(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t).AsLogDB()
 	ctx := context.Background()
 	now := time.Now().UTC()

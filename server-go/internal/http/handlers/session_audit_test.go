@@ -6,12 +6,13 @@ import (
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
+	"kuso/server/internal/db/dbtest"
 )
 
 // A session's audit row must say which environment it reached and keep
 // the command's argument boundaries (exec-6).
 func TestSessionAuditRows(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	h := &TerminalWSHandler{Audit: &audit.Service{DB: d, Enabled: true}}
 	ctx := context.Background()
 	claims := &auth.Claims{UserID: "u1"}

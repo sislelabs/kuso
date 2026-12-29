@@ -19,6 +19,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/crons"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/spec"
@@ -27,7 +28,7 @@ import (
 // kuso.yml asks for the role the API does for the same setting.
 func TestApplyAsksForTheRoleOfEachSetting(t *testing.T) {
 	t.Setenv("KUSO_TCP_PROXY_PORTS", "30000-30009")
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "gate-ed", "p1", db.ProjectRoleEditor)
 	seedUserWithProjectRole(t, d, "gate-pa", "p1", db.ProjectRoleAdmin)
 	editor := &auth.Claims{UserID: "gate-ed", Username: "ed"}

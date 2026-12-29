@@ -19,6 +19,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -68,7 +69,7 @@ func adminGet(t *testing.T, r http.Handler, path string, out any) {
 // error groups, revisions and audit trail — those tables are keyed by
 // name only, so the reads clamp to the live CR's creation time.
 func TestRecreatedService_DoesNotInheritHistory(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	born := time.Now().Add(-time.Hour).Truncate(time.Second)
 	before, after := born.Add(-30*time.Minute), born.Add(10*time.Minute)

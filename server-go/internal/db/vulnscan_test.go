@@ -8,6 +8,7 @@ import (
 )
 
 func TestVulnScanQueue_DedupesClaimsOneAtATimeGateFirst(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -88,6 +89,7 @@ func TestVulnScanQueue_DedupesClaimsOneAtATimeGateFirst(t *testing.T) {
 }
 
 func TestVulnScan_DigestFilledFromReport(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	id, _, err := d.EnqueueVulnScan(ctx, VulnScanRequest{ImageRef: "ghcr.io/x/y:1", Reason: VulnReasonGate})
@@ -107,6 +109,7 @@ func TestVulnScan_DigestFilledFromReport(t *testing.T) {
 }
 
 func TestVulnIgnore_DeleteIsOwnerScoped(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	ig, err := d.CreateVulnIgnore(ctx, VulnIgnore{Scope: VulnOwnerService, Project: "a", Service: "web", VulnID: "CVE-1", Reason: "not reachable", CreatedBy: "u"})
@@ -126,6 +129,7 @@ func TestVulnIgnore_DeleteIsOwnerScoped(t *testing.T) {
 }
 
 func TestVulnNotified_RecordsPairs(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.MarkVulnsNotified(ctx, "service:a/web", []string{"CVE-1"}); err != nil {
@@ -142,6 +146,7 @@ func TestVulnNotified_RecordsPairs(t *testing.T) {
 }
 
 func TestVulnImages_UpsertAndGone(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -163,6 +168,7 @@ func TestVulnImages_UpsertAndGone(t *testing.T) {
 }
 
 func TestPruneVulnScans(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	finish := func(digest string, age time.Duration) int64 {
@@ -215,6 +221,7 @@ func TestPruneVulnScans(t *testing.T) {
 }
 
 func TestVulnScanSettings_RoundTrip(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `DELETE FROM "Setting" WHERE key LIKE 'vulnscan.%'`); err != nil {
@@ -238,6 +245,7 @@ func TestVulnScanSettings_RoundTrip(t *testing.T) {
 }
 
 func TestVulnPolicy_InheritDeletes(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if m, err := d.GetVulnPolicy(ctx, "p", "web"); err != nil || m != "inherit" {
@@ -258,6 +266,7 @@ func TestVulnPolicy_InheritDeletes(t *testing.T) {
 }
 
 func TestClaimNextVulnScan_RacingClaimLosesCleanly(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	a, _, _ := d.EnqueueVulnScan(ctx, VulnScanRequest{Digest: "sha256:a", ImageRef: "r@a", Reason: VulnReasonNightly})
@@ -298,6 +307,7 @@ func TestClaimNextVulnScan_RacingClaimLosesCleanly(t *testing.T) {
 }
 
 func TestPruneVulnScans_KeepsLastSucceededPastFailures(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	finish := func(status string, age time.Duration) int64 {

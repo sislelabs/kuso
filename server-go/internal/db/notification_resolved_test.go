@@ -8,6 +8,7 @@ import (
 // A crash or a fired alert stayed in "Needs attention" after the service
 // recovered: nothing paired the problem with its all-clear.
 func TestNotificationAttention_DropsResolvedEpisodes(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `DELETE FROM "NotificationEvent"`); err != nil {
@@ -64,6 +65,7 @@ func TestNotificationAttention_DropsResolvedEpisodes(t *testing.T) {
 // "Needs attention" for 90 days whatever happened next. Rows written by an
 // older server (no rule_id, no branch) must close by the same query.
 func TestNotificationAttention_ClosesByOutcome(t *testing.T) {
+	t.Parallel()
 	type ev = NotificationEvent
 	x := func(kv ...string) map[string]string {
 		m := map[string]string{}

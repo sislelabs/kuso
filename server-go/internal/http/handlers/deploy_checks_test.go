@@ -18,12 +18,13 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/fixbrief"
 	"kuso/server/internal/kube"
 )
 
 func TestDeployChecksAndFixBrief(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList", kube.GVREnvironments: "KusoEnvironmentList",

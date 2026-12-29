@@ -376,6 +376,9 @@ func raiseLogLineSequence(ctx context.Context, x logExecer) error {
 	return nil
 }
 
+// legacyCopyBatch is the lines one statement copies. A variable for tests.
+var legacyCopyBatch = 100_000
+
 // copyLegacyLogLines is steps 2 and 3, from wherever an earlier copy stopped.
 func (d *DB) copyLegacyLogLines(ctx context.Context, logger *slog.Logger) error {
 	if err := raiseLogLineSequence(ctx, d); err != nil {
@@ -413,7 +416,6 @@ func (d *DB) copyLegacyLogLines(ctx context.Context, logger *slog.Logger) error 
 	// id is preserved so error-scan watermarks keep working across the
 	// cutover. Paginate by the last id seen, not a running row count: a
 	// pruned legacy table has id gaps.
-	const batch = 100_000
 	var copiedTotal int64
 	for {
 		if err := ctx.Err(); err != nil {
@@ -433,7 +435,7 @@ func (d *DB) copyLegacyLogLines(ctx context.Context, logger *slog.Logger) error 
 				ON CONFLICT DO NOTHING
 			)
 			SELECT COUNT(*), COALESCE(MAX("id"), 0) FROM src
-		`, lastID, batch).Scan(&n, &batchMax); err != nil {
+		`, lastID, legacyCopyBatch).Scan(&n, &batchMax); err != nil {
 			return fmt.Errorf("copy batch: %w", err)
 		}
 		if n == 0 {

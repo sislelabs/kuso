@@ -10,6 +10,7 @@ import (
 // The admin role outlives its users, and an insert of it stopped the server
 // at every start once the last account was gone.
 func TestBootstrapAdmin_AfterEveryUserWasDeleted(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openTestDB(t)
 	if err := d.BootstrapAdmin(ctx, "admin", "", "h"); err != nil {
@@ -29,6 +30,7 @@ SELECT COUNT(*) FROM "User" u JOIN "_PermissionToRole" p ON p."B" = u."roleId" W
 }
 
 func TestBootstrapAdmin_TwoReplicasOnAnEmptyDatabase(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openTestDB(t)
 	errs := make([]error, 8)
@@ -44,6 +46,7 @@ func TestBootstrapAdmin_TwoReplicasOnAnEmptyDatabase(t *testing.T) {
 
 // Two admins demoting each other at the same time must not both succeed.
 func TestLastAdmin_ConcurrentDemotions(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openTestDB(t)
 	users := []string{"a1", "a2", "a3", "a4"}
@@ -75,6 +78,7 @@ func TestLastAdmin_ConcurrentDemotions(t *testing.T) {
 // A change that takes access away and the end of the sessions it applies to
 // go together: neither lands without the other.
 func TestAccessChange_NotSavedWhenSessionsCantBeEnded(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openTestDB(t)
 	seedUser(t, d, "boss")

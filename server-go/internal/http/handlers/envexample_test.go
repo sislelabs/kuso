@@ -20,6 +20,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -98,7 +99,7 @@ func TestEnvExample_RequiresProjectAccess(t *testing.T) {
 // an editor action (same gate as writing env vars). PG-backed: the
 // viewer/editor distinction needs real grants.
 func TestEnvExample_ViewerForbiddenEditorAllowed(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	for _, u := range []string{"envex-viewer", "envex-editor"} {
 		if _, err := d.ExecContext(ctx, `

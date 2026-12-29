@@ -10,6 +10,7 @@ import (
 // SCL6-1: one global ring of 200 rows let other projects' successes push an
 // unresolved failure out of "Needs attention" within hours.
 func TestNotificationRetention_PerProjectAndKeepsOpenProblems(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `DELETE FROM "NotificationEvent"`); err != nil {

@@ -8,6 +8,7 @@ import (
 )
 
 func TestGithubClosedPR_MarkReadClear(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	repo := fmt.Sprintf("Owner/Repo-%d", time.Now().UnixNano())

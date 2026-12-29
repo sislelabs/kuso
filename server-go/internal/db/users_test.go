@@ -7,6 +7,7 @@ import (
 )
 
 func TestTouchUserLastSeen_NeverMovesBackwards(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)

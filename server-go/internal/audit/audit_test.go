@@ -2,11 +2,11 @@ package audit
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 // openAuditTestDB connects to the Postgres test DB (skips without
@@ -16,17 +16,7 @@ import (
 // with `pq: syntax error`. Running them against real Postgres catches it.
 func openAuditTestDB(t testing.TB) *db.DB {
 	t.Helper()
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set; skipping postgres-backed audit test")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatalf("open: %v", err)
-	}
-	if _, err := d.DB.Exec(`TRUNCATE TABLE "Audit" RESTART IDENTITY CASCADE`); err != nil {
-		t.Fatalf("truncate Audit: %v", err)
-	}
+	d := dbtest.Open(t)
 	if _, err := d.DB.Exec(`UPDATE "AuditChainHead" SET "seq" = 0, "hash" = decode(repeat('00', 32), 'hex'),
   "floorSeq" = 1, "checkpointSeq" = 0, "checkpointAt" = NULL, "createdAt" = now()`); err != nil {
 		t.Fatalf("reset AuditChainHead: %v", err)

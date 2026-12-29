@@ -7,6 +7,7 @@ import (
 )
 
 func TestLatestOutboxDeliveries_NewestPerTypeRuleAndChannel(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	enqueue := func(ch, typ, payload string) int64 {

@@ -7,6 +7,7 @@ import (
 )
 
 func TestRehearsalLifecycle(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	in := Rehearsal{Project: "acme", Service: "web", Env: "acme-web-production", Namespace: "kuso",

@@ -3,32 +3,21 @@ package incidents
 import (
 	"context"
 	"encoding/json"
-	"os"
 	"testing"
 	"time"
 
 	"k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
 // An incident whose implement agent died without opening a PR stayed in
 // "implementing" forever, holding a MaxConcurrent slot.
 func TestReapStuckImplementing(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set; skipping postgres-backed test")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
+	d := dbtest.Open(t)
 	ctx := context.Background()
-	if _, err := d.ExecContext(ctx, `TRUNCATE TABLE "Incident" CASCADE`); err != nil {
-		t.Fatal(err)
-	}
 	in := db.Incident{
 		ID: "inc-impl", EventType: "pod.crashed", Project: "p", Service: "web",
 		TargetKey: "pod.crashed|p|web", State: db.IncidentImplementing, Title: "web crashed",

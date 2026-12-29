@@ -21,6 +21,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/crons"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/runs"
@@ -115,7 +116,7 @@ func assertNoEditorCodeHoldsSecrets(t *testing.T, k *kube.Client, after string) 
 // the server's own restamps. A route added to either handler is exercised
 // without listing it here.
 func TestEditorWorkloadsNeverGainSecrets(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed-matrix", "p1", db.ProjectRoleEditor)
 	claims := &auth.Claims{UserID: "ed-matrix", Username: "ed"}
 

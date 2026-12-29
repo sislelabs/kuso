@@ -17,6 +17,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -24,7 +25,7 @@ import (
 // the FQ `<project>-<service>` form. The CLI and web call the endpoint with
 // the short name, so the handler must widen it or every lookup returns [].
 func TestErrorsList_ShortServiceNameFindsFQNEvents(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	if err := d.InsertErrorEvent(ctx, db.ErrorEvent{
 		Project: "gadgets", Service: "gadgets-api", Env: "production", Pod: "p",
@@ -57,7 +58,7 @@ func TestErrorsList_ShortServiceNameFindsFQNEvents(t *testing.T) {
 }
 
 func TestErrorsDetail_ReturnsOccurrences(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	if err := d.InsertErrorEvent(ctx, db.ErrorEvent{
 		Project: "gadgets", Service: "gadgets-api", Env: "production", Pod: "p",
@@ -95,7 +96,7 @@ func TestErrorsDetail_ReturnsOccurrences(t *testing.T) {
 }
 
 func TestErrorsSummary_KeysByShortServiceName(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	for _, e := range []db.ErrorEvent{
 		{Project: "shop", Service: "shop-api", Env: "production", Fingerprint: "a", Message: "boom", Ts: time.Now().Add(-time.Minute)},
@@ -145,7 +146,7 @@ func TestErrorsSummary_KeysByShortServiceName(t *testing.T) {
 
 // Errors of a deleted service must not count toward the project summary.
 func TestErrorsSummary_DropsDeletedServices(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	for _, e := range []db.ErrorEvent{
 		{Project: "shop", Service: "shop-api", Fingerprint: "a", Message: "boom", Ts: time.Now().Add(-time.Minute)},

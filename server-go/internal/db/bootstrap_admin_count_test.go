@@ -19,6 +19,7 @@ import (
 // bootstrapOrPending runs on EVERY non-invite login, the next stranger
 // the IdP admitted was promoted to instance admin.
 func TestPromoteUserToAdminIfNoAdmin_CountsDirectInstanceAdmins(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openTestDB(t)
 
@@ -53,6 +54,7 @@ func TestPromoteUserToAdminIfNoAdmin_CountsDirectInstanceAdmins(t *testing.T) {
 // behaviour the gate exists for: a genuinely fresh instance must still
 // promote its first real login, or nobody can ever administer it.
 func TestPromoteUserToAdminIfNoAdmin_StillPromotesOnEmptyInstance(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openTestDB(t)
 
@@ -79,6 +81,7 @@ func TestPromoteUserToAdminIfNoAdmin_StillPromotesOnEmptyInstance(t *testing.T) 
 // TestPromoteUserToAdminIfNoAdmin_GroupAdminStillCounts guards the path
 // that already worked, so the widened count can't regress it.
 func TestPromoteUserToAdminIfNoAdmin_GroupAdminStillCounts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openTestDB(t)
 

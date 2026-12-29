@@ -5,12 +5,13 @@ import (
 	"testing"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 // A deleted project's open feed rows never close, and a restored
 // variables Secret (info) is not something to act on.
 func TestNeedsFeed_DropsGoneProjectsAndInfoRestores(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := t.Context()
 	for _, e := range []db.NotificationEvent{
 		{Type: "platform.unhealthy", Severity: "warn", Project: "gone", Service: "api", Title: "⚠ gone/api · variables Secret restored", Extra: map[string]string{"component": "variables"}},

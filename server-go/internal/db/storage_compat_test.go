@@ -10,6 +10,7 @@ import (
 // Rows written before the "config" column existed hold their settings only
 // in the per-type columns.
 func TestFindNotification_RowFromBeforeConfigColumn(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `
@@ -42,6 +43,7 @@ func TestFindNotification_RowFromBeforeConfigColumn(t *testing.T) {
 }
 
 func TestRolePermissions_ReservedNeverReachUsers(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.CreateRole(ctx, "r1", "deployer", "", []PermissionInput{
@@ -86,6 +88,7 @@ func TestRolePermissions_ReservedNeverReachUsers(t *testing.T) {
 }
 
 func TestUpdateUser_OnlySetFieldsChange(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.CreateUser(ctx, CreateUserInput{ID: "u1", Username: "ann", Email: "ann@test", FirstName: "Ann", LastName: "Lee", PasswordHash: "x", IsActive: true}); err != nil {

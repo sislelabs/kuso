@@ -9,6 +9,7 @@ import (
 // The build that is live right now is the one whose log you most want, and
 // a service that deploys rarely used to lose it a week after every deploy.
 func TestPruneBuildLogs_KeepsLiveBuilds(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	for _, name := range []string{"old-live", "old-dead", "recent"} {
@@ -41,6 +42,7 @@ func TestPruneBuildLogs_KeepsLiveBuilds(t *testing.T) {
 }
 
 func TestSaveBuildLog_KeepsALogWithBytesPostgresRefuses(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.SaveBuildLog(ctx, "b1", "alpha", "web", "failed", "got \x00\x01\nparam\xe8tre\nERROR: test X"); err != nil {

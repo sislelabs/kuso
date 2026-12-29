@@ -50,6 +50,7 @@ func buildRecordNames(t *testing.T, d *DB) map[string]bool {
 // The prune must be conservative in two specific ways, because a wrong
 // delete here loses deployment history or strands a registry image.
 func TestPruneBuildRecords(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	day := 24 * time.Hour
 

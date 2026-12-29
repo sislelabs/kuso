@@ -27,6 +27,7 @@ func explain(t *testing.T, d *DB, query string) string {
 // SCL-1, SCL-2: a whole quiet project's logs and requests, and the builds
 // of a time window, are found through an index, not by reading the table.
 func TestProjectWideSearchesUseAnIndex(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.BuildDeferredIndexes(ctx, nil); err != nil {

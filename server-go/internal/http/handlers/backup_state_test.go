@@ -19,13 +19,14 @@ import (
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
 // Download on one cluster, restore on another that has its own key: refused
 // without the old key, and the GitHub App Secret is back with it.
 func TestClusterState_DownloadAndRestore(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	cluster := func(key string, extra ...runtime.Object) (chi.Router, *fake.Clientset) {
 		dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{

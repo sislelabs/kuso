@@ -7,6 +7,7 @@ import (
 )
 
 func TestPreRestoreSnapshots(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	old := PreRestoreSnapshot{Project: "prs", Addon: "prs-pg", Since: time.Now().Add(-500 * 24 * time.Hour), Job: "old", RestoredKey: "k0"}

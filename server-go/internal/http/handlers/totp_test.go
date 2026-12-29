@@ -18,6 +18,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/config"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 type totpFixture struct {
@@ -28,7 +29,7 @@ type totpFixture struct {
 
 func newTOTPFixture(t *testing.T) *totpFixture {
 	t.Helper()
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	if _, err := d.ExecContext(context.Background(), `DELETE FROM "LoginAttempt"`); err != nil {
 		t.Fatal(err)
 	}
@@ -331,7 +332,7 @@ func TestIPBucket(t *testing.T) {
 }
 
 func TestLimiterFallsBackOnDBError(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	SetRateLimiterDB(d)
 	t.Cleanup(func() { SetRateLimiterDB(nil) })
 	ctx, cancel := context.WithCancel(context.Background())

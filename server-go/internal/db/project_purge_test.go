@@ -8,6 +8,7 @@ import (
 // A project deleted and re-created under the same name must not inherit
 // the old one's alert rules, logs, error events or uptime state.
 func TestPurgeProjectState(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `INSERT INTO "User" ("id","username","email","password","updatedAt") VALUES ('purge-u','purge-u','purge-u','h',now()) ON CONFLICT DO NOTHING`); err != nil {

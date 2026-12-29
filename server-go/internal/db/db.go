@@ -163,6 +163,41 @@ func Open(dsn string) (*DB, error) {
 // OpenWaiting is Open that waits for the database until ctx ends, telling
 // attempt (when set) how each connection try went.
 func OpenWaiting(ctx context.Context, dsn string, attempt func(error)) (*DB, error) {
+	d, err := connect(ctx, dsn, attempt)
+	if err != nil {
+		return nil, err
+	}
+	// Apply the baseline schema (idempotent) + any pending versioned
+	// migrations, in order, recorded in SchemaMigration. runMigrations
+	// calls applySchema internally for the baseline.
+	if err := d.runMigrations(context.Background()); err != nil {
+		_ = d.Close()
+		return nil, err
+	}
+	// One-shot role-system-v2 wipe-and-re-grant. Marker-guarded; no-op
+	// after the first boot on the new schema.
+	if err := d.migrateRoleSystemV2(context.Background()); err != nil {
+		_ = d.Close()
+		return nil, err
+	}
+	// After migrations, so the baseline and migrations never run under
+	// the new defaults on the boot that introduces them. Not fatal: a
+	// managed Postgres may refuse ALTER ROLE.
+	if err := d.applyRoleTimeouts(context.Background()); err != nil {
+		slog.Default().Warn("db: could not apply role statement timeouts", "err", err)
+	}
+	return d, nil
+}
+
+// OpenPrepared connects to a database whose schema is already this
+// binary's. Tests open clones of a migrated template with it.
+func OpenPrepared(dsn string) (*DB, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), bootPingBudget)
+	defer cancel()
+	return connect(ctx, dsn, nil)
+}
+
+func connect(ctx context.Context, dsn string, attempt func(error)) (*DB, error) {
 	if dsn == "" {
 		return nil, fmt.Errorf("db: empty DSN (set KUSO_DB_DSN)")
 	}
@@ -211,32 +246,13 @@ func OpenWaiting(ctx context.Context, dsn string, attempt func(error)) (*DB, err
 	d := &DB{DB: sqldb, tenancy: newTenancyCache()}
 	maint, sessionSafe := openMaintenance(dsn, slog.Default())
 	d.maint, d.pooledOnly = maint, !sessionSafe
-	// Apply the baseline schema (idempotent) + any pending versioned
-	// migrations, in order, recorded in SchemaMigration. runMigrations
-	// calls applySchema internally for the baseline.
-	if err := d.runMigrations(context.Background()); err != nil {
-		_ = d.Close()
-		return nil, err
-	}
-	// One-shot role-system-v2 wipe-and-re-grant. Marker-guarded; no-op
-	// after the first boot on the new schema.
-	if err := d.migrateRoleSystemV2(context.Background()); err != nil {
-		_ = d.Close()
-		return nil, err
-	}
-	// After migrations, so the baseline and migrations never run under
-	// the new defaults on the boot that introduces them. Not fatal: a
-	// managed Postgres may refuse ALTER ROLE.
-	if err := d.applyRoleTimeouts(context.Background()); err != nil {
-		slog.Default().Warn("db: could not apply role statement timeouts", "err", err)
-	}
 	return d, nil
 }
 
 const bootPingBudget = 4 * time.Minute
 
 // pingTimeout bounds one attempt, the login included.
-var pingTimeout = 8 * time.Second
+const pingTimeout = 8 * time.Second
 
 // pingWithBackoff retries ping (500ms doubling to 5s) until it succeeds
 // or ctx ends, logging every failed attempt. Returns the last ping error.

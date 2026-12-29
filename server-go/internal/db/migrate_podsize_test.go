@@ -10,6 +10,7 @@ import (
 // 0023 raises the seeded small preset's memory limit to 1Gi now that small
 // is the default, and leaves a preset an admin edited alone.
 func TestMigration0023_RaisesOnlyTheSeededSmallLimit(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	var body string

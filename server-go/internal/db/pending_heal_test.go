@@ -28,6 +28,7 @@ func userGroupNames(t *testing.T, d *DB, id string) []string {
 // The pending group is created under a non-default id here so the test
 // proves the sweep matches by NAME.
 func TestHealStalePendingMemberships(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -79,6 +80,7 @@ func TestHealStalePendingMemberships(t *testing.T) {
 }
 
 func TestClearStalePending_ScopedToUser(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 

@@ -8,6 +8,7 @@ import (
 // A request left applying by a server that stopped mid-replay reads as
 // failed once ChangeApplyingTimeout has passed, not applying forever.
 func TestChangeRequestStuckApplyingFails(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := t.Context()
 	if _, err := d.ExecContext(ctx, `TRUNCATE "ChangeRequest"`); err != nil {

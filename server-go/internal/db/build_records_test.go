@@ -11,6 +11,7 @@ import (
 // upsert-on-re-save behavior the poller relies on (a build re-observed
 // at terminal phase refreshes its row instead of erroring).
 func TestBuildRecord_SaveListUpsert(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -56,6 +57,7 @@ func TestBuildRecord_SaveListUpsert(t *testing.T) {
 // TestBuildRecord_ScopedAndDeleted: records are service-scoped, and the
 // per-service delete only removes that service's rows.
 func TestBuildRecord_ScopedAndDeleted(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -94,6 +96,7 @@ func TestBuildRecord_ScopedAndDeleted(t *testing.T) {
 // The canvas fills in a service from here once its live CR is gone, so one
 // that builds rarely has to survive any number of its siblings' builds.
 func TestLatestProjectBuildRecords(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `
@@ -122,6 +125,7 @@ func TestLatestProjectBuildRecords(t *testing.T) {
 }
 
 func TestBuildRecord_BranchAndProjectDelete(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -169,6 +173,7 @@ func TestBuildRecord_BranchAndProjectDelete(t *testing.T) {
 // TestBuildRecord_SucceededSince: only successful builds inside the
 // window come back, across projects, newest first.
 func TestBuildRecord_SucceededSince(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -206,6 +211,7 @@ func TestBuildRecord_SucceededSince(t *testing.T) {
 // A record from before "buildCheck" existed must read as unknown, not as
 // "deployed something".
 func TestBuildRecord_BuildCheck(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	yes, no := true, false

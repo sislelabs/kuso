@@ -11,13 +11,14 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 // SEC-1: a forced rollback puts another branch's image on the env with
 // its secrets, so an editor may not force one. The gate answers before
 // the service is touched, which is why Svc can stay nil here.
 func TestRollbackForceNeedsProjectAdmin(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed-force", "p1", db.ProjectRoleEditor)
 	h := &BuildsHandler{DB: d, Logger: slog.Default()}
 	r := chi.NewRouter()

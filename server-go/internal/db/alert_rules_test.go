@@ -23,6 +23,7 @@ func findRule(t *testing.T, d *DB, id string) *AlertRule {
 // Env scope and the episode columns must round-trip; a rule that loses
 // firingSince across a restart would re-page for an ongoing episode.
 func TestAlertRuleEnvAndEpisodeRoundTrip(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	pct := 5.0
@@ -72,6 +73,7 @@ func TestAlertRuleEnvAndEpisodeRoundTrip(t *testing.T) {
 // The seed migration adds the instance-wide cert rule once, and doesn't
 // duplicate it (or resurrect a deleted one) on a later boot.
 func TestSeedCertExpiryMigration(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t) // truncates AlertRule
 	ctx := context.Background()
 	rerun := func() {
@@ -125,6 +127,7 @@ func TestSeedCertExpiryMigration(t *testing.T) {
 // The default rollout_failing rule lands once; deleting it sticks across
 // later boots, which is what the Setting marker is for.
 func TestEnsureDefaultAlertRules_SeedsOnceAndDeleteSticks(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	clean := func() {

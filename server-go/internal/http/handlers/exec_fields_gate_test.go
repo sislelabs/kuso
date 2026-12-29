@@ -12,6 +12,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 )
@@ -92,7 +93,7 @@ func (f *execGateFakeSvc) RevertServiceSnapshot(context.Context, string, string,
 // image, release hook, build command) and read the secrets it printed
 // from the logs, the capability runs and the pod shell admin-gate.
 func TestServiceExecFieldsNeedProjectAdmin(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed-exec", "p1", db.ProjectRoleEditor)
 	editor := &auth.Claims{UserID: "ed-exec", Username: "ed"}
 	admin := &auth.Claims{UserID: "admin", Permissions: []string{string(auth.PermSettingsAdmin)}}

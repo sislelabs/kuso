@@ -10,13 +10,14 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 // Every q is searched, ORed, and echoed as terms so a client can tell this
 // server from one that read only the first.
 func TestLogSearchORsEveryQ(t *testing.T) {
 	f := newEnvScopeFixture(t)
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedInstanceAdmin(t, d, "root")
 	ldb := d.AsLogDB()
 	now := time.Now()

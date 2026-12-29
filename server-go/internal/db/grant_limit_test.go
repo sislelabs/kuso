@@ -9,6 +9,7 @@ import (
 // re-grant (which knows only the role column) and an inherited role, and an
 // older replica reading it sees no role.
 func TestProjectGrantEnvironments(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := t.Context()
 	seedUser(t, d, "u1")
@@ -95,6 +96,7 @@ func TestTenancyKeepsLimitedGrantsApart(t *testing.T) {
 
 // Redeeming an invite limited to environments grants exactly that.
 func TestRedeemInviteEnvironments(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := t.Context()
 	seedUser(t, d, "u1")
@@ -121,6 +123,7 @@ func TestRedeemInviteEnvironments(t *testing.T) {
 }
 
 func TestGroupProjectRolesEnvironments(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := t.Context()
 	seedGroupWithRole(t, d, "g1", InstanceRoleViewer)

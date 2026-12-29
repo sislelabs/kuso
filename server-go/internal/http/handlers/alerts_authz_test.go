@@ -13,6 +13,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/notify"
 )
 
@@ -60,7 +61,7 @@ func seedAlertMember(t *testing.T, d *db.DB) {
 }
 
 func TestAlerts_MemberCreate(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedAlertMember(t, d)
 	r := alertsTestRouter(d)
 	cases := []struct {
@@ -88,7 +89,7 @@ func TestAlerts_MemberCreate(t *testing.T) {
 }
 
 func TestAlerts_MemberListOnlySeesReadableProjects(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedAlertMember(t, d)
 	seedAlertRule(t, d, "r-mine", "mine", db.AlertKindHTTP5xxRate)
 	seedAlertRule(t, d, "r-peek", "peek", db.AlertKindCertExpiry)
@@ -121,7 +122,7 @@ func TestAlerts_MemberListOnlySeesReadableProjects(t *testing.T) {
 }
 
 func TestAlerts_MemberMutations(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedAlertMember(t, d)
 	seedAlertRule(t, d, "r-mine", "mine", db.AlertKindHTTP5xxRate)
 	seedAlertRule(t, d, "r-peek", "peek", db.AlertKindHTTP5xxRate)
@@ -174,7 +175,7 @@ func TestAlerts_MemberMutations(t *testing.T) {
 }
 
 func TestAlerts_AdminUnchanged(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedAlertRule(t, d, "r-theirs", "theirs", db.AlertKindHTTP5xxRate)
 	seedAlertRule(t, d, "r-node", "", db.AlertKindNodeCPU)
 	r := alertsTestRouter(d)
@@ -200,7 +201,7 @@ func TestAlerts_AdminUnchanged(t *testing.T) {
 }
 
 func TestAlerts_PendingUserSeesNothing(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserNoGroup(t, d, "pending")
 	seedAlertRule(t, d, "r-a", "a", db.AlertKindHTTP5xxRate)
 	r := alertsTestRouter(d)
@@ -215,7 +216,7 @@ func TestAlerts_PendingUserSeesNothing(t *testing.T) {
 }
 
 func TestAlerts_MemberUpdate(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedAlertMember(t, d)
 	seedAlertRule(t, d, "own", "mine", db.AlertKindHTTP5xxRate)
 	seedAlertRule(t, d, "peeked", "peek", db.AlertKindHTTP5xxRate)
@@ -252,7 +253,7 @@ func TestAlerts_MemberUpdate(t *testing.T) {
 // The test send's per-channel result reaches project editors, who must
 // never see the admin-configured webhook URL (the URL is the secret).
 func TestAlerts_TestNeverLeaksChannelURL(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedAlertMember(t, d)
 	seedAlertRule(t, d, "own", "mine", db.AlertKindHTTP5xxRate)
 	const token = "SECRETTOKEN-1a2b3c4d5e"

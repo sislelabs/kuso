@@ -15,6 +15,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 func scopedClaims(user string, a auth.Access, projects ...string) *auth.Claims {
@@ -32,7 +33,7 @@ func seedInstanceAdmin(t *testing.T, d *db.DB, userID string) {
 }
 
 func TestCreateScopedToken(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "member", "p1", db.ProjectRoleEditor)
 	iss, _ := auth.NewIssuer("test-secret", time.Hour)
 	h := &AdminHandler{DB: d, Issuer: iss, Logger: slog.Default()}
@@ -107,7 +108,7 @@ func TestCreateScopedToken(t *testing.T) {
 // projects outside its list, even if the route table let it through and
 // its permissions were not stripped.
 func TestScopedAdminTokenIsCapped(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedInstanceAdmin(t, d, "root")
 	check := func(c *auth.Claims, project string, role db.ProjectRole) bool {
 		ctx := auth.WithClaimsForTest(t.Context(), c)

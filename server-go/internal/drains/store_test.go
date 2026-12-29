@@ -3,22 +3,13 @@ package drains
 import (
 	"context"
 	"errors"
-	"os"
 	"testing"
 
-	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 func TestSettingStoreRoundTrip(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set; skipping postgres-backed test")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	wipe := func() {
 		_, _ = d.ExecContext(ctx, `DELETE FROM "Setting" WHERE key LIKE 'drain.%' OR key = 'drainage'`)

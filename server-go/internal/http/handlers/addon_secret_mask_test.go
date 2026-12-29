@@ -23,6 +23,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -73,7 +74,7 @@ func TestMaskConnValues_SortedMaskedList(t *testing.T) {
 // Masked reads must not audit (the overview polls them); a per-key reveal
 // must audit exactly once and name the key, never the value.
 func TestAddonSecret_MaskedNotAuditedKeyAudited(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "pa", "p1", db.ProjectRoleAdmin)
 
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{

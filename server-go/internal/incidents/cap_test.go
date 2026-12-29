@@ -3,11 +3,11 @@ package incidents
 import (
 	"context"
 	"fmt"
-	"os"
 	"sync"
 	"testing"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/notify"
 )
 
@@ -18,19 +18,8 @@ func (c fixedConfig) Get(context.Context) db.IncidentAgentConfig { return db.Inc
 // A storm of distinct targets handled concurrently must not open more
 // incidents than MaxConcurrent.
 func TestHandle_StormRespectsMaxConcurrent(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set; skipping postgres-backed test")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
+	d := dbtest.Open(t)
 	ctx := context.Background()
-	if _, err := d.ExecContext(ctx, `TRUNCATE TABLE "Incident" CASCADE`); err != nil {
-		t.Fatal(err)
-	}
 	cfg := db.DefaultIncidentAgentConfig()
 	cfg.Enabled, cfg.TriggerNode, cfg.MaxConcurrent = true, true, 2
 	m := &Manager{DB: d, Config: fixedConfig(cfg)}
@@ -57,19 +46,8 @@ func TestHandle_StormRespectsMaxConcurrent(t *testing.T) {
 // no agent, so they must not hold MaxConcurrent slots; and ones nobody
 // touches for a week are aged out instead of soaking up attaches forever.
 func TestIdleIncidentsReleaseSlots(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set; skipping postgres-backed test")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
+	d := dbtest.Open(t)
 	ctx := context.Background()
-	if _, err := d.ExecContext(ctx, `TRUNCATE TABLE "Incident" CASCADE`); err != nil {
-		t.Fatal(err)
-	}
 	idle := []string{db.IncidentAwaitingFeedback, db.IncidentPROpen, db.IncidentAwaitingFeedback}
 	for i, st := range idle {
 		in := db.Incident{

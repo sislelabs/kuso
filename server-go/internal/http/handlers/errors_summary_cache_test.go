@@ -7,11 +7,12 @@ import (
 	"time"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 // SC-4: the home page and the canvas poll the summary from every open tab.
 func TestErrorSummaryIsCachedUntilAResolve(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	h := &ErrorsHandler{DB: d, Logger: slog.Default()}
 	add := func(id int64) {

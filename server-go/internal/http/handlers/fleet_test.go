@@ -19,6 +19,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/hostcheck"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/uptime"
@@ -139,7 +140,7 @@ func TestFleetEndpointsFilterByAccess(t *testing.T) {
 // A project whose counts can't be read is reported as failed, not as a
 // project without errors, and doesn't take the others down with it.
 func TestFleetErrorSummaryReportsFailedProjects(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	names := []string{"\x00unreadable"}
 	for i := range fleetSummaryChunk + 5 {
 		names = append(names, fmt.Sprintf("p%02d", i))

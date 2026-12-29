@@ -12,6 +12,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/projects"
 )
 
@@ -59,7 +60,7 @@ func TestHealthcheckProbe_NonMemberForbidden(t *testing.T) {
 // PG-backed: a project viewer can read the settings but not run the probe;
 // an editor (who can save the health check) can.
 func TestHealthcheckProbe_ViewerForbiddenEditorAllowed(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "viewer", "p1", db.ProjectRoleViewer)
 	seedUserWithProjectRole(t, d, "editor", "p1", db.ProjectRoleEditor)
 	fake := &probeFakeSvc{}

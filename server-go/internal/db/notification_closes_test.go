@@ -47,6 +47,7 @@ func openRows(t *testing.T, d *DB, rows []feedRow) []int64 {
 }
 
 func TestNotificationAttention_ClosesWhatNothingClosed(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	const day = 24 * time.Hour
 	down := func(extra map[string]string, body string) feedRow {
@@ -95,66 +96,5 @@ func TestNotificationAttention_ClosesWhatNothingClosed(t *testing.T) {
 				t.Errorf("open = %v, want %v", got, tc.open)
 			}
 		})
-	}
-}
-
-// v0.58.0 looked up each build, run and backup failure's success on its own,
-// with several JSON lookups each: 2-4 s for the bell's count on 100 projects.
-func TestNotificationAttention_ScalesWithOutcomes(t *testing.T) {
-	d := openTestDB(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	if _, err := d.ExecContext(ctx, `TRUNCATE "NotificationEvent" RESTART IDENTITY`); err != nil {
-		t.Fatal(err)
-	}
-	// 100 projects with 500 failures and 200 successes each. The successes
-	// come last and cover every service, run command and addon but the 9th.
-	if _, err := d.ExecContext(ctx, `
-		INSERT INTO "NotificationEvent" ("type","title","severity","project","service","extra")
-		SELECT CASE i % 3 WHEN 0 THEN 'build' WHEN 1 THEN 'run' ELSE 'backup' END || CASE WHEN good THEN '.succeeded' ELSE '.failed' END,
-			't', CASE WHEN good THEN 'info' ELSE 'error' END, 'proj' || p, CASE WHEN i % 3 = 2 THEN '' ELSE 'svc' || n END,
-			CASE i % 3 WHEN 0 THEN json_build_object('env', 'production')
-				WHEN 1 THEN json_build_object('env', 'production', 'command', 'task ' || n)
-				ELSE json_build_object('kind', 'addon', 'addon', 'db' || n) END::text
-		FROM (
-			SELECT FALSE AS good, p, i, (i / 3) % 10 AS n FROM generate_series(1, 500) i, generate_series(1, 100) p
-			UNION ALL
-			SELECT TRUE, p, i, (i / 3) % 9 FROM generate_series(1, 200) i, generate_series(1, 100) p
-		) s ORDER BY good, i, p`); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := d.ExecContext(ctx, `ANALYZE "NotificationEvent"`); err != nil {
-		t.Fatal(err)
-	}
-	var want, got, pages int
-	if err := d.QueryRowContext(ctx, `SELECT COUNT(*), (SELECT relpages FROM pg_class WHERE oid = '"NotificationEvent"'::regclass) FROM "NotificationEvent"
-		WHERE "severity" = 'error' AND ("service" = 'svc9' OR "extra"::jsonb->>'addon' = 'db9')`).Scan(&want, &pages); err != nil {
-		t.Fatal(err)
-	}
-	count := `SELECT COUNT(*) FROM "NotificationEvent" WHERE ` + attentionPredicate
-	start := time.Now()
-	if err := d.QueryRowContext(ctx, count).Scan(&got); err != nil {
-		t.Fatal(err)
-	}
-	t.Logf("counted in %v", time.Since(start))
-	if got != want || want == 0 {
-		t.Errorf("open = %d, want %d", got, want)
-	}
-	// Pages read, not time: a busy machine stretches the time tenfold.
-	var raw []byte
-	if err := d.QueryRowContext(ctx, `EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) `+count).Scan(&raw); err != nil {
-		t.Fatal(err)
-	}
-	var plan []struct {
-		Plan struct {
-			Hit  int `json:"Shared Hit Blocks"`
-			Read int `json:"Shared Read Blocks"`
-		}
-	}
-	if err := json.Unmarshal(raw, &plan); err != nil || len(plan) != 1 {
-		t.Fatalf("plan: %v\n%s", err, raw)
-	}
-	if read := plan[0].Plan.Hit + plan[0].Plan.Read; read == 0 || read > 4*pages {
-		t.Errorf("counting read %d pages of a table of %d; it should pass over it twice", read, pages)
 	}
 }

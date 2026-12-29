@@ -9,6 +9,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/needs"
 )
 
@@ -17,7 +18,7 @@ import (
 // a token caller sees none of its owner's items, and pending change
 // requests the caller decides are an item.
 func TestPersonalNeeds(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedInstanceAdmin(t, d, "root")
 	seedUserNoGroup(t, d, "asker")
 	ctx := context.Background()

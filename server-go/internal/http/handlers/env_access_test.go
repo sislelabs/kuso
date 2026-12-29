@@ -14,6 +14,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 )
@@ -51,7 +52,7 @@ func (f *envAccessFakeSvc) SetEnvMaintenance(_ context.Context, _, _, _ string, 
 }
 
 func TestEnvAccessRoutes_RoleAndSecrets(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "acc-ed", "p1", db.ProjectRoleEditor)
 	seedUserWithProjectRole(t, d, "acc-view", "p1", db.ProjectRoleViewer)
 	editor := &auth.Claims{UserID: "acc-ed", Username: "ed"}

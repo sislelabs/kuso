@@ -12,6 +12,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 func stagedRouter(h *ProjectsHandler) http.Handler {
@@ -38,7 +39,7 @@ func stagedDo(t *testing.T, h http.Handler, c *auth.Claims, method, path, body s
 // never reaches the table: the teammate (and the database) see only that
 // one was staged.
 func TestStagedChanges_SharedWithoutSecrets(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	if _, err := d.DB.Exec(`TRUNCATE TABLE "StagedChange"`); err != nil {
 		t.Fatalf("truncate: %v", err)
 	}

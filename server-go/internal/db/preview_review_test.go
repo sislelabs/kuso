@@ -14,6 +14,7 @@ import (
 // must also disambiguate "token missing" (ErrNoRows) from "closed"
 // (ErrReviewClosed) so the handler returns 404 vs 409 correctly.
 func TestSetPreviewReviewDecision_ClosedGuard(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	// PreviewReview isn't in openTestDB's truncate set; clear it here.

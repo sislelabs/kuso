@@ -13,6 +13,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/projects"
 )
 
@@ -29,7 +30,7 @@ func (f *resolvedEnvFakeSvc) ResolveEnv(_ context.Context, _, _, env string, lim
 }
 
 func TestGetResolvedEnv_AdminOnlyAuditedNoStore(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "res-ad", "p1", db.ProjectRoleAdmin)
 	seedUserWithProjectRole(t, d, "res-ed", "p1", db.ProjectRoleEditor)
 	seedUserWithProjectRole(t, d, "res-view", "p1", db.ProjectRoleViewer)

@@ -9,6 +9,7 @@ import (
 )
 
 func TestIncidentLifecycle(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t) // skips without KUSO_TEST_PG_DSN
 	ctx := context.Background()
 
@@ -98,6 +99,7 @@ func TestIncidentLifecycle(t *testing.T) {
 // and moving it to timed_out is TERMINAL — closedAt stamped, target no
 // longer open, MaxConcurrent slot released.
 func TestIncidentTimedOutReaping(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t) // skips without KUSO_TEST_PG_DSN
 	ctx := context.Background()
 
@@ -162,6 +164,7 @@ func TestIncidentTimedOutReaping(t *testing.T) {
 }
 
 func TestIncidentNotFound(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	if _, err := d.GetIncident(context.Background(), "nope"); err != ErrIncidentNotFound {
 		t.Errorf("want ErrIncidentNotFound, got %v", err)
@@ -169,6 +172,7 @@ func TestIncidentNotFound(t *testing.T) {
 }
 
 func TestListIncidentsPaging(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	for i := 0; i < 5; i++ {
@@ -204,6 +208,7 @@ func TestListIncidentsPaging(t *testing.T) {
 // A closed incident stays closed whatever its agent still reports, and one
 // approval wins.
 func TestIncident_ClosedAndClaimedOnce(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.CreateIncident(ctx, Incident{ID: "inc-c", EventType: "pod.crashed", TargetKey: "k", State: IncidentInvestigating, Title: "t", Severity: "warn", AgentToken: "tok"}); err != nil {

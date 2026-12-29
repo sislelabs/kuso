@@ -12,6 +12,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -141,7 +142,7 @@ func TestGetService_SurfacesManagedSecretKey_Admin(t *testing.T) {
 // (name-only) while the literal secret value is masked. Requires the
 // project-membership DB, so it skips when KUSO_TEST_PG_DSN is unset.
 func TestGetService_SurfacesManagedSecretKey_MaskedForNonAdmin(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "u1", "p1", db.ProjectRoleEditor)
 
 	fake := newManagedSecretFake()

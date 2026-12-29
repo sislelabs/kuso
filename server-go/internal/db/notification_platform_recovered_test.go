@@ -8,6 +8,7 @@ import (
 // BLD-1: platform, ingress and alert-engine outages stayed in "Needs
 // attention" after platform.recovered, since nothing paired them.
 func TestNotificationAttention_PlatformRecoveryClosesEpisode(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `DELETE FROM "NotificationEvent"`); err != nil {
@@ -63,6 +64,7 @@ func TestNotificationAttention_PlatformRecoveryClosesEpisode(t *testing.T) {
 
 // R8-REL-3: what a new alert-engine leader reads to resume its down flags.
 func TestListOpenNotificationEvents_OnlyOpenRowsOfTheTypes(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `DELETE FROM "NotificationEvent"`); err != nil {
@@ -89,6 +91,7 @@ func TestListOpenNotificationEvents_OnlyOpenRowsOfTheTypes(t *testing.T) {
 
 // R8-REL-4: the node disk alert's resolve closes its fire.
 func TestNotificationAttention_NodeDiskResolveClosesFire(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `DELETE FROM "NotificationEvent"`); err != nil {

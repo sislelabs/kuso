@@ -10,6 +10,7 @@ import (
 // and the next OAuth sign-in became instance admin.
 
 func TestPromoteUserToAdminIfNoAdmin_OneShotAfterPromotion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openTestDB(t)
 
@@ -34,6 +35,7 @@ func TestPromoteUserToAdminIfNoAdmin_OneShotAfterPromotion(t *testing.T) {
 }
 
 func TestPromoteUserToAdminIfNoAdmin_ClosedByBootWhenAdminExisted(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openTestDB(t)
 
@@ -64,6 +66,7 @@ func TestPromoteUserToAdminIfNoAdmin_ClosedByBootWhenAdminExisted(t *testing.T) 
 }
 
 func TestEnsureAdminGroup_SeedOnlyInstanceStaysArmed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := openTestDB(t)
 

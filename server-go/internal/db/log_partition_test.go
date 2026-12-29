@@ -62,6 +62,7 @@ func TestDayPartitionEnd(t *testing.T) {
 // is a regular table per schema.sql. DB-dependent — skips when
 // KUSO_TEST_PG_DSN isn't set.
 func TestLogPartitions_Unpartitioned(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -114,9 +115,9 @@ func TestLogPartitions_Unpartitioned(t *testing.T) {
 // design (creates child partitions, copies data) so it doubles as
 // a smoke test for the partition machinery.
 func TestMigrateLogLineToPartitioned_HappyPath(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
-	t.Cleanup(func() { restoreUnpartitionedLogLine(t, d) })
 
 	// Seed a handful of rows spanning two days so the migration
 	// has to provision multiple partitions.
@@ -187,30 +188,6 @@ func TestMigrateLogLineToPartitioned_HappyPath(t *testing.T) {
 	}
 }
 
-// restoreUnpartitionedLogLine puts LogLine back to its fresh-install
-// shape (plain table from schema.sql plus the deferred indexes) so the
-// NotPartitioned tests pass on the next run against the same database.
-func restoreUnpartitionedLogLine(t *testing.T, d *DB) {
-	t.Helper()
-	ctx := context.Background()
-	for _, stmt := range []string{
-		`DROP TABLE IF EXISTS "LogLine" CASCADE`,
-		`DROP TABLE IF EXISTS "LogLine_legacy" CASCADE`,
-	} {
-		if _, err := d.ExecContext(ctx, stmt); err != nil {
-			t.Errorf("restore LogLine: %s: %v", stmt, err)
-			return
-		}
-	}
-	if err := d.applySchema(); err != nil {
-		t.Errorf("restore LogLine: applySchema: %v", err)
-		return
-	}
-	if err := d.BuildDeferredIndexes(ctx, nil); err != nil {
-		t.Errorf("restore LogLine: deferred indexes: %v", err)
-	}
-}
-
 // stopHandler cancels a migration once it has copied its first batch.
 type stopHandler struct {
 	slog.Handler
@@ -242,9 +219,9 @@ func countLogLines(t *testing.T, d *DB) (rows, distinctLines int) {
 
 func TestMigrateLogLineToPartitioned_ResumesAnInterruptedCopy(t *testing.T) {
 	d := openTestDB(t)
-	t.Cleanup(func() { restoreUnpartitionedLogLine(t, d) })
-	restoreUnpartitionedLogLine(t, d)
-	const n = 150_000
+	const n = 300
+	defer func(was int) { legacyCopyBatch = was }(legacyCopyBatch)
+	legacyCopyBatch = 200
 	seedLogLines(t, d, "LogLine", n)
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -281,9 +258,8 @@ func TestMigrateLogLineToPartitioned_ResumesAnInterruptedCopy(t *testing.T) {
 // An older server that died between its rename and its create left a regular
 // LogLine, made by the next boot, beside the legacy one.
 func TestMigrateLogLineToPartitioned_RenamedButNotCreated(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
-	t.Cleanup(func() { restoreUnpartitionedLogLine(t, d) })
-	restoreUnpartitionedLogLine(t, d)
 	seedLogLines(t, d, "LogLine", 100)
 	if _, err := d.ExecContext(context.Background(), `ALTER TABLE "LogLine" RENAME TO "LogLine_legacy"`); err != nil {
 		t.Fatal(err)
@@ -306,9 +282,8 @@ func TestMigrateLogLineToPartitioned_RenamedButNotCreated(t *testing.T) {
 }
 
 func TestInsertLogLines_CreatesAMissingDay(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
-	t.Cleanup(func() { restoreUnpartitionedLogLine(t, d) })
-	restoreUnpartitionedLogLine(t, d)
 	if err := d.MigrateLogLineToPartitioned(context.Background(), slog.Default()); err != nil {
 		t.Fatal(err)
 	}

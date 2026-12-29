@@ -12,6 +12,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 )
@@ -60,7 +61,7 @@ func (u *undoRecorder) RevertServiceSnapshot(_ context.Context, _, _ string, sna
 }
 
 func TestRevertRevisionUndoMode(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	start := time.Now().Add(-time.Hour).UTC()
 	for i, r := range []struct{ id, snap string }{

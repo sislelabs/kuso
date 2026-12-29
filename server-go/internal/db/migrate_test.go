@@ -79,6 +79,7 @@ func TestLoadMigrations(t *testing.T) {
 // + migrations, confirms SchemaMigration is populated, and that a second
 // run is a clean no-op (idempotent).
 func TestRunMigrations_AppliesAndRecords(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t) // skips without KUSO_TEST_PG_DSN
 	ctx := context.Background()
 
@@ -130,6 +131,7 @@ func TestRunMigrations_AppliesAndRecords(t *testing.T) {
 // error or double-apply. The advisory lock serialises them; the loser
 // blocks then no-ops. PG-backed (skips without KUSO_TEST_PG_DSN).
 func TestRunMigrations_ConcurrentPodsSerialise(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t) // openTestDB already ran migrations once
 	ctx := context.Background()
 
@@ -166,6 +168,7 @@ func TestRunMigrations_ConcurrentPodsSerialise(t *testing.T) {
 // clean no-op rather than a duplicate-key error. Guards the partial-retry
 // path. PG-backed.
 func TestApplyMigration_InsertOnConflict(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	// openTestDB doesn't truncate SchemaMigration (it holds the real
@@ -208,6 +211,7 @@ func TestApplyMigration_InsertOnConflict(t *testing.T) {
 }
 
 func TestMigrationState_ReadErrorIsNotAllPending(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()

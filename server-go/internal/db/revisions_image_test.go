@@ -7,6 +7,7 @@ import (
 )
 
 func TestListImageDeploysSince(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -32,6 +33,7 @@ func TestListImageDeploysSince(t *testing.T) {
 }
 
 func TestServiceRenames(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Millisecond)

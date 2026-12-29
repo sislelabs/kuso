@@ -10,6 +10,7 @@ import (
 // skipped them must not count as the service's errors on any reader, and
 // the readers must agree on the total.
 func TestErrorReadersHideNonRuntimeRows(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC()

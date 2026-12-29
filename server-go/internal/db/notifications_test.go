@@ -12,6 +12,7 @@ import (
 // never reached the DB and reverted on reload. PG-backed; skips without
 // KUSO_TEST_PG_DSN.
 func TestNotification_MentionsRoundTrip(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -73,6 +74,7 @@ func TestNotification_MentionsRoundTrip(t *testing.T) {
 // deliverViaChannel saw empty config and every send dead-lettered. The
 // generic "config" JSON column now carries the full map for all types.
 func TestNotification_ChannelConfigRoundTrip(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 

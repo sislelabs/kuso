@@ -22,6 +22,7 @@ import (
 	"kuso/server/internal/addons"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/trash"
@@ -43,7 +44,7 @@ func seedDyn(t *testing.T, dyn *dynamicfake.FakeDynamicClient, gvr schema.GroupV
 // Re-creating the name of something in the recycle bin says that the bin
 // holds it and how to restore or purge it, not a bare "already exists".
 func TestCreate_NameHeldByBin(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	if _, err := d.DB.Exec(`DELETE FROM "TrashItem"`); err != nil {
 		t.Fatal(err)
 	}

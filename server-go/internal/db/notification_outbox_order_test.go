@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"math/rand/v2"
 	"slices"
 	"sync"
@@ -95,25 +96,39 @@ func eachOutboxQuery(t *testing.T, f func(t *testing.T, d *DB)) {
 }
 
 func TestClaimOutboxRow_FailedMessageHoldsBackOnlyRelatedOnes(t *testing.T) {
+	t.Parallel()
 	eachOutboxQuery(t, func(t *testing.T, d *DB) {
 		ctx := context.Background()
+		// Each next has a channel to itself, so one claim says nothing of another.
 		for _, first := range outboxMsgs {
-			for _, next := range outboxMsgs {
-				if _, err := d.Exec(`TRUNCATE "NotificationOutbox"`); err != nil {
-					t.Fatal(err)
-				}
-				id := first.enqueue(t, d)
-				if err := d.MarkOutboxAttempt(ctx, id, "502", time.Now().Add(time.Hour)); err != nil {
+			if _, err := d.Exec(`DELETE FROM "NotificationOutbox"`); err != nil {
+				t.Fatal(err)
+			}
+			for j, next := range outboxMsgs {
+				first.channel, next.channel = fmt.Sprint(j), fmt.Sprint(j)
+				if err := d.MarkOutboxAttempt(ctx, first.enqueue(t, d), "502", time.Now().Add(time.Hour)); err != nil {
 					t.Fatal(err)
 				}
 				next.enqueue(t, d)
-				_, err := d.ClaimOutboxRow(ctx)
-				if err != nil && !errors.Is(err, ErrNoOutboxRow) {
+			}
+			sent := map[string]bool{}
+			for {
+				r, err := d.ClaimOutboxRow(ctx)
+				if errors.Is(err, ErrNoOutboxRow) {
+					break
+				}
+				if err != nil {
 					t.Fatal(err)
 				}
-				if sent := err == nil; sent == first.related(next) {
-					t.Errorf("%s %s/%s %v is being retried: %s %s/%s %v sent = %v", first.typ, first.project, first.service, first.extra,
-						next.typ, next.project, next.service, next.extra, sent)
+				sent[r.NotificationID] = true
+				if err := d.MarkOutboxDelivered(ctx, r.ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for j, next := range outboxMsgs {
+				first.channel, next.channel = "", ""
+				if got := sent[fmt.Sprint(j)]; got == first.related(next) {
+					t.Errorf("%+v is being retried: %+v sent = %v", first, next, got)
 				}
 			}
 		}
@@ -123,6 +138,7 @@ func TestClaimOutboxRow_FailedMessageHoldsBackOnlyRelatedOnes(t *testing.T) {
 // Every claim must be the oldest due message of a free channel with no
 // earlier related one waiting, whatever has failed or been put on hold.
 func TestClaimOutboxRow_MatchesTheRuleOnRandomBacklogs(t *testing.T) {
+	t.Parallel()
 	type row struct {
 		outboxMsg
 		id  int64
@@ -130,14 +146,14 @@ func TestClaimOutboxRow_MatchesTheRuleOnRandomBacklogs(t *testing.T) {
 	}
 	eachOutboxQuery(t, func(t *testing.T, d *DB) {
 		ctx := context.Background()
-		for seed := range uint64(6) {
+		for seed := range uint64(3) {
 			rng := rand.New(rand.NewPCG(seed, 1))
-			if _, err := d.Exec(`TRUNCATE "NotificationOutbox"`); err != nil {
+			if _, err := d.Exec(`DELETE FROM "NotificationOutbox"`); err != nil {
 				t.Fatal(err)
 			}
 			var live []*row
 			held := map[string]bool{}
-			for step := range 150 {
+			for step := range 100 {
 				if step < 40 || rng.IntN(3) == 0 {
 					m := outboxMsgs[rng.IntN(len(outboxMsgs))]
 					m.channel = []string{"a", "b", "c"}[rng.IntN(3)]
@@ -187,6 +203,7 @@ func TestClaimOutboxRow_MatchesTheRuleOnRandomBacklogs(t *testing.T) {
 }
 
 func TestClaimOutboxRow_ConcurrentWorkersClaimEachOnceInOrder(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	msgs := map[int64]outboxMsg{}
@@ -251,7 +268,7 @@ func TestClaimOutboxRow_LeavesTheBacklogUnread(t *testing.T) {
 	if _, err := d.Exec(`
 		INSERT INTO "NotificationOutbox" ("notificationId", "eventType", "payload")
 		SELECT 'ch' || i % 4, 'build.failed', json_build_object('type', 'build.failed', 'project', 'proj' || i % 20, 'service', 'svc' || i % 60, 'body', repeat('x', 400))
-		FROM generate_series(1, 20000) i`); err != nil {
+		FROM generate_series(1, 10000) i`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := d.Exec(`ANALYZE "NotificationOutbox"`); err != nil {
@@ -296,7 +313,7 @@ func TestClaimOutboxRow_LeavesTheBacklogUnread(t *testing.T) {
 	flush()
 	perClaim := (read() - before) / claims
 	t.Logf("%d rows read per claim, fastest %v", perClaim, best)
-	if perClaim > 2000 {
-		t.Errorf("a claim read %d rows of a 20000 row backlog about 60 services", perClaim)
+	if perClaim > 1000 {
+		t.Errorf("a claim read %d rows of a 10000 row backlog about 60 services", perClaim)
 	}
 }

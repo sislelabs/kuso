@@ -10,6 +10,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -31,7 +32,7 @@ func (p probeProjects) ListServices(_ context.Context, project string) ([]kube.K
 // S-3: a viewer may ask the instance-wide App about their own projects'
 // repos only.
 func TestRepoProbeNeedsARepoOfYourProject(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "probe-viewer", "p1", db.ProjectRoleViewer)
 	h := &GithubHandler{DB: d, Logger: discardLogger(), Projects: probeProjects{
 		"p1": {"https://github.com/acme/web.git", "git@github.com:acme/api"},

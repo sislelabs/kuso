@@ -8,6 +8,7 @@ import (
 )
 
 func TestProjectCost_DaysAndTotals(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `DELETE FROM "ProjectMetric"`); err != nil {

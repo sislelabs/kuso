@@ -8,13 +8,14 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 // AUTHZ-05: an OAuth sign-up with no grant and no instance role (pending)
 // must not reach repo probes or mint a personal token; a user with any
 // project grant, or the projects:create perm, still can.
 func TestPendingUserBlockedFromProbesAndTokens(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserNoGroup(t, d, "pending")
 	seedUserWithProjectRole(t, d, "member", "p1", db.ProjectRoleEditor)
 	seedUserNoGroup(t, d, "creator")

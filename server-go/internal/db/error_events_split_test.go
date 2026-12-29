@@ -10,6 +10,7 @@ import (
 // line of one write and an indented frame each became their own group.
 // Readers hide them; genuine repeats and unrelated neighbours stay.
 func TestErrorReadersHideSplitContinuations(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	t0 := time.Now().UTC().Add(-time.Hour).Truncate(time.Millisecond)

@@ -3,25 +3,17 @@ package db
 import (
 	"context"
 	"log/slog"
-	"os"
 	"strings"
 	"testing"
-	"time"
+	"testing/synctest"
 )
 
 // On a server whose default zone isn't UTC, naive timestamp strings bound
 // into TIMESTAMPTZ shifted by the offset: the outbox lease came out hours
 // in the past and a second worker re-claimed the row at once.
 func TestOpen_PinsSessionToUTC(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set; skipping postgres-backed test")
-	}
-	d, err := Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer d.Close()
+	t.Parallel()
+	d, dsn := openTestDSN(t)
 	var dbName string
 	if err := d.QueryRow(`SELECT current_database()`).Scan(&dbName); err != nil {
 		t.Fatal(err)
@@ -31,7 +23,7 @@ func TestOpen_PinsSessionToUTC(t *testing.T) {
 	}
 	defer d.Exec(`ALTER DATABASE "` + dbName + `" RESET timezone`)
 
-	d2, err := Open(dsn)
+	d2, err := OpenPrepared(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,16 +61,16 @@ func TestConnectIsBounded(t *testing.T) {
 			t.Errorf("withConnectTimeout(%q) = %q, want %q", in, got, want)
 		}
 	}
-	defer func(d time.Duration) { pingTimeout = d }(pingTimeout)
-	pingTimeout = 5 * time.Millisecond
-	n := 0
-	if err := pingWithBackoff(context.Background(), func(ctx context.Context) error {
-		if n++; n == 1 {
-			<-ctx.Done()
-			return ctx.Err()
+	synctest.Test(t, func(t *testing.T) {
+		n := 0
+		if err := pingWithBackoff(context.Background(), func(ctx context.Context) error {
+			if n++; n == 1 {
+				<-ctx.Done()
+				return ctx.Err()
+			}
+			return nil
+		}, slog.New(slog.DiscardHandler)); err != nil || n != 2 {
+			t.Errorf("err = %v after %d pings", err, n)
 		}
-		return nil
-	}, slog.New(slog.DiscardHandler)); err != nil || n != 2 {
-		t.Errorf("err = %v after %d pings", err, n)
-	}
+	})
 }

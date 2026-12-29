@@ -10,6 +10,7 @@ import (
 // The Errors tab mixed staging and production in one list: the endpoint
 // had no env filter, so staging noise read as production errors.
 func TestListErrorGroups_FiltersByEnv(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -39,6 +40,7 @@ func TestListErrorGroups_FiltersByEnv(t *testing.T) {
 // The sample is one real row, the newest of its group, and groups last seen
 // at the same moment page without repeats.
 func TestListErrorGroups_TiesAndPaging(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)

@@ -11,7 +11,12 @@
 #
 # Env: TEST_PG_PORT (preferred host port), TEST_PG_CONTAINER (session
 # container name), RUN (-run regexp), ARGS (extra go test flags),
-# TEST_TIMEOUT (go test -timeout, default 45m).
+# TEST_TIMEOUT (go test -timeout, default 10m), TEST_PG_DOCKER=1 (always the
+# container CI uses), TEST_PG_BIN (a Postgres bin directory).
+#
+# The server is a local Postgres 16 or newer when one is installed (a query
+# through Docker Desktop's port forward takes 20 times as long), else a
+# postgres:16-alpine container. Below, "container" means either.
 #
 # Each invocation gets its own database: on the session container when one
 # is up (created and dropped around the run), otherwise on a fresh container
@@ -35,30 +40,95 @@ port_in_use() {
 	(exec 3<>"/dev/tcp/127.0.0.1/$1") 2>/dev/null
 }
 
+# pg_bin prints the bin directory of a local Postgres to run, or nothing.
+pg_bin() {
+	[ "${TEST_PG_DOCKER:-}" = 1 ] && return 0
+	local d v
+	for d in "${TEST_PG_BIN:-}" "$(dirname "$(command -v initdb 2>/dev/null || echo /none/x)")" \
+		/opt/homebrew/opt/postgresql@1[6-9]/bin /usr/local/opt/postgresql@1[6-9]/bin /usr/lib/postgresql/1[6-9]/bin; do
+		[ -x "$d/initdb" ] && [ -x "$d/pg_ctl" ] && [ -x "$d/psql" ] || continue
+		v=$("$d/postgres" --version | sed 's/[^0-9]*\([0-9]*\).*/\1/')
+		[ "$v" -ge 16 ] || continue
+		echo "$d"
+		return 0
+	done
+}
+PGBIN=$(pg_bin)
+
+# A local server's data directory, port file and log.
+native_dir() { echo "${TMPDIR:-/tmp}/$1"; }
+
 running() {
+	if [ -n "$PGBIN" ]; then
+		"$PGBIN/pg_ctl" -D "$(native_dir "$1")/data" status >/dev/null 2>&1
+		return
+	fi
 	[ "$(docker container inspect -f '{{.State.Running}}' "$1" 2>/dev/null)" = "true" ]
 }
 
 host_port() {
+	if [ -n "$PGBIN" ]; then
+		cat "$(native_dir "$1")/port"
+		return
+	fi
 	docker port "$1" 5432/tcp | head -1 | sed 's/.*://'
 }
+
+remove() {
+	if [ -n "$PGBIN" ]; then
+		local dir
+		dir=$(native_dir "$1")
+		[ -f "$dir/port" ] || return 0
+		"$PGBIN/pg_ctl" -D "$dir/data" -m immediate stop >/dev/null 2>&1 || true
+		rm -rf "$dir"
+		return
+	fi
+	docker rm -fv "$1" >/dev/null 2>&1 || true
+}
+
+start_native() {
+	local name=$1 port=$2 dir i p
+	dir=$(native_dir "$name")
+	mkdir -p "$dir"
+	echo "$port" >"$dir/port"
+	"$PGBIN/initdb" -D "$dir/data" -U kuso -A trust -E UTF8 --no-locale --no-sync >"$dir/log" 2>&1
+	for i in $(seq 0 49); do
+		p=$((port + i))
+		port_in_use "$p" && continue
+		echo "$p" >"$dir/port"
+		if "$PGBIN/pg_ctl" -D "$dir/data" -l "$dir/log" -w -o "-p $p -c listen_addresses=127.0.0.1 -c unix_socket_directories= $PG_FLAGS" start >/dev/null 2>&1; then
+			PGHOST=127.0.0.1 PGPORT=$p "$PGBIN/createdb" -U kuso kuso_test
+			return 0
+		fi
+	done
+	cat "$dir/log" >&2
+	return 1
+}
+
+# Nothing here outlives a crash. 300 connections: every package at once.
+PG_FLAGS="-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c autovacuum=off -c max_connections=300"
 
 # start <name> <preferred port>: probes upward from the preferred port; a
 # concurrent start that wins the same port makes docker run fail with
 # "port is already allocated", which also moves us to the next one.
 start() {
 	local name=$1 port=$2 i
+	if [ -n "$PGBIN" ]; then
+		start_native "$name" "$port"
+		return
+	fi
 	for i in $(seq 0 49); do
 		local p=$((port + i))
 		port_in_use "$p" && continue
+		# shellcheck disable=SC2086
 		if docker run -d --name "$name" --label "$LABEL=$ROOT" \
 			-p "127.0.0.1:$p:5432" \
 			-e POSTGRES_USER=kuso -e POSTGRES_PASSWORD=kuso -e POSTGRES_DB=kuso_test \
-			"$IMAGE" -c fsync=off -c synchronous_commit=off -c full_page_writes=off >/dev/null 2>&1; then
+			$PG_IMAGE_ARGS "$IMAGE" $PG_FLAGS >/dev/null 2>&1; then
 			wait_ready "$name"
 			return 0
 		fi
-		docker rm -fv "$name" >/dev/null 2>&1 || true
+		remove "$name"
 	done
 	echo "no free host port in $port..$((port + 49))" >&2
 	return 1
@@ -77,6 +147,10 @@ wait_ready() {
 }
 
 psql_in() {
+	if [ -n "$PGBIN" ]; then
+		"$PGBIN/psql" -h 127.0.0.1 -p "$(host_port "$1")" -v ON_ERROR_STOP=1 -qAt -U kuso -d kuso_test -c "$2"
+		return
+	fi
 	docker exec "$1" psql -v ON_ERROR_STOP=1 -qAt -U kuso -d kuso_test -c "$2"
 }
 
@@ -84,7 +158,7 @@ cmd_up() {
 	if running "$SESSION"; then
 		say "session DB already up"
 	else
-		docker rm -fv "$SESSION" >/dev/null 2>&1 || true
+		remove "$SESSION"
 		start "$SESSION" "$BASE_PORT"
 	fi
 	local p
@@ -94,6 +168,15 @@ cmd_up() {
 }
 
 cmd_down() {
+	if [ -n "$PGBIN" ]; then
+		local d
+		for d in "$(native_dir "$SESSION")" "$(native_dir "$SESSION")"-run-*; do
+			[ -f "$d/port" ] || continue
+			remove "$(basename "$d")"
+			say "removed $d"
+		done
+		return 0
+	fi
 	local ids
 	ids=$(docker ps -aq --filter "label=$LABEL=$ROOT")
 	if [ -n "$ids" ]; then
@@ -106,6 +189,10 @@ cmd_down() {
 }
 
 cmd_status() {
+	if [ -n "$PGBIN" ]; then
+		running "$SESSION" && echo "$SESSION up on 127.0.0.1:$(host_port "$SESSION")"
+		return 0
+	fi
 	docker ps -a --filter "label=$LABEL=$ROOT" --format '{{.Names}}\t{{.Status}}\t{{.Ports}}'
 }
 
@@ -126,7 +213,7 @@ with_db() {
 	fi
 	cleanup() {
 		if [ "$ephemeral" = 1 ]; then
-			docker rm -fv "$server" >/dev/null 2>&1 || true
+			remove "$server"
 		else
 			# pgtestexec drops its per-package databases itself; this also
 			# catches the ones an interrupted run left behind.
@@ -167,9 +254,7 @@ build_exec() {
 
 go_test_flags() {
 	build_exec
-	# go test's own 10m per package is less than the route matrices take
-	# under -race on a busy machine.
-	GOFLAGS_EXTRA=(-race -timeout "${TEST_TIMEOUT:-45m}" -exec "$PGTESTEXEC")
+	GOFLAGS_EXTRA=(-race -timeout "${TEST_TIMEOUT:-10m}" -exec "$PGTESTEXEC")
 	[ -n "${RUN:-}" ] && GOFLAGS_EXTRA+=(-run "$RUN")
 	if [ -n "${ARGS:-}" ]; then
 		# shellcheck disable=SC2206

@@ -11,6 +11,7 @@ import (
 // token's jti (== the Token row id), so the bearer JWT stops
 // authenticating immediately instead of surviving until natural expiry.
 func TestDeleteUserToken_RevokesJTI(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -45,6 +46,7 @@ func TestDeleteUserToken_RevokesJTI(t *testing.T) {
 
 // TestDeleteToken_RevokesJTI is the admin-path counterpart.
 func TestDeleteToken_RevokesJTI(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -67,6 +69,7 @@ func TestDeleteToken_RevokesJTI(t *testing.T) {
 // TestDeleteToken_NotFound: deleting a missing token returns ErrNotFound
 // and writes no revocation row.
 func TestDeleteToken_NotFound(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.DeleteToken(ctx, "nope"); err != ErrNotFound {

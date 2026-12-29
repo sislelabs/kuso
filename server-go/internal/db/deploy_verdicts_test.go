@@ -8,6 +8,7 @@ import (
 )
 
 func TestDeployVerdicts(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	t0 := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -86,6 +87,7 @@ func TestDeployVerdicts(t *testing.T) {
 
 // Every environment's newest row, whatever sorts next to it.
 func TestLatestDeployVerdicts_EveryEnvironment(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if none, err := d.LatestDeployVerdicts(ctx); err != nil || len(none) != 0 {
@@ -117,6 +119,7 @@ func TestLatestDeployVerdicts_EveryEnvironment(t *testing.T) {
 }
 
 func TestNewErrorFingerprints(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	deploy := time.Now().UTC().Truncate(time.Minute).Add(-10 * time.Minute)
@@ -146,6 +149,7 @@ func TestNewErrorFingerprints(t *testing.T) {
 
 // npm logs "signal SIGTERM" as an error when a deploy stops the old pod.
 func TestNewErrorFingerprints_LeavesReplacedPodsOut(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", 43) + "-production" // the pod name loses part of the hash
 	for _, dep := range []string{"shop-web-production", long} {
 		d := openTestDB(t)
@@ -171,6 +175,7 @@ func TestNewErrorFingerprints_LeavesReplacedPodsOut(t *testing.T) {
 }
 
 func TestRequestSamples(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t).AsLogDB()
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `TRUNCATE "HttpRequest" RESTART IDENTITY`); err != nil {
@@ -196,6 +201,7 @@ func TestRequestSamples(t *testing.T) {
 }
 
 func TestSupersedeDeployVerdicts(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	t0 := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)

@@ -11,6 +11,7 @@ import (
 // row, claim it (verifies SKIP LOCKED works under concurrent
 // callers), mark delivered. Re-claim should now return ErrNoOutboxRow.
 func TestOutboxEnqueueClaimDeliver(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -57,6 +58,7 @@ func TestOutboxEnqueueClaimDeliver(t *testing.T) {
 // attempts++ + nextAttemptAt and prevents re-claim until the
 // scheduled time passes.
 func TestOutboxAttemptBumpsScheduling(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -100,6 +102,7 @@ func TestOutboxAttemptBumpsScheduling(t *testing.T) {
 // skipped by future claims — they're dead-letter, owned by the
 // operator dashboard.
 func TestOutboxCapStopsClaim(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -140,6 +143,7 @@ func TestOutboxCapStopsClaim(t *testing.T) {
 // the cutoff. Dead-letter rows (no deliveredAt) stay forever — the
 // audit trail belongs to the operator.
 func TestOutboxPruneDelivered(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 

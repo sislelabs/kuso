@@ -9,6 +9,7 @@ import (
 // A quiet env of a busy service must be found through an index on env,
 // not by reading every line of the service.
 func TestLogSearchEnvFilterUsesEnvIndex(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.BuildDeferredIndexes(ctx, nil); err != nil {

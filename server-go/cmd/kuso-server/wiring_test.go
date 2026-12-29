@@ -9,7 +9,6 @@ import (
 	"log/slog"
 	"maps"
 	"net/http/httptest"
-	"os"
 	"reflect"
 	"runtime"
 	"slices"
@@ -25,7 +24,7 @@ import (
 	kfake "k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/rest"
 
-	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/incidents"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/serverstate"
@@ -148,15 +147,7 @@ func (s *startedLoops) names(gate string) []string {
 // on, or a loop that no longer starts or moved out from under its lease,
 // otherwise just stops a feature silently.
 func TestWiring(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set")
-	}
-	database, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = database.Close() })
+	database := dbtest.Open(t)
 
 	key, err := rsa.GenerateKey(rand.Reader, 2048)
 	if err != nil {

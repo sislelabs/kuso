@@ -8,6 +8,7 @@ import (
 // A requeued (preempted) nightly scan frees the one running slot for a
 // waiting gate scan and runs again afterwards.
 func TestRequeueVulnScan_FreesSlotForGate(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	nightly, _, err := d.EnqueueVulnScan(ctx, VulnScanRequest{Digest: "sha256:n", ImageRef: "r/n@sha256:n", Reason: VulnReasonNightly})

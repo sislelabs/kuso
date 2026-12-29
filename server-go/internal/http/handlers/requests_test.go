@@ -18,6 +18,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -42,7 +43,7 @@ func TestRequestQuery(t *testing.T) {
 // A viewer of one project reads that project's requests and nobody else's,
 // however the service is spelled.
 func TestRequests_ProjectScoped(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	ldb := d.AsLogDB()
 	if _, err := d.ExecContext(ctx, `TRUNCATE "HttpRequest"`); err != nil {

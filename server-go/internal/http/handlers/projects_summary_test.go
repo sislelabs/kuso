@@ -17,6 +17,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 )
@@ -272,7 +273,7 @@ func TestProjectsSummary_DegradedCardRedactsRepoCreds(t *testing.T) {
 // receive p1 only — the batched endpoint enforces the same tenancy
 // filter as GET /api/projects.
 func TestProjectsSummary_TenancyFilter(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "u1", "p1", db.ProjectRoleViewer)
 
 	fake := newSummaryFake()
@@ -326,7 +327,7 @@ func TestProjectsSummary_Addons(t *testing.T) {
 // Home reads failed builds from the summary: only the newest build of the
 // branch production deploys counts, and not while a newer one runs.
 func TestProjectsSummary_FailedProductionBuild(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	h, fake, _ := newSummaryCacheRig(t)
 	h.DB = d
 	for _, p := range fake.projects {

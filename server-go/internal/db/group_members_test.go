@@ -9,6 +9,7 @@ import (
 // GET /api/groups/{id}/members (the roster the admin UI shows). PG-
 // backed; skips without KUSO_TEST_PG_DSN.
 func TestListGroupMembers(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 

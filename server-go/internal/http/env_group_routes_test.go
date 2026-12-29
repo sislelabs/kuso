@@ -14,6 +14,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -38,16 +39,8 @@ var envAddressings = []struct{ service, env string }{
 // fails with a 500 before resolving anything, so run it with a DB.
 func TestEveryServiceEnvRouteResolvesEnvGroups(t *testing.T) {
 	d, user := &db.DB{}, "root"
-	if dsn := os.Getenv("KUSO_TEST_PG_DSN"); dsn != "" {
-		var err error
-		if d, err = db.Open(dsn); err != nil {
-			t.Fatal(err)
-		}
-		t.Cleanup(func() { _ = d.Close() })
-		if _, err := d.ExecContext(t.Context(), `TRUNCATE "User" CASCADE`); err != nil {
-			t.Fatal(err)
-		}
-		d.EvictAllTenancy()
+	if os.Getenv("KUSO_TEST_PG_DSN") != "" {
+		d = dbtest.Open(t)
 		user = "owner"
 		if _, err := d.ExecContext(t.Context(), `INSERT INTO "User" (id, username, email, password, "isActive", provider, "createdAt", "updatedAt")
 			VALUES ('owner', 'owner', 'owner@example.com', 'h', true, 'local', NOW(), NOW())`); err != nil {

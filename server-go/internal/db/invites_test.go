@@ -24,6 +24,7 @@ func seedInvite(t *testing.T, d *DB, in CreateInviteInput) {
 // a conditional UPDATE that re-checks the cap under the row lock
 // (S-review Finding 6: the old read-check-increment raced past it).
 func TestRedeemInvite_ConcurrentCap(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	exp := time.Now().Add(time.Hour)
@@ -72,6 +73,7 @@ func TestRedeemInvite_ConcurrentCap(t *testing.T) {
 }
 
 func TestRedeemInvite_ClassifiesFailures(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -106,6 +108,7 @@ func TestRedeemInvite_ClassifiesFailures(t *testing.T) {
 // user INSERT and the seat claim must roll back with it (S-review
 // Finding 7: the old flow burned the seat before creating the user).
 func TestRedeemInviteNewUser_RollsBackOnUserConflict(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.CreateUser(ctx, CreateUserInput{
@@ -144,6 +147,7 @@ func TestRedeemInviteNewUser_RollsBackOnUserConflict(t *testing.T) {
 // (S-review Finding 7: it was advertised on the signup page but never
 // applied), together with membership and the redemption audit row.
 func TestRedeemInviteNewUser_AppliesRoleMembershipAndAudit(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.CreateGroup(ctx, "grp-t", "team", ""); err != nil {
@@ -187,6 +191,7 @@ func TestRedeemInviteNewUser_AppliesRoleMembershipAndAudit(t *testing.T) {
 
 // Group-less invites drop the user in pending so an admin can find them.
 func TestRedeemInviteNewUser_NoGroupFallsBackToPending(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	seedInvite(t, d, CreateInviteInput{ID: "inv-ng", Token: "tok-ng", MaxUses: 1})
@@ -207,6 +212,7 @@ func TestRedeemInviteNewUser_NoGroupFallsBackToPending(t *testing.T) {
 
 // An invite can raise but never lower a user's direct instance role.
 func TestRedeemInviteExistingUser_RoleIsUpgradeOnly(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.CreateUser(ctx, CreateUserInput{
@@ -235,6 +241,7 @@ func TestRedeemInviteExistingUser_RoleIsUpgradeOnly(t *testing.T) {
 
 // M6: an invite without project access signs people up to a dead end.
 func TestRedeemInviteNewUser_GrantsProjects(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.CreateInvite(ctx, CreateInviteInput{ID: "inv-p", Token: "tok-p", CreatedBy: "admin", MaxUses: 2,

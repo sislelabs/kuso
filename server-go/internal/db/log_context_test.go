@@ -10,6 +10,7 @@ import (
 // AfterID must return the rows immediately after the anchor (not the
 // newest rows), still newest-first like every other page.
 func TestLogDB_SearchLogsAfterID(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t).AsLogDB()
 	ctx := context.Background()
 	now := time.Now().UTC()
@@ -50,6 +51,7 @@ func TestLogDB_SearchLogsAfterID(t *testing.T) {
 }
 
 func TestGetErrorGroupDetail(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	base := time.Now().UTC().Truncate(time.Hour).Add(-2 * time.Hour)

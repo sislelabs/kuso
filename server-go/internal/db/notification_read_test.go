@@ -8,6 +8,7 @@ import (
 // The bell's read state was one global flag: one admin opening the bell
 // cleared the unread dot for every admin.
 func TestNotificationReadState_IsPerUser(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `DELETE FROM "Setting" WHERE key LIKE 'notifications.readUpTo.%'`); err != nil {
@@ -50,6 +51,7 @@ func TestNotificationReadState_IsPerUser(t *testing.T) {
 // counts and lists leave successes and plain notices out but keep alerts and
 // updates even at info severity.
 func TestNotificationAttentionFilter(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `DELETE FROM "NotificationEvent"`); err != nil {
@@ -99,6 +101,7 @@ func TestNotificationAttentionFilter(t *testing.T) {
 // The mobile project view fetched the newest 30 events globally and
 // filtered client-side, so a busy instance hid a quiet project's alerts.
 func TestListNotificationEventsInProject_FiltersBeforeTheLimit(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.InsertNotificationEvent(ctx, NotificationEvent{Type: "alert.fired", Title: "quiet-proj alert", Project: "quiet-proj", Severity: "error"}); err != nil {

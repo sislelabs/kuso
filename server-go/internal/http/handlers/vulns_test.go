@@ -17,6 +17,7 @@ import (
 	"kuso/server/internal/addons"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 )
@@ -65,7 +66,7 @@ const vulnDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 
 func vulnsTestDB(t *testing.T) *db.DB {
 	t.Helper()
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	wipe := func() {
 		_, _ = d.Exec(`TRUNCATE TABLE "VulnFinding", "VulnScan", "VulnImage", "VulnPolicy", "VulnIgnore", "VulnNotified" RESTART IDENTITY CASCADE`)
 		_, _ = d.Exec(`DELETE FROM "Setting" WHERE key LIKE 'vulnscan.%'`)

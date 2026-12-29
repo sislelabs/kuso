@@ -9,6 +9,7 @@ import (
 // The planner may turn a plain NOT EXISTS into a hash anti-join on pod,
 // quadratic in the errors per pod; it must stay a per-row probe.
 func TestHideSplitContinuationIsNotAnAntiJoin(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	rows, err := d.QueryContext(context.Background(), `EXPLAIN SELECT 1 FROM "ErrorEvent" e
 		WHERE project = 'p' AND service = 'p-s' AND `+hideSplitContinuation)

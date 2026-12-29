@@ -8,13 +8,14 @@ import (
 	"testing"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/serverstate"
 )
 
 // An insecure JWT secret is one standing condition: one item however many
 // boots alerted about it, gone once the secret is fixed.
 func TestNeeds_InsecureJWTIsOneItem(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	problem := "JWT_SECRET is the public dev secret from KUSO_INSECURE_SECRETS=1; anyone can forge admin tokens"
 	for _, e := range []db.NotificationEvent{

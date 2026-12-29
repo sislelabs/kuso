@@ -3,26 +3,16 @@ package errorscan
 import (
 	"context"
 	"log/slog"
-	"os"
 	"testing"
 	"time"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 func openTestDB(t *testing.T) *db.DB {
 	t.Helper()
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set; skipping postgres-backed test")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	if _, err := d.DB.Exec(`TRUNCATE TABLE "LogLine", "ErrorEvent", "ErrorScannerState" RESTART IDENTITY`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	d := dbtest.Open(t)
 	t.Cleanup(func() { _ = d.Close() })
 	return d
 }

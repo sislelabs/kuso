@@ -19,6 +19,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/runs"
@@ -38,7 +39,7 @@ type envScopeFixture struct {
 // web's env "qa2".
 func newEnvScopeFixture(t *testing.T) *envScopeFixture {
 	t.Helper()
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedInstanceAdmin(t, d, "root")
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList",
@@ -232,7 +233,7 @@ func TestEnvLimitedMetadataIsMasked(t *testing.T) {
 // the caller's words for it.
 func TestEnvLimitedTokenReadsOnlyItsRows(t *testing.T) {
 	f := newEnvScopeFixture(t)
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedInstanceAdmin(t, d, "root")
 	ldb := d.AsLogDB()
 	ctx := t.Context()

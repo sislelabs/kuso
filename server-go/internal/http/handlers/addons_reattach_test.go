@@ -20,13 +20,14 @@ import (
 	"kuso/server/internal/addons"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
 // Bringing back kept data takes a project admin and the typed name; data
 // kuso can't tie to this project takes an instance admin.
 func TestReattachAddon_Authorization(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed", "p1", db.ProjectRoleEditor)
 	seedUserWithProjectRole(t, d, "pa", "p1", db.ProjectRoleAdmin)
 

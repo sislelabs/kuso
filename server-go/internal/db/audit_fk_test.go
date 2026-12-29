@@ -8,6 +8,7 @@ import (
 // Agent and remediation entries carry actor "system"/"1", which is no
 // User row. The Audit.user FK used to reject them, losing the entry.
 func TestAudit_AcceptsNonUserActor(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	if _, err := d.ExecContext(context.Background(), `
 INSERT INTO "Audit" (timestamp, severity, action, namespace, phase, app, pipeline, resource, message, "user", "createdAt", "updatedAt")
@@ -18,6 +19,7 @@ VALUES (now(), 'normal', 'remediate', 'kuso', '', '', 'p', 'env', 'auto-restart'
 
 // Deleting a user must not erase what they did.
 func TestDeleteUser_KeepsAuditTrail(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	seedUser(t, d, "user-1")

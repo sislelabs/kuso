@@ -8,6 +8,7 @@ import (
 )
 
 func TestNeedsDismissals_SetReplaceDelete(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	seedUser(t, d, "u1")
@@ -31,6 +32,7 @@ func TestNeedsDismissals_SetReplaceDelete(t *testing.T) {
 }
 
 func TestVolumeUsage_HourBucketFirstWinsAndPrunes(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `DELETE FROM "VolumeUsage"`); err != nil {
@@ -70,6 +72,7 @@ func TestVolumeUsage_HourBucketFirstWinsAndPrunes(t *testing.T) {
 // SC-2: the cap on latest builds cut whole projects off by name once there
 // were more than 2,000 (project, service, branch) groups.
 func TestListLatestUnsucceededBuilds_LateProjectsKeepTheirFailures(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `DELETE FROM "BuildRecord"`); err != nil {
@@ -121,6 +124,7 @@ func TestListLatestUnsucceededBuilds_LateProjectsKeepTheirFailures(t *testing.T)
 }
 
 func TestListLatestUnsucceededBuilds_TiesAndOldGroups(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `

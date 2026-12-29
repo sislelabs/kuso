@@ -2,58 +2,48 @@ package db
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
+
+	"kuso/server/internal/db/pgtest"
 )
 
-// openTestDB opens a connection to a test Postgres database. The DSN
-// is taken from KUSO_TEST_PG_DSN; when unset, the test is skipped so
-// `go test ./...` keeps working without a running Postgres. CI sets
-// the DSN against an ephemeral container.
-//
-// Each test gets its own schema-namespaced view by truncating every
-// table in t.Cleanup. Faster than tearing the DB down and back up.
-func openTestDB(t *testing.T) *DB {
-	t.Helper()
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set; skipping postgres-backed test")
-	}
+// testTemplate is the migrated schema without the rows migrations seed.
+var testTemplate = pgtest.New("db", func(dsn string) error {
 	d, err := Open(dsn)
 	if err != nil {
-		t.Fatalf("Open: %v", err)
+		return err
 	}
-	// Wipe state from any previous test. ORDER matters because of FK
-	// constraints; rely on TRUNCATE … CASCADE so we don't have to
-	// list dependencies.
-	if _, err := d.DB.Exec(`
-		TRUNCATE TABLE
-			"_PermissionToToken", "_PermissionToRole", "_UserToUserGroup",
-			"InviteRedemption", "Invite",
-			"NotificationOutbox", "NotificationEvent", "ProjectNotificationMute", "UptimeState", "DeployVerdict",
-			"VulnFinding", "VulnScan", "VulnImage", "VulnPolicy", "VulnIgnore", "VulnNotified", "BuildLog", "BuildRecord", "AlertRule", "UserProjectPref", "Incident", "ReleaseRehearsal",
-			"NodeMetric", "LogLine", "SSHKey",
-			"OAuthState", "ErrorEvent", "ErrorScannerState",
-			"Audit", "RevokedToken", "UserTokenInvalidation", "Token", "Permission",
-			"Notification", "GithubInstallation", "GithubUserLink",
-			"User", "UserGroup", "Role"
-		RESTART IDENTITY CASCADE
-	`); err != nil {
-		t.Fatalf("truncate: %v", err)
+	defer d.Close()
+	if _, err := d.Exec(`TRUNCATE "AlertRule"`); err != nil {
+		return err
 	}
-	if _, err := d.DB.Exec(`DELETE FROM "Setting" WHERE key = 'auth.oauthBootstrapConsumed'`); err != nil {
-		t.Fatalf("reset oauth bootstrap marker: %v", err)
-	}
-	if err := d.BuildDeferredIndexes(context.Background(), nil); err != nil {
-		t.Fatalf("BuildDeferredIndexes: %v", err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	return d.BuildDeferredIndexes(context.Background(), nil)
+})
+
+// openTestDB opens a clean migrated database, private to t. Skips without
+// KUSO_TEST_PG_DSN.
+func openTestDB(t *testing.T) *DB {
+	t.Helper()
+	d, _ := openTestDSN(t)
 	return d
 }
 
+// openTestDSN is openTestDB for a test that connects again.
+func openTestDSN(t *testing.T) (*DB, string) {
+	t.Helper()
+	dsn := testTemplate.DSN(t)
+	d, err := OpenPrepared(dsn)
+	if err != nil {
+		t.Fatalf("OpenPrepared: %v", err)
+	}
+	t.Cleanup(func() { _ = d.Close() })
+	return d, dsn
+}
+
 func TestOpen_TurnsJITOffUnlessTheRoleSetsIt(t *testing.T) {
-	d := openTestDB(t)
+	t.Parallel()
+	d, dsn := openTestDSN(t)
 	ctx := context.Background()
 	jit := func(d *DB) (v string) {
 		t.Helper()
@@ -73,7 +63,7 @@ func TestOpen_TurnsJITOffUnlessTheRoleSetsIt(t *testing.T) {
 	}
 	set("on")
 	t.Cleanup(func() { set("off") })
-	d2, err := Open(os.Getenv("KUSO_TEST_PG_DSN"))
+	d2, err := Open(dsn)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,6 +74,7 @@ func TestOpen_TurnsJITOffUnlessTheRoleSetsIt(t *testing.T) {
 }
 
 func TestOpen_AppliesSchemaIdempotently(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 
 	// Re-applying the schema must not error — Open is idempotent.
@@ -102,6 +93,7 @@ func TestOpen_AppliesSchemaIdempotently(t *testing.T) {
 }
 
 func TestUserLookup_RoundTrip(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 
@@ -158,6 +150,7 @@ INSERT INTO "_PermissionToRole" ("A", "B") VALUES ('p1', 'r1'), ('p2', 'r1')`); 
 }
 
 func TestFindUserByUsername_NotFound(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	if _, err := d.FindUserByUsername(context.Background(), "ghost"); err == nil {
 		t.Fatal("expected ErrNotFound for missing user")
@@ -165,6 +158,7 @@ func TestFindUserByUsername_NotFound(t *testing.T) {
 }
 
 func TestUpdateUserLogin_Persists(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)

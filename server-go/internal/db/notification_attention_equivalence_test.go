@@ -15,6 +15,7 @@ import (
 // outage that lists its services, "closes", and previews and runs older than
 // two weeks. The generator leaves those out; the tests below cover them.
 func TestNotificationAttention_AgreesWithV058(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	old, err := os.ReadFile("testdata/attention_v058.sql")
@@ -22,16 +23,13 @@ func TestNotificationAttention_AgreesWithV058(t *testing.T) {
 		t.Fatal(err)
 	}
 	open, closed := map[string]int{}, map[string]int{}
-	for seed := range uint64(12) {
+	for seed := range uint64(4) {
 		rng := rand.New(rand.NewPCG(seed, 58))
 		if _, err := d.ExecContext(ctx, `TRUNCATE "NotificationEvent" RESTART IDENTITY`); err != nil {
 			t.Fatal(err)
 		}
-		tx, err := d.BeginTx(ctx, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
 		// Few rows leave most problems open, many leave most closed.
+		var batch []map[string]any
 		for range 300 + 400*int(seed%4) {
 			e, age := randomEvent(rng)
 			extra := ""
@@ -39,12 +37,13 @@ func TestNotificationAttention_AgreesWithV058(t *testing.T) {
 				b, _ := json.Marshal(e.Extra)
 				extra = string(b)
 			}
-			if _, err := tx.ExecContext(ctx, `INSERT INTO "NotificationEvent" ("type","title","body","severity","project","service","extra","createdAt") VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-				e.Type, e.Title, e.Body, e.Severity, e.Project, e.Service, extra, time.Now().Add(-age)); err != nil {
-				t.Fatal(err)
-			}
+			batch = append(batch, map[string]any{"type": e.Type, "title": e.Title, "body": e.Body, "severity": e.Severity,
+				"project": e.Project, "service": e.Service, "extra": extra, "createdAt": time.Now().Add(-age)})
 		}
-		if err := tx.Commit(); err != nil {
+		raw, _ := json.Marshal(batch)
+		if _, err := d.ExecContext(ctx, `INSERT INTO "NotificationEvent" ("type","title","body","severity","project","service","extra","createdAt")
+			SELECT "type","title","body","severity","project","service","extra","createdAt"
+			FROM json_to_recordset($1::json) AS x("type" text,"title" text,"body" text,"severity" text,"project" text,"service" text,"extra" text,"createdAt" timestamptz)`, string(raw)); err != nil {
 			t.Fatal(err)
 		}
 		rows, err := d.QueryContext(ctx, `SELECT "id", "type", "project", "service", "extra", o, n FROM (

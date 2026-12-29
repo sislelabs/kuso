@@ -9,6 +9,7 @@ import (
 // The byte-budget prune must take the OLDEST rows, and the stats it is
 // driven by must see the table. PG-backed.
 func TestPruneOldestLogs_DeletesOldestFirst(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.ExecContext(ctx, `DELETE FROM "LogLine"`); err != nil {

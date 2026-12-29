@@ -12,6 +12,7 @@ import (
 // ORDER BY id DESC with only `ts < until` reads the whole newer part of
 // the table before the first match.
 func TestLogDB_SearchLogsUntilSkipsNewerRows(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t).AsLogDB()
 	ctx := context.Background()
 	base := time.Now().UTC().Add(-48 * time.Hour).Truncate(time.Second)
@@ -73,6 +74,7 @@ func rowsRemovedByFilter(v any) int {
 // Concurrent flushes commit slightly out of ts order. A line stamped
 // before until that lands after lines stamped just past it is still found.
 func TestLogDB_SearchLogsUntilKeepsLateRows(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t).AsLogDB()
 	ctx := context.Background()
 	until := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)

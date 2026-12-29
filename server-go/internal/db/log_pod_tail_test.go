@@ -12,6 +12,7 @@ import (
 // pods ("<job>-xxxxx") count — not a sibling Job whose name extends it,
 // not the service's web pods, not lines from before the Job existed.
 func TestPodLogTail(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t).AsLogDB()
 	ctx := context.Background()
 	t0 := time.Now().Add(-10 * time.Minute).UTC()

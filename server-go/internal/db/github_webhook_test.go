@@ -11,6 +11,7 @@ import (
 // records the delivery after its dispatch succeeded, so the check must not
 // record anything itself.
 func TestGithubDeliveryHandled_DoesNotRecord(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	// openTestDB does not truncate GithubWebhookDelivery.

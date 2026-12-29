@@ -14,6 +14,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 )
@@ -41,7 +42,7 @@ func (f *auditTrailSvc) EnrichServiceWithManagedSecretKeys(context.Context, stri
 // (the Deployments tab's audit card reads by app), not only as a generic
 // route row with no service.
 func TestRevertAndCreateAuditTheService(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	aud := audit.New(ctx, d)
 	start := time.Now().Add(-time.Hour).UTC()

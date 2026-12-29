@@ -8,6 +8,7 @@ import (
 
 // The bin shows who deleted an item by username, not by user id.
 func TestTrash_DeletedByName(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.DB.Exec(`DELETE FROM "TrashItem"`); err != nil {

@@ -20,6 +20,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 )
 
@@ -155,7 +156,7 @@ func TestWSTicketDiesWithItsParentToken(t *testing.T) {
 
 // CON-12: resolving groups at the same time used to lose marks.
 func TestResolveErrorGroups_Concurrent(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList"})
 	for gvr, obj := range map[schema.GroupVersionResource]map[string]any{

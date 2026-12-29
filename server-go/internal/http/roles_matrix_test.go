@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 // Project routes that refuse an editor: they read secrets, run code of the
@@ -69,20 +69,7 @@ const routeBody = `{"name":"x","key":"K","value":"v","command":["a"],"branch":"m
 //
 // A new route fails until it is put on the right side of each.
 func TestProjectRouteMinimumRoles(t *testing.T) {
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	for _, q := range []string{`TRUNCATE "User" CASCADE`, `TRUNCATE "ProjectGrant" CASCADE`} {
-		if _, err := d.Exec(q); err != nil {
-			t.Fatal(err)
-		}
-	}
+	d := dbtest.Open(t)
 	g := newEnvScopeRigDB(t, d)
 	open := false
 	g.iss.SetProductionPolicy(func(context.Context) (bool, error) { return open, nil })
@@ -102,9 +89,7 @@ func TestProjectRouteMinimumRoles(t *testing.T) {
 		if _, err := d.AddProjectGrant(t.Context(), grant.project, who, "", grant.role); err != nil {
 			t.Fatal(err)
 		}
-		if toks[who], err = g.iss.Sign(auth.Claims{UserID: who, Username: who}); err != nil {
-			t.Fatal(err)
-		}
+		toks[who] = g.session(t, who, nil)
 	}
 	var routes []route
 	for _, rt := range allRoutes(t, g.r) {

@@ -2,32 +2,13 @@ package db_test
 
 import (
 	"context"
-	"os"
 	"testing"
 
-	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
-// pgDSN is the test-only DSN. Empty → tests skip. CI sets this to an
-// ephemeral container; locally you can run a one-shot
-//
-//	docker run --rm -e POSTGRES_PASSWORD=t -p 5432:5432 -d postgres:16
-//	export KUSO_TEST_PG_DSN="postgres://postgres:t@localhost:5432/postgres?sslmode=disable"
-func pgDSN(t *testing.T) string {
-	t.Helper()
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set; skipping postgres-backed test")
-	}
-	return dsn
-}
-
 func TestStats_WriteErrors(t *testing.T) {
-	d, err := db.Open(pgDSN(t))
-	if err != nil {
-		t.Fatalf("Open: %v", err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	ctx := context.Background()
 
 	t.Run("StaysZeroOnSuccess", func(t *testing.T) {

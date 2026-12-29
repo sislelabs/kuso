@@ -7,8 +7,9 @@
 //
 // With KUSO_TEST_PG_DSN set it creates <db>_<pid>_<n> on the same server
 // (a superuser DSN), points KUSO_TEST_PG_DSN at it for the child, and drops
-// it afterwards. Without the DSN it just runs the binary. Test-only: nothing
-// in the server depends on it.
+// it afterwards. The template that internal/db/pgtest clones for each test is
+// shared by the whole run and stays on the server. Without the DSN it just
+// runs the binary. Test-only: nothing in the server depends on it.
 package main
 
 import (
@@ -21,7 +22,6 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
-	"strings"
 	"syscall"
 
 	"github.com/lib/pq"
@@ -36,16 +36,25 @@ func main() {
 	if dsn == "" {
 		os.Exit(run(os.Args[1:], nil))
 	}
+	// One go test is one parent process.
+	shared := fmt.Sprintf("KUSO_TEST_PG_SHARED=%s_run%d %s", parentDB(dsn), os.Getppid(), dsn)
 	child, drop, err := createDB(dsn)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "pgtestexec: %v\n", err)
 		os.Exit(1)
 	}
-	code := run(os.Args[1:], []string{"KUSO_TEST_PG_DSN=" + child})
+	code := run(os.Args[1:], []string{"KUSO_TEST_PG_DSN=" + child, shared})
 	if err := drop(); err != nil {
 		fmt.Fprintf(os.Stderr, "pgtestexec: %v\n", err)
 	}
 	os.Exit(code)
+}
+
+func parentDB(dsn string) string {
+	if u, err := url.Parse(dsn); err == nil && len(u.Path) > 1 {
+		return u.Path[1:]
+	}
+	return "kuso_test"
 }
 
 func createDB(dsn string) (string, func() error, error) {
@@ -60,13 +69,9 @@ func createDB(dsn string) (string, func() error, error) {
 		u.RawQuery = q.Encode()
 		dsn = u.String()
 	}
-	parent := strings.TrimPrefix(u.Path, "/")
-	if parent == "" {
-		parent = "kuso_test"
-	}
 	var b [3]byte
 	_, _ = rand.Read(b[:])
-	name := fmt.Sprintf("%s_%d_%s", parent, os.Getpid(), hex.EncodeToString(b[:]))
+	name := fmt.Sprintf("%s_%d_%s", parentDB(dsn), os.Getpid(), hex.EncodeToString(b[:]))
 	admin, err := sql.Open("postgres", dsn)
 	if err != nil {
 		return "", nil, err
@@ -78,8 +83,27 @@ func createDB(dsn string) (string, func() error, error) {
 	u.Path = "/" + name
 	drop := func() error {
 		defer admin.Close()
-		if _, err := admin.Exec(`DROP DATABASE IF EXISTS ` + pq.QuoteIdentifier(name) + ` WITH (FORCE)`); err != nil {
+		// internal/db/pgtest names its clones after this database.
+		rows, err := admin.Query(`SELECT datname FROM pg_database WHERE datname = $1 OR starts_with(datname, $1 || '_')`, name)
+		if err != nil {
 			return fmt.Errorf("drop database %s: %w", name, err)
+		}
+		defer rows.Close()
+		var names []string
+		for rows.Next() {
+			var n string
+			if err := rows.Scan(&n); err != nil {
+				return err
+			}
+			names = append(names, n)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		for _, n := range names {
+			if _, err := admin.Exec(`DROP DATABASE IF EXISTS ` + pq.QuoteIdentifier(n) + ` WITH (FORCE)`); err != nil {
+				return fmt.Errorf("drop database %s: %w", n, err)
+			}
 		}
 		return nil
 	}

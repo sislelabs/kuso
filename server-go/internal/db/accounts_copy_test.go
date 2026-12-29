@@ -58,6 +58,7 @@ func wantCopied(t *testing.T, d *DB, step string, want map[string]int) {
 }
 
 func TestAccountCopies_FollowEveryWrite(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	must := func(step string, err error) {
@@ -117,6 +118,7 @@ func TestAccountCopies_FollowEveryWrite(t *testing.T) {
 // A database that already has accounts, and one whose copies are stale
 // because an older dump was restored over it, both end up matching.
 func TestAccountCopies_Backfill(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.BootstrapAdmin(ctx, "root", "", "h"); err != nil {
@@ -152,6 +154,7 @@ func TestAccountCopies_Backfill(t *testing.T) {
 
 // Two writers granting to one role at once: the copy holds both grants.
 func TestAccountCopies_ConcurrentGrants(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.CreateRole(ctx, "r1", "deployer", "", nil); err != nil {

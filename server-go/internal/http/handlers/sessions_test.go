@@ -18,6 +18,7 @@ import (
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 func TestPlanUndoCollapsesVariableChanges(t *testing.T) {
@@ -99,7 +100,7 @@ func TestNotUndoable(t *testing.T) {
 // first, collapses its variable changes, leaves a resource someone else
 // changed afterwards alone, and lists what it can't take back.
 func TestSessionUndo(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	project := "sess" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	session := "claude-code:" + project
@@ -217,7 +218,7 @@ func TestSessionUndoStepReasonIsText(t *testing.T) {
 // them), and an instance admin's undo takes back only their own changes
 // unless they ask for everyone's.
 func TestSessionUndoIsTheCallersOwn(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	project := "own" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	tokOnly, mixed, shared, setup := "claude-code:"+project+"-t", "claude-code:"+project+"-m", "claude-code:"+project+"-s", "claude-code:"+project+"-u"
@@ -320,7 +321,7 @@ func TestSessionUndoIsTheCallersOwn(t *testing.T) {
 // listing the secret as left as it is; an environment's own secret keeps
 // no earlier value and still is.
 func TestSessionUndoPlansSecretsPerKey(t *testing.T) {
-	d := openTestDB(t)
+	d := dbtest.Open(t)
 	ctx := context.Background()
 	project := "sec" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	session := "claude-code:" + project

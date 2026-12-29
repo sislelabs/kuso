@@ -18,6 +18,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	httphandlers "kuso/server/internal/http/handlers"
 	"kuso/server/internal/kube"
 )
@@ -28,15 +29,7 @@ import (
 // token of a project admin.
 func readPostRig(t *testing.T) (*envScopeRig, *db.DB, map[string]string) {
 	t.Helper()
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
+	d := dbtest.Open(t)
 	for _, q := range []string{`TRUNCATE "User" CASCADE`, `TRUNCATE "ProjectGrant" CASCADE`} {
 		if _, err := d.Exec(q); err != nil {
 			t.Fatal(err)

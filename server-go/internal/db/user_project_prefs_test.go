@@ -6,6 +6,7 @@ import (
 )
 
 func TestUserProjectPrefs_StarFolderLifecycle(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	const uid = "user-1"
@@ -103,6 +104,7 @@ func TestUserProjectPrefs_StarFolderLifecycle(t *testing.T) {
 // row), while a starred+filed project keeps its row (loses only the
 // folder). Otherwise stale rows resurface as a phantom "Unfiled" section.
 func TestRenameUserFolder_UnfileDeletesUnstarredRows(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	const uid = "user-unfile"
