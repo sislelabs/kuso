@@ -17,6 +17,7 @@ import {
   backupSummary,
   backupsListState,
   isBackupsNotConfigured,
+  partialBackupNote,
 } from "@/features/addons";
 import {
   useAddons,
@@ -149,6 +150,15 @@ function BackupsHeader({
 // The list endpoint caps at 200 objects (handlers/backups.go); hitting
 // the cap means older ones were cut off.
 const BACKUP_LIST_CAP = 200;
+
+const RESTORE_NOTES: Record<string, string> = {
+  clickhouse: "Tables the backup holds are dropped and loaded again, others stay. Stop the apps that write to it first.",
+  meilisearch: "Each index is replaced once its copy is complete. Indexes the backup doesn't hold stay.",
+  nats: "Streams the backup holds are deleted and loaded again, with their consumers. Others stay.",
+  redpanda:
+    "Topics the backup holds are deleted and loaded again, with their consumer groups' positions. Stop every producer and consumer first.",
+  rabbitmq: "Queues, exchanges, users and policies that are missing are made again. Messages aren't part of a backup.",
+};
 
 export function BackupsTab({ project, addon }: { project: string; addon: string }) {
   const qc = useQueryClient();
@@ -498,6 +508,7 @@ function ConfirmRestore({
             {kind === "mysql" && (
               <p className="text-[var(--text-tertiary)]">Tables the backup doesn&apos;t hold stay.</p>
             )}
+            {kind && RESTORE_NOTES[kind] && <p className="text-[var(--text-tertiary)]">{RESTORE_NOTES[kind]}</p>}
             {kind === "s3" && (
               <p className="text-[var(--text-tertiary)]">
                 Objects of the same name are replaced, others stay. Object tags and older versions aren&apos;t part of a
@@ -595,6 +606,7 @@ function BackupScheduleEditor({
   noWrite: string;
 }) {
   const qc = useQueryClient();
+  const kind = thisAddon?.spec.kind ?? "";
   const initialSchedule = thisAddon?.spec.backup?.schedule ?? "";
   const initialRetention = thisAddon?.spec.backup?.retentionDays ?? 14;
   const { form, setForm, reset, draft, markSaved } = useStoredForm(
@@ -693,6 +705,10 @@ function BackupScheduleEditor({
               : `Each run deletes backups older than ${retentionNum} day${retentionNum === 1 ? "" : "s"} from S3. 0 keeps them forever.`}
           </p>
         </div>
+        )}
+
+        {enabled && partialBackupNote(kind) && (
+          <p className="text-xs text-[var(--text-tertiary)]">{partialBackupNote(kind)}</p>
         )}
 
         <div className="flex items-center justify-end gap-2 pt-1">

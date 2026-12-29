@@ -55,7 +55,7 @@ const (
 
 // s3AdminImage gets the MinIO root credentials. Same image as the chart's
 // init Job; both pinned by hack/release.sh.
-const s3AdminImage = "pgsty/mc:RELEASE.2026-10-26T00-00-00Z@sha256:ce62c9053c69ce12a527a322345b5ad9f44b5f8a7b8189f82e516f2e3f30f1d8"
+const s3AdminImage = "pgsty/mc:RELEASE.2026-12-26T00-00-00Z@sha256:20164e69395ae07edfb81e9a5160cda33e36e86cdfabba6f11b7c3b8e5b5c8af"
 
 // s3AdminJobTimeout bounds how long the API waits for the MinIO admin Job.
 var s3AdminJobTimeout = 2 * time.Minute

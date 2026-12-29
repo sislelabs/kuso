@@ -37,7 +37,8 @@ describe("BACKUP_KINDS", () => {
     expect([...BACKUP_KINDS].sort()).toEqual([...kinds.matchAll(/"([^"]+)"/g)].map((m) => m[1]).sort());
   });
   it("says so for every other kind", () => {
-    expect(noBackupNote("clickhouse")).toMatch(/Not backed up/);
+    expect(noBackupNote("mailpit")).toMatch(/Not backed up/);
+    expect(noBackupNote("clickhouse")).toBeUndefined();
     expect(noBackupNote("mysql")).toBeUndefined();
     expect(backupNowState({ ...pg({ backup: { schedule: "0 3 * * *", retentionDays: 14 } }), spec: { project: "p", kind: "mysql", backup: { schedule: "0 3 * * *", retentionDays: 14 } } } as KusoAddon, { canWrite: true, list: ok([]) }).enabled).toBe(true);
   });

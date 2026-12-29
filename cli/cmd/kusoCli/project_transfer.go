@@ -23,6 +23,7 @@ var (
 	exportLegacyOut string
 	importInFile    string
 	importPolicy    string
+	importYes       bool
 )
 
 var projectExportArchiveCmd = &cobra.Command{
@@ -85,7 +86,8 @@ Conflict handling (--policy):
   overwrite  Delete the existing project first. DESTRUCTIVE. The archive
              is checked before anything is deleted, and the data of the
              project's addons is kept for the imported ones. If it stops
-             halfway, run the same import again.
+             halfway, run the same import again. Asks first; --yes skips
+             the question, and is required when the archive is piped in.
 
 Domains in the spec are preserved as-is. If the destination cluster
 already serves traffic for one of those hostnames, you'll have a clash
@@ -93,11 +95,17 @@ once the imported ingress goes live — the importer doesn't second-guess
 you, the operator is expected to plan DNS cutover separately.`,
 	Example: `  kuso project import --in shop.tar.gz
   kuso project import --in shop.tar.gz --policy rename
-  cat shop.tar.gz | kuso project import --policy overwrite`,
+  cat shop.tar.gz | kuso project import --policy overwrite --yes`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
+		}
+		if importPolicy == "overwrite" {
+			prompt := "Delete the project this archive replaces, then import? What was added to it since the export is LOST."
+			if err := confirmDestructive(importYes, prompt); err != nil {
+				return err
+			}
 		}
 		var data []byte
 		var err error
@@ -154,6 +162,7 @@ func init() {
 	projectImportCmd.Flags().StringVarP(&importInFile, "in", "i", "", "input tarball (default: stdin)")
 	projectImportCmd.Flags().StringVar(&importPolicy, "policy", "error",
 		"conflict handling: error | rename | overwrite")
+	projectImportCmd.Flags().BoolVarP(&importYes, "yes", "y", false, "skip the confirmation prompt of --policy overwrite")
 
 	projectCmd.AddCommand(projectExportArchiveCmd)
 	projectCmd.AddCommand(projectImportCmd)

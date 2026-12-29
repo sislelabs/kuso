@@ -85,11 +85,5 @@ func envReadsConn(envFrom []string, vars []kube.KusoEnvVar, connName string) boo
 	if slices.Contains(envFrom, connName) {
 		return true
 	}
-	for _, v := range vars {
-		ref, _ := v.ValueFrom["secretKeyRef"].(map[string]any)
-		if name, _ := ref["name"].(string); name == connName {
-			return true
-		}
-	}
-	return false
+	return len(varsReading(vars, connName)) > 0
 }

@@ -178,3 +178,27 @@ func TestGrouper_SeedWorkerLinesGroupIntoTwo(t *testing.T) {
 		t.Errorf("traceback not folded into its ERROR line: %q", got[1].raw)
 	}
 }
+
+func TestGrouper_ScriptStoppedByKubernetesIsNoError(t *testing.T) {
+	stop := []string{
+		"npm error path /app",
+		"npm error command failed",
+		"npm error signal SIGTERM",
+		"npm error command sh -c next start",
+		"npm error A complete log of this run can be found in: /root/.npm/_logs/debug-0.log",
+	}
+	for _, lines := range [][]string{stop, {`error Command failed with signal "SIGTERM".`}} {
+		if got := runGrouper(t, nil, lines...); len(got) != 0 {
+			t.Fatalf("a normal stop was recorded: %+v", got)
+		}
+	}
+	for _, line := range []string{"npm error signal SIGKILL", "npm error code 1"} {
+		if got := runGrouper(t, nil, stop[0], stop[1], line, stop[3]); len(got) != 1 {
+			t.Fatalf("%s: want 1 error, got %+v", line, got)
+		}
+	}
+	got := runGrouper(t, nil, append([]string{"TypeError: boom"}, stop...)...)
+	if len(got) != 1 || got[0].title != "TypeError: boom" {
+		t.Fatalf("a real error next to the stop was lost: %+v", got)
+	}
+}

@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -139,5 +140,47 @@ func TestRemoveNode_ReportsTheReplicasItRebuilds(t *testing.T) {
 	}
 	if len(got) != 1 || got[0] != "kuso/data-shop-cache-0" || !strings.Contains(raw, `"uid":"claim-1"`) {
 		t.Errorf("rebuilding = %v, recorded = %s", got, raw)
+	}
+}
+
+func TestListStranded(t *testing.T) {
+	t.Parallel()
+	node := func(name string, labels map[string]string) *corev1.Node {
+		return &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels}}
+	}
+	cs := kubefake.NewSimpleClientset(
+		node("worker-1", map[string]string{"kuso.sislelabs.com/gpu": "a100", "kuso.sislelabs.com/region": "eu"}),
+		node("worker-2", map[string]string{"kuso.sislelabs.com/region": "eu"}))
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		kube.GVRAddons: "KusoAddonList", kube.GVREnvironments: "KusoEnvironmentList",
+	})
+	add := func(gvr schema.GroupVersionResource, kind, name string, placement map[string]any) {
+		u := &unstructured.Unstructured{Object: map[string]any{
+			"metadata": map[string]any{"name": name, "namespace": "kuso"},
+			"spec":     map[string]any{"project": "p"},
+		}}
+		if placement != nil {
+			u.Object["spec"].(map[string]any)["placement"] = placement
+		}
+		u.SetGroupVersionKind(gvr.GroupVersion().WithKind(kind))
+		if err := dyn.Tracker().Create(gvr, u, "kuso"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for name, p := range map[string]map[string]any{
+		"anywhere": nil,
+		"eu":       {"labels": map[string]any{"region": "eu"}},
+		"either":   {"nodes": []any{"worker-1", "worker-2"}},
+		"other":    {"nodes": []any{"worker-2"}},
+		"gone":     {"nodes": []any{"worker-9"}},
+		"gpu":      {"labels": map[string]any{"gpu": ""}},
+	} {
+		add(kube.GVREnvironments, "KusoEnvironment", name, p)
+	}
+	add(kube.GVRAddons, "KusoAddon", "db", map[string]any{"nodes": []any{"worker-1"}})
+	h := &KubernetesHandler{Kube: &kube.Client{Clientset: cs, Dynamic: dyn}, Logger: slog.Default()}
+	got, err := h.listStranded(t.Context(), "worker-1")
+	if want := []StrandedWorkload{{"environment", "p", "gpu"}, {"addon", "p", "db"}}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("stranded = %+v (%v), want %+v", got, err, want)
 	}
 }

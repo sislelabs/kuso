@@ -30,6 +30,7 @@ func fakeService(t *testing.T, seeds ...seed) *Service {
 		kube.GVRServices:     "KusoServiceList",
 		kube.GVREnvironments: "KusoEnvironmentList",
 		kube.GVRAddons:       "KusoAddonList",
+		kube.GVRCrons:        "KusoCronList",
 		GVRCNPGCluster:       "ClusterList",
 	})
 	for _, s := range seeds {
@@ -429,13 +430,13 @@ func TestUpdate_BackupRoundTrip(t *testing.T) {
 	t.Run("kind without a backup producer rejected", func(t *testing.T) {
 		s := fakeService(t,
 			seedProj("alpha"),
-			seedAddon("alpha", "ch", "clickhouse"),
+			seedAddon("alpha", "mail", "mailpit"),
 		)
 		sched := "0 3 * * *"
-		_, err := s.Update(context.Background(), "alpha", "ch", UpdateAddonRequest{
+		_, err := s.Update(context.Background(), "alpha", "mail", UpdateAddonRequest{
 			Backup: &UpdateBackupPatch{Schedule: &sched},
 		})
-		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "no backup producer for kind clickhouse") {
+		if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "no backup producer for kind mailpit") {
 			t.Fatalf("got %v, want ErrInvalid naming the kind", err)
 		}
 	})

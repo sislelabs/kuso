@@ -41,7 +41,7 @@ import (
 )
 
 const (
-	rehearsalK3s   = "rancher/k3s:v1.36.6-k3s1"
+	rehearsalK3s   = "rancher/k3s:v1.36.8-k3s1"
 	rehearsalPG    = "postgres:16-alpine"
 	rehearsalMinio = "pgsty/minio:RELEASE.2026-08-04T00-00-00Z"
 	rehearsalMC    = "pgsty/mc:RELEASE.2026-10-26T00-00-00Z"

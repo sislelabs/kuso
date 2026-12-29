@@ -56,3 +56,52 @@ func TestSetPreviewReviewDecision_ClosedGuard(t *testing.T) {
 		t.Errorf("decision was mutated on a closed review: got %q, want approved", got.Decision)
 	}
 }
+
+func TestPreviewReviewTokenStoredHashed(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	if _, err := d.ExecContext(ctx, `TRUNCATE TABLE "PreviewReview"`); err != nil {
+		t.Fatal(err)
+	}
+	rev, _, err := d.CreatePreviewReview(ctx, PreviewReview{Project: "p1", PRNumber: 1})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A link from before the upgrade.
+	if _, err := d.ExecContext(ctx, `INSERT INTO "PreviewReview" (id, project, "prNumber", token) VALUES ('old', 'p1', 2, 'tok-old')`); err != nil {
+		t.Fatal(err)
+	}
+	mig, err := migrationsFS.ReadFile("migrations/0026_hash_preview_review_tokens.sql")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range []string{"", string(mig), string(mig)} {
+		if step != "" {
+			if _, err := d.ExecContext(ctx, step); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for _, tok := range []string{rev.Token, "tok-old"} {
+			if err := d.SetPreviewReviewDecision(ctx, tok, "approved", "", "c"); err != nil {
+				t.Errorf("decide with %s: %v", tok, err)
+			}
+		}
+	}
+	rows, err := d.QueryContext(ctx, `SELECT token FROM "PreviewReview"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var stored string
+		if err := rows.Scan(&stored); err != nil {
+			t.Fatal(err)
+		}
+		if stored == rev.Token || stored == "tok-old" {
+			t.Errorf("token %s stored readable", stored)
+		}
+		if _, err := d.GetPreviewReviewByToken(ctx, stored); !errors.Is(err, sql.ErrNoRows) {
+			t.Errorf("the stored hash opens the review: %v", err)
+		}
+	}
+}

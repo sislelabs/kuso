@@ -38,6 +38,10 @@ type CreateAddonRequest struct {
 	// connections. Go pgx/libpq accept the self-signed chain;
 	// default node-postgres rejects it, so this is opt-in.
 	TLS string `json:"tls,omitempty"`
+	// SyncReplication makes a commit on an HA postgres wait for a standby:
+	// "off" (default), "preferred" (skipped while no standby is up) or
+	// "required" (writes wait until one is).
+	SyncReplication string `json:"syncReplication,omitempty"`
 	// ExternalCredentials creates the Secret that External would otherwise
 	// have to already exist, so connecting a managed database doesn't
 	// require producing a namespace Secret out of band. Mutually exclusive
@@ -70,6 +74,9 @@ type UpdateAddonRequest struct {
 	// conn secret re-render; the data PVC is untouched. Subscribed
 	// envs must restart to pick up the new sslmode. Nil = leave alone.
 	TLS *string `json:"tls,omitempty"`
+	// SyncReplication: "off", "preferred" or "required", for an HA postgres.
+	// Restarts nothing. Nil = leave alone.
+	SyncReplication *string `json:"syncReplication,omitempty"`
 }
 
 // UpdateAddonBackup carries the per-addon backup schedule +

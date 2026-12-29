@@ -47,6 +47,8 @@ type Client struct {
 	// covers a normal project without any delay. Nil = unpaced (tests).
 	envWritePacer flowcontrol.RateLimiter
 
+	events eventReads
+
 	// Cache is the optional shared informer over kuso CRDs. When set,
 	// list[T] reads from the local cache instead of LIST'ing the API
 	// server. Constructed and started by the server bootstrap; nil

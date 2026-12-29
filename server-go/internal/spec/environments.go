@@ -225,7 +225,7 @@ func planEnvironments(ctx context.Context, k *kube.Client, ns string, f *File, p
 func (p *Plan) noteEnvExec(svc string, publicEnv []string, env map[string]EnvValue, names []string) {
 	ex := projects.ExecEnvNameFields(names...)
 	for _, n := range names {
-		if f := projects.ExecEnvValueField(n, env[n].Value, nil, publicEnv); f != "" {
+		if f := projects.ExecEnvValueField(n, env[n].Value, nil, publicEnv, nil); f != "" {
 			ex = append(ex, f)
 		}
 	}

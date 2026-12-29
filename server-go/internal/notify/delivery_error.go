@@ -12,13 +12,19 @@ import (
 
 var upstreamStatusRe = regexp.MustCompile(`\bupstream (\d{3})\b`)
 
+var supergroupRe = regexp.MustCompile(`became a supergroup; set this channel's chat ID to -?\d+`)
+
 // SafeDeliveryError maps a delivery error to a fixed, caller-safe
 // category. Raw errors carry the channel URL (a Slack/Discord webhook URL
 // is the secret itself), request headers or the receiver's response body,
-// so nothing from err's text is passed through except an HTTP status code.
+// so nothing from err's text is passed through except an HTTP status code
+// and the new chat ID of a Telegram group.
 func SafeDeliveryError(err error) string {
 	if err == nil {
 		return ""
+	}
+	if moved := supergroupRe.FindString(err.Error()); moved != "" {
+		return "the Telegram group " + moved
 	}
 	msg := strings.ToLower(err.Error())
 	var dnsErr *net.DNSError

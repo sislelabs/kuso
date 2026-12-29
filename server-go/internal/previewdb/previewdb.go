@@ -1004,7 +1004,7 @@ func (c *Cloner) latestSeedJobName(ctx context.Context, ns, project, cloneFQN st
 }
 
 // seedScript runs in the seed Job. See buildSeedJob for its env.
-const seedScript = `
+var seedScript = `
 # pipefail: without it the pipeline below takes psql's status, so a dump
 # cut off mid-stream left a partially seeded clone marked as seeded.
 set -eo pipefail

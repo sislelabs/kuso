@@ -8,6 +8,7 @@ import { Select } from "@/components/ui/select";
 import { useState } from "react";
 import { useQueryClient, useMutation } from "@tanstack/react-query";
 import {
+  addonReferencedReason,
   deleteAddon,
   disableAddonPublicTCP,
   enableAddonPublicTCP,
@@ -18,6 +19,7 @@ import {
   type UpdateAddonBody,
 } from "@/features/projects";
 import { Button } from "@/components/ui/button";
+import { Callout } from "@/components/ui/callout";
 import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { api } from "@/lib/api-client";
@@ -86,9 +88,10 @@ export function SettingsTab({
   const qc = useQueryClient();
   const [confirming, setConfirming] = useState(false);
   const [purgeData, setPurgeData] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const short = serviceShortName(project, addon);
   const del = useMutation({
-    mutationFn: () => deleteAddon(project, addon, purgeData),
+    mutationFn: () => deleteAddon(project, addon, { purgeData, force: refusal !== null }),
     onSuccess: (binned) => {
       toastDeleted({ what: `Addon ${short}`, binned, qc });
       qc.invalidateQueries({ queryKey: ["projects", project] });
@@ -97,7 +100,11 @@ export function SettingsTab({
       qc.invalidateQueries({ queryKey: ["addons", project] });
       onClose();
     },
-    onError: (e) => toastError(e, "Delete failed"),
+    onError: (e) => {
+      const reason = addonReferencedReason(e);
+      setRefusal(reason);
+      if (!reason) toastError(e, "Delete failed");
+    },
   });
   // An external addon is a pointer to someone else's database. kuso runs no
   // pod for it, so everything that configures a pod — placement, public TCP,
@@ -145,6 +152,7 @@ export function SettingsTab({
           className="mt-3"
           onClick={() => {
             setPurgeData(false);
+            setRefusal(null);
             setConfirming(true);
           }}
         >
@@ -156,10 +164,14 @@ export function SettingsTab({
           title={isExternal ? `Disconnect ${short}?` : `Delete ${short}?`}
           body={
             isExternal ? (
-              <p>{lost}</p>
+              <div className="space-y-2">
+                <p>{lost}</p>
+                {refusal && <Callout tone="danger">{refusal}</Callout>}
+              </div>
             ) : (
               <div className="space-y-2">
                 <p>{lost}</p>
+                {refusal && <Callout tone="danger">{refusal}</Callout>}
                 <label className="flex items-center gap-2 text-xs">
                   <input
                     type="checkbox"
@@ -178,7 +190,7 @@ export function SettingsTab({
             )
           }
           typeToConfirm={short}
-          confirmLabel={isExternal ? "Disconnect" : purgeData ? "Delete with data" : "Delete"}
+          confirmLabel={refusal ? "Delete anyway" : isExternal ? "Disconnect" : purgeData ? "Delete with data" : "Delete"}
           pending={del.isPending}
           onConfirm={() => del.mutate()}
           onCancel={() => setConfirming(false)}
@@ -192,6 +204,12 @@ export function SettingsTab({
 // (size), engine version, HA toggle, and storage size after the
 // initial create. The fields are pulled from the live CR so the
 // form always reflects current state. Save sends a PATCH.
+const SYNC_REPLICATION_NOTES: Record<string, string> = {
+  off: "A commit returns before a standby has it, so losing the primary can lose the last moments.",
+  preferred: "No acknowledged commit is lost while a standby is up. With both standbys down, writes go on without one.",
+  required: "No acknowledged commit is ever lost in a failover. With both standbys down, writes wait until one is back.",
+};
+
 function ConfigurationSection({
   project,
   addon,
@@ -211,10 +229,11 @@ function ConfigurationSection({
     pooler: !!cr?.spec.pooler?.enabled,
     poolSize: cr?.spec.pooler?.poolSize ? String(cr.spec.pooler.poolSize) : "",
     requireTLS: cr?.spec.tls === "require",
+    syncReplication: cr?.spec.syncReplication || "off",
   };
 
   const { form, setForm, dirty, reset, draft, markSaved } = useStoredForm(initial, addonDraftKey(project, addon, "addon-configuration"));
-  const { version, size, ha, storageSize, database, pooler, poolSize, requireTLS } = form;
+  const { version, size, ha, storageSize, database, pooler, poolSize, requireTLS, syncReplication } = form;
   const set = (patch: Partial<typeof initial>) => setForm((cur) => ({ ...cur, ...patch }));
 
   const versionOpen = cr?.status?.neverStarted === true && cr.spec.kind === "postgres";
@@ -237,6 +256,7 @@ function ConfigurationSection({
       if (pp && "error" in pp) throw new Error(pp.error);
       if (pp) body.pooler = pp.pooler;
       if (requireTLS !== initial.requireTLS) body.tls = requireTLS ? "require" : "disable";
+      if (syncReplication !== initial.syncReplication) body.syncReplication = syncReplication;
       await updateAddon(project, addon, body);
       markSaved(form);
     },
@@ -447,6 +467,28 @@ function ConfigurationSection({
             <span className="text-xs text-[var(--text-tertiary)]">server connections per database/user</span>
           </label>
         )}
+        {cr?.spec.kind === "postgres" && cr.spec.ha && (
+          <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2">
+            <div className="flex items-center gap-2">
+              <label htmlFor="sync-replication" className="text-xs font-medium">
+                Wait for a standby on commit
+              </label>
+              <Select
+                id="sync-replication"
+                value={syncReplication}
+                onChange={(e) => set({ syncReplication: e.target.value })}
+                className="ml-auto h-7 w-56 text-xs"
+              >
+                <option value="off">No (fastest)</option>
+                <option value="preferred">Yes, while a standby is up</option>
+                <option value="required">Always</option>
+              </Select>
+            </div>
+            <p className="mt-1.5 text-xs leading-relaxed text-[var(--text-tertiary)]">
+              {SYNC_REPLICATION_NOTES[syncReplication] ?? ""} Changing this restarts nothing.
+            </p>
+          </div>
+        )}
         {(cr?.spec.kind ?? "").toLowerCase() === "postgres" && (
           <div className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-primary)] px-3 py-2">
             <label className="flex cursor-pointer items-center gap-2">
@@ -465,8 +507,8 @@ function ConfigurationSection({
             </label>
             {requireTLS !== initial.requireTLS && (
               <p className="mt-1.5 pl-5 text-xs leading-relaxed text-[var(--warning)]">
-                The database restarts {requireTLS ? "serving" : "without"} TLS and its
-                connection URL gets the new sslmode, but services keep the
+                {ha ? "The" : `The database restarts ${requireTLS ? "serving" : "without"} TLS and its`}
+                {" "}connection URL gets the new sslmode, but services keep the
                 OLD value until they restart. Redeploy or restart every
                 subscribed service after saving.
               </p>

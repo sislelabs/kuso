@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -66,8 +67,9 @@ func TestDeleteWith_PurgeDataRemovesHACluster(t *testing.T) {
 func TestDelete_DefaultKeepsHAClusterAndRefusesReAdd(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
-	s := fakeService(t, seedProj("alpha"), seedHAAddon("alpha", "pg"),
-		seedCNPGCluster("alpha-pg", addonClusterLabels("alpha-pg")))
+	cluster := seedCNPGCluster("alpha-pg", addonClusterLabels("alpha-pg"))
+	cluster.obj.SetAnnotations(map[string]string{"cnpg.io/hibernation": "on"}) // stopped in the bin
+	s := fakeService(t, seedProj("alpha"), seedHAAddon("alpha", "pg"), cluster)
 	s.Kube.Clientset = kubefake.NewSimpleClientset()
 
 	if err := s.Delete(ctx, "alpha", "pg"); err != nil {
@@ -78,5 +80,35 @@ func TestDelete_DefaultKeepsHAClusterAndRefusesReAdd(t *testing.T) {
 	}
 	if _, err := s.Add(ctx, "alpha", CreateAddonRequest{Name: "pg", Kind: "postgres"}); !errors.Is(err, ErrConflict) {
 		t.Errorf("re-Add over a retained HA cluster: %v, want ErrConflict", err)
+	}
+}
+
+// Helm keeps the cluster of a deleted HA addon for its data. It has to be
+// asleep before the addon goes: afterwards nothing can stop its pods.
+func TestDeleteWith_PutsAKeptHAClusterToSleep(t *testing.T) {
+	defer func(d time.Duration) { HibernateWait = d }(HibernateWait)
+	HibernateWait = 0
+	ctx := context.Background()
+	cluster := seedCNPGCluster("alpha-pg", addonClusterLabels("alpha-pg"))
+	s := fakeService(t, seedProj("alpha"), seedHAAddon("alpha", "pg"), cluster)
+	s.Kube.Clientset = kubefake.NewSimpleClientset(connSecret("alpha-pg-conn"))
+	if err := s.Delete(ctx, "alpha", "pg"); !errors.Is(err, ErrConflict) {
+		t.Fatalf("cluster still awake: %v, want ErrConflict", err)
+	}
+	cr, err := s.Kube.GetKusoAddon(ctx, "kuso", "alpha-pg")
+	if err != nil || !cr.Spec.Stopped {
+		t.Fatalf("addon %+v %v, want it kept and stopped", cr, err)
+	}
+	asleep := cluster.obj.DeepCopy()
+	asleep.SetAnnotations(map[string]string{"cnpg.io/hibernation": "on"}) // the operator
+	clusters := s.Kube.Dynamic.Resource(GVRCNPGCluster).Namespace("kuso")
+	if _, err := clusters.Update(ctx, asleep, metav1.UpdateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Delete(ctx, "alpha", "pg"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := clusters.Get(ctx, "alpha-pg", metav1.GetOptions{}); err != nil {
+		t.Errorf("the data went too: %v", err)
 	}
 }

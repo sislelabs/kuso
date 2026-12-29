@@ -41,5 +41,6 @@ kuso service delete shop web --with-environments   # web is in staging too
 - A delete that was cut short (the server restarted) is finished by deleting again, or undone with a restore. A purge then answers 409, "nothing was deleted", and leaves the item in the bin.
 - A pull request's preview is never kept.
 - Under `-o json` the answer has `"deferred": "recycle_bin"`, and `"deferred": "change_request"` when the change waits for an admin. The exit code is 0 for both, so test the field.
+- An addon that variables still reference (`${{ db.KEY }}`) is refused, by delete and by purge, and the error names them. Change those variables first. `--force` overrides, and then the next pod using one fails to start.
 - Restoring or purging what production runs needs a project admin, as does a whole project or an item deleted with `--purge-data`.
 - MCP: `trash` with `list`, `restore` and `purge` (`item` is `kind:name`).

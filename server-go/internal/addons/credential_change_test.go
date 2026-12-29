@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +89,12 @@ func newRotationFixture(t *testing.T, kind string, admin bool) *rotationFixture 
 			}
 		}
 		return "", "", nil
+	}
+	f.s.execStdinFn = func(ctx context.Context, ns, pod, c string, argv []string, stdin string) (string, string, error) {
+		if strings.Contains(strings.Join(argv, " "), "PASSWORD") {
+			t.Errorf("password in argv: %q", argv)
+		}
+		return f.s.execFn(ctx, ns, pod, c, append(slices.Clone(argv), stdin))
 	}
 	return f
 }
@@ -243,7 +250,7 @@ func TestRotate_RefusedAlterChangesNothing(t *testing.T) {
 func TestRotate_OneAtATime(t *testing.T) {
 	eachDB(t, func(t *testing.T, f *rotationFixture) {
 		var second, repair error
-		other := &Service{Kube: f.s.Kube, Namespace: "kuso", execFn: f.s.execFn}
+		other := &Service{Kube: f.s.Kube, Namespace: "kuso", execFn: f.s.execFn, execStdinFn: f.s.execStdinFn}
 		f.afterDB = func() error {
 			f.afterDB = nil
 			_, second = other.RotateDBPassword(context.Background(), "alpha", "db")

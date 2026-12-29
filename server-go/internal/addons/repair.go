@@ -22,7 +22,9 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io"
 	"log/slog"
+	"strings"
 
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -138,11 +140,24 @@ func (s *Service) Repair(ctx context.Context, project, name string) (*RepairResu
 
 // execInPod runs argv in the named container of pod ns/name and
 // returns (stdout, stderr, err). No stdin. Used for one-shot admin
-// commands like the password resync — not a long-running shell.
+// commands — not a long-running shell. argv ends up in the API server's audit
+// log and the pod's process list: a secret goes through execInPodStdin.
 func (s *Service) execInPod(ctx context.Context, ns, podName, container string, argv []string) (string, string, error) {
 	if s.execFn != nil {
 		return s.execFn(ctx, ns, podName, container, argv)
 	}
+	return s.streamExec(ctx, ns, podName, container, argv, nil)
+}
+
+// execInPodStdin is execInPod with stdin sent over the exec stream.
+func (s *Service) execInPodStdin(ctx context.Context, ns, podName, container string, argv []string, stdin string) (string, string, error) {
+	if s.execStdinFn != nil {
+		return s.execStdinFn(ctx, ns, podName, container, argv, stdin)
+	}
+	return s.streamExec(ctx, ns, podName, container, argv, strings.NewReader(stdin))
+}
+
+func (s *Service) streamExec(ctx context.Context, ns, podName, container string, argv []string, stdin io.Reader) (string, string, error) {
 	req := s.Kube.Clientset.CoreV1().RESTClient().
 		Post().
 		Resource("pods").
@@ -152,6 +167,7 @@ func (s *Service) execInPod(ctx context.Context, ns, podName, container string, 
 		VersionedParams(&corev1.PodExecOptions{
 			Container: container,
 			Command:   argv,
+			Stdin:     stdin != nil,
 			Stdout:    true,
 			Stderr:    true,
 		}, scheme.ParameterCodec)
@@ -162,6 +178,7 @@ func (s *Service) execInPod(ctx context.Context, ns, podName, container string, 
 	}
 	var stdout, stderr bytes.Buffer
 	err = exec.StreamWithContext(ctx, remotecommand.StreamOptions{
+		Stdin:  stdin,
 		Stdout: &stdout,
 		Stderr: &stderr,
 	})

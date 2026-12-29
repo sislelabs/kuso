@@ -62,7 +62,7 @@ func (d *Dispatcher) postReviewDecision(ctx context.Context, rev db.PreviewRevie
 	if d.DB != nil {
 		// Decided again since: that decision is posted by its own call,
 		// perhaps on another replica, and this one must not land on top.
-		now, err := d.DB.GetPreviewReviewByToken(ctx, rev.Token)
+		now, err := d.DB.GetPreviewReview(ctx, rev.ID)
 		if err != nil {
 			return fmt.Errorf("read the review: %w", err)
 		}

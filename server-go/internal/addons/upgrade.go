@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"slices"
 	"strconv"
+	"strings"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"kuso/server/internal/kube"
 	"kuso/server/internal/pitr"
@@ -20,6 +23,8 @@ type UpgradeTarget struct {
 	Variant     *string
 	Size        *string
 	StorageSize *string
+	// HA makes the copy an HA cluster. The source is never one.
+	HA bool
 	// Annotations are stamped on the new CR.
 	Annotations map[string]string
 }
@@ -72,6 +77,16 @@ func (s *Service) AddUpgradeTarget(ctx context.Context, project string, src *kub
 	}
 	if t.Variant != nil {
 		req.Variant = *t.Variant
+	}
+	if t.HA {
+		// CloudNativePG's image has pgvector and not PostGIS.
+		switch v := NormVariant(req.Variant); {
+		case v == "postgis":
+			return nil, fmt.Errorf("%w: an HA postgres has no PostGIS; copy into a single-node addon instead", ErrInvalid)
+		case v == "pgvector" && t.Variant != nil:
+			return nil, fmt.Errorf("%w: an HA postgres takes no variant; pgvector comes with it", ErrInvalid)
+		}
+		req.Variant, req.HA = "", true
 	}
 	if t.Size != nil {
 		req.Size = *t.Size
@@ -163,7 +178,7 @@ func (s *Service) EnvsReading(ctx context.Context, project, addonCR string) ([]s
 }
 
 const readOnlyShell = `set -e
-p() { PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h /var/run/postgresql -U "$1" -d "$2" -tAq; }
+p() { PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h "${PGHOST:-/var/run/postgresql}" -U "$1" -d "$2" -tAq; }
 if [ "$3" = on ]; then
 p "$1" "$2" <<'SQL'
 SET default_transaction_read_only = off;
@@ -218,4 +233,73 @@ func (s *Service) SetStandby(ctx context.Context, ns, fqn string, on bool) error
 		return fmt.Errorf("%w: addon %s", ErrNotFound, fqn)
 	}
 	return err
+}
+
+// haExtensionsShell prints the source's extensions in public that only a
+// superuser may create, less the one haDroppedShell is about; $1 psql user,
+// $2 database.
+const haExtensionsShell = `PGDATABASE="$2" PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h "${PGHOST:-/var/run/postgresql}" -U "$1" -tAq -c "SELECT e.extname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace LEFT JOIN pg_available_extension_versions v ON v.name = e.extname AND v.version = e.extversion WHERE n.nspname = 'public' AND NOT coalesce(v.trusted, false) AND e.extname ~ '^[a-z0-9_-]+$' AND e.extname <> 'pg_stat_statements' ORDER BY e.oid"`
+
+// haDroppedShell prints the source's extensions that CloudNativePG drops from
+// its clusters (it manages them, and kuso doesn't turn them on) although
+// something of the app's is built on them. The drop then fails for ever, and
+// with it every later change of the cluster's settings.
+const haDroppedShell = `PGDATABASE="$2" PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h "${PGHOST:-/var/run/postgresql}" -U "$1" -tAq -c "SELECT e.extname FROM pg_extension e WHERE e.extname IN ('pg_stat_statements', 'pgaudit') AND EXISTS (SELECT 1 FROM pg_depend m JOIN pg_depend d ON d.refclassid = m.classid AND d.refobjid = m.objid AND d.deptype = 'n' LEFT JOIN pg_rewrite r ON d.classid = 'pg_rewrite'::regclass AND r.oid = d.objid WHERE m.refclassid = 'pg_extension'::regclass AND m.refobjid = e.oid AND m.deptype = 'e' AND NOT EXISTS (SELECT 1 FROM pg_depend x WHERE x.refclassid = 'pg_extension'::regclass AND x.refobjid = e.oid AND x.deptype = 'e' AND (x.classid, x.objid) IN ((d.classid, d.objid), ('pg_class'::regclass, r.ev_class))))"`
+
+const haCreateExtensionsShell = `set -e
+db="$1"; shift
+for e in "$@"; do PGDATABASE="$db" PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h "${PGHOST:-/var/run/postgresql}" -U postgres -q -c "CREATE EXTENSION IF NOT EXISTS \"$e\" SCHEMA public"; done`
+
+// ErrExtension: the target can't have an extension the source uses.
+var ErrExtension = fmt.Errorf("%w: extension", ErrInvalid)
+
+// PrepareHATarget creates, in an HA addon a database is about to be copied
+// into, the source's extensions the addon's own role may not create.
+func (s *Service) PrepareHATarget(ctx context.Context, ns, src, dst string) error {
+	pod, user, err := s.postgresExecTarget(ctx, ns, src, "kuso")
+	if err != nil {
+		return err
+	}
+	srcDB := string(s.connSecretData(ctx, ns, connSecretName(src))["POSTGRES_DB"])
+	out, stderr, err := s.execInPod(ctx, ns, pod, "postgres", []string{"sh", "-c", haDroppedShell, "sh", user, srcDB})
+	if err != nil {
+		return fmt.Errorf("list what depends on the extensions of %s: %w: %s", src, err, stderr)
+	}
+	if out = strings.TrimSpace(out); out != "" {
+		return fmt.Errorf("%w: an HA addon can't keep %s, and a view or function in this database uses it; drop that first", ErrExtension, strings.Join(strings.Fields(out), ", "))
+	}
+	out, stderr, err = s.execInPod(ctx, ns, pod, "postgres", []string{"sh", "-c", haExtensionsShell, "sh", user, srcDB})
+	if err != nil {
+		return fmt.Errorf("list the extensions of %s: %w: %s", src, err, stderr)
+	}
+	exts := strings.Fields(out)
+	if len(exts) == 0 {
+		return nil
+	}
+	if pod, _, err = s.postgresExecTarget(ctx, ns, dst, "kuso"); err != nil {
+		return err
+	}
+	dstDB := string(s.connSecretData(ctx, ns, connSecretName(dst))["POSTGRES_DB"])
+	_, stderr, err = s.execInPod(ctx, ns, pod, "postgres", append([]string{"sh", "-c", haCreateExtensionsShell, "sh", dstDB}, exts...))
+	if strings.Contains(stderr, "is not available") {
+		return fmt.Errorf("%w: %s", ErrExtension, strings.TrimSpace(stderr))
+	}
+	if err != nil {
+		return fmt.Errorf("create the extensions of %s in %s: %w: %s", src, dst, err, stderr)
+	}
+	return nil
+}
+
+// HAReady reports whether every instance of an HA addon's cluster is up.
+func (s *Service) HAReady(ctx context.Context, ns, fqn string) (bool, error) {
+	c, err := s.Kube.Dynamic.Resource(GVRCNPGCluster).Namespace(ns).Get(ctx, fqn, metav1.GetOptions{})
+	if apierrors.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, fmt.Errorf("get CNPG cluster %s: %w", fqn, err)
+	}
+	want, _, _ := unstructured.NestedInt64(c.Object, "spec", "instances")
+	ready, _, _ := unstructured.NestedInt64(c.Object, "status", "readyInstances")
+	return want > 0 && ready >= want, nil
 }

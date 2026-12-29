@@ -4,9 +4,9 @@
 // get a 403 otherwise.
 //
 //   kuso user list [-o json]
-//   kuso user create --username alice --email alice@x.io --password '...'
+//   kuso user create --username alice --email alice@x.io --password-file pw.txt
 //   kuso user delete <id>
-//   kuso user set-password <id> --password '...'
+//   kuso user set-password <id> --password-file pw.txt
 //   kuso user role <id> --role editor   (or --role '' to clear)
 
 package kusoCli
@@ -23,15 +23,17 @@ import (
 )
 
 var (
-	userCreateUsername  string
-	userCreateEmail     string
-	userCreatePassword  string
-	userCreateFirstName string
-	userCreateLastName  string
-	userCreateRoleID    string
-	userSetPassword     string
-	userRoleValue       string
-	userYes             bool
+	userCreateUsername     string
+	userCreateEmail        string
+	userCreatePassword     string
+	userCreatePasswordFile string
+	userCreateFirstName    string
+	userCreateLastName     string
+	userCreateRoleID       string
+	userSetPassword        string
+	userSetPasswordFile    string
+	userRoleValue          string
+	userYes                bool
 
 	profileSetEmail     string
 	profileSetFirstName string
@@ -89,19 +91,23 @@ var userCreateCmd = &cobra.Command{
 	Use:   "create",
 	Short: "Create a new user",
 	Args:  cobra.NoArgs,
-	Example: `  kuso user create --username alice --email alice@example.com --password 's3cret!!'
-  kuso user create --username bob --email bob@x.io --password 'pw' --role-id <roleId>`,
+	Example: `  kuso user create --username alice --email alice@example.com --password-file alice.txt
+  printf %s "$PW" | kuso user create --username bob --email bob@x.io --password - --role-id <roleId>`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		if userCreateUsername == "" || userCreateEmail == "" || userCreatePassword == "" {
-			return fmt.Errorf("--username, --email, and --password are required")
+		if userCreateUsername == "" || userCreateEmail == "" || userCreatePassword+userCreatePasswordFile == "" {
+			return fmt.Errorf("--username, --email, and --password or --password-file are required")
+		}
+		password, err := readSecretArg("the password", userCreatePassword, userCreatePasswordFile)
+		if err != nil {
+			return err
 		}
 		resp, err := api.CreateUser(kusoApi.CreateUserRequest{
 			Username:  userCreateUsername,
 			Email:     userCreateEmail,
-			Password:  userCreatePassword,
+			Password:  password,
 			FirstName: userCreateFirstName,
 			LastName:  userCreateLastName,
 			RoleID:    userCreateRoleID,
@@ -152,14 +158,18 @@ var userSetPasswordCmd = &cobra.Command{
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		if userSetPassword == "" {
-			return fmt.Errorf("--password is required")
+		if userSetPassword+userSetPasswordFile == "" {
+			return fmt.Errorf("--password or --password-file is required")
+		}
+		password, err := readSecretArg("the password", userSetPassword, userSetPasswordFile)
+		if err != nil {
+			return err
 		}
 		id, err := resolveUserRef(args[0])
 		if err != nil {
 			return err
 		}
-		resp, err := api.SetUserPassword(id, userSetPassword)
+		resp, err := api.SetUserPassword(id, password)
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("set password: %w", err)
 		}
@@ -319,14 +329,16 @@ func init() {
 
 	userCreateCmd.Flags().StringVar(&userCreateUsername, "username", "", "username (required)")
 	userCreateCmd.Flags().StringVar(&userCreateEmail, "email", "", "email (required)")
-	userCreateCmd.Flags().StringVar(&userCreatePassword, "password", "", "password, 8 characters to 72 bytes (required)")
+	userCreateCmd.Flags().StringVar(&userCreatePassword, "password", "", "password, 8 characters to 72 bytes; - reads it from stdin")
+	userCreateCmd.Flags().StringVar(&userCreatePasswordFile, "password-file", "", "read the password from this file")
 	userCreateCmd.Flags().StringVar(&userCreateFirstName, "first-name", "", "first name")
 	userCreateCmd.Flags().StringVar(&userCreateLastName, "last-name", "", "last name")
 	userCreateCmd.Flags().StringVar(&userCreateRoleID, "role-id", "", "`role-id` to assign (list them with kuso get roles)")
 
 	userDeleteCmd.Flags().BoolVarP(&userYes, "yes", "y", false, "skip the confirmation prompt")
 
-	userSetPasswordCmd.Flags().StringVar(&userSetPassword, "password", "", "new password, 8 characters to 72 bytes (required)")
+	userSetPasswordCmd.Flags().StringVar(&userSetPassword, "password", "", "new password, 8 characters to 72 bytes; - reads it from stdin")
+	userSetPasswordCmd.Flags().StringVar(&userSetPasswordFile, "password-file", "", "read the new password from this file")
 
 	userRoleCmd.Flags().StringVar(&userRoleValue, "role", "", "admin|editor|viewer, or empty to clear")
 }

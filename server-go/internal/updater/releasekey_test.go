@@ -19,8 +19,9 @@ type sigAsset = struct {
 func TestReleaseKeyEnvCannotReplaceEmbedded(t *testing.T) {
 	embPub, embPriv, _ := ed25519.GenerateKey(rand.Reader)
 	envPub, envPriv, _ := ed25519.GenerateKey(rand.Reader)
+	sparePub, sparePriv, _ := ed25519.GenerateKey(rand.Reader)
 	prev := embeddedReleaseKey
-	embeddedReleaseKey = []byte(base64.StdEncoding.EncodeToString(embPub))
+	embeddedReleaseKey = []byte(base64.StdEncoding.EncodeToString(embPub) + "\n" + base64.StdEncoding.EncodeToString(sparePub) + "\n")
 	t.Cleanup(func() { embeddedReleaseKey = prev })
 	t.Setenv("KUSO_RELEASE_PUBLIC_KEY", base64.StdEncoding.EncodeToString(envPub))
 
@@ -35,6 +36,9 @@ func TestReleaseKeyEnvCannotReplaceEmbedded(t *testing.T) {
 
 	if err := verify(embPriv); err != nil {
 		t.Fatalf("embedded-key signature rejected: %v", err)
+	}
+	if err := verify(sparePriv); err != nil {
+		t.Fatalf("signature of the second embedded key rejected: %v", err)
 	}
 	if err := verify(envPriv); err == nil {
 		t.Fatal("a signature under KUSO_RELEASE_PUBLIC_KEY replaced the embedded key")

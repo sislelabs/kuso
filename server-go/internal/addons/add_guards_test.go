@@ -55,15 +55,13 @@ func TestAdd_HASupportedKindsPass(t *testing.T) {
 	}
 }
 
-// DB-5: tls=require is only honoured by the single-node postgres chart. On
-// HA, instance-shared and external addons the app still got sslmode=disable,
-// so the request is refused instead of silently accepted.
+// DB-5: on instance-shared and external addons tls=require changes nothing
+// the app sees, so the request is refused instead of silently accepted.
 func TestTLSRequire_RejectedWhereInert(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t, seedProj("alpha"))
 	for name, req := range map[string]CreateAddonRequest{
-		"ha":       {Name: "ha", Kind: "postgres", HA: true, TLS: "require"},
 		"instance": {Name: "shared", Kind: "postgres", UseInstanceAddon: "pg", TLS: "require"},
 		"external": {Name: "ext", Kind: "postgres", TLS: "require", External: &kube.KusoAddonExternal{SecretName: "s"}},
 	} {
@@ -71,16 +69,18 @@ func TestTLSRequire_RejectedWhereInert(t *testing.T) {
 			t.Errorf("add %s: got %v, want a tls=require ErrInvalid", name, err)
 		}
 	}
-	if _, err := s.Add(ctx, "alpha", CreateAddonRequest{Name: "pg", Kind: "postgres", TLS: "require"}); err != nil {
-		t.Errorf("single-node tls=require: %v", err)
+	for _, ha := range []bool{false, true} {
+		if _, err := s.Add(ctx, "alpha", CreateAddonRequest{Name: fmt.Sprintf("pg-%t", ha), Kind: "postgres", HA: ha, TLS: "require"}); err != nil {
+			t.Errorf("ha=%t tls=require: %v", ha, err)
+		}
 	}
 
 	req := "require"
 	s = fakeService(t, seedProj("alpha"),
-		seedAddonSpec("alpha", "ha", kube.KusoAddonSpec{Kind: "postgres", Project: "alpha", HA: true}),
-		seedAddonSpec("alpha", "legacy", kube.KusoAddonSpec{Kind: "postgres", Project: "alpha", HA: true, TLS: "require"}))
-	if _, err := s.Update(ctx, "alpha", "ha", UpdateAddonRequest{TLS: &req}); !errors.Is(err, ErrInvalid) {
-		t.Errorf("update ha to require: got %v, want ErrInvalid", err)
+		seedAddonSpec("alpha", "shared", kube.KusoAddonSpec{Kind: "postgres", Project: "alpha", UseInstanceAddon: "pg"}),
+		seedAddonSpec("alpha", "legacy", kube.KusoAddonSpec{Kind: "postgres", Project: "alpha", UseInstanceAddon: "pg", TLS: "require"}))
+	if _, err := s.Update(ctx, "alpha", "shared", UpdateAddonRequest{TLS: &req}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("update shared to require: got %v, want ErrInvalid", err)
 	}
 	// A replay of an addon already carrying the value must still pass.
 	if _, err := s.Update(ctx, "alpha", "legacy", UpdateAddonRequest{TLS: &req}); err != nil {
@@ -209,5 +209,32 @@ func TestAdd_ConflictLeavesSideEffectsForWinner(t *testing.T) {
 	}
 	if _, gerr := cs.CoreV1().Secrets("kuso").Get(context.Background(), "alpha-pg-conn", metav1.GetOptions{}); gerr != nil {
 		t.Errorf("conn secret was cleaned up on conflict (get err = %v); the winning create needs it", gerr)
+	}
+}
+
+// Without standbys the setting would be stored and do nothing.
+func TestSyncReplication_OnlyOnHAPostgres(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := fakeService(t, seedProj("alpha"))
+	for name, req := range map[string]CreateAddonRequest{
+		"single": {Name: "a", Kind: "postgres", SyncReplication: "required"},
+		"redis":  {Name: "b", Kind: "redis", HA: true, SyncReplication: "required"},
+		"typo":   {Name: "c", Kind: "postgres", HA: true, SyncReplication: "yes"},
+	} {
+		if _, err := s.Add(ctx, "alpha", req); !errors.Is(err, ErrInvalid) {
+			t.Errorf("add %s: %v, want ErrInvalid", name, err)
+		}
+	}
+	if _, err := s.Add(ctx, "alpha", CreateAddonRequest{Name: "ha", Kind: "postgres", HA: true, SyncReplication: "preferred"}); err != nil {
+		t.Fatal(err)
+	}
+	required, off := "required", "off"
+	got, err := s.Update(ctx, "alpha", "ha", UpdateAddonRequest{SyncReplication: &required})
+	if err != nil || got.Spec.SyncReplication != "required" {
+		t.Fatalf("update: %+v %v", got, err)
+	}
+	if got, err = s.Update(ctx, "alpha", "ha", UpdateAddonRequest{SyncReplication: &off}); err != nil || got.Spec.SyncReplication != "off" {
+		t.Fatalf("turn off: %+v %v", got, err)
 	}
 }

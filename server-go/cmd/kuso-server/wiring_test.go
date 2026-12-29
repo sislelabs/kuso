@@ -55,7 +55,7 @@ var wantLoops = map[string]map[string]string{
 		// The build poller has its own heartbeat (serverstate.SetLeading).
 		"build-poller": "",
 		"updater":      "", "resume-pending-seeds": "", "addon-boot-heal": "", "db-outage-report": "", "secretguard": "",
-		"heartbeat": "", "preview-cleanup": "", "finalizer-sweep": "", "helm-history": "", "controlplane-backup-key": "",
+		"heartbeat": "", "preview-cleanup": "", "finalizer-sweep": "", "helm-history": "", "controlplane-backup-key": "", "ssh-keys": "",
 		"daily-cleanup": "", "log-partition-migration": "", "platformharden": "", "propagation-repair": "", "env-group-ops": "",
 		"rename-repair": "", "schedule-heal": "", "addon-mounts-repair": "", "trash-purge": "", "platform-manifests": "",
 		"shared-env-keys-migration": "", "subscribed-addons-migration": "", "production-rule-notice": "",
@@ -81,7 +81,7 @@ var wantLoops = map[string]map[string]string{
 		"incidents":          serverstate.LoopIncidents,
 		"remediate":          serverstate.LoopAutoRemediate,
 		"envisolation-sync":  "", "vulnscan-worker": "", "drains": "", "backupsecret-heal": "", "backup-scoped-keys": "",
-		"backupgate": "", "backup-jobs": "", "restore-finisher": "", "clusterstate": "", "credential-recovery": "",
+		"backupgate": "", "backup-jobs": "", "restore-finisher": "", "restore-tests": "", "clusterstate": "", "credential-recovery": "",
 		"collation-watch": "", "addon-upgrade": "", "addon-workload-heal": "", "rehearsals": "", "pitr": "", "host-claim-audit": "",
 	},
 }

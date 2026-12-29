@@ -32,6 +32,10 @@ type OAuthProfile struct {
 	EmailProblem string
 }
 
+// ErrNoStableID: the provider's answer names a user but holds no id that
+// stays with them.
+var ErrNoStableID = errors.New(`oauth2: OAUTH2_CLIENT_USER_INFO_URL returned neither "sub" nor "id"`)
+
 // GithubOAuth bundles the env config the GitHub strategy needs.
 //
 // APIBase overrides the GitHub API root for /user and /user/emails
@@ -312,7 +316,7 @@ func (g *GenericOAuth) Exchange(ctx context.Context, code string) (*OAuthProfile
 		return nil, tok, errors.New("oauth2: profile missing username + email")
 	}
 	if prof.ProviderID == "" {
-		prof.ProviderID = prof.Username
+		return nil, tok, fmt.Errorf("%w for %q (a username isn't enough: the provider may give it to someone else later)", ErrNoStableID, prof.Username)
 	}
 	return prof, tok, nil
 }

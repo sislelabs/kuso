@@ -149,13 +149,16 @@ func TestSetPITR(t *testing.T) {
 		seedPITRAddon("p-shared", kube.KusoAddonSpec{Project: "p", Kind: "postgres", UseInstanceAddon: "pg"}),
 		seedPITRAddon("p-my", kube.KusoAddonSpec{Project: "p", Kind: "mysql"}),
 		seedPITRAddon("p-x-db", kube.KusoAddonSpec{Project: "p-x", Kind: "postgres"}))
-	for _, n := range []string{"old", "ha", "ext", "shared", "my"} {
+	for _, n := range []string{"old", "ext", "shared", "my"} {
 		if _, err := s.SetPITR(ctx, "p", n, true); !errors.Is(err, ErrInvalid) {
 			t.Errorf("%s: %v, want ErrInvalid", n, err)
 		}
 	}
 	if _, err := s.SetPITR(ctx, "p", "p-x-db", true); !errors.Is(err, ErrNotFound) {
 		t.Errorf("sibling project's addon: %v, want ErrNotFound", err)
+	}
+	if a, err := s.SetPITR(ctx, "p", "ha", true); err != nil || !a.PITREnabled() {
+		t.Errorf("ha: %+v %v", a, err)
 	}
 	a, err := s.SetPITR(ctx, "p", "db", true)
 	if err != nil || !a.PITREnabled() || a.Annotations[pitr.EnabledAtAnnotation] == "" {

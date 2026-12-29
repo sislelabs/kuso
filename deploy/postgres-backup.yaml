@@ -79,7 +79,7 @@ spec:
               # The addon backup image: it carries pg_dump 16, 17 and 18,
               # and an external control-plane database may be any of them.
               # release.sh moves this pin with the addon one.
-              image: ghcr.io/sislelabs/kuso-backup:v0.61.2@sha256:78c5d85504d9bb2d6d97456e2ad754ff2498e4440b7d641327290b058483d1ca
+              image: ghcr.io/sislelabs/kuso-backup:v0.62.0@sha256:6e6b1cafa4024cd2aaa2a0dfdbb06b23b1d1e1d1e2f2994f176e596335bbda82
               command: ["/bin/bash", "-c"]
               args:
                 - |
@@ -257,7 +257,7 @@ spec:
             - name: upload
               # Official image already carries the aws CLI — nothing to
               # install at runtime. Pinned for reproducibility.
-              image: amazon/aws-cli:2.39.6@sha256:eccdb3ec77e159d43ca6a750a70738c546883138be7f094498294a1477ec7e42
+              image: amazon/aws-cli:2.44.9@sha256:3bf049eeb7a834034d466c5b3ccd7e7bd77a59ccbb6b47d1ddae058296bd01f1
               command: ["/bin/sh", "-eu", "-c"]
               args:
                 - |

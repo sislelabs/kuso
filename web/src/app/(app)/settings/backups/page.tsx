@@ -22,7 +22,7 @@ import { useCan, Perms } from "@/features/auth";
 import { ControlPlaneBackupSection } from "@/components/settings/ControlPlaneBackupSection";
 import { backupVerdict } from "@/components/health/backupCoverage";
 import { useFieldErrors } from "@/lib/use-field-errors";
-import { addonBadge, coverageDetail, volumeBadge, type CoverageBadge } from "@/components/settings/backupBadges";
+import { addonBadge, coverageDetail, restoreTestDetail, volumeBadge, type CoverageBadge } from "@/components/settings/backupBadges";
 import { FieldError } from "@/components/ui/field-error";
 
 interface HealthEntry {
@@ -43,11 +43,12 @@ interface AddonBackupRow {
   covered: boolean;
   healthy: boolean;
   unprotected?: boolean;
-  unsupported?: boolean;
   exempt?: boolean;
   lastSuccessAt?: string;
   lastScheduleAt?: string;
   detail?: string;
+  // The last nightly test that restored its newest backup into a copy.
+  restoreTest?: { at: string; status: "passed" | "failed" | "error"; detail?: string };
 }
 interface ServiceVolumeRow {
   service: string;
@@ -110,7 +111,6 @@ const BADGE: Record<CoverageBadge, StatusMeta> = {
   overdue: { ...RUN_STATUS.failed, label: "Overdue" },
   "first-pending": { label: "First backup pending", tone: "neutral" },
   unprotected: { label: "Unprotected", tone: "warning" },
-  unsupported: { label: "No backup support", tone: "warning" },
   "via-instance": { label: "Via instance", tone: "neutral" },
   "not-covered": { label: "Not backed up", tone: "neutral" },
 };
@@ -160,11 +160,10 @@ function AddonBackupList({
   const rank: Record<CoverageBadge, number> = {
     overdue: 0,
     unprotected: 1,
-    unsupported: 2,
-    "first-pending": 3,
-    "not-covered": 4,
-    "on-schedule": 5,
-    "via-instance": 6,
+    "first-pending": 2,
+    "not-covered": 3,
+    "on-schedule": 4,
+    "via-instance": 5,
   };
   const sorted = [...listed].sort(
     (a, b) => rank[addonBadge(a)] - rank[addonBadge(b)] || a.addon.localeCompare(b.addon),
@@ -188,7 +187,7 @@ function AddonBackupList({
             name={a.addon}
             badge={addonBadge(a)}
             age={a.lastSuccessAt ? relativeTime(a.lastSuccessAt) : undefined}
-            detail={coverageDetail(a.detail)}
+            detail={[coverageDetail(a.detail), restoreTestDetail(a.restoreTest)].filter(Boolean).join(" ") || undefined}
           />
         ))}
         {volumes.flatMap(volumeRows).map(({ key, ...row }) => (

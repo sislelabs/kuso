@@ -2,7 +2,18 @@ import type { KusoAddon } from "@/types/projects";
 
 // Kinds whose backup job the server can run right before a restore
 // (snapshotKinds in server-go/internal/http/handlers/backups_restore_guard.go).
-const COPIED_KINDS = new Set(["postgres", "mysql", "mongodb", "redis", "valkey"]);
+const COPIED_KINDS = new Set([
+  "postgres",
+  "mysql",
+  "mongodb",
+  "redis",
+  "valkey",
+  "clickhouse",
+  "redpanda",
+  "nats",
+  "rabbitmq",
+  "meilisearch",
+]);
 
 // noPreRestoreCopy says why a restore into addon saves no copy of its data
 // first, or null when the server will take one. It mirrors
