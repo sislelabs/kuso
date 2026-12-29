@@ -27,6 +27,7 @@ func TestParseUploaded_RefusesServerFileReferences(t *testing.T) {
 		"tagged service name":               "services:\n  !k x:\n    image: nginx\n    label_file: " + secret + "\n",
 		"non-string sibling key":            "services:\n  x:\n    image: nginx\n    1: !reset null\n    label_file: " + secret + "\n",
 		"label_file in a pre_start hook":    "services:\n  x:\n    image: nginx\n    pre_start:\n      - image: nginx\n        label_file: " + secret + "\n",
+		"pre_start copies the service":      "services:\n  x:\n    image: nginx\n    pre_start: [{command: a}, {command: b}]\n",
 		"extends.file in a job":             "services:\n  x:\n    image: nginx\njobs:\n  j:\n    extends: {file: " + secret + ", service: y}\n",
 		"label_file in a job":               "services:\n  x:\n    image: nginx\njobs:\n  j:\n    image: nginx\n    label_file: " + secret + "\n",
 		"include in a second document":      "services:\n  x:\n    image: nginx\n---\ninclude:\n  - " + secret + "\n",

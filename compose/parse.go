@@ -116,14 +116,13 @@ func rejectFileReferencesDoc(doc map[string]any) error {
 	services := stringKeys(doc["services"])
 	for name, s := range services {
 		svc := stringKeys(s)
-		specs := []any{s}
-		if hooks, ok := svc["pre_start"].([]any); ok {
-			specs = append(specs, hooks...)
+		if _, ok := svc["label_file"]; ok {
+			return fmt.Errorf("parse compose: service %q: `label_file` is not supported for uploaded compose files — inline the labels", name)
 		}
-		for _, spec := range specs {
-			if _, ok := stringKeys(spec)["label_file"]; ok {
-				return fmt.Errorf("parse compose: service %q: `label_file` is not supported for uploaded compose files — inline the labels", name)
-			}
+		// A hook can name a label_file, and each one is a copy of its whole
+		// service, which checkUploadSize doesn't count. kuso imports none.
+		if _, ok := svc["pre_start"]; ok {
+			return fmt.Errorf("parse compose: service %q: `pre_start` is not supported for uploaded compose files — use a release hook, or fold it into the entrypoint", name)
 		}
 		if _, ok := stringKeys(svc["extends"])["file"]; ok {
 			return fmt.Errorf("parse compose: service %q: `extends.file` is not supported for uploaded compose files — inline the base service", name)
