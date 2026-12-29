@@ -54,7 +54,7 @@ func TestFlush_SlowBatchDoesNotBlockLaterLines(t *testing.T) {
 func TestFlush_OutageKeepsTheNewestLines(t *testing.T) {
 	s := &Shipper{Logger: slog.New(slog.DiscardHandler), insertTimeout: time.Second}
 	s.insert = func(context.Context, []db.LogLine) error { return context.Canceled }
-	for i := range flushBatchSize*10 + 7 {
+	for i := range bufMaxLines + 7 {
 		s.buf = append(s.buf, db.LogLine{Line: strconv.Itoa(i)})
 	}
 	lost := int64(0)
@@ -63,7 +63,22 @@ func TestFlush_OutageKeepsTheNewestLines(t *testing.T) {
 	if lost != 7 {
 		t.Errorf("reported %d lost lines, want 7", lost)
 	}
-	if len(s.buf) != flushBatchSize*10 || s.buf[0].Line != "7" {
-		t.Fatalf("kept %d lines from %q, want the newest %d", len(s.buf), s.buf[0].Line, flushBatchSize*10)
+	if len(s.buf) != bufMaxLines || s.buf[0].Line != "7" {
+		t.Fatalf("kept %d lines from %q, want the newest %d", len(s.buf), s.buf[0].Line, bufMaxLines)
+	}
+}
+
+func TestAppend_BufferStaysBoundedWhileAStoreIsSlow(t *testing.T) {
+	s := &Shipper{Logger: slog.New(slog.DiscardHandler)}
+	s.flushing.Store(true) // a store is under way
+	line := strings.Repeat("x", db.MaxLogLineChars)
+	for range 3000 {
+		s.append(db.LogLine{Project: "p", Service: "s", Line: line}, time.Time{}, "production", "production")
+	}
+	if held := len(s.buf) * len(line); held > bufMaxBytes || held < bufMaxBytes/2 {
+		t.Fatalf("holds %d bytes, want just under %d", held, bufMaxBytes)
+	}
+	if s.lost != int64(3000-len(s.buf)) {
+		t.Fatalf("counted %d lost lines, want %d", s.lost, 3000-len(s.buf))
 	}
 }
