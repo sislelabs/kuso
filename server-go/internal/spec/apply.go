@@ -303,11 +303,6 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 		}
 		setPublicTCP(name, "update")
 	}
-	for _, name := range plan.AddonsToDelete {
-		if err := r.Addons.Delete(ctx, f.Project, name); err != nil {
-			out.Errors = append(out.Errors, StepError{Resource: "addon:" + name, Op: "delete", Message: err.Error()})
-		}
-	}
 
 	// Mask-sentinel guard for the config-as-code round-trip. GET /spec
 	// masks literal env values ("••••••••") for callers without
@@ -492,7 +487,23 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 		}
 	}
 
+	// After services and crons, which may only now stop referencing the addon,
+	// and before new environments, which would copy it. One an existing
+	// environment's variables still use gets a second try once those are applied.
+	deleteAddons := func(names []string, retry bool) (referenced []string) {
+		for _, name := range names {
+			err := r.Addons.Delete(ctx, f.Project, name)
+			if retry && errors.Is(err, addons.ErrReferenced) {
+				referenced = append(referenced, name)
+			} else if err != nil {
+				out.Errors = append(out.Errors, StepError{Resource: "addon:" + name, Op: "delete", Message: err.Error()})
+			}
+		}
+		return referenced
+	}
+	referenced := deleteAddons(plan.AddonsToDelete, true)
 	r.applyEnvironments(ctx, plan, f, opts, out)
+	deleteAddons(referenced, false)
 	return out, nil
 }
 

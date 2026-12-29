@@ -307,13 +307,17 @@ func (k *KusoClient) AddAddon(project string, req CreateAddonRequest) (*resty.Re
 
 // DeleteAddonWith deletes an addon; purgeData also removes the data volumes
 // and credentials a plain delete keeps, including those left behind by an
-// earlier plain delete of the same addon.
-func (k *KusoClient) DeleteAddonWith(project, addon string, purgeData bool) (*resty.Response, error) {
+// earlier plain delete of the same addon. force deletes one that variables
+// still reference.
+func (k *KusoClient) DeleteAddonWith(project, addon string, purgeData, force bool) (*resty.Response, error) {
 	// ?confirm=<addon> is required server-side. Always pass it; the
 	// CLI gets its own typed-confirm prompt one layer up.
 	path := "/api/projects/" + esc(project) + "/addons/" + esc(addon) + "?confirm=" + esc(addon)
 	if purgeData {
 		path += "&purgeData=true"
+	}
+	if force {
+		path += "&force=true"
 	}
 	return k.client.Delete(path)
 }

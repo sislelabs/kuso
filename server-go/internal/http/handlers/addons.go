@@ -789,7 +789,7 @@ func (h *AddonsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if purge && !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleAdmin) {
 		return
 	}
-	if err := h.Svc.DeleteWith(ctx, project, addon, addons.DeleteOptions{PurgeData: purge}); err != nil {
+	if err := h.Svc.DeleteWith(ctx, project, addon, addons.DeleteOptions{PurgeData: purge, Force: r.URL.Query().Get("force") == "true"}); err != nil {
 		if errors.Is(err, addons.ErrPurgeIncomplete) && h.Audit != nil {
 			h.Audit.Log(ctx, audit.Entry{User: auditUser(ctx), Severity: "critical", Action: "addon.delete", Pipeline: project, App: addon,
 				Resource: "kusoaddon", Message: err.Error()})
@@ -825,6 +825,9 @@ func (h *AddonsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// addonReferencedCode marks the refusal ?force=true overrides.
+const addonReferencedCode = "addon_referenced"
+
 // headerKusoWarning carries a non-fatal problem on an otherwise
 // successful write (the change landed; a follow-up step didn't).
 const headerKusoWarning = "X-Kuso-Warning"
@@ -848,6 +851,8 @@ func (h *AddonsHandler) fail(w http.ResponseWriter, op string, err error) {
 	switch {
 	case errors.Is(err, addons.ErrNotFound):
 		writeErr(w, http.StatusNotFound, notFoundMsg(err, addons.ErrNotFound, "addon"))
+	case errors.Is(err, addons.ErrReferenced):
+		writeErrCode(w, http.StatusConflict, err.Error(), addonReferencedCode)
 	case errors.Is(err, addons.ErrConflict):
 		// Pass the wrapped error through so the UI can show
 		// "addon kuso-hello-go/postgres already exists" instead of

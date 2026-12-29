@@ -58,6 +58,6 @@ export async function restoreTrash(project: string, id: string): Promise<void> {
   await api(`${base(project)}/${encodeURIComponent(id)}/restore`, { method: "POST" });
 }
 
-export async function purgeTrash(project: string, item: TrashItem): Promise<void> {
-  await api(`${base(project)}/${encodeURIComponent(item.id)}?confirm=${encodeURIComponent(item.name)}`, { method: "DELETE" });
+export async function purgeTrash(project: string, item: TrashItem, force = false): Promise<void> {
+  await api(`${base(project)}/${encodeURIComponent(item.id)}?confirm=${encodeURIComponent(item.name)}${force ? "&force=true" : ""}`, { method: "DELETE" });
 }

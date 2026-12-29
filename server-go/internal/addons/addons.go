@@ -1338,9 +1338,11 @@ func (s *Service) validatePlacement(ctx context.Context, p *kube.KusoPlacement) 
 }
 
 // DeleteOptions tunes DeleteWith. PurgeData also removes the data PVCs
-// and conn Secret a native addon otherwise keeps.
+// and conn Secret a native addon otherwise keeps; Force deletes an addon
+// that variables still reference (CheckUnreferenced).
 type DeleteOptions struct {
 	PurgeData bool
+	Force     bool
 }
 
 // Delete removes a KusoAddon CR and refreshes every env's
@@ -1357,6 +1359,11 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	if err != nil {
 		if apierrors.IsNotFound(err) {
 			if opts.PurgeData {
+				if !opts.Force {
+					if err := s.CheckUnreferenced(ctx, project, name); err != nil {
+						return err
+					}
+				}
 				return s.purgeRetainedAddonData(ctx, ns, project, fqn)
 			}
 			return ErrNotFound
@@ -1368,6 +1375,11 @@ func (s *Service) DeleteWith(ctx context.Context, project, name string, opts Del
 	// pre-qualified name "foo-bar-pg".
 	if !addonOwnedByProject(cr, project) {
 		return fmt.Errorf("%w: addon %s/%s", ErrNotFound, project, name)
+	}
+	if !opts.Force {
+		if err := s.CheckUnreferenced(ctx, project, name); err != nil {
+			return err
+		}
 	}
 	// A clone goes with its env whatever it is doing, and leaves nothing.
 	if !shouldDropInstanceDB(cr.Labels) {

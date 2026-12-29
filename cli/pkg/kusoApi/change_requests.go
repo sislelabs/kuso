@@ -110,6 +110,11 @@ func (k *KusoClient) RestoreTrash(project, ref string) (*resty.Response, error) 
 }
 
 // PurgeTrash deletes an item for good now; confirm is its name.
-func (k *KusoClient) PurgeTrash(project, ref, confirm string) (*resty.Response, error) {
-	return k.client.Delete("/api/projects/" + esc(project) + "/trash/" + esc(ref) + "?confirm=" + url.QueryEscape(confirm))
+// force purges an addon that variables still reference.
+func (k *KusoClient) PurgeTrash(project, ref, confirm string, force bool) (*resty.Response, error) {
+	path := "/api/projects/" + esc(project) + "/trash/" + esc(ref) + "?confirm=" + url.QueryEscape(confirm)
+	if force {
+		path += "&force=true"
+	}
+	return k.client.Delete(path)
 }

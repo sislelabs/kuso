@@ -30,6 +30,7 @@ func fakeService(t *testing.T, seeds ...seed) *Service {
 		kube.GVRServices:     "KusoServiceList",
 		kube.GVREnvironments: "KusoEnvironmentList",
 		kube.GVRAddons:       "KusoAddonList",
+		kube.GVRCrons:        "KusoCronList",
 		GVRCNPGCluster:       "ClusterList",
 	})
 	for _, s := range seeds {

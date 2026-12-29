@@ -342,13 +342,23 @@ export async function reattachAddon(
   );
 }
 
-export async function deleteAddon(project: string, addon: string, purgeData = false): Promise<BinnedItem | null> {
+// addonReferencedReason is the server's reason for not deleting an addon that
+// variables still use (force overrides it), or null for any other failure.
+export function addonReferencedReason(e: unknown): string | null {
+  return e instanceof ApiError && e.status === 409 && e.code === "addon_referenced" ? e.message : null;
+}
+
+export async function deleteAddon(
+  project: string,
+  addon: string,
+  { purgeData = false, force = false }: { purgeData?: boolean; force?: boolean } = {},
+): Promise<BinnedItem | null> {
   // ?confirm=<addon> is required server-side to acknowledge data
   // loss. The UI's confirm dialog already has the user type the
   // addon name; we pass that value verbatim. The server compares
   // it against the path param and rejects on mismatch.
   const res = await api<unknown>(
-    `/api/projects/${encodeURIComponent(project)}/addons/${encodeURIComponent(addon)}?confirm=${encodeURIComponent(addon)}${purgeData ? "&purgeData=true" : ""}`,
+    `/api/projects/${encodeURIComponent(project)}/addons/${encodeURIComponent(addon)}?confirm=${encodeURIComponent(addon)}${purgeData ? "&purgeData=true" : ""}${force ? "&force=true" : ""}`,
     { method: "DELETE" }
   );
   return binnedItem(res);

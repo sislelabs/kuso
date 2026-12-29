@@ -21,6 +21,7 @@ func staleSubscriptionService(t *testing.T, seeds ...seed) *Service {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList",
 		kube.GVREnvironments: "KusoEnvironmentList", kube.GVRAddons: "KusoAddonList",
+		kube.GVRCrons: "KusoCronList",
 	})
 	for _, sd := range seeds {
 		if err := dyn.Tracker().Create(sd.gvr, sd.obj, "kuso"); err != nil {

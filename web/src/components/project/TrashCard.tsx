@@ -7,6 +7,8 @@ import { toastError } from "@/lib/errors";
 import { relativeTime } from "@/lib/format";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { QueryErrorState } from "@/components/shared/QueryErrorState";
+import { Callout } from "@/components/ui/callout";
+import { addonReferencedReason } from "@/features/projects/api";
 import { useSession } from "@/features/auth";
 import { canRestore, roleIn, trashItemName, usePurgeTrash, useRestoreTrash, useTrash, type TrashItem } from "@/features/trash";
 
@@ -28,6 +30,7 @@ export function TrashCard({ project }: { project: string }) {
   const restore = useRestoreTrash(project);
   const purge = usePurgeTrash(project);
   const [pendingPurge, setPendingPurge] = useState<TrashItem | null>(null);
+  const [refusal, setRefusal] = useState<string | null>(null);
   const items = list.data ?? [];
 
   return (
@@ -75,7 +78,10 @@ export function TrashCard({ project }: { project: string }) {
                   </button>
                   <button
                     type="button"
-                    onClick={() => setPendingPurge(it)}
+                    onClick={() => {
+                      setRefusal(null);
+                      setPendingPurge(it);
+                    }}
                     disabled={purge.isPending}
                     className="rounded p-1 text-[var(--text-tertiary)] hover:bg-[var(--danger-subtle)] hover:text-[var(--danger)] disabled:opacity-40"
                     aria-label={`Delete ${it.name} for good`}
@@ -93,23 +99,31 @@ export function TrashCard({ project }: { project: string }) {
         open={pendingPurge !== null}
         title="Delete for good?"
         body={
-          <p>
-            <span className="font-mono text-[var(--text-primary)]">{pendingPurge?.name}</span> is deleted now
-            {pendingPurge?.purgeData ? ", with its data" : ""}. This can&apos;t be undone.
-          </p>
+          <div className="space-y-2">
+            <p>
+              <span className="font-mono text-[var(--text-primary)]">{pendingPurge?.name}</span> is deleted now
+              {pendingPurge?.purgeData ? ", with its data" : ""}. This can&apos;t be undone.
+            </p>
+            {refusal && <Callout tone="danger">{refusal}</Callout>}
+          </div>
         }
         typeToConfirm={pendingPurge?.name}
-        confirmLabel="Delete for good"
+        confirmLabel={refusal ? "Delete anyway" : "Delete for good"}
         pending={purge.isPending}
         onConfirm={() => {
           if (!pendingPurge) return;
           const it = pendingPurge;
-          purge.mutate(it, {
+          purge.mutate({ item: it, force: refusal !== null }, {
             onSuccess: () => {
               kt.success(`Deleted ${it.name} for good`);
               setPendingPurge(null);
             },
             onError: (e) => {
+              const reason = addonReferencedReason(e);
+              if (reason) {
+                setRefusal(reason);
+                return;
+              }
               toastError(e, "Delete failed");
               setPendingPurge(null);
             },

@@ -111,7 +111,7 @@ func TestRecycleBinPurgeSaysNothingWasDeleted(t *testing.T) {
 	if err := d.InsertTrashItem(ctx, saved); err != nil {
 		t.Fatal(err)
 	}
-	if err := bin.Purge(ctx, saved); !errors.Is(err, trash.ErrNotPurged) {
+	if err := bin.Purge(ctx, saved, false); !errors.Is(err, trash.ErrNotPurged) {
 		t.Errorf("purge of a live addon: %v, want it to say that nothing was deleted", err)
 	}
 	if items, _ := bin.List(ctx, "alpha"); len(items) != 0 {
