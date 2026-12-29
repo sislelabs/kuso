@@ -140,6 +140,7 @@ type Service struct {
 	// startMu makes StartUpdateWith single-flight within this replica; the
 	// active-Job check covers other replicas and earlier calls.
 	startMu sync.Mutex
+	freshMu sync.Mutex
 
 	mu    sync.RWMutex
 	state State
@@ -199,6 +200,30 @@ func (s *Service) State() State {
 	defer s.mu.RUnlock()
 	cp := s.state
 	return cp
+}
+
+// FreshState is State, after a check when this replica's own is missing or
+// old: only the leader polls.
+func (s *Service) FreshState(ctx context.Context) State {
+	if !s.State().stale(s.Interval, time.Now()) {
+		return s.State()
+	}
+	s.freshMu.Lock()
+	defer s.freshMu.Unlock()
+	if s.State().stale(s.Interval, time.Now()) {
+		// A caller that goes away must not leave a failed check behind.
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
+		defer cancel()
+		s.pollOnce(ctx)
+	}
+	return s.State()
+}
+
+const retryFailedCheck = 5 * time.Minute
+
+func (st State) stale(every time.Duration, now time.Time) bool {
+	age := now.Sub(st.LastChecked)
+	return st.LastChecked.IsZero() || age > every+time.Minute || st.LastCheckError != "" && age > retryFailedCheck
 }
 
 // Refresh runs one synchronous poll against the GH releases endpoint
@@ -884,13 +909,18 @@ func (s *Service) StartUpdateWith(ctx context.Context, targetVersion string, opt
 		return "", fmt.Errorf("an update is already running (job %s)", active)
 	}
 
-	if targetVersion == "" && !s.State().NeedsUpdate {
+	if targetVersion == "" {
 		// The server rolls first, so an update that stopped after it leaves
 		// the activator or operator behind a server that is on latest.
-		if st, ok := s.Status(ctx); !ok || !unfinishedPhase(st.Phase) {
-			return "", errors.New("already on latest")
+		if st := s.FreshState(ctx); !st.NeedsUpdate {
+			if run, ok := s.Status(ctx); !ok || !unfinishedPhase(run.Phase) {
+				if st.LastCheckError != "" {
+					return "", fmt.Errorf("couldn't check for a newer release: %s", st.LastCheckError)
+				}
+				return "", errors.New("already on latest")
+			}
+			targetVersion = s.Current
 		}
-		targetVersion = s.Current
 	}
 
 	var m *Manifest
