@@ -19,7 +19,7 @@ WEIGHTS = {
     "kuso/server/internal/builds": 6, "kuso/server/internal/previewdb": 6, "kuso/server/internal/audit": 5,
     "kuso/server/internal/nodejoin": 5, "kuso/server/internal/updater": 5, "kuso/server/internal/activator": 5,
     # docker tests
-    "TestControlPlaneRestore_EveryGeneration_Docker": 160, "TestPITR_Gaps_Docker": 145, "TestVolumeBackup_RoundTrip_Docker": 120,
+    "TestControlPlaneRestore_EveryGeneration_Docker": 100, "TestPITR_Gaps_Docker": 60, "TestVolumeBackup_RoundTrip_Docker": 120,
     "TestDisasterRecovery_Docker": 115, "TestPITR_Prune_Docker": 90, "TestVolumeBackup_ChangingAndFailing_Docker": 85,
     "TestRedisBackupRestore_Docker": 85, "TestPITR_RoundTrip_Docker": 80, "TestPITR_IdleTargetSourceMovesOn_Docker": 70,
     "TestPITR_FailsLoudly_Docker": 60, "TestControlPlaneBackupRestore_Docker": 55, "TestVolumeRestore_RefusesAndLeavesVolume_Docker": 50,
