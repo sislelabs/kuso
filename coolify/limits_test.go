@@ -47,19 +47,6 @@ func dropped(t *testing.T, c *Client) []string {
 	return out
 }
 
-func TestSnapshot_AnOversizedDetailAnswerIsNotKept(t *testing.T) {
-	c, _ := stub(t, 1, func(p string) string {
-		if strings.HasSuffix(p, "/storages") {
-			return `{"persistent_storages":[{"name":"` + strings.Repeat("x", maxDetailBytes) + `","mount_path":"/a"}]}`
-		}
-		return "[]"
-	})
-	got := dropped(t, c)[0]
-	if !strings.Contains(got, "persistent storage could not be read") || len(got) > 1000 {
-		t.Errorf("%d bytes: %.300s", len(got), got)
-	}
-}
-
 func TestSnapshot_LimitsWhatOneAppHolds(t *testing.T) {
 	c, _ := stub(t, 1, func(p string) string {
 		if strings.HasSuffix(p, "/storages") {

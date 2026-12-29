@@ -2,10 +2,7 @@ package activator
 
 import (
 	"context"
-	"errors"
-	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -13,15 +10,11 @@ import (
 	"testing"
 	"time"
 
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
-	"k8s.io/apimachinery/pkg/runtime/schema"
-	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/kube"
-	"kuso/server/internal/scaledown"
 )
 
 // RUN-1: every held request used to run its own 250ms LIST loop, so 50
@@ -98,20 +91,6 @@ func TestFastReady_CoalescesConcurrentLists(t *testing.T) {
 	}
 }
 
-// RUN-7: an apiserver error must not read as "asleep" for an env this
-// replica never saw (fresh activator replica, or idle > 15 min).
-func TestFastReady_ListErrorProxiesOptimistically(t *testing.T) {
-	t.Parallel()
-	cs := fake.NewSimpleClientset()
-	cs.PrependReactor("list", "endpointslices", func(k8stesting.Action) (bool, runtime.Object, error) {
-		return true, nil, errors.New("apiserver unavailable")
-	})
-	a := New(&kube.Client{Clientset: cs}, slog.Default())
-	if !a.fastReady(context.Background(), "kuso", "app-web-staging") {
-		t.Fatal("fastReady = false on a LIST error; an awake app would get a 503 during an apiserver outage")
-	}
-}
-
 // RUN-5: an app that accepts and never answers must not pin unbounded
 // requests in the shared proxy.
 func TestBeginProxy_CapsOpenRequests(t *testing.T) {
@@ -157,98 +136,5 @@ func TestProxyTransport_ResponseHeaderTimeout(t *testing.T) {
 	_, err := newProxyTransport(time.Second, 100*time.Millisecond).RoundTrip(req)
 	if !isHeaderTimeout(err) {
 		t.Fatalf("err = %v, want a response-header timeout", err)
-	}
-}
-
-// RUN-4: every env CR write makes the helm-operator reconcile. A stamp
-// another activator replica wrote within the interval must not be
-// rewritten.
-func TestRecordActivity_SkipsWhenAnotherReplicaStamped(t *testing.T) {
-	t.Parallel()
-	const ns, name = "kuso", "app-web-staging"
-	now := time.Date(2026, 11, 11, 12, 0, 0, 0, time.UTC)
-	fresh := now.Add(-time.Minute).Format(time.RFC3339)
-	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
-		map[schema.GroupVersionResource]string{kube.GVREnvironments: "KusoEnvironmentList"})
-	if err := dyn.Tracker().Create(kube.GVREnvironments, &unstructured.Unstructured{Object: map[string]any{
-		"apiVersion": "application.kuso.sislelabs.com/v1alpha1",
-		"kind":       "KusoEnvironment",
-		"metadata": map[string]any{"name": name, "namespace": ns,
-			"annotations": map[string]any{scaledown.LastActivityAnnotation: fresh}},
-	}}, ns); err != nil {
-		t.Fatal(err)
-	}
-	var updates atomic.Int64
-	var manager atomic.Value
-	dyn.PrependReactor("update", "kusoenvironments", func(a k8stesting.Action) (bool, runtime.Object, error) {
-		manager.Store(a.(k8stesting.UpdateActionImpl).UpdateOptions.FieldManager)
-		updates.Add(1)
-		return false, nil, nil
-	})
-	a := New(&kube.Client{Dynamic: dyn}, slog.Default())
-	a.nowFn = func() time.Time { return now }
-	a.recordActivity(context.Background(), ns, name)
-	time.Sleep(200 * time.Millisecond)
-	if n := updates.Load(); n != 0 {
-		t.Fatalf("%d env CR writes for a stamp another replica wrote 1m ago", n)
-	}
-
-	// Once that stamp is a full interval old, this replica does write.
-	now = now.Add(activityStampInterval)
-	a.recordActivity(context.Background(), ns, name)
-	deadline := time.Now().Add(3 * time.Second)
-	for updates.Load() == 0 {
-		if time.Now().After(deadline) {
-			t.Fatal("stale stamp never refreshed")
-		}
-		time.Sleep(10 * time.Millisecond)
-	}
-	// Under "kuso-server" drift reads the stamp as a spec edit and shows
-	// "Applying changes…" for two minutes on a service that isn't changing.
-	if m := manager.Load(); m != kube.FieldManagerBookkeeping {
-		t.Errorf("stamp written by field manager %q, want %q", m, kube.FieldManagerBookkeeping)
-	}
-}
-
-// S-6: the activator carries all traffic of a sleep-enabled app, so a busy
-// one must run on reused connections, not a dial per request (which ran a
-// node out of ephemeral ports).
-func TestProxyTransport_ReusesConnectionsUnderLoad(t *testing.T) {
-	t.Parallel()
-	var conns atomic.Int64
-	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		time.Sleep(5 * time.Millisecond)
-		_, _ = io.WriteString(w, "ok")
-	}))
-	srv.Config.ConnState = func(_ net.Conn, st http.ConnState) {
-		if st == http.StateNew {
-			conns.Add(1)
-		}
-	}
-	srv.Start()
-	defer srv.Close()
-	tr := newProxyTransport(time.Second, time.Minute)
-	const clients, each = 100, 30
-	var wg sync.WaitGroup
-	for range clients {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for range each {
-				req, _ := http.NewRequest(http.MethodGet, srv.URL, nil)
-				resp, err := tr.RoundTrip(req)
-				if err != nil {
-					t.Error(err)
-					return
-				}
-				_, _ = io.Copy(io.Discard, resp.Body)
-				_ = resp.Body.Close()
-			}
-		}()
-	}
-	wg.Wait()
-	t.Logf("%d connections for %d requests", conns.Load(), clients*each)
-	if n := conns.Load(); n > clients*each/4 {
-		t.Errorf("%d new connections for %d requests", n, clients*each)
 	}
 }

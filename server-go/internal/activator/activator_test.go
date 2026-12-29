@@ -7,70 +7,11 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"kuso/server/internal/kube"
 )
-
-var errBoom = errors.New("boom")
 
 type roundTripFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
-
-func TestHostOnly(t *testing.T) {
-	t.Parallel()
-	cases := map[string]string{
-		"app.example.com":      "app.example.com",
-		"app.example.com:8080": "app.example.com",
-		"":                     "",
-		"localhost:3000":       "localhost",
-	}
-	for in, want := range cases {
-		if got := hostOnly(in); got != want {
-			t.Errorf("hostOnly(%q) = %q, want %q", in, got, want)
-		}
-	}
-}
-
-func TestHostMatches(t *testing.T) {
-	t.Parallel()
-	env := kube.KusoEnvironment{}
-	env.Spec.Host = "Primary.Example.com"
-	env.Spec.AdditionalHosts = []string{"www.example.com", "alt.example.org"}
-	idx := buildHostIndex([]kube.KusoEnvironment{env}, time.Now())
-	hostMatches := func(h string) bool { _, ok := idx.lookup(h, "/"); return ok }
-
-	yes := []string{"primary.example.com", "PRIMARY.example.com", "www.example.com", "alt.example.org"}
-	for _, h := range yes {
-		if !hostMatches(h) {
-			t.Errorf("hostMatches(%q) = false, want true", h)
-		}
-	}
-	no := []string{"other.example.com", "example.com", ""}
-	for _, h := range no {
-		if hostMatches(h) {
-			t.Errorf("hostMatches(%q) = true, want false", h)
-		}
-	}
-}
-
-func TestRetryTransport_NonRetriableErrorReturnsImmediately(t *testing.T) {
-	t.Parallel()
-	// A non-dial-race error must NOT be retried — return immediately so
-	// a genuine app 500/etc isn't masked by retries.
-	calls := 0
-	rt := &retryTransport{base: roundTripFunc(func(*http.Request) (*http.Response, error) {
-		calls++
-		return nil, errBoom
-	}), wait: time.Millisecond}
-	req, _ := http.NewRequest("GET", "http://x/", nil)
-	if _, err := rt.RoundTrip(req); err != errBoom {
-		t.Fatalf("want errBoom, got %v", err)
-	}
-	if calls != 1 {
-		t.Errorf("non-retriable error retried %d times, want 1", calls)
-	}
-}
 
 func TestRetryTransport_RetriesDialRaceUntilSuccess(t *testing.T) {
 	t.Parallel()

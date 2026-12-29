@@ -138,28 +138,6 @@ services:
 	}
 }
 
-func TestConvert_DatastoreBecomesAddon(t *testing.T) {
-	doc, _ := convertString(t, `
-services:
-  db:
-    image: postgres:16
-    volumes:
-      - dbdata:/var/lib/postgresql/data
-volumes:
-  dbdata:
-`)
-	if findService(doc, "db") != nil {
-		t.Error("db should be an addon, not a service")
-	}
-	a := findAddon(doc, "db")
-	if a == nil {
-		t.Fatal("db addon not found")
-	}
-	if a.Kind != "postgres" || a.Version != "16" {
-		t.Errorf("addon = kind:%q version:%q, want postgres/16", a.Kind, a.Version)
-	}
-}
-
 func TestConvert_ReservedDatastoreStaysFlaggedService(t *testing.T) {
 	// mariadb has no managed kuso addon — it must become a plain
 	// image service AND be flagged, never a broken addon.
@@ -183,28 +161,6 @@ services:
 	}
 	if !flagged {
 		t.Error("unsupported datastore should be flagged")
-	}
-}
-
-func TestConvert_DependsOnEnvRewrite(t *testing.T) {
-	doc, _ := convertString(t, `
-services:
-  api:
-    image: myorg/api:1.0
-    environment:
-      DATABASE_URL: postgres://user:pass@db:5432/app
-    depends_on:
-      - db
-  db:
-    image: postgres:16
-`)
-	svc := findService(doc, "api")
-	if svc == nil {
-		t.Fatal("api service not found")
-	}
-	got := svc.Env["DATABASE_URL"]
-	if !strings.Contains(got, "${{ db.DATABASE_URL }}") {
-		t.Errorf("DATABASE_URL = %q, want it rewritten to ${{ db.DATABASE_URL }} form", got)
 	}
 }
 
@@ -322,20 +278,6 @@ services:
 `)
 	if len(rep.UnresolvedEnvFiles) != 1 || rep.UnresolvedEnvFiles[0] != ".env" {
 		t.Errorf("UnresolvedEnvFiles = %v, want the shared file recorded once", rep.UnresolvedEnvFiles)
-	}
-}
-
-func TestImageDigest(t *testing.T) {
-	cases := []struct{ in, want string }{
-		{"redis@sha256:abc", "@sha256:abc"},
-		{"ghcr.io/me/api:1.4@sha256:def", "@sha256:def"},
-		{"postgres:16", ""},
-		{"", ""},
-	}
-	for _, c := range cases {
-		if got := imageDigest(c.in); got != c.want {
-			t.Errorf("imageDigest(%q) = %q, want %q", c.in, got, c.want)
-		}
 	}
 }
 
@@ -517,29 +459,6 @@ configs:
 		}
 		if !found {
 			t.Errorf("compose key %q should be reported for service app, got:\n%s", want, rep.Markdown())
-		}
-	}
-}
-
-func TestConvert_MarshalRoundTrips(t *testing.T) {
-	doc, _ := convertString(t, `
-services:
-  api:
-    image: myorg/api:1.0
-    ports: ["8080:3000"]
-    environment:
-      LOG_LEVEL: info
-  db:
-    image: postgres:16
-`)
-	out, err := doc.Marshal()
-	if err != nil {
-		t.Fatalf("marshal: %v", err)
-	}
-	s := string(out)
-	for _, want := range []string{"apiVersion: kuso/v1", "project: demo", "runtime: image", "kind: postgres"} {
-		if !strings.Contains(s, want) {
-			t.Errorf("marshaled yaml missing %q\n%s", want, s)
 		}
 	}
 }

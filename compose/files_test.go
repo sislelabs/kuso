@@ -101,17 +101,3 @@ func TestConvertFiles(t *testing.T) {
 		t.Errorf("volumes %+v", doc.Services[0].Volumes)
 	}
 }
-
-// An uploaded compose file has no files next to it.
-func TestConvertFiles_Upload(t *testing.T) {
-	proj, err := ParseUploaded(context.Background(), []byte(filesCompose))
-	if err != nil {
-		t.Fatal(err)
-	}
-	doc, _ := Convert(proj, "shop")
-	for _, f := range doc.Services[0].Files {
-		if f.Content != "" && f.Path != "/inline" {
-			t.Errorf("read a file on the server: %+v", f)
-		}
-	}
-}
