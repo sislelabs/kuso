@@ -34,6 +34,7 @@ import (
 // than the settings:admin needed to mint the key.
 type SSHKeysHandler struct {
 	DB     *db.DB
+	Keys   nodejoin.KeyStore
 	Audit  *audit.Service
 	Logger *slog.Logger
 }
@@ -116,7 +117,7 @@ func (h *SSHKeysHandler) Create(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := h.ctx(r)
 	defer cancel()
-	if err := h.DB.CreateSSHKey(ctx, row); err != nil {
+	if err := h.Keys.Create(ctx, row); err != nil {
 		h.Logger.Error("insert ssh key", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
@@ -142,7 +143,7 @@ func (h *SSHKeysHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if k, err := h.DB.GetSSHKey(ctx, id); err == nil && k != nil {
 		name, fingerprint = k.Name, k.Fingerprint
 	}
-	if err := h.DB.DeleteSSHKey(ctx, id); err != nil {
+	if err := h.Keys.Delete(ctx, id); err != nil {
 		if errors.Is(err, db.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, "SSH key not found")
 			return

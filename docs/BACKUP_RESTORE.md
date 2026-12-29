@@ -45,6 +45,8 @@ With the `kuso-postgres-backup` Secret in place, kuso-server also uploads one ar
 kuso backup state download --file kuso-state.json.gz.enc
 ```
 
+Node SSH keys are in it too, one `kuso-ssh-key-<id>` Secret each. The database still has a second copy, for a rollback to v0.61.2 or older. A later release removes it; from then on, restoring only the dump on a new cluster brings back the list of keys without their private halves.
+
 Export the key and keep it off the cluster (`kuso backup keys export`). Without it neither the dump nor the archive can be read. The archive contains every addon's own backup key, so this one key is enough.
 
 Left out: builds and runs (history), image contents, Helm release records, cert-manager certificates, the registry's and BuildKit's credentials, and the control-plane database's own password. A new cluster makes its own.

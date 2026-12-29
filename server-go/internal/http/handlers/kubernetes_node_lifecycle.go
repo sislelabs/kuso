@@ -189,7 +189,7 @@ func (h *KubernetesHandler) resolveCreds(ctx context.Context, creds nodejoin.Cre
 	if h.DB == nil {
 		return creds, fmt.Errorf("ssh key library not wired")
 	}
-	key, err := h.DB.GetSSHKey(ctx, sshKeyID)
+	key, err := nodejoin.KeyStore{DB: h.DB, Client: h.Kube.Clientset, Namespace: h.Namespace}.Get(ctx, sshKeyID)
 	if err != nil {
 		return creds, fmt.Errorf("ssh key %s: %w", sshKeyID, err)
 	}
