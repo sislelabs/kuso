@@ -110,7 +110,7 @@ start_native() {
 }
 
 # Nothing here outlives a crash. 300 connections: every package at once.
-PG_FLAGS="-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c autovacuum=off -c max_connections=300"
+PG_FLAGS="-c fsync=off -c synchronous_commit=off -c full_page_writes=off -c autovacuum=off -c max_connections=300 -c min_wal_size=32MB -c max_wal_size=256MB"
 
 # start <name> <preferred port>: probes upward from the preferred port; a
 # concurrent start that wins the same port makes docker run fail with
@@ -200,12 +200,34 @@ cmd_status() {
 	docker ps -a --filter "label=$LABEL=$ROOT" --format '{{.Names}}\t{{.Status}}\t{{.Ports}}'
 }
 
+# sweep_dead removes what a run that was killed outright left behind: its
+# server, or on the session server its databases. Both carry its process id.
+sweep_dead() {
+	local n
+	if [ -n "$PGBIN" ]; then
+		for n in "$(native_dir "$SESSION")"-run-*; do
+			[ -f "$n/port" ] || continue
+			kill -0 "${n##*-run-}" 2>/dev/null || remove "$(basename "$n")"
+		done
+	else
+		for n in $(docker ps -a --filter "label=$LABEL=$ROOT" --format '{{.Names}}'); do
+			case "$n" in "$SESSION"-run-*) kill -0 "${n##*-run-}" 2>/dev/null || remove "$n" ;; esac
+		done
+	fi
+	running "$SESSION" || return 0
+	for n in $(psql_in "$SESSION" "SELECT datname FROM pg_database WHERE datname ~ '^kuso_test_[0-9]+_'"); do
+		local pid=${n#kuso_test_}
+		kill -0 "${pid%%_*}" 2>/dev/null || psql_in "$SESSION" "DROP DATABASE IF EXISTS \"$n\" WITH (FORCE)" >/dev/null 2>&1 || true
+	done
+}
+
 # with_db <cmd...>: runs cmd with KUSO_TEST_PG_DSN pointing at a database
 # private to this invocation, logging to .testlogs/.
 # server/db/ephemeral are globals: the EXIT trap reads them after with_db
 # has returned.
 with_db() {
 	local port rc=0
+	sweep_dead
 	ephemeral=0
 	if running "$SESSION"; then
 		server=$SESSION

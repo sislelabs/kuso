@@ -8,8 +8,8 @@
 // With KUSO_TEST_PG_DSN set it creates <db>_<pid>_<n> on the same server
 // (a superuser DSN), points KUSO_TEST_PG_DSN at it for the child, and drops
 // it afterwards. The template that internal/db/pgtest clones for each test is
-// shared by the whole run and stays on the server. Without the DSN it just
-// runs the binary. Test-only: nothing in the server depends on it.
+// shared by the whole run; the next run drops it, and whatever a killed run
+// left. Without the DSN it just runs the binary. Test-only: nothing in the server depends on it.
 package main
 
 import (
@@ -25,6 +25,8 @@ import (
 	"syscall"
 
 	"github.com/lib/pq"
+
+	"kuso/server/internal/db/pgtest"
 )
 
 func main() {
@@ -71,11 +73,12 @@ func createDB(dsn string) (string, func() error, error) {
 	}
 	var b [3]byte
 	_, _ = rand.Read(b[:])
-	name := fmt.Sprintf("%s_%d_%s", parentDB(dsn), os.Getpid(), hex.EncodeToString(b[:]))
 	admin, err := sql.Open("postgres", dsn)
 	if err != nil {
 		return "", nil, err
 	}
+	pgtest.Sweep(admin, dsn, parentDB(dsn))
+	name := fmt.Sprintf("%s_%d_%s", parentDB(dsn), os.Getpid(), hex.EncodeToString(b[:]))
 	if _, err := admin.Exec(`CREATE DATABASE ` + pq.QuoteIdentifier(name)); err != nil {
 		_ = admin.Close()
 		return "", nil, fmt.Errorf("create database %s: %w", name, err)

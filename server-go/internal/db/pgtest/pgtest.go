@@ -98,6 +98,9 @@ func (tp *Template) init(raw string) error {
 	if tp.admin, err = sql.Open("postgres", server); err != nil {
 		return err
 	}
+	if server == raw { // no pgtestexec to do it
+		Sweep(tp.admin, raw, strings.TrimPrefix(u.Path, "/"))
+	}
 	lock, err := tp.admin.Conn(ctx)
 	if err != nil {
 		return err
