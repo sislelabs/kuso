@@ -8,6 +8,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	batchv1 "k8s.io/api/batch/v1"
@@ -18,9 +19,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	utilyaml "k8s.io/apimachinery/pkg/util/yaml"
 	"k8s.io/client-go/kubernetes/fake"
-
 	"kuso/server/internal/kube"
-	"kuso/server/internal/version"
 )
 
 func client(objs ...interface {
@@ -71,6 +70,15 @@ func decode(t *testing.T, raw []byte, kind, name string, out metav1.Object) {
 	}
 }
 
+func publishLastApplied(t *testing.T, o metav1.Object) {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(o.GetAnnotations()[lastApplied]), &m); err != nil {
+		t.Fatal(err)
+	}
+	markPublished(t, m)
+}
+
 func oldBackup(t *testing.T) *batchv1.CronJob {
 	t.Helper()
 	raw, err := os.ReadFile("testdata/postgres-backup-v0.43.1.yaml")
@@ -93,6 +101,15 @@ func shippedBackup(t *testing.T) *batchv1.CronJob {
 	return &cj
 }
 
+func deliverAll(t *testing.T, kc *kube.Client) {
+	t.Helper()
+	d := &Deliverer{Kube: kc, Namespace: "kuso", Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
+		poll: time.Millisecond, settle: time.Millisecond, limit: 20 * time.Millisecond}
+	if done, err := d.Pass(context.Background()); err != nil || !done {
+		t.Fatalf("pass = %v, %v", done, err)
+	}
+}
+
 func getBackup(t *testing.T, kc *kube.Client) *batchv1.CronJob {
 	t.Helper()
 	cj, err := kc.Clientset.BatchV1().CronJobs("kuso").Get(context.Background(), backupCronJob, metav1.GetOptions{})
@@ -104,8 +121,7 @@ func getBackup(t *testing.T, kc *kube.Client) *batchv1.CronJob {
 
 // An install older than v0.44 that only ever used `kuso upgrade` kept
 // uploading plaintext dumps, and health called it healthy.
-func TestDeliverBackupCronJob_UpdatesOldInstallAndKeepsTuning(t *testing.T) {
-	t.Parallel()
+func TestDeliver_BackupCronJob_UpdatesOldInstallAndKeepsTuning(t *testing.T) {
 	ctx := context.Background()
 	live := oldBackup(t)
 	suspend := true
@@ -122,13 +138,10 @@ func TestDeliverBackupCronJob_UpdatesOldInstallAndKeepsTuning(t *testing.T) {
 		`"postgres:16-bookworm"`, `"`+pod.InitContainers[0].Image+`"`, 1)
 	kc := client(live)
 
-	if it, ok := BackupCronJob(ctx, kc, "kuso"); !ok || it.State != StateOutdated {
-		t.Fatalf("before: %+v ok=%v, want outdated", it, ok)
+	if it, ok := BackupCronJob(ctx, kc, "kuso"); !ok || it.State != StatePending {
+		t.Fatalf("before: %+v ok=%v, want pending", it, ok)
 	}
-	changed, err := DeliverBackupCronJob(ctx, kc, "kuso")
-	if err != nil || !changed {
-		t.Fatalf("deliver = %v, %v", changed, err)
-	}
+	deliverAll(t, kc)
 	got := getBackup(t, kc)
 	want := shippedBackup(t)
 	gp, wp := got.Spec.JobTemplate.Spec.Template.Spec, want.Spec.JobTemplate.Spec.Template.Spec
@@ -157,14 +170,10 @@ func TestDeliverBackupCronJob_UpdatesOldInstallAndKeepsTuning(t *testing.T) {
 	if it, _ := BackupCronJob(ctx, kc, "kuso"); it.State != StateCurrent {
 		t.Errorf("after: %+v, want current", it)
 	}
-	if changed, err := DeliverBackupCronJob(ctx, kc, "kuso"); err != nil || changed {
-		t.Errorf("second run = %v, %v; want no change", changed, err)
-	}
 }
 
 // kuso's own images look alike, but the updater rolls only two of them.
-func TestDeliverBackupCronJob_NewBackupImage(t *testing.T) {
-	t.Parallel()
+func TestDeliver_BackupCronJob_NewBackupImage(t *testing.T) {
 	ctx := context.Background()
 	want := shippedBackup(t).Spec.JobTemplate.Spec.Template.Spec.InitContainers[0].Image
 	old := "ghcr.io/sislelabs/kuso-backup:v0.59.0@sha256:" + strings.Repeat("a", 64)
@@ -174,52 +183,42 @@ func TestDeliverBackupCronJob_NewBackupImage(t *testing.T) {
 	}
 	var live batchv1.CronJob
 	decode(t, []byte(strings.ReplaceAll(string(raw), want, old)), "CronJob", backupCronJob, &live)
+	publishLastApplied(t, &live)
 	kc := client(&live)
-	if it, _ := BackupCronJob(ctx, kc, "kuso"); it.State != StateOutdated {
-		t.Errorf("item = %+v, want outdated", it)
+	if it, _ := BackupCronJob(ctx, kc, "kuso"); it.State != StatePending {
+		t.Errorf("item = %+v, want pending", it)
 	}
-	if changed, err := DeliverBackupCronJob(ctx, kc, "kuso"); err != nil || !changed {
-		t.Fatalf("deliver = %v, %v", changed, err)
-	}
+	deliverAll(t, kc)
 	if got := getBackup(t, kc).Spec.JobTemplate.Spec.Template.Spec.InitContainers[0].Image; got != want {
 		t.Errorf("image = %s, want %s", got, want)
 	}
 }
 
-func TestDeliverBackupCronJob_LeavesHandEditedScriptAlone(t *testing.T) {
-	t.Parallel()
+func TestDeliver_BackupCronJob_LeavesHandEditedScriptAlone(t *testing.T) {
 	ctx := context.Background()
 	live := oldBackup(t)
 	live.Spec.JobTemplate.Spec.Template.Spec.InitContainers[0].Args[0] = "my own dump"
 	kc := client(live)
-	changed, err := DeliverBackupCronJob(ctx, kc, "kuso")
-	if changed || err == nil || !strings.Contains(err.Error(), "edited by hand") {
-		t.Fatalf("deliver = %v, %v", changed, err)
-	}
+	deliverAll(t, kc)
 	if getBackup(t, kc).Spec.JobTemplate.Spec.Template.Spec.InitContainers[0].Args[0] != "my own dump" {
 		t.Fatal("a hand-edited script was overwritten")
 	}
-	if it, _ := BackupCronJob(ctx, kc, "kuso"); it.State == StateCurrent {
-		t.Errorf("item = %+v, must not read as current", it)
+	if it, _ := BackupCronJob(ctx, kc, "kuso"); it.State != StateConflict || len(it.Conflicts) != 1 {
+		t.Errorf("item = %+v, want one conflict", it)
 	}
 }
 
-func TestDeliverBackupCronJob_NoMergeBaseOrNotInstalled(t *testing.T) {
-	t.Parallel()
+func TestDeliver_BackupCronJob_NoMergeBaseOrNotInstalled(t *testing.T) {
 	ctx := context.Background()
 	live := oldBackup(t)
 	live.Annotations = nil
 	kc := client(live)
-	if changed, err := DeliverBackupCronJob(ctx, kc, "kuso"); changed || err == nil {
-		t.Errorf("no last-applied: deliver = %v, %v; want a refusal", changed, err)
-	}
-	if it, _ := BackupCronJob(ctx, kc, "kuso"); it.State != StateOutdated {
-		t.Errorf("no last-applied: %+v, want outdated", it)
+	deliverAll(t, kc)
+	if it, _ := BackupCronJob(ctx, kc, "kuso"); it.State != StateConflict {
+		t.Errorf("no last-applied: %+v, want a conflict", it)
 	}
 	kc = client()
-	if changed, err := DeliverBackupCronJob(ctx, kc, "kuso"); changed || err != nil {
-		t.Errorf("not installed: deliver = %v, %v", changed, err)
-	}
+	deliverAll(t, kc)
 	if _, err := kc.Clientset.BatchV1().CronJobs("kuso").Get(ctx, backupCronJob, metav1.GetOptions{}); !apierrors.IsNotFound(err) {
 		t.Error("a missing CronJob was created")
 	}
@@ -271,14 +270,15 @@ func TestCheck_Deployment(t *testing.T) {
 	was := old.Spec.Template.Spec.Containers[0].Image
 	old.Spec.Template.Spec.Containers[0].Image = "prom/prometheus:v0.0.1"
 	old.Annotations[lastApplied] = strings.ReplaceAll(old.Annotations[lastApplied], was, "prom/prometheus:v0.0.1")
-	if st, f := itemState(t, client(old), "Deployment", "kuso-prometheus"); st != StateOutdated || len(f) != 1 {
+	publishLastApplied(t, old)
+	if st, f := itemState(t, client(old), "Deployment", "kuso-prometheus"); st != StatePending || len(f) != 1 {
 		t.Fatalf("older manifest: %s %v", st, f)
 	}
 
 	// Moved by hand away from both.
 	edited := old.DeepCopy()
 	edited.Spec.Template.Spec.Containers[0].Image = "mirror.example/prometheus:v9"
-	if st, f := itemState(t, client(edited), "Deployment", "kuso-prometheus"); st != StateEdited {
+	if st, f := itemState(t, client(edited), "Deployment", "kuso-prometheus"); st != StateConflict {
 		t.Fatalf("hand edit over a changed field: %s %v", st, f)
 	}
 	if st, _ := itemState(t, client(), "Deployment", "kuso-prometheus"); st != "" {
@@ -289,7 +289,6 @@ func TestCheck_Deployment(t *testing.T) {
 // install.sh applies the activator with one replica on a single node; the
 // manifest says two. That is the install's choice, not an old manifest.
 func TestCheck_ReplicasArePerInstall(t *testing.T) {
-	t.Parallel()
 	raw, err := os.ReadFile("../../../deploy/kuso-activator.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -337,7 +336,6 @@ func TestCheck_DiskSizesArePerInstall(t *testing.T) {
 // v0.49.0 replaced the buildkitd Deployment with a DaemonSet that the
 // updater never applied.
 func TestCheck_DaemonSetReadsPods(t *testing.T) {
-	t.Parallel()
 	yes := true
 	pod := func(ownerKind string) *corev1.Pod {
 		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "b", Namespace: "kuso",
@@ -355,6 +353,7 @@ func TestCheck_DaemonSetReadsPods(t *testing.T) {
 	decode(t, raw, "DaemonSet", "kuso-buildkitd", &ds)
 	current := pod("DaemonSet")
 	current.Spec = *ds.Spec.Template.Spec.DeepCopy()
+	current.Annotations = ds.Spec.Template.Annotations
 	current.Spec.NodeName = "n1"
 	current.Spec.Affinity = &corev1.Affinity{}
 	current.Spec.Volumes = append(current.Spec.Volumes, corev1.Volume{Name: "kube-api-access-x"})
@@ -385,7 +384,6 @@ func TestCheck_DaemonSetReadsPods(t *testing.T) {
 }
 
 func TestCheck_ClusterRoleMissingRules(t *testing.T) {
-	t.Parallel()
 	raw, err := os.ReadFile("../../../deploy/kuso-activator.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -404,38 +402,11 @@ func TestCheck_ClusterRoleMissingRules(t *testing.T) {
 	}
 }
 
-func TestRunPublishesReport(t *testing.T) {
-	ctx := context.Background()
-	old := prometheus(t)
-	was := old.Spec.Template.Spec.Containers[0].Image
-	old.Spec.Template.Spec.Containers[0].Image = "prom/prometheus:v0.0.1"
-	old.Annotations[lastApplied] = strings.ReplaceAll(old.Annotations[lastApplied], was, "prom/prometheus:v0.0.1")
-	kc := client(old, oldBackup(t))
-	for range 2 { // create, then update
-		Run(ctx, kc, "kuso", slog.New(slog.NewTextHandler(io.Discard, nil)))
-	}
-	cm, err := kc.Clientset.CoreV1().ConfigMaps("kuso").Get(ctx, ReportConfigMap, metav1.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	var r Report
-	if err := json.Unmarshal([]byte(cm.Data["report"]), &r); err != nil {
-		t.Fatal(err)
-	}
-	if r.ServerVersion != version.Version() || len(r.Behind) != 1 || !strings.Contains(r.Behind[0], "kuso-prometheus") {
-		t.Errorf("report = %+v", r)
-	}
-	if strings.Contains(getBackup(t, kc).Spec.JobTemplate.Spec.Template.Spec.InitContainers[0].Args[0], "openssl") == false {
-		t.Error("Run did not deliver the backup CronJob")
-	}
-}
-
 // A CPU request is a pod's share when the node is busy. At 25m against
 // buildkitd's 200m, proxied wakes queued behind builds (RUN-11), and the
 // registry got the same raise for pull storms (SCL-14): keep both at
 // least level with buildkitd whenever any of them is retuned.
 func TestPlatformRequestsDoNotTrailBuildkitd(t *testing.T) {
-	t.Parallel()
 	cpu := func(file, kind, name, container string) resource.Quantity {
 		t.Helper()
 		raw, err := os.ReadFile("../../../deploy/" + file)

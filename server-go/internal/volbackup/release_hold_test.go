@@ -12,6 +12,7 @@ import (
 
 // C-9: a release decided on one hold leaves a hold taken since alone.
 func TestHold_ReleaseKeepsANewerHold(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := &kube.KusoService{ObjectMeta: metav1.ObjectMeta{Name: "alpha-web", Namespace: "kuso"}}
 	r, _, _ := fixture(t, []*kube.KusoEnvironment{prodEnv(nil)}, svc, boundPVC(), deployment(), restoreJob(time.Now()))

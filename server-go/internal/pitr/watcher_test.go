@@ -20,6 +20,7 @@ import (
 // A finished restore is sealed (spec.restoreFrom.finished, which drops its
 // internet egress) before it is reported done.
 func TestWatcher_SealsFinishedRestore(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cr := &kube.KusoAddon{
 		ObjectMeta: metav1.ObjectMeta{Name: "p-copy", Namespace: "kuso"},

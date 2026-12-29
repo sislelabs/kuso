@@ -15,6 +15,7 @@ import (
 // A change of an env group's copy is on record as its group's environment,
 // however it was addressed.
 func TestEnvVarAudit_NamesTheGroupsEnvironment(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	envs := g.dyn.Resource(kube.GVREnvironments).Namespace("kuso")
 	e, err := envs.Get(t.Context(), "alpha-web-staging-production", metav1.GetOptions{})

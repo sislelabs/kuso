@@ -21,9 +21,6 @@ package notify
 import (
 	"bytes"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -1269,13 +1266,7 @@ func signatureHeaders(secret string, body any) http.Header {
 	if err != nil {
 		return out
 	}
-	mac := hmac.New(sha256.New, []byte(secret))
-	mac.Write(raw)
-	sig := hex.EncodeToString(mac.Sum(nil))
-	out.Set("X-Hub-Signature-256", "sha256="+sig)
-	out.Set("X-Kuso-Signature", sig)
-	out.Set("X-Kuso-Timestamp", strconv.FormatInt(time.Now().Unix(), 10))
-	return out
+	return httpx.SignatureHeaders(secret, raw, time.Now())
 }
 
 // postSync POSTs body as JSON and returns any upstream error. Used by

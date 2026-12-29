@@ -148,6 +148,7 @@ export interface KusoAddonSpec {
   publicTCP?: KusoAddonPublicTCP;
   webUI?: KusoAddonWebUI;
   tls?: string;
+  syncReplication?: string;
   imagePin?: KusoAddonImagePin;
   variant?: string;
   stopped?: boolean;
@@ -310,6 +311,7 @@ export interface CreateAddonRequest {
   useInstanceAddon?: string;
   pooler?: AddonPoolerSpec;
   tls?: string;
+  syncReplication?: string;
   externalCredentials?: Record<string, string>;
 }
 
@@ -322,6 +324,7 @@ export interface UpdateAddonRequest {
   backup?: UpdateAddonBackup;
   pooler?: AddonPoolerPatch;
   tls?: string;
+  syncReplication?: string;
 }
 
 export interface CreateCronRequest {

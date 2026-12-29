@@ -31,7 +31,26 @@ func validatePooler(p kube.KusoAddonPooler) error {
 	if p.PoolSize < 0 {
 		return fmt.Errorf("%w: pooler.poolSize must not be negative", ErrInvalid)
 	}
+	if p.Enabled && p.ExternalBackend && p.Host == "" {
+		return fmt.Errorf("%w: pooler.host is required with pooler.externalBackend: the hostname of the external database", ErrInvalid)
+	}
 	return nil
+}
+
+// fillPoolerLogin adds the POSTGRES_USER and POSTGRES_PASSWORD an external
+// addon's pooler signs in with, taken from DATABASE_URL when the Secret holds
+// only that. The pooler pod mounts both keys and can't start without them.
+func fillPoolerLogin(pooler *kube.KusoAddonPooler, data map[string][]byte) error {
+	if pooler == nil || !pooler.Enabled || !pooler.ExternalBackend || len(data["POSTGRES_USER"]) > 0 && len(data["POSTGRES_PASSWORD"]) > 0 {
+		return nil
+	}
+	if u, err := url.Parse(string(data["DATABASE_URL"])); err == nil && u.User != nil {
+		if pw, _ := u.User.Password(); u.User.Username() != "" && pw != "" {
+			data["POSTGRES_USER"], data["POSTGRES_PASSWORD"] = []byte(u.User.Username()), []byte(pw)
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: the pooler needs a login: set POSTGRES_USER and POSTGRES_PASSWORD, or a DATABASE_URL that holds both", ErrInvalid)
 }
 
 // PoolerTarget is where the pooler sends the password it logs in with.

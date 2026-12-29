@@ -14,6 +14,7 @@ import (
 // Without metrics-server the whole row used to be dropped, disk included,
 // so the disk rule went blind too.
 func TestMetricRow_DiskSurvivesMissingMetricsServer(t *testing.T) {
+	t.Parallel()
 	n := &corev1.Node{
 		ObjectMeta: metav1.ObjectMeta{Name: "n1"},
 		Status: corev1.NodeStatus{Capacity: corev1.ResourceList{

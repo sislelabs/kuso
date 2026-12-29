@@ -39,6 +39,7 @@ type capturingAuditor struct{ entries []audit.Entry }
 func (c *capturingAuditor) Log(_ context.Context, e audit.Entry) { c.entries = append(c.entries, e) }
 
 func TestApply_Refuses(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		iss  reconcilehealth.Issue
@@ -65,6 +66,7 @@ func TestApply_Refuses(t *testing.T) {
 }
 
 func TestApply_OrphanRecreate_DeletesSTSAndReconciles(t *testing.T) {
+	t.Parallel()
 	const ns, name = "kuso", "acornshop-db"
 
 	// Seed a StatefulSet so the orphan-delete has something to remove.
@@ -128,6 +130,7 @@ func TestApply_OrphanRecreate_DeletesSTSAndReconciles(t *testing.T) {
 }
 
 func TestApply_OrphanRecreate_IdempotentWhenSTSAbsent(t *testing.T) {
+	t.Parallel()
 	const ns, name = "kuso", "acornshop-db"
 	cs := kubefake.NewSimpleClientset() // no STS seeded
 	scheme := runtime.NewScheme()

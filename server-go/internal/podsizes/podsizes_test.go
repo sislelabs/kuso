@@ -37,6 +37,7 @@ func (f *fakeStore) SetSetting(_ context.Context, key, value, _ string) error {
 }
 
 func TestSeed_EmptyTableGetsThreePresetsOnce(t *testing.T) {
+	t.Parallel()
 	st := &fakeStore{}
 	n, err := Seed(context.Background(), st)
 	if err != nil || n != 3 {
@@ -57,6 +58,7 @@ func TestSeed_EmptyTableGetsThreePresetsOnce(t *testing.T) {
 }
 
 func TestSeed_NonEmptyTableIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	st := &fakeStore{sizes: []db.PodSize{{ID: "x", Name: "custom"}}}
 	n, err := Seed(context.Background(), st)
 	if err != nil || n != 0 || st.creates != 0 {
@@ -67,6 +69,7 @@ func TestSeed_NonEmptyTableIsLeftAlone(t *testing.T) {
 // The default reserves little (most apps idle at a few MiB) but keeps a 1Gi
 // memory ceiling so a Node or Next.js app isn't OOM-killed.
 func TestDefaultResources_SmallWhenUnset(t *testing.T) {
+	t.Parallel()
 	st := &fakeStore{}
 	if _, err := Seed(context.Background(), st); err != nil {
 		t.Fatal(err)
@@ -85,6 +88,7 @@ func TestDefaultResources_SmallWhenUnset(t *testing.T) {
 }
 
 func TestDefaultResources_NoneDisables(t *testing.T) {
+	t.Parallel()
 	st := &fakeStore{}
 	if _, err := Seed(context.Background(), st); err != nil {
 		t.Fatal(err)
@@ -99,6 +103,7 @@ func TestDefaultResources_NoneDisables(t *testing.T) {
 }
 
 func TestSetDefault_RejectsUnknownPreset(t *testing.T) {
+	t.Parallel()
 	st := &fakeStore{}
 	if _, err := Seed(context.Background(), st); err != nil {
 		t.Fatal(err)
@@ -118,6 +123,7 @@ func TestSetDefault_RejectsUnknownPreset(t *testing.T) {
 // A default naming a preset that was later deleted must not block service
 // creation: it yields no resources rather than an error.
 func TestDefaultResources_DeletedPresetYieldsNil(t *testing.T) {
+	t.Parallel()
 	st := &fakeStore{settings: map[string]string{SettingKey: "gone"}}
 	got, err := DefaultResources(context.Background(), st)
 	if err != nil || got != nil {
@@ -126,6 +132,7 @@ func TestDefaultResources_DeletedPresetYieldsNil(t *testing.T) {
 }
 
 func TestResources_OmitsEmptyQuantities(t *testing.T) {
+	t.Parallel()
 	got := Resources(db.PodSize{CPURequest: "50m", MemoryRequest: "128Mi", MemoryLimit: "512Mi"})
 	want := map[string]any{
 		"requests": map[string]any{"cpu": "50m", "memory": "128Mi"},
@@ -140,6 +147,7 @@ func TestResources_OmitsEmptyQuantities(t *testing.T) {
 }
 
 func TestResourcesFor_NamedPreset(t *testing.T) {
+	t.Parallel()
 	st := &fakeStore{}
 	if _, err := Seed(context.Background(), st); err != nil {
 		t.Fatal(err)

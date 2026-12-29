@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,6 +32,15 @@ type fakeAddons struct {
 	freezeErr error
 	reading   []string
 	blockers  []string
+	haReady   bool
+	prepared  []string
+	prepErr   error
+}
+
+func (f *fakeAddons) HAReady(context.Context, string, string) (bool, error) { return f.haReady, nil }
+func (f *fakeAddons) PrepareHATarget(_ context.Context, _, src, dst string) error {
+	f.prepared = append(f.prepared, src+" "+dst)
+	return f.prepErr
 }
 
 func (f *fakeAddons) SetReadOnly(_ context.Context, _, fqn string, on bool) error {
@@ -238,6 +248,61 @@ func TestUpgrade_CopyThenSwitchThenRollback(t *testing.T) {
 	}
 }
 
+// Into HA: no variant, every instance up before the first copy, and the
+// extensions made ahead of each copy, since its role can't make them.
+func TestUpgrade_IntoHA(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	l := newLab(t, kube.KusoAddonSpec{Version: "16", Variant: "pgvector", TLS: "require"})
+	v, err := l.s.Start(ctx, "p", "db", Request{Into: "db-ha", HA: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sp := l.get("p-db-ha").Spec; !sp.HA || sp.Variant != "" || sp.Version != "16" || sp.TLS != "require" || sp.AppRole || !v.TargetHA {
+		t.Errorf("target spec = %+v", sp)
+	}
+	step := func(want string) *View {
+		t.Helper()
+		l.now = l.now.Add(time.Second)
+		l.s.Tick(ctx)
+		if v, err = l.s.Get(ctx, "p", "db"); err != nil || v.Phase != want {
+			t.Fatalf("phase %v %v, want %s", v, err, want)
+		}
+		return v
+	}
+	if step(Starting); len(l.a.prepared) != 0 {
+		t.Error("prepared before the cluster was up")
+	}
+	conn := func() {
+		_, _ = l.cs.CoreV1().Secrets("kuso").Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "p-db-ha-conn"}}, metav1.CreateOptions{})
+	}
+	conn()
+	if step(Starting); len(l.a.prepared) != 0 {
+		t.Error("prepared before every instance was up")
+	}
+	l.a.haReady = true
+	step(Copying)
+	l.finish(v.Job, batchv1.JobComplete)
+	step(Copied)
+	if v, err = l.s.Switch(ctx, "p", "db", Replace{}); err != nil {
+		t.Fatal(err)
+	}
+	step(FinalCopying)
+	if want := []string{"p-db p-db-ha", "p-db p-db-ha"}; !slices.Equal(l.a.prepared, want) {
+		t.Errorf("prepared %v, want %v", l.a.prepared, want)
+	}
+
+	// An extension the cluster's image lacks ends the copy instead of being
+	// retried for ever.
+	l = newLab(t, kube.KusoAddonSpec{Version: "16"})
+	l.a.haReady, l.a.prepErr = true, addons.ErrExtension
+	conn()
+	if _, err := l.s.Start(ctx, "p", "db", Request{Into: "db-ha", HA: true}); err != nil {
+		t.Fatal(err)
+	}
+	step(Failed)
+}
+
 // Whatever goes wrong before services move, the source ends up writable.
 func TestUpgrade_FailedSwitchThawsSource(t *testing.T) {
 	t.Parallel()
@@ -357,6 +422,7 @@ func TestUpgrade_Refusals(t *testing.T) {
 		"instance":  {kube.KusoAddonSpec{UseInstanceAddon: "pg"}, Request{To: "17", Into: "db17"}},
 		"downgrade": {kube.KusoAddonSpec{Version: "18"}, Request{To: "17", Into: "db17"}},
 		"too new":   {kube.KusoAddonSpec{Version: "16"}, Request{To: "19", Into: "db17"}},
+		"postgis":   {kube.KusoAddonSpec{Version: "16", Variant: "postgis"}, Request{Into: "db-ha", HA: true}},
 		"no name":   {kube.KusoAddonSpec{Version: "16"}, Request{To: "17"}},
 	} {
 		if _, err := newLab(t, c.src).s.Start(ctx, "p", "db", c.req); !errors.Is(err, addons.ErrInvalid) {

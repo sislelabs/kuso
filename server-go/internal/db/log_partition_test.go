@@ -15,6 +15,7 @@ import (
 // something we don't fully recognise (e.g. a manual fold-in
 // partition with a different naming scheme).
 func TestDayPartitionEnd(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		want   string // ISO date, empty when ok=false

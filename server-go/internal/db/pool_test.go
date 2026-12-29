@@ -41,6 +41,7 @@ func TestMaxOpenConns(t *testing.T) {
 }
 
 func TestIdleConnsFor(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		maxOpen, want int
 		why           string

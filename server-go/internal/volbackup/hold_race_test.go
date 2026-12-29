@@ -19,6 +19,7 @@ import (
 // CON-2: no env write, and no wake, starts a held env before its volume Job
 // is done with the files.
 func TestHold_NothingStartsAHeldEnv(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	start := time.Date(2026, 11, 30, 2, 30, 0, 0, time.UTC)
 	r, cs, _ := fixture(t, []*kube.KusoEnvironment{prodEnv(nil)},
@@ -43,6 +44,7 @@ func TestHold_NothingStartsAHeldEnv(t *testing.T) {
 // A start that went past the API costs the Job another settle: the operator
 // may still be scaling the pods up, with none listed yet.
 func TestHold_RestoppedEnvSettlesAgain(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	start := time.Date(2026, 11, 30, 2, 30, 0, 0, time.UTC)
 	job := restoreJob(start)
@@ -79,6 +81,7 @@ func TestHold_RestoppedEnvSettlesAgain(t *testing.T) {
 // A stop saved between release's read of the service and its env write finds
 // the env already stopped and so leaves no trace on it.
 func TestHold_StopSavedDuringRelease(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := &kube.KusoService{ObjectMeta: metav1.ObjectMeta{Name: "alpha-web", Namespace: "kuso"}}
 	job := restoreJob(time.Now())

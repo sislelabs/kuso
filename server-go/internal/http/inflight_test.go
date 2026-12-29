@@ -95,6 +95,7 @@ func TestInFlightPerCaller(t *testing.T) {
 
 // No handler keeps a shared slot for long, whatever it does.
 func TestInFlightSlowRequestGivesItsSlotBack(t *testing.T) {
+	t.Parallel()
 	l := testLimiter(1, 1, 10*time.Millisecond)
 	g := newLimiterRig(l)
 	g.hold("/api/download?hold", "a")

@@ -34,6 +34,7 @@ import (
 	"kuso/server/internal/runs"
 	"kuso/server/internal/serverstate"
 	"kuso/server/internal/snapshot"
+	"kuso/server/internal/version"
 )
 
 // needsSnapshot is the instance-wide list before it is narrowed to one
@@ -886,11 +887,59 @@ func (h *ProjectsHandler) needsBackups(ctx context.Context) ([]needs.Item, error
 			})
 		}
 	}
+	doubts, err := h.needsBackupDoubts(ctx, rows)
+	out = append(out, doubts...)
 	if !complete {
-		return out, errors.New("backup health read was incomplete")
+		err = errors.Join(err, errors.New("backup health read was incomplete"))
 	}
-	return out, nil
+	return out, err
 }
+
+// needsBackupDoubts reports backups that run but may not hold the data: the
+// last restore test failed, or the newest is far smaller than before.
+func (h *ProjectsHandler) needsBackupDoubts(ctx context.Context, rows []backuphealth.AddonBackupStatus) ([]needs.Item, error) {
+	if h.DB == nil {
+		return nil, nil
+	}
+	tests, terr := restoreTests(ctx, h.DB)
+	shrunk, serr := shrunkBackups(ctx, h.DB)
+	var out []needs.Item
+	for _, b := range rows {
+		if !hasBackup(b) {
+			continue
+		}
+		addon := shortAddon(b.Project, b.Addon)
+		list := needs.CommandFix("See its backups", fmt.Sprintf("kuso addon-backup list %s %s", b.Project, addon), addonLink(b.Project, addon))
+		if t, ok := tests[b.Project+"/"+b.Addon]; ok && t.Status == db.RestoreTestFailed {
+			out = append(out, needs.Item{
+				ID: needs.ID(needs.KindRestoreTest, b.Project, addon), Kind: needs.KindRestoreTest, Severity: needs.High,
+				Project: b.Project, Addon: addon, Episode: t.Key, Since: timePtr(t.At),
+				Title:  fmt.Sprintf("A backup of %s could not be restored", addon),
+				Cause:  "A test restore of " + t.Key + " failed: " + t.Detail,
+				Impact: "Its data may be lost for good if the database is.",
+				Fixes: []needs.Fix{needs.CommandFix("Restore it yourself into an empty addon",
+					fmt.Sprintf("kuso addon-backup restore %s %s %s --into <addon>", b.Project, addon, t.Key), addonLink(b.Project, addon))},
+			})
+		}
+		for _, s := range shrunk {
+			if s.Project != b.Project || s.Addon != b.Addon {
+				continue
+			}
+			out = append(out, needs.Item{
+				ID: needs.ID(needs.KindBackupShrunk, b.Project, addon), Kind: needs.KindBackupShrunk, Severity: needs.Medium,
+				Project: b.Project, Addon: addon, Episode: s.WasKey, Since: timePtr(s.When),
+				Title:  fmt.Sprintf("The newest backup of %s is much smaller than before", addon),
+				Cause:  fmt.Sprintf("It holds %s; the one of %s held %s.", mbText(s.Bytes), s.WasTakenAt.UTC().Format("Jan 2"), mbText(s.WasBytes)),
+				Impact: "If the data went missing, the older backups are the last full ones, and they are removed as they age.",
+				Fixes: []needs.Fix{list, needs.CommandFix("Keep a copy of the older one",
+					fmt.Sprintf("kuso addon-backup download %s %s --key %s", b.Project, addon, s.WasKey), "")},
+			})
+		}
+	}
+	return out, errors.Join(terr, serr)
+}
+
+func mbText(b int64) string { return fmt.Sprintf("%.1f MB", float64(b)/(1<<20)) }
 
 func lastGood(rfc3339 string) string {
 	t, err := time.Parse(time.RFC3339, rfc3339)
@@ -1257,6 +1306,9 @@ func (h *ProjectsHandler) needsPlatform(ctx context.Context) ([]needs.Item, erro
 	}
 	var outdated []string
 	for _, it := range items {
+		if n, ok := platformQuestion(it); ok {
+			out = append(out, n)
+		}
 		if it.State == platformdrift.StateOutdated {
 			outdated = append(outdated, it.Kind+" "+it.Name)
 		}
@@ -1266,7 +1318,7 @@ func (h *ProjectsHandler) needsPlatform(ctx context.Context) ([]needs.Item, erro
 		out = append(out, needs.Item{
 			ID: needs.ID(needs.KindDrift, "platform"), Kind: needs.KindDrift, Severity: needs.Medium, Episode: strings.Join(outdated, ","),
 			Title:  fmt.Sprintf("%d platform pieces still run an older setup", len(outdated)),
-			Cause:  "An update can't change these itself: " + strings.Join(outdated, ", ") + ".",
+			Cause:  "kuso can't update these itself: " + strings.Join(outdated, ", ") + ".",
 			Impact: "Fixes in the newer setup (limits, security settings) are not in effect.",
 			Fixes:  []needs.Fix{{Label: "See the differences", Link: "/settings/health", Note: "Applying them needs access to the server (ssh)."}},
 		})
@@ -1282,6 +1334,37 @@ func (h *ProjectsHandler) needsPlatform(ctx context.Context) ([]needs.Item, erro
 		})
 	}
 	return out, nil
+}
+
+// platformQuestion is a platform object kuso can't update without an answer.
+func platformQuestion(it platformdrift.Item) (needs.Item, bool) {
+	id := it.Kind + "/" + it.Name
+	n := needs.Item{
+		ID: needs.ID(needs.KindDrift, "platform", id), Kind: needs.KindDrift, Severity: needs.Medium,
+		Episode: string(it.State) + ":" + version.Version() + ":" + strings.Join(it.Fields, ","),
+		Impact:  "It stays on the older version until you decide.",
+	}
+	cmd := "kuso upgrade resolve " + id
+	switch it.State {
+	case platformdrift.StateConflict:
+		n.Title = "Your change to " + it.Name + " and the update's don't fit together"
+		n.Cause = "Both changed " + strings.Join(it.Fields, ", ") + "."
+		n.Fixes = []needs.Fix{
+			{Label: "Keep your values", CLI: cmd + " --keep-mine", Link: "/settings/health"},
+			{Label: "Take the update's values", CLI: cmd + " --take-release", Link: "/settings/health"},
+		}
+	case platformdrift.StateFailed:
+		n.Title = "Updating " + it.Name + " failed"
+		n.Cause = it.Detail
+		n.Impact = "The pieces after it wait too."
+		n.Fixes = []needs.Fix{
+			{Label: "Try again", CLI: cmd + " --retry", Link: "/settings/health"},
+			{Label: "Stay on the older version", CLI: cmd + " --keep-mine", Link: "/settings/health"},
+		}
+	default:
+		return needs.Item{}, false
+	}
+	return n, true
 }
 
 // needsSandboxes reports sandboxes about to be removed.

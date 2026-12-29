@@ -9,6 +9,7 @@ import (
 )
 
 func TestVolumesAndNodes_GroupAndFit(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
 	var vols []db.VolumeUsage
 	var nodes []db.NodeMetric

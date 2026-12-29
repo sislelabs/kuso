@@ -22,6 +22,7 @@ func ids(v View) string {
 }
 
 func TestSelect_RanksSeverityThenProductionThenAge(t *testing.T) {
+	t.Parallel()
 	items := []Item{
 		{ID: "low", Severity: Low, Project: "a"},
 		{ID: "high-staging", Severity: High, Project: "a", Env: "staging", Since: at(1)},
@@ -39,6 +40,7 @@ func TestSelect_RanksSeverityThenProductionThenAge(t *testing.T) {
 }
 
 func TestSelect_ViewerSeesOnlyOwnProjectsAndNoPlatform(t *testing.T) {
+	t.Parallel()
 	items := []Item{
 		{ID: "mine", Severity: High, Project: "a"},
 		{ID: "theirs", Severity: Critical, Project: "b"},
@@ -57,6 +59,7 @@ func TestSelect_ViewerSeesOnlyOwnProjectsAndNoPlatform(t *testing.T) {
 }
 
 func TestSelect_DismissHoldsForOneEpisodeSnoozeForItsTime(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 2, 12, 0, 0, 0, time.UTC)
 	later := now.Add(time.Hour)
 	earlier := now.Add(-time.Hour)
@@ -83,6 +86,7 @@ func TestSelect_DismissHoldsForOneEpisodeSnoozeForItsTime(t *testing.T) {
 }
 
 func TestSelect_DedupKeepsWorstAndCaps(t *testing.T) {
+	t.Parallel()
 	var items []Item
 	for i := range 80 {
 		items = append(items, Item{ID: ID("x", string(rune('a'+i%26)), string(rune('a'+i/26))), Severity: Low, Project: "a"})
@@ -95,6 +99,7 @@ func TestSelect_DedupKeepsWorstAndCaps(t *testing.T) {
 }
 
 func TestStale_OnlyClosedDismissalsInVisibleProjects(t *testing.T) {
+	t.Parallel()
 	until := time.Now().Add(time.Hour)
 	dis := map[string]Dismissal{
 		"open":         {},
@@ -127,6 +132,7 @@ func TestPlaybookFix_CommandsNeverEchoAValue(t *testing.T) {
 // r9h A9H-L9: a command fix also carries the MCP request that does it,
 // so needs over MCP doesn't hand a shell-less agent a CLI line.
 func TestCommandFixCallAPI(t *testing.T) {
+	t.Parallel()
 	f := CommandFix("Back it up", "kuso addon-backup schedule p db", "").CallAPI("PATCH", "/api/projects/p/addons/db", map[string]any{"backup": map[string]string{"schedule": "0 3 * * *"}})
 	if f.CLI == "" || f.MCP != `call_api {"body":{"backup":{"schedule":"0 3 * * *"}},"confirm":true,"method":"PATCH","path":"/api/projects/p/addons/db"}` {
 		t.Fatalf("fix = %+v", f)

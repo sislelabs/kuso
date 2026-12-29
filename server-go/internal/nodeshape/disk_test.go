@@ -26,6 +26,7 @@ func nodeWithStorage(name string, capBytes, allocBytes int64) corev1.Node {
 // reservation, so deriving "used" from them reported 5% on a node that
 // was 83% full. When the caller has real kubelet fs numbers, they win.
 func TestBuildSummaries_PrefersRealDiskOverStaticReservation(t *testing.T) {
+	t.Parallel()
 	const cap322, alloc306 = 322_200_000_000, 306_100_000_000
 	nodes := []corev1.Node{nodeWithStorage("kuso-worker", cap322, alloc306)}
 
@@ -49,6 +50,7 @@ func TestBuildSummaries_PrefersRealDiskOverStaticReservation(t *testing.T) {
 // A node whose kubelet didn't answer still renders, using the static
 // figures rather than claiming an empty disk.
 func TestBuildSummaries_FallsBackToStaticWhenNoRealDisk(t *testing.T) {
+	t.Parallel()
 	const cap322, alloc306 = 322_200_000_000, 306_100_000_000
 	got := BuildSummaries([]corev1.Node{nodeWithStorage("n", cap322, alloc306)}, nil, nil)
 

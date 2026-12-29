@@ -115,11 +115,9 @@ func (h *NodeBootstrapHandler) MintToken(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
 		return
 	}
-	for k := range body.Labels {
-		if k == "" {
-			writeErr(w, http.StatusBadRequest, "label key cannot be empty")
-			return
-		}
+	if err := checkNodeLabels(body.Labels); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	if err := nodejoin.CheckJoinTokenPolicy(); err != nil {
 		writeErr(w, http.StatusConflict, err.Error())

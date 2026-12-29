@@ -183,6 +183,7 @@ func TestSSRFSafeTransport_RefusesLoopbackDial(t *testing.T) {
 // low-TTL domain a fresh check-to-dial window per hop. Webhook POST
 // delivery has no legitimate redirect use.
 func TestSSRFSafeNoRedirectClient_RefusesAllRedirects(t *testing.T) {
+	t.Parallel()
 	c := SSRFSafeNoRedirectClient(0)
 	if c.CheckRedirect == nil {
 		t.Fatal("no CheckRedirect installed")

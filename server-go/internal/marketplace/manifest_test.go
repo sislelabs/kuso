@@ -6,6 +6,7 @@ import (
 )
 
 func TestParseManifest_Errors(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"missing name":    "title: X\ndescription: d\ncategory: data\n",
 		"bad slug":        "name: Umami!\ntitle: X\ndescription: d\ncategory: data\n",
@@ -26,6 +27,7 @@ func TestParseManifest_Errors(t *testing.T) {
 
 // Memory-heavy catalog apps must not deploy at the default pod size.
 func TestCatalog_HeavyAppsDeclareSize(t *testing.T) {
+	t.Parallel()
 	want := map[string]string{"metabase": "large", "n8n": "large", "gitea": "medium", "plausible": "medium"}
 	for app, size := range want {
 		e, err := GetEntry(app)

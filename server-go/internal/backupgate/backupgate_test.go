@@ -32,6 +32,7 @@ func backupJob(name string, created time.Time) *batchv1.Job {
 }
 
 func TestGateQueuesTheStormAndDrainsIt(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	var objs []runtime.Object
 	for i := range 20 {
@@ -124,6 +125,7 @@ func TestGateQueuesTheStormAndDrainsIt(t *testing.T) {
 // C-3: the cache still shows a run the gate just resumed as queued. A run
 // that starts meanwhile must be counted against the resumed one, not run too.
 func TestGateCountsWhatItResumedBeforeTheCacheSeesIt(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	yes := true
 	var cached []*batchv1.Job
@@ -154,6 +156,7 @@ func TestGateCountsWhatItResumedBeforeTheCacheSeesIt(t *testing.T) {
 }
 
 func TestGateOffResumesWhatItQueued(t *testing.T) {
+	t.Parallel()
 	yes := true
 	q := backupJob("q", time.Now())
 	q.Spec.Suspend = &yes
@@ -167,6 +170,7 @@ func TestGateOffResumesWhatItQueued(t *testing.T) {
 // C-7: a dump that its schedule starts during a restore is held before it has
 // read anything, and runs once the restore is over, with the limit off too.
 func TestGateHoldsARunWhileItsAddonIsBusy(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	mk := func(name string) *batchv1.Job {
 		j := backupJob(name, now)

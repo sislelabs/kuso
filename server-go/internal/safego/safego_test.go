@@ -27,6 +27,7 @@ func (s *syncBuf) String() string {
 }
 
 func TestGoRecoversAndLogs(t *testing.T) {
+	t.Parallel()
 	var buf syncBuf
 	Go(slog.New(slog.NewTextHandler(&buf, nil)), "boom-loop", func() { panic("kaboom") })
 	deadline := time.Now().Add(2 * time.Second)

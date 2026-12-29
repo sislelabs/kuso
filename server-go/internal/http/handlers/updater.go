@@ -13,6 +13,8 @@ import (
 
 	"kuso/server/internal/audit"
 	"kuso/server/internal/auth"
+	"kuso/server/internal/kube"
+	"kuso/server/internal/platformdrift"
 	"kuso/server/internal/updater"
 	"kuso/server/internal/version"
 )
@@ -26,6 +28,9 @@ type UpdaterHandler struct {
 	Svc    *updater.Service
 	Audit  *audit.Service
 	Logger *slog.Logger
+	// Kube and Namespace are read by Resolve.
+	Kube      *kube.Client
+	Namespace string
 }
 
 func (h *UpdaterHandler) Mount(r chi.Router) {
@@ -33,6 +38,7 @@ func (h *UpdaterHandler) Mount(r chi.Router) {
 	r.Post("/api/system/version/refresh", h.RefreshVersion)
 	r.Post("/api/system/update", h.StartUpdate)
 	r.Get("/api/system/update/status", h.GetStatus)
+	r.Post("/api/system/update/resolve", h.Resolve)
 }
 
 // GetVersion returns the cached state. We don't synchronously poll
@@ -52,7 +58,7 @@ func (h *UpdaterHandler) GetVersion(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	writeJSON(w, http.StatusOK, h.Svc.State())
+	writeJSON(w, http.StatusOK, h.Svc.FreshState(r.Context()))
 }
 
 // RefreshVersion forces a synchronous GH poll and returns the
@@ -160,6 +166,53 @@ func (h *UpdaterHandler) GetStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, st)
+}
+
+// Resolve answers a conflict between a local edit and the release, or a
+// platform update that failed. It takes effect within seconds, without
+// another update.
+func (h *UpdaterHandler) Resolve(w http.ResponseWriter, r *http.Request) {
+	if !requirePerm(w, r, auth.PermSystemUpdate) {
+		return
+	}
+	if h.Kube == nil {
+		writeErr(w, http.StatusServiceUnavailable, "kube client unavailable")
+		return
+	}
+	var body struct {
+		Object string               `json:"object"`
+		Answer platformdrift.Answer `json:"answer"`
+	}
+	if err := decodeStrict(r.Body, &body); err != nil {
+		writeErr(w, http.StatusBadRequest, "bad request: "+err.Error())
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	err := platformdrift.Resolve(ctx, h.Kube, h.Namespace, strings.TrimSpace(body.Object), body.Answer, auditUser(ctx))
+	switch {
+	case errors.Is(err, platformdrift.ErrBadAnswer):
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	case errors.Is(err, platformdrift.ErrUnknownObject):
+		writeErr(w, http.StatusNotFound, err.Error())
+		return
+	case errors.Is(err, platformdrift.ErrNothingToDo):
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	case err != nil:
+		h.Logger.Error("resolve platform object", "object", body.Object, "err", err)
+		writeErr(w, http.StatusInternalServerError, "couldn't record the answer: "+err.Error())
+		return
+	}
+	h.Audit.Log(ctx, audit.Entry{
+		User:     auditUser(ctx),
+		Severity: "warn",
+		Action:   "system.update.resolve",
+		Resource: "kuso",
+		Message:  string(body.Answer) + " for " + body.Object,
+	})
+	writeJSON(w, http.StatusAccepted, map[string]string{"object": body.Object, "answer": string(body.Answer)})
 }
 
 func unverifiedNote(allow bool) string {

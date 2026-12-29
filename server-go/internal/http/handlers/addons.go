@@ -40,6 +40,7 @@ func apiv1CreateAddonToDomain(in apiv1.CreateAddonRequest) addons.CreateAddonReq
 		Variant:          in.Variant,
 		UseInstanceAddon: in.UseInstanceAddon,
 		TLS:              in.TLS,
+		SyncReplication:  in.SyncReplication,
 		// Dropping this silently created the source Secret but left the addon
 		// non-external — see TestApiv1AddonMappingsCarryExternalCredentials.
 		ExternalCredentials: in.ExternalCredentials,
@@ -72,6 +73,8 @@ func apiv1UpdateAddonToDomain(in apiv1.UpdateAddonRequest) addons.UpdateAddonReq
 		StorageSize: in.StorageSize,
 		Database:    in.Database,
 		TLS:         in.TLS,
+
+		SyncReplication: in.SyncReplication,
 	}
 	if in.Backup != nil {
 		// A type conversion, not a field copy: a field added to one
@@ -153,6 +156,7 @@ func (h *AddonsHandler) Mount(r chi.Router) {
 	// New password for a native postgres/mysql app user (DB, conn Secret,
 	// consumer restart); see addons/db_rotate.go.
 	r.Post("/api/projects/{project}/addons/{addon}/rotate-password", h.RotateDBPassword)
+	r.Post("/api/projects/{project}/addons/{addon}/harden-role", h.HardenRole)
 	// S3 credential rotation (two-phase; see addons/s3_rotate.go).
 	r.Post("/api/projects/{project}/addons/{addon}/s3/rotate-credentials", h.RotateS3Credentials)
 	r.Post("/api/projects/{project}/addons/{addon}/s3/revoke-previous", h.RevokePreviousS3Credentials)
@@ -789,7 +793,7 @@ func (h *AddonsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	if purge && !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleAdmin) {
 		return
 	}
-	if err := h.Svc.DeleteWith(ctx, project, addon, addons.DeleteOptions{PurgeData: purge}); err != nil {
+	if err := h.Svc.DeleteWith(ctx, project, addon, addons.DeleteOptions{PurgeData: purge, Force: r.URL.Query().Get("force") == "true"}); err != nil {
 		if errors.Is(err, addons.ErrPurgeIncomplete) && h.Audit != nil {
 			h.Audit.Log(ctx, audit.Entry{User: auditUser(ctx), Severity: "critical", Action: "addon.delete", Pipeline: project, App: addon,
 				Resource: "kusoaddon", Message: err.Error()})
@@ -825,6 +829,9 @@ func (h *AddonsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// addonReferencedCode marks the refusal ?force=true overrides.
+const addonReferencedCode = "addon_referenced"
+
 // headerKusoWarning carries a non-fatal problem on an otherwise
 // successful write (the change landed; a follow-up step didn't).
 const headerKusoWarning = "X-Kuso-Warning"
@@ -848,6 +855,8 @@ func (h *AddonsHandler) fail(w http.ResponseWriter, op string, err error) {
 	switch {
 	case errors.Is(err, addons.ErrNotFound):
 		writeErr(w, http.StatusNotFound, notFoundMsg(err, addons.ErrNotFound, "addon"))
+	case errors.Is(err, addons.ErrReferenced):
+		writeErrCode(w, http.StatusConflict, err.Error(), addonReferencedCode)
 	case errors.Is(err, addons.ErrConflict):
 		// Pass the wrapped error through so the UI can show
 		// "addon kuso-hello-go/postgres already exists" instead of

@@ -8,6 +8,7 @@ import (
 )
 
 func TestBuildSummaries_ReportsPressureConditions(t *testing.T) {
+	t.Parallel()
 	n := corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1"}}
 	n.Status.Conditions = []corev1.NodeCondition{
 		{Type: corev1.NodeReady, Status: corev1.ConditionTrue},

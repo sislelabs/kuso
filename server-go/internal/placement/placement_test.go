@@ -10,6 +10,7 @@ import (
 )
 
 func TestMatches(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		placement *kube.KusoPlacement
@@ -183,6 +184,7 @@ func TestMatches(t *testing.T) {
 }
 
 func TestMatchesSchedulable_SkipsCordonedAndNotReady(t *testing.T) {
+	t.Parallel()
 	p := &kube.KusoPlacement{Nodes: []string{"n1"}}
 	ready := corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}}
 	notReady := corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionUnknown}}}

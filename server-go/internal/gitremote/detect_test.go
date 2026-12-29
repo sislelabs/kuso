@@ -45,6 +45,7 @@ func fakeGitHubAPI(t *testing.T, wantToken string) *httptest.Server {
 }
 
 func TestDetectRuntime(t *testing.T) {
+	t.Parallel()
 	api := fakeGitHubAPI(t, "")
 	in := &Inspector{HTTP: api.Client(), GitHubAPI: api.URL}
 
@@ -69,6 +70,7 @@ func TestDetectRuntime(t *testing.T) {
 }
 
 func TestDetectRuntime_PrivateRepoUsesToken(t *testing.T) {
+	t.Parallel()
 	api := fakeGitHubAPI(t, "tok")
 	in := &Inspector{HTTP: api.Client(), GitHubAPI: api.URL}
 
@@ -82,6 +84,7 @@ func TestDetectRuntime_PrivateRepoUsesToken(t *testing.T) {
 }
 
 func TestDetectRuntime_OtherHostsAreUnsupported(t *testing.T) {
+	t.Parallel()
 	in := &Inspector{}
 	if _, err := in.DetectRuntime(context.Background(), "https://gitea.example.com/acme/app", "main", "", ""); !errors.Is(err, ErrUnsupported) {
 		t.Errorf("err = %v, want ErrUnsupported", err)

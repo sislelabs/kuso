@@ -264,6 +264,7 @@ func shared(t reflect.Type) reflect.Type {
 }
 
 func TestServiceDomainsAreTheSameOnTheWire(t *testing.T) {
+	t.Parallel()
 	var fields func(t reflect.Type, out map[string]string) map[string]string
 	fields = func(t reflect.Type, out map[string]string) map[string]string {
 		for f := range t.Fields() {

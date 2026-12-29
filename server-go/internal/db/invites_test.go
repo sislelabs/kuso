@@ -284,6 +284,7 @@ func TestRedeemInviteNewUser_GrantsProjects(t *testing.T) {
 // SEC-R2-6: the stored token is a hash, so neither the list nor a copy of
 // the database yields a working link, and the hash is not itself a token.
 func TestInviteTokenStoredHashed(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if err := d.CreateInvite(ctx, CreateInviteInput{ID: "i-h", Token: "tok-h", CreatedBy: "admin", MaxUses: 2}); err != nil {

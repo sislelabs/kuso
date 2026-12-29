@@ -92,6 +92,7 @@ func overdue() map[string]string {
 }
 
 func TestTick_PageAndAllClearSurviveAFailedWriteAndARestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, restart := range []bool{false, true} {
 		f := newFeedWorld(t, readyNode("a", false, nil), notReadyNode("b", false, overdue()))
@@ -119,6 +120,7 @@ func TestTick_PageAndAllClearSurviveAFailedWriteAndARestart(t *testing.T) {
 }
 
 func TestTick_PagesOnceADatabaseThatWasDownIsBack(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newFeedWorld(t, readyNode("a", false, nil), notReadyNode("b", false, overdue()))
 	f.lose("NotificationEvent", true)
@@ -130,6 +132,7 @@ func TestTick_PagesOnceADatabaseThatWasDownIsBack(t *testing.T) {
 }
 
 func TestTick_DeletedNodeClosesItsPage(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newFeedWorld(t, readyNode("a", false, nil), notReadyNode("b", false, overdue()))
 	f.w.tick(ctx)
@@ -146,6 +149,7 @@ func TestTick_DeletedNodeClosesItsPage(t *testing.T) {
 
 // What an older server left open closes without a message to anyone.
 func TestTick_OldOpenEventsCloseSilently(t *testing.T) {
+	t.Parallel()
 	f := newFeedWorld(t, readyNode("a", false, nil))
 	for _, n := range []string{"a", "gone"} {
 		if err := f.d.InsertNotificationEvent(context.Background(), db.NotificationEvent{Type: string(notify.EventNodeUnreachable), Severity: "error",

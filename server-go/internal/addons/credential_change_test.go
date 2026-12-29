@@ -2,8 +2,11 @@ package addons
 
 import (
 	"context"
+	"encoding/base64"
 	"errors"
 	"log/slog"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -65,9 +68,10 @@ func newRotationFixture(t *testing.T, kind string, admin bool) *rotationFixture 
 				return "", "boom", err
 			}
 		}
-		stmt := argv[len(argv)-1]
+		stdin := argv[len(argv)-1]
 		if kind == "mysql" {
-			pw, user := argv[4], argv[5]
+			pw, stmt, _ := strings.Cut(stdin, "\n")
+			user := argv[4]
 			if f.db[user] != pw {
 				return "", "ERROR 1045 (28000): Access denied", exitErr()
 			}
@@ -78,8 +82,12 @@ func newRotationFixture(t *testing.T, kind string, admin bool) *rotationFixture 
 				f.db["root"] = lit
 			}
 		} else {
-			_, lit, _ := strings.Cut(stmt, "PASSWORD '")
-			f.db["kuso"], _, _ = strings.Cut(lit, "'")
+			_, lit, ok := strings.Cut(stdin, "PASSWORD '")
+			if !ok {
+				return "scram", "", nil
+			}
+			lit, _, _ = strings.Cut(lit, "'")
+			f.db["kuso"] = f.passwordOf(lit)
 		}
 		if f.afterDB != nil {
 			if err := f.afterDB(); err != nil {
@@ -88,7 +96,37 @@ func newRotationFixture(t *testing.T, kind string, admin bool) *rotationFixture 
 		}
 		return "", "", nil
 	}
+	f.s.execStdinFn = func(ctx context.Context, ns, pod, c string, argv []string, stdin string) (string, string, error) {
+		noSecretsInArgv(t, f.cs, argv)
+		return f.s.execFn(ctx, ns, pod, c, append(slices.Clone(argv), stdin))
+	}
 	return f
+}
+
+// passwordOf finds the password in the cluster's Secrets that verifier is of.
+func (f *rotationFixture) passwordOf(verifier string) string {
+	f.t.Helper()
+	for _, v := range secretValues(f.t, f.cs) {
+		if setsPassword("PASSWORD '"+verifier+"'", v) {
+			return v
+		}
+	}
+	f.t.Errorf("sent %q, which is no verifier of a password in the cluster", verifier)
+	return ""
+}
+
+// setsPassword reports SQL that gives a role a SCRAM verifier of pw.
+func setsPassword(sql, pw string) bool {
+	for _, m := range regexp.MustCompile(`'(SCRAM-SHA-256\$4096:([^$]+)\$[^']+)'`).FindAllStringSubmatch(sql, -1) {
+		salt, err := base64.StdEncoding.DecodeString(m[2])
+		if err != nil {
+			continue
+		}
+		if v, err := scramVerifierWith(pw, salt); err == nil && v == m[1] {
+			return true
+		}
+	}
+	return false
 }
 
 func exitErr() error { return exec.CodeExitError{Err: errors.New("exit 1"), Code: 1} }
@@ -242,7 +280,7 @@ func TestRotate_RefusedAlterChangesNothing(t *testing.T) {
 func TestRotate_OneAtATime(t *testing.T) {
 	eachDB(t, func(t *testing.T, f *rotationFixture) {
 		var second, repair error
-		other := &Service{Kube: f.s.Kube, Namespace: "kuso", execFn: f.s.execFn}
+		other := &Service{Kube: f.s.Kube, Namespace: "kuso", execFn: f.s.execFn, execStdinFn: f.s.execStdinFn}
 		f.afterDB = func() error {
 			f.afterDB = nil
 			_, second = other.RotateDBPassword(context.Background(), "alpha", "db")

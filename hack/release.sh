@@ -480,6 +480,17 @@ else
   log "bumping $CURRENT → $VERSION"
 fi
 
+# ---- 1a. release key ------------------------------------------------
+#
+# Opened here, so a wrong passphrase stops the ship before anything is built.
+# shellcheck source=hack/release-key.sh
+source hack/release-key.sh
+KUSO_KEYS_DIR="${KUSO_KEYS_DIR:-${HOME}/.kuso/release-keys}"
+KUSO_RELEASE_PRIVATE_KEY="${KUSO_RELEASE_PRIVATE_KEY:-${KUSO_KEYS_DIR}/release.pem}"
+if [[ "${KUSO_RELEASE_UNSIGNED:-0}" != "1" && "$DRY_RUN" != "1" && -f "$KUSO_RELEASE_PRIVATE_KEY" ]]; then
+  release_key_unlock "$KUSO_RELEASE_PRIVATE_KEY" || fail "cannot sign with ${KUSO_RELEASE_PRIVATE_KEY}"
+fi
+
 # ---- 1b. CRD breaking-change guard ---------------------------------
 #
 # The in-cluster updater blindly `kubectl apply`s this release's
@@ -659,6 +670,12 @@ if [[ "$CURRENT" != "$VERSION" ]]; then
     rm skills/kuso/SKILL.md.bak
 
     log "rewrote VERSION + deploy/server-go.yaml + hack/install.sh + CLI VERSIONs"
+
+    # The manifests of every release before this one: an install that applied
+    # one of them unedited gets this release's without being asked. Before
+    # the image build, which embeds the file.
+    (cd server-go && KUSO_UPDATE_RELEASED=1 go test -count=1 ./internal/platformdrift -run '^TestReleasedManifestsAreKnown$' >/dev/null) \
+      || fail "could not list the released manifests (server-go/internal/platformdrift/released.json)"
   fi
 fi
 
@@ -988,6 +1005,18 @@ else
   cp hack/install-cli.sh server-go/internal/installscripts/scripts/install-cli.sh
 fi
 
+# ---- 3c. third-party notices ----------------------------------------
+#
+# The licences of the Go modules and npm packages in what we ship ask for
+# their text to go along. In the build context for the server image, and a
+# release asset for the binaries.
+NOTICES=licenses/THIRD_PARTY_NOTICES
+if [[ "$DRY_RUN" == "1" ]]; then
+  dry "python3 hack/third-party-notices.py ${NOTICES}"
+else
+  python3 hack/third-party-notices.py "$NOTICES" || fail "could not collect the third-party licence notices"
+fi
+
 # image_has_platforms REF PLATFORM... succeeds when REF is a multi-arch
 # index that carries every PLATFORM. A single-arch tag fails, which is
 # what makes the build steps below re-push an amd64-only tag as multi-arch.
@@ -1202,6 +1231,8 @@ COMMIT_FILES=(
   # The backup-image digest pin from step 4-pre.
   server-go/internal/backup/image.go
   operator/helm-charts/kusoaddon/templates/_helpers.tpl
+  # Every manifest published so far, from the version-bump step.
+  server-go/internal/platformdrift/released.json
   # The release's schema, from the tree step below.
   server-go/internal/http/handlers/backup_cp_generations_test.go
   server-go/internal/http/handlers/testdata/schema_generations
@@ -1716,7 +1747,7 @@ sign_release_file() {
     dry "openssl pkeyutl -sign -inkey \"$KUSO_RELEASE_PRIVATE_KEY\" -rawin -in \"$file\" | base64 > \"$sig\""
     return 0
   fi
-  openssl pkeyutl -sign -inkey "$KUSO_RELEASE_PRIVATE_KEY" -rawin -in "$file" | openssl base64 -A > "$sig"
+  release_key_sign "$KUSO_RELEASE_PRIVATE_KEY" "$file" > "$sig"
   if [[ "$(uname)" == "Darwin" ]]; then
     printf '\n' >> "$sig"
   fi
@@ -1724,7 +1755,7 @@ sign_release_file() {
   raw="$(mktemp)"
   pub="$(mktemp)"
   tr -d '[:space:]' < "$sig" | openssl base64 -d -A > "$raw"
-  openssl pkey -in "$KUSO_RELEASE_PRIVATE_KEY" -pubout -out "$pub" 2>/dev/null
+  release_key_openssl pkey -in "$KUSO_RELEASE_PRIVATE_KEY" -pubout -out "$pub" 2>/dev/null
   if ! openssl pkeyutl -verify -pubin -inkey "$pub" -rawin -in "$file" -sigfile "$raw" >/dev/null 2>&1; then
     rm -f "$raw" "$pub"
     fail "$(basename "$sig") does not verify against ${KUSO_RELEASE_PRIVATE_KEY}'s public key"
@@ -1750,13 +1781,10 @@ sign_release_file() {
 # useful for first install before a keypair is wired): pass
 # KUSO_RELEASE_UNSIGNED=1.
 
-KUSO_KEYS_DIR="${KUSO_KEYS_DIR:-${HOME}/.kuso/release-keys}"
-KUSO_RELEASE_PRIVATE_KEY="${KUSO_RELEASE_PRIVATE_KEY:-${KUSO_KEYS_DIR}/release.pem}"
-
-# The public key every shipped server verifies against. When it is set,
-# the private key must match it: a freshly generated (or wrong) key
-# signs a release that every instance rejects while the ship "succeeds".
-EMBEDDED_RELEASE_PUB="$(tr -d '[:space:]' < server-go/internal/updater/releasekey.pub 2>/dev/null || true)"
+# The public keys every shipped server accepts. When there are any, the
+# private key must match one: a freshly generated (or wrong) key signs a
+# release that every instance rejects while the ship "succeeds".
+EMBEDDED_RELEASE_PUB="$(release_keys_trusted server-go/internal/updater/releasekey.pub 2>/dev/null || true)"
 # install.sh verifies release.json with its own inline copy of the key.
 if [[ -n "$EMBEDDED_RELEASE_PUB" ]] && ! grep -qF "KUSO_RELEASE_PUBKEY=\"${EMBEDDED_RELEASE_PUB}\"" hack/install.sh; then
   fail "hack/install.sh KUSO_RELEASE_PUBKEY does not match server-go/internal/updater/releasekey.pub; fresh installs would reject this release"
@@ -1765,7 +1793,7 @@ fi
 if [[ -n "$EMBEDDED_RELEASE_PUB" ]]; then
   grep -qF "RELEASE_PUBKEY=\"${EMBEDDED_RELEASE_PUB}\"" hack/install-cli.sh \
     || fail "hack/install-cli.sh RELEASE_PUBKEY does not match server-go/internal/updater/releasekey.pub"
-  [[ "$(tr -d '[:space:]' < cli/cmd/kusoCli/releasekey.pub)" == "$EMBEDDED_RELEASE_PUB" ]] \
+  [[ "$(release_keys_trusted cli/cmd/kusoCli/releasekey.pub)" == "$EMBEDDED_RELEASE_PUB" ]] \
     || fail "cli/cmd/kusoCli/releasekey.pub does not match server-go/internal/updater/releasekey.pub"
 fi
 
@@ -1789,8 +1817,7 @@ else
     fi
     PUB_B64=""
     if [[ "$DRY_RUN" != "1" ]]; then
-      PUB_B64=$(openssl pkey -in "$KUSO_RELEASE_PRIVATE_KEY" -pubout -outform DER 2>/dev/null \
-        | tail -c 32 | openssl base64 -A || true)
+      PUB_B64=$(release_key_pub "$KUSO_RELEASE_PRIVATE_KEY" || true)
     fi
     cat <<NEXT
 
@@ -1814,9 +1841,8 @@ NEXT
   fi
 
   if [[ -n "$EMBEDDED_RELEASE_PUB" && -f "$KUSO_RELEASE_PRIVATE_KEY" ]]; then
-    KEY_PUB_B64=$(openssl pkey -in "$KUSO_RELEASE_PRIVATE_KEY" -pubout -outform DER 2>/dev/null \
-      | tail -c 32 | openssl base64 -A || true)
-    if [[ "$KEY_PUB_B64" != "$EMBEDDED_RELEASE_PUB" ]]; then
+    KEY_PUB_B64=$(release_key_pub "$KUSO_RELEASE_PRIVATE_KEY" || true)
+    if ! release_key_is_trusted "$KEY_PUB_B64" "$EMBEDDED_RELEASE_PUB"; then
       fail "release signing key ${KUSO_RELEASE_PRIVATE_KEY} (public ${KEY_PUB_B64:-<unreadable>}) does not match server-go/internal/updater/releasekey.pub (${EMBEDDED_RELEASE_PUB})"
     fi
   fi
@@ -2007,7 +2033,7 @@ if [[ "${KUSO_RELEASE_GH:-0}" == "1" ]]; then
           fail "couldn't create GH release after 3 tries"
         fi
       fi
-      ALL_ASSETS=( "$DIST_DIR/release.json" "$DIST_DIR/crds.yaml" "$DIST_DIR/upgrade-manifests.yaml" "$DIST_DIR/install-manifests.tar.gz" "${CLI_ASSETS[@]}" )
+      ALL_ASSETS=( "$DIST_DIR/release.json" "$DIST_DIR/crds.yaml" "$DIST_DIR/upgrade-manifests.yaml" "$DIST_DIR/install-manifests.tar.gz" "$NOTICES" "${CLI_ASSETS[@]}" )
       # Upload the signature too when present.
       if [[ -f "$DIST_DIR/release.json.sig" ]]; then
         ALL_ASSETS+=( "$DIST_DIR/release.json.sig" )

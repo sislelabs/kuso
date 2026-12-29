@@ -67,6 +67,7 @@ var guardedCommands = []struct {
 	{"ssh-key rm", sshKeyRmCmd, []string{"recover"}},
 	{"shared-secret unset", sharedSecretUnsetCmd, []string{"recoverable"}},
 	{"instance secret unset", instanceSecretUnsetCmd, []string{"recoverable"}},
+	{"project import", projectImportCmd, []string{"DESTRUCTIVE", "--yes"}},
 	{"group member rm", groupMemberRemoveCmd, []string{"lose"}},
 
 	// Second escape wave (2026-08): found by the discovery sweep below —
@@ -97,6 +98,7 @@ var guardedCommands = []struct {
 
 	// 2026-12-22 review: these sent the request at once.
 	{"addon rotate-password", addonRotatePasswordCmd, []string{"stops working"}},
+	{"addon harden-role", addonHardenRoleCmd, []string{"restarts once", "--undo"}},
 	{"addon s3 rotate-credentials", addonS3RotateCmd, []string{"restart"}},
 	{"addon s3 revoke-previous", addonS3RevokeCmd, []string{"loses access"}},
 }

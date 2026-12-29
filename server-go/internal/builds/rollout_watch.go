@@ -12,6 +12,7 @@ import (
 	"kuso/server/internal/kube"
 	"kuso/server/internal/podreason"
 	"kuso/server/internal/rollout"
+	"kuso/server/internal/scaledown"
 )
 
 // "Deployed" is said when the new version serves, not when it was promoted.
@@ -31,6 +32,9 @@ const (
 	rolloutStable = 30 * time.Second
 	// rolloutCacheGrace: the informer may not have the promotion yet.
 	rolloutCacheGrace = 15 * time.Second
+	// rolloutPlacement is how long a pod may wait for a node before that is
+	// a failure: services rolling together free each other's room in seconds.
+	rolloutPlacement = 2 * time.Minute
 	// rolloutPatience ends the wait for pods that neither serve nor fail.
 	rolloutPatience = 10 * time.Minute
 	// rolloutCorrection is how long a reported one may still recover.
@@ -175,10 +179,18 @@ func rolloutOf(e *kube.KusoEnvironment, pods []*corev1.Pod, now time.Time) (roll
 		want = e.Spec.Image.Ref()
 	}
 	var current []*corev1.Pod
+	running := false
 	for _, pod := range pods {
-		if pod != nil && pod.DeletionTimestamp == nil && pod.Labels["pod-template-hash"] != "" && rollout.AppImage(&pod.Spec) == want {
+		if pod == nil || pod.DeletionTimestamp != nil || pod.Labels["pod-template-hash"] == "" {
+			continue
+		}
+		running = true
+		if rollout.AppImage(&pod.Spec) == want {
 			current = append(current, pod)
 		}
+	}
+	if !running && e.Annotations[scaledown.PreSleepReplicasAnnotation] != "" {
+		return rolloutIdle, "the service is asleep"
 	}
 	if len(current) == 0 {
 		return rolloutWaiting, "its pods still run another version; is kuso-operator running?"
@@ -192,6 +204,9 @@ func rolloutOf(e *kube.KusoEnvironment, pods []*corev1.Pod, now time.Time) (roll
 		return rolloutServing, ""
 	}
 	if is := podreason.Worst(current, now); is != nil {
+		if is.Kind == podreason.KindUnschedulable && now.Sub(is.Since) < rolloutPlacement {
+			return rolloutWaiting, ""
+		}
 		return rolloutFailing, is.Summary
 	}
 	for _, pod := range current {

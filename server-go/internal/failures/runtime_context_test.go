@@ -9,6 +9,7 @@ import "testing"
 // a running pod's logs. Pod crashes must not use build detectors, and the
 // lock timeout deserves its own diagnosis.
 func TestClassify_RuntimePrismaLockNotABuildFailure(t *testing.T) {
+	t.Parallel()
 	lines := []string{
 		"Error: P1002",
 		"The database server was reached but timed out.",

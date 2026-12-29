@@ -10,6 +10,7 @@ import (
 )
 
 func TestCache(t *testing.T) {
+	t.Parallel()
 	var now atomic.Int64
 	c := &Cache[int]{Fresh: time.Minute, Max: time.Hour, Timeout: time.Minute, Now: func() time.Time { return time.Unix(now.Load(), 0) }}
 	var builds atomic.Int32

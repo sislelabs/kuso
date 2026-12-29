@@ -5,6 +5,8 @@ import (
 	"errors"
 	"testing"
 
+	v1 "github.com/sislelabs/kuso/api/apiv1"
+
 	"kuso/server/internal/kube"
 )
 
@@ -61,5 +63,15 @@ func TestUpdateProject_EmptyDefaultRepoClears(t *testing.T) {
 	}
 	if out.Spec.DefaultRepo != nil {
 		t.Fatalf("defaultRepo {url:\"\"} should clear, got %+v", out.Spec.DefaultRepo)
+	}
+}
+
+func TestUpdateProject_RefusesAZeroPreviewTTL(t *testing.T) {
+	t.Parallel()
+	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{Previews: &kube.KusoPreviewsSpec{Enabled: true, TTLDays: 3}}))
+	zero := 0
+	_, err := s.Update(context.Background(), "alpha", UpdateProjectRequest{Previews: &v1.PreviewsPatch{TTLDays: &zero}})
+	if !errors.Is(err, ErrInvalid) {
+		t.Errorf("err = %v, want ErrInvalid", err)
 	}
 }

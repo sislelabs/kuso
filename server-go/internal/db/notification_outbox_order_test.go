@@ -263,6 +263,7 @@ func TestClaimOutboxRow_ConcurrentWorkersClaimEachOnceInOrder(t *testing.T) {
 // Every claim sorted the whole backlog while holding the lock all replicas
 // claim under.
 func TestClaimOutboxRow_LeavesTheBacklogUnread(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	if _, err := d.Exec(`

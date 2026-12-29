@@ -43,6 +43,7 @@ import (
 	"kuso/server/internal/kube"
 	"kuso/server/internal/logs"
 	"kuso/server/internal/migration"
+	"kuso/server/internal/nodejoin"
 	"kuso/server/internal/notify"
 	"kuso/server/internal/pgupgrade"
 	"kuso/server/internal/podusage"
@@ -861,8 +862,10 @@ func mountAuthenticatedRoutes(
 				ipgH := &httphandlers.InstancePGHandler{Svc: d.InstancePG, Audit: d.Audit}
 				ipgH.Mount(r)
 			}
-			sshH := &httphandlers.SSHKeysHandler{DB: d.DB, Audit: d.Audit, Logger: d.Logger}
-			sshH.Mount(r)
+			if d.Kube != nil {
+				keys := nodejoin.KeyStore{DB: d.DB, Client: d.Kube.Clientset, Namespace: d.Namespace}
+				(&httphandlers.SSHKeysHandler{DB: d.DB, Keys: keys, Audit: d.Audit, Logger: d.Logger}).Mount(r)
+			}
 			logSearchH := &httphandlers.LogSearchHandler{DB: d.DB, LogDB: d.LogDB, Logger: d.Logger, Kube: d.Kube, Namespace: d.Namespace}
 			logSearchH.Mount(r)
 			(&httphandlers.RequestsHandler{DB: d.DB, LogDB: d.LogDB, Kube: d.Kube, Logger: d.Logger, Namespace: d.Namespace}).Mount(r)
@@ -951,7 +954,7 @@ func mountAuthenticatedRoutes(
 		}
 		// Mounted even without an updater: GET /api/system/version still
 		// reports the running version, and the write routes answer 503.
-		upH := &httphandlers.UpdaterHandler{Svc: d.Updater, Audit: d.Audit, Logger: d.Logger}
+		upH := &httphandlers.UpdaterHandler{Svc: d.Updater, Audit: d.Audit, Logger: d.Logger, Kube: d.Kube, Namespace: d.Namespace}
 		upH.Mount(r)
 		if ghHandler != nil {
 			ghHandler.MountAuthed(r)

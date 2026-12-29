@@ -16,6 +16,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | Variable | Default | Effect |
 |---|---|---|
 | `KUSO_UPDATE_KILL_SWITCH` | off | `true` refuses to start any update, from the dashboard or the CLI. |
+| `KUSO_PLATFORM_DELIVERY_DISABLED` | off | `true` stops kuso-server from updating its own Deployments, CronJobs and ConfigMaps after an upgrade; they are then listed to apply by hand. An update that was already half done is still finished or put back. |
 | `KUSO_UPDATE_MIN_AGE_HOURS` | `24` | A release younger than this shows "manual upgrade required" instead of an Update button. `0` removes the wait. |
 | `KUSO_UPDATE_CHANNEL` | stable | `canary` skips the age wait. |
 | `KUSO_FORCE_LOCAL_LOGIN` | off | `true` allows password login even when it was turned off (break-glass). |
@@ -42,7 +43,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_UPTIME_EXTERNAL_URL` | unset | Public URL to probe from inside the cluster. Leave unset where a pod can't reach its own public address. |
 | `KUSO_UPTIME_INGRESS_URL` | discovered | Traefik base URL for the ingress probe. |
 | `KUSO_HEALTH_DISABLED` | off | `true` stops crash, disk and platform alerts. |
-| `KUSO_AUTO_REMEDIATE` | off | `true` applies reconcile fixes that keep data and cause no downtime. |
+| `KUSO_AUTO_REMEDIATE` | off | `true` applies reconcile fixes that keep data and cause no downtime. It stops after three attempts at one problem and sends a notification. |
 | `KUSO_PLATFORM_HARDEN_DISABLED` | off | `true` leaves probe and resource floors of Traefik, cert-manager and the operator alone. |
 | `KUSO_NODEWATCH_EVICT_AFTER` | `60s` | How long a node may be unreachable before its stateless service pods are moved. Waits for Kubernetes when most nodes are unreachable or no other node can take them. `off` leaves it to Kubernetes. |
 | `KUSO_VULNSCAN_DISABLED` | off | `true` stops vulnerability scanning and addon image updates. |
@@ -69,7 +70,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_ADMIN_EMAIL` | unset | Email of the seeded admin. |
 | `KUSO_ADMIN_PASSWORD_FILE` | unset | File holding the admin password. Seeds the account once. |
 | `KUSO_ADMIN_PASSWORD` | unset | The same from the environment; the file wins. |
-| `KUSO_ADMIN_PASSWORD_FORCE_RESET` | off | `true` re-applies the configured password at boot. Remove it afterwards. |
+| `KUSO_ADMIN_PASSWORD_FORCE_RESET` | off | `true` re-applies the configured password at boot and ends that admin's sessions. Remove it afterwards. |
 | `KUSO_PROMOTE_USER` | unset | Adds this user to the admin group at every boot. Remove it afterwards. |
 | `KUSO_OAUTH_BOOTSTRAP_ADMIN` | automatic | `true` or `false` decides whether the first OAuth login becomes admin. Unset allows it only when no password admin exists. |
 | `KUSO_JWT_PREVIOUS_SECRETS` | unset | Comma-separated old signing secrets that stay valid during a rotation. |
@@ -106,6 +107,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 
 | Variable | Default | Effect |
 |---|---|---|
+| `KUSO_RESTORE_TESTS` | on | Each night between 04:00 and 08:00 UTC kuso restores one addon's newest backup into a throwaway copy and deletes it again. `off` stops that; `anytime` doesn't wait for the night. |
 | `KUSO_BACKUP_MAX_CONCURRENT` | 8 | Scheduled addon and volume backups that run at a time. Later ones wait their turn. `0` lets them all run. |
 | `KUSO_BACKUP_SCOPED_KEYS` | on | Each project's backup pods get a temporary key limited to the project's `<project>/` prefix, minted from the storage's STS (AWS, MinIO) and renewed by kuso. `off` puts every project back on the bucket-wide key. |
 | `KUSO_BUILD_MAX_CONCURRENT` | from node CPU | Concurrent builds. Settings overrides it. |
@@ -147,7 +149,6 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_REQUEST_LOG_MAX_PER_MIN` | `600` | Requests stored per service and minute. They also count as log lines. |
 | `KUSO_LOGSHIP_DISABLED` | off | `true` stores no app logs. |
 | `KUSO_AUDIT` | on | `false` writes no audit log. |
-| `KUSO_AUDIT_ENABLED` | on | Feature flag reported to the dashboard. |
 | `KUSO_AUDIT_LIMIT` | `200000` | Routine audit rows kept. |
 | `KUSO_AUDIT_RETENTION_DAYS` | `90` | Age limit for routine audit rows. |
 | `KUSO_AUDIT_SECURITY_RETENTION_DAYS` | `365` | Age limit for warnings and above. `0` keeps them forever. |

@@ -15,6 +15,7 @@ func good(id string, at time.Duration) Build {
 }
 
 func TestMake(t *testing.T) {
+	t.Parallel()
 	failedBuild := Build{ID: "b3", Status: "failed", Branch: "main", Commit: "b3c0ffee99", StartedAt: t0.Add(3 * time.Hour),
 		FailureKind: "build_command_failed", FailureSummary: "tsc: error in src/cart.ts"}
 	for name, c := range map[string]struct {
@@ -112,6 +113,7 @@ func TestMake(t *testing.T) {
 }
 
 func TestMakeDiff(t *testing.T) {
+	t.Parallel()
 	updated := t0.Add(150 * time.Minute)
 	old := t0.Add(-time.Hour)
 	b := Make(Facts{

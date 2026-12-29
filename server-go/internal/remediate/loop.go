@@ -40,6 +40,65 @@ type Loop struct {
 	// is treated as "disabled" so a misconfigured loop never auto-acts.
 	Enabled func() bool
 	Logger  *slog.Logger
+	// GaveUp is told once per issue that maxAttempts didn't fix.
+	GaveUp func(iss reconcilehealth.Issue, attempts int)
+	Now    Clock // nil → time.Now
+
+	tried map[issueKey]*attempts
+}
+
+const (
+	maxAttempts = 3
+	// An issue comes back as a new one after it was gone this long. A
+	// recreate can hide one for a pass or two.
+	forgetAfter = time.Hour
+)
+
+type issueKey struct {
+	namespace, resource string
+	kind                reconcilehealth.Kind
+}
+
+type attempts struct {
+	n        int
+	next     time.Time // no attempt before
+	seen     time.Time
+	reported bool
+}
+
+// due reports whether to act on the issue now. The wait doubles with every
+// attempt.
+func (l *Loop) due(iss reconcilehealth.Issue, now time.Time) bool {
+	if l.tried == nil {
+		l.tried = map[issueKey]*attempts{}
+	}
+	k := issueKey{iss.Namespace, iss.Resource, iss.Kind}
+	a := l.tried[k]
+	if a == nil {
+		a = &attempts{}
+		l.tried[k] = a
+	}
+	a.seen = now
+	if now.Before(a.next) {
+		return false
+	}
+	if a.n == maxAttempts {
+		if !a.reported && l.GaveUp != nil {
+			l.GaveUp(iss, a.n)
+		}
+		a.reported = true
+		return false
+	}
+	a.n++
+	a.next = now.Add(l.interval() << a.n)
+	return true
+}
+
+func (l *Loop) interval() time.Duration {
+	if l.Interval <= 0 {
+		return 5 * time.Minute
+	}
+	return l.Interval
 }
 
 // NewScannerLoop wires a Loop to a concrete reconcilehealth.Scanner over the
@@ -66,11 +125,7 @@ func NewScannerLoop(sc *reconcilehealth.Scanner, rem *Remediator, namespace stri
 // restart storm can't hammer the cluster. Each pass is skipped unless
 // Enabled() is true.
 func (l *Loop) Run(ctx context.Context) {
-	interval := l.Interval
-	if interval <= 0 {
-		interval = 5 * time.Minute
-	}
-	t := time.NewTicker(interval)
+	t := time.NewTicker(l.interval())
 	defer t.Stop()
 	for {
 		select {
@@ -99,12 +154,24 @@ func (l *Loop) tick(ctx context.Context) {
 		}
 		return
 	}
+	now := time.Now()
+	if l.Now != nil {
+		now = l.Now()
+	}
+	for k, a := range l.tried {
+		if now.Sub(a.seen) > forgetAfter {
+			delete(l.tried, k)
+		}
+	}
 	for _, iss := range issues {
 		// Only Safe issues with a real Action are eligible for unattended
 		// remediation. Apply re-checks Safe under auto=true as a belt-and-
 		// braces guard, but filtering here keeps the loop from logging a
 		// refusal for every unsafe issue on every tick.
 		if !iss.Safe || iss.Action == reconcilehealth.ActionNone {
+			continue
+		}
+		if !l.due(iss, now) {
 			continue
 		}
 		res, err := l.Remediator.Apply(ctx, iss, "system", true /*auto*/)

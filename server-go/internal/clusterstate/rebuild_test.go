@@ -14,7 +14,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/types"
 	kubefake "k8s.io/client-go/kubernetes/fake"
-
 	"kuso/server/internal/kube"
 )
 
@@ -81,7 +80,7 @@ func TestRestore_DropsOneShots(t *testing.T) {
 // or dropped. A new one-shot field has to be added to addonDropSpec.
 func TestAddonSpecFieldsAreClassified(t *testing.T) {
 	t.Parallel()
-	carried := strings.Fields(`project kind version size ha singleNode storageSize resources passwordSecret database backup
+	carried := strings.Fields(`project kind version size ha singleNode syncReplication storageSize resources passwordSecret database backup
 		placement external podHardening envScope appRole useInstanceAddon pooler publicTCP webUI tls imagePin variant projectNetworkPolicy stopped`)
 	typ := reflect.TypeFor[kube.KusoAddonSpec]()
 	for i := range typ.NumField() {

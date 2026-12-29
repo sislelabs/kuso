@@ -17,12 +17,17 @@ RUN V=github.com/operator-framework/operator-sdk/internal/version && \
     GOOS=linux GOARCH="$TARGETARCH" go build -trimpath -tags=containers_image_openpgp \
       -ldflags "-s -w -X $V.Version=$HELM_OPERATOR_VERSION -X $V.GitVersion=$HELM_OPERATOR_VERSION-kuso -X $V.GitCommit=$HELM_OPERATOR_COMMIT -X $V.KubernetesVersion=$KUBERNETES_VERSION -X $V.ImageVersion=$HELM_OPERATOR_VERSION" \
       -o /helm-operator ./cmd/helm-operator
+# Apache-2.0 asks for the licences and for a note that we changed it.
+COPY notices.sh /notices.sh
+RUN GOOS=linux GOARCH="$TARGETARCH" sh /notices.sh > /THIRD_PARTY_NOTICES
 
 FROM quay.io/operator-framework/helm-operator:v1.42.3@sha256:80e0787ff36e85129d7983dc219736ba8a61e69857fbe46ec7389fddcbbf92f1 AS base
 # Copying our binary over the upstream one would still ship the upstream
 # one (~44 MB compressed) in the layer below. Remove it and flatten.
 USER 0
 RUN rm /usr/local/bin/helm-operator
+# The base tag is rebuilt rarely; take the package fixes released since.
+RUN microdnf upgrade -y --refresh && microdnf clean all
 
 FROM scratch
 COPY --from=base / /
@@ -43,6 +48,7 @@ LABEL org.opencontainers.image.licenses="AGPL-3.0"
 
 ENV HOME=/opt/helm
 COPY --from=build /helm-operator /usr/local/bin/helm-operator
+COPY --from=build /THIRD_PARTY_NOTICES /licenses/THIRD_PARTY_NOTICES
 COPY watches.yaml ${HOME}/watches.yaml
 COPY helm-charts  ${HOME}/helm-charts
 WORKDIR ${HOME}

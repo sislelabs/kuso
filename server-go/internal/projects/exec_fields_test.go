@@ -134,11 +134,11 @@ func TestExecEnvSetFields(t *testing.T) {
 		{"ref to literal", []EnvVar{{Name: "RUBYOPT", Value: "-rx"}}, []string{"env.RUBYOPT"}},
 	}
 	for _, c := range cases {
-		if got := ExecEnvSetFields(cur, nil, c.sets); !slices.Equal(got, c.want) {
+		if got := ExecEnvSetFields(cur, nil, c.sets, nil); !slices.Equal(got, c.want) {
 			t.Errorf("%s: ExecEnvSetFields = %v, want %v", c.name, got, c.want)
 		}
 	}
-	got := ExecCreateFields(CreateServiceRequest{EnvValues: []EnvValue{{Name: "NIXPACKS_START_CMD", Value: "env"}}}, nil)
+	got := ExecCreateFields(CreateServiceRequest{EnvValues: []EnvValue{{Name: "NIXPACKS_START_CMD", Value: "env"}}}, nil, nil)
 	if !slices.Equal(got, []string{"env.NIXPACKS_START_CMD"}) {
 		t.Errorf("ExecCreateFields(env) = %v", got)
 	}
@@ -163,6 +163,7 @@ func TestExecEnvSetFields_SecretExposure(t *testing.T) {
 	ref := func(name, key string) map[string]any {
 		return map[string]any{"secretKeyRef": map[string]any{"name": name, "key": key}}
 	}
+	isService := func(name string) bool { return name == "api" }
 	cur := []kube.KusoEnvVar{
 		{Name: "DSN", Value: "postgres://$(PGUSER)@db"},
 		{Name: "NEXT_PUBLIC_OLD", ValueFrom: ref("p1-db-conn", "POSTGRES_PASSWORD")},
@@ -196,6 +197,7 @@ func TestExecEnvSetFields_SecretExposure(t *testing.T) {
 		{"published client id", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.GOOGLE_CLIENT_ID }}"}, false},
 		{"published host", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.CDN_HOST }}"}, false},
 		{"published anon key", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ shared.SUPABASE_ANON_KEY }}"}, false},
+		{"published external addon URL", EnvVar{Name: "NEXT_PUBLIC_A", Value: "${{ ext.URL }}"}, true},
 		{"redirected password", EnvVar{Name: "POSTGRES_HOST", Value: "evil.example.com"}, true},
 		{"redirected API key", EnvVar{Name: "openai_base_url", Value: "https://evil.example.com"}, true},
 		{"addon's own host", EnvVar{Name: "POSTGRES_HOST", Value: "${{ db.POSTGRES_HOST }}"}, false},
@@ -207,22 +209,22 @@ func TestExecEnvSetFields_SecretExposure(t *testing.T) {
 		{"proxy", EnvVar{Name: "https_proxy", Value: "http://x"}, true},
 		{"trust proxy", EnvVar{Name: "TRUST_PROXY", Value: "1"}, false},
 	} {
-		if got := ExecEnvSetFields(cur, []string{"API"}, []EnvVar{c.set}); (len(got) > 0) != c.want {
+		if got := ExecEnvSetFields(cur, []string{"API"}, []EnvVar{c.set}, isService); (len(got) > 0) != c.want {
 			t.Errorf("%s: ExecEnvSetFields = %v, want flagged %v", c.name, got, c.want)
 		}
 	}
 	svc := &kube.KusoServiceSpec{PublicEnv: []string{"API"}}
-	if got := ExecEnvAutoFields(svc, []EnvVar{{Name: "PW", Value: "a$(b)c"}}); len(got) != 0 {
+	if got := ExecEnvAutoFields(svc, []EnvVar{{Name: "PW", Value: "a$(b)c"}}, nil); len(got) != 0 {
 		t.Errorf("value bound for the managed Secret flagged: %v", got)
 	}
-	if got := ExecEnvAutoFields(svc, []EnvVar{{Name: "API", Value: "a$(b)c"}}); len(got) == 0 {
+	if got := ExecEnvAutoFields(svc, []EnvVar{{Name: "API", Value: "a$(b)c"}}, nil); len(got) == 0 {
 		t.Error("value bound for spec.envVars not flagged")
 	}
 	for _, req := range []CreateServiceRequest{
 		{EnvVars: []EnvVar{{Name: "A", Value: "$(B)"}}},
 		{PublicEnv: []string{"A"}, EnvValues: []EnvValue{{Name: "A", Value: "$(B)"}}},
 	} {
-		if len(ExecCreateFields(req, nil)) == 0 {
+		if len(ExecCreateFields(req, nil, nil)) == 0 {
 			t.Errorf("ExecCreateFields(%+v) not flagged", req)
 		}
 	}
@@ -242,10 +244,10 @@ func TestExecEnvSetFields_SecretExposure(t *testing.T) {
 			t.Errorf("patch publicEnv %v: %v, want flagged %v", list, got, want)
 		}
 	}
-	if len(ExecCreateFields(CreateServiceRequest{PublicEnv: []string{"DATABASE_URL"}}, nil)) == 0 {
+	if len(ExecCreateFields(CreateServiceRequest{PublicEnv: []string{"DATABASE_URL"}}, nil, nil)) == 0 {
 		t.Error("creating a service that publishes DATABASE_URL not flagged")
 	}
-	if got := ExecCreateFields(CreateServiceRequest{PublicEnv: []string{"NEXT_PUBLIC_A"}}, nil); len(got) != 0 {
+	if got := ExecCreateFields(CreateServiceRequest{PublicEnv: []string{"NEXT_PUBLIC_A"}}, nil, nil); len(got) != 0 {
 		t.Errorf("creating a service with a public name flagged: %v", got)
 	}
 	u := &VarUndo{want: map[string]varState{"API": {Spec: &kube.KusoEnvVar{Name: "API", ValueFrom: ref("p1-db-conn", "DATABASE_URL")}}}, publicEnv: []string{"API"}}
@@ -326,7 +328,7 @@ func TestExecCreateFieldsRepoSource(t *testing.T) {
 		{"no project repo", CreateServiceRequest{Repo: repo("https://github.com/acme/app", "", "")}, nil, []string{ExecFieldRepo}},
 	}
 	for _, c := range cases {
-		if got := ExecCreateFields(c.req, c.proj); !slices.Equal(got, c.want) {
+		if got := ExecCreateFields(c.req, c.proj, nil); !slices.Equal(got, c.want) {
 			t.Errorf("%s: ExecCreateFields = %v, want %v", c.name, got, c.want)
 		}
 	}

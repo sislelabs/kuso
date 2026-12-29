@@ -7,6 +7,7 @@ import (
 )
 
 func TestFromSettings_MonthlyWinsHourlyScales(t *testing.T) {
+	t.Parallel()
 	r := FromSettings(map[string]any{"cost": map[string]any{
 		"cpuPerHour": 0.01, "memGBPerMonth": 3.0, "diskGBPerMonth": 0.1, "currency": "EUR",
 	}})
@@ -19,6 +20,7 @@ func TestFromSettings_MonthlyWinsHourlyScales(t *testing.T) {
 }
 
 func TestEstimate_MoneyAndUnits(t *testing.T) {
+	t.Parallel()
 	u := Usage{CPUMilli: 500, MemBytes: 1 << 30, DiskBytes: 10 << 30}
 	priced := Rates{CPUMonth: 10, MemGiBMonth: 4, DiskGiBMonth: 0.1, Currency: "EUR"}
 	e := priced.Estimate(u)
@@ -32,6 +34,7 @@ func TestEstimate_MoneyAndUnits(t *testing.T) {
 }
 
 func TestDelta(t *testing.T) {
+	t.Parallel()
 	before := Usage{CPUMilli: 100, MemBytes: 256 << 20}
 	after := Usage{CPUMilli: 350, MemBytes: 768 << 20}
 	r := Rates{CPUMonth: 20, MemGiBMonth: 4, Currency: "EUR"}
@@ -50,6 +53,7 @@ func TestDelta(t *testing.T) {
 }
 
 func TestEnv_ReplicasStoppedAutoscaleVolumes(t *testing.T) {
+	t.Parallel()
 	two := 2
 	res := map[string]any{"requests": map[string]any{"cpu": "100m", "memory": "256Mi"}}
 	s := &kube.KusoEnvironmentSpec{Resources: res, ReplicaCount: &two, Volumes: []kube.KusoVolume{{Name: "data"}, {Name: "big", SizeGi: 10}}}
@@ -67,6 +71,7 @@ func TestEnv_ReplicasStoppedAutoscaleVolumes(t *testing.T) {
 }
 
 func TestRequests_LimitFallback(t *testing.T) {
+	t.Parallel()
 	cpu, mem := Requests(map[string]any{"limits": map[string]any{"cpu": "1", "memory": "1Gi"}, "requests": map[string]any{"memory": "512Mi"}})
 	if cpu != 1000 || mem != 512<<20 {
 		t.Fatalf("cpu=%d mem=%d", cpu, mem)
@@ -74,6 +79,7 @@ func TestRequests_LimitFallback(t *testing.T) {
 }
 
 func TestAddon(t *testing.T) {
+	t.Parallel()
 	if got := Addon(&kube.KusoAddonSpec{Kind: "postgres", Size: "medium", HA: true}); got != (Usage{CPUMilli: 750, MemBytes: 3 * 512 << 20, DiskBytes: 60 << 30}) {
 		t.Fatalf("ha postgres = %+v", got)
 	}

@@ -9,6 +9,7 @@ import (
 )
 
 func TestJudge(t *testing.T) {
+	t.Parallel()
 	now := day(12, 12)
 	arch := func(state string, mark time.Time, reason string, started time.Time, baseAt time.Time) *Archive {
 		id := started.Format("20060102T150405Z") + "-1"
@@ -54,6 +55,7 @@ func TestJudge(t *testing.T) {
 }
 
 func TestRestorePhaseFromPod(t *testing.T) {
+	t.Parallel()
 	st := func(name string, s corev1.ContainerState, last *corev1.ContainerStateTerminated) corev1.ContainerStatus {
 		return corev1.ContainerStatus{Name: name, State: s, LastTerminationState: corev1.ContainerState{Terminated: last}}
 	}

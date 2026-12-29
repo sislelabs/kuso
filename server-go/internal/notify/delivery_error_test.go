@@ -102,3 +102,23 @@ func TestPostSyncErrorOmitsURL(t *testing.T) {
 		t.Errorf("SafeDeliveryError = %q, want couldn't connect", got)
 	}
 }
+
+func TestTelegram_NamesTheNewSupergroupID(t *testing.T) {
+	t.Parallel()
+	d := &Dispatcher{client: &http.Client{Transport: replyWith(http.StatusBadRequest,
+		`{"ok":false,"error_code":400,"description":"Bad Request: group chat was upgraded to a supergroup chat","parameters":{"migrate_to_chat_id":-1001234567890}}`)}}
+	err := d.sendTelegramSync(t.Context(), "123:abc", "-42", Event{Title: "x"})
+	if got := SafeDeliveryError(err); !strings.Contains(got, "-1001234567890") {
+		t.Errorf("channel error = %q (%v), want the new chat ID", got, err)
+	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func replyWith(status int, body string) roundTripFunc {
+	return func(r *http.Request) (*http.Response, error) {
+		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+	}
+}

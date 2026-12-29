@@ -155,6 +155,10 @@ func (s *Service) Login(ctx context.Context, project, registry, username, passwo
 		if !ownedBy(existing, project) {
 			return nil, fmt.Errorf("%w: secret %s already exists and is not a %s registry credential", ErrConflict, name, project)
 		}
+		// a-b.io and a.b.io share a Secret name.
+		if other := existing.Annotations[annotRegistry]; other != "" && other != host {
+			return nil, fmt.Errorf("%w: the credential for %s uses the same Secret name (%s); a project can hold only one of the two", ErrConflict, other, name)
+		}
 		sec.ResourceVersion = existing.ResourceVersion
 		if _, err := secrets.Update(ctx, sec, metav1.UpdateOptions{}); err != nil {
 			return nil, fmt.Errorf("update registry secret %s/%s: %w", ns, name, err)
@@ -188,15 +192,15 @@ func (s *Service) Resolve(ctx context.Context, project, ref string) (string, err
 	if ref == "" {
 		return "", fmt.Errorf("%w: empty registry credential reference", ErrInvalid)
 	}
-	name := ref
+	name, host := ref, ""
 	if !strings.HasPrefix(ref, project+"-regcred-") {
-		host, err := NormalizeRegistry(ref)
-		if err != nil {
+		var err error
+		if host, err = NormalizeRegistry(ref); err != nil {
 			return "", fmt.Errorf("%w: no registry credential %q in project %s", ErrNotFound, ref, project)
 		}
 		name = SecretName(project, host)
 	}
-	if _, err := s.get(ctx, project, name); err != nil {
+	if _, err := s.get(ctx, project, name, host); err != nil {
 		return "", fmt.Errorf("%w: no registry credential %q in project %s (run `kuso registry login`)", ErrNotFound, ref, project)
 	}
 	return name, nil
@@ -211,7 +215,7 @@ func (s *Service) Logout(ctx context.Context, project, registry string) error {
 		return err
 	}
 	name := SecretName(project, host)
-	sec, err := s.get(ctx, project, name)
+	sec, err := s.get(ctx, project, name, host)
 	if err != nil {
 		return err
 	}
@@ -228,7 +232,9 @@ func (s *Service) Logout(ctx context.Context, project, registry string) error {
 	return nil
 }
 
-func (s *Service) get(ctx context.Context, project, name string) (*corev1.Secret, error) {
+// get reads the credential Secret. A host, when given, must be the one it is
+// for.
+func (s *Service) get(ctx context.Context, project, name, host string) (*corev1.Secret, error) {
 	ns := s.nsFor(ctx, project)
 	sec, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) || (err == nil && !ownedBy(sec, project)) {
@@ -236,6 +242,9 @@ func (s *Service) get(ctx context.Context, project, name string) (*corev1.Secret
 	}
 	if err != nil {
 		return nil, fmt.Errorf("get registry secret %s: %w", name, err)
+	}
+	if other := sec.Annotations[annotRegistry]; host != "" && other != "" && other != host {
+		return nil, fmt.Errorf("%w: %s", ErrNotFound, host)
 	}
 	return sec, nil
 }

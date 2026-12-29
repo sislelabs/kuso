@@ -48,6 +48,7 @@ func purgeFixture() fakeS3 {
 }
 
 func TestPurgeAddon(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	old := &kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: "p-db", CreationTimestamp: metav1.NewTime(day(1, 0))}}
 	f := purgeFixture()

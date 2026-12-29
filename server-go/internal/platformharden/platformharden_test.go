@@ -70,6 +70,7 @@ func patched(t *testing.T, dep *appsv1.Deployment, tg Target, priority bool) (co
 // OOM-killed both replicas and every host went down. A container with
 // no limit must be left without one.
 func TestBuildPatch_NeverAddsALimitToAnUnlimitedContainer(t *testing.T) {
+	t.Parallel()
 	for _, tg := range defaults {
 		dep := deployment("kuso-platform", corev1.ResourceRequirements{})
 		dep.Spec.Template.Spec.Containers[0].Name = tg.ContainerName
@@ -88,6 +89,7 @@ func TestBuildPatch_NeverAddsALimitToAnUnlimitedContainer(t *testing.T) {
 // memory limit is raised and the CPU limit kuso added is removed: at
 // 500m the proxy was throttled from 1,600 req/s up.
 func TestBuildPatch_TraefikLegacyLimitsAreLifted(t *testing.T) {
+	t.Parallel()
 	dep := deployment("", corev1.ResourceRequirements{
 		Requests: quantities("cpu", "50m", "memory", "96Mi"),
 		Limits:   quantities("cpu", "500m", "memory", "256Mi"),
@@ -108,6 +110,7 @@ func TestBuildPatch_TraefikLegacyLimitsAreLifted(t *testing.T) {
 }
 
 func TestBuildPatch_KeepsOperatorTunedValues(t *testing.T) {
+	t.Parallel()
 	dep := deployment("system-cluster-critical", corev1.ResourceRequirements{
 		Requests: quantities("cpu", "1", "memory", "1Gi"),
 		Limits:   quantities("cpu", "2", "memory", "4Gi"),
@@ -119,6 +122,7 @@ func TestBuildPatch_KeepsOperatorTunedValues(t *testing.T) {
 }
 
 func TestBuildPatch_PriorityClassOnlyWhenItExistsAndIsUnset(t *testing.T) {
+	t.Parallel()
 	res := corev1.ResourceRequirements{Requests: quantities("cpu", "1", "memory", "1Gi")}
 	if _, spec := patched(t, deployment("", res), traefikTarget(t), true); spec["priorityClassName"] != PriorityClass {
 		t.Errorf("priorityClassName = %v, want %s", spec["priorityClassName"], PriorityClass)
@@ -131,6 +135,7 @@ func TestBuildPatch_PriorityClassOnlyWhenItExistsAndIsUnset(t *testing.T) {
 }
 
 func TestGrantsMiddlewares(t *testing.T) {
+	t.Parallel()
 	all := []string{"get", "list", "watch", "create", "update", "patch", "delete"}
 	cases := map[string]struct {
 		rules []rbacv1.PolicyRule
@@ -154,6 +159,7 @@ func TestGrantsMiddlewares(t *testing.T) {
 }
 
 func TestIngressLimitsPatch(t *testing.T) {
+	t.Parallel()
 	dep := &appsv1.Deployment{}
 	dep.Spec.Template.Spec.Containers = []corev1.Container{{Name: "manager"}}
 	if ingressLimitsPatch(dep) == nil {
@@ -175,6 +181,7 @@ func TestIngressLimitsPatch(t *testing.T) {
 // killing the pod. In the sandbox a 1Gi replica was OOM-killed at 12,000
 // connections without it and survived 20,000 with it.
 func TestBuildPatch_GoMemLimitFollowsTheMemoryLimit(t *testing.T) {
+	t.Parallel()
 	tg := traefikTarget(t)
 	env := func(dep *appsv1.Deployment) any {
 		c, _ := patched(t, dep, tg, false)
@@ -207,6 +214,7 @@ func TestBuildPatch_GoMemLimitFollowsTheMemoryLimit(t *testing.T) {
 // SC-1: installs that already carry the 614MiB kuso derived from the old
 // 768Mi floor must not keep it under the raised limit.
 func TestBuildPatch_OperatorLegacyGoMemLimitIsRecomputed(t *testing.T) {
+	t.Parallel()
 	var tg Target
 	for _, d := range defaults {
 		if d.Deployment == operatorDeployment {
@@ -249,6 +257,7 @@ func target(t *testing.T, deployment string) Target {
 // M-1: installs from before the single-node sizing kept traefik at 250m
 // and prometheus at 50m/256Mi, since the floors only ever raised.
 func TestBuildPatch_LowersRequestsLeftAtAnOldDefault(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		deployment, container string
 		have                  corev1.ResourceList

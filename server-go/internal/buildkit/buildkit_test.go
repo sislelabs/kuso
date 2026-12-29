@@ -9,6 +9,7 @@ import (
 )
 
 func TestDefaultBuildCap(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name        string
 		milli       int64
@@ -30,6 +31,7 @@ func TestDefaultBuildCap(t *testing.T) {
 }
 
 func TestPickIsStickyAndOnlyMovesTheLeavingNodesProjects(t *testing.T) {
+	t.Parallel()
 	three := []Daemon{{"a", "10.0.0.1"}, {"b", "10.0.0.2"}, {"c", "10.0.0.3"}}
 	projects := make([]string, 200)
 	for i := range projects {
@@ -69,6 +71,7 @@ func TestPickIsStickyAndOnlyMovesTheLeavingNodesProjects(t *testing.T) {
 }
 
 func TestHostForFallsBackToTheService(t *testing.T) {
+	t.Parallel()
 	if got := HostFor("acme", nil); got != DefaultHost {
 		t.Fatalf("no daemons: got %q", got)
 	}
@@ -78,6 +81,7 @@ func TestHostForFallsBackToTheService(t *testing.T) {
 }
 
 func TestReadyDaemonsSkipsPodsThatCannotBuild(t *testing.T) {
+	t.Parallel()
 	pod := func(name, node, ip string, phase corev1.PodPhase, ready bool) *corev1.Pod {
 		st := corev1.ConditionFalse
 		if ready {

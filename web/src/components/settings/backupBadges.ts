@@ -1,11 +1,12 @@
-export type CoverageBadge = "on-schedule" | "overdue" | "first-pending" | "unprotected" | "unsupported" | "via-instance" | "not-covered";
+import { relativeTime } from "@/lib/format";
+
+export type CoverageBadge = "on-schedule" | "overdue" | "first-pending" | "unprotected" | "via-instance" | "not-covered";
 
 export interface AddonCoverageLike {
   covered: boolean;
   healthy: boolean;
   instanceShared?: boolean;
   unprotected?: boolean;
-  unsupported?: boolean;
 }
 
 export interface VolumeCoverageLike {
@@ -19,7 +20,6 @@ export interface VolumeCoverageLike {
 // the two apart.
 export function addonBadge(row: AddonCoverageLike): CoverageBadge {
   if (row.healthy && row.unprotected) return row.covered ? "first-pending" : "unprotected";
-  if (row.healthy && row.unsupported) return "unsupported";
   if (!row.covered) return row.instanceShared ? "via-instance" : "not-covered";
   return row.healthy ? "on-schedule" : "overdue";
 }
@@ -36,4 +36,13 @@ export function coverageDetail(detail: string | undefined): string | undefined {
   if (!detail) return undefined;
   const text = detail.replace(/^[A-Z][A-Z ]+:\s*/, "").trim();
   return text ? text.charAt(0).toUpperCase() + text.slice(1) : undefined;
+}
+
+// restoreTestDetail says how the last nightly restore test of an addon's
+// backup went.
+export function restoreTestDetail(t: { at: string; status: "passed" | "failed" | "error"; detail?: string } | undefined): string | undefined {
+  if (!t) return undefined;
+  if (t.status === "passed") return `Test restore passed ${relativeTime(t.at)}.`;
+  const what = t.status === "failed" ? "Test restore failed" : "Test restore couldn't run";
+  return `${what} ${relativeTime(t.at)}${t.detail ? `: ${t.detail}` : "."}`;
 }

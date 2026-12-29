@@ -10,6 +10,7 @@ import (
 // A stateful app from the catalog is backed up by default when there is
 // somewhere to put the copies, and says so when there isn't.
 func TestDefaultVolumeBackups(t *testing.T) {
+	t.Parallel()
 	e, err := GetEntry("vaultwarden")
 	if err != nil {
 		t.Fatal(err)

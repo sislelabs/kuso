@@ -38,7 +38,7 @@ import { LogDetailPanel } from "./LogDetailPanel";
 import { TimeRangePicker } from "@/components/shared/TimeRangePicker";
 import { timeRangeMs, timeRangeSpan } from "@/lib/time-range";
 import { buildMatcher, dayChange, fmtClock, focusBlock, levelCountText, linesToText, LOG_FILTER_LEVELS, shortPod, stripAnsi } from "./logParse";
-import { buildRows } from "./logRows";
+import { buildRows, firstMountedRow } from "./logRows";
 import type { Row, ViewLine } from "./logRows";
 import type { LogLevel } from "./logParse";
 import {
@@ -243,6 +243,13 @@ export function LogViewer({
   const [unseen, setUnseen] = useState(0);
   const lastCountRef = useRef(0);
   const restoreRef = useRef<number | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const anchorRef = useRef<string | null>(null);
+  const first = live ? firstMountedRow(visible, { follow, showAll, anchor: anchorRef.current }) : 0;
+  const mounted = useMemo(() => (first === 0 ? visible : visible.slice(first)), [visible, first]);
+  useEffect(() => {
+    anchorRef.current = mounted[0]?.key ?? null;
+  }, [mounted]);
 
   // Restore the reader's scroll position from before the tab switch.
   useLayoutEffect(() => {
@@ -269,7 +276,7 @@ export function LogViewer({
     const added = visible.length - lastCountRef.current;
     if (!follow && added > 0 && live) setUnseen((n) => n + added);
     lastCountRef.current = visible.length;
-  }, [visible, follow, live]);
+  }, [visible, follow, live, showAll]);
 
   // Rows use content-visibility, so their real heights land after the
   // first layout; keep pinned to the tail as the content settles.
@@ -301,8 +308,16 @@ export function LogViewer({
     row.scrollIntoView({ block: "center" });
   }, [focusHead, view.focus, visible]);
 
+  const showEarlier = () => {
+    const el = scrollerRef.current;
+    if (el) restoreRef.current = el.scrollHeight - el.scrollTop;
+    setFollow(false);
+    setShowAll(true);
+  };
+
   const jumpToLatest = () => {
     setFollow(true);
+    setShowAll(false);
     setUnseen(0);
     const el = scrollerRef.current;
     if (el) el.scrollTop = el.scrollHeight;
@@ -314,7 +329,10 @@ export function LogViewer({
     const atBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
     if (atBottom !== follow) {
       setFollow(atBottom);
-      if (atBottom) setUnseen(0);
+      if (atBottom) {
+        setUnseen(0);
+        setShowAll(false);
+      }
     }
     if (!live && el.scrollTop < 80 && archive.hasNextPage && !archive.isFetchingNextPage) {
       restoreRef.current = el.scrollHeight;
@@ -325,6 +343,7 @@ export function LogViewer({
   // Re-follow whenever the result set is replaced.
   useEffect(() => {
     setFollow(true);
+    setShowAll(false);
     setUnseen(0);
     setSelected(null);
   }, [rangeKey, view.q, view.env, live]);
@@ -388,10 +407,10 @@ export function LogViewer({
     if (!down && e.key !== "ArrowUp" && !(e.key === "Enter" && !selected)) return;
     let next: Row | undefined;
     if (!selected) {
-      next = e.key === "ArrowUp" ? visible[visible.length - 1] : visible[0];
+      next = e.key === "ArrowUp" ? mounted[mounted.length - 1] : mounted[0];
     } else {
-      const i = visible.findIndex((r) => r.key === selected.key);
-      next = visible[i + (down ? 1 : -1)];
+      const i = mounted.findIndex((r) => r.key === selected.key);
+      next = mounted[i + (down ? 1 : -1)];
     }
     if (!next) return;
     e.preventDefault();
@@ -685,6 +704,13 @@ export function LogViewer({
               )}
             </div>
           )}
+          {first > 0 && (
+            <div className="px-3 py-1.5 text-center font-sans text-xs text-[var(--text-tertiary)]">
+              <button type="button" className="underline-offset-2 hover:underline" onClick={showEarlier}>
+                Show {first.toLocaleString()} earlier {first === 1 ? "line" : "lines"}
+              </button>
+            </div>
+          )}
           {loading ? (
             <LoadingRows />
           ) : !live && archive.isError ? (
@@ -716,8 +742,8 @@ export function LogViewer({
               currentPreset={view.range.kind === "preset" ? view.range.preset : ""}
             />
           ) : (
-            visible.map((r, i) => {
-              const prevBacklog = i > 0 && !!visible[i - 1].backlog;
+            mounted.map((r, i) => {
+              const prevBacklog = first + i > 0 && !!visible[first + i - 1].backlog;
               const divider = r.backlog && !prevBacklog ? "backlog" : !r.backlog && prevBacklog ? "live" : null;
               const day = dayBreaks.get(r.key);
               return (

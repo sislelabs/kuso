@@ -563,6 +563,35 @@ func TestPITR_RaisedMaxConnections_Docker(t *testing.T) {
 	}
 }
 
+// The files of an HA addon's database belong to CloudNativePG: an include with
+// paths that exist only in its pods, and a read-only postgresql.auto.conf.
+func TestPITR_FromHA_Docker(t *testing.T) {
+	t.Parallel()
+	l := newPITRLab(t, "16", false, false)
+	l.sql(`ALTER SYSTEM SET max_slot_wal_keep_size = '512MB'`)
+	l.sql(`SELECT pg_reload_conf()`)
+	l.must("exec", "-u", "postgres", l.id+"-db", "sh", "-ec", `cd "$PGDATA"
+printf "ssl = on\nssl_cert_file = '/controller/certificates/server.crt'\nunix_socket_directories = '/controller/run'\narchive_mode = on\narchive_command = '/controller/manager wal-archive'\n" > custom.conf
+echo "include 'custom.conf'" >> postgresql.conf
+chmod 0400 postgresql.auto.conf`)
+	l.sql(`CREATE ROLE streaming_replica LOGIN REPLICATION`)
+	l.archiver()
+	gen := l.waitArchived(l.dbNow())
+	base := l.waitBase(gen)
+	l.sql(`INSERT INTO t (v) VALUES ('kept')`)
+	time.Sleep(time.Second)
+	target := l.dbNow()
+	time.Sleep(time.Second)
+	l.sql(`INSERT INTO t (v) VALUES ('too new')`)
+	l.waitArchived(l.dbNow())
+
+	r := l.newRestore(gen, base, target)
+	r.all()
+	if got := l.sqlAs(r.boot(), l.admin(), `SELECT string_agg(v, ',') || (SELECT rolcanlogin FROM pg_roles WHERE rolname = 'streaming_replica') || current_setting('archive_mode') FROM t`); got != "keptfalseoff" {
+		t.Errorf("restored = %q, want keptfalseoff", got)
+	}
+}
+
 // An idle target takes two passes. A commit the source makes in between must
 // not reach the second one, nor a restore whose pod restarted.
 func TestPITR_IdleTargetSourceMovesOn_Docker(t *testing.T) {

@@ -51,6 +51,7 @@ func gitServer(t *testing.T, wantToken string) *httptest.Server {
 }
 
 func TestRefs_ListsBranchesAndDefault(t *testing.T) {
+	t.Parallel()
 	srv := gitServer(t, "")
 	in := &Inspector{HTTP: srv.Client()}
 
@@ -80,6 +81,7 @@ func TestRefs_ListsBranchesAndDefault(t *testing.T) {
 }
 
 func TestHeadSHA_ResolvesABranch(t *testing.T) {
+	t.Parallel()
 	srv := gitServer(t, "")
 	in := &Inspector{HTTP: srv.Client()}
 
@@ -96,6 +98,7 @@ func TestHeadSHA_ResolvesABranch(t *testing.T) {
 }
 
 func TestRefs_PrivateRepoNeedsToken(t *testing.T) {
+	t.Parallel()
 	srv := gitServer(t, "s3cret")
 	in := &Inspector{HTTP: srv.Client()}
 
@@ -112,6 +115,7 @@ func TestRefs_PrivateRepoNeedsToken(t *testing.T) {
 }
 
 func TestRefs_ErrorNeverLeaksTheToken(t *testing.T) {
+	t.Parallel()
 	srv := gitServer(t, "right")
 	in := &Inspector{HTTP: srv.Client()}
 	_, err := in.Refs(context.Background(), srv.URL+"/acme/app", "wrong-token-value")
@@ -122,6 +126,7 @@ func TestRefs_ErrorNeverLeaksTheToken(t *testing.T) {
 
 // SourceHut answers 404 and Launchpad 401 for the ".git" form.
 func TestRefs_HostWithoutDotGitAddresses(t *testing.T) {
+	t.Parallel()
 	for _, status := range []int{http.StatusNotFound, http.StatusUnauthorized, http.StatusOK} {
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.URL.Path != "/~acme/app/info/refs" {
@@ -145,6 +150,7 @@ func TestRefs_HostWithoutDotGitAddresses(t *testing.T) {
 }
 
 func TestRefs_ErrorNeverLeaksCredentialsInTheURL(t *testing.T) {
+	t.Parallel()
 	srv := gitServer(t, "right")
 	in := &Inspector{HTTP: srv.Client()}
 	host := strings.TrimPrefix(srv.URL, "http://")

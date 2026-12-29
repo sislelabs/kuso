@@ -28,6 +28,7 @@ export {
   listEnvironments,
   createEnvironment,
   deleteEnvironment,
+  addonReferencedReason,
   stopProject,
   startProject,
   listAddons,

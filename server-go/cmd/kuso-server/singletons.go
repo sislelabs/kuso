@@ -18,12 +18,15 @@ import (
 	"kuso/server/internal/instancepg"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/leader"
+	"kuso/server/internal/nodejoin"
 	"kuso/server/internal/platformdrift"
 	"kuso/server/internal/platformharden"
 	"kuso/server/internal/runs"
 	"kuso/server/internal/secretguard"
 	"kuso/server/internal/serverstate"
+	"kuso/server/internal/updater"
 	"kuso/server/internal/verdict"
+	"kuso/server/internal/version"
 )
 
 // startBuildController installs the build informers and the leader check
@@ -364,6 +367,13 @@ func (cp *controlPlane) startSweeps(workCtx context.Context) {
 			logger.Info("control-plane backup key created; export it with `kuso backup keys export`")
 		}
 	})
+	cp.goSafe(logger, "ssh-keys", func() {
+		kctx, kcancel := context.WithTimeout(workCtx, time.Minute)
+		defer kcancel()
+		if err := (nodejoin.KeyStore{DB: cp.database, Client: kc.Clientset, Namespace: cp.namespace}).CopyToSecrets(kctx); err != nil {
+			logger.Warn("ssh keys: not all are copied to Secrets; tried again at the next start", "err", err)
+		}
+	})
 	if os.Getenv("KUSO_DAILY_CLEANUP_DISABLED") != "true" {
 		// Maintenance(): the janitor's bulk deletes run without the
 		// request-path statement timeout.
@@ -403,7 +413,7 @@ func (cp *controlPlane) startSweeps(workCtx context.Context) {
 
 // startSpecRepairs finishes interrupted writes and migrates old specs.
 func (cp *controlPlane) startSpecRepairs(workCtx context.Context) {
-	kc, logger := cp.kubeClient, cp.logger
+	logger := cp.logger
 	// Replays service saves whose env writes didn't all land. Not in
 	// the heartbeat registry: a pass over a stuck cluster can outlast
 	// its interval.
@@ -428,7 +438,7 @@ func (cp *controlPlane) startSpecRepairs(workCtx context.Context) {
 		cp.goSafe(logger, "schedule-heal", func() { cp.cronSvc.HealSchedules(workCtx, logger.With("component", "schedule-heal")) })
 	}
 	cp.goSafe(logger, "platform-manifests", func() {
-		platformdrift.Run(workCtx, kc, cp.namespace, logger.With("component", "platform-manifests"))
+		cp.deliverPlatformManifests(workCtx)
 	})
 	// Per-service shared-secret subscription migration
 	// (v0.16.11). Seeds spec.sharedEnvKeys for any service
@@ -457,6 +467,30 @@ func (cp *controlPlane) startSpecRepairs(workCtx context.Context) {
 			cp.projSvc.MigrateLegacySubscribedAddons(mctx, logger.With("component", "subscribed-addons-migration"))
 		})
 	}
+}
+
+// deliverPlatformManifests updates the platform's own Deployments, CronJobs
+// and ConfigMaps to this release. Without leader election a rolling update
+// runs two servers at once, so it then takes a lease of its own.
+func (cp *controlPlane) deliverPlatformManifests(workCtx context.Context) {
+	logger := cp.logger.With("component", "platform-manifests")
+	// Not cp.updaterSvc: it is nil when update checks are off, and a Job
+	// started before that still counts.
+	jobs := updater.New(cp.database, cp.kubeClient, cp.namespace, version.Version(), logger)
+	d := &platformdrift.Deliverer{Kube: cp.kubeClient, Namespace: cp.namespace, Logger: logger, Busy: jobs.RollingImages,
+		Builds: func(ctx context.Context) (int, error) { return buildsInFlight(ctx, cp.kubeClient) }}
+	if os.Getenv("KUSO_DISABLE_LEADER_ELECTION") != "true" {
+		d.Run(workCtx)
+		return
+	}
+	leader.RunWhenLeader(workCtx, leader.Config{
+		Namespace: cp.namespace,
+		LockName:  "kuso-platform-delivery",
+		Identity:  os.Getenv("HOSTNAME"),
+		Client:    cp.kubeClient.LeaseClient(),
+		Logger:    logger,
+		Run:       d.Run,
+	})
 }
 
 // startScanners starts error scanning, run tracking and audit checkpoints.

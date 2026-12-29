@@ -9,6 +9,7 @@ import (
 )
 
 func TestParseAddColumnsIfNotExists(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		stmt  string
 		table string

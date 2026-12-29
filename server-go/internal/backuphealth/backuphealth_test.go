@@ -163,9 +163,9 @@ func TestUncoveredDetail(t *testing.T) {
 			a.Spec.External = &kube.KusoAddonExternal{SecretName: "byo"}
 		}), "provider's responsibility"},
 		// Kinds with no dump path → honest "no support" statement.
-		{"clickhouse unsupported", mk("clickhouse", nil), "no scheduled-backup support"},
-		{"meilisearch unsupported", mk("meilisearch", nil), "no scheduled-backup support"},
-		{"rabbitmq unsupported", mk("rabbitmq", nil), "no scheduled-backup support"},
+		{"mailpit unsupported", mk("mailpit", nil), "no scheduled-backup support"},
+		{"clickhouse", mk("clickhouse", nil), "set spec.backup.schedule"},
+		{"rabbitmq", mk("rabbitmq", nil), "set spec.backup.schedule"},
 		{"valkey", mk("valkey", nil), "set spec.backup.schedule"},
 	}
 	for _, tc := range cases {

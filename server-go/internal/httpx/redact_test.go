@@ -28,6 +28,7 @@ func TestErrorsDoNotQuoteTheURL(t *testing.T) {
 
 // A receiver that moves to https redirects to the same secret path.
 func TestRefusedRedirectNamesOnlyTheHost(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "https://hooks.example/services/s3cr3t?key=s3cr3t", http.StatusFound)
 	}))
@@ -44,6 +45,7 @@ func TestRefusedRedirectNamesOnlyTheHost(t *testing.T) {
 }
 
 func TestHideURL(t *testing.T) {
+	t.Parallel()
 	const target = "https://logs.example/v1/input/s3cr3t-token?dd-api-key=k3y-of-mine&v=2"
 	for _, reply := range []string{
 		"Cannot POST /v1/input/s3cr3t-token", "no route /v1/input/s3cr3t-token?dd-api-key=k3y-of-mine&v=2",

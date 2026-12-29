@@ -89,7 +89,7 @@ type HTTPRequestQuery struct {
 	MinMs, MaxMs          int64  // 0 = unbounded
 	Since, Until          time.Time
 	Limit                 int
-	BeforeID              int64 // keyset cursor
+	BeforeID              int64 // the last row of the page before
 }
 
 // SearchHTTPRequests returns matching requests, newest first.
@@ -133,9 +133,11 @@ func (d *LogDB) SearchHTTPRequests(ctx context.Context, q HTTPRequestQuery) ([]H
 		b.WriteString(` AND "ts" < ` + arg(q.Until.UTC()))
 	}
 	if q.BeforeID > 0 {
-		b.WriteString(` AND "id" < ` + arg(q.BeforeID))
+		// Pruning takes the oldest rows, so when the cursor's row is gone
+		// everything after it is too.
+		b.WriteString(` AND ("ts", "id") < (SELECT "ts", "id" FROM "HttpRequest" WHERE "id" = ` + arg(q.BeforeID) + `)`)
 	}
-	b.WriteString(` ORDER BY "id" DESC LIMIT ` + arg(ClampLogLimit(q.Limit)))
+	b.WriteString(` ORDER BY "ts" DESC, "id" DESC LIMIT ` + arg(ClampLogLimit(q.Limit)))
 
 	out := []HTTPRequest{}
 	err := d.withLogQueryTimeout(ctx, func(tx *sql.Tx) error {

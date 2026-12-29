@@ -16,6 +16,7 @@ import (
 // prompts, declare every prompt it references, and render with all
 // required answers filled by a stub.
 func TestCatalog_AllTemplatesValid(t *testing.T) {
+	t.Parallel()
 	entries, err := Catalog()
 	if err != nil {
 		t.Fatalf("Catalog: %v", err)
@@ -85,6 +86,7 @@ func TestCatalog_AllTemplatesValid(t *testing.T) {
 }
 
 func TestGetEntry_NotFound(t *testing.T) {
+	t.Parallel()
 	if _, err := GetEntry("does-not-exist"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("want ErrNotFound, got %v", err)
 	}
@@ -126,6 +128,7 @@ func sampleAnswer(slug string, p Prompt) string {
 // and a key its conn Secret really has, and securityContext stays inside
 // the server's capability allowlist.
 func TestCatalog_RenderEveryTemplate(t *testing.T) {
+	t.Parallel()
 	entries, err := Catalog()
 	if err != nil {
 		t.Fatalf("Catalog: %v", err)

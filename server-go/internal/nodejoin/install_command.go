@@ -17,7 +17,7 @@ var k3sVersionRE = regexp.MustCompile(`^v[0-9]+\.[0-9]+\.[0-9]+\+k3s[0-9]+$`)
 // environment, so it is a pinned release's script, checked against its
 // sha256. It installs any k3s version. Bump together with hack/install.sh.
 const (
-	K3sInstallerURL    = "https://raw.githubusercontent.com/k3s-io/k3s/v1.36.6%2Bk3s1/install.sh"
+	K3sInstallerURL    = "https://raw.githubusercontent.com/k3s-io/k3s/v1.36.8%2Bk3s1/install.sh"
 	K3sInstallerSHA256 = "46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad"
 )
 

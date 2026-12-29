@@ -8,6 +8,7 @@ import (
 
 // LOOP-07: byte-offset cuts must not split a multi-byte rune.
 func TestTruncateKeepsValidUTF8(t *testing.T) {
+	t.Parallel()
 	long := "x" + strings.Repeat("я", 400)
 	for _, s := range []string{truncateLine(long), briefLine(long)} {
 		if !utf8.ValidString(s) {
@@ -17,6 +18,7 @@ func TestTruncateKeepsValidUTF8(t *testing.T) {
 }
 
 func TestClassify_PodStatusSignals(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		sig      Signal
@@ -47,6 +49,7 @@ func TestClassify_PodStatusSignals(t *testing.T) {
 }
 
 func TestClassify_LogRegexes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		lines    []string
@@ -123,6 +126,7 @@ func TestClassify_LogRegexes(t *testing.T) {
 }
 
 func TestClassify_BuildDetectors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		lines      []string
@@ -251,6 +255,7 @@ func TestClassify_BuildDetectors(t *testing.T) {
 // must NOT be misclassified as ref-missing, or they'd be silently cancelled
 // instead of failing loudly with their real cause.
 func TestCloneRefMissing_DoesNotSwallowRealFailures(t *testing.T) {
+	t.Parallel()
 	realFailures := [][]string{
 		// Auth / repo-not-found (real clone problems).
 		{"fatal: Authentication failed for 'https://github.com/x/y.git/'"},
@@ -272,6 +277,7 @@ func TestCloneRefMissing_DoesNotSwallowRealFailures(t *testing.T) {
 
 // TestClassify_Precedence covers which detector wins when several match.
 func TestClassify_Precedence(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name      string
 		lines     []string
@@ -329,6 +335,7 @@ func TestClassify_Precedence(t *testing.T) {
 }
 
 func TestClassify_LineHintTruncated(t *testing.T) {
+	t.Parallel()
 	long := make([]byte, maxLineHint+200)
 	for i := range long {
 		long[i] = 'x'
@@ -343,6 +350,7 @@ func TestClassify_LineHintTruncated(t *testing.T) {
 }
 
 func TestClassify_LineNumIs1Based(t *testing.T) {
+	t.Parallel()
 	got := Classify(
 		[]string{"first line", "second line", "panic: bang"},
 		Signal{},
@@ -366,6 +374,7 @@ func containsAny(haystack, needle string) bool {
 }
 
 func TestClassify_MissingCapability(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name     string
 		lines    []string
@@ -484,6 +493,7 @@ func TestClassify_MissingCapability(t *testing.T) {
 }
 
 func TestClassify_MissingCapability_NginxSuggestsUnprivilegedImage(t *testing.T) {
+	t.Parallel()
 	nginx := Classify([]string{`nginx: [emerg] chown("/var/cache/nginx/client_temp", 101) failed (1: Operation not permitted)`}, Signal{Runtime: true})
 	if nginx.Remediation == nil || !containsAny(nginx.Remediation.Detail, "nginxinc/nginx-unprivileged") {
 		t.Fatalf("nginx detail should suggest the unprivileged image: %+v", nginx.Remediation)
@@ -495,6 +505,7 @@ func TestClassify_MissingCapability_NginxSuggestsUnprivilegedImage(t *testing.T)
 }
 
 func TestClassify_MissingCapability_NotOverbroad(t *testing.T) {
+	t.Parallel()
 	cases := [][]string{
 		// Plain file permission errors are not capability problems.
 		{"Error: EACCES: permission denied, open '/app/config.json'"},
@@ -521,6 +532,7 @@ func TestClassify_MissingCapability_NotOverbroad(t *testing.T) {
 // complete successfully"; it used to fall through to the generic
 // "See logs" banner.
 func TestClassify_BuildkitStepFailure(t *testing.T) {
+	t.Parallel()
 	lines := []string{
 		`#13 ERROR: process "/bin/sh -c CGO_ENABLED=0 go build -o /out/api ." did not complete successfully: exit code: 1`,
 		`7.345 ./main.go:330:14: syntax error: unexpected {, expected )`,
@@ -539,6 +551,7 @@ func TestClassify_BuildkitStepFailure(t *testing.T) {
 // The buildkit footer ends every failed buildkit build, so it must not
 // shadow a specific cause printed earlier (here a runtime-kind detector).
 func TestClassify_BuildkitFooterDoesNotShadowSpecificCause(t *testing.T) {
+	t.Parallel()
 	footer := `error: failed to solve: process "/bin/sh -c npm run build" did not complete successfully: exit code: 1`
 	withEnv := []string{
 		`#14 9.12 Error: Missing required env var DATABASE_URL`,
@@ -587,6 +600,7 @@ func TestClassify_CloneUnreachable(t *testing.T) {
 // pushed, then buildkitd dropped the session while exporting the cache.
 // The RUN line's --frozen-lockfile used to classify this as lockfile drift.
 func TestClassify_FrozenLockfileCommandLineIsNotDrift(t *testing.T) {
+	t.Parallel()
 	got := Classify([]string{
 		"#15 [deps 4/4] RUN --mount=type=cache,target=/root/.local/share/pnpm/store     pnpm install --frozen-lockfile",
 		"#15 0.976 Lockfile is up to date, resolution step is skipped",
@@ -608,6 +622,7 @@ func TestClassify_FrozenLockfileCommandLineIsNotDrift(t *testing.T) {
 // A push kuso's registry didn't answer is the registry's failure; a base
 // image elsewhere that can't be reached isn't.
 func TestClassify_RegistryUnreachable(t *testing.T) {
+	t.Parallel()
 	for line, want := range map[string]Kind{
 		`ERROR: failed to solve: failed to push kuso-registry.kuso.svc.cluster.local:5000/rel/api:abc: failed to do request: Head "http://kuso-registry.kuso.svc.cluster.local:5000/v2/rel/api/blobs/sha256:0": dial tcp 10.43.1.2:5000: connect: connection refused`: KindRegistryUnreachable,
 		`ERROR: failed to solve: failed to push kuso-registry.kuso.svc.cluster.local:5000/rel/api:abc: unexpected status from PUT request: 503 Service Unavailable`:                                                                                                   KindRegistryUnreachable,

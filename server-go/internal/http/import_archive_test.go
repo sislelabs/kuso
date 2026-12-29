@@ -195,6 +195,7 @@ func TestImportOnlyUsesANamespaceOfItsOwn(t *testing.T) {
 
 // The old addon goes away seconds after the rest, as a helm uninstall does.
 func TestImportOverAnImportedProjectReplacesIt(t *testing.T) {
+	t.Parallel()
 	g, d := importedRig(t)
 	for _, gvr := range []schema.GroupVersionResource{kube.GVRServices, kube.GVRAddons} {
 		name := map[string]string{"kusoservices": "beta-web", "kusoaddons": "beta-db"}[gvr.Resource]

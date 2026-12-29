@@ -33,6 +33,7 @@ import (
 
 	"kuso/server/internal/envisolation"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/platformdrift"
 	"kuso/server/internal/safego"
 )
 
@@ -130,6 +131,15 @@ type Issue struct {
 	// command for operators who'd rather run it themselves.
 	Fix        string `json:"fix,omitempty"`
 	RunbookCmd string `json:"runbookCmd,omitempty"`
+	// Resolve lists the answers POST /api/system/update/resolve takes about
+	// this platform object.
+	Resolve *Resolve `json:"resolve,omitempty"`
+}
+
+// Resolve is a question only a person can answer.
+type Resolve struct {
+	Object  string                 `json:"object"`
+	Answers []platformdrift.Answer `json:"answers"`
 }
 
 // Report is the cluster-wide rollup.
@@ -208,6 +218,13 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 		}
 	}
 
+	if len(namespaces) > 1 {
+		if iss, ok := s.traefikNoExternalName(ctx); ok {
+			rep.Scanned++
+			rep.Issues = append(rep.Issues, iss)
+		}
+	}
+
 	for _, ns := range s.leftoverNamespaces(ctx) {
 		if !seenNS[ns] {
 			seenNS[ns] = true
@@ -268,6 +285,9 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 			if iss, ok := s.s3ConnHoldsRoot(ctx, &addons[i]); ok {
 				rep.Issues = append(rep.Issues, iss)
 				issued = true
+			}
+			if iss, ok := ClassifyPostgresSuperuser(&addons[i]); ok {
+				rep.Issues = append(rep.Issues, iss) // still counts as healthy
 			}
 			if iss, ok := ClassifyS3PublicTCP(&addons[i]); ok {
 				rep.Issues = append(rep.Issues, iss)

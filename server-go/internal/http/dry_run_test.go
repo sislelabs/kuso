@@ -60,6 +60,7 @@ const dryRunFile = "project: alpha\nservices:\n  - name: made\n    runtime: imag
 // Every route reads dryRun the same way: both spellings of true preview, and
 // what is neither true nor false changes nothing.
 func TestDryRunIsReadTheSameEverywhere(t *testing.T) {
+	t.Parallel()
 	g, d := recordingRig(t)
 	owner := g.session(t, "owner", nil)
 	const session = "claude-code:dry"
@@ -159,6 +160,7 @@ func TestFixPreviewIsWhatRuns(t *testing.T) {
 // Two people under one session label: undoing one's own changes leaves the
 // other's.
 func TestSessionUndoKeepsTeammatesChange(t *testing.T) {
+	t.Parallel()
 	g, _ := recordingRig(t)
 	mine, theirs := g.session(t, "padmin", nil), g.session(t, "owner", nil)
 	const session = "claude-code:fix-login"

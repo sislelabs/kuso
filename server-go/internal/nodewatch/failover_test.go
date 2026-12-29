@@ -136,6 +136,7 @@ func TestAddonGuidanceNamesStrandedAddons(t *testing.T) {
 // Every worker silent at once is a control plane that lost its network, not
 // that many dead machines: their pods still serve, so none is deleted early.
 func TestTickEvictsOnlyWhenOtherNodesCanTakeThePods(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	down := func(name string) *corev1.Node { return unknownNode(name, now.Add(-70*time.Second), nil) }
 	tainted := readyNode("cp", false, nil)

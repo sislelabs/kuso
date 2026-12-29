@@ -6,6 +6,7 @@ import (
 )
 
 func TestClassify_BuildPathMissing(t *testing.T) {
+	t.Parallel()
 	for _, line := range []string{
 		"sh: cd: line 0: can't cd to /workspace/src/apps/web: No such file or directory",
 		"/bin/sh: cd: can't cd to /workspace/src/apps/web: No such file or directory",
@@ -19,6 +20,7 @@ func TestClassify_BuildPathMissing(t *testing.T) {
 }
 
 func TestClassify_LostBuilderIsNotTheCode(t *testing.T) {
+	t.Parallel()
 	log := []string{"npm error code ELIFECYCLE"}
 	if c := Classify(log, Signal{Reason: ReasonContainerLost, ExitCode: 255}); c.Kind != KindBuildInterrupted {
 		t.Errorf("kind = %s, want %s", c.Kind, KindBuildInterrupted)

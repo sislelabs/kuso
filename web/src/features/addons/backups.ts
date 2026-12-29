@@ -36,7 +36,19 @@ export function backupsListState(q: { isPending: boolean; isError: boolean; erro
 
 // Kinds kuso can back up and restore. Mirrors AddonKindHasBackupProducer in
 // server-go/internal/kube/addon_backup.go (backups.test.ts compares them).
-export const BACKUP_KINDS: ReadonlySet<string> = new Set(["postgres", "redis", "valkey", "mongodb", "mysql", "s3"]);
+export const BACKUP_KINDS: ReadonlySet<string> = new Set([
+  "postgres",
+  "redis",
+  "valkey",
+  "mongodb",
+  "mysql",
+  "s3",
+  "clickhouse",
+  "redpanda",
+  "nats",
+  "rabbitmq",
+  "meilisearch",
+]);
 
 export function backupsApplicable(cr: KusoAddon | undefined): boolean {
   return BACKUP_KINDS.has(cr?.spec.kind ?? "");
@@ -47,6 +59,14 @@ export function noBackupNote(kind: string): string | undefined {
   if (!kind || BACKUP_KINDS.has(kind)) return undefined;
   if (kind === "mailpit") return "Not backed up: kuso has no backup for Mailpit, and its mail is lost with its volume.";
   return `Not backed up: kuso has no backup for ${kind}. If its volume is lost or the addon is purged, the data is gone; keep a copy with the engine's own tools.`;
+}
+
+// partialBackupNote says what a backup of a kind leaves out when that is
+// data the addon is there for.
+export function partialBackupNote(kind: string): string | undefined {
+  if (kind === "rabbitmq") return "A RabbitMQ backup holds queues, exchanges, users and policies, not the messages in the queues.";
+  if (kind === "nats") return "A NATS backup holds the JetStream streams on disk. Streams kept in memory come back empty.";
+  return undefined;
 }
 
 export type BackupNowState = { enabled: boolean; reason: string };

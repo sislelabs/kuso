@@ -391,7 +391,7 @@ func (s *Service) replicaSurvivors(ctx context.Context, pvc *corev1.PersistentVo
 			ready++
 			continue
 		}
-		out, _, err := s.execInPod(ctx, p.Namespace, p.Name, "redis", []string{"sh", "-c", `redis-cli -a "$REDIS_PASSWORD" --no-auth-warning ROLE | head -n 1`})
+		out, _, err := s.execInPod(ctx, p.Namespace, p.Name, "redis", []string{"sh", "-c", redisRoleShell})
 		if err == nil && strings.TrimSpace(out) == "master" {
 			return true, true, nil
 		}
@@ -399,6 +399,8 @@ func (s *Service) replicaSurvivors(ctx context.Context, pvc *corev1.PersistentVo
 	// JetStream keeps its streams while two of three servers are up.
 	return true, ready >= 2, nil
 }
+
+const redisRoleShell = `REDISCLI_AUTH="$REDIS_PASSWORD" redis-cli ROLE | head -n 1`
 
 func mountsAddonClaim(p *corev1.Pod) bool {
 	return slices.ContainsFunc(p.Spec.Volumes, func(v corev1.Volume) bool { return v.PersistentVolumeClaim != nil })

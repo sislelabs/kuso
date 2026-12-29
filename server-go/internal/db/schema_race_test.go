@@ -12,6 +12,7 @@ import (
 // CON-11: replicas booting together on an empty database race on the
 // baseline's CREATE ... IF NOT EXISTS; none of them may exit.
 func TestOpen_ConcurrentFirstBoot(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN unset")

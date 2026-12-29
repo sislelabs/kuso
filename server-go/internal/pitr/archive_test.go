@@ -91,6 +91,7 @@ func load(t *testing.T, f fakeS3, owns func(time.Time) bool) *Archive {
 
 // Two generations: no window may span the gap between them.
 func TestWindowsAndPick(t *testing.T) {
+	t.Parallel()
 	f := fakeS3{}
 	f.gen(genA, "enabled", day(8, 12), 300)
 	a1 := f.base(genA, day(1, 1), 10, 11)
@@ -135,6 +136,7 @@ func TestWindowsAndPick(t *testing.T) {
 // A segment an audit found missing takes every base that needs it, or any
 // WAL before it, out of the window.
 func TestBrokenGenerationIsNotOffered(t *testing.T) {
+	t.Parallel()
 	f := fakeS3{}
 	f.gen(genA, "enabled", day(8, 12), 300)
 	f.base(genA, day(1, 1), 10, 11)
@@ -153,6 +155,7 @@ func TestBrokenGenerationIsNotOffered(t *testing.T) {
 // A hole ends a window; it doesn't erase the days before it. The window
 // ends at the last mark written before the hole.
 func TestHoleEndsTheWindow(t *testing.T) {
+	t.Parallel()
 	f := fakeS3{}
 	f.gen(genA, "enabled", day(8, 12), 300)
 	a1 := f.base(genA, day(1, 1), 10, 11)
@@ -213,6 +216,7 @@ func TestHoleEndsTheWindow(t *testing.T) {
 
 // A base whose end time the watermark hasn't reached opens no window.
 func TestUnfinishedBaseOpensNoWindow(t *testing.T) {
+	t.Parallel()
 	f := fakeS3{}
 	f.gen(genA, "enabled", day(1, 12), 300)
 	f.base(genA, day(1, 13), 290, 291)
@@ -222,6 +226,7 @@ func TestUnfinishedBaseOpensNoWindow(t *testing.T) {
 }
 
 func TestPredecessorArchiveIsInvisible(t *testing.T) {
+	t.Parallel()
 	f := fakeS3{}
 	f.gen(genA, "enabled", day(8, 12), 300)
 	f.base(genA, day(1, 1), 10, 11)
@@ -234,6 +239,7 @@ func TestPredecessorArchiveIsInvisible(t *testing.T) {
 }
 
 func TestCheckChain(t *testing.T) {
+	t.Parallel()
 	f := fakeS3{}
 	f.gen(genA, "enabled", day(8, 12), 300)
 	f.base(genA, day(1, 1), 10, 11)
@@ -283,6 +289,7 @@ func (f datedS3) ListObjectsV2(ctx context.Context, in *s3.ListObjectsV2Input, o
 // D6-1: the restored addon's volume is sized for the WAL a restore to the
 // target stages, not for the whole archive.
 func TestStagingBytes(t *testing.T) {
+	t.Parallel()
 	f := fakeS3{}
 	f.gen(genA, "enabled", day(3, 0), 40)
 	f.base(genA, day(1, 1), 10, 11)
@@ -310,6 +317,7 @@ func TestStagingBytes(t *testing.T) {
 }
 
 func TestIsArchiveKey(t *testing.T) {
+	t.Parallel()
 	for key, want := range map[string]bool{
 		"p/p-db/pitr/current.json":            true,
 		"p/p-db/pitr/" + genA + "/wal/x":      true,

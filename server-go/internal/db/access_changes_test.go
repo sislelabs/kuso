@@ -136,3 +136,23 @@ LEFT JOIN "_UserToUserGroup" m ON m."A" = u.id WHERE u.id = 'bob'`).Scan(&s); er
 		}
 	}
 }
+
+func TestResetAdminPassword_EndsSessions(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	d := openTestDB(t)
+	if err := d.BootstrapAdmin(ctx, "admin", "", "h"); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.ResetAdminPassword(ctx, "admin", "h2"); err != nil {
+		t.Fatal(err)
+	}
+	var ended int
+	if err := d.QueryRowContext(ctx, `
+SELECT COUNT(*) FROM "UserTokenInvalidation" i JOIN "User" u ON u.id = i."userId" WHERE u.username = 'admin' AND u.password = 'h2'`).Scan(&ended); err != nil || ended != 1 {
+		t.Errorf("sessions ended: %d, %v", ended, err)
+	}
+	if err := d.ResetAdminPassword(ctx, "nobody", "h2"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown admin: %v", err)
+	}
+}

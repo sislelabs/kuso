@@ -26,6 +26,7 @@ func mustManifest(t *testing.T, prompts ...Prompt) *Manifest {
 }
 
 func TestRenderTemplate_RejectsWithErrRender(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		prompts []Prompt
@@ -59,6 +60,7 @@ func TestRenderTemplate_RejectsWithErrRender(t *testing.T) {
 }
 
 func TestRenderTemplate_NoInjection(t *testing.T) {
+	t.Parallel()
 	// An answer containing YAML/structure must land as a plain string,
 	// never alter the parsed structure (we substitute post-parse).
 	m := mustManifest(t, Prompt{Key: "host", Title: "H", Kind: "domain", Required: true},
@@ -80,6 +82,7 @@ func TestRenderTemplate_NoInjection(t *testing.T) {
 
 // A size declared on the service in the template wins over the manifest's.
 func TestRenderTemplate_TemplateSizeWins(t *testing.T) {
+	t.Parallel()
 	m := mustManifest(t)
 	m.Size = "large"
 	tmpl := "apiVersion: kuso/v1\nproject: x\nservices:\n  - name: app\n    runtime: image\n    size: small\n    image: { repository: ghcr.io/x/app, tag: \"1\" }\n"
@@ -95,6 +98,7 @@ func TestRenderTemplate_TemplateSizeWins(t *testing.T) {
 // kuso stores no empty variables, so an optional prompt left blank leaves its
 // variable out.
 func TestRenderTemplate_BlankOptionalPromptLeavesVarOut(t *testing.T) {
+	t.Parallel()
 	m := mustManifest(t,
 		Prompt{Key: "host", Title: "Host", Kind: "domain", Required: true},
 		Prompt{Key: "admin_email", Title: "Email", Kind: "string"},

@@ -141,6 +141,17 @@ func TestImport_EntryCountCapped(t *testing.T) {
 	}
 }
 
+func TestImport_ReservedNameRefused(t *testing.T) {
+	t.Parallel()
+	rr := runImport(t, tgz(t, map[string][]byte{
+		"manifest.json": []byte(`{"schema":1,"project":"kuso-instance"}`),
+		"project.json":  []byte(`{"metadata":{"name":"kuso-instance"},"spec":{}}`),
+	}))
+	if rr.Code != http.StatusBadRequest || !strings.Contains(rr.Body.String(), "reserved") {
+		t.Errorf("%d %s, want 400 naming the reserved prefix", rr.Code, rr.Body)
+	}
+}
+
 func TestImport_MissingManifestStill400(t *testing.T) {
 	t.Parallel()
 	// A well-formed archive without manifest.json — the clean-EOF path

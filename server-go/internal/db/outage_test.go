@@ -14,6 +14,7 @@ import (
 )
 
 func TestIsOutage(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		err  error
 		want bool

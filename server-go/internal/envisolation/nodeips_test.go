@@ -48,6 +48,7 @@ func TestNodeIPBlock_SettingBeatsEnv(t *testing.T) {
 }
 
 func TestIngressHairpinSafe(t *testing.T) {
+	t.Parallel()
 	lb := func(name string, typ corev1.ServiceType, ips ...string) corev1.Service {
 		s := corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: corev1.ServiceSpec{Type: typ}}
 		for _, ip := range ips {
@@ -87,6 +88,7 @@ func buildkitPolicy(except ...string) *networkingv1.NetworkPolicy {
 // Dockerfile RUN steps run in buildkitd's network namespace, so the project
 // policies don't cover them.
 func TestSyncAll_BuildkitEgressFollowsNodeBlock(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const admins = "203.0.113.9/32"
 	cs := fake.NewSimpleClientset(
@@ -139,6 +141,7 @@ func TestSyncAll_BuildkitEgressFollowsNodeBlock(t *testing.T) {
 // ISO-02: the chart names addon pods by release to tell a preview's
 // database from production's.
 func TestSyncAll_WritesAddonScopes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	on := true
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{

@@ -43,6 +43,7 @@ func env(p *apiv1.LaunchPlan) map[string]apiv1.LaunchEnvVar {
 }
 
 func TestPlanNextPrismaRedis(t *testing.T) {
+	t.Parallel()
 	p := plan(t, apiv1.LaunchPlanRequest{
 		Names: []string{"package.json", "pnpm-lock.yaml", "prisma/", "prisma/migrations/", "src/"},
 		Files: map[string]string{
@@ -85,6 +86,7 @@ func TestPlanNextPrismaRedis(t *testing.T) {
 }
 
 func TestPlanDjango(t *testing.T) {
+	t.Parallel()
 	p := plan(t, apiv1.LaunchPlanRequest{Project: "Blog",
 		Names: []string{"manage.py", "requirements.txt"},
 		Files: map[string]string{"requirements.txt": "Django==5.1\npsycopg[binary]>=3\ncelery[redis]\nredis==5\nboto3\n", "manage.py": "#!/usr/bin/env python"}})
@@ -97,6 +99,7 @@ func TestPlanDjango(t *testing.T) {
 }
 
 func TestPlanGoDockerfile(t *testing.T) {
+	t.Parallel()
 	p := plan(t, apiv1.LaunchPlanRequest{
 		Names: []string{"Dockerfile", "go.mod", "migrations/"},
 		Files: map[string]string{"Dockerfile": "FROM golang\nEXPOSE 9090\n", "go.mod": "module x\n\nrequire (\n\tgithub.com/jackc/pgx/v5 v5.7.0\n\tgithub.com/nats-io/nats.go v1.37.0\n)\n"}})
@@ -106,6 +109,7 @@ func TestPlanGoDockerfile(t *testing.T) {
 }
 
 func TestPlanStaticAndRefusals(t *testing.T) {
+	t.Parallel()
 	p := plan(t, apiv1.LaunchPlanRequest{Names: []string{"index.html"}, Files: map[string]string{".env.example": "REDIS_URL=redis://x"}})
 	if p.Service.Runtime != "static" || len(p.Addons) != 0 {
 		t.Fatalf("static: %+v %s", p.Service, addons(p))
@@ -119,6 +123,7 @@ func TestPlanStaticAndRefusals(t *testing.T) {
 }
 
 func TestPlanMysqlFromPrismaWinsTheDBName(t *testing.T) {
+	t.Parallel()
 	p := plan(t, apiv1.LaunchPlanRequest{
 		Names: []string{"package.json", "schema.prisma"},
 		Files: map[string]string{"package.json": `{"dependencies":{"express":"4","pg":"8"}}`, "schema.prisma": `datasource db { provider = "mysql" }`}})
@@ -131,6 +136,7 @@ func TestPlanMysqlFromPrismaWinsTheDBName(t *testing.T) {
 }
 
 func TestPlanReadsEnvExampleLikeTheImport(t *testing.T) {
+	t.Parallel()
 	p := plan(t, apiv1.LaunchPlanRequest{RepoURL: "https://github.com/acme/shop", Names: []string{"package.json", ".env.example"}, Files: map[string]string{
 		"package.json": `{"dependencies":{"express":"4"}}`,
 		".env.example": "GREETING=\"hi \\\"you\\\"\" # shown on the page\nMODE=fast\t# or slow\nMODE=slow\nCERT=\"-----BEGIN\nabc\n-----END\"\n",

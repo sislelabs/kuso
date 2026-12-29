@@ -5,7 +5,7 @@ StatefulSet" to a replicated, failover-capable variant. As of v0.10:
 
 | Engine | HA implementation | Replicas | Failover |
 |---|---|---|---|
-| postgres | CloudNativePG Cluster | 3 | automatic, ~30s |
+| postgres | CloudNativePG Cluster | 3 | automatic, ~30s; [synchronous replication](#synchronous-replication-postgres) is opt-in |
 | redis | Sentinel quorum (3 Redis + 3 Sentinel) behind `<addon>-primary` | 3 + 3 + 2 proxies | automatic, ~5s; a stopped master hands over first (see Redis below) |
 | nats | Clustered JetStream | 3 | automatic; **streams must be created with `--replicas 3`** for HA writes |
 | clickhouse, mailpit, meilisearch, s3 | (ignored — single-node) | — | — |
@@ -78,7 +78,19 @@ From the operator's side what changes:
 - The `READONLY_DATABASE_URL` key is added for apps that want to
   send read traffic to a replica.
 - With `--pooler`, `POOLER_URL` uses port 5432 (CNPG's PgBouncer), not
-  the 6432 of a single-node addon.
+  the 6432 of a single-node addon. Two pooler pods run, so losing a node
+  doesn't take the pooler with it (one with `singleNode`). `--pool-size`
+  is split between them.
+
+### Connection pooler
+
+`POOLER_URL` goes through PgBouncer in transaction mode, on HA and
+single-node addons alike. PgBouncer ignores `search_path`,
+`statement_timeout` and `idle_in_transaction_session_timeout` when they
+come as startup parameters (`?options=` or driver settings). An app that
+picks its schema by `search_path` therefore gets the default schema. Set
+it on the role instead (`ALTER ROLE kuso SET search_path = app`), qualify
+the names, or use `DATABASE_URL`.
 
 ## Operational notes
 
@@ -104,66 +116,114 @@ operator pod on another node avoids the wait:
 kubectl -n cnpg-system scale deploy/cnpg-controller-manager --replicas=2
 ```
 
-Replication is asynchronous: a commit returns before a standby has it.
-When the primary's node dies, the commits of the last moments before it
-can be lost.
+Replication is asynchronous unless you turn on
+[synchronous replication](#synchronous-replication-postgres): a commit
+returns before a standby has it, so when the primary's node dies, the
+commits of its last moments can be lost.
 
 Apps using a long-lived connection pool see `connection reset`
-during the switchover. Use a driver retry policy
-(`pgx.WithReconnectOnError` / pgbouncer / your ORM's "retry on
-disconnect") to ride through cleanly. Apps that already do per-
-request connection acquisition won't notice.
+during the switchover. Retry failed queries on a fresh connection (most
+pools and ORMs have a setting for it; pgx's pool opens a new connection
+by itself, but the failed query is yours to repeat). Apps that already do
+per-request connection acquisition won't notice.
 
-**Backups.** The normal kuso `pg_dump` cronjob runs in HA mode too
-(when `spec.backup.schedule` is set), dumping from the `<addon>-rw`
-Service. For physical backups / PITR, CNPG ships its own `Backup` CRD
-that uses `barman-cloud-backup` to S3 / GCS; configure it out-of-band:
+**Backups.** The scheduled `pg_dump`, restores and restore drills work as on a
+single-node addon, against the `<addon>-rw` Service. For a drill, kuso makes the
+scratch database (and any extension only a superuser may create) on the primary
+first, since the addon's own user can't. The nightly
+[restore test](BACKUP_RESTORE.md#nightly-restore-tests) covers HA addons too.
 
-```yaml
-apiVersion: postgresql.cnpg.io/v1
-kind: ScheduledBackup
-metadata:
-  name: my-project-pg-daily
-  namespace: my-project
-spec:
-  schedule: "0 2 * * *"
-  cluster:
-    name: my-project-pg
-```
+**Point-in-time recovery.** `kuso addon-backup pitr enable` works on an HA addon
+running Postgres 16 to 18; see [BACKUP_RESTORE.md](BACKUP_RESTORE.md). The
+database doesn't restart. What differs from a single node:
 
-Restore drills don't work on an HA Postgres: its user can't create the
-scratch database. To test a backup, restore it into another addon with
-`kuso addon-backup restore <project> <addon> <key> --into <other>`.
+- The archiver streams from `<addon>-rw`, so it follows the primary. A failover
+  or switchover puts the server on a new timeline, and the archiver starts a new
+  archive with a new base backup. Times from up to a minute before the failover
+  until the end of that base backup can't be restored; `pitr status` lists the two windows and backup
+  health reports the gap. A rolling image update is a switchover, so it leaves
+  such a gap too.
+- A restore makes a **single-node** addon. Once you have looked at the data, move
+  it into a new HA addon with `kuso project addon upgrade ... --ha`.
+- While it is on, CloudNativePG keeps a password for the `postgres` superuser in
+  `<addon>-superuser`. The archiver uses it to set up its replication role. No
+  app gets it, and turning recovery off removes it.
+- kuso does not use CloudNativePG's own object storage backups. The built-in
+  ones are deprecated and end with version 1.31, and the replacement is a
+  separate plugin.
 
-(Native plumbing for ScheduledBackup via KusoAddon.spec.backup is
-on the roadmap; not in v0.10.)
+**TLS.** CloudNativePG serves TLS with a certificate of its own CA, always.
+`--tls require` makes the connection URLs (the pooler's and the read-only one
+too) ask for it. Changing it doesn't restart the database; services pick up the
+new URL when they restart. As on a single node, default node-postgres rejects the
+certificate, and plaintext connections are still accepted.
 
 **Storage.** Each replica gets its own PVC, sized via the same
 `size: tiny|small|medium|large` mapping used by single-node addons (5/5/20/100
 GiB). With 3 replicas your storage cost triples — plan accordingly.
 
-**Switching from non-HA to HA on an existing addon.** The server
-**refuses** flipping `ha` on a live addon (409): the single-node
-StatefulSet uses a different storage layout from CNPG's per-replica
-PVCs, so the flip would bootstrap an empty DB. Recommended flow:
+**Switching from non-HA to HA on an existing addon.** The server refuses
+flipping `ha` on a live addon (409): the single-node StatefulSet uses another
+storage layout, so the flip would start with an empty database. Copy it into a
+new HA addon instead:
 
-1. `kuso addon-backup run my-project pg` (or `kuso addon-backup list`
-   for the S3-scheduled dumps; `download` for a local copy).
-2. Create a new addon with `--ha`, e.g.
-   `kuso project addon add my-project pg-ha --kind postgres --ha`.
-3. Restore into it:
-   `kuso addon-backup restore my-project pg <s3-key> --into pg-ha --confirm pg-ha`
-   (or replay a downloaded dump with `psql` via `kuso db connect`).
-   An HA addon's user is no superuser. If the database uses an extension
-   that needs one (`pg_stat_statements`, `postgres_fdw`, PostGIS), create it
-   in the new addon first; see "Extensions and objects of another role" in
-   [BACKUP_RESTORE.md](BACKUP_RESTORE.md).
-4. Repoint dependent services at the new addon (`kuso project addon
-   subscribe` / update their `${{ }}` refs) and redeploy; the host is
-   now `<addon>-rw`.
+```bash
+kuso project addon upgrade my-project pg --into pg-ha --ha --wait
+kuso project addon upgrade switch my-project pg --wait
+kuso project addon upgrade rollback my-project pg --wait   # if you want to go back
+```
 
-We'll automate this in a future kuso version. Until then, treat the
-choice as install-time.
+The addon's Settings tab has the same. The copy starts once all three servers
+are up, and it is compared with the original row by row. Services move only
+when you switch, and the old addon stays, read-only, for a rollback. Writes
+fail during the switch, for as long as the copy takes. See
+[Moving a Postgres](BACKUP_RESTORE.md#moving-a-postgres-to-a-newer-major-a-bigger-disk-or-ha)
+for what is not copied. Three more limits apply here:
+
+- PostGIS isn't in CloudNativePG's image, so an addon that uses it can't move.
+  pgvector is.
+- CloudNativePG removes `pg_stat_statements` from its databases, so the new addon
+  doesn't have it. If a view or function of yours uses it, drop that first; the
+  copy is refused until then.
+- A table with `FORCE ROW LEVEL SECURITY` makes the comparison fail, because the
+  new addon's user is no superuser and doesn't see every row. Nothing moves then.
+
+Going back from HA to a single node is still a backup and a restore with
+`--into`.
+
+## Synchronous replication (Postgres)
+
+```bash
+kuso project addon update my-project pg-ha --sync-replication required   # or preferred, off
+```
+
+Also in the addon's Settings tab, as `syncReplication` in kuso.yml, and as
+`--sync-replication` on `addon add`. Changing it restarts nothing.
+
+By default a commit returns as soon as the primary has it. With synchronous
+replication it returns once one of the two standbys has it too, so a failover
+loses no commit the app was told had succeeded.
+
+| | Losing the primary | One standby down | Both standbys down |
+| --- | --- | --- | --- |
+| `off` (default) | can lose the last moments | no effect | no effect |
+| `preferred` | loses nothing while a standby was up | no effect | **writes go on without a copy**; losing the primary then loses data |
+| `required` | loses nothing | no effect | **writes wait** until a standby is back; reads work |
+
+The price is a network round trip and a disk write on a standby for every commit.
+It hurts apps that commit many small transactions one after another, and hardly
+matters for reads or large transactions.
+
+With `required`, a failover also happens only when the operator can tell that the
+standby it promotes has every acknowledged commit. If the primary and a standby
+are lost together, it may wait for one of them instead of promoting the last
+server, and the database is down until then. `kubectl cnpg promote <addon>
+<pod>` forces it and accepts the loss.
+
+Take `preferred` if the app must stay up, `required` if a lost commit is worse
+than an outage. An application that waits on a commit when both standbys are gone
+shows it as queries that hang, not as errors. If it gives up and
+cancels the commit, the primary still has it: check before you repeat the write.
 
 ## Redis
 

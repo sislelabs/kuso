@@ -128,7 +128,7 @@ func TestCreate_NameHeldByBin(t *testing.T) {
 	if _, err := cs.CoreV1().PersistentVolumeClaims("kuso").Get(context.Background(), pvc.Name, metav1.GetOptions{}); err != nil {
 		t.Fatalf("the bin took the data before the purge: %v", err)
 	}
-	if err := bin.Purge(context.Background(), proj); err != nil {
+	if err := bin.Purge(context.Background(), proj, false); err != nil {
 		t.Fatalf("purge: %v", err)
 	}
 	if _, err := cs.CoreV1().PersistentVolumeClaims("kuso").Get(context.Background(), pvc.Name, metav1.GetOptions{}); !apierrors.IsNotFound(err) {

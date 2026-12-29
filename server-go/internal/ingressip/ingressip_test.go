@@ -34,6 +34,7 @@ const (
 )
 
 func TestDetect(t *testing.T) {
+	t.Parallel()
 	cf := []string{
 		"--entryPoints.web.forwardedHeaders.trustedIPs=173.245.48.0/20,2400:cb00::/32",
 		"--entrypoints.websecure.forwardedheaders.trustedips=173.245.48.0/20,2400:cb00::/32",
@@ -95,6 +96,7 @@ func TestDetect(t *testing.T) {
 }
 
 func TestParseRanges(t *testing.T) {
+	t.Parallel()
 	got, err := ParseRanges([]string{" 203.0.113.7 ", "198.51.100.9/24", "2001:db8::1", "198.51.100.0/24", "", "::ffff:192.0.2.1"}, 50)
 	want := []string{"192.0.2.1/32", "198.51.100.0/24", "2001:db8::1/128", "203.0.113.7/32"}
 	if err != nil || !slices.Equal(got, want) {

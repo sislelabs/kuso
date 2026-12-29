@@ -21,6 +21,7 @@ var lettermarkApps = []string{
 }
 
 func TestCatalog_EveryAppHasIconOrIsLettermark(t *testing.T) {
+	t.Parallel()
 	apps, err := Catalog()
 	if err != nil {
 		t.Fatalf("Catalog: %v", err)
@@ -74,6 +75,7 @@ func checkSVG(raw []byte) error {
 }
 
 func TestCheckSVG_RejectsBrokenMarkup(t *testing.T) {
+	t.Parallel()
 	for _, bad := range []string{`<svg><path></svg>`, `<html></html>`, ``} {
 		if checkSVG([]byte(bad)) == nil {
 			t.Errorf("checkSVG(%q) accepted invalid input", bad)
@@ -82,6 +84,7 @@ func TestCheckSVG_RejectsBrokenMarkup(t *testing.T) {
 }
 
 func TestCatalog_SetupRiskFlags(t *testing.T) {
+	t.Parallel()
 	want := map[string]struct {
 		firstRun bool
 		creds    string

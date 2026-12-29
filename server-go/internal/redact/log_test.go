@@ -6,6 +6,7 @@ import (
 )
 
 func TestLog_MasksCredentials(t *testing.T) {
+	t.Parallel()
 	for _, line := range []string{
 		`Error: connect postgres://app:hunter22@db:5432/app failed`,
 		`DATABASE_PASSWORD=hunter22`,
@@ -35,6 +36,7 @@ func TestLog_MasksCredentials(t *testing.T) {
 
 // Words and short numbers are credentials too beside a name that says so.
 func TestLog_MasksPlainPasswordsAndNumbers(t *testing.T) {
+	t.Parallel()
 	for line, secret := range map[string]string{
 		`password: swordfish`: "swordfish",
 		`REDIS_AUTH:12345`:    "12345",
@@ -47,6 +49,7 @@ func TestLog_MasksPlainPasswordsAndNumbers(t *testing.T) {
 }
 
 func TestLog_KeepsProseAndStackFrames(t *testing.T) {
+	t.Parallel()
 	for _, line := range []string{
 		`FATAL: password authentication failed for user "app"`,
 		`SyntaxError: Unexpected token < in JSON at position 0`,

@@ -44,7 +44,7 @@ func TestPodsDownIssue(t *testing.T) {
 	pending := mk("db-0", corev1.PodCondition{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: "Unschedulable", Message: "0/1 nodes are available: 1 Insufficient memory."})
 	ready := mk("db-1", corev1.PodCondition{Type: corev1.PodReady, Status: corev1.ConditionTrue})
 	iss, ok := podsDownIssue("addon", "alpha", "postgres", "kuso", "alpha-db", []*corev1.Pod{pending}, now)
-	if !ok || iss.Severity != SeverityCritical || !strings.Contains(iss.Summary, "free memory") || !strings.Contains(iss.Detail, "db-0") && !strings.Contains(iss.Detail, "Insufficient") {
+	if !ok || iss.Severity != SeverityCritical || !strings.Contains(iss.Summary, "unreserved memory") || !strings.Contains(iss.Detail, "db-0") && !strings.Contains(iss.Detail, "Insufficient") {
 		t.Errorf("unschedulable: %+v %v", iss, ok)
 	}
 	if iss, ok := podsDownIssue("addon", "alpha", "postgres", "kuso", "alpha-db", []*corev1.Pod{pending, ready}, now); !ok || iss.Severity != SeverityWarning {

@@ -52,6 +52,7 @@ func TestWithUTCSession(t *testing.T) {
 
 // A Postgres that doesn't answer costs one boot ping 8 s, and any connect 5.
 func TestConnectIsBounded(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"postgres://u:p@h:5432/kuso?sslmode=disable": "postgres://u:p@h:5432/kuso?connect_timeout=5&sslmode=disable",
 		"postgres://u:p@h/kuso?connect_timeout=30":   "postgres://u:p@h/kuso?connect_timeout=30",

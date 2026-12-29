@@ -64,6 +64,7 @@ func fixture() []runtime.Object {
 }
 
 func TestPruneNamespace_KeepsNewestAndDeployed(t *testing.T) {
+	t.Parallel()
 	meta := newMeta(fixture()...)
 	p := &Pruner{Meta: meta, Keep: 10, Mode: ModeOn, Logger: slog.Default(), noPacing: true}
 
@@ -89,6 +90,7 @@ func TestPruneNamespace_KeepsNewestAndDeployed(t *testing.T) {
 
 // The default mode reports and deletes nothing.
 func TestPruneNamespace_DryRunDeletesNothing(t *testing.T) {
+	t.Parallel()
 	meta := newMeta(fixture()...)
 	p := &Pruner{Meta: meta, Keep: 10, Logger: slog.Default(), noPacing: true} // Mode unset = dryrun
 
@@ -116,6 +118,7 @@ func TestPruneNamespace_DryRunDeletesNothing(t *testing.T) {
 // succeeded, or an unexpected status value) is left whole: helm-operator
 // would treat losing its history as "not installed" and reinstall.
 func TestPrunable_SkipsReleaseWithoutDeployed(t *testing.T) {
+	t.Parallel()
 	var revs []revision
 	for v := 1; v <= 20; v++ {
 		revs = append(revs, revision{name: fmt.Sprint(v), version: v, status: "failed"})
@@ -128,6 +131,7 @@ func TestPrunable_SkipsReleaseWithoutDeployed(t *testing.T) {
 // The highest revision survives even when it is old by status and keep is
 // as small as it gets.
 func TestPrunable_NeverDeletesHighestRevision(t *testing.T) {
+	t.Parallel()
 	revs := []revision{
 		{name: "v1", version: 1, status: "deployed"},
 		{name: "v2", version: 2, status: "superseded"},
@@ -146,6 +150,7 @@ func TestPrunable_NeverDeletesHighestRevision(t *testing.T) {
 }
 
 func TestCompactRanges(t *testing.T) {
+	t.Parallel()
 	if got := compactRanges([]int{7, 5, 4, 3, 1}); got != "1,3-5,7" {
 		t.Errorf("got %q", got)
 	}

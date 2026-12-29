@@ -3,13 +3,7 @@
 // key — they paste the public half into the new VM's authorized_keys
 // and we use the matching private half to connect. Same key can be
 // reused across multiple node joins.
-//
-// Why store the private key in the control-plane DB instead of a kube
-// Secret: kuso-server already holds every other join credential
-// (bootstrap-token hashes, installation tokens) in Postgres, so the
-// blast radius is identical — a DB compromise already owns the
-// cluster. A kube Secret would add a hop without changing the security
-// model.
+// The private halves are read and written through nodejoin.KeyStore.
 
 package db
 
@@ -30,8 +24,7 @@ type SSHKey struct {
 	CreatedAt   time.Time `json:"createdAt"`
 }
 
-// CreateSSHKey inserts a new key. The handler is responsible for
-// generating + fingerprinting before passing the row in.
+// CreateSSHKey inserts the row; nodejoin.KeyStore.Create calls it.
 func (d *DB) CreateSSHKey(ctx context.Context, k SSHKey) error {
 	_, err := d.ExecContext(ctx, `
 		INSERT INTO "SSHKey" ("id","name","publicKey","privateKey","fingerprint")
@@ -69,8 +62,8 @@ func (d *DB) ListSSHKeys(ctx context.Context) ([]SSHKey, error) {
 	return out, rows.Err()
 }
 
-// GetSSHKey returns a key by id, including the private bytes — only
-// callers inside the server (the join flow) should use this.
+// GetSSHKey returns a key by id, with the copy of the private
+// half the column still has. nodejoin.KeyStore.Get is the one to use.
 func (d *DB) GetSSHKey(ctx context.Context, id string) (*SSHKey, error) {
 	row := d.QueryRowContext(ctx, `
 		SELECT "id","name","publicKey","privateKey","fingerprint","createdAt"

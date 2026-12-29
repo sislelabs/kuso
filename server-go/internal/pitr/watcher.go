@@ -180,7 +180,7 @@ func (w *Watcher) cleanup(ctx context.Context, ns string, a *kube.KusoAddon) {
 		w.Logger.Warn("pitr: check archiver", "addon", a.Name, "err", err)
 		return
 	}
-	db, err := DatabaseState(ctx, w.Kube, ns, a.Name)
+	db, err := DatabaseState(ctx, w.Kube, ns, a)
 	if err != nil || !gone || db.ReadySince.IsZero() {
 		return
 	}

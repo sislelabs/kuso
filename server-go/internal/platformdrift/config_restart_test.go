@@ -9,8 +9,6 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 )
 
-const configShaAnnotation = "kuso.sislelabs.com/config-sha"
-
 // Readers without the annotation, by the sha of the config they shipped with:
 // adding it would restart the build daemon and the control plane's pooler for
 // nothing. Whoever changes one of these configs adds it.
@@ -25,7 +23,6 @@ var unstampedReaders = map[string]string{
 // ConfigMap matches, health has nothing left to report: a process that reads
 // its config at start would keep running with the old one.
 func TestConfigRestartsItsReaders(t *testing.T) {
-	t.Parallel()
 	ms, err := loadShipped()
 	if err != nil {
 		t.Fatal(err)
@@ -53,15 +50,15 @@ func TestConfigRestartsItsReaders(t *testing.T) {
 			}
 			readers++
 			id := m.obj.GetKind() + "/" + m.obj.GetName()
-			got, _, _ := unstructured.NestedString(m.obj.Object, "spec", "template", "metadata", "annotations", configShaAnnotation)
+			got, _, _ := unstructured.NestedString(m.obj.Object, "spec", "template", "metadata", "annotations", configSha)
 			if pinned, ok := unstampedReaders[id]; ok && got == "" {
 				if pinned != "" && pinned != want {
-					t.Errorf("%s: %s changed and nothing restarts %s; add the annotation %s: %q to its pod template", m.file, name, id, configShaAnnotation, want)
+					t.Errorf("%s: %s changed and nothing restarts %s; add the annotation %s: %q to its pod template", m.file, name, id, configSha, want)
 				}
 				continue
 			}
 			if got != want {
-				t.Errorf("%s: %s reads %s; its pod template needs %s: %q (has %q)", m.file, id, name, configShaAnnotation, want, got)
+				t.Errorf("%s: %s reads %s; its pod template needs %s: %q (has %q)", m.file, id, name, configSha, want, got)
 			}
 		}
 	}

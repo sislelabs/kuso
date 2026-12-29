@@ -78,6 +78,7 @@ func TestProjectGrantEnvironments(t *testing.T) {
 }
 
 func TestTenancyKeepsLimitedGrantsApart(t *testing.T) {
+	t.Parallel()
 	a := UserAccess{Grants: []UserAccessGrant{
 		{Project: "p1", RoleOverride: ProjectRoleViewer},
 		{Project: "p1", RoleOverride: ProjectRoleEditor, Limited: true, Environments: []string{"staging"}},

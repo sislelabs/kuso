@@ -23,6 +23,7 @@ func newStore() (*Store, *fake.Clientset) {
 }
 
 func TestMint_ChainsVerify(t *testing.T) {
+	t.Parallel()
 	set, err := Mint(time.Now())
 	if err != nil {
 		t.Fatal(err)
@@ -66,6 +67,7 @@ func TestMint_ChainsVerify(t *testing.T) {
 // fresh install's enabled=true placeholder is completed with the switch
 // kept on.
 func TestEnsure_DisabledByDefaultAndCompletesPlaceholder(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, cs := newStore()
 	if err := s.Ensure(ctx); err != nil {
@@ -101,6 +103,7 @@ func TestEnsure_DisabledByDefaultAndCompletesPlaceholder(t *testing.T) {
 // Build namespaces get the CA and the CLIENT pair only: the daemon's
 // serving key never leaves the home namespace.
 func TestEnsureClientSecret_MirrorsClientPairOnly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, cs := newStore()
 	if name, err := s.EnsureClientSecret(ctx, "proj"); err != nil || name != "" {
@@ -128,6 +131,7 @@ func TestEnsureClientSecret_MirrorsClientPairOnly(t *testing.T) {
 // OPS-4: the one-step enable refuses a daemon that can't do TLS, and on a
 // current one flips the switch and restarts the daemon.
 func TestSetEnabled(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, cs := newStore()
 	if err := s.SetEnabled(ctx, true); !errors.Is(err, ErrNoDaemon) {
@@ -167,6 +171,7 @@ func TestSetEnabled(t *testing.T) {
 // only while no build is in flight, never over an operator's explicit
 // choice, and with exactly one daemon restart.
 func TestAutoEnable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, cs := newStore()
 	pods := []*corev1.Pod{daemonPod("kuso-buildkitd-a"), daemonPod("kuso-buildkitd-b")}

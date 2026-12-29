@@ -1454,7 +1454,7 @@ func (h *ProjectsHandler) AddService(w http.ResponseWriter, r *http.Request) {
 			h.fail(w, "add service", err)
 			return
 		}
-		if f := projects.ExecCreateFields(addReq, proj.Spec.DefaultRepo); len(f) > 0 {
+		if f := projects.ExecCreateFields(addReq, proj.Spec.DefaultRepo, h.isService(ctx, project)); len(f) > 0 {
 			refuseExecFields(w, f)
 			return
 		}
@@ -2123,7 +2123,7 @@ func (h *ProjectsHandler) ApplyServiceChanges(w http.ResponseWriter, r *http.Req
 		for _, e := range req.EnvSet {
 			sets = append(sets, projects.EnvVar{Name: e.Name, Value: e.Value})
 		}
-		fields := projects.ExecEnvAutoFields(&cur.Spec, sets)
+		fields := projects.ExecEnvAutoFields(&cur.Spec, sets, h.isService(ctx, project))
 		if req.Patch != nil {
 			proj, err := h.Svc.Get(ctx, project)
 			if err != nil {

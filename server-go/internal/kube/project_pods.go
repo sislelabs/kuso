@@ -37,3 +37,24 @@ func (c *Client) ListProjectPods(ctx context.Context) ([]*corev1.Pod, error) {
 	}
 	return out, nil
 }
+
+// InstancePods lists an env's or addon's pods, finished ones too. Read only:
+// they may share memory with the informer.
+func (c *Client) InstancePods(ctx context.Context, ns, instance string) ([]corev1.Pod, error) {
+	if c.Cache != nil {
+		if cached, ok := c.Cache.podsOfInstance(ns, instance); ok {
+			out := make([]corev1.Pod, len(cached))
+			for i, p := range cached {
+				out[i] = *p
+			}
+			return out, nil
+		}
+	}
+	list, err := c.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{
+		LabelSelector: LabelSelector(map[string]string{instanceLabel: instance}),
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list pods: %w", err)
+	}
+	return list.Items, nil
+}

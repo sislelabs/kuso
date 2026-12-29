@@ -9,6 +9,7 @@ import (
 )
 
 func TestIsUniqueViolation(t *testing.T) {
+	t.Parallel()
 	wrapped := fmt.Errorf("db: create group: %w", &pq.Error{Code: "23505"})
 	if !IsUniqueViolation(wrapped) {
 		t.Error("wrapped 23505 not detected")

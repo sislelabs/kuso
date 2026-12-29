@@ -40,6 +40,7 @@ func drive(t *testing.T, h http.Handler, method, path string) (int, string) {
 // TestHandler_ServesExportedFiles: each GET resolves to the export file
 // whose body contains want (exact match when exact is set).
 func TestHandler_ServesExportedFiles(t *testing.T) {
+	t.Parallel()
 	h, err := Handler(nextExportFS(), "/api/")
 	if err != nil {
 		t.Fatalf("Handler: %v", err)
@@ -85,6 +86,7 @@ func TestHandler_ServesExportedFiles(t *testing.T) {
 }
 
 func TestHandler_UnknownURLIs404(t *testing.T) {
+	t.Parallel()
 	fsys := nextExportFS()
 	fsys["404.html"] = &fstest.MapFile{Data: []byte("<html>not found page</html>")}
 	h, _ := Handler(fsys, "/api/")
@@ -103,6 +105,7 @@ func TestHandler_UnknownURLIs404(t *testing.T) {
 }
 
 func TestHandler_DynamicRSCPayloadsResolveToPlaceholder(t *testing.T) {
+	t.Parallel()
 	fsys := nextExportFS()
 	fsys["projects/_.txt"] = &fstest.MapFile{Data: []byte("rsc project")}
 	fsys["projects/_/__next._tree.txt"] = &fstest.MapFile{Data: []byte("rsc tree")}
@@ -127,6 +130,7 @@ func TestHandler_DynamicRSCPayloadsResolveToPlaceholder(t *testing.T) {
 }
 
 func TestHandler_HEADWorks(t *testing.T) {
+	t.Parallel()
 	h, _ := Handler(nextExportFS(), "/api/")
 	for _, p := range []string{"/", "/projects/new", "/projects/new/", "/_next/static/chunks/main.js"} {
 		code, _ := drive(t, h, http.MethodHead, p)
@@ -137,6 +141,7 @@ func TestHandler_HEADWorks(t *testing.T) {
 }
 
 func TestHandler_NonGETRejected(t *testing.T) {
+	t.Parallel()
 	h, _ := Handler(nextExportFS(), "/api/")
 	code, _ := drive(t, h, http.MethodPost, "/")
 	if code != http.StatusMethodNotAllowed {
@@ -145,6 +150,7 @@ func TestHandler_NonGETRejected(t *testing.T) {
 }
 
 func TestHandler_NextStaticIsImmutable(t *testing.T) {
+	t.Parallel()
 	h, _ := Handler(nextExportFS(), "/api/")
 	req := httptest.NewRequest(http.MethodGet, "/_next/static/chunks/main.js", nil)
 	rr := httptest.NewRecorder()

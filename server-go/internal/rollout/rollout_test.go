@@ -86,7 +86,7 @@ func TestAnalyzeRollout(t *testing.T) {
 		p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: "Unschedulable",
 			Message: "0/1 nodes are available: 1 Insufficient memory."}}
 		f := Analyze([]*corev1.Pod{old, p}, nil, false, now)
-		if !f.Failing || f.Kind != KindUnschedulable || !strings.Contains(f.Cause, "enough free memory") {
+		if !f.Failing || f.Kind != KindUnschedulable || !strings.Contains(f.Cause, "enough unreserved memory") {
 			t.Fatalf("got %+v", f)
 		}
 	})
@@ -216,6 +216,7 @@ func TestAnalyzeImages(t *testing.T) {
 }
 
 func TestCurrentPods(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	old, next := rsPod("old", "aaa", time.Hour, false, 9, now), rsPod("new", "bbb", time.Minute, false, 0, now)
 	if got := CurrentPods([]*corev1.Pod{old, next}); len(got) != 1 || got[0] != next {

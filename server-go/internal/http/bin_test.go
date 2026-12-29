@@ -305,7 +305,7 @@ func TestRecycleBinOneActionPerItem(t *testing.T) {
 			if i == 0 {
 				_, errs[i] = bin.Restore(ctx, "alpha", it.ID)
 			} else {
-				errs[i] = bin.Purge(ctx, &it)
+				errs[i] = bin.Purge(ctx, &it, false)
 			}
 		}()
 	}
@@ -323,7 +323,7 @@ func TestRecycleBinOneActionPerItem(t *testing.T) {
 	if _, err := bin.Restore(ctx, "alpha", it.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := bin.Purge(ctx, &it); !errors.Is(err, trash.ErrNotFound) {
+	if err := bin.Purge(ctx, &it, false); !errors.Is(err, trash.ErrNotFound) {
 		t.Errorf("purge of a restored item: %v, want not found", err)
 	}
 	if got := g.cr(t, kube.GVREnvironments, "alpha-web-qa"); !got.exists {
@@ -501,5 +501,49 @@ func TestRecycleBinUnmountsAddon(t *testing.T) {
 		if !slices.Equal(after[name], m) {
 			t.Errorf("%s after restore: %v, want %v", name, after[name], m)
 		}
+	}
+}
+
+// A variable that reads an addon by key (${{ db-dev.KEY }}) stops its next pod
+// once the addon's Secret is gone, so neither the delete nor the purge goes
+// through unasked, and a forced delete isn't refused again by the bin.
+func TestRecycleBinReferencedAddon(t *testing.T) {
+	t.Parallel()
+	g, d, bin := binRig(t)
+	admin := g.session(t, "padmin", nil)
+	ctx := t.Context()
+	const del = "/api/projects/alpha/addons/db?confirm=db"
+	reference := func(on bool) {
+		g.patchCR(t, "service", "alpha-web", func(spec map[string]any) {
+			spec["envVars"] = []any{}
+			if on {
+				spec["envVars"] = []any{map[string]any{"name": "DB", "valueFrom": map[string]any{"secretKeyRef": map[string]any{"name": "alpha-db-conn", "key": "DATABASE_URL"}}}}
+			}
+		})
+	}
+	refused := func(path string) {
+		t.Helper()
+		if w := call(g.r, admin, http.MethodDelete, path, ""); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "addon_referenced") || !strings.Contains(w.Body.String(), "service web (DB)") {
+			t.Fatalf("DELETE %s: %d %s, want 409 naming the variable", path, w.Code, w.Body)
+		}
+	}
+	reference(true)
+	refused(del)
+
+	reference(false)
+	it := binDelete(t, g, admin, del)
+	reference(true)
+	refused("/api/projects/alpha/trash/addon:db?confirm=db")
+	if w := call(g.r, admin, http.MethodPost, "/api/projects/alpha/trash/"+it.ID+"/restore", ""); w.Code >= 300 {
+		t.Fatalf("restore: %d %s", w.Code, w.Body)
+	}
+
+	it = binDelete(t, g, admin, del+"&force=true")
+	if _, err := d.ExecContext(ctx, `UPDATE "TrashItem" SET "purgeAt" = $1 WHERE id = $2`, time.Now().Add(-time.Minute), it.ID); err != nil {
+		t.Fatal(err)
+	}
+	bin.PurgeDue(ctx)
+	if g.cr(t, kube.GVRAddons, "alpha-db").exists {
+		t.Error("the bin refused an addon whose delete was forced")
 	}
 }

@@ -25,10 +25,12 @@ What it reports:
 | `server-errors` | most requests to a service get a server error (5xx) | `kuso logs`, `kuso service errors` |
 | `build-failing` / `cve-blocked` | the newest build failed or was held for a critical CVE, or a deployed image waits behind a release hook that failed | `kuso build why`, `kuso vulns show` |
 | `backup-failing` / `backup-missing` | backups fail, or a database has none | `rerun-backup`, `kuso addon-backup schedule` |
+| `backup-shrunk` | the newest backup is under half the size of a recent one | check the data; `kuso addon-backup download` the older one before it ages out |
+| `restore-test-failed` | the nightly test couldn't restore the newest backup | `kuso addon-backup restore ... --into <empty addon>` and read the error |
 | `cert-failing` | a certificate failed or expires soon | check DNS, then `reissue-cert` |
 | `disk-filling` / `memory-filling` | full within 30 days at the last week's growth (or 85%+ now) | `grow-disk`, a bigger size |
 | `alert`, `site-down`, `node-down`, `platform` | open alerts, uptime failures, servers and kuso parts | the linked page |
-| `update`, `drift` | kuso update available; platform pieces on an older setup | `kuso upgrade`; drift needs ssh |
+| `update`, `drift` | kuso update available; platform pieces on an older setup | `kuso upgrade`; a conflict or a failed piece: `kuso upgrade resolve`; the rest of drift needs ssh |
 | `token-expiring`, `sandbox-expiring` | your token or a sandbox ends soon | new token, `kuso sandbox extend` |
 | `change-request` | someone asked for a change you may approve | `kuso request list --project <p> --status pending` |
 | `seed-failed` | an environment's database copy (`--seed-from`, previews) failed, so it runs on an empty or partial database | delete the environment and add it again |

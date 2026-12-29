@@ -9,6 +9,7 @@ import (
 // TestHandler_APIPrefixJSON404BeforeMethod — an unmatched /api path is a
 // JSON 404 whatever the method; a POST used to get a plain-text 405.
 func TestHandler_APIPrefixJSON404BeforeMethod(t *testing.T) {
+	t.Parallel()
 	h, err := Handler(nextExportFS(), "/api/")
 	if err != nil {
 		t.Fatal(err)

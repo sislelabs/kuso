@@ -37,7 +37,7 @@ func TestPlatformJobImagePinsRefresh(t *testing.T) {
 	step := release[from:to]
 
 	pins := map[string][]string{
-		"server-go/internal/pkgupdates/apply.go":               {"alpine:3.24"},
+		"server-go/internal/pkgupdates/apply.go":               {"busybox:1.38"},
 		"server-go/internal/deps/job.go":                       {"ghcr.io/renovatebot/renovate:"},
 		"server-go/internal/http/handlers/backup.go":           {"postgres:16-alpine"},
 		"server-go/internal/registryauth/probe.go":             {"busybox:1.38"},

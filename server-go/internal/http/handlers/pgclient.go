@@ -3,9 +3,11 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -54,7 +56,7 @@ func pgClientBin(major int, tool string) string {
 func pgServerMajor(ctx context.Context, dsn string) (int, error) {
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, pgClientBin(0, "psql"), "-X", "-tA", "-c", "SHOW server_version_num", dsn)
+	cmd := pgCommand(ctx, pgClientBin(0, "psql"), dsn, "-X", "-tA", "-c", "SHOW server_version_num")
 	var stderr boundedBuffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -70,6 +72,46 @@ func pgServerMajor(ctx context.Context, dsn string) (int, error) {
 		return 0, fmt.Errorf("read server version: unparseable server_version_num %q", strings.TrimSpace(string(out)))
 	}
 	return n / 10000, nil
+}
+
+// pgCommand runs a Postgres client against dsn. The password goes through the
+// environment: argv is readable by every process on the node.
+func pgCommand(ctx context.Context, bin, dsn string, args ...string) *exec.Cmd {
+	conn, pw := splitPGPassword(dsn)
+	cmd := exec.CommandContext(ctx, bin, append(args, conn)...)
+	if pw != "" {
+		cmd.Env = append(os.Environ(), "PGPASSWORD="+pw)
+	}
+	return cmd
+}
+
+var keywordPassword = regexp.MustCompile(`(^|\s)password\s*=\s*(?:'((?:[^'\\]|\\.)*)'|((?:[^\s\\]|\\.)*))`)
+
+// splitPGPassword takes the password out of a libpq connection string, in URL
+// or keyword form.
+func splitPGPassword(dsn string) (conn, pw string) {
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		u, err := url.Parse(dsn)
+		if err != nil {
+			return dsn, ""
+		}
+		if u.User != nil {
+			pw, _ = u.User.Password()
+			u.User = url.User(u.User.Username())
+		}
+		if q := u.Query(); q.Has("password") {
+			pw = q.Get("password")
+			q.Del("password")
+			u.RawQuery = q.Encode()
+		}
+		return u.String(), pw
+	}
+	m := keywordPassword.FindStringSubmatch(dsn)
+	if m == nil {
+		return dsn, ""
+	}
+	pw = regexp.MustCompile(`\\(.)`).ReplaceAllString(m[2]+m[3], "$1")
+	return strings.TrimSpace(keywordPassword.ReplaceAllString(dsn, " ")), pw
 }
 
 // pgDumpFor resolves the pg_dump matching the server at dsn.

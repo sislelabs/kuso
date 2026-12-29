@@ -28,8 +28,13 @@ func TestRestoreScriptForKind(t *testing.T) {
 	if !strings.Contains(my, "mysql") {
 		t.Errorf("mysql restore script wrong")
 	}
-	if _, err := restoreScriptForKind("nats"); err == nil {
-		t.Error("nats should be rejected as not restorable")
+	if _, err := restoreScriptForKind("mailpit"); err == nil {
+		t.Error("mailpit should be rejected as not restorable")
+	}
+	for _, kind := range []string{"clickhouse", "redpanda", "nats", "rabbitmq", "meilisearch"} {
+		if s, err := restoreScriptForKind(kind); err != nil || !strings.Contains(s, "engine.py restore") {
+			t.Errorf("%s restore script: %v", kind, err)
+		}
 	}
 	for _, kind := range []string{"redis", "valkey"} {
 		if s, err := restoreScriptForKind(kind); err != nil || !strings.Contains(s, "/work/dump.rdb") {

@@ -10,6 +10,7 @@ import (
 // http.FileServer and carried no CSP / frame guards. It must get exactly
 // the headers the extensionless route gets.
 func TestDirectHTMLGetsSameSecurityHeaders(t *testing.T) {
+	t.Parallel()
 	h, err := Handler(nextExportFS())
 	if err != nil {
 		t.Fatal(err)
@@ -37,6 +38,7 @@ func TestDirectHTMLGetsSameSecurityHeaders(t *testing.T) {
 // straight to github.com. A form-action that omits it makes the browser
 // drop the submit silently: the button sits on "Redirecting to GitHub…".
 func TestCSP_FormActionAllowsGitHubManifestPost(t *testing.T) {
+	t.Parallel()
 	var sources []string
 	for _, d := range strings.Split(htmlSecurityHeaders["Content-Security-Policy"], ";") {
 		f := strings.Fields(d)

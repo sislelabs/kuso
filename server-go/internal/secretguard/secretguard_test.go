@@ -110,6 +110,7 @@ func (f *feed) openCount() int {
 }
 
 func TestSweep_FailedRestoreIsReportedOnceAndClosesWhenTheSecretIsBack(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, kc, events := fixture(t)
 	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
@@ -144,6 +145,7 @@ func TestSweep_FailedRestoreIsReportedOnceAndClosesWhenTheSecretIsBack(t *testin
 // r5 M2: a variables Secret deleted out of band comes back with the values
 // it held, and the deletion is reported.
 func TestSweep_RestoresSecretDeletedOutsideKuso(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, kc, events := fixture(t)
 	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
@@ -183,6 +185,7 @@ func TestSweep_RestoresSecretDeletedOutsideKuso(t *testing.T) {
 
 // A project's delete removes its Secrets before its CRs: no restore, no page.
 func TestSweep_ProjectBeingDeleted(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, kc, events := fixture(t)
 	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
@@ -211,6 +214,7 @@ func TestSweep_ProjectBeingDeleted(t *testing.T) {
 
 // kuso's own delete (the last variable unset) must stay deleted.
 func TestSweep_LeavesKusoDeleteAlone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, kc, events := fixture(t)
 	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
@@ -233,6 +237,7 @@ func TestSweep_LeavesKusoDeleteAlone(t *testing.T) {
 // A copy of a Secret no env mounts any more is dropped, so a later mount of
 // the same name never brings back old values.
 func TestSweep_ForgetsUnmountedSecret(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, kc, _ := fixture(t)
 	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
@@ -263,6 +268,7 @@ func TestSweep_ForgetsUnmountedSecret(t *testing.T) {
 
 // SC-1: a Secret event sweeps only the services mounting that Secret.
 func TestSweepChanged_OnlyServicesMountingTheSecret(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, kc, events := fixture(t)
 	if err := g.SweepNamespace(ctx, "kuso"); err != nil {
@@ -291,6 +297,7 @@ func TestSweepChanged_OnlyServicesMountingTheSecret(t *testing.T) {
 // A targeted sweep sees only the changed Secret: it must not forget the copy
 // of another one the service still mounts.
 func TestSweepChanged_KeepsOtherMountedCopies(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, kc, _ := fixture(t)
 	scope := kube.EnvScopeSecretName("alpha", "web", "production")
@@ -327,6 +334,7 @@ func TestSweepChanged_KeepsOtherMountedCopies(t *testing.T) {
 // R8-REL-2: the restore keeps the value-kind marks, and a copy the variable
 // history shows is behind is reported as such, naming what to set again.
 func TestRestore_KeepsAnnotationsAndNamesLostVariables(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, kc, events := fixture(t)
 	const kinds = `{"MIGRATE_ON_BOOT":"plain:x"}`
@@ -388,6 +396,7 @@ func TestRestore_KeepsAnnotationsAndNamesLostVariables(t *testing.T) {
 // and the next sweep "restored" the Secret. The steps are interleaved by
 // hand: the guard's read, kuso's delete, the guard's late write.
 func TestDeleteManagedSecret_LateSweepWriteDoesNotRestoreIt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, kc, events := fixture(t)
 	secrets := kc.Clientset.CoreV1().Secrets("kuso")

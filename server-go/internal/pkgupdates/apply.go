@@ -72,7 +72,7 @@ const rebootEvidenceTimeout = 30 * time.Minute
 
 // applyImage runs privileged in the host's PID namespace, so it doesn't
 // follow a moving tag. hack/release.sh refreshes the digest on every ship.
-const applyImage = "alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+const applyImage = "busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5"
 
 var rebootApplyMu sync.Mutex
 

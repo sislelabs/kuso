@@ -11,9 +11,10 @@ import (
 )
 
 func TestSummarizeScheduling(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"0/1 nodes are available: 1 node(s) had untolerated taint {node.kubernetes.io/disk-pressure: }. preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.": "The node is low on disk, so the pod can't be scheduled",
-		"0/3 nodes are available: 3 Insufficient memory.":                                                                                         "No node has enough free memory for the pod's request",
+		"0/3 nodes are available: 3 Insufficient memory.":                                                                                         "No node has enough unreserved memory for the pod's request",
 		"0/2 nodes are available: 2 node(s) didn't match Pod's node affinity/selector.":                                                           "No node matches the placement labels",
 		"0/1 nodes are available: 1 node(s) had untolerated taint {dedicated: gpu}.":                                                              "No node accepts the pod (every node is tainted)",
 		"0/1 nodes are available: 1 node(s) were unschedulable. preemption: 0/1 nodes are available: 1 Preemption is not helpful for scheduling.": "The node is cordoned, so the pod can't be scheduled",
@@ -27,6 +28,7 @@ func TestSummarizeScheduling(t *testing.T) {
 }
 
 func TestSummarizeImagePull(t *testing.T) {
+	t.Parallel()
 	// The kubelet flips between ErrImagePull (with the registry reason) and
 	// ImagePullBackOff (without it) on every retry; the summary must not flip.
 	a := Summarize("ErrImagePull", `rpc error: manifest unknown`)
@@ -47,6 +49,7 @@ func pod(created time.Time, mut func(*corev1.Pod)) *corev1.Pod {
 }
 
 func TestForPod(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	unsched := pod(now.Add(-time.Minute), func(p *corev1.Pod) {
 		p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: "Unschedulable",
@@ -84,6 +87,7 @@ func TestForPod(t *testing.T) {
 }
 
 func TestForPodNamesTheVariableWithAMissingSecret(t *testing.T) {
+	t.Parallel()
 	ref := func(name, secret, key string) corev1.EnvVar {
 		return corev1.EnvVar{Name: name, ValueFrom: &corev1.EnvVarSource{SecretKeyRef: &corev1.SecretKeySelector{
 			LocalObjectReference: corev1.LocalObjectReference{Name: secret}, Key: key}}}
@@ -114,6 +118,7 @@ func TestForPodNamesTheVariableWithAMissingSecret(t *testing.T) {
 }
 
 func TestForPod_NotListening(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	pod := func(container string, ran time.Duration, started bool) *corev1.Pod {
 		return &corev1.Pod{
@@ -160,6 +165,7 @@ func TestForPod_NotListening(t *testing.T) {
 }
 
 func TestForPod_NamesTheNodeThatIsDown(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	nodes := []*corev1.Node{{ObjectMeta: metav1.ObjectMeta{Name: "worker"}, Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{
 		{Type: corev1.NodeReady, Status: corev1.ConditionUnknown, LastTransitionTime: metav1.NewTime(now.Add(-3 * time.Hour))}}}}}

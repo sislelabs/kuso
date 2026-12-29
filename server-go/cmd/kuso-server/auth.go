@@ -158,10 +158,10 @@ func (cp *controlPlane) seedAdmin(ctx context.Context) {
 			os.Exit(2)
 		}
 		if v := os.Getenv("KUSO_ADMIN_PASSWORD_FORCE_RESET"); v == "true" || v == "1" {
-			if _, err := cp.database.EnsureAdminPassword(ctx, username, hash); err != nil {
+			if err := cp.database.ResetAdminPassword(ctx, username, hash); err != nil {
 				logger.Warn("admin: force reset password", "username", username, "err", err)
 			} else {
-				logger.Warn("admin: KUSO_ADMIN_PASSWORD_FORCE_RESET applied — REMOVE THE FLAG after this boot")
+				logger.Warn("admin: KUSO_ADMIN_PASSWORD_FORCE_RESET applied — REMOVE THE FLAG: it signs the admin out at every restart")
 			}
 		}
 		// v0.5 tenancy: ensure an admin group exists and the seed

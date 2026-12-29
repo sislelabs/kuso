@@ -49,6 +49,7 @@ func rightSize(t *testing.T, objs ...runtime.Object) map[string]*appsv1.Deployme
 }
 
 func TestRightSizeSingleNode_ScalesOldDefaultToOne(t *testing.T) {
+	t.Parallel()
 	got := rightSize(t, append(nodes(1),
 		replicaDeployment("kuso", "kuso-activator", 2, nil),
 		replicaDeployment("kuso", "kuso-pgbouncer", 2, nil),
@@ -72,6 +73,7 @@ func TestRightSizeSingleNode_ScalesOldDefaultToOne(t *testing.T) {
 }
 
 func TestRightSizeSingleNode_LeavesEverythingElseAlone(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		nodes       int
 		replicas    int32
@@ -103,6 +105,7 @@ func TestRightSizeSingleNode_LeavesEverythingElseAlone(t *testing.T) {
 // two replicas); any other minAvailable is an operator's and stays, with
 // the Deployment left at 2.
 func TestRightSizeSingleNode_PDBs(t *testing.T) {
+	t.Parallel()
 	one, two := intstr.FromInt32(1), intstr.FromInt32(2)
 	pdb := func(name string, spec policyv1.PodDisruptionBudgetSpec) *policyv1.PodDisruptionBudget {
 		return &policyv1.PodDisruptionBudget{ObjectMeta: metav1.ObjectMeta{Namespace: "kuso", Name: name, ResourceVersion: "7"}, Spec: spec}
@@ -134,6 +137,7 @@ func TestRightSizeSingleNode_PDBs(t *testing.T) {
 }
 
 func TestSingleNodePatch_GuardsWithResourceVersion(t *testing.T) {
+	t.Parallel()
 	d := replicaDeployment("kuso", "kuso-activator", 2, nil)
 	d.ResourceVersion = "42"
 	p := singleNodePatch(d)

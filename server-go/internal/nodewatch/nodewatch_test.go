@@ -275,6 +275,7 @@ func TestCordonMarksNodeWeTransition(t *testing.T) {
 // A node kuso paged about while an admin had it cordoned (so without our
 // marker) stays cordoned when it recovers.
 func TestTickPagedForeignCordonSurvivesRecovery(t *testing.T) {
+	t.Parallel()
 	cs := kubefake.NewSimpleClientset(readyNode("worker", true, nil))
 	w := &Watcher{Kube: &kube.Client{Clientset: cs}, Logger: slogDiscard(),
 		notReadySince: map[string]time.Time{"worker": time.Now().Add(-10 * time.Minute)},

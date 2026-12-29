@@ -78,10 +78,10 @@ func TestComputeAddons_UnscheduledDatabaseUnprotected(t *testing.T) {
 	}
 }
 
-// OPS-9 / BLOB-4: an unscheduled s3 addon and a stateful kind with no
-// backup producer read "ok" alongside addons that really were backed up.
-// They must be flagged without failing the rollup.
-func TestComputeAddons_UnscheduledS3AndUnsupportedKinds(t *testing.T) {
+// OPS-9 / BLOB-4: an unscheduled addon with durable data read "ok" alongside
+// addons that really were backed up. It must be flagged without failing the
+// rollup.
+func TestComputeAddons_UnscheduledStatefulKinds(t *testing.T) {
 	t.Parallel()
 	clone := addonCR(t, "acme-ch-staging", "acme", kube.KusoAddonSpec{Kind: "clickhouse"})
 	clone.SetLabels(map[string]string{"kuso.sislelabs.com/project": "acme", kube.LabelEnv: "staging"})
@@ -95,19 +95,12 @@ func TestComputeAddons_UnscheduledS3AndUnsupportedKinds(t *testing.T) {
 		clone,
 	})
 	rows, _ := ComputeAddons(context.Background(), kc, "kuso")
-	for name, want := range map[string][2]bool{ // {unprotected, unsupported}
-		"acme-files":      {true, false},
-		"acme-ch":         {false, true},
-		"acme-events":     {false, true},
-		"acme-queue":      {false, true},
-		"acme-kv":         {false, false},
-		"acme-mail":       {false, false},
-		"acme-ch-staging": {false, false},
+	for name, want := range map[string]bool{
+		"acme-files": true, "acme-ch": true, "acme-events": true, "acme-queue": true,
+		"acme-kv": false, "acme-mail": false, "acme-ch-staging": false,
 	} {
-		r := rowFor(t, rows, name)
-		if r.Unprotected != want[0] || r.Unsupported != want[1] || !r.Healthy {
-			t.Errorf("%s: unprotected=%v unsupported=%v healthy=%v, want %v/%v/true (%s)",
-				name, r.Unprotected, r.Unsupported, r.Healthy, want[0], want[1], r.Detail)
+		if r := rowFor(t, rows, name); r.Unprotected != want || !r.Healthy {
+			t.Errorf("%s: unprotected=%v healthy=%v, want %v/true (%s)", name, r.Unprotected, r.Healthy, want, r.Detail)
 		}
 	}
 	if !AddonsHealthy(rows) {
@@ -134,8 +127,8 @@ func TestComputeAddons_ExemptRows(t *testing.T) {
 		"acme-pg": false, "acme-test-pg": true, "acme-ch": true, "acme-cache": true, "acme-mail": true, "acme-pg-staging": true,
 	} {
 		r := rowFor(t, rows, name)
-		if r.Exempt != want || (want && (r.Unprotected || r.Unsupported)) {
-			t.Errorf("%s: exempt=%v unprotected=%v unsupported=%v, want exempt=%v (%s)", name, r.Exempt, r.Unprotected, r.Unsupported, want, r.Detail)
+		if r.Exempt != want || (want && r.Unprotected) {
+			t.Errorf("%s: exempt=%v unprotected=%v, want exempt=%v (%s)", name, r.Exempt, r.Unprotected, want, r.Detail)
 		}
 	}
 }

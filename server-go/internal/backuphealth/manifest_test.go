@@ -25,8 +25,10 @@ func TestJudgeManifest(t *testing.T) {
 	}{
 		{platformdrift.StateCurrent, time.Hour, true, ""},
 		{platformdrift.StateOutdated, time.Hour, false, "older than this kuso release (spec.x)"},
-		{platformdrift.StateOutdated, time.Minute, true, "being updated"},
-		{platformdrift.StateEdited, time.Minute, false, "edited by hand (spec.x)"},
+		{platformdrift.StatePending, time.Minute, true, "being updated"},
+		{platformdrift.StatePending, time.Hour, false, "will be updated"},
+		{platformdrift.StateConflict, time.Minute, false, "edited by hand (spec.x)"},
+		{platformdrift.StateEdited, time.Minute, true, ""},
 		{platformdrift.StateUnverified, time.Hour, false, "couldn't be compared"},
 	} {
 		it := platformdrift.Item{State: tc.state}
@@ -50,7 +52,8 @@ func TestCompute_OutdatedCronJobIsUnhealthy(t *testing.T) {
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: secretName, Namespace: "kuso"}, Data: map[string][]byte{
 			"AWS_ACCESS_KEY_ID": []byte("a"), "AWS_SECRET_ACCESS_KEY": []byte("b"), "KUSO_BACKUP_BUCKET": []byte("c"), "KUSO_BACKUP_ENDPOINT": []byte("d")}},
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: kube.ControlPlaneBackupKeySecret, Namespace: "kuso"}, Data: map[string][]byte{"key": []byte("k")}},
-		&batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: cronJobName, Namespace: "kuso"}, Status: batchv1.CronJobStatus{LastSuccessfulTime: &now}},
+		&batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: cronJobName, Namespace: "kuso", Annotations: map[string]string{
+			"kuso.sislelabs.com/shipped-manifest": `{"kind":"CronJob"}`}}, Status: batchv1.CronJobStatus{LastSuccessfulTime: &now}},
 	)}
 	s := Compute(context.Background(), kc, "kuso")
 	if s.Manifest == nil || s.Manifest.Healthy || s.Healthy {

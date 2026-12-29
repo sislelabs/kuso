@@ -53,7 +53,7 @@ func TestDeleteServiceTakesItsEnvGroupCopies(t *testing.T) {
 	}
 
 	it = binDelete(t, g, admin, "/api/projects/alpha/services/web?withEnvironments=true")
-	if err := bin.Purge(t.Context(), &it); err != nil {
+	if err := bin.Purge(t.Context(), &it, false); err != nil {
 		t.Fatal(err)
 	}
 	for _, o := range append(stagingCopy, struct {

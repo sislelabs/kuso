@@ -150,6 +150,7 @@ var commandCases = map[string]string{
 }
 
 func TestCommand(t *testing.T) {
+	t.Parallel()
 	for in, want := range commandCases {
 		want = strings.ReplaceAll(want, "M", Mask)
 		if got := Command(in); got != want {
@@ -159,6 +160,7 @@ func TestCommand(t *testing.T) {
 }
 
 func TestArgv(t *testing.T) {
+	t.Parallel()
 	cases := argvCases
 	for in, want := range commandCases {
 		if strings.HasPrefix(in, "sh -c") || strings.HasPrefix(in, "failed") {
@@ -186,6 +188,7 @@ func TestArgv(t *testing.T) {
 }
 
 func TestURL(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"https://hooks.example.com/run":                       "https://hooks.example.com/run",
 		"https://hooks.example.com/run?token=hunter2&x=":      "https://hooks.example.com/run?token=" + Mask + "&x=",
@@ -217,6 +220,7 @@ func TestURL(t *testing.T) {
 
 // Commands and messages come from apps, so no input may take long.
 func TestCommand_HostileInput(t *testing.T) {
+	t.Parallel()
 	for _, in := range []string{`"$(`, "`\"", `$("`, "${'", `PASS="$(`, "//h:80/,"} {
 		in = "PASSWORD=" + strings.Repeat(in, 2000) + "@"
 		start := time.Now()
@@ -228,6 +232,7 @@ func TestCommand_HostileInput(t *testing.T) {
 }
 
 func TestLongInputIsMaskedWhole(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("`\"", maxLen/2) + " PASSWORD=hunter2"
 	if got := Command(long); got != Mask {
 		t.Errorf("Command: %.40q", got)
@@ -239,6 +244,7 @@ func TestLongInputIsMaskedWhole(t *testing.T) {
 
 // Credentials next to each other must not hide one another.
 func TestCommand_NeighboursKeepNoSecret(t *testing.T) {
+	t.Parallel()
 	parts := []string{
 		"postgres://app:hunter2@db/x", "https://hunter2@h", "https://h:80", "http://h:3000/x", "PASSWORD=hunter2", "--password hunter2",
 		"PASSWORD=hunt@hunter2", `"password":"hunter2"`, "redis-cli -a hunter2", "https://hooks.slack.com/services/hunter2", "x",
@@ -259,6 +265,7 @@ func TestCommand_NeighboursKeepNoSecret(t *testing.T) {
 }
 
 func TestHoldsSecret(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]bool{
 		"PGPASSWORD=hunter2 psql -h db":                          true,
 		"PGPASSWORD=$DB_PASSWORD psql -h db":                     false,
@@ -283,6 +290,7 @@ func TestHoldsSecret(t *testing.T) {
 }
 
 func TestKeepArgv(t *testing.T) {
+	t.Parallel()
 	stored := []string{"tool", "--password", "hunter2"}
 	if got, err := KeepArgv(Argv(stored), stored); err != nil || !slices.Equal(got, stored) {
 		t.Errorf("got %q, %v", got, err)

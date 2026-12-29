@@ -76,6 +76,7 @@ func TestParseRejects(t *testing.T) {
 }
 
 func TestNextThroughASpringClockChange(t *testing.T) {
+	t.Parallel()
 	for _, zone := range []string{"America/New_York", "America/Santiago", "Atlantic/Azores"} {
 		loc, err := time.LoadLocation(zone)
 		if err != nil {

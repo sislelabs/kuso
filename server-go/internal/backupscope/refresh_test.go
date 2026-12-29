@@ -99,6 +99,7 @@ func (g *rig) secret(t *testing.T, ns, name string) *corev1.Secret {
 }
 
 func TestRefresherMintsPerProjectKeys(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	ctx := context.Background()
 	rep, err := g.r.RefreshOnce(ctx)
@@ -169,6 +170,7 @@ func TestRefresherMintsPerProjectKeys(t *testing.T) {
 }
 
 func TestRefresherOffDropsMintedKeys(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	ctx := context.Background()
 	if _, err := g.r.RefreshOnce(ctx); err != nil {
@@ -184,6 +186,7 @@ func TestRefresherOffDropsMintedKeys(t *testing.T) {
 }
 
 func TestRefresh_OneProjectsErrorKeepsTheOthersGoing(t *testing.T) {
+	t.Parallel()
 	g := newRig(t)
 	g.cs.PrependReactor("create", "secrets", func(a k8stesting.Action) (bool, runtime.Object, error) {
 		if a.(k8stesting.CreateAction).GetObject().(*corev1.Secret).Name == kube.ProjectBackupSecretName("alpha") {

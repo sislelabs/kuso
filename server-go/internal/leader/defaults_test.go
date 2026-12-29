@@ -11,6 +11,7 @@ import (
 )
 
 func TestDefaultTimings(t *testing.T) {
+	t.Parallel()
 	cfg := withDefaults(Config{})
 	if cfg.RetryPeriod < 5*time.Second {
 		t.Errorf("RetryPeriod = %v: every retry is a lease write; want >= 5s", cfg.RetryPeriod)

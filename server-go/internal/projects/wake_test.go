@@ -8,7 +8,6 @@ import (
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
-
 	"kuso/server/internal/kube"
 	"kuso/server/internal/scaledown"
 )
@@ -61,5 +60,35 @@ func TestWakeServiceEnv_RefusesStoppedService(t *testing.T) {
 	s.Kube.Clientset = k8sfake.NewSimpleClientset()
 	if err := s.WakeService(context.Background(), "alpha", "web"); !errors.Is(err, ErrConflict) {
 		t.Fatalf("err = %v, want ErrConflict", err)
+	}
+}
+
+// Changing the scale of a sleeping env used to record it as awake while its
+// Deployment stayed at 0.
+func TestPatchService_ScaleKeepsASleepingEnvAsleep(t *testing.T) {
+	t.Parallel()
+	s := fakeService(t,
+		seedProject("alpha", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
+		seedEnv("alpha", "web", "production", "main", "alpha-web-production"),
+	)
+	ctx := context.Background()
+	if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(ctx, "kuso", "alpha-web-production", func(e *kube.KusoEnvironment) error {
+		e.Annotations = map[string]string{scaledown.PreSleepReplicasAnnotation: "1"}
+		e.Spec.SetReplicaCount(0)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	minPods, cpu := 2, 90
+	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Scale: &PatchScaleRequest{Min: &minPods, TargetCPU: &cpu}}); err != nil {
+		t.Fatal(err)
+	}
+	env, err := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-web-production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if env.Spec.ReplicaCountValue() != 0 || env.Annotations[scaledown.PreSleepReplicasAnnotation] != "2" {
+		t.Fatalf("replicaCount = %d, wakes at %q; want asleep, waking at the new minimum 2", env.Spec.ReplicaCountValue(), env.Annotations[scaledown.PreSleepReplicasAnnotation])
 	}
 }

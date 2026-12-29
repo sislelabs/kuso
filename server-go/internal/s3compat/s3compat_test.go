@@ -18,6 +18,7 @@ import (
 )
 
 func TestNoChecksumHeadersReachTheStore(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		body, _ := io.ReadAll(r.Body)

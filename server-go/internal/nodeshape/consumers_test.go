@@ -10,6 +10,7 @@ import (
 )
 
 func TestBuildConsumers_GroupsByOwnerAndKeepsTheRemainder(t *testing.T) {
+	t.Parallel()
 	yes := true
 	pods := map[string]*corev1.Pod{
 		"kuso/web-a": {ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{kube.LabelProject: "shop", kube.LabelService: "web"}}},
@@ -65,6 +66,7 @@ func TestBuildConsumers_GroupsByOwnerAndKeepsTheRemainder(t *testing.T) {
 }
 
 func TestBuildConsumers_ImagesOnTheirOwnDiskAreNotCounted(t *testing.T) {
+	t.Parallel()
 	s := kube.NodeUsageSummary{FSCapacityBytes: 100, FSUsedBytes: 40, ImageFSUsedBytes: 500, ImageFSShared: false}
 	got := BuildConsumers(s, func(string, string) *corev1.Pod { return nil })
 	if got.Disk.Images != 0 || got.Disk.Unattributed != 40 {
@@ -73,6 +75,7 @@ func TestBuildConsumers_ImagesOnTheirOwnDiskAreNotCounted(t *testing.T) {
 }
 
 func TestBuildConsumers_HostPageCacheIsItsOwnRow(t *testing.T) {
+	t.Parallel()
 	s := kube.NodeUsageSummary{
 		MemWorkingSetBytes: 10_000, FSCapacityBytes: 1,
 		Host: []kube.PodUsage{{Name: "kubelet", MemWorkingSetBytes: 3_000, MemRSSBytes: 1_000}},

@@ -307,13 +307,17 @@ func (k *KusoClient) AddAddon(project string, req CreateAddonRequest) (*resty.Re
 
 // DeleteAddonWith deletes an addon; purgeData also removes the data volumes
 // and credentials a plain delete keeps, including those left behind by an
-// earlier plain delete of the same addon.
-func (k *KusoClient) DeleteAddonWith(project, addon string, purgeData bool) (*resty.Response, error) {
+// earlier plain delete of the same addon. force deletes one that variables
+// still reference.
+func (k *KusoClient) DeleteAddonWith(project, addon string, purgeData, force bool) (*resty.Response, error) {
 	// ?confirm=<addon> is required server-side. Always pass it; the
 	// CLI gets its own typed-confirm prompt one layer up.
 	path := "/api/projects/" + esc(project) + "/addons/" + esc(addon) + "?confirm=" + esc(addon)
 	if purgeData {
 		path += "&purgeData=true"
+	}
+	if force {
+		path += "&force=true"
 	}
 	return k.client.Delete(path)
 }
@@ -394,6 +398,13 @@ func (k *KusoClient) ResyncInstanceAddon(project, addon string) (*resty.Response
 // datastore to the password they hold.
 func (k *KusoClient) RepairAddonPassword(project, addon string) (*resty.Response, error) {
 	return k.client.Post("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/repair-password")
+}
+
+// HardenAddonRole takes the superuser from an older postgres addon's app role;
+// undo gives it back. confirm is the addon name, not needed with dryRun.
+func (k *KusoClient) HardenAddonRole(project, addon string, dryRun, undo bool, confirm string) (*resty.Response, error) {
+	k.client.SetBody(map[string]any{"dryRun": dryRun, "undo": undo, "confirm": confirm})
+	return k.client.Post("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/harden-role")
 }
 
 // RotateAddonPassword gives a native postgres/mysql addon's app user a new

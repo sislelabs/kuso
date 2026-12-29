@@ -33,7 +33,7 @@ func TestEverySpecFieldIsClassified(t *testing.T) {
 			"PasswordSecret External UseInstanceAddon Pooler Backup",
 			// PublicTCP and Backup's bucket are for instance admins;
 			// RestoreFrom marks the copy for addonTunnels.
-			"Project Kind Version Size HA SingleNode StorageSize Resources Database Placement PodHardening EnvScope AppRole PublicTCP WebUI TLS ImagePin Variant ProjectNetworkPolicy RestoreFrom Stopped"},
+			"Project Kind Version Size HA SyncReplication SingleNode StorageSize Resources Database Placement PodHardening EnvScope AppRole PublicTCP WebUI TLS ImagePin Variant ProjectNetworkPolicy RestoreFrom Stopped"},
 		{kube.KusoCronSpec{},
 			"Command Image Service EnvFromSecrets Env",
 			"Project Kind URL Schedule Suspend ConcurrencyPolicy SuccessfulJobsHistoryLimit FailedJobsHistoryLimit ActiveDeadlineSeconds StartingDeadlineSeconds Resources PinImage Placement EnvScope DisplayName OnFailure PrivateEgress PlatformAPIEgress SecurityContext"},

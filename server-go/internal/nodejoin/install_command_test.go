@@ -106,7 +106,7 @@ func TestBuildInstallCommand_ChecksHash(t *testing.T) {
 func TestBootstrapScriptExtractsInstallCommand(t *testing.T) {
 	t.Parallel()
 	testsh.SkipUnderRace(t)
-	want := BuildInstallCommand("https://kp:6443", "K10::server:x", map[string]string{"region": "eu"}, "n1", "v1.36.6+k3s1")
+	want := BuildInstallCommand("https://kp:6443", "K10::server:x", map[string]string{"region": "eu"}, "n1", "v1.36.8+k3s1")
 	body, err := json.Marshal(RegisterResponse{
 		NodeName: "n1", Labels: map[string]string{"region": "eu"}, InstallCommand: want,
 		RegistryHost: "kuso-registry.kuso.svc.cluster.local:5000", RegistryIP: "10.43.0.9",

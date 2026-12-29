@@ -3,6 +3,7 @@ package actor
 import "testing"
 
 func TestResolve(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		token  bool
 		header string

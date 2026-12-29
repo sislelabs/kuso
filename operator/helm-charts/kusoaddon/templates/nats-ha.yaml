@@ -122,7 +122,7 @@ spec:
               {{- include "kusoaddon.selectorLabels" . | nindent 14 }}
       initContainers:
         - name: render-conf
-          image: alpine:3.24
+          image: busybox:1.38
           {{- include "kusoaddon.containerSecurityContext" . | nindent 10 }}
           command: ["/bin/sh", "-c"]
           args:

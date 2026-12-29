@@ -41,8 +41,6 @@ func Unsupported(a *kube.KusoAddon) string {
 		return "this database lives on the shared instance server, which point-in-time recovery does not cover"
 	case a.Spec.Project == InstanceProject || a.Labels[kube.LabelProject] == InstanceProject:
 		return "point-in-time recovery does not cover the shared instance server"
-	case a.Spec.HA:
-		return "point-in-time recovery does not cover HA (CloudNativePG) postgres yet"
 	}
 	if m := Major(a); m < 16 || m > 18 {
 		return fmt.Sprintf("point-in-time recovery needs Postgres 16, 17 or 18 (this addon runs %q)", a.Spec.Version)
@@ -118,14 +116,27 @@ func (s Store) LoadAddon(ctx context.Context, project string, cr *kube.KusoAddon
 	return s.Load(ctx, Prefix(project, cr.Name), owns)
 }
 
-// DatabaseState reads the addon's Postgres pod.
-func DatabaseState(ctx context.Context, kc *kube.Client, ns, addonCR string) (Database, error) {
-	p, err := kc.Clientset.CoreV1().Pods(ns).Get(ctx, addonCR+"-0", metav1.GetOptions{})
-	if apierrors.IsNotFound(err) {
-		return Database{}, nil
-	}
-	if err != nil {
-		return Database{}, fmt.Errorf("read database pod: %w", err)
+// DatabaseState reads the addon's Postgres pod, an HA one's primary.
+func DatabaseState(ctx context.Context, kc *kube.Client, ns string, cr *kube.KusoAddon) (Database, error) {
+	var p *corev1.Pod
+	if cr.Spec.HA {
+		list, err := kc.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{LabelSelector: "cnpg.io/cluster=" + cr.Name + ",cnpg.io/instanceRole=primary"})
+		if err != nil {
+			return Database{}, fmt.Errorf("find the primary: %w", err)
+		}
+		if len(list.Items) == 0 {
+			return Database{}, nil
+		}
+		p = &list.Items[0]
+	} else {
+		var err error
+		p, err = kc.Clientset.CoreV1().Pods(ns).Get(ctx, cr.Name+"-0", metav1.GetOptions{})
+		if apierrors.IsNotFound(err) {
+			return Database{}, nil
+		}
+		if err != nil {
+			return Database{}, fmt.Errorf("read database pod: %w", err)
+		}
 	}
 	for _, c := range p.Status.Conditions {
 		if c.Type == corev1.PodReady && c.Status == corev1.ConditionTrue {
@@ -175,7 +186,7 @@ func Check(ctx context.Context, kc *kube.Client, homeNS, ns, project string, cr 
 	if !cr.PITREnabled() {
 		return arch, Verdict{State: StateOff, Healthy: true}, nil
 	}
-	db, err := DatabaseState(ctx, kc, ns, cr.Name)
+	db, err := DatabaseState(ctx, kc, ns, cr)
 	if err != nil {
 		return nil, Verdict{}, err
 	}

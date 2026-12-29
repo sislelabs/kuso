@@ -80,6 +80,7 @@ func envPod(name string, labels map[string]string) corev1.Pod {
 // The deny must never land while a pod from the old template is running:
 // it lacks the subscription labels its addons now require.
 func TestSetEnabled_RefusesWhileAPodIsUnlabelled(t *testing.T) {
+	t.Parallel()
 	s := newSvc(t, []kube.KusoEnvironment{env("p-web-production", "production", "production")}, nil,
 		envPod("new", map[string]string{kube.LabelEnv: "production"}),
 		envPod("old", nil),
@@ -98,6 +99,7 @@ func TestSetEnabled_RefusesWhileAPodIsUnlabelled(t *testing.T) {
 }
 
 func TestSetEnabled_FlipsWhenReady(t *testing.T) {
+	t.Parallel()
 	s := newSvc(t, []kube.KusoEnvironment{env("p-web-production", "production", "production")}, nil,
 		envPod("new", map[string]string{kube.LabelEnv: "production"}))
 	rep, err := s.SetEnabled(context.Background(), "p", true, nil)
@@ -115,6 +117,7 @@ func TestSetEnabled_FlipsWhenReady(t *testing.T) {
 // unlabelled env whose service is an env-group copy alone: guessing
 // "production" there would hand staging production's network identity.
 func TestStamp_OnlyLabelsPlainProduction(t *testing.T) {
+	t.Parallel()
 	groupSvc := kube.KusoService{ObjectMeta: metav1.ObjectMeta{Name: "p-web-staging", Namespace: "kuso", Labels: map[string]string{kube.LabelEnv: "staging"}}}
 	plainSvc := kube.KusoService{ObjectMeta: metav1.ObjectMeta{Name: "p-web", Namespace: "kuso"}}
 	legacy := env("p-web-production", "", "")
@@ -148,6 +151,7 @@ func TestStamp_OnlyLabelsPlainProduction(t *testing.T) {
 }
 
 func TestReadiness_KubeErrorIsNotNotFound(t *testing.T) {
+	t.Parallel()
 	s := newSvc(t, nil, nil)
 	if _, err := s.Readiness(context.Background(), "nope"); !errors.Is(err, ErrNotFound) {
 		t.Errorf("unknown project: %v, want ErrNotFound", err)

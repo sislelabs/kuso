@@ -50,10 +50,6 @@ func (s *Service) EnsureBrowserRole(ctx context.Context, ns, releaseName, adminU
 		return nil
 	}
 
-	// Passwords are generated alnum/hex, but escape defensively (mirrors
-	// RepairPassword).
-	escPass := strings.ReplaceAll(pass, "'", "''")
-
 	// SECURITY: dbName and adminUser originate from the addon's -conn
 	// Secret, which is populated from user-supplied CR spec fields
 	// (KusoAddon.spec.database). They are NOT trustworthy here — an
@@ -72,7 +68,8 @@ func (s *Service) EnsureBrowserRole(ctx context.Context, ns, releaseName, adminU
 	qDB := pq.QuoteIdentifier(dbName)
 	qAdmin := pq.QuoteIdentifier(adminUser)
 	qRole := pq.QuoteIdentifier(BrowserRole)
-	// %[1]s = quoted role ident, %[2]s = escaped password literal,
+	passLit := pgPasswordLiteral(pass)
+	// %[1]s = quoted role ident, %[2]s = password literal,
 	// %[3]s = quoted db ident, %[4]s = quoted admin ident,
 	// %[5]s = role name as a STRING LITERAL for the pg_roles lookup
 	// (that one is a value comparison, not an identifier, so it takes
@@ -82,9 +79,9 @@ func (s *Service) EnsureBrowserRole(ctx context.Context, ns, releaseName, adminU
 DO $kuso$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname='%[5]s') THEN
-    ALTER ROLE %[1]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD '%[2]s';
+    ALTER ROLE %[1]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD %[2]s;
   ELSE
-    CREATE ROLE %[1]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD '%[2]s';
+    CREATE ROLE %[1]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION PASSWORD %[2]s;
   END IF;
 END
 $kuso$;
@@ -94,9 +91,9 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO %[1]s;
 GRANT SELECT, USAGE ON ALL SEQUENCES IN SCHEMA public TO %[1]s;
 ALTER DEFAULT PRIVILEGES FOR ROLE %[4]s IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %[1]s;
 ALTER DEFAULT PRIVILEGES FOR ROLE %[4]s IN SCHEMA public GRANT SELECT, USAGE ON SEQUENCES TO %[1]s;
-`, qRole, escPass, qDB, qAdmin, BrowserRole)
+`, qRole, passLit, qDB, qAdmin, BrowserRole)
 
-	return s.ensurePGRole(ctx, ns, releaseName, adminUser, dbName, key, ddl, pass, escPass)
+	return s.ensurePGRole(ctx, ns, releaseName, adminUser, dbName, key, ddl, pass, passLit)
 }
 
 // ReaderRole is the SELECT-only login role the read paths of the SQL
@@ -118,9 +115,9 @@ func (s *Service) EnsureReaderRole(ctx context.Context, ns, releaseName, adminUs
 	if done {
 		return nil
 	}
-	escPass := strings.ReplaceAll(pass, "'", "''")
-	ddl := readerRoleDDL(ReaderRole, escPass, dbName, adminUser)
-	return s.ensurePGRole(ctx, ns, releaseName, adminUser, dbName, key, ddl, pass, escPass)
+	passLit := pgPasswordLiteral(pass)
+	ddl := readerRoleDDL(ReaderRole, passLit, dbName, adminUser)
+	return s.ensurePGRole(ctx, ns, releaseName, adminUser, dbName, key, ddl, pass, passLit)
 }
 
 // readerRoleDDL grants SELECT per schema rather than pg_read_all_data: that
@@ -130,16 +127,16 @@ func (s *Service) EnsureReaderRole(ctx context.Context, ns, releaseName, adminUs
 // make its later tables, sequences and schemas readable. Tables another role
 // creates later are picked up when the DDL next runs (a new kuso-server
 // process). The REVOKE strips DML someone granted by hand.
-func readerRoleDDL(role, escPass, dbName, adminUser string) string {
+func readerRoleDDL(role, passLit, dbName, adminUser string) string {
 	qRole := pq.QuoteIdentifier(role)
 	return fmt.Sprintf(`
 DO $kuso$
 DECLARE s text;
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname=%[5]s) THEN
-    ALTER ROLE %[1]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '%[2]s';
+    ALTER ROLE %[1]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %[2]s;
   ELSE
-    CREATE ROLE %[1]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '%[2]s';
+    CREATE ROLE %[1]s LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD %[2]s;
   END IF;
   FOR s IN SELECT nspname FROM pg_namespace
             WHERE nspname NOT IN ('pg_catalog', 'information_schema') AND nspname NOT LIKE 'pg\_%%'
@@ -156,7 +153,7 @@ GRANT CONNECT ON DATABASE %[3]s TO %[1]s;
 ALTER DEFAULT PRIVILEGES FOR ROLE %[4]s GRANT USAGE ON SCHEMAS TO %[1]s;
 ALTER DEFAULT PRIVILEGES FOR ROLE %[4]s GRANT SELECT ON TABLES TO %[1]s;
 ALTER DEFAULT PRIVILEGES FOR ROLE %[4]s GRANT SELECT ON SEQUENCES TO %[1]s;
-`, qRole, escPass, pq.QuoteIdentifier(dbName), pq.QuoteIdentifier(adminUser), pq.QuoteLiteral(role))
+`, qRole, passLit, pq.QuoteIdentifier(dbName), pq.QuoteIdentifier(adminUser), pq.QuoteLiteral(role))
 }
 
 // ensurePGRole runs a role-provisioning DDL in the addon's postgres pod and
@@ -176,11 +173,11 @@ func (s *Service) ensurePGRole(ctx context.Context, ns, releaseName, adminUser, 
 		if hostFlag {
 			a = append(a, "-h", "/var/run/postgresql")
 		}
-		return append(a, "-c", ddl)
+		return append(a, "-1", "-f", "-")
 	}
-	_, stderr, err := s.execInPod(ctx, ns, podName, "postgres", argv(true))
+	_, stderr, err := s.execInPodStdin(ctx, ns, podName, "postgres", argv(true), ddl)
 	if err != nil {
-		_, stderr2, err2 := s.execInPod(ctx, ns, podName, "postgres", argv(false))
+		_, stderr2, err2 := s.execInPodStdin(ctx, ns, podName, "postgres", argv(false), ddl)
 		if err2 != nil {
 			// psql echoes the failing statement ("LINE 1: …"), which
 			// carries the password literal.

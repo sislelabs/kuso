@@ -96,6 +96,7 @@ func cronJobs(t *testing.T, cs *kubefake.Clientset) []batchv1.CronJob {
 // The scheduled CronJob reads the volume read-only from where the disk is,
 // carries the project's network labels, and can't receive the app's traffic.
 func TestSyncCronJobs_Shape(t *testing.T) {
+	t.Parallel()
 	r, cs, _ := fixture(t, []*kube.KusoEnvironment{prodEnv(nil)}, nil, boundPVC(), deployment())
 	r.tick(context.Background(), true)
 	list := cronJobs(t, cs)
@@ -168,6 +169,7 @@ func TestSyncCronJobs_Shape(t *testing.T) {
 // Previews, clones, disabled volumes, unbound disks and deleted envs get no
 // schedule; a schedule nobody asks for any more is removed.
 func TestSyncCronJobs_OnlyProductionAndCleanup(t *testing.T) {
+	t.Parallel()
 	for name, mutate := range map[string]func(*kube.KusoEnvironment){
 		"preview":     func(e *kube.KusoEnvironment) { e.Spec.Kind = "preview"; e.Labels[kube.LabelEnv] = "preview-pr-3" },
 		"group clone": func(e *kube.KusoEnvironment) { e.Labels[kube.LabelEnv] = "staging" },
@@ -225,6 +227,7 @@ func restoreJob(now time.Time) *batchv1.Job {
 // the pods, runs, and the service comes back; a user's start in between
 // doesn't let the app write under it.
 func TestHold_Lifecycle(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	start := time.Date(2026, 11, 30, 2, 30, 0, 0, time.UTC)
 	job := restoreJob(start)
@@ -283,6 +286,7 @@ func TestHold_Lifecycle(t *testing.T) {
 
 // Whoever stopped the service keeps it stopped.
 func TestHold_StoppedServiceStaysStopped(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	svc := &kube.KusoService{ObjectMeta: metav1.ObjectMeta{Name: "alpha-web", Namespace: "kuso"}}
 	svc.Spec.Stopped = true
@@ -301,6 +305,7 @@ func TestHold_StoppedServiceStaysStopped(t *testing.T) {
 // Pods that never go: the Job is dropped without running and the service
 // comes back. A second Job queued behind it keeps the service down instead.
 func TestHold_GiveUpAndQueue(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	start := time.Date(2026, 11, 30, 2, 30, 0, 0, time.UTC)
 	first := restoreJob(start)
@@ -326,6 +331,7 @@ func TestHold_GiveUpAndQueue(t *testing.T) {
 }
 
 func TestJobs_PlacementAndNames(t *testing.T) {
+	t.Parallel()
 	long := prodEnv(func(e *kube.KusoEnvironment) {
 		e.Name = "a-very-long-project-name-with-a-long-service-name-production"
 	})
@@ -353,6 +359,7 @@ func TestJobs_PlacementAndNames(t *testing.T) {
 
 // A scheduled volume backup must not keep its project on the bucket-wide key.
 func TestCronJob_LetsTheProjectHaveItsOwnKey(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cj := CronJob(Target{Project: "alpha", Env: prodEnv(nil), Volume: "data"}, &kube.KusoVolumeBackup{Schedule: "0 1 * * *"}, kube.BackupSecretName, Placement{})
 	kc := &kube.Client{Clientset: kubefake.NewSimpleClientset(cj)}

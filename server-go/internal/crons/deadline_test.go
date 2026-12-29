@@ -1,6 +1,7 @@
 package crons
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -35,5 +36,17 @@ func TestUpdate_DefaultDeadlineFollowsTheSchedule(t *testing.T) {
 		if got := cr.Spec.ActiveDeadlineSeconds; got != c.want {
 			t.Errorf("%s -> %s (asked %d): deadline %d, want %d", c.from, c.to, c.asked, got, c.want)
 		}
+	}
+}
+
+func TestUpdate_RefusesANegativeDeadline(t *testing.T) {
+	t.Parallel()
+	s := egressFixture(t, false, false)
+	if _, err := s.Add(t.Context(), "alpha", "web", CreateCronRequest{Name: "job", Schedule: "0 3 * * *", Command: []string{"echo"}}); err != nil {
+		t.Fatal(err)
+	}
+	v := -1
+	if _, err := s.Update(t.Context(), "alpha", "web", "job", UpdateCronRequest{ActiveDeadlineSeconds: &v}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("err = %v, want ErrInvalid", err)
 	}
 }
