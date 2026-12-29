@@ -77,7 +77,10 @@ if [ -n "${DST_ADMIN_USER:-}" ]; then
 else
   # Without an admin (an HA addon) kuso-server has made the untrusted ones.
   # The role can't touch those it does not own; one that is a superuser owns all.
-  EXTS=" $(PGPASSWORD="${DST_PASSWORD}" "${PSQL}" -X -h "${DST_HOST}" -U "${DST_USER}" -d "${DST_DB}" -qAt -c ` + shellQuote(keptExtsSQL) + ` | tr '\n' ' ')"
+  # pg_stat_statements is not carried into an HA addon: CloudNativePG drops it
+  # there, and a later restore of a backup that has it would fail.
+  EXTS=" $(PGPASSWORD="${DST_PASSWORD}" "${PSQL}" -X -h "${DST_HOST}" -U "${DST_USER}" -d "${DST_DB}" -qAt \
+    -c "SELECT 'pg_stat_statements' FROM pg_roles WHERE rolname = current_user AND NOT rolsuper" -c ` + shellQuote(keptExtsSQL) + ` | tr '\n' ' ')"
 fi
 ` + stripExtsShell
 

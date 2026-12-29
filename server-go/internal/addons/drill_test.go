@@ -101,7 +101,7 @@ func TestHAShells_Docker(t *testing.T) {
 	sql("postgres", "CREATE DATABASE dst TEMPLATE template0")
 	list := strings.Fields(must("sh", "-c", haExtensionsShell, "sh", "kuso", "app-db"))
 	must(append([]string{"sh", "-c", haCreateExtensionsShell, "sh", "dst"}, list...)...)
-	if got := sql("dst", exts); got != "pg_buffercache pg_stat_statements" {
+	if got := sql("dst", exts); got != "pg_buffercache" {
 		t.Errorf("target has %q", got)
 	}
 	dropped := func() string { t.Helper(); return must("sh", "-c", haDroppedShell, "sh", "kuso", "app-db") }

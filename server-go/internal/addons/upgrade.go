@@ -236,8 +236,9 @@ func (s *Service) SetStandby(ctx context.Context, ns, fqn string, on bool) error
 }
 
 // haExtensionsShell prints the source's extensions in public that only a
-// superuser may create; $1 psql user, $2 database.
-const haExtensionsShell = `PGDATABASE="$2" PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h "${PGHOST:-/var/run/postgresql}" -U "$1" -tAq -c "SELECT e.extname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace LEFT JOIN pg_available_extension_versions v ON v.name = e.extname AND v.version = e.extversion WHERE n.nspname = 'public' AND NOT coalesce(v.trusted, false) AND e.extname ~ '^[a-z0-9_-]+$' ORDER BY e.oid"`
+// superuser may create, less the one haDroppedShell is about; $1 psql user,
+// $2 database.
+const haExtensionsShell = `PGDATABASE="$2" PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h "${PGHOST:-/var/run/postgresql}" -U "$1" -tAq -c "SELECT e.extname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace LEFT JOIN pg_available_extension_versions v ON v.name = e.extname AND v.version = e.extversion WHERE n.nspname = 'public' AND NOT coalesce(v.trusted, false) AND e.extname ~ '^[a-z0-9_-]+$' AND e.extname <> 'pg_stat_statements' ORDER BY e.oid"`
 
 // haDroppedShell prints the source's extensions that CloudNativePG drops from
 // its clusters (it manages them, and kuso doesn't turn them on) although
