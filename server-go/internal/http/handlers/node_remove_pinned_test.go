@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
@@ -139,5 +140,27 @@ func TestRemoveNode_ReportsTheReplicasItRebuilds(t *testing.T) {
 	}
 	if len(got) != 1 || got[0] != "kuso/data-shop-cache-0" || !strings.Contains(raw, `"uid":"claim-1"`) {
 		t.Errorf("rebuilding = %v, recorded = %s", got, raw)
+	}
+}
+
+func TestStrandedByRemoval(t *testing.T) {
+	t.Parallel()
+	nodes := []corev1.Node{
+		{ObjectMeta: metav1.ObjectMeta{Name: "worker-1", Labels: map[string]string{"kuso.sislelabs.com/gpu": "a100", "kuso.sislelabs.com/region": "eu"}}},
+		{ObjectMeta: metav1.ObjectMeta{Name: "worker-2", Labels: map[string]string{"kuso.sislelabs.com/region": "eu"}}},
+	}
+	env := func(name string, p *kube.KusoPlacement) kube.KusoEnvironment {
+		return kube.KusoEnvironment{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: kube.KusoEnvironmentSpec{Placement: p}}
+	}
+	got := strandedByRemoval("worker-1", nodes, []kube.KusoEnvironment{
+		env("anywhere", nil),
+		env("eu", &kube.KusoPlacement{Labels: map[string]string{"region": "eu"}}),
+		env("either", &kube.KusoPlacement{Nodes: []string{"worker-1", "worker-2"}}),
+		env("other", &kube.KusoPlacement{Nodes: []string{"worker-2"}}),
+		env("gone", &kube.KusoPlacement{Nodes: []string{"worker-9"}}),
+		env("gpu", &kube.KusoPlacement{Labels: map[string]string{"gpu": ""}}),
+	}, []kube.KusoAddon{{ObjectMeta: metav1.ObjectMeta{Name: "db"}, Spec: kube.KusoAddonSpec{Placement: &kube.KusoPlacement{Nodes: []string{"worker-1"}}}}})
+	if want := []StrandedWorkload{{Kind: "environment", Name: "gpu"}, {Kind: "addon", Name: "db"}}; !slices.Equal(got, want) {
+		t.Errorf("stranded = %+v, want %+v", got, want)
 	}
 }

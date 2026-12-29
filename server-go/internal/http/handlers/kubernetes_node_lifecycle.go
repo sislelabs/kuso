@@ -26,6 +26,7 @@ import (
 	"kuso/server/internal/kube"
 	"kuso/server/internal/nodejoin"
 	"kuso/server/internal/nodewatch"
+	"kuso/server/internal/placement"
 )
 
 // Mutating node lifecycle: SSH-driven join, pre-flight validate,
@@ -251,10 +252,27 @@ func (h *KubernetesHandler) RemoveNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, "preflight: "+err.Error())
 		return
 	}
-	if len(pinned) > 0 && r.URL.Query().Get("force") != "true" {
+	stranded, err := h.listStranded(r.Context(), name)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, "preflight: "+err.Error())
+		return
+	}
+	if len(pinned)+len(stranded) > 0 && r.URL.Query().Get("force") != "true" {
+		var why []string
+		if len(pinned) > 0 {
+			why = append(why, fmt.Sprintf("%d volume(s) store data only on %s — move or back them up", len(pinned), name))
+		}
+		if len(stranded) > 0 {
+			names := make([]string, len(stranded))
+			for i, s := range stranded {
+				names[i] = s.Kind + " " + s.Name
+			}
+			why = append(why, fmt.Sprintf("the placement of %s allows no other node — change it, or their pods stay Pending", strings.Join(names, ", ")))
+		}
 		writeJSON(w, http.StatusConflict, map[string]any{
-			"error":  fmt.Sprintf("%d volume(s) store data only on %s — move or back them up, or retry with force=true", len(pinned), name),
-			"pinned": pinned,
+			"error":    strings.Join(why, "; ") + ", or retry with force=true",
+			"pinned":   pinned,
+			"stranded": stranded,
 		})
 		return
 	}
@@ -726,9 +744,66 @@ func (h *KubernetesHandler) listPinnedVolumes(ctx context.Context, node string) 
 	return pinnedVolumesOnNode(pvcList.Items, node), nil
 }
 
-// RemoveNodePreflight lists the data that lives only on this node.
+// StrandedWorkload is an environment or addon that only the node being
+// removed may run.
+type StrandedWorkload struct {
+	Kind    string `json:"kind"` // "environment" or "addon"
+	Project string `json:"project"`
+	Name    string `json:"name"`
+}
+
+func strandedByRemoval(node string, nodes []corev1.Node, envs []kube.KusoEnvironment, addonCRs []kube.KusoAddon) []StrandedWorkload {
+	onlyHere := func(p *kube.KusoPlacement) bool {
+		here := false
+		for i := range nodes {
+			if !placement.Matches(p, nodes[i].Name, nodes[i].Labels) {
+				continue
+			}
+			if nodes[i].Name != node {
+				return false
+			}
+			here = true
+		}
+		return here && p != nil && len(p.Labels)+len(p.Nodes) > 0
+	}
+	out := []StrandedWorkload{}
+	for i := range envs {
+		if onlyHere(envs[i].Spec.Placement) {
+			out = append(out, StrandedWorkload{Kind: "environment", Project: envs[i].Spec.Project, Name: envs[i].Name})
+		}
+	}
+	for i := range addonCRs {
+		if onlyHere(addonCRs[i].Spec.Placement) {
+			out = append(out, StrandedWorkload{Kind: "addon", Project: addonCRs[i].Spec.Project, Name: addonCRs[i].Name})
+		}
+	}
+	return out
+}
+
+func (h *KubernetesHandler) listStranded(ctx context.Context, node string) ([]StrandedWorkload, error) {
+	if h.Kube.Dynamic == nil {
+		return []StrandedWorkload{}, nil
+	}
+	nodes, err := h.Kube.Clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("list nodes: %w", err)
+	}
+	envs, err := h.Kube.ListKusoEnvironments(ctx, "")
+	if err != nil {
+		return nil, fmt.Errorf("list environments: %w", err)
+	}
+	addonCRs, err := h.Kube.ListKusoAddons(ctx, "")
+	if err != nil {
+		return nil, fmt.Errorf("list addons: %w", err)
+	}
+	return strandedByRemoval(node, nodes.Items, envs, addonCRs), nil
+}
+
+// RemoveNodePreflight lists the data that lives only on this node and the
+// workloads no other node may run.
 //
-// GET /api/kubernetes/nodes/{name}/remove-preflight → {"pinned":[PinnedVolume]}
+// GET /api/kubernetes/nodes/{name}/remove-preflight →
+// {"pinned":[PinnedVolume],"stranded":[StrandedWorkload]}
 func (h *KubernetesHandler) RemoveNodePreflight(w http.ResponseWriter, r *http.Request) {
 	if !requireAdmin(w, r) {
 		return
@@ -747,7 +822,12 @@ func (h *KubernetesHandler) RemoveNodePreflight(w http.ResponseWriter, r *http.R
 	if pinned == nil {
 		pinned = []PinnedVolume{}
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"pinned": pinned})
+	stranded, err := h.listStranded(ctx, chiURLParam(r, "name"))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"pinned": pinned, "stranded": stranded})
 }
 
 // UncordonNode makes a node schedulable again and drops the nodewatch

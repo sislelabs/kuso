@@ -992,6 +992,12 @@ interface PinnedVolume {
   size?: string;
 }
 
+interface StrandedWorkload {
+  kind: "environment" | "addon";
+  project: string;
+  name: string;
+}
+
 // UncordonButton makes a cordoned node schedulable again.
 function UncordonButton({ node }: { node: string }) {
   const qc = useQueryClient();
@@ -1012,25 +1018,26 @@ function UncordonButton({ node }: { node: string }) {
 }
 
 // RemoveNodeButton: cordon → drain → delete, behind a typed-name
-// confirm. Data on node-local volumes is listed first; removing anyway
-// sends force=true.
+// confirm. Data on node-local volumes and workloads no other node may run
+// are listed first; removing anyway sends force=true.
 function RemoveNodeButton({ node }: { node: NodeSummary }) {
   const qc = useQueryClient();
   const [open, setOpen] = useState(false);
   const preflight = useQuery({
     queryKey: ["kubernetes", "nodes", node.name, "remove-preflight"],
     queryFn: () =>
-      api<{ pinned: PinnedVolume[] }>(
+      api<{ pinned?: PinnedVolume[]; stranded?: StrandedWorkload[] }>(
         `/api/kubernetes/nodes/${encodeURIComponent(node.name)}/remove-preflight`,
-      ).then((r) => r.pinned ?? []),
+      ),
     enabled: open,
     staleTime: 0,
   });
-  const pinned = preflight.data ?? [];
+  const pinned = preflight.data?.pinned ?? [];
+  const stranded = preflight.data?.stranded ?? [];
   const remove = useMutation({
     mutationFn: () =>
       api(
-        `/api/kubernetes/nodes/${encodeURIComponent(node.name)}/remove${pinned.length > 0 ? "?force=true" : ""}`,
+        `/api/kubernetes/nodes/${encodeURIComponent(node.name)}/remove${pinned.length + stranded.length > 0 ? "?force=true" : ""}`,
         { method: "POST", body: { force: false } },
       ),
     onSuccess: () => {
@@ -1086,6 +1093,21 @@ function RemoveNodeButton({ node }: { node: NodeSummary }) {
                 </ul>
               </div>
             ) : null}
+            {stranded.length > 0 && (
+              <div className="rounded-md border border-[var(--warning)]/30 bg-[var(--warning-subtle)] p-2">
+                <p className="text-xs font-medium text-[var(--warning)]">
+                  These may run only on {node.name}. Their pods will stay Pending until you change the placement:
+                </p>
+                <ul className="mt-1 space-y-0.5 font-mono text-xs">
+                  {stranded.map((s) => (
+                    <li key={`${s.kind}/${s.project}/${s.name}`} className="flex gap-2">
+                      <span className="truncate">{s.project} · {s.name}</span>
+                      <span className="text-[var(--text-tertiary)]">{s.kind}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
           </div>
         }
         typeToConfirm={node.name}

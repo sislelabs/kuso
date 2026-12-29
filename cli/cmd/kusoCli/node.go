@@ -554,9 +554,10 @@ control-plane node.
 If volumes store their data only on this node (local-path PVCs for
 addons or service volumes), the server refuses and lists them. Move or
 back them up first, or pass --accept-data-loss to remove the node anyway.
+It refuses the same way when a service or addon is placed on this node only.
 --force only skips graceful pod eviction during the drain.
 
---dry-run only lists the volumes that would be lost and changes nothing.`,
+--dry-run only lists what would be lost or left without a node, and changes nothing.`,
 	Example: `  kuso node remove worker-2
   kuso node remove worker-2 --host 10.0.0.5 --user root --ssh-key-file ~/.ssh/id_ed25519
   kuso node remove worker-2 --force
@@ -572,30 +573,23 @@ back them up first, or pass --accept-data-loss to remove the node anyway.
 		// Preflight before the prompt so the operator sees what would be
 		// stranded. Best-effort outside --dry-run: the remove call itself
 		// re-checks and refuses with the same list.
-		pinned, perr := nodeRemovePreflight(name)
+		found, perr := nodeRemovePreflight(name)
 		if nodeRemoveDryRun {
 			if perr != nil {
 				return fmt.Errorf("remove preflight: %w", perr)
 			}
-			if len(pinned) == 0 {
-				fmt.Printf("dry run: no volumes store data only on %s; removing it strands no data\n", name)
+			if found.empty() {
+				fmt.Printf("dry run: no volumes store data only on %s and every workload may run on another node\n", name)
 				return nil
 			}
-			var b strings.Builder
-			fmt.Fprintf(&b, "dry run: %d volume(s) store data only on %s and would be lost:", len(pinned), name)
-			formatPinnedVolumes(&b, pinned)
-			fmt.Println(b.String())
+			fmt.Println("dry run: " + found.describe(name))
 			return nil
 		}
-		if perr == nil && len(pinned) > 0 {
-			var b strings.Builder
-			fmt.Fprintf(&b, "%d volume(s) store data only on %s:", len(pinned), name)
-			formatPinnedVolumes(&b, pinned)
+		if perr == nil && !found.empty() {
 			if !nodeRemoveAcceptDataLoss {
-				b.WriteString("\nMove or back them up first, or re-run with --accept-data-loss to remove the node anyway.")
-				return errors.New(b.String())
+				return errors.New(found.describe(name) + "\nMove or back up the data and change the placements first, or re-run with --accept-data-loss to remove the node anyway.")
 			}
-			fmt.Fprintln(cmd.ErrOrStderr(), b.String())
+			fmt.Fprintln(cmd.ErrOrStderr(), found.describe(name))
 		}
 		prompt := fmt.Sprintf("Cordon, drain, and remove node %q from the cluster? Its workloads reschedule elsewhere.", name)
 		if nodeRemoveAcceptDataLoss {
@@ -616,7 +610,7 @@ back them up first, or pass --accept-data-loss to remove the node anyway.
 		}
 		resp, err := api.RemoveNode(name, req, nodeRemoveAcceptDataLoss)
 		if err == nil && resp.StatusCode() == http.StatusConflict {
-			if msg := pinnedVolumesConflict(resp.Body()); msg != "" {
+			if msg := removalConflict(name, resp.Body()); msg != "" {
 				return errors.New(msg)
 			}
 		}
@@ -670,37 +664,62 @@ func formatPinnedVolumes(b *strings.Builder, pinned []pinnedVolume) {
 	}
 }
 
-// pinnedVolumesConflict renders the server's 409 for node-local volumes, or
-// "" when the body isn't that shape.
-func pinnedVolumesConflict(body []byte) string {
-	var conflict struct {
-		Error  string         `json:"error"`
-		Pinned []pinnedVolume `json:"pinned"`
+// strandedWorkload is an environment or addon whose placement allows no
+// other node (handlers.StrandedWorkload).
+type strandedWorkload struct {
+	Kind    string `json:"kind"`
+	Project string `json:"project"`
+	Name    string `json:"name"`
+}
+
+type removalFindings struct {
+	Pinned   []pinnedVolume     `json:"pinned"`
+	Stranded []strandedWorkload `json:"stranded"`
+}
+
+func (f removalFindings) empty() bool { return len(f.Pinned)+len(f.Stranded) == 0 }
+
+func (f removalFindings) describe(node string) string {
+	var parts []string
+	if len(f.Pinned) > 0 {
+		var b strings.Builder
+		fmt.Fprintf(&b, "%d volume(s) store data only on %s and would be lost:", len(f.Pinned), node)
+		formatPinnedVolumes(&b, f.Pinned)
+		parts = append(parts, b.String())
 	}
-	if json.Unmarshal(body, &conflict) != nil || len(conflict.Pinned) == 0 {
+	if len(f.Stranded) > 0 {
+		var b strings.Builder
+		fmt.Fprintf(&b, "%d workload(s) may run only on %s, so their pods would stay Pending:", len(f.Stranded), node)
+		for _, s := range f.Stranded {
+			fmt.Fprintf(&b, "\n  %s  %s  %s", s.Project, s.Kind, s.Name)
+		}
+		parts = append(parts, b.String())
+	}
+	return strings.Join(parts, "\n")
+}
+
+// removalConflict renders the server's 409 for what the removal would break,
+// or "" when the body isn't that shape.
+func removalConflict(node string, body []byte) string {
+	var found removalFindings
+	if json.Unmarshal(body, &found) != nil || found.empty() {
 		return ""
 	}
-	var b strings.Builder
-	b.WriteString(strings.TrimSuffix(conflict.Error, ", or retry with force=true"))
-	formatPinnedVolumes(&b, conflict.Pinned)
-	b.WriteString("\nRe-run with --accept-data-loss to remove the node anyway.")
-	return b.String()
+	return found.describe(node) + "\nRe-run with --accept-data-loss to remove the node anyway."
 }
 
 // nodeRemovePreflight asks the server which volumes store data only on
-// the node.
-func nodeRemovePreflight(name string) ([]pinnedVolume, error) {
+// the node, and which workloads no other node may run.
+func nodeRemovePreflight(name string) (removalFindings, error) {
+	var out removalFindings
 	resp, err := api.NodeRemovePreflight(name)
 	if err := checkRespErr(resp, err); err != nil {
-		return nil, err
-	}
-	var out struct {
-		Pinned []pinnedVolume `json:"pinned"`
+		return out, err
 	}
 	if err := json.Unmarshal(resp.Body(), &out); err != nil {
-		return nil, fmt.Errorf("decode preflight: %w", err)
+		return out, fmt.Errorf("decode preflight: %w", err)
 	}
-	return out.Pinned, nil
+	return out, nil
 }
 
 var nodeUpdatesCmd = &cobra.Command{
