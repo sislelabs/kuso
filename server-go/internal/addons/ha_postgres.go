@@ -78,7 +78,7 @@ func HibernateHAPostgres(ctx context.Context, k *kube.Client, ns, fqn string) er
 // PurgeHAPostgres deletes an HA Postgres addon's CNPG Cluster and its
 // <fqn>-app password Secret. The chart marks both helm resource-policy:
 // keep, so an addon delete leaves them (and the replica PVCs they own)
-// running. Deleting the Cluster cascades its PVCs through their
+// behind. Deleting the Cluster cascades its PVCs through their
 // ownerReferences; dropping -app stops a re-add from adopting the old
 // password. No-op for an addon that never ran HA.
 func PurgeHAPostgres(ctx context.Context, k *kube.Client, ns, fqn string) error {
