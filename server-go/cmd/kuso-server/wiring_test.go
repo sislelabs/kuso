@@ -57,7 +57,7 @@ var wantLoops = map[string]map[string]string{
 		"updater":      "", "resume-pending-seeds": "", "addon-boot-heal": "", "db-outage-report": "", "secretguard": "",
 		"heartbeat": "", "preview-cleanup": "", "finalizer-sweep": "", "helm-history": "", "controlplane-backup-key": "", "ssh-keys": "",
 		"daily-cleanup": "", "log-partition-migration": "", "platformharden": "", "propagation-repair": "", "env-group-ops": "",
-		"rename-repair": "", "schedule-heal": "", "addon-mounts-repair": "", "trash-purge": "", "platform-manifests": "",
+		"rename-repair": "", "service-history": "", "schedule-heal": "", "addon-mounts-repair": "", "trash-purge": "", "platform-manifests": "",
 		"shared-env-keys-migration": "", "subscribed-addons-migration": "", "production-rule-notice": "",
 	},
 	clusterSingles: {
