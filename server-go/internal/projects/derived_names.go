@@ -1,6 +1,7 @@
 package projects
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"reflect"
@@ -781,6 +782,35 @@ func validateResources(res map[string]any, sc *kube.KusoScaleSpec) error {
 	if v := limits["cpu"]; v != nil && requests["cpu"] == nil {
 		if q, err := resource.ParseQuantity(fmt.Sprint(v)); err == nil && q.Cmp(resource.MustParse("100m")) < 0 {
 			return fmt.Errorf("%w: resources: autoscaling (scale.max above scale.min) asks for 100m CPU when no request is set, above the cpu limit (%s); set resources.requests.cpu, or raise resources.limits.cpu", ErrInvalid, q.String())
+		}
+	}
+	return nil
+}
+
+// checkDefaultLimits refuses a request above the limit the project's own
+// namespace gives a container that names none: Kubernetes fills that limit
+// in and then rejects the pod, so the new version never starts. What was
+// already stored is no reason to refuse an edit.
+func (s *Service) checkDefaultLimits(proj *kube.KusoProject, before, after map[string]any) error {
+	if proj == nil || proj.Spec.Quota == nil || proj.Spec.Quota.Enabled == nil || !*proj.Spec.Quota.Enabled ||
+		proj.Spec.Namespace == "" || proj.Spec.Namespace == s.Namespace || reflect.DeepEqual(before, after) {
+		return nil
+	}
+	requests, _ := after["requests"].(map[string]any)
+	limits, _ := after["limits"].(map[string]any)
+	for _, r := range []struct{ name, limit string }{
+		// The fallbacks are kusoproject's values.yaml.
+		{"cpu", cmp.Or(proj.Spec.Quota.DefaultPodCPULimit, "1")},
+		{"memory", cmp.Or(proj.Spec.Quota.DefaultPodMemoryLimit, "1Gi")},
+	} {
+		if requests[r.name] == nil || limits[r.name] != nil {
+			continue
+		}
+		request, err := resource.ParseQuantity(fmt.Sprint(requests[r.name]))
+		limit, lerr := resource.ParseQuantity(r.limit)
+		if err == nil && lerr == nil && request.Cmp(limit) > 0 {
+			return fmt.Errorf("%w: resources: the %s request (%s) is above the project's default %s limit (%s), which applies because resources.limits.%s is not set; set it to at least %s",
+				ErrInvalid, r.name, request.String(), r.name, limit.String(), r.name, request.String())
 		}
 	}
 	return nil

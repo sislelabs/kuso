@@ -657,6 +657,9 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		}
 		return nil, err
 	}
+	if err := s.checkDefaultLimits(proj, nil, resources); err != nil {
+		return nil, err
+	}
 	if err := validateScaleCeiling(scale, resources); err != nil {
 		return nil, err
 	}
@@ -3330,6 +3333,12 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		}
 		newRepoTokenSecret = secName
 	}
+	var limitsFrom *kube.KusoProject
+	if req.Resources != nil {
+		if limitsFrom, err = s.Kube.GetKusoProject(ctx, s.Namespace, project); err != nil {
+			return nil, fmt.Errorf("get project: %w", err)
+		}
+	}
 	var replayed []byte
 	mutate := func(svc *kube.KusoService) error {
 		before, undoable = inversePatch(req, svc.Spec)
@@ -3491,6 +3500,9 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		// set up before the rule existed keeps accepting unrelated edits.
 		if req.Scale != nil || req.Resources != nil {
 			if err := validateNewResources(resourcesBefore, svc.Spec.Resources, scaleBefore, svc.Spec.Scale); err != nil {
+				return err
+			}
+			if err := s.checkDefaultLimits(limitsFrom, resourcesBefore, svc.Spec.Resources); err != nil {
 				return err
 			}
 			if err := validateScaleCeiling(svc.Spec.Scale, svc.Spec.Resources); err != nil {

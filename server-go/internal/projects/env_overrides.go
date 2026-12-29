@@ -196,14 +196,24 @@ func (s *Service) PatchEnvOverrides(ctx context.Context, project, service, envNa
 			return nil, err
 		}
 	}
+	var limitsFrom *kube.KusoProject
+	if req.Set["resources"] != nil {
+		if limitsFrom, err = s.Kube.GetKusoProject(ctx, s.Namespace, project); err != nil {
+			return nil, fmt.Errorf("get project: %w", err)
+		}
+	}
 	short := kube.ServiceShort(project, svc.Name)
 	mu := s.lockService(project, short)
 	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, env.Name, func(e *kube.KusoEnvironment) error {
+		resourcesBefore := e.Spec.Resources
 		set, err := keptSetCommands(req.Set, &e.Spec)
 		if err != nil {
 			return err
 		}
 		if err := applySetFields(&e.Spec, set); err != nil {
+			return err
+		}
+		if err := s.checkDefaultLimits(limitsFrom, resourcesBefore, e.Spec.Resources); err != nil {
 			return err
 		}
 		o := kube.KusoEnvOverrides{}
