@@ -167,7 +167,7 @@ SANDBOX_MAX_USED_PCT="${KUSO_SANDBOX_MAX_USED_PCT:-80}"
 # docker_disk: prints "<free GB> <used %>" for the filesystem Docker
 # keeps images and volumes on (the VM disk on Docker Desktop).
 docker_disk() {
-  docker run --rm --entrypoint /bin/df "${KUSO_SANDBOX_K3S_IMAGE:-rancher/k3s:v1.36.6-k3s1}" -Pk / 2>/dev/null \
+  docker run --rm --entrypoint /bin/df "${KUSO_SANDBOX_K3S_IMAGE:-rancher/k3s:v1.36.8-k3s1}" -Pk / 2>/dev/null \
     | awk 'NR==2 { gsub("%","",$5); printf "%d %d\n", $4/1048576, $5 }'
 }
 

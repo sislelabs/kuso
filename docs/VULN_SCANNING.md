@@ -14,7 +14,7 @@ This file is the build spec AND the user doc. Sections marked _(contract)_ are b
 
 ### Scanning
 
-- A scan runs Trivy (`aquasec/trivy:0.76.2`, pinned by digest in code) as a Job in the `kuso` namespace. Never in a project namespace: project NetworkPolicies block registry egress there.
+- A scan runs Trivy (`aquasec/trivy:0.77.0`, pinned by digest in code) as a Job in the `kuso` namespace. Never in a project namespace: project NetworkPolicies block registry egress there.
 - Scans are keyed by **image digest**. The same digest is scanned at most once per 20h unless forced; a forced or nightly rescan re-evaluates against the latest Trivy DB, since new CVEs land on old images.
 - Global concurrency: **1** scan Job at a time (queue in Postgres). Job: `activeDeadlineSeconds: 600`, requests 200m/512Mi, limits 1 CPU/2Gi, drop ALL caps, `runAsNonRoot`, seccomp RuntimeDefault, `automountServiceAccountToken: false`, TTL 1h, `backoffLimit: 0`. Preferred node affinity away from `node-role.kubernetes.io/control-plane`.
 - Trivy DB is cached on a PVC `kuso-trivy-cache` (2Gi) in `kuso`, created on first use by the server.

@@ -23,6 +23,8 @@ FROM quay.io/operator-framework/helm-operator:v1.42.3@sha256:80e0787ff36e85129d7
 # one (~44 MB compressed) in the layer below. Remove it and flatten.
 USER 0
 RUN rm /usr/local/bin/helm-operator
+# The base tag is rebuilt rarely; take the package fixes released since.
+RUN microdnf upgrade -y --refresh && microdnf clean all
 
 FROM scratch
 COPY --from=base / /
