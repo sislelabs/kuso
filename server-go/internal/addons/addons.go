@@ -1225,6 +1225,7 @@ func revisionState(spec kube.KusoAddonSpec) UpdateAddonRequest {
 			Schedule:      &backup.Schedule,
 			RetentionDays: &backup.RetentionDays,
 			Bucket:        &backup.Bucket,
+			Exempt:        &backup.Exempt,
 		},
 		Pooler: &AddonPoolerPatch{
 			Enabled:         &pooler.Enabled,

@@ -657,6 +657,9 @@ func (s *Service) Update(ctx context.Context, project, service, name string, req
 			cr.Spec.ConcurrencyPolicy = *req.ConcurrencyPolicy
 		}
 		if req.ActiveDeadlineSeconds != nil {
+			if *req.ActiveDeadlineSeconds < 0 {
+				return errNegativeDeadline
+			}
 			cr.Spec.ActiveDeadlineSeconds = *req.ActiveDeadlineSeconds
 		}
 		if req.StartingDeadlineSeconds != nil {
@@ -674,6 +677,8 @@ func (s *Service) Update(ctx context.Context, project, service, name string, req
 	s.recordRevision(ctx, project, fqn, "cron.update", updateSummary(fields), fields, updated)
 	return updated, nil
 }
+
+var errNegativeDeadline = fmt.Errorf("%w: activeDeadlineSeconds can't be negative; 0 means no deadline", ErrInvalid)
 
 // maxCronJobNameLen is kube's CronJob name limit: the controller appends
 // an 11-character suffix to name each Job, and the result must fit 63.
@@ -1109,6 +1114,9 @@ func (s *Service) updateProject(ctx context.Context, project, name string, req U
 			cr.Spec.ConcurrencyPolicy = *req.ConcurrencyPolicy
 		}
 		if req.ActiveDeadlineSeconds != nil {
+			if *req.ActiveDeadlineSeconds < 0 {
+				return errNegativeDeadline
+			}
 			cr.Spec.ActiveDeadlineSeconds = *req.ActiveDeadlineSeconds
 		}
 		if req.StartingDeadlineSeconds != nil {
