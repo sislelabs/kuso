@@ -93,8 +93,14 @@ func GenerateJTI() (string, error) {
 // silently piping an HTML error page into sh), -sS shows errors but
 // no progress meter, -L follows redirects in case kuso sits behind a
 // reverse proxy.
-func BuildOneLiner(publicURL, jti string) string {
+//
+// pin (CertKeyPin, "" for none) makes curl refuse any other TLS key, and is
+// handed to the script so its register call does the same.
+func BuildOneLiner(publicURL, jti, pin string) string {
 	publicURL = strings.TrimRight(publicURL, "/")
+	if pin != "" {
+		return fmt.Sprintf("curl -fsSL --pinnedpubkey '%[3]s' %[1]s/bootstrap?token=%[2]s | sudo sh -s -- '%[3]s'", publicURL, jti, pin)
+	}
 	return fmt.Sprintf("curl -fsSL %s/bootstrap?token=%s | sudo sh", publicURL, jti)
 }
 
@@ -250,6 +256,7 @@ set -eu
 
 KUSO_URL='{{.PublicURL}}'
 KUSO_TOKEN='{{.JTI}}'
+KUSO_PIN="${1:-}"
 
 log() { printf '\033[1;36m[kuso]\033[0m %s\n' "$*" >&2; }
 err() { printf '\033[1;31m[kuso]\033[0m %s\n' "$*" >&2; }
@@ -339,14 +346,20 @@ while [ "$ATTEMPT" -lt "$MAX_ATTEMPTS" ]; do
   # ingress redirects to https://. Server-side fix is in publicBaseURL;
   # this catches the same problem if a sysadmin pins the wrong scheme.
   # No -f: curl prints the status (000 without a response) either way.
-  HTTP_CODE=$(curl -sSL -o "$TMPF" -w '%{http_code}' \
+  CURL_RC=0
+  HTTP_CODE=$(curl -sSL ${KUSO_PIN:+--pinnedpubkey "$KUSO_PIN"} -o "$TMPF" -w '%{http_code}' \
     -X POST -H 'Content-Type: application/json' \
     --max-time 30 \
     --data "$PAYLOAD" \
-    "$REGISTER_URL" 2>/dev/null || true)
+    "$REGISTER_URL" 2>/dev/null) || CURL_RC=$?
   HTTP_CODE="${HTTP_CODE:-000}"
   RESPONSE=$(cat "$TMPF" 2>/dev/null || true)
   rm -f "$TMPF"
+  if [ "$CURL_RC" = 90 ]; then
+    err "$KUSO_URL presented a different TLS key than the join command names; not joining"
+    err "if its certificate was just renewed, make a new join command"
+    exit 7
+  fi
   case "$HTTP_CODE" in
     2*)
       break

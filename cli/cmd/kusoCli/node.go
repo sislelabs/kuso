@@ -52,7 +52,8 @@ The new VM runs:
 
 That command detects facts (arch / cloud / instance type), redeems the
 token, and runs the standard k3s agent install. The token is consumed
-on first use; replays return 410.`,
+on first use; replays return 410. When the kuso URL serves the cluster's
+own certificate, the command also pins its key (--pinnedpubkey).`,
 	Example: `  kuso node add-token --region eu
   kuso node add-token --label tier=premium --label gpu=true --ttl 30m
   kuso node add-token --name worker-2 --region eu -o json`,
