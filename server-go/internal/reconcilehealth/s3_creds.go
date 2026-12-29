@@ -128,11 +128,10 @@ func (s *Scanner) s3ConnHoldsRoot(ctx context.Context, a *kube.KusoAddon) (Issue
 		Kind:      KindS3ConnHoldsRoot,
 		Severity:  SeverityWarning,
 		Summary:   "S3 addon hands MinIO's root key to every subscribed service and preview.",
-		Detail: "The addon predates bucket-scoped credentials. Any pod, preview or log that saw " +
-			a.Name + "-conn holds full admin over this MinIO. A scoped key reaches only S3_BUCKET: " +
-			"if the app uses other buckets on this MinIO, keep root until it doesn't.",
+		Detail: "The addon predates app keys without admin rights. Any pod, preview or log that saw " +
+			a.Name + "-conn holds full admin over this MinIO. The new key reaches every bucket the app uses there, without admin rights.",
 		Action: ActionNone,
-		Fix: "Rotate to a bucket-scoped key and a new root password, then restart the services using " +
+		Fix: "Rotate to an app key and a new root password, then restart the services using " +
 			a.Name + "-conn.",
 		RunbookCmd: fmt.Sprintf("kuso project addon s3 rotate-credentials %s %s --root", project, short),
 	}, true

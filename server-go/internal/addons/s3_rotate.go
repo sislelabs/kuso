@@ -29,7 +29,7 @@ import (
 // credentials moves its apps off the MinIO root key.
 //
 // Rotation is two-phase so no running app loses access mid-flight:
-//  1. RotateS3Credentials creates a new bucket-scoped user in MinIO (a
+//  1. RotateS3Credentials creates a new app user in MinIO (no admin rights) (a
 //     Job using the root Secret), and only once it exists writes the new
 //     key into <addon>-conn, remembering the old key in an annotation.
 //     Apps pick the new key up on their next restart.
@@ -47,8 +47,10 @@ const (
 	s3RootSuffix     = "-root"
 	s3ReadOnlySuffix = "-readonly"
 	s3RoleLabel      = "kuso.sislelabs.com/role"
-	// rwPolicyJSON must match the chart's (kusoaddon/templates/s3.yaml).
-	s3RWPolicyFmt = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket","s3:ListBucketMultipartUploads","s3:ListBucketVersions"],"Resource":["arn:aws:s3:::%s"]},{"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion","s3:GetObjectTagging","s3:PutObject","s3:PutObjectTagging","s3:DeleteObject","s3:DeleteObjectVersion","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::%s/*"]}]}`
+	// s3RWPolicy must match the chart's (kusoaddon/templates/s3.yaml). A MinIO
+	// serves one addon, so the app key reaches every bucket on it, including
+	// ones the app creates, but none of MinIO's admin API.
+	s3RWPolicy = `{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:ListAllMyBuckets","s3:CreateBucket","s3:GetBucketLocation","s3:ListBucket","s3:ListBucketMultipartUploads","s3:ListBucketVersions"],"Resource":["arn:aws:s3:::*"]},{"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion","s3:GetObjectTagging","s3:PutObject","s3:PutObjectTagging","s3:DeleteObject","s3:DeleteObjectVersion","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::*/*"]}]}`
 )
 
 // s3AdminImage gets the MinIO root credentials. Same image as the chart's
@@ -109,7 +111,7 @@ func (s *Service) ownedS3Addon(ctx context.Context, project, name string) (*kube
 	return a, s.nsFor(ctx, project), nil
 }
 
-// RotateS3Credentials mints a new bucket-scoped app user and swaps it
+// RotateS3Credentials mints a new app user and swaps it
 // into the addon's conn Secret. See the file comment.
 func (s *Service) RotateS3Credentials(ctx context.Context, project, name string, opts S3RotateOptions) (*S3RotateResult, error) {
 	return s.rotateS3Credentials(ctx, project, name, opts, false)
@@ -174,7 +176,7 @@ func (s *Service) rotateS3Credentials(ctx context.Context, project, name string,
 
 	res := &S3RotateResult{AccessKeyID: newKey, PreviousWasRoot: wasRoot}
 	if wasRoot {
-		res.Message = "conn Secret now holds a bucket-scoped user instead of MinIO root. MinIO restarts once to read root from " + root.Name + ". Restart the services that use " + connName + "."
+		res.Message = "conn Secret now holds an app key without admin rights instead of MinIO root. MinIO restarts once to read root from " + root.Name + ". Restart the services that use " + connName + "."
 	} else {
 		res.PreviousAccessKeyID = oldKey
 		res.Message = "restart the services that use " + connName + ", then revoke the previous key"
@@ -232,11 +234,10 @@ func (s *Service) swapS3AppKey(ctx context.Context, ch *credentialChange, ns str
 			return err
 		}
 	}
-	bucket := string(conn.Data["S3_BUCKET"])
 	env := []corev1.EnvVar{
 		{Name: "MINIO_HOST", Value: a.Name},
-		{Name: "BUCKET", Value: bucket},
-		{Name: "RW_POLICY_JSON", Value: fmt.Sprintf(s3RWPolicyFmt, bucket, bucket)},
+		{Name: "BUCKET", Value: string(conn.Data["S3_BUCKET"])},
+		{Name: "RW_POLICY_JSON", Value: s3RWPolicy},
 	}
 	if err := s.runS3AdminJob(ctx, ns, a, "rotate", s3RotateScript, root.Name, env, map[string][]byte{
 		"NEW_KEY": []byte(newKey), "NEW_SECRET": []byte(ch.get(credKeyNew)),

@@ -39,7 +39,7 @@
   preview mounts used to carry the MinIO ROOT key. Now:
     <name>-root      MinIO root. Only MinIO itself, the init Job and the
                      backup CronJob read it.
-    <name>-conn      an app user whose policy covers S3_BUCKET only.
+    <name>-conn      an app user: every bucket on this MinIO, no admin API.
     <name>-readonly  a read-only user on S3_BUCKET, same key names as
                      -conn, for consumers that must not write (previews).
   All three are minted once and read back with lookup, never rotated by a
@@ -247,7 +247,7 @@ data:
   AWS_REGION: {{ "us-east-1" | b64enc | quote }}
 ---
 {{/*
-  Init Job: creates the bucket, the bucket-scoped read-write and read-only
+  Init Job: creates the bucket, the app (read-write) and read-only
   policies, and the app + read-only users. Every step is idempotent (mb
   --ignore-existing, policy create overwrites, user add re-sets the same
   secret), and it never writes a Secret.
@@ -320,7 +320,7 @@ spec:
 
           RW_POLICY="kuso-rw-${BUCKET}"
           RO_POLICY="kuso-ro-${BUCKET}"
-          printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket","s3:ListBucketMultipartUploads","s3:ListBucketVersions"],"Resource":["arn:aws:s3:::%s"]},{"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion","s3:GetObjectTagging","s3:PutObject","s3:PutObjectTagging","s3:DeleteObject","s3:DeleteObjectVersion","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::%s/*"]}]}\n' "${BUCKET}" "${BUCKET}" > /tmp/rw.json
+          printf '%s\n' '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:ListAllMyBuckets","s3:CreateBucket","s3:GetBucketLocation","s3:ListBucket","s3:ListBucketMultipartUploads","s3:ListBucketVersions"],"Resource":["arn:aws:s3:::*"]},{"Effect":"Allow","Action":["s3:GetObject","s3:GetObjectVersion","s3:GetObjectTagging","s3:PutObject","s3:PutObjectTagging","s3:DeleteObject","s3:DeleteObjectVersion","s3:AbortMultipartUpload","s3:ListMultipartUploadParts"],"Resource":["arn:aws:s3:::*/*"]}]}' > /tmp/rw.json
           printf '{"Version":"2012-10-17","Statement":[{"Effect":"Allow","Action":["s3:GetBucketLocation","s3:ListBucket"],"Resource":["arn:aws:s3:::%s"]},{"Effect":"Allow","Action":["s3:GetObject"],"Resource":["arn:aws:s3:::%s/*"]}]}\n' "${BUCKET}" "${BUCKET}" > /tmp/ro.json
           # ensure_user AK SK POLICY: create/refresh the user and make
           # sure the policy is attached. attach errors when it already
@@ -343,7 +343,7 @@ spec:
           else
             ensure_user "${APP_KEY}" "${APP_SECRET}" "${RW_POLICY}" rw
             ensure_user "${RO_KEY}" "${RO_SECRET}" "${RO_POLICY}" ro
-            echo "==> bucket-scoped app and read-only users ready"
+            echo "==> app and read-only users ready"
           fi
       env:
         - { name: BUCKET, value: {{ .bucket | quote }} }

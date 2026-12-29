@@ -23,12 +23,12 @@ var addonS3RotateRoot, addonS3RotateYes, addonS3RevokeYes bool
 
 var addonS3RotateCmd = &cobra.Command{
 	Use:   "rotate-credentials <project> <addon>",
-	Short: "Give the addon's conn Secret a new bucket-scoped key",
-	Long: `Creates a new MinIO user limited to the addon's bucket and writes its
-key into <addon>-conn. Services pick it up on their next restart.
+	Short: "Give the addon's conn Secret a new app key",
+	Long: `Creates a new MinIO user that reaches every bucket on this addon but has no
+admin rights, and writes its key into <addon>-conn. Services pick it up on their next restart.
 
 Addons created before scoped credentials still hand MinIO's root key to
-every subscribed service; rotating once moves them to a scoped user (MinIO
+every subscribed service; rotating once moves them to an app user (MinIO
 restarts once to read root from <addon>-root).
 
 Otherwise the old key keeps working until you run revoke-previous, so
@@ -37,8 +37,7 @@ restart the services that use the addon first.
 --root also replaces the MinIO root password (MinIO restarts once), so
 root keys that leaked while apps held them stop working. On an addon that
 still hands out root, every subscribed service loses access until it is
-restarted onto the new scoped key. Apps that use buckets other than the
-addon's own need root and break under a scoped key: don't rotate those.`,
+restarted onto the new key.`,
 	Args: cobra.ExactArgs(2),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
