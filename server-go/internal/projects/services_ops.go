@@ -564,7 +564,9 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	// A clone token supplied on create (GitLab token, GitHub PAT), alone or
 	// inside the URL, is stored in a per-service Secret,
 	// but only once every validation below has passed.
-	repoURL, repoLogin = repoLogin.OutOf(repoURL)
+	if repoURL, repoLogin, err = takeRepoLogin(repoURL, repoLogin.Token); err != nil {
+		return nil, err
+	}
 	storeToken := repoLogin.Token != ""
 
 	scale, err := newServiceScale(req, createVolumes)
@@ -3260,7 +3262,9 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 	repoLogin := kube.RepoLogin{}
 	if req.Repo != nil {
 		repo := *req.Repo
-		repo.URL, repoLogin = kube.RepoLogin{Token: repo.Token}.OutOf(repo.URL)
+		if repo.URL, repoLogin, err = takeRepoLogin(repo.URL, repo.Token); err != nil {
+			return nil, err
+		}
 		repo.Token = repoLogin.Token
 		req.Repo = &repo
 	}
@@ -3764,7 +3768,7 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 		// doesn't supply a new token (e.g. changing the branch) — but
 		// only on the same host: git offers the credential to whoever
 		// answers 401, so a token must not follow the repo elsewhere.
-		if svc.Spec.Repo != nil && sameRepoHost(svc.Spec.Repo.URL, effURL) {
+		if svc.Spec.Repo != nil && sameRepoHost(svc.Spec.Repo.URL, effURL) && !dropsTLS(svc.Spec.Repo.URL, effURL) {
 			ref.TokenSecret = svc.Spec.Repo.TokenSecret
 		}
 		// A newly-supplied token was stored before the retry loop;
@@ -3797,6 +3801,24 @@ func editsSameRepo(old, next *kube.KusoRepoRef, accessChanged bool) bool {
 		return false
 	}
 	return accessChanged || old.URL != next.URL || old.DefaultBranch != next.DefaultBranch || cmp.Or(old.Path, ".") != cmp.Or(next.Path, ".")
+}
+
+// takeRepoLogin splits the credentials out of a repo URL. They are put back
+// into one to clone, so nothing in them may end the userinfo early and name
+// another host.
+func takeRepoLogin(repoURL, token string) (string, kube.RepoLogin, error) {
+	clean, login := kube.RepoLogin{Token: token}.OutOf(repoURL)
+	if login.Token != token && strings.ContainsAny(login.User+login.Token, "/?#\\@ \t\r\n\"'`$") {
+		return "", kube.RepoLogin{}, fmt.Errorf("%w: the user name or token in the repo URL holds characters a URL can't carry; give the URL without them and the token separately", ErrInvalid)
+	}
+	return clean, login, nil
+}
+
+// dropsTLS: a stored token was given for https and must not start to travel
+// in the clear because the URL was edited.
+func dropsTLS(from, to string) bool {
+	plain := func(u string) bool { return strings.HasPrefix(strings.ToLower(strings.TrimSpace(u)), "http://") }
+	return plain(to) && !plain(from)
 }
 
 func patchVolumes(svc *kube.KusoService, volumes []VolumePatch) error {

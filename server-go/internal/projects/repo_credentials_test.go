@@ -2,6 +2,7 @@ package projects
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -54,4 +55,13 @@ func TestRepoURLCredentialsGoToTheSecret(t *testing.T) {
 	}
 	svc, err = patch("https://gitlab.com/x/y", "glpat")
 	check("set a token", svc, err, "https://gitlab.com/x/y", "", "glpat")
+
+	// The stored token must not follow the repo onto plain http, and
+	// credentials that would change the URL's host are refused.
+	if svc, err = patch("http://gitlab.com/x/y", ""); err != nil || svc.Spec.Repo.TokenSecret != "" {
+		t.Fatalf("https to http kept the token: %v, %+v", err, svc)
+	}
+	if _, err = patch("https://evil.example#:tok@gitlab.com/x/y", ""); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("credentials naming a host: %v", err)
+	}
 }
