@@ -42,7 +42,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_UPTIME_EXTERNAL_URL` | unset | Public URL to probe from inside the cluster. Leave unset where a pod can't reach its own public address. |
 | `KUSO_UPTIME_INGRESS_URL` | discovered | Traefik base URL for the ingress probe. |
 | `KUSO_HEALTH_DISABLED` | off | `true` stops crash, disk and platform alerts. |
-| `KUSO_AUTO_REMEDIATE` | off | `true` applies reconcile fixes that keep data and cause no downtime. |
+| `KUSO_AUTO_REMEDIATE` | off | `true` applies reconcile fixes that keep data and cause no downtime. It stops after three attempts at one problem and sends a notification. |
 | `KUSO_PLATFORM_HARDEN_DISABLED` | off | `true` leaves probe and resource floors of Traefik, cert-manager and the operator alone. |
 | `KUSO_NODEWATCH_EVICT_AFTER` | `60s` | How long a node may be unreachable before its stateless service pods are moved. Waits for Kubernetes when most nodes are unreachable or no other node can take them. `off` leaves it to Kubernetes. |
 | `KUSO_VULNSCAN_DISABLED` | off | `true` stops vulnerability scanning and addon image updates. |
@@ -69,7 +69,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_ADMIN_EMAIL` | unset | Email of the seeded admin. |
 | `KUSO_ADMIN_PASSWORD_FILE` | unset | File holding the admin password. Seeds the account once. |
 | `KUSO_ADMIN_PASSWORD` | unset | The same from the environment; the file wins. |
-| `KUSO_ADMIN_PASSWORD_FORCE_RESET` | off | `true` re-applies the configured password at boot. Remove it afterwards. |
+| `KUSO_ADMIN_PASSWORD_FORCE_RESET` | off | `true` re-applies the configured password at boot and ends that admin's sessions. Remove it afterwards. |
 | `KUSO_PROMOTE_USER` | unset | Adds this user to the admin group at every boot. Remove it afterwards. |
 | `KUSO_OAUTH_BOOTSTRAP_ADMIN` | automatic | `true` or `false` decides whether the first OAuth login becomes admin. Unset allows it only when no password admin exists. |
 | `KUSO_JWT_PREVIOUS_SECRETS` | unset | Comma-separated old signing secrets that stay valid during a rotation. |
