@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"sort"
 	"testing"
 )
@@ -15,8 +16,8 @@ import (
 // vanished on write.
 func TestRepoSchemaMatchesGoStruct(t *testing.T) {
 	t.Parallel()
-	want := jsonTagNames(KusoRepoRef{})
-	sort.Strings(want)
+	fields := jsonTagNames(KusoRepoRef{})
+	sort.Strings(fields)
 
 	cases := []struct{ crd, field string }{
 		{"application.kuso.sislelabs.com_kusoservices.yaml", "repo"},
@@ -33,6 +34,11 @@ func TestRepoSchemaMatchesGoStruct(t *testing.T) {
 			}
 			props := specObjectProperties(t, raw, c.field)
 			sort.Strings(props)
+			want := fields
+			if c.field == "defaultRepo" {
+				// Submodule access is granted per service, never project-wide.
+				want = slices.DeleteFunc(slices.Clone(fields), func(f string) bool { return f == "privateSubmodules" })
+			}
 			if !reflect.DeepEqual(props, want) {
 				t.Errorf("%s spec.%s properties diverge from kube.KusoRepoRef json tags.\n  CRD declares: %v\n  Go struct:    %v", c.crd, c.field, props, want)
 			}
