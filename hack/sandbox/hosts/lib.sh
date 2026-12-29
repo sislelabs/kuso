@@ -133,12 +133,13 @@ trust_acme() {
 run_installer() {
   local version="$1" script skip=()
   shift
-  [[ "$DOCKER_ARCH" == amd64 ]] || skip=(-e KUSO_SKIP_ARCH_CHECK=1)
   script="${STATE_DIR}/www/releases/${version}/install.sh"
   if [[ ! -f "$script" ]]; then
     script="${STATE_DIR}/install-${version}.sh"
     git -C "$REPO_ROOT" show "${version}:hack/install.sh" > "$script"
   fi
+  # Installers up to v0.62 refuse arm64.
+  [[ "$DOCKER_ARCH" == amd64 ]] || grep -q KUSO_PLATFORM= "$script" || skip=(-e KUSO_SKIP_ARCH_CHECK=1)
   docker exec -i ${skip[@]+"${skip[@]}"} "$NODE" bash -s -- --domain "$DOMAIN" --email ops@e2e.kusotest "$@" < "$script"
 }
 

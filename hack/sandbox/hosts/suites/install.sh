@@ -24,7 +24,7 @@ install_main() {
   hosts_install
   check "it found the server's address and checked DNS" grep -q "DNS check OK (${DOMAIN}" "$out"
   check "it verified the signed release" grep -q "release ${CANDIDATE} verified" "$out"
-  check "no warnings" bash -c '! grep -E "1;33m==>" "$1" | grep -vE "unsupported CPU|LE staging"' _ "$out"
+  check "no warnings" bash -c '! grep -E "1;33m==>" "$1" | grep -v "LE staging"' _ "$out"
   check "every pod settles" eventually 240 all_settled
   unsettled
 
@@ -68,7 +68,7 @@ hosts_secrets() {
   node_kubectl -n kuso get secrets -o json | jq -S '[.items[] | select(.type != "helm.sh/release.v1") | {(.metadata.name): .data}] | add' | shasum
 }
 hosts_reset_password() {
-  docker exec -i -e KUSO_ADMIN_PASSWORD=another-password-1 -e KUSO_SKIP_ARCH_CHECK=1 "$NODE" \
+  docker exec -i -e KUSO_ADMIN_PASSWORD=another-password-1 "$NODE" \
     bash -s -- --domain "$DOMAIN" --email ops@e2e.kusotest < "${STATE_DIR}/www/releases/${CANDIDATE}/install.sh" || return 1
   hk_login another-password-1 && ! hk_login "$1"
 }

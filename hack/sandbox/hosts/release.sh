@@ -54,9 +54,13 @@ dry()  { :; }
 DRY_RUN=0
 CURRENT="$(tr -d '[:space:]' < server-go/internal/version/VERSION)"
 [[ "$VERSION" != - ]] || VERSION="$CURRENT"
+# It reads earlier manifests from git; the copy has no history of its own.
+GIT_DIR="$(git -C "$REPO_ROOT" rev-parse --absolute-git-dir)"
+export GIT_DIR GIT_WORK_TREE="$TREE"
 section '^if \[\[ "\$CURRENT" != "\$VERSION" \]\]; then$' '^# ---- '
 # shellcheck disable=SC1090,SC1091
 source "${OUT}.part.sh"
+unset GIT_DIR GIT_WORK_TREE
 cp hack/install.sh server-go/internal/installscripts/scripts/install.sh
 OPERATOR_VERSION="$(sed -nE 's/^KUSO_VERSION="\$\{KUSO_VERSION:-([^}]+)\}"$/\1/p' hack/install.sh)"
 
@@ -93,12 +97,21 @@ docker() {
     digest="$(curl -fsSI "http://localhost:${KUSO_HOSTS_REGISTRY_PORT}/v2/${name%%:*}/manifests/${name##*:}" \
       -H 'Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json, application/vnd.docker.distribution.manifest.list.v2+json' \
       | tr -d '\r' | sed -nE 's/^[Dd]ocker-[Cc]ontent-[Dd]igest: //p')"
-    printf '{"digest":"%s"}\n' "$digest"
+    printf '{"digest":"%s","manifests":[{"platform":{"os":"linux","architecture":"%s"}}]}\n' "$digest" "$ARCH"
     return 0
   fi
   command docker "$@"
 }
-# What release.sh has worked out before it gets to the assets.
+ARCH="$(command docker version -f '{{.Server.Arch}}')"
+# What release.sh has worked out before it gets to the assets. Images are
+# built for this machine only. Releases up to v0.62 have no such check.
+if grep -q '^RELEASE_PLATFORMS=' hack/release.sh; then
+  section '^RELEASE_PLATFORMS=' '^# ---- '
+  # shellcheck disable=SC1090,SC1091
+  source "${OUT}.part.sh"
+  RELEASE_PLATFORMS=("linux/${ARCH}")
+  export RELEASE_PLATFORM_LIST="linux/${ARCH}"
+fi
 KUSO_RELEASE_IMAGE=ghcr.io/sislelabs/kuso-server-go
 OPERATOR_IMAGE=ghcr.io/sislelabs/kuso-operator
 UPDATER_IMAGE=ghcr.io/sislelabs/kuso-updater

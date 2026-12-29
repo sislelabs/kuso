@@ -208,9 +208,9 @@ another /24 when 192.168.213.0/24 is taken.
 - **Kubelet eviction thresholds are lowered to 1%**, as above.
 - **The public IP.** `api.ipify.org` answers with the container's address.
 - **`/etc/hosts`** is unmounted from Docker at boot, so the installer can rename it.
-- **On arm64**, `KUSO_SKIP_ARCH_CHECK=1`, and the previous release is rebuilt from its git
-  tag: the published images are amd64 only. On amd64 `upgrade` starts from the published
-  ones. The old server gets this run's CA, key and `KUSO_UPDATE_CHANNEL=canary`.
+- **On arm64** the previous release is rebuilt from its git tag, because the images published
+  up to v0.62 are amd64 only (its installer gets `KUSO_SKIP_ARCH_CHECK=1`). On amd64
+  `upgrade` starts from the published ones. The old server gets this run's CA, key and `KUSO_UPDATE_CHANNEL=canary`.
 
 ## Troubleshooting
 
