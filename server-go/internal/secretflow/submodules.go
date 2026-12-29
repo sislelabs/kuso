@@ -16,13 +16,15 @@ import (
 // uses already. An entry carries its host (kube.SubmoduleRepos), so one that
 // was allowed before stays the same repo wherever the service's own points.
 func (g *guard) submodules(ctx context.Context, ns, project string, cur, next *unstructured.Unstructured) error {
-	before, after, err := decode2[kube.KusoService](cur, next)
+	fresh, err := submodulesOf(next)
 	if err != nil {
 		return fmt.Errorf("check the private submodules: %w", err)
 	}
-	fresh := submodulesOf(after)
-	had := submodulesOf(before)
-	fresh = slices.DeleteFunc(slices.Clone(fresh), func(r string) bool { return slices.Contains(had, r) })
+	had, err := submodulesOf(cur)
+	if err != nil {
+		return fmt.Errorf("check the private submodules: %w", err)
+	}
+	fresh = slices.DeleteFunc(fresh, func(r string) bool { return slices.Contains(had, r) })
 	c := callerOf(ctx)
 	if len(fresh) == 0 || c.AnyRepo != nil && c.AnyRepo(ctx) {
 		return nil
@@ -40,11 +42,12 @@ func (g *guard) submodules(ctx context.Context, ns, project string, cur, next *u
 	return nil
 }
 
-func submodulesOf(s *kube.KusoService) []string {
-	if s == nil || s.Spec.Repo == nil {
-		return nil
+func submodulesOf(service *unstructured.Unstructured) ([]string, error) {
+	if service == nil {
+		return nil, nil
 	}
-	return s.Spec.Repo.PrivateSubmodules
+	list, _, err := unstructured.NestedStringSlice(service.Object, "spec", "repo", "privateSubmodules")
+	return list, err
 }
 
 // projectRepos are the identities of the repos project builds from or was
