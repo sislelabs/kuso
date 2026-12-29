@@ -549,6 +549,20 @@ func (c *Cache) ListPodsByLabel(sel labels.Selector) ([]*corev1.Pod, bool) {
 // app.kubernetes.io/instance=instance (one env's pods), via the index.
 // (nil, false) when the cache is cold. Shared pointers: don't mutate.
 func (c *Cache) ListPodsByInstance(namespace, instance string) ([]*corev1.Pod, bool) {
+	all, ok := c.podsOfInstance(namespace, instance)
+	if !ok {
+		return nil, false
+	}
+	out := make([]*corev1.Pod, 0, len(all))
+	for _, p := range all {
+		if p.Status.Phase != corev1.PodSucceeded && p.Status.Phase != corev1.PodFailed {
+			out = append(out, p)
+		}
+	}
+	return out, true
+}
+
+func (c *Cache) podsOfInstance(namespace, instance string) ([]*corev1.Pod, bool) {
 	if c == nil || c.podInformer == nil || c.podSynced == nil || !c.podSynced() {
 		return nil, false
 	}
@@ -558,7 +572,7 @@ func (c *Cache) ListPodsByInstance(namespace, instance string) ([]*corev1.Pod, b
 	}
 	out := make([]*corev1.Pod, 0, len(objs))
 	for _, o := range objs {
-		if p, ok := o.(*corev1.Pod); ok && p.Status.Phase != corev1.PodSucceeded && p.Status.Phase != corev1.PodFailed {
+		if p, ok := o.(*corev1.Pod); ok {
 			out = append(out, p)
 		}
 	}

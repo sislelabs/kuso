@@ -8,7 +8,7 @@ export function useKubeEvents(namespace: string, enabled: boolean) {
     queryKey: ["kubernetes", "events", namespace],
     queryFn: () => listKubeEvents(namespace),
     enabled,
-    // Server caches cluster reads for 30s; polling faster buys nothing.
+    // The server reads events at most every 10s.
     refetchInterval: 30_000,
   });
 }

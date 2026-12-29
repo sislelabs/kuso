@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"fmt"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -483,21 +485,28 @@ func (h *KubernetesHandler) requireEnvAccessAnyNS(ctx context.Context, w http.Re
 	return ns, true
 }
 
+// findEnv looks in the informer first. It can lag behind an env created a
+// moment ago, so a miss is asked again live.
 func (h *KubernetesHandler) findEnv(ctx context.Context, envName string) (*kube.KusoEnvironment, string) {
-	if e, err := h.Kube.GetKusoEnvironment(ctx, h.Namespace, envName); err == nil && e != nil {
-		return e, h.Namespace
+	namespaces := []string{h.Namespace}
+	if projs, err := h.Kube.ListKusoProjects(ctx, h.Namespace); err == nil {
+		for _, p := range projs {
+			if ns := p.Spec.Namespace; ns != "" && !slices.Contains(namespaces, ns) {
+				namespaces = append(namespaces, ns)
+			}
+		}
 	}
-	projs, err := h.Kube.ListKusoProjects(ctx, h.Namespace)
-	if err != nil {
-		return nil, ""
-	}
-	seen := map[string]bool{h.Namespace: true}
-	for _, p := range projs {
-		ns := p.Spec.Namespace
-		if ns == "" || seen[ns] {
+	for _, ns := range namespaces {
+		u, err := lookupCR(ctx, h.Kube, kube.GVREnvironments, ns, envName)
+		if err != nil {
 			continue
 		}
-		seen[ns] = true
+		var e kube.KusoEnvironment
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &e); err == nil {
+			return &e, ns
+		}
+	}
+	for _, ns := range namespaces {
 		if e, err := h.Kube.GetKusoEnvironment(ctx, ns, envName); err == nil && e != nil {
 			return e, ns
 		}
