@@ -131,11 +131,14 @@ func (h *AuthHandler) Login(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
-	if !user.IsActive {
-		writeErr(w, http.StatusUnauthorized, "unauthorized")
-		return
-	}
-	if err := auth.VerifyPassword(user.Password, req.Password); err != nil {
+	switch wrong := auth.VerifyPassword(user.Password, req.Password) != nil; {
+	case wrong || !user.IsActive:
+		msg := "wrong password"
+		if !wrong {
+			msg = "correct password, disabled account"
+		}
+		// In the background: the extra time would tell that the account exists.
+		go h.auditFailedLogin(context.WithoutCancel(ctx), user.ID, msg+", from "+clientIP(r))
 		writeErr(w, http.StatusUnauthorized, "unauthorized")
 		return
 	}
@@ -223,6 +226,17 @@ func (h *AuthHandler) auditLogin(ctx context.Context, userID, action, msg string
 		return
 	}
 	h.Audit.Log(ctx, audit.Entry{User: userID, Severity: "warn", Action: action, Resource: "user", Message: msg})
+}
+
+// auditFailedLogin records one row per account and window, so that guessing
+// can't fill the log.
+func (h *AuthHandler) auditFailedLogin(ctx context.Context, userID, msg string) {
+	if h.Audit == nil {
+		return
+	}
+	if first, _ := allowIn(ctx, "login-failed-audit:"+userID, 1, loginPerAccountWindow); first {
+		h.auditLogin(ctx, userID, "login.failed", msg)
+	}
 }
 
 // Session implements GET /api/auth/session — returns the verified user's
