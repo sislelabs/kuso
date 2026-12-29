@@ -18,19 +18,19 @@ WEIGHTS = {
     "kuso/server/cmd/kuso-server": 8, "kuso/server/internal/errorscan": 6, "kuso/server/internal/alerts": 6,
     "kuso/server/internal/builds": 6, "kuso/server/internal/previewdb": 6, "kuso/server/internal/audit": 5,
     "kuso/server/internal/nodejoin": 5, "kuso/server/internal/updater": 5, "kuso/server/internal/activator": 5,
-    # docker tests
-    "TestControlPlaneRestore_EveryGeneration_Docker": 100, "TestPITR_Gaps_Docker": 60, "TestVolumeBackup_RoundTrip_Docker": 120,
+    # docker tests, with the seconds of all their subtests together
+    "TestControlPlaneRestore_EveryGeneration_Docker": 200, "TestPITR_Gaps_Docker": 240, "TestVolumeBackup_RoundTrip_Docker": 150,
     "TestDisasterRecovery_Docker": 115, "TestPITR_Prune_Docker": 90, "TestVolumeBackup_ChangingAndFailing_Docker": 85,
-    "TestRedisBackupRestore_Docker": 85, "TestPITR_RoundTrip_Docker": 80, "TestPITR_IdleTargetSourceMovesOn_Docker": 70,
-    "TestPITR_FailsLoudly_Docker": 60, "TestControlPlaneBackupRestore_Docker": 55, "TestVolumeRestore_RefusesAndLeavesVolume_Docker": 50,
-    "TestVolumeRestore_ArchiveEscapes_Docker": 50, "TestPITR_RaisedMaxConnections_Docker": 45, "TestVolumeBackup_Prune_Docker": 45,
-    "TestMongoBackupRestore_Docker": 45, "TestContextCheck_Docker": 35, "TestPITRCleanup_Docker": 35,
-    "TestS3Snapshot_Docker": 100, "TestPITR_RecreatedDatabase_Docker": 35, "TestStaticRuntime_ServesWithoutPrivileges_Docker": 30,
+    "TestRedisBackupRestore_Docker": 100, "TestPITR_RoundTrip_Docker": 240, "TestPITR_IdleTargetSourceMovesOn_Docker": 70,
+    "TestPITR_FailsLoudly_Docker": 60, "TestControlPlaneBackupRestore_Docker": 100, "TestVolumeRestore_RefusesAndLeavesVolume_Docker": 50,
+    "TestVolumeRestore_ArchiveEscapes_Docker": 50, "TestPITR_RaisedMaxConnections_Docker": 45, "TestVolumeBackup_Prune_Docker": 60,
+    "TestMongoBackupRestore_Docker": 80, "TestContextCheck_Docker": 35, "TestPITRCleanup_Docker": 35,
+    "TestS3Snapshot_Docker": 80, "TestPITR_RecreatedDatabase_Docker": 35, "TestStaticRuntime_ServesWithoutPrivileges_Docker": 30,
     "TestMySQLBackupRestore_Docker": 30, "TestPostgresBackupRestore_Docker": 30, "TestRunMigrationsXact_ThroughTransactionPooler_Docker": 30,
     "TestUpgradeScript_Docker": 25, "TestPITR_BucketChange_Docker": 25, "TestPostgresRestoreReplace_Docker": 25, "TestSourcePolicy_Docker": 25,
     "TestRestoreDrill_RoundTrip_Docker": 20, "TestSeedScript_AppRoleClone_Docker": 20, "TestRoleTimeouts_ThroughTransactionPooler_Docker": 20,
-    "TestBuildRunNetwork_Docker": 20, "TestForeignImageCheck_Docker": 20, "TestEngineBackupRestore_Docker": 150,
-    "TestRotateRabbitMQ_Docker": 60, "TestRotateMySQL_Docker": 50, "TestRotatePostgres_Docker": 40, "TestHardenRole_Docker": 40,
+    "TestBuildRunNetwork_Docker": 20, "TestForeignImageCheck_Docker": 20, "TestEngineBackupRestore_Docker": 250,
+    "TestRotateRabbitMQ_Docker": 90, "TestRotateMySQL_Docker": 90, "TestRotatePostgres_Docker": 80, "TestHardenRole_Docker": 100,
     "TestPITR_FromHA_Docker": 50,
 }
 
