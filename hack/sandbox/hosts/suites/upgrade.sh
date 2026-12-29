@@ -15,7 +15,10 @@ up_app_pods() {
     | jq -r '.items[] | select(.status.phase == "Running") | "\(.metadata.name) \(.metadata.uid) \([.status.containerStatuses[].restartCount] | add)"' | sort
 }
 up_image() { node_kubectl -n "$1" get deploy "$2" -o jsonpath="{.spec.template.spec.containers[?(@.name==\"$3\")].image}"; }
-up_status() { hk upgrade status -o json; }
+up_customised() {
+  [[ "$(node_kubectl -n kuso get deploy kuso-registry -o jsonpath='{.spec.template.spec.containers[?(@.name=="registry")].resources.limits.memory}')" == 777Mi ]] \
+    && [[ "$(node_kubectl -n kuso get deploy kuso-activator -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="MINE")].value}')" == yes ]]
+}
 
 # up_checks <what>: everything a user had is as it was.
 up_checks() {
@@ -26,6 +29,7 @@ up_checks() {
   check "postgres rows are intact after $1" test "$(up_rows)" = "$UP_ROWS"
   check "redis data is intact after $1" test "$(up_redis GET kept)" = yes
   check "the env variable is intact after $1" bash -c 'docker exec "$1" kuso env list demo web -o json | grep -q GREETING' _ "$NODE"
+  check "changes an admin made to kuso's own deployments are intact after $1" up_customised
   pods="$(up_app_pods)"
   if [[ "$pods" == "$UP_PODS" ]]; then pass "no app or addon pod restarted during $1"
   else fail "no app or addon pod restarted during $1"; diff <(echo "$UP_PODS") <(echo "$pods") >&2 || true; fi
@@ -73,6 +77,10 @@ upgrade_main() {
   up_redis SET kept yes >/dev/null
   require "every pod settles" eventually 240 all_settled
   UP_ROWS="$(up_rows)"
+  # What an admin may have changed by hand.
+  node_kubectl -n kuso set resources deploy/kuso-registry -c registry --limits=memory=777Mi >/dev/null
+  node_kubectl -n kuso set env deploy/kuso-activator MINE=yes >/dev/null
+  node_kubectl -n kuso rollout status deploy/kuso-registry --timeout=180s >/dev/null
 
   step "let the old server see this run's releases"
   on1 sh -c 'kubectl -n kuso create configmap e2e-ca --from-file=ca.crt=/etc/ssl/certs/ca-certificates.crt >/dev/null'
