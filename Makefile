@@ -150,18 +150,10 @@ test-db:
 # test-docker: the tests that run real images (backup prune in the backup
 # image, the s3 snapshot round trip against two MinIOs). They skip unless
 # KUSO_TEST_DOCKER=1 and are selected by their _Docker name suffix.
-# SHARD=kube or SHARD=rest runs half of them (CI's two jobs).
-SHARD ?=
+# SHARD=2/4 runs CI's second part of four.
+SHARD ?= 1/1
 test-docker:
-	@cd server-go && pkgs="$$(grep -rlE 'func Test[A-Za-z0-9_]+_Docker\(' --include='*_test.go' . | xargs -n1 dirname | sort -u)"; \
-	case "$(SHARD)" in \
-	  kube) pkgs="$$(echo "$$pkgs" | grep -x './internal/kube')" ;; \
-	  rest) pkgs="$$(echo "$$pkgs" | grep -vx './internal/kube')" ;; \
-	  "") ;; \
-	  *) echo "unknown SHARD=$(SHARD)" >&2; exit 2 ;; \
-	esac; \
-	[ -n "$$pkgs" ] || { echo "no _Docker tests found" >&2; exit 1; }; \
-	KUSO_TEST_DOCKER=1 go test -race -timeout 25m -run '_Docker$$' $$pkgs
+	@hack/ci/go-test.sh docker $(SHARD)
 
 test-pkg:
 	@if [ -z "$(PKG)" ]; then echo "usage: make test-pkg PKG=./internal/addons/... [RUN=TestName] [ARGS=...]" >&2; exit 2; fi
