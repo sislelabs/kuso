@@ -171,3 +171,31 @@ func TestTick_SkipAheadCallsOnSkip(t *testing.T) {
 		t.Errorf("OnSkip got %d skipped rows, want 75", skipped)
 	}
 }
+
+// A cursor further behind than MaxLag jumps to the recent window instead
+// of grinding through lines that are about to be pruned.
+func TestTick_SkipsAheadWhenLagExceedsMax(t *testing.T) {
+	d := openTestDB(t)
+	seedLogLines(t, d, 95, 5, 90)
+
+	s := &Scanner{DB: d, Logger: slog.Default(), BatchSize: 10, MaxLag: 20}
+	s.tick(context.Background())
+
+	if got := watermark(t, d); got != 95 {
+		t.Errorf("watermark = %d, want 95", got)
+	}
+	var msgs []string
+	rows, err := d.DB.Query(`SELECT message FROM "ErrorEvent"`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var m string
+		_ = rows.Scan(&m)
+		msgs = append(msgs, m)
+	}
+	if len(msgs) != 1 {
+		t.Errorf("ErrorEvent rows = %d, want 1 (id 5 skipped, id 90 scanned)", len(msgs))
+	}
+}
