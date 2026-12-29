@@ -25,7 +25,7 @@ not, and refuses publishes past that. An addon with a 1Gi disk stores 1 GB.
 exists). On a cluster set up another way, install it once:
 
 ```bash
-kubectl apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.30/releases/cnpg-1.30.1.yaml
+kubectl apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.30/releases/cnpg-1.30.3.yaml
 ```
 
 That registers the `Cluster`, `Backup`, `Pooler`, etc. CRDs and
