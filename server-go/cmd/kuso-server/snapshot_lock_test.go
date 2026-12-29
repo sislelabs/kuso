@@ -98,8 +98,11 @@ func TestCreateSnapshotJob_WaitsForARestore(t *testing.T) {
 // be read, made a snapshot of nothing.
 func TestCreateSnapshotJob_UnreadableAddonFails(t *testing.T) {
 	a, cs := snapshotLab(t)
+	first := true
 	a.kc.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "kusoaddons", func(k8stesting.Action) (bool, runtime.Object, error) {
-		return true, nil, errors.New("apiserver away")
+		away := first
+		first = false
+		return away, nil, errors.New("apiserver away")
 	})
 	if _, err := a.CreateSnapshotJob(context.Background(), "shop", "db", "pre-deploy", "b"); err == nil {
 		t.Fatal("snapshot taken without knowing the addon")
