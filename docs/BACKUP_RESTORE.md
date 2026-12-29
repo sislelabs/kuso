@@ -195,9 +195,14 @@ Storage without an STS (Cloudflare R2, Hetzner) keeps the bucket-wide key, and `
 | MongoDB | Every database, indexes, views, time series, users, custom roles | kuso's own user |
 | Redis, Valkey | Every key in every database with its expiry, hash fields' own expiry, stream groups, functions, vector sets | `ACL` users and `CONFIG SET`, which a pod restart drops as well |
 | S3 | Every bucket's current objects with their headers and `x-amz-meta-*`. Snapshots taken before this was added have no headers | Object tags, older versions, bucket policies, lifecycle rules, MinIO users |
-| ClickHouse, Redpanda, NATS, RabbitMQ, Meilisearch, Mailpit | Nothing. kuso has no backup for these | Everything |
+| ClickHouse | Every database with its tables, views and dictionaries, taken with the server's own `BACKUP`, plus users, roles, quotas, policies and functions made with SQL | Rows of `Set` and `Join` tables, data an external table engine only points at, `system` tables such as `query_log` |
+| Redpanda | Every topic with its settings and records (keys, headers, timestamps), consumer groups' positions, the schema registry with its ids | Records of aborted transactions, the original offsets of a topic whose oldest records had expired, soft-deleted schemas, ACLs, broker settings |
+| NATS | Every JetStream stream on disk with its messages, sequence numbers and consumers. Key-value and object buckets are streams | The messages of streams kept in memory (only their settings are saved), core NATS messages |
+| RabbitMQ | Definitions: virtual hosts, users, permissions, policies, queues, exchanges, bindings | **The messages in the queues** |
+| Meilisearch | Every index with its documents, vectors and settings, API keys, experimental features | The task history. Webhooks, network and chat settings are in the stored dump, but a restore doesn't apply them |
+| Mailpit | Nothing. kuso has no backup for it | Everything |
 
-For the last row the Add dialog, `kuso project addon add`, the addon page and `kuso backup health` all say so. Keep a copy with the engine's own tools (`BACKUP TABLE` in ClickHouse, `rpk`, `nats stream backup`, `rabbitmqctl export_definitions`, Meilisearch dumps).
+A running RabbitMQ can only hand out messages by delivering them, which reorders them and marks them redelivered, and copying its files needs it stopped. So kuso saves what lets an app start again on an empty broker, and says so wherever it shows a RabbitMQ backup. Mailpit is a development inbox.
 
 A per-database dump (`<stamp>.db-<name>.sql.gz`) goes back into the database of that name (`%`, `/`, `|`, `"` and `\` in a name are written `%25`, `%2F`, `%7C`, `%22` and `%5C`); Postgres creates it when it is missing. Roles are only made when missing, and only by a restore into the same addon: `--into` leaves the source's roles, grants and MongoDB users behind.
 
@@ -239,6 +244,18 @@ kuso addon-backup restore  <project> <addon> <key> --confirm <addon>
 ```
 
 Both run with an append-only file, and that file is all they read at start, so copying an RDB into the volume does nothing. The restore loads the RDB in a private server of the same image, replays it into the addon as commands, and then rewrites the append-only file. Every key, in every database, and the functions are replaced. Stop the apps that write first. If the replay dies halfway the addon holds part of the data; run it again. The load container needs memory for the whole dataset. A backup is in the format of the engine that took it, so it doesn't restore into an addon of an older major version (a Valkey 9 backup into Valkey 8); that is refused before any key is touched. Restore drills are for Postgres only.
+
+### ClickHouse, Redpanda, NATS, RabbitMQ and Meilisearch
+
+These have no backup schedule until you turn one on, and `kuso backup health` shows them as unprotected until then. Scheduling, the copy saved before a restore, retention, encryption and adoption are the same as for the databases. A backup must be signed with the addon's key; an unsigned one is refused.
+
+A restore puts back what the backup holds and leaves the rest. Stop the apps that write first. None of it is one transaction: if a restore stops halfway, its log says how far it got, and running it again finishes it.
+
+- **ClickHouse.** Each table in the backup is dropped and loaded again. ClickHouse writes the backup to the backup pod and reads it back from there, so its own volume needs no extra room. The restore first checks that the server can reach the pod. With `--into`, users, roles, policies and functions stay behind, and the source's own database takes the destination's database name.
+- **Redpanda.** Each topic in the backup is deleted, made again and filled. Stop every producer and consumer first: a producer that writes meanwhile makes the restore fail, and a running consumer keeps its group's position from being set. A restored partition starts at offset 0, so offsets differ from before where old records had already expired. Consumer groups are moved to the same record. Schemas get their old ids; if a subject already holds another schema under that version, the restore stops before it touches a topic. Redpanda's own snapshots need tiered storage and an enterprise licence, so kuso reads the topics over the Kafka protocol. A topic of very many tiny batches takes a while.
+- **NATS.** Each stream in the backup is deleted and restored with the server's snapshot API, sequence numbers and consumers included. Works for an HA addon too.
+- **RabbitMQ.** What is missing is made again. A queue or exchange that exists with other properties can't be changed, so the restore names it and changes nothing. The addon's own login keeps its current password. With `--into`, users and permissions stay behind.
+- **Meilisearch.** Each index is built under a temporary name and swapped in when it is complete, so a search never sees half of one. The API keys come back with their old values; with `--into` they stay behind. Meilisearch writes its dump to its own volume first, so the backup pod runs on the addon's node, mounts that volume, and deletes the dump once it has a copy. A backup fails, and writes nothing, when the volume has less free space than the indexes take.
 
 ### S3
 

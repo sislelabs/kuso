@@ -86,6 +86,16 @@ export function restoreDoneText(addonKind: string | undefined, merged: boolean |
       return "The data was loaded. Tables the backup doesn\u2019t hold are still there.";
     case "mongodb":
       return "The data was loaded. Collections the backup doesn\u2019t hold are still there.";
+    case "clickhouse":
+      return "The data was loaded. Tables the backup doesn\u2019t hold are still there.";
+    case "meilisearch":
+      return "The data was loaded. Indexes the backup doesn\u2019t hold are still there.";
+    case "nats":
+      return "The data was loaded. Streams the backup doesn\u2019t hold are still there.";
+    case "redpanda":
+      return "The data was loaded. Topics the backup doesn\u2019t hold are still there.";
+    case "rabbitmq":
+      return "Queues, exchanges, users and policies are back. Messages aren\u2019t part of a backup.";
   }
   return "The data was loaded.";
 }

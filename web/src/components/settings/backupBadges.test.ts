@@ -14,7 +14,6 @@ describe("addonBadge", () => {
     expect(addonBadge({ ...row, healthy: false })).toBe("overdue");
     expect(addonBadge({ ...row, healthy: false, unprotected: true })).toBe("overdue");
     expect(addonBadge(row)).toBe("on-schedule");
-    expect(addonBadge({ ...row, covered: false, unsupported: true })).toBe("unsupported");
   });
 });
 

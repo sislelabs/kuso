@@ -771,6 +771,10 @@ func (h *BackupsHandler) Restore(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if backup.EngineConnKeys(destCR.Spec.Kind) != nil && isExternalAddon(destCR) {
+		writeErr(w, http.StatusBadRequest, "restoring into an external "+destCR.Spec.Kind+" is not supported; restore into a kuso addon")
+		return
+	}
 	loaderImage := ""
 	if isRedisKind(destCR.Spec.Kind) {
 		if isExternalAddon(destCR) {
@@ -1063,6 +1067,13 @@ func restoreConnEnv(kind, releaseName string, external bool) []corev1.EnvVar {
 			envFromSecretOptional("REDIS_SENTINEL_HOST", releaseName+"-conn", "REDIS_SENTINEL_HOST"),
 			envFromSecretOptional("REDIS_MASTER_NAME", releaseName+"-conn", "REDIS_MASTER_NAME"),
 		}
+	}
+	if keys := backup.EngineConnKeys(kind); keys != nil {
+		env := make([]corev1.EnvVar, len(keys))
+		for i, k := range keys {
+			env[i] = envFromSecret(k, releaseName+"-conn", k)
+		}
+		return env
 	}
 	if kind == "s3" {
 		// Root, not the app user: a snapshot can hold buckets besides

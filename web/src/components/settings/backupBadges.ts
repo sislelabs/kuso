@@ -1,11 +1,10 @@
-export type CoverageBadge = "on-schedule" | "overdue" | "first-pending" | "unprotected" | "unsupported" | "via-instance" | "not-covered";
+export type CoverageBadge = "on-schedule" | "overdue" | "first-pending" | "unprotected" | "via-instance" | "not-covered";
 
 export interface AddonCoverageLike {
   covered: boolean;
   healthy: boolean;
   instanceShared?: boolean;
   unprotected?: boolean;
-  unsupported?: boolean;
 }
 
 export interface VolumeCoverageLike {
@@ -19,7 +18,6 @@ export interface VolumeCoverageLike {
 // the two apart.
 export function addonBadge(row: AddonCoverageLike): CoverageBadge {
   if (row.healthy && row.unprotected) return row.covered ? "first-pending" : "unprotected";
-  if (row.healthy && row.unsupported) return "unsupported";
   if (!row.covered) return row.instanceShared ? "via-instance" : "not-covered";
   return row.healthy ? "on-schedule" : "overdue";
 }

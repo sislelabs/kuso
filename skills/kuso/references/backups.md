@@ -13,11 +13,15 @@ kuso addon-backup list <p> <addon>                 # stored dumps
 kuso addon-backup run <p> <addon> --wait           # take a scheduled-style dump now and block until it ends
 kuso addon-backup download <p> <addon> --key <s3-key>   # fetch a stored dump (admin)
 kuso addon-backup restore <p> <addon> <s3-key> --confirm <target> --wait   # in-place or --into <sibling>; overwrites the target
-                                                   # postgres, mysql, mongodb, s3, redis, valkey; --replace (postgres) drops objects newer than the dump first
+                                                   # every kind but mailpit; --replace (postgres) drops objects newer than the dump first
 kuso addon-backup status <p> <addon> [job]         # recent backup/restore/drill jobs, or one with its failure reason
 kuso project addon retained <p>                    # deleted addons whose data was kept
 kuso project addon reattach <p> <addon> --confirm <addon>   # bring one back over its data
 kuso addon-backup adopt <p> <addon> --yes          # (admin) after a reinstall: give the addon the backups an earlier one of that name left
+
+# clickhouse, redpanda, nats, rabbitmq and meilisearch have no schedule until you set one.
+# A rabbitmq backup holds definitions (queues, users, policies), NOT messages.
+# Stop producers and consumers before restoring redpanda. Memory-only NATS streams come back empty.
 
 # Point-in-time recovery: single-node Postgres 16-18. Enabling never restarts
 # the DB. Restore always creates a NEW addon; nothing is subscribed to it.
