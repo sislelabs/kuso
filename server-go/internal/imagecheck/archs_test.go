@@ -32,3 +32,13 @@ func TestResolver_Archs(t *testing.T) {
 		}
 	}
 }
+
+func TestArchs_32BitImagesRunOnAmd64(t *testing.T) {
+	got, _ := ManifestArchs([]byte(`{"manifests":[{"platform":{"architecture":"386","os":"linux"}},{"platform":{"architecture":"amd64","os":"linux"}}]}`))
+	if len(got) != 1 || got[0] != "amd64" {
+		t.Errorf("index: %v", got)
+	}
+	if got := ConfigArchs([]byte(`{"architecture":"386"}`)); len(got) != 1 || got[0] != "amd64" {
+		t.Errorf("config: %v", got)
+	}
+}

@@ -92,3 +92,14 @@ func TestPatchService_ScaleKeepsASleepingEnvAsleep(t *testing.T) {
 		t.Fatalf("replicaCount = %d, wakes at %q; want asleep, waking at the new minimum 2", env.Spec.ReplicaCountValue(), env.Annotations[scaledown.PreSleepReplicasAnnotation])
 	}
 }
+
+func TestWakeReplicas_FollowsTheNewScale(t *testing.T) {
+	for _, tc := range []struct{ min, max, prior, want int }{
+		{3, 3, 1, 3}, {1, 1, 3, 1}, {1, 5, 3, 3}, {1, 2, 4, 2}, {2, 6, 1, 2},
+	} {
+		svc := &kube.KusoService{Spec: kube.KusoServiceSpec{Scale: &kube.KusoScaleSpec{Min: &tc.min, Max: tc.max}}}
+		if got := wakeReplicas(svc, tc.prior); got != tc.want {
+			t.Errorf("min %d max %d, slept at %d: wakes at %d, want %d", tc.min, tc.max, tc.prior, got, tc.want)
+		}
+	}
+}

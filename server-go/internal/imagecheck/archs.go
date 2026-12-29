@@ -32,11 +32,20 @@ func ManifestArchs(body []byte) (archs []string, configDigest string) {
 	}
 	for _, e := range m.Manifests {
 		if a := e.Platform.Architecture; a != "" && a != "unknown" && (e.Platform.OS == "" || e.Platform.OS == "linux") {
-			archs = append(archs, a)
+			archs = append(archs, nodeArch(a))
 		}
 	}
 	slices.Sort(archs)
 	return slices.Compact(archs), m.Config.Digest
+}
+
+// nodeArch is the node architecture that runs an image built for a: amd64
+// nodes run 32-bit x86 images, and no node calls itself 386.
+func nodeArch(a string) string {
+	if a == "386" {
+		return "amd64"
+	}
+	return a
 }
 
 // ConfigArchs reads the architecture out of an image config blob.
@@ -47,7 +56,7 @@ func ConfigArchs(body []byte) []string {
 	if json.Unmarshal(body, &c) != nil || c.Architecture == "" {
 		return nil
 	}
-	return []string{c.Architecture}
+	return []string{nodeArch(c.Architecture)}
 }
 
 // Archs returns the architectures ref runs on.
