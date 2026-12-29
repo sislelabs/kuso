@@ -1494,10 +1494,6 @@ func (s *Service) SetServiceBranchInEnv(ctx context.Context, project, env, servi
 	if err != nil {
 		return err
 	}
-	envCRName := fmt.Sprintf("%s-%s-%s-%s", project, serviceShort, env, env)
-	// In create-env we use "<svc-cr>-<env>" where svc-cr already
-	// includes the env suffix. Reconstruct from labels rather than
-	// guessing the format.
 	envs, err := s.Kube.ListKusoEnvironmentsByLabels(ctx, ns, map[string]string{
 		labelProject: project,
 		labelEnv:     env,
@@ -1506,7 +1502,6 @@ func (s *Service) SetServiceBranchInEnv(ctx context.Context, project, env, servi
 		return fmt.Errorf("list envs in group: %w", err)
 	}
 	// serviceShort is the base service ("web") or its copy ("web-staging").
-	matchSvc := fmt.Sprintf("%s-%s-%s", project, serviceShort, env)
 	fqn := project + "-" + serviceShort
 	e := kube.FindServiceEnv(envs, project, fqn, env)
 	for i := 0; e == nil && i < len(envs); i++ {
@@ -1514,13 +1509,13 @@ func (s *Service) SetServiceBranchInEnv(ctx context.Context, project, env, servi
 			e = &envs[i]
 		}
 	}
-	if e != nil {
-		envCRName, matchSvc = e.Name, e.Spec.Service
+	if e == nil {
+		return fmt.Errorf("%w: service %s/%s has no environment %q", ErrNotFound, project, serviceShort, env)
 	}
-	if err := s.setEnvBranch(ctx, rev, ns, project, envCRName, branch); err != nil {
+	if err := s.setEnvBranch(ctx, rev, ns, project, e.Name, branch); err != nil {
 		return err
 	}
-	return s.setCloneServiceBranch(ctx, ns, matchSvc, env, branch)
+	return s.setCloneServiceBranch(ctx, ns, e.Spec.Service, env, branch)
 }
 
 // setCloneServiceBranch moves a group clone's own spec.repo.defaultBranch
@@ -1558,6 +1553,9 @@ func (s *Service) setEnvBranch(ctx context.Context, rev *revisionScope, ns, proj
 	}
 	if err != nil {
 		return fmt.Errorf("get env: %w", err)
+	}
+	if cur.Spec.Project != project {
+		return fmt.Errorf("%w: environment %s", ErrNotFound, crName)
 	}
 	group := cur.Labels[labelEnv]
 	if group == "production" {
