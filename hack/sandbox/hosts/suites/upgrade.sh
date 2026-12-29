@@ -12,9 +12,18 @@ up_rows() { up_psql "SELECT count(*) || ':' || md5(string_agg(id || note, ',' OR
 up_redis() { node_kubectl -n kuso-demo exec demo-cache-0 -- sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning "$@"' _ "$@"; }
 up_app_pods() {
   node_kubectl -n kuso-demo get pods -o json \
-    | jq -r '.items[] | select(.status.phase == "Running") | "\(.metadata.name) \(.metadata.uid) \([.status.containerStatuses[].restartCount] | add)"' | sort
+    | jq -r '.items[] | select(.status.phase == "Running" and (.metadata.ownerReferences[0].kind != "Job")) | "\(.metadata.name) \(.metadata.uid) \([.status.containerStatuses[].restartCount] | add)"' | sort
 }
 up_image() { node_kubectl -n "$1" get deploy "$2" -o jsonpath="{.spec.template.spec.containers[?(@.name==\"$3\")].image}"; }
+up_cron_released() {
+  node_kubectl -n kuso-demo get cronjob -o json | jq -e '.items | length > 0 and all(.spec.timeZone == "UTC")' >/dev/null \
+    && node_kubectl -n kuso-demo get kusocrons.application.kuso.sislelabs.com -o json \
+      | jq -e 'all(.items[]; any(.status.conditions[]?; (.type == "ReleaseFailed" or .type == "Irreconcilable") and .status == "True") | not)' >/dev/null
+}
+# up_cron_ran <time>: a run started after it has finished.
+up_cron_ran() {
+  node_kubectl -n kuso-demo get jobs -o json | jq -e --arg t "$1" '[.items[] | select(.metadata.creationTimestamp > $t and (.status.succeeded // 0) > 0)] | length > 0' >/dev/null
+}
 up_one_server() {
   [[ "$(node_kubectl -n kuso get pods -l app.kubernetes.io/name=kuso-server --no-headers | wc -l | tr -d ' ')" == 1 ]]
 }
@@ -46,7 +55,7 @@ up_watch() {
 }
 
 upgrade_main() {
-  local rebuilt=1 pub out="${STATE_DIR}/upgrade-install.log" failed
+  local rebuilt=1 pub out="${STATE_DIR}/upgrade-install.log" failed up_since
   if [[ "${KUSO_HOSTS_REBUILD_PREVIOUS:-}" == 1 || "$DOCKER_ARCH" != amd64 ]]; then need_release "$PREV" "$PREV" ok; else
     rebuilt=0
     rm -rf "${STATE_DIR}/www/releases/${PREV}"
@@ -73,6 +82,7 @@ upgrade_main() {
   hk project addon add demo cache --kind redis >/dev/null
   hk service add demo web --runtime image --image-repo nginxinc/nginx-unprivileged --image-tag alpine --port 8080 >/dev/null
   hk env set demo web GREETING=hello >/dev/null
+  hk cron add demo web --name tick --schedule '* * * * *' --cmd date >/dev/null
   hk user create --username dev --email dev@e2e.kusotest --password dev-password-1 >/dev/null
   require "the app answers over https" eventually 300 https_ok "web.demo.${DOMAIN}" /
   require "postgres is ready" eventually 300 up_db_ready
@@ -119,11 +129,17 @@ upgrade_main() {
   check "the operator runs the new image" bash -c '[[ "$1" == *"@$2" ]]' _ "$(up_image kuso-operator-system kuso-operator-controller-manager manager)" \
     "$(jq -r '.components.operator.image' "${STATE_DIR}/www/releases/${CANDIDATE}/release.json" | sed 's/.*@//')"
   check "the API reports ${CANDIDATE}" bash -c 'docker exec "$1" kuso upgrade --check | grep -q "$2"' _ "$NODE" "$CANDIDATE"
+  check "every platform piece could be updated" bash -c '! grep -q "could not be updated" "$1"' _ "${STATE_DIR}/upgrade.log"
   # The new operator looks at every release again; a pod it would replace is
   # replaced now, not at the next edit.
   eventually 300 all_settled || true
   sleep 60
   up_checks "the update"
+  # Nothing is wrong with a release only until the operator renders it again.
+  node_kubectl -n kuso-demo annotate kusocrons.application.kuso.sislelabs.com --all e2e/nudge="$(date +%s)" --overwrite >/dev/null
+  check "the operator still applies crons" eventually 120 up_cron_released
+  up_since="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+  check "a cron from before the update still runs" eventually 180 up_cron_ran "$up_since"
 
   on1 touch /tmp/watch.stop
   failed="$(on1 grep -c fail /tmp/watch || true)"
