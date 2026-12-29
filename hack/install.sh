@@ -180,8 +180,9 @@ warn() { printf '\033[1;33m==>\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31m==>\033[0m %s\n' "$*" >&2; exit 1; }
 
 # --- signed release manifests ---
-# Ed25519 release-signing public key (server-go/internal/updater/
-# releasekey.pub; release.sh refuses to ship when the two differ).
+# Ed25519 release-signing public keys, separated by spaces; a release signed
+# by any of them is good (server-go/internal/updater/releasekey.pub;
+# release.sh refuses to ship when the two differ).
 KUSO_RELEASE_PUBKEY="PA/PGYRHPzk4HkFDek3poIQjFeOyMc+5Nq5zBLhnRks="
 KUSO_MANIFEST_TREE=""
 # Tag (or tag@digest once prepare_manifests verified release.json) the
@@ -214,12 +215,19 @@ prepare_manifests() {
     || die "could not download ${base}/release.json — ${unverified_hint}"
   curl -fsSL --retry 3 "${base}/release.json.sig" -o "${dir}/release.json.sig" \
     || die "release ${KUSO_SERVER_VERSION} has no release.json.sig — ${unverified_hint}"
-  # DER SubjectPublicKeyInfo for Ed25519: fixed 12-byte prefix + raw key.
-  { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'
-    printf '%s' "$KUSO_RELEASE_PUBKEY" | openssl base64 -d -A; } > "${dir}/pub.der"
   tr -d '[:space:]' < "${dir}/release.json.sig" | openssl base64 -d -A > "${dir}/sig.raw" || true
-  openssl pkeyutl -verify -pubin -keyform DER -inkey "${dir}/pub.der" -rawin \
-      -in "${dir}/release.json" -sigfile "${dir}/sig.raw" >/dev/null 2>&1 \
+  local key signed=0
+  for key in $KUSO_RELEASE_PUBKEY; do
+    # DER SubjectPublicKeyInfo for Ed25519: fixed 12-byte prefix + raw key.
+    { printf '\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00'
+      printf '%s' "$key" | openssl base64 -d -A; } > "${dir}/pub.der"
+    if openssl pkeyutl -verify -pubin -keyform DER -inkey "${dir}/pub.der" -rawin \
+        -in "${dir}/release.json" -sigfile "${dir}/sig.raw" >/dev/null 2>&1; then
+      signed=1
+      break
+    fi
+  done
+  [[ "$signed" == "1" ]] \
     || die "release.json signature verification FAILED for ${KUSO_SERVER_VERSION} (tampered release, or openssl older than 3.0) — refusing to install. ${unverified_hint}"
   sha="$(awk '/"installManifests"/{f=1} f && /"sha256"/{gsub(/[^0-9a-f]/, "", $2); print $2; exit}' FS='": ' "${dir}/release.json")"
   url="$(awk '/"installManifests"/{f=1} f && /"url"/{gsub(/^ *"|",? *$/, "", $2); print $2; exit}' FS='": ' "${dir}/release.json")"

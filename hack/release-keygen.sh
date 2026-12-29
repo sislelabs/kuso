@@ -1,82 +1,117 @@
 #!/usr/bin/env bash
-# Generate an Ed25519 keypair for signing kuso release manifests.
+# Make and manage the Ed25519 keys kuso releases are signed with.
 #
-# Workflow:
-#   1. Run this script once per project install. It writes:
-#        server-go/internal/updater/releasekey.pub  (committed to git)
-#        ~/.kuso/release-keys/release.pem           (NEVER committed)
-#   2. Commit the updated releasekey.pub. Future builds will refuse
-#      unsigned releases (or releases signed by a different key).
-#   3. release.sh reads ~/.kuso/release-keys/release.pem to sign
-#      manifests. A built binary verifies against the embedded pub.
+#   hack/release-keygen.sh                 make the first key, or trust the one there again
+#   hack/release-keygen.sh --second        make a spare key and trust it too
+#   hack/release-keygen.sh --protect       write a passphrase-protected copy of the key
+#   hack/release-keygen.sh --revoke <pub>  stop trusting a public key
 #
-# Key rotation: re-run this script, commit the new pub, ship a release
-# signed with the old key one last time so existing instances can
-# update to a build that contains the new pub. Then sign all future
-# releases with the new private key.
-
+# Private keys live in ~/.kuso/release-keys (KUSO_KEYS_DIR): release.pem signs
+# releases, release-2.pem is the spare. They are never committed and never
+# overwritten. A new key gets a passphrase, from KUSO_RELEASE_KEY_PASSPHRASE,
+# the macOS keychain (item kuso-release-key) or a prompt; --no-passphrase makes
+# one without.
+#
+# Trusted public keys are the lines of server-go/internal/updater/releasekey.pub,
+# copied into the CLI and both install scripts. When to do what:
+# docs/RELEASE_KEYS.md.
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
-PUB_DST="$REPO_ROOT/server-go/internal/updater/releasekey.pub"
-# Must match where release.sh looks for the signing key
-# (KUSO_KEYS_DIR/release.pem) — a key generated anywhere else is
-# silently never used for signing.
+# shellcheck source=hack/release-key.sh
+source "$REPO_ROOT/hack/release-key.sh"
+
+PUB="$REPO_ROOT/server-go/internal/updater/releasekey.pub"
+CLI_PUB="$REPO_ROOT/cli/cmd/kusoCli/releasekey.pub"
+SCRIPTS_COPY="$REPO_ROOT/server-go/internal/installscripts/scripts"
 KEY_DIR="${KUSO_KEYS_DIR:-$HOME/.kuso/release-keys}"
-PRIV_DST="$KEY_DIR/release.pem"
 
-mkdir -p "$KEY_DIR"
-chmod 700 "$KEY_DIR"
+die() { echo "error: $*" >&2; exit 1; }
 
-# derive_pub PRIV PUB: write the raw-32-byte base64 public half of PRIV
-# to PUB, but ONLY if the whole derivation pipeline succeeds. Writing to a
-# temp file and mv-ing on success avoids the truncate-before-openssl bug:
-# a plain `... > "$PUB"` truncates the (committed) pub file to empty BEFORE
-# openssl runs, so any failure (bad key, missing openssl) would clobber a
-# valid committed key with nothing. pipefail makes the pipeline fail if any
-# stage does; the trap cleans up the temp file on the way out.
-derive_pub() {
-  local priv="$1" pub="$2" tmp
-  tmp="$(mktemp "${pub}.XXXXXX")"
-  # shellcheck disable=SC2064
-  trap "rm -f '$tmp'" RETURN
-  openssl pkey -in "$priv" -pubout -outform DER \
-    | tail -c 32 \
-    | base64 \
-    | tr -d '\n' > "$tmp"
-  # A successful pipeline still produces 44 base64 chars for 32 raw bytes;
-  # refuse to publish an empty/short result.
-  if [[ ! -s "$tmp" ]]; then
-    echo "error: derived public key is empty — refusing to overwrite $pub" >&2
-    return 1
-  fi
-  mv "$tmp" "$pub"
+# trust <public key>...: writes the list to every place that verifies.
+trust() {
+  local line="$*" f
+  printf '%s\n' "$@" > "$PUB"
+  cp "$PUB" "$CLI_PUB"
+  for f in install.sh install-cli.sh; do
+    sed -E "s|^(KUSO_)?RELEASE_PUBKEY=\"[A-Za-z0-9+/= ]*\"\$|\1RELEASE_PUBKEY=\"${line}\"|" "$REPO_ROOT/hack/$f" > "$REPO_ROOT/hack/$f.new"
+    cat "$REPO_ROOT/hack/$f.new" > "$REPO_ROOT/hack/$f"
+    rm -f "$REPO_ROOT/hack/$f.new"
+    grep -qF "RELEASE_PUBKEY=\"${line}\"" "$REPO_ROOT/hack/$f" || die "could not write the keys into hack/$f"
+    cp "$REPO_ROOT/hack/$f" "$SCRIPTS_COPY/$f"
+  done
+  echo "trusted keys (commit the change): $line"
 }
 
-if [[ -s "$PRIV_DST" ]]; then
-  # Never overwrite an existing private key, but DO re-derive and
-  # embed its public half — recovers the "key exists but
-  # releasekey.pub was never committed" state idempotently.
-  echo "private key already exists at $PRIV_DST — re-deriving public key only"
-  derive_pub "$PRIV_DST" "$PUB_DST"
-  echo "wrote public key: $PUB_DST  (commit this)"
-  echo "to rotate the private key, delete it manually first."
-  exit 0
-fi
+trust_key() {
+  local pub trusted=()
+  release_key_unlock "$1" || exit 1
+  pub="$(release_key_pub "$1")"
+  read -ra trusted <<< "$(release_keys_trusted "$PUB")"
+  if release_key_is_trusted "$pub" "${trusted[*]:-}"; then
+    trust "${trusted[@]}"
+  else
+    trust ${trusted[@]+"${trusted[@]}"} "$pub"
+  fi
+}
 
-# OpenSSL 3.0+ ships Ed25519 support out of the box. The raw private key
-# is 32 bytes; we encode it as PEM so the same format works for both
-# openssl signing and the future Go signing helper.
-openssl genpkey -algorithm ed25519 -out "$PRIV_DST"
-chmod 600 "$PRIV_DST"
+# new_key <file>
+new_key() {
+  local cipher=()
+  mkdir -p "$KEY_DIR"
+  chmod 700 "$KEY_DIR"
+  if [[ "$NO_PASSPHRASE" != "1" ]]; then
+    release_key_passphrase || die "no passphrase for the new key: set KUSO_RELEASE_KEY_PASSPHRASE or pass --no-passphrase"
+    cipher=(-aes-256-cbc -pass env:RELEASE_KEY_PASS)
+  fi
+  (umask 077; RELEASE_KEY_PASS="$RELEASE_KEY_PASS" openssl genpkey -algorithm ed25519 ${cipher[@]+"${cipher[@]}"} -out "$1")
+  echo "wrote private key: $1 (never commit it; keep a copy offline)"
+}
 
-# Extract the public key as raw 32 bytes, base64-encode for the embed.
-derive_pub "$PRIV_DST" "$PUB_DST"
+MODE=first REVOKE="" NO_PASSPHRASE=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --second) MODE=second ;;
+    --protect) MODE=protect ;;
+    --revoke) MODE=revoke; REVOKE="${2:-}"; [[ -n "$REVOKE" ]] || die "--revoke needs a public key"; shift ;;
+    --no-passphrase) NO_PASSPHRASE=1 ;;
+    *) die "unknown argument: $1" ;;
+  esac
+  shift
+done
 
-echo "wrote private key: $PRIV_DST  (chmod 600, never commit)"
-echo "wrote public key:  $PUB_DST  (commit this)"
-echo
-echo "Next:"
-echo "  1. git add $PUB_DST && git commit -m 'release: rotate signing key'"
-echo "  2. Update hack/release.sh to sign release.json with $PRIV_DST"
-echo "  3. Ship the next release; future installs verify against the embedded pub."
+case "$MODE" in
+  first|second)
+    key="$KEY_DIR/release.pem"
+    [[ "$MODE" == first ]] || key="$KEY_DIR/release-2.pem"
+    if [[ -s "$key" ]]; then
+      echo "private key already there: $key"
+    elif [[ "$MODE" == first && -s "$PUB" ]]; then
+      # A new key here would sign releases every install refuses.
+      die "releasekey.pub trusts a key, but $key is missing. Put it back, or use the spare (docs/RELEASE_KEYS.md)"
+    else
+      new_key "$key"
+    fi
+    trust_key "$key"
+    ;;
+  protect)
+    key="$KEY_DIR/release.pem"
+    out="$KEY_DIR/release.enc.pem"
+    [[ -s "$key" ]] || die "no key at $key"
+    ! release_key_encrypted "$key" || die "$key has a passphrase already"
+    [[ ! -e "$out" ]] || die "$out is there already"
+    release_key_passphrase || die "set KUSO_RELEASE_KEY_PASSPHRASE to the new passphrase"
+    (umask 077; RELEASE_KEY_PASS="$RELEASE_KEY_PASS" openssl pkey -in "$key" -aes-256-cbc -passout env:RELEASE_KEY_PASS -out "$out")
+    [[ "$(release_key_pub "$out")" == "$(release_key_pub "$key")" ]] || die "$out doesn't open to the same key; the original is unchanged"
+    echo "wrote $out. The plain key is still there. Once a backup of the new file is safe:"
+    echo "  mv '$out' '$key'"
+    ;;
+  revoke)
+    read -ra trusted <<< "$(release_keys_trusted "$PUB")"
+    release_key_is_trusted "$REVOKE" "${trusted[*]:-}" || die "$REVOKE is not a trusted key"
+    [[ ${#trusted[@]} -gt 1 ]] || die "it is the only trusted key; add a spare first (--second), and ship that"
+    keep=()
+    for k in "${trusted[@]}"; do [[ "$k" == "$REVOKE" ]] || keep+=("$k"); done
+    trust "${keep[@]}"
+    ;;
+esac

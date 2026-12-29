@@ -262,3 +262,57 @@ func TestDiskSizeLinesAreRewritable(t *testing.T) {
 		}
 	}
 }
+
+// The old check compared the Secret with one this install never creates, so a
+// kuso-postgres-conn holding the wrong password went unnoticed.
+func TestInstallerTriesTheDatabasePassword(t *testing.T) {
+	block := section(t, "install.sh", "# The role keeps the password it was created with;", "# Recovery hint for the rare case")
+	run := func(answer string) string {
+		t.Helper()
+		out, err := sh(t, shStubs+`PG_PRIMARY=role=primary
+kubectl() { case "$*" in
+  *"get pod"*) echo kuso-postgres-4 ;;
+  *"get secret"*) printf 'c2VjcmV0' ;;
+  *"exec -i kuso-postgres-4"*) read -r pw; [ "$pw" = secret ] || { echo "got password $pw"; return 1; }; `+answer+` ;;
+esac; }
+#`+block)
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		return out
+	}
+	if out := run(`echo 'psql: error: FATAL:  password authentication failed for user "kuso"'; return 2`); !strings.Contains(out, "is not the one the database expects") {
+		t.Errorf("wrong password: no warning\n%s", out)
+	}
+	for _, answer := range []string{"echo 1", "echo 'error: unable to upgrade connection'; return 1"} {
+		if out := run(answer); strings.Contains(out, "WARN") {
+			t.Errorf("%s: %s", answer, out)
+		}
+	}
+}
+
+// With the chart's default policy traefik sees a node's address, so all
+// clients share one login limit. Local is only safe with one node.
+func TestInstallerKeepsClientAddressesOnOneNode(t *testing.T) {
+	args := section(t, "install.sh", "# Local keeps the client's address;", "# Request log (docs/REQUEST_LOG.md)")
+	install := section(t, "install.sh", `|| die "could not fetch a verified traefik chart;`, `  log "traefik already installed; skipping"`)
+	_, install, _ = strings.Cut(install, "\n")
+	run := func(nodes string) string {
+		out, err := sh(t, shStubs+`helm() { echo "HELM $*"; }
+TRAEFIK_CHART=c; KUSO_NODE_COUNT=`+nodes+`
+TRAEFIK_HA_ARGS=(--ha) TRAEFIK_HEADER_ARGS=(--h) TCP_POOL_ARGS=(--p)
+#`+args+strings.Replace(strings.TrimSuffix(strings.TrimSpace(install), "else"), "--wait --timeout=180s >/dev/null", "--wait", 1))
+		if err != nil {
+			t.Fatalf("%v\n%s", err, out)
+		}
+		_, helm, _ := strings.Cut(out, "HELM ")
+		if (nodes == "1") == strings.Contains(out, "WARN") {
+			t.Errorf("%s nodes:\n%s", nodes, out)
+		}
+		return helm
+	}
+	const local = "service.spec.externalTrafficPolicy=Local"
+	if !strings.Contains(run("1"), local) || strings.Contains(run("3"), local) {
+		t.Errorf("1 node: %s\n3 nodes: %s", run("1"), run("3"))
+	}
+}

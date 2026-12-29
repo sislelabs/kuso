@@ -208,6 +208,7 @@ audit-fast:
 chart-check:
 	@python3 hack/chart-check.py rbac names kinds inject
 	@python3 hack/crd_guard_test.py
+	@python3 hack/release_key_test.py
 	@python3 hack/release_impact_test.py
 	@python3 hack/release_gate_test.py
 	@cd server-go && go test -count=1 ./internal/wiretypes/
