@@ -155,7 +155,7 @@ func (s *Service) cancelBuild(ctx context.Context, project, buildName, reason st
 			return fmt.Errorf("get build: %w", err)
 		}
 		phase := buildPhase(b)
-		if phase == "succeeded" || phase == "failed" || phase == "cancelled" {
+		if phase == "succeeded" || phase == "failed" || phase == "cancelled" || phase == "release-failed" {
 			return fmt.Errorf("%w: build %s already in phase %q", ErrInvalid, buildName, phase)
 		}
 		if b.Annotations[annPromoting] != "" {
