@@ -533,24 +533,61 @@ if [ "${OPERATOR_ROLLED:-}" = "1" ] && [ "$RELEASES_BEFORE" != "unavailable" ]; 
   fi
 fi
 
-# manifests_behind prints the platform objects the new server found running
-# an older manifest than it ships (internal/platformdrift; published when it
-# takes the leader lease). Non-zero when it published nothing in time.
-manifests_behind() {
-  local deadline report
-  deadline=$(( $(date +%s) + ${KUSO_MANIFEST_REPORT_SECONDS:-60} ))
+# platform_report prints the new server's report once it has delivered the
+# platform manifests it may write (internal/platformdrift). It waits for
+# this Job to stop rolling images, so the phase must be delivering-manifests
+# first. Prints the last report and returns 2 when delivery is still running
+# at the deadline, 1 when nothing was published for this version. A restart
+# that waits for builds is given KUSO_BUILD_WAIT_SECONDS; kuso-server does it
+# later on its own.
+platform_report() {
+  local start deadline report="" seen=""
+  start=$(date +%s)
+  deadline=$(( start + ${KUSO_DELIVERY_SECONDS:-600} ))
   while :; do
     report=$(kubectl get -n "$NS" configmap kuso-platform-manifests -o jsonpath='{.data.report}' 2>/dev/null || true)
     if [ -n "$report" ] && [ "$(printf '%s' "$report" | jq -r '.serverVersion // empty' 2>/dev/null || true)" = "$KUSO_TARGET_VERSION" ]; then
-      printf '%s' "$report" | jq -r '.behind // [] | join(", ")'
-      return 0
+      seen="$report"
+      case "$(printf '%s' "$report" | jq -r '.delivery // "idle"' 2>/dev/null || true)" in
+        idle) printf '%s' "$report"; return 0 ;;
+        waiting-for-builds)
+          if [ "$(date +%s)" -ge "$(( start + ${KUSO_BUILD_WAIT_SECONDS:-300} ))" ]; then
+            printf '%s' "$report"
+            return 0
+          fi
+          write_status "delivering-manifests" "waiting for builds: $(printf '%s' "$report" | jq -r '.waiting // [] | join("; ")' | cut -c1-300)"
+          ;;
+      esac
     fi
-    [ "$(date +%s)" -ge "$deadline" ] && return 1
+    if [ -z "$seen" ] && [ "$(date +%s)" -ge "$(( start + ${KUSO_MANIFEST_REPORT_SECONDS:-60} ))" ]; then
+      return 1
+    fi
+    if [ "$(date +%s)" -ge "$deadline" ]; then
+      printf '%s' "$seen"
+      return 2
+    fi
     sleep 5
   done
 }
 if [ "${KUSO_SKIP_MANIFESTS:-}" != "1" ]; then
-  if behind=$(manifests_behind); then
+  write_status "delivering-manifests" "kuso-server updates the other platform pieces"
+  delivered=0
+  report=$(platform_report) || delivered=$?
+  if [ "$delivered" != 1 ]; then
+    behind=$(printf '%s' "$report" | jq -r '.behind // [] | join(", ")')
+    unresolved=$(printf '%s' "$report" | jq -r '.unresolved // [] | join("; ")')
+    waiting=$(printf '%s' "$report" | jq -r '.waiting // [] | join("; ")')
+    if [ -n "$waiting" ]; then
+      echo "==> not restarted while builds run: ${waiting}"
+      MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }kuso-server updates this on its own once no build runs: $(printf '%s' "$waiting" | cut -c1-300)"
+    fi
+    if [ "$delivered" = 2 ]; then
+      MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }kuso-server is still updating platform pieces; see Settings, Health"
+    fi
+    if [ -n "$unresolved" ]; then
+      echo "==> WARNING: platform pieces that need a decision: ${unresolved}"
+      MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }decide with 'kuso upgrade resolve' (see 'kuso needs'): $(printf '%s' "$unresolved" | cut -c1-600)"
+    fi
     if [ -n "$behind" ]; then
       echo "==> WARNING: still running older platform manifests: ${behind}"
       MANIFESTS_WARNING="${MANIFESTS_WARNING:+${MANIFESTS_WARNING}; }still running older platform manifests, apply by hand: $(printf '%s' "$behind" | cut -c1-600)"

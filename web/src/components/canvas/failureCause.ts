@@ -27,6 +27,7 @@ const KIND_CAUSE: Record<string, string> = {
   healthcheck_failed: "Health check failing",
   migration_lock: "Migration lock timed out",
   missing_capability: "Image needs a capability",
+  wrong_arch: "Built for another CPU",
   "vuln-blocked": "Blocked by critical CVEs",
 };
 

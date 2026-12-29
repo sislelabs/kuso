@@ -45,7 +45,7 @@ func TestInstallerVerifiesSignedRelease(t *testing.T) {
 	const base = "https://github.com/acme/kuso/releases/download/v9.9.9"
 
 	type release struct{ tarball, releaseJSON, sig []byte }
-	mk := func(t *testing.T, withBundle bool, serverTag string) release {
+	mk := func(t *testing.T, withBundle bool, serverTag string, platforms ...string) release {
 		src := t.TempDir()
 		if err := os.MkdirAll(filepath.Join(src, "deploy"), 0o755); err != nil {
 			t.Fatal(err)
@@ -64,12 +64,15 @@ func TestInstallerVerifiesSignedRelease(t *testing.T) {
 			rj += "  \"installManifests\": {\n    \"url\": \"" + base + "/install-manifests.tar.gz\",\n    \"sha256\": \"" + hex.EncodeToString(sum[:]) + "\"\n  },\n"
 		}
 		rj += "  \"components\": {\n    \"server\":   { \"image\": \"ghcr.io/acme/kuso-server-go:" + serverTag + "\" },\n    \"operator\": { \"image\": \"ghcr.io/acme/kuso-operator:v9.9.8\" }\n  },\n"
+		if len(platforms) > 0 {
+			rj += "  \"platforms\": [\"" + strings.Join(platforms, "\",\"") + "\"],\n"
+		}
 		rj += "  \"breaking\": false\n}\n"
 		sig := base64.StdEncoding.EncodeToString(ed25519.Sign(priv, []byte(rj))) + "\n"
 		return release{tb, []byte(rj), []byte(sig)}
 	}
 
-	run := func(t *testing.T, r release) (string, error) {
+	run := func(t *testing.T, r release, env ...string) (string, error) {
 		srv := t.TempDir()
 		for name, b := range map[string][]byte{"release.json": r.releaseJSON, "release.json.sig": r.sig, "install-manifests.tar.gz": r.tarball} {
 			if err := os.WriteFile(filepath.Join(srv, name), b, 0o644); err != nil {
@@ -101,6 +104,7 @@ kuso_manifest deploy/registry.yaml
 			// Two trusted keys, the signer second.
 			"KUSO_RELEASE_PUBKEY=" + base64.StdEncoding.EncodeToString(oldPub) + " " + base64.StdEncoding.EncodeToString(pub),
 		}
+		cmd.Env = append(cmd.Env, env...)
 		var out bytes.Buffer
 		cmd.Stdout, cmd.Stderr = &out, &out
 		err := cmd.Run()
@@ -127,6 +131,17 @@ kuso_manifest deploy/registry.yaml
 
 	if out, err := run(t, mk(t, false, "v9.9.9"+digest)); err == nil || !strings.Contains(out, "KUSO_ALLOW_UNVERIFIED_MANIFESTS") {
 		t.Fatalf("a release without a signed bundle must be refused with the override named: err=%v\n%s", err, out)
+	}
+
+	const arm = "KUSO_PLATFORM=linux/arm64"
+	if out, err := run(t, good, arm); err == nil || !strings.Contains(out, "has no linux/arm64 images") {
+		t.Fatalf("a release from before arm64 images must be refused on arm64: err=%v\n%s", err, out)
+	}
+	if out, err := run(t, good, "KUSO_PLATFORM=linux/amd64"); err != nil {
+		t.Fatalf("a release without platforms is an amd64 one: err=%v\n%s", err, out)
+	}
+	if out, err := run(t, mk(t, true, "v9.9.9"+digest, "linux/amd64", "linux/arm64"), arm); err != nil {
+		t.Fatalf("arm64 release on arm64: err=%v\n%s", err, out)
 	}
 
 	// A tag can be moved to other bytes after the release was signed.

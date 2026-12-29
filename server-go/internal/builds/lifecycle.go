@@ -7,6 +7,7 @@ package builds
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -363,14 +364,11 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 		if lerr != nil {
 			return nil, fmt.Errorf("get build record: %w", lerr)
 		}
-		// The lookup is keyed by project only; the repo names the
-		// service, so a sibling's archived build can't be rolled here.
-		if ok && rec.Repo != ServiceRepo(project, service) {
-			copySvc, isRepo := strings.CutPrefix(rec.Repo, ServiceRepo(project, ""))
-			if isRepo && copySvc != "" {
-				if fromCopy, err = s.isCopyOf(ctx, project, service, copySvc); err != nil {
-					return nil, err
-				}
+		// The lookup is keyed by project only, so a sibling's archived
+		// build can't be rolled here.
+		if ok && rec.Service != service {
+			if fromCopy, err = s.isCopyOf(ctx, project, service, rec.Service); err != nil {
+				return nil, err
 			}
 			ok = fromCopy
 		}
@@ -384,7 +382,7 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 			return nil, fmt.Errorf("%w: build %s has no archived image to roll back to (image was pruned past the retention window)", ErrInvalid, buildName)
 		}
 		imageRepo, imageTag = rec.Repo, rec.Tag
-		b.Spec.Project, b.Spec.Service, b.Spec.Branch = project, project+"-"+strings.TrimPrefix(rec.Repo, ServiceRepo(project, "")), rec.Branch
+		b.Spec.Project, b.Spec.Service, b.Spec.Branch = project, project+"-"+rec.Service, rec.Branch
 		b.Annotations = map[string]string{AnnPreviewPR: rec.PreviewPR, AnnTargetEnv: rec.TargetEnv}
 		if provenanceKnown = rec.PreviewEnv != nil; provenanceKnown {
 			b.Annotations[AnnPreviewEnv] = *rec.PreviewEnv
@@ -437,9 +435,15 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 	// rollback if its build CR happened to have a newer createdAt.
 	prevBuild := cur.Annotations[annPromotedBuild]
 	now := time.Now().UTC().Format(time.RFC3339Nano)
+	img := kube.KusoImage{Repository: imageRepo, Tag: imageTag}
+	img.SetArchs(s.imageArchs(ctx, ns, &img))
+	archs, err := json.Marshal(img.Archs)
+	if err != nil {
+		return nil, fmt.Errorf("encode image archs: %w", err)
+	}
 	patch := fmt.Sprintf(
-		`{"spec":{"image":{"repository":%q,"tag":%q,"pullPolicy":"IfNotPresent"},"pendingImage":null},"metadata":{"annotations":{%q:%q,%q:%q,%q:null,%q:null}}}`,
-		imageRepo, imageTag,
+		`{"spec":{"image":{"repository":%q,"tag":%q,"pullPolicy":"IfNotPresent","archs":%s,"archRef":%q},"pendingImage":null},"metadata":{"annotations":{%q:%q,%q:%q,%q:null,%q:null}}}`,
+		imageRepo, imageTag, archs, img.ArchRef,
 		annPromotedBuild, buildName,
 		annPromotedAt, now,
 		kube.AnnPendingBuild, kube.AnnPendingAt,
@@ -460,12 +464,11 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 	// kept scheduled jobs running it until the next deploy.
 	var behind []error
 	if kube.IsProductionEnv(cur) {
-		img := kube.KusoImage{Repository: imageRepo, Tag: imageTag}
 		if cerr := s.repointCrons(ctx, ns, project, service, img, slog.Default()); cerr != nil {
 			behind = append(behind, fmt.Errorf("crons: %w", cerr))
 		}
 	}
-	if werr := s.rollbackFromServiceConsumers(ctx, ns, project, service, group, buildName, envCRName, kube.KusoImage{Repository: imageRepo, Tag: imageTag}, b, opts.Force); werr != nil {
+	if werr := s.rollbackFromServiceConsumers(ctx, ns, project, service, group, buildName, envCRName, img, b, opts.Force); werr != nil {
 		behind = append(behind, werr)
 	}
 	s.emitRolledBack(project, service, group, buildName, prevBuild, imageTag, opts)

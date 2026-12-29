@@ -81,7 +81,7 @@ var wantLoops = map[string]map[string]string{
 		"incidents":          serverstate.LoopIncidents,
 		"remediate":          serverstate.LoopAutoRemediate,
 		"envisolation-sync":  "", "vulnscan-worker": "", "drains": "", "backupsecret-heal": "", "backup-scoped-keys": "",
-		"backupgate": "", "backup-jobs": "", "restore-finisher": "", "restore-tests": "", "clusterstate": "", "credential-recovery": "",
+		"backupgate": "", "backup-jobs": "", "restore-finisher": "", "restore-tests": "", "clusterstate": "", "registrybackup": "", "credential-recovery": "",
 		"collation-watch": "", "addon-upgrade": "", "addon-workload-heal": "", "rehearsals": "", "pitr": "", "host-claim-audit": "",
 	},
 }

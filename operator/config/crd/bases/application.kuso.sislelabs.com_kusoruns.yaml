@@ -139,6 +139,10 @@ spec:
                     # while digestRef == "<repository>:<tag>".
                     digest: { type: string }
                     digestRef: { type: string }
+                    # CPU architectures the image runs on; used while archRef names
+                    # "<repository>:<tag>", like digestRef.
+                    archs: { type: array, items: { type: string } }
+                    archRef: { type: string }
                 waitScript:
                   type: integer
                   description: >-

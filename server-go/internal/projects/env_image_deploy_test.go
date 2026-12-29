@@ -8,6 +8,10 @@ import (
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	kubefake "k8s.io/client-go/kubernetes/fake"
+
 	"kuso/server/internal/builds"
 	"kuso/server/internal/imagecheck"
 	"kuso/server/internal/imagerelease"
@@ -381,5 +385,34 @@ func TestPatchServiceImageMovesWhatFollowsIt(t *testing.T) {
 		if led == hook {
 			t.Errorf("release hook %v: followed %v", hook, follow.followed)
 		}
+	}
+}
+
+type archRegistry struct {
+	fakeRegistry
+	archs []string
+}
+
+func (r *archRegistry) Archs(context.Context, string, string, []byte) []string { return r.archs }
+
+func TestDeployEnvImage_RecordsAndChecksTheArch(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	s := imageDeployService(t, nil, nil)
+	s.Kube.Clientset = kubefake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "a", Labels: map[string]string{corev1.LabelArchStable: "arm64"}}})
+	s.Images = &archRegistry{archs: []string{"amd64"}}
+	if _, err := s.DeployEnvImage(ctx, "alpha", "web", "staging", DeployImageRequest{Tag: "v2"}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "built for amd64, and this cluster only has arm64") {
+		t.Fatalf("an image no node can run: %v", err)
+	}
+	s.Images = &archRegistry{archs: []string{"amd64", "arm64"}}
+	if _, err := s.DeployEnvImage(ctx, "alpha", "web", "staging", DeployImageRequest{Tag: "v2"}); err != nil {
+		t.Fatal(err)
+	}
+	env, err := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-web-staging")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := env.Spec.Image.RunsOn(); !slices.Equal(got, []string{"amd64", "arm64"}) {
+		t.Errorf("recorded archs = %v", got)
 	}
 }

@@ -335,3 +335,20 @@ func TestStatus_NamesWhyTheUpdaterCannotStart(t *testing.T) {
 		})
 	}
 }
+
+// Releases from before arm64 images have no "platforms": rolling one onto a
+// cluster with an arm64 node leaves kuso-server crash-looping there.
+func TestStartUpdate_RefusesAReleaseTheNodesCantRun(t *testing.T) {
+	both := strings.Replace(releaseJSON("v0.63.0"), `"components"`, `"platforms":["linux/amd64","linux/arm64"],"components"`, 1)
+	s, cs := pinnedService(t, "v0.62.0", "v0.62.1", map[string]string{"v0.63.0": both})
+	node := &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "arm-1", Labels: map[string]string{corev1.LabelArchStable: "arm64"}}}
+	if _, err := cs.CoreV1().Nodes().Create(context.Background(), node, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.StartUpdate(context.Background(), "v0.62.1"); err == nil || !strings.Contains(err.Error(), "no arm64 images, and node arm-1") {
+		t.Fatalf("amd64-only release: %v", err)
+	}
+	if _, err := s.StartUpdate(context.Background(), "v0.63.0"); err != nil {
+		t.Fatalf("release with arm64 images: %v", err)
+	}
+}

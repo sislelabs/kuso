@@ -52,6 +52,11 @@ type Service struct {
 	// deployment history. nil = no-op (no DB wired).
 	BuildHistoryCleanupForService func(ctx context.Context, project, service string) error
 
+	// HistoryRenamed moves what is recorded about a service to its new name
+	// (db.RenameServiceHistory). made is when the renamed service was
+	// created. nil = no DB wired.
+	HistoryRenamed func(ctx context.Context, project, from, to string, made, at time.Time) error
+
 	// BuildHistoryCleanupForProject drops every archived build record +
 	// log under a project name. Run on create: a reused name must not
 	// inherit a deleted project's builds as rollback targets. nil = no-op.

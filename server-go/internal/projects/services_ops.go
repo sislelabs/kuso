@@ -1085,6 +1085,9 @@ func (s *Service) newServiceImage(ctx context.Context, project string, req Creat
 		}
 		imgSpec.PullSecret = name
 	}
+	if err := s.setImageArchs(ctx, project, imgSpec, nil); err != nil {
+		return nil, err
+	}
 	return imgSpec, nil
 }
 
@@ -3629,7 +3632,14 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 			svc.Spec.Buildpacks = toBuildpacksSpec(req.Buildpacks)
 		}
 		if req.Image != nil {
+			before := svc.Spec.Image
 			if err := patchImage(svc, project, req, pullSecretRef); err != nil {
+				return err
+			}
+			// Saving the same tag again restarts nothing.
+			if sameTag(before, svc.Spec.Image) {
+				svc.Spec.Image.SetArchs(before.RunsOn())
+			} else if err := s.setImageArchs(ctx, project, svc.Spec.Image, nil); err != nil {
 				return err
 			}
 			imageChanged = true

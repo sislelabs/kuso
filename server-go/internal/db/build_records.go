@@ -21,9 +21,12 @@ import (
 // mirrors the handler's buildSummary so the read path can reconstruct a
 // row identical to a live-CR-derived one.
 type BuildRecord struct {
-	BuildName       string
-	Project         string
-	Service         string
+	BuildName string
+	Project   string
+	Service   string
+	// BuiltAs is the service's name when the image was pushed, "" when that
+	// is Service. The image is in the registry under it.
+	BuiltAs         string
 	Branch          string
 	CommitSha       string
 	CommitMessage   string
@@ -58,11 +61,14 @@ func (d *DB) SaveBuildRecord(ctx context.Context, r BuildRecord) error {
 		INSERT INTO "BuildRecord"(
 			"buildName","project","service","branch","commitSha","commitMessage",
 			"imageTag","status","startedAt","finishedAt","triggeredBy",
-			"triggeredByUser","errorMessage","previewEnv","previewPR","targetEnv","buildCheck")
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17)
+			"triggeredByUser","errorMessage","previewEnv","previewPR","targetEnv","buildCheck","builtAs")
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18)
 		ON CONFLICT("buildName") DO UPDATE SET
 			"project"=excluded."project",
-			"service"=excluded."service",
+			-- A poller still holding the build from before a rename must not
+			-- take the row back to the old name.
+			"service"=CASE WHEN "BuildRecord"."builtAs"<>'' THEN "BuildRecord"."service" ELSE excluded."service" END,
+			"builtAs"=CASE WHEN "BuildRecord"."builtAs"<>'' THEN "BuildRecord"."builtAs" ELSE excluded."builtAs" END,
 			"branch"=excluded."branch",
 			"commitSha"=excluded."commitSha",
 			"commitMessage"=excluded."commitMessage",
@@ -79,7 +85,7 @@ func (d *DB) SaveBuildRecord(ctx context.Context, r BuildRecord) error {
 			"buildCheck"=excluded."buildCheck"
 	`, r.BuildName, r.Project, r.Service, r.Branch, r.CommitSha, r.CommitMessage,
 		r.ImageTag, r.Status, r.StartedAt, r.FinishedAt, r.TriggeredBy,
-		r.TriggeredByUser, r.ErrorMessage, r.PreviewEnv, r.PreviewPR, r.TargetEnv, r.BuildCheck)
+		r.TriggeredByUser, r.ErrorMessage, r.PreviewEnv, r.PreviewPR, r.TargetEnv, r.BuildCheck, r.BuiltAs)
 	if err != nil {
 		return fmt.Errorf("SaveBuildRecord: %w", err)
 	}
@@ -105,7 +111,7 @@ func (d *DB) ListBuildRecords(ctx context.Context, project, service string, limi
 	rows, err := d.QueryContext(ctx, `
 		SELECT "buildName","project","service","branch","commitSha","commitMessage",
 		       "imageTag","status","startedAt","finishedAt","triggeredBy",
-		       "triggeredByUser","errorMessage","createdAt"
+		       "triggeredByUser","errorMessage","createdAt","builtAs"
 		  FROM "BuildRecord"
 		 WHERE "project"=$1 AND "service"=$2
 		 ORDER BY "createdAt" DESC
@@ -120,7 +126,7 @@ func (d *DB) ListBuildRecords(ctx context.Context, project, service string, limi
 		if err := rows.Scan(&r.BuildName, &r.Project, &r.Service, &r.Branch,
 			&r.CommitSha, &r.CommitMessage, &r.ImageTag, &r.Status, &r.StartedAt,
 			&r.FinishedAt, &r.TriggeredBy, &r.TriggeredByUser, &r.ErrorMessage,
-			&r.CreatedAt); err != nil {
+			&r.CreatedAt, &r.BuiltAs); err != nil {
 			return nil, fmt.Errorf("ListBuildRecords scan: %w", err)
 		}
 		out = append(out, r)
@@ -208,8 +214,8 @@ func (d *DB) ListBuildRecordsSince(ctx context.Context, since time.Time, status 
 
 // GetBuildImage returns the archived service short-name + image tag +
 // status for one build, for the rollback fallback when the live CR is
-// gone. ok=false when no record exists. The caller reconstructs the
-// full image repo from "<registry>/<project>/<service>".
+// gone. ok=false when no record exists. The image's repository is
+// "<registry>/<project>/<BuildProvenance.BuiltAs>".
 func (d *DB) GetBuildImage(ctx context.Context, project, buildName string) (service, tag, phase string, ok bool, err error) {
 	row := d.QueryRowContext(ctx,
 		`SELECT "service","imageTag","status" FROM "BuildRecord" WHERE "buildName"=$1 AND "project"=$2`,
@@ -230,6 +236,8 @@ type BuildProvenance struct {
 	Branch               string
 	PreviewEnv           *string
 	PreviewPR, TargetEnv string
+	// BuiltAs is the service's name when the image was pushed.
+	BuiltAs string
 }
 
 // GetBuildProvenance returns the zero value when the record is missing.
@@ -237,8 +245,8 @@ func (d *DB) GetBuildProvenance(ctx context.Context, project, buildName string) 
 	var p BuildProvenance
 	var preview sql.NullString
 	err := d.QueryRowContext(ctx,
-		`SELECT "branch","previewEnv","previewPR","targetEnv" FROM "BuildRecord" WHERE "buildName"=$1 AND "project"=$2`,
-		buildName, project).Scan(&p.Branch, &preview, &p.PreviewPR, &p.TargetEnv)
+		`SELECT "branch","previewEnv","previewPR","targetEnv",COALESCE(NULLIF("builtAs",''),"service") FROM "BuildRecord" WHERE "buildName"=$1 AND "project"=$2`,
+		buildName, project).Scan(&p.Branch, &preview, &p.PreviewPR, &p.TargetEnv, &p.BuiltAs)
 	if errors.Is(err, sql.ErrNoRows) {
 		return BuildProvenance{}, nil
 	}
@@ -269,11 +277,11 @@ func (d *DB) ListArchivedImages(ctx context.Context, project string) ([]Archived
 	var err error
 	if project == "" {
 		rows, err = d.QueryContext(ctx, `
-			SELECT "buildName","project","service","imageTag","status","createdAt","branch",COALESCE("previewEnv",''),"targetEnv",COALESCE("buildCheck",false)
+			SELECT "buildName","project","service",COALESCE(NULLIF("builtAs",''),"service"),"imageTag","status","createdAt","branch",COALESCE("previewEnv",''),"targetEnv",COALESCE("buildCheck",false)
 			  FROM "BuildRecord" WHERE "imageTag" <> ''`)
 	} else {
 		rows, err = d.QueryContext(ctx, `
-			SELECT "buildName","project","service","imageTag","status","createdAt","branch",COALESCE("previewEnv",''),"targetEnv",COALESCE("buildCheck",false)
+			SELECT "buildName","project","service",COALESCE(NULLIF("builtAs",''),"service"),"imageTag","status","createdAt","branch",COALESCE("previewEnv",''),"targetEnv",COALESCE("buildCheck",false)
 			  FROM "BuildRecord" WHERE "project"=$1 AND "imageTag" <> ''`, project)
 	}
 	if err != nil {
@@ -283,7 +291,7 @@ func (d *DB) ListArchivedImages(ctx context.Context, project string) ([]Archived
 	var out []ArchivedImage
 	for rows.Next() {
 		var a ArchivedImage
-		if err := rows.Scan(&a.BuildName, &a.Project, &a.Service, &a.ImageTag, &a.Status, &a.CreatedAt,
+		if err := rows.Scan(&a.BuildName, &a.Project, &a.Service, &a.BuiltAs, &a.ImageTag, &a.Status, &a.CreatedAt,
 			&a.Branch, &a.PreviewEnv, &a.TargetEnv, &a.BuildCheck); err != nil {
 			return nil, fmt.Errorf("ListArchivedImages scan: %w", err)
 		}
@@ -297,6 +305,7 @@ type ArchivedImage struct {
 	BuildName string
 	Project   string
 	Service   string
+	BuiltAs   string // the image's repository is <project>/<BuiltAs>
 	ImageTag  string
 	Status    string
 	CreatedAt time.Time

@@ -208,6 +208,7 @@ kuso upgrade --check                            # see if a newer kuso-server is 
 kuso upgrade --version vX.Y.Z                   # upgrades the SERVER, not the CLI; asks first (--yes)
 kuso upgrade                                    # also finishes an update that failed or was interrupted after the server roll
 kuso upgrade status --wait                      # block on a running update (started anywhere); non-zero on failure
+kuso upgrade resolve <kind/name> --keep-mine | --take-release | --retry   # a platform piece changed on both sides, or that failed to update
 kuso revision list <project> <kind> <name>      # kind ∈ {service, environment, addon, cron}
 kuso revision revert <project> <id>             # replay an old snapshot
 kuso token create --name ci --access deploy --project shop   # scoped API token (printed ONCE); --access read|deploy|full; --data lets a read token run db sql and see plain values
@@ -812,7 +813,14 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 
 ### registry
 
-- `kuso registry`: Manage private container-registry credentials (runtime=image pulls)
+- `kuso registry`: Private registry logins, and backup and rebuild of kuso's own registry
+- `kuso registry backup`: Back up the images environments run, and restore them (admin)
+- `kuso registry backup disable`: Stop the schedule; what is stored stays
+- `kuso registry backup enable`: Back up on a schedule
+- `kuso registry backup list`: List stored backups, newest first
+- `kuso registry backup restore [snapshot]`: Put images the registry has lost back into it
+- `kuso registry backup run`: Back up now; needs no schedule
+- `kuso registry backup status`: Show the schedule and how the last runs went
 - `kuso registry list <project>`: List a project's registry credentials (passwords are never shown)
 - `kuso registry login <project> <registry>`: Store (or replace) a registry credential; the password is read from stdin
 - `kuso registry logout <project> <registry>`: Delete a registry credential
@@ -1010,6 +1018,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 ### upgrade
 
 - `kuso upgrade`: Upgrade the kuso SERVER (control plane) to the latest release
+- `kuso upgrade resolve <kind/name>`: Decide about a platform piece an update couldn't change on its own
 - `kuso upgrade status`: Show the server's update job state; --wait blocks until it finishes
 
 ### uptime

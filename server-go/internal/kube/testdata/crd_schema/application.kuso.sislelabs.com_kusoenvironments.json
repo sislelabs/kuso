@@ -279,6 +279,15 @@
           },
           "image": {
             "properties": {
+              "archRef": {
+                "type": "string"
+              },
+              "archs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "digest": {
                 "type": "string"
               },
@@ -390,6 +399,15 @@
           "pendingImage": {
             "description": "A runtime=image target withheld until the service's release hook (migration) succeeds. Promoted to image by the imagerelease watcher.",
             "properties": {
+              "archRef": {
+                "type": "string"
+              },
+              "archs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "digest": {
                 "type": "string"
               },

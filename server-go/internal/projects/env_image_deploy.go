@@ -173,7 +173,7 @@ func (s *Service) resolveDigest(ctx context.Context, env *kube.KusoEnvironment, 
 	if res.Status == imagecheck.NotFound && !skipCheck {
 		return "", fmt.Errorf("%w: %s (nothing was changed; skip the check to set it anyway)", ErrImageMissing, res.Detail)
 	}
-	return res.Digest, nil
+	return res.Digest, s.setImageArchs(ctx, env.Spec.Project, img, login)
 }
 
 type deployOpts struct {
@@ -323,6 +323,7 @@ func (s *Service) setServiceImageFromEnv(ctx context.Context, svc *kube.KusoServ
 		if live.Spec.Image != nil {
 			next.PullPolicy = live.Spec.Image.PullPolicy
 		}
+		next.SetArchs(img.RunsOn())
 		live.Spec.Image = &next
 		wrote = true
 		return nil
@@ -364,6 +365,7 @@ func (s *Service) FollowServiceImage(ctx context.Context, project, service, env 
 		}
 		img := *svc.Spec.Image
 		img.Digest, img.DigestRef = "", ""
+		img.SetArchs(nil)
 		if img.Digest, err = s.resolveDigest(ctx, cur, &img, true); err != nil {
 			return nil, err
 		}

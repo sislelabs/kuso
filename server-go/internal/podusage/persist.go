@@ -51,6 +51,7 @@ func (p *Persister) Run(ctx context.Context) {
 	// Tick just after each bucket boundary so the bucket is complete.
 	next := time.Now().Truncate(BucketInterval).Add(BucketInterval + 10*time.Second)
 	lastPrune := time.Time{}
+	renamesSince := time.Now()
 	for {
 		select {
 		case <-ctx.Done():
@@ -61,6 +62,15 @@ func (p *Persister) Run(ctx context.Context) {
 		end := now.Truncate(BucketInterval)
 		if err := p.save(ctx, end.Add(-BucketInterval), end); err != nil {
 			p.Logger.Warn("podusage: saving history failed", "err", err)
+		}
+		// Whichever replica renamed a service, this one's samples follow.
+		if renames, err := p.DB.ServiceRenamesSince(ctx, renamesSince); err != nil {
+			p.Logger.Warn("podusage: reading service renames failed", "err", err)
+		} else {
+			for _, r := range renames {
+				p.Store.Rename(r.Project, r.From, r.To, r.At)
+			}
+			renamesSince = now.Add(-time.Minute)
 		}
 		if now.Sub(lastPrune) >= time.Hour {
 			if _, err := p.DB.PruneServiceUsageOlderThan(ctx, now.Add(-PersistRetention)); err != nil {

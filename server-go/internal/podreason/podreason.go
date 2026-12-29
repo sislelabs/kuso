@@ -143,6 +143,9 @@ func Summarize(reason, message string) string {
 		// The kubelet alternates between these two while retrying, and only
 		// ErrImagePull carries the registry's reason, so the summary stays
 		// generic and the specific cause lives in the raw message.
+		if noArchVariant(message) {
+			return "The image has no build for this node's CPU; use an image built for it, or run this on another node"
+		}
 		return "The image can't be pulled (check the image name, tag and registry access)"
 	case "InvalidImageName":
 		return "The image name is invalid"
@@ -305,7 +308,11 @@ func ForPod(p *corev1.Pod, now time.Time) *Issue {
 	}
 	for _, c := range p.Status.Conditions {
 		if c.Type == corev1.PodScheduled && c.Status == corev1.ConditionFalse && c.Reason == "Unschedulable" {
-			return &Issue{Kind: KindUnschedulable, Summary: SummarizeScheduling(c.Message), Message: rawOf(c.Reason, c.Message), Since: timeOr(c.LastTransitionTime, p.CreationTimestamp)}
+			summary := archSummary(p)
+			if summary == "" {
+				summary = SummarizeScheduling(c.Message)
+			}
+			return &Issue{Kind: KindUnschedulable, Summary: summary, Message: rawOf(c.Reason, c.Message), Since: timeOr(c.LastTransitionTime, p.CreationTimestamp)}
 		}
 	}
 	if podReady(p) {

@@ -679,6 +679,9 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 	if err := checkVariant(req, isExternal); err != nil {
 		return nil, err
 	}
+	if err := s.checkVariantArch(ctx, req); err != nil {
+		return nil, err
+	}
 	// Project CR always lives in the home namespace. We also need its
 	// UID for the ownerReferences cascade below — so kube garbage-
 	// collects the addon CR (and the helm release that owns the

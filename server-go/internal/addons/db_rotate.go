@@ -2,6 +2,8 @@ package addons
 
 import (
 	"context"
+	"crypto/md5"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -251,7 +253,8 @@ func (s *Service) setDBPassword(ctx context.Context, ns string, a *kube.KusoAddo
 	case "postgres":
 		return false, s.alterPostgresPassword(ctx, ns, a.Name, user, pw)
 	case "rabbitmq":
-		_, stderr, err := s.execInPod(ctx, ns, a.Name+"-0", "rabbitmq", []string{"rabbitmqctl", "change_password", user, pw})
+		// Without the argument it reads the password from stdin.
+		_, stderr, err := s.execInPodStdin(ctx, ns, a.Name+"-0", "rabbitmq", []string{"rabbitmqctl", "change_password", user}, pw+"\n")
 		if err != nil {
 			return false, fmt.Errorf("set rabbitmq password: %w: %s", err, redactSecret(stderr, pw))
 		}
@@ -289,19 +292,34 @@ func (s *Service) alterPostgresPassword(ctx context.Context, ns, fqn, user, pw s
 	if err != nil {
 		return err
 	}
-	esc := strings.ReplaceAll(pw, "'", "''")
-	stmt := fmt.Sprintf(`ALTER ROLE %s WITH PASSWORD '%s'`, pq.QuoteIdentifier(user), esc)
-	args := []string{"env", pinnedSearchPath, "psql", "-v", "ON_ERROR_STOP=1", "-U", psqlUser, "-d", "postgres", "-f", "-"}
-	_, stderr, err := s.execInPodStdin(ctx, ns, pod, "postgres", append(slices.Clone(args), "-h", "/var/run/postgresql"), stmt)
-	if err == nil {
-		return nil
+	var secrets []string
+	psql := func(stmt string) (string, error) {
+		args := []string{"env", pinnedSearchPath, "psql", "-X", "-v", "ON_ERROR_STOP=1", "-tAq", "-U", psqlUser, "-d", "postgres", "-f", "-"}
+		out, stderr, err := s.execInPodStdin(ctx, ns, pod, "postgres", append(slices.Clone(args), "-h", "/var/run/postgresql"), stmt)
+		if err == nil {
+			return strings.TrimSpace(out), nil
+		}
+		// Some images set PGHOST differently.
+		out, stderr2, err := s.execInPodStdin(ctx, ns, pod, "postgres", args, stmt)
+		if err != nil {
+			return "", fmt.Errorf("set postgres password: %w: %s (fallback: %s)", err, redactSecret(stderr, secrets...), redactSecret(stderr2, secrets...))
+		}
+		return strings.TrimSpace(out), nil
 	}
-	// Some images set PGHOST differently.
-	_, stderr2, err := s.execInPodStdin(ctx, ns, pod, "postgres", args, stmt)
+	// A role stored as md5 stays md5: its clients, or pg_hba.conf, may not
+	// do SCRAM.
+	stored, err := psql(`SELECT coalesce((SELECT CASE WHEN rolpassword LIKE 'md5%' THEN 'md5' WHEN rolpassword LIKE 'SCRAM%' THEN 'scram' END FROM pg_authid WHERE rolname = ` + pq.QuoteLiteral(user) + `), current_setting('password_encryption'))`)
 	if err != nil {
-		return fmt.Errorf("set postgres password: %w: %s (fallback: %s)", err, redactSecret(stderr, pw, esc), redactSecret(stderr2, pw, esc))
+		return err
 	}
-	return nil
+	lit := pgPasswordLiteral(pw)
+	if stored == "md5" {
+		sum := md5.Sum([]byte(pw + user))
+		lit = "'md5" + hex.EncodeToString(sum[:]) + "'"
+	}
+	secrets = []string{pw, lit, strings.Trim(lit, "'")}
+	_, err = psql(fmt.Sprintf(`ALTER ROLE %s WITH PASSWORD %s`, pq.QuoteIdentifier(user), lit))
+	return err
 }
 
 type mysqlLogin struct{ user, pw string }
@@ -326,11 +344,10 @@ func (s *Service) alterMySQLPassword(ctx context.Context, ns, fqn, user, pw stri
 		case l.user == user:
 			stmt = "ALTER USER CURRENT_USER() IDENTIFIED BY " + lit(pw)
 		}
-		// The password travels as a positional argument, not inside the -c
-		// script, so it never needs shell quoting.
-		_, stderr, xerr := s.execInPod(ctx, ns, fqn+"-0", "mysql", []string{
-			"sh", "-c", `MYSQL_PWD="$1" mysql -h 127.0.0.1 -u "$2" -e "$3"`, "sh", l.pw, l.user, stmt,
-		})
+		// The first line of stdin is the login's password, the rest is SQL.
+		_, stderr, xerr := s.execInPodStdin(ctx, ns, fqn+"-0", "mysql", []string{
+			"sh", "-c", `IFS= read -r MYSQL_PWD; export MYSQL_PWD; exec mysql -h 127.0.0.1 -u "$1"`, "sh", l.user,
+		}, l.pw+"\n"+stmt)
 		if xerr == nil {
 			return nil
 		}

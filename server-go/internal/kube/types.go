@@ -1306,6 +1306,29 @@ type KusoImage struct {
 	// promotion only; empty = run by tag.
 	Digest    string `json:"digest,omitempty"`
 	DigestRef string `json:"digestRef,omitempty"`
+	// Archs are the CPU architectures the image was built for, in Go's
+	// names (amd64, arm64). The charts require a node with one of them.
+	// Like Digest, it applies only while ArchRef names the current
+	// "<repository>:<tag>"; unknown = the pod may land anywhere.
+	Archs   []string `json:"archs,omitempty"`
+	ArchRef string   `json:"archRef,omitempty"`
+}
+
+// SetArchs records what the image's current repository:tag runs on.
+func (i *KusoImage) SetArchs(archs []string) {
+	i.Archs, i.ArchRef = archs, ""
+	if len(archs) > 0 {
+		i.ArchRef = i.TagRef()
+	}
+}
+
+// RunsOn returns the architectures known for the current repository:tag,
+// nil when unknown.
+func (i *KusoImage) RunsOn() []string {
+	if i == nil || i.ArchRef != i.TagRef() {
+		return nil
+	}
+	return i.Archs
 }
 
 // TagRef is "<repository>:<tag>" with the chart's "latest" default.

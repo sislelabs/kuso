@@ -24,6 +24,7 @@
 package builds
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -149,6 +150,7 @@ type imageRetentionRecord struct {
 	buildName string
 	project   string
 	service   string // short name
+	repo      string // "<project>/<name the image was pushed under>"
 	imageTag  string
 	createdAt time.Time
 	succeeded bool
@@ -170,6 +172,7 @@ type ArchivedImageRecord struct {
 	BuildName string
 	Project   string
 	Service   string
+	BuiltAs   string // the service's name when the image was pushed
 	ImageTag  string
 	Status    string
 	CreatedAt time.Time
@@ -248,6 +251,7 @@ func SweepImagesPastWindow(
 		add(b.Spec.Project, imageRetentionRecord{
 			buildName: b.Name,
 			service:   strings.TrimPrefix(b.Spec.Service, b.Spec.Project+"-"),
+			repo:      b.Spec.Project + "/" + builtAs(b),
 			imageTag:  b.Spec.Image.Tag,
 			createdAt: b.CreationTimestamp.Time,
 			succeeded: ph == "succeeded",
@@ -296,6 +300,7 @@ func SweepImagesPastWindow(
 					buildName: a.BuildName,
 					project:   a.Project,
 					service:   a.Service,
+					repo:      a.Project + "/" + cmp.Or(a.BuiltAs, a.Service),
 					imageTag:  a.ImageTag,
 					createdAt: a.CreatedAt,
 					succeeded: a.Status == "succeeded",
@@ -440,9 +445,9 @@ func SweepImagesPastWindow(
 	for _, t := range targets {
 		targetTags[t.repo+":"+t.tag] = true
 	}
-	for k, recs := range byKey {
+	for _, recs := range byKey {
 		for _, r := range recs {
-			if key := k.project + "/" + k.service + ":" + r.imageTag; !targetTags[key] {
+			if key := r.repo + ":" + r.imageTag; !targetTags[key] {
 				digestGuarded[key] = true
 			}
 		}
@@ -601,6 +606,7 @@ func imagesToUntag(byKey map[svcKey][]imageRetentionRecord, keep int, protected 
 	for k, all := range byKey {
 		var recs, other []imageRetentionRecord
 		for _, r := range all {
+			r.repo = cmp.Or(r.repo, k.project+"/"+k.service)
 			if r.succeeded {
 				recs = append(recs, r)
 			} else {
@@ -608,7 +614,6 @@ func imagesToUntag(byKey map[svcKey][]imageRetentionRecord, keep int, protected 
 			}
 		}
 		sortRecordsNewestFirst(recs)
-		repo := fmt.Sprintf("%s/%s", k.project, k.service)
 		// Rebuilds of one commit share a tag; an aged-out record must not
 		// untag what a kept record still points at.
 		kept := map[string]bool{}
@@ -617,16 +622,16 @@ func imagesToUntag(byKey map[svcKey][]imageRetentionRecord, keep int, protected 
 		for _, r := range recs {
 			if taken[r.elsewhere] < keep {
 				taken[r.elsewhere]++
-				kept[r.imageTag] = true
+				kept[r.repo+":"+r.imageTag] = true
 			} else {
 				past = append(past, r)
 			}
 		}
 		for _, r := range past {
-			if protected[repo+":"+r.imageTag] || kept[r.imageTag] {
+			if protected[r.repo+":"+r.imageTag] || kept[r.repo+":"+r.imageTag] {
 				continue
 			}
-			out = append(out, untagTarget{repo: repo, tag: r.imageTag, project: k.project, buildName: r.buildName})
+			out = append(out, untagTarget{repo: r.repo, tag: r.imageTag, project: k.project, buildName: r.buildName})
 		}
 		// B-29: a build that pushed but never went live (release hook
 		// failed, hold expired, cancelled after push) never counted
@@ -641,10 +646,10 @@ func imagesToUntag(byKey map[svcKey][]imageRetentionRecord, keep int, protected 
 			if !r.createdAt.Before(newestOK) || now.Sub(r.createdAt) < failedImageGrace {
 				continue
 			}
-			if protected[repo+":"+r.imageTag] || kept[r.imageTag] {
+			if protected[r.repo+":"+r.imageTag] || kept[r.repo+":"+r.imageTag] {
 				continue
 			}
-			out = append(out, untagTarget{repo: repo, tag: r.imageTag, project: k.project, buildName: r.buildName})
+			out = append(out, untagTarget{repo: r.repo, tag: r.imageTag, project: k.project, buildName: r.buildName})
 		}
 	}
 	return out

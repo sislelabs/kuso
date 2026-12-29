@@ -223,6 +223,15 @@
           "image": {
             "description": "Registry-image pointer for runtime=image services\n(no kaniko build). The propagation step copies\nthis onto every KusoEnvironment so the chart\npulls the tag directly. Other runtimes leave it\nnil; the build poller writes the env's Image\nafter a successful build.\n",
             "properties": {
+              "archRef": {
+                "type": "string"
+              },
+              "archs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "pullPolicy": {
                 "type": "string"
               },

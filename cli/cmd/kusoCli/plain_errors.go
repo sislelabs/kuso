@@ -55,6 +55,9 @@ var plainRules = []plainRule{
 		onService("kuso service metrics %s %s, then give it more with: kuso service set %[1]s %[2]s --size <preset>")},
 	{regexp.MustCompile(`ImagePullBackOff|ErrImagePull|InvalidImageName|manifest unknown`), "the server can't download the app's image",
 		onService("kuso build list %s %s")},
+	// Before the room rule: the scheduler's text comes along with it.
+	{regexp.MustCompile(`The image is built for [a-z0-9 ]+, and `), "no server has the CPU type the image was built for",
+		func(_, _ string) string { return "kuso node list (Arch is each server's CPU type)" }},
 	{regexp.MustCompile(`Unschedulable|\d+/\d+ nodes are available|Insufficient (cpu|memory)`), "no server has room to run it",
 		roomHint},
 	{regexp.MustCompile(`the object has been modified; please apply your changes to the latest version`), "it was changed by something else at the same moment; run the command again",

@@ -547,6 +547,8 @@ spec:
                     tag: { type: string }
                     pullPolicy: { type: string }
                     pullSecret: { type: string } # dockerconfigjson Secret (project registry credential)
+                    archs: { type: array, items: { type: string } } # see KusoEnvironment.spec.image
+                    archRef: { type: string }
                 github:
                   type: object
                   description: |

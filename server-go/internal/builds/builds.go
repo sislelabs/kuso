@@ -256,6 +256,9 @@ type Service struct {
 	// Images lets Rollback check the target image still exists in the
 	// in-cluster registry. Optional; nil skips the check.
 	Images ImageDeleter
+	// Archs looks up the CPU architectures of an image, nil when unknown
+	// (imagecheck.Resolver). nil = images are never pinned to one.
+	Archs ArchResolver
 	// RegistryAuth, when it holds a minted kuso-registry credential,
 	// gives in-cluster builds a push Secret. nil = anonymous pushes.
 	RegistryAuth *registryauth.Store
@@ -388,6 +391,9 @@ type BuildRecordLookup interface {
 // ArchivedBuildImage is an archived build's image and where it came from.
 // PreviewEnv is nil for a record archived before it was stored.
 type ArchivedBuildImage struct {
+	// Service is the short name now; Repo is where the image was pushed,
+	// which a rename doesn't change.
+	Service                  string
 	Repo, Tag, Phase, Branch string
 	PreviewEnv               *string
 	PreviewPR, TargetEnv     string
@@ -1870,9 +1876,12 @@ type LogArchiver interface {
 // builds-package-local mirror of db.BuildRecord so the LogArchiver
 // interface doesn't drag the db package into builds.
 type BuildArchiveRecord struct {
-	BuildName       string
-	Project         string
-	Service         string
+	BuildName string
+	Project   string
+	Service   string
+	// BuiltAs is the service's name when the image was pushed, "" when that
+	// is Service.
+	BuiltAs         string
 	Branch          string
 	CommitSha       string
 	CommitMessage   string
@@ -2140,6 +2149,9 @@ func (p *Poller) archiveRecord(ctx context.Context, b *kube.KusoBuild, phase str
 	// retention window once the CR is gone.
 	if b.Spec.Image != nil && !b.Spec.DryRun {
 		rec.ImageTag = b.Spec.Image.Tag
+		if as := builtAs(b); as != rec.Service {
+			rec.BuiltAs = as
+		}
 	}
 	// Terminal-phase records must never archive with an empty
 	// FinishedAt: the annotation lives on the API-server copy and the
@@ -3660,6 +3672,10 @@ func (p *Poller) promoteEnvImageCAS(ctx context.Context, ns, envName, bName, bTr
 		if img.Digest != "" {
 			newImage["digest"] = img.Digest
 			newImage["digestRef"] = img.DigestRef
+		}
+		if archs := img.RunsOn(); len(archs) > 0 {
+			newImage["archs"] = stringsToAny(archs)
+			newImage["archRef"] = img.ArchRef
 		}
 		if was, _ := spec["image"].(map[string]any); was["tag"] != newImage["tag"] {
 			spec["waitScript"] = int64(kube.CurrentWaitScript)

@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"os/exec"
 	"regexp"
 	"strings"
 	"sync"
@@ -118,6 +117,11 @@ func (h *BackupHandler) Mount(r chi.Router) {
 	r.Get("/api/admin/backup/state", h.DownloadState)
 	r.Post("/api/admin/restore/state", h.RestoreState)
 	r.Post("/api/admin/backup/keys", h.ImportBackupKeys)
+	r.Get("/api/admin/registry-backup", h.RegistryBackup)
+	r.Put("/api/admin/registry-backup", h.PutRegistryBackup)
+	r.Get("/api/admin/registry-backup/snapshots", h.RegistryBackupSnapshots)
+	r.Post("/api/admin/registry-backup/run", h.RunRegistryBackup)
+	r.Post("/api/admin/registry-backup/restore", h.RestoreRegistryBackup)
 }
 
 // Download streams `pg_dump --format=plain --no-owner --no-acl --clean
@@ -149,9 +153,8 @@ func (h *BackupHandler) Download(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	stamp := time.Now().UTC().Format("20060102T150405Z")
-	cmd := exec.CommandContext(ctx, pgDump,
+	cmd := pgCommand(ctx, pgDump, dsn,
 		"--format=plain", "--no-owner", "--no-acl", "--clean", "--if-exists",
-		dsn,
 	)
 	streamGzipDump(h.Logger, w, cmd, fmt.Sprintf("kuso-backup-%s.sql.gz", stamp))
 }

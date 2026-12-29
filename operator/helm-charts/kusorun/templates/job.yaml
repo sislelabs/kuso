@@ -74,7 +74,14 @@ spec:
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}
-      {{- with .Values.placement }}
+      {{- /* CPU architectures the image was built for (KusoImage.Archs in
+             server-go), as a required affinity: on a cluster with both amd64
+             and arm64 nodes the pod would otherwise start on a node that can't
+             execute it. Same inert-when-stale rule as the digest pin. */}}
+      {{- $archImg := .Values.image | default dict }}
+      {{- $archs := list }}
+      {{- if and $archImg.archs (eq ($archImg.archRef | default "") (printf "%s:%s" $archImg.repository ($archImg.tag | default "latest"))) }}{{ $archs = $archImg.archs }}{{ end }}
+      {{- with (merge (dict "archs" $archs) (.Values.placement | default dict)) }}
       {{- /* Empty-value labels are capability flags (e.g. `gpu`): a
              nodeSelector value "" exact-matches the empty string instead of
              checking presence, so they render as nodeAffinity Exists.
@@ -90,7 +97,7 @@ spec:
         {{ printf "kuso.sislelabs.com/%s" $k | quote }}: {{ $v | quote }}
         {{- end }}
       {{- end }}
-      {{- if or .nodes $flagLabels }}
+      {{- if or .nodes $flagLabels .archs }}
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -99,6 +106,14 @@ spec:
                   {{- range $flagLabels }}
                   - key: {{ printf "kuso.sislelabs.com/%s" . | quote }}
                     operator: Exists
+                  {{- end }}
+                  {{- if .archs }}
+                  - key: kubernetes.io/arch
+                    operator: In
+                    values:
+                      {{- range .archs }}
+                      - {{ . | quote }}
+                      {{- end }}
                   {{- end }}
                   {{- if .nodes }}
                   - key: kubernetes.io/hostname
