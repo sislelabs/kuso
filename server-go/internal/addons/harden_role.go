@@ -547,6 +547,15 @@ func scramVerifier(pw string) (string, error) {
 	return scramVerifierWith(pw, salt)
 }
 
+// pgPasswordLiteral is what follows PASSWORD in the SQL that gives a role pw:
+// a verifier, or pw itself where only PostgreSQL can normalise it.
+func pgPasswordLiteral(pw string) string {
+	if v, err := scramVerifier(pw); err == nil {
+		return "'" + v + "'"
+	}
+	return "'" + strings.ReplaceAll(pw, "'", "''") + "'"
+}
+
 func scramVerifierWith(pw string, salt []byte) (string, error) {
 	const iterations = 4096
 	salted, err := pbkdf2.Key(sha256.New, pw, salt, iterations, sha256.Size)
