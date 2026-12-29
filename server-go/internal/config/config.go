@@ -86,7 +86,7 @@ func featuresFromEnv() Features {
 	return Features{
 		BuildPipeline:  os.Getenv("KUSO_BUILD_REGISTRY") != "",
 		ConsoleEnabled: os.Getenv("KUSO_CONSOLE_ENABLED") == "true",
-		AuditEnabled:   os.Getenv("KUSO_AUDIT_ENABLED") != "false",
+		AuditEnabled:   os.Getenv("KUSO_AUDIT") != "false",
 		AdminDisabled:  os.Getenv("KUSO_ADMIN_DISABLED") == "true",
 		ShellDisabled:  os.Getenv("KUSO_SHELL_DISABLED") == "true",
 		GithubAuth:     githubID != "" && githubSecret != "" && githubCallback != "",

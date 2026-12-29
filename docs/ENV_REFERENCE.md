@@ -147,7 +147,6 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | `KUSO_REQUEST_LOG_MAX_PER_MIN` | `600` | Requests stored per service and minute. They also count as log lines. |
 | `KUSO_LOGSHIP_DISABLED` | off | `true` stores no app logs. |
 | `KUSO_AUDIT` | on | `false` writes no audit log. |
-| `KUSO_AUDIT_ENABLED` | on | Feature flag reported to the dashboard. |
 | `KUSO_AUDIT_LIMIT` | `200000` | Routine audit rows kept. |
 | `KUSO_AUDIT_RETENTION_DAYS` | `90` | Age limit for routine audit rows. |
 | `KUSO_AUDIT_SECURITY_RETENTION_DAYS` | `365` | Age limit for warnings and above. `0` keeps them forever. |
