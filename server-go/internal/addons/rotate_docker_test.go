@@ -160,6 +160,13 @@ func TestRotatePostgres_Docker(t *testing.T) {
 			b := newRotateBox(t, "postgres", nil, "-e", "POSTGRES_USER=kuso", "-e", "POSTGRES_PASSWORD=old-password", "-e", "POSTGRES_DB=shop",
 				"-e", "POSTGRES_HOST_AUTH_METHOD="+tc.stored, tc.image, "-c", "password_encryption="+tc.stored, "-c", "log_statement=all")
 			b.eventually("start", func() error { return b.login(direct, "kuso", "old-password") })
+			// The image makes the first password a SCRAM one either way.
+			if out, err := exec.Command("docker", "exec", b.name, "psql", "-U", "kuso", "-d", "shop", "-c", "SET log_statement = 'none'", "-c", "ALTER ROLE kuso PASSWORD 'old-password'").CombinedOutput(); err != nil {
+				t.Fatalf("%v: %s", err, out)
+			}
+			if err := b.login(direct, "kuso", "old-password"); err != nil {
+				t.Fatal(err)
+			}
 			ctx := t.Context()
 			if err := b.s.alterPostgresPassword(ctx, "kuso", "alpha-db", "kuso", awkwardPassword); err != nil {
 				t.Fatal(err)
