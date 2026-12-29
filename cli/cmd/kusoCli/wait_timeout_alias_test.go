@@ -4,6 +4,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/spf13/cobra"
 )
 
 func TestRolloutFailure_ImageServiceRevertsToWhatServes(t *testing.T) {
@@ -31,5 +33,30 @@ func TestRolloutFailure_ImageServiceRevertsToWhatServes(t *testing.T) {
 	scriptedServer(t, []scriptedResp{{200, `[{"id":"b1","status":"succeeded","branch":"main","imageTag":"t1","liveEnvs":["production"]}]`}})
 	if err := rolloutFailure("p", "web", "production", "dockerfile", status, time.Now()); strings.Contains(err.Error(), "--previous") || !strings.Contains(err.Error(), "no earlier build") {
 		t.Errorf("first deploy: %v", err)
+	}
+}
+
+func TestWaitTimeoutNamesStandForEachOther(t *testing.T) {
+	for _, name := range []string{"timeout", "wait-timeout"} {
+		var d time.Duration
+		c := &cobra.Command{Use: "x", Run: func(*cobra.Command, []string) {}}
+		c.Flags().DurationVar(&d, name, time.Minute, "")
+		aliasWaitTimeouts(c)
+		aliasWaitTimeouts(c)
+		for _, as := range []string{"timeout", "wait-timeout"} {
+			c.SetArgs([]string{"--" + as, "7s"})
+			d = 0
+			if err := c.Execute(); err != nil || d != 7*time.Second {
+				t.Errorf("--%s on a command with --%s: %s %v", as, name, d, err)
+			}
+		}
+	}
+	// A cron's --timeout is seconds of a run, not of a wait.
+	n := 0
+	c := &cobra.Command{Use: "x"}
+	c.Flags().IntVar(&n, "timeout", 0, "")
+	aliasWaitTimeouts(c)
+	if c.Flags().Lookup("wait-timeout") != nil {
+		t.Error("an int --timeout got an alias")
 	}
 }
