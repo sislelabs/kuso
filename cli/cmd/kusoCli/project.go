@@ -1924,8 +1924,8 @@ Keep it below what the provider actually leaves you: PlanetScale's 25-slot
 plan spends ~13 on its own roles, so 6 is safe there. 0 = the in-cluster
 default of 25.
 
-The pooler needs POSTGRES_USER and POSTGRES_PASSWORD among the keys above to
-build its userlist.`,
+The pooler signs in with POSTGRES_USER and POSTGRES_PASSWORD, or with the login
+in DATABASE_URL when those two are missing.`,
 	Args: cobra.ExactArgs(2),
 	Example: `  kuso project addon connect-external beacon pg --kind postgres --secret hetzner-pg-creds
   kuso project addon connect-external beacon pg --kind postgres --secret hetzner-pg-creds --key DATABASE_URL --key POSTGRES_HOST

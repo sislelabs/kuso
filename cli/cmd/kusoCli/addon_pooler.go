@@ -83,8 +83,9 @@ the database itself.
 Use --external-backend=on with --host / --port to pool an external managed
 postgres (connect-external) when the provider caps connections. Keep
 --pool-size below what the provider leaves you: PlanetScale's 25-slot plan
-spends ~13 on its own roles, so 6 is safe there. The pooler needs
-POSTGRES_USER and POSTGRES_PASSWORD in the addon's conn secret.`,
+spends ~13 on its own roles, so 6 is safe there. It signs in
+with POSTGRES_USER and POSTGRES_PASSWORD from the addon's conn secret, or with
+the login in DATABASE_URL when those two are missing.`,
 }
 
 var addonPoolerEnableCmd = &cobra.Command{
