@@ -12,6 +12,7 @@ copies of this file must be identical.
 """
 
 import hashlib
+import hmac
 import http.client
 import os
 import re
@@ -27,7 +28,7 @@ from xml.sax.saxutils import escape
 
 HOST = os.environ["CLICKHOUSE_HOST"]
 PORT = int(os.environ.get("CLICKHOUSE_HTTP_PORT") or 8123)
-KEY_ID = secrets.token_hex(16)
+KEY_ID, SECRET = secrets.token_hex(16), secrets.token_hex(32)
 SKIP_DBS = {"system", "INFORMATION_SCHEMA", "information_schema"}
 # Users, roles, quotas and policies made with SQL are system tables to BACKUP.
 # So are the functions.
@@ -39,6 +40,7 @@ class Bucket(BaseHTTPRequestHandler):
 
     protocol_version = "HTTP/1.1"
     root = ""
+    read_only = False
 
     def log_message(self, *args):
         pass
@@ -57,9 +59,28 @@ class Bucket(BaseHTTPRequestHandler):
         self.close_connection = True
         self.reply(code, f"<Error><Code>{name}</Code></Error>".encode())
 
+    def signed(self):
+        """Checks the Signature Version 4: the server writes the key id, but
+        not the secret, to its query log."""
+        m = re.fullmatch(r"AWS4-HMAC-SHA256 Credential=([^/]+)/(\d{8})/([^/]+)/s3/aws4_request, ?SignedHeaders=([^,]+), ?Signature=([0-9a-f]{64})",
+                         self.headers.get("Authorization", ""))
+        date = self.headers.get("x-amz-date", "")
+        if not m or m[1] != KEY_ID or "host" not in m[4].split(";") or not date.startswith(m[2]):
+            return False
+        path, _, query = self.path.partition("?")
+        pairs = sorted((k, v) for k, _, v in (p.partition("=") for p in query.split("&") if p))
+        canonical = "\n".join([self.command, path, "&".join(f"{k}={v}" for k, v in pairs),
+                               *(f"{h}:{' '.join(self.headers.get(h, '').split())}" for h in m[4].split(";")), "",
+                               m[4], self.headers.get("x-amz-content-sha256", "")])
+        key = ("AWS4" + SECRET).encode()
+        for part in (m[2], m[3], "s3", "aws4_request"):
+            key = hmac.new(key, part.encode(), hashlib.sha256).digest()
+        text = f"AWS4-HMAC-SHA256\n{date}\n{m[2]}/{m[3]}/s3/aws4_request\n{hashlib.sha256(canonical.encode()).hexdigest()}"
+        return hmac.compare_digest(hmac.new(key, text.encode(), hashlib.sha256).hexdigest(), m[5])
+
     def target(self):
         """(local path, query) of the request, or None after refusing it."""
-        if f"Credential={KEY_ID}/" not in self.headers.get("Authorization", ""):
+        if not self.signed() or self.read_only and self.command not in ("GET", "HEAD"):
             return self.error(403, "AccessDenied")
         url = urllib.parse.urlsplit(self.path)
         parts = urllib.parse.unquote(url.path).split("/")[2:]
@@ -205,7 +226,7 @@ def serve(root):
     threading.Thread(target=server.serve_forever, daemon=True).start()
     with socket.create_connection((HOST, PORT), timeout=30) as s:
         me = s.getsockname()[0]
-    return f"S3('http://{me}:{server.server_port}/kuso/', '{KEY_ID}', '{secrets.token_hex(16)}')"
+    return f"S3('http://{me}:{server.server_port}/kuso/', '{KEY_ID}', '{SECRET}')"
 
 
 def reachable(root, source):
@@ -275,6 +296,7 @@ def backup(root):
 
 
 def restore(root):
+    Bucket.read_only = True
     source = serve(root)
     dbs, access = contents(root)
     if not dbs:

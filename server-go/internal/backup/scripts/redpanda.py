@@ -428,22 +428,27 @@ def write_partition(b, topic, part, path, want):
         r = b.receive()
         _, parts = r.list(lambda: (r.str(), r.list(lambda: (r.num("i"), r.num("h"), r.num("q"), r.num("q")))))[0]
         _, err, base, _ = parts[0]
-        expected = waiting.pop(0)
-        if err or base != expected:
+        first, last, count = waiting.pop(0)
+        # For a batch compaction took records from, some versions answer with
+        # its last offset less the number of records.
+        if err or base not in (first, last - count + 1):
             raise RuntimeError(f"partition {part}: " + (f"Kafka error {err}" if err else
-                               f"a record went to offset {base} instead of {expected}; stop the apps that write to it"))
+                               f"a record went to offset {base} instead of {first}; stop the apps that write to it"))
 
     for batch in batches(path):
         # One batch per request is all the protocol takes.
         b.send(PRODUCE, 3, st(None) + struct.pack(">hi", -1, 60000) + arr([st(topic) + arr([i32(part) + struct.pack(">i", len(batch)) + batch])]))
-        waiting.append(at)
-        at += struct.unpack_from(">i", batch, 23)[0] + 1
+        last = at + struct.unpack_from(">i", batch, 23)[0]
+        waiting.append((at, last, struct.unpack_from(">i", batch, 57)[0]))
+        at = last + 1
         if len(waiting) >= IN_FLIGHT:
             answer()
     while waiting:
         answer()
     if at != want:
         raise RuntimeError(f"partition {part}: the backup holds {at} offsets, not {want}")
+    if at and (end := offsets(b, {topic: [part]}, -1)[topic, part]) != at:
+        raise RuntimeError(f"partition {part} ends at offset {end} instead of {at}; stop the apps that write to it")
 
 
 def commit(b, group, positions):
@@ -495,7 +500,13 @@ def import_schemas(missing):
     try:
         for s in missing:
             body = {k: s[k] for k in ("schema", "schemaType", "references", "id", "version") if s.get(k) is not None}
-            got = registry("POST", subject_path(s["subject"]) + "/versions", body)
+            path = subject_path(s["subject"]) + "/versions"
+            try:
+                got = registry("POST", path, body)
+            except RuntimeError:
+                # Some versions refuse the id of a schema they still know from
+                # a deleted subject, and find it by its text.
+                got = registry("POST", path, {k: v for k, v in body.items() if k not in ("id", "version")})
             if got["id"] != s["id"]:
                 raise RuntimeError(f"schema registry: {s['subject']} version {s['version']} got id {got['id']} instead of {s['id']}")
     finally:
