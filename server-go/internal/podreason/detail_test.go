@@ -15,7 +15,6 @@ func taintedNode(name string, taints ...corev1.Taint) *corev1.Node {
 // ux M1: newer schedulers hide the taint ("untolerated taint(s)"), so a
 // node out of disk read as "every node is tainted".
 func TestTaintSummary_NamesTheCause(t *testing.T) {
-	t.Parallel()
 	disk := corev1.Taint{Key: corev1.TaintNodeDiskPressure, Effect: corev1.TaintEffectNoSchedule}
 	for want, nodes := range map[string][]*corev1.Node{
 		"Node rv-1 is low on disk and takes no new pods; free space on it":  {taintedNode("rv-1", disk), taintedNode("rv-2", corev1.Taint{Key: "dedicated", Value: "gpu", Effect: corev1.TaintEffectNoSchedule})},

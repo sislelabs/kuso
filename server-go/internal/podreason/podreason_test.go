@@ -165,7 +165,6 @@ func TestForPod_NotListening(t *testing.T) {
 }
 
 func TestForPod_NamesTheNodeThatIsDown(t *testing.T) {
-	t.Parallel()
 	now := time.Now()
 	nodes := []*corev1.Node{{ObjectMeta: metav1.ObjectMeta{Name: "worker"}, Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{
 		{Type: corev1.NodeReady, Status: corev1.ConditionUnknown, LastTransitionTime: metav1.NewTime(now.Add(-3 * time.Hour))}}}}}
