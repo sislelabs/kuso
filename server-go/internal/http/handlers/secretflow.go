@@ -22,6 +22,10 @@ func SecretFlowCaller(d *db.DB, productionAddons func(context.Context, string) (
 			}
 			return claims.ProductionChange(project)
 		},
+		AnyRepo: func(ctx context.Context) bool {
+			claims, ok := auth.ClaimsFromContext(ctx)
+			return ok && mayUseAnyRepo(claims)
+		},
 		ProductionAddons: productionAddons,
 		RanBefore: func(ctx context.Context, project, service string, image kube.KusoImage) bool {
 			if d == nil || d.DB == nil {

@@ -457,14 +457,10 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 					URL            string `json:"url"`
 					InstallationID int64  `json:"installationId"`
 				} `json:"repo"`
-				PrivateSubmodules *[]string `json:"privateSubmodules"`
 			} `json:"patch"`
 		}
 		if json.Unmarshal(rev.Snapshot, &snap) == nil {
 			if snap.Patch.Repo != nil && !h.requireRepoBound(ctx, w, rev.Project, []string{snap.Patch.Repo.URL}, []int64{snap.Patch.Repo.InstallationID}) {
-				return
-			}
-			if !h.requireSubmodulesBound(ctx, w, rev.Project, rev.Name, snap.Patch.PrivateSubmodules) {
 				return
 			}
 		}
@@ -673,14 +669,10 @@ func (h *ProjectsHandler) undoConfig(ctx context.Context, w http.ResponseWriter,
 				URL            string `json:"url"`
 				InstallationID int64  `json:"installationId"`
 			} `json:"repo"`
-			PrivateSubmodules *[]string `json:"privateSubmodules"`
 		} `json:"patch"`
 	}
 	if json.Unmarshal(snap, &repo) == nil {
 		if repo.Patch.Repo != nil && !h.requireRepoBound(ctx, w, rev.Project, []string{repo.Patch.Repo.URL}, []int64{repo.Patch.Repo.InstallationID}) {
-			return
-		}
-		if !h.requireSubmodulesBound(ctx, w, rev.Project, rev.Name, repo.Patch.PrivateSubmodules) {
 			return
 		}
 	}

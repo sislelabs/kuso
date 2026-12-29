@@ -1261,7 +1261,7 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	// A pull request's .gitmodules is its author's, who may not be able to
 	// read these repos.
 	if previewTarget == "" && !req.DryRun && svcCR.Spec.Repo != nil {
-		buildRepo.PrivateSubmodules = svcCR.Spec.Repo.PrivateSubmodules
+		buildRepo.PrivateSubmodules = kube.SubmodulesOf(repoURL, svcCR.Spec.Repo.PrivateSubmodules)
 	}
 	if err := s.ensureCloneTokenSecret(ctx, ns, buildName, installationID, tokenOwner, tokenRepo, buildRepo); err != nil {
 		return nil, false, fmt.Errorf("clone token secret: %w", err)

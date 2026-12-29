@@ -54,6 +54,10 @@ func (c *Client) FilesOfEnv(ctx context.Context, ns, project, service string, en
 	if _, listed := env.Annotations[AnnManagedSecrets]; !listed {
 		return c.EnvFiles(ctx, ns, project, service, env.Labels[LabelEnv], files, env.Spec.EnvFromSecrets)
 	}
+	env, err := c.WithOwnedSecrets(ctx, ns, project, env)
+	if err != nil {
+		return nil, err
+	}
 	from := EnvManagedSecrets(project, env)
 	slices.Reverse(from)
 	var unread string
