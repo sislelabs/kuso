@@ -45,9 +45,11 @@
 # htpasswd has no per-user permissions either, so the same credential can
 # DELETE manifests; a push-only build credential also needs token auth.
 #
-# RECOVERY. kuso-registry-data is a single RWO volume with no backup. If it
-# is lost, every env still points at a digest nothing serves and the next
-# pod restart fails ImagePullBackOff. Rebuild what runs with
+# RECOVERY. kuso-registry-data is a single RWO volume. If it is lost, every
+# env still points at a digest nothing serves and the next pod restart fails
+# ImagePullBackOff. `kuso registry backup enable` copies the images that run
+# to the backup bucket and `kuso registry backup restore` brings them back.
+# Without that, rebuild what runs with
 #   kuso registry rebuild --all --only-missing --dry-run   (then without --dry-run)
 # which rebuilds each env from its deployed commit (branch head when kuso
 # no longer has that build) and rolls it onto the new image. To keep the

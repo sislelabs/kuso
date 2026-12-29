@@ -41,6 +41,10 @@ describe("backupVerdict", () => {
     });
     expect(backupVerdict({ ...ok, backupKeys: { healthy: false, overdue: ["k"] } })).toMatchObject({ tone: "danger", keys: "overdue" });
     expect(backupVerdict({ ...ok, backup: { healthy: false } }).tone).toBe("danger");
+    expect(backupVerdict({ ...ok, registryBackup: { healthy: false } })).toMatchObject({
+      tone: "danger",
+      headline: "The 1 addon has a scheduled backup · Registry backup failing",
+    });
     expect(backupVerdict({ ...ok, serviceVolumesComplete: false })).toMatchObject({ tone: "warning", complete: false });
     expect(backupVerdict(ok, "no").good).toBe(false);
   });

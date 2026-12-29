@@ -37,6 +37,7 @@ import (
 	"kuso/server/internal/projectmetrics"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/reconcilehealth"
+	"kuso/server/internal/registrybackup"
 	"kuso/server/internal/remediate"
 	"kuso/server/internal/reqlog"
 	"kuso/server/internal/scaledown"
@@ -466,8 +467,14 @@ func (cp *controlPlane) startBackupWatchers(workCtx context.Context) {
 		}).Run(workCtx)
 	})
 	serverstate.RegisterLoop(serverstate.LoopBackupHealth, backuphealth.DefaultInterval)
+	images := registrybackup.NewWorker(cp.database, cp.kubeClient, cp.namespace, logger.With("component", "registrybackup"))
+	cp.goSafe(logger, "registrybackup", func() { images.Run(workCtx) })
 	cp.goSafe(logger, "backuphealth", func() {
 		(&backuphealth.Watcher{
+			Images: func(ctx context.Context) (registrybackup.Health, error) {
+				s, err := registrybackup.ReadState(ctx, cp.database)
+				return s.Judge(time.Now()), err
+			},
 			Kube:      cp.kubeClient,
 			Notify:    cp.notifyDisp,
 			Namespace: cp.namespace,

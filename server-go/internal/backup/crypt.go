@@ -144,3 +144,70 @@ func SealBytes(plain []byte, passphrase string) ([]byte, error) {
 	cipher.NewCBCEncrypter(block, iv).CryptBlocks(padded, padded)
 	return append(append([]byte(saltMagic), salt...), padded...), nil
 }
+
+// NewEncryptReader encrypts r in the format NewDecryptReader reads, without
+// holding it all.
+func NewEncryptReader(r io.Reader, passphrase string) (io.Reader, error) {
+	salt := make([]byte, 8)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, fmt.Errorf("salt: %w", err)
+	}
+	key, iv, err := deriveKeyIV(passphrase, salt)
+	if err != nil {
+		return nil, err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return nil, fmt.Errorf("cipher: %w", err)
+	}
+	return &encryptReader{src: r, enc: cipher.NewCBCEncrypter(block, iv), out: append([]byte(saltMagic), salt...), chunk: make([]byte, 64*1024)}, nil
+}
+
+// ReadChunk fills buf from r. last means r ended, exactly at io.EOF: unlike
+// io.ReadFull's, a connection cut short (io.ErrUnexpectedEOF) stays an error
+// and isn't taken for the end.
+func ReadChunk(r io.Reader, buf []byte) (n int, last bool, err error) {
+	for n < len(buf) {
+		m, err := r.Read(buf[n:])
+		n += m
+		if err == io.EOF { //nolint:errorlint // a wrapped EOF is a failure
+			return n, true, nil
+		}
+		if err != nil {
+			return n, false, err
+		}
+	}
+	return n, false, nil
+}
+
+type encryptReader struct {
+	src   io.Reader
+	enc   cipher.BlockMode
+	chunk []byte
+	out   []byte
+	err   error
+}
+
+func (e *encryptReader) Read(p []byte) (int, error) {
+	if len(e.out) == 0 {
+		if e.err != nil {
+			return 0, e.err
+		}
+		n, last, err := ReadChunk(e.src, e.chunk)
+		buf := e.chunk[:n]
+		switch {
+		case last:
+			pad := aes.BlockSize - n%aes.BlockSize
+			buf = append(buf[:n:n], bytes.Repeat([]byte{byte(pad)}, pad)...)
+			e.err = io.EOF
+		case err != nil:
+			e.err = err
+			return 0, err
+		}
+		e.out = make([]byte, len(buf))
+		e.enc.CryptBlocks(e.out, buf)
+	}
+	n := copy(p, e.out)
+	e.out = e.out[n:]
+	return n, nil
+}

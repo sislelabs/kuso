@@ -118,6 +118,11 @@ func (h *BackupHandler) Mount(r chi.Router) {
 	r.Get("/api/admin/backup/state", h.DownloadState)
 	r.Post("/api/admin/restore/state", h.RestoreState)
 	r.Post("/api/admin/backup/keys", h.ImportBackupKeys)
+	r.Get("/api/admin/registry-backup", h.RegistryBackup)
+	r.Put("/api/admin/registry-backup", h.PutRegistryBackup)
+	r.Get("/api/admin/registry-backup/snapshots", h.RegistryBackupSnapshots)
+	r.Post("/api/admin/registry-backup/run", h.RunRegistryBackup)
+	r.Post("/api/admin/registry-backup/restore", h.RestoreRegistryBackup)
 }
 
 // Download streams `pg_dump --format=plain --no-owner --no-acl --clean

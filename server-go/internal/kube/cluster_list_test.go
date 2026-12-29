@@ -47,6 +47,7 @@ var clusterLists = map[string]string{
 	"projects/projects_ops.go:fetchNsMetrics":                 "metrics-server, one shared read",
 	"projects/propagation_pending.go:repairPropagation":       "leader loop",
 	"reconcilehealth/reconcilehealth.go:Scan":                 "one shared snapshot",
+	"registrybackup/registrybackup.go:Running":                "leader loop, once a run",
 	"runs/gc.go:sweepFinishedRuns":                            "leader loop",
 	"scaledown/scaledown.go:evaluate":                         "leader loop",
 	"secretguard/secretguard.go:SweepNamespace":               "leader loop",

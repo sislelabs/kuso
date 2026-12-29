@@ -62,6 +62,8 @@ export interface BackupHealthLike {
   serviceVolumesComplete?: boolean;
   backupKeysUnexported?: string[];
   backupKeys?: { healthy: boolean; overdue: string[]; controlPlaneOverdue?: boolean } | null;
+  // Not enabled counts as healthy: it is a choice.
+  registryBackup?: { healthy: boolean } | null;
 }
 
 export interface BackupVerdict {
@@ -96,15 +98,18 @@ export function backupVerdict(h: BackupHealthLike, s3: "yes" | "no" | "unknown" 
   const controlPlaneHealthy = h.backup.healthy;
   const keys = h.backupKeys && !h.backupKeys.healthy ? "overdue" : h.backupKeysUnexported?.length ? "new" : "exported";
 
+  const registryFailing = h.registryBackup?.healthy === false;
+
   const parts: string[] = [];
   if (!controlPlaneHealthy) parts.push("Control-plane backup isn't healthy");
   parts.push(addonBackupCoverageText(coverage));
   if (volumesOpen > 0) parts.push(`${plural(volumesOpen, "volume")} not backed up`);
   if (volumesFailing > 0) parts.push(`${plural(volumesFailing, "volume backup")} failing`);
   if (coverage.failing > 0) parts.push(`${coverage.failing} overdue`);
+  if (registryFailing) parts.push("Registry backup failing");
   if (firstPending > 0) parts.push(`${firstPending} waiting for a first backup`);
 
-  const broken = !controlPlaneHealthy || coverage.failing > 0 || volumesFailing > 0 || keys === "overdue";
+  const broken = !controlPlaneHealthy || coverage.failing > 0 || volumesFailing > 0 || registryFailing || keys === "overdue";
   const good = !broken && complete && s3 !== "no" && coverage.uncovered === 0 && volumesOpen === 0 && firstPending === 0 && keys === "exported";
   return {
     good,

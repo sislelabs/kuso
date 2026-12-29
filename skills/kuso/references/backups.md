@@ -28,6 +28,8 @@ kuso addon-backup pitr restore <p> <addon> --to 2026-11-30T14:32:07Z --into <new
 kuso backup settings get
 kuso backup settings set --bucket ... --endpoint ... --access-key-id ...
 kuso backup health                                  # are backups actually landing?
+kuso registry backup enable|status|run --wait|list  # (admin) copy the images that run to the backup bucket
+kuso registry backup restore --dry-run              # which images the registry has lost; without --dry-run it brings them back
 kuso backup --file kuso-backup-$(date +%s).sql.gz # control-plane DB dump
 ```
 

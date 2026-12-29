@@ -28,8 +28,13 @@ type backupJobStatus struct {
 }
 
 type backupHealthView struct {
-	Backup       backupJobStatus `json:"backup"`
-	RegistryGC   backupJobStatus `json:"registryGC"`
+	Backup     backupJobStatus `json:"backup"`
+	RegistryGC backupJobStatus `json:"registryGC"`
+	// nil from a server that has none, or that couldn't read its state.
+	RegistryBackup *struct {
+		backupJobStatus
+		Enabled bool `json:"enabled"`
+	} `json:"registryBackup"`
 	AddonBackups []struct {
 		Addon         string `json:"addon"`
 		Project       string `json:"project"`
@@ -109,6 +114,13 @@ func renderBackupHealth(w io.Writer, h backupHealthView) {
 	}
 	jobLine(w, "control-plane DB backup", h.Backup)
 	jobLine(w, "registry GC", h.RegistryGC)
+	if b := h.RegistryBackup; b != nil {
+		if b.Enabled {
+			jobLine(w, "registry backup", b.backupJobStatus)
+		} else {
+			fmt.Fprintf(w, "registry backup: off\n  %s\n", b.Detail)
+		}
+	}
 	if b := h.Bucket; b != nil {
 		scoped := "none"
 		if len(b.ScopedProjects) > 0 {

@@ -13,7 +13,7 @@ kuso has four distinct kinds of state. They have different recovery stories.
 | Addon data | Per-addon PVC inside the addon's own StatefulSet (or CNPG cluster volumes for HA Postgres) | Postgres / MySQL / Redis / Mongo data |
 | Service volumes | One PVC per `volumes` entry and environment | Uploads, SQLite files, anything an app keeps on disk |
 
-Back up all four. The database dump holds no kube objects, and a rebuilt cluster without the second row has no projects, no GitHub App and no env values. The [cluster state archive](#the-cluster-state-archive) covers that row; addons have `kuso addon-backup` and [service volumes](#service-volumes) have `kuso service volume backup`, both below. The registry's images have no backup.
+Back up all four. The database dump holds no kube objects, and a rebuilt cluster without the second row has no projects, no GitHub App and no env values. The [cluster state archive](#the-cluster-state-archive) covers that row; addons have `kuso addon-backup` and [service volumes](#service-volumes) have `kuso service volume backup`, both below. The registry's images have an [opt-in backup](#image-registry).
 
 ## Daily: snapshot the metadata DB
 
@@ -157,7 +157,7 @@ Download the newest dump, `state` archive and key bundle from the old bucket bef
    ```
    If the old backups are not listed (the archive was taken before kuso recorded who owns them, or the project was made by hand instead of restored), [adopt](#adopting-older-backups) them first.
    Retention does not touch the old backups until you adopt them, so nothing prunes them while an addon is still empty. Adopt once the data is back.
-6. Rebuild the images, which lived on the old box: `kuso registry rebuild --all --only-missing`.
+6. Bring back the images, which lived on the old box: `kuso registry backup restore --wait` if you [back them up](#image-registry), then `kuso registry rebuild --all --only-missing` for what is still missing.
 
 `hack/dr-rehearsal.sh` runs steps 4 and 5 against throwaway containers.
 
@@ -344,7 +344,42 @@ The same controls are in the service's settings, under Volumes. Backup storage m
 
 ## Image registry
 
-Built images live on one volume (`kuso-registry-data`) with no backup. If it is lost, running pods keep going, but any restart, reschedule or wake from sleep fails with ImagePullBackOff. Rebuild everything that runs from the in-cluster registry:
+The images kuso builds live on one volume (`kuso-registry-data`). If it is lost, running pods keep going, but any restart, reschedule or wake from sleep fails with ImagePullBackOff. Back up the images that run:
+
+```bash
+kuso registry backup enable              # nightly at 02:30 UTC, kept 14 days
+kuso registry backup run --wait          # now; needs no schedule
+kuso registry backup status
+kuso registry backup list
+```
+
+The same controls are in Settings → Backups. It is off until you turn it on, and backup storage must be configured first (`kuso backup settings set`).
+
+**What is stored.** The images your environments and cron jobs run at that moment, plus one an environment is about to switch to. Older builds are not included, so after a restore you can roll back only to builds that were running when a backup was taken. Images from other registries are left out; they are not on this volume.
+
+**Space and traffic.** Each layer is stored once under `.registry/<key id>/`, however many images and backups use it. A run uploads only the layers the bucket lacks. A run that is cut off keeps what it uploaded, and the next one carries on from there. An image that can't be read counts as a failed run, but the others are still backed up.
+
+**Retention.** A run deletes backups older than `--retention-days` (0 keeps all), except the newest three. An image the registry has lost is taken over from the backup before, so the newest backup stays complete. A layer goes only when no remaining backup needs it, and never within two days of its upload. If a stored backup can't be read, nothing is deleted and the run says so.
+
+**Encryption.** Everything is sealed with the key in the `kuso-images-backup-key` Secret. `kuso backup keys export` and the cluster state archive both include it. Without the key the backup can't be read, so export it again after you turn this on.
+
+**Restoring.** On a rebuilt cluster, import the keys and restore the cluster state first.
+
+```bash
+kuso registry backup restore --dry-run        # what the registry has lost
+kuso registry backup restore --wait -y        # the newest backup
+kuso registry backup restore <snapshot> --project shop
+```
+
+A restore only adds what is missing. Every layer is checked against its digest on the way back. If a tag points at a newer build by now it stays there, and the restored image gets the tag `restored-<digest>`. Pods that couldn't pull their image start by themselves within a few minutes.
+
+**Health.** `kuso backup health` shows it. A failed run is tried again every hour and sends the backup alert, as does a schedule that hasn't had a good run six hours after it was due. Leaving it off is not an alert.
+
+**Load.** kuso-server copies the layers itself, one at a time, on the replica that holds the cluster lease. A first run of many images takes a while and uses that much upload bandwidth.
+
+### Without a backup
+
+Rebuild everything that runs from the in-cluster registry:
 
 ```bash
 kuso registry rebuild --all --only-missing --dry-run   # review the plan
