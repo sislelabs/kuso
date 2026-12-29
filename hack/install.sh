@@ -917,6 +917,15 @@ if (( PLATFORM_REPLICAS > 1 )); then
     --set-json "affinity=${TRAEFIK_AFFINITY}"
   )
 fi
+# Local keeps the client's address; the default (Cluster) shows traefik a
+# node's, so everyone shares one login limit and IP allowlists are refused.
+# But a node without a traefik pod then serves nothing, so it is only set
+# where there is one node.
+TRAEFIK_CLIENT_IP_ARGS=(--set service.spec.externalTrafficPolicy=Local)
+traefik_client_ip_hint() {
+  warn "To keep client addresses (every node your DNS points at then needs a traefik pod):"
+  warn "  helm upgrade traefik traefik/traefik -n traefik --reuse-values --version <installed chart version> ${TRAEFIK_CLIENT_IP_ARGS[*]}"
+}
 # Request log (docs/REQUEST_LOG.md): kuso-server reads traefik's access log
 # off its pods. Opt-in, because on a busy proxy every line is CPU and disk.
 # Query strings, headers and client addresses are never written.
@@ -969,6 +978,13 @@ if ! kubectl get svc -n traefik traefik >/dev/null 2>&1; then
     "https://traefik.github.io/charts/traefik/traefik-${TRAEFIK_CHART_VERSION}.tgz" \
     "$TRAEFIK_CHART_SHA256" "traefik chart ${TRAEFIK_CHART_VERSION}")" \
     || die "could not fetch a verified traefik chart; fix outbound network (or pass KUSO_TRAEFIK_CHART_SHA256 with KUSO_TRAEFIK_CHART_VERSION) and re-run this installer"
+  if (( ${KUSO_NODE_COUNT:-0} > 1 )); then
+    warn "several nodes: traefik will see a node's address instead of the client's, so clients share one login limit and IP allowlists are refused."
+    traefik_client_ip_hint
+    TRAEFIK_CLIENT_IP_ARGS=()
+  else
+    log "traefik keeps client addresses (externalTrafficPolicy=Local). If you add nodes, keep DNS on the one that runs traefik, or run traefik on each node DNS points at."
+  fi
   helm upgrade --install traefik "$TRAEFIK_CHART" \
     -n traefik --create-namespace \
     --set ports.web.expose.default=true \
@@ -977,6 +993,7 @@ if ! kubectl get svc -n traefik traefik >/dev/null 2>&1; then
     --set providers.kubernetesIngress.allowExternalNameServices=true \
     "${TRAEFIK_HA_ARGS[@]}" \
     "${TRAEFIK_HEADER_ARGS[@]}" \
+    ${TRAEFIK_CLIENT_IP_ARGS[@]+"${TRAEFIK_CLIENT_IP_ARGS[@]}"} \
     ${TRAEFIK_IMAGE_ARGS[@]+"${TRAEFIK_IMAGE_ARGS[@]}"} \
     ${TRAEFIK_ACCESS_LOG_ARGS[@]+"${TRAEFIK_ACCESS_LOG_ARGS[@]}"} \
     "${TCP_POOL_ARGS[@]}" \
@@ -1008,6 +1025,10 @@ else
     warn "traefik accepts up to 1 MiB of request headers, enough for one client to run it or the activator out of memory."
     warn "To cap them at 64 KiB (rolls traefik once; chart 42+):"
     warn "  helm upgrade traefik traefik/traefik -n traefik --reuse-values --version <installed chart version> ${TRAEFIK_HEADER_ARGS[*]}"
+  fi
+  if [[ "$(kubectl get svc -n traefik traefik -o jsonpath='{.spec.externalTrafficPolicy}' 2>/dev/null || true)" == "Cluster" ]]; then
+    warn "traefik sees a node's address instead of the client's, so clients share one login limit and IP allowlists are refused."
+    traefik_client_ip_hint
   fi
   traefik_replicas="$(kubectl get deploy -n traefik traefik -o jsonpath='{.spec.replicas}' 2>/dev/null || true)"
   if [[ "$traefik_replicas" == "1" ]] && (( PLATFORM_REPLICAS > 1 )); then
