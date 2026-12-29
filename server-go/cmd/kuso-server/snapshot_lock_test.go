@@ -10,6 +10,7 @@ import (
 	batchv1 "k8s.io/api/batch/v1"
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
@@ -36,6 +37,14 @@ func snapshotLab(t *testing.T) (*snapshotAdapter, *kubefake.Clientset) {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRAddons: "KusoAddonList", kube.GVRProjects: "KusoProjectList",
 	})
+	addon := &unstructured.Unstructured{Object: map[string]any{
+		"apiVersion": kube.GVRAddons.GroupVersion().String(), "kind": "KusoAddon",
+		"metadata": map[string]any{"name": "shop-db", "namespace": "kuso", "labels": map[string]any{kube.LabelProject: "shop"}},
+		"spec":     map[string]any{"project": "shop", "kind": "postgres"},
+	}}
+	if _, err := dyn.Resource(kube.GVRAddons).Namespace("kuso").Create(context.Background(), addon, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
 	return newSnapshotAdapter(&kube.Client{Clientset: cs, Dynamic: dyn}, "kuso"), cs
 }
 
@@ -82,5 +91,20 @@ func TestCreateSnapshotJob_WaitsForARestore(t *testing.T) {
 	snapshotPollTimeout = 50 * time.Millisecond
 	if _, err := a.CreateSnapshotJob(ctx, "shop", "db", "pre-deploy", "b"); !errors.Is(err, addonop.ErrBusy) {
 		t.Errorf("err = %v, want busy", err)
+	}
+}
+
+// Dumping an external addon as an in-cluster one, because its CR could not
+// be read, made a snapshot of nothing.
+func TestCreateSnapshotJob_UnreadableAddonFails(t *testing.T) {
+	a, cs := snapshotLab(t)
+	a.kc.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("get", "kusoaddons", func(k8stesting.Action) (bool, runtime.Object, error) {
+		return true, nil, errors.New("apiserver away")
+	})
+	if _, err := a.CreateSnapshotJob(context.Background(), "shop", "db", "pre-deploy", "b"); err == nil {
+		t.Fatal("snapshot taken without knowing the addon")
+	}
+	if jobs, _ := cs.BatchV1().Jobs("kuso").List(context.Background(), metav1.ListOptions{}); len(jobs.Items) != 0 {
+		t.Errorf("%d jobs created", len(jobs.Items))
 	}
 }
