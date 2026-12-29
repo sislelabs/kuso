@@ -2,12 +2,12 @@ package activator
 
 import (
 	"context"
+	"errors"
 	"log/slog"
+	"slices"
 	"sync/atomic"
 	"testing"
 	"time"
-
-	"kuso/server/internal/kube"
 
 	appsv1 "k8s.io/api/apps/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
@@ -18,6 +18,8 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
+	"kuso/server/internal/kube"
+	"kuso/server/internal/scaledown"
 )
 
 // LIFE-01: a request that lands while an AWAKE env's endpoints are briefly
@@ -89,5 +91,72 @@ func TestWaitReady_FastPollThroughTypicalWake(t *testing.T) {
 	// Two fast ticks are 500ms; two slow ones would be 2s.
 	if took := time.Since(start); took > 1200*time.Millisecond {
 		t.Errorf("Ready on the 3rd check of an 8s-old poll took %s, want the 250ms tick", took)
+	}
+}
+
+// Each env read on the wake path is an apiserver round trip ahead of the
+// scale-up: doWake's not-deployed check and the pre-sleep count both ride on
+// the stamp update's own GET.
+func TestDoWake_ReadsEnvOnce(t *testing.T) {
+	const ns, name = "kuso", "app-web-production"
+	for _, tc := range []struct {
+		name      string
+		spec      map[string]any
+		wantErr   error
+		wantVerbs []string
+		wantRepl  int32
+	}{
+		{"deployed", map[string]any{"image": map[string]any{"repository": "registry/app", "tag": "v1"}, "replicaCount": int64(0)}, nil, []string{"get", "update"}, 3},
+		// Refused on that same read, with nothing written.
+		{"not deployed", map[string]any{"replicaCount": int64(0)}, errNotDeployed, []string{"get"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
+				map[schema.GroupVersionResource]string{kube.GVREnvironments: "KusoEnvironmentList"})
+			env := &unstructured.Unstructured{Object: map[string]any{
+				"apiVersion": "application.kuso.sislelabs.com/v1alpha1",
+				"kind":       "KusoEnvironment",
+				"metadata": map[string]any{"name": name, "namespace": ns,
+					"annotations": map[string]any{scaledown.PreSleepReplicasAnnotation: "3"}},
+				"spec": tc.spec,
+			}}
+			if err := dyn.Tracker().Create(kube.GVREnvironments, env, ns); err != nil {
+				t.Fatalf("seed env: %v", err)
+			}
+			zero := int32(0)
+			cs := fake.NewSimpleClientset(&appsv1.Deployment{
+				ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: ns},
+				Spec:       appsv1.DeploymentSpec{Replicas: &zero},
+			})
+			dyn.ClearActions()
+			a := New(&kube.Client{Clientset: cs, Dynamic: dyn}, slog.Default())
+			// Dependency wakes read the env too, off the request path.
+			deps := make(chan string, 1)
+			a.wakeDeps = func(_ context.Context, _ *kube.Client, _ *slog.Logger, _, env string, _ time.Time) { deps <- env }
+			if err := a.doWake(context.Background(), ns, name); !errors.Is(err, tc.wantErr) {
+				t.Fatalf("doWake err = %v, want %v", err, tc.wantErr)
+			}
+			var verbs []string
+			for _, act := range dyn.Actions() {
+				if act.GetResource() == kube.GVREnvironments {
+					verbs = append(verbs, act.GetVerb())
+				}
+			}
+			if !slices.Equal(verbs, tc.wantVerbs) {
+				t.Errorf("env CR calls = %v, want %v", verbs, tc.wantVerbs)
+			}
+			dep, err := cs.AppsV1().Deployments(ns).Get(context.Background(), name, metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if *dep.Spec.Replicas != tc.wantRepl {
+				t.Errorf("replicas = %d, want %d", *dep.Spec.Replicas, tc.wantRepl)
+			}
+			if tc.wantErr == nil {
+				if env := <-deps; env != name {
+					t.Errorf("dependencies woken for %q, want %q", env, name)
+				}
+			}
+		})
 	}
 }

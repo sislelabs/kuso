@@ -128,3 +128,23 @@ func TestRetryTransport_NoRetryOnceBodyWasRead(t *testing.T) {
 		t.Errorf("read body was retried: %d attempts, want 1", calls)
 	}
 }
+
+func TestRetryTransport_NonRetriableErrorReturnsImmediately(t *testing.T) {
+	t.Parallel()
+	// A non-dial-race error must NOT be retried — return immediately so
+	// a genuine app 500/etc isn't masked by retries.
+	calls := 0
+	rt := &retryTransport{base: roundTripFunc(func(*http.Request) (*http.Response, error) {
+		calls++
+		return nil, errBoom
+	}), wait: time.Millisecond}
+	req, _ := http.NewRequest("GET", "http://x/", nil)
+	if _, err := rt.RoundTrip(req); err != errBoom {
+		t.Fatalf("want errBoom, got %v", err)
+	}
+	if calls != 1 {
+		t.Errorf("non-retriable error retried %d times, want 1", calls)
+	}
+}
+
+var errBoom = errors.New("boom")

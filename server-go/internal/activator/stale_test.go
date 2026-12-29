@@ -19,7 +19,6 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	"k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
-
 	"kuso/server/internal/kube"
 )
 
@@ -480,5 +479,39 @@ func TestStaleCache_OlderCopyLoses(t *testing.T) {
 	put("newer", now.Add(time.Second))
 	if e, _ := c.get("k", now); string(e.body) != "newer" {
 		t.Fatalf("held entry = %q, want newer", e.body)
+	}
+}
+
+func TestSlimEnvKeepsServeStale(t *testing.T) {
+	t.Parallel()
+	u := &unstructured.Unstructured{Object: map[string]any{
+		"metadata": map[string]any{"name": "e", "namespace": "n"},
+		"spec":     map[string]any{"host": "h.example.com", "sleep": map[string]any{"serveStale": true}, "envVars": []any{"x"}},
+	}}
+	out, err := slimEnvForHostIndex(u)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e kube.KusoEnvironment
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(out.(*unstructured.Unstructured).Object, &e); err != nil {
+		t.Fatal(err)
+	}
+	if tgt, _ := buildHostIndex([]kube.KusoEnvironment{e}, time.Now()).lookup("h.example.com", "/"); !tgt.serveStale {
+		t.Fatal("serveStale lost between the informer transform and the host index")
+	}
+}
+
+func TestStaleVaryMatchesOnlyRequestsLackingVariedHeaders(t *testing.T) {
+	t.Parallel()
+	e := &staleEntry{header: http.Header{"Vary": {"rsc, next-router-state-tree, Accept-Encoding"}}}
+	plain := httptest.NewRequest(http.MethodGet, "http://site.example.com/", nil)
+	plain.Header.Set("Accept-Encoding", "gzip")
+	if !varyMatches(e, plain) {
+		t.Error("a plain page load must get the stored plain variant")
+	}
+	rsc := httptest.NewRequest(http.MethodGet, "http://site.example.com/", nil)
+	rsc.Header.Set("Rsc", "1")
+	if varyMatches(e, rsc) {
+		t.Error("an RSC request must not get the stored HTML variant")
 	}
 }

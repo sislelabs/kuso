@@ -111,3 +111,23 @@ func TestRenderTemplate_BlankOptionalPromptLeavesVarOut(t *testing.T) {
 		t.Errorf("ADMIN_EMAIL = %+v, want it left out", v)
 	}
 }
+
+func TestRenderTemplate_StampsManifestSize(t *testing.T) {
+	m := mustManifest(t,
+		Prompt{Key: "host", Title: "Host", Kind: "domain", Required: true},
+		Prompt{Key: "admin_email", Title: "Email", Kind: "string", Required: true},
+	)
+	m.Size = "large"
+	f, _, err := RenderTemplate(m, []byte(tmplWithPrompt), "shop",
+		map[string]string{"host": "app.example.com", "admin_email": "a@b.co"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := f.Services[0].Size; got != "large" {
+		t.Fatalf("service size = %q, want large", got)
+	}
+	out, _ := MarshalFile(f)
+	if !strings.Contains(string(out), "size: large") {
+		t.Fatalf("rendered kuso.yaml lacks size:\n%s", out)
+	}
+}
