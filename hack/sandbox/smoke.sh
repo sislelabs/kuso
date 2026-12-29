@@ -14,6 +14,10 @@
 #   registry   anonymous push/pull refused; a build pushes; digest on the env
 #   rbac       editors can't set code-loading env names or the command;
 #              another project's apex host can't be claimed
+#   pitr       point-in-time recovery of a postgres addon into a new one
+#   failover   HA postgres, redis and nats under writes: pod kills, a lost
+#              node, node remove, replicas rebuilt. Needs three nodes
+#              (KUSO_SANDBOX_AGENTS=2) and is not part of SMOKE=all
 #
 #   SMOKE=isolation,backup make sandbox-smoke     pick groups
 #   SMOKE=all make sandbox-smoke                  every group
@@ -27,7 +31,7 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
 source "${SANDBOX_DIR}/smoke/common.sh"
 
-ALL_GROUPS=(core isolation backup preview sleep registry rbac)
+ALL_GROUPS=(core isolation backup preview sleep registry rbac pitr)
 groups="${SMOKE:-core}"
 [[ "$groups" == "all" ]] && groups="$(IFS=,; echo "${ALL_GROUPS[*]}")"
 
@@ -36,7 +40,7 @@ command -v jq >/dev/null || die "jq is required"
 "$K" login --api "$SANDBOX_API_URL" -u admin -p "$SANDBOX_ADMIN_PASSWORD" >/dev/null
 
 for g in ${groups//,/ }; do
-  [[ -f "${SANDBOX_DIR}/smoke/${g}.sh" ]] || die "unknown smoke group: ${g} (have: ${ALL_GROUPS[*]})"
+  [[ -f "${SANDBOX_DIR}/smoke/${g}.sh" ]] || die "unknown smoke group: ${g} (have: ${ALL_GROUPS[*]} failover)"
 done
 
 # A node under pressure evicts pods and schedules none, so every check

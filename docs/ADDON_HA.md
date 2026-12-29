@@ -5,7 +5,7 @@ StatefulSet" to a replicated, failover-capable variant. As of v0.10:
 
 | Engine | HA implementation | Replicas | Failover |
 |---|---|---|---|
-| postgres | CloudNativePG Cluster | 3 | automatic: ~30s after the primary's pod is lost, ~70s after its node is |
+| postgres | CloudNativePG Cluster | 3 | automatic: ~30s after the primary's pod is lost, 70 to 90s after its node is |
 | redis | Sentinel quorum (3 Redis + 3 Sentinel) behind `<addon>-primary` | 3 + 3 + 2 proxies | automatic: 10 to 15s, up to 45s with errors after a lost node; a stopped master hands over first (see Redis below) |
 | nats | Clustered JetStream | 3 | automatic; **streams must be created with `--replicas 3`** for HA writes |
 | clickhouse, mailpit, meilisearch, s3 | (ignored — single-node) | — | — |
@@ -94,11 +94,11 @@ spec:
 ```
 
 **Failover.** The CNPG operator promotes a standby about 30s after the
-primary's pod is lost. When the whole node goes dark it takes about 70s,
+primary's pod is lost. When the whole node goes dark it takes 70 to 90s,
 because Kubernetes needs 40s of silence to declare a node dead. Both need the
 operator itself to be running. It is
 one pod in `cnpg-system`. If it was on the node that died, kuso moves it
-to another node first and writes fail for about 3 minutes; if the only
+to another node first and writes fail for 3 to 4 minutes; if the only
 kuso-server pod was on that node as well, it takes more than 5. A second
 operator pod on another node avoids the wait:
 
@@ -184,10 +184,13 @@ that sends connections only to the pod reporting `role:master`.
   to 45s after the loss. Set a connect timeout of a second or two and
   retry; a retry usually reaches the other proxy. Clients that speak
   Sentinel (`REDIS_SENTINEL_URL`) don't go through the proxies.
+- **A second loss within about 6 minutes of the first** takes about a
+  minute to recover from: until then the Sentinels still count the dead
+  one, and the first vote fails.
 - **Stopping the master** (drain, roll, image update, pod delete):
   the pod hands over first. It pauses writes, waits for the replicas
   to catch up and asks Sentinel to fail over, so no acknowledged write
-  is lost. Clients see a pause of a second or two. Sentinel prefers the
+  is lost. Clients see a pause of 3 to 10 seconds. Sentinel prefers the
   highest-numbered pod, which a roll replaces first, so a roll fails
   over at most twice and leaves the master on an updated pod.
 - **A replica counts only once it has synced.** Until then it isn't
@@ -242,6 +245,6 @@ Volumes of addons without another copy are never deleted this way.
 
 For low-traffic projects the default `ha: false` is the right call —
 one StatefulSet, one PVC, one process. HA is for production
-workloads where a failover in about a minute is the difference between
+workloads where a failover in a minute or so is the difference between
 "users noticed" and "they didn't" — and for anyone who'd otherwise
 leave kuso for a managed Postgres and wants one less reason to.
