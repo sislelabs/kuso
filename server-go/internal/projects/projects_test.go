@@ -15,7 +15,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
-
 	"kuso/server/internal/kube"
 )
 
@@ -1463,5 +1462,19 @@ func TestPatchService_RejectsBadVolumesAndQuantities(t *testing.T) {
 	good := map[string]any{"requests": map[string]any{"cpu": "100m", "memory": "256Mi"}, "limits": map[string]any{"memory": "1Gi"}}
 	if _, err := s.PatchService(ctx, "alpha", "web", PatchServiceRequest{Resources: &good}); err != nil {
 		t.Errorf("valid resources rejected: %v", err)
+	}
+}
+
+func TestCreate_RejectsDuplicate(t *testing.T) {
+	t.Parallel()
+	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{
+		DefaultRepo: &kube.KusoRepoRef{URL: "x"},
+	}))
+	_, err := s.Create(context.Background(), CreateProjectRequest{
+		Name:        "alpha",
+		DefaultRepo: &CreateProjectRepoSpec{URL: "y"},
+	})
+	if !errors.Is(err, ErrConflict) {
+		t.Fatalf("expected ErrConflict, got %v", err)
 	}
 }

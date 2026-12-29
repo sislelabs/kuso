@@ -1,6 +1,8 @@
 package projects
 
-import "testing"
+import (
+	"testing"
+)
 
 // The default-base-domain fallback (used when a project sets no
 // spec.baseDomain) must come from KUSO_DOMAIN, not a hardcoded literal,
@@ -24,5 +26,15 @@ func TestDefaultHost_UsesInstanceDomain(t *testing.T) {
 	// instance default) — the user owns that eTLD+1.
 	if got := defaultHost("api", "alpha", "gadgets.bg"); got != "api.gadgets.bg" {
 		t.Errorf("explicit base: got %q, want api.gadgets.bg", got)
+	}
+}
+
+func TestBuildEnvHost_UsesInstanceDomain(t *testing.T) {
+	t.Setenv("KUSO_DOMAIN", "apps.example.com")
+
+	// No base domain → instance default, project-scoped.
+	got := buildEnvHost("", "alpha", "web", "staging")
+	if got != "web-staging.alpha.apps.example.com" {
+		t.Errorf("empty base: got %q, want web-staging.alpha.apps.example.com", got)
 	}
 }

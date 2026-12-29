@@ -6,7 +6,6 @@ import (
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-
 	"kuso/server/internal/kube"
 )
 
@@ -341,5 +340,40 @@ func TestDeleteEnvironment_ProtectsLegacyLabellessProd(t *testing.T) {
 	)
 	if err := s.DeleteEnvironment(context.Background(), "alpha", "alpha-web-production"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("legacy label-less production env must stay protected via spec.kind fallback, got %v", err)
+	}
+}
+
+func TestAddEnvDomain_AppendsAndComputesTLS(t *testing.T) {
+	t.Parallel()
+	s := fakeService(t,
+		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
+		seedEnv("alpha", "web", "staging", "develop", "alpha-web-staging"),
+	)
+
+	env, err := s.AddEnvDomain(context.Background(), "alpha", "web", "staging", "staging.example.com", "")
+	if err != nil {
+		t.Fatalf("AddEnvDomain: %v", err)
+	}
+	if !containsHost(env.Spec.AdditionalHosts, "staging.example.com") {
+		t.Errorf("AdditionalHosts should contain the host, got %v", env.Spec.AdditionalHosts)
+	}
+	if !containsHost(env.Spec.TLSHosts, "staging.example.com") {
+		t.Errorf("TLSHosts should contain the public FQDN, got %v", env.Spec.TLSHosts)
+	}
+
+	// Idempotent re-add.
+	env, err = s.AddEnvDomain(context.Background(), "alpha", "web", "staging", "staging.example.com", "")
+	if err != nil {
+		t.Fatalf("AddEnvDomain (re-add): %v", err)
+	}
+	n := 0
+	for _, h := range env.Spec.AdditionalHosts {
+		if h == "staging.example.com" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("re-add should be idempotent, host appears %d times", n)
 	}
 }

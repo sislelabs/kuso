@@ -172,3 +172,27 @@ func TestRewriteEnvVar_PendingBadNameIsErrInvalid(t *testing.T) {
 		t.Fatalf("err = %v, want ErrInvalid", err)
 	}
 }
+
+func TestRewriteEnvVars_Multiple(t *testing.T) {
+	in := []EnvVar{
+		{Name: "A", Value: "literal"},
+		{Name: "B", Value: "${{ pg.URL }}"},
+		{Name: "C", Value: ""},
+	}
+	out, err := RewriteEnvVars(in, nil, nil)
+	if err != nil {
+		t.Fatalf("err: %v", err)
+	}
+	if len(out) != 3 {
+		t.Fatalf("got len %d, want 3", len(out))
+	}
+	if out[0].Value != "literal" || out[0].ValueFrom != nil {
+		t.Errorf("idx 0: got %+v", out[0])
+	}
+	if out[1].ValueFrom == nil {
+		t.Errorf("idx 1: got %+v, want valueFrom set", out[1])
+	}
+	if out[2].Value != "" {
+		t.Errorf("idx 2: got %+v", out[2])
+	}
+}

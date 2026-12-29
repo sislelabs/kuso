@@ -13,7 +13,6 @@ import (
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	k8sfake "k8s.io/client-go/kubernetes/fake"
-
 	"kuso/server/internal/kube"
 )
 
@@ -578,5 +577,28 @@ func TestSetEnvVar_SecretValuePreservesOtherKeysAndAnnotations(t *testing.T) {
 	}
 	if sec.Annotations["secrets.kuso.sislelabs.com/generated-JWT_SECRET"] != "hex32" {
 		t.Errorf("generated-* annotation cleared: %+v", sec.Annotations)
+	}
+}
+
+// `${{ db-staging.X }}` resolved through ReferenceableConnSecrets (which
+// includes env-scoped clones) and was then rejected by the ownership guard,
+// which only consulted AddonConnSecrets.
+func TestSetEnv_CloneRefIsOwned(t *testing.T) {
+	t.Parallel()
+	s := fakeService(t,
+		seedProject("tk", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
+		seedService("tk", "api", kube.KusoServiceSpec{Project: "tk", Port: 8080}),
+		seedEnv("tk", "api", "production", "main", "tk-api-production"),
+	)
+	s.AddonConnSecrets = func(ctx context.Context, project string) ([]string, error) {
+		return []string{"tk-db-conn"}, nil
+	}
+	s.ReferenceableConnSecrets = func(ctx context.Context, project string) ([]string, error) {
+		return []string{"tk-db-conn", "tk-db-staging-conn"}, nil
+	}
+	if err := s.SetEnv(context.Background(), "tk", "api", []EnvVar{
+		{Name: "DATABASE_URL", Value: "${{ db-staging.DATABASE_URL }}"},
+	}); err != nil {
+		t.Fatalf("clone ref must be accepted, got %v", err)
 	}
 }

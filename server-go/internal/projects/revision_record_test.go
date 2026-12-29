@@ -10,7 +10,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/runtime"
-
 	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
 )
@@ -615,5 +614,19 @@ func TestRevisionChangedKeysRejectsNonNames(t *testing.T) {
 	}
 	if got := RevisionChangedKeys([]byte(`{broken`)); got != nil {
 		t.Errorf("unparseable snapshot returned %v", got)
+	}
+}
+
+// A no-op list replace (kuso apply re-sending the same env) must not
+// flood the history with empty revisions.
+func TestSetEnvNoChangeRecordsNothing(t *testing.T) {
+	t.Parallel()
+	s := revisionFixture(t, kube.KusoServiceSpec{EnvVars: []kube.KusoEnvVar{{Name: "FOO", Value: "a"}}})
+	got := captureRevisions(s)
+	if err := s.SetEnv(aliceCtx(), "alpha", "web", []EnvVar{{Name: "FOO", Value: "a"}}); err != nil {
+		t.Fatal(err)
+	}
+	if len(*got) != 0 {
+		t.Fatalf("no-op SetEnv recorded %d revisions: %+v", len(*got), *got)
 	}
 }

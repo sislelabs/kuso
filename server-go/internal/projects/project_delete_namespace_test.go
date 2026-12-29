@@ -15,7 +15,6 @@ import (
 	dynamicfake "k8s.io/client-go/dynamic/fake"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 	k8stesting "k8s.io/client-go/testing"
-
 	"kuso/server/internal/backup"
 	"kuso/server/internal/kube"
 )
@@ -436,4 +435,33 @@ func TestDeleteProject_PurgeTakesEarlierRemovedAddons(t *testing.T) {
 			t.Error("a plain delete removed data")
 		}
 	})
+}
+
+func TestDeleteProject_PurgeRemovesEverythingInKusoCreatedNamespace(t *testing.T) {
+	f := newDeleteNSFixture(t, e2eNS, kusoCreatedNS(e2eNS))
+	if err := f.s.DeleteWithOptions(context.Background(), "e2e", DeleteProjectOptions{PurgeData: true}); err != nil {
+		t.Fatalf("DeleteWithOptions: %v", err)
+	}
+	for _, name := range []string{"e2e-api-run-a", "e2e-api-run-b"} {
+		if f.crExists(t, kube.GVRRuns, e2eNS, name) {
+			t.Errorf("KusoRun %s survived project delete", name)
+		}
+	}
+	if f.crExists(t, kube.GVRCrons, e2eNS, "e2e-api-nightly") {
+		t.Error("KusoCron survived project delete")
+	}
+	for _, name := range []string{"e2e-db-conn", "e2e-db-staging-conn", "kuso-backup-s3", "e2e-api-qa-pr-1-tls"} {
+		if f.secretExists(t, e2eNS, name) {
+			t.Errorf("Secret %s/%s survived purge delete", e2eNS, name)
+		}
+	}
+	if f.namespaceExists(t, e2eNS) {
+		t.Error("kuso-created project namespace survived purge delete")
+	}
+	if !f.namespaceExists(t, "kuso") {
+		t.Fatal("home namespace deleted")
+	}
+	if !f.secretExists(t, "kuso", "kuso-backup-s3") {
+		t.Error("home kuso-backup-s3 deleted")
+	}
 }
