@@ -114,6 +114,9 @@ func newRecoverFixture(t *testing.T, spec kube.KusoAddonSpec, lost string, relea
 		}
 		return "", "", f.dbErr
 	}
+	f.s.execStdinFn = func(ctx context.Context, ns, pod, c string, argv []string, stdin string) (string, string, error) {
+		return f.s.execFn(ctx, ns, pod, c, append(argv, stdin))
+	}
 	return f
 }
 
