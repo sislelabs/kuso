@@ -194,7 +194,7 @@ Storage without an STS (Cloudflare R2, Hetzner) keeps the bucket-wide key, and `
 | MySQL | Every database on the addon (each under its own key), with routines, events, triggers, views, dumped as root | Users and grants |
 | MongoDB | Every database, indexes, views, time series, users, custom roles | kuso's own user |
 | Redis, Valkey | Every key in every database with its expiry, hash fields' own expiry, stream groups, functions, vector sets | `ACL` users and `CONFIG SET`, which a pod restart drops as well |
-| S3 | Every bucket's current objects with their headers and `x-amz-meta-*`. Snapshots taken before this was added have no headers | Object tags, older versions, bucket policies, lifecycle rules, MinIO users |
+| S3 | Every bucket's current objects with their headers and `x-amz-meta-*`. Snapshots taken before this was added have no headers. Unchanged objects are stored once ([incremental](#s3-addon-snapshots-are-incremental)) | Object tags, older versions, bucket policies, lifecycle rules, MinIO users |
 | ClickHouse | Every database with its tables, views and dictionaries, taken with the server's own `BACKUP`, plus users, roles, quotas, policies and functions made with SQL | Rows of `Set` and `Join` tables, data an external table engine only points at, `system` tables such as `query_log` |
 | Redpanda | Every topic with its settings and records (keys, headers, timestamps), consumer groups' positions, the schema registry with its ids | Records of aborted transactions, the original offsets of a topic whose oldest records had expired, soft-deleted schemas, ACLs, broker settings |
 | NATS | Every JetStream stream on disk with its messages, sequence numbers and consumers. Key-value and object buckets are streams | The messages of streams kept in memory (only their settings are saved), core NATS messages |
@@ -317,9 +317,17 @@ The same controls are on the addon's Backups tab.
 
 **Limits.** Times follow the database server's clock. Custom tablespaces are not supported: the base backup fails and says so. `max_slot_wal_keep_size` applies to every replication slot: while it is unset, enabling PITR sets it, which also caps WAL kept for your own logical slots, so a consumer that falls further behind than that loses its slot. Set your own value first and kuso leaves it alone, also when PITR is turned off. A restored addon keeps `spec.restoreFrom` for life; editing it by hand restarts the database. If its volume is lost it starts empty; the old restore does not run again. Export the backup keys (`kuso backup keys export`), because the archive is unreadable without them. Turning PITR off keeps what is already archived until PITR is turned on again (pruning runs in the archiver) or an admin purges the addon's backups.
 
-### S3 addon snapshots are full copies
+### S3 addon snapshots are incremental
 
-Each scheduled run of an s3 addon copies the whole bucket into a new `<project>/<addon>/<timestamp>/` prefix. Nothing is shared between snapshots, so the backup bucket holds about bucket size × number of kept snapshots, and every run transfers the whole bucket again. A 50 GiB upload bucket with the default 14-day retention takes roughly 700 GiB, and `retentionDays: 0` (keep forever) grows without limit. Size retention to the bucket, or use a backup provider whose bucket versioning or lifecycle rules you already pay for. Incremental snapshots would need a new snapshot layout that restore understands, which kuso does not have yet.
+A run of an s3 addon copies only the objects that are new or changed since the last snapshot, by size, ETag and modification time. Unchanged ones are neither transferred nor stored again: the snapshot's index says which earlier folder holds them. Every snapshot you can see in the list restores completely. The backup bucket holds about the size of the addon's buckets plus what changed or was deleted during the retention period.
+
+The first run after an upgrade copies everything once more, because an older full snapshot has no index to compare with. Older full snapshots still restore, and age out as before.
+
+- **Retention** takes an expired snapshot off the list and then deletes the objects no other snapshot uses. The rest stays in that snapshot's folder for as long as a newer one lists it, so an old folder in the bucket doesn't mean retention is broken. The newest three snapshots of each bucket always stay.
+- **Don't add a lifecycle rule** that deletes by age to the backup bucket: an object that never changes is stored once, on the day it was first backed up. If something does remove stored objects, a restore says how many are missing before it touches anything, and the next run copies them again.
+- **One stored copy.** An object that doesn't change isn't stored twice, so damage to it affects every snapshot that lists it. Turn on versioning at the storage provider if you want more than its own redundancy.
+- The index is encrypted and signed with the addon's backup key, like a dump. A kuso release from before this refuses to restore an incremental snapshot rather than restoring part of one, so after a downgrade you need the newer release to restore it.
+- Names starting with `.kuso-snapshot.` belong to kuso and are left out of a snapshot.
 
 ### How a backup or restore ended
 

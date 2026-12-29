@@ -1041,13 +1041,9 @@ spec:
 {{- end }}
 
 {{- /*
-S3/MinIO bucket backup. Mirrors the entire in-cluster bucket to the
-cluster-wide backup bucket under <project>/<addon>/<utc-iso>/. Uses
-`aws s3 sync` with `--delete` against a per-run timestamp prefix so
-each backup is a self-contained point-in-time snapshot (not a moving
-mirror that loses history on a tenant-side delete).
-
-Retention prunes whole timestamped prefixes older than RETENTION_DAYS.
+S3/MinIO bucket backup: an incremental snapshot of every bucket of the
+addon under <project>/<addon>/<utc-iso>/ (files/s3-snapshot.py). The script
+prunes too: an object goes only once no kept snapshot lists it.
 */ -}}
 {{- if and (.Values.backup).schedule (eq .Values.kind "s3") (not .Values.external) (not .Values.useInstanceAddon) }}
 ---
@@ -1115,120 +1111,15 @@ spec:
                     exit 1
                   fi
                   {{- include "kusoaddon.backupRunState" . | nindent 18 }}
-                  DEST="s3://${BUCKET}/${PROJECT}/${ADDON}/${TS}/"
-                  PREFIX="${PROJECT}/${ADDON}/"
-                  echo "==> syncing s3://${SRC_BUCKET}/ → ${DEST}"
-                  # rclone, not `aws s3 sync`, and never via local disk.
-                  #
-                  # `aws s3 sync` does s3->s3 only within ONE endpoint and
-                  # credential set. Source (the addon's MinIO) and
-                  # destination (the backup provider) are neither, so the
-                  # old code downloaded the whole bucket to /tmp and
-                  # re-uploaded it. That broke on any key longer than the
-                  # filesystem NAME_MAX of 255 bytes: a real 252-byte
-                  # Cyrillic PDF name plus aws's 9-byte temp suffix came to
-                  # 261 and killed the backup with "[Errno 36] Filename too
-                  # long" -- after having already transferred ~460MB. It
-                  # also needed bucket-sized ephemeral storage on a node
-                  # where the pod has no ephemeral-storage limit.
-                  #
-                  # rclone streams directly between two independently
-                  # configured remotes, so an S3 key of any length (up to
-                  # the 1024-byte S3 limit) is fine and nothing is staged.
-                  # --transfers gives real parallelism in ONE process; the
-                  # obvious shell alternative, a per-object `aws s3 cp`
-                  # pipeline, costs two CLI startups per object and could
-                  # not finish this 3168-object bucket in reasonable time.
-                  export RCLONE_CONFIG_SRC_TYPE=s3
-                  export RCLONE_CONFIG_SRC_PROVIDER=Other
-                  export RCLONE_CONFIG_SRC_ENDPOINT="${SRC_ENDPOINT}"
-                  export RCLONE_CONFIG_SRC_ACCESS_KEY_ID="${SRC_ACCESS_KEY}"
-                  export RCLONE_CONFIG_SRC_SECRET_ACCESS_KEY="${SRC_SECRET_KEY}"
-                  export RCLONE_CONFIG_DST_TYPE=s3
-                  export RCLONE_CONFIG_DST_PROVIDER=Other
-                  export RCLONE_CONFIG_DST_ENDPOINT="${S3_ENDPOINT}"
-                  export RCLONE_CONFIG_DST_ACCESS_KEY_ID="${AWS_ACCESS_KEY_ID}"
-                  export RCLONE_CONFIG_DST_SECRET_ACCESS_KEY="${AWS_SECRET_ACCESS_KEY}"
-                  export RCLONE_CONFIG_DST_SESSION_TOKEN="${AWS_SESSION_TOKEN:-}"
-                  export RCLONE_CONFIG_DST_REGION="${AWS_DEFAULT_REGION:-us-east-1}"
-                  # Keys byte for byte: rclone's default encoding reads a key
-                  # with U+201B (its escape character) as another name, which
-                  # is then "not found" and failed the whole snapshot.
-                  export RCLONE_CONFIG_SRC_ENCODING=Raw RCLONE_CONFIG_DST_ENCODING=Raw
-                  # Encrypt like the DB dumps when the addon has a backup key
-                  # (BLOB-6): an rclone crypt remote over the snapshot root.
-                  # File contents are encrypted; names stay readable (plus a
-                  # .bin suffix) so long keys still fit and the stamp layout
-                  # retention relies on is unchanged. No key: plaintext, as
-                  # before.
-                  SNAP_ROOT="dst:${BUCKET}/${PROJECT}/${ADDON}/"
-                  ENC_JSON=""
-                  if [ -n "${BACKUP_ENCRYPTION_KEY:-}" ]; then
-                    export RCLONE_CONFIG_ENC_TYPE=crypt
-                    export RCLONE_CONFIG_ENC_REMOTE="dst:${BUCKET}/${PROJECT}/${ADDON}"
-                    export RCLONE_CONFIG_ENC_FILENAME_ENCRYPTION=off
-                    export RCLONE_CONFIG_ENC_DIRECTORY_NAME_ENCRYPTION=false
-                    RCLONE_CONFIG_ENC_PASSWORD=$(rclone obscure "${BACKUP_ENCRYPTION_KEY}")
-                    export RCLONE_CONFIG_ENC_PASSWORD
-                    SNAP_ROOT="enc:"
-                    KEYID=$(printf 'kuso-backup-key:%s' "${BACKUP_ENCRYPTION_KEY}" | sha256sum | cut -c1-16)
-                    ENC_JSON=$(printf ',"encryption":{"alg":"rclone-crypt","keyId":"%s"}' "${KEYID}")
-                  fi
-                  # The snapshot manifest sits in each snapshot prefix, so
-                  # retention removes it with the snapshot. Restore reads it
-                  # to know whether to decrypt, and a retry to know the copy is
-                  # whole, so an app's own object of that name is not copied.
-                  snapshot_manifest() { # <snapshot dir under PREFIX>
-                    printf '{"payloadKind":"s3-snapshot"%s}\n' "${ENC_JSON}" \
-                      | rclone rcat "dst:${BUCKET}/${PREFIX}$1/.kuso-snapshot.manifest.json" --s3-no-check-bucket
-                  }
-                  # A copy that fails partway leaves a snapshot with no
-                  # manifest: remove the unfinished one on the way out
-                  # (BLOB-8). CUR is only set between a copy's start and
-                  # its manifest landing.
-                  CUR=""
-                  trap 'if [ -n "${CUR}" ]; then echo "==> removing incomplete snapshot ${PREFIX}${CUR}/" >&2; rclone purge "dst:${BUCKET}/${PREFIX}${CUR}/" || true; fi' EXIT
-                  if ! landed "${PREFIX}${TS}/.kuso-snapshot.manifest.json"; then
-                    CUR="${TS}"
-                    # --metadata: without it a restore loses every header and
-                    # x-amz-meta value (D2), and gzipped objects stop working.
-                    rclone copy "src:${SRC_BUCKET}" "${SNAP_ROOT}${TS}/" --exclude "/.kuso-snapshot.manifest.json" \
-                      --metadata --transfers 16 --checkers 16 --retries 3 \
-                      --s3-no-check-bucket --stats-one-line --stats 30s
-                    snapshot_manifest "${TS}"
-                    CUR=""
-                    echo "==> sync done"
-                  fi
-                  # Buckets an app created besides S3_BUCKET (D4) go to
-                  # sibling prefixes <TS>.bucket-<name>/, which share the
-                  # snapshot's stamp, so retention prunes them together and
-                  # the main snapshot's layout is unchanged.
-                  LISTED=1; FAILED_BUCKETS=""
-                  if BUCKETS=$(rclone lsf --dirs-only "src:"); then
-                    for B in $(printf '%s\n' "${BUCKETS}" | tr -d '/' | grep -E '^[a-z0-9][a-z0-9.-]{1,62}$' | grep -vxF "${SRC_BUCKET}" || true); do
-                      if landed "${PREFIX}${TS}.bucket-${B}/.kuso-snapshot.manifest.json"; then continue; fi
-                      echo "==> syncing extra bucket ${B}"
-                      CUR="${TS}.bucket-${B}"
-                      # One bucket that fails must not cost the others their
-                      # copy, nor stop retention; the Job fails at the end.
-                      if ! { rclone copy "src:${B}" "${SNAP_ROOT}${TS}.bucket-${B}/" --exclude "/.kuso-snapshot.manifest.json" \
-                        --metadata --transfers 16 --checkers 16 --retries 3 \
-                        --s3-no-check-bucket --stats-one-line --stats 30s \
-                        && snapshot_manifest "${TS}.bucket-${B}"; }; then
-                        echo "ERROR: backup of bucket ${B} failed; removing its incomplete snapshot" >&2
-                        FAILED_BUCKETS="${FAILED_BUCKETS} ${B}"
-                        rclone purge "dst:${BUCKET}/${PREFIX}${CUR}/" || true
-                      fi
-                      CUR=""
-                    done
-                  else
-                    echo "ERROR: could not list buckets on the addon; only ${SRC_BUCKET} was backed up" >&2
-                    LISTED=0
-                  fi
-
-                  {{- include "kusoaddon.backupPrune" (dict "mode" "prefixes") | nindent 18 }}
-                  if [ -n "${FAILED_BUCKETS}" ]; then echo "ERROR: bucket backup failed for:${FAILED_BUCKETS}" >&2; exit 1; fi
-                  if [ "${LISTED}" = 0 ]; then exit 1; fi
+                  # Incremental: files/s3-snapshot.py says how a snapshot is
+                  # laid out. Objects stream between the two stores through
+                  # rclone; nothing is staged, so a key may be longer than a
+                  # file name. A retry finds what the first attempt stored
+                  # under the same stamp.
+                  cat > /tmp/s3-snapshot.py <<'KUSOPY'
+                  {{- .Files.Get "files/s3-snapshot.py" | nindent 18 }}
+                  KUSOPY
+                  python3 /tmp/s3-snapshot.py backup "${TS}"
                   echo "==> done"
               {{- include "kusoaddon.backupContainerExtras" . | nindent 14 }}
               env:

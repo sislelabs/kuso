@@ -7,7 +7,7 @@ import (
 )
 
 func TestEngineScriptsMatchTheChart(t *testing.T) {
-	scripts := map[string]string{}
+	scripts := map[string]string{"s3-snapshot": s3SnapshotPy}
 	for _, p := range engineProducers {
 		scripts[p.kind] = *p.script
 	}

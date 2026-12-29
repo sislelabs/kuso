@@ -125,40 +125,8 @@ func assertOneCopy(t *testing.T, objects, outs, suffixes []string) {
 	}
 }
 
-// One bucket that always fails made every retry store the others again.
-func TestS3Backup_RetryStoresNoSecondCopy(t *testing.T) {
-	t.Parallel()
-	script := s3BackupScript(t)
-	for _, r := range backupRetries {
-		t.Run(r.name, func(t *testing.T) {
-			objects, outs := runBackupAttempts(t, script, r, map[string]string{
-				"rclone": `path() { echo "$STORE/${1#dst:}"; }
-case "$1" in
-  copy) [ "$2" != "src:extra" ] || exit 1; p=$(path "$3"); mkdir -p "$p"; echo x > "$p/file"; echo "COPY $2" >&2
-    case "$*" in *"--exclude /.kuso-snapshot.manifest.json"*) ;; *) echo app > "$p/.kuso-snapshot.manifest.json"; exit 1 ;; esac ;;
-  lsf) echo "extra/"; echo "zeta/" ;;
-  rcat) p=$(path "$2"); mkdir -p "$(dirname "$p")"; cat > "$p" ;;
-  purge) rm -rf "$(path "$2")" ;;
-esac`,
-			})
-			assertOneCopy(t, objects, outs, []string{
-				"/file", "/.kuso-snapshot.manifest.json",
-				".bucket-zeta/file", ".bucket-zeta/.kuso-snapshot.manifest.json",
-			})
-			all := strings.Join(outs, "")
-			for _, src := range []string{"src:main", "src:zeta"} {
-				if n := strings.Count(all, "COPY "+src+"\n"); n != 1 {
-					t.Errorf("%s copied %d times, want 1", src, n)
-				}
-			}
-			if !strings.Contains(outs[3], "bucket backup failed for: extra") {
-				t.Errorf("last attempt does not name the failing bucket:\n%s", outs[3])
-			}
-		})
-	}
-}
-
-// The same for a tenant database that always fails. A name with a space in it
+// A tenant database that always fails made every retry store the others again.
+// A name with a space in it
 // is one database, not two that don't exist.
 func TestDBBackup_RetryStoresNoSecondCopy(t *testing.T) {
 	t.Parallel()
