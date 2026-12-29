@@ -190,8 +190,12 @@ Both changed → **conflict**: the object is left untouched and named.
 values before applying, and an operator may apply an edited copy of a manifest,
 so a size in it can be somebody's choice. Each delivery therefore also writes
 the untouched release manifest into `kuso.sislelabs.com/shipped-manifest`, and
-that is the base from then on. A test over every shipped manifest holds that
-installer values survive the first delivery.
+that is the base from then on. For the first delivery the base counts only when
+it is a manifest kuso published: `released.json` holds a hash of every revision
+of each delivered object, without the installer's values, and `hack/release.sh`
+rebuilds it from git. Any other base is somebody's edited copy, so each value
+the release would change is a conflict. A test over every shipped manifest holds
+that installer values survive the first delivery.
 
 No base (an object never applied with kubectl): on first run the upgrader
 stamps the annotation when live equals the running version's manifest outside
@@ -371,6 +375,11 @@ check both.
   minutes (kuso-server: its startup probe's budget plus 2, at most 10). A pod
   that plainly can't start, such as one whose image can't be pulled, ends it
   after a minute.
+- **Builds.** Restarting the registry fails every build that pushes, so its
+  update waits until no build is queued or running. The rest goes on. The updater
+  Job waits up to 5 minutes for it, showing "waiting for builds", then ends;
+  kuso-server asks again every 15 seconds. A build that starts during the restart
+  itself can still fail to push. buildkitd will need the same in phase 2.
 - **Failure.** The previous state goes back, except fields somebody changed in
   the meantime. Deployments behind a failed one wait until it is answered with
   `--retry` or `--keep-mine`; CronJobs start no pods and go on.
@@ -393,6 +402,8 @@ What the design had wrong:
 - *Installer values all fall under tuning.* True only by luck; hence the second
   base annotation.
 - *ConfigMaps are never rolled back.* That leaves a component down.
+- *`last-applied` tells an edit from an old manifest.* Not when the edited file
+  was applied: both copies then agree.
 - *An edited args list is a whole-field conflict.* Comparing field by field and
   then patching the list would have dropped an operator's extra argument
   without a word. The merge now treats lists without names as one value.
