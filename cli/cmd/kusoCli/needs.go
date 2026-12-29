@@ -487,6 +487,10 @@ growth. Flat or shrinking use shows no date. kuso alerts a week ahead.`,
 				left := max(s.MemAllocatableBytes-s.MemRequestedBytes, 0)
 				t.Append([]string{"server " + n.Node + " memory requested", memRequestedText(s),
 					"new pods can request " + humanBytes(left)})
+				if s.CPUAllocatableMilli > 0 {
+					t.Append([]string{"server " + n.Node + " CPU requested", cpuRequestedText(s),
+						"new pods can request " + formatMilliCPU(max(s.CPUAllocatableMilli-s.CPURequestedMilli, 0))})
+				}
 			}
 		}
 		t.Render()

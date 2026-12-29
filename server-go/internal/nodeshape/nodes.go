@@ -53,9 +53,11 @@ type Summary struct {
 	CPUUsageMilli    int64 `json:"cpuUsageMilli"`
 	MemCapacityBytes int64 `json:"memCapacityBytes"`
 	MemUsageBytes    int64 `json:"memUsageBytes"`
-	// MemAllocatableBytes is what pods may ask for in all, and
-	// MemRequestedBytes what the pods on the node ask for: a new pod fits
+	// The allocatable amounts are what pods may ask for in all, and the
+	// requested ones what the pods on the node ask for: a new pod fits
 	// only in the gap, however little is in use.
+	CPUAllocatableMilli int64 `json:"cpuAllocatableMilli"`
+	CPURequestedMilli   int64 `json:"cpuRequestedMilli"`
 	MemAllocatableBytes int64 `json:"memAllocatableBytes"`
 	MemRequestedBytes   int64 `json:"memRequestedBytes"`
 	DiskCapacityBytes   int64 `json:"diskCapacityBytes"`
@@ -182,6 +184,7 @@ func buildSummary(n *corev1.Node, podCount int, u Usage) Summary {
 		CPUUsageMilli:       u.CPUMilli,
 		MemCapacityBytes:    memCap,
 		MemUsageBytes:       u.MemBytes,
+		CPUAllocatableMilli: n.Status.Allocatable.Cpu().MilliValue(),
 		MemAllocatableBytes: memAlloc,
 		DiskCapacityBytes:   diskCap,
 		DiskAvailableBytes:  diskAvail,

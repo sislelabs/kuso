@@ -36,9 +36,9 @@ func always(cmd string) func(string, string) string {
 // counts requests, which kuso node list shows next to live use.
 func roomHint(project, service string) string {
 	if project == "" || service == "" {
-		return "kuso node list (Mem requested is what counts, not Mem in use)"
+		return "kuso node list (the reserved columns count, not the used ones)"
 	}
-	return fmt.Sprintf("kuso node list (Mem requested is what counts, not Mem in use), or ask for less: kuso service set %s %s --size <preset>", project, service)
+	return fmt.Sprintf("kuso node list (the reserved columns count, not the used ones), or ask for less: kuso service set %s %s --size <preset>", project, service)
 }
 
 // unreachableRE: the address answers with a refusal, or not at all (a

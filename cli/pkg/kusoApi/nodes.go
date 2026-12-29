@@ -39,6 +39,8 @@ type NodeSummary struct {
 	MemUsageBytes    int64 `json:"memUsageBytes"`
 	// A pod is scheduled against what the node's pods request out of what
 	// it allows, not against what is in use.
+	CPUAllocatableMilli int64 `json:"cpuAllocatableMilli"`
+	CPURequestedMilli   int64 `json:"cpuRequestedMilli"`
 	MemAllocatableBytes int64 `json:"memAllocatableBytes"`
 	MemRequestedBytes   int64 `json:"memRequestedBytes"`
 	DiskCapacityBytes   int64 `json:"diskCapacityBytes"`

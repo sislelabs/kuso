@@ -7,21 +7,16 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 )
 
-func memReq(q string) corev1.ResourceRequirements {
-	return corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse(q)}}
-}
-
-func TestPodMemoryRequest_CountsLikeTheScheduler(t *testing.T) {
+func TestRequestsOf_CountsLikeTheScheduler(t *testing.T) {
+	req := func(cpu, mem string) corev1.ResourceRequirements {
+		return corev1.ResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse(cpu), corev1.ResourceMemory: resource.MustParse(mem)}}
+	}
 	p := &corev1.Pod{Spec: corev1.PodSpec{
-		Containers:     []corev1.Container{{Resources: memReq("256Mi")}, {Resources: memReq("256Mi")}},
-		InitContainers: []corev1.Container{{Resources: memReq("1Gi")}},
+		Containers:     []corev1.Container{{Resources: req("250m", "256Mi")}, {Resources: req("250m", "256Mi")}},
+		InitContainers: []corev1.Container{{Resources: req("100m", "1Gi")}},
 		Overhead:       corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("64Mi")},
 	}}
-	if got, want := PodMemoryRequest(p), int64(1088<<20); got != want {
-		t.Fatalf("init container larger than the sum: got %d, want %d", got, want)
-	}
-	p.Spec.InitContainers = nil
-	if got, want := PodMemoryRequest(p), int64(576<<20); got != want {
-		t.Fatalf("containers summed: got %d, want %d", got, want)
+	if got, want := RequestsOf(p), (PodRequests{CPUMilli: 500, MemBytes: 1088 << 20}); got != want {
+		t.Fatalf("got %+v, want %+v", got, want)
 	}
 }

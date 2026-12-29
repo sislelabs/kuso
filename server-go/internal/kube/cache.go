@@ -455,39 +455,54 @@ func (c *Cache) PodCountsByNode() (map[string]int, bool) {
 	return out, true
 }
 
-// PodMemoryRequestsByNode sums the memory each node's running and pending
-// pods ask for, which is what the scheduler fits new pods against.
-func (c *Cache) PodMemoryRequestsByNode() (map[string]int64, bool) {
+// PodRequests is what pods ask for, which is what the scheduler fits new pods
+// against.
+type PodRequests struct {
+	CPUMilli int64
+	MemBytes int64
+}
+
+// PodRequestsByNode sums what each node's running and pending pods ask for.
+func (c *Cache) PodRequestsByNode() (map[string]PodRequests, bool) {
 	if c == nil || c.podInformer == nil || c.podSynced == nil || !c.podSynced() {
 		return nil, false
 	}
-	out := map[string]int64{}
+	out := map[string]PodRequests{}
 	for _, key := range c.podInformer.GetIndexer().ListIndexFuncValues(podByNodeIndexKey) {
 		objs, err := c.podInformer.GetIndexer().ByIndex(podByNodeIndexKey, key)
 		if err != nil {
 			continue
 		}
+		sum := PodRequests{}
 		for _, o := range objs {
 			if p, ok := o.(*corev1.Pod); ok && p.Status.Phase != corev1.PodSucceeded && p.Status.Phase != corev1.PodFailed {
-				out[key] += PodMemoryRequest(p)
+				r := RequestsOf(p)
+				sum.CPUMilli += r.CPUMilli
+				sum.MemBytes += r.MemBytes
 			}
 		}
+		out[key] = sum
 	}
 	return out, true
 }
 
-// PodMemoryRequest is a pod's memory request the way the scheduler counts
-// it: its containers' sum or its largest init container, whichever is
-// more, plus the runtime overhead.
-func PodMemoryRequest(p *corev1.Pod) int64 {
-	var sum, initMax int64
+// RequestsOf is what a pod asks for the way the scheduler counts it: its
+// containers' sum or its largest init container, whichever is more, plus the
+// runtime overhead.
+func RequestsOf(p *corev1.Pod) PodRequests {
+	var sum, initMax PodRequests
 	for _, c := range p.Spec.Containers {
-		sum += c.Resources.Requests.Memory().Value()
+		sum.CPUMilli += c.Resources.Requests.Cpu().MilliValue()
+		sum.MemBytes += c.Resources.Requests.Memory().Value()
 	}
 	for _, c := range p.Spec.InitContainers {
-		initMax = max(initMax, c.Resources.Requests.Memory().Value())
+		initMax.CPUMilli = max(initMax.CPUMilli, c.Resources.Requests.Cpu().MilliValue())
+		initMax.MemBytes = max(initMax.MemBytes, c.Resources.Requests.Memory().Value())
 	}
-	return max(sum, initMax) + p.Spec.Overhead.Memory().Value()
+	return PodRequests{
+		CPUMilli: max(sum.CPUMilli, initMax.CPUMilli) + p.Spec.Overhead.Cpu().MilliValue(),
+		MemBytes: max(sum.MemBytes, initMax.MemBytes) + p.Spec.Overhead.Memory().Value(),
+	}
 }
 
 // GetDeployment returns the Deployment by namespace+name from the
