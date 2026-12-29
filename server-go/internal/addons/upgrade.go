@@ -239,6 +239,12 @@ func (s *Service) SetStandby(ctx context.Context, ns, fqn string, on bool) error
 // superuser may create; $1 psql user, $2 database.
 const haExtensionsShell = `PGDATABASE="$2" PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h "${PGHOST:-/var/run/postgresql}" -U "$1" -tAq -c "SELECT e.extname FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace LEFT JOIN pg_available_extension_versions v ON v.name = e.extname AND v.version = e.extversion WHERE n.nspname = 'public' AND NOT coalesce(v.trusted, false) AND e.extname ~ '^[a-z0-9_-]+$' ORDER BY e.oid"`
 
+// haDroppedShell prints the source's extensions that CloudNativePG drops from
+// its clusters (it manages them, and kuso doesn't turn them on) although
+// something of the app's is built on them. The drop then fails for ever, and
+// with it every later change of the cluster's settings.
+const haDroppedShell = `PGDATABASE="$2" PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h "${PGHOST:-/var/run/postgresql}" -U "$1" -tAq -c "SELECT e.extname FROM pg_extension e WHERE e.extname IN ('pg_stat_statements', 'pgaudit') AND EXISTS (SELECT 1 FROM pg_depend m JOIN pg_depend d ON d.refclassid = m.classid AND d.refobjid = m.objid AND d.deptype = 'n' LEFT JOIN pg_rewrite r ON d.classid = 'pg_rewrite'::regclass AND r.oid = d.objid WHERE m.refclassid = 'pg_extension'::regclass AND m.refobjid = e.oid AND m.deptype = 'e' AND NOT EXISTS (SELECT 1 FROM pg_depend x WHERE x.refclassid = 'pg_extension'::regclass AND x.refobjid = e.oid AND x.deptype = 'e' AND (x.classid, x.objid) IN ((d.classid, d.objid), ('pg_class'::regclass, r.ev_class))))"`
+
 const haCreateExtensionsShell = `set -e
 db="$1"; shift
 for e in "$@"; do PGDATABASE="$db" PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h "${PGHOST:-/var/run/postgresql}" -U postgres -q -c "CREATE EXTENSION IF NOT EXISTS \"$e\" SCHEMA public"; done`
@@ -254,7 +260,14 @@ func (s *Service) PrepareHATarget(ctx context.Context, ns, src, dst string) erro
 		return err
 	}
 	srcDB := string(s.connSecretData(ctx, ns, connSecretName(src))["POSTGRES_DB"])
-	out, stderr, err := s.execInPod(ctx, ns, pod, "postgres", []string{"sh", "-c", haExtensionsShell, "sh", user, srcDB})
+	out, stderr, err := s.execInPod(ctx, ns, pod, "postgres", []string{"sh", "-c", haDroppedShell, "sh", user, srcDB})
+	if err != nil {
+		return fmt.Errorf("list what depends on the extensions of %s: %w: %s", src, err, stderr)
+	}
+	if out = strings.TrimSpace(out); out != "" {
+		return fmt.Errorf("%w: an HA addon can't keep %s, and a view or function in this database uses it; drop that first", ErrExtension, strings.Join(strings.Fields(out), ", "))
+	}
+	out, stderr, err = s.execInPod(ctx, ns, pod, "postgres", []string{"sh", "-c", haExtensionsShell, "sh", user, srcDB})
 	if err != nil {
 		return fmt.Errorf("list the extensions of %s: %w: %s", src, err, stderr)
 	}

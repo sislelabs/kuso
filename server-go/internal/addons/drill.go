@@ -25,7 +25,8 @@ SELECT sum(pg_database_size(oid)) + 1.2 * COALESCE((SELECT pg_database_size(oid)
 SQL
 )" != t ]; then echo "NO_ROOM"; exit 0; fi
 p -d postgres -c "CREATE DATABASE \"$1\" OWNER kuso"
-PGDATABASE="$2" p -c "SELECT format('CREATE EXTENSION %I SCHEMA public', e.extname) FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace JOIN pg_available_extension_versions v ON v.name = e.extname AND v.version = e.extversion WHERE n.nspname = 'public' AND v.superuser AND NOT v.trusted" | p -d "$1"
+trap '[ $? = 0 ] || p -d postgres -c "DROP DATABASE \"$1\" WITH (FORCE)"' EXIT
+PGDATABASE="$2" p -c "SELECT format('CREATE EXTENSION %I SCHEMA public;', e.extname) FROM pg_extension e JOIN pg_namespace n ON n.oid = e.extnamespace JOIN pg_available_extension_versions v ON v.name = e.extname AND v.version = e.extversion WHERE n.nspname = 'public' AND v.superuser AND NOT v.trusted ORDER BY e.oid" | p -d "$1"
 echo READY
 `
 

@@ -35,9 +35,12 @@ if [ ! -f "${RST}/started" ]; then
     cp "${sample}" "${PGDATA}/postgresql.conf" || die "cannot write the configuration"
     printf '%s\n' 'local all all trust' 'host all all 127.0.0.1/32 trust' 'host all all ::1/128 trust' 'local replication all trust' \
       'host replication all 127.0.0.1/32 trust' 'host replication all ::1/128 trust' 'host all all all scram-sha-256' > "${PGDATA}/pg_hba.conf" || die "cannot write pg_hba.conf"
-    : > "${PGDATA}/postgresql.auto.conf"; : > "${PGDATA}/pg_ident.conf"
-    rm -f "${PGDATA}/custom.conf" "${PGDATA}/override.conf"
-    : > "${RST}/from-ha"
+    # The operator keeps postgresql.auto.conf read-only (0400), and the server
+    # has to write to it again: a new file, not the old one emptied.
+    rm -f "${PGDATA}/postgresql.auto.conf" "${PGDATA}/override.conf"
+    { : > "${PGDATA}/postgresql.auto.conf"; } && { : > "${PGDATA}/pg_ident.conf"; } && { : > "${RST}/from-ha"; } || die "cannot write the configuration"
+    # Last: while it is there, an interrupted start does all of this again.
+    rm -f "${PGDATA}/custom.conf"
   fi
   : > "${PGDATA}/recovery.signal"
   rm -f "${PGDATA}/standby.signal" "${PGDATA}/postmaster.pid"
@@ -129,7 +132,7 @@ ALTER SYSTEM RESET synchronous_standby_names;
 SQL
 if [ -f "${RST}/from-ha" ]; then
   # Logins the operator used; nothing here knows them.
-  q <<< "SELECT format('ALTER ROLE %I NOLOGIN', rolname) FROM pg_roles WHERE rolname IN ('streaming_replica', 'cnpg_pooler_pgbouncer') \gexec" >/dev/null || die "cannot lock the operator's roles"
+  q <<< "SELECT format('ALTER ROLE %I NOLOGIN', rolname) FROM pg_roles WHERE rolname IN ('streaming_replica', 'cnpg_pooler_pgbouncer', 'cnpg_metrics_exporter') \gexec" >/dev/null || die "cannot lock the operator's roles"
 fi
 # An enabled subscription would consume the source's upstream slot.
 dbs=$(q -c "SELECT datname FROM pg_database WHERE datallowconn") || die "cannot list the databases"

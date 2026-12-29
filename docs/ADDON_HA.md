@@ -139,8 +139,8 @@ database doesn't restart. What differs from a single node:
 
 - The archiver streams from `<addon>-rw`, so it follows the primary. A failover
   or switchover puts the server on a new timeline, and the archiver starts a new
-  archive with a new base backup. Times between the failover and the end of that
-  base backup can't be restored; `pitr status` lists the two windows and backup
+  archive with a new base backup. Times from up to a minute before the failover
+  until the end of that base backup can't be restored; `pitr status` lists the two windows and backup
   health reports the gap. A rolling image update is a switchover, so it leaves
   such a gap too.
 - A restore makes a **single-node** addon. Once you have looked at the data, move
@@ -178,10 +178,13 @@ are up, and it is compared with the original row by row. Services move only
 when you switch, and the old addon stays, read-only, for a rollback. Writes
 fail during the switch, for as long as the copy takes. See
 [Moving a Postgres](BACKUP_RESTORE.md#moving-a-postgres-to-a-newer-major-a-bigger-disk-or-ha)
-for what is not copied. Two more limits apply here:
+for what is not copied. Three more limits apply here:
 
 - PostGIS isn't in CloudNativePG's image, so an addon that uses it can't move.
   pgvector is.
+- CloudNativePG removes `pg_stat_statements` from its databases, so the new addon
+  doesn't have it. If a view or function of yours uses it, drop that first; the
+  copy is refused until then.
 - A table with `FORCE ROW LEVEL SECURITY` makes the comparison fail, because the
   new addon's user is no superuser and doesn't see every row. Nothing moves then.
 
@@ -219,7 +222,8 @@ server, and the database is down until then. `kubectl cnpg promote <addon>
 
 Take `preferred` if the app must stay up, `required` if a lost commit is worse
 than an outage. An application that waits on a commit when both standbys are gone
-shows it as queries that hang, not as errors.
+shows it as queries that hang, not as errors. If it gives up and
+cancels the commit, the primary still has it: check before you repeat the write.
 
 ## Redis
 
