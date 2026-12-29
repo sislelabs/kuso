@@ -115,6 +115,7 @@ func newRecoverFixture(t *testing.T, spec kube.KusoAddonSpec, lost string, relea
 		return "", "", f.dbErr
 	}
 	f.s.execStdinFn = func(ctx context.Context, ns, pod, c string, argv []string, stdin string) (string, string, error) {
+		noSecretsInArgv(t, f.cs, argv)
 		return f.s.execFn(ctx, ns, pod, c, append(argv, stdin))
 	}
 	return f
@@ -207,7 +208,7 @@ func TestRepair_EveryKindEveryLostSecret(t *testing.T) {
 					if user, pass, ok := passwordKeys(spec.Kind); ok && from == "nowhere" && c.suffix == "-conn" {
 						conn := f.get(t, "-conn")
 						last := strings.Join(f.execs, "\n")
-						if !strings.Contains(last, string(conn.Data[pass])) || len(conn.Data[user]) == 0 {
+						if pw := string(conn.Data[pass]); !strings.Contains(last, pw) && !setsPassword(last, pw) || len(conn.Data[user]) == 0 {
 							t.Errorf("the database was not told: %s", last)
 						}
 					}
@@ -253,7 +254,7 @@ func TestRepair_TellsTheDatabaseLater(t *testing.T) {
 		t.Fatal(err)
 	}
 	pw := string(f.get(t, "-conn").Data["POSTGRES_PASSWORD"])
-	if !strings.Contains(strings.Join(f.execs, "\n"), "'"+pw+"'") {
+	if !setsPassword(strings.Join(f.execs, "\n"), pw) {
 		t.Errorf("execs = %v", f.execs)
 	}
 	if f.get(t, credentialChangeSuffix) != nil {
