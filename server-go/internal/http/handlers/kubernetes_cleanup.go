@@ -72,7 +72,7 @@ func (h *KubernetesHandler) CleanupCompleted(w http.ResponseWriter, r *http.Requ
 	bg := metav1.DeletePropagationBackground
 
 	// First pass: enumerate every Job page-by-page so we can both
-	// (a) build the buildJobs lookup the pod loop needs, and
+	// (a) build the keepJobs lookup the pod loop needs, and
 	// (b) keep the list of Job pointers for the second pass that
 	// actually deletes them.
 	//
@@ -80,14 +80,14 @@ func (h *KubernetesHandler) CleanupCompleted(w http.ResponseWriter, r *http.Requ
 	// on a busy cluster with weeks of accumulated builds that's a
 	// hundreds-of-MB alloc on the apiserver. The pageLimit keeps each
 	// roundtrip bounded.
-	buildJobs := map[string]bool{} // ns/name → true if owned by KusoBuild
+	keepJobs := map[string]bool{} // ns/name; owned by a KusoBuild, or a run's that isn't recorded as finished
 	allJobs := make([]batchv1.Job, 0, cleanupPageLimit)
 	if err := paginateJobs(ctx, h.Kube.Clientset, "", func(page []batchv1.Job) error {
 		for i := range page {
 			j := &page[i]
 			for _, o := range j.OwnerReferences {
 				if o.Kind == "KusoBuild" {
-					buildJobs[j.Namespace+"/"+j.Name] = true
+					keepJobs[j.Namespace+"/"+j.Name] = true
 					break
 				}
 			}
@@ -97,6 +97,18 @@ func (h *KubernetesHandler) CleanupCompleted(w http.ResponseWriter, r *http.Requ
 	}); err != nil {
 		writeErr(w, http.StatusInternalServerError, "list jobs: "+err.Error())
 		return
+	}
+	// The operator makes the Job of an unfinished KusoRun again, which would
+	// run its command a second time.
+	runs, err := h.Kube.ListKusoRuns(ctx, "")
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "list runs: "+err.Error())
+		return
+	}
+	for i := range runs {
+		if !runs[i].Spec.Done {
+			keepJobs[runs[i].Namespace+"/"+runs[i].Name] = true
+		}
 	}
 
 	// Pods: paginate, deleting eligible pods inline. Per-page memory
@@ -114,17 +126,17 @@ func (h *KubernetesHandler) CleanupCompleted(w http.ResponseWriter, r *http.Requ
 			if p.Status.Phase != corev1.PodSucceeded && p.Status.Phase != corev1.PodFailed {
 				continue
 			}
-			// Skip pods belonging to a KusoBuild's Job — see comment above.
+			// Skip pods of the Jobs kept above.
 			// The right way to clear stale builds is `kubectl delete kusobuild`,
 			// not deleting the child Job/pod, which the operator just rebuilds.
-			ownedByBuildJob := false
+			ownedByKeptJob := false
 			for _, o := range p.OwnerReferences {
-				if o.Kind == "Job" && buildJobs[p.Namespace+"/"+o.Name] {
-					ownedByBuildJob = true
+				if o.Kind == "Job" && keepJobs[p.Namespace+"/"+o.Name] {
+					ownedByKeptJob = true
 					break
 				}
 			}
-			if ownedByBuildJob {
+			if ownedByKeptJob {
 				continue
 			}
 			if err := h.Kube.Clientset.CoreV1().Pods(p.Namespace).Delete(ctx, p.Name, metav1.DeleteOptions{
@@ -161,14 +173,7 @@ func (h *KubernetesHandler) CleanupCompleted(w http.ResponseWriter, r *http.Requ
 		// small box, a respawn cascade can OOM-thrash the host. Stale
 		// KusoBuild CRDs themselves are the right thing to delete; this
 		// handler doesn't touch CRDs.
-		ownedByKusoBuild := false
-		for _, o := range j.OwnerReferences {
-			if o.Kind == "KusoBuild" {
-				ownedByKusoBuild = true
-				break
-			}
-		}
-		if ownedByKusoBuild {
+		if keepJobs[j.Namespace+"/"+j.Name] {
 			continue
 		}
 		// Need either CompletionTime (success) or a "Failed" condition
