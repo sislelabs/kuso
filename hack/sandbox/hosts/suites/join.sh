@@ -18,6 +18,10 @@ join_main() {
   source "${GROUP_DIR}/install.sh"
   hosts_install
   hk_login "$(admin_password)"
+  # The database goes in while there is only one node to put it on.
+  hk project create demo --repo "$JOIN_REPO" --branch main >/dev/null
+  hk project addon add demo db --kind postgres --version 16 >/dev/null
+  require "a database on the first server" eventually 300 hosts_db_ready
 
   step "kuso node add-token"
   eventually 60 https_ok "$DOMAIN" /healthz || true
@@ -48,10 +52,7 @@ join_main() {
   unsettled
 
   step "build an app and run it on the new node"
-  hk project create demo --repo "$JOIN_REPO" --branch main >/dev/null
   hk service add demo api --runtime dockerfile --port 8080 --no-build >/dev/null
-  hk project addon add demo db --kind postgres --version 16 >/dev/null
-  hk project addon placement set demo db --node host1 >/dev/null
   hk env set demo api 'DATABASE_URL=${{ db.DATABASE_URL }}' MIGRATE_ON_BOOT=1 >/dev/null
   hk service placement set demo api --node worker >/dev/null
   if hk build trigger demo api --follow; then pass "the build succeeds"; else hk build why demo api >&2 || true; fail "the build succeeds"; fi
