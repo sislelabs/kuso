@@ -296,6 +296,7 @@ var scopedRoutes = map[string]Access{
 	"POST /api/projects/{project}/addons/{addon}/repair-password":       AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/restart":               AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/rotate-password":       AccessFull,
+	"POST /api/projects/{project}/addons/{addon}/harden-role":           AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/s3/rotate-credentials": AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/s3/revoke-previous":    AccessFull,
 	"POST /api/projects/{project}/addons/{addon}/public-tcp":            AccessFull,

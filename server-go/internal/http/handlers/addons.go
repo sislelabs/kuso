@@ -153,6 +153,7 @@ func (h *AddonsHandler) Mount(r chi.Router) {
 	// New password for a native postgres/mysql app user (DB, conn Secret,
 	// consumer restart); see addons/db_rotate.go.
 	r.Post("/api/projects/{project}/addons/{addon}/rotate-password", h.RotateDBPassword)
+	r.Post("/api/projects/{project}/addons/{addon}/harden-role", h.HardenRole)
 	// S3 credential rotation (two-phase; see addons/s3_rotate.go).
 	r.Post("/api/projects/{project}/addons/{addon}/s3/rotate-credentials", h.RotateS3Credentials)
 	r.Post("/api/projects/{project}/addons/{addon}/s3/revoke-previous", h.RevokePreviousS3Credentials)

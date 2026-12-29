@@ -97,6 +97,7 @@ var guardedCommands = []struct {
 
 	// 2026-12-22 review: these sent the request at once.
 	{"addon rotate-password", addonRotatePasswordCmd, []string{"stops working"}},
+	{"addon harden-role", addonHardenRoleCmd, []string{"restarts once", "--undo"}},
 	{"addon s3 rotate-credentials", addonS3RotateCmd, []string{"restart"}},
 	{"addon s3 revoke-previous", addonS3RevokeCmd, []string{"loses access"}},
 }

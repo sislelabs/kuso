@@ -400,6 +400,13 @@ func (k *KusoClient) RepairAddonPassword(project, addon string) (*resty.Response
 	return k.client.Post("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/repair-password")
 }
 
+// HardenAddonRole takes the superuser from an older postgres addon's app role;
+// undo gives it back. confirm is the addon name, not needed with dryRun.
+func (k *KusoClient) HardenAddonRole(project, addon string, dryRun, undo bool, confirm string) (*resty.Response, error) {
+	k.client.SetBody(map[string]any{"dryRun": dryRun, "undo": undo, "confirm": confirm})
+	return k.client.Post("/api/projects/" + esc(project) + "/addons/" + esc(addon) + "/harden-role")
+}
+
 // RotateAddonPassword gives a native postgres/mysql addon's app user a new
 // password and restarts the services using it.
 func (k *KusoClient) RotateAddonPassword(project, addon string) (*resty.Response, error) {

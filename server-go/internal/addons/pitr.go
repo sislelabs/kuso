@@ -111,7 +111,7 @@ func (s *Service) addRestored(ctx context.Context, project, into string, src *ku
 	if err != nil {
 		return nil, err
 	}
-	rs := &restoreSource{from: from, appRole: src.Spec.AppRole, spec: src.Spec}
+	rs := &restoreSource{from: from, appRole: restoredAppRole(src, from.TargetTime), spec: src.Spec}
 	if labels != nil {
 		rs.spec.Backup = nil
 	}
