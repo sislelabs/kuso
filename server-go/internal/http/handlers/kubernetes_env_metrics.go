@@ -488,6 +488,20 @@ func (h *KubernetesHandler) requireEnvAccessAnyNS(ctx context.Context, w http.Re
 // findEnv looks in the informer first. It can lag behind an env created a
 // moment ago, so a miss is asked again live.
 func (h *KubernetesHandler) findEnv(ctx context.Context, envName string) (*kube.KusoEnvironment, string) {
+	cached := func(ns string) *kube.KusoEnvironment {
+		u, err := lookupCR(ctx, h.Kube, kube.GVREnvironments, ns, envName)
+		if err != nil {
+			return nil
+		}
+		var e kube.KusoEnvironment
+		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &e); err != nil {
+			return nil
+		}
+		return &e
+	}
+	if e := cached(h.Namespace); e != nil {
+		return e, h.Namespace
+	}
 	namespaces := []string{h.Namespace}
 	if projs, err := h.Kube.ListKusoProjects(ctx, h.Namespace); err == nil {
 		for _, p := range projs {
@@ -496,14 +510,9 @@ func (h *KubernetesHandler) findEnv(ctx context.Context, envName string) (*kube.
 			}
 		}
 	}
-	for _, ns := range namespaces {
-		u, err := lookupCR(ctx, h.Kube, kube.GVREnvironments, ns, envName)
-		if err != nil {
-			continue
-		}
-		var e kube.KusoEnvironment
-		if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &e); err == nil {
-			return &e, ns
+	for _, ns := range namespaces[1:] {
+		if e := cached(ns); e != nil {
+			return e, ns
 		}
 	}
 	for _, ns := range namespaces {

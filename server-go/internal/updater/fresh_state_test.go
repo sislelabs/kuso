@@ -19,15 +19,15 @@ func TestStartUpdate_OnAReplicaThatNeverPolled(t *testing.T) {
 		}
 		return releases.RoundTrip(r)
 	})
-	if st := s.FreshState(t.Context()); st.Latest != "v0.62.0" || !st.NeedsUpdate {
-		t.Fatalf("state = %+v", st)
-	}
 	job, err := s.StartUpdateWith(t.Context(), "", UpdateOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := jobEnv(createdJob(t, cs, job))["KUSO_TARGET_VERSION"]; got != "v0.62.0" {
 		t.Errorf("target = %q", got)
+	}
+	if st := s.FreshState(t.Context()); st.Latest != "v0.62.0" || !st.NeedsUpdate {
+		t.Errorf("state = %+v", st)
 	}
 	if polls != 1 {
 		t.Errorf("%d polls, want 1", polls)

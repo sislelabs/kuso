@@ -143,24 +143,44 @@ func TestRemoveNode_ReportsTheReplicasItRebuilds(t *testing.T) {
 	}
 }
 
-func TestStrandedByRemoval(t *testing.T) {
+func TestListStranded(t *testing.T) {
 	t.Parallel()
-	nodes := []corev1.Node{
-		{ObjectMeta: metav1.ObjectMeta{Name: "worker-1", Labels: map[string]string{"kuso.sislelabs.com/gpu": "a100", "kuso.sislelabs.com/region": "eu"}}},
-		{ObjectMeta: metav1.ObjectMeta{Name: "worker-2", Labels: map[string]string{"kuso.sislelabs.com/region": "eu"}}},
+	node := func(name string, labels map[string]string) *corev1.Node {
+		return &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: labels}}
 	}
-	env := func(name string, p *kube.KusoPlacement) kube.KusoEnvironment {
-		return kube.KusoEnvironment{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: kube.KusoEnvironmentSpec{Placement: p}}
+	cs := kubefake.NewSimpleClientset(
+		node("worker-1", map[string]string{"kuso.sislelabs.com/gpu": "a100", "kuso.sislelabs.com/region": "eu"}),
+		node("worker-2", map[string]string{"kuso.sislelabs.com/region": "eu"}))
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		kube.GVRAddons: "KusoAddonList", kube.GVREnvironments: "KusoEnvironmentList",
+	})
+	add := func(gvr schema.GroupVersionResource, kind, name string, placement map[string]any) {
+		u := &unstructured.Unstructured{Object: map[string]any{
+			"metadata": map[string]any{"name": name, "namespace": "kuso"},
+			"spec":     map[string]any{"project": "p"},
+		}}
+		if placement != nil {
+			u.Object["spec"].(map[string]any)["placement"] = placement
+		}
+		u.SetGroupVersionKind(gvr.GroupVersion().WithKind(kind))
+		if err := dyn.Tracker().Create(gvr, u, "kuso"); err != nil {
+			t.Fatal(err)
+		}
 	}
-	got := strandedByRemoval("worker-1", nodes, []kube.KusoEnvironment{
-		env("anywhere", nil),
-		env("eu", &kube.KusoPlacement{Labels: map[string]string{"region": "eu"}}),
-		env("either", &kube.KusoPlacement{Nodes: []string{"worker-1", "worker-2"}}),
-		env("other", &kube.KusoPlacement{Nodes: []string{"worker-2"}}),
-		env("gone", &kube.KusoPlacement{Nodes: []string{"worker-9"}}),
-		env("gpu", &kube.KusoPlacement{Labels: map[string]string{"gpu": ""}}),
-	}, []kube.KusoAddon{{ObjectMeta: metav1.ObjectMeta{Name: "db"}, Spec: kube.KusoAddonSpec{Placement: &kube.KusoPlacement{Nodes: []string{"worker-1"}}}}})
-	if want := []StrandedWorkload{{Kind: "environment", Name: "gpu"}, {Kind: "addon", Name: "db"}}; !slices.Equal(got, want) {
-		t.Errorf("stranded = %+v, want %+v", got, want)
+	for name, p := range map[string]map[string]any{
+		"anywhere": nil,
+		"eu":       {"labels": map[string]any{"region": "eu"}},
+		"either":   {"nodes": []any{"worker-1", "worker-2"}},
+		"other":    {"nodes": []any{"worker-2"}},
+		"gone":     {"nodes": []any{"worker-9"}},
+		"gpu":      {"labels": map[string]any{"gpu": ""}},
+	} {
+		add(kube.GVREnvironments, "KusoEnvironment", name, p)
+	}
+	add(kube.GVRAddons, "KusoAddon", "db", map[string]any{"nodes": []any{"worker-1"}})
+	h := &KubernetesHandler{Kube: &kube.Client{Clientset: cs, Dynamic: dyn}, Logger: slog.Default()}
+	got, err := h.listStranded(t.Context(), "worker-1")
+	if want := []StrandedWorkload{{"environment", "p", "gpu"}, {"addon", "p", "db"}}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("stranded = %+v (%v), want %+v", got, err, want)
 	}
 }

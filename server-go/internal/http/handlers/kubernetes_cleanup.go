@@ -11,9 +11,11 @@ import (
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/kubernetes"
 
 	"kuso/server/internal/audit"
+	"kuso/server/internal/kube"
 )
 
 // cleanupPageLimit caps how many objects we fetch per list page. The
@@ -100,15 +102,13 @@ func (h *KubernetesHandler) CleanupCompleted(w http.ResponseWriter, r *http.Requ
 	}
 	// The operator makes the Job of an unfinished KusoRun again, which would
 	// run its command a second time.
-	runs, err := h.Kube.ListKusoRuns(ctx, "")
-	if err != nil {
+	if err := h.Kube.EachCR(ctx, kube.GVRRuns, "", func(u *unstructured.Unstructured) {
+		if done, _, _ := unstructured.NestedBool(u.Object, "spec", "done"); !done {
+			keepJobs[u.GetNamespace()+"/"+u.GetName()] = true
+		}
+	}); err != nil {
 		writeErr(w, http.StatusInternalServerError, "list runs: "+err.Error())
 		return
-	}
-	for i := range runs {
-		if !runs[i].Spec.Done {
-			keepJobs[runs[i].Namespace+"/"+runs[i].Name] = true
-		}
 	}
 
 	// Pods: paginate, deleting eligible pods inline. Per-page memory

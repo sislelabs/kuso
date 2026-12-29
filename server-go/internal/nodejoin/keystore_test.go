@@ -56,6 +56,9 @@ func TestKeyStore(t *testing.T) {
 	if err := s.Create(ctx, db.SSHKey{ID: "new", Name: "new", PrivateKey: "pem-new"}); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := cs.CoreV1().Secrets("kuso").Get(ctx, "kuso-ssh-key-new", metav1.GetOptions{}); err != nil {
+		t.Errorf("a new key has no Secret: %v", err)
+	}
 	for range 2 { // two replicas
 		if err := s.CopyToSecrets(ctx); err != nil {
 			t.Fatal(err)

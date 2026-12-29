@@ -18,6 +18,9 @@ import (
 	policyv1 "k8s.io/api/policy/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/validation"
 
@@ -752,51 +755,59 @@ type StrandedWorkload struct {
 	Name    string `json:"name"`
 }
 
-func strandedByRemoval(node string, nodes []corev1.Node, envs []kube.KusoEnvironment, addonCRs []kube.KusoAddon) []StrandedWorkload {
-	onlyHere := func(p *kube.KusoPlacement) bool {
-		here := false
-		for i := range nodes {
-			if !placement.Matches(p, nodes[i].Name, nodes[i].Labels) {
-				continue
-			}
-			if nodes[i].Name != node {
-				return false
-			}
-			here = true
-		}
-		return here && p != nil && len(p.Labels)+len(p.Nodes) > 0
+// onlyNode reports whether node is the one node p allows.
+func onlyNode(node string, nodes []corev1.Node, p *kube.KusoPlacement) bool {
+	if p == nil || len(p.Labels)+len(p.Nodes) == 0 {
+		return false
 	}
-	out := []StrandedWorkload{}
-	for i := range envs {
-		if onlyHere(envs[i].Spec.Placement) {
-			out = append(out, StrandedWorkload{Kind: "environment", Project: envs[i].Spec.Project, Name: envs[i].Name})
+	here := false
+	for i := range nodes {
+		if !placement.Matches(p, nodes[i].Name, nodes[i].Labels) {
+			continue
 		}
-	}
-	for i := range addonCRs {
-		if onlyHere(addonCRs[i].Spec.Placement) {
-			out = append(out, StrandedWorkload{Kind: "addon", Project: addonCRs[i].Spec.Project, Name: addonCRs[i].Name})
+		if nodes[i].Name != node {
+			return false
 		}
+		here = true
 	}
-	return out
+	return here
 }
 
 func (h *KubernetesHandler) listStranded(ctx context.Context, node string) ([]StrandedWorkload, error) {
+	out := []StrandedWorkload{}
 	if h.Kube.Dynamic == nil {
-		return []StrandedWorkload{}, nil
+		return out, nil
 	}
 	nodes, err := h.Kube.Clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("list nodes: %w", err)
 	}
-	envs, err := h.Kube.ListKusoEnvironments(ctx, "")
-	if err != nil {
-		return nil, fmt.Errorf("list environments: %w", err)
+	for _, k := range []struct {
+		gvr  schema.GroupVersionResource
+		kind string
+	}{{kube.GVREnvironments, "environment"}, {kube.GVRAddons, "addon"}} {
+		var bad error
+		err := h.Kube.EachCR(ctx, k.gvr, "", func(u *unstructured.Unstructured) {
+			raw, found, _ := unstructured.NestedFieldNoCopy(u.Object, "spec", "placement")
+			m, ok := raw.(map[string]any)
+			if !found || !ok {
+				return
+			}
+			var p kube.KusoPlacement
+			if err := runtime.DefaultUnstructuredConverter.FromUnstructured(m, &p); err != nil {
+				bad = fmt.Errorf("placement of %s: %w", u.GetName(), err)
+				return
+			}
+			if onlyNode(node, nodes.Items, &p) {
+				project, _, _ := unstructured.NestedString(u.Object, "spec", "project")
+				out = append(out, StrandedWorkload{Kind: k.kind, Project: project, Name: u.GetName()})
+			}
+		})
+		if err := errors.Join(err, bad); err != nil {
+			return nil, err
+		}
 	}
-	addonCRs, err := h.Kube.ListKusoAddons(ctx, "")
-	if err != nil {
-		return nil, fmt.Errorf("list addons: %w", err)
-	}
-	return strandedByRemoval(node, nodes.Items, envs, addonCRs), nil
+	return out, nil
 }
 
 // RemoveNodePreflight lists the data that lives only on this node and the
