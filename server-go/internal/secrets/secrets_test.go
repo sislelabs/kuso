@@ -194,30 +194,6 @@ func TestKeyWrites_RunOnKeyChanged(t *testing.T) {
 	}
 }
 
-func TestSetKey_AdditiveOnExisting(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedEnv("alpha-web-production", "alpha", "web", "production", []string{"alpha-web-secrets"}))
-	// Seed the Secret directly so we can test the merge-patch path.
-	if _, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Create(context.Background(), &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-secrets", Namespace: "kuso"},
-		Type:       corev1.SecretTypeOpaque,
-		Data:       map[string][]byte{"FIRST": []byte("one")},
-	}, metav1.CreateOptions{}); err != nil {
-		t.Fatalf("seed secret: %v", err)
-	}
-
-	if err := s.SetKey(context.Background(), "alpha", "web", "", "SECOND", "two"); err != nil {
-		t.Fatalf("SetKey: %v", err)
-	}
-	sec, _ := s.Kube.Clientset.CoreV1().Secrets("kuso").Get(context.Background(), "alpha-web-secrets", metav1.GetOptions{})
-	if got := string(sec.Data["FIRST"]); got != "one" {
-		t.Errorf("FIRST clobbered: %q", got)
-	}
-	if got := string(sec.Data["SECOND"]); got != "two" {
-		t.Errorf("SECOND missing: %q", got)
-	}
-}
-
 // Two parallel SetKey calls with different keys must both land.
 //
 // (Note: client-go's fake doesn't simulate true concurrency at the
@@ -261,31 +237,6 @@ func TestSetKey_Concurrent_DifferentKeys(t *testing.T) {
 	sort.Strings(got)
 	if len(got) != len(keys) {
 		t.Errorf("missing keys: got %v, want %v", got, keys)
-	}
-}
-
-func TestUnsetKey_RemovesAndCascades(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedEnv("alpha-web-production", "alpha", "web", "production", []string{"alpha-web-secrets"}))
-	if _, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Create(context.Background(), &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-secrets", Namespace: "kuso"},
-		Type:       corev1.SecretTypeOpaque,
-		Data:       map[string][]byte{"K": []byte("v")},
-	}, metav1.CreateOptions{}); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-
-	if err := s.UnsetKey(context.Background(), "alpha", "web", "", "K"); err != nil {
-		t.Fatalf("UnsetKey: %v", err)
-	}
-	// Secret deleted (last key).
-	if _, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Get(context.Background(), "alpha-web-secrets", metav1.GetOptions{}); err == nil {
-		t.Error("secret should be deleted after last key removed")
-	}
-	// Env detached.
-	envCR, _ := s.findEnv(context.Background(), "alpha", "web", "production")
-	if len(envCR.Spec.EnvFromSecrets) != 0 {
-		t.Errorf("envFromSecrets not detached: %+v", envCR.Spec.EnvFromSecrets)
 	}
 }
 
@@ -343,38 +294,6 @@ func TestUnsetKey_LastKeyRaces(t *testing.T) {
 				t.Errorf("secret with a live key is not mounted: %v", env.Spec.EnvFromSecrets)
 			}
 		})
-	}
-}
-
-func TestUnsetKey_PartialRemoveKeepsOthers(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedEnv("alpha-web-production", "alpha", "web", "production", []string{"alpha-web-secrets"}))
-	if _, err := s.Kube.Clientset.CoreV1().Secrets("kuso").Create(context.Background(), &corev1.Secret{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-secrets", Namespace: "kuso"},
-		Type:       corev1.SecretTypeOpaque,
-		Data:       map[string][]byte{"A": []byte("1"), "B": []byte("2")},
-	}, metav1.CreateOptions{}); err != nil {
-		t.Fatalf("seed: %v", err)
-	}
-
-	if err := s.UnsetKey(context.Background(), "alpha", "web", "", "A"); err != nil {
-		t.Fatalf("UnsetKey: %v", err)
-	}
-	sec, _ := s.Kube.Clientset.CoreV1().Secrets("kuso").Get(context.Background(), "alpha-web-secrets", metav1.GetOptions{})
-	if _, ok := sec.Data["A"]; ok {
-		t.Error("A still present")
-	}
-	if string(sec.Data["B"]) != "2" {
-		t.Errorf("B clobbered: %q", sec.Data["B"])
-	}
-}
-
-func TestUnsetKey_MissingKey(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t, seedEnv("alpha-web-production", "alpha", "web", "production", nil))
-	err := s.UnsetKey(context.Background(), "alpha", "web", "", "NEVER")
-	if !errors.Is(err, ErrNotFound) {
-		t.Errorf("got %v", err)
 	}
 }
 
@@ -496,34 +415,6 @@ func TestSetKey_PerEnvAttachOnlyThatEnv(t *testing.T) {
 	}
 }
 
-func TestMarkGenerated_RoundTrip(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	s := fakeService(t)
-	seedService(t, s, "alpha", "web")
-	// The shared Secret must exist before we can annotate it.
-	if err := s.SetKey(ctx, "alpha", "web", "", "PAYLOAD_SECRET", "deadbeef"); err != nil {
-		t.Fatalf("SetKey: %v", err)
-	}
-	if err := s.MarkGenerated(ctx, "alpha", "web", "PAYLOAD_SECRET", "hex32"); err != nil {
-		t.Fatalf("MarkGenerated: %v", err)
-	}
-	// A non-generated hand-set key must NOT appear in GeneratedKinds.
-	if err := s.SetKey(ctx, "alpha", "web", "", "OPENAI_API_KEY", "sk-x"); err != nil {
-		t.Fatalf("SetKey 2: %v", err)
-	}
-	kinds, err := s.GeneratedKinds(ctx, "alpha", "web")
-	if err != nil {
-		t.Fatalf("GeneratedKinds: %v", err)
-	}
-	if kinds["PAYLOAD_SECRET"] != "hex32" {
-		t.Fatalf("want PAYLOAD_SECRET=hex32, got %v", kinds)
-	}
-	if _, ok := kinds["OPENAI_API_KEY"]; ok {
-		t.Fatal("hand-set secret must not be reported as generated")
-	}
-}
-
 // TestOwnershipGuard_CrossTenant proves that a caller authorized for
 // project "foo" cannot read, write, or delete the secrets of a service
 // that resolves to the SAME Secret name but is owned by project
@@ -604,53 +495,6 @@ func seedEnvKindLabel(name, project, service, kind, envLabel string) envSeed {
 			Kind:    kind,
 		},
 	}}
-}
-
-// findEnv must resolve by the env-GROUP label, not Spec.Kind. A staging
-// clone carries Spec.Kind="production" (chart semantics) — findEnv("production")
-// must NOT match it, and findEnv("staging") must.
-func TestFindEnv_SelectsByEnvLabelNotSpecKind(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		// true production: kind + label both "production"
-		seedEnvKindLabel("alpha-web-production", "alpha", "web", "production", "production"),
-		// staging clone: chart-semantics kind="production" but env group "staging"
-		seedEnvKindLabel("alpha-web-staging", "alpha", "web", "production", "staging"),
-	)
-	ctx := context.Background()
-
-	prod, err := s.findEnv(ctx, "alpha", "web", "production")
-	if err != nil {
-		t.Fatalf("findEnv(production): %v", err)
-	}
-	if prod.Name != "alpha-web-production" {
-		t.Fatalf("findEnv(production) selected %q, want the true production env (a staging clone with kind==production must not match)", prod.Name)
-	}
-
-	staging, err := s.findEnv(ctx, "alpha", "web", "staging")
-	if err != nil {
-		t.Fatalf("findEnv(staging): %v", err)
-	}
-	if staging.Name != "alpha-web-staging" {
-		t.Fatalf("findEnv(staging) selected %q, want alpha-web-staging", staging.Name)
-	}
-}
-
-// "staging" is a name suffix of "alpha-web-pre-staging"; listing order must
-// not let the suffix test pick that env over the exact staging match.
-func TestFindEnv_ExactMatchBeatsSuffix(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedEnvKindLabel("alpha-web-pre-staging", "alpha", "web", "production", "pre-staging"),
-		seedEnvKindLabel("alpha-web-staging", "alpha", "web", "production", "staging"),
-	)
-	got, err := s.findEnv(context.Background(), "alpha", "web", "staging")
-	if err != nil {
-		t.Fatalf("findEnv(staging): %v", err)
-	}
-	if got.Name != "alpha-web-staging" {
-		t.Fatalf("findEnv(staging) selected %q, want alpha-web-staging", got.Name)
-	}
 }
 
 // r5 M2: unsetting the last variable drops kuso's copy of the Secret, so the

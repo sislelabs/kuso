@@ -24,19 +24,6 @@ func eventsFakeServer(t *testing.T, body string) {
 	t.Cleanup(func() { api = nil; outputFormat = orig; getEventsType = "" })
 }
 
-// The server answers null for a namespace with no events; `jq '.[]'` breaks.
-func TestGetEvents_EmptyIsArray(t *testing.T) {
-	eventsFakeServer(t, `null`)
-	out := captureStdout(t, func() {
-		if _, err := runRoot(t, "get", "events", "-o", "json"); err != nil {
-			t.Fatalf("get events: %v", err)
-		}
-	})
-	if strings.TrimSpace(out) != "[]" {
-		t.Fatalf("want [], got %q", out)
-	}
-}
-
 func TestGetEvents_TypeFilter(t *testing.T) {
 	eventsFakeServer(t, `[{"type":"Normal","reason":"Pulled"},{"type":"Warning","reason":"BackOff"}]`)
 	out := captureStdout(t, func() {

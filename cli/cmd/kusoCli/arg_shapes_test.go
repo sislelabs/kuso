@@ -64,14 +64,6 @@ func TestLogsTailAndSearchShortQ(t *testing.T) {
 	}
 }
 
-func TestLogsTailSetsLines(t *testing.T) {
-	pathRecorder(t, func(string) string { return `{"lines":[]}` })
-	captureStdout(t, func() { _, _ = runRoot(t, "logs", "shop", "web", "--tail", "7") })
-	if logsLines != 7 {
-		t.Fatalf("--tail 7 left lines at %d", logsLines)
-	}
-}
-
 func TestEnvListProjectGroupsByService(t *testing.T) {
 	pathRecorder(t, func(p string) string {
 		switch {

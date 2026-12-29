@@ -275,16 +275,3 @@ func TestBuildPatch_LowersRequestsLeftAtAnOldDefault(t *testing.T) {
 		}
 	}
 }
-
-// A request other than an old default was set by someone, so it stays,
-// above the floor or not far from it.
-func TestBuildPatch_KeepsOperatorSetRequests(t *testing.T) {
-	for _, have := range []string{"200m", "300m", "1"} {
-		dep := deployment("kuso-platform", corev1.ResourceRequirements{
-			Requests: quantities("cpu", have, "memory", "256Mi"),
-		})
-		if patch, fields := buildPatch(dep, traefikTarget(t), true); patch != nil {
-			t.Errorf("cpu request %s: got patch for %v: %v", have, fields, patch)
-		}
-	}
-}

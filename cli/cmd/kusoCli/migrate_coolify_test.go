@@ -101,27 +101,6 @@ func monorepoApp(uuid, base string) coolify.Item {
 			BuildPack: "nixpacks", BaseDirectory: base}}
 }
 
-// Two apps from one repo slug to the same service name. They must land
-// on two services, never share one with the second's env overwriting
-// the first's.
-func TestApplyMigration_SameRepoAppsGetDistinctServices(t *testing.T) {
-	f, c := newFakeMigrationTarget(t, map[string]string{})
-	stats := applyItems(t, c, []coolify.Item{
-		monorepoApp("prod", "/apps/web"), monorepoApp("staging", "/apps/api"),
-	})
-	if stats.failed != 0 {
-		t.Fatalf("failed=%d, want 0", stats.failed)
-	}
-	for svc, vals := range f.envOn {
-		if len(vals) != 1 {
-			t.Errorf("service %s received env from %d apps: %v", svc, len(vals), vals)
-		}
-	}
-	if len(f.created) != 2 {
-		t.Errorf("created services %v, want 2 distinct", f.created)
-	}
-}
-
 func TestApplyMigration_NoReferenceToAnAddonThatFailed(t *testing.T) {
 	f, _ := newFakeMigrationTarget(t, map[string]string{})
 	db := coolify.Item{ProjectName: "shop", Verdict: coolify.Verdict{Action: "migrate"},

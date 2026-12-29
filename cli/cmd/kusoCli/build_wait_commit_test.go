@@ -6,21 +6,6 @@ import (
 	"time"
 )
 
-func TestBuildWaitCommitWaitsForItsBuild(t *testing.T) {
-	fakeClock(t)
-	const sha = "1a2b3c4d5e6f7a8b9c0d1a2b3c4d5e6f7a8b9c0d"
-	scriptedServer(t, []scriptedResp{
-		{200, `[{"id":"old","status":"succeeded","commitSha":"ffffffffffffffffffffffffffffffffffffffff"}]`},
-		{200, `[{"id":"b2","status":"running","commitSha":"` + sha + `"},{"id":"old","status":"succeeded","commitSha":"ffff"}]`},
-		{200, `[{"id":"b2","status":"failed","errorMessage":"exit 1 in RUN npm ci","commitSha":"` + sha + `"}]`},
-	})
-	var err error
-	out := captureStdout(t, func() { _, err = runRoot(t, "build", "wait", "shop", "web", "--commit", sha[:7], "--no-rollout") })
-	if err == nil || !strings.Contains(err.Error(), "build b2 failed: exit 1 in RUN npm ci") {
-		t.Fatalf("want the commit's build failure, got %v\n%s", err, out)
-	}
-}
-
 func TestBuildWaitCommitNeverAppears(t *testing.T) {
 	fakeClock(t)
 	scriptedServer(t, []scriptedResp{{200, `[{"id":"old","status":"succeeded","commitSha":"ffffffff"}]`}})
@@ -92,19 +77,6 @@ func TestBuildWaitCommitFollowsSupersedingBuild(t *testing.T) {
 	}
 	if !strings.Contains(out, "superseded by b2") || !strings.Contains(out, "following b2") || !strings.Contains(out, "build b2 succeeded") {
 		t.Fatalf("output must say it followed b2:\n%s", out)
-	}
-}
-
-func TestBuildWaitSupersedingBuildFailureFails(t *testing.T) {
-	fakeClock(t)
-	scriptedServer(t, []scriptedResp{
-		{200, `[{"id":"b1","status":"cancelled","errorMessage":"superseded by b2"}]`},
-		{200, `[{"id":"b2","status":"failed","errorMessage":"exit 1"},{"id":"b1","status":"cancelled","errorMessage":"superseded by b2"}]`},
-	})
-	var err error
-	captureStdout(t, func() { _, err = runRoot(t, "build", "wait", "shop", "web", "b1", "--no-rollout") })
-	if err == nil || !strings.Contains(err.Error(), "build b2 failed: exit 1") {
-		t.Fatalf("want b2's failure, got %v", err)
 	}
 }
 

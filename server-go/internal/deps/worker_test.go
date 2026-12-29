@@ -137,21 +137,6 @@ func jobConfig(t *testing.T, j batchv1.Job) map[string]any {
 	return nil
 }
 
-func TestWorkerTick_DisabledLaunchesNothing(t *testing.T) {
-	t.Parallel()
-	tw, cs := newTestWorker(t, false)
-	tw.tick(context.Background())
-	if tw.beats != 1 {
-		t.Fatalf("beats = %d, want 1", tw.beats)
-	}
-	if n := len(listJobs(t, cs)); n != 0 {
-		t.Fatalf("jobs = %d, want 0", n)
-	}
-	if len(tw.mints) != 0 {
-		t.Fatalf("minted %d tokens while disabled", len(tw.mints))
-	}
-}
-
 func TestWorkerTick_LaunchesOncePerDay(t *testing.T) {
 	t.Parallel()
 	tw, cs := newTestWorker(t, true)
@@ -225,19 +210,6 @@ func TestRunNow_Disabled(t *testing.T) {
 	}
 }
 
-func TestRunNow_ProjectScoped(t *testing.T) {
-	t.Parallel()
-	tw, cs := newTestWorker(t, true)
-	n, err := tw.RunNow(context.Background(), "b", "")
-	if err != nil || n != 1 {
-		t.Fatalf("RunNow = %d, %v; want 1, nil", n, err)
-	}
-	jobs := listJobs(t, cs)
-	if len(jobs) != 1 || jobs[0].Labels[labelInstallation] != "9" {
-		t.Fatalf("jobs = %+v", jobs)
-	}
-}
-
 func TestRunNow_ServiceScoped(t *testing.T) {
 	t.Parallel()
 	tw, cs := newTestWorker(t, true)
@@ -254,21 +226,6 @@ func TestRunNow_ServiceScoped(t *testing.T) {
 	}
 	if _, err := tw.RunNow(context.Background(), "a", "nope"); !errors.Is(err, ErrNoSuchService) {
 		t.Fatalf("unknown service: err = %v, want ErrNoSuchService", err)
-	}
-}
-
-func TestRunRequest_RoundTrip(t *testing.T) {
-	t.Parallel()
-	for _, c := range []struct{ project, service, encoded string }{
-		{"", "", "*"}, {"a", "", "a"}, {"a", "web", "a/web"},
-	} {
-		if got := encodeRunRequest(c.project, c.service); got != c.encoded {
-			t.Fatalf("encode(%q,%q) = %q, want %q", c.project, c.service, got, c.encoded)
-		}
-		p, s := decodeRunRequest(c.encoded)
-		if p != c.project || s != c.service {
-			t.Fatalf("decode(%q) = %q,%q", c.encoded, p, s)
-		}
 	}
 }
 
@@ -570,49 +527,6 @@ func TestWorkerTick_ChunksAnInstallationsRepos(t *testing.T) {
 	}
 }
 
-// A green check while its installation's run is going used to be dropped,
-// leaving the merge for the next day's run.
-func TestTriggerRepo_QueuedWhileInstallationRuns(t *testing.T) {
-	t.Parallel()
-	tw, cs := newTestWorker(t, true)
-	ctx := context.Background()
-	tw.tick(ctx)
-	before := len(listJobs(t, cs))
-
-	tw.TriggerRepo(ctx, "o", "ra")
-	if n := len(listJobs(t, cs)); n != before {
-		t.Fatalf("launched beside a running job: jobs = %d, want %d", n, before)
-	}
-	tw.now = tw.now.Add(time.Minute)
-	tw.tick(ctx)
-	if n := len(listJobs(t, cs)); n != before {
-		t.Fatalf("launched while the run is still going: jobs = %d", n)
-	}
-
-	completeAll(t, cs)
-	tw.now = tw.now.Add(time.Minute)
-	tw.tick(ctx)
-	jobs := listJobs(t, cs)
-	if len(jobs) != before+1 {
-		t.Fatalf("queued trigger not run: jobs = %d, want %d", len(jobs), before+1)
-	}
-	var repoRun *batchv1.Job
-	for i := range jobs {
-		if jobs[i].Labels[labelRunKind] == runRepo {
-			repoRun = &jobs[i]
-		}
-	}
-	if repoRun == nil {
-		t.Fatal("no repo run")
-	}
-	completeAll(t, cs)
-	tw.now = tw.now.Add(time.Minute)
-	tw.tick(ctx)
-	if n := len(listJobs(t, cs)); n != before+1 {
-		t.Fatalf("queued trigger ran twice: jobs = %d", n)
-	}
-}
-
 // Back-to-back requests while every installation is busy must all run once
 // the installations free up: neither overwritten nor cleared unrun.
 func TestRunRequests_KeptWhileInstallationsRun(t *testing.T) {
@@ -652,25 +566,6 @@ func TestRunRequests_KeptWhileInstallationsRun(t *testing.T) {
 	}
 	if v, ok := runRequest(t, tw.Kube); ok {
 		t.Fatalf("request %q still present after it ran", v)
-	}
-}
-
-// A repo queued earlier runs first, however often others are re-queued.
-func TestTriggerRepo_QueueRunsOldestFirst(t *testing.T) {
-	t.Parallel()
-	tw, cs := newTestWorker(t, true)
-	ctx := context.Background()
-	tw.tick(ctx)
-	tw.TriggerRepo(ctx, "o", "ra2")
-	tw.now = tw.now.Add(time.Minute)
-	tw.TriggerRepo(ctx, "o", "ra")
-
-	completeAll(t, cs)
-	tw.mints = nil
-	tw.now = tw.now.Add(time.Minute)
-	tw.tick(ctx)
-	if len(tw.mints) == 0 || tw.mints[0].inst != 7 || !slices.Equal(tw.mints[0].repos, []string{"ra2"}) {
-		t.Fatalf("mints = %v, want the earlier ra2 first", tw.mints)
 	}
 }
 

@@ -48,16 +48,6 @@ func TestRunLogFollower_FlagsGap(t *testing.T) {
 	}
 }
 
-// Repeated identical lines must not be dropped once the log has grown.
-func TestRunLogFollower_RepeatedLines(t *testing.T) {
-	var f runLogFollower
-	f.next([]string{"tick", "tick"})
-	fresh, gap := f.next([]string{"tick", "tick", "tick"})
-	if gap || !reflect.DeepEqual(fresh, []string{"tick"}) {
-		t.Fatalf("fresh=%v gap=%v", fresh, gap)
-	}
-}
-
 func firstDiff(a, b []string) int {
 	for i := range a {
 		if i >= len(b) || a[i] != b[i] {

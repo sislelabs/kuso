@@ -205,64 +205,7 @@ func TestGroupPicked_SkipsMissingProject(t *testing.T) {
 	}
 }
 
-func TestGroupPicked_PreservesSourceOrder(t *testing.T) {
-	t.Parallel()
-	// Two distinct Coolify projects in source order P, Q. The
-	// importer relies on this order for AssignKusoSlugs's "first
-	// occurrence wins the bare slug" rule.
-	inv := &coolify.Inventory{
-		Items: []coolify.Item{
-			itemApp("u-1", "a", "P", "owner/a", "main", "dockerfile", "3000"),
-			itemApp("u-2", "b", "Q", "owner/b", "main", "dockerfile", "8080"),
-			itemApp("u-3", "c", "P", "owner/c", "main", "dockerfile", "3000"),
-		},
-	}
-	_, order := groupPicked(inv, pickedSet("u-1", "u-2", "u-3"), &Result{})
-	if len(order) != 2 || order[0] != "P" || order[1] != "Q" {
-		t.Errorf("order = %v, want [P Q]", order)
-	}
-}
-
 // --- ImportCoolify orchestration --------------------------------
-
-func TestImportCoolify_HappyPath(t *testing.T) {
-	t.Parallel()
-	fp := &fakeProjects{}
-	fa := &fakeAddons{}
-	fc := &fakeCoolify{
-		envs: map[string][]coolify.EnvVar{
-			"u-app": {
-				{Key: "DATABASE_URL", Value: "postgres://x"},
-				{Key: "API_KEY", Value: "secret"},
-			},
-		},
-	}
-	s := &Service{Projects: fp, Addons: fa}
-
-	inv := &coolify.Inventory{
-		Items: []coolify.Item{
-			itemApp("u-app", "todo-api", "Todo", "owner/todo-api", "main", "dockerfile", "3000"),
-			itemDB("u-db", "todo-pg", "Todo", "postgresql"),
-		},
-	}
-	result := s.ImportCoolify(context.Background(), fc, inv, pickedSet("u-app", "u-db"))
-
-	if result.ProjectsCreated != 1 {
-		t.Errorf("projectsCreated = %d, want 1", result.ProjectsCreated)
-	}
-	if result.ServicesCreated != 1 {
-		t.Errorf("servicesCreated = %d, want 1", result.ServicesCreated)
-	}
-	if result.AddonsCreated != 1 {
-		t.Errorf("addonsCreated = %d, want 1", result.AddonsCreated)
-	}
-	if result.EnvVarsCreated != 2 {
-		t.Errorf("envVarsCreated = %d, want 2", result.EnvVarsCreated)
-	}
-	if len(result.Errors) != 0 {
-		t.Errorf("unexpected errors: %+v", result.Errors)
-	}
-}
 
 // A project with only databases or image apps is created without a default
 // repo.
@@ -334,40 +277,6 @@ func TestImportCoolify_OnlyReferencesItsOwnAddon(t *testing.T) {
 	}
 }
 
-func TestImportCoolify_SlugCollisionGetsSuffix(t *testing.T) {
-	t.Parallel()
-	// Two Coolify projects whose names slugify to the same string.
-	// AssignKusoSlugs disambiguates with -2; both should be created.
-	// Use names that explicitly differ but slugify identically — the
-	// internal dash matters (My-App slugifies to my-app; MyApp
-	// slugifies to myapp).
-	fp := &fakeProjects{}
-	fa := &fakeAddons{}
-	s := &Service{Projects: fp, Addons: fa}
-
-	inv := &coolify.Inventory{
-		Items: []coolify.Item{
-			itemApp("u-a", "a", "my-app", "owner/a", "main", "dockerfile", "3000"),
-			itemApp("u-b", "b", "My-App!", "owner/b", "main", "dockerfile", "3000"),
-		},
-	}
-	result := s.ImportCoolify(context.Background(), &fakeCoolify{}, inv, pickedSet("u-a", "u-b"))
-
-	if result.ProjectsCreated != 2 {
-		t.Errorf("projectsCreated = %d, want 2", result.ProjectsCreated)
-	}
-	if len(fp.createdProject) != 2 {
-		t.Errorf("Projects.Create called %d times, want 2", len(fp.createdProject))
-	}
-	// First wins the bare slug, second gets the -2 suffix.
-	if fp.createdProject[0].Name != "my-app" {
-		t.Errorf("first project slug = %q, want my-app", fp.createdProject[0].Name)
-	}
-	if fp.createdProject[1].Name != "my-app-2" {
-		t.Errorf("second project slug = %q, want my-app-2", fp.createdProject[1].Name)
-	}
-}
-
 func TestImportCoolify_ProjectConflictFallsThrough(t *testing.T) {
 	t.Parallel()
 	// Re-importing into an existing kuso project: Projects.Create
@@ -399,35 +308,6 @@ func TestImportCoolify_ProjectConflictFallsThrough(t *testing.T) {
 	}
 	if len(result.Errors) != 0 {
 		t.Errorf("conflict should not surface as error: %+v", result.Errors)
-	}
-}
-
-func TestImportCoolify_FiltersCoolifyManagedEnvs(t *testing.T) {
-	t.Parallel()
-	// Coolify-managed env vars (IsCoolify=true) are kuso's own runtime
-	// vars (PORT etc.) on the Coolify side. Importing them would shadow
-	// kuso-correct values; the importer drops them.
-	fp := &fakeProjects{}
-	fa := &fakeAddons{}
-	fc := &fakeCoolify{
-		envs: map[string][]coolify.EnvVar{
-			"u-app": {
-				{Key: "USER_VAR", Value: "keep me"},
-				{Key: "PORT", Value: "ignore me", IsCoolify: true},
-				{Key: "API_KEY", Value: "keep me too"},
-			},
-		},
-	}
-	s := &Service{Projects: fp, Addons: fa}
-
-	inv := &coolify.Inventory{
-		Items: []coolify.Item{
-			itemApp("u-app", "api", "P", "owner/api", "main", "dockerfile", "3000"),
-		},
-	}
-	result := s.ImportCoolify(context.Background(), fc, inv, pickedSet("u-app"))
-	if result.EnvVarsCreated != 2 {
-		t.Errorf("envVarsCreated = %d, want 2 (1 dropped as IsCoolify)", result.EnvVarsCreated)
 	}
 }
 

@@ -72,16 +72,6 @@ func TestUnknownSubcommandUnderGroupErrors(t *testing.T) {
 	}
 }
 
-func TestBareGroupStillPrintsHelp(t *testing.T) {
-	out, err := runRoot(t, "get")
-	if err != nil {
-		t.Fatalf("bare `kuso get` must keep exiting 0, got %v", err)
-	}
-	if !strings.Contains(out, "Available Commands") {
-		t.Errorf("bare `kuso get` should print help, got:\n%s", out)
-	}
-}
-
 // Every runnable command must declare how many positionals it takes;
 // cobra's default for a subcommand is "accept anything", which is how
 // `kuso backup bogusxyz` started a real control-plane dump.

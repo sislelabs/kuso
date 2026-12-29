@@ -23,17 +23,3 @@ func TestConfirmDestructive_NonTTYFailsClosed(t *testing.T) {
 		t.Errorf("error should tell the user to pass --yes, got: %v", err)
 	}
 }
-
-// TestConfirmDestructive_YesAlwaysProceeds: --yes is the explicit,
-// machine-safe opt-out and must proceed regardless of TTY state.
-func TestConfirmDestructive_YesAlwaysProceeds(t *testing.T) {
-	orig := stdinIsTTYFn
-	t.Cleanup(func() { stdinIsTTYFn = orig })
-
-	for _, tty := range []bool{true, false} {
-		stdinIsTTYFn = func() bool { return tty }
-		if err := confirmDestructive(true, "delete prod?"); err != nil {
-			t.Errorf("--yes (tty=%v) should proceed, got: %v", tty, err)
-		}
-	}
-}

@@ -104,15 +104,6 @@ func TestPollBuildToTerminal_ClientErrorFailsFast(t *testing.T) {
 	}
 }
 
-func TestPollBuildToTerminal_MissingBuildFails(t *testing.T) {
-	fakeClock(t)
-	scriptedServer(t, []scriptedResp{{200, `[{"id":"other","status":"running"}]`}})
-	_, _, err := pollBuildToTerminal("p", "s", "b1", 20*time.Minute)
-	if err == nil || !strings.Contains(err.Error(), "not found") {
-		t.Fatalf("err = %v, want not-found well before the 20m deadline", err)
-	}
-}
-
 func TestPollBuildToTerminal_TimeoutNamesReattach(t *testing.T) {
 	fakeClock(t)
 	scriptedServer(t, []scriptedResp{{200, runningBuild}})

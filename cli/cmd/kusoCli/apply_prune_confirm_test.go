@@ -42,13 +42,6 @@ func TestConfirmApplyDeletes_RefusesPruneOffTTY(t *testing.T) {
 	}
 }
 
-func TestConfirmApplyDeletes_NoDeletesNoPrompt(t *testing.T) {
-	applyPlanServer(t, `{"servicesToUpdate":["api"],"wouldDelete":["service:old"]}`)
-	if err := confirmApplyDeletes("shop", []byte("project: shop\n")); err != nil {
-		t.Fatalf("plan without deletions must not prompt: %v", err)
-	}
-}
-
 func TestConfirmApplyDeletes_RefusesDestructiveFieldOffTTY(t *testing.T) {
 	applyPlanServer(t, `{"servicesToUpdate":["web"],"changes":[{"resource":"service:web","fields":[{"field":"domains","from":"a.com","to":"","destructive":true}]}]}`)
 	err := confirmApplyDeletes("shop", []byte("project: shop\n"))

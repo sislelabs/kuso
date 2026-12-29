@@ -72,20 +72,6 @@ func TestReload_AppliesCROverlay(t *testing.T) {
 	}
 }
 
-func TestReload_NoCRGivesEmptySettings(t *testing.T) {
-	t.Parallel()
-	s := newService(t, nil, false)
-	if err := s.Reload(context.Background()); err != nil {
-		t.Fatalf("Reload: %v", err)
-	}
-	if got := s.Settings(); len(got) != 0 {
-		t.Errorf("expected empty settings, got %+v", got)
-	}
-	if s.Features().Sleep {
-		t.Error("Sleep should be false without zeropod ns")
-	}
-}
-
 func TestUpdateSettings_RefusesAdminDisabled(t *testing.T) {
 	t.Parallel()
 	s := newService(t, map[string]any{

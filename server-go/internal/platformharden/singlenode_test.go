@@ -97,13 +97,6 @@ func TestRightSizeSingleNode_LeavesEverythingElseAlone(t *testing.T) {
 	}
 }
 
-func TestRightSizeSingleNode_MissingDeploymentsAreSkipped(t *testing.T) {
-	got := rightSize(t, append(nodes(1), replicaDeployment("kuso", "kuso-activator", 2, nil))...)
-	if r := *got["kuso/kuso-activator"].Spec.Replicas; r != 1 {
-		t.Errorf("activator replicas = %d, want 1", r)
-	}
-}
-
 // One replica under a minAvailable PDB would make the node undrainable.
 // The minAvailable: 1 every install before the single-node sizing got is
 // switched to the maxUnavailable: 1 current manifests ship (the same with

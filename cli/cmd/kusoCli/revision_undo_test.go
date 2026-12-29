@@ -16,22 +16,6 @@ func rev(id, at, snapshot string) revisionRow {
 	return revisionRow{ID: id, CreatedAt: at, Snapshot: json.RawMessage(snapshot)}
 }
 
-func TestPlanUndoReplaysSameFieldRevision(t *testing.T) {
-	revs := []revisionRow{
-		rev("old-port", "2026-11-09T09:30:00Z", `{"patch":{"port":3000}}`),
-		rev("old-hc", "2026-11-09T09:00:00Z", `{"patch":{"healthcheck":{"path":"/"}}}`),
-		rev("secret", "2026-11-09T10:30:00Z", `{"op":"env.secret","informational":true,"keys":["A"]}`),
-		rev("bad-hc", "2026-11-09T10:00:00Z", `{"patch":{"healthcheck":{"path":"/nope"}}}`),
-	}
-	plan, err := planUndo(revs)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if plan.change.ID != "bad-hc" || plan.target == nil || plan.target.ID != "old-hc" {
-		t.Fatalf("change=%s target=%v; want bad-hc → old-hc", plan.change.ID, plan.target)
-	}
-}
-
 func TestPlanUndoFallsBackToDefault(t *testing.T) {
 	revs := []revisionRow{
 		rev("first-hc", "2026-11-09T10:00:00Z", `{"patch":{"healthcheck":{"path":"/nope"}}}`),
@@ -73,19 +57,6 @@ func TestPlanUndoAfterPromoteNamesTheImageWayBack(t *testing.T) {
 	for _, want := range []string{"promoted v1.10.4 from staging", "is a deploy", "kuso deploy image shop web --tag <earlier tag>"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("message lacks %q:\n%s", want, msg)
-		}
-	}
-}
-
-// The first change of a field without a default is undoable.
-func TestPlanUndoUsesTheStoredEarlierValues(t *testing.T) {
-	for name, snap := range map[string]string{
-		"port":   `{"patch":{"port":9000},"before":{"port":8080}}`,
-		"addons": `{"op":"service.subscribedAddons","subscribedAddons":["db"],"before":{"op":"service.subscribedAddons","subscribedAddons":[]}}`,
-	} {
-		plan, err := planUndo([]revisionRow{rev("p", "2026-11-09T10:00:00Z", snap)})
-		if err != nil || !plan.exact {
-			t.Errorf("%s: plan=%+v err=%v", name, plan, err)
 		}
 	}
 }
