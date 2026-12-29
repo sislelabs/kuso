@@ -383,21 +383,9 @@ func (h *KubernetesHandler) PutNodeLabels(w http.ResponseWriter, r *http.Request
 	if body.Labels == nil {
 		body.Labels = map[string]string{}
 	}
-	for k, v := range body.Labels {
-		if k == "" {
-			writeErr(w, http.StatusBadRequest, "label key cannot be empty")
-			return
-		}
-		// Validate here so a bad key or value is a 400 naming the
-		// problem, not a 500 from the apiserver's rejection.
-		if errs := validation.IsQualifiedName(kusoLabelPrefix + k); len(errs) > 0 {
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("label key %q: %s", k, strings.Join(errs, "; ")))
-			return
-		}
-		if errs := validation.IsValidLabelValue(v); len(errs) > 0 {
-			writeErr(w, http.StatusBadRequest, fmt.Sprintf("label %q value %q: %s", k, v, strings.Join(errs, "; ")))
-			return
-		}
+	if err := checkNodeLabels(body.Labels); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
 	}
 	ctx, cancel := kubeCtx(r)
 	defer cancel()
@@ -799,4 +787,21 @@ func joinTokenKind() string {
 		return "server"
 	}
 	return "agent"
+}
+
+// checkNodeLabels names a bad key or value here, instead of leaving it to a
+// rejection by the apiserver or a kubelet that won't start.
+func checkNodeLabels(labels map[string]string) error {
+	for k, v := range labels {
+		if k == "" {
+			return errors.New("label key cannot be empty")
+		}
+		if errs := validation.IsQualifiedName(kusoLabelPrefix + k); len(errs) > 0 {
+			return fmt.Errorf("label key %q: %s", k, strings.Join(errs, "; "))
+		}
+		if errs := validation.IsValidLabelValue(v); len(errs) > 0 {
+			return fmt.Errorf("label %q value %q: %s", k, v, strings.Join(errs, "; "))
+		}
+	}
+	return nil
 }
