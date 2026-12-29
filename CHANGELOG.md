@@ -19,6 +19,14 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.62.0] — 2026-12-29
+
+### Other
+- Refuse pre_start hooks in uploaded compose files ([8b8eef2](https://github.com/sislelabs/kuso/commit/8b8eef2ed16fba1a0930075b5fcba0f687f625bf))
+- Update dependencies and images, and clear the known CVEs ([dc3120a](https://github.com/sislelabs/kuso/commit/dc3120ae04d71c4e2c0c7da8e2faf7f61f5bea58))
+- Install CloudNativePG 1.30.3 and Traefik 3.7.23 to fix CVE-2026-97050 ([76e2b8e](https://github.com/sislelabs/kuso/commit/76e2b8ec54f931f2d32123b89bff12d34c347373))
+- Let an S3 addon's app key reach every bucket on the addon ([f5946f6](https://github.com/sislelabs/kuso/commit/f5946f6b9ba5b3841a1135ab27535e852104c008))
+
 ## [0.61.2] — 2026-12-28
 
 ### Other
@@ -2863,11 +2871,6 @@ messages on every release. The format is loosely based on
 
 ### 🧹 Chores
 - Remove unused canvas vuln badge component and helper ([08f590d](https://github.com/sislelabs/kuso/commit/08f590dfb2a6cf961abc7a4158f5d1c24d9cc3c9))
-
-## [0.35.0] — 2026-11-07
-
-### Other
-- Reuse the image of an identical sibling build instead of rebuilding ([d365c15](https://github.com/sislelabs/kuso/commit/d365c15e9d87e0e1c03891cd6c395f4f1b580987))
 
 
 ---
