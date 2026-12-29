@@ -710,7 +710,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso project addon rotate-password <project> <name>`: Give a postgres/mysql addon's app user a new password
 - `kuso project addon s3`: S3 (MinIO) addon credentials
 - `kuso project addon s3 revoke-previous <project> <addon>`: Remove the MinIO user a rotation replaced
-- `kuso project addon s3 rotate-credentials <project> <addon>`: Give the addon's conn Secret a new bucket-scoped key
+- `kuso project addon s3 rotate-credentials <project> <addon>`: Give the addon's conn Secret a new app key
 - `kuso project addon secret <project> <addon>`: Show an addon's connection details (keys masked unless --reveal)
 - `kuso project addon subscribe <project> <service> <addon> [addon ...]`: Subscribe a service to project addons (inject their connection secrets)
 - `kuso project addon unsubscribe <project> <service> <addon> [addon ...]`: Unsubscribe a service from project addons (stop injecting their secrets)
