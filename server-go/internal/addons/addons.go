@@ -50,6 +50,10 @@ type Service struct {
 	// the given kinds. Optional: nil skips it.
 	CloneForEnv func(ctx context.Context, project, envScope string, kinds []string) error
 
+	// MountsChanged hears that the project's envs may mount other addons
+	// than before, for what copies its mounts from an env. Optional.
+	MountsChanged func(ctx context.Context, project string) error
+
 	// execFn replaces the pod exec in tests.
 	execFn func(ctx context.Context, ns, pod, container string, argv []string) (stdout, stderr string, err error)
 	// mountsSettled, in tests, hears when a settleMounts pass has ended.
@@ -1904,6 +1908,9 @@ func (s *Service) refreshEnvSecretsScoped(ctx context.Context, project, onlyScop
 			return err
 		}
 		if sameAddons(sets.addonList, after.addonList) {
+			if s.MountsChanged != nil {
+				return s.MountsChanged(ctx, project)
+			}
 			return nil
 		}
 		sets = after

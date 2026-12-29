@@ -65,3 +65,29 @@ func (s *Service) refreshServiceCrons(ctx context.Context, ns, project, service 
 	}
 	return errors.Join(errs...)
 }
+
+// RefreshProjectCrons is refreshServiceCrons for every service of project
+// that has crons.
+func (s *Service) RefreshProjectCrons(ctx context.Context, project string) error {
+	ns, err := s.namespaceFor(ctx, project)
+	if err != nil {
+		return err
+	}
+	list, err := s.Kube.ListProjectCrons(ctx, ns, project)
+	if err != nil {
+		return fmt.Errorf("list crons: %w", err)
+	}
+	done := map[string]bool{}
+	var errs []error
+	for i := range list {
+		short := kube.ServiceShort(project, list[i].Spec.Service)
+		if !list[i].Spec.InheritsService() || short == "" || done[short] {
+			continue
+		}
+		done[short] = true
+		if err := s.refreshServiceCrons(ctx, ns, project, short); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}

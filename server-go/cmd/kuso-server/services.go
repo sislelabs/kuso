@@ -406,6 +406,7 @@ func (cp *controlPlane) wireEnvAddons(ctx context.Context) {
 		_, err := cp.envAddonCloner.EnsureEnvAddons(ctx, project, envScope, previewdb.EnvAddonOpts{Kinds: kinds})
 		return err
 	}
+	cp.addonSvc.MountsChanged = cp.projSvc.RefreshProjectCrons
 	cp.projSvc.EnvAddonsFrom = func(ctx context.Context, project, envScope string, kinds []string, seedAll bool, seedFrom string) ([]string, map[string]string, error) {
 		return cp.envAddonCloner.EnsureEnvAddonsMapped(ctx, project, envScope, previewdb.EnvAddonOpts{Kinds: kinds, SeedAll: seedAll, SeedFromScope: seedFrom})
 	}
