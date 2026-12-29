@@ -168,7 +168,7 @@ func (s *Scanner) manifestIssues(ctx context.Context, ns string) []Issue {
 			iss.Severity = SeverityWarning
 			iss.Summary = it.Kind + " " + it.Name + " was changed on this cluster and by this release, so kuso left it alone"
 			iss.Detail = conflictDetail(it.Conflicts)
-			iss.Fix = "Keep your values or take the release's. Only the fields above are affected; everything else this release changed is updated either way."
+			iss.Fix = "Keep your values or take the release's. Only the fields above are affected; everything else this release changed is updated either way. A config file counts as one field."
 			iss.Resolve = &Resolve{Object: id, Answers: []platformdrift.Answer{platformdrift.KeepMine, platformdrift.TakeRelease}}
 			iss.RunbookCmd = "kuso upgrade resolve " + id + " --keep-mine   # or --take-release"
 		case platformdrift.StateFailed:

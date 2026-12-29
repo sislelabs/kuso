@@ -318,6 +318,26 @@ func TestDeliver_DoesNotFightTheCluster(t *testing.T) {
 	}
 }
 
+// A crashing pod flips between Error, Running and CrashLoopBackOff; none of
+// them may look like progress.
+func TestPodTrouble_CrashLoop(t *testing.T) {
+	ended := corev1.ContainerState{Terminated: &corev1.ContainerStateTerminated{ExitCode: 2}}
+	for name, now := range map[string]corev1.ContainerState{
+		"ended": ended, "running": {Running: &corev1.ContainerStateRunning{}},
+		"backoff": {Waiting: &corev1.ContainerStateWaiting{Reason: "CrashLoopBackOff"}},
+	} {
+		cs, d := install(t, parse(t, appV1))
+		pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "kuso", Labels: map[string]string{"app": "app"}, CreationTimestamp: metav1.Now()},
+			Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "app", State: now, LastTerminationState: ended, RestartCount: 1}}}}
+		if _, err := cs.CoreV1().Pods("kuso").Create(context.Background(), pod, metav1.CreateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		if why, hopeless := d.podTrouble(context.Background(), app(t, cs), time.Now().Add(-time.Minute)); why == "" || !hopeless {
+			t.Errorf("%s: %q %v", name, why, hopeless)
+		}
+	}
+}
+
 func TestHoldAfterFailure(t *testing.T) {
 	mk := func(kind, name string, st State) *unit {
 		return &unit{state: st, workload: &object{manifest: manifest{obj: unstructured.Unstructured{Object: map[string]any{

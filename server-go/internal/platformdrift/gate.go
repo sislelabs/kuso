@@ -147,6 +147,10 @@ func (d *Deliverer) podTrouble(ctx context.Context, dep *appsv1.Deployment, sinc
 			}
 		}
 		for _, cs := range append(append([]corev1.ContainerStatus{}, p.Status.InitContainerStatuses...), p.Status.ContainerStatuses...) {
+			// Between two crashes the container runs or has just ended.
+			if t := cs.LastTerminationState.Terminated; t != nil && cs.RestartCount > 0 && !cs.Ready && cs.State.Waiting == nil {
+				return fmt.Sprintf("container %s keeps ending (exit code %d, %d restarts)", cs.Name, t.ExitCode, cs.RestartCount), true
+			}
 			w := cs.State.Waiting
 			if w == nil {
 				continue
