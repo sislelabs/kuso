@@ -94,7 +94,8 @@ kuso project service set <project> <service> [--port N] [--runtime rt] \
     [--static-build-cmd '...'] [--static-output-dir dir] \
     [--image-repo X] [--image-tag Y] \
     [--healthcheck-path /healthz] [--healthcheck-port N] [--healthcheck-period SEC] \
-    [--healthcheck-timeout SEC] [--healthcheck-failure-threshold N] [--healthcheck-initial-delay SEC]
+    [--healthcheck-timeout SEC] [--healthcheck-failure-threshold N] [--healthcheck-initial-delay SEC] \
+    [--healthcheck-liveness-path /livez] [--healthcheck-liveness-failure-threshold N] [--stop-grace SEC]
 #   --build-arg / --public-env / --command REPLACE the whole list.
 #   --healthcheck-path '' goes back to the TCP port check. Test a path FIRST:
 kuso service test-healthcheck <project> <service> --path /healthz [--env e]  # probes a running pod

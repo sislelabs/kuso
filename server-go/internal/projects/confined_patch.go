@@ -11,7 +11,7 @@ import (
 // in them. A host claim, a disk, the network reach and where pods land affect
 // more than those pods; what code runs is gated by ExecPatchFields.
 var confinedPatchFields = map[string]bool{
-	"Port": true, "Healthcheck": true, "TCPLiveness": true, "Scale": true, "Sleep": true, "Resources": true,
+	"Port": true, "Healthcheck": true, "TCPLiveness": true, "StopGraceSeconds": true, "Scale": true, "Sleep": true, "Resources": true,
 	"DisplayName": true, "RequestLimits": true, "Uptime": true, "Verify": true, "AutoDeployPaused": true, "WaitForCI": true,
 	"Image": true, "Command": true, "Release": true, "PublicEnv": true, "Files": true, "BuildArgs": true, "Dockerfile": true, "WatchPaths": true,
 

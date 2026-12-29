@@ -275,6 +275,13 @@ spec:
                       description: >-
                         Seconds the HPA waits before scaling down.
                         Unset = chart default (300).
+                stopGraceSeconds:
+                  type: integer
+                  minimum: 0
+                  description: >-
+                    Seconds a pod has to finish its work after SIGTERM on a
+                    deploy, a scale-down or a node drain. 0 = the Kubernetes
+                    default (30). Copied to every owned KusoEnvironment.
                 tcpLiveness:
                   type: boolean
                   description: >-
@@ -311,6 +318,15 @@ spec:
                     failureThreshold:
                       type: integer
                       default: 3
+                    livenessPath:
+                      type: string
+                      description: >-
+                        Path whose failure restarts the pod. Empty = path.
+                        One that doesn't ask the database keeps an outage of
+                        it from restarting every replica.
+                    livenessFailureThreshold:
+                      type: integer
+                      description: Failures in a row before a restart. Empty = failureThreshold.
                 resources:
                   type: object
                   description: >-

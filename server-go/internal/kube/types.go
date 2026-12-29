@@ -411,6 +411,9 @@ type KusoServiceSpec struct {
 	// owned KusoEnvironment. Nil/empty Path = default TCP probes, no
 	// liveness (the pre-v0.18.x behaviour).
 	Healthcheck *KusoHealthcheck `json:"healthcheck,omitempty"`
+	// StopGraceSeconds is how long a pod may finish its work after SIGTERM.
+	// 0 = the Kubernetes default, 30. Copied to every env.
+	StopGraceSeconds int `json:"stopGraceSeconds,omitempty"`
 	// TCPLiveness adds a TCP liveness probe (and a 5s instead of 60s
 	// readiness failure window) to the default TCP probes, so a process
 	// whose listener died is restarted. Set on services created from
@@ -776,6 +779,10 @@ type KusoHealthcheck struct {
 	PeriodSeconds       int32  `json:"periodSeconds,omitempty"`
 	TimeoutSeconds      int32  `json:"timeoutSeconds,omitempty"`
 	FailureThreshold    int32  `json:"failureThreshold,omitempty"`
+	// LivenessPath is the path whose failure restarts the pod, Path when
+	// empty. LivenessFailureThreshold is FailureThreshold for it.
+	LivenessPath             string `json:"livenessPath,omitempty"`
+	LivenessFailureThreshold int32  `json:"livenessFailureThreshold,omitempty"`
 }
 
 // KusoCapabilities lists Linux capabilities to ADD to the container.
@@ -1037,6 +1044,8 @@ type KusoEnvironmentSpec struct {
 	// service. When set, the chart renders HTTP readiness + liveness
 	// probes instead of the default TCP readiness/startup probes.
 	Healthcheck *KusoHealthcheck `json:"healthcheck,omitempty"`
+	// StopGraceSeconds mirrors KusoServiceSpec.StopGraceSeconds.
+	StopGraceSeconds int `json:"stopGraceSeconds,omitempty"`
 	// TCPLiveness mirrors KusoServiceSpec.TCPLiveness.
 	TCPLiveness bool `json:"tcpLiveness,omitempty"`
 	// ReplicaCount: pointer so JSON marshal includes the field even at

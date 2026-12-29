@@ -42,6 +42,7 @@ export interface KusoServiceSpec {
   requestLimits?: KusoRequestLimits;
   sleep?: KusoServiceSleep;
   healthcheck?: KusoHealthcheck;
+  stopGraceSeconds?: number;
   tcpLiveness?: boolean;
   resources?: Record<string, unknown>;
   securityContext?: KusoSecurityContext;
@@ -84,6 +85,7 @@ export interface KusoEnvironmentSpec {
   pendingImage?: KusoImage;
   port?: number;
   healthcheck?: KusoHealthcheck;
+  stopGraceSeconds?: number;
   tcpLiveness?: boolean;
   replicaCount?: number;
   autoscaling?: KusoAutoscaling;
@@ -285,6 +287,7 @@ export interface PatchServiceRequest {
   securityContext?: KusoSecurityContext;
   files?: KusoFile[];
   healthcheck?: KusoHealthcheck;
+  stopGraceSeconds?: number;
   tcpLiveness?: boolean;
 }
 
@@ -462,6 +465,8 @@ export interface KusoHealthcheck {
   periodSeconds?: number;
   timeoutSeconds?: number;
   failureThreshold?: number;
+  livenessPath?: string;
+  livenessFailureThreshold?: number;
 }
 
 export interface KusoSecurityContext {

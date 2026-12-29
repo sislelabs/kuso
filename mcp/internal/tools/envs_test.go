@@ -258,7 +258,7 @@ func TestDescribeProjectShowsEverySetting(t *testing.T) {
 			"envFromSecrets", "envOverrides", "envScope", "envVars", "ephemeralStorageLimit", "files", "healthcheck", "ingressClassName",
 			"minReadySeconds", "pendingImage", "placement", "platformApiEgress", "port", "privateEgress", "publicEnv", "release", "replicaCount",
 			"requestLimits", "resources", "revisionHistoryLimit", "runtime", "secretsRev", "securityContext", "serviceConfig", "sharedEnvKeys",
-			"sleep", "snapshotBeforeDeploy", "spreadPolicy", "subscribedAddons", "tcpLiveness", "tlsEnabled", "ttl", "volumes", "workloadLabels",
+			"sleep", "snapshotBeforeDeploy", "spreadPolicy", "stopGraceSeconds", "subscribedAddons", "tcpLiveness", "tlsEnabled", "ttl", "volumes", "waitScript", "workloadLabels",
 		},
 		"Addon": {"appRole", "envScope", "imagePin", "passwordSecret", "podHardening", "projectNetworkPolicy", "resources", "restoreFrom", "singleNode"},
 		// Admin settings and plumbing.

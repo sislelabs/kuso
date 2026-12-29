@@ -416,11 +416,14 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	}
 	var healthcheck *kube.KusoHealthcheck
 	if req.Healthcheck != nil {
-		hc, err := normalizeHealthcheck(*req.Healthcheck)
+		hc, err := editedHealthcheck(nil, *req.Healthcheck)
 		if err != nil {
 			return nil, err
 		}
 		healthcheck = hc
+	}
+	if err := validateStopGrace(req.StopGraceSeconds); err != nil {
+		return nil, err
 	}
 	if err := validateVolumes(req.Volumes); err != nil {
 		return nil, err
@@ -702,6 +705,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 			Release:              releaseSpec,
 			SnapshotBeforeDeploy: snapshotBeforeDeploy,
 			Healthcheck:          healthcheck,
+			StopGraceSeconds:     req.StopGraceSeconds,
 			Files:                files,
 			BuildArgs:            req.BuildArgs,
 			PublicEnv:            req.PublicEnv,
@@ -3046,6 +3050,9 @@ type PatchServiceRequest struct {
 	// alone; an empty Path removes it (back to the default TCP probes).
 	// Zero timing fields fall back to the CRD defaults.
 	Healthcheck *kube.KusoHealthcheck `json:"healthcheck,omitempty"`
+	// StopGraceSeconds is how long a pod may finish its work after SIGTERM
+	// (at most 600). nil leaves it, 0 goes back to the default (30).
+	StopGraceSeconds *int `json:"stopGraceSeconds,omitempty"`
 	// TCPLiveness turns the default TCP liveness probe on or off. nil
 	// leaves it. Services created before it existed have it off; this is
 	// their opt-in (it rolls the service's pods once).
@@ -3541,12 +3548,19 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		}
 		healthcheckChanged := false
 		if req.Healthcheck != nil {
-			hc, err := normalizeHealthcheck(*req.Healthcheck)
+			hc, err := editedHealthcheck(svc.Spec.Healthcheck, *req.Healthcheck)
 			if err != nil {
 				return err
 			}
 			svc.Spec.Healthcheck = hc
 			healthcheckChanged = true
+		}
+		if req.StopGraceSeconds != nil && *req.StopGraceSeconds != svc.Spec.StopGraceSeconds {
+			if err := validateStopGrace(*req.StopGraceSeconds); err != nil {
+				return err
+			}
+			svc.Spec.StopGraceSeconds = *req.StopGraceSeconds
+			healthcheckChanged = true // mirrored to every env like the probes
 		}
 		if req.TCPLiveness != nil && *req.TCPLiveness != svc.Spec.TCPLiveness {
 			svc.Spec.TCPLiveness = *req.TCPLiveness
@@ -4481,16 +4495,54 @@ func normalizeHealthcheck(hc kube.KusoHealthcheck) (*kube.KusoHealthcheck, error
 		{"periodSeconds", hc.PeriodSeconds, 300},
 		{"timeoutSeconds", hc.TimeoutSeconds, 60},
 		{"failureThreshold", hc.FailureThreshold, 30},
+		{"livenessFailureThreshold", hc.LivenessFailureThreshold, 120},
 	}
 	for _, b := range bounds {
 		if b.v < 0 || b.v > b.max {
 			return nil, fmt.Errorf("%w: healthcheck.%s must be between 1 and %d", ErrInvalid, b.name, b.max)
 		}
 	}
+	if hc.LivenessPath = strings.TrimSpace(hc.LivenessPath); hc.LivenessPath != "" {
+		if _, err := normalizeHealthcheck(kube.KusoHealthcheck{Path: hc.LivenessPath}); err != nil {
+			return nil, fmt.Errorf("livenessPath: %w", err)
+		}
+	}
 	if hc.PeriodSeconds > 0 && hc.TimeoutSeconds > hc.PeriodSeconds {
 		return nil, fmt.Errorf("%w: healthcheck.timeoutSeconds can't be longer than periodSeconds", ErrInvalid)
 	}
 	return &hc, nil
+}
+
+// livenessPatience is how long a service's first HTTP health check lets the
+// path fail before pods are restarted: long enough for a database the path
+// asks to come back.
+const livenessPatience = 120
+
+// editedHealthcheck is what an edit of the health check saves. cur is the one
+// saved now. A service that gets its first one waits livenessPatience before
+// restarts; a later edit that doesn't name the threshold keeps the saved one.
+func editedHealthcheck(cur *kube.KusoHealthcheck, want kube.KusoHealthcheck) (*kube.KusoHealthcheck, error) {
+	hc, err := normalizeHealthcheck(want)
+	if err != nil || hc == nil || hc.LivenessFailureThreshold > 0 {
+		return hc, err
+	}
+	if cur != nil && cur.Path != "" {
+		hc.LivenessFailureThreshold = cur.LivenessFailureThreshold
+	} else if hc.FailureThreshold == 0 {
+		period := cmp.Or(hc.PeriodSeconds, 10)
+		hc.LivenessFailureThreshold = max(3, (livenessPatience+period-1)/period)
+	}
+	return hc, nil
+}
+
+// maxStopGrace also bounds how long a node drain waits (pkgupdates).
+const maxStopGrace = 600
+
+func validateStopGrace(s int) error {
+	if s < 0 || s > maxStopGrace {
+		return fmt.Errorf("%w: stopGraceSeconds must be between 0 and %d", ErrInvalid, maxStopGrace)
+	}
+	return nil
 }
 
 func normalizeUptimePath(p string) (string, error) {

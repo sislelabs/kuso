@@ -77,6 +77,7 @@ const PATCH_LABEL: Record<string, string> = {
   platformApiEgress: "kuso API access",
   snapshotBeforeDeploy: "Snapshot before deploy",
   command: "Start command",
+  stopGraceSeconds: "Time to finish",
   buildArgs: "Build args",
   publicEnv: "Public env",
   static: "Static build",

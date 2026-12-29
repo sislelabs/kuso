@@ -447,10 +447,10 @@ func (s *Service) populateRollupState(ctx context.Context, ns string, e *kube.Ku
 	// Killing event says its liveness check stopped it.
 	if livenessOn(&e.Spec) {
 		if in.Rollout.Failing && in.Rollout.Kind == rollout.KindCrash && s.livenessKilled(ctx, ns, in.Rollout.NewPod) {
-			in.Rollout.Kind, in.Rollout.Cause = rollout.KindHealthcheck, rollout.LivenessCause("the new version", hcPathOf(&e.Spec))
+			in.Rollout.Kind, in.Rollout.Cause = rollout.KindHealthcheck, rollout.LivenessCause("the new version", livenessPathOf(&e.Spec))
 		}
 		if in.CrashLooping && s.livenessKilled(ctx, ns, crashPod) {
-			in.CrashDetail = rollout.LivenessCause("it", hcPathOf(&e.Spec))
+			in.CrashDetail = rollout.LivenessCause("it", livenessPathOf(&e.Spec))
 		}
 	}
 	probe := ""

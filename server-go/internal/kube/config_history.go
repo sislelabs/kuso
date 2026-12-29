@@ -77,7 +77,7 @@ var serviceConfigFields = map[string]bool{
 	"Command": true, "EnvVars": true, "Files": true, "Healthcheck": true, "Image": true, "Placement": true,
 	"PlatformAPIEgress": true, "Port": true, "PrivateEgress": true, "PublicEnv": true, "Release": true,
 	"Resources": true, "Runtime": true, "Scale": true, "SecurityContext": true, "SharedEnvKeys": true,
-	"SubscribedAddons": true, "TCPLiveness": true, "Volumes": true,
+	"StopGraceSeconds": true, "SubscribedAddons": true, "TCPLiveness": true, "Volumes": true,
 
 	// Who and where it is, not how its pods run.
 	"Project": false, "DisplayName": false, "FromService": false, "Previews": false, "DependencyUpdates": false, "Stopped": false, "Sleep": false, "Uptime": false, "Verify": false,

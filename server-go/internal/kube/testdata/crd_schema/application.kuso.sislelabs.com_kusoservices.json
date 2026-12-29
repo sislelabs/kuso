@@ -193,6 +193,14 @@
                 "default": 5,
                 "type": "integer"
               },
+              "livenessFailureThreshold": {
+                "description": "Failures in a row before a restart. Empty = failureThreshold.",
+                "type": "integer"
+              },
+              "livenessPath": {
+                "description": "Path whose failure restarts the pod. Empty = path. One that doesn't ask the database keeps an outage of it from restarting every replica.",
+                "type": "string"
+              },
               "path": {
                 "description": "HTTP path, e.g. /healthz. Empty = TCP-only (default).",
                 "type": "string"
@@ -554,6 +562,11 @@
           "static": {
             "type": "object",
             "x-kubernetes-preserve-unknown-fields": true
+          },
+          "stopGraceSeconds": {
+            "description": "Seconds a pod has to finish its work after SIGTERM on a deploy, a scale-down or a node drain. 0 = the Kubernetes default (30). Copied to every owned KusoEnvironment.",
+            "minimum": 0,
+            "type": "integer"
           },
           "stopped": {
             "default": false,

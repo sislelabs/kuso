@@ -194,6 +194,9 @@ func inversePatch(req PatchServiceRequest, cur kube.KusoServiceSpec) (PatchServi
 			out.Healthcheck = new(*cur.Healthcheck)
 		}
 	}
+	if req.StopGraceSeconds != nil {
+		out.StopGraceSeconds = new(cur.StopGraceSeconds)
+	}
 	if req.TCPLiveness != nil {
 		out.TCPLiveness = new(cur.TCPLiveness)
 	}

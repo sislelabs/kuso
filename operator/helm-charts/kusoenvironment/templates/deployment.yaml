@@ -243,6 +243,9 @@ spec:
           effect: NoSchedule
       {{- end }}
       {{- end }}
+      {{- with .Values.stopGraceSeconds }}
+      terminationGracePeriodSeconds: {{ int . }}
+      {{- end }}
       {{- /*
         Even spread: when the replica floor (kusoenvironment.minReplicas,
         same notion as the PDB) is > 1, or an autoscaled env with the hard
@@ -498,12 +501,12 @@ spec:
             successThreshold: 1
           livenessProbe:
             httpGet:
-              path: {{ .Values.healthcheck.path | quote }}
+              path: {{ .Values.healthcheck.livenessPath | default .Values.healthcheck.path | quote }}
               port: {{ $hcPort }}
             initialDelaySeconds: {{ $hcDelay }}
             periodSeconds: {{ .Values.healthcheck.periodSeconds | default 10 }}
             timeoutSeconds: {{ .Values.healthcheck.timeoutSeconds | default 2 }}
-            failureThreshold: {{ .Values.healthcheck.failureThreshold | default 3 }}
+            failureThreshold: {{ .Values.healthcheck.livenessFailureThreshold | default .Values.healthcheck.failureThreshold | default 3 }}
           startupProbe:
             tcpSocket:
               port: {{ .Values.port }}

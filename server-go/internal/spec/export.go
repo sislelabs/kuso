@@ -266,6 +266,9 @@ func exportService(project string, cr kube.KusoService) ServiceSpec {
 		hc := HealthcheckSpec(*cr.Spec.Healthcheck)
 		s.Healthcheck = &hc
 	}
+	if n := cr.Spec.StopGraceSeconds; n > 0 {
+		s.StopGraceSeconds = &n
+	}
 	if cr.Spec.SnapshotBeforeDeploy {
 		on := true
 		s.SnapshotBeforeDeploy = &on

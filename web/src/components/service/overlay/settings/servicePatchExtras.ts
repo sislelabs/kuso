@@ -68,6 +68,13 @@ export function extraServicePatch(
   if (state.snapshotBeforeDeploy !== base.snapshotBeforeDeploy) {
     body.snapshotBeforeDeploy = state.snapshotBeforeDeploy;
   }
+  if (state.stopGrace !== base.stopGrace) {
+    const seconds = Number(state.stopGrace.trim() || "0");
+    if (!Number.isInteger(seconds) || seconds < 0 || seconds > 600) {
+      return { error: "Time to finish must be a whole number of seconds, 600 at most" };
+    }
+    body.stopGraceSeconds = seconds;
+  }
   if (state.startCommand !== base.startCommand) {
     const parsed = state.startCommand.trim()
       ? parseCommand(state.startCommand)

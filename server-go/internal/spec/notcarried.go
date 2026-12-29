@@ -31,7 +31,7 @@ var (
 		"fromService", "port", "domains", "envVars", "sharedEnvKeys", "subscribedAddons", "scale", "requestLimits",
 		"sleep.enabled", "sleep.afterMinutes", "sleep.nonProduction", "sleep.serveStale", "sleep.wakeOn",
 		"previews.disabled", "previews.seed", "dependencyUpdates",
-		"healthcheck", "resources", "securityContext", "static.buildCmd", "static.outputDir", "buildpacks.builderImage",
+		"healthcheck", "stopGraceSeconds", "resources", "securityContext", "static.buildCmd", "static.outputDir", "buildpacks.builderImage",
 		"buildArgs", "publicEnv", "image.repository", "image.tag", "image.pullSecret", "placement", "files",
 		"volumes.name", "volumes.mountPath", "volumes.sizeGi", "volumes.backup",
 		"release", "snapshotBeforeDeploy", "waitForCI", "strictBuildSecrets", "uptime", "verify",

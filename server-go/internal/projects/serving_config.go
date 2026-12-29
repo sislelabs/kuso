@@ -37,7 +37,7 @@ var envConfigFields = map[string]bool{
 	"EnvVars": true, "EphemeralStorageLimit": true, "Files": true, "Healthcheck": true, "Image": true, "Placement": true,
 	"PlatformAPIEgress": true, "Port": true, "PrivateEgress": true, "PublicEnv": true, "Release": true, "ReplicaCount": true,
 	"Resources": true, "Runtime": true, "SecretsRev": true, "SecurityContext": true, "ServiceConfig": true,
-	"SharedEnvKeys": true, "SpreadPolicy": true, "SubscribedAddons": true, "TCPLiveness": true, "Volumes": true,
+	"SharedEnvKeys": true, "SpreadPolicy": true, "StopGraceSeconds": true, "SubscribedAddons": true, "TCPLiveness": true, "Volumes": true,
 
 	"ActivatorBypass": false, "AdditionalHosts": false, "AutoSleep": false, "BasicAuthMarker": false, "BasicAuthSecret": false, "Branch": false,
 	"ClusterIssuer": false, "DomainRoutes": false, "EnvScope": false, "Host": false, "IPAllowList": false,
@@ -58,7 +58,7 @@ var envFieldsByHand = map[string]bool{
 // serviceFieldFlags are the changedFields flags of the service fields whose
 // flag isn't their own name.
 var serviceFieldFlags = map[string]string{
-	"SharedEnvKeys": "EnvVars", "SubscribedAddons": "EnvVars", "TCPLiveness": "Healthcheck",
+	"SharedEnvKeys": "EnvVars", "SubscribedAddons": "EnvVars", "TCPLiveness": "Healthcheck", "StopGraceSeconds": "Healthcheck",
 }
 
 // envChartDefaults are the kusoenvironment chart's non-empty default values:
@@ -713,7 +713,7 @@ var configLabels = map[string]string{
 	"Healthcheck": "health check", "Image": "image", "Placement": "placement", "PlatformAPIEgress": "access to the kuso API",
 	"Port": "port", "PrivateEgress": "private networking", "PublicEnv": "public variables", "Release": "release command",
 	"ReplicaCount": "replicas", "Resources": "size", "Runtime": "runtime", "Scale": "scaling", "SecurityContext": "security settings",
-	"SpreadPolicy": "node spread", "TCPLiveness": "TCP liveness check",
+	"SpreadPolicy": "node spread", "StopGraceSeconds": "time to finish on stop", "TCPLiveness": "TCP liveness check",
 }
 
 // changes lists the plan, one row per setting, variable, file and volume.

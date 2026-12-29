@@ -197,6 +197,10 @@ spec:
                 port:
                   type: integer
                   format: int32
+                stopGraceSeconds:
+                  type: integer
+                  minimum: 0
+                  description: Propagated from KusoService.spec.stopGraceSeconds.
                 tcpLiveness:
                   type: boolean
                   description: Propagated from KusoService.spec.tcpLiveness.
@@ -214,6 +218,8 @@ spec:
                     periodSeconds: { type: integer }
                     timeoutSeconds: { type: integer }
                     failureThreshold: { type: integer }
+                    livenessPath: { type: string }
+                    livenessFailureThreshold: { type: integer }
                 replicaCount:
                   type: integer
                   default: 1

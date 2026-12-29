@@ -41,6 +41,7 @@ type PatchServiceRequest struct {
 	SecurityContext      *PatchSecurityContextRequest  `json:"securityContext,omitempty"`
 	Files                *[]KusoFile                   `json:"files,omitempty"`
 	Healthcheck          *Healthcheck                  `json:"healthcheck,omitempty"`
+	StopGraceSeconds     *int                          `json:"stopGraceSeconds,omitempty"`
 	TCPLiveness          *bool                         `json:"tcpLiveness,omitempty"`
 }
 
@@ -186,12 +187,14 @@ type KusoFile struct {
 }
 
 type Healthcheck struct {
-	Path                string `json:"path,omitempty"`
-	Port                int32  `json:"port,omitempty"`
-	InitialDelaySeconds int32  `json:"initialDelaySeconds,omitempty"`
-	PeriodSeconds       int32  `json:"periodSeconds,omitempty"`
-	TimeoutSeconds      int32  `json:"timeoutSeconds,omitempty"`
-	FailureThreshold    int32  `json:"failureThreshold,omitempty"`
+	Path                     string `json:"path,omitempty"`
+	Port                     int32  `json:"port,omitempty"`
+	InitialDelaySeconds      int32  `json:"initialDelaySeconds,omitempty"`
+	PeriodSeconds            int32  `json:"periodSeconds,omitempty"`
+	TimeoutSeconds           int32  `json:"timeoutSeconds,omitempty"`
+	FailureThreshold         int32  `json:"failureThreshold,omitempty"`
+	LivenessPath             string `json:"livenessPath,omitempty"`
+	LivenessFailureThreshold int32  `json:"livenessFailureThreshold,omitempty"`
 }
 
 type CronImage struct {

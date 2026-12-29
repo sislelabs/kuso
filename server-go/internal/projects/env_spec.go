@@ -72,7 +72,7 @@ var envSpecFieldClass = map[string]string{
 	"autoSleep": fieldPerEnv, "activatorBypass": fieldPerEnv,
 	"minReadySeconds": fieldPerEnv, "revisionHistoryLimit": fieldPerEnv,
 
-	"runtime": fieldServiceOnly, "publicEnv": fieldServiceOnly,
+	"runtime": fieldServiceOnly, "publicEnv": fieldServiceOnly, "stopGraceSeconds": fieldServiceOnly,
 
 	"envVars": fieldVars, "envOverrides": fieldVars, "envFromSecrets": fieldVars,
 
@@ -136,6 +136,7 @@ func computeEnvSpec(svc *kube.KusoService, env *kube.KusoEnvironment, in envSpec
 		spec.Healthcheck = svc.Spec.Healthcheck
 		spec.TCPLiveness = svc.Spec.TCPLiveness
 	}
+	spec.StopGraceSeconds = svc.Spec.StopGraceSeconds
 	if !keep(OverrideSecurityContext) {
 		spec.SecurityContext = svc.Spec.SecurityContext
 	}

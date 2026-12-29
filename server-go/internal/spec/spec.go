@@ -188,6 +188,9 @@ type ServiceSpec struct {
 	FromService string `yaml:"fromService,omitempty"`
 	// Healthcheck is written whole; an empty path goes back to the TCP check.
 	Healthcheck *HealthcheckSpec `yaml:"healthcheck,omitempty"`
+	// StopGraceSeconds is how long a pod may finish its work after SIGTERM.
+	// Left out = keep, 0 = the default (30).
+	StopGraceSeconds *int `yaml:"stopGraceSeconds,omitempty"`
 	// SnapshotBeforeDeploy backs up the service's postgres addons before its
 	// release hook runs.
 	SnapshotBeforeDeploy *bool `yaml:"snapshotBeforeDeploy,omitempty"`
@@ -332,6 +335,9 @@ type HealthcheckSpec struct {
 	PeriodSeconds       int32  `yaml:"periodSeconds,omitempty"`
 	TimeoutSeconds      int32  `yaml:"timeoutSeconds,omitempty"`
 	FailureThreshold    int32  `yaml:"failureThreshold,omitempty"`
+
+	LivenessPath             string `yaml:"livenessPath,omitempty"`
+	LivenessFailureThreshold int32  `yaml:"livenessFailureThreshold,omitempty"`
 }
 
 func (h *HealthcheckSpec) kube() *kube.KusoHealthcheck {
