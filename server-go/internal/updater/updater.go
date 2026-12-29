@@ -708,6 +708,9 @@ func compareTags(a, b string) int {
 	return comparePre(preRelease(a), preRelease(b))
 }
 
+// CompareVersions orders release versions: negative when a is older than b.
+func CompareVersions(a, b string) int { return compareTags(a, b) }
+
 func preRelease(v string) string {
 	v, _, _ = strings.Cut(v, "+")
 	_, pre, _ := strings.Cut(v, "-")
@@ -775,7 +778,7 @@ const updateConfigMapName = "kuso-update-status"
 // keeps writing until it exits, so we always see the last reported
 // step.
 type UpdateStatus struct {
-	Phase   string    `json:"phase"` // pending | applying-crds | rolling-server | reverting | rolling-operator | done | failed
+	Phase   string    `json:"phase"` // pending | applying-crds | rolling-server | reverting | rolling-operator | delivering-manifests | done | failed
 	Message string    `json:"message,omitempty"`
 	Started time.Time `json:"started"`
 	Updated time.Time `json:"updated"`
@@ -1107,6 +1110,21 @@ func (s *Service) activeUpdateJob(ctx context.Context) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// PhaseDelivering: every image is rolled and the updater Job only waits for
+// kuso-server to deliver the platform manifests.
+const PhaseDelivering = "delivering-manifests"
+
+// RollingImages reports whether an updater Job may still change a platform
+// Deployment.
+func (s *Service) RollingImages(ctx context.Context) (bool, error) {
+	job, err := s.activeUpdateJob(ctx)
+	if err != nil || job == "" {
+		return false, err
+	}
+	st, ok := s.Status(ctx)
+	return !ok || st.Phase != PhaseDelivering && !terminalPhase(st.Phase), nil
 }
 
 // killSwitchEngaged returns true when the operator has set a hard
