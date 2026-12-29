@@ -119,3 +119,17 @@ export function buildRows(rawLines: readonly ViewLine[]): { rows: Row[]; notes: 
   });
   return { rows: sortByTime(built), notes };
 }
+
+// Each flush of a live tail makes the browser look at every mounted row, so
+// only the newest are mounted.
+export const MOUNTED_ROWS = 2_000;
+
+// firstMountedRow is the index the viewer mounts live rows from. A reader who
+// scrolled up keeps the rows from `anchor` on, so nothing moves under them.
+export function firstMountedRow(rows: readonly Pick<Row, "key">[], view: { follow: boolean; showAll: boolean; anchor: string | null }): number {
+  const newest = Math.max(0, rows.length - MOUNTED_ROWS);
+  if (view.follow || newest === 0) return newest;
+  if (view.showAll) return 0;
+  const at = view.anchor === null ? -1 : rows.findIndex((r) => r.key === view.anchor);
+  return at === -1 ? newest : at;
+}
