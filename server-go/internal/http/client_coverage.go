@@ -472,6 +472,7 @@ var clientCoverage = map[string]string{
 	"POST /api/roles":                                                                    "cli:role create",
 	"POST /api/ssh-keys":                                                                 "cli:ssh-key add",
 	"POST /api/system/buildkit-tls":                                                      "operator-raw:build-daemon TLS switch, kuso api",
+	"POST /api/system/update/resolve":                                                    "cli:upgrade resolve",
 	"POST /api/system/update":                                                            "cli:upgrade",
 	"POST /api/system/version/refresh":                                                   "cli:upgrade",
 	"POST /api/tokens/self/renew":                                                        "cli:mcp token",

@@ -199,7 +199,9 @@ var (
 	perCluster = regexp.MustCompile(`^\.spec\.(replicas|suspend)$`)
 	tuningRoot = regexp.MustCompile(`\.(resources|nodeSelector|affinity|tolerations|topologySpreadConstraints|sizeLimit|` +
 		`livenessProbe|readinessProbe|startupProbe)$|^\.spec\.(schedule|successfulJobsHistoryLimit|` +
-		`failedJobsHistoryLimit|startingDeadlineSeconds|timeZone)$`)
+		`failedJobsHistoryLimit|startingDeadlineSeconds|timeZone)$|` +
+		// Follows the memory limit: above it the kernel kills the pod.
+		`\.env\[GOMEMLIMIT\]$`)
 	probe = regexp.MustCompile(`Probe$`)
 	// atomic: half of one strategy and half of another is refused.
 	atomic   = regexp.MustCompile(`^\.spec\.strategy$`)

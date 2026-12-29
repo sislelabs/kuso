@@ -27,7 +27,7 @@ func TestComputeUsesCronJobLastSuccessAfterJobGC(t *testing.T) {
 	cs := kubefake.NewSimpleClientset(
 		cpBackupSecret(ns), cpKeySecret(ns),
 		&batchv1.CronJob{
-			ObjectMeta: metav1.ObjectMeta{Name: cronJobName, Namespace: ns},
+			ObjectMeta: metav1.ObjectMeta{Name: cronJobName, Namespace: ns, Annotations: map[string]string{"kuso.sislelabs.com/shipped-by": "v999.0.0"}},
 			Spec:       batchv1.CronJobSpec{Schedule: "0 23 * * *"},
 			// No Jobs exist — TTL deleted them. This is the steady state
 			// for all but the first hour after each daily run.
@@ -59,7 +59,7 @@ func TestComputeStaleWhenCronJobSuccessIsOld(t *testing.T) {
 	cs := kubefake.NewSimpleClientset(
 		cpBackupSecret(ns), cpKeySecret(ns),
 		&batchv1.CronJob{
-			ObjectMeta: metav1.ObjectMeta{Name: cronJobName, Namespace: ns},
+			ObjectMeta: metav1.ObjectMeta{Name: cronJobName, Namespace: ns, Annotations: map[string]string{"kuso.sislelabs.com/shipped-by": "v999.0.0"}},
 			Spec:       batchv1.CronJobSpec{Schedule: "0 23 * * *"},
 			Status:     batchv1.CronJobStatus{LastSuccessfulTime: &old},
 		},
@@ -83,7 +83,7 @@ func TestComputeStaleWhenNeverSucceeded(t *testing.T) {
 	cs := kubefake.NewSimpleClientset(
 		cpBackupSecret(ns), cpKeySecret(ns),
 		&batchv1.CronJob{
-			ObjectMeta: metav1.ObjectMeta{Name: cronJobName, Namespace: ns},
+			ObjectMeta: metav1.ObjectMeta{Name: cronJobName, Namespace: ns, Annotations: map[string]string{"kuso.sislelabs.com/shipped-by": "v999.0.0"}},
 			Spec:       batchv1.CronJobSpec{Schedule: "0 23 * * *"},
 		},
 	)
@@ -103,7 +103,7 @@ func TestComputeIgnoresSuccessOlderThanSecret(t *testing.T) {
 	sec := cpBackupSecret(ns)
 	sec.CreationTimestamp = metav1.NewTime(time.Now().Add(-time.Minute))
 	cj := &batchv1.CronJob{
-		ObjectMeta: metav1.ObjectMeta{Name: cronJobName, Namespace: ns},
+		ObjectMeta: metav1.ObjectMeta{Name: cronJobName, Namespace: ns, Annotations: map[string]string{"kuso.sislelabs.com/shipped-by": "v999.0.0"}},
 		Status:     batchv1.CronJobStatus{LastSuccessfulTime: &before},
 	}
 	job := &batchv1.Job{

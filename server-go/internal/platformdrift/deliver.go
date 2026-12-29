@@ -115,6 +115,7 @@ func (d *Deliverer) Pass(ctx context.Context) (bool, error) {
 	if err := d.applyAnswers(ctx); err != nil {
 		return false, err
 	}
+	tried := map[string]bool{}
 	for {
 		units, err := d.plan(ctx)
 		if err != nil {
@@ -137,6 +138,16 @@ func (d *Deliverer) Pass(ctx context.Context) (bool, error) {
 		}
 		if busy, err := d.busy(ctx); err != nil || busy {
 			return false, errors.Join(err, d.report(ctx, deliveryWaiting))
+		}
+		if key := next.lead().key(); tried[key] {
+			// Something in the cluster undoes the patch; don't fight it.
+			rec := record{Version: version.Version(), Hash: next.hash(), Started: time.Now().UTC()}
+			if err := d.fail(ctx, key, rec, "the update went through but something on this cluster changes it back"); err != nil {
+				return false, err
+			}
+			continue
+		} else {
+			tried[key] = true
 		}
 		if err := d.report(ctx, deliveryRunning); err != nil {
 			return false, err

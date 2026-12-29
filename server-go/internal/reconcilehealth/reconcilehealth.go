@@ -33,6 +33,7 @@ import (
 
 	"kuso/server/internal/envisolation"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/platformdrift"
 	"kuso/server/internal/safego"
 )
 
@@ -130,6 +131,15 @@ type Issue struct {
 	// command for operators who'd rather run it themselves.
 	Fix        string `json:"fix,omitempty"`
 	RunbookCmd string `json:"runbookCmd,omitempty"`
+	// Resolve lists the answers POST /api/system/update/resolve takes about
+	// this platform object.
+	Resolve *Resolve `json:"resolve,omitempty"`
+}
+
+// Resolve is a question only a person can answer.
+type Resolve struct {
+	Object  string                 `json:"object"`
+	Answers []platformdrift.Answer `json:"answers"`
 }
 
 // Report is the cluster-wide rollup.

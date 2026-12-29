@@ -379,6 +379,9 @@ func (u *unit) settle(ctx context.Context, kc *kube.Client, ns string, ms []mani
 	for _, o := range u.objs {
 		if o.newer {
 			u.state, u.detail = StateCurrent, "delivered by a newer release"
+			for _, x := range u.objs {
+				x.stamp, x.kept = false, nil
+			}
 			return
 		}
 		if len(o.conflicts) > 0 && conflict == "" {
