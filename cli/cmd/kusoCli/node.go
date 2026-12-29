@@ -586,6 +586,7 @@ back them up first, or pass --accept-data-loss to remove the node anyway.
 			fmt.Fprintf(&b, "dry run: %d volume(s) store data only on %s and would be lost:", len(pinned), name)
 			formatPinnedVolumes(&b, pinned)
 			fmt.Println(b.String())
+			fmt.Fprint(cmd.ErrOrStderr(), nodeRemoveSpreadNote(name))
 			return nil
 		}
 		if perr == nil && len(pinned) > 0 {
@@ -597,6 +598,7 @@ back them up first, or pass --accept-data-loss to remove the node anyway.
 				return errors.New(b.String())
 			}
 			fmt.Fprintln(cmd.ErrOrStderr(), b.String())
+			fmt.Fprint(cmd.ErrOrStderr(), nodeRemoveSpreadNote(name))
 		}
 		prompt := fmt.Sprintf("Cordon, drain, and remove node %q from the cluster? Its workloads reschedule elsewhere.", name)
 		if nodeRemoveAcceptDataLoss {
@@ -686,6 +688,30 @@ func pinnedVolumesConflict(body []byte) string {
 	formatPinnedVolumes(&b, conflict.Pinned)
 	b.WriteString("\nRe-run with --accept-data-loss to remove the node anyway.")
 	return b.String()
+}
+
+// nodeRemoveSpreadNote warns when too few nodes are left to keep the three
+// copies of an HA addon apart. A copy's volume ties it to the node it was
+// rebuilt on, so it doesn't move when a node is added later.
+func nodeRemoveSpreadNote(name string) string {
+	resp, err := api.ListNodes()
+	if checkRespErr(resp, err) != nil {
+		return ""
+	}
+	var nodes []kusoApi.NodeSummary
+	if json.Unmarshal(resp.Body(), &nodes) != nil {
+		return ""
+	}
+	left := 0
+	for _, n := range nodes {
+		if n.Name != name && n.Ready && n.Schedulable {
+			left++
+		}
+	}
+	if left == 0 || left >= 3 {
+		return ""
+	}
+	return fmt.Sprintf("note: %d other node(s) are ready. A lost replica of an HA addon is rebuilt right away, here next to another copy, and stays there. To keep one copy per node, add the replacement node before you remove this one.\n", left)
 }
 
 // nodeRemovePreflight asks the server which volumes store data only on
