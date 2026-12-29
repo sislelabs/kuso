@@ -40,6 +40,8 @@ type RestoreTester struct {
 	Logger  *slog.Logger
 	// Off starts no new tests; one under way is still finished.
 	Off bool
+	// AnyHour doesn't wait for the night; still one test a day.
+	AnyHour bool
 
 	now       func() time.Time
 	sizesRead time.Time
@@ -98,7 +100,8 @@ func (s *RestoreTester) tick(ctx context.Context) error {
 		}
 	}
 	h := now().UTC().Hour()
-	if s.Off || h < restoreTestFromHour || h >= restoreTestToHour || ranTonight(latest, now()) {
+	night := h >= restoreTestFromHour && h < restoreTestToHour
+	if s.Off || !night && !s.AnyHour || ranTonight(latest, now()) {
 		return nil
 	}
 	if err := s.sweep(ctx); err != nil {
