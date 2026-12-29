@@ -564,6 +564,7 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				} else {
 					if svc.Spec.Image != nil && !reflect.DeepEqual(env.Spec.Image, svc.Spec.Image) {
 						kube.StampPromotedAt(env, time.Now())
+						env.Spec.WaitScript = kube.CurrentWaitScript
 					}
 					env.Spec.Image = svc.Spec.Image
 					kube.ClearPendingImage(env)

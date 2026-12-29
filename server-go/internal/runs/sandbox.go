@@ -516,6 +516,7 @@ func (s *Service) CreateSandbox(ctx context.Context, project string, req Sandbox
 			Project:           project,
 			Service:           t.fqn,
 			Command:           []string{"sleep", "infinity"},
+			WaitScript:        kube.CurrentWaitScript,
 			Env:               vars,
 			Image:             image,
 			EnvFromSecrets:    from,

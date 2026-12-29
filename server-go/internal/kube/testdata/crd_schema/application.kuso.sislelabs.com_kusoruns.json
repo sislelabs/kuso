@@ -245,6 +245,10 @@
           },
           "triggeredByUser": {
             "type": "string"
+          },
+          "waitScript": {
+            "description": "Which wait-for-addons script the pod runs; 0 is the one from before the field. Set by kuso-server.",
+            "type": "integer"
           }
         },
         "required": [

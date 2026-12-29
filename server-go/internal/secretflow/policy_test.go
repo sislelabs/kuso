@@ -27,7 +27,7 @@ func TestEverySpecFieldIsClassified(t *testing.T) {
 			// Overrides names pinned fields; their values are judged as
 			// themselves. WorkloadLabels pins the service and env-kind pod
 			// labels, which no network policy selects on.
-			"Project Service Kind EnvScope DisableServiceLinks EphemeralStorageLimit BasicAuthSecret BasicAuthMarker IPAllowList Maintenance Branch PullRequest TTL PendingImage Port Healthcheck TCPLiveness ReplicaCount Autoscaling RequestLimits SpreadPolicy Sleep AutoSleep Host AdditionalHosts TLSHosts WildcardDomains DomainRoutes Internal PrivateEgress PlatformAPIEgress Stopped TLSEnabled ClusterIssuer IngressClassName EnvOverrides SharedEnvKeys SubscribedAddons SecretsRev ServiceConfig Resources SecurityContext Placement Runtime SnapshotBeforeDeploy MinReadySeconds RevisionHistoryLimit ActivatorBypass Overrides WorkloadLabels"},
+			"Project Service Kind EnvScope DisableServiceLinks EphemeralStorageLimit BasicAuthSecret BasicAuthMarker IPAllowList Maintenance Branch PullRequest TTL PendingImage Port Healthcheck TCPLiveness ReplicaCount Autoscaling RequestLimits SpreadPolicy Sleep AutoSleep Host AdditionalHosts TLSHosts WildcardDomains DomainRoutes Internal PrivateEgress PlatformAPIEgress Stopped TLSEnabled ClusterIssuer IngressClassName EnvOverrides SharedEnvKeys SubscribedAddons SecretsRev ServiceConfig Resources SecurityContext Placement Runtime SnapshotBeforeDeploy MinReadySeconds RevisionHistoryLimit ActivatorBypass Overrides WorkloadLabels WaitScript"},
 		{kube.KusoAddonSpec{},
 			"PasswordSecret External UseInstanceAddon Pooler Backup",
 			// PublicTCP and Backup's bucket are for instance admins;

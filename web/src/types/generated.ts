@@ -72,6 +72,7 @@ export interface KusoEnvironmentSpec {
   envScope?: string;
   disableServiceLinks?: boolean;
   ephemeralStorageLimit?: string;
+  waitScript?: number;
   basicAuthSecret?: string;
   basicAuthMarker?: string;
   ipAllowList?: KusoIPAllowList;

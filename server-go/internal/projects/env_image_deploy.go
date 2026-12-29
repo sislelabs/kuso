@@ -251,6 +251,7 @@ func (s *Service) deployImage(ctx context.Context, project string, svc *kube.Kus
 			return nil
 		}
 		e.Spec.Image = &img
+		e.Spec.WaitScript = kube.CurrentWaitScript
 		kube.ClearPendingImage(e)
 		if opts.build != "" {
 			setAnn(e, kube.AnnPromotedBuild, opts.build)

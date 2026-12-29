@@ -69,6 +69,7 @@ func PromotePending(env *KusoEnvironment, now time.Time) {
 		env.Annotations[AnnPromotedBuild] = b
 	}
 	env.Spec.Image = env.Spec.PendingImage
+	env.Spec.WaitScript = CurrentWaitScript
 	ClearPendingImage(env)
 }
 

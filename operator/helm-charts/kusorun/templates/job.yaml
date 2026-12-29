@@ -132,7 +132,7 @@ spec:
       initContainers:
         - name: wait-for-addons
           image: busybox:1.38
-          command: ["sh", "-c", {{ include "kusorun.waitForAddonsScript" . | quote }}]
+          command: ["sh", "-c", {{ if eq (int .Values.waitScript) 2 }}{{ include "kusorun.waitForAddonsScript2" . | quote }}{{ else }}{{ include "kusorun.waitForAddonsScript" . | quote }}{{ end }}]
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
           {{- with include "kusorun.envBlock" (dict "Values" .Values "waitEnv" true) | trim }}{{ . | nindent 10 }}{{- end }}

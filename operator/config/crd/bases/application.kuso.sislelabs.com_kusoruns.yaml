@@ -139,6 +139,11 @@ spec:
                     # while digestRef == "<repository>:<tag>".
                     digest: { type: string }
                     digestRef: { type: string }
+                waitScript:
+                  type: integer
+                  description: >-
+                    Which wait-for-addons script the pod runs; 0 is the one
+                    from before the field. Set by kuso-server.
                 # envFromSecrets is the parent service's resolved
                 # envFromSecrets list so the run inherits DB and
                 # cache connection strings. Same shape + CEL guard as

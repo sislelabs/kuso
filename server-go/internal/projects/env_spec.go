@@ -63,7 +63,7 @@ var envSpecFieldClass = map[string]string{
 	"project": fieldIdentity, "service": fieldIdentity, "kind": fieldIdentity, "envScope": fieldIdentity,
 	"workloadLabels": fieldIdentity,
 
-	"disableServiceLinks": fieldPerEnv, "ephemeralStorageLimit": fieldPerEnv,
+	"disableServiceLinks": fieldPerEnv, "ephemeralStorageLimit": fieldPerEnv, "waitScript": fieldPerEnv,
 	"basicAuthSecret": fieldPerEnv, "basicAuthMarker": fieldPerEnv, "ipAllowList": fieldPerEnv,
 	"maintenance": fieldPerEnv, "branch": fieldPerEnv, "pullRequest": fieldPerEnv, "ttl": fieldPerEnv,
 	"image": fieldPerEnv, "pendingImage": fieldPerEnv, "host": fieldPerEnv, "additionalHosts": fieldPerEnv,

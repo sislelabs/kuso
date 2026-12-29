@@ -1002,6 +1002,10 @@ type KusoEnvironmentSpec struct {
 	// and emptyDirs, so one app can't fill the node's disk. Set on env CRs
 	// created since it exists; resources.limits["ephemeral-storage"] wins.
 	EphemeralStorageLimit string `json:"ephemeralStorageLimit,omitempty"`
+	// WaitScript picks the wait-for-addons script. Set to
+	// CurrentWaitScript on new envs and together with a new image, so no
+	// pod restarts for it.
+	WaitScript int `json:"waitScript,omitempty"`
 	// BasicAuthSecret puts a Traefik basicAuth middleware (htpasswd
 	// lines under key "users") in front of the env's ingress. Set on
 	// previews from the project's previews.basicAuthSecret, and on other
@@ -1942,6 +1946,8 @@ type KusoRunSpec struct {
 	// operator can flip a one-off MIGRATE=true without forking the
 	// service spec.
 	Env []KusoRunEnv `json:"env,omitempty"`
+	// WaitScript is KusoEnvironmentSpec.WaitScript for a run.
+	WaitScript int `json:"waitScript,omitempty"`
 	// Image is the parent service's most-recent succeeded build
 	// image, snapshotted at create time. Doing this at create
 	// time (not reconcile time) means a build that lands while

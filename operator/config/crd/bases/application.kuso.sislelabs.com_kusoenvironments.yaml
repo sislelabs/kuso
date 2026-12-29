@@ -139,6 +139,11 @@ spec:
                     Render enableServiceLinks=false on the pod (no Docker-link
                     env vars for every Service in the namespace). Set by
                     kuso-server on env CRs it creates.
+                waitScript:
+                  type: integer
+                  description: >-
+                    Which wait-for-addons script the pod runs; 0 is the one
+                    from before the field. Set by kuso-server.
                 ephemeralStorageLimit:
                   type: string
                   description: >-

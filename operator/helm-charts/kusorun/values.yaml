@@ -93,3 +93,6 @@ sandbox: {}
 # cloneImage runs the sandbox's clone. Same pin as the build clone
 # (buildcontroller.defaultCloneImage).
 cloneImage: "alpine/git:2.56.1@sha256:6b1d697616ee661cada7b2eb3e46202087ccb6aa14cdee2b316b3cf0f2930d06"
+
+# waitScript (no default): which wait-for-addons script the run has (see kusoenvironment).
+# kuso-server sets it on new runs; a Job's pod can't change once it exists.

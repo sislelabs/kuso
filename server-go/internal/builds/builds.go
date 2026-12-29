@@ -3652,6 +3652,9 @@ func (p *Poller) promoteEnvImageCAS(ctx context.Context, ns, envName, bName, bTr
 			newImage["digest"] = img.Digest
 			newImage["digestRef"] = img.DigestRef
 		}
+		if was, _ := spec["image"].(map[string]any); was["tag"] != newImage["tag"] {
+			spec["waitScript"] = int64(kube.CurrentWaitScript)
+		}
 		spec["image"] = newImage
 		// A promotion still waiting for its release hook would land later
 		// and take the env back to an older image.

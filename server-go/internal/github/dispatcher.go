@@ -1505,6 +1505,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			// wholesale.
 			DisableServiceLinks:   true,
 			EphemeralStorageLimit: kube.DefaultEphemeralStorageLimit,
+			WaitScript:            kube.CurrentWaitScript,
 			Volumes:               svcVolumes,
 			Files:                 files,
 		},

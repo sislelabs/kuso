@@ -672,6 +672,10 @@
             },
             "type": "array"
           },
+          "waitScript": {
+            "description": "Which wait-for-addons script the pod runs; 0 is the one from before the field. Set by kuso-server.",
+            "type": "integer"
+          },
           "wildcardDomains": {
             "description": "Wildcard hosts served with a pre-provisioned TLS secret each. Rendered as a separate Ingress without the cert-manager annotation — no per-host LE issuance for covered subdomains.",
             "items": {

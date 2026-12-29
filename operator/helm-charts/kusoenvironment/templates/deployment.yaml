@@ -298,7 +298,7 @@ spec:
       initContainers:
         - name: wait-for-addons
           image: busybox:1.38
-          command: ["sh", "-c", {{ include "kusoenvironment.waitForAddonsScript" . | quote }}]
+          command: ["sh", "-c", {{ if eq (int .Values.waitScript) 2 }}{{ include "kusoenvironment.waitForAddonsScript2" . | quote }}{{ else }}{{ include "kusoenvironment.waitForAddonsScript" . | quote }}{{ end }}]
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:

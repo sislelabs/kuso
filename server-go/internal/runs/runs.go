@@ -309,6 +309,7 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 			Service:           fqn,
 			Command:           append([]string{}, req.Command...),
 			Env:               envOverlay,
+			WaitScript:        kube.CurrentWaitScript,
 			Image:             envCR.Spec.Image,
 			EnvFromSecrets:    envCR.Spec.EnvFromSecrets,
 			Placement:         envCR.Spec.Placement,
