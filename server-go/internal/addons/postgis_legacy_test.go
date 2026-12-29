@@ -2,6 +2,7 @@ package addons
 
 import (
 	"encoding/json"
+	"kuso/server/internal/testsh"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -107,6 +108,7 @@ func fakeAPIServer(t *testing.T, ns string, statefulSets map[string]string) stri
 // postgres onto the amd64-only postgis image: its PVC may live on arm64.
 func TestPostgisLegacyKeepsImageAndArch(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	helm, err := exec.LookPath("helm")
 	if err != nil {
 		t.Skip("helm not found on PATH")

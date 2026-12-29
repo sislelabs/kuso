@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 func requireTools(t *testing.T, tools ...string) {
@@ -45,6 +46,7 @@ func unquoteDockerfileWord(t *testing.T, s string) string {
 
 func TestNixpacksEnvInjectScriptPreservesValues(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	requireTools(t, "bash", "awk", "sed", "grep")
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, ".nixpacks"), 0o755); err != nil {
@@ -133,6 +135,7 @@ func TestNixpacksEnvInjectScriptPreservesValues(t *testing.T) {
 
 func TestStaticPlanExportsBuildEnv(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	requireTools(t, "sh")
 	tricky := `https://api/$HOME "q" \n`
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
@@ -172,6 +175,7 @@ func TestStaticPlanExportsBuildEnv(t *testing.T) {
 
 func TestNixpacksOSPatchScriptRunsBeforeInjectedEnv(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	requireTools(t, "bash", "awk", "date")
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, ".nixpacks"), 0o755); err != nil {

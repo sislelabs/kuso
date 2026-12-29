@@ -13,6 +13,7 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // patchCR merges spec fields into a stored CR, behind the router's back.
@@ -74,6 +75,7 @@ func runSteps(t *testing.T, setup func(t *testing.T, g *envScopeRig), steps []st
 // TestEditorCannotMoveASecret they are the examples of secretflow.
 func TestEditorSecretFlows(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	secret := func(name string, kv map[string]string) func(*testing.T, *envScopeRig) {
 		return func(t *testing.T, g *envScopeRig) {
 			t.Helper()

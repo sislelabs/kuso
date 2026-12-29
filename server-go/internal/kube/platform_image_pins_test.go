@@ -1,6 +1,7 @@
 package kube
 
 import (
+	"kuso/server/internal/testsh"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 // step can no longer find, or that it does not commit, goes stale.
 func TestPlatformJobImagePinsRefresh(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash not available")

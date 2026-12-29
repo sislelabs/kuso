@@ -37,8 +37,8 @@ help:
 	@echo "  make typecheck    # tsc on web/"
 	@echo "  make web          # pnpm --dir web build"
 	@echo "  make test         # go test ./... in every go.work module"
-	@echo "  make test-db      # same, plus the Postgres-backed tests (-race, one DB per"
-	@echo "                    # package on a throwaway postgres:16-alpine) — what CI runs"
+	@echo "  make test-db      # same, plus the Postgres-backed tests and a -race pass over"
+	@echo "                    # the concurrent packages, on a throwaway Postgres: what CI runs"
 	@echo "  make test-docker  # the *_Docker tests that run real images (CI runs them too)"
 	@echo "  make test-pkg PKG=./internal/addons/... [RUN=TestX] [ARGS=-count=2]"
 	@echo "  make audit        # CI's audit job: gofmt, shellcheck, govulncheck, pnpm audit, drift"
@@ -107,22 +107,24 @@ typecheck:
 # test over all module paths, so packages of every module build and run in
 # parallel.
 test:
-	@go test $$(go list -m -f '{{.Path}}/...')
+	@GOGC=400 go test $$(go list -m -f '{{.Path}}/...')
 	@cd build/incident-bot && GOWORK=off go vet ./... && GOWORK=off go test ./...
 
-# test-db: the CI-equivalent run (go test -race ./... in every module with
-# KUSO_TEST_PG_DSN set; CI splits it into -short plus `make test-long`).
-# Dozens of test files t.Skip() without the DSN, so
-# `make test` alone never exercises them. The DB tests truncate tables in
-# t.Cleanup, so packages must not share a database: go test -exec runs each
-# package's binary under server-go/cmd/pgtestexec, which gives it its own.
+# test-db: the Go tests CI runs: every module with KUSO_TEST_PG_DSN set, then
+# the concurrent packages again with -race (hack/ci/race-packages.sh; RACE=0
+# leaves that pass out). Dozens of test files t.Skip() without the DSN, so
+# `make test` alone never exercises them. go test -exec runs each package's
+# binary under server-go/cmd/pgtestexec, which gives it a database of its
+# own, and internal/db/dbtest gives each test one, cloned from a migrated
+# template.
 #
 # hack/testdb.sh gives every invocation its own database, so these targets
 # can run concurrently from several worktrees (or twice in one): on this
-# worktree's session container when `make test-db-up` started one, else on
-# a fresh container that is removed on exit. Container name and preferred
-# host port derive from the worktree path; TEST_PG_CONTAINER / TEST_PG_PORT
-# override them. Output is teed to .testlogs/.
+# worktree's session server when `make test-db-up` started one, else on a
+# fresh one that is removed on exit. It is a local Postgres 16+ when one is
+# installed, else a container (TEST_PG_DOCKER=1 forces that). Its name and
+# preferred host port derive from the worktree path; TEST_PG_CONTAINER /
+# TEST_PG_PORT override them. Output is teed to .testlogs/.
 #
 #   make test-db
 #   make test-pkg PKG=./internal/addons/...          # module-relative: MOD=server-go
@@ -135,25 +137,15 @@ PKG ?=
 MOD ?= server-go
 RUN ?=
 ARGS ?=
+RACE ?=
 BASE ?= origin/main
 TESTDB = TEST_PG_PORT="$(TEST_PG_PORT)" TEST_PG_CONTAINER="$(TEST_PG_CONTAINER)" \
-	MOD="$(MOD)" RUN="$(RUN)" ARGS="$(ARGS)" bash hack/testdb.sh
+	MOD="$(MOD)" RUN="$(RUN)" ARGS="$(ARGS)" RACE="$(RACE)" bash hack/testdb.sh
 
-.PHONY: test-pkg test-changed test-db-up test-db-down test-docker test-long
+.PHONY: test-pkg test-changed test-db-up test-db-down test-docker
 test-db:
 	@$(TESTDB) all
 	@cd build/incident-bot && GOWORK=off go vet ./... && GOWORK=off go test -race ./...
-
-# test-long: the packages whose tests check testing.Short(), without
-# -short, against KUSO_TEST_PG_DSN (CI's "long tests" job; make test-db
-# runs them too).
-PGTESTEXEC_DIR ?= $(or $(TMPDIR),/tmp)
-test-long:
-	@test -n "$$KUSO_TEST_PG_DSN" || { echo "test-long needs KUSO_TEST_PG_DSN (make test-db runs these tests too)" >&2; exit 2; }
-	@cd server-go && go build -o "$(PGTESTEXEC_DIR)/pgtestexec" ./cmd/pgtestexec && \
-	pkgs="$$(grep -rl 'testing.Short()' --include='*_test.go' . | xargs -n1 dirname | sort -u)"; \
-	[ -n "$$pkgs" ] || { echo "no tests check testing.Short()" >&2; exit 1; }; \
-	go test -race -timeout 30m -exec "$(PGTESTEXEC_DIR)/pgtestexec" $$pkgs
 
 # test-docker: the tests that run real images (backup prune in the backup
 # image, the s3 snapshot round trip against two MinIOs). They skip unless

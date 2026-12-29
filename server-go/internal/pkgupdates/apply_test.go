@@ -19,6 +19,7 @@ import (
 	k8stesting "k8s.io/client-go/testing"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // slogDiscard returns a logger that drops output, for tests that only
@@ -639,6 +640,7 @@ func TestApplyRecordsBootID(t *testing.T) {
 // being drained, and evicting it killed the apply before the reboot.
 func TestDrainPodsFilterSkipsSelf(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	jq, err := exec.LookPath("jq")
 	if err != nil {
 		t.Skip("jq not installed")

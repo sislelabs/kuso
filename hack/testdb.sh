@@ -5,9 +5,13 @@
 #   hack/testdb.sh up                 start this worktree's session DB, print its DSN
 #   hack/testdb.sh down               remove the session DB and any leftover run DBs
 #   hack/testdb.sh status             show this worktree's containers
-#   hack/testdb.sh all                go test -race ./... in every go.work module
-#   hack/testdb.sh pkg <pkg>...       go test -race on the given packages
+#   hack/testdb.sh all                go test ./... in every go.work module
+#   hack/testdb.sh pkg <pkg>...       go test the given packages
 #   hack/testdb.sh changed [base]     go test the packages touched since base (origin/main)
+#
+# Everything runs without -race, then the packages hack/ci/race-packages.sh
+# lists run again with it. RACE=0 leaves the second pass out, RACE=only the
+# first.
 #
 # Env: TEST_PG_PORT (preferred host port), TEST_PG_CONTAINER (session
 # container name), RUN (-run regexp), ARGS (extra go test flags),
@@ -77,7 +81,7 @@ host_port() {
 remove() {
 	if [ -n "$PGBIN" ]; then
 		local dir
-		dir=$(native_dir "$1")
+		dir=$(native_dir "${1:?server name}")
 		[ -f "$dir/port" ] || return 0
 		"$PGBIN/pg_ctl" -D "$dir/data" -m immediate stop >/dev/null 2>&1 || true
 		rm -rf "$dir"
@@ -124,7 +128,7 @@ start() {
 		if docker run -d --name "$name" --label "$LABEL=$ROOT" \
 			-p "127.0.0.1:$p:5432" \
 			-e POSTGRES_USER=kuso -e POSTGRES_PASSWORD=kuso -e POSTGRES_DB=kuso_test \
-			$PG_IMAGE_ARGS "$IMAGE" $PG_FLAGS >/dev/null 2>&1; then
+			"$IMAGE" $PG_FLAGS >/dev/null 2>&1; then
 			wait_ready "$name"
 			return 0
 		fi
@@ -254,7 +258,9 @@ build_exec() {
 
 go_test_flags() {
 	build_exec
-	GOFLAGS_EXTRA=(-race -timeout "${TEST_TIMEOUT:-10m}" -exec "$PGTESTEXEC")
+	# At the default the garbage collector is a third of the HTTP sweeps.
+	export GOGC=${GOGC:-400}
+	GOFLAGS_EXTRA=(-timeout "${TEST_TIMEOUT:-10m}" -exec "$PGTESTEXEC")
 	[ -n "${RUN:-}" ] && GOFLAGS_EXTRA+=(-run "$RUN")
 	if [ -n "${ARGS:-}" ]; then
 		# shellcheck disable=SC2206
@@ -263,20 +269,28 @@ go_test_flags() {
 	return 0
 }
 
-# run_module <module dir> <pkg>...: one go test per module.
-run_module() {
-	local dir=$1
-	shift
-	echo "==> go test ${GOFLAGS_EXTRA[*]} $* ($dir)"
-	(cd "$dir" && go test "${GOFLAGS_EXTRA[@]}" "$@")
+# run_both <import path or pattern>...: without -race, then the concurrent
+# packages with it. One go test each, so all modules share the parallelism.
+run_both() {
+	local rc=0 race
+	cd "$ROOT"
+	if [ "${RACE:-}" != only ]; then
+		echo "==> go test ${GOFLAGS_EXTRA[*]}"
+		go test "${GOFLAGS_EXTRA[@]}" "$@" || rc=1
+	fi
+	[ "${RACE:-}" != 0 ] || return "$rc"
+	race=$(comm -12 <(go list "$@" | sort) <(hack/ci/race-packages.sh | sort))
+	if [ -n "$race" ]; then
+		echo "==> go test -race, $(echo "$race" | wc -l | tr -d ' ') packages with concurrency"
+		# shellcheck disable=SC2086
+		go test -race "${GOFLAGS_EXTRA[@]}" $race || rc=1
+	fi
+	return "$rc"
 }
 
-# run_all: every go.work module in one go test, so compiles and packages of
-# all modules share the parallelism (patterns are module paths, which
-# workspace mode resolves from the repo root).
 run_all() {
 	# shellcheck disable=SC2046
-	run_module "$ROOT" $(go list -m -f '{{.Path}}/...')
+	run_both $(go list -m -f '{{.Path}}/...')
 }
 
 # module_of <path>: the go.work module a path (relative to the repo root or
@@ -293,8 +307,8 @@ module_of() {
 # run_pkgs <pkg>...: a package is either module-relative (./internal/x/...,
 # resolved against MOD, default server-go) or repo-relative (server-go/...).
 run_pkgs() {
-	local pkg mod rel order="" failed=0
-	local -a mods=() rels=()
+	local pkg mod rel
+	local -a paths=()
 	for pkg in "$@"; do
 		mod=$(module_of "$pkg")
 		if [ -n "$mod" ] && [ "$mod" != "$ROOT" ]; then
@@ -310,19 +324,10 @@ run_pkgs() {
 			mod="$ROOT/${MOD:-server-go}"
 			rel=$pkg
 		fi
-		mods+=("$mod")
-		rels+=("$rel")
-		case " $order " in *" $mod "*) ;; *) order="$order $mod" ;; esac
+		while read -r pkg; do paths+=("$pkg"); done < <(cd "$mod" && go list "$rel")
 	done
-	for mod in $order; do
-		local -a these=()
-		local i
-		for i in "${!mods[@]}"; do
-			[ "${mods[$i]}" = "$mod" ] && these+=("${rels[$i]}")
-		done
-		run_module "$mod" "${these[@]}" || failed=1
-	done
-	return "$failed"
+	[ ${#paths[@]} -gt 0 ] || { echo "no packages match: $*" >&2; return 1; }
+	run_both "${paths[@]}"
 }
 
 run_changed() {

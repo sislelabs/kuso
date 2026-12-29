@@ -21,6 +21,7 @@ import (
 	"k8s.io/apimachinery/pkg/types"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 func TestServingConfigFieldsClassified(t *testing.T) {
@@ -498,6 +499,7 @@ func TestServingRevertOfAnEnvImageDeploy(t *testing.T) {
 // The chart's recorded values decode to the env they were rendered from.
 func TestChartRolloutConfigMatchesTheEnv(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	helm, err := exec.LookPath("helm")
 	if err != nil {
 		t.Skip("helm not installed")

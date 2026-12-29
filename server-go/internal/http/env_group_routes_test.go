@@ -16,6 +16,7 @@ import (
 	"kuso/server/internal/db"
 	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // envAddressings are the ways the dashboard, the CLI and MCP name one env:
@@ -39,6 +40,7 @@ var envAddressings = []struct{ service, env string }{
 // fails with a 500 before resolving anything, so run it with a DB.
 func TestEveryServiceEnvRouteResolvesEnvGroups(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	d, user := &db.DB{}, "root"
 	if os.Getenv("KUSO_TEST_PG_DSN") != "" {
 		d = dbtest.Open(t)

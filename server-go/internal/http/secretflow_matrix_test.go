@@ -26,6 +26,7 @@ import (
 	httphandlers "kuso/server/internal/http/handlers"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/staged"
+	"kuso/server/internal/testsh"
 )
 
 // The matrix: every mutating route of a project, every field its body
@@ -582,6 +583,7 @@ func matrixRequests(t *testing.T, routes []route, fields map[string][]bodyField,
 }
 
 func TestEditorCannotMoveASecret(t *testing.T) {
+	testsh.SkipUnderRace(t)
 	_, d := personRig(t)
 	probe := matrixWorld(t, d)
 	if bad := oracle(t, probe); len(bad) > 0 {

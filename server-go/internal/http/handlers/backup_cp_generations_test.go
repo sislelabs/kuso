@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/testsh"
 )
 
 // schemaGenerations are the database shapes earlier releases ran: the
@@ -48,6 +49,7 @@ var schemaGenerations = []struct {
 // fails instead of skipping in a checkout without tags.
 func TestSchemaGenerations_CoverTheNewestRelease(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	skip := t.Skip
 	if os.Getenv("KUSO_TEST_RELEASE_TAGS") != "" {
 		skip = t.Fatal

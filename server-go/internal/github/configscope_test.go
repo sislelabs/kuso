@@ -26,6 +26,7 @@ import (
 	"kuso/server/internal/projects"
 	"kuso/server/internal/secrets"
 	"kuso/server/internal/spec"
+	"kuso/server/internal/testsh"
 )
 
 // The project the push-scope tests push into: web builds from org/app and
@@ -306,6 +307,7 @@ var scopeCases = map[string]struct {
 // builds, whatever field of kuso.yml it uses. Each case is first applied the
 // way `kuso apply` would, to prove it is a real change to web.
 func TestPushScope_EveryFieldOfAnotherReposService(t *testing.T) {
+	testsh.SkipUnderRace(t)
 	for name, c := range scopeCases {
 		t.Run(name, func(t *testing.T) {
 			web := c.web

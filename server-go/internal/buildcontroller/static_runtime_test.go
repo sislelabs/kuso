@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // staticPlanDockerfile runs the plan script over dir and returns the
@@ -51,6 +52,7 @@ func staticSite(t *testing.T) string {
 
 func TestStaticPlan_OwnRuntimeImageIsLeftAlone(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	got := staticPlanDockerfile(t, staticSite(t), &kube.KusoStaticSpec{RuntimeImage: "ghcr.io/me/server:1"})
 	if want := "FROM ghcr.io/me/server:1\nCOPY . /usr/share/nginx/html\n"; got != want {
 		t.Errorf("Dockerfile = %q, want %q", got, want)
@@ -59,6 +61,7 @@ func TestStaticPlan_OwnRuntimeImageIsLeftAlone(t *testing.T) {
 
 func TestStaticPlan_DefaultImageDropsRoot(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	got := staticPlanDockerfile(t, staticSite(t), nil)
 	if !strings.Contains(got, "USER 101\n") || !strings.Contains(got, "listen ${PORT};") {
 		t.Errorf("the default image does not listen on $PORT as an ordinary user:\n%s", got)
@@ -140,6 +143,7 @@ func TestStaticRuntime_ServesWithoutPrivileges_Docker(t *testing.T) {
 // COPY of that folder must not be filtered by it (exec-1).
 func TestStaticPlan_RepoDockerignoreDoesNotHideOutput(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	dir := staticSite(t)
 	if err := os.MkdirAll(filepath.Join(dir, "dist"), 0o755); err != nil {
 		t.Fatal(err)

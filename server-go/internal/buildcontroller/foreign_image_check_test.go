@@ -1,6 +1,7 @@
 package buildcontroller
 
 import (
+	"kuso/server/internal/testsh"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -73,6 +74,7 @@ func foreignEnv(ctx string, tc foreignCase) []string {
 // The hint names every line the source policy would refuse.
 func TestForeignImageCheck(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	for _, tc := range foreignCases {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.Command("sh", "-c", foreignScript())

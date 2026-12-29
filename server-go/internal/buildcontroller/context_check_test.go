@@ -10,6 +10,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // contextCases lays out /workspace: "cred" stands for the files mounted
@@ -49,6 +50,7 @@ func checkContextResult(t *testing.T, root, wantErr, wantCTX, out string, err er
 
 func TestContextCheck(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	requireTools(t, "sh", "readlink")
 	for _, tc := range contextCases {
 		t.Run(tc.name, func(t *testing.T) {

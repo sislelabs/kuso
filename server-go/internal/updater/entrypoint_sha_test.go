@@ -1,6 +1,7 @@
 package updater
 
 import (
+	"kuso/server/internal/testsh"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -26,6 +27,7 @@ func verifySHAFunc(t *testing.T) string {
 
 func TestEntrypointMissingSHAIsHardFailure(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not on PATH")
 	}

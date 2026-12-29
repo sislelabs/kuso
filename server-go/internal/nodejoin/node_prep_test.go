@@ -235,6 +235,7 @@ func sshPipe(t *testing.T, handle func(cmd, stdin string) string) *ssh.Client {
 // 000000, which was never retried.
 func TestBootstrapScriptReadsRegisterStatus(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	if _, err := exec.LookPath("curl"); err != nil {
 		t.Skip("no curl")
 	}

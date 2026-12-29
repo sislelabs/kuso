@@ -20,6 +20,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 func adminRestoreRequest(body []byte) *http.Request {
@@ -145,6 +146,7 @@ func TestS3RestoreJob_VerifiesBeforeApplying(t *testing.T) {
 // recreated without their primary and foreign keys.
 func TestControlPlaneRestore_AtomicAgainstPrimary(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	h := &BackupHandler{Namespace: "kuso"}
 	s3Script := h.s3RestoreJob("kuso-restore-x", "k", "abc").Spec.Template.Spec.Containers[0].Args[0]
 	for name, script := range map[string]string{"secret": secretRestoreScript, "s3": s3Script} {

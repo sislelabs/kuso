@@ -1,6 +1,7 @@
 package kube
 
 import (
+	"kuso/server/internal/testsh"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -14,6 +15,7 @@ import (
 // after a write transaction, and an idle mark still moves the watermark.
 func TestPITRMark_IdleDatabaseClosesNoSegment(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")
@@ -139,6 +141,7 @@ echo fits
 // capped restore staged segments past its cap.
 func TestPITRSegmentFilters_CompareNamesAsText(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")

@@ -13,6 +13,7 @@ import (
 
 	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // forkPRServer serves a bare repo whose only branch is main, plus a
@@ -71,6 +72,7 @@ func forkPRServer(t *testing.T) (url, prSHA string) {
 // has a same-named branch that does not contain the SHA.
 func TestCloneScript_ForkPRPreviewFetchesPullRef(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	url, sha := forkPRServer(t)
 	for _, branch := range []string{"fork-feature", "main"} {
 		t.Run(branch, func(t *testing.T) {

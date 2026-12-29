@@ -1,6 +1,7 @@
 package incidents
 
 import (
+	"kuso/server/internal/testsh"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 // the case is real) and stay inert behind git-guard.sh.
 func TestGitGuardNeutralisesExecutors(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git not available")
@@ -160,6 +162,7 @@ func TestGitGuardNeutralisesExecutors(t *testing.T) {
 // agent needs status, diff, add and commit.
 func TestGitGuardAllowsCloneConfig(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git not available")
@@ -210,6 +213,7 @@ func TestGitGuardAllowsCloneConfig(t *testing.T) {
 // call must leak the canary with plain git and leak nothing through the guard.
 func TestGitGuardBlocksFileEscapes(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git not available")

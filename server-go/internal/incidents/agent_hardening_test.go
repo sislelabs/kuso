@@ -21,6 +21,7 @@ import (
 
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // The agent reads attacker-influenced logs; without its egress policy
@@ -77,6 +78,7 @@ func TestBuildJobHardening(t *testing.T) {
 // reads the prompt describes.
 func TestKubectlGuard(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not available")
 	}
@@ -142,6 +144,7 @@ func TestKubectlGuard(t *testing.T) {
 // one. Each case must fire without the guard.
 func TestKubectlGuardIgnoresAgentWritableConfig(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not available")
 	}
@@ -268,6 +271,7 @@ func TestAgentAllowlist(t *testing.T) {
 // or in the agent's text must stop the push, and clean work must pass.
 func TestSecretScan(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	for _, bin := range []string{"bash", "git", "jq"} {
 		if _, err := exec.LookPath(bin); err != nil {
 			t.Skip(bin + " not available")

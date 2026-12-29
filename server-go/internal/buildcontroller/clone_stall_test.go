@@ -11,12 +11,14 @@ import (
 	"time"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // A git host that accepts the connection and then sends nothing must fail
 // the clone instead of holding the build for the Job's hour (exec-5).
 func TestCloneScript_StalledHostFails(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	if _, err := exec.LookPath("git"); err != nil {
 		t.Skip("git not installed")
 	}

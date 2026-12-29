@@ -11,12 +11,14 @@ import (
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/runtime/schema"
 	dynamicfake "k8s.io/client-go/dynamic/fake"
+	"kuso/server/internal/testsh"
 )
 
 // A teardown finds the project's CRs whether the label or only spec.project
 // names it, and never another project's.
 func TestLiveProjectCRs(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	run := func(name, label, project string) *unstructured.Unstructured {
 		u := &unstructured.Unstructured{Object: map[string]any{
 			"apiVersion": "application.kuso.sislelabs.com/v1alpha1", "kind": "KusoRun",

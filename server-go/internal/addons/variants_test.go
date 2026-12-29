@@ -14,6 +14,7 @@ import (
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 func TestAdd_Variant(t *testing.T) {
@@ -72,6 +73,7 @@ func TestAddRestored_KeepsVariantAndPin(t *testing.T) {
 // mismatch would silently run an unpinned image.
 func TestVariantPinsMatchChart(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	helm, err := exec.LookPath("helm")
 	if err != nil {
 		t.Skip("helm not found on PATH")

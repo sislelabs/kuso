@@ -10,6 +10,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
 	"kuso/server/internal/db/dbtest"
+	"kuso/server/internal/testsh"
 )
 
 // personRig is the env scope rig over a real database:
@@ -93,6 +94,7 @@ func (g *envScopeRig) session(t *testing.T, user string, s *auth.TokenScope) str
 // whose grant covers qa and staging, must answer 403 and change nothing.
 func TestEnvLimitedPersonCannotTouchProduction(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	g, _ := personRig(t)
 	rules, scoped := auth.EnvRoutes(), auth.ScopedRoutes()
 	toks := map[string]string{
@@ -152,6 +154,7 @@ func TestEnvLimitedPersonCannotTouchProduction(t *testing.T) {
 // limited to other ones does not.
 func TestEnvLimitedPersonReachesTheirEnvironments(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	for _, user := range []string{"member", "nonprod", "mixed"} {
 		g, _ := personRig(t)
 		for _, c := range envReachable {

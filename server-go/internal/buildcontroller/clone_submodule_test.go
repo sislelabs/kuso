@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // Submodules are part of the source: a build that silently drops them
@@ -26,6 +27,7 @@ import (
 // SSH URLs count too: they are fetched over https (deploy-8).
 func TestCloneScript_FetchesSubmodules(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git not installed")

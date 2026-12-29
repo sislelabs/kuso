@@ -17,6 +17,7 @@ import (
 	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // Kuso names a service's objects by concatenation, so in the home namespace
@@ -27,6 +28,7 @@ import (
 // alpha's or change an object of alpha's.
 func TestCollidingNamesNeverReachAnotherProject(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	g, d := personRig(t)
 	ctx := t.Context()
 	if _, err := d.ExecContext(ctx, `INSERT INTO "User" (id, username, email, password, "isActive", provider, "createdAt", "updatedAt")

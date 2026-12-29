@@ -16,6 +16,7 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // movedBranchServer serves a bare repo whose main has moved one commit
@@ -67,6 +68,7 @@ func movedBranchServer(t *testing.T) (url, oldSHA string) {
 // script must fetch that one commit instead of unshallowing the history.
 func TestCloneScript_MovedBranchFetchesSHAShallow(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	url, sha := movedBranchServer(t)
 	b := baseBuild()
 	b.Spec.GithubInstallationID = 0

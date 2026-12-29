@@ -13,6 +13,7 @@ import (
 // takes about half a second to assess each new executable on its first run.
 func Stub(t testing.TB, path, script string) {
 	t.Helper()
+	SkipUnderRace(t)
 	interpreter, body, ok := strings.Cut(strings.TrimPrefix(script, "#!"), "\n")
 	if !ok || !strings.HasPrefix(script, "#!/") {
 		t.Fatalf("stub %s does not start with an interpreter: %q", path, script)

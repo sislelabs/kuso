@@ -25,6 +25,7 @@ import (
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/runs"
+	"kuso/server/internal/testsh"
 )
 
 const matrixEditorCmd = "editor-cmd"
@@ -117,6 +118,7 @@ func assertNoEditorCodeHoldsSecrets(t *testing.T, k *kube.Client, after string) 
 // without listing it here.
 func TestEditorWorkloadsNeverGainSecrets(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed-matrix", "p1", db.ProjectRoleEditor)
 	claims := &auth.Claims{UserID: "ed-matrix", Username: "ed"}

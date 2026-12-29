@@ -1,6 +1,7 @@
 package http
 
 import (
+	"kuso/server/internal/testsh"
 	"net/http"
 	"regexp"
 	"strings"
@@ -10,6 +11,7 @@ import (
 // An empty list for a mistyped project reads as "nothing is wrong".
 func TestReadsOfAMissingProjectAre404(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	g, d, _ := binRig(t)
 	// A viewer of every project, by their instance role.
 	owner := g.session(t, "owner", nil)

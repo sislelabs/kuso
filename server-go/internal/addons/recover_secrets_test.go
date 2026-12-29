@@ -23,6 +23,7 @@ import (
 
 	"kuso/server/internal/helmrelease"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 func releaseSecret(t *testing.T, name, chart string, secs ...*corev1.Secret) *corev1.Secret {
@@ -329,6 +330,7 @@ func TestReattach_WithoutTheSecret(t *testing.T) {
 // chart can generate again: two renders of a new addon differ only there.
 func TestCredentials_CoverEveryKind(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	if _, err := exec.LookPath("helm"); err != nil {
 		t.Skip("helm not found on PATH")
 	}

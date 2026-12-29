@@ -15,6 +15,7 @@ import (
 	"kuso/server/internal/db"
 	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // Every field that can hold a credential carries a marker, and every GET
@@ -22,6 +23,7 @@ import (
 // an editor reads back masked and sends again must keep the stored value.
 func TestReadsWithoutSecretsReadShowNoCredential(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	d := dbtest.Open(t)
 	d.EvictAllTenancy()
 	g := newEnvScopeRigDB(t, d)

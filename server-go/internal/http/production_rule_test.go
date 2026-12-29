@@ -11,10 +11,12 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/testsh"
 )
 
 func TestProductionRule(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	const prodCode = "production_admin_required"
 	type req struct {
 		who, method, path, body string
@@ -238,6 +240,7 @@ func TestProductionRuleImageRevert(t *testing.T) {
 // answer for a path of production's.
 func TestProductionRuleKeepsProductionHosts(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	for _, c := range []struct {
 		method, path, body string
 		refused            bool

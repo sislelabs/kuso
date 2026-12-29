@@ -9,6 +9,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // publicEnv names ride the BuildArgs channel with the __KUSO_RUNTIME_<KEY>__
@@ -63,6 +64,7 @@ func TestPublicEnvOnlyStillReachesEveryStrategy(t *testing.T) {
 // first environment's value is inlined into every environment's bundle.
 func TestStaticBuildSeesPublicEnvSentinelOverBuildEnv(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	requireTools(t, "sh")
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		Strategy: "static",

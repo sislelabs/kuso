@@ -4,6 +4,7 @@ import (
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/hex"
+	"kuso/server/internal/testsh"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -15,6 +16,7 @@ import (
 // and the key must not be an argument of any process.
 func TestPITRMac(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	lib, err := filepath.Abs("../../../operator/helm-charts/kusoaddon/files/pitr-lib.sh")
 	if err != nil {
 		t.Fatal(err)

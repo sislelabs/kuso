@@ -11,6 +11,7 @@ import (
 
 	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // ISO-1: a RUN that mounts a secret is cached by the secret's id, not its
@@ -62,6 +63,7 @@ func TestSecretMountScope(t *testing.T) {
 
 func TestSecretScopeDockerfile(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	requireTools(t, "sh", "awk", "grep")
 	const m = "--mount=type=secret,id=kuso-scope-s,required=false,target=/run/secrets/kuso-scope-s"
 	for _, c := range []struct{ name, in, want string }{

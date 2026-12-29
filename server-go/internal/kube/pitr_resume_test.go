@@ -1,6 +1,7 @@
 package kube
 
 import (
+	"kuso/server/internal/testsh"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -24,6 +25,7 @@ func shellFunc(t *testing.T, script, name string) string {
 // because its window promises a time that can't be restored.
 func TestPITRResume_NewestSegmentGone(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")

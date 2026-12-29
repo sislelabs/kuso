@@ -11,6 +11,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 func envMap(env []corev1.EnvVar) map[string]string {
@@ -110,6 +111,7 @@ func TestCredentialLiteralRoutedAsBuildSecret(t *testing.T) {
 
 func TestNixpacksSecretMountScript(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	requireTools(t, "bash", "awk")
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, ".nixpacks"), 0o755); err != nil {

@@ -20,6 +20,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
+	"kuso/server/internal/testsh"
 )
 
 // importHandler returns an ExportHandler wired just enough to get past
@@ -109,6 +110,7 @@ func TestImport_OversizeEntryRejected(t *testing.T) {
 
 func TestImport_DecompressionBudgetEnforced(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	// Each entry stays under the per-entry cap, but the total blows the
 	// decompressed budget (5 × 15 MiB = 75 MiB > 64 MiB).
 	entries := map[string][]byte{}

@@ -11,11 +11,22 @@ import (
 	"testing"
 )
 
+// SkipUnderRace skips a test that gives the race detector nothing to look at:
+// it runs a script, or sends one request after another. The same test runs in
+// the build without -race.
+func SkipUnderRace(t testing.TB) {
+	t.Helper()
+	if underRace {
+		t.Skip("nothing concurrent here; runs without -race")
+	}
+}
+
 // Command returns an exec.Cmd running script under a pipefail-capable shell
 // (bash, else busybox sh), with flags (e.g. "-n") before "-c". It skips the
 // test when neither is installed.
 func Command(t testing.TB, script string, flags ...string) *exec.Cmd {
 	t.Helper()
+	SkipUnderRace(t)
 	args := append(append([]string{}, flags...), "-c", script)
 	if p, err := exec.LookPath("bash"); err == nil {
 		return exec.Command(p, args...)

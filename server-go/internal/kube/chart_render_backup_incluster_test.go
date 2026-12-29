@@ -135,6 +135,7 @@ func runInClusterBackup(t *testing.T, script, nc, psql string, replace ...string
 // dumps neither it nor one that may still be in use.
 func TestInClusterPostgresBackup_DrillDatabases(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	psql, err := exec.LookPath("psql")
 	if err != nil {
 		t.Skip("no psql")

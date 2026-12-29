@@ -11,6 +11,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/testsh"
 )
 
 // Who may do what with a sandbox, through the real router: editors (and
@@ -19,6 +20,7 @@ import (
 // only when they ask for it. A refused request changes nothing.
 func TestSandboxAccess(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	const base = "/api/projects/alpha/sandboxes"
 	qa := &auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa"}}
 	read := &auth.TokenScope{Access: auth.AccessRead, Projects: []string{"alpha"}}

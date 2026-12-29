@@ -217,9 +217,6 @@ func (f *fixture) measure(t *testing.T, run func(ctx context.Context, project st
 // project of its own, next to 1,500 environments. A write that decodes the
 // cluster allocates over 40 MB, and 20 of them killed a 768Mi server (S4-01).
 func TestWritePathsStayWithinMemory(t *testing.T) {
-	if testing.Short() {
-		t.Skip("seeds a full cluster")
-	}
 	f := newFixture(t)
 	two := 2
 	ops := []struct {

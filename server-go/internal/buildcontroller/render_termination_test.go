@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+	"kuso/server/internal/testsh"
 )
 
 // The pushed digest goes to the file the kubelet reads as the termination
@@ -15,6 +16,7 @@ import (
 // Permission denied" and the digest never reached kuso-server that way.
 func TestBuildkitScript_WritesTheKubeletTerminationLog(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	c := renderBuildkitContainer(baseBuild(), "dockerfile", corev1.ResourceRequirements{}, testBuildkitHost)
 	if p := c.TerminationMessagePath; p != "" && p != corev1.TerminationMessagePathDefault {
 		t.Fatalf("container sets terminationMessagePath %q", p)

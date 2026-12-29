@@ -3,6 +3,7 @@ package kube
 import (
 	"bufio"
 	"io"
+	"kuso/server/internal/testsh"
 	"net"
 	"os"
 	"os/exec"
@@ -17,6 +18,7 @@ import (
 // on anything less: what it writes is stored as a good backup.
 func TestRedisSnapshotClient(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 not on PATH")

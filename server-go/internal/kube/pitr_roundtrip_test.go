@@ -141,7 +141,8 @@ func newPITRLab(t *testing.T, major string, appRole, tls bool) *pitrLab {
 	write("etc/s3/bucket", "backups")
 
 	l.must("run", "-d", "--name", l.id+"-s3", "--network", l.id, "-e", "MINIO_ROOT_USER=rootuser", "-e", "MINIO_ROOT_PASSWORD=rootpassword", minioImage, "server", "/data")
-	l.mc("mc mb s3/backups >/dev/null")
+	l.must("run", "-d", "--name", l.id+"-mc", "--network", l.id, "-e", "HOME=/tmp", "--entrypoint", "sleep", mcImage, "3600")
+	l.mc("for i in $(seq 1 120); do mc alias set s3 http://" + l.id + "-s3:9000 rootuser rootpassword >/dev/null 2>&1 && break; sleep 0.5; done; mc mb s3/backups >/dev/null")
 
 	env := []string{"-e", "POSTGRES_DB=" + l.dbName, "-e", "PGDATA=/var/lib/postgresql/data/pgdata", "-e", "POSTGRES_USER=" + l.admin(), "-e", "POSTGRES_PASSWORD=src-admin-pw"}
 	args := append([]string{"create", "--name", l.id + "-db", "--network", l.id, "-v", l.id + "-data:/var/lib/postgresql/data"}, env...)
@@ -177,7 +178,7 @@ func (l *pitrLab) waitReady(c string) {
 			out, _ := l.run("logs", "--tail", "30", c)
 			l.t.Fatalf("%s never came up:\n%s", c, out)
 		}
-		time.Sleep(500 * time.Millisecond)
+		time.Sleep(200 * time.Millisecond)
 	}
 }
 
@@ -200,8 +201,7 @@ func (l *pitrLab) dbNow() time.Time {
 
 func (l *pitrLab) mc(sh string) string {
 	l.t.Helper()
-	return l.must("run", "--rm", "--network", l.id, "-e", "HOME=/tmp", "--entrypoint", "sh", mcImage, "-c",
-		"for i in $(seq 1 60); do mc alias set s3 http://"+l.id+"-s3:9000 rootuser rootpassword >/dev/null 2>&1 && break; sleep 1; done; set -e\n"+sh)
+	return l.must("exec", l.id+"-mc", "sh", "-c", "set -e\n"+sh)
 }
 
 // start creates a container from the backup or postgres image, copies the
@@ -237,7 +237,7 @@ func (l *pitrLab) archiver(extra ...string) string {
 	l.start(name, testsh.BackupImageRef, append([]string{
 		"PROJECT=alpha", "ADDON=alpha-db", "POSTGRES_HOST=" + l.id + "-db", "PG_MAJOR=" + l.major, "PGSSLMODE_WANT=" + ssl,
 		"ADMIN_USER=" + l.admin(), "ADMIN_PASSWORD_FILE=/pitr/admin/password", "PITR_SECRET_DIR=/pitr/role", "KEY_FILE=/pitr/key/key",
-		"S3_DIR=/pitr/s3", "RETENTION_DAYS=14", "SLOT_KEEP_MB=1024", "TICK=1", "MARK_EVERY=3", "OWNER_UID=uid-1",
+		"S3_DIR=/pitr/s3", "RETENTION_DAYS=14", "SLOT_KEEP_MB=1024", "TICK=1", "MARK_EVERY=1", "OWNER_UID=uid-1",
 	}, extra...), []string{l.id + "-spool:/spool"}, "/scripts/pitr-archive.sh")
 	return name
 }
@@ -281,7 +281,7 @@ func (l *pitrLab) waitFor(what string, ok func() bool) {
 			}
 			l.t.Fatalf("timed out waiting for %s\n%s\nstatus: %s", what, logs, l.obj("status.json"))
 		}
-		time.Sleep(time.Second)
+		time.Sleep(250 * time.Millisecond)
 	}
 }
 

@@ -61,6 +61,7 @@ func gunzipOK(b []byte) bool {
 
 func TestStreamGzipCommand_FailBeforeOutputIsHTTPError(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	resp, body := serveDump(t, `echo 'pg_dump: error: could not translate host name "e2e-db"' >&2; exit 1`)
 	if resp.StatusCode < 400 {
 		t.Fatalf("status = %d, want an error status (body %q)", resp.StatusCode, body)
@@ -72,6 +73,7 @@ func TestStreamGzipCommand_FailBeforeOutputIsHTTPError(t *testing.T) {
 
 func TestStreamGzipCommand_FailMidStreamIsVisible(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	resp, body := serveDump(t, `echo 'CREATE TABLE a();'; echo boom >&2; exit 1`)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d, want 200 (failure happened after headers)", resp.StatusCode)
@@ -86,6 +88,7 @@ func TestStreamGzipCommand_FailMidStreamIsVisible(t *testing.T) {
 
 func TestStreamGzipCommand_SuccessHasOKTrailerAndValidGzip(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	resp, body := serveDump(t, `echo 'CREATE TABLE a();'`)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("status = %d", resp.StatusCode)

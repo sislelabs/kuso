@@ -40,6 +40,7 @@ import (
 	"kuso/server/internal/runs"
 	"kuso/server/internal/secrets"
 	"kuso/server/internal/spec"
+	"kuso/server/internal/testsh"
 )
 
 type envScopeRig struct {
@@ -315,6 +316,7 @@ func fill(pattern string, vars map[string]string) string {
 // refusal and no change in the cluster.
 func TestEnvLimitedTokenCannotTouchProduction(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	g := newEnvScopeRigDB(t, &db.DB{})
 	rules := auth.EnvRoutes()
 	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa", "staging"}})

@@ -1,6 +1,7 @@
 package buildcontroller
 
 import (
+	"kuso/server/internal/testsh"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 // hints (exec-4).
 func TestEnvDetectScript_ReadsExportAndLastLine(t *testing.T) {
 	t.Parallel()
+	testsh.SkipUnderRace(t)
 	requireTools(t, "sh", "rg", "jq")
 	ws := t.TempDir()
 	src := filepath.Join(ws, "src")

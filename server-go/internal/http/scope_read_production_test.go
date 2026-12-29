@@ -7,6 +7,7 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	"kuso/server/internal/testsh"
 )
 
 // A token limited to qa and staging that also reads production answers
@@ -14,6 +15,7 @@ import (
 // other route that names production: each write, variable values and
 // secrets, SQL and the shell. Its own environments keep their writes.
 func TestReadProductionTokenOnlyReadsProduction(t *testing.T) {
+	testsh.SkipUnderRace(t)
 	g := newEnvScopeRigWith(t, &db.DB{}, shellDefault(t))
 	rules := auth.EnvRoutes()
 	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa", "staging"}, ReadProduction: true})
