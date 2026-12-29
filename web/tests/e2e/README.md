@@ -34,4 +34,4 @@ That's the floor. Anything authenticated needs a live cluster (or a fake API ser
 
 ## CI
 
-The web job in `.github/workflows/test.yml` runs every spec with the runner's own Chrome after building the export. The axe tests skip there.
+The `web-e2e` jobs in `.github/workflows/test.yml` run every spec between them with the runner's own Chrome after building the export. The axe tests skip there.

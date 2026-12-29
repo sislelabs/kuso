@@ -79,7 +79,7 @@ step "audit (gofmt, shellcheck, install scripts, sandbox drift)" hack/ci/audit.s
 # it and rewrite this repo's index, HEAD and core.bare.
 go_module() { # go_module <dir>
   ( unset GIT_DIR GIT_INDEX_FILE GIT_WORK_TREE GIT_COMMON_DIR GIT_PREFIX
-    cd "$1" && go vet ./... && go build ./... && go test ./... -count=1 )
+    cd "$1" && go vet ./... && go build ./... && GOGC=400 go test -vet=off ./... -count=1 )
 }
 
 if touched 'server-go/'; then
