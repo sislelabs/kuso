@@ -83,6 +83,13 @@ func inversePatch(req PatchServiceRequest, cur kube.KusoServiceSpec) (PatchServi
 			out.Repo.InstallationID = cur.Github.InstallationID
 		}
 	}
+	if req.PrivateSubmodules != nil || req.Repo != nil && cur.Repo != nil && len(cur.Repo.PrivateSubmodules) > 0 {
+		list := []string{}
+		if cur.Repo != nil {
+			list = append(list, cur.Repo.PrivateSubmodules...)
+		}
+		out.PrivateSubmodules = &list
+	}
 	if req.Previews != nil {
 		out.Previews = &PatchPreviewsRequest{Clear: cur.Previews == nil}
 		if p := cur.Previews; p != nil {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"strings"
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
@@ -96,4 +97,33 @@ func (h *ProjectsHandler) requireRepoBound(ctx context.Context, w http.ResponseW
 		}
 	}
 	return true
+}
+
+// requireSubmodulesBound is requireRepoBound for the repos a service's builds
+// may fetch as private submodules: their files end up in an image, so naming
+// one is reading it.
+func (h *ProjectsHandler) requireSubmodulesBound(ctx context.Context, w http.ResponseWriter, project, service string, repos *[]string) bool {
+	if repos == nil || len(*repos) == 0 {
+		return true
+	}
+	svc, err := h.Svc.GetService(ctx, project, service)
+	if err != nil {
+		h.fail(w, "repo binding", err)
+		return false
+	}
+	have := map[string]bool{}
+	host := ""
+	if svc.Spec.Repo != nil {
+		host, _, _ = strings.Cut(kube.RepoIdentity(svc.Spec.Repo.URL), "/")
+		for _, r := range svc.Spec.Repo.PrivateSubmodules {
+			have[r] = true
+		}
+	}
+	var urls []string
+	for _, r := range *repos {
+		if !have[r] {
+			urls = append(urls, "https://"+host+"/"+strings.Trim(r, "/"))
+		}
+	}
+	return h.requireRepoBound(ctx, w, project, urls, nil)
 }

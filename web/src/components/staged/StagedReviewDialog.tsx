@@ -78,6 +78,7 @@ const PATCH_LABEL: Record<string, string> = {
   snapshotBeforeDeploy: "Snapshot before deploy",
   command: "Start command",
   stopGraceSeconds: "Time to finish",
+  privateSubmodules: "Private submodules",
   buildArgs: "Build args",
   publicEnv: "Public env",
   static: "Static build",

@@ -74,7 +74,8 @@ type TokenMinter interface {
 // TokenMinter also satisfies it, ensureCloneTokenSecret mints a token
 // scoped to just (owner, repo) instead of the whole installation.
 type RepoScopedTokenMinter interface {
-	MintRepoScopedToken(ctx context.Context, installationID int64, owner, repo string) (string, error)
+	// also names more repos of owner the token may read.
+	MintRepoScopedToken(ctx context.Context, installationID int64, owner, repo string, also ...string) (string, error)
 }
 
 // InstallationResolver looks up which GitHub App installation has
@@ -1246,7 +1247,17 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	// token and write the secret BEFORE creating the CR so the operator's
 	// helm render finds it the moment the Job pod schedules.
 	tokenOwner, tokenRepo := splitGithubURL(repoURL)
-	if err := s.ensureCloneTokenSecret(ctx, ns, buildName, installationID, tokenOwner, tokenRepo, svcCR.Spec.Repo); err != nil {
+	// Carry provider + tokenSecret onto the build CR so the clone
+	// init container knows GitHub vs GitLab and where the GitLab
+	// token lives. Dropping these would make a GitLab private clone
+	// fall back to a token-less (and thus failing) clone.
+	buildRepo := &kube.KusoRepoRef{URL: repoURL, Path: repoPath, Provider: repoProviderOf(svcCR), TokenSecret: repoTokenSecretOf(svcCR)}
+	// A pull request's .gitmodules is its author's, who may not be able to
+	// read these repos.
+	if previewTarget == "" && !req.DryRun && svcCR.Spec.Repo != nil {
+		buildRepo.PrivateSubmodules = svcCR.Spec.Repo.PrivateSubmodules
+	}
+	if err := s.ensureCloneTokenSecret(ctx, ns, buildName, installationID, tokenOwner, tokenRepo, buildRepo); err != nil {
 		return nil, false, fmt.Errorf("clone token secret: %w", err)
 	}
 	// Ensure the per-service build cache PVC exists. Kept best-effort:
@@ -1305,7 +1316,9 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	if manual && !syntheticRef {
 		annos[annRefFromBranch] = "true"
 	}
-	if refOnBranch {
+	// A fork's commit is served by the repo's own URL, so one that gets the
+	// private submodules must be on the branch whoever asks for it.
+	if refOnBranch || len(buildRepo.PrivateSubmodules) > 0 && shaRE.MatchString(sha) {
 		annos[AnnRefOnBranch] = "true"
 	}
 	annos[annImageTag] = ImageTag(tagRef)
@@ -1326,15 +1339,11 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		}
 	}
 	spec := kube.KusoBuildSpec{
-		Project: project,
-		Service: fqn,
-		Ref:     sha,
-		Branch:  branch,
-		// Carry provider + tokenSecret onto the build CR so the clone
-		// init container knows GitHub vs GitLab and where the GitLab
-		// token lives. Dropping these would make a GitLab private clone
-		// fall back to a token-less (and thus failing) clone.
-		Repo:                 &kube.KusoRepoRef{URL: repoURL, Path: repoPath, Provider: repoProviderOf(svcCR), TokenSecret: repoTokenSecretOf(svcCR)},
+		Project:              project,
+		Service:              fqn,
+		Ref:                  sha,
+		Branch:               branch,
+		Repo:                 buildRepo,
 		GithubInstallationID: installationID,
 		Strategy:             strategy,
 		Dockerfile:           svcCR.Spec.Dockerfile,

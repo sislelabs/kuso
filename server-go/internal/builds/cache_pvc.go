@@ -39,14 +39,20 @@ func (s *Service) ensureCloneTokenSecret(ctx context.Context, ns, buildName stri
 		login = l
 	}
 	if s.Tokens != nil && installationID > 0 {
-		// Only ever a token scoped to the one repo being built: a build pod
-		// runs untrusted code, so its clone credential must not reach sibling
-		// repos. No installation-wide fallback.
+		// Only ever a token scoped to the one repo being built, and the
+		// submodule repos the service names: a build pod runs untrusted code,
+		// so its clone credential must not reach other repos. No installation-wide fallback.
 		rs, ok := s.Tokens.(RepoScopedTokenMinter)
 		if !ok || owner == "" || repo == "" {
 			return fmt.Errorf("mint clone token: cannot scope a token to %s/%s", owner, repo)
 		}
-		t, err := rs.MintRepoScopedToken(ctx, installationID, owner, repo)
+		var also []string
+		if repoRef != nil {
+			for _, r := range repoRef.PrivateSubmodules {
+				also = append(also, strings.TrimPrefix(r, r[:strings.IndexByte(r, '/')+1]))
+			}
+		}
+		t, err := rs.MintRepoScopedToken(ctx, installationID, owner, repo, also...)
 		if err != nil {
 			return fmt.Errorf("mint repo-scoped token: %w", err)
 		}

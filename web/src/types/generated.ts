@@ -266,6 +266,7 @@ export interface PatchServiceRequest {
   volumes?: VolumePatch[];
   resources?: Record<string, unknown>;
   repo?: PatchRepoRequest;
+  privateSubmodules?: string[];
   previews?: PatchPreviewsRequest;
   dependencyUpdates?: DependencyUpdatesPatch;
   static?: ServiceStatic;
@@ -345,6 +346,7 @@ export interface KusoRepoRef {
   path?: string;
   provider?: string;
   tokenSecret?: string;
+  privateSubmodules?: string[];
 }
 
 export interface KusoProjectGithubSpec {

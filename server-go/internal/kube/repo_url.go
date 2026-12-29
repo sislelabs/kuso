@@ -1,8 +1,10 @@
 package kube
 
 import (
+	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -107,6 +109,37 @@ func RepoURLEchoesRedacted(stored, incoming string) bool {
 	}
 	m := repoUserinfoRe.FindStringSubmatch(stored)
 	return m != nil && m[1]+m[3] == incoming
+}
+
+var submodulePathRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)+$`)
+
+// SubmoduleRepos checks the repos a build of repoURL may fetch as private
+// submodules and returns them as "owner/name", sorted. They must have the
+// owner of repoURL: the clone token is that owner's.
+func SubmoduleRepos(repoURL string, repos []string) ([]string, error) {
+	if len(repos) > 20 {
+		return nil, fmt.Errorf("at most 20 private submodule repositories, got %d", len(repos))
+	}
+	_, own, _ := strings.Cut(RepoIdentity(repoURL), "/")
+	owner, _, ok := strings.Cut(own, "/")
+	if !ok && len(repos) > 0 {
+		return nil, fmt.Errorf("private submodules need a repository on a git host")
+	}
+	var out []string
+	for _, r := range repos {
+		r = strings.TrimSuffix(strings.Trim(strings.TrimSpace(r), "/"), ".git")
+		if !submodulePathRe.MatchString(r) || strings.Contains(r, "..") {
+			return nil, fmt.Errorf("%q is not a repository: write owner/name", r)
+		}
+		if first, _, _ := strings.Cut(r, "/"); !strings.EqualFold(first, owner) {
+			return nil, fmt.Errorf("%s belongs to another owner than the service's repository (%s), whose token can't read it", r, owner)
+		}
+		if !strings.EqualFold(r, own) && !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
 }
 
 // RepoIdentity reduces a git remote to a comparable host/path key

@@ -67,6 +67,14 @@ spec:
                       type: string
                     tokenSecret:
                       type: string
+                    privateSubmodules:
+                      type: array
+                      maxItems: 20
+                      description: >-
+                        Repositories ("owner/name") of the same owner whose
+                        private submodules a build may fetch with the clone
+                        token. Never used for pull request builds.
+                      items: { type: string }
                 # branch + commit SHA. Both stored — the SHA is the immutable
                 # truth (image tag), the branch is the human label.
                 ref:

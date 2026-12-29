@@ -718,7 +718,7 @@ var settingTools = map[string]string{
 // accepts exactly these.
 var settingNames = []string{
 	"autoDeployPaused", "buildArgs", "buildpacks", "command", "dependencyUpdates", "displayName", "dockerfile", "healthcheck", "image",
-	"internal", "placement", "platformApiEgress", "port", "previews", "privateEgress", "publicEnv", "release", "repo", "requestLimits",
+	"internal", "placement", "platformApiEgress", "port", "previews", "privateEgress", "privateSubmodules", "publicEnv", "release", "repo", "requestLimits",
 	"resources", "runtime", "scale", "securityContext", "sleep", "snapshotBeforeDeploy", "static", "stopGraceSeconds", "strictBuildSecrets", "tcpLiveness",
 	"uptime", "waitForCI", "watchPaths",
 }

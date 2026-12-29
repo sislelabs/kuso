@@ -293,6 +293,9 @@ func (s *state) serviceWorkload(svc *kube.KusoService) (Workload, error) {
 		projects.ExecFieldRelease:     releaseCmd(sp.Release),
 		projects.ExecFieldFromService: sp.FromService,
 	}}
+	if sp.Repo != nil {
+		w.Code[projects.ExecFieldSubmodules] = strings.Join(sp.Repo.PrivateSubmodules, " ")
+	}
 	if sp.Image != nil && sp.Image.Repository != "" {
 		w.Code[projects.ExecFieldImage] = sp.Image.Repository + ":" + sp.Image.Tag
 	}

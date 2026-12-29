@@ -2978,6 +2978,10 @@ type PatchServiceRequest struct {
 	// new repo is private and behind a different GitHub App
 	// installation than the original.
 	Repo *PatchRepoRequest `json:"repo,omitempty"`
+	// PrivateSubmodules replaces the repos ("owner/name", same owner as the
+	// service's) whose private submodules its builds may fetch. nil leaves
+	// them, [] allows none.
+	PrivateSubmodules *[]string `json:"privateSubmodules,omitempty"`
 	// Previews carries the per-service preview opt-out. Set
 	// {"disabled": true} to skip PR previews for this service even
 	// when the project toggle is on. Send {"disabled": false} or
@@ -3477,6 +3481,19 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 				newEffBranch = svc.Spec.Repo.DefaultBranch
 			}
 		}
+		if req.PrivateSubmodules != nil {
+			if svc.Spec.Repo == nil || svc.Spec.Repo.URL == "" {
+				if len(*req.PrivateSubmodules) > 0 {
+					return fmt.Errorf("%w: private submodules need a service that builds from a git repository", ErrInvalid)
+				}
+			} else {
+				list, err := kube.SubmoduleRepos(svc.Spec.Repo.URL, *req.PrivateSubmodules)
+				if err != nil {
+					return fmt.Errorf("%w: %s", ErrInvalid, err.Error())
+				}
+				svc.Spec.Repo.PrivateSubmodules = list
+			}
+		}
 		if req.Volumes != nil {
 			if err := patchVolumes(svc, *req.Volumes); err != nil {
 				return err
@@ -3854,6 +3871,12 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 		// answers 401, so a token must not follow the repo elsewhere.
 		if svc.Spec.Repo != nil && sameRepoHost(svc.Spec.Repo.URL, effURL) && !dropsTLS(svc.Spec.Repo.URL, effURL) {
 			ref.TokenSecret = svc.Spec.Repo.TokenSecret
+		}
+		// Kept only while they are still the same owner's.
+		if svc.Spec.Repo != nil && sameRepoHost(svc.Spec.Repo.URL, effURL) {
+			if list, err := kube.SubmoduleRepos(effURL, svc.Spec.Repo.PrivateSubmodules); err == nil {
+				ref.PrivateSubmodules = list
+			}
 		}
 		// A newly-supplied token was stored before the retry loop;
 		// point the ref at that Secret.

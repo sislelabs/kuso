@@ -68,6 +68,12 @@ export function extraServicePatch(
   if (state.snapshotBeforeDeploy !== base.snapshotBeforeDeploy) {
     body.snapshotBeforeDeploy = state.snapshotBeforeDeploy;
   }
+  if (state.privateSubmodules !== base.privateSubmodules) {
+    const repos = state.privateSubmodules.split(/[\s,]+/).filter(Boolean);
+    const bad = repos.find((r) => !/^[\w.-]+(\/[\w.-]+)+$/.test(r));
+    if (bad) return { error: `Private submodules: "${bad}" is not a repository, write owner/name` };
+    body.privateSubmodules = repos;
+  }
   if (state.stopGrace !== base.stopGrace) {
     const seconds = Number(state.stopGrace.trim() || "0");
     if (!Number.isInteger(seconds) || seconds < 0 || seconds > 600) {

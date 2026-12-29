@@ -40,6 +40,7 @@ export interface FormState {
   repoURL: string;
   repoBranch: string;
   repoPath: string;
+  privateSubmodules: string;
   repoInstallationID: number; // 0 = unchanged / inherit
   // repoProvider is the git-host override. "" = auto (server infers from
   // the URL host: gitlab.* → gitlab, else github). "github" | "gitlab"
@@ -224,6 +225,7 @@ export function fromSvc(svc?: KusoService): FormState {
     repoURL: repo?.url ?? "",
     repoBranch: repo?.defaultBranch ?? "",
     repoPath: repo?.path && repo.path !== "." ? repo.path : "",
+    privateSubmodules: (repo?.privateSubmodules ?? []).join(", "),
     repoInstallationID: ghSpec?.installationId ?? 0,
     repoProvider,
     // Write-only — never returned by the server, so always blank on load.

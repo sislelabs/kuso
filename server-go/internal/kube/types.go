@@ -242,6 +242,9 @@ type KusoRepoRef struct {
 	// into the clone container. Name of the Secret in the project ns; the
 	// token lives under RepoTokenSecretKey.
 	TokenSecret string `json:"tokenSecret,omitempty"`
+	// PrivateSubmodules are the repos ("owner/name", same owner) a build may
+	// fetch as submodules with the clone token. Services and builds only.
+	PrivateSubmodules []string `json:"privateSubmodules,omitempty"`
 }
 
 type KusoProjectGithubSpec struct {

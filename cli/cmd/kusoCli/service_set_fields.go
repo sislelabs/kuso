@@ -49,6 +49,8 @@ var (
 	serviceSetHCLivenessPath    string
 	serviceSetHCLivenessFails   int32
 	serviceSetStopGrace         int
+	serviceSetSubmodules        []string
+	serviceSetSubmodulesClear   bool
 	serviceSetGuard             string
 	serviceSetVerifyWindow      string
 	serviceSetVerifyChecks      []string
@@ -91,6 +93,8 @@ func addServiceSetFieldFlags(cmd *cobra.Command) {
 	f.StringVar(&serviceSetHCLivenessPath, "healthcheck-liveness-path", "", "path whose failure restarts the pod, when it isn't the health-check path ('' = the same one); pick one that doesn't ask the database")
 	f.Int32Var(&serviceSetHCLivenessFails, "healthcheck-liveness-failure-threshold", 0, "failed probes before a pod is restarted (max 120; a service's first health check gets 2 minutes' worth)")
 	f.IntVar(&serviceSetStopGrace, "stop-grace", 0, "seconds a pod may finish its work after SIGTERM on a deploy or node drain (max 600, 0 = the default 30); rolls the pods")
+	f.StringArrayVar(&serviceSetSubmodules, "private-submodule", nil, "private repository OWNER/NAME builds may fetch as a submodule, repeatable, replaces the list; same owner as the service's repo, never used for pull request builds")
+	f.BoolVar(&serviceSetSubmodulesClear, "private-submodules-clear", false, "let builds fetch public submodules only")
 	f.StringVar(&serviceSetGuard, "guard", "", "go back to the version before when a deploy check regresses (on|off); never after a release hook ran")
 	f.StringVar(&serviceSetVerifyWindow, "verify-window", "", "how long the deploy check watches a new version, 30s to 30m ('' = 2m)")
 	f.StringArrayVar(&serviceSetVerifyChecks, "verify-check", nil, "HTTP check a new version must pass: PATH[=STATUS][#TEXT], e.g. /checkout=200#Add to cart; repeatable, replaces the list")
@@ -226,6 +230,13 @@ func applyServiceSetFields(cmd *cobra.Command, req *kusoApi.PatchServiceRequest,
 			return err
 		}
 		req.SnapshotBeforeDeploy = &v
+	}
+	if changed("private-submodule") && serviceSetSubmodulesClear {
+		return fmt.Errorf("--private-submodule and --private-submodules-clear are mutually exclusive")
+	}
+	if changed("private-submodule") || serviceSetSubmodulesClear {
+		list := append([]string{}, serviceSetSubmodules...)
+		req.PrivateSubmodules = &list
 	}
 	if changed("stop-grace") {
 		req.StopGraceSeconds = &serviceSetStopGrace

@@ -13,6 +13,7 @@ import (
 type recordingMinter struct {
 	wide, scoped int
 	scopedErr    error
+	also         []string
 }
 
 func (m *recordingMinter) MintInstallationToken(context.Context, int64) (string, error) {
@@ -20,8 +21,9 @@ func (m *recordingMinter) MintInstallationToken(context.Context, int64) (string,
 	return "WIDE-TOKEN", nil
 }
 
-func (m *recordingMinter) MintRepoScopedToken(context.Context, int64, string, string) (string, error) {
+func (m *recordingMinter) MintRepoScopedToken(_ context.Context, _ int64, _, _ string, also ...string) (string, error) {
 	m.scoped++
+	m.also = also
 	if m.scopedErr != nil {
 		return "", m.scopedErr
 	}
@@ -112,5 +114,35 @@ func TestCreate_ScopedMintFailureDoesNotFallBackToInstallationWide(t *testing.T)
 	}
 	if m.wide != 0 {
 		t.Errorf("fell back to an installation-wide token (%d mints)", m.wide)
+	}
+}
+
+// The repos a service names as private submodules are added to its clone
+// token, but not to that of a pull request's build.
+func TestCreate_PrivateSubmodulesWidenOnlyTheServicesOwnBuilds(t *testing.T) {
+	t.Parallel()
+	for _, preview := range []bool{false, true} {
+		svc := typedSeed(kube.GVRServices, "KusoService", &kube.KusoService{
+			ObjectMeta: metav1.ObjectMeta{Name: "alpha-web", Namespace: "kuso"},
+			Spec: kube.KusoServiceSpec{Project: "alpha", Repo: &kube.KusoRepoRef{
+				URL: "https://github.com/example/web", Path: ".", PrivateSubmodules: []string{"example/lib"}}},
+		})
+		s := fakeService(t, seedProject("alpha", "main", "https://github.com/example/alpha", 4242), svc)
+		m := &recordingMinter{}
+		s.Tokens = m
+		req := CreateBuildRequest{Ref: cloneTokenTestRef}
+		if preview {
+			req.PreviewEnv, req.Branch = "alpha-web-pr-7", "feature"
+		}
+		b, err := s.Create(context.Background(), "alpha", "web", req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if named := len(b.Spec.Repo.PrivateSubmodules) == 1 && len(m.also) == 1 && m.also[0] == "lib"; named == preview {
+			t.Errorf("preview %v: build names %v, token reads %v too", preview, b.Spec.Repo.PrivateSubmodules, m.also)
+		}
+		if !preview && b.Annotations[AnnRefOnBranch] == "" {
+			t.Error("a commit of a fork could be built with them")
+		}
 	}
 }

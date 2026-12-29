@@ -145,3 +145,15 @@ func TestSplitRepoURLCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestSubmoduleRepos(t *testing.T) {
+	got, err := SubmoduleRepos("https://github.com/Acme/web.git", []string{"acme/proto", "acme/lib.git", "acme/web", "acme/lib"})
+	if err != nil || len(got) != 2 || got[0] != "acme/lib" || got[1] != "acme/proto" {
+		t.Errorf("got %v, %v", got, err)
+	}
+	for _, bad := range []string{"other/lib", "lib", "acme/../other/lib", "acme/li'b", "https://github.com/acme/lib"} {
+		if got, err := SubmoduleRepos("https://github.com/acme/web", []string{bad}); err == nil {
+			t.Errorf("%q accepted as %v", bad, got)
+		}
+	}
+}

@@ -8,6 +8,7 @@ export const SECTION_FIELDS = {
     "repoURL",
     "repoBranch",
     "repoPath",
+    "privateSubmodules",
     "repoInstallationID",
     "repoProvider",
     "repoToken",

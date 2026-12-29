@@ -20,6 +20,7 @@ type PatchServiceRequest struct {
 	Volumes              *[]VolumePatch                `json:"volumes,omitempty"`
 	Resources            *map[string]any               `json:"resources,omitempty"`
 	Repo                 *PatchRepoRequest             `json:"repo,omitempty"`
+	PrivateSubmodules    *[]string                     `json:"privateSubmodules,omitempty"`
 	Previews             *PatchServicePreviewsRequest  `json:"previews,omitempty"`
 	DependencyUpdates    *apiv1.DependencyUpdatesPatch `json:"dependencyUpdates,omitempty"`
 	Static               *apiv1.ServiceStatic          `json:"static,omitempty"`

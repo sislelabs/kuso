@@ -125,6 +125,14 @@
                 "default": ".",
                 "type": "string"
               },
+              "privateSubmodules": {
+                "description": "Repositories (\"owner/name\") of the same owner whose private submodules a build may fetch with the clone token. Never used for pull request builds.",
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 20,
+                "type": "array"
+              },
               "provider": {
                 "type": "string"
               },

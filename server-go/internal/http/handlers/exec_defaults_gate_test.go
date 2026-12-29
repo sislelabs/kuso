@@ -29,7 +29,7 @@ import (
 // execPatchKeys says of every PATCH service field whether it can pick code.
 // A new field fails TestPatchFieldsClassified until it is listed here.
 var execPatchKeys = map[string]bool{
-	"runtime": true, "repo": true, "dockerfile": true, "image": true, "command": true,
+	"runtime": true, "repo": true, "privateSubmodules": true, "dockerfile": true, "image": true, "command": true,
 	"release": true, "static": true, "buildpacks": true, "buildArgs": true,
 	"files": true,
 
