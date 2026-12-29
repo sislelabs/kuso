@@ -3,6 +3,8 @@ package uptime
 import (
 	"testing"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"kuso/server/internal/kube"
 )
 
@@ -32,5 +34,23 @@ func TestMaintenancePausesChecks(t *testing.T) {
 	}
 	if n := len(sampleIngress([]Target{off}, res)); n != 1 {
 		t.Errorf("sample = %d, want 1", n)
+	}
+}
+
+func TestSampleIngress_LeavesSleepersAlone(t *testing.T) {
+	t.Parallel()
+	ts := BuildTargets([]kube.KusoProject{{ObjectMeta: metav1.ObjectMeta{Name: "shop"}}},
+		[]kube.KusoService{svcCR("shop", "web", func(s *kube.KusoService) { s.Spec.Sleep = &kube.KusoServiceSleep{Enabled: true} }), svcCR("shop", "api", nil)},
+		[]kube.KusoEnvironment{
+			envCR("shop", "web", func(e *kube.KusoEnvironment) { e.Spec.Host = "web.example.com" }),
+			envCR("shop", "api", func(e *kube.KusoEnvironment) { e.Spec.Host = "api.example.com" }),
+		},
+		map[string]Workload{"kuso/shop-web-production": {Exists: true, Replicas: 1}, "kuso/shop-api-production": {Exists: true, Replicas: 1}}, nil)
+	res := map[string]Result{}
+	for _, tg := range ts {
+		res[tg.Key()] = Result{OK: true}
+	}
+	if got := sampleIngress(ts, res); len(got) != 1 || got[0].Service != "api" {
+		t.Errorf("sampled %+v, want only api", got)
 	}
 }
