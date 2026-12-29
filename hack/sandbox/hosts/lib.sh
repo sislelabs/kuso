@@ -3,6 +3,8 @@
 # and releases built here.
 
 export KUSO_SANDBOX_NAME=hosts
+# On a full disk the node evicts everything, long after the run began.
+export KUSO_SANDBOX_MIN_FREE_GB="${KUSO_SANDBOX_MIN_FREE_GB:-12}"
 HOSTS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 source "${HOSTS_DIR}/../lib.sh"
 source "${SANDBOX_DIR}/smoke/common.sh"

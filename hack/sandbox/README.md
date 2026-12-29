@@ -183,7 +183,7 @@ Ubuntu servers with systemd (containers), from a release built and signed out of
 | `make e2e-failover`, `make e2e-pitr` | the smoke groups above, on a sandbox named `e2e`                |
 | `make e2e-down`    | deletes all of it                                                               |
 
-They need PyYAML for `python3` and OpenSSL 3, and take 8 GB of RAM and 15 GB of free Docker disk with nothing else running.
+They need PyYAML for `python3` and OpenSSL 3, and take 8 GB of RAM and 12 GB of free Docker disk with nothing else running.
 `KEEP=1` leaves the servers up afterwards; `docker exec -it kuso-hosts-host1 bash` gets you in.
 Logs are in `hack/sandbox/.state/hosts/`. `KUSO_HOSTS_NET=10.99.7` moves the containers to
 another /24 when 192.168.213.0/24 is taken.
