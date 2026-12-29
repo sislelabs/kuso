@@ -28,6 +28,7 @@ package runs
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -261,7 +262,9 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 	// same configured env (DATABASE_URL aliases, app URLs, feature flags, …) the
 	// real pods do — its documented contract ("Env overlays on top of the
 	// service's resolved env") and what migration/seed/script tasks expect.
-	envOverlay := mergeRunEnv(envCR.Spec.EnvVars, req.Env)
+	typed := newInputs(name)
+	command := typed.command(req.Command)
+	envOverlay := typed.env(mergeRunEnv(envCR.Spec.EnvVars, req.Env), req.Env)
 	if envCR.Spec.Image == nil || envCR.Spec.Image.Tag == "" {
 		return nil, fmt.Errorf("%w: %s env has no image yet — wait for first deploy", ErrInvalid, envLabel(envCR))
 	}
@@ -307,7 +310,7 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 		Spec: kube.KusoRunSpec{
 			Project:           project,
 			Service:           fqn,
-			Command:           append([]string{}, req.Command...),
+			Command:           command,
 			Env:               envOverlay,
 			WaitScript:        kube.CurrentWaitScript,
 			Image:             envCR.Spec.Image,
@@ -324,7 +327,14 @@ func (s *Service) Create(ctx context.Context, project, service string, req Creat
 		},
 	}
 	run.Annotations = kube.WithUnsetMounts(run.Annotations, envCR)
-	out, err := s.Kube.CreateKusoRun(ctx, ns, run)
+	if !slices.Equal(command, req.Command) {
+		shown, err := json.Marshal(redact.Argv(req.Command))
+		if err != nil {
+			return nil, fmt.Errorf("encode command: %w", err)
+		}
+		run.Annotations[AnnRunCommand] = string(shown)
+	}
+	out, err := s.createWithInputs(ctx, ns, run, typed)
 	if err != nil {
 		if apierrors.IsAlreadyExists(err) {
 			return nil, fmt.Errorf("%w: run %s already exists", ErrConflict, name)
@@ -564,15 +574,20 @@ func (s *Service) Cancel(ctx context.Context, project, name string) error {
 	// renders zero objects on the next reconcile. Same shape the
 	// builds Cancel path uses.
 	now := time.Now().UTC().Format(time.RFC3339)
-	patch := fmt.Sprintf(
-		`{"metadata":{"labels":{%q:"cancelled"},"annotations":{%q:"cancelled",%q:%q,%q:"cancelled by user"}},"spec":{"done":true}}`,
-		labelRunPhase,
-		"kuso.sislelabs.com/run-phase",
-		"kuso.sislelabs.com/run-completed-at", now,
-		"kuso.sislelabs.com/run-message",
-	)
+	patch, err := json.Marshal(map[string]any{
+		"metadata": map[string]any{
+			"labels": map[string]any{labelRunPhase: "cancelled"},
+			"annotations": map[string]any{
+				annRunPhase: "cancelled", annRunCompletedAt: now, annRunMessage: "cancelled by user", annInputs: inputsCleared,
+			},
+		},
+		"spec": blankedSpec(r),
+	})
+	if err != nil {
+		return fmt.Errorf("encode patch: %w", err)
+	}
 	if _, perr := s.Kube.Dynamic.Resource(kube.GVRRuns).Namespace(ns).
-		Patch(ctx, name, "application/merge-patch+json", []byte(patch), metav1.PatchOptions{}); perr != nil {
+		Patch(ctx, name, "application/merge-patch+json", patch, metav1.PatchOptions{}); perr != nil {
 		return fmt.Errorf("patch run cancelled: %w", perr)
 	}
 	// Delete the underlying Job. The chart names it the same as the
@@ -583,6 +598,9 @@ func (s *Service) Cancel(ctx context.Context, project, name string) error {
 		PropagationPolicy: &bg,
 	}); jerr != nil && !apierrors.IsNotFound(jerr) {
 		s.Logger.Warn("runs: delete cancelled job", "err", jerr, "run", name)
+	}
+	if err := s.dropInputs(ctx, ns, name); err != nil {
+		s.Logger.Warn("runs: cancelled", "run", name, "err", err)
 	}
 	return nil
 }

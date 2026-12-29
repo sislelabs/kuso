@@ -93,7 +93,8 @@ func (h *RunsHandler) List(w http.ResponseWriter, r *http.Request) {
 	// Nobody needs the credentials on this screen; GET one run has the full
 	// command for a caller with secrets:read.
 	for i := range out {
-		out[i].Spec.Command = redact.Argv(out[i].Spec.Command)
+		out[i].Spec.Command = redact.Argv(runs.ShownCommand(&out[i]))
+		out[i].Spec.Env = runs.ShownEnv(&out[i])
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -261,6 +262,7 @@ func (h *RunsHandler) Get(w http.ResponseWriter, r *http.Request) {
 		h.fail(w, "get", err)
 		return
 	}
+	out.Spec.Command, out.Spec.Env = runs.ShownCommand(out), runs.ShownEnv(out)
 	maskRunIfNeeded(ctx, h.DB, project, out)
 	writeJSON(w, http.StatusOK, out)
 }
