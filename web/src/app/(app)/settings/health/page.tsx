@@ -39,8 +39,11 @@ import {
   reconcileHealthQueryKey,
   useReconcileHealth,
   useRemediate,
+  useResolvePlatform,
+  type PlatformAnswer,
   type ReconcileIssue,
 } from "@/features/health";
+import { useCan, Perms } from "@/features/auth";
 import { cn } from "@/lib/utils";
 import { AppRollupSection } from "@/components/health/AppRollupSection";
 import { KubeEventsSection } from "@/components/health/KubeEventsSection";
@@ -299,10 +302,18 @@ function OrphansSection({ orphans }: { orphans: ReconcileIssue[] }) {
   );
 }
 
+const ANSWER_LABEL: Record<PlatformAnswer, string> = {
+  "keep-mine": "Keep mine",
+  "take-release": "Take the release's",
+  retry: "Try again",
+};
+
 function IssueRow({ issue }: { issue: ReconcileIssue }) {
   const [open, setOpen] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const remediate = useRemediate();
+  const resolve = useResolvePlatform();
+  const canResolve = useCan(Perms.SystemUpdate);
   const m = SEVERITY_META[issue.severity] ?? SEVERITY_META.info;
   const canAutoFix = !!issue.safe && !!issue.action;
 
@@ -396,6 +407,30 @@ function IssueRow({ issue }: { issue: ReconcileIssue }) {
                 {canAutoFix ? "What the fix does" : "Fix"}
               </div>
               <p className="text-sm leading-relaxed text-[var(--text-secondary)]">{issue.fix}</p>
+            </div>
+          )}
+          {issue.resolve && canResolve && (
+            <div className="flex flex-wrap gap-2">
+              {issue.resolve.answers.map((answer) => (
+                <Button
+                  key={answer}
+                  size="sm"
+                  variant="neutral"
+                  disabled={resolve.isPending || resolve.isSuccess}
+                  onClick={() =>
+                    issue.resolve &&
+                    resolve.mutate(
+                      { object: issue.resolve.object, answer },
+                      {
+                        onSuccess: () => toast.success("Saved. kuso applies it within a minute."),
+                        onError: (e) => toastError(e, "Couldn't save the answer"),
+                      }
+                    )
+                  }
+                >
+                  {ANSWER_LABEL[answer]}
+                </Button>
+              ))}
             </div>
           )}
           {!canAutoFix && issue.runbookCmd && (
