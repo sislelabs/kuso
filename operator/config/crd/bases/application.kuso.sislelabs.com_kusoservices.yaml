@@ -63,9 +63,10 @@ spec:
                       type: array
                       maxItems: 20
                       description: >-
-                        Repositories ("owner/name") of the same owner whose
-                        private submodules a build may fetch with the clone
-                        token. Never used for pull request builds.
+                        Repositories ("host/owner/name") whose private
+                        submodules a build may fetch with the clone token.
+                        One on another host or of another owner than the
+                        repo is ignored, and pull request builds get none.
                       items: { type: string }
                 runtime:
                   type: string

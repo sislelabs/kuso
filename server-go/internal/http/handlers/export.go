@@ -753,6 +753,9 @@ func (h *ExportHandler) Import(w http.ResponseWriter, r *http.Request) {
 	for _, s := range arch.services {
 		applyProjectRename(&s.ObjectMeta, &s.Spec.Project, renameMap)
 		rewriteServiceSecretRefs(&s.Spec, renameMap)
+		if s.Spec.Repo != nil {
+			s.Spec.Repo.PrivateSubmodules = kube.SubmodulesOf(s.Spec.Repo.URL, s.Spec.Repo.PrivateSubmodules)
+		}
 		s.OwnerReferences = owners
 		if _, err := h.Kube.CreateKusoService(ctx, ns, &s); err != nil {
 			notCreated("service "+s.Name, err)

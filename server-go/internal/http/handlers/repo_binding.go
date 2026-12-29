@@ -4,11 +4,16 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"strings"
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
 )
+
+// mayUseAnyRepo: instance admins and instance editors, who list every repo
+// the GitHub App sees anyway.
+func mayUseAnyRepo(c *auth.Claims) bool {
+	return auth.HasAny(c.Permissions, auth.PermSettingsAdmin, auth.PermProjectsCreate)
+}
 
 // requireRepoBound gates writes that point a service or project at a
 // GitHub repo or App installation. The GitHub App is instance-wide and
@@ -20,14 +25,15 @@ import (
 // (projects:create) pass: they already list every App repo through
 // /api/github/repos to create projects. Other hosts are held to the same
 // rule: a repo the project doesn't use yet picks the code its services'
-// secrets run with (SEC-1), whether or not an App token clones it.
+// secrets run with (SEC-1), whether or not an App token clones it. Private
+// submodules follow the same rule in secretflow, at the write itself.
 func (h *ProjectsHandler) requireRepoBound(ctx context.Context, w http.ResponseWriter, project string, urls []string, installationIDs []int64) bool {
 	claims, ok := auth.ClaimsFromContext(ctx)
 	if !ok {
 		writeErr(w, http.StatusUnauthorized, "unauthorized")
 		return false
 	}
-	if auth.HasAny(claims.Permissions, auth.PermSettingsAdmin, auth.PermProjectsCreate) {
+	if mayUseAnyRepo(claims) {
 		return true
 	}
 	var wantRepos []string
@@ -97,33 +103,4 @@ func (h *ProjectsHandler) requireRepoBound(ctx context.Context, w http.ResponseW
 		}
 	}
 	return true
-}
-
-// requireSubmodulesBound is requireRepoBound for the repos a service's builds
-// may fetch as private submodules: their files end up in an image, so naming
-// one is reading it.
-func (h *ProjectsHandler) requireSubmodulesBound(ctx context.Context, w http.ResponseWriter, project, service string, repos *[]string) bool {
-	if repos == nil || len(*repos) == 0 {
-		return true
-	}
-	svc, err := h.Svc.GetService(ctx, project, service)
-	if err != nil {
-		h.fail(w, "repo binding", err)
-		return false
-	}
-	have := map[string]bool{}
-	host := ""
-	if svc.Spec.Repo != nil {
-		host, _, _ = strings.Cut(kube.RepoIdentity(svc.Spec.Repo.URL), "/")
-		for _, r := range svc.Spec.Repo.PrivateSubmodules {
-			have[r] = true
-		}
-	}
-	var urls []string
-	for _, r := range *repos {
-		if !have[r] {
-			urls = append(urls, "https://"+host+"/"+strings.Trim(r, "/"))
-		}
-	}
-	return h.requireRepoBound(ctx, w, project, urls, nil)
 }

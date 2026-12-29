@@ -351,7 +351,7 @@ func renderCloneContainer(buildName string, b *kube.KusoBuild) corev1.Container 
 		}
 		defaultUser = userinfo
 		if b.Spec.Repo != nil && b.Annotations[builds.AnnPreviewEnv] == "" && b.Annotations[builds.AnnPreviewPR] == "" {
-			submoduleRepos = b.Spec.Repo.PrivateSubmodules
+			submoduleRepos = kube.SubmodulePaths(repoURL, b.Spec.Repo.PrivateSubmodules)
 		}
 		cloneCmd = fmt.Sprintf(`
 if [ -z "$KUSO_GIT_TOKEN" ]; then

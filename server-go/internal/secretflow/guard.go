@@ -34,6 +34,9 @@ type Caller struct {
 	// less for some project.
 	Production func(ctx context.Context, project string) auth.ProductionChange
 	Limited    func(ctx context.Context) bool
+	// AnyRepo reports whether the caller may have builds read a repo the
+	// project doesn't use yet. nil is no.
+	AnyRepo func(ctx context.Context) bool
 	// ProductionAddons are the addons production uses, whichever
 	// environment they belong to.
 	ProductionAddons func(ctx context.Context, project string) (map[string]bool, error)
@@ -89,11 +92,17 @@ type Refusal struct {
 	Fields []string
 	// Production is set when the write would have changed production.
 	Production error
+	// Repo is set when the write would have let builds read a repo that the
+	// project doesn't use.
+	Repo error
 }
 
 func (r *Refusal) Error() string {
 	if r.Production != nil {
 		return "forbidden: " + r.Production.Error()
+	}
+	if r.Repo != nil {
+		return "forbidden: " + r.Repo.Error()
 	}
 	return fmt.Sprintf("forbidden: changing %s requires the project admin role, because it runs code with the service's secrets or exposes them",
 		strings.Join(r.Fields, ", "))
@@ -385,6 +394,11 @@ func (g *guard) object(ctx context.Context, gvr schema.GroupVersionResource, ns 
 	project, _, _ := unstructured.NestedString(next.Object, "spec", "project")
 	if project == "" {
 		project = next.GetLabels()[kube.LabelProject]
+	}
+	if gvr == kube.GVRServices {
+		if err := g.submodules(ctx, ns, project, cur, next); err != nil {
+			return err
+		}
 	}
 	c := judged(ctx, project)
 	if c == nil {
