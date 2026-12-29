@@ -524,7 +524,7 @@ func (c *Cache) GetPod(namespace, name string) (*corev1.Pod, bool) {
 	if err != nil || p == nil {
 		return nil, false
 	}
-	return p, true
+	return c.attributed(p), true
 }
 
 // ListPodsByLabel returns every Pod (cluster-wide) whose labels match
@@ -542,7 +542,7 @@ func (c *Cache) ListPodsByLabel(sel labels.Selector) ([]*corev1.Pod, bool) {
 	if err != nil {
 		return nil, false
 	}
-	return pods, true
+	return c.attributedAll(pods), true
 }
 
 // ListPodsByInstance returns the pods in namespace carrying
@@ -559,7 +559,7 @@ func (c *Cache) ListPodsByInstance(namespace, instance string) ([]*corev1.Pod, b
 	out := make([]*corev1.Pod, 0, len(objs))
 	for _, o := range objs {
 		if p, ok := o.(*corev1.Pod); ok && p.Status.Phase != corev1.PodSucceeded && p.Status.Phase != corev1.PodFailed {
-			out = append(out, p)
+			out = append(out, c.attributed(p))
 		}
 	}
 	return out, true
@@ -875,7 +875,7 @@ func (c *Cache) OnPodChange(fn func(*corev1.Pod)) (func(), error) {
 	}
 	call := func(obj any) {
 		if p, ok := obj.(*corev1.Pod); ok {
-			fn(p)
+			fn(c.attributed(p))
 		}
 	}
 	reg, err := c.podInformer.AddEventHandler(cache.ResourceEventHandlerFuncs{

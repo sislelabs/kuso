@@ -48,7 +48,9 @@ func (s *Service) GetEnvForEnv(ctx context.Context, project, service, envName st
 		}
 	}
 	svc.Spec.EnvVars = mergeAddonWinners(svc.Spec.EnvVars, winners, addonConnSecretNames(env.Spec.EnvFromSecrets, project), env)
-	s.EnrichServiceWithManagedSecretKeys(ctx, project, owner, svc)
+	if kube.MountsServiceSecret(project, env) {
+		s.EnrichServiceWithManagedSecretKeys(ctx, project, owner, svc)
+	}
 
 	sharedSec := s.readSecret(ctx, ns, project, shared)
 	sharedData, kinds := secretStrings(sharedSec), envValueKinds(sharedSec)

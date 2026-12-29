@@ -323,6 +323,11 @@ func sandboxMounts(t sandboxTarget, project string, svcOwned bool, addons []kube
 	if readSecrets && !t.prod && t.env != nil {
 		svc := serviceShort(project, t.fqn)
 		own[kube.EnvScopeSecretName(project, svc, t.label)] = true
+		if _, listed := t.env.Annotations[kube.AnnManagedSecrets]; listed {
+			for _, n := range kube.EnvOwnSecrets(project, t.env) {
+				own[n] = true
+			}
+		}
 		if svcOwned {
 			own[kube.ServiceSecretName(project, svc)] = true
 		}

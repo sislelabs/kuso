@@ -189,7 +189,7 @@ func (g *Guard) SweepChanged(ctx context.Context, ns string, names map[string]bo
 			}
 		}
 		if len(hit) > 0 {
-			addMounts(mounted, u.GetLabels(), u.GetDeletionTimestamp() != nil, hit)
+			addMounts(mounted, u, hit)
 		}
 	})
 	if err != nil {
@@ -201,22 +201,27 @@ func (g *Guard) SweepChanged(ctx context.Context, ns string, names map[string]bo
 func mountedSecrets(envs []kube.KusoEnvironment) map[serviceKey]map[string]bool {
 	mounted := map[serviceKey]map[string]bool{}
 	for i := range envs {
-		addMounts(mounted, envs[i].Labels, envs[i].DeletionTimestamp != nil, envs[i].Spec.EnvFromSecrets)
+		addMounts(mounted, &envs[i], envs[i].Spec.EnvFromSecrets)
 	}
 	return mounted
 }
 
-func addMounts(mounted map[serviceKey]map[string]bool, lbls map[string]string, deleting bool, from []string) {
+func addMounts(mounted map[serviceKey]map[string]bool, env metav1.Object, from []string) {
+	lbls := env.GetLabels()
 	project, short := lbls[kube.LabelProject], lbls[kube.LabelService]
-	if project == "" || short == "" || deleting {
+	if project == "" || short == "" || env.GetDeletionTimestamp() != nil {
 		return
+	}
+	managed := []string{kube.ServiceSecretName(project, short), kube.EnvScopeSecretName(project, short, lbls[kube.LabelEnv])}
+	if raw, listed := env.GetAnnotations()[kube.AnnManagedSecrets]; listed {
+		managed = kube.ListedManagedSecrets(raw)
 	}
 	key := serviceKey{project, short}
 	if mounted[key] == nil {
 		mounted[key] = map[string]bool{}
 	}
 	for _, n := range from {
-		if n == kube.ServiceSecretName(project, short) || n == kube.EnvScopeSecretName(project, short, lbls[kube.LabelEnv]) {
+		if slices.Contains(managed, n) {
 			mounted[key][n] = true
 		}
 	}

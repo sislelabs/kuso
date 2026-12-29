@@ -502,10 +502,7 @@ func (s *Service) planServingSecrets(ctx context.Context, st *servingState, hist
 	if !changed {
 		return nil
 	}
-	names := []string{kube.ServiceSecretName(st.project, st.service)}
-	if scope := st.env.Labels[labelEnv]; scope != "" {
-		names = append(names, kube.EnvScopeSecretName(st.project, st.service, scope))
-	}
+	names := servingSecretNames(st.project, st.service, st.env)
 	st.secrets, st.secretKeys = map[string]map[string][]byte{}, map[string]map[string]string{}
 	for _, name := range names {
 		var now map[string][]byte
@@ -536,6 +533,18 @@ func (s *Service) planServingSecrets(ctx context.Context, st *servingState, hist
 		st.secrets[name] = maps.Clone(old[name])
 	}
 	return nil
+}
+
+// servingSecretNames are the managed Secrets whose values env runs with.
+func servingSecretNames(project, service string, env *kube.KusoEnvironment) []string {
+	if _, listed := env.Annotations[kube.AnnManagedSecrets]; listed {
+		return kube.EnvManagedSecrets(project, env)
+	}
+	names := []string{kube.ServiceSecretName(project, service)}
+	if scope := env.Labels[labelEnv]; scope != "" {
+		names = append(names, kube.EnvScopeSecretName(project, service, scope))
+	}
+	return names
 }
 
 // serviceWide: something every env of the service reads changes.
@@ -656,7 +665,7 @@ func (s *Service) planServingMounts(ctx context.Context, st *servingState) (kept
 	}
 	next = addons.DropExcludedAddonConns(next, st.env.Annotations)
 	own := func(name string) bool {
-		return name == kube.ServiceSecretName(st.project, st.service) || name == kube.EnvScopeSecretName(st.project, st.service, st.env.Labels[labelEnv])
+		return slices.Contains(servingSecretNames(st.project, st.service, st.env), name)
 	}
 	var ordered []string
 	for _, name := range st.ran.EnvFromSecrets {

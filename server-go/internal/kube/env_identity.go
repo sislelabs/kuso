@@ -73,13 +73,7 @@ func EnvScope(e *KusoEnvironment) string {
 // The service is the env's service label; a CR without one mounts none.
 func EnvManagedSecrets(project string, env *KusoEnvironment) []string {
 	if raw, ok := env.Annotations[AnnManagedSecrets]; ok {
-		var out []string
-		for _, n := range strings.Split(raw, ",") {
-			if n = strings.TrimSpace(n); n != "" && !slices.Contains(out, n) {
-				out = append(out, n)
-			}
-		}
-		return out
+		return ListedManagedSecrets(raw)
 	}
 	svc := env.Labels[LabelService]
 	if svc == "" {
@@ -98,10 +92,46 @@ func EnvManagedSecrets(project string, env *KusoEnvironment) []string {
 	return out
 }
 
+// ListedManagedSecrets reads an AnnManagedSecrets value.
+func ListedManagedSecrets(raw string) []string {
+	var out []string
+	for _, n := range strings.Split(raw, ",") {
+		if n = strings.TrimSpace(n); n != "" && !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
 // EnvMountsManagedSecret reports whether name is one of env's managed
 // Secrets.
 func EnvMountsManagedSecret(project string, env *KusoEnvironment, name string) bool {
 	return slices.Contains(EnvManagedSecrets(project, env), name)
+}
+
+// EnvOwnSecrets are env's managed Secrets no other env mounts: all but the
+// service's own Secret, which production and the other envs share.
+func EnvOwnSecrets(project string, env *KusoEnvironment) []string {
+	shared := ServiceSecretName(project, env.Labels[LabelService])
+	return slices.DeleteFunc(EnvManagedSecrets(project, env), func(n string) bool { return n == shared })
+}
+
+// EnvWriteSecret is the Secret a value set for env alone goes to, given the
+// scope the caller named it by. An env that lists its Secrets takes it in
+// the last one, which wins.
+func EnvWriteSecret(project, service, scope string, env *KusoEnvironment) string {
+	if _, listed := env.Annotations[AnnManagedSecrets]; listed {
+		if own := EnvOwnSecrets(project, env); len(own) > 0 {
+			return own[len(own)-1]
+		}
+	}
+	return EnvSecretName(project, service, scope)
+}
+
+// MountsServiceSecret reports whether env is one of the envs that take the
+// service's own managed Secret.
+func MountsServiceSecret(project string, env *KusoEnvironment) bool {
+	return EnvMountsManagedSecret(project, env, ServiceSecretName(project, env.Labels[LabelService]))
 }
 
 // FindServiceEnv returns the env of serviceFQN in project whose env scope

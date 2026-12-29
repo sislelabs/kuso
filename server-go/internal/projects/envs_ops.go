@@ -542,7 +542,18 @@ func (s *Service) deleteEnvironmentWith(ctx context.Context, project, env string
 	// is the existing behaviour and intentional — leaving an orphan
 	// Secret is preferable to surfacing an error the operator can do
 	// nothing about.
-	if s.SecretsCleanupForEnv != nil && serviceFQN != "" && !opts.keepSecrets {
+	listedOwn := false
+	if e != nil {
+		_, listedOwn = e.Annotations[kube.AnnManagedSecrets]
+	}
+	if listedOwn && !opts.keepSecrets && s.Kube.Clientset != nil {
+		for _, name := range kube.EnvOwnSecrets(project, e) {
+			if derr := s.Kube.DeleteOwnedSecret(ctx, ns, project, name); derr != nil {
+				cleanupFail("Secret", name, derr)
+			}
+		}
+	}
+	if s.SecretsCleanupForEnv != nil && serviceFQN != "" && !opts.keepSecrets && !listedOwn {
 		svcShort := strings.TrimPrefix(serviceFQN, project+"-")
 		if svcShort == "" {
 			svcShort = serviceFQN

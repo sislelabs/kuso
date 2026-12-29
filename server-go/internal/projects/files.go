@@ -156,7 +156,7 @@ func MaskEnvFiles(files []kube.KusoEnvFile) {
 
 // envFiles resolves files for env as it stands.
 func (s *Service) envFiles(ctx context.Context, ns, project, service string, files []kube.KusoFile, env *kube.KusoEnvironment) ([]kube.KusoEnvFile, error) {
-	return s.Kube.EnvFiles(ctx, ns, project, service, env.Labels[labelEnv], files, env.Spec.EnvFromSecrets)
+	return s.Kube.FilesOfEnv(ctx, ns, project, service, env, files)
 }
 
 // ServiceFile is one file of a service and where it is mounted.
