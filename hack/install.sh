@@ -1983,9 +1983,9 @@ kuso_manifest "deploy/kuso-activator.yaml" \
 # when enabling the incident agent:
 #   kubectl apply -f deploy/incident-agent-refresher.yaml
 #
-# Re-running install.sh refreshes these. `kuso upgrade` does not apply
-# them, except that kuso-server keeps the backup CronJob current itself
-# (internal/platformdrift) and reports the rest in Settings → Health.
+# Re-running install.sh refreshes these. After `kuso upgrade` kuso-server
+# keeps the Deployments, CronJobs and ConfigMaps in namespace kuso current
+# itself (internal/platformdrift) and reports the rest in Settings → Health.
 for aux in incident-agent-rbac pkg-probe postgres-backup; do
   log "applying deploy/${aux}.yaml"
   kuso_manifest "deploy/${aux}.yaml" | kubectl apply -f - >/dev/null \
