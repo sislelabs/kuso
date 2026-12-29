@@ -1,15 +1,15 @@
 {
  "ConfigMap/kuso-buildkitd-config": [
-  "06c0b9e267107be0",
-  "43bd9607811878e3",
-  "764775876521a2ef",
+  "2faf6513c2724de4",
+  "429781d6996f0b35",
+  "4fc5e424b91f107e",
+  "5e56b20669558930",
+  "7e71c0751447da9c",
   "a0c6881081752577",
-  "a8a9474eb3348b39",
-  "ae587f93a18263ec",
   "c84d3b7c05a304ae",
-  "cc9f488cfbd320d7",
-  "e3e2c99d5efc897a",
-  "f4df49aad5fd828d"
+  "dfca6a0aa13079e0",
+  "e3716ce4a02497c0",
+  "e3e2c99d5efc897a"
  ],
  "ConfigMap/kuso-incident-bot-config": [
   "83af42458ae92e41"

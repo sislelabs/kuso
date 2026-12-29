@@ -420,6 +420,19 @@ func TestPodTrouble_CrashLoop(t *testing.T) {
 	}
 }
 
+// The annotations hold the manifest as JSON, where a size is followed by a
+// quote.
+func TestCarryDiskSizes(t *testing.T) {
+	for range 20 { // map order decided which one won
+		live := map[string]any{"metadata": map[string]any{"annotations": map[string]any{lastApplied: `["--retention.size=9GB"]`}},
+			"spec": []any{"--retention.size=7GB"}, "data": "maxUsedSpace = \"5GB\"\nx = 1"}
+		got := carryDiskSizes(map[string]any{"spec": []any{"--retention.size=2GB"}, "data": "maxUsedSpace = \"16GB\"\nx = 2"}, live)
+		if want := map[string]any{"spec": []any{"--retention.size=7GB"}, "data": "maxUsedSpace = \"5GB\"\nx = 2"}; !reflect.DeepEqual(got, want) {
+			t.Fatalf("got %q, want %q", got, want)
+		}
+	}
+}
+
 func TestHoldAfterFailure(t *testing.T) {
 	mk := func(kind, name string, st State) *unit {
 		return &unit{state: st, workload: &object{manifest: manifest{obj: unstructured.Unstructured{Object: map[string]any{
@@ -447,7 +460,7 @@ func TestEveryManifestSurvivesInstallerEdits(t *testing.T) {
 			units++
 			raw, _ := json.Marshal(o.obj.Object)
 			live := o.obj.DeepCopy().Object
-			carryDiskSizes(live, map[string]any{"a": "retention.size=1GB", "b": `maxUsedSpace = "1GB"`})
+			carryDiskSizes(live, map[string]any{"spec": "retention.size=1GB", "data": `maxUsedSpace = "1GB"`})
 			if o.kind() == "Deployment" {
 				sub(live, "spec")["replicas"] = float64(0)
 			}
@@ -460,7 +473,7 @@ func TestEveryManifestSurvivesInstallerEdits(t *testing.T) {
 			}
 			shipped, _ := canonical(o.kind(), o.obj.DeepCopy().Object)
 			g := &merger{trust: baseApplied}
-			got := mergeObject(g, live, live, carryDiskSizes(shipped, live).(map[string]any))
+			got := mergeObject(g, live, live, carryDiskSizes(shipped, live))
 			if f := changedFields(live, got); len(f) > 0 || len(g.conflicts) > 0 {
 				t.Errorf("%s: would change %v, conflicts %v", o.id(), f, g.conflicts)
 			}

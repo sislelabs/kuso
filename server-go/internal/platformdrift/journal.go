@@ -190,6 +190,9 @@ func Resolve(ctx context.Context, kc *kube.Client, ns, ref string, a Answer, by 
 	if a != KeepMine && a != TakeRelease && a != Retry {
 		return fmt.Errorf("%w: use %s, %s or %s", ErrBadAnswer, KeepMine, TakeRelease, Retry)
 	}
+	if disabled() {
+		return fmt.Errorf("%w: %s is set on kuso-server, so kuso doesn't update platform objects", ErrNothingToDo, disabledEnv)
+	}
 	units, err := plan(ctx, kc, ns)
 	if err != nil {
 		return err

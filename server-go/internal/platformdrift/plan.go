@@ -264,7 +264,7 @@ func (o *object) load(ctx context.Context, kc *kube.Client, ns string, a answer)
 		o.newer, o.merged = true, live
 		return nil
 	}
-	o.shipped, _ = carryDiskSizes(shipped, live).(map[string]any)
+	o.shipped = carryDiskSizes(shipped, live)
 
 	base, trust := map[string]any(nil), baseNone
 	for _, c := range []struct {
@@ -400,11 +400,13 @@ func (u *unit) settle(ctx context.Context, kc *kube.Client, ns string, ms []mani
 	switch {
 	case !changes && conflict == "":
 		u.state = StateCurrent
+	case disabled() && rec.State != recordApplying:
+		u.state, u.detail = StateOutdated, disabledEnv+" is set, so kuso doesn't update it"
 	case rec.State == recordFailed && rec.Hash == u.hash():
 		u.state, u.detail = StateFailed, rec.Reason
 	case rec.State == recordSkipped && rec.Hash == u.hash():
 		u.state, u.detail = StateEdited, "left on the older version, as answered"
-	case rec.State == recordWaiting && rec.Hash == u.hash() && conflict == "" && !disabled():
+	case rec.State == recordWaiting && rec.Hash == u.hash() && conflict == "":
 		u.state, u.detail = StateWaiting, rec.Reason
 	case rec.State == recordApplying:
 		u.state, u.detail = StatePending, "being updated now"
@@ -414,8 +416,6 @@ func (u *unit) settle(ctx context.Context, kc *kube.Client, ns string, ms []mani
 		u.state = StatePending
 		if why := u.byHand(ctx, kc, ns, ms); why != "" {
 			u.state, u.detail = StateOutdated, why
-		} else if disabled() {
-			u.state, u.detail = StateOutdated, disabledEnv+" is set, so kuso doesn't update it"
 		}
 	}
 }
@@ -496,7 +496,10 @@ func (u *unit) items() []Item {
 			}
 		default:
 			it.Fields = o.fields
-			if len(o.fields) == 0 {
+			for _, c := range o.conflicts {
+				it.Fields = append(it.Fields, c.Field)
+			}
+			if len(it.Fields) == 0 {
 				it.State, it.Detail = StateCurrent, ""
 			}
 		}

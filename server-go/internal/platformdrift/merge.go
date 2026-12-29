@@ -380,7 +380,7 @@ func dropUnset(v any) {
 
 // carryDiskSizes writes the live object's disk sizes into the shipped one:
 // they sit inside arguments and config text, where the merge can't see them.
-func carryDiskSizes(shipped, live any) any {
+func carryDiskSizes(shipped, live map[string]any) map[string]any {
 	sizes := map[string]string{}
 	var collect func(v any)
 	collect = func(v any) {
@@ -399,7 +399,9 @@ func carryDiskSizes(shipped, live any) any {
 			}
 		}
 	}
-	collect(live)
+	// Not the annotations: they hold whole manifests as JSON.
+	collect(live["spec"])
+	collect(live["data"])
 	var carry func(v any) any
 	carry = func(v any) any {
 		switch t := v.(type) {
@@ -421,7 +423,8 @@ func carryDiskSizes(shipped, live any) any {
 		}
 		return v
 	}
-	return carry(shipped)
+	carry(shipped)
+	return shipped
 }
 
 func newConflict(path string, trust baseTrust, base, live, shipped any) Conflict {
