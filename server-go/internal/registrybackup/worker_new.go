@@ -2,7 +2,9 @@ package registrybackup
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"strings"
 
 	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
@@ -21,4 +23,14 @@ func NewWorker(db Settings, kc *kube.Client, ns string, logger *slog.Logger) *Wo
 // key doesn't open, as after a rebuilt cluster made itself a new one.
 func (v *Vault) OtherKeys(ctx context.Context) ([]string, error) {
 	return v.Bucket.Children(ctx, Root, v.prefix)
+}
+
+// leftBehind says which trees no run cleans up: only their own key tells what
+// their snapshots need.
+func (v *Vault) leftBehind(ctx context.Context) string {
+	ids, err := v.OtherKeys(ctx)
+	if err != nil || len(ids) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("Backups under another key are never cleaned up: %s in the backup bucket. Delete those folders once you don't need them", Root+strings.Join(ids, ", "+Root))
 }

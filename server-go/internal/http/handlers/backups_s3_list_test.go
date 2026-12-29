@@ -13,7 +13,8 @@ import (
 func TestListS3Snapshots_OneRowPerCompleteSnapshot(t *testing.T) {
 	prefix := "acme/acme-s3/"
 	cli := newMemS3()
-	snaps := []string{"20260901T030000Z/", "20260902T030000Z/", "20260902T030000Z.bucket-avatars/", "20260903T030000Z/"}
+	// The first is a full copy from before snapshots shared objects.
+	snaps := []string{"20260901T030000Z/", ".snap-20260902T030000Z/", ".snap-20260902T030000Z.bucket-avatars/", ".snap-20260903T030000Z/"}
 	for _, s := range snaps {
 		for i := 0; i < 300; i++ {
 			cli.put(fmt.Sprintf("%s%sfile-%03d", prefix, s, i), day1)
@@ -21,7 +22,7 @@ func TestListS3Snapshots_OneRowPerCompleteSnapshot(t *testing.T) {
 		cli.put(prefix+s+s3SnapshotManifest, day1)
 	}
 	// A failed run: files, no manifest.
-	cli.put(prefix+"20260904T030000Z/file-000", day1)
+	cli.put(prefix+".snap-20260904T030000Z/file-000", day1)
 	cli.put(prefix+backupOwnerMarker, day1)
 
 	items, total, err := listS3Snapshots(context.Background(), cli, "b", prefix, 200, nil)
@@ -29,9 +30,9 @@ func TestListS3Snapshots_OneRowPerCompleteSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []string{
-		prefix + "20260903T030000Z/",
-		prefix + "20260902T030000Z/",
-		prefix + "20260902T030000Z.bucket-avatars/",
+		prefix + ".snap-20260903T030000Z/",
+		prefix + ".snap-20260902T030000Z/",
+		prefix + ".snap-20260902T030000Z.bucket-avatars/",
 		prefix + "20260901T030000Z/",
 	}
 	if total != len(want) || len(items) != len(want) {

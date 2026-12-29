@@ -69,7 +69,7 @@ func HibernateHAPostgres(ctx context.Context, k *kube.Client, ns, fqn string) er
 		}
 		select {
 		case <-ctx.Done():
-			return fmt.Errorf("%w: %s is being stopped, but the operator has not picked that up yet; delete it again in a minute", ErrConflict, fqn)
+			return fmt.Errorf("%w: the operator has not stopped %s yet, so it isn't deleted. The database goes down as soon as it does: delete the addon again in a minute", ErrConflict, fqn)
 		case <-time.After(time.Second):
 		}
 	}

@@ -1,9 +1,9 @@
 {{- /*
 kusoaddon.backupPrune — retention prune shell shared by every backup CronJob.
 
-Call with (dict "mode" "files") for kinds that write <ts>.<ext> objects, or
-(dict "mode" "prefixes") for the s3 kind, which writes <ts>/ snapshot
-prefixes. Every backup key starts with the stamp `date -u +%Y%m%dT%H%M%SZ`
+For the kinds that write <ts>.<ext> objects; files/s3-snapshot.py prunes its
+own. "dbSeries" true when a run writes one dump per database.
+Every backup key starts with the stamp `date -u +%Y%m%dT%H%M%SZ`
 produced, so age is compared on that stamp as a 14-digit integer. Nothing
 parses a date string: the image's `date` is busybox, which rejected the
 ISO form the old per-object parse used, so every object got obj_ts=0 and
@@ -21,7 +21,7 @@ if [ -n "${RETENTION_DAYS:-}" ] && [ "${RETENTION_DAYS}" -gt 0 ]; then
   # set -e does not apply inside it, hence the explicit checks.
   { KEEP_MIN=3
     CUTOFF=$(date -u -d "@$(( $(date +%s) - RETENTION_DAYS * 86400 ))" +%Y%m%d%H%M%S) || CUTOFF=""
-    echo "==> pruning {{ if eq .mode "prefixes" }}snapshots{{ else }}dumps{{ end }} older than ${RETENTION_DAYS}d (cutoff=${CUTOFF}, keep newest ${KEEP_MIN})"
+    echo "==> pruning dumps older than ${RETENTION_DAYS}d (cutoff=${CUTOFF}, keep newest ${KEEP_MIN})"
     case "${CUTOFF}" in
       [0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]) ;;
       *) echo "    bad cutoff; not pruning"; CUTOFF="" ;;
@@ -31,11 +31,7 @@ if [ -n "${RETENTION_DAYS:-}" ] && [ "${RETENTION_DAYS}" -gt 0 ]; then
     elif ! LISTING=$(aws s3 ls --endpoint-url "${S3_ENDPOINT}" "s3://${BUCKET}/${PREFIX}"); then
       echo "    listing failed; not pruning"
     else
-      {{- if eq .mode "prefixes" }}
-      NAMES=$(printf '%s\n' "${LISTING}" | awk '$1 == "PRE" {print $2}')
-      {{- else }}
       NAMES=$(printf '%s\n' "${LISTING}" | awk '$1 != "PRE" { sub(/^[^ ]+ +[^ ]+ +[0-9]+ /, ""); print }')
-      {{- end }}
       # A same-name predecessor's dumps share this prefix. Unless the owner
       # marker claims them for this addon, only stamps from this addon's
       # lifetime are prune candidates (and count toward KEEP_MIN).
@@ -73,13 +69,8 @@ if [ -n "${RETENTION_DAYS:-}" ] && [ "${RETENTION_DAYS}" -gt 0 ]; then
             '{ if ($2 != prev) { n = 0; prev = $2 } n++; if (n > keep && ($1 + 0) < (cutoff + 0)) print $3 }' \
             {{- end }}
         | while IFS= read -r name; do
-          {{- if eq .mode "prefixes" }}
-          echo "    rm -r s3://${BUCKET}/${PREFIX}${name}"
-          aws s3 rm --endpoint-url "${S3_ENDPOINT}" --recursive "s3://${BUCKET}/${PREFIX}${name}" || true
-          {{- else }}
           echo "    rm s3://${BUCKET}/${PREFIX}${name}"
           aws s3 rm --endpoint-url "${S3_ENDPOINT}" "s3://${BUCKET}/${PREFIX}${name}" || true
-          {{- end }}
       done
     fi ; } || true
 fi
