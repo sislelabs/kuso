@@ -2,13 +2,17 @@ package addons
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/pbkdf2"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"time"
 
-	"github.com/lib/pq"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
@@ -49,10 +53,13 @@ const (
 	hardenUndoFirst = " (undo first, as only the superuser can do that, then run this again)"
 
 	// hardenSeal, in a transaction where kuso is no longer the bootstrap role,
-	// takes every way back to superuser from it or fails.
+	// takes every way back to superuser from it or fails. postgres has no
+	// password from here on, so nobody signs in as it over the network, until
+	// HardenRole sets the new one with no old session left to see it.
 	hardenSeal = hardenRevoke + ` WHERE m.roleid = 10 \gexec
 SELECT 'CREATE ROLE ` + hardenTmpRole + `' WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '` + hardenTmpRole + `') \gexec
 ALTER ROLE kuso ` + hardenPlain + `;
+ALTER ROLE postgres PASSWORD NULL;
 ALTER ROLE ` + hardenTmpRole + ` NOLOGIN ` + hardenPlain + `;
 DO $kuso$ DECLARE names text; BEGIN
   SELECT string_agg(r.rolname, ', ') INTO names FROM pg_roles r WHERE r.oid >= 16384
@@ -62,19 +69,36 @@ DO $kuso$ DECLARE names text; BEGIN
   END IF;
 END $kuso$;
 `
-	// hardenDisconnect ends the sessions that signed in while the app was
-	// superuser: they keep those rights. Replication sessions run SQL too, and
-	// so do the workers of extensions.
-	hardenDisconnect = `DO $kuso$ BEGIN
+	// hardenSessions are the sessions of others that signed in as somebody.
+	// Replication sessions run SQL too, and so do the workers of extensions.
+	hardenSessions = `pg_stat_activity WHERE usesysid IS NOT NULL AND backend_type <> 'logical replication launcher' AND pid <> pg_backend_pid()`
+	// hardenLockdown seals the roles and ends the sessions that signed in
+	// while the app was superuser: they keep those rights. No role can change
+	// while it runs. It says true when it found nothing to undo; otherwise
+	// something may have slipped in before it and it has to run again.
+	hardenLockdown = `SET search_path = pg_catalog;
+DO $kuso$ BEGIN PERFORM pg_terminate_backend(pid) FROM ` + hardenSessions + `; END $kuso$;
+BEGIN;
+SET LOCAL lock_timeout = '10s';
+LOCK TABLE pg_authid, pg_auth_members IN SHARE ROW EXCLUSIVE MODE;
+DO $kuso$ BEGIN
+  PERFORM set_config('kuso.clean', (SELECT bool_and(CASE rolname WHEN 'kuso' THEN NOT rolsuper ELSE rolpassword IS NULL END) FROM pg_authid WHERE rolname IN ('kuso', 'postgres'))::text, true);
+END $kuso$;
+HARDEN_SEAL
+DO $kuso$ BEGIN
   FOR i IN 1..100 LOOP
     PERFORM pg_stat_clear_snapshot();
-    PERFORM pg_terminate_backend(pid) FROM pg_stat_activity WHERE usesysid IS NOT NULL AND backend_type <> 'logical replication launcher' AND pid <> pg_backend_pid() AND backend_start < now();
+    IF EXISTS (SELECT 1 FROM ` + hardenSessions + ` AND usesysid = 10) THEN PERFORM set_config('kuso.clean', 'false', true); END IF;
+    PERFORM pg_terminate_backend(pid) FROM ` + hardenSessions + ` AND (usesysid = 10 OR backend_start < now());
     PERFORM pg_sleep(0.1);
     PERFORM pg_stat_clear_snapshot();
-    IF NOT EXISTS (SELECT 1 FROM pg_stat_activity WHERE usesysid IS NOT NULL AND backend_type <> 'logical replication launcher' AND pid <> pg_backend_pid() AND backend_start < now()) THEN RETURN; END IF;
+    IF NOT EXISTS (SELECT 1 FROM ` + hardenSessions + ` AND (usesysid = 10 OR backend_start < now())) THEN RETURN; END IF;
   END LOOP;
   RAISE EXCEPTION 'sessions from before the switch do not end';
-END $kuso$`
+END $kuso$;
+SELECT current_setting('kuso.clean');
+COMMIT;
+`
 )
 
 // HardenRoleLoss is one thing the apps can do now and could not afterwards.
@@ -302,42 +326,38 @@ func (s *Service) HardenRole(ctx context.Context, project, name string, opts Har
 	}
 	defer done()
 	rep.Changed = true
+	// The passwords themselves never leave this process: argv, statement logs
+	// and pg_stat_activity would keep them.
+	adminPw, err := s.ensureAdminSecret(ctx, ns, a)
+	if err != nil {
+		return nil, err
+	}
+	admin, err := scramVerifier(adminPw)
+	if err != nil {
+		return nil, err
+	}
 	if opts.Undo {
-		if _, err := h.psql(ctx, "postgres", `ALTER ROLE kuso SUPERUSER; DROP ROLE IF EXISTS `+hardenTmpRole); err != nil {
+		if _, err := h.psql(ctx, "postgres", `BEGIN; ALTER ROLE kuso SUPERUSER; ALTER ROLE postgres PASSWORD '`+admin+`'; DROP ROLE IF EXISTS `+hardenTmpRole+`; COMMIT;`); err != nil {
 			return nil, err
 		}
 		rep.Message = "the app's role is a superuser again. Harden it once more with the same command without --undo"
 		return rep, nil
 	}
 	if !h.converted {
-		adminPw, err := s.ensureAdminSecret(ctx, ns, a)
-		if err != nil {
-			return nil, err
-		}
 		appPw := string(s.secretValue(ctx, ns, connSecretName(a.Name), "POSTGRES_PASSWORD"))
 		if appPw == "" {
 			return nil, fmt.Errorf("%w: %s holds no password; run repair-password first", ErrConflict, connSecretName(a.Name))
 		}
-		if err := h.convert(ctx, db, dbs, appPw, adminPw); err != nil {
+		app, err := scramVerifier(appPw)
+		if err != nil {
+			return nil, err
+		}
+		if err := h.convert(ctx, db, dbs, app); err != nil {
 			return nil, err
 		}
 	}
-	if err := h.seal(ctx); err != nil {
-		return nil, fmt.Errorf("the app's role could not be made plain: %w", err)
-	}
-	if _, err := h.psql(ctx, "postgres", hardenDisconnect); err != nil {
-		return nil, fmt.Errorf("the app's role is plain now; run this again: %w", err)
-	}
-	// What an app created in another database during the switch, and all of it
-	// when an earlier run stopped here.
-	for _, d := range dbs {
-		if err := h.transfer(ctx, d, "kuso"); err != nil {
-			return nil, fmt.Errorf("the app's role is plain now, but %s still has objects it doesn't own; run this again: %w", d, err)
-		}
-	}
-	// Once more, for what those sessions did between the check and their end.
-	if err := h.seal(ctx); err != nil {
-		return nil, fmt.Errorf("the app's role is plain now, but the check after the switch failed%s: %w", hardenUndoFirst, err)
+	if err := h.lockdown(ctx); err != nil {
+		return nil, fmt.Errorf("the switch is not finished; run this again, or --undo: %w", err)
 	}
 	inv, err := h.inventories(ctx, dbs)
 	if err != nil {
@@ -346,8 +366,15 @@ func (s *Service) HardenRole(ctx context.Context, project, name string, opts Har
 	if b := hardenBlocked(inv); b != "" {
 		return nil, fmt.Errorf("%w: the app's role is plain now, but this appeared during the switch: %s%s", ErrConflict, b, hardenUndoFirst)
 	}
-	if _, err := h.psql(ctx, "postgres", `DROP ROLE IF EXISTS `+hardenTmpRole); err != nil {
-		return nil, err
+	// What an app created in another database during the switch, and all of it
+	// when an earlier run stopped here.
+	for _, d := range dbs {
+		if err := h.transfer(ctx, d, "kuso"); err != nil {
+			return nil, fmt.Errorf("the app's role is plain now, but %s still has objects it doesn't own; run this again: %w", d, err)
+		}
+	}
+	if _, err := h.psql(ctx, "postgres", `BEGIN; ALTER ROLE postgres PASSWORD '`+admin+`'; DROP ROLE IF EXISTS `+hardenTmpRole+`; COMMIT;`); err != nil {
+		return nil, fmt.Errorf("the app's role is plain now, but the superuser has no password yet; run this again: %w", err)
 	}
 	rep.Message = "the app's role is a plain one again"
 	if !a.Spec.AppRole {
@@ -430,9 +457,11 @@ type hardener struct {
 }
 
 func (h *hardener) run(ctx context.Context, user, db, sql string) (string, error) {
-	// Through stdin, because \gexec works in no -c string.
-	out, stderr, err := h.s.execInPod(ctx, h.ns, h.pod, "postgres", []string{"env", pinnedSearchPath, "sh", "-c",
-		`printf '%s' "$1" | psql -X -q -At -v ON_ERROR_STOP=1 -h /var/run/postgresql -U "$2" -d "$3" -f -`, "sh", sql, user, db})
+	// event_triggers is off so that none planted meanwhile, on signing in or
+	// on a statement here, runs the app's code as the superuser.
+	out, stderr, err := h.s.execInPodStdin(ctx, h.ns, h.pod, "postgres", []string{"env", pinnedSearchPath, "sh", "-c",
+		`if [ "$1" != kuso ] && [ "$(cat "$PGDATA/PG_VERSION")" -ge 17 ]; then PGOPTIONS="$PGOPTIONS -c event_triggers=off"; fi
+exec psql -X -q -At -v ON_ERROR_STOP=1 -h /var/run/postgresql -U "$1" -d "$2" -f -`, "sh", user, db}, sql)
 	if err != nil {
 		return "", fmt.Errorf("%w: psql in %s: %w: %s", ErrConflict, h.pod, err, strings.TrimSpace(redactPasswords(stderr)))
 	}
@@ -489,9 +518,49 @@ func hardenRevokePowerfulFrom(role string) string {
 `
 }
 
-func (h *hardener) seal(ctx context.Context) error {
-	_, err := h.psql(ctx, "postgres", "BEGIN;\nSET LOCAL search_path = pg_catalog;\n"+hardenRevokePowerfulFrom("kuso")+hardenSeal+"COMMIT;\n")
-	return err
+// lockdown runs hardenLockdown until it finds nothing to undo.
+func (h *hardener) lockdown(ctx context.Context) error {
+	for range 5 {
+		out, err := h.psql(ctx, "postgres", strings.Replace(hardenLockdown, "HARDEN_SEAL", hardenRevokePowerfulFrom("kuso")+hardenSeal, 1))
+		if err != nil {
+			return err
+		}
+		if out == "true" {
+			return nil
+		}
+	}
+	return fmt.Errorf("%w: somebody keeps signing in as the superuser", ErrConflict)
+}
+
+// scramVerifier is what PostgreSQL stores for pw, so that pw itself need not
+// be sent.
+func scramVerifier(pw string) (string, error) {
+	for _, c := range []byte(pw) {
+		if c < 0x20 || c > 0x7e {
+			return "", fmt.Errorf("%w: the password has characters outside ASCII; give the addon a new one with rotate-password first", ErrConflict)
+		}
+	}
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	return scramVerifierWith(pw, salt)
+}
+
+func scramVerifierWith(pw string, salt []byte) (string, error) {
+	const iterations = 4096
+	salted, err := pbkdf2.Key(sha256.New, pw, salt, iterations, sha256.Size)
+	if err != nil {
+		return "", fmt.Errorf("derive password verifier: %w", err)
+	}
+	mac := func(msg string) []byte {
+		m := hmac.New(sha256.New, salted)
+		m.Write([]byte(msg))
+		return m.Sum(nil)
+	}
+	stored := sha256.Sum256(mac("Client Key"))
+	b64 := base64.StdEncoding.EncodeToString
+	return fmt.Sprintf("SCRAM-SHA-256$%d:%s$%s:%s", iterations, b64(salt), b64(stored[:]), b64(mac("Server Key"))), nil
 }
 
 // transfer gives to everything the bootstrap role owns in db. Each object is
@@ -512,7 +581,7 @@ FROM (` + hardenOwned + `) o, LATERAL pg_identify_object(o.c, o.oid, 0) i`
 // convert switches the roles. The data goes to the new role first, while the
 // app still is a superuser and notices nothing; the switch itself, with what
 // was created since, is one transaction.
-func (h *hardener) convert(ctx context.Context, db string, dbs []string, appPw, adminPw string) error {
+func (h *hardener) convert(ctx context.Context, db string, dbs []string, appVerifier string) error {
 	// One that is there already may have a password the app knows.
 	setup := `DROP ROLE IF EXISTS ` + hardenTmpRole + `;
 CREATE ROLE ` + hardenTmpRole + ` LOGIN SUPERUSER;
@@ -547,11 +616,15 @@ SELECT format('ALTER DEFAULT PRIVILEGES FOR ROLE `+hardenNewRole+` %s GRANT %s O
 FROM pg_default_acl d, aclexplode(d.defaclacl) x WHERE d.defaclrole = 10 AND x.grantee <> 10 AND d.defaclobjtype IN ('r','S','f','T','n') \gexec
 SELECT format('ALTER DATABASE %I OWNER TO `+hardenNewRole+`', datname) FROM pg_database WHERE datdba = 10 AND NOT datistemplate AND datname <> 'postgres' \gexec
 ALTER SCHEMA public OWNER TO `+hardenNewRole+`;
+-- A client that can't do SCRAM has an md5 password. Renaming clears those.
+DO $kuso$ BEGIN PERFORM set_config('kuso.md5', coalesce((SELECT rolpassword FROM pg_authid WHERE oid = 10 AND rolpassword LIKE 'md5%'), ''), true); END $kuso$;
 ALTER ROLE kuso RENAME TO postgres;
-ALTER ROLE postgres PASSWORD `+pq.QuoteLiteral(adminPw)+`;
 ALTER ROLE `+hardenNewRole+` RENAME TO kuso;
 -- Attributes again: the role may have been there before this ran.
-ALTER ROLE kuso `+hardenPlain+` LOGIN PASSWORD `+pq.QuoteLiteral(appPw)+`;
+ALTER ROLE kuso `+hardenPlain+` LOGIN PASSWORD '`+appVerifier+`';
+DO $kuso$ BEGIN
+  IF current_setting('kuso.md5') <> '' THEN EXECUTE format('ALTER ROLE kuso PASSWORD %L', current_setting('kuso.md5')); END IF;
+END $kuso$;
 `+hardenSeal+`COMMIT;
 `)
 	if err != nil {

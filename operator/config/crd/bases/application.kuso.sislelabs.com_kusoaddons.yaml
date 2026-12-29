@@ -282,6 +282,16 @@ spec:
                     node-postgres rejects a self-signed cert under require,
                     so only opt in when your driver accepts an unverified
                     chain or you pin the CA.
+                syncReplication:
+                  type: string
+                  enum: ["", "off", "preferred", "required"]
+                  description: >-
+                    HA kind=postgres only. "preferred" and "required" make a
+                    commit wait until one standby has it, so a failover
+                    loses no acknowledged commit. With no standby up,
+                    "preferred" goes on without and "required" stops writes
+                    until one is back. Empty or "off" replicates
+                    asynchronously. Changing it restarts nothing.
                 storageSize:
                   type: string
                 variant:

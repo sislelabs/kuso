@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
@@ -13,7 +14,7 @@ import (
 	"kuso/server/internal/pitr"
 )
 
-// SetPITR turns continuous WAL archiving of a single-node postgres addon on
+// SetPITR turns continuous WAL archiving of a postgres addon on
 // or off. The caller has checked that backup storage is configured. Turning
 // it off leaves the archived objects to retention and marks the database
 // for cleanup (pitr.Watcher).
@@ -85,7 +86,8 @@ func (r *restoreSource) apply(spec *kube.KusoAddonSpec) {
 }
 
 // AddRestored creates the addon a point-in-time restore fills: same engine
-// version, size, placement and database as src, nothing subscribed to it,
+// version, size, placement and database as src (one server, also for an HA
+// src), nothing subscribed to it,
 // its own password, and WAL archiving off. Its disk is src's plus room for
 // the stageBytes of archived WAL the restore unpacks next to the data.
 func (s *Service) AddRestored(ctx context.Context, project, into string, src *kube.KusoAddon, from kube.KusoAddonRestoreFrom, stageBytes int64) (*kube.KusoAddon, error) {
@@ -111,14 +113,24 @@ func (s *Service) addRestored(ctx context.Context, project, into string, src *ku
 	if err != nil {
 		return nil, err
 	}
-	rs := &restoreSource{from: from, appRole: restoredAppRole(src, from.TargetTime), spec: src.Spec}
+	// An HA cluster's app role is no superuser either.
+	rs := &restoreSource{from: from, appRole: restoredAppRole(src, from.TargetTime) || src.Spec.HA, spec: src.Spec}
+	variant := src.Spec.Variant
+	if src.Spec.HA {
+		// The copy runs the official image, which has tags for a major only
+		// where CloudNativePG's tags may say more.
+		version = fmt.Sprint(pitr.Major(src))
+		if s.haHasVector(ctx, s.nsFor(ctx, project), src.Name) {
+			variant = "pgvector"
+		}
+	}
 	if labels != nil {
 		rs.spec.Backup = nil
 	}
 	return s.Add(ctx, project, CreateAddonRequest{
 		Name: into, Kind: "postgres", Version: version, Size: src.Spec.Size, StorageSize: storage,
 		Database: src.Spec.Database, TLS: src.Spec.TLS, Placement: src.Spec.Placement,
-		Variant: src.Spec.Variant, ImagePin: clonePin(src),
+		Variant: variant, ImagePin: clonePin(src),
 		Restore: rs, ExtraLabels: labels,
 	})
 }
@@ -179,9 +191,10 @@ func (s *Service) AutoMountConnSecrets(ctx context.Context, project string) ([]s
 
 // pitrCleanupShell resets max_slot_wal_keep_size only while it still holds
 // the value the archiver recorded writing. It runs in the postgres container as its superuser. Both
-// steps tolerate having been done already.
+// steps tolerate having been done already. On an HA addon the setting and the
+// pg_hba line are the chart's, and nothing here matches them.
 const pitrCleanupShell = `set -e
-p() { PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h /var/run/postgresql -U "$1" -d postgres -tAq; }
+p() { PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h "${PGHOST:-/var/run/postgresql}" -U "$1" -d postgres -tAq; }
 p "$1" <<'SQL'
 SELECT pg_terminate_backend(active_pid) FROM pg_replication_slots WHERE slot_name = 'kuso_pitr' AND active;
 SELECT pg_sleep(1);
@@ -205,4 +218,18 @@ func (s *Service) CleanupPITR(ctx context.Context, ns, fqn string) error {
 		return fmt.Errorf("drop replication role and slot: %w: %s", err, stderr)
 	}
 	return nil
+}
+
+// haHasVector reports whether the addon's database uses pgvector, which
+// CloudNativePG's image has and the official one lacks. False when the
+// cluster can't be asked; the restore's log then names the missing library.
+func (s *Service) haHasVector(ctx context.Context, ns, fqn string) bool {
+	db := string(s.connSecretData(ctx, ns, connSecretName(fqn))["POSTGRES_DB"])
+	pod, _, err := s.postgresExecTarget(ctx, ns, fqn, "kuso")
+	if err != nil || db == "" {
+		return false
+	}
+	out, _, err := s.execInPod(ctx, ns, pod, "postgres", []string{"sh", "-c",
+		`PGDATABASE="$1" PGOPTIONS="-c search_path=pg_catalog" psql -X -v ON_ERROR_STOP=1 -h "${PGHOST:-/var/run/postgresql}" -U postgres -tAqc "SELECT 1 FROM pg_extension WHERE extname = 'vector'"`, "sh", db})
+	return err == nil && strings.TrimSpace(out) == "1"
 }

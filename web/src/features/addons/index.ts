@@ -24,6 +24,7 @@ export {
   isBackupsNotConfigured,
   backupsListState,
   noBackupNote,
+  partialBackupNote,
   backupsApplicable,
   backupNowState,
   backupSummary,

@@ -180,7 +180,7 @@ For warm-spare DR (faster than re-running install), point `kuso-postgres-conn` a
 
 `kuso addon-backup` is the addon-data surface: `schedule` / `unschedule` set or drop a recurring dump to the cluster-wide S3 bucket (`kuso backup settings set` configures the bucket, i.e. the `kuso-backup-s3` Secret), `run` fires the scheduled backup now, `list` shows stored dumps, `restore` replays one, and `download` streams an on-demand dump straight to disk (postgres → `.sql.gz`, s3 → `.tar.gz`) with no S3 config needed. Scheduled dumps are encrypted with a per-addon key in the `<addon>-backup-key` Secret. The cluster state archive and `kuso backup keys export` both hold it; without it the dumps can't be decrypted. See `kuso addon-backup --help`. Snapshot the metadata DB **and** the addons on the same schedule — restoring one without the other is a guaranteed bad time.
 
-HA Postgres addons (CNPG-backed `KusoAddon.spec.ha = true`) get the same scheduled `pg_dump` job, pointed at the `<addon>-rw` primary Service. No CNPG/barman backup is configured for them; see `docs/ADDON_HA.md`.
+HA Postgres addons (CNPG-backed `KusoAddon.spec.ha = true`) get the same scheduled `pg_dump` job, restore drills and point-in-time recovery, pointed at the `<addon>-rw` primary Service. See [ADDON_HA.md](ADDON_HA.md) for what a failover does to recovery.
 
 ### Each project's backups use their own key
 
@@ -196,10 +196,15 @@ Storage without an STS (Cloudflare R2, Hetzner) keeps the bucket-wide key, and `
 | MySQL | Every database on the addon (each under its own key), with routines, events, triggers, views, dumped as root | Users and grants |
 | MongoDB | Every database, indexes, views, time series, users, custom roles | kuso's own user |
 | Redis, Valkey | Every key in every database with its expiry, hash fields' own expiry, stream groups, functions, vector sets | `ACL` users and `CONFIG SET`, which a pod restart drops as well |
-| S3 | Every bucket's current objects with their headers and `x-amz-meta-*`. Snapshots taken before this was added have no headers | Object tags, older versions, bucket policies, lifecycle rules, MinIO users |
-| ClickHouse, Redpanda, NATS, RabbitMQ, Meilisearch, Mailpit | Nothing. kuso has no backup for these | Everything |
+| S3 | Every bucket's current objects with their headers and `x-amz-meta-*`. Snapshots taken before this was added have no headers. Unchanged objects are stored once ([incremental](#s3-addon-snapshots-are-incremental)) | Object tags, older versions, bucket policies, lifecycle rules, MinIO users |
+| ClickHouse | Every database with its tables, views and dictionaries, taken with the server's own `BACKUP`, plus users, roles, quotas, policies and functions made with SQL | Rows of `Set` and `Join` tables, data an external table engine only points at, `system` tables such as `query_log` |
+| Redpanda | Every topic with its settings and records (keys, headers, timestamps), consumer groups' positions, the schema registry with its ids | Records of aborted transactions, the original offsets of a topic whose oldest records had expired, soft-deleted schemas, ACLs, broker settings |
+| NATS | Every JetStream stream on disk with its messages, sequence numbers and consumers. Key-value and object buckets are streams | The messages of streams kept in memory (only their settings are saved), core NATS messages |
+| RabbitMQ | Definitions: virtual hosts, users, permissions, policies, queues, exchanges, bindings | **The messages in the queues** |
+| Meilisearch | Every index with its documents, vectors and settings, API keys, experimental features | The task history. Webhooks, network and chat settings are in the stored dump, but a restore doesn't apply them |
+| Mailpit | Nothing. kuso has no backup for it | Everything |
 
-For the last row the Add dialog, `kuso project addon add`, the addon page and `kuso backup health` all say so. Keep a copy with the engine's own tools (`BACKUP TABLE` in ClickHouse, `rpk`, `nats stream backup`, `rabbitmqctl export_definitions`, Meilisearch dumps).
+A running RabbitMQ can only hand out messages by delivering them, which reorders them and marks them redelivered, and copying its files needs it stopped. So kuso saves what lets an app start again on an empty broker, and says so wherever it shows a RabbitMQ backup. Mailpit is a development inbox.
 
 A per-database dump (`<stamp>.db-<name>.sql.gz`) goes back into the database of that name (`%`, `/`, `|`, `"` and `\` in a name are written `%25`, `%2F`, `%7C`, `%22` and `%5C`); Postgres creates it when it is missing. Roles are only made when missing, and only by a restore into the same addon: `--into` leaves the source's roles, grants and MongoDB users behind.
 
@@ -252,6 +257,18 @@ kuso addon-backup restore  <project> <addon> <key> --confirm <addon>
 
 Both run with an append-only file, and that file is all they read at start, so copying an RDB into the volume does nothing. The restore loads the RDB in a private server of the same image, replays it into the addon as commands, and then rewrites the append-only file. Every key, in every database, and the functions are replaced. Stop the apps that write first. If the replay dies halfway the addon holds part of the data; run it again. The load container needs memory for the whole dataset. A backup is in the format of the engine that took it, so it doesn't restore into an addon of an older major version (a Valkey 9 backup into Valkey 8); that is refused before any key is touched. Restore drills are for Postgres only.
 
+### ClickHouse, Redpanda, NATS, RabbitMQ and Meilisearch
+
+These have no backup schedule until you turn one on, and `kuso backup health` shows them as unprotected until then. Scheduling, the copy saved before a restore, retention, encryption and adoption are the same as for the databases. A backup must be signed with the addon's key; an unsigned one is refused.
+
+A restore puts back what the backup holds and leaves the rest. Stop the apps that write first. None of it is one transaction: if a restore stops halfway, its log says how far it got, and running it again finishes it.
+
+- **ClickHouse.** Each table in the backup is dropped and loaded again. ClickHouse writes the backup to the backup pod and reads it back from there, so its own volume needs no extra room. The restore first checks that the server can reach the pod. With `--into`, users, roles, policies and functions stay behind, and the source's own database takes the destination's database name.
+- **Redpanda.** Each topic in the backup is deleted, made again and filled. Stop every producer and consumer first: a producer that writes meanwhile makes the restore fail, and a running consumer keeps its group's position from being set. A restored partition starts at offset 0, so offsets differ from before where old records had already expired. Consumer groups are moved to the same record. Schemas get their old ids; if a subject already holds another schema under that version, the restore stops before it touches a topic. Redpanda's own snapshots need tiered storage and an enterprise licence, so kuso reads the topics over the Kafka protocol. A topic of very many tiny batches takes a while.
+- **NATS.** Each stream in the backup is deleted and restored with the server's snapshot API, sequence numbers and consumers included. Works for an HA addon too.
+- **RabbitMQ.** What is missing is made again. A queue or exchange that exists with other properties can't be changed, so the restore names it and changes nothing. The addon's own login keeps its current password. With `--into`, users and permissions stay behind.
+- **Meilisearch.** Each index is built under a temporary name and swapped in when it is complete, so a search never sees half of one. The API keys come back with their old values; with `--into` they stay behind. Meilisearch writes its dump to its own volume first, so the backup pod runs on the addon's node, mounts that volume, and deletes the dump once it has a copy. A backup fails, and writes nothing, when the volume has less free space than the indexes take.
+
 ### S3
 
 A restore copies the snapshot's objects into the bucket and overwrites those with the same name. Objects written after the snapshot stay, so the bucket ends up as the snapshot plus anything newer. For exactly the snapshot, restore into an empty s3 addon with `--into`.
@@ -288,7 +305,7 @@ If no copy of the password is left, Postgres, RabbitMQ, Redis, Valkey, ClickHous
 
 ### Point-in-time recovery (Postgres)
 
-Scheduled dumps bring back last night. Point-in-time recovery (PITR) brings back any second, such as the one before a bad `DELETE`. It covers single-node Postgres 16, 17 and 18 addons that kuso runs. HA, external and instance-shared databases are refused.
+Scheduled dumps bring back last night. Point-in-time recovery (PITR) brings back any second, such as the one before a bad `DELETE`. It covers Postgres 16, 17 and 18 addons that kuso runs, HA ones included ([what a failover means for it](ADDON_HA.md#operational-notes)). External and instance-shared databases are refused.
 
 ```bash
 kuso addon-backup pitr enable  <project> <addon>
@@ -308,13 +325,21 @@ The same controls are on the addon's Backups tab.
 
 **Gaps.** If WAL is lost (the archiver was down past the cap, or an archived object disappeared from the bucket), kuso says so and starts again with a new base backup. `status` then lists two windows. Times between them can't be restored. Everything before the hole still can. Pointing the backup settings at another bucket is a gap too: a new archive starts there, and the old one is only readable while the settings point at the old bucket.
 
-**Restoring.** A restore always creates a new addon and never writes to the source. The copy has the source's version, size, placement and database name, its own password and its own backup key, and PITR off. Its disk is the source's plus room for the archived WAL between the base backup and the target, which the restore unpacks next to the data; a restore that still runs short stops before downloading and says how much it needs. No service is subscribed to it; subscribe one, or copy rows across, after you have looked at the data. The restore checks every object's checksum and signature before Postgres sees it, and fails if a segment is missing or damaged. `status` on the new addon shows progress and the time of the last transaction it holds. Logical-replication subscriptions in the copy are disabled. When the data is in, the copy restarts once without the internet access the download needed; `status` says done after that.
+**Restoring.** A restore always creates a new addon and never writes to the source. The copy has the source's version, size, placement and database name, its own password and its own backup key, and PITR off. Its disk is the source's plus room for the archived WAL between the base backup and the target, which the restore unpacks next to the data; a restore that still runs short stops before downloading and says how much it needs. No service is subscribed to it; subscribe one, or copy rows across, after you have looked at the data. The restore checks every object's checksum and signature before Postgres sees it, and fails if a segment is missing or damaged. `status` on the new addon shows progress and the time of the last transaction it holds. Logical-replication subscriptions in the copy are disabled. When the data is in, the copy restarts once without the internet access the download needed; `status` says done after that. A copy of an HA addon is a single-node addon with the official Postgres image; indexes with an explicit language collation (`COLLATE "en_US"`) should be reindexed in it, because the two images sort text differently.
 
 **Limits.** Times follow the database server's clock. Custom tablespaces are not supported: the base backup fails and says so. `max_slot_wal_keep_size` applies to every replication slot: while it is unset, enabling PITR sets it, which also caps WAL kept for your own logical slots, so a consumer that falls further behind than that loses its slot. Set your own value first and kuso leaves it alone, also when PITR is turned off. A restored addon keeps `spec.restoreFrom` for life; editing it by hand restarts the database. If its volume is lost it starts empty; the old restore does not run again. Export the backup keys (`kuso backup keys export`), because the archive is unreadable without them. Turning PITR off keeps what is already archived until PITR is turned on again (pruning runs in the archiver) or an admin purges the addon's backups.
 
-### S3 addon snapshots are full copies
+### S3 addon snapshots are incremental
 
-Each scheduled run of an s3 addon copies the whole bucket into a new `<project>/<addon>/<timestamp>/` prefix. Nothing is shared between snapshots, so the backup bucket holds about bucket size × number of kept snapshots, and every run transfers the whole bucket again. A 50 GiB upload bucket with the default 14-day retention takes roughly 700 GiB, and `retentionDays: 0` (keep forever) grows without limit. Size retention to the bucket, or use a backup provider whose bucket versioning or lifecycle rules you already pay for. Incremental snapshots would need a new snapshot layout that restore understands, which kuso does not have yet.
+A run of an s3 addon copies only the objects that are new or changed since the last snapshot, by size, ETag and modification time. Unchanged ones are neither transferred nor stored again: the snapshot's index says which earlier folder holds them. Every snapshot you can see in the list restores completely. The backup bucket holds about the size of the addon's buckets plus what changed or was deleted during the retention period.
+
+The first run after an upgrade copies everything once more, because an older full snapshot has no index to compare with. Older full snapshots still restore, and age out as before.
+
+- **Retention** takes an expired snapshot off the list and then deletes the objects no other snapshot uses. The rest stays in that snapshot's folder for as long as a newer one lists it, so an old folder in the bucket doesn't mean retention is broken. The newest three snapshots of each bucket always stay.
+- **Don't add a lifecycle rule** that deletes by age to the backup bucket: an object that never changes is stored once, on the day it was first backed up. If something does remove stored objects, a restore says how many are missing before it touches anything, and the next run copies them again.
+- **One stored copy.** An object that doesn't change isn't stored twice, so damage to it affects every snapshot that lists it. Turn on versioning at the storage provider if you want more than its own redundancy.
+- The index is encrypted and signed with the addon's backup key, like a dump. A kuso release from before this refuses to restore an incremental snapshot rather than restoring part of one, so after a downgrade you need the newer release to restore it.
+- Names starting with `.kuso-snapshot.` belong to kuso and are left out of a snapshot.
 
 ### How a backup or restore ended
 
@@ -491,17 +516,18 @@ not cover.
 - **Automatic restore.** Every restore is a destructive operation; we want the human in the loop.
 - **Cross-region active/active control plane.** Out of scope. Point at a managed Postgres with cross-region replication if you need it; for k8s state use the cluster state archive or datastore snapshots.
 
-## Moving a Postgres to a newer major or a bigger disk
+## Moving a Postgres to a newer major, a bigger disk or HA
 
 ```
 kuso project addon upgrade <project> <addon> --to 17 --into <new> --wait
 kuso project addon upgrade <project> <addon> --into <new> --storage-size 100Gi --wait
+kuso project addon upgrade <project> <addon> --into <new> --ha --wait
 kuso project addon upgrade status <project> <addon>
 kuso project addon upgrade switch <project> <addon> --wait
 kuso project addon upgrade rollback <project> <addon> --wait
 ```
 
-The same steps are on the addon's Settings tab. Covers single-node Postgres 16 to 18 that kuso runs.
+The same steps are on the addon's Settings tab. Covers single-node Postgres 16 to 18 that kuso runs. The new addon can be an HA cluster; [ADDON_HA.md](ADDON_HA.md) has the limits of that.
 
 **Copy.** Creates a new addon with the source's settings (size, disk, tier, TLS, pooler, placement, backup schedule, variant, database name) and its own password, then pipes `pg_dump` into it and compares the two: exact rows per table, every sequence, and counts of tables, indexes, constraints, triggers, functions and large objects. The source keeps serving. No service mounts the copy. Run the command again to copy again.
 

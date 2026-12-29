@@ -85,6 +85,7 @@ SQL
   # and the stock file has no remote replication rule.
   want=$(hba_line)
   have=$(sq -c "SELECT count(*) FROM pg_hba_file_rules WHERE '${ROLE}' = ANY(user_name) AND 'replication' = ANY(database) AND type = '${want%% *}' AND auth_method = 'scram-sha-256' AND error IS NULL") || { SETUP_ERR="cannot read pg_hba rules"; return 1; }
+  if [ "${have}" = "0" ] && [ -n "${SETTINGS_BY_OPERATOR:-}" ]; then SETUP_WAIT="waiting for the CloudNativePG operator to allow the replication role"; return 1; fi
   if [ "${have}" = "0" ]; then
     hba=$(sq -c "SHOW hba_file") || { SETUP_ERR="cannot read hba_file"; return 1; }
     case "${hba}" in *[!A-Za-z0-9/._-]*) SETUP_ERR="unexpected hba_file path"; return 1 ;; esac
@@ -94,6 +95,7 @@ SQL
   # The cap applies to every slot, the user's own included, so a value
   # already set stays. The role's comment records the one kuso wrote; only
   # that one is ever reset.
+  if [ "${cur}" = "-1" ] && [ -n "${SETTINGS_BY_OPERATOR:-}" ]; then SETUP_WAIT="waiting for the CloudNativePG operator to cap the WAL kept for the slot"; return 1; fi
   if [ "${cur}" = "-1" ]; then
     sq -c "COMMENT ON ROLE ${ROLE} IS 'kuso max_slot_wal_keep_size=${SLOT_KEEP_MB}MB'" >/dev/null || { SETUP_ERR="cannot bound the WAL kept for the slot"; return 1; }
     sq -c "ALTER SYSTEM SET max_slot_wal_keep_size = '${SLOT_KEEP_MB}MB'" >/dev/null || { SETUP_ERR="cannot bound the WAL kept for the slot"; return 1; }
@@ -609,8 +611,8 @@ step() {
   # A failed login re-runs setup: the data directory may have been
   # re-created, or a password rotated.
   if [ "${SETUP_OK}" = 0 ] || [ $(( $(date +%s) - SETUP_AT )) -gt 3600 ]; then
-    SETUP_ERR=""
-    if ! setup_db; then SETUP_OK=0; set_state failed "${SETUP_ERR:-database setup failed}"; return; fi
+    SETUP_ERR=""; SETUP_WAIT=""
+    if ! setup_db; then SETUP_OK=0; if [ -n "${SETUP_WAIT}" ]; then set_state waiting "${SETUP_WAIT}"; return; fi; set_state failed "${SETUP_ERR:-database setup failed}"; return; fi
     SETUP_OK=1; SETUP_AT=$(date +%s)
   fi
   if ! ident; then SETUP_OK=0; set_state waiting "cannot open a replication connection: $(tail -1 "${WORK}/rq.err")"; return; fi

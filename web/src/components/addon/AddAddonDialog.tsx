@@ -8,6 +8,7 @@ import {
   createAddon,
   createdAddonKeys,
   noBackupNote,
+  partialBackupNote,
   POSTGRES_VERSIONS,
   takeovers,
   useSubscribedAddonsForServices,
@@ -346,6 +347,9 @@ export function AddAddonDialog({ project, open, onClose }: Props) {
                     {noBackupNote(kind)}
                   </Callout>
                 </div>
+              )}
+              {mode === "managed" && partialBackupNote(kind) && (
+                <p className="col-span-3 text-xs text-[var(--text-tertiary)]">{partialBackupNote(kind)}</p>
               )}
               {fieldErrors.kind && (
                 <div className="col-span-3">

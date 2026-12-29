@@ -291,13 +291,13 @@ func (s *Service) alterPostgresPassword(ctx context.Context, ns, fqn, user, pw s
 	}
 	esc := strings.ReplaceAll(pw, "'", "''")
 	stmt := fmt.Sprintf(`ALTER ROLE %s WITH PASSWORD '%s'`, pq.QuoteIdentifier(user), esc)
-	args := []string{"env", pinnedSearchPath, "psql", "-v", "ON_ERROR_STOP=1", "-U", psqlUser, "-d", "postgres"}
-	_, stderr, err := s.execInPod(ctx, ns, pod, "postgres", append(slices.Clone(args), "-h", "/var/run/postgresql", "-c", stmt))
+	args := []string{"env", pinnedSearchPath, "psql", "-v", "ON_ERROR_STOP=1", "-U", psqlUser, "-d", "postgres", "-f", "-"}
+	_, stderr, err := s.execInPodStdin(ctx, ns, pod, "postgres", append(slices.Clone(args), "-h", "/var/run/postgresql"), stmt)
 	if err == nil {
 		return nil
 	}
 	// Some images set PGHOST differently.
-	_, stderr2, err := s.execInPod(ctx, ns, pod, "postgres", append(args, "-c", stmt))
+	_, stderr2, err := s.execInPodStdin(ctx, ns, pod, "postgres", args, stmt)
 	if err != nil {
 		return fmt.Errorf("set postgres password: %w: %s (fallback: %s)", err, redactSecret(stderr, pw, esc), redactSecret(stderr2, pw, esc))
 	}

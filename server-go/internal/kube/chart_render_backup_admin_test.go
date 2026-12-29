@@ -72,13 +72,12 @@ func backupJobEnv(t *testing.T, out string) map[string]string {
 	return nil
 }
 
-// L-1: every rclone S3 remote of the bucket snapshot and its restore keeps
-// keys byte for byte; the default encoding turned a key with U+201B into
-// another name and failed the whole snapshot.
+// L-1: every rclone S3 remote of a bucket restore keeps keys byte for byte;
+// the default encoding turned a key with U+201B into another name and failed
+// the whole snapshot. TestS3Snapshot_Docker copies such a key both ways.
 func TestS3Snapshot_RcloneRemotesRaw(t *testing.T) {
 	remote := regexp.MustCompile(`RCLONE_CONFIG_([A-Z0-9]+)_TYPE=s3`)
 	for name, script := range map[string]string{
-		"backup":  renderedCronJobScript(t, "s3"),
 		"restore": backup.S3SnapshotRestoreScript,
 	} {
 		ms := remote.FindAllStringSubmatch(script, -1)

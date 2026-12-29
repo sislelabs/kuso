@@ -1416,6 +1416,10 @@ type KusoAddonSpec struct {
 	// when your app's driver accepts an unverified chain or you pin
 	// the CA. See operator/helm-charts/kusoaddon/templates/postgres.yaml.
 	TLS string `json:"tls,omitempty"`
+	// SyncReplication makes a commit on an HA postgres wait for a standby:
+	// "off" (default), "preferred" (skipped while no standby is up) or
+	// "required" (writes wait until one is).
+	SyncReplication string `json:"syncReplication,omitempty"`
 	// ImagePin pins the main container to a digest of the tag the chart
 	// renders. The chart applies it only while Image still equals that
 	// tag, so a version change drops a stale pin by itself. Stamped by

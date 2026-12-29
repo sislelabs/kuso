@@ -274,17 +274,11 @@ type AddonBackupStatus struct {
 	LastScheduleAt string `json:"lastScheduleAt,omitempty"`
 	Healthy        bool   `json:"healthy"`
 	// Unprotected: a database addon whose data has no backup yet — no
-	// schedule on a postgres/mysql/mongodb addon kuso can dump, a schedule
+	// schedule on an addon kuso can back up, a schedule
 	// whose first run is still to come, or an instance tenant created after
 	// the instance's last good run. Healthy
 	// stays true (nothing to page on), but surfaces must not call it ok.
 	Unprotected bool `json:"unprotected,omitempty"`
-	// Unsupported: a stateful addon whose kind kuso has no backup producer
-	// for (clickhouse, redpanda, nats, …). Its data has no kuso backup at
-	// all and can't be given one. Healthy stays true so the rollup doesn't
-	// go red over something no setting can fix, but no surface may call it
-	// ok either.
-	Unsupported bool `json:"unsupported,omitempty"`
 	// InBin: the addon is in the recycle bin, which suspends its backups on
 	// purpose; reported, never alerted on.
 	InBin bool `json:"inBin,omitempty"`
@@ -300,13 +294,10 @@ type AddonBackupStatus struct {
 
 // unprotectedKinds are the datastores whose unscheduled state is a data
 // risk rather than a deliberate opt-out. s3 holds user uploads; it is not
-// scheduled by default (a full-bucket copy per run), but unscheduled it is
+// scheduled by default (it can be large), but unscheduled it is
 // unprotected all the same.
-var unprotectedKinds = map[string]bool{"postgres": true, "mysql": true, "mongodb": true, "s3": true}
-
-// unsupportedStatefulKinds hold durable data but have no backup producer.
-// redis/valkey (caches) and mailpit (dev inbox) are left out on purpose.
-var unsupportedStatefulKinds = map[string]bool{
+var unprotectedKinds = map[string]bool{
+	"postgres": true, "mysql": true, "mongodb": true, "s3": true,
 	"clickhouse": true, "redpanda": true, "nats": true, "rabbitmq": true, "meilisearch": true,
 }
 
@@ -337,8 +328,7 @@ const addonBackupLateGrace = 6 * time.Hour
 // verdict: for scheduled+rendered addons from the CronJob's status +
 // the backup Secret's presence, and for everything else an honest
 // "not covered by scheduled backups" row (Covered=false, Detail says
-// why) — unscheduled addons, kinds with no dump path (clickhouse,
-// meilisearch, rabbitmq, …) and external addons. Coverage gaps are Healthy=true
+// why) — unscheduled addons, kinds with no dump path (mailpit) and external addons. Coverage gaps are Healthy=true
 // so they surface without paging. Instance-shared addons take the verdict of
 // the instance addon that dumps their database (resolveInstanceShared). Addon CRs live in their project's EXECUTION
 // namespace (custom-namespace projects — the orchid pattern), so the
@@ -438,11 +428,6 @@ func ComputeAddons(ctx context.Context, kc *kube.Client, namespace string) ([]Ad
 				st.Unprotected = true
 				st.Detail = "UNPROTECTED: " + st.Detail
 			}
-			external := a.Spec.External != nil && (a.Spec.External.SecretName != "" || len(a.Spec.External.SecretKeys) > 0)
-			if unsupportedStatefulKinds[a.Spec.Kind] && a.Labels[kube.LabelEnv] == "" && !external {
-				st.Unsupported = true
-				st.Detail = "UNSUPPORTED: kuso can't back up " + a.Spec.Kind + " addons, so this data has no backup; back it up outside kuso"
-			}
 			out = append(out, st)
 			continue
 		}
@@ -536,6 +521,8 @@ func ComputeAddons(ctx context.Context, kc *kube.Client, namespace string) ([]Ad
 			st.Detail = "the latest run, at " + latestFailed.UTC().Format(time.RFC3339) + ", failed; scheduled runs before it succeeded"
 		case st.Unprotected:
 			st.Detail = "pending first backup"
+		case a.Spec.Kind == "rabbitmq":
+			st.Detail = "holds queues, exchanges, users and policies, not the messages"
 		}
 		out = append(out, st)
 	}

@@ -113,6 +113,7 @@ func TestDisable_PutsAnHAServerToSleep(t *testing.T) {
 	}
 	server := object(kube.GVRAddons, "KusoAddon", map[string]any{"project": "kuso-instance", "kind": "postgres", "ha": true})
 	cluster := object(addons.GVRCNPGCluster, "Cluster", nil)
+	cluster.SetLabels(map[string]string{"app.kubernetes.io/name": "kusoaddon", "app.kubernetes.io/instance": addonCRName()})
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{kube.GVRAddons: "KusoAddonList", addons.GVRCNPGCluster: "ClusterList"})
 	if err := errors.Join(dyn.Tracker().Create(kube.GVRAddons, server, "kuso"), dyn.Tracker().Create(addons.GVRCNPGCluster, cluster, "kuso")); err != nil {
@@ -123,8 +124,8 @@ func TestDisable_PutsAnHAServerToSleep(t *testing.T) {
 	k := &kube.Client{Dynamic: dyn, Clientset: cs}
 	s := New(k, "kuso", instancesecrets.New(k, "kuso"), nil)
 
-	defer func(d time.Duration) { hibernateWait = d }(hibernateWait)
-	hibernateWait = 0
+	defer func(d time.Duration) { addons.HibernateWait = d }(addons.HibernateWait)
+	addons.HibernateWait = 0
 	if err := s.Disable(ctx, false); !errors.Is(err, ErrConflict) {
 		t.Fatalf("cluster not asleep yet: err = %v, want ErrConflict", err)
 	}

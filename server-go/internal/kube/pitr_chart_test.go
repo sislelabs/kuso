@@ -49,7 +49,7 @@ func TestPITRChart_DatabaseUntouched(t *testing.T) {
 
 func TestPITRChart_OnlySupportedShapes(t *testing.T) {
 	for _, sets := range [][]string{
-		{"version=15"}, {"version=19"}, {"version=latest"}, {"version=16", "ha=true"}, {"version=16", "useInstanceAddon=pg"}, {"version=16", "external.secretName=x"},
+		{"version=15"}, {"version=19"}, {"version=latest"}, {"version=16", "useInstanceAddon=pg"}, {"version=16", "external.secretName=x"},
 	} {
 		if out := helmTemplateAddon(t, "postgres", append(sets, "backup.pitr.enabled=true")...); strings.Contains(out, "wal-archiver") {
 			t.Errorf("%v renders an archiver", sets)
