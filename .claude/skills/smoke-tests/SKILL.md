@@ -1,11 +1,11 @@
 ---
 name: smoke-tests
-description: Use before opening a PR that touches server-go/, operator/, cli/, mcp/ or web/, or when something looks broken after a refactor. Lists the test layers (unit, MCP integration, kind CRD dry-run, sandbox e2e) in cost order and what each catches.
+description: Use before opening a PR that touches server-go/, operator/, cli/, mcp/ or web/, or when something looks broken after a refactor. Lists the test layers (unit, MCP integration, kind CRD dry-run, sandbox e2e, install/join/upgrade/failover suites) in cost order and what each catches.
 ---
 
 # kuso smoke tests
 
-There are four layers of smoke tests, in increasing order of cost and coverage. Run the cheapest one first.
+There are five layers of smoke tests, in increasing order of cost and coverage. Run the cheapest one first.
 
 ## Level 1: per-subproject unit tests
 
@@ -65,4 +65,29 @@ Parallel agents: `KUSO_SANDBOX_NAME=<lane> make sandbox-up` gives each its own i
 
 What it catches: real operator + server install, the full deploy lifecycle, backups/restore against a bundled S3, PR previews from signed webhooks (`hack/sandbox/gh-event`), scale-to-zero, network isolation, registry auth. Minutes, not seconds. Required tools: Docker, `curl`, `jq`, `openssl`.
 
-When you've shipped a change and want to know what's covered, the order is: run Level 1 first (cheap, broad). If it passes, run Level 2 if you touched `mcp/`. Run Level 3 if you touched `operator/`. Run Level 4 for anything that changes deploy behaviour. Don't skip Level 3 on operator changes — CRD bugs are how you spend a Saturday afternoon hunting a typo.
+## Level 5: install, join, upgrade, failover, restore
+
+Five suites that need whole machines, 10 to 40 minutes each. GitHub Actions runs them every night (`.github/workflows/e2e.yml`, also by hand from the Actions tab); they don't gate merges or releases.
+
+```bash
+make e2e-install     # hack/install.sh on an empty server, TLS over ACME, a second run
+make e2e-join        # a second server joins with `kuso node add-token`'s command, builds, is removed
+make e2e-upgrade     # the last release with data on it -> this tree through the real updater, and a rollback
+make e2e-failover    # HA postgres/redis/nats on three nodes: lost pods, a lost node, `kuso node remove`
+make e2e-pitr        # point-in-time restore of a postgres addon
+make e2e-down
+```
+
+Run one before you open a PR that touches what it covers:
+
+| You changed | Run |
+| --- | --- |
+| `hack/install.sh`, `deploy/`, image pins, cert-manager or Traefik settings | `e2e-install` |
+| `internal/nodejoin`, `node_bootstrap.go`, `node_prep.sh`, `merge_registries` | `e2e-join` |
+| `build/updater/`, `internal/updater`, DB migrations, chart templates (a changed pod template restarts apps) | `e2e-upgrade` |
+| HA templates, `heal_ha.go`, `nodewatch`, `kuso node remove`, the CloudNativePG pin | `e2e-failover` |
+| `files/pitr-*.sh`, `internal/backup` restore paths | `e2e-pitr` |
+
+They need PyYAML and about 8 GB of RAM in Docker with nothing else running, so run one at a time. `hack/sandbox/README.md` lists what they fake (public DNS, Let's Encrypt, GitHub releases).
+
+When you've shipped a change and want to know what's covered, the order is: run Level 1 first (cheap, broad). If it passes, run Level 2 if you touched `mcp/`. Run Level 3 if you touched `operator/`. Run Level 4 for anything that changes deploy behaviour, and the Level 5 suite that covers what you touched. Don't skip Level 3 on operator changes — CRD bugs are how you spend a Saturday afternoon hunting a typo.

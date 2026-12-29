@@ -28,6 +28,7 @@ import (
 	"strings"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	"kuso/server/internal/audit"
@@ -177,11 +178,35 @@ func (h *NodeBootstrapHandler) MintToken(w http.ResponseWriter, r *http.Request)
 		JTI:       jti,
 		JTIPrefix: db.HashJTI(jti)[:8],
 		ExpiresAt: expiresAt,
-		OneLiner:  nodejoin.BuildOneLiner(publicURL, jti),
+		OneLiner:  nodejoin.BuildOneLiner(publicURL, jti, h.joinPin(r.Context(), publicURL)),
 		Labels:    body.Labels,
 		NodeName:  body.NodeName,
 		Warning:   serverTokenWarning(),
 	})
+}
+
+// joinPin returns the pin for the join command: the key in the certificate
+// install.sh requests, when that is what the public URL serves. "" leaves the
+// VM with the ordinary certificate check.
+func (h *NodeBootstrapHandler) joinPin(ctx context.Context, publicURL string) string {
+	if h.Kube == nil {
+		return ""
+	}
+	ns := h.Namespace
+	if ns == "" {
+		ns = "kuso"
+	}
+	sec, err := h.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, "kuso-server-tls", metav1.GetOptions{})
+	if err != nil {
+		h.Logger.Info("nodejoin: join command without a pinned key", "err", err)
+		return ""
+	}
+	pin := nodejoin.CertKeyPin(sec.Data[corev1.TLSCertKey])
+	if !nodejoin.ServesPin(ctx, publicURL, pin) {
+		h.Logger.Info("nodejoin: join command without a pinned key: the public URL does not serve kuso-server-tls", "url", publicURL)
+		return ""
+	}
+	return pin
 }
 
 func serverTokenWarning() string {

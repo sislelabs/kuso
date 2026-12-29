@@ -1,3 +1,4 @@
+# shellcheck shell=sh
 # The retention step of the s3 backup CronJob as v0.62.0 rendered it: what
 # runs again after a rollback of the operator. Don't edit.
 # retention-prune:begin

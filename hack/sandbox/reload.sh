@@ -18,19 +18,31 @@ apply_crds() {
     docker exec -i "$NODE" kubectl apply --server-side --force-conflicts -f - >/dev/null
 }
 
+# Agents pull what the server node has loaded. They keep an image they already
+# hold under the tag, so drop that copy.
+mirror_for_agents() {
+  local n ref
+  [[ "$KUSO_SANDBOX_AGENTS" == "0" ]] && return 0
+  mirror_image "$1"
+  ref="$(image_ref "$1")"
+  for ((n = 1; n <= KUSO_SANDBOX_AGENTS; n++)); do
+    docker exec "${KUSO_SANDBOX_NAME}-agent${n}" ctr -n k8s.io images rm "$ref" >/dev/null 2>&1 || true
+  done
+}
+
 targets=("$@")
 [[ ${#targets[@]} -gt 0 ]] || targets=(server operator)
 
 for t in "${targets[@]}"; do
   case "$t" in
     server)
-      build_image server; import_image server; apply_crds
+      build_image server; import_image server; mirror_for_agents server; apply_crds
       if command -v go >/dev/null; then (cd "${REPO_ROOT}/cli" && go build -o "${STATE_DIR}/bin/kuso" ./cmd); fi
       node_kubectl -n kuso rollout restart deployment/kuso-server deployment/kuso-activator >/dev/null
       node_kubectl -n kuso rollout status deployment/kuso-server --timeout=300s
       ;;
     operator)
-      build_image operator; import_image operator; apply_crds
+      build_image operator; import_image operator; mirror_for_agents operator; apply_crds
       node_kubectl -n kuso-operator-system rollout restart deployment/kuso-operator-controller-manager >/dev/null
       node_kubectl -n kuso-operator-system rollout status deployment/kuso-operator-controller-manager --timeout=300s
       ;;

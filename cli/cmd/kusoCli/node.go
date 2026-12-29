@@ -52,7 +52,8 @@ The new VM runs:
 
 That command detects facts (arch / cloud / instance type), redeems the
 token, and runs the standard k3s agent install. The token is consumed
-on first use; replays return 410.`,
+on first use; replays return 410. When the kuso URL serves the cluster's
+own certificate, the command also pins its key (--pinnedpubkey).`,
 	Example: `  kuso node add-token --region eu
   kuso node add-token --label tier=premium --label gpu=true --ttl 30m
   kuso node add-token --name worker-2 --region eu -o json`,
@@ -585,6 +586,9 @@ It refuses the same way when a service or addon is placed on this node only.
 				return nil
 			}
 			fmt.Println("dry run: " + found.describe(name))
+			if len(found.Pinned) > 0 {
+				fmt.Fprint(cmd.ErrOrStderr(), nodeRemoveSpreadNote(name))
+			}
 			return nil
 		}
 		if perr == nil && !found.empty() {
@@ -592,6 +596,9 @@ It refuses the same way when a service or addon is placed on this node only.
 				return errors.New(found.describe(name) + "\nMove or back up the data and change the placements first, or re-run with --accept-data-loss to remove the node anyway.")
 			}
 			fmt.Fprintln(cmd.ErrOrStderr(), found.describe(name))
+			if len(found.Pinned) > 0 {
+				fmt.Fprint(cmd.ErrOrStderr(), nodeRemoveSpreadNote(name))
+			}
 		}
 		prompt := fmt.Sprintf("Cordon, drain, and remove node %q from the cluster? Its workloads reschedule elsewhere.", name)
 		if nodeRemoveAcceptDataLoss {
@@ -708,6 +715,30 @@ func removalConflict(node string, body []byte) string {
 		return ""
 	}
 	return found.describe(node) + "\nRe-run with --accept-data-loss to remove the node anyway."
+}
+
+// nodeRemoveSpreadNote warns when too few nodes are left to keep the three
+// copies of an HA addon apart. A copy's volume ties it to the node it was
+// rebuilt on, so it doesn't move when a node is added later.
+func nodeRemoveSpreadNote(name string) string {
+	resp, err := api.ListNodes()
+	if checkRespErr(resp, err) != nil {
+		return ""
+	}
+	var nodes []kusoApi.NodeSummary
+	if json.Unmarshal(resp.Body(), &nodes) != nil {
+		return ""
+	}
+	left := 0
+	for _, n := range nodes {
+		if n.Name != name && n.Ready && n.Schedulable {
+			left++
+		}
+	}
+	if left == 0 || left >= 3 {
+		return ""
+	}
+	return fmt.Sprintf("note: %d other node(s) are ready. A lost replica of an HA addon is rebuilt right away, here next to another copy, and stays there. To keep one copy per node, add the replacement node before you remove this one.\n", left)
 }
 
 // nodeRemovePreflight asks the server which volumes store data only on

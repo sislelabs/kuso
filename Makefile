@@ -51,6 +51,12 @@ help:
 	@echo "  make sandbox-smoke    # scripted end-to-end check (SMOKE=isolation,backup,... for more)"
 	@echo "  make sandbox-doctor   # Docker disk + every sandbox instance's ports/memory"
 	@echo "  make sandbox-down     # delete containers, volumes and local state"
+	@echo "  make e2e-install      # hack/install.sh on an empty server, with TLS over ACME"
+	@echo "  make e2e-join         # a second server joins, runs a build, is removed"
+	@echo "  make e2e-upgrade      # last release -> this tree with data on it, and a rollback"
+	@echo "  make e2e-failover     # HA addons on three nodes: lost pods, lost nodes"
+	@echo "  make e2e-pitr         # point-in-time restore of a postgres addon"
+	@echo "  make e2e-down         # delete everything the e2e targets made"
 	@echo ""
 	@echo "  Local-only escape hatch (you almost never want this):"
 	@echo "  make local-roll VERSION=vX.Y.Z"
@@ -229,6 +235,23 @@ sandbox-down:
 
 sandbox-doctor:
 	@bash hack/sandbox/doctor.sh
+
+# The end-to-end suites .github/workflows/e2e.yml runs nightly. Each brings up
+# what it needs; e2e-failover and e2e-pitr share a three-node sandbox named
+# "e2e".
+.PHONY: e2e-install e2e-join e2e-upgrade e2e-failover e2e-pitr e2e-down
+e2e-install e2e-join e2e-upgrade:
+	@bash hack/sandbox/hosts/run.sh $(@:e2e-%=%)
+
+e2e-failover e2e-pitr: export KUSO_SANDBOX_NAME := e2e
+e2e-failover: export KUSO_SANDBOX_AGENTS := 2
+e2e-failover e2e-pitr:
+	@bash hack/sandbox/up.sh
+	@SMOKE=$(@:e2e-%=%) bash hack/sandbox/smoke.sh
+
+e2e-down:
+	@bash hack/sandbox/hosts/run.sh down
+	@KUSO_SANDBOX_NAME=e2e bash hack/sandbox/down.sh
 
 # hooks-install points git at hack/hooks/ for its hooks (currently just
 # pre-push). The merge gate is GitHub Actions (.github/workflows/test.yml);

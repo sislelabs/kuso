@@ -98,6 +98,29 @@ func TestRemoveNode_RefusesWhenDataPinned(t *testing.T) {
 	}
 }
 
+// A cache is no reason to refuse, and its claim must not outlive the node:
+// every later scan or build would wait for a node that is gone.
+func TestRemoveNode_DropsCaches(t *testing.T) {
+	t.Parallel()
+	scan := map[string]string{"app.kubernetes.io/name": "kuso-vulnscan"}
+	cs := kubefake.NewSimpleClientset(
+		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "worker-1"}},
+		localPVC("kuso", "kuso-trivy-cache", "worker-1", scan),
+		localPVC("kuso-alpha", "alpha-web-build-cache", "worker-1", map[string]string{"kuso.sislelabs.com/role": "build-cache"}),
+		localPVC("kuso-beta", "beta-web-build-cache", "worker-2", map[string]string{"kuso.sislelabs.com/role": "build-cache"}),
+	)
+	if rec := removeNodeRequest(t, cs, ""); rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %s)", rec.Code, rec.Body.String())
+	}
+	left, err := cs.CoreV1().PersistentVolumeClaims("").List(context.Background(), metav1.ListOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(left.Items) != 1 || left.Items[0].Name != "beta-web-build-cache" {
+		t.Errorf("claims left = %+v, want only the other node's", left.Items)
+	}
+}
+
 func TestRemoveNode_ForceRemovesDespitePinnedData(t *testing.T) {
 	t.Parallel()
 	cs := kubefake.NewSimpleClientset(

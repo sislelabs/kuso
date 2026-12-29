@@ -141,12 +141,30 @@ Mitigations:
 - Admins can audit consumed tokens in the `NodeBootstrapToken` table
   (`consumedFromIp` records the source IP).
 
+### Pinned TLS key
+
+When the public URL serves the certificate `install.sh` requested (Secret
+`kuso-server-tls`), the command names that certificate's public key:
+
+```
+curl -fsSL --pinnedpubkey 'sha256//…=' https://kuso.example.com/bootstrap?token=… | sudo sh -s -- 'sha256//…='
+```
+
+curl then refuses any other key, even one with a valid certificate from a
+public CA, both when it fetches the script and when the script sends the
+token. The ordinary certificate check still applies on top.
+
+kuso compares the two when it makes the command and leaves the pin out when
+they differ, so behind Cloudflare or another proxy that terminates TLS you
+get the plain `curl … | sudo sh`. You also get it when kuso-server cannot
+reach its own public URL; its log says `join command without a pinned key`.
+A certificate renewal can change the key: a command made before it stops
+with `different TLS key`, so make a new one. Commands without a pin keep
+working. curl older than 7.44 does not know the option; delete
+`--pinnedpubkey '…'` and `-s -- '…'` there.
+
 ### What we deliberately do NOT do
 
-- **CA fingerprint pinning in the bootstrap script.** The script
-  trusts whatever cert kuso's public URL serves. If you need
-  defense-in-depth against a kuso impersonator, gate the public URL
-  with mutual TLS or run the install behind a VPN. (TODO.)
 - **Per-VM cloud provisioning.** This flow runs *on* an existing VM.
   "Provision a Hetzner Cloud VM and join it" is a separate Tier 2
   feature.
@@ -175,7 +193,7 @@ POST /api/kubernetes/nodes/bootstrap-tokens
   "jti":       "abc123…",            // cleartext, returned only here
   "jtiPrefix": "9f2c41d0",           // hash prefix shown by the list endpoint
   "expiresAt": "2026-05-06T19:15:00Z",
-  "oneLiner":  "curl -fsSL https://kuso.example.com/bootstrap?token=abc123… | sudo sh",
+  "oneLiner":  "curl -fsSL [--pinnedpubkey '…'] https://kuso.example.com/bootstrap?token=abc123… | sudo sh",
   "labels":    {"region": "eu", "tier": "premium"},
   "nodeName":  "worker-2"
 }
@@ -286,6 +304,11 @@ expired. Mint a new one.
 kuso's public URL. Check `curl -fsSL https://<your-kuso-url>/healthz`
 on the VM. Likely cause: cloud egress firewall or a misconfigured
 `KUSO_PUBLIC_URL` (the script uses the URL it was fetched from).
+
+**"presented a different TLS key" or `curl: (90)`**: the public URL serves
+another key than when the command was made: a renewed certificate, or
+something between the VM and kuso. Make a new command; if it happens again,
+compare what the VM sees with the `kuso-server-tls` Secret before you go on.
 
 **Node joins but no labels**: The `kuso.sislelabs.com/` prefix is
 applied at boot via `--node-label`. If `kubectl get node <name>

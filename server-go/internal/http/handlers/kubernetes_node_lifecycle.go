@@ -320,6 +320,7 @@ func (h *KubernetesHandler) RemoveNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	rebuilding := h.recordLostClaims(ctx, name, pinned)
+	h.dropCacheClaims(ctx, name)
 	// Best-effort: also clean up the host so the VM isn't left in a
 	// broken half-installed state.
 	uninstallOut := ""
@@ -706,7 +707,7 @@ func pinnedVolumesOnNode(pvcs []corev1.PersistentVolumeClaim, node string) []Pin
 	var out []PinnedVolume
 	for i := range pvcs {
 		pvc := &pvcs[i]
-		if pvc.Annotations[selectedNodeAnnotation] != node {
+		if pvc.Annotations[selectedNodeAnnotation] != node || isCacheClaim(pvc) {
 			continue
 		}
 		pin := PinnedVolume{Namespace: pvc.Namespace, PVC: pvc.Name, Kind: "other", uid: pvc.UID}
@@ -737,6 +738,34 @@ func pinnedVolumesOnNode(pvcs []corev1.PersistentVolumeClaim, node string) []Pin
 		return out[a].PVC < out[b].PVC
 	})
 	return out
+}
+
+// isCacheClaim reports whether the claim holds only what kuso can fetch or
+// build again: a service's build cache or the vulnerability database.
+func isCacheClaim(pvc *corev1.PersistentVolumeClaim) bool {
+	return pvc.Labels["kuso.sislelabs.com/role"] == "build-cache" ||
+		pvc.Labels["app.kubernetes.io/name"] == "kuso-vulnscan"
+}
+
+// dropCacheClaims deletes the caches that went with a removed node. Left
+// behind, a claim keeps every later build or scan Pending on that node; the
+// next one creates it again.
+func (h *KubernetesHandler) dropCacheClaims(ctx context.Context, node string) {
+	pvcs, err := h.Kube.Clientset.CoreV1().PersistentVolumeClaims("").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		h.Logger.Warn("node removed: list its cache volumes", "node", node, "err", err)
+		return
+	}
+	for i := range pvcs.Items {
+		p := &pvcs.Items[i]
+		if p.Annotations[selectedNodeAnnotation] != node || !isCacheClaim(p) {
+			continue
+		}
+		err := h.Kube.Clientset.CoreV1().PersistentVolumeClaims(p.Namespace).Delete(ctx, p.Name, metav1.DeleteOptions{})
+		if err != nil && !apierrors.IsNotFound(err) {
+			h.Logger.Warn("node removed: delete its cache volume by hand, builds or scans wait for it", "node", node, "claim", p.Namespace+"/"+p.Name, "err", err)
+		}
+	}
 }
 
 func (h *KubernetesHandler) listPinnedVolumes(ctx context.Context, node string) ([]PinnedVolume, error) {

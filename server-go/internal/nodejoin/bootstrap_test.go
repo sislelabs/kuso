@@ -83,7 +83,7 @@ func TestBuildInstallCommand_LabelEscaping(t *testing.T) {
 
 func TestBuildOneLiner_TrimsTrailingSlash(t *testing.T) {
 	t.Parallel()
-	got := BuildOneLiner("https://kuso.example.com/", "abc123")
+	got := BuildOneLiner("https://kuso.example.com/", "abc123", "")
 	want := "curl -fsSL https://kuso.example.com/bootstrap?token=abc123 | sudo sh"
 	if got != want {
 		t.Errorf("BuildOneLiner: got %q want %q", got, want)

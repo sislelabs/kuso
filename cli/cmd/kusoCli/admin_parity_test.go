@@ -302,6 +302,28 @@ func TestNodeRemoveDryRunOnlyPreflights(t *testing.T) {
 	}
 }
 
+func TestNodeRemoveNotesTooFewNodesLeft(t *testing.T) {
+	node := func(name string, up bool) string {
+		return fmt.Sprintf(`{"name":%q,"ready":%t,"schedulable":%t}`, name, up, up)
+	}
+	nodes := []string{node("w1", true), node("w2", true), node("cp", true), node("w3", false)}
+	for _, tc := range []struct {
+		nodes []string
+		want  bool
+	}{{nodes, true}, {append(nodes, node("w4", true)), false}} {
+		newParityServer(t, map[string]string{
+			"GET /api/kubernetes/nodes/w2/remove-preflight": pinnedJSON,
+			"GET /api/kubernetes/nodes":                     "[" + strings.Join(tc.nodes, ",") + "]",
+		})
+		if _, err := runParity(t, "node", "remove", "w2", "--dry-run"); err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Contains(nodeRemoveSpreadNote("w2"), "add the replacement node before"); got != tc.want {
+			t.Errorf("%d nodes: noted=%t, want %t", len(tc.nodes), got, tc.want)
+		}
+	}
+}
+
 func TestGroupUpdateKeepsUnpassedField(t *testing.T) {
 	p := newParityServer(t, map[string]string{
 		"GET /api/groups": `[{"id":"g1","name":"devs","description":"eng"}]`,

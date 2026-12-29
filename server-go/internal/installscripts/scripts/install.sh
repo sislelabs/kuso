@@ -1173,6 +1173,18 @@ kuso_manifest "operator/config/crd/bases/application.kuso.dev_kusoes.yaml" 2>/de
 # -------- 8. registry --------
 log "deploying in-cluster registry"
 kubectl create namespace kuso 2>/dev/null || true
+# The PriorityClass of every platform pod, the registry's first. Its full
+# definition comes with deploy/server-go.yaml, applied later; until the
+# class exists the apiserver refuses those pods.
+kubectl apply -f - <<'EOF' >/dev/null
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: kuso-platform
+value: 100000
+globalDefault: false
+description: "kuso control-plane pods. Survives workload eviction."
+EOF
 if [[ "$REG_MINT" == "1" ]] && ! kubectl -n kuso get secret kuso-registry-auth >/dev/null 2>&1; then
   kubectl -n kuso create secret generic kuso-registry-auth \
     --from-literal=username="$REG_USER" \
@@ -1285,23 +1297,6 @@ kubectl wait --for=condition=Available --timeout=120s \
 # when KUSO_USE_EXTERNAL_POSTGRES=1 is set.
 log "provisioning kuso-postgres"
 kubectl create namespace kuso 2>/dev/null || true
-
-# kuso-platform PriorityClass — both kuso-postgres and kuso-server
-# reference it in their pod specs. The full definition lives in
-# deploy/server-go.yaml's bundle, but that gets applied later in
-# the script — and a missing PriorityClass at create time produces
-# "no PriorityClass with name kuso-platform was found" with no
-# useful retry. Eagerly create it here so subsequent applies are
-# clean.
-kubectl apply -f - <<'EOF' >/dev/null
-apiVersion: scheduling.k8s.io/v1
-kind: PriorityClass
-metadata:
-  name: kuso-platform
-value: 100000
-globalDefault: false
-description: "kuso control-plane pods. Survives workload eviction."
-EOF
 
 # v0.9.38: install CloudNativePG operator. The bundled Postgres is now
 # a CNPG-managed Cluster (3 instances, automatic failover, anti-

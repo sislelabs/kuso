@@ -283,11 +283,13 @@ data:
       tcp-check connect
       tcp-check send "AUTH ${REDIS_PASSWORD}\r\n"
       tcp-check expect string +OK
-      tcp-check send "INFO replication\r\n"
+      # QUIT goes along so a replica closes the connection after its answer.
+      # Otherwise the check waits its full timeout for "role:master", and a
+      # server counts as up until then: a pod that just returned got writes
+      # and refused them (READONLY) for about 3s.
+      tcp-check send "INFO replication\r\nQUIT\r\n"
       tcp-check expect string role:master
-      tcp-check send "QUIT\r\n"
-      tcp-check expect string +OK
-      default-server check inter 1s fall 2 rise 2 resolvers kube init-addr none on-marked-down shutdown-sessions
+      default-server check inter 1s fastinter 250ms fall 2 rise 2 resolvers kube init-addr none on-marked-down shutdown-sessions
       server redis-0 "{{ $name }}-0.{{ $name }}.${DNS_SUFFIX}":6379
       server redis-1 "{{ $name }}-1.{{ $name }}.${DNS_SUFFIX}":6379
       server redis-2 "{{ $name }}-2.{{ $name }}.${DNS_SUFFIX}":6379
