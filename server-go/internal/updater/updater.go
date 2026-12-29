@@ -46,6 +46,7 @@ import (
 
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/placement"
 )
 
 // Manifest is the wire shape of release.json that we publish on every
@@ -65,6 +66,9 @@ type Manifest struct {
 	Manifests ManifestBundle `json:"manifests,omitempty"`
 	Notes     string         `json:"notes,omitempty"`
 	Breaking  bool           `json:"breaking,omitempty"`
+	// Platforms the release's images are built for. Empty on releases that
+	// predate the field, which are linux/amd64 only.
+	Platforms []string `json:"platforms,omitempty"`
 }
 
 // ManifestBundle references an applyable YAML asset on the release.
@@ -646,6 +650,28 @@ func (s *Service) minServerBlock(m *Manifest) string {
 		m.Version, min, s.Current, min, min, notes)
 }
 
+// platformBlock says why m can't run on this cluster's nodes, or "". The
+// server, operator and updater pods may land on any node that isn't cordoned.
+func (s *Service) platformBlock(ctx context.Context, m *Manifest) (string, error) {
+	platforms := m.Platforms
+	if len(platforms) == 0 {
+		platforms = []string{"linux/amd64"}
+	}
+	nodes, err := s.Kube.ListNodesOrLive(ctx)
+	if err != nil {
+		return "", fmt.Errorf("list nodes: %w", err)
+	}
+	for i := range nodes {
+		arch := placement.NodeArch(&nodes[i])
+		if arch == "" || nodes[i].Spec.Unschedulable || slices.Contains(platforms, "linux/"+arch) {
+			continue
+		}
+		return fmt.Sprintf("%s has no %s images, and node %s is %s: kuso's own pods couldn't start there. Pick a release built for %s, or cordon that node first.",
+			m.Version, arch, nodes[i].Name, arch, arch), nil
+	}
+	return "", nil
+}
+
 // parseIntDefault parses s as an int, returning fallback when s
 // doesn't parse cleanly. Avoids pulling strconv just for this one
 // call site.
@@ -926,6 +952,12 @@ func (s *Service) StartUpdateWith(ctx context.Context, targetVersion string, opt
 	// exactly the "brick on upgrade" case this guards. Applies to both
 	// pinned and latest paths; the pin doesn't excuse an impossible jump.
 	if reason := s.minServerBlock(m); reason != "" {
+		return "", errors.New(reason)
+	}
+
+	if reason, err := s.platformBlock(ctx, m); err != nil {
+		return "", err
+	} else if reason != "" {
 		return "", errors.New(reason)
 	}
 
