@@ -5,11 +5,11 @@ import (
 	"errors"
 	"io"
 	"log/slog"
-	"os"
 	"testing"
 	"time"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 )
 
 func TestProjectMatches(t *testing.T) {
@@ -116,18 +116,7 @@ func TestCatalogueMatchesAllEventTypes(t *testing.T) {
 // skips, mirroring the db package's helper.
 func openNotifyTestDB(t *testing.T) *db.DB {
 	t.Helper()
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set; skipping postgres-backed test")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatalf("db.Open: %v", err)
-	}
-	if _, err := d.DB.Exec(`TRUNCATE TABLE "NotificationOutbox", "NotificationEvent",
-		"ProjectNotificationMute", "Notification" RESTART IDENTITY CASCADE`); err != nil {
-		t.Fatalf("truncate: %v", err)
-	}
+	d := dbtest.Open(t)
 	t.Cleanup(func() { _ = d.Close() })
 	return d
 }

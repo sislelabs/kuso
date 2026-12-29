@@ -19,11 +19,8 @@ func TestEmitDurable_DirectFallbackWhenOutboxDown(t *testing.T) {
 	d := openNotifyTestDB(t)
 	addChannel(t, d, "ops", nil)
 
-	prev := directFallbackBackoff
-	directFallbackBackoff = time.Millisecond
-	t.Cleanup(func() { directFallbackBackoff = prev })
-
 	disp := New(d, quietLogger(), 0)
+	disp.DirectBackoff = time.Millisecond
 	var mu sync.Mutex
 	var sent []EventType
 	fail := 0

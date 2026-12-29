@@ -2,7 +2,6 @@ package nodewatch
 
 import (
 	"context"
-	"os"
 	"testing"
 	"time"
 
@@ -11,6 +10,7 @@ import (
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/db"
+	"kuso/server/internal/db/dbtest"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/notify"
 )
@@ -24,20 +24,9 @@ type feedWorld struct {
 
 func newFeedWorld(t *testing.T, nodes ...*corev1.Node) *feedWorld {
 	t.Helper()
-	dsn := os.Getenv("KUSO_TEST_PG_DSN")
-	if dsn == "" {
-		t.Skip("KUSO_TEST_PG_DSN not set")
-	}
-	d, err := db.Open(dsn)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = d.Close() })
-	if _, err := d.Exec(`TRUNCATE "NotificationEvent", "NotificationOutbox", "Notification" RESTART IDENTITY CASCADE`); err != nil {
-		t.Fatal(err)
-	}
+	d := dbtest.Open(t)
 	if err := d.CreateNotification(context.Background(), &db.Notification{ID: "ops", Name: "ops", Enabled: true, Type: "webhook",
-		Config: map[string]any{"url": "https://hooks.example.com/x"}}); err != nil {
+		Config: map[string]any{"url": "http://127.0.0.1:1/x"}}); err != nil {
 		t.Fatal(err)
 	}
 	f := &feedWorld{t: t, d: d, cs: kubefake.NewSimpleClientset()}
@@ -50,7 +39,9 @@ func newFeedWorld(t *testing.T, nodes ...*corev1.Node) *feedWorld {
 
 // restart is a new leader: only the cluster and the database remain.
 func (f *feedWorld) restart() {
-	f.w = &Watcher{Kube: &kube.Client{Clientset: f.cs}, Notify: notify.New(f.d, slogDiscard(), 0), Logger: slogDiscard(),
+	n := notify.New(f.d, slogDiscard(), 0)
+	n.DirectBackoff = time.Millisecond
+	f.w = &Watcher{Kube: &kube.Client{Clientset: f.cs}, Notify: n, Logger: slogDiscard(),
 		notReadySince: map[string]time.Time{}, alerted: map[string]struct{}{}}
 }
 

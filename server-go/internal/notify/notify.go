@@ -344,6 +344,10 @@ type EventField struct {
 // Dispatcher is the fan-out service. Construct via New + start with
 // Run in a goroutine.
 type Dispatcher struct {
+	// DirectBackoff is the wait before the second direct send of an event
+	// that could not be queued; New sets it, a test may shorten it.
+	DirectBackoff time.Duration
+
 	db     *db.DB
 	logger *slog.Logger
 	client *http.Client
@@ -476,7 +480,8 @@ func New(database *db.DB, logger *slog.Logger, queueSize int) *Dispatcher {
 		// are refused outright: a 302 hop gets its own DNS
 		// resolution, and webhook POST delivery has no legitimate
 		// redirect use.
-		client: httpx.SSRFSafeNoRedirectClient(8 * time.Second),
+		client:        httpx.SSRFSafeNoRedirectClient(8 * time.Second),
+		DirectBackoff: directFallbackBackoff,
 	}
 }
 

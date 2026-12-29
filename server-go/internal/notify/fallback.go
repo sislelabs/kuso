@@ -26,7 +26,7 @@ var directFallbackTypes = map[EventType]bool{
 // directFallbackAttempts / directFallbackBackoff bound one direct send.
 // The emitters are once-a-minute loops, so the worst case (all attempts
 // time out on the 8s HTTP client) still finishes inside a tick.
-var (
+const (
 	directFallbackAttempts = 3
 	directFallbackBackoff  = 2 * time.Second
 )
@@ -83,7 +83,7 @@ func (d *Dispatcher) deliverDirect(parent context.Context, e Event) error {
 				if err = send(parent, n, e); err == nil {
 					break
 				}
-				if attempt < directFallbackAttempts && !sleepWithCtx(parent, directFallbackBackoff*time.Duration(attempt)) {
+				if attempt < directFallbackAttempts && !sleepWithCtx(parent, d.DirectBackoff*time.Duration(attempt)) {
 					break
 				}
 			}
