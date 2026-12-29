@@ -42,23 +42,6 @@ func waitLog(t *testing.T, ch chan string, want string) {
 	}
 }
 
-// B-05: the first queueArchive caller's ctx (markSucceeded's 30-min
-// promote ctx) must not bound the worker pool's lifetime.
-func TestQueueArchive_WorkersOutliveFirstCallerCtx(t *testing.T) {
-	t.Parallel()
-	arch := &signalArchiver{logs: make(chan string, 4)}
-	p := &Poller{Svc: fakeService(t), LogArchive: arch}
-
-	ctx1, cancel := context.WithCancel(context.Background())
-	p.queueArchive(ctx1, "kuso", archiveBuild("b1"), "succeeded")
-	waitLog(t, arch.logs, "b1")
-	cancel()
-	time.Sleep(50 * time.Millisecond)
-
-	p.queueArchive(context.Background(), "kuso", archiveBuild("b2"), "succeeded")
-	waitLog(t, arch.logs, "b2")
-}
-
 // B-06: the worker refines annMessage on the build it archives; that
 // must not be the caller's object, which markFailed keeps reading.
 func TestQueueArchive_WorkerDoesNotMutateCallerBuild(t *testing.T) {

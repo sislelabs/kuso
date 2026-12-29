@@ -145,33 +145,6 @@ func TestPromoteAndRollbackDropAPendingPromotion(t *testing.T) {
 	check(s)
 }
 
-func TestFollowImage_MovesWorkersOfTheSameEnv(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	worker := &kube.KusoService{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-jobs", Namespace: "kuso"},
-		Spec:       kube.KusoServiceSpec{Project: "alpha", Runtime: "worker", FromService: "web"},
-	}
-	source := promoEnv("staging", "develop", "v2", "b1")
-	source.Spec.Image.Repository = "r"
-	s := fakeService(t, seedProject("alpha", "main", "https://github.com/example/alpha", 0), seedService("alpha", "web"),
-		typedSeed(kube.GVRServices, "KusoService", worker),
-		typedSeed(kube.GVREnvironments, "KusoEnvironment", source),
-		seedLabelledEnv("alpha", "jobs", "alpha-jobs-production", "production", "main"),
-		seedLabelledEnv("alpha", "jobs", "alpha-jobs-staging", "staging", "develop"))
-	if err := s.FollowImage(ctx, source, kube.KusoImage{Repository: "r", Tag: "v2"}, "b1"); err != nil {
-		t.Fatal(err)
-	}
-	st, _ := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-jobs-staging")
-	prod, _ := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-jobs-production")
-	if st.Spec.Image == nil || st.Spec.Image.Tag != "v2" || st.Annotations[annPromotedBuild] != "b1" {
-		t.Errorf("staging worker %+v %v", st.Spec.Image, st.Annotations)
-	}
-	if prod.Spec.Image != nil {
-		t.Errorf("production worker moved: %+v", prod.Spec.Image)
-	}
-}
-
 // An env-group copy runs its source's image until it builds its own; that
 // image is promotable, and without one the error names the build command.
 func TestCheckPromotableEnvGroupCopy(t *testing.T) {

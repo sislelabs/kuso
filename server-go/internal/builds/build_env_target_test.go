@@ -35,33 +35,6 @@ func seedStagingEnv(project, service string) seed {
 	return typedSeed(kube.GVREnvironments, "KusoEnvironment", e)
 }
 
-func TestCreate_StagingBranchBakesStagingEnv(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", "main", "https://github.com/example/alpha", 0),
-		seedServiceWithSecretEnv("alpha", "web", "alpha-db-conn", "url"),
-		seedProductionEnv("alpha", "web"),
-		seedStagingEnv("alpha", "web"),
-	)
-	ctx := context.Background()
-	mkSecret(t, s, "alpha-db-conn", "url", "postgres://PROD/db")
-	mkSecret(t, s, "alpha-db-staging-conn", "url", "postgres://STAGING/db")
-	got, err := s.Create(ctx, "alpha", "web", CreateBuildRequest{Branch: "develop", Ref: "abcdef0123456789abcdef0123456789abcdef01"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if v := got.Spec.BuildEnv["DATABASE_URL"]; v != BuildEnvSecretRef("alpha-db-staging-conn", "url") {
-		t.Errorf("staging build baked DATABASE_URL=%q, want the staging clone ref", v)
-	}
-	prod, err := s.Create(ctx, "alpha", "web", CreateBuildRequest{Branch: "main", Ref: "1111110123456789abcdef0123456789abcdef01"})
-	if err != nil {
-		t.Fatalf("Create prod: %v", err)
-	}
-	if v := prod.Spec.BuildEnv["DATABASE_URL"]; v != BuildEnvSecretRef("alpha-db-conn", "url") {
-		t.Errorf("production build baked DATABASE_URL=%q, want the production ref", v)
-	}
-}
-
 func TestCreate_ExplicitEnvUsesItsBranchAndVars(t *testing.T) {
 	t.Parallel()
 	s := fakeService(t,

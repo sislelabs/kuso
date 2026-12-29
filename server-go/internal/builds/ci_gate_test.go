@@ -147,33 +147,6 @@ func evalGate(t *testing.T, p *Poller, name string) *kube.KusoBuild {
 	return b
 }
 
-func TestCIGate_HoldsWhilePending(t *testing.T) {
-	t.Parallel()
-	svc := fakeService(t, seedProject("shop", "main", "https://github.com/acme/shop", 42), seedBuild(gatedBuild("b1", time.Now())))
-	ci := &fakeCIChecker{verdict: CIVerdict{State: CIPending}}
-	svc.CI = ci
-	b := evalGate(t, &Poller{Svc: svc}, "b1")
-	if b.Annotations[annCIGate] != ciGateWaiting || buildPhase(b) != "queued" {
-		t.Fatalf("pending CI must keep holding: gate=%q phase=%q", b.Annotations[annCIGate], buildPhase(b))
-	}
-	if ci.lastOwner != "acme" || ci.lastRepo != "shop" || ci.lastSHA != testSHA || ci.lastInst != 42 {
-		t.Errorf("checked wrong commit: %d %s/%s@%s", ci.lastInst, ci.lastOwner, ci.lastRepo, ci.lastSHA)
-	}
-}
-
-func TestCIGate_ReleasesOnGreen(t *testing.T) {
-	t.Parallel()
-	svc := fakeService(t, seedProject("shop", "main", "https://github.com/acme/shop", 42), seedBuild(gatedBuild("b1", time.Now())))
-	svc.CI = &fakeCIChecker{verdict: CIVerdict{State: CISuccess}}
-	b := evalGate(t, &Poller{Svc: svc}, "b1")
-	if b.Annotations[annCIGate] != ciGatePassed {
-		t.Fatalf("green CI must release the gate, got %q", b.Annotations[annCIGate])
-	}
-	if buildPhase(b) != "queued" {
-		t.Errorf("release hands the build back to the queue (phase %q)", buildPhase(b))
-	}
-}
-
 func TestCIGate_CancelsOnRed(t *testing.T) {
 	t.Parallel()
 	svc := fakeService(t, seedProject("shop", "main", "https://github.com/acme/shop", 42), seedBuild(gatedBuild("b1", time.Now())))

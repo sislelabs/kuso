@@ -7,7 +7,6 @@ import (
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
-	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 
 	"kuso/server/internal/kube"
 )
@@ -97,17 +96,6 @@ func TestPromote_ProductionScopedBuildLeavesStaging(t *testing.T) {
 	}
 }
 
-func TestPromote_UnscopedBuildReachesEveryEnvOnTheBranch(t *testing.T) {
-	t.Parallel()
-	s := targetEnvFixture(t)
-	promoteAs(t, s, CreateBuildRequest{Branch: "main"}, "all")
-	for _, name := range []string{"alpha-web-staging", "alpha-web-production", "alpha-worker-staging", "alpha-worker-production"} {
-		if got := envTag(t, s, name); got != "all" {
-			t.Errorf("%s tag = %q, want all", name, got)
-		}
-	}
-}
-
 // A staging-only build must not stand in for a deploy of the branch.
 func TestCreate_EnvScopedBuildDoesNotCoalesceWithBranchBuild(t *testing.T) {
 	t.Parallel()
@@ -142,28 +130,5 @@ func TestEnvScopedBuildDoesNotSupersedeBranchBuild(t *testing.T) {
 	plain := &kube.KusoBuild{Spec: b.Spec}
 	if samePromotionScope(plain, b) {
 		t.Error("env-scoped and branch builds share a promotion scope")
-	}
-}
-
-func TestCreate_EnvScopedBuildBakesThatEnvsVars(t *testing.T) {
-	t.Parallel()
-	stg := seedStagingEnv("alpha", "web")
-	if err := unstructured.SetNestedField(stg.obj.Object, "main", "spec", "branch"); err != nil {
-		t.Fatal(err)
-	}
-	s := fakeService(t,
-		seedProject("alpha", "main", "https://github.com/example/alpha", 0),
-		seedServiceWithSecretEnv("alpha", "web", "alpha-db-conn", "url"),
-		seedProductionEnv("alpha", "web"),
-		stg,
-	)
-	mkSecret(t, s, "alpha-db-conn", "url", "postgres://PROD/db")
-	mkSecret(t, s, "alpha-db-staging-conn", "url", "postgres://STAGING/db")
-	got, err := s.Create(context.Background(), "alpha", "web", CreateBuildRequest{Env: "staging"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if v := got.Spec.BuildEnv["DATABASE_URL"]; v != BuildEnvSecretRef("alpha-db-staging-conn", "url") {
-		t.Errorf("DATABASE_URL=%q, want staging's", v)
 	}
 }

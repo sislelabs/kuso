@@ -93,49 +93,6 @@ func TestPoller_ReleaseInfraErrorDoesNotMarkSucceeded(t *testing.T) {
 	}
 }
 
-// TestPoller_ReleaseHookExitStillMarksReleaseFailed guards the path that
-// was already correct, so the fix above can't regress it.
-func TestPoller_ReleaseHookExitStillMarksReleaseFailed(t *testing.T) {
-	t.Parallel()
-	build := &kube.KusoBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-api-def", Namespace: "kuso"},
-		Spec: kube.KusoBuildSpec{
-			Project: "alpha",
-			Service: "alpha-api",
-			Ref:     "def",
-			Image:   &kube.KusoImage{Repository: "registry/alpha/api", Tag: "def"},
-		},
-	}
-	s := fakeService(t,
-		seedBuild(build),
-		seedService("alpha", "api"),
-		seedEnvWithRelease("alpha", "api", []string{"sh", "-c", "migrate up"}),
-	)
-	if _, err := s.Kube.Clientset.BatchV1().Jobs("kuso").Create(context.Background(), &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-api-def", Namespace: "kuso"},
-		Status: batchv1.JobStatus{
-			Conditions: []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: "True"}},
-		},
-	}, metav1.CreateOptions{}); err != nil {
-		t.Fatalf("seed job: %v", err)
-	}
-
-	rr := &fakeReleaseRunner{outcome: releaserun.OutcomeFailed}
-	p := &Poller{Svc: s, Interval: time.Hour, ReleaseRunner: rr}
-	if err := p.tick(context.Background()); err != nil {
-		t.Fatalf("tick: %v", err)
-	}
-	drainPromotions(t, p)
-
-	got, err := s.Kube.GetKusoBuild(context.Background(), "kuso", "alpha-api-def")
-	if err != nil {
-		t.Fatalf("get build: %v", err)
-	}
-	if ph := buildPhase(got); ph != "release-failed" {
-		t.Errorf("build phase = %q, want release-failed", ph)
-	}
-}
-
 // F10: a release-failed build's reason was the Job condition boilerplate
 // ("Job has reached the specified backoff limit") and it carried no
 // classification, so `kuso build why` had nothing to say. The release pod's

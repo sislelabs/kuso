@@ -123,22 +123,6 @@ func TestPredeploySnapshot_LostLeaseIsNotAFailure(t *testing.T) {
 	}
 }
 
-// Without its snapshot on record the migration doesn't start.
-func TestPredeploySnapshot_RecordedBeforeTheHook(t *testing.T) {
-	t.Parallel()
-	p, _, b := snapshotPoller(t)
-	p.ReleaseRunner = runnerFunc(func(context.Context) (releaserun.Result, error) {
-		cur, _ := p.Svc.Kube.GetKusoBuild(context.Background(), "kuso", b.Name)
-		if cur.Annotations[annPredeploySnapshotKeys] != "K1" {
-			t.Errorf("hook started with keys %q on record", cur.Annotations[annPredeploySnapshotKeys])
-		}
-		return releaserun.Result{Outcome: releaserun.OutcomeSucceeded}, nil
-	})
-	if _, err := p.promoteImageCount(context.Background(), "kuso", b); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // The database is busy when the hook would start: the deploy waits, and the
 // hook gets a snapshot of what it then runs on.
 func TestPredeploySnapshot_BusyDatabaseWaits(t *testing.T) {

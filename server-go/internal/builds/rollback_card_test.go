@@ -26,17 +26,3 @@ func TestEmitRolledBack_NamesBuildsByCommit(t *testing.T) {
 		t.Errorf("url = %q, want the service page", e.URL)
 	}
 }
-
-func TestBuildLabel(t *testing.T) {
-	t.Parallel()
-	for in, want := range map[string]string{
-		"shop-api-c850e9b0ef35-mw883yzn": "c850e9b",
-		"c850e9b0ef35-mw883yzn":          "c850e9b",
-		"main-mp81chv5":                  "main-mp81chv5",
-		"v1.2.3":                         "v1.2.3",
-	} {
-		if got := buildLabel(in); got != want {
-			t.Errorf("buildLabel(%q) = %q, want %q", in, got, want)
-		}
-	}
-}

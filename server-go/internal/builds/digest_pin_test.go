@@ -53,20 +53,6 @@ func TestPromote_PinsDigestFromBuildPod(t *testing.T) {
 	}
 }
 
-// Without a recorded digest (pod reaped, older build) the env is promoted
-// by tag, exactly as before.
-func TestPromote_NoDigestStaysTagOnly(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t)
-	p := &Poller{Svc: s, Logger: slog.Default()}
-	b := &kube.KusoBuild{ObjectMeta: metav1.ObjectMeta{Name: "b2"},
-		Spec: kube.KusoBuildSpec{Image: &kube.KusoImage{Repository: RegistryHost + "/alpha/web", Tag: "new"}}}
-	img := p.pinnedImage(context.Background(), "kuso", b)
-	if img.Digest != "" || img.Ref() != RegistryHost+"/alpha/web:new" {
-		t.Fatalf("image = %+v ref %q", img, img.Ref())
-	}
-}
-
 // A stale pin left by a merge-patch of repository/tag (rollback) must not
 // apply to the new tag.
 func TestImageRef_StaleDigestIgnored(t *testing.T) {

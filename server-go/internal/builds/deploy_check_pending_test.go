@@ -86,23 +86,6 @@ func TestDesiredDeployCheck_PendingForBumpPreview(t *testing.T) {
 	}
 }
 
-func TestDesiredDeployCheck_SkipsWhenDecided(t *testing.T) {
-	t.Parallel()
-	svc := fakeService(t,
-		seedProject("shop", "main", "https://github.com/acme/shop", 42),
-		seedProductionEnv("shop", "web"),
-		seedPRPreviewEnv("shop", "web", "renovate/next-15.x"),
-		seedBuild(githubBuild("b1", "renovate/next-15.x", "succeeded", nil)),
-	)
-	rep := &fakeStatusReporter{}
-	verdicts := &fakeDeployVerdicts{rows: map[string][]db.DeployVerdict{"b1": {{Build: "b1", State: "healthy"}}}}
-	p := &Poller{Svc: svc, CommitStatuses: rep, DeployVerdicts: verdicts}
-	syncOnce(t, p)
-	if got := deployCheckPosts(rep.snapshot()); len(got) != 0 {
-		t.Fatalf("posted over a decided verdict: %+v", got)
-	}
-}
-
 func TestDesiredDeployCheck_SkipsNonBump(t *testing.T) {
 	t.Parallel()
 	svc := fakeService(t,

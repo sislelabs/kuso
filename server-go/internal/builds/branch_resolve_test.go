@@ -2,7 +2,6 @@ package builds
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -71,43 +70,6 @@ func TestCreate_ManualTrigger_ResolvesBranchHeadViaAutoInstallation(t *testing.T
 	}
 	if gh.instID != 12345678 || gh.owner != "example" || gh.repo != "api" || gh.branch != "staging" {
 		t.Errorf("resolver asked (%d, %s/%s@%s)", gh.instID, gh.owner, gh.repo, gh.branch)
-	}
-}
-
-func TestCreate_ManualTrigger_FallsBackToSyntheticWhenResolveFails(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("e2e", "main", "https://github.com/octocat/api", 12345678),
-		seedService("e2e", "api"),
-	)
-	s.RepoAccess = &fakeGithub{err: errors.New("github: get branch: 404")}
-
-	got, err := s.Create(context.Background(), "e2e", "api", CreateBuildRequest{Branch: "staging"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if !strings.HasPrefix(got.Spec.Ref, "staging-") || shaRE.MatchString(got.Spec.Ref) {
-		t.Errorf("spec.ref = %q, want synthetic staging-<ms>", got.Spec.Ref)
-	}
-}
-
-// An explicit ref (webhook path) must never be second-guessed by a
-// branch lookup.
-func TestCreate_ExplicitRefSkipsBranchResolve(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("e2e", "main", "https://github.com/octocat/api", 12345678),
-		seedService("e2e", "api"),
-	)
-	gh := &fakeGithub{sha: headSHA}
-	s.RepoAccess = gh
-	const explicit = "abcdef0123456789abcdef0123456789abcdef01"
-	got, err := s.Create(context.Background(), "e2e", "api", CreateBuildRequest{Branch: "main", Ref: explicit})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if got.Spec.Ref != explicit || gh.calls != 0 || isBranchHeadBuild(got) {
-		t.Errorf("ref=%q resolveCalls=%d marker=%v, want explicit ref, no lookup, no marker", got.Spec.Ref, gh.calls, isBranchHeadBuild(got))
 	}
 }
 

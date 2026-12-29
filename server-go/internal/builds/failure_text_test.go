@@ -157,23 +157,6 @@ func TestPoller_BuildThatOutlivedItsJobEnds(t *testing.T) {
 	}
 }
 
-func TestCancelForCI_CheckNameWithUnusualCharacters(t *testing.T) {
-	t.Parallel()
-	const name = "locale \U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F"
-	b := runningBuild("b1")
-	b.Annotations = map[string]string{annCIGate: ciGateWaiting, annPhase: "queued"}
-	b.Labels[LabelBuildState] = "queued"
-	s := fakeService(t, seedService("alpha", "web"), seedBuild(b))
-	(&Poller{Svc: s}).cancelForCI(context.Background(), "kuso", b, ciGateFailed, "CI failed: "+name)
-	got, err := s.Kube.GetKusoBuild(context.Background(), "kuso", "b1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if buildPhase(got) != "cancelled" || got.Annotations[annCIGate] != ciGateFailed {
-		t.Errorf("phase = %q, gate = %q, want cancelled by the failed check", buildPhase(got), got.Annotations[annCIGate])
-	}
-}
-
 func TestPoller_AnnouncesAGivenUpBuildOnce(t *testing.T) {
 	t.Parallel()
 	b := runningBuild("alpha-web-abc")

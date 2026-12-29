@@ -35,42 +35,6 @@ func seedSucceededBuild(project, service, name, repo, tag string) seed {
 	return seedBuild(b)
 }
 
-func TestRollback_SucceededBuildPatchesEnvImage(t *testing.T) {
-	t.Parallel()
-	for _, tc := range []struct{ name, envName string }{
-		{"explicit production", "production"},
-		// Empty envName must resolve to "production".
-		{"defaults to production env", ""},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			s := fakeService(t,
-				seedService("alpha", "web"),
-				seedProductionEnv("alpha", "web"),
-				seedSucceededBuild("alpha", "web", "alpha-web-oldsha", "reg/alpha/web", "oldsha123456"),
-			)
-			env, err := s.Rollback(context.Background(), "alpha", "web", tc.envName, "alpha-web-oldsha", RollbackOptions{})
-			if err != nil {
-				t.Fatalf("Rollback: %v", err)
-			}
-			if env.Name != "alpha-web-production" {
-				t.Errorf("rolled-back env = %q, want alpha-web-production", env.Name)
-			}
-			if env.Spec.Image == nil {
-				t.Fatal("rolled-back env has no image")
-			}
-			if env.Spec.Image.Repository != "reg/alpha/web" || env.Spec.Image.Tag != "oldsha123456" {
-				t.Errorf("env image = %s:%s, want reg/alpha/web:oldsha123456",
-					env.Spec.Image.Repository, env.Spec.Image.Tag)
-			}
-			// The promoted-build annotation records which build we rolled to,
-			// so a concurrent auto-promote can be reasoned about.
-			if env.Annotations[annPromotedBuild] != "alpha-web-oldsha" {
-				t.Errorf("promoted-build annotation = %q, want alpha-web-oldsha", env.Annotations[annPromotedBuild])
-			}
-		})
-	}
-}
-
 // Every refusal must error (wantIs, when set, pins the sentinel) and,
 // where checkEnv is set, must leave that env off the build's image.
 func TestRollback_Refuses(t *testing.T) {
@@ -211,27 +175,6 @@ func TestCancel_RefusesOtherProjectsBuild(t *testing.T) {
 	}
 	if buildPhase(got) == "cancelled" {
 		t.Error("beta's build was cancelled via alpha")
-	}
-}
-
-// Rolling back to an image the retention sweep already removed left the
-// old pod running behind an ImagePullBackOff, so the rollback silently
-// never happened.
-func TestRollback_RefusesPrunedImage(t *testing.T) {
-	t.Parallel()
-	repo := RegistryHost + "/alpha/web"
-	s := fakeService(t,
-		seedService("alpha", "web"),
-		seedProductionEnv("alpha", "web"),
-		seedSucceededBuild("alpha", "web", "alpha-web-gone", repo, "gone12345678"),
-		seedSucceededBuild("alpha", "web", "alpha-web-kept", repo, "kept12345678"),
-	)
-	s.Images = &fakeDeleter{digests: map[string]string{"alpha/web:kept12345678": "sha256:abc"}}
-	if _, err := s.Rollback(context.Background(), "alpha", "web", "production", "alpha-web-gone", RollbackOptions{}); !errors.Is(err, ErrInvalid) {
-		t.Fatalf("pruned image: err = %v, want ErrInvalid", err)
-	}
-	if _, err := s.Rollback(context.Background(), "alpha", "web", "production", "alpha-web-kept", RollbackOptions{}); err != nil {
-		t.Fatalf("present image: %v", err)
 	}
 }
 

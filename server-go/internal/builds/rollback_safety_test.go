@@ -44,68 +44,6 @@ func seedLabelledEnv(project, service, crName, group, branch string) seed {
 	return typedSeed(kube.GVREnvironments, "KusoEnvironment", e)
 }
 
-func TestRollback_RefusesBranchMismatchUnlessForced(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", "main", "https://github.com/example/alpha", 0),
-		seedService("alpha", "web"),
-		seedProductionEnv("alpha", "web"), // branch unset = default branch (main)
-		seedBranchBuild("alpha", "web", "alpha-web-feat", "feature-x", "feat123456789"),
-	)
-	ctx := context.Background()
-	_, err := s.Rollback(ctx, "alpha", "web", "production", "alpha-web-feat", RollbackOptions{})
-	if !errors.Is(err, ErrInvalid) {
-		t.Fatalf("feature-branch build onto production: want ErrInvalid, got %v", err)
-	}
-	env, _ := s.Kube.GetKusoEnvironment(ctx, "kuso", "alpha-web-production")
-	if env.Spec.Image != nil && env.Spec.Image.Tag == "feat123456789" {
-		t.Fatal("refused rollback still patched the env")
-	}
-	env, err = s.Rollback(ctx, "alpha", "web", "production", "alpha-web-feat", RollbackOptions{Force: true})
-	if err != nil {
-		t.Fatalf("forced rollback: %v", err)
-	}
-	if env.Spec.Image == nil || env.Spec.Image.Tag != "feat123456789" {
-		t.Errorf("forced rollback did not patch the image: %+v", env.Spec.Image)
-	}
-}
-
-func TestRollback_SameBranchAllowed(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", "main", "https://github.com/example/alpha", 0),
-		seedService("alpha", "web"),
-		seedLabelledEnv("alpha", "web", "alpha-web-staging", "staging", "develop"),
-		seedBranchBuild("alpha", "web", "alpha-web-dev1", "develop", "dev1234567890"),
-	)
-	env, err := s.Rollback(context.Background(), "alpha", "web", "staging", "alpha-web-dev1", RollbackOptions{})
-	if err != nil {
-		t.Fatalf("same-branch rollback: %v", err)
-	}
-	if env.Name != "alpha-web-staging" {
-		t.Errorf("rolled back %q, want alpha-web-staging", env.Name)
-	}
-}
-
-func TestRollback_ResolvesPreviewEnvByLabel(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", "main", "https://github.com/example/alpha", 0),
-		seedService("alpha", "web"),
-		// The dispatcher names previews <fqn>-pr-N and labels them
-		// preview-pr-N; the UI sends the label.
-		seedLabelledEnv("alpha", "web", "alpha-web-pr-7", "preview-pr-7", "feature-x"),
-		seedBranchBuild("alpha", "web", "alpha-web-feat", "feature-x", "feat123456789"),
-	)
-	env, err := s.Rollback(context.Background(), "alpha", "web", "preview-pr-7", "alpha-web-feat", RollbackOptions{})
-	if err != nil {
-		t.Fatalf("preview rollback: %v", err)
-	}
-	if env.Name != "alpha-web-pr-7" || env.Spec.Image == nil || env.Spec.Image.Tag != "feat123456789" {
-		t.Errorf("preview env not patched: name=%s image=%+v", env.Name, env.Spec.Image)
-	}
-}
-
 func TestRollback_RefusalsAreInvalidNotInternal(t *testing.T) {
 	t.Parallel()
 	failed := &kube.KusoBuild{

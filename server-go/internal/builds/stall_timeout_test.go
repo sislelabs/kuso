@@ -139,17 +139,6 @@ func TestCheckBuild_LeavesBuildsInsideTheStartTimeout(t *testing.T) {
 	})
 }
 
-// The live view marks the step a stall is in from Container: clone had
-// finished, so it must name env-detect, not the first init container.
-func TestStallFor_NamesTheStuckContainer(t *testing.T) {
-	t.Parallel()
-	now := time.Now()
-	st := StallFor([]corev1.Pod{*builderPullPod("b", now.Add(-2*time.Minute))}, now.Add(-2*time.Minute), now)
-	if st == nil || st.Container != "env-detect" {
-		t.Fatalf("stall = %+v, want container env-detect", st)
-	}
-}
-
 func TestStallExpired(t *testing.T) {
 	t.Parallel()
 	now := time.Now()

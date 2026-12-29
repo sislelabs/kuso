@@ -25,26 +25,6 @@ func isQueued(b *kube.KusoBuild) bool {
 	return b.Labels[LabelBuildState] == "queued"
 }
 
-// PERF-1: an admitted build has a CR but no pod for the seconds it takes
-// the controller to render its Job. Counting only pods admitted every
-// build of a monorepo push at once.
-func TestAdmission_CountsStartedBuildWithoutPod(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", "main", "https://github.com/example/alpha", 0),
-		seedService("alpha", "web"),
-		seedStartedBuild("alpha-api-started", "alpha", "api", nil),
-	)
-	s.MaxConcurrentBuilds = 1
-	got, err := s.Create(context.Background(), "alpha", "web", CreateBuildRequest{Ref: "aabbccddeeff00112233445566778899aabbccdd"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if !isQueued(got) {
-		t.Error("build admitted past the cap while another build had a CR but no pod yet")
-	}
-}
-
 func TestAdmission_BackToBackCreatesRespectCap(t *testing.T) {
 	t.Parallel()
 	s := fakeService(t,

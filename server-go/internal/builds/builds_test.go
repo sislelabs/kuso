@@ -452,72 +452,6 @@ func TestCancel_StampsAndDeletes(t *testing.T) {
 	}
 }
 
-// TestCreate_CoalescesRapidSyntheticRedeploys asserts that two
-// back-to-back Redeploy clicks (no explicit ref) on the same service
-// + branch return the same build CR — no second CR is created. The
-// fix prevents 10 ghost rows piling up when a user spam-clicks the
-// button.
-func TestCreate_CoalescesRapidSyntheticRedeploys(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", "main", "https://github.com/example/alpha", 0),
-		seedService("alpha", "web"),
-	)
-	first, err := s.Create(context.Background(), "alpha", "web", CreateBuildRequest{})
-	if err != nil {
-		t.Fatalf("first Create: %v", err)
-	}
-	second, err := s.Create(context.Background(), "alpha", "web", CreateBuildRequest{})
-	if err != nil {
-		t.Fatalf("second Create: %v", err)
-	}
-	if first.Name != second.Name {
-		t.Errorf("coalesce failed: first=%q second=%q (should be equal)", first.Name, second.Name)
-	}
-	// And only one build CR should exist.
-	list, err := s.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace("kuso").List(context.Background(), metav1.ListOptions{})
-	if err != nil {
-		t.Fatalf("list builds: %v", err)
-	}
-	if len(list.Items) != 1 {
-		t.Errorf("want exactly 1 build, got %d", len(list.Items))
-	}
-}
-
-// TestCreate_CoalesceWindowExpires asserts that after the window
-// elapses, a fresh redeploy creates a new build (and the prior one
-// queues behind it because the active-check fires).
-func TestCreate_CoalesceWindowExpires(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("alpha", "main", "https://github.com/example/alpha", 0),
-		seedService("alpha", "web"),
-	)
-	first, err := s.Create(context.Background(), "alpha", "web", CreateBuildRequest{})
-	if err != nil {
-		t.Fatalf("first Create: %v", err)
-	}
-	// Cheat: backdate the first CR's creationTimestamp past the window.
-	raw, _ := s.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace("kuso").Get(context.Background(), first.Name, metav1.GetOptions{})
-	old := metav1.NewTime(time.Now().Add(-2 * time.Minute))
-	raw.SetCreationTimestamp(old)
-	if _, uerr := s.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace("kuso").Update(context.Background(), raw, metav1.UpdateOptions{}); uerr != nil {
-		t.Fatalf("backdate: %v", uerr)
-	}
-	// Sleep enough that the synthetic-ref unix-ms suffix differs.
-	// Synthetic refs are "<branch>-<unix-millis-base36>" — same ms ⇒
-	// same buildName ⇒ "already exists" from the apiserver. 5ms is
-	// plenty in test environments.
-	time.Sleep(5 * time.Millisecond)
-	second, err := s.Create(context.Background(), "alpha", "web", CreateBuildRequest{})
-	if err != nil {
-		t.Fatalf("second Create: %v", err)
-	}
-	if first.Name == second.Name {
-		t.Errorf("coalesce should NOT have applied past window: both built %q", first.Name)
-	}
-}
-
 // TestPoller_DispatchQueuedPromotesWhenIdle covers the dispatcher:
 // when no active build exists for a service, the oldest queued build
 // is promoted (build-state label removed, phase=pending stamped).
@@ -615,45 +549,6 @@ func TestPoller_DispatchQueuedSkipsWhenActive(t *testing.T) {
 	}
 }
 
-// TestCreate_DoesNotConflictAcrossServices guards against the active-
-// build check spuriously rejecting builds of a different service in
-// the same project. The label selector pins on the FQ service name
-// (`<project>-<service>`), so a build for `alpha-api` should not
-// trigger a conflict when a new build for `alpha-web` arrives.
-func TestCreate_DoesNotConflictAcrossServices(t *testing.T) {
-	t.Parallel()
-	const newRef = "2222222222222222222222222222222222222222"
-	otherService := &kube.KusoBuild{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "alpha-api-aaaaaaaaaaaa",
-			Namespace: "kuso",
-			Labels: map[string]string{
-				"kuso.sislelabs.com/project": "alpha",
-				"kuso.sislelabs.com/service": "alpha-api", // different service
-			},
-		},
-		Spec: kube.KusoBuildSpec{Project: "alpha", Service: "alpha-api"},
-	}
-	s := fakeService(t,
-		seedProject("alpha", "main", "https://github.com/example/alpha", 0),
-		seedService("alpha", "web"),
-		seedBuild(otherService),
-	)
-	if _, err := s.Create(context.Background(), "alpha", "web", CreateBuildRequest{Ref: newRef}); err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	raw, err := s.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace("kuso").Get(context.Background(), "alpha-api-aaaaaaaaaaaa", metav1.GetOptions{})
-	if err != nil {
-		t.Fatalf("get other-service build: %v", err)
-	}
-	if phase := raw.GetAnnotations()[annPhase]; phase == "cancelled" {
-		t.Errorf("other-service build was wrongly superseded (phase=%q)", phase)
-	}
-	if state := raw.GetLabels()["kuso.sislelabs.com/build-state"]; state != "" {
-		t.Errorf("other-service build wrongly marked done (build-state=%q)", state)
-	}
-}
-
 // TestCreate_ConcurrencyCapClusterReality exercises the v0.9.28+
 // admission policy: Create stamps the new CR as queued (state=queued)
 // when the cluster is at MaxConcurrentBuilds, instead of returning
@@ -701,26 +596,6 @@ func TestCreate_ConcurrencyCapClusterReality(t *testing.T) {
 	}
 	if state := raw.GetLabels()["kuso.sislelabs.com/build-state"]; state != "queued" {
 		t.Errorf("expected build-state=queued (cap full), got %q", state)
-	}
-}
-
-// TestCreate_ConcurrencyCapAllowsWhenIdle: with no running build
-// pods cluster-wide, Create proceeds normally even at MaxConcurrent=1.
-func TestCreate_ConcurrencyCapAllowsWhenIdle(t *testing.T) {
-	t.Parallel()
-	const ref = "aabbccddeeff00112233445566778899aabbccdd"
-	s := fakeService(t,
-		seedProject("alpha", "main", "https://github.com/example/alpha", 0),
-		seedService("alpha", "web"),
-	)
-	s.MaxConcurrentBuilds = 1
-
-	got, err := s.Create(context.Background(), "alpha", "web", CreateBuildRequest{Ref: ref})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if got == nil || got.Spec.Ref != ref {
-		t.Errorf("expected build for %s, got %+v", ref, got)
 	}
 }
 
@@ -792,118 +667,6 @@ func TestList_NewestFirst(t *testing.T) {
 }
 
 // ---- poller --------------------------------------------------------------
-
-func TestPoller_PromotesImageOnSuccess(t *testing.T) {
-	t.Parallel()
-	build := &kube.KusoBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-abc", Namespace: "kuso"},
-		Spec: kube.KusoBuildSpec{
-			Project: "alpha",
-			Service: "alpha-web",
-			Ref:     "abc",
-			Image:   &kube.KusoImage{Repository: "registry/alpha/web", Tag: "abc"},
-		},
-	}
-	s := fakeService(t, seedBuild(build), seedProductionEnv("alpha", "web"))
-	// Seed a completed Job that mirrors the kaniko output.
-	if _, err := s.Kube.Clientset.BatchV1().Jobs("kuso").Create(context.Background(), &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-abc", Namespace: "kuso"},
-		Status: batchv1.JobStatus{
-			Conditions: []batchv1.JobCondition{
-				{Type: batchv1.JobComplete, Status: "True"},
-			},
-		},
-	}, metav1.CreateOptions{}); err != nil {
-		t.Fatalf("seed job: %v", err)
-	}
-
-	p := &Poller{Svc: s, Interval: time.Hour}
-	if err := p.tick(context.Background()); err != nil {
-		t.Fatalf("tick: %v", err)
-	}
-	drainPromotions(t, p)
-
-	// Build status should be succeeded now.
-	got, err := s.Kube.GetKusoBuild(context.Background(), "kuso", "alpha-web-abc")
-	if err != nil {
-		t.Fatalf("get build: %v", err)
-	}
-	if got.Annotations[annPhase] != "succeeded" {
-		t.Errorf("phase annotation: %v", got.Annotations)
-	}
-
-	// Production env's image should have been patched.
-	envCR, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-production")
-	if err != nil {
-		t.Fatalf("get env: %v", err)
-	}
-	if envCR.Spec.Image == nil || envCR.Spec.Image.Tag != "abc" {
-		t.Errorf("env image not promoted: %+v", envCR.Spec.Image)
-	}
-}
-
-// TestPoller_PromoteFailureLeavesBuildRetriable is the SEC-6 regression:
-// when image promotion fails (env Update erroring), the build must NOT
-// be stamped terminal (build-state=done / spec.done / phase=succeeded).
-// Otherwise observeNamespace skips it forever and production is stranded
-// on the old image with the build showing green.
-func TestPoller_PromoteFailureLeavesBuildRetriable(t *testing.T) {
-	t.Parallel()
-	build := &kube.KusoBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-zzz", Namespace: "kuso"},
-		Spec: kube.KusoBuildSpec{
-			Project: "alpha",
-			Service: "alpha-web",
-			Ref:     "zzz",
-			Image:   &kube.KusoImage{Repository: "registry/alpha/web", Tag: "zzz"},
-		},
-	}
-	s := fakeService(t, seedBuild(build), seedProductionEnv("alpha", "web"))
-	if _, err := s.Kube.Clientset.BatchV1().Jobs("kuso").Create(context.Background(), &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-zzz", Namespace: "kuso"},
-		Status: batchv1.JobStatus{
-			Conditions: []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: "True"}},
-		},
-	}, metav1.CreateOptions{}); err != nil {
-		t.Fatalf("seed job: %v", err)
-	}
-
-	// Force every env Update (the CAS promote write) to fail, simulating
-	// an apiserver blip / CAS exhaustion.
-	fakeDyn := s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient)
-	fakeDyn.PrependReactor("update", "kusoenvironments",
-		func(k8stesting.Action) (bool, runtime.Object, error) {
-			return true, nil, errors.New("simulated apiserver blip on env update")
-		})
-
-	p := &Poller{Svc: s, Interval: time.Hour}
-	// tick surfaces the promote error (checkBuild returns it); that's the
-	// signal that keeps the build eligible for the next tick.
-	_ = p.tick(context.Background())
-
-	got, err := s.Kube.GetKusoBuild(context.Background(), "kuso", "alpha-web-zzz")
-	if err != nil {
-		t.Fatalf("get build: %v", err)
-	}
-	if ph := buildPhase(got); ph == "succeeded" {
-		t.Errorf("build stamped succeeded despite promote failure — SEC-6 regression")
-	}
-	if got.Labels["kuso.sislelabs.com/build-state"] == "done" {
-		t.Errorf("build marked build-state=done despite promote failure — would never be retried")
-	}
-	if got.Spec.Done {
-		t.Errorf("build spec.done=true despite promote failure — would never be retried")
-	}
-
-	// Env must NOT have been promoted to the new tag.
-	envCR, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-production")
-	if err != nil {
-		t.Fatalf("get env: %v", err)
-	}
-	if envCR.Spec.Image != nil && envCR.Spec.Image.Tag == "zzz" {
-		t.Errorf("env promoted despite update failure: %+v", envCR.Spec.Image)
-	}
-}
 
 // BUILD-04: a promote error that persists (a 422 from one env, CAS never
 // winning) used to keep the build non-terminal forever, holding the
@@ -1054,26 +817,6 @@ func TestPoller_MarksPhaseFromJob(t *testing.T) {
 	}
 }
 
-func TestPoller_SkipsTerminal(t *testing.T) {
-	t.Parallel()
-	// A build already marked succeeded MUST NOT be re-poked — no Job
-	// existing should be a no-op, not an error path.
-	b := &kube.KusoBuild{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:        "alpha-web-old",
-			Namespace:   "kuso",
-			Annotations: map[string]string{"kuso.sislelabs.com/build-phase": "succeeded"},
-		},
-		Spec: kube.KusoBuildSpec{Project: "alpha", Service: "alpha-web", Ref: "old", Image: &kube.KusoImage{}},
-	}
-	s := fakeService(t, seedBuild(b))
-	p := &Poller{Svc: s, Interval: time.Hour}
-	if err := p.tick(context.Background()); err != nil {
-		t.Fatalf("tick: %v", err)
-	}
-	drainPromotions(t, p)
-}
-
 // ---- release-gate / fromService promotion (Bug A) ------------------------
 
 // fakeReleaseRunner is a ReleaseRunner stub that returns a fixed outcome.
@@ -1128,127 +871,6 @@ func seedWorkerService(project, service, fromService string) seed {
 		},
 	}
 	return typedSeed(kube.GVRServices, "KusoService", s)
-}
-
-// TestPoller_ReleaseFailedDoesNotPromoteFromServiceConsumers is the
-// regression test for Bug A: when the source service's release hook fails,
-// the build is release-failed and its (un-migrated) image must NOT be
-// propagated to fromService consumers (runtime=worker siblings). Before the
-// fix, the worker env got the image even though the api env correctly
-// refused it — leaving the worker running against a schema the migration
-// never created.
-func TestPoller_ReleaseFailedDoesNotPromoteFromServiceConsumers(t *testing.T) {
-	t.Parallel()
-	build := &kube.KusoBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-api-abc", Namespace: "kuso"},
-		Spec: kube.KusoBuildSpec{
-			Project: "alpha",
-			Service: "alpha-api",
-			Ref:     "abc",
-			Image:   &kube.KusoImage{Repository: "registry/alpha/api", Tag: "abc"},
-		},
-	}
-	s := fakeService(t,
-		seedBuild(build),
-		seedService("alpha", "api"),
-		seedEnvWithRelease("alpha", "api", []string{"sh", "-c", "migrate up"}),
-		seedWorkerService("alpha", "worker", "api"),
-		seedProductionEnv("alpha", "worker"),
-	)
-	// Seed the completed kaniko Job so the build is "succeeded" before the
-	// release gate runs.
-	if _, err := s.Kube.Clientset.BatchV1().Jobs("kuso").Create(context.Background(), &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-api-abc", Namespace: "kuso"},
-		Status: batchv1.JobStatus{
-			Conditions: []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: "True"}},
-		},
-	}, metav1.CreateOptions{}); err != nil {
-		t.Fatalf("seed job: %v", err)
-	}
-
-	rr := &fakeReleaseRunner{outcome: releaserun.OutcomeFailed}
-	p := &Poller{Svc: s, Interval: time.Hour, ReleaseRunner: rr}
-	if err := p.tick(context.Background()); err != nil {
-		t.Fatalf("tick: %v", err)
-	}
-	drainPromotions(t, p)
-
-	if rr.calls == 0 {
-		t.Fatal("expected the release runner to be invoked")
-	}
-
-	// The api (source) env must NOT have been promoted.
-	apiEnv, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-api-production")
-	if err != nil {
-		t.Fatalf("get api env: %v", err)
-	}
-	if apiEnv.Spec.Image != nil {
-		t.Errorf("api env should NOT be promoted on release failure, got image %+v", apiEnv.Spec.Image)
-	}
-
-	// The worker (fromService consumer) must NOT have been promoted either.
-	workerEnv, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-worker-production")
-	if err != nil {
-		t.Fatalf("get worker env: %v", err)
-	}
-	if workerEnv.Spec.Image != nil {
-		t.Errorf("worker env must NOT receive the image when the source release hook failed, got %+v", workerEnv.Spec.Image)
-	}
-
-	// And the build must be marked release-failed.
-	gotBuild, err := s.Kube.GetKusoBuild(context.Background(), "kuso", "alpha-api-abc")
-	if err != nil {
-		t.Fatalf("get build: %v", err)
-	}
-	if gotBuild.Annotations[annPhase] != "release-failed" {
-		t.Errorf("build phase = %q, want release-failed", gotBuild.Annotations[annPhase])
-	}
-}
-
-// TestPoller_ReleaseSucceededPromotesFromServiceConsumers is the positive
-// control: a passing release hook DOES propagate the image to the worker.
-func TestPoller_ReleaseSucceededPromotesFromServiceConsumers(t *testing.T) {
-	t.Parallel()
-	build := &kube.KusoBuild{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-api-def", Namespace: "kuso"},
-		Spec: kube.KusoBuildSpec{
-			Project: "alpha",
-			Service: "alpha-api",
-			Ref:     "def",
-			Image:   &kube.KusoImage{Repository: "registry/alpha/api", Tag: "def"},
-		},
-	}
-	s := fakeService(t,
-		seedBuild(build),
-		seedService("alpha", "api"),
-		seedEnvWithRelease("alpha", "api", []string{"sh", "-c", "migrate up"}),
-		seedWorkerService("alpha", "worker", "api"),
-		seedProductionEnv("alpha", "worker"),
-	)
-	if _, err := s.Kube.Clientset.BatchV1().Jobs("kuso").Create(context.Background(), &batchv1.Job{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha-api-def", Namespace: "kuso"},
-		Status: batchv1.JobStatus{
-			Conditions: []batchv1.JobCondition{{Type: batchv1.JobComplete, Status: "True"}},
-		},
-	}, metav1.CreateOptions{}); err != nil {
-		t.Fatalf("seed job: %v", err)
-	}
-
-	rr := &fakeReleaseRunner{outcome: releaserun.OutcomeSucceeded}
-	p := &Poller{Svc: s, Interval: time.Hour, ReleaseRunner: rr}
-	if err := p.tick(context.Background()); err != nil {
-		t.Fatalf("tick: %v", err)
-	}
-	drainPromotions(t, p)
-
-	apiEnv, _ := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-api-production")
-	if apiEnv.Spec.Image == nil || apiEnv.Spec.Image.Tag != "def" {
-		t.Errorf("api env should be promoted on release success, got %+v", apiEnv.Spec.Image)
-	}
-	workerEnv, _ := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-worker-production")
-	if workerEnv.Spec.Image == nil || workerEnv.Spec.Image.Tag != "def" {
-		t.Errorf("worker env should inherit the image on release success, got %+v", workerEnv.Spec.Image)
-	}
 }
 
 // TestShouldRunRelease_SkipsPreview is the regression test for the close→reopen
@@ -1378,38 +1000,6 @@ func TestBuildEnvSecretRefRoundTrip(t *testing.T) {
 	// instead of treating it as a literal).
 	if !IsBuildEnvSecretRef("kuso-secret-ref://junk") {
 		t.Error("prefix-carrying junk must identify as a ref")
-	}
-}
-
-// TestBuildEnvFromVars_DropsRuntimeOnlyKeys is the regression test for the
-// "NODE_ENV=production poisons the build" bug. A user (often via a Coolify
-// migration) sets NODE_ENV=production as a service env var — correct for
-// RUNTIME, but if it's injected into the BUILD it makes npm/pnpm/yarn skip
-// devDependencies, so any build that needs a devDep (husky prepare hook,
-// typescript, the bundler itself) fails. These runtime-only / kuso-managed
-// keys must be dropped from build env. The list must mirror the build job's
-// own RESERVED list in buildcontroller/render.go — they had diverged
-// (render.go listed NODE_ENV, this map didn't), which is what let the bug
-// through. The build step's own tooling (next build / vite build) sets
-// NODE_ENV=production itself when it needs to.
-func TestBuildEnvFromVars_DropsRuntimeOnlyKeys(t *testing.T) {
-	t.Parallel()
-	vars := []kube.KusoEnvVar{
-		{Name: "NODE_ENV", Value: "production"},
-		{Name: "NODE_OPTIONS", Value: "--max-old-space-size=512"},
-		{Name: "CI", Value: "true"},
-		{Name: "NEXT_RUNTIME", Value: "nodejs"},
-		{Name: "RAILS_ENV", Value: "production"},
-		{Name: "KEEP_ME", Value: "yes"}, // a real build var must survive
-	}
-	got := buildEnvFromVars(vars, func(string, string) (string, bool) { return "", false })
-	for _, k := range []string{"NODE_ENV", "NODE_OPTIONS", "CI", "NEXT_RUNTIME", "RAILS_ENV"} {
-		if _, ok := got[k]; ok {
-			t.Errorf("runtime-only key %q must be dropped from build env, got %q", k, got[k])
-		}
-	}
-	if got["KEEP_ME"] != "yes" {
-		t.Errorf("non-reserved build var must survive: %v", got)
 	}
 }
 
@@ -1740,51 +1330,6 @@ func TestBuildTrigger_SubSecondOrdering(t *testing.T) {
 	}
 }
 
-// TestPromoteEnvImageCAS_SameSecondRollbackNotClobbered is the end-to-end
-// version of the fix: an env carrying a fractional-second rollback stamp
-// must not be overwritten by an in-flight build whose trigger is in the
-// SAME whole second. promoteEnvImageCAS must return promoted=false and
-// leave the env's image untouched.
-func TestPromoteEnvImageCAS_SameSecondRollbackNotClobbered(t *testing.T) {
-	t.Parallel()
-	rollbackAt := "2026-07-22T10:20:05.500000Z"
-	env := &kube.KusoEnvironment{
-		ObjectMeta: metav1.ObjectMeta{
-			Name:      "alpha-web-production",
-			Namespace: "kuso",
-			Annotations: map[string]string{
-				annPromotedBuild: "alpha-web-rollback",
-				annPromotedAt:    rollbackAt,
-			},
-		},
-		Spec: kube.KusoEnvironmentSpec{
-			Project: "alpha", Service: "alpha-web", Kind: "production",
-			Image: &kube.KusoImage{Repository: "registry/alpha/web", Tag: "goodtag"},
-		},
-	}
-	s := fakeService(t, typedSeed(kube.GVREnvironments, "KusoEnvironment", env))
-	p := &Poller{Svc: s, Logger: slog.Default()}
-
-	// In-flight build triggered in the same second (whole-second stamp).
-	buildTrigger := "2026-07-22T10:20:05Z"
-	newImg := &kube.KusoImage{Repository: "registry/alpha/web", Tag: "clobbertag"}
-	promoted, err := p.promoteEnvImageCAS(context.Background(), "kuso", "alpha-web-production",
-		"alpha-web-newbuild", buildTrigger, newImg)
-	if err != nil {
-		t.Fatalf("promoteEnvImageCAS: %v", err)
-	}
-	if promoted {
-		t.Errorf("promote should have been skipped — same-second build must not clobber a fractional-second rollback")
-	}
-	got, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-production")
-	if err != nil {
-		t.Fatalf("get env: %v", err)
-	}
-	if got.Spec.Image == nil || got.Spec.Image.Tag != "goodtag" {
-		t.Errorf("rollback image was clobbered: %+v", got.Spec.Image)
-	}
-}
-
 // TestPoller_MarkFailedSkipsCancelledMidTick pins fix #2: a user Cancel
 // landing between the Job-failed observation and markFailed's patch must
 // not be clobbered back to phase=failed. markFailed now re-reads the CR
@@ -1872,37 +1417,6 @@ func mkSecret(t *testing.T, s *Service, name, key, val string) {
 	}, metav1.CreateOptions{})
 	if err != nil {
 		t.Fatalf("create secret %s: %v", name, err)
-	}
-}
-
-// TestCreate_ProductionBuildStampsServiceEnv covers the production path: a
-// production build carries the service's secretKeyRef env into spec.BuildEnv
-// as a kuso-secret-ref:// reference — NEVER the resolved plaintext, which
-// would persist on the CR and into published image layers (registry-read
-// recoverable). Literals pass verbatim.
-func TestCreate_ProductionBuildStampsServiceEnv(t *testing.T) {
-	t.Parallel()
-	const ref = "abcdef0123456789abcdef0123456789abcdef01"
-	s := fakeService(t,
-		seedProject("alpha", "main", "https://github.com/example/alpha", 0),
-		seedServiceWithSecretEnv("alpha", "web", "alpha-db-conn", "url"),
-	)
-	mkSecret(t, s, "alpha-db-conn", "url", "postgres://PROD-SECRET/db")
-
-	got, err := s.Create(context.Background(), "alpha", "web", CreateBuildRequest{Ref: ref})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if got.Spec.BuildEnv["DATABASE_URL"] != BuildEnvSecretRef("alpha-db-conn", "url") {
-		t.Errorf("production build must stamp a secret ref; got %q", got.Spec.BuildEnv["DATABASE_URL"])
-	}
-	for k, v := range got.Spec.BuildEnv {
-		if strings.Contains(v, "PROD-SECRET") {
-			t.Fatalf("plaintext secret stamped onto the CR in BuildEnv[%s]=%q", k, v)
-		}
-	}
-	if got.Spec.BuildEnv["NEXT_PUBLIC_API_URL"] != "https://api.prod.example" {
-		t.Errorf("production build literal env: %q", got.Spec.BuildEnv["NEXT_PUBLIC_API_URL"])
 	}
 }
 

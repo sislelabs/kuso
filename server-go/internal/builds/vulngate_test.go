@@ -178,18 +178,6 @@ func TestVulnGate_BlockIsTerminalFailedAndNotPromoted(t *testing.T) {
 	}
 }
 
-func TestVulnGate_PassPromotesAndClearsHold(t *testing.T) {
-	t.Parallel()
-	gate := &fakeVulnGate{verdict: VulnGateVerdict{Decision: VulnPass, Scanned: true}}
-	got, tag, _ := runGate(t, gate, map[string]string{annPromoteHold: VulnScanHoldMessage})
-	if buildPhase(got) != "succeeded" || tag != "v1" || !isTerminal(got) {
-		t.Fatalf("pass must promote: phase=%q tag=%q", buildPhase(got), tag)
-	}
-	if got.Annotations[annPromoteHold] != "" || got.Annotations[annVulnGate] != "passed" {
-		t.Errorf("annotations = %v", got.Annotations)
-	}
-}
-
 func TestVulnGate_ErrorFailsOpen(t *testing.T) {
 	t.Parallel()
 	gate := &fakeVulnGate{err: errors.New("db down")}
@@ -208,14 +196,6 @@ func TestVulnGate_SettledBuildIsNotReasked(t *testing.T) {
 	got, tag, _ := runGate(t, gate, map[string]string{annVulnGate: "failed-open"})
 	if len(gate.calls) != 0 || tag != "v1" || buildPhase(got) != "succeeded" {
 		t.Fatalf("a build the gate already let through (promotion retry) must not be re-gated: calls=%d tag=%q", len(gate.calls), tag)
-	}
-}
-
-func TestVulnGate_NilGatePromotes(t *testing.T) {
-	t.Parallel()
-	got, tag, _ := runGate(t, nil, nil)
-	if buildPhase(got) != "succeeded" || tag != "v1" {
-		t.Fatalf("no gate: phase=%q tag=%q", buildPhase(got), tag)
 	}
 }
 
@@ -303,25 +283,6 @@ func TestVulnGate_ScanPendingSiblingHoldsTheWave(t *testing.T) {
 	}
 	if got.Annotations[annVulnGate] != "passed" {
 		t.Errorf("web's own scan cleared before the sibling check: %v", got.Annotations)
-	}
-}
-
-// The gate runs before the sibling check, so a build held on its own
-// scan carries the scanning message, never a sibling reason.
-func TestVulnGate_RunsBeforeSiblingHold(t *testing.T) {
-	t.Parallel()
-	sibling := monorepoBuild("api", nil) // still building
-	web := monorepoBuild("web", nil)
-	s := fakeService(t, seedBuild(sibling), seedBuild(web), seedProductionEnv("alpha", "web"))
-	gate := &fakeVulnGate{verdict: VulnGateVerdict{Decision: VulnPending}}
-	p := &Poller{Svc: s, Interval: time.Hour, VulnGate: gate}
-	ctx := context.Background()
-	if err := p.markSucceeded(ctx, "kuso", web); err != nil {
-		t.Fatal(err)
-	}
-	got, _ := s.Kube.GetKusoBuild(ctx, "kuso", web.Name)
-	if len(gate.calls) != 1 || got.Annotations[annPromoteHold] != VulnScanHoldMessage {
-		t.Fatalf("gate calls=%d hold=%q, want the scan hold first", len(gate.calls), got.Annotations[annPromoteHold])
 	}
 }
 

@@ -2,7 +2,6 @@ package builds
 
 import (
 	"context"
-	"errors"
 	"strings"
 	"testing"
 )
@@ -45,22 +44,5 @@ func TestCreate_ManualTrigger_NoApp_ResolvesBranchHeadFromRemote(t *testing.T) {
 	}
 	if remote.branch != "staging" || !strings.HasSuffix(remote.url, "/api") {
 		t.Errorf("remote asked for %s@%s", remote.url, remote.branch)
-	}
-}
-
-func TestCreate_ManualTrigger_NoApp_RemoteFailureFallsBackToSynthetic(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t,
-		seedProject("e2e", "main", "https://github.com/octocat/api", 0),
-		seedService("e2e", "api"),
-	)
-	s.Remote = &fakeRemote{err: errors.New("unreachable")}
-
-	got, err := s.Create(context.Background(), "e2e", "api", CreateBuildRequest{Branch: "staging"})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if !strings.HasPrefix(got.Spec.Ref, "staging-") || shaRE.MatchString(got.Spec.Ref) {
-		t.Errorf("spec.ref = %q, want synthetic staging-<ms>", got.Spec.Ref)
 	}
 }

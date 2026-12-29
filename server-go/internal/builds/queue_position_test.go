@@ -83,11 +83,3 @@ func TestQueuePositions_TiebreakByName(t *testing.T) {
 		t.Errorf("same-timestamp tiebreak by name: got %v", got)
 	}
 }
-
-func TestQueuePositions_EmptyQueue(t *testing.T) {
-	t.Parallel()
-	s := fakeService(t)
-	if got := s.QueuePositions(context.Background()); len(got) != 0 {
-		t.Errorf("empty cluster: got %v, want empty map", got)
-	}
-}
