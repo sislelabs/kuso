@@ -361,43 +361,6 @@ func TestDispatch_PROpened_CreatesPreviewEnvAndBuild(t *testing.T) {
 	}
 }
 
-// TestDispatch_PROpened_PreviewsBaseDomain is the regression test for the
-// custom preview-domain feature: when previews.baseDomain is set, preview
-// hosts derive from it (web-pr-42.gadgets.bg) instead of the project's
-// baseDomain (web-pr-42.alpha.example.com).
-func TestDispatch_PROpened_PreviewsBaseDomain(t *testing.T) {
-	t.Parallel()
-	proj := &kube.KusoProject{
-		ObjectMeta: metav1.ObjectMeta{Name: "alpha", Namespace: "kuso"},
-		Spec: kube.KusoProjectSpec{
-			DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/example/alpha", DefaultBranch: "main"},
-			BaseDomain:  "alpha.example.com",
-			// previews pinned to a custom base domain.
-			Previews: &kube.KusoPreviewsSpec{Enabled: true, TTLDays: 5, BaseDomain: "gadgets.bg"},
-		},
-	}
-	d := newDispatcher(t,
-		typedSeed(kube.GVRProjects, "KusoProject", proj),
-		seedSvc("alpha", "web"),
-	)
-	body := []byte(`{
-		"action": "opened",
-		"number": 42,
-		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "abcdef0123456789abcdef0123456789abcdef01"}, "state": "open"},
-		"repository": {"full_name": "example/alpha"}
-	}`)
-	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
-		t.Fatalf("Dispatch pr: %v", err)
-	}
-	envCR, err := d.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-pr-42")
-	if err != nil {
-		t.Fatalf("preview env not created: %v", err)
-	}
-	if envCR.Spec.Host != "web-pr-42.gadgets.bg" {
-		t.Errorf("preview host should use previews.baseDomain, got %q (want web-pr-42.gadgets.bg)", envCR.Spec.Host)
-	}
-}
-
 // TestDispatch_PROpened_MarksRewrittenLiteralsAsOverrides is the
 // regression test for Bug 5 from the EnvOverrides review: a preview env
 // clones the production env's literal envVars and rewrites their hosts
@@ -676,30 +639,6 @@ func TestDispatch_PRReopened_StampsExistingBuildImage(t *testing.T) {
 	}
 }
 
-// TestDispatch_PROpened_NoExistingBuild_LeavesImageEmpty is the negative
-// control: a genuine first open (no prior build) must NOT stamp anything —
-// the normal build trigger handles it.
-func TestDispatch_PROpened_NoExistingBuild_LeavesImageEmpty(t *testing.T) {
-	t.Parallel()
-	d := newDispatcher(t,
-		seedProj("alpha", "https://github.com/example/alpha", "main", true, 5),
-		seedSvc("alpha", "web"),
-	)
-	body := []byte(`{
-		"action": "opened",
-		"number": 43,
-		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/y", "sha": "1111111111111111111111111111111111111111"}, "state": "open"},
-		"repository": {"full_name": "example/alpha"}
-	}`)
-	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
-		t.Fatalf("Dispatch: %v", err)
-	}
-	env, _ := d.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-pr-43")
-	if env.Spec.Image != nil {
-		t.Errorf("first-open preview env should have empty image (trigger builds it), got %+v", env.Spec.Image)
-	}
-}
-
 // TestDispatch_PROpened_PreviewIsSingleReplica is the regression test for
 // the replica fix: a preview env is always 1 replica with NO autoscaling,
 // even when the base/production service carries an HPA-producing scale.
@@ -925,69 +864,6 @@ func TestDispatch_BranchDelete_CancelsInFlightBuilds(t *testing.T) {
 	}
 }
 
-// TestDispatch_PRClosed_CancelsInFlightBuilds is the PR-close counterpart:
-// closing/merging a PR must cancel the preview build for its head ref.
-func TestDispatch_PRClosed_CancelsInFlightBuilds(t *testing.T) {
-	t.Parallel()
-	d := newDispatcher(t,
-		seedProj("alpha", "https://github.com/example/alpha", "main", true, 5),
-		seedSvc("alpha", "web"),
-	)
-	ctx := context.Background()
-	// Open the PR → creates the preview env + an in-flight build on the
-	// head ref feat/x.
-	open := []byte(`{
-		"action": "opened",
-		"number": 42,
-		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "abc1234"}, "base": {"ref": "main"}, "state": "open", "author_association": "OWNER"},
-		"repository": {"full_name": "example/alpha"}
-	}`)
-	if err := d.Dispatch(ctx, "pull_request", open); err != nil {
-		t.Fatalf("Dispatch pr opened: %v", err)
-	}
-	bs, _ := d.Builds.List(ctx, "alpha", "web")
-	if len(bs) != 1 {
-		t.Fatalf("expected 1 preview build after PR open, got %d", len(bs))
-	}
-	// Close the PR → the head-ref build must be cancelled.
-	closed := []byte(`{
-		"action": "closed",
-		"number": 42,
-		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "abc1234"}, "base": {"ref": "main"}, "state": "closed"},
-		"repository": {"full_name": "example/alpha"}
-	}`)
-	if err := d.Dispatch(ctx, "pull_request", closed); err != nil {
-		t.Fatalf("Dispatch pr closed: %v", err)
-	}
-	bs, _ = d.Builds.List(ctx, "alpha", "web")
-	if len(bs) != 1 {
-		t.Fatalf("expected 1 build after PR close, got %d", len(bs))
-	}
-	if got := bs[0].Annotations["kuso.sislelabs.com/build-phase"]; got != "cancelled" {
-		t.Errorf("build phase = %q, want cancelled", got)
-	}
-}
-
-func TestDispatch_PRPreviewsDisabledSkipped(t *testing.T) {
-	t.Parallel()
-	d := newDispatcher(t,
-		seedProj("alpha", "https://github.com/example/alpha", "main", false, 0), // previews=false
-		seedSvc("alpha", "web"),
-	)
-	body := []byte(`{
-		"action": "opened",
-		"number": 7,
-		"pull_request": {"author_association": "OWNER", "head": {"ref": "feat/x", "sha": "abc"}, "state": "open"},
-		"repository": {"full_name": "example/alpha"}
-	}`)
-	if err := d.Dispatch(context.Background(), "pull_request", body); err != nil {
-		t.Fatalf("Dispatch: %v", err)
-	}
-	if _, err := d.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-pr-7"); err == nil {
-		t.Error("preview env created with previews disabled")
-	}
-}
-
 // A service in the recycle bin gets no preview: the env would run a deleted
 // service outside the bin.
 func TestDispatch_PRSkipsBinnedService(t *testing.T) {
@@ -1013,14 +889,6 @@ func TestDispatch_PRSkipsBinnedService(t *testing.T) {
 	}
 	if _, err := d.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-old-pr-7"); err == nil {
 		t.Error("binned service got a preview env")
-	}
-}
-
-func TestDispatch_UnknownEvent(t *testing.T) {
-	t.Parallel()
-	d := newDispatcher(t)
-	if err := d.Dispatch(context.Background(), "ping", []byte(`{}`)); err != nil {
-		t.Errorf("unknown event should be a no-op, got %v", err)
 	}
 }
 

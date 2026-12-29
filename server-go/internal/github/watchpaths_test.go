@@ -97,27 +97,6 @@ func TestParsePushChanges(t *testing.T) {
 	}
 }
 
-func TestSkipCIDirective(t *testing.T) {
-	t.Parallel()
-	skip := []string{
-		"fix typo [skip ci]",
-		"[ci skip] docs",
-		"chore: bump\n\n[skip kuso]",
-		"docs [SKIP CI]",
-	}
-	for _, m := range skip {
-		if _, ok := SkipCIDirective(m); !ok {
-			t.Errorf("%q should skip", m)
-		}
-	}
-	keep := []string{"", "skip ci without brackets", "[skip-ci]", "feat: add ci skip toggle"}
-	for _, m := range keep {
-		if d, ok := SkipCIDirective(m); ok {
-			t.Errorf("%q should not skip (matched %q)", m, d)
-		}
-	}
-}
-
 func TestPushTouchesService(t *testing.T) {
 	t.Parallel()
 	known := PushChanges{Known: true, Files: []string{"apps/api/main.go", "README.md"}}

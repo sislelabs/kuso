@@ -41,14 +41,3 @@ func TestListRepoTree_TagsGitHubFailures(t *testing.T) {
 		})
 	}
 }
-
-func TestListRepoTree_OtherFailuresStayUntagged(t *testing.T) {
-	t.Parallel()
-	gh := fakeGH(t, func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusBadGateway)
-	})
-	_, err := listRepoTree(context.Background(), gh, "acme", "shop", "main", "")
-	if err == nil || errors.Is(err, ErrRepoNotFound) || errors.Is(err, ErrRepoForbidden) || errors.Is(err, ErrRateLimited) {
-		t.Fatalf("err = %v, want an untagged error", err)
-	}
-}

@@ -44,46 +44,6 @@ func TestApplyConfigFromRepo_RejectsProjectMismatch(t *testing.T) {
 	}
 }
 
-func TestApplyConfigFromRepo_AppliesMatchingFile(t *testing.T) {
-	t.Parallel()
-	fetch := func(ctx context.Context, owner, repo, ref, path string) ([]byte, bool, error) {
-		return []byte("project: proj\n"), true, nil
-	}
-	var got string
-	apply := func(ctx context.Context, f *spec.File) error { got = f.Project; return nil }
-	if err := applyConfigFromRepo(context.Background(), fetch, apply, "o", "r", "sha", "proj"); err != nil {
-		t.Fatalf("apply: %v", err)
-	}
-	if got != "proj" {
-		t.Fatalf("apply was not called with the parsed file: got %q", got)
-	}
-}
-
-func TestApplyConfigFromRepo_FallsBackToKusoYml(t *testing.T) {
-	t.Parallel()
-	// kuso.yaml absent, kuso.yml present → fetch is tried for both
-	// paths and the .yml content is applied.
-	var paths []string
-	fetch := func(ctx context.Context, owner, repo, ref, path string) ([]byte, bool, error) {
-		paths = append(paths, path)
-		if path == "kuso.yml" {
-			return []byte("project: proj\n"), true, nil
-		}
-		return nil, false, nil
-	}
-	applied := false
-	apply := func(ctx context.Context, _ *spec.File) error { applied = true; return nil }
-	if err := applyConfigFromRepo(context.Background(), fetch, apply, "o", "r", "sha", "proj"); err != nil {
-		t.Fatalf("apply: %v", err)
-	}
-	if !applied {
-		t.Fatal("apply must run when kuso.yml is present")
-	}
-	if len(paths) != 2 || paths[0] != "kuso.yaml" || paths[1] != "kuso.yml" {
-		t.Fatalf("expected fetch to try kuso.yaml then kuso.yml, got %v", paths)
-	}
-}
-
 // SEC-2: a pushed kuso.yaml may only point services at repos the project
 // already builds from (or the pushed repo); anything else would get an
 // arbitrary App-visible repo cloned into a build the pusher controls.

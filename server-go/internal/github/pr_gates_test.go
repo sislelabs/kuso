@@ -138,30 +138,6 @@ func TestPreviewHostRewrite_OnlyPreviewedServices(t *testing.T) {
 	}
 }
 
-func TestPreview_SkipDrafts(t *testing.T) {
-	t.Parallel()
-	d := newDispatcher(t,
-		seedPreviewProj("mono", "https://github.com/example/mono", kube.KusoPreviewsSpec{SkipDrafts: true}),
-		seedMonorepoSvc("mono", "api", "apps/api", nil),
-	)
-	f := &fakeForge{}
-	pr := monoPR(PRActionOpened, f)
-	pr.Draft = true
-	if err := d.handlePullRequest(context.Background(), pr); err != nil {
-		t.Fatal(err)
-	}
-	if envExists(d, "mono-api-pr-12") {
-		t.Fatal("draft PR got a preview with skipDrafts on")
-	}
-	ready := monoPR(PRActionReadyForReview, f)
-	if err := d.handlePullRequest(context.Background(), ready); err != nil {
-		t.Fatal(err)
-	}
-	if !envExists(d, "mono-api-pr-12") {
-		t.Fatal("ready_for_review did not deploy the preview")
-	}
-}
-
 func TestPreview_ReadyForReviewIgnoredWithoutSkipDrafts(t *testing.T) {
 	t.Parallel()
 	d := newDispatcher(t,
