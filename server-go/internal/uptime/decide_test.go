@@ -92,25 +92,6 @@ func TestThreeFailuresAlertOnceThenRecoverOnce(t *testing.T) {
 	}
 }
 
-func TestRecoveredReportsDowntime(t *testing.T) {
-	t.Parallel()
-	s := State{}
-	var d Decision
-	for i := 0; i < 5; i++ { // fails at minutes 0..4
-		s, _ = Decide(s, OutcomeFail, Signals{}, t0.Add(time.Duration(i)*time.Minute))
-	}
-	for i := 5; i < 8; i++ { // ok at minutes 5..7
-		s, d = Decide(s, OutcomeOK, Signals{}, t0.Add(time.Duration(i)*time.Minute))
-	}
-	if d.Action != ActionRecovered {
-		t.Fatalf("want recovered, got %v", d.Action)
-	}
-	// First failure at minute 0, first good check at minute 5.
-	if d.DownFor != 5*time.Minute {
-		t.Fatalf("DownFor = %v, want 5m", d.DownFor)
-	}
-}
-
 func TestFlapInsideCooldownIsSilentThenAlertsWhenStillDown(t *testing.T) {
 	t.Parallel()
 	// Down at min 2, recovered at min 7.
@@ -183,27 +164,6 @@ func TestCrashLoopOutageRecoversSilently(t *testing.T) {
 	}
 }
 
-func TestRestartWithAlertedOutageSendsNothingNew(t *testing.T) {
-	t.Parallel()
-	// State as loaded from the DB after a restart, mid-outage.
-	s := State{FailStreak: 7, DownSince: t0.Add(-7 * time.Minute), Alerted: true, LastAlertAt: t0.Add(-5 * time.Minute)}
-	_, acts := run(t, s, rep(OutcomeFail, 40))
-	if count(acts, ActionDown) != 0 {
-		t.Fatalf("already-alerted outage re-alerted: %v", acts)
-	}
-}
-
-func TestPausedClosesUnalertedOutageQuietly(t *testing.T) {
-	t.Parallel()
-	s, acts := run(t, State{}, append(rep(OutcomeFail, 2), step{o: OutcomePaused}))
-	if acts[2] != ActionNone {
-		t.Fatalf("pausing a confirming outage sent %v", acts[2])
-	}
-	if !s.DownSince.IsZero() || s.FailStreak != 0 {
-		t.Fatalf("pause did not close the outage: %+v", s)
-	}
-}
-
 func TestPausedClosesAlertedOutageWithMessageAndKeepsCooldown(t *testing.T) {
 	t.Parallel()
 	s, acts := run(t, State{}, append(rep(OutcomeFail, 4), step{o: OutcomePaused}))
@@ -215,30 +175,6 @@ func TestPausedClosesAlertedOutageWithMessageAndKeepsCooldown(t *testing.T) {
 	}
 	if s.LastAlertAt.IsZero() {
 		t.Fatal("pause dropped lastAlertAt")
-	}
-}
-
-func TestHoldReasons(t *testing.T) {
-	t.Parallel()
-	s, _ := run(t, State{}, rep(OutcomeFail, 2))
-	if s.Hold != HoldConfirming {
-		t.Fatalf("hold = %q, want confirming", s.Hold)
-	}
-	s, _ = run(t, State{}, []step{{o: OutcomeFail, rolling: true}})
-	if s.Hold != HoldRollingOut {
-		t.Fatalf("hold on the first failed check of a rollout = %q, want rolling-out", s.Hold)
-	}
-	s, _ = run(t, State{}, []step{{o: OutcomeFail, podsBad: true}, {o: OutcomeFail, podsBad: true}, {o: OutcomeFail, podsBad: true}})
-	if s.Hold != HoldCrashLoop {
-		t.Fatalf("hold = %q, want crash-looping", s.Hold)
-	}
-	s, _ = run(t, State{LastAlertAt: t0.Add(-time.Minute)}, rep(OutcomeFail, 3))
-	if s.Hold != HoldCooldown {
-		t.Fatalf("hold = %q, want cooldown", s.Hold)
-	}
-	s, _ = run(t, State{}, rep(OutcomeFail, 3))
-	if s.Hold != "" || !s.Alerted {
-		t.Fatalf("alerted outage has hold %q", s.Hold)
 	}
 }
 

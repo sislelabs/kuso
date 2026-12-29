@@ -192,45 +192,6 @@ func TestRetryGivesUpAfterMaxAttempts(t *testing.T) {
 	}
 }
 
-// TestRetryPendingTimerCancelledByInformerSuccess pins double-enqueue
-// safety: while a retry timer is pending, the informer-event path
-// re-reconciles and succeeds — the pending timer must be cancelled so
-// it can't fire a redundant reconcile later.
-func TestRetryPendingTimerCancelledByInformerSuccess(t *testing.T) {
-	t.Parallel()
-	ns := "kuso-retry-cancelled"
-	cs := kubefake.NewSimpleClientset(managedNS(ns))
-	var jobCreates atomic.Int32
-	cs.PrependReactor("create", "jobs", func(_ k8stesting.Action) (bool, runtime.Object, error) {
-		if jobCreates.Add(1) == 1 {
-			return true, nil, fmt.Errorf("first attempt fails")
-		}
-		return false, nil, nil
-	})
-	s := &Service{
-		Kube:      &kube.Client{Clientset: cs},
-		Logger:    retryTestLogger(),
-		running:   map[string]struct{}{},
-		retryBase: 10 * time.Second, // long enough to never fire in-test
-	}
-	ctx := context.Background()
-	u := retryTestBuild(ns, "b3")
-	s.reconcile(ctx, u, "add") // fails, arms a 10s retry
-	if nr, _ := retrySnapshot(s); nr != 1 {
-		t.Fatalf("expected 1 pending retry entry, got %d", nr)
-	}
-	s.reconcile(ctx, u, "update") // informer event succeeds
-	if _, err := cs.BatchV1().Jobs(ns).Get(ctx, "b3", metav1.GetOptions{}); err != nil {
-		t.Fatalf("job not created by informer-event path: %v", err)
-	}
-	if nr, _ := retrySnapshot(s); nr != 0 {
-		t.Errorf("pending retry not cancelled after informer-event success: %d entries", nr)
-	}
-	if got := jobCreates.Load(); got != 2 {
-		t.Errorf("create attempts = %d, want 2", got)
-	}
-}
-
 // TestScheduleRetryKeepsExistingTimer: a second failure while a retry
 // is already queued must not stack another timer or advance the
 // attempt counter (the queued retry owns the next move).

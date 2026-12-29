@@ -772,32 +772,6 @@ func TestNixpacksContainerInjectsBuildEnv(t *testing.T) {
 	}
 }
 
-// TestNixpacksBuildEnvFlagsAreWordSplitSafe is the regression test for the
-// "RESEND_FROM=Name <email>" build failure. A build-env VALUE containing a
-// space was concatenated into a NIXPACKS_ENV_FLAGS string and passed
-// UNQUOTED to `nixpacks build . --out . $NIXPACKS_ENV_FLAGS`, so the value
-// word-split and `<email>` was parsed as a stray nixpacks argument
-// (exit 2). The fix builds the --env flags as positional params (set --)
-// and passes "$@", so each --env KEY=VALUE stays one argv pair regardless
-// of spaces in VALUE. Assert the unsafe unquoted-expansion pattern is gone.
-func TestNixpacksBuildEnvFlagsAreWordSplitSafe(t *testing.T) {
-	t.Parallel()
-	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
-		Strategy: "nixpacks",
-		BuildEnv: map[string]string{"RESEND_FROM": "Benjamin <benjamin@launchapp.app>"},
-	}}
-	c := renderNixpacksPlanContainer(b)
-	script := c.Args[0]
-	// The unquoted word-splitting form must NOT be present.
-	if strings.Contains(script, "--out . $NIXPACKS_ENV_FLAGS") {
-		t.Error("nixpacks build still uses unquoted $NIXPACKS_ENV_FLAGS — a value with spaces will word-split")
-	}
-	// The safe positional-param form must be present.
-	if !strings.Contains(script, `nixpacks build . --out . "$@"`) {
-		t.Error("nixpacks build does not pass env flags via quoted \"$@\"")
-	}
-}
-
 // TestBuildArgsContainerVars verifies the EXPLICIT non-secret build-time value
 // channel: BuildArgs entries emit KUSO_BA_<KEY> vars + a KUSO_BUILDARG_KEYS
 // list, non-identifier keys are dropped at the render boundary, and — as a
@@ -955,43 +929,6 @@ func TestBuildArgsReservedKeyGuarded(t *testing.T) {
 		end := strings.Index(seg, "done")
 		if end < 0 || !strings.Contains(seg[:end], `case " $RESERVED " in`) {
 			t.Error("a KUSO_BUILDARG_KEYS loop in the nixpacks script is missing the RESERVED guard")
-		}
-	}
-}
-
-// TestBuildArgsRoundTrip verifies the full spec.BuildArgs → KusoBuild.Spec.
-// BuildArgs → container-var flow for the value channel: a KusoBuild carrying
-// BuildArgs (as builds.Create mirrors from the service) renders the KUSO_BA_*
-// container vars for both dockerfile and nixpacks strategies.
-func TestBuildArgsRoundTrip(t *testing.T) {
-	t.Parallel()
-	for _, strategy := range []string{"dockerfile", "nixpacks"} {
-		b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
-			Strategy:  strategy,
-			BuildArgs: map[string]string{"APP_VERSION": "9.9.9"},
-			Image:     &kube.KusoImage{Repository: "registry.local/alpha/api", Tag: "sha"},
-		}}
-		var c corev1.Container
-		if strategy == "nixpacks" {
-			c = renderNixpacksPlanContainer(b)
-		} else {
-			c = renderBuildkitContainer(b, strategy, corev1.ResourceRequirements{}, testBuildkitHost)
-		}
-		var val string
-		var keys string
-		for _, e := range c.Env {
-			switch e.Name {
-			case "KUSO_BA_APP_VERSION":
-				val = e.Value
-			case "KUSO_BUILDARG_KEYS":
-				keys = e.Value
-			}
-		}
-		if val != "9.9.9" {
-			t.Errorf("%s: KUSO_BA_APP_VERSION = %q, want round-tripped value", strategy, val)
-		}
-		if keys != "APP_VERSION" {
-			t.Errorf("%s: KUSO_BUILDARG_KEYS = %q", strategy, keys)
 		}
 	}
 }

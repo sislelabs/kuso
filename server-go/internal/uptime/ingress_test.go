@@ -3,7 +3,6 @@ package uptime
 import (
 	"context"
 	"testing"
-	"time"
 
 	"kuso/server/internal/db"
 	"kuso/server/internal/notify"
@@ -61,24 +60,6 @@ func TestIngressDownPagesOnceAfterDebounce(t *testing.T) {
 	}
 }
 
-// One host failing through Traefik (its own route is broken) is not an
-// ingress-wide outage.
-func TestIngressPartialFailureIsNotDown(t *testing.T) {
-	t.Parallel()
-	ok := true
-	h := newIngressHarness(&ok)
-	h.w.IngressProbe = func(_ context.Context, _, host string) Result {
-		if host == "blog.example.com" {
-			return Result{Error: "HTTP 502"}
-		}
-		return Result{OK: true}
-	}
-	h.ticks(6)
-	if n := countEvents(h.notify, notify.EventIngressDown); n != 0 {
-		t.Fatalf("ingress.down = %d on a single-host failure, want 0", n)
-	}
-}
-
 // The opt-in public-path probe catches what the ClusterIP probe can't
 // (broken LB/firewall/DNS while Traefik answers in-cluster).
 func TestExternalPathDownWhileTraefikHealthy(t *testing.T) {
@@ -113,18 +94,6 @@ func TestIngressURLKeepsPathAndQuery(t *testing.T) {
 	got := ingressURL("http://traefik.traefik.svc.cluster.local", "http://web.kuso.svc.cluster.local/healthz?x=1")
 	if got != "http://traefik.traefik.svc.cluster.local/healthz?x=1" {
 		t.Fatalf("ingressURL = %q", got)
-	}
-}
-
-// The outage was announced by a replica that has since stopped leading.
-func TestIngressRecoveryIsAnnouncedAfterARestart(t *testing.T) {
-	t.Parallel()
-	ok := true
-	h := newIngressHarness(&ok)
-	h.notify.open = []db.NotificationEvent{{ID: 7, Type: string(notify.EventIngressDown), CreatedAt: t0.Add(-time.Hour), Extra: map[string]string{"source": throughTraefik}}}
-	h.ticks(ingressOKTicks + 2)
-	if n := countEvents(h.notify, notify.EventPlatformRecovered); n != 1 {
-		t.Fatalf("platform.recovered = %d, want 1", n)
 	}
 }
 

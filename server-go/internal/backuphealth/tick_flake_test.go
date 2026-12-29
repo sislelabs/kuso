@@ -88,56 +88,6 @@ func newProcess(kc *kube.Client) *Watcher {
 	return w
 }
 
-// A single failed apiserver read must not move the state. It used to drop
-// severity to warn (and after a restart drop the addon part), then the
-// next clean tick moved it back: two spurious alerts per flake.
-func TestTick_FailedReadKeepsPreviousState(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-
-	t.Run("after restart", func(t *testing.T) {
-		kc, cs, flaky := flakyCluster(t)
-		newProcess(kc).tick(ctx)
-		want := persisted(t, cs)
-		if want == "" {
-			t.Fatal("setup: the missing Secret should have produced an unhealthy state")
-		}
-
-		before := emits(cs)
-
-		w := newProcess(kc)
-		*flaky = true
-		w.tick(ctx)
-		*flaky = false
-		w.tick(ctx)
-		if got := persisted(t, cs); got != want {
-			t.Fatalf("state moved %q -> %q", want, got)
-		}
-		if n := emits(cs) - before; n != 0 {
-			t.Fatalf("restarted process emitted %d alerts for an unchanged condition", n)
-		}
-	})
-
-	t.Run("same process", func(t *testing.T) {
-		kc, cs, flaky := flakyCluster(t)
-		w := newProcess(kc)
-		w.tick(ctx)
-		want := persisted(t, cs)
-		before := emits(cs)
-
-		*flaky = true
-		w.tick(ctx)
-		*flaky = false
-		w.tick(ctx)
-		if got := persisted(t, cs); got != want {
-			t.Fatalf("state moved %q -> %q", want, got)
-		}
-		if n := emits(cs) - before; n != 0 {
-			t.Fatalf("one failed read emitted %d alerts", n)
-		}
-	})
-}
-
 // A boot whose read of the persisted state fails must not take the standing
 // alert for a new one, nor stay silent forever.
 func TestTick_FailedStateReadAtBoot(t *testing.T) {

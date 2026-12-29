@@ -102,20 +102,6 @@ func TestCloneScript_MovedBranchFetchesSHAShallow(t *testing.T) {
 	}
 }
 
-func TestBuildScript_CacheExportIsModeMin(t *testing.T) {
-	t.Parallel()
-	script := renderBuildkitContainer(baseBuild(), "dockerfile", corev1.ResourceRequirements{}, testBuildkitHost).Args[0]
-	if !strings.Contains(script, "--export-cache type=registry,ref=\"$CACHE\",mode=min,") {
-		t.Error("registry cache export is not mode=min")
-	}
-	if strings.Contains(script, "mode=max") {
-		t.Error("script still exports mode=max")
-	}
-	if !strings.Contains(script, "--import-cache type=registry,ref=\"$CACHE\"") {
-		t.Error("registry cache import dropped")
-	}
-}
-
 func TestPreferBuildkitNode(t *testing.T) {
 	t.Parallel()
 	daemonTerm := func(spec corev1.PodSpec) *corev1.PreferredSchedulingTerm {

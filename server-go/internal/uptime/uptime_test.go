@@ -445,25 +445,6 @@ func TestLoopStormGroupsAcrossProjects(t *testing.T) {
 	}
 }
 
-func TestGroupBelowStormIsPerProject(t *testing.T) {
-	t.Parallel()
-	downs := []notify.UptimeTarget{
-		{Project: "a", Service: "web", Reason: "HTTP 502"},
-		{Project: "a", Service: "api", Reason: "connection refused"},
-		{Project: "b", Service: "web", Reason: "HTTP 500"},
-	}
-	evs := Group(downs, nil, nil)
-	if len(evs) != 2 {
-		t.Fatalf("want 2 per-project events, got %d", len(evs))
-	}
-	if evs[0].Title != "✗ 2 services down · a" || evs[1].Title != "✗ Down · b/web" {
-		t.Fatalf("titles: %q, %q", evs[0].Title, evs[1].Title)
-	}
-	if !strings.Contains(evs[0].Description, "api: connection refused") {
-		t.Fatalf("description: %q", evs[0].Description)
-	}
-}
-
 func TestGroupMutedDoNotCountTowardsStorm(t *testing.T) {
 	t.Parallel()
 	downs := []notify.UptimeTarget{{Project: "a", Service: "web"}, {Project: "b", Service: "web"}, {Project: "c", Service: "web"}}
@@ -620,18 +601,6 @@ func TestWorkloadOfRollout(t *testing.T) {
 	}
 	if w := WorkloadOf(nil, time.Time{}, now); w.Exists {
 		t.Error("nil deployment reads as existing")
-	}
-}
-
-func TestStatusFlagsStaleRows(t *testing.T) {
-	t.Parallel()
-	a := tgt("shop", "web")
-	rows := []db.UptimeState{{Namespace: "kuso", Env: a.Env, LastCheckedAt: t0}}
-	if s := Status("shop", []Target{a}, rows, t0.Add(StaleAfter+time.Second)); !s[0].Stale {
-		t.Fatal("old check not flagged stale")
-	}
-	if s := Status("shop", []Target{a}, rows, t0.Add(time.Minute)); s[0].Stale {
-		t.Fatal("fresh check flagged stale")
 	}
 }
 

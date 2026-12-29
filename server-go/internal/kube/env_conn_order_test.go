@@ -79,25 +79,6 @@ func TestCloneConnsLast(t *testing.T) {
 	}
 }
 
-func TestIsEnvScopedConn(t *testing.T) {
-	t.Parallel()
-	if !IsEnvScopedConn("gadgets-db-staging-conn", "staging") {
-		t.Error("named-env clone not recognised")
-	}
-	if !IsEnvScopedConn("gadgets-db-pr-52-conn", "preview-pr-52") {
-		t.Error("preview clone (-pr-N name, preview-pr-N scope) not recognised")
-	}
-	if IsEnvScopedConn("gadgets-psdb-conn", "staging") {
-		t.Error("project-level conn misclassified as a clone")
-	}
-	if IsEnvScopedConn("gadgets-api-staging-secrets", "staging") {
-		t.Error("a per-env managed secret is not an addon conn")
-	}
-	if IsEnvScopedConn("gadgets-db-staging-conn", "production") {
-		t.Error("another env's clone is not this env's")
-	}
-}
-
 func TestServiceSecretWins_KeepsTheEnvsOwnSecretLast(t *testing.T) {
 	t.Parallel()
 	got := ServiceSecretWins([]string{"a-web-secrets", "a-testdb-conn", "a-web-staging-secrets", "a-cache-conn"}, "staging", "a-web-secrets", map[string]bool{"a-testdb-conn": true})

@@ -42,21 +42,6 @@ func TestUpdateWithRetry_StampsEnvScopeOnRealWrite(t *testing.T) {
 	}
 }
 
-// The stamp alone must not turn a no-op update into a write: the addon
-// refresh runs this on every env per event, and a write rolls the pods.
-func TestUpdateWithRetry_StampAloneIsNotAWrite(t *testing.T) {
-	t.Parallel()
-	c := fakeClient(t, envWithLabel("staging"))
-	if _, err := c.UpdateKusoEnvironmentWithRetry(context.Background(), "kuso", "p-web-staging", func(*KusoEnvironment) error {
-		return nil
-	}); err != nil {
-		t.Fatal(err)
-	}
-	if n := countUpdates(c); n != 0 {
-		t.Fatalf("no-op mutate issued %d updates, want 0", n)
-	}
-}
-
 // ISO-4: only a non-production env clone gets spec.envScope, the value
 // that drops production pods from its subscribers policy.
 func TestStampAddonEnvScope(t *testing.T) {

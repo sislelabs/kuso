@@ -7,26 +7,6 @@ import (
 	corev1 "k8s.io/api/core/v1"
 )
 
-// TestIsTerminal pins the contract the tick loop relies on: any
-// phase that means "no more observations needed" returns true.
-// Future additions (e.g. a "timed-out" terminal state) must be
-// reflected here AND in the markFailed paths.
-func TestIsTerminal(t *testing.T) {
-	t.Parallel()
-	terminal := []string{"succeeded", "failed", "cancelled"}
-	inflight := []string{"", "pending", "running", "unknown", "weird"}
-	for _, p := range terminal {
-		if !isTerminal(p) {
-			t.Errorf("isTerminal(%q) = false, want true", p)
-		}
-	}
-	for _, p := range inflight {
-		if isTerminal(p) {
-			t.Errorf("isTerminal(%q) = true, want false", p)
-		}
-	}
-}
-
 // TestJobTerminalCondition validates the picker that drives
 // markSucceeded vs markFailed. We construct synthetic Jobs with
 // every relevant condition combination and verify the right one

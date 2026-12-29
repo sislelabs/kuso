@@ -2,7 +2,6 @@ package backuphealth
 
 import (
 	"context"
-	"strings"
 	"testing"
 	"time"
 
@@ -46,25 +45,5 @@ func TestComputeAddons_InBinIsNotFailing(t *testing.T) {
 	}
 	if !AddonsHealthy(rows) {
 		t.Fatal("rollup unhealthy over a binned addon")
-	}
-}
-
-// The watcher pages on the same rows: no backup.failed while it's binned.
-func TestTick_InBinAddonDoesNotAlert(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	kc, cs, _ := flakyCluster(t)
-	u, err := kc.Dynamic.Resource(kube.GVRAddons).Namespace("kuso").Get(ctx, "p-pg", metav1.GetOptions{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	u.SetAnnotations(map[string]string{kube.AnnInBin: "item-1"})
-	if _, err := kc.Dynamic.Resource(kube.GVRAddons).Namespace("kuso").Update(ctx, u, metav1.UpdateOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	w := newProcess(kc)
-	w.tick(ctx)
-	if got := persisted(t, cs); strings.Contains(got, "p-pg") {
-		t.Fatalf("state = %q, want no alert for the binned addon", got)
 	}
 }

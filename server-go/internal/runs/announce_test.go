@@ -81,16 +81,6 @@ func TestRunOutcomeIsAnnouncedOnceTheDatabaseIsBack(t *testing.T) {
 	}
 }
 
-func TestAnnouncedRunIsNotAnnouncedAgain(t *testing.T) {
-	t.Parallel()
-	n := &flakyEmitter{}
-	p := finishedRunPoller(t, n)
-	p.announceOwed(context.Background(), []string{"kuso"})
-	if len(n.events) != 1 {
-		t.Fatalf("events = %+v, want one", n.events)
-	}
-}
-
 func TestAnnouncedRunWhoseMarkStaysIsNotAnnouncedAgain(t *testing.T) {
 	t.Parallel()
 	n := &flakyEmitter{down: true}

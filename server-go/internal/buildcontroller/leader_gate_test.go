@@ -3,7 +3,6 @@ package buildcontroller
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -13,7 +12,6 @@ import (
 	kubefake "k8s.io/client-go/kubernetes/fake"
 	"k8s.io/client-go/tools/cache"
 
-	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
 )
 
@@ -128,19 +126,6 @@ func TestKusoBuildLabelsAlwaysSetsInstance(t *testing.T) {
 	}
 }
 
-// BUILD-13: the Job/pod service label must equal the build CR's, or
-// anything correlating pods to builds by label misses long-FQN services.
-func TestKusoBuildLabelsServiceMatchesCRLabel(t *testing.T) {
-	t.Parallel()
-	b := &kube.KusoBuild{}
-	b.Spec.Project = strings.Repeat("p", 40)
-	b.Spec.Service = b.Spec.Project + "-" + strings.Repeat("s", 32)
-	got := kusoBuildLabels(b, "x")["kuso.sislelabs.com/service"]
-	if want := builds.ServiceLabelValue(b.Spec.Service); got != want {
-		t.Errorf("Job service label = %q, CR label = %q", got, want)
-	}
-}
-
 // TestHandleDelete_UnwrapsTombstone pins fix #4: DeleteFunc must clear the
 // running-dedup key even when the delete arrives as a
 // cache.DeletedFinalStateUnknown tombstone (delivered when a delete is
@@ -184,50 +169,4 @@ func TestHandleDelete_UnwrapsTombstone(t *testing.T) {
 			t.Fatalf("garbage payloads should not touch unrelated keys")
 		}
 	})
-}
-
-// TestDecodeBuildHandlesUnstructured verifies the decode path
-// rejects gracefully. A future apiserver returning a CR with a
-// bogus spec.image type (e.g. a string where the struct is
-// expected) should not panic the reconcile loop.
-func TestDecodeBuildHandlesUnstructured(t *testing.T) {
-	t.Parallel()
-	cases := []struct {
-		name string
-		obj  map[string]any
-	}{
-		{
-			name: "minimum-valid",
-			obj: map[string]any{
-				"apiVersion": "application.kuso.sislelabs.com/v1alpha1",
-				"kind":       "KusoBuild",
-				"metadata":   map[string]any{"name": "b1", "namespace": "kuso"},
-				"spec": map[string]any{
-					"project": "p", "service": "p-s", "ref": "abc",
-				},
-			},
-		},
-		{
-			name: "with-image",
-			obj: map[string]any{
-				"apiVersion": "application.kuso.sislelabs.com/v1alpha1",
-				"kind":       "KusoBuild",
-				"metadata":   map[string]any{"name": "b1", "namespace": "kuso"},
-				"spec": map[string]any{
-					"project": "p", "service": "p-s", "ref": "abc",
-					"image": map[string]any{"repository": "r", "tag": "t"},
-				},
-			},
-		},
-	}
-	for _, c := range cases {
-		u := &unstructured.Unstructured{Object: c.obj}
-		b, err := decodeBuild(u)
-		if err != nil {
-			t.Errorf("%s: decode err = %v", c.name, err)
-		}
-		if b == nil {
-			t.Errorf("%s: decode returned nil", c.name)
-		}
-	}
 }

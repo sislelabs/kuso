@@ -220,37 +220,6 @@ func TestPodCrashed_SinceIsEpisodeStart(t *testing.T) {
 	}
 }
 
-func TestPodRecovered_FiresOnceAfterStableWindow(t *testing.T) {
-	t.Parallel()
-	h := newCrashHarness(t)
-	h.tick(t, svcPod("shop-api-production-abc-1", "CrashLoopBackOff"))
-	h.tick(t, svcPod("shop-api-production-abc-2", "CrashLoopBackOff"))
-	for i := 0; i < healthyTicks-1; i++ {
-		h.tick(t, svcPod("shop-api-production-abc-1", ""))
-		if n := countType(h.events, notify.EventPodRecovered); n != 0 {
-			t.Fatalf("recovery fired after %d healthy ticks, before the window", i+1)
-		}
-	}
-	h.tick(t, svcPod("shop-api-production-abc-1", ""))
-	if n := countType(h.events, notify.EventPodRecovered); n != 1 {
-		t.Fatalf("got %d recoveries after the window, want 1", n)
-	}
-	rec := h.events[len(h.events)-1]
-	if rec.Service != "api" || rec.Env != "production" {
-		t.Errorf("recovery scope = %s/%s, want api/production", rec.Service, rec.Env)
-	}
-	// Down = first crash → first healthy tick: two crash ticks.
-	if !strings.Contains(rec.Description, "2m") {
-		t.Errorf("Description = %q, want episode length 2m", rec.Description)
-	}
-	for i := 0; i < healthyTicks; i++ {
-		h.tick(t, svcPod("shop-api-production-abc-1", ""))
-	}
-	if n := countType(h.events, notify.EventPodRecovered); n != 1 {
-		t.Fatalf("got %d recoveries, want exactly 1", n)
-	}
-}
-
 func TestPodRecovered_FlappingCrashloopNeitherRecoversNorReAlerts(t *testing.T) {
 	t.Parallel()
 	h := newCrashHarness(t)

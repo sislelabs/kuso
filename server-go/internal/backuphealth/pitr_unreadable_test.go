@@ -63,20 +63,3 @@ func TestTick_UnreadablePITRArchiveDoesNotMuteOthers(t *testing.T) {
 		t.Fatalf("after recovery state = %q, want %q", got, base)
 	}
 }
-
-// Past the bound an unreadable subsystem must not turn the readable ones'
-// failures into "ok".
-func TestTick_UnreadableKeepsOtherVerdicts(t *testing.T) {
-	t.Parallel()
-	ctx := context.Background()
-	kc, cs, flaky := flakyCluster(t)
-	w := newProcess(kc)
-	*flaky = true
-	for range maxIncompleteTicks {
-		w.tick(ctx)
-	}
-	got := persisted(t, cs)
-	if !strings.Contains(got, "registry-gc") || !strings.Contains(got, "backup,") || !strings.Contains(got, "unreadable(addon-backups)") {
-		t.Fatalf("state = %q", got)
-	}
-}

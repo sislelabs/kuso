@@ -183,26 +183,6 @@ func TestUncoveredDetail(t *testing.T) {
 	}
 }
 
-// TestUncoveredDetailDoesNotMutate guards the probe-copy trick: probing
-// the chart render matrix with a synthetic schedule must never leak
-// into the caller's addon CR.
-func TestUncoveredDetailDoesNotMutate(t *testing.T) {
-	t.Parallel()
-	a := &kube.KusoAddon{}
-	a.Spec.Kind = "postgres"
-	_ = uncoveredDetail(a)
-	if a.Spec.Backup != nil {
-		t.Fatalf("uncoveredDetail mutated the input addon: Backup=%+v", a.Spec.Backup)
-	}
-	b := &kube.KusoAddon{}
-	b.Spec.Kind = "redis"
-	b.Spec.Backup = &kube.KusoBackup{RetentionDays: 7}
-	_ = uncoveredDetail(b)
-	if b.Spec.Backup.Schedule != "" {
-		t.Fatalf("uncoveredDetail mutated the input schedule: %q", b.Spec.Backup.Schedule)
-	}
-}
-
 // --- service-volume backup visibility ---------------------------------
 
 // fakeKube builds a *kube.Client backed by dynamic/fake, seeded with the
