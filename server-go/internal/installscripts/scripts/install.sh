@@ -959,6 +959,12 @@ if ! kubectl get svc -n traefik traefik >/dev/null 2>&1; then
   else
     TRAEFIK_CHART_SHA256="${KUSO_TRAEFIK_CHART_SHA256:-}"
   fi
+  # The pinned chart's own default (v3.7.17) is built with a Go that has
+  # CVE-2026-97050. Drop this once the chart pin defaults to v3.7.23 or later.
+  TRAEFIK_IMAGE_ARGS=()
+  if [[ -z "${KUSO_TRAEFIK_CHART_VERSION:-}" ]]; then
+    TRAEFIK_IMAGE_ARGS=(--set image.tag=v3.7.23)
+  fi
   TRAEFIK_CHART="$(fetch_pinned \
     "https://traefik.github.io/charts/traefik/traefik-${TRAEFIK_CHART_VERSION}.tgz" \
     "$TRAEFIK_CHART_SHA256" "traefik chart ${TRAEFIK_CHART_VERSION}")" \
@@ -971,6 +977,7 @@ if ! kubectl get svc -n traefik traefik >/dev/null 2>&1; then
     --set providers.kubernetesIngress.allowExternalNameServices=true \
     "${TRAEFIK_HA_ARGS[@]}" \
     "${TRAEFIK_HEADER_ARGS[@]}" \
+    ${TRAEFIK_IMAGE_ARGS[@]+"${TRAEFIK_IMAGE_ARGS[@]}"} \
     ${TRAEFIK_ACCESS_LOG_ARGS[@]+"${TRAEFIK_ACCESS_LOG_ARGS[@]}"} \
     "${TCP_POOL_ARGS[@]}" \
     --wait --timeout=180s >/dev/null
@@ -1268,9 +1275,9 @@ EOF
 # Fetched from the immutable release asset (not a release branch, which
 # moves) and checked against a pinned sha256. A KUSO_CNPG_VERSION override
 # needs its own KUSO_CNPG_SHA256.
-CNPG_VERSION="${KUSO_CNPG_VERSION:-1.30.1}"
+CNPG_VERSION="${KUSO_CNPG_VERSION:-1.30.3}"
 if [[ -z "${KUSO_CNPG_VERSION:-}" ]]; then
-  CNPG_SHA256="37237f145d8138256ea25ae830f87759255665ff08f8d552fdd8224a5ec032fb"
+  CNPG_SHA256="31b9ff24a7e69de6d2742ffc7f3bfb0363da0a98f5f1495bc625a2ee48177251"
 else
   CNPG_SHA256="${KUSO_CNPG_SHA256:-}"
 fi
