@@ -113,8 +113,16 @@ BUNDLED_KINDS = {
 BUNDLE_NAMESPACES = {"kuso", "kuso-operator-system"}
 # Compared with the live cluster by internal/platformdrift.
 LIVE_CHECKED_KINDS = {"Deployment", "DaemonSet", "CronJob", "ConfigMap"}
-# Delivered by kuso-server on boot (internal/platformdrift/deliver.go).
-SELF_DELIVERED = {("CronJob", "kuso-postgres-backup")}
+# Delivered by kuso-server after an update when they live in the home
+# namespace (internal/platformdrift/deliver.go). It can't create a workload.
+SELF_DELIVERED_KINDS = {"Deployment", "CronJob", "ConfigMap"}
+
+
+def self_delivered(doc, what):
+    return (doc.get("kind") in SELF_DELIVERED_KINDS and what == "changed"
+            and (doc.get("metadata") or {}).get("namespace") == "kuso")
+
+
 OWN_IMAGE = re.compile(r"(ghcr\.io/sislelabs/[a-z0-9-]+)[:@][^\s\"]+")
 
 
@@ -182,7 +190,8 @@ def bundle_misses(old, new):
 
 def manifests_section(prev):
     old, new = deploy_docs(prev), deploy_docs(None)
-    changes = [c for c in manifest_changes(old, new) + bundle_misses(old, new) if c[:2] not in SELF_DELIVERED]
+    changes = [c for c in manifest_changes(old, new) + bundle_misses(old, new)
+               if not self_delivered(new.get(c[:3], {}), c[3])]
     if not changes:
         return ""
     lines = [f"- `{kind}/{name}` ({f}) {what}." for kind, name, f, what in changes]
