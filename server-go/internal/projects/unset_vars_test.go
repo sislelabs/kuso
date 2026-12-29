@@ -4,8 +4,10 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -186,6 +188,9 @@ func TestUnsetVars_ConnAndSharedSecrets(t *testing.T) {
 	}
 	if _, err := secs.Update(ctx, secretOf("alpha-db-conn", map[string]string{"DATABASE_URL": "postgres://b", "PGHOST": "db2"}), metav1.UpdateOptions{}); err != nil {
 		t.Fatal(err)
+	}
+	// The revision is a millisecond clock; this can all happen within one.
+	for strconv.FormatInt(time.Now().UnixMilli(), 10) == rev {
 	}
 	s.renewUnsetMounts(ctx)
 	got, _ = storedPodEnv(t, s, "alpha-web-staging")
