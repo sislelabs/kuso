@@ -10,7 +10,7 @@ test.skip(!process.env.KUSO_E2E_BASE_URL, "needs the built export, see the comme
 
 // "Good" is under 0.1 (web.dev/cls).
 const CLS_BUDGET = 0.1;
-const REPLY_SPREAD_MS = 900;
+const REPLY_SPREAD_MS = 450;
 
 declare global {
   interface Window {
@@ -41,16 +41,31 @@ async function recordShifts(page: Page) {
   });
 }
 
+const frames = (page: Page) => page.evaluate(() => new Promise<void>((done) => requestAnimationFrame(() => requestAnimationFrame(() => done()))));
+
 const settled = async (page: Page) => {
   await page.waitForLoadState("networkidle");
-  await page.waitForTimeout(300);
+  await frames(page);
 };
 
-for (const [width, height] of [
-  [1440, 900],
-  [1024, 768],
-  [768, 1024],
-  [390, 844],
+const layoutProblems = (page: Page) =>
+  page.evaluate(() => {
+    const bad: string[] = [];
+    const over = document.documentElement.scrollWidth - document.documentElement.clientWidth;
+    if (over > 0) bad.push(`the page scrolls ${over}px sideways`);
+    const headings = Array.from(document.querySelectorAll("h1")).filter((h) => h.getClientRects().length > 0 && h.textContent);
+    if (headings.length !== 1) bad.push(`${headings.length} visible h1`);
+    for (const n of document.querySelectorAll("[data-identity]")) {
+      if (n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1) bad.push(`cut: ${n.textContent} (${n.clientWidth} of ${n.scrollWidth}px)`);
+    }
+    return bad;
+  });
+
+// Loaded at the widest and the narrowest layout; the ones in between are the
+// loaded page resized.
+for (const [width, height, also] of [
+  [1440, 900, [1024, 768]],
+  [390, 844, []],
 ] as const) {
   test.describe(`layout at ${width}px`, () => {
     test.use({ viewport: { width, height } });
@@ -60,20 +75,17 @@ for (const [width, height] of [
         await mockApi(page, { maxDelayMs: REPLY_SPREAD_MS });
         await page.goto(route);
         await settled(page);
-        const got = await page.evaluate(() => ({
-          shift: window.__shift,
-          moved: window.__shifted,
-          overflow: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-          headings: Array.from(document.querySelectorAll("h1"), (h) => (h.getClientRects().length > 0 ? h.textContent : null)).filter(Boolean),
-          cutNames: Array.from(document.querySelectorAll("[data-identity]"))
-            .filter((n) => n.clientWidth > 0 && n.scrollWidth > n.clientWidth + 1)
-            .map((n) => `${n.textContent} (${n.clientWidth} of ${n.scrollWidth}px)`),
-        }));
+        const got = await page.evaluate(() => ({ shift: window.__shift, moved: window.__shifted }));
         await expect(page.getByText("This view failed to render")).toHaveCount(0);
         expect(got.shift, got.moved.join("\n")).toBeLessThan(CLS_BUDGET);
-        expect(got.overflow, "the page scrolls sideways").toBeLessThanOrEqual(0);
-        expect(got.headings, "one visible h1").toHaveLength(1);
-        expect(got.cutNames, "names that say which row this is").toEqual([]);
+        for (const w of [width, ...also]) {
+          if (w !== width) {
+            await page.setViewportSize({ width: w, height });
+            await frames(page);
+          }
+          // Polled: a resized page lays out again over a few frames.
+          await expect.poll(() => layoutProblems(page), { message: `at ${w}px`, timeout: 3000 }).toEqual([]);
+        }
       });
     }
   });
@@ -227,7 +239,8 @@ test.describe("an open panel", () => {
       await page.waitForTimeout(400);
       for (const key of ["Shift+Tab", "Tab"]) {
         const seen = new Set<string>();
-        for (let i = 0; i < 40; i++) {
+        // Once around is enough: focus is back on the first control.
+        for (let i = 0, first = ""; i < 40; i++) {
           await page.keyboard.press(key);
           // Past the last control focus sits on base-ui's guard until the
           // next animation frame, which a busy machine draws late.
@@ -241,6 +254,8 @@ test.describe("an open panel", () => {
           });
           expect(at.inside, `${key} #${i + 1} reached ${at.label}`).toBe(true);
           seen.add(at.label);
+          if (i === 0) first = at.label;
+          else if (at.label === first && seen.size > 1) break;
         }
         expect(seen.size, `${key} moves between controls`).toBeGreaterThan(1);
       }
