@@ -3,6 +3,7 @@ package handlers_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -686,6 +687,15 @@ func TestOAuth2_RedeemsAnInvite(t *testing.T) {
 	inv, err := d.FindInviteByToken(ctx, "invite-sso")
 	if err != nil || inv.UsedCount != 1 {
 		t.Fatalf("the invite was not redeemed: %+v %v", inv, err)
+	}
+}
+
+func TestOAuth2_ProviderWithoutAStableIDRefused(t *testing.T) {
+	r, d, code := newOAuth2Harness(t, map[string]any{"preferred_username": "bea", "email": "bea@idp.example"})
+	rr := driveOAuth2(t, r, code)
+	wantLoginError(t, rr, "no_id")
+	if _, err := d.FindUserByUsername(t.Context(), "bea"); !errors.Is(err, db.ErrNotFound) {
+		t.Errorf("an account was made for it: %v", err)
 	}
 }
 

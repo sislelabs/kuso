@@ -135,6 +135,7 @@ const (
 	loginErrDisabled = "disabled"
 	loginErrConflict = "conflict"
 	loginErrNoEmail  = "no_email"
+	loginErrNoID     = "no_id"
 	loginErrFailed   = "failed"
 )
 
@@ -287,7 +288,7 @@ func (h *OAuthHandler) OAuth2Callback(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	prof, _, err := h.OAuth2.Exchange(ctx, code)
 	if err != nil {
-		h.fail(w, r, "oauth2 exchange", next, err)
+		h.failLogin(w, r, "oauth2 exchange", next, err)
 		return
 	}
 	jwt, user, err := h.loginAndIssue(ctx, prof, "oauth2", takeInviteCookie(w, r))
@@ -695,6 +696,9 @@ func (h *OAuthHandler) failLogin(w http.ResponseWriter, r *http.Request, op, nex
 	case errors.Is(err, errOAuthNoEmail):
 		h.Logger.Warn("oauth: sign-up rejected — no email", "op", op, "err", err)
 		redirectToLogin(w, r, loginErrNoEmail, next)
+	case errors.Is(err, auth.ErrNoStableID):
+		h.Logger.Error("oauth: login rejected — the provider sends no stable user id", "op", op, "err", err)
+		redirectToLogin(w, r, loginErrNoID, next)
 	default:
 		h.fail(w, r, op, next, err)
 	}
