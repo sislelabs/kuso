@@ -42,7 +42,8 @@ var drainCmd = &cobra.Command{
 sink, instance-wide or for one project. Types:
 
   http  POST a JSON array of {ts, project, service, env, pod, stream, line};
-        --secret adds X-Kuso-Signature / X-Hub-Signature-256 HMAC headers
+        --secret adds X-Kuso-Signature-V2 (HMAC of "<timestamp>.<body>"),
+        X-Kuso-Timestamp and the older body-only X-Kuso-Signature
   otlp  OTLP/HTTP logs, JSON encoding (/v1/logs is appended to a base URL)
   loki  Loki push API (/loki/api/v1/push is appended to a base URL);
         labels project, service, env

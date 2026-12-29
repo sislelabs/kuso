@@ -4,9 +4,6 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -168,20 +165,9 @@ func (s *Sender) post(ctx context.Context, d Drain, body []byte) (int, error) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("User-Agent", "kuso-server")
 	if d.Secret != "" {
-		mac := hmac.New(sha256.New, []byte(d.Secret))
-		mac.Write(body)
-		sig := hex.EncodeToString(mac.Sum(nil))
-		req.Header.Set("X-Hub-Signature-256", "sha256="+sig)
-		req.Header.Set("X-Kuso-Signature", sig)
-		ts := strconv.FormatInt(time.Now().Unix(), 10)
-		req.Header.Set("X-Kuso-Timestamp", ts)
-		// The two headers above sign the body only, so a captured batch
-		// replays under any timestamp. V2 binds the timestamp; the old
-		// ones stay for receivers already verifying them.
-		tsMac := hmac.New(sha256.New, []byte(d.Secret))
-		tsMac.Write([]byte(ts + "."))
-		tsMac.Write(body)
-		req.Header.Set("X-Kuso-Signature-V2", hex.EncodeToString(tsMac.Sum(nil)))
+		for k, v := range httpx.SignatureHeaders(d.Secret, body, time.Now()) {
+			req.Header[k] = v
+		}
 	}
 	resp, err := s.Client.Do(req)
 	if err != nil {
