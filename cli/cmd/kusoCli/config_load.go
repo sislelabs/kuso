@@ -115,11 +115,7 @@ func saveInstances() error {
 	if err != nil {
 		return fmt.Errorf("marshal config: %w", err)
 	}
-	tmp := cfgPath + ".tmp"
-	if err := os.WriteFile(tmp, body, 0o600); err != nil {
-		return fmt.Errorf("write tmp config: %w", err)
-	}
-	return os.Rename(tmp, cfgPath)
+	return replacePrivateFile(cfgPath, body)
 }
 
 // saveToken persists a bearer token for an instance, creating the
@@ -174,30 +170,29 @@ func writeCredentials(path string, settings map[string]any) error {
 	if err != nil {
 		return fmt.Errorf("marshal credentials: %w", err)
 	}
-	// A temp name of its own, so two kuso processes saving at once (a
-	// login renewal and a login) can't write into each other's file.
-	f, err := os.CreateTemp(filepath.Dir(path), ".credentials.*.tmp")
+	return replacePrivateFile(path, body)
+}
+
+// replacePrivateFile writes path in one step, mode 0600. The temp file has a
+// name of its own, so two kuso processes saving at once can't write into each
+// other's file.
+func replacePrivateFile(path string, body []byte) error {
+	name := filepath.Base(path)
+	f, err := os.CreateTemp(filepath.Dir(path), "."+name+".*.tmp")
 	if err != nil {
-		return fmt.Errorf("write tmp credentials: %w", err)
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	tmp := f.Name()
 	_, err = f.Write(body)
 	if cerr := f.Close(); err == nil {
 		err = cerr
 	}
+	if err == nil {
+		err = os.Rename(tmp, path)
+	}
 	if err != nil {
 		_ = os.Remove(tmp)
-		return fmt.Errorf("write tmp credentials: %w", err)
-	}
-	// CreateTemp makes it 0600 already; keep the explicit chmod so the
-	// mode never depends on that detail.
-	if err := os.Chmod(tmp, 0o600); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("chmod tmp credentials: %w", err)
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return fmt.Errorf("rename credentials: %w", err)
+		return fmt.Errorf("write %s: %w", name, err)
 	}
 	return nil
 }
