@@ -586,7 +586,7 @@ func (cp *controlPlane) startRemediation(workCtx context.Context) {
 			Severity: "warn",
 			Project:  iss.Project,
 			Title:    "Auto-remediation gave up on " + iss.Resource,
-			Body:     fmt.Sprintf("%s\n\nTried %d times without curing it, and won't try again while the problem lasts..", iss.Summary, attempts),
+			Body:     fmt.Sprintf("%s\n\nTried %d times without curing it, and won't try again while the problem lasts. See `kuso health`.", iss.Summary, attempts),
 		})
 	}
 	cp.goSafe(logger, "remediate", func() { remediateLoop.Run(workCtx) })

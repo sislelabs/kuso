@@ -208,6 +208,13 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 		}
 	}
 
+	if len(namespaces) > 1 {
+		if iss, ok := s.traefikNoExternalName(ctx); ok {
+			rep.Scanned++
+			rep.Issues = append(rep.Issues, iss)
+		}
+	}
+
 	for _, ns := range s.leftoverNamespaces(ctx) {
 		if !seenNS[ns] {
 			seenNS[ns] = true
