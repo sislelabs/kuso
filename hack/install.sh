@@ -48,7 +48,7 @@
 #                               control-plane pooler (default: 1 on a
 #                               single node, 2 otherwise)
 #   KUSO_K3S_VERSION            pin the k3s release (e.g. v1.35.4+k3s1);
-#                               default: v1.36.6+k3s1 (bump deliberately)
+#                               default: v1.36.8+k3s1 (bump deliberately)
 #   KUSO_INSECURE_SECRETS=1     reuse the well-known dev secrets (kind/dev only)
 #   KUSO_SKIP_DNS_CHECK=1       skip the pre-flight DNS resolve
 #   KUSO_LE_ENV=staging|prod    which Let's Encrypt environment to use
@@ -137,7 +137,7 @@ Flags / env:
   KUSO_PLATFORM_REPLICAS=1|2             replicas of traefik, the activator and the
                                          control-plane pooler (default 1 on a
                                          single node, 2 with more nodes)
-  KUSO_K3S_VERSION                       pin the k3s release (default: v1.36.6+k3s1)
+  KUSO_K3S_VERSION                       pin the k3s release (default: v1.36.8+k3s1)
   KUSO_TCP_PROXY_PORTS                   traefik entrypoint pool for addon
                                          public-TCP endpoints (default
                                          30000-30019; 0 disables)
@@ -510,11 +510,11 @@ if [[ "${KUSO_SKIP_K3S:-0}" != "1" ]] && ! command -v k3s >/dev/null 2>&1; then
   # The installer runs as root, so it is a pinned release's script checked
   # against its sha256, not whatever get.k3s.io serves today. It installs
   # any KUSO_K3S_VERSION. Bump together with nodejoin.K3sInstallerURL.
-  K3S_INSTALLER_URL="https://raw.githubusercontent.com/k3s-io/k3s/v1.36.6%2Bk3s1/install.sh"
+  K3S_INSTALLER_URL="https://raw.githubusercontent.com/k3s-io/k3s/v1.36.8%2Bk3s1/install.sh"
   K3S_INSTALLER_SHA256="46177d4c99440b4c0311b67233823a8e8a2fc09693f6c89af1a7161e152fbfad"
   k3s_installer="$(fetch_pinned "$K3S_INSTALLER_URL" "$K3S_INSTALLER_SHA256" "k3s installer")" \
     || die "could not download a verified k3s installer"
-  INSTALL_K3S_VERSION="${KUSO_K3S_VERSION:-v1.36.6+k3s1}" INSTALL_K3S_EXEC="${K3S_EXTRA}" sh "$k3s_installer"
+  INSTALL_K3S_VERSION="${KUSO_K3S_VERSION:-v1.36.8+k3s1}" INSTALL_K3S_EXEC="${K3S_EXTRA}" sh "$k3s_installer"
   rm -f "$k3s_installer"
   K3S_FRESH=1
 else
@@ -796,10 +796,10 @@ fi
 #
 # Bumping: set HELM_VERSION, then update the checksum from
 # https://get.helm.sh/helm-<version>-linux-<arch>.tar.gz.sha256sum
-HELM_VERSION="${KUSO_HELM_VERSION:-v3.22.1}"
+HELM_VERSION="${KUSO_HELM_VERSION:-v3.22.2}"
 declare -A HELM_SHA256=(
-  ["linux-amd64"]="896cf63684a42a723d61c980369d6e588330927deb13676ca0d85006dd6da0ea"
-  ["linux-arm64"]="4c29e286b279d170fa048ddfc3e4e83dcd069ca9c52102766ba672d7149e694d"
+  ["linux-amd64"]="ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd"
+  ["linux-arm64"]="1206981b10ab2ec836a94c9b9041712baf465d58bf89841d57366d4e04c80e7d"
 )
 
 install_helm() {
@@ -1021,8 +1021,8 @@ fi
 if ! kubectl get ns cert-manager >/dev/null 2>&1; then
   log "installing cert-manager"
   CERT_MANAGER_MANIFEST="$(fetch_pinned \
-    https://github.com/cert-manager/cert-manager/releases/download/v1.21.3/cert-manager.yaml \
-    c04a51295adda2b1a775146751f973e787190778c7f35180861d9678876e5c74 "cert-manager v1.21.3")" \
+    https://github.com/cert-manager/cert-manager/releases/download/v1.21.4/cert-manager.yaml \
+    f991562a22be0eebbcc6d77da3cb12ae600648774a193f36233ecbeeff230e41 "cert-manager v1.21.4")" \
     || die "could not fetch a verified cert-manager manifest; fix outbound network and re-run this installer"
   kubectl apply -f "$CERT_MANAGER_MANIFEST" >/dev/null
 else

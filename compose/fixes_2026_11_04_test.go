@@ -26,6 +26,10 @@ func TestParseUploaded_RefusesServerFileReferences(t *testing.T) {
 		"tagged extends key":                "services:\n  x:\n    !k extends: {file: " + secret + ", service: y}\n",
 		"tagged service name":               "services:\n  !k x:\n    image: nginx\n    label_file: " + secret + "\n",
 		"non-string sibling key":            "services:\n  x:\n    image: nginx\n    1: !reset null\n    label_file: " + secret + "\n",
+		"label_file in a pre_start hook":    "services:\n  x:\n    image: nginx\n    pre_start:\n      - image: nginx\n        label_file: " + secret + "\n",
+		"pre_start copies the service":      "services:\n  x:\n    image: nginx\n    pre_start: [{command: a}, {command: b}]\n",
+		"extends.file in a job":             "services:\n  x:\n    image: nginx\njobs:\n  j:\n    extends: {file: " + secret + ", service: y}\n",
+		"label_file in a job":               "services:\n  x:\n    image: nginx\njobs:\n  j:\n    image: nginx\n    label_file: " + secret + "\n",
 		"include in a second document":      "services:\n  x:\n    image: nginx\n---\ninclude:\n  - " + secret + "\n",
 	}
 	for name, doc := range cases {
@@ -33,6 +37,9 @@ func TestParseUploaded_RefusesServerFileReferences(t *testing.T) {
 		if err == nil {
 			t.Errorf("%s: want error, got services %+v", name, proj.Services)
 			continue
+		}
+		if !strings.Contains(err.Error(), "not supported for uploaded compose files") {
+			t.Errorf("%s: refused by accident: %v", name, err)
 		}
 		if strings.Contains(err.Error(), "leaked-value") || strings.Contains(err.Error(), "API_KEY") {
 			t.Errorf("%s: error leaks file contents: %v", name, err)
@@ -300,5 +307,35 @@ func TestDedupeSlugs_NeverHandsOutSameNameTwice(t *testing.T) {
 	}
 	if len(got) != 3 {
 		t.Fatalf("want 3 slugs, got %v", got)
+	}
+}
+
+// A file reference the key checks miss still reads nothing.
+func TestParseUploadedLoader_ReadsNoFiles(t *testing.T) {
+	dir := t.TempDir()
+	secret := filepath.Join(dir, "secret.yml")
+	if err := os.WriteFile(secret, []byte("services:\n  y:\n    image: leaked-value\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, doc := range map[string]string{
+		"extends":            "services:\n  x:\n    extends: {file: " + secret + ", service: y}\n",
+		"label_file":         "services:\n  x:\n    image: nginx\n    label_file: " + secret + "\n",
+		"pre_start":          "services:\n  x:\n    image: nginx\n    pre_start: [{image: nginx, label_file: " + secret + "}]\n",
+		"job extends a file": "services:\n  x: {image: nginx}\njobs:\n  j:\n    extends: {file: " + secret + ", service: y}\n",
+	} {
+		proj, err := parse(context.Background(), []byte(doc), dir, true)
+		if err != nil {
+			if strings.Contains(err.Error(), "leaked-value") {
+				t.Errorf("%s: error leaks file contents: %v", name, err)
+			}
+			continue
+		}
+		out, err := proj.MarshalYAML()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(out), "leaked-value") {
+			t.Errorf("%s: the file was read:\n%s", name, out)
+		}
 	}
 }
