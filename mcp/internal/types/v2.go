@@ -329,9 +329,11 @@ type AddonSpec struct {
 	Variant string `json:"variant,omitempty"`
 	// TLS is the in-cluster wire-TLS mode for kind=postgres
 	// ("" = plaintext, "require" = self-signed server TLS).
-	TLS       string     `json:"tls,omitempty"`
-	Backup    *Backup    `json:"backup,omitempty"`
-	Placement *Placement `json:"placement,omitempty"`
+	TLS string `json:"tls,omitempty"`
+	// SyncReplication: "" or "off" (asynchronous), "preferred", "required".
+	SyncReplication string     `json:"syncReplication,omitempty"`
+	Backup          *Backup    `json:"backup,omitempty"`
+	Placement       *Placement `json:"placement,omitempty"`
 	// External connects to an existing datastore via a user Secret
 	// instead of provisioning one.
 	External *struct {

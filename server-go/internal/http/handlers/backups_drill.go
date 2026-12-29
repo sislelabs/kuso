@@ -48,7 +48,8 @@ type DrillStatus struct {
 	Message string `json:"message,omitempty"`
 }
 
-// drillScriptPrelude creates the scratch database, refusing up front when
+// drillScriptPrelude creates the scratch database (DRILL_PREPARED: it is
+// there, see PrepareHADrill), refusing up front when
 // the conn role cannot, or when restoring a copy could fill the volume the
 // live database sits on. drillScriptEpilogue reports what was restored.
 // The scratch database is dropped on every exit path.
@@ -66,7 +67,7 @@ until PGPASSWORD="${POSTGRES_PASSWORD}" pg_isready -h "${POSTGRES_HOST}" -U "${P
   sleep 2
 done
 LIVE_DB="${POSTGRES_DB}"
-if [ "$(pg_admin "${LIVE_DB}" -c "SELECT rolsuper OR rolcreatedb FROM pg_roles WHERE rolname = current_user")" != "t" ]; then
+if [ -z "${DRILL_PREPARED:-}" ] && [ "$(pg_admin "${LIVE_DB}" -c "SELECT rolsuper OR rolcreatedb FROM pg_roles WHERE rolname = current_user")" != "t" ]; then
   echo "DRILL_UNSUPPORTED: role ${DRILL_ADMIN_USER} cannot CREATE DATABASE, so there is nowhere to restore a scratch copy"
   exit 2
 fi
@@ -78,10 +79,10 @@ drill_drop() {
 # A killed drill (evicted, out of memory, past its deadline) never ran its
 # trap. DRILL_DEAD names the scratch databases of finished drill Jobs; one a
 # day old outlived the 6h a drill may take.
-for _dead in $(pg_admin "${LIVE_DB}" -c "SELECT datname FROM pg_database WHERE datname::text ~ '^kuso_drill_[0-9]{10}$' AND (datname::text = ANY(string_to_array('${DRILL_DEAD:-}', ' ')) OR substring(datname::text from '^kuso_drill_([0-9]{10})$')::bigint < extract(epoch from now())::bigint - 86400)"); do
+if [ -z "${DRILL_PREPARED:-}" ]; then for _dead in $(pg_admin "${LIVE_DB}" -c "SELECT datname FROM pg_database WHERE datname::text ~ '^kuso_drill_[0-9]{10}$' AND (datname::text = ANY(string_to_array('${DRILL_DEAD:-}', ' ')) OR substring(datname::text from '^kuso_drill_([0-9]{10})$')::bigint < extract(epoch from now())::bigint - 86400)"); do
   echo "==> dropping ${_dead}, left behind by a killed drill"
   drill_drop "${_dead}"
-done
+done; fi
 if [ "${DRILL_VOLUME_BYTES:-0}" -gt 0 ]; then
   FITS=$(pg_admin "${LIVE_DB}" -c "SELECT sum(pg_database_size(oid)) + 1.2 * COALESCE((SELECT pg_database_size(oid)::numeric FROM pg_database WHERE datname = '${DRILL_SIZE_DB}'), 0) <= 0.85 * ${DRILL_VOLUME_BYTES} FROM pg_database")
   if [ "${FITS}" != "t" ]; then
@@ -90,7 +91,7 @@ if [ "${DRILL_VOLUME_BYTES:-0}" -gt 0 ]; then
   fi
 fi
 trap 'drill_drop "${DRILL_DB}"' EXIT
-pg_admin "${LIVE_DB}" -c "CREATE DATABASE \"${DRILL_DB}\" OWNER \"${POSTGRES_USER}\""
+[ -n "${DRILL_PREPARED:-}" ] || pg_admin "${LIVE_DB}" -c "CREATE DATABASE \"${DRILL_DB}\" OWNER \"${POSTGRES_USER}\""
 echo "==> restoring ${KEY} into scratch database ${DRILL_DB}"
 `
 
@@ -173,9 +174,6 @@ func (h *BackupsHandler) Drill(w http.ResponseWriter, r *http.Request) {
 	case isExternalAddon(cr):
 		writeErr(w, http.StatusBadRequest, "restore drills do not create scratch databases on external providers; restore into a kuso addon with 'addon-backup restore --into' instead")
 		return
-	case cr.Spec.HA:
-		writeErr(w, http.StatusBadRequest, fmt.Sprintf("restore drills are not supported for HA Postgres (its user cannot create a scratch database); to test a backup, restore it into another addon: kuso addon-backup restore %s %s <key> --into <addon>", project, addon))
-		return
 	case cr.Spec.UseInstanceAddon != "":
 		writeErr(w, http.StatusBadRequest, "restore drills are not supported for instance-shared databases (the tenant role cannot create a scratch database)")
 		return
@@ -252,14 +250,26 @@ func (h *BackupsHandler) Drill(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal")
 		return
 	}
+	scratch, volumeBytes := fmt.Sprintf("kuso_drill_%d", stamp), addonVolumeBytes(cr)
+	if cr.Spec.HA {
+		// The Job checks nothing it would need a superuser for.
+		if code, err := h.prepareHADrill(ctx, ns, cr.Name, scratch, sizeDB, volumeBytes, dead); err != nil {
+			writeErr(w, code, err.Error())
+			return
+		}
+		volumeBytes = 0
+	}
 	env := append([]corev1.EnvVar{
 		{Name: "KEY", Value: req.Key},
-		{Name: "DRILL_DB", Value: fmt.Sprintf("kuso_drill_%d", stamp)},
+		{Name: "DRILL_DB", Value: scratch},
 		{Name: "DRILL_DEAD", Value: strings.Join(dead, " ")},
-		{Name: "DRILL_VOLUME_BYTES", Value: strconv.FormatInt(addonVolumeBytes(cr), 10)},
+		{Name: "DRILL_VOLUME_BYTES", Value: strconv.FormatInt(volumeBytes, 10)},
 		keyEnv,
 	}, restoreConnEnv("postgres", cr.Name, false)...)
-	if cr.Spec.AppRole {
+	if cr.Spec.HA {
+		env = append(env, corev1.EnvVar{Name: "DRILL_PREPARED", Value: "1"})
+	}
+	if cr.Spec.AppRole && !cr.Spec.HA {
 		// The conn role of an appRole addon cannot CREATE DATABASE, so the
 		// superuser in <name>-admin creates and drops the scratch copy. The
 		// dump replays as the conn role, as a real restore does: replayed as
@@ -301,6 +311,27 @@ func (h *BackupsHandler) Drill(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	writeJSON(w, http.StatusCreated, DrillStatus{Job: created.Name, Key: req.Key, Phase: "Running"})
+}
+
+// prepareHADrill creates the scratch database of a drill on an HA addon.
+// database is the one a per-database dump is of, "" for the addon's own.
+func (h *BackupsHandler) prepareHADrill(ctx context.Context, ns, fqn, scratch, database string, volumeBytes int64, dead []string) (int, error) {
+	if database == "" {
+		sec, err := h.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, addons.ConnSecretName(fqn), metav1.GetOptions{})
+		if err != nil {
+			return http.StatusBadGateway, fmt.Errorf("read the connection secret: %w", err)
+		}
+		database = string(sec.Data["POSTGRES_DB"])
+	}
+	svc := h.Addons
+	if svc == nil {
+		svc = addons.New(h.Kube, h.Namespace)
+	}
+	err := svc.PrepareHADrill(ctx, ns, fqn, scratch, database, volumeBytes, dead)
+	if errors.Is(err, addons.ErrNoRoom) {
+		return http.StatusConflict, fmt.Errorf("%w; grow storageSize or restore into another addon with 'addon-backup restore --into'", err)
+	}
+	return http.StatusBadGateway, err
 }
 
 // activeDrill returns a drill Job still running for the addon, and the

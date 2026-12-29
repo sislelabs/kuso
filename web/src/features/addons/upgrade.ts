@@ -23,6 +23,7 @@ export type AddonUpgrade = {
   targetAddon: string;
   sourceVersion: string;
   targetVersion: string;
+  targetHA?: boolean;
   busy: boolean;
   message?: string;
   tables?: number;
@@ -51,6 +52,7 @@ export type StartUpgradeBody = {
   to?: string;
   variant?: string;
   storageSize?: string;
+  ha?: boolean;
 } & UpgradeReplace;
 
 const base = (project: string, addon: string) =>

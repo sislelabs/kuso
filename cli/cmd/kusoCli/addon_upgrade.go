@@ -20,6 +20,7 @@ var (
 	addonUpgradeVariant  string
 	addonUpgradeSize     string
 	addonUpgradeStorage  string
+	addonUpgradeHA       bool
 	addonUpgradeWait     bool
 	addonUpgradeYes      bool
 	addonUpgradeTimeout  time.Duration
@@ -36,6 +37,7 @@ type addonUpgrade struct {
 	TargetAddon    string   `json:"targetAddon"`
 	SourceVersion  string   `json:"sourceVersion"`
 	TargetVersion  string   `json:"targetVersion"`
+	TargetHA       bool     `json:"targetHA,omitempty"`
 	Busy           bool     `json:"busy"`
 	SourceReadOnly bool     `json:"sourceReadOnly,omitempty"`
 	Since          string   `json:"since"`
@@ -52,7 +54,11 @@ type addonUpgrade struct {
 }
 
 func renderAddonUpgrade(w io.Writer, project string, u addonUpgrade) {
-	fmt.Fprintf(w, "upgrade:   %s (Postgres %s) → %s (Postgres %s)\n", u.SourceAddon, orDash(u.SourceVersion), u.TargetAddon, u.TargetVersion)
+	kind := "Postgres"
+	if u.TargetHA {
+		kind = "HA Postgres"
+	}
+	fmt.Fprintf(w, "upgrade:   %s (Postgres %s) → %s (%s %s)\n", u.SourceAddon, orDash(u.SourceVersion), u.TargetAddon, kind, u.TargetVersion)
 	fmt.Fprintf(w, "state:     %s\n", u.Phase)
 	if u.Message != "" {
 		fmt.Fprintf(w, "           %s\n", u.Message)
@@ -149,7 +155,7 @@ func finishAddonUpgrade(project string, u addonUpgrade, output string) error {
 
 var addonUpgradeCmd = &cobra.Command{
 	Use:   "upgrade <project> <addon> --into <new-addon>",
-	Short: "Copy a Postgres addon into a new one (newer major, bigger disk, other variant)",
+	Short: "Copy a Postgres addon into a new one (newer major, bigger disk, other variant, HA)",
 	Long: `Creates a NEW addon with the same settings and copies the database into it,
 then compares the two: exact row counts of every table, every sequence, and
 counts of constraints, triggers, functions and large objects. The old addon
@@ -162,8 +168,11 @@ addon; the first copy shows how long that takes. If the final copy fails or
 does not match, the old database is made writable again and nothing moves.
 'upgrade rollback' goes back afterwards.
 
---to defaults to the version it runs, for moving to a bigger disk or another
-variant. Not copied: extra roles and grants, database settings, point-in-time
+--ha makes the new addon an HA cluster (see docs/ADDON_HA.md); it is ready to
+switch to once all its instances are up.
+
+--to defaults to the version it runs, for moving to a bigger disk, another
+variant or HA. Not copied: extra roles and grants, database settings, point-in-time
 recovery and the public TCP endpoint. Single-node Postgres that kuso runs.
 
 Run it again with the same --into to copy again. After a rollback the new
@@ -186,6 +195,7 @@ so both need --confirm-replace <new-addon> and back the data up first.`,
 			"variant":      func() { req.Variant = &addonUpgradeVariant },
 			"size":         func() { req.Size = &addonUpgradeSize },
 			"storage-size": func() { req.StorageSize = &addonUpgradeStorage },
+			"ha":           func() { req.HA = addonUpgradeHA },
 		} {
 			if cmd.Flags().Changed(flag) {
 				set()
@@ -267,6 +277,7 @@ func init() {
 	projectAddonCmd.AddCommand(addonUpgradeCmd)
 	addonUpgradeCmd.AddCommand(addonUpgradeStatusCmd, addonUpgradeSwitchCmd, addonUpgradeRollbackCmd)
 	f := addonUpgradeCmd.Flags()
+	f.BoolVar(&addonUpgradeHA, "ha", false, "make the new addon an HA cluster: three servers with automatic failover")
 	f.StringVar(&addonUpgradeTo, "to", "", "Postgres major to move to: 16, 17 or 18 (default: the one it runs)")
 	f.StringVar(&addonUpgradeInto, "into", "", "name of the new addon")
 	f.StringVar(&addonUpgradeVariant, "variant", "", "standard|pgvector|postgis (default: the same)")

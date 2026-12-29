@@ -87,18 +87,18 @@ func TestJudgeCronJob(t *testing.T) {
 func TestComputeAddons_ScheduleOnUnbackedKind(t *testing.T) {
 	t.Parallel()
 	kc := instanceKube(t, []*unstructured.Unstructured{
-		addonCR(t, "a-ch", "a", kube.KusoAddonSpec{Kind: "clickhouse", Backup: &kube.KusoBackup{Schedule: "0 3 * * *"}}),
-		addonCR(t, "a-ch2", "a", kube.KusoAddonSpec{Kind: "clickhouse"}),
+		addonCR(t, "a-mail", "a", kube.KusoAddonSpec{Kind: "mailpit", Backup: &kube.KusoBackup{Schedule: "0 3 * * *"}}),
+		addonCR(t, "a-mail2", "a", kube.KusoAddonSpec{Kind: "mailpit"}),
 	})
 	rows, _ := ComputeAddons(context.Background(), kc, "kuso")
-	ch := rowFor(t, rows, "a-ch")
-	if ch.Healthy || !strings.Contains(ch.Detail, "no backup producer for kind clickhouse") {
+	ch := rowFor(t, rows, "a-mail")
+	if ch.Healthy || !strings.Contains(ch.Detail, "no backup producer for kind mailpit") {
 		t.Fatalf("scheduled unbacked kind: %+v", ch)
 	}
 	if AddonsWorstSeverity([]AddonBackupStatus{ch}) != "warn" {
 		t.Errorf("an unbacked kind is a warn, not a missing-Secret error")
 	}
-	if r := rowFor(t, rows, "a-ch2"); !r.Healthy {
+	if r := rowFor(t, rows, "a-mail2"); !r.Healthy {
 		t.Errorf("unscheduled unbacked kind is a gap, not a page: %+v", r)
 	}
 }

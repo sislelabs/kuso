@@ -45,6 +45,10 @@ ha: false
 # See templates/postgres.yaml for the cross-driver rationale.
 tls: "disable"
 
+# syncReplication: HA postgres only. "preferred" / "required" make a commit
+# wait for one standby (postgres-ha.yaml); empty or "off" is asynchronous.
+syncReplication: ""
+
 # singleNode: only honoured when ha=true on a Postgres addon. Allows
 # the 3 CNPG replicas to colocate on one kube node — accepts the
 # SPOF in exchange for HA-shaped replication on a single-node

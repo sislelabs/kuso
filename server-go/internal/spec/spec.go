@@ -689,6 +689,8 @@ type AddonSpec struct {
 	PublicTCP *AddonPublicTCPSpec `yaml:"publicTCP,omitempty"`
 	// WebUI opens the addon's own console through kuso.
 	WebUI *bool `yaml:"webUI,omitempty"`
+	// SyncReplication: off | preferred | required, for an ha postgres.
+	SyncReplication string `yaml:"syncReplication,omitempty"`
 	// Resources replaces the requests and limits size gives, and SingleNode
 	// lets the replicas of an ha postgres share a node. Both are set at
 	// creation.

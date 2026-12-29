@@ -748,6 +748,11 @@ data:
 {{- regexFind "^[0-9]+" (toString (.Values.version | default "16")) -}}
 {{- end -}}
 
+{{- /* Whether the addon gets a WAL archiver (postgres-pitr.yaml). */ -}}
+{{- define "kusoaddon.pitrOn" -}}
+{{- if and (eq .Values.kind "postgres") (not .Values.external) (not .Values.useInstanceAddon) (((.Values.backup).pitr).enabled) (has (include "kusoaddon.pgMajor" .) (list "16" "17" "18")) }}true{{ end -}}
+{{- end -}}
+
 {{- /* WAL a dead archiver's slot may hold on the database volume: a fifth of
        it, at least 512MB, never more than half. */ -}}
 {{- define "kusoaddon.pitrSlotKeepMB" -}}
@@ -866,7 +871,7 @@ data:
        (it must stay alone on its line). The :latest value only exists in
        an unreleased tree. .Values.backup.image still overrides. */ -}}
 {{- define "kusoaddon.backupImageDefault" -}}
-ghcr.io/sislelabs/kuso-backup:v0.61.2@sha256:78c5d85504d9bb2d6d97456e2ad754ff2498e4440b7d641327290b058483d1ca
+ghcr.io/sislelabs/kuso-backup:v0.62.0@sha256:6e6b1cafa4024cd2aaa2a0dfdbb06b23b1d1e1d1e2f2994f176e596335bbda82
 {{- end }}
 
 {{- define "kusoaddon.backupImage" -}}

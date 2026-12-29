@@ -4,15 +4,15 @@ package kube
 // exists for the kind (same kinds as AddonBackupCronJobRendered).
 func AddonKindHasBackupProducer(kind string) bool {
 	switch kind {
-	case "postgres", "redis", "valkey", "mongodb", "mysql", "s3":
+	case "postgres", "redis", "valkey", "mongodb", "mysql", "s3", "clickhouse", "redpanda", "nats", "rabbitmq", "meilisearch":
 		return true
 	}
 	return false
 }
 
-// AddonBackupCronJobRendered mirrors the render conditions of the six
-// backup-CronJob variants in
-// operator/helm-charts/kusoaddon/templates/backup-cronjob.yaml. The
+// AddonBackupCronJobRendered mirrors the render conditions of the
+// backup-CronJob variants in operator/helm-charts/kusoaddon/templates/
+// backup-cronjob.yaml and backup-cronjob-engines.yaml. The
 // health surfaces (reconcilehealth scanner, backuphealth watcher) must
 // agree with the chart about WHICH addons get a `<name>-backup`
 // CronJob at all — expecting one where the chart deliberately renders
@@ -35,9 +35,7 @@ func AddonBackupCronJobRendered(a *KusoAddon) bool {
 			return true // external-postgres variant has no ha/instance gate
 		}
 		return a.Spec.UseInstanceAddon == ""
-	case "redis", "valkey", "mongodb", "mysql", "s3":
-		return !external && a.Spec.UseInstanceAddon == ""
 	default:
-		return false
+		return AddonKindHasBackupProducer(a.Spec.Kind) && !external && a.Spec.UseInstanceAddon == ""
 	}
 }

@@ -43,7 +43,6 @@ interface AddonBackupRow {
   covered: boolean;
   healthy: boolean;
   unprotected?: boolean;
-  unsupported?: boolean;
   exempt?: boolean;
   lastSuccessAt?: string;
   lastScheduleAt?: string;
@@ -112,7 +111,6 @@ const BADGE: Record<CoverageBadge, StatusMeta> = {
   overdue: { ...RUN_STATUS.failed, label: "Overdue" },
   "first-pending": { label: "First backup pending", tone: "neutral" },
   unprotected: { label: "Unprotected", tone: "warning" },
-  unsupported: { label: "No backup support", tone: "warning" },
   "via-instance": { label: "Via instance", tone: "neutral" },
   "not-covered": { label: "Not backed up", tone: "neutral" },
 };
@@ -162,11 +160,10 @@ function AddonBackupList({
   const rank: Record<CoverageBadge, number> = {
     overdue: 0,
     unprotected: 1,
-    unsupported: 2,
-    "first-pending": 3,
-    "not-covered": 4,
-    "on-schedule": 5,
-    "via-instance": 6,
+    "first-pending": 2,
+    "not-covered": 3,
+    "on-schedule": 4,
+    "via-instance": 5,
   };
   const sorted = [...listed].sort(
     (a, b) => rank[addonBadge(a)] - rank[addonBadge(b)] || a.addon.localeCompare(b.addon),

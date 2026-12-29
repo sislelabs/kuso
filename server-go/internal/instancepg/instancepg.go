@@ -547,7 +547,9 @@ func (s *Service) Disable(ctx context.Context, purgeData bool) error {
 	}
 	if addon != nil {
 		if addon.Spec.HA && !purgeData {
-			if err := s.hibernate(ctx, addon.Name); err != nil {
+			if err := addons.HibernateHAPostgres(ctx, s.Kube, s.Namespace, addon.Name); errors.Is(err, addons.ErrConflict) {
+				return fmt.Errorf("%w: %w", ErrConflict, err)
+			} else if err != nil {
 				return err
 			}
 		}
@@ -565,33 +567,6 @@ func (s *Service) Disable(ctx context.Context, purgeData bool) error {
 	}
 	s.Logger.Info("instancepg: disabled", "purgeData", purgeData)
 	return nil
-}
-
-// hibernateWait bounds how long Disable waits for the operator to put an HA
-// server to sleep. A var for tests.
-var hibernateWait = 45 * time.Second
-
-// hibernate stops the server's addon and waits until its CloudNativePG
-// cluster is told to sleep. kuso-server may not write clusters itself.
-func (s *Service) hibernate(ctx context.Context, name string) error {
-	_, err := s.Kube.Dynamic.Resource(kube.GVRAddons).Namespace(s.Namespace).
-		Patch(ctx, name, types.MergePatchType, []byte(`{"spec":{"stopped":true}}`), metav1.PatchOptions{})
-	if err != nil {
-		return fmt.Errorf("stop the server: %w", err)
-	}
-	ctx, cancel := context.WithTimeout(ctx, hibernateWait)
-	defer cancel()
-	for {
-		c, err := s.Kube.Dynamic.Resource(addons.GVRCNPGCluster).Namespace(s.Namespace).Get(ctx, name, metav1.GetOptions{})
-		if apierrors.IsNotFound(err) || err == nil && c.GetAnnotations()["cnpg.io/hibernation"] == "on" {
-			return nil
-		}
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("%w: the server is being stopped, but the operator has not picked that up yet; disable it again in a minute", ErrConflict)
-		case <-time.After(time.Second):
-		}
-	}
 }
 
 // Reconcile is the background loop that promotes a managed addon from

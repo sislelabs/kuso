@@ -215,8 +215,9 @@ Each file is mounted read-only at `path`; the directory around it stays as the i
 | `external` | `{secretName, secretKeys}` | Use an existing Secret (PlanetScale, Neon, RDS…) instead of running a datastore. `secretKeys` limits which of its keys are copied. Can't be combined with `useInstanceAddon`. |
 | `useInstanceAddon` | string | Attach to an instance-shared addon. |
 | `tls` | string | Postgres only: `disable` (default) or `require`. |
+| `syncReplication` | string | HA Postgres only: `off` (default), `preferred` or `required`. Makes a commit wait for a standby, see [ADDON_HA.md](ADDON_HA.md#synchronous-replication-postgres). Left out = keep. |
 
-**On an existing addon, apply changes these:** a larger `storageSize` (where the storage class can expand), `pooler`, `backup`, `publicTCP` and `webUI`. Turning the pooler off, closing the public port, stopping backups or shortening their retention is marked destructive in the plan. Every other difference is reported as "not applied": `size`, `tls`, `placement`, `resources` and `singleNode` restart the database. Change the first two with `kuso project addon update` and placement with `kuso project addon placement set`; `version`, `ha`, `database` and `variant` can't be changed on a live addon. `kuso project addon upgrade` moves a Postgres to a newer major.
+**On an existing addon, apply changes these:** a larger `storageSize` (where the storage class can expand), `pooler`, `backup`, `publicTCP`, `webUI` and `syncReplication`. Turning the pooler off, closing the public port, stopping backups or shortening their retention is marked destructive in the plan. Every other difference is reported as "not applied": `size`, `tls`, `placement`, `resources` and `singleNode` restart the database. Change the first two with `kuso project addon update` and placement with `kuso project addon placement set`; `version`, `ha`, `database` and `variant` can't be changed on a live addon. `kuso project addon upgrade` moves a Postgres to a newer major.
 
 ## Crons
 

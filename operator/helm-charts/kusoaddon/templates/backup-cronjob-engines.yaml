@@ -1,0 +1,155 @@
+{{- /*
+Backup CronJob of the kinds that need a client of their own:
+  clickhouse   files/clickhouse.py   the server's BACKUP, received over S3
+  nats         files/nats.py         JetStream stream snapshots
+  meilisearch  files/meilisearch.py  a dump, picked up from the addon's volume
+  rabbitmq     files/rabbitmq.py     definitions, not messages
+  redpanda     files/redpanda.py     topics read over the Kafka protocol
+Key layout, encryption, manifest and prune are those of the other kinds
+(backup-cronjob.yaml). The same scripts restore, from server-go.
+*/ -}}
+{{- $payloads := dict
+      "clickhouse" (list "clickhouse_backup" "tar.gz")
+      "nats" (list "jetstream_snapshot" "tar.gz")
+      "meilisearch" (list "meilisearch_dump" "tar.gz")
+      "rabbitmq" (list "rabbitmq_definitions" "json.gz")
+      "redpanda" (list "kafka_topics" "tar.gz") -}}
+{{- if and (.Values.backup).schedule (hasKey $payloads .Values.kind) (not .Values.external) (not .Values.useInstanceAddon) }}
+{{- $payload := index $payloads .Values.kind 0 }}
+{{- $ext := index $payloads .Values.kind 1 }}
+{{- $conn := include "kusoaddon.connSecretName" . }}
+{{- $scratch := fromYaml (include "kusoaddon.backupScratchVolume" .) }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ printf "%s-backup" (include "kusoaddon.fullname" .) | quote }}
+  labels:
+    {{- include "kusoaddon.labels" . | nindent 4 }}
+    kuso.sislelabs.com/role: backup
+spec:
+  schedule: {{ (.Values.backup).schedule | quote }}
+  timeZone: Etc/UTC
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 5
+  concurrencyPolicy: Forbid
+  {{- if .Values.stopped }}
+  suspend: true
+  {{- end }}
+  {{- include "kusoaddon.backupStartingDeadline" . | nindent 2 }}
+  jobTemplate:
+    spec:
+      {{- include "kusoaddon.backupActiveDeadline" . | nindent 6 }}
+      backoffLimit: 3
+      template:
+        metadata:
+          labels:
+            kuso.sislelabs.com/role: backup
+            kuso.sislelabs.com/s3-session-token: "true"
+            kuso.sislelabs.com/network-egress-public: "true"
+            kuso.sislelabs.com/addon: {{ .Release.Name | quote }}
+            kuso.sislelabs.com/project: {{ .Values.project | default "" | quote }}
+        spec:
+          restartPolicy: OnFailure
+          volumes:
+            {{- toYaml $scratch.volumes | nindent 12 }}
+            {{- if eq .Values.kind "meilisearch" }}
+            - name: data
+              persistentVolumeClaim:
+                claimName: {{ printf "data-%s-0" (include "kusoaddon.fullname" .) | quote }}
+            {{- end }}
+          {{- include "kusoaddon.podSecurityContext" . | nindent 10 }}
+          {{- $place := fromYaml (include "kusoaddon.placement" .) | default dict }}
+          {{- if eq .Values.kind "meilisearch" }}
+          {{- /* The volume attaches to one node, so run where the addon does. */}}
+          {{- $affinity := deepCopy ($place.affinity | default dict) }}
+          {{- $_ := set $affinity "podAffinity" (dict "requiredDuringSchedulingIgnoredDuringExecution" (list (dict
+                "topologyKey" "kubernetes.io/hostname"
+                "labelSelector" (dict "matchLabels" (fromYaml (include "kusoaddon.selectorLabels" .)))))) }}
+          {{- $_ := set $place "affinity" $affinity }}
+          {{- end }}
+          {{- with $place }}
+          {{- toYaml . | nindent 10 }}
+          {{- end }}
+          containers:
+            - name: dump
+              image: {{ include "kusoaddon.backupImage" . | quote }}
+              {{- include "kusoaddon.containerSecurityContext" . | nindent 14 }}
+              imagePullPolicy: {{ include "kusoaddon.backupImagePullPolicy" . }}
+              command: [sh, -c]
+              args:
+                - |
+                  set -euo pipefail
+                  if [ -z "${BUCKET:-}" ]; then
+                    echo "ERROR: backup S3 not configured (no kuso-backup-s3 secret); nothing was backed up" >&2
+                    exit 1
+                  fi
+                  {{- include "kusoaddon.backupRunState" . | nindent 18 }}
+                  {{- include "kusoaddon.backupSealFn" . | nindent 18 }}
+                  KEY="${PROJECT}/${ADDON}/${TS}.{{ $ext }}"
+                  PREFIX="${PROJECT}/${ADDON}/"
+                  echo "==> backing up ${ADDON} → s3://${BUCKET}/${KEY}"
+                  # A fresh pod's IP takes a moment to reach the addon's
+                  # NetworkPolicy; until then the connection is refused.
+                  for i in $(seq 1 30); do
+                    if nc -z -w2 "${ENGINE_HOST}" "${ENGINE_PORT}" 2>/dev/null; then break; fi
+                    if [ "$i" = "30" ]; then
+                      echo "ERROR: ${ENGINE_HOST}:${ENGINE_PORT} unreachable after 60s" >&2; exit 1
+                    fi
+                    sleep 2
+                  done
+                  if landed "${KEY}.manifest.json"; then exit 0; fi
+                  rm -rf /tmp/dump /tmp/dump.gz
+                  cat > /tmp/engine.py <<'KUSOPY'
+                  {{- .Files.Get (printf "files/%s.py" .Values.kind) | nindent 18 }}
+                  KUSOPY
+                  python3 /tmp/engine.py backup /tmp/dump
+                  {{- if eq .Values.kind "meilisearch" }}
+                  mv /tmp/dump /tmp/dump.gz
+                  {{- else if eq $ext "json.gz" }}
+                  gzip -c /tmp/dump > /tmp/dump.gz
+                  {{- else }}
+                  tar -C /tmp/dump -cf - . | gzip -1 > /tmp/dump.gz
+                  {{- end }}
+                  rm -rf /tmp/dump
+                  seal /tmp/dump.gz
+                  aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/dump.gz "s3://${BUCKET}/${KEY}"
+                  printf '{"schemaVersion":1,"createdAt":"%s","project":"%s","addon":"%s","addonKind":"{{ .Values.kind }}","producer":"{{ $payload }}","database":"%s","artifacts":[{"key":"%s","sha256":"%s","bytes":%s,"payloadKind":"{{ $payload }}"%s}]}\n' \
+                    "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "${PROJECT}" "${ADDON}" "${CLICKHOUSE_DATABASE:-}" "${KEY}" "${SHA}" "${BYTES}" "${ENC_JSON}" > /tmp/manifest.json
+                  aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/manifest.json "s3://${BUCKET}/${KEY}.manifest.json"
+                  rm -f /tmp/dump.gz /tmp/manifest.json
+                  echo "==> upload done (sha256=${SHA} bytes=${BYTES})"
+
+                  {{- include "kusoaddon.backupPrune" (dict "mode" "files") | nindent 18 }}
+                  echo "==> done"
+              {{- $extras := fromYaml (include "kusoaddon.backupContainerExtras" .) }}
+              {{- if eq .Values.kind "meilisearch" }}
+              {{- $_ := set $extras "volumeMounts" (append $extras.volumeMounts (dict "name" "data" "mountPath" "/data")) }}
+              {{- end }}
+              {{- toYaml $extras | nindent 14 }}
+              env:
+                - { name: PROJECT, value: {{ .Values.project | default "" | quote }} }
+                - { name: ADDON,   value: {{ .Release.Name | quote }} }
+                - { name: RETENTION_DAYS, value: {{ include "kusoaddon.backupRetentionDays" . | quote }} }
+                - { name: ENGINE_HOST, value: {{ include "kusoaddon.fullname" . | quote }} }
+                - { name: ENGINE_PORT, value: {{ get (dict "clickhouse" "8123" "nats" "4222" "meilisearch" "7700" "rabbitmq" "15672" "redpanda" "9092") .Values.kind | quote }} }
+                {{- range get (dict
+                      "clickhouse" (list "CLICKHOUSE_HOST" "CLICKHOUSE_USER" "CLICKHOUSE_PASSWORD" "CLICKHOUSE_DATABASE")
+                      "nats" (list "NATS_HOST" "NATS_TOKEN")
+                      "meilisearch" (list "MEILI_HOST" "MEILI_MASTER_KEY")
+                      "rabbitmq" (list "RABBITMQ_HOST" "RABBITMQ_USER" "RABBITMQ_PASSWORD")
+                      "redpanda" (list "KAFKA_HOST" "REDPANDA_SCHEMA_REGISTRY_URL")) .Values.kind }}
+                - { name: {{ . }}, valueFrom: { secretKeyRef: { name: {{ $conn | quote }}, key: {{ . }} } } }
+                {{- end }}
+                {{- if (.Values.backup).bucket }}
+                - { name: BUCKET,        value: {{ (.Values.backup).bucket | quote }} }
+                {{- else }}
+                - { name: BUCKET,        valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: bucket, optional: true } } }
+                {{- end }}
+                - { name: S3_ENDPOINT,   valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: endpoint, optional: true } } }
+                - { name: AWS_ACCESS_KEY_ID,     valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: accessKeyId, optional: true } } }
+                - { name: AWS_SECRET_ACCESS_KEY, valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: secretAccessKey, optional: true } } }
+                - { name: AWS_SESSION_TOKEN,     valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: sessionToken, optional: true } } }
+                - { name: AWS_DEFAULT_REGION,    valueFrom: { secretKeyRef: { name: {{ include "kusoaddon.backupS3SecretName" . }}, key: region, optional: true } } }
+                {{- include "kusoaddon.backupExtraEnv" . | nindent 16 }}
+{{- end }}

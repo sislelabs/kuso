@@ -40,7 +40,6 @@ type backupHealthView struct {
 		LastSuccessAt string `json:"lastSuccessAt"`
 		Healthy       bool   `json:"healthy"`
 		Unprotected   bool   `json:"unprotected"`
-		Unsupported   bool   `json:"unsupported"`
 		Detail        string `json:"detail"`
 		RestoreTest   *struct {
 			At     time.Time `json:"at"`
@@ -141,9 +140,6 @@ func renderBackupHealth(w io.Writer, h backupHealthView) {
 			health := healthWord(a.Healthy)
 			if a.Healthy && a.Unprotected {
 				health = "UNPROTECTED"
-			}
-			if a.Healthy && a.Unsupported {
-				health = "UNSUPPORTED"
 			}
 			tested, detail := "-", a.Detail
 			if rt := a.RestoreTest; rt != nil {

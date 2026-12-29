@@ -207,7 +207,7 @@ into place; it is not subject to the CLI's KUSO_CLI_TIMEOUT.
   postgres → gzipped pg_dump SQL (.sql.gz)
   s3       → gzipped tar of every object in the bucket (.tar.gz)
 
-Other addon kinds (redis, clickhouse, redpanda) aren't supported.
+For the other kinds, schedule a backup and use --key.
 
 The dump is the addon's entire dataset — treat the output like a
 credential. Admin role required.

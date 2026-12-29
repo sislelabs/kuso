@@ -886,6 +886,10 @@ func diffAddon(live, desired AddonSpec) (req addons.UpdateAddonRequest, fields, 
 	}
 	cmp("ha", fmt.Sprint(live.HA), fmt.Sprint(desired.HA))
 	cmp("useInstanceAddon", live.UseInstanceAddon, desired.UseInstanceAddon)
+	if to := desired.SyncReplication; to != "" && to != live.SyncReplication && (to != "off" || live.SyncReplication != "") {
+		apply("syncReplication", live.SyncReplication, to, false)
+		req.SyncReplication = &to
+	}
 	if to := desired.StorageSize; to != "" && to != live.StorageSize {
 		if storageGrows(live.StorageSize, to) {
 			apply("storageSize", live.StorageSize, to, false)

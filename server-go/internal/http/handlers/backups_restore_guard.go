@@ -64,7 +64,8 @@ func (h *BackupsHandler) restoreBackupSecret(ctx context.Context, ns, project st
 
 // snapshotKinds are the kinds whose backup CronJob writes a single dump per
 // run, so a restore can wait for that run's manifest.
-var snapshotKinds = map[string]bool{"postgres": true, "mysql": true, "mongodb": true, "redis": true, "valkey": true}
+var snapshotKinds = map[string]bool{"postgres": true, "mysql": true, "mongodb": true, "redis": true, "valkey": true,
+	"clickhouse": true, "redpanda": true, "nats": true, "rabbitmq": true, "meilisearch": true}
 
 // startPreRestoreSnapshot runs the destination's scheduled backup now, so
 // an in-place restore that turns out wrong can be undone. It returns the
