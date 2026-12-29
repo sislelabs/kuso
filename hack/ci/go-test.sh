@@ -61,7 +61,8 @@ case "$mode" in
     ;;
   docker)
     cd server-go
-    all=$(grep -rnoE '^func Test[A-Za-z0-9_]+_Docker\(' --include='*_test.go' . | sed -E 's#^\./(.*)/[^/]+:[0-9]+:func (.*)\($#./\1 \2#')
+    all=$(grep -rnoE '^func Test[A-Za-z0-9_]+_Docker\(' --include='*_test.go' . | sed -E 's#^\./(.*)/[^/]+:[0-9]+:func (.*)\($#./\1 \2#') \
+      || { echo "no *_Docker tests found" >&2; exit 1; }
     mine=$(cd .. && part "${2:-1/1}" <<<"$all")
     tests=$(awk '{ print $2 }' <<<"$mine" | paste -sd '|' -)
     # A container test mostly waits, so more of them than cores.
