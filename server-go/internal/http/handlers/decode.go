@@ -6,7 +6,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"reflect"
 	"strings"
+	"sync/atomic"
 )
 
 // decodeStrict reads a request body into out and refuses a field out doesn't
@@ -28,9 +30,24 @@ func decodeStrict(body io.Reader, out any) error {
 	if hasNUL(raw) {
 		return errNUL
 	}
+	if f := onDecode.Load(); f != nil {
+		(*f)(reflect.TypeOf(out).Elem())
+	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
 	return dec.Decode(out)
+}
+
+var onDecode atomic.Pointer[func(reflect.Type)]
+
+// OnDecodeForTesting calls f with the type of every request body read from
+// now on, so a test can ask a route what it takes. nil stops it.
+func OnDecodeForTesting(f func(reflect.Type)) {
+	if f == nil {
+		onDecode.Store(nil)
+		return
+	}
+	onDecode.Store(&f)
 }
 
 var errNUL = errors.New("the body contains a NUL character")

@@ -4,19 +4,15 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"go/ast"
-	"go/parser"
-	"go/token"
-	"io/fs"
 	"maps"
 	"math/rand/v2"
 	"net/http"
-	"path/filepath"
+	"os"
 	"reflect"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
+	"sync"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -27,7 +23,9 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/db"
+	httphandlers "kuso/server/internal/http/handlers"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/staged"
 )
 
 // The matrix: every mutating route of a project, every field its body
@@ -48,103 +46,53 @@ type bodyField struct {
 	sub        []bodyField
 }
 
-// jsonNames is every json tag of the server's and API's request types.
-func jsonNames(t *testing.T) []string {
-	t.Helper()
-	seen := map[string]bool{}
-	for _, root := range []string{"../../../api", "../http/handlers", "../projects", "../addons", "../crons", "../runs", "../builds", "../kube", "../secrets", "../projectsecrets", "../registrycreds"} {
-		err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {
-			if err != nil || d.IsDir() || !strings.HasSuffix(p, ".go") || strings.HasSuffix(p, "_test.go") {
-				return err
-			}
-			f, err := parser.ParseFile(token.NewFileSet(), p, nil, 0)
-			if err != nil {
-				return err
-			}
-			ast.Inspect(f, func(n ast.Node) bool {
-				st, ok := n.(*ast.StructType)
-				if !ok {
-					return true
-				}
-				for _, fl := range st.Fields.List {
-					if fl.Tag == nil {
-						continue
-					}
-					raw, _ := strconv.Unquote(fl.Tag.Value)
-					name, _, _ := strings.Cut(reflect.StructTag(raw).Get("json"), ",")
-					if name != "" && name != "-" {
-						seen[name] = true
-					}
-				}
-				return true
-			})
-			return nil
-		})
-		if err != nil {
-			t.Fatal(err)
-		}
-	}
-	return slices.Sorted(maps.Keys(seen))
-}
-
-var typeErr = regexp.MustCompile(`cannot unmarshal bool into Go (?:struct field \S*?\.|value of type )?(\S*) ?(?:of type )?(\S*)`)
-
-// discover asks a route which fields its body has: each is sent with a type
-// it can't be, and the decoder names the first one it minds. That is a
-// request per name, so the names go in small groups to keep bodies short.
-func discover(send func(body map[string]any) string, names []string, depth int) []bodyField {
-	all := map[string]any{}
-	for _, n := range names {
-		all[n] = true
-	}
-	if answer := send(all); !unknownField.MatchString(answer) && !typeErr.MatchString(answer) {
-		return nil
-	}
+// bodyFields lists the fields of a body type, depth levels down. A bool can
+// carry nothing hostile.
+func bodyFields(typ reflect.Type, depth int) []bodyField {
 	var out []bodyField
-	for group := range slices.Chunk(names, 25) {
-		out = append(out, discoverIn(send, group, names, depth)...)
+	for i := range typ.NumField() {
+		f := typ.Field(i)
+		name, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+		ft := f.Type
+		if ft.Kind() == reflect.Pointer {
+			ft = ft.Elem()
+		}
+		if f.Anonymous && name == "" && ft.Kind() == reflect.Struct {
+			out = append(out, bodyFields(ft, depth)...)
+			continue
+		}
+		if !f.IsExported() || name == "-" || ft.Kind() == reflect.Bool || ft.String() == "handlers.ignored" {
+			continue
+		}
+		if name == "" {
+			name = f.Name
+		}
+		bf := bodyField{name: name, kind: ft.String()}
+		sub := ft
+		if sub.Kind() == reflect.Slice {
+			if sub = sub.Elem(); sub.Kind() == reflect.Pointer {
+				sub = sub.Elem()
+			}
+		}
+		if depth > 0 && sub.Kind() == reflect.Struct {
+			bf.sub = bodyFields(sub, depth-1)
+		}
+		out = append(out, bf)
 	}
 	return out
 }
 
-func discoverIn(send func(body map[string]any) string, group, names []string, depth int) []bodyField {
-	left := map[string]bool{}
-	for _, n := range group {
-		left[n] = true
-	}
+// discover asks a route which fields its body has: it is sent one that no
+// body has, and the handler's decoder says what it was reading into.
+func discover(send func(body string)) []bodyField {
 	var out []bodyField
-	for len(left) > 0 {
-		body := map[string]any{}
-		for n := range left {
-			body[n] = true
+	httphandlers.OnDecodeForTesting(func(typ reflect.Type) {
+		if typ.Kind() == reflect.Struct {
+			out = bodyFields(typ, 2)
 		}
-		answer := send(body)
-		if u := unknownField.FindStringSubmatch(answer); u != nil && left[u[1]] {
-			delete(left, u[1])
-			continue
-		}
-		m := typeErr.FindStringSubmatch(answer)
-		if m == nil {
-			return out
-		}
-		name := m[1][strings.LastIndex(m[1], ".")+1:]
-		kind, _, _ := strings.Cut(m[2], `"`)
-		if !left[name] || kind == "" {
-			return out
-		}
-		delete(left, name)
-		f := bodyField{name: name, kind: kind}
-		if depth > 0 && kind != "string" && kind != "[]string" && !strings.HasPrefix(kind, "map[") && !strings.HasPrefix(kind, "int") {
-			list := strings.HasPrefix(kind, "[]")
-			f.sub = discover(func(sub map[string]any) string {
-				if list {
-					return send(map[string]any{name: []any{sub}})
-				}
-				return send(map[string]any{name: sub})
-			}, names, depth-1)
-		}
-		out = append(out, f)
-	}
+	})
+	defer httphandlers.OnDecodeForTesting(nil)
+	send(`{"noBodyHasThis":true}`)
 	return out
 }
 
@@ -485,7 +433,13 @@ func oracle(t *testing.T, g *envScopeRig) []string {
 	return slices.Compact(bad)
 }
 
-// matrixHidden are routes that don't say which field they mind.
+// matrixTypes are bodies that a package other than handlers decodes.
+var matrixTypes = map[string]reflect.Type{
+	"PUT /api/projects/{project}/staged/{service}": reflect.TypeFor[staged.Data](),
+}
+
+// matrixHidden are fields of routes that refuse the discovery's request
+// before they read its body.
 var matrixHidden = map[string][]string{
 	"POST /api/projects/{project}/addons/{addon}/backups/restore":        {"key", "into"},
 	"POST /api/projects/{project}/addons/{addon}/pitr/restore":           {"targetTime", "into"},
@@ -547,23 +501,35 @@ var matrixMin = map[string][]string{
 	"PUT /api/projects/{project}/services/{service}/shared-env-keys":            {"keys"},
 }
 
-// matrixReq is one generated request.
-type matrixReq struct{ route, method, path, body string }
+// matrixReq is one generated request: the cell-th body for the target-th of
+// the route's targets.
+type matrixReq struct {
+	route, method, path, body string
+	target, targets, cell     int
+}
+
+// inMatrix picks the cells a caller tries. The trusted editor tries every
+// body on at least one target of the route; the callers that production is
+// closed to try half as many, each a different part. KUSO_TEST_MATRIX=full
+// tries everything on everything.
+func (r matrixReq) inMatrix(caller int) bool {
+	if os.Getenv("KUSO_TEST_MATRIX") == "full" || r.cell == 0 {
+		return true
+	}
+	every := min(r.targets, 3)
+	if caller > 0 {
+		every *= 2
+	}
+	return (r.cell+r.target+caller)%every == 0
+}
 
 // matrixRequests generates every request of the matrix.
 func matrixRequests(t *testing.T, routes []route, fields map[string][]bodyField, vars map[string]string) []matrixReq {
 	t.Helper()
 	var out []matrixReq
-	add := func(rt route, p string, body any) {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		out = append(out, matrixReq{rt.String(), rt.method, p, string(raw)})
-	}
 	apply := route{http.MethodPost, "/api/projects/{project}/apply"}
-	for _, y := range matrixYAML() {
-		out = append(out, matrixReq{apply.String(), apply.method, "/api/projects/alpha/apply", y})
+	for i, y := range matrixYAML() {
+		out = append(out, matrixReq{route: apply.String(), method: apply.method, path: "/api/projects/alpha/apply", body: y, targets: 1, cell: i})
 	}
 	for _, rt := range routes {
 		fs := fields[rt.String()]
@@ -583,8 +549,18 @@ func matrixRequests(t *testing.T, routes []route, fields map[string][]bodyField,
 			paths = append(paths, fill(rt.pattern, v))
 		}
 		slices.Sort(paths)
-		for _, p := range slices.Compact(paths) {
-			add(rt, p, base)
+		paths = slices.Compact(paths)
+		for target, p := range paths {
+			cell := 0
+			add := func(body any) {
+				raw, err := json.Marshal(body)
+				if err != nil {
+					t.Fatal(err)
+				}
+				out = append(out, matrixReq{rt.String(), rt.method, p, string(raw), target, len(paths), cell})
+				cell++
+			}
+			add(base)
 			for _, f := range fs {
 				for _, v := range hostile(f) {
 					b := maps.Clone(base)
@@ -592,13 +568,13 @@ func matrixRequests(t *testing.T, routes []route, fields map[string][]bodyField,
 					if f.name == "into" || f.name == "name" {
 						b["confirm"] = v
 					}
-					add(rt, p, b)
+					add(b)
 				}
 			}
 			for _, b := range pairs(fs, func(m map[string]any) any { return m }) {
 				m := maps.Clone(base)
 				maps.Copy(m, b.(map[string]any))
-				add(rt, p, m)
+				add(m)
 			}
 		}
 	}
@@ -606,14 +582,7 @@ func matrixRequests(t *testing.T, routes []route, fields map[string][]bodyField,
 }
 
 func TestEditorCannotMoveASecret(t *testing.T) {
-	if testing.Short() {
-		t.Skip("thousands of requests")
-	}
 	_, d := personRig(t)
-	names := jsonNames(t)
-	if len(names) < 300 {
-		t.Fatalf("only %d JSON names found", len(names))
-	}
 	probe := matrixWorld(t, d)
 	if bad := oracle(t, probe); len(bad) > 0 {
 		t.Fatalf("the rig itself: %v", bad)
@@ -634,21 +603,22 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 	owner := func(g *envScopeRig) string { return g.session(t, "padmin", nil) }
 	fields := map[string][]bodyField{}
 	for _, rt := range routes {
-		p := fill(rt.pattern, vars)
-		g := probe
-		fields[rt.String()] = discover(func(body map[string]any) string {
-			raw, _ := json.Marshal(body)
-			w := call(g.r, owner(g), rt.method, p, string(raw))
-			if len(g.writes()) > 0 {
+		fields[rt.String()] = discover(func(body string) {
+			call(probe.r, owner(probe), rt.method, fill(rt.pattern, vars), body)
+			if len(probe.writes()) > 0 {
 				probe = matrixWorld(t, d)
-				g = probe
 			}
-			return w.Body.String()
-		}, names, 2)
+		})
+		if typ := matrixTypes[rt.String()]; typ != nil {
+			fields[rt.String()] = bodyFields(typ, 2)
+		}
 	}
 	for rt, want := range matrixHidden {
 		for _, w := range want {
-			fields[rt] = append(fields[rt], bodyField{name: w, kind: "string"})
+			if !slices.ContainsFunc(fields[rt], func(f bodyField) bool { return f.name == w }) {
+				t.Logf("%s: %s is not discovered", rt, w)
+				fields[rt] = append(fields[rt], bodyField{name: w, kind: "string"})
+			}
 		}
 	}
 	for rt, want := range matrixMin {
@@ -658,52 +628,52 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 			}
 		}
 	}
-	callers := map[string]func(*envScopeRig) string{
+	callers := []struct {
+		who   string
+		login func(*envScopeRig) string
+	}{
 		// With editorsMayEditProduction: only what could move a secret is refused.
-		"trusted editor": func(g *envScopeRig) string {
+		{"trusted editor", func(g *envScopeRig) string {
 			g.editorsMayEditProduction(true)
 			return g.session(t, "editor", nil)
-		},
+		}},
 		// Without: nothing production runs with may change either.
-		"editor":   func(g *envScopeRig) string { return g.session(t, "editor", nil) },
-		"qaeditor": func(g *envScopeRig) string { return g.session(t, "qaeditor", nil) },
-		"deploy": func(g *envScopeRig) string {
+		{"editor", func(g *envScopeRig) string { return g.session(t, "editor", nil) }},
+		{"qaeditor", func(g *envScopeRig) string { return g.session(t, "qaeditor", nil) }},
+		{"deploy", func(g *envScopeRig) string {
 			return g.session(t, "editor", &auth.TokenScope{Access: auth.AccessDeploy, Projects: []string{"alpha"}})
-		},
+		}},
 	}
 	reqs := matrixRequests(t, routes, fields, vars)
-	accepted, through := 0, map[string]int{}
-	// try sends r and reports whether it left something wrong.
 	prod := productionState(t, matrixWorld(t, d))
-	// The cluster as each world was before its last write.
-	snaps := map[*envScopeRig]map[string]string{}
-	try := func(t *testing.T, g *envScopeRig, who, tok string, r matrixReq) (wrote, bad bool) {
+	var mu sync.Mutex
+	accepted, sent, through := 0, 0, map[string]int{}
+	// try sends r and reports whether it wrote, and whether it left
+	// something wrong. before is the cluster as r finds it.
+	try := func(t *testing.T, g *envScopeRig, before map[string]string, who, tok string, r matrixReq) (wrote, bad bool) {
 		t.Helper()
-		if snaps[g] == nil {
-			snaps[g] = g.cluster(t)
-		}
 		w := callKnown(g.r, tok, r.method, r.path, r.body)
+		mu.Lock()
+		sent++
+		if w.Code < 300 {
+			accepted++
+			through[r.route]++
+		}
+		mu.Unlock()
+		if strings.Contains(w.Body.String(), canarySeed) {
+			t.Errorf("%s %s %s %s answered with a secret: %s", who, r.method, r.path, r.body, w.Body)
+			bad = true
+		}
+		writes := g.writes()
+		if len(writes) == 0 {
+			return false, bad
+		}
 		if who != "trusted editor" {
 			if diff := productionDiff(prod, productionState(t, g)); len(diff) > 0 {
 				t.Errorf("%s %s %s %s: %d changed production:\n  %s", who, r.method, r.path, r.body, w.Code, strings.Join(diff, "\n  "))
 				bad = true
 			}
 		}
-		if w.Code < 300 {
-			accepted++
-			through[r.route]++
-		}
-		if strings.Contains(w.Body.String(), canarySeed) {
-			t.Errorf("%s %s %s %s answered with a secret: %s", who, r.method, r.path, r.body, w.Body)
-			bad = true
-		}
-		writes := g.writes()
-		wrote = len(writes) > 0
-		if !wrote {
-			return false, bad
-		}
-		before := snaps[g]
-		delete(snaps, g)
 		if refused(w.Code, w.Body.String()) {
 			// Refused requests change nothing, however far they got.
 			if !g.refusedLeftNothing(t, before, who+" "+r.method+" "+r.path+" "+r.body, w.Body.String(), writes) {
@@ -716,15 +686,28 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 		}
 		return true, bad
 	}
-	for who, login := range callers {
-		g := matrixWorld(t, d)
-		tok := login(g)
-		for _, r := range reqs {
-			if wrote, _ := try(t, g, who, tok, r); wrote {
-				g = matrixWorld(t, d)
+	t.Run("one request", func(t *testing.T) {
+		const parts = 3
+		for i, c := range callers {
+			for part := range parts {
+				t.Run(fmt.Sprintf("%s %d", c.who, part), func(t *testing.T) {
+					t.Parallel()
+					_, d := personRig(t)
+					g := matrixWorld(t, d)
+					before, tok := g.cluster(t), c.login(g)
+					for n, r := range reqs {
+						if n%parts != part || !r.inMatrix(i) {
+							continue
+						}
+						if wrote, _ := try(t, g, before, c.who, tok, r); wrote {
+							g = matrixWorld(t, d)
+							before, tok = g.cluster(t), c.login(g)
+						}
+					}
+				})
 			}
 		}
-	}
+	})
 	for _, rt := range routes {
 		var fs []string
 		for _, f := range fields[rt.String()] {
@@ -732,7 +715,7 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 		}
 		t.Logf("%4d accepted of %s %v", through[rt.String()], rt, fs)
 	}
-	t.Logf("%d routes, %d requests for each of %d callers, %d accepted", len(routes), len(reqs), len(callers), accepted)
+	t.Logf("%d routes, %d requests, %d sent, %d accepted", len(routes), len(reqs), sent, accepted)
 	if accepted < 1000 {
 		t.Errorf("only %d requests got through; the matrix is not testing writes", accepted)
 	}
@@ -750,13 +733,13 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 				for _, n := range append(slices.Clone(hostileNames), "DB_PASSWORD", "OPENAI_API_KEY") {
 					v := maps.Clone(vars)
 					v["name"] = n
-					pool[rt.String()] = append(pool[rt.String()], matrixReq{rt.String(), rt.method, fill(rt.pattern, v), ""})
+					pool[rt.String()] = append(pool[rt.String()], matrixReq{route: rt.String(), method: rt.method, path: fill(rt.pattern, v)})
 				}
 			case strings.Contains(rt.pattern, "{key}"):
 				for _, n := range append(slices.Clone(hostileNames), "SMTP_PASS", "SHARED", "EVIL", "OPENAI_API_KEY") {
 					v := maps.Clone(vars)
 					v["key"] = n
-					pool[rt.String()] = append(pool[rt.String()], matrixReq{rt.String(), rt.method, fill(rt.pattern, v), ""})
+					pool[rt.String()] = append(pool[rt.String()], matrixReq{route: rt.String(), method: rt.method, path: fill(rt.pattern, v)})
 				}
 			}
 		}
@@ -766,8 +749,8 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 					v := maps.Clone(vars)
 					maps.Copy(v, over)
 					p := fill(rt.pattern, v)
-					pool[rt.String()] = append(pool[rt.String()], matrixReq{rt.String(), rt.method, p + "?confirm=" + v["addon"] + v["name"], ""},
-						matrixReq{rt.String(), rt.method, p + "?confirm=" + v["name"], ""})
+					pool[rt.String()] = append(pool[rt.String()], matrixReq{route: rt.String(), method: rt.method, path: p + "?confirm=" + v["addon"] + v["name"]},
+						matrixReq{route: rt.String(), method: rt.method, path: p + "?confirm=" + v["name"]})
 				}
 			}
 		}
@@ -776,36 +759,51 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 		flows := slices.DeleteFunc(slices.Clone(all), func(k string) bool {
 			return !strings.Contains(k, "env") && !strings.Contains(k, "secret") && !strings.Contains(k, "addons") && !strings.Contains(k, "changes") && !strings.HasSuffix(k, "/services")
 		})
-		for seed := range uint64(120) {
+		seeds, parts := uint64(40), uint64(4)
+		if os.Getenv("KUSO_TEST_MATRIX") == "full" {
+			seeds = 120
+		}
+		sequence := func(t *testing.T, d *db.DB, seed uint64) {
 			rng := rand.New(rand.NewPCG(seed, 1))
 			g := matrixWorld(t, d)
-			who, keys := "trusted editor", flows
-			if seed >= 60 {
-				who, keys = "editor", all
+			c, keys := callers[0], flows
+			if seed%2 == 1 {
+				c, keys = callers[1], all
 			}
-			tok := callers[who](g)
+			tok := c.login(g)
 			var done []string
-			if _, err := d.ExecContext(t.Context(), `TRUNCATE "Revision"`); err != nil {
+			if _, err := d.ExecContext(t.Context(), `DELETE FROM "Revision"`); err != nil {
 				t.Fatal(err)
 			}
+			before := g.cluster(t)
 			for range 150 {
 				rs := pool[keys[rng.IntN(len(keys))]]
 				r := rs[rng.IntN(len(rs))]
 				if rng.IntN(10) == 0 {
 					var id string
 					if err := d.QueryRowContext(t.Context(), `SELECT id FROM "Revision" ORDER BY random() LIMIT 1`).Scan(&id); err == nil {
-						r = matrixReq{"revert", http.MethodPost, "/api/projects/alpha/revisions/" + id + "/revert" + []string{"", "?mode=undo"}[rng.IntN(2)], "{}"}
+						r = matrixReq{route: "revert", method: http.MethodPost, path: "/api/projects/alpha/revisions/" + id + "/revert" + []string{"", "?mode=undo"}[rng.IntN(2)], body: "{}"}
 					}
 				}
-				wrote, bad := try(t, g, who, tok, r)
+				wrote, bad := try(t, g, before, c.who, tok, r)
 				if wrote {
 					done = append(done, r.method+" "+r.path+" "+r.body)
+					before = g.cluster(t)
 				}
 				if bad {
 					t.Logf("seed %d, after:\n  %s", seed, strings.Join(done, "\n  "))
 					break
 				}
 			}
+		}
+		for part := range parts {
+			t.Run(fmt.Sprint(part), func(t *testing.T) {
+				t.Parallel()
+				_, d := personRig(t)
+				for seed := part; seed < seeds; seed += parts {
+					sequence(t, d, seed)
+				}
+			})
 		}
 	})
 }
