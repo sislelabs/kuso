@@ -12,6 +12,7 @@ import (
 // r9h A9H-L2: a limited token is refused for its own scope, not for its
 // owner's role; blaming the owner steered the agent to the wrong fix.
 func TestRefuseAdminOnlyNamesTheTokensLimit(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		scope      *auth.TokenScope
 		want, deny string

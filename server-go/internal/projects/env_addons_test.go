@@ -61,6 +61,7 @@ func contains(ss []string, want string) bool {
 // TestAddEnvironment_SwapsToPerEnvAddons: a new named env drops the project addon
 // conn-secrets from EnvFromSecrets and appends the per-env clone conn-secrets.
 func TestAddEnvironment_SwapsToPerEnvAddons(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t,
 		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Runtime: "dockerfile", Port: 3000}),
@@ -114,6 +115,7 @@ func TestAddEnvironment_SwapsToPerEnvAddons(t *testing.T) {
 // envFromSecrets on key collision and staging's DATABASE_URL silently resolves
 // to the production database — defeating per-env isolation.
 func TestAddEnvironment_RescopesExplicitAddonSecretRef(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t,
 		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
 		seedService("alpha", "web", kube.KusoServiceSpec{
@@ -185,6 +187,7 @@ func TestAddEnvironment_RescopesExplicitAddonSecretRef(t *testing.T) {
 // TestAddEnvironment_ShareAddonsKeepsProjectConns: --share-addons keeps the
 // shared project addon conn-secrets and does NOT provision per-env addons.
 func TestAddEnvironment_ShareAddonsKeepsProjectConns(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t,
 		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Runtime: "dockerfile", Port: 3000}),
@@ -223,6 +226,7 @@ func TestAddEnvironment_ShareAddonsKeepsProjectConns(t *testing.T) {
 // staging DATABASE_URL and REDIS_URL because clones were appended after the
 // subscription filter had already run.
 func TestAddEnvironment_ClonesRespectSubscription(t *testing.T) {
+	t.Parallel()
 	const dbClone, cacheClone = "alpha-db-staging-conn", "alpha-cache-staging-conn"
 	cases := []struct {
 		name       string
@@ -284,6 +288,7 @@ func TestAddEnvironment_ClonesRespectSubscription(t *testing.T) {
 // name-derived form looks for alpha-maindb-staging-conn, misses, and leaves
 // staging's DATABASE_URL on the PRODUCTION database.
 func TestAddEnvironment_RescopesByOriginForRenamedSource(t *testing.T) {
+	t.Parallel()
 	dbRef := func(name string) map[string]any {
 		return map[string]any{"secretKeyRef": map[string]any{"name": name, "key": "DATABASE_URL"}}
 	}
@@ -324,6 +329,7 @@ func TestAddEnvironment_RescopesByOriginForRenamedSource(t *testing.T) {
 // one of the project's addon conns stays in envFromSecrets, so its explicit
 // ref is left alone even if EnvAddons reports a clone for it.
 func TestAddEnvironment_RescopeLeavesUndroppedConnRefs(t *testing.T) {
+	t.Parallel()
 	ref := map[string]any{"secretKeyRef": map[string]any{"name": "alpha-cache-conn", "key": "REDIS_URL"}}
 	s := fakeService(t,
 		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
@@ -360,6 +366,7 @@ func TestAddEnvironment_RescopeLeavesUndroppedConnRefs(t *testing.T) {
 // --seed-from was validated and then dropped: the cloner always seeded
 // from production.
 func TestAddEnvironment_PassesSeedFromToCloner(t *testing.T) {
+	t.Parallel()
 	stagingPG := seedAddon("alpha", "pg-staging", "postgres")
 	stagingPG.obj.SetLabels(map[string]string{labelProject: "alpha", labelEnv: "staging"})
 	s := fakeService(t,
@@ -391,6 +398,7 @@ func TestAddEnvironment_PassesSeedFromToCloner(t *testing.T) {
 // A create that fails after the env's addons were made takes them back, unless
 // another environment uses them or they were there before.
 func TestAddEnvironment_FailedCreateUndoesClones(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name     string
 		sibling  bool

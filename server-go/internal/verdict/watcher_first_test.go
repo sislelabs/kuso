@@ -9,6 +9,7 @@ import (
 
 // An env that went to sleep during its window still gets its verdict.
 func TestWatcherDecidesAnEnvThatFellAsleep(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	e := env("b1", "reg/web:1", r.now.Add(-10*time.Second))
 	r.tick(e)
@@ -23,6 +24,7 @@ func TestWatcherDecidesAnEnvThatFellAsleep(t *testing.T) {
 // A new service's (or a new preview's) first deploy is judged too; with
 // nothing before it, the guard has nowhere to go back to.
 func TestWatcherJudgesAFreshFirstRollout(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	e := env("b1", "reg/web:1", r.now.Add(-10*time.Second))
 	e.Verify = &kube.KusoServiceVerify{Guard: true}

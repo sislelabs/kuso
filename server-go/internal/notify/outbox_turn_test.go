@@ -12,6 +12,7 @@ import (
 // However many workers there are, one of them polls; a claimed row frees the
 // next worker before it is delivered.
 func TestOutboxOneWorkerPollsAtATime(t *testing.T) {
+	t.Parallel()
 	var polling, peak, polls atomic.Int32
 	turn := make(chan struct{}, 1)
 	turn <- struct{}{}

@@ -155,6 +155,7 @@ func everyNativeSpec() map[string]kube.KusoAddonSpec {
 // the one command every message names either puts the addon right or says
 // truthfully that it can't.
 func TestRepair_EveryKindEveryLostSecret(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, spec := range everyNativeSpec() {
 		for _, c := range credentialsOf(spec) {
@@ -222,6 +223,7 @@ func TestRepair_EveryKindEveryLostSecret(t *testing.T) {
 
 // An addon with a password of the user's gets that one back.
 func TestRepair_KeepsTheGivenPassword(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newRecoverFixture(t, kube.KusoAddonSpec{Kind: "postgres", PasswordSecret: &kube.KusoSecretKeyRef{Name: "mine"}}, "-conn", false, false)
 	if _, err := f.cs.CoreV1().Secrets("kuso").Create(ctx, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "mine", Namespace: "kuso"}, Data: map[string][]byte{"password": []byte("given")}}, metav1.CreateOptions{}); err != nil {
@@ -238,6 +240,7 @@ func TestRepair_KeepsTheGivenPassword(t *testing.T) {
 // The database isn't up (its pod could not start without the Secret): the
 // new password is remembered and set as soon as it is.
 func TestRepair_TellsTheDatabaseLater(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newRecoverFixture(t, kube.KusoAddonSpec{Kind: "postgres"}, "-conn", false, false)
 	f.dbErr = errors.New("container not running")
@@ -261,6 +264,7 @@ func TestRepair_TellsTheDatabaseLater(t *testing.T) {
 // Deleting an addon that lost its Secret puts it back first, so the reattach
 // the delete promises works.
 func TestDelete_PutsBackALostSecretFirst(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	f := newRecoverFixture(t, kube.KusoAddonSpec{Kind: "mongodb", Version: "7"}, "-conn", true, false)
 	if _, err := f.cs.CoreV1().PersistentVolumeClaims("kuso").Create(ctx, addonPVC("data-alpha-db-0", "alpha-db"), metav1.CreateOptions{}); err != nil {
@@ -324,6 +328,7 @@ func TestReattach_WithoutTheSecret(t *testing.T) {
 // Every value the chart generates is in credentialsOf, or in a Secret the
 // chart can generate again: two renders of a new addon differ only there.
 func TestCredentials_CoverEveryKind(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("helm"); err != nil {
 		t.Skip("helm not found on PATH")
 	}

@@ -153,6 +153,7 @@ func getEnv(t *testing.T, kc *kube.Client, name string) *kube.KusoEnvironment {
 }
 
 func TestEvaluate_SleepsEveryEnvByPolicy(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	stale := now.Add(-2 * time.Hour).Format(time.RFC3339)
 	idle := map[string]string{LastActivityAnnotation: stale}
@@ -242,6 +243,7 @@ func TestEvaluate_SleepsEveryEnvByPolicy(t *testing.T) {
 // slow Prometheus keep every idle preview awake. One query per idle window
 // reads them all, and an env with traffic still stays up.
 func TestEvaluate_OneTrafficQueryPerTick(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	idle := map[string]string{LastActivityAnnotation: now.Add(-2 * time.Hour).Format(time.RFC3339)}
 	f := &fixture{}
@@ -274,6 +276,7 @@ func TestEvaluate_OneTrafficQueryPerTick(t *testing.T) {
 }
 
 func TestEvaluate_ProjectAlwaysOnKeepsEverythingUp(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	idle := map[string]string{LastActivityAnnotation: now.Add(-2 * time.Hour).Format(time.RFC3339)}
 	f := &fixture{projAOn: true}

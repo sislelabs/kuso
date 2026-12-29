@@ -7,6 +7,7 @@ import (
 )
 
 func TestAddonNamesFromEnvFromSecrets(t *testing.T) {
+	t.Parallel()
 	env := &kube.KusoEnvironment{}
 	env.Spec.EnvFromSecrets = []string{"acme-db-conn", "acme-cache-conn", "some-shared-secret"}
 	got := addonNamesFromEnvFromSecrets(env)

@@ -17,6 +17,7 @@ import (
 // the clone's managed <project>-<service>-secrets Secret and the TLS
 // Secret of any preview env the clone had (live, e2e/qa, 2026-09-28).
 func TestDeleteEnvGroup_CleansClonedServices(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	clone := seedService("st", "web-qa", kube.KusoServiceSpec{})
 	clone.obj.SetLabels(map[string]string{labelProject: "st", labelEnv: "qa"})

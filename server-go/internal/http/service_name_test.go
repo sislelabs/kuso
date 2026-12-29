@@ -10,6 +10,7 @@ import (
 // The CLI names services by CR name ("alpha-api"). A var set that way must
 // reach the env the service runs as, not an unmounted "alpha-alpha-api-…".
 func TestCRNamedServiceRouteReachesTheEnv(t *testing.T) {
+	t.Parallel()
 	g, _ := personRig(t)
 	if _, w := g.do(g.session(t, "padmin", nil), "PUT", "/api/projects/alpha/services/alpha-api/env-vars/PROBE", `{"value":"x"}`); w.Code != http.StatusOK {
 		t.Fatalf("PUT: %d %s", w.Code, w.Body)
@@ -31,6 +32,7 @@ func TestCRNamedServiceRouteReachesTheEnv(t *testing.T) {
 }
 
 func TestShortServicePath(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"/api/projects/shop/services/shop-web/env-vars/X": "/api/projects/shop/services/web/env-vars/X",
 		"/api/projects/shop/services/web/env-vars/X":      "/api/projects/shop/services/web/env-vars/X",

@@ -14,6 +14,7 @@ import (
 // change production, and service settings were sent to env-group create
 // with no word on what that gives them).
 func TestProductionRefusalFitsTheRequest(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		method, pattern string
 		want, not       []string
@@ -54,6 +55,7 @@ func TestProductionRefusalFitsTheRequest(t *testing.T) {
 // The refusal of a production image deploy names an environment the
 // project has, and only says create staging when it has none.
 func TestProductionRefusalNamesAnEnvironmentThatExists(t *testing.T) {
+	t.Parallel()
 	refuse := func(envs []string) string {
 		rc := chi.NewRouteContext()
 		rc.RoutePatterns, rc.RouteMethod = []string{"/api/projects/{project}/services/{service}/envs/{env}/image"}, "PUT"

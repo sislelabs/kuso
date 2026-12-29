@@ -49,6 +49,7 @@ func (l *lab) snapshots() {
 // switch exist. Copying again and switching again both erase them, so both
 // need the addon named and its data stored first.
 func TestUpgrade_ReplacingWritesNeedsConfirmAndSnapshot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, act := range map[string]func(*lab, Replace) (*View, error){
 		"copy again": func(l *lab, r Replace) (*View, error) {
@@ -130,6 +131,7 @@ func TestUpgrade_ReplacingWritesNeedsConfirmAndSnapshot(t *testing.T) {
 
 // A state saved by an earlier release has no holdsData.
 func TestUpgrade_HoldsDataOfOlderState(t *testing.T) {
+	t.Parallel()
 	for phase, want := range map[string]bool{Copied: false, Failed: false, SwitchFailed: false, Switched: true, RolledBack: true} {
 		if got := holdsData(State{Phase: phase}); got != want {
 			t.Errorf("%s: %v, want %v", phase, got, want)
@@ -139,6 +141,7 @@ func TestUpgrade_HoldsDataOfOlderState(t *testing.T) {
 
 // Somebody subscribed a service to the copy by hand: it may have written.
 func TestUpgrade_CopyInUseNeedsConfirm(t *testing.T) {
+	t.Parallel()
 	l := newLab(t, kube.KusoAddonSpec{Version: "16"})
 	l.toCopied()
 	l.a.reading = []string{"p-web-staging"}

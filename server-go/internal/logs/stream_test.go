@@ -5,6 +5,7 @@ import "testing"
 // Frame envelope is part of the WS contract; lock its JSON shape so a
 // rename in stream.go forces a deliberate update on the frontend.
 func TestFrame_JSONShape(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		in   Frame

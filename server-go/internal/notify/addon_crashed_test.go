@@ -7,6 +7,7 @@ import "testing"
 // crashing addon pods went through PodCrashed, which read the addon FQN as
 // a "service" and deep-linked to a non-existent service overlay.
 func TestAddonCrashed(t *testing.T) {
+	t.Parallel()
 	e := AddonCrashed("proj", "db", "postgres", "proj-db-0", "CrashLoopBackOff", "fatal: ...", 4)
 
 	if e.Type != EventAddonCrashed {

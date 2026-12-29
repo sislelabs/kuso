@@ -11,6 +11,7 @@ import (
 // An environment added under the name of a group that is in the bin would
 // carry the group's label, so it would be stopped and purged with it.
 func TestRecycleBinHoldsAGroupsNameForSingleEnvironments(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	admin := g.session(t, "padmin", nil)
 	const envs, body = "/api/projects/alpha/services/worker/envs", `{"name":"staging","branch":"staging"}`

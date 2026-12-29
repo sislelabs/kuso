@@ -27,6 +27,7 @@ func reqWithAuth(header string) *http.Request {
 }
 
 func TestBearerToken(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name   string
 		header string
@@ -50,6 +51,7 @@ func TestBearerToken(t *testing.T) {
 }
 
 func TestIncidentTokenAuth(t *testing.T) {
+	t.Parallel()
 	const tok = "iat-deadbeefcafef00d"
 	in := db.Incident{ID: "inc-1", AgentToken: tok}
 
@@ -77,6 +79,7 @@ func TestIncidentTokenAuth(t *testing.T) {
 }
 
 func TestResolveFeedbackAction(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		decision string
 		want     feedbackAction
@@ -104,6 +107,7 @@ func TestResolveFeedbackAction(t *testing.T) {
 }
 
 func TestIncidentsList_PagesWithTruncationHeaders(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	if _, err := d.DB.Exec(`TRUNCATE TABLE "Incident"`); err != nil {
 		t.Fatal(err)
@@ -142,6 +146,7 @@ func TestIncidentsList_PagesWithTruncationHeaders(t *testing.T) {
 // WEB-22: the PR link is agent-supplied and rendered as an <a href>, so only
 // plain https://github.com/ URLs are stored.
 func TestIsGitHubPRURL(t *testing.T) {
+	t.Parallel()
 	for raw, want := range map[string]bool{
 		"https://github.com/acme/app/pull/12":       true,
 		"https://GitHub.com/acme/app/pull/12":       true,

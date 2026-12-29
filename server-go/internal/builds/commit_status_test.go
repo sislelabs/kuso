@@ -125,6 +125,7 @@ func syncOnce(t *testing.T, p *Poller) {
 }
 
 func TestCommitStatus_PostedOnEachTransition(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t,
 		seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedProductionEnv("shop", "web"),
@@ -172,6 +173,7 @@ func TestCommitStatus_PostedOnEachTransition(t *testing.T) {
 }
 
 func TestCommitStatus_NonProductionContextCarriesEnv(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t,
 		seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedProductionEnv("shop", "web"),
@@ -204,6 +206,7 @@ func TestCommitStatus_NonProductionContextCarriesEnv(t *testing.T) {
 }
 
 func TestDesiredCommitStatus(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("x", 400)
 	cases := []struct {
 		name       string
@@ -246,6 +249,7 @@ func TestDesiredCommitStatus(t *testing.T) {
 }
 
 func TestCommitStatus_SkipsIneligibleBuilds(t *testing.T) {
+	t.Parallel()
 	synthetic := githubBuild("synthetic", "main", "running", nil)
 	synthetic.Spec.Ref = "main-mp81chv5"
 	gitlab := githubBuild("gitlab", "main", "running", nil)
@@ -268,6 +272,7 @@ func TestCommitStatus_SkipsIneligibleBuilds(t *testing.T) {
 }
 
 func TestCommitStatus_PostFailureIsRetriedNotStamped(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t,
 		seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedBuild(githubBuild("b1", "main", "running", nil)),

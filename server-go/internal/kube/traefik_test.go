@@ -7,6 +7,7 @@ import (
 )
 
 func TestTraefikServices(t *testing.T) {
+	t.Parallel()
 	want := []string{"kuso-shop-web-staging-http@kubernetes", "kuso-shop-web-staging-80@kubernetes", "kuso-shop-web-staging-activator-80@kubernetes"}
 	if got := TraefikServices("kuso", "shop-web-staging"); !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)

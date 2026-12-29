@@ -66,6 +66,7 @@ func movedBranchServer(t *testing.T) (url, oldSHA string) {
 // The branch moved after the push: the depth-1 clone lacks the SHA. The
 // script must fetch that one commit instead of unshallowing the history.
 func TestCloneScript_MovedBranchFetchesSHAShallow(t *testing.T) {
+	t.Parallel()
 	url, sha := movedBranchServer(t)
 	b := baseBuild()
 	b.Spec.GithubInstallationID = 0
@@ -100,6 +101,7 @@ func TestCloneScript_MovedBranchFetchesSHAShallow(t *testing.T) {
 }
 
 func TestBuildScript_CacheExportIsModeMin(t *testing.T) {
+	t.Parallel()
 	script := renderBuildkitContainer(baseBuild(), "dockerfile", corev1.ResourceRequirements{}, testBuildkitHost).Args[0]
 	if !strings.Contains(script, "--export-cache type=registry,ref=\"$CACHE\",mode=min,") {
 		t.Error("registry cache export is not mode=min")
@@ -113,6 +115,7 @@ func TestBuildScript_CacheExportIsModeMin(t *testing.T) {
 }
 
 func TestPreferBuildkitNode(t *testing.T) {
+	t.Parallel()
 	daemonTerm := func(spec corev1.PodSpec) *corev1.PreferredSchedulingTerm {
 		for i, term := range spec.Affinity.NodeAffinity.PreferredDuringSchedulingIgnoredDuringExecution {
 			for _, f := range term.Preference.MatchFields {

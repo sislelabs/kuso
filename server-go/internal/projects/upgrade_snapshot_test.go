@@ -20,6 +20,7 @@ import (
 // migration, and writes the resulting env CRs, crons and Secrets to
 // $KUSO_SNAPSHOT_OUT. Run it on two commits and diff the files.
 func TestUpgradeSnapshot(t *testing.T) {
+	t.Parallel()
 	out := os.Getenv("KUSO_SNAPSHOT_OUT")
 	if out == "" {
 		t.Skip("KUSO_SNAPSHOT_OUT not set")

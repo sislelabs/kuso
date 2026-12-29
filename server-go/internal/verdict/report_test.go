@@ -9,6 +9,7 @@ import (
 )
 
 func TestReportBody(t *testing.T) {
+	t.Parallel()
 	sig, _ := json.Marshal(Signals{
 		Baseline:  Traffic{Requests: 300, P95Ms: 100},
 		Current:   Traffic{Requests: 200, P95Ms: 340},

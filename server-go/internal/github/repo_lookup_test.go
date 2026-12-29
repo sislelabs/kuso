@@ -22,6 +22,7 @@ func (lookupAnswer) ResolveInstallationForRepo(context.Context, string, string) 
 }
 
 func TestLookupRepo_TellsARefusalFromAnOutage(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		status  int
 		headers map[string]string
@@ -59,6 +60,7 @@ func TestLookupRepo_TellsARefusalFromAnOutage(t *testing.T) {
 // answering leaves the delivery open for another try, GitHub refusing does
 // not, and both are told.
 func TestDispatchAsync_RepoLookupFailureIsTold(t *testing.T) {
+	t.Parallel()
 	for name, tc := range map[string]struct {
 		err     error
 		handled bool

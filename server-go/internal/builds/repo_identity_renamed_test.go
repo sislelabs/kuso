@@ -8,6 +8,7 @@ import (
 
 // The repo was renamed before kuso recorded its id. A build learns the id.
 func TestCreate_RecordsTheIDOfAnAlreadyRenamedRepo(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t, seedProject("alpha", "main", "", 42), seedService("alpha", "web"))
 	build := func(id int64, fullName, sha string) string {

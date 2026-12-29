@@ -52,6 +52,7 @@ func twoBranches() *gitremote.Info {
 }
 
 func TestInspectRepo_PublicRepoReturnsBranchesAndRuntime(t *testing.T) {
+	t.Parallel()
 	f := &fakeInspector{info: twoBranches(), detected: &github.DetectedRuntime{Runtime: "dockerfile", Port: 9090, Reason: "Dockerfile detected"}}
 	rec, out := inspect(f, `{"url":"https://github.com/acme/app"}`)
 	if rec.Code != http.StatusOK {
@@ -69,6 +70,7 @@ func TestInspectRepo_PublicRepoReturnsBranchesAndRuntime(t *testing.T) {
 }
 
 func TestInspectRepo_ExplicitBranchAndPathDriveDetection(t *testing.T) {
+	t.Parallel()
 	f := &fakeInspector{info: twoBranches(), detected: &github.DetectedRuntime{Runtime: "nixpacks", Port: 3000}}
 	inspect(f, `{"url":"https://github.com/acme/app","branch":"develop","path":"apps/web","token":"pat"}`)
 	if f.gotBranch != "develop" || f.gotPath != "apps/web" || f.gotToken != "pat" {
@@ -77,6 +79,7 @@ func TestInspectRepo_ExplicitBranchAndPathDriveDetection(t *testing.T) {
 }
 
 func TestInspectRepo_PrivateOrMissingRepoAsksForAToken(t *testing.T) {
+	t.Parallel()
 	f := &fakeInspector{refsErr: fmt.Errorf("%w: x", gitremote.ErrNotAccessible)}
 	rec, _ := inspect(f, `{"url":"https://github.com/acme/private"}`)
 	if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "token") {
@@ -87,6 +90,7 @@ func TestInspectRepo_PrivateOrMissingRepoAsksForAToken(t *testing.T) {
 // Detection is best-effort: an unsupported host or a rate limit still
 // returns the branches so the user can pick the runtime by hand.
 func TestInspectRepo_DetectionFailureStillReturnsBranches(t *testing.T) {
+	t.Parallel()
 	f := &fakeInspector{info: twoBranches(), detectErr: fmt.Errorf("%w: only github", gitremote.ErrUnsupported)}
 	rec, out := inspect(f, `{"url":"https://git.example.org/acme/app"}`)
 	if rec.Code != http.StatusOK || len(out.Branches) != 2 {
@@ -98,6 +102,7 @@ func TestInspectRepo_DetectionFailureStillReturnsBranches(t *testing.T) {
 }
 
 func TestInspectRepo_RejectsURLsBuildsWouldReject(t *testing.T) {
+	t.Parallel()
 	for _, u := range []string{"", "file:///etc/passwd", "ssh://git@github.com/a/b"} {
 		rec, _ := inspect(&fakeInspector{info: twoBranches()}, `{"url":"`+u+`"}`)
 		if rec.Code != http.StatusBadRequest {

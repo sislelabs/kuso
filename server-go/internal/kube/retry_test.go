@@ -20,6 +20,7 @@ import (
 )
 
 func TestUpdateWithRetry_TimeoutIsAnError(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { <-r.Context().Done() }))
 	defer srv.Close()
 	dyn, err := dynamic.NewForConfig(&rest.Config{Host: srv.URL})
@@ -35,6 +36,7 @@ func TestUpdateWithRetry_TimeoutIsAnError(t *testing.T) {
 }
 
 func TestRetryOnConflict_ReturnsTheLastError(t *testing.T) {
+	t.Parallel()
 	conflict := apierrors.NewConflict(schema.GroupResource{Resource: "secrets"}, "s", errors.New("changed"))
 	for name, tc := range map[string]struct {
 		errs  []error
@@ -59,6 +61,7 @@ func TestRetryOnConflict_ReturnsTheLastError(t *testing.T) {
 
 // client-go's retry reports a timed-out write as done; only retry.go may use it.
 func TestNoDirectClientGoRetry(t *testing.T) {
+	t.Parallel()
 	seen := false
 	err := filepath.WalkDir(filepath.Join("..", ".."), func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") {

@@ -8,6 +8,7 @@ import (
 // The rollback card used to print full build CR names and the image tag
 // ("back to build `shop-api-c850e9b0ef35-mw883yzn` (image `c850…`)").
 func TestEmitRolledBack_NamesBuildsByCommit(t *testing.T) {
+	t.Parallel()
 	rec := &recordingEmitter{}
 	s := &Service{Notifier: rec}
 	s.emitRolledBack("shop", "api", "production", "shop-api-c850e9b0ef35-mw883yzn", "shop-api-d1e2f3a4b5c6-mx001abc", "c850e9b0ef35-mw883yzn", RollbackOptions{Actor: "admin"})
@@ -27,6 +28,7 @@ func TestEmitRolledBack_NamesBuildsByCommit(t *testing.T) {
 }
 
 func TestBuildLabel(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"shop-api-c850e9b0ef35-mw883yzn": "c850e9b",
 		"c850e9b0ef35-mw883yzn":          "c850e9b",

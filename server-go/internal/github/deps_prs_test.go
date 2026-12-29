@@ -53,6 +53,7 @@ func pr(number int, head, sha, title, labels string) string {
 }
 
 func TestListBumpPRs_FiltersHeadPrefix(t *testing.T) {
+	t.Parallel()
 	pulls := "[" + strings.Join([]string{
 		pr(1, "renovate/react-19.x", "s1", "Update react to v19 (major)", ""),
 		pr(2, "feature/renovate-ui", "s2", "Redo the UI", ""),
@@ -91,6 +92,7 @@ func TestListBumpPRs_FiltersHeadPrefix(t *testing.T) {
 // cli-14: a repo's PRs were read one after the other, and a listing of the
 // whole fleet took 20 seconds.
 func TestListBumpPRs_ReadsStatesAtOnce(t *testing.T) {
+	t.Parallel()
 	var waiting sync.WaitGroup
 	waiting.Add(2)
 	both := make(chan struct{})
@@ -118,6 +120,7 @@ func TestListBumpPRs_ReadsStatesAtOnce(t *testing.T) {
 }
 
 func TestListBumpPRs_StateFromStatuses(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		runs, sts  string

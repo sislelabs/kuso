@@ -17,6 +17,7 @@ import (
 // A mounted file can be code, and its text can be a credential: only a
 // project admin writes one, and only who may read secrets reads one.
 func TestServiceFilesNeedProjectAdmin(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "fl-ed", "p1", db.ProjectRoleEditor)
 	seedUserWithProjectRole(t, d, "fl-adm", "p1", db.ProjectRoleAdmin)

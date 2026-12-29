@@ -7,6 +7,7 @@ import (
 )
 
 func TestNormalizeValidates(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		in      Drain
@@ -31,6 +32,7 @@ func TestNormalizeValidates(t *testing.T) {
 }
 
 func TestNormalizeMovesURLCredentialsIntoHeader(t *testing.T) {
+	t.Parallel()
 	d, err := Normalize(Drain{Type: TypeLoki, URL: "https://123:glc_tok@logs.grafana.net"})
 	if err != nil {
 		t.Fatal(err)
@@ -48,6 +50,7 @@ func TestNormalizeMovesURLCredentialsIntoHeader(t *testing.T) {
 }
 
 func TestEndpointAppendsProtocolPath(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		typ  Type
 		in   string
@@ -68,6 +71,7 @@ func TestEndpointAppendsProtocolPath(t *testing.T) {
 }
 
 func TestMatches(t *testing.T) {
+	t.Parallel()
 	all := Drain{Enabled: true}
 	one := Drain{Enabled: true, Project: "shop"}
 	off := Drain{Enabled: false}

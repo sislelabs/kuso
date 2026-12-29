@@ -16,6 +16,7 @@ import (
 // channels (and EmitDurable must say so), while ordinary events keep
 // failing so their callers retry through the outbox.
 func TestEmitDurable_DirectFallbackWhenOutboxDown(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	addChannel(t, d, "ops", nil)
 
@@ -64,6 +65,7 @@ func TestEmitDurable_DirectFallbackWhenOutboxDown(t *testing.T) {
 // OPS-8: a kuso-server that restarts while Postgres is down has never
 // read the channel list; the copy kept in a Secret must still page.
 func TestDirectFallbackSurvivesRestartDuringOutage(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	addChannel(t, d, "ops", nil)
 	store := &SecretChannelSnapshot{Client: kubefake.NewSimpleClientset(), Namespace: "kuso"}

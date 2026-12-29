@@ -201,6 +201,13 @@ func TestSkillInstall(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// One curl for every run: macOS assesses each new executable.
+	bin := t.TempDir()
+	curl := "#!/bin/sh\nwhile [ $# -gt 0 ]; do case \"$1\" in -o) out=\"$2\"; shift ;; http*) url=\"$1\" ;; esac; shift; done\n" +
+		"f=\"$HOME/raw/${url#*/skills/kuso/}\"\n[ -f \"$f\" ] || exit 22\ncp \"$f\" \"$out\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "curl"), []byte(curl), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	install := func(t *testing.T, project string, files map[string]string, env ...string) (string, error) {
 		t.Helper()
 		stub := t.TempDir()
@@ -213,14 +220,9 @@ func TestSkillInstall(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		curl := "#!/bin/sh\nwhile [ $# -gt 0 ]; do case \"$1\" in -o) out=\"$2\"; shift ;; http*) url=\"$1\" ;; esac; shift; done\n" +
-			"f=\"" + stub + "/raw/${url#*/skills/kuso/}\"\n[ -f \"$f\" ] || exit 22\ncp \"$f\" \"$out\"\n"
-		if err := os.WriteFile(filepath.Join(stub, "curl"), []byte(curl), 0o755); err != nil {
-			t.Fatal(err)
-		}
 		cmd := exec.Command(bash, script)
 		cmd.Dir = project
-		cmd.Env = append([]string{"PATH=" + stub + ":/usr/bin:/bin", "HOME=" + stub, "KUSO_SKILL_REF=v9.9.9"}, env...)
+		cmd.Env = append([]string{"PATH=" + bin + ":/usr/bin:/bin", "HOME=" + stub, "KUSO_SKILL_REF=v9.9.9"}, env...)
 		out, err := cmd.CombinedOutput()
 		return string(out), err
 	}

@@ -10,6 +10,7 @@ import (
 )
 
 func TestBuildNeed_SaysWhatServesAndFixesAMissingBranch(t *testing.T) {
+	t.Parallel()
 	envs := map[string]needsEnv{
 		"kuso/shop-web-production": {project: "shop", service: "web", env: "production",
 			spec: &kube.KusoEnvironmentSpec{Image: &kube.KusoImage{Repository: "reg/shop-web", Tag: "abc"}}},
@@ -53,6 +54,7 @@ func TestBuildNeed_SaysWhatServesAndFixesAMissingBranch(t *testing.T) {
 // Records archived before the classified summary was kept carry only the
 // clone's exit code; the archived log still says the branch is gone.
 func TestRefineBuildCauses_BareExitGetsTheLoggedCause(t *testing.T) {
+	t.Parallel()
 	recs := []db.BuildRecord{
 		{BuildName: "b1", Project: "tools", Service: "tools-reports", Status: "failed", Branch: "feature-csv-export",
 			ErrorMessage: "container exited with code 1 (clone)"},
@@ -79,6 +81,7 @@ func TestRefineBuildCauses_BareExitGetsTheLoggedCause(t *testing.T) {
 }
 
 func TestIsBumpCheck(t *testing.T) {
+	t.Parallel()
 	yes, no := true, false
 	tracked := map[string]bool{"shop/web/renovate/previewed": true}
 	for name, tc := range map[string]struct {

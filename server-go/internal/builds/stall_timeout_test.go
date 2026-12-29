@@ -110,6 +110,7 @@ func TestCheckBuild_FailsBuildStuckPullingBuilderImage(t *testing.T) {
 }
 
 func TestCheckBuild_LeavesBuildsInsideTheStartTimeout(t *testing.T) {
+	t.Parallel()
 	t.Run("pulling for 5 minutes", func(t *testing.T) {
 		name := "alpha-api-young"
 		s, b := seedStalledBuild(t, name, 5*time.Minute, builderPullPod(name, time.Now().Add(-5*time.Minute)))
@@ -141,6 +142,7 @@ func TestCheckBuild_LeavesBuildsInsideTheStartTimeout(t *testing.T) {
 // The live view marks the step a stall is in from Container: clone had
 // finished, so it must name env-detect, not the first init container.
 func TestStallFor_NamesTheStuckContainer(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	st := StallFor([]corev1.Pod{*builderPullPod("b", now.Add(-2*time.Minute))}, now.Add(-2*time.Minute), now)
 	if st == nil || st.Container != "env-detect" {
@@ -149,6 +151,7 @@ func TestStallFor_NamesTheStuckContainer(t *testing.T) {
 }
 
 func TestStallExpired(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	limit := 10 * time.Minute
 	cases := []struct {

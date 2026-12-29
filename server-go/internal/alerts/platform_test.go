@@ -79,6 +79,7 @@ func countType(evs []notify.Event, typ notify.EventType) int {
 // Steady traffic followed by a quiet window fires once, and recovers
 // once when requests come back.
 func TestPlatformTrafficDropFiresOnce(t *testing.T) {
+	t.Parallel()
 	var got []notify.Event
 	p := &scriptedProm{
 		vals:   []float64{5, 0, 0, 4},
@@ -110,6 +111,7 @@ func TestPlatformTrafficDropFiresOnce(t *testing.T) {
 // burst is idle, not an outage, so it must not page however long the
 // gap.
 func TestPlatformBurstyTrafficSilenceNeverFires(t *testing.T) {
+	t.Parallel()
 	var got []notify.Event
 	p := &scriptedProm{
 		vals:   []float64{0.42, 0, 0, 0, 0, 0},
@@ -126,6 +128,7 @@ func TestPlatformBurstyTrafficSilenceNeverFires(t *testing.T) {
 // A fresh process that starts while traffic is already zero (upgrade
 // during an idle period) has no steady history and must not page.
 func TestPlatformZeroTrafficFromFirstTickNeverFires(t *testing.T) {
+	t.Parallel()
 	var got []notify.Event
 	e := newPlatformEngine(&scriptedProm{vals: []float64{0, 0, 0, 0, 0, 0}}, &got)
 	runTicks(e, 6)
@@ -137,6 +140,7 @@ func TestPlatformZeroTrafficFromFirstTickNeverFires(t *testing.T) {
 // kuso's own through-Traefik uptime probes (~0.05 req/s) keep flowing
 // when the public path is broken; they must not hide the drop.
 func TestPlatformProbeOnlyTrafficCountsAsZero(t *testing.T) {
+	t.Parallel()
 	var got []notify.Event
 	p := &scriptedProm{
 		vals:   []float64{0.05},
@@ -153,6 +157,7 @@ func TestPlatformProbeOnlyTrafficCountsAsZero(t *testing.T) {
 // A page that couldn't be delivered (control-plane DB down, no channel
 // reachable) is retried next tick instead of being marked sent.
 func TestPlatformUndeliveredPageRetries(t *testing.T) {
+	t.Parallel()
 	var got []notify.Event
 	p := &scriptedProm{
 		vals:   []float64{0, 0, 0},
@@ -177,6 +182,7 @@ func TestPlatformUndeliveredPageRetries(t *testing.T) {
 
 // Every active service answering 5xx pages once; one failing app doesn't.
 func TestPlatformAll5xx(t *testing.T) {
+	t.Parallel()
 	var got []notify.Event
 	p := &scriptedProm{vals: []float64{5, 5, 5, 5, 5, 5, 5}, active: 1, failing: 1}
 	e := newPlatformEngine(p, &got)
@@ -204,6 +210,7 @@ func TestPlatformAll5xx(t *testing.T) {
 // not one per tick; a recovery when queries succeed again. Failed
 // queries must not count as zero traffic.
 func TestPlatformPrometheusDownEmitsOnce(t *testing.T) {
+	t.Parallel()
 	var got []notify.Event
 	boom := errors.New("connection refused")
 	errs := make([]error, 12)
@@ -238,6 +245,7 @@ func TestPlatformPrometheusDownEmitsOnce(t *testing.T) {
 // A rule that errors every tick can never fire; that used to be a log
 // line only.
 func TestPlatformFailingRuleEmitsOnce(t *testing.T) {
+	t.Parallel()
 	var got []notify.Event
 	e := newPlatformEngine(&scriptedProm{}, &got)
 	fail := errors.New("no node has a fresh cpu sample")
@@ -280,6 +288,7 @@ func TestPlatformFailingRuleEmitsOnce(t *testing.T) {
 // resumed from its open row, so the next healthy tick sends the recovery
 // that closes it, and a still-down Prometheus doesn't page a second time.
 func TestPlatform_ResumesOpenAlertsAfterRestart(t *testing.T) {
+	t.Parallel()
 	var got []notify.Event
 	e := newPlatformEngine(&scriptedProm{vals: []float64{5}, active: 3, failing: 0}, &got)
 	reads := 0
@@ -325,6 +334,7 @@ func TestPlatform_ResumesOpenAlertsAfterRestart(t *testing.T) {
 }
 
 func TestPlatform_ResumedRuleFailureWaitsForTheRule(t *testing.T) {
+	t.Parallel()
 	var got []notify.Event
 	e := newPlatformEngine(&scriptedProm{}, &got)
 	e.openEventsFn = func(context.Context) ([]db.NotificationEvent, error) {

@@ -69,6 +69,7 @@ func adminGet(t *testing.T, r http.Handler, path string, out any) {
 // error groups, revisions and audit trail — those tables are keyed by
 // name only, so the reads clamp to the live CR's creation time.
 func TestRecreatedService_DoesNotInheritHistory(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	born := time.Now().Add(-time.Hour).Truncate(time.Second)

@@ -12,6 +12,7 @@ const issuerVars = "KUSO_LE_ENV=prod KUSO_EMAIL=ops@example.com\nsleep() { SECON
 // Applying an existing issuer whole replaced its solvers, so a DNS-01 solver
 // an admin had added was gone and its wildcard stopped renewing.
 func TestInstallerKeepsExistingIssuers(t *testing.T) {
+	t.Parallel()
 	block := section(t, "install.sh", "# -------- 6. ClusterIssuer --------", "# -------- 7. CRDs --------")
 	calls := filepath.Join(t.TempDir(), "calls")
 	run := func(kubectl string) (string, string, error) {
@@ -44,6 +45,7 @@ func TestInstallerKeepsExistingIssuers(t *testing.T) {
 
 // The issuer loop used to retry for ever with the error hidden.
 func TestInstallerIssuerLoopGivesUpWithTheError(t *testing.T) {
+	t.Parallel()
 	block := section(t, "install.sh", "# -------- 6. ClusterIssuer --------", "# -------- 7. CRDs --------")
 	out, err := sh(t, shStubs+issuerVars+`kubectl() { [ "$1" = get ] || { echo 'failed calling webhook "webhook.cert-manager.io"' >&2; return 1; }; }`+"\n"+block)
 	if err == nil || !strings.Contains(out, "DIE could not create the ClusterIssuer letsencrypt-staging") || !strings.Contains(out, "failed calling webhook") {
@@ -54,6 +56,7 @@ func TestInstallerIssuerLoopGivesUpWithTheError(t *testing.T) {
 // A first run that died on the webhook asks for a re-run, which skipped the
 // wait because the namespace exists.
 func TestInstallerWaitsForWebhookOnRerun(t *testing.T) {
+	t.Parallel()
 	block := section(t, "install.sh", "# -------- 5. cert-manager --------", "# -------- 6. ClusterIssuer --------")
 	const stubs = "sleep() { SECONDS=$((SECONDS + 30)); }\n"
 	out, err := sh(t, shStubs+stubs+`kubectl() { [ "$1" != wait ]; }`+"\n"+block)
@@ -67,6 +70,7 @@ func TestInstallerWaitsForWebhookOnRerun(t *testing.T) {
 }
 
 func TestReplicasSurviveRerun(t *testing.T) {
+	t.Parallel()
 	fns := shellFunc(t, "install.sh", "keep_replicas") + "\n" + shellFunc(t, "install.sh", "platform_replicas") + "\n"
 	for _, c := range []struct{ live, vars, call, want string }{
 		{"", "", "keep_replicas kuso-server 1", "1"},

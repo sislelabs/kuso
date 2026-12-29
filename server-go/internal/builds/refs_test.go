@@ -78,6 +78,7 @@ var refCases = []string{
 
 // Every ref→identifier conversion point, checked against every ref.
 func TestRefIdentifiersAreValid(t *testing.T) {
+	t.Parallel()
 	for _, ref := range refCases {
 		tag := ImageTag(ref)
 		if !dockerTagOK(tag) {

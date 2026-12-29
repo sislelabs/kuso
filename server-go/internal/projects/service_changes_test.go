@@ -52,6 +52,7 @@ func stagedFixture(t *testing.T) *Service {
 }
 
 func TestApplyServiceChanges_WritesEachEnvOnce(t *testing.T) {
+	t.Parallel()
 	s := stagedFixture(t)
 	port := int32(9090)
 	res, err := s.ApplyServiceChanges(context.Background(), "alpha", "web", ServiceChangesRequest{
@@ -97,6 +98,7 @@ func TestApplyServiceChanges_WritesEachEnvOnce(t *testing.T) {
 
 // A failing item leaves the rest applied and still rolls them out once.
 func TestApplyServiceChanges_PartialFailure(t *testing.T) {
+	t.Parallel()
 	s := stagedFixture(t)
 	res, err := s.ApplyServiceChanges(context.Background(), "alpha", "web", ServiceChangesRequest{
 		EnvSet: []ServiceChangeEnvSet{{Name: "1BAD", Value: "x"}, {Name: "GOOD", Value: "y"}},
@@ -116,6 +118,7 @@ func TestApplyServiceChanges_PartialFailure(t *testing.T) {
 }
 
 func TestApplyServiceChanges_Empty(t *testing.T) {
+	t.Parallel()
 	s := stagedFixture(t)
 	if _, err := s.ApplyServiceChanges(context.Background(), "alpha", "web", ServiceChangesRequest{}); err == nil {
 		t.Fatal("want an error for an empty batch")
@@ -125,6 +128,7 @@ func TestApplyServiceChanges_Empty(t *testing.T) {
 // Unsetting a variable that isn't there is OK but flagged, so the CLI can
 // say "not set" instead of claiming a removal.
 func TestApplyServiceChanges_UnsetMissingIsNotFound(t *testing.T) {
+	t.Parallel()
 	s := stagedFixture(t)
 	res, err := s.ApplyServiceChanges(context.Background(), "alpha", "web", ServiceChangesRequest{
 		EnvUnset: []string{"SEED", "NEVER_SET"},
@@ -146,6 +150,7 @@ func TestApplyServiceChanges_UnsetMissingIsNotFound(t *testing.T) {
 // ux-3: a value saved while a review is being applied waits for it, instead
 // of landing between the check of what was reviewed and the write.
 func TestApplyServiceChanges_ChecksWhatWasSeenUnderTheLock(t *testing.T) {
+	t.Parallel()
 	s := stagedFixture(t)
 	ctx := context.Background()
 	if _, err := s.SetEnvValue(ctx, "alpha", "web", "MODE", "old"); err != nil {
@@ -184,6 +189,7 @@ func TestApplyServiceChanges_ChecksWhatWasSeenUnderTheLock(t *testing.T) {
 // ux-3 across replicas: the service lock is per process, so a value another
 // server saves after the check must be caught by the write itself.
 func TestApplyServiceChanges_KeepsAnotherReplicasSave(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, key, old, mine string
 		unset                bool

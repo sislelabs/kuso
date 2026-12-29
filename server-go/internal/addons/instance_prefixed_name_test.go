@@ -19,6 +19,7 @@ import (
 // derived from the full name. Resync (the recovery for a lost conn Secret)
 // and purge must resolve that same database, not "<project>_db".
 func TestInstanceResync_PrefixedNameKeepsOriginalDatabase(t *testing.T) {
+	t.Parallel()
 	p := uniqueProject(t)
 	s, adminDSN := instancePGService(t, p)
 	realIdent := pgIdentifier(p, p+"-db")
@@ -57,6 +58,7 @@ func TestInstanceResync_PrefixedNameKeepsOriginalDatabase(t *testing.T) {
 // DATA-14: an Add that loses the create race to an identical concurrent Add
 // must not rotate the winner's role password.
 func TestInstanceAdd_LostRaceKeepsWinnersPassword(t *testing.T) {
+	t.Parallel()
 	p := uniqueProject(t)
 	s, adminDSN := instancePGService(t, p)
 	dropTestIdent(t, adminDSN, pgIdentifier(p, "db"))

@@ -158,6 +158,7 @@ func TestPush_RenameBeforeTheIDWasRecorded(t *testing.T) {
 // Every service of the project has to accept the new repository, so the
 // notification names the ones that didn't, again after one of them did.
 func TestEvents_NotificationNamesWhatStillHoldsTheOldRepository(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const u = "https://github.com/example/alpha"
 	d := newDispatcher(t, seedProj("alpha", "", "main", false, 0),

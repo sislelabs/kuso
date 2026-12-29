@@ -11,6 +11,7 @@ import (
 )
 
 func TestCompareCommits(t *testing.T) {
+	t.Parallel()
 	gh := fakeGH(t, func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/repos/acme/shop/compare/aaa...bbb") {
 			t.Errorf("path %s", r.URL.Path)
@@ -27,6 +28,7 @@ func TestCompareCommits(t *testing.T) {
 }
 
 func TestUpsertPRCommentEditsItsOwnComment(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	comments := []map[string]any{{"id": 1, "body": "looks good"}}
 	var created, edited int

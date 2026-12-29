@@ -7,6 +7,7 @@ import (
 )
 
 func TestBuildJob_TokenNotInSpec(t *testing.T) {
+	t.Parallel()
 	j := buildJob(jobSpec{
 		Name:           jobName(7, time.Unix(1700000000, 0)),
 		Namespace:      testNS,

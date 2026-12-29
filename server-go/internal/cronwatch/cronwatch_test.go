@@ -128,6 +128,7 @@ func TestTick_DispatchesConcurrently(t *testing.T) {
 // before any request goes out. Exercises the real validateWebhookURL
 // (no loopback relax) — the belt to the SSRFSafeTransport braces.
 func TestDispatchWebhook_RejectsSSRFTarget(t *testing.T) {
+	t.Parallel()
 	w := &Watcher{Logger: slog.Default()}
 	job := failedJob("job-x", "cron-x", "uid-x")
 	cases := []string{
@@ -267,6 +268,7 @@ func TestTick_StaleUnnotifiedFailureStampedSilently(t *testing.T) {
 // the service overlay opens via ?service=<short>&tab=crons. The CR stores
 // the service as an FQN, which must be stripped to the short slug.
 func TestCronURL(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ project, service, want string }{
 		{"alpha", "alpha-web", "/projects/alpha/services/web?tab=crons"},
 		{"alpha", "web", "/projects/alpha/services/web?tab=crons"},
@@ -288,6 +290,7 @@ func TestCronURL(t *testing.T) {
 // TimeToken (no raw RFC3339), names its fields in title case, links the
 // Crons tab + service logs, and carries the pod's exit code + log tail.
 func TestCronFailedEvent(t *testing.T) {
+	t.Parallel()
 	start := time.Date(2026, 9, 28, 3, 0, 0, 0, time.UTC)
 	end := start.Add(41 * time.Second)
 	job := failedJobAt("nightly-29001", "nightly", "uid-n", end)
@@ -347,6 +350,7 @@ func TestCronFailedEvent(t *testing.T) {
 
 // TestFailedPod reads the exit code + log tail off the Job's newest pod.
 func TestFailedPod(t *testing.T) {
+	t.Parallel()
 	older := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: "job-a-old", Namespace: "kuso", Labels: map[string]string{"job-name": "job-a"},
 			CreationTimestamp: metav1.NewTime(time.Now().Add(-time.Minute))},
@@ -372,6 +376,7 @@ func TestFailedPod(t *testing.T) {
 }
 
 func TestShortDuration(t *testing.T) {
+	t.Parallel()
 	for d, want := range map[time.Duration]string{
 		41 * time.Second:               "41s",
 		3*time.Minute + 12*time.Second: "3m 12s",
@@ -405,6 +410,7 @@ func (f *fakeLogArchive) PodLogTail(_ context.Context, project, service, podPref
 // have no pods left at detection time), so the live pod read finds nothing.
 // The card must still carry the tail, read from logship's archive.
 func TestFailedPod_FallsBackToLogArchive(t *testing.T) {
+	t.Parallel()
 	created := time.Now().Add(-6 * time.Minute)
 	job := failedJob("sched-29844700", "sched", "uid-s")
 	job.CreationTimestamp = metav1.NewTime(created)
@@ -428,6 +434,7 @@ func TestFailedPod_FallsBackToLogArchive(t *testing.T) {
 // TestFailedPod_LivePodWinsOverArchive: when the pod is still around its own
 // log stream is authoritative and the archive isn't touched.
 func TestFailedPod_LivePodWinsOverArchive(t *testing.T) {
+	t.Parallel()
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: "job-a-x", Namespace: "kuso", Labels: map[string]string{"job-name": "job-a"}},
 		Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{Name: "cron",

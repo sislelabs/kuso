@@ -16,6 +16,7 @@ import (
 // environments, services and addons stopped in the bin, and a restore
 // brings all of them back.
 func TestRecycleBinKeepsEnvGroup(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	editor, admin := g.session(t, "editor", nil), g.session(t, "padmin", nil)
 	type obj struct {

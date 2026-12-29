@@ -17,6 +17,7 @@ import (
 
 // C-7: an env the new value did not restart is the caller's to know about.
 func TestSetKey_FailedRollIsReported(t *testing.T) {
+	t.Parallel()
 	const ns, project = "kuso", "alpha"
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{

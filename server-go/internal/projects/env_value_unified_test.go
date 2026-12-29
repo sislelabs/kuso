@@ -15,6 +15,7 @@ import (
 // an ordinary value the user types is stored as a managed secret (off the
 // CR), not as a spec.envVars literal.
 func TestSetEnvValue_PlainBecomesSecret(t *testing.T) {
+	t.Parallel()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
@@ -40,6 +41,7 @@ func TestSetEnvValue_PlainBecomesSecret(t *testing.T) {
 // TestSetEnvValue_BuildRelevantStaysCREnv: a publicEnv name stays a CR
 // literal so the build can resolve it (zero-degradation guarantee).
 func TestSetEnvValue_BuildRelevantStaysCREnv(t *testing.T) {
+	t.Parallel()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{
@@ -69,6 +71,7 @@ func TestSetEnvValue_BuildRelevantStaysCREnv(t *testing.T) {
 // TestGetEnvRevealed_ResolvesSecretAndRef: reveal returns real plaintext
 // for a managed secret AND resolves an addon secretKeyRef to its value.
 func TestGetEnvRevealed_ResolvesSecretAndRef(t *testing.T) {
+	t.Parallel()
 	// Managed <service>-secrets holds API_KEY; an addon conn secret holds
 	// the DATABASE password the secretKeyRef points at.
 	managed := &corev1.Secret{

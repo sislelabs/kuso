@@ -58,6 +58,7 @@ func alertEvents(t *testing.T, d *db.DB) []string {
 // tick stays quiet (no throttle involved), clearing sends a resolution,
 // and the episode state survives an engine restart.
 func TestTickEpisodeFireOnceThenResolve(t *testing.T) {
+	t.Parallel()
 	d := openAlertsTestDB(t)
 	prom := &mutableProm{}
 	srv := httptest.NewServer(http.HandlerFunc(prom.handler))
@@ -109,6 +110,7 @@ func TestTickEpisodeFireOnceThenResolve(t *testing.T) {
 // A long throttle must not hide the clear edge: episodic rules evaluate
 // every tick, and the throttle only delays a re-fire.
 func TestTickEpisodeResolvesInsideThrottle(t *testing.T) {
+	t.Parallel()
 	d := openAlertsTestDB(t)
 	prom := &mutableProm{}
 	srv := httptest.NewServer(http.HandlerFunc(prom.handler))
@@ -142,6 +144,7 @@ func TestTickEpisodeResolvesInsideThrottle(t *testing.T) {
 // With the failed build's CR swept, the archive says whether a later build
 // of the service went out.
 func TestEvalDeployFailed_ReadsArchivedBuilds(t *testing.T) {
+	t.Parallel()
 	d := openAlertsTestDB(t)
 	ctx := t.Context()
 	if err := d.DeleteBuildRecordsForProject(ctx, "shop"); err != nil {

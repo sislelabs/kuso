@@ -18,6 +18,7 @@ func haDoc(out, kind, name string) string {
 
 // CNPG's pooler listens on 5432; the conn Secret said 6432.
 func TestHAPostgresChart_PoolerKeysNameItsPort(t *testing.T) {
+	t.Parallel()
 	conn := haDoc(helmTemplateAddon(t, "postgres", "ha=true", "pooler.enabled=true"), "Secret", "test-addon-conn")
 	for key, want := range map[string]string{"POOLER_PORT": "5432", "POOLER_URL": "@test-addon-pooler:5432/"} {
 		m := regexp.MustCompile(key + `: "?([A-Za-z0-9+/=]+)`).FindStringSubmatch(conn)
@@ -33,6 +34,7 @@ func TestHAPostgresChart_PoolerKeysNameItsPort(t *testing.T) {
 // Projects get their own database and role on the shared server; an addon's
 // user gets no such right.
 func TestHAPostgresChart_OnlyTheSharedServersUserIsAdmin(t *testing.T) {
+	t.Parallel()
 	shared := haDoc(helmTemplateAddon(t, "postgres", "ha=true", "project=kuso-instance"), "Cluster", "test-addon")
 	for _, want := range []string{"managed:", "superuser: true", "createdb: true", "createrole: true"} {
 		if !strings.Contains(shared, want) {
@@ -47,6 +49,7 @@ func TestHAPostgresChart_OnlyTheSharedServersUserIsAdmin(t *testing.T) {
 // The pooler of an external Postgres is a pod in the project, behind its
 // default deny: without the subscribers policy no app reached it.
 func TestExternalPoolerChart_SubscribersMayConnect(t *testing.T) {
+	t.Parallel()
 	ext := []string{"external.secretName=src"}
 	with := helmTemplateAddon(t, "postgres", append(ext, "pooler.enabled=true", "pooler.externalBackend=true", "pooler.host=ext.example.com", "pooler.port=5432")...)
 	if haDoc(with, "NetworkPolicy", "test-addon-subscribers") == "" {

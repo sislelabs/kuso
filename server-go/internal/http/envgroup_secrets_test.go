@@ -13,6 +13,7 @@ import (
 // An editor's env group gets production's secret keys without their values,
 // and says which ones need one; a project admin's keeps the values.
 func TestEnvGroupCopiesProductionSecretsOnlyForAdmins(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		who, group, want string
 	}{{"editor", "stg2", ""}, {"padmin", "stg3", "service-secret"}} {

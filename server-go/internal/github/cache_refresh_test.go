@@ -40,6 +40,7 @@ func (m memInstallations) Delete(_ context.Context, id int64) error {
 }
 
 func TestRefreshInstallations(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		p := strings.TrimPrefix(r.URL.Path, "/api/v3")

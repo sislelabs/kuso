@@ -19,6 +19,7 @@ import (
 // CON-5: another replica adds an addon and rewrites the env between this
 // refresh's list and its write. The retry must see the new addon.
 func TestRefreshEnvSecrets_SeesAddonAddedOnAnotherReplica(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	addon := func(name, kind string) seed {
 		return typedSeed(kube.GVRAddons, "KusoAddon", &kube.KusoAddon{

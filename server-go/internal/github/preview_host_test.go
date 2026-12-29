@@ -44,6 +44,7 @@ func TestPreviewHostClaim(t *testing.T) {
 
 // ISO-03: the dispatcher applies it, also when an existing preview moves.
 func TestDispatch_PreviewRefusesForeignHost(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	proj := seedProj("alpha", "https://github.com/example/alpha", "main", true, 5)
 	d := newDispatcher(t, proj, seedSvc("alpha", "web"))
@@ -81,6 +82,7 @@ func TestDispatch_PreviewRefusesForeignHost(t *testing.T) {
 // ISO-06: service "web" env "x-pr-1" has the CR name of service "web-x"'s
 // preview for PR 1. Opening or closing that PR must leave it alone.
 func TestDispatch_PreviewLeavesNamedEnvAlone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d := newDispatcher(t,
 		seedProj("alpha", "https://github.com/example/alpha", "main", true, 5),

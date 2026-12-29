@@ -14,6 +14,7 @@ import (
 // only a Warn log. These tests pin the map itself.
 
 func TestEnsureEnvAddonsMapped_PairsEachSourceWithItsOwnClone(t *testing.T) {
+	t.Parallel()
 	c, _ := newTestCloner(t, "alpha",
 		addonCR("alpha", "pg", "postgres"),
 		addonCR("alpha", "analytics", "postgres"),
@@ -39,6 +40,7 @@ func TestEnsureEnvAddonsMapped_PairsEachSourceWithItsOwnClone(t *testing.T) {
 // A clone that already exists (the re-sync path) must still be paired;
 // otherwise every re-push of an open PR drops the swap.
 func TestEnsureEnvAddonsMapped_PairsExistingClone(t *testing.T) {
+	t.Parallel()
 	existing := addonCR("alpha", "pg-staging", "postgres")
 	existing.Labels[kube.LabelEnv] = "staging"
 	c, _ := newTestCloner(t, "alpha", addonCR("alpha", "pg", "postgres"), existing)
@@ -60,6 +62,7 @@ func TestEnsureEnvAddonsMapped_PairsExistingClone(t *testing.T) {
 // source that exists now, not reconstructed from the old clone's name, and
 // external sources (never cloned) must not appear at all.
 func TestEnsureEnvAddonsMapped_KeysByCurrentSourceNotCloneName(t *testing.T) {
+	t.Parallel()
 	stale := addonCR("alpha", "db-pr-52", "postgres")
 	stale.Labels[kube.LabelEnv] = "preview-pr-52"
 	external := addonCR("alpha", "ext", "postgres")
@@ -81,6 +84,7 @@ func TestEnsureEnvAddonsMapped_KeysByCurrentSourceNotCloneName(t *testing.T) {
 // code read prod sessions/queues and write into them (queue jobs, cache
 // poisoning). Redis clones start empty; no seed is attempted.
 func TestEnsurePRAddons_ClonesRedis(t *testing.T) {
+	t.Parallel()
 	c, _ := newTestCloner(t, "alpha", addonCR("alpha", "cache", "redis"))
 	c.Namespace = "kuso"
 
@@ -106,6 +110,7 @@ func TestEnsurePRAddons_ClonesRedis(t *testing.T) {
 
 // Projects without redis (or with only non-cloned kinds) still preview.
 func TestEnsurePRAddons_NoCloneableAddons(t *testing.T) {
+	t.Parallel()
 	c, _ := newTestCloner(t, "alpha", addonCR("alpha", "files", "s3"))
 	c.Namespace = "kuso"
 
@@ -122,6 +127,7 @@ func TestEnsurePRAddons_NoCloneableAddons(t *testing.T) {
 // clones use), so propagation's envCloneConnByOrigin reads the pairing
 // instead of deriving it from the clone's name.
 func TestEnsureEnvAddonsMapped_NamedEnvCloneRecordsSource(t *testing.T) {
+	t.Parallel()
 	c, _ := newTestCloner(t, "alpha", addonCR("alpha", "pg", "postgres"), addonCR("alpha", "cache", "redis"))
 	c.Namespace = "kuso"
 

@@ -70,6 +70,7 @@ func forkPRServer(t *testing.T) (url, prSHA string) {
 // refs/pull/<N>/head, both when the branch is absent and when the base repo
 // has a same-named branch that does not contain the SHA.
 func TestCloneScript_ForkPRPreviewFetchesPullRef(t *testing.T) {
+	t.Parallel()
 	url, sha := forkPRServer(t)
 	for _, branch := range []string{"fork-feature", "main"} {
 		t.Run(branch, func(t *testing.T) {

@@ -109,6 +109,7 @@ func envVarsByName(vars []kube.KusoEnvVar) map[string]kube.KusoEnvVar {
 // (settings:admin bypasses both the access gate and the value mask), so it
 // runs everywhere — no Postgres required.
 func TestGetService_SurfacesManagedSecretKey_Admin(t *testing.T) {
+	t.Parallel()
 	fake := newManagedSecretFake()
 	h := &ProjectsHandler{Svc: fake, DB: nil, Logger: slog.Default()}
 
@@ -142,6 +143,7 @@ func TestGetService_SurfacesManagedSecretKey_Admin(t *testing.T) {
 // (name-only) while the literal secret value is masked. Requires the
 // project-membership DB, so it skips when KUSO_TEST_PG_DSN is unset.
 func TestGetService_SurfacesManagedSecretKey_MaskedForNonAdmin(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "u1", "p1", db.ProjectRoleEditor)
 

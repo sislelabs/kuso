@@ -34,6 +34,7 @@ func (f *fakeRevStore) UserTokenWatermark(_ context.Context, _ string) (time.Tim
 }
 
 func TestRevocation_ReadThroughSkipsDBWhenFresh(t *testing.T) {
+	t.Parallel()
 	store := &fakeRevStore{revoked: false}
 	check := makeRevocationChecker(store)
 	ctx := context.Background()
@@ -59,6 +60,7 @@ func TestRevocation_ReadThroughSkipsDBWhenFresh(t *testing.T) {
 }
 
 func TestRevocation_RevokedIsAuthoritative(t *testing.T) {
+	t.Parallel()
 	store := &fakeRevStore{revoked: true}
 	check := makeRevocationChecker(store)
 	if !check(context.Background(), "jti-x", "user-1", time.Now()) {
@@ -67,6 +69,7 @@ func TestRevocation_RevokedIsAuthoritative(t *testing.T) {
 }
 
 func TestRevocation_DBErrorNoCacheFailsClosed(t *testing.T) {
+	t.Parallel()
 	store := &fakeRevStore{err: errors.New("db down")}
 	check := makeRevocationChecker(store)
 	// Never queried successfully → no cache → must fail closed (revoked).
@@ -76,6 +79,7 @@ func TestRevocation_DBErrorNoCacheFailsClosed(t *testing.T) {
 }
 
 func TestRevocation_DBErrorUsesStaleFallback(t *testing.T) {
+	t.Parallel()
 	store := &fakeRevStore{revoked: false, watermark: time.Time{}}
 	check := makeRevocationChecker(store)
 	ctx := context.Background()
@@ -94,6 +98,7 @@ func TestRevocation_DBErrorUsesStaleFallback(t *testing.T) {
 }
 
 func TestRevocationCache_EvictsExpiredEntries(t *testing.T) {
+	t.Parallel()
 	c := newRevocationCache()
 	c.putJTI("old", false)
 	c.putWatermark("old-user", time.Now())
@@ -119,6 +124,7 @@ func TestRevocationCache_EvictsExpiredEntries(t *testing.T) {
 }
 
 func TestRevocation_KnownOutageSkipsProbes(t *testing.T) {
+	t.Parallel()
 	inner := &fakeRevStore{}
 	down := false
 	check := makeRevocationChecker(failFastRevocationStore{inner, func() bool { return down }})

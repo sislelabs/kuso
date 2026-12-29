@@ -206,6 +206,7 @@ environments:
 }
 
 func TestParse_EnvironmentRefusals(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{
 		"environments: {production: {}}",
 		"environments: {pr-7: {}}",

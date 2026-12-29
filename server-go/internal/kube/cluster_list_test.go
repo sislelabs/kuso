@@ -63,6 +63,7 @@ var unfiltered = []string{"ListKusoServices", "ListKusoEnvironments", "ListKusoA
 // clusterLists doesn't name. Use the ListProject…, …ByLabels or …Filtered
 // lists of one project, or EachCR / EachLive to look without decoding.
 func TestNoRequestPathListsTheCluster(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

@@ -15,6 +15,7 @@ import (
 // read Go and the operator image can't read this repo at render time, so the
 // copy is deliberate — and this test is what stops them drifting apart.
 func TestWaitForAddonsScript_ChartMatchesGo(t *testing.T) {
+	t.Parallel()
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)
@@ -51,6 +52,7 @@ func chartWaitScript(t *testing.T, chart string, helpers []byte) string {
 // a port, which only delays the start there. Bring the apps' copy back in line
 // with the Go const in a release that restarts them anyway.
 func TestWaitForAddonsScript_AppsAndRunsKeepTheirs(t *testing.T) {
+	t.Parallel()
 	const want = "32d357f572490c61cbcb89a184c2c388131f6e1c251855bde64bfafab3970358"
 	for _, chart := range []string{"kusoenvironment", "kusorun"} {
 		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "operator", "helm-charts", chart, "templates", "_helpers.tpl"))
@@ -67,6 +69,7 @@ func TestWaitForAddonsScript_AppsAndRunsKeepTheirs(t *testing.T) {
 // kusocron carries the digest: in kusoenvironment a refreshed digest would
 // restart every app, and kusorun's Job template can't change once it exists.
 func TestWaitForAddonsImage_ChartsMatchGo(t *testing.T) {
+	t.Parallel()
 	root, err := filepath.Abs(filepath.Join("..", "..", ".."))
 	if err != nil {
 		t.Fatal(err)

@@ -8,6 +8,7 @@ import (
 // The Metrics tab's 7d and 30d ranges drew the same 24h chart: history
 // past Retention now comes from the persisted five-minute buckets.
 func TestDownsample_PersistedWeekFillsTheRange(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_800_000_000, 0)
 	rng := 7 * 24 * time.Hour
 	var raw []Sample

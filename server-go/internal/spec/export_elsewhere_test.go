@@ -34,6 +34,7 @@ func TestExport_KeepsWhatAnotherProjectNeeds(t *testing.T) {
 
 // Two services on one host: the address names neither.
 func TestServiceRefValues_SharedPublicHostStaysLiteral(t *testing.T) {
+	t.Parallel()
 	doms := []kube.KusoDomain{{Host: "example.com", TLS: true}}
 	k, ns := fakeKube(t, seedProject("shop"))
 	svcs := []kube.KusoService{

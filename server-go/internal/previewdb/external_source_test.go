@@ -16,6 +16,7 @@ import (
 // source is skipped here, and a project that wants preview databases keeps a
 // native postgres addon alongside its external one.
 func TestEnsureEnvAddons_SkipsExternalSources(t *testing.T) {
+	t.Parallel()
 	external := addonCR("alpha", "psdb", "postgres")
 	external.Spec.External = &kube.KusoAddonExternal{SecretName: "alpha-psdb-external"}
 
@@ -42,6 +43,7 @@ func TestEnsureEnvAddons_SkipsExternalSources(t *testing.T) {
 // A project whose ONLY postgres is external gets no preview database rather
 // than a clone pointed at production.
 func TestEnsureEnvAddons_ExternalOnlyProjectClonesNothing(t *testing.T) {
+	t.Parallel()
 	external := addonCR("alpha", "psdb", "postgres")
 	external.Spec.External = &kube.KusoAddonExternal{SecretName: "alpha-psdb-external"}
 

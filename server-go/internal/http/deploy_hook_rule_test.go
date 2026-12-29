@@ -15,6 +15,7 @@ import (
 // A deploy hook that reaches production is production's credential: an
 // editor may see that it is on, not its URL.
 func TestDeployHookURLFollowsProductionRule(t *testing.T) {
+	t.Parallel()
 	g, _ := personRig(t)
 	for _, svc := range []string{"web", "web-staging"} {
 		if _, err := g.cs.CoreV1().Secrets("kuso").Create(t.Context(), &corev1.Secret{

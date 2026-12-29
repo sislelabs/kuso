@@ -119,6 +119,7 @@ func ownerOf(uid string, created time.Time) kube.BackupOwner {
 // BLOB-3/4: a re-created same-name addon must not see the deleted one's
 // dumps, while its own dumps stay visible.
 func TestBackupOwnership_PredecessorDumpsHidden(t *testing.T) {
+	t.Parallel()
 	prefix := "acme/acme-db/"
 	cli := newMemS3()
 	old := stampKey(prefix, day1)
@@ -143,6 +144,7 @@ func TestBackupOwnership_PredecessorDumpsHidden(t *testing.T) {
 // Legitimate owners keep their history: the CR predates its dumps, or
 // the upgrade-time marker claims them for its UID.
 func TestBackupOwnership_LegitimateOwnerSeesHistory(t *testing.T) {
+	t.Parallel()
 	if !ownershipFor(ownerOf("u", day1.Add(-time.Hour)), nil).owns(day1) {
 		t.Error("dump taken after the CR was created must be owned")
 	}
@@ -164,6 +166,7 @@ func TestBackupOwnership_LegitimateOwnerSeesHistory(t *testing.T) {
 }
 
 func TestClaimLegacyBackupOwners(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cli := newMemS3()
 	cli.put(stampKey("acme/acme-db/", day1), day1)
@@ -204,6 +207,7 @@ func TestClaimLegacyBackupOwners(t *testing.T) {
 }
 
 func TestOrphanScannerAndPurge(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cli := newMemS3()
 	gone := stampKey("old/old-db/", day1)
@@ -263,6 +267,7 @@ func TestOrphanScannerAndPurge(t *testing.T) {
 // keeps being backed up. Its series must show up in the orphan scan, even
 // under the reserved kuso- prefix the addon-level scan skips.
 func TestOrphanScanner_ReportsDroppedDatabaseSeries(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cli := newMemS3()
 	prefix := "kuso-instance/kuso-instance-pg/"

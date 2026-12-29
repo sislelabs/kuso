@@ -12,6 +12,7 @@ import (
 // helm release namespace. The second of two equal names never installs; when
 // that is the project, its pods run without NetworkPolicies.
 func TestReleaseNames_ProjectAndHomeNamespaceChildren(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t,
 		seedProject("ja", kube.KusoProjectSpec{BaseDomain: "ja.example.com"}),
@@ -71,6 +72,7 @@ func TestUpdate_PreviewsBaseDomainIsChecked(t *testing.T) {
 
 // ISO-06: an env that would take another service's preview name.
 func TestAddEnvironment_ReservesPreviewNames(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{}), seedService("alpha", "web", kube.KusoServiceSpec{}))
 	if _, err := s.AddEnvironment(context.Background(), "alpha", "web", CreateEnvRequest{Name: "x-pr-1", Branch: "main"}); !errors.Is(err, ErrInvalid) && !errors.Is(err, ErrConflict) {
 		t.Errorf("env x-pr-1: %v, want refused", err)

@@ -281,9 +281,7 @@ func runSnapshotScript(t *testing.T, script, psqlBody string) (string, string, e
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testsh.Stub(t, path, "#!/bin/sh\n"+body+"\n")
 	}
 	for _, v := range []string{"16", "17", "18"} {
 		write(filepath.Join(root, "postgresql"+v, "psql"), psqlBody)

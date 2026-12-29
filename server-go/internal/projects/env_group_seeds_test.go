@@ -10,6 +10,7 @@ import (
 // r9h A9H-2: an environment whose database is still being copied, or whose
 // copy failed, says so in `environment get` instead of only listing names.
 func TestEnvGroupShowsItsDatabaseSeeds(t *testing.T) {
+	t.Parallel()
 	s, srv := groupFixture(t, 1)
 	putCR(srv, "kusoenvironments", "KusoEnvironment", "shop-s00-staging",
 		map[string]any{labelService: "s00", labelEnv: "staging"}, map[string]any{"service": "shop-s00", "kind": "custom"})

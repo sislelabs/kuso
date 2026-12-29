@@ -10,6 +10,7 @@ import (
 )
 
 func TestBuildInstanceOverview(t *testing.T) {
+	t.Parallel()
 	addon := func(project, name, instance string) kube.KusoAddon {
 		return kube.KusoAddon{
 			ObjectMeta: metav1.ObjectMeta{Name: CRName(project, name), Labels: map[string]string{kube.LabelProject: project}},
@@ -63,6 +64,7 @@ func TestBuildInstanceOverview(t *testing.T) {
 // label derivation gives <p>_<p>_<short>. The live database must map to the
 // addon, never be listed as an orphan the page invites the admin to drop.
 func TestBuildInstanceOverview_TrustsConnSecretDB(t *testing.T) {
+	t.Parallel()
 	a := kube.KusoAddon{
 		ObjectMeta: metav1.ObjectMeta{Name: "gadgets-db", Labels: map[string]string{
 			kube.LabelProject: "gadgets", addonLabel: "gadgets-db",
@@ -97,6 +99,7 @@ func TestBuildInstanceOverview_TrustsConnSecretDB(t *testing.T) {
 }
 
 func TestMarkRetained(t *testing.T) {
+	t.Parallel()
 	out := &InstanceOverview{Databases: []InstanceDatabase{
 		{Name: "shop_db", Kind: "orphan", Project: "shop", Addon: "db"},
 		{Name: "gone_db", Kind: "orphan", Project: "gone", Addon: "db"},
@@ -115,6 +118,7 @@ func TestMarkRetained(t *testing.T) {
 }
 
 func TestDeriveInstanceTenantState(t *testing.T) {
+	t.Parallel()
 	a := &kube.KusoAddon{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop-db", Labels: map[string]string{kube.LabelProject: "shop"}},
 		Spec:       kube.KusoAddonSpec{Project: "shop", UseInstanceAddon: "pg"},

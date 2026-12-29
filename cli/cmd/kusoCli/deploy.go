@@ -221,8 +221,8 @@ var serviceSetEnvOnly = map[string]bool{
 func setEnvImage(cmd *cobra.Command, project, service, env string) error {
 	var other []string
 	inherited := cmd.InheritedFlags()
-	cmd.Flags().Visit(func(f *pflag.Flag) {
-		if !serviceSetEnvOnly[f.Name] && inherited.Lookup(f.Name) == nil {
+	cmd.Flags().VisitAll(func(f *pflag.Flag) {
+		if f.Changed && !serviceSetEnvOnly[f.Name] && inherited.Lookup(f.Name) == nil {
 			other = append(other, "--"+f.Name)
 		}
 	})

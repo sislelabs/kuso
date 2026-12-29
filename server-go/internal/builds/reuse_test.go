@@ -39,6 +39,7 @@ func reuseBuild(name, svc string, created time.Time) *kube.KusoBuild {
 }
 
 func TestReuseKey(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	base := reuseBuild("lumber-web-x", "web", now)
 	baseKey, ok := reuseKey(base)
@@ -93,6 +94,7 @@ func TestReuseKey(t *testing.T) {
 }
 
 func TestReuseSource(t *testing.T) {
+	t.Parallel()
 	t0 := time.Now().Add(-time.Minute)
 	web := reuseBuild("lumber-web-x", "web", t0)
 	render := reuseBuild("lumber-render-x", "render", t0.Add(time.Second))
@@ -147,6 +149,7 @@ func TestReuseSource(t *testing.T) {
 }
 
 func TestCopyImage(t *testing.T) {
+	t.Parallel()
 	const ociManifest = "application/vnd.oci.image.manifest.v1+json"
 	const ociIndex = "application/vnd.oci.image.index.v1+json"
 	manifest := func(cfg string, layers ...string) []byte {
@@ -267,6 +270,7 @@ func seedSucceededJob(t *testing.T, s *Service, name string) {
 }
 
 func TestPoller_ReuseCopiesAndPromotesOwnImage(t *testing.T) {
+	t.Parallel()
 	t0 := time.Now().Add(-time.Minute)
 	web := reuseBuild("lumber-web-x", "web", t0)
 	web.Annotations[annPhase] = "succeeded"
@@ -300,6 +304,7 @@ func TestPoller_ReuseCopiesAndPromotesOwnImage(t *testing.T) {
 }
 
 func TestPoller_ReuseFallsBack(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		sourcePhase string
 		copyErr     error
@@ -352,6 +357,7 @@ func TestPoller_ReuseFallsBack(t *testing.T) {
 // must reach succeeded: the reuser keys readiness off the source's
 // Job-succeeded stamp, not its phase.
 func TestPoller_ReuseUnderSiblingHoldNoDeadlock(t *testing.T) {
+	t.Parallel()
 	t0 := time.Now().Add(-time.Minute)
 	web := reuseBuild("lumber-web-x", "web", t0)
 	web.Annotations[annPhase] = "running"
@@ -380,6 +386,7 @@ func TestPoller_ReuseUnderSiblingHoldNoDeadlock(t *testing.T) {
 // production image, nor another PR's preview; previews of the same PR
 // still share.
 func TestReuseSource_PreviewScope(t *testing.T) {
+	t.Parallel()
 	t0 := time.Now().Add(-time.Minute)
 	preview := func(name, svc, pr string, at time.Time) *kube.KusoBuild {
 		b := reuseBuild(name, svc, at)
@@ -407,6 +414,7 @@ func TestReuseSource_PreviewScope(t *testing.T) {
 // strictBuildSecrets decides whether DATABASE_URL is a build-arg, so images
 // built with and without it differ.
 func TestReuseSource_StrictBuildSecretsIsPartOfTheKey(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	loose, strict := reuseBuild("lumber-web-x", "web", now.Add(-time.Minute)), reuseBuild("lumber-worker-x", "worker", now)
 	strict.Spec.StrictBuildSecrets = true

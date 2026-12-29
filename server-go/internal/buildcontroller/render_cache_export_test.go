@@ -9,12 +9,15 @@ import (
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
+
+	"kuso/server/internal/testsh"
 )
 
 // The push leg of the build script, run against stub buildctl/wget: a
 // failure after the manifest push is a success only when the registry
 // serves the digest buildkit logged as pushed.
 func TestBuildScript_CacheExportFailureAfterPush(t *testing.T) {
+	t.Parallel()
 	script := renderBuildkitContainer(baseBuild(), "dockerfile", corev1.ResourceRequirements{}, testBuildkitHost).Args[0]
 	i := strings.Index(script, "{ buildctl \\")
 	if i < 0 {
@@ -29,9 +32,7 @@ func TestBuildScript_CacheExportFailureAfterPush(t *testing.T) {
 		t.Helper()
 		dir := t.TempDir()
 		stub := func(name, body string) {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			testsh.Stub(t, filepath.Join(dir, name), "#!/bin/sh\n"+body)
 		}
 		stub("buildctl", "cat <<'LOG'\n"+buildctlOut+"\nLOG\nexit "+strconv.Itoa(buildctlRC)+"\n")
 		stub("wget", "echo '  HTTP/1.1 200 OK' >&2\necho '  Docker-Content-Digest: "+servedDigest+"' >&2\n")

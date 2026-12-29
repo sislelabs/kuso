@@ -11,6 +11,7 @@ import (
 // release, so its output was stored with no env: `logs search --env
 // production` and the Logs tab never showed a failed migration's output.
 func TestPodEnvOfAReleaseHook(t *testing.T) {
+	t.Parallel()
 	s := &Shipper{envGroup: func(_ context.Context, _, cr string) string {
 		return map[string]string{"p-web-production": "production", "p-web-staging-production": "staging"}[cr]
 	}}

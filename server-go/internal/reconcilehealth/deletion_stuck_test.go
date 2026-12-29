@@ -16,6 +16,7 @@ import (
 
 // A deleted env held by a foreign finalizer hung its host and said nothing.
 func TestScan_ReportsDeletionHeldByFinalizer(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList", kube.GVREnvironments: "KusoEnvironmentList", kube.GVRAddons: "KusoAddonList",
 	})

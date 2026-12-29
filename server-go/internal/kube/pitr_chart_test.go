@@ -21,6 +21,7 @@ func renderedKind(t *testing.T, out, kind, name string) string {
 // Turning archiving on must not change the database's own objects: any
 // difference in the StatefulSet restarts it.
 func TestPITRChart_DatabaseUntouched(t *testing.T) {
+	t.Parallel()
 	for _, base := range [][]string{
 		{"version=16"}, {"version=18", "appRole=true"}, {"version=17", "tls=require", "podHardening=true", "backup.schedule=0 3 * * *"},
 	} {
@@ -48,6 +49,7 @@ func TestPITRChart_DatabaseUntouched(t *testing.T) {
 }
 
 func TestPITRChart_OnlySupportedShapes(t *testing.T) {
+	t.Parallel()
 	for _, sets := range [][]string{
 		{"version=15"}, {"version=19"}, {"version=latest"}, {"version=16", "ha=true"}, {"version=16", "useInstanceAddon=pg"}, {"version=16", "external.secretName=x"},
 	} {
@@ -63,6 +65,7 @@ func TestPITRChart_OnlySupportedShapes(t *testing.T) {
 // A restored addon's pod template may depend only on what its own spec
 // stamps: a release's backup image or other settings must not restart it.
 func TestPITRChart_RestoreTemplateIsStable(t *testing.T) {
+	t.Parallel()
 	base := []string{"version=16", "restoreFrom.id=r", "restoreFrom.image=img@sha256:1", "restoreFrom.keySecret=k", "restoreFrom.s3Secret=s"}
 	a := renderedKind(t, helmTemplateAddon(t, "postgres", base...), "StatefulSet", "test-addon")
 	b := renderedKind(t, helmTemplateAddon(t, "postgres", append(base, "backup.image=other:v9", "backup.schedule=0 3 * * *", "backup.bucket=zzz", "backup.pitr.enabled=true")...), "StatefulSet", "test-addon")

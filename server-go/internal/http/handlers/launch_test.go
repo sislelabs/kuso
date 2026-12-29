@@ -40,6 +40,7 @@ func (f *fakeRepo) ReadFile(_ context.Context, _, _, p, _ string) (string, error
 // A repo URL alone is read through the remote: the service directory,
 // the nested directories that matter, and only the files the planner uses.
 func TestLaunchPlanFromRepoURL(t *testing.T) {
+	t.Parallel()
 	repo := &fakeRepo{
 		dirs: map[string][]string{
 			"app":        {"package.json", "prisma/", "README.md", "src/"},

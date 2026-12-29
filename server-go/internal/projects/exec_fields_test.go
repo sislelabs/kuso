@@ -17,6 +17,7 @@ import (
 // masked build args); only a real change to an execution-bearing field
 // may count, or every editor save of an unrelated field would 403.
 func TestExecPatchFields_OnlyRealChanges(t *testing.T) {
+	t.Parallel()
 	cur := &kube.KusoServiceSpec{
 		Image:     &kube.KusoImage{Repository: "ghcr.io/acme/web", Tag: "latest"},
 		BuildArgs: map[string]string{"TOKEN": "abc"},
@@ -49,6 +50,7 @@ func TestExecPatchFields_OnlyRealChanges(t *testing.T) {
 // a service's secrets run with. A redacted or reformatted echo of the
 // stored repo isn't a change.
 func TestExecPatchFields_Repo(t *testing.T) {
+	t.Parallel()
 	cur := &kube.KusoServiceSpec{
 		Repo:       &kube.KusoRepoRef{URL: "https://bot:tok@github.com/acme/web.git", DefaultBranch: "main", Path: "apps/web"},
 		Dockerfile: "Dockerfile",
@@ -84,6 +86,7 @@ func TestExecPatchFields_Repo(t *testing.T) {
 // Env names that load or choose code are exec fields; ordinary app
 // config must stay editor-writable.
 func TestIsExecEnvName(t *testing.T) {
+	t.Parallel()
 	for name, want := range map[string]bool{
 		"NODE_OPTIONS": true, "node_options": true, "JAVA_TOOL_OPTIONS": true,
 		"LD_PRELOAD": true, "BASH_ENV": true, "PYTHONSTARTUP": true,
@@ -133,6 +136,7 @@ func TestRevisionExecFields(t *testing.T) {
 }
 
 func TestExecEnvSetFields(t *testing.T) {
+	t.Parallel()
 	ref := map[string]any{"secretKeyRef": map[string]any{"name": "a-conn", "key": "K"}}
 	cur := []kube.KusoEnvVar{
 		{Name: "NODE_OPTIONS", Value: "--max-old-space-size=512"},
@@ -161,6 +165,7 @@ func TestExecEnvSetFields(t *testing.T) {
 }
 
 func TestHasEnvExpansion(t *testing.T) {
+	t.Parallel()
 	for v, want := range map[string]bool{
 		"": false, "$": false, "a$": false, "$HOME": false, "${HOME}": false, "$(": false, "$(open": false,
 		"$$(X)": false, "$$$$(X)": false, "a)$(": false, "p@$$w0rd": false,
@@ -174,6 +179,7 @@ func TestHasEnvExpansion(t *testing.T) {
 
 // SEC-R2-5: a blind writer may not splice or publish a secret.
 func TestExecEnvSetFields_SecretExposure(t *testing.T) {
+	t.Parallel()
 	ref := func(name, key string) map[string]any {
 		return map[string]any{"secretKeyRef": map[string]any{"name": name, "key": key}}
 	}
@@ -273,6 +279,7 @@ func TestExecEnvSetFields_SecretExposure(t *testing.T) {
 }
 
 func TestExecSecretValueFields(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		name, value string
 		want        bool
@@ -288,6 +295,7 @@ func TestExecSecretValueFields(t *testing.T) {
 
 // Every host an addon's conn Secret carries next to a credential is one.
 func TestCredentialTargetsCoverAddonHosts(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob("../../../operator/helm-charts/kusoaddon/templates/*")
 	if err != nil || len(files) == 0 {
 		t.Fatalf("addon chart: %v", err)
@@ -316,6 +324,7 @@ func TestCredentialTargetsCoverAddonHosts(t *testing.T) {
 // SEC-2: create takes the same repo/branch/path/Dockerfile gate as PATCH,
 // measured against the project's default repo.
 func TestExecCreateFieldsRepoSource(t *testing.T) {
+	t.Parallel()
 	proj := &kube.KusoRepoRef{URL: "https://github.com/acme/app", DefaultBranch: "main", Path: "apps/web"}
 	repo := func(url, branch, path string) *CreateServiceRepo {
 		return &CreateServiceRepo{URL: url, DefaultBranch: branch, Path: path}
@@ -344,6 +353,7 @@ func TestExecCreateFieldsRepoSource(t *testing.T) {
 }
 
 func TestWithKeptCommands_PreviewSeed(t *testing.T) {
+	t.Parallel()
 	const seed = "PGPASSWORD=hunter2 npm run seed"
 	cur := &kube.KusoServiceSpec{Previews: &kube.KusoServicePreviews{Seed: seed}}
 	shown := RedactPreviews(cur.Previews).Seed

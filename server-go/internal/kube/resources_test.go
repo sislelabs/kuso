@@ -6,6 +6,7 @@ import (
 )
 
 func TestCheckResources(t *testing.T) {
+	t.Parallel()
 	type m = map[string]any
 	for name, tc := range map[string]struct {
 		res  m

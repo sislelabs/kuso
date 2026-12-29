@@ -22,6 +22,7 @@ func setProjectPassword(t *testing.T, d *Dispatcher, secret string) {
 // A password set (or cleared) after the event read the project, as late as
 // the moment the preview is written, still holds for that preview.
 func TestPreview_PasswordChangedWhileItIsBuilt(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, verb, before, after string
 		second                    bool
@@ -65,6 +66,7 @@ func TestPreview_PasswordChangedWhileItIsBuilt(t *testing.T) {
 
 // Reopened on another replica while the close is still tearing down.
 func TestTeardown_ReopenedMeanwhileKeepsTheClones(t *testing.T) {
+	t.Parallel()
 	d := e2eShapedDispatcher(t, nil)
 	rec := &recordingPreviewDB{}
 	d.PreviewDB = rec

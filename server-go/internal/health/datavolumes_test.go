@@ -9,6 +9,7 @@ import (
 )
 
 func TestDataVolumeAlert_WarnThenCriticalOnceEach(t *testing.T) {
+	t.Parallel()
 	steps := []struct {
 		pct int
 		sev string
@@ -33,6 +34,7 @@ func TestDataVolumeAlert_WarnThenCriticalOnceEach(t *testing.T) {
 }
 
 func TestDataVolumeTargets(t *testing.T) {
+	t.Parallel()
 	pod := func(ns, name string, labels map[string]string, phase corev1.PodPhase, claims ...string) corev1.Pod {
 		p := corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: name, Labels: labels},

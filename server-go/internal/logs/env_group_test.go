@@ -18,6 +18,7 @@ import (
 // `kuso logs lumber web --env staging` 404'd: the staging env lives on the
 // env-group clone web-staging as lumber-web-staging-production.
 func TestTail_EnvGroupResolvesToClone(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVREnvironments: "KusoEnvironmentList",
 	})

@@ -17,6 +17,7 @@ import (
 // any name, tables in the maintenance database, large objects) has to come
 // back, and an upgrade's read-only freeze must not.
 func TestPostgresBackupRestore_Docker(t *testing.T) {
+	t.Parallel()
 	docker := requireDocker(t)
 	image := testsh.BackupImage(t, docker)
 	const pgImage = "postgres:16-alpine"

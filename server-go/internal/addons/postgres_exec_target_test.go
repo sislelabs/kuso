@@ -14,6 +14,7 @@ import (
 // primary moves on failover (live: rs/hadb SQL browser 502, "pods rs-hadb-0
 // not found"). On CNPG pods psql must run as the postgres superuser.
 func TestPostgresExecTarget(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	pod := func(name string, labels map[string]string) *corev1.Pod {
 		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns", Labels: labels}}

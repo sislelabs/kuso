@@ -61,6 +61,7 @@ func (u *undoRecorder) RevertServiceSnapshot(_ context.Context, _, _ string, sna
 }
 
 func TestRevertRevisionUndoMode(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	start := time.Now().Add(-time.Hour).UTC()

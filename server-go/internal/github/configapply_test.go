@@ -12,6 +12,7 @@ import (
 )
 
 func TestApplyConfigFromRepo_SkipsWhenNoFile(t *testing.T) {
+	t.Parallel()
 	// fetch returns (nil, false, nil) for every path → not found.
 	called := false
 	fetch := func(ctx context.Context, owner, repo, ref, path string) ([]byte, bool, error) {
@@ -28,6 +29,7 @@ func TestApplyConfigFromRepo_SkipsWhenNoFile(t *testing.T) {
 }
 
 func TestApplyConfigFromRepo_RejectsProjectMismatch(t *testing.T) {
+	t.Parallel()
 	fetch := func(ctx context.Context, owner, repo, ref, path string) ([]byte, bool, error) {
 		return []byte("project: other\n"), true, nil
 	}
@@ -43,6 +45,7 @@ func TestApplyConfigFromRepo_RejectsProjectMismatch(t *testing.T) {
 }
 
 func TestApplyConfigFromRepo_AppliesMatchingFile(t *testing.T) {
+	t.Parallel()
 	fetch := func(ctx context.Context, owner, repo, ref, path string) ([]byte, bool, error) {
 		return []byte("project: proj\n"), true, nil
 	}
@@ -57,6 +60,7 @@ func TestApplyConfigFromRepo_AppliesMatchingFile(t *testing.T) {
 }
 
 func TestApplyConfigFromRepo_FallsBackToKusoYml(t *testing.T) {
+	t.Parallel()
 	// kuso.yaml absent, kuso.yml present → fetch is tried for both
 	// paths and the .yml content is applied.
 	var paths []string
@@ -84,6 +88,7 @@ func TestApplyConfigFromRepo_FallsBackToKusoYml(t *testing.T) {
 // already builds from (or the pushed repo); anything else would get an
 // arbitrary App-visible repo cloned into a build the pusher controls.
 func TestCheckConfigRepoBinding(t *testing.T) {
+	t.Parallel()
 	proj := &kube.KusoProject{Spec: kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/org/app"}}}
 	svc := unstructured.Unstructured{Object: map[string]any{
 		"spec": map[string]any{"repo": map[string]any{"url": "https://github.com/org/Worker.git"}},
@@ -113,6 +118,7 @@ func TestCheckConfigRepoBinding(t *testing.T) {
 // pushed repo builds that service; an image service, or a service on
 // another repo, needs `kuso apply` by a project admin.
 func TestCheckConfigExecChanges(t *testing.T) {
+	t.Parallel()
 	proj := &kube.KusoProject{Spec: kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/org/app"}}}
 	worker := unstructured.Unstructured{Object: map[string]any{
 		"metadata": map[string]any{"name": "p-worker"},
@@ -214,6 +220,7 @@ func TestCheckConfigExecChanges(t *testing.T) {
 }
 
 func TestConfigPruneAllowed(t *testing.T) {
+	t.Parallel()
 	if configPruneAllowed(&kube.KusoProject{}) {
 		t.Error("prune must be off when configAsCode is unset")
 	}
@@ -226,6 +233,7 @@ func TestConfigPruneAllowed(t *testing.T) {
 // A push to a service's own repo may drop shared secret keys, not take ones
 // the service doesn't get yet: its code would then print them.
 func TestCheckConfigExecChanges_SharedKeys(t *testing.T) {
+	t.Parallel()
 	proj := &kube.KusoProject{Spec: kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/org/app"}}}
 	svc := func(name string, sp map[string]any) unstructured.Unstructured {
 		return unstructured.Unstructured{Object: map[string]any{"metadata": map[string]any{"name": "p-" + name}, "spec": sp}}
@@ -258,6 +266,7 @@ func TestCheckConfigExecChanges_SharedKeys(t *testing.T) {
 // Even with every service built from the pushed repo, a push can't do what
 // the API keeps for admins: a public port, a quota, a new pooler host.
 func TestCheckConfigExecChanges_AdminSettings(t *testing.T) {
+	t.Parallel()
 	proj := &kube.KusoProject{Spec: kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/org/app"}}}
 	change := func(res, field string) []spec.ExecChange {
 		return []spec.ExecChange{{Resource: res, Fields: []string{field}}}

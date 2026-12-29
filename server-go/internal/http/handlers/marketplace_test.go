@@ -19,6 +19,7 @@ func mktRouter() *chi.Mux {
 }
 
 func TestMarketplace_List(t *testing.T) {
+	t.Parallel()
 	req := httptest.NewRequest(http.MethodGet, "/api/marketplace", nil)
 	w := httptest.NewRecorder()
 	mktRouter().ServeHTTP(w, req)
@@ -47,6 +48,7 @@ func TestMarketplace_List(t *testing.T) {
 }
 
 func TestMarketplace_Get_OK(t *testing.T) {
+	t.Parallel()
 	req := httptest.NewRequest(http.MethodGet, "/api/marketplace/uptime-kuma", nil)
 	w := httptest.NewRecorder()
 	mktRouter().ServeHTTP(w, req)
@@ -72,6 +74,7 @@ func TestMarketplace_Get_OK(t *testing.T) {
 }
 
 func TestMarketplace_Icon_OK(t *testing.T) {
+	t.Parallel()
 	req := httptest.NewRequest(http.MethodGet, "/api/marketplace/uptime-kuma/icon", nil)
 	w := httptest.NewRecorder()
 	mktRouter().ServeHTTP(w, req)
@@ -87,6 +90,7 @@ func TestMarketplace_Icon_OK(t *testing.T) {
 }
 
 func TestMarketplace_Render_OK(t *testing.T) {
+	t.Parallel()
 	payload := `{"project":"mysite","answers":{"host":"mysite.example.com"}}`
 	req := httptest.NewRequest(http.MethodPost, "/api/marketplace/uptime-kuma/render", strings.NewReader(payload))
 	w := httptest.NewRecorder()
@@ -112,6 +116,7 @@ func TestMarketplace_Render_OK(t *testing.T) {
 // TestMarketplace_ErrorStatuses: unknown apps 404 on every route, and a
 // render missing a required answer is a 400.
 func TestMarketplace_ErrorStatuses(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, method, path, body string
 		want                     int

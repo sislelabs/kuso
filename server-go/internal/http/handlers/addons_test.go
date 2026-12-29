@@ -11,6 +11,7 @@ import (
 // field here silently reverts users to sslmode=disable (the preview-DB
 // cloner had exactly this bug class).
 func TestApiv1AddonMappingsCarryTLS(t *testing.T) {
+	t.Parallel()
 	create := apiv1CreateAddonToDomain(apiv1.CreateAddonRequest{
 		Name: "pg", Kind: "postgres", TLS: "require",
 	})
@@ -33,6 +34,7 @@ func TestApiv1AddonMappingsCarryTLS(t *testing.T) {
 // all — the CLI reported success, but the addon wasn't external, so
 // resync-external rejected it and no service ever saw the credentials.
 func TestApiv1AddonMappingsCarryExternalCredentials(t *testing.T) {
+	t.Parallel()
 	create := apiv1CreateAddonToDomain(apiv1.CreateAddonRequest{
 		Name: "psdb", Kind: "postgres",
 		ExternalCredentials: map[string]string{

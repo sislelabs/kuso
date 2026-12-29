@@ -22,6 +22,7 @@ func hasLink(ev notify.Event, label, url string) bool {
 // backups page and, when every failing addon is in one project, the
 // project.
 func TestFailedEvent_AddonCard(t *testing.T) {
+	t.Parallel()
 	last := time.Date(2026, 9, 1, 3, 0, 0, 0, time.UTC)
 	ev := failedEvent(unhealthyReport{
 		backupOK: true, gcOK: true,
@@ -67,6 +68,7 @@ func TestFailedEvent_AddonCard(t *testing.T) {
 }
 
 func TestFailedEvent_ControlPlaneAndCap(t *testing.T) {
+	t.Parallel()
 	var many []AddonBackupStatus
 	for i := 0; i < maxAddonLines+3; i++ {
 		many = append(many, AddonBackupStatus{Addon: "p-x", Project: "p", Detail: "d"})
@@ -96,6 +98,7 @@ func TestFailedEvent_ControlPlaneAndCap(t *testing.T) {
 }
 
 func TestRecoveredEvent(t *testing.T) {
+	t.Parallel()
 	ev := recoveredEvent()
 	if ev.Title != "✓ Backups healthy again" || ev.Type != notify.EventBackupOK || ev.Severity != "info" {
 		t.Errorf("recovered = %+v", ev)

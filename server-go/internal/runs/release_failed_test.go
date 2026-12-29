@@ -21,6 +21,7 @@ import (
 // Job, so it waited out its timeout plus jobLostGrace while `run -f` and
 // MCP wait sat silent. It fails on the next tick with the release's reason.
 func TestTickFailsRunWhoseReleaseFailed(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRRuns: "KusoRunList", kube.GVRProjects: "KusoProjectList",
 	})

@@ -83,6 +83,7 @@ func (c *captureEmitter) with(a notify.Audience) []notify.Event {
 }
 
 func TestSweepDue(t *testing.T) {
+	t.Parallel()
 	at := func(h int) time.Time { return time.Date(2026, 11, 4, h, 5, 0, 0, time.UTC) }
 	cases := []struct {
 		now  time.Time
@@ -108,6 +109,7 @@ func TestSweepDue(t *testing.T) {
 // BLD-3: after a late first sweep the schedule must settle on the
 // configured hour the next day and stay there, for early hours too.
 func TestSweepDue_SettlesOnTheHour(t *testing.T) {
+	t.Parallel()
 	for _, hour := range []int{0, 2, 3, 4, 22} {
 		start := time.Date(2026, 11, 1, 22, 0, 0, 0, time.UTC)
 		last := start
@@ -147,6 +149,7 @@ func sweepCluster() fakeCluster {
 }
 
 func TestSweep_QueuesStaleDigestsOfEnabledOwners(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	if err := d.SetVulnPolicy(ctx, "shop", "off", ModeOff); err != nil {
@@ -215,6 +218,7 @@ func finishScan(t *testing.T, d *db.DB, digest string, fs []db.VulnFinding) {
 }
 
 func TestAlertNew_OncePerOwnerAndVuln(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	now := time.Now()
@@ -274,6 +278,7 @@ func TestAlertNew_OncePerOwnerAndVuln(t *testing.T) {
 
 // Seventeen addons on one image were seventeen cards.
 func TestAlertNew_SharedImageIsOneCard(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	var imgs []db.VulnImage
@@ -317,6 +322,7 @@ func TestAlertNew_SharedImageIsOneCard(t *testing.T) {
 }
 
 func TestAlertNew_WaitsForOwnersActiveScans(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	if err := d.UpsertVulnImages(ctx, []db.VulnImage{
@@ -348,6 +354,7 @@ func TestAlertNew_WaitsForOwnersActiveScans(t *testing.T) {
 }
 
 func TestOnScanFailed_FirstFailureInARowOnly(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	em := &captureEmitter{}
@@ -378,6 +385,7 @@ func TestOnScanFailed_FirstFailureInARowOnly(t *testing.T) {
 }
 
 func TestPruneVulnInventory_DropsGoneImagesAndTheirNotified(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	now := time.Now()
@@ -459,6 +467,7 @@ func drainQueue(t *testing.T, s *Sweeper, fail map[string]bool, fs []db.VulnFind
 var critFinding = []db.VulnFinding{{VulnID: "CVE-OLD", PkgName: "openssl", Severity: "CRITICAL", FixedVersion: "3"}}
 
 func TestFirstSweep_BaselinesSilently(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	em := &captureEmitter{}
@@ -512,6 +521,7 @@ func TestFirstSweep_BaselinesSilently(t *testing.T) {
 
 // The alert pass and the database don't share a clock.
 func TestFirstSweep_AlertsWithTheServerClockAhead(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	em := &captureEmitter{}
@@ -540,6 +550,7 @@ func TestFirstSweep_AlertsWithTheServerClockAhead(t *testing.T) {
 }
 
 func TestFirstSweep_BaselineSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	st := db.DefaultVulnScanSettings()
@@ -569,6 +580,7 @@ func TestFirstSweep_BaselineSurvivesRestart(t *testing.T) {
 }
 
 func TestFirstSweep_CrashBeforeRecordingStaysBaseline(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	em := &captureEmitter{}

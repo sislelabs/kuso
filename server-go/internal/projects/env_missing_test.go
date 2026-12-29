@@ -14,6 +14,7 @@ import (
 // Every write addressed to one env says the env doesn't exist (or is going
 // away) instead of failing as a server error or reporting success.
 func TestEnvWritesRefuseAMissingOrDeletedEnv(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := metav1.NewTime(time.Now())
 	s := fakeService(t,

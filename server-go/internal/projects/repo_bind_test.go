@@ -10,6 +10,7 @@ import (
 // Sending the repo again is how a user accepts a new repository that took
 // the name of the one kuso knew.
 func TestSavingTheRepoAcceptsWhatHasTheNameNow(t *testing.T) {
+	t.Parallel()
 	const url = "https://github.com/acme/web"
 	bound := map[string]string{kube.AnnotationGithubRepo: "acme/web#7", "other": "kept"}
 	proj := seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: url, DefaultBranch: "main"}})

@@ -12,6 +12,7 @@ import (
 
 // S-6: the URL reaches curl's argv.
 func TestProjectCronURL(t *testing.T) {
+	t.Parallel()
 	for u, ok := range map[string]bool{
 		"https://example.com/x?a=b": true, " http://10.0.0.1:8080/ ": true, "HTTPS://example.com": true,
 		"-K/proc/self/environ": false, "file:///etc/passwd": false, "example.com": false, "https://": false, "gopher://x/": false,

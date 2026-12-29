@@ -36,6 +36,7 @@ func onlyCrash(t *testing.T, h *crashHarness) notify.Event {
 // tag hint, not "Crashing… check the registry credentials". BackOff's
 // own message has no cause, so it comes from the pod's Failed event.
 func TestPullFailure_MissingTagWhileOldServes(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	ctx := context.Background()
 	if _, err := h.cs.CoreV1().Events(testNS).Create(ctx, &corev1.Event{
@@ -60,6 +61,7 @@ func TestPullFailure_MissingTagWhileOldServes(t *testing.T) {
 }
 
 func TestPullFailure_UnauthorizedNamesCredentials(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	h.tick(t, pullingPod("api-new", "ErrImagePull",
 		`failed to pull and unpack image "ghcr.io/acme/api:v3": failed to authorize: 403 Forbidden`, "ghcr.io/acme/api:v3"))
@@ -73,6 +75,7 @@ func TestPullFailure_UnauthorizedNamesCredentials(t *testing.T) {
 }
 
 func TestPullFailure_CrashLoopStillSaysCrashing(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	h.tick(t, svcPod("api-new", "CrashLoopBackOff"))
 	if e := onlyCrash(t, h); !strings.HasPrefix(e.Title, "✗ Crashing · ") {

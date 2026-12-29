@@ -14,6 +14,7 @@ import (
 // kuso stores no empty variables: one in the file is left out, and the plan
 // says so.
 func TestPlan_WarnsAboutEmptyEnv(t *testing.T) {
+	t.Parallel()
 	k, ns := fakeKube(t, seedProject("shop"))
 	for _, v := range []string{`''`, ``, `{value: ""}`, `{}`} {
 		f, err := Parse([]byte("project: shop\nservices:\n  - name: web\n    env:\n      A: '0'\n      B: {secret: true}\n      C: {generate: hex16}\n      DEBUG: " + v + "\n"))
@@ -36,6 +37,7 @@ func TestPlan_WarnsAboutEmptyEnv(t *testing.T) {
 // An empty literal some other writer left on the CR must not make the export
 // a file apply refuses.
 func TestExport_EmptyLiteralRoundTrips(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	k, ns := fakeKube(t, seedProject("shop"), typedPlanSeed(kube.GVRServices, "KusoService", "shop-web", &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop-web", Namespace: "kuso"},

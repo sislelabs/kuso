@@ -34,6 +34,7 @@ func seedRepoToken(t *testing.T, svc *Service) {
 }
 
 func TestCommitStatus_GitLabBuildPostsWithTheStoredToken(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t,
 		seedProject("shop", "main", glRepoURL, 0),
 		seedProductionEnv("shop", "web"),
@@ -66,6 +67,7 @@ func (f *fakeGitLabCI) CheckGitLabCI(_ context.Context, repoURL, token, sha stri
 }
 
 func TestCreate_WaitForCI_GitLabWebhookBuildIsHeld(t *testing.T) {
+	t.Parallel()
 	s := &kube.KusoService{}
 	s.Name, s.Namespace = "shop-web", "kuso"
 	s.Spec = kube.KusoServiceSpec{Project: "shop", WaitForCI: true,
@@ -83,6 +85,7 @@ func TestCreate_WaitForCI_GitLabWebhookBuildIsHeld(t *testing.T) {
 }
 
 func TestCIGate_GitLab(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		verdict   CIVerdict
 		err       error

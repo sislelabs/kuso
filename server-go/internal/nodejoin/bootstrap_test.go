@@ -6,6 +6,7 @@ import (
 )
 
 func TestBuildInstallCommand_StableLabelOrder(t *testing.T) {
+	t.Parallel()
 	// Iterating a map in Go is non-deterministic. We sort label keys
 	// internally so the same input always produces the same output —
 	// otherwise tests, audit logs, and replay debugging are noisy.
@@ -23,6 +24,7 @@ func TestBuildInstallCommand_StableLabelOrder(t *testing.T) {
 }
 
 func TestBuildInstallCommand_LabelsAndNodeName(t *testing.T) {
+	t.Parallel()
 	cmd := BuildInstallCommand("https://kp:6443", "secret", map[string]string{
 		"region": "eu",
 		"tier":   "premium",
@@ -48,6 +50,7 @@ func TestBuildInstallCommand_LabelsAndNodeName(t *testing.T) {
 }
 
 func TestBuildInstallCommand_NoLabels(t *testing.T) {
+	t.Parallel()
 	exec := BuildAgentExec(nil, "")
 	if exec != "agent" {
 		t.Errorf("expected bare 'agent' exec arg, got %q", exec)
@@ -59,6 +62,7 @@ func TestBuildInstallCommand_NoLabels(t *testing.T) {
 }
 
 func TestBuildInstallCommand_LabelEscaping(t *testing.T) {
+	t.Parallel()
 	// A malicious label value with a single quote must be escaped so
 	// the install pipe doesn't get hijacked. shEscape doubles single
 	// quotes via the standard '\''\''' shell idiom — assert against
@@ -78,6 +82,7 @@ func TestBuildInstallCommand_LabelEscaping(t *testing.T) {
 }
 
 func TestBuildOneLiner_TrimsTrailingSlash(t *testing.T) {
+	t.Parallel()
 	got := BuildOneLiner("https://kuso.example.com/", "abc123")
 	want := "curl -fsSL https://kuso.example.com/bootstrap?token=abc123 | sudo sh"
 	if got != want {
@@ -86,6 +91,7 @@ func TestBuildOneLiner_TrimsTrailingSlash(t *testing.T) {
 }
 
 func TestRenderScript_RequiresParams(t *testing.T) {
+	t.Parallel()
 	if _, err := RenderScript(ScriptParams{}); err == nil {
 		t.Errorf("expected error for empty params")
 	}
@@ -98,6 +104,7 @@ func TestRenderScript_RequiresParams(t *testing.T) {
 }
 
 func TestRenderScript_BakesParams(t *testing.T) {
+	t.Parallel()
 	s, err := RenderScript(ScriptParams{
 		PublicURL: "https://kuso.example.com",
 		JTI:       "abc123",
@@ -132,6 +139,7 @@ func TestRenderScript_BakesParams(t *testing.T) {
 }
 
 func TestGenerateJTI_Unique(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	for i := 0; i < 100; i++ {
 		jti, err := GenerateJTI()
@@ -149,6 +157,7 @@ func TestGenerateJTI_Unique(t *testing.T) {
 }
 
 func TestMergeFactLabels_OperatorWins(t *testing.T) {
+	t.Parallel()
 	got := MergeFactLabels(
 		map[string]string{
 			"region": "eu-west", // operator override
@@ -183,6 +192,7 @@ func TestMergeFactLabels_OperatorWins(t *testing.T) {
 }
 
 func TestMergeFactLabels_EmptyFactsDropped(t *testing.T) {
+	t.Parallel()
 	got := MergeFactLabels(nil, RegisterRequest{Arch: "", CloudProvider: ""})
 	if len(got) != 0 {
 		t.Errorf("empty facts should produce empty labels: %v", got)

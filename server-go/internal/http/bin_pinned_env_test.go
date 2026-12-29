@@ -10,6 +10,7 @@ import (
 // An environment that keeps its own stopped setting doesn't stop with its
 // service, so the bin has to stop it, and a restore has to start it again.
 func TestRecycleBinStopsEnvironmentsThatKeepTheirOwnStopped(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{"/api/projects/alpha/services/web", "/api/projects/alpha?confirm=alpha"} {
 		t.Run(path, func(t *testing.T) {
 			g, _, bin := binRig(t)

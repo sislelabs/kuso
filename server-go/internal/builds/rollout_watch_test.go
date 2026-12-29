@@ -80,6 +80,7 @@ func (f *rolloutFixture) pod(tag string, readyAfter time.Duration, waiting strin
 }
 
 func TestRolloutWatch_DeployedOnceItServes(t *testing.T) {
+	t.Parallel()
 	f := newRolloutFixture(t)
 	if len(f.em.events) != 0 {
 		t.Fatalf("said at promotion: %+v", f.em.events)
@@ -100,6 +101,7 @@ func TestRolloutWatch_DeployedOnceItServes(t *testing.T) {
 // The reviewer's repro: the app starts, then crashes; then a fixed config
 // lets the same version serve.
 func TestRolloutWatch_NotServingThenCorrected(t *testing.T) {
+	t.Parallel()
 	f := newRolloutFixture(t)
 	f.pods = []*corev1.Pod{f.pod("t1", -1, "CrashLoopBackOff")}
 	got := f.at(time.Minute)
@@ -118,6 +120,7 @@ func TestRolloutWatch_NotServingThenCorrected(t *testing.T) {
 // A failure in several envs names them all, so one of them deploying later
 // doesn't close it (db.deployedLater).
 func TestRolloutWatch_NotServingNamesEveryEnv(t *testing.T) {
+	t.Parallel()
 	f := newRolloutFixture(t)
 	if _, err := f.p.Svc.Kube.CreateKusoEnvironment(context.Background(), "kuso", promoEnv("staging", "main", "t1", "b1")); err != nil {
 		t.Fatal(err)
@@ -130,6 +133,7 @@ func TestRolloutWatch_NotServingNamesEveryEnv(t *testing.T) {
 
 // Operator down: the old pods keep serving the old version.
 func TestRolloutWatch_NeverRolledOut(t *testing.T) {
+	t.Parallel()
 	f := newRolloutFixture(t)
 	f.pods = []*corev1.Pod{f.pod("t0", 0, "")}
 	if got := f.at(9 * time.Minute); len(got) != 0 {
@@ -146,6 +150,7 @@ func TestRolloutWatch_NeverRolledOut(t *testing.T) {
 // Asleep or stopped: nothing runs the version, so the card says so instead
 // of "Deployed". Replaced by a later build: that one's card is the news.
 func TestRolloutWatch_AsleepAndSuperseded(t *testing.T) {
+	t.Parallel()
 	for name, mut := range map[string]func(*kube.KusoEnvironment){
 		"asleep":     func(e *kube.KusoEnvironment) { e.Spec.SetReplicaCount(0) },
 		"stopped":    func(e *kube.KusoEnvironment) { e.Spec.Stopped = true },
@@ -174,6 +179,7 @@ func TestRolloutWatch_AsleepAndSuperseded(t *testing.T) {
 // it (or sleep parks it). That is no recovery; only a Ready pod of the new
 // image is.
 func TestRolloutWatch_StoppingAFailureIsNoCorrection(t *testing.T) {
+	t.Parallel()
 	for name, mut := range map[string]func(*kube.KusoEnvironment){
 		"stopped": func(e *kube.KusoEnvironment) { e.Spec.Stopped = true },
 		"asleep":  func(e *kube.KusoEnvironment) { e.Spec.SetReplicaCount(0) },

@@ -10,6 +10,7 @@ import (
 
 // Naming something that isn't there is a 4xx, not a success.
 func TestMissingTargetsAreRefused(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	if _, err := d.ExecContext(t.Context(), `TRUNCATE "ErrorEvent", "Revision"`); err != nil {
 		t.Fatal(err)

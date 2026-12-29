@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -23,6 +24,7 @@ import (
 // Two projects in two namespaces can own an env of the same name: one's
 // crash loop must not colour the other.
 func TestRollupStateIgnoresOtherNamespaces(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList", kube.GVREnvironments: "KusoEnvironmentList",
 		kube.GVRAddons: "KusoAddonList", kube.GVRBuilds: "KusoBuildList", kube.GVRCrons: "KusoCronList", kube.GVRRuns: "KusoRunList",
@@ -58,6 +60,7 @@ func TestRollupStateIgnoresOtherNamespaces(t *testing.T) {
 // With metrics-server down, every env of a describe used to issue its own
 // failing LIST.
 func TestFetchNsMetrics_FailureIsCached(t *testing.T) {
+	t.Parallel()
 	gvr := schema.GroupVersionResource{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "pods"}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{gvr: "PodMetricsList"})
@@ -79,6 +82,7 @@ func TestFetchNsMetrics_FailureIsCached(t *testing.T) {
 // passes them in; no namespace LIST is issued, not even when the caller's
 // own fetch failed.
 func TestFetchNsMetrics_UsesTheCallersMetrics(t *testing.T) {
+	t.Parallel()
 	gvr := schema.GroupVersionResource{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "pods"}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{gvr: "PodMetricsList"})
@@ -102,21 +106,28 @@ func TestFetchNsMetrics_UsesTheCallersMetrics(t *testing.T) {
 }
 
 func TestEventCacheDropsExpiredEntries(t *testing.T) {
+	t.Parallel()
 	s := New(&kube.Client{Clientset: kubefake.NewSimpleClientset()}, "kuso")
 	for i := range 50 {
 		eventCache.Store(fmt.Sprintf("Failed/ns/gone-%d", i), eventCacheEntry{at: time.Now().Add(-2 * eventCacheTTL)})
 	}
 	s.pullFailure(context.Background(), "ns", "live")
+	// The cache is the package's: other tests' pods may be in it.
 	var left []any
-	eventCache.Range(func(k, _ any) bool { left = append(left, k); return true })
+	eventCache.Range(func(k, _ any) bool {
+		if strings.HasPrefix(k.(string), "Failed/ns/") {
+			left = append(left, k)
+		}
+		return true
+	})
 	if len(left) != 1 || left[0] != "Failed/ns/live" {
 		t.Errorf("event cache holds %v, want only the live pod", left)
 	}
-	eventCache.Clear()
 }
 
 // S-9: the drift poll (every 10s per open service) read the service live.
 func TestGetDrift_ReadsTheServiceFromTheInformer(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRKuso: "KusoList", kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList", kube.GVREnvironments: "KusoEnvironmentList",
 		kube.GVRAddons: "KusoAddonList", kube.GVRBuilds: "KusoBuildList", kube.GVRCrons: "KusoCronList", kube.GVRRuns: "KusoRunList",

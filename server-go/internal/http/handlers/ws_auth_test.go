@@ -13,6 +13,7 @@ import (
 // could open /ws/ routes on the viewer's session cookie. Browser upgrades
 // now need a one-time ticket bound to the path; the CLI keeps bearer.
 func TestAuthenticateWS(t *testing.T) {
+	t.Parallel()
 	iss, err := auth.NewIssuer("test-secret", time.Hour)
 	if err != nil {
 		t.Fatal(err)

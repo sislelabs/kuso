@@ -12,6 +12,7 @@ import (
 // A token limited to qa can find its own qa variable change by
 // ?env=qa and undo it; production keeps its variables.
 func TestEnvLimitedTokenUndoesItsEnvVarChange(t *testing.T) {
+	t.Parallel()
 	f := newEnvScopeFixture(t)
 	f.svc.RecordRevision = func(ctx context.Context, project, kind, name, summary string, snap []byte) {
 		if err := f.d.InsertRevision(ctx, db.Revision{Project: project, Kind: kind, Name: name, Summary: summary, Snapshot: snap}); err != nil {

@@ -31,6 +31,7 @@ func (b *blockingRunner) Run(ctx context.Context, _ string, _ *kube.KusoEnvironm
 // the loop heartbeats only between ticks, and liveness restarts the leader
 // long before a migration finishes.
 func TestReconcile_LongReleaseDoesNotBlockTick(t *testing.T) {
+	t.Parallel()
 	pending := &kube.KusoImage{Repository: "ghcr.io/x/y", Tag: "v2"}
 	kc := fakeKube(t, seedEnv("alpha-web-production", kube.KusoEnvironmentSpec{
 		Project: "alpha", Service: "alpha-web", Kind: "production",

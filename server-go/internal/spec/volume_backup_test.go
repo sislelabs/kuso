@@ -13,6 +13,7 @@ import (
 // A volume's backup settings survive export, parse and apply, and a kuso.yml
 // without them leaves the live ones alone.
 func TestVolumeBackup_YAMLRoundTrip(t *testing.T) {
+	t.Parallel()
 	zero := 0
 	want := &VolumeBackupSpec{Enabled: true, Schedule: "30 2 * * *", RetentionDays: &zero, StopDuring: true}
 	if got := exportVolumeBackup(&kube.KusoVolumeBackup{Enabled: true, Schedule: "30 2 * * *", RetentionDays: &zero, StopDuring: true}); !reflect.DeepEqual(got, want) {

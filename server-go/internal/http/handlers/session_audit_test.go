@@ -12,6 +12,7 @@ import (
 // A session's audit row must say which environment it reached and keep
 // the command's argument boundaries (exec-6).
 func TestSessionAuditRows(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	h := &TerminalWSHandler{Audit: &audit.Service{DB: d, Enabled: true}}
 	ctx := context.Background()

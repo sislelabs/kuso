@@ -35,6 +35,7 @@ func ruleEngine(t *testing.T) (d *db.DB, e *Engine, targets *[]string, down *boo
 }
 
 func TestRuleFiresAndResolvesOnceEventsCanBeRecorded(t *testing.T) {
+	t.Parallel()
 	d, e, targets, down := ruleEngine(t)
 	ctx := context.Background()
 	ticks := func(n int) {
@@ -65,6 +66,7 @@ func TestRuleFiresAndResolvesOnceEventsCanBeRecorded(t *testing.T) {
 }
 
 func TestLogMatchIsNotThrottledByAnEventThatWasLost(t *testing.T) {
+	t.Parallel()
 	d, e, _, down := ruleEngine(t)
 	mustCreateRule(t, d, db.AlertRule{ID: "r-log", Name: "panics", Enabled: true, Kind: db.AlertKindLogMatch, Project: "shop",
 		Query: "panic", ThresholdInt: i64(1), Severity: "error", ThrottleSeconds: 3600})
@@ -80,6 +82,7 @@ func TestLogMatchIsNotThrottledByAnEventThatWasLost(t *testing.T) {
 }
 
 func TestFiringRuleThatIsRemovedOrChangedClosesItsAlert(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for how, change := range map[string]func(*db.DB) error{
 		"delete":  func(d *db.DB) error { return d.DeleteAlertRule(ctx, "r-5xx") },
@@ -121,6 +124,7 @@ func TestFiringRuleThatIsRemovedOrChangedClosesItsAlert(t *testing.T) {
 }
 
 func TestRuleTurnedBackOnReportsWhatStillFires(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	d, e, targets, _ := ruleEngine(t)
 	*targets = []string{"shop-web-production"}
@@ -137,6 +141,7 @@ func TestRuleTurnedBackOnReportsWhatStillFires(t *testing.T) {
 }
 
 func TestAlertsOfRulesThatOnlyFireCloseOnceQuiet(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	fired := now.Add(-2 * time.Hour)
 	e := &Engine{evaluated: true}

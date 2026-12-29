@@ -176,6 +176,7 @@ func TestUpdateSettings_CreatesMissingCR(t *testing.T) {
 }
 
 func TestReload_RemovedSettingFallsBackToTheEnvironment(t *testing.T) {
+	t.Parallel()
 	s := newService(t, map[string]any{"kuso": map[string]any{
 		"shell": map[string]any{"disabled": true}, "console": map[string]any{"enabled": true}, "admin": map[string]any{"disabled": false},
 	}}, false)

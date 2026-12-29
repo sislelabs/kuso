@@ -3,6 +3,7 @@ package vulnscan
 import "testing"
 
 func TestFindingOrigin(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ typ, path, want string }{
 		{"ubuntu", "", OriginOS},
 		{"alpine", "", OriginOS},

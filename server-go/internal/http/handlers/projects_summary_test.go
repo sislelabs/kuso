@@ -135,6 +135,7 @@ func summaryResponse(t *testing.T, h *ProjectsHandler, claims *auth.Claims) []pr
 // leaves env values plaintext. No Kube wired → metrics fall through to
 // the zeros/"—" state with Envs still counted from the describe.
 func TestProjectsSummary_AdminShape(t *testing.T) {
+	t.Parallel()
 	fake := newSummaryFake()
 	h := &ProjectsHandler{Svc: fake, DB: nil, Logger: slog.Default(), Namespace: "kuso"}
 
@@ -180,6 +181,7 @@ func TestProjectsSummary_AdminShape(t *testing.T) {
 // per-project Describe masks. Checked on the raw body, not the decoded
 // DTO, so a re-added field would show up here.
 func TestProjectsSummary_NoEnvValuesOnTheWire(t *testing.T) {
+	t.Parallel()
 	fake := newSummaryFake()
 	h := &ProjectsHandler{Svc: fake, DB: nil, Logger: slog.Default(), Namespace: "kuso"}
 	for _, claims := range []*auth.Claims{
@@ -200,6 +202,7 @@ func TestProjectsSummary_NoEnvValuesOnTheWire(t *testing.T) {
 // conditions and release record; metadata keeps only the promoted-at
 // annotation.
 func TestProjectsSummary_SlimEnv(t *testing.T) {
+	t.Parallel()
 	envs := []kube.KusoEnvironment{{
 		ObjectMeta: metav1.ObjectMeta{Name: "e", Annotations: map[string]string{
 			kube.AnnPromotedAt: "2026-11-14T10:00:00Z", "kubectl.kubernetes.io/last-applied-configuration": "{...}",
@@ -228,6 +231,7 @@ func TestProjectsSummary_SlimEnv(t *testing.T) {
 // failing (kube blip, half-deleted project) must yield a name-only item
 // for that card, not blank the whole dashboard or 500.
 func TestProjectsSummary_DegradesBrokenProject(t *testing.T) {
+	t.Parallel()
 	fake := newSummaryFake()
 	fake.failDescribe["p2"] = true
 	h := &ProjectsHandler{Svc: fake, DB: nil, Logger: slog.Default(), Namespace: "kuso"}
@@ -253,6 +257,7 @@ func TestProjectsSummary_DegradesBrokenProject(t *testing.T) {
 // The degraded card used to serialize the raw CR, so a deploy token in
 // spec.defaultRepo.url reached any viewer while Describe was failing.
 func TestProjectsSummary_DegradedCardRedactsRepoCreds(t *testing.T) {
+	t.Parallel()
 	fake := newSummaryFake()
 	fake.projects[1].Spec.DefaultRepo = &kube.KusoRepoRef{URL: "https://deploy:gldt-secret@gitlab.com/g/app.git"}
 	fake.failDescribe["p2"] = true
@@ -273,6 +278,7 @@ func TestProjectsSummary_DegradedCardRedactsRepoCreds(t *testing.T) {
 // receive p1 only — the batched endpoint enforces the same tenancy
 // filter as GET /api/projects.
 func TestProjectsSummary_TenancyFilter(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "u1", "p1", db.ProjectRoleViewer)
 
@@ -303,6 +309,7 @@ func (s stubSummaryAddons) WithLiveStatus(l []kube.KusoAddon) []kube.KusoAddon {
 // Each card carries its addons' state, so Home and Health need no request per
 // project; a failed read is null, never "no addons".
 func TestProjectsSummary_Addons(t *testing.T) {
+	t.Parallel()
 	pg := kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: "p1-db"}}
 	pg.Spec.Project, pg.Spec.Kind, pg.Spec.Version = "p1", "postgres", "hunter2"
 	pg.Status = map[string]any{"state": "failing", "stateDetail": "No pods running", "conditions": []any{"x"}}
@@ -327,6 +334,7 @@ func TestProjectsSummary_Addons(t *testing.T) {
 // Home reads failed builds from the summary: only the newest build of the
 // branch production deploys counts, and not while a newer one runs.
 func TestProjectsSummary_FailedProductionBuild(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	h, fake, _ := newSummaryCacheRig(t)
 	h.DB = d

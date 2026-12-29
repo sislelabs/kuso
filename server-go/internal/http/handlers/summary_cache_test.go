@@ -64,6 +64,7 @@ func getSummary(h *ProjectsHandler, hdr map[string]string) *httptest.ResponseRec
 // Viewers share one build per project until something of that project
 // changes, and only its card is built again.
 func TestSummarySharedBetweenViewers(t *testing.T) {
+	t.Parallel()
 	h, fake, kc := newSummaryCacheRig(t)
 	var wg sync.WaitGroup
 	for range 20 {
@@ -101,6 +102,7 @@ func TestSummarySharedBetweenViewers(t *testing.T) {
 }
 
 func TestSummaryDegradedCardIsNotKept(t *testing.T) {
+	t.Parallel()
 	h, fake, _ := newSummaryCacheRig(t)
 	fake.failDescribe["p1"] = true
 	getSummary(h, nil)
@@ -112,6 +114,7 @@ func TestSummaryDegradedCardIsNotKept(t *testing.T) {
 }
 
 func TestSummaryETagAndGzip(t *testing.T) {
+	t.Parallel()
 	h, _, _ := newSummaryCacheRig(t)
 	plain := getSummary(h, nil)
 	etag := plain.Header().Get("ETag")

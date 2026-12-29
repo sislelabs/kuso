@@ -18,6 +18,7 @@ import (
 // A component of kuso that is gone, scaled to zero or has no ready pod is in
 // the report; the rest of the scan doesn't wait for the registry.
 func TestPlatformDownInReport(t *testing.T) {
+	t.Parallel()
 	zero := int32(0)
 	cs := fake.NewSimpleClientset(
 		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "kuso-registry", Namespace: "kuso"}, Spec: appsv1.DeploymentSpec{Replicas: &zero}},
@@ -50,6 +51,7 @@ func (p *hangingProber) ResolveTagDigest(ctx context.Context, _, _ string) (stri
 }
 
 func TestImageProbesGiveUpOnADeadRegistry(t *testing.T) {
+	t.Parallel()
 	h := &hangingProber{}
 	p := &imageProbes{ImageProber: h, timeout: time.Millisecond}
 	for range 50 {
@@ -63,6 +65,7 @@ func TestImageProbesGiveUpOnADeadRegistry(t *testing.T) {
 }
 
 func TestWorkloadMissing(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	env := &kube.KusoEnvironment{ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-production", Namespace: "kuso"},
 		Spec: kube.KusoEnvironmentSpec{Image: &kube.KusoImage{Repository: "r/web", Tag: "1"}}}

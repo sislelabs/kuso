@@ -34,6 +34,7 @@ import (
 // else gets sslmode=require — the conn Secret should never produce
 // a DSN that traverses untrusted network without TLS.
 func TestBuildAdminDSN(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		data map[string][]byte
@@ -137,6 +138,7 @@ func TestBuildAdminDSN(t *testing.T) {
 // the display fields, and that a malformed DSN returns clean zero
 // values (no partial leak via Sprintf-style fallback).
 func TestParseDSNDisplay(t *testing.T) {
+	t.Parallel()
 	host, port, user := parseDSNDisplay("postgres://kuso:hunter2@example.com:5432/db?sslmode=disable")
 	if host != "example.com" || port != "5432" || user != "kuso" {
 		t.Errorf("display: host=%q port=%q user=%q", host, port, user)
@@ -156,6 +158,7 @@ func TestParseDSNDisplay(t *testing.T) {
 var rfc1123 = regexp.MustCompile(`^[a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*$`)
 
 func TestAddonAndConnNames(t *testing.T) {
+	t.Parallel()
 	if got := addonCRName(); got != "kuso-instance-pg" {
 		t.Errorf("addonCRName() = %q, want kuso-instance-pg", got)
 	}
@@ -180,6 +183,7 @@ func TestAddonAndConnNames(t *testing.T) {
 // default. We default to `require` and reject `disable` outright for
 // non-local hosts; loopback and in-cluster DNS are left alone.
 func TestCoerceSSLMode(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name    string
 		in      string
@@ -280,6 +284,7 @@ func TestCoerceSSLMode_DoesNotLeakDSNOnParseError(t *testing.T) {
 // cluster PG serves many per-project users that rotate as projects opt in.
 // It also must carry a default backup schedule.
 func TestInstanceAddonSpec_EnablesAuthQueryPoolerAndBackup(t *testing.T) {
+	t.Parallel()
 	spec := instanceAddonSpec(ProvisionManagedRequest{
 		Size: "small", Version: "16", StorageSize: "20Gi", HA: false,
 	})
@@ -313,6 +318,7 @@ func TestInstanceAddonSpec_EnablesAuthQueryPoolerAndBackup(t *testing.T) {
 // We use a localhost DSN on a port nothing's listening on so pingDSN
 // errors fast (sub-second) and the test stays hermetic.
 func TestProbeRecordOnFailure(t *testing.T) {
+	t.Parallel()
 	s := &Service{Logger: slog.Default()}
 	// 127.0.0.1:1 is the unassigned-port convention; lib/pq's Open
 	// itself is lazy, but Ping errors immediately on connect refused.
@@ -333,6 +339,7 @@ func TestProbeRecordOnFailure(t *testing.T) {
 // future refactor that adds a new TLD or trims the .svc suffix logic
 // must update both sites or this fails loudly.
 func TestIsLocalHost(t *testing.T) {
+	t.Parallel()
 	local := []string{
 		"", "localhost", "127.0.0.1", "::1",
 		"db.kuso.svc", "db.kuso.svc.cluster.local", "any.cluster.local",
@@ -355,6 +362,7 @@ func TestIsLocalHost(t *testing.T) {
 
 // An HA server's volumes carry its cluster's label, not the chart's.
 func TestProvisionManaged_SeesRetainedHAData(t *testing.T) {
+	t.Parallel()
 	k := &kube.Client{
 		Dynamic: dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{kube.GVRAddons: "KusoAddonList"}),
 		Clientset: kubefake.NewSimpleClientset(&corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{
@@ -369,6 +377,7 @@ func TestProvisionManaged_SeesRetainedHAData(t *testing.T) {
 
 // The server said "ready" while no project could get a database on it.
 func TestPingDSN_NeedsAnAdmin(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")

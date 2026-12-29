@@ -127,6 +127,7 @@ func TestEvaluateNodeWithoutKubeFailsSafe(t *testing.T) {
 // is "<glyph> Alert · <rule name> · <scope>" and the rule's scope rides in
 // Extra (what AlertFired reads for the deep link + mute key).
 func TestAlertEvent(t *testing.T) {
+	t.Parallel()
 	r := &db.AlertRule{ID: "r1", Name: "5xx spike", Kind: "log_match", Project: "alpha", Service: "web", Severity: "warn"}
 	ev := alertEvent(r, "matched 12 times")
 	if ev.Title != "⚠ Alert · 5xx spike · alpha/web" {
@@ -239,6 +240,7 @@ func f64(v float64) *float64 { return &v }
 // locks the short→FQ service prefixing (rule says "web", LogLine rows
 // carry "proj-web" from the pod label).
 func TestTickFiresLogMatchAndThrottles(t *testing.T) {
+	t.Parallel()
 	d := openAlertsTestDB(t)
 	mustCreateRule(t, d, db.AlertRule{
 		ID: "r-logs", Name: "err spike", Enabled: true, Kind: db.AlertKindLogMatch,
@@ -270,6 +272,7 @@ func TestTickFiresLogMatchAndThrottles(t *testing.T) {
 //   - throttle expired + condition CLEARED       → stays quiet and
 //     does NOT restamp lastFiredAt (so a future breach fires promptly)
 func TestTickRearmsAfterThrottleExpiry(t *testing.T) {
+	t.Parallel()
 	d := openAlertsTestDB(t)
 	mustCreateRule(t, d, db.AlertRule{
 		ID: "r-logs", Name: "err spike", Enabled: true, Kind: db.AlertKindLogMatch,
@@ -315,6 +318,7 @@ func TestTickRearmsAfterThrottleExpiry(t *testing.T) {
 
 // TestTickSkipsDisabledRule: a breached but disabled rule never fires.
 func TestTickSkipsDisabledRule(t *testing.T) {
+	t.Parallel()
 	d := openAlertsTestDB(t)
 	mustCreateRule(t, d, db.AlertRule{
 		ID: "r-off", Name: "muted", Enabled: false, Kind: db.AlertKindLogMatch,
@@ -335,6 +339,7 @@ func TestTickSkipsDisabledRule(t *testing.T) {
 // TestTickBelowThresholdStaysQuiet: matches below the threshold don't
 // fire and don't consume the throttle.
 func TestTickBelowThresholdStaysQuiet(t *testing.T) {
+	t.Parallel()
 	d := openAlertsTestDB(t)
 	mustCreateRule(t, d, db.AlertRule{
 		ID: "r-quiet", Name: "quiet", Enabled: true, Kind: db.AlertKindLogMatch,
@@ -357,6 +362,7 @@ func TestTickBelowThresholdStaysQuiet(t *testing.T) {
 // healthy rule after it still fires. Rules are listed name-ASC, so
 // "aaa …" is evaluated first.
 func TestTickContinuesPastBrokenRule(t *testing.T) {
+	t.Parallel()
 	d := openAlertsTestDB(t)
 	mustCreateRule(t, d, db.AlertRule{
 		ID: "r-broken", Name: "aaa broken", Enabled: true, Kind: "from_the_future",
@@ -387,6 +393,7 @@ func TestTickContinuesPastBrokenRule(t *testing.T) {
 // guard (no divide-by-zero fire on a node metrics-server can't read),
 // and latest-sample-wins.
 func TestEvaluateNodeThresholds(t *testing.T) {
+	t.Parallel()
 	d := openAlertsTestDB(t)
 	ctx := context.Background()
 	cs := kubefake.NewSimpleClientset(

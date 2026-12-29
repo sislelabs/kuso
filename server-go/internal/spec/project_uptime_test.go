@@ -11,6 +11,7 @@ import (
 
 // A project re-created from `kuso export` must keep its uptime opt-out.
 func TestProjectUptime_ExportAndApply(t *testing.T) {
+	t.Parallel()
 	k, ns := fakeKube(t, typedPlanSeed(kube.GVRProjects, "KusoProject", "shop", &kube.KusoProject{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "kuso"},
 		Spec:       kube.KusoProjectSpec{Uptime: &kube.KusoProjectUptime{Disabled: true}},
@@ -45,6 +46,7 @@ func TestProjectUptime_ExportAndApply(t *testing.T) {
 
 // The preview gates round-trip through export and apply.
 func TestProjectPreviews_ExportAndApply(t *testing.T) {
+	t.Parallel()
 	k, ns := fakeKube(t, typedPlanSeed(kube.GVRProjects, "KusoProject", "shop", &kube.KusoProject{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "kuso"},
 		Spec:       kube.KusoProjectSpec{Previews: &kube.KusoPreviewsSpec{Enabled: true, SkipDrafts: true, RequireLabel: "preview"}},
@@ -76,6 +78,7 @@ func TestProjectPreviews_ExportAndApply(t *testing.T) {
 }
 
 func TestProjectBranchEnvs_ExportAndApply(t *testing.T) {
+	t.Parallel()
 	off := 0
 	k, ns := fakeKube(t, typedPlanSeed(kube.GVRProjects, "KusoProject", "shop", &kube.KusoProject{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "kuso"},

@@ -3,6 +3,7 @@ package kube
 import "testing"
 
 func TestIsBumpBranch(t *testing.T) {
+	t.Parallel()
 	for branch, want := range map[string]bool{
 		"renovate/next-15.x": true,
 		"renovate/":          false,

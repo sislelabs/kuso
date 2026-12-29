@@ -79,6 +79,7 @@ func TestComputeBackupKeys(t *testing.T) {
 // The watcher must alert on overdue keys (error when the control-plane key
 // is one of them) and clear once they are exported.
 func TestTick_UnexportedKeysAlert(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cpKey := backupKey("kuso", kube.ControlPlaneBackupKeySecret, 48*time.Hour, false)
 	cs := kubefake.NewSimpleClientset(

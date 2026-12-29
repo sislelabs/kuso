@@ -11,6 +11,7 @@ import (
 )
 
 func TestWriteDetectRuntimeErr_PassesGitHubStatusThrough(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		err  error
 		want int

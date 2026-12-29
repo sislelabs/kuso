@@ -20,6 +20,7 @@ import (
 // stopped the service and before it marked it. The row stays claimed, and the
 // dead server's lock stays behind.
 func TestRecycleBinDeleteCutShort(t *testing.T) {
+	t.Parallel()
 	const svc, item = "/api/projects/alpha/services/web-staging", "/api/projects/alpha/trash/service:web-staging"
 	setup := func(t *testing.T) (*envScopeRig, *trash.Service, string, func(int, string, string)) {
 		g, d, bin := binRig(t)
@@ -98,6 +99,7 @@ func TestRecycleBinDeleteCutShort(t *testing.T) {
 // TestRecycleBinPurgeSaysNothingWasDeleted: purging an item whose object was
 // restored since must not report success.
 func TestRecycleBinPurgeSaysNothingWasDeleted(t *testing.T) {
+	t.Parallel()
 	g, d, bin := binRig(t)
 	ctx := t.Context()
 	it := binDelete(t, g, g.session(t, "padmin", nil), "/api/projects/alpha/addons/db-qa?confirm=db-qa")
@@ -122,6 +124,7 @@ func TestRecycleBinPurgeSaysNothingWasDeleted(t *testing.T) {
 // TestRecycleBinSweepsLateCreates: what a create that raced the delete left
 // running goes into the bin with its parent, and comes back with it.
 func TestRecycleBinSweepsLateCreates(t *testing.T) {
+	t.Parallel()
 	type obj struct {
 		gvr        schema.GroupVersionResource
 		name, spec string

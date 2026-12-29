@@ -1,7 +1,6 @@
 package kube
 
 import (
-	"os/exec"
 	"slices"
 	"strings"
 	"testing"
@@ -14,10 +13,6 @@ const jsonSet = "json:"
 // public service in namespace kuso.
 func renderEnvWithIngress(t *testing.T, sets ...string) string {
 	t.Helper()
-	helmBin, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not found on PATH; skipping chart render test")
-	}
 	args := []string{
 		"template", "alpha-web-production", chartDir(t), "-n", "kuso",
 		"--set", "project=alpha", "--set", "service=web",
@@ -37,7 +32,7 @@ func renderEnvWithIngress(t *testing.T, sets ...string) string {
 	if !slices.Contains(sets, noTraefikCRDs) {
 		args = append(args, "--api-versions", "traefik.io/v1alpha1/Middleware")
 	}
-	out, err := exec.Command(helmBin, args...).CombinedOutput()
+	out, err := helmRun(t, args...)
 	if err != nil {
 		t.Fatalf("helm template failed: %v\n%s", err, out)
 	}

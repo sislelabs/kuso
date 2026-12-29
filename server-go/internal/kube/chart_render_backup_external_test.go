@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"kuso/server/internal/testsh"
 )
 
 // externalBackupScript renders the kusoaddon chart for an external postgres
@@ -114,9 +116,7 @@ func runExternalBackup(t *testing.T, script, pgIsReady, psql string, replace ...
 		"sleep":      "exit 0",
 	}
 	for name, body := range stubs {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testsh.Stub(t, filepath.Join(bin, name), "#!/bin/sh\n"+body+"\n")
 	}
 	// The script stages the dump in /tmp; parallel runs would race on it. One
 	// pass: on Linux the caller's own replacements hold /tmp/ paths too.

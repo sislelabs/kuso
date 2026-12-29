@@ -11,6 +11,7 @@ import (
 // production uses, the project's own or an external one, on every
 // environment, unless the environment already reads it.
 func TestProductionRuleAddonRefs(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		who, path, body string
 		refused         bool

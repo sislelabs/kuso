@@ -23,6 +23,7 @@ import (
 var errNotFoundFake = errors.New("fake: service not found")
 
 func TestApply_MaskedEnvOnUpdateResolvesToStoredValue(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{
 		existing: map[string]*kube.KusoService{
 			"api": {Spec: kube.KusoServiceSpec{EnvVars: []kube.KusoEnvVar{
@@ -71,6 +72,7 @@ func TestApply_MaskedEnvOnUpdateResolvesToStoredValue(t *testing.T) {
 }
 
 func TestApply_MaskedEnvOnUpdateWithNoStoredValueFailsEnvStep(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{
 		existing: map[string]*kube.KusoService{
 			// Stored service has NO literal for the masked key (one entry
@@ -111,6 +113,7 @@ func TestApply_MaskedEnvOnUpdateWithNoStoredValueFailsEnvStep(t *testing.T) {
 }
 
 func TestApply_MaskedEnvOnCreateRefusesCreate(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
 	f := &File{
@@ -142,6 +145,7 @@ func TestApply_MaskedEnvOnCreateRefusesCreate(t *testing.T) {
 }
 
 func TestApply_NoSentinelSkipsGetServiceRoundTrip(t *testing.T) {
+	t.Parallel()
 	// fp.existing is nil → GetService errors. A clean update (no
 	// sentinel anywhere) must never call it, so the apply succeeds.
 	fp := &fakeProjects{}

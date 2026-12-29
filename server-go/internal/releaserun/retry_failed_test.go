@@ -31,6 +31,7 @@ func finishJobsOnCreate(cs *fake.Clientset, cond batchv1.JobConditionType, msg s
 // A completed Job is still reused: re-deploying must not re-run
 // migrations that already applied.
 func TestRun_RetriesAFailedJobButReusesACompletedOne(t *testing.T) {
+	t.Parallel()
 	env := &kube.KusoEnvironment{
 		ObjectMeta: metav1.ObjectMeta{Name: "p-api-production", Namespace: "kuso"},
 		Spec:       kube.KusoEnvironmentSpec{Release: &kube.KusoReleaseSpec{Command: []string{"migrate"}, TimeoutSeconds: 5}},
@@ -75,6 +76,7 @@ func TestRun_RetriesAFailedJobButReusesACompletedOne(t *testing.T) {
 // the old repository must not satisfy the new one's release, or the new
 // image is promoted without its migration.
 func TestRun_SameTagDifferentRepositoryRunsAgain(t *testing.T) {
+	t.Parallel()
 	env := &kube.KusoEnvironment{
 		ObjectMeta: metav1.ObjectMeta{Name: "p-api-production", Namespace: "kuso"},
 		Spec:       kube.KusoEnvironmentSpec{Release: &kube.KusoReleaseSpec{Command: []string{"migrate"}, TimeoutSeconds: 5}},

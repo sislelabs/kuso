@@ -24,6 +24,7 @@ import (
 // <project>-shared secret and friends) must STILL be swept — they're not
 // helm-owned and orphan in the shared namespace otherwise.
 func TestDeleteProject_KeepsHelmOwnedConnSecrets(t *testing.T) {
+	t.Parallel()
 	const ns = "kuso"
 	scheme := runtime.NewScheme()
 	listKinds := map[schema.GroupVersionResource]string{
@@ -94,6 +95,7 @@ func TestDeleteProject_KeepsHelmOwnedConnSecrets(t *testing.T) {
 // clone's data goes with its env as everywhere else: a recreated project's
 // same-named env group would otherwise mount the old clone's PVC.
 func TestDeleteProject_NoPurgeReclaimsEnvCloneData(t *testing.T) {
+	t.Parallel()
 	const ns = "kuso"
 	scheme := runtime.NewScheme()
 	listKinds := map[schema.GroupVersionResource]string{

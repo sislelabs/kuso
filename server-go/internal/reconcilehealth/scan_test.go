@@ -178,6 +178,7 @@ func checkFixtureReport(t *testing.T, rep *Report) {
 
 // Before the cache: no informer, every read is a live list.
 func TestScan_LivePathReport(t *testing.T) {
+	t.Parallel()
 	dyn, cs := scanFixture(t)
 	s := &Scanner{Kube: &kube.Client{Dynamic: dyn, Clientset: cs}, Images: newProber(), RegistryHost: testRegistry}
 	rep, err := s.Scan(context.Background(), "kuso")
@@ -191,6 +192,7 @@ func TestScan_LivePathReport(t *testing.T) {
 // cache, not LIST every Secret payload from the apiserver, and the report
 // must be identical to the live-path one.
 func TestScan_CachedPathMatchesLiveWithoutListingSecrets(t *testing.T) {
+	t.Parallel()
 	dyn, cs := scanFixture(t)
 	live := &Scanner{Kube: &kube.Client{Dynamic: dyn, Clientset: cs}, Images: newProber(), RegistryHost: testRegistry}
 	want, err := live.Scan(context.Background(), "kuso")
@@ -226,6 +228,7 @@ func TestScan_CachedPathMatchesLiveWithoutListingSecrets(t *testing.T) {
 
 // One serial registry HEAD per env made the scan O(envs × RTT).
 func TestScan_ProbesImagesConcurrently(t *testing.T) {
+	t.Parallel()
 	dyn, cs := scanFixture(t)
 	p := newProber()
 	p.delay = 50 * time.Millisecond
@@ -243,6 +246,7 @@ func TestScan_ProbesImagesConcurrently(t *testing.T) {
 // Every open Health tab polls every 30s; repeated polls inside the TTL
 // must reuse one scan, and a failed scan must not be cached.
 func TestCachedScanner_ReusesReportWithinTTL(t *testing.T) {
+	t.Parallel()
 	dyn, cs := scanFixture(t)
 	p := newProber()
 	var mu sync.Mutex

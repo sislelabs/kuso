@@ -15,6 +15,7 @@ import (
 // r9:SL-10: a service value named like a key an addon provides replaces the
 // addon's in the pods, so it needs --force; a name of its own doesn't.
 func TestSetEnvVarRefusesToShadowAnAddonKey(t *testing.T) {
+	t.Parallel()
 	f := newEnvScopeFixture(t)
 	if _, err := f.k.Clientset.CoreV1().Secrets("kuso").Create(context.Background(), &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "p1-db-conn", Namespace: "kuso"},

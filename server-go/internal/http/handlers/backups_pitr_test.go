@@ -24,6 +24,7 @@ import (
 // Archive objects are not dumps: the dump list must not show them, they must
 // not make a dump series look dropped, and they go with a deleted addon.
 func TestPITRObjectsVersusDumps(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	m := newMemS3()
 	p := "alpha/alpha-db/"
@@ -71,6 +72,7 @@ func pitrRequest(t *testing.T, method, project, addon string, body any) *http.Re
 }
 
 func TestPITREndpoints(t *testing.T) {
+	t.Parallel()
 	a := func(name string, spec kube.KusoAddonSpec) *kube.KusoAddon {
 		return &kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: name, CreationTimestamp: metav1.NewTime(day1)}, Spec: spec}
 	}
@@ -146,6 +148,7 @@ func TestPITREndpoints(t *testing.T) {
 }
 
 func TestStripPITROnImport(t *testing.T) {
+	t.Parallel()
 	a := &kube.KusoAddon{
 		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{pitr.CleanupAnnotation: "pending", "keep": "1",
 			kube.AnnotationPGUpgrade: `{"phase":"starting","source":"other-db"}`, kube.AnnotationFrozenFor: "x"}},
@@ -161,6 +164,7 @@ func TestStripPITROnImport(t *testing.T) {
 }
 
 func TestPITRKeysAreNotRestorableDumps(t *testing.T) {
+	t.Parallel()
 	if pitr.IsArchiveKey("alpha/alpha-db/", stampKey("alpha/alpha-db/", time.Now())) {
 		t.Error("a dump reads as archive")
 	}

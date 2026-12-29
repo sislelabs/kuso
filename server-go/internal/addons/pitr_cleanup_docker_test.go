@@ -12,6 +12,7 @@ import (
 // Turning archiving off resets the WAL cap kuso wrote and leaves one the
 // user wrote, and the pg_hba line goes without disturbing the file.
 func TestPITRCleanup_Docker(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("KUSO_TEST_DOCKER") == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) to run it")
 	}

@@ -46,6 +46,7 @@ func seedCron(t *testing.T, g *envScopeRig, name, service, env, secret string) {
 // A token limited to qa reaches qa's crons, and no cron of production or
 // that mounts what production does.
 func TestEnvLimitedTokenOnCrons(t *testing.T) {
+	t.Parallel()
 	g, _ := personRig(t)
 	seedCrons(t, g)
 	tok := g.session(t, "padmin", &auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa"}})

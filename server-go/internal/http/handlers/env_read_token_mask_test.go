@@ -9,6 +9,7 @@ import (
 // A read token sees the plain values and nothing that is, or may be, a
 // secret.
 func TestMaskSecretValuesKeepsOnlyPlainValues(t *testing.T) {
+	t.Parallel()
 	yes, no := true, false
 	in := []projects.EnvVar{
 		{Name: "LOG_LEVEL", Value: "debug"},

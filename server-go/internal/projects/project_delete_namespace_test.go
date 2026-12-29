@@ -171,6 +171,7 @@ func (f deleteNSFixture) crExists(t *testing.T, gvr schema.GroupVersionResource,
 }
 
 func TestDeleteProject_PurgeRemovesEverythingInKusoCreatedNamespace(t *testing.T) {
+	t.Parallel()
 	f := newDeleteNSFixture(t, e2eNS, kusoCreatedNS(e2eNS))
 	if err := f.s.DeleteWithOptions(context.Background(), "e2e", DeleteProjectOptions{PurgeData: true}); err != nil {
 		t.Fatalf("DeleteWithOptions: %v", err)
@@ -203,6 +204,7 @@ func TestDeleteProject_PurgeRemovesEverythingInKusoCreatedNamespace(t *testing.T
 // the conn Secret holds the password that data was initialised with, so it
 // must stay too, and so must the namespace the PVCs live in.
 func TestDeleteProject_NoPurgeKeepsConnSecretsAndNamespace(t *testing.T) {
+	t.Parallel()
 	f := newDeleteNSFixture(t, e2eNS, kusoCreatedNS(e2eNS))
 	if err := f.s.Delete(context.Background(), "e2e"); err != nil {
 		t.Fatalf("Delete: %v", err)
@@ -228,6 +230,7 @@ func TestDeleteProject_NoPurgeKeepsConnSecretsAndNamespace(t *testing.T) {
 // A namespace the user pre-created (and labelled managed-by=kuso so kuso
 // would adopt it) is not kuso's to delete, even on purge.
 func TestDeleteProject_PurgeKeepsAdoptedNamespace(t *testing.T) {
+	t.Parallel()
 	adopted := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
 		Name:   e2eNS,
 		Labels: map[string]string{kube.ManagedByLabel: kube.ManagedByValue},
@@ -247,6 +250,7 @@ func TestDeleteProject_PurgeKeepsAdoptedNamespace(t *testing.T) {
 // Home-namespace project: never delete the home namespace or its backup
 // credential, and never touch a sibling project's runs or cert Secrets.
 func TestDeleteProject_PurgeInHomeNamespaceLeavesSiblingsAlone(t *testing.T) {
+	t.Parallel()
 	f := newDeleteNSFixture(t, "kuso", nil)
 	if err := f.s.DeleteWithOptions(context.Background(), "e2e", DeleteProjectOptions{PurgeData: true}); err != nil {
 		t.Fatalf("DeleteWithOptions: %v", err)
@@ -277,6 +281,7 @@ func TestDeleteProject_PurgeInHomeNamespaceLeavesSiblingsAlone(t *testing.T) {
 // project grants would otherwise re-attach to a project reborn under the
 // same name — and report the leftover as a warning, not a bare 500.
 func TestDeleteProject_LeftoversAreDistinguishable(t *testing.T) {
+	t.Parallel()
 	f := newDeleteNSFixture(t, e2eNS, kusoCreatedNS(e2eNS))
 	f.cs.PrependReactor("delete", "namespaces", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewForbidden(schema.GroupResource{Resource: "namespaces"}, e2eNS, nil)
@@ -290,6 +295,7 @@ func TestDeleteProject_LeftoversAreDistinguishable(t *testing.T) {
 // kuso-minted Jobs (snapshot, seed, restore) outlived their project until
 // their TTL — or forever, for ones created before a TTL existed.
 func TestDeleteProject_RemovesProjectJobs(t *testing.T) {
+	t.Parallel()
 	f := newDeleteNSFixture(t, "kuso", nil)
 	jobs := f.cs.BatchV1().Jobs("kuso")
 	mk := func(name, project string) {
@@ -318,6 +324,7 @@ func TestDeleteProject_RemovesProjectJobs(t *testing.T) {
 // buildkit and registry credentials. Now the key is copied into the home
 // namespace and the namespace goes.
 func TestDeleteProject_PurgeKeepsBackupKeys(t *testing.T) {
+	t.Parallel()
 	key := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "e2e-db-backup-key", Namespace: e2eNS,
 		Labels: map[string]string{labelProject: "e2e", backup.KeyRoleLabel: backup.KeyRoleValue,
 			"kuso.sislelabs.com/addon": "e2e-db", "app.kubernetes.io/managed-by": "Helm"},
@@ -369,6 +376,7 @@ func TestDeleteProject_PurgeKeepsBackupKeys(t *testing.T) {
 
 // A copy that can't be made keeps the namespace, and with it the key.
 func TestDeleteProject_PurgeKeepsNamespaceWhenKeyCopyFails(t *testing.T) {
+	t.Parallel()
 	key := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "e2e-db-backup-key", Namespace: e2eNS,
 		Labels: map[string]string{labelProject: "e2e", backup.KeyRoleLabel: backup.KeyRoleValue}},
 		Data: map[string][]byte{backup.KeySecretKey: []byte("k1")}}
@@ -408,6 +416,7 @@ func (f deleteNSFixture) pvcExists(ns, fqn string) bool {
 // H5: --purge-data said "PVCs purged" but kept the data of addons removed
 // before the project was.
 func TestDeleteProject_PurgeTakesEarlierRemovedAddons(t *testing.T) {
+	t.Parallel()
 	t.Run("shared namespace", func(t *testing.T) {
 		f := newDeleteNSFixture(t, "kuso", nil,
 			retainedConn("kuso", "e2e-cache", "e2e"), retainedConn("kuso", "e2e-api-old", "e2e-api"))

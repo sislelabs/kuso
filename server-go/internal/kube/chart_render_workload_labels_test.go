@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"maps"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"testing"
@@ -14,10 +13,6 @@ import (
 // values, as the helm-operator would for an env CR's spec.
 func helmRenderAll(t *testing.T, release string, values map[string]any) string {
 	t.Helper()
-	helmBin, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not found on PATH; skipping chart render test")
-	}
 	raw, err := json.Marshal(values)
 	if err != nil {
 		t.Fatal(err)
@@ -26,8 +21,8 @@ func helmRenderAll(t *testing.T, release string, values map[string]any) string {
 	if err := os.WriteFile(f, raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(helmBin, "template", release, chartDir(t), "--namespace", "kuso", "-f", f,
-		"--api-versions", "traefik.io/v1alpha1/Middleware").CombinedOutput()
+	out, err := helmRun(t, "template", release, chartDir(t), "--namespace", "kuso", "-f", f,
+		"--api-versions", "traefik.io/v1alpha1/Middleware")
 	if err != nil {
 		t.Fatalf("helm template failed: %v\n%s", err, out)
 	}

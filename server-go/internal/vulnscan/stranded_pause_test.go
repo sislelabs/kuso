@@ -47,6 +47,7 @@ func (a *adminConsole) control() *pgControl { return &pgControl{pooler: sql.Open
 // PAUSE is PgBouncer state and outlives kuso-server; RESUME used to live
 // only in the rollout's goroutine.
 func TestResumeStranded(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	now := time.Date(2026, 11, 8, 3, 0, 0, 0, time.UTC)
@@ -88,6 +89,7 @@ func TestResumeStranded(t *testing.T) {
 }
 
 func TestRolloutRecordsPauseBeforePausing(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	a := testAddon()

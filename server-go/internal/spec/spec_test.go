@@ -6,6 +6,7 @@ import (
 )
 
 func TestParse_FullParityRoundTrips(t *testing.T) {
+	t.Parallel()
 	raw := []byte(`
 apiVersion: kuso/v1
 project: shop
@@ -93,6 +94,7 @@ crons:
 }
 
 func TestParse_SecurityContext(t *testing.T) {
+	t.Parallel()
 	src := "project: x\nservices:\n  - name: a\n    securityContext:\n" +
 		"      capabilities:\n        add: [SETUID, SETGID]\n" +
 		"      allowPrivilegeEscalation: true\n"
@@ -113,6 +115,7 @@ func TestParse_SecurityContext(t *testing.T) {
 }
 
 func TestParse_EnvValueUnion(t *testing.T) {
+	t.Parallel()
 	src := "project: x\nservices:\n  - name: a\n    env:\n" +
 		"      LOG_LEVEL: info\n" +
 		"      DB: ${{ db.URL }}\n" +
@@ -137,6 +140,7 @@ func TestParse_EnvValueUnion(t *testing.T) {
 }
 
 func TestParse_EmptyAPIVersionTolerated(t *testing.T) {
+	t.Parallel()
 	f, err := Parse([]byte("project: x\n"))
 	if err != nil {
 		t.Fatalf("empty apiVersion should be tolerated: %v", err)
@@ -147,6 +151,7 @@ func TestParse_EmptyAPIVersionTolerated(t *testing.T) {
 }
 
 func TestParse_Rejects(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ name, src string }{
 		{"UnknownField", "project: x\nservices:\n  - name: a\n    bogusField: 1\n"},
 		{"UnknownGenerateKind", "project: x\nservices:\n  - name: a\n    env:\n      S: { generate: md5 }\n"},
@@ -165,6 +170,7 @@ func TestParse_Rejects(t *testing.T) {
 }
 
 func TestParse_OneDocumentAndUniqueNames(t *testing.T) {
+	t.Parallel()
 	const doc = "project: shop\nprune: true\nservices: [{name: api, runtime: dockerfile}]\n"
 	for _, ok := range []string{doc, "---\n" + doc, doc + "---\n", doc + "---\n# end\n---\n", doc + "...\n"} {
 		if _, err := Parse([]byte(ok)); err != nil {

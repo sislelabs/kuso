@@ -47,6 +47,7 @@ var schemaGenerations = []struct {
 // adds a release's schema in its own commit. KUSO_TEST_RELEASE_TAGS=1 (CI)
 // fails instead of skipping in a checkout without tags.
 func TestSchemaGenerations_CoverTheNewestRelease(t *testing.T) {
+	t.Parallel()
 	skip := t.Skip
 	if os.Getenv("KUSO_TEST_RELEASE_TAGS") != "" {
 		skip = t.Fatal
@@ -78,6 +79,7 @@ func TestSchemaGenerations_CoverTheNewestRelease(t *testing.T) {
 // now must load into the older schema with that release's plain restore, and
 // leave that release able to start on it.
 func TestControlPlaneRestore_EveryGeneration_Docker(t *testing.T) {
+	t.Parallel()
 	pg := os.Getenv("KUSO_TEST_PG_CONTAINER")
 	if os.Getenv("KUSO_TEST_DOCKER") == "" && pg == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker), or KUSO_TEST_PG_CONTAINER to a hack/testdb.sh container, to run it")

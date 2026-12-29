@@ -34,6 +34,7 @@ func TestBlockedSQLTxControl(t *testing.T) {
 // DATA-3: over the simple query protocol `COMMIT; DROP TABLE t` ended the
 // read-only transaction and dropped the table. Needs a real Postgres.
 func TestRunReadOnlyPGQuery_RejectsMultiStatement(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")
@@ -76,6 +77,7 @@ func TestRunReadOnlyPGQuery_RejectsMultiStatement(t *testing.T) {
 // WEB-17: a statement with no result columns (SET …) made lib/pq return nil
 // columns, which marshalled as "columns": null and crashed the SQL tab.
 func TestRunReadOnlyPGQuery_NoColumnsIsEmptyArray(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")
@@ -101,6 +103,7 @@ func TestRunReadOnlyPGQuery_NoColumnsIsEmptyArray(t *testing.T) {
 // AC-7: the response names each column's database type, so a client can
 // turn "25" back into a number and "false" into a boolean.
 func TestRunReadOnlyPGQuery_ReportsColumnTypes(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")

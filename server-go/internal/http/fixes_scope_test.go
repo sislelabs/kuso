@@ -20,6 +20,7 @@ import (
 // that call must be refused exactly as it would be made by hand, and a dry
 // run must change nothing.
 func TestFixIsJudgedAsTheCallItMakes(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	d.EvictAllTenancy()
 	if _, err := d.ExecContext(t.Context(), `INSERT INTO "User" (id, username, email, password, "isActive", provider, "createdAt", "updatedAt")
@@ -86,6 +87,7 @@ func TestFixIsJudgedAsTheCallItMakes(t *testing.T) {
 // C7-3: a fix runs the plan its dry run showed or nothing. A teammate's
 // grow since the dry run makes the same confirm a 409, not a second grow.
 func TestFixRunsOnlyThePlanShown(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	d.EvictAllTenancy()
 	if _, err := d.ExecContext(t.Context(), `INSERT INTO "User" (id, username, email, password, "isActive", provider, "createdAt", "updatedAt")

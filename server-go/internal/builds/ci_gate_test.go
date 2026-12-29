@@ -52,6 +52,7 @@ func gatedBuild(name string, since time.Time) *kube.KusoBuild {
 }
 
 func TestCreate_WaitForCI_WebhookBuildIsHeldQueued(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t,
 		seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedWaitForCIService("shop", "web"),
@@ -75,6 +76,7 @@ func TestCreate_WaitForCI_WebhookBuildIsHeldQueued(t *testing.T) {
 }
 
 func TestCreate_WaitForCI_ManualBuildIsNotHeld(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t,
 		seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedWaitForCIService("shop", "web"),
@@ -92,6 +94,7 @@ func TestCreate_WaitForCI_ManualBuildIsNotHeld(t *testing.T) {
 }
 
 func TestCreate_WaitForCIOff_WebhookBuildRuns(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t,
 		seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedService("shop", "web"),
@@ -109,6 +112,7 @@ func TestCreate_WaitForCIOff_WebhookBuildRuns(t *testing.T) {
 }
 
 func TestDispatchQueued_SkipsCIGatedBuildsUntilPassed(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t,
 		seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedWaitForCIService("shop", "web"),
@@ -144,6 +148,7 @@ func evalGate(t *testing.T, p *Poller, name string) *kube.KusoBuild {
 }
 
 func TestCIGate_HoldsWhilePending(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t, seedProject("shop", "main", "https://github.com/acme/shop", 42), seedBuild(gatedBuild("b1", time.Now())))
 	ci := &fakeCIChecker{verdict: CIVerdict{State: CIPending}}
 	svc.CI = ci
@@ -157,6 +162,7 @@ func TestCIGate_HoldsWhilePending(t *testing.T) {
 }
 
 func TestCIGate_ReleasesOnGreen(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t, seedProject("shop", "main", "https://github.com/acme/shop", 42), seedBuild(gatedBuild("b1", time.Now())))
 	svc.CI = &fakeCIChecker{verdict: CIVerdict{State: CISuccess}}
 	b := evalGate(t, &Poller{Svc: svc}, "b1")
@@ -169,6 +175,7 @@ func TestCIGate_ReleasesOnGreen(t *testing.T) {
 }
 
 func TestCIGate_CancelsOnRed(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t, seedProject("shop", "main", "https://github.com/acme/shop", 42), seedBuild(gatedBuild("b1", time.Now())))
 	svc.CI = &fakeCIChecker{verdict: CIVerdict{State: CIFailure, Failed: "lint"}}
 	rec := &recordingEmitter{}
@@ -192,6 +199,7 @@ func TestCIGate_CancelsOnRed(t *testing.T) {
 }
 
 func TestCIGate_TimesOut(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t, seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedBuild(gatedBuild("b1", time.Now().Add(-2*time.Hour))))
 	ci := &fakeCIChecker{verdict: CIVerdict{State: CIPending}}
@@ -206,6 +214,7 @@ func TestCIGate_TimesOut(t *testing.T) {
 }
 
 func TestCIGate_NoChecksPassesAfterGrace(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t, seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedBuild(gatedBuild("young", time.Now())),
 		seedBuild(gatedBuild("old", time.Now().Add(-10*time.Minute))))

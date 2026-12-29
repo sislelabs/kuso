@@ -14,6 +14,7 @@ import (
 )
 
 func TestAdd_LostRaceIsAConflict(t *testing.T) {
+	t.Parallel()
 	s := overlapFixture(t)
 	s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("create", "kusocrons", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewAlreadyExists(kube.GVRCrons.GroupResource(), "a-b-n")

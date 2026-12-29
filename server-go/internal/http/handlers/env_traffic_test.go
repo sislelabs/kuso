@@ -8,6 +8,7 @@ import (
 )
 
 func TestErrorRateIsAShareOfTheRequestsThereWere(t *testing.T) {
+	t.Parallel()
 	q := errorRateQuery("m", "2m")
 	if strings.Contains(q, "clamp_min") {
 		t.Errorf("dividing by at least 1/s makes 100%% errors at 0.1/s read 10%%: %s", q)
@@ -16,6 +17,7 @@ func TestErrorRateIsAShareOfTheRequestsThereWere(t *testing.T) {
 
 // All pods gone: nine 503s from the ingress itself, no counter moved.
 func TestUnroutedErrorsWithoutAnyCounter(t *testing.T) {
+	t.Parallel()
 	at := time.Now().Add(-10*time.Minute).Unix() / 30 * 30
 	var totals trafficTotals
 	req, errs := addUnroutedErrors(nil, nil, &totals, map[int64]int{at: 9}, 30*time.Second, 2*time.Minute)
@@ -37,6 +39,7 @@ func TestUnroutedErrorsWithoutAnyCounter(t *testing.T) {
 
 // Errors the counters already have aren't counted twice.
 func TestUnroutedErrorsOnTopOfCounters(t *testing.T) {
+	t.Parallel()
 	at := time.Now().Add(-10*time.Minute).Unix() / 30 * 30
 	grid := [][2]float64{{float64(at), 1}, {float64(at + 30), 1}}
 	share := [][2]float64{{float64(at), 0.05}, {float64(at + 30), 0}}

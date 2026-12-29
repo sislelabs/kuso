@@ -14,6 +14,7 @@ import (
 // Domain rules survive live → export → YAML → parse with no planned
 // change, and a change to any of them is planned.
 func TestDomainRulesRoundTrip(t *testing.T) {
+	t.Parallel()
 	live := &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop-api"},
 		Spec: kube.KusoServiceSpec{Project: "shop", Domains: []kube.KusoDomain{

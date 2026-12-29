@@ -17,6 +17,7 @@ import (
 // came back empty and the verdict sat at "never ran, warming up" forever.
 // The CronJob's lastSuccessfulTime is the durable signal.
 func TestRegistryGCUsesCronJobLastSuccess(t *testing.T) {
+	t.Parallel()
 	const ns = "kuso"
 	old := metav1.NewTime(time.Now().Add(-(registryGCStaleAfter + time.Hour)))
 	cs := kubefake.NewSimpleClientset(&batchv1.CronJob{
@@ -52,6 +53,7 @@ func TestRegistryGCUsesCronJobLastSuccess(t *testing.T) {
 // A GC CronJob that has existed for longer than the stale window and has
 // never succeeded is broken, not warming up.
 func TestRegistryGCStaleWhenOldCronJobNeverSucceeded(t *testing.T) {
+	t.Parallel()
 	const ns = "kuso"
 	cs := kubefake.NewSimpleClientset(&batchv1.CronJob{
 		ObjectMeta: metav1.ObjectMeta{Name: registryGCCronJobName, Namespace: ns,

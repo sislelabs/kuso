@@ -3,6 +3,7 @@ package errorscan
 import "testing"
 
 func TestCanonicalTitle(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		title string
 		lines []string
@@ -24,6 +25,7 @@ func TestCanonicalTitle(t *testing.T) {
 }
 
 func TestTitleFromRaw(t *testing.T) {
+	t.Parallel()
 	raw := "2026-11-08T19:40:05Z ERROR job failed\nTraceback (most recent call last):\n  File \"w.py\", line 9, in run\nKeyError: 'cart'"
 	if got := titleFromRaw(raw); got != "KeyError: 'cart'" {
 		t.Errorf("titleFromRaw = %q", got)

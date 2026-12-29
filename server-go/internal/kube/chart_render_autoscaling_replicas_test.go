@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -71,10 +70,6 @@ func objectServer(t *testing.T, objs map[string]any) (kubeconfig string) {
 // a service at five pods to one.
 func TestKusoEnvironmentChart_AutoscalingKeepsLiveReplicas(t *testing.T) {
 	t.Parallel()
-	helm, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not found on PATH")
-	}
 	const name, follow = "alpha-web-production", "kuso.sislelabs.com/replicas-follow-live"
 	cases := []struct {
 		name          string
@@ -121,9 +116,9 @@ func TestKusoEnvironmentChart_AutoscalingKeepsLiveReplicas(t *testing.T) {
 			objs["/apis/application.kuso.sislelabs.com/v1alpha1/namespaces/kuso/kusoenvironments/"+name] = map[string]any{
 				"apiVersion": "application.kuso.sislelabs.com/v1alpha1", "kind": "KusoEnvironment", "metadata": meta(crAnn)}
 
-			out, err := exec.Command(helm, "template", name, chartDir(t), "--dry-run=server", "--kubeconfig", objectServer(t, objs), "-n", "kuso",
+			out, err := helmRun(t, "template", name, chartDir(t), "--dry-run=server", "--kubeconfig", objectServer(t, objs), "-n", "kuso",
 				"--show-only", "templates/deployment.yaml", "--set", "project=alpha,service=web,image.repository=r/web,image.tag=a",
-				"--set", "autoscaling.enabled=true,autoscaling.maxReplicas=10,autoscaling.targetCPUUtilizationPercentage=70,"+tc.sets).CombinedOutput()
+				"--set", "autoscaling.enabled=true,autoscaling.maxReplicas=10,autoscaling.targetCPUUtilizationPercentage=70,"+tc.sets)
 			if err != nil {
 				t.Fatalf("%v\n%s", err, out)
 			}
@@ -147,6 +142,7 @@ func TestKusoEnvironmentChart_AutoscalingKeepsLiveReplicas(t *testing.T) {
 // deployed. A client dry run answers every lookup with nothing, so a chart
 // that looks something up would be upgraded every period.
 func TestWatches_ChartsWithLookupUseServerDryRun(t *testing.T) {
+	t.Parallel()
 	charts := filepath.Dir(chartDir(t))
 	raw, err := os.ReadFile(filepath.Join(filepath.Dir(charts), "watches.yaml"))
 	if err != nil {

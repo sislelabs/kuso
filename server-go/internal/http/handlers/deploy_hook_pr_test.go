@@ -58,6 +58,7 @@ func readPayload(t *testing.T, name string) string {
 }
 
 func TestDeployHook_GitLabMergeRequestNeedsTheSecretToken(t *testing.T) {
+	t.Parallel()
 	f := &fakeHookBuilds{token: "tok", webhookSecret: "whsec", branches: []string{"main"}}
 	p := &fakeHookPreviews{}
 	h := prHookServer(f, p)
@@ -95,6 +96,7 @@ func TestDeployHook_GitLabMergeRequestNeedsTheSecretToken(t *testing.T) {
 // so it must be signed with the webhook secret, not the hook token the URL
 // already carries.
 func TestDeployHook_GiteaPullRequestNeedsTheSignature(t *testing.T) {
+	t.Parallel()
 	opened := readPayload(t, "gitea_pr_opened.json")
 	closed := strings.Replace(opened, `"action": "opened"`, `"action": "closed"`, 1)
 	if closed == opened {
@@ -130,6 +132,7 @@ func TestDeployHook_GiteaPullRequestNeedsTheSignature(t *testing.T) {
 
 // A hook made before webhook secrets says how to get one.
 func TestDeployHook_PullRequestWithoutWebhookSecret(t *testing.T) {
+	t.Parallel()
 	p := &fakeHookPreviews{}
 	h := prHookServer(&fakeHookBuilds{token: "tok"}, p)
 	req := httptest.NewRequest(http.MethodPost, "/api/hooks/deploy/shop/api/tok", strings.NewReader(readPayload(t, "gitlab_mr_open.json")))

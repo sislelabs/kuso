@@ -16,6 +16,7 @@ import (
 // This test is the guard on that property. If it fails, the cache has
 // started retaining plaintext secrets.
 func TestStripSecretData_RemovesValuesKeepsKeys(t *testing.T) {
+	t.Parallel()
 	in := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "db-conn", Namespace: "kuso"},
 		Data: map[string][]byte{
@@ -63,6 +64,7 @@ func TestStripSecretData_RemovesValuesKeepsKeys(t *testing.T) {
 
 // Non-Secret objects (and tombstones) pass through untouched.
 func TestStripSecretData_PassesThroughOtherTypes(t *testing.T) {
+	t.Parallel()
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "p"}}
 	got, err := stripSecretData(pod)
 	if err != nil {

@@ -18,6 +18,7 @@ import (
 // without a word. A request that says what its author saw is refused when
 // that is no longer true.
 func TestApplyServiceChanges_RefusesVariableChangedSinceReview(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ana", "p1", db.ProjectRoleAdmin)
 	seedUserWithProjectRole(t, d, "ed", "p1", db.ProjectRoleEditor)

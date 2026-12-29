@@ -9,6 +9,7 @@ import (
 // kind=service used to pass Parse and plan, then fail at apply because the
 // project cron routes take only http/command.
 func TestParse_CronKindsMatchApply(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct {
 		cron string
 		ok   bool

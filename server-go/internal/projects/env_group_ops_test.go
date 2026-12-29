@@ -115,6 +115,7 @@ func waitFor(t *testing.T, what string, ok func() bool) {
 
 // S4-02: creating or deleting a group had five seconds.
 func TestEnvGroupOutlivesItsRequest(t *testing.T) {
+	t.Parallel()
 	s, srv := groupFixture(t, 12)
 	srv.Before(slowWrites(10 * time.Millisecond))
 	short := func() context.Context {
@@ -153,6 +154,7 @@ func TestEnvGroupOutlivesItsRequest(t *testing.T) {
 // A failed create is undone whether or not its request is still there, and
 // takes nothing with it that it didn't make.
 func TestEnvGroupRollbackOutlivesTheRequest(t *testing.T) {
+	t.Parallel()
 	s, srv := groupFixture(t, 12)
 	slow := slowWrites(10 * time.Millisecond)
 	var once sync.Once
@@ -273,6 +275,7 @@ func TestEnvGroupCreateIsTakenUpAfterACrash(t *testing.T) {
 }
 
 func TestEnvGroupDeleteIsTakenUpAfterACrash(t *testing.T) {
+	t.Parallel()
 	s, srv := groupFixture(t, 4)
 	ctx := context.Background()
 	if _, err := s.CreateEnvGroup(ctx, "shop", CreateEnvGroupRequest{Name: "demo"}); err != nil {
@@ -295,6 +298,7 @@ func TestEnvGroupDeleteIsTakenUpAfterACrash(t *testing.T) {
 
 // What can't be taken up is undone, at once when the reason stays.
 func TestEnvGroupResumeThatIsRefusedRollsBack(t *testing.T) {
+	t.Parallel()
 	s, srv := groupFixture(t, 5)
 	ctx := context.Background()
 	crash(t, s)
@@ -313,6 +317,7 @@ func TestEnvGroupResumeThatIsRefusedRollsBack(t *testing.T) {
 }
 
 func TestEnvGroupResumeRetriesWhatMayPass(t *testing.T) {
+	t.Parallel()
 	s, srv := groupFixture(t, 5)
 	ctx := context.Background()
 	crash(t, s)
@@ -338,6 +343,7 @@ func TestEnvGroupResumeRetriesWhatMayPass(t *testing.T) {
 
 // A finished operation can be asked about for an hour.
 func TestEnvGroupOperationIsForgotten(t *testing.T) {
+	t.Parallel()
 	s, _ := groupFixture(t, 1)
 	ctx := context.Background()
 	if _, err := s.CreateEnvGroup(ctx, "shop", CreateEnvGroupRequest{Name: "demo"}); err != nil {
@@ -359,6 +365,7 @@ func TestEnvGroupOperationIsForgotten(t *testing.T) {
 // A caller whose request ends before the operation is recorded must not be
 // told it is pending: a client polling right after would find nothing.
 func TestEnvGroupPendingOnlyOnceRecorded(t *testing.T) {
+	t.Parallel()
 	s, srv := groupFixture(t, 3)
 	srv.Before(func(verb, path string) int {
 		if verb == "update" && strings.Contains(path, "kusoprojects") {

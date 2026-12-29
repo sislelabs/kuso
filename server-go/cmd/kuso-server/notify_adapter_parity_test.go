@@ -13,6 +13,7 @@ import (
 // in the next is silently dropped from every build card, so pin the
 // field-name parity here.
 func TestNotifyEnvelopeFieldParity(t *testing.T) {
+	t.Parallel()
 	names := func(v any) map[string]bool {
 		out := map[string]bool{}
 		rt := reflect.TypeOf(v)

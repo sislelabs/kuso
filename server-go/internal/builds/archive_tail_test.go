@@ -6,6 +6,7 @@ import (
 )
 
 func TestCapLogTail(t *testing.T) {
+	t.Parallel()
 	lines := make([]string, 50)
 	for i := range lines {
 		lines[i] = strings.Repeat("x", 9) // 10 bytes with the newline

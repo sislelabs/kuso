@@ -31,6 +31,7 @@ func chartSealFn(t *testing.T) string {
 // writer can replace both. The chart now signs it under the addon's backup
 // key; the restore must accept that signature and refuse a forged one.
 func TestManifestMac_ChartSignsRestoreVerifies(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash not installed")

@@ -13,6 +13,7 @@ import (
 // on), all of which a restore stages. The archiver closes a segment only
 // after a write transaction, and an idle mark still moves the watermark.
 func TestPITRMark_IdleDatabaseClosesNoSegment(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")
@@ -86,6 +87,7 @@ mark
 // D6-1: a restore whose volume can't hold the WAL it stages stops before
 // downloading it, saying what is missing, instead of "volume is full".
 func TestPITRFetch_RefusesWhatDoesNotFit(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")
@@ -136,6 +138,7 @@ echo fits
 // floating point: a prune then deleted WAL a base backup still needed, and a
 // capped restore staged segments past its cap.
 func TestPITRSegmentFilters_CompareNamesAsText(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")

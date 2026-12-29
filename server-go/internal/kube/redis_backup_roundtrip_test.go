@@ -17,6 +17,7 @@ import (
 // way the chart runs it, append-only file on. The data must come back whole,
 // and still be there after a restart, when the server reads only its AOF.
 func TestRedisBackupRestore_Docker(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ kind, image, server, cli string }{
 		{"redis", "redis:7-alpine", "redis-server", "redis-cli"},
 		{"redis", "redis:8-alpine", "redis-server", "redis-cli"},

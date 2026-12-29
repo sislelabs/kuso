@@ -12,6 +12,7 @@ import (
 )
 
 func TestImportCoolify_SnapshotFailureStatus(t *testing.T) {
+	t.Parallel()
 	h := &ImportCoolifyHandler{Logger: quietLogger()}
 	for _, tc := range []struct {
 		err  error

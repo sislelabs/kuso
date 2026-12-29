@@ -21,6 +21,7 @@ import (
 // Secret (envFrom, rolled here). The result must report both, or the CLI
 // tells the user "no running envs to roll" while three services restart.
 func TestUnsetKey_ReportsUnsubscribedAndRolled(t *testing.T) {
+	t.Parallel()
 	const ns, project, key = "kuso", "alpha", "STRIPE_KEY"
 	secret := SecretName(project)
 	cs := kubefake.NewSimpleClientset(&corev1.Secret{

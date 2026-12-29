@@ -14,6 +14,7 @@ import (
 // its service's whole history, on every leader change. Past the lookback
 // the stream starts there instead of re-storing a tail of old lines.
 func TestResumeLookbackIsBounded(t *testing.T) {
+	t.Parallel()
 	pod := testPod("web", corev1.PodRunning, false)
 	pod.CreationTimestamp = metav1.NewTime(time.Now().Add(-5 * 24 * time.Hour))
 	logs := &fakeLogs{lines: map[string][]fakeLine{}}

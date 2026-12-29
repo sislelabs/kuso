@@ -246,6 +246,7 @@ func TestTryHold_PerEnvCap(t *testing.T) {
 // Past the held-request cap the request is refused instead of held, but
 // the wake it asked for still happens.
 func TestWakeAndWait_OverHoldCapStillWakes(t *testing.T) {
+	t.Parallel()
 	const ns, name = "kuso", "app-web-staging"
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{kube.GVREnvironments: "KusoEnvironmentList"})

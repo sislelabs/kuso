@@ -19,6 +19,7 @@ import (
 )
 
 func TestHalfFailedDomainChange(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const host = "shop.example.com"
 	add := func(s *Service) error {
@@ -76,6 +77,7 @@ func TestHalfFailedDomainChange(t *testing.T) {
 }
 
 func TestAddDomain_OneHostTwoProjectsAtOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t, seedProject("p", kube.KusoProjectSpec{}), seedProject("q", kube.KusoProjectSpec{}),
 		seedService("p", "web", kube.KusoServiceSpec{Project: "p"}), seedEnv("p", "web", "production", "main", "p-web-production"),
@@ -107,6 +109,7 @@ func TestAddDomain_OneHostTwoProjectsAtOnce(t *testing.T) {
 
 // The informer may not have what another replica wrote a moment ago.
 func TestAddDomain_CacheLagsBehindTheLastChange(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t, seedProject("p", kube.KusoProjectSpec{}), seedProject("q", kube.KusoProjectSpec{}),
 		seedService("p", "web", kube.KusoServiceSpec{Project: "p"}), seedEnv("p", "web", "production", "main", "p-web-production"),

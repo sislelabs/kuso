@@ -25,6 +25,7 @@ func envMap(env []corev1.EnvVar) map[string]string {
 // Dockerfile must keep receiving the value as a build-arg after upgrade;
 // it is offered as a BuildKit secret too, with a log warning.
 func TestCredentialLiteralLegacyDockerfileBuildArg(t *testing.T) {
+	t.Parallel()
 	const dsn = "postgres://u:pw@ep-x.neon.tech/db"
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{BuildEnv: map[string]string{
 		"DATABASE_URL":   dsn,
@@ -67,6 +68,7 @@ func TestCredentialLiteralLegacyDockerfileBuildArg(t *testing.T) {
 // and nixpacks get it as a BuildKit secret, static keeps it in its
 // throwaway build pod.
 func TestCredentialLiteralRoutedAsBuildSecret(t *testing.T) {
+	t.Parallel()
 	const dsn = "postgres://u:pw@ep-x.neon.tech/db"
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{BuildEnv: map[string]string{
 		"DATABASE_URL": dsn,
@@ -107,6 +109,7 @@ func TestCredentialLiteralRoutedAsBuildSecret(t *testing.T) {
 }
 
 func TestNixpacksSecretMountScript(t *testing.T) {
+	t.Parallel()
 	requireTools(t, "bash", "awk")
 	dir := t.TempDir()
 	if err := os.MkdirAll(filepath.Join(dir, ".nixpacks"), 0o755); err != nil {

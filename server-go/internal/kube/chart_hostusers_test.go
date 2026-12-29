@@ -1,7 +1,6 @@
 package kube
 
 import (
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -14,10 +13,6 @@ import (
 // without the key, so the upgrade rolls no existing pod.
 func TestCharts_HostUsers(t *testing.T) {
 	t.Parallel()
-	helmBin, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not found on PATH; skipping chart render test")
-	}
 	charts := filepath.Dir(chartDir(t))
 	render := func(t *testing.T, chart string, sets ...string) string {
 		t.Helper()
@@ -29,7 +24,7 @@ func TestCharts_HostUsers(t *testing.T) {
 		for _, s := range sets {
 			args = append(args, "--set", s)
 		}
-		out, err := exec.Command(helmBin, args...).CombinedOutput()
+		out, err := helmRun(t, args...)
 		if err != nil {
 			t.Fatalf("helm template %s %v: %v\n%s", chart, sets, err, out)
 		}

@@ -13,6 +13,7 @@ import (
 // patching a service with a GitLab repo URL + token stores the token in a
 // per-service Secret (never on the CR) and points repo.TokenSecret at it.
 func TestPatchService_GitLabRepoStoresToken(t *testing.T) {
+	t.Parallel()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
@@ -57,6 +58,7 @@ func TestPatchService_GitLabRepoStoresToken(t *testing.T) {
 // TestPatchService_GitLabBranchEditKeepsToken: editing the repo (e.g. branch)
 // WITHOUT supplying a new token preserves the existing TokenSecret.
 func TestPatchService_GitLabBranchEditKeepsToken(t *testing.T) {
+	t.Parallel()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{

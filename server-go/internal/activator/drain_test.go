@@ -54,6 +54,7 @@ func (b *serverBody) Close() error { b.closed.Store(true); return nil }
 // the client's body streamed, not buffered (no size cap), and the app
 // receives it intact exactly once.
 func TestRetryTransport_StreamsLargeBodyAcrossDialRetries(t *testing.T) {
+	t.Parallel()
 	var got atomic.Int64
 	app := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		n, _ := io.Copy(io.Discard, r.Body)
@@ -118,6 +119,7 @@ func TestRetryTransport_RefusedDialFiresWakeHookOnce(t *testing.T) {
 // A WebSocket/SSE stream stamps activity once at its start. While it stays
 // open the activator must keep stamping, or scaledown sleeps the env under it.
 func TestStampOpen_RestampsEnvsWithOpenConnections(t *testing.T) {
+	t.Parallel()
 	const ns, name = "kuso", "app-web-staging"
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{kube.GVREnvironments: "KusoEnvironmentList"})
@@ -178,6 +180,7 @@ func TestStampOpen_RestampsEnvsWithOpenConnections(t *testing.T) {
 // cutting every held and proxied request. Serve must return only after an
 // in-flight request completes.
 func TestServe_DrainsInFlightRequestOnShutdown(t *testing.T) {
+	t.Parallel()
 	a := New(nil, slog.Default())
 	started := make(chan struct{})
 	mux := http.NewServeMux()

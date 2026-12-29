@@ -12,6 +12,7 @@ import (
 // The key is minted once and never replaced: CP dumps already in the bucket
 // are sealed with it, and export must find it by the backup-key label.
 func TestEnsureControlPlaneBackupKey(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := fake.NewSimpleClientset()
 	created, err := EnsureControlPlaneBackupKey(ctx, cs, "kuso")

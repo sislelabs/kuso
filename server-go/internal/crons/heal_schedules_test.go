@@ -13,6 +13,7 @@ import (
 )
 
 func TestHealSchedules(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cron := func(name, schedule string) *kube.KusoCron {
 		return &kube.KusoCron{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso"},

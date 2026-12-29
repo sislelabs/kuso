@@ -20,6 +20,7 @@ import (
 // F16: giving up is terminal, and a build whose Job was never created has
 // no Job TTL to reap its clone-token Secret — it would live forever.
 func TestGiveUpDeletesCloneToken(t *testing.T) {
+	t.Parallel()
 	ns := "kuso-giveup-token"
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRBuilds: "KusoBuildList",
@@ -43,6 +44,7 @@ func TestGiveUpDeletesCloneToken(t *testing.T) {
 // BLD-7: a buildpacks Job can never produce an image, so reconcile fails
 // the CR with an actionable message instead of creating the Job.
 func TestReconcileRefusesBuildpacks(t *testing.T) {
+	t.Parallel()
 	ns := "kuso-refuse-buildpacks"
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRBuilds: "KusoBuildList",

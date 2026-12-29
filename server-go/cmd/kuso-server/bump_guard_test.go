@@ -62,6 +62,7 @@ func newBumpGuard(f *fakeBumpForge) (*bumpGuard, *fakeEmitter) {
 var prodEnv = verdict.Env{Namespace: "kuso", Project: "shop", Service: "web", Group: "production"}
 
 func TestBumpGuardOriginCachesTheLookup(t *testing.T) {
+	t.Parallel()
 	f := &fakeBumpForge{bump: ghpkg.MergedBump{Number: 4, Title: "Update next", NodeID: "PR_kw4"}, isBump: true}
 	g, _ := newBumpGuard(f)
 	for range 2 {
@@ -76,6 +77,7 @@ func TestBumpGuardOriginCachesTheLookup(t *testing.T) {
 }
 
 func TestBumpGuardRegressedOpensOneRevertAndEmitsFailing(t *testing.T) {
+	t.Parallel()
 	f := &fakeBumpForge{}
 	g, em := newBumpGuard(f)
 	pr := verdict.BumpPR{Owner: "acme", Repo: "shop", InstallationID: 9, Number: 4, Title: "Update next", URL: "https://github.com/acme/shop/pull/4", HeadRef: "renovate/next-15.x", NodeID: "PR_kw4"}
@@ -100,6 +102,7 @@ func TestBumpGuardRegressedOpensOneRevertAndEmitsFailing(t *testing.T) {
 }
 
 func TestBumpGuardRegressedRevertFailureStillEmits(t *testing.T) {
+	t.Parallel()
 	f := &fakeBumpForge{revertErr: errors.New("merge conflict")}
 	g, em := newBumpGuard(f)
 	pr := verdict.BumpPR{Owner: "acme", Repo: "shop", InstallationID: 9, Number: 4, Title: "Update next", URL: "u4", NodeID: "PR_kw4"}

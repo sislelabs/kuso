@@ -52,8 +52,8 @@ func guardFlagValues(c *cobra.Command) {
 
 func checkFlagValues(fs *pflag.FlagSet) error {
 	var err error
-	fs.Visit(func(f *pflag.Flag) {
-		if err != nil || dashValueFlags[f.Name] {
+	fs.VisitAll(func(f *pflag.Flag) {
+		if err != nil || !f.Changed || dashValueFlags[f.Name] {
 			return
 		}
 		var vals []string

@@ -27,6 +27,7 @@ func retainedAddonObjects(project, fqn string) []runtime.Object {
 // BLOB-R7: after a plain delete the CR is gone but its data stays, and
 // re-adding the name is refused. --purge-data must still reach that data.
 func TestDeleteWith_PurgeAfterCRGone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t, seedProj("alpha"))
 	cs := kubefake.NewSimpleClientset(retainedAddonObjects("alpha", "alpha-files")...)
@@ -51,6 +52,7 @@ func TestDeleteWith_PurgeAfterCRGone(t *testing.T) {
 // "foo" + "bar-pg" and "foo-bar" + "pg" name the same fqn; the kept
 // Secrets' project label decides, so another project can't purge it.
 func TestDeleteWith_PurgeAfterCRGoneRefusesOtherProject(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t, seedProj("foo"), seedProj("foo-bar"))
 	cs := kubefake.NewSimpleClientset(retainedAddonObjects("foo-bar", "foo-bar-pg")...)

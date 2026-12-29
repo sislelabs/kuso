@@ -27,6 +27,7 @@ func ok(label string) waveMemberResult {
 // Only the member that completes the wave gets the summary, once, even
 // when the cache still shows the siblings it raced with as running.
 func TestRecordWaveMember_SummaryOnceFromLastFinisher(t *testing.T) {
+	t.Parallel()
 	p := &Poller{}
 	all := waveOf("running", "running", "running") // stale cache: nobody looks done
 	for i, label := range []string{"api", "cms"} {
@@ -47,6 +48,7 @@ func TestRecordWaveMember_SummaryOnceFromLastFinisher(t *testing.T) {
 // A sibling that finished before this leader started has no record, but
 // the cache shows it terminal, so it still counts.
 func TestRecordWaveMember_CountsSiblingsTerminalInCache(t *testing.T) {
+	t.Parallel()
 	p := &Poller{}
 	all := waveOf("succeeded", "cancelled", "running")
 	if _, members, _ := p.recordWaveMember(&all[2], all, ok("web")); len(members) != 3 {
@@ -55,6 +57,7 @@ func TestRecordWaveMember_CountsSiblingsTerminalInCache(t *testing.T) {
 }
 
 func TestRecordWaveMember_NotAWave(t *testing.T) {
+	t.Parallel()
 	p := &Poller{}
 	solo := waveOf("running")
 	if in, _, _ := p.recordWaveMember(&solo[0], solo, ok("api")); in {
@@ -73,6 +76,7 @@ func TestRecordWaveMember_NotAWave(t *testing.T) {
 }
 
 func TestWaveSummaryCard(t *testing.T) {
+	t.Parallel()
 	all := waveOf("succeeded", "succeeded", "succeeded")
 	members := waveMembers(&all[0], all)
 	results := map[string]waveMemberResult{
@@ -131,6 +135,7 @@ func TestWaveSummaryCard(t *testing.T) {
 // SHA (a webhook retry, or a manual --ref redeploy) must post its own card
 // instead of being folded into the claimed wave and swallowed.
 func TestRecordWaveMember_ClaimedWaveDoesNotSwallowLaterBuild(t *testing.T) {
+	t.Parallel()
 	p := &Poller{}
 	all := waveOf("succeeded", "succeeded", "running")
 	if _, members, _ := p.recordWaveMember(&all[2], all, ok("web")); members == nil {
@@ -154,6 +159,7 @@ func TestRecordWaveMember_ClaimedWaveDoesNotSwallowLaterBuild(t *testing.T) {
 // one service by SHA must not post an "N services" summary built from the
 // original push's builds still in the cache.
 func TestRecordWaveMember_RedeployAfterLeaderChangeIsNotAWave(t *testing.T) {
+	t.Parallel()
 	old := time.Now().Add(-2 * time.Hour)
 	all := []kube.KusoBuild{
 		gb("b-acorn-api", "acorn-api", shaA, waveRepo, "succeeded", old, map[string]string{annTriggerSource: "webhook"}),

@@ -12,6 +12,7 @@ import (
 )
 
 func TestRolloutPending(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	at := func(d time.Duration) *metav1.Time { mt := metav1.NewTime(now.Add(d)); return &mt }
 	mk := func() (*kube.KusoEnvironment, *appsv1.Deployment) {

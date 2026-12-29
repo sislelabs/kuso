@@ -3,6 +3,7 @@ package kube
 import "testing"
 
 func TestGithubRepoBinding(t *testing.T) {
+	t.Parallel()
 	s := &KusoService{}
 	const url = "https://user:tok@github.com/Acme/Web.git"
 	BindGithubRepo(s, url, 9)

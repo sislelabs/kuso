@@ -72,6 +72,7 @@ func foreignEnv(ctx string, tc foreignCase) []string {
 
 // The hint names every line the source policy would refuse.
 func TestForeignImageCheck(t *testing.T) {
+	t.Parallel()
 	for _, tc := range foreignCases {
 		t.Run(tc.name, func(t *testing.T) {
 			cmd := exec.Command("sh", "-c", foreignScript())
@@ -84,6 +85,7 @@ func TestForeignImageCheck(t *testing.T) {
 
 // Same cases in the image the build container really runs (busybox sh).
 func TestForeignImageCheck_Docker(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("KUSO_TEST_DOCKER") == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) to run it")
 	}

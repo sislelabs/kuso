@@ -14,6 +14,7 @@ import (
 )
 
 func TestLaunchWiresSecretPolicyAndScopedLogAccess(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := fake.NewSimpleClientset()
 	s := &KubeSpawner{
@@ -53,6 +54,7 @@ func TestLaunchWiresSecretPolicyAndScopedLogAccess(t *testing.T) {
 }
 
 func TestRevokeIdleLogAccess(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	sub := []rbacv1.Subject{{Kind: "ServiceAccount", Name: agentServiceAccount, Namespace: "kuso"}}
 	binding := func(ns string) *rbacv1.RoleBinding {

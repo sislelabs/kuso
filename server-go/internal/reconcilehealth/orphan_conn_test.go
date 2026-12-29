@@ -17,6 +17,7 @@ import (
 // to key off the ABSENCE of the owning CR, not the presence of a
 // reference.
 func TestDetectOrphanConnSecrets(t *testing.T) {
+	t.Parallel()
 	secrets := []corev1.Secret{
 		{ObjectMeta: metav1.ObjectMeta{
 			Name: "novella-db-conn", Namespace: "kuso",
@@ -58,6 +59,7 @@ func TestDetectOrphanConnSecrets(t *testing.T) {
 
 // A live addon's conn secret must never be reported.
 func TestDetectOrphanConnSecrets_IgnoresLiveAddons(t *testing.T) {
+	t.Parallel()
 	secrets := []corev1.Secret{
 		{ObjectMeta: metav1.ObjectMeta{Name: "gadgets-psdb-conn", Namespace: "kuso"}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "orchid-db-conn", Namespace: "kuso-orchid"}},
@@ -77,6 +79,7 @@ func TestDetectOrphanConnSecrets_IgnoresLiveAddons(t *testing.T) {
 //
 // Any platform-owned conn Secret must be excluded by name.
 func TestDetectOrphanConnSecrets_SkipsPlatformSecrets(t *testing.T) {
+	t.Parallel()
 	secrets := []corev1.Secret{
 		{ObjectMeta: metav1.ObjectMeta{Name: "kuso-postgres-conn", Namespace: "kuso"}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "kuso-instance-pg-conn", Namespace: "kuso"}},

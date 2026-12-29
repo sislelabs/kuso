@@ -17,6 +17,8 @@ import (
 	"time"
 
 	"golang.org/x/crypto/ssh"
+
+	"kuso/server/internal/testsh"
 )
 
 var testRegistry = Registry{Host: "kuso-registry.kuso.svc.cluster.local:5000", IP: "10.43.9.9", Username: "kuso", Password: "abc123"}
@@ -35,10 +37,10 @@ func prepRoot(t *testing.T) (etc, path string) {
 	for name, body := range map[string]string{
 		"sysctl": "exit 0", "systemctl": "exit 3", "sudo": `[ "$1" = -n ] && shift; exec "$@"`,
 	} {
-		write(t, filepath.Join(bin, name), "#!/bin/sh\n"+body+"\n", 0o755)
+		testsh.Stub(t, filepath.Join(bin, name), "#!/bin/sh\n"+body+"\n")
 	}
 	if _, err := exec.LookPath("sha256sum"); err != nil {
-		write(t, filepath.Join(bin, "sha256sum"), "#!/bin/sh\nexec shasum -a 256 \"$@\"\n", 0o755)
+		testsh.Stub(t, filepath.Join(bin, "sha256sum"), "#!/bin/sh\nexec shasum -a 256 \"$@\"\n")
 	}
 	return etc, bin + ":" + os.Getenv("PATH")
 }
@@ -73,6 +75,7 @@ func runPrep(t *testing.T, shell []string, etc, path string, r Registry) (string
 
 // Joining nodes run this under whatever /bin/sh is.
 func TestNodePrepMergesIntoExistingFiles(t *testing.T) {
+	t.Parallel()
 	ran := 0
 	for _, shell := range [][]string{{"sh", "-s"}, {"dash", "-s"}, {"bash", "-s"}, {"busybox", "ash", "-s"}} {
 		if _, err := exec.LookPath(shell[0]); err != nil {
@@ -119,6 +122,7 @@ func TestNodePrepMergesIntoExistingFiles(t *testing.T) {
 }
 
 func TestNodePrepLeavesUnsupportedLayoutAlone(t *testing.T) {
+	t.Parallel()
 	etc, path := prepRoot(t)
 	reg := filepath.Join(etc, "rancher/k3s/registries.yaml")
 	const inline = "mirrors: {docker.io: {endpoint: [x]}}\n"
@@ -132,6 +136,7 @@ func TestNodePrepLeavesUnsupportedLayoutAlone(t *testing.T) {
 // An SSH-joined node must get the registry wiring before k3s starts, with the
 // credential on stdin: a command line shows in the host's process list.
 func TestSSHJoinPreparesNodeBeforeInstall(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var cmds, stdins []string
 	cli := sshPipe(t, func(cmd, stdin string) string {
@@ -229,6 +234,7 @@ func sshPipe(t *testing.T, handle func(cmd, stdin string) string) *ssh.Client {
 // printed, so an expired token read as 410000 and an unreachable server as
 // 000000, which was never retried.
 func TestBootstrapScriptReadsRegisterStatus(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("curl"); err != nil {
 		t.Skip("no curl")
 	}

@@ -12,6 +12,7 @@ import (
 // A copy written next to the deleted mark (by a replica that predates the
 // mark) is not offered for a restore.
 func TestLiveSecret_SkipsSecretKusoDeleted(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const name = "alpha-web-secrets"
 	c := &Client{Clientset: fake.NewSimpleClientset(&corev1.Secret{

@@ -43,6 +43,7 @@ func TestImagesToUntag_NeverPromotedImagesAgeOut(t *testing.T) {
 // With no succeeded build at all nothing replaced the failed image, so it
 // stays (it may be the only artifact of that commit).
 func TestImagesToUntag_FailedImageKeptWithoutAnySuccess(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	byKey := map[svcKey][]imageRetentionRecord{
 		{"proj", "web"}: {{buildName: "f", service: "web", imageTag: "t", createdAt: now.Add(-500 * time.Hour)}},

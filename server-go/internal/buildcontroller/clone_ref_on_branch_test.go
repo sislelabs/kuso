@@ -18,6 +18,7 @@ import (
 // S-1/S-3: a git host serves any commit of a repo by SHA, so a build that
 // may only run its branch's code must prove the commit is on it.
 func TestCloneScript_RefMustBeOnBranch(t *testing.T) {
+	t.Parallel()
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git not installed")
@@ -87,6 +88,7 @@ func TestCloneScript_RefMustBeOnBranch(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			b := baseBuild()
 			b.Spec.GithubInstallationID = 0
 			b.Spec.Repo = &kube.KusoRepoRef{URL: srv.URL + "/repo.git"}

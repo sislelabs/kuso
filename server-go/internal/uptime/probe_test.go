@@ -12,6 +12,7 @@ import (
 )
 
 func TestTargetURLKeepsHost(t *testing.T) {
+	t.Parallel()
 	const host = "shop-web-production.kuso.svc.cluster.local"
 	cases := map[string]string{
 		"":                       "http://" + host + "/",
@@ -42,6 +43,7 @@ func TestTargetURLKeepsHost(t *testing.T) {
 }
 
 func TestProbeStatuses(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("User-Agent") != userAgent {
 			t.Errorf("user agent = %q", r.Header.Get("User-Agent"))
@@ -75,6 +77,7 @@ func TestProbeStatuses(t *testing.T) {
 }
 
 func TestProbeHangTimesOut(t *testing.T) {
+	t.Parallel()
 	release := make(chan struct{})
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
@@ -96,6 +99,7 @@ func TestProbeHangTimesOut(t *testing.T) {
 }
 
 func TestProbeClosedPort(t *testing.T) {
+	t.Parallel()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -113,6 +117,7 @@ func TestProbeClosedPort(t *testing.T) {
 }
 
 func TestDialableOpenPort(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(503) }))
 	defer srv.Close()
 	if !Dialable(context.Background(), srv.Listener.Addr().String(), time.Second) {
@@ -123,6 +128,7 @@ func TestDialableOpenPort(t *testing.T) {
 // The self-check must not go through kuso-server's own Service, whose
 // endpoint disappears whenever readyz fails.
 func TestSelfCheckNotTiedToOwnReadiness(t *testing.T) {
+	t.Parallel()
 	if strings.Contains(selfCheckAddr, "kuso-server") {
 		t.Fatalf("self-check targets kuso-server itself: %s", selfCheckAddr)
 	}

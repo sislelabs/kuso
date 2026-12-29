@@ -8,11 +8,14 @@ import (
 	"regexp"
 	"strings"
 	"testing"
+
+	"kuso/server/internal/testsh"
 )
 
 // An upgrade must count the postgres database as data exactly when a backup
 // does, or it leaves behind what the backup would have kept.
 func TestUpgradeScript_MaintenanceDatabaseLikeBackup(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "operator", "helm-charts", "kusoaddon", "templates", "backup-cronjob.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -28,6 +31,7 @@ func TestUpgradeScript_MaintenanceDatabaseLikeBackup(t *testing.T) {
 // A table's name reaches the row count as text, and bash runs a command it
 // finds in a[$(...)] there.
 func TestUpgradeScript_RowCountIgnoresNames(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")
@@ -50,6 +54,7 @@ func TestUpgradeScript_RowCountIgnoresNames(t *testing.T) {
 // The comparison runs as the admin, so ANALYZE lifting the search_path pin
 // must not lift it for what follows, in any shell sh may be.
 func TestUpgradeScript_AnalyzeKeepsTheSearchPathPin(t *testing.T) {
+	t.Parallel()
 	script := UpgradeScript()
 	i, j := strings.Index(script, "\ndst() {"), strings.Index(script, "# An index expression")
 	if i < 0 || j < 0 {
@@ -58,9 +63,7 @@ func TestUpgradeScript_AnalyzeKeepsTheSearchPathPin(t *testing.T) {
 	dst, _, _ := strings.Cut(script[i+1:], "\n")
 	analyze, _, _ := strings.Cut(script[j:], "echo \"==> comparing\"")
 	psql := filepath.Join(t.TempDir(), "psql")
-	if err := os.WriteFile(psql, []byte("#!/bin/sh\nfor a; do :; done\necho \"$a:$PGOPTIONS\"\n"), 0o700); err != nil {
-		t.Fatal(err)
-	}
+	testsh.Stub(t, psql, "#!/bin/sh\nfor a; do :; done\necho \"$a:$PGOPTIONS\"\n")
 	ran := 0
 	for _, sh := range [][]string{{"sh"}, {"bash", "--posix"}, {"dash"}, {"busybox", "ash"}, {"ksh"}} {
 		if _, err := exec.LookPath(sh[0]); err != nil {
@@ -82,6 +85,7 @@ func TestUpgradeScript_AnalyzeKeepsTheSearchPathPin(t *testing.T) {
 // byte or row count past 2 GiB printed as -2147483648 on amd64. The host's
 // awk doesn't, so look for the pattern itself.
 func TestScripts_NoAwkInt32(t *testing.T) {
+	t.Parallel()
 	re := regexp.MustCompile(`printf "[^"]*%[di]`)
 	for _, dir := range []string{"../../../operator/helm-charts", "../../../build", "."} {
 		err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
@@ -110,6 +114,7 @@ func TestScripts_NoAwkInt32(t *testing.T) {
 // the newer of the two servers: an older one refuses the source, a newer
 // one writes SET options the destination rejects (an 18 dump into PG16).
 func TestPGCopyShell_PicksTheServersPgDumpMajor(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")
@@ -137,9 +142,7 @@ func TestPGCopyShell_PicksTheServersPgDumpMajor(t *testing.T) {
 			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(path, []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			testsh.Stub(t, path, "#!/bin/sh\n"+body+"\n")
 		}
 		script := strings.ReplaceAll(PGCopyShell, "/usr/libexec/", root+"/") + `echo "PG_DUMP=${PG_DUMP}"`
 		cmd := exec.Command(bash, "-c", script)

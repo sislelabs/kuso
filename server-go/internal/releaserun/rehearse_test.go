@@ -30,6 +30,7 @@ func rehearsedEnv(group string) *kube.KusoEnvironment {
 // A production deploy of a service that asks for a rehearsal never starts
 // its real hook unless the rehearsal of that image passed.
 func TestRun_WaitsForAPassingRehearsal(t *testing.T) {
+	t.Parallel()
 	img := &kube.KusoImage{Repository: "reg/acme/web", Tag: "abc"}
 	cases := map[string]struct {
 		rehearsals *fakeRehearsals
@@ -65,6 +66,7 @@ func TestRun_WaitsForAPassingRehearsal(t *testing.T) {
 
 // Only production waits: a staging env with the same hook runs it directly.
 func TestRun_RehearsalOnlyGatesProduction(t *testing.T) {
+	t.Parallel()
 	r, _ := guardRunner(t, guardAddon("acme-db-staging", "postgres", "staging"))
 	f := &fakeRehearsals{}
 	r.Rehearsals = f
@@ -82,6 +84,7 @@ func TestRun_RehearsalOnlyGatesProduction(t *testing.T) {
 }
 
 func TestRehearsalJob_SealsTheSandbox(t *testing.T) {
+	t.Parallel()
 	r := New(nil)
 	env := rehearsedEnv("production")
 	env.Spec.PlatformAPIEgress = true

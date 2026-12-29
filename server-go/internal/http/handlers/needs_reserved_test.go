@@ -19,6 +19,7 @@ import (
 // A node can refuse pods for memory while little of it is in use: what
 // counts is what its pods ask for (U-3).
 func TestNodeMemoryReserved_CountsRequestsNotUse(t *testing.T) {
+	t.Parallel()
 	pod := func(name, phase, mem string) *corev1.Pod {
 		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso"},
 			Spec: corev1.PodSpec{NodeName: "n1", Containers: []corev1.Container{{Name: "app",

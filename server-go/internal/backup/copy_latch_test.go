@@ -13,6 +13,7 @@ import (
 // of the dump went through unfiltered and the restore failed. Only a COPY
 // under a "Data for Name" header starts data.
 func TestDumpFilters_FunctionBodyCOPY(t *testing.T) {
+	t.Parallel()
 	const dump = `--
 -- Name: f(); Type: FUNCTION; Schema: public; Owner: proja_db
 --

@@ -106,6 +106,7 @@ func fakeAPIServer(t *testing.T, ns string, statefulSets map[string]string) stri
 // An upgrade must not move a postgis addon that v0.53.1 rendered as plain
 // postgres onto the amd64-only postgis image: its PVC may live on arm64.
 func TestPostgisLegacyKeepsImageAndArch(t *testing.T) {
+	t.Parallel()
 	helm, err := exec.LookPath("helm")
 	if err != nil {
 		t.Skip("helm not found on PATH")

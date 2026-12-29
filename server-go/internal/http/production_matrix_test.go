@@ -146,6 +146,7 @@ func productionDiff(before, after map[string]string) []string {
 
 // Every field an editor can't change on production is seen by the oracle.
 func TestProductionOracleSeesChanges(t *testing.T) {
+	t.Parallel()
 	g, _ := personRig(t)
 	before := productionState(t, g)
 	if len(before) < 10 {

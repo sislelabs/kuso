@@ -67,6 +67,7 @@ func execSandbox(t *testing.T, r *chi.Mux, body string) (int, SandboxExecResult)
 }
 
 func TestSandboxExec(t *testing.T) {
+	t.Parallel()
 	var gotPod string
 	var gotCmd []string
 	r := sandboxExecRouter(t, func(_ context.Context, _, pod string, cmd []string, stdin io.Reader, stdout, stderr io.Writer) error {
@@ -101,6 +102,7 @@ func TestSandboxExec(t *testing.T) {
 
 // Output past the cap stops the command and says so.
 func TestSandboxExecCapsOutput(t *testing.T) {
+	t.Parallel()
 	r := sandboxExecRouter(t, func(ctx context.Context, _, _ string, _ []string, _ io.Reader, stdout, _ io.Writer) error {
 		chunk := make([]byte, 1<<20)
 		for {

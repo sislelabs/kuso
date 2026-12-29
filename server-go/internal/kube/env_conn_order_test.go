@@ -16,6 +16,7 @@ import (
 //
 // The env's own clone was minted FOR it; it must win. Order clones last.
 func TestCloneConnsLast(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name          string
 		scope         string
@@ -79,6 +80,7 @@ func TestCloneConnsLast(t *testing.T) {
 }
 
 func TestIsEnvScopedConn(t *testing.T) {
+	t.Parallel()
 	if !IsEnvScopedConn("gadgets-db-staging-conn", "staging") {
 		t.Error("named-env clone not recognised")
 	}
@@ -97,6 +99,7 @@ func TestIsEnvScopedConn(t *testing.T) {
 }
 
 func TestServiceSecretWins_KeepsTheEnvsOwnSecretLast(t *testing.T) {
+	t.Parallel()
 	got := ServiceSecretWins([]string{"a-web-secrets", "a-testdb-conn", "a-web-staging-secrets", "a-cache-conn"}, "staging", "a-web-secrets", map[string]bool{"a-testdb-conn": true})
 	want := []string{"a-cache-conn", "a-web-secrets", "a-testdb-conn", "a-web-staging-secrets"}
 	if !reflect.DeepEqual(got, want) {

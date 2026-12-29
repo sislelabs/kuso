@@ -19,6 +19,7 @@ import (
 // environment, come back with it, and are purged with it; a copy another
 // environment still uses stays.
 func TestRecycleBinTakesAnEnvironmentsOwnDatabase(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	editor, admin := g.session(t, "editor", nil), g.session(t, "padmin", nil)
 	if _, err := g.dyn.Resource(kube.GVRAddons).Namespace("kuso").Create(t.Context(), &unstructured.Unstructured{Object: map[string]any{

@@ -40,6 +40,7 @@ func buildkitdManifest(t *testing.T) (appsv1.DaemonSet, corev1.ConfigMap) {
 // The daemon a fresh install runs isolates RUN steps. The env var is in the
 // pod spec so that platformdrift sees a daemon from before it.
 func TestBuildRunNetworkIsDefaultIsolated(t *testing.T) {
+	t.Parallel()
 	ds, cm := buildkitdManifest(t)
 	c := ds.Spec.Template.Spec.Containers[0]
 	if len(c.Env) != 1 || c.Env[0].Name != "KUSO_BUILD_RUN_NETWORK" || c.Env[0].Value != "isolated" {
@@ -58,6 +59,7 @@ func TestBuildRunNetworkIsDefaultIsolated(t *testing.T) {
 // registry port on a private address (M1: an anonymous kuso-registry), and
 // still has DNS and internet access. The daemon itself still pushes.
 func TestBuildRunNetwork_Docker(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("KUSO_TEST_DOCKER") == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) to run it")
 	}

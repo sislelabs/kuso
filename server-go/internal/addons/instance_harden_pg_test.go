@@ -18,6 +18,7 @@ import (
 // a role connected at heal time keeps access, and roles get the default
 // CONNECTION LIMIT without an existing session being cut.
 func TestHardenInstanceServer_PG(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")
@@ -259,6 +260,7 @@ func roleSettings(t *testing.T, ctx context.Context, db *sql.DB, role string) ma
 // A new tenant gets every limit; an existing one never gets a
 // statement_timeout, and a value an admin set by hand is never overwritten.
 func TestApplyInstanceRoleSettings_PG(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")
@@ -307,6 +309,7 @@ func TestApplyInstanceRoleSettings_PG(t *testing.T) {
 
 // The default splits the server across the kuso-stamped tenant roles on it.
 func TestApplyInstanceRoleConnLimit_SplitsAcrossTenants_PG(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")
@@ -371,6 +374,7 @@ func TestApplyInstanceRoleConnLimit_SplitsAcrossTenants_PG(t *testing.T) {
 }
 
 func TestDefaultInstanceConnLimit(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ max, reserved, tenants, inUse, want int }{
 		{100, 3, 1, 0, 50},   // lone tenant: half the server
 		{100, 3, 2, 0, 46},   // (100-3-5)/2
@@ -388,6 +392,7 @@ func TestDefaultInstanceConnLimit(t *testing.T) {
 }
 
 func TestWithConnectTimeout(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"postgres://u:p@h:5432/db?sslmode=disable":    "postgres://u:p@h:5432/db?connect_timeout=5&sslmode=disable",
 		"postgres://u:p@h:5432/db?connect_timeout=30": "postgres://u:p@h:5432/db?connect_timeout=30",

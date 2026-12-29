@@ -47,6 +47,7 @@ func (f fakeBuildLogs) BuildLogProject(_ context.Context, buildName string) (str
 // where the KusoBuild CR has already been reaped by retention and the
 // archive row is the only remaining record of ownership.
 func TestBuildBelongsToProject_ArchiveOracle(t *testing.T) {
+	t.Parallel()
 	archive := fakeBuildLogs{
 		owner: map[string]string{
 			"victim-api-abc123":  "victim",
@@ -89,6 +90,7 @@ func TestBuildBelongsToProject_ArchiveOracle(t *testing.T) {
 
 // A DB error must not become an authorization pass.
 func TestBuildBelongsToProject_FailsClosedOnError(t *testing.T) {
+	t.Parallel()
 	s := &Service{
 		Namespace: "kuso",
 		BuildLogs: fakeBuildLogs{err: errors.New("postgres unreachable")},
@@ -106,6 +108,7 @@ func TestBuildBelongsToProject_FailsClosedOnError(t *testing.T) {
 // With neither a kube client nor an archive there is no oracle at all,
 // so every request must be denied rather than falling through.
 func TestBuildBelongsToProject_NoSourcesDenies(t *testing.T) {
+	t.Parallel()
 	s := &Service{Namespace: "kuso"}
 	if s.buildBelongsToProject(context.Background(), "kuso", "victim-api-abc123", "victim") {
 		t.Error("no ownership source available must deny")
@@ -126,6 +129,7 @@ func TestBuildBelongsToProject_NoSourcesDenies(t *testing.T) {
 // the pod lookup / archive fetch and return content instead of erroring.
 
 func TestTail_BuildEnv_DeniesForeignProject(t *testing.T) {
+	t.Parallel()
 	s := &Service{BuildLogs: fakeBuildLogs{
 		owner: map[string]string{"victim-api-abc123": "victim"},
 		logs:  map[string]string{"victim-api-abc123": "SECRET build output\n"},
@@ -139,6 +143,7 @@ func TestTail_BuildEnv_DeniesForeignProject(t *testing.T) {
 }
 
 func TestTail_BuildEnv_AllowsOwningProject(t *testing.T) {
+	t.Parallel()
 	// A kube client with no pods: tailBuildPods finds nothing and Tail
 	// falls through to the archived tail, which is the path this test
 	// asserts. (tailBuildPods dereferences s.Kube unconditionally, so a
@@ -167,6 +172,7 @@ func TestTail_BuildEnv_AllowsOwningProject(t *testing.T) {
 // the denial path: runBelongsToProject cannot prove ownership without a
 // readable KusoRun CR, and fails closed.
 func TestTail_RunEnv_FailsClosedWithoutOwnershipProof(t *testing.T) {
+	t.Parallel()
 	s := &Service{}
 
 	_, _, err := s.TailSince(context.Background(), "attacker", "api", "run:victim-api-migrate", 100, time.Time{})
@@ -176,6 +182,7 @@ func TestTail_RunEnv_FailsClosedWithoutOwnershipProof(t *testing.T) {
 }
 
 func TestRunBelongsToProject_FailsClosedOnNilKube(t *testing.T) {
+	t.Parallel()
 	s := &Service{}
 	if s.runBelongsToProject(context.Background(), "kuso", "victim-api-migrate", "attacker") {
 		t.Error("runBelongsToProject with no kube client returned true; must fail closed")

@@ -13,6 +13,7 @@ import (
 
 // S4-04: log streams that fail and are retried used up the API's rate limit.
 func TestLogStreamsDontUseTheAPIRateLimit(t *testing.T) {
+	t.Parallel()
 	_, cfg := kubetest.NewServer(t)
 	cfg.QPS, cfg.Burst = 20, 20
 	c, err := newClientFromConfig(cfg)

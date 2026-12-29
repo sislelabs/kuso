@@ -6,6 +6,7 @@ import (
 )
 
 func TestFrameTimestamp(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 8, 12, 0, 0, 0, time.UTC)
 	ts, text := frameTimestamp("2026-11-08T10:00:01.123456789Z hello world", now)
 	if ts != "2026-11-08T10:00:01.123456789Z" || text != "hello world" {

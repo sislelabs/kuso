@@ -36,6 +36,7 @@ func cpKeySecret(ns string) *corev1.Secret {
 // the Secret existed, and the CronJob's last success (from before the
 // breakage, or from the old exit-0 gate) kept it green.
 func TestCompute_IncompleteControlPlaneConfigIsUnhealthy(t *testing.T) {
+	t.Parallel()
 	const ns = "kuso"
 	recent := metav1.NewTime(time.Now().Add(-time.Hour))
 	cron := &batchv1.CronJob{

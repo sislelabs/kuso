@@ -43,6 +43,7 @@ func fixtureLogs(t *testing.T) string {
 }
 
 func TestParseTrivyOutput_Fixture(t *testing.T) {
+	t.Parallel()
 	out, err := decodeOutput(fixtureLogs(t))
 	if err != nil {
 		t.Fatalf("decode: %v", err)
@@ -86,6 +87,7 @@ func TestParseTrivyOutput_Fixture(t *testing.T) {
 }
 
 func TestDecodeOutput_FailsCleanly(t *testing.T) {
+	t.Parallel()
 	full := fixtureLogs(t)
 	cases := map[string]string{
 		"no report":  "FATAL\tunable to pull image\n",
@@ -101,6 +103,7 @@ func TestDecodeOutput_FailsCleanly(t *testing.T) {
 }
 
 func TestClip_KeepsValidUTF8(t *testing.T) {
+	t.Parallel()
 	got := clip("ab\x00€€", 5) // € is 3 bytes; byte 5 falls inside the second one
 	if got != "ab€" {
 		t.Errorf("clip = %q", got)

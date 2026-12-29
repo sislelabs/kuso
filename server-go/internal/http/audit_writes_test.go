@@ -17,6 +17,7 @@ import (
 // answers 2xx must have added a row (UX L10: a per-environment variable set
 // by an editor left none).
 func TestEveryChangeIsAudited(t *testing.T) {
+	t.Parallel()
 	g, d := personRig(t)
 	tok := g.session(t, "owner", nil)
 	count := func() int {
@@ -77,6 +78,7 @@ func TestEveryChangeIsAudited(t *testing.T) {
 }
 
 func TestRouteActionsAreRoutes(t *testing.T) {
+	t.Parallel()
 	g, _ := personRig(t)
 	have := map[string]bool{}
 	for _, rt := range walkRoutes(t, g.r) {
@@ -93,6 +95,7 @@ func TestRouteActionsAreRoutes(t *testing.T) {
 // P5: a preview of staged changes runs the gates, writes nothing and leaves
 // no audit row that reads like a change.
 func TestServiceChangesDryRun(t *testing.T) {
+	t.Parallel()
 	g, d := personRig(t)
 	tok := g.session(t, "owner", nil)
 	count := func() (n int) {
@@ -116,6 +119,7 @@ func TestServiceChangesDryRun(t *testing.T) {
 }
 
 func TestEnvScopedVarIsAudited(t *testing.T) {
+	t.Parallel()
 	g, d := personRig(t)
 	tok := g.session(t, "editor", nil)
 	for _, c := range []struct{ method, body, action string }{
@@ -139,6 +143,7 @@ func TestEnvScopedVarIsAudited(t *testing.T) {
 // UX-L: opening a service's Settings probes its health paths; each probe
 // wrote a row that read like a change, by someone who only looked.
 func TestHealthProbeLeavesNoAuditRow(t *testing.T) {
+	t.Parallel()
 	_, d := personRig(t)
 	r := chi.NewRouter()
 	r.Use(auditWrites(&audit.Service{DB: d, Enabled: true}))

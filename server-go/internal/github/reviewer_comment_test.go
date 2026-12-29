@@ -18,6 +18,7 @@ import (
 // real version, and the source must not carry a hardcoded vX.Y literal in
 // that footer.
 func TestReviewerCommentUsesRealVersion(t *testing.T) {
+	t.Parallel()
 	_, file, _, ok := runtime.Caller(0)
 	if !ok {
 		t.Fatal("runtime.Caller(0) failed")

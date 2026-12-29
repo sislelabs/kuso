@@ -11,6 +11,7 @@ import (
 // P5: a dry run reports the fields an update changes, runs every check
 // Update runs, and writes nothing.
 func TestPreviewUpdate(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t,
 		seedProj("alpha"),
 		seedAddonSpec("alpha", "pg", kube.KusoAddonSpec{Kind: "postgres", Version: "16", Size: "small", StorageSize: "20Gi"}),

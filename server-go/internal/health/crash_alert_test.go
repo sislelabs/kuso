@@ -96,6 +96,7 @@ func (h *crashHarness) tick(t *testing.T, pods ...*corev1.Pod) {
 }
 
 func TestPodCrashed_ServiceIsShortSlugFromServiceLabel(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	h.tick(t, svcPod("shop-api-production-abc-1", "CrashLoopBackOff"))
 	if len(h.events) != 1 {
@@ -114,6 +115,7 @@ func TestPodCrashed_ServiceIsShortSlugFromServiceLabel(t *testing.T) {
 }
 
 func TestPodEnvName_ReadsEnvCRLabel(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	p := svcPod("x", "CrashLoopBackOff")
 	p.Labels["app.kubernetes.io/instance"] = "shop-api-staging-production"
@@ -140,6 +142,7 @@ func TestPodEnvName_ReadsEnvCRLabel(t *testing.T) {
 }
 
 func TestPodServiceShort_FallbackWithoutServiceLabel(t *testing.T) {
+	t.Parallel()
 	p := svcPod("x", "CrashLoopBackOff")
 	delete(p.Labels, kube.LabelService)
 	if got := podServiceShort(p); got != "api" {
@@ -148,6 +151,7 @@ func TestPodServiceShort_FallbackWithoutServiceLabel(t *testing.T) {
 }
 
 func TestPodCrashed_ReasonFlipAndReplicasDoNotReAlert(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	h.tick(t, svcPod("shop-api-production-abc-1", "ErrImagePull"))
 	h.tick(t, svcPod("shop-api-production-abc-1", "ImagePullBackOff"))
@@ -159,6 +163,7 @@ func TestPodCrashed_ReasonFlipAndReplicasDoNotReAlert(t *testing.T) {
 }
 
 func TestPodCrashed_GapWithinCooldownDoesNotReAlert(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	h.tick(t, svcPod("shop-api-production-abc-1", "CrashLoopBackOff"))
 	h.tick(t, svcPod("shop-api-production-abc-1", "")) // Running between restarts
@@ -169,6 +174,7 @@ func TestPodCrashed_GapWithinCooldownDoesNotReAlert(t *testing.T) {
 }
 
 func TestPodCrashed_ReAlertsAfterCooldown(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	h.tick(t, svcPod("shop-api-production-abc-1", "CrashLoopBackOff"))
 	h.now = h.now.Add(CrashAlertCooldown)
@@ -193,6 +199,7 @@ func countType(events []notify.Event, typ notify.EventType) int {
 }
 
 func TestPodCrashed_SinceIsEpisodeStart(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	start := h.now
 	h.tick(t, svcPod("shop-api-production-abc-1", "CrashLoopBackOff"))
@@ -214,6 +221,7 @@ func TestPodCrashed_SinceIsEpisodeStart(t *testing.T) {
 }
 
 func TestPodRecovered_FiresOnceAfterStableWindow(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	h.tick(t, svcPod("shop-api-production-abc-1", "CrashLoopBackOff"))
 	h.tick(t, svcPod("shop-api-production-abc-2", "CrashLoopBackOff"))
@@ -244,6 +252,7 @@ func TestPodRecovered_FiresOnceAfterStableWindow(t *testing.T) {
 }
 
 func TestPodRecovered_FlappingCrashloopNeitherRecoversNorReAlerts(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	for i := 0; i < 3*healthyTicks; i++ {
 		reason := "CrashLoopBackOff"
@@ -261,6 +270,7 @@ func TestPodRecovered_FlappingCrashloopNeitherRecoversNorReAlerts(t *testing.T) 
 }
 
 func TestPodRecovered_RestartBetweenTicksResetsWindow(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	h.tick(t, svcPod("shop-api-production-abc-1", "CrashLoopBackOff"))
 	for i := 0; i < healthyTicks; i++ {
@@ -275,6 +285,7 @@ func TestPodRecovered_RestartBetweenTicksResetsWindow(t *testing.T) {
 }
 
 func TestPodRecovered_NotOnPodsVanishing(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	h.tick(t, svcPod("shop-api-production-abc-1", "CrashLoopBackOff"))
 	for i := 0; i < int(CrashAlertCooldown/HeartbeatInterval)+2; i++ {
@@ -289,6 +300,7 @@ func TestPodRecovered_NotOnPodsVanishing(t *testing.T) {
 }
 
 func TestPodCrashed_AlertsAgainAfterRecovery(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	h.tick(t, svcPod("shop-api-production-abc-1", "CrashLoopBackOff"))
 	for i := 0; i < healthyTicks; i++ {
@@ -310,6 +322,7 @@ func TestPodCrashed_AlertsAgainAfterRecovery(t *testing.T) {
 // they fail through their own events — and were reported as a service
 // crash under the cron's name.
 func TestCheckPods_AllNamespacesAndSkipsJobPods(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	ctx := context.Background()
 
@@ -344,6 +357,7 @@ func TestCheckPods_AllNamespacesAndSkipsJobPods(t *testing.T) {
 // Every reason a container can't start on counts: a worker or addon stuck on
 // one has no other check that would notice.
 func TestPodBadReason_CoversEveryStuckStart(t *testing.T) {
+	t.Parallel()
 	for reason, want := range map[string]string{
 		"ErrImagePull": "Image pull failed", "InvalidImageName": "Image pull failed", "ErrImageNeverPull": "Image pull failed",
 		"CreateContainerError": "Can't start", "RunContainerError": "Can't start",

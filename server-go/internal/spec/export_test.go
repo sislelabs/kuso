@@ -75,6 +75,7 @@ func seedProject(project string) planSeed {
 }
 
 func TestExport_RoundTripsToNoOpPlan(t *testing.T) {
+	t.Parallel()
 	k, ns := fakeKube(t,
 		seedProject("shop"),
 		seedFullService("shop", "api"),
@@ -167,6 +168,7 @@ func TestExport_RoundTripsToNoOpPlan(t *testing.T) {
 }
 
 func TestExport_OmitsNonAddonSecretRefs(t *testing.T) {
+	t.Parallel()
 	name := "shop-api"
 	svc := typedPlanSeed(kube.GVRServices, "KusoService", name, &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso"},
@@ -199,6 +201,7 @@ func TestExport_OmitsNonAddonSecretRefs(t *testing.T) {
 }
 
 func TestExport_LeavesOutEnvScopedClones(t *testing.T) {
+	t.Parallel()
 	k, ns := fakeKube(t,
 		seedProject("shop"),
 		seedFullService("shop", "api"),
@@ -222,6 +225,7 @@ func TestExport_LeavesOutEnvScopedClones(t *testing.T) {
 }
 
 func TestExport_LeavesOutServiceCrons(t *testing.T) {
+	t.Parallel()
 	k, ns := fakeKube(t, seedProject("shop"), seedFullCron("shop", "ping"), seedServiceCron("shop", "api", "nightly"))
 	f, err := Export(context.Background(), k, ns, "shop")
 	if err != nil {
@@ -237,6 +241,7 @@ func TestExport_LeavesOutServiceCrons(t *testing.T) {
 // Export listed all of them from the home namespace and returned just
 // apiVersion/project/baseDomain (live: `kuso project export e2e`).
 func TestExport_CustomNamespaceProject(t *testing.T) {
+	t.Parallel()
 	inNS := func(s planSeed) planSeed { s.obj.SetNamespace("kuso-e2e"); return s }
 	proj := typedPlanSeed(kube.GVRProjects, "KusoProject", "e2e", &kube.KusoProject{
 		ObjectMeta: metav1.ObjectMeta{Name: "e2e", Namespace: "kuso"},
@@ -267,6 +272,7 @@ func TestExport_CustomNamespaceProject(t *testing.T) {
 }
 
 func TestPlanFor_CustomNamespaceProjectIsNoOp(t *testing.T) {
+	t.Parallel()
 	inNS := func(s planSeed) planSeed { s.obj.SetNamespace("kuso-e2e"); return s }
 	proj := typedPlanSeed(kube.GVRProjects, "KusoProject", "e2e", &kube.KusoProject{
 		ObjectMeta: metav1.ObjectMeta{Name: "e2e", Namespace: "kuso"},

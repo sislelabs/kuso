@@ -16,6 +16,7 @@ import (
 // An export that can't read a secret fails: an import takes a secret missing
 // from the archive as one without values.
 func TestExport_FailsWhenASecretCantBeRead(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	owner := g.session(t, "owner", nil)
 	_, w := g.do(owner, http.MethodPost, "/api/projects/alpha/export", "")

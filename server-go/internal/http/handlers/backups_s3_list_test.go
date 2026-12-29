@@ -11,6 +11,7 @@ import (
 // per object, so older snapshots stay reachable however many files the
 // newest holds; a snapshot without its manifest (a failed run) is hidden.
 func TestListS3Snapshots_OneRowPerCompleteSnapshot(t *testing.T) {
+	t.Parallel()
 	prefix := "acme/acme-s3/"
 	cli := newMemS3()
 	snaps := []string{"20260901T030000Z/", "20260902T030000Z/", "20260902T030000Z.bucket-avatars/", "20260903T030000Z/"}

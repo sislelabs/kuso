@@ -410,6 +410,7 @@ func (l *pitrLab) login(host, user, pw string) error {
 // Postgres and a real S3: a target between a good write and a bad DELETE
 // must bring back exactly the good state, with the copy's own credentials.
 func TestPITR_RoundTrip_Docker(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		major        string
 		appRole, tls bool

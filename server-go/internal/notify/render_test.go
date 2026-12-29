@@ -14,6 +14,7 @@ func embedOf(p map[string]any) map[string]any {
 }
 
 func TestDiscordPayload_AddonCrashedNoDuplicateFields(t *testing.T) {
+	t.Parallel()
 	e := AddonCrashed("shop", "db", "postgres", "shop-db-0", "CrashLoopBackOff", "", 3)
 	e.Timestamp = time.Now()
 	got := fieldsOf(embedOf(discordPayload(e, "")))
@@ -26,6 +27,7 @@ func TestDiscordPayload_AddonCrashedNoDuplicateFields(t *testing.T) {
 }
 
 func TestDiscordPayload_EmbedWithin6000(t *testing.T) {
+	t.Parallel()
 	// Description and log are capped, so only an unbounded diagnosis plus
 	// a huge footer, facts row and labeled block can overflow the embed.
 	fields := make([]EventField, 0, 20)
@@ -65,6 +67,7 @@ func TestDiscordPayload_EmbedWithin6000(t *testing.T) {
 }
 
 func TestDiscordColor(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		e    Event
 		want int
@@ -115,6 +118,7 @@ func TestPlainSummary_FieldsAndLogTail(t *testing.T) {
 }
 
 func TestSlackPayload_FooterOverride(t *testing.T) {
+	t.Parallel()
 	e := NodeRecovered("node-1", 0)
 	e.Footer = "custom footer"
 	att := slackPayload(e, markupSlack)["attachments"].([]map[string]any)[0]
@@ -124,6 +128,7 @@ func TestSlackPayload_FooterOverride(t *testing.T) {
 }
 
 func TestPodCrashed_EnvInURL(t *testing.T) {
+	t.Parallel()
 	e := PodCrashed(PodCrash{Project: "shop", Service: "web", Env: "preview-pr-7", Pod: "web-abc", Reason: "CrashLoopBackOff", Restarts: 1})
 	if e.URL != "/projects/shop/services/web?env=preview-pr-7" {
 		t.Errorf("url %q", e.URL)
@@ -136,6 +141,7 @@ func TestPodCrashed_EnvInURL(t *testing.T) {
 // H: only production failures page (@here by default); a preview crash
 // is capped at warn.
 func TestPodCrashed_SeverityByEnv(t *testing.T) {
+	t.Parallel()
 	for env, want := range map[string]string{"production": "error", "": "error", "staging": "warn", "preview-pr-7": "warn"} {
 		e := PodCrashed(PodCrash{Project: "p", Service: "s", Env: env, Reason: "CrashLoopBackOff"})
 		if e.Severity != want {
@@ -145,6 +151,7 @@ func TestPodCrashed_SeverityByEnv(t *testing.T) {
 }
 
 func TestAlertURL(t *testing.T) {
+	t.Parallel()
 	if got := AlertURL("shop", "web"); got != "/projects/shop/services/web" {
 		t.Errorf("service alert url %q", got)
 	}
@@ -157,6 +164,7 @@ func TestAlertURL(t *testing.T) {
 }
 
 func TestDiscordPayload_RunTerminalEventsNameWhoStartedIt(t *testing.T) {
+	t.Parallel()
 	cmd := []string{"sh", "-c", "seed"}
 	for _, tc := range []struct {
 		e    Event
@@ -178,6 +186,7 @@ func TestDiscordPayload_RunTerminalEventsNameWhoStartedIt(t *testing.T) {
 }
 
 func TestRunFailed_LeadsWithErrorAndHidesPasswords(t *testing.T) {
+	t.Parallel()
 	cmd := []string{"psql", "postgres://admin:hunter2@db.example.com/prod", "-c", "select 1"}
 	for env, want := range map[string]string{
 		"production": "@here Run failed · shop/web → production: The command exited with code 2",
@@ -205,6 +214,7 @@ func TestRunFailed_LeadsWithErrorAndHidesPasswords(t *testing.T) {
 // A phone shows the message line and, below it, the card's title and first
 // lines: what broke, where and why must be in them.
 func TestDiscordPayload_ReadsOnAPhone(t *testing.T) {
+	t.Parallel()
 	at := time.Now()
 	addon := func(p string) VulnOwner { return VulnOwner{Kind: "addon", Project: p, Addon: "s3"} }
 	crit := VulnItem{VulnID: "CVE-1", Severity: "CRITICAL", PkgName: "openssl", FixedVersion: "3.1"}

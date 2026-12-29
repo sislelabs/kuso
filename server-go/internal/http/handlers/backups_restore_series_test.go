@@ -8,9 +8,12 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
+
+	"kuso/server/internal/testsh"
 )
 
 func TestSnapshotSeries(t *testing.T) {
+	t.Parallel()
 	for key, want := range map[string]string{
 		"shop/shop-db/20261110T030000Z.sql.gz":           ".sql.gz.manifest.json",
 		"shop/shop-db/20261110T030000Z.db-orders.sql.gz": ".db-orders.sql.gz.manifest.json",
@@ -53,9 +56,7 @@ func TestSnapshotWaitShell_WaitsForTheRestoredSeries(t *testing.T) {
 			"psql":  "cat >/dev/null; " + tc.psql,
 			"sleep": "exit 0",
 		} {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			testsh.Stub(t, filepath.Join(dir, name), "#!/bin/sh\n"+body+"\n")
 		}
 		cmd := exec.Command("sh", "-c", c.Args[0])
 		cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "BUCKET=b", "S3_ENDPOINT=http://x",
@@ -97,9 +98,7 @@ func TestSnapshotWaitShell_MySQLDatabaseGone(t *testing.T) {
 			"mysql": tc.mysql,
 			"sleep": "exit 0",
 		} {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o700); err != nil {
-				t.Fatal(err)
-			}
+			testsh.Stub(t, filepath.Join(dir, name), "#!/bin/sh\n"+body+"\n")
 		}
 		cmd := exec.Command("sh", "-c", c.Args[0])
 		cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "BUCKET=b", "S3_ENDPOINT=http://x"}

@@ -17,6 +17,7 @@ import (
 // A service its liveness check keeps stopping was listed as "the app starts
 // and then exits": the fix is the health check, not the app or a restart.
 func TestNeedsWorkloads_LivenessKillPointsAtTheHealthCheck(t *testing.T) {
+	t.Parallel()
 	cs := fake.NewSimpleClientset(needsPod("web", "shop-web-staging", "CrashLoopBackOff", false))
 	cls := failures.Classification{Kind: failures.KindHealthcheckFailed, Summary: "The health check (GET /x) kept failing, so the app was stopped and restarted."}
 	h := &ProjectsHandler{Kube: &kube.Client{Clientset: cs}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),

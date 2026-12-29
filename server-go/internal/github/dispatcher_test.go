@@ -1038,6 +1038,7 @@ func TestDispatch_BadJSON(t *testing.T) {
 // a preview reads from its own DB, not prod. Non-matching refs + literal
 // envVars are untouched, and the input slice is not mutated.
 func TestSwapPGCloneSecretRefsInEnvVars(t *testing.T) {
+	t.Parallel()
 	cloneByOrigin := map[string]string{"gadgets-db-conn": "gadgets-db-pr-36-conn"}
 
 	vars := []kube.KusoEnvVar{
@@ -1284,6 +1285,7 @@ func TestDispatch_PRFork(t *testing.T) {
 // A ref into a project addon-conn that the swap did NOT redirect must be
 // reported so the leak is greppable at the moment it happens.
 func TestUnclonedAddonConnRefs(t *testing.T) {
+	t.Parallel()
 	projectConns := []string{"gadgets-psdb-conn", "gadgets-cache-conn"}
 	// Only the cache got cloned; psdb (external, replaced the old db) did not.
 	cloneByOrigin := map[string]string{"gadgets-cache-conn": "gadgets-cache-pr-52-conn"}
@@ -1327,6 +1329,7 @@ func TestUnclonedAddonConnRefs(t *testing.T) {
 // origin ("gadgets-db-conn") for a project whose source addon had been
 // renamed to psdb — and failed open, leaving production mounted.
 func TestSwapPGCloneSecrets_UsesAuthoritativeMap(t *testing.T) {
+	t.Parallel()
 	source := []string{"gadgets-psdb-conn", "gadgets-cache-conn", "gadgets-api-secrets"}
 	// The clone is named after the OLD source ("db"), but the cloner reports
 	// the true pairing against the CURRENT source name.

@@ -91,6 +91,7 @@ func TestStreamPods_WaitsForASlowContainer(t *testing.T) {
 
 // A follow stream that drops is reopened, and nothing is sent twice.
 func TestStreamPods_ReopensADroppedStream(t *testing.T) {
+	t.Parallel()
 	s := stubPod(t, func(logs int32) corev1.ContainerState {
 		if logs < 2 {
 			return corev1.ContainerState{Running: &corev1.ContainerStateRunning{}}

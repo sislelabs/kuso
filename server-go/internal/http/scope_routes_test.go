@@ -389,6 +389,7 @@ func TestScopedTokenTicket(t *testing.T) {
 // TestJWTVerifyCallSites pins the places that turn a token into claims.
 // A new one has to go through Middleware or call auth.CheckTokenScope.
 func TestJWTVerifyCallSites(t *testing.T) {
+	t.Parallel()
 	want := []string{
 		"auth/identify.go",         // Identify, which names a caller for fair sharing and grants nothing
 		"auth/middleware.go",       // Middleware, which checks the scope

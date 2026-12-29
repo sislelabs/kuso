@@ -70,6 +70,7 @@ func TestPromote_NoDigestStaysTagOnly(t *testing.T) {
 // A stale pin left by a merge-patch of repository/tag (rollback) must not
 // apply to the new tag.
 func TestImageRef_StaleDigestIgnored(t *testing.T) {
+	t.Parallel()
 	img := kube.KusoImage{Repository: "r/a", Tag: "rolledback", Digest: pinDigest, DigestRef: "r/a:new"}
 	if img.Ref() != "r/a:rolledback" {
 		t.Fatalf("Ref = %q", img.Ref())

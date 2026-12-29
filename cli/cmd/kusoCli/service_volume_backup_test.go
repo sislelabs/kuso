@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"kuso/pkg/kusoApi"
 )
@@ -88,6 +89,8 @@ func TestVolumeBackupEnable_KeepsTheRest(t *testing.T) {
 // An in-place restore needs the volume's name typed back; into a new volume
 // it doesn't. --wait follows the job to its end.
 func TestVolumeBackupRestore_ConfirmAndWait(t *testing.T) {
+	defer func(d time.Duration) { restorePollEvery = d }(restorePollEvery)
+	restorePollEvery = time.Millisecond
 	calls := volumeServer(t)
 	for _, args := range [][]string{{"restore", "shop", "api", "data", "k"}, {"restore", "shop", "api", "data", "k", "--confirm", "api"}} {
 		if err := runVolumeBackup(args...); err == nil || !strings.Contains(err.Error(), "--confirm data") {

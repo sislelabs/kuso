@@ -109,6 +109,7 @@ func setJobCondition(t *testing.T, w *Worker, name string, c batchv1.JobConditio
 }
 
 func TestWorker_RunsScanToCompletion(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := &memStore{scans: []db.VulnScan{{
 		ID: 7, Status: db.VulnStatusQueued, Reason: db.VulnReasonGate,
@@ -167,6 +168,7 @@ func TestWorker_RunsScanToCompletion(t *testing.T) {
 }
 
 func TestWorker_FailedJobRecordsErrorAndNotifies(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := &memStore{scans: []db.VulnScan{{ID: 3, Status: db.VulnStatusQueued, Reason: db.VulnReasonNightly, ImageRef: "postgres:16"}}}
 	var notified string
@@ -196,6 +198,7 @@ func TestWorker_FailedJobRecordsErrorAndNotifies(t *testing.T) {
 }
 
 func TestWorker_CompletedJobWithBadOutputFails(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := &memStore{scans: []db.VulnScan{{ID: 4, Status: db.VulnStatusQueued, ImageRef: "nginx:1"}}}
 	w := &Worker{Kube: fake.NewClientset(), Namespace: "kuso", Store: store,
@@ -209,6 +212,7 @@ func TestWorker_CompletedJobWithBadOutputFails(t *testing.T) {
 }
 
 func TestWorker_LostJobFailsAfterGrace(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Now()
 	store := &memStore{scans: []db.VulnScan{{ID: 5, Status: db.VulnStatusRunning, JobName: "kuso-vulnscan-5", StartedAt: now.Add(-time.Minute), ImageRef: "x"}}}
@@ -225,6 +229,7 @@ func TestWorker_LostJobFailsAfterGrace(t *testing.T) {
 }
 
 func TestWorker_PassesOnlyTheImageHostsCredentials(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := fake.NewClientset()
 	cfg := `{"auths":{"ghcr.io":{"auth":"Z2g6dG9r"},"https://index.docker.io/v1/":{"auth":"aHViOnRvaw=="}}}`
@@ -258,6 +263,7 @@ func TestWorker_PassesOnlyTheImageHostsCredentials(t *testing.T) {
 }
 
 func TestHostDockerConfig_DockerHubSpellings(t *testing.T) {
+	t.Parallel()
 	cfg := []byte(`{"auths":{"https://index.docker.io/v1/":{"auth":"aHViOnRvaw=="},"quay.io":{"auth":"cTp0"}}}`)
 	out, found, err := hostDockerConfig(cfg, ImageHost("library/postgres:16"))
 	if err != nil || !found || !strings.Contains(string(out), `"https://index.docker.io/v1/"`) || strings.Contains(string(out), "quay") {
@@ -269,6 +275,7 @@ func TestHostDockerConfig_DockerHubSpellings(t *testing.T) {
 }
 
 func TestImageRefHelpers(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ ref, host, repo string }{
 		{"postgres:16", "docker.io", "postgres"},
 		{"bitnami/redis:7@sha256:aa", "docker.io", "bitnami/redis"},
@@ -309,6 +316,7 @@ func addScanPod(t *testing.T, w *Worker, conds ...corev1.PodCondition) {
 }
 
 func TestWorker_UnschedulableScanPodFailsFast(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	w, store := startedScan(t, now)
 	addScanPod(t, w, corev1.PodCondition{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: corev1.PodReasonUnschedulable,
@@ -326,6 +334,7 @@ func TestWorker_UnschedulableScanPodFailsFast(t *testing.T) {
 }
 
 func TestWorker_PendingCacheVolumeFailsFast(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	w, store := startedScan(t, now)
 	addScanPod(t, w)

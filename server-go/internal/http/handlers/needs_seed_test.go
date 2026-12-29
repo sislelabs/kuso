@@ -13,6 +13,7 @@ import (
 // r9h A9H-2: a failed database copy into an environment is a needs item,
 // not only a log line; a running or landed one is not.
 func TestSeedNeeds(t *testing.T) {
+	t.Parallel()
 	clone := func(name string, ann map[string]string) kube.KusoAddon {
 		return kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: name, Annotations: ann,
 			Labels: map[string]string{kube.LabelProject: "shop", kube.LabelEnv: "staging"}}}

@@ -33,6 +33,7 @@ func seedInstanceAdmin(t *testing.T, d *db.DB, userID string) {
 }
 
 func TestCreateScopedToken(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "member", "p1", db.ProjectRoleEditor)
 	iss, _ := auth.NewIssuer("test-secret", time.Hour)
@@ -108,6 +109,7 @@ func TestCreateScopedToken(t *testing.T) {
 // projects outside its list, even if the route table let it through and
 // its permissions were not stripped.
 func TestScopedAdminTokenIsCapped(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedInstanceAdmin(t, d, "root")
 	check := func(c *auth.Claims, project string, role db.ProjectRole) bool {

@@ -12,6 +12,7 @@ import (
 // The release Job has always carried a wait-for-addons initContainer for
 // exactly this; the app Deployment didn't.
 func TestKusoEnvironmentChart_WaitForAddonsInit(t *testing.T) {
+	t.Parallel()
 	out := helmTemplate(t, "alpha-web-production", "envFromSecrets[0]=alpha-db-conn")
 
 	if !strings.Contains(out, "initContainers:") || !strings.Contains(out, "name: wait-for-addons") {

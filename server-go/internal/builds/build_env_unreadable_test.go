@@ -11,6 +11,7 @@ import (
 )
 
 func TestCreate_RefusesWhenTheEnvsCannotBeRead(t *testing.T) {
+	t.Parallel()
 	const ref = "abcdef0123456789abcdef0123456789abcdef01"
 	s := fakeService(t,
 		seedProject("alpha", "main", "https://github.com/example/alpha", 0),

@@ -12,6 +12,7 @@ func rows(lines ...string) string {
 }
 
 func TestSummarizeLocks(t *testing.T) {
+	t.Parallel()
 	log := rows(
 		"T|100||||",
 		"L|100|71|AccessExclusiveLock|public.orders|true",

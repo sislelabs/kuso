@@ -11,6 +11,7 @@ import (
 // cursor (the client skips the ones it already printed) and return the
 // OLDEST max lines after it, not the newest.
 func TestScanRunLinesSince(t *testing.T) {
+	t.Parallel()
 	raw := strings.Join([]string{
 		"2026-11-04T10:00:00.100000000Z before",
 		"2026-11-04T10:00:00.500000000Z at-cursor",

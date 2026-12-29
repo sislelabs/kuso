@@ -15,6 +15,7 @@ import (
 // A health sweep costs the same handful of API requests however many addons
 // there are.
 func TestComputeAddonsRequestsDoNotGrow(t *testing.T) {
+	t.Parallel()
 	requests := func(n int) int {
 		var crs []*unstructured.Unstructured
 		for i := range n {

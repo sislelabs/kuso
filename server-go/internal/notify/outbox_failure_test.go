@@ -48,6 +48,7 @@ func enqueueBuildFailed(t *testing.T, d *db.DB, channel string) int64 {
 // LOOP-1: a row whose processing panics must cost an attempt, not the
 // worker, so it walks to dead-letter instead of killing every worker.
 func TestDrainOne_PanicIsRecoveredAsFailedAttempt(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	ctx := context.Background()
 	disp := New(d, quietLogger(), 0)
@@ -84,6 +85,7 @@ func TestDrainOne_PanicIsRecoveredAsFailedAttempt(t *testing.T) {
 // 429 pauses the channel as long as the receiver's Retry-After asks and
 // costs the message nothing.
 func TestDrainOne_UpstreamStatusHandling(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	ctx := context.Background()
 	status, retryAfter := http.StatusNotFound, ""
@@ -148,6 +150,7 @@ func TestDrainOne_UpstreamStatusHandling(t *testing.T) {
 }
 
 func TestParseRetryAfter(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 19, 12, 0, 0, 0, time.UTC)
 	for in, want := range map[string]time.Duration{
 		"":                              0,
@@ -166,6 +169,7 @@ func TestParseRetryAfter(t *testing.T) {
 // notify-3: a burst past the receiver's rate limit arrives whole and in
 // order.
 func TestOutbox_BurstPastRateLimitArrivesInOrder(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	const burst = 40
 	var mu sync.Mutex
@@ -218,6 +222,7 @@ func TestOutbox_BurstPastRateLimitArrivesInOrder(t *testing.T) {
 // notify-11: the recovery waits for the outage message that has to be sent
 // again, while other services' messages go out.
 func TestOutbox_RecoveryDoesNotOvertakeTheOutage(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	ctx := context.Background()
 	fail := true
@@ -264,6 +269,7 @@ func TestOutbox_RecoveryDoesNotOvertakeTheOutage(t *testing.T) {
 // notify-12: a shutdown while the receiver answers must not leave the row to
 // be sent again.
 func TestDrainOne_ShutdownMidSendIsRecorded(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

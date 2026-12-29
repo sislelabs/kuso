@@ -44,9 +44,7 @@ func runScript(t *testing.T, script string, withJQ bool, stubs map[string]string
 		}
 	}
 	for name, body := range stubs {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte(body), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testsh.Stub(t, filepath.Join(bin, name), body)
 	}
 	tools := []string{"sh", "sort", "wc", "tr", "grep", "date", "sleep", "cat", "sed", "touch", "expr"}
 	if withJQ {
@@ -78,6 +76,7 @@ func runScript(t *testing.T, script string, withJQ bool, stubs map[string]string
 // LOOP-10: without jq the drain used to be skipped and the multi-node
 // worker rebooted undrained. It must now report failure.
 func TestDrainNodeFailsWithoutJQ(t *testing.T) {
+	t.Parallel()
 	out, err := runDrain(t, false)
 	if err == nil {
 		t.Fatalf("drain_node succeeded without jq; output:\n%s", out)
@@ -86,6 +85,7 @@ func TestDrainNodeFailsWithoutJQ(t *testing.T) {
 
 // LOOP-10: the drain waits until the evicted pod has left the node.
 func TestDrainNodeEvictsAndWaitsForPods(t *testing.T) {
+	t.Parallel()
 	out, err := runDrain(t, true)
 	if err != nil {
 		t.Fatalf("drain_node: %v\n%s", err, out)
@@ -125,6 +125,7 @@ fi
 // was logged as "proceeding" and the node rebooted under the pod the PDB
 // protects. The apply must fail and leave the node up instead.
 func TestApplyDoesNotRebootPastPDBBlockedEviction(t *testing.T) {
+	t.Parallel()
 	out, err := runScript(t, applyScript, true, map[string]string{
 		"curl":    pdbCurlStub,
 		"date":    dateStub,

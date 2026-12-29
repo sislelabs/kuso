@@ -26,6 +26,7 @@ func seedCR(t *testing.T, dyn *dynamicfake.FakeDynamicClient, gvr schema.GroupVe
 // TestMissingTarget — `kuso logs <missing-project> web` used to say
 // "environment not found"; name the level that is actually missing.
 func TestMissingTarget(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList",
 		kube.GVRServices: "KusoServiceList",

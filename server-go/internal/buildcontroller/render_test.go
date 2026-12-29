@@ -27,6 +27,7 @@ func baseBuild() *kube.KusoBuild {
 }
 
 func TestStrategyDefault(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"":           "dockerfile",
 		"dockerfile": "dockerfile",
@@ -46,6 +47,7 @@ func TestStrategyDefault(t *testing.T) {
 }
 
 func TestShellQuoteEscape(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"main":            `'main'`,
 		"foo'bar":         `'foo'\''bar'`,
@@ -60,6 +62,7 @@ func TestShellQuoteEscape(t *testing.T) {
 }
 
 func TestRenderServiceAccount(t *testing.T) {
+	t.Parallel()
 	owner := metav1.OwnerReference{Name: "b1"}
 	sa := renderServiceAccount("b1", "kuso-alpha", owner)
 	if sa.Name != "b1-runner" {
@@ -74,6 +77,7 @@ func TestRenderServiceAccount(t *testing.T) {
 }
 
 func TestRenderJobBasic(t *testing.T) {
+	t.Parallel()
 	b := baseBuild()
 	owner := metav1.OwnerReference{Name: "b1", UID: "uid-1"}
 	job := renderJob("b1", "kuso-alpha", b, owner, testBuildkitHost)
@@ -121,6 +125,7 @@ func TestRenderJobBasic(t *testing.T) {
 // older CR must not be mounted, or the RWO volume pins the build to the
 // node it first bound on.
 func TestRenderJobIgnoresCachePVCForDaemonBuilds(t *testing.T) {
+	t.Parallel()
 	for strategy, wantInits := range map[string][]string{
 		"dockerfile": {"clone", "env-detect"},
 		"nixpacks":   {"clone", "env-detect", "nixpacks-plan"},
@@ -141,6 +146,7 @@ func TestRenderJobIgnoresCachePVCForDaemonBuilds(t *testing.T) {
 }
 
 func TestRenderJobMountsCachePVCForInPodBuilds(t *testing.T) {
+	t.Parallel()
 	for _, strategy := range []string{"static", "buildpacks"} {
 		b := baseBuild()
 		b.Spec.Strategy = strategy
@@ -163,6 +169,7 @@ func TestRenderJobMountsCachePVCForInPodBuilds(t *testing.T) {
 }
 
 func TestRenderJobStatic(t *testing.T) {
+	t.Parallel()
 	b := baseBuild()
 	b.Spec.Strategy = "static"
 	b.Spec.Static = &kube.KusoStaticSpec{
@@ -190,6 +197,7 @@ func TestRenderJobStatic(t *testing.T) {
 }
 
 func TestRenderJobBuildpacks(t *testing.T) {
+	t.Parallel()
 	b := baseBuild()
 	b.Spec.Strategy = "buildpacks"
 	job := renderJob("b1", "kuso-alpha", b, metav1.OwnerReference{Name: "b1"}, testBuildkitHost)
@@ -208,6 +216,7 @@ func TestRenderJobBuildpacks(t *testing.T) {
 }
 
 func TestRenderJobAuthSecretMount(t *testing.T) {
+	t.Parallel()
 	b := baseBuild()
 	b.Spec.Auth = &kube.KusoBuildAuth{SecretName: "ghcr-pull", Registry: "ghcr.io"}
 	job := renderJob("b1", "kuso-alpha", b, metav1.OwnerReference{Name: "b1"}, testBuildkitHost)
@@ -227,6 +236,7 @@ func TestRenderJobAuthSecretMount(t *testing.T) {
 // and a child can read the creator's /proc/1/environ, so it must hold
 // neither the registry push credential nor the clone token.
 func TestRenderJobBuildpacksHoldsNoCredentials(t *testing.T) {
+	t.Parallel()
 	b := baseBuild()
 	b.Spec.Strategy = "buildpacks"
 	b.Spec.Auth = &kube.KusoBuildAuth{SecretName: "ghcr-pull"}
@@ -250,6 +260,7 @@ func TestRenderJobBuildpacksHoldsNoCredentials(t *testing.T) {
 }
 
 func TestRenderJobLabelsRoundTrip(t *testing.T) {
+	t.Parallel()
 	b := baseBuild()
 	job := renderJob("b1", "kuso-alpha", b, metav1.OwnerReference{Name: "b1"}, testBuildkitHost)
 	want := map[string]string{
@@ -279,6 +290,7 @@ func TestRenderJobLabelsRoundTrip(t *testing.T) {
 }
 
 func TestResourceRequirements(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name                   string
 		strategy               string
@@ -400,6 +412,7 @@ func containsEnv(env []corev1.EnvVar, name, value string) bool {
 // literal channel (everything in KUSO_BUILDENV_KEYS persists into the
 // published image as build-args / ENV lines).
 func TestBuildEnvContainerVars(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		BuildEnv: map[string]string{
 			"MAIL_FROM":           "Sender <noreply@x.example.com>",
@@ -445,6 +458,7 @@ func TestBuildEnvContainerVars(t *testing.T) {
 // point before the value becomes a permanent image layer, so it must be
 // dropped here too.
 func TestBuildEnvContainerVars_DropsSensitiveLiterals(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		BuildEnv: map[string]string{
 			"OPENAI_API_KEY":       "sk-proj-live",
@@ -474,6 +488,7 @@ func TestBuildEnvContainerVars_DropsSensitiveLiterals(t *testing.T) {
 // `--secret id=<KEY>,env=KUSO_BE_<KEY>` flags. Literals and malformed refs
 // must not appear.
 func TestBuildEnvSecretContainerVars(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		BuildEnv: map[string]string{
 			"DATABASE_URL":        builds.BuildEnvSecretRef("foo-db-conn", "DATABASE_URL"),
@@ -521,6 +536,7 @@ func TestBuildEnvSecretContainerVars(t *testing.T) {
 // KUSO_BUILDENV_SECRET_KEYS (the --secret list), and the script must forward
 // it via the non-persisting buildkit secret mechanism.
 func TestBuildkitContainerSecretsNeverBuildArgs(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		Strategy: "dockerfile",
 		BuildEnv: map[string]string{
@@ -570,6 +586,7 @@ func TestBuildkitContainerSecretsNeverBuildArgs(t *testing.T) {
 // so the secret values must be withheld from the buildkit pod entirely for
 // those strategies — not merely kept out of the build-arg list.
 func TestBuildkitNonDockerfileStrategiesWithholdSecrets(t *testing.T) {
+	t.Parallel()
 	for _, strategy := range []string{"nixpacks", "static"} {
 		b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 			Strategy: strategy,
@@ -594,6 +611,7 @@ func TestBuildkitNonDockerfileStrategiesWithholdSecrets(t *testing.T) {
 // (which users already view) must therefore name the withheld keys and the
 // migration path. Key NAMES only — never values or secret refs.
 func TestBuildkitWarnsOnWithheldSecrets(t *testing.T) {
+	t.Parallel()
 	secretEnv := map[string]string{
 		"DATABASE_URL":        builds.BuildEnvSecretRef("foo-db-conn", "DATABASE_URL"),
 		"REDIS_PASSWORD":      builds.BuildEnvSecretRef("foo-cache-conn", "password"),
@@ -673,6 +691,7 @@ func TestBuildkitWarnsOnWithheldSecrets(t *testing.T) {
 // Dockerfile, so secret-sourced entries must be absent from its env and from
 // KUSO_BUILDENV_KEYS.
 func TestNixpacksPlanWithholdsSecrets(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		Strategy: "nixpacks",
 		BuildEnv: map[string]string{
@@ -704,6 +723,7 @@ func TestNixpacksPlanWithholdsSecrets(t *testing.T) {
 // Passing a build-arg the Dockerfile doesn't declare is a harmless no-op in
 // buildkit, so passing all keys is safe.
 func TestBuildkitContainerInjectsBuildArgs(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		Strategy: "dockerfile",
 		BuildEnv: map[string]string{"DATABASE_URL": "postgres://x", "STRIPE_SECRET_KEY": "sk_test_x"},
@@ -732,6 +752,7 @@ func TestBuildkitContainerInjectsBuildArgs(t *testing.T) {
 }
 
 func TestNixpacksContainerInjectsBuildEnv(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		Strategy: "nixpacks",
 		BuildEnv: map[string]string{"DATABASE_URL": "postgres://x"},
@@ -760,6 +781,7 @@ func TestNixpacksContainerInjectsBuildEnv(t *testing.T) {
 // and passes "$@", so each --env KEY=VALUE stays one argv pair regardless
 // of spaces in VALUE. Assert the unsafe unquoted-expansion pattern is gone.
 func TestNixpacksBuildEnvFlagsAreWordSplitSafe(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		Strategy: "nixpacks",
 		BuildEnv: map[string]string{"RESEND_FROM": "Benjamin <benjamin@launchapp.app>"},
@@ -783,6 +805,7 @@ func TestNixpacksBuildEnvFlagsAreWordSplitSafe(t *testing.T) {
 // routes a ref through BuildArgs today, but if it ever did the value would
 // otherwise persist in the image).
 func TestBuildArgsContainerVars(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		BuildArgs: map[string]string{
 			"APP_VERSION": "1.4.2",
@@ -821,6 +844,7 @@ func TestBuildArgsContainerVars(t *testing.T) {
 
 // TestBuildArgsContainerVarsEmpty: no BuildArgs → no KUSO_BA_* / KUSO_BUILDARG_KEYS.
 func TestBuildArgsContainerVarsEmpty(t *testing.T) {
+	t.Parallel()
 	if vars := buildArgsContainerVars(&kube.KusoBuild{}); vars != nil {
 		t.Errorf("empty BuildArgs must emit no vars, got %+v", vars)
 	}
@@ -836,6 +860,7 @@ func TestBuildArgsContainerVarsEmpty(t *testing.T) {
 // KUSO_BUILDARG_KEYS as --opt build-arg (the explicit non-secret channel), with
 // the same RESERVED guard as the buildEnv loop.
 func TestBuildkitContainerInjectsBuildArgsChannel(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		Strategy:  "dockerfile",
 		BuildArgs: map[string]string{"APP_VERSION": "1.4.2"},
@@ -868,6 +893,7 @@ func TestBuildkitContainerInjectsBuildArgsChannel(t *testing.T) {
 // the KUSO_BA_* vars, and the generated-Dockerfile ENV injection + the nixpacks
 // --env forwarding both consume KUSO_BUILDARG_KEYS.
 func TestNixpacksPlanInjectsBuildArgsChannel(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		Strategy:  "nixpacks",
 		BuildArgs: map[string]string{"APP_VERSION": "1.4.2"},
@@ -900,6 +926,7 @@ func TestNixpacksPlanInjectsBuildArgsChannel(t *testing.T) {
 // shell loops skip it so it never becomes a build-arg / ENV line. Assert the
 // guard is present in both scripts guarding the KUSO_BUILDARG loop.
 func TestBuildArgsReservedKeyGuarded(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		Strategy:  "dockerfile",
 		BuildArgs: map[string]string{"NODE_ENV": "production", "APP_VERSION": "1.0"},
@@ -937,6 +964,7 @@ func TestBuildArgsReservedKeyGuarded(t *testing.T) {
 // BuildArgs (as builds.Create mirrors from the service) renders the KUSO_BA_*
 // container vars for both dockerfile and nixpacks strategies.
 func TestBuildArgsRoundTrip(t *testing.T) {
+	t.Parallel()
 	for _, strategy := range []string{"dockerfile", "nixpacks"} {
 		b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 			Strategy:  strategy,
@@ -986,6 +1014,7 @@ func allIndexes(s, sub string) []int {
 // KUSO_GIT_TOKEN as a secretKeyRef to the <build>-token Secret and uses
 // the host's auth form.
 func TestRenderJobPrivateRepoCloneAuth(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name           string
 		installationID int64

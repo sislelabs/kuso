@@ -88,6 +88,7 @@ func seedStagingAddon(project, name string) seed {
 // cache wired, DeleteEnvGroup must still hit the live apiserver for its
 // env/service/addon enumerations, and every child must be gone afterwards.
 func TestDeleteEnvGroup_EnumeratesChildrenViaLiveList(t *testing.T) {
+	t.Parallel()
 	const ns = "kuso"
 	stagingSvc := typedSeed(kube.GVRServices, "KusoService", "alpha-web-staging", &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{
@@ -143,6 +144,7 @@ func TestDeleteEnvGroup_EnumeratesChildrenViaLiveList(t *testing.T) {
 // This is the path whose informer-cache detour risked re-opening the
 // v0.21.6 preview-PVC leak.
 func TestDeleteEnvironment_AddonReclaimEnumeratesViaLiveList(t *testing.T) {
+	t.Parallel()
 	const ns = "kuso"
 	s, dyn := liveListFixture(t, []seed{
 		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),

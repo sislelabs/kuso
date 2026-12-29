@@ -43,6 +43,7 @@ func accountsRig(t *testing.T) (*db.DB, func(method, path, body string) (int, st
 }
 
 func TestLastAdminCantBeRemoved(t *testing.T) {
+	t.Parallel()
 	const group = "/api/groups/grp-bootstrap-admins"
 	for name, c := range map[string]struct{ method, path, body string }{
 		"delete account":      {"DELETE", "/api/users/id/{me}", ""},
@@ -71,6 +72,7 @@ func TestLastAdminCantBeRemoved(t *testing.T) {
 }
 
 func TestNewPasswordLength(t *testing.T) {
+	t.Parallel()
 	_, do := accountsRig(t)
 	for _, pw := range []string{"1", strings.Repeat("p", 73)} {
 		if code, body := do("POST", "/api/users", `{"username":"a","email":"a@x.io","password":"`+pw+`"}`); code != http.StatusBadRequest {
@@ -86,6 +88,7 @@ func TestNewPasswordLength(t *testing.T) {
 }
 
 func TestMembershipOfUnknownUserOrGroup(t *testing.T) {
+	t.Parallel()
 	_, do := accountsRig(t)
 	const group = "/api/groups/grp-bootstrap-admins/members/"
 	for _, c := range [][3]string{
@@ -105,6 +108,7 @@ func TestMembershipOfUnknownUserOrGroup(t *testing.T) {
 // An app on a sibling subdomain can send the session cookie, so signing out
 // checks the origin like every other change does.
 func TestLogoutChecksTheOrigin(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	tok := g.session(t, "owner", nil)
 	for origin, want := range map[string]int{"https://app.example.com": http.StatusForbidden, "http://example.com": http.StatusNoContent} {

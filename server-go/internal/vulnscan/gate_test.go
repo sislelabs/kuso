@@ -51,6 +51,7 @@ func enforceDB(t *testing.T) *db.DB {
 }
 
 func TestGate(t *testing.T) {
+	t.Parallel()
 	d := enforceDB(t)
 	ctx := context.Background()
 	g := &Gate{DB: d, Digests: staticDigests{gateImage: dA}}
@@ -119,6 +120,7 @@ func TestGate(t *testing.T) {
 }
 
 func TestGate_FailedScan(t *testing.T) {
+	t.Parallel()
 	d := enforceDB(t)
 	ctx := context.Background()
 	g := &Gate{DB: d, Digests: staticDigests{gateImage: dA}}
@@ -141,6 +143,7 @@ func TestGate_FailedScan(t *testing.T) {
 }
 
 func TestGate_InstanceOffIsFree(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	st := db.DefaultVulnScanSettings()
@@ -158,6 +161,7 @@ func TestGate_InstanceOffIsFree(t *testing.T) {
 }
 
 func TestRegistryDigests(t *testing.T) {
+	t.Parallel()
 	var gotPath, gotAccept string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotPath, gotAccept = r.URL.Path, r.Header.Get("Accept")
@@ -188,6 +192,7 @@ func (rw rewriteHost) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func TestGate_ReportModeNeverHoldsPromotion(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	if err := d.SetVulnPolicy(ctx, "shop", "web", ModeReport); err != nil {
@@ -207,6 +212,7 @@ func TestGate_ReportModeNeverHoldsPromotion(t *testing.T) {
 }
 
 func TestGate_BreakerFailsOpenFastOncePerOutage(t *testing.T) {
+	t.Parallel()
 	d := enforceDB(t)
 	ctx := context.Background()
 	g := &Gate{DB: d, Digests: staticDigests{gateImage: dA}}
@@ -265,6 +271,7 @@ func TestGate_BreakerFailsOpenFastOncePerOutage(t *testing.T) {
 }
 
 func TestGate_ExternalImageScansWithPushCredentials(t *testing.T) {
+	t.Parallel()
 	d := enforceDB(t)
 	ctx := context.Background()
 	g := &Gate{DB: d, Digests: staticDigests{gateImage: dA}}

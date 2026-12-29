@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"kuso/server/internal/testsh"
 )
 
 // DB-3 / OPS-8: the control-plane dump's opt-in gate. No Secret at all is
@@ -13,6 +15,7 @@ import (
 // the Job before pg_dump runs instead of "succeeding" with nothing (or a
 // plaintext dump) uploaded.
 func TestControlPlaneBackupGate(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash not on PATH")
@@ -39,9 +42,7 @@ func TestControlPlaneBackupGate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			stubs := t.TempDir()
 			marker := filepath.Join(t.TempDir(), "ran")
-			if err := os.WriteFile(filepath.Join(stubs, "pg_dump"), []byte("#!/bin/sh\ntouch "+marker+"\nexit 1\n"), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			testsh.Stub(t, filepath.Join(stubs, "pg_dump"), "#!/bin/sh\ntouch "+marker+"\nexit 1\n")
 			script := stubbedDumpScript(t, stubs)
 			cmd := exec.Command(bash, "-c", script)
 			cmd.Env = append([]string{"PATH=" + stubs + ":/usr/bin:/bin", "KUSO_DB_DSN=postgres://x@db:5432/x"}, tc.env...)

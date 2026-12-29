@@ -66,6 +66,7 @@ func postHook(h http.Handler, path, event, body string) *httptest.ResponseRecord
 }
 
 func TestDeployHook_Bitbucket(t *testing.T) {
+	t.Parallel()
 	const sha, other = "46fe4156ba59e4cd0afd264febce9890068f253d", "1111111111111111111111111111111111111111"
 	change := func(branch, hash string) string {
 		return `{"new":{"type":"branch","name":"` + branch + `","target":{"hash":"` + hash + `"}}}`
@@ -105,6 +106,7 @@ func TestDeployHook_Bitbucket(t *testing.T) {
 // A hook push builds what the same push through the GitHub App would, and
 // builds when the payload can't say which files changed.
 func TestDeployHook_PushFollowsWatchPathsAndSkipDirectives(t *testing.T) {
+	t.Parallel()
 	const older = "1111111111111111111111111111111111111111"
 	body := func(before, message, file string, more string) string {
 		return `{"ref":"refs/heads/main","before":"` + before + `","after":"` + hookSHA + `","commits":[` +
@@ -138,6 +140,7 @@ func TestDeployHook_PushFollowsWatchPathsAndSkipDirectives(t *testing.T) {
 }
 
 func TestDeployHook_PlainPostBuildsTheDefaultBranch(t *testing.T) {
+	t.Parallel()
 	f := &fakeHookBuilds{token: "tok", branches: []string{"main"}}
 	rec := postHook(hookServer(f), "/api/hooks/deploy/shop/api/tok", "", "")
 	if rec.Code != http.StatusCreated {
@@ -149,6 +152,7 @@ func TestDeployHook_PlainPostBuildsTheDefaultBranch(t *testing.T) {
 }
 
 func TestDeployHook_WrongTokenIs404AndBuildsNothing(t *testing.T) {
+	t.Parallel()
 	f := &fakeHookBuilds{token: "tok", branches: []string{"main"}}
 	for _, path := range []string{"/api/hooks/deploy/shop/api/nope", "/api/hooks/deploy/shop/api/"} {
 		rec := postHook(hookServer(f), path, "", "")
@@ -162,6 +166,7 @@ func TestDeployHook_WrongTokenIs404AndBuildsNothing(t *testing.T) {
 }
 
 func TestDeployHook_GitHubPushToDeployedBranchBuildsThatCommit(t *testing.T) {
+	t.Parallel()
 	f := &fakeHookBuilds{token: "tok", branches: []string{"main", "develop"}}
 	body := `{"ref":"refs/heads/develop","after":"` + hookSHA + `","deleted":false}`
 	rec := postHook(hookServer(f), "/api/hooks/deploy/shop/api/tok", "push", body)
@@ -174,6 +179,7 @@ func TestDeployHook_GitHubPushToDeployedBranchBuildsThatCommit(t *testing.T) {
 }
 
 func TestDeployHook_GitHubEventsThatMustNotBuild(t *testing.T) {
+	t.Parallel()
 	cases := map[string]struct{ event, body string }{
 		"ping":           {"ping", `{"zen":"hi"}`},
 		"other branch":   {"push", `{"ref":"refs/heads/feature","after":"` + hookSHA + `"}`},
@@ -201,6 +207,7 @@ func TestDeployHook_GitHubEventsThatMustNotBuild(t *testing.T) {
 }
 
 func TestDeployHook_QueryParamsPickBranchAndCommit(t *testing.T) {
+	t.Parallel()
 	f := &fakeHookBuilds{token: "tok", branches: []string{"main"}}
 	rec := postHook(hookServer(f), "/api/hooks/deploy/shop/api/tok?branch=main&ref="+hookSHA, "", "")
 	if rec.Code != http.StatusCreated {
@@ -212,6 +219,7 @@ func TestDeployHook_QueryParamsPickBranchAndCommit(t *testing.T) {
 }
 
 func TestDeployHook_QueryBranchMustBeDeployed(t *testing.T) {
+	t.Parallel()
 	f := &fakeHookBuilds{token: "tok", branches: []string{"main"}}
 	rec := postHook(hookServer(f), "/api/hooks/deploy/shop/api/tok?branch=feature", "", "")
 	if rec.Code != http.StatusBadRequest {
@@ -226,6 +234,7 @@ func TestDeployHook_QueryBranchMustBeDeployed(t *testing.T) {
 // branches, whether named by ?ref= or by a forged push payload. The hook
 // hands that to the build as TrackedBranchOnly.
 func TestDeployHook_BuildsOnlyCommitsOfTheBranch(t *testing.T) {
+	t.Parallel()
 	f := &fakeHookBuilds{token: "tok", branches: []string{"main"}}
 	postHook(hookServer(f), "/api/hooks/deploy/shop/api/tok?ref="+hookSHA, "", "")
 	postHook(hookServer(f), "/api/hooks/deploy/shop/api/tok", "push",

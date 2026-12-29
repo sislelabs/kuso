@@ -93,6 +93,7 @@ func depsDo(r chi.Router, claims *auth.Claims, method, path, body string) *httpt
 }
 
 func TestDepsHandler_RunDisabled409(t *testing.T) {
+	t.Parallel()
 	kc := depsKube(t)
 	r := depsRouter(kc, false, &stubBumps{})
 	rr := depsDo(r, adminClaims, http.MethodPost, "/api/deps/run", `{"project":"a"}`)
@@ -140,6 +141,7 @@ func TestDepsHandler_RunDisabled409(t *testing.T) {
 }
 
 func TestDepsHandler_ListScopedToProject(t *testing.T) {
+	t.Parallel()
 	stub := &stubBumps{prs: map[string][]github.BumpPR{
 		"o/ra": {{Repo: "o/ra", Number: 1, State: github.BumpRed, Reason: "lint"}, {Repo: "o/ra", Number: 2, State: github.BumpGreen}},
 		"q/rb": {{Repo: "q/rb", Number: 3, State: github.BumpRed}},
@@ -174,6 +176,7 @@ func TestDepsHandler_ListScopedToProject(t *testing.T) {
 }
 
 func TestDepsHandler_RunWithoutGithubApp503(t *testing.T) {
+	t.Parallel()
 	r := chi.NewRouter()
 	(&DepsHandler{
 		Kube: depsKube(t), Namespace: "kuso", Logger: quietLogger(),
@@ -187,6 +190,7 @@ func TestDepsHandler_RunWithoutGithubApp503(t *testing.T) {
 // An installation that lacks a permission gets no runs at all; the list is
 // where people look when no PRs turn up.
 func TestDepsHandler_ListReportsMissingPermissions(t *testing.T) {
+	t.Parallel()
 	r := chi.NewRouter()
 	(&DepsHandler{
 		Kube: depsKube(t), Namespace: "kuso", Logger: quietLogger(), PRs: &stubBumps{},

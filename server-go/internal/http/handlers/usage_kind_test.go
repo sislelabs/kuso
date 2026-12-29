@@ -6,6 +6,7 @@ import "testing"
 // samples are keyed by pod label, so deleted projects and the
 // synthetic instance-addon project showed up as projects.
 func TestClassifyUsageProject(t *testing.T) {
+	t.Parallel()
 	live := map[string]bool{"beacon": true, "gadgets": true}
 	cases := []struct {
 		name string

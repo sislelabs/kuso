@@ -31,6 +31,7 @@ func (f *updateCaptureSvc) Update(_ context.Context, name string, req projects.U
 // {"uptime":{"disabled":true}}; the wire type had no field for it, so the
 // PATCH returned 200 and changed nothing.
 func TestProjectsUpdate_CarriesUptime(t *testing.T) {
+	t.Parallel()
 	svc := &updateCaptureSvc{}
 	h := &ProjectsHandler{Svc: svc, Logger: slog.Default()}
 	r := httptest.NewRequest(http.MethodPatch, "/api/projects/alpha", strings.NewReader(`{"uptime":{"disabled":true}}`))

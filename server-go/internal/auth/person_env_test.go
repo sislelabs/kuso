@@ -14,6 +14,7 @@ func personClaims(ms ...db.ProjectMembership) (*Claims, db.GroupTenancy) {
 // Labels granted one after the other must be covered together: two limited
 // roles don't add up to one over both environments.
 func TestGrantEnvironmentsAccumulates(t *testing.T) {
+	t.Parallel()
 	c, ten := personClaims(
 		db.ProjectMembership{Project: "a", Role: db.ProjectRoleAdmin, Environments: []string{"qa"}},
 		db.ProjectMembership{Project: "a", Role: db.ProjectRoleEditor, Environments: []string{"staging"}},
@@ -30,6 +31,7 @@ func TestGrantEnvironmentsAccumulates(t *testing.T) {
 }
 
 func TestEnvFallbackKeepsBaseRole(t *testing.T) {
+	t.Parallel()
 	c, ten := personClaims(
 		db.ProjectMembership{Project: "a", Role: db.ProjectRoleViewer},
 		db.ProjectMembership{Project: "a", Role: db.ProjectRoleAdmin, Environments: []string{"qa"}},

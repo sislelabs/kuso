@@ -14,6 +14,7 @@ import (
 // running slot (SCL-11): the nightly scan is requeued and the gate scan
 // starts on the next step.
 func TestWorker_GateScanPreemptsNightly(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := &memStore{scans: []db.VulnScan{
 		{ID: 1, Status: db.VulnStatusQueued, Reason: db.VulnReasonNightly, ImageRef: "postgres:16"},
@@ -49,6 +50,7 @@ func TestWorker_GateScanPreemptsNightly(t *testing.T) {
 
 // A manual scan is never preempted.
 func TestWorker_GateScanDoesNotPreemptManual(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := &memStore{scans: []db.VulnScan{
 		{ID: 1, Status: db.VulnStatusQueued, Reason: db.VulnReasonManual, ImageRef: "postgres:16"},

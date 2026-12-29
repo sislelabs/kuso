@@ -9,6 +9,7 @@ import (
 )
 
 func TestSettingStoreRoundTrip(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	wipe := func() {

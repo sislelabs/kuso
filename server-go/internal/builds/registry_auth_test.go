@@ -16,6 +16,7 @@ func (r *recordRT) RoundTrip(req *http.Request) (*http.Response, error) {
 // The credential goes to the in-cluster registry only, never to an
 // external registry host the same client might be pointed at.
 func TestRegistryAuthTransport_OnlyInClusterHost(t *testing.T) {
+	t.Parallel()
 	SetRegistryAuth(func(context.Context) (string, bool) { return "Basic abc", true })
 	defer SetRegistryAuth(nil)
 	rt := &recordRT{}
@@ -33,6 +34,7 @@ func TestRegistryAuthTransport_OnlyInClusterHost(t *testing.T) {
 }
 
 func TestRegistryAuthTransport_AnonymousWithoutCredential(t *testing.T) {
+	t.Parallel()
 	SetRegistryAuth(func(context.Context) (string, bool) { return "", false })
 	defer SetRegistryAuth(nil)
 	rt := &recordRT{}

@@ -14,6 +14,7 @@ import (
 
 // A read token may list crons, but sees no command, URL, image or variable.
 func TestScopedCronsHideWhatTheyRun(t *testing.T) {
+	t.Parallel()
 	in := []kube.KusoCron{{
 		ObjectMeta: metav1.ObjectMeta{Name: "p-web-nightly", Annotations: map[string]string{"x": "secretish"}},
 		Spec: kube.KusoCronSpec{Project: "p", Service: "p-web", Schedule: "@daily", Command: []string{"secretish"}, URL: "https://secretish",

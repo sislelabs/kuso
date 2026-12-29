@@ -14,6 +14,7 @@ import (
 // has: every build log ended "can't create /dev/termination-message:
 // Permission denied" and the digest never reached kuso-server that way.
 func TestBuildkitScript_WritesTheKubeletTerminationLog(t *testing.T) {
+	t.Parallel()
 	c := renderBuildkitContainer(baseBuild(), "dockerfile", corev1.ResourceRequirements{}, testBuildkitHost)
 	if p := c.TerminationMessagePath; p != "" && p != corev1.TerminationMessagePathDefault {
 		t.Fatalf("container sets terminationMessagePath %q", p)

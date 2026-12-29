@@ -6,6 +6,7 @@ import (
 )
 
 func TestTraefikServiceEnv(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"kuso-my-web-my-app-web-production-80@kubernetes": "kuso-my-web-my-app-web-production",
 		"kuso-gadgets-api-production-http@kubernetes":                 "kuso-gadgets-api-production",
@@ -25,6 +26,7 @@ func TestTraefikServiceEnv(t *testing.T) {
 }
 
 func TestSumVisibleTrafficOnlyCountsVisibleProjects(t *testing.T) {
+	t.Parallel()
 	series := map[string][][2]float64{
 		"kuso-a-web-production-80@kubernetes":      {{100, 1}, {700, 2}},
 		"kuso-a-web-staging-80@kubernetes":         {{100, 0.5}},

@@ -6,6 +6,7 @@ import (
 )
 
 func TestKusoNodeLabels_PrefixesBareKeys(t *testing.T) {
+	t.Parallel()
 	got := kusoNodeLabels(map[string]string{
 		"region":                  "eu-west",
 		"kuso.sislelabs.com/tier": "db",

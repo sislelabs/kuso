@@ -15,6 +15,7 @@ import (
 
 // The fake clientset answers every pod log request with "fake logs".
 func TestBuildLogs_LiveLinesAreRedacted(t *testing.T) {
+	t.Parallel()
 	pod := corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: "victim-api-abc123-x", Namespace: "kuso",
 			Labels: map[string]string{"app.kubernetes.io/instance": "victim-api-abc123"}},

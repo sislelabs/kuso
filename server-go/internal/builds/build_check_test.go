@@ -33,6 +33,7 @@ func (r *buildCheckRecorder) snapshot() []BuildCheckResult {
 }
 
 func TestBuildCheck_StatusesAndHook(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t,
 		seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedProductionEnv("shop", "web"),
@@ -76,6 +77,7 @@ func TestBuildCheck_StatusesAndHook(t *testing.T) {
 }
 
 func TestBuildCheck_FailureFiresHook(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t,
 		seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedBuild(bumpBuildCheck("b1", "failed")),
@@ -89,6 +91,7 @@ func TestBuildCheck_FailureFiresHook(t *testing.T) {
 }
 
 func TestBuildCheck_OtherBuildsDontFireHook(t *testing.T) {
+	t.Parallel()
 	preview := githubBuild("preview", "renovate/react-19.x", "succeeded", nil)
 	dryRun := githubBuild("dry", "main", "succeeded", nil)
 	dryRun.Spec.DryRun = true
@@ -107,6 +110,7 @@ func TestBuildCheck_OtherBuildsDontFireHook(t *testing.T) {
 }
 
 func TestBuildCheck_HookCarriesMajor(t *testing.T) {
+	t.Parallel()
 	b := bumpBuildCheck("b1", "succeeded")
 	b.Annotations[annBumpMajor] = "true"
 	svc := fakeService(t,
@@ -122,6 +126,7 @@ func TestBuildCheck_HookCarriesMajor(t *testing.T) {
 }
 
 func TestBuildCheck_EmitsNoNotifications(t *testing.T) {
+	t.Parallel()
 	plain := githubBuild("dry", "feature", "running", nil)
 	plain.Spec.DryRun = true
 	svc := fakeService(t,
@@ -152,6 +157,7 @@ func TestBuildCheck_EmitsNoNotifications(t *testing.T) {
 }
 
 func TestBuildCheck_ArchivedAsCheck(t *testing.T) {
+	t.Parallel()
 	arch := &captureArchiver{}
 	p := &Poller{LogArchive: arch}
 	p.archiveRecord(context.Background(), bumpBuildCheck("b1", "failed"), "failed")

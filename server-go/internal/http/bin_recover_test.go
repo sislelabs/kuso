@@ -17,6 +17,7 @@ import (
 // the objects marked in the bin but loses the item: restore 404'd, every
 // write 409'd and the database stayed stopped for good.
 func TestRecycleBinRecoversItemsLostToADatabaseRestore(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	admin := g.session(t, "padmin", nil)
 	ctx := t.Context()

@@ -28,6 +28,7 @@ import (
 // An editor reads the seed command masked, in the export and in a plan, and
 // applying the export back keeps the stored one.
 func TestSpecMasksPreviewSeed(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "seed-ed", "p1", db.ProjectRoleEditor)
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{

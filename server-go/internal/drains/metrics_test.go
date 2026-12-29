@@ -6,6 +6,7 @@ import (
 )
 
 func TestMatchTraefikServicePicksLongestEnvPrefix(t *testing.T) {
+	t.Parallel()
 	envs := []EnvRef{
 		{Namespace: "kuso", Name: "shop-web", Project: "shop", Service: "web"},
 		{Namespace: "kuso", Name: "shop-web-pr-3", Project: "shop", Service: "web"},
@@ -35,6 +36,7 @@ func TestMatchTraefikServicePicksLongestEnvPrefix(t *testing.T) {
 }
 
 func TestWritePrometheusGolden(t *testing.T) {
+	t.Parallel()
 	samples := []EnvSample{
 		{Env: EnvRef{Project: "shop", Service: "web", Name: "shop-web"}, HasTraffic: true, RequestsPerSec: 12.5, Errors5xxPerSec: 0.25, HasP95: true, P95Seconds: 0.182,
 			HasResources: true, CPUCores: 0.25, MemoryBytes: 268435456, Pods: 2},
@@ -72,6 +74,7 @@ kuso_env_pods{project="shop",service="web",env="shop-web"} 2
 }
 
 func TestAssembleEnvSamples(t *testing.T) {
+	t.Parallel()
 	envs := []EnvRef{
 		{Namespace: "kuso", Name: "shop-web", Project: "shop", Service: "web"},
 		{Namespace: "kuso", Name: "shop-worker", Project: "shop", Service: "worker"},

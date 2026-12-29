@@ -11,6 +11,8 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"kuso/server/internal/builds"
+
+	"kuso/server/internal/testsh"
 )
 
 const fakeDigest = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -34,9 +36,7 @@ printf '%s\n' "$@" > "` + dir + `/argv"
 echo "#9 pushing manifest for ${IMAGE_REF}@` + fakeDigest + ` 0.1s done"
 exit 0
 `
-	if err := os.WriteFile(filepath.Join(dir, "buildctl"), []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testsh.Stub(t, filepath.Join(dir, "buildctl"), stub)
 }
 
 func runBuildkitScript(t *testing.T, c corev1.Container, dir string, tlsMounted bool, dockerfile ...string) []string {
@@ -91,6 +91,7 @@ func runBuildkitScript(t *testing.T, c corev1.Container, dir string, tlsMounted 
 // a user build-arg of the same name can't override that. The pushed
 // digest is written to the termination message for digest pinning.
 func TestBuildkitScript_TLSCacheNamespaceAndDigest(t *testing.T) {
+	t.Parallel()
 	requireTools(t, "bash", "sed", "tee", "seq")
 	for _, tc := range []struct {
 		name               string
@@ -161,6 +162,7 @@ func TestCacheMountNamespace_DistinctPerScope(t *testing.T) {
 // The client certificate is mounted into the buildctl container only:
 // static-plan runs the user's buildCmd and must never see it.
 func TestBuildkitClientCertOnlyInBuildkitContainer(t *testing.T) {
+	t.Parallel()
 	b := baseBuild()
 	b.Spec.Strategy = "static"
 	spec := renderPodSpec("b1", b, "static", corev1.ResourceRequirements{}, testBuildkitHost)
@@ -180,6 +182,7 @@ func TestBuildkitClientCertOnlyInBuildkitContainer(t *testing.T) {
 // An old frontend ignores BUILDKIT_CACHE_MOUNT_NS, and which one runs is the
 // Dockerfile's choice unless the build names it (ISO4-1).
 func TestBuildkitScript_NamesTheFrontend(t *testing.T) {
+	t.Parallel()
 	requireTools(t, "bash", "sed", "grep", "tr", "tee", "seq")
 	for dockerfile, want := range map[string]string{
 		"FROM x\n":                               "",

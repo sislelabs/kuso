@@ -18,6 +18,7 @@ import (
 // while secret set refused; every service-value write now refuses it the
 // same way unless forced.
 func TestServiceValueRefusesToShadowASharedKey(t *testing.T) {
+	t.Parallel()
 	rig := func() (*envScopeRig, string) {
 		g := newEnvScopeRig(t)
 		ctx := context.Background()

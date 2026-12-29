@@ -52,6 +52,7 @@ func TestCheckBackupEndpointScheme(t *testing.T) {
 // Settings the storage refuses are not saved; an omitted secret is checked
 // as the stored one.
 func TestPutBackupSettings_ChecksTheBucketFirst(t *testing.T) {
+	t.Parallel()
 	cs := k8sfake.NewSimpleClientset()
 	var checkedKey string
 	refuse := true
@@ -95,6 +96,7 @@ func TestPutBackupSettings_ChecksTheBucketFirst(t *testing.T) {
 // A plain-http endpoint is refused unless the admin opts in, and the
 // opt-in is recorded so GET (and a later whole-form save) shows it.
 func TestPutBackupSettings_HTTPNeedsOptIn(t *testing.T) {
+	t.Parallel()
 	cs := k8sfake.NewSimpleClientset()
 	h := &BackupsHandler{Kube: &kube.Client{Clientset: cs}, Namespace: "kuso", Logger: slog.New(slog.DiscardHandler)}
 	r := chi.NewRouter()
@@ -259,6 +261,7 @@ func TestRestoreS3Snapshot_Wiring(t *testing.T) {
 // The scoped key reaches the project's own rendered Secret; the shared
 // one keeps everything else.
 func TestPutScopedCredential_RendersProjectSecret(t *testing.T) {
+	t.Parallel()
 	cs := k8sfake.NewSimpleClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: backupSecretName, Namespace: "kuso"},
 		Data: map[string][]byte{"bucket": []byte("b"), "endpoint": []byte("https://s3.example.com"),
@@ -304,6 +307,7 @@ func TestPutScopedCredential_RendersProjectSecret(t *testing.T) {
 
 // ISO-2: the health page names the projects still on the bucket-wide key.
 func TestBackupBucketSafety_NamesProjectsOnTheSharedKey(t *testing.T) {
+	t.Parallel()
 	cs := k8sfake.NewSimpleClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: backupSecretName, Namespace: "kuso"},
 		Data:       map[string][]byte{"bucket": []byte("b"), "endpoint": []byte("https://s3.invalid"), "accessKeyId": []byte("SHARED"), "secretAccessKey": []byte("SK")},

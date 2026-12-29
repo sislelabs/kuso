@@ -19,6 +19,7 @@ import (
 )
 
 func TestServiceUsageHistory(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList",
 		kube.GVRServices: "KusoServiceList",

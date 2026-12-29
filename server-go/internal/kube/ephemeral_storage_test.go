@@ -34,6 +34,7 @@ func TestEphemeralStorageLimit_NewEnvsOnly(t *testing.T) {
 }
 
 func TestCreateKusoEnvironment_StampsEphemeralStorageLimit(t *testing.T) {
+	t.Parallel()
 	c := fakeClient(t)
 	got, err := c.CreateKusoEnvironment(context.Background(), "kuso", &KusoEnvironment{
 		ObjectMeta: metav1.ObjectMeta{Name: "p-web-production", Namespace: "kuso"},

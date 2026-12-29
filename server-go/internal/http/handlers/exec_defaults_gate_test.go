@@ -45,6 +45,7 @@ var execPatchKeys = map[string]bool{
 }
 
 func TestPatchFieldsClassified(t *testing.T) {
+	t.Parallel()
 	ty := reflect.TypeFor[projects.PatchServiceRequest]()
 	for i := range ty.NumField() {
 		key, _, _ := strings.Cut(ty.Field(i).Tag.Get("json"), ",")
@@ -209,6 +210,7 @@ func execBodies() map[string]string {
 // write did not. On every route that takes a service patch, a request from
 // an editor either is refused or leaves what runs alone.
 func TestExecDefaultsNeedProjectAdmin(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed-def", "p1", db.ProjectRoleEditor)
 	claims := &auth.Claims{UserID: "ed-def", Username: "ed"}

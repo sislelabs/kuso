@@ -15,6 +15,7 @@ import (
 // The staging copy of box runs as box-staging with a production env CR;
 // an undo preview must not tell the approver it touches production.
 func TestSessionStepsNameAGroupCopyByItsGroup(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList", kube.GVREnvironments: "KusoEnvironmentList",
 	})

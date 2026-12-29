@@ -113,6 +113,7 @@ func (r *vulnsRig) do(t *testing.T, claims *auth.Claims, method, path, body stri
 }
 
 func TestVulns_PolicyRoundTripAndValidation(t *testing.T) {
+	t.Parallel()
 	rig := newVulnsRig(t, stubLive{})
 	rec, body := rig.do(t, adminClaims, http.MethodGet, "/api/projects/shop/services/web/vulns/policy", "")
 	if rec.Code != 200 || body["mode"] != "inherit" || body["effectiveMode"] != "report" {
@@ -135,6 +136,7 @@ func TestVulns_PolicyRoundTripAndValidation(t *testing.T) {
 }
 
 func TestVulns_IgnoresCRUD(t *testing.T) {
+	t.Parallel()
 	rig := newVulnsRig(t, stubLive{})
 	base := "/api/projects/shop/services/web/vulns/ignores"
 	for _, bad := range []string{
@@ -177,6 +179,7 @@ func TestVulns_IgnoresCRUD(t *testing.T) {
 // SEC-5: under enforce an ignore lifts a deploy block, so an editor must
 // not be able to add one; outside enforce they still can.
 func TestVulns_EditorIgnoreBlockedUnderEnforce(t *testing.T) {
+	t.Parallel()
 	rig := newVulnsRig(t, stubLive{})
 	ctx := context.Background()
 	seedUserWithProjectRole(t, rig.h.DB, "ed-vuln", "shop", db.ProjectRoleEditor)
@@ -200,6 +203,7 @@ func TestVulns_EditorIgnoreBlockedUnderEnforce(t *testing.T) {
 }
 
 func TestVulns_ServiceShowAndScan(t *testing.T) {
+	t.Parallel()
 	im := &db.VulnImage{Digest: vulnDigest, ImageRef: "r/web@" + vulnDigest, OwnerKind: db.VulnOwnerService,
 		Project: "shop", Service: "web", Env: "production", Namespace: "kuso", Workload: "shop-web-production"}
 	rig := newVulnsRig(t, stubLive{service: im})
@@ -261,6 +265,7 @@ func TestVulns_ServiceShowAndScan(t *testing.T) {
 }
 
 func TestVulns_ScanWithoutLiveImageIs409(t *testing.T) {
+	t.Parallel()
 	rig := newVulnsRig(t, stubLive{})
 	rec, body := rig.do(t, adminClaims, http.MethodPost, "/api/projects/shop/addons/db/vulns/scan", "")
 	if rec.Code != 409 || !strings.Contains(fmt.Sprint(body["error"]), "nothing to scan") {
@@ -269,6 +274,7 @@ func TestVulns_ScanWithoutLiveImageIs409(t *testing.T) {
 }
 
 func TestVulns_AdminSettings(t *testing.T) {
+	t.Parallel()
 	rig := newVulnsRig(t, stubLive{})
 	viewer := &auth.Claims{UserID: "u2"}
 	if rec, _ := rig.do(t, viewer, http.MethodGet, "/api/admin/settings/vulnscan", ""); rec.Code != 403 {

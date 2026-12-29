@@ -15,6 +15,7 @@ import (
 // sentinel as the value, overriding a BuildArgs entry for the same key (the
 // old kusobuild chart appended them after buildArgs, so the later --opt won).
 func TestPublicEnvBakedAsSentinelBuildArgs(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		BuildArgs: map[string]string{"APP_VERSION": "1.4.2", "NEXT_PUBLIC_SITE_URL": "https://baked.example"},
 		PublicEnv: []string{"NEXT_PUBLIC_API_URL", "NEXT_PUBLIC_SITE_URL", "BAD-KEY", "BAD$(x)"},
@@ -37,6 +38,7 @@ func TestPublicEnvBakedAsSentinelBuildArgs(t *testing.T) {
 }
 
 func TestPublicEnvOnlyStillReachesEveryStrategy(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		PublicEnv: []string{"VITE_API_URL"},
 		Image:     &kube.KusoImage{Repository: "registry.local/alpha/api", Tag: "sha"},
@@ -60,6 +62,7 @@ func TestPublicEnvOnlyStillReachesEveryStrategy(t *testing.T) {
 // BuildEnv with the real value. The build must still see the sentinel, or the
 // first environment's value is inlined into every environment's bundle.
 func TestStaticBuildSeesPublicEnvSentinelOverBuildEnv(t *testing.T) {
+	t.Parallel()
 	requireTools(t, "sh")
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 		Strategy: "static",

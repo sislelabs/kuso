@@ -13,6 +13,7 @@ import (
 // Postgres start empty instead of trying the restore again. Until it is
 // over, an empty volume is what the restore fills.
 func TestPITRRestore_NewVolumeAfterFinishedRestore(t *testing.T) {
+	t.Parallel()
 	scripts := t.TempDir()
 	for name, body := range pitrScripts(t) {
 		if err := os.WriteFile(filepath.Join(scripts, name), []byte(body), 0o644); err != nil {

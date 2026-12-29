@@ -77,6 +77,7 @@ func addonCR(project, short, kind string) *kube.KusoAddon {
 // requested stateful kind, names each clone "<short>-<env>", labels it env=<env>,
 // and returns the clones' conn-secret names. Non-requested kinds are skipped.
 func TestEnsureEnvAddons_NamesLabelsKinds(t *testing.T) {
+	t.Parallel()
 	c, dyn := newTestCloner(t, "alpha",
 		addonCR("alpha", "pg", "postgres"),
 		addonCR("alpha", "cache", "redis"),
@@ -122,6 +123,7 @@ func TestEnsureEnvAddons_NamesLabelsKinds(t *testing.T) {
 // (an existing clone is reused, not duplicated) and that an addon already scoped
 // to an env (a clone) is never cloned again.
 func TestEnsureEnvAddons_SkipsEnvScopedSources(t *testing.T) {
+	t.Parallel()
 	// Source pg + an already-env-scoped addon (a clone) that must be ignored.
 	cloneSrc := addonCR("alpha", "pg-staging", "postgres")
 	cloneSrc.Labels[kube.LabelEnv] = "staging" // keep the project label addonCR set
@@ -151,6 +153,7 @@ func TestEnsureEnvAddons_SkipsEnvScopedSources(t *testing.T) {
 // EnsureEnvAddons directly with SeedAll=false so no seed goroutine is spawned (the
 // fake has no real cluster for a seed Job).
 func TestEnsureEnvAddons_NameSuffixPreservesPrNNaming(t *testing.T) {
+	t.Parallel()
 	c, dyn := newTestCloner(t, "alpha", addonCR("alpha", "pg", "postgres"))
 
 	conns, err := c.EnsureEnvAddons(context.Background(), "alpha", "preview-pr-36", EnvAddonOpts{
@@ -182,6 +185,7 @@ func TestEnsureEnvAddons_NameSuffixPreservesPrNNaming(t *testing.T) {
 // sslmode=disable — apps that gate on "no sslmode=disable in production"
 // (previews inherit the production ENVIRONMENT via shared secrets) crashloop.
 func TestEnsureEnvAddons_CloneCarriesTLS(t *testing.T) {
+	t.Parallel()
 	src := addonCR("alpha", "pg", "postgres")
 	src.Spec.TLS = "require"
 	src.Spec.Version, src.Spec.Variant, src.Spec.AppRole = "17", "pgvector", true
@@ -209,6 +213,7 @@ func TestEnsureEnvAddons_CloneCarriesTLS(t *testing.T) {
 // An instance tenant created before Add refused tls=require there must still
 // clone: the cloner drops the inert value rather than inheriting the refusal.
 func TestEnsureEnvAddons_InstanceTenantDropsInertTLS(t *testing.T) {
+	t.Parallel()
 	src := addonCR("alpha", "pg", "postgres")
 	src.Spec.TLS = "require"
 	src.Spec.UseInstanceAddon = "pg"
@@ -243,6 +248,7 @@ func getAddon(t *testing.T, dyn *dynamicfake.FakeDynamicClient, name string) *ku
 // The clone's conn replaces the source's, so a dropped pooler hands the app
 // POOLER_URL="", and a dropped placement schedules it on any node.
 func TestEnsureEnvAddons_CloneCarriesPoolerAndPlacement(t *testing.T) {
+	t.Parallel()
 	src := addonCR("alpha", "pg", "postgres")
 	src.Spec.Pooler = &kube.KusoAddonPooler{Enabled: true, PoolSize: 10}
 	src.Spec.Placement = &kube.KusoPlacement{Labels: map[string]string{"region": "eu"}}
@@ -269,6 +275,7 @@ func TestEnsureEnvAddons_CloneCarriesPoolerAndPlacement(t *testing.T) {
 // ISO-02: PR code holding a superuser DSN can run shell commands in the
 // clone pod, so the clone's role is no stronger than its source's.
 func TestEnsurePRAddons_CloneFollowsSourceAppRole(t *testing.T) {
+	t.Parallel()
 	plain, role, ha := addonCR("alpha", "old", "postgres"), addonCR("alpha", "new", "postgres"), addonCR("alpha", "ha", "postgres")
 	role.Spec.AppRole = true
 	ha.Spec.HA = true

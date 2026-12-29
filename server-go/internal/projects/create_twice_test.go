@@ -14,6 +14,7 @@ import (
 )
 
 func TestCreate_LostRaceIsAConflict(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t)
 	s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("create", "kusoprojects", func(k8stesting.Action) (bool, runtime.Object, error) {
 		return true, nil, apierrors.NewAlreadyExists(kube.GVRProjects.GroupResource(), "p")

@@ -24,6 +24,7 @@ func manifestIssuer(t *testing.T) *auth.Issuer {
 // The redirect from GitHub may land on another replica, or on a server that
 // restarted meanwhile: only the signing secret is common to them.
 func TestManifestStateIsGoodOnceOnAnyReplica(t *testing.T) {
+	t.Parallel()
 	state, err := manifestIssuer(t).SignCallbackState(manifestCallbackPath, time.Minute)
 	if err != nil {
 		t.Fatal(err)
@@ -52,6 +53,7 @@ func TestManifestStateIsGoodOnceOnAnyReplica(t *testing.T) {
 }
 
 func TestManifestAppName(t *testing.T) {
+	t.Parallel()
 	a, b := manifestAppName("kuso.example.com"), manifestAppName("kuso.example.com")
 	if a == b || !strings.HasPrefix(a, "kuso-kuso-") {
 		t.Errorf("two attempts ask for %s and %s", a, b)
@@ -66,6 +68,7 @@ func TestManifestAppName(t *testing.T) {
 
 // The App kuso creates must have every permission kuso flags as missing.
 func TestManifestAsksForWhatKusoNeeds(t *testing.T) {
+	t.Parallel()
 	req := httptest.NewRequest("GET", "/api/github/manifest", nil)
 	req = req.WithContext(auth.WithClaimsForTest(req.Context(), adminClaims))
 	w := httptest.NewRecorder()

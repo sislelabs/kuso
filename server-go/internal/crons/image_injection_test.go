@@ -24,6 +24,7 @@ var injectingImages = []ImageRef{
 }
 
 func TestAddProject_RejectsInjectingImage(t *testing.T) {
+	t.Parallel()
 	for _, img := range injectingImages {
 		img := img
 		s := cronFakeService(t)
@@ -38,6 +39,7 @@ func TestAddProject_RejectsInjectingImage(t *testing.T) {
 }
 
 func TestUpdateProject_RejectsInjectingImage(t *testing.T) {
+	t.Parallel()
 	existing := &kube.KusoCron{
 		ObjectMeta: metav1.ObjectMeta{Name: "alpha-job", Namespace: "kuso",
 			Labels: map[string]string{"kuso.sislelabs.com/project": "alpha"}},
@@ -55,6 +57,7 @@ func TestUpdateProject_RejectsInjectingImage(t *testing.T) {
 }
 
 func TestAddProject_AcceptsRealImageRefs(t *testing.T) {
+	t.Parallel()
 	for _, img := range []ImageRef{
 		{Repository: "alpine", Tag: "3.20"},
 		{Repository: "ghcr.io/sislelabs/kuso-backup", Tag: "latest", PullPolicy: "Always"},
@@ -75,6 +78,7 @@ func TestAddProject_AcceptsRealImageRefs(t *testing.T) {
 // ISO-8: a project cron's pod (command or http) must carry an env label, or
 // env isolation treats it as legacy and lets it reach every env and addon.
 func TestAddProject_CommandCronRunsAsProduction(t *testing.T) {
+	t.Parallel()
 	s := cronFakeService(t)
 	for kind, want := range map[string]string{"command": "production", "http": "production"} {
 		req := CreateProjectCronRequest{Name: "job-" + kind, Kind: kind, Schedule: "0 * * * *"}

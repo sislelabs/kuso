@@ -62,6 +62,7 @@ func TestHostKeyPinSurvivesRestart(t *testing.T) {
 // LOOP-3: two racing first dials both see "no pin"; the second Pin must
 // not replace the key the first one stored.
 func TestPinRefusesDifferentKeyForPinnedHost(t *testing.T) {
+	t.Parallel()
 	store := &SecretKnownHosts{Client: kubefake.NewSimpleClientset(), Namespace: "kuso"}
 	ctx := context.Background()
 	good, evil := newHostKey(t).Marshal(), newHostKey(t).Marshal()
@@ -83,6 +84,7 @@ func TestPinRefusesDifferentKeyForPinnedHost(t *testing.T) {
 // The dial must use the address that passed the loopback/link-local
 // check rather than resolving the name a second time.
 func TestRejectLoopbackReturnsVettedIP(t *testing.T) {
+	t.Parallel()
 	ip, err := rejectLoopbackOrLinkLocal(context.Background(), "10.0.0.7")
 	if err != nil || ip.String() != "10.0.0.7" {
 		t.Fatalf("got %v, %v; want 10.0.0.7", ip, err)

@@ -5,6 +5,7 @@ import "testing"
 // The scheme kuso prints must match what the environment chart serves:
 // it never requests a cert for a reserved TLD, so those hosts are HTTP.
 func TestEnvironmentSchemeFor(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		tls  bool

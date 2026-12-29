@@ -17,6 +17,7 @@ import (
 // served from the Pod informer (already running cluster-wide for
 // ListPodsByLabel) it costs nothing extra.
 func TestGetPod_ServesFromInformer(t *testing.T) {
+	t.Parallel()
 	cs := fake.NewSimpleClientset(
 		&corev1.Pod{
 			ObjectMeta: metav1.ObjectMeta{Name: "web-abc", Namespace: "kuso"},
@@ -45,6 +46,7 @@ func TestGetPod_ServesFromInformer(t *testing.T) {
 
 // SCL6-3: drift repair reads these names instead of listing the kinds.
 func TestObjectNames_DeploymentsAndSecretsFromInformers(t *testing.T) {
+	t.Parallel()
 	cs := fake.NewSimpleClientset(
 		&appsv1.Deployment{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "a"}},
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "web-conn", Namespace: "b"}},
@@ -74,6 +76,7 @@ func TestObjectNames_DeploymentsAndSecretsFromInformers(t *testing.T) {
 // back to a live Get on the former — an empty-but-true result would make
 // it emit a bogus phase and never fall back.
 func TestGetPod_MissReportsNotOK(t *testing.T) {
+	t.Parallel()
 	cs := fake.NewSimpleClientset()
 	c := &Client{Clientset: cs, Dynamic: fakeClient(t).Dynamic}
 	c.Cache = NewCache(c)
@@ -99,6 +102,7 @@ func TestGetPod_MissReportsNotOK(t *testing.T) {
 // watcher calls this on every tick and treats false as "use the live
 // API", so a panic here would take down every log stream.
 func TestGetPod_NilCacheIsSafe(t *testing.T) {
+	t.Parallel()
 	var c *Cache
 	if pod, ok := c.GetPod("kuso", "web-abc"); ok || pod != nil {
 		t.Errorf("nil Cache GetPod = (%v, %v), want (nil, false)", pod, ok)

@@ -13,6 +13,7 @@ import (
 // and `kuso migrate coolify` were named for routes the CLI never calls.
 // Routes with {params} are left out: the CLI builds those paths in pieces.
 func TestClientCoverageCLIRoutesAreCalled(t *testing.T) {
+	t.Parallel()
 	var src strings.Builder
 	root := filepath.Join("..", "..", "..", "cli")
 	err := filepath.WalkDir(root, func(p string, d fs.DirEntry, err error) error {

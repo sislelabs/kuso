@@ -23,6 +23,7 @@ func (r realErrors) NewErrorFingerprints(ctx context.Context, p, s, e string, rs
 // b2 misses an env var and logs errors. The user sets it (same image, new
 // rollout): the errors from before must not make the fix a regression.
 func TestWatcherConfigFixIsNotBlamedForTheOldErrors(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	r := newRig(t)
 	r.now = time.Now().UTC().Truncate(time.Minute).Add(-30 * time.Minute)
@@ -63,6 +64,7 @@ func TestWatcherConfigFixIsNotBlamedForTheOldErrors(t *testing.T) {
 }
 
 func TestWatcherEndsTheCheckOfAReplacedVersion(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.tick(env("b1", "reg/web:1", r.now.Add(-time.Hour)))
 	r.now = r.now.Add(time.Hour)

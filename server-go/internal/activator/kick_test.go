@@ -23,6 +23,7 @@ import (
 // dial kicked a wake, and each wake rewrote the env CR, so the helm-operator
 // reconciled the release once per proxied request.
 func TestKickWake_ThrottledPerEnv(t *testing.T) {
+	t.Parallel()
 	const ns, name = "kuso", "app-web-production"
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{kube.GVREnvironments: "KusoEnvironmentList"})

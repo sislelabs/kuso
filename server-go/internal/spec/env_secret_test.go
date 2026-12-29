@@ -29,6 +29,7 @@ func managedSecret(project, service string, keys map[string]string, generated ma
 }
 
 func TestParse_EnvSecretMarker(t *testing.T) {
+	t.Parallel()
 	f, err := Parse([]byte("project: p\nservices:\n  - name: api\n    env:\n      FEATURE_X: {secret: true}\n      PLAIN: v\n"))
 	if err != nil {
 		t.Fatalf("Parse: %v", err)
@@ -59,6 +60,7 @@ func TestParse_EnvSecretMarker(t *testing.T) {
 // env write's default storage) export as {secret: true} — never with a
 // value — instead of vanishing. Generated keys keep their {generate}.
 func TestExport_ListsSecretHeldKeysWithoutValues(t *testing.T) {
+	t.Parallel()
 	sec := managedSecret("rs", "api",
 		map[string]string{"FEATURE_X": "on", "PAYLOAD_SECRET": "abc", "APP_ENV": "shadowed"},
 		map[string]string{"PAYLOAD_SECRET": "hex32"})
@@ -97,6 +99,7 @@ func TestExport_ListsSecretHeldKeysWithoutValues(t *testing.T) {
 // {secret: true} is a no-op for apply: never written to the CR env
 // (which would shadow the Secret), never cleared.
 func TestApply_SecretMarkerIsNoOp(t *testing.T) {
+	t.Parallel()
 	got := mapToEnvVars(map[string]EnvValue{"FEATURE_X": {Secret: true}, "PLAIN": {Value: "v"}})
 	if len(got) != 1 || got[0].Name != "PLAIN" {
 		t.Fatalf("mapToEnvVars must skip secret markers: %+v", got)
@@ -119,6 +122,7 @@ func TestApply_SecretMarkerIsNoOp(t *testing.T) {
 // A {secret: true} key the Secret doesn't hold can't be satisfied by
 // apply — the plan warns so the user knows to set it out-of-band.
 func TestPlanFor_WarnsOnMissingSecretKey(t *testing.T) {
+	t.Parallel()
 	sec := managedSecret("rs", "api", map[string]string{"OTHER": "x"}, nil)
 	k, ns := fakeKubeWithSecrets(t, []*corev1.Secret{sec}, seedProject("rs"), seedBareService("rs", "api"))
 	f, err := Export(context.Background(), k, ns, "rs")

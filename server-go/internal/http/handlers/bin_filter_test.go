@@ -12,6 +12,7 @@ import (
 // A service in the bin keeps unmarked environments; status read through
 // the environments (MCP status) showed it as merely stopped.
 func TestDescribeNotInBinDropsBinnedServicesEnvironments(t *testing.T) {
+	t.Parallel()
 	binned := metav1.ObjectMeta{Name: "shop-old", Annotations: map[string]string{kube.AnnInBin: "item-1"}}
 	d := &projects.DescribeResponse{
 		Services: []kube.KusoService{{ObjectMeta: binned}, {ObjectMeta: metav1.ObjectMeta{Name: "shop-web"}}},

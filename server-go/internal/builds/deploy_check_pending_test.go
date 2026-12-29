@@ -58,6 +58,7 @@ func deployCheckPosts(posts []CommitStatus) []CommitStatus {
 }
 
 func TestDesiredDeployCheck_PendingForBumpPreview(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t,
 		seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedProductionEnv("shop", "web"),
@@ -86,6 +87,7 @@ func TestDesiredDeployCheck_PendingForBumpPreview(t *testing.T) {
 }
 
 func TestDesiredDeployCheck_SkipsWhenDecided(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t,
 		seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedProductionEnv("shop", "web"),
@@ -102,6 +104,7 @@ func TestDesiredDeployCheck_SkipsWhenDecided(t *testing.T) {
 }
 
 func TestDesiredDeployCheck_SkipsNonBump(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t,
 		seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedProductionEnv("shop", "web"),
@@ -117,6 +120,7 @@ func TestDesiredDeployCheck_SkipsNonBump(t *testing.T) {
 }
 
 func TestDesiredDeployCheck_DecidedStamp(t *testing.T) {
+	t.Parallel()
 	for state, want := range map[string]string{
 		"healthy": "decided", "inconclusive": "decided", "regressed": "decided",
 		"watching": "posted", "baseline": "decided",
@@ -150,6 +154,7 @@ func TestDesiredDeployCheck_DecidedStamp(t *testing.T) {
 }
 
 func TestDeployCheckTimeout(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		age      time.Duration
@@ -204,6 +209,7 @@ func TestDeployCheckTimeout(t *testing.T) {
 }
 
 func TestDesiredDeployCheck_StampsPendingTime(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t,
 		seedProject("shop", "main", "https://github.com/acme/shop", 42),
 		seedProductionEnv("shop", "web"),

@@ -22,6 +22,7 @@ import (
 // helm release, so without explicit cleanup they leak forever (one per env /
 // PR preview).
 func TestDeleteEnvironment_ReclaimsTLSSecrets(t *testing.T) {
+	t.Parallel()
 	const ns = "kuso"
 	scheme := runtime.NewScheme()
 	listKinds := map[schema.GroupVersionResource]string{

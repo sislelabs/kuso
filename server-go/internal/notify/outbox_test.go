@@ -11,6 +11,7 @@ import (
 // instead of by an operator noticing slow recovery from a Slack
 // outage in production.
 func TestOutboxBackoff(t *testing.T) {
+	t.Parallel()
 	// Attempts 1..10. Each value should fit in [floor, ceil] where
 	// the bounds account for ±20% jitter.
 	cases := []struct {

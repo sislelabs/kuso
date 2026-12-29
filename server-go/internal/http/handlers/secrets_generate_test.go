@@ -15,6 +15,7 @@ import (
 // The server makes the value, stores it, and answers without it; an
 // env-limited token may generate in its env only.
 func TestGenerateSecret(t *testing.T) {
+	t.Parallel()
 	f := newEnvScopeFixture(t)
 	stored := func() string {
 		t.Helper()
@@ -62,6 +63,7 @@ func TestGenerateSecret(t *testing.T) {
 }
 
 func TestGenerateFormats(t *testing.T) {
+	t.Parallel()
 	for format, re := range map[string]string{
 		"hex":    `^[0-9a-f]{33}$`,
 		"base64": `^[A-Za-z0-9_-]{33}$`,

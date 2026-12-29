@@ -48,6 +48,7 @@ type down struct{}
 func (down) EmitDurable(notify.Event) error { return errors.New("database is down") }
 
 func TestPass_AlertAndAllClearSurviveAFailedWrite(t *testing.T) {
+	t.Parallel()
 	x := newWorld(t, cr("KusoEnvironment", "alpha-web-production"))
 	x.deploy("alpha-web-production", "kusoenvironment", 1, doc("apps/v1", "Deployment", "alpha-web-production"))
 	up := x.w.Notify
@@ -164,6 +165,7 @@ func (x *world) nudge(gvr schema.GroupVersionResource, name string) string {
 // Any object a release deployed that is gone has the operator reconcile its
 // CR on the second pass that misses it, whatever its kind.
 func TestPass_NudgesForEveryKind(t *testing.T) {
+	t.Parallel()
 	for gk, gvr := range kinds {
 		if gvr == secretsGVR {
 			continue
@@ -193,6 +195,7 @@ func TestPass_NudgesForEveryKind(t *testing.T) {
 // SCL6-3: kinds an informer already holds are read from it, not listed from
 // the apiserver every pass.
 func TestPass_ReadsCachedKindsFromTheCache(t *testing.T) {
+	t.Parallel()
 	x := newWorld(t, cr("KusoEnvironment", "alpha-web-production"))
 	x.deploy("alpha-web-production", "kusoenvironment", 1, doc("apps/v1", "Deployment", "alpha-web-production"))
 	cached := map[string]bool{"kuso/alpha-web-production": true}
@@ -222,6 +225,7 @@ func TestPass_ReadsCachedKindsFromTheCache(t *testing.T) {
 // Retries back off, an alert follows when they don't help, and the all-clear
 // when the object is back.
 func TestPass_BacksOffAlertsAndResolves(t *testing.T) {
+	t.Parallel()
 	x := newWorld(t, cr("KusoEnvironment", "alpha-web-production"))
 	x.deploy("alpha-web-production", "kusoenvironment", 1, doc("apps/v1", "Deployment", "alpha-web-production"))
 	x.pass(0)
@@ -251,6 +255,7 @@ func TestPass_BacksOffAlertsAndResolves(t *testing.T) {
 // What kuso took away itself is in no release, a CR on its way out is left
 // alone, and a kind that can't be listed is not missing.
 func TestPass_LeavesDeliberateAbsenceAlone(t *testing.T) {
+	t.Parallel()
 	gone := cr("KusoEnvironment", "gone")
 	gone.SetDeletionTimestamp(&metav1.Time{Time: time.Now()})
 	gone.SetFinalizers([]string{"x"})
@@ -280,6 +285,7 @@ func TestPass_LeavesDeliberateAbsenceAlone(t *testing.T) {
 
 // Everything wiped at once is worked off a few CRs per pass.
 func TestPass_NoMassNudge(t *testing.T) {
+	t.Parallel()
 	var crs []*unstructured.Unstructured
 	for i := range 35 {
 		crs = append(crs, cr("KusoEnvironment", fmt.Sprintf("e%d", i)))
@@ -312,6 +318,7 @@ func TestPass_NoMassNudge(t *testing.T) {
 // A lost addon Secret comes back with its old value before the operator is
 // asked to render; an operation on the addon in progress is waited for.
 func TestPass_RestoresAddonSecrets(t *testing.T) {
+	t.Parallel()
 	x := newWorld(t, cr("KusoAddon", "alpha-db"))
 	repaired := make(chan string, 4)
 	x.w.RepairAddon = func(_ context.Context, a *kube.KusoAddon) error { repaired <- a.Name; return nil }
@@ -338,6 +345,7 @@ func TestPass_RestoresAddonSecrets(t *testing.T) {
 
 // The conn Secret of an external addon is in no release.
 func TestPass_ExternalConnSecret(t *testing.T) {
+	t.Parallel()
 	a := cr("KusoAddon", "alpha-ext")
 	_ = unstructured.SetNestedField(a.Object, "src", "spec", "external", "secretName")
 	fresh := cr("KusoAddon", "alpha-new")
@@ -356,6 +364,7 @@ func TestPass_ExternalConnSecret(t *testing.T) {
 // An alert from before a restart is closed once a whole pass finds nothing
 // missing, and not by a pass that could not look everywhere.
 func TestPass_ClosesAlertFromEarlierProcess(t *testing.T) {
+	t.Parallel()
 	x := newWorld(t, cr("KusoEnvironment", "alpha-web-production"))
 	x.deploy("alpha-web-production", "kusoenvironment", 1, doc("apps/v1", "Deployment", "alpha-web-production"))
 	x.have["deployments kuso/alpha-web-production"] = true

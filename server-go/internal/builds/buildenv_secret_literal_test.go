@@ -3,6 +3,7 @@ package builds
 import "testing"
 
 func TestIsBuildSecretLiteral(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, value string
 		want        bool

@@ -12,6 +12,7 @@ import (
 // LOOP-4: a panicked flusher/budget goroutine must stop the logship
 // heartbeat; the pod-reconcile tick alone kept /healthz green.
 func TestSideLoopPanicStopsHeartbeat(t *testing.T) {
+	t.Parallel()
 	s := &Shipper{}
 	if !s.sideLoopsAlive() {
 		t.Fatal("fresh shipper should report side loops alive")

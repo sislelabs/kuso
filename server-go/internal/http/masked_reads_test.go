@@ -21,6 +21,7 @@ import (
 // route is called without secrets:read: none may answer with a marker. What
 // an editor reads back masked and sends again must keep the stored value.
 func TestReadsWithoutSecretsReadShowNoCredential(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	d.EvictAllTenancy()
 	g := newEnvScopeRigDB(t, d)

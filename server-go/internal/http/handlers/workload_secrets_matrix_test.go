@@ -116,6 +116,7 @@ func assertNoEditorCodeHoldsSecrets(t *testing.T, k *kube.Client, after string) 
 // the server's own restamps. A route added to either handler is exercised
 // without listing it here.
 func TestEditorWorkloadsNeverGainSecrets(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed-matrix", "p1", db.ProjectRoleEditor)
 	claims := &auth.Claims{UserID: "ed-matrix", Username: "ed"}
@@ -179,6 +180,7 @@ func TestEditorWorkloadsNeverGainSecrets(t *testing.T) {
 
 // The same matrix must still let an admin sync a service cron.
 func TestServiceCronSyncStillWorks(t *testing.T) {
+	t.Parallel()
 	k := matrixKube(t)
 	c, err := crons.New(k, "kuso").SyncFromService(context.Background(), "p1", "web", "servicex")
 	if err != nil {

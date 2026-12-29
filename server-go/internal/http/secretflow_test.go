@@ -73,6 +73,7 @@ func runSteps(t *testing.T, setup func(t *testing.T, g *envScopeRig), steps []st
 // send out or publish a secret they may not read. Together with
 // TestEditorCannotMoveASecret they are the examples of secretflow.
 func TestEditorSecretFlows(t *testing.T) {
+	t.Parallel()
 	secret := func(name string, kv map[string]string) func(*testing.T, *envScopeRig) {
 		return func(t *testing.T, g *envScopeRig) {
 			t.Helper()
@@ -261,6 +262,7 @@ func TestEditorSecretFlows(t *testing.T) {
 // A refused write must not leave the refused value anywhere a later,
 // unattended write would pick it up.
 func TestRefusedSubscriptionLeavesNothing(t *testing.T) {
+	t.Parallel()
 	g := runSteps(t, func(t *testing.T, g *envScopeRig) {
 		_, err := g.cs.CoreV1().Secrets("kuso").Create(t.Context(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "alpha-db-ext-conn", Namespace: "kuso",
 			Labels: map[string]string{kube.LabelProject: "alpha"}}, Data: bytesOf(map[string]string{"NODE_OPTIONS": "--import=data:x"})}, metav1.CreateOptions{})
@@ -283,6 +285,7 @@ func TestRefusedSubscriptionLeavesNothing(t *testing.T) {
 // Unsetting a credential, pointing its host elsewhere and undoing the unset
 // must not end with the credential at that host.
 func TestUndoDoesNotBringACredentialToAnEditorsHost(t *testing.T) {
+	t.Parallel()
 	g, d := personRig(t)
 	g.editorsMayEditProduction(true)
 	if _, err := d.ExecContext(t.Context(), `TRUNCATE "Revision"`); err != nil {

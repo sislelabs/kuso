@@ -36,6 +36,7 @@ ON CONFLICT (id) DO NOTHING`); err != nil {
 }
 
 func TestAuditLogAndReadbacks(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	ctx := context.Background()
 	s := &Service{DB: d, Enabled: true, MaxBackups: 1000}
@@ -151,6 +152,7 @@ func TestAuditLogAndReadbacks(t *testing.T) {
 // The mutation has committed by the time Log runs; a client that
 // disconnected (cancelled request ctx) must not lose its audit row.
 func TestAuditLogSurvivesCancelledRequest(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	s := &Service{DB: d, Enabled: true, MaxBackups: 1000}
 	ctx, cancel := context.WithCancel(context.Background())
@@ -168,6 +170,7 @@ func TestAuditLogSurvivesCancelledRequest(t *testing.T) {
 // Postgres refuses invalid UTF-8 and NUL in text, which lost the whole row:
 // a caller cut a command through a rune, or a header carried a NUL.
 func TestAuditLogKeepsRowsWithInvalidText(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	s := &Service{DB: d, Enabled: true, MaxBackups: 1000}
 	s.Log(context.Background(), Entry{Action: "run.create", Severity: "warn", App: "a\x00b", Message: "psql -c \"é"[:10]})
@@ -248,6 +251,7 @@ func TestAuditLimitEnv(t *testing.T) {
 }
 
 func TestAuditTrim(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	ctx := context.Background()
 	s := &Service{DB: d, Enabled: true, MaxBackups: 3}
@@ -274,6 +278,7 @@ func TestAuditTrim(t *testing.T) {
 // OPS-N8: a flood of cheap routine rows must not evict security rows, and
 // age (not count) is what retires old routine rows.
 func TestAuditTrimKeepsSecurityRowsAndPrunesByAge(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	ctx := context.Background()
 	s := &Service{DB: d, Enabled: true, MaxBackups: 5, MaxAge: 90 * 24 * time.Hour, SecurityMaxAge: 365 * 24 * time.Hour}

@@ -18,6 +18,7 @@ import (
 // C-3: a restore of the shared server has dropped its lock by the time its
 // Job runs. What is done to a tenant then would be overwritten, or overwrite.
 func TestRunning_TenantSeesTheServersJobs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server := kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: "kuso-instance-pg", Namespace: "kuso"}, Spec: kube.KusoAddonSpec{Project: "kuso-instance", Kind: "postgres"}}
 	tenant := addon("shop-db", nil)
@@ -40,6 +41,7 @@ func TestRunning_TenantSeesTheServersJobs(t *testing.T) {
 
 // C-4: run with -race.
 func TestLock_NestedWhileKept(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, _ := guard(nil)
 	l, err := g.Lock(ctx, ns, "shop-db", Restore, KeepTTL)
@@ -69,6 +71,7 @@ func TestLock_NestedWhileKept(t *testing.T) {
 // C-5: a renewal that was written but whose answer was lost is not somebody
 // else's lock; one that somebody took over is.
 func TestLock_RenewalAnswerLost(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, cs := guard(nil)
 	lose := false
@@ -123,6 +126,7 @@ func TestLock_RenewalAnswerLost(t *testing.T) {
 }
 
 func TestBlocked_CountsTheHolder(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, _ := guard(nil)
 	l, err := g.Lock(ctx, ns, "shop-db", Rotate, time.Minute)

@@ -29,6 +29,7 @@ func instanceAddon() *kube.KusoAddon {
 }
 
 func TestNeedsBrowserRole_InstanceAddonSkips(t *testing.T) {
+	t.Parallel()
 	if needsBrowserRole(instanceAddon()) {
 		t.Error("instance addons must not provision the shared kuso_browser role on the multi-tenant server")
 	}
@@ -36,6 +37,7 @@ func TestNeedsBrowserRole_InstanceAddonSkips(t *testing.T) {
 
 // The instance server is in-cluster plaintext, unlike a managed provider.
 func TestBrowserSSLMode_InstanceAddon(t *testing.T) {
+	t.Parallel()
 	if got := browserSSLMode(instanceAddon()); got != "disable" {
 		t.Errorf("instance sslmode = %q, want disable", got)
 	}
@@ -67,6 +69,7 @@ func makeInstanceAddon(t *testing.T, h *BackupsHandler) {
 // older instance DBs still grant CONNECT to PUBLIC (live: 11 of 12), so a
 // tenant role could otherwise open a neighbour's database.
 func TestPGTarget_InstanceAddon(t *testing.T) {
+	t.Parallel()
 	h := customNSBackupsHandler(t, "postgres", map[string]string{
 		"POSTGRES_HOST":     "kuso-instance-pg",
 		"POSTGRES_USER":     "e2e_db",
@@ -97,6 +100,7 @@ func TestPGTarget_InstanceAddon(t *testing.T) {
 // The browser speaks Postgres and ClickHouse; any other addon is a bad
 // request that names its kind, not a broken upstream.
 func TestPGTarget_OtherEngineIsUnsupported(t *testing.T) {
+	t.Parallel()
 	h := customNSBackupsHandler(t, "mysql", map[string]string{"MYSQL_HOST": "h", "MYSQL_PASSWORD": "pw"})
 	_, err := h.pgTarget(context.Background(), "e2e", "db", "")
 	if err == nil {
@@ -113,6 +117,7 @@ func TestPGTarget_OtherEngineIsUnsupported(t *testing.T) {
 // behaviourally (pg_has_role already reports a superuser as a member of
 // every role), so pin the text as well as the behaviour below.
 func TestPrivilegedRoleQuery_KeepsEveryClause(t *testing.T) {
+	t.Parallel()
 	for _, clause := range []string{
 		"r.rolsuper",
 		"r.rolcreaterole",
@@ -131,6 +136,7 @@ func TestPrivilegedRoleQuery_KeepsEveryClause(t *testing.T) {
 // Secret, admin DSN pasted in) the browser must refuse. Needs a real
 // Postgres (KUSO_TEST_PG_DSN, superuser).
 func TestRequireUnprivilegedRole(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")

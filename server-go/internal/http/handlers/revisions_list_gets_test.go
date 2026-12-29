@@ -30,6 +30,7 @@ func (f *countingProjectSvc) Get(context.Context, string) (*kube.KusoProject, er
 
 // SCL-3: a member's revision list read the project once per revision.
 func TestListRevisions_ReadsTheProjectOnce(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "u1", "p1", db.ProjectRoleViewer)
 	ctx := context.Background()

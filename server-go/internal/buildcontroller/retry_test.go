@@ -85,6 +85,7 @@ func waitFor(t *testing.T, d time.Duration, cond func() bool) bool {
 // old one is TTL-reaped: a leader resync would re-run the whole build and
 // re-push the tag under envs that may already run it.
 func TestReconcileSkipsJobSucceededBuild(t *testing.T) {
+	t.Parallel()
 	ns := "kuso-skip-job-succeeded"
 	cs := kubefake.NewSimpleClientset(managedNS(ns))
 	var jobCreates atomic.Int32
@@ -111,6 +112,7 @@ func TestReconcileSkipsJobSucceededBuild(t *testing.T) {
 // apiserver blip), the backoff ladder re-fires reconcile, and the third
 // attempt lands the Job. Retry state must be fully cleared afterwards.
 func TestRetryEventuallySucceeds(t *testing.T) {
+	t.Parallel()
 	ns := "kuso-retry-succeeds"
 	cs := kubefake.NewSimpleClientset(managedNS(ns))
 	var jobCreates atomic.Int32
@@ -153,6 +155,7 @@ func TestRetryEventuallySucceeds(t *testing.T) {
 // give-up terminal stamp is skipped (guarded); the loud slog is the
 // signal under test's control.
 func TestRetryGivesUpAfterMaxAttempts(t *testing.T) {
+	t.Parallel()
 	ns := "kuso-retry-givesup"
 	cs := kubefake.NewSimpleClientset(managedNS(ns))
 	var jobCreates atomic.Int32
@@ -194,6 +197,7 @@ func TestRetryGivesUpAfterMaxAttempts(t *testing.T) {
 // re-reconciles and succeeds — the pending timer must be cancelled so
 // it can't fire a redundant reconcile later.
 func TestRetryPendingTimerCancelledByInformerSuccess(t *testing.T) {
+	t.Parallel()
 	ns := "kuso-retry-cancelled"
 	cs := kubefake.NewSimpleClientset(managedNS(ns))
 	var jobCreates atomic.Int32
@@ -231,6 +235,7 @@ func TestRetryPendingTimerCancelledByInformerSuccess(t *testing.T) {
 // is already queued must not stack another timer or advance the
 // attempt counter (the queued retry owns the next move).
 func TestScheduleRetryKeepsExistingTimer(t *testing.T) {
+	t.Parallel()
 	s := &Service{Logger: retryTestLogger(), retryBase: 10 * time.Second}
 	u := retryTestBuild("kuso-retry-keep", "b4")
 	key := "kuso-retry-keep/b4"
@@ -259,6 +264,7 @@ func TestScheduleRetryKeepsExistingTimer(t *testing.T) {
 // build-state=done) can never delete it. giveUp must produce a CR that (a)
 // admission counts as NOT in-flight and (b) retention CAN select + delete.
 func TestGiveUpStampsTerminalDoneState(t *testing.T) {
+	t.Parallel()
 	ns := "kuso-giveup-terminal"
 	scheme := runtime.NewScheme()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
@@ -326,6 +332,7 @@ func TestGiveUpStampsTerminalDoneState(t *testing.T) {
 // it stranded a stale attempts count that shortened a future unrelated
 // failure's backoff ladder (and the fire itself was silently lost).
 func TestReconcileCASBusyReArmsPendingRetry(t *testing.T) {
+	t.Parallel()
 	ns := "kuso-retry-casbusy"
 	cs := kubefake.NewSimpleClientset(managedNS(ns))
 	s := &Service{
@@ -367,6 +374,7 @@ func TestReconcileCASBusyReArmsPendingRetry(t *testing.T) {
 
 // TestBackoffLadder pins the exponential shape and the 5-minute cap.
 func TestBackoffLadder(t *testing.T) {
+	t.Parallel()
 	s := &Service{}
 	want := []time.Duration{
 		5 * time.Second, 10 * time.Second, 20 * time.Second, 40 * time.Second,
@@ -382,6 +390,7 @@ func TestBackoffLadder(t *testing.T) {
 // TestNamespaceCheckErrorRetries: a transient namespace GET failure must
 // go through the retry ladder rather than silently dropping the build.
 func TestNamespaceCheckErrorRetries(t *testing.T) {
+	t.Parallel()
 	ns := "kuso-retry-nscheck"
 	cs := kubefake.NewSimpleClientset(managedNS(ns))
 	var nsGets atomic.Int32

@@ -11,6 +11,7 @@ import (
 )
 
 func TestMergedBumpPRPicksOnlyMergedRenovatePRs(t *testing.T) {
+	t.Parallel()
 	const same = `{"full_name":"acme/shop"}`
 	gh := fakeGH(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet || !strings.HasSuffix(r.URL.Path, "/repos/acme/shop/commits/abc123/pulls") {
@@ -34,6 +35,7 @@ func TestMergedBumpPRPicksOnlyMergedRenovatePRs(t *testing.T) {
 }
 
 func TestMergedBumpPRNoneForANonBumpCommit(t *testing.T) {
+	t.Parallel()
 	gh := fakeGH(t, func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write([]byte(`[{"number":2,"merged_at":"2026-12-01T10:00:00Z","head":{"ref":"feature/x","repo":{"full_name":"acme/shop"}},"base":{"repo":{"full_name":"acme/shop"}}}]`))
 	})
@@ -43,6 +45,7 @@ func TestMergedBumpPRNoneForANonBumpCommit(t *testing.T) {
 }
 
 func TestMergedBumpPRError(t *testing.T) {
+	t.Parallel()
 	gh := fakeGH(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadGateway) })
 	if _, _, err := mergedBumpPR(context.Background(), gh, "acme", "shop", "abc123"); err == nil {
 		t.Fatal("want the lookup error")
@@ -50,6 +53,7 @@ func TestMergedBumpPRError(t *testing.T) {
 }
 
 func TestRevertBumpPROpensOnce(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	var open []map[string]any
 	mutations := 0
@@ -95,6 +99,7 @@ func TestRevertBumpPROpensOnce(t *testing.T) {
 }
 
 func TestRevertBumpPRFindsRevertByBranch(t *testing.T) {
+	t.Parallel()
 	gh := fakeGH(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			t.Errorf("unexpected %s %s", r.Method, r.URL.Path)
@@ -108,6 +113,7 @@ func TestRevertBumpPRFindsRevertByBranch(t *testing.T) {
 }
 
 func TestRevertBumpPRGraphQLError(t *testing.T) {
+	t.Parallel()
 	gh := fakeGH(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			_, _ = w.Write([]byte(`[]`))
@@ -122,6 +128,7 @@ func TestRevertBumpPRGraphQLError(t *testing.T) {
 }
 
 func TestGraphQLURL(t *testing.T) {
+	t.Parallel()
 	for base, want := range map[string]string{
 		"https://api.github.com/":         "https://api.github.com/graphql",
 		"https://ghe.example.com/api/v3/": "https://ghe.example.com/api/graphql",

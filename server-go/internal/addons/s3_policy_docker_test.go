@@ -15,6 +15,7 @@ const s3ChartTemplate = "../../../operator/helm-charts/kusoaddon/templates/s3.ya
 // The chart's init Job rewrites the policy on every addon upgrade, so a
 // different one there would undo what a rotation granted.
 func TestS3RWPolicy_MatchesChart(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile(s3ChartTemplate)
 	if err != nil {
 		t.Fatal(err)
@@ -27,6 +28,7 @@ func TestS3RWPolicy_MatchesChart(t *testing.T) {
 // A rotated key must reach the buckets an app made besides S3_BUCKET, and
 // must not reach MinIO's admin API or bucket policies.
 func TestS3RotateScript_ExtraBuckets_Docker(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("KUSO_TEST_DOCKER") != "1" {
 		t.Skip("set KUSO_TEST_DOCKER=1")
 	}

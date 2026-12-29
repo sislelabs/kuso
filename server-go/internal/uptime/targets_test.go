@@ -20,6 +20,7 @@ import (
 // One project's uptime must not read every other project's services and
 // environments, and both reads must agree on what is checked.
 func TestKubeClusterTargets_OneProject(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList", kube.GVREnvironments: "KusoEnvironmentList",
 	})
@@ -86,6 +87,7 @@ func TestKubeClusterTargets_OneProject(t *testing.T) {
 // A production env that was deployed and lost its Deployment is checked (and
 // found down), not paused.
 func TestBuildTargets_DeletedDeploymentIsNotPaused(t *testing.T) {
+	t.Parallel()
 	svc := kube.KusoService{ObjectMeta: metav1.ObjectMeta{Name: "alpha-web", Namespace: "kuso"}}
 	env := kube.KusoEnvironment{ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-production", Namespace: "kuso"},
 		Spec: kube.KusoEnvironmentSpec{Project: "alpha", Service: "alpha-web", Kind: "production", Image: &kube.KusoImage{Repository: "r", Tag: "1"}}}

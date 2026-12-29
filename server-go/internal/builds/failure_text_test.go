@@ -80,6 +80,7 @@ func tickBuild(t *testing.T, s *Service, name string) (*kube.KusoBuild, *countin
 
 // Vite, tsc and eslint colour their errors when CI is set.
 func TestPoller_ColouredBuildErrorEndsTheBuild(t *testing.T) {
+	t.Parallel()
 	const log = "#12 2.31 vite v5.4.1 \x1b[32mbuilding for production...\x1b[39m\n" +
 		"#12 2.90 \x1b[31merror during build:\x1b[39m\n" +
 		"#12 2.90 \x1b[31msrc/main.js (3:7): Expected ';' but found \"x\"\x1b[39m\n" +
@@ -109,6 +110,7 @@ func TestPoller_ColouredBuildErrorEndsTheBuild(t *testing.T) {
 
 // Stripping the colour code must not put a secret it splits back together.
 func TestArchiveLogs_SecretSplitByAColourCode(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t, seedService("alpha", "web"), seedBuild(runningBuild("alpha-web-abc")))
 	log := "ERROR: failed to build: bad token " + serviceSecret[:6] + "\x1b[0m" + serviceSecret[6:] + "\n"
 	failedJobAPI(t, s, "alpha-web-abc", log, corev1.ContainerStateTerminated{})
@@ -125,6 +127,7 @@ func TestArchiveLogs_SecretSplitByAColourCode(t *testing.T) {
 }
 
 func TestPoller_BuildCutOffByANodeRestart(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t, seedService("alpha", "web"), seedBuild(runningBuild("alpha-web-abc")))
 	failedJobAPI(t, s, "alpha-web-abc", "#9 [4/7] RUN npm ci\n#9 1.02 npm warn deprecated glob@7\n", corev1.ContainerStateTerminated{ExitCode: 255, Reason: "Unknown"})
 	b, _ := tickBuild(t, s, "alpha-web-abc")
@@ -139,6 +142,7 @@ func TestPoller_BuildCutOffByANodeRestart(t *testing.T) {
 
 // A build whose result could never be written outlives its Job.
 func TestPoller_BuildThatOutlivedItsJobEnds(t *testing.T) {
+	t.Parallel()
 	b := runningBuild("alpha-web-abc")
 	old := time.Now().Add(-buildStuckTimeout() - time.Hour)
 	b.CreationTimestamp = metav1.NewTime(old)
@@ -154,6 +158,7 @@ func TestPoller_BuildThatOutlivedItsJobEnds(t *testing.T) {
 }
 
 func TestCancelForCI_CheckNameWithUnusualCharacters(t *testing.T) {
+	t.Parallel()
 	const name = "locale \U0001F3F4\U000E0067\U000E0062\U000E0065\U000E006E\U000E0067\U000E007F"
 	b := runningBuild("b1")
 	b.Annotations = map[string]string{annCIGate: ciGateWaiting, annPhase: "queued"}
@@ -170,6 +175,7 @@ func TestCancelForCI_CheckNameWithUnusualCharacters(t *testing.T) {
 }
 
 func TestPoller_AnnouncesAGivenUpBuildOnce(t *testing.T) {
+	t.Parallel()
 	b := runningBuild("alpha-web-abc")
 	b.Labels[LabelBuildState] = BuildStateDone
 	b.Annotations = map[string]string{annPhase: "failed", annMessage: "could not create the build Job", AnnUnannounced: "true",

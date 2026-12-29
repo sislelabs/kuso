@@ -39,6 +39,7 @@ func lateService(project, short string) *kube.KusoService {
 // C-1 probe b: a create on another replica that lands while the delete runs
 // must not outlive the project.
 func TestProjectDelete_CreateDuringDeleteDoesNotOutliveIt(t *testing.T) {
+	t.Parallel()
 	s, dyn := deleteRaceService(t,
 		seedProject("shop", kube.KusoProjectSpec{}),
 		seedService("shop", "api", kube.KusoServiceSpec{Project: "shop"}),
@@ -65,6 +66,7 @@ func TestProjectDelete_CreateDuringDeleteDoesNotOutliveIt(t *testing.T) {
 // A create that read the project before the mark and landed after it is
 // undone by its own second look.
 func TestGuardProjectCreate_UndoesCreateThatRacedTheMark(t *testing.T) {
+	t.Parallel()
 	s, dyn := deleteRaceService(t, seedProject("shop", kube.KusoProjectSpec{}))
 	s.Kube.Dynamic = kubetest.Hook(dyn, func(verb, resource, _ string) error {
 		if verb != "create" || resource != "kusoservices" {

@@ -6,6 +6,7 @@ import (
 )
 
 func TestNormalizeMergeMethod(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		in   string
 		want string
@@ -33,6 +34,7 @@ func TestNormalizeMergeMethod(t *testing.T) {
 // (no panic) when invoked on a nil *Client — the not-configured case the
 // rest of the package guards the same way (see PostPRComment).
 func TestPRMethods_NilClientGuard(t *testing.T) {
+	t.Parallel()
 	var c *Client
 	if _, err := c.CreateBranch(context.Background(), 1, "o", "r", "main", "fix"); err == nil {
 		t.Error("CreateBranch on nil client: want error, got nil")

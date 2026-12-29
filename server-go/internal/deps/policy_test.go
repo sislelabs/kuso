@@ -40,6 +40,7 @@ func svc(project, name string, repo *kube.KusoRepoRef, du *kube.KusoDependencyUp
 const repoURL = "https://github.com/o/r"
 
 func TestPlan(t *testing.T) {
+	t.Parallel()
 	off := &kube.KusoDependencyUpdates{Enabled: boolp(false)}
 	cases := []struct {
 		name     string

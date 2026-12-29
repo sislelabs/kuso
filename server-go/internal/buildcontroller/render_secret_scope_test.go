@@ -16,6 +16,7 @@ import (
 // ISO-1: a RUN that mounts a secret is cached by the secret's id, not its
 // value, on a daemon shared by projects, environments and previews.
 func TestSecretMountScope(t *testing.T) {
+	t.Parallel()
 	build := func(edit func(b *kube.KusoBuild)) *kube.KusoBuild {
 		b := baseBuild()
 		b.Spec.BuildEnv = map[string]string{"DATABASE_URL": "kuso-secret-ref://alpha-db-conn/DATABASE_URL", "TOKEN": "ghp_" + strings.Repeat("x", 36)}
@@ -60,6 +61,7 @@ func TestSecretMountScope(t *testing.T) {
 }
 
 func TestSecretScopeDockerfile(t *testing.T) {
+	t.Parallel()
 	requireTools(t, "sh", "awk", "grep")
 	const m = "--mount=type=secret,id=kuso-scope-s,required=false,target=/run/secrets/kuso-scope-s"
 	for _, c := range []struct{ name, in, want string }{

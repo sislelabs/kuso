@@ -155,6 +155,7 @@ func pickedSet(uuids ...string) map[string]struct{} {
 // --- groupPicked ------------------------------------------------
 
 func TestGroupPicked_FiltersUnpicked(t *testing.T) {
+	t.Parallel()
 	inv := &coolify.Inventory{
 		Items: []coolify.Item{
 			itemApp("u-a", "a", "P", "owner/a", "main", "dockerfile", "3000"),
@@ -172,6 +173,7 @@ func TestGroupPicked_FiltersUnpicked(t *testing.T) {
 }
 
 func TestGroupPicked_SkipsNonMigrateVerdict(t *testing.T) {
+	t.Parallel()
 	skip := itemApp("u-skip", "x", "P", "owner/x", "main", "dockerfile", "3000")
 	skip.Verdict.Action = "skip"
 	skip.Verdict.Reason = "test reason"
@@ -190,6 +192,7 @@ func TestGroupPicked_SkipsNonMigrateVerdict(t *testing.T) {
 }
 
 func TestGroupPicked_SkipsMissingProject(t *testing.T) {
+	t.Parallel()
 	bad := itemApp("u-x", "x", "", "owner/x", "main", "dockerfile", "3000")
 	inv := &coolify.Inventory{Items: []coolify.Item{bad}}
 	out := &Result{}
@@ -203,6 +206,7 @@ func TestGroupPicked_SkipsMissingProject(t *testing.T) {
 }
 
 func TestGroupPicked_PreservesSourceOrder(t *testing.T) {
+	t.Parallel()
 	// Two distinct Coolify projects in source order P, Q. The
 	// importer relies on this order for AssignKusoSlugs's "first
 	// occurrence wins the bare slug" rule.
@@ -222,6 +226,7 @@ func TestGroupPicked_PreservesSourceOrder(t *testing.T) {
 // --- ImportCoolify orchestration --------------------------------
 
 func TestImportCoolify_HappyPath(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	fa := &fakeAddons{}
 	fc := &fakeCoolify{
@@ -262,6 +267,7 @@ func TestImportCoolify_HappyPath(t *testing.T) {
 // A project with only databases or image apps is created without a default
 // repo.
 func TestImportCoolify_ProjectWithoutGitApp(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	fa := &fakeAddons{}
 	s := &Service{Projects: fp, Addons: fa}
@@ -279,6 +285,7 @@ func TestImportCoolify_ProjectWithoutGitApp(t *testing.T) {
 // The second import finds the service with the "." path the CRD fills in, and
 // writes each variable on its own so credentials reach the managed Secret.
 func TestImportCoolify_RerunWritesEnvAndRewritesDatabaseURL(t *testing.T) {
+	t.Parallel()
 	existing := &kube.KusoService{}
 	existing.Spec.Repo = &kube.KusoRepoRef{URL: "https://github.com/acme/api", Path: "."}
 	fp := &fakeProjects{
@@ -307,6 +314,7 @@ func TestImportCoolify_RerunWritesEnvAndRewritesDatabaseURL(t *testing.T) {
 }
 
 func TestImportCoolify_OnlyReferencesItsOwnAddon(t *testing.T) {
+	t.Parallel()
 	prod, staging := itemDB("aaa", "db", "Shop", "standalone-postgresql"), itemDB("bbb", "db", "Shop", "standalone-postgresql")
 	staging.Database.InternalDBURL = "postgres://postgres:pw@bbb:5432/postgres"
 	inv := &coolify.Inventory{Items: []coolify.Item{prod, staging, itemApp("u-api", "api", "Shop", "acme/api", "main", "nixpacks", "3000")}}
@@ -327,6 +335,7 @@ func TestImportCoolify_OnlyReferencesItsOwnAddon(t *testing.T) {
 }
 
 func TestImportCoolify_SlugCollisionGetsSuffix(t *testing.T) {
+	t.Parallel()
 	// Two Coolify projects whose names slugify to the same string.
 	// AssignKusoSlugs disambiguates with -2; both should be created.
 	// Use names that explicitly differ but slugify identically — the
@@ -360,6 +369,7 @@ func TestImportCoolify_SlugCollisionGetsSuffix(t *testing.T) {
 }
 
 func TestImportCoolify_ProjectConflictFallsThrough(t *testing.T) {
+	t.Parallel()
 	// Re-importing into an existing kuso project: Projects.Create
 	// returns ErrConflict, importer treats as success and proceeds to
 	// children. This is the canonical "re-run wizard to pick up new
@@ -393,6 +403,7 @@ func TestImportCoolify_ProjectConflictFallsThrough(t *testing.T) {
 }
 
 func TestImportCoolify_FiltersCoolifyManagedEnvs(t *testing.T) {
+	t.Parallel()
 	// Coolify-managed env vars (IsCoolify=true) are kuso's own runtime
 	// vars (PORT etc.) on the Coolify side. Importing them would shadow
 	// kuso-correct values; the importer drops them.
@@ -421,6 +432,7 @@ func TestImportCoolify_FiltersCoolifyManagedEnvs(t *testing.T) {
 }
 
 func TestImportCoolify_AddServiceErrorStampsErrorRow(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{
 		addSvcErr: map[string]error{"p/api": errors.New("kube write failed")},
 	}
@@ -442,6 +454,7 @@ func TestImportCoolify_AddServiceErrorStampsErrorRow(t *testing.T) {
 }
 
 func TestImportCoolify_UnconfiguredService(t *testing.T) {
+	t.Parallel()
 	// nil Projects / Addons → defensive error row, not a panic.
 	s := &Service{}
 	result := s.ImportCoolify(context.Background(), &fakeCoolify{}, &coolify.Inventory{}, pickedSet())
@@ -454,6 +467,7 @@ func TestImportCoolify_UnconfiguredService(t *testing.T) {
 // must get distinct service slugs, and a 409 against a service built from a
 // different repo must not have its env overwritten.
 func TestImportCoolify_DistinctSlugsAndForeignServiceNotOverwritten(t *testing.T) {
+	t.Parallel()
 	existingSvc := &kube.KusoService{}
 	existingSvc.Spec.Repo = &kube.KusoRepoRef{URL: "https://github.com/someone-else/web", Path: ""}
 	fp := &fakeProjects{
@@ -495,6 +509,7 @@ func TestImportCoolify_DistinctSlugsAndForeignServiceNotOverwritten(t *testing.T
 // dockerimage app becomes runtime=image with no repo, a git app keeps
 // its branch, and same-named databases get distinct versioned addons.
 func TestImportCoolify_PlanMappingAndAddonSlugs(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	fa := &fakeAddons{}
 	s := &Service{Projects: fp, Addons: fa}

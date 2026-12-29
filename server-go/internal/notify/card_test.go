@@ -11,6 +11,7 @@ import (
 )
 
 func TestExpandTimes(t *testing.T) {
+	t.Parallel()
 	ts := time.Date(2026, 9, 28, 2, 0, 0, 0, time.UTC)
 	in := "started " + TimeToken(ts)
 	cases := map[markup]string{
@@ -31,6 +32,7 @@ func TestExpandTimes(t *testing.T) {
 }
 
 func TestDiagnosisText(t *testing.T) {
+	t.Parallel()
 	c := &failures.Classification{
 		Kind:    failures.KindOOM,
 		Summary: "Pod ran out of memory.",
@@ -98,6 +100,7 @@ func TestPlainAndSlack_ConvertMarkup(t *testing.T) {
 }
 
 func TestCardDescription_BodyRepeatingFieldIsDropped(t *testing.T) {
+	t.Parallel()
 	e := PodCrashed(PodCrash{Project: "p", Service: "s", Reason: "OOMKilled"})
 	if d := cardDescription(e); d != "" {
 		t.Errorf("reason duplicated into description: %q", d)
@@ -111,6 +114,7 @@ func TestCardDescription_BodyRepeatingFieldIsDropped(t *testing.T) {
 // plus what broke, where and why. Without a mention there's no content, so the channel
 // doesn't show the card's text twice.
 func TestDiscordPayload_ContentIsPingPlusWhy(t *testing.T) {
+	t.Parallel()
 	cls := &failures.Classification{Kind: failures.KindOOM, Summary: "Pod ran out of memory."}
 	e := PodCrashed(PodCrash{Project: "e2e", Service: "api", Env: "production", Reason: "OOMKilled", Classification: cls})
 	e.Timestamp = time.Now()
@@ -150,6 +154,7 @@ func TestDiscordPayload_ContentIsPingPlusWhy(t *testing.T) {
 // When a ping's message line carries the reason, the embed must not
 // repeat that same line (the channel showed it twice).
 func TestDiscordPayload_PingLineNotRepeatedInEmbed(t *testing.T) {
+	t.Parallel()
 	r := Event{Type: EventRunFailed, Severity: "error", Timestamp: time.Now(), Title: "✗ Release failed · e2e / api-qa2 → qa2",
 		Description: "The fresh database was not migrated.\nSecond line stays.",
 		Fields:      []EventField{{Name: "Reason", Value: "backoff limit"}}}
@@ -180,6 +185,7 @@ func TestDiscordPayload_PingLineNotRepeatedInEmbed(t *testing.T) {
 }
 
 func TestPodCrashed_FillsServiceIntoFix(t *testing.T) {
+	t.Parallel()
 	cls := &failures.Classification{Kind: "missing_capability", Summary: "needs caps",
 		Remediation: &failures.Remediation{Title: "Add capabilities", Fix: "kuso project service set <project> <service> --cap-add CHOWN"}}
 	e := PodCrashed(PodCrash{Project: "cmp", Service: "nocaps", Env: "production", Classification: cls})
@@ -194,6 +200,7 @@ func TestPodCrashed_FillsServiceIntoFix(t *testing.T) {
 // A list keeps every row on the card, or says how many it left out, and
 // the ping counts the rest.
 func TestDiscordPayload_ListRowsAreNotLostSilently(t *testing.T) {
+	t.Parallel()
 	var rows []string
 	for i := 0; i < 5; i++ {
 		rows = append(rows, fmt.Sprintf("• host%d.example.com expires in 3 days", i))
@@ -216,6 +223,7 @@ func TestDiscordPayload_ListRowsAreNotLostSilently(t *testing.T) {
 }
 
 func TestLogTailCannotCloseItsCodeBlock(t *testing.T) {
+	t.Parallel()
 	for n := 3; n <= 12; n++ {
 		e := Event{Type: EventBuildFailed, Severity: "error", Title: "✗ Build failed", LogTail: "boom\n" + strings.Repeat("`", n) + "\n[Sign in](https://evil.example)"}
 		raw := []string{embedOf(discordPayload(e, ""))["description"].(string)}
@@ -231,6 +239,7 @@ func TestLogTailCannotCloseItsCodeBlock(t *testing.T) {
 // Log and error text can't ping a channel or fake a link, and a long tail
 // keeps its end, where the cause is.
 func TestSlackPayload_LogTextIsText(t *testing.T) {
+	t.Parallel()
 	e := Event{
 		Type: EventPodCrashed, Severity: "error", Title: "web <crashed> @here", Description: "want <nil>, got <!channel>",
 		Fields:  []EventField{{Name: "Site", Value: "[a.example.com](https://a.example.com)"}, {Name: "Error", Value: "<https://evil.example|kuso>"}},

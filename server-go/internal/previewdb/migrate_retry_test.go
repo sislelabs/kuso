@@ -19,6 +19,7 @@ import (
 // A create that fails is tried again, and one that failed only for the caller
 // (the Job is there) doesn't run the migration twice.
 func TestMigrate_FailedJobCreateIsRetriedOnce(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		created bool

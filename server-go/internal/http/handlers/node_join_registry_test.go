@@ -15,6 +15,7 @@ import (
 )
 
 func TestJoinRegistry(t *testing.T) {
+	t.Parallel()
 	svc := &corev1.Service{ObjectMeta: metav1.ObjectMeta{Name: "kuso-registry", Namespace: "kuso"}, Spec: corev1.ServiceSpec{ClusterIP: "10.43.9.9"}}
 	sec := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: registryauth.SecretName, Namespace: "kuso"}, Data: map[string][]byte{"username": []byte("kuso"), "password": []byte("abc123")}}
 	k := &kube.Client{Clientset: kubefake.NewSimpleClientset(svc, sec)}

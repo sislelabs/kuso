@@ -159,6 +159,7 @@ touch -d '2019-01-02 03:04:05' repo
 // setgid bits, links, times, sparse holes and contents, through an encrypted
 // archive, into an empty volume and over a populated one.
 func TestVolumeBackup_RoundTrip_Docker(t *testing.T) {
+	t.Parallel()
 	r := newVolumeRig(t)
 	r.root("src", volumeFillShell)
 	want := r.root("src", volumeTreeShell)
@@ -220,6 +221,7 @@ func TestVolumeBackup_RoundTrip_Docker(t *testing.T) {
 
 // A restore that can't be trusted leaves the volume as it was.
 func TestVolumeRestore_RefusesAndLeavesVolume_Docker(t *testing.T) {
+	t.Parallel()
 	r := newVolumeRig(t)
 	r.root("src", `printf good > /volume/file`)
 	if out, err := r.backup(); err != nil {
@@ -257,6 +259,7 @@ func TestVolumeRestore_RefusesAndLeavesVolume_Docker(t *testing.T) {
 // Even an archive signed with the right key can't write outside the volume,
 // and can't redirect a write through a symlink.
 func TestVolumeRestore_ArchiveEscapes_Docker(t *testing.T) {
+	t.Parallel()
 	r := newVolumeRig(t)
 	key := r.prefix + "20260101T000000Z.tar.gz"
 	seal := func(build string) {
@@ -297,6 +300,7 @@ aws s3 cp --endpoint-url "${S3_ENDPOINT}" /tmp/m "s3://backups/${KEY}.manifest.j
 // A file that changes while it is read is reported, not hidden, and a failed
 // run leaves no object behind.
 func TestVolumeBackup_ChangingAndFailing_Docker(t *testing.T) {
+	t.Parallel()
 	r := newVolumeRig(t)
 	r.root("src", `dd if=/dev/urandom of=/volume/busy bs=1M count=8 2>/dev/null`)
 	writer := r.id + "-writer"
@@ -335,6 +339,7 @@ func TestVolumeBackup_ChangingAndFailing_Docker(t *testing.T) {
 
 // Retention keeps the newest of each series and another env's objects.
 func TestVolumeBackup_Prune_Docker(t *testing.T) {
+	t.Parallel()
 	r := newVolumeRig(t)
 	r.root("src", `printf x > /volume/f`)
 	r.s3(`set -e

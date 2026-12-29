@@ -16,6 +16,7 @@ import (
 // What an editor may do to production has to work on a service that has crons
 // and workers following it.
 func TestEditorServesProductionWithFollowers(t *testing.T) {
+	t.Parallel()
 	cr := func(kind, name string, labels, annos, spec map[string]any) *unstructured.Unstructured {
 		spec["project"] = "alpha"
 		labels[kube.LabelProject] = "alpha"
@@ -72,6 +73,7 @@ func TestEditorServesProductionWithFollowers(t *testing.T) {
 // may move it to an image another environment of the service runs; a tag
 // nothing runs stays the project admin's.
 func TestEditorPromotesAnImageService(t *testing.T) {
+	t.Parallel()
 	g, _ := personRig(t)
 	g.patchCR(t, "service", "alpha-web", func(sp map[string]any) {
 		sp["runtime"] = "image"

@@ -24,6 +24,7 @@ func getEventTypes(t *testing.T, perms []string) *httptest.ResponseRecorder {
 }
 
 func TestEventTypes_ServesCatalogue(t *testing.T) {
+	t.Parallel()
 	rec := getEventTypes(t, []string{string(auth.PermSettingsAdmin)})
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body.String())
@@ -72,6 +73,7 @@ func TestEventTypes_ServesCatalogue(t *testing.T) {
 }
 
 func TestEventTypes_AdminOnlyLikeList(t *testing.T) {
+	t.Parallel()
 	if rec := getEventTypes(t, nil); rec.Code != http.StatusForbidden {
 		t.Fatalf("non-admin status = %d, want 403", rec.Code)
 	}

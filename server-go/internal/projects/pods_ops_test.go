@@ -83,6 +83,7 @@ func TestPodWaitReason(t *testing.T) {
 }
 
 func TestPodIsCurrent(t *testing.T) {
+	t.Parallel()
 	ctrl := true
 	mk := func(owner, kind string, phase corev1.PodPhase) *corev1.Pod {
 		p := &corev1.Pod{}

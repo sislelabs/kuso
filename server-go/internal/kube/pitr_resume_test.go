@@ -23,6 +23,7 @@ func shellFunc(t *testing.T, script, name string) string {
 // the listing. The archiver must still mark the generation broken at once,
 // because its window promises a time that can't be restored.
 func TestPITRResume_NewestSegmentGone(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")

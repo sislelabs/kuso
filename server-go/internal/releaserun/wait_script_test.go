@@ -75,15 +75,9 @@ type waitRun struct {
 func runWaitScript(t *testing.T, env []string, files map[string]string) waitRun {
 	t.Helper()
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "nc"), []byte(ncStub), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "sleep"), []byte(sleepStub), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "date"), []byte(dateStub), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testsh.Stub(t, filepath.Join(dir, "nc"), ncStub)
+	testsh.Stub(t, filepath.Join(dir, "sleep"), sleepStub)
+	testsh.Stub(t, filepath.Join(dir, "date"), dateStub)
 	for name, body := range files {
 		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644); err != nil {
 			t.Fatal(err)

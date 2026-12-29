@@ -15,6 +15,7 @@ import (
 // An agent refused with an editor's token must learn that no token of that
 // owner will do, not go asking for a wider one.
 func TestRefuseAdminOnly_SaysATokenCantOutrankItsOwner(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		strategy string
 		owner    bool
@@ -45,6 +46,7 @@ func reqWithClaims(claims *auth.Claims) *http.Request {
 // TestRequirePerm_Denies covers every deny branch of the perm gate,
 // including the requireAdmin wrapper.
 func TestRequirePerm_Denies(t *testing.T) {
+	t.Parallel()
 	readOnly := &auth.Claims{UserID: "u1", Permissions: []string{string(auth.PermProjectRead)}}
 	cases := []struct {
 		name   string
@@ -74,6 +76,7 @@ func TestRequirePerm_Denies(t *testing.T) {
 }
 
 func TestRequirePerm_Granted_PassesThrough(t *testing.T) {
+	t.Parallel()
 	rr := httptest.NewRecorder()
 	c := &auth.Claims{UserID: "u1", Permissions: []string{string(auth.PermSettingsAdmin)}}
 	if !requirePerm(rr, reqWithClaims(c), auth.PermSettingsAdmin) {
@@ -88,6 +91,7 @@ func TestRequirePerm_Granted_PassesThrough(t *testing.T) {
 // requireProjectAccess: ladder of cases.
 
 func TestRequireProjectAccess_NoClaims_401(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	rr := httptest.NewRecorder()
 	if requireProjectAccess(context.Background(), rr, d, "p1", db.ProjectRoleViewer) {
@@ -99,6 +103,7 @@ func TestRequireProjectAccess_NoClaims_401(t *testing.T) {
 }
 
 func TestRequireProjectAccess_AdminBypasses(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	rr := httptest.NewRecorder()
 	c := &auth.Claims{UserID: "u1", Permissions: []string{string(auth.PermSettingsAdmin)}}
@@ -109,6 +114,7 @@ func TestRequireProjectAccess_AdminBypasses(t *testing.T) {
 }
 
 func TestRequireProjectAccess_NilDB_FailsClosed(t *testing.T) {
+	t.Parallel()
 	// v0.8.13 reversed the legacy fail-open: a nil DB is now treated
 	// as a misconfigured handler and rejected with 403. Without this,
 	// any handler that pre-dated the tenancy table (or skipped wiring
@@ -127,6 +133,7 @@ func TestRequireProjectAccess_NilDB_FailsClosed(t *testing.T) {
 // TestRequireProjectAccess_Denies403: authenticated non-admin users who
 // lack a sufficient grant on the requested project are rejected.
 func TestRequireProjectAccess_Denies403(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		seed    func(t *testing.T, d *db.DB)
@@ -158,6 +165,7 @@ func TestRequireProjectAccess_Denies403(t *testing.T) {
 }
 
 func TestRequireProjectAccess_RoleSufficient(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "u1", "p1", db.ProjectRoleEditor)
 	rr := httptest.NewRecorder()
@@ -169,6 +177,7 @@ func TestRequireProjectAccess_RoleSufficient(t *testing.T) {
 }
 
 func TestRoleAtLeast(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		have   db.ProjectRole

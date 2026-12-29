@@ -18,6 +18,7 @@ import (
 // its secrets, so an editor may not force one. The gate answers before
 // the service is touched, which is why Svc can stay nil here.
 func TestRollbackForceNeedsProjectAdmin(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed-force", "p1", db.ProjectRoleEditor)
 	h := &BuildsHandler{DB: d, Logger: slog.Default()}

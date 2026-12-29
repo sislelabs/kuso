@@ -9,6 +9,7 @@ import (
 )
 
 func TestRestartMessageNamesAGroupCopyByItsGroup(t *testing.T) {
+	t.Parallel()
 	copyEnv := &kube.KusoEnvironment{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop-web-staging-production", Labels: map[string]string{kube.LabelEnv: "staging"},
 			Annotations: map[string]string{kube.AnnEnvGroupSource: "shop-web"}},

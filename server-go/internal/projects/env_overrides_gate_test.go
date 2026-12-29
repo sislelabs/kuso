@@ -5,6 +5,7 @@ import "testing"
 // Every field the overrides route sets must map onto a service PATCH field
 // the confined rule knows, or ConfinedOverrideRefused lets it through.
 func TestOverridePatchFieldCoversSettable(t *testing.T) {
+	t.Parallel()
 	for name := range settableOverrideFields {
 		pf, ok := overridePatchField[name]
 		if !ok {

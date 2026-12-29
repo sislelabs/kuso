@@ -32,6 +32,7 @@ func pod(ns, name string, labels map[string]string, owner metav1.OwnerReference,
 }
 
 func TestClassify(t *testing.T) {
+	t.Parallel()
 	envs := EnvIndex([]kube.KusoEnvironment{
 		{ObjectMeta: metav1.ObjectMeta{Namespace: "kuso", Name: "shop-web-production", Labels: map[string]string{kube.LabelEnv: "production"}},
 			Spec: kube.KusoEnvironmentSpec{Project: "shop", Service: "shop-web", Kind: "production"}},
@@ -95,6 +96,7 @@ func TestClassify(t *testing.T) {
 }
 
 func TestDigestOf(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"docker-pullable://nginx@" + dA: dA,
 		"ghcr.io/a/b@" + dA:             dA,

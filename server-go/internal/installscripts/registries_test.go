@@ -63,6 +63,7 @@ configs:
 // The installer used to replace registries.yaml wholesale, losing an
 // operator's mirrors and private-registry credentials.
 func TestMergeRegistriesKeepsOtherEntries(t *testing.T) {
+	t.Parallel()
 	for _, script := range []string{"uninstall.sh", "registry-auth-node.sh", "../server-go/internal/nodejoin/node_prep.sh"} {
 		if shellFunc(t, script, "merge_registries") != shellFunc(t, "install.sh", "merge_registries") {
 			t.Fatalf("merge_registries in %s differs from install.sh's", script)
@@ -123,6 +124,7 @@ func parseRegistries(t *testing.T, raw string, mirrors, configs int) {
 }
 
 func TestMergeRegistriesFreshAndUnsupported(t *testing.T) {
+	t.Parallel()
 	fn := shellFunc(t, "install.sh", "merge_registries")
 	dir := t.TempDir()
 	out, err := sh(t, fn+"\nmerge_registries "+filepath.Join(dir, "none")+" "+kusoReg)
@@ -140,6 +142,7 @@ func TestMergeRegistriesFreshAndUnsupported(t *testing.T) {
 }
 
 func TestPGInstancesNeverShrinks(t *testing.T) {
+	t.Parallel()
 	fn := shellFunc(t, "install.sh", "pg_instances")
 	for _, c := range []struct{ live, ha, want string }{
 		{"", "0", "1"}, {"", "1", "3"}, {"", "true", "3"},

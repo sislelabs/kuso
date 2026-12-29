@@ -164,6 +164,7 @@ func (h *harness) ticks(n int) {
 }
 
 func TestLoopOneDownOneRecovered(t *testing.T) {
+	t.Parallel()
 	a := tgt("shop", "web")
 	h := newHarness(a, tgt("shop", "api"))
 	h.failing[a.URL] = true
@@ -187,6 +188,7 @@ func TestLoopOneDownOneRecovered(t *testing.T) {
 }
 
 func TestLoopRestartMidOutageSendsNothingNew(t *testing.T) {
+	t.Parallel()
 	a := tgt("shop", "web")
 	h := newHarness(a)
 	h.failing[a.URL] = true
@@ -204,6 +206,7 @@ func TestLoopRestartMidOutageSendsNothingNew(t *testing.T) {
 }
 
 func TestLoopSelfCheckFailureFreezesEverything(t *testing.T) {
+	t.Parallel()
 	a := tgt("shop", "web")
 	h := newHarness(a)
 	h.failing[a.URL] = true
@@ -215,6 +218,7 @@ func TestLoopSelfCheckFailureFreezesEverything(t *testing.T) {
 }
 
 func TestLoopListFailureNeverPrunesOrAlerts(t *testing.T) {
+	t.Parallel()
 	a := tgt("shop", "web")
 	h := newHarness(a)
 	h.ticks(2)
@@ -235,6 +239,7 @@ func TestLoopListFailureNeverPrunesOrAlerts(t *testing.T) {
 }
 
 func TestLoopSaveFailureSendsNothingThenAlertsNextTick(t *testing.T) {
+	t.Parallel()
 	a := tgt("shop", "web")
 	h := newHarness(a)
 	h.failing[a.URL] = true
@@ -252,6 +257,7 @@ func TestLoopSaveFailureSendsNothingThenAlertsNextTick(t *testing.T) {
 }
 
 func TestLoopDisabledAndPausedTargets(t *testing.T) {
+	t.Parallel()
 	dis := tgt("shop", "off")
 	dis.Disabled = true
 	paused := tgt("shop", "sleepy")
@@ -271,6 +277,7 @@ func TestLoopDisabledAndPausedTargets(t *testing.T) {
 }
 
 func TestLoopOptOutWhileDownClosesTheAlertedOutage(t *testing.T) {
+	t.Parallel()
 	a := tgt("shop", "web")
 	h := newHarness(a)
 	h.failing[a.URL] = true
@@ -291,6 +298,7 @@ func TestLoopOptOutWhileDownClosesTheAlertedOutage(t *testing.T) {
 }
 
 func TestLoopOptOutWhileConfirmingClosesQuietly(t *testing.T) {
+	t.Parallel()
 	a := tgt("shop", "web")
 	h := newHarness(a)
 	h.failing[a.URL] = true
@@ -304,6 +312,7 @@ func TestLoopOptOutWhileConfirmingClosesQuietly(t *testing.T) {
 }
 
 func TestLoopStopWhileDownSendsClosing(t *testing.T) {
+	t.Parallel()
 	a := tgt("shop", "web")
 	h := newHarness(a)
 	h.failing[a.URL] = true
@@ -318,6 +327,7 @@ func TestLoopStopWhileDownSendsClosing(t *testing.T) {
 }
 
 func TestLoopFailedNotifyRetriesNextTick(t *testing.T) {
+	t.Parallel()
 	a := tgt("shop", "web")
 	h := newHarness(a)
 	h.failing[a.URL] = true
@@ -335,6 +345,7 @@ func TestLoopFailedNotifyRetriesNextTick(t *testing.T) {
 }
 
 func TestLoopUnknownWorkloadNeitherProbedNorPruned(t *testing.T) {
+	t.Parallel()
 	a, b := tgt("shop", "web"), tgt("shop", "api")
 	h := newHarness(a, b)
 	h.ticks(2)
@@ -367,6 +378,7 @@ func TestLoopUnknownWorkloadNeitherProbedNorPruned(t *testing.T) {
 }
 
 func TestLoopBudgetExhaustedLeavesRowsAlone(t *testing.T) {
+	t.Parallel()
 	a := tgt("shop", "web")
 	h := newHarness(a)
 	h.ticks(1)
@@ -384,6 +396,7 @@ func TestLoopBudgetExhaustedLeavesRowsAlone(t *testing.T) {
 }
 
 func TestLoopStormGroupsAcrossProjects(t *testing.T) {
+	t.Parallel()
 	var targets []Target
 	for _, p := range []string{"a", "b", "c", "d"} {
 		targets = append(targets, tgt(p, "web"))
@@ -433,6 +446,7 @@ func TestLoopStormGroupsAcrossProjects(t *testing.T) {
 }
 
 func TestGroupBelowStormIsPerProject(t *testing.T) {
+	t.Parallel()
 	downs := []notify.UptimeTarget{
 		{Project: "a", Service: "web", Reason: "HTTP 502"},
 		{Project: "a", Service: "api", Reason: "connection refused"},
@@ -451,6 +465,7 @@ func TestGroupBelowStormIsPerProject(t *testing.T) {
 }
 
 func TestGroupMutedDoNotCountTowardsStorm(t *testing.T) {
+	t.Parallel()
 	downs := []notify.UptimeTarget{{Project: "a", Service: "web"}, {Project: "b", Service: "web"}, {Project: "c", Service: "web"}}
 	evs := Group(downs, nil, map[string]bool{"c": true})
 	if len(evs) != 3 {
@@ -492,6 +507,7 @@ func svcCR(project, svc string, mut func(*kube.KusoService)) kube.KusoService {
 }
 
 func TestBuildTargets(t *testing.T) {
+	t.Parallel()
 	projects := []kube.KusoProject{
 		{ObjectMeta: metav1.ObjectMeta{Name: "shop"}},
 		{ObjectMeta: metav1.ObjectMeta{Name: "quiet"}, Spec: kube.KusoProjectSpec{Uptime: &kube.KusoProjectUptime{Disabled: true}}},
@@ -568,6 +584,7 @@ func TestBuildTargets(t *testing.T) {
 }
 
 func TestWorkloadOfRollout(t *testing.T) {
+	t.Parallel()
 	now := t0
 	one := int32(1)
 	dep := func(mut func(*appsv1.Deployment)) *appsv1.Deployment {
@@ -607,6 +624,7 @@ func TestWorkloadOfRollout(t *testing.T) {
 }
 
 func TestStatusFlagsStaleRows(t *testing.T) {
+	t.Parallel()
 	a := tgt("shop", "web")
 	rows := []db.UptimeState{{Namespace: "kuso", Env: a.Env, LastCheckedAt: t0}}
 	if s := Status("shop", []Target{a}, rows, t0.Add(StaleAfter+time.Second)); !s[0].Stale {
@@ -618,6 +636,7 @@ func TestStatusFlagsStaleRows(t *testing.T) {
 }
 
 func TestStatusStates(t *testing.T) {
+	t.Parallel()
 	up, down, failing, pending := tgt("shop", "up"), tgt("shop", "down"), tgt("shop", "failing"), tgt("shop", "pending")
 	paused := tgt("shop", "paused")
 	paused.Paused = PausedStopped
@@ -650,6 +669,7 @@ func TestStatusStates(t *testing.T) {
 // LOOP-11: a panicking probe must neither crash the process nor stop the
 // other targets from being checked.
 func TestProbeAllSurvivesPanickingProbe(t *testing.T) {
+	t.Parallel()
 	w := &Watcher{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Probe: func(_ context.Context, url string) Result {
 		if url == "boom" {
 			panic("nil field in odd response")
@@ -673,6 +693,7 @@ func TestProbeAllSurvivesPanickingProbe(t *testing.T) {
 // UX L1: the first check of a fresh deploy usually beats the pod, and the
 // whole dashboard said "uptime failing" until the next one a minute later.
 func TestFirstMissedCheckIsNotAResult(t *testing.T) {
+	t.Parallel()
 	a := tgt("shop", "web")
 	h := newHarness(a)
 	state := func() string {
@@ -705,6 +726,7 @@ func TestFirstMissedCheckIsNotAResult(t *testing.T) {
 // When only some can be recorded, the rest is kept and sent later, and what
 // was recorded isn't sent again.
 func TestLoopStormHalfRecordedIsNotRepeated(t *testing.T) {
+	t.Parallel()
 	var targets []Target
 	for _, p := range []string{"a", "b", "c", "d"} {
 		targets = append(targets, tgt(p, "web"))

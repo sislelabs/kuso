@@ -105,6 +105,7 @@ func getBackup(t *testing.T, kc *kube.Client) *batchv1.CronJob {
 // An install older than v0.44 that only ever used `kuso upgrade` kept
 // uploading plaintext dumps, and health called it healthy.
 func TestDeliverBackupCronJob_UpdatesOldInstallAndKeepsTuning(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	live := oldBackup(t)
 	suspend := true
@@ -163,6 +164,7 @@ func TestDeliverBackupCronJob_UpdatesOldInstallAndKeepsTuning(t *testing.T) {
 
 // kuso's own images look alike, but the updater rolls only two of them.
 func TestDeliverBackupCronJob_NewBackupImage(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	want := shippedBackup(t).Spec.JobTemplate.Spec.Template.Spec.InitContainers[0].Image
 	old := "ghcr.io/sislelabs/kuso-backup:v0.59.0@sha256:" + strings.Repeat("a", 64)
@@ -185,6 +187,7 @@ func TestDeliverBackupCronJob_NewBackupImage(t *testing.T) {
 }
 
 func TestDeliverBackupCronJob_LeavesHandEditedScriptAlone(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	live := oldBackup(t)
 	live.Spec.JobTemplate.Spec.Template.Spec.InitContainers[0].Args[0] = "my own dump"
@@ -202,6 +205,7 @@ func TestDeliverBackupCronJob_LeavesHandEditedScriptAlone(t *testing.T) {
 }
 
 func TestDeliverBackupCronJob_NoMergeBaseOrNotInstalled(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	live := oldBackup(t)
 	live.Annotations = nil
@@ -285,6 +289,7 @@ func TestCheck_Deployment(t *testing.T) {
 // install.sh applies the activator with one replica on a single node; the
 // manifest says two. That is the install's choice, not an old manifest.
 func TestCheck_ReplicasArePerInstall(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../../../deploy/kuso-activator.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -332,6 +337,7 @@ func TestCheck_DiskSizesArePerInstall(t *testing.T) {
 // v0.49.0 replaced the buildkitd Deployment with a DaemonSet that the
 // updater never applied.
 func TestCheck_DaemonSetReadsPods(t *testing.T) {
+	t.Parallel()
 	yes := true
 	pod := func(ownerKind string) *corev1.Pod {
 		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "b", Namespace: "kuso",
@@ -379,6 +385,7 @@ func TestCheck_DaemonSetReadsPods(t *testing.T) {
 }
 
 func TestCheck_ClusterRoleMissingRules(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../../../deploy/kuso-activator.yaml")
 	if err != nil {
 		t.Fatal(err)
@@ -428,6 +435,7 @@ func TestRunPublishesReport(t *testing.T) {
 // registry got the same raise for pull storms (SCL-14): keep both at
 // least level with buildkitd whenever any of them is retuned.
 func TestPlatformRequestsDoNotTrailBuildkitd(t *testing.T) {
+	t.Parallel()
 	cpu := func(file, kind, name, container string) resource.Quantity {
 		t.Helper()
 		raw, err := os.ReadFile("../../../deploy/" + file)

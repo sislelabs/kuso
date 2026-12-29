@@ -12,6 +12,7 @@ import (
 // An anonymous client must not be able to park ~1 MiB of headers per
 // request in the activator (hostile-1): Go's default limit is 1 MiB.
 func TestActivatorServer_RefusesLargeHeaders(t *testing.T) {
+	t.Parallel()
 	srv := newActivatorServer("", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

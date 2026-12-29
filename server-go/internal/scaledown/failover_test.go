@@ -14,6 +14,7 @@ import (
 // to its pods, and back once the activator is. Asleep, stopped, maintenance
 // and always-direct envs are never touched.
 func TestFailover(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	now := time.Now()
 	f := &fixture{}
@@ -75,6 +76,7 @@ func TestFailover(t *testing.T) {
 // r5 L1: an activator outage reroutes awake services within 15s of the
 // last replica going, before the operator's Ingress update.
 func TestFailoverDetectionBudget(t *testing.T) {
+	t.Parallel()
 	if worst := FailoverInterval + failoverAfter; worst > 15*time.Second {
 		t.Errorf("worst-case detection %s, want <= 15s", worst)
 	}

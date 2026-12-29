@@ -6,6 +6,7 @@ import (
 )
 
 func TestBackfillKeepsOrderAndHistoryReadsIt(t *testing.T) {
+	t.Parallel()
 	st := newStore(100, 0, 24*time.Hour)
 	k := Key{Project: "p", Service: "web", Env: "p-web-production"}
 	now := time.Now()
@@ -31,6 +32,7 @@ func TestBackfillKeepsOrderAndHistoryReadsIt(t *testing.T) {
 // on every replica at 1,500 envs. The last hour stays at full resolution;
 // the rest is kept as five-minute buckets, which is what Persister stores.
 func TestStore_DayOfSamplesIsSmallAndStillReadable(t *testing.T) {
+	t.Parallel()
 	st := NewStore()
 	k := Key{Project: "p", Service: "web", Env: "p-web-production"}
 	t0 := time.Unix(1_800_000_000, 0).Truncate(BucketInterval)
@@ -57,6 +59,7 @@ func TestStore_DayOfSamplesIsSmallAndStillReadable(t *testing.T) {
 }
 
 func TestBucketsAverageCPUPeakMemory(t *testing.T) {
+	t.Parallel()
 	k := Key{Project: "p", Service: "web", Env: "e"}
 	start := time.Unix(1_800_000_000, 0)
 	rows := Buckets(map[Key][]Sample{k: {{CPUMilli: 10, MemBytes: 5, Pods: 1}, {CPUMilli: 30, MemBytes: 9, Pods: 2}}}, start)

@@ -18,6 +18,7 @@ import (
 // a token caller sees none of its owner's items, and pending change
 // requests the caller decides are an item.
 func TestPersonalNeeds(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedInstanceAdmin(t, d, "root")
 	seedUserNoGroup(t, d, "asker")

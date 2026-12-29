@@ -80,6 +80,7 @@ func TestReviewDecision_ReachesThePRAndTheProject(t *testing.T) {
 }
 
 func TestReviewerLink_OnePerPRAndOpenAfterReopen(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	if _, err := database.Exec(`TRUNCATE "PreviewReview"`); err != nil {
@@ -137,6 +138,7 @@ func TestReviewerLink_OnePerPRAndOpenAfterReopen(t *testing.T) {
 }
 
 func TestReviewerLink_ConcurrentEventsShareOne(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	for i := range 20 {
 		var wg sync.WaitGroup
@@ -159,6 +161,7 @@ func TestReviewerLink_ConcurrentEventsShareOne(t *testing.T) {
 }
 
 func TestReviewDecision_LateRetryDoesNotReplaceANewerOne(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	proj := &kube.KusoProject{Spec: kube.KusoProjectSpec{GitHub: &kube.KusoProjectGithubSpec{InstallationID: 7}}}
@@ -192,6 +195,7 @@ func TestReviewDecision_LateRetryDoesNotReplaceANewerOne(t *testing.T) {
 }
 
 func TestReviewerLink_OldRowIsNotGivenToAnotherReposPR(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	if _, err := database.Exec(`TRUNCATE "PreviewReview"`); err != nil {

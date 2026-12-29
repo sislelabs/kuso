@@ -12,6 +12,7 @@ import (
 )
 
 func TestOperatorMemoryWarnsBeforeOOM(t *testing.T) {
+	t.Parallel()
 	pod := corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "op-1"}}
 	pod.Spec.Containers = []corev1.Container{{Name: "manager", Resources: corev1.ResourceRequirements{
 		Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")}}}}
@@ -34,6 +35,7 @@ func TestOperatorMemoryWarnsBeforeOOM(t *testing.T) {
 // SC-2: blocked operator workers leave new CRs with no status and log
 // nothing, so the age of an untouched CR is the only sign.
 func TestOperatorStalledNamesUntouchedCRs(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	old := metav1.ObjectMeta{CreationTimestamp: metav1.NewTime(now.Add(-16 * time.Minute))}
 	young := metav1.ObjectMeta{CreationTimestamp: metav1.NewTime(now.Add(-time.Minute))}
@@ -53,6 +55,7 @@ func TestOperatorStalledNamesUntouchedCRs(t *testing.T) {
 }
 
 func TestS3InitPending(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	job := func(name string, age time.Duration, done bool) *batchv1.Job {
 		j := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "ns", CreationTimestamp: metav1.NewTime(now.Add(-age)),

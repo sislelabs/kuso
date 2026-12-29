@@ -40,6 +40,7 @@ var (
 )
 
 func TestDiskWarning_SurvivesAFailedWrite(t *testing.T) {
+	t.Parallel()
 	f := &fakeAlarms{}
 	s := &Shipper{Logger: slog.New(slog.DiscardHandler), Notify: f}
 	f.tick(s, volume, halfDisk)
@@ -56,6 +57,7 @@ func TestDiskWarning_SurvivesAFailedWrite(t *testing.T) {
 }
 
 func TestDiskWarning_OutlivesTheProcessThatRaisedIt(t *testing.T) {
+	t.Parallel()
 	f := &fakeAlarms{open: []db.NotificationEvent{{Extra: map[string]string{"component": logStorageAlarm}, CreatedAt: time.Now().Add(-time.Hour)}}}
 	s := &Shipper{Logger: slog.New(slog.DiscardHandler), Notify: f}
 	f.tick(s, volume, fullDisk)
@@ -69,6 +71,7 @@ func TestDiskWarning_OutlivesTheProcessThatRaisedIt(t *testing.T) {
 }
 
 func TestDiskWarning_AnUnreadVolumeSizeIsNoRecovery(t *testing.T) {
+	t.Parallel()
 	f := &fakeAlarms{}
 	s := &Shipper{Logger: slog.New(slog.DiscardHandler), Notify: f}
 	f.tick(s, volume, fullDisk)

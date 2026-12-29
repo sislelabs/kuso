@@ -11,6 +11,7 @@ import (
 )
 
 func TestSecretInUnknownProjectIsNotFound(t *testing.T) {
+	t.Parallel()
 	err := fmt.Errorf("%w: project nope", projects.ErrNotFound)
 	for name, fail := range map[string]func(http.ResponseWriter, string, error){
 		"service": (&SecretsHandler{Logger: slog.Default()}).fail,

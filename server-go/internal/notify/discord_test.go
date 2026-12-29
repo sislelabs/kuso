@@ -85,6 +85,7 @@ func TestDiscordPayload_RichCard(t *testing.T) {
 // inlined into the description (where they have more room) rather than
 // split into a separate field.
 func TestDiscordPayload_LogTailInDescription(t *testing.T) {
+	t.Parallel()
 	e := Event{
 		Type:        EventBuildFailed,
 		Timestamp:   time.Now(),
@@ -109,6 +110,7 @@ func TestDiscordPayload_LogTailInDescription(t *testing.T) {
 // TestDiscordPayload_LogTailCapped: a card shows only the last few log
 // lines, each capped, so a noisy failure can't fill the screen.
 func TestDiscordPayload_LogTailCapped(t *testing.T) {
+	t.Parallel()
 	var lines []string
 	for i := 0; i < 30; i++ {
 		lines = append(lines, fmt.Sprintf("line-%02d %s", i, strings.Repeat("x", 400)))
@@ -134,6 +136,7 @@ func TestDiscordPayload_LogTailCapped(t *testing.T) {
 // TestDiscordPayload_ProseCapped: long descriptions keep their first
 // lines; bulleted lists keep every row the emit site sent.
 func TestDiscordPayload_ProseCapped(t *testing.T) {
+	t.Parallel()
 	e := Event{Type: EventUpdateFailed, Timestamp: time.Now(), Title: "x", Description: "one\ntwo\n\nthree\nfour\nfive"}
 	if got := embedOf(discordPayload(e, ""))["description"]; got != "one\ntwo\nthree…" {
 		t.Errorf("prose = %q", got)
@@ -146,6 +149,7 @@ func TestDiscordPayload_ProseCapped(t *testing.T) {
 
 // TestCardTitle_GlyphFromTone: titles written without a glyph get one.
 func TestCardTitle_GlyphFromTone(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		e    Event
 		want string
@@ -166,6 +170,7 @@ func TestCardTitle_GlyphFromTone(t *testing.T) {
 // internal keys). Cards used to show it as lowercase rows like
 // "rule_id: r1"; human-facing data belongs in Fields.
 func TestDiscordPayload_ExtraNotRendered(t *testing.T) {
+	t.Parallel()
 	e := Event{
 		Type:      EventAlertFired,
 		Timestamp: time.Now(),
@@ -186,6 +191,7 @@ func TestDiscordPayload_ExtraNotRendered(t *testing.T) {
 // TestTruncateRunes covers UTF-8 safety. A naive byte-truncation would
 // split a multi-byte rune mid-sequence and produce an invalid embed.
 func TestTruncateRunes(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		in   string
 		max  int

@@ -80,6 +80,7 @@ func TestPodKindsExpire(t *testing.T) {
 
 // A build pod's error line in LogLine must not become an ErrorEvent.
 func TestTick_SkipsNonRuntimePods(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	for _, row := range []struct{ pod, line string }{
 		{"proj-svc-production-776c769745-sct2l", "ERROR runtime boom"},

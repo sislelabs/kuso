@@ -43,6 +43,7 @@ func ownerOf(t *testing.T, s *Service, ns, name string) kube.BackupOwner {
 // A reattach keeps the addon's backups: within the project that deleted it,
 // and when an admin vouches that an earlier project's data is this one's.
 func TestReattach_KeepsBackups(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		uid  types.UID
@@ -94,6 +95,7 @@ func setProjectUID(t *testing.T, s *Service, project, uid string) {
 // hands the database back: so are its dumps, unless the project is another
 // one by then or the database was dropped meanwhile.
 func TestInstanceReAdd_KeepsBackups(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, uid string
 		drop      bool
@@ -136,6 +138,7 @@ func TestInstanceReAdd_KeepsBackups(t *testing.T) {
 // shared server is empty, and may not be up yet. The queued creation is
 // retried until the role and database exist with the restored password.
 func TestQueuedInstanceProvision_RetriesUntilServerIsUp(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	p := uniqueProject(t)
 	s, adminDSN := instancePGService(t, p)

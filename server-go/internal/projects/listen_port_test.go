@@ -8,6 +8,7 @@ import (
 )
 
 func TestListeningPort(t *testing.T) {
+	t.Parallel()
 	for log, want := range map[string]int32{
 		"2026/11/30 10:00:00 Starting up on port 80":                            80,
 		"Listening on http://0.0.0.0:3000":                                      3000,
@@ -25,6 +26,7 @@ func TestListeningPort(t *testing.T) {
 }
 
 func TestDeriveEnvState_NotListening(t *testing.T) {
+	t.Parallel()
 	w := &podreason.PortWait{Port: 8080}
 	state, detail := deriveEnvState(envStateInput{HasImage: true, HasReplicaInfo: true, Desired: 1, PortHint: w.Summary(80)})
 	if state != stateDeploying || !strings.Contains(detail, "port 8080") || !strings.Contains(detail, "listens on 80") {

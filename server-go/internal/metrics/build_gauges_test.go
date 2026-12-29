@@ -17,6 +17,7 @@ import (
 )
 
 func TestBuildGaugesKeepTheirCountWhenTheReadFails(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{kube.GVRBuilds: "KusoBuildList"})
 	if err := dyn.Tracker().Create(kube.GVRBuilds, &unstructured.Unstructured{Object: map[string]any{

@@ -99,6 +99,7 @@ migration                      x   x   o   o   x   x   o   x   x
 `
 
 func TestMatrix(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	lines := strings.Split(strings.Trim(matrix, "\n"), "\n")
 	cols := strings.Fields(lines[0])
@@ -141,6 +142,7 @@ func TestMatrix(t *testing.T) {
 }
 
 func TestRunning(t *testing.T) {
+	t.Parallel()
 	done := func(j *batchv1.Job) {
 		j.Status.Conditions = []batchv1.JobCondition{{Type: batchv1.JobFailed, Status: corev1.ConditionTrue}}
 	}
@@ -177,6 +179,7 @@ func TestRunning(t *testing.T) {
 
 // A database on the shared server and the server hold each other up.
 func TestRunning_SharedServer(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	server := kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: "kuso-instance-pg", Namespace: "kuso"}, Spec: kube.KusoAddonSpec{Project: "kuso-instance", Kind: "postgres"}}
 	tenant := addon("shop-db", nil)
@@ -202,6 +205,7 @@ func TestRunning_SharedServer(t *testing.T) {
 }
 
 func TestRunning_PITRRestore(t *testing.T) {
+	t.Parallel()
 	a := addon("shop-db", nil)
 	a.Spec.RestoreFrom = &kube.KusoAddonRestoreFrom{SourceAddon: "shop-old"}
 	g, _ := guard([]kube.KusoAddon{a})
@@ -211,6 +215,7 @@ func TestRunning_PITRRestore(t *testing.T) {
 }
 
 func TestLock(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, cs := guard(nil)
 	first, err := g.Lock(ctx, ns, "shop-db", Restore, time.Minute)
@@ -250,6 +255,7 @@ func TestLock(t *testing.T) {
 }
 
 func TestJobName(t *testing.T) {
+	t.Parallel()
 	at := time.Unix(1700000000, 0)
 	if got := JobName("shop-db", "snapshot", at); got != "shop-db-snapshot-1700000000" {
 		t.Error(got)
@@ -262,6 +268,7 @@ func TestJobName(t *testing.T) {
 
 // A long operation holds its lock for as long as its server lives.
 func TestLock_AbandonIsFound(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	g, _ := guard(nil)
 	l, err := g.Lock(ctx, ns, "shop-db", Restore, KeepTTL)

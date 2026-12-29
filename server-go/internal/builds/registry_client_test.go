@@ -12,6 +12,7 @@ import (
 // digest → DELETE by digest) against a fake registry, plus the
 // idempotent 404 path.
 func TestRegistryClient_DeleteImageTag(t *testing.T) {
+	t.Parallel()
 	const digest = "sha256:deadbeef"
 
 	t.Run("resolves digest then deletes by digest", func(t *testing.T) {
@@ -72,6 +73,7 @@ func TestRegistryClient_DeleteImageTag(t *testing.T) {
 // path — an existing tag yields its Docker-Content-Digest, a missing
 // tag yields "" with nil error.
 func TestRegistryClient_ResolveTagDigest(t *testing.T) {
+	t.Parallel()
 	const digest = "sha256:cafebabe"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead && r.URL.Path == "/v2/proj/web/manifests/live" {
@@ -96,6 +98,7 @@ func TestRegistryClient_ResolveTagDigest(t *testing.T) {
 // clusters (no in-cluster host) get a nil deleter so the sweep
 // self-disables.
 func TestNewInClusterImageDeleter_NilForEmptyHost(t *testing.T) {
+	t.Parallel()
 	if d := NewInClusterImageDeleter(""); d != nil {
 		t.Errorf("empty host should yield nil deleter, got %T", d)
 	}
@@ -108,6 +111,7 @@ func TestNewInClusterImageDeleter_NilForEmptyHost(t *testing.T) {
 // manifests, and the registry 404s a HEAD whose Accept omits the OCI
 // type — the tag must still resolve.
 func TestRegistryClient_ResolveTagDigest_OCIManifest(t *testing.T) {
+	t.Parallel()
 	const digest = "sha256:0c1"
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead && r.URL.Path == "/v2/proj/web/manifests/oci" &&

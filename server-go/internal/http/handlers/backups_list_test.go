@@ -35,6 +35,7 @@ func (p *pagedLister) ListObjectsV2(_ context.Context, in *s3.ListObjectsV2Input
 }
 
 func TestListNewestBackups_ReturnsNewestAcrossPages(t *testing.T) {
+	t.Parallel()
 	var keys []string
 	for day := 1; day <= 25; day++ {
 		ts := fmt.Sprintf("202609%02dT040000Z", day)

@@ -15,6 +15,7 @@ import (
 )
 
 func TestApply_AppliesFullServiceFieldSetAndCrons(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	fa := &fakeAddons{}
 	fc := &fakeCrons{}
@@ -48,6 +49,7 @@ func TestApply_AppliesFullServiceFieldSetAndCrons(t *testing.T) {
 }
 
 func TestApply_SkipsDeletesWhenPlanHasNone(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
 	// prune=false plans carry no *ToDelete (Task 2 moved them to
@@ -66,6 +68,7 @@ func TestApply_SkipsDeletesWhenPlanHasNone(t *testing.T) {
 // patch must still carry every field (declarative reset) so the live CR
 // is reset to the omitted defaults rather than left stale.
 func TestApply_PatchOmittedFieldsResetDeclaratively(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
 	f := &File{
@@ -134,6 +137,7 @@ func TestApply_PatchOmittedFieldsResetDeclaratively(t *testing.T) {
 }
 
 func TestApply_PatchServiceCarriesStaticBuildConfig(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
 	// A service update where the YAML sets static.buildCmd: the patch
@@ -160,6 +164,7 @@ func TestApply_PatchServiceCarriesStaticBuildConfig(t *testing.T) {
 }
 
 func TestApply_CreateServiceCarriesImagePointer(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
 	// A runtime=image service: the create request must carry the
@@ -182,6 +187,7 @@ func TestApply_CreateServiceCarriesImagePointer(t *testing.T) {
 }
 
 func TestApply_PatchServiceCarriesImagePointer(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
 	f := &File{
@@ -202,6 +208,7 @@ func TestApply_PatchServiceCarriesImagePointer(t *testing.T) {
 }
 
 func TestApply_CreateServiceCarriesReleaseHook(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
 	f := &File{
@@ -225,6 +232,7 @@ func TestApply_CreateServiceCarriesReleaseHook(t *testing.T) {
 }
 
 func TestApply_PatchServiceCarriesReleaseHook(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
 	f := &File{
@@ -245,6 +253,7 @@ func TestApply_PatchServiceCarriesReleaseHook(t *testing.T) {
 }
 
 func TestApply_RefusesDeletionsWhenPruneFalse(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
 	// A plan carrying ServicesToDelete against a prune:false file is a
@@ -261,6 +270,7 @@ func TestApply_RefusesDeletionsWhenPruneFalse(t *testing.T) {
 }
 
 func TestApply_AddonBackupAppliedAsPostCreateUpdate(t *testing.T) {
+	t.Parallel()
 	fa := &fakeAddons{}
 	r := &Reconciler{Projects: &fakeProjects{}, Addons: fa, Crons: &fakeCrons{}}
 	f := &File{
@@ -468,6 +478,7 @@ func genEnv() map[string]EnvValue {
 }
 
 func TestApply_CreateCarriesBuildArgsAndPublicEnv(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
 	f := &File{Project: "shop", Services: []ServiceSpec{{
@@ -488,6 +499,7 @@ func TestApply_CreateCarriesBuildArgsAndPublicEnv(t *testing.T) {
 }
 
 func TestApply_GeneratesSecretOnFirstApply(t *testing.T) {
+	t.Parallel()
 	fp, fs := &fakeProjects{}, newFakeSecrets()
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}, Secrets: fs}
 	f := &File{Project: "shop", Services: []ServiceSpec{{Name: "api", Runtime: "dockerfile", Env: genEnv()}}}
@@ -519,6 +531,7 @@ func TestApply_GeneratesSecretOnFirstApply(t *testing.T) {
 }
 
 func TestApply_GeneratesHex64(t *testing.T) {
+	t.Parallel()
 	fp, fs := &fakeProjects{}, newFakeSecrets()
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}, Secrets: fs}
 	f := &File{Project: "shop", Services: []ServiceSpec{{
@@ -538,6 +551,7 @@ func TestApply_GeneratesHex64(t *testing.T) {
 }
 
 func TestApply_RotateSecretsRemints(t *testing.T) {
+	t.Parallel()
 	fp, fs := &fakeProjects{}, newFakeSecrets("PAYLOAD_SECRET") // already exists
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}, Secrets: fs}
 	f := &File{Project: "shop", Services: []ServiceSpec{{Name: "api", Runtime: "dockerfile", Env: genEnv()}}}
@@ -550,6 +564,7 @@ func TestApply_RotateSecretsRemints(t *testing.T) {
 }
 
 func TestApply_GenerateWithoutSecretsConfiguredErrors(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}} // Secrets nil
 	f := &File{Project: "shop", Services: []ServiceSpec{{Name: "api", Runtime: "dockerfile", Env: genEnv()}}}
@@ -563,6 +578,7 @@ func TestApply_GenerateWithoutSecretsConfiguredErrors(t *testing.T) {
 }
 
 func TestApply_MarksGeneratedEvenWhenNotRotated(t *testing.T) {
+	t.Parallel()
 	// A pre-existing generated key (generate-once skips minting) must still
 	// be (re)marked, so a key minted before the marker existed round-trips.
 	fp, fs := &fakeProjects{}, newFakeSecrets("PAYLOAD_SECRET")
@@ -580,6 +596,7 @@ func TestApply_MarksGeneratedEvenWhenNotRotated(t *testing.T) {
 }
 
 func TestApply_GeneratedKeyShadowingSurfacesError(t *testing.T) {
+	t.Parallel()
 	fp, fs := &fakeProjects{}, newFakeSecrets()
 	fs.shadowKeys["PAYLOAD_SECRET"] = true // collides with a project-shared key
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}, Secrets: fs}
@@ -607,6 +624,7 @@ func TestApply_GeneratedKeyShadowingSurfacesError(t *testing.T) {
 }
 
 func TestApply_CarriesSleepNonProduction(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
 	f := &File{
@@ -630,6 +648,7 @@ func TestApply_CarriesSleepNonProduction(t *testing.T) {
 }
 
 func TestApply_CreateServiceCarriesSize(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}
 	f := &File{Project: "shop", Services: []ServiceSpec{{Name: "api", Runtime: "image", Size: "large"}}}
@@ -643,6 +662,7 @@ func TestApply_CreateServiceCarriesSize(t *testing.T) {
 }
 
 func TestPlan_NamesTheSecretsARotationReplaces(t *testing.T) {
+	t.Parallel()
 	fs := newFakeSecrets("PAYLOAD_SECRET")
 	r := &Reconciler{Projects: &fakeProjects{}, Addons: &fakeAddons{}, Crons: &fakeCrons{}, Secrets: fs}
 	env := genEnv()
@@ -661,6 +681,7 @@ func TestPlan_NamesTheSecretsARotationReplaces(t *testing.T) {
 }
 
 func TestApply_ReportsCronsOfARefusedService(t *testing.T) {
+	t.Parallel()
 	fc := &fakeCrons{}
 	r := &Reconciler{Projects: &fakeProjects{}, Addons: &fakeAddons{}, Crons: fc}
 	f := &File{Project: "shop", Services: []ServiceSpec{{Name: "api", Crons: &[]ServiceCronSpec{{Name: "nightly", Schedule: "0 3 * * *", Command: []string{"x"}}}}}}
@@ -678,6 +699,7 @@ func TestApply_ReportsCronsOfARefusedService(t *testing.T) {
 }
 
 func TestDiff_HealthcheckDefaultsAreNotAChange(t *testing.T) {
+	t.Parallel()
 	live := &kube.KusoHealthcheck{Path: "/", InitialDelaySeconds: 5, PeriodSeconds: 10, TimeoutSeconds: 2, FailureThreshold: 3}
 	if got, want := renderHealthcheck(&kube.KusoHealthcheck{Path: "/"}), renderHealthcheck(live); got != want {
 		t.Errorf("file %s, live %s", got, want)
@@ -689,6 +711,7 @@ func TestDiff_HealthcheckDefaultsAreNotAChange(t *testing.T) {
 
 // Pruning a service must not take staging's database along.
 func TestApply_PruneKeepsAnEnvironmentsDatabase(t *testing.T) {
+	t.Parallel()
 	fp := &fakeProjects{copies: map[string][]projects.ServiceCopy{"old": {{Environment: "qa", Service: "old-qa"}},
 		"web": {{Environment: "staging", Service: "web-staging", Addons: []string{"pg-staging"}}}}}
 	r := &Reconciler{Projects: fp, Addons: &fakeAddons{}, Crons: &fakeCrons{}}

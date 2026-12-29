@@ -73,6 +73,7 @@ func isTerminal(b *kube.KusoBuild) bool {
 }
 
 func TestVulnGate_PendingHoldsNonTerminal(t *testing.T) {
+	t.Parallel()
 	gate := &fakeVulnGate{verdict: VulnGateVerdict{Decision: VulnPending}}
 	got, tag, _ := runGate(t, gate, nil)
 	if isTerminal(got) || buildPhase(got) == "succeeded" || tag == "v1" {
@@ -91,6 +92,7 @@ func TestVulnGate_PendingHoldsNonTerminal(t *testing.T) {
 }
 
 func TestVulnGate_PendingPastMaxWaitFailsOpen(t *testing.T) {
+	t.Parallel()
 	since := time.Now().Add(-vulnGateMaxWait - time.Minute).UTC().Format(time.RFC3339)
 	gate := &fakeVulnGate{verdict: VulnGateVerdict{Decision: VulnPending}}
 	got, tag, em := runGate(t, gate, map[string]string{annVulnGateSince: since, annPromoteHold: VulnScanHoldMessage})
@@ -111,6 +113,7 @@ func TestVulnGate_PendingPastMaxWaitFailsOpen(t *testing.T) {
 // Opt-in block mode: a scan that never finished must not deploy, and the
 // build must end terminal so the service's queue moves on.
 func TestVulnGate_PendingPastMaxWaitBlocksWhenConfigured(t *testing.T) {
+	t.Parallel()
 	since := time.Now().Add(-vulnGateMaxWait - time.Minute).UTC().Format(time.RFC3339)
 	build := vulnGatedBuild(map[string]string{annVulnGateSince: since, annPromoteHold: VulnScanHoldMessage})
 	s := fakeService(t, seedBuild(build), seedProductionEnv("alpha", "web"))
@@ -152,6 +155,7 @@ func mustParse(t *testing.T, s string) time.Time {
 }
 
 func TestVulnGate_BlockIsTerminalFailedAndNotPromoted(t *testing.T) {
+	t.Parallel()
 	msg := "blocked: 1 fixable critical vulnerability (CVE-1) — see kuso vulns show alpha web"
 	gate := &fakeVulnGate{verdict: VulnGateVerdict{Decision: VulnBlock, Message: msg}}
 	got, tag, em := runGate(t, gate, map[string]string{annPromoteHold: VulnScanHoldMessage, annVulnGateSince: time.Now().UTC().Format(time.RFC3339)})
@@ -175,6 +179,7 @@ func TestVulnGate_BlockIsTerminalFailedAndNotPromoted(t *testing.T) {
 }
 
 func TestVulnGate_PassPromotesAndClearsHold(t *testing.T) {
+	t.Parallel()
 	gate := &fakeVulnGate{verdict: VulnGateVerdict{Decision: VulnPass, Scanned: true}}
 	got, tag, _ := runGate(t, gate, map[string]string{annPromoteHold: VulnScanHoldMessage})
 	if buildPhase(got) != "succeeded" || tag != "v1" || !isTerminal(got) {
@@ -186,6 +191,7 @@ func TestVulnGate_PassPromotesAndClearsHold(t *testing.T) {
 }
 
 func TestVulnGate_ErrorFailsOpen(t *testing.T) {
+	t.Parallel()
 	gate := &fakeVulnGate{err: errors.New("db down")}
 	got, tag, em := runGate(t, gate, nil)
 	if buildPhase(got) != "succeeded" || tag != "v1" {
@@ -197,6 +203,7 @@ func TestVulnGate_ErrorFailsOpen(t *testing.T) {
 }
 
 func TestVulnGate_SettledBuildIsNotReasked(t *testing.T) {
+	t.Parallel()
 	gate := &fakeVulnGate{verdict: VulnGateVerdict{Decision: VulnBlock, Message: "x"}}
 	got, tag, _ := runGate(t, gate, map[string]string{annVulnGate: "failed-open"})
 	if len(gate.calls) != 0 || tag != "v1" || buildPhase(got) != "succeeded" {
@@ -205,6 +212,7 @@ func TestVulnGate_SettledBuildIsNotReasked(t *testing.T) {
 }
 
 func TestVulnGate_NilGatePromotes(t *testing.T) {
+	t.Parallel()
 	got, tag, _ := runGate(t, nil, nil)
 	if buildPhase(got) != "succeeded" || tag != "v1" {
 		t.Fatalf("no gate: phase=%q tag=%q", buildPhase(got), tag)
@@ -212,6 +220,7 @@ func TestVulnGate_NilGatePromotes(t *testing.T) {
 }
 
 func TestVulnGate_QuietFailOpenPromotesWithoutAlert(t *testing.T) {
+	t.Parallel()
 	gate := &fakeVulnGate{verdict: VulnGateVerdict{Decision: VulnFailOpen, Message: "scanner down", SuppressAlert: true}}
 	got, tag, em := runGate(t, gate, nil)
 	if buildPhase(got) != "succeeded" || tag != "v1" || got.Annotations[annVulnGate] != "failed-open" {
@@ -223,6 +232,7 @@ func TestVulnGate_QuietFailOpenPromotesWithoutAlert(t *testing.T) {
 }
 
 func TestVulnGate_ClockSurvivesLostSinceAnnotation(t *testing.T) {
+	t.Parallel()
 	build := vulnGatedBuild(nil)
 	s := fakeService(t, seedBuild(build), seedProductionEnv("alpha", "web"))
 	s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient).PrependReactor("patch", "kusobuilds",
@@ -272,6 +282,7 @@ func monorepoBuild(service string, ann map[string]string) *kube.KusoBuild {
 // A sibling still waiting on its vulnerability scan is not green: the
 // other half of the monorepo must not promote ahead of it.
 func TestVulnGate_ScanPendingSiblingHoldsTheWave(t *testing.T) {
+	t.Parallel()
 	scanning := monorepoBuild("api", map[string]string{
 		annPromoteHold: VulnScanHoldMessage, annVulnGateSince: time.Now().UTC().Format(time.RFC3339),
 	})
@@ -298,6 +309,7 @@ func TestVulnGate_ScanPendingSiblingHoldsTheWave(t *testing.T) {
 // The gate runs before the sibling check, so a build held on its own
 // scan carries the scanning message, never a sibling reason.
 func TestVulnGate_RunsBeforeSiblingHold(t *testing.T) {
+	t.Parallel()
 	sibling := monorepoBuild("api", nil) // still building
 	web := monorepoBuild("web", nil)
 	s := fakeService(t, seedBuild(sibling), seedBuild(web), seedProductionEnv("alpha", "web"))
@@ -314,6 +326,7 @@ func TestVulnGate_RunsBeforeSiblingHold(t *testing.T) {
 }
 
 func TestVulnGate_PassesTheBuildsPushCredentials(t *testing.T) {
+	t.Parallel()
 	gate := &fakeVulnGate{verdict: VulnGateVerdict{Decision: VulnPending}}
 	build := vulnGatedBuild(nil)
 	build.Spec.Image.Repository = "ghcr.io/acme/web"

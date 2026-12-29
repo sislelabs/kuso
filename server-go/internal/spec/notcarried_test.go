@@ -19,6 +19,7 @@ import (
 // Every field of a live CR is in the exported file, or named as left out, or
 // listed here with the reason nobody needs telling.
 func TestExportNamesWhatItLeavesOut(t *testing.T) {
+	t.Parallel()
 	silent := map[string]string{
 		"KusoServiceSpec.Project": "in the file's header", "KusoAddonSpec.Project": "in the file's header", "KusoCronSpec.Project": "in the file's header",
 		"KusoServiceSpec.Github":     "the project's GitHub App installation",
@@ -89,6 +90,7 @@ func TestExportNamesEnvironmentOverrides(t *testing.T) {
 }
 
 func TestExportNamesWhatOnlyTheEnvironmentHas(t *testing.T) {
+	t.Parallel()
 	ctx := t.Context()
 	k, ns := fakeKube(t, seedProject("shop"))
 	if _, err := k.CreateKusoService(ctx, ns, &kube.KusoService{ObjectMeta: metav1.ObjectMeta{Name: "shop-web"}, Spec: kube.KusoServiceSpec{
@@ -122,6 +124,7 @@ func TestExportNamesWhatOnlyTheEnvironmentHas(t *testing.T) {
 }
 
 func TestExportNotCarriedComment(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	project := seedProject("shop")
 	k, ns := fakeKube(t, project)
@@ -151,6 +154,7 @@ func TestExportNotCarriedComment(t *testing.T) {
 }
 
 func TestExportNotCarriedComment_StaysAComment(t *testing.T) {
+	t.Parallel()
 	f := &File{NotCarried: []string{"environment staging, service web: varsUnset.A\nprune: true\u2028b\u0085c"}}
 	for _, line := range strings.FieldsFunc(f.NotCarriedComment(), func(r rune) bool { return strings.ContainsRune("\n\r\u0085\u2028\u2029", r) }) {
 		if !strings.HasPrefix(line, "#") {

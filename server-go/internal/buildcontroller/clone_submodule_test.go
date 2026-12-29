@@ -25,6 +25,7 @@ import (
 //
 // SSH URLs count too: they are fetched over https (deploy-8).
 func TestCloneScript_FetchesSubmodules(t *testing.T) {
+	t.Parallel()
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git not installed")

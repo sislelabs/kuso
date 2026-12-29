@@ -53,6 +53,7 @@ func logN(s *Service, n int, sev string) {
 }
 
 func TestChainLinearUnderConcurrentInserts(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	s := &Service{DB: d, Enabled: true}
 	const workers, each = 16, 30
@@ -91,6 +92,7 @@ func TestChainLinearUnderConcurrentInserts(t *testing.T) {
 }
 
 func TestVerifyDetectsEditedRow(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	s := &Service{DB: d, Enabled: true}
 	logN(s, 10, "info")
@@ -105,6 +107,7 @@ func TestVerifyDetectsEditedRow(t *testing.T) {
 }
 
 func TestVerifyDetectsEditedSeverity(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	s := &Service{DB: d, Enabled: true}
 	logN(s, 4, "critical")
@@ -117,6 +120,7 @@ func TestVerifyDetectsEditedSeverity(t *testing.T) {
 }
 
 func TestVerifyDetectsDeletedRows(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name    string
 		del     int64
@@ -143,6 +147,7 @@ func TestVerifyDetectsDeletedRows(t *testing.T) {
 // Trim keeps the chains verifiable: the age prune and the count cap each
 // cut a prefix and move floorSeq with it.
 func TestTrimThenVerify(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	s := &Service{DB: d, Enabled: true, MaxBackups: 4, MaxAge: 90 * day, SecurityMaxAge: 365 * day}
 	s.now = func() time.Time { return time.Now().Add(-400 * day) }
@@ -182,6 +187,7 @@ func TestTrimThenVerify(t *testing.T) {
 }
 
 func TestTrimEverythingThenVerify(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	s := &Service{DB: d, Enabled: true, MaxAge: 90 * day}
 	s.now = func() time.Time { return time.Now().Add(-100 * day) }
@@ -197,6 +203,7 @@ func TestTrimEverythingThenVerify(t *testing.T) {
 }
 
 func TestUnchainedRowsReported(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	s := &Service{DB: d, Enabled: true}
 	logN(s, 2, "info")
@@ -212,6 +219,7 @@ VALUES (now(), 'info', 'forged', '', '', '', '', 'unknown', 'injected', '1')`); 
 }
 
 func TestRowHashFieldBoundaries(t *testing.T) {
+	t.Parallel()
 	a := chainRecord{Chain: ChainRoutine, Seq: 1, Action: "ab", Namespace: "c"}
 	b := chainRecord{Chain: ChainRoutine, Seq: 1, Action: "a", Namespace: "bc"}
 	if hex.EncodeToString(rowHash(genesisHash, a)) == hex.EncodeToString(rowHash(genesisHash, b)) {
@@ -233,6 +241,7 @@ func (f *fakeEmitter) EmitDurable(e notify.Event) error {
 }
 
 func TestCheckpointOnlyWhenHeadMoved(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	clock := time.Now()
 	s := &Service{DB: d, Enabled: true, now: func() time.Time { return clock }}
@@ -287,6 +296,7 @@ func TestCheckpointOnlyWhenHeadMoved(t *testing.T) {
 // and recompute everything after it. Only a published checkpoint catches
 // that, which is the reason checkpoints exist.
 func TestCheckpointCatchesRecomputedChain(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	s := &Service{DB: d, Enabled: true}
 	ctx := context.Background()
@@ -332,6 +342,7 @@ func TestCheckpointCatchesRecomputedChain(t *testing.T) {
 }
 
 func TestVerifyCheckpointEdgeCases(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	s := &Service{DB: d, Enabled: true, MaxBackups: 2}
 	ctx := context.Background()

@@ -12,6 +12,7 @@ import (
 )
 
 func TestVolumeExecFields(t *testing.T) {
+	t.Parallel()
 	disk := func(name string) *corev1.PersistentVolumeClaim {
 		return &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso"}}
 	}

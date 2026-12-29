@@ -7,6 +7,7 @@ import (
 )
 
 func TestApply_DryRunNamesTheSecretsARotationReplaces(t *testing.T) {
+	t.Parallel()
 	g, _ := personRig(t)
 	admin := g.session(t, "padmin", nil)
 	const yml = "project: alpha\nservices:\n  - name: gen\n    runtime: image\n    image: {repository: nginx, tag: \"1\"}\n    port: 80\n    env:\n      SESSION_KEY: { generate: hex32 }\n"

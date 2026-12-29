@@ -44,6 +44,7 @@ func prEnv(headRef string) verdict.Env {
 var ghStatus = builds.CommitStatus{Owner: "acme", Repo: "web"}
 
 func TestPRReport_BumpGreenTriggersRenovate(t *testing.T) {
+	t.Parallel()
 	r, tr, _ := bumpReporter()
 	r.reactToBump(prEnv("renovate/lodash-4.x"), db.DeployVerdict{State: verdict.StateHealthy}, ghStatus)
 	select {
@@ -57,6 +58,7 @@ func TestPRReport_BumpGreenTriggersRenovate(t *testing.T) {
 }
 
 func TestPRReport_BumpRegressedEmitsFailing(t *testing.T) {
+	t.Parallel()
 	r, tr, em := bumpReporter()
 	r.reactToBump(prEnv("renovate/lodash-4.x"), db.DeployVerdict{State: verdict.StateRegressed, Summary: "5xx up"}, ghStatus)
 	if len(em.events) != 1 || em.events[0].Type != notify.EventDepsFailing || !strings.Contains(em.events[0].Body, "#7") {
@@ -68,6 +70,7 @@ func TestPRReport_BumpRegressedEmitsFailing(t *testing.T) {
 }
 
 func TestPRReport_NonBumpNoTrigger(t *testing.T) {
+	t.Parallel()
 	r, tr, em := bumpReporter()
 	for _, s := range []string{verdict.StateHealthy, verdict.StateRegressed} {
 		r.reactToBump(prEnv("feat/x"), db.DeployVerdict{State: s}, ghStatus)
@@ -79,6 +82,7 @@ func TestPRReport_NonBumpNoTrigger(t *testing.T) {
 }
 
 func TestPRReport_BumpBaselineNeitherTriggersNorNotifies(t *testing.T) {
+	t.Parallel()
 	r, tr, em := bumpReporter()
 	r.reactToBump(prEnv("renovate/lodash-4.x"), db.DeployVerdict{State: verdict.StateBaseline, Summary: verdict.MissedRolloutSummary}, ghStatus)
 	select {
@@ -92,6 +96,7 @@ func TestPRReport_BumpBaselineNeitherTriggersNorNotifies(t *testing.T) {
 }
 
 func TestPRReport_OneReportAtATimePerPR(t *testing.T) {
+	t.Parallel()
 	r, _, _ := bumpReporter()
 	var busy, overlaps int32
 	var wg sync.WaitGroup
@@ -121,6 +126,7 @@ func TestPRReport_OneReportAtATimePerPR(t *testing.T) {
 }
 
 func TestBumpCommitState_NodeRestartIsNotGreen(t *testing.T) {
+	t.Parallel()
 	restarted := db.DeployVerdict{State: verdict.StateInconclusive, Signals: []byte(`{"nodeRestarted":true}`)}
 	if got := bumpCommitState(restarted); got != "failure" {
 		t.Errorf("a check cut short by a node restart posts %q, which would automerge the bump", got)

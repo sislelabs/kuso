@@ -82,6 +82,7 @@ func runCloneScript(t *testing.T, b *kube.KusoBuild, token string) string {
 }
 
 func TestCloneScript_TokenNotLeftInGitConfig(t *testing.T) {
+	t.Parallel()
 	base, sha := gitHTTPServer(t)
 	b := baseBuild()
 	b.Spec.GithubInstallationID = 1
@@ -98,6 +99,7 @@ func TestCloneScript_TokenNotLeftInGitConfig(t *testing.T) {
 }
 
 func TestCloneScript_URLCredentialsNotLeftInGitConfig(t *testing.T) {
+	t.Parallel()
 	base, sha := gitHTTPServer(t)
 	b := baseBuild()
 	b.Spec.GithubInstallationID = 0
@@ -116,6 +118,7 @@ func TestCloneScript_URLCredentialsNotLeftInGitConfig(t *testing.T) {
 // The static site image is COPY'd from the repo root by default, so the
 // build context must ignore .git or it gets served on the public domain.
 func TestStaticPlan_IgnoresGitDirInContext(t *testing.T) {
+	t.Parallel()
 	b := baseBuild()
 	b.Spec.Strategy = "static"
 	c := renderStaticPlanContainer(b)

@@ -79,6 +79,7 @@ func binDelete(t *testing.T, g *envScopeRig, tok, path string) db.TrashItem {
 // stay in the cluster, and come back as it was from a bin that only has
 // the cluster and the database (a restarted server).
 func TestRecycleBinKeepsEveryKind(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	admin := g.session(t, "padmin", nil)
 	ctx := t.Context()
@@ -138,6 +139,7 @@ func TestRecycleBinKeepsEveryKind(t *testing.T) {
 // TestRecycleBinRestoreKeepsWhatWasStopped: an environment, addon or cron
 // that was stopped before its delete comes back stopped, not running.
 func TestRecycleBinRestoreKeepsWhatWasStopped(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	admin := g.session(t, "padmin", nil)
 	ctx := t.Context()
@@ -182,6 +184,7 @@ func TestRecycleBinRestoreKeepsWhatWasStopped(t *testing.T) {
 // TestRecycleBinProject: a project's delete stops all it has and its
 // restore leaves stopped what was stopped before.
 func TestRecycleBinProject(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	admin := g.session(t, "padmin", nil)
 	if _, err := g.dyn.Resource(kube.GVRServices).Namespace("kuso").Patch(t.Context(), "alpha-api", types.MergePatchType, []byte(`{"spec":{"stopped":true}}`), metav1.PatchOptions{}); err != nil {
@@ -230,6 +233,7 @@ func TestRecycleBinProject(t *testing.T) {
 // TestRecycleBinPurge: an item purges by hand, by time, and the bin can
 // be skipped; purging what production runs is the project admin's.
 func TestRecycleBinPurge(t *testing.T) {
+	t.Parallel()
 	g, d, bin := binRig(t)
 	admin, editor := g.session(t, "padmin", nil), g.session(t, "editor", nil)
 	ctx := t.Context()
@@ -284,6 +288,7 @@ func TestRecycleBinPurge(t *testing.T) {
 // first, so of two at once exactly one acts and the other gets 409, and a
 // purge holding an old copy of a restored item deletes nothing.
 func TestRecycleBinOneActionPerItem(t *testing.T) {
+	t.Parallel()
 	g, d, bin := binRig(t)
 	admin := g.session(t, "padmin", nil)
 	ctx := t.Context()
@@ -346,6 +351,7 @@ func TestRecycleBinOneActionPerItem(t *testing.T) {
 // D7-2: dropping an addon's data right away needs project admin, as
 // purging it from the bin does.
 func TestRecycleBinGuardsEnvsAndDirectPurge(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	admin := g.session(t, "padmin", nil)
 	editor := g.session(t, "editor", nil)
@@ -379,6 +385,7 @@ func TestRecycleBinGuardsEnvsAndDirectPurge(t *testing.T) {
 // still stopping things is refused, instead of putting back half and leaving
 // the rest marked under an item it removed (C8-1).
 func TestRecycleBinRestoreDuringMove(t *testing.T) {
+	t.Parallel()
 	g, d, bin := binRig(t)
 	admin := g.session(t, "padmin", nil)
 	var once sync.Once
@@ -421,6 +428,7 @@ func TestRecycleBinRestoreDuringMove(t *testing.T) {
 // restored to before an item's restore brings its row back; when that row
 // comes due, the purge drops the row and leaves the live object alone.
 func TestRecycleBinPurgeSparesARestoredObject(t *testing.T) {
+	t.Parallel()
 	g, d, bin := binRig(t)
 	admin := g.session(t, "padmin", nil)
 	ctx := t.Context()
@@ -453,6 +461,7 @@ func TestRecycleBinPurgeSparesARestoredObject(t *testing.T) {
 // services' envs stop mounting it (every run waited out wait-for-addons on
 // its gone host), and a restore mounts it back exactly as it was.
 func TestRecycleBinUnmountsAddon(t *testing.T) {
+	t.Parallel()
 	g, _, bin := binRig(t)
 	admin := g.session(t, "padmin", nil)
 	ctx := t.Context()

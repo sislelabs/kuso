@@ -14,6 +14,7 @@ import (
 // The archive's signatures must stay plain HMAC-SHA256 under the backup key,
 // and the key must not be an argument of any process.
 func TestPITRMac(t *testing.T) {
+	t.Parallel()
 	lib, err := filepath.Abs("../../../operator/helm-charts/kusoaddon/files/pitr-lib.sh")
 	if err != nil {
 		t.Fatal(err)

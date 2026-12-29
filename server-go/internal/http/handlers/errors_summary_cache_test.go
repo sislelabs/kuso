@@ -12,6 +12,7 @@ import (
 
 // SC-4: the home page and the canvas poll the summary from every open tab.
 func TestErrorSummaryIsCachedUntilAResolve(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	h := &ErrorsHandler{DB: d, Logger: slog.Default()}

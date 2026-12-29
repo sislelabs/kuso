@@ -128,6 +128,7 @@ func TestDryRunIsReadTheSameEverywhere(t *testing.T) {
 // A fix's preview names a value it replaces, leaves no audit row, and its
 // plan runs only the value it was shown for.
 func TestFixPreviewIsWhatRuns(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	tok := g.session(t, "padmin", nil)
 	fix := func(body string) (*httptest.ResponseRecorder, struct{ Plan, PlanID string }) {

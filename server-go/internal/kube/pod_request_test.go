@@ -12,6 +12,7 @@ func memReq(q string) corev1.ResourceRequirements {
 }
 
 func TestPodMemoryRequest_CountsLikeTheScheduler(t *testing.T) {
+	t.Parallel()
 	p := &corev1.Pod{Spec: corev1.PodSpec{
 		Containers:     []corev1.Container{{Resources: memReq("256Mi")}, {Resources: memReq("256Mi")}},
 		InitContainers: []corev1.Container{{Resources: memReq("1Gi")}},

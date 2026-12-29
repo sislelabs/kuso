@@ -583,6 +583,7 @@ func TestEvalEpisodeErrorIsInert(t *testing.T) {
 }
 
 func TestFireBody_ListsEveryTarget(t *testing.T) {
+	t.Parallel()
 	var f finding
 	f.add("a", "a.example.com expires in 3 days")
 	f.add("b", "b.example.com expires in 3 days")
@@ -597,6 +598,7 @@ func TestFireBody_ListsEveryTarget(t *testing.T) {
 // An env-scoped rule sees only its own env: staging must not count
 // staging-eu's requests.
 func TestPerEnv_SkipsSiblingEnv(t *testing.T) {
+	t.Parallel()
 	envs := []envTarget{{namespace: "kuso", name: "shop-web-staging"}}
 	got := perEnv(envs, map[string]float64{
 		"kuso-shop-web-staging-http@kubernetes":    100,

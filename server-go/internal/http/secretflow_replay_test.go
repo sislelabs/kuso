@@ -14,6 +14,7 @@ import (
 // The leader replays what a service's environments still owe, for nobody. A
 // change one of them refuses must not get as far as the service.
 func TestRefusedByAnEnvironmentIsNotStored(t *testing.T) {
+	t.Parallel()
 	g := runSteps(t, func(t *testing.T, g *envScopeRig) {
 		if _, err := g.cs.CoreV1().Secrets("kuso").Create(t.Context(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "alpha-api-secrets", Namespace: "kuso",
 			Labels: map[string]string{kube.LabelProject: "alpha"}}, Data: bytesOf(map[string]string{"SMTP_PASS": "pw"})}, metav1.CreateOptions{}); err != nil {

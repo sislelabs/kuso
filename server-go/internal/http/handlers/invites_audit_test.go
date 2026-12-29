@@ -7,6 +7,7 @@ import (
 )
 
 func TestInviteAuditMessageReadsAsASentence(t *testing.T) {
+	t.Parallel()
 	got := inviteAuditMessage(5, []db.InviteProject{{Project: "shop"}, {Project: "blog"}})
 	if want := "created an invite for up to 5 sign-ups to shop, blog"; got != want {
 		t.Errorf("got %q, want %q", got, want)

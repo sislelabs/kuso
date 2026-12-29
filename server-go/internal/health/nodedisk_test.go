@@ -21,6 +21,7 @@ import (
 // on the first check, once per episode, and names the local-path platform
 // volumes on that disk without blaming one of them.
 func TestNodeDiskFillAlert(t *testing.T) {
+	t.Parallel()
 	cs := fake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1"}})
 	w := New(&kube.Client{Clientset: cs}, testNS, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	var events []notify.Event
@@ -62,6 +63,7 @@ func TestNodeDiskFillAlert(t *testing.T) {
 // R8-REL-4: the fire survives a kuso-server restart, so the disk draining
 // afterwards still sends the resolve that closes it.
 func TestNodeDiskResolveAfterRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := &memStore{v: map[string]string{}}
 	usedPct := int64(92)
@@ -118,6 +120,7 @@ func TestExpandPlatformVolumesBySelector(t *testing.T) {
 // An alert left open by a server that dropped it without an all-clear is
 // closed once the condition is found gone, on the channels it went to.
 func TestOpenAlertsFromTheFeedGetTheirAllClear(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := fake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1"}})
 	w := New(&kube.Client{Clientset: cs}, testNS, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))

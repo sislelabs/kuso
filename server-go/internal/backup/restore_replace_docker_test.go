@@ -14,6 +14,7 @@ import (
 // replace it must roll back and name the way out, with replace the result is
 // the dump and nothing else. As the plain owner role an appRole addon uses.
 func TestPostgresRestoreReplace_Docker(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("KUSO_TEST_DOCKER") == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) to run it")
 	}

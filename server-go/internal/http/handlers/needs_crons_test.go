@@ -26,6 +26,7 @@ func cronJob(name, service, cr string, age time.Duration, failed bool) *batchv1.
 // A cron failing every run only ever reached the bell feed, one event per
 // run; needs never listed it.
 func TestCronStreakItems(t *testing.T) {
+	t.Parallel()
 	jobs := []*batchv1.Job{
 		// shop/web nightly: ok, then three failures.
 		cronJob("n0", "shop-web", "shop-web-nightly", 4*time.Hour, false),

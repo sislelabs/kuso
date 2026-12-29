@@ -13,6 +13,7 @@ import (
 // tested on its own; this pins the call from Delete. A project's own addon
 // keeps its database (retain semantics), so the same flow must not drop it.
 func TestDelete_InstanceCloneDropsDB_ProjectAddonKeepsIt(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		addon    string

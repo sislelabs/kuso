@@ -18,6 +18,7 @@ import (
 )
 
 func TestAuditVerifyAuthAndReport(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	if _, err := d.DB.Exec(`UPDATE "AuditChainHead" SET "seq" = 0, "hash" = decode(repeat('00', 32), 'hex'), "floorSeq" = 1`); err != nil {
 		t.Fatal(err)
@@ -57,6 +58,7 @@ func TestAuditVerifyAuthAndReport(t *testing.T) {
 }
 
 func TestAuditList_NamesTheActorForAViewer(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	seedUserWithProjectRole(t, d, "viewer", "shop", db.ProjectRoleViewer)

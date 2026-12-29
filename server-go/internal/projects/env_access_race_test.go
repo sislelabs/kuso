@@ -15,6 +15,7 @@ import (
 // CON-7: a clear on another replica deletes the Secret this set wrote, around
 // the moment the env is pointed at it.
 func TestSetEnvPassword_SurvivesAClearOnAnotherReplica(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, cs := accessFixture(t, kube.KusoEnvironmentSpec{})
 	dyn := s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient)
@@ -32,6 +33,7 @@ func TestSetEnvPassword_SurvivesAClearOnAnotherReplica(t *testing.T) {
 
 // A clear may only delete the Secret it read before it cleared the env.
 func TestClearEnvPassword_DeletesOnlyWhatItRead(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, cs := accessFixture(t, kube.KusoEnvironmentSpec{})
 	if _, err := s.SetEnvPassword(ctx, "alpha", "web", "staging", SetEnvPasswordRequest{Password: "correct horse"}); err != nil {

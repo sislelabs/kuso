@@ -48,6 +48,7 @@ func TestAbsoluteURL(t *testing.T) {
 //     outbox lastError column (L18).
 //   - Discord/Slack tokens are the trailing /-segment.
 func TestRedact(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name string
 		in   string

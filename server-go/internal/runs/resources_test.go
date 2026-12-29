@@ -18,6 +18,7 @@ import (
 )
 
 func TestCreate_PlumbsResources(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRRuns:         "KusoRunList",
 		kube.GVRServices:     "KusoServiceList",

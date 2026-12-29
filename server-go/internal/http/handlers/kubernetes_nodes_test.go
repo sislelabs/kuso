@@ -65,6 +65,7 @@ func TestNodeMetrics_ClosedTabDoesNotBlankOthers(t *testing.T) {
 // Nodes, their updates and the crons' run state are polled by open tabs, so
 // a warm cache answers them without a LIST.
 func TestPolledReadsUseTheCache(t *testing.T) {
+	t.Parallel()
 	sched := metav1.NewTime(time.Date(2026, 12, 22, 3, 0, 0, 0, time.UTC))
 	cs := kubefake.NewSimpleClientset(
 		&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n2"}},

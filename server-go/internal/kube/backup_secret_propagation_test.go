@@ -19,6 +19,7 @@ import (
 // EnsureNamespace is the choke point every project namespace passes
 // through, so the copy belongs there.
 func TestEnsureBackupSecret_CopiesIntoProjectNamespace(t *testing.T) {
+	t.Parallel()
 	cs := k8sfake.NewSimpleClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: backupSecretName, Namespace: ServerSANamespace},
 		Data:       map[string][]byte{"bucket": []byte("b"), "accessKeyId": []byte("k")},
@@ -41,6 +42,7 @@ func TestEnsureBackupSecret_CopiesIntoProjectNamespace(t *testing.T) {
 // A rotated credential must reach namespaces that already hold a stale
 // copy, otherwise those projects keep authenticating with the old key.
 func TestEnsureBackupSecret_UpdatesStaleCopy(t *testing.T) {
+	t.Parallel()
 	cs := k8sfake.NewSimpleClientset(
 		&corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: backupSecretName, Namespace: ServerSANamespace},
@@ -66,6 +68,7 @@ func TestEnsureBackupSecret_UpdatesStaleCopy(t *testing.T) {
 // Backups genuinely unconfigured is the fresh-install case: there is no
 // source Secret, and that must not fail namespace creation.
 func TestEnsureBackupSecret_NoSourceIsNotAnError(t *testing.T) {
+	t.Parallel()
 	cs := k8sfake.NewSimpleClientset()
 	c := &Client{Clientset: cs}
 
@@ -80,6 +83,7 @@ func TestEnsureBackupSecret_NoSourceIsNotAnError(t *testing.T) {
 // The home namespace is the source; copying onto itself would be a
 // self-referential write.
 func TestEnsureBackupSecret_SkipsServerSANamespace(t *testing.T) {
+	t.Parallel()
 	cs := k8sfake.NewSimpleClientset(&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: backupSecretName, Namespace: ServerSANamespace},
 		Data:       map[string][]byte{"bucket": []byte("b")},
@@ -107,6 +111,7 @@ func TestEnsureBackupSecret_SkipsServerSANamespace(t *testing.T) {
 // only fires on create/write, so without it an upgrade helps only
 // projects created afterwards while the already-broken ones stay broken.
 func TestHealBackupSecrets_FillsExistingNamespaces(t *testing.T) {
+	t.Parallel()
 	mk := func(n string) *corev1.Namespace {
 		return &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
 			Name:   n,

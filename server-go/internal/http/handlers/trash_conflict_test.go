@@ -44,6 +44,7 @@ func seedDyn(t *testing.T, dyn *dynamicfake.FakeDynamicClient, gvr schema.GroupV
 // Re-creating the name of something in the recycle bin says that the bin
 // holds it and how to restore or purge it, not a bare "already exists".
 func TestCreate_NameHeldByBin(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	if _, err := d.DB.Exec(`DELETE FROM "TrashItem"`); err != nil {
 		t.Fatal(err)

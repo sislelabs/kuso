@@ -20,6 +20,7 @@ import (
 // is a change of what production runs and needs a project admin, even one
 // production ran before.
 func TestEditorRollsProductionBackToItsOwnImage(t *testing.T) {
+	t.Parallel()
 	g, d := personRig(t)
 	if _, err := d.ExecContext(t.Context(), `TRUNCATE "Revision"`); err != nil {
 		t.Fatal(err)
@@ -82,6 +83,7 @@ func markLive(t *testing.T, g *envScopeRig, env string, refs ...string) {
 // to this image" picks the tag production served before. That deploy records
 // no service change, so what production served is the evidence.
 func TestEditorRollsProductionBackAfterAnImageDeploy(t *testing.T) {
+	t.Parallel()
 	for name, live := range map[string]bool{"served": true, "never served": false} {
 		t.Run(name, func(t *testing.T) {
 			g, d := personRig(t)
@@ -132,6 +134,7 @@ func TestEditorRollsProductionBackAfterAnImageDeploy(t *testing.T) {
 // "Revert to what is serving" must take both the copy and its environment
 // back to the tag still serving.
 func TestEditorRevertsStagingToWhatServes(t *testing.T) {
+	t.Parallel()
 	for name, live := range map[string]bool{"served": true, "never served": false} {
 		t.Run(name, func(t *testing.T) {
 			g, _ := personRig(t)

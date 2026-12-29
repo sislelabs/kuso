@@ -70,6 +70,7 @@ func TestObserveHelpers(t *testing.T) {
 }
 
 func TestOutcomeLabel(t *testing.T) {
+	t.Parallel()
 	if got := outcome(nil); got != "ok" {
 		t.Errorf("outcome(nil) = %q, want ok", got)
 	}
@@ -90,6 +91,7 @@ func (f *fakeMigrationProbe) MigrationCounts() (int, int, error) {
 }
 
 func TestMigrationCountsProbeKeepsLastGoodOnError(t *testing.T) {
+	t.Parallel()
 	f := &fakeMigrationProbe{applied: 19}
 	mp := &migrationCountsProbe{mig: f, ttl: time.Hour}
 	if a, p := mp.snapshot(); a != 19 || p != 0 {

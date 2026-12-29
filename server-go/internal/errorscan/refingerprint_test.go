@@ -12,6 +12,7 @@ import (
 // Rows stored under the old fingerprinting (one group per timestamp
 // variant, bare traceback titles) merge into one group after the rewrite.
 func TestRefingerprintMergesOldSplitGroups(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	now := time.Now()

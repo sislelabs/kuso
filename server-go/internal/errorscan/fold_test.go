@@ -38,6 +38,7 @@ func errorRows(t *testing.T, d *db.DB) (rows, occurrences int) {
 // SC-3: 30,000 identical error lines were 29,999 rows (~20 MB), 6.5 GiB a
 // day from one service. They must cost rows per minute, and still count.
 func TestScan_FoldsALoopingErrorPerMinute(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	start := time.Now().UTC().Add(-30 * time.Minute).Truncate(time.Minute)
@@ -76,6 +77,7 @@ func TestScan_FoldsALoopingErrorPerMinute(t *testing.T) {
 
 // Messages that defeat the fingerprint must not bypass the cap.
 func TestScan_CapsDistinctErrorsPerMinute(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	start := time.Now().UTC().Add(-30 * time.Minute).Truncate(time.Minute)
 	const n = 500
@@ -100,6 +102,7 @@ func TestScan_CapsDistinctErrorsPerMinute(t *testing.T) {
 // A restart re-reads the lines after the oldest held chain. The ones already
 // folded into a minute row must not be counted again.
 func TestScan_RestartDoesNotRecountFoldedErrors(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC()

@@ -3,6 +3,7 @@ package projects
 import "testing"
 
 func TestCredentialSentTo(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, cred string
 		want       bool

@@ -12,6 +12,7 @@ import (
 // r9b:L9: purging a project revokes the tokens limited to it alone; a token
 // that also reaches another project, or every project, keeps working.
 func TestPurgeProjectRowsRevokesItsTokens(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserNoGroup(t, d, "owner")
 	ctx := context.Background()

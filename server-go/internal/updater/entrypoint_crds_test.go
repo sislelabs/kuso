@@ -8,12 +8,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"kuso/server/internal/testsh"
 )
 
 // Runs the whole entrypoint against stub binaries: a crds.yaml that isn't
 // the one the signed release.json names, or that the apiserver refuses in the
 // dry run, is never applied.
 func TestEntrypointRefusesBadCRDs(t *testing.T) {
+	t.Parallel()
 	for _, bin := range []string{"bash", "jq"} {
 		if _, err := exec.LookPath(bin); err != nil {
 			t.Skip(bin + " not on PATH")
@@ -31,6 +34,7 @@ func TestEntrypointRefusesBadCRDs(t *testing.T) {
 		{"refused by the apiserver", hex.EncodeToString(good[:]), "1", false, "dry-run FAILED"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			calls := filepath.Join(dir, "calls")
 			for name, body := range map[string]string{
@@ -44,9 +48,7 @@ case "$*" in
 esac`,
 				"sha256sum": `if [ -x /usr/bin/sha256sum ]; then exec /usr/bin/sha256sum "$@"; fi; exec shasum -a 256 "$@"`,
 			} {
-				if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/usr/bin/env bash\n"+body+"\n"), 0o755); err != nil {
-					t.Fatal(err)
-				}
+				testsh.Stub(t, filepath.Join(dir, name), "#!/usr/bin/env bash\n"+body+"\n")
 			}
 			fixture := filepath.Join(dir, "crds.yaml")
 			if err := os.WriteFile(fixture, []byte(crds), 0o644); err != nil {

@@ -1,7 +1,6 @@
 package kube
 
 import (
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -32,11 +31,6 @@ func addonChartDir(t *testing.T) string {
 func helmTemplateAddon(t *testing.T, kind string, sets ...string) string {
 	t.Helper()
 
-	helmBin, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not found on PATH; skipping addon chart render test")
-	}
-
 	args := []string{
 		"template", "test-addon", addonChartDir(t),
 		"--set", "project=alpha",
@@ -47,7 +41,7 @@ func helmTemplateAddon(t *testing.T, kind string, sets ...string) string {
 		args = append(args, "--set", s)
 	}
 
-	out, err := exec.Command(helmBin, args...).CombinedOutput()
+	out, err := helmRun(t, args...)
 	if err != nil {
 		t.Fatalf("helm template (kind=%s) failed: %v\n%s", kind, err, out)
 	}

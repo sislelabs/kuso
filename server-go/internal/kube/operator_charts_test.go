@@ -52,6 +52,7 @@ func chartTemplates(t *testing.T, dir, chart string) map[string]string {
 // can't start holds one of the kind's few workers for good (SC-2). Use a
 // plain Job.
 func TestWatchedChartsHaveNoHelmHooks(t *testing.T) {
+	t.Parallel()
 	dir, watches := operatorWatches(t)
 	for _, w := range watches {
 		for f, body := range chartTemplates(t, dir, w.Chart) {
@@ -65,6 +66,7 @@ func TestWatchedChartsHaveNoHelmHooks(t *testing.T) {
 // A dependent watch makes helm-operator cache every object of each kind the
 // chart renders, cluster-wide and unfiltered (SC-1).
 func TestWatchesKeepSecretsOutOfOperatorHeap(t *testing.T) {
+	t.Parallel()
 	dir, watches := operatorWatches(t)
 	for _, w := range watches {
 		if w.WatchDependentResources != nil && !*w.WatchDependentResources {

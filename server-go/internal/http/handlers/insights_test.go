@@ -20,6 +20,7 @@ import (
 )
 
 func TestFillTrafficMergesPortsAndSkipsUnknownEnvs(t *testing.T) {
+	t.Parallel()
 	svcs := []insightsService{{Project: "a", Service: "web"}}
 	byEnvKey := map[string]int{"kuso-a-web-production": 0}
 	tr := insightsTraffic{
@@ -200,6 +201,7 @@ func TestInsightsReadsOnlyTheStepsItIsMissing(t *testing.T) {
 }
 
 func TestParseResources(t *testing.T) {
+	t.Parallel()
 	got := parseResources(map[string]any{
 		"requests": map[string]any{"cpu": "500m", "memory": "512Mi"},
 		"limits":   map[string]any{"memory": "4Gi"},
@@ -214,6 +216,7 @@ func TestParseResources(t *testing.T) {
 }
 
 func TestCertProblemsOnlyForCallersHosts(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	soon := now.Add(3 * 24 * time.Hour)
 	later := now.Add(60 * 24 * time.Hour)
@@ -287,6 +290,7 @@ func TestPulseTrafficCoalescesHonoursDeadlineAndCachesFailure(t *testing.T) {
 // Every project has its own namespace; the page must not list
 // Certificates once per project per request.
 func TestInsightsListsCertificatesOnce(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		hostcheck.GVRCertificates: "CertificateList",
 	})
@@ -316,6 +320,7 @@ func TestInsightsListsCertificatesOnce(t *testing.T) {
 }
 
 func TestSplitFailedBuildsKeepsBumpChecksApart(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
 	yes, no := true, false
 	rec := func(name, service, branch string, min int, check *bool) db.BuildRecord {

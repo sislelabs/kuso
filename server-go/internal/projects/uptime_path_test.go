@@ -7,6 +7,7 @@ import (
 )
 
 func TestNormalizeUptimePath(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{"": "", "  ": "", "/": "/", " /health ": "/health", "/a?deep=1": "/a?deep=1"} {
 		got, err := normalizeUptimePath(in)
 		if err != nil || got != want {

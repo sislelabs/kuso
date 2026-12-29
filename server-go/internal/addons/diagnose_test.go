@@ -34,6 +34,7 @@ func diagPod(name string, ready bool, age, running time.Duration, restarts int32
 // M5: a database looping in recovery stayed "Provisioning … starting" for
 // as long as its pod was under ten minutes old.
 func TestPodStartingIsTimeBound(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	for _, c := range []struct {
 		name         string
@@ -64,6 +65,7 @@ func diagService(t *testing.T, objs ...runtime.Object) *Service {
 }
 
 func TestAddonRestartReplacesOnlyBrokenPods(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	job := diagPod("alpha-db-backup", false, time.Minute, 0, 0, now)
 	yes := true
@@ -83,6 +85,7 @@ func TestAddonRestartReplacesOnlyBrokenPods(t *testing.T) {
 }
 
 func TestAddonRestartRefusesWithoutAWorkload(t *testing.T) {
+	t.Parallel()
 	s := diagService(t, diagPod("alpha-db-1", true, time.Hour, time.Hour, 0, time.Now()))
 	if _, err := s.Restart(context.Background(), "alpha", "db"); !errors.Is(err, ErrInvalid) {
 		t.Fatalf("err = %v, want ErrInvalid", err)
@@ -90,6 +93,7 @@ func TestAddonRestartRefusesWithoutAWorkload(t *testing.T) {
 }
 
 func TestAddonLogsMaskConnectionValues(t *testing.T) {
+	t.Parallel()
 	s := diagService(t, diagPod("alpha-db-0", false, time.Minute, time.Minute, 2, time.Now()),
 		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "alpha-db-conn", Namespace: "kuso"},
 			Data: map[string][]byte{"POSTGRES_PASSWORD": []byte("fake logs"), "POSTGRES_DB": []byte("fake logs")}})
@@ -109,6 +113,7 @@ func TestAddonLogsMaskConnectionValues(t *testing.T) {
 }
 
 func TestAddonEventsCoverPodAndWorkload(t *testing.T) {
+	t.Parallel()
 	s := diagService(t, diagPod("alpha-db-0", false, time.Minute, time.Minute, 0, time.Now()),
 		&corev1.Event{ObjectMeta: metav1.ObjectMeta{Name: "e1", Namespace: "kuso"}, Type: "Warning", Reason: "Unhealthy", Message: "Readiness probe failed",
 			InvolvedObject: corev1.ObjectReference{Kind: "Pod", Name: "alpha-db-0"}, LastTimestamp: metav1.Now()})

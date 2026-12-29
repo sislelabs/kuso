@@ -12,6 +12,7 @@ import (
 // could kill the night's dump. No minute from an hour before the first
 // backup to two hours after the last may fall in the default window.
 func TestDefaultUpdateWindowAvoidsBackupHour(t *testing.T) {
+	t.Parallel()
 	hour := db.DefaultVulnScanSettings().NightlyHourUTC
 	first := time.Date(2026, 11, 15, 3, 0, 0, 0, time.UTC)
 	for at := first.Add(-time.Hour); at.Before(first.Add(4 * time.Hour)); at = at.Add(time.Minute) {

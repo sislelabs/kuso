@@ -49,6 +49,7 @@ func fillNonZero(v reflect.Value) {
 // hand-maintained-mapping class that dropped branch/internal/placement/
 // volumes on create.
 func TestServiceSpecFieldsReachCreateAndPatch(t *testing.T) {
+	t.Parallel()
 	createExcluded := map[string]string{
 		"Name":  "identity, not a setting",
 		"Crons": "applied through the cron service",
@@ -89,6 +90,7 @@ func TestServiceSpecFieldsReachCreateAndPatch(t *testing.T) {
 }
 
 func TestServiceCreateReq_CarriesBornWithFields(t *testing.T) {
+	t.Parallel()
 	req := serviceCreateReq(ServiceSpec{
 		Name: "api", Repo: "https://github.com/o/r", Branch: "release", Path: "apps/api",
 		Internal: true, PrivateEgress: true, PlatformAPIEgress: true, WaitForCI: true,
@@ -116,6 +118,7 @@ func TestServiceCreateReq_CarriesBornWithFields(t *testing.T) {
 // The CRD stores every domain as tls:true; a file omitting tls (false)
 // must not plan a domains change on every apply.
 func TestServiceDiff_DomainTLSBitIsNotDrift(t *testing.T) {
+	t.Parallel()
 	live := &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop-api"},
 		Spec:       kube.KusoServiceSpec{Project: "shop", Domains: []kube.KusoDomain{{Host: "api.shop.example.com", TLS: true}}},
@@ -129,6 +132,7 @@ func TestServiceDiff_DomainTLSBitIsNotDrift(t *testing.T) {
 }
 
 func TestServiceDiff_RepoBranchPath(t *testing.T) {
+	t.Parallel()
 	live := &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop-api"},
 		Spec: kube.KusoServiceSpec{

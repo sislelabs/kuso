@@ -14,6 +14,7 @@ import (
 // critical health issue; one that never held any (a fresh service mounts its
 // name before the first variable) is not.
 func TestDetectLostVariableSecrets(t *testing.T) {
+	t.Parallel()
 	env := func(name string, from ...string) kube.KusoEnvironment {
 		return kube.KusoEnvironment{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "rel", kube.LabelService: "api"}},

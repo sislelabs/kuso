@@ -13,6 +13,7 @@ import (
 // a false, the apiserver re-defaults it and config-as-code silently turns
 // back on with the next project edit.
 func TestConfigAsCodeDisabledSurvivesTypedWrite(t *testing.T) {
+	t.Parallel()
 	p := kube.KusoProject{Spec: kube.KusoProjectSpec{ConfigAsCode: &kube.KusoConfigAsCode{Enabled: false}}}
 	m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&p)
 	if err != nil {

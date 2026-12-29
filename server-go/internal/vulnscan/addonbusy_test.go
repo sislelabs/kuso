@@ -20,6 +20,7 @@ import (
 // A restart would leave a restore half applied: neither the night's roll nor
 // Update now starts one.
 func TestAddonUpdater_WaitsForARestore(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	store := &fakeAddons{addons: []kube.KusoAddon{testAddon()}}

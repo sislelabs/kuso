@@ -9,6 +9,7 @@ import (
 )
 
 func TestPodHealth(t *testing.T) {
+	t.Parallel()
 	since := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	at := func(d time.Duration) metav1.Time { return metav1.NewTime(since.Add(d)) }
 	node := func(name string, created, changed time.Duration, st corev1.ConditionStatus) *corev1.Node {

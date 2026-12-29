@@ -12,6 +12,7 @@ import (
 // R11: every KusoEnvironmentSpec field has a class, so a new field can't
 // fall out of create, propagate and drift unnoticed.
 func TestEnvSpecFieldClass_CoversEveryField(t *testing.T) {
+	t.Parallel()
 	typ := reflect.TypeOf(kube.KusoEnvironmentSpec{})
 	seen := map[string]bool{}
 	for i := 0; i < typ.NumField(); i++ {
@@ -49,6 +50,7 @@ func TestEnvSpecFieldClass_CoversEveryField(t *testing.T) {
 func intp(n int) *int { return &n }
 
 func TestComputeEnvSpec_KeepsOverriddenGroups(t *testing.T) {
+	t.Parallel()
 	svc := &kube.KusoService{Spec: kube.KusoServiceSpec{
 		Port: 8080, Command: []string{"svc"}, Scale: &kube.KusoScaleSpec{Min: intp(3), Max: 3},
 		Resources: map[string]any{"limits": map[string]any{"memory": "1Gi"}},
@@ -85,6 +87,7 @@ func TestComputeEnvSpec_KeepsOverriddenGroups(t *testing.T) {
 // Every group on its own: the env that overrides it keeps all of the
 // group's fields, and each other field still follows the service.
 func TestComputeEnvSpec_GuardsEveryOverrideGroup(t *testing.T) {
+	t.Parallel()
 	on := true
 	svc := &kube.KusoService{Spec: kube.KusoServiceSpec{
 		Port: 8080, Command: []string{"svc"}, Scale: &kube.KusoScaleSpec{Min: intp(3), Max: 5},
@@ -135,6 +138,7 @@ func TestComputeEnvSpec_GuardsEveryOverrideGroup(t *testing.T) {
 }
 
 func TestDropUnsetVars_KeepsPinnedNames(t *testing.T) {
+	t.Parallel()
 	env := &kube.KusoEnvironment{Spec: kube.KusoEnvironmentSpec{
 		EnvOverrides: []string{"PINNED"},
 		Overrides:    &kube.KusoEnvOverrides{VarsUnset: []string{"ONLY_PROD", "PINNED"}},
@@ -198,6 +202,7 @@ func TestAddEnvironment_AgreesWithComputeEnvSpec(t *testing.T) {
 // reaches the envs that follow the service, skips the scale of the env that
 // overrides it, and never hands it a variable it unset.
 func TestPropagate_HonoursEnvOverrides(t *testing.T) {
+	t.Parallel()
 	svcSpec := kube.KusoServiceSpec{Project: "alpha", Port: 8080, SharedEnvKeys: []string{},
 		Scale:   &kube.KusoScaleSpec{Min: intp(2), Max: 2},
 		EnvVars: []kube.KusoEnvVar{{Name: "ONLY_PROD", Value: "x"}, {Name: "EVERYWHERE", Value: "y"}}}

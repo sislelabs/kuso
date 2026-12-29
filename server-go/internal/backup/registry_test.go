@@ -10,6 +10,7 @@ import (
 )
 
 func TestRegistryResolvesKinds(t *testing.T) {
+	t.Parallel()
 	r := NewDefaultRegistry()
 	for kind, wantPayload := range map[string]string{
 		"postgres": "pg_dump",
@@ -34,6 +35,7 @@ func TestRegistryResolvesKinds(t *testing.T) {
 }
 
 func TestRestoreScripts_Contain(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name, kind string
 		want       []string
@@ -73,6 +75,7 @@ func TestRestoreScripts_Contain(t *testing.T) {
 // with BackoffLimit 0. Every restore kind must retry the artifact download,
 // and postgres must wait for the server before psql.
 func TestRestoreScripts_RetryDownloadBeforeFirstUse(t *testing.T) {
+	t.Parallel()
 	r := NewDefaultRegistry()
 	for _, kind := range []string{"postgres", "redis", "mongodb", "mysql"} {
 		p, _ := r.For(kind)
@@ -95,6 +98,7 @@ func TestRestoreScripts_RetryDownloadBeforeFirstUse(t *testing.T) {
 }
 
 func TestPostgresRestore_WaitsForServerBeforePsql(t *testing.T) {
+	t.Parallel()
 	p, _ := NewDefaultRegistry().For("postgres")
 	s := p.RestoreScript()
 	wait := strings.Index(s, `pg_isready -h "${POSTGRES_HOST}"`)
@@ -112,6 +116,7 @@ func TestPostgresRestore_WaitsForServerBeforePsql(t *testing.T) {
 // download to mongorestore/mysql, so a restore racing kube-router failed on
 // the first refused connect (BackoffLimit 0). They must wait, bounded.
 func TestMongoMysqlRestore_WaitForServerBeforeApply(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		kind, env, apply, wantNC string
 	}{
@@ -121,6 +126,7 @@ func TestMongoMysqlRestore_WaitForServerBeforeApply(t *testing.T) {
 	for _, tc := range cases {
 		tc := tc
 		t.Run(tc.kind, func(t *testing.T) {
+			t.Parallel()
 			p, _ := NewDefaultRegistry().For(tc.kind)
 			s := p.RestoreScript()
 			if out, err := testsh.Command(t, s, "-n").CombinedOutput(); err != nil {
@@ -154,6 +160,7 @@ func TestMongoMysqlRestore_WaitForServerBeforeApply(t *testing.T) {
 // data-2: a per-database mysql dump creates its database, as the admin, on a
 // server without it, and leaves an existing one's grants alone.
 func TestMySQLRestore_CreatesMissingDatabase(t *testing.T) {
+	t.Parallel()
 	p, _ := NewDefaultRegistry().For("mysql")
 	run := func(dbs, admin string) (string, string, error) {
 		log := filepath.Join(t.TempDir(), "sql")
@@ -196,6 +203,7 @@ func runRestoreScript(t *testing.T, script, apply, ncBody, connEnv string) (stri
 // The manifest is mandatory: a missing one used to restore unverified.
 // Legacy (pre-manifest) backups stay restorable through the named override.
 func TestRestoreScripts_ManifestRequired(t *testing.T) {
+	t.Parallel()
 	const emptySHA = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
 	p, _ := NewDefaultRegistry().For("mongodb")
 	s := p.RestoreScript()
@@ -242,9 +250,7 @@ func runRestoreScriptWith(t *testing.T, script, apply, ncBody, connEnv, manifest
 		apply:    `[ -z "${MYSQL_STUB:-}" ] || eval "${MYSQL_STUB}"` + "\ncat > /dev/null; touch " + marker,
 	}
 	for name, body := range stubs {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testsh.Stub(t, filepath.Join(bin, name), "#!/bin/sh\n"+body+"\n")
 	}
 	script = strings.ReplaceAll(script, "/tmp/", dir+"/")
 	cmd := testsh.Command(t, script)

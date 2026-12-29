@@ -7,6 +7,7 @@ import (
 )
 
 func TestValidateImageRef(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		in     string
 		wantOK bool
@@ -46,6 +47,7 @@ func TestValidateImageRef(t *testing.T) {
 }
 
 func TestValidateStaticSpec(t *testing.T) {
+	t.Parallel()
 	nilOK := validateStaticSpec(nil)
 	if nilOK != nil {
 		t.Errorf("nil spec should pass: %v", nilOK)
@@ -86,6 +88,7 @@ func TestValidateStaticSpec(t *testing.T) {
 }
 
 func TestValidateDockerfile(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		in     string
 		wantOK bool
@@ -112,6 +115,7 @@ func TestValidateDockerfile(t *testing.T) {
 }
 
 func TestValidateRuntime(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		in         string
 		wantOK     bool

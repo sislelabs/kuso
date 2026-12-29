@@ -21,6 +21,7 @@ import (
 // a CR without a backup block gets the default. One the admin set (even an
 // empty schedule) is theirs and must not be overwritten or doubled.
 func TestEnsureBackupSchedule(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		backup   map[string]any

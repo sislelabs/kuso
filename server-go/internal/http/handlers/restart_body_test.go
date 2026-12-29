@@ -10,6 +10,7 @@ import (
 // A chunked body (ContentLength -1) used to be skipped entirely, so a
 // malformed or staging-targeted request restarted production.
 func TestRestart_ChunkedBadBodyIs400(t *testing.T) {
+	t.Parallel()
 	req := httptest.NewRequest(http.MethodPost, "/api/projects/p/services/s/restart", strings.NewReader(`{"env":`))
 	req.ContentLength = -1
 	rr := httptest.NewRecorder()

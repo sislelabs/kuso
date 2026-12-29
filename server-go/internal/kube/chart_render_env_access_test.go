@@ -1,7 +1,6 @@
 package kube
 
 import (
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -68,12 +67,8 @@ func TestKusoEnvironmentChart_BasicAuthMarker(t *testing.T) {
 // protected env.
 func TestKusoEnvironmentChart_BasicAuthFailsClosed(t *testing.T) {
 	t.Parallel()
-	helmBin, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not found on PATH; skipping chart render test")
-	}
-	out, err := exec.Command(helmBin, "template", "e", chartDir(t), "-n", "kuso", "--set", "host=web.example.com",
-		"--set", "basicAuthSecret=s", "--set", "basicAuthMarker=ab").CombinedOutput()
+	out, err := helmRun(t, "template", "e", chartDir(t), "-n", "kuso", "--set", "host=web.example.com",
+		"--set", "basicAuthSecret=s", "--set", "basicAuthMarker=ab")
 	if err == nil || !strings.Contains(string(out), "basicAuthSecret needs Traefik Middlewares") {
 		t.Fatalf("err=%v\n%s", err, out)
 	}

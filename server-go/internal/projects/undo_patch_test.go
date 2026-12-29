@@ -18,6 +18,7 @@ func fillPatch(v reflect.Value) {
 
 // A field added to PatchServiceRequest has to be undoable too.
 func TestInversePatchCoversEveryField(t *testing.T) {
+	t.Parallel()
 	var req PatchServiceRequest
 	fillPatch(reflect.ValueOf(&req).Elem())
 	inv, ok := inversePatch(req, kube.KusoServiceSpec{})
@@ -37,6 +38,7 @@ func TestInversePatchCoversEveryField(t *testing.T) {
 
 // The first change of any field is undone to exactly what was there.
 func TestUndoRestoresTheSpecBeforeTheChange(t *testing.T) {
+	t.Parallel()
 	b, n, s0, p := true, 3, "x", int32(9000)
 	lst, args, res := []string{"a"}, map[string]string{"K": "v"}, map[string]any{"limits": map[string]any{"memory": "1Gi"}}
 	doms := []ServiceDomain{{Host: "shop.example.com"}}
@@ -92,6 +94,7 @@ func TestUndoRestoresTheSpecBeforeTheChange(t *testing.T) {
 }
 
 func TestUndoRestoresThePreviewSeed(t *testing.T) {
+	t.Parallel()
 	const small, wipe = "npm run seed:small", "npm run wipe-and-seed"
 	for name, req := range map[string]PatchServiceRequest{
 		"with another field": {Port: new(int32(9000)), Previews: &PatchPreviewsRequest{Seed: new(wipe)}},

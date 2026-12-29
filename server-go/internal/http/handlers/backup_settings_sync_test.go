@@ -22,6 +22,7 @@ import (
 // of kuso-backup-s3. A rotated key must reach that copy when the settings
 // are saved, not at the next server restart.
 func TestPutBackupSettings_RefreshesCustomNamespaceCopies(t *testing.T) {
+	t.Parallel()
 	secret := func(ns, key string) *corev1.Secret {
 		return &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: "kuso-backup-s3", Namespace: ns},
@@ -68,6 +69,7 @@ func TestPutBackupSettings_RefreshesCustomNamespaceCopies(t *testing.T) {
 
 // A CLI flag that swallowed the next word saved "--help" as the bucket.
 func TestPutBackupSettings_RefusesBadBucketName(t *testing.T) {
+	t.Parallel()
 	cs := k8sfake.NewSimpleClientset()
 	h := &httphandlers.BackupsHandler{Kube: &kube.Client{Clientset: cs}, Namespace: "kuso", Logger: slog.New(slog.DiscardHandler)}
 	r := chi.NewRouter()

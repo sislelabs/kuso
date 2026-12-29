@@ -10,6 +10,7 @@ import (
 )
 
 func TestNormalizeSchedule(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		in      string
@@ -95,6 +96,7 @@ func TestNormalizeSchedule(t *testing.T) {
 // (the exfiltration vector) must be rejected; naming the project's own
 // addon-conn / project-shared / instance-shared secret is allowed.
 func TestValidateOnFailureSecretRef(t *testing.T) {
+	t.Parallel()
 	// AddonConnSecrets resolver stubbed to a fixed owned set — no kube
 	// client needed, mirroring the fail-safe design of the projects
 	// package validator. "myproj" owns myproj-pg-conn; "victim" owns
@@ -150,6 +152,7 @@ func TestValidateOnFailureSecretRef(t *testing.T) {
 // is written (the check short-circuits ahead of every kube call, so a
 // nil Kube client here never gets dereferenced).
 func TestAddProjectRejectsForeignSecretRef(t *testing.T) {
+	t.Parallel()
 	s := &Service{
 		Namespace: "kuso",
 		AddonConnSecrets: func(_ context.Context, project string) ([]string, error) {
@@ -186,6 +189,7 @@ func TestAddProjectRejectsForeignSecretRef(t *testing.T) {
 // runs before UpdateKusoCronWithRetry, so a nil Kube client is never
 // reached on the reject path.
 func TestUpdateProjectRejectsForeignSecretRef(t *testing.T) {
+	t.Parallel()
 	s := &Service{
 		Namespace: "kuso",
 		AddonConnSecrets: func(_ context.Context, project string) ([]string, error) {

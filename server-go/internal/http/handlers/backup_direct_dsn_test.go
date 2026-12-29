@@ -11,12 +11,15 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/kube"
+
+	"kuso/server/internal/testsh"
 )
 
 // Control-plane dumps must bypass kuso-pgbouncer: pg_dump's autocommit
 // session SETs (empty search_path) otherwise stick to pooled backends and
 // break kuso-server's unqualified queries until the backend is recycled.
 func TestControlPlaneDump_BypassesPooler(t *testing.T) {
+	t.Parallel()
 	const pooled = "postgres://kuso:pw@kuso-pgbouncer:6432/kuso?sslmode=disable"
 	const direct = "postgres://kuso:pw@kuso-postgres-rw:5432/kuso?sslmode=disable"
 
@@ -47,9 +50,7 @@ func TestControlPlaneDump_BypassesPooler(t *testing.T) {
 		stubs := t.TempDir()
 		got := filepath.Join(t.TempDir(), "dsn")
 		stub := "#!/bin/sh\nfor a; do last=$a; done\nprintf '%s' \"$last\" > " + got + "\nexit 1\n"
-		if err := os.WriteFile(filepath.Join(stubs, "pg_dump"), []byte(stub), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testsh.Stub(t, filepath.Join(stubs, "pg_dump"), stub)
 		script := stubbedDumpScript(t, stubs)
 		cmd := exec.Command(bash, "-c", script)
 		cmd.Env = append(os.Environ(),

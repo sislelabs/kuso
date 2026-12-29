@@ -1,7 +1,6 @@
 package kube
 
 import (
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -11,10 +10,6 @@ import (
 // the default namespace, both of which hide this behaviour).
 func helmTemplateEnvNS(t *testing.T, ns string, sets ...string) string {
 	t.Helper()
-	helmBin, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not found on PATH; skipping chart render test")
-	}
 	args := []string{
 		"template", "test-env", chartDir(t), "-n", ns,
 		"--set", "project=alpha",
@@ -26,7 +21,7 @@ func helmTemplateEnvNS(t *testing.T, ns string, sets ...string) string {
 	for _, s := range sets {
 		args = append(args, "--set", s)
 	}
-	out, err := exec.Command(helmBin, args...).CombinedOutput()
+	out, err := helmRun(t, args...)
 	if err != nil {
 		t.Fatalf("helm template failed: %v\n%s", err, out)
 	}

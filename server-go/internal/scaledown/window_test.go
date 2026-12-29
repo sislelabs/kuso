@@ -29,6 +29,7 @@ func sleepyFixture(stamp string) *fixture {
 }
 
 func TestSleepTurnedOnWaitsAFullWindow(t *testing.T) {
+	t.Parallel()
 	const env = "alpha-web-production"
 	start := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	now := start
@@ -47,6 +48,7 @@ func TestSleepTurnedOnWaitsAFullWindow(t *testing.T) {
 }
 
 func TestStampFromBeforeSleepWasOffIsDropped(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	f := sleepyFixture(now.Add(-48 * time.Hour).Format(time.RFC3339))
 	f.svcs[0]["spec"] = map[string]any{}
@@ -57,6 +59,7 @@ func TestStampFromBeforeSleepWasOffIsDropped(t *testing.T) {
 }
 
 func TestFinishedRolloutStartsTheIdleWindow(t *testing.T) {
+	t.Parallel()
 	const env = "alpha-web-production"
 	now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	for age, want := range map[time.Duration]int32{time.Minute: 3, 31 * time.Minute: 0} {
@@ -77,6 +80,7 @@ func TestFinishedRolloutStartsTheIdleWindow(t *testing.T) {
 
 // Sleeping an env whose size can't be read would wake it at 1 replica.
 func TestUnreadableDeploymentIsNotSlept(t *testing.T) {
+	t.Parallel()
 	const env = "alpha-web-production"
 	now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	w := sleepyFixture(now.Add(-2*time.Hour).Format(time.RFC3339)).watcher(t, now)
@@ -92,6 +96,7 @@ func TestUnreadableDeploymentIsNotSlept(t *testing.T) {
 }
 
 func TestWakingAnAwakeEnvWritesNothing(t *testing.T) {
+	t.Parallel()
 	const env = "alpha-web-production"
 	now := time.Date(2026, 9, 28, 12, 0, 0, 0, time.UTC)
 	w := sleepyFixture(now.Add(-2*time.Hour).Format(time.RFC3339)).watcher(t, now)

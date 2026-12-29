@@ -12,6 +12,7 @@ import (
 // newline are variables too; missing them hides "missing variable"
 // hints (exec-4).
 func TestEnvDetectScript_ReadsExportAndLastLine(t *testing.T) {
+	t.Parallel()
 	requireTools(t, "sh", "rg", "jq")
 	ws := t.TempDir()
 	src := filepath.Join(ws, "src")

@@ -21,6 +21,7 @@ func statsWithLive(liveRows, totalBytes, dbBytes int64) db.LogStorageStats {
 }
 
 func TestDecideBudget_PrunesDownToTargetShare(t *testing.T) {
+	t.Parallel()
 	cfg := budgetConfig{MaxBytes: 4 * gib, VolumeBytes: 10 * gib}
 	// 6Gi live: prune to 0.9 x 4Gi.
 	st := statsWithLive(6*gib/1000, 6*gib, 7*gib)
@@ -41,6 +42,7 @@ func TestDecideBudget_PrunesDownToTargetShare(t *testing.T) {
 // A live cluster that upgrades already over budget but with disk to
 // spare must prune, not stop shipping logs.
 func TestDecideBudget_OverBudgetWithDiskToSpareDoesNotPause(t *testing.T) {
+	t.Parallel()
 	cfg := budgetConfig{MaxBytes: 4 * gib, VolumeBytes: 10 * gib}
 	d := decideBudget(cfg, statsWithLive(6*gib/1000, 6*gib, 7*gib), budgetState{})
 	if d.Pause {
@@ -52,6 +54,7 @@ func TestDecideBudget_OverBudgetWithDiskToSpareDoesNotPause(t *testing.T) {
 }
 
 func TestDecideBudget_PausesOnlyWhenDiskFullAndTableHasNoFreeSpace(t *testing.T) {
+	t.Parallel()
 	cfg := budgetConfig{MaxBytes: 4 * gib, VolumeBytes: 10 * gib}
 	full := decideBudget(cfg, statsWithLive(8*gib/1000, 8*gib, 95*gib/10), budgetState{})
 	if !full.Pause || !full.DiskWarn {
@@ -78,6 +81,7 @@ func TestDecideBudget_PausesOnlyWhenDiskFullAndTableHasNoFreeSpace(t *testing.T)
 }
 
 func TestDecideBudget_UnknownVolumePausesFarOverBudget(t *testing.T) {
+	t.Parallel()
 	cfg := budgetConfig{MaxBytes: 4 * gib}
 	if decideBudget(cfg, statsWithLive(6*gib/1000, 6*gib, 0), budgetState{}).Pause {
 		t.Fatal("paused at 1.5x budget")
@@ -88,6 +92,7 @@ func TestDecideBudget_UnknownVolumePausesFarOverBudget(t *testing.T) {
 }
 
 func TestDecideRetentionWarn(t *testing.T) {
+	t.Parallel()
 	const h = time.Hour
 	cases := []struct {
 		name          string
@@ -109,6 +114,7 @@ func TestDecideRetentionWarn(t *testing.T) {
 }
 
 func TestPruneOldestBounded_StopsAtPerTickCap(t *testing.T) {
+	t.Parallel()
 	var calls []int
 	prune := func(_ context.Context, n int) (int64, error) {
 		calls = append(calls, n)
@@ -157,6 +163,7 @@ func TestAllowLine_TotalCapCutsOnlyServicesAboveFairShare(t *testing.T) {
 }
 
 func TestAppend_DropsWhilePaused(t *testing.T) {
+	t.Parallel()
 	s := New(nil, nil, "kuso", slog.Default())
 	s.ingestPaused.Store(true)
 	if s.append(db.LogLine{Project: "p", Service: "s", Line: "x"}, time.Time{}, "", "") {
@@ -171,6 +178,7 @@ func TestAppend_DropsWhilePaused(t *testing.T) {
 // rows were over the log budget, so nothing was pruned and the reusable
 // share the resume needs never came.
 func TestDecideBudget_PauseFreesSpaceToResume(t *testing.T) {
+	t.Parallel()
 	const gib = int64(1) << 30
 	cfg := budgetConfig{MaxBytes: 4 * gib, VolumeBytes: 10 * gib}
 	st := statsWithLive(2*gib/1000, 2*gib, 95*gib/10)
@@ -189,6 +197,7 @@ func TestDecideBudget_PauseFreesSpaceToResume(t *testing.T) {
 }
 
 func TestDiskAdviceNamesTheLargestTable(t *testing.T) {
+	t.Parallel()
 	if a := diskAdvice(db.LogStorageStats{LargestTable: "LogLine_2026_11_30"}); a != diskWarnAdvisory {
 		t.Errorf("log partition: %q", a)
 	}

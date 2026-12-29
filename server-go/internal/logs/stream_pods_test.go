@@ -51,6 +51,7 @@ func testPod(name string) corev1.Pod {
 // returns. The heartbeat used to sit in the pod WaitGroup, so streamPods
 // never returned while the client was connected.
 func TestStreamPods_ReturnsWhenPodStreamsEnd(t *testing.T) {
+	t.Parallel()
 	pod := testPod("b1")
 	s := &Service{Kube: &kube.Client{Clientset: fake.NewSimpleClientset(&pod)}}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

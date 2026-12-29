@@ -12,6 +12,7 @@ import (
 // runs programs those name. Each vector must fire against plain git (so
 // the case is real) and stay inert behind git-guard.sh.
 func TestGitGuardNeutralisesExecutors(t *testing.T) {
+	t.Parallel()
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git not available")
@@ -158,6 +159,7 @@ func TestGitGuardNeutralisesExecutors(t *testing.T) {
 // A freshly cloned checkout must keep working through the guard: the
 // agent needs status, diff, add and commit.
 func TestGitGuardAllowsCloneConfig(t *testing.T) {
+	t.Parallel()
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git not available")
@@ -207,6 +209,7 @@ func TestGitGuardAllowsCloneConfig(t *testing.T) {
 // Git can copy any file the agent's user can read into the checkout. Each
 // call must leak the canary with plain git and leak nothing through the guard.
 func TestGitGuardBlocksFileEscapes(t *testing.T) {
+	t.Parallel()
 	gitBin, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git not available")

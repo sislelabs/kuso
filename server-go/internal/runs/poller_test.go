@@ -12,6 +12,7 @@ import (
 // Future additions (e.g. a "timed-out" terminal state) must be
 // reflected here AND in the markFailed paths.
 func TestIsTerminal(t *testing.T) {
+	t.Parallel()
 	terminal := []string{"succeeded", "failed", "cancelled"}
 	inflight := []string{"", "pending", "running", "unknown", "weird"}
 	for _, p := range terminal {
@@ -31,6 +32,7 @@ func TestIsTerminal(t *testing.T) {
 // every relevant condition combination and verify the right one
 // (or none) is returned.
 func TestJobTerminalCondition(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		conds    []batchv1.JobCondition

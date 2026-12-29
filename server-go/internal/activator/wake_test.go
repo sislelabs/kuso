@@ -29,6 +29,7 @@ import (
 // running, "idle" env and re-sleeps it mid-hold, and the held request
 // 503s. So the stamp must already be on the env when replicas go up.
 func TestDoWake_StampsActivityBeforeScalingUp(t *testing.T) {
+	t.Parallel()
 	const ns, name = "kuso", "app-web-production"
 	now := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 	stale := now.Add(-2 * time.Hour).Format(time.RFC3339)
@@ -92,6 +93,7 @@ func TestDoWake_StampsActivityBeforeScalingUp(t *testing.T) {
 // patch replicas to the pre-sleep count (1 when unset), collapsing a
 // 4-replica env to 1.
 func TestDoWake_NeverScalesAwakeDeploymentDown(t *testing.T) {
+	t.Parallel()
 	const ns, name = "kuso", "app-web-production"
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{kube.GVREnvironments: "KusoEnvironmentList"})
@@ -126,6 +128,7 @@ func TestDoWake_NeverScalesAwakeDeploymentDown(t *testing.T) {
 // scale-up: doWake's not-deployed check and the pre-sleep count both ride on
 // the stamp update's own GET.
 func TestDoWake_ReadsEnvOnce(t *testing.T) {
+	t.Parallel()
 	const ns, name = "kuso", "app-web-production"
 	for _, tc := range []struct {
 		name      string

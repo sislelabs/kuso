@@ -39,6 +39,7 @@ func getAddon(t *testing.T, kc *kube.Client, name string) *unstructured.Unstruct
 // What was once done to a database that is gone must not be done again to
 // the empty one a rebuilt cluster brings up.
 func TestRestore_DropsOneShots(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	src := &kube.Client{Clientset: kubefake.NewSimpleClientset(), Dynamic: dyn(t,
 		aged(cr("KusoProject", "kuso", "shop", nil), "p1", nil),
@@ -79,6 +80,7 @@ func TestRestore_DropsOneShots(t *testing.T) {
 // Every addon spec field has been decided on: carried to a rebuilt cluster,
 // or dropped. A new one-shot field has to be added to addonDropSpec.
 func TestAddonSpecFieldsAreClassified(t *testing.T) {
+	t.Parallel()
 	carried := strings.Fields(`project kind version size ha singleNode storageSize resources passwordSecret database backup
 		placement external podHardening envScope appRole useInstanceAddon pooler publicTCP webUI tls imagePin variant projectNetworkPolicy stopped`)
 	typ := reflect.TypeFor[kube.KusoAddonSpec]()
@@ -93,6 +95,7 @@ func TestAddonSpecFieldsAreClassified(t *testing.T) {
 // A rebuilt cluster's objects own the backups their originals took, and an
 // instance-shared addon gets its database and role created again.
 func TestRestore_CarriesBackupsAndQueuesTenants(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	src := &kube.Client{Clientset: kubefake.NewSimpleClientset(), Dynamic: dyn(t,
 		aged(cr("KusoProject", "kuso", "shop", nil), "p1", nil),

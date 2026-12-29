@@ -17,6 +17,7 @@ import (
 // BLOB-1: a re-created addon sees none of its predecessor's dumps until an
 // admin adopts them; after that it lists and owns all of them.
 func TestAdoptBackupPrefix_HandsPredecessorDumpsToLiveAddon(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	prefix := "acme/acme-db/"
 	cli := newMemS3()
@@ -60,6 +61,7 @@ func (failingMarkerS3) GetObject(context.Context, *s3.GetObjectInput, ...func(*s
 
 // An unreadable marker must not widen ownership past the addon's lifetime.
 func TestAddonBackupOwnership_FailsClosedOnMarkerError(t *testing.T) {
+	t.Parallel()
 	cr := addonCR("acme", "acme-db", "uid-new", day5)
 	h := &BackupsHandler{Logger: slog.Default()}
 	own := h.addonBackupOwnership(context.Background(), failingMarkerS3{newMemS3()}, "b", "acme/acme-db/", &cr)
@@ -72,6 +74,7 @@ func TestAddonBackupOwnership_FailsClosedOnMarkerError(t *testing.T) {
 }
 
 func TestAdoptBackups_AdminOnly(t *testing.T) {
+	t.Parallel()
 	h := &BackupsHandler{Logger: slog.Default()}
 	req := httptest.NewRequest(http.MethodPost, "/api/admin/backups/adopt",
 		strings.NewReader(`{"project":"acme","addon":"acme-db","confirm":"acme/acme-db"}`))

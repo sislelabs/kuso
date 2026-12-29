@@ -12,6 +12,7 @@ import (
 
 // AH-2: the addon pod must never see the caller's kuso session.
 func TestAddonWebUIProxy_StripsKusoCredentials(t *testing.T) {
+	t.Parallel()
 	var got http.Header
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		got = r.Header.Clone()
@@ -48,6 +49,7 @@ func TestAddonWebUIProxy_StripsKusoCredentials(t *testing.T) {
 // cookies), and attacker-influenced documents (mail HTML, message parts)
 // must render sandboxed in an opaque origin.
 func TestAddonWebUIProxy_ConfinesConsoleResponses(t *testing.T) {
+	t.Parallel()
 	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.SetCookie(w, &http.Cookie{Name: "kuso.JWT_TOKEN", Value: "attacker", Path: "/"})
 		http.SetCookie(w, &http.Cookie{Name: "m", Value: "rabbit", Path: "/", Domain: "example.com"})
@@ -99,6 +101,7 @@ func TestAddonWebUIProxy_ConfinesConsoleResponses(t *testing.T) {
 }
 
 func TestStripKusoCredentials_KeepsAddonBasicAuth(t *testing.T) {
+	t.Parallel()
 	h := http.Header{}
 	h.Set("Authorization", "Basic Z3Vlc3Q6Z3Vlc3Q=")
 	h.Set("Cookie", "kuso.JWT_TOKEN=x")
@@ -113,6 +116,7 @@ func TestStripKusoCredentials_KeepsAddonBasicAuth(t *testing.T) {
 
 // AH-2: non-safe methods need Editor; reads stay at Viewer.
 func TestAddonWebUIMinRole(t *testing.T) {
+	t.Parallel()
 	for m, want := range map[string]db.ProjectRole{
 		http.MethodGet: db.ProjectRoleViewer, http.MethodHead: db.ProjectRoleViewer,
 		http.MethodOptions: db.ProjectRoleViewer, http.MethodPost: db.ProjectRoleEditor,
@@ -128,6 +132,7 @@ func TestAddonWebUIMinRole(t *testing.T) {
 // SEC-8: a page served from an addon console may only reach its own
 // console mount, not the rest of /api.
 func TestRefuseConsoleOriginatedAPI(t *testing.T) {
+	t.Parallel()
 	h := RefuseConsoleOriginatedAPI(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
 	}))
@@ -158,6 +163,7 @@ func TestRefuseConsoleOriginatedAPI(t *testing.T) {
 // S6-2: CSP drops path matching after a redirect, so a console's redirect
 // must not leave its mount on the kuso origin.
 func TestAddonWebUIProxy_ConfinesRedirects(t *testing.T) {
+	t.Parallel()
 	const prefix = "/api/projects/p/addons/mail/webui"
 	for loc, want := range map[string]string{
 		"/api/projects/q/addons/db/vulns":          prefix + "/api/projects/q/addons/db/vulns",
@@ -196,6 +202,7 @@ func TestAddonWebUIProxy_ConfinesRedirects(t *testing.T) {
 
 // S6-2 on a kuso reached by an IPv6 address.
 func TestConfineLocation_IPv6Origin(t *testing.T) {
+	t.Parallel()
 	const prefix = "/api/projects/p/addons/mail/webui"
 	for loc, want := range map[string]string{
 		"https://[FD00::1]:443/api/auth/me": prefix + "/api/auth/me",

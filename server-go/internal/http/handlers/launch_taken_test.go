@@ -17,6 +17,7 @@ import (
 // r9e:T1: a plan into an existing project names the service and addon it
 // would overwrite, before --yes refuses to apply it.
 func TestLaunchPlanFlagsWhatTheProjectHas(t *testing.T) {
+	t.Parallel()
 	f := newEnvScopeFixture(t)
 	r := chi.NewRouter()
 	(&LaunchHandler{Remote: &fakeRepo{}, Logger: quietLogger(), Kube: f.k, Namespace: "kuso", DB: f.d}).Mount(r)

@@ -41,6 +41,7 @@ func openSSLAtLeast3(version string) bool {
 }
 
 func TestOpenSSLAtLeast3(t *testing.T) {
+	t.Parallel()
 	for v, want := range map[string]bool{
 		"OpenSSL 3.0.13 30 Jan 2024":  true,
 		"OpenSSL 4.1.0 23 Oct 2026":   true,

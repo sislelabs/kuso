@@ -25,6 +25,7 @@ func randBytes(t *testing.T, n int) []byte {
 }
 
 func TestEncryptDecryptRoundTrip(t *testing.T) {
+	t.Parallel()
 	for _, n := range []int{0, 1, 15, 16, 17, 4096, 64*1024 - 1, 64 * 1024, 200_003} {
 		plain := randBytes(t, n)
 		var ct bytes.Buffer
@@ -66,6 +67,7 @@ func (o oneByte) Read(p []byte) (int, error) {
 // Every dump written before encryption shipped is a bare gzip stream; the
 // download handler must not mistake it for ciphertext.
 func TestIsEncryptedLegacyGzipIsPlaintext(t *testing.T) {
+	t.Parallel()
 	var gz bytes.Buffer
 	w := gzip.NewWriter(&gz)
 	_, _ = w.Write([]byte("CREATE TABLE t (id int);\n"))
@@ -76,6 +78,7 @@ func TestIsEncryptedLegacyGzipIsPlaintext(t *testing.T) {
 }
 
 func TestDecryptWithWrongKeyDoesNotYieldPlaintext(t *testing.T) {
+	t.Parallel()
 	var ct bytes.Buffer
 	if err := Encrypt(&ct, strings.NewReader(strings.Repeat("row\n", 1000)), "right"); err != nil {
 		t.Fatal(err)
@@ -93,6 +96,7 @@ func TestDecryptWithWrongKeyDoesNotYieldPlaintext(t *testing.T) {
 // The backup CronJob computes the keyId with
 // printf 'kuso-backup-key:%s' "$KEY" | sha256sum | cut -c1-16.
 func TestKeyIDMatchesChartShell(t *testing.T) {
+	t.Parallel()
 	if got := KeyID("k3y"); got != "39b4f4e1f06d2c13" {
 		t.Errorf("KeyID = %s", got)
 	}
@@ -101,6 +105,7 @@ func TestKeyIDMatchesChartShell(t *testing.T) {
 // The CronJob encrypts with the openssl CLI; the server must read that
 // and openssl must read ours. Skipped when no OpenSSL 3 or newer is present.
 func TestOpenSSLCompatibility(t *testing.T) {
+	t.Parallel()
 	bin := requireOpenSSL(t)
 	plain := randBytes(t, 100_001)
 	args := []string{"enc", "-aes-256-cbc", "-pbkdf2", "-iter", strconv.Itoa(PBKDF2Iter), "-md", "sha256", "-pass", "env:BACKUP_ENCRYPTION_KEY"}

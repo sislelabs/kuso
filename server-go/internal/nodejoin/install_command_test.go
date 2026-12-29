@@ -9,12 +9,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"kuso/server/internal/testsh"
 )
 
 // A join must install the control plane's k3s version, not whatever the
 // stable channel is that day: a kubelet newer than the apiserver is
 // outside the Kubernetes skew policy.
 func TestBuildInstallCommand_PinsK3sVersion(t *testing.T) {
+	t.Parallel()
 	cmd := BuildInstallCommand("https://kp:6443", "tok", nil, "", "v1.35.4+k3s1")
 	if !strings.Contains(cmd, `INSTALL_K3S_VERSION='v1.35.4+k3s1'`) {
 		t.Errorf("join not pinned to the server's k3s version: %s", cmd)
@@ -25,6 +28,7 @@ func TestBuildInstallCommand_PinsK3sVersion(t *testing.T) {
 }
 
 func TestPinnableK3sVersion(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"v1.35.4+k3s1":     "v1.35.4+k3s1",
 		"v1.30.10+k3s2":    "v1.30.10+k3s2",
@@ -42,6 +46,7 @@ func TestPinnableK3sVersion(t *testing.T) {
 // SEC-R2-9: both installers run the same pinned script, and neither pipes
 // a download into a shell.
 func TestK3sInstallerPinnedEverywhere(t *testing.T) {
+	t.Parallel()
 	for _, f := range []string{"../../../hack/install.sh", "../installscripts/scripts/install.sh"} {
 		src, err := os.ReadFile(f)
 		if err != nil {
@@ -65,6 +70,7 @@ func TestK3sInstallerPinnedEverywhere(t *testing.T) {
 
 // The join command runs the downloaded script only when its hash matches.
 func TestBuildInstallCommand_ChecksHash(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("sha256sum"); err != nil {
 		t.Skip("no sha256sum")
 	}
@@ -73,9 +79,7 @@ func TestBuildInstallCommand_ChecksHash(t *testing.T) {
 	sum := sha256.Sum256([]byte(script))
 	// Stands in for the download: writes the script to -o's argument.
 	curl := "#!/bin/sh\nwhile [ $# -gt 1 ]; do [ \"$1\" = -o ] && out=$2; shift; done\ncat \"" + dir + "/payload\" > \"$out\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "curl"), []byte(curl), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testsh.Stub(t, filepath.Join(dir, "curl"), curl)
 	good := strings.Replace(BuildInstallCommand("https://kp:6443", "tok", nil, "n1", ""), K3sInstallerSHA256, hex.EncodeToString(sum[:]), 1)
 	good = strings.Replace(good, systemReservedCmd(kubeletConfDir, "/proc/meminfo"), "true", 1)
 	good = strings.Replace(good, agentGoMemoryCmd(agentUnitDropInDir), "true", 1)
@@ -100,6 +104,7 @@ func TestBuildInstallCommand_ChecksHash(t *testing.T) {
 // more fields follow it, so the script must still end up with the exact
 // command.
 func TestBootstrapScriptExtractsInstallCommand(t *testing.T) {
+	t.Parallel()
 	want := BuildInstallCommand("https://kp:6443", "K10::server:x", map[string]string{"region": "eu"}, "n1", "v1.36.6+k3s1")
 	body, err := json.Marshal(RegisterResponse{
 		NodeName: "n1", Labels: map[string]string{"region": "eu"}, InstallCommand: want,
@@ -124,10 +129,9 @@ func TestBootstrapScriptExtractsInstallCommand(t *testing.T) {
 
 // Joining workers keep memory back for the system like the server does.
 func TestSystemReservedCmd(t *testing.T) {
+	t.Parallel()
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\nexec \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testsh.Stub(t, filepath.Join(bin, "sudo"), "#!/bin/sh\nexec \"$@\"\n")
 	for _, c := range []struct{ memKiB, want string }{
 		{"3880200", "512Mi"},  // 4 GB: floor
 		{"8025284", "628Mi"},  // 384 + 7837/32
@@ -158,10 +162,9 @@ func TestSystemReservedCmd(t *testing.T) {
 }
 
 func TestAgentGoMemoryCmd_WritesDropInOnce(t *testing.T) {
+	t.Parallel()
 	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "sudo"), []byte("#!/bin/sh\nexec \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testsh.Stub(t, filepath.Join(bin, "sudo"), "#!/bin/sh\nexec \"$@\"\n")
 	dir := filepath.Join(t.TempDir(), "k3s-agent.service.d")
 	want := "[Service]\nEnvironment=GOGC=50\nEnvironment=GOMEMLIMIT=400MiB\n"
 	for range 2 {

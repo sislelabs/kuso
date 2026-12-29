@@ -17,6 +17,7 @@ import (
 )
 
 func TestList_NewestFirst(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 12, 24, 8, 0, 0, 0, time.UTC)
 	var crs []*kube.KusoRun
 	for i := 1; i <= 8; i++ {

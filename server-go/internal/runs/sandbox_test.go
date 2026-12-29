@@ -109,6 +109,7 @@ func varNames(vars []kube.KusoRunEnv) []string {
 // Production's addons and shared secrets never reach a sandbox unless a
 // project admin asks for them, in any environment.
 func TestSandboxWithholdsProductionData(t *testing.T) {
+	t.Parallel()
 	prodConns := []string{"alpha-db-conn", "alpha-web-secrets", "alpha-shared", "kuso-instance-shared", "alpha-db-used-conn", "alpha-db-inst-conn"}
 	for _, c := range []struct {
 		name       string
@@ -164,6 +165,7 @@ func TestSandboxWithholdsProductionData(t *testing.T) {
 }
 
 func TestSandboxProductionDataNeedsAnAdminWithEveryEnvironment(t *testing.T) {
+	t.Parallel()
 	s, _, _ := sandboxFixture(t)
 	for _, req := range []SandboxRequest{
 		{Service: "web", Env: "qa", AllowProductionData: true},
@@ -176,6 +178,7 @@ func TestSandboxProductionDataNeedsAnAdminWithEveryEnvironment(t *testing.T) {
 }
 
 func TestSandboxCreateShape(t *testing.T) {
+	t.Parallel()
 	s, _, _ := sandboxFixture(t)
 	before := time.Now()
 	r := mustCreate(t, s, SandboxRequest{Service: "web", Env: "qa", TTL: "90m", Storage: "2Gi", CreatedBy: "ana",
@@ -232,6 +235,7 @@ func (f fakeSources) CloneSource(context.Context, string, string) (CloneSource, 
 }
 
 func TestSandboxCheckout(t *testing.T) {
+	t.Parallel()
 	s, _, cs := sandboxFixture(t)
 	s.Sources = fakeSources{CloneSource{URL: "https://github.com/acme/web", DefaultBranch: "main", Token: "ghs_tok", User: "x-access-token"}}
 	r := mustCreate(t, s, SandboxRequest{Service: "web", Env: "qa", Repo: &SandboxRepoRequest{}})
@@ -257,6 +261,7 @@ func TestSandboxCheckout(t *testing.T) {
 }
 
 func TestSandboxQuota(t *testing.T) {
+	t.Parallel()
 	s, _, _ := sandboxFixture(t)
 	s.SandboxQuota = 2
 	a := mustCreate(t, s, SandboxRequest{Service: "web", Env: "qa"})
@@ -277,6 +282,7 @@ func TestSandboxQuota(t *testing.T) {
 // Exec into a sandbox without a running pod says it is starting, not
 // "not running yet (phase running)".
 func TestSandboxPodNotRunningSaysWhy(t *testing.T) {
+	t.Parallel()
 	s, dyn, _ := sandboxFixture(t)
 	sb := mustCreate(t, s, SandboxRequest{Service: "web", Env: "qa"})
 	setAnnotation(t, dyn, sb.Name, annRunPhase, "running")
@@ -291,6 +297,7 @@ func TestSandboxPodNotRunningSaysWhy(t *testing.T) {
 }
 
 func TestSandboxExpires(t *testing.T) {
+	t.Parallel()
 	s, dyn, _ := sandboxFixture(t)
 	rec := &recordingEmitter{}
 	s.Notifier = rec
@@ -315,6 +322,7 @@ func TestSandboxExpires(t *testing.T) {
 }
 
 func TestSandboxExtendIsCapped(t *testing.T) {
+	t.Parallel()
 	s, _, _ := sandboxFixture(t)
 	r := mustCreate(t, s, SandboxRequest{Service: "web", Env: "qa", TTL: "1h"})
 	out, err := s.ExtendSandbox(context.Background(), "alpha", r.Name, "1d")
@@ -333,6 +341,7 @@ func TestSandboxExtendIsCapped(t *testing.T) {
 // Sandboxes are not runs: the runs surface never lists, cancels or deletes
 // one.
 func TestRunsSurfaceSkipsSandboxes(t *testing.T) {
+	t.Parallel()
 	s, _, _ := sandboxFixture(t)
 	r := mustCreate(t, s, SandboxRequest{Service: "web", Env: "qa"})
 	if list, err := s.List(context.Background(), "alpha", ""); err != nil || len(list) != 0 {
@@ -353,6 +362,7 @@ func TestRunsSurfaceSkipsSandboxes(t *testing.T) {
 }
 
 func TestParseTTL(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]time.Duration{"": 2 * time.Hour, "30m": 30 * time.Minute, "1d": 24 * time.Hour, "4h": 4 * time.Hour} {
 		if got, err := ParseTTL(in); err != nil || got != want {
 			t.Errorf("%q: %s %v", in, got, err)

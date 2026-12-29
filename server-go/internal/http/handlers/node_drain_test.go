@@ -110,6 +110,7 @@ func TestDrainNode_EvictionForbiddenFallsBackToDelete(t *testing.T) {
 // kuso-server must not drain the node it runs on: it would kill itself
 // mid-request and leave the node cordoned but not deleted.
 func TestRemoveNode_RefusesOwnNode(t *testing.T) {
+	t.Parallel()
 	host, err := os.Hostname()
 	if err != nil {
 		t.Skip("no hostname")

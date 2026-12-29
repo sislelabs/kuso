@@ -9,6 +9,7 @@ import (
 // The CR informer must drop the helm release manifest and leave the
 // managedFields (drift reads them; Updates carry them) untouched.
 func TestSlimCR_DropsManifestKeepsManagedFields(t *testing.T) {
+	t.Parallel()
 	u := &unstructured.Unstructured{Object: map[string]any{
 		"metadata": map[string]any{
 			"name": "e",

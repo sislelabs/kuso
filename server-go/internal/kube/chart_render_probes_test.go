@@ -2,7 +2,6 @@ package kube
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,16 +27,12 @@ func TestKusoEnvironmentChart_PreStopSkippedOnRecreate(t *testing.T) {
 // create pods.
 func TestKusoEnvironmentChart_PreStopNeedsKube130(t *testing.T) {
 	t.Parallel()
-	helmBin, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not found on PATH; skipping chart render test")
-	}
 	render := func(kubeVersion string) string {
-		out, err := exec.Command(helmBin, "template", "test-env", chartDir(t),
+		out, err := helmRun(t, "template", "test-env", chartDir(t),
 			"--set", "project=alpha", "--set", "service=web",
 			"--set", "image.repository=registry.local/alpha/web", "--set", "image.tag=sha123",
 			"--show-only", "templates/deployment.yaml",
-			"--kube-version", kubeVersion).CombinedOutput()
+			"--kube-version", kubeVersion)
 		if err != nil {
 			t.Fatalf("helm template --kube-version %s: %v\n%s", kubeVersion, err, out)
 		}
@@ -56,10 +51,6 @@ func TestKusoEnvironmentChart_PreStopNeedsKube130(t *testing.T) {
 // and keeps the rest unchanged.
 func TestKusoEnvironmentChart_DropsEmptyValueFrom(t *testing.T) {
 	t.Parallel()
-	helmBin, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not found on PATH; skipping chart render test")
-	}
 	vals := filepath.Join(t.TempDir(), "values.yaml")
 	body := `project: alpha
 service: web
@@ -73,8 +64,8 @@ envVars:
 	if err := os.WriteFile(vals, []byte(body), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	out, err := exec.Command(helmBin, "template", "test-env", chartDir(t), "-f", vals,
-		"--show-only", "templates/deployment.yaml").CombinedOutput()
+	out, err := helmRun(t, "template", "test-env", chartDir(t), "-f", vals,
+		"--show-only", "templates/deployment.yaml")
 	if err != nil {
 		t.Fatalf("helm template: %v\n%s", err, out)
 	}

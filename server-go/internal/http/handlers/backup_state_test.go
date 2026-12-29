@@ -26,6 +26,7 @@ import (
 // Download on one cluster, restore on another that has its own key: refused
 // without the old key, and the GitHub App Secret is back with it.
 func TestClusterState_DownloadAndRestore(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	cluster := func(key string, extra ...runtime.Object) (chi.Router, *fake.Clientset) {

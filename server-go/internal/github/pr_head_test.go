@@ -12,6 +12,7 @@ import (
 // GitHub redelivers an old pull_request event: the preview stays on the
 // newest commit. An API answer older than the delivery changes nothing.
 func TestPullRequest_BuildsTheCurrentHead(t *testing.T) {
+	t.Parallel()
 	head, updated, status := strings.Repeat("b", 40), "2026-12-01T10:00:00Z", http.StatusOK
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

@@ -12,6 +12,7 @@ import (
 )
 
 func TestAnnounceProductionRule(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	reset := func() {

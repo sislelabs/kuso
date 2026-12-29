@@ -13,6 +13,7 @@ import (
 // the 63-char truncation, so every later migrate/seed for a long-named
 // clone collided with the previous Job and was "observed" as done.
 func TestJobNames_KeepNonceWhenTruncated(t *testing.T) {
+	t.Parallel()
 	const day = 86400
 	env := &kube.KusoEnvironment{
 		ObjectMeta: metav1.ObjectMeta{Name: "acornshop-backend-pr-123"},
@@ -48,12 +49,14 @@ func TestJobNames_KeepNonceWhenTruncated(t *testing.T) {
 }
 
 func TestUniqueJobName_ShortNameUnchanged(t *testing.T) {
+	t.Parallel()
 	if got := uniqueJobName("alpha-pg-pr-9-seed-from-pg", 1780000000); got != "alpha-pg-pr-9-seed-from-pg-1780000000" {
 		t.Errorf("short name rewritten: %q", got)
 	}
 }
 
 func TestUniqueJobName_DistinctPrefixesSharingTruncation(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", 70)
 	if uniqueJobName(long+"-x", 1) == uniqueJobName(long+"-y", 1) {
 		t.Error("prefixes that differ only past the cut collide")

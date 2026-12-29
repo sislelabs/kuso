@@ -92,6 +92,7 @@ func (g *envScopeRig) session(t *testing.T, user string, s *auth.TokenScope) str
 // real router that names a project, WebSockets included, called by someone
 // whose grant covers qa and staging, must answer 403 and change nothing.
 func TestEnvLimitedPersonCannotTouchProduction(t *testing.T) {
+	t.Parallel()
 	g, _ := personRig(t)
 	rules, scoped := auth.EnvRoutes(), auth.ScopedRoutes()
 	toks := map[string]string{
@@ -150,6 +151,7 @@ func TestEnvLimitedPersonCannotTouchProduction(t *testing.T) {
 // The same people get past the check for their environments, and someone
 // limited to other ones does not.
 func TestEnvLimitedPersonReachesTheirEnvironments(t *testing.T) {
+	t.Parallel()
 	for _, user := range []string{"member", "nonprod", "mixed"} {
 		g, _ := personRig(t)
 		for _, c := range envReachable {
@@ -180,6 +182,7 @@ func TestEnvLimitedPersonReachesTheirEnvironments(t *testing.T) {
 // A role on every environment still counts next to a limited one: mixed
 // reads production as a viewer and changes nothing there.
 func TestEnvLimitedPersonKeepsUnlimitedRole(t *testing.T) {
+	t.Parallel()
 	g, d := personRig(t)
 	tok := g.session(t, "mixed", nil)
 	for _, p := range []string{
@@ -229,6 +232,7 @@ func TestEnvLimitedPersonKeepsUnlimitedRole(t *testing.T) {
 // Answers for every project at once leave a project out that the caller
 // reaches only on some environments; its name is still listed.
 func TestEnvLimitedPersonFleetReads(t *testing.T) {
+	t.Parallel()
 	g, _ := personRig(t)
 	tok := g.session(t, "member", nil)
 	rules := auth.EnvRoutes()
@@ -252,6 +256,7 @@ func TestEnvLimitedPersonFleetReads(t *testing.T) {
 
 // If the owner's access can't be read, no environment is in reach.
 func TestEnvLimitUnreadableTenancy(t *testing.T) {
+	t.Parallel()
 	g, _ := personRig(t)
 	g.iss.SetTenancyResolver(func(context.Context, string) (db.GroupTenancy, error) {
 		return db.GroupTenancy{}, context.DeadlineExceeded

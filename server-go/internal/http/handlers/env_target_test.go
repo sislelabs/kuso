@@ -16,6 +16,7 @@ import (
 // env list --env / pods for a base service's env-group must be served by
 // the group's clone; every other request passes through untouched.
 func TestEnvGroupTarget(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects:     "KusoProjectList",
 		kube.GVREnvironments: "KusoEnvironmentList",

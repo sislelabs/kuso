@@ -43,6 +43,7 @@ func TestRequestQuery(t *testing.T) {
 // A viewer of one project reads that project's requests and nobody else's,
 // however the service is spelled.
 func TestRequests_ProjectScoped(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	ldb := d.AsLogDB()

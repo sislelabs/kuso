@@ -45,6 +45,7 @@ func waitLog(t *testing.T, ch chan string, want string) {
 // B-05: the first queueArchive caller's ctx (markSucceeded's 30-min
 // promote ctx) must not bound the worker pool's lifetime.
 func TestQueueArchive_WorkersOutliveFirstCallerCtx(t *testing.T) {
+	t.Parallel()
 	arch := &signalArchiver{logs: make(chan string, 4)}
 	p := &Poller{Svc: fakeService(t), LogArchive: arch}
 
@@ -61,6 +62,7 @@ func TestQueueArchive_WorkersOutliveFirstCallerCtx(t *testing.T) {
 // B-06: the worker refines annMessage on the build it archives; that
 // must not be the caller's object, which markFailed keeps reading.
 func TestQueueArchive_WorkerDoesNotMutateCallerBuild(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t)
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{Name: "b1-pod", Namespace: "kuso",
@@ -109,6 +111,7 @@ func seedExitPod(t *testing.T, svc *Service, init bool, container string, code i
 // must keep the classifier's "branch no longer exists" summary, which the
 // needs queue keys its Change-branch fix on, not swap in the bare exit.
 func TestArchiveLogs_KeepsClassifiedSummaryOverBareExit(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t)
 	seedExitPod(t, svc, true, "clone", 1)
 	c := failures.Classification{Kind: failures.KindCloneRefMissing}
@@ -126,6 +129,7 @@ func TestArchiveLogs_KeepsClassifiedSummaryOverBareExit(t *testing.T) {
 
 // With no specific classification the kubelet's exit still wins.
 func TestArchiveLogs_GenericClassificationKeepsExitReason(t *testing.T) {
+	t.Parallel()
 	svc := fakeService(t)
 	seedExitPod(t, svc, false, "build", 2)
 	cj, _ := json.Marshal(failures.Classification{Kind: failures.KindGeneric, Summary: "Deploy failed. See logs for details."})

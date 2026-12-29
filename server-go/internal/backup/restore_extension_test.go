@@ -55,6 +55,7 @@ COPY public.t (id) FROM stdin;
 // A dump with an extension only a superuser may create, going into a database
 // whose own role is none and whose name a client could read as settings.
 func TestPostgresRestore_UntrustedExtension(t *testing.T) {
+	t.Parallel()
 	raw := os.Getenv("KUSO_TEST_PG_DSN")
 	psql, err := exec.LookPath("psql")
 	if err != nil || raw == "" {
@@ -104,9 +105,7 @@ func TestPostgresRestore_UntrustedExtension(t *testing.T) {
 			sha, hex.EncodeToString(mac.Sum(nil))),
 		"aws": "#!/bin/sh\ncase \"$5\" in *.manifest.json) cat " + dir + "/manifest ;; *) cat " + dir + "/dump ;; esac > \"$6\"\n",
 	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testsh.Stub(t, filepath.Join(dir, name), body)
 	}
 	restore := func(env ...string) (string, error) {
 		work := t.TempDir()

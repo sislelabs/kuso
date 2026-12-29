@@ -6,6 +6,7 @@ import (
 )
 
 func TestCRPatchJSON(t *testing.T) {
+	t.Parallel()
 	const text = "\x1b[31mred\x1b[0m \a \U000E0067 \"quoted\"\n"
 	body, err := CRPatch{ResourceVersion: "7", Annotations: map[string]any{"a/b": text, "gone": nil}, Spec: map[string]any{"done": true}}.JSON()
 	if err != nil {

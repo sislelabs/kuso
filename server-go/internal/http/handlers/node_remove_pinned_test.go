@@ -110,6 +110,7 @@ func TestRemoveNode_ForceRemovesDespitePinnedData(t *testing.T) {
 }
 
 func TestRemoveNode_ReportsTheReplicasItRebuilds(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	claim := localPVC("kuso", "data-shop-cache-0", "worker-1", map[string]string{
 		"app.kubernetes.io/name": "kusoaddon", "app.kubernetes.io/instance": "shop-cache",

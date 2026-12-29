@@ -31,6 +31,7 @@ import (
 // patch, not through a revision, not by repointing one key of the source
 // Secret next to the kept password.
 func TestAddonCredentialTarget_NeedsSecretsRead(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed", "p1", db.ProjectRoleEditor)
 	seedUserWithProjectRole(t, d, "pa", "p1", db.ProjectRoleAdmin)

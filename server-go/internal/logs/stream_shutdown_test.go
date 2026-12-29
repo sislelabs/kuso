@@ -29,6 +29,7 @@ func (s *stopOnLog) Write(f Frame) error {
 }
 
 func TestStream_ShutdownIsNotTheEndOfAJob(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		env, label string
 		gvr        schema.GroupVersionResource

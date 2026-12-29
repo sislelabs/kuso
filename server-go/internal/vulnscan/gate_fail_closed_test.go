@@ -10,6 +10,7 @@ import (
 // OPS-5: with FailClosed, a failed scan blocks instead of deploying an
 // unscanned image; without it the default stays fail-open.
 func TestGate_FailClosedBlocksFailedScan(t *testing.T) {
+	t.Parallel()
 	d := enforceDB(t)
 	ctx := context.Background()
 	since := dbNow(t, d)

@@ -17,6 +17,7 @@ import (
 // SetKey must hand the key to OnKeySet so its subscribers get re-propagated
 // (ref added, pod rolled) instead of waiting for an unrelated propagation.
 func TestSetKey_ResyncsSubscribers(t *testing.T) {
+	t.Parallel()
 	const ns, project, key = "kuso", "alpha", "LATE_KEY"
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{

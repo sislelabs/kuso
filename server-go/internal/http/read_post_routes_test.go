@@ -74,6 +74,7 @@ func readPostRig(t *testing.T) (*envScopeRig, *db.DB, map[string]string) {
 // decides by its own rule. Real writes are still refused before the body,
 // with the reason.
 func TestReadPostRoutesPassRefuseNonWriters(t *testing.T) {
+	t.Parallel()
 	g, _, toks := readPostRig(t)
 	vars := map[string]string{"project": "alpha", "service": "web", "env": "production", "addon": "db", "playbook": "restart"}
 	var covered []string
@@ -120,6 +121,7 @@ func TestReadPostRoutesPassRefuseNonWriters(t *testing.T) {
 // as the instance admin who set it up may; a read token without data
 // access is told what token can.
 func TestReadProductionAgentRunsSQL(t *testing.T) {
+	t.Parallel()
 	g, d, toks := readPostRig(t)
 	dsn, err := url.Parse(os.Getenv("KUSO_TEST_PG_DSN"))
 	if err != nil {

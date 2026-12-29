@@ -9,6 +9,7 @@ import (
 // During a rollout the old ReplicaSet's pod still reports Ready while it
 // drains; exec/shell/cp on it showed the value from before `env set --wait`.
 func TestPickPodPrefersTheCurrentReplicaSet(t *testing.T) {
+	t.Parallel()
 	pods := []projects.PodSummary{
 		{Name: "old", Ready: true, Current: false},
 		{Name: "new-starting", Ready: false, Current: true},

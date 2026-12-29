@@ -3,6 +3,7 @@ package projects
 import "testing"
 
 func TestNewServiceStaticSpecStampsBuilderOnlyForNewStaticServices(t *testing.T) {
+	t.Parallel()
 	if got := newServiceStaticSpec("static", nil); got == nil || got.BuilderImage != NewStaticBuilderImage {
 		t.Fatalf("static, no spec: %+v", got)
 	}

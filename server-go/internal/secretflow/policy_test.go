@@ -13,6 +13,7 @@ import (
 // says nothing about where a credential goes, and publishes none. A new field
 // fails until someone has decided.
 func TestEverySpecFieldIsClassified(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		spec             any
 		judged, harmless string
@@ -53,6 +54,7 @@ func TestEverySpecFieldIsClassified(t *testing.T) {
 }
 
 func TestViolations(t *testing.T) {
+	t.Parallel()
 	ref := func(name, value, secret, key string) Layer {
 		return Layer{Name: name, Value: value, Secret: secret, Key: key}
 	}
@@ -108,6 +110,7 @@ func TestViolations(t *testing.T) {
 }
 
 func TestHost(t *testing.T) {
+	t.Parallel()
 	for v, want := range map[string]string{
 		"db": "db", "db:5432": "db", "DB.ns.svc": "db.ns.svc", "http://web.ns.svc.cluster.local/x": "web.ns.svc.cluster.local",
 		"http://web@evil": "", "web,evil": "", "web evil": "", "redis://u:p@evil:1/0": "", "https://web/#@evil": "", "evil/web": "", "web:80.evil": "", "web:": "", "": "",

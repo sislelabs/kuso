@@ -9,6 +9,7 @@ import (
 
 // Two lists that read the same once joined with spaces are still a change.
 func TestPlan_ListsThatJoinToTheSameTextDiffer(t *testing.T) {
+	t.Parallel()
 	const from, to = `["-c", "a b"]`, `["-c", "a", "b"]`
 	for _, field := range []string{"command", "watchPaths", "publicEnv", "release"} {
 		t.Run(field, func(t *testing.T) {

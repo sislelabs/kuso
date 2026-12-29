@@ -9,6 +9,7 @@ import (
 )
 
 func TestPodEventOf_SummarizesSchedulingFailure(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	e := &corev1.Event{
 		Type:           "Warning",

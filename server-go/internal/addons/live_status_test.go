@@ -8,6 +8,7 @@ import (
 )
 
 func TestDeriveAddonState(t *testing.T) {
+	t.Parallel()
 	unsched := &podreason.Issue{Kind: podreason.KindUnschedulable, Summary: "The node is low on disk, so the pod can't be scheduled"}
 	cases := []struct {
 		name   string
@@ -34,6 +35,7 @@ func TestDeriveAddonState(t *testing.T) {
 }
 
 func TestHelmConditions(t *testing.T) {
+	t.Parallel()
 	failed, msg, deployed := helmConditions(map[string]any{"conditions": []any{
 		map[string]any{"type": "Deployed", "status": "True"},
 		map[string]any{"type": "ReleaseFailed", "status": "True", "message": "upgrade failed"},

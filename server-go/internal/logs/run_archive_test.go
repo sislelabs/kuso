@@ -21,6 +21,7 @@ func (f *frames) Write(x Frame) error { *f = append(*f, x); return nil }
 
 // H3: a finished run's output is served from the archive.
 func TestRunOutputSurvivesThePod(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{kube.GVRRuns: "KusoRunList"})
 	m, _ := runtime.DefaultUnstructuredConverter.ToUnstructured(&kube.KusoRun{
 		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-run-1", Namespace: "kuso"},

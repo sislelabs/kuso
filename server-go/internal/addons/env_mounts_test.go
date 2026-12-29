@@ -90,6 +90,7 @@ func eventually(t *testing.T, what string, ok func() bool) {
 
 // S4-03: each env cost a list of the project's addons.
 func TestAddAndDeleteListAddonsOncePerPass(t *testing.T) {
+	t.Parallel()
 	s, srv := mountsFixture(t, 120)
 	ctx := context.Background()
 	srv.Calls()
@@ -123,6 +124,7 @@ func TestAddAndDeleteListAddonsOncePerPass(t *testing.T) {
 // once the pass has started writing envs, and the test waits for the pass
 // itself: wall-clock bounds on either side failed under load (OPS-L1).
 func TestAddFinishesAfterItsRequestEnded(t *testing.T) {
+	t.Parallel()
 	s, srv := mountsFixture(t, 60)
 	settled := make(chan struct{})
 	s.mountsSettled = func() { close(settled) }
@@ -158,6 +160,7 @@ func TestAddFinishesAfterItsRequestEnded(t *testing.T) {
 
 // What neither the request nor its server finished, the repair loop does.
 func TestRepairLevelsWhatACrashLeft(t *testing.T) {
+	t.Parallel()
 	for _, op := range []string{"add", "delete"} {
 		t.Run(op, func(t *testing.T) {
 			s, srv := mountsFixture(t, 20)
@@ -210,6 +213,7 @@ func TestRepairLevelsWhatACrashLeft(t *testing.T) {
 
 // Nor does an environment with addons of its own go without its copy.
 func TestRepairCopiesANewAddonForItsOwnEnvs(t *testing.T) {
+	t.Parallel()
 	s, srv := mountsFixture(t, 1)
 	srv.Put(testCRDs+"kusoenvironments", map[string]any{
 		"apiVersion": "application.kuso.sislelabs.com/v1alpha1", "kind": "KusoEnvironment",
@@ -246,6 +250,7 @@ func TestRepairCopiesANewAddonForItsOwnEnvs(t *testing.T) {
 // A repair of a deleted addon's subscriptions leaves one re-added under the
 // name alone.
 func TestRepairKeepsSubscriptionsOfAnAddonThatExistsAgain(t *testing.T) {
+	t.Parallel()
 	s, _ := mountsFixture(t, 1)
 	ctx := context.Background()
 	if _, err := s.Kube.UpdateKusoServiceWithRetry(ctx, "kuso", "big-s0", func(svc *kube.KusoService) error {
@@ -270,6 +275,7 @@ func TestRepairKeepsSubscriptionsOfAnAddonThatExistsAgain(t *testing.T) {
 // Another replica's add that lands while a pass runs is seen by it, and
 // mounted unless what the pass mounts has the same variables.
 func TestRefreshSeesAnAddonAddedMeanwhile(t *testing.T) {
+	t.Parallel()
 	for kind, want := range map[string]int{"nats": 10, "redis": 0} {
 		t.Run(kind, func(t *testing.T) {
 			s, srv := mountsFixture(t, 10)
@@ -296,6 +302,7 @@ func TestRefreshSeesAnAddonAddedMeanwhile(t *testing.T) {
 
 // A newer change of the project's addons owns the marker.
 func TestClearMountsLeavesANewerMarker(t *testing.T) {
+	t.Parallel()
 	s, _ := mountsFixture(t, 0)
 	ctx := context.Background()
 	first, err := s.oweMounts(ctx, "big", "a")

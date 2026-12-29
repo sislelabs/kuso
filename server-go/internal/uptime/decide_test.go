@@ -44,6 +44,7 @@ func count(acts []Action, a Action) int {
 }
 
 func TestBlipNeverAlerts(t *testing.T) {
+	t.Parallel()
 	steps := append(rep(OutcomeFail, 2), rep(OutcomeOK, 5)...)
 	s, acts := run(t, State{}, steps)
 	if count(acts, ActionDown)+count(acts, ActionRecovered) != 0 {
@@ -55,6 +56,7 @@ func TestBlipNeverAlerts(t *testing.T) {
 }
 
 func TestIntermittentNeverAlerts(t *testing.T) {
+	t.Parallel()
 	var steps []step
 	for i := 0; i < 10; i++ {
 		steps = append(steps, step{o: OutcomeFail}, step{o: OutcomeFail}, step{o: OutcomeOK})
@@ -66,6 +68,7 @@ func TestIntermittentNeverAlerts(t *testing.T) {
 }
 
 func TestThreeFailuresAlertOnceThenRecoverOnce(t *testing.T) {
+	t.Parallel()
 	steps := append(rep(OutcomeFail, 10), rep(OutcomeOK, 6)...)
 	s, acts := run(t, State{}, steps)
 	if acts[0] != ActionNone || acts[1] != ActionNone || acts[2] != ActionDown {
@@ -90,6 +93,7 @@ func TestThreeFailuresAlertOnceThenRecoverOnce(t *testing.T) {
 }
 
 func TestRecoveredReportsDowntime(t *testing.T) {
+	t.Parallel()
 	s := State{}
 	var d Decision
 	for i := 0; i < 5; i++ { // fails at minutes 0..4
@@ -108,6 +112,7 @@ func TestRecoveredReportsDowntime(t *testing.T) {
 }
 
 func TestFlapInsideCooldownIsSilentThenAlertsWhenStillDown(t *testing.T) {
+	t.Parallel()
 	// Down at min 2, recovered at min 7.
 	steps := append(rep(OutcomeFail, 5), rep(OutcomeOK, 3)...)
 	// Fails again from min 8 and stays down past the 30-min cooldown
@@ -131,6 +136,7 @@ func TestFlapInsideCooldownIsSilentThenAlertsWhenStillDown(t *testing.T) {
 }
 
 func TestSilentOutageClosesSilently(t *testing.T) {
+	t.Parallel()
 	steps := append(rep(OutcomeFail, 5), rep(OutcomeOK, 3)...) // down@2, recovered@7
 	steps = append(steps, rep(OutcomeFail, 5)...)              // silent (cooldown)
 	steps = append(steps, rep(OutcomeOK, 5)...)                // closes silently
@@ -144,6 +150,7 @@ func TestSilentOutageClosesSilently(t *testing.T) {
 }
 
 func TestCrashLoopSuppressedThenAlertsWhenPodsFine(t *testing.T) {
+	t.Parallel()
 	steps := []step{}
 	for i := 0; i < 6; i++ {
 		steps = append(steps, step{o: OutcomeFail, podsBad: true})
@@ -164,6 +171,7 @@ func TestCrashLoopSuppressedThenAlertsWhenPodsFine(t *testing.T) {
 }
 
 func TestCrashLoopOutageRecoversSilently(t *testing.T) {
+	t.Parallel()
 	var steps []step
 	for i := 0; i < 6; i++ {
 		steps = append(steps, step{o: OutcomeFail, podsBad: true})
@@ -176,6 +184,7 @@ func TestCrashLoopOutageRecoversSilently(t *testing.T) {
 }
 
 func TestRestartWithAlertedOutageSendsNothingNew(t *testing.T) {
+	t.Parallel()
 	// State as loaded from the DB after a restart, mid-outage.
 	s := State{FailStreak: 7, DownSince: t0.Add(-7 * time.Minute), Alerted: true, LastAlertAt: t0.Add(-5 * time.Minute)}
 	_, acts := run(t, s, rep(OutcomeFail, 40))
@@ -185,6 +194,7 @@ func TestRestartWithAlertedOutageSendsNothingNew(t *testing.T) {
 }
 
 func TestPausedClosesUnalertedOutageQuietly(t *testing.T) {
+	t.Parallel()
 	s, acts := run(t, State{}, append(rep(OutcomeFail, 2), step{o: OutcomePaused}))
 	if acts[2] != ActionNone {
 		t.Fatalf("pausing a confirming outage sent %v", acts[2])
@@ -195,6 +205,7 @@ func TestPausedClosesUnalertedOutageQuietly(t *testing.T) {
 }
 
 func TestPausedClosesAlertedOutageWithMessageAndKeepsCooldown(t *testing.T) {
+	t.Parallel()
 	s, acts := run(t, State{}, append(rep(OutcomeFail, 4), step{o: OutcomePaused}))
 	if acts[4] != ActionClosed {
 		t.Fatalf("pausing an alerted outage sent %v, want closed", acts[4])
@@ -208,6 +219,7 @@ func TestPausedClosesAlertedOutageWithMessageAndKeepsCooldown(t *testing.T) {
 }
 
 func TestHoldReasons(t *testing.T) {
+	t.Parallel()
 	s, _ := run(t, State{}, rep(OutcomeFail, 2))
 	if s.Hold != HoldConfirming {
 		t.Fatalf("hold = %q, want confirming", s.Hold)
@@ -233,6 +245,7 @@ func TestHoldReasons(t *testing.T) {
 // A surge pod stuck in CrashLoopBackOff must not silence a later outage
 // of the same env forever.
 func TestCrashLoopHoldIsCapped(t *testing.T) {
+	t.Parallel()
 	var steps []step
 	for i := 0; i < 30; i++ {
 		steps = append(steps, step{o: OutcomeFail, podsBad: true})
@@ -250,6 +263,7 @@ func TestCrashLoopHoldIsCapped(t *testing.T) {
 }
 
 func TestRolloutHoldsThenAlertsWhenItOverruns(t *testing.T) {
+	t.Parallel()
 	var steps []step
 	for i := 0; i < 5; i++ {
 		steps = append(steps, step{o: OutcomeFail, rolling: true})

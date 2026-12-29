@@ -58,6 +58,7 @@ func TestApiv1CreateServiceToDomain_MapsExtendedFields(t *testing.T) {
 // Whatever a client may send has to reach the internal request: hostUsers
 // was dropped here, so a service asked to run in a user namespace did not.
 func TestApiv1CreateServiceToDomain_CarriesEveryField(t *testing.T) {
+	t.Parallel()
 	var in apiv1.CreateServiceRequest
 	fillWire(reflect.ValueOf(&in).Elem())
 	asMap := func(v any) map[string]any {
@@ -83,6 +84,7 @@ func TestApiv1CreateServiceToDomain_CarriesEveryField(t *testing.T) {
 // The web's new-service form sends the picked repo's default branch; the
 // wire type had no field for it, so decoding silently dropped it.
 func TestApiv1CreateServiceCarriesRepoDefaultBranch(t *testing.T) {
+	t.Parallel()
 	var req apiv1.CreateServiceRequest
 	body := `{"name":"web","repo":{"url":"https://github.com/x/legacy","defaultBranch":"master"}}`
 	if err := json.Unmarshal([]byte(body), &req); err != nil {
@@ -97,6 +99,7 @@ func TestApiv1CreateServiceCarriesRepoDefaultBranch(t *testing.T) {
 // resources absent = server default pod size; {} = explicitly none. The
 // mapper must keep that distinction instead of collapsing both to nil.
 func TestApiv1CreateServiceCarriesResources(t *testing.T) {
+	t.Parallel()
 	var absent, empty, set apiv1.CreateServiceRequest
 	for body, dst := range map[string]*apiv1.CreateServiceRequest{
 		`{"name":"web"}`:                &absent,
@@ -121,6 +124,7 @@ func TestApiv1CreateServiceCarriesResources(t *testing.T) {
 }
 
 func TestApiv1CreateServiceCarriesSleepNonProduction(t *testing.T) {
+	t.Parallel()
 	var in apiv1.CreateServiceRequest
 	if err := json.Unmarshal([]byte(`{"name":"web","sleep":{"afterMinutes":10,"nonProduction":"off"}}`), &in); err != nil {
 		t.Fatal(err)
@@ -134,6 +138,7 @@ func TestApiv1CreateServiceCarriesSleepNonProduction(t *testing.T) {
 // The web wizard sends image.pullSecret; it was dropped here, so private
 // images hit ImagePullBackOff on the first deploy.
 func TestApiv1CreateServiceCarriesImagePullSecret(t *testing.T) {
+	t.Parallel()
 	got := apiv1CreateServiceToDomain(apiv1.CreateServiceRequest{
 		Name:  "web",
 		Image: &apiv1.ServiceImage{Repository: "ghcr.io/acme/web", Tag: "v1", PullSecret: "ghcr.io"},
@@ -144,6 +149,7 @@ func TestApiv1CreateServiceCarriesImagePullSecret(t *testing.T) {
 }
 
 func TestApiv1CreateServiceCarriesGitHubInstallation(t *testing.T) {
+	t.Parallel()
 	got := apiv1CreateServiceToDomain(apiv1.CreateServiceRequest{
 		Name:   "web",
 		GitHub: &apiv1.GitHubInstallationRef{InstallationID: 42},
@@ -157,6 +163,7 @@ func TestApiv1CreateServiceCarriesGitHubInstallation(t *testing.T) {
 // call; the mapper must carry both, keeping [] (mount none) apart from
 // absent (mount all).
 func TestApiv1CreateServiceCarriesEnvValuesAndSubscription(t *testing.T) {
+	t.Parallel()
 	var absent, none, set apiv1.CreateServiceRequest
 	for body, dst := range map[string]*apiv1.CreateServiceRequest{
 		`{"name":"web"}`:                       &absent,

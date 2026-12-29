@@ -17,6 +17,7 @@ import (
 // An unknown project must 404 instead of listing "no keys", so a typo
 // in `kuso shared-secret list` doesn't read as an empty project.
 func TestListKeys_UnknownProjectIsNotFound(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{kube.GVRProjects: "KusoProjectList"})
 	seedUnstructured(t, dyn, kube.GVRProjects, "KusoProject", &kube.KusoProject{

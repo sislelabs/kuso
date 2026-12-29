@@ -26,6 +26,7 @@ import (
 // The agent reads attacker-influenced logs; without its egress policy
 // it must not run at all.
 func TestLaunchFailsClosedWithoutEgressPolicy(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := fake.NewSimpleClientset()
 	cs.PrependReactor("create", "networkpolicies", func(k8stesting.Action) (bool, runtime.Object, error) {
@@ -44,6 +45,7 @@ func TestLaunchFailsClosedWithoutEgressPolicy(t *testing.T) {
 // Implement needs no kube access; investigate keeps kubectl. Both run
 // non-root with no privilege escalation.
 func TestBuildJobHardening(t *testing.T) {
+	t.Parallel()
 	s := &KubeSpawner{}
 	for _, phase := range []string{"investigate", "implement"} {
 		pod := s.buildJob(db.Incident{ID: "inc-1"}, phase, RepoInfo{}, "").Spec.Template.Spec
@@ -74,6 +76,7 @@ func TestBuildJobHardening(t *testing.T) {
 // another server, swaps credentials or reads a file or URL, and pass the
 // reads the prompt describes.
 func TestKubectlGuard(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not available")
 	}
@@ -138,6 +141,7 @@ func TestKubectlGuard(t *testing.T) {
 // its config the way kubectl does; the real binary runs too where there is
 // one. Each case must fire without the guard.
 func TestKubectlGuardIgnoresAgentWritableConfig(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not available")
 	}
@@ -229,6 +233,7 @@ users:
 // Every Bash rule must name a command none of whose flags writes a file or
 // starts a program. Add one here only after reading its man page for that.
 func TestAgentAllowlist(t *testing.T) {
+	t.Parallel()
 	src, err := os.ReadFile("../../../build/incident-agent/entrypoint.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -262,6 +267,7 @@ func TestAgentAllowlist(t *testing.T) {
 // credential: a token in any new commit (even one a later commit removed)
 // or in the agent's text must stop the push, and clean work must pass.
 func TestSecretScan(t *testing.T) {
+	t.Parallel()
 	for _, bin := range []string{"bash", "git", "jq"} {
 		if _, err := exec.LookPath(bin); err != nil {
 			t.Skip(bin + " not available")

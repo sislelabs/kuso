@@ -22,6 +22,7 @@ import (
 )
 
 func TestPlanUndoCollapsesVariableChanges(t *testing.T) {
+	t.Parallel()
 	at := func(m int) time.Time { return time.Unix(1700000000, 0).Add(time.Duration(m) * time.Minute) }
 	revs := []db.Revision{ // newest first, as ListSessionRevisions returns them
 		{ID: "v2", Project: "p", Kind: "service", Name: "web", Summary: "set B", CreatedAt: at(4), Snapshot: []byte(`{"op":"service.envVars","undo":"u2"}`)},
@@ -42,6 +43,7 @@ func TestPlanUndoCollapsesVariableChanges(t *testing.T) {
 // Undo leaves what a session created; the plan must name each one with the
 // command that deletes it, the project and the addon included.
 func TestSessionUndoNamesWhatItCreated(t *testing.T) {
+	t.Parallel()
 	steps := planUndo([]db.Revision{
 		{ID: "c", Project: "p", Kind: "cron", Name: "web-nightly", Summary: "cron create (0 3 * * *)", Snapshot: []byte(`{"informational":true}`)},
 		{ID: "s", Project: "p", Kind: "service", Name: "web", Summary: "create", Snapshot: []byte(`{}`)},
@@ -85,6 +87,7 @@ func TestSessionUndoNamesWhatItCreated(t *testing.T) {
 }
 
 func TestNotUndoable(t *testing.T) {
+	t.Parallel()
 	for action, undoable := range map[string]bool{
 		"service.applyChanges": true, "service.setEnv": true, "mcp.tool": true, "addon.sql_query": true,
 		"addon.delete": false, "addon.sql_write": false, "build.rollback": false, "secret.generate": false,
@@ -100,6 +103,7 @@ func TestNotUndoable(t *testing.T) {
 // first, collapses its variable changes, leaves a resource someone else
 // changed afterwards alone, and lists what it can't take back.
 func TestSessionUndo(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	project := "sess" + strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -200,6 +204,7 @@ func TestSessionUndo(t *testing.T) {
 // The router gzips a JSON answer when the caller accepts it; the reason of
 // a refused step must still read as text.
 func TestSessionUndoStepReasonIsText(t *testing.T) {
+	t.Parallel()
 	api := chimw.Compress(5, "application/json")(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnprocessableEntity)
@@ -218,6 +223,7 @@ func TestSessionUndoStepReasonIsText(t *testing.T) {
 // them), and an instance admin's undo takes back only their own changes
 // unless they ask for everyone's.
 func TestSessionUndoIsTheCallersOwn(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	project := "own" + strconv.FormatInt(time.Now().UnixNano(), 36)
@@ -321,6 +327,7 @@ func TestSessionUndoIsTheCallersOwn(t *testing.T) {
 // listing the secret as left as it is; an environment's own secret keeps
 // no earlier value and still is.
 func TestSessionUndoPlansSecretsPerKey(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	project := "sec" + strconv.FormatInt(time.Now().UnixNano(), 36)

@@ -52,6 +52,7 @@ func (f *envAccessFakeSvc) SetEnvMaintenance(_ context.Context, _, _, _ string, 
 }
 
 func TestEnvAccessRoutes_RoleAndSecrets(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "acc-ed", "p1", db.ProjectRoleEditor)
 	seedUserWithProjectRole(t, d, "acc-view", "p1", db.ProjectRoleViewer)

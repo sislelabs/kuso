@@ -8,6 +8,7 @@ import "testing"
 // shellQuote's doc comment promises the server validates these fields,
 // and for several releases it did not.
 func TestValidateGitRef(t *testing.T) {
+	t.Parallel()
 	valid := []string{
 		"main",
 		"master",
@@ -71,6 +72,7 @@ func TestValidateGitRef(t *testing.T) {
 }
 
 func TestValidateRepoURL(t *testing.T) {
+	t.Parallel()
 	valid := []string{
 		"https://github.com/org/repo",
 		"https://github.com/org/repo.git",

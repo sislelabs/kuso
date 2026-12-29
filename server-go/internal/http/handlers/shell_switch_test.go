@@ -15,6 +15,7 @@ import (
 // A disabled shell switch, or none wired at all, refuses every route that
 // runs a process in a pod, before anything runs.
 func TestShellSwitchRefuses(t *testing.T) {
+	t.Parallel()
 	for name, hook := range map[string]func() bool{"disabled": func() bool { return false }, "not wired": nil} {
 		h, iss, calls := execHandler(t, func(context.Context, remotecommand.StreamOptions) error { return nil })
 		h.ShellAllowed = hook

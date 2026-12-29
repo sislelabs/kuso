@@ -10,6 +10,7 @@ import (
 )
 
 func TestEffectiveMode(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ instance, policy, want string }{
 		{"enforce", "inherit", "enforce"},
 		{"enforce", "report", "report"},
@@ -27,6 +28,7 @@ func TestEffectiveMode(t *testing.T) {
 }
 
 func TestWeakerThanInstance(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		instance, policy string
 		want             bool
@@ -56,6 +58,7 @@ var verdictFindings = []db.VulnFinding{
 }
 
 func TestBlocking(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 4, 12, 0, 0, 0, time.UTC)
 	if got := Blocking(ModeEnforce, verdictFindings, nil, now); !reflect.DeepEqual(got, []string{"CVE-A", "CVE-B"}) {
 		t.Errorf("enforce blocks fixable criticals only, deduped + sorted: %v", got)
@@ -83,6 +86,7 @@ func TestBlocking(t *testing.T) {
 }
 
 func TestAnnotateAndCount(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	fs := Annotate(verdictFindings, []db.VulnIgnore{{ID: 7, VulnID: "CVE-H"}}, now)
 	if !fs[4].Ignored || fs[4].IgnoreID != 7 || fs[0].Ignored {
@@ -96,6 +100,7 @@ func TestAnnotateAndCount(t *testing.T) {
 }
 
 func TestAlertCandidates(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	if got := AlertCandidates(verdictFindings, nil, "high", now); !reflect.DeepEqual(got, []string{"CVE-A", "CVE-B", "CVE-H"}) {
 		t.Errorf("high = %v", got)
@@ -112,6 +117,7 @@ func TestAlertCandidates(t *testing.T) {
 }
 
 func TestBlockMessage(t *testing.T) {
+	t.Parallel()
 	msg := BlockMessage("shop", "web", []string{"CVE-1", "CVE-2"})
 	if msg != "blocked: 2 fixable critical vulnerabilities (CVE-1, CVE-2) — see kuso vulns show shop web" {
 		t.Errorf("msg = %q", msg)
@@ -123,6 +129,7 @@ func TestBlockMessage(t *testing.T) {
 }
 
 func TestValidateSettings(t *testing.T) {
+	t.Parallel()
 	ok := db.DefaultVulnScanSettings()
 	if err := ValidateSettings(ok); err != nil {
 		t.Fatal(err)

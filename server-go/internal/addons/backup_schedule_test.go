@@ -7,6 +7,7 @@ import (
 )
 
 func TestBackupSchedule_StoredAsKubernetesTakesIt(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for in, want := range map[string]string{"0 3 * * 7": "0 3 * * 0", "0 25 * * *": "", "0 3 0 * *": ""} {
 		check := func(how string, s *Service, err error) {

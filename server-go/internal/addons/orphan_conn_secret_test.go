@@ -27,6 +27,7 @@ import (
 // The drop must actually run (a real Postgres): when it can't, the Secret is
 // kept on purpose as the orphan's trail (TestDelete_InstanceCloneKeepsConnWhenDropSkipped).
 func TestDelete_CloneRemovesConnSecret(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")

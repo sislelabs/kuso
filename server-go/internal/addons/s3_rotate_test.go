@@ -202,6 +202,7 @@ func TestRotateS3Credentials_FailedJobChangesNothing(t *testing.T) {
 }
 
 func TestRotateS3Credentials_Preconditions(t *testing.T) {
+	t.Parallel()
 	s, _ := rotateFixture(t, s3Secrets("A", "B", "A", "B")[:1]) // no root Secret
 	if _, err := s.RotateS3Credentials(context.Background(), "alpha", "files", S3RotateOptions{}); !errors.Is(err, ErrConflict) {
 		t.Errorf("missing root secret: want ErrConflict, got %v", err)
@@ -245,6 +246,7 @@ func TestRunS3AdminJob_SecretBornOwnedByJob(t *testing.T) {
 }
 
 func TestS3AdminJobName_LongAddonStaysValid(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_800_000_000, 0)
 	long := strings.Repeat("a", 30) + "-" + strings.Repeat("b", 22) // 53 chars, the release-name cap
 	for _, addon := range []string{"alpha-files", long, long[:52] + "-"} {

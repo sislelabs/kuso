@@ -136,6 +136,7 @@ func collect(t *testing.T, c *websocket.Conn) (stdout, stderr string, res execRe
 }
 
 func TestExecRunsTheCommand(t *testing.T) {
+	t.Parallel()
 	dial, calls := execRig(t, func(o remotecommand.StreamOptions) error {
 		in := ""
 		if o.Stdin != nil {
@@ -189,6 +190,7 @@ func TestExecRunsTheCommand(t *testing.T) {
 // A stream that breaks before the exit code leaves the command's fate
 // unknown: a non-TTY exec isn't killed with its stream.
 func TestExecUnfinishedMayBeRunning(t *testing.T) {
+	t.Parallel()
 	dial, _ := execRig(t, func(remotecommand.StreamOptions) error { return errors.New("stream reset") })
 	c, _, err := dial(execAdmin, "")
 	if err != nil {
@@ -201,6 +203,7 @@ func TestExecUnfinishedMayBeRunning(t *testing.T) {
 }
 
 func TestExecRefuses(t *testing.T) {
+	t.Parallel()
 	dial, calls := execRig(t, func(remotecommand.StreamOptions) error { return nil })
 	for _, tc := range []struct {
 		name   string
@@ -247,6 +250,7 @@ func scopedExecAdmin(s auth.TokenScope) auth.Claims {
 
 // Output past the cap ends the command with an error, not a clean exit.
 func TestExecOutputCap(t *testing.T) {
+	t.Parallel()
 	e := &execOut{w: &wsStdout{}, over: func() {}}
 	e.sent.Store(execMaxBytes)
 	if _, err := e.Write([]byte("x")); err == nil || !e.truncated.Load() {
@@ -256,6 +260,7 @@ func TestExecOutputCap(t *testing.T) {
 
 // Shutdown waits for a running command, and ends one that outlasts it.
 func TestExecDrain(t *testing.T) {
+	t.Parallel()
 	d := newExecDrain()
 	d.running.Add(1)
 	time.AfterFunc(20*time.Millisecond, d.running.Done)

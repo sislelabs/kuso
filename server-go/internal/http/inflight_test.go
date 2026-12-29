@@ -53,6 +53,7 @@ func (g *limiterRig) hold(path, tok string) {
 // A full limiter must not fail the kubelet's probes: that takes a busy
 // but healthy replica out of the Service.
 func TestInFlightLimitExemptsProbes(t *testing.T) {
+	t.Parallel()
 	g := newLimiterRig(testLimiter(1, 1, time.Hour))
 	defer close(g.release)
 	g.hold("/api/slow?hold", "a")
@@ -79,6 +80,7 @@ func TestInFlightPublicPoolIsSeparate(t *testing.T) {
 
 // One token can't take every slot.
 func TestInFlightPerCaller(t *testing.T) {
+	t.Parallel()
 	g := newLimiterRig(testLimiter(3, 2, time.Hour))
 	defer close(g.release)
 	g.hold("/api/x?hold", "a")
@@ -127,6 +129,7 @@ func TestInFlightSlowRequestGivesItsSlotBack(t *testing.T) {
 // Handlers move their own connection's deadlines (long uploads, static
 // files); every wrapper in the chain has to let them.
 func TestResponseControllerReachesTheConnection(t *testing.T) {
+	t.Parallel()
 	var read, write error
 	h := slogRequest(slog.New(slog.DiscardHandler))(compressJSON()(metricsMW(newInFlightLimiter(nil).middleware(
 		http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

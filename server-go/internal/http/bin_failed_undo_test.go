@@ -14,6 +14,7 @@ import (
 // The kube API was down for the delete and for taking it back. Once it is up
 // again the service must not stay "busy" for an hour.
 func TestRecycleBinDeleteWhoseUndoFailedCanBeRepeated(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	admin := g.session(t, "padmin", nil)
 	down := true

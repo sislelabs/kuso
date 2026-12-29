@@ -43,6 +43,7 @@ func TestStartUpdate_LatestCanBeRetriedOnlyWhenUnfinished(t *testing.T) {
 // A run killed after `set image` leaves the target in the Deployment; the next
 // run, for the same version or a later one, must still know what to go back to.
 func TestEntrypointPriorImageSurvivesInterruptedRoll(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("jq"); err != nil {
 		t.Skip("no jq")
 	}

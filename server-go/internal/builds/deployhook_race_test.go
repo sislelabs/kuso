@@ -13,6 +13,7 @@ import (
 
 // Two people enabling the hook at once must get the same, working URL.
 func TestDeployHook_ConcurrentEnableAgrees(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t, seedProject("shop", "main", "https://github.com/acme/api", 0), seedService("shop", "api"))
 	cs := s.Kube.Clientset.(*kubefake.Clientset)

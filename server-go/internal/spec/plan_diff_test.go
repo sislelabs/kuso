@@ -105,6 +105,7 @@ func assertNoOpPlan(t *testing.T, plan *Plan) {
 // #38: the unmodified export of a live project must re-plan to zero
 // updates — every resource lands in *Unchanged.
 func TestPlanFor_ExportRoundTripIsZeroUpdates(t *testing.T) {
+	t.Parallel()
 	k, ns := fakeKube(t,
 		seedProject("shop"),
 		seedRichService("shop", "api"),
@@ -150,6 +151,7 @@ func fieldFor(rc *ResourceChange, field string) *FieldChange {
 // #38: dropping blocks from the export must surface as field diffs,
 // with the data-losing ones flagged destructive.
 func TestPlanFor_ReportsFieldDiffsAndFlagsDestructive(t *testing.T) {
+	t.Parallel()
 	k, ns := fakeKube(t, seedProject("shop"), seedRichService("shop", "api"))
 	f, _ := exportAndPlan(t, k, ns, "shop")
 	s := &f.Services[0]
@@ -204,6 +206,7 @@ func TestPlanFor_ReportsFieldDiffsAndFlagsDestructive(t *testing.T) {
 // to servicePatchReq without a diff entry fails here instead of being
 // silently re-sent (or silently hidden from the dry-run).
 func TestServiceDiff_UnchangedServiceSendsNothing(t *testing.T) {
+	t.Parallel()
 	for _, seed := range []planSeed{seedRichService("shop", "api"), seedBareService("shop", "api")} {
 		live := decodeService(t, seed)
 		desired := exportService("shop", *live)
@@ -226,6 +229,7 @@ func TestServiceDiff_UnchangedServiceSendsNothing(t *testing.T) {
 // An omitted scale: block resets to the create defaults, never to
 // min=0 (scale-to-zero).
 func TestServicePatchReq_OmittedScaleIsCreateDefault(t *testing.T) {
+	t.Parallel()
 	req := servicePatchReq(ServiceSpec{Name: "api"})
 	if *req.Scale.Min != 1 || *req.Scale.Max != 5 || *req.Scale.TargetCPU != 70 {
 		t.Fatalf("omitted scale = %d/%d/%d, want 1/5/70", *req.Scale.Min, *req.Scale.Max, *req.Scale.TargetCPU)
@@ -235,6 +239,7 @@ func TestServicePatchReq_OmittedScaleIsCreateDefault(t *testing.T) {
 // requestLimits follows uptime's rule: a block in the file is written
 // whole, a missing block leaves the live limits alone.
 func TestServiceDiff_RequestLimits(t *testing.T) {
+	t.Parallel()
 	live := decodeService(t, seedRichService("shop", "api"))
 	d := exportService("shop", *live)
 	if d.RequestLimits == nil || d.RequestLimits.MaxConcurrent != 200 || d.RequestLimits.RatePerSecond != 50 {
@@ -260,6 +265,7 @@ func TestServiceDiff_RequestLimits(t *testing.T) {
 // the file puts it back on the chart default rather than leaving the
 // live override in place.
 func TestServiceDiff_ScaleSpeed(t *testing.T) {
+	t.Parallel()
 	live := decodeService(t, seedRichService("shop", "api"))
 	d := exportService("shop", *live)
 	if d.Scale.ScaleUpStabilizationSeconds == nil || *d.Scale.ScaleUpStabilizationSeconds != 0 || d.Scale.ScaleUpPods != 4 {
@@ -290,6 +296,7 @@ func TestServiceDiff_ScaleSpeed(t *testing.T) {
 // Absent static/buildpacks/placement must not be written as `{}`, and
 // CR-only sub-fields the YAML can't express must be carried through.
 func TestServiceDiff_PatchOnlyCarriesChangedFieldsAndPreservesCROnly(t *testing.T) {
+	t.Parallel()
 	live := decodeService(t, seedRichService("shop", "api"))
 	desired := exportService("shop", *live)
 	desired.Port = 9090
@@ -320,6 +327,7 @@ func TestServiceDiff_PatchOnlyCarriesChangedFieldsAndPreservesCROnly(t *testing.
 // An omitted placement means "project default" (Clear), not an
 // explicit empty override.
 func TestServiceDiff_OmittedPlacementClearsOverride(t *testing.T) {
+	t.Parallel()
 	live := decodeService(t, seedRichService("shop", "api"))
 	d := exportService("shop", *live)
 	d.Placement = nil
@@ -335,6 +343,7 @@ func TestServiceDiff_OmittedPlacementClearsOverride(t *testing.T) {
 // Apply driven by a PlanFor plan: unchanged services get no writes at
 // all; a changed one gets only its changed fields.
 func TestApply_UsesPlannedMinimalPatch(t *testing.T) {
+	t.Parallel()
 	k, ns := fakeKube(t, seedProject("shop"), seedRichService("shop", "api"), seedBareService("shop", "worker"))
 	f, _ := exportAndPlan(t, k, ns, "shop")
 	for i := range f.Services {
@@ -367,6 +376,7 @@ func TestApply_UsesPlannedMinimalPatch(t *testing.T) {
 // nothing else differs, and a service-ref env var that resolves to the
 // literal already stored is not.
 func TestPlanFor_EnvRefsAndGenerate(t *testing.T) {
+	t.Parallel()
 	api := seedRichService("shop", "api")
 	web := typedPlanSeed(kube.GVRServices, "KusoService", "shop-web", &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop-web", Namespace: "kuso"},
@@ -409,6 +419,7 @@ func TestPlanFor_EnvRefsAndGenerate(t *testing.T) {
 // Apply never modifies an existing addon, so addon drift is reported
 // but never counted as an update.
 func TestPlanFor_AddonDriftIsReportedNotApplied(t *testing.T) {
+	t.Parallel()
 	k, ns := fakeKube(t, seedProject("shop"), seedFullAddon("shop", "db"))
 	f, _ := exportAndPlan(t, k, ns, "shop")
 	f.Addons[0].Version = "17"
@@ -426,6 +437,7 @@ func TestPlanFor_AddonDriftIsReportedNotApplied(t *testing.T) {
 }
 
 func TestPlanFor_CronDiff(t *testing.T) {
+	t.Parallel()
 	k, ns := fakeKube(t, seedProject("shop"), seedFullCron("shop", "nightly"))
 	f, _ := exportAndPlan(t, k, ns, "shop")
 	f.Crons[0].URL = "https://y"
@@ -484,6 +496,7 @@ func fakeKubeWithSecrets(t *testing.T, secs []*corev1.Secret, seeds ...planSeed)
 // branch: with no repo: (the service tracks the project's repo) was
 // dropped on create and ignored by the diff, so re-apply said "unchanged".
 func TestApply_BranchWithoutRepo(t *testing.T) {
+	t.Parallel()
 	create := serviceCreateReq(ServiceSpec{Name: "reports", Runtime: "dockerfile", Branch: "feature-csv-export"})
 	if create.Repo == nil || create.Repo.DefaultBranch != "feature-csv-export" || create.Repo.URL != "" {
 		t.Fatalf("create repo = %+v, want branch feature-csv-export on the project repo", create.Repo)
@@ -513,6 +526,7 @@ func TestApply_BranchWithoutRepo(t *testing.T) {
 // Writing a release block without rehearse turns the production rehearsal
 // gate off; the plan must say that loses something.
 func TestPlanFor_DroppingRehearseIsDestructive(t *testing.T) {
+	t.Parallel()
 	seed := seedRichService("shop", "api")
 	if err := unstructured.SetNestedField(seed.obj.Object, true, "spec", "release", "rehearse"); err != nil {
 		t.Fatal(err)

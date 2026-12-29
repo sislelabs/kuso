@@ -21,6 +21,7 @@ import (
 // build-based release-failed item reads build records, which image
 // deploys never write.
 func TestNeedsReleaseHooks_ImageDeployHeldBack(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVREnvironments: "KusoEnvironmentList", kube.GVRAddons: "KusoAddonList", kube.GVRProjects: "KusoProjectList",
 	})

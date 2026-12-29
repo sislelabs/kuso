@@ -90,6 +90,7 @@ func seedPlanCron(project, cron string) planSeed {
 }
 
 func TestPlanFor_DiffsCronsAndRoutesDeletesByPrune(t *testing.T) {
+	t.Parallel()
 	k, ns := fakeKube(t,
 		seedPlanService("shop", "old"),
 		seedPlanAddon("shop", "staledb"),
@@ -130,6 +131,7 @@ func TestPlanFor_DiffsCronsAndRoutesDeletesByPrune(t *testing.T) {
 }
 
 func TestPlanFor_PruneTrueExecutesDeletes(t *testing.T) {
+	t.Parallel()
 	k, ns := fakeKube(t,
 		seedPlanService("shop", "old"),
 		seedPlanAddon("shop", "staledb"),
@@ -155,6 +157,7 @@ func seedEnvScoped(p planSeed, labels map[string]string) planSeed {
 }
 
 func TestPlanFor_PruneSkipsEnvScopedClones(t *testing.T) {
+	t.Parallel()
 	k, ns := fakeKube(t,
 		seedPlanService("shop", "api"),
 		seedEnvScoped(seedPlanService("shop", "api-staging"), map[string]string{kube.LabelEnv: "staging"}),
@@ -196,6 +199,7 @@ func seedServiceCron(project, service, cron string) planSeed {
 }
 
 func TestPlanFor_PruneSkipsServiceCrons(t *testing.T) {
+	t.Parallel()
 	stale := seedPlanCron("shop", "stale-cron")
 	stale.obj.Object["spec"].(map[string]any)["kind"] = "http"
 	k, ns := fakeKube(t, seedServiceCron("shop", "api", "nightly"), stale)
@@ -212,6 +216,7 @@ func TestPlanFor_PruneSkipsServiceCrons(t *testing.T) {
 // AG-M1: a plan names refs that can't work, and apply refuses what they
 // would break; refs to addons the file itself declares are fine.
 func TestPlanAndApply_BadRefs(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	k, ns := fakeKube(t, seedPlanAddon("alpha", "db"), seedPlanService("alpha", "old"))
 	k.Clientset = kubefake.NewSimpleClientset(&corev1.Secret{
@@ -257,6 +262,7 @@ func TestPlanAndApply_BadRefs(t *testing.T) {
 // A broken ref the service already stores is reported but doesn't block
 // the rest of the file.
 func TestPlan_StoredBrokenRefOnlyWarns(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	k, ns := fakeKube(t, typedPlanSeed(kube.GVRServices, "KusoService", "alpha-old", &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{Name: "alpha-old"},
@@ -276,6 +282,7 @@ func TestPlan_StoredBrokenRefOnlyWarns(t *testing.T) {
 // AG-M9: re-applying a file whose addon was pruned could not bring the
 // kept data back.
 func TestApply_AdoptsKeptAddonData(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	k, ns := fakeKube(t)
 	f := &File{Project: "alpha", Addons: []AddonSpec{{Name: "db", Kind: "postgres", Size: "large", StorageSize: "20Gi"}, {Name: "new", Kind: "redis"}}}

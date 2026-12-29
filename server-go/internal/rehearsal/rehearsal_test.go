@@ -202,6 +202,7 @@ func finishJob(t *testing.T, c *cluster, name string, cond batchv1.JobConditionT
 // pod reads only the copy's credentials and has no internet, the evidence
 // is recorded, and the copy goes away afterwards.
 func TestTick_DumpRehearsalEndToEnd(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	env := prodEnv([]string{"acme-web-secrets", "acme-db-conn", "acme-cache-conn"})
 	c := newCluster(t, env, addon("acme-db", "postgres"), addon("acme-cache", "redis"))
@@ -325,6 +326,7 @@ func TestTick_DumpRehearsalEndToEnd(t *testing.T) {
 // A service secret that still carries production's password would let the
 // hook write to production, so nothing is copied and it is refused.
 func TestTick_RefusesWhenAVariableStillReachesProduction(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	env := prodEnv([]string{"acme-web-secrets", "acme-db-conn"},
 		kube.KusoEnvVar{Name: "LEGACY_URL", Value: "postgres://kuso:prodpassword1@db.example/acme"})
@@ -347,6 +349,7 @@ func TestTick_RefusesWhenAVariableStillReachesProduction(t *testing.T) {
 
 // A file the hook's pod mounts is checked like a variable.
 func TestTick_RefusesWhenAFileStillReachesProduction(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	env := prodEnv([]string{"acme-web-secrets", "acme-db-conn"})
 	env.Spec.Files = []kube.KusoEnvFile{{Path: "/app/config/database.yml", Content: "url: postgres://kuso:prodpassword1@db.example/acme\n"}}
@@ -366,6 +369,7 @@ func TestTick_RefusesWhenAFileStillReachesProduction(t *testing.T) {
 
 // The gate starts a rehearsal when the image has none and waits for it.
 func TestAwait_StartsAndWaits(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	env := prodEnv([]string{"acme-db-conn"})
 	store := &memStore{}

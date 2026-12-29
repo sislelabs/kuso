@@ -1,7 +1,6 @@
 package kube
 
 import (
-	"os/exec"
 	"strings"
 	"testing"
 )
@@ -56,7 +55,7 @@ func TestKusoEnvironmentChart_IPAllowList(t *testing.T) {
 		for _, s := range sets {
 			args = append(args, "--set", s)
 		}
-		if out, err := exec.Command("helm", args...).CombinedOutput(); err == nil || !strings.Contains(string(out), "ipAllowList") {
+		if out, err := helmRun(t, args...); err == nil || !strings.Contains(string(out), "ipAllowList") {
 			t.Errorf("%v rendered: %v", sets, err)
 		}
 	}

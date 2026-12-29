@@ -12,6 +12,7 @@ import (
 // old permission set: every commit-status post 403s while doctor said
 // PASS. The installation's own permissions are the source of truth.
 func TestInstallationPermissionGaps(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`[

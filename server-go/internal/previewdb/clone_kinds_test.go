@@ -17,6 +17,7 @@ import (
 )
 
 func TestEnsurePRAddons_ClonesMySQLAndMongoEmpty(t *testing.T) {
+	t.Parallel()
 	c, dyn := newTestCloner(t, "alpha", addonCR("alpha", "sql", "mysql"), addonCR("alpha", "docs", "mongodb"),
 		addonCR("alpha", "kv", "valkey"), addonCR("alpha", "files", "s3"), addonCR("alpha", "mq", "nats"))
 	_, byOrigin, err := c.EnsurePRAddons(context.Background(), "alpha", 7, "staging")
@@ -35,6 +36,7 @@ func TestEnsurePRAddons_ClonesMySQLAndMongoEmpty(t *testing.T) {
 
 // An env with two databases runs its migrations once per image.
 func TestWatchAndMigrate_OneCloneOwnsTheHook(t *testing.T) {
+	t.Parallel()
 	clone := func(name, kind string) *kube.KusoAddon {
 		a := addonCR("alpha", name, kind)
 		a.Labels[kube.LabelEnv] = "preview-pr-7"

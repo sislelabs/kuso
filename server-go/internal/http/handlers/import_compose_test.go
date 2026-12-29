@@ -24,6 +24,7 @@ func postCompose(t *testing.T, h *ImportComposeHandler, body ComposeRequest) *ht
 }
 
 func TestImportCompose_PreviewHappyPath(t *testing.T) {
+	t.Parallel()
 	h := newComposeHandler()
 	rec := postCompose(t, h, ComposeRequest{
 		Project: "shop",
@@ -60,6 +61,7 @@ services:
 }
 
 func TestImportCompose_FlaggedWhenBuildNoRepo(t *testing.T) {
+	t.Parallel()
 	h := newComposeHandler()
 	rec := postCompose(t, h, ComposeRequest{
 		Project: "demo",
@@ -76,6 +78,7 @@ func TestImportCompose_FlaggedWhenBuildNoRepo(t *testing.T) {
 }
 
 func TestImportCompose_ReportsUnresolvedEnvFiles(t *testing.T) {
+	t.Parallel()
 	h := newComposeHandler()
 	rec := postCompose(t, h, ComposeRequest{
 		Project: "demo",
@@ -92,6 +95,7 @@ func TestImportCompose_ReportsUnresolvedEnvFiles(t *testing.T) {
 }
 
 func TestImportCompose_MissingComposeIs400(t *testing.T) {
+	t.Parallel()
 	h := newComposeHandler()
 	rec := postCompose(t, h, ComposeRequest{Project: "x"})
 	if rec.Code != http.StatusBadRequest {
@@ -100,6 +104,7 @@ func TestImportCompose_MissingComposeIs400(t *testing.T) {
 }
 
 func TestImportCompose_InvalidComposeIs400(t *testing.T) {
+	t.Parallel()
 	h := newComposeHandler()
 	rec := postCompose(t, h, ComposeRequest{Project: "x", Compose: "this: is: not: valid: compose: ::"})
 	if rec.Code != http.StatusBadRequest {
@@ -108,6 +113,7 @@ func TestImportCompose_InvalidComposeIs400(t *testing.T) {
 }
 
 func TestImportCompose_DefaultProjectName(t *testing.T) {
+	t.Parallel()
 	h := newComposeHandler()
 	rec := postCompose(t, h, ComposeRequest{
 		Compose: "services:\n  app:\n    image: nginx:1.27\n",
@@ -125,6 +131,7 @@ func TestImportCompose_DefaultProjectName(t *testing.T) {
 // CLI-11/12: values that depend on the importer's environment are reported
 // so the web preview can gate an apply the way the CLI does.
 func TestImportCompose_ReportsUnresolvedVars(t *testing.T) {
+	t.Parallel()
 	h := newComposeHandler()
 	rec := postCompose(t, h, ComposeRequest{
 		Project: "demo",

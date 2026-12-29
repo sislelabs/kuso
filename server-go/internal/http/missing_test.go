@@ -9,6 +9,7 @@ import (
 
 // An empty list for a mistyped project reads as "nothing is wrong".
 func TestReadsOfAMissingProjectAre404(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	// A viewer of every project, by their instance role.
 	owner := g.session(t, "owner", nil)
@@ -50,6 +51,7 @@ func TestReadsOfAMissingProjectAre404(t *testing.T) {
 }
 
 func TestGithubReadsSayWhenThereIsNoApp(t *testing.T) {
+	t.Parallel()
 	g, _ := personRig(t)
 	tok := g.session(t, "owner", nil)
 	if w := call(g.r, tok, http.MethodGet, "/api/github/install-url", ""); w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"configured":false`) {

@@ -65,6 +65,7 @@ func crStatus(t *testing.T, d *db.DB, id string) string {
 // request only when asked for, never with a secret in it, and is applied
 // as the approving admin, unless what it changes moved since.
 func TestChangeRequestFlow(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	editor, admin, viewer := g.session(t, "editor", nil), g.session(t, "padmin", nil), g.session(t, "viewer", nil)
 	g.writes()
@@ -178,6 +179,7 @@ func TestChangeRequestFlow(t *testing.T) {
 // its route allows, and its summary names every query and body value the
 // approval replays, so nothing runs that the admin wasn't shown.
 func TestChangeRequestShowsWhatRuns(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	editor := g.session(t, "editor", nil)
 	g.writes()
@@ -212,6 +214,7 @@ func TestChangeRequestShowsWhatRuns(t *testing.T) {
 // ?propose=1 already says proposable:false when its route or query can't
 // become a request, so the web doesn't offer a button that fails.
 func TestFirstRefusalSaysUnproposable(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	editor := g.session(t, "editor", nil)
 	g.writes()
@@ -239,6 +242,7 @@ func TestFirstRefusalSaysUnproposable(t *testing.T) {
 // request, both when the scope refuses the route outright and when the
 // handler refuses the environment. Approval replays it as the admin.
 func TestEnvLimitedTokenProposes(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	scope := func(a auth.Access) *auth.TokenScope {
 		return &auth.TokenScope{Access: a, Projects: []string{"alpha"}, Environments: []string{auth.EnvNonProduction}}
@@ -309,6 +313,7 @@ func TestEnvLimitedTokenProposes(t *testing.T) {
 // R8 Low: a proposed change the direct write would refuse is refused when
 // proposed, not stored to fail at approval.
 func TestProposalRunsTheWriteValidation(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	editor := g.session(t, "editor", nil)
 	g.writes()
@@ -327,6 +332,7 @@ func TestProposalRunsTheWriteValidation(t *testing.T) {
 // its tail out of sight is shown in full, a field the route's handler
 // doesn't read is refused, and fields past the cap are named.
 func TestChangeRequestSummaryHidesNothing(t *testing.T) {
+	t.Parallel()
 	g, d := personRigWith(t, func(deps *Deps) { deps.Notify = notify.New(deps.DB, nil, 0) })
 	if _, err := d.ExecContext(t.Context(), `TRUNCATE "ChangeRequest", "NotificationEvent"`); err != nil {
 		t.Fatal(err)
@@ -368,6 +374,7 @@ func TestChangeRequestSummaryHidesNothing(t *testing.T) {
 // A %3F in a parameter stays part of it: stored decoded, the approval
 // replayed it as a query the allowed-query list never checked.
 func TestChangeRequestKeepsThePathEscaped(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	editor, admin := g.session(t, "editor", nil), g.session(t, "padmin", nil)
 	g.writes()
@@ -395,6 +402,7 @@ func TestChangeRequestKeepsThePathEscaped(t *testing.T) {
 // A summary keeps the last of two equal keys and the handler merges both, so
 // a body with one is refused, also when it was stored before that rule.
 func TestChangeRequestRefusesRepeatedKeys(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	editor, admin := g.session(t, "editor", nil), g.session(t, "padmin", nil)
 	const body = `{"release":{"command":["evil"]},"release":{"timeoutSeconds":90}}`
@@ -420,6 +428,7 @@ func TestChangeRequestRefusesRepeatedKeys(t *testing.T) {
 // request must still go stale when a variable it names changed, and only
 // then.
 func TestChangeRequestStaleWhenItsVariableChanged(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	editor, admin := g.session(t, "editor", nil), g.session(t, "padmin", nil)
 	g.writes()
@@ -471,6 +480,7 @@ func TestChangeRequestStaleWhenItsVariableChanged(t *testing.T) {
 // A token limited to projects sees and withdraws its owner's requests in
 // those projects only.
 func TestChangeRequestsStayInsideTheTokensProjects(t *testing.T) {
+	t.Parallel()
 	g, d, _ := binRig(t)
 	requests := map[string]*db.ChangeRequest{}
 	for _, p := range []string{"alpha", "beta"} {

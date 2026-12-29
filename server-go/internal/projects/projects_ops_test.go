@@ -9,6 +9,7 @@ import (
 )
 
 func TestValidateProjectName(t *testing.T) {
+	t.Parallel()
 	good := []string{"acme", "my-app", "app123", "a"}
 	for _, n := range good {
 		if err := validateProjectName(n); err != nil {

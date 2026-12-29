@@ -202,6 +202,7 @@ func TestTickNotifiesRejectedRelease(t *testing.T) {
 // GitHub failing to serve release.json.sig is not a tampered release, and
 // must not use up the one announcement a real refusal gets.
 func TestTick_SignatureDownloadFailureIsNotARefusal(t *testing.T) {
+	t.Parallel()
 	em, sigCode := &recEmitter{}, http.StatusServiceUnavailable
 	s := &Service{Repo: "sislelabs/kuso", Current: "v0.60.0", Notify: em, settings: memSettings{}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	s.client = &http.Client{Transport: rtFunc(func(r *http.Request) (*http.Response, error) {

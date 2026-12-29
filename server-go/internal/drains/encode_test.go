@@ -32,6 +32,7 @@ func assertJSONEqual(t *testing.T, got []byte, want string) {
 }
 
 func TestEncodeGolden(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		typ   Type
@@ -84,6 +85,7 @@ func TestEncodeGolden(t *testing.T) {
 }
 
 func TestEncodeUnknownType(t *testing.T) {
+	t.Parallel()
 	if _, err := Encode("syslog", sampleLines()); err == nil {
 		t.Fatal("unknown type must error")
 	}

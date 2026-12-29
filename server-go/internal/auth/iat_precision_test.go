@@ -11,6 +11,7 @@ import (
 // arrival: the revocation watermark is stored to the microsecond, so an
 // iat truncated to the second read as issued before it.
 func TestTokenIssuedAfterWatermarkIsNotBeforeIt(t *testing.T) {
+	t.Parallel()
 	iss, err := NewIssuer("0123456789abcdef0123456789abcdef0123456789abcdef", time.Hour)
 	if err != nil {
 		t.Fatal(err)

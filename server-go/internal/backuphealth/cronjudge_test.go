@@ -38,6 +38,7 @@ func ownedJob(name string, manual bool, start time.Time, done *time.Time, ok boo
 }
 
 func TestJudgeCronJob(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	ago := func(h float64) time.Time { return now.Add(-time.Duration(h * float64(time.Hour))) }
 	ptr := func(t time.Time) *time.Time { return &t }
@@ -106,6 +107,7 @@ func TestComputeAddons_ScheduleOnUnbackedKind(t *testing.T) {
 // r5 L3: a manual run that succeeded is the last success shown, and a later
 // failed run is named, without either deciding the scheduled verdict.
 func TestJudgeCronJob_ShowsManualRuns(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	ago := func(h float64) time.Time { return now.Add(-time.Duration(h * float64(time.Hour))) }
 	cj := &batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: "a-pg-backup", CreationTimestamp: metav1.NewTime(ago(2))}}

@@ -20,6 +20,7 @@ import (
 // shouldEmit is the pure decision, split out so the restart case can be
 // tested without a kube client.
 func TestShouldEmit_SuppressesUnchangedStateAcrossRestart(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		persisted string // what a previous process recorded
@@ -80,6 +81,7 @@ func TestShouldEmit_SuppressesUnchangedStateAcrossRestart(t *testing.T) {
 // every decision test green while restoring the original bug, so
 // assert on the call graph too.
 func TestRunSeedsStateFromPersistedAnnotation(t *testing.T) {
+	t.Parallel()
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "backuphealth.go", nil, 0)
 	if err != nil {

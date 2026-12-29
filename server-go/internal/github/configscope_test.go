@@ -358,6 +358,7 @@ func TestPushScope_EveryFieldOfAnotherReposService(t *testing.T) {
 // Every field of kuso.yml has a case above, so a new field can't skip the
 // rule. Fields that can't change another repo's service are listed here.
 func TestPushScope_CasesCoverEveryField(t *testing.T) {
+	t.Parallel()
 	exempt := map[string]bool{
 		"name": true, "apiVersion": true, "project": true, "services": true,
 		// Can't change on an existing service: the plan refuses it.

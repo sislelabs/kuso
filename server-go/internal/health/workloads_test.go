@@ -25,6 +25,7 @@ func workloadPod(name, instance string, created time.Time, waiting string, ready
 }
 
 func TestBadWorkloads_GroupsByEnvAndSeesTheServingPod(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC)
 	job := workloadPod("migrate", "shop-web-production", t0, "CrashLoopBackOff", false)
 	job.OwnerReferences = []metav1.OwnerReference{{Kind: "Job", Name: "migrate"}}
@@ -57,6 +58,7 @@ func pendingPod(name, instance string, since time.Time, msg string) *corev1.Pod 
 }
 
 func TestBadWorkloads_PodNoNodeHasRoomFor(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
 	const msg = "0/3 nodes are available: 3 Insufficient memory. preemption: 0/3 nodes are available: 3 No preemption victims found for incoming pod."
 	pg := pendingPod("pg-0", "shop-pg", now.Add(-15*time.Minute), msg)

@@ -20,6 +20,7 @@ func envSeed(name string, labels map[string]string, project, service string) see
 // env list and pods for `web --env staging` 404'd because they looked for
 // a CR named lumber-web-staging.
 func TestResolveServiceEnv(t *testing.T) {
+	t.Parallel()
 	c := fakeClient(t,
 		envSeed("lumber-web-production", map[string]string{LabelProject: "lumber", LabelService: "web", LabelEnv: "production"}, "lumber", "lumber-web"),
 		envSeed("lumber-web-staging-production", map[string]string{LabelProject: "lumber", LabelService: "web-staging", LabelEnv: "staging"}, "lumber", "lumber-web-staging"),
@@ -67,6 +68,7 @@ func TestResolveServiceEnv(t *testing.T) {
 }
 
 func TestServiceEnvRef(t *testing.T) {
+	t.Parallel()
 	c := fakeClient(t, envSeed("lumber-web-staging-production", nil, "lumber", "lumber-web-staging"))
 	e, err := c.GetKusoEnvironment(context.Background(), "kuso-lumber", "lumber-web-staging-production")
 	if err != nil {

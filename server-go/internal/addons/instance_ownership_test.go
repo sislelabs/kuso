@@ -147,6 +147,7 @@ func instanceAdd(s *Service, project, addon string) error {
 // the first project deleted its addon (the DB is kept for reattach, so no
 // CR is left to point at it; only the stamp on the DB knows the owner).
 func TestInstanceAdd_RefusesDBOwnedByAnotherProject(t *testing.T) {
+	t.Parallel()
 	p1 := uniqueProject(t)
 	p2 := p1 + "-api"
 	s, adminDSN := instancePGService(t, p1, p2)
@@ -182,6 +183,7 @@ func TestInstanceAdd_RefusesDBOwnedByAnotherProject(t *testing.T) {
 // A legacy database (provisioned before ownership markers existed) with
 // another project's live addon CR mapping to it must also be refused.
 func TestInstanceAdd_RefusesUnmarkedDBClaimedByAnotherLiveAddon(t *testing.T) {
+	t.Parallel()
 	p1 := uniqueProject(t)
 	p2 := p1 + "-api"
 	s, adminDSN := instancePGService(t, p1, p2)
@@ -214,6 +216,7 @@ func TestInstanceAdd_RefusesUnmarkedDBClaimedByAnotherLiveAddon(t *testing.T) {
 // The intended "delete keeps the DB, re-add reattaches" flow, for both a
 // DB this code provisioned and a legacy unmarked one nobody else claims.
 func TestInstanceAdd_ReattachesOwnKeptDB(t *testing.T) {
+	t.Parallel()
 	for _, legacy := range []bool{false, true} {
 		t.Run(fmt.Sprintf("legacy=%v", legacy), func(t *testing.T) {
 			p := uniqueProject(t)
@@ -249,6 +252,7 @@ func TestInstanceAdd_ReattachesOwnKeptDB(t *testing.T) {
 // live CR. Resync (and the first stamp) must adopt it, not see its own CR
 // as a competing owner.
 func TestInstanceResync_AdoptsOwnUnmarkedLiveDB(t *testing.T) {
+	t.Parallel()
 	p := uniqueProject(t)
 	s, adminDSN := instancePGService(t, p)
 	ident := pgIdentifier(p, "db")
@@ -280,6 +284,7 @@ func failAddonCreates(s *Service) {
 // re-add's CR create fails, the rollback must not drop the kept database:
 // this call didn't create it.
 func TestInstanceAdd_FailedReaddKeepsRetainedDB(t *testing.T) {
+	t.Parallel()
 	p := uniqueProject(t)
 	s, adminDSN := instancePGService(t, p)
 	ident := pgIdentifier(p, "db")
@@ -303,6 +308,7 @@ func TestInstanceAdd_FailedReaddKeepsRetainedDB(t *testing.T) {
 
 // The rollback still cleans up a database the failed add itself created.
 func TestInstanceAdd_FailedFreshAddDropsItsOwnDB(t *testing.T) {
+	t.Parallel()
 	p := uniqueProject(t)
 	s, adminDSN := instancePGService(t, p)
 	ident := pgIdentifier(p, "db")
@@ -322,6 +328,7 @@ func TestInstanceAdd_FailedFreshAddDropsItsOwnDB(t *testing.T) {
 // both map to p_api_db), the drop must refuse rather than destroy the other
 // project's data.
 func TestInstanceCleanup_KeepsDBOwnedByAnotherProject(t *testing.T) {
+	t.Parallel()
 	p1 := uniqueProject(t)
 	p2 := p1 + "-api"
 	s, adminDSN := instancePGService(t, p1, p2)
@@ -351,6 +358,7 @@ func TestInstanceCleanup_KeepsDBOwnedByAnotherProject(t *testing.T) {
 // Running pods keep the old DATABASE_URL until restarted, so every healthy
 // addon's next new connection failed auth.
 func TestResyncInstanceAddon_KeepsWorkingCredentials(t *testing.T) {
+	t.Parallel()
 	p := uniqueProject(t)
 	s, adminDSN := instancePGService(t, p)
 	dropTestIdent(t, adminDSN, pgIdentifier(p, "db"))
@@ -372,6 +380,7 @@ func TestResyncInstanceAddon_KeepsWorkingCredentials(t *testing.T) {
 // DB-2: resync must keep a tenant's pooled/direct mode. Re-deriving it
 // flipped pooled tenants to direct and restarted every consumer.
 func TestResyncInstanceAddon_KeepsPoolingMode(t *testing.T) {
+	t.Parallel()
 	p := uniqueProject(t)
 	s, adminDSN := instancePGService(t, p)
 	dropTestIdent(t, adminDSN, pgIdentifier(p, "db"))

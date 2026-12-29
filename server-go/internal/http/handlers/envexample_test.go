@@ -99,6 +99,7 @@ func TestEnvExample_RequiresProjectAccess(t *testing.T) {
 // an editor action (same gate as writing env vars). PG-backed: the
 // viewer/editor distinction needs real grants.
 func TestEnvExample_ViewerForbiddenEditorAllowed(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	for _, u := range []string{"envex-viewer", "envex-editor"} {

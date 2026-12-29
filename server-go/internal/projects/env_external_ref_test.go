@@ -15,6 +15,7 @@ import (
 // isolated staging env would therefore run, and migrate, against the
 // production database. AddEnvironment must refuse before provisioning anything.
 func TestAddEnvironment_RefusesExplicitRefToUnclonedAddon(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t,
 		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
 		seedService("alpha", "api", kube.KusoServiceSpec{

@@ -81,6 +81,7 @@ func execBranchRouter(t *testing.T, d *db.DB) http.Handler {
 // project's default repo, a new environment, an env-group branch, or a
 // revert of one) took only the editor role.
 func TestBranchChoicesNeedProjectAdmin(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed-branch", "p1", db.ProjectRoleEditor)
 	editor := &auth.Claims{UserID: "ed-branch", Username: "ed"}
@@ -130,6 +131,7 @@ func TestBranchChoicesNeedProjectAdmin(t *testing.T) {
 // S-7: a project settings change must leave a row in the audit chain, with
 // what changed and without the repo's deploy token.
 func TestAudit_ProjectUpdateAndEnvironmentBranch(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	r := execBranchRouter(t, d)
 	if rr := auditDo(t, r, auditAdmin, http.MethodPatch, "/api/projects/p1",

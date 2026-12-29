@@ -74,6 +74,7 @@ func TestMaskConnValues_SortedMaskedList(t *testing.T) {
 // Masked reads must not audit (the overview polls them); a per-key reveal
 // must audit exactly once and name the key, never the value.
 func TestAddonSecret_MaskedNotAuditedKeyAudited(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "pa", "p1", db.ProjectRoleAdmin)
 

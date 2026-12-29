@@ -17,6 +17,7 @@ import (
 // A purge must not report success while data is left: whichever of its steps
 // fails, the error says so, and the purge can be run again.
 func TestDeleteWith_PurgeReportsWhatIsLeft(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, c := range []struct{ verb, resource string }{
 		{"list", "persistentvolumeclaims"}, {"delete", "persistentvolumeclaims"}, {"delete", "secrets"}, {"get", "secrets"},
@@ -64,6 +65,7 @@ func TestDeleteWith_PurgeReportsWhatIsLeft(t *testing.T) {
 // With the shared server out of reach the purge deletes nothing, so it can be
 // tried again while kuso still knows where the database is.
 func TestDeleteWith_PurgeInstanceServerDown(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t, seedProj("alpha"), typedSeed(kube.GVRAddons, "KusoAddon", &kube.KusoAddon{
 		ObjectMeta: metav1.ObjectMeta{Name: "alpha-db", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "alpha"}},
@@ -84,6 +86,7 @@ func TestDeleteWith_PurgeInstanceServerDown(t *testing.T) {
 // A tenant deleted with its data kept: purging it later, alone or with its
 // project, drops the database and not just the Secret that names it.
 func TestPurge_RetainedInstanceDatabase(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, how := range []string{"addon", "project"} {
 		t.Run(how, func(t *testing.T) {
@@ -119,6 +122,7 @@ func TestPurge_RetainedInstanceDatabase(t *testing.T) {
 
 // The teardown of a clone says when its database was left on the server.
 func TestCleanupInstanceAddon_ReportsFailure(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t, seedProj("alpha"), typedSeed(kube.GVRAddons, "KusoAddon", &kube.KusoAddon{
 		ObjectMeta: metav1.ObjectMeta{Name: "alpha-db-staging", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "alpha", kube.LabelEnv: "staging"}},

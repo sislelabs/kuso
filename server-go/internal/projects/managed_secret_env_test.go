@@ -12,6 +12,7 @@ import (
 )
 
 func TestMergeManagedSecretKeys(t *testing.T) {
+	t.Parallel()
 	// spec.envVars already has a literal + a secretKeyRef against the
 	// managed secret (DATABASE_URL-style). The managed secret also holds
 	// two orphaned keys with no matching envVars entry.
@@ -61,6 +62,7 @@ func TestMergeManagedSecretKeys(t *testing.T) {
 }
 
 func TestMergeManagedSecretKeys_NoSecret(t *testing.T) {
+	t.Parallel()
 	existing := []kube.KusoEnvVar{{Name: "A", Value: "1"}}
 	got := mergeManagedSecretKeys(existing, "svc-secrets", nil)
 	if len(got) != 1 {
@@ -110,6 +112,7 @@ func TestGetEnv_SurfacesManagedSecretKeys(t *testing.T) {
 // spec.envVars entry of the same name, which k8s gives precedence over
 // envFrom, so the addon Secret is never written).
 func TestMergeAddonSecretKeys_SurfacesAndOverrides(t *testing.T) {
+	t.Parallel()
 	keys := []string{"DATABASE_URL", "POSTGRES_PASSWORD", "POOLER_URL"}
 
 	// Nothing set yet: every addon key surfaces, tagged with its addon.
@@ -150,6 +153,7 @@ func TestMergeAddonSecretKeys_SurfacesAndOverrides(t *testing.T) {
 // TestAddonConnSecretNames maps <addon>-conn mounts to their short names and
 // ignores the kuso-managed <svc>-secrets mounts (those are a different path).
 func TestAddonConnSecretNames(t *testing.T) {
+	t.Parallel()
 	got := addonConnSecretNames(
 		[]string{"willow-db-conn", "willow-sites-conn", "willow-willow-secrets", "willow-willow-production-secrets"},
 		"willow",

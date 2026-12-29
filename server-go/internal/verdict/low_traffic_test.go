@@ -9,6 +9,7 @@ import (
 )
 
 func TestExpectLowTraffic(t *testing.T) {
+	t.Parallel()
 	window := 2 * time.Minute
 	for name, c := range map[string]struct {
 		log    bool
@@ -29,6 +30,7 @@ func TestExpectLowTraffic(t *testing.T) {
 }
 
 func TestWatcherMarksAQuietRolloutWhileWatching(t *testing.T) {
+	t.Parallel()
 	for name, c := range map[string]struct {
 		perHr int
 		want  bool

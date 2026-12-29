@@ -14,6 +14,7 @@ import (
 )
 
 func TestBuildkitHostDialsTheProjectsReadyDaemon(t *testing.T) {
+	t.Parallel()
 	daemon := func(name, ns, node, ip string, ready bool) *corev1.Pod {
 		st := corev1.ConditionTrue
 		if !ready {

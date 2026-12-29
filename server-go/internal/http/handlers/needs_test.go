@@ -37,6 +37,7 @@ func needsPod(name, instance, waiting string, ready bool) *corev1.Pod {
 }
 
 func TestNeedsWorkloads_OutageVersusStuckRollout(t *testing.T) {
+	t.Parallel()
 	cs := fake.NewSimpleClientset(
 		needsPod("web-new", "shop-web-production", "CrashLoopBackOff", false),
 		needsPod("web-old", "shop-web-production", "", true),
@@ -74,6 +75,7 @@ func TestNeedsWorkloads_OutageVersusStuckRollout(t *testing.T) {
 }
 
 func TestNeedsWorkloads_NoNodeHasRoom(t *testing.T) {
+	t.Parallel()
 	stuck := metav1.NewTime(time.Now().Add(-15 * time.Minute))
 	pending := func(name, instance string) *corev1.Pod {
 		p := needsPod(name, instance, "", false)
@@ -116,6 +118,7 @@ func TestNeedsWorkloads_NoNodeHasRoom(t *testing.T) {
 }
 
 func TestPreviousGoodBuild(t *testing.T) {
+	t.Parallel()
 	builds := []fixBuild{
 		{ID: "b4", Status: "failed", Branch: "main"},
 		{ID: "b3", Status: "succeeded", Branch: "main", ImageTag: "t3", LiveEnvs: []string{"production"}},
@@ -148,6 +151,7 @@ func TestPreviousGoodBuild(t *testing.T) {
 }
 
 func TestNewestConfigChangeSkipsRecords(t *testing.T) {
+	t.Parallel()
 	var revs []fixRevision
 	if err := json.Unmarshal([]byte(`[
 		{"id":"r3","createdAt":"2026-12-02T10:00:00.123Z","snapshot":{"informational":true}},
@@ -161,6 +165,7 @@ func TestNewestConfigChangeSkipsRecords(t *testing.T) {
 }
 
 func TestGrownSize(t *testing.T) {
+	t.Parallel()
 	for capBytes, want := range map[int64]string{5 << 30: "7Gi", 1 << 30: "2Gi", 20 << 30: "30Gi", (5 << 30) + 1: "9Gi"} {
 		if got := grownSize(capBytes); got != want {
 			t.Errorf("grownSize(%d) = %s, want %s", capBytes, got, want)
@@ -171,6 +176,7 @@ func TestGrownSize(t *testing.T) {
 // GET /api/needs ranks the shared snapshot for the caller; ?project=
 // narrows it to one project and drops the platform's items.
 func TestGetNeeds_RanksAndNarrows(t *testing.T) {
+	t.Parallel()
 	h := &ProjectsHandler{Logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	snap := needsSnapshot{items: []needs.Item{
 		{ID: "low:shop", Severity: needs.Low, Project: "shop"},
@@ -206,6 +212,7 @@ func TestGetNeeds_RanksAndNarrows(t *testing.T) {
 }
 
 func TestExpiresIn(t *testing.T) {
+	t.Parallel()
 	for d, want := range map[time.Duration]string{
 		23 * time.Hour:               "23 hours",
 		30 * time.Minute:             "an hour",

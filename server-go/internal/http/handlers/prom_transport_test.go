@@ -14,6 +14,7 @@ func (f roundTrip) RoundTrip(r *http.Request) (*http.Response, error) { return f
 // An unreachable Prometheus is asked once per promFailTTL, not once per
 // query of every handler.
 func TestPromTransportRemembersAnUnreachablePrometheus(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	next := error(&net.OpError{Op: "dial", Err: errors.New("no such host")})
 	tr := newPromTransport()

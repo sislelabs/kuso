@@ -11,6 +11,7 @@ import (
 // no SQL at all. Without data access a read token gets neither SQL nor
 // plain values, whoever owns it.
 func TestReadTokenRunsSQLAsItsOwner(t *testing.T) {
+	t.Parallel()
 	tenancy := func(role db.ProjectRole) db.GroupTenancy {
 		return db.GroupTenancy{ProjectMemberships: []db.ProjectMembership{{Project: "shop", Role: role}}}
 	}

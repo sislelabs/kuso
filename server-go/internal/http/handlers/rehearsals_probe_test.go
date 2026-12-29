@@ -15,6 +15,7 @@ import (
 // ISO7-L1: an outsider gets the same 403 for a service that exists and one
 // that doesn't, so the answer doesn't list p1's services.
 func TestRehearsalsCheckMembershipBeforeLookup(t *testing.T) {
+	t.Parallel()
 	f := newEnvScopeFixture(t)
 	seedUserWithProjectRole(t, f.d, "outsider", "other", db.ProjectRoleAdmin)
 	seedUserWithProjectRole(t, f.d, "member", "p1", db.ProjectRoleViewer)

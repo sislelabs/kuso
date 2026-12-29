@@ -15,6 +15,7 @@ import (
 // End-to-end: the Job + Secret informers must actually start, sync, and
 // serve — and the Secret path must serve KEYS while holding NO values.
 func TestJobAndSecretInformersServe(t *testing.T) {
+	t.Parallel()
 	cs := fake.NewSimpleClientset(
 		&batchv1.Job{ObjectMeta: metav1.ObjectMeta{
 			Name: "b1", Namespace: "kuso",

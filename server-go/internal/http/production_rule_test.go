@@ -14,6 +14,7 @@ import (
 )
 
 func TestProductionRule(t *testing.T) {
+	t.Parallel()
 	const prodCode = "production_admin_required"
 	type req struct {
 		who, method, path, body string
@@ -97,6 +98,7 @@ func TestProductionRule(t *testing.T) {
 
 // The rule follows the role and the setting as they are at each request.
 func TestProductionRuleFollowsRoleAndSetting(t *testing.T) {
+	t.Parallel()
 	g, d := personRig(t)
 	g.iss.SetProductionPolicy(d.EditorsMayEditProduction)
 	tok := g.session(t, "editor", nil)
@@ -159,6 +161,7 @@ func TestProductionRuleFollowsRoleAndSetting(t *testing.T) {
 
 // An editor who is also admin of one environment keeps that, and no more.
 func TestProductionRuleForMixedAccess(t *testing.T) {
+	t.Parallel()
 	g, d := personRig(t)
 	if err := d.CreateGroup(t.Context(), "eds", "eds", ""); err != nil {
 		t.Fatal(err)
@@ -197,6 +200,7 @@ func TestProductionRuleForMixedAccess(t *testing.T) {
 // Reverting an image takes production back to a version it ran; any other
 // revision is its configuration.
 func TestProductionRuleImageRevert(t *testing.T) {
+	t.Parallel()
 	g, d := personRig(t)
 	if _, err := d.ExecContext(t.Context(), `TRUNCATE "Revision"`); err != nil {
 		t.Fatal(err)
@@ -233,6 +237,7 @@ func TestProductionRuleImageRevert(t *testing.T) {
 // The environments of a project may split a host, which would let an editor
 // answer for a path of production's.
 func TestProductionRuleKeepsProductionHosts(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		method, path, body string
 		refused            bool

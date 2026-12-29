@@ -6,6 +6,7 @@ import (
 )
 
 func TestDetectFromFiles_DotNet(t *testing.T) {
+	t.Parallel()
 	noRead := func(string) string { return "" }
 	cases := []struct {
 		name        string
@@ -32,6 +33,7 @@ func TestDetectFromFiles_DotNet(t *testing.T) {
 // A solution layout can't build from the repo root; the reason has to
 // tell the caller which --path to use instead.
 func TestDetectFromFiles_DotNetInSubdirPointsAtPath(t *testing.T) {
+	t.Parallel()
 	got := DetectFromFiles([]string{"MyApp.sln", "MyApp/MyApp.csproj", "MyApp/Program.cs"}, func(string) string { return "" })
 	if got.Runtime != "nixpacks" || !strings.Contains(got.Reason, "--path MyApp") {
 		t.Fatalf("got runtime=%s reason=%q, want nixpacks fallback with a --path MyApp hint", got.Runtime, got.Reason)
@@ -39,6 +41,7 @@ func TestDetectFromFiles_DotNetInSubdirPointsAtPath(t *testing.T) {
 }
 
 func TestGuessNodePort(t *testing.T) {
+	t.Parallel()
 	for start, want := range map[string]int{
 		"next start -p 3001":                                     3001,
 		"next start --port=4000 -H 0.0.0.0":                      4000,

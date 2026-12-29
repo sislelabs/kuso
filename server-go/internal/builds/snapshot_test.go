@@ -20,6 +20,7 @@ func (f *fakeSnapshotter) Snapshot(ctx context.Context, ns string, env *kube.Kus
 }
 
 func TestSnapshotDecision(t *testing.T) {
+	t.Parallel()
 	env := &kube.KusoEnvironment{}
 	env.Spec.SnapshotBeforeDeploy = true
 	env.Spec.Release = &kube.KusoReleaseSpec{Command: []string{"migrate"}}
@@ -46,6 +47,7 @@ func TestSnapshotDecision(t *testing.T) {
 }
 
 func TestSnapshotInfraFailBlocks(t *testing.T) {
+	t.Parallel()
 	fs := &fakeSnapshotter{err: errors.New("s3 down")}
 	_, err := runPredeploySnapshot(context.Background(), "ns", &kube.KusoEnvironment{}, fs)
 	if err == nil {
@@ -67,6 +69,7 @@ func (g *guardRunner) ProductionDataGuard(context.Context, string, *kube.KusoEnv
 }
 
 func TestReleaseWillSkip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	e := &kube.KusoEnvironment{}
 	if !releaseWillSkip(ctx, &guardRunner{reason: "shares production db"}, "ns", e) {

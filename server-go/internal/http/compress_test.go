@@ -36,6 +36,7 @@ func jsonHandler(body string) http.Handler {
 }
 
 func TestCompressJSON_CompressesWhenClientAccepts(t *testing.T) {
+	t.Parallel()
 	body := bigJSON()
 	srv := compressJSON()(jsonHandler(body))
 
@@ -70,6 +71,7 @@ func TestCompressJSON_CompressesWhenClientAccepts(t *testing.T) {
 // A client that does not advertise gzip must get plain bytes. The kuso
 // CLI and `curl` without --compressed land here.
 func TestCompressJSON_PassesThroughWithoutAcceptEncoding(t *testing.T) {
+	t.Parallel()
 	body := bigJSON()
 	srv := compressJSON()(jsonHandler(body))
 
@@ -90,6 +92,7 @@ func TestCompressJSON_PassesThroughWithoutAcceptEncoding(t *testing.T) {
 // bytes until its window fills, so a live log tail shows nothing for a
 // long time and looks hung.
 func TestCompressJSON_SkipsStreamingPaths(t *testing.T) {
+	t.Parallel()
 	for _, path := range []string{
 		"/ws/projects/p/services/s/logs",
 		"/api/projects/p/services/s/logs/stream",
@@ -126,6 +129,7 @@ func (h *hijackableRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
 // the bug statusRecorder.Hijack was added to fix. Because /ws/ bypasses
 // the compressor entirely, the original writer must reach the handler.
 func TestCompressJSON_PreservesHijackerOnWebSocketPath(t *testing.T) {
+	t.Parallel()
 	var sawHijacker bool
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, sawHijacker = w.(http.Hijacker)
@@ -144,6 +148,7 @@ func TestCompressJSON_PreservesHijackerOnWebSocketPath(t *testing.T) {
 // Flush must reach the underlying writer for any streaming handler that
 // slips past the path check (a future SSE route on a new prefix).
 func TestCompressJSON_PreservesFlusher(t *testing.T) {
+	t.Parallel()
 	var sawFlusher bool
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, sawFlusher = w.(http.Flusher)
@@ -159,6 +164,7 @@ func TestCompressJSON_PreservesFlusher(t *testing.T) {
 }
 
 func TestIsStreamingPath(t *testing.T) {
+	t.Parallel()
 	streaming := []string{
 		"/ws/projects/p/services/s/logs",
 		"/ws/terminal",
@@ -187,6 +193,7 @@ func TestIsStreamingPath(t *testing.T) {
 // Go's mime table serves .js as "text/javascript; charset=utf-8"; the SPA
 // bundle went out uncompressed while only application/javascript was listed.
 func TestCompressJSON_CompressesTextJavascript(t *testing.T) {
+	t.Parallel()
 	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		_, _ = io.WriteString(w, strings.Repeat("function a(){return 1};", 200))

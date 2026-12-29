@@ -174,6 +174,7 @@ var fileKinds = []struct {
 }
 
 func TestBackupPrune_DeletesOnlyExpiredObjects_Docker(t *testing.T) {
+	t.Parallel()
 	docker := requireBackupImage(t)
 	now := time.Now().UTC()
 
@@ -205,6 +206,7 @@ func TestBackupPrune_DeletesOnlyExpiredObjects_Docker(t *testing.T) {
 }
 
 func TestBackupPrune_S3SnapshotPrefixes_Docker(t *testing.T) {
+	t.Parallel()
 	docker := requireBackupImage(t)
 	now := time.Now().UTC()
 	block := renderedPruneBlock(t, "s3")
@@ -228,6 +230,7 @@ func TestBackupPrune_S3SnapshotPrefixes_Docker(t *testing.T) {
 // the newest three must survive: expiring the last good copy is worse than
 // keeping a stale one.
 func TestBackupPrune_KeepsNewestThreeEvenWhenAllExpired_Docker(t *testing.T) {
+	t.Parallel()
 	docker := requireBackupImage(t)
 	now := time.Now().UTC()
 
@@ -273,6 +276,7 @@ func TestBackupPrune_KeepsNewestThreeEvenWhenAllExpired_Docker(t *testing.T) {
 // last runs used to lose every copy once those were past retention,
 // because the newest three RUN stamps all lacked its dumps.
 func TestBackupPrune_KeepsNewestThreePerTenantSeries_Docker(t *testing.T) {
+	t.Parallel()
 	docker := requireBackupImage(t)
 	now := time.Now().UTC()
 	block := renderedPruneBlock(t, "postgres")
@@ -295,6 +299,7 @@ func TestBackupPrune_KeepsNewestThreePerTenantSeries_Docker(t *testing.T) {
 // forever. Once the run listed the live databases, the series ages out
 // like any dump; a live tenant and an unknown listing keep KEEP_MIN.
 func TestBackupPrune_DroppedDatabaseSeriesAgesOut_Docker(t *testing.T) {
+	t.Parallel()
 	docker := requireBackupImage(t)
 	now := time.Now().UTC()
 	block := renderedPruneBlock(t, "postgres")
@@ -325,6 +330,7 @@ func TestBackupPrune_DroppedDatabaseSeriesAgesOut_Docker(t *testing.T) {
 // A dump of "a/b" went a path level deeper, where the prune never saw it, and
 // a "|" shifted the prune's own fields.
 func TestBackupPrune_OddDatabaseNames(t *testing.T) {
+	t.Parallel()
 	// handlers.TestSiblingDumpDB reads the same keys back.
 	live := []string{"a/b", "x|y", "100%", `q"r`, `s\t`}
 	keys := []string{"a%2Fb", "x%7Cy", "100%25", "q%22r", "s%5Ct"}
@@ -346,9 +352,7 @@ func TestBackupPrune_OddDatabaseNames(t *testing.T) {
 		"date": `case "$*" in *-d*) echo "$CUTOFF_AT" ;; *) echo 1796986800 ;; esac`,
 		"aws":  `if [ "$2" = ls ]; then printf '%s\n' "$LISTING"; elif [ "$2" = rm ]; then echo "RM $5"; else exit 1; fi`,
 	} {
-		if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testsh.Stub(t, filepath.Join(dir, name), "#!/bin/sh\n"+body+"\n")
 	}
 	cmd := pipefailShell(t, "set -euo pipefail\n"+renderedPruneBlock(t, "postgres")+`
 printf '%s\n' "$ALL_DBS" | while IFS= read -r db; do echo "KEY $(db_key "$db")"; done`)
@@ -376,6 +380,7 @@ printf '%s\n' "$ALL_DBS" | while IFS= read -r db; do echo "KEY $(db_key "$db")";
 
 // Anything short of a clean listing must delete nothing.
 func TestBackupPrune_FailsSafe_Docker(t *testing.T) {
+	t.Parallel()
 	docker := requireBackupImage(t)
 	now := time.Now().UTC()
 	var old []string

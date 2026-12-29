@@ -58,6 +58,7 @@ func TestMiddleware_SessionCookieNames(t *testing.T) {
 }
 
 func TestSetSessionCookie_NameFollowsScheme(t *testing.T) {
+	t.Parallel()
 	for _, https := range []bool{true, false} {
 		req := httptest.NewRequest(http.MethodPost, "/api/auth/login", nil)
 		if https {

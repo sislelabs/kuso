@@ -79,6 +79,7 @@ var auditAdmin = &auth.Claims{UserID: "u1", Username: "admin",
 func quietLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 func TestAudit_SharedSecretSetUnset(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed", "alpha", db.ProjectRoleEditor)
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
@@ -123,6 +124,7 @@ func (s *auditMemDrains) Put(_ context.Context, d *drains.Drain, _ string) error
 func (s *auditMemDrains) Delete(_ context.Context, id string) error { delete(s.m, id); return nil }
 
 func TestAudit_DrainCreateDelete(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	h := &DrainsHandler{Store: &auditMemDrains{m: map[string]drains.Drain{}}, Audit: &audit.Service{DB: d, Enabled: true}, Logger: quietLogger()}
 	r := chi.NewRouter()
@@ -142,6 +144,7 @@ func TestAudit_DrainCreateDelete(t *testing.T) {
 }
 
 func TestAudit_AlertRuleDeleteAndDisable(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedAlertRule(t, d, "r1", "", db.AlertKindHTTP5xxRate)
 	seedAlertRule(t, d, "r2", "", db.AlertKindHTTP5xxRate)
@@ -160,6 +163,7 @@ func TestAudit_AlertRuleDeleteAndDisable(t *testing.T) {
 }
 
 func TestAudit_UserCreateAndTokenIssue(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	if _, err := d.DB.Exec(`INSERT INTO "User" (id, username, email, password, "twoFaEnabled", "isActive", provider, "instanceRole", "createdAt", "updatedAt")
 VALUES ('u1', 'admin', 'a@b', 'h', false, true, 'local', 'admin', NOW(), NOW())`); err != nil {
@@ -194,6 +198,7 @@ VALUES ('u1', 'admin', 'a@b', 'h', false, true, 'local', 'admin', NOW(), NOW())`
 
 // OPS-9: self-minted API tokens, groups and alert channels were silent.
 func TestAudit_OwnTokenGroupAndAlertChannel(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	if _, err := d.DB.Exec(`INSERT INTO "User" (id, username, email, password, "twoFaEnabled", "isActive", provider, "instanceRole", "createdAt", "updatedAt")
 VALUES ('u1', 'admin', 'a@b', 'h', false, true, 'local', 'admin', NOW(), NOW())`); err != nil {
@@ -241,6 +246,7 @@ VALUES ('u1', 'admin', 'a@b', 'h', false, true, 'local', 'admin', NOW(), NOW())`
 // OPS-6: node label edits steer every pinned workload and used to leave
 // no audit row.
 func TestAudit_NodeLabels(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	cs := kubefake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1"}})
 	r := chi.NewRouter()
@@ -252,6 +258,7 @@ func TestAudit_NodeLabels(t *testing.T) {
 }
 
 func TestAudit_ServiceSecurityContextPatch(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	a := &audit.Service{DB: d, Enabled: true}
 	h := &ProjectsHandler{Svc: &execGateFakeSvc{}, DB: d, Audit: a, Logger: quietLogger(), Namespace: "kuso"}

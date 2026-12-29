@@ -33,6 +33,7 @@ func seedMigratedEnv(project, service, scope string, from []string, vars ...kube
 // R1: a service-level `kuso env set` attaches the service's managed Secret
 // to its envs. A relabelled staging env must not get production's.
 func TestAttachServiceSecret_SkipsEnvsWhoseManagedSecretsExcludeIt(t *testing.T) {
+	t.Parallel()
 	stagingFrom := []string{"alpha-web-staging-secrets", "alpha-web-staging-staging-secrets"}
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
@@ -60,6 +61,7 @@ func TestAttachServiceSecret_SkipsEnvsWhoseManagedSecretsExcludeIt(t *testing.T)
 // R2: a cron of the base service scoped to staging follows the staging env,
 // never production, and a legacy copy's cron keeps following its copy.
 func TestRefreshServiceCrons_FollowsTheCronsEnvScope(t *testing.T) {
+	t.Parallel()
 	prodFrom := []string{"alpha-db-conn", "alpha-web-secrets"}
 	stagingFrom := []string{"alpha-db-staging-conn", "alpha-web-staging-secrets"}
 	prod := seedEnvSpec("alpha", "web", "production", "alpha-web-production", kube.KusoEnvironmentSpec{Kind: "production", EnvFromSecrets: prodFrom})
@@ -95,6 +97,7 @@ func TestRefreshServiceCrons_FollowsTheCronsEnvScope(t *testing.T) {
 // A legacy env-group copy's cron (spec.service = the copy, envScope = the
 // group) keeps following the copy's env, as before.
 func TestRefreshServiceCrons_LegacyCopyUnchanged(t *testing.T) {
+	t.Parallel()
 	copyFrom := []string{"alpha-db-staging-conn", "alpha-web-staging-secrets", "alpha-web-staging-staging-secrets"}
 	copyEnv := seedEnvSpec("alpha", "web-staging", "staging", "alpha-web-staging-production", kube.KusoEnvironmentSpec{Kind: "production", EnvFromSecrets: copyFrom})
 	s := fakeService(t,
@@ -120,6 +123,7 @@ func TestRefreshServiceCrons_LegacyCopyUnchanged(t *testing.T) {
 // sibling named "<p>-api-staging-production" is reached; one without a
 // staging env yet gets the name its env will have.
 func TestRescopeServiceRefLiterals_UsesSiblingEnvByLabel(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedMigratedEnv("alpha", "api", "staging", nil),
@@ -157,6 +161,7 @@ func TestRescopeServiceRefLiterals_UsesSiblingEnvByLabel(t *testing.T) {
 // pre-production is a named env; a migrated env keeps its group host by
 // annotation; a legacy copy is recognised as its service's home env.
 func TestWebHostForEnv_SchemeByIdentityNotNameSuffix(t *testing.T) {
+	t.Parallel()
 	mk := func(name, svc, label string, ann map[string]string) *kube.KusoEnvironment {
 		return &kube.KusoEnvironment{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{labelEnv: label}, Annotations: ann},
@@ -182,6 +187,7 @@ func TestWebHostForEnv_SchemeByIdentityNotNameSuffix(t *testing.T) {
 }
 
 func TestMissingSiblingWarnings_FindsMigratedSiblingByLabel(t *testing.T) {
+	t.Parallel()
 	ref := ExpandServiceKey(ServiceRef{FQN: "alpha-api", NS: "kuso"}, "URL")
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
@@ -199,6 +205,7 @@ func TestMissingSiblingWarnings_FindsMigratedSiblingByLabel(t *testing.T) {
 }
 
 func TestPreviewPRNumberOf_ReadsTheLabelOfTheCR(t *testing.T) {
+	t.Parallel()
 	named := &kube.KusoEnvironment{ObjectMeta: metav1.ObjectMeta{Name: "p-web-pr-7", Labels: map[string]string{labelEnv: "pr-7"}}}
 	if got := previewPRNumberOf(named, named.Name, "p-web"); got != "" {
 		t.Errorf("a named env read as PR %q", got)

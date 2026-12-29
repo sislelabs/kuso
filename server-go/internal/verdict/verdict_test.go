@@ -13,6 +13,7 @@ func traffic(req, errs float64, p95 int64) Traffic {
 }
 
 func TestDecide(t *testing.T) {
+	t.Parallel()
 	steady := Signals{RequestLog: true, Window: 2 * time.Minute, Baseline: traffic(600, 1, 120), Current: traffic(200, 0, 130)}
 	with := func(f func(*Signals)) Signals {
 		s := steady
@@ -71,6 +72,7 @@ func TestDecide(t *testing.T) {
 }
 
 func TestEstimate(t *testing.T) {
+	t.Parallel()
 	var rows []db.RequestSample
 	for range 90 {
 		rows = append(rows, db.RequestSample{Status: 200, DurationMs: 10, Sampled: true})
@@ -93,6 +95,7 @@ func TestEstimate(t *testing.T) {
 }
 
 func TestRollbackCommandKeepsTheEnv(t *testing.T) {
+	t.Parallel()
 	if got := RollbackCommand("shop", "web", "staging", false); got != "kuso revision undo shop web --env staging" {
 		t.Fatal(got)
 	}

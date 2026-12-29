@@ -21,6 +21,7 @@ func buildCheckResult(state string) builds.BuildCheckResult {
 }
 
 func TestBumpBuildChecks_GreenTriggersRenovate(t *testing.T) {
+	t.Parallel()
 	tr, em := &fakeTrigger{calls: make(chan string, 4)}, &fakeEmitter{}
 	r := &bumpBuildChecks{logger: slog.New(slog.DiscardHandler), notify: em}
 	r.setDeps(tr)
@@ -39,6 +40,7 @@ func TestBumpBuildChecks_GreenTriggersRenovate(t *testing.T) {
 }
 
 func TestBumpBuildChecks_RedEmitsFailing(t *testing.T) {
+	t.Parallel()
 	tr, em := &fakeTrigger{calls: make(chan string, 4)}, &fakeEmitter{}
 	r := &bumpBuildChecks{logger: slog.New(slog.DiscardHandler), notify: em}
 	r.setDeps(tr)
@@ -74,6 +76,7 @@ func (f *fakeFeed) EmitIfOpen(_ context.Context, _ notify.EventType, ends func(d
 // Renovate rebases a broken branch again and again: one warning, then
 // silence until the branch is green.
 func TestBumpBuildChecks_WarnsOncePerBranch(t *testing.T) {
+	t.Parallel()
 	feed := &fakeFeed{}
 	r := &bumpBuildChecks{logger: slog.New(slog.DiscardHandler), notify: feed}
 	red := buildCheckResult("failure")
@@ -109,6 +112,7 @@ func TestBumpBuildChecks_WarnsOncePerBranch(t *testing.T) {
 // The poller and the deps worker can be led by different replicas; a green
 // check there queues the run on the Kuso CR for the worker's leader.
 func TestBumpBuildChecks_GreenWithoutLocalWorkerQueuesRun(t *testing.T) {
+	t.Parallel()
 	got := make(chan string, 1)
 	r := &bumpBuildChecks{logger: slog.New(slog.DiscardHandler), requestRun: func(_ context.Context, project, service string) error {
 		got <- project + "/" + service
@@ -126,6 +130,7 @@ func TestBumpBuildChecks_GreenWithoutLocalWorkerQueuesRun(t *testing.T) {
 }
 
 func TestBumpBuildChecks_NoDepsWorker(t *testing.T) {
+	t.Parallel()
 	r := &bumpBuildChecks{logger: slog.New(slog.DiscardHandler)}
 	r.react(buildCheckResult("success"))
 	r.react(buildCheckResult("failure"))
@@ -134,6 +139,7 @@ func TestBumpBuildChecks_NoDepsWorker(t *testing.T) {
 // Build-checked repos never automerge majors, so a green one must not
 // re-run Renovate, locally or through the Kuso CR.
 func TestBumpBuildChecks_GreenMajorTriggersNothing(t *testing.T) {
+	t.Parallel()
 	tr := &fakeTrigger{calls: make(chan string, 4)}
 	queued := make(chan string, 1)
 	r := &bumpBuildChecks{logger: slog.New(slog.DiscardHandler), requestRun: func(_ context.Context, project, service string) error {

@@ -58,6 +58,7 @@ func costRig(t *testing.T) *ProjectsHandler {
 }
 
 func TestPlanCost_LinesForWhatChanges(t *testing.T) {
+	t.Parallel()
 	h := costRig(t)
 	two := 2
 	f := &spec.File{Project: "shop",
@@ -89,6 +90,7 @@ func TestPlanCost_LinesForWhatChanges(t *testing.T) {
 }
 
 func TestPlanCost_ReadsResourcesAndCountsWhatStays(t *testing.T) {
+	t.Parallel()
 	h := costRig(t)
 	three := 3
 	f := &spec.File{Project: "shop", Services: []spec.ServiceSpec{{Name: "big", Scale: &spec.ScaleSpec{Min: &three},
@@ -109,6 +111,7 @@ func TestPlanCost_ReadsResourcesAndCountsWhatStays(t *testing.T) {
 }
 
 func TestProjectCost_PerEnvAndAddon(t *testing.T) {
+	t.Parallel()
 	h := costRig(t)
 	r := httptest.NewRequest(http.MethodGet, "/api/projects/shop/cost", nil)
 	rc := chi.NewRouteContext()

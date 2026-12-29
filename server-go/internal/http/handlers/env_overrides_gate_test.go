@@ -13,6 +13,7 @@ import (
 // command or release hook runs code with them; the overrides route takes
 // the service PATCH's exec gate and env-limited network rule.
 func TestEnvOverridesTakeServicePatchRules(t *testing.T) {
+	t.Parallel()
 	f := newEnvScopeFixture(t)
 	seedUserWithProjectRole(t, f.d, "ed-ovr", "p1", db.ProjectRoleEditor)
 	editor := &auth.Claims{UserID: "ed-ovr", Username: "ed"}

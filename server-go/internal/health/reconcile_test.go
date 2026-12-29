@@ -30,6 +30,7 @@ func addonPod(reason string) *corev1.Pod {
 }
 
 func TestAddonCrashRecovers(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	h.tick(t, addonPod("CrashLoopBackOff"))
 	for range healthyTicks {
@@ -41,6 +42,7 @@ func TestAddonCrashRecovers(t *testing.T) {
 }
 
 func TestCrashAlertAndRecoveryAreRetriedUntilRecorded(t *testing.T) {
+	t.Parallel()
 	for name, pod := range map[string]func(string) *corev1.Pod{
 		"service": func(r string) *corev1.Pod { return svcPod("a", r) }, "addon": addonPod,
 	} {
@@ -130,6 +132,7 @@ func openRow(id int64, typ notify.EventType, project, service string, extra map[
 }
 
 func TestEventsAboutDeletedThingsClose(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	dyn := shopCluster(t, h)
 	fresh := openRow(20, notify.EventBuildFailed, "shop", "api", map[string]string{"env": "preview-pr-9"})
@@ -168,6 +171,7 @@ func TestEventsAboutDeletedThingsClose(t *testing.T) {
 }
 
 func TestCrashEventsNobodyTracksClose(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	shopCluster(t, h)
 	env := map[string]string{"env": "production"}
@@ -204,6 +208,7 @@ func TestCrashEventsNobodyTracksClose(t *testing.T) {
 }
 
 func TestPlatformEventsNobodyTracksClose(t *testing.T) {
+	t.Parallel()
 	h := newCrashHarness(t)
 	shopCluster(t, h)
 	feed := &fakeFeed{closed: map[int64]string{}, open: []db.NotificationEvent{

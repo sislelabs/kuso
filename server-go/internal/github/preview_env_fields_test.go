@@ -88,6 +88,7 @@ var previewExcludedFields = map[string]string{
 // is invisible to a test that only inspects the constructed object for
 // fields it already knows to look at.
 func TestPreviewEnvLiteralCoversServiceDerivedFields(t *testing.T) {
+	t.Parallel()
 	fset := token.NewFileSet()
 	f, err := parser.ParseFile(fset, "dispatcher.go", nil, 0)
 	if err != nil {
@@ -153,6 +154,7 @@ func TestPreviewEnvLiteralCoversServiceDerivedFields(t *testing.T) {
 // hand-maintained slice and has the same blind spot; this one reflects
 // over the struct so a new field fails the build instead.
 func TestPreviewFieldListsCoverServiceSpec(t *testing.T) {
+	t.Parallel()
 	svcT := reflect.TypeOf(kube.KusoServiceSpec{})
 	envT := reflect.TypeOf(kube.KusoEnvironmentSpec{})
 

@@ -42,6 +42,7 @@ func keysAdminReq(method, target string, body []byte) *http.Request {
 // Secret so the chart adopts it rather than minting a new key.
 // (Fake clientset: RBAC is not exercised here.)
 func TestBackupKeys_ExportStampsAndImportRestores(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := kubefake.NewSimpleClientset(
 		keySecret("kuso", "kuso-instance-pg-backup-key", "k-inst"),
@@ -123,6 +124,7 @@ func TestBackupKeys_ExportStampsAndImportRestores(t *testing.T) {
 }
 
 func TestBackupKeys_RequireAdmin(t *testing.T) {
+	t.Parallel()
 	h := NewBackupHandler(nil, &kube.Client{Clientset: kubefake.NewSimpleClientset()}, "kuso", slog.Default())
 	req := httptest.NewRequest(http.MethodGet, "/api/admin/backup/keys", nil)
 	req = req.WithContext(auth.WithClaimsForTest(req.Context(), &auth.Claims{UserID: "u2"}))

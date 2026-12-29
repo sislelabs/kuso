@@ -14,6 +14,7 @@ import (
 // addon it doesn't mount, from before the rule, is dropped the way the mount
 // would be. Environments that share production keep theirs.
 func TestHealProductionConnRefs(t *testing.T) {
+	t.Parallel()
 	ref := []kube.KusoEnvVar{
 		{Name: "CH_URL", ValueFrom: map[string]any{"secretKeyRef": map[string]any{"name": "alpha-ch-conn", "key": "URL"}}},
 		{Name: "PLAIN", Value: "x"},

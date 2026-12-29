@@ -18,6 +18,7 @@ import (
 // ("looked up \"db-staging\"") stayed in the server log, invisible to the
 // person who made the typo.
 func TestFail_UnknownVarRefIsClientError(t *testing.T) {
+	t.Parallel()
 	h := &ProjectsHandler{Logger: slog.Default()}
 	rec := httptest.NewRecorder()
 
@@ -37,6 +38,7 @@ func TestFail_UnknownVarRefIsClientError(t *testing.T) {
 
 // Genuine internal failures must still be 500 with an opaque body.
 func TestFail_UnknownErrorStaysInternal(t *testing.T) {
+	t.Parallel()
 	h := &ProjectsHandler{Logger: slog.Default()}
 	rec := httptest.NewRecorder()
 
@@ -53,6 +55,7 @@ func TestFail_UnknownErrorStaysInternal(t *testing.T) {
 // Saved but not on every env yet: the caller must hear it, without the kube
 // detail.
 func TestFail_PropagationPendingTellsTheCaller(t *testing.T) {
+	t.Parallel()
 	h := &ProjectsHandler{Logger: slog.Default()}
 	rec := httptest.NewRecorder()
 	h.fail(rec, "patch service", fmt.Errorf("%w: update env alpha-web-production: 409", projects.ErrPropagationPending))
@@ -63,6 +66,7 @@ func TestFail_PropagationPendingTellsTheCaller(t *testing.T) {
 
 // A write the apiserver didn't answer in time is not a save.
 func TestFail_TimedOutSaveSaysNotSaved(t *testing.T) {
+	t.Parallel()
 	log := slog.New(slog.DiscardHandler)
 	err := fmt.Errorf("update service: %w", context.DeadlineExceeded)
 	for name, fail := range map[string]func(http.ResponseWriter, string, error){

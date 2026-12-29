@@ -6,21 +6,22 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"kuso/server/internal/testsh"
 )
 
 // The scripts run under pipefail: with `tar --version | grep -q`, a tar that
 // writes its banner in pieces died of SIGPIPE when grep had left, and a good
 // image was refused about once in 80 runs.
 func TestVolumeScripts_TarBannerInPieces(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")
 	}
 	bin := t.TempDir()
 	tar := "#!/bin/sh\necho 'tar (GNU tar) 1.35'\nsleep 0.3\necho 'License GPLv3+' || exit 1\n"
-	if err := os.WriteFile(filepath.Join(bin, "tar"), []byte(tar), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testsh.Stub(t, filepath.Join(bin, "tar"), tar)
 	for _, name := range []string{"volume-backup.sh", "volume-restore.sh"} {
 		raw, err := os.ReadFile(filepath.Join("scripts", name))
 		if err != nil {
@@ -41,6 +42,7 @@ func TestVolumeScripts_TarBannerInPieces(t *testing.T) {
 // An endpoint error that merely contains "404" (a port, a key) was read as a
 // backup without a manifest, and the restore gave up without a retry.
 func TestVolumeRestore_OnlyA404MeansNoManifest(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")
@@ -54,15 +56,14 @@ func TestVolumeRestore_OnlyA404MeansNoManifest(t *testing.T) {
 		"no such object":      {"fatal error: An error occurred (404) when calling the HeadObject operation: Key \"k.manifest.json\" does not exist", "has no manifest"},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			for stub, body := range map[string]string{
 				"tar":   "echo 'tar (GNU tar) 1.35'",
 				"sleep": "exit 0",
 				"aws":   "printf '%s\\n' \"$AWS_ERR\" >&2; exit 1",
 			} {
-				if err := os.WriteFile(filepath.Join(dir, stub), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-					t.Fatal(err)
-				}
+				testsh.Stub(t, filepath.Join(dir, stub), "#!/bin/sh\n"+body+"\n")
 			}
 			cmd := exec.Command(bash, "-c", strings.ReplaceAll(string(raw), "/tmp/", dir+"/"))
 			cmd.Env = []string{"PATH=" + dir + ":" + os.Getenv("PATH"), "AWS_ERR=" + tc.awsErr, "BACKUP_ENCRYPTION_KEY=k", "BUCKET=b", "KEY=k", "S3_ENDPOINT=e", "VOLUME_DIR=" + t.TempDir()}

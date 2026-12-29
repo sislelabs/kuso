@@ -258,6 +258,7 @@ func TestBuildSeedJob_PodTemplateCarriesProjectLabel(t *testing.T) {
 // PG16 (SET transaction_timeout). The pipe must use the version-matched
 // client, never the bare default binaries.
 func TestBuildSeedJob_UsesVersionMatchedClient(t *testing.T) {
+	t.Parallel()
 	j := buildSeedJob("kuso", "p", "p-db", "p-db-pr-1", "", 1)
 	script := strings.Join(j.Spec.Template.Spec.Containers[0].Args, "\n")
 	for _, want := range []string{"SHOW server_version_num", `"${PG_DUMP}" --no-owner`, `| PGPASSWORD="${DST_PASSWORD}" "${PSQL}"`} {

@@ -11,6 +11,7 @@ import (
 // SEC-7: with a shared consumer wired, a ticket redeemed on one replica
 // is spent on every other; a store error refuses the ticket.
 func TestConsumeWSTicket_SharedAcrossReplicas(t *testing.T) {
+	t.Parallel()
 	var mu sync.Mutex
 	used := map[string]bool{}
 	shared := func(_ context.Context, jti string, _ time.Time) (bool, error) {

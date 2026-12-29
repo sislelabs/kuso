@@ -59,6 +59,7 @@ func renderedS3SnapshotScript(t *testing.T) string {
 // plaintext, must restore byte-identical with the key and refuse without
 // it, and a plaintext snapshot (no key) must still restore (BLOB-6).
 func TestS3Snapshot_EncryptedRoundTrip_Docker(t *testing.T) {
+	t.Parallel()
 	docker := requireBackupImage(t)
 	ensureImage(t, docker, minioImage)
 	ensureImage(t, docker, mcImage)

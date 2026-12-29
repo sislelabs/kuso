@@ -8,6 +8,7 @@ import (
 )
 
 func TestStopProject_SkipsTheRecycleBin(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	binned := seedService("p", "old", kube.KusoServiceSpec{Project: "p", Stopped: true})
 	binned.obj.SetAnnotations(map[string]string{kube.AnnInBin: "item"})

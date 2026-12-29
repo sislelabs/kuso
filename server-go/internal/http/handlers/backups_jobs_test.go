@@ -20,6 +20,7 @@ import (
 // How a restore ended stays readable after its pod is gone, and a
 // point-in-time restore is answered for by the same endpoint.
 func TestAddonJobs_OutcomeOfEveryRestore(t *testing.T) {
+	t.Parallel()
 	h := backupsHandlerWithAddons(t,
 		&kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: "alpha-pg"}, Spec: kube.KusoAddonSpec{Project: "alpha", Kind: "postgres"}},
 		&kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: "alpha-copy"}, Spec: kube.KusoAddonSpec{Project: "alpha", Kind: "postgres",
@@ -60,6 +61,7 @@ func TestAddonJobs_OutcomeOfEveryRestore(t *testing.T) {
 }
 
 func TestAddonJobs_UnschedulableBackupSaysWhy(t *testing.T) {
+	t.Parallel()
 	h := backupsHandlerWithAddons(t, &kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: "alpha-pg"}, Spec: kube.KusoAddonSpec{Project: "alpha", Kind: "postgres"}})
 	job := cronRunJob("alpha-pg-backup-1", "alpha-pg-backup", false)
 	job.Status.Active = 1
@@ -79,6 +81,7 @@ func TestAddonJobs_UnschedulableBackupSaysWhy(t *testing.T) {
 
 // A Job that gives up under OnFailure deletes its pod and the log with it.
 func TestManualBackupKeepsItsFailedPod(t *testing.T) {
+	t.Parallel()
 	j := &batchv1.Job{Spec: batchv1.JobSpec{Template: corev1.PodTemplateSpec{Spec: corev1.PodSpec{RestartPolicy: corev1.RestartPolicyOnFailure}}}}
 	if keepFailedPods(j); j.Spec.Template.Spec.RestartPolicy != corev1.RestartPolicyNever {
 		t.Error(j.Spec.Template.Spec.RestartPolicy)

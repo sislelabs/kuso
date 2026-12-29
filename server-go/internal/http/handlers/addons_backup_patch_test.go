@@ -12,6 +12,7 @@ import (
 // their setting "not stick" with no error anywhere. That happened to
 // spec.backup.bucket. Assert every field survives the hop.
 func TestAPIv1UpdateAddonBackupRoundTrip(t *testing.T) {
+	t.Parallel()
 	sched := "0 3 * * *"
 	retention := 30
 	bucket := "gadgets-backups"
@@ -47,6 +48,7 @@ func TestAPIv1UpdateAddonBackupRoundTrip(t *testing.T) {
 // an empty non-nil patch would make Update lazy-init spec.backup on an
 // addon that never asked for backups.
 func TestAPIv1UpdateAddonBackupNilStaysNil(t *testing.T) {
+	t.Parallel()
 	if got := apiv1UpdateAddonToDomain(apiv1.UpdateAddonRequest{}); got.Backup != nil {
 		t.Errorf("nil Backup became %+v", got.Backup)
 	}
@@ -55,6 +57,7 @@ func TestAPIv1UpdateAddonBackupNilStaysNil(t *testing.T) {
 // Clearing the override is "" (not nil): nil means leave alone, "" means
 // go back to the instance-wide bucket. Both must survive the mapping.
 func TestAPIv1UpdateAddonBackupClearBucket(t *testing.T) {
+	t.Parallel()
 	empty := ""
 	got := apiv1UpdateAddonToDomain(apiv1.UpdateAddonRequest{
 		Backup: &apiv1.UpdateAddonBackup{Bucket: &empty},

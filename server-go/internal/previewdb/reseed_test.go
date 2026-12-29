@@ -35,6 +35,7 @@ var prOpts = EnvAddonOpts{Kinds: []string{"postgres"}, SeedAll: true, SeedFromSc
 // ISO-4: a preview's postgres clone is never a dump of production. With no
 // seed-from env, or one without a clone of the source, it starts empty.
 func TestEnsureEnvAddons_PreviewNeverSeedsFromProduction(t *testing.T) {
+	t.Parallel()
 	for _, seedFrom := range []string{"", "production", "staging"} {
 		c, dyn := newTestCloner(t, "alpha", addonCR("alpha", "pg", "postgres"))
 		c.Namespace = "kuso"
@@ -59,6 +60,7 @@ func TestEnsureEnvAddons_PreviewNeverSeedsFromProduction(t *testing.T) {
 // It must not re-seed it: that pg_dump --clean'd the source over whatever
 // the reviewers had in the preview, once per push.
 func TestEnsureEnvAddons_ExistingCloneIsNotReseeded(t *testing.T) {
+	t.Parallel()
 	c, dyn := newTestCloner(t, "alpha", addonCR("alpha", "pg", "postgres"), existingPRClone(), stagingPGClone())
 	c.Namespace = "kuso"
 	c.Kube.Clientset = kubefake.NewSimpleClientset()
@@ -83,6 +85,7 @@ func TestEnsureEnvAddons_ExistingCloneIsNotReseeded(t *testing.T) {
 
 // --seed-from staging must dump staging's clone, not production.
 func TestEnsureEnvAddons_SeedFromScopeUsesThatEnvsClone(t *testing.T) {
+	t.Parallel()
 	staging := addonCR("alpha", "pg-staging", "postgres")
 	staging.Labels[kube.LabelEnv] = "staging"
 	staging.Annotations = map[string]string{envGroupSourceAddonAnnotation: "alpha-pg"}
@@ -104,6 +107,7 @@ func TestEnsureEnvAddons_SeedFromScopeUsesThatEnvsClone(t *testing.T) {
 // With no re-seed, the push's new image still has to be migrated against the
 // kept clone (the build poller skips release Jobs for previews).
 func TestWatchAndMigrate_MigratesOnlyOnNewImage(t *testing.T) {
+	t.Parallel()
 	env := previewEnvCR("alpha-web-pr-7", []string{"alpha-pg-pr-7-conn"}, []string{"migrate"}, "new")
 	env.Labels = map[string]string{kube.LabelEnv: "preview-pr-7"}
 	c := newFakeCloner(t, &env)
@@ -129,6 +133,7 @@ func TestWatchAndMigrate_MigratesOnlyOnNewImage(t *testing.T) {
 // and needs can say the environment runs on an empty database; the next
 // seed clears it.
 func TestEnsureEnvAddons_RecordsAFailedSeed(t *testing.T) {
+	t.Parallel()
 	c, dyn := newTestCloner(t, "alpha", addonCR("alpha", "pg", "postgres"))
 	c.Namespace = "kuso"
 	c.Kube.Clientset = kubefake.NewSimpleClientset()

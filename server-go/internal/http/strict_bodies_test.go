@@ -13,6 +13,7 @@ import (
 // A misspelled field is a 400 naming it, never a success that changed
 // nothing, and a run names one environment.
 func TestUnknownBodyFieldIsRefused(t *testing.T) {
+	t.Parallel()
 	g := newEnvScopeRig(t)
 	tok, err := g.iss.Sign(auth.Claims{UserID: "root", Permissions: []string{"settings:admin"}})
 	if err != nil {
@@ -46,6 +47,7 @@ func TestUnknownBodyFieldIsRefused(t *testing.T) {
 
 // Handlers read their own request bodies with decodeStrict.
 func TestHandlersDecodeBodiesStrictly(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob("handlers/*.go")
 	if err != nil || len(files) == 0 {
 		t.Fatal(files, err)

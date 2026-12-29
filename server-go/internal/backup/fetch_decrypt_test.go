@@ -8,12 +8,15 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"kuso/server/internal/testsh"
 )
 
 // The restore Job's s3_fetch must hand the restore the plaintext gzip for
 // both an encrypted dump and a legacy plaintext one. Runs the real shell
 // with `aws` stubbed to copy a local file.
 func TestS3FetchShellDecryptsAndPassesLegacy(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash not installed")
@@ -26,9 +29,7 @@ func TestS3FetchShellDecryptsAndPassesLegacy(t *testing.T) {
 	}
 	// aws s3 cp --endpoint-url X <src> <dst>: src is s3://bucket/<file in dir>
 	awsStub := "#!/usr/bin/env bash\nsrc=\"$5\"; cp \"" + dir + "/${src#s3://bucket/}\" \"$6\"\n"
-	if err := os.WriteFile(filepath.Join(stub, "aws"), []byte(awsStub), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testsh.Stub(t, filepath.Join(stub, "aws"), awsStub)
 
 	var gz bytes.Buffer
 	zw := gzip.NewWriter(&gz)

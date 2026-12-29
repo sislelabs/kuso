@@ -46,6 +46,7 @@ func TestFinishWrites(t *testing.T) {
 
 // The router itself must detach: the middleware is useless if unmounted.
 func TestRouterFinishesWrites(t *testing.T) {
+	t.Parallel()
 	iss, err := auth.NewIssuer("test-secret", time.Hour)
 	if err != nil {
 		t.Fatal(err)

@@ -10,6 +10,7 @@ import (
 // detect-runtime used to turn every GitHub failure into a bare 500; the
 // tree read has to carry GitHub's answer so the handler can pass it on.
 func TestListRepoTree_TagsGitHubFailures(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		status  int
@@ -42,6 +43,7 @@ func TestListRepoTree_TagsGitHubFailures(t *testing.T) {
 }
 
 func TestListRepoTree_OtherFailuresStayUntagged(t *testing.T) {
+	t.Parallel()
 	gh := fakeGH(t, func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusBadGateway)
 	})

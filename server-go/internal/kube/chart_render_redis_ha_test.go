@@ -65,6 +65,7 @@ func renderRedisHA(t *testing.T) map[string]redisHAObj {
 // master hands over before it stops, and REDIS_URL goes through a Service
 // that follows the master.
 func TestRedisHAChart_FollowsTheMaster(t *testing.T) {
+	t.Parallel()
 	objs := renderRedisHA(t)
 	sts, ok := objs["StatefulSet/test-addon"]
 	if !ok || len(sts.Spec.Template.Spec.Containers) == 0 {
@@ -115,12 +116,14 @@ func TestRedisHAChart_FollowsTheMaster(t *testing.T) {
 // never reaps: after about 26 hours no process could start in the pod, and a
 // failed save makes Redis refuse writes.
 func TestRedisHAChart_ProbeOrphansAreReaped(t *testing.T) {
+	t.Parallel()
 	if !renderRedisHA(t)["StatefulSet/test-addon"].Spec.Template.Spec.ShareProcessNamespace {
 		t.Error("redis-server is PID 1, so the probes' orphans are never reaped")
 	}
 }
 
 func TestRedisHAChart_FindMaster(t *testing.T) {
+	t.Parallel()
 	lib := renderRedisHA(t)["ConfigMap/test-addon-conf"].Data["lib.sh"]
 	if lib == "" {
 		t.Fatal("no lib.sh")
@@ -133,12 +136,8 @@ if [ "$1" = SENTINEL ]; then v=$SENTINEL_ANSWER; else eval "v=\${ROLE_$key:-}"; 
 [ -n "$v" ] || exit 1
 printf '%s\n' "$v"
 `
-	if err := os.WriteFile(filepath.Join(bin, "redis-cli"), []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "timeout"), []byte("#!/bin/bash\nshift; exec \"$@\"\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testsh.Stub(t, filepath.Join(bin, "redis-cli"), stub)
+	testsh.Stub(t, filepath.Join(bin, "timeout"), "#!/bin/bash\nshift; exec \"$@\"\n")
 	for _, tc := range []struct {
 		name, self string
 		env        []string
@@ -226,7 +225,11 @@ func writeState(t *testing.T, path, body string) {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+	if strings.HasPrefix(body, "#!") {
+		testsh.Stub(t, path, body)
+		return
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -238,6 +241,7 @@ func replicaInfo(link, offset, runID string) string {
 // A new replica answers PING while it is still empty. Counting that as Ready
 // let a roll go on to the master, and Sentinel then promoted the empty one.
 func TestRedisHAChart_ReplicaIsReadyOnceInSync(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name         string
 		self, master string
@@ -284,6 +288,7 @@ func TestRedisHAChart_ReplicaIsReadyOnceInSync(t *testing.T) {
 }
 
 func TestRedisHAChart_MasterHandsOverOnlyToAReplicaInSync(t *testing.T) {
+	t.Parallel()
 	const self = "role:master\r\nmaster_repl_offset:100\r\n"
 	entry := func(host, runID, prio string) string {
 		return "name\n" + host + "\nip\n" + host + "\nrunid\n" + runID + "\nflags\nslave\nslave-priority\n" + prio + "\n"
@@ -337,6 +342,7 @@ func TestRedisHAChart_MasterHandsOverOnlyToAReplicaInSync(t *testing.T) {
 		}, []string{pause, other, unpause}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if got := run(t, tc.files); !slices.Equal(got, tc.want) {
 				t.Errorf("log = %q\nwant  %q", got, tc.want)
 			}
@@ -347,6 +353,7 @@ func TestRedisHAChart_MasterHandsOverOnlyToAReplicaInSync(t *testing.T) {
 // With ordered start a pod whose node is gone kept every other one from being
 // recreated.
 func TestRedisHAChart_PodsStartIndependently(t *testing.T) {
+	t.Parallel()
 	var sts struct {
 		Metadata struct{ Annotations map[string]string }
 		Spec     struct {
@@ -369,6 +376,7 @@ func TestRedisHAChart_PodsStartIndependently(t *testing.T) {
 // one pod that still had the data. It must never start as an empty master:
 // that pod would sync from it and drop its copy.
 func TestRedisHAChart_EmptyPodNeverReplacesAPeersData(t *testing.T) {
+	t.Parallel()
 	const peer = "test-addon-2.test-addon"
 	for _, tc := range []struct {
 		name, dbsize, want string
@@ -382,7 +390,8 @@ func TestRedisHAChart_EmptyPodNeverReplacesAPeersData(t *testing.T) {
 		{"new cluster, peers start later", "0", "redis-server /conf/redis.conf\n", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, state, bin := redisScript(t, "ready.sh")
+			t.Parallel()
+			state := t.TempDir()
 			role := "role:slave\r\n"
 			if tc.promoted {
 				role = "role:master\r\n"
@@ -393,12 +402,31 @@ func TestRedisHAChart_EmptyPodNeverReplacesAPeersData(t *testing.T) {
 			}
 			writeState(t, filepath.Join(state, peer+up), role)
 			writeState(t, filepath.Join(state, "test-addon-1.test-addon"+up), "role:slave\r\n")
-			writeState(t, filepath.Join(bin, "redis-server"), "#!/bin/bash\necho redis-server \"$@\"\n")
-			writeState(t, filepath.Join(bin, "sleep"), "#!/bin/bash\nn=$(cat "+state+"/slept 2>/dev/null || echo 0); echo $((n+1)) > "+state+"/slept; [ $n -ne 10 ] || for f in "+state+"/*.starting; do [ ! -e $f ] || mv $f ${f%.starting}.info; done; [ $n -lt 120 ] || { echo waiting; kill $PPID; }\n")
+			// Up to 120 rounds of the wait loops, so nothing here starts a
+			// process. The peers come up in the tenth.
+			fakes := `
+S="` + state + `"; slept=0
+rcli() {
+  [ "$1" != test-addon-sentinel ] || { echo test-addon-0.test-addon; return; }
+  [ -s "$S/$1.info" ] || return 1
+  case "$3" in
+    ROLE) read -r r < "$S/$1.info"; r=${r%$'\r'}; echo "${r#role:}" ;;
+    PING) echo PONG ;;
+    DBSIZE) echo "$DBSIZE" ;;
+  esac
+}
+sleep() {
+  slept=$((slept+1))
+  [ $slept -ne 10 ] || for f in "$S"/*.starting; do [ ! -e "$f" ] || mv "$f" "${f%.starting}.info"; done
+  [ $slept -lt 120 ] || { echo waiting; exit 1; }
+}
+redis-server() { echo redis-server "$@"; exit 0; }
+exec() { "$@"; }
+`
 			objs := renderRedisHA(t)
-			script := strings.ReplaceAll(objs["StatefulSet/test-addon"].Spec.Template.Spec.Containers[0].Args[0], ". /raw/lib.sh", objs["ConfigMap/test-addon-conf"].Data["lib.sh"])
+			script := strings.ReplaceAll(objs["StatefulSet/test-addon"].Spec.Template.Spec.Containers[0].Args[0], ". /raw/lib.sh", objs["ConfigMap/test-addon-conf"].Data["lib.sh"]+fakes)
 			cmd := testsh.Command(t, strings.ReplaceAll(script, "/conf/master-gone", state+"/gone"))
-			cmd.Env = []string{"PATH=" + bin + ":/usr/bin:/bin", "HOSTNAME=test-addon-0", "REDIS_PASSWORD=x", "DBSIZE=" + tc.dbsize}
+			cmd.Env = []string{"PATH=/usr/bin:/bin", "HOSTNAME=test-addon-0", "REDIS_PASSWORD=x", "DBSIZE=" + tc.dbsize}
 			out, _ := cmd.CombinedOutput()
 			if !strings.Contains(string(out), tc.want) || (strings.HasPrefix(tc.want, "waiting") && strings.Contains(string(out), "redis-server")) {
 				t.Errorf("want %q, got:\n%s", tc.want, out)

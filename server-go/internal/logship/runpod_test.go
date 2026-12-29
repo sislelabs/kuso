@@ -15,6 +15,7 @@ import (
 // A kuso run pod is deleted seconds after it exits (spec.done), so between
 // two ticks. The pod event has to bring the reconcile forward.
 func TestRunPodShippedBeforeItIsDeleted(t *testing.T) {
+	t.Parallel()
 	logs := &fakeLogs{lines: map[string][]fakeLine{}}
 	s, cs := newTestShipper(logs)
 	tick(t, s)

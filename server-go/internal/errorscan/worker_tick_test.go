@@ -14,6 +14,7 @@ import (
 // occurrence of one group, never "failed to send order receipt" plus
 // "Python traceback (exception line not captured)".
 func TestTick_SeedWorkerOutputGroupsIntoTwoAtEveryBoundary(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	t0 := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)

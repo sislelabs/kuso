@@ -45,6 +45,7 @@ func envWithImage(name, repo, tag string) *kube.KusoEnvironment {
 // classifies CR conditions, and the CRs were fine. The registry is the only
 // thing that knows, so ask it.
 func TestClassifyEnvImage_MissingFromRegistry(t *testing.T) {
+	t.Parallel()
 	const reg = "kuso-registry.kuso.svc.cluster.local:5000"
 	env := envWithImage("gadgets-api-staging", reg+"/gadgets/api", "stage-gone")
 	prober := fakeProber{present: map[string]bool{"gadgets/api:stage-live": true}}
@@ -65,6 +66,7 @@ func TestClassifyEnvImage_MissingFromRegistry(t *testing.T) {
 }
 
 func TestClassifyEnvImage_PresentIsHealthy(t *testing.T) {
+	t.Parallel()
 	const reg = "kuso-registry.kuso.svc.cluster.local:5000"
 	env := envWithImage("gadgets-api-production", reg+"/gadgets/api", "main-live")
 	prober := fakeProber{present: map[string]bool{"gadgets/api:main-live": true}}
@@ -77,6 +79,7 @@ func TestClassifyEnvImage_PresentIsHealthy(t *testing.T) {
 // ghcr.io/... is the user's registry, and a transient probe error is not
 // evidence of a missing image.
 func TestClassifyEnvImage_SkipsExternalAndTransient(t *testing.T) {
+	t.Parallel()
 	const reg = "kuso-registry.kuso.svc.cluster.local:5000"
 	ext := envWithImage("x", "ghcr.io/acme/app", "v1")
 	if _, ok := ClassifyEnvImage(context.Background(), fakeProber{}, reg, ext); ok {

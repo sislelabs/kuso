@@ -7,6 +7,7 @@ import (
 )
 
 func TestDiffUptimeBlock(t *testing.T) {
+	t.Parallel()
 	live := &kube.KusoService{}
 	live.Spec.Uptime = &kube.KusoServiceUptime{Disabled: true, Path: "/health"}
 
@@ -44,6 +45,7 @@ func TestDiffUptimeBlock(t *testing.T) {
 }
 
 func TestExportUptimeBlock(t *testing.T) {
+	t.Parallel()
 	cr := kube.KusoService{}
 	cr.Name = "shop-web"
 	cr.Spec.Project = "shop"

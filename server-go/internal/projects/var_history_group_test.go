@@ -16,6 +16,7 @@ import (
 // CON-4: another user's change made while a batch runs is not the batch's to
 // undo.
 func TestVarHistoryGroupLeavesOthersChangesOut(t *testing.T) {
+	t.Parallel()
 	s := revisionFixture(t, kube.KusoServiceSpec{}, managedSecret("alpha", "web", map[string]string{"A_KEY": "old", "B_KEY": "old", "C_KEY": "old"}))
 	revs := captureRevisions(s)
 	ctx := context.Background()
@@ -47,6 +48,7 @@ func TestVarHistoryGroupLeavesOthersChangesOut(t *testing.T) {
 
 // A capture outside the service lock records whatever else moved meanwhile.
 func TestVarCapturesHoldTheServiceLock(t *testing.T) {
+	t.Parallel()
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)

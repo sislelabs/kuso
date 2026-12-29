@@ -43,6 +43,7 @@ func testClient(t *testing.T, srvURL string) *Client {
 // single repo being built (repository_ids/repositories), not the whole
 // installation.
 func TestMintRepoScopedToken_CarriesRepoRestriction(t *testing.T) {
+	t.Parallel()
 	var gotBody map[string]any
 	var gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -79,6 +80,7 @@ func TestMintRepoScopedToken_CarriesRepoRestriction(t *testing.T) {
 // With no repo to scope by, the mint must fail rather than fall back to an
 // installation-wide token (which would go to api.github.com, not srv).
 func TestMintRepoScopedToken_EmptyRepoRefusesInstallationWide(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("empty repo reached the token endpoint: %s", r.URL.Path)
 	}))
@@ -92,6 +94,7 @@ func TestMintRepoScopedToken_EmptyRepoRefusesInstallationWide(t *testing.T) {
 }
 
 func TestMintDepsToken_Scope(t *testing.T) {
+	t.Parallel()
 	var gotBody map[string]any
 	var gotPath string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -127,6 +130,7 @@ func TestMintDepsToken_Scope(t *testing.T) {
 }
 
 func TestMintDepsToken_RefusesUnscoped(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Errorf("unscoped mint reached the token endpoint: %s", r.URL.Path)
 	}))
@@ -145,6 +149,7 @@ func TestMintDepsToken_RefusesUnscoped(t *testing.T) {
 }
 
 func TestAppBotIdentity(t *testing.T) {
+	t.Parallel()
 	calls := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls++
@@ -177,6 +182,7 @@ func TestAppBotIdentity(t *testing.T) {
 }
 
 func TestMissingDepsPermissions(t *testing.T) {
+	t.Parallel()
 	const old = `"contents":"write","metadata":"read","pull_requests":"write","deployments":"write"`
 	for _, c := range []struct {
 		perms string
@@ -204,6 +210,7 @@ func TestMissingDepsPermissions(t *testing.T) {
 // Every permission the token asks for must be checked beforehand, or
 // GitHub refuses the token with a message that names none of them.
 func TestDepsTokenPermissionsAreAllChecked(t *testing.T) {
+	t.Parallel()
 	var body struct{ Permissions map[string]string }
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&body)
@@ -227,6 +234,7 @@ func TestDepsTokenPermissionsAreAllChecked(t *testing.T) {
 // Test clients must not reach api.github.com: the installation client and
 // its token request follow the base URL too.
 func TestInstallationClientFollowsBaseURL(t *testing.T) {
+	t.Parallel()
 	var paths []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		paths = append(paths, r.URL.Path)
@@ -248,6 +256,7 @@ func TestInstallationClientFollowsBaseURL(t *testing.T) {
 }
 
 func TestMintDepsToken_LeavesOutInaccessibleRepos(t *testing.T) {
+	t.Parallel()
 	status := http.StatusUnprocessableEntity
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var body struct{ Repositories []string }

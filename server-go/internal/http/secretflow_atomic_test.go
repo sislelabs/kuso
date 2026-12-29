@@ -112,6 +112,7 @@ func refused(code int, body string) bool {
 // and a Secret, then answered 403 production_admin_required with all three
 // still changed.
 func TestRefusedRequestPutsBackItsWrites(t *testing.T) {
+	t.Parallel()
 	_, d := personRig(t)
 	g := matrixWorld(t, d)
 	tok := g.session(t, "editor", nil)

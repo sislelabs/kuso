@@ -35,6 +35,7 @@ func agentTokenRig(t *testing.T) *envScopeRig {
 // `kuso env list` reads the shared-key subscription, so both tokens
 // `kuso setup agent` mints must be able to: key names only, never values.
 func TestAgentTokensReadSharedEnvKeyNames(t *testing.T) {
+	t.Parallel()
 	g := agentTokenRig(t)
 	read := g.token(t, auth.TokenScope{Access: auth.AccessRead, Projects: []string{"alpha"}})
 	staging := g.token(t, auth.TokenScope{Access: auth.AccessFull, Projects: []string{"alpha"}, Environments: []string{auth.EnvNonProduction}})
@@ -58,6 +59,7 @@ func TestAgentTokensReadSharedEnvKeyNames(t *testing.T) {
 // An environment made by `kuso environment create` runs as its own copy of
 // the service; GET env?env= lists the copy's variables, not only overrides.
 func TestEnvListOfEnvGroupShowsWhatItRunsWith(t *testing.T) {
+	t.Parallel()
 	g := agentTokenRig(t)
 	staging := g.token(t, auth.TokenScope{Access: auth.AccessFull, Projects: []string{"alpha"}, Environments: []string{auth.EnvNonProduction}})
 	for _, path := range []string{"web/env?env=staging", "web-staging/env?env=staging"} {
@@ -92,6 +94,7 @@ func TestEnvListOfEnvGroupShowsWhatItRunsWith(t *testing.T) {
 // own Secret. A token limited to non-production environments must not read
 // them there; a value the environment has since changed it may.
 func TestEnvLimitedTokenCannotReadCopiedProductionSecrets(t *testing.T) {
+	t.Parallel()
 	g := agentTokenRig(t)
 	markStagingCopyOfWeb(t, g)
 	if _, err := g.cs.CoreV1().Secrets("kuso").Create(t.Context(), &corev1.Secret{

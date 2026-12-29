@@ -18,6 +18,7 @@ import (
 // never with production's data; project admins anywhere, production's data
 // only when they ask for it. A refused request changes nothing.
 func TestSandboxAccess(t *testing.T) {
+	t.Parallel()
 	const base = "/api/projects/alpha/sandboxes"
 	qa := &auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa"}}
 	read := &auth.TokenScope{Access: auth.AccessRead, Projects: []string{"alpha"}}
@@ -89,6 +90,7 @@ func TestSandboxAccess(t *testing.T) {
 }
 
 func TestSandboxExecPathGetsTheLargerBodyCap(t *testing.T) {
+	t.Parallel()
 	for p, want := range map[string]bool{
 		"/api/projects/alpha/sandboxes/s1/exec":     true,
 		"/api/projects/alpha/sandboxes/s1/extend":   false,
@@ -106,6 +108,7 @@ func TestSandboxExecPathGetsTheLargerBodyCap(t *testing.T) {
 // none of production's. A project admin's token limited to qa gets no more:
 // qa's values include what it inherits from production.
 func TestEditorSandboxHoldsNoProductionData(t *testing.T) {
+	t.Parallel()
 	for _, who := range []struct {
 		user  string
 		scope *auth.TokenScope

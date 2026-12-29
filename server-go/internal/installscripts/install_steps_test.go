@@ -32,6 +32,7 @@ func section(t *testing.T, script, from, to string) string {
 // A fresh box with no DNS record, or with an IP-echo service down, used to
 // end the installer with no message: the unguarded assignment tripped set -e.
 func TestInstallerDNSPreflightExplainsItself(t *testing.T) {
+	t.Parallel()
 	block := section(t, "install.sh", "# DNS pre-flight.", "# -------- 1. k3s")
 	run := func(stubs string) (string, error) {
 		return sh(t, shStubs+stubs+"\nKUSO_DOMAIN=kuso.example.com KUSO_LE_ENV=prod\n#"+block+"\necho REACHED")
@@ -66,6 +67,7 @@ getent() { return 2; }`
 // On a re-run after CNPG rebuilt the first instance, there is no
 // kuso-postgres-1: the installer waited five minutes and warned.
 func TestInstallerWaitsForThePrimaryUnderAnyName(t *testing.T) {
+	t.Parallel()
 	block := section(t, "install.sh", "log \"waiting for kuso-postgres Cluster primary", "# Wait for the dsn-stamp Job")
 	out, err := sh(t, shStubs+`sleep() { echo SLEPT; }
 kubectl() {
@@ -83,6 +85,7 @@ log "waiting`+block)
 // Re-running with a new KUSO_ADMIN_PASSWORD used to print it as the password
 // while the old one kept working.
 func TestInstallerAdminPasswordRerun(t *testing.T) {
+	t.Parallel()
 	block := section(t, "install.sh", "# -------- 11c. admin password --------", "echo\nif [[ \"$KUSO_LE_ENV\" == \"staging\" ]]")
 	const kubectl = `kubectl() {
   echo "kubectl $*" >> "$CALLS"
@@ -133,6 +136,7 @@ func TestInstallerAdminPasswordRerun(t *testing.T) {
 // L-3: a 6Gi buildkitd limit on a 4 GB host never fires before the host
 // OOM-kills something else.
 func TestBuildkitdMemLimit(t *testing.T) {
+	t.Parallel()
 	fn := shellFunc(t, "install.sh", "buildkitd_mem_limit")
 	for _, c := range []struct{ in, want string }{
 		{"3880200Ki", "2084Mi"},            // 4 GB VPS
@@ -154,6 +158,7 @@ func TestBuildkitdMemLimit(t *testing.T) {
 // reserve, allocatable == capacity and both the buildkitd limit and the
 // "Room for apps" line counted that memory as free.
 func TestAppMemMib(t *testing.T) {
+	t.Parallel()
 	fns := shellFunc(t, "install.sh", "system_reserved_mib") + "\n" +
 		shellFunc(t, "install.sh", "mem_mib") + "\n" +
 		shellFunc(t, "install.sh", "app_mem_mib") + "\n" +
@@ -183,6 +188,7 @@ func TestAppMemMib(t *testing.T) {
 }
 
 func TestClusterHeadroomLeavesSystemReserve(t *testing.T) {
+	t.Parallel()
 	fns := shellFunc(t, "install.sh", "system_reserved_mib") + "\n" +
 		shellFunc(t, "install.sh", "mem_mib") + "\n" +
 		shellFunc(t, "install.sh", "app_mem_mib") + "\n" +
@@ -197,6 +203,7 @@ func TestClusterHeadroomLeavesSystemReserve(t *testing.T) {
 // A fresh k3s install writes the reserve as a kubelet drop-in before k3s
 // starts; an existing k3s is left alone (changing it means a restart).
 func TestFreshK3sReservesSystemMemory(t *testing.T) {
+	t.Parallel()
 	block := section(t, "install.sh", "# -------- 1. k3s", "K3S_FRESH=1")
 	drop := strings.Index(block, "/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-kuso-system-reserved.conf")
 	if drop < 0 || drop > strings.Index(block, `sh "$k3s_installer"`) {
@@ -210,6 +217,7 @@ func TestFreshK3sReservesSystemMemory(t *testing.T) {
 // install.sh's sed rewrites this exact line; reformatting it would ship
 // the 6Gi limit to every host again.
 func TestBuildkitdMemLimitLineIsRewritable(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "buildkitd.yaml"))
 	if err != nil {
 		t.Fatal(err)
@@ -225,6 +233,7 @@ func TestBuildkitdMemLimitLineIsRewritable(t *testing.T) {
 // r9h L-5: the default disk sizes add up to 48G, more than a 40GB VPS
 // has free, so a fresh install sizes them from the free disk.
 func TestDiskSizes(t *testing.T) {
+	t.Parallel()
 	fn := shellFunc(t, "install.sh", "disk_sizes")
 	for _, c := range []struct{ in, want string }{
 		{"", "16GB 20Gi 10Gi 2GB"},

@@ -25,6 +25,7 @@ var unstampedReaders = map[string]string{
 // ConfigMap matches, health has nothing left to report: a process that reads
 // its config at start would keep running with the old one.
 func TestConfigRestartsItsReaders(t *testing.T) {
+	t.Parallel()
 	ms, err := loadShipped()
 	if err != nil {
 		t.Fatal(err)

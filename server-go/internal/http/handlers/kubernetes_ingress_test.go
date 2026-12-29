@@ -40,6 +40,7 @@ func internalIP(ip string) corev1.NodeAddress {
 }
 
 func TestDeriveIngressTargets(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		svcs  []corev1.Service
@@ -93,6 +94,7 @@ func TestDeriveIngressTargets(t *testing.T) {
 
 // TestIngressTargetsJSONShape pins the wire contract the CLI and web read.
 func TestIngressTargetsJSONShape(t *testing.T) {
+	t.Parallel()
 	b, _ := json.Marshal(deriveIngressTargets(nil, nil))
 	if string(b) != `{"ips":[],"hostnames":[],"source":"none"}` {
 		t.Errorf("shape = %s", b)
@@ -100,6 +102,7 @@ func TestIngressTargetsJSONShape(t *testing.T) {
 }
 
 func TestIngressTargetsRoute(t *testing.T) {
+	t.Parallel()
 	svc := lbService(corev1.LoadBalancerIngress{IP: "203.0.113.7"})
 	svc.Namespace, svc.Name = "traefik", "traefik"
 	h := &KubernetesHandler{Kube: &kube.Client{Clientset: kubefake.NewSimpleClientset(&svc)}, Logger: slog.Default()}

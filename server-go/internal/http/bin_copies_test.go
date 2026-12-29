@@ -31,6 +31,7 @@ var stagingCopy = []struct {
 // with web's secrets, so deleting web stops it with web, a restore brings
 // it back, and a purge removes it and its environment.
 func TestDeleteServiceTakesItsEnvGroupCopies(t *testing.T) {
+	t.Parallel()
 	g, _, bin := binRig(t)
 	markStagingCopyOfWeb(t, g)
 	admin := g.session(t, "padmin", nil)
@@ -68,6 +69,7 @@ func TestDeleteServiceTakesItsEnvGroupCopies(t *testing.T) {
 // TestDeleteServiceNowTakesItsEnvGroupCopies: a delete that skips the bin
 // removes the copies too.
 func TestDeleteServiceNowTakesItsEnvGroupCopies(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	markStagingCopyOfWeb(t, g)
 	admin := g.session(t, "padmin", nil)
@@ -87,6 +89,7 @@ func TestDeleteServiceNowTakesItsEnvGroupCopies(t *testing.T) {
 // TestDeleteServiceNamesItsCopiesFirst: without withEnvironments nothing is
 // deleted, and the answer names the environment and the database that would go.
 func TestDeleteServiceNamesItsCopiesFirst(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	markStagingCopyOfWeb(t, g)
 	admin := g.session(t, "padmin", nil)

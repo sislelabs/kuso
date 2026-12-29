@@ -76,6 +76,7 @@ func backupJobEnv(t *testing.T, out string) map[string]string {
 // keys byte for byte; the default encoding turned a key with U+201B into
 // another name and failed the whole snapshot.
 func TestS3Snapshot_RcloneRemotesRaw(t *testing.T) {
+	t.Parallel()
 	remote := regexp.MustCompile(`RCLONE_CONFIG_([A-Z0-9]+)_TYPE=s3`)
 	for name, script := range map[string]string{
 		"backup":  renderedCronJobScript(t, "s3"),
@@ -96,6 +97,7 @@ func TestS3Snapshot_RcloneRemotesRaw(t *testing.T) {
 // D-3/D-4: a new mysql lets its app user create triggers with binary logging
 // on and accepts the 1G packet a restore of a large row needs.
 func TestMySQLChart_ServerFlags(t *testing.T) {
+	t.Parallel()
 	out := helmTemplateAddon(t, "mysql")
 	for _, flag := range []string{"--log-bin-trust-function-creators=1", "--max-allowed-packet=1G"} {
 		if !strings.Contains(out, `"`+flag+`"`) {
@@ -109,6 +111,7 @@ func TestMySQLChart_ServerFlags(t *testing.T) {
 // scheduled backup, and the pre-restore snapshot made from it, dump as the
 // superuser in <name>-admin.
 func TestAddonBackup_AppRoleDumpsAsAdmin(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name, kind     string
 		sets           []string

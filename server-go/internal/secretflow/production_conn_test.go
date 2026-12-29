@@ -15,6 +15,7 @@ import (
 // ISO7-M1: a mount of a production addon's conn is a new reference too, not
 // only a variable read from it.
 func TestReadsProductionConnCountsNewMounts(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRAddons: "KusoAddonList", kube.GVREnvironments: "KusoEnvironmentList",
 	})

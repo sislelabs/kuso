@@ -62,6 +62,7 @@ func addonSTS(policy appsv1.PodManagementPolicyType, annotation string) *appsv1.
 // One pod that can't start (its node is gone) keeps an ordered StatefulSet
 // from recreating any other, and the field can't be changed in place.
 func TestHealReplacesAnOrderedStatefulSetAndKeepsItsPods(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		name string
 		sts  *appsv1.StatefulSet
@@ -97,6 +98,7 @@ func TestHealReplacesAnOrderedStatefulSetAndKeepsItsPods(t *testing.T) {
 // Undoing a placement no node matched left the database Pending on the old
 // template: a StatefulSet waits for that pod to become ready first.
 func TestHealReplacesAPodThatCannotStartOnTheOldSettings(t *testing.T) {
+	t.Parallel()
 	yes := true
 	pod := func(rev string, age time.Duration, st corev1.PodStatus) *corev1.Pod {
 		l := addonLabels()
@@ -176,6 +178,7 @@ func cnpgCluster(name, primary string) map[string]any {
 // A removed node's claims are only deleted for a replica another healthy
 // member can rebuild: everything else on that node may still be recovered.
 func TestLostReplicaClaimIsDeletedOnlyWithAHealthyCopy(t *testing.T) {
+	t.Parallel()
 	pgLabels := map[string]string{labelCNPGCluster: "alpha-db", labelCNPGInstance: "alpha-db-2"}
 	redis := kube.KusoAddonSpec{Kind: "redis", HA: true}
 	pg := kube.KusoAddonSpec{Kind: "postgres", HA: true}
@@ -235,6 +238,7 @@ func TestLostReplicaClaimIsDeletedOnlyWithAHealthyCopy(t *testing.T) {
 }
 
 func TestLostClaimIsNotDeletedWhenItWasReplaced(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, cs := healService(t, kube.KusoAddonSpec{Kind: "redis", HA: true}, nil,
 		nodeClaim("data-alpha-db-0", "n1", localPath, addonLabels()), claimPod("alpha-db-1", "data-alpha-db-1", "n2", true))
@@ -255,6 +259,7 @@ func TestLostClaimIsNotDeletedWhenItWasReplaced(t *testing.T) {
 }
 
 func TestSetPlacement_RefusesToLeaveTheDataBehind(t *testing.T) {
+	t.Parallel()
 	node := func(name string) *corev1.Node {
 		return &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name}, Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}}}
 	}

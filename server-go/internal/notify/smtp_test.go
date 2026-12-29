@@ -88,6 +88,7 @@ func TestSMTPSendMail_RejectsCRLFAddresses(t *testing.T) {
 // must be refused before any dial, matching the HTTP webhook channels'
 // SSRF-safe transport. Uses the real httpx policy (no loopback relax).
 func TestSMTPSendMail_RejectsReservedIP(t *testing.T) {
+	t.Parallel()
 	// A live loopback listener proves the rejection happens at the
 	// reserved-IP check, not merely because nothing is listening.
 	host, port := hangServer(t)

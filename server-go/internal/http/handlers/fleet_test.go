@@ -69,6 +69,7 @@ func (f fleetLive) AllImages(context.Context) ([]db.VulnImage, error) {
 // The fleet endpoints answer for exactly the projects the caller may view:
 // by membership, and for a scoped token by its project limit.
 func TestFleetEndpointsFilterByAccess(t *testing.T) {
+	t.Parallel()
 	d := vulnsTestDB(t)
 	ctx := context.Background()
 	kc := fleetKube(t, "alpha", "beta")
@@ -140,6 +141,7 @@ func TestFleetEndpointsFilterByAccess(t *testing.T) {
 // A project whose counts can't be read is reported as failed, not as a
 // project without errors, and doesn't take the others down with it.
 func TestFleetErrorSummaryReportsFailedProjects(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	names := []string{"\x00unreadable"}
 	for i := range fleetSummaryChunk + 5 {

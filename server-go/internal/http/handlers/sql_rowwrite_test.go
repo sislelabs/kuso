@@ -12,6 +12,7 @@ import (
 // second-truncated timestamps a (tenant, created_at) key matched nothing, or
 // a different row that happened to sit on the whole second.
 func TestRowEditor_TimestampKeyRoundTrip(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")
@@ -73,6 +74,7 @@ func TestRowEditor_TimestampKeyRoundTrip(t *testing.T) {
 // A multi-row match (inheritance, partitioned parent) must be rolled back,
 // not reported as a 409 after the rows are already gone.
 func TestRowEditor_MultiRowWriteRolledBack(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")

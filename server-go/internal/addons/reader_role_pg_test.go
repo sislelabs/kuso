@@ -17,6 +17,7 @@ import (
 // schema included), and every write is refused on privileges, not by the
 // read-only transaction, so it holds even when a statement escapes it.
 func TestReaderRoleDDL_PG(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")

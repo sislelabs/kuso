@@ -31,6 +31,7 @@ func (r *recMinter) MintRepoPushToken(_ context.Context, _ int64, owner, repo st
 }
 
 func TestResolverMintsTokenForTheIncidentRepoOnly(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
 	svc := &unstructured.Unstructured{Object: map[string]any{
 		"apiVersion": "application.kuso.sislelabs.com/v1alpha1",
@@ -73,6 +74,7 @@ func (m *identifyingMinter) LookupRepo(context.Context, int64, string, string) (
 }
 
 func TestResolverRefusesARepositoryThatTookTheName(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClient(runtime.NewScheme())
 	for gvr, o := range map[schema.GroupVersionResource]map[string]any{
 		kube.GVRProjects: {"kind": "KusoProject", "metadata": map[string]any{"name": "shop", "namespace": "kuso"}},
@@ -101,6 +103,7 @@ func TestResolverRefusesARepositoryThatTookTheName(t *testing.T) {
 }
 
 func TestBuildAgentSecret(t *testing.T) {
+	t.Parallel()
 	in := db.Incident{ID: "inc-1", AgentToken: "iat-1"}
 	owner := metav1.OwnerReference{APIVersion: "batch/v1", Kind: "Job", Name: "j", UID: "u"}
 	inv := buildAgentSecret(in, "investigate", RepoInfo{}, "j", "kuso", owner)
@@ -120,6 +123,7 @@ func TestBuildAgentSecret(t *testing.T) {
 }
 
 func TestBuildEgressPolicy(t *testing.T) {
+	t.Parallel()
 	np := buildEgressPolicy("inc-1", "investigate", "j", "kuso", metav1.OwnerReference{UID: "u"})
 	if got := np.Spec.PodSelector.MatchLabels[labelIncident]; got != "inc-1" {
 		t.Errorf("selector incident = %q", got)
@@ -150,6 +154,7 @@ func TestBuildEgressPolicy(t *testing.T) {
 }
 
 func TestUntrustedText(t *testing.T) {
+	t.Parallel()
 	long := strings.Repeat("a", 5000) + "END"
 	got := untrustedText(long, maxLogTailBytes)
 	if len(got) > maxLogTailBytes+len("[truncated]\n") || !strings.HasSuffix(got, "END") {
@@ -165,6 +170,7 @@ func TestUntrustedText(t *testing.T) {
 // claude invocation must carry an explicit tool allowlist (the refresh
 // call needs no tools and is exempt).
 func TestEntrypointHasNoSkipPermissions(t *testing.T) {
+	t.Parallel()
 	b, err := os.ReadFile("../../../build/incident-agent/entrypoint.sh")
 	if err != nil {
 		t.Fatal(err)
@@ -190,6 +196,7 @@ func TestEntrypointHasNoSkipPermissions(t *testing.T) {
 }
 
 func TestResolverFindsTheRepoBuildsUse(t *testing.T) {
+	t.Parallel()
 	repo := map[string]any{"url": "https://github.com/acme/shop", "defaultBranch": "master"}
 	for name, tc := range map[string]struct {
 		ns            string

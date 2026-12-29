@@ -13,6 +13,7 @@ import (
 
 // An exec that finds no pod says why: no such service, asleep, or no ready pod.
 func TestExecNoPodsReason(t *testing.T) {
+	t.Parallel()
 	h, _, _ := execHandler(t, func(context.Context, remotecommand.StreamOptions) error { return nil })
 	ctx := context.Background()
 	asleep := &kube.KusoEnvironment{Spec: kube.KusoEnvironmentSpec{AutoSleep: true}}

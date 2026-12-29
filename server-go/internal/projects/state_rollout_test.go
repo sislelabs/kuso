@@ -18,6 +18,7 @@ import (
 // Deploying the fix for a crashing version: the pods still crash-looping
 // are the version being replaced.
 func TestRollupState_OldPodsCrashingDuringARollout(t *testing.T) {
+	t.Parallel()
 	const env = "alpha-web-production"
 	pod := func(name, hash string, age time.Duration, app corev1.ContainerStatus) *corev1.Pod {
 		return &corev1.Pod{

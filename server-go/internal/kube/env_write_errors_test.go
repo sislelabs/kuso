@@ -41,6 +41,7 @@ var swallowedEnvWrites = map[string]string{
 // dropped, or only logged: return it, join it into what is returned, or owe
 // it to a repair loop.
 func TestEnvWriteErrorsReachTheCaller(t *testing.T) {
+	t.Parallel()
 	var found []string
 	err := filepath.WalkDir("..", func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {

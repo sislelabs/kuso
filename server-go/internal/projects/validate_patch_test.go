@@ -10,6 +10,7 @@ import (
 
 // A min raised past the service's current max is refused without writing.
 func TestValidatePatch_ScaleAgainstCurrentSpec(t *testing.T) {
+	t.Parallel()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 8080, Scale: &kube.KusoScaleSpec{Max: 3}}),

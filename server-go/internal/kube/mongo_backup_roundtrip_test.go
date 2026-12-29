@@ -18,6 +18,7 @@ import (
 // conn user is root, so databases beside MONGO_DB, users and roles the app
 // made are part of the addon's data.
 func TestMongoBackupRestore_Docker(t *testing.T) {
+	t.Parallel()
 	for _, mongoImage := range []string{"mongo:7", "mongo:8"} {
 		t.Run(strings.ReplaceAll(mongoImage, ":", "-"), func(t *testing.T) {
 			testMongoRoundTrip(t, mongoImage)

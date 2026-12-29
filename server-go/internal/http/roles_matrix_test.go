@@ -69,6 +69,7 @@ const routeBody = `{"name":"x","key":"K","value":"v","command":["a"],"branch":"m
 //
 // A new route fails until it is put on the right side of each.
 func TestProjectRouteMinimumRoles(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	g := newEnvScopeRigDB(t, d)
 	open := false

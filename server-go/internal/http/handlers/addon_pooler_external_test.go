@@ -14,6 +14,7 @@ import (
 // addon does not exist at all.
 
 func TestApiv1AddonMappingsCarryPoolerExternalBackend(t *testing.T) {
+	t.Parallel()
 	create := apiv1CreateAddonToDomain(apiv1.CreateAddonRequest{
 		Name: "psdb", Kind: "postgres",
 		Pooler: &apiv1.AddonPoolerSpec{
@@ -42,6 +43,7 @@ func TestApiv1AddonMappingsCarryPoolerExternalBackend(t *testing.T) {
 }
 
 func TestApiv1AddonUpdateCarriesPoolerExternalBackend(t *testing.T) {
+	t.Parallel()
 	update := apiv1UpdateAddonToDomain(apiv1.UpdateAddonRequest{
 		Pooler: &apiv1.AddonPoolerPatch{
 			Enabled:         ptrTo(true),
@@ -69,6 +71,7 @@ func TestApiv1AddonUpdateCarriesPoolerExternalBackend(t *testing.T) {
 // to the chart default of 25 and flip an external-backend pooler back to
 // in-cluster.
 func TestApiv1AddonUpdatePoolerToggleLeavesOtherFieldsAlone(t *testing.T) {
+	t.Parallel()
 	var req apiv1.UpdateAddonRequest
 	if err := json.Unmarshal([]byte(`{"pooler":{"enabled":false}}`), &req); err != nil {
 		t.Fatal(err)

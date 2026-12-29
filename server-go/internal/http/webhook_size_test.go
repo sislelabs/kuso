@@ -19,6 +19,7 @@ import (
 // GitHub sends up to 25 MB. The delivery passes the router's own body cap
 // before it gets to the handler.
 func TestGithubWebhookTakesWhatGithubSends(t *testing.T) {
+	t.Parallel()
 	r := chi.NewRouter()
 	r.Use(maxBodyBytes(1 << 20))
 	h := &httphandlers.GithubHandler{Cfg: &github.Config{WebhookSecret: "s3cret"}, Logger: slog.New(slog.DiscardHandler)}

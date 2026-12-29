@@ -320,6 +320,7 @@ func TestGVRs_MatchKindNamingConvention(t *testing.T) {
 // the GC deletes it seconds after create (OwnerRefInvalidNamespace). The
 // ref is only valid — and only stamped — when child ns == project ns.
 func TestProjectOwnerRefsForChild(t *testing.T) {
+	t.Parallel()
 	t.Run("same namespace stamps the ref", func(t *testing.T) {
 		refs := ProjectOwnerRefsForChild("orchid", "uid-123", "kuso", "kuso")
 		if len(refs) != 1 {

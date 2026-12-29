@@ -97,6 +97,7 @@ func TestAddonVolumeBytes(t *testing.T) {
 // not block an upgrade, and no database that could be a live drill's (or
 // isn't a drill's) goes.
 func TestDrill_DropsDeadScratchDatabases(t *testing.T) {
+	t.Parallel()
 	psql, err := exec.LookPath("psql")
 	if err != nil {
 		t.Skip("no psql")
@@ -171,6 +172,7 @@ func TestDrill_DropsDeadScratchDatabases(t *testing.T) {
 // restore script, counts come back, the scratch database is dropped and
 // the live one is untouched; a role without CREATEDB is refused.
 func TestRestoreDrill_RoundTrip_Docker(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("KUSO_TEST_DOCKER") == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) to run it")
 	}

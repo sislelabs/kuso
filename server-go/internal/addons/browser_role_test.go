@@ -13,6 +13,7 @@ import (
 // are the payload shapes that previously would have escaped the
 // GRANT ... ON DATABASE "%s" interpolation.
 func TestValidDatabaseName(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		in   string
@@ -72,6 +73,7 @@ func make63() []byte {
 // (the home namespace deliberately has none, so buildkitd can run
 // privileged) that reaches node compromise from a project-editor role.
 func TestValidateStorageSize(t *testing.T) {
+	t.Parallel()
 	valid := []string{
 		"", // optional — the chart derives it from the t-shirt size
 		"10Gi",
@@ -117,6 +119,7 @@ func TestValidateStorageSize(t *testing.T) {
 }
 
 func TestValidateResources_RequestAboveLimit(t *testing.T) {
+	t.Parallel()
 	err := validateResources(map[string]any{"requests": map[string]any{"memory": "4Gi"}, "limits": map[string]any{"memory": "1Gi"}})
 	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "raise resources.limits.memory") {
 		t.Errorf("got %v", err)

@@ -15,6 +15,7 @@ import (
 // RUN-7: a ping that times out only because every pool connection is in
 // use means Postgres is up and busy, not unreachable.
 func TestPoolSaturated(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		st   sql.DBStats
 		want bool

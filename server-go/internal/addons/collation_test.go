@@ -20,6 +20,7 @@ import (
 // An addon whose image changed the sort order is reported once, again when
 // it changes again, and not while its database is down.
 func TestCheckCollations(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	pod := func(name string, ready corev1.ConditionStatus) *corev1.Pod {
 		return &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso"}, Status: corev1.PodStatus{Conditions: []corev1.PodCondition{{Type: corev1.PodReady, Status: ready}}}}
@@ -63,6 +64,7 @@ func TestCheckCollations(t *testing.T) {
 
 // The query against a real server: silent until a recorded version differs.
 func TestCollationSQL_RealPG(t *testing.T) {
+	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")

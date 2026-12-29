@@ -110,6 +110,7 @@ func (f *envScopeFixture) env(t *testing.T, name string) *kube.KusoEnvironment {
 // ENVSCOPEMSG: a refused read of production's database names the
 // environment's own copy, and a refused cron says which --env to add.
 func TestEnvScopeRefusalNamesWhatToUse(t *testing.T) {
+	t.Parallel()
 	f := newEnvScopeFixture(t)
 	ctx := context.Background()
 	if _, err := f.k.CreateKusoAddon(ctx, "kuso", &kube.KusoAddon{
@@ -133,6 +134,7 @@ func TestEnvScopeRefusalNamesWhatToUse(t *testing.T) {
 }
 
 func TestEnvLimitedTokenActsOnItsEnv(t *testing.T) {
+	t.Parallel()
 	f := newEnvScopeFixture(t)
 	qa := []string{"qa"}
 	for _, c := range []struct {
@@ -181,6 +183,7 @@ func TestEnvLimitedTokenActsOnItsEnv(t *testing.T) {
 // The run takes qa's settings, and its env values are readable; another
 // env's are not.
 func TestEnvLimitedTokenSeesOnlyItsValues(t *testing.T) {
+	t.Parallel()
 	f := newEnvScopeFixture(t)
 	w := f.do([]string{"qa"}, "POST", "/services/web/envs/qa/runs", `{"command":["env"]}`)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "value-of-qa") || strings.Contains(w.Body.String(), "value-of-production") {
@@ -208,6 +211,7 @@ func TestEnvLimitedTokenSeesOnlyItsValues(t *testing.T) {
 // Metadata routes answer an admin's env-limited token as a viewer: names
 // but no values, its own environment's included.
 func TestEnvLimitedMetadataIsMasked(t *testing.T) {
+	t.Parallel()
 	f := newEnvScopeFixture(t)
 	iss, _ := auth.NewIssuer("test-secret", 0)
 	tok, _ := iss.Sign(auth.Claims{UserID: "root", Scope: &auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa"}}})
@@ -232,6 +236,7 @@ func TestEnvLimitedMetadataIsMasked(t *testing.T) {
 // Stored rows are read with the checked env's own label and service, not
 // the caller's words for it.
 func TestEnvLimitedTokenReadsOnlyItsRows(t *testing.T) {
+	t.Parallel()
 	f := newEnvScopeFixture(t)
 	d := dbtest.Open(t)
 	seedInstanceAdmin(t, d, "root")

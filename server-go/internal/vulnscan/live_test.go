@@ -19,6 +19,7 @@ import (
 )
 
 func TestPrimaryImage_FirstContainerOfALivePod(t *testing.T) {
+	t.Parallel()
 	done := pod("kuso", "old", nil, ctrl("ReplicaSet", "web-1"), "r/web:0", "r/web@"+dC)
 	done.Status.Phase = corev1.PodSucceeded
 	live := pod("kuso", "new", map[string]string{"pod-template-hash": "1"}, ctrl("ReplicaSet", "web-1"), "r/web:1", "r/web@"+dA)
@@ -35,6 +36,7 @@ func TestPrimaryImage_FirstContainerOfALivePod(t *testing.T) {
 }
 
 func TestLatestPerOwner_DropsReplacedDigests(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	rows := []db.VulnImage{
 		{OwnerKind: "service", Service: "web", Env: "production", Workload: "w", Digest: dA, LastSeenAt: now},
@@ -54,6 +56,7 @@ func TestLatestPerOwner_DropsReplacedDigests(t *testing.T) {
 }
 
 func TestProjectImages_ListsOnlyTheProjectsPods(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	envObj := func(ns, name, project, service string) *unstructured.Unstructured {

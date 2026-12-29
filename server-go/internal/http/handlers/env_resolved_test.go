@@ -30,6 +30,7 @@ func (f *resolvedEnvFakeSvc) ResolveEnv(_ context.Context, _, _, env string, lim
 }
 
 func TestGetResolvedEnv_AdminOnlyAuditedNoStore(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "res-ad", "p1", db.ProjectRoleAdmin)
 	seedUserWithProjectRole(t, d, "res-ed", "p1", db.ProjectRoleEditor)

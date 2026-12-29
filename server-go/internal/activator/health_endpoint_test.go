@@ -26,6 +26,7 @@ import (
 // sleeping app — an uptime monitor saw a healthy app that was down, and
 // the request never woke it.
 func TestIsActivatorProbeHost(t *testing.T) {
+	t.Parallel()
 	for host, want := range map[string]bool{
 		"10.42.4.12:8080":                       true,
 		"localhost:8080":                        true,
@@ -42,6 +43,7 @@ func TestIsActivatorProbeHost(t *testing.T) {
 }
 
 func TestHealthzOnUserHostIsNotAnsweredByActivator(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{kube.GVREnvironments: "KusoEnvironmentList"})
 	a := New(&kube.Client{Clientset: fake.NewSimpleClientset(), Dynamic: dyn}, slog.Default())
@@ -63,6 +65,7 @@ func TestHealthzOnUserHostIsNotAnsweredByActivator(t *testing.T) {
 }
 
 func TestEndpointReadyUsesEndpointSlices(t *testing.T) {
+	t.Parallel()
 	ready, notReady := true, false
 	slice := func(name string, r *bool) *discoveryv1.EndpointSlice {
 		return &discoveryv1.EndpointSlice{
@@ -87,6 +90,7 @@ func TestEndpointReadyUsesEndpointSlices(t *testing.T) {
 // path. It used to LIST EndpointSlices per request, so apiserver load scaled
 // with app traffic and an apiserver blip 503'd (or woke) healthy envs.
 func TestWakeAndWait_FastPathCachesReadiness(t *testing.T) {
+	t.Parallel()
 	ready := true
 	cs := fake.NewSimpleClientset(&discoveryv1.EndpointSlice{
 		ObjectMeta:  metav1.ObjectMeta{Name: "web-abc", Namespace: "ns", Labels: map[string]string{discoveryv1.LabelServiceName: "web"}},
@@ -135,6 +139,7 @@ func TestWakeAndWait_FastPathCachesReadiness(t *testing.T) {
 // from listing EndpointSlices. Readiness must fall back to v1 Endpoints
 // rather than time every wake out into a 503 (live, v0.26.14).
 func TestEndpointReadyFallsBackWhenSlicesForbidden(t *testing.T) {
+	t.Parallel()
 	cs := fake.NewSimpleClientset(&corev1.Endpoints{
 		ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "ns"},
 		Subsets:    []corev1.EndpointSubset{{Addresses: []corev1.EndpointAddress{{IP: "10.0.0.1"}}}},

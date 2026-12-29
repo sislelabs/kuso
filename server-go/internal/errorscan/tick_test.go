@@ -59,6 +59,7 @@ func watermark(t *testing.T, d *db.DB) int64 {
 // Live, ingest outran one 500-row batch per 30s tick and the watermark sat
 // 7 days behind. A tick must keep pulling batches until it is caught up.
 func TestTick_DrainsBacklogAcrossBatches(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	seedLogLines(t, d, 95, 3, 50, 94)
 
@@ -75,6 +76,7 @@ func TestTick_DrainsBacklogAcrossBatches(t *testing.T) {
 
 // The catch-up loop runs on the leader, so it must stay bounded per tick.
 func TestTick_StopsAtMaxBatches(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	seedLogLines(t, d, 95)
 
@@ -89,6 +91,7 @@ func TestTick_StopsAtMaxBatches(t *testing.T) {
 // A cursor further behind than MaxLag jumps to the recent window instead
 // of grinding through lines that are about to be pruned.
 func TestTick_SkipsAheadWhenLagExceedsMax(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	seedLogLines(t, d, 95, 5, 90)
 
@@ -144,6 +147,7 @@ func errorMessages(t *testing.T, d *db.DB) []string {
 // used to become "failed to send order receipt" plus a separate
 // "smtplib.SMTPServerDisconnected" group.
 func TestTick_HoldsChainSplitAcrossInserts(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	t0 := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)
 	insertLine(t, d, t0, "p", "2026-11-09T10:00:00Z ERROR failed to send order receipt order_id=1012")
@@ -176,6 +180,7 @@ func TestTick_HoldsChainSplitAcrossInserts(t *testing.T) {
 
 // A batch boundary inside a stack trace doesn't cut it either.
 func TestTick_ChainSurvivesBatchBoundary(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	t0 := time.Now().Add(-time.Minute)
 	insertLine(t, d, t0, "p", "ERROR payment webhook failed")
@@ -193,6 +198,7 @@ func TestTick_ChainSurvivesBatchBoundary(t *testing.T) {
 // A new process (restart, leader change) resumes before a chain the old
 // one held, re-reading lines whose chains it already recorded.
 func TestTick_ResumeAfterRestartDoesNotDuplicate(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	t0 := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)
 	insertLine(t, d, t0, "held", "ERROR still being written")
@@ -220,6 +226,7 @@ func TestTick_ResumeAfterRestartDoesNotDuplicate(t *testing.T) {
 // With MaxBatchSize set, batches grow with the lag so a bounded number of
 // batches still drains the backlog (SCL-5).
 func TestTick_BatchesScaleWithBacklog(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	seedLogLines(t, d, 95, 7, 93)
 
@@ -236,6 +243,7 @@ func TestTick_BatchesScaleWithBacklog(t *testing.T) {
 
 // A skip-ahead is reported, not just logged.
 func TestTick_SkipAheadCallsOnSkip(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	seedLogLines(t, d, 95)
 

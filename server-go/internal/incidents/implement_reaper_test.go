@@ -16,6 +16,7 @@ import (
 // An incident whose implement agent died without opening a PR stayed in
 // "implementing" forever, holding a MaxConcurrent slot.
 func TestReapStuckImplementing(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	in := db.Incident{

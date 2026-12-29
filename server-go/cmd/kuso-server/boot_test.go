@@ -26,6 +26,7 @@ func bootGet(t *testing.T, h http.Handler, path string) *httptest.ResponseRecord
 // over and over, and callers only saw "no replica is in service". Booting,
 // it stays live while it keeps trying, never ready, and says why.
 func TestBootWaitingForDatabase(t *testing.T) {
+	t.Parallel()
 	clk := &bootClock{t: time.Unix(1_000_000, 0)}
 	b := newBootHandler(clk.now)
 	refused := errors.New("connection refused")
@@ -56,6 +57,7 @@ func TestBootWaitingForDatabase(t *testing.T) {
 }
 
 func TestBootAfterDatabaseConnects(t *testing.T) {
+	t.Parallel()
 	clk := &bootClock{t: time.Unix(1_000_000, 0)}
 	b := newBootHandler(clk.now)
 	b.attempt(nil)
@@ -75,6 +77,7 @@ func TestBootAfterDatabaseConnects(t *testing.T) {
 }
 
 func TestSwapHandlerServesTheRouterOnceSet(t *testing.T) {
+	t.Parallel()
 	s := &swapHandler{}
 	s.set(newBootHandler(time.Now))
 	if rec := bootGet(t, s, "/readyz"); rec.Code != http.StatusServiceUnavailable {

@@ -26,6 +26,7 @@ import (
 // route of the real router with those names: none may hand out a value of
 // alpha's or change an object of alpha's.
 func TestCollidingNamesNeverReachAnotherProject(t *testing.T) {
+	t.Parallel()
 	g, d := personRig(t)
 	ctx := t.Context()
 	if _, err := d.ExecContext(ctx, `INSERT INTO "User" (id, username, email, password, "isActive", provider, "createdAt", "updatedAt")

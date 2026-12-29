@@ -16,6 +16,7 @@ import (
 // copied into a clone whose app role isn't either, with trusted and
 // untrusted extensions, twice (a resync replays --clean over its own copy).
 func TestSeedScript_AppRoleClone_Docker(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("KUSO_TEST_DOCKER") == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) to run it")
 	}

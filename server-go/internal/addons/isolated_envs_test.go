@@ -13,6 +13,7 @@ import (
 // ISO-R6-1: an env drops the same production conns whether it would mount
 // them or read one key through a variable, for every kind of addon.
 func TestWithholdProductionConnsAndRefsAgree(t *testing.T) {
+	t.Parallel()
 	var all []kube.KusoAddon
 	for _, kind := range []string{"postgres", "redis", "valkey", "mysql", "mongodb", "s3", "clickhouse", "redpanda", "nats", "rabbitmq", "mailpit", "external", "s3-external"} {
 		a := kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: "p-" + kind}, Spec: kube.KusoAddonSpec{Project: "p", Kind: kind}}

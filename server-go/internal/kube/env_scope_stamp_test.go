@@ -28,6 +28,7 @@ func countUpdates(c *Client) int {
 // A real write carries the env label into spec.envScope, which is the only
 // way the chart can see it.
 func TestUpdateWithRetry_StampsEnvScopeOnRealWrite(t *testing.T) {
+	t.Parallel()
 	c := fakeClient(t, envWithLabel("staging"))
 	got, err := c.UpdateKusoEnvironmentWithRetry(context.Background(), "kuso", "p-web-staging", func(e *KusoEnvironment) error {
 		e.Spec.Branch = "develop"
@@ -44,6 +45,7 @@ func TestUpdateWithRetry_StampsEnvScopeOnRealWrite(t *testing.T) {
 // The stamp alone must not turn a no-op update into a write: the addon
 // refresh runs this on every env per event, and a write rolls the pods.
 func TestUpdateWithRetry_StampAloneIsNotAWrite(t *testing.T) {
+	t.Parallel()
 	c := fakeClient(t, envWithLabel("staging"))
 	if _, err := c.UpdateKusoEnvironmentWithRetry(context.Background(), "kuso", "p-web-staging", func(*KusoEnvironment) error {
 		return nil
@@ -58,6 +60,7 @@ func TestUpdateWithRetry_StampAloneIsNotAWrite(t *testing.T) {
 // ISO-4: only a non-production env clone gets spec.envScope, the value
 // that drops production pods from its subscribers policy.
 func TestStampAddonEnvScope(t *testing.T) {
+	t.Parallel()
 	for label, want := range map[string]string{"": "", "production": "", "staging": "staging", "preview-pr-7": "preview-pr-7"} {
 		a := &KusoAddon{}
 		if label != "" {
@@ -71,6 +74,7 @@ func TestStampAddonEnvScope(t *testing.T) {
 }
 
 func TestStampKusoEnvironmentScope_PatchesLabelAndSpec(t *testing.T) {
+	t.Parallel()
 	c := fakeClient(t, envWithLabel(""))
 	if err := c.StampKusoEnvironmentScope(context.Background(), "kuso", "p-web-staging", "production"); err != nil {
 		t.Fatal(err)

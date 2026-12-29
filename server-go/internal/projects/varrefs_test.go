@@ -6,6 +6,7 @@ import (
 )
 
 func TestParseVarRef(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		in        string
@@ -56,6 +57,7 @@ func TestParseVarRef(t *testing.T) {
 }
 
 func TestRewriteEnvVar_Literal(t *testing.T) {
+	t.Parallel()
 	in := EnvVar{Name: "FOO", Value: "bar"}
 	got, err := RewriteEnvVar(in, nil, nil)
 	if err != nil {
@@ -67,6 +69,7 @@ func TestRewriteEnvVar_Literal(t *testing.T) {
 }
 
 func TestRewriteEnvVar_AddonRef(t *testing.T) {
+	t.Parallel()
 	in := EnvVar{Name: "DATABASE_URL", Value: "${{ pg.DATABASE_URL }}"}
 	got, err := RewriteEnvVar(in, nil, nil)
 	if err != nil {
@@ -96,6 +99,7 @@ func TestRewriteEnvVar_AddonRef(t *testing.T) {
 // kuso PUBLIC_* extension (browser-reachable URL via the production
 // env's host + TLS flag).
 func TestRewriteEnvVar_ServiceRef(t *testing.T) {
+	t.Parallel()
 	resolver := func(name string) (ServiceRef, bool) {
 		if name == "api" {
 			return ServiceRef{
@@ -145,6 +149,7 @@ func TestRewriteEnvVar_ServiceRef(t *testing.T) {
 // `${{ worker.PUBLIC_URL }}` would silently hit a closed door — the
 // empty string makes the misconfig visible at first request.
 func TestRewriteEnvVar_ServiceRef_PublicURL_NoIngress(t *testing.T) {
+	t.Parallel()
 	resolver := func(name string) (ServiceRef, bool) {
 		if name == "worker" {
 			return ServiceRef{FQN: "myproj-worker", Port: 8080, NS: "kuso"}, true
@@ -166,6 +171,7 @@ func TestRewriteEnvVar_ServiceRef_PublicURL_NoIngress(t *testing.T) {
 // service falls through to the addon path. Lets users reference an
 // addon named "host" if they really want to (uncommon, but legal).
 func TestRewriteEnvVar_ServiceRef_FallsBackToAddon(t *testing.T) {
+	t.Parallel()
 	noServices := func(string) (ServiceRef, bool) { return ServiceRef{}, false }
 	in := EnvVar{Name: "X", Value: "${{ pg.HOST }}"}
 	got, err := RewriteEnvVar(in, noServices, nil)
@@ -178,6 +184,7 @@ func TestRewriteEnvVar_ServiceRef_FallsBackToAddon(t *testing.T) {
 }
 
 func TestRewriteEnvVar_Composite(t *testing.T) {
+	t.Parallel()
 	in := EnvVar{Name: "URL", Value: "https://${{ pg.HOST }}/db"}
 	_, err := RewriteEnvVar(in, nil, nil)
 	if !errors.Is(err, ErrCompositeVarRef) {
@@ -186,6 +193,7 @@ func TestRewriteEnvVar_Composite(t *testing.T) {
 }
 
 func TestRewriteEnvVar_PassthroughValueFrom(t *testing.T) {
+	t.Parallel()
 	in := EnvVar{
 		Name: "X",
 		ValueFrom: map[string]any{
@@ -202,6 +210,7 @@ func TestRewriteEnvVar_PassthroughValueFrom(t *testing.T) {
 }
 
 func TestRewriteEnvVars_Multiple(t *testing.T) {
+	t.Parallel()
 	in := []EnvVar{
 		{Name: "A", Value: "literal"},
 		{Name: "B", Value: "${{ pg.URL }}"},
@@ -233,6 +242,7 @@ func TestRewriteEnvVars_Multiple(t *testing.T) {
 // "scheme not recognized"). This is what SetEnvPending (used by apply) relies
 // on.
 func TestRewriteEnvVar_AllowPendingSpeculativeSecretRef(t *testing.T) {
+	t.Parallel()
 	// No addon resolver match (conn secret not created yet) + AllowPending.
 	noAddon := func(string) (string, bool) { return "", false }
 	out, err := RewriteEnvVarWithOpts(
@@ -266,6 +276,7 @@ func TestRewriteEnvVar_AllowPendingSpeculativeSecretRef(t *testing.T) {
 // The pending-mode name check had no %w ErrInvalid, so handlers mapped it
 // to a bare 500 and the user never saw why the ref was refused.
 func TestRewriteEnvVar_PendingBadNameIsErrInvalid(t *testing.T) {
+	t.Parallel()
 	noAddon := func(string) (string, bool) { return "", false }
 	_, err := RewriteEnvVarWithOpts(
 		EnvVar{Name: "DATABASE_URL", Value: "${{ My_DB.DATABASE_URL }}"},

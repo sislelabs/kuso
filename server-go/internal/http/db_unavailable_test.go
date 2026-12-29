@@ -153,5 +153,6 @@ func resetDBCheck(t *testing.T) {
 			time.Sleep(10 * time.Millisecond)
 		}
 		lastDBCheck.Store(nil)
+		serverstate.SetDBUnavailable(false)
 	})
 }

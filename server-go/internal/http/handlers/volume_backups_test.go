@@ -101,6 +101,7 @@ func (r *volRig) jobs() []batchv1.Job {
 
 // Only finished backups of this environment are listed, newest first.
 func TestListVolumeBackups_OwnFinishedOnly(t *testing.T) {
+	t.Parallel()
 	r := newVolRig(t)
 	rec := r.do("GET", "alpha/services/web/volumes/data/backups", "")
 	var got []VolumeBackupObject
@@ -120,6 +121,7 @@ func TestListVolumeBackups_OwnFinishedOnly(t *testing.T) {
 }
 
 func TestAdoptVolumeBackups(t *testing.T) {
+	t.Parallel()
 	r := newVolRig(t)
 	adopt := func(body string) (int, string) {
 		// adopt and the orphan scan talk to the bucket through the full client.
@@ -154,6 +156,7 @@ func TestAdoptVolumeBackups(t *testing.T) {
 // Volume prefixes are scanned per environment and never mistaken for an
 // addon called ".volumes".
 func TestOrphanScan_Volumes(t *testing.T) {
+	t.Parallel()
 	r := newVolRig(t)
 	r.mem.put("gone/.volumes/gone-web-production/data/20260901T040000Z.tar.gz", day1)
 	sc := orphanScanner{cli: r.mem, bucket: "b", owner: func(ctx context.Context, project, addon string) (backupOwnership, bool, bool, error) {
@@ -189,6 +192,7 @@ func TestOrphanScan_Volumes(t *testing.T) {
 }
 
 func TestRunVolumeBackup(t *testing.T) {
+	t.Parallel()
 	r := newVolRig(t)
 	rec := r.do("POST", "alpha/services/web/volumes/data/backups/run", "")
 	if rec.Code != http.StatusAccepted || len(r.jobs()) != 1 {
@@ -220,6 +224,7 @@ func TestRunVolumeBackup(t *testing.T) {
 }
 
 func TestRestoreVolume_Gates(t *testing.T) {
+	t.Parallel()
 	const good = volPrefix + "20260909T040000Z.tar.gz"
 	for name, c := range map[string]struct {
 		body string
@@ -252,6 +257,7 @@ func TestRestoreVolume_Gates(t *testing.T) {
 }
 
 func TestRestoreVolume_InPlaceAndInto(t *testing.T) {
+	t.Parallel()
 	const good = volPrefix + "20260909T040000Z.tar.gz"
 	r := newVolRig(t)
 	if rec := r.do("POST", "alpha/services/web/volumes/data/backups/restore", `{"key":"`+good+`","confirm":"data"}`); rec.Code != http.StatusCreated {
@@ -324,6 +330,7 @@ func TestRestoreVolume_InPlaceAndInto(t *testing.T) {
 }
 
 func TestDownloadVolumeBackup(t *testing.T) {
+	t.Parallel()
 	const key = volPrefix + "20260909T040000Z.tar.gz"
 	r := newVolRig(t, &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-production-volumes-backup-key", Namespace: "kuso"}, Data: map[string][]byte{"key": []byte("pass")}})
 	sealed, err := backup.SealBytes([]byte("the archive"), "pass")
@@ -340,6 +347,7 @@ func TestDownloadVolumeBackup(t *testing.T) {
 }
 
 func TestVolumeBackupStatus(t *testing.T) {
+	t.Parallel()
 	r := newVolRig(t)
 	rec := r.do("GET", "alpha/services/web/volumes/backups", "")
 	for _, want := range []string{`"storageConfigured":true`, `"production":true`, `"volume":"data"`, `"unprotected":true`, `"healthy":false`} {

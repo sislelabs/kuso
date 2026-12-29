@@ -9,6 +9,7 @@ import (
 )
 
 func TestDoneBuildNeedsPoll(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	old := now.Add(-3 * time.Hour)
 	mk := func(created time.Time, ann map[string]string) *unstructured.Unstructured {

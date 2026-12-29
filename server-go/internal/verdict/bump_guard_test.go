@@ -29,6 +29,7 @@ func (f *fakeBumps) Regressed(_ context.Context, _ Env, v db.DeployVerdict, _ Bu
 var renovatePR = BumpPR{Owner: "acme", Repo: "shop", InstallationID: 9, Number: 41, Title: "Update next to v15.1", HeadRef: "renovate/next-15.x", URL: "https://github.com/acme/shop/pull/41"}
 
 func TestWatcherGuardActsForABumpDeploy(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	bumps := &fakeBumps{pr: renovatePR, isBump: true}
 	r.w.Bumps = bumps
@@ -43,6 +44,7 @@ func TestWatcherGuardActsForABumpDeploy(t *testing.T) {
 }
 
 func TestWatcherGuardOffForANonBumpDeploy(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	bumps := &fakeBumps{}
 	r.w.Bumps = bumps
@@ -56,6 +58,7 @@ func TestWatcherGuardOffForANonBumpDeploy(t *testing.T) {
 }
 
 func TestWatcherBumpLookupErrorFallsBackToTheServiceSetting(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	bumps := &fakeBumps{pr: renovatePR, isBump: true, err: errors.New("github: 502")}
 	r.w.Bumps = bumps
@@ -70,6 +73,7 @@ func TestWatcherBumpLookupErrorFallsBackToTheServiceSetting(t *testing.T) {
 }
 
 func TestWatcherBumpGuardHonoursHoldReason(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	bumps := &fakeBumps{pr: renovatePR, isBump: true}
 	r.w.Bumps = bumps
@@ -85,6 +89,7 @@ func TestWatcherBumpGuardHonoursHoldReason(t *testing.T) {
 }
 
 func TestWatcherBumpLookupOnlyForProduction(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	bumps := &fakeBumps{pr: renovatePR, isBump: true}
 	r.w.Bumps = bumps

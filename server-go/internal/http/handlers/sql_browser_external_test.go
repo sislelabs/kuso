@@ -24,6 +24,7 @@ import (
 // dangerous. Skip provisioning for external addons; keep it everywhere else.
 
 func TestNeedsBrowserRole(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		external *kube.KusoAddonExternal
@@ -51,6 +52,7 @@ func TestNeedsBrowserRole(t *testing.T) {
 // Managed providers reject plaintext. The in-cluster addon serves plaintext by
 // default, so the sslmode has to follow the addon rather than be hardcoded.
 func TestBrowserSSLMode(t *testing.T) {
+	t.Parallel()
 	inCluster := &kube.KusoAddon{Spec: kube.KusoAddonSpec{Kind: "postgres"}}
 	if got := browserSSLMode(inCluster); got != "disable" {
 		t.Errorf("in-cluster sslmode = %q, want disable", got)
@@ -71,6 +73,7 @@ func TestBrowserSSLMode(t *testing.T) {
 }
 
 func TestPgOpenAsDSN_CarriesSSLMode(t *testing.T) {
+	t.Parallel()
 	dsn := pgDSN("h", "5432", "u", "p", "db", "require")
 	if !strings.Contains(dsn, "sslmode=require") {
 		t.Errorf("dsn = %q, want sslmode=require", dsn)
@@ -82,6 +85,7 @@ func TestPgOpenAsDSN_CarriesSSLMode(t *testing.T) {
 
 // Every part of the DSN is a value from the addon's Secret.
 func TestPgDSN_QuotesValues(t *testing.T) {
+	t.Parallel()
 	for _, v := range []string{"plain", "two words", "it's", `back\slash`, `x' sslmode='disable`, ""} {
 		cfg, err := pq.NewConfig(pgDSN("h", "5432", "u"+v, v, "d"+v, "require"))
 		if err != nil {
@@ -96,6 +100,7 @@ func TestPgDSN_QuotesValues(t *testing.T) {
 
 // The database name is the caller's: it must stay one value of the DSN.
 func TestPgOpenAs_OddDatabaseName(t *testing.T) {
+	t.Parallel()
 	raw := os.Getenv("KUSO_TEST_PG_DSN")
 	if raw == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")

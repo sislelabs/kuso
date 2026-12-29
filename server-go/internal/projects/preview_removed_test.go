@@ -12,6 +12,7 @@ import (
 )
 
 func TestDeleteEnvironment_ReportsAPreviewRemoved(t *testing.T) {
+	t.Parallel()
 	env := func(name, scope, kind string) seed {
 		return typedSeed(kube.GVREnvironments, "KusoEnvironment", name, &kube.KusoEnvironment{
 			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", Labels: map[string]string{labelProject: "shop", labelEnv: scope}},

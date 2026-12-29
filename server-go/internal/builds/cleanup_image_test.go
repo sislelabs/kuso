@@ -10,6 +10,7 @@ func ts(sec int) time.Time { return time.Unix(int64(sec), 0) }
 // TestImagesToUntag covers the rollback-window decision: keep the N
 // newest per service, untag the rest, scoped per (project, service).
 func TestImagesToUntag(t *testing.T) {
+	t.Parallel()
 	mk := func(name, svc, tag string, sec int) imageRetentionRecord {
 		return imageRetentionRecord{buildName: name, service: svc, imageTag: tag, createdAt: ts(sec), succeeded: true}
 	}

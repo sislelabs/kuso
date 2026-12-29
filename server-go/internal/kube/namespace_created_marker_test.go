@@ -14,6 +14,7 @@ import (
 // adopted namespaces, and users are told to add it themselves), so the
 // Create path stamps a separate annotation that the adopt path never adds.
 func TestEnsureNamespace_MarksOnlyNamespacesItCreates(t *testing.T) {
+	t.Parallel()
 	adopted := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{
 		Name:   "user-ns",
 		Labels: map[string]string{ManagedByLabel: ManagedByValue},

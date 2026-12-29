@@ -28,6 +28,7 @@ func fakeGH(t *testing.T, h http.HandlerFunc) *gogithub.Client {
 }
 
 func TestPostCommitStatus_RequestShape(t *testing.T) {
+	t.Parallel()
 	var gotPath, gotMethod string
 	var body map[string]string
 	gh := fakeGH(t, func(w http.ResponseWriter, r *http.Request) {
@@ -57,6 +58,7 @@ func TestPostCommitStatus_RequestShape(t *testing.T) {
 }
 
 func TestPostCommitStatus_OmitsEmptyTargetURL(t *testing.T) {
+	t.Parallel()
 	var raw map[string]any
 	gh := fakeGH(t, func(w http.ResponseWriter, r *http.Request) {
 		_ = json.NewDecoder(r.Body).Decode(&raw)
@@ -86,6 +88,7 @@ func ciServer(t *testing.T, checkRuns, statuses string) *gogithub.Client {
 }
 
 func TestFetchCIVerdict(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name       string
 		checkRuns  string
@@ -136,6 +139,7 @@ func (s *countingSource) CommitCIVerdict(_ context.Context, _ int64, _, _, _ str
 }
 
 func TestCachedCIChecker_CachesPerSHA(t *testing.T) {
+	t.Parallel()
 	src := &countingSource{v: CIVerdict{State: CIStatePending}}
 	now := time.Unix(1_000_000, 0)
 	c := NewCachedCIChecker(src)
@@ -163,6 +167,7 @@ func TestCachedCIChecker_CachesPerSHA(t *testing.T) {
 }
 
 func TestCachedCIChecker_BacksOffOnError(t *testing.T) {
+	t.Parallel()
 	src := &countingSource{err: errors.New("502 bad gateway")}
 	now := time.Unix(1_000_000, 0)
 	c := NewCachedCIChecker(src)
@@ -187,6 +192,7 @@ func TestCachedCIChecker_BacksOffOnError(t *testing.T) {
 }
 
 func TestCachedCIChecker_HonoursRateLimitReset(t *testing.T) {
+	t.Parallel()
 	now := time.Unix(1_000_000, 0)
 	reset := now.Add(20 * time.Minute)
 	src := &countingSource{err: &gogithub.RateLimitError{Rate: gogithub.Rate{Reset: gogithub.Timestamp{Time: reset}}}}

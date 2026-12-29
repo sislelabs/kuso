@@ -19,6 +19,7 @@ import (
 // Projects with a custom spec.namespace must be swept too, not only the
 // home namespace.
 func TestFinalizerSweepCoversEveryNamespace(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{
 			kube.GVREnvironments: "KusoEnvironmentList",

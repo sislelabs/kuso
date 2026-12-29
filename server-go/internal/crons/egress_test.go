@@ -54,6 +54,7 @@ func egressFixture(t *testing.T, private, platform bool, extra ...*kube.KusoCron
 }
 
 func TestAdd_CopiesServiceEgress(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ private, platform bool }{{true, false}, {false, true}, {false, false}}
 	for _, tc := range cases {
 		s := egressFixture(t, tc.private, tc.platform)
@@ -79,6 +80,7 @@ func TestAdd_CopiesServiceEgress(t *testing.T) {
 }
 
 func TestSyncFromService_RestampsEgress(t *testing.T) {
+	t.Parallel()
 	stale := &kube.KusoCron{
 		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-nightly", Namespace: "kuso"},
 		Spec: kube.KusoCronSpec{

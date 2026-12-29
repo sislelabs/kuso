@@ -15,6 +15,7 @@ import (
 // the two drift, the policy flags pods kuso itself rendered (or misses
 // ones it rejects), so this fails on any difference.
 func TestAdmissionPolicyCapAllowlistInSync(t *testing.T) {
+	t.Parallel()
 	f, err := os.Open("../../../deploy/kuso-admission-policy.yaml")
 	if err != nil {
 		t.Fatal(err)

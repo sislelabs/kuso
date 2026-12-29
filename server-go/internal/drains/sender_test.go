@@ -21,6 +21,7 @@ func fastRetry() RetryPolicy {
 }
 
 func TestSenderPostsHeadersAndSignature(t *testing.T) {
+	t.Parallel()
 	var gotPath, gotAuth, gotCT, gotSig string
 	var gotBody []byte
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -49,6 +50,7 @@ func TestSenderPostsHeadersAndSignature(t *testing.T) {
 // LOOP-24: the body-only signature lets a captured batch be replayed with
 // a fresh X-Kuso-Timestamp. X-Kuso-Signature-V2 binds the timestamp.
 func TestSenderSignsTimestamp(t *testing.T) {
+	t.Parallel()
 	var ts, sig string
 	var body []byte
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -70,6 +72,7 @@ func TestSenderSignsTimestamp(t *testing.T) {
 }
 
 func TestSenderRetryPolicy(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name         string
 		handle       func(n int32, w http.ResponseWriter)
@@ -135,6 +138,7 @@ func TestDefaultSenderRefusesPrivateTargets(t *testing.T) {
 }
 
 func TestSenderTestReportsUpstreamStatus(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusAccepted)
 	}))
@@ -155,6 +159,7 @@ func manyLines(n, size int) []Line {
 }
 
 func TestSenderSplitsWhatIsTooBigForOneRequest(t *testing.T) {
+	t.Parallel()
 	limit, refused := 1<<20, 0
 	var got []string
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -198,6 +203,7 @@ func TestSenderSplitsWhatIsTooBigForOneRequest(t *testing.T) {
 }
 
 func TestSenderStopsSplittingWhenTheUpstreamIsDown(t *testing.T) {
+	t.Parallel()
 	requests := 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if requests++; requests > 1 {
@@ -213,6 +219,7 @@ func TestSenderStopsSplittingWhenTheUpstreamIsDown(t *testing.T) {
 }
 
 func TestSenderReportsRecordsAnOTLPUpstreamRejects(t *testing.T) {
+	t.Parallel()
 	for _, n := range []string{`"2"`, `2`} {
 		requests := 0
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -234,6 +241,7 @@ func TestSenderReportsRecordsAnOTLPUpstreamRejects(t *testing.T) {
 
 // The URL of many log services carries the token.
 func TestSenderErrorsDoNotQuoteTheURL(t *testing.T) {
+	t.Parallel()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Cannot POST "+r.URL.RequestURI(), http.StatusNotFound)
 	}))

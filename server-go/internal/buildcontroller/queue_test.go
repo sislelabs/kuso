@@ -17,6 +17,7 @@ import (
 // A KusoBuild added to the informer reaches ensureJob through the work
 // queue, off the informer callback.
 func TestInformerEventReconcilesViaQueue(t *testing.T) {
+	t.Parallel()
 	ns := "kuso-queue-e2e"
 	cs := kubefake.NewSimpleClientset(managedNS(ns))
 	listKinds := map[schema.GroupVersionResource]string{

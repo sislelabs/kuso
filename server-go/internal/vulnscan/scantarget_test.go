@@ -5,6 +5,7 @@ import "testing"
 // SEC-7: a scan must not be pointed at cluster-internal or private
 // registry hosts; the kuso registry and public registries still scan.
 func TestCheckScanTarget(t *testing.T) {
+	t.Parallel()
 	allowed := []string{
 		"nginx:1.27",
 		"library/postgres@sha256:abc",

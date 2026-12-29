@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"kuso/server/internal/testsh"
 )
 
 // inClusterBackupScript renders the kusoaddon chart for a plain in-cluster
@@ -112,9 +114,7 @@ func runInClusterBackup(t *testing.T, script, nc, psql string, replace ...string
 		"sleep":   "exit 0",
 	}
 	for name, body := range stubs {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testsh.Stub(t, filepath.Join(bin, name), "#!/bin/sh\n"+body+"\n")
 	}
 	// The script stages the dump in /tmp; parallel runs would race on it. One
 	// pass: on Linux the caller's own replacements hold /tmp/ paths too.
@@ -134,6 +134,7 @@ func runInClusterBackup(t *testing.T, script, nc, psql string, replace ...string
 // data-4: the nightly run drops a killed drill's day-old scratch copy and
 // dumps neither it nor one that may still be in use.
 func TestInClusterPostgresBackup_DrillDatabases(t *testing.T) {
+	t.Parallel()
 	psql, err := exec.LookPath("psql")
 	if err != nil {
 		t.Skip("no psql")

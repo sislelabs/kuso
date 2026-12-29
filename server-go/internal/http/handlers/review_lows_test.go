@@ -156,6 +156,7 @@ func TestWSTicketDiesWithItsParentToken(t *testing.T) {
 
 // CON-12: resolving groups at the same time used to lose marks.
 func TestResolveErrorGroups_Concurrent(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList"})

@@ -33,6 +33,7 @@ func addon(name, project, kind string, status map[string]any) *kube.KusoAddon {
 }
 
 func TestClassifyAddon_Healthy(t *testing.T) {
+	t.Parallel()
 	a := addon("acornshop-cache", "acornshop", "redis", cond("ReleaseFailed", "False", ""))
 	if _, ok := ClassifyAddon(a); ok {
 		t.Fatal("healthy addon should not produce an issue")
@@ -44,6 +45,7 @@ func TestClassifyAddon_Healthy(t *testing.T) {
 }
 
 func TestClassifyAddon_ImmutableVCT(t *testing.T) {
+	t.Parallel()
 	// The exact helm error from the cluster-wide outage.
 	msg := `Upgrade "acornshop-db" failed: cannot patch "acornshop-db" with kind StatefulSet: StatefulSet.apps "acornshop-db" is invalid: spec: Forbidden: updates to statefulset spec for fields other than 'replicas', 'ordinals', 'template', 'updateStrategy', 'revisionHistoryLimit', 'persistentVolumeClaimRetentionPolicy' and 'minReadySeconds' are forbidden`
 	a := addon("acornshop-db", "acornshop", "postgres", cond("ReleaseFailed", "True", msg))
@@ -81,6 +83,7 @@ func TestClassifyAddon_ImmutableVCT(t *testing.T) {
 }
 
 func TestClassifyAddon_SpecMismatch(t *testing.T) {
+	t.Parallel()
 	msg := `Rollback "gadgets-queue" failed: no Service with the name "gadgets-queue-cluster" found`
 	a := addon("gadgets-queue", "gadgets", "nats", cond("ReleaseFailed", "True", msg))
 	iss, ok := ClassifyAddon(a)
@@ -96,6 +99,7 @@ func TestClassifyAddon_SpecMismatch(t *testing.T) {
 }
 
 func TestClassifyAddon_GenericFailedRelease(t *testing.T) {
+	t.Parallel()
 	a := addon("x-db", "x", "postgres", cond("ReleaseFailed", "True", "some other transient helm error"))
 	iss, ok := ClassifyAddon(a)
 	if !ok {
@@ -110,6 +114,7 @@ func TestClassifyAddon_GenericFailedRelease(t *testing.T) {
 }
 
 func TestClassifyEnv_FailedIsCritical(t *testing.T) {
+	t.Parallel()
 	e := &kube.KusoEnvironment{
 		ObjectMeta: metav1.ObjectMeta{Name: "acornshop-web-production", Namespace: "kuso",
 			Labels: map[string]string{"kuso.sislelabs.com/project": "acornshop"}},
@@ -131,6 +136,7 @@ func isolated() *kube.KusoProjectNetworkPolicy {
 
 // ISO-5: projects from before env isolation are surfaced, not changed.
 func TestClassifyProjectIsolation(t *testing.T) {
+	t.Parallel()
 	on, off := true, false
 	for _, tc := range []struct {
 		name string
@@ -155,6 +161,7 @@ func TestClassifyProjectIsolation(t *testing.T) {
 
 // ISO-02: "duplicate release name" leaves the CR without any condition.
 func TestClassifyProjectInstall(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	mk := func(age time.Duration, status map[string]any) *kube.KusoProject {
 		return &kube.KusoProject{ObjectMeta: metav1.ObjectMeta{Name: "p", CreationTimestamp: metav1.NewTime(now.Add(-age))}, Status: status}
@@ -173,6 +180,7 @@ func TestClassifyProjectInstall(t *testing.T) {
 }
 
 func TestClassifyProject(t *testing.T) {
+	t.Parallel()
 	ok := &kube.KusoProject{ObjectMeta: metav1.ObjectMeta{Name: "p"}, Status: cond("ReleaseFailed", "False", "")}
 	if _, bad := ClassifyProject(ok); bad {
 		t.Error("healthy project flagged")

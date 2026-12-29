@@ -21,6 +21,7 @@ import (
 // A new addon whose nightly backup is scheduled but hasn't run was told to
 // schedule one.
 func TestNeedsBackups_ScheduledButNotRunYet(t *testing.T) {
+	t.Parallel()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRProjects: "KusoProjectList", kube.GVRAddons: "KusoAddonList", kube.GVRServices: "KusoServiceList",
 	})

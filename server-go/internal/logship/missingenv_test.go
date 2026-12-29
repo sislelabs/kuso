@@ -47,6 +47,7 @@ var missingEnvNegatives = []string{
 }
 
 func TestMatchMissingEnvPositives(t *testing.T) {
+	t.Parallel()
 	for _, c := range missingEnvPositives {
 		if got := matchMissingEnv(c.line); got != c.want {
 			t.Errorf("matchMissingEnv(%q) = %q, want %q", c.line, got, c.want)
@@ -58,6 +59,7 @@ func TestMatchMissingEnvPositives(t *testing.T) {
 // rejects a line the regexes would match, including variants of each
 // positive embedded in longer lines.
 func TestMatchMissingEnvPrefilterIsSuperset(t *testing.T) {
+	t.Parallel()
 	var corpus []string
 	for _, c := range missingEnvPositives {
 		corpus = append(corpus, c.line, "prefix "+c.line+" suffix", strings.ToLower(c.line), strings.ToUpper(c.line))

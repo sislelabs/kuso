@@ -11,6 +11,7 @@ import (
 // CON-8: a rollback lands between a build's env write and its cron pass. The
 // crons follow the env, whichever pass runs last.
 func TestRepointCrons_FollowsTheEnvAcrossARollback(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t,
 		seedProject("alpha", "main", "https://github.com/example/alpha", 0),

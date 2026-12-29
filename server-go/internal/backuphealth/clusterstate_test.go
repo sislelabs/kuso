@@ -8,6 +8,7 @@ import (
 )
 
 func TestJudgeClusterState(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	at := func(d time.Duration) string { return now.Add(-d).UTC().Format(time.RFC3339) }
 	for name, tc := range map[string]struct {

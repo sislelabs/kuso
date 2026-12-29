@@ -13,6 +13,7 @@ import (
 var k = Key{Project: "shop", Service: "web", Env: "shop-web-production"}
 
 func TestStore_RingWrapsAndKeepsNewest(t *testing.T) {
+	t.Parallel()
 	st := newStore(4, 0, time.Hour)
 	t0 := time.UnixMilli(1_000_000)
 	for i := 0; i < 10; i++ {
@@ -35,6 +36,7 @@ func TestStore_RingWrapsAndKeepsNewest(t *testing.T) {
 }
 
 func TestStore_DropsSeriesNotSeenWithinRetention(t *testing.T) {
+	t.Parallel()
 	st := newStore(10, 0, time.Hour)
 	other := Key{Project: "shop", Service: "api", Env: "shop-api-production"}
 	t0 := time.Now()
@@ -49,6 +51,7 @@ func TestStore_DropsSeriesNotSeenWithinRetention(t *testing.T) {
 }
 
 func TestStore_HistoryRangeAndDownsample(t *testing.T) {
+	t.Parallel()
 	st := NewStore()
 	// Align to a 2m bucket so each bucket holds exactly 4 samples.
 	t0 := time.UnixMilli(1_700_000_040_000).Truncate(2 * time.Minute)
@@ -81,6 +84,7 @@ func TestStore_HistoryRangeAndDownsample(t *testing.T) {
 }
 
 func TestStore_DownsampleCapsPoints(t *testing.T) {
+	t.Parallel()
 	st := NewStore()
 	t0 := time.Now().Add(-Retention)
 	n := int(Retention / SampleInterval)
@@ -108,6 +112,7 @@ func envLabels(project, service, env string) map[string]string {
 }
 
 func TestAggregate_FromKubeletSummary(t *testing.T) {
+	t.Parallel()
 	// Real kubelet payloads, parsed the way the sampler does.
 	n1, err := kube.ParseSummaryUsage([]byte(`{"node":{"fs":{"capacityBytes":10}},"pods":[
 		{"podRef":{"name":"web-a","namespace":"kuso"},"cpu":{"usageNanoCores":120400000},"memory":{"workingSetBytes":100}},

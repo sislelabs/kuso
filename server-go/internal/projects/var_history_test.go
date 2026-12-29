@@ -66,6 +66,7 @@ func undoFrom(t *testing.T, s *Service, env string, revs []capturedRevision, fro
 // H1 repro A: one deploy changes a managed value and adds several others,
 // one of them a ref. Undo must put back exactly what was there.
 func TestVarUndoRestoresTheWholeAppliedSet(t *testing.T) {
+	t.Parallel()
 	s := revisionFixture(t, kube.KusoServiceSpec{PublicEnv: []string{"NEXT_PUBLIC_A"}, EnvVars: []kube.KusoEnvVar{{Name: "NEXT_PUBLIC_A", Value: "one"}}},
 		managedSecret("alpha", "web", map[string]string{"FOO": "bar", "KEEP": "k"}))
 	revs := captureRevisions(s)
@@ -112,6 +113,7 @@ func TestVarUndoRestoresTheWholeAppliedSet(t *testing.T) {
 // H1 repro B: after a bad change was reverted, undoing the next one must
 // not bring the first back.
 func TestVarUndoDoesNotResurrectAnEarlierBrokenChange(t *testing.T) {
+	t.Parallel()
 	s := revisionFixture(t, kube.KusoServiceSpec{}, managedSecret("alpha", "web", map[string]string{"FOO": "bar"}))
 	revs := captureRevisions(s)
 	ctx := context.Background()
@@ -138,6 +140,7 @@ func TestVarUndoDoesNotResurrectAnEarlierBrokenChange(t *testing.T) {
 
 // A value that moved from the CR into the managed Secret moves back.
 func TestVarUndoRestoresStorageClass(t *testing.T) {
+	t.Parallel()
 	s := revisionFixture(t, kube.KusoServiceSpec{EnvVars: []kube.KusoEnvVar{{Name: "OLD", Value: "plain"}}})
 	revs := captureRevisions(s)
 	if _, err := s.SetEnvValue(context.Background(), "alpha", "web", "OLD", "next"); err != nil {
@@ -155,6 +158,7 @@ func TestVarUndoRestoresStorageClass(t *testing.T) {
 }
 
 func TestVarUndoRefusesWhatItCannotRestoreExactly(t *testing.T) {
+	t.Parallel()
 	s := revisionFixture(t, kube.KusoServiceSpec{}, managedSecret("alpha", "web", map[string]string{"FOO": "bar"}))
 	revs := captureRevisions(s)
 	ctx := context.Background()
@@ -177,6 +181,7 @@ func TestVarUndoRefusesWhatItCannotRestoreExactly(t *testing.T) {
 // `kuso secret set` writes through the secrets package; its change must be
 // the newest undoable one and undo must put the earlier value back.
 func TestRecordSecretWriteIsUndoable(t *testing.T) {
+	t.Parallel()
 	s := revisionFixture(t, kube.KusoServiceSpec{}, managedSecret("alpha", "web", map[string]string{"API_KEY": "old-v4lue"}))
 	revs := captureRevisions(s)
 	ctx := context.Background()
@@ -222,6 +227,7 @@ func TestRecordSecretWriteIsUndoable(t *testing.T) {
 }
 
 func TestVarUndoEnvScopedOverride(t *testing.T) {
+	t.Parallel()
 	s := revisionFixture(t, kube.KusoServiceSpec{EnvVars: []kube.KusoEnvVar{{Name: "MODE", Value: "prod"}}})
 	revs := captureRevisions(s)
 	ctx := context.Background()
@@ -243,6 +249,7 @@ func TestVarUndoEnvScopedOverride(t *testing.T) {
 // Removing an override must fall back to the service's value at once, not
 // leave the variable missing until the next service edit.
 func TestUnsetEnvScopedVarInheritsAgain(t *testing.T) {
+	t.Parallel()
 	s := revisionFixture(t, kube.KusoServiceSpec{EnvVars: []kube.KusoEnvVar{{Name: "MODE", Value: "prod"}}})
 	ctx := context.Background()
 	if _, err := s.SetEnvScopedVar(ctx, "alpha", "web", "staging", "MODE", SetEnvVarRequest{Value: "stage"}); err != nil {
@@ -261,6 +268,7 @@ func TestUnsetEnvScopedVarInheritsAgain(t *testing.T) {
 }
 
 func TestVarHistoryIsBoundedAndUnreferenceable(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	data := map[string][]byte{}
 	for i := range varHistoryMaxEntries + 10 {
@@ -289,6 +297,7 @@ func TestVarHistoryIsBoundedAndUnreferenceable(t *testing.T) {
 
 // Another replica writes the variable between the undo's check and its write.
 func TestVarUndoRefusesAWriteOnAnotherReplica(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	setup := func(t *testing.T) (*Service, *[]capturedRevision) {
 		s := revisionFixture(t, kube.KusoServiceSpec{PublicEnv: []string{"NEXT_PUBLIC_A"}, EnvVars: []kube.KusoEnvVar{{Name: "NEXT_PUBLIC_A", Value: "one"}}},
@@ -343,6 +352,7 @@ func TestVarUndoRefusesAWriteOnAnotherReplica(t *testing.T) {
 // used to delete the Secret behind secretguard's back, so the guard put the
 // undone value back ~10s later. The Secret must stay, empty.
 func TestVarUndoOfTheOnlySecretVarKeepsTheSecretEmpty(t *testing.T) {
+	t.Parallel()
 	s := revisionFixture(t, kube.KusoServiceSpec{})
 	revs := captureRevisions(s)
 	ctx := context.Background()

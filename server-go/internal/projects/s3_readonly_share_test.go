@@ -12,6 +12,7 @@ import (
 // BLOB-R9: a staging env that shares production's addons reads the
 // production bucket through the read-only user unless it opts into rw.
 func TestAddEnvironment_SharedS3IsReadOnlyByDefault(t *testing.T) {
+	t.Parallel()
 	bucketRef := kube.KusoEnvVar{Name: "BUCKET", ValueFrom: map[string]any{
 		"secretKeyRef": map[string]any{"name": "alpha-files-conn", "key": "S3_BUCKET"}}}
 	for _, tc := range []struct {

@@ -44,6 +44,7 @@ func TestBuildkitScript_PassesSourcePolicy(t *testing.T) {
 // runs: another project's image is denied however the Dockerfile spells it;
 // the project's own images, its cache legs and Docker Hub keep working.
 func TestSourcePolicy_Docker(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("KUSO_TEST_DOCKER") == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) to run it")
 	}

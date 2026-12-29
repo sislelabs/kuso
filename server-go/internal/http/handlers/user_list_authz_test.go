@@ -11,6 +11,7 @@ import (
 // The users and groups pages are where a delegated user manager
 // (user:write, not admin) works; the lists 403'd for them.
 func TestRequireUserListRead(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		perms []string
 		want  int

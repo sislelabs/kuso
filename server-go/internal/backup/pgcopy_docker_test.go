@@ -115,6 +115,7 @@ SQL
 // The upgrade copy, run for real over a major version, twice: the second
 // pass replaces the first, and must fail when the two databases differ.
 func TestUpgradeScript_Docker(t *testing.T) {
+	t.Parallel()
 	l := newPGLab(t)
 	l.server("src", 16)
 	l.server("dst", 18)
@@ -162,6 +163,7 @@ UPGRADE_VOLUME_BYTES=1000 sh /fx/upgrade.sh; echo "DISK_RC=$?"
 // What outlives every table, function and type must not stop the second copy,
 // which every switch makes. As the superuser, who can create all of it.
 func TestUpgradeScriptRepeatsWithOtherObjects_Docker(t *testing.T) {
+	t.Parallel()
 	l := newPGLab(t)
 	l.server("src", 16)
 	l.server("dst", 17)
@@ -217,6 +219,7 @@ diff "/tmp/$S" "/tmp/$D"; echo "SAME_RC=$?"
 
 // A frozen copy that does not match is a failure, a live one only a report.
 func TestUpgradeScriptMismatch_Docker(t *testing.T) {
+	t.Parallel()
 	l := newPGLab(t)
 	l.server("src", 16)
 	l.server("dst", 17)
@@ -244,6 +247,7 @@ UPGRADE_FROZEN=1 sh /fx/upgrade.sh; echo "FROZEN_RC=$?"
 
 // An in-place restore of a database whose extension the app role can't drop.
 func TestPostgresRestoreKeepsExtensions_Docker(t *testing.T) {
+	t.Parallel()
 	l := newPGLab(t)
 	l.server("src", 16)
 	l.write("restore.sh", postgresProducer{}.RestoreScript())

@@ -38,6 +38,7 @@ func runGrouper(t *testing.T, gaps []time.Duration, lines ...string) []emitted {
 }
 
 func TestGrouper_SameWriteSiblingLinesAreOneError(t *testing.T) {
+	t.Parallel()
 	got := runGrouper(t, nil, "ERROR restart probe line one", "ERROR restart probe line two")
 	if len(got) != 1 {
 		t.Fatalf("want 1 error, got %d: %+v", len(got), got)
@@ -48,6 +49,7 @@ func TestGrouper_SameWriteSiblingLinesAreOneError(t *testing.T) {
 }
 
 func TestGrouper_RepeatsInOneBurstStaySeparate(t *testing.T) {
+	t.Parallel()
 	got := runGrouper(t, nil,
 		"ERROR payment webhook failed: upstream timeout after 3000ms (req 30954)",
 		"ERROR payment webhook failed: upstream timeout after 3000ms (req 30703)",
@@ -59,6 +61,7 @@ func TestGrouper_RepeatsInOneBurstStaySeparate(t *testing.T) {
 }
 
 func TestGrouper_NodeStack(t *testing.T) {
+	t.Parallel()
 	got := runGrouper(t, nil,
 		`TypeError: Cannot read properties of undefined (reading "id")`,
 		"    at handler (/app/server.js:12:5)",
@@ -71,6 +74,7 @@ func TestGrouper_NodeStack(t *testing.T) {
 }
 
 func TestGrouper_PythonTracebackNamedAfterException(t *testing.T) {
+	t.Parallel()
 	got := runGrouper(t, nil,
 		"Traceback (most recent call last):",
 		`  File "/app/main.py", line 3, in <module>`,
@@ -87,6 +91,7 @@ func TestGrouper_PythonTracebackNamedAfterException(t *testing.T) {
 }
 
 func TestGrouper_GoPanic(t *testing.T) {
+	t.Parallel()
 	got := runGrouper(t, nil,
 		"panic: runtime error: invalid memory address or nil pointer dereference",
 		"[signal SIGSEGV: segmentation violation code=0x1 addr=0x0 pc=0x4a1b2c]",
@@ -102,6 +107,7 @@ func TestGrouper_GoPanic(t *testing.T) {
 }
 
 func TestGrouper_LateIndentedLineStartsNothing(t *testing.T) {
+	t.Parallel()
 	got := runGrouper(t, []time.Duration{time.Second}, "ERROR boom", "    indented later")
 	if len(got) != 1 || got[0].raw != "ERROR boom" {
 		t.Fatalf("got %+v", got)
@@ -109,6 +115,7 @@ func TestGrouper_LateIndentedLineStartsNothing(t *testing.T) {
 }
 
 func TestGrouper_PodsDontInterleave(t *testing.T) {
+	t.Parallel()
 	got := runGrouper(t, nil, "podA|ERROR boom on a", "podB|    at somewhere", "podA|    at frame")
 	if len(got) != 1 || got[0].raw != "ERROR boom on a\n    at frame" {
 		t.Fatalf("got %+v", got)
@@ -116,6 +123,7 @@ func TestGrouper_PodsDontInterleave(t *testing.T) {
 }
 
 func TestGrouper_SiblingRuleNeedsSameWrite(t *testing.T) {
+	t.Parallel()
 	got := runGrouper(t, []time.Duration{50 * time.Millisecond}, "ERROR restart probe line one", "ERROR restart probe line two")
 	if len(got) != 2 {
 		t.Fatalf("want 2, got %+v", got)
@@ -127,6 +135,7 @@ func TestGrouper_SiblingRuleNeedsSameWrite(t *testing.T) {
 // must group into exactly two fingerprints, and the Python traceback
 // must fold into the ERROR line that precedes it.
 func TestGrouper_SeedWorkerLinesGroupIntoTwo(t *testing.T) {
+	t.Parallel()
 	webhook := func(ts string, id int) []string {
 		return []string{
 			ts + " ERROR payment webhook failed: stripe: read: connection reset by peer order_id=" + strconv.Itoa(id),
@@ -180,6 +189,7 @@ func TestGrouper_SeedWorkerLinesGroupIntoTwo(t *testing.T) {
 }
 
 func TestGrouper_ScriptStoppedByKubernetesIsNoError(t *testing.T) {
+	t.Parallel()
 	stop := []string{
 		"npm error path /app",
 		"npm error command failed",

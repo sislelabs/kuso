@@ -92,6 +92,7 @@ func newProcess(kc *kube.Client) *Watcher {
 // severity to warn (and after a restart drop the addon part), then the
 // next clean tick moved it back: two spurious alerts per flake.
 func TestTick_FailedReadKeepsPreviousState(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 
 	t.Run("after restart", func(t *testing.T) {
@@ -140,6 +141,7 @@ func TestTick_FailedReadKeepsPreviousState(t *testing.T) {
 // A boot whose read of the persisted state fails must not take the standing
 // alert for a new one, nor stay silent forever.
 func TestTick_FailedStateReadAtBoot(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	kc, cs, _ := flakyCluster(t)
 	newProcess(kc).tick(ctx)
@@ -174,6 +176,7 @@ func TestTick_FailedStateReadAtBoot(t *testing.T) {
 
 // The state says what was announced, so one that couldn't be stays owed.
 func TestTick_StateWaitsForTheNotification(t *testing.T) {
+	t.Parallel()
 	closed, cancel := context.WithCancel(context.Background())
 	cancel()
 	kc, cs, _ := flakyCluster(t)
@@ -197,6 +200,7 @@ func TestTick_StateWaitsForTheNotification(t *testing.T) {
 // to one that names the unreadable check, once; a complete tick moves it
 // back to the real verdict.
 func TestTick_PersistentFailedReadRaisesUnreadable(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	kc, cs, flaky := flakyCluster(t)
 	w := newProcess(kc)

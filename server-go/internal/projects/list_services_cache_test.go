@@ -27,6 +27,7 @@ import (
 // from the informer cache. A regression back to
 // Dynamic.Resource(GVRServices).List would hit the reactor and fail.
 func TestListServicesForProject_ServesFromInformerCache(t *testing.T) {
+	t.Parallel()
 	scheme := runtime.NewScheme()
 	listKinds := map[schema.GroupVersionResource]string{
 		kube.GVRKuso:         "KusoList",

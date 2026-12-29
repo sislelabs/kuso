@@ -17,6 +17,7 @@ func (f fakeBuildHistory) GetBuildImage(_ context.Context, project, buildName st
 // expired log; say so. A build unknown to this project still reads as not
 // found, so the message can't be used to probe another project's builds.
 func TestBuildLogExpiredNotice(t *testing.T) {
+	t.Parallel()
 	s := &Service{BuildHistory: fakeBuildHistory{"gadgets-api-abc": "gadgets"}, BuildLogRetentionDays: 30}
 	ctx := context.Background()
 

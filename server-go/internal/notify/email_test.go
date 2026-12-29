@@ -183,6 +183,7 @@ func TestEmail_Message(t *testing.T) {
 }
 
 func TestSMTPPort(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		in   any
 		want string

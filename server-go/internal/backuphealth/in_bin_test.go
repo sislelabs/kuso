@@ -51,6 +51,7 @@ func TestComputeAddons_InBinIsNotFailing(t *testing.T) {
 
 // The watcher pages on the same rows: no backup.failed while it's binned.
 func TestTick_InBinAddonDoesNotAlert(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	kc, cs, _ := flakyCluster(t)
 	u, err := kc.Dynamic.Resource(kube.GVRAddons).Namespace("kuso").Get(ctx, "p-pg", metav1.GetOptions{})

@@ -10,6 +10,7 @@ import (
 // run after the new tenure started. It must then do nothing, or it turns
 // leaderActive off and unregisters the new tenure's loops.
 func TestLeaseTenureStaleCleanupIsNoop(t *testing.T) {
+	t.Parallel()
 	var lt leaseTenure
 	active := false
 	old := lt.begin(func() { active = true })
@@ -26,6 +27,7 @@ func TestLeaseTenureStaleCleanupIsNoop(t *testing.T) {
 }
 
 func TestLeaseLostDuringStartIsCleanedUpAfterIt(t *testing.T) {
+	t.Parallel()
 	var lt leaseTenure
 	ctx, lose := context.WithCancel(context.Background())
 	gen := lt.begin(nil)

@@ -16,6 +16,7 @@ import (
 // Every q is searched, ORed, and echoed as terms so a client can tell this
 // server from one that read only the first.
 func TestLogSearchORsEveryQ(t *testing.T) {
+	t.Parallel()
 	f := newEnvScopeFixture(t)
 	d := dbtest.Open(t)
 	seedInstanceAdmin(t, d, "root")

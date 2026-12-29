@@ -38,6 +38,7 @@ func secretRef(name, secret, key string) kube.KusoEnvVar {
 // The hook sees a copy of every Postgres and nothing of the other addons:
 // production's redis or bucket would take its writes otherwise.
 func TestPlanFor_SwapsPostgresDropsTheRest(t *testing.T) {
+	t.Parallel()
 	all := []kube.KusoAddon{addon("acme-db", "postgres"), addon("acme-cache", "redis"), addon("acme-files", "s3")}
 	env := prodEnv([]string{"acme-db-conn", "acme-web-secrets", "acme-cache-conn", "acme-files-readonly", "acme-gone-conn"},
 		secretRef("DATABASE_URI", "acme-db-conn", "DATABASE_URL"),
@@ -76,6 +77,7 @@ func TestPlanFor_SwapsPostgresDropsTheRest(t *testing.T) {
 }
 
 func TestPlanFor_Refuses(t *testing.T) {
+	t.Parallel()
 	ext := addon("acme-ext", "postgres")
 	ext.Spec.External = &kube.KusoAddonExternal{SecretName: "managed"}
 	cases := map[string]struct {
@@ -97,6 +99,7 @@ func TestPlanFor_Refuses(t *testing.T) {
 
 // Another rehearsal's copy is never mistaken for the source.
 func TestPlanFor_IgnoresOtherRehearsalsCopies(t *testing.T) {
+	t.Parallel()
 	other := addon("acme-db-rh1", "postgres")
 	other.Labels[kube.LabelRehearsal] = "1"
 	p, err := planFor(prodEnv([]string{"acme-db-conn", "acme-db-rh1-conn"}), []kube.KusoAddon{addon("acme-db", "postgres"), other}, 2)
@@ -109,6 +112,7 @@ func TestPlanFor_IgnoresOtherRehearsalsCopies(t *testing.T) {
 }
 
 func TestLeaks(t *testing.T) {
+	t.Parallel()
 	creds := []credential{{addon: "db", password: "s3cretpassword", host: "acme-db"}}
 	got := leaks(map[string]string{
 		"DATABASE_URL (secret acme-web-secrets)": "postgres://kuso:s3cretpassword@elsewhere/app",
@@ -128,6 +132,7 @@ func TestLeaks(t *testing.T) {
 }
 
 func TestRedact(t *testing.T) {
+	t.Parallel()
 	got := redact("connecting to postgres://u:hunter22@h/db with key abcd", []string{"hunter22", "abcd", "postgres://u:hunter22@h/db"})
 	if got != "connecting to [redacted] with key abcd" {
 		t.Fatalf("redact = %q", got)
@@ -137,6 +142,7 @@ func TestRedact(t *testing.T) {
 // Every addon name leaves room for "-pr-99999"; the copy suffix must fit
 // in it for any id a table will reach.
 func TestCopyAndJobNamesFit(t *testing.T) {
+	t.Parallel()
 	for _, id := range []int64{1, 99999, 1 << 31} {
 		if suffix := strings.TrimPrefix(copyShort("db", id), "db"); len(suffix) > len("-pr-99999") {
 			t.Fatalf("copy suffix %q is longer than a preview clone's", suffix)

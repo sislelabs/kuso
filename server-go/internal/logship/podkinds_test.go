@@ -11,6 +11,7 @@ import (
 // Every listed pod is classified for the error scanner, build pods as
 // non-runtime, before any of its lines are shipped.
 func TestReconcileRecordsPodKinds(t *testing.T) {
+	t.Parallel()
 	logs := &fakeLogs{lines: map[string][]fakeLine{}}
 	app := testPod("p-svc-production-6d8f-abcde", corev1.PodRunning, false)
 	build := testPod("p-svc-main-q8w7e", corev1.PodSucceeded, true)

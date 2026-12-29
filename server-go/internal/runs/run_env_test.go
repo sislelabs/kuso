@@ -93,6 +93,7 @@ func mounts(conn ...string) runEnvOpt {
 // A run takes everything from the env it names: image, vars, secrets,
 // placement, isolation scope, and no more egress than that env has.
 func TestCreate_RunsInNamedEnv(t *testing.T) {
+	t.Parallel()
 	s := runEnvService(t, []*kube.KusoEnvironment{
 		runEnv("alpha-web-production", "web", "production", "production", func(e *kube.KusoEnvironment) { e.Spec.PrivateEgress = false }),
 		runEnv("alpha-web-qa", "web", "qa", "custom"),
@@ -149,6 +150,7 @@ func TestCreate_RunsInNamedEnv(t *testing.T) {
 }
 
 func TestCreate_RefusesUnsafeEnvs(t *testing.T) {
+	t.Parallel()
 	ref := func(secret string) runEnvOpt {
 		return func(e *kube.KusoEnvironment) {
 			e.Spec.EnvVars = append(e.Spec.EnvVars, kube.KusoEnvVar{Name: "DB", ValueFrom: map[string]any{
@@ -198,6 +200,7 @@ func TestCreate_RefusesUnsafeEnvs(t *testing.T) {
 
 // Both come from the request's path and token, never its body.
 func TestServerSetFieldsNotInBody(t *testing.T) {
+	t.Parallel()
 	for _, name := range []string{"Isolated", "Environment"} {
 		if f, _ := reflect.TypeOf(CreateRunRequest{}).FieldByName(name); f.Tag.Get("json") != "-" {
 			t.Errorf("CreateRunRequest.%s is readable from the body", name)
@@ -208,6 +211,7 @@ func TestServerSetFieldsNotInBody(t *testing.T) {
 // A run copies the env's secrets, so the run CRD has to accept every name
 // the env CRD does.
 func TestRunCRDAcceptsEnvSecrets(t *testing.T) {
+	t.Parallel()
 	const dir = "../../../operator/config/crd/bases/application.kuso.sislelabs.com_"
 	pattern := regexp.MustCompile(`envFromSecrets:[\s\S]*?pattern: "([^"]+)"`)
 	ref := regexp.MustCompile(`secretKeyRef:[\s\S]*?pattern: "([^"]+)"`)
@@ -233,6 +237,7 @@ func TestRunCRDAcceptsEnvSecrets(t *testing.T) {
 }
 
 func TestEnvOfOldRuns(t *testing.T) {
+	t.Parallel()
 	if got := EnvOf(&kube.KusoRun{Spec: kube.KusoRunSpec{Service: "alpha-web"}}); got != "alpha-web-production" {
 		t.Errorf("EnvOf = %q", got)
 	}

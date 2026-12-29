@@ -11,6 +11,7 @@ import (
 // A deleted project's open feed rows never close, and a restored
 // variables Secret (info) is not something to act on.
 func TestNeedsFeed_DropsGoneProjectsAndInfoRestores(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := t.Context()
 	for _, e := range []db.NotificationEvent{

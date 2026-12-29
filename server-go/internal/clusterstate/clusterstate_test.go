@@ -106,6 +106,7 @@ func sourceCluster(t *testing.T) *kube.Client {
 // Collect, seal, open and restore into an empty cluster: every Secret and CR
 // comes back, linked to the new objects, and nothing existing is touched.
 func TestArchiveRoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	src := sourceCluster(t)
 	a, err := Collect(ctx, src, "kuso")
@@ -196,6 +197,7 @@ func TestArchiveRoundTrip(t *testing.T) {
 
 // A tampered archive can't reach outside kuso's own namespaces and kinds.
 func TestRestore_RefusesForeignObjects(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dst := &kube.Client{Dynamic: dyn(t), Clientset: kubefake.NewSimpleClientset(&corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "kube-system"}})}
 	evil := cr("KusoProject", "kube-system", "x", nil)
@@ -209,6 +211,7 @@ func TestRestore_RefusesForeignObjects(t *testing.T) {
 }
 
 func TestArchiver(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	kc := sourceCluster(t)
 	cs := kc.Clientset.(*kubefake.Clientset)
@@ -284,6 +287,7 @@ func TestArchiver(t *testing.T) {
 
 // SC-6: one LIST per namespace and kind never finished at 100 projects.
 func TestCollectListsDoNotGrowWithProjects(t *testing.T) {
+	t.Parallel()
 	var objs []*unstructured.Unstructured
 	var secs []runtime.Object
 	for i := range 50 {

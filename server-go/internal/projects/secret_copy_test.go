@@ -13,6 +13,7 @@ import (
 // plain/secret marks, and the variable history names what an older copy
 // would lose.
 func TestEnvWriteRefreshesSecretCopy(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),

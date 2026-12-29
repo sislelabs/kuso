@@ -12,6 +12,7 @@ import (
 // A token supplied with a GitHub URL is stored the same way a GitLab one
 // is: that is how a private GitHub repo deploys with no GitHub App.
 func TestPatchService_GitHubRepoStoresToken(t *testing.T) {
+	t.Parallel()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
@@ -40,6 +41,7 @@ func TestPatchService_GitHubRepoStoresToken(t *testing.T) {
 // Moving a service to another git host without a new token must drop the
 // old reference: git offers stored credentials to whatever host answers 401.
 func TestPatchService_HostChangeDropsStoredToken(t *testing.T) {
+	t.Parallel()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{
@@ -62,6 +64,7 @@ func TestPatchService_HostChangeDropsStoredToken(t *testing.T) {
 
 // Same host, different repo or branch: the token stays.
 func TestPatchService_SameHostEditKeepsStoredToken(t *testing.T) {
+	t.Parallel()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{

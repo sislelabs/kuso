@@ -14,7 +14,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -26,6 +25,8 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
+
+	"kuso/server/internal/testsh"
 )
 
 func serveDump(t *testing.T, script string) (*http.Response, []byte) {
@@ -105,12 +106,8 @@ func TestStreamGzipCommand_SuccessHasOKTrailerAndValidGzip(t *testing.T) {
 func TestBackupDownload_PgDumpFailureIs502(t *testing.T) {
 	bin := t.TempDir()
 	fake := "#!/bin/sh\necho 'pg_dump: error: server version mismatch' >&2\nexit 1\n"
-	if err := os.WriteFile(filepath.Join(bin, "pg_dump"), []byte(fake), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(bin, "psql"), []byte("#!/bin/sh\necho 160004\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testsh.Stub(t, filepath.Join(bin, "pg_dump"), fake)
+	testsh.Stub(t, filepath.Join(bin, "psql"), "#!/bin/sh\necho 160004\n")
 	t.Setenv("PATH", bin)
 
 	cs := k8sfake.NewSimpleClientset(&corev1.Secret{

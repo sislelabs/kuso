@@ -16,6 +16,7 @@ import (
 // the older dumps of its own database and of no other, and an addon that
 // carries its original's identity owns them without one.
 func TestTenantOwnership_AdoptAndInherit(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	backing := &kube.KusoAddon{
 		ObjectMeta: metav1.ObjectMeta{Name: "kuso-instance-pg", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "kuso-instance"}},

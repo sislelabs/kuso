@@ -6,6 +6,7 @@ import (
 )
 
 func TestRestoreScriptForKind(t *testing.T) {
+	t.Parallel()
 	s, err := restoreScriptForKind("postgres")
 	if err != nil {
 		t.Fatal(err)
@@ -42,6 +43,7 @@ func TestRestoreScriptForKind(t *testing.T) {
 // table to show which CR each case resolves to; the gate no longer exempts
 // distinct destinations (WEB-03).
 func TestRestoreNeedsConfirm(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name                         string
 		srcName, destName, destAddon string
@@ -74,6 +76,7 @@ func TestRestoreNeedsConfirm(t *testing.T) {
 }
 
 func TestIsManifestKey(t *testing.T) {
+	t.Parallel()
 	if !isManifestKey("acme/acme-db/x.sql.gz.manifest.json") {
 		t.Error("manifest key should be detected")
 	}

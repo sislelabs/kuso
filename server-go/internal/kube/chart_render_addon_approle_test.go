@@ -71,6 +71,7 @@ func envOf(o renderedObj, container, name string) string {
 // apps a plain role; without the flag the render is the legacy one (the
 // conn user is the superuser and no admin Secret exists).
 func TestAddonChart_AppRoleSeparatesSuperuser(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		kind, container, rootEnv string
 		appRole                  bool

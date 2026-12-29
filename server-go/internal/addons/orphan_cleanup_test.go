@@ -21,6 +21,7 @@ import (
 // native-addon PVC retain semantics and protects against an accidental
 // production delete.
 func TestShouldDropInstanceDB(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name   string
 		labels map[string]string

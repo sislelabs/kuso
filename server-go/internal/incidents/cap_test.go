@@ -18,6 +18,7 @@ func (c fixedConfig) Get(context.Context) db.IncidentAgentConfig { return db.Inc
 // A storm of distinct targets handled concurrently must not open more
 // incidents than MaxConcurrent.
 func TestHandle_StormRespectsMaxConcurrent(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	cfg := db.DefaultIncidentAgentConfig()
@@ -46,6 +47,7 @@ func TestHandle_StormRespectsMaxConcurrent(t *testing.T) {
 // no agent, so they must not hold MaxConcurrent slots; and ones nobody
 // touches for a week are aged out instead of soaking up attaches forever.
 func TestIdleIncidentsReleaseSlots(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	idle := []string{db.IncidentAwaitingFeedback, db.IncidentPROpen, db.IncidentAwaitingFeedback}

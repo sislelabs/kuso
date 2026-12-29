@@ -83,6 +83,7 @@ func TestBuildList_HoldsTheBuildPromotedFromACopy(t *testing.T) {
 // worker last built long before its busy sibling's 150 builds and runs an
 // older build than its newest: the canvas still names both.
 func TestLatestPerService_QuietServiceNextToABusyOne(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	if err := d.DeleteBuildRecordsForProject(ctx, "p1"); err != nil {

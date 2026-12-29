@@ -39,6 +39,7 @@ func newEditorReq(t *testing.T, method, target, body string) *http.Request {
 }
 
 func TestCronAdd_EditorWithoutSecretsRead_Forbidden(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	// Editor grant — enough for ProjectRoleEditor, NOT enough for the
 	// secrets:read (admin) gate the service-cron path now requires.
@@ -57,6 +58,7 @@ func TestCronAdd_EditorWithoutSecretsRead_Forbidden(t *testing.T) {
 }
 
 func TestCronUpdate_EditorWithoutSecretsRead_Forbidden(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "u1", "p1", db.ProjectRoleEditor)
 

@@ -72,6 +72,7 @@ func newTestForwarder(del Deliverer, batch, buffer int, flush time.Duration) *Fo
 }
 
 func TestForwarderFlushesOnBatchSize(t *testing.T) {
+	t.Parallel()
 	del := &fakeDeliverer{}
 	f := newTestForwarder(del, 3, 100, time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -93,6 +94,7 @@ func TestForwarderFlushesOnBatchSize(t *testing.T) {
 }
 
 func TestForwarderFlushesOnInterval(t *testing.T) {
+	t.Parallel()
 	del := &fakeDeliverer{}
 	f := newTestForwarder(del, 1000, 100, 10*time.Millisecond)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -107,6 +109,7 @@ func TestForwarderFlushesOnInterval(t *testing.T) {
 }
 
 func TestForwarderDropsWhenBufferFullWithoutBlocking(t *testing.T) {
+	t.Parallel()
 	del := &fakeDeliverer{block: make(chan struct{})}
 	f := newTestForwarder(del, 1, 4, time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -127,6 +130,7 @@ func TestForwarderDropsWhenBufferFullWithoutBlocking(t *testing.T) {
 }
 
 func TestForwarderScopesByProject(t *testing.T) {
+	t.Parallel()
 	del := &fakeDeliverer{}
 	f := newTestForwarder(del, 1, 100, time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -150,6 +154,7 @@ func TestForwarderScopesByProject(t *testing.T) {
 }
 
 func TestForwarderCountsFailedBatchAsDropped(t *testing.T) {
+	t.Parallel()
 	del := &fakeDeliverer{err: errors.New("upstream 500")}
 	f := newTestForwarder(del, 2, 100, time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -161,6 +166,7 @@ func TestForwarderCountsFailedBatchAsDropped(t *testing.T) {
 }
 
 func TestForwarderApplyRemovesAndReplacesSinks(t *testing.T) {
+	t.Parallel()
 	del := &fakeDeliverer{}
 	f := newTestForwarder(del, 1, 100, time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -184,6 +190,7 @@ func TestForwarderApplyRemovesAndReplacesSinks(t *testing.T) {
 }
 
 func TestForwarderLineUsesKubeletTimestampAndEnvMeta(t *testing.T) {
+	t.Parallel()
 	del := &fakeDeliverer{}
 	f := newTestForwarder(del, 1, 100, time.Hour)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -206,6 +213,7 @@ func TestForwarderLineUsesKubeletTimestampAndEnvMeta(t *testing.T) {
 // Editing a drain that hangs or fails is how it gets fixed: the batch it was
 // sending goes to the new config instead of being dropped.
 func TestForwarderEditHandsOverTheBatchBeingSent(t *testing.T) {
+	t.Parallel()
 	started := make(chan struct{})
 	del := &urlDeliverer{started: started}
 	f := newTestForwarder(del, 2, 100, 10*time.Millisecond)

@@ -85,6 +85,7 @@ func TestBuildJob_WaitForAddonsInitContainer(t *testing.T) {
 // long-branch env produce DIFFERENT tags. The Job name MUST differ, or Run()'s
 // already-succeeded fast-path skips new migrations.
 func TestJobName_DistinctForSyntheticRefs(t *testing.T) {
+	t.Parallel()
 	env := "acme-web-production"
 	// Same branch slug, different trailing nonce (the synthetic-ref shape).
 	a := JobName(env, "registry/acme/web", "deploy-kuso-lx8f92a3")
@@ -141,6 +142,7 @@ func TestBuildJob_EnvIsolationLabels(t *testing.T) {
 }
 
 func TestJobName_RepushedTagIsAnotherHook(t *testing.T) {
+	t.Parallel()
 	plain := &kube.KusoImage{Repository: "r", Tag: "latest"}
 	if jobNameFor("e", plain) != JobName("e", "r", "latest") {
 		t.Error("an unpinned image must keep its Job name")

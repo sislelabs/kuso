@@ -7,6 +7,7 @@ import "testing"
 // ScanAddons is the right place to handle it (and the test passes
 // because it's not a strict duplicate guard).
 func TestEnvHints_KindsKnown(t *testing.T) {
+	t.Parallel()
 	want := map[string]bool{
 		"postgres": true, "redis": true, "mongodb": true, "mysql": true,
 		"rabbitmq": true, "memcached": true, "clickhouse": true,
@@ -22,6 +23,7 @@ func TestEnvHints_KindsKnown(t *testing.T) {
 // TestCandidatePaths_NoDuplicates protects against accidental
 // duplicates that would double-count the same file's hints.
 func TestCandidatePaths_NoDuplicates(t *testing.T) {
+	t.Parallel()
 	seen := map[string]bool{}
 	for _, p := range candidatePaths {
 		if seen[p] {

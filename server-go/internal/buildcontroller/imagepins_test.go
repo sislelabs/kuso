@@ -12,6 +12,7 @@ import (
 // OPS-3: every image kuso itself picks for a build must have a pin slot,
 // or release.sh never resolves it and that image runs by tag.
 func TestBuildImageDigestsCoverDefaults(t *testing.T) {
+	t.Parallel()
 	for _, ref := range []string{
 		defaultBuildkitImage, defaultCacheInitImage,
 		defaultEnvDetectImage + ":" + defaultEnvDetectTag,

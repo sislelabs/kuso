@@ -11,6 +11,7 @@ import (
 )
 
 func TestRefingerprintKeepsTheNameOfACutTraceback(t *testing.T) {
+	t.Parallel()
 	d := openTestDB(t)
 	ctx := context.Background()
 	now := time.Now()

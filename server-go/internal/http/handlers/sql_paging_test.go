@@ -24,6 +24,7 @@ func testPGConn(t *testing.T) *sql.DB {
 // Sorting by a column with repeated values must still page through every row
 // exactly once, whether or not the table has a primary key to break ties.
 func TestQueryPage_ServesEveryRowOnce(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := testPGConn(t)
 	if _, err := db.Exec(`
@@ -79,6 +80,7 @@ func TestQueryPage_ServesEveryRowOnce(t *testing.T) {
 
 // A database without a usable ctid must still serve the chosen sort.
 func TestQueryPage_FallsBackWithoutCtid(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := testPGConn(t)
 	if _, err := db.Exec(`CREATE OR REPLACE VIEW zz_page_view AS SELECT i AS id, i%3 AS grp FROM generate_series(1,9) i`); err != nil {
@@ -107,6 +109,7 @@ func TestQueryPage_FallsBackWithoutCtid(t *testing.T) {
 // The grid sends the displayed text back, so each value has to survive being
 // written as it was shown.
 func TestStringifyCell_RoundTrips(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	db := testPGConn(t)
 	if _, err := db.Exec(`DROP TABLE IF EXISTS zz_cells;

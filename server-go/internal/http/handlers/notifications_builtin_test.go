@@ -44,6 +44,7 @@ func postEventTypeTest(t *testing.T, h *NotificationsHandler, typ, body string) 
 }
 
 func TestTestEventType_DispatchesSyntheticEventOfThatType(t *testing.T) {
+	t.Parallel()
 	sink := &fakeNotifySink{
 		results: []notify.DeliveryResult{{Channel: "c1", Name: "ops", Type: "discord", OK: false, Error: "DNS lookup failed"}},
 		muted:   true,
@@ -72,6 +73,7 @@ func TestTestEventType_DispatchesSyntheticEventOfThatType(t *testing.T) {
 }
 
 func TestTestEventType_RejectsUnknownAndUnsubscribableTypes(t *testing.T) {
+	t.Parallel()
 	for _, typ := range []string{"nope.event", string(notify.EventTestPing)} {
 		sink := &fakeNotifySink{}
 		rec := postEventTypeTest(t, &NotificationsHandler{Notify: sink}, typ, "")
@@ -85,6 +87,7 @@ func TestTestEventType_RejectsUnknownAndUnsubscribableTypes(t *testing.T) {
 }
 
 func TestLatestDeliveries_StatusAndSafeErrors(t *testing.T) {
+	t.Parallel()
 	t0 := time.Date(2026, 11, 9, 10, 0, 0, 0, time.UTC)
 	delivered := t0.Add(time.Minute)
 	channels := []db.Notification{{ID: "c1", Name: "ops", Type: "discord"}}

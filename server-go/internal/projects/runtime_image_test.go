@@ -10,6 +10,7 @@ import (
 // A service that builds its own image must not hand a new environment the
 // registry image it ran before; undoing the change brings that image back.
 func TestRuntimeChangeDropsTheRegistryImage(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeServiceWithSecrets(t, nil, seedProject("alpha", kube.KusoProjectSpec{BaseDomain: "alpha.example.com",
 		DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/o/p", DefaultBranch: "main"}}))

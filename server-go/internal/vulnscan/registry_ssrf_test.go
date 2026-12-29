@@ -10,6 +10,7 @@ import (
 // A registry names its own token service, so the lookup must not reach
 // anything inside the cluster.
 func TestPublicDigests_RefusesInternalAddresses(t *testing.T) {
+	t.Parallel()
 	hit := false
 	srv := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { hit = true }))
 	defer srv.Close()

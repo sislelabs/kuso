@@ -7,6 +7,7 @@ import (
 )
 
 func TestValidateReleaseName(t *testing.T) {
+	t.Parallel()
 	if err := ValidateReleaseName(strings.Repeat("a", 53)); err != nil {
 		t.Fatalf("53 chars should pass: %v", err)
 	}

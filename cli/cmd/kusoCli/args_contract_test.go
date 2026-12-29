@@ -9,11 +9,12 @@ import (
 	"github.com/spf13/pflag"
 )
 
-// resetParsedFlags undoes what earlier runRoot calls parsed: flags and their
-// variables are package globals, so a run would otherwise see the last one's.
+// resetParsedFlags undoes what earlier runRoot calls parsed, and what a test
+// assigned: flags and their variables are package globals, so a run would
+// otherwise see the last one's.
 func resetParsedFlags(c *cobra.Command) {
 	reset := func(f *pflag.Flag) {
-		if !f.Changed {
+		if !f.Changed && f.Value.String() == f.DefValue {
 			return
 		}
 		if sv, ok := f.Value.(pflag.SliceValue); ok {

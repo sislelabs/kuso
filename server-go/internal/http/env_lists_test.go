@@ -18,6 +18,7 @@ import (
 // and a person limited to qa and staging read needs, cost and the bin with
 // only their environments in them, and fix only those.
 func TestEnvLimitedListsShowOnlyTheirEnvironments(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	admin := g.session(t, "padmin", nil)
 	for _, cr := range []string{"alpha-web-production", "alpha-web-qa"} {

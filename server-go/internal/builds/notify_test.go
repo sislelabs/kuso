@@ -17,6 +17,7 @@ import (
 // the commit message (first line only), three inline facts in order
 // ref / author / duration.
 func TestBuildRichCard_Succeeded(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{
 		ObjectMeta: metav1.ObjectMeta{
 			Name: "refiner-web-abc123",
@@ -59,6 +60,7 @@ func TestBuildRichCard_Succeeded(t *testing.T) {
 // reason as the description when no commit message is available, and
 // flip the duration label.
 func TestBuildRichCard_Failed(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{
 		ObjectMeta: metav1.ObjectMeta{
 			Annotations: map[string]string{
@@ -94,6 +96,7 @@ func TestBuildRichCard_Failed(t *testing.T) {
 // field to just the branch and synthesises a "Manual redeploy" desc.
 // Without this the user sees nonsensical "main · main-mp" in Discord.
 func TestBuildRichCard_SyntheticRef(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{
 		ObjectMeta: metav1.ObjectMeta{
 			Annotations: map[string]string{
@@ -124,6 +127,7 @@ func TestBuildRichCard_SyntheticRef(t *testing.T) {
 // regression: a build of a feature branch tracked by a custom "verify" env
 // linked the production host and never named the env.
 func TestLookupBuildTargets(t *testing.T) {
+	t.Parallel()
 	svcWithDomain := func(project, service, host string, tls bool) seed {
 		s := &kube.KusoService{
 			ObjectMeta: metav1.ObjectMeta{Name: project + "-" + service, Namespace: "kuso"},
@@ -220,6 +224,7 @@ func TestLookupBuildTargets(t *testing.T) {
 // TestBuildRichCard_TargetsInTitle checks the card names the env(s),
 // and that site URLs no longer ride in a field (they're link-row items).
 func TestBuildRichCard_TargetsInTitle(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{Project: "acornshop", Service: "acornshop-internal-system"}}
 	targets := []buildTarget{
 		{Env: "production", URL: "https://a.example.com"},
@@ -240,6 +245,7 @@ func TestBuildRichCard_TargetsInTitle(t *testing.T) {
 }
 
 func TestBuildCardLinks(t *testing.T) {
+	t.Parallel()
 	base := "/projects/p/services/s"
 	one := []buildTarget{{Env: "staging", URL: "https://s-staging.example.com"}}
 	two := []buildTarget{{Env: "production", URL: "https://s.example.com"}, {Env: "internal"}}
@@ -283,6 +289,7 @@ func TestBuildCardLinks(t *testing.T) {
 }
 
 func TestBuildSeverity(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		targets []buildTarget
@@ -303,6 +310,7 @@ func TestBuildSeverity(t *testing.T) {
 }
 
 func TestBuildRichCard_RefLinks(t *testing.T) {
+	t.Parallel()
 	const sha = "9f5792fabc0123456789abcdef0123456789abcd"
 	card := func(repoURL, branch, ref string) string {
 		b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
@@ -341,6 +349,7 @@ func TestBuildRichCard_RefLinks(t *testing.T) {
 }
 
 func TestReplacedByDescription(t *testing.T) {
+	t.Parallel()
 	if got := replacedByDescription("main", "9f5792fabc01"); got != "Replaced by a newer build (`9f5792f`)" {
 		t.Errorf("sha: %q", got)
 	}
@@ -355,6 +364,7 @@ func TestReplacedByDescription(t *testing.T) {
 // TestIsHexSHA covers the heuristic used to discriminate a real (short
 // or full) git SHA from a synthetic redeploy ref.
 func TestIsHexSHA(t *testing.T) {
+	t.Parallel()
 	cases := map[string]bool{
 		"":             false,
 		"ab12":         false, // too short
@@ -375,6 +385,7 @@ func TestIsHexSHA(t *testing.T) {
 // message and no start time — the card still renders with at minimum
 // the title and (if present) ref.
 func TestBuildRichCard_NoData(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{
 		Spec: kube.KusoBuildSpec{
 			Project: "p",
@@ -397,6 +408,7 @@ func TestBuildRichCard_NoData(t *testing.T) {
 // The values are what users see in the Discord card; changing them
 // is a UI change, not a refactor.
 func TestFormatBuildDuration(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		ms   int64
 		want string
@@ -420,6 +432,7 @@ func TestFormatBuildDuration(t *testing.T) {
 // malformed times, end-before-start. All return 0 so the field drops
 // out of the card.
 func TestBuildDurationMs(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name  string
 		annos map[string]string
@@ -499,6 +512,7 @@ func TestServiceDisplayLabel(t *testing.T) {
 // still reach the card as a field, since renderers ignore Body once a
 // Description is set.
 func TestBuildRichCard_ReasonAlongsideCommitMessage(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{
 		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{annCommitMessage: "fix: thing"}},
 		Spec:       kube.KusoBuildSpec{Project: "p", Service: "p-s", Branch: "main", Ref: "abcdef1234"},
@@ -532,6 +546,7 @@ func TestBuildRichCard_ReasonAlongsideCommitMessage(t *testing.T) {
 }
 
 func TestWithEnvParam(t *testing.T) {
+	t.Parallel()
 	base := "/projects/p/services/s"
 	if got := withEnvParam(base, []buildTarget{{Env: "preview-pr-7"}}); got != base+"?env=preview-pr-7" {
 		t.Errorf("single target: %q", got)
@@ -547,6 +562,7 @@ func TestWithEnvParam(t *testing.T) {
 // The branch an env already tracks is noise on its card; a push names
 // its trigger; a failed build says what production still serves.
 func TestBuildRichCard_CompactFacts(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{
 		ObjectMeta: metav1.ObjectMeta{Annotations: map[string]string{
 			annTriggerUser:   "Benjamin003",

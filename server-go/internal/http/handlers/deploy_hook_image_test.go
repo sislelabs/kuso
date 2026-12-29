@@ -24,6 +24,7 @@ func (f *fakeImages) DeployEnvImage(_ context.Context, project, service, env str
 }
 
 func TestDeployHook_Image(t *testing.T) {
+	t.Parallel()
 	const base = "/api/hooks/deploy/shop/api/"
 	for _, c := range []struct {
 		name, path string

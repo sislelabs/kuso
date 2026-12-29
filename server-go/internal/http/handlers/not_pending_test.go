@@ -15,6 +15,7 @@ import (
 // must not reach repo probes or mint a personal token; a user with any
 // project grant, or the projects:create perm, still can.
 func TestPendingUserBlockedFromProbesAndTokens(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserNoGroup(t, d, "pending")
 	seedUserWithProjectRole(t, d, "member", "p1", db.ProjectRoleEditor)

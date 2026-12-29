@@ -165,6 +165,7 @@ func (r *rig) tick(e ...Env) {
 func (r *rig) row(i int) db.DeployVerdict { return r.store.rows[i] }
 
 func TestWatcherBaselineThenHealthy(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.tick(env("b1", "reg/web:1", r.now.Add(-time.Hour)))
 	if len(r.store.rows) != 1 || r.row(0).State != StateBaseline || len(*r.sent) != 0 {
@@ -207,6 +208,7 @@ func (r *rig) regress(e Env) {
 }
 
 func TestWatcherGuardGoesBack(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	e := env("b2", "reg/web:2", time.Time{})
 	e.Verify = &kube.KusoServiceVerify{Guard: true}
@@ -243,6 +245,7 @@ func TestWatcherGuardGoesBack(t *testing.T) {
 }
 
 func TestWatcherGuardOffOnlyTells(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.regress(env("b2", "reg/web:2", time.Time{}))
 	if got := r.row(1); got.State != StateRegressed || got.Guard != "" || len(r.acts.reverts) != 0 {
@@ -254,6 +257,7 @@ func TestWatcherGuardOffOnlyTells(t *testing.T) {
 }
 
 func TestWatcherNeverRevertsPastAReleaseHook(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	e := env("b2", "reg/web:2", time.Time{})
 	e.Verify, e.ReleaseHook = &kube.KusoServiceVerify{Guard: true}, true
@@ -265,6 +269,7 @@ func TestWatcherNeverRevertsPastAReleaseHook(t *testing.T) {
 }
 
 func TestWatcherFailedCheckGoesBackAtOnce(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	var asked []string
 	r.w.Checker = Checker{Do: func(req *http.Request) (*http.Response, error) {
@@ -295,6 +300,7 @@ func TestWatcherFailedCheckGoesBackAtOnce(t *testing.T) {
 }
 
 func TestWatcherPreviewReportsWithoutNotifying(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	e := env("b2", "reg/web:2", time.Time{})
 	e.Name, e.Group, e.Preview, e.PRNumber, e.HeadRef = "shop-web-pr-7", "preview-pr-7", true, 7, "renovate/next-15.x"
@@ -324,6 +330,7 @@ func bumpPreview(build, image string, servingSince time.Time) Env {
 }
 
 func TestWatcherStart_ReportsWatching(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.tick(bumpPreview("b1", "reg/web:1", r.now.Add(-time.Hour)))
 	*r.reports = nil
@@ -335,6 +342,7 @@ func TestWatcherStart_ReportsWatching(t *testing.T) {
 }
 
 func TestWatcherStart_NoWatchingReportOutsideBumpPreviews(t *testing.T) {
+	t.Parallel()
 	preview := func(build, image string, since time.Time) Env {
 		e := bumpPreview(build, image, since)
 		e.HeadRef = "feature/x"
@@ -352,6 +360,7 @@ func TestWatcherStart_NoWatchingReportOutsideBumpPreviews(t *testing.T) {
 }
 
 func TestEnvOf_HeadRef(t *testing.T) {
+	t.Parallel()
 	e := &kube.KusoEnvironment{Spec: kube.KusoEnvironmentSpec{Project: "shop", Service: "shop-web", Image: &kube.KusoImage{},
 		PullRequest: &kube.KusoPullRequest{Number: 7, HeadRef: "renovate/next-15.x"}}}
 	if got := EnvOf(e, nil, time.Time{}, 1); got.HeadRef != "renovate/next-15.x" || got.PRNumber != 7 {
@@ -360,6 +369,7 @@ func TestEnvOf_HeadRef(t *testing.T) {
 }
 
 func TestWatcherBumpPreviewFailedCheckReportsOnlyTheVerdict(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.w.Checker = Checker{Do: func(*http.Request) (*http.Response, error) {
 		return &http.Response{StatusCode: 500, Body: http.NoBody}, nil
@@ -376,6 +386,7 @@ func TestWatcherBumpPreviewFailedCheckReportsOnlyTheVerdict(t *testing.T) {
 }
 
 func TestWatcherStart_StaleBumpPreviewFailsClosed(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	e := bumpPreview("b1", "reg/web:1", r.now.Add(-time.Hour))
 	r.tick(e)
@@ -392,6 +403,7 @@ func TestWatcherStart_StaleBumpPreviewFailsClosed(t *testing.T) {
 }
 
 func TestWatcherStart_StaleNonBumpBaselineNotReported(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.tick(env("b1", "reg/web:1", r.now.Add(-time.Hour)))
 	if got := r.row(0); got.State != StateBaseline || len(*r.reports) != 0 {
@@ -412,6 +424,7 @@ func (s deadlineStore) NewErrorFingerprints(ctx context.Context, project, svc, e
 // A version that accepts connections and never answers used up the whole
 // tick, so it was never judged and no other environment was looked at.
 func TestWatcherHungVersionGoesBackAndStarvesNobody(t *testing.T) {
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		r := newRig(t)
 		r.w.DB = deadlineStore{r.store}
@@ -447,6 +460,7 @@ func TestWatcherHungVersionGoesBackAndStarvesNobody(t *testing.T) {
 }
 
 func TestWatcherTakesUpTheLongestUntouchedFirst(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.w.defaults()
 	r.cluster.envs = nil
@@ -467,6 +481,7 @@ func TestWatcherTakesUpTheLongestUntouchedFirst(t *testing.T) {
 }
 
 func TestWatcherInconclusiveNotifiesNobody(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	r.w.RequestLog = func(context.Context) bool { return false }
 	r.tick(env("b1", "reg/web:1", r.now.Add(-time.Hour)))
@@ -481,6 +496,7 @@ func TestWatcherInconclusiveNotifiesNobody(t *testing.T) {
 }
 
 func TestWatcherNodeRestartRevertsNothing(t *testing.T) {
+	t.Parallel()
 	r := newRig(t)
 	e := env("b2", "reg/web:2", r.now)
 	e.Verify = &kube.KusoServiceVerify{Guard: true}

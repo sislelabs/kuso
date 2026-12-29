@@ -18,6 +18,7 @@ func (m *memStore) SetSetting(_ context.Context, k, v, _ string) error {
 // A kuso-server roll must neither re-page an ongoing crash nor lose the
 // recovery for the episode the previous process opened.
 func TestPodCrashed_StateSurvivesRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	store := &memStore{v: map[string]string{}}
 

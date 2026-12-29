@@ -1,7 +1,6 @@
 package kube
 
 import (
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -24,10 +23,6 @@ func kusoCronChartDir(t *testing.T) string {
 // Skips if helm is not on PATH.
 func helmTemplateCron(t *testing.T, sets ...string) string {
 	t.Helper()
-	helmBin, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not found on PATH; skipping chart render test")
-	}
 	args := []string{
 		"template", "test-cron", kusoCronChartDir(t),
 		"--set", "project=alpha",
@@ -36,7 +31,7 @@ func helmTemplateCron(t *testing.T, sets ...string) string {
 	for _, s := range sets {
 		args = append(args, "--set", s)
 	}
-	out, err := exec.Command(helmBin, args...).CombinedOutput()
+	out, err := helmRun(t, args...)
 	if err != nil {
 		t.Fatalf("helm template failed: %v\n%s", err, out)
 	}
@@ -153,6 +148,7 @@ func TestKusoCronChart_StartingDeadline(t *testing.T) {
 // With OnFailure the pod, and with it the exit code and the output, is
 // deleted once the tries run out.
 func TestKusoCronChart_FailedPodsAreKept(t *testing.T) {
+	t.Parallel()
 	for name, set := range map[string][]string{
 		"service": {"kind=service", "image.repository=x", "schedule=* * * * *"},
 		"http":    {"kind=http", "url=https://example.com", "schedule=* * * * *"},

@@ -497,6 +497,7 @@ func TestSetKey_PerEnvAttachOnlyThatEnv(t *testing.T) {
 }
 
 func TestMarkGenerated_RoundTrip(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t)
 	seedService(t, s, "alpha", "web")
@@ -531,6 +532,7 @@ func TestMarkGenerated_RoundTrip(t *testing.T) {
 // Secret and service CR exist, the guard returns ErrNotFound so
 // existence is never leaked.
 func TestOwnershipGuard_CrossTenant(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	// Victim: project "foo-bar", service "svc" — Secret name foo-bar-svc-secrets.
 	s := fakeService(t, seedEnv("foo-bar-svc-production", "foo-bar", "svc", "production", nil))
@@ -570,6 +572,7 @@ func TestOwnershipGuard_CrossTenant(t *testing.T) {
 }
 
 func TestGeneratedKinds_NoClientsetIsGraceful(t *testing.T) {
+	t.Parallel()
 	// Export may run with a kube.Client lacking secret access — must not panic.
 	s := &Service{Kube: &kube.Client{}, Namespace: "kuso"}
 	kinds, err := s.GeneratedKinds(context.Background(), "alpha", "web")

@@ -11,6 +11,7 @@ import (
 
 // An imported project must not carry work for this cluster to take up.
 func TestStripServerMetaDropsWorkUnderWay(t *testing.T) {
+	t.Parallel()
 	m := metav1.ObjectMeta{Annotations: map[string]string{
 		kube.AnnotationAddonMountsPending:           "{}",
 		kube.AnnotationEnvGroupOpPrefix + "staging": "{}",

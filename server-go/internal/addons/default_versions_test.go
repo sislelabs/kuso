@@ -8,6 +8,7 @@ import (
 )
 
 func TestDefaultAddonVersion(t *testing.T) {
+	t.Parallel()
 	if got := DefaultAddonVersion("postgres", false); got != "18" {
 		t.Errorf("postgres = %q", got)
 	}
@@ -23,6 +24,7 @@ func TestDefaultAddonVersion(t *testing.T) {
 // stamped default, or new addons of that kind silently fall back to the
 // chart's old default.
 func TestEveryVersionedChartKindHasADefault(t *testing.T) {
+	t.Parallel()
 	dir := filepath.Join("..", "..", "..", "operator", "helm-charts", "kusoaddon", "templates")
 	files, err := filepath.Glob(filepath.Join(dir, "*.yaml"))
 	if err != nil || len(files) == 0 {

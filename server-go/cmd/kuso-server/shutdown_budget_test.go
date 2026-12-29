@@ -12,6 +12,7 @@ import (
 // against a 60s grace period, so SIGKILL landed before the leader leases
 // were released and the next pod waited out a full LeaseDuration.
 func TestShutdownFitsTerminationGrace(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile("../../../deploy/server-go.yaml")
 	if err != nil {
 		t.Skipf("deploy manifest not found: %v", err)

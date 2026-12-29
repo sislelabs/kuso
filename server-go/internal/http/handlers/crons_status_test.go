@@ -18,6 +18,7 @@ import (
 // lastSuccessfulTime read null for every cron even while its Jobs ran.
 // They live on the CronJob the chart renders.
 func TestWithCronJobStatus(t *testing.T) {
+	t.Parallel()
 	sched := metav1.NewTime(time.Date(2026, 11, 7, 10, 5, 0, 0, time.UTC))
 	ok := metav1.NewTime(time.Date(2026, 11, 7, 10, 0, 0, 0, time.UTC))
 	cs := fake.NewSimpleClientset(&batchv1.CronJob{
@@ -52,6 +53,7 @@ func TestWithCronJobStatus(t *testing.T) {
 }
 
 func TestCronJobName(t *testing.T) {
+	t.Parallel()
 	// The 63rd char is "-": helm's trunc 63 | trimSuffix "-" drops it.
 	long := "p-" + strings.Repeat("a", 60) + "-bbb"
 	if got, want := cronJobName(long), "p-"+strings.Repeat("a", 60); got != want {
@@ -63,6 +65,7 @@ func TestCronJobName(t *testing.T) {
 }
 
 func TestWithCronJobStatus_NewestRun(t *testing.T) {
+	t.Parallel()
 	at := func(min int) metav1.Time { return metav1.NewTime(time.Date(2026, 11, 7, 10, min, 0, 0, time.UTC)) }
 	job := func(name, cron string, created metav1.Time, cond batchv1.JobConditionType) *batchv1.Job {
 		return &batchv1.Job{

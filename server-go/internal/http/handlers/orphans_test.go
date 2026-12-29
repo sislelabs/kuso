@@ -20,6 +20,7 @@ import (
 )
 
 func TestOrphansDelete_ProjectNamespace(t *testing.T) {
+	t.Parallel()
 	newHandler := func(objs ...runtime.Object) *OrphansHandler {
 		dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 			kube.GVRProjects: "KusoProjectList", kube.GVRAddons: "KusoAddonList", kube.GVRServices: "KusoServiceList",

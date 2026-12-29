@@ -38,6 +38,7 @@ var envAddressings = []struct{ service, env string }{
 // Without KUSO_TEST_PG_DSN the DB is empty and a handler that reads it first
 // fails with a 500 before resolving anything, so run it with a DB.
 func TestEveryServiceEnvRouteResolvesEnvGroups(t *testing.T) {
+	t.Parallel()
 	d, user := &db.DB{}, "root"
 	if os.Getenv("KUSO_TEST_PG_DSN") != "" {
 		d = dbtest.Open(t)

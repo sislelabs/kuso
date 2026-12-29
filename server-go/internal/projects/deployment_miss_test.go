@@ -16,6 +16,7 @@ import (
 // SCL6-4: an env whose Deployment doesn't exist yet cost one live GET per
 // env per page load once the informer already knew there was none.
 func TestLiveStatus_SyncedCacheMissMakesNoLiveGet(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t)
 	cs := k8sfake.NewSimpleClientset()
 	var gets atomic.Int32

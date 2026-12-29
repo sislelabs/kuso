@@ -11,6 +11,7 @@ import (
 )
 
 func TestWaitForConnSecrets(t *testing.T) {
+	t.Parallel()
 	cs := fake.NewSimpleClientset()
 	envFrom := []string{"p-db-qa-conn", "p-api-secrets"} // non-conn secrets are not awaited
 

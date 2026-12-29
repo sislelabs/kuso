@@ -14,6 +14,7 @@ import (
 // ISO-8: preview builds run PR code with the cache mounted read-write, so
 // they must never get the production build-cache PVC.
 func TestEnsureBuildCachePVC_PreviewGetsOwnPVC(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	cs := fake.NewSimpleClientset()
 	s := &Service{Kube: &kube.Client{Clientset: cs}}

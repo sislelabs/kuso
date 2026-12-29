@@ -37,6 +37,7 @@ func hasSecret(list []string, name string) bool {
 // it. The write path must attach the Secret to every non-preview env's
 // envFromSecrets.
 func TestSetEnvValue_AttachesServiceSecretMount(t *testing.T) {
+	t.Parallel()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
@@ -64,6 +65,7 @@ func TestSetEnvValue_AttachesServiceSecretMount(t *testing.T) {
 // TestSetEnvValue_AttachIsIdempotent: re-setting a value must not
 // duplicate the envFromSecrets entry.
 func TestSetEnvValue_AttachIsIdempotent(t *testing.T) {
+	t.Parallel()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
@@ -110,6 +112,7 @@ func envVarNamesOf(t *testing.T, s *Service, name string) []string {
 // Writing a secret value must clear the literal from the env CRs, not just
 // the service CR.
 func TestSetEnvValue_ClearsShadowingEnvLiteral(t *testing.T) {
+	t.Parallel()
 	stale := kube.KusoEnvVar{Name: "AUTH_GITHUB_SECRET", Value: "old-secret"}
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
@@ -134,6 +137,7 @@ func TestSetEnvValue_ClearsShadowingEnvLiteral(t *testing.T) {
 // a literal whose name exists in the managed Secret, while leaving an
 // explicit valueFrom wiring and unrelated literals untouched.
 func TestClearShadowedEnvLiterals_HealsExistingDesync(t *testing.T) {
+	t.Parallel()
 	secretName := kube.ServiceSecretName("alpha", "web")
 	ref := kube.KusoEnvVar{
 		Name:      "DB_URL",
@@ -214,6 +218,7 @@ func envVarOnCR(t *testing.T, s *Service, env, name string) (string, bool) {
 // nor a preview's per-PR literal (previews never mount the service Secret,
 // so the literal is their only copy).
 func TestSetEnvValue_KeepsPinnedOverrideAndPreviewLiteral(t *testing.T) {
+	t.Parallel()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
@@ -245,6 +250,7 @@ func TestSetEnvValue_KeepsPinnedOverrideAndPreviewLiteral(t *testing.T) {
 
 // The boot heal must apply the same rule as the write path.
 func TestClearShadowedEnvLiterals_SkipsPreviewsAndOverrides(t *testing.T) {
+	t.Parallel()
 	secretName := kube.ServiceSecretName("alpha", "web")
 	s := fakeServiceWithSecrets(t,
 		[]runtime.Object{&corev1.Secret{
@@ -282,6 +288,7 @@ func TestClearShadowedEnvLiterals_SkipsPreviewsAndOverrides(t *testing.T) {
 // The attach must order the list the way the addon refresh does (the env's
 // own clone conns last), or the next addon event reorders it and rolls pods.
 func TestSetEnvValue_AttachKeepsCloneConnLast(t *testing.T) {
+	t.Parallel()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),

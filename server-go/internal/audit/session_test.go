@@ -12,6 +12,7 @@ import (
 // A row with no attribution hashes exactly as before migration 0022, so
 // every chain written before it still verifies.
 func TestRowHashUnchangedWithoutAttribution(t *testing.T) {
+	t.Parallel()
 	r := chainRecord{Chain: ChainRoutine, Seq: 3, Timestamp: time.Unix(1700000000, 0), Action: "x", User: "u"}
 	before := rowHash(genesisHash, r)
 	r.Session = "claude-code:abc"
@@ -25,6 +26,7 @@ func TestRowHashUnchangedWithoutAttribution(t *testing.T) {
 }
 
 func TestLogRecordsActorAndSessionsGroupThem(t *testing.T) {
+	t.Parallel()
 	d := openAuditTestDB(t)
 	s := &Service{DB: d, Enabled: true}
 	agentCtx := actor.With(context.Background(), actor.Resolve(true, "tok1", "claude-code:s1"))

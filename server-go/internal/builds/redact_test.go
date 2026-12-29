@@ -124,6 +124,7 @@ func TestSecretValuesForBuild_SkipsConnIdentityFields(t *testing.T) {
 }
 
 func TestRedactLog(t *testing.T) {
+	t.Parallel()
 	const secret = "tok_9f8e7d6c5b4a"
 	for in, want := range map[string]string{
 		"\x1b[31mred\x1b[0m " + secret:             "\x1b[31mred\x1b[0m " + redactedMarker,

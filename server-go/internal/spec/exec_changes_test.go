@@ -15,6 +15,7 @@ import (
 // the service's secrets, so `kuso apply` and push applies can gate it,
 // and must not flag a declarative re-send of the same values.
 func TestPlanFor_ExecChanges(t *testing.T) {
+	t.Parallel()
 	live := typedPlanSeed(kube.GVRServices, "KusoService", "shop-api", &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop-api", Namespace: "kuso"},
 		Spec: kube.KusoServiceSpec{Project: "shop", Runtime: "dockerfile", Port: 8080, Command: []string{"./run"},
@@ -74,6 +75,7 @@ func TestPlanFor_ExecChanges(t *testing.T) {
 // SEC-R2-4: dropping or emptying a key in kuso.yml falls back to its
 // default, so when that default is other code the plan must flag it.
 func TestPlanFor_ExecChangesOnDefaults(t *testing.T) {
+	t.Parallel()
 	live := &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop-api", Namespace: "kuso"},
 		Spec: kube.KusoServiceSpec{Project: "shop", Runtime: "nixpacks", Port: 8080, Command: []string{"./run"},
@@ -138,6 +140,7 @@ func TestPlanFor_ExecChangesOnDefaults(t *testing.T) {
 // An environment's override is judged by what its service publishes, whether
 // the file or an admin before it said so.
 func TestPlanFor_EnvironmentOverrideOfAPublishedName(t *testing.T) {
+	t.Parallel()
 	svc := typedPlanSeed(kube.GVRServices, "KusoService", "shop-web", &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{Name: "shop-web", Namespace: "kuso"},
 		Spec:       kube.KusoServiceSpec{Project: "shop", Runtime: "dockerfile", Port: 8080, PublicEnv: []string{"SITE_CFG"}},

@@ -20,6 +20,7 @@ import (
 // kept data is readied for a reattach, purged data includes the database on
 // the shared server, and one that stayed there is reported.
 func TestDeleteProject_AddonDataHooks(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, purge := range []bool{false, true} {
 		f := newDeleteNSFixture(t, "kuso", nil)

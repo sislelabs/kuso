@@ -48,6 +48,7 @@ func checkContextResult(t *testing.T, root, wantErr, wantCTX, out string, err er
 }
 
 func TestContextCheck(t *testing.T) {
+	t.Parallel()
 	requireTools(t, "sh", "readlink")
 	for _, tc := range contextCases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,6 +68,7 @@ func TestContextCheck(t *testing.T) {
 
 // Same cases in the image the build container really runs (busybox sh).
 func TestContextCheck_Docker(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("KUSO_TEST_DOCKER") == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) to run it")
 	}
@@ -83,6 +85,7 @@ func TestContextCheck_Docker(t *testing.T) {
 // The check runs before anything reads the context, and no credential is
 // mounted where a context may be.
 func TestContextCheckIsWired(t *testing.T) {
+	t.Parallel()
 	for _, strategy := range []string{"dockerfile", "nixpacks", "static"} {
 		b := &kube.KusoBuild{Spec: kube.KusoBuildSpec{
 			Project: "p", Service: "p-web", Strategy: strategy,

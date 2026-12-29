@@ -10,6 +10,8 @@ import (
 
 	batchv1 "k8s.io/api/batch/v1"
 	"sigs.k8s.io/yaml"
+
+	"kuso/server/internal/testsh"
 )
 
 // An http cron's pod is new on every run, and kube-router takes ~1-20 s to
@@ -18,6 +20,7 @@ import (
 // every run. The probe now retries while the request has not left the pod
 // (no DNS answer, no connection) and never once the server has seen it.
 func TestKusoCronChart_HTTPProbeRetriesUntilConnected(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("bash not found")
@@ -40,11 +43,10 @@ func TestKusoCronChart_HTTPProbeRetriesUntilConnected(t *testing.T) {
 		{"never connects", strings.Repeat("7 ", 60), 31, 7, []string{"retrying 30/30", "curl: (7)"}, []string{"retrying 31/30"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			dir := t.TempDir()
 			stub := func(name, body string) {
-				if err := os.WriteFile(filepath.Join(dir, name), []byte("#!/bin/sh\n"+body), 0o755); err != nil {
-					t.Fatal(err)
-				}
+				testsh.Stub(t, filepath.Join(dir, name), "#!/bin/sh\n"+body)
 			}
 			calls := filepath.Join(dir, "calls")
 			stub("curl", `n=$(cat "`+calls+`" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "`+calls+`"
@@ -96,11 +98,10 @@ func httpProbeScript(t *testing.T) string {
 // The probe URL may hold a password or a token, and the pod's log is open to
 // people who can't read secrets. curl repeats the URL when it can't parse it.
 func TestKusoCronChart_HTTPProbeHidesCredentials(t *testing.T) {
+	t.Parallel()
 	script := httpProbeScript(t)
 	dir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(dir, "curl"), []byte("#!/bin/sh\nfor u; do :; done\necho \"curl: (3) bad range in URL position 9:\" >&2\necho \"$u\" >&2\nexit 3\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testsh.Stub(t, filepath.Join(dir, "curl"), "#!/bin/sh\nfor u; do :; done\necho \"curl: (3) bad range in URL position 9:\" >&2\necho \"$u\" >&2\nexit 3\n")
 	for _, sh := range []string{"sh", "bash", "dash"} {
 		if _, err := exec.LookPath(sh); err != nil {
 			continue

@@ -9,6 +9,7 @@ import (
 )
 
 func TestNeedsServerErrors(t *testing.T) {
+	t.Parallel()
 	var queries []string
 	h := &ProjectsHandler{PromByService: func(_ context.Context, q string) (map[string]float64, error) {
 		queries = append(queries, q)

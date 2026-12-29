@@ -13,6 +13,7 @@ import (
 )
 
 func TestCheckEngineVersion(t *testing.T) {
+	t.Parallel()
 	for v, ok := range map[string]bool{"": true, "16": true, "17.2": true, "18-alpine": true, "99": false, "9.6": false} {
 		if err := checkEngineVersion("postgres", v); (err == nil) != ok {
 			t.Errorf("postgres %q: %v", v, err)
@@ -37,6 +38,7 @@ func pullingPod(age time.Duration) *corev1.Pod {
 }
 
 func TestUpdateVersionOnlyBeforeTheFirstStart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	v := "17"
 	build := func(objs ...runtime.Object) *Service {

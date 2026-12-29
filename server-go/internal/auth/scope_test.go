@@ -15,6 +15,7 @@ import (
 )
 
 func TestNewTokenScope(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		access   string
 		projects []string
@@ -61,6 +62,7 @@ func TestNewTokenScope(t *testing.T) {
 }
 
 func TestScopedTokenClaims(t *testing.T) {
+	t.Parallel()
 	iss, _ := NewIssuer("test-secret", 0)
 	plain, _ := iss.Sign(Claims{UserID: "u", Permissions: []string{"settings:admin"}})
 	parts := strings.Split(plain, ".")
@@ -110,6 +112,7 @@ func TestScopedTokenClaims(t *testing.T) {
 }
 
 func TestCallerProjectRoleCapsToScope(t *testing.T) {
+	t.Parallel()
 	admin := db.GroupTenancy{InstanceRole: db.InstanceRoleAdmin}
 	viewer := db.GroupTenancy{ProjectMemberships: []db.ProjectMembership{{Project: "a", Role: db.ProjectRoleViewer}}}
 	scoped := func(a Access, ps ...string) *Claims { return &Claims{Scope: &TokenScope{Access: a, Projects: ps}} }
@@ -155,6 +158,7 @@ func TestCallerProjectRoleCapsToScope(t *testing.T) {
 // The check reads the route chi matched, so a spelling of the path that
 // reaches a handler is judged as that handler's route.
 func TestScopeFollowsTheMatchedRoute(t *testing.T) {
+	t.Parallel()
 	iss, _ := NewIssuer("test-secret", 0)
 	tok, _ := iss.Sign(Claims{UserID: "u", Scope: &TokenScope{Access: AccessRead, Projects: []string{"a"}}})
 	r := chi.NewRouter()
@@ -215,6 +219,7 @@ func TestScopeFollowsTheMatchedRoute(t *testing.T) {
 }
 
 func TestCheckWSPath(t *testing.T) {
+	t.Parallel()
 	read := &Claims{Scope: &TokenScope{Access: AccessRead, Projects: []string{"a"}}}
 	full := &Claims{Scope: &TokenScope{Access: AccessFull, Projects: []string{"a"}}}
 	for _, c := range []struct {

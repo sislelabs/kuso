@@ -28,6 +28,7 @@ func (c crashReportSvc) CrashReport(context.Context, string, string, string) (*p
 }
 
 func TestNeedsWorkloads_MissingVariableIsTheFix(t *testing.T) {
+	t.Parallel()
 	cs := fake.NewSimpleClientset(needsPod("web", "shop-web-production", "CrashLoopBackOff", false))
 	cls := failures.Classify([]string{"Error: environment variable DATABASE_URL not set"}, failures.Signal{Reason: "Error", ExitCode: 1, Runtime: true})
 	h := &ProjectsHandler{Kube: &kube.Client{Clientset: cs}, Logger: slog.New(slog.NewTextHandler(io.Discard, nil)),
@@ -52,6 +53,7 @@ func TestNeedsWorkloads_MissingVariableIsTheFix(t *testing.T) {
 }
 
 func TestOfferableFixes_OnlyWhatTheFixHandlerWouldRun(t *testing.T) {
+	t.Parallel()
 	builds := `[]`
 	revisions := `[]`
 	mux := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

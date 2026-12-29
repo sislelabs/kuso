@@ -35,6 +35,7 @@ func rawRetention(t *testing.T, s *Service) (int64, bool) {
 // --retention 0 must reach the CR as an explicit 0; dropping it lets the
 // CRD default 14 apply and the prune deletes "keep forever" dumps.
 func TestUpdate_RetentionZeroPersistsAsKeepForever(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t,
 		seedProj("alpha"),
 		typedSeed(kube.GVRAddons, "KusoAddon", &kube.KusoAddon{
@@ -61,6 +62,7 @@ func TestUpdate_RetentionZeroPersistsAsKeepForever(t *testing.T) {
 // Setting only a schedule on an addon with no backup block must keep the
 // 14-day default, not turn into keep-forever via Go's zero value.
 func TestUpdate_ScheduleOnlyKeepsDefaultRetention(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t, seedProj("alpha"), seedAddon("alpha", "pg", "postgres"))
 	sched := "0 3 * * *"
 	if _, err := s.Update(context.Background(), "alpha", "pg", UpdateAddonRequest{

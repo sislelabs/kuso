@@ -25,6 +25,7 @@ import (
 // the FQ `<project>-<service>` form. The CLI and web call the endpoint with
 // the short name, so the handler must widen it or every lookup returns [].
 func TestErrorsList_ShortServiceNameFindsFQNEvents(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	if err := d.InsertErrorEvent(ctx, db.ErrorEvent{
@@ -58,6 +59,7 @@ func TestErrorsList_ShortServiceNameFindsFQNEvents(t *testing.T) {
 }
 
 func TestErrorsDetail_ReturnsOccurrences(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	if err := d.InsertErrorEvent(ctx, db.ErrorEvent{
@@ -96,6 +98,7 @@ func TestErrorsDetail_ReturnsOccurrences(t *testing.T) {
 }
 
 func TestErrorsSummary_KeysByShortServiceName(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	for _, e := range []db.ErrorEvent{
@@ -146,6 +149,7 @@ func TestErrorsSummary_KeysByShortServiceName(t *testing.T) {
 
 // Errors of a deleted service must not count toward the project summary.
 func TestErrorsSummary_DropsDeletedServices(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	for _, e := range []db.ErrorEvent{

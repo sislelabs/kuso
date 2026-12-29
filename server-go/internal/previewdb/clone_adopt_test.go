@@ -11,6 +11,7 @@ import (
 // (db-staging, events-pr-2) must not be adopted as the env's clone — the
 // env would mount it and migrations would run against it.
 func TestEnsureEnvAddons_RefusesToAdoptNonCloneAtCloneName(t *testing.T) {
+	t.Parallel()
 	c, _ := newTestCloner(t, "alpha",
 		addonCR("alpha", "db", "postgres"),
 		addonCR("alpha", "db-staging", "postgres"), // a real project addon, no env label
@@ -23,6 +24,7 @@ func TestEnsureEnvAddons_RefusesToAdoptNonCloneAtCloneName(t *testing.T) {
 
 // A genuine clone (env label = scope) is still reused.
 func TestEnsureEnvAddons_ReusesLabelledClone(t *testing.T) {
+	t.Parallel()
 	clone := addonCR("alpha", "db-staging", "postgres")
 	clone.Labels[kube.LabelEnv] = "staging"
 	c, _ := newTestCloner(t, "alpha", addonCR("alpha", "db", "postgres"), clone)

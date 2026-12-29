@@ -1539,6 +1539,7 @@ func TestBuildEnvFromVars_RejectsMaliciousKeys(t *testing.T) {
 // blocking the per-service queue. A young build with no Job must be left
 // alone (the operator hasn't rendered its Job yet).
 func TestCheckBuild_StuckNoJob(t *testing.T) {
+	t.Parallel()
 	mkBuild := func(name string, ageMin int, phase string) *kube.KusoBuild {
 		return &kube.KusoBuild{
 			ObjectMeta: metav1.ObjectMeta{

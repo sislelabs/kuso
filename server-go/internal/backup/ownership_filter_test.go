@@ -12,6 +12,7 @@ import (
 // cannot SET ROLE to the source's owner, so ownership and grants must be
 // dropped; everything else, COPY data included, must pass byte-for-byte.
 func TestPgOwnershipFilter(t *testing.T) {
+	t.Parallel()
 	const dump = `--
 -- Name: notes; Type: TABLE; Schema: public; Owner: proja_db
 --
@@ -98,6 +99,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE proja_db GRANT SELECT ON TABLES TO reader;
 // The SQL browser's roles are made on first use, so a rebuilt server has none
 // and one GRANT to them failed the whole restore.
 func TestStripRoleGrants(t *testing.T) {
+	t.Parallel()
 	const dump = `-- Name: notes; Type: TABLE; Schema: public; Owner: kuso
 CREATE TABLE public.notes (body text);
 COPY public.notes (body) FROM stdin;
@@ -136,6 +138,7 @@ ALTER DEFAULT PRIVILEGES FOR ROLE kuso GRANT SELECT ON TABLES TO kuso_reader;
 // A dump's preamble loses the settings an older server rejects; a row that
 // reads exactly like one of them is data.
 func TestStripPreambleGUCs(t *testing.T) {
+	t.Parallel()
 	const data = `--
 -- Name: notes; Type: TABLE; Schema: public; Owner: -
 --

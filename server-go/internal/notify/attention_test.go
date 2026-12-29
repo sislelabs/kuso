@@ -9,6 +9,7 @@ import (
 // What opens a row in "Needs attention" and what ends it, as the emitters
 // send them.
 func TestAttention_EveryProblemHasAnEnd(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	disp := New(d, quietLogger(), 0)
 	ctx := context.Background()
@@ -66,6 +67,7 @@ func TestAttention_EveryProblemHasAnEnd(t *testing.T) {
 }
 
 func TestAttention_NoticesOpenNothing(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	disp := New(d, quietLogger(), 0)
 	for _, e := range []Event{
@@ -86,6 +88,7 @@ func TestAttention_NoticesOpenNothing(t *testing.T) {
 // A sort-order warning is about the database, not the image: the next image
 // update doesn't rebuild an index.
 func TestAttention_AnImageUpdateLeavesTheReindexWarning(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	disp := New(d, quietLogger(), 0)
 	disp.Emit(AddonCollationChanged("shop", "db", "app"))

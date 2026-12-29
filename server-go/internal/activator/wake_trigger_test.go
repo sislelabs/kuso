@@ -10,6 +10,7 @@ import (
 )
 
 func TestWokeLogAttrs_NamesTheTrigger(t *testing.T) {
+	t.Parallel()
 	r := httptest.NewRequest("HEAD", "https://app.example.com/health?x=1", nil)
 	r.Header.Set("User-Agent", "UptimeRobot/2.0 "+strings.Repeat("x", 500))
 	ctx := context.WithValue(context.Background(), wakeTriggerKey{}, r)

@@ -8,6 +8,7 @@ import "testing"
 // blanking these — so a release command reading DATABASE_URI connected to
 // localhost. These tests pin that valueFrom now survives the conversion.
 func TestToCoreEnvVar(t *testing.T) {
+	t.Parallel()
 	t.Run("plain value", func(t *testing.T) {
 		ev := KusoEnvVar{Name: "NODE_ENV", Value: "production"}.ToCoreEnvVar()
 		if ev.Value != "production" || ev.ValueFrom != nil {
@@ -59,6 +60,7 @@ func TestToCoreEnvVar(t *testing.T) {
 }
 
 func TestCoreEnvVars(t *testing.T) {
+	t.Parallel()
 	out := CoreEnvVars([]KusoEnvVar{
 		{Name: "A", Value: "1"},
 		{Name: "B", ValueFrom: map[string]any{"secretKeyRef": map[string]any{"name": "s", "key": "k"}}},

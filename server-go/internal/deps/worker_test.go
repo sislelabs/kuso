@@ -138,6 +138,7 @@ func jobConfig(t *testing.T, j batchv1.Job) map[string]any {
 }
 
 func TestWorkerTick_DisabledLaunchesNothing(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, false)
 	tw.tick(context.Background())
 	if tw.beats != 1 {
@@ -152,6 +153,7 @@ func TestWorkerTick_DisabledLaunchesNothing(t *testing.T) {
 }
 
 func TestWorkerTick_LaunchesOncePerDay(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	ctx := context.Background()
 
@@ -193,6 +195,7 @@ func TestWorkerTick_LaunchesOncePerDay(t *testing.T) {
 }
 
 func TestWorkerTick_SkipsActiveJob(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	ctx := context.Background()
 	tw.tick(ctx)
@@ -211,6 +214,7 @@ func TestWorkerTick_SkipsActiveJob(t *testing.T) {
 }
 
 func TestRunNow_Disabled(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, false)
 	n, err := tw.RunNow(context.Background(), "", "")
 	if !errors.Is(err, ErrDisabled) {
@@ -222,6 +226,7 @@ func TestRunNow_Disabled(t *testing.T) {
 }
 
 func TestRunNow_ProjectScoped(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	n, err := tw.RunNow(context.Background(), "b", "")
 	if err != nil || n != 1 {
@@ -234,6 +239,7 @@ func TestRunNow_ProjectScoped(t *testing.T) {
 }
 
 func TestRunNow_ServiceScoped(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	for _, name := range []string{"api", "a-api"} {
 		n, err := tw.RunNow(context.Background(), "a", name)
@@ -252,6 +258,7 @@ func TestRunNow_ServiceScoped(t *testing.T) {
 }
 
 func TestRunRequest_RoundTrip(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ project, service, encoded string }{
 		{"", "", "*"}, {"a", "", "a"}, {"a", "web", "a/web"},
 	} {
@@ -266,6 +273,7 @@ func TestRunRequest_RoundTrip(t *testing.T) {
 }
 
 func TestTriggerRepo_Debounced(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	ctx := context.Background()
 
@@ -300,6 +308,7 @@ func TestTriggerRepo_Debounced(t *testing.T) {
 }
 
 func TestTriggerRepo_DisabledOrUnknown(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, false)
 	tw.TriggerRepo(context.Background(), "o", "ra")
 	tw.Settings = func() Settings { return Settings{Enabled: true, Hour: 3} }
@@ -310,6 +319,7 @@ func TestTriggerRepo_DisabledOrUnknown(t *testing.T) {
 }
 
 func TestLaunch_SecretOwnedByJob(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	tw.Identity = func(context.Context) (string, string, error) {
 		return "kuso-app[bot]", "kuso-app[bot] <1+kuso-app[bot]@users.noreply.github.com>", nil
@@ -341,6 +351,7 @@ func TestLaunch_SecretOwnedByJob(t *testing.T) {
 }
 
 func TestLaunch_JobCreateFailureDeletesSecret(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	// A Job already holding the name makes Create fail.
 	name := jobName(7, tw.now)
@@ -357,6 +368,7 @@ func TestLaunch_JobCreateFailureDeletesSecret(t *testing.T) {
 }
 
 func TestSettingsFrom(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		spec map[string]any
@@ -403,6 +415,7 @@ func runRequest(t *testing.T, kc *kube.Client) (string, bool) {
 }
 
 func TestWorkerTick_ConsumesRunRequest(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	tw.now = time.Date(2026, 12, 7, 1, 0, 0, 0, time.UTC) // before the daily hour
 	ctx := context.Background()
@@ -456,6 +469,7 @@ func TestWorkerTick_ConsumesRunRequest(t *testing.T) {
 }
 
 func TestWorkerTick_DisabledClearsRunRequest(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, false)
 	seedKusoCR(t, tw.Kube, map[string]string{AnnotationRunRequested: "*"})
 	tw.tick(context.Background())
@@ -468,6 +482,7 @@ func TestWorkerTick_DisabledClearsRunRequest(t *testing.T) {
 }
 
 func TestRunNow_RefusesInstallationThatLacksPermissions(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	tw.MissingPermissions = func(_ context.Context, inst int64) ([]string, error) {
 		if inst == 7 {
@@ -494,6 +509,7 @@ func TestRunNow_RefusesInstallationThatLacksPermissions(t *testing.T) {
 // for an 18-repo installation: each Job takes a chunk of repos, and the
 // next tick continues the chain once it's done, failed or not.
 func TestWorkerTick_ChunksAnInstallationsRepos(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	tw.ChunkRepos = 1
 	ctx := context.Background()
@@ -557,6 +573,7 @@ func TestWorkerTick_ChunksAnInstallationsRepos(t *testing.T) {
 // A green check while its installation's run is going used to be dropped,
 // leaving the merge for the next day's run.
 func TestTriggerRepo_QueuedWhileInstallationRuns(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	ctx := context.Background()
 	tw.tick(ctx)
@@ -599,6 +616,7 @@ func TestTriggerRepo_QueuedWhileInstallationRuns(t *testing.T) {
 // Back-to-back requests while every installation is busy must all run once
 // the installations free up: neither overwritten nor cleared unrun.
 func TestRunRequests_KeptWhileInstallationsRun(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	ctx := context.Background()
 	seedKusoCR(t, tw.Kube, nil)
@@ -639,6 +657,7 @@ func TestRunRequests_KeptWhileInstallationsRun(t *testing.T) {
 
 // A repo queued earlier runs first, however often others are re-queued.
 func TestTriggerRepo_QueueRunsOldestFirst(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	ctx := context.Background()
 	tw.tick(ctx)
@@ -658,6 +677,7 @@ func TestTriggerRepo_QueueRunsOldestFirst(t *testing.T) {
 // A queued repo survives a leader change: the next tenure's Worker loads
 // it from the Kuso CR and runs it, oldest first.
 func TestRepoQueue_SurvivesLeaderChange(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	ctx := context.Background()
 	seedKusoCR(t, tw.Kube, nil)
@@ -694,6 +714,7 @@ func TestRepoQueue_SurvivesLeaderChange(t *testing.T) {
 }
 
 func TestQueuedRepoSurvivesFailedLaunch(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	ctx := context.Background()
 	seedKusoCR(t, tw.Kube, nil)
@@ -722,6 +743,7 @@ func TestQueuedRepoSurvivesFailedLaunch(t *testing.T) {
 }
 
 func TestRunLeavesOutReposTheAppCannotAccess(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	ctx := context.Background()
 	gone := []string{"ra2"}
@@ -776,6 +798,7 @@ func TestRunLeavesOutReposTheAppCannotAccess(t *testing.T) {
 
 // A run asked for one service must not end the daily run it came between.
 func TestWorkerTick_ScopedRunKeepsTheDailyChain(t *testing.T) {
+	t.Parallel()
 	tw, cs := newTestWorker(t, true)
 	tw.ChunkRepos = 1
 	ctx := context.Background()

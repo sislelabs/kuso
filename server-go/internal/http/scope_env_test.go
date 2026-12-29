@@ -314,6 +314,7 @@ func fill(pattern string, vars map[string]string) string {
 // production (or something that can't be told from it), and requires a
 // refusal and no change in the cluster.
 func TestEnvLimitedTokenCannotTouchProduction(t *testing.T) {
+	t.Parallel()
 	g := newEnvScopeRigDB(t, &db.DB{})
 	rules := auth.EnvRoutes()
 	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa", "staging"}})
@@ -389,6 +390,7 @@ func eachProductionRequest(pattern string, fn func(path, body string)) {
 
 // Through a service that is staging's own, production is still out of reach.
 func TestEnvLimitedTokenOnCloneService(t *testing.T) {
+	t.Parallel()
 	g := newEnvScopeRig(t)
 	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"staging"}})
 	const s = "/api/projects/alpha/services/web-staging"
@@ -523,6 +525,7 @@ var envReachable = []struct{ method, path, body string }{
 // The same token gets past the check for its own environments. The empty
 // DB then fails the request with a 500.
 func TestEnvLimitedTokenReachesItsEnvironments(t *testing.T) {
+	t.Parallel()
 	g := newEnvScopeRig(t)
 	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa", "staging"}})
 	staging := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"staging"}})
@@ -555,6 +558,7 @@ func TestEnvLimitedTokenReachesItsEnvironments(t *testing.T) {
 // Every scoped route needs a decision about env-limited tokens. Adding a
 // route to scopedRoutes fails here until it is in envRoutes too.
 func TestEnvRoutesClassified(t *testing.T) {
+	t.Parallel()
 	scoped, rules := auth.ScopedRoutes(), auth.EnvRoutes()
 	for key := range scoped {
 		if _, ok := rules[key]; !ok {
@@ -570,6 +574,7 @@ func TestEnvRoutesClassified(t *testing.T) {
 
 // A route a build doesn't classify is refused, whatever its access.
 func TestEnvLimitedTokenRefusedOnUnlistedRoutes(t *testing.T) {
+	t.Parallel()
 	g := newEnvScopeRig(t)
 	tok := g.token(t, auth.TokenScope{Access: auth.AccessFull, Environments: []string{"qa"}})
 	rules := auth.EnvRoutes()

@@ -9,6 +9,7 @@ import (
 // Under the default Forbid policy a hung run with no deadline skips every
 // later schedule silently, so a new cron gets one unless it asks.
 func TestAdd_DefaultsActiveDeadline(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		schedule string
 		asked    int
@@ -35,6 +36,7 @@ func TestAdd_DefaultsActiveDeadline(t *testing.T) {
 }
 
 func TestDefaultActiveDeadline_UnparseableFallsBackTo24h(t *testing.T) {
+	t.Parallel()
 	if got := defaultActiveDeadline(0, "@reboot", time.Now()); got != 86400 {
 		t.Errorf("got %d, want 86400", got)
 	}
@@ -43,6 +45,7 @@ func TestDefaultActiveDeadline_UnparseableFallsBackTo24h(t *testing.T) {
 // A default deadline follows the schedule it came from; one that was asked
 // for, or removed, stays.
 func TestUpdate_DefaultDeadlineFollowsTheSchedule(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		from, to    string
 		asked, want int

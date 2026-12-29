@@ -58,6 +58,7 @@ func fakeEnvClient(t *testing.T, envs ...*KusoEnvironment) *Client {
 }
 
 func TestEnvManagedSecrets_DefaultMatchesLegacyComposition(t *testing.T) {
+	t.Parallel()
 	cases := map[string]*KusoEnvironment{
 		"production":         identityEnv("p-web-production", "web", "production", "production"),
 		"named env":          identityEnv("p-web-staging", "web", "staging", "custom"),
@@ -78,6 +79,7 @@ func TestEnvManagedSecrets_DefaultMatchesLegacyComposition(t *testing.T) {
 // A migrated staging env carries the base service's label but keeps the
 // copy's Secrets; only the annotation may decide that, never the label.
 func TestEnvManagedSecrets_AnnotationIsTheList(t *testing.T) {
+	t.Parallel()
 	e := identityEnv("p-web-staging-production", "web", "staging", "custom")
 	e.Annotations = map[string]string{AnnManagedSecrets: "p-web-staging-secrets, p-web-staging-staging-secrets,,p-web-staging-secrets"}
 	got := EnvManagedSecrets("p", e)
@@ -96,6 +98,7 @@ func TestEnvManagedSecrets_AnnotationIsTheList(t *testing.T) {
 }
 
 func TestFindServiceEnv_ByLabelNotName(t *testing.T) {
+	t.Parallel()
 	envs := []KusoEnvironment{
 		*identityEnv("p-web-staging-production", "web", "staging", "custom"),
 		*identityEnv("p-web-production", "web", "production", "production"),
@@ -113,6 +116,7 @@ func TestFindServiceEnv_ByLabelNotName(t *testing.T) {
 }
 
 func TestCronSourceEnv_FollowsEnvScope(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	prod := identityEnv("p-web-production", "web", "production", "production")
 	stg := identityEnv("p-web-staging-production", "web", "staging", "custom")

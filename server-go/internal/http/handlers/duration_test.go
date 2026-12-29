@@ -11,6 +11,7 @@ import (
 // the metrics handler 400'd and the errors handler fell back to 24h
 // while the panel still claimed to show 7d.
 func TestParseRangeDuration(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		in   string
 		want time.Duration
@@ -67,6 +68,7 @@ func TestParseRangeDuration(t *testing.T) {
 // dead code while ParseDuration rejected "7d"/"30d" and it fell through
 // to the 30s default.
 func TestPickStepUsesDayRanges(t *testing.T) {
+	t.Parallel()
 	tests := []struct{ in, want string }{
 		{"1h", "30s"},
 		{"6h", "2m"},
@@ -85,6 +87,7 @@ func TestPickStepUsesDayRanges(t *testing.T) {
 // 7d view samples one minute per hour and renders as a flat zero line
 // even though Prometheus holds the data.
 func TestRateWindowCoversStep(t *testing.T) {
+	t.Parallel()
 	for _, rangeStr := range []string{"1h", "6h", "1d", "7d", "30d"} {
 		step := pickStep(rangeStr)
 		stepDur, err := time.ParseDuration(step)

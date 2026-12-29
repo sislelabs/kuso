@@ -12,6 +12,7 @@ import (
 // P5: a dry run of staged changes says what each one does, validates like
 // the real write, and writes nothing.
 func TestPreviewServiceChanges(t *testing.T) {
+	t.Parallel()
 	s := stagedFixture(t)
 	ctx := context.Background()
 	port := int32(9090)

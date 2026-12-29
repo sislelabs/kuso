@@ -2,7 +2,6 @@ package kube
 
 import (
 	"context"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -13,12 +12,8 @@ import (
 
 func renderChart(t *testing.T, chart, release string, args ...string) string {
 	t.Helper()
-	helmBin, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not found on PATH; skipping chart render test")
-	}
 	dir := filepath.Join(filepath.Dir(chartDir(t)), chart)
-	out, err := exec.Command(helmBin, append([]string{"template", release, dir}, args...)...).CombinedOutput()
+	out, err := helmRun(t, append([]string{"template", release, dir}, args...)...)
 	if err != nil {
 		t.Fatalf("helm template %s: %v\n%s", chart, err, out)
 	}
@@ -113,6 +108,7 @@ func TestAddonPodHardening_OnlyWhenStamped(t *testing.T) {
 }
 
 func TestCreateKusoAddon_StampsPodHardening(t *testing.T) {
+	t.Parallel()
 	c := fakeClient(t)
 	got, err := c.CreateKusoAddon(context.Background(), "kuso", &KusoAddon{
 		ObjectMeta: metav1.ObjectMeta{Name: "p-db", Namespace: "kuso"},
@@ -156,6 +152,7 @@ func TestInstanceServerGetsNoIngressAllowList(t *testing.T) {
 // Releases of one namespace must not render the same object: helm refuses
 // the second one for good (ISO4-2, ISO4-3).
 func TestCharts_LongNamesDoNotCollide(t *testing.T) {
+	t.Parallel()
 	names := func(chart, release string, args ...string) map[string]bool {
 		out := map[string]bool{}
 		for _, doc := range strings.Split(renderChart(t, chart, release, args...), "\n---") {

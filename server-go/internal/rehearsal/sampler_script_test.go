@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"kuso/server/internal/releaserun"
+
+	"kuso/server/internal/testsh"
 )
 
 // The sampler sidecar's script, run under bash against a psql stub: it
@@ -18,6 +20,7 @@ import (
 // through psql failures, and exits 0 on SIGTERM so the finished Job isn't
 // marked failed. Its output is what summarizeLocks reads.
 func TestLockSamplerScript_SamplesUntilTerminated(t *testing.T) {
+	t.Parallel()
 	bash, err := exec.LookPath("bash")
 	if err != nil {
 		t.Skip("no bash")
@@ -34,9 +37,7 @@ printf 'T%s%s%s%s%s%s%s%s%s%s\n' "$s" "$now" "$s" "" "$s" "" "$s" "" "$s" ""
 printf 'L%s%s%s42%sAccessExclusiveLock%spublic.orders%strue\n' "$s" "$now" "$s" "$s" "$s" "$s"
 printf 'X%s%s%s42%s7%s%s\n' "$s" "$now" "$s" "$s" "$s" "$s"
 `
-	if err := os.WriteFile(filepath.Join(dir, "psql"), []byte(stub), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testsh.Stub(t, filepath.Join(dir, "psql"), stub)
 	cmd := exec.Command(bash, "-c", releaserun.LockSamplerScript())
 	cmd.Env = append(os.Environ(), "PATH="+dir+":"+os.Getenv("PATH"), "DATABASE_URL=postgres://copy/app")
 	var out bytes.Buffer

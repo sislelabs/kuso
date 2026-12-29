@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"gopkg.in/yaml.v3"
+
+	"kuso/server/internal/testsh"
 )
 
 func s3BackupScript(t *testing.T) string {
@@ -65,9 +67,7 @@ exit 0`,
 		"date": `case "$*" in *%S*) echo 20261110T030000Z ;; *) echo 1797000000 ;; esac`,
 	}
 	for name, body := range stubs {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testsh.Stub(t, filepath.Join(bin, name), "#!/bin/sh\n"+body+"\n")
 	}
 	cmd := pipefailShell(t, script)
 	cmd.Dir = dir

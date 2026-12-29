@@ -23,6 +23,7 @@ import (
 // cache the whole describe + enrich pass must issue zero live Secret GETs
 // and still surface the service secret's keys on the env.
 func TestDescribeEnrich_NoLiveSecretGetsOnSyncedCache(t *testing.T) {
+	t.Parallel()
 	scheme := runtime.NewScheme()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(scheme, map[schema.GroupVersionResource]string{
 		kube.GVRKuso:         "KusoList",
@@ -94,6 +95,7 @@ func TestDescribeEnrich_NoLiveSecretGetsOnSyncedCache(t *testing.T) {
 // SCL-2: Describe walks envs serially, so the singleflight alone gave one
 // metrics-server LIST per env. Serial calls within the TTL share one LIST.
 func TestFetchNsMetrics_SerialCallsShareOneList(t *testing.T) {
+	t.Parallel()
 	gvr := schema.GroupVersionResource{Group: "metrics.k8s.io", Version: "v1beta1", Resource: "pods"}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{gvr: "PodMetricsList"})

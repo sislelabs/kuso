@@ -72,6 +72,7 @@ export PATH=/tmp/bin:$PATH
 // carry routines, events and triggers, and restore the data in place (DB-1,
 // DB-2).
 func TestMySQLBackupRestore_Docker(t *testing.T) {
+	t.Parallel()
 	docker := requireDocker(t)
 	image := testsh.BackupImage(t, docker)
 	const mysqlImage = "mysql:8.4"

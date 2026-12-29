@@ -11,6 +11,7 @@ import (
 // OPS-6: the per-service policy change was audited but the instance-wide
 // switch that turns every gate off was not.
 func TestVulns_PutSettingsWritesAuditRow(t *testing.T) {
+	t.Parallel()
 	rig := newVulnsRig(t, stubLive{})
 	d := rig.h.DB
 	_, _ = d.Exec(`DELETE FROM "Audit" WHERE action = 'vulns.settings.set'`)

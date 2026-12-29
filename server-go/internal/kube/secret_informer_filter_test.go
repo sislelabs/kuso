@@ -18,6 +18,7 @@ import (
 // them out. The fake clientset ignores field selectors, so the reactor below
 // applies the selector the way the apiserver would.
 func TestSecretInformerExcludesHelmReleases(t *testing.T) {
+	t.Parallel()
 	regular := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "svc-secrets", Namespace: "kuso"},
 		Data:       map[string][]byte{"A_KEY": []byte("v")},

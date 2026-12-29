@@ -10,6 +10,7 @@ import (
 // TestMergeRunEnv asserts the exact merged env (order included) for each
 // service-vars + --env overlay combination.
 func TestMergeRunEnv(t *testing.T) {
+	t.Parallel()
 	ref := map[string]any{"secretKeyRef": map[string]any{"name": "db-conn", "key": "DATABASE_URL"}}
 	cases := []struct {
 		name    string

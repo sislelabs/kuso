@@ -77,6 +77,7 @@ func TestPoolerDSN_PreservesCredsAndDB(t *testing.T) {
 // `directUrl` runs migrations (session-scoped pg_advisory_lock 72707369) on a
 // sticky session instead of leaking the lock across the pooler txn boundary.
 func TestInstanceAddonConnData_DirectURLNeverPooled(t *testing.T) {
+	t.Parallel()
 	const dsn = "postgres://goldsmithco_db:secret@kuso-instance-pg:5432/goldsmithco_db?sslmode=disable"
 
 	data, err := instanceAddonConnData(dsn, "secret", true /* poolerExists */, "")
@@ -102,6 +103,7 @@ func TestInstanceAddonConnData_DirectURLNeverPooled(t *testing.T) {
 // DIRECT_URL collapse to the same direct DSN and POOLER_* keys stay empty
 // (emitted-but-blank, not absent — apps read "" as "pooler not enabled").
 func TestInstanceAddonConnData_NoPooler(t *testing.T) {
+	t.Parallel()
 	const dsn = "postgres://app:secret@some-external-pg:5432/app?sslmode=require"
 
 	data, err := instanceAddonConnData(dsn, "secret", false /* poolerExists */, "")

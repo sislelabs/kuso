@@ -13,6 +13,7 @@ import (
 )
 
 func TestProjectMatches(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name      string
 		project   string
@@ -34,6 +35,7 @@ func TestProjectMatches(t *testing.T) {
 // A cross-project uptime summary must not reach a channel scoped to one
 // client project; that channel gets the per-project twin instead.
 func TestChannelAdmitsAudience(t *testing.T) {
+	t.Parallel()
 	all := db.Notification{Enabled: true, Type: "discord"}
 	shopOnly := db.Notification{Enabled: true, Type: "discord", Pipelines: []string{"shop"}}
 	cluster := UptimeDownCluster([]UptimeTarget{{Project: "a", Service: "web"}, {Project: "b", Service: "web"}, {Project: "shop", Service: "web"}})
@@ -62,6 +64,7 @@ func TestChannelAdmitsAudience(t *testing.T) {
 // ingress, deploy-regression or update-failure alert, and never saw a
 // crash close.
 func TestChannelAdmits_CustomListStillGetsCriticalAndClosers(t *testing.T) {
+	t.Parallel()
 	list := db.Notification{Enabled: true, Type: "discord", Events: []string{"build.started", "build.failed", "pod.crashed", "node.unreachable"}}
 	optedOut := list
 	optedOut.Config = map[string]any{ConfigSkipCritical: true}
@@ -95,6 +98,7 @@ func TestChannelAdmits_CustomListStillGetsCriticalAndClosers(t *testing.T) {
 }
 
 func TestCatalogueMatchesAllEventTypes(t *testing.T) {
+	t.Parallel()
 	inAll := map[EventType]bool{}
 	for _, e := range AllEventTypes {
 		inAll[e] = true
@@ -156,6 +160,7 @@ func outboxChannels(t *testing.T, d *db.DB) []string {
 // Emit must write outbox rows itself — Run is never started here — and
 // honour each channel's project whitelist.
 func TestEmit_EnqueuesOutboxWithoutRun(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	addChannel(t, d, "all", nil)
 	addChannel(t, d, "shop-only", []string{"shop"})
@@ -178,6 +183,7 @@ func TestEmit_EnqueuesOutboxWithoutRun(t *testing.T) {
 }
 
 func TestEmit_UptimeStormSplitsByAudience(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	addChannel(t, d, "all", nil)
 	addChannel(t, d, "shop-only", []string{"shop"})
@@ -219,6 +225,7 @@ func isDelivered(t *testing.T, d *db.DB, id int64) bool {
 // A transient channel-lookup failure must leave the row for retry; only
 // a genuinely missing channel drops it.
 func TestDrainOne_LookupErrorHandling(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	ctx := context.Background()
 	disp := New(d, quietLogger(), 0)
@@ -250,6 +257,7 @@ func TestDrainOne_LookupErrorHandling(t *testing.T) {
 // A channel created after the dispatcher cached its config list (another
 // replica, or a missed invalidation) must be found, not treated as deleted.
 func TestLookupNotification_FallsThroughStaleCache(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	ctx := context.Background()
 	disp := New(d, quietLogger(), 0)
@@ -271,6 +279,7 @@ func TestLookupNotification_FallsThroughStaleCache(t *testing.T) {
 // cluster-singletons lease, which may live on a different replica than
 // the singletons lease (LOOP-04). The emitters are singletons already.
 func TestEmit_NonLeaderEnqueuesAndRunsHook(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	addChannel(t, d, "all", nil)
 
@@ -290,6 +299,7 @@ func TestEmit_NonLeaderEnqueuesAndRunsHook(t *testing.T) {
 
 // A muted project's error alert was delivered but its all-clear was not.
 func TestEmit_MutedProjectGetsTheAllClearOfItsPages(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	addChannel(t, d, "ops", nil)
 	if err := d.SetProjectNotificationMute(context.Background(), "shop", "sam"); err != nil {

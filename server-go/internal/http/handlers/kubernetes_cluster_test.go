@@ -60,6 +60,7 @@ func TestStorageClasses_RBACForbidden(t *testing.T) {
 // LOOP-09: the apiserver pages events in key (name) order, not time
 // order, so one Limit:200 page of a busy namespace misses the newest.
 func TestEvents_ReturnsNewestAcrossPages(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	var all []corev1.Event
 	for i := 0; i < 450; i++ {

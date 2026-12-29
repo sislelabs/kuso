@@ -15,6 +15,8 @@ import (
 	"k8s.io/client-go/kubernetes/fake"
 
 	"kuso/server/internal/kube"
+
+	"kuso/server/internal/testsh"
 )
 
 // DB-9: a restore reads the project's own backup Secret (scoped key) when
@@ -129,9 +131,7 @@ func TestSnapshotWaitShell(t *testing.T) {
 		if err := os.WriteFile(filepath.Join(dir, "ls"), []byte(tc.listing+"\n"), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "aws"), []byte(stub), 0o700); err != nil {
-			t.Fatal(err)
-		}
+		testsh.Stub(t, filepath.Join(dir, "aws"), stub)
 		cmd := exec.Command("sh", "-c", c.Args[0])
 		cmd.Env = []string{"PATH=" + dir + ":/usr/bin:/bin", "BUCKET=b", "S3_ENDPOINT=http://x"}
 		for _, e := range c.Env {

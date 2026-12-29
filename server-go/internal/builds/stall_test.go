@@ -18,6 +18,7 @@ func pendingPod(created time.Time, mut func(*corev1.Pod)) corev1.Pod {
 }
 
 func TestStallFor(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	started := now.Add(-2 * time.Minute)
 	waiting := func(init bool, reason string) func(*corev1.Pod) {

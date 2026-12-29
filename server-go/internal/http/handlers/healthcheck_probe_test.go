@@ -60,6 +60,7 @@ func TestHealthcheckProbe_NonMemberForbidden(t *testing.T) {
 // PG-backed: a project viewer can read the settings but not run the probe;
 // an editor (who can save the health check) can.
 func TestHealthcheckProbe_ViewerForbiddenEditorAllowed(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "viewer", "p1", db.ProjectRoleViewer)
 	seedUserWithProjectRole(t, d, "editor", "p1", db.ProjectRoleEditor)

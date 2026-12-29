@@ -21,6 +21,7 @@ import (
 
 // A new environment that can't read the shared secret must not mount all of it.
 func TestAddEnvironmentRefusesWhenSharedKeysCannotBeRead(t *testing.T) {
+	t.Parallel()
 	s := fakeServiceWithSecrets(t, []runtime.Object{&corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{Name: "alpha-shared", Namespace: "kuso"},
 		Data:       map[string][]byte{"PUBLIC_KEY": []byte("p"), "STRIPE_SECRET": []byte("s")}}},
@@ -40,6 +41,7 @@ func TestAddEnvironmentRefusesWhenSharedKeysCannotBeRead(t *testing.T) {
 }
 
 func TestImagePatchWaitsForAnEnvironmentsOwnReleaseHook(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	old := &kube.KusoImage{Repository: "ghcr.io/x/app", Tag: "v1"}
 	s := fakeServiceWithSecrets(t, nil,
@@ -62,6 +64,7 @@ func TestImagePatchWaitsForAnEnvironmentsOwnReleaseHook(t *testing.T) {
 }
 
 func TestRetriedEnvironmentDeleteTakesItsDatabase(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, tc := range []struct{ name, svc, env string }{
 		{"environment", "web", "alpha-web-staging"},
@@ -96,6 +99,7 @@ func TestRetriedEnvironmentDeleteTakesItsDatabase(t *testing.T) {
 }
 
 func TestPublicEnvIsNotDrift(t *testing.T) {
+	t.Parallel()
 	spec := kube.KusoEnvironmentSpec{Kind: "production", Port: 3000, PublicEnv: []string{"NEXT_PUBLIC_X"},
 		EnvVars: []kube.KusoEnvVar{{Name: "NEXT_PUBLIC_X", Value: "1"}}, Image: &kube.KusoImage{Repository: "r/a", Tag: "1"}}
 	pod := &corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "p", Namespace: "kuso", Labels: map[string]string{"app.kubernetes.io/instance": "alpha-web-production"}},
@@ -117,6 +121,7 @@ func TestPublicEnvIsNotDrift(t *testing.T) {
 // Another project claims the host while the new environment's addon copies
 // are being made.
 func TestAddEnvironmentChecksItsHostAgain(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}), seedProject("beta", kube.KusoProjectSpec{}),
@@ -135,6 +140,7 @@ func TestAddEnvironmentChecksItsHostAgain(t *testing.T) {
 }
 
 func TestBuildOfImageFindsTheServicesBuild(t *testing.T) {
+	t.Parallel()
 	s := fakeServiceWithSecrets(t, nil, seedProject("alpha", kube.KusoProjectSpec{}),
 		typedSeed(kube.GVRBuilds, "KusoBuild", "alpha-web-1", &kube.KusoBuild{
 			ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-1", Namespace: "kuso", Labels: map[string]string{labelProject: "alpha", labelService: "alpha-web"}},
@@ -146,6 +152,7 @@ func TestBuildOfImageFindsTheServicesBuild(t *testing.T) {
 }
 
 func TestCheckNoCopiesNamesTheDatabaseThatGoes(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeServiceWithSecrets(t, nil, seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
@@ -164,6 +171,7 @@ func TestCheckNoCopiesNamesTheDatabaseThatGoes(t *testing.T) {
 }
 
 func TestSettingTheSameVariableDoesNotRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeServiceWithSecrets(t, nil, seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 3000}),
@@ -197,6 +205,7 @@ func TestSettingTheSameVariableDoesNotRestart(t *testing.T) {
 }
 
 func TestCreateProjectSaysWhoseFaultTheNamespaceIs(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct {
 		err     error
 		invalid bool
@@ -218,6 +227,7 @@ func TestCreateProjectSaysWhoseFaultTheNamespaceIs(t *testing.T) {
 // Read as "no addons", a failed list mounts nothing, or unsubscribes a
 // service from everything it uses.
 func TestAFailedAddonListIsNotAnEmptyOne(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{BaseDomain: "ex.com"}),
@@ -248,6 +258,7 @@ func TestAFailedAddonListIsNotAnEmptyOne(t *testing.T) {
 }
 
 func TestEmptyExcludePathsClearsTheList(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),

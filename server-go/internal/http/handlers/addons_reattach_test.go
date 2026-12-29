@@ -27,6 +27,7 @@ import (
 // Bringing back kept data takes a project admin and the typed name; data
 // kuso can't tie to this project takes an instance admin.
 func TestReattachAddon_Authorization(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	seedUserWithProjectRole(t, d, "ed", "p1", db.ProjectRoleEditor)
 	seedUserWithProjectRole(t, d, "pa", "p1", db.ProjectRoleAdmin)

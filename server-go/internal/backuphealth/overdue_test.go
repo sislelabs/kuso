@@ -17,6 +17,7 @@ import (
 // A missed run doesn't move lastScheduleTime past startingDeadlineSeconds,
 // so "nothing succeeded since the last schedule" never noticed one.
 func TestJudgeCronJob_MissedRuns(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	day := 24 * time.Hour
 	for _, c := range []struct {
@@ -58,6 +59,7 @@ func TestJudgeCronJob_MissedRuns(t *testing.T) {
 }
 
 func TestStaleAfter_FollowsTheSchedule(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 30, 12, 0, 0, 0, time.UTC)
 	for spec, want := range map[string]time.Duration{
 		"0 3 * * *": StaleAfter,

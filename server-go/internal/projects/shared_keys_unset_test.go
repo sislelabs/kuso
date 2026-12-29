@@ -16,6 +16,7 @@ import (
 // report every key as subscribed. It reported [], so `env unshare K`
 // dropped all keys and `env share K` narrowed a mount-all service to K.
 func TestListSubscribableSharedKeys_UnsetMeansAll(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t,
 		seedProject("p", kube.KusoProjectSpec{}),
 		seedService("p", "api", kube.KusoServiceSpec{}),
@@ -38,6 +39,7 @@ func TestListSubscribableSharedKeys_UnsetMeansAll(t *testing.T) {
 // revealed value must follow the same precedence or the eye shows a value the
 // pod doesn't have.
 func TestSharedEnvValues_ProjectWinsOverInstance(t *testing.T) {
+	t.Parallel()
 	s := fakeService(t, seedProject("p", kube.KusoProjectSpec{}))
 	names := kube.SharedSecretNames("p")
 	s.Kube.Clientset = k8sfake.NewSimpleClientset(

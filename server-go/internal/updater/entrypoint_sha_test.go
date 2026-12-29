@@ -25,6 +25,7 @@ func verifySHAFunc(t *testing.T) string {
 }
 
 func TestEntrypointMissingSHAIsHardFailure(t *testing.T) {
+	t.Parallel()
 	if _, err := exec.LookPath("bash"); err != nil {
 		t.Skip("bash not on PATH")
 	}

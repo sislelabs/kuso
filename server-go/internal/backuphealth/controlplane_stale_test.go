@@ -21,6 +21,7 @@ import (
 // The CronJob's own lastSuccessfulTime survives Job GC, so it is the
 // durable source of truth.
 func TestComputeUsesCronJobLastSuccessAfterJobGC(t *testing.T) {
+	t.Parallel()
 	const ns = "kuso"
 	recent := metav1.NewTime(time.Now().Add(-90 * time.Minute))
 
@@ -53,6 +54,7 @@ func TestComputeUsesCronJobLastSuccessAfterJobGC(t *testing.T) {
 // A genuinely old success must still read stale, or the fix would have
 // replaced a stuck-red banner with a stuck-green one.
 func TestComputeStaleWhenCronJobSuccessIsOld(t *testing.T) {
+	t.Parallel()
 	const ns = "kuso"
 	old := metav1.NewTime(time.Now().Add(-(StaleAfter + time.Hour)))
 
@@ -79,6 +81,7 @@ func TestComputeStaleWhenCronJobSuccessIsOld(t *testing.T) {
 // that must read stale rather than falling through to "no news is good
 // news".
 func TestComputeStaleWhenNeverSucceeded(t *testing.T) {
+	t.Parallel()
 	const ns = "kuso"
 	cs := kubefake.NewSimpleClientset(
 		cpBackupSecret(ns), cpKeySecret(ns),
@@ -98,6 +101,7 @@ func TestComputeStaleWhenNeverSucceeded(t *testing.T) {
 // With no Secret the CronJob exits 0 every night and stamps a success. That
 // success says nothing about a Secret created afterwards.
 func TestComputeIgnoresSuccessOlderThanSecret(t *testing.T) {
+	t.Parallel()
 	const ns = "kuso"
 	before := metav1.NewTime(time.Now().Add(-2 * time.Hour))
 	sec := cpBackupSecret(ns)

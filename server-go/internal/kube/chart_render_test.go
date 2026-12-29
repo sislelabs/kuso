@@ -2,7 +2,6 @@ package kube
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -31,11 +30,6 @@ func chartDir(t *testing.T) string {
 func helmTemplate(t *testing.T, releaseName string, sets ...string) string {
 	t.Helper()
 
-	helmBin, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not found on PATH; skipping chart render test")
-	}
-
 	args := []string{
 		"template", releaseName, chartDir(t),
 		// minimal required values so the chart renders without errors
@@ -50,7 +44,7 @@ func helmTemplate(t *testing.T, releaseName string, sets ...string) string {
 		args = append(args, "--set", s)
 	}
 
-	out, err := exec.Command(helmBin, args...).CombinedOutput()
+	out, err := helmRun(t, args...)
 	if err != nil {
 		t.Fatalf("helm template failed: %v\n%s", err, out)
 	}
@@ -207,10 +201,6 @@ func TestKusoEnvironmentChart_HPACPURequest(t *testing.T) {
 // Every block below must stay `(.Values.x).field`- or `default dict`-guarded.
 func TestCharts_NullBlocksRender(t *testing.T) {
 	t.Parallel()
-	helmBin, err := exec.LookPath("helm")
-	if err != nil {
-		t.Skip("helm not found on PATH; skipping chart render test")
-	}
 	charts := filepath.Dir(chartDir(t))
 	cases := map[string][]string{
 		"kusoaddon":   {"backup"},
@@ -227,7 +217,7 @@ func TestCharts_NullBlocksRender(t *testing.T) {
 				if err := os.WriteFile(vals, []byte(key+": null\n"), 0o600); err != nil {
 					t.Fatal(err)
 				}
-				out, err := exec.Command(helmBin, "template", "r", filepath.Join(charts, chart), "-f", vals).CombinedOutput()
+				out, err := helmRun(t, "template", "r", filepath.Join(charts, chart), "-f", vals)
 				if err != nil {
 					t.Fatalf("helm template with %s: null failed: %v\n%s", key, err, out)
 				}

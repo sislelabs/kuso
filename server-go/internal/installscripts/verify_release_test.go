@@ -34,6 +34,7 @@ func installFuncs(t *testing.T) string {
 }
 
 func TestInstallerVerifiesSignedRelease(t *testing.T) {
+	t.Parallel()
 	for _, tool := range []string{"bash", "openssl", "tar", "awk"} {
 		if _, err := exec.LookPath(tool); err != nil {
 			t.Skipf("%s not on PATH", tool)

@@ -7,6 +7,7 @@ import (
 )
 
 func TestTakenUserNameIsAConflict(t *testing.T) {
+	t.Parallel()
 	g, _ := personRig(t)
 	owner := g.session(t, "owner", nil)
 	for body, want := range map[string]int{

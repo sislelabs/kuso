@@ -13,6 +13,7 @@ import (
 )
 
 func TestRenderBuildkit_PreviewBuildNeverExportsCache(t *testing.T) {
+	t.Parallel()
 	b := baseBuild()
 	if got := buildkitEnv(b)["CACHE_EXPORT"]; got != "1" {
 		t.Errorf("production CACHE_EXPORT = %q, want 1", got)
@@ -40,6 +41,7 @@ func buildkitEnv(b *kube.KusoBuild) map[string]string {
 // in-cluster plain-HTTP registry and CRs without spec.registry keep the
 // insecure transport they always had.
 func TestRenderBuildkit_RegistryTransport(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name     string
 		repo     string
@@ -66,6 +68,7 @@ func TestRenderBuildkit_RegistryTransport(t *testing.T) {
 }
 
 func TestRenderBuildkit_CacheRepo(t *testing.T) {
+	t.Parallel()
 	b := baseBuild()
 	if got := buildkitEnv(b)["CACHE_REF"]; got != "registry.local/alpha/api:buildcache" {
 		t.Errorf("default CACHE_REF = %q", got)
@@ -80,6 +83,7 @@ func TestRenderBuildkit_CacheRepo(t *testing.T) {
 // chart keeps it off the registry. The label must be the one the chart's
 // allow-registry-egress excludes.
 func TestUserCodeBuildPodsAreLabelledOffRegistryEgress(t *testing.T) {
+	t.Parallel()
 	chart, err := os.ReadFile("../../../operator/helm-charts/kusoproject/templates/networkpolicy.yaml")
 	if err != nil {
 		t.Fatal(err)

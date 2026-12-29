@@ -16,6 +16,7 @@ import (
 // home-namespace tenant and kuso-server, so its agent gets no log binding
 // there. The agent pod is still covered by its egress policy.
 func TestLaunch_HomeNamespaceProjectGetsNoLogAccess(t *testing.T) {
+	t.Parallel()
 	for name, resolver := range map[string]func(context.Context, string) string{
 		"home namespace": func(context.Context, string) string { return "kuso" },
 		"no resolver":    nil,

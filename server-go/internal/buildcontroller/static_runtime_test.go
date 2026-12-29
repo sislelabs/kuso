@@ -50,6 +50,7 @@ func staticSite(t *testing.T) string {
 }
 
 func TestStaticPlan_OwnRuntimeImageIsLeftAlone(t *testing.T) {
+	t.Parallel()
 	got := staticPlanDockerfile(t, staticSite(t), &kube.KusoStaticSpec{RuntimeImage: "ghcr.io/me/server:1"})
 	if want := "FROM ghcr.io/me/server:1\nCOPY . /usr/share/nginx/html\n"; got != want {
 		t.Errorf("Dockerfile = %q, want %q", got, want)
@@ -57,6 +58,7 @@ func TestStaticPlan_OwnRuntimeImageIsLeftAlone(t *testing.T) {
 }
 
 func TestStaticPlan_DefaultImageDropsRoot(t *testing.T) {
+	t.Parallel()
 	got := staticPlanDockerfile(t, staticSite(t), nil)
 	if !strings.Contains(got, "USER 101\n") || !strings.Contains(got, "listen ${PORT};") {
 		t.Errorf("the default image does not listen on $PORT as an ordinary user:\n%s", got)
@@ -66,6 +68,7 @@ func TestStaticPlan_DefaultImageDropsRoot(t *testing.T) {
 // The env chart drops every capability, forbids privilege escalation and
 // sets PORT.
 func TestStaticRuntime_ServesWithoutPrivileges_Docker(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("KUSO_TEST_DOCKER") != "1" {
 		t.Skip("set KUSO_TEST_DOCKER=1 to run the static runtime image")
 	}
@@ -136,6 +139,7 @@ func TestStaticRuntime_ServesWithoutPrivileges_Docker(t *testing.T) {
 // A repo's .dockerignore commonly lists its build output; the generated
 // COPY of that folder must not be filtered by it (exec-1).
 func TestStaticPlan_RepoDockerignoreDoesNotHideOutput(t *testing.T) {
+	t.Parallel()
 	dir := staticSite(t)
 	if err := os.MkdirAll(filepath.Join(dir, "dist"), 0o755); err != nil {
 		t.Fatal(err)

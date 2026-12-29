@@ -16,6 +16,7 @@ import (
 // The redis snapshot client must keep a whole transfer byte for byte and fail
 // on anything less: what it writes is stored as a good backup.
 func TestRedisSnapshotClient(t *testing.T) {
+	t.Parallel()
 	python, err := exec.LookPath("python3")
 	if err != nil {
 		t.Skip("python3 not on PATH")

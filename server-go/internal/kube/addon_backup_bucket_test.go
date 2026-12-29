@@ -9,6 +9,7 @@ import "testing"
 // addon that is in fact being backed up, or a restore that can't find
 // its artifact mid-incident. Pin the semantics here.
 func TestAddonBackupBucket(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name           string
 		addon          *KusoAddon

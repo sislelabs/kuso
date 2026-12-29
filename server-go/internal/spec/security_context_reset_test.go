@@ -10,6 +10,7 @@ import (
 // it like every other field; nil meant "leave alone", so an added
 // capability survived its removal from the file.
 func TestServiceDiff_OmittedSecurityContextResets(t *testing.T) {
+	t.Parallel()
 	live := &kube.KusoService{}
 	live.Spec.SecurityContext = &kube.KusoSecurityContext{Capabilities: &kube.KusoCapabilities{Add: []string{"NET_BIND_SERVICE"}}}
 	d := exportService("shop", *live)
@@ -37,6 +38,7 @@ func TestServiceDiff_OmittedSecurityContextResets(t *testing.T) {
 // An export -> apply round trip must keep the user namespace: dropping
 // hostUsers from the export would make `kuso apply` silently turn it off.
 func TestServiceDiff_HostUsersRoundTrips(t *testing.T) {
+	t.Parallel()
 	f := false
 	live := &kube.KusoService{}
 	live.Spec.SecurityContext = &kube.KusoSecurityContext{HostUsers: &f}

@@ -41,6 +41,7 @@ func staleSharedCopy(ns string) *corev1.Secret {
 // BLOB-R1: a namespace whose project has its own scoped key loses the
 // bucket-wide copy (left by an old restore or heal); an unscoped one keeps it.
 func TestEnsureBackupSecret_ScopedNamespaceDropsSharedKey(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, cs := scopedFixture(t, staleSharedCopy("kuso-shop"))
 	if err := c.ensureBackupSecret(ctx, "kuso-shop"); err != nil {
@@ -60,6 +61,7 @@ func TestEnsureBackupSecret_ScopedNamespaceDropsSharedKey(t *testing.T) {
 // A CronJob still rendered against the shared Secret keeps it: deleting
 // it would turn that CronJob's runs into silent no-op "successes".
 func TestEnsureBackupSecret_ScopedNamespaceKeepsReferencedCopy(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, cs := scopedFixture(t, staleSharedCopy("kuso-shop"))
 	cj := &batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: "shop-db-backup", Namespace: "kuso-shop"}}
@@ -78,6 +80,7 @@ func TestEnsureBackupSecret_ScopedNamespaceKeepsReferencedCopy(t *testing.T) {
 }
 
 func TestBackupSecretPresent_AcceptsScopedSecret(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, _ := scopedFixture(t)
 	if ok, err := c.BackupSecretPresent(ctx, "kuso-shop", "shop"); err != nil || !ok {
@@ -92,6 +95,7 @@ func TestBackupSecretPresent_AcceptsScopedSecret(t *testing.T) {
 // no project runs there: the sweeps neither copy the bucket-wide key in nor
 // leave one behind.
 func TestSyncBackupCopy_SkipsNamespaceWithoutProject(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	c, cs := scopedFixture(t, staleSharedCopy("kuso-gone"))
 	if err := c.SyncBackupSecretCopy(ctx, "kuso-gone"); err != nil {

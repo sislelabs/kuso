@@ -15,6 +15,7 @@ import (
 // key is never copied into its namespace under the shared name. Unscoped
 // projects keep the mirrored shared Secret.
 func TestRestoreCredentialSecret_PrefersScopedKey(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	shared := &corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: backupSecretName, Namespace: "kuso"},
 		Data: map[string][]byte{"accessKeyId": []byte("SHARED")}}

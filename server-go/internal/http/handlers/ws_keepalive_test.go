@@ -103,6 +103,7 @@ func TestBridge_StaysOpenForResponsivePeer(t *testing.T) {
 }
 
 func TestBridge_RejectsOversizedFrame(t *testing.T) {
+	t.Parallel()
 	c, done := runBridge(t)
 	if err := c.WriteMessage(websocket.BinaryMessage, make([]byte, wsPortForwardMaxInbound+1)); err != nil {
 		t.Fatalf("write: %v", err)

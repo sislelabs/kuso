@@ -13,6 +13,7 @@ import (
 // value, a credential-looking name and a key from before the record stay
 // masked, and a value another writer changed stops reading as plain.
 func TestEnvListShowsPlainManagedValues(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeServiceWithSecrets(t, nil,
 		seedProject("alpha", kube.KusoProjectSpec{}),

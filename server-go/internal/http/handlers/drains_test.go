@@ -118,6 +118,7 @@ func newDrainsHandler() (*handlers.DrainsHandler, *memDrainStore, *fakeDrainTest
 const drainMask = "••••••••"
 
 func TestDrainsCreateMasksSecretsOnEveryRead(t *testing.T) {
+	t.Parallel()
 	h, st, _ := newDrainsHandler()
 	r := drainRouter(h, auth.PermSettingsAdmin)
 	rr := doDrain(t, r, "POST", "/api/drains",
@@ -146,6 +147,7 @@ func TestDrainsCreateMasksSecretsOnEveryRead(t *testing.T) {
 }
 
 func TestDrainsUpdateKeepsMaskedCredentials(t *testing.T) {
+	t.Parallel()
 	h, st, _ := newDrainsHandler()
 	r := drainRouter(h, auth.PermSettingsAdmin)
 	doDrain(t, r, "POST", "/api/drains", `{"type":"http","url":"https://hook.example.com","headers":{"Authorization":"Bearer real"},"secret":"s1"}`)
@@ -164,6 +166,7 @@ func TestDrainsUpdateKeepsMaskedCredentials(t *testing.T) {
 // was stored with; under a new name there is nothing to keep, so a rename
 // must be refused rather than silently deleting the header.
 func TestDrainsUpdateRejectsMaskUnderNewHeaderName(t *testing.T) {
+	t.Parallel()
 	h, st, _ := newDrainsHandler()
 	r := drainRouter(h, auth.PermSettingsAdmin)
 	doDrain(t, r, "POST", "/api/drains", `{"type":"http","url":"https://hook.example.com","headers":{"Authorization":"Bearer real"}}`)
@@ -180,6 +183,7 @@ func TestDrainsUpdateRejectsMaskUnderNewHeaderName(t *testing.T) {
 // LOOP-23: "keep the stored value" must not follow a drain to a new host,
 // or a masked PUT ships the Loki/Grafana token to whoever set the URL.
 func TestDrainsUpdateRejectsMaskOnHostChange(t *testing.T) {
+	t.Parallel()
 	h, st, _ := newDrainsHandler()
 	r := drainRouter(h, auth.PermSettingsAdmin)
 	doDrain(t, r, "POST", "/api/drains", `{"type":"http","url":"https://hook.example.com","headers":{"Authorization":"Bearer real"},"secret":"s1"}`)
@@ -201,6 +205,7 @@ func TestDrainsUpdateRejectsMaskOnHostChange(t *testing.T) {
 }
 
 func TestDrainsCreateRejectsInvalid(t *testing.T) {
+	t.Parallel()
 	h, _, _ := newDrainsHandler()
 	r := drainRouter(h, auth.PermSettingsAdmin)
 	for _, body := range []string{
@@ -215,6 +220,7 @@ func TestDrainsCreateRejectsInvalid(t *testing.T) {
 }
 
 func TestDrainsCreateRejectsUnknownProject(t *testing.T) {
+	t.Parallel()
 	h, _, _ := newDrainsHandler()
 	h.ProjectExists = func(_ context.Context, p string) (bool, error) { return p == "shop", nil }
 	r := drainRouter(h, auth.PermSettingsAdmin)
@@ -227,6 +233,7 @@ func TestDrainsCreateRejectsUnknownProject(t *testing.T) {
 }
 
 func TestDrainsTestReportsUpstream(t *testing.T) {
+	t.Parallel()
 	h, _, tt := newDrainsHandler()
 	r := drainRouter(h, auth.PermSettingsAdmin)
 	doDrain(t, r, "POST", "/api/drains", `{"type":"otlp","url":"https://otlp.example.com","secret":"s"}`)
@@ -252,6 +259,7 @@ func TestDrainsTestReportsUpstream(t *testing.T) {
 }
 
 func TestDrainsDelete(t *testing.T) {
+	t.Parallel()
 	h, st, _ := newDrainsHandler()
 	r := drainRouter(h, auth.PermSettingsAdmin)
 	doDrain(t, r, "POST", "/api/drains", `{"type":"http","url":"https://x.example.com"}`)
@@ -267,6 +275,7 @@ func TestDrainsDelete(t *testing.T) {
 }
 
 func TestDrainsAdminOnly(t *testing.T) {
+	t.Parallel()
 	h, _, _ := newDrainsHandler()
 	r := drainRouter(h, auth.PermProjectRead)
 	if rr := doDrain(t, r, "GET", "/api/drains", ""); rr.Code != http.StatusForbidden {

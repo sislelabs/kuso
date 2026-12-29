@@ -10,6 +10,7 @@ import (
 )
 
 func TestJobName(t *testing.T) {
+	t.Parallel()
 	if got := investigateJobName("inc-abcd1234"); got != "kuso-incident-inc-abcd1234-investigate" {
 		t.Errorf("investigateJobName = %q", got)
 	}
@@ -28,6 +29,7 @@ func envMap(env []corev1.EnvVar) map[string]string {
 }
 
 func TestBuildJob(t *testing.T) {
+	t.Parallel()
 	in := db.Incident{
 		ID:          "inc-deadbeef",
 		Project:     "shop",
@@ -180,6 +182,7 @@ func TestBuildJob(t *testing.T) {
 }
 
 func TestBuildJobDefaultImage(t *testing.T) {
+	t.Parallel()
 	s := &KubeSpawner{} // no AgentImage → default
 	job := s.buildJob(db.Incident{ID: "inc-x"}, "investigate", RepoInfo{}, "")
 	if got := job.Spec.Template.Spec.Containers[0].Image; got != DefaultAgentImage {

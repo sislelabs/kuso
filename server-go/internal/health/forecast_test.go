@@ -33,6 +33,7 @@ func (f *fakeForecasts) ListNodeMetricsSince(context.Context, time.Time) ([]db.N
 // names the addon by its short name, and re-arms only after the forecast
 // moves well out.
 func TestForecastAlert_OncePerEpisode(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 12, 2, 0, 0, 0, 0, time.UTC)
 	w := New(&kube.Client{}, testNS, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	w.now = func() time.Time { return now }
@@ -70,6 +71,7 @@ func TestForecastAlert_OncePerEpisode(t *testing.T) {
 }
 
 func TestRecordVolume_ControlPlaneHasNoAddon(t *testing.T) {
+	t.Parallel()
 	w := New(&kube.Client{}, testNS, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	f := &fakeForecasts{}
 	w.Forecasts = f

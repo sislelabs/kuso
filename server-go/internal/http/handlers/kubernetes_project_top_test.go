@@ -21,6 +21,7 @@ func topPod(name string, phase corev1.PodPhase, lbls map[string]string, c corev1
 }
 
 func TestBuildProjectTopRows(t *testing.T) {
+	t.Parallel()
 	app := corev1.Container{Name: "app", Resources: corev1.ResourceRequirements{
 		Requests: corev1.ResourceList{corev1.ResourceCPU: resource.MustParse("250m"), corev1.ResourceMemory: resource.MustParse("512Mi")},
 		Limits:   corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("1Gi")},

@@ -19,6 +19,7 @@ import (
 // The node is down, or the kubelet dropped the old container: its last
 // message is on the pod, and an empty log would read as "it said nothing".
 func TestCrashReportWithoutItsLog(t *testing.T) {
+	t.Parallel()
 	status := lastExit(2, "Error", time.Now(), 4)
 	status.LastTerminationState.Terminated.Message = "panic: no config\ngoroutine 1\n"
 	pod := crashPod("p-web-production-1", "rs", status)

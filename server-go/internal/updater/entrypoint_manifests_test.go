@@ -8,6 +8,7 @@ import (
 )
 
 func TestEntrypointManualApplyList(t *testing.T) {
+	t.Parallel()
 	fn := entrypointFunc(t, "newer_than") + "\n" + entrypointFunc(t, "manual_apply_list")
 	bundle := filepath.Join(t.TempDir(), "b.yaml")
 	body := "# kuso-manual-apply: ValidatingAdmissionPolicy/a (deploy/x.yaml)\n# kuso-manual-apply: Cluster/b (deploy/y.yaml)\nkind: Role\n# other\n"
@@ -60,6 +61,7 @@ func TestEntrypointManualApplyList(t *testing.T) {
 // version, has nothing new but must still name it until the admin deletes
 // the ConfigMap that records it.
 func TestEntrypointOwedManualApplyOutlivesTheUpdateThatNamedIt(t *testing.T) {
+	t.Parallel()
 	fn := entrypointFunc(t, "owed_manual_apply")
 	store := filepath.Join(t.TempDir(), "pending")
 	kubectl := `kubectl() {
@@ -93,6 +95,7 @@ func TestEntrypointOwedManualApplyOutlivesTheUpdateThatNamedIt(t *testing.T) {
 }
 
 func TestEntrypointManifestsBehind(t *testing.T) {
+	t.Parallel()
 	fn := entrypointFunc(t, "manifests_behind")
 	run := func(report, tail string) string {
 		return runBash(t, "set -euo pipefail\nNS=kuso KUSO_TARGET_VERSION=v2.0.0 KUSO_MANIFEST_REPORT_SECONDS=0\nkubectl() { printf '%s' '"+report+"'; }\n"+fn+"\n"+tail)
@@ -112,6 +115,7 @@ func TestEntrypointManifestsBehind(t *testing.T) {
 }
 
 func TestEntrypointBackupFirst(t *testing.T) {
+	t.Parallel()
 	fn := entrypointFunc(t, "backup_first")
 	run := func(kubectl string) string {
 		return runBash(t, "set -euo pipefail\nNS=kuso KUSO_BACKUP_FIRST_SECONDS=0\nkubectl() { "+kubectl+"; }\n"+fn+"\nbackup_first")

@@ -143,6 +143,7 @@ func importAudit(t *testing.T, d *db.DB) string {
 // A deploy hook of a service that is gone would work again for the next
 // service of that name.
 func TestImportOverwriteDropsCredentialsOfServicesNotInTheArchive(t *testing.T) {
+	t.Parallel()
 	g, _ := importedRig(t)
 	f := archiveFiles()
 	f["manifest.json"] = `{"schema":1,"project":"beta","services":0,"addons":2}`
@@ -158,6 +159,7 @@ func TestImportOverwriteDropsCredentialsOfServicesNotInTheArchive(t *testing.T) 
 }
 
 func TestImportOnlyUsesANamespaceOfItsOwn(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	in := func(project, ns string) map[string]string {
 		return map[string]string{
@@ -245,6 +247,7 @@ func TestImportOverAnImportedProjectReplacesIt(t *testing.T) {
 }
 
 func TestImportOverwriteChecksTheArchiveBeforeDeleting(t *testing.T) {
+	t.Parallel()
 	g, _ := importedRig(t)
 	g.dyn.PrependReactor("create", "kusoservices", func(a k8stesting.Action) (bool, runtime.Object, error) {
 		c := a.(k8stesting.CreateActionImpl)
@@ -295,6 +298,7 @@ func TestImportOverwriteChecksTheArchiveBeforeDeleting(t *testing.T) {
 }
 
 func TestImportOverwriteFailsWhenSomethingDoesNotComeBack(t *testing.T) {
+	t.Parallel()
 	g, d := importedRig(t)
 	g.dyn.PrependReactor("create", "kusoaddons", func(a k8stesting.Action) (bool, runtime.Object, error) {
 		c := a.(k8stesting.CreateActionImpl)
@@ -314,6 +318,7 @@ func TestImportOverwriteFailsWhenSomethingDoesNotComeBack(t *testing.T) {
 
 // An earlier project can be gone while its services and addons are not.
 func TestImportOverLeftoversOfAProject(t *testing.T) {
+	t.Parallel()
 	g, _ := importedRig(t)
 	if err := g.dyn.Tracker().Delete(kube.GVRProjects, "kuso", "beta"); err != nil {
 		t.Fatal(err)

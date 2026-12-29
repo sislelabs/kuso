@@ -57,6 +57,7 @@ func TestEnsureManagedNSBinding_RetriesTransient(t *testing.T) {
 // TestEnsureManagedNSBinding_AlreadyExistsOK: an existing binding is
 // success, not an error (idempotent re-ensure).
 func TestEnsureManagedNSBinding_AlreadyExistsOK(t *testing.T) {
+	t.Parallel()
 	existing := &rbacv1.RoleBinding{}
 	existing.Name = managedNSBindingNm
 	existing.Namespace = "kuso-proj"
@@ -73,6 +74,7 @@ func TestEnsureManagedNSBinding_AlreadyExistsOK(t *testing.T) {
 // directive — restricted rejected every build pod (podless Job → death
 // by activeDeadlineSeconds with zero logs, the orchid failure).
 func TestEnsureNamespace_StampsBaselinePSS(t *testing.T) {
+	t.Parallel()
 	cs := k8sfake.NewSimpleClientset()
 	c := &Client{Clientset: cs}
 	if err := c.EnsureNamespace(context.Background(), "kuso-proj"); err != nil {
@@ -101,6 +103,7 @@ func TestEnsureNamespace_StampsBaselinePSS(t *testing.T) {
 // the next EnsureNamespace (project create re-run or boot sweep), so
 // existing custom-ns projects self-heal after upgrade.
 func TestEnsureNamespace_HealsRestrictedNamespace(t *testing.T) {
+	t.Parallel()
 	existing := &corev1.Namespace{}
 	existing.Name = "kuso-proj"
 	existing.Labels = map[string]string{

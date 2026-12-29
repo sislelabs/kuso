@@ -14,6 +14,7 @@ import (
 // Who may tunnel to which addon, and read the credentials for it. Past the
 // check the tunnel fails with a 503: the rig has no Services.
 func TestAddonTunnelAccess(t *testing.T) {
+	t.Parallel()
 	g, d := personRig(t)
 	toks := map[string]string{
 		"deploy token":  g.session(t, "padmin", &auth.TokenScope{Access: auth.AccessDeploy, Projects: []string{"alpha"}}),
@@ -69,6 +70,7 @@ func TestAddonTunnelAccess(t *testing.T) {
 // environment's own for a caller limited to it, the connection values of
 // non-production addons for an editor. The rest is named and withheld.
 func TestResolvedEnvAccess(t *testing.T) {
+	t.Parallel()
 	g, _ := personRig(t)
 	get := func(tok, env string) (int, map[string]string, []string, map[string]bool) {
 		t.Helper()

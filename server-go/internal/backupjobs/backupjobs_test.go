@@ -49,6 +49,7 @@ func vol(role, kind string) map[string]string {
 // Every one-off restore, backup and drill that fails is announced once, a
 // restore that worked too; scheduled runs, other Jobs and old news are not.
 func TestWatcher_AnnouncesOutcomes(t *testing.T) {
+	t.Parallel()
 	restore := map[string]string{roleLabel: roleRestore, addonLabel: "db"}
 	cron := manual("cron-run", batchv1.JobFailed)
 	cron.Spec.Template.Labels = map[string]string{"kuso.sislelabs.com/cron": "c"}
@@ -125,6 +126,7 @@ func TestWatcher_AnnouncesOutcomes(t *testing.T) {
 // The stamp that says it was announced is lost once, then the cached Job still
 // lacks it.
 func TestWatcher_AnnouncesOnceWhenTheStampIsLate(t *testing.T) {
+	t.Parallel()
 	r := job("r", map[string]string{roleLabel: roleRestore, addonLabel: "db"}, batchv1.JobFailed, now)
 	r.UID = "r"
 	cs := kubefake.NewSimpleClientset(r)
@@ -151,6 +153,7 @@ func TestWatcher_AnnouncesOnceWhenTheStampIsLate(t *testing.T) {
 }
 
 func TestFromLog(t *testing.T) {
+	t.Parallel()
 	for in, want := range map[string]string{
 		"==> start\nERROR: relation x\n==> cleanup\n":                                                 "relation x",
 		"ERROR:  cannot drop table users because other objects depend on it\nDETAIL:  view v depends": "cannot drop table users because other objects depend on it",
@@ -164,6 +167,7 @@ func TestFromLog(t *testing.T) {
 }
 
 func TestPublic_HidesRows(t *testing.T) {
+	t.Parallel()
 	for _, in := range []string{
 		"psql:<stdin>:9: ERROR:  duplicate key value violates unique constraint \"users_email_key\"\nDETAIL:  Key (email)=(secret@example.com) already exists.\nCONTEXT:  COPY users, line 1: \"secret@example.com\"",
 		"ERROR 1062 (23000) at line 45: Duplicate entry 'secret@example.com' for key 'users.email'",
@@ -183,6 +187,7 @@ func TestPublic_HidesRows(t *testing.T) {
 // A scheduled backup that works closes the manual one that failed before it,
 // in the feed alone.
 func TestWatcher_GoodBackupClosesTheOpenFailure(t *testing.T) {
+	t.Parallel()
 	d := testDB(t)
 	ctx := context.Background()
 	if err := d.InsertNotificationEvent(ctx, db.NotificationEvent{Type: "backup.failed", Severity: "error", Project: "shop", Title: "x",

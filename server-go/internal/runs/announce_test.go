@@ -55,6 +55,7 @@ func finishedRunPoller(t *testing.T, n EventEmitter, change ...func(*kube.KusoRu
 // A run ends once. When its event can't be recorded then, it goes out later,
 // also from the replica that takes over, and only once.
 func TestRunOutcomeIsAnnouncedOnceTheDatabaseIsBack(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	tick := func(p *Poller) {
 		t.Helper()
@@ -81,6 +82,7 @@ func TestRunOutcomeIsAnnouncedOnceTheDatabaseIsBack(t *testing.T) {
 }
 
 func TestAnnouncedRunIsNotAnnouncedAgain(t *testing.T) {
+	t.Parallel()
 	n := &flakyEmitter{}
 	p := finishedRunPoller(t, n)
 	p.announceOwed(context.Background(), []string{"kuso"})
@@ -90,6 +92,7 @@ func TestAnnouncedRunIsNotAnnouncedAgain(t *testing.T) {
 }
 
 func TestAnnouncedRunWhoseMarkStaysIsNotAnnouncedAgain(t *testing.T) {
+	t.Parallel()
 	n := &flakyEmitter{down: true}
 	p := finishedRunPoller(t, n)
 	n.down = false
@@ -108,6 +111,7 @@ func TestAnnouncedRunWhoseMarkStaysIsNotAnnouncedAgain(t *testing.T) {
 }
 
 func TestSandboxOutcomeIsNotAnnounced(t *testing.T) {
+	t.Parallel()
 	n := &flakyEmitter{}
 	p := finishedRunPoller(t, n, func(r *kube.KusoRun) { r.Spec.Mode = kube.RunModeSandbox })
 	p.announceOwed(context.Background(), []string{"kuso"})
@@ -117,6 +121,7 @@ func TestSandboxOutcomeIsNotAnnounced(t *testing.T) {
 }
 
 func TestOldRunOutcomeIsNoNews(t *testing.T) {
+	t.Parallel()
 	n := &flakyEmitter{down: true}
 	p := finishedRunPoller(t, n)
 	n.down = false

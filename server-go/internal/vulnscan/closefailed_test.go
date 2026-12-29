@@ -11,6 +11,7 @@ import (
 )
 
 func TestScanFailureIsOverOnceItsImagesWereScanned(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	failed := now.Add(-time.Hour)
 	web := db.VulnImage{Digest: "sha256:web", OwnerKind: db.VulnOwnerService, Project: "shop", Service: "web"}
@@ -60,6 +61,7 @@ func TestScanFailureIsOverOnceItsImagesWereScanned(t *testing.T) {
 }
 
 func TestTurningScanningOffClosesItsFailures(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	set := db.DefaultVulnScanSettings()

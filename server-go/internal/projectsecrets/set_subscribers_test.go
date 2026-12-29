@@ -42,6 +42,7 @@ func svcWithKeys(name string, keys []string) *kube.KusoService {
 // subscribes, and roll per-key subscribers too: their secretKeyRef is
 // resolved at pod start exactly like an envFrom mount.
 func TestSetKey_ReportsSubscribersAndRollsPerKeyEnvs(t *testing.T) {
+	t.Parallel()
 	const ns, project, key = "kuso", "alpha", "SHARED_TOKEN"
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{

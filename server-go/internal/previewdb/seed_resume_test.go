@@ -33,6 +33,7 @@ func cancelledCtx() context.Context {
 // half-seeded clone with no durable evidence that a seed was ever owed —
 // exactly the gap ResumePendingSeeds exists to close.
 func TestEnsureEnvAddons_StampsSeedPendingBeforeAsyncSeed(t *testing.T) {
+	t.Parallel()
 	c, dyn := newTestCloner(t, "alpha", addonCR("alpha", "pg", "postgres"), stagingPGClone())
 	c.Namespace = "kuso" // newTestCloner builds the struct directly, skipping New()'s default
 	c.Kube.Clientset = kubefake.NewSimpleClientset()
@@ -63,6 +64,7 @@ func TestEnsureEnvAddons_StampsSeedPendingBeforeAsyncSeed(t *testing.T) {
 // no seed Job ever completed. The boot sweep must re-kick seedAsync for
 // it — and must leave clean addons (no marker) alone.
 func TestResumePendingSeeds_RekicksInterruptedSeed(t *testing.T) {
+	t.Parallel()
 	pending := addonCR("alpha", "pg-pr-9", "postgres")
 	pending.Labels[kube.LabelEnv] = "preview-pr-9"
 	pending.Annotations = map[string]string{seedPendingAnnotation: "alpha-pg"}
@@ -106,6 +108,7 @@ func waitForAddon(t *testing.T, dyn *dynamicfake.FakeDynamicClient, name string,
 // the succeeded Job, record the seed as done, run the post-seed migration
 // (which the crash may have skipped), clear the marker, and NOT re-seed.
 func TestResumePendingSeeds_CompletedSeedIsNoOp(t *testing.T) {
+	t.Parallel()
 	pending := addonCR("alpha", "pg-pr-9", "postgres")
 	pending.Labels[kube.LabelEnv] = "preview-pr-9"
 	pending.Annotations = map[string]string{seedPendingAnnotation: "alpha-pg"}
@@ -146,6 +149,7 @@ func TestResumePendingSeeds_CompletedSeedIsNoOp(t *testing.T) {
 // clone records that the seed completed. The sweep must migrate, not
 // re-seed: a re-seed `pg_dump --clean`s over the reviewers' data.
 func TestResumePendingSeeds_SeededAtSurvivesJobTTL(t *testing.T) {
+	t.Parallel()
 	pending := addonCR("alpha", "pg-pr-9", "postgres")
 	pending.Labels[kube.LabelEnv] = "preview-pr-9"
 	pending.Annotations = map[string]string{
@@ -218,6 +222,7 @@ func listJobs(t *testing.T, c *Cloner) []string {
 // CON-10: the server restarted while the seed Job runs. A second
 // `pg_dump --clean | psql` into the same database wrecks both.
 func TestSeedAndMigrate_WaitsForRunningSeedJob(t *testing.T) {
+	t.Parallel()
 	const running = "alpha-pg-pr-9-seed-from-pg-1780000000"
 	c, dyn := newTestCloner(t, "alpha", func() *kube.KusoAddon {
 		a := addonCR("alpha", "pg-pr-9", "postgres")
@@ -251,6 +256,7 @@ func TestSeedAndMigrate_WaitsForRunningSeedJob(t *testing.T) {
 // The migration has the same shape: the resumed one must not run beside the
 // Job the previous process started.
 func TestCreateMigrateJob_WaitsForRunningMigration(t *testing.T) {
+	t.Parallel()
 	c, _ := newTestCloner(t, "alpha")
 	labels := map[string]string{"kuso.sislelabs.com/env": "alpha-web-preview-pr-9"}
 	cs := kubefake.NewSimpleClientset(runningJob("old-migrate", "preview-migrate", labels))
@@ -278,6 +284,7 @@ func TestCreateMigrateJob_WaitsForRunningMigration(t *testing.T) {
 // A seed on a replica that died is taken up by the leader once its lock runs
 // out; one that is still running or that failed is left alone.
 func TestResumeAbandonedSeeds(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	pending := addonCR("alpha", "pg-pr-9", "postgres")
 	pending.Labels[kube.LabelEnv] = "preview-pr-9"

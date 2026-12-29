@@ -11,6 +11,7 @@ import (
 // from there to feed failures.Classify a KindOOM-worthy signal instead of
 // the CrashLoopBackOff the pod shows on restart.
 func TestPodTerminatedSignal(t *testing.T) {
+	t.Parallel()
 	term := func(reason string, code int32) corev1.ContainerStatus {
 		return corev1.ContainerStatus{
 			State: corev1.ContainerState{

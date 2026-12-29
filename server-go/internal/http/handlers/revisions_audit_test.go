@@ -42,6 +42,7 @@ func (f *auditTrailSvc) EnrichServiceWithManagedSecretKeys(context.Context, stri
 // (the Deployments tab's audit card reads by app), not only as a generic
 // route row with no service.
 func TestRevertAndCreateAuditTheService(t *testing.T) {
+	t.Parallel()
 	d := dbtest.Open(t)
 	ctx := context.Background()
 	aud := audit.New(ctx, d)

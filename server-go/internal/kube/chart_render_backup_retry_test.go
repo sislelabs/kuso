@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"kuso/server/internal/testsh"
 )
 
 // backupRetry is one way the Job gives the script another attempt.
@@ -63,9 +65,7 @@ esac`,
 		}
 	}
 	for name, body := range all {
-		if err := os.WriteFile(filepath.Join(bin, name), []byte("#!/bin/sh\n"+body+"\n"), 0o755); err != nil {
-			t.Fatal(err)
-		}
+		testsh.Stub(t, filepath.Join(bin, name), "#!/bin/sh\n"+body+"\n")
 	}
 	var outs []string
 	for range 4 {
@@ -131,6 +131,7 @@ func TestS3Backup_RetryStoresNoSecondCopy(t *testing.T) {
 	script := s3BackupScript(t)
 	for _, r := range backupRetries {
 		t.Run(r.name, func(t *testing.T) {
+			t.Parallel()
 			objects, outs := runBackupAttempts(t, script, r, map[string]string{
 				"rclone": `path() { echo "$STORE/${1#dst:}"; }
 case "$1" in
@@ -185,6 +186,7 @@ echo "DUMP $db" >&2; echo "select 1;"`
 	for engine, e := range engines {
 		for _, r := range backupRetries {
 			t.Run(engine+"/"+r.name, func(t *testing.T) {
+				t.Parallel()
 				objects, outs := runBackupAttempts(t, e.script, r, e.stubs)
 				assertOneCopy(t, objects, outs, want)
 				all := strings.Join(outs, "")
@@ -219,6 +221,7 @@ echo "select 1;"`,
 		"stops listing mid-run":               {`case "$1" in *.manifest.json) [ ! -f "$1" ] ;; esac`, 1},
 	} {
 		t.Run(name, func(t *testing.T) {
+			t.Parallel()
 			stubs := maps.Clone(stubs)
 			stubs["ls-hook"] = c.hook
 			objects, outs := runBackupAttempts(t, inClusterBackupScript(t), backupRetries[0], stubs)

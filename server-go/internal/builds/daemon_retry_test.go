@@ -15,6 +15,7 @@ import (
 // A build whose daemon went away runs again under its own id, once; a
 // cancelled one and any other failure don't.
 func TestRetryLostDaemon(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	lost := failures.Classify([]string{"ERROR: failed to receive status: rpc error: code = Unavailable desc = error reading from server: EOF"}, failures.Signal{})
 	if lost.Kind != failures.KindBuildDaemonLost {
@@ -51,6 +52,7 @@ func TestRetryLostDaemon(t *testing.T) {
 // A retried build that then succeeds doesn't keep "building again" as its
 // reason in build list.
 func TestDaemonRetryMessageClearedOnSuccess(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	b := &kube.KusoBuild{
 		ObjectMeta: metav1.ObjectMeta{Name: "b1", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "alpha", kube.LabelService: "web"},

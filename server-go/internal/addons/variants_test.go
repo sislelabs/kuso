@@ -71,6 +71,7 @@ func TestAddRestored_KeepsVariantAndPin(t *testing.T) {
 // The chart applies a pin only when its reference is the one it renders, so a
 // mismatch would silently run an unpinned image.
 func TestVariantPinsMatchChart(t *testing.T) {
+	t.Parallel()
 	helm, err := exec.LookPath("helm")
 	if err != nil {
 		t.Skip("helm not found on PATH")

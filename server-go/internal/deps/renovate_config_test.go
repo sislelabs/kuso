@@ -25,6 +25,7 @@ func renderConfig(t *testing.T, r Run) map[string]any {
 }
 
 func TestRenovateConfig(t *testing.T) {
+	t.Parallel()
 	cfg := renderConfig(t, Run{InstallationID: 1, Repos: []RepoPolicy{{Owner: "o", Repo: "r", Automerge: "off"}}})
 
 	want := map[string]any{
@@ -141,6 +142,7 @@ func assertAutomerge(t *testing.T, repo map[string]any, wantMajor bool) {
 }
 
 func TestRenovateConfigLabels(t *testing.T) {
+	t.Parallel()
 	cfg := renderConfig(t, Run{InstallationID: 1, Repos: []RepoPolicy{
 		{Owner: "o", Repo: "labelled", Automerge: "off", Labels: []string{"preview"}},
 	}})

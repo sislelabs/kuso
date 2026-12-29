@@ -72,6 +72,7 @@ func undoState(t *testing.T, dyn *dynamicfake.FakeDynamicClient, cs *kubefake.Cl
 // The refusal puts back whatever the request wrote before it, and nothing is
 // written after it.
 func TestRollbackPutsBackEveryWrite(t *testing.T) {
+	t.Parallel()
 	kc, dyn, cs := undoRig(t)
 	before := undoState(t, dyn, cs)
 	c := &Caller{MayReadSecrets: func(context.Context, string) bool { return true }}
@@ -128,6 +129,7 @@ func TestRollbackPutsBackEveryWrite(t *testing.T) {
 
 // A request that was not refused keeps what it wrote.
 func TestRollbackKeepsAnAcceptedRequest(t *testing.T) {
+	t.Parallel()
 	kc, dyn, cs := undoRig(t)
 	c := &Caller{MayReadSecrets: func(context.Context, string) bool { return true }}
 	ctx := WithCaller(t.Context(), c)
@@ -145,6 +147,7 @@ func TestRollbackKeepsAnAcceptedRequest(t *testing.T) {
 // C7-1: the put-back takes back only what the refused request changed; an
 // image promotion and an annotation written in between stay.
 func TestRollbackKeepsOtherWritersChanges(t *testing.T) {
+	t.Parallel()
 	kc, dyn, cs := undoRig(t)
 	c := &Caller{MayReadSecrets: func(context.Context, string) bool { return true }}
 	ctx := WithCaller(t.Context(), c)

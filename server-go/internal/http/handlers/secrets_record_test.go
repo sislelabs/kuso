@@ -6,6 +6,7 @@ import (
 )
 
 func TestSecretsRecordedOnlyServiceWide(t *testing.T) {
+	t.Parallel()
 	var recorded []string
 	h := &SecretsHandler{RecordWrite: func(ctx context.Context, project, service, key, summary string, write func(context.Context) error) error {
 		recorded = append(recorded, project+"/"+service+" "+summary)

@@ -30,6 +30,7 @@ func TestPreflightEnvClone_RefusesRetainedData(t *testing.T) {
 // DATA-10, instance-shared: a surviving conn Secret or database would be
 // re-adopted with the previous group's data.
 func TestPreflightEnvClone_InstanceRefusesSurvivingConnOrDB(t *testing.T) {
+	t.Parallel()
 	p := uniqueProject(t)
 	s, adminDSN := instancePGService(t, p)
 	ns := "kuso-" + p

@@ -5,6 +5,7 @@ import "testing"
 // The import preview shows the framework next to runtime and port, so a
 // wrong pick here is what the user sees before they deploy.
 func TestDetectFromFiles_Framework(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name  string
 		files map[string]string

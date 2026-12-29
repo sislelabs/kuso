@@ -15,6 +15,7 @@ import (
 )
 
 func TestCreate_CopiesServiceEgress(t *testing.T) {
+	t.Parallel()
 	cases := []struct{ private, platform bool }{{true, false}, {false, true}, {false, false}}
 	for _, tc := range cases {
 		dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{

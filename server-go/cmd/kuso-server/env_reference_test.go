@@ -12,6 +12,7 @@ import (
 // Every KUSO_* variable the server reads is in docs/ENV_REFERENCE.md, and
 // the doc lists nothing the code no longer mentions.
 func TestEnvReferenceIsComplete(t *testing.T) {
+	t.Parallel()
 	doc, err := os.ReadFile("../../../docs/ENV_REFERENCE.md")
 	if err != nil {
 		t.Fatal(err)

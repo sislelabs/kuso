@@ -71,6 +71,7 @@ func jobExists(t *testing.T, cs *kubefake.Clientset, ns, name string) bool {
 }
 
 func TestReconcileReusesIdenticalSibling(t *testing.T) {
+	t.Parallel()
 	ns := "kuso-reuse-mark"
 	t0 := time.Now().Add(-time.Minute)
 	web := reuseTestCR(t, ns, "web", t0, nil)
@@ -129,6 +130,7 @@ func TestReconcileReuseDisabled(t *testing.T) {
 }
 
 func TestReconcileKeepsExistingJob(t *testing.T) {
+	t.Parallel()
 	ns := "kuso-reuse-has-job"
 	t0 := time.Now().Add(-time.Minute)
 	web := reuseTestCR(t, ns, "web", t0, nil)
@@ -148,6 +150,7 @@ func TestReconcileKeepsExistingJob(t *testing.T) {
 // Cancel finds no Job to delete while the controller still holds the build as
 // it was before the cancel; the Job it then creates must not run on.
 func TestReconcileDropsJobCreatedDuringCancel(t *testing.T) {
+	t.Parallel()
 	ns := "kuso-cancel-race"
 	s, cs, dyn := reuseTestService(t, ns, reuseTestCR(t, ns, "web", time.Now(), nil))
 	ctx := context.Background()

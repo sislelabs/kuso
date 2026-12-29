@@ -73,6 +73,7 @@ func TestReferencedEnvs(t *testing.T) {
 // while web is awake and in use, and sleep together with web once both
 // are idle.
 func TestEvaluate_InClusterCallerKeepsTargetAwake(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	idle := map[string]string{LastActivityAnnotation: now.Add(-2 * time.Hour).Format(time.RFC3339)}
 	busy := map[string]string{LastActivityAnnotation: now.Add(-time.Minute).Format(time.RFC3339)}
@@ -122,6 +123,7 @@ func TestEvaluate_InClusterCallerKeepsTargetAwake(t *testing.T) {
 // RUN-3: `kuso env set` stores a plain literal in the managed Secret, not
 // on the CR. A service URL wired that way is still an in-cluster call.
 func TestEvaluate_SecretStoredServiceURLKeepsTargetAwake(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	idle := map[string]string{LastActivityAnnotation: now.Add(-2 * time.Hour).Format(time.RFC3339)}
 	busy := map[string]string{LastActivityAnnotation: now.Add(-time.Minute).Format(time.RFC3339)}
@@ -152,6 +154,7 @@ func TestEvaluate_SecretStoredServiceURLKeepsTargetAwake(t *testing.T) {
 // refusing those calls now. Wake it, a few per tick so an upgrade doesn't
 // wake every such env at once.
 func TestEvaluate_WakesSleptTargetOfAwakeCaller(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	stale := now.Add(-2 * time.Hour).Format(time.RFC3339)
 	busy := map[string]string{LastActivityAnnotation: now.Add(-time.Minute).Format(time.RFC3339)}
@@ -203,6 +206,7 @@ func TestEvaluate_WakesSleptTargetOfAwakeCaller(t *testing.T) {
 // RUN-8: a request stamped after the idle check must abort the sleep
 // instead of being zeroed out from under.
 func TestScaleToZero_AbortsWhenStampedAfterIdleCheck(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	f := &fixture{}
 	f.service("alpha-web", nil, map[string]any{})
@@ -226,6 +230,7 @@ func TestScaleToZero_AbortsWhenStampedAfterIdleCheck(t *testing.T) {
 // Waking web through the activator wakes the slept envs it calls,
 // transitively, but never a hard-stopped or awake one.
 func TestWakeDependencies(t *testing.T) {
+	t.Parallel()
 	now := time.Date(2026, 11, 10, 12, 0, 0, 0, time.UTC)
 	slept := map[string]string{PreSleepReplicasAnnotation: "2"}
 	f := &fixture{}

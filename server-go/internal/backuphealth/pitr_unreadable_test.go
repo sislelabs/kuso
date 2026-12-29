@@ -16,6 +16,7 @@ import (
 // One addon whose archive can't be read must become its own alert and never
 // mute the control-plane, GC or other addons' verdicts.
 func TestTick_UnreadablePITRArchiveDoesNotMuteOthers(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	kc, cs, _ := flakyCluster(t)
 	w := newProcess(kc)
@@ -66,6 +67,7 @@ func TestTick_UnreadablePITRArchiveDoesNotMuteOthers(t *testing.T) {
 // Past the bound an unreadable subsystem must not turn the readable ones'
 // failures into "ok".
 func TestTick_UnreadableKeepsOtherVerdicts(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	kc, cs, flaky := flakyCluster(t)
 	w := newProcess(kc)

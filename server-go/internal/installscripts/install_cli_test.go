@@ -11,11 +11,14 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"kuso/server/internal/testsh"
 )
 
 // install-cli.sh, run for real against a fake GitHub: curl is a stub that
 // serves files from a directory.
 func TestInstallCLI(t *testing.T) {
+	t.Parallel()
 	sh, err := exec.LookPath("sh")
 	if err != nil {
 		t.Skip("no sh")
@@ -69,6 +72,7 @@ func TestInstallCLI(t *testing.T) {
 		{"no OpenSSL 3, accepted", "v0.60.0", map[string]string{asset: cli, mcp: mcpBin, "SHA256SUMS": goodSums, "SHA256SUMS.sig": sign(goodSums)}, []string{"KUSO_CLI_OPENSSL=libressl", "KUSO_CLI_ALLOW_UNVERIFIED=1"}, "", true, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {
+			t.Parallel()
 			if c.needsOpenSSL && !openssl3 {
 				t.Skip("needs OpenSSL 3")
 			}
@@ -86,13 +90,13 @@ func TestInstallCLI(t *testing.T) {
 				write(filepath.Join(dir, "assets", name), body, 0o644)
 			}
 			write(filepath.Join(dir, "install.sh"), script, 0o755)
-			write(filepath.Join(dir, "bin", "libressl"), "#!/bin/sh\necho 'LibreSSL 3.3.6'\n", 0o755)
-			write(filepath.Join(dir, "bin", "curl"), `#!/bin/sh
+			testsh.Stub(t, filepath.Join(dir, "bin", "libressl"), "#!/bin/sh\necho 'LibreSSL 3.3.6'\n")
+			testsh.Stub(t, filepath.Join(dir, "bin", "curl"), `#!/bin/sh
 while [ $# -gt 0 ]; do case "$1" in -o) out="$2"; shift ;; http*) url="$1" ;; esac; shift; done
 case "$url" in */releases/download/`+c.version+`/*) ;; *) exit 22 ;; esac
 [ -f "`+dir+`/assets/${url##*/}" ] || exit 22
 cp "`+dir+`/assets/${url##*/}" "$out"
-`, 0o755)
+`)
 			cmd := exec.Command(sh, filepath.Join(dir, "install.sh"))
 			cmd.Env = append([]string{"HOME=" + filepath.Join(dir, "home"), "PATH=" + filepath.Join(dir, "bin") + ":" + os.Getenv("PATH"),
 				"KUSO_CLI_VERSION=" + c.version, "TMPDIR=" + dir}, c.env...)
@@ -127,6 +131,7 @@ cp "`+dir+`/assets/${url##*/}" "$out"
 
 // The scripts carry their own copy of the release key.
 func TestInstallScriptsCarryTheReleaseKey(t *testing.T) {
+	t.Parallel()
 	key, err := os.ReadFile("../updater/releasekey.pub")
 	if err != nil {
 		t.Fatal(err)

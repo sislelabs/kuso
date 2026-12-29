@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"kuso/server/internal/testsh"
 )
 
 // fakePGClientRoot builds a stand-in for the image's /usr/libexec holding
@@ -21,9 +23,7 @@ func fakePGClientRoot(t *testing.T) string {
 		}
 		for _, tool := range []string{"pg_dump", "psql"} {
 			body := fmt.Sprintf("#!/bin/sh\necho \"ran %s %s\" >&2\nexec %s \"$@\"\n", tool, v, tool)
-			if err := os.WriteFile(filepath.Join(dir, tool), []byte(body), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			testsh.Stub(t, filepath.Join(dir, tool), body)
 		}
 	}
 	return root

@@ -32,6 +32,7 @@ func fakeKubelet(t *testing.T, h http.HandlerFunc) (*rest.Config, *corev1.Node) 
 // The node object's ephemeral-storage pair is a static reservation and
 // rendered "15GiB / 300GiB (5%)" on a node that was really ~83% full.
 func TestNodeFilesystems_ReadsKubeletSummaryWithSAToken(t *testing.T) {
+	t.Parallel()
 	cfg, node := fakeKubelet(t, func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/stats/summary" || r.Header.Get("Authorization") != "Bearer sa-token" {
 			w.WriteHeader(http.StatusUnauthorized)
@@ -52,6 +53,7 @@ func TestNodeFilesystems_ReadsKubeletSummaryWithSAToken(t *testing.T) {
 // RBAC without nodes/stats is a 403 on every node, every poll. It must
 // park the calls instead of dialling each kubelet on every request.
 func TestNodeFilesystems_ForbiddenParksCalls(t *testing.T) {
+	t.Parallel()
 	var calls atomic.Int32
 	cfg, node := fakeKubelet(t, func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
@@ -71,6 +73,7 @@ func TestNodeFilesystems_ForbiddenParksCalls(t *testing.T) {
 }
 
 func TestParseSummaryFS_MissingFSIsAnError(t *testing.T) {
+	t.Parallel()
 	for _, body := range []string{`{"node":{"nodeName":"n"}}`, `not json`, `{"node":{"fs":{"capacityBytes":10}}}`} {
 		if _, err := ParseSummaryFS([]byte(body)); err == nil {
 			t.Errorf("%s: want error, got nil", body)
@@ -79,6 +82,7 @@ func TestParseSummaryFS_MissingFSIsAnError(t *testing.T) {
 }
 
 func TestParseSummaryUsage_NodeTotalsAndPods(t *testing.T) {
+	t.Parallel()
 	body := `{"node":{"cpu":{"usageNanoCores":958262427},"memory":{"usageBytes":9180737536,"workingSetBytes":3885408256},
 	"fs":{"capacityBytes":322239832064,"usedBytes":240540450816},
 	"runtime":{"imageFs":{"capacityBytes":322239832064,"usedBytes":172454354944}}},
@@ -102,6 +106,7 @@ func TestParseSummaryUsage_NodeTotalsAndPods(t *testing.T) {
 }
 
 func TestParseSummaryUsage_HostProcesses(t *testing.T) {
+	t.Parallel()
 	body := `{"node":{"fs":{"capacityBytes":10,"usedBytes":5},"systemContainers":[
 	{"name":"kubelet","cpu":{"usageNanoCores":636000000},"memory":{"workingSetBytes":1089}},
 	{"name":"pods","cpu":{"usageNanoCores":381000000},"memory":{"workingSetBytes":3141}}]}}`
@@ -115,6 +120,7 @@ func TestParseSummaryUsage_HostProcesses(t *testing.T) {
 }
 
 func TestNodesPodUsage_KeysPodsByNode(t *testing.T) {
+	t.Parallel()
 	cfg, node := fakeKubelet(t, func(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"node":{"fs":{"capacityBytes":10,"usedBytes":5}},
 		"pods":[{"podRef":{"name":"web-1","namespace":"kuso"},"cpu":{"usageNanoCores":250000000},"memory":{"workingSetBytes":4096}}]}`))

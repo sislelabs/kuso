@@ -23,6 +23,7 @@ func (r *recordingTap) Tap(l TappedLine) {
 }
 
 func TestTapSeesAcceptedLinesWithKubeletTimestamp(t *testing.T) {
+	t.Parallel()
 	emitted := time.Date(2026, 9, 23, 12, 0, 0, 123, time.UTC)
 	logs := &fakeLogs{lines: map[string][]fakeLine{}}
 	logs.add("web", "main", emitted, "hello")
@@ -63,6 +64,7 @@ func TestTapSkipsRateCappedLines(t *testing.T) {
 }
 
 func TestStoredEnvFallsBackToEnvCRGroupLabel(t *testing.T) {
+	t.Parallel()
 	logs := &fakeLogs{lines: map[string][]fakeLine{}}
 	logs.add("web", "main", time.Date(2026, 10, 1, 12, 0, 0, 0, time.UTC), "hello")
 	pod := testPod("web", corev1.PodSucceeded, true)

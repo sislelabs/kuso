@@ -3,6 +3,7 @@ package kube
 import "testing"
 
 func TestSharedSecretNames(t *testing.T) {
+	t.Parallel()
 	got := SharedSecretNames("alpha")
 	want := []string{"alpha-shared", "kuso-instance-shared"}
 	if len(got) != len(want) {
@@ -16,6 +17,7 @@ func TestSharedSecretNames(t *testing.T) {
 }
 
 func TestServiceSecretName(t *testing.T) {
+	t.Parallel()
 	got := ServiceSecretName("alpha", "web")
 	if got != "alpha-web-secrets" {
 		t.Errorf("ServiceSecretName = %q, want %q", got, "alpha-web-secrets")
@@ -23,6 +25,7 @@ func TestServiceSecretName(t *testing.T) {
 }
 
 func TestEnvSecretName(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		project, service, env, want string
 	}{

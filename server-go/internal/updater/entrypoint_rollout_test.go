@@ -39,6 +39,7 @@ func runBash(t *testing.T, script string) string {
 // RUN-9: the server rollout wait follows the Deployment's startupProbe
 // budget (migrations run inside it) instead of a fixed 180s.
 func TestEntrypointServerStartupBudget(t *testing.T) {
+	t.Parallel()
 	fn := entrypointFunc(t, "server_startup_budget")
 	stub := `kubectl() { case "$*" in *periodSeconds*) echo 5;; *failureThreshold*) echo 60;; esac; }` + "\n"
 	if got := runBash(t, "set -eu\nNS=kuso\n"+stub+fn+"\nserver_startup_budget\n"); got != "300" {
@@ -52,6 +53,7 @@ func TestEntrypointServerStartupBudget(t *testing.T) {
 // RUN-10: failing_releases names CRs whose helm release is failing and
 // nothing else, so the post-roll check can diff against a baseline.
 func TestEntrypointFailingReleases(t *testing.T) {
+	t.Parallel()
 	fn := entrypointFunc(t, "failing_releases")
 	list := `{"items":[
 {"kind":"KusoAddon","metadata":{"namespace":"p","name":"pg"},"status":{"conditions":[{"type":"ReleaseFailed","status":"True"}]}},
@@ -72,6 +74,7 @@ func TestEntrypointFailingReleases(t *testing.T) {
 // With many failing releases, `printf | head` died of SIGPIPE under pipefail:
 // the ERR trap then reported a finished upgrade as failed.
 func TestEntrypointSummariesSurviveLongLists(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "build", "updater", "entrypoint.sh"))
 	if err != nil {
 		t.Fatal(err)
@@ -91,6 +94,7 @@ func TestEntrypointSummariesSurviveLongLists(t *testing.T) {
 // The CLI and the notification stop at the first final phase, so there must be
 // one, after the revert.
 func TestEntrypointReportsAFailedServerOnceTheRevertIsOver(t *testing.T) {
+	t.Parallel()
 	for rollout, want := range map[string]string{
 		"true":  "failed: server image new did not start; reverted to working old",
 		"false": "failed: server image new did not start AND revert to old did not stabilise",

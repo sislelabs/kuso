@@ -14,6 +14,7 @@ import (
 // A host check against the envs EnvsOverlapping returns says what one against
 // the whole cluster says.
 func TestEnvsOverlappingKeepsEveryConflict(t *testing.T) {
+	t.Parallel()
 	labels := []string{"a", "b", "web", "*"}
 	zones := []string{"example.com", "EXAMPLE.com", "api.example.com", "other.org"}
 	r := rand.New(rand.NewPCG(1, 2))

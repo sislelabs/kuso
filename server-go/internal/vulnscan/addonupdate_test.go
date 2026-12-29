@@ -60,6 +60,7 @@ func addonPod(name, ownerKind, image, digest string, extra map[string]string) co
 }
 
 func TestMainImage(t *testing.T) {
+	t.Parallel()
 	a := testAddon()
 	pods := []corev1.Pod{
 		addonPod("db-0", "StatefulSet", "postgres:16", oldDigest, nil),
@@ -83,6 +84,7 @@ func TestMainImage(t *testing.T) {
 }
 
 func TestInUpdateWindow(t *testing.T) {
+	t.Parallel()
 	at := func(d, h int) time.Time { return time.Date(2026, 11, d, h, 30, 0, 0, time.UTC) }
 	for _, c := range []struct {
 		now  time.Time
@@ -103,6 +105,7 @@ func TestInUpdateWindow(t *testing.T) {
 }
 
 func TestSplitTagRef(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct{ ref, host, repo, tag string }{
 		{"postgres:16", "registry-1.docker.io", "library/postgres", "16"},
 		{"valkey/valkey:8-alpine", "registry-1.docker.io", "valkey/valkey", "8-alpine"},
@@ -122,6 +125,7 @@ func TestSplitTagRef(t *testing.T) {
 }
 
 func TestPublicDigestsTokenChallenge(t *testing.T) {
+	t.Parallel()
 	var srv *httptest.Server
 	srv = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch {
@@ -190,6 +194,7 @@ func scanWith(t *testing.T, d *db.DB, digest string, fixableCrit int) {
 }
 
 func TestAddonUpdaterRollsScannedImageInWindow(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	store := &fakeAddons{addons: []kube.KusoAddon{testAddon()}}
@@ -279,6 +284,7 @@ func TestAddonUpdaterRollsScannedImageInWindow(t *testing.T) {
 }
 
 func TestAddonUpdaterRejectsWorseImage(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	store := &fakeAddons{addons: []kube.KusoAddon{testAddon()}}
@@ -308,6 +314,7 @@ func TestAddonUpdaterRejectsWorseImage(t *testing.T) {
 }
 
 func TestManualUpdateRollsBackWithAutoOff(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	store := &fakeAddons{addons: []kube.KusoAddon{testAddon()}}
@@ -337,6 +344,7 @@ func TestManualUpdateRollsBackWithAutoOff(t *testing.T) {
 }
 
 func TestUpdateNowRefusesWhileInFlight(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	store := &fakeAddons{addons: []kube.KusoAddon{testAddon()}}
@@ -361,6 +369,7 @@ func TestUpdateNowRefusesWhileInFlight(t *testing.T) {
 }
 
 func TestPullOutcome(t *testing.T) {
+	t.Parallel()
 	waiting := func(reason string) corev1.Pod {
 		return corev1.Pod{Status: corev1.PodStatus{ContainerStatuses: []corev1.ContainerStatus{{
 			State: corev1.ContainerState{Waiting: &corev1.ContainerStateWaiting{Reason: reason}}}}}}
@@ -387,6 +396,7 @@ func TestPullOutcome(t *testing.T) {
 }
 
 func TestPrepullCreatesAJobPerNodeAndFailsOnPullError(t *testing.T) {
+	t.Parallel()
 	cs := fake.NewSimpleClientset()
 	n := 0
 	podState := map[string]string{"node-a": "Running", "node-b": "ErrImagePull"}
@@ -432,6 +442,7 @@ func TestPrepullCreatesAJobPerNodeAndFailsOnPullError(t *testing.T) {
 }
 
 func TestWaitTerminatingSeesAReplacedPod(t *testing.T) {
+	t.Parallel()
 	old := corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "db-0", Namespace: "ns", UID: "old"}}
 	for name, live := range map[string]*corev1.Pod{
 		"replaced": {ObjectMeta: metav1.ObjectMeta{Name: "db-0", Namespace: "ns", UID: "new"}},
@@ -456,6 +467,7 @@ func TestWaitTerminatingSeesAReplacedPod(t *testing.T) {
 }
 
 func TestAutoRollEligible(t *testing.T) {
+	t.Parallel()
 	for ref, want := range map[string]bool{
 		"postgres:16":                                   true,
 		"docker.io/library/redis:7-alpine":              true,
@@ -479,6 +491,7 @@ func TestAutoRollEligible(t *testing.T) {
 // A third-party image never rolls unattended, even scanned clean, soaked
 // and inside the window.
 func TestAddonUpdaterLeavesThirdPartyImagesToManualUpdate(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	a := testAddon()
@@ -506,12 +519,14 @@ func TestAddonUpdaterLeavesThirdPartyImagesToManualUpdate(t *testing.T) {
 }
 
 func TestAutoUpdateAddonsDefaultsOff(t *testing.T) {
+	t.Parallel()
 	if db.DefaultVulnScanSettings().AutoUpdateAddons {
 		t.Fatal("addon auto-update must be opt-in")
 	}
 }
 
 func TestPinAddonImage_HardensInTheSameRestart(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{kube.GVRAddons: "KusoAddonList"})
 	k := &kube.Client{Dynamic: dyn}

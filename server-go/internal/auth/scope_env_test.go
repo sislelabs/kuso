@@ -12,6 +12,7 @@ import (
 )
 
 func TestNewTokenScopeEnvironments(t *testing.T) {
+	t.Parallel()
 	s, err := NewTokenScope("", nil, []string{"staging", "qa", "qa"}, false, false)
 	if err != nil || s == nil || s.String() != "full access, environments qa, staging" {
 		t.Fatalf("got %v, %v", s, err)
@@ -36,6 +37,7 @@ func TestNewTokenScopeEnvironments(t *testing.T) {
 // ReadProduction only widens a token limited to environments, and a claim
 // signed before it existed reads as false.
 func TestNewTokenScopeReadProduction(t *testing.T) {
+	t.Parallel()
 	s, err := NewTokenScope("full", []string{"a"}, []string{EnvNonProduction}, false, true)
 	if err != nil || !s.ReadProduction || s.String() != "full access, limited to a, environments non-production, reading production" {
 		t.Fatalf("got %v, %v", s, err)
@@ -53,6 +55,7 @@ func TestNewTokenScopeReadProduction(t *testing.T) {
 }
 
 func TestAllowsEnvironment(t *testing.T) {
+	t.Parallel()
 	for _, c := range []struct {
 		envs  []string
 		label string
@@ -80,6 +83,7 @@ func TestAllowsEnvironment(t *testing.T) {
 // looks the rest up; it must find no key. The kid and the claim must agree
 // in every direction.
 func TestEnvScopedTokenKid(t *testing.T) {
+	t.Parallel()
 	iss, _ := NewIssuer("test-secret", 0)
 	env := &TokenScope{Access: AccessFull, Environments: []string{"staging"}}
 	plain := &TokenScope{Access: AccessFull, Projects: []string{"a"}}
@@ -124,6 +128,7 @@ func TestEnvScopedTokenKid(t *testing.T) {
 }
 
 func TestEnvLimitedCallerRole(t *testing.T) {
+	t.Parallel()
 	admin := db.GroupTenancy{InstanceRole: db.InstanceRoleAdmin}
 	claims := func(a Access) *Claims {
 		return &Claims{Scope: &TokenScope{Access: a, Environments: []string{"staging"}}}

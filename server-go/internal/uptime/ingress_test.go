@@ -40,6 +40,7 @@ func newIngressHarness(ingressOK *bool) *harness {
 // Traefik dead while the apps answer in-cluster pages once, only after
 // the debounce (never on the first tick), and recovers once.
 func TestIngressDownPagesOnceAfterDebounce(t *testing.T) {
+	t.Parallel()
 	ok := false
 	h := newIngressHarness(&ok)
 	h.ticks(ingressFailTicks - 1)
@@ -63,6 +64,7 @@ func TestIngressDownPagesOnceAfterDebounce(t *testing.T) {
 // One host failing through Traefik (its own route is broken) is not an
 // ingress-wide outage.
 func TestIngressPartialFailureIsNotDown(t *testing.T) {
+	t.Parallel()
 	ok := true
 	h := newIngressHarness(&ok)
 	h.w.IngressProbe = func(_ context.Context, _, host string) Result {
@@ -80,6 +82,7 @@ func TestIngressPartialFailureIsNotDown(t *testing.T) {
 // The opt-in public-path probe catches what the ClusterIP probe can't
 // (broken LB/firewall/DNS while Traefik answers in-cluster).
 func TestExternalPathDownWhileTraefikHealthy(t *testing.T) {
+	t.Parallel()
 	ok := true
 	h := newIngressHarness(&ok)
 	extOK := false
@@ -106,6 +109,7 @@ func TestExternalPathDownWhileTraefikHealthy(t *testing.T) {
 }
 
 func TestIngressURLKeepsPathAndQuery(t *testing.T) {
+	t.Parallel()
 	got := ingressURL("http://traefik.traefik.svc.cluster.local", "http://web.kuso.svc.cluster.local/healthz?x=1")
 	if got != "http://traefik.traefik.svc.cluster.local/healthz?x=1" {
 		t.Fatalf("ingressURL = %q", got)
@@ -114,6 +118,7 @@ func TestIngressURLKeepsPathAndQuery(t *testing.T) {
 
 // The outage was announced by a replica that has since stopped leading.
 func TestIngressRecoveryIsAnnouncedAfterARestart(t *testing.T) {
+	t.Parallel()
 	ok := true
 	h := newIngressHarness(&ok)
 	h.notify.open = []db.NotificationEvent{{ID: 7, Type: string(notify.EventIngressDown), CreatedAt: t0.Add(-time.Hour), Extra: map[string]string{"source": throughTraefik}}}
@@ -124,6 +129,7 @@ func TestIngressRecoveryIsAnnouncedAfterARestart(t *testing.T) {
 }
 
 func TestExternalOutageClosesWhenTheProbeIsTurnedOff(t *testing.T) {
+	t.Parallel()
 	ok := true
 	h := newIngressHarness(&ok)
 	h.notify.open = []db.NotificationEvent{{ID: 8, Type: string(notify.EventIngressDown), Extra: map[string]string{"source": externalPath}}}

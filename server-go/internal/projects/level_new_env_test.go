@@ -13,6 +13,7 @@ import (
 // CON-3: provisioning an env's addons takes seconds; a save made in them only
 // reaches the envs that exist. The new env must still end up on it.
 func TestAddEnvironment_TakesSavesMadeWhileProvisioning(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t,
 		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}}),
@@ -58,6 +59,7 @@ func TestAddEnvironment_TakesSavesMadeWhileProvisioning(t *testing.T) {
 // An addon added while the env was being provisioned was mounted on the envs
 // that existed then; the new one needs a refresh of its own.
 func TestAddEnvironment_TakesAddonsAddedWhileProvisioning(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, added := range []bool{true, false} {
 		s := fakeService(t,
@@ -91,6 +93,7 @@ func TestAddEnvironment_TakesAddonsAddedWhileProvisioning(t *testing.T) {
 
 // A group's services are cloned as they are after its addons were copied.
 func TestCreateEnvGroup_ClonesCurrentServiceSpec(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t,
 		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "x"}, BaseDomain: "example.com"}),

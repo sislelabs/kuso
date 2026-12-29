@@ -12,6 +12,7 @@ import (
 // lines it already stored must not be stored again; one the previous
 // leader lost in its unflushed buffer still must be.
 func TestResumeAfterLeaderChangeSkipsStoredLines(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 11, 8, 18, 27, 39, 0, time.UTC)
 	logs := &fakeLogs{lines: map[string][]fakeLine{}}
 	logs.add("web", "main", base.Add(100*time.Millisecond), "ERROR boom")

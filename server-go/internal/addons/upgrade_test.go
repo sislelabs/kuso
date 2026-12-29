@@ -83,6 +83,7 @@ func TestAutoMountSkipsStandby(t *testing.T) {
 // The script the server runs in the database pod: app writes stop, reads go
 // on, other clients are dropped, and it can be undone from a read-only state.
 func TestReadOnlyShell_Docker(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("KUSO_TEST_DOCKER") == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) to run it")
 	}

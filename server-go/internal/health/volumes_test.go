@@ -9,6 +9,7 @@ import (
 )
 
 func TestVolumeAlertState_FiresOnceAndClearsWithHysteresis(t *testing.T) {
+	t.Parallel()
 	steps := []struct {
 		pct         int
 		fire, clear bool
@@ -38,6 +39,7 @@ func TestVolumeAlertState_FiresOnceAndClearsWithHysteresis(t *testing.T) {
 // SCL-3: a build waiting past the threshold pages once; the alert re-arms
 // only after the queue drains.
 func TestBuildBacklogAlert(t *testing.T) {
+	t.Parallel()
 	h := newPlatformHarness(t)
 	n, oldest := 0, time.Time{}
 	h.w.BuildBacklog = func(context.Context) (int, time.Time) { return n, oldest }
@@ -67,6 +69,7 @@ func TestBuildBacklogAlert(t *testing.T) {
 }
 
 func TestParseSummaryPVCUsage(t *testing.T) {
+	t.Parallel()
 	body := []byte(`{"pods":[
 	  {"volume":[{"name":"data","usedBytes":100,"pvcRef":{"name":"kuso-registry-data","namespace":"kuso"}},
 	             {"name":"tmp","usedBytes":5}]},
@@ -83,6 +86,7 @@ func TestParseSummaryPVCUsage(t *testing.T) {
 // Live v0.43.0: local-path reports the node disk as the volume, so a
 // registry on a 62%-full 301 GiB disk alerted as "882% full".
 func TestVolumeFill_LocalPathComparesToNodeDisk(t *testing.T) {
+	t.Parallel()
 	const gi = int64(1) << 30
 	pct, kind := volumeFill(kube.PVCUsage{UsedBytes: 177 * gi, CapacityBytes: 301 * gi}, 20*gi)
 	if kind != fillNodeDisk || pct != 58 {

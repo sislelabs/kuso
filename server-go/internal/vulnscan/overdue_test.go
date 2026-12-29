@@ -21,6 +21,7 @@ func (brokenCluster) Environments(context.Context) ([]kube.KusoEnvironment, erro
 // A sweep that fails every night, and a queue nothing works through, must be
 // said once each: the old results still read like today's.
 func TestTick_AlertsWhenScanningStopped(t *testing.T) {
+	t.Parallel()
 	d := openDB(t)
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Second)

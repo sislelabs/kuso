@@ -13,6 +13,7 @@ import (
 // Only the container after readonly-on switches writes back on, and it never
 // starts when readonly-on fails: the registry then refused every push.
 func TestRegistryGCRestoresWritesWhenReadOnlyRollFails(t *testing.T) {
+	t.Parallel()
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "deploy", "registry.yaml"))
 	if err != nil {
 		t.Fatal(err)

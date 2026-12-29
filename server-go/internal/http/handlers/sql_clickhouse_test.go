@@ -11,6 +11,7 @@ import (
 )
 
 func TestBlockedClickHouseBuiltin(t *testing.T) {
+	t.Parallel()
 	blocked := []string{
 		"SELECT * FROM file('/etc/passwd', 'CSV')",
 		"select url('http://169.254.169.254/', 'CSV')",
@@ -79,6 +80,7 @@ func TestBlockedClickHouseBuiltin(t *testing.T) {
 }
 
 func TestParseClickHouseJSONCompact(t *testing.T) {
+	t.Parallel()
 	body := []byte(`{
 		"meta": [{"name":"is_bot","type":"UInt8"},{"name":"n","type":"UInt64"},{"name":"note","type":"Nullable(String)"}],
 		"data": [[0, 20, "ok"], [1, 3, null], [0, 5, "x"]],
@@ -125,6 +127,7 @@ func TestParseClickHouseJSONCompact(t *testing.T) {
 }
 
 func TestStringifyJSONCell(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		`"hello"`:       "hello",
 		`42`:            "42",
@@ -143,6 +146,7 @@ func TestStringifyJSONCell(t *testing.T) {
 }
 
 func TestValueOr(t *testing.T) {
+	t.Parallel()
 	if valueOr("", "def") != "def" {
 		t.Error("empty should return default")
 	}
@@ -152,6 +156,7 @@ func TestValueOr(t *testing.T) {
 }
 
 func TestBlockedClickHouseClause(t *testing.T) {
+	t.Parallel()
 	blocked := []string{
 		"SELECT 1 SETTINGS max_execution_time=0",
 		"SELECT count() FROM system.numbers settings max_result_rows=0",
@@ -178,6 +183,7 @@ func TestBlockedClickHouseClause(t *testing.T) {
 	}
 }
 func TestChIdentifier(t *testing.T) {
+	t.Parallel()
 	cases := map[string]string{
 		"events":    "`events`",
 		"my table":  "`my table`",
@@ -195,6 +201,7 @@ func TestChIdentifier(t *testing.T) {
 // DB-12: metadata lookups bind database/table as query parameters; the
 // values must never appear in the SQL text.
 func TestClickhouseMetadataUsesParams(t *testing.T) {
+	t.Parallel()
 	var gotSQL string
 	var gotQuery url.Values
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -217,6 +224,7 @@ func TestClickhouseMetadataUsesParams(t *testing.T) {
 }
 
 func TestParseClickHouseEnum(t *testing.T) {
+	t.Parallel()
 	got, ok := parseClickHouseEnum("Enum8('a' = 1, 'b' = 2, 'c' = 3)")
 	if !ok || len(got) != 3 || got[0] != "a" || got[2] != "c" {
 		t.Errorf("Enum8 parse = %v (ok=%v), want [a b c]", got, ok)
@@ -236,6 +244,7 @@ func TestParseClickHouseEnum(t *testing.T) {
 }
 
 func TestValidClickHouseDir(t *testing.T) {
+	t.Parallel()
 	if validClickHouseDir("desc") != "DESC" || validClickHouseDir("DESC") != "DESC" {
 		t.Error("desc should normalize to DESC")
 	}
@@ -245,6 +254,7 @@ func TestValidClickHouseDir(t *testing.T) {
 }
 
 func TestClickhouseRows_TotalOrder(t *testing.T) {
+	t.Parallel()
 	for _, tc := range []struct{ name, engine, orderBy, want string }{
 		{"merge tree", "ReplicatedMergeTree", "grp",
 			"SELECT * FROM `d`.`t` ORDER BY `grp` DESC, `day` DESC, _part DESC, _part_offset DESC LIMIT 11 OFFSET 20"},

@@ -26,6 +26,7 @@ func backupService(t *testing.T, labels map[string]string, vols []kube.KusoVolum
 // A schedule reaches the production env only, and survives a client that
 // sends the volume list back without knowing about backups.
 func TestVolumeBackup_ProductionOnlyAndKept(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := backupService(t, map[string]string{}, []kube.KusoVolume{{Name: "data", MountPath: "/data", SizeGi: 1}})
 	staging, err := s.AddEnvironment(ctx, "alpha", "web", CreateEnvRequest{Name: "staging", Branch: "staging", ShareAddons: true})
@@ -70,6 +71,7 @@ func TestVolumeBackup_ProductionOnlyAndKept(t *testing.T) {
 
 // New envs and env-group clones start without a schedule.
 func TestVolumeBackup_NotInherited(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := backupService(t, map[string]string{}, []kube.KusoVolume{{Name: "data", MountPath: "/data", Backup: &kube.KusoVolumeBackup{Enabled: true, Schedule: "0 1 * * *"}}})
 	e, err := s.AddEnvironment(ctx, "alpha", "web", CreateEnvRequest{Name: "qa", Branch: "qa", ShareAddons: true})
@@ -89,6 +91,7 @@ func TestVolumeBackup_NotInherited(t *testing.T) {
 }
 
 func TestVolumeBackup_Rejects(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	neg := -1
 	for name, b := range map[string]VolumePatch{
@@ -111,6 +114,7 @@ func TestVolumeBackup_Rejects(t *testing.T) {
 // While kuso holds a service stopped for a volume job, its state says so
 // rather than claiming someone stopped it.
 func TestEnvState_VolumeHold(t *testing.T) {
+	t.Parallel()
 	if st, detail := deriveEnvState(envStateInput{Stopped: true, VolumeHold: true}); st != stateStopped || detail == "" || detail == "stopped via kuso stop; will not wake on traffic" {
 		t.Errorf("%s %q", st, detail)
 	}

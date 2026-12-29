@@ -85,6 +85,7 @@ func (h *platformHarness) tick(t *testing.T, p *corev1.Pod) {
 // A crashlooping Traefik pages once after the grace (never on the first
 // sighting) and recovers once after a stable healthy window.
 func TestPlatformCrashloopPagesOnceAndRecovers(t *testing.T) {
+	t.Parallel()
 	h := newPlatformHarness(t)
 	h.tick(t, traefikPod("CrashLoopBackOff", false, 4, "OOMKilled"))
 	if len(h.events) != 0 {
@@ -110,6 +111,7 @@ func TestPlatformCrashloopPagesOnceAndRecovers(t *testing.T) {
 // Repeated OOM kills page even when the pod is Ready at every tick.
 // Restarts that predate the first sighting don't count.
 func TestPlatformRepeatedOOMPages(t *testing.T) {
+	t.Parallel()
 	h := newPlatformHarness(t)
 	h.tick(t, traefikPod("", true, 7, "OOMKilled")) // seeds at 7
 	h.tick(t, traefikPod("", true, 7, "OOMKilled"))
@@ -128,6 +130,7 @@ func TestPlatformRepeatedOOMPages(t *testing.T) {
 
 // A platform workload that doesn't exist on this install is skipped.
 func TestPlatformMissingWorkloadIgnored(t *testing.T) {
+	t.Parallel()
 	h := newPlatformHarness(t)
 	for i := 0; i < 10; i++ {
 		h.w.checkPlatform(context.Background())
@@ -142,6 +145,7 @@ func TestPlatformMissingWorkloadIgnored(t *testing.T) {
 // When the page can't be delivered (the control-plane DB is the thing
 // that's down) the episode stays un-alerted and the next tick retries.
 func TestPlatformUndeliveredPageRetries(t *testing.T) {
+	t.Parallel()
 	h := newPlatformHarness(t)
 	h.w.emit = nil
 	fails := 2
@@ -164,6 +168,7 @@ func TestPlatformUndeliveredPageRetries(t *testing.T) {
 // A core component scaled to zero is down unless annotated as deliberate;
 // a non-core target with no pods (an old buildkitd Deployment at 0) is skipped.
 func TestPlatformCoreScaledToZero(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, annotated := range []bool{false, true} {
 		h := newPlatformHarness(t)
@@ -198,6 +203,7 @@ func TestPlatformCoreScaledToZero(t *testing.T) {
 // OPS-8: with the kuso-postgres Cluster present, zero instance pods is an
 // outage (CNPG lost them), not "not installed here".
 func TestPlatformCNPGZeroPodsIsDown(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	target := PlatformTarget{Component: "control-plane Postgres", Selector: "cnpg.io/cluster=kuso-postgres", CNPGCluster: "kuso-postgres"}
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
@@ -294,6 +300,7 @@ func TestPlatformMissingComponentPages(t *testing.T) {
 
 // Moved to another namespace, or no build node left: not an outage.
 func TestPlatformMissingOnPurpose(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	seen := `["kube-system/traefik/","kuso//app.kubernetes.io/name=kuso-buildkitd"]`
 	cs := fake.NewSimpleClientset(platformDep("traefik", "traefik"), platformPod("traefik", "p", map[string]string{"app": "traefik"}),

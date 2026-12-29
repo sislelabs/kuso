@@ -214,6 +214,7 @@ func TestRecordActivity_SkipsWhenAnotherReplicaStamped(t *testing.T) {
 // one must run on reused connections, not a dial per request (which ran a
 // node out of ephemeral ports).
 func TestProxyTransport_ReusesConnectionsUnderLoad(t *testing.T) {
+	t.Parallel()
 	var conns atomic.Int64
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		time.Sleep(5 * time.Millisecond)

@@ -17,6 +17,7 @@ import (
 // back too. An editor may do that for production, not to production by way of
 // another environment.
 func TestEditorCannotRevertProductionThroughAnotherEnvironment(t *testing.T) {
+	t.Parallel()
 	for env, want := range map[string]int{"production": http.StatusOK, "qa": http.StatusForbidden} {
 		t.Run(env, func(t *testing.T) {
 			g, _ := personRig(t)

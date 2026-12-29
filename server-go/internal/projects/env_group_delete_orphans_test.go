@@ -20,6 +20,7 @@ import (
 // both envs' cert-manager TLS Secrets. DeleteEnvironment already reclaims
 // the PVCs + TLS for a single env; DeleteEnvGroup bypassed all of it.
 func TestDeleteEnvGroup_LeavesNoOrphans(t *testing.T) {
+	t.Parallel()
 	const ns = "kuso"
 	ctx := context.Background()
 

@@ -48,6 +48,7 @@ func copyEnvOf(source string) seed {
 }
 
 func TestRenameTakesItsStagingCopyAlong(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeServiceWithSecrets(t, nil, renameCopySeeds()...)
 	if _, err := s.RenameService(ctx, "alpha", "web", "site"); err != nil {
@@ -84,6 +85,7 @@ func TestRenameTakesItsStagingCopyAlong(t *testing.T) {
 // What a rename by an older server left: the copy names web, which is gone or
 // is a newer service.
 func TestStrandedCopyGoesBackToTheRenamedService(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	renamed := renameDay.Add(2 * time.Hour)
 	seeds := []seed{
@@ -115,6 +117,7 @@ func TestStrandedCopyGoesBackToTheRenamedService(t *testing.T) {
 
 // The bin's next sweep would stop the copy, and the purge delete its data.
 func TestStrandedCopyIsNotGivenToABinnedService(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	renamed := renameDay.Add(2 * time.Hour)
 	site := bornAt(seedService("alpha", "site", kube.KusoServiceSpec{Project: "alpha", Port: 3000}), renamed)
@@ -131,6 +134,7 @@ func TestStrandedCopyIsNotGivenToABinnedService(t *testing.T) {
 }
 
 func TestRenameMovesTheDeployHook(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeServiceWithSecrets(t, nil, seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", Port: 3000}),

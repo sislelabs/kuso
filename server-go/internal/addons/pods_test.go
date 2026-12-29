@@ -29,6 +29,7 @@ func addonPodsService(t *testing.T, pods ...*corev1.Pod) *Service {
 }
 
 func TestListAddonPods_SurfacesPendingReason(t *testing.T) {
+	t.Parallel()
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "alpha-pg-pooler-abc",
@@ -67,6 +68,7 @@ func TestListAddonPods_SurfacesPendingReason(t *testing.T) {
 }
 
 func TestListAddonPods_SurfacesWaitingContainerReason(t *testing.T) {
+	t.Parallel()
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "alpha-pg-pooler-def",
@@ -101,6 +103,7 @@ func TestListAddonPods_SurfacesWaitingContainerReason(t *testing.T) {
 
 // Zero pods is itself the answer when a Deployment renders but nothing runs.
 func TestListAddonPods_EmptyIsNotAnError(t *testing.T) {
+	t.Parallel()
 	s := addonPodsService(t)
 
 	out, err := s.ListPods(context.Background(), "alpha", "pg")
@@ -115,6 +118,7 @@ func TestListAddonPods_EmptyIsNotAnError(t *testing.T) {
 // CRName tolerates a pre-qualified name, so a viewer of "foo" asking for
 // "bar-db" or "foo-bar-db" resolves project foo-bar's addon.
 func TestListAddonPods_RefusesOtherProjectsAddon(t *testing.T) {
+	t.Parallel()
 	pod := &corev1.Pod{
 		ObjectMeta: metav1.ObjectMeta{
 			Name:      "foo-bar-db-0",

@@ -15,6 +15,7 @@ import (
 // CON-9: another request passed the "is one running" check and hasn't
 // created its Job yet.
 func TestVolumeJobs_OneStarterAtATime(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const body = `{"key":"` + volPrefix + `20260909T040000Z.tar.gz","confirm":"data"}`
 	for _, tc := range []struct {

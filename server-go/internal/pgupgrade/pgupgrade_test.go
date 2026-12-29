@@ -158,6 +158,7 @@ func (l *lab) toCopied() *View {
 }
 
 func TestUpgrade_CopyThenSwitchThenRollback(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	l := newLab(t, kube.KusoAddonSpec{Version: "16", Size: "medium", StorageSize: "30Gi", TLS: "require", Database: "app", Variant: "pgvector",
 		Pooler: &kube.KusoAddonPooler{Enabled: true, PoolSize: 6}, Resources: map[string]any{"limits": map[string]any{"cpu": "3"}},
@@ -239,6 +240,7 @@ func TestUpgrade_CopyThenSwitchThenRollback(t *testing.T) {
 
 // Whatever goes wrong before services move, the source ends up writable.
 func TestUpgrade_FailedSwitchThawsSource(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	l := newLab(t, kube.KusoAddonSpec{Version: "16"})
 	l.toCopied()
@@ -283,6 +285,7 @@ func TestUpgrade_FailedSwitchThawsSource(t *testing.T) {
 // An environment made while the final copy ran would stay paired with the
 // old addon, so the switch stops before anything moves.
 func TestUpgrade_BlockerDuringFinalCopy(t *testing.T) {
+	t.Parallel()
 	l := newLab(t, kube.KusoAddonSpec{Version: "16"})
 	l.toCopied()
 	l.now = l.now.Add(time.Minute)
@@ -304,6 +307,7 @@ func TestUpgrade_BlockerDuringFinalCopy(t *testing.T) {
 // The source deleted while services move: the target has the only data left,
 // and some services may already use it.
 func TestUpgrade_SourceDeletedWhileSwitching(t *testing.T) {
+	t.Parallel()
 	for _, phase := range []string{Switching, RollingBack} {
 		l := newLab(t, kube.KusoAddonSpec{Version: "16"})
 		l.toCopied()
@@ -329,6 +333,7 @@ func TestUpgrade_SourceDeletedWhileSwitching(t *testing.T) {
 }
 
 func TestUpgrade_FreezeFailureGivesUp(t *testing.T) {
+	t.Parallel()
 	l := newLab(t, kube.KusoAddonSpec{Version: "16"})
 	l.toCopied()
 	l.a.freezeErr = errors.New("no pod")
@@ -341,6 +346,7 @@ func TestUpgrade_FreezeFailureGivesUp(t *testing.T) {
 }
 
 func TestUpgrade_Refusals(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, c := range map[string]struct {
 		src kube.KusoAddonSpec
@@ -376,6 +382,7 @@ func TestUpgrade_Refusals(t *testing.T) {
 
 // State names another addon, so a forged one must not reach a foreign project.
 func TestUpgrade_ForeignSourceRefused(t *testing.T) {
+	t.Parallel()
 	l := newLab(t, kube.KusoAddonSpec{Version: "16"})
 	l.toCopied()
 	_, err := l.s.Kube.UpdateKusoAddonWithRetry(context.Background(), "kuso", "p-db17", func(a *kube.KusoAddon) error {
@@ -393,6 +400,7 @@ func TestUpgrade_ForeignSourceRefused(t *testing.T) {
 }
 
 func TestParseResult(t *testing.T) {
+	t.Parallel()
 	var st State
 	parseResult("==> comparing\nUPGRADE_DRIFT: 2\nUPGRADE_RESULT tables=3 rows=41\n", &st)
 	if st.Tables == nil || *st.Tables != 3 || *st.Rows != 41 || !st.Drift {
@@ -402,6 +410,7 @@ func TestParseResult(t *testing.T) {
 
 // An upgrade doesn't start next to what it would break, on either side.
 func TestUpgrade_RefusedWhileAnotherOperationRuns(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	restore := func(l *lab, dest string) {
 		l.t.Helper()
@@ -471,6 +480,7 @@ func stateJob(l *lab) string {
 }
 
 func TestUpgradePhasesMatchAddonop(t *testing.T) {
+	t.Parallel()
 	for _, p := range []string{Starting, Copying, Copied, Failed, Freezing, FinalCopying, Switching, Switched, SwitchFailed, RollingBack, RolledBack} {
 		if (addonop.UpgradePhase(p) != "") != Busy(p) {
 			t.Errorf("%s: addonop says %q, Busy says %t", p, addonop.UpgradePhase(p), Busy(p))

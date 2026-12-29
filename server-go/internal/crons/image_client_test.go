@@ -25,6 +25,7 @@ func commandCron() *kube.KusoCron {
 // A digest is stamped by build promotion and rendered by the chart; one the
 // client chose reached the manifest raw (ISO-01).
 func TestProjectCron_ClientCannotSetDigest(t *testing.T) {
+	t.Parallel()
 	const image = `{"repository":"alpine","tag":"3","digestRef":"alpine:3","digest":"sha256:0\"\n---\nkind: Pod"}`
 	s := cronFakeService(t, commandCron())
 	var create CreateProjectCronRequest
@@ -53,6 +54,7 @@ func TestProjectCron_ClientCannotSetDigest(t *testing.T) {
 // SEC-R2-3 / ISO-05: projects share the home namespace, so a pull secret is
 // the caller's only when it is a registry credential of that project.
 func TestProjectCron_PullSecretMustBelongToProject(t *testing.T) {
+	t.Parallel()
 	cred := func(project string) *corev1.Secret {
 		return &corev1.Secret{
 			ObjectMeta: metav1.ObjectMeta{Name: project + "-regcred-ghcr-io", Namespace: "kuso", Labels: map[string]string{

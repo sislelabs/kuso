@@ -20,6 +20,7 @@ import (
 // PUSH. The registry must have NO ingress NetworkPolicy — the tenant-pod
 // control lives on the egress side (see TestProjectRegistryEgressIsBuildOnly).
 func TestRegistryHasNoIngressNetpol(t *testing.T) {
+	t.Parallel()
 	raw := readRepoFile(t, "deploy", "registry.yaml")
 	for _, doc := range strings.Split(raw, "\n---") {
 		if strings.Contains(doc, "kind: NetworkPolicy") &&
@@ -37,6 +38,7 @@ func TestRegistryHasNoIngressNetpol(t *testing.T) {
 // the registry. This is the CNI-agnostic, per-pod-enforced replacement for
 // the removed ingress policy.
 func TestProjectRegistryEgressIsBuildOnly(t *testing.T) {
+	t.Parallel()
 	raw := readRepoFile(t, "operator", "helm-charts", "kusoproject", "templates", "networkpolicy.yaml")
 	// Split on the NetworkPolicy metadata.name markers so we can inspect
 	// each rule's own body. The registry + buildkit egress rules must scope
@@ -140,6 +142,7 @@ func readRepoFile(t *testing.T, parts ...string) string {
 // updater applies it (SEC-3/ISO-5). It must keep the registry reachable
 // (push) while denying private ranges and the metadata endpoint.
 func TestBuildkitdEgressPolicyShipsAndKeepsRegistry(t *testing.T) {
+	t.Parallel()
 	file := readRepoFile(t, "deploy", "buildkitd.yaml")
 	i := strings.Index(file, "name: kuso-buildkitd-egress")
 	if i < 0 {

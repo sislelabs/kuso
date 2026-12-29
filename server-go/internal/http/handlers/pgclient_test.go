@@ -16,6 +16,8 @@ import (
 
 	"kuso/server/internal/auth"
 	"kuso/server/internal/kube"
+
+	"kuso/server/internal/testsh"
 )
 
 // stubPgRoot lays out <root>/postgresql<major>/{psql,pg_dump} the way the
@@ -34,9 +36,7 @@ func stubPgRoot(t *testing.T, serverVersion, marker string, majors ...string) st
 			"pg_dump": "#!/bin/sh\nprintf " + m + " > " + marker + "\necho '-- dump'\n",
 		}
 		for name, body := range files {
-			if err := os.WriteFile(filepath.Join(dir, name), []byte(body), 0o755); err != nil {
-				t.Fatal(err)
-			}
+			testsh.Stub(t, filepath.Join(dir, name), body)
 		}
 	}
 	saved := pgClientRoot

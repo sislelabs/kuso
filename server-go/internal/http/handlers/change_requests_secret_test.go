@@ -5,6 +5,7 @@ import "testing"
 // A plain variable value can be proposed; a secret one, or any value on a
 // route that doesn't set variables, can't.
 func TestSecretInLetsPlainVariablesThrough(t *testing.T) {
+	t.Parallel()
 	const (
 		svcVar   = "PUT /api/projects/{project}/services/{service}/env-vars/{name}"
 		changes  = "POST /api/projects/{project}/services/{service}/changes"
@@ -42,6 +43,7 @@ func TestSecretInLetsPlainVariablesThrough(t *testing.T) {
 }
 
 func TestRepeatedKey(t *testing.T) {
+	t.Parallel()
 	for body, want := range map[string]string{
 		`{"release":{"command":["x"]},"release":{"timeoutSeconds":90}}`: "release",
 		`{"release":{"a":1,"A":2}}`:                                     "A",
@@ -61,6 +63,7 @@ func TestRepeatedKey(t *testing.T) {
 // The web's per-environment "Request for production" dialog sends a plain
 // value on the env-scoped route; it must be proposable there too.
 func TestEnvScopedPlainValueIsProposable(t *testing.T) {
+	t.Parallel()
 	const route = "PUT /api/projects/{project}/services/{service}/envs/{env}/env-vars/{name}"
 	if why := whyNotProposable(route, nil, []byte(`{"value":"bonjour"}`), "GREETING"); why != "" {
 		t.Errorf("plain value refused: %s", why)

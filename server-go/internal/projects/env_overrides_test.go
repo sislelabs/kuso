@@ -40,6 +40,7 @@ func overrideField(t *testing.T, o *EnvOverrides, g string) EnvOverrideField {
 }
 
 func TestPatchEnvOverrides_SetSurvivesPropagation(t *testing.T) {
+	t.Parallel()
 	s := overridesFixture(t, kube.KusoEnvironmentSpec{})
 	ctx := context.Background()
 	out, err := s.PatchEnvOverrides(ctx, "alpha", "web", "staging", PatchEnvOverridesRequest{
@@ -71,6 +72,7 @@ func TestPatchEnvOverrides_SetSurvivesPropagation(t *testing.T) {
 }
 
 func TestPatchEnvOverrides_ResetTakesTheServiceValue(t *testing.T) {
+	t.Parallel()
 	s := overridesFixture(t, kube.KusoEnvironmentSpec{ReplicaCount: intp(1),
 		Overrides: &kube.KusoEnvOverrides{Fields: []string{OverrideScale}}})
 	ctx := context.Background()
@@ -87,6 +89,7 @@ func TestPatchEnvOverrides_ResetTakesTheServiceValue(t *testing.T) {
 }
 
 func TestPatchEnvOverrides_RefusesProductionPreviewsAndUnknownFields(t *testing.T) {
+	t.Parallel()
 	s := overridesFixture(t, kube.KusoEnvironmentSpec{})
 	ctx := context.Background()
 	pin := PatchEnvOverridesRequest{Pin: []string{OverrideScale}}
@@ -120,6 +123,7 @@ func TestPatchEnvOverrides_RefusesProductionPreviewsAndUnknownFields(t *testing.
 // The reply describes the write even when reads still serve the env as it
 // was before it, as a lagging informer does.
 func TestPatchEnvOverrides_ReplyIsTheWrittenEnv(t *testing.T) {
+	t.Parallel()
 	s := overridesFixture(t, kube.KusoEnvironmentSpec{})
 	ctx := context.Background()
 	dyn := s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient)
@@ -149,6 +153,7 @@ func TestPatchEnvOverrides_ReplyIsTheWrittenEnv(t *testing.T) {
 // An override follows the rules a service edit follows: a value the service
 // refuses would only fail later, in the environment's Helm release.
 func TestPatchEnvOverrides_RefusesWhatAServiceRefuses(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for name, tc := range map[string]struct {
 		env  kube.KusoEnvironmentSpec

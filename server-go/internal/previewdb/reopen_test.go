@@ -13,6 +13,7 @@ import (
 
 // C-8: a PR reopened while its clones are being dropped keeps the rest.
 func TestDeletePRAddons_StopsWhenReopened(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	for _, reopen := range []bool{false, true} {
 		clones := make([]*kube.KusoAddon, 0, 2)

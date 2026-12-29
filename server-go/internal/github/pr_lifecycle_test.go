@@ -293,6 +293,7 @@ func openTestDB(t *testing.T) *db.DB {
 // The tombstone lives in Postgres: a replica that never saw the close (or
 // one that restarted since) still refuses the late synchronize.
 func TestPRClose_TombstoneSharedThroughDB(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	ctx := context.Background()
 	repo := "example/shared-" + strconv.FormatInt(time.Now().UnixNano(), 10)
@@ -504,6 +505,7 @@ func mergedPRBody(headRef string, merged bool) []byte {
 
 // A close that is delivered again repeats the teardown, not the card.
 func TestHandlePullRequest_MergedBumpCardIsSentOnce(t *testing.T) {
+	t.Parallel()
 	database := openTestDB(t)
 	if _, err := database.Exec(`DELETE FROM "GithubWebhookDelivery" WHERE "deliveryId" LIKE 'bump-merged:alpha:%'`); err != nil {
 		t.Fatal(err)

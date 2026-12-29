@@ -6,6 +6,7 @@ import (
 )
 
 func TestSnapshotBeforeDeployRoundTrips(t *testing.T) {
+	t.Parallel()
 	s := KusoServiceSpec{SnapshotBeforeDeploy: true}
 	b, _ := json.Marshal(s)
 	var back KusoServiceSpec

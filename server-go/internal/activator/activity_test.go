@@ -21,6 +21,7 @@ import (
 // sit in front of proxy.ServeHTTP, or a slow apiserver adds its latency
 // to one request per env every activityStampInterval.
 func TestRecordActivity_DoesNotBlockOnSlowAPIServer(t *testing.T) {
+	t.Parallel()
 	const ns, name = "kuso", "app-web-production"
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(),
 		map[schema.GroupVersionResource]string{kube.GVREnvironments: "KusoEnvironmentList"})
@@ -71,6 +72,7 @@ func TestRecordActivity_DoesNotBlockOnSlowAPIServer(t *testing.T) {
 }
 
 func TestCountsAsActivity_IgnoresKusoUptimeChecks(t *testing.T) {
+	t.Parallel()
 	for ua, want := range map[string]bool{
 		"kuso-uptime/1":   false,
 		"Mozilla/5.0":     true,

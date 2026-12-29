@@ -40,6 +40,7 @@ func expectOpen(t *testing.T, d *db.DB, want ...string) {
 }
 
 func TestPreviewRemoved_ClosesThatPreviewOnly(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	addChannel(t, d, "ops", nil)
 	disp := New(d, quietLogger(), 8)
@@ -95,6 +96,7 @@ func feedTitles(t *testing.T, d *db.DB) (out []string) {
 }
 
 func TestPushHandled_ClosesTheDeliveryItMakesUpFor(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	disp := New(d, quietLogger(), 8)
 	fail := func(title, body string, p PushEvent) Event {
@@ -127,6 +129,7 @@ func TestPushHandled_ClosesTheDeliveryItMakesUpFor(t *testing.T) {
 }
 
 func TestCloseMistypedRuns_ClosesTheCorrectedCommand(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	disp := New(d, quietLogger(), 8)
 	fail := func(title, service, env, why string, cmd ...string) {
@@ -149,6 +152,7 @@ func TestCloseMistypedRuns_ClosesTheCorrectedCommand(t *testing.T) {
 }
 
 func TestCorrects(t *testing.T) {
+	t.Parallel()
 	const exit1, notFound, noStart = "the command exited with code 1", "the command exited with code 127", "the command could not be started: not found"
 	for _, tc := range []struct {
 		failed, why, ran string
@@ -181,6 +185,7 @@ func TestCorrects(t *testing.T) {
 }
 
 func TestUptimeDown_NamesItsServicesForTheFeed(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	disp := New(d, quietLogger(), 8)
 	web, api := UptimeTarget{Service: "web"}, UptimeTarget{Service: "api"}

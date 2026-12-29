@@ -50,6 +50,7 @@ func TestConsoleKeepsEncodedSlash(t *testing.T) {
 
 // A service whose name reads like a console is refused as any other.
 func TestRefusalReachesServiceNamedLikeAConsole(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	for _, c := range []struct {
 		gvr      schema.GroupVersionResource
@@ -83,6 +84,7 @@ func TestRefusalReachesServiceNamedLikeAConsole(t *testing.T) {
 // A draft changes nothing that runs, so an editor may keep one of a
 // production service.
 func TestEditorStagesEdits(t *testing.T) {
+	t.Parallel()
 	g, _, _ := binRig(t)
 	editor := g.session(t, "editor", nil)
 	g.writes()

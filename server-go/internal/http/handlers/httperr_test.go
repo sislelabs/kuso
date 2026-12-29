@@ -19,6 +19,7 @@ func decodeEnvelope(t *testing.T, rr *httptest.ResponseRecorder) map[string]any 
 }
 
 func TestWriteErrEnvelope(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		status   int
 		msg      string
@@ -58,6 +59,7 @@ func TestWriteErrEnvelope(t *testing.T) {
 }
 
 func TestWriteErrExtraReservedFields(t *testing.T) {
+	t.Parallel()
 	rr := httptest.NewRecorder()
 	writeErrExtra(rr, http.StatusConflict, "shadowed by project scope", "shadowed", map[string]any{
 		"key":   "DATABASE_URL",
@@ -79,6 +81,7 @@ func TestWriteErrExtraReservedFields(t *testing.T) {
 }
 
 func TestNotFoundMsg(t *testing.T) {
+	t.Parallel()
 	sentinel := errors.New("projects: not found")
 	if got := notFoundMsg(sentinel, sentinel, "service"); got != "service not found" {
 		t.Errorf("bare sentinel: got %q", got)
@@ -93,6 +96,7 @@ func TestNotFoundMsg(t *testing.T) {
 }
 
 func TestKindFromOp(t *testing.T) {
+	t.Parallel()
 	for op, want := range map[string]string{
 		"get service":    "service",
 		"delete project": "project",

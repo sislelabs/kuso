@@ -69,6 +69,7 @@ func TestCreate_TrackedBranchOnlyRefMustBeOnBranch(t *testing.T) {
 // A sibling's image of the same commit was checked against the sibling's
 // branch, if at all.
 func TestReuseSource_NotForRefOnBranchBuilds(t *testing.T) {
+	t.Parallel()
 	now := time.Now()
 	src := reuseBuild("a", "render", now.Add(-time.Minute))
 	b := reuseBuild("b", "web", now)

@@ -26,6 +26,7 @@ func newStore() (*Store, *fake.Clientset) {
 // marker with `printf user:pass | sha256sum | cut -c1-16`; the probe only
 // passes if Go agrees byte for byte.
 func TestMarker_MatchesShell(t *testing.T) {
+	t.Parallel()
 	if got := (Creds{Username: "kuso", Password: "abc123"}).Marker(); got != "09ac812a94bc63c3" {
 		t.Fatalf("marker = %s", got)
 	}
@@ -34,6 +35,7 @@ func TestMarker_MatchesShell(t *testing.T) {
 // Minting must not switch auth on: the registry flips only when an operator
 // sets enabled=true after every node has the credential.
 func TestEnsure_MintsDisabledAndIsIdempotent(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, cs := newStore()
 	c1, err := s.Ensure(ctx)
@@ -60,6 +62,7 @@ func TestEnsure_MintsDisabledAndIsIdempotent(t *testing.T) {
 }
 
 func TestEnsurePushSecret_AnonymousUntilMinted(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, cs := newStore()
 	name, err := s.EnsurePushSecret(ctx, "kuso-p")
@@ -85,6 +88,7 @@ func TestEnsurePushSecret_AnonymousUntilMinted(t *testing.T) {
 // readyToEnable must stay false until EVERY node's probe succeeded with the
 // CURRENT credential.
 func TestStatus_ReadyOnlyWhenEveryNodeProbedOK(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, cs := newStore()
 	c, err := s.Ensure(ctx)
@@ -135,6 +139,7 @@ func TestStatus_ReadyOnlyWhenEveryNodeProbedOK(t *testing.T) {
 // bcrypt in shell); Complete must add a matching htpasswd and keep the
 // password and the enabled flag as written.
 func TestComplete_FillsShellMintedSecret(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s, cs := newStore()
 	if done, err := s.Complete(ctx); err != nil || !done {

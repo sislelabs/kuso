@@ -32,6 +32,7 @@ func adminRestoreRequest(body []byte) *http.Request {
 // It used to be a flat 413; now it goes through backup storage, and only
 // says 413 when that storage isn't configured.
 func TestRestoreUpload_LargeDumpNeedsBackupStorage(t *testing.T) {
+	t.Parallel()
 	h := NewBackupHandler(nil, &kube.Client{Clientset: kubefake.NewSimpleClientset()}, "kuso", slog.Default())
 	rr := httptest.NewRecorder()
 	h.Upload(rr, adminRestoreRequest(bytes.Repeat([]byte{0x1f}, secretRestoreMax+10)))
@@ -41,6 +42,7 @@ func TestRestoreUpload_LargeDumpNeedsBackupStorage(t *testing.T) {
 }
 
 func TestRestoreUpload_SmallDumpKeepsSecretPath(t *testing.T) {
+	t.Parallel()
 	cs := kubefake.NewSimpleClientset()
 	h := NewBackupHandler(nil, &kube.Client{Clientset: cs}, "kuso", slog.Default())
 	rr := httptest.NewRecorder()
@@ -60,6 +62,7 @@ func TestRestoreUpload_SmallDumpKeepsSecretPath(t *testing.T) {
 // data-3: a restore nobody polls still rolls kuso-server, once, and leaves
 // no dump behind.
 func TestRestoreFinisher_NeedsNoPoller(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	done := metav1.NewTime(time.Now().Add(-time.Minute))
 	labels := func(c string) map[string]string {
@@ -114,6 +117,7 @@ func TestRestoreFinisher_NeedsNoPoller(t *testing.T) {
 }
 
 func TestS3RestoreJob_VerifiesBeforeApplying(t *testing.T) {
+	t.Parallel()
 	h := &BackupHandler{Namespace: "kuso"}
 	job := h.s3RestoreJob("kuso-restore-x", restoreStagePrefix+"x.sql.gz", "abc")
 	if job.Annotations[restoreKeyAnnotation] != restoreStagePrefix+"x.sql.gz" {
@@ -140,6 +144,7 @@ func TestS3RestoreJob_VerifiesBeforeApplying(t *testing.T) {
 // primary: a non-atomic replay through the transaction pooler left tables
 // recreated without their primary and foreign keys.
 func TestControlPlaneRestore_AtomicAgainstPrimary(t *testing.T) {
+	t.Parallel()
 	h := &BackupHandler{Namespace: "kuso"}
 	s3Script := h.s3RestoreJob("kuso-restore-x", "k", "abc").Spec.Template.Spec.Containers[0].Args[0]
 	for name, script := range map[string]string{"secret": secretRestoreScript, "s3": s3Script} {

@@ -46,6 +46,7 @@ func feedInOrder(t *testing.T, d *db.DB) []string {
 // Half an event is worse than none: the caller's retry would send the half
 // that did land again.
 func TestEmitDurable_IsAllOrNothing(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	addChannel(t, d, "one", nil)
 	addChannel(t, d, "two", nil)
@@ -67,6 +68,7 @@ func TestEmitDurable_IsAllOrNothing(t *testing.T) {
 }
 
 func TestEmit_WritesWhatTheDatabaseRefusedOnceItIsBack(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	addChannel(t, d, "ops", nil)
 	disp := New(d, quietLogger(), 0)
@@ -90,6 +92,7 @@ func TestEmit_WritesWhatTheDatabaseRefusedOnceItIsBack(t *testing.T) {
 }
 
 func TestDirectFallback_LeavesItsFeedRowForLater(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	addChannel(t, d, "ops", nil)
 	disp := New(d, quietLogger(), 0)
@@ -114,6 +117,7 @@ func TestDirectFallback_LeavesItsFeedRowForLater(t *testing.T) {
 }
 
 func TestEmit_StoresAndSendsNoCredentials(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	addChannel(t, d, "ops", nil)
 	disp := New(d, quietLogger(), 0)
@@ -144,6 +148,7 @@ func TestEmit_StoresAndSendsNoCredentials(t *testing.T) {
 }
 
 func TestEmitDurable_ClosedDispatcherSaysSo(t *testing.T) {
+	t.Parallel()
 	d := openNotifyTestDB(t)
 	disp := New(d, quietLogger(), 0)
 	ctx, cancel := context.WithCancel(context.Background())

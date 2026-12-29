@@ -56,6 +56,7 @@ func attentionTitles(t *testing.T, d *db.DB) []string {
 // Both signals it raised (the rollout_failing alert and the health
 // watcher's crash row) must close, and "Needs attention" must empty.
 func TestRevertedBadRolloutLeavesNothingNeedingAttention(t *testing.T) {
+	t.Parallel()
 	d := openAlertsTestDB(t)
 	ctx := context.Background()
 	mustCreateRule(t, d, db.AlertRule{
@@ -102,6 +103,7 @@ func TestRevertedBadRolloutLeavesNothingNeedingAttention(t *testing.T) {
 // A project-wide rule firing for two services: reverting one must clear
 // that service's row while the other keeps the rule (and its row) open.
 func TestPartialRecoveryClearsOnlyThatTargetsRow(t *testing.T) {
+	t.Parallel()
 	d := openAlertsTestDB(t)
 	ctx := context.Background()
 	mustCreateRule(t, d, db.AlertRule{

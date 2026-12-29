@@ -144,6 +144,7 @@ func assertExactlyOnce(t *testing.T, got map[string]int, want ...string) {
 }
 
 func TestTerminatedPodShippedExactlyOnceAcrossTicks(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 	logs := &fakeLogs{lines: map[string][]fakeLine{}}
 	for i := 0; i < 3; i++ {
@@ -161,6 +162,7 @@ func TestTerminatedPodShippedExactlyOnceAcrossTicks(t *testing.T) {
 }
 
 func TestRunningPodResumesWithoutDuplicates(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 	logs := &fakeLogs{lines: map[string][]fakeLine{}}
 	logs.add("web", "main", base.Add(100*time.Millisecond), "a")
@@ -179,6 +181,7 @@ func TestRunningPodResumesWithoutDuplicates(t *testing.T) {
 }
 
 func TestPodFinishedBetweenTicksIsShipped(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 	logs := &fakeLogs{lines: map[string][]fakeLine{}}
 	s, cs := newTestShipper(logs)
@@ -199,6 +202,7 @@ func TestPodFinishedBetweenTicksIsShipped(t *testing.T) {
 // LOOP-06: one line past the scanner cap used to end every stream at the
 // same spot, so nothing after it was ever shipped.
 func TestOverlongLineDoesNotStopShipping(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 	logs := &fakeLogs{lines: map[string][]fakeLine{}}
 	logs.add("web", "main", base, "before")
@@ -219,6 +223,7 @@ func TestOverlongLineDoesNotStopShipping(t *testing.T) {
 }
 
 func TestStateEvictedForVanishedPods(t *testing.T) {
+	t.Parallel()
 	logs := &fakeLogs{lines: map[string][]fakeLine{}}
 	logs.add("gone", "main", time.Now(), "x")
 	s, cs := newTestShipper(logs, testPod("gone", corev1.PodSucceeded, true))
@@ -236,6 +241,7 @@ func TestStateEvictedForVanishedPods(t *testing.T) {
 }
 
 func TestRunningPodBurstBetweenTicksIsNotTruncated(t *testing.T) {
+	t.Parallel()
 	base := time.Date(2026, 9, 23, 12, 0, 0, 0, time.UTC)
 	logs := &fakeLogs{lines: map[string][]fakeLine{}}
 	logs.add("web", "main", base, "start")
@@ -253,6 +259,7 @@ func TestRunningPodBurstBetweenTicksIsNotTruncated(t *testing.T) {
 }
 
 func TestSelfEndedStreamReleasesItsContext(t *testing.T) {
+	t.Parallel()
 	logs := &fakeLogs{lines: map[string][]fakeLine{}}
 	logs.add("a", "main", time.Now(), "hello")
 	s, _ := newTestShipper(logs, testPod("a", corev1.PodRunning, false))
@@ -273,6 +280,7 @@ func TestSelfEndedStreamReleasesItsContext(t *testing.T) {
 // A panic inside one container's stream (e.g. parsing tenant output) must
 // end that stream, not the control plane.
 func TestStreamPanicIsContained(t *testing.T) {
+	t.Parallel()
 	logs := &fakeLogs{lines: map[string][]fakeLine{}}
 	s, _ := newTestShipper(logs, testPod("a", corev1.PodRunning, false))
 	s.openLogs = func(context.Context, string, string, *corev1.PodLogOptions) (io.ReadCloser, error) {

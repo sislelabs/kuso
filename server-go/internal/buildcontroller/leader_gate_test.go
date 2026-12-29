@@ -23,6 +23,7 @@ import (
 // nil and open gates must. Each case uses its own namespace because
 // kube.IsManagedNamespace caches verdicts package-wide.
 func TestMaybeReconcileGate(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name    string
 		leader  func() *atomic.Bool
@@ -63,6 +64,7 @@ func TestMaybeReconcileGate(t *testing.T) {
 // the map insert only happens after those pass — covering the
 // integration would need a kube fake.
 func TestRunningMapDedupShape(t *testing.T) {
+	t.Parallel()
 	s := &Service{running: map[string]struct{}{}}
 	// Two parallel callers that observe the same key. Only one
 	// should win the slot; the other should see "already in
@@ -103,6 +105,7 @@ func TestRunningMapDedupShape(t *testing.T) {
 // instance label gets lost." Keep this focused assertion separate
 // so it can't be silently subsumed by a label-set refactor.
 func TestKusoBuildLabelsAlwaysSetsInstance(t *testing.T) {
+	t.Parallel()
 	// nil build → minimum-viable labels still carry the instance
 	// (defensive — the build controller never calls with a nil CR
 	// today but the helper has a nil-guard so the test exercises it).
@@ -128,6 +131,7 @@ func TestKusoBuildLabelsAlwaysSetsInstance(t *testing.T) {
 // BUILD-13: the Job/pod service label must equal the build CR's, or
 // anything correlating pods to builds by label misses long-FQN services.
 func TestKusoBuildLabelsServiceMatchesCRLabel(t *testing.T) {
+	t.Parallel()
 	b := &kube.KusoBuild{}
 	b.Spec.Project = strings.Repeat("p", 40)
 	b.Spec.Service = b.Spec.Project + "-" + strings.Repeat("s", 32)
@@ -144,6 +148,7 @@ func TestKusoBuildLabelsServiceMatchesCRLabel(t *testing.T) {
 // *unstructured.Unstructured, so a tombstoned delete left the key set and a
 // same-name rebuild was deduped forever (its Job never rendered).
 func TestHandleDelete_UnwrapsTombstone(t *testing.T) {
+	t.Parallel()
 	newU := func(ns, name string) *unstructured.Unstructured {
 		u := &unstructured.Unstructured{Object: map[string]any{}}
 		u.SetNamespace(ns)
@@ -186,6 +191,7 @@ func TestHandleDelete_UnwrapsTombstone(t *testing.T) {
 // bogus spec.image type (e.g. a string where the struct is
 // expected) should not panic the reconcile loop.
 func TestDecodeBuildHandlesUnstructured(t *testing.T) {
+	t.Parallel()
 	cases := []struct {
 		name string
 		obj  map[string]any

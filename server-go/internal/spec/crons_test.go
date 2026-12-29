@@ -3,6 +3,7 @@ package spec
 import "testing"
 
 func TestCronCreateReq_MapsByKind(t *testing.T) {
+	t.Parallel()
 	cmd := CronSpec{Name: "c", Kind: "command", Schedule: "0 2 * * *",
 		Image: "alpine:3", Command: []string{"sh", "-c", "echo"}}
 	req := cronCreateReq(cmd)
@@ -21,6 +22,7 @@ func TestCronCreateReq_MapsByKind(t *testing.T) {
 }
 
 func TestParseCronScheduleMatchesCronRoutes(t *testing.T) {
+	t.Parallel()
 	ok := []string{"@daily", "@hourly", "0 2 * * *", "0 9 * * mon-fri"}
 	for _, s := range ok {
 		raw := "project: p\ncrons:\n  - name: c\n    kind: http\n    url: https://x\n    schedule: \"" + s + "\"\n"

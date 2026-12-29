@@ -22,6 +22,7 @@ func failReads(s *Service, verb, resource string, when func() bool) {
 }
 
 func TestLeavingWorkerWithoutTheProjectSavesNoWrongHost(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t,
 		seedProject("alpha", kube.KusoProjectSpec{BaseDomain: "shop.example.com"}),
@@ -43,6 +44,7 @@ func TestLeavingWorkerWithoutTheProjectSavesNoWrongHost(t *testing.T) {
 }
 
 func TestDefaultBranchChangeStopsWhenServicesCantBeListed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t,
 		seedProject("alpha", kube.KusoProjectSpec{DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/e/a", DefaultBranch: "main"}}),
@@ -67,6 +69,7 @@ func TestDefaultBranchChangeStopsWhenServicesCantBeListed(t *testing.T) {
 }
 
 func TestNamedEnvKeepsItsVariablesWhenItsSiblingsCantBeListed(t *testing.T) {
+	t.Parallel()
 	ctx := context.Background()
 	const staging = "http://alpha-api-staging-production.kuso.svc.cluster.local"
 	s := fakeService(t,

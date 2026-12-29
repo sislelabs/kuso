@@ -12,6 +12,7 @@ import (
 )
 
 func TestSyncFromService_RefusesProjectCrons(t *testing.T) {
+	t.Parallel()
 	for _, kind := range []string{"http", "command"} {
 		own := &kube.KusoCron{
 			ObjectMeta: metav1.ObjectMeta{Name: "a-other", Namespace: "kuso"},
@@ -29,6 +30,7 @@ func TestSyncFromService_RefusesProjectCrons(t *testing.T) {
 }
 
 func TestHealProjectCronSecrets(t *testing.T) {
+	t.Parallel()
 	synced := &kube.KusoCron{
 		ObjectMeta: metav1.ObjectMeta{Name: "a-report", Namespace: "kuso"},
 		Spec: kube.KusoCronSpec{

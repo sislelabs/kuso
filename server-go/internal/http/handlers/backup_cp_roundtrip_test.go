@@ -60,9 +60,7 @@ func cronJobDumpScript(t *testing.T) string {
 // server says it is a 16) and its files in a temporary directory.
 func stubbedDumpScript(t *testing.T, stubs string) string {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(stubs, "psql"), []byte("#!/bin/sh\necho 160014\n"), 0o755); err != nil {
-		t.Fatal(err)
-	}
+	testsh.Stub(t, filepath.Join(stubs, "psql"), "#!/bin/sh\necho 160014\n")
 	return strings.NewReplacer("/usr/libexec/postgresql${PGMAJOR}/", stubs+"/", "/backup/", t.TempDir()+"/").Replace(cronJobDumpScript(t))
 }
 
@@ -73,6 +71,7 @@ func stubbedDumpScript(t *testing.T, stubs string) string {
 // database. A dump from before --clean (the old CronJob flags) must load too.
 // The database is the bundled Postgres 16 or an external, newer one.
 func TestControlPlaneBackupRestore_Docker(t *testing.T) {
+	t.Parallel()
 	if os.Getenv("KUSO_TEST_DOCKER") == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) to run it")
 	}

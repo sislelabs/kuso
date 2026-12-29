@@ -16,6 +16,7 @@ import (
 // Public egress mirrors the release/migrate Jobs, which run the same
 // user image.
 func TestRunPreviewSeedJob_PodTemplateCarriesProjectLabel(t *testing.T) {
+	t.Parallel()
 	d := newDispatcher(t)
 	if err := d.runPreviewSeedJob(context.Background(), "e2e", "e2e-web-pr-1", "preview-pr-1", "img:tag", "npm run seed", []string{"e2e-db-pr-1-conn", "e2e-web-pr-1-secrets"}, nil, false, false, nil); err != nil {
 		t.Fatalf("runPreviewSeedJob: %v", err)
@@ -63,6 +64,7 @@ func TestRunPreviewSeedJob_PodTemplateCarriesProjectLabel(t *testing.T) {
 }
 
 func TestRunPreviewSeedJob_HostUsersFollowsService(t *testing.T) {
+	t.Parallel()
 	d := newDispatcher(t)
 	f := false
 	if err := d.runPreviewSeedJob(context.Background(), "e2e", "e2e-web-pr-1", "preview-pr-1", "img:tag", "npm run seed", nil, nil, false, false, &kube.KusoSecurityContext{HostUsers: &f}); err != nil {
@@ -80,6 +82,7 @@ func TestRunPreviewSeedJob_HostUsersFollowsService(t *testing.T) {
 // ISO-7: the seed runs the PR's code with the preview's DB credentials, so
 // it gets the service's egress, not unconditional internet access.
 func TestSeedPodLabels_FollowServiceEgress(t *testing.T) {
+	t.Parallel()
 	priv := seedPodLabels("e2e", "e2e-web-pr-1", "preview-pr-1", nil, nil, true, true)
 	if _, ok := priv["kuso.sislelabs.com/network-egress-public"]; ok {
 		t.Errorf("privateEgress seed pod got public egress: %v", priv)

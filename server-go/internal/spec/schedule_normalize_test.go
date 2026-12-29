@@ -5,6 +5,7 @@ import "testing"
 // The server stores Sunday as 0; a file that says 7 must not plan a change
 // on every apply.
 func TestParse_SchedulesAsTheyAreStored(t *testing.T) {
+	t.Parallel()
 	f, err := Parse([]byte(`project: p
 services:
   - name: web

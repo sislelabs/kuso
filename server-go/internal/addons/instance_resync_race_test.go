@@ -12,6 +12,7 @@ import (
 // Resyncs that all find the conn Secret missing each mint a password; the
 // role must end on the one the Secret holds.
 func TestResyncInstanceAddon_ConcurrentMintsAgree(t *testing.T) {
+	t.Parallel()
 	p := uniqueProject(t)
 	s, adminDSN := instancePGService(t, p)
 	dropTestIdent(t, adminDSN, pgIdentifier(p, "db"))
