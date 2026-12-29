@@ -38,7 +38,7 @@ type PreviewReview struct {
 	PRAuthor        string
 	BaseRef         string
 	HeadRef         string
-	Token           string
+	Token           string // set only by the CreatePreviewReview that made the row; stored hashed
 	ReviewerEmail   string
 	Decision        string // "" | "approved" | "changes_requested" | "denied"
 	DecisionComment string
@@ -93,7 +93,7 @@ func (d *DB) CreatePreviewReview(ctx context.Context, in PreviewReview) (rev *Pr
 		     "baseRef", "headRef", token, "reviewerEmail", "createdAt")
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)
 	`, in.ID, in.Project, in.Repo, in.PRNumber, in.PRTitle, in.PRBody, in.PRAuthor,
-		in.BaseRef, in.HeadRef, in.Token, in.ReviewerEmail, in.CreatedAt); err != nil {
+		in.BaseRef, in.HeadRef, linkTokenHash(in.Token), in.ReviewerEmail, in.CreatedAt); err != nil {
 		return nil, false, fmt.Errorf("insert review: %w", err)
 	}
 	return &in, true, tx.Commit()
@@ -102,11 +102,16 @@ func (d *DB) CreatePreviewReview(ctx context.Context, in PreviewReview) (rev *Pr
 // GetPreviewReviewByToken is the path the public reviewer page uses.
 // Token is the only credential the reviewer carries.
 func (d *DB) GetPreviewReviewByToken(ctx context.Context, token string) (*PreviewReview, error) {
-	return scanPreviewReview(d.QueryRowContext(ctx, `SELECT `+previewReviewCols+` FROM "PreviewReview" WHERE token = $1`, token))
+	hash, plain := linkTokenKeys(token)
+	return scanPreviewReview(d.QueryRowContext(ctx, `SELECT `+previewReviewCols+` FROM "PreviewReview" WHERE token IN ($1, $2)`, hash, plain))
+}
+
+func (d *DB) GetPreviewReview(ctx context.Context, id string) (*PreviewReview, error) {
+	return scanPreviewReview(d.QueryRowContext(ctx, `SELECT `+previewReviewCols+` FROM "PreviewReview" WHERE id = $1`, id))
 }
 
 const previewReviewCols = `id, project, "repo", "prNumber", "prTitle", "prBody", "prAuthor",
-		       "baseRef", "headRef", token, "reviewerEmail",
+		       "baseRef", "headRef", "reviewerEmail",
 		       decision, "decisionComment", "decidedAt", "decidedBy",
 		       "createdAt", "closedAt"`
 
@@ -114,7 +119,7 @@ func scanPreviewReview(row *sql.Row) (*PreviewReview, error) {
 	var r PreviewReview
 	if err := row.Scan(
 		&r.ID, &r.Project, &r.Repo, &r.PRNumber, &r.PRTitle, &r.PRBody, &r.PRAuthor,
-		&r.BaseRef, &r.HeadRef, &r.Token, &r.ReviewerEmail,
+		&r.BaseRef, &r.HeadRef, &r.ReviewerEmail,
 		&r.Decision, &r.DecisionComment, &r.DecidedAt, &r.DecidedBy,
 		&r.CreatedAt, &r.ClosedAt,
 	); err != nil {
@@ -135,6 +140,7 @@ func (d *DB) SetPreviewReviewDecision(ctx context.Context, token, decision, comm
 		return fmt.Errorf("%w %q", ErrInvalidDecision, decision)
 	}
 	now := time.Now().UTC()
+	hash, plain := linkTokenKeys(token)
 	// Guard on closedAt IS NULL so a closed review can't have its
 	// decision flipped — the one-write rule the package doc promises.
 	res, err := d.ExecContext(ctx, `
@@ -143,8 +149,8 @@ func (d *DB) SetPreviewReviewDecision(ctx context.Context, token, decision, comm
 		       "decisionComment" = $3,
 		       "decidedAt" = $4,
 		       "decidedBy" = $5
-		 WHERE token = $1 AND "closedAt" IS NULL
-	`, token, decision, comment, now, decidedBy)
+		 WHERE token IN ($1, $6) AND "closedAt" IS NULL
+	`, hash, decision, comment, now, decidedBy, plain)
 	if err != nil {
 		return fmt.Errorf("update review: %w", err)
 	}

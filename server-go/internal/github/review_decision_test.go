@@ -140,20 +140,20 @@ func TestReviewerLink_ConcurrentEventsShareOne(t *testing.T) {
 	database := openTestDB(t)
 	for i := range 20 {
 		var wg sync.WaitGroup
-		tokens, created := make([]string, 2), make([]bool, 2)
-		for j := range tokens {
+		ids, created := make([]string, 2), make([]bool, 2)
+		for j := range ids {
 			wg.Go(func() {
 				rev, isNew, err := database.CreatePreviewReview(context.Background(), db.PreviewReview{Project: "race", Repo: "github.com/a/b", PRNumber: 100 + i})
 				if err != nil {
 					t.Error(err)
 					return
 				}
-				tokens[j], created[j] = rev.Token, isNew
+				ids[j], created[j] = rev.ID, isNew
 			})
 		}
 		wg.Wait()
-		if tokens[0] != tokens[1] || created[0] == created[1] {
-			t.Fatalf("PR %d: tokens %q, created %v", 100+i, tokens, created)
+		if ids[0] != ids[1] || created[0] == created[1] {
+			t.Fatalf("PR %d: rows %q, created %v", 100+i, ids, created)
 		}
 	}
 }
@@ -202,11 +202,11 @@ func TestReviewerLink_OldRowIsNotGivenToAnotherReposPR(t *testing.T) {
 		t.Fatal(err)
 	}
 	other, created, err := database.CreatePreviewReview(ctx, db.PreviewReview{Project: "old-rows", Repo: "github.com/a/api", PRNumber: 9, HeadRef: "feat/api", PRAuthor: "bob"})
-	if err != nil || !created || other.Token == old.Token {
-		t.Errorf("another repo's PR: created %v, err %v, same link %v", created, err, other.Token == old.Token)
+	if err != nil || !created || other.ID == old.ID {
+		t.Errorf("another repo's PR: created %v, err %v, same link %v", created, err, other.ID == old.ID)
 	}
 	same, created, err := database.CreatePreviewReview(ctx, db.PreviewReview{Project: "old-rows", Repo: "github.com/a/web", PRNumber: 9, HeadRef: "feat/web", PRAuthor: "ann"})
-	if err != nil || created || same.Token != old.Token {
+	if err != nil || created || same.ID != old.ID {
 		t.Errorf("the row's own PR: created %v, err %v", created, err)
 	}
 }

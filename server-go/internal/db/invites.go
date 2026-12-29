@@ -27,19 +27,21 @@ import (
 	"time"
 )
 
-const inviteTokenHashPrefix = "sha256:"
+const linkTokenHashPrefix = "sha256:"
 
-func inviteTokenHash(token string) string {
+// linkTokenHash is what is stored of a token that is the only credential of
+// a link: an invite, a preview review.
+func linkTokenHash(token string) string {
 	sum := sha256.Sum256([]byte(token))
-	return inviteTokenHashPrefix + hex.EncodeToString(sum[:])
+	return linkTokenHashPrefix + hex.EncodeToString(sum[:])
 }
 
-// inviteTokenKeys returns the two stored forms a token may have: its hash,
+// linkTokenKeys returns the two stored forms a token may have: its hash,
 // and the token itself for a row an older replica wrote during a rollout.
 // A stored hash is never accepted as a token.
-func inviteTokenKeys(token string) (hash, plain string) {
-	hash = inviteTokenHash(token)
-	if strings.HasPrefix(token, inviteTokenHashPrefix) {
+func linkTokenKeys(token string) (hash, plain string) {
+	hash = linkTokenHash(token)
+	if strings.HasPrefix(token, linkTokenHashPrefix) {
 		return hash, hash
 	}
 	return hash, token
@@ -106,7 +108,7 @@ func (d *DB) CreateInvite(ctx context.Context, in CreateInviteInput) error {
 		`INSERT INTO "Invite"
 			("id","token","groupId","instanceRole","createdBy","expiresAt","maxUses","note")
 		 VALUES ($1,$2,$3,$4,$5,$6,$7,$8)`,
-		in.ID, inviteTokenHash(in.Token),
+		in.ID, linkTokenHash(in.Token),
 		nullStringFromPtr(in.GroupID),
 		nullStringFromPtr(in.InstanceRole),
 		in.CreatedBy,
@@ -134,7 +136,7 @@ func (d *DB) CreateInvite(ctx context.Context, in CreateInviteInput) error {
 // ErrNotFound when the token is unknown — the redemption handler
 // maps that to 404, not 401, so probing tokens isn't useful.
 func (d *DB) FindInviteByToken(ctx context.Context, token string) (*Invite, error) {
-	hash, plain := inviteTokenKeys(token)
+	hash, plain := linkTokenKeys(token)
 	row := d.QueryRowContext(ctx,
 		`SELECT id, "groupId", "instanceRole", "createdBy",
 		        "createdAt", "expiresAt", "maxUses", "usedCount",
@@ -286,7 +288,7 @@ func (d *DB) RedeemInvite(ctx context.Context, token string) (*Invite, error) {
 // concurrency). When the claim misses, the row is re-read to classify
 // the failure into the sentinel errors.
 func consumeInviteTx(ctx context.Context, tx *Tx, token string) (*Invite, error) {
-	hash, plain := inviteTokenKeys(token)
+	hash, plain := linkTokenKeys(token)
 	row := tx.QueryRowContext(ctx, `
 		UPDATE "Invite" SET "usedCount" = "usedCount" + 1
 		WHERE token IN ($1, $2)

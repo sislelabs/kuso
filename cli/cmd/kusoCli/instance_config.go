@@ -57,9 +57,9 @@ var instanceConfigGetCmd = &cobra.Command{
 }
 
 var instanceConfigSetCmd = &cobra.Command{
-	Use:   "set <key>=<value> [<key>=<value> ...]",
-	Short: "Set top-level instance config keys (read-modify-write)",
-	Args:  cobra.MinimumNArgs(1),
+	Use:     "set <key>=<value> [<key>=<value> ...]",
+	Short:   "Set top-level instance config keys (read-modify-write)",
+	Args:    cobra.MinimumNArgs(1),
 	Example: `  kuso instance-config set 'registry={"enabled":true}'`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
