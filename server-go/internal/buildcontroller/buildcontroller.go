@@ -75,7 +75,7 @@ const (
 	defaultNixpacksVersion    = "1.41.0"
 	defaultBuildpacksImage    = "buildpacksio/lifecycle:0.21.32"
 	defaultBuildpacksBuilder  = "paketobuildpacks/builder-jammy-base:latest"
-	defaultStaticBuilderImage = "node:20-alpine"
+	defaultStaticBuilderImage = "node:22-alpine"
 	defaultStaticRuntimeImage = "nginx:1.30-alpine"
 	defaultBuildkitImage      = "moby/buildkit:v0.35.2"
 	defaultCloneImage         = "alpine/git:2.56.1@sha256:6b1d697616ee661cada7b2eb3e46202087ccb6aa14cdee2b316b3cf0f2930d06"

@@ -47,9 +47,8 @@ func toStaticSpec(in *ServiceStaticSpec) *kube.KusoStaticSpec {
 
 // NewStaticBuilderImage is the builder a NEW static service is created
 // with. Services without a builder image fall back to the build
-// controller's default (node:20) at build time, so this is stamped on
-// create rather than changing that fallback: bumping it must not change
-// an existing site's next build.
+// controller's default at build time; stamping the image on create keeps a
+// later bump of that default from changing an existing site's next build.
 const NewStaticBuilderImage = "node:22-alpine"
 
 // newServiceStaticSpec is toStaticSpec for a service being created.

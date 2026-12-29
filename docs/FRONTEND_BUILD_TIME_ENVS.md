@@ -48,7 +48,7 @@ the env provides. One image, many envs.
 ### Dockerfile
 
 ```dockerfile
-FROM node:20-alpine AS builder
+FROM node:22-alpine AS builder
 WORKDIR /app
 COPY package.json package-lock.json* ./
 RUN npm ci
@@ -62,7 +62,7 @@ ENV NEXT_PUBLIC_SITE_URL=__KUSO_RUNTIME_NEXT_PUBLIC_SITE_URL__
 
 RUN npm run build
 
-FROM node:20-alpine AS runner
+FROM node:22-alpine AS runner
 WORKDIR /app
 COPY --from=builder /app/.next/standalone ./
 COPY --from=builder /app/.next/static ./.next/static
