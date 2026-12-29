@@ -7,7 +7,6 @@ import (
 	"maps"
 	"math/rand/v2"
 	"net/http"
-	"os"
 	"reflect"
 	"regexp"
 	"slices"
@@ -502,35 +501,16 @@ var matrixMin = map[string][]string{
 	"PUT /api/projects/{project}/services/{service}/shared-env-keys":            {"keys"},
 }
 
-// matrixReq is one generated request: the cell-th body for the target-th of
-// the route's targets.
-type matrixReq struct {
-	route, method, path, body string
-	target, targets, cell     int
-}
-
-// inMatrix picks the cells a caller tries. The trusted editor tries every
-// body on at least one target of the route; the callers that production is
-// closed to try half as many, each a different part. KUSO_TEST_MATRIX=full
-// tries everything on everything.
-func (r matrixReq) inMatrix(caller int) bool {
-	if os.Getenv("KUSO_TEST_MATRIX") == "full" || r.cell == 0 {
-		return true
-	}
-	every := min(r.targets, 3)
-	if caller > 0 {
-		every *= 2
-	}
-	return (r.cell+r.target+caller)%every == 0
-}
+// matrixReq is one generated request.
+type matrixReq struct{ route, method, path, body string }
 
 // matrixRequests generates every request of the matrix.
 func matrixRequests(t *testing.T, routes []route, fields map[string][]bodyField, vars map[string]string) []matrixReq {
 	t.Helper()
 	var out []matrixReq
 	apply := route{http.MethodPost, "/api/projects/{project}/apply"}
-	for i, y := range matrixYAML() {
-		out = append(out, matrixReq{route: apply.String(), method: apply.method, path: "/api/projects/alpha/apply", body: y, targets: 1, cell: i})
+	for _, y := range matrixYAML() {
+		out = append(out, matrixReq{apply.String(), apply.method, "/api/projects/alpha/apply", y})
 	}
 	for _, rt := range routes {
 		fs := fields[rt.String()]
@@ -550,16 +530,13 @@ func matrixRequests(t *testing.T, routes []route, fields map[string][]bodyField,
 			paths = append(paths, fill(rt.pattern, v))
 		}
 		slices.Sort(paths)
-		paths = slices.Compact(paths)
-		for target, p := range paths {
-			cell := 0
+		for _, p := range slices.Compact(paths) {
 			add := func(body any) {
 				raw, err := json.Marshal(body)
 				if err != nil {
 					t.Fatal(err)
 				}
-				out = append(out, matrixReq{rt.String(), rt.method, p, string(raw), target, len(paths), cell})
-				cell++
+				out = append(out, matrixReq{rt.String(), rt.method, p, string(raw)})
 			}
 			add(base)
 			for _, f := range fs {
@@ -690,7 +667,7 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 	}
 	t.Run("one request", func(t *testing.T) {
 		const parts = 3
-		for i, c := range callers {
+		for _, c := range callers {
 			for part := range parts {
 				t.Run(fmt.Sprintf("%s %d", c.who, part), func(t *testing.T) {
 					t.Parallel()
@@ -698,7 +675,7 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 					g := matrixWorld(t, d)
 					before, tok := g.cluster(t), c.login(g)
 					for n, r := range reqs {
-						if n%parts != part || !r.inMatrix(i) {
+						if n%parts != part {
 							continue
 						}
 						if wrote, _ := try(t, g, before, c.who, tok, r); wrote {
@@ -761,10 +738,7 @@ func TestEditorCannotMoveASecret(t *testing.T) {
 		flows := slices.DeleteFunc(slices.Clone(all), func(k string) bool {
 			return !strings.Contains(k, "env") && !strings.Contains(k, "secret") && !strings.Contains(k, "addons") && !strings.Contains(k, "changes") && !strings.HasSuffix(k, "/services")
 		})
-		seeds, parts := uint64(40), uint64(4)
-		if os.Getenv("KUSO_TEST_MATRIX") == "full" {
-			seeds = 120
-		}
+		const seeds, parts = uint64(120), uint64(4)
 		sequence := func(t *testing.T, d *db.DB, seed uint64) {
 			rng := rand.New(rand.NewPCG(seed, 1))
 			g := matrixWorld(t, d)
