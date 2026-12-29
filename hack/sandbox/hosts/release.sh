@@ -101,7 +101,7 @@ docker() {
     return 0
   fi
   # Docker Hub limits lookups per address; Google's mirror has the same digests.
-  if [[ "$1 ${2:-} ${3:-}" == "buildx imagetools inspect" && "${4%%/*}" != *.* ]]; then
+  if [[ "$1 ${2:-} ${3:-}" == "buildx imagetools inspect" && ! "${4:-}" =~ ^[^/]+\.[^/]+/ ]]; then
     name="$4"
     [[ "$name" == */* ]] || name="library/${name}"
     command docker buildx imagetools inspect "mirror.gcr.io/${name}" "${@:5}" 2>/dev/null && return 0
