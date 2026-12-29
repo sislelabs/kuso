@@ -182,6 +182,7 @@ spec:
         kuso.sislelabs.com/config-sha: "c7ae428ac448cf71"
     spec:
       serviceAccountName: kuso-prometheus
+      priorityClassName: kuso-platform
       containers:
         - name: prometheus
           image: prom/prometheus:v3.17.0
@@ -212,7 +213,12 @@ spec:
             - { name: scrape-token, mountPath: /etc/prometheus/secrets/scrape-token, readOnly: true }
           readinessProbe:
             httpGet: { path: /-/ready, port: 9090 }
-            initialDelaySeconds: 10
+            # The values kuso-server's platformharden sets at boot. Any other
+            # makes each installer run replace the pod and its metrics twice.
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
       volumes:
         - name: config
           configMap: { name: kuso-prometheus-config }
