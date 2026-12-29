@@ -92,21 +92,24 @@ func TestEntrypointOwedManualApplyOutlivesTheUpdateThatNamedIt(t *testing.T) {
 	}
 }
 
-func TestEntrypointManifestsBehind(t *testing.T) {
-	fn := entrypointFunc(t, "manifests_behind")
-	run := func(report, tail string) string {
-		return runBash(t, "set -euo pipefail\nNS=kuso KUSO_TARGET_VERSION=v2.0.0 KUSO_MANIFEST_REPORT_SECONDS=0\nkubectl() { printf '%s' '"+report+"'; }\n"+fn+"\n"+tail)
+func TestEntrypointPlatformReport(t *testing.T) {
+	fn := entrypointFunc(t, "platform_report")
+	run := func(report string) string {
+		return runBash(t, "set -euo pipefail\nNS=kuso KUSO_TARGET_VERSION=v2.0.0 KUSO_MANIFEST_REPORT_SECONDS=0 KUSO_DELIVERY_SECONDS=0 KUSO_BUILD_WAIT_SECONDS=0\n"+
+			"kubectl() { printf '%s' '"+report+"'; }\n"+fn+"\nrc=0; platform_report || rc=$?; printf ' rc=%s' $rc")
 	}
-	if got := run(`{"serverVersion":"v2.0.0","behind":["Deployment/a (deploy/a.yaml)","CronJob/b (deploy/b.yaml)"]}`, "manifests_behind"); got != "Deployment/a (deploy/a.yaml), CronJob/b (deploy/b.yaml)" {
-		t.Errorf("behind = %q", got)
-	}
-	if got := run(`{"serverVersion":"v2.0.0","behind":[]}`, "manifests_behind"); got != "" {
-		t.Errorf("nothing behind = %q", got)
-	}
-	// The previous server's report says nothing about this release.
-	for _, r := range []string{`{"serverVersion":"v1.0.0","behind":["x"]}`, "", "garbage"} {
-		if got := run(r, "manifests_behind || echo UNKNOWN"); got != "UNKNOWN" {
-			t.Errorf("report %q = %q, want UNKNOWN", r, got)
+	for report, want := range map[string]string{
+		`{"serverVersion":"v2.0.0","delivery":"idle","behind":["a"]}`: `{"serverVersion":"v2.0.0","delivery":"idle","behind":["a"]} rc=0`,
+		`{"serverVersion":"v2.0.0","delivery":"running"}`:             `{"serverVersion":"v2.0.0","delivery":"running"} rc=2`,
+		// Builds may run for an hour; the update ends and says so.
+		`{"serverVersion":"v2.0.0","delivery":"waiting-for-builds"}`: `{"serverVersion":"v2.0.0","delivery":"waiting-for-builds"} rc=0`,
+		// The previous server's report says nothing about this release.
+		`{"serverVersion":"v1.0.0","delivery":"idle"}`: " rc=1",
+		"":        " rc=1",
+		"garbage": " rc=1",
+	} {
+		if got := run(report); strings.TrimSpace(got) != strings.TrimSpace(want) {
+			t.Errorf("report %q = %q, want %q", report, got, want)
 		}
 	}
 }

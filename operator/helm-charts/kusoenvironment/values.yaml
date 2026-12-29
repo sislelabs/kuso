@@ -216,6 +216,14 @@ resources: {}
 # defaulting the request to the limit.
 ephemeralStorageLimit: ""
 
+# stopGraceSeconds (no default): copied from KusoService.spec; seconds a pod
+# has to finish after SIGTERM. Unset = the Kubernetes default, 30.
+
+# waitScript (no default, so what an env renders doesn't change): which wait-for-addons script the pods run. 2 knows the port a
+# MySQL, MongoDB... URL without one means; 0 is the older one, which waits on
+# 5432. kuso-server sets it on new envs and with every new image, so no app
+# restarts for it.
+
 # securityContext: opt-in extra Linux capabilities / privilege escalation
 # for images that self-drop root at runtime (setpriv/gosu/su-exec).
 # Default (empty) = drop ALL caps, allowPrivilegeEscalation false.

@@ -601,6 +601,7 @@ func registerManageService(server *mcp.Server, client *kusoclient.Client) {
 			return nil, struct{}{}, fmt.Errorf("env applies to restart and wake only; %s acts on the whole service", args.Action)
 		}
 		var err error
+		warning := ""
 		switch args.Action {
 		case "restart":
 			err = client.PostJSON(ctx, apiPath(append(base, "restart")...), map[string]string{"env": args.Env}, nil)
@@ -630,7 +631,7 @@ func registerManageService(server *mcp.Server, client *kusoclient.Client) {
 			if err := checkSettings(args.Set); err != nil {
 				return nil, struct{}{}, err
 			}
-			err = client.PatchJSON(ctx, apiPath(base...), args.Set, nil)
+			warning, err = client.PatchWithWarning(ctx, apiPath(base...), args.Set)
 		case "check":
 			verify := map[string]any{}
 			if args.Guard != nil {
@@ -659,7 +660,11 @@ func registerManageService(server *mcp.Server, client *kusoclient.Client) {
 		if err != nil {
 			return nil, struct{}{}, fmt.Errorf("%s: %w", args.Action, err)
 		}
-		return textResult(fmt.Sprintf("%s of %s/%s accepted; call wait to see it serving", args.Action, args.Project, args.Service)), struct{}{}, nil
+		text := fmt.Sprintf("%s of %s/%s accepted; call wait to see it serving", args.Action, args.Project, args.Service)
+		if warning != "" {
+			text += "\nwarning: " + warning
+		}
+		return textResult(text), struct{}{}, nil
 	})
 }
 
@@ -713,8 +718,8 @@ var settingTools = map[string]string{
 // accepts exactly these.
 var settingNames = []string{
 	"autoDeployPaused", "buildArgs", "buildpacks", "command", "dependencyUpdates", "displayName", "dockerfile", "healthcheck", "image",
-	"internal", "placement", "platformApiEgress", "port", "previews", "privateEgress", "publicEnv", "release", "repo", "requestLimits",
-	"resources", "runtime", "scale", "securityContext", "sleep", "snapshotBeforeDeploy", "static", "strictBuildSecrets", "tcpLiveness",
+	"internal", "placement", "platformApiEgress", "port", "previews", "privateEgress", "privateSubmodules", "publicEnv", "release", "repo", "requestLimits",
+	"resources", "runtime", "scale", "securityContext", "sleep", "snapshotBeforeDeploy", "static", "stopGraceSeconds", "strictBuildSecrets", "tcpLiveness",
 	"uptime", "waitForCI", "watchPaths",
 }
 

@@ -159,7 +159,7 @@ func TestPatchEnvOverrides_RefusesWhatAServiceRefuses(t *testing.T) {
 		"health check period":       {req: `{"set":{"healthcheck":{"path":"/healthz","periodSeconds":-5}}}`, want: ErrInvalid},
 		"autoscaling min over max":  {req: `{"set":{"autoscaling":{"enabled":true,"minReplicas":9,"maxReplicas":2}}}`, want: ErrInvalid},
 		"min over the default max":  {req: `{"set":{"autoscaling":{"enabled":true,"minReplicas":9}}}`, want: ErrInvalid},
-		"autoscaling CPU target":    {req: `{"set":{"autoscaling":{"enabled":true,"maxReplicas":2,"targetCPUUtilizationPercentage":300}}}`, want: ErrInvalid},
+		"autoscaling CPU target":    {req: `{"set":{"autoscaling":{"enabled":true,"maxReplicas":2,"targetCPUUtilizationPercentage":3000}}}`, want: ErrInvalid},
 		"fast scale-up, no limit":   {req: `{"set":{"autoscaling":{"enabled":true,"maxReplicas":4,"scaleUpPods":3}}}`, want: ErrInvalid},
 		"replicas on one disk":      {env: kube.KusoEnvironmentSpec{Volumes: []kube.KusoVolume{{Name: "data", MountPath: "/data"}}}, req: `{"set":{"replicaCount":3}}`, want: ErrInvalid},
 		"sleep with fixed replicas": {env: kube.KusoEnvironmentSpec{ReplicaCount: intp(2)}, req: `{"set":{"sleep":{"enabled":true}}}`, want: ErrInvalid},

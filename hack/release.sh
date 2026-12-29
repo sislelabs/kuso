@@ -21,10 +21,10 @@
 #   3b. syncs hack/install*.sh into the server-go embed dir.
 #   3c. records the release's database schema for the restore tests, gofmts
 #      what it rewrote and runs CI's cheap checks on the result.
-#   4. cross-builds the server image for linux/amd64 via
-#      `docker buildx --platform linux/amd64 --push`. The --platform
-#      flag was the historical footgun: a default `docker build` on
-#      a Mac produces arm64 and silently breaks every amd64 cluster.
+#   4. cross-builds the server, updater and operator images for
+#      linux/amd64 and linux/arm64 as one multi-arch tag each. Go and
+#      Next.js compile natively for both; only the final stages' apk/dnf
+#      steps are emulated for the CPU this machine doesn't have.
 #   4b. emits dist/release.json + dist/crds.yaml.
 #   4c. cross-builds the kuso CLI and kuso-mcp (darwin/linux/windows ×
 #       amd64/arm64) and signs their SHA256SUMS.
@@ -670,6 +670,12 @@ if [[ "$CURRENT" != "$VERSION" ]]; then
     rm skills/kuso/SKILL.md.bak
 
     log "rewrote VERSION + deploy/server-go.yaml + hack/install.sh + CLI VERSIONs"
+
+    # The manifests of every release before this one: an install that applied
+    # one of them unedited gets this release's without being asked. Before
+    # the image build, which embeds the file.
+    (cd server-go && KUSO_UPDATE_RELEASED=1 go test -count=1 ./internal/platformdrift -run '^TestReleasedManifestsAreKnown$' >/dev/null) \
+      || fail "could not list the released manifests (server-go/internal/platformdrift/released.json)"
   fi
 fi
 
@@ -906,6 +912,31 @@ if [[ "${KUSO_RELEASE_ROLL:-0}" == "1" ]] && [[ -d web ]]; then
   fi
 fi
 
+# ---- 3-pre. platforms -------------------------------------------
+#
+# Every image kuso installs is one multi-arch index per tag. The digest
+# pinned in release.json is the index's, so one signed reference serves
+# both CPU types. release.json lists the platforms for the installer and
+# the updater to check.
+RELEASE_PLATFORMS=(linux/amd64 linux/arm64)
+RELEASE_PLATFORM_LIST="$(IFS=,; echo "${RELEASE_PLATFORMS[*]}")"
+
+# image_has_platforms REF PLATFORM... succeeds when REF is a multi-arch
+# index that carries every PLATFORM. A single-arch tag fails, which is
+# what makes the build steps below re-push an amd64-only tag as multi-arch.
+image_has_platforms() {
+  local ref="$1" plats
+  shift
+  plats="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' 2>/dev/null \
+    | python3 -c 'import json,sys
+m = json.load(sys.stdin)
+print(" ".join(d["platform"]["os"] + "/" + d["platform"]["architecture"] for d in m.get("manifests", []) if d.get("platform")))' 2>/dev/null)" || return 1
+  local p
+  for p in "$@"; do
+    [[ " $plats " == *" $p "* ]] || return 1
+  done
+}
+
 # ---- 3a. operator image tag -------------------------------------
 #
 # Decide what operator image to bake into release.json. Two paths:
@@ -931,6 +962,12 @@ operator_should_build() {
   # build/backup/ counts: the kusoaddon chart inside the operator image is
   # the only thing that names the backup image.
   if ! git diff --quiet "$last"..HEAD -- operator/ build/backup/; then
+    return 0
+  fi
+  # A reused tag has to run on every platform this release claims.
+  local reuse
+  reuse="$(latest_ghcr_tag sislelabs/kuso-operator)"
+  if [[ -n "$reuse" ]] && ! image_has_platforms "${OPERATOR_IMAGE}:${reuse}" "${RELEASE_PLATFORMS[@]}"; then
     return 0
   fi
   return 1
@@ -1010,22 +1047,6 @@ if [[ "$DRY_RUN" == "1" ]]; then
 else
   python3 hack/third-party-notices.py "$NOTICES" || fail "could not collect the third-party licence notices"
 fi
-
-# image_has_platforms REF PLATFORM... succeeds when REF is a multi-arch
-# index that carries every PLATFORM. A single-arch tag fails, which is
-# what makes the build steps below re-push an amd64-only tag as multi-arch.
-image_has_platforms() {
-  local ref="$1" plats
-  shift
-  plats="$(docker buildx imagetools inspect "$ref" --format '{{json .Manifest}}' 2>/dev/null \
-    | python3 -c 'import json,sys
-m = json.load(sys.stdin)
-print(" ".join(d["platform"]["os"] + "/" + d["platform"]["architecture"] for d in m.get("manifests", []) if d.get("platform")))' 2>/dev/null)" || return 1
-  local p
-  for p in "$@"; do
-    [[ " $plats " == *" $p "* ]] || return 1
-  done
-}
 
 # ---- 4-pre. nixpacks builder image ----------------------------------
 #
@@ -1225,6 +1246,8 @@ COMMIT_FILES=(
   # The backup-image digest pin from step 4-pre.
   server-go/internal/backup/image.go
   operator/helm-charts/kusoaddon/templates/_helpers.tpl
+  # Every manifest published so far, from the version-bump step.
+  server-go/internal/platformdrift/released.json
   # The release's schema, from the tree step below.
   server-go/internal/http/handlers/backup_cp_generations_test.go
   server-go/internal/http/handlers/testdata/schema_generations
@@ -1273,29 +1296,19 @@ if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" || "${KUSO_RELEASE_COMMIT:-0}" == "
   fi
 fi
 
-# ---- 4. cross-build amd64 + push -----------------------------------
+# ---- 4. cross-build + push ------------------------------------------
 #
 # Skipped when KUSO_RELEASE_SKIP_BUILD=1 — used by `make roll` when CI
 # already built + pushed the image and we just need to flip the live
 # cluster to it.
-#
-# TODO(multi-arch): the control-plane images (server, updater, operator)
-# are built linux/amd64-only; the build-Job images above (env-detect,
-# nixpacks) are multi-arch so builds can land on arm64 workers. Adding
-# arm64 is mostly `--platform linux/amd64,linux/arm64` on each buildx
-# invocation, but it needs QEMU binfmt on the build host, roughly
-# doubles build+push wall time, and none of the images have been
-# validated on arm64. Until that happens, hack/install.sh fail-fasts
-# on non-amd64 hosts (escape hatch: KUSO_SKIP_ARCH_CHECK=1) — if you
-# ever add arm64 here, remove that installer guard in the same PR.
 
 if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
-  log "docker buildx --platform linux/amd64 → ${KUSO_RELEASE_IMAGE}:${VERSION}"
+  log "docker buildx --platform ${RELEASE_PLATFORM_LIST} → ${KUSO_RELEASE_IMAGE}:${VERSION}"
   if [[ "$DRY_RUN" == "1" ]]; then
-    dry "docker buildx build --platform linux/amd64 --push -t ${KUSO_RELEASE_IMAGE}:${VERSION} -f server-go/Dockerfile ."
+    dry "docker buildx build --platform ${RELEASE_PLATFORM_LIST} --push -t ${KUSO_RELEASE_IMAGE}:${VERSION} -f server-go/Dockerfile ."
   else
     docker buildx build \
-      --platform linux/amd64 \
+      --platform "$RELEASE_PLATFORM_LIST" \
       --push \
       -t "${KUSO_RELEASE_IMAGE}:${VERSION}" \
       -f server-go/Dockerfile \
@@ -1321,12 +1334,12 @@ UPDATER_IMAGE="${KUSO_RELEASE_UPDATER_IMAGE:-ghcr.io/sislelabs/kuso-updater}"
 if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   log "docker buildx → ${UPDATER_IMAGE}:${VERSION} (+ :latest)"
   if [[ "$DRY_RUN" == "1" ]]; then
-    dry "docker buildx build --platform linux/amd64 --push -t ${UPDATER_IMAGE}:${VERSION} -t ${UPDATER_IMAGE}:latest -f build/updater/Dockerfile build/updater"
+    dry "docker buildx build --platform ${RELEASE_PLATFORM_LIST} --push -t ${UPDATER_IMAGE}:${VERSION} -t ${UPDATER_IMAGE}:latest -f build/updater/Dockerfile build/updater"
   else
     latest_tag=()
     [[ "$RELEASE_LATEST" != "true" ]] || latest_tag=(-t "${UPDATER_IMAGE}:latest")
     docker buildx build \
-      --platform linux/amd64 \
+      --platform "$RELEASE_PLATFORM_LIST" \
       --push \
       -t "${UPDATER_IMAGE}:${VERSION}" \
       ${latest_tag[@]+"${latest_tag[@]}"} \
@@ -1344,10 +1357,10 @@ fi
 if operator_should_build && [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" ]]; then
   log "building operator image ${OPERATOR_IMAGE}:${OPERATOR_VERSION}"
   if [[ "$DRY_RUN" == "1" ]]; then
-    dry "docker buildx build --platform linux/amd64 --push -t ${OPERATOR_IMAGE}:${OPERATOR_VERSION} -f operator/Dockerfile operator"
+    dry "docker buildx build --platform ${RELEASE_PLATFORM_LIST} --push -t ${OPERATOR_IMAGE}:${OPERATOR_VERSION} -f operator/Dockerfile operator"
   else
     docker buildx build \
-      --platform linux/amd64 \
+      --platform "$RELEASE_PLATFORM_LIST" \
       --push \
       -t "${OPERATOR_IMAGE}:${OPERATOR_VERSION}" \
       -f operator/Dockerfile \
@@ -1671,6 +1684,12 @@ pin_image() {
     || fail "could not resolve the registry digest of ${ref} (got '${digest}') — refusing to publish a tag-only release.json"
   echo "${ref}@${digest}"
 }
+if [[ "$DRY_RUN" != "1" ]]; then
+  for ref in "${KUSO_RELEASE_IMAGE}:${VERSION}" "${OPERATOR_IMAGE}:${OPERATOR_VERSION}" "${UPDATER_IMAGE:-ghcr.io/sislelabs/kuso-updater}:${VERSION}"; do
+    image_has_platforms "$ref" "${RELEASE_PLATFORMS[@]}" \
+      || fail "${ref} doesn't carry ${RELEASE_PLATFORM_LIST}: nodes of the missing CPU type couldn't start it. Rebuild it without KUSO_RELEASE_SKIP_BUILD."
+  done
+fi
 SERVER_IMAGE_REF="$(pin_image "${KUSO_RELEASE_IMAGE}:${VERSION}")"
 OPERATOR_IMAGE_REF="$(pin_image "${OPERATOR_IMAGE}:${OPERATOR_VERSION}")"
 UPDATER_IMAGE_REF="$(pin_image "${UPDATER_IMAGE:-ghcr.io/sislelabs/kuso-updater}:${VERSION}")"
@@ -1696,6 +1715,9 @@ if [[ "$ALLOW_BREAKING_CRDS" == "1" ]]; then
   warn "--allow-breaking-crds: release.json marked breaking, destructive CRD migration, minServer=${MIN_SERVER}"
 fi
 
+PLATFORMS_JSON="$(printf '"%s",' "${RELEASE_PLATFORMS[@]}")"
+PLATFORMS_JSON="[${PLATFORMS_JSON%,}]"
+
 cat > "$DIST_DIR/release.json" <<EOF
 {
   "version": "${VERSION}",
@@ -1705,6 +1727,7 @@ cat > "$DIST_DIR/release.json" <<EOF
     "operator": { "image": "${OPERATOR_IMAGE_REF}" },
     "updater":  { "image": "${UPDATER_IMAGE_REF}" }
   },
+  "platforms": ${PLATFORMS_JSON},
   "crds": {
     "url": "https://github.com/${KUSO_RELEASE_REPO:-sislelabs/kuso}/releases/download/${VERSION}/crds.yaml",
     "sha256": "${CRDS_SHA256}",

@@ -77,7 +77,7 @@ func runPreviewCleanup(ctx context.Context, svc *projects.Service, logger *slog.
 // services (builds.SweepOrphanRepositories). KUSO_REGISTRY_ORPHAN_SWEEP
 // = on (default) | dryrun (log only) | off. It recovers its own panic so
 // a registry surprise can't stop the rest of the daily cleanup loop.
-func runRegistryOrphanSweep(ctx context.Context, kc *kube.Client, logger *slog.Logger) {
+func runRegistryOrphanSweep(ctx context.Context, database *db.DB, kc *kube.Client, logger *slog.Logger) {
 	defer func() {
 		if r := recover(); r != nil {
 			logger.Error("registry orphan-sweep panicked", "panic", r, "stack", string(debug.Stack()))
@@ -89,7 +89,11 @@ func runRegistryOrphanSweep(ctx context.Context, kc *kube.Client, logger *slog.L
 	}
 	c, cancel := context.WithTimeout(ctx, 15*time.Minute)
 	defer cancel()
-	res, err := builds.SweepOrphanRepositories(c, kc, builds.NewInClusterRegistryInventory(builds.RegistryHost),
+	var archive builds.ImageRecordLister
+	if database != nil {
+		archive = imageRecordsAdapter{database}
+	}
+	res, err := builds.SweepOrphanRepositories(c, kc, builds.NewInClusterRegistryInventory(builds.RegistryHost), archive,
 		mode, builds.OrphanSweepGrace, time.Now(), logger)
 	if err != nil {
 		logger.Warn("registry orphan-sweep aborted", "mode", mode, "err", err)
@@ -260,7 +264,7 @@ func runDailyCleanup(ctx context.Context, database *db.DB, logDB *db.LogDB, kc *
 			if totalOrphans > 0 {
 				logger.Info("daily-cleanup orphan helm releases pruned", "count", totalOrphans, "namespaces", len(nss))
 			}
-			runRegistryOrphanSweep(ctx, kc, logger)
+			runRegistryOrphanSweep(ctx, database, kc, logger)
 		}
 		// Build log archive prune: anything older than KUSO_BUILD_LOG_
 		// RETENTION_DAYS (default 30 — rows are ~25 KB, so this is cheap)

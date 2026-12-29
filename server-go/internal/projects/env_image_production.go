@@ -108,8 +108,8 @@ func (s *Service) productionRan(ctx context.Context, prodSvc *kube.KusoService, 
 }
 
 // runsWithProductionSecrets reports whether env reads a Secret production
-// reads, the project's shared ones, another production service's, or (an
-// env group's copy) its own copy still holding production's secret values.
+// reads, the project's shared ones, another production service's, or its
+// own copy still holding production's secret values.
 func (s *Service) runsWithProductionSecrets(ctx context.Context, project string, env, prod *kube.KusoEnvironment) (bool, error) {
 	if len(env.Spec.SharedEnvKeys) > 0 {
 		return true, nil
@@ -136,7 +136,21 @@ func (s *Service) runsWithProductionSecrets(ctx context.Context, project string,
 			return true, nil
 		}
 	}
-	if prod == nil || env.Annotations[annEnvGroupSource] == "" || prod.Spec.Service == env.Spec.Service {
+	if prod == nil {
+		return false, nil
+	}
+	if _, listed := env.Annotations[kube.AnnManagedSecrets]; listed {
+		for _, own := range kube.EnvOwnSecrets(project, env) {
+			if !reads[own] {
+				continue
+			}
+			if held, err := s.holdsProductionValues(ctx, env.Namespace, own, kube.ServiceSecretName(project, kube.ServiceShort(project, prod.Spec.Service))); held || err != nil {
+				return held, err
+			}
+		}
+		return false, nil
+	}
+	if env.Annotations[annEnvGroupSource] == "" || prod.Spec.Service == env.Spec.Service {
 		return false, nil
 	}
 	own := kube.ServiceSecretName(project, kube.ServiceShort(project, env.Spec.Service))

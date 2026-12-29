@@ -381,6 +381,7 @@ function NodeCard({
             {roleLabels(node.roles).map((r) => (
               <span key={r}>{r}</span>
             ))}
+            {node.arch && <span className="font-mono">{node.arch}</span>}
             {node.zone && <span>Zone <span className="font-mono">{node.zone}</span></span>}
             {!node.schedulable && !node.unreachable && <UncordonButton node={node.name} />}
           </div>
@@ -848,6 +849,10 @@ function NodeStats({ node }: { node: NodeSummary }) {
   const hasUsage = (node.cpuUsageMilli ?? 0) > 0 || (node.memUsageBytes ?? 0) > 0;
   const pct = (used: number, cap: number | undefined) => (cap ? Math.min(100, Math.round((used / cap) * 100)) : null);
   const diskUsed = (node.diskCapacityBytes ?? 0) - (node.diskAvailableBytes ?? 0);
+  const cpuReserved =
+    node.cpuRequestedMilli && node.cpuAllocatableMilli
+      ? `${formatCpuOf(node.cpuRequestedMilli, node.cpuAllocatableMilli)} reserved (${pct(node.cpuRequestedMilli, node.cpuAllocatableMilli)}%)`
+      : undefined;
   const reserved =
     node.memRequestedBytes && node.memAllocatableBytes
       ? `${formatBytes(node.memRequestedBytes)} of ${formatBytes(node.memAllocatableBytes)} reserved (${pct(node.memRequestedBytes, node.memAllocatableBytes)}%)`
@@ -863,6 +868,8 @@ function NodeStats({ node }: { node: NodeSummary }) {
               : formatCpu(node.cpuCapacityMilli ?? 0)
           }
           pct={hasUsage ? pct(node.cpuUsageMilli ?? 0, node.cpuCapacityMilli) : null}
+          note={cpuReserved}
+          noteTitle="CPU the pods on this node ask for. A new pod is placed only where its request fits in what is left, however little is in use."
           onClick={() => setOpenMetric("cpu")}
         />
         <Stat

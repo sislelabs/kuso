@@ -1,8 +1,10 @@
 package kube
 
 import (
+	"fmt"
 	"maps"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -68,6 +70,23 @@ func RepoURLHasCredentials(raw string) bool {
 	return StripRepoURLCredentials(raw) != raw
 }
 
+// SplitRepoURLCredentials takes the credentials out of a clone URL. user is
+// empty when the URL names none, or when what it names is the token itself
+// (https://TOKEN@host and GitHub's https://TOKEN:x-oauth-basic@host). token
+// is empty, and clean is raw, when the URL holds no credentials.
+func SplitRepoURLCredentials(raw string) (clean, user, token string) {
+	clean = StripRepoURLCredentials(raw)
+	if clean == raw {
+		return raw, "", ""
+	}
+	info := repoUserinfoRe.FindStringSubmatch(strings.TrimSpace(raw))[2]
+	user, token, _ = strings.Cut(info, ":")
+	if token == "" || token == "x-oauth-basic" {
+		return clean, "", user
+	}
+	return clean, user, token
+}
+
 // RepoURLEchoesRedacted reports whether incoming is a redacted echo of
 // stored: equal to stored minus its userinfo, under EITHER the current
 // redaction (StripRepoURLCredentials) or the blanket strip-any-userinfo
@@ -90,6 +109,81 @@ func RepoURLEchoesRedacted(stored, incoming string) bool {
 	}
 	m := repoUserinfoRe.FindStringSubmatch(stored)
 	return m != nil && m[1]+m[3] == incoming
+}
+
+var submodulePathRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*(/[A-Za-z0-9_][A-Za-z0-9._-]*)+$`)
+
+// SubmoduleRepos checks the repos a build of repoURL may fetch as private
+// submodules and returns them as "host/owner/name", sorted: whoever allowed
+// one allowed it on that host, wherever the service's repo points later. They
+// are given that way or as "owner/name", and must have the host and owner of
+// repoURL, whose clone token reads them.
+func SubmoduleRepos(repoURL string, repos []string) ([]string, error) {
+	if len(repos) > 20 {
+		return nil, fmt.Errorf("at most 20 private submodule repositories, got %d", len(repos))
+	}
+	host, own, owner := repoOwner(repoURL)
+	if owner == "" && len(repos) > 0 {
+		return nil, fmt.Errorf("private submodules need a repository on a git host")
+	}
+	var out []string
+	for _, r := range repos {
+		r = strings.TrimSuffix(strings.Trim(strings.TrimSpace(r), "/"), ".git")
+		if len(r) > len(host) && strings.EqualFold(r[:len(host)+1], host+"/") {
+			r = r[len(host)+1:]
+		}
+		if !submodulePathRe.MatchString(r) || strings.Contains(r, "..") {
+			return nil, fmt.Errorf("%q is not a repository: write owner/name", r)
+		}
+		if first, _, _ := strings.Cut(r, "/"); !strings.EqualFold(first, owner) {
+			return nil, fmt.Errorf("%s belongs to another host or owner than the service's repository (%s/%s), whose token can't read it", r, host, owner)
+		}
+		if full := host + "/" + r; !strings.EqualFold(r, own) && !slices.Contains(out, full) {
+			out = append(out, full)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// SubmodulesOf is the part of a stored list that builds of repoURL may use:
+// what was allowed on another host or for another owner is left out.
+func SubmodulesOf(repoURL string, stored []string) []string {
+	host, _, _ := repoOwner(repoURL)
+	var out []string
+	for _, r := range stored {
+		if !strings.HasPrefix(r, host+"/") {
+			continue // SubmoduleRepos would read it as one on this host
+		}
+		if ok, err := SubmoduleRepos(repoURL, []string{r}); err == nil {
+			out = append(out, ok...)
+		}
+	}
+	return out
+}
+
+// SubmodulePaths is SubmodulesOf without the host, as "owner/name".
+func SubmodulePaths(repoURL string, stored []string) []string {
+	out := SubmodulesOf(repoURL, stored)
+	for i, r := range out {
+		_, out[i], _ = strings.Cut(r, "/")
+	}
+	return out
+}
+
+// repoOwner splits repoURL's identity into its host, its path there and the
+// path's first part; all "" when it is not a repository on a host.
+func repoOwner(repoURL string) (host, path, owner string) {
+	id := RepoIdentity(repoURL)
+	if strings.HasPrefix(id, "invalid:") {
+		return "", "", ""
+	}
+	host, path, _ = strings.Cut(id, "/")
+	owner, _, ok := strings.Cut(path, "/")
+	if host == "" || !ok || owner == "" {
+		return "", "", ""
+	}
+	return host, path, owner
 }
 
 // RepoIdentity reduces a git remote to a comparable host/path key

@@ -16,6 +16,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 | Variable | Default | Effect |
 |---|---|---|
 | `KUSO_UPDATE_KILL_SWITCH` | off | `true` refuses to start any update, from the dashboard or the CLI. |
+| `KUSO_PLATFORM_DELIVERY_DISABLED` | off | `true` stops kuso-server from updating its own Deployments, CronJobs and ConfigMaps after an upgrade; they are then listed to apply by hand. An update that was already half done is still finished or put back. |
 | `KUSO_UPDATE_MIN_AGE_HOURS` | `24` | A release younger than this shows "manual upgrade required" instead of an Update button. `0` removes the wait. |
 | `KUSO_UPDATE_CHANNEL` | stable | `canary` skips the age wait. |
 | `KUSO_FORCE_LOCAL_LOGIN` | off | `true` allows password login even when it was turned off (break-glass). |
@@ -106,7 +107,7 @@ Activator variables go on `deploy/kuso-activator`. Durations use Go syntax (`90s
 
 | Variable | Default | Effect |
 |---|---|---|
-| `KUSO_RESTORE_TESTS` | on | Each night between 04:00 and 08:00 UTC kuso restores one addon's newest backup into a throwaway copy and deletes it again. `off` stops that; `anytime` doesn't wait for the night. |
+| `KUSO_RESTORE_TESTS` | unset | `anytime`: a [nightly restore test](BACKUP_RESTORE.md#nightly-restore-tests) doesn't wait for the night. Whether they run at all is a setting: `kuso backup restore-tests on`. |
 | `KUSO_BACKUP_MAX_CONCURRENT` | 8 | Scheduled addon and volume backups that run at a time. Later ones wait their turn. `0` lets them all run. |
 | `KUSO_BACKUP_SCOPED_KEYS` | on | Each project's backup pods get a temporary key limited to the project's `<project>/` prefix, minted from the storage's STS (AWS, MinIO) and renewed by kuso. `off` puts every project back on the bucket-wide key. |
 | `KUSO_BUILD_MAX_CONCURRENT` | from node CPU | Concurrent builds. Settings overrides it. |

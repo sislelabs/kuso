@@ -1,0 +1,161 @@
+{
+ "ConfigMap/kuso-buildkitd-config": [
+  "2faf6513c2724de4",
+  "429781d6996f0b35",
+  "4fc5e424b91f107e",
+  "5e56b20669558930",
+  "7e71c0751447da9c",
+  "a0c6881081752577",
+  "c84d3b7c05a304ae",
+  "dfca6a0aa13079e0",
+  "e3716ce4a02497c0",
+  "e3e2c99d5efc897a"
+ ],
+ "ConfigMap/kuso-incident-bot-config": [
+  "83af42458ae92e41"
+ ],
+ "ConfigMap/kuso-pgbouncer-config": [
+  "94faf5c6ec1d5d2d",
+  "d7c602d5cfd65f31"
+ ],
+ "ConfigMap/kuso-pkg-probe": [
+  "45505023a581996c"
+ ],
+ "ConfigMap/kuso-prometheus-config": [
+  "19ef9e941d4b97a5",
+  "298ebbb83b5705f7",
+  "2ff7ede7a4fbdc1a",
+  "6b10d5e0b0b696d6",
+  "87ecc7a943bd2e12",
+  "95987acdab2a0d71",
+  "badc5239cbab990c",
+  "bc1cf36e443de599"
+ ],
+ "CronJob/kuso-incident-agent-refresher": [
+  "0c977dfcc6ef9621",
+  "52ff9213b5491bee",
+  "53947a986ee45d72",
+  "5a2db96d29bce41c",
+  "78fe69595c3e9af4",
+  "8332c6da9e4fffff",
+  "8f8da52f70aa09de",
+  "91053e69d34fb222",
+  "9ea10d4c4c1b251a",
+  "f31733a6193ff7b7"
+ ],
+ "CronJob/kuso-postgres-backup": [
+  "0714f1ea41f76447",
+  "4571438fb28d1c0e",
+  "521a6fe36938862a",
+  "5678fb224cbbebb4",
+  "59088da74281d398",
+  "70c9bc38556d0e1e",
+  "712082d0c6608d3b",
+  "76199db26394e5f5",
+  "76e44f3f896450c7",
+  "7f91dec34927d9e9",
+  "8ec6fea7a9fd72f6",
+  "9cdb83de96524d2a",
+  "a4d35e6e0e85a692",
+  "b33d0f80ff001b40",
+  "bf1c6d68477f4667",
+  "c32b005cd1ca8d93",
+  "c65e6a5fb3b333bd",
+  "d226745c3116eb14",
+  "d9251fcbc6767f33",
+  "e07fdd070750e2c5",
+  "e0dc992b583df7f1"
+ ],
+ "CronJob/kuso-registry-gc": [
+  "0faefcf4930ad7ab",
+  "275aae55c3019e03",
+  "4830c2fa8705dcb2",
+  "4937e420c718c2fc",
+  "4f422a9993214062",
+  "585323f63a7f85a0",
+  "702cedd01d5e40c2",
+  "80d4917a68749f78",
+  "aac265c50b9d5757",
+  "bbb20441ac5fd557",
+  "c824bc010575cfad",
+  "cfc3e998339a35d2",
+  "d1ac1d985dbe5ecf",
+  "e3df8ac872bb1ca7",
+  "e9d27514915d3437"
+ ],
+ "Deployment/kuso-activator": [
+  "0085052dc28e1385",
+  "7b12e1fee65eab64",
+  "b0a00ec3b5abcca2",
+  "c6cc2a4357fa79de"
+ ],
+ "Deployment/kuso-buildkitd": [
+  "015a16bb80f539d1",
+  "06df4e3402f38866",
+  "2d18f867af789034",
+  "ad03f1b13cec2ab0",
+  "d001499e79e273b0"
+ ],
+ "Deployment/kuso-incident-bot": [
+  "106039db4ea6643d",
+  "3ada0b62ca970d3d",
+  "55948be055fd5b10",
+  "a53cd3b82e6cf54c",
+  "c7c0488cff6ab51a",
+  "ca76fc282849c047",
+  "ddc430c972e02121",
+  "fd36b04d1946f254"
+ ],
+ "Deployment/kuso-pgbouncer": [
+  "66a1defe381c4f58",
+  "745e4860028ed6c6",
+  "a98557635a042de3",
+  "aa66487aae8be426",
+  "d0119ef4028d91c2",
+  "e072e0dac6432e9a",
+  "f639df401dde7b19"
+ ],
+ "Deployment/kuso-prometheus": [
+  "03e8b0d790a763c0",
+  "1243e11619586954",
+  "1c4ec3a2ef123865",
+  "46f962fc819955c4",
+  "c72424b35a2780a1",
+  "de86cbca800b27b2",
+  "e2d61adf54d5fb1c",
+  "f471a2d4b7fcc475",
+  "fd705e1e4608e71c"
+ ],
+ "Deployment/kuso-registry": [
+  "06583b4757e02178",
+  "08b2a08b70acc206",
+  "105aa3d32babe726",
+  "3e39dcdb5bec5d70",
+  "4e1fa66d7bd2108e",
+  "927dae62c77f4364"
+ ],
+ "Deployment/kuso-server": [
+  "03156857f46e6417",
+  "07c1b26b70f8475c",
+  "1587ec2f90a8c1a4",
+  "4375f99fe64d5e87",
+  "44edb220227e1fa9",
+  "53b61175d419814f",
+  "55b01faf975c0563",
+  "588f2c566426417a",
+  "631e53804546d5c0",
+  "73067698a0ba43c4",
+  "853d8aece424cc7a",
+  "91eea987b665fd8b",
+  "95869e55a68759ad",
+  "992b4ae5ed20ed92",
+  "9fc6379b979ca748",
+  "a9c93b0329ef93ab",
+  "ac3c0edbbc2f6f7b",
+  "ae0acd139c366c89",
+  "c07a16464564f4b8",
+  "c1a7ff4a76988a9a",
+  "c5a12348e3cd0529",
+  "d3e4584ea7b2bbeb"
+ ]
+}

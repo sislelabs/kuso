@@ -63,7 +63,7 @@ var envSpecFieldClass = map[string]string{
 	"project": fieldIdentity, "service": fieldIdentity, "kind": fieldIdentity, "envScope": fieldIdentity,
 	"workloadLabels": fieldIdentity,
 
-	"disableServiceLinks": fieldPerEnv, "ephemeralStorageLimit": fieldPerEnv,
+	"disableServiceLinks": fieldPerEnv, "ephemeralStorageLimit": fieldPerEnv, "waitScript": fieldPerEnv,
 	"basicAuthSecret": fieldPerEnv, "basicAuthMarker": fieldPerEnv, "ipAllowList": fieldPerEnv,
 	"maintenance": fieldPerEnv, "branch": fieldPerEnv, "pullRequest": fieldPerEnv, "ttl": fieldPerEnv,
 	"image": fieldPerEnv, "pendingImage": fieldPerEnv, "host": fieldPerEnv, "additionalHosts": fieldPerEnv,
@@ -72,7 +72,7 @@ var envSpecFieldClass = map[string]string{
 	"autoSleep": fieldPerEnv, "activatorBypass": fieldPerEnv,
 	"minReadySeconds": fieldPerEnv, "revisionHistoryLimit": fieldPerEnv,
 
-	"runtime": fieldServiceOnly, "publicEnv": fieldServiceOnly,
+	"runtime": fieldServiceOnly, "publicEnv": fieldServiceOnly, "stopGraceSeconds": fieldServiceOnly,
 
 	"envVars": fieldVars, "envOverrides": fieldVars, "envFromSecrets": fieldVars,
 
@@ -136,6 +136,7 @@ func computeEnvSpec(svc *kube.KusoService, env *kube.KusoEnvironment, in envSpec
 		spec.Healthcheck = svc.Spec.Healthcheck
 		spec.TCPLiveness = svc.Spec.TCPLiveness
 	}
+	spec.StopGraceSeconds = svc.Spec.StopGraceSeconds
 	if !keep(OverrideSecurityContext) {
 		spec.SecurityContext = svc.Spec.SecurityContext
 	}

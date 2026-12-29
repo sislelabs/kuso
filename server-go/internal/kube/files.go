@@ -40,18 +40,43 @@ type KusoEnvFile struct {
 // variables, so a file never reaches a Secret the environment doesn't. A
 // file whose key is in neither is left out.
 func (c *Client) EnvFiles(ctx context.Context, ns, project, service, env string, files []KusoFile, mounted []string) ([]KusoEnvFile, error) {
-	if len(files) == 0 {
-		return nil, nil
-	}
 	short := ServiceShort(project, service)
 	if env == "" {
 		env = "production"
 	}
 	from := []string{EnvScopeSecretName(project, short, env), ServiceSecretName(project, short)}
+	return c.filesFrom(ctx, ns, ServiceSecretName(project, short), from, files, mounted)
+}
+
+// FilesOfEnv is EnvFiles for an env CR: the Secrets are the ones it lists as
+// its own, the last of which wins.
+func (c *Client) FilesOfEnv(ctx context.Context, ns, project, service string, env *KusoEnvironment, files []KusoFile) ([]KusoEnvFile, error) {
+	if _, listed := env.Annotations[AnnManagedSecrets]; !listed {
+		return c.EnvFiles(ctx, ns, project, service, env.Labels[LabelEnv], files, env.Spec.EnvFromSecrets)
+	}
+	env, err := c.WithOwnedSecrets(ctx, ns, project, env)
+	if err != nil {
+		return nil, err
+	}
+	from := EnvManagedSecrets(project, env)
+	slices.Reverse(from)
+	var unread string
+	if len(from) > 0 {
+		unread = from[0]
+	}
+	return c.filesFrom(ctx, ns, unread, from, files, env.Spec.EnvFromSecrets)
+}
+
+// filesFrom reads each secret file from the first of from that holds its
+// key. Without a clientset every key counts as held by unread.
+func (c *Client) filesFrom(ctx context.Context, ns, unread string, from []string, files []KusoFile, mounted []string) ([]KusoEnvFile, error) {
+	if len(files) == 0 {
+		return nil, nil
+	}
 	keys := map[string]map[string]bool{}
 	has := func(secret, key string) (bool, error) {
 		if c.Clientset == nil {
-			return secret == ServiceSecretName(project, short), nil
+			return secret == unread, nil
 		}
 		held, read := keys[secret]
 		if !read {

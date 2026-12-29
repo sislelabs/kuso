@@ -128,9 +128,8 @@ func (h *BackupsHandler) downloadPostgres(ctx context.Context, w http.ResponseWr
 		return
 	}
 
-	cmd := exec.CommandContext(ctx, pgDump,
+	cmd := pgCommand(ctx, pgDump, dsn,
 		"--format=plain", "--no-owner", "--no-acl", "--clean", "--if-exists",
-		dsn,
 	)
 	h.streamGzipCommand(ctx, w, cmd, fmt.Sprintf("%s-%s-%s.sql.gz", project, addon, stamp), project, addon)
 }

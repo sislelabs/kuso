@@ -106,8 +106,13 @@ func TestAdd_RefreshesEnvSecrets(t *testing.T) {
 		seedEnv("alpha", "web", "production", "alpha-web-production"),
 	)
 
+	told := 0
+	s.MountsChanged = func(context.Context, string) error { told++; return nil }
 	if _, err := s.Add(context.Background(), "alpha", CreateAddonRequest{Name: "pg", Kind: "postgres"}); err != nil {
 		t.Fatalf("Add: %v", err)
+	}
+	if told == 0 {
+		t.Error("what copies its mounts from the envs was not told")
 	}
 
 	envCR, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-production")
@@ -270,8 +275,13 @@ func TestDelete_RefreshesEnvSecrets(t *testing.T) {
 		seedEnv("alpha", "web", "production", "alpha-web-production"),
 	)
 
+	told := 0
+	s.MountsChanged = func(context.Context, string) error { told++; return nil }
 	if err := s.Delete(context.Background(), "alpha", "pg"); err != nil {
 		t.Fatalf("Delete: %v", err)
+	}
+	if told == 0 {
+		t.Error("what copies its mounts from the envs was not told")
 	}
 	envCR, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-production")
 	if err != nil {

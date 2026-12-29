@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -50,27 +51,57 @@ func TestRestoreTestNode_LeavesRoom(t *testing.T) {
 	const gi = int64(1 << 30)
 	node := func(name string, cordoned bool) corev1.Node {
 		return corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: corev1.NodeSpec{Unschedulable: cordoned},
-			Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}}}
+			Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}},
+				Allocatable: corev1.ResourceList{"cpu": resource.MustParse("2"), "memory": resource.MustParse("8Gi")}}}
 	}
 	at := time.Now()
 	nodes := []corev1.Node{node("a", false), node("b", false), node("cordoned", true), node("unmeasured", false)}
-	metrics := []db.NodeMetric{
-		{Node: "a", Ts: at, DiskAvailBytes: 40 * gi, DiskCapacityBytes: 100 * gi},
-		{Node: "b", Ts: at, DiskAvailBytes: 60 * gi, DiskCapacityBytes: 200 * gi},
-		{Node: "b", Ts: at.Add(-time.Minute), DiskAvailBytes: 190 * gi, DiskCapacityBytes: 200 * gi},
-		{Node: "cordoned", Ts: at, DiskAvailBytes: 190 * gi, DiskCapacityBytes: 200 * gi},
+	metric := func(node string, ago time.Duration, avail, disk, mem int64) db.NodeMetric {
+		return db.NodeMetric{Node: node, Ts: at.Add(-ago), DiskAvailBytes: avail * gi, DiskCapacityBytes: disk * gi, MemUsedBytes: mem * gi, MemCapacityBytes: 8 * gi}
 	}
+	metrics := []db.NodeMetric{
+		metric("a", 0, 40, 100, 3), metric("b", 0, 60, 200, 5), metric("b", time.Minute, 190, 200, 1), metric("cordoned", 0, 190, 200, 1),
+	}
+	reserved := map[string]kube.PodRequests{"a": {CPUMilli: 1500, MemBytes: 5 * gi}, "b": {CPUMilli: 1000, MemBytes: 4 * gi}}
+	onA, onB := &kube.KusoPlacement{Nodes: []string{"a"}}, &kube.KusoPlacement{Nodes: []string{"b"}}
 	for _, c := range []struct {
-		need int64
-		p    *kube.KusoPlacement
-		want string
+		name       string
+		load       nodeLoad
+		p          *kube.KusoPlacement
+		want, skip string
 	}{
-		{10 * gi, nil, "b"},
-		{20*gi + 1, nil, ""}, // both would pass 80%
-		{10 * gi, &kube.KusoPlacement{Nodes: []string{"a"}}, "a"},
+		{"most free disk", nodeLoad{10 * gi, 250, gi, 2 * gi}, nil, "b", ""},
+		{"placement", nodeLoad{10 * gi, 250, gi, 2 * gi}, onA, "a", ""},
+		{"disk", nodeLoad{20*gi + 1, 250, gi, 2 * gi}, nil, "", "of disk"},
+		{"only a has the memory", nodeLoad{10 * gi, 250, gi, 4 * gi}, nil, "a", ""},
+		{"only b has the CPU", nodeLoad{10 * gi, 500, gi, 2 * gi}, nil, "b", ""},
+		{"reserved CPU", nodeLoad{10 * gi, 500, gi, 2 * gi}, onA, "", "reserves 500m CPU, 1500m of 2000m"},
+		{"reserved memory", nodeLoad{10 * gi, 100, 4 * gi, 4 * gi}, onA, "", "reserves 4096.0 MB of memory"},
+		{"memory in use", nodeLoad{10 * gi, 100, gi, 4 * gi}, onB, "", "may use 4096.0 MB"},
+		{"unmeasured", nodeLoad{gi, 1, 1, 1}, &kube.KusoPlacement{Nodes: []string{"unmeasured"}}, "", "isn't known"},
+		{"cordoned", nodeLoad{gi, 1, 1, 1}, &kube.KusoPlacement{Nodes: []string{"cordoned"}}, "", "no ready node"},
 	} {
-		if got := restoreTestNode(nodes, metrics, c.p, c.need); got != c.want {
-			t.Errorf("need %d Gi, placement %+v: %q, want %q", c.need/gi, c.p, got, c.want)
+		got, skip := restoreTestNode(nodes, metrics, reserved, c.p, c.load)
+		if got != c.want || !strings.Contains(skip, c.skip) || (skip == "") != (c.skip == "") {
+			t.Errorf("%s: node %q, skipped for %q; want %q, %q", c.name, got, skip, c.want, c.skip)
+		}
+	}
+}
+
+// What the chart gives an addon of each size.
+func TestCopyLoad(t *testing.T) {
+	const mi = int64(1 << 20)
+	for _, c := range []struct {
+		kind, size string
+		res        map[string]any
+		want       nodeLoad
+	}{
+		{"redis", "tiny", nil, nodeLoad{1, 50, 96 * mi, 1024 * mi}},
+		{"mysql", "large", nil, nodeLoad{1, 500, 1024 * mi, 4096 * mi}},
+		{"mysql", "", map[string]any{"requests": map[string]any{"cpu": "1", "memory": "2Gi"}, "limits": map[string]any{"memory": "3Gi"}}, nodeLoad{1, 1000, 2048 * mi, 3072 * mi}},
+	} {
+		if got := copyLoad(c.kind, c.size, c.res, 1); got != c.want {
+			t.Errorf("%s %s: %+v, want %+v", c.kind, c.size, got, c.want)
 		}
 	}
 }
@@ -124,10 +155,11 @@ func TestRestoreTester_RestoresIntoACopyAndDeletesIt(t *testing.T) {
 	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
 		kube.GVRAddons: "KusoAddonList", kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList",
 		kube.GVREnvironments: "KusoEnvironmentList", kube.GVRCrons: "KusoCronList", addons.GVRCNPGCluster: "ClusterList",
+		kube.GVRKuso: "KusoList", kube.GVRBuilds: "KusoBuildList", kube.GVRRuns: "KusoRunList", // the cache lists these too
 	})
 	labels := map[string]string{kube.LabelProject: "shop"}
 	src := &kube.KusoAddon{ObjectMeta: metav1.ObjectMeta{Name: "shop-cache", Namespace: "kuso", Labels: labels},
-		Spec: kube.KusoAddonSpec{Project: "shop", Kind: "redis", HA: true, Size: "small"}}
+		Spec: kube.KusoAddonSpec{Project: "shop", Kind: "redis", HA: true, Size: "small", Backup: &kube.KusoBackup{Schedule: "0 3 * * *"}}}
 	for gvr, u := range map[schema.GroupVersionResource]*unstructured.Unstructured{
 		kube.GVRProjects: obj(kube.GVRProjects, "KusoProject", &kube.KusoProject{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "kuso"}}),
 		kube.GVRAddons:   obj(kube.GVRAddons, "KusoAddon", src),
@@ -136,10 +168,18 @@ func TestRestoreTester_RestoresIntoACopyAndDeletesIt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cs := fake.NewClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1"},
-		Status: corev1.NodeStatus{Capacity: corev1.ResourceList{"cpu": resource.MustParse("4")}, Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}}})
+	night := time.Date(2026, 12, 29, 5, 0, 0, 0, time.UTC)
+	cs := fake.NewClientset(&batchv1.CronJob{ObjectMeta: metav1.ObjectMeta{Name: "shop-cache-backup", Namespace: "kuso", Labels: labels},
+		Status: batchv1.CronJobStatus{LastSuccessfulTime: &metav1.Time{Time: night.Add(-2 * time.Hour)}}}, &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1"},
+		Status: corev1.NodeStatus{Allocatable: corev1.ResourceList{"cpu": resource.MustParse("4"), "memory": resource.MustParse("8Gi")}, Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}}})
 	k := &kube.Client{Clientset: cs, Dynamic: dyn}
-	if err := d.InsertNodeMetric(ctx, db.NodeMetric{Node: "n1", Ts: time.Now(), DiskAvailBytes: 90 << 30, DiskCapacityBytes: 100 << 30}); err != nil {
+	k.Cache = kube.NewCache(k)
+	k.Cache.Start()
+	t.Cleanup(k.Cache.Stop)
+	if !k.Cache.WaitForSync(ctx) {
+		t.Fatal("cache never synced")
+	}
+	if err := d.InsertNodeMetric(ctx, db.NodeMetric{Node: "n1", Ts: time.Now(), DiskAvailBytes: 90 << 30, DiskCapacityBytes: 100 << 30, MemUsedBytes: 1 << 30, MemCapacityBytes: 8 << 30}); err != nil {
 		t.Fatal(err)
 	}
 	svc := addons.New(k, "kuso")
@@ -155,8 +195,20 @@ func TestRestoreTester_RestoresIntoACopyAndDeletesIt(t *testing.T) {
 			return "the-job", nil
 		},
 	}
-	if started, err := s.start(ctx, backuphealth.AddonBackupStatus{Project: "shop", Addon: "shop-cache"}); err != nil || !started {
-		t.Fatalf("start = %v, %v", started, err)
+	// Off until somebody turns it on, also on an upgraded instance.
+	s.now = func() time.Time { return night }
+	s.sizesRead = s.now()
+	if err := s.tick(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := d.LatestRestoreTests(ctx); err != nil || len(l) != 0 {
+		t.Fatalf("a test ran without being turned on: %+v, %v", l, err)
+	}
+	if err := d.SetRestoreTests(ctx, true, "ada"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.tick(ctx); err != nil {
+		t.Fatal(err)
 	}
 	running := func() db.RestoreTest {
 		t.Helper()

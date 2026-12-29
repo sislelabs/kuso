@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -25,6 +26,7 @@ import (
 	"kuso/server/internal/auth"
 	"kuso/server/internal/backuphealth"
 	"kuso/server/internal/backupjobs"
+	"kuso/server/internal/cost"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/placement"
@@ -34,17 +36,17 @@ import (
 // RestoreTester restores one addon's newest backup a night into a throwaway
 // addon of the same kind and deletes that again. A backup Job that ended well
 // only proves a file was uploaded. It goes through the same restore a person
-// starts, so every kind that has backups is covered.
+// starts, so every kind that has backups is covered. An admin has to turn it on.
 type RestoreTester struct {
 	Backups *BackupsHandler
 	Logger  *slog.Logger
-	// Off starts no new tests; one under way is still finished.
-	Off bool
 	// AnyHour doesn't wait for the night; still one test a day.
 	AnyHour bool
 
 	now       func() time.Time
 	sizesRead time.Time
+	// skipped is what SetRestoreTestSkips stored last.
+	skipped []db.RestoreTestSkip
 	// list and restore replace the backup handlers in tests.
 	list    func(ctx context.Context, project, addon string) ([]BackupObject, error)
 	restore func(ctx context.Context, project, addon string, req RestoreRequest) (job string, err error)
@@ -59,6 +61,9 @@ const (
 	// restoreTestCopyWait bounds how long the copy may take to start.
 	restoreTestCopyWait = time.Hour
 	restoreTestMaxDisk  = 0.8
+	// restoreTestMaxLoad: how full a node may get, of what its pods reserve
+	// and of the memory in use. The same line as memReservedPct.
+	restoreTestMaxLoad = 0.9
 )
 
 // Run works until ctx ends. Leader-only.
@@ -101,19 +106,37 @@ func (s *RestoreTester) tick(ctx context.Context) error {
 	}
 	h := now().UTC().Hour()
 	night := h >= restoreTestFromHour && h < restoreTestToHour
-	if s.Off || !night && !s.AnyHour || ranTonight(latest, now()) {
+	if !night && !s.AnyHour || ranTonight(latest, now()) {
 		return nil
+	}
+	if on, err := s.Backups.DB.RestoreTestsOn(ctx); err != nil || !on {
+		return err
 	}
 	if err := s.sweep(ctx); err != nil {
 		return err
 	}
 	rows, _ := backuphealth.ComputeAddons(ctx, s.Backups.Kube, s.Backups.Namespace)
+	skipped := []db.RestoreTestSkip{}
 	for _, r := range restoreTestOrder(rows, latest, now()) {
-		if started, err := s.start(ctx, r); started || err != nil {
+		started, skip, err := s.start(ctx, r)
+		if err != nil {
 			return err
 		}
+		if skip != "" {
+			skipped = append(skipped, db.RestoreTestSkip{Project: r.Project, Addon: r.Addon, Reason: skip})
+		}
+		if started {
+			break
+		}
 	}
-	return nil
+	if s.skipped != nil && slices.Equal(skipped, s.skipped) {
+		return nil
+	}
+	for _, k := range skipped {
+		s.Logger.Info("restore test skipped", "addon", k.Addon, "reason", k.Reason)
+	}
+	s.skipped = skipped
+	return s.Backups.DB.SetRestoreTestSkips(ctx, skipped)
 }
 
 // ranTonight reports a test that got as far as making a copy. One that
@@ -146,43 +169,40 @@ func hasBackup(r backuphealth.AddonBackupStatus) bool {
 }
 
 // start begins testing r's newest backup. started is false when this addon
-// can't be tested now and the next may have its turn.
-func (s *RestoreTester) start(ctx context.Context, r backuphealth.AddonBackupStatus) (started bool, err error) {
+// can't be tested now and the next may have its turn; skip says why when
+// somebody can do something about it.
+func (s *RestoreTester) start(ctx context.Context, r backuphealth.AddonBackupStatus) (started bool, skip string, err error) {
 	h := s.Backups
 	if _, err := h.Kube.GetKusoProject(ctx, h.Namespace, r.Project); apierrors.IsNotFound(err) {
-		return false, nil // the shared Postgres server: its tenants are tested
+		return false, "", nil // the shared Postgres server: its tenants are tested
 	}
 	src, ns, err := h.ownedAddon(ctx, r.Project, r.Addon)
 	if errors.Is(err, addons.ErrNotFound) {
-		return false, nil
+		return false, "", nil
 	}
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	t := db.RestoreTest{Project: r.Project, Addon: src.Name, Namespace: ns}
 	items, err := s.listBackups(ctx, r.Project, r.Addon)
 	if err != nil {
-		return false, err
+		return false, "", err
 	}
 	if items = primaryBackups(items); len(items) == 0 {
-		return false, nil
+		return false, "", nil
 	}
 	b := items[0]
 	t.Key = b.Key
 	need, storage := restoreTestSize(src, b.Size)
-	node, err := s.node(ctx, src.Spec.Placement, need)
-	if err != nil {
-		return false, err
-	}
-	if node == "" {
-		s.Logger.Info("restore test: no node has room for a copy", "addon", src.Name, "needBytes", need)
-		return false, nil
+	sp := src.Spec
+	node, skip, err := s.node(ctx, sp.Placement, copyLoad(sp.Kind, sp.Size, sp.Resources, need))
+	if err != nil || node == "" {
+		return false, skip, err
 	}
 	if t.ID, err = h.DB.StartRestoreTest(ctx, t); err != nil {
-		return false, err
+		return false, "", err
 	}
 	name := "rt" + strconv.FormatInt(t.ID, 10)
-	sp := src.Spec
 	_, err = h.Addons.Add(ctx, t.Project, addons.CreateAddonRequest{
 		Name: name, Kind: sp.Kind, Version: sp.Version, Variant: sp.Variant, Database: sp.Database,
 		Size: sp.Size, Resources: sp.Resources, StorageSize: storage,
@@ -193,11 +213,11 @@ func (s *RestoreTester) start(ctx context.Context, r backuphealth.AddonBackupSta
 		ExtraLabels:  map[string]string{kube.LabelEnv: kube.RehearsalScope, kube.LabelRestoreTest: strconv.FormatInt(t.ID, 10)},
 	})
 	if err != nil {
-		return false, s.finish(ctx, &t, db.RestoreTestError, "couldn't create a copy to restore into: "+err.Error())
+		return false, "", s.finish(ctx, &t, db.RestoreTestError, "couldn't create a copy to restore into: "+err.Error())
 	}
 	t.Copy, t.Status = name, db.RestoreTestRunning
 	s.Logger.Info("restore test started", "addon", src.Name, "key", t.Key, "copy", name, "node", node)
-	return true, h.DB.SaveRestoreTest(ctx, t)
+	return true, "", h.DB.SaveRestoreTest(ctx, t)
 }
 
 // advance moves a running test one step.
@@ -309,7 +329,7 @@ func (s *RestoreTester) startRestore(ctx context.Context, project, addon string,
 }
 
 // perBucketKeyRe is the snapshot of one of an s3 addon's further buckets.
-var perBucketKeyRe = regexp.MustCompile(`/\d{8}T\d{6}Z\.bucket-[^/]*/$`)
+var perBucketKeyRe = regexp.MustCompile(`/(?:\.snap-)?\d{8}T\d{6}Z\.bucket-[^/]*/$`)
 
 // primaryBackups keeps the ones a schedule or a person made, of the whole
 // addon where there are also some per database or bucket. A database on the
@@ -340,36 +360,92 @@ func restoreTestSize(src *kube.KusoAddon, backupBytes int64) (need int64, storag
 	return need, src.Spec.StorageSize
 }
 
-func (s *RestoreTester) node(ctx context.Context, p *kube.KusoPlacement, need int64) (string, error) {
+// nodeLoad is what a copy adds to the node it runs on.
+type nodeLoad struct {
+	disk     int64
+	cpuMilli int64 // reserved
+	memory   int64 // reserved
+	memLimit int64 // may use
+}
+
+// copyLoad is the load of a single-node addon of that size. One without
+// limits of its own gets the chart's, where the memory limit is four times the
+// request and at least 1Gi.
+func copyLoad(kind, size string, resources map[string]any, disk int64) nodeLoad {
+	u := cost.AddonShape(kind, size, false, "", resources)
+	l := nodeLoad{disk: disk, cpuMilli: u.CPUMilli, memory: u.MemBytes, memLimit: max(4*u.MemBytes, 1<<30)}
+	if resources != nil {
+		_, limit := cost.Requests(map[string]any{"limits": resources["limits"]})
+		l.memLimit = max(limit, u.MemBytes)
+	}
+	return l
+}
+
+func (s *RestoreTester) node(ctx context.Context, p *kube.KusoPlacement, load nodeLoad) (node, skip string, err error) {
 	nodes, err := s.Backups.Kube.Clientset.CoreV1().Nodes().List(ctx, metav1.ListOptions{})
 	if err != nil {
-		return "", fmt.Errorf("list nodes: %w", err)
+		return "", "", fmt.Errorf("list nodes: %w", err)
 	}
 	metrics, err := s.Backups.DB.ListNodeMetricsSince(ctx, time.Now().Add(-30*time.Minute))
 	if err != nil {
-		return "", fmt.Errorf("read node metrics: %w", err)
+		return "", "", fmt.Errorf("read node metrics: %w", err)
 	}
-	return restoreTestNode(nodes.Items, metrics, p, need), nil
+	reserved, ok := s.Backups.Kube.Cache.PodRequestsByNode()
+	if !ok {
+		return "", "", errors.New("the pod cache isn't ready, so what the nodes have free is unknown")
+	}
+	node, skip = restoreTestNode(nodes.Items, metrics, reserved, p, load)
+	return node, skip, nil
 }
 
 // restoreTestNode picks the node the source may run on with the most free
-// disk, "" when need would fill every one of them past restoreTestMaxDisk.
-func restoreTestNode(nodes []corev1.Node, metrics []db.NodeMetric, p *kube.KusoPlacement, need int64) string {
+// disk where the copy fits: its disk, what it reserves next to what is
+// reserved, and what it may use of the memory that is free. "" and why when it
+// fits on none.
+func restoreTestNode(nodes []corev1.Node, metrics []db.NodeMetric, reserved map[string]kube.PodRequests, p *kube.KusoPlacement, load nodeLoad) (node, skip string) {
 	newest := map[string]db.NodeMetric{}
 	for _, m := range metrics {
 		if m.Ts.After(newest[m.Node].Ts) {
 			newest[m.Node] = m
 		}
 	}
-	best, free := "", int64(0)
+	over := func(used, add, capacity int64, share float64) bool {
+		return float64(used+add) > share*float64(capacity)
+	}
+	free, full := int64(-1), []string{}
 	for i := range nodes {
-		m := newest[nodes[i].Name]
-		used := float64(m.DiskCapacityBytes - m.DiskAvailBytes + need)
-		if m.DiskAvailBytes > free && used <= restoreTestMaxDisk*float64(m.DiskCapacityBytes) && placement.MatchesSchedulable(p, &nodes[i]) {
-			best, free = nodes[i].Name, m.DiskAvailBytes
+		n := &nodes[i]
+		if !placement.MatchesSchedulable(p, n) {
+			continue
+		}
+		m, res := newest[n.Name], reserved[n.Name]
+		cpu, mem := n.Status.Allocatable.Cpu().MilliValue(), n.Status.Allocatable.Memory().Value()
+		why := ""
+		switch {
+		case m.DiskCapacityBytes == 0 || m.MemCapacityBytes == 0:
+			why = "its disk and memory use isn't known"
+		case over(m.DiskCapacityBytes-m.DiskAvailBytes, load.disk, m.DiskCapacityBytes, restoreTestMaxDisk):
+			why = fmt.Sprintf("the copy may need %s of disk, %s is free", mbText(load.disk), mbText(m.DiskAvailBytes))
+		case over(res.CPUMilli, load.cpuMilli, cpu, restoreTestMaxLoad):
+			why = fmt.Sprintf("the copy reserves %dm CPU, %dm of %dm are taken", load.cpuMilli, res.CPUMilli, cpu)
+		case over(res.MemBytes, load.memory, mem, restoreTestMaxLoad):
+			why = fmt.Sprintf("the copy reserves %s of memory, %s of %s is taken", mbText(load.memory), mbText(res.MemBytes), mbText(mem))
+		case over(m.MemUsedBytes, load.memLimit, m.MemCapacityBytes, restoreTestMaxLoad):
+			why = fmt.Sprintf("the copy may use %s of memory, %s of %s is in use", mbText(load.memLimit), mbText(m.MemUsedBytes), mbText(m.MemCapacityBytes))
+		}
+		if why != "" {
+			full = append(full, n.Name+": "+why)
+		} else if m.DiskAvailBytes > free {
+			node, free = n.Name, m.DiskAvailBytes
 		}
 	}
-	return best
+	switch {
+	case node != "":
+		return node, ""
+	case len(full) == 0:
+		return "", "no ready node matches its placement"
+	}
+	return "", strings.Join(full, "; ")
 }
 
 // call runs one of the backup handlers as the server itself.

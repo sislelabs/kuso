@@ -18,7 +18,9 @@
 
 # ---- 1. web-build --------------------------------------------------------
 
-FROM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS web-build
+# The web and Go stages run on the build machine and cross-compile, so a
+# second platform adds one `go build`, not an emulated toolchain.
+FROM --platform=$BUILDPLATFORM node:24-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS web-build
 WORKDIR /web
 
 # Copy package metadata first so the install caches across SPA edits
@@ -47,7 +49,7 @@ RUN --mount=type=cache,target=/web/.next/cache \
 
 # ---- 2. go build ---------------------------------------------------------
 
-FROM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS build
+FROM --platform=$BUILDPLATFORM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS build
 ARG VERSION=v0.2.0-dev
 
 # server-go/go.mod has `replace` directives pointing at the in-repo
@@ -83,6 +85,8 @@ COPY server-go/ /workspace/server-go/
 # Replace the placeholder web/dist with the real SPA bundle.
 COPY --from=web-build /tmp/dist /workspace/server-go/internal/web/dist
 
+ARG TARGETARCH
+
 # CGO_ENABLED=0 + -trimpath gives a fully static, reproducible binary
 # that runs in a `scratch` rootfs.
 #
@@ -92,7 +96,7 @@ COPY --from=web-build /tmp/dist /workspace/server-go/internal/web/dist
 # stomp each other.
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=linux \
+    CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH \
     go build \
       -trimpath \
       -ldflags="-s -w" \

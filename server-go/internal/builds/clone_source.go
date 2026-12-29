@@ -57,8 +57,13 @@ func (s *Service) CloneSource(ctx context.Context, project, service string) (Clo
 		out.User = "oauth2"
 	}
 	if svc.Spec.Repo != nil && svc.Spec.Repo.TokenSecret != "" {
-		if out.Token, err = s.readRepoToken(ctx, ns, svc.Spec.Repo.TokenSecret); err != nil {
+		login, err := s.readRepoLogin(ctx, ns, svc.Spec.Repo.TokenSecret)
+		if err != nil {
 			return CloneSource{}, err
+		}
+		out.Token = login.Token
+		if login.User != "" {
+			out.User = login.User
 		}
 	}
 	owner, repo := splitGithubURL(out.URL)
@@ -79,6 +84,7 @@ func (s *Service) CloneSource(ctx context.Context, project, service string) (Clo
 	if !ok {
 		return CloneSource{}, fmt.Errorf("mint clone token: cannot scope a token to %s/%s", owner, repo)
 	}
+	out.User = "x-access-token"
 	if out.Token, err = rs.MintRepoScopedToken(ctx, id, owner, repo); err != nil {
 		return CloneSource{}, fmt.Errorf("mint repo-scoped token: %w", err)
 	}

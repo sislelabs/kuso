@@ -398,8 +398,9 @@ type s3SnapshotLister interface {
 	s3ObjectHeader
 }
 
-// listS3Snapshots lists an s3 addon's snapshots: one row per <stamp>/ or
-// <stamp>.bucket-<name>/ prefix, keyed by that prefix (restore accepts
+// listS3Snapshots lists an s3 addon's snapshots: one row per .snap-<stamp>/ or
+// .snap-<stamp>.bucket-<name>/ prefix (without ".snap-" a full copy from
+// before they shared objects), keyed by that prefix (restore accepts
 // it), newest first, plus the total. Listing objects instead filled the
 // capped response with the newest snapshot's files (BLOB-3). A prefix
 // without its manifest is a run that failed partway (every completed run
@@ -435,7 +436,12 @@ func listS3Snapshots(ctx context.Context, cli s3SnapshotLister, bucket, prefix s
 			items = append(items, obj)
 		}
 	}
-	sort.Slice(items, func(i, j int) bool { return items[i].Key > items[j].Key })
+	sort.Slice(items, func(i, j int) bool {
+		if !items[i].When.Equal(items[j].When) {
+			return items[i].When.After(items[j].When)
+		}
+		return items[i].Key > items[j].Key
+	})
 	total := len(items)
 	if len(items) > limit {
 		items = items[:limit]

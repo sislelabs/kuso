@@ -459,8 +459,8 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 				} `json:"repo"`
 			} `json:"patch"`
 		}
-		if json.Unmarshal(rev.Snapshot, &snap) == nil && snap.Patch.Repo != nil {
-			if !h.requireRepoBound(ctx, w, rev.Project, []string{snap.Patch.Repo.URL}, []int64{snap.Patch.Repo.InstallationID}) {
+		if json.Unmarshal(rev.Snapshot, &snap) == nil {
+			if snap.Patch.Repo != nil && !h.requireRepoBound(ctx, w, rev.Project, []string{snap.Patch.Repo.URL}, []int64{snap.Patch.Repo.InstallationID}) {
 				return
 			}
 		}
@@ -671,8 +671,8 @@ func (h *ProjectsHandler) undoConfig(ctx context.Context, w http.ResponseWriter,
 			} `json:"repo"`
 		} `json:"patch"`
 	}
-	if json.Unmarshal(snap, &repo) == nil && repo.Patch.Repo != nil {
-		if !h.requireRepoBound(ctx, w, rev.Project, []string{repo.Patch.Repo.URL}, []int64{repo.Patch.Repo.InstallationID}) {
+	if json.Unmarshal(snap, &repo) == nil {
+		if repo.Patch.Repo != nil && !h.requireRepoBound(ctx, w, rev.Project, []string{repo.Patch.Repo.URL}, []int64{repo.Patch.Repo.InstallationID}) {
 			return
 		}
 	}

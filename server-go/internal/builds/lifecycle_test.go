@@ -334,3 +334,19 @@ func TestCancelBuildsForRepoRef_OnlyThatRepo(t *testing.T) {
 		}
 	}
 }
+
+// Cancelling blanks the image tag, which a release retry needs.
+func TestCancel_LeavesAReleaseFailedBuildRetryable(t *testing.T) {
+	t.Parallel()
+	b := &kube.KusoBuild{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-1", Namespace: "kuso", Annotations: map[string]string{annPhase: "release-failed"}},
+		Spec:       kube.KusoBuildSpec{Project: "alpha", Service: "alpha-web", Image: &kube.KusoImage{Repository: "reg/alpha/web", Tag: "abc"}},
+	}
+	s := fakeService(t, seedBuild(b))
+	if err := s.Cancel(context.Background(), "alpha", "web", "alpha-web-1"); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("err = %v, want ErrInvalid", err)
+	}
+	if got, _ := s.Kube.GetKusoBuild(context.Background(), "kuso", "alpha-web-1"); got.Spec.Image.Tag != "abc" {
+		t.Errorf("image tag = %q, want it kept", got.Spec.Image.Tag)
+	}
+}

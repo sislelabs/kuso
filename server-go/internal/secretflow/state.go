@@ -293,6 +293,9 @@ func (s *state) serviceWorkload(svc *kube.KusoService) (Workload, error) {
 		projects.ExecFieldRelease:     releaseCmd(sp.Release),
 		projects.ExecFieldFromService: sp.FromService,
 	}}
+	if sp.Repo != nil {
+		w.Code[projects.ExecFieldSubmodules] = strings.Join(sp.Repo.PrivateSubmodules, " ")
+	}
 	if sp.Image != nil && sp.Image.Repository != "" {
 		w.Code[projects.ExecFieldImage] = sp.Image.Repository + ":" + sp.Image.Tag
 	}
@@ -825,7 +828,9 @@ func (s *state) filesFrom(name string, changed map[string]bool) bool {
 			if s.envs[j].Spec.Service != svc.Name {
 				continue
 			}
-			if scope := s.envs[j].Labels[kube.LabelEnv]; scope != "" {
+			if _, listed := s.envs[j].Annotations[kube.AnnManagedSecrets]; listed {
+				sources = append(sources, kube.EnvOwnSecrets(s.project, &s.envs[j])...)
+			} else if scope := s.envs[j].Labels[kube.LabelEnv]; scope != "" {
 				sources = append(sources, kube.EnvScopeSecretName(s.project, short, scope))
 			}
 		}

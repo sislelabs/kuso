@@ -251,6 +251,31 @@ All keys land in the `kuso.sislelabs.com/` namespace on the joined
 node so the placement matcher in
 `internal/placement.Matches` works without changes.
 
+## Mixing amd64 and arm64 nodes
+
+A cluster can hold both. kuso builds an app for one CPU type and starts it only on nodes of
+that type:
+
+- **Images kuso builds** come out for the CPU of the node that builds them. kuso picks a
+  build node like the ones the service already runs on. A service that has never run
+  follows its placement, then the control plane. To move a service to the other CPU, place
+  it there (`kuso project service placement set …`) and redeploy it.
+- **Images you bring** run wherever their registry says they can. An image that fits none of
+  your nodes is refused when you set it, with both CPU types named.
+- **No build node for that CPU** fails the build with the fix in the message: label one with
+  `kuso node label set <node> build-daemon=on`.
+- **Volumes** keep a service on its current CPU type. Move the data first if you want to
+  change it.
+- **Postgres with PostGIS** is published for amd64 only, so it needs an amd64 node.
+
+Apps deployed before kuso recorded CPU types are not restarted when you add the first node of
+another type. They show up as a warning in Settings → Health until you deploy or restart
+them, because their next pod could start on a node that can't run it. Do that before you
+drain a node.
+
+kuso doesn't check custom images typed into a cron job, and it can't see emulation (QEMU)
+set up on a node.
+
 ## Comparison with the SSH path
 
 The SSH-driven flow (`POST /api/kubernetes/nodes/join`) still works

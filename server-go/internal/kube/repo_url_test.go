@@ -1,6 +1,9 @@
 package kube
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 func TestRepoIdentity(t *testing.T) {
 	t.Parallel()
@@ -127,6 +130,42 @@ func TestRepoIdentity_AmbiguousURLsNeverMatch(t *testing.T) {
 	for _, in := range []string{"git@github.com:acme/web.git", "https://u:p@github.com/acme/web", "ssh://git@github.com/acme/web"} {
 		if got := RepoIdentity(in); got != bound {
 			t.Errorf("RepoIdentity(%q) = %q, want %q", in, got, bound)
+		}
+	}
+}
+
+func TestSplitRepoURLCredentials(t *testing.T) {
+	for raw, want := range map[string][3]string{
+		"https://gitlab+deploy-token-1:gldt@gitlab.com/o/r": {"https://gitlab.com/o/r", "gitlab+deploy-token-1", "gldt"},
+		"https://ghp_x@github.com/o/r":                      {"https://github.com/o/r", "", "ghp_x"},
+		"https://ghp_x:x-oauth-basic@github.com/o/r":        {"https://github.com/o/r", "", "ghp_x"},
+		"https://github.com/o/r":                            {"https://github.com/o/r", "", ""},
+		"git@github.com:o/r":                                {"git@github.com:o/r", "", ""},
+	} {
+		c, u, tok := SplitRepoURLCredentials(raw)
+		if got := [3]string{c, u, tok}; got != want {
+			t.Errorf("%s: %q, want %q", raw, got, want)
+		}
+	}
+}
+
+func TestSubmoduleRepos(t *testing.T) {
+	got, err := SubmoduleRepos("https://github.com/Acme/web.git", []string{"GitHub.com/acme/proto", "acme/lib.git", "acme/web", "acme/lib"})
+	if err != nil || len(got) != 2 || got[0] != "github.com/acme/lib" || got[1] != "github.com/acme/proto" {
+		t.Errorf("got %v, %v", got, err)
+	}
+	for _, bad := range []string{"other/lib", "lib", "acme/../other/lib", "acme/li'b", "https://github.com/acme/lib", "gitlab.com/acme/lib"} {
+		if got, err := SubmoduleRepos("https://github.com/acme/web", []string{bad}); err == nil {
+			t.Errorf("%q accepted as %v", bad, got)
+		}
+	}
+	stored := []string{"acme/bare", "github.com/acme/lib", "gitlab.com/acme/lib", "github.com/other/lib"}
+	if got := SubmodulePaths("git@github.com:acme/web.git", stored); !slices.Equal(got, []string{"acme/lib"}) {
+		t.Errorf("a build of github.com/acme/web may read %v", got)
+	}
+	for _, url := range []string{"", "https://evil.example#@github.com/acme/web"} {
+		if got := SubmodulePaths(url, stored); len(got) > 0 {
+			t.Errorf("a build of %q may read %v", url, got)
 		}
 	}
 }

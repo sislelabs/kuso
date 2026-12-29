@@ -74,7 +74,8 @@ type TokenMinter interface {
 // TokenMinter also satisfies it, ensureCloneTokenSecret mints a token
 // scoped to just (owner, repo) instead of the whole installation.
 type RepoScopedTokenMinter interface {
-	MintRepoScopedToken(ctx context.Context, installationID int64, owner, repo string) (string, error)
+	// also names more repos of owner the token may read.
+	MintRepoScopedToken(ctx context.Context, installationID int64, owner, repo string, also ...string) (string, error)
 }
 
 // InstallationResolver looks up which GitHub App installation has
@@ -255,6 +256,9 @@ type Service struct {
 	// Images lets Rollback check the target image still exists in the
 	// in-cluster registry. Optional; nil skips the check.
 	Images ImageDeleter
+	// Archs looks up the CPU architectures of an image, nil when unknown
+	// (imagecheck.Resolver). nil = images are never pinned to one.
+	Archs ArchResolver
 	// RegistryAuth, when it holds a minted kuso-registry credential,
 	// gives in-cluster builds a push Secret. nil = anonymous pushes.
 	RegistryAuth *registryauth.Store
@@ -387,6 +391,9 @@ type BuildRecordLookup interface {
 // ArchivedBuildImage is an archived build's image and where it came from.
 // PreviewEnv is nil for a record archived before it was stored.
 type ArchivedBuildImage struct {
+	// Service is the short name now; Repo is where the image was pushed,
+	// which a rename doesn't change.
+	Service                  string
 	Repo, Tag, Phase, Branch string
 	PreviewEnv               *string
 	PreviewPR, TargetEnv     string
@@ -874,12 +881,12 @@ func (s *Service) resolveBranchHeadFromRemote(ctx context.Context, log *slog.Log
 	}
 	token := ""
 	if tokenSecret != "" {
-		t, err := s.readRepoToken(ctx, ns, tokenSecret)
+		l, err := s.readRepoLogin(ctx, ns, tokenSecret)
 		if err != nil {
 			log.Warn("build: could not read the repo token for branch resolution, using synthetic ref", "err", err)
 			return ""
 		}
-		token = t
+		repoURL, token = l.Into(repoURL)
 	}
 	rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -1246,7 +1253,17 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	// token and write the secret BEFORE creating the CR so the operator's
 	// helm render finds it the moment the Job pod schedules.
 	tokenOwner, tokenRepo := splitGithubURL(repoURL)
-	if err := s.ensureCloneTokenSecret(ctx, ns, buildName, installationID, tokenOwner, tokenRepo, svcCR.Spec.Repo); err != nil {
+	// Carry provider + tokenSecret onto the build CR so the clone
+	// init container knows GitHub vs GitLab and where the GitLab
+	// token lives. Dropping these would make a GitLab private clone
+	// fall back to a token-less (and thus failing) clone.
+	buildRepo := &kube.KusoRepoRef{URL: repoURL, Path: repoPath, Provider: repoProviderOf(svcCR), TokenSecret: repoTokenSecretOf(svcCR)}
+	// A pull request's .gitmodules is its author's, who may not be able to
+	// read these repos.
+	if previewTarget == "" && !req.DryRun && svcCR.Spec.Repo != nil {
+		buildRepo.PrivateSubmodules = kube.SubmodulesOf(repoURL, svcCR.Spec.Repo.PrivateSubmodules)
+	}
+	if err := s.ensureCloneTokenSecret(ctx, ns, buildName, installationID, tokenOwner, tokenRepo, buildRepo); err != nil {
 		return nil, false, fmt.Errorf("clone token secret: %w", err)
 	}
 	// Ensure the per-service build cache PVC exists. Kept best-effort:
@@ -1305,7 +1322,9 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	if manual && !syntheticRef {
 		annos[annRefFromBranch] = "true"
 	}
-	if refOnBranch {
+	// A fork's commit is served by the repo's own URL, so one that gets the
+	// private submodules must be on the branch whoever asks for it.
+	if refOnBranch || len(buildRepo.PrivateSubmodules) > 0 && shaRE.MatchString(sha) {
 		annos[AnnRefOnBranch] = "true"
 	}
 	annos[annImageTag] = ImageTag(tagRef)
@@ -1326,15 +1345,11 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		}
 	}
 	spec := kube.KusoBuildSpec{
-		Project: project,
-		Service: fqn,
-		Ref:     sha,
-		Branch:  branch,
-		// Carry provider + tokenSecret onto the build CR so the clone
-		// init container knows GitHub vs GitLab and where the GitLab
-		// token lives. Dropping these would make a GitLab private clone
-		// fall back to a token-less (and thus failing) clone.
-		Repo:                 &kube.KusoRepoRef{URL: repoURL, Path: repoPath, Provider: repoProviderOf(svcCR), TokenSecret: repoTokenSecretOf(svcCR)},
+		Project:              project,
+		Service:              fqn,
+		Ref:                  sha,
+		Branch:               branch,
+		Repo:                 buildRepo,
 		GithubInstallationID: installationID,
 		Strategy:             strategy,
 		Dockerfile:           svcCR.Spec.Dockerfile,
@@ -1861,9 +1876,12 @@ type LogArchiver interface {
 // builds-package-local mirror of db.BuildRecord so the LogArchiver
 // interface doesn't drag the db package into builds.
 type BuildArchiveRecord struct {
-	BuildName       string
-	Project         string
-	Service         string
+	BuildName string
+	Project   string
+	Service   string
+	// BuiltAs is the service's name when the image was pushed, "" when that
+	// is Service.
+	BuiltAs         string
 	Branch          string
 	CommitSha       string
 	CommitMessage   string
@@ -2002,7 +2020,8 @@ const capTickInterval = 72
 const capBuildsPerServiceMax = 15
 
 // imageRetentionWindow is how many of the most-recent SUCCEEDED builds
-// per service keep their registry image — the "rollback depth". Older
+// of a service's production branch keep their registry image (the
+// "rollback depth"), and how many of all its other builds together do. Older
 // builds remain in the Deployments list (DB record) but their image tag
 // is pruned, so they can't be rolled back to and don't consume registry
 // space. Distinct from capBuildsPerServiceMax (which bounds CR count /
@@ -2130,6 +2149,9 @@ func (p *Poller) archiveRecord(ctx context.Context, b *kube.KusoBuild, phase str
 	// retention window once the CR is gone.
 	if b.Spec.Image != nil && !b.Spec.DryRun {
 		rec.ImageTag = b.Spec.Image.Tag
+		if as := builtAs(b); as != rec.Service {
+			rec.BuiltAs = as
+		}
 	}
 	// Terminal-phase records must never archive with an empty
 	// FinishedAt: the annotation lives on the API-server copy and the
@@ -2721,8 +2743,13 @@ func (p *Poller) archiveLogs(ctx context.Context, ns string, b *kube.KusoBuild, 
 	}
 	// Postgres can't hold NULs; dropped before redacting, so none of them
 	// splits a secret.
-	secretVals, _ := p.Svc.secretValuesForBuild(lctx, ns, b)
-	logs := redactLog(strings.ReplaceAll(combined.String(), "\x00", ""), secretVals)
+	secretVals, known := p.Svc.secretValuesToStore(ctx, ns, b)
+	lctx, cancelSave := context.WithTimeout(ctx, 10*time.Second)
+	defer cancelSave()
+	logs := ""
+	if known {
+		logs = redactLog(strings.ReplaceAll(combined.String(), "\x00", ""), secretVals)
+	}
 	// Extract detected-env BEFORE the tail truncation: the env-detect
 	// init container emits its sentinel block early in the build, so
 	// it'd get cut off when a long kaniko stage drowns the tail.
@@ -2737,8 +2764,12 @@ func (p *Poller) archiveLogs(ctx context.Context, ns string, b *kube.KusoBuild, 
 	// Tail cap. A noisy build (apt-get progress, nix derivations) can
 	// print 5k+ lines; the tail is where the failure usually is.
 	logs = capLogTail(logs, tailLines, archiveMaxBytes)
+	stored := logs
+	if !known {
+		stored = logWithheldNote
+	}
 	if err := p.LogArchive.SaveBuildLog(lctx, b.Name, b.Spec.Project,
-		strings.TrimPrefix(b.Spec.Service, b.Spec.Project+"-"), phase, logs); err != nil {
+		strings.TrimPrefix(b.Spec.Service, b.Spec.Project+"-"), phase, stored); err != nil {
 		slog.Default().Warn("builds: archive save", "err", err, "build", b.Name)
 	}
 	// On failed builds, replace the generic "Job has reached the
@@ -3250,8 +3281,11 @@ func (p *Poller) markFailedClassified(ctx context.Context, ns string, b *kube.Ku
 	// diverted to CANCELLED instead — the ref was deleted/force-pushed
 	// while the build sat queued, nothing is actually broken, and a
 	// build.failed here would page @here for a non-event.
-	secretVals, _ := p.Svc.secretValuesForBuild(ctx, ns, b)
-	classifyLines := redactLines(p.tailBuildLogLines(ctx, ns, b, 50), secretVals)
+	secretVals, known := p.Svc.secretValuesToStore(ctx, ns, b)
+	var classifyLines []string
+	if known {
+		classifyLines = redactLines(p.tailBuildLogLines(ctx, ns, b, 50), secretVals)
+	}
 	msg = redactSecrets(failures.StripEscapes(msg), secretVals)
 	var sig failures.Signal
 	if bp, perr := p.Svc.Kube.Clientset.CoreV1().Pods(ns).List(ctx, metav1.ListOptions{
@@ -3638,6 +3672,13 @@ func (p *Poller) promoteEnvImageCAS(ctx context.Context, ns, envName, bName, bTr
 		if img.Digest != "" {
 			newImage["digest"] = img.Digest
 			newImage["digestRef"] = img.DigestRef
+		}
+		if archs := img.RunsOn(); len(archs) > 0 {
+			newImage["archs"] = stringsToAny(archs)
+			newImage["archRef"] = img.ArchRef
+		}
+		if was, _ := spec["image"].(map[string]any); was["tag"] != newImage["tag"] {
+			spec["waitScript"] = int64(kube.CurrentWaitScript)
 		}
 		spec["image"] = newImage
 		// A promotion still waiting for its release hook would land later
@@ -4390,7 +4431,10 @@ func (p *Poller) markReleaseFailed(ctx context.Context, ns string, b *kube.KusoB
 	now := time.Now().UTC().Format(time.RFC3339)
 	// Migrations print connection strings and tokens on failure; scrub
 	// before anything is stamped or sent to a channel.
-	secretVals, _ := p.Svc.secretValuesForBuild(ctx, ns, b)
+	secretVals, known := p.Svc.secretValuesToStore(ctx, ns, b)
+	if !known {
+		res.LogTail, res.LogTailLong = "", ""
+	}
 	res.LogTail = redactSecrets(failures.StripEscapes(res.LogTail), secretVals)
 	res.LogTailLong = redactSecrets(failures.StripEscapes(res.LogTailLong), secretVals)
 	res.Message = redactSecrets(failures.StripEscapes(res.Message), secretVals)
@@ -4497,10 +4541,10 @@ func repoTokenSecretOf(svc *kube.KusoService) string {
 }
 
 // promoteAsyncTimeout bounds a detached markSucceeded. Sized above the
-// release hook's own ceiling (spec.release.timeoutSeconds + 30s, default
-// 930s) so this never fires before the hook's internal deadline — it's a
-// backstop against a wedged goroutine, not the primary timeout.
-const promoteAsyncTimeout = 30 * time.Minute
+// longest release hook plus an hour for what runs around it (a rehearsal, a
+// pre-deploy snapshot) — it's a backstop against a wedged goroutine, not the
+// primary timeout.
+const promoteAsyncTimeout = kube.MaxReleaseTimeoutSeconds*time.Second + time.Hour
 
 // markSucceededAsync runs markSucceeded off the poller's tick goroutine.
 //

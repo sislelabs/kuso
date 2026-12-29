@@ -242,6 +242,10 @@ type KusoRepoRef struct {
 	// into the clone container. Name of the Secret in the project ns; the
 	// token lives under RepoTokenSecretKey.
 	TokenSecret string `json:"tokenSecret,omitempty"`
+	// PrivateSubmodules are the repos ("host/owner/name", see SubmoduleRepos)
+	// a build may fetch as submodules with the clone token. Services and
+	// builds only; read them through SubmodulesOf.
+	PrivateSubmodules []string `json:"privateSubmodules,omitempty"`
 }
 
 type KusoProjectGithubSpec struct {
@@ -411,6 +415,9 @@ type KusoServiceSpec struct {
 	// owned KusoEnvironment. Nil/empty Path = default TCP probes, no
 	// liveness (the pre-v0.18.x behaviour).
 	Healthcheck *KusoHealthcheck `json:"healthcheck,omitempty"`
+	// StopGraceSeconds is how long a pod may finish its work after SIGTERM.
+	// 0 = the Kubernetes default, 30. Copied to every env.
+	StopGraceSeconds int `json:"stopGraceSeconds,omitempty"`
 	// TCPLiveness adds a TCP liveness probe (and a 5s instead of 60s
 	// readiness failure window) to the default TCP probes, so a process
 	// whose listener died is restarted. Set on services created from
@@ -533,6 +540,21 @@ type KusoReleaseSpec struct {
 	// Rehearse holds a production deploy until the hook has passed on a
 	// throwaway copy of production's Postgres (internal/rehearsal).
 	Rehearse bool `json:"rehearse,omitempty"`
+}
+
+const (
+	defaultReleaseTimeoutSeconds = 900
+	// MaxReleaseTimeoutSeconds is the longest a release hook may run. What
+	// waits for one is bounded above it.
+	MaxReleaseTimeoutSeconds = 2 * 60 * 60
+)
+
+// Timeout is how long the hook may run.
+func (r *KusoReleaseSpec) Timeout() time.Duration {
+	if r == nil || r.TimeoutSeconds <= 0 {
+		return defaultReleaseTimeoutSeconds * time.Second
+	}
+	return time.Duration(r.TimeoutSeconds) * time.Second
 }
 
 type KusoDependencyUpdates struct {
@@ -761,6 +783,10 @@ type KusoHealthcheck struct {
 	PeriodSeconds       int32  `json:"periodSeconds,omitempty"`
 	TimeoutSeconds      int32  `json:"timeoutSeconds,omitempty"`
 	FailureThreshold    int32  `json:"failureThreshold,omitempty"`
+	// LivenessPath is the path whose failure restarts the pod, Path when
+	// empty. LivenessFailureThreshold is FailureThreshold for it.
+	LivenessPath             string `json:"livenessPath,omitempty"`
+	LivenessFailureThreshold int32  `json:"livenessFailureThreshold,omitempty"`
 }
 
 // KusoCapabilities lists Linux capabilities to ADD to the container.
@@ -987,6 +1013,10 @@ type KusoEnvironmentSpec struct {
 	// and emptyDirs, so one app can't fill the node's disk. Set on env CRs
 	// created since it exists; resources.limits["ephemeral-storage"] wins.
 	EphemeralStorageLimit string `json:"ephemeralStorageLimit,omitempty"`
+	// WaitScript picks the wait-for-addons script. Set to
+	// CurrentWaitScript on new envs and together with a new image, so no
+	// pod restarts for it.
+	WaitScript int `json:"waitScript,omitempty"`
 	// BasicAuthSecret puts a Traefik basicAuth middleware (htpasswd
 	// lines under key "users") in front of the env's ingress. Set on
 	// previews from the project's previews.basicAuthSecret, and on other
@@ -1018,6 +1048,8 @@ type KusoEnvironmentSpec struct {
 	// service. When set, the chart renders HTTP readiness + liveness
 	// probes instead of the default TCP readiness/startup probes.
 	Healthcheck *KusoHealthcheck `json:"healthcheck,omitempty"`
+	// StopGraceSeconds mirrors KusoServiceSpec.StopGraceSeconds.
+	StopGraceSeconds int `json:"stopGraceSeconds,omitempty"`
 	// TCPLiveness mirrors KusoServiceSpec.TCPLiveness.
 	TCPLiveness bool `json:"tcpLiveness,omitempty"`
 	// ReplicaCount: pointer so JSON marshal includes the field even at
@@ -1034,7 +1066,9 @@ type KusoEnvironmentSpec struct {
 	// DoNotSchedule (replicas guaranteed on distinct nodes, so a node
 	// reboot can't take all replicas down); "soft"/"" → ScheduleAnyway
 	// (best-effort spread, needed on single-node clusters so the 2nd
-	// replica still schedules). Server-managed: set from the live
+	// replica still schedules). The chart renders neither below a floor of
+	// two, so an autoscaled env with minReplicas 1 only prefers different
+	// nodes (the scheduler's default). Server-managed: set from the live
 	// schedulable-node count by resolveSpreadPolicy at env-write time.
 	SpreadPolicy string        `json:"spreadPolicy,omitempty"`
 	Sleep        *KusoEnvSleep `json:"sleep,omitempty"`
@@ -1273,6 +1307,29 @@ type KusoImage struct {
 	// promotion only; empty = run by tag.
 	Digest    string `json:"digest,omitempty"`
 	DigestRef string `json:"digestRef,omitempty"`
+	// Archs are the CPU architectures the image was built for, in Go's
+	// names (amd64, arm64). The charts require a node with one of them.
+	// Like Digest, it applies only while ArchRef names the current
+	// "<repository>:<tag>"; unknown = the pod may land anywhere.
+	Archs   []string `json:"archs,omitempty"`
+	ArchRef string   `json:"archRef,omitempty"`
+}
+
+// SetArchs records what the image's current repository:tag runs on.
+func (i *KusoImage) SetArchs(archs []string) {
+	i.Archs, i.ArchRef = archs, ""
+	if len(archs) > 0 {
+		i.ArchRef = i.TagRef()
+	}
+}
+
+// RunsOn returns the architectures known for the current repository:tag,
+// nil when unknown.
+func (i *KusoImage) RunsOn() []string {
+	if i == nil || i.ArchRef != i.TagRef() {
+		return nil
+	}
+	return i.Archs
 }
 
 // TagRef is "<repository>:<tag>" with the chart's "latest" default.
@@ -1931,6 +1988,8 @@ type KusoRunSpec struct {
 	// operator can flip a one-off MIGRATE=true without forking the
 	// service spec.
 	Env []KusoRunEnv `json:"env,omitempty"`
+	// WaitScript is KusoEnvironmentSpec.WaitScript for a run.
+	WaitScript int `json:"waitScript,omitempty"`
 	// Image is the parent service's most-recent succeeded build
 	// image, snapshotted at create time. Doing this at create
 	// time (not reconcile time) means a build that lands while

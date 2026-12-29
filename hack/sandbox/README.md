@@ -86,8 +86,8 @@ tree: traefik, the CRDs, the registry, buildkitd, the operator, the server and i
 policies, the activator, Prometheus, and the backup S3.
 
 **Images.** The server and operator, and the images platform Jobs run (`kuso-backup`,
-`kuso-env-detect`, `kuso-nixpacks`), are built for the host architecture. Release images are
-amd64-only, and several Jobs pull with `imagePullPolicy: Always`, so loading them into the
+`kuso-env-detect`, `kuso-nixpacks`), are built from the working tree for the host architecture.
+Several Jobs pull with `imagePullPolicy: Always`, so loading them into the
 node is not enough. They are also pushed to the instance's mirror registry, which the node's
 containerd tries before `ghcr.io` (`registries.yaml`). Anything the mirror doesn't hold
 comes from `ghcr.io` as usual.

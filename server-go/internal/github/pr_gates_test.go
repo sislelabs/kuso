@@ -15,11 +15,12 @@ import (
 )
 
 type fakeForge struct {
-	mu       sync.Mutex
-	changes  PRChanges
-	listed   int
-	statuses []CommitStatusInput
-	comments []string
+	commentErr error
+	mu         sync.Mutex
+	changes    PRChanges
+	listed     int
+	statuses   []CommitStatusInput
+	comments   []string
 }
 
 func (f *fakeForge) ChangedFiles(context.Context) PRChanges {
@@ -39,6 +40,9 @@ func (f *fakeForge) PostStatus(_ context.Context, _ string, in CommitStatusInput
 func (f *fakeForge) PostComment(_ context.Context, body string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.commentErr != nil {
+		return f.commentErr
+	}
 	f.comments = append(f.comments, body)
 	return nil
 }

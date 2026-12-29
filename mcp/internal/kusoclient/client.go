@@ -405,6 +405,19 @@ func (c *Client) PatchJSON(ctx context.Context, path string, body, out any) erro
 	return c.doJSON(ctx, http.MethodPatch, path, body, out)
 }
 
+// PatchWithWarning is PatchJSON without a decoded reply that returns the
+// server's X-Kuso-Warning header.
+func (c *Client) PatchWithWarning(ctx context.Context, path string, body any) (string, error) {
+	if c.cfg.ReadOnly {
+		return "", c.ReadOnlyError(http.MethodPatch + " " + path)
+	}
+	h, err := c.do(ctx, http.MethodPatch, path, body, nil)
+	if err != nil {
+		return "", err
+	}
+	return h.Get("X-Kuso-Warning"), nil
+}
+
 // Raw sends one request and returns the answer whatever its status, for a
 // caller that reports the status itself. Refused in read-only mode unless
 // the method is GET.

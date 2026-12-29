@@ -16,6 +16,8 @@ export interface NodeSummary {
   // namespace prefix stripped. Only this set is editable through the
   // UI; underlying kube labels stay invisible.
   kusoLabels: Record<string, string>;
+  // CPU type (amd64, arm64). Absent on older servers.
+  arch?: string;
   schedulable: boolean;
   unreachable?: boolean;
   createdAt?: string;
@@ -28,6 +30,8 @@ export interface NodeSummary {
   memUsageBytes?: number;
   // What pods may ask for in all, and what the node's pods ask for. The
   // scheduler places a pod only in the gap, whatever the usage says.
+  cpuAllocatableMilli?: number;
+  cpuRequestedMilli?: number;
   memAllocatableBytes?: number;
   memRequestedBytes?: number;
   diskCapacityBytes?: number;

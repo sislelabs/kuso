@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"kuso/server/internal/backuphealth"
+	"kuso/server/internal/registrybackup"
 	"kuso/server/internal/snapshot"
 )
 
@@ -81,9 +82,30 @@ func (h *BackupHandler) computeBackupHealth(ctx context.Context) (map[string]any
 	volumes, volumesComplete := backuphealth.ComputeServiceVolumes(ctx, h.Kube, h.Namespace)
 	cp := backuphealth.Compute(ctx, h.Kube, h.Namespace)
 	keys := backuphealth.ComputeBackupKeys(ctx, h.Kube, time.Now(), cp.Configured)
+	// null when its state can't be read.
+	var images *registrybackup.Health
+	if h.DB != nil {
+		if s, err := registrybackup.ReadState(ctx, h.DB); err != nil {
+			h.Logger.Warn("backup health: registry backup state", "err", err)
+		} else {
+			j := s.Judge(time.Now())
+			images = &j
+		}
+	}
+	// null when it can't be read.
+	var testsOn *bool
+	if h.DB != nil {
+		if on, err := h.DB.RestoreTestsOn(ctx); err != nil {
+			h.Logger.Warn("backup health: restore test setting", "err", err)
+		} else {
+			testsOn = &on
+		}
+	}
 	return map[string]any{
-		"backup":     cp,
-		"registryGC": backuphealth.RegistryGC(ctx, h.Kube, h.Namespace),
+		"restoreTestsEnabled": testsOn,
+		"backup":              cp,
+		"registryGC":          backuphealth.RegistryGC(ctx, h.Kube, h.Namespace),
+		"registryBackup":      images,
 		// Per-addon backup CronJob health. Previously invisible: an
 		// addon with spec.backup whose runs all failed on a missing
 		// kuso-backup-s3 Secret reported nothing on any kuso surface.

@@ -94,7 +94,9 @@ kuso project service set <project> <service> [--port N] [--runtime rt] \
     [--static-build-cmd '...'] [--static-output-dir dir] \
     [--image-repo X] [--image-tag Y] \
     [--healthcheck-path /healthz] [--healthcheck-port N] [--healthcheck-period SEC] \
-    [--healthcheck-timeout SEC] [--healthcheck-failure-threshold N] [--healthcheck-initial-delay SEC]
+    [--healthcheck-timeout SEC] [--healthcheck-failure-threshold N] [--healthcheck-initial-delay SEC] \
+    [--healthcheck-liveness-path /livez] [--healthcheck-liveness-failure-threshold N] [--stop-grace SEC] \
+    [--private-submodule owner/name]... [--private-submodules-clear]
 #   --build-arg / --public-env / --command REPLACE the whole list.
 #   --healthcheck-path '' goes back to the TCP port check. Test a path FIRST:
 kuso service test-healthcheck <project> <service> --path /healthz [--env e]  # probes a running pod
@@ -206,6 +208,7 @@ kuso upgrade --check                            # see if a newer kuso-server is 
 kuso upgrade --version vX.Y.Z                   # upgrades the SERVER, not the CLI; asks first (--yes)
 kuso upgrade                                    # also finishes an update that failed or was interrupted after the server roll
 kuso upgrade status --wait                      # block on a running update (started anywhere); non-zero on failure
+kuso upgrade resolve <kind/name> --keep-mine | --take-release | --retry   # a platform piece changed on both sides, or that failed to update
 kuso revision list <project> <kind> <name>      # kind ∈ {service, environment, addon, cron}
 kuso revision revert <project> <id>             # replay an old snapshot
 kuso token create --name ci --access deploy --project shop   # scoped API token (printed ONCE); --access read|deploy|full; --data lets a read token run db sql and see plain values
@@ -302,6 +305,9 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 - `kuso backup keys keygen`: Create a recipient key pair for sealed exports
 - `kuso backup orphans`: List backups no live addon owns: deleted addons, or a re-created addon's predecessor (admin)
 - `kuso backup purge <project> <addon>`: Permanently delete the orphaned backups under <project>/<addon>/ (admin, audited)
+- `kuso backup restore-tests`: Show, or turn on or off, the nightly restore tests (admin)
+- `kuso backup restore-tests off`: Start no more tests; one that runs is finished
+- `kuso backup restore-tests on`: Test one backup a night
 - `kuso backup settings`: Read/write the off-cluster S3 backup settings (admin)
 - `kuso backup settings get`: Show the S3 backup settings (secret access key is never returned)
 - `kuso backup settings project-key`: Give a project its own backup key, limited to its prefix (admin)
@@ -810,7 +816,14 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 
 ### registry
 
-- `kuso registry`: Manage private container-registry credentials (runtime=image pulls)
+- `kuso registry`: Private registry logins, and backup and rebuild of kuso's own registry
+- `kuso registry backup`: Back up the images environments run, and restore them (admin)
+- `kuso registry backup disable`: Stop the schedule; what is stored stays
+- `kuso registry backup enable`: Back up on a schedule
+- `kuso registry backup list`: List stored backups, newest first
+- `kuso registry backup restore [snapshot]`: Put images the registry has lost back into it
+- `kuso registry backup run`: Back up now; needs no schedule
+- `kuso registry backup status`: Show the schedule and how the last runs went
 - `kuso registry list <project>`: List a project's registry credentials (passwords are never shown)
 - `kuso registry login <project> <registry>`: Store (or replace) a registry credential; the password is read from stdin
 - `kuso registry logout <project> <registry>`: Delete a registry credential
@@ -1008,6 +1021,7 @@ Generated from the CLI (`kuso commands` prints the same list). Run `kuso <comman
 ### upgrade
 
 - `kuso upgrade`: Upgrade the kuso SERVER (control plane) to the latest release
+- `kuso upgrade resolve <kind/name>`: Decide about a platform piece an update couldn't change on its own
 - `kuso upgrade status`: Show the server's update job state; --wait blocks until it finishes
 
 ### uptime

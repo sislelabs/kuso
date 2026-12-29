@@ -80,7 +80,7 @@ func TestAnalyzeRollout(t *testing.T) {
 	})
 
 	t.Run("a pod no node has room for is unschedulable, not a config error", func(t *testing.T) {
-		p := rsPod("new", "bbb", time.Minute, false, 0, now)
+		p := rsPod("new", "bbb", 3*time.Minute, false, 0, now)
 		p.Status.Phase = corev1.PodPending
 		p.Status.ContainerStatuses = nil
 		p.Status.Conditions = []corev1.PodCondition{{Type: corev1.PodScheduled, Status: corev1.ConditionFalse, Reason: "Unschedulable",
@@ -88,6 +88,10 @@ func TestAnalyzeRollout(t *testing.T) {
 		f := Analyze([]*corev1.Pod{old, p}, nil, false, now)
 		if !f.Failing || f.Kind != KindUnschedulable || !strings.Contains(f.Cause, "enough unreserved memory") {
 			t.Fatalf("got %+v", f)
+		}
+		p.CreationTimestamp = metav1.NewTime(now.Add(-time.Minute))
+		if f := Analyze([]*corev1.Pod{old, p}, nil, false, now); f.Failing {
+			t.Fatalf("a minute without a node is called a failure: %+v", f)
 		}
 	})
 

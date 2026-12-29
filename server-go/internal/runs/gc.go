@@ -41,6 +41,7 @@ func (p *Poller) sweepFinishedRuns(ctx context.Context, now time.Time) int {
 		created time.Time
 	}
 	var expired []candidate
+	budget := inputsBatch
 	for _, ns := range p.scanNamespaces(ctx) {
 		runs, err := p.Svc.Kube.ListKusoRuns(ctx, ns)
 		if err != nil {
@@ -48,6 +49,7 @@ func (p *Poller) sweepFinishedRuns(ctx context.Context, now time.Time) int {
 			continue
 		}
 		p.sweepEndedSandboxes(ctx, ns, runs, now)
+		p.clearFinishedInputs(ctx, ns, runs, &budget)
 		byService := map[string][]*kube.KusoRun{}
 		for i := range runs {
 			r := &runs[i]

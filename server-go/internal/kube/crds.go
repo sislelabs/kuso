@@ -743,6 +743,9 @@ func (c *Client) DeleteKusoEnvironment(ctx context.Context, namespace, name stri
 // or upload directory, not to size an app's scratch space.
 const DefaultEphemeralStorageLimit = "10Gi"
 
+// CurrentWaitScript is the newest wait-for-addons script the charts carry.
+const CurrentWaitScript = 2
+
 // CreateKusoEnvironment creates a new KusoEnvironment CR. Used by the
 // preview-env flow.
 func (c *Client) CreateKusoEnvironment(ctx context.Context, namespace string, e *KusoEnvironment) (*KusoEnvironment, error) {
@@ -761,6 +764,7 @@ func (c *Client) CreateKusoEnvironmentOf(ctx context.Context, namespace string, 
 	if e.Spec.EphemeralStorageLimit == "" {
 		e.Spec.EphemeralStorageLimit = DefaultEphemeralStorageLimit
 	}
+	e.Spec.WaitScript = CurrentWaitScript
 	// Its own rev, so the values it starts with are told apart from what
 	// another env ran before them (config_history.go).
 	e.Spec.SecretsRev = strconv.FormatInt(time.Now().UnixMilli(), 10)

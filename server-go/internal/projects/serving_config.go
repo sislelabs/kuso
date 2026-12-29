@@ -37,7 +37,7 @@ var envConfigFields = map[string]bool{
 	"EnvVars": true, "EphemeralStorageLimit": true, "Files": true, "Healthcheck": true, "Image": true, "Placement": true,
 	"PlatformAPIEgress": true, "Port": true, "PrivateEgress": true, "PublicEnv": true, "Release": true, "ReplicaCount": true,
 	"Resources": true, "Runtime": true, "SecretsRev": true, "SecurityContext": true, "ServiceConfig": true,
-	"SharedEnvKeys": true, "SpreadPolicy": true, "SubscribedAddons": true, "TCPLiveness": true, "Volumes": true,
+	"SharedEnvKeys": true, "SpreadPolicy": true, "StopGraceSeconds": true, "SubscribedAddons": true, "TCPLiveness": true, "Volumes": true,
 
 	"ActivatorBypass": false, "AdditionalHosts": false, "AutoSleep": false, "BasicAuthMarker": false, "BasicAuthSecret": false, "Branch": false,
 	"ClusterIssuer": false, "DomainRoutes": false, "EnvScope": false, "Host": false, "IPAllowList": false,
@@ -45,6 +45,8 @@ var envConfigFields = map[string]bool{
 	"PendingImage": false, "Project": false, "PullRequest": false, "RequestLimits": false, "RevisionHistoryLimit": false,
 	"Service": false, "Sleep": false, "SnapshotBeforeDeploy": false, "Stopped": false, "TLSEnabled": false,
 	"TLSHosts": false, "TTL": false, "WildcardDomains": false, "Overrides": false, "WorkloadLabels": false,
+	// The start-up wait, not the app's config.
+	"WaitScript": false,
 }
 
 // envFieldsByHand are restored by their own rules below.
@@ -56,7 +58,7 @@ var envFieldsByHand = map[string]bool{
 // serviceFieldFlags are the changedFields flags of the service fields whose
 // flag isn't their own name.
 var serviceFieldFlags = map[string]string{
-	"SharedEnvKeys": "EnvVars", "SubscribedAddons": "EnvVars", "TCPLiveness": "Healthcheck",
+	"SharedEnvKeys": "EnvVars", "SubscribedAddons": "EnvVars", "TCPLiveness": "Healthcheck", "StopGraceSeconds": "Healthcheck",
 }
 
 // envChartDefaults are the kusoenvironment chart's non-empty default values:
@@ -502,10 +504,7 @@ func (s *Service) planServingSecrets(ctx context.Context, st *servingState, hist
 	if !changed {
 		return nil
 	}
-	names := []string{kube.ServiceSecretName(st.project, st.service)}
-	if scope := st.env.Labels[labelEnv]; scope != "" {
-		names = append(names, kube.EnvScopeSecretName(st.project, st.service, scope))
-	}
+	names := servingSecretNames(st.project, st.service, st.env)
 	st.secrets, st.secretKeys = map[string]map[string][]byte{}, map[string]map[string]string{}
 	for _, name := range names {
 		var now map[string][]byte
@@ -536,6 +535,18 @@ func (s *Service) planServingSecrets(ctx context.Context, st *servingState, hist
 		st.secrets[name] = maps.Clone(old[name])
 	}
 	return nil
+}
+
+// servingSecretNames are the managed Secrets whose values env runs with.
+func servingSecretNames(project, service string, env *kube.KusoEnvironment) []string {
+	if _, listed := env.Annotations[kube.AnnManagedSecrets]; listed {
+		return kube.EnvManagedSecrets(project, env)
+	}
+	names := []string{kube.ServiceSecretName(project, service)}
+	if scope := env.Labels[labelEnv]; scope != "" {
+		names = append(names, kube.EnvScopeSecretName(project, service, scope))
+	}
+	return names
 }
 
 // serviceWide: something every env of the service reads changes.
@@ -656,7 +667,7 @@ func (s *Service) planServingMounts(ctx context.Context, st *servingState) (kept
 	}
 	next = addons.DropExcludedAddonConns(next, st.env.Annotations)
 	own := func(name string) bool {
-		return name == kube.ServiceSecretName(st.project, st.service) || name == kube.EnvScopeSecretName(st.project, st.service, st.env.Labels[labelEnv])
+		return slices.Contains(servingSecretNames(st.project, st.service, st.env), name)
 	}
 	var ordered []string
 	for _, name := range st.ran.EnvFromSecrets {
@@ -702,7 +713,7 @@ var configLabels = map[string]string{
 	"Healthcheck": "health check", "Image": "image", "Placement": "placement", "PlatformAPIEgress": "access to the kuso API",
 	"Port": "port", "PrivateEgress": "private networking", "PublicEnv": "public variables", "Release": "release command",
 	"ReplicaCount": "replicas", "Resources": "size", "Runtime": "runtime", "Scale": "scaling", "SecurityContext": "security settings",
-	"SpreadPolicy": "node spread", "TCPLiveness": "TCP liveness check",
+	"SpreadPolicy": "node spread", "StopGraceSeconds": "time to finish on stop", "TCPLiveness": "TCP liveness check",
 }
 
 // changes lists the plan, one row per setting, variable, file and volume.

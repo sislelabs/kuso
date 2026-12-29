@@ -252,11 +252,23 @@ func (s *Scanner) skipAhead(ctx context.Context, wm int64) (int64, int64, error)
 	if maxID-wm <= s.MaxLag {
 		return wm, maxID, nil
 	}
+	// Ids aren't rows: a failed insert uses up its ids. Reading past a gap
+	// costs nothing, so only stored lines count as backlog.
+	var backlog int64
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM (SELECT 1 FROM "LogLine" WHERE id > $1 LIMIT $2) b`, wm, s.MaxLag+1).Scan(&backlog); err != nil {
+		return wm, maxID, err
+	}
+	if backlog <= s.MaxLag {
+		return wm, maxID, nil
+	}
 	target := maxID - s.MaxLag
+	var skipped int64
+	if err := s.DB.QueryRowContext(ctx, `SELECT count(*) FROM "LogLine" WHERE id > $1 AND id <= $2`, wm, target).Scan(&skipped); err != nil {
+		return wm, maxID, err
+	}
 	if err := s.DB.SaveScannerWatermark(ctx, watermarkKey, target); err != nil {
 		return wm, maxID, err
 	}
-	skipped := target - wm
 	s.Logger.Warn("errorscan: backlog too large, skipping ahead",
 		"from", wm, "to", target, "skippedRows", skipped)
 	metrics.AddErrorScanSkipped(skipped)

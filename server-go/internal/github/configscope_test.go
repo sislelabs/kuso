@@ -269,6 +269,7 @@ var scopeCases = map[string]struct {
 	"watchPaths":           {web: scopeWeb + "    watchPaths: ['apps/**']\n"},
 	"healthcheck":          {web: scopeWeb + "    healthcheck: {path: /healthz}\n"},
 	"snapshotBeforeDeploy": {web: scopeWeb + "    snapshotBeforeDeploy: true\n"},
+	"stopGraceSeconds":     {web: scopeWeb + "    stopGraceSeconds: 120\n"},
 	"addons":               {web: strings.Replace(scopeWeb, "addons: [db]", "addons: []", 1)},
 	"crons":                {web: strings.Replace(scopeWeb, "command: [sh, -c, x]", "command: [sh, -c, evil]", 1)},
 	"displayName":          {web: scopeWeb + "    displayName: Pwned\n"},

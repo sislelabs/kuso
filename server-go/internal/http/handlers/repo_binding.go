@@ -9,6 +9,12 @@ import (
 	"kuso/server/internal/kube"
 )
 
+// mayUseAnyRepo: instance admins and instance editors, who list every repo
+// the GitHub App sees anyway.
+func mayUseAnyRepo(c *auth.Claims) bool {
+	return auth.HasAny(c.Permissions, auth.PermSettingsAdmin, auth.PermProjectsCreate)
+}
+
 // requireRepoBound gates writes that point a service or project at a
 // GitHub repo or App installation. The GitHub App is instance-wide and
 // builds auto-resolve an installation token for any repo it can see, so a
@@ -19,14 +25,15 @@ import (
 // (projects:create) pass: they already list every App repo through
 // /api/github/repos to create projects. Other hosts are held to the same
 // rule: a repo the project doesn't use yet picks the code its services'
-// secrets run with (SEC-1), whether or not an App token clones it.
+// secrets run with (SEC-1), whether or not an App token clones it. Private
+// submodules follow the same rule in secretflow, at the write itself.
 func (h *ProjectsHandler) requireRepoBound(ctx context.Context, w http.ResponseWriter, project string, urls []string, installationIDs []int64) bool {
 	claims, ok := auth.ClaimsFromContext(ctx)
 	if !ok {
 		writeErr(w, http.StatusUnauthorized, "unauthorized")
 		return false
 	}
-	if auth.HasAny(claims.Permissions, auth.PermSettingsAdmin, auth.PermProjectsCreate) {
+	if mayUseAnyRepo(claims) {
 		return true
 	}
 	var wantRepos []string

@@ -265,14 +265,16 @@ var nodeListCmd = &cobra.Command{
 			return nil
 		}
 		tw := tablewriter.NewWriter(os.Stdout)
-		tw.SetHeader([]string{"Name", "Status", "Roles", "Region", "CPU", "Mem", "Mem requested", "Pods", "Labels"})
+		tw.SetHeader([]string{"Name", "Status", "Roles", "Region", "Arch", "CPU used", "CPU reserved", "Mem used", "Mem reserved", "Pods", "Labels"})
 		for _, n := range nodes {
 			tw.Append([]string{
 				n.Name,
 				nodeStatus(n),
 				strings.Join(n.Roles, ","),
 				dashIfEmpty(n.Region),
+				dashIfEmpty(n.Arch),
 				fmt.Sprintf("%s / %s", formatMilliCPU(n.CPUUsageMilli), formatMilliCPU(n.CPUCapacityMilli)),
+				cpuRequestedText(n),
 				fmt.Sprintf("%s / %s", humanBytes(n.MemUsageBytes), humanBytes(n.MemCapacityBytes)),
 				memRequestedText(n),
 				fmt.Sprintf("%d/%d", n.Pods, n.PodsCapacity),
@@ -1017,6 +1019,15 @@ func formatMilliCPU(m int64) string {
 		return "0"
 	}
 	return fmt.Sprintf("%.1f", float64(m)/1000)
+}
+
+// cpuRequestedText is memRequestedText for CPU.
+func cpuRequestedText(n kusoApi.NodeSummary) string {
+	if n.CPUAllocatableMilli <= 0 {
+		return "—"
+	}
+	return fmt.Sprintf("%s / %s (%d%%)", formatMilliCPU(n.CPURequestedMilli), formatMilliCPU(n.CPUAllocatableMilli),
+		n.CPURequestedMilli*100/n.CPUAllocatableMilli)
 }
 
 // memRequestedText is the node's requested memory out of what pods may

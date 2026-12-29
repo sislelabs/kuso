@@ -75,6 +75,8 @@ const (
 	// kuso drops ALL Linux capabilities: it chowns a dir, switches user
 	// (setuid/setgroups via gosu/su-exec/setpriv) or binds a port < 1024.
 	KindMissingCapability Kind = "missing_capability"
+	// KindWrongArch: the binary is for another CPU than the node's.
+	KindWrongArch Kind = "wrong_arch"
 	// KindVulnBlocked is the vulnerability gate refusing to promote an
 	// image with fixable critical CVEs (internal/vulnscan). Hyphenated,
 	// unlike its siblings, because docs/VULN_SCANNING.md fixes the slug.
@@ -799,6 +801,14 @@ var logDetectors = []logDetector{
 		re:            regexp.MustCompile(`(?i)failed to solve: process|did not complete successfully: exit code`),
 		summarize: func(line string) string {
 			return "Build command exited non-zero. " + briefLine(line)
+		},
+	},
+	{
+		kind: KindWrongArch,
+		tab:  TabSettings,
+		re:   regexp.MustCompile(`(?i)exec format error`),
+		summarize: func(string) string {
+			return "The image is built for another CPU than the node it started on (for example amd64 on an arm64 node). Redeploy to have kuso build it for the right one, or use an image that supports this node."
 		},
 	},
 	// Crash-loop catch-all — Go/Python/Node panics. Last in the list

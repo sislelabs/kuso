@@ -26,31 +26,38 @@ import (
 // surface a clean clone error instead of wedging on
 // CreateContainerConfigError.
 func (s *Service) ensureCloneTokenSecret(ctx context.Context, ns, buildName string, installationID int64, owner, repo string, repoRef *kube.KusoRepoRef) error {
-	token := ""
+	login := kube.RepoLogin{}
 	// Stored token (GitLab deploy/project/personal token, or a GitHub PAT
 	// on an install with no App): copy it from the service's Secret into
 	// the <build>-token Secret. No minting — it is long-lived and
 	// user-supplied. A GitHub App installation, when there is one, wins below.
 	if repoRef != nil && repoRef.TokenSecret != "" {
-		t, err := s.readRepoToken(ctx, ns, repoRef.TokenSecret)
+		l, err := s.readRepoLogin(ctx, ns, repoRef.TokenSecret)
 		if err != nil {
 			return fmt.Errorf("read repo token: %w", err)
 		}
-		token = t
+		login = l
 	}
 	if s.Tokens != nil && installationID > 0 {
-		// Only ever a token scoped to the one repo being built: a build pod
-		// runs untrusted code, so its clone credential must not reach sibling
-		// repos. No installation-wide fallback.
+		// Only ever a token scoped to the one repo being built, and the
+		// submodule repos the service names: a build pod runs untrusted code,
+		// so its clone credential must not reach other repos. No installation-wide fallback.
 		rs, ok := s.Tokens.(RepoScopedTokenMinter)
 		if !ok || owner == "" || repo == "" {
 			return fmt.Errorf("mint clone token: cannot scope a token to %s/%s", owner, repo)
 		}
-		t, err := rs.MintRepoScopedToken(ctx, installationID, owner, repo)
+		var also []string
+		if repoRef != nil {
+			for _, r := range kube.SubmodulePaths(repoRef.URL, repoRef.PrivateSubmodules) {
+				_, name, _ := strings.Cut(r, "/")
+				also = append(also, name)
+			}
+		}
+		t, err := rs.MintRepoScopedToken(ctx, installationID, owner, repo, also...)
 		if err != nil {
 			return fmt.Errorf("mint repo-scoped token: %w", err)
 		}
-		token = t
+		login = kube.RepoLogin{Token: t}
 	}
 	secret := &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
@@ -62,7 +69,10 @@ func (s *Service) ensureCloneTokenSecret(ctx context.Context, ns, buildName stri
 			},
 		},
 		Type:       corev1.SecretTypeOpaque,
-		StringData: map[string]string{"token": token},
+		StringData: map[string]string{"token": login.Token},
+	}
+	if login.User != "" {
+		secret.StringData["user"] = login.User
 	}
 	_, err := s.Kube.Clientset.CoreV1().Secrets(ns).Create(ctx, secret, metav1.CreateOptions{})
 	if apierrors.IsAlreadyExists(err) {
@@ -87,19 +97,25 @@ func (s *Service) ensureCloneTokenSecret(ctx context.Context, ns, buildName stri
 	return nil
 }
 
-// readRepoToken reads the clone token from a service's repo TokenSecret
+// readRepoToken is the token of readRepoLogin, for APIs that take only that.
+func (s *Service) readRepoToken(ctx context.Context, ns, secretName string) (string, error) {
+	l, err := s.readRepoLogin(ctx, ns, secretName)
+	return l.Token, err
+}
+
+// readRepoLogin reads the clone login from a service's repo TokenSecret
 // (key kube.RepoTokenSecretKey). Used for GitLab, where the user stores a
 // deploy/project/personal token rather than kuso minting one.
-func (s *Service) readRepoToken(ctx context.Context, ns, secretName string) (string, error) {
+func (s *Service) readRepoLogin(ctx context.Context, ns, secretName string) (kube.RepoLogin, error) {
 	sec, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, secretName, metav1.GetOptions{})
 	if err != nil {
-		return "", fmt.Errorf("get repo token secret %s/%s: %w", ns, secretName, err)
+		return kube.RepoLogin{}, fmt.Errorf("get repo token secret %s/%s: %w", ns, secretName, err)
 	}
 	tok := string(sec.Data[kube.RepoTokenSecretKey])
 	if tok == "" {
-		return "", fmt.Errorf("repo token secret %s/%s has no %s key", ns, secretName, kube.RepoTokenSecretKey)
+		return kube.RepoLogin{}, fmt.Errorf("repo token secret %s/%s has no %s key", ns, secretName, kube.RepoTokenSecretKey)
 	}
-	return tok, nil
+	return kube.RepoLogin{User: string(sec.Data[kube.RepoUserSecretKey]), Token: tok}, nil
 }
 
 // strategyUsesCachePVC reports whether a build strategy compiles in the

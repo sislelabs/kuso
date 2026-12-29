@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -141,4 +142,32 @@ func (c *Client) GetOwnedSecret(ctx context.Context, namespace, project, name st
 		}
 	}
 	return sec, nil
+}
+
+// WithOwnedSecrets is env for a caller about to use the Secrets it lists as
+// its own (AnnManagedSecrets): the names of another project's Secrets are
+// taken off the list. An env that lists none is returned as it is.
+func (c *Client) WithOwnedSecrets(ctx context.Context, namespace, project string, env *KusoEnvironment) (*KusoEnvironment, error) {
+	if env == nil || c.Clientset == nil {
+		return env, nil
+	}
+	raw, listed := env.Annotations[AnnManagedSecrets]
+	if !listed {
+		return env, nil
+	}
+	var owned []string
+	for _, name := range ListedManagedSecrets(raw) {
+		_, err := c.GetOwnedSecret(ctx, namespace, project, name)
+		if errors.Is(err, ErrNotOwned) {
+			continue
+		}
+		if err != nil && !apierrors.IsNotFound(err) {
+			return nil, fmt.Errorf("check owner of secret %s: %w", name, err)
+		}
+		owned = append(owned, name)
+	}
+	out := *env
+	out.Annotations = maps.Clone(env.Annotations)
+	out.Annotations[AnnManagedSecrets] = strings.Join(owned, ",")
+	return &out, nil
 }

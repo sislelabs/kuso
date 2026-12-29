@@ -340,13 +340,18 @@ func renderCloneContainer(buildName string, b *kube.KusoBuild) corev1.Container 
 	// Build the clone script. Values are quoted via shellQuote so a
 	// malicious repo URL or branch (validated upstream but defense-in-
 	// depth) can't break out.
-	cloneCmd := ""
+	cloneCmd, defaultUser := "", ""
+	var submoduleRepos []string
 	if private {
 		// Auth userinfo by provider. GitHub: x-access-token:<tok>.
 		// GitLab: oauth2:<tok> (works for deploy/project/personal tokens).
 		userinfo := "x-access-token"
 		if provider == kube.ProviderGitLab {
 			userinfo = "oauth2"
+		}
+		defaultUser = userinfo
+		if b.Spec.Repo != nil && b.Annotations[builds.AnnPreviewEnv] == "" && b.Annotations[builds.AnnPreviewPR] == "" {
+			submoduleRepos = kube.SubmodulePaths(repoURL, b.Spec.Repo.PrivateSubmodules)
 		}
 		cloneCmd = fmt.Sprintf(`
 if [ -z "$KUSO_GIT_TOKEN" ]; then
@@ -355,7 +360,9 @@ if [ -z "$KUSO_GIT_TOKEN" ]; then
 fi
 URL=%s
 BRANCH=%s
-AUTH_URL="https://%s:${KUSO_GIT_TOKEN}@$(echo "$URL" | sed -E 's|^https?://||')"
+SCHEME=https
+case "$KUSO_GIT_USER,$URL" in ?*,http://*) SCHEME=http ;; esac
+AUTH_URL="$SCHEME://${KUSO_GIT_USER:-%s}:${KUSO_GIT_TOKEN}@$(echo "$URL" | sed -E 's|^https?://||')"
 `, shellQuote(repoURL), shellQuote(branch), userinfo)
 	} else {
 		cloneCmd = fmt.Sprintf(`
@@ -415,7 +422,7 @@ fi
 echo "checked out: $(git rev-parse HEAD)"
 # Drop clone credentials from .git/config: the workspace is the build context.
 git remote set-url origin "$(printf '%s' ` + shellQuote(repoURL) + ` | sed -E 's|^(https?://)[^/]*@|\1|')"
-` + submoduleScript
+` + submoduleScript(submoduleRepos, defaultUser)
 
 	c := corev1.Container{
 		Name:            "clone",
@@ -428,7 +435,7 @@ git remote set-url origin "$(printf '%s' ` + shellQuote(repoURL) + ` | sed -E 's
 		},
 	}
 	if private {
-		c.Env = []corev1.EnvVar{gitTokenEnvVar(buildName)}
+		c.Env = []corev1.EnvVar{gitTokenEnvVar(buildName), gitUserEnvVar(buildName)}
 	}
 	return c
 }
@@ -439,10 +446,39 @@ git remote set-url origin "$(printf '%s' ` + shellQuote(repoURL) + ` | sed -E 's
 // URLs are fetched over https, since the build has no key either. A
 // submodule that can't be fetched anonymously is named in a warning
 // rather than failing a build that never had it.
-const submoduleScript = `if [ -f .gitmodules ]; then
-  unset KUSO_GIT_TOKEN AUTH_URL
+//
+// private are the repos on the same host the service lets its builds fetch
+// with the token: git gets it for exactly their addresses, whatever
+// .gitmodules says.
+func submoduleScript(private []string, defaultUser string) string {
+	creds := ""
+	if len(private) > 0 {
+		quoted := make([]string, len(private))
+		for i, r := range private {
+			quoted[i] = shellQuote(r)
+		}
+		creds = `  case "$origin" in "$SCHEME"://*)
+    auth="Authorization: Basic $(printf '%s:%s' "${KUSO_GIT_USER:-` + defaultUser + `}" "$KUSO_GIT_TOKEN" | base64 | tr -d '\n')"
+    n=0
+    for r in ` + strings.Join(quoted, " ") + `; do
+      for s in "" .git; do
+        export "GIT_CONFIG_KEY_$n=http.$origin$r$s.extraHeader" "GIT_CONFIG_VALUE_$n=$auth"
+        n=$((n+1))
+      done
+    done
+    export GIT_CONFIG_COUNT=$n
+    unset auth ;;
+  esac
+`
+	}
+	return strings.Replace(submoduleScriptBody, "#CREDS#\n", creds, 1)
+}
+
+const submoduleScriptBody = `if [ -f .gitmodules ]; then
   echo "fetching submodules"
   origin="$(git remote get-url origin | sed -nE 's|^(https?://[^/]+/).*|\1|p')"
+#CREDS#
+  unset KUSO_GIT_TOKEN AUTH_URL
   host="$(printf '%s' "$origin" | sed -E 's|^https?://([^/]+)/$|\1|')"
   set --
   for h in "$host" "${host%:*}" github.com gitlab.com bitbucket.org codeberg.org $(git config -f .gitmodules --get-regexp '^submodule\..*\.url$' |
@@ -453,7 +489,7 @@ const submoduleScript = `if [ -f .gitmodules ]; then
   done
   git config -f .gitmodules --get-regexp '^submodule\..*\.path$' | while read -r _ p; do
     git "$@" submodule update --init --recursive --depth 1 -- "$p" ||
-      echo "WARNING: submodule $p could not be fetched over https without credentials (only public submodules are); the build continues without it"
+      echo "WARNING: submodule $p could not be fetched over https (only public submodules are, and the private ones the service names); the build continues without it"
   done
 fi
 `
@@ -510,6 +546,20 @@ func gitTokenEnvVar(buildName string) corev1.EnvVar {
 			SecretKeyRef: &corev1.SecretKeySelector{
 				LocalObjectReference: corev1.LocalObjectReference{Name: buildName + "-token"},
 				Key:                  "token",
+			},
+		},
+	}
+}
+
+// gitUserEnvVar is the user name stored with the token, when there is one.
+func gitUserEnvVar(buildName string) corev1.EnvVar {
+	return corev1.EnvVar{
+		Name: "KUSO_GIT_USER",
+		ValueFrom: &corev1.EnvVarSource{
+			SecretKeyRef: &corev1.SecretKeySelector{
+				LocalObjectReference: corev1.LocalObjectReference{Name: buildName + "-token"},
+				Key:                  "user",
+				Optional:             new(true),
 			},
 		},
 	}

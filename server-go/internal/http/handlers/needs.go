@@ -34,6 +34,7 @@ import (
 	"kuso/server/internal/runs"
 	"kuso/server/internal/serverstate"
 	"kuso/server/internal/snapshot"
+	"kuso/server/internal/version"
 )
 
 // needsSnapshot is the instance-wide list before it is narrowed to one
@@ -935,7 +936,18 @@ func (h *ProjectsHandler) needsBackupDoubts(ctx context.Context, rows []backuphe
 			})
 		}
 	}
-	return out, errors.Join(terr, serr)
+	on, oerr := h.DB.RestoreTestsOn(ctx)
+	if oerr == nil && !on && slices.ContainsFunc(rows, hasBackup) {
+		out = append(out, needs.Item{
+			ID: needs.ID(needs.KindRestoreTests), Kind: needs.KindRestoreTests, Severity: needs.Low,
+			Title:  "Nobody checks that the backups can be restored",
+			Cause:  "Nightly restore tests are off. One restores the newest backup of one addon a night into a copy and deletes that again.",
+			Impact: "A backup that can't be restored is found out on the day it is needed.",
+			Fixes: []needs.Fix{needs.CommandFix("Turn on nightly restore tests", "kuso backup restore-tests on", "/settings/backups").
+				CallAPI(http.MethodPut, restoreTestsPath, map[string]bool{"enabled": true})},
+		})
+	}
+	return out, errors.Join(terr, serr, oerr)
 }
 
 func mbText(b int64) string { return fmt.Sprintf("%.1f MB", float64(b)/(1<<20)) }
@@ -1116,14 +1128,14 @@ func (h *ProjectsHandler) nodeMemoryReserved() map[string]int {
 	if !ok {
 		return nil
 	}
-	requested, ok := h.Kube.Cache.PodMemoryRequestsByNode()
+	requested, ok := h.Kube.Cache.PodRequestsByNode()
 	if !ok {
 		return nil
 	}
 	out := map[string]int{}
 	for _, n := range nodes {
 		if alloc := n.Status.Allocatable.Memory().Value(); alloc > 0 {
-			out[n.Name] = int(requested[n.Name] * 100 / alloc)
+			out[n.Name] = int(requested[n.Name].MemBytes * 100 / alloc)
 		}
 	}
 	return out
@@ -1305,6 +1317,9 @@ func (h *ProjectsHandler) needsPlatform(ctx context.Context) ([]needs.Item, erro
 	}
 	var outdated []string
 	for _, it := range items {
+		if n, ok := platformQuestion(it); ok {
+			out = append(out, n)
+		}
 		if it.State == platformdrift.StateOutdated {
 			outdated = append(outdated, it.Kind+" "+it.Name)
 		}
@@ -1314,7 +1329,7 @@ func (h *ProjectsHandler) needsPlatform(ctx context.Context) ([]needs.Item, erro
 		out = append(out, needs.Item{
 			ID: needs.ID(needs.KindDrift, "platform"), Kind: needs.KindDrift, Severity: needs.Medium, Episode: strings.Join(outdated, ","),
 			Title:  fmt.Sprintf("%d platform pieces still run an older setup", len(outdated)),
-			Cause:  "An update can't change these itself: " + strings.Join(outdated, ", ") + ".",
+			Cause:  "kuso can't update these itself: " + strings.Join(outdated, ", ") + ".",
 			Impact: "Fixes in the newer setup (limits, security settings) are not in effect.",
 			Fixes:  []needs.Fix{{Label: "See the differences", Link: "/settings/health", Note: "Applying them needs access to the server (ssh)."}},
 		})
@@ -1330,6 +1345,37 @@ func (h *ProjectsHandler) needsPlatform(ctx context.Context) ([]needs.Item, erro
 		})
 	}
 	return out, nil
+}
+
+// platformQuestion is a platform object kuso can't update without an answer.
+func platformQuestion(it platformdrift.Item) (needs.Item, bool) {
+	id := it.Kind + "/" + it.Name
+	n := needs.Item{
+		ID: needs.ID(needs.KindDrift, "platform", id), Kind: needs.KindDrift, Severity: needs.Medium,
+		Episode: string(it.State) + ":" + version.Version() + ":" + strings.Join(it.Fields, ","),
+		Impact:  "It stays on the older version until you decide.",
+	}
+	cmd := "kuso upgrade resolve " + id
+	switch it.State {
+	case platformdrift.StateConflict:
+		n.Title = "Your change to " + it.Name + " and the update's don't fit together"
+		n.Cause = "Both changed " + strings.Join(it.Fields, ", ") + "."
+		n.Fixes = []needs.Fix{
+			{Label: "Keep your values", CLI: cmd + " --keep-mine", Link: "/settings/health"},
+			{Label: "Take the update's values", CLI: cmd + " --take-release", Link: "/settings/health"},
+		}
+	case platformdrift.StateFailed:
+		n.Title = "Updating " + it.Name + " failed"
+		n.Cause = it.Detail
+		n.Impact = "The pieces after it wait too."
+		n.Fixes = []needs.Fix{
+			{Label: "Try again", CLI: cmd + " --retry", Link: "/settings/health"},
+			{Label: "Stay on the older version", CLI: cmd + " --keep-mine", Link: "/settings/health"},
+		}
+	default:
+		return needs.Item{}, false
+	}
+	return n, true
 }
 
 // needsSandboxes reports sandboxes about to be removed.

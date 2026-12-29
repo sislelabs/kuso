@@ -321,6 +321,49 @@ tolerated.`,
 	},
 }
 
+var upgradeResolveKeep, upgradeResolveTake, upgradeResolveRetry bool
+
+var upgradeResolveCmd = &cobra.Command{
+	Use:   "resolve <kind/name>",
+	Short: "Decide about a platform piece an update couldn't change on its own",
+	Long: `After an update kuso-server brings its own Deployments, CronJobs and
+ConfigMaps to the new release and keeps what was changed on this cluster.
+Two cases need a decision; 'kuso needs' and Settings, Health name them:
+
+  a conflict     you and the release changed the same field:
+                 --keep-mine or --take-release
+  a failed one   the new version didn't come up and the old one was put
+                 back: --retry, or --keep-mine to stay on the old one until
+                 a release changes it
+
+It takes effect within seconds, without running the update again.`,
+	Example: `  kuso upgrade resolve configmap/kuso-prometheus-config --keep-mine
+  kuso upgrade resolve deployment/kuso-registry --retry`,
+	Args: cobra.ExactArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		if api == nil {
+			return fmt.Errorf("not logged in; run 'kuso login' first")
+		}
+		answer := "retry"
+		switch {
+		case upgradeResolveKeep:
+			answer = "keep-mine"
+		case upgradeResolveTake:
+			answer = "take-release"
+		}
+		body, err := json.Marshal(map[string]string{"object": args[0], "answer": answer})
+		if err != nil {
+			return err
+		}
+		resp, err := api.RawPost("/api/system/update/resolve", body, "application/json")
+		if err := checkRespErr(resp, err); err != nil {
+			return err
+		}
+		fmt.Printf("%s: %s. kuso applies it within a minute; 'kuso needs' shows if anything is left.\n", args[0], answer)
+		return nil
+	},
+}
+
 // maxUpgradePollFailures is how many consecutive transient status-poll
 // failures (3s apart) are tolerated: about a minute, enough for the API
 // pod to be replaced.
@@ -329,7 +372,7 @@ const maxUpgradePollFailures = 20
 // classifyUpgradePhase decides whether an update-status phase is terminal.
 // It matches the phase vocabulary the in-cluster updater actually writes
 // (updater.go UpdateStatus.Phase): pending | applying-crds | rolling-server
-// | reverting | rolling-operator | done | failed, plus rolled-back / rollback-failed from
+// | reverting | rolling-operator | delivering-manifests | done | failed, plus rolled-back / rollback-failed from
 // the auto-rollback path. The capitalized aliases ("Done", "Succeeded",
 // "Failed", "Error") are defensive only — the updater never emits them, and
 // matching ONLY those is what made a successful upgrade ("done") fall through
@@ -358,6 +401,12 @@ const upgradeWaitDefault = 45 * time.Minute
 func init() {
 	rootCmd.AddCommand(upgradeCmd)
 	upgradeCmd.AddCommand(upgradeStatusCmd)
+	upgradeCmd.AddCommand(upgradeResolveCmd)
+	upgradeResolveCmd.Flags().BoolVar(&upgradeResolveKeep, "keep-mine", false, "keep this cluster's values, or stay on the old version after a failed update")
+	upgradeResolveCmd.Flags().BoolVar(&upgradeResolveTake, "take-release", false, "take the release's values for the conflicting fields")
+	upgradeResolveCmd.Flags().BoolVar(&upgradeResolveRetry, "retry", false, "try a failed update again")
+	upgradeResolveCmd.MarkFlagsMutuallyExclusive("keep-mine", "take-release", "retry")
+	upgradeResolveCmd.MarkFlagsOneRequired("keep-mine", "take-release", "retry")
 	upgradeStatusCmd.Flags().BoolVar(&upgradeStatusWait, "wait", false, "block until the update reaches a terminal phase; non-zero exit on failure")
 	upgradeStatusCmd.Flags().DurationVar(&upgradeTimeout, "timeout", upgradeWaitDefault, "how long --wait waits")
 	upgradeCmd.Flags().BoolVar(&upgradeCheck, "check", false, "only print version info, don't upgrade")

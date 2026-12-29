@@ -6,6 +6,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -13,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func randBytes(t *testing.T, n int) []byte {
@@ -185,4 +187,35 @@ func Encrypt(w io.Writer, r io.Reader, passphrase string) error {
 	enc.CryptBlocks(out, pending)
 	_, err = w.Write(out)
 	return err
+}
+
+func TestEncryptReader_RoundTrip(t *testing.T) {
+	t.Parallel()
+	for _, n := range []int{0, 1, 16, 64 * 1024, 64*1024 + 1, 200_000} {
+		plain := bytes.Repeat([]byte{7}, n)
+		enc, err := NewEncryptReader(bytes.NewReader(plain), "k")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dec, err := NewDecryptReader(enc, "k")
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := io.ReadAll(dec)
+		if err != nil || !bytes.Equal(got, plain) {
+			t.Errorf("%d bytes: got %d back, %v", n, len(got), err)
+		}
+	}
+}
+
+// A download cut short must not be sealed as if it had ended there.
+func TestEncryptReader_CutShort(t *testing.T) {
+	t.Parallel()
+	enc, err := NewEncryptReader(io.MultiReader(strings.NewReader("half"), iotest.ErrReader(io.ErrUnexpectedEOF)), "k")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := io.ReadAll(enc); !errors.Is(err, io.ErrUnexpectedEOF) {
+		t.Errorf("err = %v, want the cut reported", err)
+	}
 }

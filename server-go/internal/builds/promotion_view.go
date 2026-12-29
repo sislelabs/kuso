@@ -205,6 +205,17 @@ func ServiceRepo(project, service string) string {
 	return fmt.Sprintf("%s/%s/%s", RegistryHost, project, service)
 }
 
+// builtAs is the short service name b's image was pushed under. A rename
+// gives the build the new name and leaves the image where it is.
+func builtAs(b *kube.KusoBuild) string {
+	if b.Spec.Image != nil {
+		if as, ok := strings.CutPrefix(b.Spec.Image.Repository, ServiceRepo(b.Spec.Project, "")); ok && as != "" {
+			return as
+		}
+	}
+	return strings.TrimPrefix(b.Spec.Service, b.Spec.Project+"-")
+}
+
 // Copies lists the short names of the service's env-group copies
 // ("web-staging" for "web"). Promoting from one deploys a build of the copy.
 func (s *Service) Copies(ctx context.Context, project, service string) ([]string, error) {

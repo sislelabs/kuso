@@ -590,6 +590,9 @@ func serviceCreateReq(s ServiceSpec) projects.CreateServiceRequest {
 		req.Files = *files
 	}
 	req.Healthcheck = s.Healthcheck.kube()
+	if s.StopGraceSeconds != nil {
+		req.StopGraceSeconds = *s.StopGraceSeconds
+	}
 	req.SnapshotBeforeDeploy = s.SnapshotBeforeDeploy
 	req.SubscribedAddons = s.Addons
 	req.DisplayName = s.DisplayName
@@ -810,6 +813,7 @@ func servicePatchReq(s ServiceSpec) projects.PatchServiceRequest {
 		WatchPaths:        &watchPaths,
 
 		Healthcheck:          s.Healthcheck.kube(),
+		StopGraceSeconds:     s.StopGraceSeconds,
 		SnapshotBeforeDeploy: s.SnapshotBeforeDeploy,
 		Files:                kubeFiles(s.Files),
 		DisplayName:          displayName,

@@ -1906,10 +1906,19 @@ func (h *ProjectsHandler) PatchService(w http.ResponseWriter, r *http.Request) {
 	if h.refuseMissingImage(ctx, w, r, project, service, req.Image) {
 		return
 	}
+	var before *kube.KusoService
+	if req.Resources != nil {
+		before, _ = h.Svc.GetService(ctx, project, service) // only for the warning below
+	}
 	out, err := h.Svc.PatchService(ctx, project, service, req)
 	if err != nil {
 		h.fail(w, "patch service", err)
 		return
+	}
+	if before != nil {
+		if warn := projects.ScaleTriggerWarning(before.Spec.Resources, out.Spec.Resources, before.Spec.Scale, out.Spec.Scale); warn != "" {
+			setWarning(w, []string{warn})
+		}
 	}
 	if req.SecurityContext != nil && h.Audit != nil {
 		// Capabilities and the user namespace decide how much of the host
@@ -2348,6 +2357,9 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 		for i := range out {
 			out[i].EnvOnly = true
 		}
+		if err == nil && envConfined(ctx, project) {
+			out = maskCopiedFromProduction(out, h.Svc.ProductionCopiedKeys(ctx, project, svc, envName))
+		}
 		// An env group's copy of the service runs only that environment,
 		// so its own list is what the environment runs with.
 		if err == nil && h.isEnvGroupCopy(ctx, project, svc) {
@@ -2358,7 +2370,7 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 			var base []projects.EnvVar
 			if base, err = get(ctx, project, svc); err == nil {
 				if envConfined(ctx, project) {
-					base = maskCopiedFromProduction(base, h.Svc.ProductionCopiedKeys(ctx, project, svc))
+					base = maskCopiedFromProduction(base, h.Svc.ProductionCopiedKeys(ctx, project, svc, envName))
 				}
 				out = withOverrides(base, out)
 				copyOf = svc
@@ -2426,7 +2438,7 @@ func (h *ProjectsHandler) isEnvGroupCopy(ctx context.Context, project, service s
 // not read production's secrets through its copy.
 func maskCopiedFromProduction(vars []projects.EnvVar, copied map[string]bool) []projects.EnvVar {
 	for i := range vars {
-		if copied[vars[i].Name] && vars[i].Source == "managed-secret" && vars[i].Value != "" {
+		if copied[vars[i].Name] && (vars[i].Source == "managed-secret" || vars[i].Source == "env-secret") && vars[i].Value != "" {
 			vars[i].Value = envMaskSentinel
 		}
 	}

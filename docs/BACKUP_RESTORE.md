@@ -13,7 +13,7 @@ kuso has four distinct kinds of state. They have different recovery stories.
 | Addon data | Per-addon PVC inside the addon's own StatefulSet (or CNPG cluster volumes for HA Postgres) | Postgres / MySQL / Redis / Mongo data |
 | Service volumes | One PVC per `volumes` entry and environment | Uploads, SQLite files, anything an app keeps on disk |
 
-Back up all four. The database dump holds no kube objects, and a rebuilt cluster without the second row has no projects, no GitHub App and no env values. The [cluster state archive](#the-cluster-state-archive) covers that row; addons have `kuso addon-backup` and [service volumes](#service-volumes) have `kuso service volume backup`, both below. The registry's images have no backup.
+Back up all four. The database dump holds no kube objects, and a rebuilt cluster without the second row has no projects, no GitHub App and no env values. The [cluster state archive](#the-cluster-state-archive) covers that row; addons have `kuso addon-backup` and [service volumes](#service-volumes) have `kuso service volume backup`, both below. The registry's images have an [opt-in backup](#image-registry).
 
 ## Daily: snapshot the metadata DB
 
@@ -159,7 +159,7 @@ Download the newest dump, `state` archive and key bundle from the old bucket bef
    ```
    If the old backups are not listed (the archive was taken before kuso recorded who owns them, or the project was made by hand instead of restored), [adopt](#adopting-older-backups) them first.
    Retention does not touch the old backups until you adopt them, so nothing prunes them while an addon is still empty. Adopt once the data is back.
-6. Rebuild the images, which lived on the old box: `kuso registry rebuild --all --only-missing`.
+6. Bring back the images, which lived on the old box: `kuso registry backup restore --wait` if you [back them up](#image-registry), then `kuso registry rebuild --all --only-missing` for what is still missing.
 
 `hack/dr-rehearsal.sh` runs steps 4 and 5 against throwaway containers.
 
@@ -216,9 +216,11 @@ A dump drops and re-creates what it contains. If a migration has added a table, 
 
 ### Nightly restore tests
 
-Each night between 04:00 and 08:00 UTC kuso takes the addon whose backup was tested longest ago, restores its newest backup into a throwaway copy, and deletes the copy again. Every kind with backups is covered, HA addons and databases on the shared server included. The copy goes on the node with the most free disk. If that would leave a node over 80% full, the addon is skipped and the next one gets the night.
+Off until an admin turns them on, with `kuso backup restore-tests on` or the switch in Settings, Backups. While they are off, `kuso needs` suggests it.
 
-`kuso backup health` and Settings, Backups show the last result. A backup that can't be restored shows up in `kuso needs` and goes out as a failed backup notification. `error` means the test itself couldn't run, for example because the copy didn't start. Set `KUSO_RESTORE_TESTS=off` on kuso-server to stop the tests.
+Each night between 04:00 and 08:00 UTC kuso takes the addon whose backup was tested longest ago, restores its newest backup into a throwaway copy, and deletes the copy again. Every kind with backups is covered, HA addons and databases on the shared server included. The copy takes the addon's CPU, memory and disk once more, next to the original, for as long as the restore runs. It goes on the node with the most free disk, and only where the disk stays under 80% and the CPU and memory pods reserve, and the memory in use, under 90%. If no node has that room, the addon is skipped and the next one gets the night; `kuso backup restore-tests` and the Backups page say which were skipped and why.
+
+`kuso backup health` and Settings, Backups show the last result. A backup that can't be restored shows up in `kuso needs` and goes out as a failed backup notification. `error` means the test itself couldn't run, for example because the copy didn't start. `kuso backup restore-tests off` stops them.
 
 `kuso needs` also says when the newest backup is under half the size of one from the last seven (and that one was over 10 MB). An emptied database makes a perfectly good small dump, and retention would go on to delete the last full one.
 
@@ -336,9 +338,9 @@ A run of an s3 addon copies only the objects that are new or changed since the l
 The first run after an upgrade copies everything once more, because an older full snapshot has no index to compare with. Older full snapshots still restore, and age out as before.
 
 - **Retention** takes an expired snapshot off the list and then deletes the objects no other snapshot uses. The rest stays in that snapshot's folder for as long as a newer one lists it, so an old folder in the bucket doesn't mean retention is broken. The newest three snapshots of each bucket always stay.
-- **Don't add a lifecycle rule** that deletes by age to the backup bucket: an object that never changes is stored once, on the day it was first backed up. If something does remove stored objects, a restore says how many are missing before it touches anything, and the next run copies them again.
+- **Don't add a lifecycle rule** that deletes by age to the backup bucket: an object that never changes is stored once, on the day it was first backed up. `kuso backup health` warns about such a rule when the backup key may read the bucket's lifecycle rules (`s3:GetLifecycleConfiguration`); `expiry rule=unknown` means it may not. If something does remove stored objects, a restore says how many are missing before it touches anything, and the next run copies them again.
 - **One stored copy.** An object that doesn't change isn't stored twice, so damage to it affects every snapshot that lists it. Turn on versioning at the storage provider if you want more than its own redundancy.
-- The index is encrypted and signed with the addon's backup key, like a dump. A kuso release from before this refuses to restore an incremental snapshot rather than restoring part of one, so after a downgrade you need the newer release to restore it.
+- The index is encrypted and signed with the addon's backup key, like a dump. Incremental snapshots are the folders named `.snap-<time>`. A kuso release from before this neither lists nor deletes those, so after a downgrade they wait, whole, for the newer release.
 - Names starting with `.kuso-snapshot.` belong to kuso and are left out of a snapshot.
 
 ### How a backup or restore ended
@@ -381,7 +383,42 @@ The same controls are in the service's settings, under Volumes. Backup storage m
 
 ## Image registry
 
-Built images live on one volume (`kuso-registry-data`) with no backup. If it is lost, running pods keep going, but any restart, reschedule or wake from sleep fails with ImagePullBackOff. Rebuild everything that runs from the in-cluster registry:
+The images kuso builds live on one volume (`kuso-registry-data`). If it is lost, running pods keep going, but any restart, reschedule or wake from sleep fails with ImagePullBackOff. Back up the images that run:
+
+```bash
+kuso registry backup enable              # nightly at 02:30 UTC, kept 14 days
+kuso registry backup run --wait          # now; needs no schedule
+kuso registry backup status
+kuso registry backup list
+```
+
+The same controls are in Settings → Backups. It is off until you turn it on, and backup storage must be configured first (`kuso backup settings set`).
+
+**What is stored.** The images your environments and cron jobs run at that moment, plus one an environment is about to switch to. Older builds are not included, so after a restore you can roll back only to builds that were running when a backup was taken. Images from other registries are left out; they are not on this volume.
+
+**Space and traffic.** Each layer is stored once under `.registry/<key id>/`, however many images and backups use it. A run uploads only the layers the bucket lacks. A run that is cut off keeps what it uploaded, and the next one carries on from there. An image that can't be read counts as a failed run, but the others are still backed up.
+
+**Retention.** A run deletes backups older than `--retention-days` (0 keeps all), except the newest three. An image the registry has lost is taken over from the backup before, so the newest backup stays complete. A layer goes only when no remaining backup needs it, and never within two days of its upload. If a stored backup can't be read, nothing is deleted and the run says so.
+
+**Encryption.** Everything is sealed with the key in the `kuso-images-backup-key` Secret. `kuso backup keys export` and the cluster state archive both include it. Without the key the backup can't be read, so export it again after you turn this on.
+
+**Restoring.** On a rebuilt cluster, import the keys and restore the cluster state first.
+
+```bash
+kuso registry backup restore --dry-run        # what the registry has lost
+kuso registry backup restore --wait -y        # the newest backup
+kuso registry backup restore <snapshot> --project shop
+```
+
+A restore only adds what is missing. Every layer is checked against its digest on the way back. If a tag points at a newer build by now it stays there, and the restored image gets the tag `restored-<digest>`. Pods that couldn't pull their image start by themselves within a few minutes.
+
+**Health.** `kuso backup health` shows it. A failed run is tried again every hour and sends the backup alert, as does a schedule that hasn't had a good run six hours after it was due. Leaving it off is not an alert.
+
+**Load.** kuso-server copies the layers itself, one at a time, on the replica that holds the cluster lease. A first run of many images takes a while and uses that much upload bandwidth.
+
+### Without a backup
+
+Rebuild everything that runs from the in-cluster registry:
 
 ```bash
 kuso registry rebuild --all --only-missing --dry-run   # review the plan

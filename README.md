@@ -114,7 +114,7 @@ Everything has a dashboard, a CLI command and an HTTP API behind it.
 
 ## Install
 
-You need a fresh Ubuntu 22/24 or Debian 12/13 server with at least 2 vCPU and 4 GB of RAM. It has to be x86_64: there are no arm64 images yet.
+You need a fresh Ubuntu 22/24 or Debian 12/13 server with at least 2 vCPU and 4 GB of RAM. x86_64 and arm64 both work.
 
 **1. Point DNS at it.**
 

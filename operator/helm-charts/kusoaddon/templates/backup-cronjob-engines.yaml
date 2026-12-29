@@ -29,6 +29,7 @@ metadata:
     kuso.sislelabs.com/role: backup
 spec:
   schedule: {{ (.Values.backup).schedule | quote }}
+  timeZone: Etc/UTC
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
   concurrencyPolicy: Forbid
@@ -119,7 +120,7 @@ spec:
                   rm -f /tmp/dump.gz /tmp/manifest.json
                   echo "==> upload done (sha256=${SHA} bytes=${BYTES})"
 
-                  {{- include "kusoaddon.backupPrune" (dict "mode" "files") | nindent 18 }}
+                  {{- include "kusoaddon.backupPrune" dict | nindent 18 }}
                   echo "==> done"
               {{- $extras := fromYaml (include "kusoaddon.backupContainerExtras" .) }}
               {{- if eq .Values.kind "meilisearch" }}

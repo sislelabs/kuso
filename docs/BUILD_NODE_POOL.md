@@ -20,6 +20,10 @@ build Jobs a node of their own.
 > those nodes `build-daemon=off` so only the pool's nodes run daemons (the
 > daemons tolerate the `kuso.sislelabs.com/build` taint).
 
+> **CPU type.** An image is built for the CPU of the node that builds it. On a cluster with
+> amd64 and arm64 nodes, keep a build daemon on one node of each type you run apps on. See
+> [NODE_BOOTSTRAP.md](NODE_BOOTSTRAP.md#mixing-amd64-and-arm64-nodes).
+
 > **Build networking.** Each Dockerfile `RUN` step gets its own network
 > namespace behind the daemon's address, so one build can't read another's
 > traffic. To go back to sharing the daemon's network (an IPv6-only cluster

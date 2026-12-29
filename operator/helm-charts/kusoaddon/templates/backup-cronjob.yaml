@@ -38,6 +38,7 @@ metadata:
     kuso.sislelabs.com/role: backup
 spec:
   schedule: {{ (.Values.backup).schedule | quote }}
+  timeZone: Etc/UTC
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
   concurrencyPolicy: Forbid
@@ -276,7 +277,7 @@ spec:
                   # support lifecycle rules consistently. It keeps the
                   # newest copies per database, so it runs even when a
                   # tenant's dump failed; the Job still fails afterwards.
-                  {{- include "kusoaddon.backupPrune" (dict "mode" "files" "dbSeries" true) | nindent 18 }}
+                  {{- include "kusoaddon.backupPrune" (dict "dbSeries" true) | nindent 18 }}
                   if [ -n "${FAILED_DBS}" ]; then
                     echo "ERROR: logical DB dump failed for:${FAILED_DBS}" >&2
                     exit 1
@@ -372,6 +373,7 @@ metadata:
     kuso.sislelabs.com/external: "true"
 spec:
   schedule: {{ (.Values.backup).schedule | quote }}
+  timeZone: Etc/UTC
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
   concurrencyPolicy: Forbid
@@ -491,7 +493,7 @@ spec:
                   rm -f /tmp/dump.gz /tmp/manifest.json
                   echo "==> manifest done"
 
-                  {{- include "kusoaddon.backupPrune" (dict "mode" "files") | nindent 18 }}
+                  {{- include "kusoaddon.backupPrune" dict | nindent 18 }}
                   echo "==> done"
               {{- include "kusoaddon.backupContainerExtras" . | nindent 14 }}
               env:
@@ -547,6 +549,7 @@ metadata:
     kuso.sislelabs.com/role: backup
 spec:
   schedule: {{ (.Values.backup).schedule | quote }}
+  timeZone: Etc/UTC
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
   concurrencyPolicy: Forbid
@@ -647,7 +650,7 @@ spec:
                   rm -f /tmp/dump.rdb /tmp/dump.rdb.gz /tmp/manifest.json
                   echo "==> upload done"
 
-                  {{- include "kusoaddon.backupPrune" (dict "mode" "files") | nindent 18 }}
+                  {{- include "kusoaddon.backupPrune" dict | nindent 18 }}
                   echo "==> done"
               {{- include "kusoaddon.backupContainerExtras" . | nindent 14 }}
               env:
@@ -706,6 +709,7 @@ metadata:
     kuso.sislelabs.com/role: backup
 spec:
   schedule: {{ (.Values.backup).schedule | quote }}
+  timeZone: Etc/UTC
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
   concurrencyPolicy: Forbid
@@ -802,7 +806,7 @@ spec:
                   rm -f /tmp/dump.archive.gz /tmp/manifest.json
                   echo "==> manifest done"
 
-                  {{- include "kusoaddon.backupPrune" (dict "mode" "files") | nindent 18 }}
+                  {{- include "kusoaddon.backupPrune" dict | nindent 18 }}
                   echo "==> done"
               {{- include "kusoaddon.backupContainerExtras" . | nindent 14 }}
               env:
@@ -850,6 +854,7 @@ metadata:
     kuso.sislelabs.com/role: backup
 spec:
   schedule: {{ (.Values.backup).schedule | quote }}
+  timeZone: Etc/UTC
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
   concurrencyPolicy: Forbid
@@ -997,7 +1002,7 @@ spec:
                     rm -f /tmp/db.sql.gz /tmp/db-manifest.json
                   done 3< /tmp/other-dbs
 
-                  {{- include "kusoaddon.backupPrune" (dict "mode" "files" "dbSeries" true) | nindent 18 }}
+                  {{- include "kusoaddon.backupPrune" (dict "dbSeries" true) | nindent 18 }}
                   if [ -n "${FAILED_DBS}" ]; then
                     echo "ERROR: dump failed for:${FAILED_DBS}" >&2
                     exit 1
@@ -1042,7 +1047,7 @@ spec:
 
 {{- /*
 S3/MinIO bucket backup: an incremental snapshot of every bucket of the
-addon under <project>/<addon>/<utc-iso>/ (files/s3-snapshot.py). The script
+addon under <project>/<addon>/.snap-<utc-iso>/ (files/s3-snapshot.py). The script
 prunes too: an object goes only once no kept snapshot lists it.
 */ -}}
 {{- if and (.Values.backup).schedule (eq .Values.kind "s3") (not .Values.external) (not .Values.useInstanceAddon) }}
@@ -1056,6 +1061,7 @@ metadata:
     kuso.sislelabs.com/role: backup
 spec:
   schedule: {{ (.Values.backup).schedule | quote }}
+  timeZone: Etc/UTC
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
   concurrencyPolicy: Forbid

@@ -46,6 +46,11 @@ var (
 	serviceSetHCPeriod          int32
 	serviceSetHCTimeout         int32
 	serviceSetHCFailures        int32
+	serviceSetHCLivenessPath    string
+	serviceSetHCLivenessFails   int32
+	serviceSetStopGrace         int
+	serviceSetSubmodules        []string
+	serviceSetSubmodulesClear   bool
 	serviceSetGuard             string
 	serviceSetVerifyWindow      string
 	serviceSetVerifyChecks      []string
@@ -60,7 +65,7 @@ func addServiceSetFieldFlags(cmd *cobra.Command) {
 	f.StringArrayVar(&serviceSetCommand, "command", nil, "container command, replaces the current one: one command line, or repeated once per argv word ('' clears)")
 	f.StringVar(&serviceSetDockerfile, "dockerfile", "", "Dockerfile filename relative to the repo path (runtime=dockerfile; '' resets to Dockerfile)")
 	f.StringVar(&serviceSetReleaseCmd, "release-cmd", "", "pre-deploy release hook (migrations), e.g. 'npx prisma migrate deploy'; shell syntax is stored as sh -c '...'")
-	f.IntVar(&serviceSetReleaseTimeout, "release-timeout", 0, "release hook timeout in seconds (default 900)")
+	f.IntVar(&serviceSetReleaseTimeout, "release-timeout", 0, "release hook timeout in seconds (default 900, at most 7200)")
 	f.BoolVar(&serviceSetReleaseClear, "release-clear", false, "remove the release hook")
 	f.StringVar(&serviceSetRehearse, "release-rehearse", "", "before a production deploy, run the release hook on a throwaway copy of the Postgres data and deploy only if it passes (on|off)")
 	f.StringVar(&serviceSetSnapshot, "snapshot-before-deploy", "", "snapshot subscribed postgres addons before the release hook runs (on|off)")
@@ -78,13 +83,18 @@ func addServiceSetFieldFlags(cmd *cobra.Command) {
 	f.StringVar(&serviceSetImageRepo, "image-repo", "", "(runtime=image) registry image, e.g. ghcr.io/owner/app")
 	f.StringVar(&serviceSetImageTag, "image-tag", "", "(runtime=image) image tag ('' = latest)")
 	f.StringVar(&serviceSetEnv, "env", "", "(runtime=image) with --image-tag: deploy the tag to this environment only")
-	f.IntVar(&serviceSetTargetCPU, "target-cpu", 0, "autoscaler CPU target in percent of the request")
+	f.IntVar(&serviceSetTargetCPU, "target-cpu", 0, "autoscaler CPU target in percent of the request (up to 1000; above 100 suits a service that reserves little CPU)")
 	f.StringVar(&serviceSetHCPath, "healthcheck-path", "", "HTTP health-check path, e.g. /healthz ('' = back to the default TCP port check); try it first with 'kuso service test-healthcheck'")
 	f.Int32Var(&serviceSetHCPort, "healthcheck-port", 0, "health-check port (default: the service port)")
 	f.Int32Var(&serviceSetHCInitialDelay, "healthcheck-initial-delay", 0, "seconds before the first probe (max 3600)")
 	f.Int32Var(&serviceSetHCPeriod, "healthcheck-period", 0, "seconds between probes (max 300)")
 	f.Int32Var(&serviceSetHCTimeout, "healthcheck-timeout", 0, "probe timeout in seconds (max 60, at most the period)")
 	f.Int32Var(&serviceSetHCFailures, "healthcheck-failure-threshold", 0, "failed probes before a pod is marked unready (max 30)")
+	f.StringVar(&serviceSetHCLivenessPath, "healthcheck-liveness-path", "", "path whose failure restarts the pod, when it isn't the health-check path ('' = the same one); pick one that doesn't ask the database")
+	f.Int32Var(&serviceSetHCLivenessFails, "healthcheck-liveness-failure-threshold", 0, "failed probes before a pod is restarted (max 120; a service's first health check gets 2 minutes' worth)")
+	f.IntVar(&serviceSetStopGrace, "stop-grace", 0, "seconds a pod may finish its work after SIGTERM on a deploy or node drain (max 600, 0 = the default 30); rolls the pods")
+	f.StringArrayVar(&serviceSetSubmodules, "private-submodule", nil, "private repository OWNER/NAME builds may fetch as a submodule, repeatable, replaces the list; same owner as the service's repo, never used for pull request builds")
+	f.BoolVar(&serviceSetSubmodulesClear, "private-submodules-clear", false, "let builds fetch public submodules only")
 	f.StringVar(&serviceSetGuard, "guard", "", "go back to the version before when a deploy check regresses (on|off); never after a release hook ran")
 	f.StringVar(&serviceSetVerifyWindow, "verify-window", "", "how long the deploy check watches a new version, 30s to 30m ('' = 2m)")
 	f.StringArrayVar(&serviceSetVerifyChecks, "verify-check", nil, "HTTP check a new version must pass: PATH[=STATUS][#TEXT], e.g. /checkout=200#Add to cart; repeatable, replaces the list")
@@ -220,6 +230,16 @@ func applyServiceSetFields(cmd *cobra.Command, req *kusoApi.PatchServiceRequest,
 			return err
 		}
 		req.SnapshotBeforeDeploy = &v
+	}
+	if changed("private-submodule") && serviceSetSubmodulesClear {
+		return fmt.Errorf("--private-submodule and --private-submodules-clear are mutually exclusive")
+	}
+	if changed("private-submodule") || serviceSetSubmodulesClear {
+		list := append([]string{}, serviceSetSubmodules...)
+		req.PrivateSubmodules = &list
+	}
+	if changed("stop-grace") {
+		req.StopGraceSeconds = &serviceSetStopGrace
 	}
 	if changed("previews") {
 		on, err := parseSetOnOff("previews", serviceSetPreviews)
@@ -415,7 +435,7 @@ var (
 func addServiceAddFieldFlags(cmd *cobra.Command) {
 	f := cmd.Flags()
 	f.StringVar(&serviceAddReleaseCmd, "release-cmd", "", "pre-deploy release hook (migrations), e.g. 'npx prisma migrate deploy'; shell syntax is stored as sh -c '...'")
-	f.IntVar(&serviceAddReleaseTimeout, "release-timeout", 0, "release hook timeout in seconds (default 900)")
+	f.IntVar(&serviceAddReleaseTimeout, "release-timeout", 0, "release hook timeout in seconds (default 900, at most 7200)")
 	f.StringVar(&serviceAddSnapshot, "snapshot-before-deploy", "", "snapshot subscribed postgres addons before the release hook runs (on|off)")
 	f.StringArrayVar(&serviceAddBuildArgs, "build-arg", nil, "build-time KEY=VALUE, repeatable (not for secrets)")
 	f.StringArrayVar(&serviceAddPublicEnv, "public-env", nil, "env var NAME baked as a placeholder at build and filled at pod start (NEXT_PUBLIC_*), repeatable")
@@ -475,7 +495,7 @@ func applyServiceAddFields(cmd *cobra.Command, req *kusoApi.CreateServiceRequest
 // flags. The server replaces the block wholesale, so a flag left out keeps
 // its current value; --healthcheck-path ” drops the whole check.
 func healthcheckPatch(changed func(string) bool, current func() (*currentServiceSpec, error)) (*kusoApi.Healthcheck, error) {
-	tuning := []string{"healthcheck-port", "healthcheck-initial-delay", "healthcheck-period", "healthcheck-timeout", "healthcheck-failure-threshold"}
+	tuning := []string{"healthcheck-port", "healthcheck-initial-delay", "healthcheck-period", "healthcheck-timeout", "healthcheck-failure-threshold", "healthcheck-liveness-path", "healthcheck-liveness-failure-threshold"}
 	anyTuning := false
 	for _, f := range tuning {
 		anyTuning = anyTuning || changed(f)
@@ -503,19 +523,24 @@ func healthcheckPatch(changed func(string) bool, current func() (*currentService
 	if hc.Path == "" {
 		return nil, fmt.Errorf("this service has no HTTP health check; pass --healthcheck-path too")
 	}
+	if changed("healthcheck-liveness-path") {
+		hc.LivenessPath = strings.TrimSpace(serviceSetHCLivenessPath)
+	}
 	set := map[string]*int32{
-		"healthcheck-port":              &hc.Port,
-		"healthcheck-initial-delay":     &hc.InitialDelaySeconds,
-		"healthcheck-period":            &hc.PeriodSeconds,
-		"healthcheck-timeout":           &hc.TimeoutSeconds,
-		"healthcheck-failure-threshold": &hc.FailureThreshold,
+		"healthcheck-liveness-failure-threshold": &hc.LivenessFailureThreshold,
+		"healthcheck-port":                       &hc.Port,
+		"healthcheck-initial-delay":              &hc.InitialDelaySeconds,
+		"healthcheck-period":                     &hc.PeriodSeconds,
+		"healthcheck-timeout":                    &hc.TimeoutSeconds,
+		"healthcheck-failure-threshold":          &hc.FailureThreshold,
 	}
 	vals := map[string]int32{
-		"healthcheck-port":              serviceSetHCPort,
-		"healthcheck-initial-delay":     serviceSetHCInitialDelay,
-		"healthcheck-period":            serviceSetHCPeriod,
-		"healthcheck-timeout":           serviceSetHCTimeout,
-		"healthcheck-failure-threshold": serviceSetHCFailures,
+		"healthcheck-liveness-failure-threshold": serviceSetHCLivenessFails,
+		"healthcheck-port":                       serviceSetHCPort,
+		"healthcheck-initial-delay":              serviceSetHCInitialDelay,
+		"healthcheck-period":                     serviceSetHCPeriod,
+		"healthcheck-timeout":                    serviceSetHCTimeout,
+		"healthcheck-failure-threshold":          serviceSetHCFailures,
 	}
 	for name, dst := range set {
 		if changed(name) {

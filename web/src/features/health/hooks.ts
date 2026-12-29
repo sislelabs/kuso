@@ -1,7 +1,13 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { getReconcileHealth, remediate, type RemediateRequest } from "./api";
+import {
+  getReconcileHealth,
+  remediate,
+  resolvePlatform,
+  type RemediateRequest,
+  type ResolveRequest,
+} from "./api";
 
 export const reconcileHealthQueryKey = ["health", "reconcile"] as const;
 
@@ -25,6 +31,17 @@ export function useRemediate() {
     // Callers pass a per-call onError; skip the global toast so failures toast once.
     meta: { skipGlobalErrorToast: true },
     mutationFn: (body: RemediateRequest) => remediate(body),
+    onSuccess: () => {
+      qc.invalidateQueries({ queryKey: reconcileHealthQueryKey });
+    },
+  });
+}
+
+export function useResolvePlatform() {
+  const qc = useQueryClient();
+  return useMutation({
+    meta: { skipGlobalErrorToast: true },
+    mutationFn: (body: ResolveRequest) => resolvePlatform(body),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: reconcileHealthQueryKey });
     },

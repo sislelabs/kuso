@@ -124,6 +124,21 @@ func TestTick_SkipsAheadWhenLagExceedsMax(t *testing.T) {
 	}
 }
 
+// Failed inserts burn ids, which looked like a backlog of unread lines.
+func TestTick_IdGapIsNoBacklog(t *testing.T) {
+	d := openTestDB(t)
+	seedLogLines(t, d, 10, 5)
+	if _, err := d.DB.Exec(`UPDATE "LogLine" SET id = id + 5000 WHERE id = 10`); err != nil {
+		t.Fatal(err)
+	}
+	s := &Scanner{DB: d, Logger: slog.Default(), BatchSize: 10, MaxLag: 20}
+	s.OnSkip = func(_ context.Context, n int64) { t.Errorf("reported %d skipped lines", n) }
+	s.tick(t.Context())
+	if got := errorMessages(t, d); len(got) != 1 {
+		t.Errorf("errors = %v, want the one at id 5", got)
+	}
+}
+
 func insertLine(t *testing.T, d *db.DB, ts time.Time, pod, line string) {
 	t.Helper()
 	if _, err := d.DB.Exec(`INSERT INTO "LogLine" (ts, pod, project, service, env, line) VALUES ($1, $2, 'shop', 'shop-worker', 'production', $3)`,

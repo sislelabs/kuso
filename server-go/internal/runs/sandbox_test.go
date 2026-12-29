@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	corev1 "k8s.io/api/core/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -393,4 +394,27 @@ func mustJSON(t *testing.T, v any) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// An environment's list of its own Secrets doesn't hand a sandbox another
+// project's.
+func TestSandboxListedSecretOfAnotherProject(t *testing.T) {
+	s, _, cs := sandboxFixture(t)
+	if _, err := cs.CoreV1().Secrets("kuso").Create(t.Context(), &corev1.Secret{ObjectMeta: metav1.ObjectMeta{
+		Name: "beta-web-secrets", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "beta"}}}, metav1.CreateOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"beta-web-secrets", "alpha-web-extra-secrets"} {
+		if _, err := s.Kube.UpdateKusoEnvironmentWithRetry(t.Context(), "kuso", "alpha-web-qa", func(e *kube.KusoEnvironment) error {
+			e.Annotations = map[string]string{kube.AnnManagedSecrets: name}
+			e.Spec.EnvFromSecrets = []string{name}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		r := mustCreate(t, s, SandboxRequest{Service: "web", Env: "qa", ReadSecrets: true})
+		if got := slices.Contains(r.Spec.EnvFromSecrets, name); got != strings.HasPrefix(name, "alpha-") {
+			t.Errorf("%s mounted: %v", name, got)
+		}
+	}
 }

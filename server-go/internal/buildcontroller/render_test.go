@@ -996,21 +996,21 @@ func TestRenderJobPrivateRepoCloneAuth(t *testing.T) {
 		{
 			// The GitHub path is unchanged: x-access-token auth.
 			name: "PrivateRepoSecretRef", installationID: 12345,
-			wantAuth: "x-access-token:${KUSO_GIT_TOKEN}",
+			wantAuth: "{KUSO_GIT_USER:-x-access-token}:${KUSO_GIT_TOKEN}",
 		},
 		{
 			// A GitHub repo with a stored token and no App installation clones with
 			// that token (how private GitHub repos build without the App).
 			name:     "GitHubStoredTokenWithoutInstallation",
 			repo:     &kube.KusoRepoRef{URL: "https://github.com/acme/private.git", TokenSecret: "alpha-api-repo-token"},
-			wantAuth: "x-access-token:${KUSO_GIT_TOKEN}",
+			wantAuth: "{KUSO_GIT_USER:-x-access-token}:${KUSO_GIT_TOKEN}",
 		},
 		{
 			// GitLab host with a stored token: GitLab's oauth2:<tok> auth form,
 			// NOT GitHub's x-access-token.
 			name:     "GitLabPrivateRepo",
 			repo:     &kube.KusoRepoRef{URL: "https://gitlab.com/group/app.git", TokenSecret: "alpha-api-gitlab-token"},
-			wantAuth: "oauth2:${KUSO_GIT_TOKEN}", forbidden: "x-access-token",
+			wantAuth: "{KUSO_GIT_USER:-oauth2}:${KUSO_GIT_TOKEN}", forbidden: "x-access-token",
 		},
 	}
 	for _, tc := range cases {

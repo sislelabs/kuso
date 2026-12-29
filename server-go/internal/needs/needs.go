@@ -52,6 +52,7 @@ const (
 	KindBackupMissing  = "backup-missing"
 	KindBackupShrunk   = "backup-shrunk"
 	KindRestoreTest    = "restore-test-failed"
+	KindRestoreTests   = "restore-tests-off"
 	KindCertFailing    = "cert-failing"
 	KindDiskFilling    = "disk-filling"
 	KindMemoryFilling  = "memory-filling"

@@ -28,10 +28,12 @@ import (
 // this is the effective interval.
 const DefaultTickInterval = 15 * time.Second
 
-// releaseTimeout bounds one detached release run. It sits above the release
-// hook's own ceiling (spec.release.timeoutSeconds + 30s, default 930s), so
-// it is a backstop against a wedged goroutine, not the primary timeout.
-const releaseTimeout = 30 * time.Minute
+// releaseTimeout bounds one detached release run: the hook's own timeout,
+// and an hour for what runs around it (a rehearsal, a pre-deploy snapshot).
+// A backstop against a wedged goroutine, not the primary timeout.
+func releaseTimeout(e *kube.KusoEnvironment) time.Duration {
+	return time.Hour + e.Spec.Release.Timeout()
+}
 
 // Runner is the release-Job runner (releaserun.Runner satisfies it).
 type Runner interface {
@@ -218,7 +220,7 @@ func (w *Watcher) releaseAsync(ctx context.Context, e *kube.KusoEnvironment) {
 			delete(w.running, key)
 			w.mu.Unlock()
 		}()
-		rctx, cancel := context.WithTimeout(ctx, releaseTimeout)
+		rctx, cancel := context.WithTimeout(ctx, releaseTimeout(&env))
 		defer cancel()
 		w.release(rctx, &env)
 	}()

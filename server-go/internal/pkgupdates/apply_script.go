@@ -80,6 +80,7 @@ drain_pod_list() {
   pods_json=$(api_get "/api/v1/pods?fieldSelector=spec.nodeName=$NODE" 2>/dev/null) || return 1
   printf '%s' "$pods_json" | jq -r --arg self "${POD_NAMESPACE}/${POD_NAME}" '` + drainPodsFilter + `' > /tmp/drain_raw 2>/dev/null || return 1
   sort -u /tmp/drain_raw > "$1"
+  printf '%s' "$pods_json" | jq -r '.items[] | "\(.metadata.namespace)/\(.metadata.name) \(.spec.terminationGracePeriodSeconds // 30)"' > /tmp/drain_grace 2>/dev/null || : > /tmp/drain_grace
 }
 
 # drain_node — evict every drainable pod on this node via the Eviction
@@ -106,11 +107,17 @@ drain_node() {
   [ "${count:-0}" -eq 0 ] && return 0
 
   : > /tmp/evicted
+  max_grace=30
   : > /tmp/drain_blocked
   while read -r nsname; do
     [ -z "$nsname" ] && continue
     ns=${nsname%%/*}; pod=${nsname#*/}
-    body="{\"apiVersion\":\"policy/v1\",\"kind\":\"Eviction\",\"metadata\":{\"name\":\"$pod\",\"namespace\":\"$ns\"},\"deleteOptions\":{\"gracePeriodSeconds\":30}}"
+    # A pod keeps the time its service gives it to finish (stopGraceSeconds).
+    grace=$(awk -v p="$nsname" '$1 == p { print $2 + 0; exit }' /tmp/drain_grace)
+    [ "${grace:-0}" -gt 30 ] || grace=30
+    [ "$grace" -le 600 ] || grace=600
+    [ "$grace" -le "$max_grace" ] || max_grace=$grace
+    body="{\"apiVersion\":\"policy/v1\",\"kind\":\"Eviction\",\"metadata\":{\"name\":\"$pod\",\"namespace\":\"$ns\"},\"deleteOptions\":{\"gracePeriodSeconds\":$grace}}"
     deadline=$(( $(date +%s) + 120 ))
     # Retry a blocked eviction (429 from a PDB) until this pod's deadline.
     # 404 means the pod is already gone.
@@ -133,7 +140,8 @@ drain_node() {
   # Evicted pods still run their grace period. Rebooting under them
   # kills them uncleanly, so wait (bounded) until they've left the node.
   [ -s /tmp/evicted ] || return 0
-  wait_deadline=$(( $(date +%s) + 120 ))
+  gone_wait=$(( max_grace + 90 ))
+  wait_deadline=$(( $(date +%s) + gone_wait ))
   while : ; do
     left=-1
     if drain_pod_list /tmp/drain_now; then
@@ -143,7 +151,7 @@ drain_node() {
       echo "pkg-apply: drain: evicted pods have left $NODE"; break
     fi
     if [ "$(date +%s)" -ge "$wait_deadline" ]; then
-      echo "pkg-apply: drain: evicted pods still terminating after 120s ($left left); proceeding"; break
+      echo "pkg-apply: drain: evicted pods still terminating after ${gone_wait}s ($left left); proceeding"; break
     fi
     sleep 5
   done

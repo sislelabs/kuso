@@ -214,6 +214,22 @@ export function SourceSection({
         </Field>
         )}
       </FieldGrid>
+      {(showAdvanced || !!state.privateSubmodules.trim()) && (
+        <Field
+          label="Private submodules"
+          hint="Private repositories, as owner/name, that builds may fetch as git submodules. They must have the same owner as this repository. Pull request builds never get them."
+          htmlFor="svc-private-submodules"
+        >
+          <Input
+            id="svc-private-submodules"
+            value={state.privateSubmodules}
+            onChange={(e) => setState((s) => ({ ...s, privateSubmodules: e.target.value }))}
+            placeholder="e.g. acme/design-system, acme/proto"
+            className={monoInputClass}
+            spellCheck={false}
+          />
+        </Field>
+      )}
       {/* Push-build gate for monorepos. PR previews and manual builds
           ignore it; a push whose file list is unknown builds anyway. */}
       {(showAdvanced || !!state.watchPaths.trim()) && (

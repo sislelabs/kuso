@@ -48,7 +48,7 @@ func newSnapshotAdapter(kc *kube.Client, ns string) *snapshotAdapter {
 // verified-good restore point, so CreateSnapshotJob blocks here.
 var (
 	snapshotPollInterval = 3 * time.Second
-	snapshotPollTimeout  = 5 * time.Minute
+	snapshotPollTimeout  = 30 * time.Minute
 )
 
 // AddonKind returns the addon's kind, ownership-checked to the project.
@@ -74,15 +74,13 @@ func (a *snapshotAdapter) CreateSnapshotJob(ctx context.Context, project, addon,
 	// A per-addon bucket override must apply here too: the snapshot is the
 	// rollback point for a failed migration, and writing it to the instance
 	// bucket while the addon's restores read its own bucket would make the
-	// snapshot unfindable at exactly the moment it's needed. Best-effort —
-	// on lookup failure fall through to the Secret's bucket, which is the
-	// pre-override behaviour.
-	var bucketOverride string
-	external := false
-	if cr, err := a.addons.GetOwned(ctx, project, addon); err == nil {
-		bucketOverride = cr.BackupBucket("")
-		external = cr.Spec.External != nil && cr.Spec.External.SecretName != ""
+	// snapshot unfindable at exactly the moment it's needed.
+	cr, err := a.addons.GetOwned(ctx, project, addon)
+	if err != nil {
+		return "", fmt.Errorf("snapshot %s: read addon: %w", addon, err)
 	}
+	bucketOverride := cr.BackupBucket("")
+	external := cr.Spec.External != nil && cr.Spec.External.SecretName != ""
 
 	// The snapshot Job sources BUCKET/S3_ENDPOINT/AWS creds from the
 	// cluster-wide kuso-backup-s3 Secret, which SetSettings only ever writes

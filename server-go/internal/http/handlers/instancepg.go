@@ -101,6 +101,10 @@ func (h *InstancePGHandler) Disable(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	purge := r.URL.Query().Get("purgeData") == "true"
+	if purge && r.URL.Query().Get("confirm") != "instance-pg" {
+		writeErr(w, http.StatusBadRequest, "purgeData erases every database on the server, those kept from deleted addons included; add ?confirm=instance-pg to acknowledge that")
+		return
+	}
 	if err := h.Svc.Disable(r.Context(), purge); err != nil {
 		h.fail(w, "disable", err)
 		return

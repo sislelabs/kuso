@@ -220,7 +220,7 @@ func livenessClassification(project, service string, envCR *kube.KusoEnvironment
 	if exitCode > 0 {
 		exit = fmt.Sprintf(" Exit code %d is how the app answered being stopped, not a crash.", exitCode)
 	}
-	path := hcPathOf(&envCR.Spec)
+	path := livenessPathOf(&envCR.Spec)
 	if path == "" {
 		return failures.Classification{
 			Kind: failures.KindHealthcheckFailed, Tab: failures.TabSettings,

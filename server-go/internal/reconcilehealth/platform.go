@@ -28,7 +28,8 @@ const (
 	KindHeartbeatUnset   Kind = "heartbeat_unset"
 	KindNodeIPsReachable Kind = "node_ips_reachable"
 	// KindPlatformManifest: a platform object still runs an older manifest
-	// than this release ships (warning), or was edited by hand (info).
+	// than this release ships, waits for an answer or failed to update
+	// (warning), or keeps local values (info).
 	KindPlatformManifest Kind = "platform_manifest"
 	// KindPlatformDown: a component of kuso itself isn't serving.
 	KindPlatformDown Kind = "platform_down"
@@ -144,19 +145,60 @@ func (s *Scanner) manifestIssues(ctx context.Context, ns string) []Issue {
 				"kubectl apply also resets fields the manifest sets that were edited on this cluster.",
 			RunbookCmd: "kubectl diff -f https://raw.githubusercontent.com/sislelabs/kuso/" + version.Version() + "/deploy/" + it.File,
 		}
+		id := it.Kind + "/" + it.Name
 		switch it.State {
 		case platformdrift.StateOutdated:
 			iss.Severity = SeverityWarning
-			iss.Summary = it.Kind + " " + it.Name + " is older than this kuso release; upgrades don't apply it"
+			iss.Summary = it.Kind + " " + it.Name + " is older than this kuso release and has to be applied by hand"
+			if it.Detail != "" {
+				iss.Detail = it.Detail + ". " + iss.Detail
+			}
 		case platformdrift.StateEdited:
 			iss.Severity = SeverityInfo
-			iss.Summary = it.Kind + " " + it.Name + " was edited on this cluster where this release changed it"
+			iss.Summary = it.Kind + " " + it.Name + " keeps this cluster's values where this release has others"
+			iss.Fix, iss.RunbookCmd = "Nothing to do. To take the release's values, apply deploy/"+it.File+" as cluster-admin.", ""
+		case platformdrift.StatePending, platformdrift.StateHeld, platformdrift.StateWaiting:
+			iss.Severity = SeverityInfo
+			iss.Summary = it.Kind + " " + it.Name + " is about to be updated to this release"
+			if it.State != platformdrift.StatePending {
+				iss.Summary = it.Kind + " " + it.Name + " " + it.Detail
+			}
+			iss.Fix, iss.RunbookCmd = "", ""
+		case platformdrift.StateConflict:
+			iss.Severity = SeverityWarning
+			iss.Summary = it.Kind + " " + it.Name + " was changed on this cluster and by this release, so kuso left it alone"
+			iss.Detail = conflictDetail(it.Conflicts)
+			if it.Detail != "" {
+				iss.Detail = strings.ToUpper(it.Detail[:1]) + it.Detail[1:] + ".\n" + iss.Detail
+			}
+			iss.Fix = "Keep your values or take the release's. Only the fields above are affected; everything else this release changed is updated either way. A config file counts as one field."
+			iss.Resolve = &Resolve{Object: id, Answers: []platformdrift.Answer{platformdrift.KeepMine, platformdrift.TakeRelease}}
+			iss.RunbookCmd = "kuso upgrade resolve " + id + " --keep-mine   # or --take-release"
+		case platformdrift.StateFailed:
+			iss.Severity = SeverityWarning
+			iss.Summary = "Updating " + it.Kind + " " + it.Name + " to this release failed"
+			iss.Detail = it.Detail
+			iss.Fix = "Fix the cause and try again, or stay on the older version until a release changes it. The platform pieces after it wait until then."
+			iss.Resolve = &Resolve{Object: id, Answers: []platformdrift.Answer{platformdrift.Retry, platformdrift.KeepMine}}
+			iss.RunbookCmd = "kuso upgrade resolve " + id + " --retry   # or --keep-mine"
 		default:
 			continue
 		}
 		out = append(out, iss)
 	}
 	return out
+}
+
+func conflictDetail(cs []platformdrift.Conflict) string {
+	var lines []string
+	for _, c := range cs {
+		l := c.Field + "\n  yours:   " + c.Yours + "\n  release: " + c.Release
+		if c.Was != "" {
+			l += "\n  was:     " + c.Was
+		}
+		lines = append(lines, l)
+	}
+	return strings.Join(lines, "\n")
 }
 
 func (s *Scanner) buildkitTLSIssue(ctx context.Context, ns string) (Issue, bool) {

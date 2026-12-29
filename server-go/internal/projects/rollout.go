@@ -87,6 +87,14 @@ func hcPathOf(spec *kube.KusoEnvironmentSpec) string {
 	return spec.Healthcheck.Path
 }
 
+// livenessPathOf is the path whose failure stops the env's pods.
+func livenessPathOf(spec *kube.KusoEnvironmentSpec) string {
+	if spec.Healthcheck != nil && spec.Healthcheck.Path != "" && spec.Healthcheck.LivenessPath != "" {
+		return spec.Healthcheck.LivenessPath
+	}
+	return hcPathOf(spec)
+}
+
 // pullFailure reads the registry's answer from the kubelet's "Failed to
 // pull image" events: during ImagePullBackOff the pod status itself only
 // says "Back-off pulling image".

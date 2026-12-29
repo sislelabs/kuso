@@ -401,11 +401,22 @@ func (r *rename) run(ctx context.Context, st *renameState) (*kube.KusoService, e
 	// Workers name their image source by short name; left alone they'd stay
 	// pinned to the old service's last image until it's GC'd.
 	consumerErr := errors.Join(r.s.repointFromServiceConsumers(ctx, r.ns, r.project, r.oldN, r.newN), r.repointAddresses(ctx), r.moveDeployHook(ctx))
+	if err := r.moveBuilds(ctx); err != nil {
+		return r.target, errors.Join(err, consumerErr)
+	}
 	if err := r.removeOld(ctx, st); err != nil {
 		return r.target, errors.Join(err, consumerErr)
 	}
+	renamedAt := time.Now()
+	histErr := r.s.moveHistory(ctx, r.project, r.oldN, r.target, renamedAt)
+	if histErr != nil {
+		slog.WarnContext(ctx, "rename: history not moved yet; RunRenameRepair does it", "service", r.target.Name, "err", histErr)
+	}
 	done, err := r.s.Kube.UpdateKusoServiceWithRetry(ctx, r.ns, r.target.Name, func(c *kube.KusoService) error {
 		delete(c.Annotations, annRenamedFrom)
+		if histErr != nil {
+			c.Annotations[annHistoryFrom] = historyFrom(r.oldN, renamedAt)
+		}
 		delete(c.Annotations, annRenameClaim)
 		delete(c.Annotations, annRenameClaimBy)
 		return nil
