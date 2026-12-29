@@ -183,7 +183,7 @@ Ubuntu servers with systemd (containers), from a release built and signed out of
 | `make e2e-failover`, `make e2e-pitr` | the smoke groups above, on a sandbox named `e2e`                |
 | `make e2e-down`    | deletes all of it                                                               |
 
-They need PyYAML for `python3` and OpenSSL 3, and take 8 GB of RAM with nothing else running.
+They need PyYAML for `python3` and OpenSSL 3, and take 8 GB of RAM and 15 GB of free Docker disk with nothing else running.
 `KEEP=1` leaves the servers up afterwards; `docker exec -it kuso-hosts-host1 bash` gets you in.
 Logs are in `hack/sandbox/.state/hosts/`. `KUSO_HOSTS_NET=10.99.7` moves the containers to
 another /24 when 192.168.213.0/24 is taken.
@@ -205,6 +205,7 @@ another /24 when 192.168.213.0/24 is taken.
   because the Job can't be given a CA. It still checks both against the signed release.
 - **ghcr.io and Docker Hub** go through a local registry and `mirror.gcr.io`
   (`registries.yaml`, which the installer extends).
+- **Kubelet eviction thresholds are lowered to 1%**, as above.
 - **The public IP.** `api.ipify.org` answers with the container's address.
 - **`/etc/hosts`** is unmounted from Docker at boot, so the installer can rename it.
 - **On arm64**, `KUSO_SKIP_ARCH_CHECK=1`, and the previous release is rebuilt from its git

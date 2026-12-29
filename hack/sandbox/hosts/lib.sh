@@ -15,7 +15,8 @@ export KUSO_HOSTS_STATE="$STATE_DIR"
 export REPO_ROOT
 NODE="${KUSO_HOSTS_NAME}-host1" # what node_kubectl talks to
 HOST2="${KUSO_HOSTS_NAME}-host2"
-DOMAIN=kuso.e2e.test
+# A made-up TLD: kuso asks for no certificate under .test and other reserved ones.
+DOMAIN=kuso.e2e.kusotest
 PREV="${KUSO_HOSTS_PREVIOUS:-$(git -C "$REPO_ROOT" tag --list 'v*' --merged HEAD --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n1)}"
 [[ -n "$PREV" ]] || die "no release tag found (git fetch --tags)"
 CANDIDATE="$(awk -F. '{ print $1 "." $2 "." $3 + 2 }' <<<"$PREV")"
@@ -83,6 +84,13 @@ boot_host() {
   docker exec "$c" curl -fsSk --retry 20 --retry-all-errors --retry-delay 1 "https://${KUSO_HOSTS_NET}.11:15000/roots/0" \
     -o /usr/local/share/ca-certificates/acme-root.crt
   docker exec "$c" update-ca-certificates >/dev/null 2>&1
+  # The disk is the Docker VM's, shared with everything else on it.
+  docker exec -i "$c" sh -c 'd=/var/lib/rancher/k3s/agent/etc/kubelet.conf.d; mkdir -p $d && cat > $d/90-e2e-eviction.conf' <<'YAML'
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+evictionHard: { memory.available: 100Mi, nodefs.available: 1%, imagefs.available: 1% }
+evictionMinimumReclaim: { nodefs.available: 1%, imagefs.available: 1% }
+YAML
   docker exec -i "$c" sh -c 'mkdir -p /etc/rancher/k3s && cat > /etc/rancher/k3s/registries.yaml' <<YAML
 mirrors:
   docker.io:
@@ -100,7 +108,7 @@ cluster_dns() {
   local name outside="${KUSO_HOSTS_NET}.10"
   {
     printf 'apiVersion: v1\nkind: ConfigMap\nmetadata: { name: coredns-custom, namespace: kube-system }\ndata:\n  e2e.server: |\n'
-    printf '    e2e.test:53 {\n      hosts {\n        %s %s web.demo.%s\n        %s release.e2e.test\n      }\n    }\n' \
+    printf '    e2e.kusotest:53 {\n      hosts {\n        %s %s web.demo.%s\n        %s release.e2e.kusotest\n      }\n    }\n' \
       "${KUSO_HOSTS_NET}.21" "$DOMAIN" "$DOMAIN" "$outside"
     for name in acme-v02.api.letsencrypt.org acme-staging-v02.api.letsencrypt.org "$@"; do
       printf '    %s:53 {\n      hosts {\n        %s %s\n      }\n    }\n' "$name" "$outside" "$name"
@@ -129,7 +137,7 @@ run_installer() {
     script="${STATE_DIR}/install-${version}.sh"
     git -C "$REPO_ROOT" show "${version}:hack/install.sh" > "$script"
   fi
-  docker exec -i ${skip[@]+"${skip[@]}"} "$NODE" bash -s -- --domain "$DOMAIN" --email ops@e2e.test "$@" < "$script"
+  docker exec -i ${skip[@]+"${skip[@]}"} "$NODE" bash -s -- --domain "$DOMAIN" --email ops@e2e.kusotest "$@" < "$script"
 }
 
 install_cli() {

@@ -12,8 +12,8 @@ services:
     cgroup: private
     tmpfs: [/run, /tmp:exec]
     extra_hosts: &names
-      kuso.e2e.test: ${KUSO_HOSTS_NET:-192.168.213}.21
-      web.demo.kuso.e2e.test: ${KUSO_HOSTS_NET:-192.168.213}.21
+      kuso.e2e.kusotest: ${KUSO_HOSTS_NET:-192.168.213}.21
+      web.demo.kuso.e2e.kusotest: ${KUSO_HOSTS_NET:-192.168.213}.21
       api.ipify.org: ${KUSO_HOSTS_NET:-192.168.213}.10
       github.com: ${KUSO_HOSTS_NET:-192.168.213}.10
       api.github.com: ${KUSO_HOSTS_NET:-192.168.213}.10

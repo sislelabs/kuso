@@ -69,6 +69,6 @@ hosts_secrets() {
 }
 hosts_reset_password() {
   docker exec -i -e KUSO_ADMIN_PASSWORD=another-password-1 -e KUSO_SKIP_ARCH_CHECK=1 "$NODE" \
-    bash -s -- --domain "$DOMAIN" --email ops@e2e.test < "${STATE_DIR}/www/releases/${CANDIDATE}/install.sh" || return 1
+    bash -s -- --domain "$DOMAIN" --email ops@e2e.kusotest < "${STATE_DIR}/www/releases/${CANDIDATE}/install.sh" || return 1
   hk_login another-password-1 && ! hk_login "$1"
 }

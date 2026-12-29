@@ -70,7 +70,7 @@ upgrade_main() {
   hk project addon add demo cache --kind redis >/dev/null
   hk service add demo web --runtime image --image-repo nginxinc/nginx-unprivileged --image-tag alpine --port 8080 >/dev/null
   hk env set demo web GREETING=hello >/dev/null
-  hk user create --username dev --email dev@e2e.test --password dev-password-1 >/dev/null
+  hk user create --username dev --email dev@e2e.kusotest --password dev-password-1 >/dev/null
   require "the app answers over https" eventually 300 https_ok "web.demo.${DOMAIN}" /
   require "postgres is ready" eventually 300 up_db_ready
   up_psql "CREATE TABLE orders (id int PRIMARY KEY, note text); INSERT INTO orders SELECT g, 'order ' || g FROM generate_series(1, 20000) g" >/dev/null

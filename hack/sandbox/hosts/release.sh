@@ -83,6 +83,7 @@ fi
 push "kuso-server-go:${VERSION}" "$SRV"
 push "kuso-operator:${OPERATOR_VERSION}" "$OP"
 push "kuso-updater:${VERSION}" "$UPD"
+docker rmi "$SRV" "$OP" "$UPD" >/dev/null
 
 # release.sh asks the registry for digests; ours are in the rig's.
 docker() {
@@ -116,7 +117,7 @@ trap - EXIT
 REPO_ROOT="$RIG_ROOT"
 
 # The updater Job reads these two over HTTP (see net/nginx.conf.template).
-sed -i.bak -E "s#https://github.com/sislelabs/kuso/releases/download/(${VERSION}/(crds|upgrade-manifests)\\.yaml)#http://release.e2e.test/\\1#" dist/release.json
+sed -i.bak -E "s#https://github.com/sislelabs/kuso/releases/download/(${VERSION}/(crds|upgrade-manifests)\\.yaml)#http://release.e2e.kusotest/\\1#" dist/release.json
 openssl pkeyutl -sign -inkey "$KEY" -rawin -in dist/release.json | openssl base64 -A > dist/release.json.sig
 cp dist/{release.json,release.json.sig,crds.yaml,upgrade-manifests.yaml,install-manifests.tar.gz} hack/install.sh "$OUT/"
 jq -n --arg v "$VERSION" '{tag_name: $v, body: "e2e", assets: [("release.json", "release.json.sig", "crds.yaml", "upgrade-manifests.yaml", "install-manifests.tar.gz")
