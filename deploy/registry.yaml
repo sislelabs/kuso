@@ -39,7 +39,8 @@
 # buildpacks analyze/restore/export phases, kuso-server, kubelets). It is
 # not scoped per repository, so a Dockerfile can still name another
 # project's image in FROM (the build client pulls it with the shared
-# credential). Per-repository scoping needs token auth (OPEN.md N6 a).
+# credential). Per-repository scoping needs token auth: a token
+# server that signs per-build, per-project push rights.
 # Until then the build container lints the Dockerfile and build args for
 # another project's in-cluster refs: preview builds refuse, others warn.
 # htpasswd has no per-user permissions either, so the same credential can

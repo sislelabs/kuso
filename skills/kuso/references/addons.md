@@ -133,7 +133,9 @@ Rules that save you:
 ## Connection pooler (postgres)
 
 An opt-in PgBouncer in front of a postgres addon. Apps reach it via
-`${{ <addon>.POOLER_URL }}`; `DATABASE_URL` stays direct.
+`${{ <addon>.POOLER_URL }}`; `DATABASE_URL` stays direct. It ignores a
+`search_path` sent at connect, so such an app gets the default schema: set it on
+the role or use `DATABASE_URL`.
 
 ```bash
 kuso project addon add <p> db --kind postgres --pooler [--pool-size 20]       # at create

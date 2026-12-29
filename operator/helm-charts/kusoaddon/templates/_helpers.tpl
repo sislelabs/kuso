@@ -404,6 +404,10 @@ server_idle_timeout = 600
 log_connections = 0
 log_disconnections = 0
 log_pooler_errors = 1
+{{- /* "Still apply" below is wrong: PgBouncer drops these, so a client that picks
+       its schema with a search_path startup parameter gets the default one
+       (docs/ADDON_HA.md, Connection pooler). Correcting the text would restart
+       every running pooler; do it with the next change that does. */}}
 ; transaction pooling rejects any startup parameter it doesn't know, and
 ; pgx sends both timeouts on every connect — without these, every Go app
 ; dies with "unsupported startup parameter" the moment it's pooled. The

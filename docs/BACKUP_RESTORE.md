@@ -214,7 +214,9 @@ A restore runs as the addon's own user. On a newer addon, an HA one and an insta
 - **An extension only a superuser may create** (`pg_stat_statements`, `postgres_fdw`, PostGIS). On a single-node addon kuso creates the dump's extensions as the superuser first, when the backup is signed with the addon's backup key, the extension goes into `public`, and `public` holds no functions or operators of the app yet. Otherwise the restore fails with `permission denied to create extension` and changes nothing.
 - **A table or other object that belongs to another role**, such as one made with the superuser login. The restore fails with `must be owner of ...` and changes nothing.
 
-Fix it as the superuser and run the restore again:
+A dump that uses an extension the target's Postgres image doesn't have can't be restored there at all, superuser or not. PlanetScale's `hypopg` is one: the restore fails with `extension "hypopg" is not available`. Drop the extension at the source and take a new dump, or restore into a Postgres that has it.
+
+Fix the other two as the superuser and run the restore again:
 
 ```bash
 # single node: <addon pod> is <project>-<addon>-0; HA: the primary, from `kubectl get cluster`
