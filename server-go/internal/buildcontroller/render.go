@@ -355,7 +355,9 @@ if [ -z "$KUSO_GIT_TOKEN" ]; then
 fi
 URL=%s
 BRANCH=%s
-AUTH_URL="https://%s:${KUSO_GIT_TOKEN}@$(echo "$URL" | sed -E 's|^https?://||')"
+SCHEME=https
+case "$KUSO_GIT_USER,$URL" in ?*,http://*) SCHEME=http ;; esac
+AUTH_URL="$SCHEME://${KUSO_GIT_USER:-%s}:${KUSO_GIT_TOKEN}@$(echo "$URL" | sed -E 's|^https?://||')"
 `, shellQuote(repoURL), shellQuote(branch), userinfo)
 	} else {
 		cloneCmd = fmt.Sprintf(`
@@ -428,7 +430,7 @@ git remote set-url origin "$(printf '%s' ` + shellQuote(repoURL) + ` | sed -E 's
 		},
 	}
 	if private {
-		c.Env = []corev1.EnvVar{gitTokenEnvVar(buildName)}
+		c.Env = []corev1.EnvVar{gitTokenEnvVar(buildName), gitUserEnvVar(buildName)}
 	}
 	return c
 }
@@ -510,6 +512,20 @@ func gitTokenEnvVar(buildName string) corev1.EnvVar {
 			SecretKeyRef: &corev1.SecretKeySelector{
 				LocalObjectReference: corev1.LocalObjectReference{Name: buildName + "-token"},
 				Key:                  "token",
+			},
+		},
+	}
+}
+
+// gitUserEnvVar is the user name stored with the token, when there is one.
+func gitUserEnvVar(buildName string) corev1.EnvVar {
+	return corev1.EnvVar{
+		Name: "KUSO_GIT_USER",
+		ValueFrom: &corev1.EnvVarSource{
+			SecretKeyRef: &corev1.SecretKeySelector{
+				LocalObjectReference: corev1.LocalObjectReference{Name: buildName + "-token"},
+				Key:                  "user",
+				Optional:             new(true),
 			},
 		},
 	}

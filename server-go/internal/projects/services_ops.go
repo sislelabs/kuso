@@ -540,8 +540,10 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	repoPath := "."
 	repoProvider := ""
 	repoBranch := ""
+	repoLogin := kube.RepoLogin{}
 	if req.Repo != nil {
 		repoURL = req.Repo.URL
+		repoLogin.Token = req.Repo.Token
 		repoProvider = req.Repo.Provider
 		repoBranch = req.Repo.DefaultBranch
 		if req.Repo.Path != "" {
@@ -556,13 +558,14 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 			repoPath = req.Repo.Path
 		}
 	}
-	// A clone token supplied on create (GitLab token, GitHub PAT) is stored
-	// in a per-service Secret,
-	// but only once every validation below has passed.
-	storeToken := req.Repo != nil && req.Repo.Token != ""
 	if repoURL == "" && proj.Spec.DefaultRepo != nil {
 		repoURL = proj.Spec.DefaultRepo.URL
 	}
+	// A clone token supplied on create (GitLab token, GitHub PAT), alone or
+	// inside the URL, is stored in a per-service Secret,
+	// but only once every validation below has passed.
+	repoURL, repoLogin = repoLogin.OutOf(repoURL)
+	storeToken := repoLogin.Token != ""
 
 	scale, err := newServiceScale(req, createVolumes)
 	if err != nil {
@@ -765,7 +768,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		}
 	}
 	if storeToken {
-		if _, err := s.storeRepoToken(ctx, project, req.Name, req.Repo.Token); err != nil {
+		if _, err := s.storeRepoToken(ctx, project, req.Name, repoLogin); err != nil {
 			undo()
 			return nil, err
 		}
@@ -3254,8 +3257,15 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 	// every 409 retry. newRepoTokenSecret carries the resulting Secret name
 	// into the closure; empty when no token was supplied.
 	newRepoTokenSecret := ""
-	if req.Repo != nil && req.Repo.URL != "" && req.Repo.Token != "" && !checkOnly {
-		secName, serr := s.storeRepoToken(ctx, project, service, req.Repo.Token)
+	repoLogin := kube.RepoLogin{}
+	if req.Repo != nil {
+		repo := *req.Repo
+		repo.URL, repoLogin = kube.RepoLogin{Token: repo.Token}.OutOf(repo.URL)
+		repo.Token = repoLogin.Token
+		req.Repo = &repo
+	}
+	if req.Repo != nil && req.Repo.URL != "" && repoLogin.Token != "" && !checkOnly {
+		secName, serr := s.storeRepoToken(ctx, project, service, repoLogin)
 		if serr != nil {
 			return nil, serr
 		}
@@ -3738,8 +3748,7 @@ func patchRepo(svc *kube.KusoService, req PatchServiceRequest, newRepoTokenSecre
 		effURL := req.Repo.URL
 		if svc.Spec.Repo != nil {
 			stored := svc.Spec.Repo.URL
-			if !kube.RepoURLHasCredentials(effURL) &&
-				kube.RepoURLEchoesRedacted(stored, effURL) {
+			if req.Repo.Token == "" && kube.RepoURLEchoesRedacted(stored, effURL) {
 				// Redacted echo (current OR legacy redaction
 				// form) — keep the stored URL, userinfo intact.
 				effURL = stored
@@ -4306,10 +4315,9 @@ func (s *Service) deleteDeployHookSecret(ctx context.Context, ns, project, servi
 }
 
 // storeRepoToken upserts the per-service repo-token Secret with the given
-// clone token (under kube.RepoTokenSecretKey) and returns the Secret
-// name. The token is stored ONLY here — never on the CR, never returned on
+// clone login and returns the Secret name. The token is stored ONLY here — never on the CR, never returned on
 // read.
-func (s *Service) storeRepoToken(ctx context.Context, project, service, token string) (string, error) {
+func (s *Service) storeRepoToken(ctx context.Context, project, service string, login kube.RepoLogin) (string, error) {
 	ns, err := s.namespaceFor(ctx, project)
 	if err != nil {
 		return "", err
@@ -4330,7 +4338,7 @@ func (s *Service) storeRepoToken(ctx context.Context, project, service, token st
 		// Write Data (bytes) rather than StringData: the real API server
 		// converts StringData→Data, but the fake clientset used in tests
 		// does not, so Data keeps prod + tests consistent.
-		Data: map[string][]byte{kube.RepoTokenSecretKey: []byte(token)},
+		Data: login.SecretData(),
 	}
 	_, err = s.Kube.CreateProjectSecret(ctx, ns, sec)
 	if apierrors.IsAlreadyExists(err) {

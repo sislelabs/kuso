@@ -130,3 +130,18 @@ func TestRepoIdentity_AmbiguousURLsNeverMatch(t *testing.T) {
 		}
 	}
 }
+
+func TestSplitRepoURLCredentials(t *testing.T) {
+	for raw, want := range map[string][3]string{
+		"https://gitlab+deploy-token-1:gldt@gitlab.com/o/r": {"https://gitlab.com/o/r", "gitlab+deploy-token-1", "gldt"},
+		"https://ghp_x@github.com/o/r":                      {"https://github.com/o/r", "", "ghp_x"},
+		"https://ghp_x:x-oauth-basic@github.com/o/r":        {"https://github.com/o/r", "", "ghp_x"},
+		"https://github.com/o/r":                            {"https://github.com/o/r", "", ""},
+		"git@github.com:o/r":                                {"git@github.com:o/r", "", ""},
+	} {
+		c, u, tok := SplitRepoURLCredentials(raw)
+		if got := [3]string{c, u, tok}; got != want {
+			t.Errorf("%s: %q, want %q", raw, got, want)
+		}
+	}
+}

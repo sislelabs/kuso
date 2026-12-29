@@ -68,6 +68,23 @@ func RepoURLHasCredentials(raw string) bool {
 	return StripRepoURLCredentials(raw) != raw
 }
 
+// SplitRepoURLCredentials takes the credentials out of a clone URL. user is
+// empty when the URL names none, or when what it names is the token itself
+// (https://TOKEN@host and GitHub's https://TOKEN:x-oauth-basic@host). token
+// is empty, and clean is raw, when the URL holds no credentials.
+func SplitRepoURLCredentials(raw string) (clean, user, token string) {
+	clean = StripRepoURLCredentials(raw)
+	if clean == raw {
+		return raw, "", ""
+	}
+	info := repoUserinfoRe.FindStringSubmatch(strings.TrimSpace(raw))[2]
+	user, token, _ = strings.Cut(info, ":")
+	if token == "" || token == "x-oauth-basic" {
+		return clean, "", user
+	}
+	return clean, user, token
+}
+
 // RepoURLEchoesRedacted reports whether incoming is a redacted echo of
 // stored: equal to stored minus its userinfo, under EITHER the current
 // redaction (StripRepoURLCredentials) or the blanket strip-any-userinfo

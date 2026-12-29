@@ -62,10 +62,10 @@ func (s *Service) ListRepoBranches(ctx context.Context, project, service string)
 
 	rctx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
-	token := ""
+	token, remoteURL := "", repoURL
 	if svcCR.Spec.Repo != nil && svcCR.Spec.Repo.TokenSecret != "" {
-		if t, terr := s.readRepoToken(rctx, ns, svcCR.Spec.Repo.TokenSecret); terr == nil {
-			token = t
+		if l, terr := s.readRepoLogin(rctx, ns, svcCR.Spec.Repo.TokenSecret); terr == nil {
+			remoteURL, token = l.Into(repoURL)
 		}
 	}
 	if owner, repo := splitGithubURL(repoURL); owner != "" {
@@ -77,12 +77,12 @@ func (s *Service) ListRepoBranches(ctx context.Context, project, service string)
 		}
 		if rs, ok := s.Tokens.(RepoScopedTokenMinter); ok && installationID > 0 {
 			if t, merr := rs.MintRepoScopedToken(rctx, installationID, owner, repo); merr == nil {
-				token = t
+				token, remoteURL = t, repoURL
 			}
 		}
 	}
 
-	def, names, err := lister.BranchNames(rctx, repoURL, token)
+	def, names, err := lister.BranchNames(rctx, remoteURL, token)
 	if err != nil {
 		return nil, fmt.Errorf("%w: list branches: %v", ErrRepoUnreachable, err)
 	}

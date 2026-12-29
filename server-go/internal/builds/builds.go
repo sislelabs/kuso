@@ -874,12 +874,12 @@ func (s *Service) resolveBranchHeadFromRemote(ctx context.Context, log *slog.Log
 	}
 	token := ""
 	if tokenSecret != "" {
-		t, err := s.readRepoToken(ctx, ns, tokenSecret)
+		l, err := s.readRepoLogin(ctx, ns, tokenSecret)
 		if err != nil {
 			log.Warn("build: could not read the repo token for branch resolution, using synthetic ref", "err", err)
 			return ""
 		}
-		token = t
+		repoURL, token = l.Into(repoURL)
 	}
 	rctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -2002,7 +2002,8 @@ const capTickInterval = 72
 const capBuildsPerServiceMax = 15
 
 // imageRetentionWindow is how many of the most-recent SUCCEEDED builds
-// per service keep their registry image — the "rollback depth". Older
+// of a service's production branch keep their registry image (the
+// "rollback depth"), and how many of all its other builds together do. Older
 // builds remain in the Deployments list (DB record) but their image tag
 // is pruned, so they can't be rolled back to and don't consume registry
 // space. Distinct from capBuildsPerServiceMax (which bounds CR count /
