@@ -103,12 +103,10 @@ func (k *KusoClient) GetSharedEnvKeys(project, service string) (*resty.Response,
 }
 
 // SetSharedEnvKeys replaces the subscription list. Empty (non-nil)
-// slice = subscribe to nothing.
-func (k *KusoClient) SetSharedEnvKeys(project, service string, keys []string) (*resty.Response, error) {
-	if keys == nil {
-		keys = []string{}
-	}
-	k.client.SetBody(map[string]any{"keys": keys})
+// slice = subscribe to nothing. The server answers 409 when the stored list
+// is no longer expected.
+func (k *KusoClient) SetSharedEnvKeys(project, service string, keys, expected []string) (*resty.Response, error) {
+	k.client.SetBody(map[string]any{"keys": nonNil(keys), "expected": nonNil(expected)})
 	return k.client.Put("/api/projects/" + esc(project) + "/services/" + esc(service) + "/shared-env-keys")
 }
 
@@ -119,12 +117,10 @@ func (k *KusoClient) GetSubscribedAddons(project, service string) (*resty.Respon
 }
 
 // SetSubscribedAddons replaces the addon subscription list outright. Empty
-// (non-nil) slice = subscribe to no addons.
-func (k *KusoClient) SetSubscribedAddons(project, service string, addons []string) (*resty.Response, error) {
-	if addons == nil {
-		addons = []string{}
-	}
-	k.client.SetBody(map[string]any{"addons": addons})
+// (non-nil) slice = subscribe to no addons. The server answers 409 when the
+// stored list is no longer expected.
+func (k *KusoClient) SetSubscribedAddons(project, service string, addons, expected []string) (*resty.Response, error) {
+	k.client.SetBody(map[string]any{"addons": nonNil(addons), "expected": nonNil(expected)})
 	return k.client.Put("/api/projects/" + esc(project) + "/services/" + esc(service) + "/subscribed-addons")
 }
 
@@ -151,4 +147,11 @@ func (k *KusoClient) SetSecret(project, service string, req SetSecretRequest) (*
 
 func (k *KusoClient) UnsetSecret(project, service, key, env string) (*resty.Response, error) {
 	return k.client.Delete("/api/projects/" + esc(project) + "/services/" + esc(service) + "/secrets/" + esc(key) + envQuery(env))
+}
+
+func nonNil(s []string) []string {
+	if s == nil {
+		return []string{}
+	}
+	return s
 }

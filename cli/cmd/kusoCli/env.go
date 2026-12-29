@@ -706,25 +706,24 @@ Examples:
 		if unknown := missingFrom(addKeys, available); len(unknown) > 0 {
 			return fmt.Errorf("no project or instance shared secret has %s; set it first: kuso shared-secret set %s %s=- (then paste the value)", strings.Join(unknown, ", "), project, unknown[0])
 		}
-		baseline := append([]string{}, existing.Subscribed...)
-		seen := map[string]bool{}
-		for _, k := range baseline {
-			seen[k] = true
-		}
-		for _, k := range addKeys {
-			if !seen[k] {
-				seen[k] = true
-				baseline = append(baseline, k)
+		next, resp, err := editSubscription(existing.Subscribed, func(cur []string) []string {
+			return addMissing(cur, addKeys)
+		}, func(next, expected []string) (*resty.Response, error) {
+			return api.SetSharedEnvKeys(project, service, next, expected)
+		}, func() ([]string, error) {
+			now, err := readSubscription(project, service)
+			if err != nil {
+				return nil, err
 			}
-		}
-		resp, err := api.SetSharedEnvKeys(project, service, baseline)
-		if err := checkRespErr(resp, err); err != nil {
+			return now.Subscribed, nil
+		})
+		if err != nil {
 			return err
 		}
 		// Report the server's authoritative resulting subscription, not the
 		// locally-computed intent — so a silent revert (or a server-side
 		// dedupe) is visible instead of a misleading count.
-		fmt.Printf("subscribed %s/%s — now subscribed to %d shared key(s)\n", project, service, serverSharedKeyCount(resp.Body(), len(baseline)))
+		fmt.Printf("subscribed %s/%s — now subscribed to %d shared key(s)\n", project, service, serverSharedKeyCount(resp.Body(), len(next)))
 		return nil
 	},
 }
@@ -745,6 +744,32 @@ func missingFrom(want, have []string) []string {
 		}
 	}
 	return out
+}
+
+func addMissing(have, add []string) []string {
+	out := slices.Clone(have)
+	for _, a := range add {
+		if !slices.Contains(out, a) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// editSubscription writes the changed list only over the one it was made
+// from, and makes the change again when somebody else wrote in between.
+func editSubscription(cur []string, change func([]string) []string, write func(next, expected []string) (*resty.Response, error), read func() ([]string, error)) ([]string, *resty.Response, error) {
+	for try := 0; ; try++ {
+		next := change(cur)
+		resp, err := write(next, cur)
+		if err == nil && resp.StatusCode() == http.StatusConflict && try < 5 {
+			if cur, err = read(); err != nil {
+				return nil, nil, err
+			}
+			continue
+		}
+		return next, resp, checkRespErr(resp, err)
+	}
 }
 
 func namesOrNone(s []string) string {
@@ -785,18 +810,18 @@ var envUnshareCmd = &cobra.Command{
 		if unknown := missingFrom(drop, existing.Subscribed); len(unknown) > 0 {
 			return fmt.Errorf("%s/%s does not subscribe to %s", project, service, strings.Join(unknown, ", "))
 		}
-		dropSet := map[string]bool{}
-		for _, k := range drop {
-			dropSet[k] = true
-		}
-		next := existing.Subscribed[:0]
-		for _, k := range existing.Subscribed {
-			if !dropSet[k] {
-				next = append(next, k)
+		next, resp, err := editSubscription(existing.Subscribed, func(cur []string) []string {
+			return missingFrom(cur, drop)
+		}, func(next, expected []string) (*resty.Response, error) {
+			return api.SetSharedEnvKeys(project, service, next, expected)
+		}, func() ([]string, error) {
+			now, err := readSubscription(project, service)
+			if err != nil {
+				return nil, err
 			}
-		}
-		resp, err := api.SetSharedEnvKeys(project, service, next)
-		if err := checkRespErr(resp, err); err != nil {
+			return now.Subscribed, nil
+		})
+		if err != nil {
 			return err
 		}
 		fmt.Printf("unsubscribed %s/%s — now subscribed to %d shared key(s)\n", project, service, serverSharedKeyCount(resp.Body(), len(next)))
