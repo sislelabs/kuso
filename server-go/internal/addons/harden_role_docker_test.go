@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"strings"
@@ -30,7 +31,7 @@ func TestHardenRole_Docker(t *testing.T) {
 		t.Run(image, func(t *testing.T) {
 			t.Parallel()
 			ctx := t.Context()
-			box := fmt.Sprintf("kuso-harden-%d", time.Now().UnixNano())
+			box := fmt.Sprintf("kuso-harden-%d", rand.Int64())
 			if out, err := exec.Command("docker", "run", "-d", "--name", box, "-e", "POSTGRES_USER=kuso", "-e", "POSTGRES_PASSWORD=app pw'1", "-e", "POSTGRES_DB=shop", image).CombinedOutput(); err != nil {
 				t.Fatalf("docker run: %v\n%s", err, out)
 			}

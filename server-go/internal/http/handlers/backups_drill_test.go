@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"net/url"
 	"os"
 	"os/exec"
@@ -184,7 +185,7 @@ func TestRestoreDrill_RoundTrip_Docker(t *testing.T) {
 		out, err := exec.Command(docker, args...).CombinedOutput()
 		return string(out), err
 	}
-	id := fmt.Sprintf("kuso-drill-%d", time.Now().UnixNano())
+	id := fmt.Sprintf("kuso-drill-%d", rand.Int64())
 	if out, err := run("network", "create", id); err != nil {
 		t.Fatalf("network: %v\n%s", err, out)
 	}

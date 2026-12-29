@@ -2,6 +2,7 @@ package kube
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os/exec"
 	"strings"
 	"testing"
@@ -79,7 +80,7 @@ func TestMySQLBackupRestore_Docker(t *testing.T) {
 	ensureImage(t, docker, mysqlImage)
 	script := renderedCronJobScript(t, "mysql")
 
-	id := fmt.Sprintf("kuso-mysqlrt-%d", time.Now().UnixNano())
+	id := fmt.Sprintf("kuso-mysqlrt-%d", rand.Int64())
 	run := func(args ...string) (string, error) {
 		out, err := exec.Command(docker, args...).CombinedOutput()
 		return string(out), err

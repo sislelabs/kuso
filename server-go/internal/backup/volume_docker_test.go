@@ -2,11 +2,11 @@ package backup
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"strings"
 	"testing"
-	"time"
 
 	"kuso/server/internal/testsh"
 )
@@ -47,7 +47,7 @@ func newVolumeRig(t *testing.T) *volumeRig {
 		t.Fatal("KUSO_TEST_DOCKER is set but docker is not on PATH")
 	}
 	r := &volumeRig{t: t, docker: docker, image: testsh.BackupImage(t, docker),
-		id:     fmt.Sprintf("kuso-vol-%d", time.Now().UnixNano()),
+		id:     fmt.Sprintf("kuso-vol-%d", rand.Int64()),
 		key:    "abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZab",
 		volume: "data", prefix: VolumePrefix("alpha", "alpha-web-production", "data")}
 	t.Cleanup(func() {

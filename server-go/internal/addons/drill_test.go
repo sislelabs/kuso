@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"strings"
@@ -54,7 +55,7 @@ func TestHAShells_Docker(t *testing.T) {
 	if os.Getenv("KUSO_TEST_DOCKER") == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) to run it")
 	}
-	box := fmt.Sprintf("kuso-hashells-%d", time.Now().UnixNano())
+	box := fmt.Sprintf("kuso-hashells-%d", rand.Int64())
 	docker := func(args ...string) (string, error) {
 		out, err := exec.Command("docker", args...).CombinedOutput()
 		return strings.TrimSpace(string(out)), err

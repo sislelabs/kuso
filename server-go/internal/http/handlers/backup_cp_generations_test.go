@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -95,7 +96,7 @@ func TestControlPlaneRestore_EveryGeneration_Docker(t *testing.T) {
 		return string(out), err
 	}
 	if pg == "" {
-		pg = fmt.Sprintf("kuso-cpgen-%d", time.Now().UnixNano())
+		pg = fmt.Sprintf("kuso-cpgen-%d", rand.Int64())
 		if out, err := run("run", "-d", "--rm", "--name", pg, "-p", "127.0.0.1::5432", "-e", "POSTGRES_USER=kuso", "-e", "POSTGRES_PASSWORD=kuso",
 			"--tmpfs", "/var/lib/postgresql/data",
 			"postgres:16-alpine", "-c", "fsync=off", "-c", "synchronous_commit=off", "-c", "full_page_writes=off"); err != nil {

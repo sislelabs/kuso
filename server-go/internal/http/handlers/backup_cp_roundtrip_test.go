@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"io"
+	"math/rand/v2"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -93,7 +94,7 @@ func testControlPlaneRoundTrip(t *testing.T, docker, pgImage string) {
 		out, err := exec.Command(docker, args...).CombinedOutput()
 		return string(out), err
 	}
-	id := fmt.Sprintf("kuso-cprt-%d", time.Now().UnixNano())
+	id := fmt.Sprintf("kuso-cprt-%d", rand.Int64())
 	if out, err := run("network", "create", id); err != nil {
 		t.Fatalf("network: %v\n%s", err, out)
 	}

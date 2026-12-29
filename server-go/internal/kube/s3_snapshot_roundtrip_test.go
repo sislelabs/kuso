@@ -3,12 +3,12 @@ package kube
 import (
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"kuso/server/internal/backup"
 )
@@ -26,7 +26,7 @@ func TestS3Snapshot_Docker(t *testing.T) {
 	t.Parallel()
 	docker := requireBackupImage(t)
 	ensureImage(t, docker, minioImage)
-	id := fmt.Sprintf("kuso-s3rt-%d", time.Now().UnixNano())
+	id := fmt.Sprintf("kuso-s3rt-%d", rand.Int64())
 	run := func(args ...string) (string, error) {
 		out, err := exec.Command(docker, args...).CombinedOutput()
 		return string(out), err

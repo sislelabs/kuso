@@ -3,6 +3,7 @@ package buildcontroller
 import (
 	"bytes"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,7 +88,7 @@ RUN echo "MTU=$(cat /sys/class/net/eth*/mtu)"; ip -4 addr| grep inet; nc -z -w2 
 	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), []byte(dockerfile), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	id := fmt.Sprintf("kuso-runnet-%d", time.Now().UnixNano())
+	id := fmt.Sprintf("kuso-runnet-%d", rand.Int64())
 	must("network", "create", "-o", "com.docker.network.driver.mtu=1430", id)
 	t.Cleanup(func() { _, _ = run("network", "rm", id) })
 	must("run", "-d", "--rm", "--name", id+"-reg", "--network", id, "--network-alias", "kuso-registry.kuso.svc.cluster.local", "registry:3.1.2")

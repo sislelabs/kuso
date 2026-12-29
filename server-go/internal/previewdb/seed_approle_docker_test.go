@@ -2,12 +2,12 @@ package previewdb
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"kuso/server/internal/testsh"
 )
@@ -28,7 +28,7 @@ func TestSeedScript_AppRoleClone_Docker(t *testing.T) {
 		out, err := exec.Command(docker, args...).CombinedOutput()
 		return string(out), err
 	}
-	id := fmt.Sprintf("kuso-seed-%d", time.Now().UnixNano())
+	id := fmt.Sprintf("kuso-seed-%d", rand.Int64())
 	if out, err := run("network", "create", id); err != nil {
 		t.Fatalf("network: %v\n%s", err, out)
 	}

@@ -2,6 +2,7 @@ package kube
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os/exec"
 	"strings"
 	"testing"
@@ -33,7 +34,7 @@ func testMongoRoundTrip(t *testing.T, mongoImage string) {
 	ensureImage(t, docker, mongoImage)
 	script := renderedCronJobScript(t, "mongodb")
 
-	id := fmt.Sprintf("kuso-mongort-%d", time.Now().UnixNano())
+	id := fmt.Sprintf("kuso-mongort-%d", rand.Int64())
 	run := func(args ...string) (string, error) {
 		out, err := exec.Command(docker, args...).CombinedOutput()
 		return string(out), err

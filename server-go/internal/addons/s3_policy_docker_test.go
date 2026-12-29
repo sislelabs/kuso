@@ -2,12 +2,12 @@ package addons
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 )
 
 const s3ChartTemplate = "../../../operator/helm-charts/kusoaddon/templates/s3.yaml"
@@ -40,7 +40,7 @@ func TestS3RotateScript_ExtraBuckets_Docker(t *testing.T) {
 	if m == nil {
 		t.Fatal("no default MinIO version in the chart")
 	}
-	id := fmt.Sprintf("kuso-s3pol-%d", time.Now().UnixNano())
+	id := fmt.Sprintf("kuso-s3pol-%d", rand.Int64())
 	docker := func(args ...string) string {
 		t.Helper()
 		out, err := exec.Command("docker", args...).CombinedOutput()

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	mrand "math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -207,7 +208,7 @@ func newRehearsal(t *testing.T) *rehearsal {
 			}
 		}
 	}
-	l := &rehearsal{t: t, id: fmt.Sprintf("kuso-dr-%d", time.Now().UnixNano()), image: testsh.BackupImage(t, docker), port: map[string]string{}, keys: map[string]string{}}
+	l := &rehearsal{t: t, id: fmt.Sprintf("kuso-dr-%d", mrand.Int64()), image: testsh.BackupImage(t, docker), port: map[string]string{}, keys: map[string]string{}}
 	l.s3pw = l.random()
 	// Not loopback: kuso refuses to talk to a bucket there.
 	addrs, err := net.InterfaceAddrs()

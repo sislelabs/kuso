@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"strings"
@@ -65,7 +66,7 @@ func startPgBouncer(t *testing.T) (pooled, direct string) {
 		}
 		return strings.TrimSpace(string(out))
 	}
-	id := fmt.Sprintf("kuso-pooler-%d", time.Now().UnixNano())
+	id := fmt.Sprintf("kuso-pooler-%d", rand.Int64())
 	t.Cleanup(func() {
 		_ = exec.Command(docker, "rm", "-fv", id+"-pg", id+"-pgb").Run()
 		_ = exec.Command(docker, "network", "rm", id).Run()

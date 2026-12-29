@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"strings"
@@ -26,7 +27,7 @@ func newRotateBox(t *testing.T, kind string, secrets map[string]map[string]strin
 	if os.Getenv("KUSO_TEST_DOCKER") != "1" {
 		t.Skip("set KUSO_TEST_DOCKER=1")
 	}
-	b := &rotateBox{t: t, name: fmt.Sprintf("kuso-rotate-%d", time.Now().UnixNano())}
+	b := &rotateBox{t: t, name: fmt.Sprintf("kuso-rotate-%d", rand.Int64())}
 	b.start(b.name, run...)
 	b.s = fakeService(t, seedProj("alpha"), seedAddon("alpha", "db", kind))
 	cs := kubefake.NewClientset(&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "alpha-db-0", Namespace: "kuso"}})

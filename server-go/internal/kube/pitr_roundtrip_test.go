@@ -2,6 +2,7 @@ package kube
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -104,7 +105,7 @@ func newPITRLab(t *testing.T, major string, appRole, tls bool) *pitrLab {
 	ensureImage(t, docker, "postgres:"+major)
 	ensureImage(t, docker, minioImage)
 	ensureImage(t, docker, mcImage)
-	l := &pitrLab{t: t, docker: docker, id: fmt.Sprintf("kuso-pitr%s-%d", major, time.Now().UnixNano()), major: major, appRole: appRole, tls: tls, dbName: "alpha"}
+	l := &pitrLab{t: t, docker: docker, id: fmt.Sprintf("kuso-pitr%s-%d", major, rand.Int64()), major: major, appRole: appRole, tls: tls, dbName: "alpha"}
 	l.must("network", "create", l.id)
 	t.Cleanup(func() {
 		out, _ := l.run("ps", "-aq", "--filter", "name="+l.id)

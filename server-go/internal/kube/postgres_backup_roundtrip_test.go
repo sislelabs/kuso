@@ -2,6 +2,7 @@ package kube
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os/exec"
 	"strings"
 	"testing"
@@ -24,7 +25,7 @@ func TestPostgresBackupRestore_Docker(t *testing.T) {
 	ensureImage(t, docker, pgImage)
 	script := renderedCronJobScript(t, "postgres")
 
-	id := fmt.Sprintf("kuso-pgrt-%d", time.Now().UnixNano())
+	id := fmt.Sprintf("kuso-pgrt-%d", rand.Int64())
 	run := func(args ...string) (string, error) {
 		out, err := exec.Command(docker, args...).CombinedOutput()
 		return strings.TrimSpace(string(out)), err

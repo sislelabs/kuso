@@ -2,6 +2,7 @@ package buildcontroller
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -78,7 +79,7 @@ func TestSourcePolicy_Docker(t *testing.T) {
 	write("policy.json", sourcePolicy("alpha"))
 	write("f", "x")
 
-	id := fmt.Sprintf("kuso-srcpol-%d", time.Now().UnixNano())
+	id := fmt.Sprintf("kuso-srcpol-%d", rand.Int64())
 	must("network", "create", id)
 	t.Cleanup(func() { _, _ = run("network", "rm", id) })
 	must("run", "-d", "--rm", "--name", id+"-reg", "--network", id, "--network-alias", host, "registry:3.1.5")

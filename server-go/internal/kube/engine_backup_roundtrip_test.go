@@ -3,6 +3,7 @@ package kube
 import (
 	"encoding/json"
 	"fmt"
+	"math/rand/v2"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -82,7 +83,7 @@ func testEngineRoundTrip(t *testing.T, tc engineCase, image string) {
 	docker := requireDocker(t)
 	backupImage := testsh.BackupImage(t, docker)
 	ensureImage(t, docker, image)
-	id := fmt.Sprintf("kuso-%srt-%d", tc.kind, time.Now().UnixNano())
+	id := fmt.Sprintf("kuso-%srt-%d", tc.kind, rand.Int64())
 	run := func(args ...string) (string, error) {
 		out, err := exec.Command(docker, args...).CombinedOutput()
 		return string(out), err

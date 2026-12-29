@@ -3,6 +3,7 @@ package addons
 import (
 	"context"
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"strings"
@@ -87,7 +88,7 @@ func TestReadOnlyShell_Docker(t *testing.T) {
 	if os.Getenv("KUSO_TEST_DOCKER") == "" {
 		t.Skip("docker-backed test: set KUSO_TEST_DOCKER=1 (make test-docker) to run it")
 	}
-	c := fmt.Sprintf("kuso-ro-%d", time.Now().UnixNano())
+	c := fmt.Sprintf("kuso-ro-%d", rand.Int64())
 	docker := func(args ...string) (string, error) {
 		out, err := exec.Command("docker", args...).CombinedOutput()
 		return strings.TrimSpace(string(out)), err

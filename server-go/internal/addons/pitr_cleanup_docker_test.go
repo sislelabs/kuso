@@ -2,6 +2,7 @@ package addons
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"os"
 	"os/exec"
 	"strings"
@@ -21,7 +22,7 @@ func TestPITRCleanup_Docker(t *testing.T) {
 		"user's": {"3GB", "3GB"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			c := fmt.Sprintf("kuso-pitrclean-%d", time.Now().UnixNano())
+			c := fmt.Sprintf("kuso-pitrclean-%d", rand.Int64())
 			run := func(args ...string) string {
 				t.Helper()
 				out, err := exec.Command("docker", args...).CombinedOutput()

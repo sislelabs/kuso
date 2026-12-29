@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math/rand/v2"
 	"net/http"
 	"os"
 	"os/exec"
@@ -34,7 +35,7 @@ func minIO(t *testing.T) (endpoint, key, secret string) {
 		out, err := exec.Command(docker, args...).CombinedOutput()
 		return strings.TrimSpace(string(out)), err
 	}
-	name := fmt.Sprintf("kuso-sts-%d", time.Now().UnixNano())
+	name := fmt.Sprintf("kuso-sts-%d", rand.Int64())
 	t.Cleanup(func() { _, _ = run("rm", "-fv", name) })
 	if out, err := run("run", "-d", "--name", name, "-p", "127.0.0.1::9000",
 		"-e", "MINIO_ROOT_USER=rootuser", "-e", "MINIO_ROOT_PASSWORD=rootpassword", testMinIOImage, "server", "/data"); err != nil {
