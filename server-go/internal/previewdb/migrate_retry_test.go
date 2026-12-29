@@ -31,6 +31,7 @@ func TestMigrate_FailedJobCreateIsRetriedOnce(t *testing.T) {
 		{"seeded image, created but timed out", true, "registry/app:old"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			env := previewEnvCR("alpha-web-pr-7", []string{"alpha-pg-pr-7-conn"}, []string{"migrate"}, "old")
 			env.Labels = map[string]string{kube.LabelEnv: "preview-pr-7"}
 			c := newFakeCloner(t, &env)

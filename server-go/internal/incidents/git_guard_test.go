@@ -103,6 +103,7 @@ func TestGitGuardNeutralisesExecutors(t *testing.T) {
 
 	for _, v := range vectors {
 		t.Run(v.name, func(t *testing.T) {
+			t.Parallel()
 			run := func(guarded bool) (marker string, err error) {
 				dir := t.TempDir()
 				repo := filepath.Join(dir, "repo")
@@ -231,6 +232,7 @@ func TestGitGuardBlocksFileEscapes(t *testing.T) {
 		{"add", "--pathspec-from-file=CREDS"},
 	} {
 		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
 			leaked := func(guarded bool) bool {
 				dir := t.TempDir()
 				repo := filepath.Join(dir, "repo")

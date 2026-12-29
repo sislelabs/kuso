@@ -169,8 +169,10 @@ rc="${KUBERC:-$HOME/.kube/kuberc}"
 		{name: "real kubectl KUBECONFIG", kubeconfigEnv: "env", real: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			kubectl := ""
 			if tc.real {
+				var err error
 				if kubectl, err = exec.LookPath("kubectl"); err != nil {
 					t.Skip("kubectl not available")
 				}
