@@ -364,14 +364,11 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 		if lerr != nil {
 			return nil, fmt.Errorf("get build record: %w", lerr)
 		}
-		// The lookup is keyed by project only; the repo names the
-		// service, so a sibling's archived build can't be rolled here.
-		if ok && rec.Repo != ServiceRepo(project, service) {
-			copySvc, isRepo := strings.CutPrefix(rec.Repo, ServiceRepo(project, ""))
-			if isRepo && copySvc != "" {
-				if fromCopy, err = s.isCopyOf(ctx, project, service, copySvc); err != nil {
-					return nil, err
-				}
+		// The lookup is keyed by project only, so a sibling's archived
+		// build can't be rolled here.
+		if ok && rec.Service != service {
+			if fromCopy, err = s.isCopyOf(ctx, project, service, rec.Service); err != nil {
+				return nil, err
 			}
 			ok = fromCopy
 		}
@@ -385,7 +382,7 @@ func (s *Service) Rollback(ctx context.Context, project, service, envName, build
 			return nil, fmt.Errorf("%w: build %s has no archived image to roll back to (image was pruned past the retention window)", ErrInvalid, buildName)
 		}
 		imageRepo, imageTag = rec.Repo, rec.Tag
-		b.Spec.Project, b.Spec.Service, b.Spec.Branch = project, project+"-"+strings.TrimPrefix(rec.Repo, ServiceRepo(project, "")), rec.Branch
+		b.Spec.Project, b.Spec.Service, b.Spec.Branch = project, project+"-"+rec.Service, rec.Branch
 		b.Annotations = map[string]string{AnnPreviewPR: rec.PreviewPR, AnnTargetEnv: rec.TargetEnv}
 		if provenanceKnown = rec.PreviewEnv != nil; provenanceKnown {
 			b.Annotations[AnnPreviewEnv] = *rec.PreviewEnv

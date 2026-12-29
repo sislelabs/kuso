@@ -369,6 +369,11 @@ func (h *KubernetesHandler) EnvTimeseries(w http.ResponseWriter, r *http.Request
 		return
 	}
 	end := time.Now().UTC()
+	// Older requests under this name were for another service or an earlier
+	// environment.
+	if envCR != nil {
+		dur = max(min(dur, end.Sub(envCR.CreationTimestamp.Time)), time.Minute)
+	}
 	start := end.Add(-dur)
 
 	matcher := envTraefikMatcher(envNS, envName)

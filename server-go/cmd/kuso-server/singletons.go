@@ -414,6 +414,9 @@ func (cp *controlPlane) startSpecRepairs(workCtx context.Context) {
 		// Service renames a server died in, or couldn't undo.
 		cp.goSafe(logger, "rename-repair", func() { cp.projSvc.RunRenameRepair(workCtx) })
 	}
+	if m := cp.historyMover(); m != nil {
+		cp.goSafe(logger, "service-history", func() { m.Run(workCtx) })
+	}
 	// Likewise for addon adds and deletes cut off before every env of
 	// the project had followed.
 	if cp.addonSvc != nil {

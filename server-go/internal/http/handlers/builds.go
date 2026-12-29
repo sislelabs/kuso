@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -427,6 +428,8 @@ func buildsCtx(r *http.Request) (context.Context, context.CancelFunc) {
 // name) and pulls a few status fields out of the unstructured map so
 // the frontend doesn't need to know about kube internals.
 type buildSummary struct {
+	// repo is the registry repository of the image, for matching only.
+	repo        string
 	ID          string `json:"id"`
 	ServiceName string `json:"serviceName"`
 	Branch      string `json:"branch,omitempty"`
@@ -559,6 +562,7 @@ func toBuildSummary(b kube.KusoBuild) buildSummary {
 	}
 	if b.Spec.Image != nil {
 		out.ImageTag = b.Spec.Image.Tag
+		out.repo = b.Spec.Image.Repository
 	}
 	if !b.CreationTimestamp.IsZero() {
 		out.CreatedAt = b.CreationTimestamp.UTC().Format(time.RFC3339)
@@ -780,6 +784,7 @@ func paginateBuildSummaries(out []buildSummary, limit, offset int) (page []build
 // a live one.
 func recordToSummary(r db.BuildRecord) buildSummary {
 	return buildSummary{
+		repo:            builds.ServiceRepo(r.Project, cmp.Or(r.BuiltAs, r.Service)),
 		ID:              r.BuildName,
 		ServiceName:     r.Service,
 		Branch:          r.Branch,

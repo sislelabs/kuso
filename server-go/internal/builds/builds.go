@@ -390,6 +390,9 @@ type BuildRecordLookup interface {
 // ArchivedBuildImage is an archived build's image and where it came from.
 // PreviewEnv is nil for a record archived before it was stored.
 type ArchivedBuildImage struct {
+	// Service is the short name now; Repo is where the image was pushed,
+	// which a rename doesn't change.
+	Service                  string
 	Repo, Tag, Phase, Branch string
 	PreviewEnv               *string
 	PreviewPR, TargetEnv     string
@@ -1864,9 +1867,12 @@ type LogArchiver interface {
 // builds-package-local mirror of db.BuildRecord so the LogArchiver
 // interface doesn't drag the db package into builds.
 type BuildArchiveRecord struct {
-	BuildName       string
-	Project         string
-	Service         string
+	BuildName string
+	Project   string
+	Service   string
+	// BuiltAs is the service's name when the image was pushed, "" when that
+	// is Service.
+	BuiltAs         string
 	Branch          string
 	CommitSha       string
 	CommitMessage   string
@@ -2133,6 +2139,9 @@ func (p *Poller) archiveRecord(ctx context.Context, b *kube.KusoBuild, phase str
 	// retention window once the CR is gone.
 	if b.Spec.Image != nil && !b.Spec.DryRun {
 		rec.ImageTag = b.Spec.Image.Tag
+		if as := builtAs(b); as != rec.Service {
+			rec.BuiltAs = as
+		}
 	}
 	// Terminal-phase records must never archive with an empty
 	// FinishedAt: the annotation lives on the API-server copy and the

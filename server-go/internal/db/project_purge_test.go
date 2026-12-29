@@ -36,6 +36,7 @@ func TestPurgeProjectState(t *testing.T) {
 			`INSERT INTO "PreRestoreSnapshot" ("project","addon","since","job","restoredKey") VALUES ($1, 'db', now(), 'j', 'k')`,
 			`INSERT INTO "ProjectMetric" ("project","ts") VALUES ($1, now())`,
 			`INSERT INTO "ServiceUsage" ("project","service","env","ts","cpuMilli","memBytes","pods") VALUES ($1, 's', 'production', now(), 1, 1, 1)`,
+			`INSERT INTO "ServiceRename" ("project","from","to","at") VALUES ($1, 'a', 'b', now())`,
 			`INSERT INTO "VolumeUsage" ("namespace","pvc","ts","project","usedBytes","capacityBytes") VALUES ('kuso', $1 || '-pvc', now(), $1, 1, 1)`,
 			`INSERT INTO "ReleaseRehearsal" ("project","service","env","namespace","image","imageSpec","status","cleaned") VALUES ($1, 's', $1 || '-env', 'kuso', 'i', '{}', 'passed', true)`,
 		} {

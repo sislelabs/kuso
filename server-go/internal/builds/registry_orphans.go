@@ -78,7 +78,7 @@ type OrphanSweepResult struct {
 // cluster-wide LIST (not the informer cache), and any failed read aborts
 // the whole sweep: a skipped sweep is recoverable, deleting an image
 // something still runs is not.
-func SweepOrphanRepositories(ctx context.Context, kc *kube.Client, reg RegistryInventory, mode OrphanSweepMode, grace time.Duration, now time.Time, logger *slog.Logger) (OrphanSweepResult, error) {
+func SweepOrphanRepositories(ctx context.Context, kc *kube.Client, reg RegistryInventory, archive ImageRecordLister, mode OrphanSweepMode, grace time.Duration, now time.Time, logger *slog.Logger) (OrphanSweepResult, error) {
 	res := OrphanSweepResult{Mode: mode}
 	if mode == OrphanSweepOff || reg == nil || kc == nil {
 		return res, nil
@@ -115,6 +115,9 @@ func SweepOrphanRepositories(ctx context.Context, kc *kube.Client, reg RegistryI
 	}
 	after, err := listRepoOwners(ctx, kc)
 	if err != nil {
+		return res, err
+	}
+	if err := prot.addRenamed(ctx, archive, after); err != nil {
 		return res, err
 	}
 	sort.Strings(candidates)
@@ -270,6 +273,25 @@ func (p protectedImages) addKuso(img *kube.KusoImage) {
 	if repo := repoKey(img.Repository); repo != "" && img.Digest != "" {
 		p.digests[repo+"@"+img.Digest] = true
 	}
+}
+
+// addRenamed keeps the images a renamed service can still be rolled back to:
+// they stay in the repository of its old name. SweepImagesPastWindow clears
+// the record's tag once such an image ages out.
+func (p protectedImages) addRenamed(ctx context.Context, archive ImageRecordLister, owners repoOwners) error {
+	if archive == nil {
+		return nil
+	}
+	recs, err := archive.ListArchivedImages(ctx, "")
+	if err != nil {
+		return fmt.Errorf("orphan-sweep list build records: %w", err)
+	}
+	for _, r := range recs {
+		if r.BuiltAs != "" && r.BuiltAs != r.Service && owners.services[r.Project+"/"+r.Service] {
+			p.tags[r.Project+"/"+r.BuiltAs+":"+r.ImageTag] = true
+		}
+	}
+	return nil
 }
 
 func (p protectedImages) addRef(ref string) {

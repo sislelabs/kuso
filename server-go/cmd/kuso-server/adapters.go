@@ -85,6 +85,7 @@ func (a buildArchiveAdapter) SaveBuildRecord(ctx context.Context, r builds.Build
 		BuildName:       r.BuildName,
 		Project:         r.Project,
 		Service:         r.Service,
+		BuiltAs:         r.BuiltAs,
 		Branch:          r.Branch,
 		CommitSha:       r.CommitSha,
 		CommitMessage:   r.CommitMessage,
@@ -122,7 +123,7 @@ func (a imageRecordsAdapter) ListArchivedImages(ctx context.Context, _ string) (
 	out := make([]builds.ArchivedImageRecord, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, builds.ArchivedImageRecord{
-			BuildName: r.BuildName, Project: r.Project, Service: r.Service,
+			BuildName: r.BuildName, Project: r.Project, Service: r.Service, BuiltAs: r.BuiltAs,
 			ImageTag: r.ImageTag, Status: r.Status, CreatedAt: r.CreatedAt,
 		})
 	}
@@ -134,8 +135,7 @@ func (a imageRecordsAdapter) ClearImageTag(ctx context.Context, project, buildNa
 }
 
 // buildRecordLookupAdapter satisfies builds.BuildRecordLookup for the
-// rollback fallback, reconstructing the image repo from the canonical
-// "<RegistryHost>/<project>/<service>" convention.
+// rollback fallback.
 type buildRecordLookupAdapter struct{ d *db.DB }
 
 func (a buildRecordLookupAdapter) GetBuildImage(ctx context.Context, project, buildName string) (builds.ArchivedBuildImage, bool, error) {
@@ -148,7 +148,7 @@ func (a buildRecordLookupAdapter) GetBuildImage(ctx context.Context, project, bu
 		return builds.ArchivedBuildImage{}, false, err
 	}
 	return builds.ArchivedBuildImage{
-		Repo: fmt.Sprintf("%s/%s/%s", builds.RegistryHost, project, svc), Tag: tag, Phase: phase,
+		Service: svc, Repo: builds.ServiceRepo(project, p.BuiltAs), Tag: tag, Phase: phase,
 		Branch: p.Branch, PreviewEnv: p.PreviewEnv, PreviewPR: p.PreviewPR, TargetEnv: p.TargetEnv,
 	}, true, nil
 }

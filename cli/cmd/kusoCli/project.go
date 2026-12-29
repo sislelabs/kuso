@@ -960,7 +960,9 @@ resource names are immutable, so the operation has real cost:
   - the service's copies in other environments (staging) go with it; they
     keep their own names and addresses
   - a deploy hook moves too, but its URL changes: paste the new one
-  - in-flight builds keyed on the old name finish but don't promote
+  - it waits for no build: while one runs, the rename is refused
+  - build history, logs, errors, requests and usage follow to the new name,
+    and you can still roll back to builds from before
   - preview envs are dropped (they regenerate on the next PR event)`,
 	Example: `  kuso project service rename beacon api web
   kuso project service rename beacon worker queue --yes`,

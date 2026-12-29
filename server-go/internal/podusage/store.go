@@ -7,6 +7,7 @@
 package podusage
 
 import (
+	"strings"
 	"sync"
 	"time"
 )
@@ -286,4 +287,34 @@ func (st *Store) Window(from, to int64) map[Key][]Sample {
 		}
 	}
 	return out
+}
+
+// Rename puts from's samples taken before until under to, as the server that
+// did the rename did for the stored buckets.
+func (st *Store) Rename(project, from, to string, until time.Time) {
+	cut := until.UnixMilli()
+	moved := map[Key][]Sample{}
+	st.mu.Lock()
+	for k, s := range st.series {
+		if k.Project != project || k.Service != from {
+			continue
+		}
+		all := s.ordered()
+		n := firstAtOrAfter(all, cut)
+		if n == 0 {
+			continue
+		}
+		env := strings.TrimPrefix(k.Env, project+"-"+from)
+		moved[Key{Project: project, Service: to, Env: project + "-" + to + env}] = all[:n]
+		delete(st.series, k)
+		if n < len(all) {
+			rest := &series{}
+			for _, v := range all[n:] {
+				rest.add(v, st.capacity, st.coarseCap)
+			}
+			st.series[k] = rest
+		}
+	}
+	st.mu.Unlock()
+	st.Backfill(moved)
 }

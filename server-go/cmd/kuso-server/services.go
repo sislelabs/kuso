@@ -35,6 +35,7 @@ import (
 	"kuso/server/internal/releaserun"
 	"kuso/server/internal/runs"
 	"kuso/server/internal/secrets"
+	"kuso/server/internal/servicehistory"
 	"kuso/server/internal/spec"
 	"kuso/server/internal/status"
 	"kuso/server/internal/trash"
@@ -118,6 +119,22 @@ func (cp *controlPlane) wireSecrets() {
 				cp.database.PurgeProjectState(ctx, project),
 			)
 		}
+		cp.projSvc.HistoryRenamed = cp.database.RenameServiceHistory
+	}
+}
+
+// historyMover keeps recorded history with a renamed service; nil without a
+// database.
+func (cp *controlPlane) historyMover() *servicehistory.Mover {
+	if cp.database == nil || cp.kubeClient == nil {
+		return nil
+	}
+	return &servicehistory.Mover{
+		Store:  cp.database,
+		Logger: cp.logger,
+		Services: func(ctx context.Context, project string) ([]kube.KusoService, error) {
+			return cp.kubeClient.ListKusoServicesLive(ctx, cp.nsResolver.NamespaceFor(ctx, project), map[string]string{kube.LabelProject: project})
+		},
 	}
 }
 
