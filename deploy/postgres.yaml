@@ -26,7 +26,7 @@
 #     spec.backup.barmanObjectStore (post-install via kubectl edit)
 #
 # CNPG operator must be installed first (hack/install.sh handles it,
-# or `kubectl apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.30/releases/cnpg-1.30.1.yaml`).
+# or `kubectl apply --server-side -f https://raw.githubusercontent.com/cloudnative-pg/cloudnative-pg/release-1.30/releases/cnpg-1.30.3.yaml`).
 #
 # Bootstrap order:
 #   1. Install CNPG operator
