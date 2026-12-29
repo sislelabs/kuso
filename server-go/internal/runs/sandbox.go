@@ -438,6 +438,9 @@ func (s *Service) CreateSandbox(ctx context.Context, project string, req Sandbox
 	if !req.AllowProductionData {
 		addonList = slices.DeleteFunc(addonList, func(a kube.KusoAddon) bool { return a.Spec.Kind != "mailpit" && productionHolds(&a, envs) })
 	}
+	if t.env, err = s.Kube.WithOwnedSecrets(ctx, ns, project, t.env); err != nil {
+		return nil, err
+	}
 	from, vars, withheld := sandboxMounts(t, project, svcOwned, addonList, req.AllowProductionData, req.ReadSecrets)
 	vars = overlayVars(vars, req.Vars)
 

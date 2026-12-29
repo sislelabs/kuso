@@ -2116,7 +2116,11 @@ func (s *Service) refreshPass(ctx context.Context, project, onlyScope string, se
 				}
 				perEnv = withoutShared
 			}
-			perEnv = append(perEnv, kube.EnvManagedSecrets(project, live)...)
+			owned, err := s.Kube.WithOwnedSecrets(ctx, ns, project, live)
+			if err != nil {
+				return err
+			}
+			perEnv = append(perEnv, kube.EnvManagedSecrets(project, owned)...)
 			// perEnv is the desired SET; the ORDER comes from the env's live
 			// list. This refresh rebuilt the list alphabetically while the
 			// subscribe path appended, so the first addon event after a
