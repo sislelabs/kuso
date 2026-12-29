@@ -248,8 +248,7 @@ spec:
       {{- end }}
       {{- /*
         Even spread: when the replica floor (kusoenvironment.minReplicas,
-        same notion as the PDB) is > 1, or an autoscaled env with the hard
-        policy can go above 1, land each replica on a
+        same notion as the PDB) is > 1, land each replica on a
         different node so a single host reboot/outage can't take all
         replicas down.
 
@@ -268,9 +267,7 @@ spec:
         When the user pins via placement.nodes (specific hostnames),
         spread is meaningless, so we skip the block entirely.
       */}}
-      {{- $as := .Values.autoscaling | default dict }}
-      {{- $hardAbove1 := and $as.enabled (ge (int $as.maxReplicas) 2) (eq (.Values.spreadPolicy | default "soft") "hard") }}
-      {{- if and (or $hardAbove1 (ge (int (include "kusoenvironment.minReplicas" .)) 2)) (not (and .Values.placement .Values.placement.nodes)) }}
+      {{- if and (ge (int (include "kusoenvironment.minReplicas" .)) 2) (not (and .Values.placement .Values.placement.nodes)) }}
       topologySpreadConstraints:
         - maxSkew: 1
           topologyKey: kubernetes.io/hostname
@@ -278,12 +275,6 @@ spec:
           labelSelector:
             matchLabels:
               {{- include "kusoenvironment.selectorLabels" . | nindent 14 }}
-          {{- if $hardAbove1 }}{{ if lt (int (include "kusoenvironment.minReplicas" .)) 2 }}
-          {{- /* With one replica running, a deploy's new pod must be able to
-                 start beside the old one when the other nodes are full. */}}
-          matchLabelKeys: [pod-template-hash]
-          nodeTaintsPolicy: Honor
-          {{- end }}{{ end }}
       {{- end }}
       {{- /*
         wait-for-addons: TCP-wait on whichever of DATABASE_URL / REDIS_URL /

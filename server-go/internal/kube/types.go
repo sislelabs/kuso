@@ -1065,7 +1065,9 @@ type KusoEnvironmentSpec struct {
 	// DoNotSchedule (replicas guaranteed on distinct nodes, so a node
 	// reboot can't take all replicas down); "soft"/"" → ScheduleAnyway
 	// (best-effort spread, needed on single-node clusters so the 2nd
-	// replica still schedules). Server-managed: set from the live
+	// replica still schedules). The chart renders neither below a floor of
+	// two, so an autoscaled env with minReplicas 1 only prefers different
+	// nodes (the scheduler's default). Server-managed: set from the live
 	// schedulable-node count by resolveSpreadPolicy at env-write time.
 	SpreadPolicy string        `json:"spreadPolicy,omitempty"`
 	Sleep        *KusoEnvSleep `json:"sleep,omitempty"`

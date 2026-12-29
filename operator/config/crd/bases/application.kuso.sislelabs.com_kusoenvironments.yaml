@@ -240,6 +240,9 @@ spec:
                     How multi-replica pods spread across nodes. "hard" =
                     topologySpreadConstraints DoNotSchedule (replicas forced onto
                     distinct nodes); "soft"/"" = ScheduleAnyway (single-node safe).
+                    Enforced only from 2 fixed or minimum replicas; an
+                    autoscaled service with a minimum of 1 only prefers
+                    different nodes.
                     Server-managed from the live schedulable-node count.
                 requestLimits:
                   type: object
