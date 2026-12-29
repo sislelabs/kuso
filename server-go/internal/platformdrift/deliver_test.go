@@ -457,8 +457,8 @@ func TestMerge_TimeZoneGoesWithTheSchedule(t *testing.T) {
 		}
 		return map[string]any{"spec": spec}
 	}
-	shipped, base := cron("schedule", "17 3 * * *", "timeZone", "Etc/UTC"), cron("schedule", "17 3 * * *")
-	for schedule, want := range map[string]any{"17 3 * * *": "Etc/UTC", "0 5 * * *": absent} {
+	shipped, base := cron("schedule", "17 3 * * *", "timeZone", "UTC"), cron("schedule", "17 3 * * *")
+	for schedule, want := range map[string]any{"17 3 * * *": "UTC", "0 5 * * *": absent} {
 		for _, trust := range []baseTrust{baseApplied, baseShipped} {
 			g := &merger{trust: trust}
 			got := mergeObject(g, base, cron("schedule", schedule), shipped)["spec"]

@@ -29,7 +29,7 @@ metadata:
     kuso.sislelabs.com/role: backup
 spec:
   schedule: {{ (.Values.backup).schedule | quote }}
-  timeZone: Etc/UTC
+  timeZone: UTC
   successfulJobsHistoryLimit: 3
   failedJobsHistoryLimit: 5
   concurrencyPolicy: Forbid

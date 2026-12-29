@@ -41,7 +41,7 @@ spec:
   # history), not user data, and it changes in bursts around deploys
   # rather than continuously. Addon backups cover the actual databases.
   schedule: "0 23 * * *"
-  timeZone: Etc/UTC
+  timeZone: UTC
   # Don't pile up Jobs if a previous one is still running (e.g. slow
   # S3 upload during a network blip).
   concurrencyPolicy: Forbid

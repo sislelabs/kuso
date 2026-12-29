@@ -345,7 +345,7 @@ func CronJob(t Target, b *kube.KusoVolumeBackup, s3Secret string, p Placement) *
 		},
 		Spec: batchv1.CronJobSpec{
 			Schedule:                   schedule,
-			TimeZone:                   ptr("Etc/UTC"),
+			TimeZone:                   ptr("UTC"),
 			ConcurrencyPolicy:          batchv1.ForbidConcurrent,
 			StartingDeadlineSeconds:    ptr(int64(3600)),
 			SuccessfulJobsHistoryLimit: ptr(int32(3)),

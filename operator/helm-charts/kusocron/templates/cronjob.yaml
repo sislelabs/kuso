@@ -6,7 +6,7 @@ metadata:
     {{- include "kusocron.labels" . | nindent 4 }}
 spec:
   schedule: {{ .Values.schedule | quote }}
-  timeZone: Etc/UTC
+  timeZone: UTC
   {{- /* Suspend while the service has no built image yet. crons.go
      passes env.Spec.Image straight through, and a pre-first-build env
      legitimately has an empty repository — which rendered
