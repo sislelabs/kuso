@@ -18,7 +18,6 @@ import (
 // a role connected at heal time keeps access, and roles get the default
 // CONNECTION LIMIT without an existing session being cut.
 func TestHardenInstanceServer_PG(t *testing.T) {
-	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")
@@ -34,8 +33,8 @@ func TestHardenInstanceServer_PG(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// HardenInstanceServer acts on the whole server (roles and database ACLs
-	// are cluster-wide): concurrent runs against one server take turns, and
+	// Not parallel: HardenInstanceServer acts on the whole server (roles and
+	// database ACLs are cluster-wide). Concurrent runs against one server take turns, and
 	// kuso-stamped tenants other tests left behind are counted in and put
 	// back afterwards.
 	lockConn, err := admin.Conn(ctx)
@@ -260,7 +259,6 @@ func roleSettings(t *testing.T, ctx context.Context, db *sql.DB, role string) ma
 // A new tenant gets every limit; an existing one never gets a
 // statement_timeout, and a value an admin set by hand is never overwritten.
 func TestApplyInstanceRoleSettings_PG(t *testing.T) {
-	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")
@@ -309,7 +307,6 @@ func TestApplyInstanceRoleSettings_PG(t *testing.T) {
 
 // The default splits the server across the kuso-stamped tenant roles on it.
 func TestApplyInstanceRoleConnLimit_SplitsAcrossTenants_PG(t *testing.T) {
-	t.Parallel()
 	dsn := os.Getenv("KUSO_TEST_PG_DSN")
 	if dsn == "" {
 		t.Skip("KUSO_TEST_PG_DSN not set")
