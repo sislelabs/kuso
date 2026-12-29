@@ -150,3 +150,19 @@ func TestAggregate_FromKubeletSummary(t *testing.T) {
 		}
 	}
 }
+
+func TestStoreRename(t *testing.T) {
+	st := NewStore()
+	base := time.Now().Truncate(time.Minute)
+	was := Key{"p", "api", "p-api-production"}
+	for i := range 4 {
+		st.Record(base.Add(time.Duration(i)*SampleInterval), map[Key]Sample{was: {CPUMilli: int32(i)}})
+	}
+	// Samples from the cut on belong to whoever has the name now.
+	st.Rename("p", "api", "site", base.Add(2*SampleInterval))
+	now := base.Add(time.Hour)
+	old, moved := st.History(was, now, Retention, 0), st.History(Key{"p", "site", "p-site-production"}, now, Retention, 0)
+	if len(old.Samples) != 2 || len(moved.Samples) != 2 || old.Samples[0].CPUMilli != 2 || moved.Samples[1].CPUMilli != 1 {
+		t.Errorf("old %+v, moved %+v", old.Samples, moved.Samples)
+	}
+}

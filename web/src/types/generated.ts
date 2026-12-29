@@ -42,6 +42,7 @@ export interface KusoServiceSpec {
   requestLimits?: KusoRequestLimits;
   sleep?: KusoServiceSleep;
   healthcheck?: KusoHealthcheck;
+  stopGraceSeconds?: number;
   tcpLiveness?: boolean;
   resources?: Record<string, unknown>;
   securityContext?: KusoSecurityContext;
@@ -72,6 +73,7 @@ export interface KusoEnvironmentSpec {
   envScope?: string;
   disableServiceLinks?: boolean;
   ephemeralStorageLimit?: string;
+  waitScript?: number;
   basicAuthSecret?: string;
   basicAuthMarker?: string;
   ipAllowList?: KusoIPAllowList;
@@ -83,6 +85,7 @@ export interface KusoEnvironmentSpec {
   pendingImage?: KusoImage;
   port?: number;
   healthcheck?: KusoHealthcheck;
+  stopGraceSeconds?: number;
   tcpLiveness?: boolean;
   replicaCount?: number;
   autoscaling?: KusoAutoscaling;
@@ -264,6 +267,7 @@ export interface PatchServiceRequest {
   volumes?: VolumePatch[];
   resources?: Record<string, unknown>;
   repo?: PatchRepoRequest;
+  privateSubmodules?: string[];
   previews?: PatchPreviewsRequest;
   dependencyUpdates?: DependencyUpdatesPatch;
   static?: ServiceStatic;
@@ -285,6 +289,7 @@ export interface PatchServiceRequest {
   securityContext?: KusoSecurityContext;
   files?: KusoFile[];
   healthcheck?: KusoHealthcheck;
+  stopGraceSeconds?: number;
   tcpLiveness?: boolean;
 }
 
@@ -344,6 +349,7 @@ export interface KusoRepoRef {
   path?: string;
   provider?: string;
   tokenSecret?: string;
+  privateSubmodules?: string[];
 }
 
 export interface KusoProjectGithubSpec {
@@ -464,6 +470,8 @@ export interface KusoHealthcheck {
   periodSeconds?: number;
   timeoutSeconds?: number;
   failureThreshold?: number;
+  livenessPath?: string;
+  livenessFailureThreshold?: number;
 }
 
 export interface KusoSecurityContext {
@@ -491,6 +499,8 @@ export interface KusoImage {
   pullSecret?: string;
   digest?: string;
   digestRef?: string;
+  archs?: string[];
+  archRef?: string;
 }
 
 export interface KusoFile {

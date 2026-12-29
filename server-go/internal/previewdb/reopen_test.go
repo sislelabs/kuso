@@ -2,12 +2,14 @@ package previewdb
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	kubefake "k8s.io/client-go/kubernetes/fake"
 
+	"kuso/server/internal/addons"
 	"kuso/server/internal/kube"
 )
 
@@ -100,5 +102,21 @@ func TestEnsurePRAddons_DoesNotAdoptACloneBeingDeleted(t *testing.T) {
 	got, err := c.Kube.GetKusoAddon(ctx, "kuso", clone.Name)
 	if err != nil || got.UID == "old" {
 		t.Errorf("clone after the reopen: %+v, %v", got, err)
+	}
+}
+
+// The same for a named env deleted and added again.
+func TestEnsureEnvAddons_DoesNotAdoptACloneBeingDeleted(t *testing.T) {
+	t.Parallel()
+	clone := addonCR("alpha", "cache-staging", "redis")
+	clone.Labels[kube.LabelEnv] = "staging"
+	now := metav1.Now()
+	clone.DeletionTimestamp = &now
+	c, _ := newTestCloner(t, "alpha", addonCR("alpha", "cache", "redis"), clone)
+	c.Namespace = "kuso"
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if conns, err := c.EnsureEnvAddons(ctx, "alpha", "staging", EnvAddonOpts{Kinds: []string{"redis"}}); !errors.Is(err, addons.ErrConflict) {
+		t.Errorf("conns %v, err %v; want ErrConflict", conns, err)
 	}
 }

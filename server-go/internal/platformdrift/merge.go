@@ -131,6 +131,11 @@ func (g *merger) maps(path string, base any, live, shipped map[string]any) any {
 		}
 	}
 	for _, k := range sorted(keys) {
+		// A schedule somebody chose was chosen in the zone it runs in now.
+		// Sorted, so the schedule is merged already.
+		if path == ".spec" && k == "timeZone" && !g.undo && !unchanged(".spec.schedule", field(shipped, "schedule"), field(out, "schedule")) {
+			continue
+		}
 		v := g.merge(path+"."+k, field(base, k), field(live, k), field(shipped, k))
 		if v == absent {
 			delete(out, k)

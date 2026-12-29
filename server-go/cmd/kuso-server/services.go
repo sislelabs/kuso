@@ -35,6 +35,7 @@ import (
 	"kuso/server/internal/releaserun"
 	"kuso/server/internal/runs"
 	"kuso/server/internal/secrets"
+	"kuso/server/internal/servicehistory"
 	"kuso/server/internal/spec"
 	"kuso/server/internal/status"
 	"kuso/server/internal/trash"
@@ -118,6 +119,22 @@ func (cp *controlPlane) wireSecrets() {
 				cp.database.PurgeProjectState(ctx, project),
 			)
 		}
+		cp.projSvc.HistoryRenamed = cp.database.RenameServiceHistory
+	}
+}
+
+// historyMover keeps recorded history with a renamed service; nil without a
+// database.
+func (cp *controlPlane) historyMover() *servicehistory.Mover {
+	if cp.database == nil || cp.kubeClient == nil {
+		return nil
+	}
+	return &servicehistory.Mover{
+		Store:  cp.database,
+		Logger: cp.logger,
+		Services: func(ctx context.Context, project string) ([]kube.KusoService, error) {
+			return cp.kubeClient.ListKusoServicesLive(ctx, cp.nsResolver.NamespaceFor(ctx, project), map[string]string{kube.LabelProject: project})
+		},
 	}
 }
 
@@ -181,7 +198,8 @@ func (cp *controlPlane) wireBuilds(ctx context.Context) {
 	cp.buildSvc.Remote = &gitremote.Inspector{}
 	cp.buildSvc.Images = builds.NewInClusterImageDeleter(builds.RegistryHost)
 	cp.projSvc.Promotions = cp.buildSvc
-	cp.projSvc.Images = &imagecheck.Resolver{InClusterHost: builds.RegistryHost, InCluster: cp.buildSvc.Images.ResolveTagDigest}
+	resolver := &imagecheck.Resolver{InClusterHost: builds.RegistryHost, InCluster: cp.buildSvc.Images.ResolveTagDigest, InClusterArchs: builds.NewInClusterArchs(builds.RegistryHost)}
+	cp.projSvc.Images, cp.buildSvc.Archs = resolver, resolver
 	if cp.vulnGate != nil {
 		cp.projSvc.ImageGate = cp.vulnGate
 	}
@@ -395,6 +413,7 @@ func (cp *controlPlane) wireEnvAddons(ctx context.Context) {
 		_, err := cp.envAddonCloner.EnsureEnvAddons(ctx, project, envScope, previewdb.EnvAddonOpts{Kinds: kinds})
 		return err
 	}
+	cp.addonSvc.MountsChanged = cp.projSvc.RefreshProjectCrons
 	cp.projSvc.EnvAddonsFrom = func(ctx context.Context, project, envScope string, kinds []string, seedAll bool, seedFrom string) ([]string, map[string]string, error) {
 		return cp.envAddonCloner.EnsureEnvAddonsMapped(ctx, project, envScope, previewdb.EnvAddonOpts{Kinds: kinds, SeedAll: seedAll, SeedFromScope: seedFrom})
 	}

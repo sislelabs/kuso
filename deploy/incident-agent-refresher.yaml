@@ -66,6 +66,7 @@ metadata:
     app.kubernetes.io/name: kuso-incident-agent-refresher
 spec:
   schedule: "0 */6 * * *" # every 6h — wide margin under a ~24h token life
+  timeZone: Etc/UTC
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 2

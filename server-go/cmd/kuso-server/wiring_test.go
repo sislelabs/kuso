@@ -56,7 +56,7 @@ var wantLoops = map[string]map[string]string{
 		"updater":      "", "resume-pending-seeds": "", "addon-boot-heal": "", "db-outage-report": "", "secretguard": "",
 		"heartbeat": "", "preview-cleanup": "", "finalizer-sweep": "", "helm-history": "", "controlplane-backup-key": "", "ssh-keys": "",
 		"daily-cleanup": "", "log-partition-migration": "", "platformharden": "", "propagation-repair": "", "env-group-ops": "",
-		"rename-repair": "", "schedule-heal": "", "addon-mounts-repair": "", "trash-purge": "", "platform-manifests": "",
+		"rename-repair": "", "service-history": "", "schedule-heal": "", "addon-mounts-repair": "", "trash-purge": "", "platform-manifests": "",
 		"shared-env-keys-migration": "", "subscribed-addons-migration": "", "production-rule-notice": "",
 	},
 	clusterSingles: {
@@ -80,7 +80,7 @@ var wantLoops = map[string]map[string]string{
 		"incidents":          serverstate.LoopIncidents,
 		"remediate":          serverstate.LoopAutoRemediate,
 		"envisolation-sync":  "", "vulnscan-worker": "", "drains": "", "backupsecret-heal": "", "backup-scoped-keys": "",
-		"backupgate": "", "backup-jobs": "", "restore-finisher": "", "restore-tests": "", "clusterstate": "", "credential-recovery": "",
+		"backupgate": "", "backup-jobs": "", "restore-finisher": "", "restore-tests": "", "clusterstate": "", "registrybackup": "", "credential-recovery": "",
 		"collation-watch": "", "addon-upgrade": "", "addon-workload-heal": "", "rehearsals": "", "pitr": "", "host-claim-audit": "",
 	},
 }
@@ -100,6 +100,7 @@ var optionalNil = map[string]string{
 	"cp.rehearsalSvc.Runner.Rehearsals": "a rehearsal doesn't wait for one",
 
 	"buildPoller.Snapshotter.Kinds.addons.CloneForEnv":    "the snapshotter only reads addons",
+	"buildPoller.Snapshotter.Kinds.addons.MountsChanged":  "the snapshotter only reads addons",
 	"buildPoller.Snapshotter.Kinds.addons.RecordRevision": "the snapshotter only reads addons",
 }
 

@@ -2,9 +2,11 @@ package projects
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"kuso/server/internal/kube"
 )
 
@@ -26,6 +28,69 @@ func seedMigratedEnv(project, service, scope string, from []string, vars ...kube
 			EnvFromSecrets: from, EnvVars: vars,
 		},
 	})
+}
+
+// R2: a cron of the base service scoped to staging follows the staging env,
+// never production, and a legacy copy's cron keeps following its copy.
+func TestRefreshServiceCrons_FollowsTheCronsEnvScope(t *testing.T) {
+	prodFrom := []string{"alpha-db-conn", "alpha-web-secrets"}
+	stagingFrom := []string{"alpha-db-staging-conn", "alpha-web-staging-secrets"}
+	prod := seedEnvSpec("alpha", "web", "production", "alpha-web-production", kube.KusoEnvironmentSpec{Kind: "production", EnvFromSecrets: prodFrom})
+	s := fakeService(t,
+		seedProject("alpha", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
+		prod,
+		seedMigratedEnv("alpha", "web", "staging", stagingFrom),
+		seedCron("alpha-web-nightly", kube.KusoCronSpec{Project: "alpha", Service: "alpha-web", EnvScope: "production"}),
+		seedCron("alpha-web-staging-nightly", kube.KusoCronSpec{Project: "alpha", Service: "alpha-web", EnvScope: "staging"}),
+		seedCron("alpha-web-old", kube.KusoCronSpec{Project: "alpha", Service: "alpha-web"}),
+	)
+	ctx := context.Background()
+	if err := s.RefreshProjectCrons(ctx, "alpha"); err != nil {
+		t.Fatal(err)
+	}
+	want := map[string][]string{
+		"alpha-web-nightly":         prodFrom,
+		"alpha-web-staging-nightly": stagingFrom,
+		"alpha-web-old":             prodFrom,
+	}
+	for name, from := range want {
+		c, err := s.Kube.GetKusoCron(ctx, "kuso", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(c.Spec.EnvFromSecrets, from) {
+			t.Errorf("%s envFrom = %v, want %v", name, c.Spec.EnvFromSecrets, from)
+		}
+	}
+}
+
+// R3: no name suffix says "production" or "group copy". A named env called
+// pre-production is a named env; a migrated env keeps its group host by
+// annotation; a legacy copy is recognised as its service's home env.
+func TestWebHostForEnv_SchemeByIdentityNotNameSuffix(t *testing.T) {
+	mk := func(name, svc, label string, ann map[string]string) *kube.KusoEnvironment {
+		return &kube.KusoEnvironment{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{labelEnv: label}, Annotations: ann},
+			Spec:       kube.KusoEnvironmentSpec{Service: svc, Kind: "custom"},
+		}
+	}
+	base := "example.com"
+	cases := []struct {
+		env     *kube.KusoEnvironment
+		service string
+		want    string
+	}{
+		{mk("p-web-pre-production", "p-web", "pre-production", nil), "web", customEnvHost("web", "p", "pre-production", base)},
+		{mk("p-web-staging-production", "p-web-staging", "staging", nil), "web-staging", buildEnvHost(base, "p", "web", "staging")},
+		{mk("p-web-staging-production", "p-web", "staging", map[string]string{kube.AnnHostScheme: "group"}), "web", buildEnvHost(base, "p", "web", "staging")},
+		{mk("p-web-staging", "p-web", "staging", nil), "web", customEnvHost("web", "p", "staging", base)},
+	}
+	for _, tc := range cases {
+		if got := webHostForEnv(tc.env, "p", tc.service, base); got != tc.want {
+			t.Errorf("%s (service %s): host %q, want %q", tc.env.Name, tc.env.Spec.Service, got, tc.want)
+		}
+	}
 }
 
 func TestMissingSiblingWarnings_FindsMigratedSiblingByLabel(t *testing.T) {
@@ -58,33 +123,5 @@ func TestPreviewPRNumberOf_ReadsTheLabelOfTheCR(t *testing.T) {
 	}
 	if got := previewPRNumberOf(nil, "p-web-pr-9", "p-web"); got != "9" {
 		t.Errorf("gone CR falls back to its name: %q", got)
-	}
-}
-
-// R3: no name suffix says "production" or "group copy". A named env called
-// pre-production is a named env; a migrated env keeps its group host by
-// annotation; a legacy copy is recognised as its service's home env.
-func TestWebHostForEnv_SchemeByIdentityNotNameSuffix(t *testing.T) {
-	mk := func(name, svc, label string, ann map[string]string) *kube.KusoEnvironment {
-		return &kube.KusoEnvironment{
-			ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{labelEnv: label}, Annotations: ann},
-			Spec:       kube.KusoEnvironmentSpec{Service: svc, Kind: "custom"},
-		}
-	}
-	base := "example.com"
-	cases := []struct {
-		env     *kube.KusoEnvironment
-		service string
-		want    string
-	}{
-		{mk("p-web-pre-production", "p-web", "pre-production", nil), "web", customEnvHost("web", "p", "pre-production", base)},
-		{mk("p-web-staging-production", "p-web-staging", "staging", nil), "web-staging", buildEnvHost(base, "p", "web", "staging")},
-		{mk("p-web-staging-production", "p-web", "staging", map[string]string{kube.AnnHostScheme: "group"}), "web", buildEnvHost(base, "p", "web", "staging")},
-		{mk("p-web-staging", "p-web", "staging", nil), "web", customEnvHost("web", "p", "staging", base)},
-	}
-	for _, tc := range cases {
-		if got := webHostForEnv(tc.env, "p", tc.service, base); got != tc.want {
-			t.Errorf("%s (service %s): host %q, want %q", tc.env.Name, tc.env.Spec.Service, got, tc.want)
-		}
 	}
 }

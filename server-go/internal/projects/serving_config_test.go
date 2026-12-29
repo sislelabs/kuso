@@ -252,6 +252,7 @@ func TestServingRevertRestoresEveryRollingField(t *testing.T) {
 		"SecurityContext":   func(s *kube.KusoServiceSpec) { s.SecurityContext = &kube.KusoSecurityContext{HostUsers: new(false)} },
 		"SharedEnvKeys":     func(s *kube.KusoServiceSpec) { s.SharedEnvKeys = []string{"GONE"} },
 		"SubscribedAddons":  func(s *kube.KusoServiceSpec) { s.SubscribedAddons = []string{} },
+		"StopGraceSeconds":  func(s *kube.KusoServiceSpec) { s.StopGraceSeconds = 90 },
 		"TCPLiveness":       func(s *kube.KusoServiceSpec) { s.TCPLiveness = true },
 		"Volumes": func(s *kube.KusoServiceSpec) {
 			s.Volumes = []kube.KusoVolume{{Name: "data", MountPath: "/data", SizeGi: 1}}

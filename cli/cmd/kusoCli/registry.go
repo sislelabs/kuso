@@ -15,14 +15,18 @@ import (
 
 var registryCmd = &cobra.Command{
 	Use:   "registry",
-	Short: "Manage private container-registry credentials (runtime=image pulls)",
+	Short: "Private registry logins, and backup and rebuild of kuso's own registry",
 	Long: `Store credentials for private registries (GHCR, ECR, Docker Hub, …) so
 runtime=image services can pull private images. Each credential is a
 per-project Secret; attach it to a service with
 
   kuso project service set <project> <service> --image-pull-secret <registry>
 
-Passwords are write-only: kuso never prints or returns them.`,
+Passwords are write-only: kuso never prints or returns them.
+
+The images kuso builds live in its own registry, on one volume. kuso registry
+backup copies the ones that run to the backup bucket; kuso registry rebuild
+builds them again when there is no backup.`,
 }
 
 var registryLoginUsername string

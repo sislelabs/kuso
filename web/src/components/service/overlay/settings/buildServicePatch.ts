@@ -434,6 +434,8 @@ export function fieldDiffValues(field: string, base: FormState, next: FormState)
     platformApiEgress: (s) => (s.platformApiEgress ? "can reach the kuso API" : "no kuso API access"),
     snapshotBeforeDeploy: (s) => (s.snapshotBeforeDeploy ? "snapshot before deploy" : "no snapshot"),
     command: (s) => s.startCommand.trim(),
+    privateSubmodules: (s) => s.privateSubmodules.trim() || "public submodules only",
+    stopGraceSeconds: (s) => `${s.stopGrace.trim() || "30"}s to finish`,
     buildArgs: (s) => norm(s.buildArgs.replace(/=.*$/gm, "")),
     publicEnv: (s) => norm(s.publicEnv),
     static: (s) =>

@@ -22,6 +22,7 @@ import (
 	corev1 "k8s.io/api/core/v1"
 
 	"kuso/server/internal/kube"
+	"kuso/server/internal/placement"
 )
 
 // Summary is the slim wire shape the UI consumes. Only kuso-managed
@@ -36,6 +37,8 @@ type Summary struct {
 	// only; not editable through the UI.
 	Region string `json:"region,omitempty"`
 	Zone   string `json:"zone,omitempty"`
+	// Arch is the CPU type (amd64, arm64): images are built for one.
+	Arch string `json:"arch,omitempty"`
 	// KusoLabels is the editable surface — only labels under the
 	// kuso.sislelabs.com/ namespace, with the prefix stripped on the
 	// way out and re-applied on the way in.
@@ -53,9 +56,11 @@ type Summary struct {
 	CPUUsageMilli    int64 `json:"cpuUsageMilli"`
 	MemCapacityBytes int64 `json:"memCapacityBytes"`
 	MemUsageBytes    int64 `json:"memUsageBytes"`
-	// MemAllocatableBytes is what pods may ask for in all, and
-	// MemRequestedBytes what the pods on the node ask for: a new pod fits
+	// The allocatable amounts are what pods may ask for in all, and the
+	// requested ones what the pods on the node ask for: a new pod fits
 	// only in the gap, however little is in use.
+	CPUAllocatableMilli int64 `json:"cpuAllocatableMilli"`
+	CPURequestedMilli   int64 `json:"cpuRequestedMilli"`
 	MemAllocatableBytes int64 `json:"memAllocatableBytes"`
 	MemRequestedBytes   int64 `json:"memRequestedBytes"`
 	DiskCapacityBytes   int64 `json:"diskCapacityBytes"`
@@ -169,6 +174,7 @@ func buildSummary(n *corev1.Node, podCount int, u Usage) Summary {
 	podsCap, _ := n.Status.Capacity.Pods().AsInt64()
 	unreachable := n.Annotations["kuso.sislelabs.com/cordoned-by-nodewatch"] == "true"
 	return Summary{
+		Arch:                placement.NodeArch(n),
 		Name:                n.Name,
 		Ready:               ready,
 		Roles:               roles(n.Labels),
@@ -182,6 +188,7 @@ func buildSummary(n *corev1.Node, podCount int, u Usage) Summary {
 		CPUUsageMilli:       u.CPUMilli,
 		MemCapacityBytes:    memCap,
 		MemUsageBytes:       u.MemBytes,
+		CPUAllocatableMilli: n.Status.Allocatable.Cpu().MilliValue(),
 		MemAllocatableBytes: memAlloc,
 		DiskCapacityBytes:   diskCap,
 		DiskAvailableBytes:  diskAvail,

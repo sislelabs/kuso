@@ -910,7 +910,15 @@ func (c *ChangeRequests) valueFingerprint(ctx context.Context, ns string, params
 	service = strings.TrimPrefix(kube.ServiceFQN(project, service), project+"-")
 	secrets := []string{kube.ServiceSecretName(project, service)}
 	if env != "" {
-		secrets = append(secrets, kube.EnvSecretName(project, service, env))
+		own := kube.EnvSecretName(project, service, env)
+		e, err := c.Kube.ResolveServiceEnv(ctx, ns, project, params["service"], env)
+		switch {
+		case err == nil:
+			own = kube.EnvWriteSecret(project, service, env, e)
+		case !errors.Is(err, kube.ErrEnvNotFound):
+			return "", fmt.Errorf("find the environment: %w", err)
+		}
+		secrets = append(secrets, own)
 	}
 	h := sha256.New()
 	for _, secret := range secrets {

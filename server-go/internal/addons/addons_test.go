@@ -86,6 +86,50 @@ func seedEnv(project, service, kind, name string) seed {
 	})
 }
 
+func TestAdd_RefreshesEnvSecrets(t *testing.T) {
+	t.Parallel()
+	s := fakeService(t,
+		seedProj("alpha"),
+		seedEnv("alpha", "web", "production", "alpha-web-production"),
+	)
+
+	told := 0
+	s.MountsChanged = func(context.Context, string) error { told++; return nil }
+	if _, err := s.Add(context.Background(), "alpha", CreateAddonRequest{Name: "pg", Kind: "postgres"}); err != nil {
+		t.Fatalf("Add: %v", err)
+	}
+	if told == 0 {
+		t.Error("what copies its mounts from the envs was not told")
+	}
+
+	envCR, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-production")
+	if err != nil {
+		t.Fatalf("get env: %v", err)
+	}
+	want := []string{
+		"alpha-pg-conn",
+		"alpha-shared",
+		"kuso-instance-shared",
+		"alpha-web-secrets",
+		"alpha-web-production-secrets",
+	}
+	got := envCR.Spec.EnvFromSecrets
+	if len(got) != len(want) {
+		t.Fatalf("envFromSecrets = %+v, want exactly %+v", got, want)
+	}
+	for _, w := range want {
+		found := false
+		for _, g := range got {
+			if g == w {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("envFromSecrets %+v missing %q", got, w)
+		}
+	}
+}
 func TestAdd_MissingFields(t *testing.T) {
 	t.Parallel()
 	s := fakeService(t, seedProj("alpha"))
@@ -141,8 +185,13 @@ func TestDelete_RefreshesEnvSecrets(t *testing.T) {
 		seedEnv("alpha", "web", "production", "alpha-web-production"),
 	)
 
+	told := 0
+	s.MountsChanged = func(context.Context, string) error { told++; return nil }
 	if err := s.Delete(context.Background(), "alpha", "pg"); err != nil {
 		t.Fatalf("Delete: %v", err)
+	}
+	if told == 0 {
+		t.Error("what copies its mounts from the envs was not told")
 	}
 	envCR, err := s.Kube.GetKusoEnvironment(context.Background(), "kuso", "alpha-web-production")
 	if err != nil {

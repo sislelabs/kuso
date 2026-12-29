@@ -30,7 +30,7 @@ import (
 // execPatchKeys says of every PATCH service field whether it can pick code.
 // A new field fails TestPatchFieldsClassified until it is listed here.
 var execPatchKeys = map[string]bool{
-	"runtime": true, "repo": true, "dockerfile": true, "image": true, "command": true,
+	"runtime": true, "repo": true, "privateSubmodules": true, "dockerfile": true, "image": true, "command": true,
 	"release": true, "static": true, "buildpacks": true, "buildArgs": true,
 	"files": true,
 
@@ -41,7 +41,7 @@ var execPatchKeys = map[string]bool{
 	"previews":  false, "dependencyUpdates": false, "watchPaths": false, "snapshotBeforeDeploy": false,
 	"waitForCI": false, "strictBuildSecrets": false, "autoDeployPaused": false,
 	"requestLimits": false, "uptime": false, "publicEnv": false, "securityContext": false,
-	"healthcheck": false, "tcpLiveness": false, "verify": false,
+	"healthcheck": false, "tcpLiveness": false, "stopGraceSeconds": false, "verify": false,
 }
 
 func TestPatchFieldsClassified(t *testing.T) {

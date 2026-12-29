@@ -526,6 +526,20 @@ ALTER TABLE "BuildRecord" ADD COLUMN IF NOT EXISTS "targetEnv" TEXT NOT NULL DEF
 -- TRUE = only checked that a dependency bump builds, never deployed. NULL =
 -- saved before the column existed.
 ALTER TABLE "BuildRecord" ADD COLUMN IF NOT EXISTS "buildCheck" BOOLEAN;
+-- The service's name when the image was pushed, which is its registry
+-- repository: "service" follows a rename, the image can't. '' = "service".
+ALTER TABLE "BuildRecord" ADD COLUMN IF NOT EXISTS "builtAs" TEXT NOT NULL DEFAULT '';
+-- Service renames, and whether everything recorded under the old name has
+-- moved to the new one (internal/servicehistory).
+CREATE TABLE IF NOT EXISTS "ServiceRename" (
+    "id"           BIGSERIAL PRIMARY KEY,
+    "project"      TEXT NOT NULL,
+    "from"         TEXT NOT NULL,
+    "to"           TEXT NOT NULL,
+    "at"           TIMESTAMPTZ NOT NULL,
+    "historyMoved" BOOLEAN NOT NULL DEFAULT false
+);
+CREATE INDEX IF NOT EXISTS "ServiceRename_project_at_idx" ON "ServiceRename"("project", "at");
 CREATE INDEX IF NOT EXISTS "BuildRecord_project_service_idx" ON "BuildRecord"("project","service");
 -- Covers ListBuildRecords' WHERE project,service ORDER BY createdAt DESC LIMIT.
 -- See migrations/0006.

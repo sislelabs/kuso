@@ -253,6 +253,12 @@
               "initialDelaySeconds": {
                 "type": "integer"
               },
+              "livenessFailureThreshold": {
+                "type": "integer"
+              },
+              "livenessPath": {
+                "type": "string"
+              },
               "path": {
                 "type": "string"
               },
@@ -273,6 +279,15 @@
           },
           "image": {
             "properties": {
+              "archRef": {
+                "type": "string"
+              },
+              "archs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "digest": {
                 "type": "string"
               },
@@ -384,6 +399,15 @@
           "pendingImage": {
             "description": "A runtime=image target withheld until the service's release hook (migration) succeeds. Promoted to image by the imagerelease watcher.",
             "properties": {
+              "archRef": {
+                "type": "string"
+              },
+              "archs": {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
               "digest": {
                 "type": "string"
               },
@@ -588,8 +612,13 @@
             "type": "boolean"
           },
           "spreadPolicy": {
-            "description": "How multi-replica pods spread across nodes. \"hard\" = topologySpreadConstraints DoNotSchedule (replicas forced onto distinct nodes); \"soft\"/\"\" = ScheduleAnyway (single-node safe). Server-managed from the live schedulable-node count.",
+            "description": "How multi-replica pods spread across nodes. \"hard\" = topologySpreadConstraints DoNotSchedule (replicas forced onto distinct nodes); \"soft\"/\"\" = ScheduleAnyway (single-node safe). Enforced only from 2 fixed or minimum replicas; an autoscaled service with a minimum of 1 only prefers different nodes. Server-managed from the live schedulable-node count.",
             "type": "string"
+          },
+          "stopGraceSeconds": {
+            "description": "Propagated from KusoService.spec.stopGraceSeconds.",
+            "minimum": 0,
+            "type": "integer"
           },
           "stopped": {
             "default": false,
@@ -671,6 +700,10 @@
               "type": "object"
             },
             "type": "array"
+          },
+          "waitScript": {
+            "description": "Which wait-for-addons script the pod runs; 0 is the one from before the field. Set by kuso-server.",
+            "type": "integer"
           },
           "wildcardDomains": {
             "description": "Wildcard hosts served with a pre-provisioned TLS secret each. Rendered as a separate Ingress without the cert-manager annotation — no per-host LE issuance for covered subdomains.",

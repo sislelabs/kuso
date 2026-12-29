@@ -1505,6 +1505,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 			// wholesale.
 			DisableServiceLinks:   true,
 			EphemeralStorageLimit: kube.DefaultEphemeralStorageLimit,
+			WaitScript:            kube.CurrentWaitScript,
 			Volumes:               svcVolumes,
 			Files:                 files,
 		},
@@ -2652,7 +2653,19 @@ func (d *Dispatcher) buildPreviewHostRewrite(ctx context.Context, proj *kube.Kus
 		for i := range envs {
 			e := &envs[i]
 			target, ok := targetByFQN[e.Spec.Service]
-			if !ok || e.Spec.Host == "" || addons.IsPreviewEnv(e) {
+			if !ok || addons.IsPreviewEnv(e) {
+				continue
+			}
+			// An env moved here from a copy of the service kept its CR name,
+			// and with it its in-cluster name.
+			if g := e.Labels[kube.LabelEnv]; g != "" && e.Name != e.Spec.Service+"-"+g {
+				for _, suf := range []string{fmt.Sprintf(".%s.svc.cluster.local", ns), fmt.Sprintf(".%s.svc", ns), ""} {
+					if _, set := out[e.Name+suf]; !set {
+						out[e.Name+suf] = prefix + target + "-" + t.suffix() + suf
+					}
+				}
+			}
+			if e.Spec.Host == "" {
 				continue
 			}
 			if _, set := out[e.Spec.Host]; !set {

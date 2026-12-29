@@ -448,7 +448,12 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 	}
 
 	if req.Healthcheck != nil {
-		from, to := renderHealthcheck(ls.Healthcheck), renderHealthcheck(req.Healthcheck)
+		want := *req.Healthcheck
+		if ls.Healthcheck != nil && want.LivenessFailureThreshold == 0 {
+			// Left out keeps the saved one.
+			want.LivenessFailureThreshold = ls.Healthcheck.LivenessFailureThreshold
+		}
+		from, to := renderHealthcheck(ls.Healthcheck), renderHealthcheck(&want)
 		if from == to {
 			req.Healthcheck = nil
 		} else {
@@ -461,6 +466,13 @@ func diffServiceSpec(live *kube.KusoService, desired ServiceSpec) (projects.Patc
 			req.Files = nil
 		}
 		out = append(out, changes...)
+	}
+	if req.StopGraceSeconds != nil {
+		if *req.StopGraceSeconds == ls.StopGraceSeconds {
+			req.StopGraceSeconds = nil
+		} else {
+			add("stopGraceSeconds", fmt.Sprint(ls.StopGraceSeconds), fmt.Sprint(*req.StopGraceSeconds), false)
+		}
 	}
 	if req.SnapshotBeforeDeploy != nil {
 		if *req.SnapshotBeforeDeploy == ls.SnapshotBeforeDeploy {

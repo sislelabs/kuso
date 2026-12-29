@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
 	"kuso/server/internal/testsh"
 )
@@ -70,11 +71,13 @@ func TestCloneScript_FetchesSubmodules(t *testing.T) {
 	for i := range 4 {
 		git(app, "-c", "protocol.file.allow=always", "submodule", "add", "-q", lib, fmt.Sprintf("vendor/ssh%d", i))
 	}
-	var tokenSentToSubmodule atomic.Bool
+	var tokenSentToSubmodule, tokenSentToSecret atomic.Bool
 	backend := &cgi.Handler{Path: gitBin, Args: []string{"http-backend"}, Env: []string{"GIT_PROJECT_ROOT=" + root, "GIT_HTTP_EXPORT_ALL=1"}}
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_, pw, _ := r.BasicAuth()
-		if !strings.HasPrefix(r.URL.Path, "/repo.git/") && pw == token {
+		if pw == token && strings.HasPrefix(r.URL.Path, "/private/secret.git/") {
+			tokenSentToSecret.Store(true)
+		} else if pw == token && !strings.HasPrefix(r.URL.Path, "/repo.git/") {
 			tokenSentToSubmodule.Store(true)
 		}
 		if strings.HasPrefix(r.URL.Path, "/private/") && pw != token {
@@ -102,19 +105,24 @@ func TestCloneScript_FetchesSubmodules(t *testing.T) {
 	b.Spec.GithubInstallationID = 1
 	b.Spec.Ref = sha
 	b.Spec.Repo = &kube.KusoRepoRef{URL: srv.URL + "/repo.git"}
-	ws := filepath.Join(t.TempDir(), "workspace")
-	if err := os.MkdirAll(ws, 0o755); err != nil {
-		t.Fatal(err)
+	clone := func() (ws string, out []byte) {
+		t.Helper()
+		ws = filepath.Join(t.TempDir(), "workspace")
+		if err := os.MkdirAll(ws, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(ctx, "/bin/sh", "-c", strings.ReplaceAll(renderCloneContainer("b1", b).Args[0], "/workspace", ws))
+		cmd.WaitDelay = time.Second
+		cmd.Env = append(os.Environ(), "KUSO_GIT_TOKEN="+token, "GIT_SSL_NO_VERIFY=1", "HOME="+ws, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("clone script failed: %v\n%s", err, out)
+		}
+		return ws, out
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", strings.ReplaceAll(renderCloneContainer("b1", b).Args[0], "/workspace", ws))
-	cmd.WaitDelay = time.Second
-	cmd.Env = append(os.Environ(), "KUSO_GIT_TOKEN="+token, "GIT_SSL_NO_VERIFY=1", "HOME="+ws, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		t.Fatalf("clone script failed: %v\n%s", err, out)
-	}
+	ws, out := clone()
 	if got, err := os.ReadFile(filepath.Join(ws, "src", "vendor", "lib", "lib.txt")); err != nil || string(got) != "from lib" {
 		t.Fatalf("public submodule file = %q, %v; want its content\n%s", got, err, out)
 	}
@@ -129,10 +137,29 @@ func TestCloneScript_FetchesSubmodules(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(ws, "src", "vendor", "secret", "secret.txt")); err == nil {
 		t.Error("private submodule was fetched")
 	}
-	if tokenSentToSubmodule.Load() {
+	if tokenSentToSubmodule.Load() || tokenSentToSecret.Load() {
 		t.Error("the clone token was sent for a submodule")
 	}
 	if !strings.Contains(string(out), "WARNING: submodule vendor/secret could not be fetched") {
 		t.Errorf("no warning naming the missing submodule:\n%s", out)
+	}
+
+	// A repo the service names is fetched with the token, and nothing else
+	// gets it. A pull request's build doesn't, whatever the CR says.
+	b.Spec.Repo.PrivateSubmodules = []string{"private/secret"}
+	b.Annotations = map[string]string{builds.AnnPreviewPR: "7"}
+	if ws, _ := clone(); tokenSentToSecret.Load() {
+		t.Errorf("a pull request's build got the private submodule in %s", ws)
+	}
+	b.Annotations = nil
+	ws, out = clone()
+	if got, err := os.ReadFile(filepath.Join(ws, "src", "vendor", "secret", "secret.txt")); err != nil || string(got) != "from secret" {
+		t.Errorf("named private submodule = %q, %v\n%s", got, err, out)
+	}
+	if tokenSentToSubmodule.Load() {
+		t.Error("the token was sent for a repo the service doesn't name")
+	}
+	if found, _ := exec.Command("grep", "-rl", token, ws).Output(); len(found) > 0 {
+		t.Errorf("the token is left in the workspace: %s", found)
 	}
 }

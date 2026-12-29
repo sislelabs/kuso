@@ -147,44 +147,22 @@ func TestAddService_RejectsForeignSecretRef(t *testing.T) {
 	}
 }
 
-// A non-secretKeyRef valueFrom (here a configMapKeyRef) must be carried
-// through UNCHANGED rather than rejected. It is not a cross-project
-// SECRET vector (it reads a ConfigMap, not another project's -conn
-// Secret), and the KusoService CRD's valueFrom schema is closed to
-// secretKeyRef only — so any configMapKeyRef is PRUNED by the apiserver
-// on write anyway. Rejecting it here was the C3 regression: because
-// SetEnv/AddService/spec.Apply do a full-list replace, a SINGLE legacy
-// entry on a pre-upgrade service made every subsequent env save 400.
-func TestAddService_PreservesNonSecretKeyRefValueFrom(t *testing.T) {
+// The CRD prunes every valueFrom but secretKeyRef, so accepting one lost
+// the variable without a word. An entry the service already holds must not
+// block an unrelated save.
+func TestEnvVars_UnsupportedValueFrom(t *testing.T) {
 	t.Parallel()
-	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{
-		DefaultRepo: &kube.KusoRepoRef{URL: "https://github.com/x/y", DefaultBranch: "main"},
-	}))
-
-	created, err := s.AddService(context.Background(), "alpha", CreateServiceRequest{
-		Name:    "web",
-		Runtime: "dockerfile",
-		EnvVars: []EnvVar{
-			{Name: "PLAIN", Value: "1"},
-			{Name: "FROM_CONFIGMAP", ValueFrom: map[string]any{
-				"configMapKeyRef": map[string]any{"name": "cluster-config", "key": "anything"},
-			}},
-		},
-	})
-	if err != nil {
-		t.Fatalf("configMapKeyRef must not fail the save (C3): %v", err)
+	ctx := context.Background()
+	ref := map[string]any{"configMapKeyRef": map[string]any{"name": "cfg", "key": "K"}}
+	legacy := kube.KusoEnvVar{Name: "LEGACY", ValueFrom: ref}
+	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{}),
+		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha", EnvVars: []kube.KusoEnvVar{legacy}}))
+	if err := s.SetEnv(ctx, "alpha", "web", []EnvVar{{Name: "LEGACY", ValueFrom: ref}, {Name: "NEW", Value: "1"}}); err != nil {
+		t.Fatalf("save beside a stored entry: %v", err)
 	}
-	var found bool
-	for _, ev := range created.Spec.EnvVars {
-		if ev.Name == "FROM_CONFIGMAP" {
-			found = true
-			if _, ok := ev.ValueFrom["configMapKeyRef"]; !ok {
-				t.Errorf("configMapKeyRef was not carried through unchanged: %+v", ev.ValueFrom)
-			}
-		}
-	}
-	if !found {
-		t.Error("FROM_CONFIGMAP env var was dropped")
+	err := s.SetEnv(ctx, "alpha", "web", []EnvVar{{Name: "FROM_CONFIGMAP", ValueFrom: ref}})
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "configMapKeyRef") {
+		t.Fatalf("new configMapKeyRef: err = %v, want ErrInvalid naming it", err)
 	}
 }
 

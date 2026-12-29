@@ -287,7 +287,7 @@ var quietLogger = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 func sweepOn(t *testing.T, kc *kube.Client, reg RegistryInventory, mode OrphanSweepMode) OrphanSweepResult {
 	t.Helper()
-	res, err := SweepOrphanRepositories(context.Background(), kc, reg, mode, OrphanSweepGrace, sweepNow, quietLogger)
+	res, err := SweepOrphanRepositories(context.Background(), kc, reg, nil, mode, OrphanSweepGrace, sweepNow, quietLogger)
 	if err != nil {
 		t.Fatalf("sweep: %v", err)
 	}
@@ -407,7 +407,7 @@ func TestSweepOrphanRepositories_ListErrorAborts(t *testing.T) {
 				dyn.PrependReactor("list", resource, fail)
 			}
 
-			_, err := SweepOrphanRepositories(context.Background(), kc, reg, OrphanSweepOn, OrphanSweepGrace, sweepNow, quietLogger)
+			_, err := SweepOrphanRepositories(context.Background(), kc, reg, nil, OrphanSweepOn, OrphanSweepGrace, sweepNow, quietLogger)
 			if err == nil {
 				t.Fatal("expected the sweep to abort")
 			}

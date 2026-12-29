@@ -196,7 +196,14 @@ spec:
         NoSchedule taint that the labels editor reconciles doesn't
         block scheduling.
       */}}
-      {{- with .Values.placement }}
+      {{- /* CPU architectures the image was built for (KusoImage.Archs in
+             server-go), as a required affinity: on a cluster with both amd64
+             and arm64 nodes the pod would otherwise start on a node that can't
+             execute it. Same inert-when-stale rule as the digest pin. */}}
+      {{- $archImg := .Values.image | default dict }}
+      {{- $archs := list }}
+      {{- if and $archImg.archs (eq ($archImg.archRef | default "") (printf "%s:%s" $archImg.repository ($archImg.tag | default "latest"))) }}{{ $archs = $archImg.archs }}{{ end }}
+      {{- with (merge (dict "archs" $archs) (.Values.placement | default dict)) }}
       {{- /*
         Value labels → nodeSelector (exact match). Empty-value labels are
         capability flags (e.g. `gpu`): a nodeSelector with value "" would
@@ -216,7 +223,7 @@ spec:
         {{ printf "kuso.sislelabs.com/%s" $k | quote }}: {{ $v | quote }}
         {{- end }}
       {{- end }}
-      {{- if or .nodes $flagLabels }}
+      {{- if or .nodes $flagLabels .archs }}
       affinity:
         nodeAffinity:
           requiredDuringSchedulingIgnoredDuringExecution:
@@ -225,6 +232,14 @@ spec:
                   {{- range $flagLabels }}
                   - key: {{ printf "kuso.sislelabs.com/%s" . | quote }}
                     operator: Exists
+                  {{- end }}
+                  {{- if .archs }}
+                  - key: kubernetes.io/arch
+                    operator: In
+                    values:
+                      {{- range .archs }}
+                      - {{ . | quote }}
+                      {{- end }}
                   {{- end }}
                   {{- if .nodes }}
                   - key: kubernetes.io/hostname
@@ -242,6 +257,9 @@ spec:
           value: {{ .labels.region | quote }}
           effect: NoSchedule
       {{- end }}
+      {{- end }}
+      {{- with .Values.stopGraceSeconds }}
+      terminationGracePeriodSeconds: {{ int . }}
       {{- end }}
       {{- /*
         Even spread: when the replica floor (kusoenvironment.minReplicas,
@@ -289,7 +307,7 @@ spec:
       initContainers:
         - name: wait-for-addons
           image: busybox:1.38
-          command: ["sh", "-c", {{ include "kusoenvironment.waitForAddonsScript" . | quote }}]
+          command: ["sh", "-c", {{ if eq (int .Values.waitScript) 2 }}{{ include "kusoenvironment.waitForAddonsScript2" . | quote }}{{ else }}{{ include "kusoenvironment.waitForAddonsScript" . | quote }}{{ end }}]
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -489,12 +507,12 @@ spec:
             successThreshold: 1
           livenessProbe:
             httpGet:
-              path: {{ .Values.healthcheck.path | quote }}
+              path: {{ .Values.healthcheck.livenessPath | default .Values.healthcheck.path | quote }}
               port: {{ $hcPort }}
             initialDelaySeconds: {{ $hcDelay }}
             periodSeconds: {{ .Values.healthcheck.periodSeconds | default 10 }}
             timeoutSeconds: {{ .Values.healthcheck.timeoutSeconds | default 2 }}
-            failureThreshold: {{ .Values.healthcheck.failureThreshold | default 3 }}
+            failureThreshold: {{ .Values.healthcheck.livenessFailureThreshold | default .Values.healthcheck.failureThreshold | default 3 }}
           startupProbe:
             tcpSocket:
               port: {{ .Values.port }}

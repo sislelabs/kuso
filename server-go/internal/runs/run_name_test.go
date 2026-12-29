@@ -33,3 +33,14 @@ func TestGenRunName_FitsHelmReleaseName(t *testing.T) {
 		t.Errorf("distinct long services share a prefix: %q vs %q", a, b)
 	}
 }
+
+func TestGenRunName_SameMillisecondDiffers(t *testing.T) {
+	seen := map[string]bool{}
+	for range 20 {
+		n := genRunName("alpha", "web")
+		if seen[n] {
+			t.Fatalf("%s generated twice", n)
+		}
+		seen[n] = true
+	}
+}

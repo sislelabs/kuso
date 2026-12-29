@@ -67,6 +67,14 @@ spec:
                       type: string
                     tokenSecret:
                       type: string
+                    privateSubmodules:
+                      type: array
+                      maxItems: 20
+                      description: >-
+                        Repositories ("owner/name") of the same owner whose
+                        private submodules a build may fetch with the clone
+                        token. Never used for pull request builds.
+                      items: { type: string }
                 # branch + commit SHA. Both stored — the SHA is the immutable
                 # truth (image tag), the branch is the human label.
                 ref:
@@ -178,6 +186,10 @@ spec:
                     pullSecret: { type: string }
                     digest: { type: string }
                     digestRef: { type: string }
+                    # CPU architectures the image runs on; used while archRef names
+                    # "<repository>:<tag>", like digestRef.
+                    archs: { type: array, items: { type: string } }
+                    archRef: { type: string }
                 # Persistent build cache. When pvcName is set, the
                 # chart mounts the PVC at /cache and points each
                 # container's per-language cache dirs (~/.npm, /nix,

@@ -43,4 +43,14 @@ describe("secondsUntilRestart", () => {
     expect(secondsUntilRestart({ ...off, hcPeriod: "5", hcThreshold: "6" })).toBe(30);
     expect(secondsUntilRestart({ ...off, hcPeriod: "20" })).toBe(60);
   });
+
+  it("sends the restart path and threshold, and un-sets a cleared threshold", () => {
+    const base = withHc({ path: "/health", livenessPath: "/livez", livenessFailureThreshold: 12 });
+    expect(healthcheckPatch({ ...base, hcPort: "9000" }, base)).toEqual({
+      healthcheck: { path: "/health", port: 9000, livenessPath: "/livez", livenessFailureThreshold: 12 },
+    });
+    expect(healthcheckPatch({ ...base, hcLivenessThreshold: "" }, base)).toEqual({
+      healthcheck: { path: "/health", livenessPath: "/livez", livenessFailureThreshold: 3 },
+    });
+  });
 });

@@ -85,6 +85,7 @@ func (a buildArchiveAdapter) SaveBuildRecord(ctx context.Context, r builds.Build
 		BuildName:       r.BuildName,
 		Project:         r.Project,
 		Service:         r.Service,
+		BuiltAs:         r.BuiltAs,
 		Branch:          r.Branch,
 		CommitSha:       r.CommitSha,
 		CommitMessage:   r.CommitMessage,
@@ -122,8 +123,9 @@ func (a imageRecordsAdapter) ListArchivedImages(ctx context.Context, _ string) (
 	out := make([]builds.ArchivedImageRecord, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, builds.ArchivedImageRecord{
-			BuildName: r.BuildName, Project: r.Project, Service: r.Service,
+			BuildName: r.BuildName, Project: r.Project, Service: r.Service, BuiltAs: r.BuiltAs,
 			ImageTag: r.ImageTag, Status: r.Status, CreatedAt: r.CreatedAt,
+			Branch: r.Branch, PreviewEnv: r.PreviewEnv, TargetEnv: r.TargetEnv, BuildCheck: r.BuildCheck,
 		})
 	}
 	return out, nil
@@ -134,8 +136,7 @@ func (a imageRecordsAdapter) ClearImageTag(ctx context.Context, project, buildNa
 }
 
 // buildRecordLookupAdapter satisfies builds.BuildRecordLookup for the
-// rollback fallback, reconstructing the image repo from the canonical
-// "<RegistryHost>/<project>/<service>" convention.
+// rollback fallback.
 type buildRecordLookupAdapter struct{ d *db.DB }
 
 func (a buildRecordLookupAdapter) GetBuildImage(ctx context.Context, project, buildName string) (builds.ArchivedBuildImage, bool, error) {
@@ -148,7 +149,7 @@ func (a buildRecordLookupAdapter) GetBuildImage(ctx context.Context, project, bu
 		return builds.ArchivedBuildImage{}, false, err
 	}
 	return builds.ArchivedBuildImage{
-		Repo: fmt.Sprintf("%s/%s/%s", builds.RegistryHost, project, svc), Tag: tag, Phase: phase,
+		Service: svc, Repo: builds.ServiceRepo(project, p.BuiltAs), Tag: tag, Phase: phase,
 		Branch: p.Branch, PreviewEnv: p.PreviewEnv, PreviewPR: p.PreviewPR, TargetEnv: p.TargetEnv,
 	}, true, nil
 }
@@ -236,14 +237,34 @@ func (f ghInstallResolverFunc) ResolveInstallationForRepo(ctx context.Context, o
 // so the Errors tab and error alerts under-report until log volume
 // drops.
 func errorScanSkipNotifier(d *notify.Dispatcher) func(context.Context, int64) {
+	return hourlyCount(func(total int64) {
+		msg := fmt.Sprintf("Log volume outran the error scanner, so %d log lines were skipped without being checked for errors. "+
+			"The Errors tab and error alerts under-report while this lasts. Watch kuso_errorscan_lag_rows.", total)
+		emitLogWarning(d, "⚠ Error scanner fell behind", msg, "Skipped lines", strconv.FormatInt(total, 10)+" lines skipped")
+	})
+}
+
+// lostLogsNotifier says that log lines were dropped because the database
+// didn't store them in time.
+func lostLogsNotifier(d *notify.Dispatcher) func(context.Context, int64) {
+	return hourlyCount(func(total int64) {
+		msg := fmt.Sprintf("The control-plane database didn't store new log lines in time, so %d were dropped. "+
+			"Logs and the Errors tab have a gap; the apps themselves are not affected. `kuso health` shows the database's state.", total)
+		emitLogWarning(d, "⚠ Log lines were lost", msg, "Lost lines", strconv.FormatInt(total, 10)+" lines lost")
+	})
+}
+
+// hourlyCount sums what is reported and passes the total on at most once an
+// hour.
+func hourlyCount(emit func(total int64)) func(context.Context, int64) {
 	var (
 		mu   sync.Mutex
 		last time.Time
 		acc  int64
 	)
-	return func(_ context.Context, skipped int64) {
+	return func(_ context.Context, n int64) {
 		mu.Lock()
-		acc += skipped
+		acc += n
 		if !last.IsZero() && time.Since(last) < time.Hour {
 			mu.Unlock()
 			return
@@ -251,17 +272,15 @@ func errorScanSkipNotifier(d *notify.Dispatcher) func(context.Context, int64) {
 		total := acc
 		acc, last = 0, time.Now()
 		mu.Unlock()
-		msg := fmt.Sprintf("Log volume outran the error scanner, so %d log lines were skipped without being checked for errors. "+
-			"The Errors tab and error alerts under-report while this lasts. Watch kuso_errorscan_lag_rows.", total)
-		d.Emit(notify.Event{
-			Type:        notify.EventAlertFired,
-			Title:       "⚠ Error scanner fell behind",
-			Description: msg,
-			Body:        msg,
-			Severity:    "warn",
-			Fields:      []notify.EventField{{Name: "Skipped lines", Value: strconv.FormatInt(total, 10) + " lines skipped", Inline: true}},
-		})
+		emit(total)
 	}
+}
+
+func emitLogWarning(d *notify.Dispatcher, title, msg, field, value string) {
+	d.Emit(notify.Event{
+		Type: notify.EventAlertFired, Title: title, Description: msg, Body: msg, Severity: "warn",
+		Fields: []notify.EventField{{Name: field, Value: value, Inline: true}},
+	})
 }
 
 // productionReleaseRunner is the release runner of the paths that deploy

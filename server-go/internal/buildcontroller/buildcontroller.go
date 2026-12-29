@@ -40,6 +40,7 @@ package buildcontroller
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -63,6 +64,7 @@ import (
 	"kuso/server/internal/buildkit"
 	"kuso/server/internal/builds"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/placement"
 )
 
 // Defaults applied when the CR's spec.* values are empty. The chart
@@ -75,7 +77,7 @@ const (
 	defaultNixpacksVersion    = "1.41.0"
 	defaultBuildpacksImage    = "buildpacksio/lifecycle:0.21.32"
 	defaultBuildpacksBuilder  = "paketobuildpacks/builder-jammy-base:latest"
-	defaultStaticBuilderImage = "node:20-alpine"
+	defaultStaticBuilderImage = "node:22-alpine"
 	defaultStaticRuntimeImage = "nginx:1.30-alpine"
 	defaultBuildkitImage      = "moby/buildkit:v0.35.2"
 	defaultCloneImage         = "alpine/git:2.56.1@sha256:6b1d697616ee661cada7b2eb3e46202087ccb6aa14cdee2b316b3cf0f2930d06"
@@ -492,6 +494,11 @@ func (s *Service) reconcile(ctx context.Context, obj any, source string) {
 			s.Logger.Warn("buildcontroller: ensure job",
 				"err", err, "build", u.GetName(), "ns", u.GetNamespace(), "source", source)
 		}
+		if nb := (*noBuilderError)(nil); errors.As(err, &nb) {
+			s.clearRetry(key)
+			s.markFailed(ctx, u, nb.msg)
+			return
+		}
 		s.scheduleRetry(ctx, key, u)
 		return
 	}
@@ -535,7 +542,7 @@ func (s *Service) tryReuse(ctx context.Context, u *unstructured.Unstructured, b 
 		candidates[i] = &list[i]
 	}
 	src := builds.ReuseSource(b, candidates)
-	if src == nil {
+	if src == nil || !s.sameArch(ctx, b, src) {
 		return false
 	}
 	if _, err := s.Kube.Dynamic.Resource(kube.GVRBuilds).Namespace(ns).
@@ -788,8 +795,17 @@ func (s *Service) ensureJob(ctx context.Context, u *unstructured.Unstructured, b
 	if _, err := s.Kube.Clientset.CoreV1().ServiceAccounts(ns).Create(ctx, sa, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
 		return fmt.Errorf("create sa: %w", err)
 	}
-	host, node := s.buildkitHost(ctx, b.Spec.Project)
+	host, node, arch, err := s.buildkitHost(ctx, b)
+	if err != nil {
+		return fmt.Errorf("choose a build daemon: %w", err)
+	}
 	job := renderJob(name, ns, b, ownerRef, host)
+	if arch != "" {
+		if job.Annotations == nil {
+			job.Annotations = map[string]string{}
+		}
+		job.Annotations[builds.AnnBuildArch] = arch
+	}
 	preferBuildkitNode(&job.Spec.Template.Spec, strategyOf(b), node)
 	if _, err := s.Kube.Clientset.BatchV1().Jobs(ns).Create(ctx, job, metav1.CreateOptions{}); err != nil && !apierrors.IsAlreadyExists(err) {
 		return fmt.Errorf("create job: %w", err)
@@ -803,18 +819,19 @@ func replacedJob(j *batchv1.Job, b *kube.KusoBuild) bool {
 	return err == nil && j.CreationTimestamp.Time.Before(at)
 }
 
-// buildkitHost picks the daemon for a project's build from the Ready
-// kuso-buildkitd pods in the home namespace (pod cache, else a live
-// list), and the node that daemon runs on. Unknown → the daemons'
-// Service and no node.
-func (s *Service) buildkitHost(ctx context.Context, project string) (host, node string) {
+// buildkitHost picks the daemon for b from the Ready kuso-buildkitd pods in
+// the home namespace (pod cache, else a live list), the node that daemon
+// runs on and that node's CPU architecture. Unknown → the daemons' Service
+// and no node. An error means there is no daemon of a CPU the service runs
+// on, for now or (noBuilderError) at all.
+func (s *Service) buildkitHost(ctx context.Context, b *kube.KusoBuild) (host, node, arch string, err error) {
 	home := s.Namespace
 	if home == "" {
 		home = "kuso"
 	}
 	sel, err := labels.Parse(buildkit.PodLabel)
 	if err != nil {
-		return buildkit.DefaultHost, ""
+		return buildkit.DefaultHost, "", "", nil
 	}
 	var pods []*corev1.Pod
 	if cached, ok := s.Cache.ListPodsByLabel(sel); ok {
@@ -831,17 +848,30 @@ func (s *Service) buildkitHost(ctx context.Context, project string) (host, node 
 			if s.Logger != nil {
 				s.Logger.Warn("buildcontroller: list build daemons; using the Service", "err", err)
 			}
-			return buildkit.DefaultHost, ""
+			return buildkit.DefaultHost, "", "", nil
 		}
 		for i := range list.Items {
 			pods = append(pods, &list.Items[i])
 		}
 	}
-	d, ok := buildkit.Pick(project, buildkit.ReadyDaemons(pods))
-	if !ok {
-		return buildkit.DefaultHost, ""
+	archs, err := s.buildArchs(ctx, b)
+	if err != nil {
+		return "", "", "", err
 	}
-	return d.Host(), d.Node
+	nodeArchs := map[string]string{}
+	if nodes, nerr := s.Kube.ListNodesOrLive(ctx); nerr == nil {
+		for i := range nodes {
+			nodeArchs[nodes[i].Name] = placement.NodeArch(&nodes[i])
+		}
+	}
+	d, ok, err := pickDaemon(b, archs, buildkit.ReadyDaemons(pods), pods, nodeArchs)
+	if err != nil {
+		return "", "", "", err
+	}
+	if !ok {
+		return buildkit.DefaultHost, "", "", nil
+	}
+	return d.Host(), d.Node, nodeArchs[d.Node], nil
 }
 
 // decodeBuild turns an unstructured CR into our typed KusoBuild.

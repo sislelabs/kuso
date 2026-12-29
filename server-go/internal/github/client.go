@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"sync"
 	"time"
 
@@ -145,8 +146,9 @@ func (c *Client) MintInstallationToken(ctx context.Context, installationID int64
 // Scoping is done off the App-JWT transport (Apps.CreateInstallationToken),
 // NOT the cached ghinstallation transport, because ghinstallation.Token()
 // always mints installation-wide. There is no installation-wide fallback.
-func (c *Client) MintRepoScopedToken(ctx context.Context, installationID int64, owner, repo string) (string, error) {
-	return c.mintRepoToken(ctx, installationID, owner, repo, &gogithub.InstallationPermissions{Contents: gogithub.String("read")})
+// also adds more repos of owner to the ones the token can read.
+func (c *Client) MintRepoScopedToken(ctx context.Context, installationID int64, owner, repo string, also ...string) (string, error) {
+	return c.mintRepoToken(ctx, installationID, owner, repo, &gogithub.InstallationPermissions{Contents: gogithub.String("read")}, also...)
 }
 
 // MintRepoPushToken mints a token restricted to the single repo owner/repo
@@ -160,16 +162,19 @@ func (c *Client) MintRepoPushToken(ctx context.Context, installationID int64, ow
 	})
 }
 
-func (c *Client) mintRepoToken(ctx context.Context, installationID int64, owner, repo string, perms *gogithub.InstallationPermissions) (string, error) {
+func (c *Client) mintRepoToken(ctx context.Context, installationID int64, owner, repo string, perms *gogithub.InstallationPermissions, also ...string) (string, error) {
 	if owner == "" || repo == "" {
 		return "", errors.New("github: repo-scoped token needs owner and repo")
 	}
 	app := c.App()
 	tok, _, err := app.Apps.CreateInstallationToken(ctx, installationID, &gogithub.InstallationTokenOptions{
-		Repositories: []string{repo},
+		Repositories: append([]string{repo}, also...),
 		Permissions:  perms,
 	})
 	if err != nil {
+		if len(also) > 0 {
+			return "", fmt.Errorf("github: mint token for %s/%s and its private submodules %s (is the App installed on each?): %w", owner, repo, strings.Join(also, ", "), err)
+		}
 		return "", fmt.Errorf("github: mint repo-scoped token for %s/%s: %w", owner, repo, err)
 	}
 	return tok.GetToken(), nil

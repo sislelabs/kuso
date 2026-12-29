@@ -147,8 +147,8 @@ Flags / env:
   KUSO_REGISTRY_STORAGE=100Gi            size of a new registry volume (default
                                          20Gi, less on a small disk; sizing:
                                          docs/LOG_PARTITIONING.md)
-  KUSO_SKIP_ARCH_CHECK=1                 skip the amd64-only architecture guard
-                                         (only with self-built images)
+  KUSO_SKIP_ARCH_CHECK=1                 skip the CPU architecture checks (only
+                                         with self-built images)
   KUSO_REF                               git ref for manifests (default: the
                                          server release tag, whose signed
                                          manifest bundle is verified; any
@@ -229,6 +229,12 @@ prepare_manifests() {
   done
   [[ "$signed" == "1" ]] \
     || die "release.json signature verification FAILED for ${KUSO_SERVER_VERSION} (tampered release, or openssl older than 3.0) — refusing to install. ${unverified_hint}"
+  # Releases without the field were built for linux/amd64 only.
+  local platforms
+  platforms="$(sed -nE 's/^ *"platforms": *\[([^]]*)\].*/\1/p' "${dir}/release.json")"
+  if [[ -n "${KUSO_PLATFORM:-}" && "${platforms:-\"linux/amd64\"}" != *"\"${KUSO_PLATFORM}\""* && "${KUSO_SKIP_ARCH_CHECK:-0}" != "1" ]]; then
+    die "release ${KUSO_SERVER_VERSION} has no ${KUSO_PLATFORM} images: every kuso pod on this host would fail with 'exec format error'. Install a release that has them (KUSO_SERVER_VERSION=vX.Y.Z), or use an x86_64 host."
+  fi
   sha="$(awk '/"installManifests"/{f=1} f && /"sha256"/{gsub(/[^0-9a-f]/, "", $2); print $2; exit}' FS='": ' "${dir}/release.json")"
   url="$(awk '/"installManifests"/{f=1} f && /"url"/{gsub(/^ *"|",? *$/, "", $2); print $2; exit}' FS='": ' "${dir}/release.json")"
   if [[ ! "$sha" =~ ^[0-9a-f]{64}$ || "$url" != "${base}/install-manifests.tar.gz" ]]; then
@@ -356,26 +362,21 @@ else
   warn "/etc/os-release not found; can't verify OS. Continuing."
 fi
 
-# Architecture check. Every kuso release image (server, operator,
-# updater, nixpacks, env-detect) is built linux/amd64-only — see
-# hack/release.sh's `docker buildx --platform linux/amd64` invocations.
-# On an arm64 (or other) host every kuso pod would sit in
-# CrashLoopBackOff with `exec format error`, which looks nothing like
-# an arch problem. Fail fast here instead. Override with
-# KUSO_SKIP_ARCH_CHECK=1 only if you build + host your own multi-arch
-# images (KUSO_REPO / image overrides).
+# Architecture check: kuso's images exist for x86_64 and arm64. On any
+# other CPU every kuso pod would crash with `exec format error`, which
+# looks nothing like an arch problem. prepare_manifests checks that the
+# release being installed really has images for this one.
 ARCH="$(uname -m)"
 case "$ARCH" in
-  x86_64|amd64) ;;
+  x86_64|amd64) KUSO_PLATFORM="linux/amd64" ;;
+  aarch64|arm64) KUSO_PLATFORM="linux/arm64" ;;
   *)
     if [[ "${KUSO_SKIP_ARCH_CHECK:-0}" == "1" ]]; then
       warn "unsupported CPU architecture ${ARCH} — continuing because KUSO_SKIP_ARCH_CHECK=1 (you must supply your own ${ARCH} images)"
     else
       die "unsupported CPU architecture: ${ARCH}.
-kuso release images are built for linux/amd64 only, so every kuso pod
-on this host would fail with 'exec format error'. Use an amd64/x86_64
-host, or — if you build your own images for ${ARCH} — re-run with
-KUSO_SKIP_ARCH_CHECK=1."
+kuso runs on x86_64 (amd64) and arm64 servers. If you build your own
+images for ${ARCH}, re-run with KUSO_SKIP_ARCH_CHECK=1."
     fi
     ;;
 esac

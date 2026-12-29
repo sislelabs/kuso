@@ -90,6 +90,10 @@ const (
 	// KindDeletionStuck: a deleted CR still held by a finalizer past
 	// deletionStuckAfter. Its pods may keep running and its host hangs.
 	KindDeletionStuck Kind = "deletion_stuck"
+	// KindArchUnpinned: the cluster has nodes of more than one CPU
+	// architecture, and envs deployed before kuso recorded what their image
+	// runs on can still be scheduled onto a node that can't run them.
+	KindArchUnpinned Kind = "arch_unpinned"
 )
 
 // deletionStuckAfter is how long a deletion may wait on finalizers before
@@ -240,6 +244,8 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 		rep.Issues = append(rep.Issues, iss)
 	}
 
+	mixedArch := s.mixedArch(ctx)
+	var unpinned []string
 	backupCheck := s.newBackupSecretCheck(ctx, namespace)
 	pvcsByNS, pvcsOK := s.addonPVCs(ctx)
 	now := time.Now()
@@ -326,6 +332,9 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 		imageIssues := s.classifyEnvImages(ctx, probes, envs)
 		for i := range envs {
 			rep.Scanned++
+			if mixedArch && envs[i].Spec.Image != nil && envs[i].Spec.Image.Tag != "" && envs[i].Spec.Image.RunsOn() == nil {
+				unpinned = append(unpinned, envs[i].Name)
+			}
 			if untouched(envs[i].ObjectMeta, envs[i].Status, now) {
 				stalled = append(stalled, ns+"/"+envs[i].Name)
 			}
@@ -345,6 +354,9 @@ func (s *Scanner) Scan(ctx context.Context, namespace string) (*Report, error) {
 		}
 	}
 
+	if len(unpinned) > 0 {
+		rep.Issues = append(rep.Issues, archUnpinnedIssue(namespace, unpinned))
+	}
 	if iss, ok := operatorStalledIssue(stalled); ok {
 		rep.Issues = append(rep.Issues, iss)
 	}

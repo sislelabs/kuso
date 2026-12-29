@@ -20,7 +20,9 @@ const (
 //
 //   - >1 schedulable node → "hard": a node reboot can't take all
 //     replicas down, and nothing hangs Pending (there's somewhere for
-//     each replica to go).
+//     each replica to go). Only a floor of two or more enforces it; an
+//     autoscaled env with minReplicas 1 must be able to scale out onto
+//     whatever node has room.
 //   - ≤1 schedulable node → "soft": a hard constraint would strand the
 //     2nd replica Pending forever on a single-node cluster.
 //

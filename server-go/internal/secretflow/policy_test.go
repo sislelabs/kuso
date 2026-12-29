@@ -20,7 +20,7 @@ func TestEverySpecFieldIsClassified(t *testing.T) {
 	}{
 		{kube.KusoServiceSpec{},
 			"Repo Runtime Dockerfile Command FromService EnvVars SharedEnvKeys SubscribedAddons Static Buildpacks BuildArgs PublicEnv Image Files Volumes Release Previews",
-			"Project DisplayName Internal PrivateEgress PlatformAPIEgress Stopped WatchPaths Port Domains Scale RequestLimits Sleep Healthcheck TCPLiveness Resources SecurityContext Placement Github SnapshotBeforeDeploy WaitForCI StrictBuildSecrets AutoDeployPaused Uptime Verify DependencyUpdates"},
+			"Project DisplayName Internal PrivateEgress PlatformAPIEgress Stopped WatchPaths Port Domains Scale RequestLimits Sleep Healthcheck TCPLiveness StopGraceSeconds Resources SecurityContext Placement Github SnapshotBeforeDeploy WaitForCI StrictBuildSecrets AutoDeployPaused Uptime Verify DependencyUpdates"},
 		{kube.KusoEnvironmentSpec{},
 			"Image EnvVars EnvFromSecrets PublicEnv Files Volumes Command Release",
 			// Branch: NewEnvExecFields and EnvGroupBranchExecFields.
@@ -28,7 +28,7 @@ func TestEverySpecFieldIsClassified(t *testing.T) {
 			// Overrides names pinned fields; their values are judged as
 			// themselves. WorkloadLabels pins the service and env-kind pod
 			// labels, which no network policy selects on.
-			"Project Service Kind EnvScope DisableServiceLinks EphemeralStorageLimit BasicAuthSecret BasicAuthMarker IPAllowList Maintenance Branch PullRequest TTL PendingImage Port Healthcheck TCPLiveness ReplicaCount Autoscaling RequestLimits SpreadPolicy Sleep AutoSleep Host AdditionalHosts TLSHosts WildcardDomains DomainRoutes Internal PrivateEgress PlatformAPIEgress Stopped TLSEnabled ClusterIssuer IngressClassName EnvOverrides SharedEnvKeys SubscribedAddons SecretsRev ServiceConfig Resources SecurityContext Placement Runtime SnapshotBeforeDeploy MinReadySeconds RevisionHistoryLimit ActivatorBypass Overrides WorkloadLabels"},
+			"Project Service Kind EnvScope DisableServiceLinks EphemeralStorageLimit BasicAuthSecret BasicAuthMarker IPAllowList Maintenance Branch PullRequest TTL PendingImage Port Healthcheck TCPLiveness StopGraceSeconds ReplicaCount Autoscaling RequestLimits SpreadPolicy Sleep AutoSleep Host AdditionalHosts TLSHosts WildcardDomains DomainRoutes Internal PrivateEgress PlatformAPIEgress Stopped TLSEnabled ClusterIssuer IngressClassName EnvOverrides SharedEnvKeys SubscribedAddons SecretsRev ServiceConfig Resources SecurityContext Placement Runtime SnapshotBeforeDeploy MinReadySeconds RevisionHistoryLimit ActivatorBypass Overrides WorkloadLabels WaitScript"},
 		{kube.KusoAddonSpec{},
 			"PasswordSecret External UseInstanceAddon Pooler Backup",
 			// PublicTCP and Backup's bucket are for instance admins;

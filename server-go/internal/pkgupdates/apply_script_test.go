@@ -14,9 +14,9 @@ import (
 // the node until it has been evicted, POST eviction returns 201.
 const curlStub = `#!/bin/sh
 case "$*" in
-  *"-X POST"*) touch "$STATE/evicted"; printf 201 ;;
+  *"-X POST"*) echo "$*" >> "$STATE/posts"; touch "$STATE/evicted"; printf 201 ;;
   *) if [ -f "$STATE/evicted" ]; then printf '{"items":[]}'; else
-       printf '{"items":[{"metadata":{"namespace":"shop","name":"web-1","ownerReferences":[{"kind":"ReplicaSet"}]},"status":{"phase":"Running"}}]}'; fi ;;
+       printf '{"items":[{"metadata":{"namespace":"shop","name":"web-1","ownerReferences":[{"kind":"ReplicaSet"}]},"spec":{"terminationGracePeriodSeconds":300},"status":{"phase":"Running"}}]}'; fi ;;
 esac
 `
 
@@ -28,7 +28,7 @@ func runDrain(t *testing.T, withJQ bool) (string, error) {
 	if !ok {
 		t.Fatal("script layout changed: no main section marker")
 	}
-	return runScript(t, prefix+"\ndrain_node\n", withJQ, map[string]string{"curl": curlStub}, nil)
+	return runScript(t, prefix+"\ndrain_node; rc=$?; cat \"$STATE/posts\" 2>/dev/null; exit $rc\n", withJQ, map[string]string{"curl": curlStub}, nil)
 }
 
 // runScript runs script with a PATH of stubs (name → body) plus the real
@@ -46,7 +46,7 @@ func runScript(t *testing.T, script string, withJQ bool, stubs map[string]string
 	for name, body := range stubs {
 		testsh.Stub(t, filepath.Join(bin, name), body)
 	}
-	tools := []string{"sh", "sort", "wc", "tr", "grep", "date", "sleep", "cat", "sed", "touch", "expr"}
+	tools := []string{"sh", "sort", "wc", "tr", "grep", "date", "sleep", "cat", "sed", "touch", "expr", "awk"}
 	if withJQ {
 		tools = append(tools, "jq")
 	}
@@ -90,7 +90,7 @@ func TestDrainNodeEvictsAndWaitsForPods(t *testing.T) {
 	if err != nil {
 		t.Fatalf("drain_node: %v\n%s", err, out)
 	}
-	for _, want := range []string{"evicted shop/web-1", "evicted pods have left n1"} {
+	for _, want := range []string{"evicted shop/web-1", "evicted pods have left n1", `"gracePeriodSeconds":300`} {
 		if !strings.Contains(out, want) {
 			t.Errorf("output missing %q:\n%s", want, out)
 		}

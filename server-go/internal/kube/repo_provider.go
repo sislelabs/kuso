@@ -21,6 +21,11 @@ const (
 // stored in the Secret named by KusoRepoRef.TokenSecret.
 const RepoTokenSecretKey = "TOKEN"
 
+// RepoUserSecretKey is the user name the token goes with, when the user gave
+// one: a GitLab deploy token is refused under any other name. Absent means
+// the provider's usual name.
+const RepoUserSecretKey = "USERNAME"
+
 // RepoProviderForRef resolves the provider for a repo ref: an explicit
 // spec.provider wins; otherwise it's inferred from the URL host. Defaults
 // to GitHub when nothing indicates otherwise, so existing GitHub services
@@ -71,4 +76,43 @@ func repoHost(raw string) string {
 		return strings.ToLower(u.Hostname())
 	}
 	return ""
+}
+
+// RepoLogin is what a private clone authenticates with.
+type RepoLogin struct {
+	User  string
+	Token string
+}
+
+// OutOf returns repoURL without the credentials in it, and the login to use
+// for it: l when it has a token, else the one the URL held.
+func (l RepoLogin) OutOf(repoURL string) (string, RepoLogin) {
+	clean, user, token := SplitRepoURLCredentials(repoURL)
+	if l.Token == "" && token != "" {
+		l = RepoLogin{User: user, Token: token}
+	}
+	return clean, l
+}
+
+// Into returns repoURL with the login in it, for a client that takes only a
+// URL. Without a user name the provider's own default applies, so the URL
+// stays as it is and the token goes separately.
+func (l RepoLogin) Into(repoURL string) (repoLoginURL, token string) {
+	if l.User == "" || l.Token == "" {
+		return repoURL, l.Token
+	}
+	scheme, rest, ok := strings.Cut(repoURL, "://")
+	if !ok {
+		return repoURL, l.Token
+	}
+	return scheme + "://" + l.User + ":" + l.Token + "@" + rest, ""
+}
+
+// SecretData is how a service's repo-token Secret stores the login.
+func (l RepoLogin) SecretData() map[string][]byte {
+	out := map[string][]byte{RepoTokenSecretKey: []byte(l.Token)}
+	if l.User != "" {
+		out[RepoUserSecretKey] = []byte(l.User)
+	}
+	return out
 }

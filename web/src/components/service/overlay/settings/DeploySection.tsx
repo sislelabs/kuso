@@ -45,7 +45,7 @@ export function DeploySection({
           </>
         )
       }
-      footerNote="A new start command rolls the pods in every environment it runs in."
+      footerNote="A new start command or time to finish rolls the pods in every environment it runs in."
     >
       {service && !isImage && <AutoDeploySwitch project={project} service={service} branch={branch} />}
       <Field
@@ -63,6 +63,23 @@ export function DeploySection({
           spellCheck={false}
         />
         <CommandPreview value={state.startCommand} />
+      </Field>
+      <Field
+        label="Time to finish"
+        hint="Seconds a pod may finish its work after it is told to stop, on a deploy or when its node is emptied. Raise it for workers with long jobs."
+        htmlFor="deploy-stop-grace"
+      >
+        <Input
+          id="deploy-stop-grace"
+          type="number"
+          inputMode="numeric"
+          min={0}
+          max={600}
+          value={state.stopGrace}
+          onChange={(e) => setState((s) => ({ ...s, stopGrace: e.target.value }))}
+          placeholder="30"
+          className={monoInputClass}
+        />
       </Field>
       {!isImage && (
         <SwitchField

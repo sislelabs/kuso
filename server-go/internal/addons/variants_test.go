@@ -176,3 +176,20 @@ func TestUpdate_StorageGrowth(t *testing.T) {
 		t.Errorf("bad quantity: %v", err)
 	}
 }
+
+func TestAdd_PostgisNeedsAnAmd64Node(t *testing.T) {
+	t.Parallel()
+	s := fakeService(t, seedProj("alpha"))
+	node := func(name, arch string) *corev1.Node {
+		return &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name, Labels: map[string]string{corev1.LabelArchStable: arch}}}
+	}
+	s.Kube.Clientset = kubefake.NewSimpleClientset(node("a", "arm64"))
+	req := CreateAddonRequest{Name: "geo", Kind: "postgres", Version: "17", Variant: "postgis"}
+	if _, err := s.Add(context.Background(), "alpha", req); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "amd64") {
+		t.Fatalf("arm64-only cluster: %v", err)
+	}
+	s.Kube.Clientset = kubefake.NewSimpleClientset(node("a", "arm64"), node("b", "amd64"))
+	if _, err := s.Add(context.Background(), "alpha", req); err != nil {
+		t.Fatalf("with an amd64 node: %v", err)
+	}
+}

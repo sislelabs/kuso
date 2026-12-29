@@ -28,7 +28,7 @@ export function HealthcheckSection({
   const restartAfter = secondsUntilRestart(state);
   const detected = useDetectedHealthPath({ project, service, env });
   const suggestion = !on ? detected.data : null;
-  const num = (id: string, value: string, key: "hcDelay" | "hcPeriod" | "hcTimeout" | "hcThreshold", placeholder: number, suffix: string) => (
+  const num = (id: string, value: string, key: "hcDelay" | "hcPeriod" | "hcTimeout" | "hcThreshold" | "hcLivenessThreshold", placeholder: number, suffix: string) => (
     <WithSuffix suffix={suffix}>
       <Input
         id={id}
@@ -147,15 +147,36 @@ export function HealthcheckSection({
             </Field>
             <Field
               label="Failure threshold"
-              hint="Failed checks in a row before an instance is taken out of traffic and restarted."
+              hint="Failed checks in a row before an instance is taken out of traffic."
               htmlFor="hc-threshold"
             >
               {num("hc-threshold", state.hcThreshold, "hcThreshold", HC_DEFAULTS.threshold, "failures")}
             </Field>
+            <Field
+              label="Restart path"
+              hint="Failing here restarts the instance. Use a path that doesn't ask the database. Blank uses the path above."
+              htmlFor="hc-liveness-path"
+            >
+              <Input
+                id="hc-liveness-path"
+                value={state.hcLivenessPath}
+                onChange={(e) => set({ hcLivenessPath: e.target.value })}
+                placeholder={state.hcPath.trim() || "/health"}
+                spellCheck={false}
+                className={monoInputClass}
+              />
+            </Field>
+            <Field
+              label="Failures before a restart"
+              hint="Failed checks in a row before an instance is restarted."
+              htmlFor="hc-liveness-threshold"
+            >
+              {num("hc-liveness-threshold", state.hcLivenessThreshold, "hcLivenessThreshold", Number(state.hcThreshold) || HC_DEFAULTS.threshold, "failures")}
+            </Field>
           </FieldGrid>
           <p className="text-xs leading-relaxed text-[var(--text-secondary)]">
-            Blank fields use the defaults. With these values an instance that stops answering is taken out of traffic and
-            restarted after about {restartAfter} seconds. Slow-booting apps are safe: the check only starts once the
+            Blank fields use the defaults. With these values an instance that stops answering is restarted after about{" "}
+            {restartAfter} seconds. Slow-booting apps are safe: the check only starts once the
             port is open.
           </p>
           <Callout tone="warning">

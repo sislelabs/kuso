@@ -1117,14 +1117,14 @@ func (h *ProjectsHandler) nodeMemoryReserved() map[string]int {
 	if !ok {
 		return nil
 	}
-	requested, ok := h.Kube.Cache.PodMemoryRequestsByNode()
+	requested, ok := h.Kube.Cache.PodRequestsByNode()
 	if !ok {
 		return nil
 	}
 	out := map[string]int{}
 	for _, n := range nodes {
 		if alloc := n.Status.Allocatable.Memory().Value(); alloc > 0 {
-			out[n.Name] = int(requested[n.Name] * 100 / alloc)
+			out[n.Name] = int(requested[n.Name].MemBytes * 100 / alloc)
 		}
 	}
 	return out

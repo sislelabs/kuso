@@ -447,6 +447,28 @@ func TestHoldAfterFailure(t *testing.T) {
 	}
 }
 
+// A release that starts naming the zone must not move a schedule somebody
+// picked in the host's own zone.
+func TestMerge_TimeZoneGoesWithTheSchedule(t *testing.T) {
+	cron := func(kv ...any) map[string]any {
+		spec := map[string]any{}
+		for i := 0; i < len(kv); i += 2 {
+			spec[kv[i].(string)] = kv[i+1]
+		}
+		return map[string]any{"spec": spec}
+	}
+	shipped, base := cron("schedule", "17 3 * * *", "timeZone", "Etc/UTC"), cron("schedule", "17 3 * * *")
+	for schedule, want := range map[string]any{"17 3 * * *": "Etc/UTC", "0 5 * * *": absent} {
+		for _, trust := range []baseTrust{baseApplied, baseShipped} {
+			g := &merger{trust: trust}
+			got := mergeObject(g, base, cron("schedule", schedule), shipped)["spec"]
+			if field(got, "timeZone") != want || field(got, "schedule") != schedule || len(g.conflicts) > 0 {
+				t.Errorf("live schedule %q, trust %d: got %v, conflicts %v", schedule, trust, got, g.conflicts)
+			}
+		}
+	}
+}
+
 // Whatever install.sh sizes, scales or pins in any shipped manifest, the
 // next delivery has nothing to change, and the notes it leaves fit.
 func TestEveryManifestSurvivesInstallerEdits(t *testing.T) {

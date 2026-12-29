@@ -20,6 +20,7 @@ import { SettingsField, SettingsNotice, SettingsSection } from "@/components/set
 import { cn } from "@/lib/utils";
 import { useCan, Perms } from "@/features/auth";
 import { ControlPlaneBackupSection } from "@/components/settings/ControlPlaneBackupSection";
+import { RegistryBackupSection } from "@/components/settings/RegistryBackupSection";
 import { backupVerdict } from "@/components/health/backupCoverage";
 import { useFieldErrors } from "@/lib/use-field-errors";
 import { addonBadge, coverageDetail, restoreTestDetail, volumeBadge, type CoverageBadge } from "@/components/settings/backupBadges";
@@ -434,6 +435,7 @@ export default function BackupSettingsPage() {
       <MaintenanceHealthBanners s3={settings.data ? (settings.data.hasSecret ? "yes" : "no") : "unknown"} />
 
       {isAdmin && <ControlPlaneBackupSection />}
+      {isAdmin && <RegistryBackupSection />}
 
       {settings.isPending ? (
         <Skeleton className="h-72 w-full rounded-md" />

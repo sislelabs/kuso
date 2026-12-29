@@ -19,6 +19,7 @@ func (s *KusoEnvironmentSpec) InheritService(project *KusoProjectSpec, svc *Kuso
 	s.SecurityContext = svc.SecurityContext
 	s.Healthcheck = svc.Healthcheck
 	s.TCPLiveness = svc.TCPLiveness
+	s.StopGraceSeconds = svc.StopGraceSeconds
 	s.Release = svc.Release
 	s.SnapshotBeforeDeploy = svc.SnapshotBeforeDeploy
 }

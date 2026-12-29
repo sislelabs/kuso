@@ -15,7 +15,6 @@ import (
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
-	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
@@ -390,86 +389,6 @@ func awaitPodGone(ctx context.Context, kc *kube.Client, ns, buildName string, ti
 		case <-ctx.Done():
 			return
 		case <-time.After(250 * time.Millisecond):
-		}
-	}
-}
-
-// supersedePriorBuilds is retained for the cleanup path — it's no
-// longer called from Create (v0.8.5: same-service builds queue rather
-// than supersede). Other callers may still want the bulk-cancel
-// semantics so we leave the helper in place.
-//
-// Finds any in-flight KusoBuild for (project, fqn) other than
-// newName, stamps it as cancelled, and tears down its kaniko Job.
-// Best-effort: kube errors are logged at warn and swallowed.
-func (s *Service) supersedePriorBuilds(ctx context.Context, ns, project, fqn, newName string) {
-	if s.Kube == nil {
-		return
-	}
-	lctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	raw, err := s.Kube.ListKusoBuildsByLabels(lctx, ns, map[string]string{
-		kube.LabelProject: project,
-		kube.LabelService: clampLabelValue(fqn),
-	})
-	if err != nil {
-		slog.Default().Warn("builds: list active for supersede", "err", err, "project", project, "service", fqn)
-		return
-	}
-	now := time.Now().UTC().Format(time.RFC3339)
-	var newerRef string
-	for i := range raw {
-		if raw[i].Name == newName {
-			newerRef = raw[i].Spec.Ref
-		}
-	}
-	for i := range raw {
-		if raw[i].Labels["kuso.sislelabs.com/build-state"] != "" {
-			continue
-		}
-		name := raw[i].Name
-		if name == newName {
-			continue
-		}
-		if perr := s.Kube.PatchCR(lctx, kube.GVRBuilds, ns, name, kube.CRPatch{
-			Annotations: map[string]any{annPhase: "cancelled", annCompletedAt: now, annSupersededBy: newName, annMessage: "superseded by " + newName},
-			Labels:      map[string]any{LabelBuildState: BuildStateDone},
-			Spec:        map[string]any{"done": true},
-		}); perr != nil {
-			slog.Default().Warn("builds: patch superseded", "err", perr, "build", name)
-			continue
-		}
-		s.deleteCloneTokenSecret(ns, name)
-		bg := metav1.DeletePropagationBackground
-		if jerr := s.Kube.Clientset.BatchV1().Jobs(ns).Delete(lctx, name, metav1.DeleteOptions{
-			PropagationPolicy: &bg,
-		}); jerr != nil && !apierrors.IsNotFound(jerr) {
-			slog.Default().Warn("builds: delete superseded job", "err", jerr, "build", name)
-		}
-		if s.Notifier != nil {
-			short := strings.TrimPrefix(fqn, project+"-")
-			if raw[i].Annotations == nil {
-				raw[i].Annotations = map[string]string{}
-			}
-			raw[i].Annotations[annCompletedAt] = now
-			targets := lookupBuildTargets(lctx, s.Kube, ns, s.Namespace, &raw[i])
-			title, desc, fields := buildRichCard(&raw[i], short, "superseded", "", targets)
-			if desc == "" {
-				desc = replacedByDescription(raw[i].Spec.Branch, newerRef)
-			}
-			s.Notifier.Emit(EventEnvelope{
-				Type:        eventBuildSuperseded,
-				Title:       title,
-				Description: desc,
-				Project:     project,
-				Service:     short,
-				Env:         singleTargetEnv(targets),
-				URL:         buildEventURL(project, short),
-				Severity:    "info",
-				DurationMs:  buildDurationMs(&raw[i]),
-				Fields:      fields,
-				Links:       buildCardLinks(project, short, "superseded", targets, nil),
-			})
 		}
 	}
 }

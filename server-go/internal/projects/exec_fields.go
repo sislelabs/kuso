@@ -36,6 +36,7 @@ const (
 	ExecFieldRepo             = "repo"
 	ExecFieldRepoBranch       = "repo.branch"
 	ExecFieldRepoPath         = "repo.path"
+	ExecFieldSubmodules       = "repo.privateSubmodules"
 	ExecFieldDockerfile       = "dockerfile"
 	// A mounted file can be code or the configuration that picks it, and a
 	// secretKey puts a secret where the app may serve it.
@@ -86,6 +87,15 @@ func ExecPatchFields(cur *kube.KusoServiceSpec, projRepo *kube.KusoRepoRef, req 
 		}
 		if was.Path != will.Path {
 			out = append(out, ExecFieldRepoPath)
+		}
+	}
+	if req.PrivateSubmodules != nil {
+		var have []string
+		if cur.Repo != nil {
+			have = cur.Repo.PrivateSubmodules
+		}
+		if want := slices.Sorted(slices.Values(*req.PrivateSubmodules)); !slices.Equal(want, have) {
+			out = append(out, ExecFieldSubmodules)
 		}
 	}
 	if req.Dockerfile != nil {

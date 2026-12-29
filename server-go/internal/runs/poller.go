@@ -328,7 +328,7 @@ func (p *Poller) announce(ctx context.Context, ns string, r *kube.KusoRun, kind,
 			Service:    serviceShort(r.Spec.Project, r.Spec.Service),
 			Env:        r.Annotations[AnnRunEnvLabel],
 			RunName:    r.Name,
-			Command:    r.Spec.Command,
+			Command:    ShownCommand(r),
 			UserName:   r.Spec.TriggeredByUser,
 			Message:    message,
 			DurationMs: computeRunDurationMs(r.Annotations),
@@ -510,13 +510,20 @@ func (p *Poller) patchRun(ctx context.Context, ns string, r *kube.KusoRun, phase
 		if p.Svc.Notifier != nil && !r.IsSandbox() {
 			labels[labelRunOwed] = "true"
 		}
-		body["spec"] = map[string]any{"done": true}
+		body["spec"] = blankedSpec(r)
+		ann[annInputs] = inputsCleared
 	}
 	raw, err := json.Marshal(body)
 	if err != nil {
 		return fmt.Errorf("encode run patch: %w", err)
 	}
-	return p.patch(ctx, ns, r.Name, string(raw))
+	if err := p.patch(ctx, ns, r.Name, string(raw)); err != nil || !done {
+		return err
+	}
+	if err := p.Svc.dropInputs(ctx, ns, r.Name); err != nil {
+		p.logger().Warn("runs poller: finished", "run", r.Name, "ns", ns, "err", err)
+	}
+	return nil
 }
 
 // ignoreConflict drops the 409 a poller write gets when the run changed
