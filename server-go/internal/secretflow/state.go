@@ -825,7 +825,9 @@ func (s *state) filesFrom(name string, changed map[string]bool) bool {
 			if s.envs[j].Spec.Service != svc.Name {
 				continue
 			}
-			if scope := s.envs[j].Labels[kube.LabelEnv]; scope != "" {
+			if _, listed := s.envs[j].Annotations[kube.AnnManagedSecrets]; listed {
+				sources = append(sources, kube.EnvOwnSecrets(s.project, &s.envs[j])...)
+			} else if scope := s.envs[j].Labels[kube.LabelEnv]; scope != "" {
 				sources = append(sources, kube.EnvScopeSecretName(s.project, short, scope))
 			}
 		}

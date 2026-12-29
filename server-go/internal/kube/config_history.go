@@ -325,7 +325,9 @@ func (c *Client) keepSecretValues(ctx context.Context, ns, project, service stri
 	names := []string{ServiceSecretName(project, service)}
 	for i := range envs {
 		revs[parseSecretsRev(envs[i].Spec.SecretsRev)] = true
-		if scope := envs[i].Labels[LabelEnv]; scope != "" {
+		if _, listed := envs[i].Annotations[AnnManagedSecrets]; listed {
+			names = append(names, EnvOwnSecrets(project, &envs[i])...)
+		} else if scope := envs[i].Labels[LabelEnv]; scope != "" {
 			names = append(names, EnvScopeSecretName(project, service, scope))
 		}
 	}

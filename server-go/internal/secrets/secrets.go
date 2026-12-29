@@ -209,7 +209,7 @@ func (s *Service) ListKeys(ctx context.Context, project, service, env string) ([
 		return nil, err
 	}
 	ns := s.nsFor(ctx, project)
-	name, _, err := s.scopedSecret(ctx, ns, project, service, env)
+	name, envCR, err := s.scopedSecret(ctx, ns, project, service, env)
 	if errors.Is(err, ErrNotFound) {
 		// Unknown env (the UI asks for the selected scope) or a name that
 		// resolves to another project's Secret: this scope has no keys.
@@ -218,15 +218,24 @@ func (s *Service) ListKeys(ctx context.Context, project, service, env string) ([
 	if err != nil {
 		return nil, err
 	}
-	sec, err := s.read(ctx, ns, name)
-	if err != nil {
-		return nil, err
+	names := listedLayers(project, envCR)
+	if names == nil {
+		names = []string{name}
 	}
-	if sec == nil {
-		return []string{}, nil
+	keys := map[string]bool{}
+	for _, n := range names {
+		sec, err := s.read(ctx, ns, n)
+		if err != nil {
+			return nil, err
+		}
+		if sec != nil {
+			for k := range sec.Data {
+				keys[k] = true
+			}
+		}
 	}
-	out := make([]string, 0, len(sec.Data))
-	for k := range sec.Data {
+	out := make([]string, 0, len(keys))
+	for k := range keys {
 		out = append(out, k)
 	}
 	return out, nil
@@ -480,6 +489,26 @@ func (s *Service) unsetKey(ctx context.Context, project, service, env, key strin
 	if err != nil {
 		return owedRoll{}, err
 	}
+	if layers := listedLayers(project, envCR); layers != nil {
+		// The mounts are the env's record, and an earlier layer may hold
+		// the key too.
+		empty = false
+		for _, n := range layers {
+			if n == name {
+				continue
+			}
+			lower, _, err := s.removeKey(ctx, ns, n, key)
+			if err != nil {
+				return owedRoll{}, err
+			}
+			if lower.Owed() {
+				s.Kube.RecordLiveSecret(ctx, ns, project, service, n)
+				if !roll.Owed() {
+					roll, name = lower, n
+				}
+			}
+		}
+	}
 	if !roll.Owed() {
 		return owedRoll{}, ErrNotFound
 	}
@@ -513,6 +542,17 @@ func (s *Service) read(ctx context.Context, ns, name string) (*corev1.Secret, er
 	return sec, nil
 }
 
+// listedLayers are the env's own Secrets when it lists them, else nil.
+func listedLayers(project string, env *kube.KusoEnvironment) []string {
+	if env == nil {
+		return nil
+	}
+	if _, listed := env.Annotations[kube.AnnManagedSecrets]; !listed {
+		return nil
+	}
+	return kube.EnvOwnSecrets(project, env)
+}
+
 // target redirects a write for an env that lives on an env-group copy of the
 // service to the copy. There it is the Secret of the group's env, which the
 // copy alone mounts.
@@ -538,6 +578,9 @@ func (s *Service) scopedSecret(ctx context.Context, ns, project, service, env st
 		envCR = e
 	}
 	name := Name(project, service, env)
+	if envCR != nil {
+		name = kube.EnvWriteSecret(project, service, env, envCR)
+	}
 	if _, err := s.Kube.GetOwnedSecret(ctx, ns, project, name); err != nil {
 		if errors.Is(err, kube.ErrNotOwned) {
 			return "", nil, fmt.Errorf("%w: secret %s", ErrNotFound, name)
@@ -871,6 +914,10 @@ func (s *Service) findEnv(ctx context.Context, project, service, env string) (*k
 		}
 		if e.Name == env || e.Labels[kube.LabelEnv] == env {
 			return e, nil
+		}
+		// "production" is also the suffix of a staging env moved off a copy.
+		if env == "production" && e.Labels[kube.LabelEnv] != "" && !kube.IsLegacyCopyEnv(e) {
+			continue
 		}
 		if strings.HasSuffix(e.Name, "-"+env) {
 			suffixed = append(suffixed, e)
