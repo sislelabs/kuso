@@ -343,7 +343,7 @@ Wire envelope: `{ success: bool, data?: ..., message?: string }`.
 - The `registry` block from the Kuso CR spec.
 
 ### `GET /api/config/clusterissuer` ✅
-- `{ clusterissuer: "letsencrypt-prod" }` (or override from spec).
+- `{ clusterissuer: "letsencrypt-prod" }`, the issuer every environment uses. It is not a setting.
 
 ### `GET /api/config/templates` ✅
 - `{ enabled, catalogs }`.

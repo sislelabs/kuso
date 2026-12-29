@@ -109,7 +109,6 @@ test.describe("unsaved settings", () => {
   });
 
   for (const [path, field] of [
-    ["/settings/config", "ClusterIssuer"],
     ["/settings/builds", "Memory limit"],
     ["/settings/profile", "First name"],
     ["/settings/usage", "Per vCPU a month"],
@@ -351,7 +350,6 @@ test.describe("unsaved settings", () => {
   });
 
   for (const [path, field] of [
-    ["/settings/config", "ClusterIssuer"],
     ["/settings/usage", "Per vCPU a month"],
     ["/projects/shop/addons/db?tab=settings", "Storage"],
   ]) {

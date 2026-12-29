@@ -83,18 +83,6 @@ test("a cron that changes while it is edited keeps the typed command", async ({ 
   await expect(dialog.getByLabel("Command")).toHaveValue("node mine.js");
 });
 
-test("a cluster config field leaves raw edits alone, and waits for valid JSON", async ({ page }) => {
-  await mockApi(page);
-  await page.goto("/settings/config");
-  await page.getByRole("button", { name: "Show" }).click();
-  const raw = page.getByLabel("Spec JSON");
-  await raw.fill('{"myKey":1');
-  await expect(page.getByLabel("ClusterIssuer")).toBeDisabled();
-  await raw.fill('{"myKey":1}');
-  await page.getByLabel("ClusterIssuer").fill("mine");
-  expect(JSON.parse(await raw.inputValue())).toEqual({ myKey: 1, clusterissuer: "mine" });
-});
-
 test("the welcome tip uses the project's base domain", async ({ page }) => {
   await mockApi(page);
   await page.goto("/welcome?step=3&project=shop");

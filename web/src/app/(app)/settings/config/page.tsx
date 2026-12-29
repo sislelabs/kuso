@@ -1,10 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { useCan, Perms } from "@/features/auth";
 import { settingsPatch, updateClusterSettings } from "@/features/cluster-config/api";
 import { DefaultPodSizeSection } from "@/components/settings/DefaultPodSizeSection";
@@ -12,7 +11,6 @@ import { InstanceInfoSection } from "@/components/settings/InstanceInfoSection";
 import { PodSizePresetsSection } from "@/components/settings/PodSizePresetsSection";
 import { instanceInfoQueryKey } from "@/features/instance-config";
 import { toast } from "sonner";
-import { restoreDraft } from "@/lib/restore-draft";
 import { keepEdits, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
 import { Save } from "lucide-react";
@@ -23,18 +21,6 @@ import { QueryErrorState } from "@/components/shared/QueryErrorState";
 interface SettingsResp {
   settings: Record<string, unknown>;
 }
-
-// Only keys the server actually reads belong here. baseDomain, ingressClass
-// and letsEncryptEmail used to be listed but nothing consumed them, so the
-// form said "saved" for settings with no effect.
-const FIELDS: { key: string; label: string; hint: string; placeholder?: string }[] = [
-  {
-    key: "clusterissuer",
-    label: "ClusterIssuer",
-    hint: "The cert-manager issuer shown for this instance. Environment certificates still use letsencrypt-prod.",
-    placeholder: "e.g. letsencrypt-prod",
-  },
-];
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -51,13 +37,6 @@ function parseSpec(raw: string): Spec | undefined {
 
 const pretty = (spec: Spec) => JSON.stringify(spec, null, 2);
 
-// fieldEdits is what the form fields changed. An edited raw spec can hold
-// credentials, so it has no draft and the browser asks instead.
-function fieldEdits(stored: Record<string, unknown>, draft: Record<string, unknown>, raw: unknown): Record<string, unknown> | undefined {
-  const edits = Object.fromEntries(FIELDS.filter((f) => !same(draft[f.key], stored[f.key])).map((f) => [f.key, draft[f.key]]));
-  return same(draft, { ...stored, ...edits }) && same(raw, draft) ? edits : undefined;
-}
-
 export default function ClusterConfigPage() {
   const canEdit = useCan(Perms.SettingsAdmin);
   const qc = useQueryClient();
@@ -65,7 +44,6 @@ export default function ClusterConfigPage() {
     queryKey: ["admin", "settings"],
     queryFn: async () => (await api<SettingsResp>("/api/config")).settings ?? {},
   });
-  const [draft, setDraft] = useState<Record<string, unknown>>({});
   // The raw text and the stored spec it was written against.
   const [{ text: rawJson, base: rawBase }, setRaw] = useState<{ text: string; base: Spec }>({ text: "", base: {} });
   const setRawJson = (text: string) => setRaw((cur) => ({ ...cur, text }));
@@ -74,29 +52,21 @@ export default function ClusterConfigPage() {
   // secret, so it stays collapsed until asked for.
   const [showRaw, setShowRaw] = useState(false);
 
-  // A refetch updates what wasn't edited here, in the fields and in the text.
-  const base = useRef<Spec>({});
+  // A refetch updates what wasn't edited here.
   useEffect(() => {
     if (!settings.data) return;
     const now = settings.data;
-    const was = base.current;
-    base.current = now;
-    const stashed = restoreDraft<Spec>("cluster-config");
-    setDraft((cur) => ({ ...keepEdits(cur, was, now), ...stashed }));
     setRaw((cur) => {
       const typed = cur.text === "" ? {} : parseSpec(cur.text);
       // Half-written JSON is merged when it is saved.
       if (!typed) return cur;
-      const next = { ...keepEdits(typed, cur.base, now), ...stashed };
-      return { text: same(next, typed) ? cur.text : pretty(next), base: now };
+      const next = keepEdits(typed, cur.base, now);
+      return { text: cur.text !== "" && same(next, typed) ? cur.text : pretty(next), base: now };
     });
   }, [settings.data]);
 
   const save = useMutation({
-    mutationFn: async (next: Spec) => {
-      await updateClusterSettings(settingsPatch(settings.data ?? {}, next));
-      base.current = next;
-    },
+    mutationFn: (next: Spec) => updateClusterSettings(settingsPatch(settings.data ?? {}, next)),
     onSuccess: () => {
       toast.success("Cluster config saved");
       qc.invalidateQueries({ queryKey: ["admin", "settings"] });
@@ -106,12 +76,11 @@ export default function ClusterConfigPage() {
   });
 
   const stored = settings.data ?? {};
-  const edited = !same(draft, stored) || (rawJson !== "" && !same(parseSpec(rawJson), draft));
-  const justSaved = save.isSuccess && same(save.variables, draft) && same(parseSpec(rawJson), draft);
-  useUnsavedGuard("cluster-config", settings.isSuccess && edited && !justSaved, {
-    label: "Cluster config",
-    draft: () => fieldEdits(stored, draft, parseSpec(rawJson)),
-  });
+  const typed = parseSpec(rawJson);
+  const edited = rawJson !== "" && !same(typed, stored);
+  const justSaved = save.isSuccess && same(save.variables, typed);
+  // The spec can hold credentials, so the edits get no draft.
+  useUnsavedGuard("cluster-config", settings.isSuccess && edited && !justSaved, { label: "Cluster config" });
 
   if (settings.isPending) {
     return <SettingsPageLoading title="Cluster config" rows={3} />;
@@ -120,23 +89,8 @@ export default function ClusterConfigPage() {
   // the page never saw.
   const loaded = settings.isSuccess;
 
-  const formDirty = JSON.stringify(draft) !== JSON.stringify(settings.data ?? {});
-  const rawDirty = rawJson !== JSON.stringify(settings.data ?? {}, null, 2);
+  const rawDirty = rawJson !== pretty(stored);
 
-  // The fields write into the raw text too, which only works while it parses.
-  const rawBroken = loaded && rawJson !== "" && !parseSpec(rawJson);
-  const setField = (key: string, val: string) => {
-    setDraft((cur) => ({ ...cur, [key]: val }));
-    setRaw((cur) => ({ ...cur, text: pretty({ ...parseSpec(cur.text), [key]: val }) }));
-  };
-
-  const onSaveFriendly = () => {
-    if (!canEdit) {
-      toast.error("settings:admin permission required");
-      return;
-    }
-    save.mutate(draft);
-  };
   const onSaveRaw = () => {
     if (!canEdit) {
       toast.error("settings:admin permission required");
@@ -150,7 +104,6 @@ export default function ClusterConfigPage() {
       }
       setRawError(null);
       const next = keepEdits<Spec>(parsed, rawBase, stored);
-      setDraft(next);
       setRaw({ text: pretty(next), base: stored });
       save.mutate(next);
     } catch (e) {
@@ -171,37 +124,9 @@ export default function ClusterConfigPage() {
 
       <InstanceInfoSection />
 
-      <SettingsSection
-        title="Certificates"
-        footer={
-          <Button size="sm" onClick={onSaveFriendly} disabled={!canEdit || !loaded || save.isPending || !formDirty}>
-            <Save className="h-3 w-3" />
-            {save.isPending ? "Saving…" : "Save"}
-          </Button>
-        }
-      >
-        {settings.isError && (
-          <QueryErrorState what="cluster config" error={settings.error} onRetry={() => void settings.refetch()} />
-        )}
-        {loaded && FIELDS.map((f) => (
-          <SettingsField key={f.key} label={f.label} hint={rawBroken ? "Fix the JSON in the raw spec below to edit this." : f.hint} htmlFor={`cfg-${f.key}`}>
-            <Input
-              id={`cfg-${f.key}`}
-              value={String(draft[f.key] ?? "")}
-              onChange={(e) => setField(f.key, e.target.value)}
-              placeholder={f.placeholder}
-              className="font-mono"
-              disabled={!canEdit || rawBroken}
-              spellCheck={false}
-            />
-          </SettingsField>
-        ))}
-      </SettingsSection>
-
       <DefaultPodSizeSection canEdit={canEdit} />
 
       <PodSizePresetsSection canEdit={canEdit} />
-
 
       <SettingsSection
         title="Raw spec"
@@ -213,23 +138,16 @@ export default function ClusterConfigPage() {
         }
         footer={
           showRaw ? (
-            <>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setRawJson(JSON.stringify(draft, null, 2))}
-                disabled={!canEdit}
-              >
-                Sync from form
-              </Button>
               <Button size="sm" onClick={onSaveRaw} disabled={!canEdit || !loaded || save.isPending || !rawDirty}>
                 <Save className="h-3 w-3" />
                 {save.isPending ? "Saving…" : "Save raw"}
               </Button>
-            </>
           ) : undefined
         }
       >
+        {settings.isError && (
+          <QueryErrorState what="cluster config" error={settings.error} onRetry={() => void settings.refetch()} />
+        )}
         {showRaw ? (
           <SettingsField label="Spec JSON" htmlFor="cfg-raw" error={rawError ? `Parse error: ${rawError}` : undefined}>
             <textarea

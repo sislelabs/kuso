@@ -170,13 +170,9 @@ func (h *ConfigHandler) Registry(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"enabled": false})
 }
 
-// ClusterIssuer returns the configured cluster issuer name.
+// ClusterIssuer returns the issuer every environment's certificate uses.
 func (h *ConfigHandler) ClusterIssuer(w http.ResponseWriter, _ *http.Request) {
-	issuer := "letsencrypt-prod"
-	if v, ok := h.Cfg.Settings()["clusterissuer"].(string); ok && v != "" {
-		issuer = v
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"clusterissuer": issuer})
+	writeJSON(w, http.StatusOK, map[string]string{"clusterissuer": "letsencrypt-prod"})
 }
 
 // Templates returns the templates catalog config from the CR spec.
