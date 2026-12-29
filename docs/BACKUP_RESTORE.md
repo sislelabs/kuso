@@ -207,6 +207,14 @@ An editor may restore an addon's own backups into that addon when it belongs to 
 
 A dump drops and re-creates what it contains. If a migration has added a table, view or foreign key since, the restore can't drop the old table under it: it fails and changes nothing. If nothing depends on the old objects, the newer ones stay behind. `--replace` (a checkbox in the restore dialog) empties the database first, in the same transaction, so you get exactly the dump or no change at all. That covers large objects, publications, languages, foreign servers and the other objects outside a schema too, as long as the addon's role owns them. Extensions stay. `--into <empty addon>` is the other way out.
 
+### Nightly restore tests
+
+Each night between 04:00 and 08:00 UTC kuso takes the addon whose backup was tested longest ago, restores its newest backup into a throwaway copy, and deletes the copy again. Every kind with backups is covered, HA addons and databases on the shared server included. The copy goes on the node with the most free disk. If that would leave a node over 80% full, the addon is skipped and the next one gets the night.
+
+`kuso backup health` and Settings, Backups show the last result. A backup that can't be restored shows up in `kuso needs` and goes out as a failed backup notification. `error` means the test itself couldn't run, for example because the copy didn't start. Set `KUSO_RESTORE_TESTS=off` on kuso-server to stop the tests.
+
+`kuso needs` also says when the newest backup is under half the size of one from the last seven (and that one was over 10 MB). An emptied database makes a perfectly good small dump, and retention would go on to delete the last full one.
+
 ### Extensions and objects of another role (Postgres)
 
 A restore runs as the addon's own user. On a newer addon, an HA one and an instance-shared one that user is no superuser, and two things need more:

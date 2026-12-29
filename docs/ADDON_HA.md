@@ -133,8 +133,9 @@ restores. kuso configures no CloudNativePG backup, so a `ScheduledBackup`
 of your own does nothing until the cluster has an object store or a
 backup plugin, which kuso doesn't set either.
 
-Restore drills don't work on an HA Postgres: its user can't create the
-scratch database. To test a backup, restore it into another addon with
+The nightly [restore test](BACKUP_RESTORE.md#nightly-restore-tests)
+covers HA addons. `kuso addon-backup drill` doesn't: the user of an HA
+Postgres can't create the scratch database. To test one now, restore it into another addon with
 `kuso addon-backup restore <project> <addon> <key> --into <other>`.
 
 **Storage.** Each replica gets its own PVC, sized via the same

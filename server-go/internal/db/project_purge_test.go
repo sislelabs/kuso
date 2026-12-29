@@ -34,6 +34,7 @@ func TestPurgeProjectState(t *testing.T) {
 			`INSERT INTO "NeedsDismissal" ("userId","itemId","project") VALUES ('purge-u', $1 || '-item', $1)`,
 			`INSERT INTO "UserProjectPref" ("userId","project","starred") VALUES ('purge-u', $1, true)`,
 			`INSERT INTO "PreRestoreSnapshot" ("project","addon","since","job","restoredKey") VALUES ($1, 'db', now(), 'j', 'k')`,
+			`INSERT INTO "RestoreTest" ("project","addon","namespace","key","status") VALUES ($1, 'db', 'kuso', 'k', 'passed')`,
 			`INSERT INTO "ProjectMetric" ("project","ts") VALUES ($1, now())`,
 			`INSERT INTO "ServiceUsage" ("project","service","env","ts","cpuMilli","memBytes","pods") VALUES ($1, 's', 'production', now(), 1, 1, 1)`,
 			`INSERT INTO "VolumeUsage" ("namespace","pvc","ts","project","usedBytes","capacityBytes") VALUES ('kuso', $1 || '-pvc', now(), $1, 1, 1)`,

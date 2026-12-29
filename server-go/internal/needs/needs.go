@@ -50,6 +50,8 @@ const (
 	KindCVEBlocked     = "cve-blocked"
 	KindBackupFailing  = "backup-failing"
 	KindBackupMissing  = "backup-missing"
+	KindBackupShrunk   = "backup-shrunk"
+	KindRestoreTest    = "restore-test-failed"
 	KindCertFailing    = "cert-failing"
 	KindDiskFilling    = "disk-filling"
 	KindMemoryFilling  = "memory-filling"
