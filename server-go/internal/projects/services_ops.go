@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/url"
 	"reflect"
 	"regexp"
@@ -2340,6 +2341,17 @@ func CheckEnvVars(envVars []EnvVar) error {
 	return err
 }
 
+// storedValueFrom reports whether the service already holds ev as it is.
+func (s *Service) storedValueFrom(ctx context.Context, ns, project, service string, ev EnvVar) bool {
+	svc, err := s.Kube.GetOwnedService(ctx, ns, project, kube.ServiceFQN(project, service))
+	if err != nil {
+		return false
+	}
+	return slices.ContainsFunc(svc.Spec.EnvVars, func(cur kube.KusoEnvVar) bool {
+		return cur.Name == ev.Name && reflect.DeepEqual(cur.ValueFrom, ev.ValueFrom)
+	})
+}
+
 // validateAndRewriteEnvVars is the single admission pipeline for a
 // service's env-var list, shared by the create path (AddService) and
 // the update path (SetEnvWithOpts) so create-time input can't bypass
@@ -2408,15 +2420,15 @@ func (s *Service) validateAndRewriteEnvVars(ctx context.Context, ns, project, se
 			continue
 		}
 		if _, isSecretKeyRef := ev.ValueFrom["secretKeyRef"]; !isSecretKeyRef {
-			// Not a secretKeyRef (e.g. a configMapKeyRef or a fieldRef).
-			// We don't rewrite these, and they're not a cross-project
-			// SECRET vector — configMapKeyRef reads a ConfigMap, not another
-			// project's -conn Secret. Historically these were persisted
-			// verbatim (the pre-rewrite code did `if refName == "" { continue }`),
-			// so a single legacy entry on a pre-upgrade service must not make
-			// every subsequent full-list env save 400. Carry them through
-			// unchanged rather than reject the whole save.
-			continue
+			// The CRD keeps only secretKeyRef, so the apiserver would drop
+			// this source and the pod would never see the variable. What is
+			// already stored passes, or one old entry would refuse every
+			// later full-list save.
+			if len(ev.ValueFrom) == 0 || s.storedValueFrom(ctx, ns, project, service, ev) {
+				continue
+			}
+			return nil, fmt.Errorf("%w: env var %q: valueFrom %s is not supported; use a literal value, a ${{ addon.KEY }} reference or a secretKeyRef",
+				ErrInvalid, ev.Name, strings.Join(slices.Sorted(maps.Keys(ev.ValueFrom)), ", "))
 		}
 		// It IS a secretKeyRef: the only cross-project-secret vector, so its
 		// name must resolve to a secret this project owns. An empty name is a
