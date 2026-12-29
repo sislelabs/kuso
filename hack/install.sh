@@ -1442,19 +1442,16 @@ else
     warn "dsn key not yet present in kuso-postgres-conn — kuso-server may need a restart after the Job lands"
   fi
 
-  # Password-alignment guard. The dsn-stamp Job authoritatively
-  # writes whatever CNPG actually used during initdb, so in
-  # steady-state install.sh's PG_PASS guess might disagree with
-  # what's in the Secret. That's correct — we trust CNPG's view.
-  # But: surface the divergence so an operator who hand-edited
-  # kuso-postgres-conn outside install.sh sees the mismatch instead
-  # of debugging "auth failed" with kuso-server.
-  if kubectl -n kuso get secret kuso-postgres-app >/dev/null 2>&1 \
-     && kubectl -n kuso get secret kuso-postgres-conn >/dev/null 2>&1; then
-    APP_PASS=$(kubectl -n kuso get secret kuso-postgres-app -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null || echo "")
-    CONN_PASS=$(kubectl -n kuso get secret kuso-postgres-conn -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null || echo "")
-    if [[ -n "$APP_PASS" && -n "$CONN_PASS" && "$APP_PASS" != "$CONN_PASS" ]]; then
-      warn "kuso-postgres-conn.password diverges from kuso-postgres-app.password; kuso-server may fail to authenticate."
+  # The role keeps the password it was created with; a kuso-postgres-conn
+  # deleted or edited since holds another, and kuso-server can't sign in.
+  # Asked over TCP because the pod's own socket needs no password.
+  PG_PRIMARY_POD=$(kubectl -n kuso get pod -l "$PG_PRIMARY" -o jsonpath='{.items[0].metadata.name}' 2>/dev/null || true)
+  if [[ -n "$PG_PRIMARY_POD" ]]; then
+    PG_LOGIN=$(kubectl -n kuso get secret kuso-postgres-conn -o jsonpath='{.data.password}' 2>/dev/null | base64 -d 2>/dev/null \
+      | kubectl -n kuso exec -i "$PG_PRIMARY_POD" -c postgres -- sh -c \
+          'PGPASSWORD=$(cat); export PGPASSWORD; psql -h 127.0.0.1 -U kuso -d kuso -tAc "SELECT 1"' 2>&1 || true)
+    if [[ "$PG_LOGIN" == *"password authentication failed"* || "$PG_LOGIN" == *"no password supplied"* ]]; then
+      warn "the password in kuso-postgres-conn is not the one the database expects; kuso-server can't sign in."
       warn "  To recover, set the kuso role's password from kuso-postgres-conn: docs/BACKUP_RESTORE.md, \"CNPG password divergence\"."
     fi
   fi
