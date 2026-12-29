@@ -8,6 +8,8 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
+
+	"kuso/server/internal/serverstate"
 )
 
 // A recovering Postgres refuses connections for a while; boot must wait it
@@ -53,8 +55,10 @@ func TestPingWithBackoff_GivesUpAtDeadline(t *testing.T) {
 
 // OpenWaiting keeps trying until its context ends and reports every try,
 // so kuso-server's boot handler can tell a wait from a wedged process.
+//
+// Not parallel: a refused dial marks the database down for the whole process.
 func TestOpenWaiting_ReportsEachTryUntilCancelled(t *testing.T) {
-	t.Parallel()
+	t.Cleanup(func() { serverstate.SetDBUnavailable(false) })
 	ctx, cancel := context.WithTimeout(context.Background(), 700*time.Millisecond)
 	defer cancel()
 	var tries int
