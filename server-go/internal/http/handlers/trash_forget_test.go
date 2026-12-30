@@ -122,17 +122,15 @@ func TestDeleteNow_DropsTheBinItem(t *testing.T) {
 		t.Errorf("the bin still offers %v", got)
 	}
 
-	// An item that owes the purge of the data keeps owing it when a later
-	// delete removes the addon and keeps the data.
+	// An item that was to erase the data is dropped too when a later delete
+	// keeps the data, and says so: left in the bin its purge would erase
+	// whatever has the name by then.
 	binned("/api/projects/shop/addons/files?confirm=files&purgeData=true")
-	if rec := do(http.MethodDelete, "/api/projects/shop/addons/files?confirm=files&now=true"); rec.Code >= 300 {
-		t.Fatalf("delete now: %d %s", rec.Code, rec.Body)
+	rec = do(http.MethodDelete, "/api/projects/shop/addons/files?confirm=files&now=true")
+	if rec.Code >= 300 || !strings.Contains(rec.Header().Get(headerKusoWarning), "called that off") {
+		t.Fatalf("delete now: %d %s, warning %q; want the purge called off", rec.Code, rec.Body, rec.Header().Get(headerKusoWarning))
 	}
-	if rec := do(http.MethodPost, "/api/projects/shop/trash/addon:files/restore"); rec.Code != http.StatusNotFound {
-		t.Errorf("restore of an erased addon whose data is still owed: %d %s, want 404", rec.Code, rec.Body)
-	}
-	items, err := d.ListTrash(context.Background(), "shop")
-	if err != nil || len(items) != 1 || items[0].Name != "files" || !items[0].PurgeData {
-		t.Errorf("bin = %+v (%v), want the files item that still purges the data", items, err)
+	if got := inBin(); len(got) != 0 {
+		t.Errorf("the bin still holds %v, whose purge would hit a new addon named files", got)
 	}
 }

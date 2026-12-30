@@ -582,17 +582,17 @@ func (s *Service) Restore(ctx context.Context, project, id string) (*db.TrashIte
 	} else if !marked && !seen && len(it.Changes) > 0 {
 		// Deleted for good since it went to the bin: undo would skip every
 		// missing object and report a restore of nothing.
-		if it.PurgeData {
-			// The item still owes the purge of the data that delete kept.
-			_ = s.DB.ReleaseTrashItem(context.WithoutCancel(ctx), it.ID)
-			return nil, fmt.Errorf("%w: %s %s no longer exists, so there is nothing to restore; its data is erased when the item's time in the recycle bin is up",
-				ErrNotFound, it.Kind, it.Name)
-		}
 		if _, err := s.DB.DeleteTrashItem(ctx, it.ID); err != nil {
 			return nil, err
 		}
-		return nil, fmt.Errorf("%w: %s %s no longer exists, so there is nothing to restore; it was deleted for good after it went to the recycle bin",
-			ErrNotFound, it.Kind, it.Name)
+		kept := ""
+		if it.PurgeData {
+			// Data may be left under the name, and a new object may use it
+			// by now, so nothing erases it without being asked again.
+			kept = " Data it kept is not erased with it; delete with --purge-data --now to erase that"
+		}
+		return nil, fmt.Errorf("%w: %s %s no longer exists, so there is nothing to restore; it was deleted for good after it went to the recycle bin.%s",
+			ErrNotFound, it.Kind, it.Name, kept)
 	}
 	if err := s.undo(ctx, it, it.Changes); err != nil {
 		// Half restored: a delete must go on from what the item recorded.
@@ -608,25 +608,25 @@ func (s *Service) Restore(ctx context.Context, project, id string) (*db.TrashIte
 
 // Forget drops the item of an object that a delete outside the bin has just
 // removed for good (?now=true, or a purge of data after a plain delete), so
-// the bin doesn't go on offering a restore of it. An item that was to erase
-// the data stays unless this delete erased it (purged): its purge is still
-// owed, and runs when the item's time is up.
-func (s *Service) Forget(ctx context.Context, kind, project, name string, purged bool) error {
+// the bin doesn't go on offering a restore of it. cancelled reports an item
+// that was to erase the data when this delete (purged false) kept it: the
+// purge is called off, never left to run against whatever has the name later.
+func (s *Service) Forget(ctx context.Context, kind, project, name string, purged bool) (cancelled bool, _ error) {
 	if s == nil || s.DB == nil {
-		return nil
+		return false, nil
 	}
 	if kind == KindProject {
 		name = project
 	}
 	it, err := s.DB.TrashItemOf(ctx, project, kind, name)
 	if errors.Is(err, sql.ErrNoRows) {
-		return nil
+		return false, nil
 	}
-	if err != nil || it.PurgeData && !purged {
-		return err
+	if err != nil {
+		return false, err
 	}
 	_, err = s.DB.DeleteTrashItem(ctx, it.ID)
-	return err
+	return err == nil && it.PurgeData && !purged, err
 }
 
 // LockName is the operation lock of one object's deletes, restores and purges.

@@ -1280,7 +1280,7 @@ func (h *ProjectsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		h.Logger.Warn("delete project: deleted with leftovers", "project", project, "err", err)
 		warnings = append(warnings, err.Error())
 	}
-	forgetBinned(ctx, h.Bin, h.Logger, trash.KindProject, project, "", opts.PurgeData)
+	forgetBinned(ctx, w, h.Bin, h.Logger, trash.KindProject, project, "", opts.PurgeData)
 	// DB state scoped to the project dies with it. Grants especially:
 	// a stale ProjectGrant row resurrects its holder as project-admin
 	// the moment anyone recreates a project under this name (the
@@ -1704,6 +1704,7 @@ func (h *ProjectsHandler) Apply(w http.ResponseWriter, r *http.Request) {
 		AdoptData:       adopt,
 		InstanceAdmin:   isInstanceAdmin(ctx),
 		WithholdSecrets: !callerCanReadSecrets(ctx, h.DB, f.Project),
+		By:              auditUser(ctx),
 	}
 	if h.Audit != nil {
 		h.Audit.Log(ctx, audit.Entry{
@@ -2263,7 +2264,7 @@ func (h *ProjectsHandler) DeleteService(w http.ResponseWriter, r *http.Request) 
 		h.fail(w, "delete service", err)
 		return
 	}
-	forgetBinned(ctx, h.Bin, h.Logger, trash.KindService, project, service, false)
+	forgetBinned(ctx, w, h.Bin, h.Logger, trash.KindService, project, service, false)
 	if h.Audit != nil {
 		h.Audit.Log(ctx, audit.Entry{
 			User:     auditUser(ctx),
@@ -3005,7 +3006,7 @@ func (h *ProjectsHandler) DeleteEnvironment(w http.ResponseWriter, r *http.Reque
 		h.fail(w, "delete env", err)
 		return
 	}
-	forgetBinned(ctx, h.Bin, h.Logger, trash.KindEnvironment, project, env, false)
+	forgetBinned(ctx, w, h.Bin, h.Logger, trash.KindEnvironment, project, env, false)
 	if h.Audit != nil {
 		h.Audit.Log(ctx, audit.Entry{
 			User:     auditUser(ctx),
@@ -3152,7 +3153,7 @@ func (h *ProjectsHandler) DeleteEnvGroup(w http.ResponseWriter, r *http.Request)
 		h.fail(w, "delete env-group", err)
 		return
 	}
-	forgetBinned(ctx, h.Bin, h.Logger, trash.KindEnvGroup, project, name, false)
+	forgetBinned(ctx, w, h.Bin, h.Logger, trash.KindEnvGroup, project, name, false)
 	if h.Audit != nil {
 		verb := "deleted"
 		if pending {
