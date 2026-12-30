@@ -260,3 +260,39 @@ func TestReviewerLink_AfterACommentThatFailed(t *testing.T) {
 		t.Errorf("a decided review was dropped: %v", err)
 	}
 }
+
+// deploy-3: the next event of an open PR is a push, so that is where the
+// link has to be tried again.
+func TestReviewerLink_RetriedOnThePRsNextPush(t *testing.T) {
+	database := openTestDB(t)
+	ctx := context.Background()
+	if _, err := database.Exec(`TRUNCATE "PreviewReview"`); err != nil {
+		t.Fatal(err)
+	}
+	d := newDispatcher(t, seedProj("alpha", "https://github.com/example/web", "main", true, 5), seedSvc("alpha", "web"))
+	d.DB, d.PreviewDB, d.ReviewBaseURL = database, &recordingPreviewDB{}, "https://review.example.com/r"
+	forge := &fakeForge{commentErr: errors.New("502 from the forge")}
+	send := func(action string) {
+		t.Helper()
+		var wire prEvent
+		if err := json.Unmarshal(prBody(action, "example/web", "example/web", "feat/x", 8), &wire); err != nil {
+			t.Fatal(err)
+		}
+		pr := wire.neutral()
+		pr.Forge = forge
+		if err := d.handlePullRequest(ctx, pr); err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+	}
+	send("opened")
+	if len(forge.comments) != 0 {
+		t.Fatalf("setup: comments = %q, want the first one to fail", forge.comments)
+	}
+	forge.commentErr = nil
+	for range 3 {
+		send("synchronize")
+	}
+	if len(forge.comments) != 1 {
+		t.Errorf("reviewer comments after three pushes = %d, want one link", len(forge.comments))
+	}
+}
