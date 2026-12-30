@@ -4,6 +4,8 @@ import (
 	"context"
 	"net"
 	"net/http"
+	"slices"
+	"strings"
 	"time"
 
 	"kuso/server/internal/hostcheck"
@@ -75,7 +77,9 @@ func (h *ProjectsHandler) buildFleetDomains(ctx context.Context, resolver hostch
 		}
 		var custom []envDomain
 		for _, d := range envDomainsOf(e) {
-			if d.kind == domainKindCustom {
+			// An added domain can also be the env's own host, when it equals
+			// the name kuso would have picked.
+			if d.kind == domainKindCustom || d.kind == domainKindAuto && listsHost(e.Spec.AdditionalHosts, d.host) {
 				custom = append(custom, d)
 			}
 		}
@@ -107,4 +111,8 @@ func (h *ProjectsHandler) buildFleetDomains(ctx context.Context, resolver hostch
 		})
 	}
 	return out, nil
+}
+
+func listsHost(hosts []string, host string) bool {
+	return slices.ContainsFunc(hosts, func(h string) bool { return strings.EqualFold(strings.TrimSpace(h), host) })
 }

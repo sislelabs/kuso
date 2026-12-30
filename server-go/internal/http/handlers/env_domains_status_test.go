@@ -274,7 +274,7 @@ func TestBuildFleetDomains(t *testing.T) {
 	})
 	for name, spec := range map[string]map[string]any{
 		"shop-web-production": {"project": "shop", "service": "shop-web", "kind": "production", "host": "web.shop.example.net", "additionalHosts": []any{"app.example.com", "gone.example.com"}},
-		"blog-web-production": {"project": "blog", "service": "blog-web", "kind": "production", "additionalHosts": []any{"slow.example.com"}},
+		"blog-web-production": {"project": "blog", "service": "blog-web", "kind": "production", "host": "blog.example.com", "additionalHosts": []any{"slow.example.com", "Blog.example.com"}},
 		"blog-web-staging":    {"project": "blog", "service": "blog-web", "kind": "custom", "additionalHosts": []any{"staging.example.com"}},
 	} {
 		u := &unstructured.Unstructured{Object: map[string]any{"spec": spec}}
@@ -290,7 +290,7 @@ func TestBuildFleetDomains(t *testing.T) {
 		return false, nil, nil
 	})
 	h := &ProjectsHandler{Logger: slog.New(slog.NewTextHandler(io.Discard, nil)), Kube: &kube.Client{Clientset: ingressClientset(), Dynamic: dyn}}
-	out, err := h.buildFleetDomains(context.Background(), slowResolver{stubResolver{"app.example.com": {"203.0.113.10"}}})
+	out, err := h.buildFleetDomains(context.Background(), slowResolver{stubResolver{"app.example.com": {"203.0.113.10"}, "blog.example.com": {"203.0.113.10"}}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -309,6 +309,8 @@ func TestBuildFleetDomains(t *testing.T) {
 		"shop/web/app.example.com":  hostcheck.DNSOK,
 		"shop/web/gone.example.com": hostcheck.DNSUnresolved,
 		"blog/web/slow.example.com": dnsSkipped,
+		// Added, and also the host kuso picked.
+		"blog/web/blog.example.com": hostcheck.DNSOK,
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("domains = %v, want %v", got, want)
