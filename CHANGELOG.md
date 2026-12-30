@@ -19,6 +19,19 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.63.1] — 2026-12-30
+
+### Other
+- List the proxy watch among the server's loops ([dfbc1f0](https://github.com/sislelabs/kuso/commit/dfbc1f0426f0668fc591ace8fe7221ba8484a632))
+- Check added domains that are also the service's own host ([ce5c58c](https://github.com/sislelabs/kuso/commit/ce5c58c0f7a0b64f5ae4906fe511ada578d51289))
+- List a release's own manifests after the last image is pinned ([5363f6b](https://github.com/sislelabs/kuso/commit/5363f6bb19c6be79dbbf6c0dcae2285d076df9d4))
+- Don't fail a NATS backup whose data overtakes the reply ([dca951e](https://github.com/sislelabs/kuso/commit/dca951e059393d0959abf45dd5ba297c83e45a55))
+- Update README description for clarity ([5680f46](https://github.com/sislelabs/kuso/commit/5680f465170bb5def1205b7004956a67ff0b4671))
+
+### 🐛 Bug Fixes
+- Fix addon pinning, update retries and dead Redis proxies ([86aabb0](https://github.com/sislelabs/kuso/commit/86aabb0d576bff4ea1eeb1ba12bd68d76a4145f0))
+- Fix two tests that fail when tests run side by side ([86da5cb](https://github.com/sislelabs/kuso/commit/86da5cbba556d4c7fdf63b6bbd6bd12a93c42da3))
+
 ## [0.63.0] — 2026-12-30
 
 ### Other
@@ -2650,15 +2663,6 @@ messages on every release. The format is loosely based on
 
 ### 🐛 Bug Fixes
 - Fix RabbitMQ crash-looping after a restart and Meilisearch never starting ([7e188c9](https://github.com/sislelabs/kuso/commit/7e188c9ae7e101ab53f972425bab8e77ffd48b91))
-
-## [0.37.0] — 2026-11-08
-
-### Other
-- Pull the sandbox's Docker Hub images through mirror.gcr.io ([89aa324](https://github.com/sislelabs/kuso/commit/89aa324649e4cd1ef57d086667c818e001675388))
-- Upgrade Prometheus to v3.16.0 ([4b3c31d](https://github.com/sislelabs/kuso/commit/4b3c31d980d314a018f750123372c55804e9ff68))
-- Upgrade buildkit to v0.34.2 and the registry to 3.1.2 ([f70521b](https://github.com/sislelabs/kuso/commit/f70521ba96d26bb49cbb0cfdf0c0609304036452))
-- Build new static services with node:22 ([c26b108](https://github.com/sislelabs/kuso/commit/c26b108616af47e5cf706bbb4d183f55be9e3870))
-- Pull S3 addon images from pgsty/minio and pgsty/mc ([49fcd84](https://github.com/sislelabs/kuso/commit/49fcd84cde80305acd9ab7c830fcd2dfbeb33a07))
 
 
 ---
