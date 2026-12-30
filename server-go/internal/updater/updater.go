@@ -120,6 +120,9 @@ type State struct {
 	NeedsUpdate    bool      `json:"needsUpdate"`
 	CanAutoUpgrade bool      `json:"canAutoUpgrade"`
 	BlockedReason  string    `json:"blockedReason,omitempty"`
+	// WaitUntil is when the release-age wait ends, set while that wait is
+	// all that keeps the update from being one click.
+	WaitUntil      time.Time `json:"waitUntil,omitzero"`
 	LastChecked    time.Time `json:"lastChecked,omitzero"`
 	LastCheckError string    `json:"lastCheckError,omitempty"`
 }
@@ -283,9 +286,10 @@ func (s *Service) pollOnce(ctx context.Context) bool {
 	s.state.Latest = tag
 	s.state.Manifest = manifest
 	s.state.NeedsUpdate = compareTags(s.Current, tag) < 0
-	can, reason := s.canAutoUpgrade(manifest)
-	s.state.CanAutoUpgrade = can
+	reason, waitUntil := s.upgradeBlock(manifest)
+	s.state.CanAutoUpgrade = reason == ""
 	s.state.BlockedReason = reason
+	s.state.WaitUntil = waitUntil
 	return true
 }
 
@@ -584,8 +588,9 @@ func defaultComponentImages(m *Manifest) {
 	}
 }
 
-// canAutoUpgrade returns whether the user can hit "Update" without
-// reading docs, plus a reason if not. The server is conservative —
+// upgradeBlock returns why the user can't hit "Update" without reading
+// docs ("" when they can), and the time the release-age wait ends when
+// that wait is the only thing in the way. The server is conservative —
 // any "destructive" migration in the chain forces manual.
 //
 // Canary gate: KUSO_UPDATE_MIN_AGE_HOURS (default 24) requires a
@@ -595,31 +600,31 @@ func defaultComponentImages(m *Manifest) {
 // installs pick up the upgrade only after canary clusters have soaked
 // it for a day. Set KUSO_UPDATE_CHANNEL=canary to bypass the gate
 // entirely.
-func (s *Service) canAutoUpgrade(m *Manifest) (bool, string) {
+func (s *Service) upgradeBlock(m *Manifest) (string, time.Time) {
 	if m == nil {
-		return false, "no manifest published for this release"
+		return "no manifest published for this release", time.Time{}
 	}
 	// Before the breaking check: it names the release to install first.
 	if reason := s.minServerBlock(m); reason != "" {
-		return false, reason
+		return reason, time.Time{}
 	}
 	if m.Breaking {
-		return false, "release marked as breaking — see release notes"
+		return "release marked as breaking — see release notes", time.Time{}
 	}
 	for _, mg := range m.CRDs.Migrations {
 		switch strings.ToLower(mg.Change) {
 		case "destructive":
-			return false, fmt.Sprintf("migration %s is destructive", mg.ID)
+			return fmt.Sprintf("migration %s is destructive", mg.ID), time.Time{}
 		case "additive", "defaulted", "renamed", "":
 			// All safe to auto-apply.
 		default:
-			return false, fmt.Sprintf("unknown migration kind %q in %s", mg.Change, mg.ID)
+			return fmt.Sprintf("unknown migration kind %q in %s", mg.Change, mg.ID), time.Time{}
 		}
 	}
 	if reason := canaryGateReason(m); reason != "" {
-		return false, reason
+		return reason, canaryGateEnds(m)
 	}
-	return true, ""
+	return "", time.Time{}
 }
 
 // canaryGateReason returns "" when the release is old enough to roll
@@ -628,14 +633,25 @@ func (s *Service) canAutoUpgrade(m *Manifest) (bool, string) {
 // pre-soak rollouts (early-adopter clusters, the operator's own
 // dogfood box). The default channel waits soakHours.
 func canaryGateReason(m *Manifest) string {
-	if getenv("KUSO_UPDATE_CHANNEL") == "canary" {
+	ends := canaryGateEnds(m)
+	if ends.IsZero() {
 		return ""
+	}
+	return fmt.Sprintf("canary window: release is %s old, need %s — set KUSO_UPDATE_CHANNEL=canary to bypass",
+		time.Since(m.PublishedAt).Round(time.Minute), time.Until(ends).Round(time.Minute))
+}
+
+// canaryGateEnds is when the release is old enough, or zero when it
+// already is.
+func canaryGateEnds(m *Manifest) time.Time {
+	if getenv("KUSO_UPDATE_CHANNEL") == "canary" {
+		return time.Time{}
 	}
 	if m.PublishedAt.IsZero() {
 		// No timestamp on the manifest — old release.json shape.
 		// Don't block (older auto-upgrades shouldn't suddenly hang
 		// because we can't tell their age).
-		return ""
+		return time.Time{}
 	}
 	soakHours := 24
 	if v := getenv("KUSO_UPDATE_MIN_AGE_HOURS"); v != "" {
@@ -643,17 +659,11 @@ func canaryGateReason(m *Manifest) string {
 			soakHours = n
 		}
 	}
-	if soakHours == 0 {
-		return ""
+	ends := m.PublishedAt.Add(time.Duration(soakHours) * time.Hour)
+	if !time.Now().Before(ends) {
+		return time.Time{}
 	}
-	soak := time.Duration(soakHours) * time.Hour
-	age := time.Since(m.PublishedAt)
-	if age < soak {
-		remaining := soak - age
-		return fmt.Sprintf("canary window: release is %s old, need %s — set KUSO_UPDATE_CHANNEL=canary to bypass",
-			age.Round(time.Minute), remaining.Round(time.Minute))
-	}
-	return ""
+	return ends
 }
 
 // minServerBlock returns why this server is too old for the release, naming

@@ -72,6 +72,8 @@ import { stagePort } from "@/components/service/overlay/settings/stagePort";
 import { classifyError } from "@/lib/error-kind";
 import { lazyTab } from "@/components/shared/lazyTab";
 import { EmptyState } from "@/components/shared/EmptyState";
+import { DeletedServiceNotice } from "./DeletedServiceNotice";
+import { binItemId } from "@/features/trash";
 import Link from "next/link";
 import { projectCanvasHref } from "./hrefs";
 import { opensInPage, setComplexTabsInPage } from "./peekPref";
@@ -528,7 +530,15 @@ export function ServiceWorkspace({
   // one 404, not five.
   const proj = useProject(project);
   const listed = service ? proj.data?.services.some((s) => s.metadata.name === `${project}-${service}`) : false;
-  const known = service && (svc.isSuccess || listed) ? service : "";
+  const binId = binItemId(svc.data?.metadata);
+  // The project stopped listing a service this page still shows: it was
+  // deleted elsewhere. Read it again to learn whether it is in the bin.
+  const unlisted = !!service && proj.isSuccess && !listed && !!svc.data && !binId;
+  const refetchService = svc.refetch;
+  useEffect(() => {
+    if (unlisted) void refetchService();
+  }, [unlisted, proj.dataUpdatedAt, refetchService]);
+  const known = service && !binId && (svc.isSuccess || listed) ? service : "";
   const drift = useDrift(project, known, envParam);
   const envs = useEnvironments(project);
   // Crons + Runs only show when the service has at least one (or the
@@ -981,6 +991,22 @@ export function ServiceWorkspace({
             </Link>
           }
         />
+      </div>
+    </div>
+  ) : binId && service ? (
+    <div ref={rootRef} tabIndex={-1} className="relative flex h-full min-h-0 flex-col outline-none">
+      {onClose ? (
+        <button
+          type="button"
+          onClick={guardedClose}
+          aria-label="Close"
+          className="absolute right-3 top-3 inline-flex h-8 w-8 items-center justify-center rounded-md text-[var(--text-tertiary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
+        >
+          <X className="h-4 w-4" />
+        </button>
+      ) : null}
+      <div className="p-6 lg:p-10">
+        <DeletedServiceNotice project={project} service={service} env={envParam} itemId={binId} page={page} />
       </div>
     </div>
   ) : (
