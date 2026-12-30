@@ -23,6 +23,11 @@ func TestCheckResources(t *testing.T) {
 		"device":               {m{"limits": m{"nvidia.com/gpu": "1"}}, ""},
 		"device without limit": {m{"requests": m{"nvidia.com/gpu": "1"}}, "resources.limits.nvidia.com/gpu"},
 		"half a device":        {m{"limits": m{"nvidia.com/gpu": "0.5"}}, "whole number"},
+		"memory in milli":      {m{"limits": m{"memory": "512m"}}, "did you mean 512Mi?"},
+		"memory request milli": {m{"requests": m{"memory": "1000m"}}, "did you mean 1000Mi?"},
+		"half a byte":          {m{"limits": m{"memory": 0.5}}, "whole number of bytes"},
+		"memory fraction":      {m{"requests": m{"memory": "0.5Gi"}, "limits": m{"memory": "1G"}}, ""},
+		"cpu in milli":         {m{"limits": m{"cpu": "512m"}}, ""},
 		"unknown section":      {m{"claims": m{}}, "only requests and limits"},
 	} {
 		err := CheckResources(tc.res)

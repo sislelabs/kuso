@@ -13,6 +13,10 @@ var (
 	cookieRE     = regexp.MustCompile(`(?i)\bcookie['"]?\s*[:=]\s*['"]?([^\s=;]+=.*)`)
 	// namedValueRE is "password: x" and { password: 'x' }.
 	namedValueRE = regexp.MustCompile(`([\w.-]+)['"]?:[ \t]+(?:'([^']+)'|"([^"]+)"|([^\s'",;)}\]]+))`)
+	// quotedPasswordRE is a quoted value straight after a password's name:
+	// password "x", ALTER ROLE app PASSWORD 'x'. Only passwords: a quoted word
+	// after "secret" or "key" is mostly a name (secret "db-conn" not found).
+	quotedPasswordRE = regexp.MustCompile(`(?i)\b[\w.-]*(?:passw|passphrase)[\w.-]*['"]?[ \t]+(?:'([^']+)'|"([^"]+)")`)
 	// proseRE is what follows the colon of a message ("secret: not found").
 	proseRE    = regexp.MustCompile(`(?i)^(?:not?|is|was|the|an?|for|in|must|cannot|can't|could|does|expired|missing|invalid|incorrect|wrong|required|failed|failure|unknown|empty|undefined|null|nil|true|false|error|unauthorized|forbidden|authentication|unable|too|value|at|string)$`)
 	passwordRE = regexp.MustCompile(`(?i)passw|passphrase|secret`)
@@ -38,7 +42,7 @@ func Log(text string) string {
 		}
 		l = maskSpans(l, commandSpans(l, logKeyValue))
 		l = maskSpans(l, namedValues(l))
-		for _, re := range []*regexp.Regexp{cookieRE, bearerRE, tokenShapeRE} {
+		for _, re := range []*regexp.Regexp{quotedPasswordRE, cookieRE, bearerRE, tokenShapeRE} {
 			l = maskGroups(l, re)
 		}
 		lines[i] = l

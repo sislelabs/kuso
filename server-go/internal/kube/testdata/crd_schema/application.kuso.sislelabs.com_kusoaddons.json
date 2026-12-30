@@ -171,6 +171,10 @@
                 ],
                 "type": "string"
               },
+              "direct": {
+                "description": "Publish the database's own address under the POOLER_* keys and run no PgBouncer. Set by the server on a single-node copy of an HA tls=require addon.",
+                "type": "boolean"
+              },
               "enabled": {
                 "default": false,
                 "type": "boolean"

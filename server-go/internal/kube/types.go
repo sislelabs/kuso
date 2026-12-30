@@ -1545,6 +1545,10 @@ type KusoAddonPooler struct {
 	MaxUserConnections int32  `json:"maxUserConnections,omitempty"`
 	MaxDbConnections   int32  `json:"maxDbConnections,omitempty"`
 	ServerTLSSslmode   string `json:"serverTLSSslmode,omitempty"`
+	// Direct publishes the database's own address under the POOLER_* keys and
+	// runs no PgBouncer. Set on a single-node copy of an HA tls=require addon:
+	// the single-node pooler has no TLS, and an empty POOLER_URL breaks the app.
+	Direct bool `json:"direct,omitempty"`
 }
 
 // KusoAddonPublicTCP is the opt-in public-TCP block on KusoAddonSpec.

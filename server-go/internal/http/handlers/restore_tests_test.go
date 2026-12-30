@@ -262,3 +262,18 @@ func TestRestoreTester_RestoresIntoACopyAndDeletesIt(t *testing.T) {
 		t.Errorf("the copy's Secret is still there")
 	}
 }
+
+func TestRestoreTestVersion(t *testing.T) {
+	for name, c := range map[string]struct {
+		spec kube.KusoAddonSpec
+		want string
+	}{
+		"own server":    {kube.KusoAddonSpec{Version: "16"}, "16"},
+		"shared server": {kube.KusoAddonSpec{Version: "15", UseInstanceAddon: "shared"}, ""},
+		"external":      {kube.KusoAddonSpec{Version: "15", External: &kube.KusoAddonExternal{SecretName: "x"}}, ""},
+	} {
+		if got := restoreTestVersion(c.spec); got != c.want {
+			t.Errorf("%s: %q, want %q", name, got, c.want)
+		}
+	}
+}

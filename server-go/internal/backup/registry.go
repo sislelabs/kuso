@@ -532,6 +532,9 @@ there() { "${CLI}" -h "${HOST}" -p 6379 --no-auth-warning "$@"; }
 info() { "$1" INFO "$2" | tr -d '\r' | sed -n "s/^$3://p"; }
 keys() { "$1" INFO keyspace | tr -d '\r' | sed -n 's/^db[0-9]*:keys=\([0-9]*\).*/\1/p' | awk '{ n += $1 } END { print n + 0 }'; }
 
+# Without the file the private server starts empty and the destination would
+# be emptied to match it.
+if [ ! -s dump.rdb ]; then echo "==> the backup file is missing; the database was NOT touched" >&2; exit 1; fi
 rm -rf appendonlydir appendonly.aof
 private_server() {
   "${SERVER}" --port 6399 --bind 127.0.0.1 --dir ` + RedisWorkDir + ` --dbfilename dump.rdb --save "" --appendonly no --aof-use-rdb-preamble no --daemonize no > server.log 2>&1 &

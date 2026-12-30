@@ -289,6 +289,7 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 	// best-effort Verify here ourselves to extract the jti for
 	// revocation; verification failure just means we skip the
 	// revocation row — the cookie clear below still happens.
+	revokeFailed := false
 	if h.DB != nil && h.Issuer != nil {
 		var bearer string
 		if hdr := r.Header.Get("Authorization"); strings.HasPrefix(hdr, "Bearer ") {
@@ -306,14 +307,21 @@ func (h *AuthHandler) Logout(w http.ResponseWriter, r *http.Request) {
 					exp = claims.ExpiresAt.Time
 				}
 				revokeCtx, revokeCancel := context.WithTimeout(r.Context(), 2*time.Second)
-				if err := h.DB.RevokeToken(revokeCtx, claims.ID, claims.UserID, "logout", exp); err != nil && h.Logger != nil {
-					h.Logger.Warn("auth: revoke on logout", "err", err, "jti", claims.ID)
+				if err := h.DB.RevokeToken(revokeCtx, claims.ID, claims.UserID, "logout", exp); err != nil {
+					revokeFailed = true
+					if h.Logger != nil {
+						h.Logger.Warn("auth: revoke on logout", "err", err, "jti", claims.ID)
+					}
 				}
 				revokeCancel()
 			}
 		}
 	}
 	auth.ClearSessionCookies(w, r)
+	if revokeFailed {
+		writeErr(w, http.StatusServiceUnavailable, "the token could not be revoked and still works; log out again")
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

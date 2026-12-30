@@ -163,6 +163,32 @@ func tlsRequireUnsupported(external bool, instanceAddon string) string {
 	return ""
 }
 
+// errPlainPooler is the answer to tls=require with the single-node pooler.
+const errPlainPooler = "tls=require can't be combined with the pooler on a single-node Postgres: that pooler takes unencrypted connections only, so POOLER_URL would not be encrypted. Leave one of them off, or use ha=true, whose pooler serves TLS"
+
+// plainPoolerWithTLS reports a tls=require addon whose pooler is the chart's
+// own PgBouncer Deployment, which has no client TLS.
+func plainPoolerWithTLS(spec kube.KusoAddonSpec) bool {
+	external := spec.External != nil && spec.External.SecretName != ""
+	return spec.TLS == "require" && spec.Pooler != nil && spec.Pooler.Enabled && !spec.Pooler.Direct && !spec.HA && !external && spec.UseInstanceAddon == ""
+}
+
+// CopyPooler is the pooler of an env's copy of src, which runs single-node
+// with pooler p and tls. A source whose pooled path is encrypted (HA) does not
+// turn into a copy with a plaintext one: the copy's POOLER_URL names the
+// database itself. A source that already has the plaintext pooler keeps it.
+func CopyPooler(src kube.KusoAddonSpec, tls string, p *kube.KusoAddonPooler) *kube.KusoAddonPooler {
+	if p == nil {
+		return nil
+	}
+	out := *p
+	copied := kube.KusoAddonSpec{TLS: tls, Pooler: &out, UseInstanceAddon: src.UseInstanceAddon}
+	if plainPoolerWithTLS(copied) && !plainPoolerWithTLS(src) {
+		out.Direct = true
+	}
+	return &out
+}
+
 // SupportedKinds are the addon kinds the kusoaddon chart can deploy. Keep
 // in sync with $supported in
 // operator/helm-charts/kusoaddon/templates/unsupported.yaml.
@@ -506,6 +532,8 @@ func (s *Service) ReferenceableConnSecrets(ctx context.Context, project string) 
 // quoting in DDL we execute as superuser, and no real addon needs them.
 var pgIdentRe = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_$]{0,62}$`)
 
+var drillDatabaseRe = regexp.MustCompile(`^kuso_drill_[0-9]{10}$`)
+
 var s3BucketRe = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 
 // validDatabaseName gates KusoAddon.spec.database. Empty is allowed —
@@ -603,6 +631,11 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 		return nil, fmt.Errorf("%w: database must be a valid Postgres identifier "+
 			"(letter or underscore, then letters/digits/underscore/$, max 63 chars)", ErrInvalid)
 	}
+	// The backup job drops a day-old database of this name as the leftover of
+	// a killed restore drill, and never dumps one.
+	if len(req.ExtraLabels) == 0 && drillDatabaseRe.MatchString(req.Database) {
+		return nil, fmt.Errorf("%w: database %q is a name kuso uses for restore drills; pick another", ErrInvalid, req.Database)
+	}
 	// For s3 the field is the bucket name, which reaches the MinIO init
 	// shell and IAM policy JSON (K8S-10/A14). `$` and upper case pass the
 	// Postgres rule but are not valid bucket names.
@@ -671,6 +704,10 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 		if msg := tlsRequireUnsupported(isExternal, req.UseInstanceAddon); msg != "" {
 			return nil, fmt.Errorf("%w: %s", ErrInvalid, msg)
 		}
+	}
+	// An env's copy keeps what its source has (CopyPooler).
+	if len(req.ExtraLabels) == 0 && !isExternal && plainPoolerWithTLS(kube.KusoAddonSpec{TLS: req.TLS, Pooler: req.Pooler, HA: req.HA, UseInstanceAddon: req.UseInstanceAddon}) {
+		return nil, fmt.Errorf("%w: %s", ErrInvalid, errPlainPooler)
 	}
 	if err := checkSyncReplication(req.SyncReplication, req.Kind, req.HA && !isExternal && req.UseInstanceAddon == ""); err != nil {
 		return nil, err
@@ -2730,6 +2767,16 @@ func (s *Service) deleteS3CredentialSecrets(ctx context.Context, ns, addonFQN st
 			errs = append(errs, fmt.Errorf("delete Secret %s: %w", name, err))
 		}
 	}
+	// The Postgres server certificate and its key (tls: require). The chart
+	// keeps it through an uninstall and gives it no role label.
+	tlsName := addonFQN + "-tls"
+	sec, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, tlsName, metav1.GetOptions{})
+	if err == nil && sec.Type == corev1.SecretTypeTLS && sec.Labels["app.kubernetes.io/name"] == "kusoaddon" && sec.Labels["app.kubernetes.io/instance"] == addonFQN {
+		err = s.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, tlsName, metav1.DeleteOptions{})
+	}
+	if err != nil && !apierrors.IsNotFound(err) {
+		errs = append(errs, fmt.Errorf("delete Secret %s: %w", tlsName, err))
+	}
 	return errors.Join(errs...)
 }
 
@@ -2777,6 +2824,7 @@ func (s *Service) updateMutation(ctx context.Context, ns, project, name string, 
 		if !addonOwnedByProject(addon, project) {
 			return fmt.Errorf("%w: addon %s/%s", ErrNotFound, project, name)
 		}
+		plainPoolerBefore := plainPoolerWithTLS(addon.Spec)
 		// Version is IMMUTABLE on a live addon (docs/EDIT_SAFETY.md:
 		// version = "treat as new addon"). For data-dir-versioned engines
 		// (postgres/mysql/mongodb) the on-disk data directory is tagged with
@@ -2929,6 +2977,10 @@ func (s *Service) updateMutation(ctx context.Context, ns, project, name string, 
 					}
 				}
 			}
+		}
+		// An addon that already has both keeps taking other changes.
+		if !plainPoolerBefore && plainPoolerWithTLS(addon.Spec) {
+			return fmt.Errorf("%w: %s", ErrInvalid, errPlainPooler)
 		}
 		return nil
 	}

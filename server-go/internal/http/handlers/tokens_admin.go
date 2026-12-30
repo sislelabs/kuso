@@ -123,6 +123,10 @@ func (h *TokensAdminHandler) IssueForUser(w http.ResponseWriter, r *http.Request
 		}
 		return
 	}
+	if !user.IsActive {
+		writeErr(w, http.StatusConflict, "this account is deactivated; reactivate it before issuing a token")
+		return
+	}
 	scope, ok := requestedTokenScope(ctx, w, h.DB, user.ID, req)
 	if !ok {
 		return

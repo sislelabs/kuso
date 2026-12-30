@@ -213,3 +213,32 @@ func TestEnsurePRAddons_CloneFollowsSourceAppRole(t *testing.T) {
 		}
 	}
 }
+
+// A preview copy runs single-node, where the pooler has no TLS: an HA
+// tls=require source's copy publishes the database itself as POOLER_URL.
+func TestEnsureEnvAddons_CloneOfHATLSPoolerKeepsThePooledPathEncrypted(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		ha, direct bool
+	}{
+		"ha source":                    {true, true},
+		"source already has plaintext": {false, false},
+	} {
+		src := addonCR("alpha", "pg", "postgres")
+		src.Spec.TLS, src.Spec.HA, src.Spec.Version = "require", c.ha, "17"
+		src.Spec.Pooler = &kube.KusoAddonPooler{Enabled: true, PoolSize: 7}
+		cl, dyn := newTestCloner(t, "alpha", src)
+		if _, err := cl.EnsureEnvAddons(context.Background(), "alpha", "preview-pr-37", EnvAddonOpts{
+			Kinds: []string{"postgres"}, NameSuffix: "-pr-37", PreviewPR: "37",
+		}); err != nil {
+			t.Fatalf("%s: EnsureEnvAddons: %v", name, err)
+		}
+		clone := getAddon(t, dyn, "alpha-pg-pr-37")
+		if clone == nil {
+			t.Fatalf("%s: clone not created", name)
+		}
+		if p := clone.Spec.Pooler; p == nil || !p.Enabled || p.PoolSize != 7 || p.Direct != c.direct || clone.Spec.TLS != "require" || clone.Spec.HA {
+			t.Errorf("%s: clone tls=%q ha=%v pooler=%+v, want direct=%v", name, clone.Spec.TLS, clone.Spec.HA, p, c.direct)
+		}
+	}
+}

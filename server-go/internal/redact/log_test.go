@@ -13,6 +13,9 @@ func TestLog_MasksCredentials(t *testing.T) {
 		`{"level":"error","password":"hunter22"}`,
 		`{ user: 'app', password: 'hunter22' }`,
 		`password: hunter22`,
+		`password "hunter22"`,
+		`ALTER ROLE app WITH PASSWORD 'hunter22';`,
+		`db.password 'hunter22' rejected`,
 		`password: correcthunter22horse`,
 		`db_pwd: 'hunter22'`,
 		`{ apiKey: "hunter22", ok: true }`,
@@ -51,6 +54,9 @@ func TestLog_MasksPlainPasswordsAndNumbers(t *testing.T) {
 func TestLog_KeepsProseAndStackFrames(t *testing.T) {
 	t.Parallel()
 	for _, line := range []string{
+		`secret "db-conn" not found`,
+		`password authentication failed for user "app"`,
+		`the password for "app" has expired`,
 		`FATAL: password authentication failed for user "app"`,
 		`SyntaxError: Unexpected token < in JSON at position 0`,
 		`JsonWebTokenError: invalid token at verify`,

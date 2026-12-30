@@ -255,3 +255,29 @@ func TestLogout_NeverExpireTokenStaysRevoked(t *testing.T) {
 		t.Fatalf("revocation for a never-expire token expires at %s; the prune will drop it", exp)
 	}
 }
+
+func TestLogout_SaysSoWhenTheTokenWasNotRevoked(t *testing.T) {
+	d := openHandlerTestDB(t)
+	iss, err := auth.NewIssuer("test-secret", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	tok, err := iss.Sign(auth.Claims{UserID: "u-logout-fails"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &handlers.AuthHandler{DB: d, Issuer: iss}
+	gone, cancel := context.WithCancel(context.Background())
+	cancel() // the revocation write fails
+	req := httptest.NewRequest(http.MethodPost, "/api/auth/logout", nil).WithContext(gone)
+	req.Header.Set("Authorization", "Bearer "+tok)
+	rec := httptest.NewRecorder()
+	h.Logout(rec, req)
+
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Errorf("logout whose revocation failed answered %d, want 503", rec.Code)
+	}
+	if len(rec.Result().Cookies()) == 0 {
+		t.Error("the session cookie was not cleared")
+	}
+}

@@ -30,7 +30,7 @@ pod restart to re-render — rare, operator-driven, acceptable.
    instance pooler. external + ha still bypass (ha uses a CNPG Pooler).
 */ -}}
 {{- $externalPooled := and .Values.external .Values.pooler .Values.pooler.externalBackend -}}
-{{- if and (eq .Values.kind "postgres") .Values.pooler .Values.pooler.enabled (not .Values.ha) (or (not .Values.external) $externalPooled) (or (not .Values.useInstanceAddon) (and .Values.pooler.instancePooler)) -}}
+{{- if and (eq .Values.kind "postgres") .Values.pooler .Values.pooler.enabled (not .Values.pooler.direct) (not .Values.ha) (or (not .Values.external) $externalPooled) (or (not .Values.useInstanceAddon) (and .Values.pooler.instancePooler)) -}}
 {{- $authQuery := eq (default "" .Values.pooler.authMode) "query" -}}
 {{- $name := include "kusoaddon.fullname" . -}}
 {{- $poolerName := printf "%s-pooler" $name -}}
