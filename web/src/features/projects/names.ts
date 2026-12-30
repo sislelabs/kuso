@@ -1,8 +1,8 @@
 import { ApiError } from "@/lib/api-client";
 
 // Mirrors reservedRouteNames in server-go/internal/projects/projects_ops.go.
-// "summary" and "pulse" are reserved for the API (/api/projects/summary,
-// /api/projects/pulse), not a route.
+// "summary", "pulse" and "import" are reserved for the API
+// (/api/projects/summary, /pulse, /import), not a route.
 export const RESERVED_PROJECT_NAMES = new Set([
   "new",
   "projects",
@@ -14,13 +14,18 @@ export const RESERVED_PROJECT_NAMES = new Set([
   "invite",
   "summary",
   "pulse",
+  "import",
 ]);
 
-// Mirrors validateProjectName (≤40 chars, RFC 1123 label) and the
+// A new project name stops here so a 10-character service name still fits
+// helm's 53 ("<project>-<service>-production"). Older, longer projects stay.
+const MAX_PROJECT_NAME = 31;
+
+// Mirrors validateProjectName (≤31 chars, RFC 1123 label) and the
 // reserved "kuso-" prefix. Returns null when the server would accept it.
 export function projectNameError(name: string): string | null {
   if (!name) return "Project name is required.";
-  if (name.length > 40) return "Project names are at most 40 characters.";
+  if (name.length > MAX_PROJECT_NAME) return `Project names are at most ${MAX_PROJECT_NAME} characters (this is ${name.length}).`;
   if (!/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(name)) {
     return "Lowercase letters, digits, and dashes only; must start and end with a letter or digit.";
   }
@@ -33,7 +38,7 @@ export function projectNameError(name: string): string | null {
 }
 
 // projectSlugFromRepo derives a project name the server will accept from
-// a repo name: ≤40 chars, starts with a letter, no reserved name or
+// a repo name: ≤31 chars, starts with a letter, no reserved name or
 // "kuso-" prefix, and not one of `taken` (adds -2, -3, …). The onboarding
 // wizard has no rename field, so an invalid slug used to strand the user.
 export function projectSlugFromRepo(repo: string, taken: ReadonlySet<string> = new Set()): string {
@@ -47,10 +52,10 @@ export function projectSlugFromRepo(repo: string, taken: ReadonlySet<string> = n
   if (/^[0-9]/.test(base)) base = `app-${base}`;
   if (RESERVED_PROJECT_NAMES.has(base) || base === "kuso") base = `${base}-app`;
   const fit = (s: string, max: number) => s.slice(0, max).replace(/-+$/, "");
-  let slug = fit(base, 40);
+  let slug = fit(base, MAX_PROJECT_NAME);
   for (let n = 2; taken.has(slug); n++) {
     const suffix = `-${n}`;
-    slug = fit(base, 40 - suffix.length) + suffix;
+    slug = fit(base, MAX_PROJECT_NAME - suffix.length) + suffix;
   }
   return slug;
 }

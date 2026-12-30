@@ -40,6 +40,21 @@ export function binnedItem(res: unknown): BinnedItem | null {
   return { id: it.id, project: it.project, purgeAt: it.purgeAt };
 }
 
+// usedByText reads who still holds a deleted service's address out of a
+// delete answer (references: [{kind, name, vars}]): "service web (API_URL),
+// cron ping (url)", or "" when nobody does or the server doesn't say.
+export function usedByText(res: unknown): string {
+  if (typeof res !== "object" || res === null || !("references" in res) || !Array.isArray(res.references)) return "";
+  return res.references
+    .flatMap((ref: unknown) => {
+      if (typeof ref !== "object" || ref === null || !("name" in ref) || typeof ref.name !== "string") return [];
+      const kind = "kind" in ref && typeof ref.kind === "string" ? `${ref.kind} ` : "";
+      const vars = "vars" in ref && Array.isArray(ref.vars) ? ref.vars.filter((v): v is string => typeof v === "string") : [];
+      return [`${kind}${ref.name}${vars.length ? ` (${vars.join(", ")})` : ""}`];
+    })
+    .join(", ");
+}
+
 export const trashQueryKey =(project: string) => ["projects", project, "trash"] as const;
 export const allTrashQueryKey = ["trash"] as const;
 

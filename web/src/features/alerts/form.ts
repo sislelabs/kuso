@@ -89,8 +89,8 @@ export const ALERT_KINDS: Record<AlertKind, KindMeta> = {
     threshold: { label: "Threshold (matches)", field: "thresholdInt", placeholder: "1" },
     minRequests: false,
     window: true,
-    scope: "project",
-    help: "Counts log lines containing the query.",
+    scope: "env",
+    help: "Counts log lines containing the query. Without an environment it counts production's lines only.",
   },
   node_cpu: {
     label: "Node CPU",
@@ -184,6 +184,9 @@ export function buildCreateBody(s: RuleFormState, opts: { projectRequired?: bool
     const env = meta.scope === "env" ? s.env.trim() : "";
     if (opts.projectRequired && !project) {
       return { ok: false, error: "Pick a project" };
+    }
+    if (s.kind === "healthcheck_failing" && env && env !== "production") {
+      return { ok: false, error: "Uptime checks only watch production. Clear the environment." };
     }
     if ((service || env) && !project && meta.scope === "env") {
       return { ok: false, error: "Service and env scoping need a project" };
