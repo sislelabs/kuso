@@ -31,6 +31,7 @@ class Nats:
             "auth_token": os.environ["NATS_TOKEN"], "verbose": False, "pedantic": False, "headers": True,
             "no_responders": True, "lang": "python", "version": "kuso", "protocol": 1}).encode() + b"\r\nPING\r\n")
         self.sid = 0
+        self.early = []  # messages that overtook the reply api() waited for
         while True:
             line = self.r.readline()
             if line.startswith(b"-ERR") or not line:
@@ -49,6 +50,10 @@ class Nats:
 
     def next(self):
         """The next message: (reply subject, headers, body)."""
+        return (self.early.pop(0) if self.early else self.read())[1:]
+
+    def read(self):
+        """The next message off the wire: (subscription, reply subject, headers, body)."""
         while True:
             line = self.r.readline()
             if not line:
@@ -65,12 +70,15 @@ class Nats:
                 data = self.r.read(total + 2)[:-2]
                 if len(data) != total:
                     raise RuntimeError("the server closed the connection")
-                return reply, data[:head].decode(), data[head:]
+                return int(args[1]), reply, data[:head].decode(), data[head:]
 
     def api(self, subject, body=None):
         inbox = self.subscribe()
         self.publish("$JS.API." + subject, json.dumps(body).encode() if body is not None else b"", inbox)
-        _, head, data = self.next()
+        # A snapshot's first chunks can arrive before the reply to its request.
+        while (msg := self.read())[0] != self.sid:
+            self.early.append(msg)
+        _, _, head, data = msg
         self.sock.sendall(f"UNSUB {self.sid}\r\n".encode())
         if head.startswith("NATS/1.0 503"):
             raise RuntimeError("JetStream does not answer")
