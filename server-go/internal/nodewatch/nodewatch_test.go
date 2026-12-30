@@ -223,7 +223,7 @@ func TestTickPlannedRebootAndCordonWording(t *testing.T) {
 		var got []notify.Event
 		d := notify.New(nil, slogDiscard(), 0)
 		d.SetEventHook(func(e notify.Event) { got = append(got, e) })
-		w := &Watcher{Kube: &kube.Client{Clientset: kubefake.NewSimpleClientset(n)}, Notify: d, Logger: slogDiscard()}
+		w := &Watcher{Kube: &kube.Client{Clientset: kubefake.NewSimpleClientset(n, readyNode("other", false, nil))}, Notify: d, Logger: slogDiscard()}
 		w.notReadySince = map[string]time.Time{}
 		w.alerted = map[string]struct{}{}
 		w.tick(context.Background())
@@ -244,6 +244,52 @@ func TestTickPlannedRebootAndCordonWording(t *testing.T) {
 	got = run(notReadyNode("worker", false, plain))
 	if len(got) != 1 || !strings.Contains(got[0].Description, "auto-cordoned") {
 		t.Errorf("unplanned outage: %+v, want one auto-cordoned page", got)
+	}
+}
+
+// A cordon on the only node that can take pods outlives the outage: if the
+// kuso-server pod is replaced meanwhile, its replacement cannot be scheduled,
+// and nothing else lifts the cordon. Page, but leave the node schedulable.
+func TestTickDoesNotCordonWithoutAnotherNode(t *testing.T) {
+	t.Parallel()
+	down := func() *corev1.Node {
+		return notReadyNode("worker", false, map[string]string{
+			NotReadySinceAnnotation: time.Now().Add(-10 * time.Minute).UTC().Format(time.RFC3339),
+		})
+	}
+	for name, tc := range map[string]struct {
+		others     []runtime.Object
+		wantCordon bool
+	}{
+		"only node":              {nil, false},
+		"other node is cordoned": {[]runtime.Object{readyNode("other", true, nil)}, false},
+		"other node has room":    {[]runtime.Object{readyNode("other", false, nil)}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			var got []notify.Event
+			d := notify.New(nil, slogDiscard(), 0)
+			d.SetEventHook(func(e notify.Event) { got = append(got, e) })
+			cs := kubefake.NewSimpleClientset(append(tc.others, down())...)
+			w := &Watcher{Kube: &kube.Client{Clientset: cs}, Notify: d, Logger: slogDiscard()}
+			w.notReadySince = map[string]time.Time{}
+			w.alerted = map[string]struct{}{}
+			w.tick(context.Background())
+
+			node, err := cs.CoreV1().Nodes().Get(context.Background(), "worker", metav1.GetOptions{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if node.Spec.Unschedulable != tc.wantCordon || (node.Annotations[CordonAnnotation] == "true") != tc.wantCordon {
+				t.Errorf("unschedulable=%v marker=%q, want cordoned=%v", node.Spec.Unschedulable, node.Annotations[CordonAnnotation], tc.wantCordon)
+			}
+			if len(got) != 1 {
+				t.Fatalf("%d pages, want 1", len(got))
+			}
+			if strings.Contains(got[0].Description, "auto-cordoned") != tc.wantCordon {
+				t.Errorf("page says %q", got[0].Description)
+			}
+		})
 	}
 }
 
