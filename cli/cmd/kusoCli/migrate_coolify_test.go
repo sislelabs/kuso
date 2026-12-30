@@ -5,7 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -24,7 +27,8 @@ type fakeMigrationTarget struct {
 	created  []string
 	existing map[string]string
 	addons   []kusoApi.CreateAddonRequest
-	noAddons bool // every addon create fails
+	noAddons bool     // every addon create fails
+	placed   []string // <kuso project>/<service or addon> of every create
 }
 
 func newFakeMigrationTarget(t *testing.T, existing map[string]string) (*fakeMigrationTarget, *coolify.Client) {
@@ -43,6 +47,7 @@ func newFakeMigrationTarget(t *testing.T, existing map[string]string) (*fakeMigr
 			var req kusoApi.CreateAddonRequest
 			_ = json.NewDecoder(r.Body).Decode(&req)
 			f.addons = append(f.addons, req)
+			f.placed = append(f.placed, strings.Split(p, "/")[3]+"/"+req.Name)
 			if f.noAddons {
 				w.WriteHeader(400)
 				return
@@ -52,12 +57,18 @@ func newFakeMigrationTarget(t *testing.T, existing map[string]string) (*fakeMigr
 		case r.Method == http.MethodPost && strings.HasSuffix(p, "/services"):
 			var req struct{ Name string }
 			_ = json.NewDecoder(r.Body).Decode(&req)
-			if _, ok := f.existing[req.Name]; ok {
+			// existing is keyed by service name for project shop.
+			key := req.Name
+			if project := strings.Split(p, "/")[3]; project != "shop" {
+				key = project + "/" + req.Name
+			}
+			if _, ok := f.existing[key]; ok {
 				w.WriteHeader(409)
 				_, _ = io.WriteString(w, `{"error":"exists"}`)
 				return
 			}
-			f.existing[req.Name] = "(created)"
+			f.existing[key] = "(created)"
+			f.placed = append(f.placed, strings.Split(p, "/")[3]+"/"+req.Name)
 			f.created = append(f.created, req.Name)
 			w.WriteHeader(201)
 			_, _ = io.WriteString(w, "{}")
@@ -68,7 +79,10 @@ func newFakeMigrationTarget(t *testing.T, existing map[string]string) (*fakeMigr
 		case r.Method == http.MethodPut && strings.Contains(p, "/env-vars/"):
 			var req struct{ Value string }
 			_ = json.NewDecoder(r.Body).Decode(&req)
-			svc := strings.Split(strings.TrimPrefix(p, "/api/projects/shop/services/"), "/")[0]
+			svc := strings.Split(p, "/")[5]
+			if project := strings.Split(p, "/")[3]; project != "shop" {
+				svc = project + "/" + svc
+			}
 			f.envOn[svc] = append(f.envOn[svc], req.Value)
 			_, _ = io.WriteString(w, "{}")
 		default:
@@ -280,5 +294,58 @@ func TestApplyMigration_RerunAtRepoRootAndImageOnlyProject(t *testing.T) {
 		App: &coolify.Application{UUID: "img", GitRepository: "coollabsio/coolify", BuildPack: "dockerimage", DockerRegistryImageName: "nginx", PortsExposes: "80"}}
 	if stats := applyItems(t, c, []coolify.Item{img}); stats.failed != 0 || len(f.envOn["nginx"]) != 1 {
 		t.Errorf("image-only project: %+v, env on %v", stats, f.envOn)
+	}
+}
+
+// Coolify's production and staging copies of an app landed in one kuso
+// project: staging became a second production service there and mounted
+// production's database Secret.
+func TestMigrateCoolify_AStagingEnvironmentGetsItsOwnProject(t *testing.T) {
+	f, _ := newFakeMigrationTarget(t, map[string]string{})
+	routes := map[string]string{
+		"/api/v1/version":     `"4.0.0"`,
+		"/api/v1/projects":    `[{"id":2,"uuid":"p2","name":"shop","environments":[]}]`,
+		"/api/v1/projects/p2": `{"id":2,"uuid":"p2","name":"shop","environments":[{"id":20,"name":"production"},{"id":21,"name":"staging"}]}`,
+		"/api/v1/applications": `[
+			{"uuid":"a1","name":"web","build_pack":"nixpacks","git_repository":"acme/web","git_branch":"main","ports_exposes":"3000","environment_id":20},
+			{"uuid":"a2","name":"web","build_pack":"nixpacks","git_repository":"acme/web","git_branch":"staging","ports_exposes":"3000","environment_id":21}]`,
+		"/api/v1/services": `[]`,
+		"/api/v1/databases": `[
+			{"uuid":"pgprod","name":"pgprod","database_type":"standalone-postgresql","image":"postgres:16","environment_id":20},
+			{"uuid":"pgstg","name":"pgstg","database_type":"standalone-postgresql","image":"postgres:16","environment_id":21}]`,
+		"/api/v1/applications/a1/envs": `[{"key":"WHO","value":"prod","is_runtime":true}]`,
+		"/api/v1/applications/a2/envs": `[{"key":"WHO","value":"staging","is_runtime":true}]`,
+	}
+	cool := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, ok := routes[r.URL.Path]
+		if !ok {
+			body = `[]`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, body)
+	}))
+	t.Cleanup(cool.Close)
+
+	out := t.TempDir()
+	migrateCoolifyURL, migrateCoolifyToken, migrateApply, migrateOutDir = cool.URL, "tok", true, out
+	t.Cleanup(func() { migrateCoolifyURL, migrateCoolifyToken, migrateApply, migrateOutDir = "", "", false, "" })
+	migrateCoolifyCmd.SetContext(t.Context())
+	if err := migrateCoolifyCmd.RunE(migrateCoolifyCmd, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	slices.Sort(f.placed)
+	if want := []string{"shop-staging/pgstg", "shop-staging/web", "shop/pgprod", "shop/web"}; !slices.Equal(f.placed, want) {
+		t.Errorf("created %v, want %v", f.placed, want)
+	}
+	if prod, stg := f.envOn["web"], f.envOn["shop-staging/web"]; !slices.Equal(prod, []string{"prod"}) || !slices.Equal(stg, []string{"staging"}) {
+		t.Errorf("variables: production's web %v, staging's web %v", prod, stg)
+	}
+	report, err := os.ReadFile(filepath.Join(out, "REPORT.md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(report), "| shop | staging | `shop-staging` | 2 |") {
+		t.Errorf("the report does not say staging was kept apart:\n%s", report)
 	}
 }
