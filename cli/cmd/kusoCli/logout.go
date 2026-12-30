@@ -35,7 +35,11 @@ func logout(name string) error {
 	if _, ok := saved.byName[name]; !ok {
 		return fmt.Errorf("instance %q not found", name)
 	}
-	removed, err := deleteToken(name)
+	var removed bool
+	err := changeSavedConfig(func() (err error) {
+		removed, err = deleteToken(name)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("remove token: %w", err)
 	}

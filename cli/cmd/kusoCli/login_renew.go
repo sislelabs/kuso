@@ -62,10 +62,7 @@ func renewSavedLogin(instance, tok string, now time.Time) string {
 		fmt.Fprintln(os.Stderr, "kuso: could not renew your login: the server sent no token")
 		return tok
 	}
-	// Re-read first so a login to another instance since this process
-	// started isn't overwritten.
-	loadCredentials()
-	if err := saveToken(instance, out.AccessToken); err != nil {
+	if err := changeSavedConfig(func() error { return saveToken(instance, out.AccessToken) }); err != nil {
 		fmt.Fprintf(os.Stderr, "kuso: renewed your login but could not save it (%v); the old one works until %s\n", err, exp.UTC().Format(time.RFC3339))
 	}
 	return out.AccessToken

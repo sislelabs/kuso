@@ -255,11 +255,19 @@ func persistToken(token string) error {
 	} else if resp.StatusCode() >= 200 && resp.StatusCode() < 300 {
 		verified = true
 	}
-	if err := saveToken(saved.selected, token); err != nil {
-		return fmt.Errorf("save token: %w", err)
-	}
-	if err := saveInstances(); err != nil {
-		return fmt.Errorf("save config: %w", err)
+	name, inst := saved.selected, saved.current()
+	if err := changeSavedConfig(func() error {
+		saved.byName[name] = inst
+		saved.selected = name
+		if err := saveToken(name, token); err != nil {
+			return fmt.Errorf("save token: %w", err)
+		}
+		if err := saveInstances(); err != nil {
+			return fmt.Errorf("save config: %w", err)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	if verified {
 		fmt.Fprintln(os.Stderr, "Login successful.")
