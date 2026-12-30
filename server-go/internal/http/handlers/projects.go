@@ -2380,7 +2380,10 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 			out[i].EnvOnly = true
 		}
 		if err == nil && envConfined(ctx, project) {
-			out = maskCopiedFromProduction(out, h.Svc.ProductionCopiedKeys(ctx, project, svc, envName))
+			var copied map[string]bool
+			if copied, err = h.Svc.ProductionCopiedKeys(ctx, project, svc, envName); err == nil {
+				out = maskCopiedFromProduction(out, copied)
+			}
 		}
 		// An env group's copy of the service runs only that environment,
 		// so its own list is what the environment runs with.
@@ -2391,9 +2394,13 @@ func (h *ProjectsHandler) GetEnv(w http.ResponseWriter, r *http.Request) {
 			}
 			var base []projects.EnvVar
 			if base, err = get(ctx, project, svc); err == nil {
+				var copied map[string]bool
 				if envConfined(ctx, project) {
-					base = maskCopiedFromProduction(base, h.Svc.ProductionCopiedKeys(ctx, project, svc, envName))
+					copied, err = h.Svc.ProductionCopiedKeys(ctx, project, svc, envName)
+					base = maskCopiedFromProduction(base, copied)
 				}
+			}
+			if err == nil {
 				out = withOverrides(base, out)
 				copyOf = svc
 			}

@@ -121,7 +121,9 @@ func (s *Service) ResolveEnv(ctx context.Context, project, service, envName stri
 		if allowed, err = s.limitOrigins(ctx, project, ns, env, limit); err != nil {
 			return nil, err
 		}
-		copySecrets, copied = s.productionCopies(ctx, ns, project, env)
+		if copySecrets, copied, err = s.productionCopies(ctx, ns, project, env); err != nil {
+			return nil, err
+		}
 	}
 	for _, v := range vals {
 		ok := !(copied[v.Name] && slices.ContainsFunc(copySecrets, func(n string) bool { return v.origins[n] }))
@@ -214,55 +216,65 @@ func (s *Service) limitOrigins(ctx context.Context, project, ns string, env *kub
 // Secrets that still hold the value production's service has: environment
 // create copies them, and kuso keeps no record of which were changed since,
 // so a value equal to production's is treated as production's. Nil for an
-// environment that holds no such copy.
-func (s *Service) ProductionCopiedKeys(ctx context.Context, project, service, envName string) map[string]bool {
+// environment that holds no such copy. An error means it could not be told,
+// and the caller must not show the values.
+func (s *Service) ProductionCopiedKeys(ctx context.Context, project, service, envName string) (map[string]bool, error) {
 	env, ns, err := s.accessEnv(ctx, project, service, envName)
 	if err != nil {
-		return nil
+		return nil, err
 	}
-	_, keys := s.productionCopies(ctx, ns, project, env)
-	return keys
+	_, keys, err := s.productionCopies(ctx, ns, project, env)
+	return keys, err
 }
 
 // productionCopies returns env's Secrets that were made from production's,
 // and their keys that still hold production's value.
-func (s *Service) productionCopies(ctx context.Context, ns, project string, env *kube.KusoEnvironment) ([]string, map[string]bool) {
-	copies, prodSecret := s.copiedSecrets(ctx, ns, project, env)
-	if len(copies) == 0 {
-		return nil, nil
+func (s *Service) productionCopies(ctx context.Context, ns, project string, env *kube.KusoEnvironment) ([]string, map[string]bool, error) {
+	copies, prodSecret, err := s.copiedSecrets(ctx, ns, project, env)
+	if err != nil || len(copies) == 0 {
+		return nil, nil, err
 	}
-	prod := s.readSecretData(ctx, ns, project, prodSecret)
+	read := s.secretReader(ctx, ns, project)
+	prod, err := read(prodSecret)
+	if err != nil {
+		return nil, nil, err
+	}
 	out := map[string]bool{}
 	for _, name := range copies {
-		for k, v := range s.readSecretData(ctx, ns, project, name) {
+		data, err := read(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		for k, v := range data {
 			if pv, ok := prod[k]; ok && v != "" && v == pv {
 				out[k] = true
 			}
 		}
 	}
-	return copies, out
+	return copies, out, nil
 }
 
 // copiedSecrets names env's own Secrets that hold a copy of the service's,
 // and the Secret they were copied from: an env that lists its Secrets, or
 // the env of a service copied for its group.
-func (s *Service) copiedSecrets(ctx context.Context, ns, project string, env *kube.KusoEnvironment) ([]string, string) {
-	env, err := s.Kube.WithOwnedSecrets(ctx, ns, project, env)
+func (s *Service) copiedSecrets(ctx context.Context, ns, project string, env *kube.KusoEnvironment) ([]string, string, error) {
+	owned, err := s.Kube.WithOwnedSecrets(ctx, ns, project, env)
 	if err != nil {
-		return nil, ""
+		return nil, "", fmt.Errorf("read the secrets of %s: %w", env.Name, err)
 	}
+	env = owned
 	if _, listed := env.Annotations[kube.AnnManagedSecrets]; listed && !isProductionEnv(env) {
-		return kube.EnvOwnSecrets(project, env), kube.ServiceSecretName(project, shortServiceName(project, env.Spec.Service))
+		return kube.EnvOwnSecrets(project, env), kube.ServiceSecretName(project, shortServiceName(project, env.Spec.Service)), nil
 	}
 	svc, err := s.Kube.GetOwnedService(ctx, ns, project, env.Spec.Service)
 	if err != nil {
-		return nil, ""
+		return nil, "", fmt.Errorf("read service %s: %w", env.Spec.Service, err)
 	}
 	src := svc.Annotations[kube.AnnEnvGroupSource]
 	if g := svc.Labels[labelEnv]; src == "" || g == "" || g == "production" {
-		return nil, ""
+		return nil, "", nil
 	}
-	return []string{kube.ServiceSecretName(project, shortServiceName(project, svc.Name))}, kube.ServiceSecretName(project, shortServiceName(project, src))
+	return []string{kube.ServiceSecretName(project, shortServiceName(project, svc.Name))}, kube.ServiceSecretName(project, shortServiceName(project, src)), nil
 }
 
 // secretReader reads Secrets of ns once each, without the keys no tenant
