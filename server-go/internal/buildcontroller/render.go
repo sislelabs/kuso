@@ -353,6 +353,12 @@ func renderCloneContainer(buildName string, b *kube.KusoBuild) corev1.Container 
 		if b.Spec.Repo != nil && b.Annotations[builds.AnnPreviewEnv] == "" && b.Annotations[builds.AnnPreviewPR] == "" {
 			submoduleRepos = kube.SubmodulePaths(repoURL, b.Spec.Repo.PrivateSubmodules)
 		}
+		// A GitHub App token never travels in the clear. A token the user
+		// stored for an http:// host goes where they pointed it.
+		scheme := "https"
+		if b.Spec.GithubInstallationID == 0 && strings.HasPrefix(strings.ToLower(repoURL), "http://") {
+			scheme = "http"
+		}
 		cloneCmd = fmt.Sprintf(`
 if [ -z "$KUSO_GIT_TOKEN" ]; then
   echo "ERROR: KUSO_GIT_TOKEN must be set for private repos"
@@ -360,10 +366,10 @@ if [ -z "$KUSO_GIT_TOKEN" ]; then
 fi
 URL=%s
 BRANCH=%s
-SCHEME=https
+SCHEME=%s
 case "$KUSO_GIT_USER,$URL" in ?*,http://*) SCHEME=http ;; esac
 AUTH_URL="$SCHEME://${KUSO_GIT_USER:-%s}:${KUSO_GIT_TOKEN}@$(echo "$URL" | sed -E 's|^https?://||')"
-`, shellQuote(repoURL), shellQuote(branch), userinfo)
+`, shellQuote(repoURL), shellQuote(branch), scheme, userinfo)
 	} else {
 		cloneCmd = fmt.Sprintf(`
 BRANCH=%s

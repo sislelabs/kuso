@@ -1,6 +1,8 @@
 package buildcontroller
 
 import (
+	"os"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -1023,3 +1025,37 @@ func TestRenderJobPrivateRepoCloneAuth(t *testing.T) {
 }
 
 const testBuildkitHost = "tcp://10.42.0.9:1234"
+
+// deploy-4: a token the user stored for an http:// git host is sent there,
+// with or without a user name; a GitHub App token only ever over https.
+func TestCloneScript_KeepsHTTPForAStoredToken(t *testing.T) {
+	t.Parallel()
+	for name, tc := range map[string]struct {
+		url          string
+		installation int64
+		user, want   string
+	}{
+		"stored token, no user name":   {"http://git.lan:3000/org/app.git", 0, "", "http://x-access-token:TOK@git.lan:3000/org/app.git"},
+		"stored token and user name":   {"http://git.lan:3000/org/app.git", 0, "bot", "http://bot:TOK@git.lan:3000/org/app.git"},
+		"stored token on an https URL": {"https://git.lan/org/app.git", 0, "", "https://x-access-token:TOK@git.lan/org/app.git"},
+		"GitHub App token":             {"http://github.com/org/app.git", 7, "", "https://x-access-token:TOK@github.com/org/app.git"},
+	} {
+		b := baseBuild()
+		b.Spec.GithubInstallationID = tc.installation
+		b.Spec.Repo = &kube.KusoRepoRef{URL: tc.url, TokenSecret: "alpha-web-repo-token"}
+		head, _, ok := strings.Cut(renderCloneContainer("b1", b).Args[0], "\nPR=")
+		if !ok {
+			t.Fatal("clone script has no PR= line to cut at")
+		}
+		head = strings.ReplaceAll(head, "/workspace", t.TempDir())
+		cmd := exec.Command("/bin/sh", "-c", head+"\nprintf %s \"$AUTH_URL\"")
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "KUSO_GIT_TOKEN=TOK", "KUSO_GIT_USER=" + tc.user}
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if got := string(out[strings.LastIndex(string(out), "\n")+1:]); got != tc.want {
+			t.Errorf("%s: clone URL = %s, want %s", name, got, tc.want)
+		}
+	}
+}
