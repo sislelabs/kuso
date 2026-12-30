@@ -71,6 +71,19 @@ export function serviceSlugError(project: string, slug: string): string | null {
   return null;
 }
 
+// Mirrors what addService checks on a service's URL slug (services_ops.go:
+// maxServiceSlug, serviceNameRE, reservedRouteNames), so a rename refuses
+// what create refuses. Returns null when the server would accept it.
+export function serviceNameError(project: string, name: string): string | null {
+  if (!name) return "Enter a name.";
+  if (!/^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/.test(name)) {
+    return "Use lowercase letters, digits and dashes; start and end with a letter or digit.";
+  }
+  if (name.length > 30) return `Service names are at most 30 characters (this is ${name.length}).`;
+  if (RESERVED_PROJECT_NAMES.has(name)) return `"${name}" is reserved: it collides with an app route. Pick another name.`;
+  return serviceSlugError(project, name);
+}
+
 // The service display name regex from services_ops.go (displayNameRE).
 export const SERVICE_DISPLAY_NAME_RE = /^[A-Za-z0-9 -]{1,60}$/;
 
