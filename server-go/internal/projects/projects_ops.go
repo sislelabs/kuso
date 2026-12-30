@@ -133,12 +133,17 @@ var reservedRouteNames = map[string]bool{
 	"logs":     true,
 	"settings": true,
 	"invite":   true,
-	// "summary" is reserved for the API, not the SPA: GET
-	// /api/projects/summary is the batched dashboard rollup, and chi
-	// resolves static segments before {project} params — a project
-	// named "summary" would have its describe endpoint permanently
-	// shadowed by the rollup route.
+}
+
+// reservedAPIProjectNames are the static segments the API mounts beside
+// /api/projects/{project}. chi resolves a static segment before a parameter,
+// so a project of that name has its own route shadowed.
+// TestStaticRouteSegmentsAreReservedNames fails when the router has one that
+// isn't listed here.
+var reservedAPIProjectNames = map[string]bool{
 	"summary": true,
+	"pulse":   true,
+	"import":  true,
 }
 
 // rfc1123Label is the constraint kube enforces on a resource name (a
@@ -153,6 +158,9 @@ func CheckReservedProjectName(name string) error {
 	if reservedRouteNames[name] {
 		return fmt.Errorf("%w: %q is reserved — it collides with a web route segment (new, projects, services, addons, envs, logs, settings, invite)", ErrInvalid, name)
 	}
+	if reservedAPIProjectNames[name] {
+		return fmt.Errorf("%w: %q is reserved: kuso's API uses it as a path under /api/projects", ErrInvalid, name)
+	}
 	// The "kuso-" prefix is reserved for kuso-internal resources (the
 	// cluster-PG addon uses the synthetic project "kuso-instance"). Reject
 	// it so a user project can never produce an addon CR ("<project>-<addon>")
@@ -164,11 +172,17 @@ func CheckReservedProjectName(name string) error {
 	return nil
 }
 
+// minServiceNameRoom is the service name length every new project leaves
+// room for. Projects made before the cap may be up to 40 characters.
+const minServiceNameRoom = 10
+
+const maxProjectName = kube.MaxReleaseNameLen - len(longestEnvSuffix) - 1 - minServiceNameRoom
+
 // validateProjectName rejects names kube would reject, before the CR/namespace
 // write. Returns ErrInvalid so the HTTP layer maps it to 400.
 func validateProjectName(name string) error {
-	if len(name) > 40 {
-		return fmt.Errorf("%w: name must be 40 characters or fewer", ErrInvalid)
+	if len(name) > maxProjectName {
+		return fmt.Errorf("%w: name is %d characters, the most is %d: an environment is named <project>-<service>-production and that has to fit in %d", ErrInvalid, len(name), maxProjectName, kube.MaxReleaseNameLen)
 	}
 	if !rfc1123Label.MatchString(name) {
 		return fmt.Errorf("%w: name must be lowercase alphanumeric or '-', and start/end alphanumeric (RFC 1123)", ErrInvalid)
@@ -185,7 +199,7 @@ func validateProjectName(name string) error {
 // project gets when the caller doesn't pin one explicitly (HIGH-7).
 // "kuso-<name>" — the "kuso-" prefix is reserved (user project names
 // can't start with it), so this never collides with a user namespace,
-// and project names are ≤40 chars so the result is a valid ≤63-char
+// and project names are ≤40 chars (31 for new ones) so the result is a valid ≤63-char
 // RFC 1123 namespace label.
 func derivedProjectNamespace(name string) string {
 	return "kuso-" + name

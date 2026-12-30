@@ -331,18 +331,8 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	if slug == "" {
 		return nil, fmt.Errorf("%w: name has no alphanumeric characters", ErrInvalid)
 	}
-	if len(slug) > maxServiceSlug {
-		return nil, fmt.Errorf("%w: service name %q is %d characters, the most is %d; pick a shorter name (the display name can stay long)", ErrInvalid, slug, len(slug), maxServiceSlug)
-	}
-	if !serviceNameRE.MatchString(slug) {
-		return nil, fmt.Errorf("%w: slugified name %q must match [a-z0-9-], 1-32 chars", ErrInvalid, slug)
-	}
-	// Same reserved-segment rule as project names: a service named
-	// "new" would collide with the /projects/<p>/services/new create
-	// page, and the other segments are stripped by the SPA's
-	// pathname-based param extraction.
-	if reservedRouteNames[slug] {
-		return nil, fmt.Errorf("%w: %q is reserved — it collides with a web route segment (new, projects, services, addons, envs, logs, settings, invite)", ErrInvalid, slug)
+	if err := CheckServiceName(slug); err != nil {
+		return nil, err
 	}
 	displayName := strings.TrimSpace(req.DisplayName)
 	if displayName == "" {
@@ -1223,6 +1213,24 @@ func SlugifyServiceName(in string) string {
 }
 
 const maxServiceSlug = 30
+
+// CheckServiceName is the rule for a service's short name, wherever one is
+// chosen: at create and at rename.
+func CheckServiceName(name string) error {
+	if len(name) > maxServiceSlug {
+		return fmt.Errorf("%w: service name %q is %d characters, the most is %d; pick a shorter name (the display name can stay long)", ErrInvalid, name, len(name), maxServiceSlug)
+	}
+	if !serviceNameRE.MatchString(name) {
+		return fmt.Errorf("%w: service name %q must be lowercase letters, digits and dashes, starting and ending with a letter or digit", ErrInvalid, name)
+	}
+	// A service named "new" would collide with the
+	// /projects/<p>/services/new create page, and the other segments are
+	// stripped by the SPA's pathname-based param extraction.
+	if reservedRouteNames[name] {
+		return fmt.Errorf("%w: %q is reserved — it collides with a web route segment (new, projects, services, addons, envs, logs, settings, invite)", ErrInvalid, name)
+	}
+	return nil
+}
 
 // slugify is SlugifyServiceName without the cap.
 func slugify(in string) string {
