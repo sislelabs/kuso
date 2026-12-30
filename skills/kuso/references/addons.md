@@ -124,8 +124,11 @@ Rules that save you:
   addon flipped: `kuso project addon add ... --tls require` at create, or
   `kuso project addon update <p> <addon> --tls require` live.
 - `--tls require` is **postgres-only**; serves a self-signed `<name>-tls` cert
-  (node-postgres rejects it; Go pgx/libpq accept it). `POOLER_URL` is **always**
-  `sslmode=disable` — PgBouncer serves plaintext on :6432.
+  (node-postgres rejects it; Go pgx/libpq accept it).
+- On a single-node postgres, `--tls require` and the pooler can't be turned on
+  together (400): that PgBouncer takes plaintext only on :6432. Pick one, or use
+  `--ha`, whose pooler serves TLS. An addon that already has both keeps working,
+  with `POOLER_URL` at `sslmode=disable`.
 - A live flip is data-safe BUT consuming pods resolve `envFrom` at container
   start — they keep the stale `sslmode` until restarted. Flip the addon, then
   restart every subscribed env (`kuso service restart <p> <svc> [--env e]`).

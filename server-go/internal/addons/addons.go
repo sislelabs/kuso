@@ -163,6 +163,16 @@ func tlsRequireUnsupported(external bool, instanceAddon string) string {
 	return ""
 }
 
+// errPlainPooler is the answer to tls=require with the single-node pooler.
+const errPlainPooler = "tls=require can't be combined with the pooler on a single-node Postgres: that pooler takes unencrypted connections only, so POOLER_URL would not be encrypted. Leave one of them off, or use ha=true, whose pooler serves TLS"
+
+// plainPoolerWithTLS reports a tls=require addon whose pooler is the chart's
+// own PgBouncer Deployment, which has no client TLS.
+func plainPoolerWithTLS(spec kube.KusoAddonSpec) bool {
+	external := spec.External != nil && spec.External.SecretName != ""
+	return spec.TLS == "require" && spec.Pooler != nil && spec.Pooler.Enabled && !spec.HA && !external && spec.UseInstanceAddon == ""
+}
+
 // SupportedKinds are the addon kinds the kusoaddon chart can deploy. Keep
 // in sync with $supported in
 // operator/helm-charts/kusoaddon/templates/unsupported.yaml.
@@ -671,6 +681,10 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 		if msg := tlsRequireUnsupported(isExternal, req.UseInstanceAddon); msg != "" {
 			return nil, fmt.Errorf("%w: %s", ErrInvalid, msg)
 		}
+	}
+	// An env's copy keeps what its source has.
+	if len(req.ExtraLabels) == 0 && !isExternal && plainPoolerWithTLS(kube.KusoAddonSpec{TLS: req.TLS, Pooler: req.Pooler, HA: req.HA, UseInstanceAddon: req.UseInstanceAddon}) {
+		return nil, fmt.Errorf("%w: %s", ErrInvalid, errPlainPooler)
 	}
 	if err := checkSyncReplication(req.SyncReplication, req.Kind, req.HA && !isExternal && req.UseInstanceAddon == ""); err != nil {
 		return nil, err
@@ -2787,6 +2801,7 @@ func (s *Service) updateMutation(ctx context.Context, ns, project, name string, 
 		if !addonOwnedByProject(addon, project) {
 			return fmt.Errorf("%w: addon %s/%s", ErrNotFound, project, name)
 		}
+		plainPoolerBefore := plainPoolerWithTLS(addon.Spec)
 		// Version is IMMUTABLE on a live addon (docs/EDIT_SAFETY.md:
 		// version = "treat as new addon"). For data-dir-versioned engines
 		// (postgres/mysql/mongodb) the on-disk data directory is tagged with
@@ -2939,6 +2954,10 @@ func (s *Service) updateMutation(ctx context.Context, ns, project, name string, 
 					}
 				}
 			}
+		}
+		// An addon that already has both keeps taking other changes.
+		if !plainPoolerBefore && plainPoolerWithTLS(addon.Spec) {
+			return fmt.Errorf("%w: %s", ErrInvalid, errPlainPooler)
 		}
 		return nil
 	}

@@ -407,11 +407,10 @@ data:
   POOLER_PORT: {{ "6432" | b64enc | quote }}
   {{- /* sslmode=disable: PgBouncer serves PLAINTEXT on :6432 (no
          client_tls in postgres-pooler.yaml), so a require/verify DSN
-         fails the TLS negotiation against the pooler. Matches the HA
-         pooler URL (postgres-ha.yaml) and the control-plane pgbouncer
-         DSN (deploy/postgres.yaml). In-cluster pooler traffic is
-         already authenticated by the CNI — same as the direct
-         DATABASE_URL above, which is now also sslmode=disable. */}}
+         fails the TLS negotiation against the pooler. That holds under
+         tls=require too, so the server refuses to turn both on; an
+         addon that already has both keeps this URL. Giving PgBouncer
+         the cert would restart every such pooler on upgrade. */}}
   POOLER_URL: {{ printf "postgres://kuso:%s@%s-pooler:6432/%s?sslmode=disable" ($password | urlquery) $name $database | b64enc | quote }}
   {{- else }}
   POOLER_HOST: {{ "" | b64enc | quote }}
