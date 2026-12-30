@@ -73,3 +73,10 @@ func TestPlainPoolerWithTLSRefused(t *testing.T) {
 		t.Errorf("the HA pooler serves TLS, refused: %v", err)
 	}
 }
+
+func TestAdd_RefusesRestoreDrillDatabaseName(t *testing.T) {
+	t.Parallel()
+	s := fakeService(t, seedProj("alpha"))
+	_, err := s.Add(context.Background(), "alpha", CreateAddonRequest{Name: "db", Kind: "postgres", Database: "kuso_drill_1700000000"})
+	wantRefusal(t, "drill name", err, ErrInvalid, "restore drills")
+}

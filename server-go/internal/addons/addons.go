@@ -516,6 +516,8 @@ func (s *Service) ReferenceableConnSecrets(ctx context.Context, project string) 
 // quoting in DDL we execute as superuser, and no real addon needs them.
 var pgIdentRe = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_$]{0,62}$`)
 
+var drillDatabaseRe = regexp.MustCompile(`^kuso_drill_[0-9]{10}$`)
+
 var s3BucketRe = regexp.MustCompile(`^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$`)
 
 // validDatabaseName gates KusoAddon.spec.database. Empty is allowed —
@@ -612,6 +614,11 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 	if !validDatabaseName(req.Database) {
 		return nil, fmt.Errorf("%w: database must be a valid Postgres identifier "+
 			"(letter or underscore, then letters/digits/underscore/$, max 63 chars)", ErrInvalid)
+	}
+	// The backup job drops a day-old database of this name as the leftover of
+	// a killed restore drill, and never dumps one.
+	if len(req.ExtraLabels) == 0 && drillDatabaseRe.MatchString(req.Database) {
+		return nil, fmt.Errorf("%w: database %q is a name kuso uses for restore drills; pick another", ErrInvalid, req.Database)
 	}
 	// For s3 the field is the bucket name, which reaches the MinIO init
 	// shell and IAM policy JSON (K8S-10/A14). `$` and upper case pass the
