@@ -1229,11 +1229,11 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 	// Taken before the check below, so a newer commit's build created after
 	// it also carries the later trigger.
 	triggeredAt := time.Now().UTC().Format(time.RFC3339Nano)
-	if req.TriggeredBy == "webhook" && req.PreviewEnv == "" && !req.Forced && !syntheticRef && installationID > 0 {
-		if newer := s.supersededBy(ctx, ns, project, service, branch, sha, repoURL, installationID, defaultBranch); newer != "" {
+	if req.TriggeredBy == "webhook" && req.PreviewEnv == "" && !req.Forced && !syntheticRef {
+		if newer := s.supersededBy(ctx, ns, project, service, branch, sha, repoURL, installationID, defaultBranch, svcCR); newer != "" {
 			slog.Default().Info("push build skipped: a newer commit of the branch is already built",
 				"project", project, "service", service, "branch", branch, "ref", sha, "newer", newer)
-			return nil, false, fmt.Errorf("%w: %s is older than %s, which is already built for branch %s", ErrConflict, shortRef(sha), shortRef(newer), branch)
+			return nil, false, &SupersededError{Ref: sha, Newer: newer, Branch: branch}
 		}
 	}
 

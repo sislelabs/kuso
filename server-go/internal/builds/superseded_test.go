@@ -95,6 +95,70 @@ func TestCreate_LatePushDoesNotReplaceNewerCommit(t *testing.T) {
 	}
 }
 
+// lineRemote is a git host reached without the GitHub App; its commits sit
+// on one line like lineage's.
+type lineRemote struct {
+	lineage
+	noAPI bool
+}
+
+func (r *lineRemote) HeadSHA(context.Context, string, string, string) (string, error) {
+	return r.head, r.err
+}
+
+func (r *lineRemote) IsAncestor(_ context.Context, _, _, _, ancestor, descendant string) (bool, error) {
+	if r.noAPI {
+		return false, errors.New("no API")
+	}
+	return r.CommitOnBranch(context.Background(), 0, "", "", descendant, ancestor)
+}
+
+// deploy-1: the same late push through a deploy hook, where no GitHub App
+// can be asked.
+func TestCreate_LatePushOnDeployHookDoesNotReplaceNewerCommit(t *testing.T) {
+	t.Parallel()
+	older, newer, head := strings.Repeat("a", 40), strings.Repeat("b", 40), strings.Repeat("c", 40)
+	line := []string{older, newer, head}
+	built := func(phase string) seed {
+		return seedBuild(&kube.KusoBuild{
+			ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-new", Namespace: "kuso",
+				Labels: map[string]string{kube.LabelProject: "alpha", kube.LabelService: "alpha-web", LabelBuildState: "done"},
+				Annotations: map[string]string{annPhase: phase,
+					annTriggeredAt: time.Now().UTC().Format(time.RFC3339Nano)}},
+			Spec: kube.KusoBuildSpec{Project: "alpha", Service: "alpha-web", Ref: newer, Branch: "main", Done: true},
+		})
+	}
+	cases := []struct {
+		name   string
+		remote *lineRemote
+		seed   seed
+		skip   bool
+	}{
+		{"the head is built", &lineRemote{lineage: lineage{head: newer, commits: line}, noAPI: true}, built("succeeded"), true},
+		{"a newer commit is built, the head is not", &lineRemote{lineage: lineage{head: head, commits: line}}, built("succeeded"), true},
+		{"the same, on a host with no API", &lineRemote{lineage: lineage{head: head, commits: line}, noAPI: true}, built("succeeded"), false},
+		{"the newer build failed", &lineRemote{lineage: lineage{head: newer, commits: line}}, built("failed"), false},
+		{"the branch moved back to this commit", &lineRemote{lineage: lineage{head: older, commits: line}}, built("succeeded"), false},
+		{"the built commit is not a descendant", &lineRemote{lineage: lineage{head: head, commits: []string{newer, older, head}}}, built("succeeded"), false},
+		{"the remote does not answer", &lineRemote{lineage: lineage{err: errors.New("502"), commits: line}}, built("succeeded"), false},
+	}
+	for _, repo := range []string{"https://gitlab.com/example/alpha", "https://github.com/example/alpha"} {
+		for _, tc := range cases {
+			t.Run(repo+"/"+tc.name, func(t *testing.T) {
+				s := fakeService(t, seedProject("alpha", "main", repo, 0), seedServiceRepo("alpha", "web", repo), tc.seed)
+				s.Remote = tc.remote
+				_, err := s.Create(context.Background(), "alpha", "web", CreateBuildRequest{Branch: "main", Ref: older, TriggeredBy: "webhook"})
+				if tc.skip && !errors.Is(err, ErrConflict) {
+					t.Errorf("err = %v, want the older push refused", err)
+				}
+				if !tc.skip && err != nil {
+					t.Errorf("err = %v, want a build", err)
+				}
+			})
+		}
+	}
+}
+
 // ops-1: `git push -f` back to a commit that was already built.
 func TestCreate_PushBackToBuiltCommit(t *testing.T) {
 	t.Parallel()

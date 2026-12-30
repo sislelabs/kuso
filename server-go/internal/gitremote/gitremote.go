@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"kuso/server/internal/gitforge"
 	"kuso/server/internal/httpx"
 	"kuso/server/internal/kube"
 )
@@ -116,6 +117,12 @@ func (in *Inspector) HeadSHA(ctx context.Context, repoURL, branch, token string)
 		}
 	}
 	return "", fmt.Errorf("%w: %s", ErrBranchNotFound, branch)
+}
+
+// IsAncestor reports whether commit ancestor is in descendant's history,
+// as far as the repo's host shows (see gitforge.IsAncestor).
+func (in *Inspector) IsAncestor(ctx context.Context, repoURL, provider, token, ancestor, descendant string) (bool, error) {
+	return gitforge.IsAncestor(ctx, repoURL, provider, token, ancestor, descendant)
 }
 
 // httpBases are the smart-HTTP bases to try for a repo URL: with ".git",

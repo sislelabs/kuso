@@ -25,6 +25,15 @@ type fakeHookBuilds struct {
 	branches      []string
 	watchPaths    []string
 	created       []builds.CreateBuildRequest
+	// linear answers PushOnlyAdded; asked counts the calls.
+	linear    bool
+	asked     int
+	createErr error
+}
+
+func (f *fakeHookBuilds) PushOnlyAdded(context.Context, string, string, string, string) bool {
+	f.asked++
+	return f.linear
 }
 
 func (f *fakeHookBuilds) VerifyDeployHook(_ context.Context, _, _, presented string) bool {
@@ -44,6 +53,9 @@ func (f *fakeHookBuilds) WatchPaths(context.Context, string, string) ([]string, 
 }
 
 func (f *fakeHookBuilds) CreateWithOutcome(_ context.Context, _, _ string, req builds.CreateBuildRequest) (builds.CreateOutcome, error) {
+	if f.createErr != nil {
+		return builds.CreateOutcome{}, f.createErr
+	}
 	f.created = append(f.created, req)
 	return builds.CreateOutcome{Build: &kube.KusoBuild{}}, nil
 }
@@ -127,7 +139,7 @@ func TestDeployHook_PushFollowsWatchPathsAndSkipDirectives(t *testing.T) {
 		"Gitea cut the commit list":    {body(older, "docs", "README.md", `,"total_commits":30`), []string{"apps/web/**"}, ""},
 	} {
 		for header, event := range map[string]string{"X-GitHub-Event": "push", "X-Gitlab-Event": "Push Hook"} {
-			f := &fakeHookBuilds{token: "tok", branches: []string{"main"}, watchPaths: c.paths}
+			f := &fakeHookBuilds{token: "tok", branches: []string{"main"}, watchPaths: c.paths, linear: true}
 			req := httptest.NewRequest(http.MethodPost, "/api/hooks/deploy/shop/web/tok", strings.NewReader(c.body))
 			req.Header.Set(header, event)
 			rec := httptest.NewRecorder()
@@ -136,6 +148,50 @@ func TestDeployHook_PushFollowsWatchPathsAndSkipDirectives(t *testing.T) {
 				t.Errorf("%s (%s): %d builds, HTTP %d %s", name, event, len(f.created), rec.Code, rec.Body)
 			}
 		}
+	}
+}
+
+// deploy-2: GitLab and Gitea don't flag a force push, and list only the
+// commits it added. The files of the commits it removed changed too.
+func TestDeployHook_UnflaggedForcePushIsNotSkippedByWatchPaths(t *testing.T) {
+	t.Parallel()
+	const before = "1111111111111111111111111111111111111111"
+	push := func(more string) string {
+		return `{"ref":"refs/heads/main","before":"` + before + `","after":"` + hookSHA + `","total_commits_count":1,"commits":[` +
+			`{"id":"` + hookSHA + `","message":"web","added":[],"modified":["web/index.html"],"removed":[]}]` + more + `}`
+	}
+	for name, c := range map[string]struct {
+		body   string
+		paths  []string
+		linear bool
+		builds int
+		asked  int
+	}{
+		"history rewritten":             {push(""), []string{"api/**"}, false, 1, 1},
+		"only commits added":            {push(""), []string{"api/**"}, true, 0, 1},
+		"a watched file is listed":      {push(""), []string{"web/**"}, false, 1, 0},
+		"GitHub says it was not forced": {push(`,"forced":false`), []string{"api/**"}, false, 0, 0},
+		"GitHub says it was forced":     {push(`,"forced":true`), []string{"api/**"}, false, 1, 0},
+	} {
+		f := &fakeHookBuilds{token: "tok", branches: []string{"main"}, watchPaths: c.paths, linear: c.linear}
+		req := httptest.NewRequest(http.MethodPost, "/api/hooks/deploy/shop/api/tok", strings.NewReader(c.body))
+		req.Header.Set("X-Gitlab-Event", "Push Hook")
+		rec := httptest.NewRecorder()
+		hookServer(f).ServeHTTP(rec, req)
+		if len(f.created) != c.builds || f.asked != c.asked || rec.Code >= 300 {
+			t.Errorf("%s: %d builds, host asked %d times, HTTP %d %s; want %d builds, %d questions", name, len(f.created), f.asked, rec.Code, rec.Body, c.builds, c.asked)
+		}
+	}
+}
+
+// deploy-1: a late push is answered 200, or the git host marks the webhook
+// as failing.
+func TestDeployHook_LatePushIsSkippedNotFailed(t *testing.T) {
+	t.Parallel()
+	f := &fakeHookBuilds{token: "tok", branches: []string{"main"}, createErr: &builds.SupersededError{Ref: hookSHA, Newer: "2222222222222222222222222222222222222222", Branch: "main"}}
+	rec := postHook(hookServer(f), "/api/hooks/deploy/shop/api/tok", "push", `{"ref":"refs/heads/main","after":"`+hookSHA+`"}`)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "is older than 222222") {
+		t.Errorf("HTTP %d %s, want 200 skipped", rec.Code, rec.Body)
 	}
 }
 
