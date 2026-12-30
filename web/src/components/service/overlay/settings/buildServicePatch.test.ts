@@ -20,6 +20,12 @@ describe("resources", () => {
       },
     });
   });
+  it("refuses memory typed with the milli suffix", () => {
+    const { base, stored } = load({ resources: { limits: { memory: "256Mi" } } });
+    expect(buildServicePatch({ ...base, memLimit: "512m" }, base, stored)).toEqual({
+      error: 'Memory limit "512m" means 512 thousandths of a byte. Did you mean 512Mi?',
+    });
+  });
   it("still clears a block that held nothing else", () => {
     const { base, stored } = load({ resources: { requests: { cpu: "1" } } });
     expect(buildServicePatch({ ...base, cpuRequest: "" }, base, stored)).toEqual({ body: { resources: {} } });

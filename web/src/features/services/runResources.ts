@@ -1,3 +1,5 @@
+import { memoryQuantityError } from "@/lib/memory-quantity";
+
 export interface RunResourceFields {
   cpuRequest: string;
   cpuLimit: string;
@@ -24,6 +26,8 @@ export function runResources(
   for (const [label, raw, into, key] of fields) {
     const v = raw.trim();
     if (!v) continue;
+    const milli = key === "memory" ? memoryQuantityError(label.charAt(0).toUpperCase() + label.slice(1), v) : null;
+    if (milli) return { error: milli };
     if (!QUANTITY_RE.test(v)) return { error: `${label} "${v}" isn't a quantity (e.g. 500m, 1, 512Mi, 2Gi)` };
     into[key] = v;
   }

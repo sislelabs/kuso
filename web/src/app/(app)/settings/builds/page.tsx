@@ -9,6 +9,7 @@ import { SettingsField, SettingsNotice, SettingsSection } from "@/components/set
 import { toast } from "sonner";
 import { changedFields, takeStashedDraft, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
+import { memoryQuantityError } from "@/lib/memory-quantity";
 import { buildSettingsPayload, type BuildSettingsResponse } from "./payload";
 
 type BuildSettings = Pick<
@@ -147,6 +148,11 @@ export default function BuildSettingsPage() {
   });
 
   const save = async () => {
+    const milli = memoryQuantityError("Memory limit", s.memoryLimit) ?? memoryQuantityError("Memory request", s.memoryRequest);
+    if (milli) {
+      toast.error(milli);
+      return;
+    }
     setSaving(true);
     try {
       await api("/api/admin/settings/build", {

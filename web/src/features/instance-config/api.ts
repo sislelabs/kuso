@@ -1,4 +1,5 @@
 import { api } from "@/lib/api-client";
+import { memoryQuantityError } from "@/lib/memory-quantity";
 import type { PodSize } from "@/features/cluster-config/api";
 
 // /api/config/* reads + the admin-only preset mutations
@@ -54,6 +55,8 @@ export function validatePodSize(p: PodSizeInput, otherNames: string[] = []): str
     ["MemoryLimit", "Memory limit"],
   ];
   for (const [k, label] of fields) {
+    const milli = k.startsWith("Memory") ? memoryQuantityError(label, p[k]) : null;
+    if (milli) return milli;
     if (!isValidQuantity(p[k].trim())) return `${label} "${p[k]}" isn't a Kubernetes quantity (e.g. 250m, 1, 512Mi, 2Gi).`;
   }
   return null;

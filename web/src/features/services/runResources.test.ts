@@ -12,6 +12,11 @@ describe("runResources", () => {
       resources: { requests: { cpu: "250m" }, limits: { memory: "1Gi" } },
     });
   });
+  it("refuses memory in milli, which CPU may use", () => {
+    expect(runResources({ ...blank, cpuLimit: "500m", memLimit: "512m" })).toEqual({
+      error: 'Memory limit "512m" means 512 thousandths of a byte. Did you mean 512Mi?',
+    });
+  });
   it("rejects a malformed quantity", () => {
     expect(runResources({ ...blank, memLimit: "1 GB" })).toHaveProperty("error");
   });
