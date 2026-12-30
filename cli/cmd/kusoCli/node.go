@@ -1069,10 +1069,10 @@ func init() {
 	nodeAddTokenCmd.Flags().StringVar(&nodeTokenTTL, "ttl", "",
 		"Token lifetime (e.g. 15m, 1h). Default 5m. Capped at 1h.")
 	nodeAddTokenCmd.Flags().StringVarP(&outputFormat, "output", "o", "table",
-		"Output format: json | table (human)")
+		"output format [table, json]")
 
 	nodePendingCmd.Flags().StringVarP(&outputFormat, "output", "o", "table",
-		"Output format: json | (default human)")
+		"output format [table, json]")
 
 	nodeCmd.AddCommand(nodeAddTokenCmd)
 	nodeCmd.AddCommand(nodePendingCmd)

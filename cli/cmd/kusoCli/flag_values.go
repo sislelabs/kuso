@@ -36,6 +36,9 @@ func guardFlagValues(c *cobra.Command) {
 			if err := checkFlagValues(cmd.Flags()); err != nil {
 				return err
 			}
+			if err := checkOutputFormat(cmd); err != nil {
+				return err
+			}
 			if preE != nil {
 				return preE(cmd, args)
 			}

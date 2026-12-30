@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -199,6 +200,51 @@ func TestEveryCommandHasJSONOutput(t *testing.T) {
 		if c.Flags().Lookup("output") == nil && c.InheritedFlags().Lookup("output") == nil {
 			t.Errorf("%s has no -o json", p)
 		}
+	}
+	walk(rootCmd)
+}
+
+// About 80 commands compared -o only with "json", so `-o yaml` printed the
+// text form and exited 0. Every -o in the tree is either a format flag whose
+// help names its formats, or one of the file flags listed here.
+func TestEveryOutputFlagRefusesAnUnknownFormat(t *testing.T) {
+	enforceArgContracts(rootCmd)
+	fileFlags := map[string]bool{"kuso env pull": true, "kuso backup": true, "kuso addon-backup download": true}
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		for _, sub := range c.Commands() {
+			walk(sub)
+		}
+		f := c.Flags().Lookup("output")
+		if f == nil {
+			f = c.InheritedFlags().Lookup("output")
+		}
+		if !c.Runnable() || c.Annotations[groupOnly] != "" || f == nil {
+			return
+		}
+		if outputFormats(f) == nil {
+			if !f.Hidden && !fileFlags[c.CommandPath()] {
+				t.Errorf("%s: -o help %q names no formats, so any value is accepted", c.CommandPath(), f.Usage)
+			}
+			return
+		}
+		if !slices.Contains(outputFormats(f), f.DefValue) {
+			t.Errorf("%s: -o defaults to %q, which its help does not name", c.CommandPath(), f.DefValue)
+		}
+		if c.PreRunE == nil {
+			t.Errorf("%s: no check on -o", c.CommandPath())
+			return
+		}
+		old, changed := f.Value.String(), f.Changed
+		for _, bad := range []string{"yaml", "JSON"} {
+			_ = f.Value.Set(bad)
+			f.Changed = true
+			if err := c.PreRunE(c, nil); err == nil || !(strings.Contains(err.Error(), "unsupported output format") || strings.Contains(err.Error(), "only prints JSON")) {
+				t.Errorf("%s -o %s: accepted (%v)", c.CommandPath(), bad, err)
+			}
+		}
+		_ = f.Value.Set(old)
+		f.Changed = changed
 	}
 	walk(rootCmd)
 }

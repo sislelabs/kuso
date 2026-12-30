@@ -2,8 +2,12 @@ package kusoCli
 
 import (
 	"fmt"
+	"regexp"
+	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
+	"github.com/spf13/pflag"
 )
 
 // Many commands inherit a persistent -o from their group, so they
@@ -73,4 +77,47 @@ func enforceOutputContracts(root *cobra.Command) {
 		}
 	}
 	walk(root)
+}
+
+var (
+	outputFormatUsage = regexp.MustCompile(`^output format\b([^;]*)`)
+	outputFormatWord  = regexp.MustCompile(`[a-z]+`)
+)
+
+// outputFormats lists the formats an -o flag names in its help text, nil
+// when the flag is not a format flag (env pull's file, the retired file
+// aliases). Text and table both mean the form for people.
+func outputFormats(f *pflag.Flag) []string {
+	m := outputFormatUsage.FindStringSubmatch(f.Usage)
+	if m == nil {
+		return nil
+	}
+	formats := outputFormatWord.FindAllString(m[1], -1)
+	if slices.Contains(formats, "table") || slices.Contains(formats, "text") {
+		for _, alias := range []string{"table", "text"} {
+			if !slices.Contains(formats, alias) {
+				formats = append(formats, alias)
+			}
+		}
+	}
+	return formats
+}
+
+// checkOutputFormat refuses an -o value the command's help does not name.
+// Most commands only compare it with "json", so `-o yaml` or `-o JSON`
+// printed the text form and exited 0.
+func checkOutputFormat(cmd *cobra.Command) error {
+	f := cmd.Flags().Lookup("output")
+	if f == nil || !f.Changed {
+		return nil
+	}
+	if cmd.Annotations[outputAnnotation] == outputJSONOnly {
+		return checkOutputContract(cmd)
+	}
+	formats := outputFormats(f)
+	if formats == nil || slices.Contains(formats, f.Value.String()) {
+		return nil
+	}
+	named := outputFormatWord.FindAllString(outputFormatUsage.FindStringSubmatch(f.Usage)[1], -1)
+	return fmt.Errorf("unsupported output format %q (want %s)", f.Value.String(), strings.Join(named, " or "))
 }
