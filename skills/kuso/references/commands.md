@@ -174,7 +174,8 @@ kuso project update <name> [--domain <d>] [--previews=on|off] [--previews-ttl <d
        [--config-as-code on|off] [--config-as-code-prune on|off]   # kuso.yml on push
 kuso project addon add <project> <name> --kind <kind> [--version <v>] \
        [--size tiny|small|medium|large] [--ha] [--tls disable|require] \
-       [--storage-size 20Gi] [--database <name>] [--pooler [--pool-size N]]
+       [--storage-size 20Gi] [--database <name>] [--pooler [--pool-size N]] \
+       [--node <node>]... [--label k=v]...   # pin it now: its disk stays on the first node
        # --size default: tiny for postgres/redis/valkey/nats/mailpit/meilisearch, small for the rest
 kuso project addon pooler enable|set|disable <project> <addon> [--pool-size N] \
        [--external-backend on|off --host h --port p]

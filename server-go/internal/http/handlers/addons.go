@@ -45,6 +45,9 @@ func apiv1CreateAddonToDomain(in apiv1.CreateAddonRequest) addons.CreateAddonReq
 		// non-external — see TestApiv1AddonMappingsCarryExternalCredentials.
 		ExternalCredentials: in.ExternalCredentials,
 	}
+	if in.Placement != nil && (len(in.Placement.Labels) > 0 || len(in.Placement.Nodes) > 0) {
+		out.Placement = &kube.KusoPlacement{Labels: in.Placement.Labels, Nodes: in.Placement.Nodes}
+	}
 	if in.External != nil {
 		out.External = &kube.KusoAddonExternal{
 			SecretName: in.External.SecretName,

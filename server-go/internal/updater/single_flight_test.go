@@ -84,3 +84,33 @@ func TestStartUpdate_RunsAgainAfterFinishedJob(t *testing.T) {
 		t.Fatalf("second start = %q, %v (first %q)", second, err, first)
 	}
 }
+
+// The Job of a failed update counts as running for a few seconds after it has
+// written its last phase, and a retry in that time was refused.
+func TestStartUpdate_RetriesOnceTheUpdateReportedItsEnd(t *testing.T) {
+	for _, tc := range []struct {
+		name, phase string
+		after       time.Duration
+		starts      bool
+	}{
+		{"failed", "failed", 30 * time.Second, true},
+		{"still applying", "applying", 30 * time.Second, false},
+		{"the previous update's end", "failed", -time.Minute, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s, cs := pinnedService(t, "v0.32.4", "v0.33.0")
+			ctx, created := context.Background(), time.Now().Add(-2*time.Minute)
+			job := &batchv1.Job{ObjectMeta: metav1.ObjectMeta{Name: "kuso-update-1", Namespace: "kuso", CreationTimestamp: metav1.NewTime(created),
+				Labels: map[string]string{"app.kubernetes.io/managed-by": "kuso-server"}}, Status: batchv1.JobStatus{Active: 1}}
+			if _, err := cs.BatchV1().Jobs("kuso").Create(ctx, job, metav1.CreateOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.writeStatus(ctx, UpdateStatus{Phase: tc.phase, Updated: created.Add(tc.after)}); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := s.StartUpdate(ctx, "v0.33.0"); (err == nil) != tc.starts {
+				t.Errorf("err = %v, want started %v", err, tc.starts)
+			}
+		})
+	}
+}

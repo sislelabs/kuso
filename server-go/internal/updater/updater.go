@@ -934,8 +934,8 @@ func (s *Service) StartUpdateWith(ctx context.Context, targetVersion string, opt
 	}
 	if active, err := s.activeUpdateJob(ctx); err != nil {
 		return "", fmt.Errorf("check for a running update: %w", err)
-	} else if active != "" {
-		return "", fmt.Errorf("an update is already running (job %s)", active)
+	} else if active != nil && !s.reportedItsEnd(ctx, active) {
+		return "", fmt.Errorf("an update is already running (job %s)", active.Name)
 	}
 
 	if targetVersion == "" {
@@ -1113,16 +1113,26 @@ func (s *Service) nextUpdateJobName(ctx context.Context) (string, error) {
 	return "kuso-update-" + hex.EncodeToString(sum[:5]), nil
 }
 
-// activeUpdateJob returns the name of an updater Job that hasn't
-// finished yet, or "".
-func (s *Service) activeUpdateJob(ctx context.Context) (string, error) {
+// reportedItsEnd reports whether job wrote a final phase. Kubernetes marks the
+// Job finished a few seconds later, and a retry doesn't have to wait for that.
+// A phase older than the Job is the previous update's.
+func (s *Service) reportedItsEnd(ctx context.Context, job *batchv1.Job) bool {
+	st, ok := s.Status(ctx)
+	return ok && terminalPhase(st.Phase) && st.Updated.After(job.CreationTimestamp.Time)
+}
+
+// activeUpdateJob returns the newest updater Job that hasn't finished yet, or
+// nil.
+func (s *Service) activeUpdateJob(ctx context.Context) (*batchv1.Job, error) {
 	jobs, err := s.Kube.Clientset.BatchV1().Jobs(s.Namespace).List(ctx, metav1.ListOptions{
 		LabelSelector: "app.kubernetes.io/managed-by=kuso-server",
 	})
 	if err != nil {
-		return "", err
+		return nil, err
 	}
-	for _, j := range jobs.Items {
+	var active *batchv1.Job
+	for i := range jobs.Items {
+		j := &jobs.Items[i]
 		if !strings.HasPrefix(j.Name, "kuso-update-") || j.Status.Succeeded > 0 || j.Status.Failed > 0 {
 			continue
 		}
@@ -1137,11 +1147,11 @@ func (s *Service) activeUpdateJob(ctx context.Context) (string, error) {
 				done = true
 			}
 		}
-		if !done {
-			return j.Name, nil
+		if !done && (active == nil || j.CreationTimestamp.After(active.CreationTimestamp.Time)) {
+			active = j
 		}
 	}
-	return "", nil
+	return active, nil
 }
 
 // PhaseDelivering: every image is rolled and the updater Job only waits for
@@ -1152,7 +1162,7 @@ const PhaseDelivering = "delivering-manifests"
 // Deployment.
 func (s *Service) RollingImages(ctx context.Context) (bool, error) {
 	job, err := s.activeUpdateJob(ctx)
-	if err != nil || job == "" {
+	if err != nil || job == nil {
 		return false, err
 	}
 	st, ok := s.Status(ctx)
@@ -1244,17 +1254,17 @@ func (s *Service) giveUpUnstartedUpdate(ctx context.Context) error {
 	if !ok || st.Phase != "pending" || time.Since(st.Started) < updaterStartBudget {
 		return nil
 	}
-	name, err := s.activeUpdateJob(ctx)
-	if err != nil || name == "" {
+	job, err := s.activeUpdateJob(ctx)
+	if err != nil || job == nil {
 		return err
 	}
-	why, err := s.updaterCantStart(ctx, name)
+	why, err := s.updaterCantStart(ctx, job.Name)
 	if err != nil || why == "" {
 		return err
 	}
 	bg := metav1.DeletePropagationBackground
-	if err := s.Kube.Clientset.BatchV1().Jobs(s.Namespace).Delete(ctx, name, metav1.DeleteOptions{PropagationPolicy: &bg}); err != nil && !apierrors.IsNotFound(err) {
-		return fmt.Errorf("delete updater job %s: %w", name, err)
+	if err := s.Kube.Clientset.BatchV1().Jobs(s.Namespace).Delete(ctx, job.Name, metav1.DeleteOptions{PropagationPolicy: &bg}); err != nil && !apierrors.IsNotFound(err) {
+		return fmt.Errorf("delete updater job %s: %w", job.Name, err)
 	}
 	st.Phase, st.Message, st.Updated = "failed", why+". Start the update again once the image can be pulled.", time.Now().UTC()
 	return s.writeStatus(ctx, st)

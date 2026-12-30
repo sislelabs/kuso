@@ -1556,6 +1556,8 @@ var (
 	addonAddVariant     string
 	addonAddPooler      bool
 	addonAddPoolSize    int32
+	addonAddLabels      []string
+	addonAddNodes       []string
 )
 
 // supportedAddonKinds mirrors addons.SupportedKinds in server-go (the
@@ -1594,7 +1596,8 @@ After the add, the command prints which services mount it.`,
   kuso project addon add beacon pg --kind postgres --tls require
   kuso project addon add beacon cache --kind redis --version 7 --size small
   kuso project addon add beacon pg --kind postgres --storage-size 20Gi --database beacon
-  kuso project addon add beacon pg --kind postgres --pooler --pool-size 20`,
+  kuso project addon add beacon pg --kind postgres --pooler --pool-size 20
+  kuso project addon add beacon pg --kind postgres --node worker-2`,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
@@ -1655,6 +1658,13 @@ After the add, the command prints which services mount it.`,
 		}
 		if addonAddPooler {
 			req.Pooler = &kusoApi.AddonPoolerSpec{Enabled: true, PoolSize: addonAddPoolSize}
+		}
+		if len(addonAddLabels) > 0 || len(addonAddNodes) > 0 {
+			labels, err := placementLabels(addonAddLabels)
+			if err != nil {
+				return err
+			}
+			req.Placement = &kusoApi.Placement{Labels: labels, Nodes: addonAddNodes}
 		}
 		resp, err := api.AddAddon(args[0], req)
 		if err := checkRespErr(resp, err); err != nil {
@@ -2471,6 +2481,8 @@ func init() {
 	addonAddCmd.Flags().StringVar(&addonAddDatabase, "database", "", "default database name")
 	addonAddCmd.Flags().BoolVar(&addonAddPooler, "pooler", false, "put a PgBouncer pooler in front (postgres only; reach it via ${{ <addon>.POOLER_URL }})")
 	addonAddCmd.Flags().Int32Var(&addonAddPoolSize, "pool-size", 0, "pooler default_pool_size (with --pooler; 0 = default 25)")
+	addonAddCmd.Flags().StringArrayVar(&addonAddLabels, "label", nil, "only run on nodes with this label, as key=value (repeatable; all must match)")
+	addonAddCmd.Flags().StringArrayVar(&addonAddNodes, "node", nil, "only run on this node (repeatable; any of them)")
 	addonAddCmd.Flags().StringVar(&addonAddSync, "sync-replication", "", "HA postgres: off|preferred|required (commits wait for a standby)")
 	addonAddCmd.Flags().StringVar(&addonAddTLS, "tls", "", "in-cluster wire TLS for postgres: disable|require (conn secret advertises the matching sslmode)")
 	_ = addonAddCmd.MarkFlagRequired("kind")

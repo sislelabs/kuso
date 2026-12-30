@@ -531,6 +531,11 @@ func (cp *controlPlane) startAddonWatchers(workCtx context.Context) {
 				cp.addonSvc.RunWorkloadHeal(workCtx, logger.With("component", "addon-workload-heal"), cp.database)
 			})
 		}
+		if cp.kubeClient.Clientset != nil {
+			cp.goSafe(logger, "addon-proxy-watch", func() {
+				cp.addonSvc.RunProxyWatch(workCtx, logger.With("component", "addon-proxy-watch"))
+			})
+		}
 		cp.goSafe(logger, "collation-watch", func() {
 			cp.addonSvc.RunCollationWatch(workCtx, logger.With("component", "collation-watch"), func(project, addon, databases string) {
 				cp.notifyDisp.Emit(notify.AddonCollationChanged(project, addon, databases))

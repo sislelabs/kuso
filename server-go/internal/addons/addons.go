@@ -268,9 +268,8 @@ type CreateAddonRequest struct {
 	// Pooler enables the opt-in PgBouncer pooler at create time.
 	// Nil = no pooler.
 	Pooler *kube.KusoAddonPooler `json:"pooler,omitempty"`
-	// Placement pins the new addon's pods. Not in the JSON API: kuso.yml
-	// sets it, and the env-addon cloner carries the source's (already
-	// validated) one.
+	// Placement pins the new addon's pods. The env-addon cloner carries the
+	// source's (already validated) one.
 	Placement *kube.KusoPlacement `json:"-"`
 	// Resources replaces the requests and limits Size gives, SingleNode lets
 	// the replicas of an HA postgres share a node, and WebUI opens the
@@ -1307,7 +1306,7 @@ func (s *Service) SetPlacement(ctx context.Context, project, name string, p *kub
 	}
 	if cur, err := s.Kube.GetKusoAddon(ctx, ns, fqn); err == nil && addonOwnedByProject(cur, project) && !reflect.DeepEqual(cur.Spec.Placement, p) {
 		if p != nil {
-			if err := s.placementKeepsData(ctx, ns, fqn, func(n *corev1.Node) bool { return placement.Matches(p, n.Name, n.Labels) }); err != nil {
+			if err := s.placementKeepsData(ctx, ns, cur, func(n *corev1.Node) bool { return placement.Matches(p, n.Name, n.Labels) }); err != nil {
 				return err
 			}
 		}

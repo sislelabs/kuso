@@ -42,6 +42,9 @@ type CreateAddonRequest struct {
 	// "off" (default), "preferred" (skipped while no standby is up) or
 	// "required" (writes wait until one is).
 	SyncReplication string `json:"syncReplication,omitempty"`
+	// Placement pins the addon to nodes from the start. Its volume stays on
+	// the node it is created on, so pinning it afterwards can be refused.
+	Placement *Placement `json:"placement,omitempty"`
 	// ExternalCredentials creates the Secret that External would otherwise
 	// have to already exist, so connecting a managed database doesn't
 	// require producing a namespace Secret out of band. Mutually exclusive

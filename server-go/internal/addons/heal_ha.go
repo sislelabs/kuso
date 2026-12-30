@@ -39,6 +39,10 @@ const (
 	localPath         = "rancher.io/local-path"
 
 	lostClaimsKey = "addons.lostClaims"
+
+	// volumeSetupTime is how long a new addon may take to get its volume. An
+	// older one without a volume can't start where it is and may be moved.
+	volumeSetupTime = 2 * time.Minute
 )
 
 // SettingStore is the part of the database lost claims are kept in, so they
@@ -437,11 +441,15 @@ func (s *Service) pgSurvivors(ctx context.Context, pvc *corev1.PersistentVolumeC
 const controlPlanePG = "kuso-postgres"
 
 // placementKeepsData refuses a placement that excludes a node holding one of
-// the addon's volumes on its own disk: the volume can't follow the pod.
-func (s *Service) placementKeepsData(ctx context.Context, ns, fqn string, matches func(*corev1.Node) bool) error {
+// the addon's volumes on its own disk: the volume can't follow the pod. While a
+// new addon is still getting its volume, nobody knows the node yet, and moving
+// the addon then can leave it without one it can use.
+func (s *Service) placementKeepsData(ctx context.Context, ns string, a *kube.KusoAddon, matches func(*corev1.Node) bool) error {
 	if s.Kube.Clientset == nil {
 		return nil
 	}
+	fqn := a.Name
+	bound, waiting := 0, 0
 	for _, sel := range []string{addonPVCSelector(fqn), kube.LabelSelector(map[string]string{labelCNPGCluster: fqn})} {
 		list, err := s.Kube.Clientset.CoreV1().PersistentVolumeClaims(ns).List(ctx, metav1.ListOptions{LabelSelector: sel})
 		if err != nil {
@@ -449,6 +457,11 @@ func (s *Service) placementKeepsData(ctx context.Context, ns, fqn string, matche
 		}
 		for i := range list.Items {
 			pvc := &list.Items[i]
+			if pvc.Status.Phase == corev1.ClaimBound {
+				bound++
+			} else {
+				waiting++
+			}
 			name := pvc.Annotations[annSelectedNode]
 			if name == "" || pvc.Annotations[annProvisioner] != localPath || pvc.Status.Phase != corev1.ClaimBound {
 				continue
@@ -464,6 +477,10 @@ func (s *Service) placementKeepsData(ctx context.Context, ns, fqn string, matche
 				return fmt.Errorf("%w: volume %s is stored on node %s only, which this placement excludes, so the addon could not start; include that node, or back the addon up and restore it into a new one placed where you want it", ErrInvalid, pvc.Name, name)
 			}
 		}
+	}
+	if (waiting > 0 || bound == 0) && a.Spec.External == nil && a.Spec.UseInstanceAddon == "" &&
+		time.Since(a.CreationTimestamp.Time) < volumeSetupTime {
+		return fmt.Errorf("%w: addon %s was just created and its volume isn't ready; try again in a minute or two, or delete it and pin it while adding it (`kuso project addon add … --node <node>`)", ErrConflict, fqn)
 	}
 	return nil
 }

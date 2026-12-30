@@ -240,9 +240,11 @@ that sends connections only to the pod reporting `role:master`.
   clients reconnect to the new one. When the old pod comes back it joins
   the new master as a replica.
 - **When the lost node also ran one of the two proxies**, about every
-  second new connection hangs until Kubernetes declares the node dead, 40
-  to 45s after the loss. Set a connect timeout of a second or two and
-  retry; a retry usually reaches the other proxy. Clients that speak
+  second new connection hangs until that proxy is taken out. kuso-server
+  does that after about 6s without an answer. If the lost node also ran
+  the kuso-server that watches the proxies, it takes until Kubernetes
+  declares the node dead, 40 to 45s after the loss. Set a connect timeout
+  of a second or two and retry; a retry usually reaches the other proxy. Clients that speak
   Sentinel (`REDIS_SENTINEL_URL`) don't go through the proxies.
 - **A second loss within about 6 minutes of the first** takes about a
   minute to recover from: until then the Sentinels still count the dead

@@ -285,3 +285,47 @@ func TestSetPlacement_RefusesToLeaveTheDataBehind(t *testing.T) {
 		})
 	}
 }
+
+// A pin that lands while the scheduler is still choosing where the first
+// volume goes left the addon Pending for good.
+func TestSetPlacement_WaitsForANewAddonsVolume(t *testing.T) {
+	t.Parallel()
+	node := func(name string) *corev1.Node {
+		return &corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: name}, Status: corev1.NodeStatus{Conditions: []corev1.NodeCondition{{Type: corev1.NodeReady, Status: corev1.ConditionTrue}}}}
+	}
+	unbound := nodeClaim("data-alpha-db-0", "n1", localPath, addonLabels())
+	unbound.Status.Phase = corev1.ClaimPending
+	external := &kube.KusoAddonExternal{SecretName: "x"}
+	for _, tc := range []struct {
+		name  string
+		age   time.Duration
+		spec  kube.KusoAddonSpec
+		claim *corev1.PersistentVolumeClaim
+		wait  bool
+	}{
+		{"no volume yet", 5 * time.Second, kube.KusoAddonSpec{Kind: "postgres"}, nil, true},
+		{"volume being made", 5 * time.Second, kube.KusoAddonSpec{Kind: "postgres"}, unbound, true},
+		{"volume ready", 5 * time.Second, kube.KusoAddonSpec{Kind: "postgres"}, nodeClaim("data-alpha-db-0", "n2", localPath, addonLabels()), false},
+		{"can't start where it is", time.Hour, kube.KusoAddonSpec{Kind: "postgres"}, unbound, false},
+		{"runs elsewhere", 5 * time.Second, kube.KusoAddonSpec{Kind: "postgres", External: external}, nil, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			objs := []runtime.Object{node("n1"), node("n2")}
+			if tc.claim != nil {
+				objs = append(objs, tc.claim)
+			}
+			s, _ := healService(t, tc.spec, nil, objs...)
+			ctx := context.Background()
+			if _, err := s.Kube.UpdateKusoAddonWithRetry(ctx, "kuso", "alpha-db", func(a *kube.KusoAddon) error {
+				a.CreationTimestamp = metav1.NewTime(time.Now().Add(-tc.age))
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+			err := s.SetPlacement(ctx, "alpha", "db", &kube.KusoPlacement{Nodes: []string{"n2"}})
+			if waits := errors.Is(err, ErrConflict); waits != tc.wait || (err != nil && !waits) {
+				t.Fatalf("err = %v, want a wait: %v", err, tc.wait)
+			}
+		})
+	}
+}

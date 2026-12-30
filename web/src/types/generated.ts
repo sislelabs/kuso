@@ -317,6 +317,7 @@ export interface CreateAddonRequest {
   pooler?: AddonPoolerSpec;
   tls?: string;
   syncReplication?: string;
+  placement?: Placement;
   externalCredentials?: Record<string, string>;
 }
 
@@ -883,6 +884,11 @@ export interface AddonPoolerSpec {
   host?: string;
   port?: number;
   poolSize?: number;
+}
+
+export interface Placement {
+  labels?: Record<string, string>;
+  nodes?: string[];
 }
 
 export interface UpdateAddonBackup {

@@ -1,0 +1,126 @@
+package addons
+
+import (
+	"context"
+	"log/slog"
+	"net"
+	"strconv"
+	"sync"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/types"
+)
+
+const (
+	proxyWatchEvery  = 2 * time.Second
+	proxyDialTimeout = time.Second
+	// proxyMisses in a row take a proxy out: about six seconds.
+	proxyMisses = 3
+
+	haProxyPods = addonWorkloads + ",kuso.sislelabs.com/component=primary"
+	haProxyPort = 6379
+)
+
+// RunProxyWatch replaces an HA Redis proxy that stopped answering while its
+// twin still does. When a node dies, Kubernetes keeps sending about half the
+// new connections to the proxy on it until it marks the node NotReady, some
+// 45 seconds later. Deleting the pod takes it out of the Service at once.
+// Leader only.
+func (s *Service) RunProxyWatch(ctx context.Context, logger *slog.Logger) {
+	sel, err := labels.Parse(haProxyPods)
+	if err != nil {
+		logger.Error("proxy watch: selector", "err", err)
+		return
+	}
+	w := proxyWatch{answers: dialsTCP, seen: map[types.UID]*proxyState{}}
+	t := time.NewTicker(proxyWatchEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		pods, ok := s.Kube.Cache.ListPodsByLabel(sel)
+		if !ok {
+			continue
+		}
+		for _, p := range w.lost(ctx, pods) {
+			logger.Warn("HA Redis proxy stopped answering, replacing it", "namespace", p.Namespace, "pod", p.Name, "node", p.Spec.NodeName)
+			if err := s.deleteExactPod(ctx, p); err != nil {
+				logger.Warn("replace the HA Redis proxy", "pod", p.Name, "err", err)
+			}
+		}
+	}
+}
+
+func dialsTCP(ctx context.Context, ip string) bool {
+	d := net.Dialer{Timeout: proxyDialTimeout}
+	c, err := d.DialContext(ctx, "tcp", net.JoinHostPort(ip, strconv.Itoa(haProxyPort)))
+	if err != nil {
+		return false
+	}
+	_ = c.Close()
+	return true
+}
+
+type proxyState struct {
+	answered bool
+	misses   int
+}
+
+type proxyWatch struct {
+	answers func(ctx context.Context, ip string) bool
+	seen    map[types.UID]*proxyState
+}
+
+// lost dials every serving proxy once and returns those to replace: they
+// answered before, missed proxyMisses times in a row, and a proxy of the same
+// addon answered just now. A server cut off from a whole node or namespace
+// therefore replaces nothing it never reached, and never an addon's last proxy.
+func (w *proxyWatch) lost(ctx context.Context, pods []*corev1.Pod) []*corev1.Pod {
+	var serving []*corev1.Pod
+	for _, p := range pods {
+		if p.DeletionTimestamp == nil && p.Status.PodIP != "" && podReady(p) {
+			serving = append(serving, p)
+		}
+	}
+	up := make([]bool, len(serving))
+	var wg sync.WaitGroup
+	for i, p := range serving {
+		wg.Go(func() { up[i] = w.answers(ctx, p.Status.PodIP) })
+	}
+	wg.Wait()
+	if ctx.Err() != nil {
+		return nil
+	}
+
+	type addon struct{ namespace, name string }
+	owner := func(p *corev1.Pod) addon { return addon{p.Namespace, p.Labels["app.kubernetes.io/instance"]} }
+	next := make(map[types.UID]*proxyState, len(serving))
+	twinUp := map[addon]bool{}
+	for i, p := range serving {
+		st := w.seen[p.UID]
+		if st == nil {
+			st = &proxyState{}
+		}
+		next[p.UID] = st
+		if up[i] {
+			st.answered, st.misses = true, 0
+			twinUp[owner(p)] = true
+		} else {
+			st.misses++
+		}
+	}
+	w.seen = next
+
+	var out []*corev1.Pod
+	for _, p := range serving {
+		if st := next[p.UID]; st.answered && st.misses >= proxyMisses && twinUp[owner(p)] {
+			out = append(out, p)
+		}
+	}
+	return out
+}

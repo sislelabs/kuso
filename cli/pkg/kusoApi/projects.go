@@ -89,6 +89,7 @@ type (
 	ServiceImageSpec     = apiv1.ServiceImage
 	CreateAddonRequest   = apiv1.CreateAddonRequest
 	AddonPoolerSpec      = apiv1.AddonPoolerSpec
+	Placement            = apiv1.Placement
 	UpdateAddonPooler    = apiv1.AddonPoolerPatch
 	AddonExternalRequest = apiv1.AddonExternalSpec
 )

@@ -81,13 +81,9 @@ label/node the addon should have. Use 'placement clear' to remove.`,
 		if len(addonPlacementLabels) == 0 && len(addonPlacementNodes) == 0 {
 			return fmt.Errorf("provide at least one --label or --node (use 'placement clear' to remove placement)")
 		}
-		labels := map[string]string{}
-		for _, l := range addonPlacementLabels {
-			k, v, ok := strings.Cut(l, "=")
-			if !ok || k == "" {
-				return fmt.Errorf("invalid --label %q: want key=value", l)
-			}
-			labels[k] = v
+		labels, err := placementLabels(addonPlacementLabels)
+		if err != nil {
+			return err
 		}
 		resp, err := api.SetAddonPlacement(args[0], args[1], kusoApi.AddonPlacement{
 			Labels: labels,
@@ -127,4 +123,17 @@ func init() {
 
 	addonPlacementSetCmd.Flags().StringArrayVar(&addonPlacementLabels, "label", nil, "node label selector, repeatable: key=value")
 	addonPlacementSetCmd.Flags().StringArrayVar(&addonPlacementNodes, "node", nil, "explicit node name, repeatable")
+}
+
+// placementLabels parses repeated --label key=value flags.
+func placementLabels(flags []string) (map[string]string, error) {
+	labels := map[string]string{}
+	for _, l := range flags {
+		k, v, ok := strings.Cut(l, "=")
+		if !ok || k == "" {
+			return nil, fmt.Errorf("invalid --label %q: want key=value", l)
+		}
+		labels[k] = v
+	}
+	return labels, nil
 }

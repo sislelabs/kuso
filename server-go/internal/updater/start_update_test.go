@@ -182,8 +182,8 @@ func TestActiveUpdateJob_IgnoresJobsPastDeadline(t *testing.T) {
 		updaterJob("kuso-update-1", time.Now().Add(-3*time.Hour), batchv1.JobStatus{Active: 1}),
 	)
 	s := &Service{Kube: &kube.Client{Clientset: cs}, Namespace: "kuso"}
-	if name, err := s.activeUpdateJob(context.Background()); err != nil || name != "" {
-		t.Fatalf("activeUpdateJob = %q, %v; want none", name, err)
+	if job, err := s.activeUpdateJob(context.Background()); err != nil || job != nil {
+		t.Fatalf("activeUpdateJob = %v, %v; want none", job, err)
 	}
 }
 
@@ -329,7 +329,7 @@ func TestStatus_NamesWhyTheUpdaterCannotStart(t *testing.T) {
 			if st.Phase != tc.phase || !strings.Contains(st.Message, tc.message) || (tc.message == "") != (st.Message == "") {
 				t.Errorf("status = %+v", st)
 			}
-			if job, err := s.activeUpdateJob(ctx); err != nil || (job != "") != tc.job {
+			if job, err := s.activeUpdateJob(ctx); err != nil || (job != nil) != tc.job {
 				t.Errorf("job = %q, %v", job, err)
 			}
 		})
