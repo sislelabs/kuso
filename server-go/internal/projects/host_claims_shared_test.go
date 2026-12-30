@@ -157,6 +157,17 @@ func TestPatchService_WorkerToWebChecksItsHosts(t *testing.T) {
 			t.Errorf("%s after the refusal: %v, %v", name, svc, err)
 		}
 	}
+	// The service was written but its environment was not: the same patch
+	// again finishes it, and is checked like the first.
+	if _, err := s.Kube.UpdateKusoServiceWithRetry(ctx, "kuso", "alpha-mail", func(c *kube.KusoService) error {
+		c.Spec.Runtime = runtime
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.PatchService(ctx, "alpha", "mail", PatchServiceRequest{Runtime: &runtime}); !errors.Is(err, ErrConflict) {
+		t.Errorf("mail, patched to the runtime it has: %v, want ErrConflict", err)
+	}
 	if _, err := s.PatchService(ctx, "alpha", "free", PatchServiceRequest{Runtime: &runtime, Port: &port}); err != nil {
 		t.Fatalf("free to a web service: %v", err)
 	}
@@ -164,4 +175,56 @@ func TestPatchService_WorkerToWebChecksItsHosts(t *testing.T) {
 		t.Errorf("free.example.com is served by %v", got)
 	}
 	requireOneEnvPerHost(t, s)
+}
+
+// Environment names repeat across projects: project a with service b-c and
+// project a-b with service c both have a-b-c-production. The one a host check
+// leaves out is the caller's own, never the other project's.
+func TestHostCheck_SkipsOnlyTheProjectsOwnEnv(t *testing.T) {
+	t.Setenv("KUSO_DOMAIN", "kuso.test")
+	ctx := t.Context()
+	s := fakeService(t, seedProject("a", kube.KusoProjectSpec{Namespace: "ns-a", BaseDomain: "acme.com"}),
+		seedProject("a-b", kube.KusoProjectSpec{Namespace: "ns-ab"}))
+	if _, err := s.AddService(ctx, "a-b", CreateServiceRequest{Name: "c", Runtime: "dockerfile", Port: 3000,
+		Domains: []ServiceDomain{{Host: "b-c.acme.com"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddService(ctx, "a", CreateServiceRequest{Name: "web", Runtime: "dockerfile", Port: 3000}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddService(ctx, "a", CreateServiceRequest{Name: "b-c", Runtime: "dockerfile", Port: 3000}); !errors.Is(err, ErrConflict) {
+		t.Errorf("a new service b-c: %v, want ErrConflict", err)
+	}
+	if _, err := s.RenameService(ctx, "a", "web", "b-c"); !errors.Is(err, ErrConflict) {
+		t.Errorf("rename web to b-c: %v, want ErrConflict", err)
+	}
+	envs, err := s.Kube.ListProjectEnvironments(ctx, "", "a-b")
+	if err != nil || len(envs) != 1 || envs[0].Name != "a-b-c-production" {
+		t.Fatalf("envs of a-b: %+v, %v", envs, err)
+	}
+	if err := hostConflict(envs, hostClaim{host: "b-c.acme.com"}, "a", "a-b-c-production"); !errors.Is(err, ErrConflict) {
+		t.Errorf("hostConflict left out another project's env of the same name: %v", err)
+	}
+}
+
+// A display name that is only the old name follows a rename; a chosen one stays.
+func TestRenameService_DisplayNameFollowsUnlessChosen(t *testing.T) {
+	t.Setenv("KUSO_DOMAIN", "kuso.test")
+	ctx := t.Context()
+	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{}))
+	for _, tc := range []struct{ name, display, to, want string }{
+		{"web", "", "front", "front"},
+		{"api", "Billing API", "billing", "Billing API"},
+	} {
+		if _, err := s.AddService(ctx, "alpha", CreateServiceRequest{Name: tc.name, DisplayName: tc.display, Runtime: "dockerfile", Port: 3000}); err != nil {
+			t.Fatal(err)
+		}
+		got, err := s.RenameService(ctx, "alpha", tc.name, tc.to)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Spec.DisplayName != tc.want {
+			t.Errorf("%s renamed to %s is shown as %q, want %q", tc.name, tc.to, got.Spec.DisplayName, tc.want)
+		}
+	}
 }

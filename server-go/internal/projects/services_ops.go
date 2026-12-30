@@ -505,7 +505,7 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	if req.Runtime != "worker" {
 		generated = []string{defaultHost(req.Name, project, proj.Spec.BaseDomain)}
 	}
-	if err := s.checkNewHostsFree(ctx, project, req.Name, fqn+"-production", generated, req.Domains); err != nil {
+	if err := s.checkNewHostsFree(ctx, project, req.Name, "", generated, req.Domains); err != nil {
 		return nil, err
 	}
 
@@ -3260,9 +3260,10 @@ func (n newEnvHosts) all() []string {
 // req makes a web service of it: propagateServiceChange then gives every
 // environment without a host its generated one, and production the service's
 // domains. A worker's domains are served by nothing until then, so someone
-// else may hold them by now.
+// else may hold them by now. A patch that names the runtime the service
+// already has counts: it finishes a propagation that stopped half way.
 func (s *Service) hostsOfNewRuntime(ctx context.Context, project, service string, cur *kube.KusoService, req PatchServiceRequest) ([]newEnvHosts, error) {
-	if req.Runtime == nil || *req.Runtime == "worker" || *req.Runtime == cur.Spec.Runtime {
+	if req.Runtime == nil || *req.Runtime == "worker" {
 		return nil, nil
 	}
 	ns, err := s.namespaceFor(ctx, project)

@@ -711,7 +711,8 @@ func hostConflict(envs []kube.KusoEnvironment, claim hostClaim, project, skipEnv
 	host := claim.host
 	for i := range envs {
 		e := &envs[i]
-		if e.Name == skipEnv {
+		// Env names repeat across namespaces: "a" + "b-c" and "a-b" + "c".
+		if e.Name == skipEnv && (project == "" || e.Spec.Project == project) {
 			continue
 		}
 		sameProject := project != "" && e.Spec.Project == project

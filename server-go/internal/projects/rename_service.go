@@ -501,6 +501,10 @@ func (r *rename) newService(st *renameState) *kube.KusoService {
 		anns[kube.AnnFirstCreated] = since.UTC().Format(time.RFC3339)
 	}
 	spec := st.svc.Spec
+	// A display name nobody chose is the name, and follows it.
+	if spec.DisplayName == r.oldN {
+		spec.DisplayName = r.newN
+	}
 	spec.EnvVars, _ = r.hosts.vars(renameSecretRefs(spec.EnvVars, r.renamedSecrets(st)))
 	return &kube.KusoService{
 		ObjectMeta: metav1.ObjectMeta{
