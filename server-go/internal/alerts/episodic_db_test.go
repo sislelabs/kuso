@@ -100,7 +100,8 @@ func TestEvalDeployFailed_ReadsArchivedBuilds(t *testing.T) {
 	now := time.Now()
 	fired := now.Add(-time.Hour)
 	r := &db.AlertRule{Kind: db.AlertKindDeployFailed, Project: "shop", FiringSince: &fired, FiringTargets: []string{"shop/api"}}
-	e := newTestEngine(t, d, fakeKube(crObj("KusoService", "shop-api", map[string]any{"project": "shop"})))
+	e := newTestEngine(t, d, fakeKube(crObj("KusoService", "shop-api", map[string]any{"project": "shop"}),
+		envObj(envFixture{ns: "kuso", project: "shop", service: "api", env: "production"})))
 	save := func(name, status string, at time.Time) {
 		t.Helper()
 		if err := d.SaveBuildRecord(ctx, db.BuildRecord{BuildName: name, Project: "shop", Service: "api", Status: status, FinishedAt: at.UTC().Format(time.RFC3339)}); err != nil {
@@ -122,4 +123,75 @@ func TestEvalDeployFailed_ReadsArchivedBuilds(t *testing.T) {
 	check("shop/api")
 	save("b3", "succeeded", now.Add(-10*time.Minute))
 	check("")
+}
+
+// A log rule counts the lines of the service it names, in production
+// unless it names another env.
+func TestLogMatchScope(t *testing.T) {
+	t.Parallel()
+	d := openAlertsTestDB(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	line := func(service, env, text string) db.LogLine {
+		return db.LogLine{Ts: now.Add(-time.Minute), Pod: service + "-x", Project: "shop", Service: service, Env: env, Line: text}
+	}
+	if err := d.AsLogDB().InsertLogLines(ctx, []db.LogLine{
+		line("shop-web", "preview-pr-7", "payment failed: card declined"),
+		line("shop-api", "production", "upstream timeout"),
+		line("shop-shop-api", "production", "ledger mismatch"),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	e := newTestEngine(t, d, fakeKube(crObj("KusoService", "shop-api", map[string]any{"project": "shop"}),
+		crObj("KusoService", "shop-shop-api", map[string]any{"project": "shop"})))
+	for name, tc := range map[string]struct {
+		service, env, query string
+		want                string
+	}{
+		"a preview's line does not count":         {"web", "", "payment failed", ""},
+		"unless the rule names that env":          {"web", "preview-pr-7", "payment failed", "on shop/web (preview-pr-7)"},
+		"shop-api is the service of that name":    {"shop-api", "", "ledger mismatch", "on shop/shop-api (production)"},
+		"and not the service api":                 {"shop-api", "", "upstream timeout", ""},
+		"api's lines count for a rule on api":     {"api", "", "upstream timeout", "on shop/api (production)"},
+		"a rule on the whole project, production": {"", "", "payment failed", ""},
+	} {
+		fired, body, err := e.evaluate(ctx, &db.AlertRule{Kind: db.AlertKindLogMatch, Project: "shop",
+			Service: tc.service, Env: tc.env, Query: tc.query, WindowSeconds: 300}, now)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fired != (tc.want != "") || !strings.HasSuffix(body, tc.want) {
+			t.Errorf("%s: fired=%v body=%q, want suffix %q", name, fired, body, tc.want)
+		}
+	}
+}
+
+// A healthcheck rule whose scope has no uptime check says so instead of
+// looking healthy; one that is open is left to close.
+func TestEvalHealthcheck_NothingToWatch(t *testing.T) {
+	t.Parallel()
+	d := openAlertsTestDB(t)
+	ctx := t.Context()
+	now := time.Now().UTC()
+	if err := d.SaveUptimeStates(ctx, []db.UptimeState{{Namespace: "kuso", Env: "shop-web-production", Project: "shop", Service: "web",
+		DownSince: now.Add(-time.Hour), LastCheckedAt: now}}, nil); err != nil {
+		t.Fatal(err)
+	}
+	e := newTestEngine(t, d, fakeKube(shopEnvs()...))
+	rule := func(service, env string) *db.AlertRule {
+		return &db.AlertRule{ID: "r", Kind: db.AlertKindHealthcheckFailing, Project: "shop", Service: service, Env: env}
+	}
+	if f, err := e.evaluateEpisodic(ctx, rule("web", "production"), now); err != nil || len(f.targets) != 1 {
+		t.Errorf("production: targets %v err %v, want one target", f.targets, err)
+	}
+	for _, r := range []*db.AlertRule{rule("web", "staging"), rule("api", "")} {
+		if _, err := e.evaluateEpisodic(ctx, r, now); err == nil || !strings.Contains(err.Error(), "no uptime check covers") {
+			t.Errorf("%s/%s: err = %v, want it to say nothing is watched", r.Service, r.Env, err)
+		}
+	}
+	open := rule("web", "staging")
+	open.FiringTargets = []string{"kuso/shop-web-staging"}
+	if f, err := e.evaluateEpisodic(ctx, open, now); err != nil || len(f.targets) != 0 {
+		t.Errorf("open rule: targets %v err %v, want it to close", f.targets, err)
+	}
 }

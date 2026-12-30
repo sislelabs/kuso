@@ -16,6 +16,7 @@ import (
 	"kuso/server/internal/builds"
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
+	"kuso/server/internal/notify"
 	"kuso/server/internal/rollout"
 	"kuso/server/internal/uptime"
 )
@@ -123,19 +124,13 @@ func (e *Engine) evalDeployFailed(ctx context.Context, r *db.AlertRule, now time
 	if err != nil {
 		return finding{}, fmt.Errorf("list services: %w", err)
 	}
-	live := make(map[string]bool, len(svcs))
-	for i := range svcs {
-		live[svcs[i].Spec.Project+"/"+strings.TrimPrefix(svcs[i].Name, svcs[i].Spec.Project+"-")] = true
-	}
 	archived, err := e.archivedBuilds(ctx, r, all)
 	if err != nil {
 		return finding{}, err
 	}
-	all = append(all, archived...)
-	if r.Env != "" {
-		if all, live, err = e.buildsForEnv(ctx, r, all, svcs); err != nil {
-			return finding{}, err
-		}
+	all, live, err := e.buildsForEnv(ctx, r, append(all, archived...), svcs)
+	if err != nil {
+		return finding{}, err
 	}
 	return deployFailedFinding(r, all, live, now), nil
 }
@@ -173,10 +168,18 @@ func (e *Engine) archivedBuilds(ctx context.Context, r *db.AlertRule, live []kub
 	return out, nil
 }
 
-// buildsForEnv keeps the builds that deploy to an env the rule names, and
-// the services that have one.
+// buildsForEnv keeps the builds that deploy to an env the rule covers, and
+// the services that have one. Without an env the rule covers each service's
+// own environment, not its previews and named environments: their builds
+// must neither open nor close an alert about it.
 func (e *Engine) buildsForEnv(ctx context.Context, r *db.AlertRule, all []kube.KusoBuild, svcs []kube.KusoService) ([]kube.KusoBuild, map[string]bool, error) {
-	envs, err := e.Kube.ListProjectEnvironments(ctx, "", r.Project)
+	var envs []kube.KusoEnvironment
+	var err error
+	if r.Project != "" {
+		envs, err = e.Kube.ListProjectEnvironments(ctx, "", r.Project)
+	} else {
+		envs, err = e.Kube.ListKusoEnvironments(ctx, "")
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("list environments: %w", err)
 	}
@@ -184,17 +187,18 @@ func (e *Engine) buildsForEnv(ctx context.Context, r *db.AlertRule, all []kube.K
 	if err != nil {
 		return nil, nil, fmt.Errorf("list projects: %w", err)
 	}
-	var proj *kube.KusoProject
+	projByName := make(map[string]*kube.KusoProject, len(projs))
 	for i := range projs {
-		if projs[i].Name == r.Project {
-			proj = &projs[i]
-		}
+		projByName[projs[i].Name] = &projs[i]
 	}
 	live := map[string]bool{}
 	var out []kube.KusoBuild
 	for i := range envs {
 		env := &envs[i]
 		if !inScope(r, toEnvTarget(env)) {
+			continue
+		}
+		if r.Env == "" && (kube.IsPreviewEnv(env) || env.Spec.Kind == "custom") {
 			continue
 		}
 		live[env.Spec.Project+"/"+strings.TrimPrefix(env.Spec.Service, env.Spec.Project+"-")] = true
@@ -204,7 +208,7 @@ func (e *Engine) buildsForEnv(ctx context.Context, r *db.AlertRule, all []kube.K
 				svc = &svcs[j]
 			}
 		}
-		branch := builds.EffectiveDefaultBranch(proj, svc)
+		branch := builds.EffectiveDefaultBranch(projByName[env.Spec.Project], svc)
 		for j := range all {
 			if builds.DeploysTo(&all[j], env, branch) {
 				out = append(out, all[j])
@@ -238,7 +242,7 @@ func deployFailedFinding(r *db.AlertRule, builds []kube.KusoBuild, live map[stri
 		if r.Project != "" && project != r.Project {
 			continue
 		}
-		if want := strings.TrimPrefix(r.Service, r.Project+"-"); want != "" && svc != want {
+		if r.Service != "" && svc != r.Service {
 			continue
 		}
 		at, err := time.Parse(time.RFC3339, b.Annotations[annBuildCompletedAt])
@@ -296,17 +300,30 @@ func (e *Engine) evalHealthcheck(ctx context.Context, r *db.AlertRule, now time.
 	if err != nil {
 		return finding{}, err
 	}
-	if r.Env != "" {
-		if e.Kube == nil || e.Kube.Dynamic == nil {
-			return finding{}, nil
-		}
-		envs, err := e.scopedEnvs(ctx, r)
-		if err != nil {
+	if r.Env == "" && r.Service == "" {
+		return healthcheckFinding(r, rows, now), nil
+	}
+	haveKube := e.Kube != nil && e.Kube.Dynamic != nil
+	if r.Env != "" && !haveKube {
+		return finding{}, nil
+	}
+	var envs []envTarget
+	if haveKube {
+		if envs, err = e.scopedEnvs(ctx, r); err != nil {
 			return finding{}, err
 		}
+	}
+	if r.Env != "" {
 		rows = slices.DeleteFunc(rows, func(row db.UptimeState) bool {
 			return !slices.ContainsFunc(envs, func(t envTarget) bool { return t.namespace == row.Namespace && t.name == row.Env })
 		})
+	}
+	// A rule on staging, a worker or a service with uptime checks off would
+	// look healthy for ever. An open one is left to close.
+	covered := slices.ContainsFunc(rows, func(row db.UptimeState) bool { return r.Service == "" || row.Service == r.Service })
+	if !covered && len(envs) > 0 && len(r.FiringTargets) == 0 && !uptime.Disabled() {
+		return finding{}, fmt.Errorf("no uptime check covers %s: they run for production web services that have them on",
+			notify.Scope(r.Project, r.Service, r.Env))
 	}
 	return healthcheckFinding(r, rows, now), nil
 }
@@ -322,7 +339,7 @@ func healthcheckFinding(r *db.AlertRule, rows []db.UptimeState, now time.Time) f
 		if r.Project != "" && row.Project != r.Project {
 			continue
 		}
-		if want := strings.TrimPrefix(r.Service, r.Project+"-"); want != "" && row.Service != want {
+		if r.Service != "" && row.Service != r.Service {
 			continue
 		}
 		if row.Paused != "" || row.DownSince.IsZero() || row.LastCheckedAt.IsZero() {

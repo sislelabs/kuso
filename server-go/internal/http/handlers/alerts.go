@@ -337,13 +337,18 @@ func normalizeAlertBody(b *createAlertBody) error {
 	if b.ThresholdInt != nil && *b.ThresholdInt < 0 {
 		return errors.New("thresholdInt must be >= 0")
 	}
-	// Env scoping only exists for the env-aware kinds; accepting it on
-	// a log/node rule would silently widen the rule's scope.
-	if b.Env != "" && !episodic {
-		return errors.New("env scoping is only supported for http_5xx_rate|http_p95_latency|cert_expiry|dns_mismatch|crashloop|deploy_failed|healthcheck_failing|rollout_failing")
+	// A node rule has no env; accepting one would store a scope the engine
+	// ignores. A log_match rule without one counts production's lines.
+	logRule := b.Kind == db.AlertKindLogMatch
+	if b.Env != "" && !episodic && !logRule {
+		return errors.New("env scoping is only supported for log_match|http_5xx_rate|http_p95_latency|cert_expiry|dns_mismatch|crashloop|deploy_failed|healthcheck_failing|rollout_failing")
 	}
-	if episodic && (b.Service != "" || b.Env != "") && b.Project == "" {
+	if episodic && (b.Service != "" || b.Env != "") && b.Project == "" || logRule && b.Env != "" && b.Project == "" {
 		return errors.New("service/env scoping needs a project")
+	}
+	// Uptime checks only run for production, so the rule would never fire.
+	if b.Kind == db.AlertKindHealthcheckFailing && b.Env != "" && b.Env != "production" && !strings.HasSuffix(b.Env, "-production") {
+		return errors.New("healthcheck_failing reads the uptime checks, which only cover production: leave env out or use production")
 	}
 	// Normalize severity to the canonical info|warn|error set. This
 	// matters beyond display: the notify dispatcher's mute carve-out

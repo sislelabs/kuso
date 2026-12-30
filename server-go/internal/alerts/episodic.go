@@ -282,6 +282,10 @@ func shortDuration(d time.Duration) string {
 
 // evaluateEpisodic dispatches an episodic rule to its evaluator.
 func (e *Engine) evaluateEpisodic(ctx context.Context, r *db.AlertRule, now time.Time) (finding, error) {
+	r, err := e.withShortService(ctx, r)
+	if err != nil {
+		return finding{}, err
+	}
 	if r.Kind == db.AlertKindHealthcheckFailing {
 		return e.evalHealthcheck(ctx, r, now)
 	}
@@ -348,14 +352,39 @@ func toEnvTarget(k *kube.KusoEnvironment) envTarget {
 	return t
 }
 
-// inScope applies the rule's project/service/env scoping. Service may be
-// stored short ("web") or fully-qualified ("shop-web"); env matches the
-// env label ("production") or the full CR name.
+// withShortService returns r with Service as the service's short name.
+// Rules store it short ("web") or with the project in front ("shop-web"),
+// and a short name may itself start with the project ("shop-api" in shop),
+// so the project's real services decide which one is meant.
+func (e *Engine) withShortService(ctx context.Context, r *db.AlertRule) (*db.AlertRule, error) {
+	short, prefixed := strings.CutPrefix(r.Service, r.Project+"-")
+	if r.Project == "" || !prefixed || short == "" {
+		return r, nil
+	}
+	if e.Kube != nil && e.Kube.Dynamic != nil {
+		svcs, err := e.Kube.ListProjectServices(ctx, "", r.Project)
+		if err != nil {
+			return nil, fmt.Errorf("list services: %w", err)
+		}
+		for i := range svcs {
+			if svcs[i].Name == r.Project+"-"+r.Service {
+				return r, nil
+			}
+		}
+	}
+	scoped := *r
+	scoped.Service = short
+	return &scoped, nil
+}
+
+// inScope applies the rule's project/service/env scoping. r.Service is the
+// short name (withShortService); env matches the env label ("production")
+// or the full CR name.
 func inScope(r *db.AlertRule, t envTarget) bool {
 	if r.Project != "" && t.project != r.Project {
 		return false
 	}
-	if svc := strings.TrimPrefix(r.Service, r.Project+"-"); svc != "" && t.service != svc {
+	if r.Service != "" && t.service != r.Service {
 		return false
 	}
 	if r.Env != "" && t.env != r.Env && t.name != r.Env {

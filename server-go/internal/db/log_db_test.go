@@ -42,7 +42,7 @@ func TestLogDB_InsertSearch(t *testing.T) {
 		t.Errorf("SearchLogs metadata: got %d, want 2", len(rows))
 	}
 
-	n, err := d.CountLogMatches(ctx, "alpha", "web", "request", time.Time{})
+	n, err := d.CountLogMatches(ctx, "alpha", "web", "", "request", time.Time{})
 	if err != nil {
 		t.Fatalf("CountLogMatches: %v", err)
 	}
@@ -91,7 +91,7 @@ func TestLogDB_SearchBounds(t *testing.T) {
 	prevCap := logCountCap
 	logCountCap = 3
 	defer func() { logCountCap = prevCap }()
-	n, err := d.CountLogMatches(ctx, "alpha", "web", "error", time.Time{})
+	n, err := d.CountLogMatches(ctx, "alpha", "web", "", "error", time.Time{})
 	if err != nil || n != 3 || !LogCountCapped(n) {
 		t.Fatalf("capped count: n=%d err=%v, want 3 and capped", n, err)
 	}

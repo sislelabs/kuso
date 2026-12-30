@@ -43,6 +43,10 @@ func TestNormalizeAlertBody(t *testing.T) {
 		{name: "dns ok", in: createAlertBody{Name: "x", Kind: db.AlertKindDNSMismatch, Project: "p", Service: "web", Env: "production"}},
 		{name: "service without project", in: createAlertBody{Name: "x", Kind: db.AlertKindHTTP5xxRate, Service: "web"}, wantErr: "project"},
 		{name: "env on a node rule", in: createAlertBody{Name: "x", Kind: db.AlertKindNodeCPU, Env: "production"}, wantErr: "env"},
+		{name: "env on a log rule", in: createAlertBody{Name: "x", Kind: db.AlertKindLogMatch, Project: "p", Env: "staging"}},
+		{name: "env on a log rule without project", in: createAlertBody{Name: "x", Kind: db.AlertKindLogMatch, Env: "staging"}, wantErr: "project"},
+		{name: "healthcheck on staging", in: createAlertBody{Name: "x", Kind: db.AlertKindHealthcheckFailing, Project: "p", Service: "web", Env: "staging"}, wantErr: "only cover production"},
+		{name: "healthcheck on production", in: createAlertBody{Name: "x", Kind: db.AlertKindHealthcheckFailing, Project: "p", Service: "web", Env: "p-web-production"}},
 		{name: "unknown kind lists new kinds", in: createAlertBody{Name: "x", Kind: "bogus"}, wantErr: "http_5xx_rate"},
 		{name: "severity normalized", in: createAlertBody{Name: "x", Kind: db.AlertKindNodeCPU, Severity: "Critical"},
 			check: func(t *testing.T, b createAlertBody) {
