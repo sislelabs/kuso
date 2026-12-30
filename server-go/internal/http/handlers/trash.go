@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -405,6 +406,12 @@ func keepsInBin(r *http.Request, bin *trash.Service) bool {
 // or the object is never kept (a pull request's preview), or a purge of
 // data whose object is gone already, which the bin has nothing to keep of.
 func moveToBin(ctx context.Context, w http.ResponseWriter, r *http.Request, bin *trash.Service, a *audit.Service, kind, project, name string, purgeData bool) bool {
+	return moveToBinNoting(ctx, w, r, bin, a, kind, project, name, purgeData, nil)
+}
+
+// moveToBinNoting is moveToBin with what else the answer says: a note that
+// follows the message, and fields of its own.
+func moveToBinNoting(ctx context.Context, w http.ResponseWriter, r *http.Request, bin *trash.Service, a *audit.Service, kind, project, name string, purgeData bool, note func() (string, map[string]any)) bool {
 	if !keepsInBin(r, bin) {
 		return false
 	}
@@ -424,11 +431,19 @@ func moveToBin(ctx context.Context, w http.ResponseWriter, r *http.Request, bin 
 		}
 		a.Log(ctx, e)
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	body := map[string]any{
 		"inBin": true,
 		"item":  binItem(*it),
 		"message": fmt.Sprintf("%s %s is in the recycle bin until %s. Restore it with: kuso trash restore %s %s/%s",
 			kind, it.Name, it.PurgeAt.Format(time.RFC3339), project, kind, it.Name),
-	})
+	}
+	if note != nil {
+		text, fields := note()
+		if text != "" {
+			body["message"] = fmt.Sprintf("%s\n%s", body["message"], text)
+		}
+		maps.Copy(body, fields)
+	}
+	writeJSON(w, http.StatusOK, body)
 	return true
 }

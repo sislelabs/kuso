@@ -54,11 +54,11 @@ func (d *DB) ServiceRenamesSince(ctx context.Context, t time.Time) ([]RecordedRe
 // those made before "ServiceRename" existed, or while it couldn't be written.
 func (d *DB) UnrecordedServiceRenames(ctx context.Context) ([]RecordedRename, error) {
 	return d.queryRenames(ctx, `
-		SELECT 0, v."project", v."snapshot"->>'from', v."name", v."createdAt", false
+		SELECT 0, v."project", v."snapshot"->>'from', COALESCE(v."snapshot"->>'to', v."name"), v."createdAt", false
 		  FROM "Revision" v
 		 WHERE v."kind"='service' AND v."snapshot"->>'op'='service.rename' AND COALESCE(v."snapshot"->>'from','') <> ''
 		   AND NOT EXISTS (SELECT 1 FROM "ServiceRename" r
-		        WHERE r."project"=v."project" AND r."from"=v."snapshot"->>'from' AND r."to"=v."name"
+		        WHERE r."project"=v."project" AND r."from"=v."snapshot"->>'from' AND r."to"=COALESCE(v."snapshot"->>'to', v."name")
 		          AND r."at" BETWEEN v."createdAt" - INTERVAL '10 minutes' AND v."createdAt" + INTERVAL '10 minutes')
 		 ORDER BY v."createdAt"`)
 }
@@ -166,6 +166,20 @@ var serviceHistoryMoves = []string{
 	    AND NOT EXISTS (SELECT 1 FROM "ServiceUsage" n WHERE n."project"=proj AND n."service"=now
 	        AND n."env"=nowfq || substr(t."env", length(wasfq)+1) AND n."ts"=t."ts")`,
 	`DELETE FROM "ServiceUsage" t USING r WHERE t."project"=proj AND "service"=was AND "ts"<until`,
+
+	// A service's changes are filed under its name, an environment's under
+	// "<service>-<env>" with the service named in the snapshot, which undo
+	// reads. An earlier rename is filed under the name it led to: "to" keeps
+	// that name once the row moves on.
+	`UPDATE "Revision" t SET "name"=now, "snapshot"=CASE
+	    WHEN t."snapshot"->>'op'='service.rename' AND t."snapshot"->>'to' IS NULL THEN jsonb_set(t."snapshot",'{to}',to_jsonb(was))
+	    ELSE t."snapshot" END
+	  FROM r WHERE t."project"=proj AND t."kind"='service' AND t."name"=was AND t."createdAt"<until`,
+	`UPDATE "Revision" t SET "name"=now || substr(t."name", length(was)+1), "snapshot"=jsonb_set(
+	    CASE WHEN t."snapshot"#>>'{before,service}'=was THEN jsonb_set(t."snapshot",'{before,service}',to_jsonb(now)) ELSE t."snapshot" END,
+	    '{service}',to_jsonb(now))
+	  FROM r WHERE t."project"=proj AND t."kind"='environment' AND t."snapshot"->>'service'=was
+	    AND starts_with(t."name", was || '-') AND t."createdAt"<until`,
 
 	`UPDATE "EnvHint" t SET "service"=nowfq FROM r WHERE t."project"=proj AND "service"=wasfq AND "lastSeen"<until
 	    AND NOT EXISTS (SELECT 1 FROM "EnvHint" n WHERE n."project"=proj AND n."service"=nowfq AND n."name"=t."name")`,

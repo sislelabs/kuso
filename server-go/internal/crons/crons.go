@@ -398,6 +398,11 @@ func (s *Service) add(ctx context.Context, project, service string, req CreateCr
 	if err := validateCronName(req.Name); err != nil {
 		return nil, err
 	}
+	// CRName keeps a name that already starts with the project, so
+	// "<project>-api-nightly" asked for on web would be made under api's name.
+	if short, has := strings.CutPrefix(req.Name, project+"-"); has {
+		return nil, fmt.Errorf("%w: cron name %q must not start with the project name; use %q", ErrInvalid, req.Name, short)
+	}
 	ns := s.nsFor(ctx, project)
 	fqn := CRName(project, service, req.Name)
 	if existing, err := s.Kube.GetKusoCron(ctx, ns, fqn); err == nil && existing != nil {

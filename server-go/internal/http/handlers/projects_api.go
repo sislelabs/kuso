@@ -46,6 +46,7 @@ type ProjectsAPI interface {
 	AddService(ctx context.Context, project string, req projects.CreateServiceRequest) (*kube.KusoService, error)
 	PatchService(ctx context.Context, project, service string, req projects.PatchServiceRequest) (*kube.KusoService, error)
 	DeleteService(ctx context.Context, project, service string) error
+	ServiceReferences(ctx context.Context, project, service string) ([]projects.RenameRef, error)
 	CheckNoCopies(ctx context.Context, project, service string, toBin bool) error
 	RenameService(ctx context.Context, project, oldName, newName string) (*projects.RenameResult, error)
 	RevertService(ctx context.Context, project, service string, raw json.RawMessage) error

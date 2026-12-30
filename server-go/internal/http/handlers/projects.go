@@ -2255,7 +2255,18 @@ func (h *ProjectsHandler) DeleteService(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 	}
-	if moveToBin(ctx, w, r, h.Bin, h.Audit, trash.KindService, project, service, false) {
+	// Read before the delete: afterwards the service's addresses are unknown.
+	refs, err := h.Svc.ServiceReferences(ctx, project, service)
+	if err != nil {
+		slog.WarnContext(ctx, "delete service: look for what still uses it", "project", project, "service", service, "err", err)
+	}
+	if refs == nil {
+		refs = []projects.RenameRef{}
+	}
+	note := func() (string, map[string]any) {
+		return projects.ReferencesNote(refs), map[string]any{"references": refs}
+	}
+	if moveToBinNoting(ctx, w, r, h.Bin, h.Audit, trash.KindService, project, service, false, note) {
 		return
 	}
 	if err := h.Svc.DeleteService(ctx, project, service); err != nil {
@@ -2272,6 +2283,14 @@ func (h *ProjectsHandler) DeleteService(w http.ResponseWriter, r *http.Request) 
 			Resource: "kusoservice",
 			Message:  fmt.Sprintf("deleted service %q in project %q", service, project),
 		})
+	}
+	if len(refs) > 0 {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"inBin":      false,
+			"message":    fmt.Sprintf("service %s is deleted.\n%s", service, projects.ReferencesNote(refs)),
+			"references": refs,
+		})
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

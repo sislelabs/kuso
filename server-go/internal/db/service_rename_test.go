@@ -205,3 +205,73 @@ func TestServiceSettingsFollowOnlyTheirOwnRename(t *testing.T) {
 		t.Errorf("policy after finishing the earlier rename = %q, want block", got)
 	}
 }
+
+// A service's changes and its environments' follow it through two renames,
+// still undoable under the new name; a later service of the old name keeps
+// its own.
+func TestRenameMovesRevisions(t *testing.T) {
+	d := openTestDB(t)
+	ctx := context.Background()
+	at := time.Now().UTC().Truncate(time.Second).Add(-time.Hour)
+	put := func(kind, name, snapshot string, when time.Time) {
+		t.Helper()
+		if err := d.InsertRevision(ctx, Revision{Project: "rv", Kind: kind, Name: name, Summary: name, Snapshot: []byte(snapshot), CreatedAt: when}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	put("service", "api", `{"op":"service.patch"}`, at.Add(-3*time.Hour))
+	put("environment", "api-staging", `{"op":"env.overrides","service":"api","env":"staging","before":{"op":"env.overrides","service":"api","env":"staging"}}`, at.Add(-3*time.Hour))
+	// Another service's, whose name only starts the same.
+	put("environment", "api-v2-production", `{"op":"env.overrides","service":"api-v2","env":"production"}`, at.Add(-3*time.Hour))
+	if err := d.RenameServiceHistory(ctx, "rv", "api", "site", at.Add(-2*time.Hour), at.Add(-2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	put("service", "site", `{"op":"service.rename","informational":true,"from":"api"}`, at.Add(-2*time.Hour))
+	put("service", "api", `{"op":"service.create"}`, at.Add(-time.Hour))
+	if err := d.RenameServiceHistory(ctx, "rv", "site", "shop", at, at); err != nil {
+		t.Fatal(err)
+	}
+	put("service", "shop", `{"op":"service.rename","informational":true,"from":"site"}`, at)
+
+	names := func(kind, name string) (out []string) {
+		t.Helper()
+		revs, err := d.ListRevisions(ctx, "rv", kind, name, 50)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, r := range revs {
+			out = append(out, r.Summary)
+		}
+		return out
+	}
+	if got := names("service", "shop"); !slices.Equal(got, []string{"shop", "site", "api"}) {
+		t.Errorf("history of shop = %v, want its own rename, the one before and the first patch", got)
+	}
+	if got := names("service", "api"); !slices.Equal(got, []string{"api"}) {
+		t.Errorf("history of the new api = %v, want only its create", got)
+	}
+	if got := names("service", "site"); len(got) != 0 {
+		t.Errorf("left under site: %v", got)
+	}
+	envs, err := d.ListRevisions(ctx, "rv", "environment", "shop-staging", 50)
+	if err != nil || len(envs) != 1 {
+		t.Fatalf("history of shop-staging = %+v, %v", envs, err)
+	}
+	var service, before string
+	if err := d.QueryRowContext(ctx, `SELECT "snapshot"->>'service', "snapshot"#>>'{before,service}' FROM "Revision" WHERE "id"=$1`, envs[0].ID).Scan(&service, &before); err != nil || service != "shop" || before != "shop" {
+		t.Errorf("the environment's snapshot names service %q (before: %q), %v; undo needs shop", service, before, err)
+	}
+	if got := names("environment", "api-v2-production"); len(got) != 1 {
+		t.Errorf("history of api-v2's environment = %v", got)
+	}
+	// The first rename is still known as api to site, and recorded.
+	unrecorded, err := d.UnrecordedServiceRenames(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, r := range unrecorded {
+		if r.Project == "rv" {
+			t.Errorf("a recorded rename reads as unrecorded: %+v", r)
+		}
+	}
+}

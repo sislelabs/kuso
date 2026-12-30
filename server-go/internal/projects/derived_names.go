@@ -475,6 +475,17 @@ func (s *Service) checkDomainsFree(ctx context.Context, project, service string,
 	return s.requireDomainMiddlewares(ctx, rules...)
 }
 
+// checkNewHostsFree is the check for every way an environment starts to serve
+// hosts it did not serve before: a new service, a rename, a worker that
+// becomes a web service. generated are the hosts kuso derives from the names;
+// domains are the service's own, which only production serves.
+func (s *Service) checkNewHostsFree(ctx context.Context, project, service, env string, generated []string, domains []ServiceDomain) error {
+	if err := s.checkDomainsFree(ctx, project, service, nil, domains); err != nil {
+		return err
+	}
+	return s.checkHostsFree(ctx, project, env, generated...)
+}
+
 // checkClaimedHostsFree is checkHostsFree for a host a user typed (a
 // custom domain, an env domain, a host override) rather than one kuso
 // generated. ownsInstanceHost accepts "<env>-<project>.<KUSO_DOMAIN>"
@@ -700,7 +711,8 @@ func hostConflict(envs []kube.KusoEnvironment, claim hostClaim, project, skipEnv
 	host := claim.host
 	for i := range envs {
 		e := &envs[i]
-		if e.Name == skipEnv {
+		// Env names repeat across namespaces: "a" + "b-c" and "a-b" + "c".
+		if e.Name == skipEnv && (project == "" || e.Spec.Project == project) {
 			continue
 		}
 		sameProject := project != "" && e.Spec.Project == project

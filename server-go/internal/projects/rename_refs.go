@@ -49,7 +49,6 @@ func (r *rename) movedHosts(ctx context.Context) (renameHosts, error) {
 	}
 	h := renameHosts{dotted: map[string]string{}, bare: map[string]string{}}
 	from, to := serviceCRName(r.project, r.oldN)+"-", serviceCRName(r.project, r.newN)+"-"
-	oldHost, newHost := defaultHost(r.oldN, r.project, r.baseDomain), defaultHost(r.newN, r.project, r.baseDomain)
 	h.bare[from+"production"] = to + "production"
 	for i := range envs {
 		e := &envs[i]
@@ -59,14 +58,14 @@ func (r *rename) movedHosts(ctx context.Context) (renameHosts, error) {
 		switch e.Labels[labelService] {
 		case r.oldN:
 			h.bare[e.Name] = r.newEnvName(e)
-			if e.Spec.Host == oldHost {
-				h.dotted[strings.ToLower(oldHost)] = newHost
+			if from, to, moves := r.movedHost(e); moves {
+				h.dotted[strings.ToLower(from)] = to
 			}
 		case r.newN:
 			// Copied by a rename that was cut off.
 			h.bare[from+strings.TrimPrefix(e.Name, to)] = e.Name
-			if e.Spec.Host == newHost {
-				h.dotted[strings.ToLower(oldHost)] = newHost
+			if to := webHostForEnv(e, r.project, r.newN, r.baseDomain); to != "" && e.Spec.Host == to {
+				h.dotted[strings.ToLower(webHostForEnv(e, r.project, r.oldN, r.baseDomain))] = to
 			}
 		}
 	}
