@@ -414,3 +414,37 @@ func TestStatusJSONNamesACopysEnvironment(t *testing.T) {
 		}
 	}
 }
+
+// `environment add shop web qa` makes an environment that is not a copy, and
+// commands without an --env of their own refused it, the read-only ones
+// with advice to change a setting.
+func TestReadCommandsTakeAPerServiceEnvironment(t *testing.T) {
+	enforceArgContracts(rootCmd)
+	f := &copyProject{project: "shop", service: "web"}
+	f.serve(t)
+	t.Cleanup(func() {
+		_ = buildListCmd.Flags().Set("env", "")
+		_ = serviceStopCmd.Flags().Set("env", "")
+	})
+
+	if err := buildListCmd.Flags().Set("env", "qa"); err != nil {
+		t.Fatal(err)
+	}
+	var note strings.Builder
+	buildListCmd.SetErr(&note)
+	t.Cleanup(func() { buildListCmd.SetErr(nil) })
+	if err := buildListCmd.RunE(buildListCmd, []string{"shop", "web"}); err != nil {
+		t.Errorf("build list --env qa: %v", err)
+	}
+	if !f.hit("web") || !strings.Contains(note.String(), "shows the whole service") {
+		t.Errorf("build list --env qa must list web's builds and say --env did not narrow them; note %q", note.String())
+	}
+
+	if err := serviceStopCmd.Flags().Set("env", "qa"); err != nil {
+		t.Fatal(err)
+	}
+	err := serviceStopCmd.RunE(serviceStopCmd, []string{"shop", "web"})
+	if err == nil || !strings.Contains(err.Error(), "changes the whole service") {
+		t.Errorf("service stop --env qa must still be refused, got %v", err)
+	}
+}
