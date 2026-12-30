@@ -670,12 +670,6 @@ if [[ "$CURRENT" != "$VERSION" ]]; then
     rm skills/kuso/SKILL.md.bak
 
     log "rewrote VERSION + deploy/server-go.yaml + hack/install.sh + CLI VERSIONs"
-
-    # The manifests of every release before this one: an install that applied
-    # one of them unedited gets this release's without being asked. Before
-    # the image build, which embeds the file.
-    (cd server-go && KUSO_UPDATE_RELEASED=1 go test -count=1 ./internal/platformdrift -run '^TestReleasedManifestsAreKnown$' >/dev/null) \
-      || fail "could not list the released manifests (server-go/internal/platformdrift/released.json)"
   fi
 fi
 
@@ -1246,7 +1240,7 @@ COMMIT_FILES=(
   # The backup-image digest pin from step 4-pre.
   server-go/internal/backup/image.go
   operator/helm-charts/kusoaddon/templates/_helpers.tpl
-  # Every manifest published so far, from the version-bump step.
+  # Every manifest published so far, from the tree step below.
   server-go/internal/platformdrift/released.json
   # The release's schema, from the tree step below.
   server-go/internal/http/handlers/backup_cp_generations_test.go
@@ -1266,6 +1260,11 @@ finish_release_tree() {
     [[ "$f" != *.go ]] || go_files+=("$f")
   done
   gofmt -w "${go_files[@]}" || fail "gofmt failed on the rewritten Go files"
+  # The manifests of every release up to this one: an install that applied
+  # one of them unedited gets the next release's without being asked. After
+  # the last pin into deploy/, before the image build, which embeds the file.
+  (cd server-go && KUSO_UPDATE_RELEASED=1 go test -count=1 ./internal/platformdrift -run '^TestReleasedManifestsAreKnown$' >/dev/null) \
+    || fail "could not list the released manifests (server-go/internal/platformdrift/released.json)"
 }
 
 check_release_tree() {
@@ -1288,7 +1287,7 @@ check_release_tree() {
 
 if [[ "${KUSO_RELEASE_SKIP_BUILD:-0}" != "1" || "${KUSO_RELEASE_COMMIT:-0}" == "1" ]]; then
   if [[ "$DRY_RUN" == "1" ]]; then
-    dry "record the schema of ${VERSION} (hack/schema-generation.py), gofmt the rewritten files, hack/ci/audit.sh fast"
+    dry "record the schema of ${VERSION} (hack/schema-generation.py), gofmt the rewritten files, list the released manifests, hack/ci/audit.sh fast"
   else
     finish_release_tree
     check_release_tree

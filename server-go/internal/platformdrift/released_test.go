@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -48,7 +49,7 @@ func git(args ...string) ([]byte, error) {
 
 // TestReleasedManifestsAreKnown checks that the newest release's manifests
 // are in released.json. KUSO_UPDATE_RELEASED=1 rebuilds the file from every
-// deploy/ revision reachable from HEAD or a tag, so a file applied from main
+// deploy/ revision reachable from HEAD or a tag and from the tree, so a file applied from main
 // between two releases counts as unedited too.
 func TestReleasedManifestsAreKnown(t *testing.T) {
 	if os.Getenv("KUSO_UPDATE_RELEASED") != "" {
@@ -126,6 +127,18 @@ func updateReleased(t *testing.T) {
 			t.Fatal(err)
 		}
 		hashesOf(body, found)
+	}
+	// The tree itself: a release's own manifests, before they are committed.
+	now, err := filepath.Glob("../../../deploy/*.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range now {
+		raw, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hashesOf(raw, found)
 	}
 	lists := map[string][]string{}
 	for id, hs := range found {
