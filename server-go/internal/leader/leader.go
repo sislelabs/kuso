@@ -36,6 +36,7 @@ import (
 	"log/slog"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -213,14 +214,26 @@ func RunWhenLeader(ctx context.Context, cfg Config) {
 		// loop and contest again. RunOrDie panics on certain
 		// configuration errors, so use Run + observe the returned
 		// error explicitly.
+		// A process paused for longer than the lease (VM pause, a thrashing
+		// node) wakes up still leading in its own eyes, next to the replica
+		// that took over. Its tenure ends as soon as it reads the lease and
+		// finds another holder there.
+		runCtx, depose := context.WithCancel(ctx)
+		var leading atomic.Bool
+		watched := deposingLock{Interface: lock, seen: func(holder string) {
+			if holder != "" && holder != cfg.Identity && leading.Load() {
+				depose()
+			}
+		}}
 		le, err := leaderelection.NewLeaderElector(leaderelection.LeaderElectionConfig{
-			Lock:            lock,
+			Lock:            watched,
 			ReleaseOnCancel: true,
 			LeaseDuration:   cfg.LeaseDuration,
 			RenewDeadline:   cfg.RenewDeadline,
 			RetryPeriod:     cfg.RetryPeriod,
 			Callbacks: leaderelection.LeaderCallbacks{
 				OnStartedLeading: func(leaderCtx context.Context) {
+					leading.Store(true)
 					setHeld(cfg.LockName, true)
 					if cfg.Logger != nil {
 						cfg.Logger.Info("leader: acquired lease",
@@ -252,6 +265,7 @@ func RunWhenLeader(ctx context.Context, cfg Config) {
 			}
 			// Back off and try again. Returning would mean the
 			// singletons never run, which is worse than a noisy log.
+			depose()
 			select {
 			case <-ctx.Done():
 				return
@@ -259,6 +273,23 @@ func RunWhenLeader(ctx context.Context, cfg Config) {
 				continue
 			}
 		}
-		le.Run(ctx)
+		le.Run(runCtx)
+		depose()
 	}
+}
+
+// deposingLock tells the elector's owner when a read of the lease names
+// another holder. The elector reads it on the first renew that fails, but
+// keeps leading until RenewDeadline has passed.
+type deposingLock struct {
+	resourcelock.Interface
+	seen func(holder string)
+}
+
+func (l deposingLock) Get(ctx context.Context) (*resourcelock.LeaderElectionRecord, []byte, error) {
+	rec, raw, err := l.Interface.Get(ctx)
+	if err == nil && rec != nil {
+		l.seen(rec.HolderIdentity)
+	}
+	return rec, raw, err
 }
