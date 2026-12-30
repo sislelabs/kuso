@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -599,11 +600,64 @@ func (s *Service) Restore(ctx context.Context, project, id string) (*db.TrashIte
 		_ = s.DB.ExpireTrashClaim(context.WithoutCancel(ctx), it.Project, it.Kind, it.Name)
 		return nil, err
 	}
+	if it.Kind == KindEnvironment {
+		if err := s.scopeAddons(ctx, it); err != nil {
+			_ = s.DB.ExpireTrashClaim(context.WithoutCancel(ctx), it.Project, it.Kind, it.Name)
+			return nil, err
+		}
+	}
 	if _, err := s.DB.DeleteTrashItem(ctx, it.ID); err != nil {
 		_ = s.DB.ExpireTrashClaim(context.WithoutCancel(ctx), it.Project, it.Kind, it.Name)
 		return nil, err
 	}
 	return it, nil
+}
+
+// scopeAddons starts the addons of a restored environment's own scope
+// (staging's database) that the delete of a sibling environment stopped. That
+// delete found this one in the bin and so no user of them, and its item, or
+// nothing once it was purged, still held them stopped.
+func (s *Service) scopeAddons(ctx context.Context, it *db.TrashItem) error {
+	env, err := s.Kube.GetKusoEnvironment(ctx, it.Namespace, it.Name)
+	if err != nil {
+		return nil
+	}
+	scope := env.Labels[kube.LabelEnv]
+	if scope == "" || scope == "production" || strings.HasPrefix(scope, "preview-") {
+		return nil
+	}
+	list, err := s.Kube.ListKusoAddonsLive(ctx, it.Namespace, map[string]string{kube.LabelProject: it.Project, kube.LabelEnv: scope})
+	if err != nil {
+		return fmt.Errorf("list the environment's addons: %w", err)
+	}
+	for i := range list {
+		a := &list[i]
+		id := a.Annotations[kube.AnnInBin]
+		var m binMark
+		// Only what an environment's delete stopped: an addon, group or
+		// project in the bin by itself stays there.
+		if id == "" || json.Unmarshal([]byte(a.Annotations[kube.AnnInBinItem]), &m) != nil || m.Kind != KindEnvironment {
+			continue
+		}
+		if err := s.mark(ctx, kube.GVRAddons, it.Namespace, a.Name, nil, map[string]any{"stopped": m.Was}); err != nil {
+			return fmt.Errorf("addon %s: %w", a.Name, err)
+		}
+		if err := s.mounts(ctx, it.Project, a.Name, false); err != nil {
+			return fmt.Errorf("addon %s: %w", a.Name, err)
+		}
+		other, err := s.DB.GetTrashItem(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		left := slices.DeleteFunc(slices.Clone(other.Changes), func(c db.TrashChange) bool { return c.Kind == KindAddon && c.Name == a.Name })
+		if err := s.DB.UpdateTrashChanges(ctx, other.ID, left); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Forget drops the item of an object that a delete outside the bin has just
