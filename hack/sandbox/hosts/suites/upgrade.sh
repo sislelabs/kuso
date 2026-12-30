@@ -25,6 +25,10 @@ up_cron_released() {
 up_cron_ran() {
   node_kubectl -n kuso-demo get jobs -o json | jq -e --arg t "$1" '[.items[] | select(.metadata.creationTimestamp > $t and (.status.succeeded // 0) > 0)] | length > 0' >/dev/null
 }
+up_no_update_job() {
+  node_kubectl -n kuso get jobs -o json \
+    | jq -e '[.items[] | select((.metadata.name | startswith("kuso-update-")) and (.status.succeeded // 0) == 0 and (.status.failed // 0) == 0)] | length == 0'
+}
 up_one_server() {
   [[ "$(node_kubectl -n kuso get pods -l app.kubernetes.io/name=kuso-server --no-headers | wc -l | tr -d ' ')" == 1 ]]
 }
@@ -119,6 +123,9 @@ upgrade_main() {
   up_checks "the rollback"
 
   step "update to ${CANDIDATE}, the working tree"
+  # The Job is over a few seconds after it reported the failure; until then
+  # kuso refuses another update.
+  require "the failed update's Job is over" eventually 120 up_no_update_job
   offer "$CANDIDATE"
   if hk upgrade --yes --refresh > "${STATE_DIR}/upgrade.log" 2>&1; then pass "kuso upgrade finishes"; else
     tail -30 "${STATE_DIR}/upgrade.log" >&2
