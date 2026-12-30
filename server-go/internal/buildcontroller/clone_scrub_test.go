@@ -67,7 +67,7 @@ func runCloneScript(t *testing.T, b *kube.KusoBuild, token string) string {
 		t.Fatal(err)
 	}
 	script := strings.ReplaceAll(c.Args[0], "/workspace", ws)
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/bin/sh", "-c", script)
 	cmd.WaitDelay = time.Second

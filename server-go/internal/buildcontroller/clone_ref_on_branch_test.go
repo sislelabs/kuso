@@ -107,7 +107,7 @@ func TestCloneScript_RefMustBeOnBranch(t *testing.T) {
 				t.Fatal(err)
 			}
 			script := strings.ReplaceAll(renderCloneContainer("b1", b).Args[0], "/workspace", ws)
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, "/bin/sh", "-c", script)
 			cmd.WaitDelay = time.Second

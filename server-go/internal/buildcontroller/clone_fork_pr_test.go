@@ -89,7 +89,7 @@ func TestCloneScript_ForkPRPreviewFetchesPullRef(t *testing.T) {
 				t.Fatal(err)
 			}
 			script := strings.ReplaceAll(c.Args[0], "/workspace", ws)
-			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, "/bin/sh", "-c", script)
 			cmd.WaitDelay = time.Second

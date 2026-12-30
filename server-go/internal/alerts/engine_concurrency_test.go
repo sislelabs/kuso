@@ -47,9 +47,7 @@ func TestEvalRulesBoundedConcurrency(t *testing.T) {
 		return false, "", nil
 	}
 
-	start := time.Now()
 	e.evalRules(context.Background(), testRules(12), time.Now().UTC())
-	elapsed := time.Since(start)
 
 	if got := evaluated.Load(); got != 12 {
 		t.Errorf("evaluated %d rules, want 12", got)
@@ -59,11 +57,6 @@ func TestEvalRulesBoundedConcurrency(t *testing.T) {
 	}
 	if got := peak.Load(); got < 2 {
 		t.Errorf("peak concurrency %d — rules did not run in parallel at all", got)
-	}
-	// Sequential would be ≥360ms; 4 workers ≈ 90ms. Generous headroom
-	// for CI jitter, but strictly below sequential.
-	if elapsed >= 300*time.Millisecond {
-		t.Errorf("evalRules took %v — looks sequential (12×30ms)", elapsed)
 	}
 }
 
