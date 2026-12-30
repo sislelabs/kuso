@@ -142,6 +142,8 @@ func (d *DB) IsTokenRevoked(ctx context.Context, jti string) (bool, error) {
 	return present == 1, nil
 }
 
+var deactivatedWatermark = time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC)
+
 // UserTokenWatermark returns the time before which all tokens for
 // `userID` are considered revoked. Zero time means no watermark set
 // (i.e. all tokens valid as far as this layer is concerned). Hot
@@ -157,9 +159,15 @@ func (d *DB) UserTokenWatermark(ctx context.Context, userID string) (time.Time, 
 		return time.Time{}, nil
 	}
 	var t sql.NullTime
-	err := d.QueryRowContext(ctx,
-		`SELECT "invalidatedBefore" FROM "UserTokenInvalidation" WHERE "userId" = $1`,
-		userID,
+	// A deactivated account's watermark is the end of time: no token of it
+	// is accepted, whenever it was issued. Read here because every request
+	// already asks for the watermark, through the checker's cache.
+	err := d.QueryRowContext(ctx, `
+SELECT CASE WHEN u."isActive" = false THEN $2::timestamptz ELSE i."invalidatedBefore" END
+FROM (SELECT $1::text AS id) x
+LEFT JOIN "User" u ON u.id = x.id
+LEFT JOIN "UserTokenInvalidation" i ON i."userId" = x.id`,
+		userID, deactivatedWatermark,
 	).Scan(&t)
 	if err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
