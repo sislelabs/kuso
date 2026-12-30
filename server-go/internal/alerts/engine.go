@@ -112,6 +112,8 @@ type Engine struct {
 	openEventsFn func(ctx context.Context) ([]db.NotificationEvent, error)
 	// promScalarFn is a test seam for promScalar; nil queries Prometheus.
 	promScalarFn func(ctx context.Context, q string) (float64, error)
+	// promVectorFn is the same seam for the per-service rates.
+	promVectorFn func(ctx context.Context, q string) (map[string]float64, error)
 }
 
 func (e *Engine) emit(ev notify.Event) {
