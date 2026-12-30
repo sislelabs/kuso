@@ -128,8 +128,11 @@ a later `opened` for them until it restarts; send `reopened` instead.
   removes the rule because it has one node.
 - **Kubelet eviction thresholds are lowered to 1%.** The node shares the Docker VM's disk.
 - **`KUSO_ALLOW_PRIVATE_OUTBOUND=true`** on the server, so it can reach the sandbox S3
-  through a ClusterIP. Notification webhooks and uptime probes can therefore reach private
-  addresses too: SSRF guards can't be tested here.
+  through a ClusterIP. Outbound calls the server makes later (webhook deliveries, uptime
+  probes) can therefore reach private addresses too, so those SSRF guards can't be tested
+  here. Creating a notification channel is still checked: `kuso notifications create
+  webhook` refuses a `.svc.cluster.local` name and a private IP. Point a test webhook at a
+  public-looking hostname that resolves inside the sandbox.
 - **The GitHub App is fake.** Anything that needs a real installation token (private
   repos, commit statuses, PR comments, `kuso.yml` config-as-code on push) doesn't run.
 - **Not installed:** pkg-probe, postgres-backup (control-plane DB), the incident agent and

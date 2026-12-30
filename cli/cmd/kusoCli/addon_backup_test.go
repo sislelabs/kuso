@@ -3,6 +3,7 @@ package kusoCli
 import (
 	"bytes"
 	"compress/gzip"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -204,5 +205,36 @@ func TestAddonBackupDownload_KeyFetchesStoredObject(t *testing.T) {
 	}
 	if want := "/api/projects/p/addons/db/backups/object?key=p%2Fp-db%2F2026+x.sql.gz"; got != want {
 		t.Fatalf("requested %s, want %s", got, want)
+	}
+}
+
+// Straight after `addon-backup schedule` the server answers 409 until the
+// schedule is on the cluster; run gave up at once.
+func TestAddonBackupRunWaitsForAFreshSchedule(t *testing.T) {
+	calls := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if calls++; calls < 3 {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"error":"the backup schedule is being applied to the cluster, which takes up to a minute — run the backup again then"}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"job":"db-backup-manual-1"}`)
+	}))
+	t.Cleanup(srv.Close)
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "test-token")
+	oldWait := backupScheduleWait
+	backupScheduleWait = 0
+	t.Cleanup(func() { api, backupScheduleWait = nil, oldWait })
+
+	var note strings.Builder
+	addonBackupRunCmd.SetErr(&note)
+	t.Cleanup(func() { addonBackupRunCmd.SetErr(nil) })
+	if err := addonBackupRunCmd.RunE(addonBackupRunCmd, []string{"shop", "db"}); err != nil {
+		t.Fatalf("run after schedule: %v", err)
+	}
+	if calls != 3 || !strings.Contains(note.String(), "waiting for it") {
+		t.Errorf("%d requests, note %q", calls, note.String())
 	}
 }

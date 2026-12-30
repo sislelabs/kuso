@@ -152,6 +152,11 @@ func Pick(f Facts) (bad, good *Build, problem string) {
 			if b.ID != f.Want {
 				continue
 			}
+			regressed := f.Verdict != nil && f.Verdict.Build == b.ID && f.Verdict.State == "regressed"
+			if !b.failed() && !regressed && !(f.Rollout.Failing && f.Rollout.Image != "" && b.Image == f.Rollout.Image) {
+				// The build asked about is fine: there is nothing to fix.
+				return nil, nil, ""
+			}
 			problem = describe(*b, f)
 		case b.failed():
 			problem = describe(*b, f)

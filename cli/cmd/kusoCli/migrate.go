@@ -137,7 +137,7 @@ var migrateCoolifyCmd = &cobra.Command{
 		slugs := migrationProjectSlugs(items)
 		for _, m := range moves {
 			if slug := slugs[m.Name]; slug != "" {
-				fmt.Fprintf(os.Stderr, "  ⚠ Coolify environment %s of %s goes into its own kuso project %s, apart from production's databases\n", m.Env, m.Project, slug)
+				fmt.Fprintf(os.Stderr, "  ⚠ Coolify environment %s of %s gets a project of its own, %s, apart from production's databases\n", m.Env, m.Project, slug)
 			}
 		}
 		stats := applyMigration(items, envs)

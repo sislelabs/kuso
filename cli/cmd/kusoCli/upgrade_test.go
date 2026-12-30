@@ -253,3 +253,22 @@ func TestUpgrade_OnLatestVersion(t *testing.T) {
 		})
 	}
 }
+
+// `kuso upgrade status` printed only "update status: HTTP 503" and dropped
+// what the server said was wrong.
+func TestPollVerdictKeepsTheServersMessage(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, `{"error":"updater unavailable","code":"unavailable"}`)
+	}))
+	t.Cleanup(srv.Close)
+	api = &kusoApi.KusoClient{}
+	api.Init(srv.URL, "test-token")
+	t.Cleanup(func() { api = nil })
+	resp, rerr := api.RawGet("/api/system/update/status")
+	retry, err := pollVerdict("update status", resp, rerr)
+	if !retry || err == nil || !strings.Contains(err.Error(), "updater unavailable") || !strings.Contains(err.Error(), "503") {
+		t.Errorf("retry=%v err=%v, want a retryable error with the server's message and the status", retry, err)
+	}
+}
