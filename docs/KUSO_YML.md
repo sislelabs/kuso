@@ -98,7 +98,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `publicEnv` | list of strings | Env vars inlined into the build output (for example `NEXT_PUBLIC_*`) that still differ per environment. The value is substituted at pod start. |
 | `securityContext` | `{capabilities: {add: [...]}, allowPrivilegeEscalation, hostUsers}` | Opt-in. If you leave it out, the container drops all capabilities and can't escalate. `hostUsers: false` runs the pods in a user namespace. |
 | `size` | string | Pod-size preset (`small`/`medium`/`large` or an admin-defined one). Used **only when the service is created**. Later applies ignore it; use `resources` to change a live service. |
-| `watchPaths` | list of globs | Repo-root globs that gate push builds (GitHub App and deploy hooks) and pull request previews (matched against every file the pull request changes). Not set: every push builds. When the git host doesn't give the full file list the push builds; Bitbucket never gives one. GitLab and Gitea don't mark a force push, so after one that only dropped commits, start the build yourself. |
+| `watchPaths` | list of globs | Repo-root globs that gate push builds (GitHub App and deploy hooks) and pull request previews (matched against every file the pull request changes). Not set: every push builds. When the git host doesn't give the full file list the push builds; Bitbucket never gives one. GitLab and Gitea don't mark a force push, so before skipping one of their pushes kuso asks the host whether it only added commits, and builds when the host can't say (no API access with the service's token). |
 
 Per-environment overrides and named environments go under [`environments`](#environments).
 
