@@ -1,5 +1,5 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, getControlPlaneDBDown, isUnroutedEndpoint, onApiWarning, onControlPlaneDB, type ApiWarning } from "./api-client";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { api, ApiError, getControlPlaneDBDown, getUnreachableSince, isUnroutedEndpoint, onApiWarning, onControlPlaneDB, onUnreachable, type ApiWarning } from "./api-client";
 
 describe("isUnroutedEndpoint", () => {
   it("is the router's fallback, not a handler's 404", () => {
@@ -159,5 +159,39 @@ describe("control-plane database state", () => {
     expect(err.status).toBe(503);
     expect(err.code).toBe("server_not_ready");
     expect(err.message).toMatch(/not ready/);
+  });
+});
+
+describe("unreachable server", () => {
+  const answer = (status: number, headers: Record<string, string> = {}) =>
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status, headers })));
+
+  beforeEach(async () => {
+    answer(200);
+    await api("/api/projects");
+  });
+
+  it("starts when a proxy answers for kuso or nothing answers, and ends when kuso does", async () => {
+    const seen: boolean[] = [];
+    const off = onUnreachable((since) => seen.push(since !== null));
+    answer(502);
+    await api("/api/projects").catch(() => undefined);
+    const since = getUnreachableSince();
+    expect(since).not.toBeNull();
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new TypeError("Failed to fetch"))));
+    await api("/api/projects").catch(() => undefined);
+    expect(getUnreachableSince()).toBe(since);
+    // kuso-server's own refusal is still an answer.
+    answer(503, { "X-Kuso-Server-Version": "v1" });
+    await api("/api/projects").catch(() => undefined);
+    off();
+    expect(getUnreachableSince()).toBeNull();
+    expect(seen).toEqual([true, false]);
+  });
+
+  it("is not started by a request the page gave up on", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new DOMException("aborted", "AbortError"))));
+    await api("/api/projects").catch(() => undefined);
+    expect(getUnreachableSince()).toBeNull();
   });
 });

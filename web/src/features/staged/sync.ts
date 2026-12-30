@@ -3,7 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api-client";
 import { SLOW_POLL_MS } from "@/lib/polling";
 import { useProjectRole } from "@/features/auth/hooks";
-import { adoptStagedService, discardService, getStagedState, hasUnpersistedStaged, isSending, onStagedReset, persistable, subscribeStaged, SYNCED_KEY } from "./store";
+import { adoptStagedService, discardService, getStagedState, hasUnpersistedStaged, isSending, markStagedSecrets, onStagedReset, persistable, subscribeStaged, SYNCED_KEY } from "./store";
 import type { StagedService } from "./types";
 
 // The server copy of staged edits (GET/PUT/DELETE /api/projects/{p}/staged).
@@ -26,10 +26,36 @@ export async function listRemoteStaged(project: string): Promise<RemoteStagedCha
   return res.changes ?? [];
 }
 
-async function putRemoteStaged(project: string, service: string, data: StagedService | null): Promise<void> {
+interface ServerSecrets {
+  set: string[];
+  unset: string[];
+}
+
+function prop(value: unknown, key: string): unknown {
+  return value && typeof value === "object" ? Reflect.get(value, key) : undefined;
+}
+
+function sensitiveNames(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  return list.flatMap((item: unknown) => {
+    const name = prop(item, "name");
+    return typeof name === "string" && prop(item, "sensitive") === true ? [name] : [];
+  });
+}
+
+// secretsIn reads which variables the server blanked out of a PUT answer
+// ({ data: <what it stored> }).
+function secretsIn(res: unknown): ServerSecrets {
+  const env = prop(prop(res, "data"), "env");
+  return { set: sensitiveNames(prop(env, "set")), unset: sensitiveNames(prop(env, "unset")) };
+}
+
+// The server decides what is a secret; its answer names the ones it blanked.
+async function putRemoteStaged(project: string, service: string, data: StagedService | null): Promise<ServerSecrets> {
   const path = `${base(project)}/${encodeURIComponent(service)}`;
-  if (data) await api(path, { method: "PUT", body: data });
-  else await api(path, { method: "DELETE" });
+  if (data) return secretsIn(await api<unknown>(path, { method: "PUT", body: data }));
+  await api(path, { method: "DELETE" });
+  return { set: [], unset: [] };
 }
 
 export const remoteStagedQueryKey = (project: string) => ["projects", project, "staged"] as const;
@@ -108,6 +134,12 @@ function schedule(project: string, service: string) {
       writtenAt.set(key, Infinity);
       // Best effort: a failed write leaves the edit in this tab, as before.
       putRemoteStaged(project, service, now ? (JSON.parse(now) as StagedService) : null)
+        .then((secrets) => {
+          // An edit made while the write was out goes with the next one.
+          if (storedForm(project, service) !== now) return;
+          markStagedSecrets(project, service, secrets);
+          synced.set(key, storedForm(project, service));
+        })
         .catch(() => synced.delete(key))
         .finally(() => {
           writtenAt.set(key, Date.now());
@@ -141,6 +173,12 @@ export function startSync(project: string): () => void {
   };
 }
 
+function withTypedValues(theirs: StagedService, held: StagedService | undefined): StagedService {
+  const typed = new Map((held?.env?.set ?? []).filter((e) => !e.lost).map((e) => [e.name, e]));
+  if (!theirs.env || typed.size === 0) return theirs;
+  return { ...theirs, env: { ...theirs.env, set: theirs.env.set.map((e) => (e.lost ? (typed.get(e.name) ?? e) : e)) } };
+}
+
 // takeRemote brings the server's copy of my own edits into this tab the
 // first time it sees them (a new tab, or after the old one closed). From
 // then on this tab is the author: a later refetch must not bring back an
@@ -171,9 +209,13 @@ export function takeRemote(project: string, changes: readonly RemoteStagedChange
     }
     // Replacing an edit would lose a secret typed here: the server has none.
     if (theirs === synced.get(key) || !follows(key, c.service) || hasUnpersistedStaged(project)) continue;
+    // The server never has a secret's value: a blank one there is not an
+    // edit, and must not replace the value typed here.
+    const data = withTypedValues(c.data, getStagedState()[project]?.[c.service]);
     synced.set(key, theirs);
+    if (formOf(project, c.service, data) === storedForm(project, c.service)) continue;
     discardService(project, c.service);
-    adoptStagedService(project, c.service, c.data);
+    adoptStagedService(project, c.service, data);
   }
   for (const [key, held] of synced) {
     if (!held || !key.startsWith(`${project}/`)) continue;

@@ -9,6 +9,7 @@ import { SettingsField, SettingsNotice, SettingsSection } from "@/components/set
 import { toast } from "sonner";
 import { changedFields, takeStashedDraft, useUnsavedGuard } from "@/lib/unsaved-guard";
 import { toastError } from "@/lib/errors";
+import { memoryQuantityError } from "@/lib/memory-quantity";
 import { buildSettingsPayload, type BuildSettingsResponse } from "./payload";
 
 type BuildSettings = Pick<
@@ -146,7 +147,11 @@ export default function BuildSettingsPage() {
     draft: () => (baseline ? { s: changedFields(s, baseline), capEdited } : undefined),
   });
 
+  const memLimitError = memoryQuantityError("Memory limit", s.memoryLimit);
+  const memRequestError = memoryQuantityError("Memory request", s.memoryRequest);
+
   const save = async () => {
+    if (memLimitError || memRequestError) return;
     setSaving(true);
     try {
       await api("/api/admin/settings/build", {
@@ -244,7 +249,7 @@ export default function BuildSettingsPage() {
           <Button
             size="sm"
             onClick={save}
-            disabled={saving || loadFailed || !dirty}
+            disabled={saving || loadFailed || !dirty || !!memLimitError || !!memRequestError}
             disabledReason={!loadFailed && !dirty ? "No changes to save" : undefined}
             title={loadFailed ? "Current settings failed to load. Reload the page to edit." : undefined}
           >
@@ -282,6 +287,7 @@ export default function BuildSettingsPage() {
             label="Memory limit"
             htmlFor="build-mem-limit"
             hint="Hard cap on memory for one build. nixpacks peaks around 1.5 GB; 2 GB is a safe floor."
+            error={memLimitError ?? undefined}
           >
             <QtyInput id="build-mem-limit" value={s.memoryLimit} onChange={(v) => setS({ ...s, memoryLimit: v })} />
           </SettingsField>
@@ -289,6 +295,7 @@ export default function BuildSettingsPage() {
             label="Memory request"
             htmlFor="build-mem-req"
             hint="Memory the scheduler guarantees. Below the limit gives Burstable QoS."
+            error={memRequestError ?? undefined}
           >
             <QtyInput id="build-mem-req" value={s.memoryRequest} onChange={(v) => setS({ ...s, memoryRequest: v })} />
           </SettingsField>

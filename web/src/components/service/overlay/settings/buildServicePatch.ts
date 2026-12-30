@@ -1,4 +1,5 @@
 import { parseWatchPathsText } from "@/features/services/watchPaths";
+import { memoryQuantityError } from "@/lib/memory-quantity";
 import { imageRefString, imageRepositoryProblem, imageTagProblem, specImageTag } from "@/features/services/imageRef";
 import type { FormState } from "./_primitives";
 import { releasePatch, withRehearse } from "./releasePatch";
@@ -130,6 +131,8 @@ export function buildServicePatch(
     state.memRequest !== baseline.memRequest ||
     state.memLimit !== baseline.memLimit
   ) {
+    const milli = memoryQuantityError("Memory request", state.memRequest) ?? memoryQuantityError("Memory limit", state.memLimit);
+    if (milli) return { error: milli };
     // The server replaces the block whole, so entries without a field here
     // (ephemeral-storage, GPUs) are sent back as stored. An empty object
     // clears resources back to the chart default.

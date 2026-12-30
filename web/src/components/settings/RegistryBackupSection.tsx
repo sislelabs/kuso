@@ -17,6 +17,7 @@ import { formatBytes } from "@/features/project-overview/api";
 import { plural, relativeTime } from "@/lib/format";
 import { RUN_STATUS } from "@/lib/status";
 import {
+  draftAfterSave,
   getRegistryBackup,
   isBusy,
   planRegistryRestore,
@@ -26,6 +27,7 @@ import {
   runRegistryBackup,
   saveRegistryBackup,
   type RegistryBackup,
+  type RegistryBackupDraft,
   type RegistryBackupSettings,
   type RegistryRestorePlan,
   type RegistryRun,
@@ -52,7 +54,7 @@ export function RegistryBackupSection() {
     queryFn: getRegistryBackup,
     refetchInterval: (q) => (isBusy(q.state.data) ? 3_000 : 60_000),
   });
-  const [draft, setDraft] = useState<{ schedule?: string; retentionDays?: string }>({});
+  const [draft, setDraft] = useState<RegistryBackupDraft>({});
   const [plan, setPlan] = useState<RegistryRestorePlan | null>(null);
 
   const store = (b: RegistryBackup) => {
@@ -61,9 +63,9 @@ export function RegistryBackupSection() {
   };
   const save = useMutation({
     mutationFn: (s: RegistryBackupSettings) => saveRegistryBackup(s),
-    onSuccess: (b) => {
+    onSuccess: (b, sent) => {
       store(b);
-      setDraft({});
+      setDraft((d) => draftAfterSave(d, sent));
       toast.success(b.enabled ? "Registry backup is on" : "Registry backup is off");
     },
     onError: (e) => toastError(e, "Save failed"),

@@ -30,3 +30,9 @@ export function timeLeft(purgeAt: string, now: number = Date.now()): string {
   if (h < 48) return `${h} h left`;
   return `${Math.floor(h / 24)} d left`;
 }
+
+// Mirrors kube.AnnInBin: the id of the bin item holding an object, or ""
+// when it isn't in the recycle bin.
+export function binItemId(metadata: { annotations?: Record<string, string> } | undefined): string {
+  return metadata?.annotations?.["kuso.sislelabs.com/in-bin"] ?? "";
+}

@@ -710,6 +710,40 @@ test("insights shows every section to someone who can't read servers or backups"
   for (const name of ["Outliers", "Recent changes"]) await expect(page.getByRole("heading", { name })).toBeVisible();
 });
 
+test("dragging the empty board moves it without focusing a card", async ({ page }) => {
+  await mockApi(page);
+  await page.goto("/projects/shop");
+  await expect(page.locator(".react-flow__node").first()).toBeVisible();
+  const focusedCard = () => page.evaluate(() => (document.activeElement instanceof HTMLElement ? (document.activeElement.dataset.canvasNode ?? null) : null));
+  const spot = await page.evaluate(() => {
+    const pane = document.querySelector(".react-flow__pane")!.getBoundingClientRect();
+    for (let y = pane.bottom - 40; y > pane.top; y -= 40) {
+      for (let x = pane.left + 40; x < pane.right - 200; x += 40) {
+        if (document.elementFromPoint(x, y)?.classList.contains("react-flow__pane")) return { x, y };
+      }
+    }
+    return null;
+  });
+  expect(spot).not.toBeNull();
+  const transform = () => page.locator(".react-flow__viewport").evaluate((el) => getComputedStyle(el).transform);
+  const before = await transform();
+  await page.mouse.move(spot!.x, spot!.y);
+  await page.mouse.down();
+  expect(await focusedCard()).toBeNull();
+  await page.mouse.move(spot!.x + 120, spot!.y - 60, { steps: 6 });
+  await page.mouse.up();
+  expect(await transform()).not.toBe(before);
+  expect(await focusedCard()).toBeNull();
+  if (process.env.SHOT) await page.screenshot({ path: `${process.env.SHOT}/canvas-dragged.png` });
+  // The skip link and a closing panel still land on a card.
+  await page.evaluate(() => {
+    const root = document.getElementById("canvas-root")!;
+    root.blur();
+    root.focus();
+  });
+  expect(await focusedCard()).not.toBeNull();
+});
+
 test("canvas cards hold every combination of lines without overlapping", async ({ page }) => {
   test.slow();
   await page.setViewportSize({ width: 1600, height: 1000 });

@@ -167,6 +167,40 @@ export function onControlPlaneDB(cb: (down: boolean) => void): () => void {
   };
 }
 
+// Since when no request has reached kuso-server (nothing answered, or a
+// proxy answered 502/503/504 for it); null while it answers. Pages keep
+// showing what they last read, so the shell says how old that is.
+let unreachableSince: number | null = null;
+const unreachableListeners = new Set<(since: number | null) => void>();
+
+function setUnreachable(since: number | null) {
+  if ((since === null) === (unreachableSince === null)) return;
+  unreachableSince = since;
+  unreachableListeners.forEach((cb) => {
+    try {
+      cb(since);
+    } catch {
+      /* listener errors must not break the api call */
+    }
+  });
+}
+
+function observeReach(res: Response) {
+  if (res.ok || res.headers.get("X-Kuso-Server-Version")) setUnreachable(null);
+  else if (res.status >= 502 && res.status <= 504) setUnreachable(Date.now());
+}
+
+export function getUnreachableSince(): number | null {
+  return unreachableSince;
+}
+
+export function onUnreachable(cb: (since: number | null) => void): () => void {
+  unreachableListeners.add(cb);
+  return () => {
+    unreachableListeners.delete(cb);
+  };
+}
+
 // Traefik answers "no available server" when no kuso-server replica is in
 // service; say that instead of a bare 503.
 function proxyNotReady(status: number, body: unknown): boolean {
@@ -226,7 +260,11 @@ export async function api<T>(path: string, opts: Options = {}): Promise<T> {
     // Cookie-only session: every API call rides the session cookie
     // cookie via credentials:include. No Authorization header.
     credentials: "include",
+  }).catch((e: unknown) => {
+    if (!(e instanceof DOMException && e.name === "AbortError")) setUnreachable(Date.now());
+    throw e;
   });
+  observeReach(res);
   observeServerVersion(res.headers.get("X-Kuso-Server-Version"));
   observeWarning((opts.method ?? "GET").toUpperCase(), path, res);
   observeControlPlaneDB(res);

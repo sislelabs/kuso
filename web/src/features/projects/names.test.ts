@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api-client";
-import { friendlyApiError, projectNameError, projectSlugFromRepo, serviceSlugError } from "./names";
+import { friendlyApiError, projectNameError, projectSlugFromRepo, serviceNameError, serviceSlugError } from "./names";
 
 describe("projectNameError", () => {
   it("rejects names the server reserves, including summary", () => {
     expect(projectNameError("summary")).toMatch(/reserved/);
+    expect(projectNameError("pulse")).toMatch(/reserved/);
     expect(projectNameError("new")).toMatch(/reserved/);
     expect(projectNameError("kuso-x")).toMatch(/kuso-/);
   });
@@ -47,5 +48,16 @@ describe("friendlyApiError", () => {
   it("explains a bare internal error", () => {
     const e = new ApiError(500, { error: "internal" }, "Internal Server Error");
     expect(friendlyApiError(e, "Failed to add service")).toMatch(/^Failed to add service: .*HTTP 500/);
+  });
+});
+
+describe("serviceNameError", () => {
+  it("refuses on rename what create refuses", () => {
+    expect(serviceNameError("shop", "new")).toMatch(/reserved/);
+    expect(serviceNameError("shop", "abcdefghijklmnopqrstuvwxyz01234")).toMatch(/at most 30/);
+    expect(serviceNameError("shop", "Web_1")).toMatch(/lowercase/);
+    expect(serviceNameError("a-really-long-project-name-layout-check0", "ab")).toMatch(/too long/);
+    expect(serviceNameError("shop", "books")).toBeNull();
+    expect(serviceNameError("shop", "abcdefghijklmnopqrstuvwxyz0123")).toBeNull();
   });
 });

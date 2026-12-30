@@ -12,6 +12,7 @@ import { Input } from "@/components/ui/input";
 import { ConfirmDialog } from "@/components/shared/ConfirmDialog";
 import { useCanOnProject, Perms } from "@/features/auth";
 import { useProject } from "@/features/projects";
+import { serviceNameError } from "@/features/projects/names";
 import { discardService } from "@/features/staged";
 import { api } from "@/lib/api-client";
 import { cn } from "@/lib/utils";
@@ -144,6 +145,7 @@ export function SourceSection({
           </a>{" "}
           in the Image section. Deploying a new tag ships it.
         </p>
+        {showAdvanced && <RenameRow project={project} service={service} />}
       </Section>
     );
   }
@@ -344,10 +346,7 @@ function RenameRow({ project, service }: { project: string; service: string }) {
     const trimmed = newName.trim();
     const ok = f.check({
       slug:
-        !trimmed || trimmed === service
-          ? "Enter a different name"
-          : !/^[a-z0-9](?:[a-z0-9-]{0,30}[a-z0-9])?$/.test(trimmed) &&
-            "Use lowercase letters, digits and dashes, at most 32 characters",
+        !trimmed || trimmed === service ? "Enter a different name" : serviceNameError(project, trimmed),
     });
     if (!ok) return;
     setPending(true);

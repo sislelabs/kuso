@@ -26,6 +26,13 @@ describe("deploy check settings", () => {
     expect(parseVerifyChecks("/slow 31s")).toHaveProperty("error");
   });
 
+  it("keeps quotes typed around the expected text", () => {
+    const parsed = parseVerifyChecks('/health#"healthy"');
+    expect(parsed).toEqual({ checks: [{ path: "/health", contains: '"healthy"' }] });
+    expect(formatVerifyChecks([{ path: "/health", contains: '"healthy"' }])).toBe('/health#"healthy"');
+    expect(parseVerifyChecks('/a#"x\\ny"')).toEqual({ checks: [{ path: "/a", contains: "x\ny" }] });
+  });
+
   it("refuses", () => cases(["checkout", "/x=abc", "//evil"], (line) => {
     expect("error" in parseVerifyChecks(line)).toBe(true);
   }));

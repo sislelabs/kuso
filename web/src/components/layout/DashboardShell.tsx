@@ -9,6 +9,7 @@ import { CommandPalette } from "@/components/command/CommandPalette";
 import { ServerVersionGuard } from "@/components/layout/ServerVersionGuard";
 import { UnsavedChangesGuard } from "@/components/layout/UnsavedChangesGuard";
 import { ControlPlaneBanner } from "@/components/layout/ControlPlaneBanner";
+import { ServerUnreachableBanner } from "@/components/layout/ServerUnreachableBanner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { LiveAnnouncer } from "@/components/shared/LiveAnnouncer";
 
@@ -29,6 +30,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
           <TopNav />
         </Suspense>
         <ControlPlaneBanner />
+        <ServerUnreachableBanner />
         <main
           id="main"
           tabIndex={-1}

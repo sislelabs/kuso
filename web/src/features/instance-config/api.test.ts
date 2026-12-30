@@ -36,6 +36,7 @@ describe("pod size presets", () => {
     expect(validatePodSize({ ...input, Name: "none" })).toMatch(/reserved/);
     expect(validatePodSize({ ...input, MemoryLimit: "1GB" })).toMatch(/Memory limit/);
     expect(validatePodSize(input, ["small"])).toMatch(/already exists/);
+    expect(validatePodSize({ ...input, MemoryRequest: "256m" })).toMatch(/Did you mean 256Mi/);
   });
 
   // The server decodes into db.PodSize, where Description is a

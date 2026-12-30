@@ -15,7 +15,7 @@ import { toast } from "sonner";
 import { toastError } from "@/lib/errors";
 import { cn } from "@/lib/utils";
 import { relativeTime } from "@/lib/format";
-import { canRetryUpdate, isUpdateInFlight } from "./updatePhase";
+import { canRetryUpdate, isUpdateInFlight, updateHeadline, waitLeft } from "./updatePhase";
 
 interface VersionState {
   current: string;
@@ -23,6 +23,8 @@ interface VersionState {
   needsUpdate: boolean;
   canAutoUpgrade: boolean;
   blockedReason?: string;
+  // Set while the release-age wait is all that holds the Update button back.
+  waitUntil?: string;
   manifest?: {
     version: string;
     publishedAt?: string;
@@ -125,10 +127,9 @@ export default function UpdatesPage() {
   const retry = !v.checksDisabled && canRetryUpdate(v.needsUpdate, status.data?.phase);
   const checked = v.lastChecked && !isZeroTime(v.lastChecked) ? v.lastChecked : null;
 
+  const waiting = v.needsUpdate && !v.canAutoUpgrade && waitLeft(v.waitUntil) !== null;
   const headline = v.needsUpdate
-    ? v.canAutoUpgrade
-      ? `Update available: ${v.latest}`
-      : `Update available: ${v.latest} (manual upgrade required)`
+    ? updateHeadline(v)
     : pollFailed
       ? "Couldn't check for updates"
       : retry
@@ -143,7 +144,7 @@ export default function UpdatesPage() {
   const iconColor = pollFailed && !v.needsUpdate
     ? "text-[var(--error)]"
     : v.needsUpdate
-      ? v.canAutoUpgrade
+      ? v.canAutoUpgrade || waiting
         ? "text-[var(--accent)]"
         : "text-[var(--warning)]"
       : retry
@@ -205,7 +206,12 @@ export default function UpdatesPage() {
                 </div>
               )}
             </dl>
-            {v.blockedReason && <p className={cn("mt-3 text-sm", v.checksDisabled ? "text-[var(--text-secondary)]" : "text-[var(--warning)]")}>{v.blockedReason}</p>}
+            {waiting ? (
+              <p className="mt-3 text-sm text-[var(--text-secondary)]">
+                A new release waits a day before kuso offers it, so problems show up on early installs first. To install it now, run{" "}
+                <span className="font-mono text-xs">kuso upgrade --version {v.latest}</span>.
+              </p>
+            ) : v.blockedReason && <p className={cn("mt-3 text-sm", v.checksDisabled ? "text-[var(--text-secondary)]" : "text-[var(--warning)]")}>{v.blockedReason}</p>}
             {v.lastCheckError && (
               <p className="mt-3 text-sm text-[var(--error)]">
                 Poll error: <span className="font-mono text-xs">{v.lastCheckError}</span>

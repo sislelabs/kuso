@@ -1,4 +1,5 @@
 export {
+  draftAfterSave,
   getRegistryBackup,
   isBusy,
   planRegistryRestore,
@@ -8,4 +9,4 @@ export {
   runRegistryBackup,
   saveRegistryBackup,
 } from "./api";
-export type { RegistryBackup, RegistryBackupSettings, RegistryRestorePlan, RegistryRun } from "./api";
+export type { RegistryBackup, RegistryBackupDraft, RegistryBackupSettings, RegistryRestorePlan, RegistryRun } from "./api";
