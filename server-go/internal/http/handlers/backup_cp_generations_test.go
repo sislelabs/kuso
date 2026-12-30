@@ -28,6 +28,7 @@ var schemaGenerations = []struct {
 	schema     string
 	migrations int
 }{
+	{"v0.63.0", "v0.63.0", 26},
 	{"v0.61.1", "v0.61.1", 24},
 	{"v0.60.0", "v0.60.0", 24},
 	{"v0.59.0", "v0.59.0", 23},
