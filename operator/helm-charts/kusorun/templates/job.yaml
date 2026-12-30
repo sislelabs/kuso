@@ -6,6 +6,17 @@
 {{- if and (.Values.image).repository (.Values.image).tag }}
 {{- $sandbox := eq (toString .Values.mode) "sandbox" }}
 {{- $repo := (.Values.sandbox | default dict).repo }}
+{{- /* A Job's pod template can't change once the Job exists, and the init
+       images are chart defaults that move with a release. A Job that is
+       already there keeps the images it started with; a run in flight
+       during an update otherwise fails its upgrade ("field is immutable").
+       The scripts are not covered: change one only behind a spec field
+       (see waitScript). */}}
+{{- $liveImages := dict }}
+{{- $live := lookup "batch/v1" "Job" .Release.Namespace (include "kusorun.fullname" .) | default dict }}
+{{- range dig "spec" "template" "spec" "initContainers" list $live }}
+{{- $_ := set $liveImages .name .image }}
+{{- end }}
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -146,7 +157,7 @@ spec:
       */}}
       initContainers:
         - name: wait-for-addons
-          image: busybox:1.38
+          image: {{ get $liveImages "wait-for-addons" | default "busybox:1.38" }}
           command: ["sh", "-c", {{ if eq (int .Values.waitScript) 2 }}{{ include "kusorun.waitForAddonsScript2" . | quote }}{{ else }}{{ include "kusorun.waitForAddonsScript" . | quote }}{{ end }}]
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}
@@ -163,7 +174,7 @@ spec:
                token header lives in git's environment config only, so
                nothing in /workspace/src/.git holds it. */}}
         - name: clone
-          image: {{ .Values.cloneImage | quote }}
+          image: {{ get $liveImages "clone" | default .Values.cloneImage | quote }}
           command: ["/bin/sh", "-c", {{ include "kusorun.sandboxCloneScript" . | quote }}]
           securityContext:
             {{- toYaml .Values.containerSecurityContext | nindent 12 }}

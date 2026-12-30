@@ -148,6 +148,10 @@ type pendingAction struct {
 	// downFor is the NotReady duration at emit time, kept so the cordon
 	// card can be rebuilt with the post-unlock pod count.
 	downFor time.Duration
+	// noCordon: page only. No other node can take pods, so a cordon would
+	// only keep a replacement kuso-server pod (the one thing that lifts
+	// it) from being scheduled once the node is back.
+	noCordon bool
 }
 
 func (w *Watcher) tick(ctx context.Context) {
@@ -190,6 +194,10 @@ func (w *Watcher) tick(ctx context.Context) {
 	w.mu.Lock()
 	seen := map[string]struct{}{}
 	mayEvict := evictionHelps(nodes, now)
+	room := false
+	for _, n := range nodes {
+		room = room || takesPods(n)
+	}
 	for _, n := range nodes {
 		seen[n.Name] = struct{}{}
 		ready := isReady(n)
@@ -294,7 +302,7 @@ func (w *Watcher) tick(ctx context.Context) {
 		// affectedPods is filled in post-unlock by countPodsOnNode —
 		// we don't make kube calls under the mutex.
 		actions = append(actions, pendingAction{
-			kind: "cordon", node: n, downFor: now.Sub(first),
+			kind: "cordon", node: n, downFor: now.Sub(first), noCordon: !room,
 			emit: notify.NodeUnreachable(n.Name, reasonFor(n), now.Sub(first), 0),
 		})
 	}
@@ -326,7 +334,9 @@ func (w *Watcher) tick(ctx context.Context) {
 	for _, a := range actions {
 		switch a.kind {
 		case "cordon":
-			if err := w.cordon(ctx, a.node); err != nil {
+			if a.noCordon {
+				// Nothing to do on the node; the page below still goes out.
+			} else if err := w.cordon(ctx, a.node); err != nil {
 				w.Logger.Warn("nodewatch cordon", "node", a.node.Name, "err", err)
 				// Roll back the optimistic alerted mark so the next
 				// tick retries.
@@ -348,6 +358,10 @@ func (w *Watcher) tick(ctx context.Context) {
 				a.emit.Description = strings.Replace(a.emit.Description,
 					"auto-cordoned, new pods won't schedule here.",
 					"already cordoned (not by kuso), new pods won't schedule here.", 1)
+			} else if a.noCordon {
+				a.emit.Description = strings.Replace(a.emit.Description,
+					"auto-cordoned, new pods won't schedule here.",
+					"not cordoned: no other node can take pods.", 1)
 			}
 			if pods, err := w.podsOnNode(ctx, a.node.Name); err == nil {
 				a.emit.Description += addonGuidance(addonsOnNode(pods))

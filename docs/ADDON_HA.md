@@ -241,7 +241,8 @@ that sends connections only to the pod reporting `role:master`.
   the new master as a replica.
 - **When the lost node also ran one of the two proxies**, about every
   second new connection hangs until that proxy is taken out. kuso-server
-  does that after about 6s without an answer. If the lost node also ran
+  does that after about 6s without an answer, at most once per addon in
+  5 minutes. If the lost node also ran
   the kuso-server that watches the proxies, it takes until Kubernetes
   declares the node dead, 40 to 45s after the loss. Set a connect timeout
   of a second or two and retry; a retry usually reaches the other proxy. Clients that speak

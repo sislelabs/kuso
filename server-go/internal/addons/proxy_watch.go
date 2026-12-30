@@ -18,6 +18,11 @@ const (
 	proxyDialTimeout = time.Second
 	// proxyMisses in a row take a proxy out: about six seconds.
 	proxyMisses = 3
+	// proxyReplaceEvery is the least time between two replacements for one
+	// addon. A lost node costs each addon one proxy. More than that means
+	// the path from this server to healthy proxies comes and goes, and
+	// each replacement would only drop their connections.
+	proxyReplaceEvery = 5 * time.Minute
 
 	haProxyPods = addonWorkloads + ",kuso.sislelabs.com/component=primary"
 	haProxyPort = 6379
@@ -34,7 +39,7 @@ func (s *Service) RunProxyWatch(ctx context.Context, logger *slog.Logger) {
 		logger.Error("proxy watch: selector", "err", err)
 		return
 	}
-	w := proxyWatch{answers: dialsTCP, seen: map[types.UID]*proxyState{}}
+	w := proxyWatch{answers: dialsTCP, now: time.Now, seen: map[types.UID]*proxyState{}}
 	t := time.NewTicker(proxyWatchEvery)
 	defer t.Stop()
 	for {
@@ -71,15 +76,20 @@ type proxyState struct {
 	misses   int
 }
 
+type proxyAddon struct{ namespace, name string }
+
 type proxyWatch struct {
-	answers func(ctx context.Context, ip string) bool
-	seen    map[types.UID]*proxyState
+	answers  func(ctx context.Context, ip string) bool
+	now      func() time.Time
+	seen     map[types.UID]*proxyState
+	replaced map[proxyAddon]time.Time
 }
 
 // lost dials every serving proxy once and returns those to replace: they
 // answered before, missed proxyMisses times in a row, and a proxy of the same
 // addon answered just now. A server cut off from a whole node or namespace
 // therefore replaces nothing it never reached, and never an addon's last proxy.
+// One addon gets one replacement per proxyReplaceEvery.
 func (w *proxyWatch) lost(ctx context.Context, pods []*corev1.Pod) []*corev1.Pod {
 	var serving []*corev1.Pod
 	for _, p := range pods {
@@ -97,10 +107,11 @@ func (w *proxyWatch) lost(ctx context.Context, pods []*corev1.Pod) []*corev1.Pod
 		return nil
 	}
 
-	type addon struct{ namespace, name string }
-	owner := func(p *corev1.Pod) addon { return addon{p.Namespace, p.Labels["app.kubernetes.io/instance"]} }
+	owner := func(p *corev1.Pod) proxyAddon {
+		return proxyAddon{p.Namespace, p.Labels["app.kubernetes.io/instance"]}
+	}
 	next := make(map[types.UID]*proxyState, len(serving))
-	twinUp := map[addon]bool{}
+	twinUp := map[proxyAddon]bool{}
 	for i, p := range serving {
 		st := w.seen[p.UID]
 		if st == nil {
@@ -116,9 +127,23 @@ func (w *proxyWatch) lost(ctx context.Context, pods []*corev1.Pod) []*corev1.Pod
 	}
 	w.seen = next
 
+	now := w.now()
+	for a, at := range w.replaced {
+		if now.Sub(at) >= proxyReplaceEvery {
+			delete(w.replaced, a)
+		}
+	}
 	var out []*corev1.Pod
 	for _, p := range serving {
-		if st := next[p.UID]; st.answered && st.misses >= proxyMisses && twinUp[owner(p)] {
+		a := owner(p)
+		if _, recent := w.replaced[a]; recent {
+			continue
+		}
+		if st := next[p.UID]; st.answered && st.misses >= proxyMisses && twinUp[a] {
+			if w.replaced == nil {
+				w.replaced = map[proxyAddon]time.Time{}
+			}
+			w.replaced[a] = now
 			out = append(out, p)
 		}
 	}

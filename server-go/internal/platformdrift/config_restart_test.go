@@ -15,8 +15,9 @@ import (
 var unstampedReaders = map[string]string{
 	"DaemonSet/kuso-buildkitd":  "22999a46dbe2c986",
 	"Deployment/kuso-pgbouncer": "4ca5e06d03775be2",
-	// Reads its script on every run.
-	"DaemonSet/kuso-pkg-probe": "",
+	// One sh process loops over the script it read at start, so a new
+	// script only runs after a restart, like the other two.
+	"DaemonSet/kuso-pkg-probe": "53483cb32224840c",
 }
 
 // Applying a changed ConfigMap restarts nothing by itself, and once the
