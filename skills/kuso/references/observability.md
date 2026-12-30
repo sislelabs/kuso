@@ -23,6 +23,8 @@ An open `http_*` alert is judged on whatever requests the env still gets, and st
 through up to an hour without any: silence is not a recovery.
 A rule that can't be evaluated, or a `healthcheck_failing` rule with no uptime check to
 read (a worker, an internal service, uptime checks off), shows up as `alert.engine_degraded`.
+A `webhook` channel gets the fire as type `alert.fired` and the all-clear as
+`alert.resolved` (with `extra.state: "resolved"`); subscribing to `alert.fired` covers both.
 New installs get an instance-wide `cert_expiry` rule named "TLS certificates" (14 days).
 If DNS goes through an external load balancer the cluster can't see, set
 `KUSO_INGRESS_IPS` on kuso-server to the public IPs.

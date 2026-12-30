@@ -122,3 +122,39 @@ func replyWith(status int, body string) roundTripFunc {
 		return &http.Response{StatusCode: status, Header: http.Header{}, Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
 	}
 }
+
+// A webhook receiver that pages on type alert.fired must be able to tell
+// the all-clear from the type alone, and a test send carries the time.
+func TestWebhookPayload_ResolvedTypeAndTestTimestamp(t *testing.T) {
+	t.Parallel()
+	var got []Event
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		var e Event
+		if err := json.NewDecoder(r.Body).Decode(&e); err != nil {
+			t.Error(err)
+		}
+		got = append(got, e)
+	}))
+	defer srv.Close()
+	d := &Dispatcher{logger: slog.New(slog.NewTextHandler(io.Discard, nil)), client: &http.Client{Timeout: 2 * time.Second}}
+	hook := &db.Notification{ID: "c", Name: "hook", Enabled: true, Type: "webhook", Config: map[string]any{"url": srv.URL}}
+	for _, e := range []Event{
+		AlertFired("r", "b", "warn", nil),
+		AlertResolved("r", "b", nil),
+		{Type: EventTestPing, Title: "Test"},
+	} {
+		if err := d.SendDirect(context.Background(), hook, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(got) != 3 {
+		t.Fatalf("got %d payloads, want 3", len(got))
+	}
+	if got[0].Type != EventAlertFired || got[1].Type != EventAlertResolved || got[1].Extra["state"] != "resolved" {
+		t.Errorf("types = %q, %q (state %q), want alert.fired then alert.resolved with state resolved",
+			got[0].Type, got[1].Type, got[1].Extra["state"])
+	}
+	if got[2].Timestamp.IsZero() {
+		t.Error("test ping carries a zero timestamp")
+	}
+}

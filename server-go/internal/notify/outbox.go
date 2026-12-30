@@ -355,6 +355,10 @@ func outboxBackoff(attempt int) time.Duration {
 // sendWebhookSync) so we can capture the per-attempt error for
 // nextAttempt's lastError.
 func (d *Dispatcher) deliverViaChannel(ctx context.Context, n db.Notification, e Event) error {
+	// A test send comes here without passing Emit.
+	if e.Timestamp.IsZero() {
+		e.Timestamp = time.Now().UTC()
+	}
 	switch n.Type {
 	case "discord":
 		url, _ := n.Config["url"].(string)
