@@ -2,7 +2,7 @@
 
 <h1 align="center">kuso</h1>
 
-<p align="center"><b>Your own Railway, on your own server, with a separate key for your coding agent.</b></p>
+<p align="center"><b>Your own Railway, on your own server, run by your agent.</b></p>
 
 <p align="center">
   <a href="https://github.com/sislelabs/kuso/releases"><img src="https://img.shields.io/github/v/release/sislelabs/kuso" alt="Latest release"></a>
