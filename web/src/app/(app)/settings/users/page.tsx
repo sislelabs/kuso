@@ -488,6 +488,8 @@ function CreateInviteDialog({ onClose, project }: { onClose: () => void; project
   );
 }
 
+const OWN_ACCOUNT_HINT = "You can't disable your own account. Another admin can.";
+
 function UserRowItem({
   u,
   canWrite,
@@ -501,6 +503,8 @@ function UserRowItem({
 }) {
   const qc = useQueryClient();
   const currentUserId = useSession().data?.user.id;
+  // The server refuses a change to your own active flag.
+  const self = u.id === currentUserId;
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [confirmDisable, setConfirmDisable] = useState(false);
   // The role the select was changed to, awaiting confirmation. The
@@ -702,12 +706,15 @@ function UserRowItem({
                 <TooltipContent>{INVITED_HINT}</TooltipContent>
               </Tooltip>
             ) : (
-              <span className="mr-1 inline-flex" title={u.isActive ? "Active — click to disable" : "Disabled — click to enable"}>
+              <span
+                className="mr-1 inline-flex"
+                title={self ? OWN_ACCOUNT_HINT : u.isActive ? "Active — click to disable" : "Disabled — click to enable"}
+              >
                 <Switch
                   on={u.isActive}
                   onChange={() => (u.isActive ? setConfirmDisable(true) : toggleActive.mutate(true))}
-                  disabled={toggleActive.isPending}
-                  label={u.isActive ? `Disable ${u.username}` : `Enable ${u.username}`}
+                  disabled={self || toggleActive.isPending}
+                  label={self ? `${u.username} (you): ${OWN_ACCOUNT_HINT}` : u.isActive ? `Disable ${u.username}` : `Enable ${u.username}`}
                 />
               </span>
             )}
