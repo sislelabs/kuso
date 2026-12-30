@@ -204,7 +204,7 @@ func (s *RestoreTester) start(ctx context.Context, r backuphealth.AddonBackupSta
 	}
 	name := "rt" + strconv.FormatInt(t.ID, 10)
 	_, err = h.Addons.Add(ctx, t.Project, addons.CreateAddonRequest{
-		Name: name, Kind: sp.Kind, Version: sp.Version, Variant: sp.Variant, Database: sp.Database,
+		Name: name, Kind: sp.Kind, Version: restoreTestVersion(sp), Variant: sp.Variant, Database: sp.Database,
 		Size: sp.Size, Resources: sp.Resources, StorageSize: storage,
 		// A single-node addon from before app roles dumped as the superuser,
 		// and its dump may need one to replay.
@@ -343,6 +343,17 @@ func primaryBackups(items []BackupObject) []BackupObject {
 		return whole
 	}
 	return items
+}
+
+// restoreTestVersion is the engine version of the copy. A database on a shared
+// or external server runs that server's version, which the addon's own field
+// doesn't have to match: left empty, the copy gets the newest default, which
+// loads a dump of any older major. The other way round fails.
+func restoreTestVersion(sp kube.KusoAddonSpec) string {
+	if sp.External != nil || sp.UseInstanceAddon != "" {
+		return ""
+	}
+	return sp.Version
 }
 
 // restoreTestSize is the disk a copy may fill and the volume to ask for. A
