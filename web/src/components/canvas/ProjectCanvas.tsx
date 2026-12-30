@@ -1546,9 +1546,10 @@ export function ProjectCanvas({
 
           try {
             let binned: BinnedItem | null;
+            let usedBy = "";
             if (kind === "service") {
               const { deleteService } = await import("@/features/services/api");
-              binned = await deleteService(project, short, { withEnvironments });
+              ({ binned, usedBy } = await deleteService(project, short, { withEnvironments }));
             } else {
               const { addonReferencedReason, deleteAddon } = await import("@/features/projects/api");
               try {
@@ -1564,7 +1565,7 @@ export function ProjectCanvas({
             // Prefix match: describe, services, addons, envs. Without it
             // the node came back from cache on the next canvas rebuild.
             void qc.invalidateQueries({ queryKey: ["projects", project] });
-            toastDeleted({ what: kind === "service" ? `Service ${short}` : `Addon ${short}`, binned, qc });
+            toastDeleted({ what: kind === "service" ? `Service ${short}` : `Addon ${short}`, binned, qc, usedBy });
           } catch (err) {
             // Restore the node so the canvas matches reality.
             setNodes(prevNodes);

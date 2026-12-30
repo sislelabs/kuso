@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { api, ApiError, getControlPlaneDBDown, getUnreachableSince, isUnroutedEndpoint, onApiWarning, onControlPlaneDB, onUnreachable, type ApiWarning } from "./api-client";
+import { api, ApiError, clearJwt, getControlPlaneDBDown, getUnreachableSince, isUnroutedEndpoint, onApiWarning, onControlPlaneDB, onUnreachable, type ApiWarning } from "./api-client";
 
 describe("isUnroutedEndpoint", () => {
   it("is the router's fallback, not a handler's 404", () => {
@@ -193,5 +193,16 @@ describe("unreachable server", () => {
     vi.stubGlobal("fetch", vi.fn(async () => Promise.reject(new DOMException("aborted", "AbortError"))));
     await api("/api/projects").catch(() => undefined);
     expect(getUnreachableSince()).toBeNull();
+  });
+});
+
+describe("clearJwt", () => {
+  it("says when the server could not revoke the session", async () => {
+    vi.stubGlobal("window", {});
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 503 })));
+    expect(await clearJwt()).toBe(false);
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { status: 204 })));
+    expect(await clearJwt()).toBe(true);
+    vi.unstubAllGlobals();
   });
 });

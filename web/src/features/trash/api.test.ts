@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { binnedItem, trashItemName, type TrashItem } from "./api";
+import { binnedItem, trashItemName, usedByText, type TrashItem } from "./api";
 
 const item = (over: Partial<TrashItem>): TrashItem => ({
   id: "i",
@@ -34,5 +34,18 @@ describe("binnedItem", () => {
     expect(binnedItem({ warnings: [] })).toBeNull();
     expect(binnedItem({ inBin: true })).toBeNull();
     expect(binnedItem({ inBin: true, item: { id: 1 } })).toBeNull();
+  });
+});
+
+describe("usedByText", () => {
+  it("names who still uses a deleted service's address", () => {
+    const res = { inBin: false, message: "…", references: [{ kind: "service", name: "web", vars: ["API_URL", "WS_URL"] }, { kind: "cron", name: "ping", vars: [] }] };
+    expect(usedByText(res)).toBe("service web (API_URL, WS_URL), cron ping");
+    expect(binnedItem(res)).toBeNull();
+  });
+  it("is empty for an older server, a 204 and no references", () => {
+    expect(usedByText(undefined)).toBe("");
+    expect(usedByText({ inBin: true, item: {} })).toBe("");
+    expect(usedByText({ references: [] })).toBe("");
   });
 });

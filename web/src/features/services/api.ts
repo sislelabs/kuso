@@ -1,5 +1,5 @@
 import { api } from "@/lib/api-client";
-import { binnedItem, type BinnedItem } from "@/features/trash/api";
+import { binnedItem, usedByText, type BinnedItem } from "@/features/trash/api";
 import type * as gen from "@/types/generated";
 import type { DomainRules, KusoEnvVar, KusoEnvironment, KusoService, Narrow } from "@/types/projects";
 
@@ -404,19 +404,25 @@ export async function restartService(
   );
 }
 
-// Resolves to the recycle-bin entry, or null when deleted for good. The
-// server answers 409 when environment groups hold copies of the service,
+export interface DeletedService {
+  // The recycle-bin entry, or null when deleted for good.
+  binned: BinnedItem | null;
+  // Who still references the service's address; "" when nobody.
+  usedBy: string;
+}
+
+// The server answers 409 when environment groups hold copies of the service,
 // unless withEnvironments says the user agreed to delete those too.
 export async function deleteService(
   project: string,
   service: string,
   { withEnvironments = false }: { withEnvironments?: boolean } = {},
-): Promise<BinnedItem | null> {
+): Promise<DeletedService> {
   const res = await api<unknown>(
     `/api/projects/${encodeURIComponent(project)}/services/${encodeURIComponent(service)}${withEnvironments ? "?withEnvironments=true" : ""}`,
     { method: "DELETE" }
   );
-  return binnedItem(res);
+  return { binned: binnedItem(res), usedBy: usedByText(res) };
 }
 
 // renameService is clone-then-delete on the server side. The new

@@ -10,9 +10,10 @@ describe("projectNameError", () => {
     expect(projectNameError("kuso-x")).toMatch(/kuso-/);
   });
 
-  it("caps length at the server's 40, not 63", () => {
-    expect(projectNameError("a".repeat(40))).toBeNull();
-    expect(projectNameError("a".repeat(41))).toMatch(/40/);
+  it("caps length at the server's 31, which leaves room for a service name", () => {
+    expect(projectNameError("a".repeat(31))).toBeNull();
+    expect(projectNameError("a".repeat(32))).toMatch(/at most 31/);
+    expect(projectNameError("import")).toMatch(/reserved/);
   });
 });
 

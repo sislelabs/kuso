@@ -49,15 +49,19 @@ export function isUnroutedEndpoint(e: unknown): boolean {
 // clearJwt asks the server to drop the session cookie. POST /auth/logout
 // sets Max-Age=-1 so the browser evicts it. The previous local-storage
 // path is gone.
-export async function clearJwt() {
-  if (typeof window === "undefined") return;
+// Resolves false when the server dropped the cookie but answered 503: it
+// could not revoke the session, which stays valid until it expires.
+export async function clearJwt(): Promise<boolean> {
+  if (typeof window === "undefined") return true;
   try {
-    await fetch(`${env.apiBase}/api/auth/logout`, {
+    const res = await fetch(`${env.apiBase}/api/auth/logout`, {
       method: "POST",
       credentials: "include",
     });
+    return res.status !== 503;
   } catch {
     /* network — UI clears state regardless */
+    return true;
   }
 }
 

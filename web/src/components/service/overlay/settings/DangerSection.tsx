@@ -89,8 +89,9 @@ export function DangerSection({
   const onDelete = async () => {
     setWorking(true);
     let binned: BinnedItem | null;
+    let usedBy: string;
     try {
-      binned = await del.mutateAsync({ withEnvironments: withCopies && plans.length > 0 });
+      ({ binned, usedBy } = await del.mutateAsync({ withEnvironments: withCopies && plans.length > 0 }));
     } catch (e) {
       if (e instanceof ChangeRequested) setOpen(false);
       const reason = copiesRefusal(e);
@@ -113,7 +114,7 @@ export function DangerSection({
     if (failed.length > 0) {
       toast.error(`Service deleted, but these addons couldn't be: ${failed.join(", ")}. Delete them from the canvas.`);
     } else {
-      toastDeleted({ what: service, binned, qc });
+      toastDeleted({ what: service, binned, qc, usedBy });
       if (alsoDelete.length > 0) toast.success(`${alsoDelete.length} addon(s) deleted with it`);
     }
     setWorking(false);

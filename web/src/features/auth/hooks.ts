@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
+import { toast } from "sonner";
 import { ApiError, clearJwt } from "@/lib/api-client";
 import { STATUS_POLL_MS } from "@/lib/polling";
 import { useRequestMode } from "@/lib/requestMode";
@@ -118,7 +119,14 @@ export function useSignOut() {
     // Await the server-side cookie drop before clearing local state so
     // a fast follow-up login can't race the old session. clearJwt
     // swallows network errors, so .finally always runs.
-    void clearJwt().finally(() => {
+    void clearJwt().then((revoked) => {
+      // The cookie is gone either way, so this browser is signed out.
+      if (!revoked) {
+        toast.error("Signed out of this browser, but kuso couldn't end the session on the server", {
+          description: "It stays valid until it expires. Sign in and out again once kuso is healthy.",
+          duration: Infinity,
+        });
+      }
       // Identity boundary: wipe the ENTIRE query cache, not just the
       // session query. removeQueries(sessionQueryKey) alone left every
       // other cached query (projects, users, audit, tokens, SQL

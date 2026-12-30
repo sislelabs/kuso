@@ -306,7 +306,9 @@ export function AlertRuleDialog({
                     disabled={!form.project}
                     title={!form.project ? noProjectReason : undefined}
                   >
-                    <option value="">{envs.isPending && form.project ? "Loading environments…" : "All environments"}</option>
+                    <option value="">
+                      {envs.isPending && form.project ? "Loading environments…" : form.kind === "log_match" ? "Production" : "All environments"}
+                    </option>
                     {envOptions.map((n) => (
                       <option key={n} value={n}>
                         {n}

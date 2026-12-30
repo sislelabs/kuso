@@ -70,6 +70,17 @@ describe("buildCreateBody", () => {
     expect(r.ok && r.body.thresholdFloat).toBe(90);
   });
 
+  it("sends a log_match rule's environment", () => {
+    const res = buildCreateBody(form({ kind: "log_match", name: "oom", query: "OOM", threshold: "1", project: "shop", env: "staging" }));
+    expect(res).toMatchObject({ ok: true, body: { project: "shop", env: "staging" } });
+  });
+
+  it("refuses an uptime rule on an environment the uptime check doesn't watch", () => {
+    const hc = form({ kind: "healthcheck_failing", name: "down", threshold: "5", project: "shop" });
+    expect(buildCreateBody({ ...hc, env: "staging" }).ok).toBe(false);
+    expect(buildCreateBody({ ...hc, env: "production" }).ok).toBe(true);
+  });
+
   it("requires a query for log_match", () => {
     expect(buildCreateBody(form({ kind: "log_match", name: "oom", threshold: "1" })).ok).toBe(false);
   });
@@ -130,7 +141,7 @@ describe("prefillRuleForm", () => {
 
   it("drops scope the kind can't use, and service without project", () => {
     expect(p("new=1&kind=node_cpu&project=demo&service=api")).toMatchObject({ project: "", service: "", name: "Node CPU" });
-    expect(p("new=1&kind=log_match&project=demo&env=prod")).toMatchObject({ project: "demo", env: "" });
+    expect(p("new=1&kind=dns_mismatch&project=demo&env=prod")).toMatchObject({ project: "demo", env: "prod" });
     expect(p("new=1&service=api")).toMatchObject({ project: "", service: "" });
   });
 });
