@@ -278,6 +278,36 @@ func TestCancelBuildsForRepoRef_OnlyThatRepo(t *testing.T) {
 	}
 }
 
+// change-2: deleting a branch leaves the repo's other branches building,
+// production's included.
+func TestCancelBuildsForRepoRef_OnlyThatBranch(t *testing.T) {
+	t.Parallel()
+	mk := func(name, branch string) seed {
+		return seedBuild(&kube.KusoBuild{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "shop"}},
+			Spec: kube.KusoBuildSpec{
+				Project: "shop", Service: "shop-api", Branch: branch,
+				Repo:  &kube.KusoRepoRef{URL: "https://github.com/acme/api"},
+				Image: &kube.KusoImage{Repository: "reg/shop/api", Tag: "abc"},
+			},
+		})
+	}
+	s := fakeService(t, mk("shop-api-feat", "feat/checkout"), mk("shop-api-main", "main"))
+	n, err := s.CancelBuildsForRepoRef(context.Background(), "shop", "acme/api", "feat/checkout", "ref deleted")
+	if err != nil || n != 1 {
+		t.Fatalf("CancelBuildsForRepoRef = (%d, %v), want (1, nil)", n, err)
+	}
+	for name, want := range map[string]bool{"shop-api-feat": true, "shop-api-main": false} {
+		b, err := s.Kube.GetKusoBuild(context.Background(), "kuso", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := buildPhase(b) == "cancelled"; got != want {
+			t.Errorf("%s cancelled = %v, want %v", name, got, want)
+		}
+	}
+}
+
 // Cancelling blanks the image tag, which a release retry needs.
 func TestCancel_LeavesAReleaseFailedBuildRetryable(t *testing.T) {
 	t.Parallel()

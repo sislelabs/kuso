@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
 	"kuso/server/internal/db"
 	"kuso/server/internal/kube"
 )
@@ -294,5 +296,47 @@ func TestReviewerLink_RetriedOnThePRsNextPush(t *testing.T) {
 	}
 	if len(forge.comments) != 1 {
 		t.Errorf("reviewer comments after three pushes = %d, want one link", len(forge.comments))
+	}
+}
+
+// change-2: an env-group copy of a service (web-staging) mounts that
+// environment's addons, so a PR previews the production service only.
+func TestPullRequest_DoesNotPreviewAStagingCopy(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	copyOf := &kube.KusoService{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-staging", Namespace: "kuso",
+			Labels: map[string]string{kube.LabelProject: "alpha", kube.LabelService: "web-staging", kube.LabelEnv: "staging"}},
+		Spec: kube.KusoServiceSpec{Project: "alpha", Port: 3000},
+	}
+	copyEnv := &kube.KusoEnvironment{
+		ObjectMeta: metav1.ObjectMeta{Name: "alpha-web-staging-staging", Namespace: "kuso",
+			Labels: map[string]string{kube.LabelProject: "alpha", kube.LabelService: "web-staging", kube.LabelEnv: "staging"}},
+		Spec: kube.KusoEnvironmentSpec{Project: "alpha", Service: "alpha-web-staging", Kind: "staging"},
+	}
+	d := newDispatcher(t, seedProj("alpha", "https://github.com/example/web", "main", true, 5), seedSvc("alpha", "web"),
+		typedSeed(kube.GVRServices, "KusoService", copyOf), typedSeed(kube.GVREnvironments, "KusoEnvironment", copyEnv))
+	d.PreviewDB = &recordingPreviewDB{}
+	var wire prEvent
+	if err := json.Unmarshal(prBody("opened", "example/web", "example/web", "feat/x", 8), &wire); err != nil {
+		t.Fatal(err)
+	}
+	pr := wire.neutral()
+	pr.Forge = &fakeForge{}
+	if err := d.handlePullRequest(ctx, pr); err != nil {
+		t.Fatal(err)
+	}
+	envs, err := d.Kube.ListKusoEnvironmentsByLabels(ctx, "kuso", map[string]string{kube.LabelProject: "alpha"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var previews []string
+	for i := range envs {
+		if envs[i].Spec.Kind == "preview" {
+			previews = append(previews, envs[i].Name)
+		}
+	}
+	if len(previews) != 1 || previews[0] != "alpha-web-pr-8" {
+		t.Errorf("previews = %v, want only alpha-web-pr-8", previews)
 	}
 }
