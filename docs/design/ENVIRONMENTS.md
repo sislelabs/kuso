@@ -231,7 +231,7 @@ New:
 | `PATCH /api/projects/{p}/environments/{env}` | branch for all members, TTL, joinNewServices, access defaults |
 | `DELETE /api/projects/{p}/environments/{env}` | every member env through `deleteEnvironmentWith`, then the metadata entry |
 | `POST/DELETE /api/projects/{p}/environments/{env}/services/{svc}` | add or remove one service |
-| `GET/PATCH /api/projects/{p}/services/{svc}/envs/{env}/overrides` | read the effective value and origin ("production" or "this env") per field; pin a field to a value; reset a field to production |
+| `GET/PATCH /api/projects/{p}/services/{svc}/envs/{env}/overrides` | read the effective value and origin ("production" or "this env") per field; pin a field to a value; reset a field to production. Each change is an environment revision in History that can be reverted to or undone; a field that can only be pinned comes back pinned at the value it has then |
 | `POST /api/projects/{p}/environments/{env}/migrate` | `{mode: plan|apply|soak-done|retire|rollback, reportHash}`; admin only |
 
 Kept as aliases during the dual-read period, mapped onto the above: `/env-groups*` (addon policy fresh → own),

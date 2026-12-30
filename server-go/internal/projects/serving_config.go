@@ -180,6 +180,10 @@ func (s *Service) planServingRevert(ctx context.Context, project, ns, envCR stri
 	if raw == "" {
 		return no("the version still serving started before kuso recorded what a rollout runs; change the setting back by hand")
 	}
+	// The Secrets the env lists as its own are read and written back below.
+	if env, err = s.Kube.WithOwnedSecrets(ctx, ns, project, env); err != nil {
+		return nil, err
+	}
 	st := &servingState{ns: ns, project: project, service: short, svc: svc, env: env}
 	out.st = st
 	var ranSums map[string]string
