@@ -2730,6 +2730,16 @@ func (s *Service) deleteS3CredentialSecrets(ctx context.Context, ns, addonFQN st
 			errs = append(errs, fmt.Errorf("delete Secret %s: %w", name, err))
 		}
 	}
+	// The Postgres server certificate and its key (tls: require). The chart
+	// keeps it through an uninstall and gives it no role label.
+	tlsName := addonFQN + "-tls"
+	sec, err := s.Kube.Clientset.CoreV1().Secrets(ns).Get(ctx, tlsName, metav1.GetOptions{})
+	if err == nil && sec.Type == corev1.SecretTypeTLS && sec.Labels["app.kubernetes.io/name"] == "kusoaddon" && sec.Labels["app.kubernetes.io/instance"] == addonFQN {
+		err = s.Kube.Clientset.CoreV1().Secrets(ns).Delete(ctx, tlsName, metav1.DeleteOptions{})
+	}
+	if err != nil && !apierrors.IsNotFound(err) {
+		errs = append(errs, fmt.Errorf("delete Secret %s: %w", tlsName, err))
+	}
 	return errors.Join(errs...)
 }
 
