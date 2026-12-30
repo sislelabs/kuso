@@ -568,7 +568,8 @@ func TestPush_NewServiceGetsNoExistingCredentials(t *testing.T) {
 	check("server restart")
 }
 
-// The same file applied by a person still gives the service everything.
+// The same file applied by a person still gives the service the addons
+// that exist, as a list.
 func TestApply_NewServiceStillGetsEverything(t *testing.T) {
 	d, _ := grantProject(t)
 	ctx := context.Background()
@@ -584,7 +585,7 @@ func TestApply_NewServiceStillGetsEverything(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(svc.Spec.SharedEnvKeys, []string{"STRIPE_KEY"}) || svc.Spec.SubscribedAddons != nil {
+	if !slices.Equal(svc.Spec.SharedEnvKeys, []string{"STRIPE_KEY"}) || !slices.Equal(svc.Spec.SubscribedAddons, []string{"db"}) {
 		t.Errorf("sharedEnvKeys %#v, subscribedAddons %#v", svc.Spec.SharedEnvKeys, svc.Spec.SubscribedAddons)
 	}
 }

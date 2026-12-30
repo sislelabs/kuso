@@ -67,7 +67,7 @@ A push is held to tighter rules than `kuso apply`, because whoever can push to t
 | `privateEgress` | bool | Cut the pods off from the public internet: they reach only the cluster. |
 | `files` | list | [Files](#files) mounted into the containers. `[]` mounts none. Left out = keep. |
 | `fromService` | string | `runtime: worker` only, which needs this or `image`: the service whose image it runs. Set at creation; it can't change on an existing service. |
-| `addons` | list of strings | The addons the service mounts. `[]` mounts none. Left out = keep (a new service mounts every addon that brings variables it has nowhere else; on a push, see [above](#applying-on-push)). |
+| `addons` | list of strings | The addons the service mounts. `[]` mounts none. Left out = keep (a new service mounts the addons that exist when it is created; on a push, see [above](#applying-on-push)). |
 | `healthcheck` | object | `{path, port, initialDelaySeconds, periodSeconds, timeoutSeconds, failureThreshold, livenessPath, livenessFailureThreshold}`, written whole. `path: ""` goes back to the TCP check. Left out = keep. `livenessPath` is the path whose failure restarts the pod (`path` when left out): point it at a route that doesn't ask the database, so an outage there doesn't restart every replica. `livenessFailureThreshold` is how many failures that takes; left out it keeps the saved one, and a service's first health check gets two minutes' worth. |
 | `stopGraceSeconds` | number | How long a pod may finish its work after SIGTERM on a deploy or a node drain, up to 600. `0` is the default (30). Left out = keep. |
 | `snapshotBeforeDeploy` | bool | Back up the service's Postgres addons before its release hook runs. Left out = keep. |

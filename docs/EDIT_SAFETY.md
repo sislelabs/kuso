@@ -84,7 +84,7 @@ Edits to `KusoService` propagate down to every `KusoEnvironment` owned by that s
 | `resources`, `securityContext` | ✅ Yes | Propagates. Rolling restart of every env (see env-level row). |
 | `securityContext.hostUsers` | ⚠️ Rolling restart | Propagates; see the env-level row for the volume caveat. |
 | `internal`, `privateEgress`, `platformApiEgress`, `stopped` | ⚠️ See env-level rows | Propagates to every env. `internal` and `stopped` take the public URL down for every env at once. |
-| `subscribedAddons`, `sharedEnvKeys` | ⚠️ Rolling restart | Rewrites every env's `envFromSecrets` / per-key env entries → rolling restart. Unsubscribing an addon removes its connection vars from the pods immediately. `nil` (legacy) mounts everything; an empty list mounts nothing. |
+| `subscribedAddons`, `sharedEnvKeys` | ⚠️ Rolling restart | Rewrites every env's `envFromSecrets` / per-key env entries → rolling restart. Unsubscribing an addon removes its connection vars from the pods immediately. `nil` (a service from before lists were written at create) mounts everything until kuso-server next starts and writes the list; an empty list mounts nothing. |
 | `publicEnv` | ✅ Yes | Propagates; changes the `KUSO_PUBLIC_ENV` env var → rolling restart. Names only matter if the image was built with the matching `__KUSO_RUNTIME_<KEY>__` placeholders. |
 
 ## KusoAddon
