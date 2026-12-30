@@ -62,7 +62,12 @@ need_release() {
   cp "${dir}/api.json" "${STATE_DIR}/www/api/${version}"
 }
 # offer <version>: what api.github.com calls the latest release.
-offer() { cp "${STATE_DIR}/www/api/$1" "${STATE_DIR}/www/api/latest.json"; }
+# Docker Desktop shows a changed file to its containers with a delay.
+offer() {
+  cp "${STATE_DIR}/www/api/$1" "${STATE_DIR}/www/api/latest.json"
+  eventually 30 offered "$1" || die "the pretend GitHub does not serve $1"
+}
+offered() { on1 curl -fsS https://api.github.com/repos/sislelabs/kuso/releases/latest | jq -e --arg v "$1" '.tag_name == $v'; }
 
 outside_up() {
   mkdir -p "${STATE_DIR}/www/releases" "${STATE_DIR}/www/api"
