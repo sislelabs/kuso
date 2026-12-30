@@ -374,6 +374,8 @@ func TestRecycleBinGuardsEnvsAndDirectPurge(t *testing.T) {
 		{http.MethodPost, "/api/projects/alpha/services/web/secrets", `{"key":"BINSEC","value":"v","env":"qa"}`},
 		{http.MethodDelete, "/api/projects/alpha/services/web/secrets/BINSEC?env=qa", ""},
 		{http.MethodPost, "/api/projects/alpha/services/web/builds", `{"env":"qa"}`},
+		// A live env in the query doesn't cover for the binned one in the body.
+		{http.MethodPost, "/api/projects/alpha/services/web/secrets?env=production", `{"key":"BINSEC","value":"v","env":"qa"}`},
 	} {
 		w := call(g.r, admin, c[0], c[1], c[2])
 		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "kuso trash restore alpha environment/alpha-web-qa") {

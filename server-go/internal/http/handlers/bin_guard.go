@@ -39,35 +39,34 @@ func (g *BinGuard) restoreRef(ctx context.Context, project, kind, name string, a
 	return kind + "/" + name
 }
 
-// maxEnvPeek bounds the JSON body read to find the env a write names.
-const maxEnvPeek = 1 << 20
-
-// namedEnv is the env a write to a service names outside the path:
-// ?env=, or "env" in a JSON body, which is put back for the handler.
-func namedEnv(r *http.Request) string {
+// namedEnvs are the envs a write to a service names outside the path:
+// ?env=, and "env" in a JSON body. The whole body is read (the router caps
+// it) and put back for the handler, so no length or encoding hides the name.
+func namedEnvs(r *http.Request) []string {
+	var out []string
 	if env := r.URL.Query().Get("env"); env != "" {
-		return env
+		out = append(out, env)
 	}
-	if r.Body == nil || r.ContentLength <= 0 || r.ContentLength > maxEnvPeek ||
-		strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/") {
-		return ""
+	if r.Body == nil || r.Body == http.NoBody {
+		return out
 	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, maxEnvPeek))
+	raw, err := io.ReadAll(r.Body)
+	// A read that failed fails again for the handler, after what was read.
 	r.Body = struct {
 		io.Reader
 		io.Closer
 	}{io.MultiReader(bytes.NewReader(raw), r.Body), r.Body}
 	if err != nil {
-		return ""
+		return out
 	}
 	var body struct {
 		Env json.RawMessage `json:"env"`
 	}
 	var env string
-	if json.Unmarshal(raw, &body) != nil || json.Unmarshal(body.Env, &env) != nil {
-		return ""
+	if json.Unmarshal(raw, &body) == nil && json.Unmarshal(body.Env, &env) == nil && env != "" {
+		out = append(out, env)
 	}
-	return env
+	return out
 }
 
 // Middleware must run after the route is matched.
@@ -110,12 +109,16 @@ func (g *BinGuard) Middleware(next http.Handler) http.Handler {
 				return
 			}
 		}
-		env, svc := chi.URLParam(r, "env"), chi.URLParam(r, "service")
-		if env == "" && svc != "" {
+		svc := chi.URLParam(r, "service")
+		envs := []string{chi.URLParam(r, "env")}
+		if envs[0] == "" && svc != "" {
 			// secret set --env, build trigger --env and the like.
-			env = namedEnv(r)
+			envs = namedEnvs(r)
 		}
-		if env != "" && ns != "" && !deletes("/api/projects/{project}/envs/{env}") {
+		for _, env := range envs {
+			if env == "" || ns == "" || deletes("/api/projects/{project}/envs/{env}") {
+				continue
+			}
 			var e *kube.KusoEnvironment
 			var err error
 			if svc != "" {
