@@ -582,6 +582,12 @@ func (s *Service) Restore(ctx context.Context, project, id string) (*db.TrashIte
 	} else if !marked && !seen && len(it.Changes) > 0 {
 		// Deleted for good since it went to the bin: undo would skip every
 		// missing object and report a restore of nothing.
+		if it.PurgeData {
+			// The item still owes the purge of the data that delete kept.
+			_ = s.DB.ReleaseTrashItem(context.WithoutCancel(ctx), it.ID)
+			return nil, fmt.Errorf("%w: %s %s no longer exists, so there is nothing to restore; its data is erased when the item's time in the recycle bin is up",
+				ErrNotFound, it.Kind, it.Name)
+		}
 		if _, err := s.DB.DeleteTrashItem(ctx, it.ID); err != nil {
 			return nil, err
 		}
@@ -602,8 +608,10 @@ func (s *Service) Restore(ctx context.Context, project, id string) (*db.TrashIte
 
 // Forget drops the item of an object that a delete outside the bin has just
 // removed for good (?now=true, or a purge of data after a plain delete), so
-// the bin doesn't go on offering a restore of it.
-func (s *Service) Forget(ctx context.Context, kind, project, name string) error {
+// the bin doesn't go on offering a restore of it. An item that was to erase
+// the data stays unless this delete erased it (purged): its purge is still
+// owed, and runs when the item's time is up.
+func (s *Service) Forget(ctx context.Context, kind, project, name string, purged bool) error {
 	if s == nil || s.DB == nil {
 		return nil
 	}
@@ -614,7 +622,7 @@ func (s *Service) Forget(ctx context.Context, kind, project, name string) error 
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil
 	}
-	if err != nil {
+	if err != nil || it.PurgeData && !purged {
 		return err
 	}
 	_, err = s.DB.DeleteTrashItem(ctx, it.ID)

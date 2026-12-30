@@ -400,9 +400,10 @@ func keepsInBin(r *http.Request, bin *trash.Service) bool {
 }
 
 // forgetBinned drops the bin item of what a delete outside the bin has just
-// removed for good. The delete itself is done, so a failure is only logged.
-func forgetBinned(ctx context.Context, bin *trash.Service, logger *slog.Logger, kind, project, name string) {
-	if err := bin.Forget(context.WithoutCancel(ctx), kind, project, name); err != nil && logger != nil {
+// removed for good; purged says the delete erased the data too (trash.Forget).
+// The delete itself is done, so a failure is only logged.
+func forgetBinned(ctx context.Context, bin *trash.Service, logger *slog.Logger, kind, project, name string, purged bool) {
+	if err := bin.Forget(context.WithoutCancel(ctx), kind, project, name, purged); err != nil && logger != nil {
 		logger.Warn("delete: could not drop the recycle bin item", "kind", kind, "project", project, "name", name, "err", err)
 	}
 }

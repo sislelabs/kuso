@@ -43,7 +43,7 @@ func TestDeleteNow_DropsTheBinItem(t *testing.T) {
 		return m
 	}
 	seedDyn(t, dyn, kube.GVRProjects, "KusoProject", &kube.KusoProject{ObjectMeta: metav1.ObjectMeta{Name: "shop", Namespace: "kuso", UID: "u1"}})
-	for _, a := range []string{"cache", "queue"} {
+	for _, a := range []string{"cache", "queue", "files"} {
 		seedDyn(t, dyn, kube.GVRAddons, "KusoAddon", &kube.KusoAddon{
 			ObjectMeta: metav1.ObjectMeta{Name: "shop-" + a, Namespace: "kuso", Labels: labels()},
 			Spec:       kube.KusoAddonSpec{Project: "shop", Kind: "redis"},
@@ -120,5 +120,19 @@ func TestDeleteNow_DropsTheBinItem(t *testing.T) {
 	}
 	if got := inBin(); len(got) != 0 {
 		t.Errorf("the bin still offers %v", got)
+	}
+
+	// An item that owes the purge of the data keeps owing it when a later
+	// delete removes the addon and keeps the data.
+	binned("/api/projects/shop/addons/files?confirm=files&purgeData=true")
+	if rec := do(http.MethodDelete, "/api/projects/shop/addons/files?confirm=files&now=true"); rec.Code >= 300 {
+		t.Fatalf("delete now: %d %s", rec.Code, rec.Body)
+	}
+	if rec := do(http.MethodPost, "/api/projects/shop/trash/addon:files/restore"); rec.Code != http.StatusNotFound {
+		t.Errorf("restore of an erased addon whose data is still owed: %d %s, want 404", rec.Code, rec.Body)
+	}
+	items, err := d.ListTrash(context.Background(), "shop")
+	if err != nil || len(items) != 1 || items[0].Name != "files" || !items[0].PurgeData {
+		t.Errorf("bin = %+v (%v), want the files item that still purges the data", items, err)
 	}
 }

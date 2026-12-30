@@ -810,7 +810,7 @@ func (h *AddonsHandler) Delete(w http.ResponseWriter, r *http.Request) {
 		h.Logger.Warn("delete addon: env refresh", "project", project, "addon", addon, "err", err)
 		w.Header().Set(headerKusoWarning, err.Error())
 	}
-	forgetBinned(ctx, h.Bin, h.Logger, trash.KindAddon, project, addon)
+	forgetBinned(ctx, h.Bin, h.Logger, trash.KindAddon, project, addon, purge)
 	if h.Audit != nil {
 		uid := ""
 		if c, ok := auth.ClaimsFromContext(ctx); ok && c != nil {
