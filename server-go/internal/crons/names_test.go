@@ -48,3 +48,17 @@ func TestAddProject_RefusesNameHeldByService(t *testing.T) {
 		t.Fatalf("err = %v, want ErrConflict", err)
 	}
 }
+
+// CRName returns a name that starts with the project as it is, so a cron of
+// web asked for as "alpha-api-nightly" landed under the name of api's nightly.
+func TestAdd_RefusesANameThatStartsWithTheProject(t *testing.T) {
+	t.Parallel()
+	s := egressFixture(t, false, false)
+	_, err := s.Add(t.Context(), "alpha", "web", CreateCronRequest{Name: "alpha-api-nightly", Schedule: "0 0 * * *", Command: []string{"echo"}})
+	if !errors.Is(err, ErrInvalid) {
+		t.Fatalf("Add: %v, want ErrInvalid", err)
+	}
+	if c, err := s.Kube.GetKusoCron(t.Context(), "kuso", "alpha-api-nightly"); err == nil {
+		t.Errorf("a cron of %s exists as alpha-api-nightly", c.Spec.Service)
+	}
+}
