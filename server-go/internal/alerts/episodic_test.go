@@ -386,9 +386,9 @@ func TestOpenHTTPAlertBelowMinimumRequests(t *testing.T) {
 		{"5xx: 12 failing requests do not open an alert", db.AlertKindHTTP5xxRate,
 			map[string]map[string]string{reqKey: {webProd: "12"}, reqKey + "&&" + errKey: {webProd: "12"}}, false, 0},
 		{"5xx: no requests now, some in the last hour", db.AlertKindHTTP5xxRate,
-			map[string]map[string]string{reqKey: {}, reqKey + "&&" + hour: {webProd: "40"}, "count(up offset": {"": "3"}}, true, 1},
+			map[string]map[string]string{reqKey: {}, reqKey + "&&" + hour: {webProd: "40"}}, true, 1},
 		{"5xx: no requests for an hour", db.AlertKindHTTP5xxRate,
-			map[string]map[string]string{reqKey: {}, "count(up offset": {"": "3"}}, true, 0},
+			map[string]map[string]string{reqKey: {}}, true, 0},
 		{"p95: 12 slow requests", db.AlertKindHTTPP95Latency,
 			map[string]map[string]string{reqKey: {webProd: "12"}, p95Key: {webProd: "2.5"}}, true, 1},
 		{"p95: 12 fast requests", db.AlertKindHTTPP95Latency,
@@ -396,9 +396,10 @@ func TestOpenHTTPAlertBelowMinimumRequests(t *testing.T) {
 		{"p95: 12 slow requests do not open an alert", db.AlertKindHTTPP95Latency,
 			map[string]map[string]string{reqKey: {webProd: "12"}, p95Key: {webProd: "2.5"}}, false, 0},
 		{"p95: no requests now, some in the last hour", db.AlertKindHTTPP95Latency,
-			map[string]map[string]string{reqKey: {}, reqKey + "&&" + hour: {webProd: "40"}, p95Key: {webProd: "NaN"}, "count(up offset": {"": "3"}}, true, 1},
+			map[string]map[string]string{reqKey: {}, reqKey + "&&" + hour: {webProd: "40"}, p95Key: {webProd: "NaN"}}, true, 1},
 	}
 	for _, c := range cases {
+		c.answers["count(up offset"] = map[string]string{"": "3"} // Prometheus has history
 		e := testEngine(fakeKube(shopEnvs()...), fakeProm(t, c.answers, nil).URL)
 		r := &db.AlertRule{ID: "r", Kind: c.kind, Project: "shop", Service: "web", Env: "production", WindowSeconds: 300}
 		if c.open {
