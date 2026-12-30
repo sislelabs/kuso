@@ -62,7 +62,8 @@ func runScript(t *testing.T, script string, withJQ bool, stubs map[string]string
 			t.Fatal(err)
 		}
 	}
-	cmd := testsh.Command(t, script)
+	// In the Job /tmp belongs to one run; here parallel tests would share it.
+	cmd := testsh.Command(t, strings.ReplaceAll(script, "/tmp/", state+"/"))
 	cmd.Env = append([]string{
 		"PATH=" + bin, "STATE=" + state, "NODE_NAME=n1",
 		"POD_NAMESPACE=kuso", "POD_NAME=kuso-pkg-apply-n1-x",

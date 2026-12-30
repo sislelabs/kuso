@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -18,7 +19,7 @@ func TestOneLiner_PinnedKey(t *testing.T) {
 	if _, err := exec.LookPath("curl"); err != nil {
 		t.Skip("no curl")
 	}
-	registered := 0
+	var registered atomic.Int32
 	mux := http.NewServeMux()
 	srv := httptest.NewTLSServer(mux)
 	defer srv.Close()
@@ -30,7 +31,7 @@ func TestOneLiner_PinnedKey(t *testing.T) {
 		_, _ = w.Write([]byte(s))
 	})
 	mux.HandleFunc("/bootstrap/register-node", func(w http.ResponseWriter, _ *http.Request) {
-		registered++
+		registered.Add(1)
 		w.WriteHeader(http.StatusGone)
 	})
 
@@ -54,18 +55,18 @@ func TestOneLiner_PinnedKey(t *testing.T) {
 	}
 
 	good := BuildOneLiner(srv.URL, "tok", pin)
-	if out := run(good); registered != 1 {
-		t.Fatalf("matching key: registered=%d\n%s", registered, out)
+	if out := run(good); registered.Load() != 1 {
+		t.Fatalf("matching key: registered=%d\n%s", registered.Load(), out)
 	}
-	if out := run(strings.ReplaceAll(good, pin, other)); registered != 1 || !strings.Contains(out, "pinned public key") {
-		t.Errorf("other key fetched the script: registered=%d\n%s", registered, out)
+	if out := run(strings.ReplaceAll(good, pin, other)); registered.Load() != 1 || !strings.Contains(out, "pinned public key") {
+		t.Errorf("other key fetched the script: registered=%d\n%s", registered.Load(), out)
 	}
 	// The script's own call is pinned too.
-	if out := run(strings.Replace(good, "-- '"+pin, "-- '"+other, 1)); registered != 1 || !strings.Contains(out, "different TLS key") {
-		t.Errorf("other key got the token: registered=%d\n%s", registered, out)
+	if out := run(strings.Replace(good, "-- '"+pin, "-- '"+other, 1)); registered.Load() != 1 || !strings.Contains(out, "different TLS key") {
+		t.Errorf("other key got the token: registered=%d\n%s", registered.Load(), out)
 	}
-	if out := run(BuildOneLiner(srv.URL, "tok", "")); registered != 2 {
-		t.Errorf("command without a pin: registered=%d\n%s", registered, out)
+	if out := run(BuildOneLiner(srv.URL, "tok", "")); registered.Load() != 2 {
+		t.Errorf("command without a pin: registered=%d\n%s", registered.Load(), out)
 	}
 }
 
