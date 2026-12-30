@@ -29,6 +29,12 @@ type fakeHookBuilds struct {
 	linear    bool
 	asked     int
 	createErr error
+	cancelled []string
+}
+
+func (f *fakeHookBuilds) CancelBranchBuilds(_ context.Context, _, _, branch, _ string) (int, error) {
+	f.cancelled = append(f.cancelled, branch)
+	return 1, nil
 }
 
 func (f *fakeHookBuilds) PushOnlyAdded(context.Context, string, string, string, string) bool {
@@ -192,6 +198,26 @@ func TestDeployHook_LatePushIsSkippedNotFailed(t *testing.T) {
 	rec := postHook(hookServer(f), "/api/hooks/deploy/shop/api/tok", "push", `{"ref":"refs/heads/main","after":"`+hookSHA+`"}`)
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "is older than 222222") {
 		t.Errorf("HTTP %d %s, want 200 skipped", rec.Code, rec.Body)
+	}
+}
+
+// A removed branch builds nothing and stops its running builds: GitLab and
+// GitHub say so in a push, Gitea and Forgejo in a "delete" event.
+func TestDeployHook_BranchDeleteCancelsItsBuilds(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct{ event, body string }{
+		"push with a zero after": {"push", `{"ref":"refs/heads/staging","before":"` + hookSHA + `","after":"0000000000000000000000000000000000000000"}`},
+		"Gitea delete event":     {"delete", `{"ref":"staging","ref_type":"branch","sender":{"login":"sam"}}`},
+	} {
+		f := &fakeHookBuilds{token: "tok", branches: []string{"main", "staging"}}
+		rec := postHook(hookServer(f), "/api/hooks/deploy/shop/api/tok", c.event, c.body)
+		if rec.Code != http.StatusOK || len(f.created) != 0 || len(f.cancelled) != 1 || f.cancelled[0] != "staging" {
+			t.Errorf("%s: HTTP %d %s, built %d, cancelled %v; want staging's builds cancelled", name, rec.Code, rec.Body, len(f.created), f.cancelled)
+		}
+	}
+	f := &fakeHookBuilds{token: "tok", branches: []string{"main"}}
+	if rec := postHook(hookServer(f), "/api/hooks/deploy/shop/api/tok", "delete", `{"ref":"v1.0","ref_type":"tag"}`); rec.Code != http.StatusOK || len(f.cancelled) != 0 {
+		t.Errorf("tag delete: HTTP %d, cancelled %v; want nothing", rec.Code, f.cancelled)
 	}
 }
 

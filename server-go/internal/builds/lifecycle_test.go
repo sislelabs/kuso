@@ -308,6 +308,46 @@ func TestCancelBuildsForRepoRef_OnlyThatBranch(t *testing.T) {
 	}
 }
 
+// A deploy hook's branch delete cancels that service's builds of the branch
+// on any git host, and nothing else.
+func TestCancelBranchBuilds(t *testing.T) {
+	t.Parallel()
+	mk := func(name, service, branch string, mut func(*kube.KusoBuild)) seed {
+		b := &kube.KusoBuild{
+			ObjectMeta: metav1.ObjectMeta{Name: name, Namespace: "kuso",
+				Labels: map[string]string{kube.LabelProject: "shop", kube.LabelService: "shop-" + service}},
+			Spec: kube.KusoBuildSpec{
+				Project: "shop", Service: "shop-" + service, Branch: branch,
+				Repo:  &kube.KusoRepoRef{URL: "https://gitea.example.com/acme/api"},
+				Image: &kube.KusoImage{Repository: "reg/shop/" + service, Tag: "abc"},
+			},
+		}
+		if mut != nil {
+			mut(b)
+		}
+		return seedBuild(b)
+	}
+	s := fakeService(t,
+		mk("api-staging", "api", "staging", nil),
+		mk("api-main", "api", "main", nil),
+		mk("web-staging", "web", "staging", nil),
+		mk("api-preview", "api", "staging", func(b *kube.KusoBuild) { b.Annotations = map[string]string{AnnPreviewEnv: "shop-api-pr-3"} }),
+	)
+	n, err := s.CancelBranchBuilds(context.Background(), "shop", "api", "staging", "branch deleted")
+	if err != nil || n != 1 {
+		t.Fatalf("CancelBranchBuilds = (%d, %v), want (1, nil)", n, err)
+	}
+	for _, name := range []string{"api-staging", "api-main", "web-staging", "api-preview"} {
+		b, err := s.Kube.GetKusoBuild(context.Background(), "kuso", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := buildPhase(b) == "cancelled"; got != (name == "api-staging") {
+			t.Errorf("%s cancelled = %v", name, got)
+		}
+	}
+}
+
 // Cancelling blanks the image tag, which a release retry needs.
 func TestCancel_LeavesAReleaseFailedBuildRetryable(t *testing.T) {
 	t.Parallel()

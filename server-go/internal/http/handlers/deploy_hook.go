@@ -84,6 +84,7 @@ type hookBuilds interface {
 	DeployedBranches(ctx context.Context, project, service string) ([]string, error)
 	WatchPaths(ctx context.Context, project, service string) ([]string, error)
 	PushOnlyAdded(ctx context.Context, project, service, before, after string) bool
+	CancelBranchBuilds(ctx context.Context, project, service, branch, reason string) (int, error)
 	CreateWithOutcome(ctx context.Context, project, service string, req builds.CreateBuildRequest) (builds.CreateOutcome, error)
 }
 
@@ -293,7 +294,13 @@ func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 		push, skip := parsePushHook(event, body)
 		branch, sha := push.branch, push.sha
 		if push.deleted {
-			// Nothing builds; a branch env of the branch goes with it.
+			// Nothing builds, and a build of the branch that is still running
+			// would fail at its clone. A branch env of the branch goes with it.
+			if n, err := h.Hooks.CancelBranchBuilds(ctx, project, service, branch, "ref deleted (branch deleted)"); err != nil {
+				h.Logger.Warn("deploy hook: cancel builds of a deleted branch", "project", project, "service", service, "branch", branch, "err", err)
+			} else if n > 0 {
+				h.Logger.Info("deploy hook: branch deleted, cancelled its builds", "project", project, "service", service, "branch", branch, "cancelled", n)
+			}
 			if h.branchPush(w, r, project, service, body, push) {
 				return
 			}
@@ -519,6 +526,22 @@ func skipDirectiveReason(message string) string {
 // when the event must not build, and says why; a branch delete is skipped
 // but still reported (deleted).
 func parsePushHook(event string, body []byte) (hookPush, string) {
+	if event == "delete" {
+		// Gitea and Forgejo report a removed branch as its own event, with
+		// the bare branch name.
+		var d struct {
+			Ref     string `json:"ref"`
+			RefType string `json:"ref_type"`
+			Sender  struct {
+				Login string `json:"login"`
+			} `json:"sender"`
+		}
+		if err := json.Unmarshal(body, &d); err != nil || d.RefType != "branch" || d.Ref == "" {
+			return hookPush{}, "delete event ignored (not a branch)"
+		}
+		branch := strings.TrimPrefix(d.Ref, "refs/heads/")
+		return hookPush{branch: branch, pusher: d.Sender.Login, deleted: true}, "branch " + branch + " was deleted"
+	}
 	if event != "push" && event != "Push Hook" {
 		return hookPush{}, "event " + event + " ignored (only pushes build)"
 	}
