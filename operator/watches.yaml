@@ -155,4 +155,7 @@
   # operator's cache never gets its uninstall-release finalizer removed, so
   # runs GC's deletes would hang in Terminating.
   reconcilePeriod: 1h
+  # The chart looks up the live Job's init images; a client dry-run can't,
+  # and would upgrade every run in flight after a chart image bump.
+  dryRunOption: server
   maxConcurrentReconciles: 4

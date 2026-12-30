@@ -13,13 +13,14 @@ import (
 	"sigs.k8s.io/yaml"
 )
 
-// objectServer answers discovery for the kinds the kusoenvironment chart
-// looks up and serves the objects in objs, keyed by URL path.
+// objectServer answers discovery for the kinds the charts look up and
+// serves the objects in objs, keyed by URL path.
 func objectServer(t *testing.T, objs map[string]any) (kubeconfig string) {
 	t.Helper()
 	type res = map[string]any
 	kinds := map[string]res{
 		"apps/v1":        {"name": "deployments", "kind": "Deployment"},
+		"batch/v1":       {"name": "jobs", "kind": "Job"},
 		"autoscaling/v2": {"name": "horizontalpodautoscalers", "kind": "HorizontalPodAutoscaler"},
 		"application.kuso.sislelabs.com/v1alpha1": {"name": "kusoenvironments", "kind": "KusoEnvironment"},
 	}
