@@ -608,11 +608,11 @@ func runManageAddon(ctx context.Context, client *kusoclient.Client, args manageA
 			status = "deleted with its data"
 		}
 		path := apiPath("api", "projects", args.Project, "addons", args.Name) + "?" + q.Encode()
-		warning, err := client.DeleteWithWarning(ctx, path)
+		msg, warning, err := client.DeleteKept(ctx, path)
 		if err != nil {
 			return manageAddonResult{}, fmt.Errorf("delete addon: %w", err)
 		}
-		return manageAddonResult{Project: args.Project, Addon: args.Name, Action: "delete", Status: status, Warning: warning}, nil
+		return manageAddonResult{Project: args.Project, Addon: args.Name, Action: "delete", Status: fallback(msg, status), Warning: warning}, nil
 	case "reattach":
 		if args.ConfirmName != args.Name {
 			return manageAddonResult{}, fmt.Errorf("reattach exposes the kept data of %q again: pass confirmName equal to the addon name (got %q)", args.Name, args.ConfirmName)
