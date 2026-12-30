@@ -449,7 +449,7 @@ func (d *Dispatcher) applyPushedConfig(ctx context.Context, proj *kube.KusoProje
 	// a push to main must not silently roll PAYLOAD_SECRET and log everyone out.
 	// The pusher may have no kuso account, so nothing new gets production's
 	// secrets.
-	res, err := d.Reconciler.Apply(ctx, plan, parsed, spec.ApplyOpts{FromPush: true, WithholdSecrets: true})
+	res, err := d.Reconciler.Apply(ctx, plan, parsed, spec.ApplyOpts{FromPush: true, WithholdSecrets: true, By: "kuso.yml push"})
 	if res != nil {
 		held := withheldNotes(proj.Name, res)
 		for _, h := range held {

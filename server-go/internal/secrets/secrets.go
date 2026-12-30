@@ -417,6 +417,9 @@ func (s *Service) setKey(ctx context.Context, project, service, env, key, value 
 	if err != nil {
 		return owedRoll{}, err
 	}
+	if err := kube.EnvWritable(envCR); err != nil {
+		return owedRoll{}, err
+	}
 	s.Kube.KeepSecretValues(ctx, ns, project, service)
 	roll, err := s.upsertKey(ctx, ns, project, name, key, value)
 	if err != nil {
@@ -485,6 +488,9 @@ func (s *Service) unsetKey(ctx context.Context, project, service, env, key strin
 	ns := s.nsFor(ctx, project)
 	name, envCR, err := s.scopedSecret(ctx, ns, project, service, env)
 	if err != nil {
+		return owedRoll{}, err
+	}
+	if err := kube.EnvWritable(envCR); err != nil {
 		return owedRoll{}, err
 	}
 	layers, err := s.listedLayers(ctx, ns, project, envCR)

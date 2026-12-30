@@ -128,13 +128,14 @@ keys it inherits) and `subscribedAddons` (which addon conn secrets it mounts).
 
 - **New service:** `sharedEnvKeys` starts as the shared keys that exist then
   (`[]` if none), so a key added later reaches it only after `kuso env share`.
-  `subscribedAddons` stays unset unless you name the addons: the service mounts
-  every addon, including ones added later. A service created by a **push** of
-  `kuso.yml` instead gets no shared key and only the addons that push creates;
-  grant the rest with `kuso env share` and `kuso project addon subscribe`.
-- **Unset lasts until the next kuso-server restart** (every upgrade is one).
-  On boot kuso writes down what the service mounts. From then on an addon
-  added later reaches **no** service until you subscribe it.
+  `subscribedAddons` starts as the addons that exist then, unless you name
+  them. A service created by a **push** of `kuso.yml` instead gets no shared
+  key and only the addons that push creates; grant the rest with
+  `kuso env share` and `kuso project addon subscribe`.
+- **An addon added later reaches no service until you subscribe it**
+  (`kuso project addon subscribe`; `addon add` prints the command per service).
+  A service from an older kuso that never got a list has one written from what
+  it mounts when kuso-server next starts.
 - **A new addon never takes over variables a service has.** A second postgres,
   a mongodb next to a postgres (both publish `DATABASE_URL`), a valkey next to
   a redis, or an addon whose variable you set yourself is mounted nowhere:

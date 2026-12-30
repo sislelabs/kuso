@@ -16,6 +16,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -576,16 +577,110 @@ func (s *Service) Restore(ctx context.Context, project, id string) (*db.TrashIte
 		return nil, err
 	}
 	defer unlock()
+	if marked, seen, err := s.recorded(ctx, it); err != nil {
+		_ = s.DB.ReleaseTrashItem(context.WithoutCancel(ctx), it.ID)
+		return nil, err
+	} else if !marked && !seen && len(it.Changes) > 0 {
+		// Deleted for good since it went to the bin: undo would skip every
+		// missing object and report a restore of nothing.
+		if _, err := s.DB.DeleteTrashItem(ctx, it.ID); err != nil {
+			return nil, err
+		}
+		kept := ""
+		if it.PurgeData {
+			// Data may be left under the name, and a new object may use it
+			// by now, so nothing erases it without being asked again.
+			kept = " Data it kept is not erased with it; delete with --purge-data --now to erase that"
+		}
+		return nil, fmt.Errorf("%w: %s %s no longer exists, so there is nothing to restore; it was deleted for good after it went to the recycle bin.%s",
+			ErrNotFound, it.Kind, it.Name, kept)
+	}
 	if err := s.undo(ctx, it, it.Changes); err != nil {
 		// Half restored: a delete must go on from what the item recorded.
 		_ = s.DB.ExpireTrashClaim(context.WithoutCancel(ctx), it.Project, it.Kind, it.Name)
 		return nil, err
+	}
+	if it.Kind == KindEnvironment {
+		if err := s.scopeAddons(ctx, it); err != nil {
+			_ = s.DB.ExpireTrashClaim(context.WithoutCancel(ctx), it.Project, it.Kind, it.Name)
+			return nil, err
+		}
 	}
 	if _, err := s.DB.DeleteTrashItem(ctx, it.ID); err != nil {
 		_ = s.DB.ExpireTrashClaim(context.WithoutCancel(ctx), it.Project, it.Kind, it.Name)
 		return nil, err
 	}
 	return it, nil
+}
+
+// scopeAddons starts the addons of a restored environment's own scope
+// (staging's database) that the delete of a sibling environment stopped. That
+// delete found this one in the bin and so no user of them, and its item, or
+// nothing once it was purged, still held them stopped.
+func (s *Service) scopeAddons(ctx context.Context, it *db.TrashItem) error {
+	env, err := s.Kube.GetKusoEnvironment(ctx, it.Namespace, it.Name)
+	if err != nil {
+		return nil
+	}
+	scope := env.Labels[kube.LabelEnv]
+	if scope == "" || scope == "production" || strings.HasPrefix(scope, "preview-") {
+		return nil
+	}
+	list, err := s.Kube.ListKusoAddonsLive(ctx, it.Namespace, map[string]string{kube.LabelProject: it.Project, kube.LabelEnv: scope})
+	if err != nil {
+		return fmt.Errorf("list the environment's addons: %w", err)
+	}
+	for i := range list {
+		a := &list[i]
+		id := a.Annotations[kube.AnnInBin]
+		var m binMark
+		// Only what an environment's delete stopped: an addon, group or
+		// project in the bin by itself stays there.
+		if id == "" || json.Unmarshal([]byte(a.Annotations[kube.AnnInBinItem]), &m) != nil || m.Kind != KindEnvironment {
+			continue
+		}
+		if err := s.mark(ctx, kube.GVRAddons, it.Namespace, a.Name, nil, map[string]any{"stopped": m.Was}); err != nil {
+			return fmt.Errorf("addon %s: %w", a.Name, err)
+		}
+		if err := s.mounts(ctx, it.Project, a.Name, false); err != nil {
+			return fmt.Errorf("addon %s: %w", a.Name, err)
+		}
+		other, err := s.DB.GetTrashItem(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		left := slices.DeleteFunc(slices.Clone(other.Changes), func(c db.TrashChange) bool { return c.Kind == KindAddon && c.Name == a.Name })
+		if err := s.DB.UpdateTrashChanges(ctx, other.ID, left); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Forget drops the item of an object that a delete outside the bin has just
+// removed for good (?now=true, or a purge of data after a plain delete), so
+// the bin doesn't go on offering a restore of it. cancelled reports an item
+// that was to erase the data when this delete (purged false) kept it: the
+// purge is called off, never left to run against whatever has the name later.
+func (s *Service) Forget(ctx context.Context, kind, project, name string, purged bool) (cancelled bool, _ error) {
+	if s == nil || s.DB == nil {
+		return false, nil
+	}
+	if kind == KindProject {
+		name = project
+	}
+	it, err := s.DB.TrashItemOf(ctx, project, kind, name)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	_, err = s.DB.DeleteTrashItem(ctx, it.ID)
+	return err == nil && it.PurgeData && !purged, err
 }
 
 // LockName is the operation lock of one object's deletes, restores and purges.
@@ -897,7 +992,13 @@ func ParseRetention(v string) (time.Duration, error) {
 // stale reports an item none of whose recorded objects that still exist
 // carries its mark: they were restored after the row was saved.
 func (s *Service) stale(ctx context.Context, it *db.TrashItem) (bool, error) {
-	seen := false
+	marked, seen, err := s.recorded(ctx, it)
+	return seen && !marked, err
+}
+
+// recorded looks at the objects the item recorded: marked when one carries
+// its mark, seen when one exists without it.
+func (s *Service) recorded(ctx context.Context, it *db.TrashItem) (marked, seen bool, _ error) {
 	for _, c := range it.Changes {
 		gvr, ns := kube.GVRProjects, s.Namespace
 		switch c.Kind {
@@ -918,12 +1019,12 @@ func (s *Service) stale(ctx context.Context, it *db.TrashItem) (bool, error) {
 			continue
 		}
 		if err != nil {
-			return false, fmt.Errorf("check %s %s is still in the bin: %w", c.Kind, c.Name, err)
+			return false, false, fmt.Errorf("check %s %s is still in the bin: %w", c.Kind, c.Name, err)
 		}
 		if u.GetAnnotations()[kube.AnnInBin] == it.ID {
-			return false, nil
+			return true, seen, nil
 		}
 		seen = true
 	}
-	return seen, nil
+	return false, seen, nil
 }

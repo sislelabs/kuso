@@ -1174,6 +1174,11 @@ func projectCron(c kube.KusoCron) bool {
 	return c.Spec.Kind == "http" || c.Spec.Kind == "command"
 }
 
+func inBinError(kind, project, name string) StepError {
+	return StepError{Resource: kind + ":" + name, Op: "update", Message: fmt.Sprintf(
+		"%s %s is in the recycle bin; restore it first (kuso trash restore %s %s/%s) or take it out of the file", kind, name, project, kind, name)}
+}
+
 // PlanFor diffs the YAML file against the live project and returns
 // the set of changes needed to bring kube into line. Read-only —
 // callers run this for the dry-run UI before pulling the trigger.
@@ -1257,6 +1262,13 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		short := shortName(f.Project, ls.Name)
 		liveSvcByShort[short] = true
 		desired, want := desiredSvcs[short]
+		if kube.InBin(ls.Annotations) {
+			// Deleted already; the bin purges it, or a restore brings it back.
+			if want {
+				plan.Errors = append(plan.Errors, inBinError("service", f.Project, short))
+			}
+			continue
+		}
 		if !want {
 			plan.ServicesToDelete = append(plan.ServicesToDelete, short)
 			continue
@@ -1343,6 +1355,12 @@ func PlanFor(ctx context.Context, k *kube.Client, namespace string, f *File) (*P
 		short := shortName(f.Project, la.Name)
 		liveAddonByName[short] = true
 		desired, want := desiredAddons[short]
+		if kube.InBin(la.Annotations) {
+			if want {
+				plan.Errors = append(plan.Errors, inBinError("addon", f.Project, short))
+			}
+			continue
+		}
 		if !want {
 			plan.AddonsToDelete = append(plan.AddonsToDelete, short)
 			continue

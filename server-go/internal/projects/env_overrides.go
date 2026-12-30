@@ -204,10 +204,14 @@ func (s *Service) PatchEnvOverrides(ctx context.Context, project, service, envNa
 			return nil, fmt.Errorf("get project: %w", err)
 		}
 	}
+	ctx, rev := s.beginRevision(ctx)
 	short := kube.ServiceShort(project, svc.Name)
 	mu := s.lockService(project, short)
 	warning := ""
+	var before kube.KusoEnvironmentSpec
 	updated, err := s.updateOwnedEnvWithRetry(ctx, ns, project, env.Name, func(e *kube.KusoEnvironment) error {
+		// The closure replaces what it changes, so a shallow copy holds.
+		before = e.Spec
 		resourcesBefore, scaleBefore := e.Spec.Resources, envScale(&e.Spec)
 		set, err := keptSetCommands(req.Set, &e.Spec)
 		if err != nil {
@@ -276,6 +280,7 @@ func (s *Service) PatchEnvOverrides(ctx context.Context, project, service, envNa
 			}
 		}
 	}
+	s.recordEnvOwnSettings(ctx, rev, project, &before, &updated.Spec, updated, req)
 	// Built from the written object: a cache re-read can predate the write.
 	out := s.envOverridesOf(ctx, ns, project, svc, updated)
 	out.Warning = warning

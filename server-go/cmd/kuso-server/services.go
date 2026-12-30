@@ -492,6 +492,7 @@ func (cp *controlPlane) wireSpecAndTrash() {
 			cp.auditSvc.Log(ctx, e)
 		},
 	}
+	cp.specRecon.Bin = cp.binSvc
 }
 
 // startConfigAndUpdater starts the workers every replica runs.

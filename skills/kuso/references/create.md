@@ -20,8 +20,9 @@ kuso project create shop \
   --repo https://github.com/acme/shop \
   --domain shop.example.com
 
-# 2. Addons. Their conn secret injects into every service that
-#    subscribes or has no list (references/env-vars.md; tighten in step 5b).
+# 2. Addons. A service created after them mounts their conn secrets
+#    (references/env-vars.md; tighten in step 5b). One that already exists
+#    needs `kuso project addon subscribe`.
 #    --wait blocks until it is up.
 kuso project addon add shop db --kind postgres --version 16
 kuso project addon add shop storage --kind s3

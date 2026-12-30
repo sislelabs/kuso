@@ -140,6 +140,9 @@ func (s *Service) runsWithProductionSecrets(ctx context.Context, project string,
 		return false, nil
 	}
 	if _, listed := env.Annotations[kube.AnnManagedSecrets]; listed {
+		if env, err = s.Kube.WithOwnedSecrets(ctx, env.Namespace, project, env); err != nil {
+			return false, err
+		}
 		for _, own := range kube.EnvOwnSecrets(project, env) {
 			if !reads[own] {
 				continue

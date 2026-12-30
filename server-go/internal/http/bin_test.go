@@ -365,6 +365,35 @@ func TestRecycleBinGuardsEnvsAndDirectPurge(t *testing.T) {
 	if writes := g.writes(); len(writes) != 0 {
 		t.Errorf("a write to a binned env changed %v", writes)
 	}
+	// clients-6: the hint names the bin's own item, and a write that names
+	// the env in its body or query is refused like one that has it in the path.
+	if !strings.Contains(w.Body.String(), "kuso trash restore alpha environment/alpha-web-qa") {
+		t.Errorf("restore hint: %s, want the bin item environment/alpha-web-qa", w.Body)
+	}
+	for _, c := range [][3]string{
+		{http.MethodPost, "/api/projects/alpha/services/web/secrets", `{"key":"BINSEC","value":"v","env":"qa"}`},
+		{http.MethodDelete, "/api/projects/alpha/services/web/secrets/BINSEC?env=qa", ""},
+		{http.MethodPost, "/api/projects/alpha/services/web/builds", `{"env":"qa"}`},
+		// The handlers take the first JSON value and, of a key given twice,
+		// the last that isn't null.
+		{http.MethodPost, "/api/projects/alpha/services/web/secrets", `{"key":"BINSEC","value":"v","env":"qa"} {"env":"production"}`},
+		{http.MethodPost, "/api/projects/alpha/services/web/secrets", `{"key":"BINSEC","value":"v","env":"qa","env":null}`},
+		{http.MethodPost, "/api/projects/alpha/services/web/secrets", `{"key":"BINSEC","value":"v","env":"production","env":"qa"}`},
+		{http.MethodPost, "/api/projects/alpha/services/web/builds", `{"env":"qa","env":null}`},
+		// A live env in the query doesn't cover for the binned one in the body.
+		{http.MethodPost, "/api/projects/alpha/services/web/secrets?env=production", `{"key":"BINSEC","value":"v","env":"qa"}`},
+	} {
+		w := call(g.r, admin, c[0], c[1], c[2])
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "recycle bin") {
+			t.Errorf("%s %s %s on a binned env: %d %s, want 409", c[0], c[1], c[2], w.Code, w.Body)
+		}
+	}
+	if writes := g.writes(); len(writes) != 0 {
+		t.Errorf("a write naming a binned env changed %v", writes)
+	}
+	if w := call(g.r, admin, http.MethodPost, "/api/projects/alpha/services/web/secrets", `{"key":"LIVESEC","value":"v","env":"production"}`); w.Code >= 300 {
+		t.Errorf("secret on a live env after the guard read its body: %d %s", w.Code, w.Body)
+	}
 
 	const purge = "/api/projects/alpha/addons/db-qa?confirm=db-qa&purgeData=true&now=true"
 	if w := call(g.r, editor, http.MethodDelete, purge, ""); w.Code != http.StatusForbidden {

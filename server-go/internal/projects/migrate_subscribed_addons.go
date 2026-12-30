@@ -10,12 +10,13 @@ import (
 )
 
 // MigrateLegacySubscribedAddons seeds spec.SubscribedAddons on every
-// existing service from what it mounts (unlistedSubscription), so the
-// upgrade is zero-churn. Idempotent + bounded: services already migrated are
-// skipped.
+// service that has no list from what it mounts (unlistedSubscription), so
+// no pod changes. AddService writes a list itself, so only services
+// made before it did have none: once they are done the pass reads the cached
+// services and writes nothing.
 //
-// Called once on leader startup, after MigrateLegacySharedEnvKeys (so
-// both fields are settled before the env-CR pod rolls).
+// Called on leader startup, after MigrateLegacySharedEnvKeys (so both
+// fields are settled before the env-CR pod rolls).
 func (s *Service) MigrateLegacySubscribedAddons(ctx context.Context, logger *slog.Logger) {
 	if logger == nil {
 		logger = slog.Default()
@@ -66,33 +67,27 @@ func (s *Service) MigrateLegacySubscribedAddons(ctx context.Context, logger *slo
 		"migrated", migrated, "skipped", skipped, "failed", failed)
 }
 
-// migrateOneServiceAddons patches a single service's SubscribedAddons
-// to the supplied list + runs propagation. Holds the per-service lock.
+// migrateOneServiceAddons writes the list on one service and mirrors it on
+// its envs: one write each. Holds the per-service lock.
 func (s *Service) migrateOneServiceAddons(ctx context.Context, ns, project, shortService string, addons []string) (*kube.KusoService, error) {
 	mu := s.lockService(project, shortService)
 	defer mu.Unlock()
-	fresh, err := s.GetService(ctx, project, shortService)
-	if err != nil {
-		return nil, fmt.Errorf("re-fetch service: %w", err)
-	}
-	if fresh.Spec.SubscribedAddons != nil {
-		return fresh, nil
-	}
-	// RMW under optimistic concurrency; re-check the already-migrated
-	// guard against the fresh object so a racing migrator can't double-set.
 	updated, err := s.Kube.UpdateKusoServiceWithRetry(ctx, ns, serviceCRName(project, shortService), func(svc *kube.KusoService) error {
+		// Checked on the live object: a save or another replica's pass may
+		// have set the list since the cached read.
 		if svc.Spec.SubscribedAddons != nil {
 			return kube.ErrAbortRetry
 		}
 		svc.Spec.SubscribedAddons = append([]string{}, addons...)
-		markPropagation(svc, changedFields{EnvVars: true})
 		return nil
 	})
 	if err != nil {
 		if errors.Is(err, kube.ErrAbortRetry) {
-			return fresh, nil
+			return nil, nil
 		}
 		return nil, fmt.Errorf("update service: %w", err)
 	}
-	return updated, s.propagateChangedToEnvs(ctx, ns, project, shortService, updated, changedFields{EnvVars: true})
+	// No marker in the write above, so a pass that works has none to clear;
+	// one that fails leaves it for the repair loop.
+	return updated, s.propagate(ctx, ns, project, shortService, updated, changedFields{EnvVars: true}, readPropagation(updated))
 }

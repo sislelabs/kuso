@@ -5,7 +5,7 @@
 `kuso apply` reads `kuso.yml` and reconciles it against the live project. Discipline:
 
 - `--dry-run` prints the plan but doesn't write. **Always run with `--dry-run` first; eyeball every `delete` line before running without it.**
-- Deletes only happen when the file sets `prune: true`. With prune on, `kuso apply` lists what it will delete and asks first; it asks the same for a destructive change (a dropped volume or domain, a cleared release hook, scale to 0). `--yes` skips the prompt (required when not on a TTY, e.g. CI). With `prune: false` (the default) would-be deletions are only reported.
+- Deletes only happen when the file sets `prune: true`. With prune on, `kuso apply` lists what it will delete and asks first; it asks the same for a destructive change (a dropped volume or domain, a cleared release hook, scale to 0). `--yes` skips the prompt (required when not on a TTY, e.g. CI). With `prune: false` (the default) would-be deletions are only reported. A pruned service or addon goes to the recycle bin (`kuso trash list <project>`, references/requests-and-trash.md); a pruned cron is gone at once.
 - A service it creates from a repo starts its first build. `--no-build` leaves that to you (`kuso build trigger`), for one that needs secrets first.
 - A misspelled addon name in `addons:` looks identical to "user wants the live addon deleted." Plan diffs are merciless.
 - A push to the project's default branch applies the `kuso.yml` in it too. `kuso project update <p> --config-as-code off` stops that; `--config-as-code-prune on` lets a push delete what the file no longer has (ignored otherwise).

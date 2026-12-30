@@ -720,6 +720,15 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 	}
 	if req.SubscribedAddons != nil {
 		svc.Spec.SubscribedAddons = cleanAddonNames(*req.SubscribedAddons)
+	} else {
+		// A list from the start, of what the service mounts now. Left unset
+		// it would also take every addon added later, until the next leader
+		// start froze the list (MigrateLegacySubscribedAddons).
+		auto, err := s.seedConnSecrets(ctx, project, nil)
+		if err != nil {
+			return nil, err
+		}
+		svc.Spec.SubscribedAddons = shortConnNames(project, auto)
 	}
 	if req.Previews != nil {
 		svc.Spec.Previews = applyPreviews(nil, req.Previews)

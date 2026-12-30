@@ -490,7 +490,7 @@ func (h *ProjectsHandler) RevertRevision(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if rev.Kind == "service" && undo && scopedEnv == "" {
+	if (rev.Kind == "service" || rev.Kind == "environment") && undo && scopedEnv == "" {
 		if snap, ok := projects.UndoSnapshot(rev.Snapshot); ok {
 			h.undoConfig(ctx, w, rev, snap, dryRun)
 			return
@@ -693,7 +693,11 @@ func (h *ProjectsHandler) undoConfig(ctx context.Context, w http.ResponseWriter,
 		writeJSON(w, http.StatusOK, map[string]any{"status": "planned", "kind": rev.Kind, "variables": []string{}, "changes": []any{}, "config": json.RawMessage(shown.Snapshot)})
 		return
 	}
-	if err := h.Svc.RevertServiceSnapshot(projects.WithRevertOf(ctx, rev.ID), rev.Project, rev.Name, snap); err != nil {
+	revert := h.Svc.RevertServiceSnapshot
+	if rev.Kind == "environment" {
+		revert = h.Svc.RevertEnvironmentSnapshot
+	}
+	if err := revert(projects.WithRevertOf(ctx, rev.ID), rev.Project, rev.Name, snap); err != nil {
 		if errors.Is(err, projects.ErrNotRevertable) {
 			writeErr(w, http.StatusUnprocessableEntity, fmt.Sprintf("%s can't be undone: %s", rev.Summary, err.Error()))
 			return

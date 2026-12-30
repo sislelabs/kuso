@@ -247,6 +247,10 @@ func (s *Service) productionCopies(ctx context.Context, ns, project string, env 
 // and the Secret they were copied from: an env that lists its Secrets, or
 // the env of a service copied for its group.
 func (s *Service) copiedSecrets(ctx context.Context, ns, project string, env *kube.KusoEnvironment) ([]string, string) {
+	env, err := s.Kube.WithOwnedSecrets(ctx, ns, project, env)
+	if err != nil {
+		return nil, ""
+	}
 	if _, listed := env.Annotations[kube.AnnManagedSecrets]; listed && !isProductionEnv(env) {
 		return kube.EnvOwnSecrets(project, env), kube.ServiceSecretName(project, shortServiceName(project, env.Spec.Service))
 	}
