@@ -640,6 +640,9 @@ export function ProjectCanvas({
   useCanvasShortcuts();
   const rf = useRef<ReactFlowInstance<Node, Edge> | null>(null);
   const wrapperRef = useRef<HTMLDivElement>(null);
+  // A press on the empty board focuses the region too; only keyboard and
+  // script focus (skip link, a closing panel) should land on a card.
+  const pointerFocusRef = useRef(false);
   // Set once the user pans or zooms; from then on nothing refits.
   const userMovedRef = useRef(false);
   const boxes = useMemo(() => nodes.map(nodeBox), [nodes]);
@@ -1300,8 +1303,15 @@ export function ProjectCanvas({
       aria-label={`${project} canvas. Arrow keys move between services and addons, Enter opens one.`}
       className="relative flex-1 min-h-0 w-full bg-[var(--canvas-bg)]"
       onKeyDown={onCanvasKeyDown}
+      onPointerDownCapture={() => {
+        pointerFocusRef.current = true;
+        setTimeout(() => {
+          pointerFocusRef.current = false;
+        }, 0);
+      }}
       onFocus={(e) => {
         if (e.target === e.currentTarget) {
+          if (pointerFocusRef.current) return;
           e.currentTarget.querySelector<HTMLElement>('[data-canvas-node][tabindex="0"]')?.focus();
           return;
         }
