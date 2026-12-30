@@ -151,7 +151,8 @@ For pull requests, each preview deploy keeps one **deploy report** comment on th
   an environment deploys. No previews or branch envs.
 - **GitLab, Gitea, Forgejo**: no App; use the service's deploy hook
   (`kuso service deploy-hook <p> <svc> --enable`). Add it as the repo webhook
-  with push and merge/pull request events, and set the webhook's secret
+  with push and merge/pull request events (on Gitea and Forgejo also delete
+  events, which is how they report a removed branch), and set the webhook's secret
   token (GitLab) or secret (Gitea, Forgejo) to the hook's webhook secret
   (`--secret` prints it; the hook URL's last segment still works for PR
   events on webhooks set up before webhook secrets, not for branch envs).

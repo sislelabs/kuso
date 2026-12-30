@@ -353,6 +353,12 @@ func renderCloneContainer(buildName string, b *kube.KusoBuild) corev1.Container 
 		if b.Spec.Repo != nil && b.Annotations[builds.AnnPreviewEnv] == "" && b.Annotations[builds.AnnPreviewPR] == "" {
 			submoduleRepos = kube.SubmodulePaths(repoURL, b.Spec.Repo.PrivateSubmodules)
 		}
+		// A GitHub App token never travels in the clear. A token the user
+		// stored for an http:// host goes where they pointed it.
+		scheme := "https"
+		if b.Spec.GithubInstallationID == 0 && strings.HasPrefix(strings.ToLower(repoURL), "http://") {
+			scheme = "http"
+		}
 		cloneCmd = fmt.Sprintf(`
 if [ -z "$KUSO_GIT_TOKEN" ]; then
   echo "ERROR: KUSO_GIT_TOKEN must be set for private repos"
@@ -360,10 +366,10 @@ if [ -z "$KUSO_GIT_TOKEN" ]; then
 fi
 URL=%s
 BRANCH=%s
-SCHEME=https
+SCHEME=%s
 case "$KUSO_GIT_USER,$URL" in ?*,http://*) SCHEME=http ;; esac
 AUTH_URL="$SCHEME://${KUSO_GIT_USER:-%s}:${KUSO_GIT_TOKEN}@$(echo "$URL" | sed -E 's|^https?://||')"
-`, shellQuote(repoURL), shellQuote(branch), userinfo)
+`, shellQuote(repoURL), shellQuote(branch), scheme, userinfo)
 	} else {
 		cloneCmd = fmt.Sprintf(`
 BRANCH=%s
@@ -449,7 +455,8 @@ git remote set-url origin "$(printf '%s' ` + shellQuote(repoURL) + ` | sed -E 's
 //
 // private are the repos on the same host the service lets its builds fetch
 // with the token: git gets it for exactly their addresses, whatever
-// .gitmodules says.
+// .gitmodules says. Git matches those addresses by case and git hosts
+// don't, so a repo also gets it under the spelling .gitmodules uses.
 func submoduleScript(private []string, defaultUser string) string {
 	creds := ""
 	if len(private) > 0 {
@@ -460,10 +467,16 @@ func submoduleScript(private []string, defaultUser string) string {
 		creds = `  case "$origin" in "$SCHEME"://*)
     auth="Authorization: Basic $(printf '%s:%s' "${KUSO_GIT_USER:-` + defaultUser + `}" "$KUSO_GIT_TOKEN" | base64 | tr -d '\n')"
     n=0
+    git submodule init -q >/dev/null 2>&1 || true
+    spelled="$(git config --get-regexp '^submodule\..*\.url$' |
+      sed -nE 's#^[^ ]+ (ssh://git@[^/]+/|git@[^:/]+:|https?://[^/]+/)([A-Za-z0-9._/-]+)$#\2#p' | sed -E 's#(\.git)?/*$##')"
     for r in ` + strings.Join(quoted, " ") + `; do
-      for s in "" .git; do
-        export "GIT_CONFIG_KEY_$n=http.$origin$r$s.extraHeader" "GIT_CONFIG_VALUE_$n=$auth"
-        n=$((n+1))
+      for p in $(printf '%s\n' "$r" $spelled | sort -u); do
+        [ "$(printf '%s' "$p" | tr A-Z a-z)" = "$(printf '%s' "$r" | tr A-Z a-z)" ] || continue
+        for s in "" .git; do
+          export "GIT_CONFIG_KEY_$n=http.$origin$p$s.extraHeader" "GIT_CONFIG_VALUE_$n=$auth"
+          n=$((n+1))
+        done
       done
     done
     export GIT_CONFIG_COUNT=$n

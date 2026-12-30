@@ -165,6 +165,15 @@ func TestCloneScript_FetchesSubmodules(t *testing.T) {
 	if tokenSentToSubmodule.Load() {
 		t.Error("the token was sent for a repo the service doesn't name")
 	}
+	// The service spells the repo with other capitals than .gitmodules.
+	b.Spec.Repo.PrivateSubmodules = []string{host + "/Private/Secret"}
+	ws, out = clone()
+	if got, err := os.ReadFile(filepath.Join(ws, "src", "vendor", "secret", "secret.txt")); err != nil || string(got) != "from secret" {
+		t.Errorf("private submodule named in another case = %q, %v\n%s", got, err, out)
+	}
+	if tokenSentToSubmodule.Load() {
+		t.Error("the token was sent for a repo the service doesn't name")
+	}
 	if found, _ := exec.Command("grep", "-rl", token, ws).Output(); len(found) > 0 {
 		t.Errorf("the token is left in the workspace: %s", found)
 	}

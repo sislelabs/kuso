@@ -266,6 +266,38 @@ func (s *Service) CancelBuildsForRepoRef(ctx context.Context, project, repoFullN
 	return n, nil
 }
 
+// CancelBranchBuilds cancels the service's in-flight builds of branch, for
+// a deploy hook that reports the branch deleted: any git host, where
+// CancelBuildsForRepoRef knows GitHub repos only. Preview builds are left
+// to their pull request. Returns the number cancelled.
+func (s *Service) CancelBranchBuilds(ctx context.Context, project, service, branch, reason string) (int, error) {
+	if s.Kube == nil || branch == "" {
+		return 0, nil
+	}
+	fqn := project + "-" + service
+	raw, err := s.Kube.ListKusoBuildsByLabels(ctx, s.nsFor(ctx, project), map[string]string{
+		kube.LabelProject: project, kube.LabelService: clampLabelValue(fqn),
+	})
+	if err != nil {
+		return 0, fmt.Errorf("list builds for branch cancel: %w", err)
+	}
+	n := 0
+	for i := range raw {
+		b := &raw[i]
+		if b.Labels[LabelBuildState] == BuildStateDone || b.Spec.Service != fqn || b.Spec.Branch != branch || b.Annotations[AnnPreviewEnv] != "" {
+			continue
+		}
+		if cerr := s.cancelBuild(ctx, project, b.Name, reason); cerr != nil {
+			if !errors.Is(cerr, ErrInvalid) && !errors.Is(cerr, ErrConflict) {
+				slog.Default().Warn("builds: cancel for deleted branch", "build", b.Name, "branch", branch, "err", cerr)
+			}
+			continue
+		}
+		n++
+	}
+	return n, nil
+}
+
 // CancelPreviewBuilds cancels every in-flight build made for one of the
 // named preview envs (AnnPreviewEnv). The PR-close path uses this instead
 // of CancelBuildsForRepoRef: a PR's head branch name says nothing about which

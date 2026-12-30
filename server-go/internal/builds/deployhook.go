@@ -235,6 +235,44 @@ func (s *Service) WatchPaths(ctx context.Context, project, service string) ([]st
 	return svc.Spec.WatchPaths, nil
 }
 
+// PushOnlyAdded reports whether a push that moved a branch of the service's
+// repo from before to after only added commits, according to the repo's
+// host. false when the host doesn't confirm it.
+func (s *Service) PushOnlyAdded(ctx context.Context, project, service, before, after string) bool {
+	lineage, ok := s.Remote.(AncestryChecker)
+	if !ok || !shaRE.MatchString(before) || !shaRE.MatchString(after) {
+		return false
+	}
+	ns := s.nsFor(ctx, project)
+	svc, err := s.Kube.GetOwnedService(ctx, ns, project, project+"-"+service)
+	if err != nil {
+		return false
+	}
+	proj, err := s.Kube.GetKusoProject(ctx, s.Namespace, project)
+	if err != nil {
+		return false
+	}
+	repoURL, _, err := buildRepo(proj, svc)
+	if err != nil {
+		return false
+	}
+	log := slog.Default().With("project", project, "service", service, "before", before, "after", after)
+	var login kube.RepoLogin
+	if name := repoTokenSecretOf(svc); name != "" {
+		if login, err = s.readRepoLogin(ctx, ns, name); err != nil {
+			log.Warn("deploy hook: repo token unreadable, treating the push's files as unknown", "err", err)
+			return false
+		}
+	}
+	cctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	on, err := lineage.IsAncestor(cctx, repoURL, repoProviderOf(svc), login.Token, before, after)
+	if err != nil {
+		log.Info("deploy hook: could not confirm the push only added commits, treating its files as unknown", "err", err)
+	}
+	return on
+}
+
 // CommitOnBranchChecker reports whether sha is a branch's head or one of
 // its ancestors. The github.Client wired as RepoAccess implements it.
 type CommitOnBranchChecker interface {

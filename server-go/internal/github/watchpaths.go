@@ -43,6 +43,18 @@ type PushChanges struct {
 	Known  bool
 	Files  []string
 	Reason string // why Known is false
+	// ForceUnknown: the payload doesn't say whether the push rewrote
+	// history (GitLab and Gitea have no "forced" field). Files then holds
+	// only what the added commits touched, which is the complete set only
+	// if Before is an ancestor of the pushed commit.
+	ForceUnknown bool
+	Before       string
+}
+
+// Unconfirmed is ch when nobody could confirm that a ForceUnknown push only
+// added commits: its files are unknown.
+func (ch PushChanges) Unconfirmed() PushChanges {
+	return PushChanges{Reason: "the git host does not say whether the push rewrote history"}
 }
 
 // ParsePushChanges extracts the changed-file set from a GitHub, GitLab or
@@ -51,7 +63,7 @@ type PushChanges struct {
 func ParsePushChanges(body []byte) PushChanges {
 	var p struct {
 		Created bool   `json:"created"`
-		Forced  bool   `json:"forced"`
+		Forced  *bool  `json:"forced"`
 		Before  string `json:"before"`
 		// GitLab's and Gitea's counts: their commit lists are cut too.
 		TotalCommitsCount int `json:"total_commits_count"`
@@ -69,7 +81,7 @@ func ParsePushChanges(body []byte) PushChanges {
 	case p.Created, p.Before != "" && strings.Trim(p.Before, "0") == "":
 		// A new branch's commit list is relative to an unknown base.
 		return PushChanges{Reason: "branch created"}
-	case p.Forced:
+	case p.Forced != nil && *p.Forced:
 		return PushChanges{Reason: "force push"}
 	case len(p.Commits) == 0:
 		return PushChanges{Reason: "no commits in payload"}
@@ -98,7 +110,7 @@ func ParsePushChanges(body []byte) PushChanges {
 		files = append(files, f)
 	}
 	sort.Strings(files)
-	return PushChanges{Known: true, Files: files}
+	return PushChanges{Known: true, Files: files, ForceUnknown: p.Forced == nil, Before: p.Before}
 }
 
 // SkipCIDirective reports whether a commit message asks kuso to skip

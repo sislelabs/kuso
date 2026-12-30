@@ -83,6 +83,8 @@ type hookBuilds interface {
 	DeployHookWebhookSecret(ctx context.Context, project, service string) (string, error)
 	DeployedBranches(ctx context.Context, project, service string) ([]string, error)
 	WatchPaths(ctx context.Context, project, service string) ([]string, error)
+	PushOnlyAdded(ctx context.Context, project, service, before, after string) bool
+	CancelBranchBuilds(ctx context.Context, project, service, branch, reason string) (int, error)
 	CreateWithOutcome(ctx context.Context, project, service string, req builds.CreateBuildRequest) (builds.CreateOutcome, error)
 }
 
@@ -292,7 +294,13 @@ func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 		push, skip := parsePushHook(event, body)
 		branch, sha := push.branch, push.sha
 		if push.deleted {
-			// Nothing builds; a branch env of the branch goes with it.
+			// Nothing builds, and a build of the branch that is still running
+			// would fail at its clone. A branch env of the branch goes with it.
+			if n, err := h.Hooks.CancelBranchBuilds(ctx, project, service, branch, "ref deleted (branch deleted)"); err != nil {
+				h.Logger.Warn("deploy hook: cancel builds of a deleted branch", "project", project, "service", service, "branch", branch, "err", err)
+			} else if n > 0 {
+				h.Logger.Info("deploy hook: branch deleted, cancelled its builds", "project", project, "service", service, "branch", branch, "cancelled", n)
+			}
 			if h.branchPush(w, r, project, service, body, push) {
 				return
 			}
@@ -315,7 +323,9 @@ func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				h.Logger.Warn("deploy hook: read watch paths, building anyway", "project", project, "service", service, "err", err)
 			}
-			skip = github.WatchPathsSkip(paths, push.changes)
+			if skip = github.WatchPathsSkip(paths, push.changes); skip != "" {
+				skip = github.WatchPathsSkip(paths, h.confirmChanges(ctx, project, service, push))
+			}
 		}
 		if skip != "" {
 			// 200: a non-2xx makes the git host flag the webhook as failing.
@@ -354,12 +364,42 @@ func (h *DeployHookHandler) Trigger(w http.ResponseWriter, r *http.Request) {
 
 	out, err := h.Hooks.CreateWithOutcome(ctx, project, service, req)
 	if err != nil {
+		if hookSuperseded(w, err) {
+			return
+		}
 		h.fail(w, "deploy hook build", err)
 		return
 	}
 	h.Logger.Info("deploy hook: build started", "project", project, "service", service, "branch", req.Branch, "ref", req.Ref, "existing", out.Existing)
 	status, body := createBuildResponse(out)
 	writeJSON(w, status, body)
+}
+
+// confirmChanges settles a push whose payload doesn't say whether history
+// was rewritten: unless the git host confirms that it only added commits,
+// its file list can't decide watch paths.
+func (h *DeployHookHandler) confirmChanges(ctx context.Context, project, service string, push hookPush) github.PushChanges {
+	ch := push.changes
+	if !ch.Known || !ch.ForceUnknown {
+		return ch
+	}
+	if !h.Hooks.PushOnlyAdded(ctx, project, service, ch.Before, push.sha) {
+		return ch.Unconfirmed()
+	}
+	ch.ForceUnknown = false
+	return ch
+}
+
+// hookSuperseded answers a late or re-sent push whose commit a newer build
+// already contains. 200: a non-2xx makes the git host flag the webhook as
+// failing.
+func hookSuperseded(w http.ResponseWriter, err error) bool {
+	var late *builds.SupersededError
+	if !errors.As(err, &late) {
+		return false
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"skipped": late.Error()})
+	return true
 }
 
 // hookPullRequestKind recognises a merge/pull request delivery and returns
@@ -486,6 +526,22 @@ func skipDirectiveReason(message string) string {
 // when the event must not build, and says why; a branch delete is skipped
 // but still reported (deleted).
 func parsePushHook(event string, body []byte) (hookPush, string) {
+	if event == "delete" {
+		// Gitea and Forgejo report a removed branch as its own event, with
+		// the bare branch name.
+		var d struct {
+			Ref     string `json:"ref"`
+			RefType string `json:"ref_type"`
+			Sender  struct {
+				Login string `json:"login"`
+			} `json:"sender"`
+		}
+		if err := json.Unmarshal(body, &d); err != nil || d.RefType != "branch" || d.Ref == "" {
+			return hookPush{}, "delete event ignored (not a branch)"
+		}
+		branch := strings.TrimPrefix(d.Ref, "refs/heads/")
+		return hookPush{branch: branch, pusher: d.Sender.Login, deleted: true}, "branch " + branch + " was deleted"
+	}
 	if event != "push" && event != "Push Hook" {
 		return hookPush{}, "event " + event + " ignored (only pushes build)"
 	}
@@ -604,6 +660,11 @@ func (h *DeployHookHandler) bitbucketHook(ctx context.Context, w http.ResponseWr
 		out, err := h.Hooks.CreateWithOutcome(ctx, project, service, builds.CreateBuildRequest{
 			Branch: p.branch, Ref: p.sha, TriggeredBy: "webhook", TrackedBranchOnly: true,
 		})
+		var late *builds.SupersededError
+		if errors.As(err, &late) {
+			skip = late.Error()
+			continue
+		}
 		if err != nil {
 			h.fail(w, "deploy hook build", err)
 			return
@@ -635,6 +696,9 @@ func (h *DeployHookHandler) branchPush(w http.ResponseWriter, r *http.Request, p
 	var newForge func(string, string) (github.HookForge, error)
 	if r.Header.Get("X-Gitlab-Event") != "" {
 		newForge = gitforge.NewGitLabForge
+	}
+	if !push.deleted {
+		push.changes = h.confirmChanges(r.Context(), project, service, push)
 	}
 	err := h.Previews.DispatchHookBranchPush(parent, project, service, push.branch, push.sha, push.pusher, push.message, push.changes, push.deleted, newForge)
 	if errors.Is(err, github.ErrHookSkipped) {

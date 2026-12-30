@@ -854,10 +854,10 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 	if len(noBase) > 0 {
 		d.reportPreviewSkipped(ctx, proj, pr, noBase, previewDeployed == 0)
 	}
-	// Reviewer page (v0.17.0 Phase 2). Only fires on the event that
-	// first brings the preview up — we don't re-post the URL on every
-	// push to the same PR (would spam the conversation), and on a reopen,
-	// which opens the closed row again.
+	// Reviewer page (v0.17.0 Phase 2). The URL is posted once: on a push
+	// to a PR that has its row, and so its link, this does nothing. A push
+	// still has to come here, for the PR whose comment failed to post and
+	// the one whose preview only comes up now.
 	//
 	// Gate on previewDeployed > 0: if no service matched the PR's
 	// repo (or all had previews disabled / failed to deploy), there
@@ -865,7 +865,7 @@ func (d *Dispatcher) deployPreviews(ctx context.Context, proj *kube.KusoProject,
 	// comment with a reviewer URL is a lie — the link would open a
 	// review page for a preview that doesn't exist. Only advertise
 	// a reviewer surface when at least one preview actually came up.
-	if (previewFirstDeploy(pr.Action) || pr.Action == PRActionReopened) && previewDeployed > 0 {
+	if (previewFirstDeploy(pr.Action) || pr.Action == PRActionReopened || pr.Action == PRActionSynchronize) && previewDeployed > 0 {
 		d.ensureReviewerSurface(ctx, proj, pr)
 	}
 	return errors.Join(failed...)

@@ -1,7 +1,10 @@
 package builds
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
 	"errors"
 	"os"
 	"regexp"
@@ -19,6 +22,37 @@ import (
 	"kuso/server/internal/kube"
 )
 
+// helmRecord is a release record as Helm stores it.
+func helmRecord(chart string) []byte {
+	var buf bytes.Buffer
+	zw := gzip.NewWriter(&buf)
+	_, _ = zw.Write([]byte(`{"name":"r","chart":{"metadata":{"name":"` + chart + `"}}}`))
+	_ = zw.Close()
+	return []byte(base64.StdEncoding.EncodeToString(buf.Bytes()))
+}
+
+// change-1: every valid release name used to count as kuso's, so the sweep
+// deleted the record of any chart installed by hand.
+func TestSweepOrphanHelmReleases_OnlyTheOperatorsCharts(t *testing.T) {
+	t.Parallel()
+	kc, _ := orphanSweepClient(t, []string{"grafana", "alpha-gone", "alpha-unreadable"})
+	for release, record := range map[string][]byte{"grafana": helmRecord("grafana"), "alpha-gone": helmRecord("kusoservice"), "alpha-unreadable": []byte("?")} {
+		sec := helmReleaseSecret(release)
+		sec.Data = map[string][]byte{"release": record}
+		if _, err := kc.Clientset.CoreV1().Secrets("kuso").Update(context.Background(), sec, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	n, err := SweepOrphanHelmReleases(context.Background(), kc, "kuso", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	left := remainingReleaseSecrets(t, kc)
+	if n != 1 || left["alpha-gone"] || !left["grafana"] || !left["alpha-unreadable"] {
+		t.Errorf("deleted %d, left %v; want only the kusoservice release without a CR gone", n, left)
+	}
+}
+
 func helmReleaseSecret(release string) *corev1.Secret {
 	return &corev1.Secret{
 		ObjectMeta: metav1.ObjectMeta{
@@ -27,6 +61,7 @@ func helmReleaseSecret(release string) *corev1.Secret {
 			Labels:    map[string]string{"owner": "helm", "name": release},
 		},
 		Type: "helm.sh/release.v1",
+		Data: map[string][]byte{"release": helmRecord("kusoaddon")},
 	}
 }
 
