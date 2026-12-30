@@ -170,6 +170,13 @@ type CreateRunRequest struct {
 // never started and never failed.
 func requestsDefaultToLimits(in *corev1.ResourceRequirements) (*corev1.ResourceRequirements, error) {
 	out := in.DeepCopy()
+	for section, list := range map[string]corev1.ResourceList{"requests": out.Requests, "limits": out.Limits} {
+		if q, ok := list[corev1.ResourceMemory]; ok {
+			if err := kube.CheckMemoryQuantity(q.String()); err != nil {
+				return nil, fmt.Errorf("%w: resources.%s.memory %v", ErrInvalid, section, err)
+			}
+		}
+	}
 	for name, limit := range out.Limits {
 		if _, ok := out.Requests[name]; !ok {
 			if out.Requests == nil {

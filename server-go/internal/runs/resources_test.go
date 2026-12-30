@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -84,6 +85,14 @@ func TestCreate_PlumbsResources(t *testing.T) {
 	}
 	if _, err := s.Create(context.Background(), "alpha", "web", req); !errors.Is(err, ErrInvalid) {
 		t.Errorf("request above its limit: %v, want ErrInvalid", err)
+	}
+
+	req = CreateRunRequest{}
+	if err := json.Unmarshal([]byte(`{"command":["x"],"resources":{"limits":{"memory":"512m"}}}`), &req); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Create(context.Background(), "alpha", "web", req); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "512Mi") {
+		t.Errorf("memory limit 512m: %v, want ErrInvalid suggesting 512Mi", err)
 	}
 
 	if err := json.Unmarshal([]byte(`{"command":["x"],"resources":{"limits":{"memory":"lots"}}}`), &req); err == nil {

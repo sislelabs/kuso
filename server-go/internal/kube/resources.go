@@ -80,6 +80,11 @@ func quantities(res map[string]any, section string) (map[string]resource.Quantit
 		if q.Sign() < 0 {
 			return nil, fmt.Errorf("resources.%s.%s %q must not be negative", section, name, s)
 		}
+		if name == "memory" {
+			if err := CheckMemoryQuantity(s); err != nil {
+				return nil, fmt.Errorf("resources.%s.memory %w", section, err)
+			}
+		}
 		if !isStandardResource(name) {
 			if err := checkExtendedResource(name, q); err != nil {
 				return nil, fmt.Errorf("resources.%s.%s: %w", section, name, err)
@@ -88,6 +93,20 @@ func quantities(res map[string]any, section string) (map[string]resource.Quantit
 		out[name] = q
 	}
 	return out, nil
+}
+
+// CheckMemoryQuantity refuses a memory amount that is not a whole number of
+// bytes. Kubernetes reads the Docker-style "512m" as 0.512 bytes and rounds
+// it up to one, so the container can never start.
+func CheckMemoryQuantity(s string) error {
+	q, err := resource.ParseQuantity(s)
+	if err != nil || q.MilliValue()%1000 == 0 && !strings.HasSuffix(s, "m") {
+		return nil
+	}
+	if n, ok := strings.CutSuffix(s, "m"); ok {
+		return fmt.Errorf("%q is in thousandths of a byte; did you mean %sMi?", s, n)
+	}
+	return fmt.Errorf("%q is not a whole number of bytes (e.g. 512Mi, 1Gi)", s)
 }
 
 // checkExtendedResource covers what a device plugin or the node offers
