@@ -4,11 +4,14 @@ const calls: { path: string; method: string; body?: unknown }[] = [];
 vi.mock("@/lib/api-client", () => ({
   api: vi.fn(async (path: string, opts?: { method?: string; body?: unknown }) => {
     calls.push({ path, method: opts?.method ?? "GET", body: opts?.body });
-    return {};
+    return answers.shift() ?? {};
   }),
 }));
+// What the server answers the next writes with.
+const answers: unknown[] = [];
 
-import { __resetStagedForTests, discardService, getStagedState, stageEnv } from "./store";
+import { __resetStagedForTests, discardService, getStagedState, lostNames, stageEnv } from "./store";
+import type { StagedService } from "./types";
 import { __resetStagedSyncForTests, startSync, takeRemote } from "./sync";
 
 function fakeSession() {
@@ -34,6 +37,7 @@ describe("staged sync", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     calls.length = 0;
+    answers.length = 0;
     __resetStagedForTests();
     __resetStagedSyncForTests();
     stop = startSync("shop");
@@ -124,6 +128,40 @@ describe("staged sync", () => {
     stageA("mine");
     takeRemote("shop", [row("3")], Date.now() + 1);
     expect(stagedA()).toBe("mine");
+  });
+
+  // What staged.Sanitize stores for a name the server calls secret.
+  const blanked = (name: string) => ({ name, value: "", before: null, sensitive: true, lost: true });
+  const mineRow = (set: unknown[]) => ({
+    service: "web",
+    userId: "u",
+    username: "ana",
+    mine: true,
+    data: { env: { set, unset: [] } } as StagedService,
+    updatedAt: "",
+  });
+
+  it("keeps a value the server blanked as a secret the editor took for plain", async () => {
+    const key = { name: "VITE_MAPS_API_KEY", value: "AIza-typed", before: null, sensitive: false };
+    const level = { name: "LOG_LEVEL", value: "debug", before: null, sensitive: false };
+    answers.push({ data: { env: { set: [blanked(key.name), level], unset: [] } } });
+    stageEnv("shop", "web", { set: [key, level], unset: [] });
+    await vi.advanceTimersByTimeAsync(1000);
+    takeRemote("shop", [mineRow([blanked(key.name), level])], Date.now() + 1);
+    expect(getStagedState().shop?.web?.env?.set[0]).toMatchObject({ value: "AIza-typed", sensitive: true });
+    expect(lostNames(getStagedState().shop?.web)).toEqual([]);
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(calls.map((c) => c.method)).toEqual(["PUT"]);
+  });
+
+  it("keeps a typed value when the server copy changed around its blank one", async () => {
+    const key = { name: "VITE_MAPS_API_KEY", value: "AIza-typed", before: null, sensitive: false };
+    // A server that doesn't say what it stored.
+    stageEnv("shop", "web", { set: [key, { name: "LOG_LEVEL", value: "debug", before: null, sensitive: false }], unset: [] });
+    await vi.advanceTimersByTimeAsync(1000);
+    takeRemote("shop", [mineRow([blanked(key.name), { name: "LOG_LEVEL", value: "warn", before: null, sensitive: false }])], Date.now() + 1);
+    const set = getStagedState().shop?.web?.env?.set ?? [];
+    expect(set.map((e) => e.value)).toEqual(["AIza-typed", "warn"]);
   });
 
   it("leaves teammates' edits to them", async () => {

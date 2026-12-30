@@ -145,6 +145,25 @@ export function adoptStagedService(project: string, service: string, data: Stage
   return true;
 }
 
+// markStagedSecrets records the server's verdict on variables the editor
+// took for plain: from here on they are kept like any other secret (in
+// memory, out of storage) and the stored form matches the server's.
+export function markStagedSecrets(project: string, service: string, names: { set: readonly string[]; unset: readonly string[] }) {
+  hydrate();
+  const env = state[project]?.[service]?.env;
+  if (!env) return;
+  const set = new Set(names.set);
+  const unset = new Set(names.unset);
+  if (!env.set.some((e) => !e.sensitive && set.has(e.name)) && !env.unset.some((u) => !u.sensitive && unset.has(u.name))) return;
+  commit(project, service, (prev) => ({
+    ...prev,
+    env: prev.env && {
+      set: prev.env.set.map((e) => (!e.sensitive && set.has(e.name) ? { ...e, sensitive: true } : e)),
+      unset: prev.env.unset.map((u) => (!u.sensitive && unset.has(u.name) ? { ...u, sensitive: true } : u)),
+    },
+  }));
+}
+
 export function getStagedState(): StagedState {
   hydrate();
   return state;
