@@ -111,6 +111,13 @@ func (h *LogSearchHandler) search(w http.ResponseWriter, r *http.Request, projec
 	if !requireProjectAccess(ctx, w, h.DB, project, db.ProjectRoleViewer) {
 		return
 	}
+	// A bound that doesn't parse must not turn into "no bound".
+	for key, t := range map[string]time.Time{"since": since, "until": until} {
+		if q.Get(key) != "" && t.IsZero() {
+			writeErr(w, http.StatusBadRequest, key+" must be a time or a lookback like 1h or 7d")
+			return
+		}
+	}
 	if h.LogDB == nil {
 		writeErr(w, http.StatusServiceUnavailable, "log search storage not configured")
 		return
