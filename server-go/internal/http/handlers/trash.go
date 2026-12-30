@@ -399,6 +399,14 @@ func keepsInBin(r *http.Request, bin *trash.Service) bool {
 	return bin.Enabled() && r.URL.Query().Get("now") != "true"
 }
 
+// forgetBinned drops the bin item of what a delete outside the bin has just
+// removed for good. The delete itself is done, so a failure is only logged.
+func forgetBinned(ctx context.Context, bin *trash.Service, logger *slog.Logger, kind, project, name string) {
+	if err := bin.Forget(context.WithoutCancel(ctx), kind, project, name); err != nil && logger != nil {
+		logger.Warn("delete: could not drop the recycle bin item", "kind", kind, "project", project, "name", name, "err", err)
+	}
+}
+
 // moveToBin is a delete that keeps what it deletes in the recycle bin. It
 // answers and returns true when it did; false means the caller deletes
 // right away, as before the bin: the bin is off, ?now=true asked for it,
