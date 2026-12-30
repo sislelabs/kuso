@@ -1,11 +1,12 @@
 package pkgupdates
 
-// applyScript is the body of the per-node apply Job. It runs in an
-// alpine container, nsenters PID 1 to act on the host, and patches the
-// node's apply-state annotation via the in-cluster API (pod SA token).
+// applyScript is the body of the per-node apply Job. It runs in
+// applyImage, nsenters PID 1 to act on the host, and patches the node's
+// apply-state annotation via the in-cluster API (pod SA token). It may
+// only call tools applyImage ships: nothing is installed at run time.
 //
 // Flow:
-//  1. preflight — install curl, set up API patch, snapshot selections.
+//  1. preflight — set up API patch.
 //  2. patch — apt-get -y upgrade (held-back-safe; NOT dist-upgrade).
 //  3. if reboot NOT required → done.
 //  4. if reboot required AND ALLOW_REBOOT=false → done, but flag
@@ -28,13 +29,6 @@ HOST="nsenter --target 1 --mount --uts --ipc --net --pid --"
 SA=/var/run/secrets/kubernetes.io/serviceaccount
 APISERVER="https://${KUBERNETES_SERVICE_HOST}:${KUBERNETES_SERVICE_PORT}"
 TOKEN=$(cat "$SA/token")
-
-command -v curl >/dev/null 2>&1 || apk add --no-cache curl >/dev/null 2>&1 || true
-# jq is used to parse the pod list for the drain (awk over flattened JSON
-# is too fragile — "name"/"kind" appear in many nested places). Installed
-# best-effort; if it's missing a multi-node reboot fails instead of
-# rebooting undrained.
-command -v jq >/dev/null 2>&1 || apk add --no-cache jq >/dev/null 2>&1 || true
 
 # json_escape for embedding strings into JSON.
 json_escape() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g; s/	/ /g' | tr -d '\n' | tr -d '\r'; }

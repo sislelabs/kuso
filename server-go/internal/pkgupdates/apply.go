@@ -72,7 +72,11 @@ const rebootEvidenceTimeout = 30 * time.Minute
 
 // applyImage runs privileged in the host's PID namespace, so it doesn't
 // follow a moving tag. hack/release.sh refreshes the digest on every ship.
-const applyImage = "busybox:1.38@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5"
+//
+// The script installs nothing at run time, so the image has to ship curl,
+// jq and nsenter itself. testdata/apply-image-tools.txt lists what this
+// tag has; TestApplyScriptRunsOnItsImage runs the script with only that.
+const applyImage = "alpine/k8s:1.36.8@sha256:b8b23ddaa464e75889d71fcd8581d19bcad4d0b84d42ee7532afe2806031c034"
 
 var rebootApplyMu sync.Mutex
 
