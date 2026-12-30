@@ -389,6 +389,22 @@ func (c *Client) DeleteWithWarning(ctx context.Context, path string) (string, er
 	return h.Get("X-Kuso-Warning"), nil
 }
 
+// DeleteKept is DeleteWithWarning that also returns the reply's message:
+// with the recycle bin on, until when the object can be restored.
+func (c *Client) DeleteKept(ctx context.Context, path string) (message, warning string, err error) {
+	if c.cfg.ReadOnly {
+		return "", "", c.ReadOnlyError(http.MethodDelete + " " + path)
+	}
+	var out struct {
+		Message string `json:"message"`
+	}
+	h, err := c.do(ctx, http.MethodDelete, path, nil, &out)
+	if err != nil {
+		return "", "", err
+	}
+	return out.Message, h.Get("X-Kuso-Warning"), nil
+}
+
 // PutJSON issues a PUT with a JSON body. Refused in read-only mode.
 func (c *Client) PutJSON(ctx context.Context, path string, body, out any) error {
 	if c.cfg.ReadOnly {

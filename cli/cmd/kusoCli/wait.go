@@ -84,7 +84,8 @@ func pollVerdict(what string, resp *resty.Response, err error) (retry bool, verd
 		return !errors.Is(err, kusoApi.ErrNotKuso), err
 	}
 	if code := resp.StatusCode(); code >= 500 || code == 429 {
-		return true, fmt.Errorf("%s: HTTP %d", what, code)
+		// With the server's own words: "HTTP 503" alone says nothing.
+		return true, fmt.Errorf("%s: %w", what, checkRespErr(resp, nil))
 	}
 	if resp.StatusCode() >= 300 {
 		return false, fmt.Errorf("%s: %w", what, checkRespErr(resp, nil))

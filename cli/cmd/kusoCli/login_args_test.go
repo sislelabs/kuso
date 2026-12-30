@@ -115,3 +115,51 @@ func TestFailedLoginKeepsTheCurrentInstance(t *testing.T) {
 		t.Errorf("a good login did not switch the instance:\n%s", got)
 	}
 }
+
+// Each save writes its whole file back, so a login that started before
+// another one finished dropped the other's instance and token.
+func TestLoginKeepsWhatAnotherLoginSavedMeanwhile(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer srv.Close()
+
+	t.Setenv("HOME", t.TempDir())
+	origAPI, origSaved, origCreds := api, saved, credentialsConfig
+	t.Cleanup(func() { api, saved, credentialsConfig = origAPI, origSaved, origCreds })
+	api = new(kusoApi.KusoClient)
+	api.Init(srv.URL, "")
+
+	// This process started with nothing saved and is logging in to "a".
+	loadInstances()
+	loadCredentials()
+	mine, myCreds := savedInstances{}, credentialsConfig
+	if err := mine.put("a", srv.URL); err != nil {
+		t.Fatal(err)
+	}
+
+	// Another process logs in to "b" and finishes first.
+	loadInstances()
+	loadCredentials()
+	if err := saved.put("b", srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	if err := persistToken("tokB"); err != nil {
+		t.Fatal(err)
+	}
+
+	saved, credentialsConfig = mine, myCreds
+	if err := persistToken("tokA"); err != nil {
+		t.Fatal(err)
+	}
+
+	loadInstances()
+	loadCredentials()
+	if got := saved.names(); len(got) != 2 || saved.selected != "a" {
+		t.Errorf("instances on disk: %v, current %q; want a and b, current a", got, saved.selected)
+	}
+	if a, b := credentialsConfig.GetString("a"), credentialsConfig.GetString("b"); a != "tokA" || b != "tokB" {
+		t.Errorf("tokens on disk: a=%q b=%q", a, b)
+	}
+}

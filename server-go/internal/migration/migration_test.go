@@ -434,3 +434,35 @@ func TestImportCoolify_PlanMappingAndAddonSlugs(t *testing.T) {
 		t.Errorf("addons = %v, want db=15 db-2=16", addonVer)
 	}
 }
+
+// Staging picked together with production, or on its own after production
+// was imported, went into production's project, where it could mount
+// production's database.
+func TestImportCoolify_AStagingEnvironmentGetsItsOwnProject(t *testing.T) {
+	t.Parallel()
+	in := func(env string, it coolify.Item) coolify.Item { it.EnvName = env; return it }
+	inv := &coolify.Inventory{Items: []coolify.Item{
+		in("production", itemApp("a1", "web", "Shop", "acme/web", "main", "nixpacks", "3000")),
+		in("production", itemDB("d1", "pgprod", "Shop", "standalone-postgresql")),
+		in("staging", itemApp("a2", "web", "Shop", "acme/web", "staging", "nixpacks", "3000")),
+		in("staging", itemDB("d2", "pgstg", "Shop", "standalone-postgresql")),
+	}}
+	for _, picked := range []map[string]struct{}{pickedSet("a1", "d1", "a2", "d2"), pickedSet("a2", "d2")} {
+		fp, fa := &fakeProjects{}, &fakeAddons{}
+		s := &Service{Projects: fp, Addons: fa}
+		s.ImportCoolify(context.Background(), &fakeCoolify{}, inv, picked)
+		for _, svc := range fp.createdSvc {
+			if want := map[string]string{"main": "shop", "staging": "shop-staging"}[svc.req.Repo.DefaultBranch]; svc.project != want {
+				t.Errorf("service on branch %s went to project %s, want %s", svc.req.Repo.DefaultBranch, svc.project, want)
+			}
+		}
+		for _, a := range fa.created {
+			if want := map[string]string{"pgprod": "shop", "pgstg": "shop-staging"}[a.req.Name]; a.project != want {
+				t.Errorf("addon %s went to project %s, want %s", a.req.Name, a.project, want)
+			}
+		}
+		if len(fp.createdSvc)+len(fa.created) != len(picked) {
+			t.Errorf("created %d services and %d addons for %d picked", len(fp.createdSvc), len(fa.created), len(picked))
+		}
+	}
+}

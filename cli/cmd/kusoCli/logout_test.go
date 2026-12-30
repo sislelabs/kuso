@@ -22,6 +22,9 @@ func withTempCredentials(t *testing.T) string {
 		"prod.example.com":  {ApiUrl: "https://prod.example.com"},
 		"stage.example.com": {ApiUrl: "https://stage.example.com"},
 	}}
+	if err := saveInstances(); err != nil {
+		t.Fatal(err)
+	}
 	for name, tok := range map[string]string{"prod.example.com": "prod-token", "stage.example.com": "stage-token"} {
 		if err := saveToken(name, tok); err != nil {
 			t.Fatal(err)

@@ -288,3 +288,37 @@ func TestDescribeProjectShowsEverySetting(t *testing.T) {
 		}
 	}
 }
+
+// An addon or one service's environment that went to the recycle bin was
+// reported as "deleted with its data" and "deleted".
+func TestDeleteSaysWhatTheServerDidWithIt(t *testing.T) {
+	answer := ""
+	sess, _ := fullSession(t, false, func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodDelete && answer == "" {
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		_, _ = io.WriteString(w, answer)
+	})
+	addon := map[string]any{"project": "shop", "action": "delete", "name": "db", "confirmName": "db", "confirm": true, "purgeData": true}
+	env := map[string]any{"project": "shop", "action": "delete", "name": "qa", "service": "web", "confirmName": "qa", "confirm": true}
+	for _, c := range []struct {
+		tool         string
+		args         map[string]any
+		answer, want string
+	}{
+		{"manage_addon", addon, `{"inBin":true,"message":"addon db is in the recycle bin until tomorrow"}`, "recycle bin until tomorrow"},
+		{"manage_addon", addon, "", "deleted with its data"},
+		{"manage_environment", env, `{"inBin":true,"message":"environment shop-web-qa is in the recycle bin until tomorrow"}`, "recycle bin until tomorrow"},
+		{"manage_environment", env, "", "environment shop-web-qa deleted"},
+	} {
+		answer = c.answer
+		text, isErr, err := callText(t, sess, c.tool, c.args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if isErr || !strings.Contains(text, c.want) || (c.answer != "" && strings.Contains(text, "deleted")) {
+			t.Errorf("%s, server said %q: error=%v %s", c.tool, c.answer, isErr, text)
+		}
+	}
+}

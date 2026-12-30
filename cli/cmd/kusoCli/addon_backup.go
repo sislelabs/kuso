@@ -11,6 +11,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/go-resty/resty/v2"
 	"github.com/olekukonko/tablewriter"
@@ -130,7 +131,11 @@ in the same transaction, so the result is exactly the backup.
 
 An s3 restore overwrites the objects the snapshot holds and keeps any
 written since; restore into an empty addon with --into for exactly the
-snapshot.`,
+snapshot.
+
+A mysql or mongodb restore is the same: tables and collections in the
+backup are replaced, ones created after it are kept. Restore into a fresh
+addon with --into for exactly the backup.`,
 	Example: `  kuso addon-backup restore myproj postgres myproj/postgres/20260504T030000Z.sql.gz --confirm postgres
   kuso addon-backup restore myproj postgres myproj/postgres/20260504T030000Z.sql.gz --confirm postgres --wait
   kuso addon-backup restore myproj postgres myproj/postgres/20260504T030000Z.sql.gz --into postgres-rehearse --confirm postgres-rehearse`,
@@ -547,6 +552,30 @@ func init() {
 	addonBackupUnscheduleCmd.Flags().BoolVarP(&addonBackupUnscheduleYes, "yes", "y", false, "skip the confirmation prompt")
 }
 
+// backupScheduleWait is how often and how many times `addon-backup run`
+// asks again while a schedule set a moment ago is not on the cluster yet.
+var (
+	backupScheduleWait  = 3 * time.Second
+	backupScheduleTries = 30
+)
+
+// runAddonBackupOnceScheduled starts the backup, waiting out the 409 the
+// server answers straight after `addon-backup schedule`: a script that
+// didn't retry went on without a backup.
+func runAddonBackupOnceScheduled(cmd *cobra.Command, project, addon string) (*resty.Response, error) {
+	for try := 1; ; try++ {
+		resp, err := api.RunAddonBackup(project, addon)
+		if err != nil || resp.StatusCode() != http.StatusConflict || try >= backupScheduleTries ||
+			!strings.Contains(string(resp.Body()), "schedule is being applied") {
+			return resp, err
+		}
+		if try == 1 {
+			fmt.Fprintln(cmd.ErrOrStderr(), "the backup schedule is still being set up on the cluster; waiting for it (up to 90s)")
+		}
+		time.Sleep(backupScheduleWait)
+	}
+}
+
 var addonBackupRunCmd = &cobra.Command{
 	Use:   "run <project> <addon>",
 	Short: "Run the addon's scheduled backup now",
@@ -559,7 +588,7 @@ schedule ('addon-backup schedule'). --wait blocks until it ends.`,
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		resp, err := api.RunAddonBackup(args[0], args[1])
+		resp, err := runAddonBackupOnceScheduled(cmd, args[0], args[1])
 		if err := checkRespErr(resp, err); err != nil {
 			return fmt.Errorf("run backup: %w", err)
 		}

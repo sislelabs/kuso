@@ -246,7 +246,8 @@ func registerEnvironments(server *mcp.Server, client *kusoclient.Client) {
 				return textResult(text), struct{}{}, nil
 			}
 			cr := args.Project + "-" + shortServiceName(args.Service, args.Project) + "-" + args.Name
-			if err := client.DeleteJSON(ctx, apiPath("api", "projects", args.Project, "envs", cr)); err != nil {
+			msg, _, err := client.DeleteKept(ctx, apiPath("api", "projects", args.Project, "envs", cr))
+			if err != nil {
 				var api *kusoclient.APIError
 				if errors.As(err, &api) && api.Status == http.StatusNotFound {
 					if copies, cerr := envCopies(ctx, client, args.Project, args.Service); cerr == nil && copies[args.Name] != "" {
@@ -255,7 +256,7 @@ func registerEnvironments(server *mcp.Server, client *kusoclient.Client) {
 				}
 				return nil, struct{}{}, fmt.Errorf("delete environment: %w", err)
 			}
-			return textResult("environment " + cr + " deleted"), struct{}{}, nil
+			return textResult(fallback(msg, "environment "+cr+" deleted")), struct{}{}, nil
 		case "set_branch":
 			if args.Branch == "" {
 				return nil, struct{}{}, errors.New("branch is required")

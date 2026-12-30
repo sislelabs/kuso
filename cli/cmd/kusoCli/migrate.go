@@ -29,6 +29,7 @@ var (
 	migrateCoolifyTokenFile string
 	migrateApply            bool
 	migrateProjectFilter    string
+	migrateEnvFilter        string
 	migrateOutDir           string
 )
 
@@ -90,8 +91,30 @@ var migrateCoolifyCmd = &cobra.Command{
 			fmt.Fprintf(os.Stderr, "→ filtered to project=%s: %d items\n", migrateProjectFilter, len(items))
 		}
 
+		// Placed before the environment filter: staging imported on its own
+		// must not land in the project production was imported into.
+		items, moves := coolify.PlaceEnvironments(items)
+		if migrateEnvFilter != "" {
+			var found []string
+			filtered := items[:0]
+			for _, it := range items {
+				if it.ProjectName != "" && !slices.Contains(found, it.EnvName) {
+					found = append(found, it.EnvName)
+				}
+				if it.EnvName == migrateEnvFilter {
+					filtered = append(filtered, it)
+				}
+			}
+			if len(filtered) == 0 {
+				return fmt.Errorf("no Coolify environment is called %q; found: %s", migrateEnvFilter, strings.Join(found, ", "))
+			}
+			items = filtered
+			moves = slices.DeleteFunc(moves, func(m coolify.EnvironmentMove) bool { return m.Env != migrateEnvFilter })
+			fmt.Fprintf(os.Stderr, "→ filtered to environment=%s: %d items\n", migrateEnvFilter, len(items))
+		}
+
 		envs := planAppEnvs(cmd.Context(), c, items, all)
-		report := renderMigrationReport(inv, items) + renderEnvReport(items, envs)
+		report := renderMigrationReport(inv, items) + renderEnvironmentMoves(items, moves) + renderEnvReport(items, envs)
 		if migrateOutDir != "" {
 			if err := os.MkdirAll(migrateOutDir, 0o755); err != nil {
 				return fmt.Errorf("mkdir out-dir: %w", err)
@@ -111,6 +134,12 @@ var migrateCoolifyCmd = &cobra.Command{
 		}
 
 		fmt.Fprintln(os.Stderr, "→ applying to kuso…")
+		slugs := migrationProjectSlugs(items)
+		for _, m := range moves {
+			if slug := slugs[m.Name]; slug != "" {
+				fmt.Fprintf(os.Stderr, "  ⚠ Coolify environment %s of %s gets a project of its own, %s, apart from production's databases\n", m.Env, m.Project, slug)
+			}
+		}
 		stats := applyMigration(items, envs)
 		fmt.Fprintf(os.Stderr, "→ applied: %d created, %d skipped (already exist), %d failed\n",
 			stats.created, stats.skipped, stats.failed)
@@ -193,6 +222,29 @@ func renderMigrationReport(inv *coolify.Inventory, items []coolify.Item) string 
 	fmt.Fprintf(&b, "- Domains are NOT registered on kuso during migration; cut over manually after each service is healthy on its auto-generated `<svc>.<project>.<kuso-domain>` URL.\n")
 	fmt.Fprintf(&b, "- Database migration is structural only — `migrate-data.sh` scripts are emitted to `--out-dir` so you run the data move when ready.\n")
 	return b.String()
+}
+
+// renderEnvironmentMoves says which Coolify environments get a kuso project
+// of their own, and why.
+func renderEnvironmentMoves(items []coolify.Item, moves []coolify.EnvironmentMove) string {
+	slugs := migrationProjectSlugs(items)
+	var rows strings.Builder
+	for _, m := range moves {
+		slug := slugs[m.Name]
+		if slug == "" {
+			slug = "— (nothing in it migrates)"
+		} else {
+			slug = "`" + slug + "`"
+		}
+		fmt.Fprintf(&rows, "| ⚠ flag | %s | %s | %s | %d |\n", strings.ReplaceAll(m.Project, "|", "\\|"), strings.ReplaceAll(m.Env, "|", "\\|"), slug, m.Count)
+	}
+	if rows.Len() == 0 {
+		return ""
+	}
+	return "\n## Coolify environments kept apart\n\n" +
+		"Coolify keeps a copy of each app and database per environment. In one kuso project those copies would all be production services, and a staging app would mount production's database. So only a project's `production` environment (or its only one) is imported under the project's name; every other environment gets a kuso project of its own, with its own databases.\n\n" +
+		"| action | Coolify project | environment | kuso project | resources |\n| --- | --- | --- | --- | --- |\n" + rows.String() +
+		"\nTo leave an environment out, import one at a time with `--environment <name>`. To have it as an environment of the production project instead, leave it out and create it there: `kuso environment create <project> <name>`.\n"
 }
 
 func countAction(items []coolify.Item, action string) int {
@@ -668,5 +720,6 @@ func init() {
 	migrateCoolifyCmd.Flags().StringVar(&migrateCoolifyTokenFile, "coolify-token-file", "", "read the Coolify API token from this `path`")
 	migrateCoolifyCmd.Flags().BoolVar(&migrateApply, "apply", false, "actually create kuso resources (default is dry-run)")
 	migrateCoolifyCmd.Flags().StringVar(&migrateProjectFilter, "project", "", "only migrate one Coolify project by name")
+	migrateCoolifyCmd.Flags().StringVar(&migrateEnvFilter, "environment", "", "only migrate one Coolify environment by name, e.g. production")
 	migrateCoolifyCmd.Flags().StringVar(&migrateOutDir, "out-dir", "", "write REPORT.md + per-addon migrate-data.sh into this directory")
 }

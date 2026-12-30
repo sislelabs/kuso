@@ -160,11 +160,16 @@ func createRemote() error {
 		return fmt.Errorf("API URL is required")
 	}
 
-	if err := saved.put(name, apiURL); err != nil {
+	if err := changeSavedConfig(func() error {
+		if err := saved.put(name, apiURL); err != nil {
+			return err
+		}
+		if err := saveInstances(); err != nil {
+			return fmt.Errorf("save config: %w", err)
+		}
+		return nil
+	}); err != nil {
 		return err
-	}
-	if err := saveInstances(); err != nil {
-		return fmt.Errorf("save config: %w", err)
 	}
 	api.SetApiUrl(apiURL, "")
 	fmt.Println("Added instance:", name, "→", apiURL)
@@ -176,13 +181,19 @@ func createRemote() error {
 // client at it. We swap the bearer token at the same time so the next
 // request is authenticated against the chosen instance.
 func selectRemote(name string) error {
-	inst, ok := saved.byName[name]
-	if !ok {
-		return fmt.Errorf("instance %q not found", name)
-	}
-	saved.selected = name
-	if err := saveInstances(); err != nil {
-		return fmt.Errorf("save config: %w", err)
+	var inst Instance
+	if err := changeSavedConfig(func() error {
+		var ok bool
+		if inst, ok = saved.byName[name]; !ok {
+			return fmt.Errorf("instance %q not found", name)
+		}
+		saved.selected = name
+		if err := saveInstances(); err != nil {
+			return fmt.Errorf("save config: %w", err)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	api.SetApiUrl(inst.ApiUrl, credentialsConfig.GetString(name))
 	fmt.Println("Switched to:", name)
@@ -193,15 +204,20 @@ func selectRemote(name string) error {
 // credentials.yaml — a token left behind is still picked up by the
 // hostname fallback in resolveToken whenever KUSO_URL points there.
 func deleteRemote(name string) error {
-	if _, ok := saved.byName[name]; !ok {
-		return fmt.Errorf("instance %q not found", name)
-	}
-	saved.remove(name)
-	if err := saveInstances(); err != nil {
-		return fmt.Errorf("save config: %w", err)
-	}
-	if _, err := deleteToken(name); err != nil {
-		return fmt.Errorf("instance removed, but its token is still in ~/.kuso/credentials.yaml: %w", err)
+	if err := changeSavedConfig(func() error {
+		if _, ok := saved.byName[name]; !ok {
+			return fmt.Errorf("instance %q not found", name)
+		}
+		saved.remove(name)
+		if err := saveInstances(); err != nil {
+			return fmt.Errorf("save config: %w", err)
+		}
+		if _, err := deleteToken(name); err != nil {
+			return fmt.Errorf("instance removed, but its token is still in ~/.kuso/credentials.yaml: %w", err)
+		}
+		return nil
+	}); err != nil {
+		return err
 	}
 	fmt.Println("Deleted instance:", name)
 	return nil

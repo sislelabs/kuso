@@ -101,6 +101,12 @@ func (s *Service) ImportCoolify(ctx context.Context, c CoolifyClient, inv *cooli
 		return out
 	}
 
+	// Over the whole inventory, so an environment picked on its own still
+	// stays out of the project production was imported into.
+	placed := *inv
+	placed.Items, _ = coolify.PlaceEnvironments(inv.Items)
+	inv = &placed
+
 	byCoolifyName, coolifyOrder := groupPicked(inv, picked, &out)
 	slugFor := coolify.AssignKusoSlugs(coolifyOrder)
 

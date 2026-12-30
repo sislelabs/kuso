@@ -344,12 +344,9 @@ It takes effect within seconds, without running the update again.`,
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
-		answer := "retry"
-		switch {
-		case upgradeResolveKeep:
-			answer = "keep-mine"
-		case upgradeResolveTake:
-			answer = "take-release"
+		answer, err := upgradeResolveAnswer(upgradeResolveKeep, upgradeResolveTake, upgradeResolveRetry)
+		if err != nil {
+			return err
 		}
 		body, err := json.Marshal(map[string]string{"object": args[0], "answer": answer})
 		if err != nil {
@@ -362,6 +359,21 @@ It takes effect within seconds, without running the update again.`,
 		fmt.Printf("%s: %s. kuso applies it within a minute; 'kuso needs' shows if anything is left.\n", args[0], answer)
 		return nil
 	},
+}
+
+// upgradeResolveAnswer picks the answer from the three flags. Cobra counts
+// --keep-mine=false as a flag that was given, so "one required" passes with
+// none of them true.
+func upgradeResolveAnswer(keep, take, retry bool) (string, error) {
+	switch {
+	case keep:
+		return "keep-mine", nil
+	case take:
+		return "take-release", nil
+	case retry:
+		return "retry", nil
+	}
+	return "", fmt.Errorf("pass one of --keep-mine, --take-release, --retry")
 }
 
 // maxUpgradePollFailures is how many consecutive transient status-poll

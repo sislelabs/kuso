@@ -105,7 +105,7 @@ func resolveServiceEnv(project, service, env string, hasEnvFlag bool) (*envCopy,
 		return &c, nil
 	}
 	if !hasEnvFlag && slices.Contains(all, service) {
-		return nil, fmt.Errorf("this command acts on the whole service, so --env names only a copy made by 'kuso environment create', and %s has no %s copy. For one environment's own settings: kuso environment override %s %s --env %s --set <field>=<value>; kuso environment list %s lists the environments", service, env, project, service, env, project)
+		return nil, fmt.Errorf("this command changes the whole service, so --env names only a copy made by 'kuso environment create', and %s has no %s copy. Run it without --env to act on every environment of %s. For one environment's own settings: kuso environment override %s %s --env %s --set <field>=<value>; kuso environment list %s lists the environments", service, env, service, project, service, env, project)
 	}
 	return nil, nil
 }
@@ -155,6 +155,16 @@ func takesService(c *cobra.Command) bool {
 	return len(fields) >= 3 && fields[1] == "<project>" && (fields[2] == "<service>" || fields[2] == "[service]")
 }
 
+// envReadCommands, by name, only read a service. Given --env for an
+// environment that is not a copy (one made by `kuso environment add`), they
+// show the whole service with a note; a command that changes the service is
+// refused instead, since it would change every environment.
+var envReadCommands = map[string]bool{
+	"list": true, "get": true, "show": true, "status": true, "logs": true, "runs": true,
+	"wait": true, "branches": true, "drift": true, "detected": true, "example": true,
+	"image-check": true, "download": true, "job": true, "builds": true, "services": true, "crons": true,
+}
+
 const envCopyWrapped = "kuso.env-copy-wrapped"
 
 // envNameRE is what an environment may be called; anything else is left
@@ -181,6 +191,7 @@ func wrapEnvCopy(c *cobra.Command) {
 	if !hasEnvFlag {
 		c.Flags().String("env", "", "environment (default production)")
 	}
+	readsService := !hasEnvFlag && envReadCommands[c.Name()]
 	run := c.RunE
 	c.RunE = func(cmd *cobra.Command, args []string) error {
 		envCopyTarget = nil
@@ -194,9 +205,12 @@ func wrapEnvCopy(c *cobra.Command) {
 		if (env == "" || env == "production") && !strings.Contains(args[i], "-") || env != "" && !envNameRE.MatchString(env) {
 			return run(cmd, args)
 		}
-		target, err := resolveServiceEnv(args[0], args[i], env, hasEnvFlag)
+		target, err := resolveServiceEnv(args[0], args[i], env, hasEnvFlag || readsService)
 		if err != nil {
 			return err
+		}
+		if readsService && target == nil && env != "" && env != "production" {
+			fmt.Fprintf(cmd.ErrOrStderr(), "note: %s shows the whole service; --env %s does not narrow it\n", cmd.CommandPath(), env)
 		}
 		// A copy named as itself keeps its own --env default; the waits
 		// find its one environment by name.

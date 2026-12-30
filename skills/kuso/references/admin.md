@@ -37,6 +37,7 @@ kuso project member set <p> --user u --role editor --env staging   # only that e
 kuso notifications create discord|slack|webhook|… --url … [--events build.failed,…]
 kuso remote select <name>                         # switch between configured instances
 kuso migrate coolify --coolify-url … --coolify-token -    # token on stdin (or --coolify-token-file); dry-run unless --apply
+#   only a Coolify project's production environment keeps the project's name; staging etc. each become their own project (<project>-<env>); --environment production imports just that one
 
 # Access (admin)
 kuso user get|set <id> [--email …] [--active=false]

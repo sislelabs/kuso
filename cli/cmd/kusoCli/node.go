@@ -569,6 +569,13 @@ It refuses the same way when a service or addon is placed on this node only.
   kuso node remove worker-2 --dry-run`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
+		if nodeSSHHost == "" {
+			for _, name := range []string{"user", "password", "ssh-key-file", "ssh-key-id", "port"} {
+				if cmd.Flags().Changed(name) {
+					return fmt.Errorf("--%s needs --host: without a host kuso only removes the node from the cluster and leaves k3s installed on the machine", name)
+				}
+			}
+		}
 		if api == nil {
 			return fmt.Errorf("not logged in; run 'kuso login' first")
 		}
@@ -1069,10 +1076,10 @@ func init() {
 	nodeAddTokenCmd.Flags().StringVar(&nodeTokenTTL, "ttl", "",
 		"Token lifetime (e.g. 15m, 1h). Default 5m. Capped at 1h.")
 	nodeAddTokenCmd.Flags().StringVarP(&outputFormat, "output", "o", "table",
-		"Output format: json | table (human)")
+		"output format [table, json]")
 
 	nodePendingCmd.Flags().StringVarP(&outputFormat, "output", "o", "table",
-		"Output format: json | (default human)")
+		"output format [table, json]")
 
 	nodeCmd.AddCommand(nodeAddTokenCmd)
 	nodeCmd.AddCommand(nodePendingCmd)
