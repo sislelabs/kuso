@@ -705,8 +705,10 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 			return nil, fmt.Errorf("%w: %s", ErrInvalid, msg)
 		}
 	}
-	// An env's copy keeps what its source has (CopyPooler).
-	if len(req.ExtraLabels) == 0 && !isExternal && plainPoolerWithTLS(kube.KusoAddonSpec{TLS: req.TLS, Pooler: req.Pooler, HA: req.HA, UseInstanceAddon: req.UseInstanceAddon}) {
+	// An env's copy keeps what its source has (CopyPooler), and so does the
+	// target of a major upgrade.
+	keepsSource := req.upgradeFrom != nil && plainPoolerWithTLS(req.upgradeFrom.Spec)
+	if len(req.ExtraLabels) == 0 && !keepsSource && !isExternal && plainPoolerWithTLS(kube.KusoAddonSpec{TLS: req.TLS, Pooler: req.Pooler, HA: req.HA, UseInstanceAddon: req.UseInstanceAddon}) {
 		return nil, fmt.Errorf("%w: %s", ErrInvalid, errPlainPooler)
 	}
 	if err := checkSyncReplication(req.SyncReplication, req.Kind, req.HA && !isExternal && req.UseInstanceAddon == ""); err != nil {

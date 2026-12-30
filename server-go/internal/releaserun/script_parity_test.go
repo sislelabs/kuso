@@ -89,6 +89,11 @@ func TestWaitForAddonsImage_ChartsMatchGo(t *testing.T) {
 		if chart == "kusocron" {
 			want = pinned + "\n"
 		}
+		// A run's Job keeps the image a live Job already has, so the pin is
+		// the template's fallback.
+		if chart == "kusorun" {
+			want = `default "` + strings.TrimPrefix(tag, "image: ") + `" }}` + "\n"
+		}
 		if !strings.Contains(string(raw), want) {
 			t.Errorf("%s/%s: wait-for-addons init should use %q (the release Job's image)", chart, file, want)
 		}

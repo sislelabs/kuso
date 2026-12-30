@@ -21,6 +21,7 @@ var clusterLists = map[string]string{
 	"addons/collation.go:checkCollations":                     "leader loop",
 	"addons/instance_overview.go:readInstanceOverview":        "cached a minute, one at a time",
 	"alerts/episodic.go:listEnvs":                             "leader loop",
+	"alerts/workload.go:buildsForEnv":                         "leader loop",
 	"alerts/workload.go:evalDeployFailed":                     "leader loop",
 	"backuphealth/backuphealth.go:ComputeAddons":              "one shared snapshot",
 	"backuphealth/pitr.go:applyPITR":                          "one shared snapshot",
