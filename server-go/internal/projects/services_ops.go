@@ -501,13 +501,12 @@ func (s *Service) addService(ctx context.Context, project string, req CreateServ
 		}
 		defer unlock()
 	}
-	if err := s.checkDomainsFree(ctx, project, req.Name, nil, req.Domains); err != nil {
-		return nil, err
-	}
+	var generated []string
 	if req.Runtime != "worker" {
-		if err := s.checkHostsFree(ctx, project, "", defaultHost(req.Name, project, proj.Spec.BaseDomain)); err != nil {
-			return nil, err
-		}
+		generated = []string{defaultHost(req.Name, project, proj.Spec.BaseDomain)}
+	}
+	if err := s.checkNewHostsFree(ctx, project, req.Name, fqn+"-production", generated, req.Domains); err != nil {
+		return nil, err
 	}
 
 	// Create-time env vars go through the SAME pipeline as SetEnv —
@@ -3242,6 +3241,66 @@ func (s *Service) PatchService(ctx context.Context, project, service string, req
 	return s.patchService(ctx, project, service, req, false)
 }
 
+// newEnvHosts are the hosts one environment is about to start serving.
+type newEnvHosts struct {
+	env       string
+	generated []string
+	domains   []ServiceDomain
+}
+
+func (n newEnvHosts) all() []string {
+	out := slices.Clone(n.generated)
+	for _, d := range n.domains {
+		out = append(out, d.Host)
+	}
+	return out
+}
+
+// hostsOfNewRuntime lists what the service's environments start to serve when
+// req makes a web service of it: propagateServiceChange then gives every
+// environment without a host its generated one, and production the service's
+// domains. A worker's domains are served by nothing until then, so someone
+// else may hold them by now.
+func (s *Service) hostsOfNewRuntime(ctx context.Context, project, service string, cur *kube.KusoService, req PatchServiceRequest) ([]newEnvHosts, error) {
+	if req.Runtime == nil || *req.Runtime == "worker" || *req.Runtime == cur.Spec.Runtime {
+		return nil, nil
+	}
+	ns, err := s.namespaceFor(ctx, project)
+	if err != nil {
+		return nil, err
+	}
+	proj, err := s.Kube.GetKusoProject(ctx, s.Namespace, project)
+	if err != nil {
+		return nil, fmt.Errorf("get project: %w", err)
+	}
+	envs, err := s.Kube.ListKusoEnvironmentsLive(ctx, ns, map[string]string{labelProject: project, labelService: service})
+	if err != nil {
+		return nil, fmt.Errorf("list envs: %w", err)
+	}
+	var domains []ServiceDomain
+	if req.Domains != nil {
+		domains = *req.Domains
+	} else {
+		for _, d := range cur.Spec.Domains {
+			domains = append(domains, ServiceDomain(d))
+		}
+	}
+	var out []newEnvHosts
+	for i := range envs {
+		env := &envs[i]
+		host := webHostForEnv(env, project, service, proj.Spec.BaseDomain)
+		if env.Spec.Host != "" || host == "" {
+			continue
+		}
+		n := newEnvHosts{env: env.Name, generated: []string{host}}
+		if scope := env.Labels[labelEnv]; scope == "" || scope == "production" {
+			n.domains = domains
+		}
+		out = append(out, n)
+	}
+	return out, nil
+}
+
 // CheckPatch reports what PatchService would refuse req for, without writing
 // anything. Domains another service holds are not refused: the same apply may
 // be moving them.
@@ -3265,13 +3324,23 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 		}
 	}
 
-	if req.Domains != nil && !checkOnly {
+	var becomesWeb []newEnvHosts
+	if (req.Domains != nil || req.Runtime != nil) && !checkOnly {
 		cur, err := s.GetService(ctx, project, service)
 		if err != nil {
 			return nil, err
 		}
+		var hosts []string
+		if req.Domains != nil {
+			hosts = append(changedDomains(cur.Spec.Domains, convertDomains(*req.Domains)), owedDomains(cur)...)
+		}
+		if becomesWeb, err = s.hostsOfNewRuntime(ctx, project, service, cur, req); err != nil {
+			return nil, err
+		}
+		for _, n := range becomesWeb {
+			hosts = append(hosts, n.all()...)
+		}
 		var unlock func()
-		hosts := append(changedDomains(cur.Spec.Domains, convertDomains(*req.Domains)), owedDomains(cur)...)
 		if ctx, unlock, err = s.lockServiceHosts(ctx, project, service, hosts...); err != nil {
 			return nil, err
 		}
@@ -3291,6 +3360,11 @@ func (s *Service) patchService(ctx context.Context, project, service string, req
 	}
 	if req.Domains != nil && !checkOnly {
 		if err := s.checkDomainsFree(ctx, project, service, current.Spec.Domains, *req.Domains); err != nil {
+			return nil, err
+		}
+	}
+	for _, n := range becomesWeb {
+		if err := s.checkNewHostsFree(ctx, project, service, n.env, n.generated, n.domains); err != nil {
 			return nil, err
 		}
 	}

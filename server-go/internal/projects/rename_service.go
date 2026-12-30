@@ -95,6 +95,8 @@ type rename struct {
 	// switchTried: the old service may be marked, even if the call failed.
 	switchTried bool
 	hosts       renameHosts
+	// lockedHosts are the generated hosts the rename holds lockHosts for.
+	lockedHosts map[string]bool
 	refs        RenameRefs
 }
 
@@ -121,16 +123,22 @@ func (s *Service) RenameService(ctx context.Context, project, oldName, newName s
 	if err != nil {
 		return nil, err
 	}
-	names := []string{oldName, newName}
-	slices.Sort(names)
-	for _, n := range names {
-		defer s.lockService(project, n).Unlock()
-	}
 	proj, err := s.Kube.GetKusoProject(ctx, s.Namespace, project)
 	if err != nil {
 		return nil, fmt.Errorf("get project: %w", err)
 	}
 	r := &rename{s: s, ns: ns, project: project, oldN: oldName, newN: newName, baseDomain: proj.Spec.BaseDomain, otherSecrets: map[string]string{}}
+	// Host locks are taken before service locks.
+	ctx, unlockHosts, err := r.lockMovedHosts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer unlockHosts()
+	names := []string{oldName, newName}
+	slices.Sort(names)
+	for _, n := range names {
+		defer s.lockService(project, n).Unlock()
+	}
 	svcs, err := s.Kube.ListKusoServicesByLabels(ctx, ns, map[string]string{labelProject: project})
 	if err != nil {
 		return nil, fmt.Errorf("list services: %w", err)
@@ -260,7 +268,60 @@ func (r *rename) newEnvName(e *kube.KusoEnvironment) string {
 // checkSafe refuses what a rename can't carry. Run on every read: it must
 // also hold for what appeared meanwhile.
 func (r *rename) checkSafe(ctx context.Context, st *renameState) error {
-	return r.s.checkRenameSafe(ctx, r.ns, r.project, r.oldN, r.newN, st.svc, st.envs)
+	if err := r.s.checkRenameSafe(ctx, r.ns, r.project, r.oldN, r.newN, st.svc, st.envs); err != nil {
+		return err
+	}
+	for i := range st.envs {
+		e := &st.envs[i]
+		_, to, moves := r.movedHost(e)
+		if !moves {
+			continue
+		}
+		if !r.lockedHosts[to] {
+			return fmt.Errorf("%w: environment %s changed as the rename began; try again", ErrConflict, envShortName(e.Name, r.project, r.oldN))
+		}
+		if err := r.s.checkNewHostsFree(ctx, r.project, r.newN, r.newEnvName(e), []string{to}, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// movedHost is the host kuso generated for env under the old name, and the
+// one it gets under the new. A host someone chose stays: moves is false.
+func (r *rename) movedHost(env *kube.KusoEnvironment) (from, to string, moves bool) {
+	from = webHostForEnv(env, r.project, r.oldN, r.baseDomain)
+	if from == "" || env.Spec.Host != from {
+		return "", "", false
+	}
+	return from, webHostForEnv(env, r.project, r.newN, r.baseDomain), true
+}
+
+func (r *rename) lockMovedHosts(ctx context.Context) (context.Context, func(), error) {
+	envs, err := r.s.Kube.ListKusoEnvironmentsLive(ctx, r.ns, map[string]string{labelProject: r.project, labelService: r.oldN})
+	if err != nil {
+		return ctx, nil, fmt.Errorf("list envs: %w", err)
+	}
+	var unlocks []func()
+	unlock := func() {
+		for _, u := range slices.Backward(unlocks) {
+			u()
+		}
+	}
+	r.lockedHosts = map[string]bool{}
+	for i := range envs {
+		_, to, moves := r.movedHost(&envs[i])
+		if !moves {
+			continue
+		}
+		var done func()
+		if ctx, done, err = r.s.lockHosts(ctx, r.ns, r.newEnvName(&envs[i]), to); err != nil {
+			unlock()
+			return ctx, nil, err
+		}
+		unlocks, r.lockedHosts[to] = append(unlocks, done), true
+	}
+	return ctx, unlock, nil
 }
 
 // claim creates the new service CR, or takes over the one an unfinished
@@ -478,9 +539,14 @@ func (r *rename) newEnv(st *renameState, old *kube.KusoEnvironment) *kube.KusoEn
 	secrets := r.renamedSecrets(st)
 	spec := old.Spec
 	spec.Service = r.target.Name
-	// Bespoke hosts stay as they are.
-	if spec.Host == defaultHost(r.oldN, r.project, r.baseDomain) {
-		spec.Host = defaultHost(r.newN, r.project, r.baseDomain)
+	if from, to, moves := r.movedHost(old); moves {
+		spec.Host = to
+		spec.TLSHosts = slices.Clone(old.Spec.TLSHosts)
+		for i, h := range spec.TLSHosts {
+			if strings.EqualFold(h, from) {
+				spec.TLSHosts[i] = to
+			}
+		}
 	}
 	spec.EnvVars, _ = r.hosts.vars(renameSecretRefs(old.Spec.EnvVars, secrets))
 	spec.EnvFromSecrets = renameSecretList(old.Spec.EnvFromSecrets, secrets)
