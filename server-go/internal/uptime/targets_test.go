@@ -3,7 +3,9 @@ package uptime
 import (
 	"context"
 	"slices"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	appsv1 "k8s.io/api/apps/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -100,5 +102,57 @@ func TestBuildTargets_DeletedDeploymentIsNotPaused(t *testing.T) {
 	env.Spec.Image = nil
 	if p := get().Paused; p != PausedNoDeployment {
 		t.Errorf("never deployed: paused = %q", p)
+	}
+}
+
+// A production service without a Deployment (waiting for its first build)
+// must not cost a live apiserver GET on every read once the informer knows
+// there is none.
+func TestKubeClusterTargets_SyncedCacheMissMakesNoLiveGet(t *testing.T) {
+	t.Parallel()
+	dyn := dynamicfake.NewSimpleDynamicClientWithCustomListKinds(runtime.NewScheme(), map[schema.GroupVersionResource]string{
+		kube.GVRKuso: "KusoList", kube.GVRProjects: "KusoProjectList", kube.GVRServices: "KusoServiceList",
+		kube.GVREnvironments: "KusoEnvironmentList", kube.GVRAddons: "KusoAddonList", kube.GVRBuilds: "KusoBuildList",
+		kube.GVRCrons: "KusoCronList", kube.GVRRuns: "KusoRunList",
+	})
+	for gvr, obj := range map[schema.GroupVersionResource]any{
+		kube.GVRServices: &kube.KusoService{ObjectMeta: metav1.ObjectMeta{Name: "shop-web", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "shop"}}},
+		kube.GVREnvironments: &kube.KusoEnvironment{
+			ObjectMeta: metav1.ObjectMeta{Name: "shop-web-production", Namespace: "kuso", Labels: map[string]string{kube.LabelProject: "shop", kube.LabelEnv: "production"}},
+			Spec:       kube.KusoEnvironmentSpec{Project: "shop", Service: "shop-web", Kind: "production"},
+		},
+	} {
+		m, err := runtime.DefaultUnstructuredConverter.ToUnstructured(obj)
+		if err != nil {
+			t.Fatal(err)
+		}
+		u := &unstructured.Unstructured{Object: m}
+		u.SetAPIVersion(gvr.GroupVersion().String())
+		u.SetKind("Kuso" + map[schema.GroupVersionResource]string{kube.GVRServices: "Service", kube.GVREnvironments: "Environment"}[gvr])
+		if err := dyn.Tracker().Create(gvr, u, "kuso"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cs := kubefake.NewSimpleClientset()
+	var gets atomic.Int32
+	cs.PrependReactor("get", "deployments", func(k8stesting.Action) (bool, runtime.Object, error) {
+		gets.Add(1)
+		return false, nil, nil
+	})
+	kc := &kube.Client{Dynamic: dyn, Clientset: cs}
+	kc.Cache = kube.NewCache(kc)
+	kc.Cache.Start()
+	t.Cleanup(kc.Cache.Stop)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if !kc.Cache.WaitForSync(ctx) {
+		t.Fatal("informers did not sync")
+	}
+	targets, err := KubeCluster{Kube: kc}.Targets(ctx, "")
+	if err != nil || len(targets) != 1 || targets[0].Unknown {
+		t.Fatalf("targets = %+v, err %v, want the one env, known to have no Deployment", targets, err)
+	}
+	if n := gets.Load(); n != 0 {
+		t.Errorf("%d live Deployment GETs after the cache synced", n)
 	}
 }

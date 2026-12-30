@@ -287,6 +287,11 @@ func (k KubeCluster) deployment(ctx context.Context, ns, name string) (*appsv1.D
 	if dep, ok := k.Kube.Cache.GetDeployment(ns, name); ok {
 		return dep, nil
 	}
+	// A synced informer that doesn't have it is the answer. Asking the
+	// apiserver for each one cost a GET per service that hadn't deployed yet.
+	if k.Kube.Cache.DeploymentsSynced() {
+		return nil, nil
+	}
 	d, err := k.Kube.Clientset.AppsV1().Deployments(ns).Get(ctx, name, metav1.GetOptions{})
 	if apierrors.IsNotFound(err) {
 		return nil, nil
