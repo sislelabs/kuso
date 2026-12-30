@@ -1,6 +1,7 @@
 package spec
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -15,6 +16,7 @@ import (
 	"kuso/server/internal/kube"
 	"kuso/server/internal/projects"
 	"kuso/server/internal/secrets"
+	"kuso/server/internal/trash"
 )
 
 // projectsReconciler is the slice of projects.Service that Apply
@@ -97,6 +99,22 @@ type Reconciler struct {
 	// service that declares a `{generate: …}` env value gets a per-step
 	// error instead of a silently-skipped secret.
 	Secrets secretsReconciler
+	// Bin is the recycle bin a prune deletes into, like any other delete.
+	// nil, or a bin that is off, deletes at once.
+	Bin *trash.Service
+}
+
+// binned moves what a prune deletes to the recycle bin. false means the
+// caller deletes it right away: the bin is off or never keeps this object.
+func (r *Reconciler) binned(ctx context.Context, kind, project, name string, opts ApplyOpts) (bool, error) {
+	if !r.Bin.Enabled() {
+		return false, nil
+	}
+	_, err := r.Bin.Put(ctx, kind, project, name, cmp.Or(opts.By, "kuso.yml"), trash.PutOptions{})
+	if errors.Is(err, trash.ErrNotKept) {
+		return false, nil
+	}
+	return true, err
 }
 
 // ApplyOpts tunes a single Apply run. RotateSecrets forces generated
@@ -117,6 +135,8 @@ type ApplyOpts struct {
 	// sharedEnvKeys or addons gets no shared key, and only the addons this
 	// apply creates; ApplyResult.Withheld says what it went without.
 	FromPush bool
+	// By is who the recycle bin records as having deleted what a prune removes.
+	By string
 }
 
 // MarkRetained fills plan.AddonsRetained. Best-effort: without it an addon
@@ -414,9 +434,12 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 	for _, name := range plan.ServicesToDelete {
 		// Its copies go along, as in every prune before; a database only
 		// when somebody asks for that by name.
-		err := r.Projects.CheckNoCopies(ctx, f.Project, name, false)
+		err := r.Projects.CheckNoCopies(ctx, f.Project, name, r.Bin.Enabled())
 		if has, ok := errors.AsType[*projects.HasCopiesError](err); err == nil || ok && !has.TakesAddons() {
-			err = r.Projects.DeleteService(ctx, f.Project, name)
+			var kept bool
+			if kept, err = r.binned(ctx, trash.KindService, f.Project, name, opts); !kept {
+				err = r.Projects.DeleteService(ctx, f.Project, name)
+			}
 		}
 		if err != nil {
 			out.Errors = append(out.Errors, StepError{Resource: "service:" + name, Op: "delete", Message: err.Error()})
@@ -492,7 +515,10 @@ func (r *Reconciler) Apply(ctx context.Context, plan *Plan, f *File, opts ApplyO
 	// environment's variables still use gets a second try once those are applied.
 	deleteAddons := func(names []string, retry bool) (referenced []string) {
 		for _, name := range names {
-			err := r.Addons.Delete(ctx, f.Project, name)
+			kept, err := r.binned(ctx, trash.KindAddon, f.Project, name, opts)
+			if !kept {
+				err = r.Addons.Delete(ctx, f.Project, name)
+			}
 			if retry && errors.Is(err, addons.ErrReferenced) {
 				referenced = append(referenced, name)
 			} else if err != nil {
