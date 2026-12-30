@@ -3314,25 +3314,36 @@ func firstHostsOf(env *kube.KusoEnvironment, project, service, baseDomain string
 // patch, which has checked already and holds the lock, and a later patch or
 // the repair loop finishing what one left. Those take the lock under the
 // service lock; when it is busy the env fails and is tried again.
-func (s *Service) claimFirstHosts(ctx context.Context, ns, project, service string, svc *kube.KusoService, env *kube.KusoEnvironment, baseDomain string) (func(), error) {
+//
+// held is the context of the lock, for the write; checked are the hosts, in
+// lower case, that the write may hand out.
+func (s *Service) claimFirstHosts(ctx context.Context, ns, project, service string, svc *kube.KusoService, env *kube.KusoEnvironment, baseDomain string) (held context.Context, checked map[string]bool, unlock func(), err error) {
 	var domains []ServiceDomain
 	for _, d := range svc.Spec.Domains {
 		domains = append(domains, ServiceDomain(d))
 	}
 	n, any := firstHostsOf(env, project, service, baseDomain, domains)
 	if !any {
-		return func() {}, nil
+		return ctx, nil, func() {}, nil
 	}
-	ctx, unlock, err := s.lockHosts(ctx, ns, env.Name, n.all()...)
+	held, unlock, err = s.lockHosts(ctx, ns, env.Name, n.all()...)
 	if err != nil {
-		return nil, err
+		return ctx, nil, nil, err
 	}
-	if err := s.checkNewHostsFree(ctx, project, service, n.env, n.generated, n.domains); err != nil {
+	if err := s.checkNewHostsFree(held, project, service, n.env, n.generated, n.domains); err != nil {
 		unlock()
-		return nil, err
+		return ctx, nil, nil, err
 	}
-	return unlock, nil
+	checked = map[string]bool{}
+	for _, h := range n.all() {
+		checked[strings.ToLower(strings.TrimSpace(h))] = true
+	}
+	return held, checked, unlock, nil
 }
+
+// errHostsMoved: the service changed between the host check and the write.
+// The change stays owed and the next try checks the hosts it finds then.
+var errHostsMoved = fmt.Errorf("%w: the service's runtime or domains changed while its hosts were checked; try again", ErrConflict)
 
 // CheckPatch reports what PatchService would refuse req for, without writing
 // anything. Domains another service holds are not refused: the same apply may

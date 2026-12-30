@@ -6,6 +6,11 @@ import (
 	"testing"
 	"time"
 
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	dynamicfake "k8s.io/client-go/dynamic/fake"
+	k8stesting "k8s.io/client-go/testing"
+
 	"kuso/server/internal/kube"
 )
 
@@ -241,6 +246,62 @@ func TestRenameService_DisplayNameFollowsUnlessChosen(t *testing.T) {
 		}
 		if got.Spec.DisplayName != tc.want {
 			t.Errorf("%s renamed to %s is shown as %q, want %q", tc.name, tc.to, got.Spec.DisplayName, tc.want)
+		}
+	}
+}
+
+// A domain added to the service between the host check and the env write was
+// never checked: the write is refused and the next try checks it.
+func TestPropagation_WritesOnlyTheHostsItChecked(t *testing.T) {
+	t.Setenv("KUSO_DOMAIN", "kuso.test")
+	ctx := t.Context()
+	s := fakeService(t, seedProject("alpha", kube.KusoProjectSpec{BaseDomain: "acme.com"}))
+	if _, err := s.AddService(ctx, "alpha", CreateServiceRequest{Name: "jobs", Runtime: "worker",
+		Image: &ServiceImageSpec{Repository: "ghcr.io/x/y", Tag: "1"}, Domains: []ServiceDomain{{Host: "jobs.example.com"}}}); err != nil {
+		t.Fatal(err)
+	}
+	owing, err := s.Kube.UpdateKusoServiceWithRetry(ctx, "kuso", "alpha-jobs", func(c *kube.KusoService) error {
+		c.Spec.Runtime = "dockerfile"
+		markPropagation(c, changedFields{Runtime: true})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	late := true
+	fake := s.Kube.Dynamic.(*dynamicfake.FakeDynamicClient)
+	fake.PrependReactor("get", "kusoenvironments", func(k8stesting.Action) (bool, runtime.Object, error) {
+		if late {
+			late = false
+			// Through the tracker: a client call inside a reactor blocks.
+			obj, err := fake.Tracker().Get(kube.GVRServices, "kuso", "alpha-jobs")
+			if err != nil {
+				t.Error(err)
+				return false, nil, nil
+			}
+			svc := obj.(*unstructured.Unstructured).DeepCopy()
+			domains, _, _ := unstructured.NestedSlice(svc.Object, "spec", "domains")
+			_ = unstructured.SetNestedSlice(svc.Object, append(domains, map[string]any{"host": "late.example.com"}), "spec", "domains")
+			if err := fake.Tracker().Update(kube.GVRServices, svc, "kuso"); err != nil {
+				t.Error(err)
+			}
+		}
+		return false, nil, nil
+	})
+	soon := time.Now().Add(24 * time.Hour)
+	if err := s.repairService(ctx, owing, soon); !errors.Is(err, ErrConflict) {
+		t.Fatalf("repair while a domain arrived: %v, want ErrConflict", err)
+	}
+	if got := envsByHost(t, s); len(got) != 0 {
+		t.Fatalf("hosts written from a check that didn't cover them: %v", got)
+	}
+	if err := s.repairService(ctx, owing, soon.Add(24*time.Hour)); err != nil {
+		t.Fatalf("the next repair: %v", err)
+	}
+	got := envsByHost(t, s)
+	for _, h := range []string{"jobs.acme.com", "jobs.example.com", "late.example.com"} {
+		if !slices.Equal(got[h], []string{"alpha-jobs-production"}) {
+			t.Errorf("%s is served by %v", h, got[h])
 		}
 	}
 }

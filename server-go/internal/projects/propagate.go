@@ -364,6 +364,8 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 		if tuningOnly {
 			update = s.Kube.UpdateKusoEnvironmentBookkeeping
 		}
+		// Set by claimFirstHosts below, for this env only.
+		var checkedHosts map[string]bool
 		mutate := func(env *kube.KusoEnvironment) error {
 			// Read the service after the env: the env write fails if another
 			// replica wrote the env since, so the last writer is always one
@@ -594,10 +596,17 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				}
 				if svc.Spec.Runtime != "worker" && env.Spec.Host == "" {
 					if host := webHostForEnv(env, project, service, baseDomain); host != "" {
+						production := env.Labels[labelEnv] == "" || env.Labels[labelEnv] == "production"
+						// Only what claimFirstHosts checked is handed out.
+						if !checkedHosts[strings.ToLower(host)] || production && slices.ContainsFunc(svc.Spec.Domains, func(d kube.KusoDomain) bool {
+							return !checkedHosts[strings.ToLower(strings.TrimSpace(d.Host))]
+						}) {
+							return errHostsMoved
+						}
 						env.Spec.Host = host
 						// Only the production env carries the service's custom
 						// domains; custom envs and env-group clones never do.
-						if scope := env.Labels[labelEnv]; scope == "" || scope == "production" {
+						if production {
 							env.Spec.AdditionalHosts = domainHosts(svc.Spec.Domains)
 							env.Spec.WildcardDomains = wildcardDomainsOf(svc.Spec.Domains)
 							env.Spec.DomainRoutes = domainRoutesOf(svc.Spec.Domains)
@@ -608,13 +617,24 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 			}
 			return nil
 		}
-		unlockHosts := func() {}
+		// The write runs in the host lock's context, which ends if the lock
+		// is lost.
+		envCtx, unlockHosts := ctx, func() {}
 		var err error
-		if changed.Runtime && svc.Spec.Runtime != "worker" {
-			unlockHosts, err = s.claimFirstHosts(ctx, ns, project, service, svc, &envs[i], baseDomain)
+		if changed.Runtime {
+			// The live service, as mutate reads it: its runtime and domains
+			// decide the hosts.
+			var live *kube.KusoService
+			if live, err = s.liveService(ctx, ns, svc); err == nil && live.Spec.Runtime != "worker" {
+				if svc.Spec.Runtime == "worker" {
+					err = errHostsMoved // baseDomain wasn't read for a worker
+				} else {
+					envCtx, checkedHosts, unlockHosts, err = s.claimFirstHosts(ctx, ns, project, service, live, &envs[i], baseDomain)
+				}
+			}
 		}
 		if err == nil {
-			err = updateConflictTolerant(ctx, func() error { _, err := update(ctx, ns, envName, mutate); return err })
+			err = updateConflictTolerant(envCtx, func() error { _, err := update(envCtx, ns, envName, mutate); return err })
 			unlockHosts()
 		}
 		if apierrors.IsNotFound(err) {
