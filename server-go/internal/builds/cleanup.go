@@ -24,9 +24,14 @@
 package builds
 
 import (
+	"bytes"
 	"cmp"
+	"compress/gzip"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
+	"io"
 	"log/slog"
 	"maps"
 	"strings"
@@ -694,10 +699,9 @@ var helmReleaseOwnerGVRs = []schema.GroupVersionResource{
 
 // SweepOrphanHelmReleases removes Secrets named
 // sh.helm.release.v1.<release>.v<rev> whose corresponding kuso CR no
-// longer exists in the namespace. We restrict the sweep to releases
-// that look kuso-shaped (their name appears as a CR name across our
-// known GVRs) so we don't delete unrelated helm releases the user
-// installed by hand into the kuso namespace.
+// longer exists in the namespace. Only releases of the operator's own
+// charts are swept, so a chart someone installed by hand into a kuso
+// namespace keeps its record.
 //
 // Helm release secrets carry label `owner=helm` and `name=<release>`
 // — we use the latter to identify the release. The version suffix
@@ -750,12 +754,8 @@ func SweepOrphanHelmReleases(ctx context.Context, kc *kube.Client, namespace str
 		if _, isLive := live[release]; isLive {
 			continue
 		}
-		// Conservative match: only sweep if the release name looks like
-		// a kuso convention (project / service / addon / env). We use a
-		// negative test instead — skip anything that has no kuso prefix
-		// and is short (< 4 chars). The vast majority of false-positives
-		// would be 1-2 char manual installs.
-		if !looksKusoShaped(release) {
+		// A release of any other chart is someone's own install.
+		if !kusoCharts[helmReleaseChart(sec)] {
 			continue
 		}
 		if err := kc.Clientset.CoreV1().Secrets(namespace).Delete(ctx, sec.Name, metav1.DeleteOptions{}); err != nil && !apierrors.IsNotFound(err) {
@@ -769,24 +769,44 @@ func SweepOrphanHelmReleases(ctx context.Context, kc *kube.Client, namespace str
 	return deleted, nil
 }
 
-// looksKusoShaped returns true for release names that match our
-// naming conventions: <project>-<service>, <project>-<addon>,
-// <release>-production, <release>-pr-N, or single-segment names
-// that match a known well-formed slug. Used to scope the orphan
-// sweep so we never delete helm releases the user installed by
-// hand into the kuso namespace.
-func looksKusoShaped(name string) bool {
-	if name == "" {
-		return false
+// kusoCharts are the charts the operator installs, one per CRD kind.
+var kusoCharts = map[string]bool{
+	"kusoproject": true, "kusoservice": true, "kusoenvironment": true,
+	"kusoaddon": true, "kusocron": true, "kusorun": true,
+}
+
+// maxHelmRelease bounds a decompressed release record; Helm's own limit on
+// the Secret is 1 MiB compressed.
+const maxHelmRelease = 64 << 20
+
+// helmReleaseChart returns the name of the chart a Helm release Secret
+// records, "" when it can't be read. The "release" value is the release as
+// JSON, gzipped and base64 encoded.
+func helmReleaseChart(sec *corev1.Secret) string {
+	raw, err := base64.StdEncoding.DecodeString(string(sec.Data["release"]))
+	if err != nil {
+		return ""
 	}
-	// Must be lowercase / dashes / digits — every kuso CR name passes
-	// the kube-style RFC 1123 subdomain rule.
-	for _, r := range name {
-		if !(r >= 'a' && r <= 'z') && !(r >= '0' && r <= '9') && r != '-' && r != '.' {
-			return false
+	var body io.Reader = bytes.NewReader(raw)
+	if bytes.HasPrefix(raw, []byte{0x1f, 0x8b}) {
+		zr, err := gzip.NewReader(body)
+		if err != nil {
+			return ""
 		}
+		defer zr.Close()
+		body = zr
 	}
-	return true
+	var rel struct {
+		Chart struct {
+			Metadata struct {
+				Name string `json:"name"`
+			} `json:"metadata"`
+		} `json:"chart"`
+	}
+	if err := json.NewDecoder(io.LimitReader(body, maxHelmRelease)).Decode(&rel); err != nil {
+		return ""
+	}
+	return rel.Chart.Metadata.Name
 }
 
 // LogAdapter wraps a *slog.Logger as a (msg, kv...) callback for the
