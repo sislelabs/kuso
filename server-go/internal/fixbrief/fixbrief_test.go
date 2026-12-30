@@ -26,7 +26,7 @@ func TestMake(t *testing.T) {
 		bad      string
 		lastGood string
 	}{
-		"nothing failing": {f: Facts{Builds: builds(good("b2", 2*time.Hour), good("b1", 0))}, kind: ActionNone},
+		"nothing failing":                  {f: Facts{Builds: builds(good("b2", 2*time.Hour), good("b1", 0))}, kind: ActionNone},
 		"a good build asked about by name": {f: Facts{Builds: builds(good("b2", 2*time.Hour), good("b1", 0)), Want: "b2"}, kind: ActionNone},
 		"build failed names a changed file": {
 			f:    Facts{Project: "shop", Service: "web", Builds: builds(failedBuild, good("b2", 2*time.Hour)), Files: []string{"README.md", "src/cart.ts"}},
