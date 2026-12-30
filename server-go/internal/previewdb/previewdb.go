@@ -337,7 +337,7 @@ func (c *Cloner) EnsureEnvAddonsMapped(ctx context.Context, project, envScope st
 				// The native chart always emits POOLER_URL (empty when off),
 				// and the clone's conn replaces the source's, so a dropped
 				// pooler hands the app POOLER_URL="".
-				Pooler:           clonePooler(s.Spec.Pooler),
+				Pooler:           addons.CopyPooler(s.Spec, cloneTLS, clonePooler(s.Spec.Pooler)),
 				Placement:        clonePlacement(s.Spec.Placement),
 				ExtraLabels:      extraLabels,
 				ExtraAnnotations: extraAnnotations,

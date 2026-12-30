@@ -125,3 +125,26 @@ func TestHAPostgresChart_PoolerSurvivesANode(t *testing.T) {
 		}
 	}
 }
+
+// pooler.direct: no PgBouncer, and POOLER_URL is the database's own TLS
+// address. Without it the single-node pooler renders as before.
+func TestPostgresChart_DirectPooler(t *testing.T) {
+	t.Parallel()
+	out := helmTemplateAddon(t, "postgres", "tls=require", "pooler.enabled=true", "pooler.direct=true")
+	if strings.Contains(out, "pgbouncer") {
+		t.Error("a PgBouncer is rendered for a direct pooler")
+	}
+	conn := haDoc(out, "Secret", "test-addon-conn")
+	for key, want := range map[string]string{"POOLER_HOST": "test-addon", "POOLER_PORT": "5432", "POOLER_URL": "@test-addon:5432/"} {
+		m := regexp.MustCompile(key + `: "?([A-Za-z0-9+/=]+)`).FindStringSubmatch(conn)
+		if m == nil {
+			t.Fatalf("no %s in\n%s", key, conn)
+		}
+		if v, _ := base64.StdEncoding.DecodeString(m[1]); !strings.Contains(string(v), want) || key == "POOLER_URL" && !strings.HasSuffix(string(v), "sslmode=require") {
+			t.Errorf("%s = %q, want %q over TLS", key, v, want)
+		}
+	}
+	if plain := helmTemplateAddon(t, "postgres", "tls=require", "pooler.enabled=true"); !strings.Contains(plain, "name: test-addon-pooler") {
+		t.Error("the single-node pooler is no longer rendered")
+	}
+}

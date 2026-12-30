@@ -402,7 +402,13 @@ data:
          The pooler Deployment/Service live in postgres-pooler.yaml
          and ARE conditionally rendered (whole-object delete prunes
          fine; only per-key pruning is the helm gap). */}}
-  {{- if and .Values.pooler .Values.pooler.enabled }}
+  {{- if and .Values.pooler .Values.pooler.enabled .Values.pooler.direct }}
+  {{- /* pooler.direct: no PgBouncer runs; the keys name the database itself,
+         with its own sslmode. */}}
+  POOLER_HOST: {{ $name | b64enc | quote }}
+  POOLER_PORT: {{ "5432" | b64enc | quote }}
+  POOLER_URL: {{ printf "postgres://kuso:%s@%s:5432/%s?sslmode=%s" ($password | urlquery) $name $database $sslmode | b64enc | quote }}
+  {{- else if and .Values.pooler .Values.pooler.enabled }}
   POOLER_HOST: {{ printf "%s-pooler" $name | b64enc | quote }}
   POOLER_PORT: {{ "6432" | b64enc | quote }}
   {{- /* sslmode=disable: PgBouncer serves PLAINTEXT on :6432 (no

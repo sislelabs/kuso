@@ -196,3 +196,31 @@ func TestAddEnvironment_RefusesBinnedService(t *testing.T) {
 		t.Fatalf("err = %v, want a recycle-bin conflict", err)
 	}
 }
+
+// The copy runs single-node, where the pooler has no TLS: an HA tls=require
+// source's copy publishes the database itself as POOLER_URL instead.
+func TestCreateEnvGroup_CloneOfHATLSPoolerKeepsThePooledPathEncrypted(t *testing.T) {
+	t.Parallel()
+	for name, c := range map[string]struct {
+		ha, direct bool
+	}{
+		"ha source":                    {true, true},
+		"source already has plaintext": {false, false},
+	} {
+		s := envGroupAddonFixture(t, kube.KusoAddonSpec{Kind: "postgres", HA: c.ha, TLS: "require", Pooler: &kube.KusoAddonPooler{Enabled: true, PoolSize: 7}})
+		if _, err := s.CreateEnvGroup(context.Background(), "acme", CreateEnvGroupRequest{Name: "staging"}); err != nil {
+			t.Fatalf("%s: CreateEnvGroup: %v", name, err)
+		}
+		clone, err := s.Kube.GetKusoAddon(context.Background(), "kuso", "acme-db-staging")
+		if err != nil {
+			t.Fatalf("%s: get clone: %v", name, err)
+		}
+		if p := clone.Spec.Pooler; p == nil || !p.Enabled || p.PoolSize != 7 || p.Direct != c.direct || clone.Spec.TLS != "require" {
+			t.Errorf("%s: clone tls=%q pooler=%+v, want direct=%v", name, clone.Spec.TLS, p, c.direct)
+		}
+		src, _ := s.Kube.GetKusoAddon(context.Background(), "kuso", "acme-db")
+		if src.Spec.Pooler.Direct {
+			t.Errorf("%s: the source's pooler was changed", name)
+		}
+	}
+}

@@ -129,6 +129,12 @@ spec:
                         operate. Its purpose is providers with a low
                         connection cap, where multiplexing is the only way to
                         run more than a couple of app pods. Requires host.
+                    direct:
+                      type: boolean
+                      description: >-
+                        Publish the database's own address under the POOLER_*
+                        keys and run no PgBouncer. Set by the server on a
+                        single-node copy of an HA tls=require addon.
                     serverTLSSslmode:
                       type: string
                       enum: ["", require, verify-ca, verify-full]

@@ -641,6 +641,7 @@ export interface KusoAddonPooler {
   maxUserConnections?: number;
   maxDbConnections?: number;
   serverTLSSslmode?: string;
+  direct?: boolean;
 }
 
 export interface KusoAddonPublicTCP {

@@ -1131,6 +1131,7 @@ func (s *Service) cloneFreshAddons(ctx context.Context, ns, project, env, opID s
 		// non-production env. (External sources were refused above.)
 		clone.Spec.PublicTCP = nil
 		clone.Spec.HA = false
+		clone.Spec.Pooler = addonspkg.CopyPooler(a.Spec, a.Spec.TLS, a.Spec.Pooler)
 		clone.Spec.SyncReplication = ""
 		clone.Spec.SingleNode = false
 		clone.Spec.Backup = nil

@@ -170,7 +170,23 @@ const errPlainPooler = "tls=require can't be combined with the pooler on a singl
 // own PgBouncer Deployment, which has no client TLS.
 func plainPoolerWithTLS(spec kube.KusoAddonSpec) bool {
 	external := spec.External != nil && spec.External.SecretName != ""
-	return spec.TLS == "require" && spec.Pooler != nil && spec.Pooler.Enabled && !spec.HA && !external && spec.UseInstanceAddon == ""
+	return spec.TLS == "require" && spec.Pooler != nil && spec.Pooler.Enabled && !spec.Pooler.Direct && !spec.HA && !external && spec.UseInstanceAddon == ""
+}
+
+// CopyPooler is the pooler of an env's copy of src, which runs single-node
+// with pooler p and tls. A source whose pooled path is encrypted (HA) does not
+// turn into a copy with a plaintext one: the copy's POOLER_URL names the
+// database itself. A source that already has the plaintext pooler keeps it.
+func CopyPooler(src kube.KusoAddonSpec, tls string, p *kube.KusoAddonPooler) *kube.KusoAddonPooler {
+	if p == nil {
+		return nil
+	}
+	out := *p
+	copied := kube.KusoAddonSpec{TLS: tls, Pooler: &out, UseInstanceAddon: src.UseInstanceAddon}
+	if plainPoolerWithTLS(copied) && !plainPoolerWithTLS(src) {
+		out.Direct = true
+	}
+	return &out
 }
 
 // SupportedKinds are the addon kinds the kusoaddon chart can deploy. Keep
@@ -689,7 +705,7 @@ func (s *Service) add(ctx context.Context, project string, req CreateAddonReques
 			return nil, fmt.Errorf("%w: %s", ErrInvalid, msg)
 		}
 	}
-	// An env's copy keeps what its source has.
+	// An env's copy keeps what its source has (CopyPooler).
 	if len(req.ExtraLabels) == 0 && !isExternal && plainPoolerWithTLS(kube.KusoAddonSpec{TLS: req.TLS, Pooler: req.Pooler, HA: req.HA, UseInstanceAddon: req.UseInstanceAddon}) {
 		return nil, fmt.Errorf("%w: %s", ErrInvalid, errPlainPooler)
 	}
