@@ -3288,18 +3288,50 @@ func (s *Service) hostsOfNewRuntime(ctx context.Context, project, service string
 	}
 	var out []newEnvHosts
 	for i := range envs {
-		env := &envs[i]
-		host := webHostForEnv(env, project, service, proj.Spec.BaseDomain)
-		if env.Spec.Host != "" || host == "" {
-			continue
+		if n, any := firstHostsOf(&envs[i], project, service, proj.Spec.BaseDomain, domains); any {
+			out = append(out, n)
 		}
-		n := newEnvHosts{env: env.Name, generated: []string{host}}
-		if scope := env.Labels[labelEnv]; scope == "" || scope == "production" {
-			n.domains = domains
-		}
-		out = append(out, n)
 	}
 	return out, nil
+}
+
+// firstHostsOf is what a hostless env of a web service is given: its
+// generated host and, for production, the service's domains.
+func firstHostsOf(env *kube.KusoEnvironment, project, service, baseDomain string, domains []ServiceDomain) (newEnvHosts, bool) {
+	host := webHostForEnv(env, project, service, baseDomain)
+	if env.Spec.Host != "" || host == "" {
+		return newEnvHosts{}, false
+	}
+	n := newEnvHosts{env: env.Name, generated: []string{host}}
+	if scope := env.Labels[labelEnv]; scope == "" || scope == "production" {
+		n.domains = domains
+	}
+	return n, true
+}
+
+// claimFirstHosts checks, under the host lock, the hosts the propagation is
+// about to give env. Every path that writes them comes through here: the
+// patch, which has checked already and holds the lock, and a later patch or
+// the repair loop finishing what one left. Those take the lock under the
+// service lock; when it is busy the env fails and is tried again.
+func (s *Service) claimFirstHosts(ctx context.Context, ns, project, service string, svc *kube.KusoService, env *kube.KusoEnvironment, baseDomain string) (func(), error) {
+	var domains []ServiceDomain
+	for _, d := range svc.Spec.Domains {
+		domains = append(domains, ServiceDomain(d))
+	}
+	n, any := firstHostsOf(env, project, service, baseDomain, domains)
+	if !any {
+		return func() {}, nil
+	}
+	ctx, unlock, err := s.lockHosts(ctx, ns, env.Name, n.all()...)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkNewHostsFree(ctx, project, service, n.env, n.generated, n.domains); err != nil {
+		unlock()
+		return nil, err
+	}
+	return unlock, nil
 }
 
 // CheckPatch reports what PatchService would refuse req for, without writing

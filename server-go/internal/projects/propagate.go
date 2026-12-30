@@ -608,7 +608,15 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 			}
 			return nil
 		}
-		err := updateConflictTolerant(ctx, func() error { _, err := update(ctx, ns, envName, mutate); return err })
+		unlockHosts := func() {}
+		var err error
+		if changed.Runtime && svc.Spec.Runtime != "worker" {
+			unlockHosts, err = s.claimFirstHosts(ctx, ns, project, service, svc, &envs[i], baseDomain)
+		}
+		if err == nil {
+			err = updateConflictTolerant(ctx, func() error { _, err := update(ctx, ns, envName, mutate); return err })
+			unlockHosts()
+		}
 		if apierrors.IsNotFound(err) {
 			continue // deleted since the list
 		}

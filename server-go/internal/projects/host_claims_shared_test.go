@@ -4,6 +4,7 @@ import (
 	"errors"
 	"slices"
 	"testing"
+	"time"
 
 	"kuso/server/internal/kube"
 )
@@ -167,6 +168,21 @@ func TestPatchService_WorkerToWebChecksItsHosts(t *testing.T) {
 	}
 	if _, err := s.PatchService(ctx, "alpha", "mail", PatchServiceRequest{Runtime: &runtime}); !errors.Is(err, ErrConflict) {
 		t.Errorf("mail, patched to the runtime it has: %v, want ErrConflict", err)
+	}
+	// The repair loop finishes an owed runtime change with no patch at all.
+	owing, err := s.Kube.UpdateKusoServiceWithRetry(ctx, "kuso", "alpha-jobs", func(c *kube.KusoService) error {
+		c.Spec.Runtime = runtime
+		markPropagation(c, changedFields{Runtime: true})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.repairService(ctx, owing, time.Now().Add(24*time.Hour)); !errors.Is(err, ErrConflict) {
+		t.Errorf("repair of jobs: %v, want ErrConflict", err)
+	}
+	if after, err := s.Kube.GetKusoService(ctx, "kuso", "alpha-jobs"); err != nil || readPropagation(after) == nil {
+		t.Errorf("the refused repair dropped what jobs still owes: %v", err)
 	}
 	if _, err := s.PatchService(ctx, "alpha", "free", PatchServiceRequest{Runtime: &runtime, Port: &port}); err != nil {
 		t.Fatalf("free to a web service: %v", err)
