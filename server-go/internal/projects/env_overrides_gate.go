@@ -20,8 +20,19 @@ var overridePatchField = map[string]string{
 	"snapshotBeforeDeploy": "SnapshotBeforeDeploy", "healthcheck": "Healthcheck", "tcpLiveness": "Healthcheck",
 }
 
-// ConfinedOverrideRefused lists what req sets or resets that access
-// limited to environments may not change (ConfinedPatchRefused).
+// unsettablePatchField does the same for the override fields that can only
+// be pinned or reset. Subscriptions are changed on the service by their own
+// routes, which access limited to environments can't reach for production.
+var unsettablePatchField = map[string]string{
+	"spreadPolicy": "Scale", "requestLimits": "RequestLimits", "securityContext": "SecurityContext",
+	"placement": "Placement", "files": "Files", "volumes": "Volumes",
+	"sharedEnvKeys": "", "subscribedAddons": "",
+}
+
+// ConfinedOverrideRefused lists what req sets, resets or pins that access
+// limited to environments may not change (ConfinedPatchRefused). A pin
+// gives no new value, but it keeps the environment out of a later change
+// of the service, so it is held to the same rule; pins are listed by group.
 func ConfinedOverrideRefused(req PatchEnvOverridesRequest) []string {
 	var out []string
 	for name := range req.Set {
@@ -33,6 +44,17 @@ func ConfinedOverrideRefused(req PatchEnvOverridesRequest) []string {
 		for name, class := range envSpecFieldClass {
 			if class == g && settableOverrideFields[name] && !confinedPatchFields[overridePatchField[name]] && !slices.Contains(out, name) {
 				out = append(out, name)
+			}
+		}
+	}
+	for _, g := range req.Pin {
+		for name, class := range envSpecFieldClass {
+			pf, ok := overridePatchField[name]
+			if !ok {
+				pf = unsettablePatchField[name]
+			}
+			if class == g && !confinedPatchFields[pf] && !slices.Contains(out, g) {
+				out = append(out, g)
 			}
 		}
 	}
