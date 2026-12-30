@@ -7,7 +7,8 @@
 # do not run on arm64, so there it is rebuilt from its git tag.
 
 up_psql() { node_kubectl -n kuso-demo exec demo-db-0 -c postgres -- sh -c 'psql -U kuso -d "$POSTGRES_DB" -tAc "$1"' _ "$1"; }
-up_db_ready() { up_psql 'SELECT 1'; }
+# psql exits 2 while the server starts, which `eventually` takes as final.
+up_db_ready() { up_psql 'SELECT 1' || return 1; }
 up_rows() { up_psql "SELECT count(*) || ':' || md5(string_agg(id || note, ',' ORDER BY id)) FROM orders"; }
 up_redis() { node_kubectl -n kuso-demo exec demo-cache-0 -- sh -c 'redis-cli -a "$REDIS_PASSWORD" --no-auth-warning "$@"' _ "$@"; }
 up_app_pods() {
