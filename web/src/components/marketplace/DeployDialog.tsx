@@ -28,7 +28,7 @@ import {
   type MarketplaceApp,
   type MarketplacePrompt,
 } from "@/features/marketplace";
-import { applyConfig, useProjects, type ConfigStepError } from "@/features/projects";
+import { applyConfig, projectsSummaryQueryKey, useProjects, type ConfigStepError } from "@/features/projects";
 import { projectNameError } from "@/features/projects/names";
 import { useCan } from "@/features/auth";
 import { AppIcon } from "./AppIcon";
@@ -192,7 +192,7 @@ export function DeployDialog({
       toast.success(`${app.title} is deploying in ${project}`);
       await Promise.all([
         qc.invalidateQueries({ queryKey: ["projects"], exact: true }),
-        qc.invalidateQueries({ queryKey: ["projects", "summary"] }),
+        qc.invalidateQueries({ queryKey: projectsSummaryQueryKey }),
         qc.invalidateQueries({ queryKey: ["projects", project] }),
       ]);
       router.push(landingPath(project, result.plan));

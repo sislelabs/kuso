@@ -1,7 +1,8 @@
 import { ApiError } from "@/lib/api-client";
 
 // Mirrors reservedRouteNames in server-go/internal/projects/projects_ops.go.
-// "summary" is reserved for the API (/api/projects/summary), not a route.
+// "summary" and "pulse" are reserved for the API (/api/projects/summary,
+// /api/projects/pulse), not a route.
 export const RESERVED_PROJECT_NAMES = new Set([
   "new",
   "projects",
@@ -12,6 +13,7 @@ export const RESERVED_PROJECT_NAMES = new Set([
   "settings",
   "invite",
   "summary",
+  "pulse",
 ]);
 
 // Mirrors validateProjectName (≤40 chars, RFC 1123 label) and the

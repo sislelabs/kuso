@@ -5,6 +5,7 @@ import { friendlyApiError, projectNameError, projectSlugFromRepo, serviceSlugErr
 describe("projectNameError", () => {
   it("rejects names the server reserves, including summary", () => {
     expect(projectNameError("summary")).toMatch(/reserved/);
+    expect(projectNameError("pulse")).toMatch(/reserved/);
     expect(projectNameError("new")).toMatch(/reserved/);
     expect(projectNameError("kuso-x")).toMatch(/kuso-/);
   });

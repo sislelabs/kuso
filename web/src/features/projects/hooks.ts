@@ -16,8 +16,10 @@ import {
 import { envsFromDescribe, envsSeed } from "./describeSeed";
 
 export const projectsQueryKey = ["projects"] as const;
-export const projectsSummaryQueryKey = ["projects", "summary"] as const;
-export const projectsPulseQueryKey = ["projects", "pulse"] as const;
+// Fleet-wide reads sit under ["projects"] but can never equal a project's
+// own key: their second part is not a name.
+export const projectsSummaryQueryKey = ["projects", { fleet: "summary" }] as const;
+export const projectsPulseQueryKey = ["projects", { fleet: "pulse" }] as const;
 export const projectQueryKey = (name: string) => ["projects", name] as const;
 export const servicesQueryKey = (project: string) =>
   ["projects", project, "services"] as const;
