@@ -39,11 +39,25 @@ func (g *BinGuard) restoreRef(ctx context.Context, project, kind, name string, a
 	return kind + "/" + name
 }
 
+// envNames collects every string a JSON body gives "env": a key given
+// twice names two environments here, whichever of them the handler takes.
+type envNames []string
+
+func (n *envNames) UnmarshalJSON(raw []byte) error {
+	var env string
+	if json.Unmarshal(raw, &env) == nil && env != "" {
+		*n = append(*n, env)
+	}
+	return nil
+}
+
 // namedEnvs are the envs a write to a service names outside the path:
-// ?env=, and "env" in a JSON body. The whole body is read (the router caps
-// it) and put back for the handler, so no length or encoding hides the name.
+// ?env=, and "env" in a JSON body. This only gives the common routes the
+// hint that names the bin item; the writes themselves check the environment
+// they resolve (kube.EnvWritable). The body is read whole (the router caps
+// it), decoded as the handlers decode it (the first JSON value), and put back.
 func namedEnvs(r *http.Request) []string {
-	var out []string
+	var out envNames
 	if env := r.URL.Query().Get("env"); env != "" {
 		out = append(out, env)
 	}
@@ -59,13 +73,10 @@ func namedEnvs(r *http.Request) []string {
 	if err != nil {
 		return out
 	}
-	var body struct {
-		Env json.RawMessage `json:"env"`
-	}
-	var env string
-	if json.Unmarshal(raw, &body) == nil && json.Unmarshal(body.Env, &env) == nil && env != "" {
-		out = append(out, env)
-	}
+	body := struct {
+		Env *envNames `json:"env"`
+	}{&out}
+	_ = json.NewDecoder(bytes.NewReader(raw)).Decode(&body)
 	return out
 }
 

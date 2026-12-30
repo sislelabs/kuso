@@ -374,12 +374,18 @@ func TestRecycleBinGuardsEnvsAndDirectPurge(t *testing.T) {
 		{http.MethodPost, "/api/projects/alpha/services/web/secrets", `{"key":"BINSEC","value":"v","env":"qa"}`},
 		{http.MethodDelete, "/api/projects/alpha/services/web/secrets/BINSEC?env=qa", ""},
 		{http.MethodPost, "/api/projects/alpha/services/web/builds", `{"env":"qa"}`},
+		// The handlers take the first JSON value and, of a key given twice,
+		// the last that isn't null.
+		{http.MethodPost, "/api/projects/alpha/services/web/secrets", `{"key":"BINSEC","value":"v","env":"qa"} {"env":"production"}`},
+		{http.MethodPost, "/api/projects/alpha/services/web/secrets", `{"key":"BINSEC","value":"v","env":"qa","env":null}`},
+		{http.MethodPost, "/api/projects/alpha/services/web/secrets", `{"key":"BINSEC","value":"v","env":"production","env":"qa"}`},
+		{http.MethodPost, "/api/projects/alpha/services/web/builds", `{"env":"qa","env":null}`},
 		// A live env in the query doesn't cover for the binned one in the body.
 		{http.MethodPost, "/api/projects/alpha/services/web/secrets?env=production", `{"key":"BINSEC","value":"v","env":"qa"}`},
 	} {
 		w := call(g.r, admin, c[0], c[1], c[2])
-		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "kuso trash restore alpha environment/alpha-web-qa") {
-			t.Errorf("%s %s on a binned env: %d %s, want 409 with the restore command", c[0], c[1], w.Code, w.Body)
+		if w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), "recycle bin") {
+			t.Errorf("%s %s %s on a binned env: %d %s, want 409", c[0], c[1], c[2], w.Code, w.Body)
 		}
 	}
 	if writes := g.writes(); len(writes) != 0 {

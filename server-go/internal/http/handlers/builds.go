@@ -886,6 +886,8 @@ func (h *BuildsHandler) fail(w http.ResponseWriter, op string, err error) {
 		writeErr(w, http.StatusServiceUnavailable, builds.ErrGitHubUnavailable.Error())
 	case errors.Is(err, kube.ErrProjectDeleting):
 		writeErr(w, http.StatusConflict, kube.ErrProjectDeleting.Error())
+	case errors.Is(err, kube.ErrEnvInBin):
+		writeErr(w, http.StatusConflict, err.Error())
 	default:
 		h.Logger.Error("builds handler", "op", op, "err", err)
 		if writeTimedOut(w, err) {

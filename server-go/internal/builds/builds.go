@@ -963,6 +963,9 @@ func (s *Service) create(ctx context.Context, project, service string, req Creat
 		if targetEnv, err = s.resolveEnv(ctx, ns, project, service, req.Env); err != nil {
 			return nil, false, err
 		}
+		if err := kube.EnvWritable(targetEnv); err != nil {
+			return nil, false, err
+		}
 		want := envBranch(targetEnv, defaultBranch)
 		if req.Branch != "" && req.Branch != want {
 			return nil, false, fmt.Errorf("%w: environment %s deploys branch %q, not %q — drop the branch or the env", ErrInvalid, req.Env, want, req.Branch)
