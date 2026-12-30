@@ -31,6 +31,7 @@ const (
 	revOpEnvOverrides     = "environment.overrides"
 	revOpEnvBranch        = "environment.branch"
 	revOpEnvAccess        = "environment.access"
+	revOpEnvSettings      = "environment.settings"
 	revOpServingRevert    = "service.servingRevert"
 )
 
@@ -55,6 +56,7 @@ type revisionSnapshot struct {
 	Branch           string                     `json:"branch,omitempty"`
 	Image            *kube.KusoImage            `json:"image,omitempty"`
 	From             string                     `json:"from,omitempty"`
+	Settings         *envOwnSettings            `json:"settings,omitempty"`
 	// Before is the snapshot whose replay takes this change back. nil when
 	// the earlier value isn't stored (a list that was never set).
 	Before *revisionSnapshot `json:"before,omitempty"`
@@ -522,6 +524,8 @@ func (s *Service) replayEnvSnapshot(ctx context.Context, project string, snap re
 		return s.replayEnvDomains(ctx, project, snap)
 	case revOpEnvOverrides:
 		return s.replayEnvOverrides(ctx, project, snap)
+	case revOpEnvSettings:
+		return s.replayEnvOwnSettings(ctx, project, snap)
 	case revOpEnvImage:
 		if snap.Image == nil || snap.Image.Repository == "" {
 			return fmt.Errorf("%w: snapshot has no image", ErrInvalid)
