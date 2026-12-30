@@ -19,6 +19,90 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.64.0] — 2026-12-30
+
+### Other
+- Open build settings when the server leaves a memory field out ([7db0a92](https://github.com/sislelabs/kuso/commit/7db0a920c9e751d36f51265cbd355957d5157de4))
+- Hide an environment's values when its production copies can't be told ([9f2c6b1](https://github.com/sislelabs/kuso/commit/9f2c6b1cc29c0db128185a56694f6d6b840d5dd2))
+- Check ownership of the Secrets an environment lists as its own ([60f4a4b](https://github.com/sislelabs/kuso/commit/60f4a4b5293694df1927c798d57a7cf57f08976c))
+- Refuse a binned environment where the write resolves it ([27183fe](https://github.com/sislelabs/kuso/commit/27183fea50caf0fd6593ce1ad33dd2b02a377754))
+- Start an environment's own addons again when it is restored ([a0930fb](https://github.com/sislelabs/kuso/commit/a0930fb4d86692254b62bda198b35225093d6a31))
+- Test the registry guard on environment images and promote ([2e74578](https://github.com/sislelabs/kuso/commit/2e745785485a26d0e996d6389154815f775d2b98))
+- Send what kuso.yml prune deletes to the recycle bin ([71d6d6b](https://github.com/sislelabs/kuso/commit/71d6d6b18b1c37e56e5243d91d3521104a2bea2e))
+- Check every environment a write names against the recycle bin ([129379a](https://github.com/sislelabs/kuso/commit/129379a6f37997ed3ee42573b9966f727cef9931))
+- Call off an owed data purge when a later delete keeps the data ([4079817](https://github.com/sislelabs/kuso/commit/4079817d29fca99b6610ac80e896f04d1fc0d36f))
+- Refuse writes that name a binned environment and fix the restore hint ([5f67b13](https://github.com/sislelabs/kuso/commit/5f67b1374836a7cd1ec5014e97a5f4f9611d306e))
+- Keep a bin item that still owes a data purge ([c59655a](https://github.com/sislelabs/kuso/commit/c59655a6dfffa9a81e65c658b698597e219e3c05))
+- Drop the recycle bin item when its object is deleted for good ([44e3596](https://github.com/sislelabs/kuso/commit/44e359680395d28b4b97ce33f2f2f75094bce7ff))
+- Give a new service its addon list at create ([a182ebd](https://github.com/sislelabs/kuso/commit/a182ebdfa1bb7cc476c974984e91da633ce721f1))
+- Record a revision when an environment's overrides change ([0358bfb](https://github.com/sislelabs/kuso/commit/0358bfb41b17f026c29b59b419dccd085af09779))
+- Hold a pinned override to the rule for setting it ([2462206](https://github.com/sislelabs/kuso/commit/24622066c30a5180f1da5a193c099762e16a7a8e))
+- Follow the other tracks in the web app ([b1d82f3](https://github.com/sislelabs/kuso/commit/b1d82f3c679e90c5a8bd245826b2cad9076b66c8))
+- Let a major upgrade keep its source's pooler, and settle two tests after the merge ([cd76a57](https://github.com/sislelabs/kuso/commit/cd76a577fabbe818b4a6791327bdd403fd88a2d1))
+- Don't focus a card when the empty board is pressed or dragged ([0b6a9fe](https://github.com/sislelabs/kuso/commit/0b6a9feb8e419a2298488c53867b754c55e0fe45))
+- Show the build memory error at its field ([e6fa9bc](https://github.com/sislelabs/kuso/commit/e6fa9bc1594b314c75b59003be572ad767bbcfd9))
+- Describe the release wait as the Updates page now words it ([628991b](https://github.com/sislelabs/kuso/commit/628991bfe10e37c3e8e52f53f043fcc49594b709))
+- Keep an unsaved registry schedule and drop the own-account Disable ([b75142b](https://github.com/sislelabs/kuso/commit/b75142b03dd31f8fc721f5ec823857f1f5cb403c))
+- Apply create's name rules to a rename and offer it on image services ([9998272](https://github.com/sislelabs/kuso/commit/9998272bbbffb6fc5696f6a6373f7eb0c8f30ac8))
+- Show stale data, binned services and the release wait for what they are ([2dadbaf](https://github.com/sislelabs/kuso/commit/2dadbaf47e7896e2d3490abb752491287c5ece91))
+- Keep quotes typed around a deploy check's expected text ([95529c5](https://github.com/sislelabs/kuso/commit/95529c5340965cf90af670c3d57f37df18e21727))
+- Refuse memory typed with the milli suffix ([e1c8138](https://github.com/sislelabs/kuso/commit/e1c813891719b8b77643613f32caab77cf234ba6))
+- Keep fleet query keys apart from a project's key ([d43b869](https://github.com/sislelabs/kuso/commit/d43b8691fc4f23ad689b01b17209d84ef4f34c05))
+- Keep a staged value the server blanks as a secret ([2634648](https://github.com/sislelabs/kuso/commit/2634648d647f5d701af74a4b7032afe855e1411b))
+- Format the fix brief test table ([b432078](https://github.com/sislelabs/kuso/commit/b4320784cdeb2728a707ec4be7499fd314032109))
+- Give each non-production Coolify environment its own kuso project ([f37233d](https://github.com/sislelabs/kuso/commit/f37233df7ce27d7ea2324bb2ca5f6b0f0f377059))
+- Relay the recycle bin message when MCP deletes an addon or an environment ([57e4b70](https://github.com/sislelabs/kuso/commit/57e4b70a4d8750197ddd92ba193f6bf630e11863))
+- Let read-only commands take --env for a per-service environment ([5b06714](https://github.com/sislelabs/kuso/commit/5b067142866c397a2be3a0b4c2b130e54834ed9a))
+- Refuse an output format the command's help does not name ([67ce506](https://github.com/sislelabs/kuso/commit/67ce5061ee458297e7217a32506cc3fc8f68fe36))
+- Keep what another kuso saved when login, remote or logout writes the config ([6404dbd](https://github.com/sislelabs/kuso/commit/6404dbd7dfb2e48e897eeb1cd1d70ddee4584077))
+- Refuse upgrade resolve when none of its three flags is true ([1a67522](https://github.com/sislelabs/kuso/commit/1a675228220fd57e44c3794116f67ec4d584c2c6))
+- Split the apply fixture that paired tls=require with the pooler ([b6b856d](https://github.com/sislelabs/kuso/commit/b6b856d7b77bd2e23fd698fcb0c776d1c37b8c71))
+- Mask a quoted password that follows its name without a colon ([bfe1f85](https://github.com/sislelabs/kuso/commit/bfe1f851ef571878187aba5e28bccaa3a3b4bb4c))
+- Refuse a deactivated account's tokens whenever they were issued ([0936342](https://github.com/sislelabs/kuso/commit/0936342ad7433ce11b358f4678814d5a1cc43a32))
+- Keep the pooled path encrypted in a copy of an HA TLS addon ([541147f](https://github.com/sislelabs/kuso/commit/541147f3e18c6392a0befd1c7bbb9fdb188e651c))
+- Answer 503 on logout when the token was not revoked ([2da2c54](https://github.com/sislelabs/kuso/commit/2da2c547c6561a5370f1b6bd33446cf588fce768))
+- Refuse a database named like a restore drill's scratch copy ([85e0db7](https://github.com/sislelabs/kuso/commit/85e0db7d5fb1f120e8cf0e586610dce4406f4cf0))
+- Restore-test a shared or external database in the newest Postgres ([5d3a5b6](https://github.com/sislelabs/kuso/commit/5d3a5b60cec1a82affd220a2bb16a66777b673c2))
+- Stop the Redis restore when the backup file is missing ([ba8f292](https://github.com/sislelabs/kuso/commit/ba8f2921d6b5276dffee629b157a3c0f8c37906f))
+- Refuse tls=require with the single-node pooler and test addon guards ([2b8e2cb](https://github.com/sislelabs/kuso/commit/2b8e2cb4705b4d138189589aeda5edecf96eca89))
+- Delete an addon's TLS key Secret with its data ([ff297f1](https://github.com/sislelabs/kuso/commit/ff297f1b146422b89170cfd365a48317dc327236))
+- Refuse memory given in thousandths of a byte ([15073f1](https://github.com/sislelabs/kuso/commit/15073f184207364b300c42a1ee2ff3084af76046))
+- Pin that an image GC sawtooth is not a full-disk forecast ([f9aec6a](https://github.com/sislelabs/kuso/commit/f9aec6a2331ad1e1f6268c666d03f4c26591d6b9))
+- Stop leading as soon as the lease names another holder ([7b34ada](https://github.com/sislelabs/kuso/commit/7b34ada02f697dbdddcf59d5f715c3e4a7ac54b4))
+- Take a synced informer's word that an env has no Deployment ([544d662](https://github.com/sislelabs/kuso/commit/544d662ed2cb06052a417da5a205c625e395a15c))
+- Refuse a log search bound that can't be read ([ed5aa46](https://github.com/sislelabs/kuso/commit/ed5aa46f6753320c94f95ae0366266fa0f724319))
+- Send an alert's all-clear to webhooks as alert.resolved ([5eedb77](https://github.com/sislelabs/kuso/commit/5eedb77cfe02b44eda7947837f2a136e32050b93))
+- Scope alert rules to the service and environment they name ([75d919c](https://github.com/sislelabs/kuso/commit/75d919cb4e931c466ddf4cb17fc9c40900b26da0))
+- Give the open http alert test a Prometheus with history ([d0bcd7a](https://github.com/sislelabs/kuso/commit/d0bcd7aa6e64c4e57e50d4a5a9273e883b894711))
+- Keep an http alert open while the few requests left still fail ([4a78d34](https://github.com/sislelabs/kuso/commit/4a78d34a91c694b2fdab1549166ed22499ff3d22))
+- Count only services with traffic as failing in the all-5xx check ([eeabc6f](https://github.com/sislelabs/kuso/commit/eeabc6fb6c80118c4bbc8d5630d46efad89ecc50))
+- Write an environment's first hosts only as they were checked ([73ae98f](https://github.com/sislelabs/kuso/commit/73ae98f4bd830ca79503de87df0e984edcfd81a7))
+- Check an environment's first hosts where the propagation writes them ([34b9458](https://github.com/sislelabs/kuso/commit/34b94582bab9b71bab37cb46383d679ebc563811))
+- Describe what a rename checks and carries ([d843ea6](https://github.com/sislelabs/kuso/commit/d843ea6186fb6dd70d58427aea783cc448d86763))
+- Refuse a cron name that starts with the project name ([495ca21](https://github.com/sislelabs/kuso/commit/495ca21a1163c0c5d50d9beda82d1ed8e7242af3))
+- Leave out only the project's own environment in a host check ([cc58a43](https://github.com/sislelabs/kuso/commit/cc58a43e97155a183951e2ac30ca316378f6584a))
+- Say who still uses a service's address when it is deleted ([eeca074](https://github.com/sislelabs/kuso/commit/eeca07485267ab27552374b5740ea655aa9df47e))
+- Keep a service's change history with it when it is renamed ([c049779](https://github.com/sislelabs/kuso/commit/c0497795c00e5d01ca97fe6f1b2ccf44bce0bda3))
+- Check the hosts a rename or a runtime change hands to an environment ([881bd0b](https://github.com/sislelabs/kuso/commit/881bd0be7fa0139bf724eaeebc0de9bed25c467f))
+- Give rename create's name rules and reserve the API's own project names ([2dac3a4](https://github.com/sislelabs/kuso/commit/2dac3a4e106ee3bbb93399df0228f013b672b40a))
+- Describe force pushes and delete events on deploy hooks ([65c42b7](https://github.com/sislelabs/kuso/commit/65c42b7709c90a26fc2b14046f971ccfa3e7222b))
+- Cancel builds of a branch a deploy hook reports deleted ([f73d35d](https://github.com/sislelabs/kuso/commit/f73d35d712926ce473eec7ad87f6ccc8ed651b26))
+- Fetch a private submodule named in another case than .gitmodules ([6dd2f15](https://github.com/sislelabs/kuso/commit/6dd2f1567aa5f7072452024309457a1da89d3cdf))
+- Test that a branch delete and a PR preview stay in their lane ([41857ae](https://github.com/sislelabs/kuso/commit/41857ae8093232190c8553a11868d59a95ed9826))
+- Sweep only Helm release records of the operator's charts ([08a09f9](https://github.com/sislelabs/kuso/commit/08a09f9c26583ede8d20d18c3d9bdd4295d1dbf2))
+- Clone an http repo over http when its token has no user name ([5324413](https://github.com/sislelabs/kuso/commit/5324413c92ef3b2468ca99560a1a37f2f9ba060c))
+- Retry a PR's reviewer link on its next push ([b89f4ac](https://github.com/sislelabs/kuso/commit/b89f4ace9a3b5e585a3a5f2b0dfefae10a7200a6))
+- Refuse late deploy hook pushes and unflagged force pushes ([e840581](https://github.com/sislelabs/kuso/commit/e840581c711226a28ff25f9556b742b5450d2c5a))
+- Finish the writes of a platform update its leader left half done ([52a88de](https://github.com/sislelabs/kuso/commit/52a88deca5eaca37a8f7f942cd25a12230765c05))
+- Replace at most one HA Redis proxy per addon in five minutes ([0ef018d](https://github.com/sislelabs/kuso/commit/0ef018d831bf9b5aeebdb20bda38ef9da6735ffc))
+- Make a pkg-probe script change restart the probe ([0fed159](https://github.com/sislelabs/kuso/commit/0fed159f67d58b0ead93c8864e421d38d21a6d09))
+- Keep a live run Job's init images across chart updates ([d4a4a4a](https://github.com/sislelabs/kuso/commit/d4a4a4ac72b08fe722129a7635e4e5f34af5098e))
+- Leave a NotReady node schedulable when no other node can take pods ([1e3af73](https://github.com/sislelabs/kuso/commit/1e3af73b098c1a6b9338561bd38edcab5e316d71))
+- Run host updates in an image that has curl and jq ([290e5d3](https://github.com/sislelabs/kuso/commit/290e5d3716a4d984b455e81da4d4108e019e01bb))
+
+### 🐛 Bug Fixes
+- Fix five small CLI messages and refuse node remove SSH flags without a host ([cc937c6](https://github.com/sislelabs/kuso/commit/cc937c65bb40ac62020a83e06ecd56e0e4fc96e5))
+
 ## [0.63.1] — 2026-12-30
 
 ### Other
@@ -2655,14 +2739,6 @@ messages on every release. The format is loosely based on
 ### Other
 - Tell agents which vulnerability findings their repo can fix ([902a9fa](https://github.com/sislelabs/kuso/commit/902a9faa9da4293b9b812dbc10bf4f11bf49f687))
 - Apply OS security updates to nixpacks images ([28cda58](https://github.com/sislelabs/kuso/commit/28cda58d4c14576befcc55dcc32fae2b99fc6830))
-
-## [0.38.0] — 2026-11-09
-
-### Other
-- Create new addons on current majors ([a684b89](https://github.com/sislelabs/kuso/commit/a684b89636c1990d12e0da351f367d26b9e07b1f))
-
-### 🐛 Bug Fixes
-- Fix RabbitMQ crash-looping after a restart and Meilisearch never starting ([7e188c9](https://github.com/sislelabs/kuso/commit/7e188c9ae7e101ab53f972425bab8e77ffd48b91))
 
 
 ---
