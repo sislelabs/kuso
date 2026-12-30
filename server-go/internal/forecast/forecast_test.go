@@ -1,6 +1,7 @@
 package forecast
 
 import (
+	"math"
 	"testing"
 	"time"
 )
@@ -75,6 +76,27 @@ func TestFit_NearlyFlatLineIsQuiet(t *testing.T) {
 		r := Fit(series(now, 8, 24*time.Hour, 24<<20, perStep), 5<<30, now)
 		if r.FullAt != nil || r.Days != -1 {
 			t.Fatalf("perStep=%v fit = %+v", perStep, r)
+		}
+	}
+}
+
+// The kubelet's image GC keeps a node's disk between 80% and 85%: it climbs
+// to the high mark and drops back. Whatever the cycle length and wherever
+// the window starts in it, that must not read as "full within a week".
+func TestFit_ImageGCSawtoothIsNotSoon(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 12, 30, 0, 0, 0, 0, time.UTC)
+	const capacity, step = 100.0, 5 * time.Minute
+	for period := 12 * time.Hour; period <= 30*24*time.Hour; period += 12 * time.Hour {
+		for phase := 0.0; phase < 1; phase += 0.05 {
+			var samples []Sample
+			for at := now.Add(-Window); !at.After(now); at = at.Add(step) {
+				_, frac := math.Modf(float64(at.Sub(now.Add(-Window)))/float64(period) + phase)
+				samples = append(samples, Sample{At: at, Used: 80 + 5*frac})
+			}
+			if r := Fit(samples, capacity, now); r.Soon() {
+				t.Fatalf("period %s phase %.2f: %s", period, phase, r.Text())
+			}
 		}
 	}
 }

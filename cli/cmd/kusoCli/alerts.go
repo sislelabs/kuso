@@ -173,7 +173,8 @@ func buildAlertCreateRequest(o alertCreateOpts) (kusoApi.CreateAlertRequest, err
 	}
 	httpKind := o.kind == "http_5xx_rate" || o.kind == "http_p95_latency"
 	envKind := httpKind || o.kind == "cert_expiry" || o.kind == "dns_mismatch" ||
-		o.kind == "crashloop" || o.kind == "deploy_failed" || o.kind == "healthcheck_failing" || o.kind == "rollout_failing"
+		o.kind == "crashloop" || o.kind == "deploy_failed" || o.kind == "healthcheck_failing" || o.kind == "rollout_failing" ||
+		o.kind == "log_match"
 	switch o.kind {
 	case "log_match":
 		if o.query == "" {
@@ -219,7 +220,7 @@ func buildAlertCreateRequest(o alertCreateOpts) (kusoApi.CreateAlertRequest, err
 		req.ThresholdInt = &n
 	}
 	if o.env != "" && !envKind {
-		return req, fmt.Errorf("--env only applies to http_5xx_rate|http_p95_latency|cert_expiry|dns_mismatch|crashloop|deploy_failed|healthcheck_failing|rollout_failing")
+		return req, fmt.Errorf("--env only applies to log_match|http_5xx_rate|http_p95_latency|cert_expiry|dns_mismatch|crashloop|deploy_failed|healthcheck_failing|rollout_failing")
 	}
 	var err error
 	if req.WindowSeconds, err = parseAlertDuration(o.window); err != nil {
@@ -251,9 +252,11 @@ var alertCreateCmd = &cobra.Command{
 		"  dns_mismatch      none — fires when an env host doesn't resolve to the cluster\n" +
 		"  crashloop         restart count (default 3) with the last restart inside --window; also fires on CrashLoopBackOff\n" +
 		"  deploy_failed     none — fires when a service's newest build or release hook fails\n" +
-		"  healthcheck_failing  minutes the uptime check has been failing (default 5)\n" +
+		"                    (previews and named envs only with --env)\n" +
+		"  healthcheck_failing  minutes the uptime check has been failing (default 5); production only\n" +
 		"  rollout_failing   none — fires while a rollout's new version fails and the previous one still serves\n" +
-		"  log_match         match count; node_cpu|node_mem|node_disk  percent\n\n" +
+		"  log_match         match count, in production's logs unless --env names another env\n" +
+		"  node_cpu|node_mem|node_disk  percent\n\n" +
 		"http_*, cert_expiry, dns_mismatch, crashloop, deploy_failed and\n" +
 		"healthcheck_failing fire once per episode and send a\n" +
 		"resolved notification when the condition clears; --throttle is the\n" +

@@ -63,8 +63,13 @@ const (
 	EventUptimeDown      EventType = "uptime.down"
 	EventUptimeRecovered EventType = "uptime.recovered"
 	EventAlertFired      EventType = "alert.fired"
-	EventBackupOK        EventType = "backup.succeeded"
-	EventBackupFailed    EventType = "backup.failed"
+	// EventAlertResolved is what a webhook receives for an alert's
+	// all-clear. Inside kuso the all-clear stays an alert.fired event with
+	// Extra["state"]="resolved", so it reaches every channel the fire did;
+	// a receiver that pages on type alert.fired must not page again for it.
+	EventAlertResolved EventType = "alert.resolved"
+	EventBackupOK      EventType = "backup.succeeded"
+	EventBackupFailed  EventType = "backup.failed"
 	// Node lifecycle events. Fired by the nodewatch goroutine when a
 	// kube node has been NotReady past the watcher's threshold.
 	// Recovery emits EventNodeRecovered so the operator sees both
@@ -1357,6 +1362,9 @@ func (d *Dispatcher) sendDiscordSync(ctx context.Context, url string, e Event, m
 // sendWebhookSync POSTs the raw event JSON, HMAC-signed when secret is
 // set (see signatureHeaders).
 func (d *Dispatcher) sendWebhookSync(ctx context.Context, url, secret string, e Event) error {
+	if isResolvedAlert(e) {
+		e.Type = EventAlertResolved
+	}
 	return d.postSync(ctx, url, e, signatureHeaders(secret, e))
 }
 

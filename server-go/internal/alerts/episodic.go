@@ -282,6 +282,10 @@ func shortDuration(d time.Duration) string {
 
 // evaluateEpisodic dispatches an episodic rule to its evaluator.
 func (e *Engine) evaluateEpisodic(ctx context.Context, r *db.AlertRule, now time.Time) (finding, error) {
+	r, err := e.withShortService(ctx, r)
+	if err != nil {
+		return finding{}, err
+	}
 	if r.Kind == db.AlertKindHealthcheckFailing {
 		return e.evalHealthcheck(ctx, r, now)
 	}
@@ -348,14 +352,39 @@ func toEnvTarget(k *kube.KusoEnvironment) envTarget {
 	return t
 }
 
-// inScope applies the rule's project/service/env scoping. Service may be
-// stored short ("web") or fully-qualified ("shop-web"); env matches the
-// env label ("production") or the full CR name.
+// withShortService returns r with Service as the service's short name.
+// Rules store it short ("web") or with the project in front ("shop-web"),
+// and a short name may itself start with the project ("shop-api" in shop),
+// so the project's real services decide which one is meant.
+func (e *Engine) withShortService(ctx context.Context, r *db.AlertRule) (*db.AlertRule, error) {
+	short, prefixed := strings.CutPrefix(r.Service, r.Project+"-")
+	if r.Project == "" || !prefixed || short == "" {
+		return r, nil
+	}
+	if e.Kube != nil && e.Kube.Dynamic != nil {
+		svcs, err := e.Kube.ListProjectServices(ctx, "", r.Project)
+		if err != nil {
+			return nil, fmt.Errorf("list services: %w", err)
+		}
+		for i := range svcs {
+			if svcs[i].Name == r.Project+"-"+r.Service {
+				return r, nil
+			}
+		}
+	}
+	scoped := *r
+	scoped.Service = short
+	return &scoped, nil
+}
+
+// inScope applies the rule's project/service/env scoping. r.Service is the
+// short name (withShortService); env matches the env label ("production")
+// or the full CR name.
 func inScope(r *db.AlertRule, t envTarget) bool {
 	if r.Project != "" && t.project != r.Project {
 		return false
 	}
-	if svc := strings.TrimPrefix(r.Service, r.Project+"-"); svc != "" && t.service != svc {
+	if r.Service != "" && t.service != r.Service {
 		return false
 	}
 	if r.Env != "" && t.env != r.Env && t.name != r.Env {
@@ -476,9 +505,19 @@ func (e *Engine) evalHTTP5xx(ctx context.Context, r *db.AlertRule) (finding, err
 	threshold := thresholdFloat(r, default5xxPct)
 	minReq := float64(thresholdInt(r, defaultMinRequests))
 	var f finding
+	var quiet []envTarget
 	for _, t := range envs {
 		n := total[t.name]
-		if n < minReq || n <= 0 {
+		open := slices.Contains(r.FiringTargets, t.name)
+		if n <= 0 {
+			if open {
+				quiet = append(quiet, t)
+			}
+			continue
+		}
+		// The minimum keeps a quiet env from opening on three requests. An
+		// open one is judged on the requests it still gets.
+		if n < minReq && !open {
 			continue
 		}
 		pct := bad[t.name] / n * 100
@@ -487,7 +526,7 @@ func (e *Engine) evalHTTP5xx(ctx context.Context, r *db.AlertRule) (finding, err
 				t.scope(), pct, n, shortDuration(win), threshold))
 		}
 	}
-	if err := e.keepWithoutHistory(ctx, r, envs, &f, secs); err != nil {
+	if err := e.holdQuiet(ctx, quiet, &f, win); err != nil {
 		return finding{}, err
 	}
 	sort.Strings(f.targets)
@@ -516,41 +555,68 @@ func (e *Engine) evalHTTPP95(ctx context.Context, r *db.AlertRule) (finding, err
 	thresholdMs := thresholdFloat(r, defaultP95Ms)
 	minReq := float64(thresholdInt(r, defaultMinRequests))
 	var f finding
+	var quiet []envTarget
 	for _, t := range envs {
 		sec, ok := p95[t.name]
-		if !ok || total[t.name] < minReq || total[t.name] <= 0 {
+		n := total[t.name]
+		open := slices.Contains(r.FiringTargets, t.name)
+		if !ok || n <= 0 {
+			if open {
+				quiet = append(quiet, t)
+			}
+			continue
+		}
+		if n < minReq && !open {
 			continue
 		}
 		if ms := sec * 1000; ms >= thresholdMs {
 			f.add(t.name, fmt.Sprintf("%s: p95 latency %.0fms over %s across %.0f requests (threshold %.0fms)",
-				t.scope(), ms, shortDuration(win), total[t.name], thresholdMs))
+				t.scope(), ms, shortDuration(win), n, thresholdMs))
 		}
 	}
-	if err := e.keepWithoutHistory(ctx, r, envs, &f, secs); err != nil {
+	if err := e.holdQuiet(ctx, quiet, &f, win); err != nil {
 		return finding{}, err
 	}
 	sort.Strings(f.targets)
 	return f, nil
 }
 
-// keepWithoutHistory keeps the envs that are firing in f while Prometheus
-// has nothing from the start of the window: its storage is lost when its pod
-// is replaced, and "no requests" then says nothing about them.
-func (e *Engine) keepWithoutHistory(ctx context.Context, r *db.AlertRule, envs []envTarget, f *finding, secs int) error {
-	var quiet []envTarget
-	for _, t := range envs {
-		if slices.Contains(r.FiringTargets, t.name) && !slices.Contains(f.targets, t.name) {
-			quiet = append(quiet, t)
-		}
-	}
+// quietHold is how long an open http alert stays open without a request:
+// silence does not say the env works again, and an env nobody calls any
+// more should not stay open for good.
+const quietHold = time.Hour
+
+// holdQuiet keeps the open envs that got no request in the window, until
+// they have been silent for quietHold. It also keeps them while Prometheus
+// has nothing from that far back: its storage is lost when its pod is
+// replaced, and "no requests" then says nothing about them.
+func (e *Engine) holdQuiet(ctx context.Context, quiet []envTarget, f *finding, win time.Duration) error {
 	if len(quiet) == 0 {
+		return nil
+	}
+	secs := max(promRangeSeconds(win), int(quietHold.Seconds()))
+	vec, err := e.promVector(ctx, fmt.Sprintf(
+		`sum by (service) (increase(traefik_service_requests_total{service=~"%s"}[%ds]))`, traefikMatcher(quiet), secs))
+	if err != nil {
+		return err
+	}
+	recent := perEnv(quiet, vec, sum)
+	var silent []envTarget
+	for _, t := range quiet {
+		if recent[t.name] > 0 {
+			f.add(t.name, fmt.Sprintf("%s: no requests in the last %s; it was failing when they stopped", t.scope(), shortDuration(win)))
+			continue
+		}
+		silent = append(silent, t)
+	}
+	if len(silent) == 0 {
 		return nil
 	}
 	n, err := e.promScalar(ctx, fmt.Sprintf(`count(up offset %ds)`, secs))
 	if err != nil || n > 0 {
 		return err
 	}
-	for _, t := range quiet {
+	for _, t := range silent {
 		f.add(t.name, t.scope()+": Prometheus was restarted and has no data for the whole window yet")
 	}
 	return nil

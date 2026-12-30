@@ -3,6 +3,7 @@ package alerts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -360,6 +361,54 @@ func TestEvaluateHTTPP95Latency(t *testing.T) {
 	for _, want := range []string{"2500ms", "1000ms", "10m"} {
 		if !strings.Contains(d, want) {
 			t.Errorf("detail %q missing %q", d, want)
+		}
+	}
+}
+
+// An open http alert is judged on the requests the env still gets, however
+// few: under the minimum it stays open while they fail and closes once they
+// pass. With none at all it stays open until the env has been silent for
+// quietHold.
+func TestOpenHTTPAlertBelowMinimumRequests(t *testing.T) {
+	t.Parallel()
+	hour := fmt.Sprintf("[%ds]", int(quietHold.Seconds()))
+	cases := []struct {
+		name    string
+		kind    string
+		answers map[string]map[string]string
+		open    bool
+		want    int
+	}{
+		{"5xx: 12 requests, all failing", db.AlertKindHTTP5xxRate,
+			map[string]map[string]string{reqKey: {webProd: "12"}, reqKey + "&&" + errKey: {webProd: "12"}}, true, 1},
+		{"5xx: 12 requests, all fine", db.AlertKindHTTP5xxRate,
+			map[string]map[string]string{reqKey: {webProd: "12"}, reqKey + "&&" + errKey: {}}, true, 0},
+		{"5xx: 12 failing requests do not open an alert", db.AlertKindHTTP5xxRate,
+			map[string]map[string]string{reqKey: {webProd: "12"}, reqKey + "&&" + errKey: {webProd: "12"}}, false, 0},
+		{"5xx: no requests now, some in the last hour", db.AlertKindHTTP5xxRate,
+			map[string]map[string]string{reqKey: {}, reqKey + "&&" + hour: {webProd: "40"}}, true, 1},
+		{"5xx: no requests for an hour", db.AlertKindHTTP5xxRate,
+			map[string]map[string]string{reqKey: {}}, true, 0},
+		{"p95: 12 slow requests", db.AlertKindHTTPP95Latency,
+			map[string]map[string]string{reqKey: {webProd: "12"}, p95Key: {webProd: "2.5"}}, true, 1},
+		{"p95: 12 fast requests", db.AlertKindHTTPP95Latency,
+			map[string]map[string]string{reqKey: {webProd: "12"}, p95Key: {webProd: "0.1"}}, true, 0},
+		{"p95: 12 slow requests do not open an alert", db.AlertKindHTTPP95Latency,
+			map[string]map[string]string{reqKey: {webProd: "12"}, p95Key: {webProd: "2.5"}}, false, 0},
+		{"p95: no requests now, some in the last hour", db.AlertKindHTTPP95Latency,
+			map[string]map[string]string{reqKey: {}, reqKey + "&&" + hour: {webProd: "40"}, p95Key: {webProd: "NaN"}}, true, 1},
+	}
+	for _, c := range cases {
+		c.answers["count(up offset"] = map[string]string{"": "3"} // Prometheus has history
+		e := testEngine(fakeKube(shopEnvs()...), fakeProm(t, c.answers, nil).URL)
+		r := &db.AlertRule{ID: "r", Kind: c.kind, Project: "shop", Service: "web", Env: "production", WindowSeconds: 300}
+		if c.open {
+			since := time.Now().Add(-12 * time.Minute)
+			r.FiringSince, r.FiringTargets = &since, []string{"shop-web-production"}
+		}
+		f, err := e.evaluateEpisodic(context.Background(), r, time.Now())
+		if err != nil || len(f.targets) != c.want {
+			t.Errorf("%s: targets %v err %v, want %d", c.name, f.targets, err, c.want)
 		}
 	}
 }

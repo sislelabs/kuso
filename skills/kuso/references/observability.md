@@ -7,18 +7,24 @@ adds a rule; `kuso alert list` shows each rule's threshold and whether it is fir
 
 | Kind | `--threshold` means | Notes |
 | --- | --- | --- |
-| `http_5xx_rate` | % of requests that were 5xx (default 5) | `--min-requests` (default 20) skips idle envs |
+| `http_5xx_rate` | % of requests that were 5xx (default 5) | `--min-requests` (default 20) keeps an idle env from opening an alert |
 | `http_p95_latency` | p95 in ms (default 1000) | same `--min-requests` floor; from traefik metrics |
 | `cert_expiry` | days before expiry (default 14) | also fires on a cert-manager Certificate not Ready for 15m+, with its reason |
 | `dns_mismatch` | none | env host doesn't resolve to the cluster's ingress IPs; Cloudflare-proxied hosts are skipped |
 | `crashloop` | restarts (default 3) inside `--window` | also fires on CrashLoopBackOff |
-| `deploy_failed` | none | newest build or release hook failed; with `--env`, the newest one that deploys to that environment |
-| `healthcheck_failing` | minutes the uptime check has failed (default 5) | |
+| `deploy_failed` | none | newest build or release hook of the service failed; builds for a preview or a named env count only with `--env` naming it |
+| `healthcheck_failing` | minutes the uptime check has failed (default 5) | production only: uptime checks cover nothing else |
 | `rollout_failing` | none | the new version fails while the previous one still serves |
-| `log_match` / `node_cpu`, `node_mem`, `node_disk` | match count / percent | shortcuts: `kuso alert add-log-match --query …`, `kuso alert add-node-pressure <cpu/mem/disk>` |
+| `log_match` / `node_cpu`, `node_mem`, `node_disk` | match count / percent | shortcuts: `kuso alert add-log-match --query …`, `kuso alert add-node-pressure <cpu/mem/disk>`; `log_match` counts production's lines unless `--env` names another env |
 
 These fire once when the condition starts and send a `✓ Resolved` card when it
 clears. `--throttle` is the minimum gap between two fires, which damps flapping.
+An open `http_*` alert is judged on whatever requests the env still gets, and stays open
+through up to an hour without any: silence is not a recovery.
+A rule that can't be evaluated, or a `healthcheck_failing` rule with no uptime check to
+read (a worker, an internal service, uptime checks off), shows up as `alert.engine_degraded`.
+A `webhook` channel gets the fire as type `alert.fired` and the all-clear as
+`alert.resolved` (with `extra.state: "resolved"`); subscribing to `alert.fired` covers both.
 New installs get an instance-wide `cert_expiry` rule named "TLS certificates" (14 days).
 If DNS goes through an external load balancer the cluster can't see, set
 `KUSO_INGRESS_IPS` on kuso-server to the public IPs.

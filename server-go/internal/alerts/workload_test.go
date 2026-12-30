@@ -192,6 +192,64 @@ func TestEvalDeployFailed_EnvScope(t *testing.T) {
 	}
 }
 
+// Without an env the rule is about each service's own environment: a
+// preview's build neither opens nor closes it.
+func TestEvalDeployFailed_PreviewBuildsDoNotCount(t *testing.T) {
+	t.Parallel()
+	preview := envObj(envFixture{ns: "kuso", project: "shop", service: "api", env: "preview-pr-7"})
+	base := []runtime.Object{preview, envObj(envFixture{ns: "kuso", project: "shop", service: "api", env: "production"}),
+		crObj("KusoService", "shop-api", map[string]any{"project": "shop"}), crObj("KusoProject", "shop", map[string]any{})}
+	forPreview := map[string]string{builds.AnnPreviewEnv: preview.GetName()}
+	mainFailed := buildObj("m", "main", "failed", wlNow.Add(-2*time.Minute), nil)
+	for name, tc := range map[string]struct {
+		builds []runtime.Object
+		want   string
+	}{
+		"main failed, then a preview built": {[]runtime.Object{mainFailed,
+			buildObj("p", "feature-x", "succeeded", wlNow.Add(-time.Minute), forPreview)}, "shop/api"},
+		"only a preview failed": {[]runtime.Object{buildObj("p", "feature-x", "failed", wlNow.Add(-time.Minute), forPreview)}, ""},
+	} {
+		e := testEngine(fakeKube(append(slices.Clone(base), tc.builds...)...), "")
+		f, err := e.evaluateEpisodic(t.Context(), &db.AlertRule{Kind: db.AlertKindDeployFailed, Project: "shop"}, wlNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(f.targets, ","); got != tc.want {
+			t.Errorf("%s: targets = %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
+// A rule may store its service with the project in front ("shop-api" for
+// api), and a service's own name may start with the project. The project's
+// services say which one the rule means.
+func TestRuleOnServiceNamedAfterItsProject(t *testing.T) {
+	t.Parallel()
+	svc := func(short string) []runtime.Object {
+		b := crObj("KusoBuild", "b-"+short, map[string]any{"project": "shop", "service": "shop-" + short, "branch": "main"})
+		b.SetAnnotations(map[string]string{annBuildPhase: "failed", annBuildCompletedAt: wlNow.Add(-time.Minute).Format(time.RFC3339)})
+		return []runtime.Object{b, crObj("KusoService", "shop-"+short, map[string]any{"project": "shop"}),
+			envObj(envFixture{ns: "kuso", project: "shop", service: short, env: "production"})}
+	}
+	proj := crObj("KusoProject", "shop", map[string]any{})
+	r := &db.AlertRule{Kind: db.AlertKindDeployFailed, Project: "shop", Service: "shop-api"}
+	for name, tc := range map[string]struct {
+		objs []runtime.Object
+		want string
+	}{
+		"both api and shop-api exist": {append(svc("api"), svc("shop-api")...), "shop/shop-api"},
+		"only api exists":             {svc("api"), "shop/api"},
+	} {
+		f, err := testEngine(fakeKube(append(tc.objs, proj)...), "").evaluateEpisodic(t.Context(), r, wlNow)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := strings.Join(f.targets, ","); got != tc.want {
+			t.Errorf("%s: targets = %q, want %q", name, got, tc.want)
+		}
+	}
+}
+
 func TestRolloutFailingFinding(t *testing.T) {
 	t.Parallel()
 	pod := func(name, hash string, age time.Duration, ready bool, restarts int32) *corev1.Pod {

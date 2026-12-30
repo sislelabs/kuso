@@ -112,6 +112,8 @@ type Engine struct {
 	openEventsFn func(ctx context.Context) ([]db.NotificationEvent, error)
 	// promScalarFn is a test seam for promScalar; nil queries Prometheus.
 	promScalarFn func(ctx context.Context, q string) (float64, error)
+	// promVectorFn is the same seam for the per-service rates.
+	promVectorFn func(ctx context.Context, q string) (map[string]float64, error)
 }
 
 func (e *Engine) emit(ev notify.Event) {
@@ -358,15 +360,17 @@ func (e *Engine) evaluate(ctx context.Context, r *db.AlertRule, now time.Time) (
 		}
 		ctxQ, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
-		// LogLine.service stores the FQ form (logship reads the
-		// pod label which the chart stamps as `<project>-<service>`).
-		// Rule rows carry the short form; prefix it before the
-		// query lands so the WHERE matches.
+		r, err := e.withShortService(ctx, r)
+		if err != nil {
+			return false, "", err
+		}
+		// LogLine.service is the service CR's name, "<project>-<service>".
 		svc := r.Service
-		if svc != "" && !strings.HasPrefix(svc, r.Project+"-") {
+		if svc != "" {
 			svc = r.Project + "-" + svc
 		}
-		n, err := e.LogDB.CountLogMatches(ctxQ, r.Project, svc, r.Query, since)
+		env := logRuleEnv(r)
+		n, err := e.LogDB.CountLogMatches(ctxQ, r.Project, svc, env, r.Query, since)
 		if err != nil {
 			return false, "", err
 		}
@@ -377,8 +381,8 @@ func (e *Engine) evaluate(ctx context.Context, r *db.AlertRule, now time.Time) (
 		if db.LogCountCapped(n) {
 			count += "+"
 		}
-		body := fmt.Sprintf("`%s` matched %s times in %s on %s/%s",
-			summary(r.Query, 80), count, window, r.Project, r.Service)
+		body := fmt.Sprintf("`%s` matched %s times in %s on %s (%s)",
+			summary(r.Query, 80), count, window, strings.TrimSuffix(r.Project+"/"+r.Service, "/"), env)
 		return true, body, nil
 	case db.AlertKindNodeCPU, db.AlertKindNodeMem, db.AlertKindNodeDisk:
 		threshold := 80.0
@@ -388,6 +392,18 @@ func (e *Engine) evaluate(ctx context.Context, r *db.AlertRule, now time.Time) (
 		return e.evaluateNode(ctx, r.Kind, threshold)
 	}
 	return false, "", fmt.Errorf("unknown alert kind: %s", r.Kind)
+}
+
+const productionEnv = "production"
+
+// logRuleEnv is the environment a log_match rule counts lines of. Without
+// one it is production: a preview or staging that logs the phrase is not
+// what the rule's owner asked to be paged for.
+func logRuleEnv(r *db.AlertRule) string {
+	if r.Env != "" {
+		return r.Env
+	}
+	return productionEnv
 }
 
 func (e *Engine) evaluateNode(ctx context.Context, kind string, threshold float64) (bool, string, error) {

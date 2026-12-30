@@ -464,7 +464,8 @@ func logSearchTerms(req SearchLogsRequest) ([]string, error) {
 }
 
 // CountLogMatches is the alert-rule helper: how many matches in a
-// given window, capped at logCountCap. Empty query counts every line.
+// given window, capped at logCountCap. Empty query counts every line;
+// empty project, service or env (the env group, as stored) does not filter.
 //
 // Window safety: even if the alert rule says "last 7 days" we cap
 // the actual scan at 24h. Anything wider would be a sequential scan
@@ -472,7 +473,7 @@ func logSearchTerms(req SearchLogsRequest) ([]string, error) {
 // a window are almost always a mistake — they make every tick a
 // big query and the alerted-condition only ever resolves on rule
 // edit. Operators who really need long windows should pre-aggregate.
-func (d *LogDB) CountLogMatches(ctx context.Context, project, service, query string, since time.Time) (int, error) {
+func (d *LogDB) CountLogMatches(ctx context.Context, project, service, env, query string, since time.Time) (int, error) {
 	q := strings.TrimSpace(query)
 	const maxWindow = 24 * time.Hour
 	cutoff := time.Now().Add(-maxWindow)
@@ -497,6 +498,17 @@ func (d *LogDB) CountLogMatches(ctx context.Context, project, service, query str
 		p++
 		fmt.Fprintf(&sqlStr, ` AND service = $%d`, p)
 		args = append(args, service)
+	}
+	if env != "" {
+		p++
+		fmt.Fprintf(&sqlStr, ` AND (env = $%d`, p)
+		args = append(args, env)
+		// An env from before the env label is a production one, and its
+		// lines are stored without an env.
+		if env == "production" {
+			sqlStr.WriteString(` OR env = ''`)
+		}
+		sqlStr.WriteString(`)`)
 	}
 	if !since.IsZero() {
 		p++

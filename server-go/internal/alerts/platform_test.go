@@ -3,6 +3,7 @@ package alerts
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -19,8 +20,29 @@ type scriptedProm struct {
 	// tick; a missing entry reads as no traffic and no steady history.
 	quiet, steady []float64
 	i             int
-	// active / failing answer the all-5xx check's two queries.
-	active, failing float64
+	// rates / bad answer the all-5xx check: each service's request rate
+	// and its 5xx rate.
+	rates, bad map[string]float64
+}
+
+func (s *scriptedProm) vector(_ context.Context, q string) (map[string]float64, error) {
+	if q == service5xxRateQuery {
+		return s.bad, nil
+	}
+	return s.rates, nil
+}
+
+// failingServices is n busy services, the first `failing` of them all 5xx.
+func failingServices(n, failing int) (rates, bad map[string]float64) {
+	rates, bad = map[string]float64{}, map[string]float64{}
+	for i := range n {
+		svc := fmt.Sprintf("svc-%d", i)
+		rates[svc] = 1
+		if i < failing {
+			bad[svc] = 1
+		}
+	}
+	return rates, bad
 }
 
 func (s *scriptedProm) next(_ context.Context, q string) (float64, error) {
@@ -32,10 +54,6 @@ func (s *scriptedProm) next(_ context.Context, q string) (float64, error) {
 		return 0
 	}
 	switch q {
-	case activeServicesQuery:
-		return s.active, nil
-	case failingServicesQuery:
-		return s.failing, nil
 	case quietQuery:
 		return at(s.quiet), nil
 	case steadyQuery:
@@ -55,6 +73,7 @@ func (s *scriptedProm) next(_ context.Context, q string) (float64, error) {
 func newPlatformEngine(p *scriptedProm, got *[]notify.Event) *Engine {
 	e := New(nil, nil, nil, nil, slogDiscard())
 	e.promScalarFn = p.next
+	e.promVectorFn = p.vector
 	e.emitFn = func(ev notify.Event) { *got = append(*got, ev) }
 	return e
 }
@@ -167,13 +186,14 @@ func TestPlatformUndeliveredPageRetries(t *testing.T) {
 func TestPlatformAll5xx(t *testing.T) {
 	t.Parallel()
 	var got []notify.Event
-	p := &scriptedProm{vals: []float64{5, 5, 5, 5, 5, 5, 5}, active: 1, failing: 1}
+	p := &scriptedProm{vals: []float64{5, 5, 5, 5, 5, 5, 5}}
+	p.rates, p.bad = failingServices(1, 1)
 	e := newPlatformEngine(p, &got)
 	runTicks(e, 4)
 	if len(got) != 0 {
 		t.Fatalf("one failing service paged: %v", got)
 	}
-	p.active, p.failing = 3, 3
+	p.rates, p.bad = failingServices(3, 3)
 	runTicks(e, 2)
 	if len(got) != 0 {
 		t.Fatalf("paged before %d ticks", all5xxTicks)
@@ -182,10 +202,25 @@ func TestPlatformAll5xx(t *testing.T) {
 	if n := countType(got, notify.EventIngressDown); n != 1 {
 		t.Fatalf("ingress.down count = %d, want 1", n)
 	}
-	p.failing = 1
+	p.rates, p.bad = failingServices(3, 1)
 	runTicks(e, 1)
 	if n := countType(got, notify.EventPlatformRecovered); n != 1 {
 		t.Fatalf("recovered count = %d, want 1", n)
+	}
+}
+
+// Idle services that failed their few requests are not services with
+// traffic: two busy healthy ones next to them must not page.
+func TestPlatformAll5xxIgnoresIdleFailingServices(t *testing.T) {
+	t.Parallel()
+	var got []notify.Event
+	p := &scriptedProm{vals: []float64{5, 5, 5, 5, 5}}
+	p.rates = map[string]float64{"shop-web": 1, "shop-api": 1, "shop-web-pr-7": 0.0067, "shop-api-pr-7": 0.0067}
+	p.bad = map[string]float64{"shop-web-pr-7": 0.0067, "shop-api-pr-7": 0.0067}
+	e := newPlatformEngine(p, &got)
+	runTicks(e, 5)
+	if n := countType(got, notify.EventIngressDown); n != 0 {
+		t.Fatalf("ingress.down paged %d times while both busy services answer 200", n)
 	}
 }
 
@@ -273,7 +308,9 @@ func TestPlatformFailingRuleEmitsOnce(t *testing.T) {
 func TestPlatform_ResumesOpenAlertsAfterRestart(t *testing.T) {
 	t.Parallel()
 	var got []notify.Event
-	e := newPlatformEngine(&scriptedProm{vals: []float64{5}, active: 3, failing: 0}, &got)
+	p := &scriptedProm{vals: []float64{5}}
+	p.rates, p.bad = failingServices(3, 0)
+	e := newPlatformEngine(p, &got)
 	reads := 0
 	e.openEventsFn = func(context.Context) ([]db.NotificationEvent, error) {
 		reads++

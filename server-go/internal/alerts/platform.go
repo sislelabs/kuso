@@ -57,12 +57,16 @@ const (
 	// steadyMinMinutes of the ~30 sampled minutes must have had traffic.
 	steadyMinMinutes = 27
 
-	// activeServicesQuery / failingServicesQuery count Traefik services
-	// with traffic, and those where most of it is 5xx. When every active
-	// service is failing the cause is shared (Traefik, its middleware,
+	// serviceRateQuery / service5xxRateQuery are each Traefik service's
+	// request rate and its 5xx rate. When every service with traffic
+	// answers mostly 5xx the cause is shared (Traefik, its middleware,
 	// the network to the pods), not one app.
-	activeServicesQuery  = `count(sum by (service) (rate(traefik_service_requests_total[5m])) > 0.01)`
-	failingServicesQuery = `count((sum by (service) (rate(traefik_service_requests_total{code=~"5.."}[5m])) / sum by (service) (rate(traefik_service_requests_total[5m]))) > 0.5)`
+	serviceRateQuery    = `sum by (service) (rate(traefik_service_requests_total[5m]))`
+	service5xxRateQuery = `sum by (service) (rate(traefik_service_requests_total{code=~"5.."}[5m]))`
+	// activeServiceRate (req/s) is what counts as a service with traffic.
+	// A preview that failed its two requests of the hour is neither
+	// active nor failing.
+	activeServiceRate = 0.01
 	// all5xxMinServices: one app throwing 5xx is that app's problem.
 	all5xxMinServices = 2
 	all5xxTicks       = 3
@@ -223,6 +227,13 @@ func (e *Engine) promScalar(ctx context.Context, q string) (float64, error) {
 	return total, nil
 }
 
+func (e *Engine) promServiceRates(ctx context.Context, q string) (map[string]float64, error) {
+	if e.promVectorFn != nil {
+		return e.promVectorFn(ctx, q)
+	}
+	return e.promVector(ctx, q)
+}
+
 // platformTick runs the built-in checks once. Called from Run after the
 // rule tick; never concurrently with itself. Every state flip happens
 // only after its event was delivered, so a failed send (control-plane
@@ -289,11 +300,21 @@ func (e *Engine) trafficStoppedTick(ctx context.Context, now time.Time) {
 // answered mostly 5xx for all5xxTicks ticks in a row.
 func (e *Engine) all5xxTick(ctx context.Context, now time.Time) {
 	qctx, cancel := context.WithTimeout(ctx, 10*time.Second)
-	active, aerr := e.promScalar(qctx, activeServicesQuery)
-	failing, ferr := e.promScalar(qctx, failingServicesQuery)
+	total, aerr := e.promServiceRates(qctx, serviceRateQuery)
+	bad, ferr := e.promServiceRates(qctx, service5xxRateQuery)
 	cancel()
 	if aerr != nil || ferr != nil {
 		return // unknown this tick
+	}
+	active, failing := 0, 0
+	for svc, rate := range total {
+		if rate <= activeServiceRate {
+			continue
+		}
+		active++
+		if bad[svc]/rate > 0.5 {
+			failing++
+		}
 	}
 	st := &e.platform
 	if active >= all5xxMinServices && failing >= active {
@@ -301,7 +322,7 @@ func (e *Engine) all5xxTick(ctx context.Context, now time.Time) {
 		if st.all5xxStreak >= all5xxTicks && !st.all5xxDown &&
 			e.emitDurable(notify.IngressDown("5xx on every host",
 				fmt.Sprintf("All %d services with traffic have answered mostly 5xx for %d minutes. The cause is shared: Traefik, a middleware, or the network to the pods.",
-					int(active), st.all5xxStreak))) {
+					active, st.all5xxStreak))) {
 			st.all5xxDown = true
 			st.all5xxAt = now.Add(-all5xxFor)
 		}
