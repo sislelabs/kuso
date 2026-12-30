@@ -292,6 +292,41 @@ func TestDeliver_NextLeaderFinishesAnInterruptedUpdate(t *testing.T) {
 	}
 }
 
+// A change to the config alone restarts the Deployment with an annotation
+// no manifest carries. A leader that went away after writing the ConfigMap
+// left nothing for the next plan to notice, and the old config kept running.
+func TestDeliver_NextLeaderRestartsAfterAConfigOnlyUpdateWasCutOff(t *testing.T) {
+	cs, d := install(t, parse(t, appV1))
+	d.shipped = parse(t, strings.ReplaceAll(appV1, "old: true", "old: false"))
+	const restarted = "kubectl.kubernetes.io/restartedAt"
+	gone := true
+	// The fake client writes a dry run; a real API server doesn't.
+	cs.PrependReactor("patch", "*", func(a k8stesting.Action) (bool, runtime.Object, error) {
+		if len(a.(k8stesting.PatchActionImpl).PatchOptions.DryRun) > 0 {
+			return true, nil, nil
+		}
+		if gone && a.GetResource().Resource == "deployments" {
+			panic("the leader is gone")
+		}
+		return false, nil, nil
+	})
+	func() {
+		defer func() { _ = recover() }()
+		_, _ = d.Pass(context.Background())
+	}()
+	if !strings.Contains(config(t, cs), "old: false") || app(t, cs).Spec.Template.Annotations[restarted] != "" {
+		t.Fatal("want the update cut off between the ConfigMap and the Deployment")
+	}
+	gone = false
+	pass(t, d)
+	if app(t, cs).Spec.Template.Annotations[restarted] == "" {
+		t.Error("the Deployment was never restarted, so it still runs the old config")
+	}
+	if u := stateOf(t, d); u.state != StateCurrent {
+		t.Errorf("state = %s %q", u.state, u.detail)
+	}
+}
+
 func TestDeliver_WhenNotTo(t *testing.T) {
 	for name, setup := range map[string]func(*fake.Clientset, *Deliverer){
 		"switched off": func(*fake.Clientset, *Deliverer) { t.Setenv(disabledEnv, "1") },

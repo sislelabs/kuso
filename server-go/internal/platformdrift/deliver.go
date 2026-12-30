@@ -352,6 +352,9 @@ func (d *Deliverer) recover(ctx context.Context) error {
 			continue
 		}
 		d.Logger.Info("platform manifests: finishing an interrupted update", "object", strings.Replace(key, ".", "/", 1))
+		if err := d.redo(ctx, rec); err != nil {
+			return fmt.Errorf("finish %s: %w", key, err)
+		}
 		if err := d.finish(ctx, key, rec); err != nil {
 			return fmt.Errorf("finish %s: %w", key, err)
 		}
@@ -409,28 +412,51 @@ func (d *Deliverer) dropAnswers(ctx context.Context, u *unit) error {
 // keeps their value.
 func (d *Deliverer) undo(ctx context.Context, rec record) error {
 	for i := len(rec.Changes) - 1; i >= 0; i-- {
-		c := rec.Changes[i]
-		before, err := unpack(c.Before)
-		if err != nil {
-			return err
-		}
-		after, err := unpack(c.After)
-		if err != nil {
-			return err
-		}
-		err = kube.RetryOnConflict(kube.DefaultBackoff, func() error {
-			live, err := getObject(ctx, d.Kube, d.Namespace, c.Kind, c.Name)
-			if err != nil {
-				return err
-			}
-			g := &merger{trust: baseShipped, undo: true}
-			return d.patch(ctx, c.Kind, c.Name, live, mergeObject(g, after, live, before))
-		})
-		if err != nil && !apierrors.IsNotFound(err) {
-			return fmt.Errorf("put back %s/%s: %w", c.Kind, c.Name, err)
+		if err := d.move(ctx, rec.Changes[i], true); err != nil {
+			return fmt.Errorf("put back %s/%s: %w", rec.Changes[i].Kind, rec.Changes[i].Name, err)
 		}
 	}
 	return nil
+}
+
+// redo writes what a delivery had not written yet when its leader went away
+// between two objects. A restart for a changed config is in no manifest, so
+// the next plan would not see it missing.
+func (d *Deliverer) redo(ctx context.Context, rec record) error {
+	for _, c := range rec.Changes {
+		if err := d.move(ctx, c, false); err != nil {
+			return fmt.Errorf("write %s/%s: %w", c.Kind, c.Name, err)
+		}
+	}
+	return nil
+}
+
+// move takes one recorded change back to its state before, or on to the
+// one after. A field changed since stays as it is.
+func (d *Deliverer) move(ctx context.Context, c change, back bool) error {
+	from, err := unpack(c.Before)
+	if err != nil {
+		return err
+	}
+	to, err := unpack(c.After)
+	if err != nil {
+		return err
+	}
+	if back {
+		from, to = to, from
+	}
+	err = kube.RetryOnConflict(kube.DefaultBackoff, func() error {
+		live, err := getObject(ctx, d.Kube, d.Namespace, c.Kind, c.Name)
+		if err != nil {
+			return err
+		}
+		g := &merger{trust: baseShipped, undo: true}
+		return d.patch(ctx, c.Kind, c.Name, live, mergeObject(g, from, live, to))
+	})
+	if apierrors.IsNotFound(err) {
+		return nil
+	}
+	return err
 }
 
 func (d *Deliverer) create(ctx context.Context, o *object) error {
