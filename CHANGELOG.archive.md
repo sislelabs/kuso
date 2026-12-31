@@ -2,6 +2,12 @@
 
 Older release entries split out of the main CHANGELOG.md once it grew past 50 releases. Promoted out of the main file release-by-release.
 
+## [0.38.1] — 2026-11-09
+
+### Other
+- Tell agents which vulnerability findings their repo can fix ([120ccbb](https://github.com/sislelabs/kuso/commit/120ccbbcec4b9a8f0dc46d51bb9fd9363ff86797))
+- Apply OS security updates to nixpacks images ([1496d1b](https://github.com/sislelabs/kuso/commit/1496d1b09f6ccab7be54a4e1f53da8b8dd075db2))
+
 ## [0.38.0] — 2026-11-09
 
 ### Other
@@ -1386,8 +1392,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 
 ## [0.22.3] — 2026-07-30
 
-### Other
-
 ### 🐛 Bug Fixes
 - Fix(previews): correct the reviewer PR comment — real version, no fake preview, no ops-domain leak ([66f3f15](https://github.com/sislelabs/kuso/commit/66f3f153023daaedac160a0cb8523054fb08af74))
 
@@ -1516,8 +1520,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 - Fix(env): release-review highs — clone secret survives churn + no silent delete ([dfad935](https://github.com/sislelabs/kuso/commit/dfad935eb6343d104d223efaa83724e794012dfe))
 - Fix(env): enrich GET /env with managed-secret keys + nil-safe guard ([f5ac36b](https://github.com/sislelabs/kuso/commit/f5ac36bd8512550b2dea94bd93605861dc3d8690))
 - Fix(env-group): clone carries the service's own managed secrets ([453b28d](https://github.com/sislelabs/kuso/commit/453b28dcbe92ccffa141604176a1dc7dfde85d8b))
-
-### 📝 Docs
 
 ## [0.21.0] — 2026-07-23
 
@@ -2013,8 +2015,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 ### 🐛 Bug Fixes
 - Fix(cli): don't dump usage (or double-print) on runtime errors (#6) ([9a167fd](https://github.com/sislelabs/kuso/commit/9a167fd82025a035903f94e30e020af6cc5db023))
 
-### 📝 Docs
-
 ## [0.18.76] — 2026-06-22
 
 ### ✨ Features
@@ -2179,8 +2179,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 ### ✨ Features
 - Feat(addons): data browser/editor on the postgres SQL tab ([84e2e8c](https://github.com/sislelabs/kuso/commit/84e2e8c35fb3d027413268b522ea3114705617d7))
 
-### 📝 Docs
-
 ## [0.18.52] — 2026-06-10
 
 ### 🐛 Bug Fixes
@@ -2243,8 +2241,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 ### 🐛 Bug Fixes
 - Fix(builds): nixpacks build-env values with spaces no longer break the build ([54bb12b](https://github.com/sislelabs/kuso/commit/54bb12be00cc303134178c80adc1d9be3adf742f))
 
-### 📝 Docs
-
 ## [0.18.31] — 2026-06-04
 
 ### 🐛 Bug Fixes
@@ -2254,8 +2250,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 
 ### 🐛 Bug Fixes
 - Fix(builds): don't inject NODE_ENV (and runtime-only keys) into the build ([aff735b](https://github.com/sislelabs/kuso/commit/aff735b13e2e11378025896f1b2e9fbb0fd95e41))
-
-### 📝 Docs
 
 ## [0.18.29] — 2026-06-04
 
@@ -2272,8 +2266,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 ### 🐛 Bug Fixes
 - Fix(ui): project card domain falls back to detected frontend's default host ([8b7c893](https://github.com/sislelabs/kuso/commit/8b7c8938450c2ffdd590b9ee89c0d5113bcf9072))
 
-### 📝 Docs
-
 ## [0.18.26] — 2026-06-04
 
 ### 🐛 Bug Fixes
@@ -2284,14 +2276,10 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 ### 🐛 Bug Fixes
 - Fix(env): stale unresolved ${{ }} literal is not a per-env override ([a0f5954](https://github.com/sislelabs/kuso/commit/a0f5954bab7da4f87d9e9d0565ecb86dd5d4a200))
 
-### 📝 Docs
-
 ## [0.18.24] — 2026-06-04
 
 ### 🐛 Bug Fixes
 - Fix(apply): resolve ${{ addon.KEY }} refs in pending mode (kuso apply) ([695cfad](https://github.com/sislelabs/kuso/commit/695cfad5cda67bf1c0a4a591394886be6fa52ecc))
-
-### 📝 Docs
 
 ## [0.18.23] — 2026-06-04
 
@@ -2317,8 +2305,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 
 ### ✨ Features
 - Feat(builds): build-time env injection (resolve service env → bake into image) ([27290cd](https://github.com/sislelabs/kuso/commit/27290cdcff7b7e62fc3ec98f38f2595274886d1d))
-
-### 📝 Docs
 
 ### 🧹 Chores
 - Chore: gitignore migration/ workdir (holds plaintext secrets) ([3d5bf23](https://github.com/sislelabs/kuso/commit/3d5bf23074d430c00d0bba29b5bb626179ac8e5f))
@@ -2363,8 +2349,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 ### 🐛 Bug Fixes
 - Fix(previews): run migrations after the seed, not at build-promote ([96e9856](https://github.com/sislelabs/kuso/commit/96e985631c06f7c22be73ac4664034114ed771b0))
 
-### 📝 Docs
-
 ## [0.18.9] — 2026-06-02
 
 ### ✨ Features
@@ -2372,8 +2356,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 
 ### 🐛 Bug Fixes
 - Fix(canvas): show only the env's DB, not both shared + per-PR clone ([d8aae62](https://github.com/sislelabs/kuso/commit/d8aae62db662ed0f9b7889f582daff183617b0b6))
-
-### 📝 Docs
 
 ## [0.18.8] — 2026-06-02
 
@@ -2396,8 +2378,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 
 ### 🐛 Bug Fixes
 - Fix(pkg-updates): reboot path left node cordoned (post-reboot Job re-run) ([dd98641](https://github.com/sislelabs/kuso/commit/dd98641818f98d228d0f26b90641437b2d9b34b1))
-
-### 📝 Docs
 
 ### 🧪 Tests
 - Test(ha): chart-render assertions for spreadPolicy ([2d591b3](https://github.com/sislelabs/kuso/commit/2d591b3775269572b3ee907184931a6a8b0b2485))
@@ -2509,8 +2489,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 ### 🐛 Bug Fixes
 - Fix(authz): instance-addon picker gate — addons:write → authenticated ([41df890](https://github.com/sislelabs/kuso/commit/41df8906b345182a521187f0322429e7c914e3e2))
 - Fix(authz): close role-v2 client + stale-gate gaps from code review ([41e5e50](https://github.com/sislelabs/kuso/commit/41e5e50f42c71c5fdd76dfa164e17117a9093b1e))
-
-### 📝 Docs
 
 ## [0.17.27] — 2026-05-30
 
@@ -2883,8 +2861,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 - Fix(addons): refreshEnvSecrets accepts explicit conn secrets ([e620f53](https://github.com/sislelabs/kuso/commit/e620f5395afb0cb16dac9f67f7697ce1843bd0c9))
 - Fix(canvas): draw service→service edges for in-cluster DNS refs ([43cc05f](https://github.com/sislelabs/kuso/commit/43cc05fadbde7d1044ecc7dcdd844d38a65f8544))
 
-### 📝 Docs
-
 ### 🧹 Chores
 - Chore: archive older changelog entries ([42f06f4](https://github.com/sislelabs/kuso/commit/42f06f49a3630f0bae6660c9dcda5d43af1ee148))
 
@@ -2925,8 +2901,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 ### 🐛 Bug Fixes
 - Fix(addons): keep per-service and per-env secrets in envFromSecrets fan-out ([6c71c3a](https://github.com/sislelabs/kuso/commit/6c71c3a8e4c93efbc01099038ce1e32bf0966af4))
 
-### 📝 Docs
-
 ### 🔨 Refactors
 - Refactor(secrets): delegate Name to kube secret-name helpers ([3f3a158](https://github.com/sislelabs/kuso/commit/3f3a158700ec6fd1739b86367a004e3b2bc4bf26))
 
@@ -2944,8 +2918,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 
 ### 🐛 Bug Fixes
 - Fix(addons): keep shared secrets in envFromSecrets fan-out ([d7737d5](https://github.com/sislelabs/kuso/commit/d7737d5fbff343128bcaa889af96903c554bf04e))
-
-### 📝 Docs
 
 ### 🔨 Refactors
 - Refactor(github): build preview envFromSecrets via kube.SharedSecretNames ([a3b333c](https://github.com/sislelabs/kuso/commit/a3b333c413bef64f2ff7295843a8ac0ff71548d6))
@@ -2967,8 +2939,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 - Feat(services): wire PrivateEgress through PatchService and env creation ([f745593](https://github.com/sislelabs/kuso/commit/f745593e3ac4c72bd4b3562d5be678e234ba1f8f))
 - Feat(propagate): mirror PrivateEgress onto env CRs ([098e6d2](https://github.com/sislelabs/kuso/commit/098e6d25f3194dcc1b3ddf6728f01f1a2295cb87))
 - Feat(types): add PrivateEgress to KusoService and KusoEnvironment specs ([211a381](https://github.com/sislelabs/kuso/commit/211a38123ce00a5f42b530d630cbc8ed9179b1ec))
-
-### 📝 Docs
 
 ### 🧪 Tests
 - Test(chart): cover public-egress label in kusoenvironment render ([1fa6f2d](https://github.com/sislelabs/kuso/commit/1fa6f2dea5e53ace64ba5b007d92244796e46313))

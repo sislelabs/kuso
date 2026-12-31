@@ -13,7 +13,7 @@ import (
 // hack/release.sh rewrites this line to the release's tag@digest on every
 // ship (and the kusoaddon chart's default to match). The moving :latest
 // tag is only the value in an unreleased tree.
-const DefaultImage = "ghcr.io/sislelabs/kuso-backup:v0.64.0@sha256:ecb0afcc9ef83831c79b7328bea51576e43e1ef4490b877b53383b719fcef791"
+const DefaultImage = "ghcr.io/sislelabs/kuso-backup:v0.64.1@sha256:1dbb6125c2e1eda1d8513d299daf89a6390fd3b2a83b021ed4252e81e1645b01"
 
 // Image is DefaultImage unless KUSO_BACKUP_IMAGE overrides it (dev
 // clusters testing an unreleased build/backup).

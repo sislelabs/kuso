@@ -19,6 +19,15 @@ messages on every release. The format is loosely based on
 > --cascade=orphan` (pods + PVCs survive) before the operator recreates the
 > clean StatefulSet. See `memory/addon-vct-annotation-breaks-helm-upgrades.md`.
 
+## [0.64.1] — 2026-12-31
+
+### Other
+- Alert on server disks only when cleanup can't keep up, link sites in push cards ([7bac4fd](https://github.com/sislelabs/kuso/commit/7bac4fd8fe0b3fd6692c37509bd1671b497a3749))
+- Point changelog links at the rewritten commits ([e420fdf](https://github.com/sislelabs/kuso/commit/e420fdf00fc1dbb5931b520558b68a1bd27038f8))
+
+### 🧹 Chores
+- Remove personal and project names from docs, code and tests ([dbda8af](https://github.com/sislelabs/kuso/commit/dbda8af060da44a85934a7d51848210fd8f5033d))
+
 ## [0.64.0] — 2026-12-30
 
 ### Other
@@ -2732,12 +2741,6 @@ messages on every release. The format is loosely based on
 - Add kuso alert edit to change a rule in place ([4c4fb7d](https://github.com/sislelabs/kuso/commit/4c4fb7dc44feed0a181a9ebea1209fb1315d443d))
 - Add kuso domains status for per-host DNS and certificate state ([dba1741](https://github.com/sislelabs/kuso/commit/dba17416f3ca9438208573d6676371477e35ea4b))
 - Add service crash, events, health-check, image and branch commands ([3016d74](https://github.com/sislelabs/kuso/commit/3016d7471ca73a2527d0629c0b7f7147d6701ca1))
-
-## [0.38.1] — 2026-11-09
-
-### Other
-- Tell agents which vulnerability findings their repo can fix ([120ccbb](https://github.com/sislelabs/kuso/commit/120ccbbcec4b9a8f0dc46d51bb9fd9363ff86797))
-- Apply OS security updates to nixpacks images ([1496d1b](https://github.com/sislelabs/kuso/commit/1496d1b09f6ccab7be54a4e1f53da8b8dd075db2))
 
 
 ---
