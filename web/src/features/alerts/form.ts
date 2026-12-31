@@ -113,11 +113,11 @@ export const ALERT_KINDS: Record<AlertKind, KindMeta> = {
   node_disk: {
     label: "Node disk",
     group: "Nodes",
-    threshold: { label: "Threshold (%)", field: "thresholdFloat", placeholder: "85" },
+    threshold: { label: "Threshold (%)", field: "thresholdFloat", placeholder: "90" },
     minRequests: false,
     window: true,
     scope: "none",
-    help: "Any node's disk usage above the threshold.",
+    help: "Any node's disk usage above the threshold. kuso cleans up unused images from 85% and already alerts when that isn't enough.",
   },
 };
 

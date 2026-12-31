@@ -31,11 +31,11 @@ func TestVolumesAndNodes_GroupAndFit(t *testing.T) {
 		t.Fatal("13 days is not within the alert window")
 	}
 	ns := Nodes(nodes, now)
-	if len(ns) != 1 || ns[0].Disk.Days != 8 || ns[0].Memory.FullAt != nil {
-		t.Fatalf("nodes = %+v", ns)
+	if len(ns) != 1 || ns[0].Disk.Used != 84<<30 || ns[0].Disk.FullAt != nil || ns[0].Disk.Soon() || ns[0].Memory.FullAt != nil {
+		t.Fatalf("nodes = %+v, want disk use without a full date", ns)
 	}
-	ns[0].Disk.Days = 7
-	if !ns[0].Disk.Soon() {
+	vs[0].Days = 7
+	if !vs[0].Soon() {
 		t.Fatal("7 days must alert")
 	}
 }

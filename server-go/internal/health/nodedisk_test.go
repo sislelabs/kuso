@@ -26,7 +26,7 @@ func TestNodeDiskFillAlert(t *testing.T) {
 	w := New(&kube.Client{Clientset: cs}, testNS, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	var events []notify.Event
 	w.emit = func(e notify.Event) { events = append(events, e) }
-	usedPct := int64(90)
+	usedPct := int64(93)
 	w.nodeDisks = func(context.Context, []*corev1.Node) map[string]kube.NodeFS {
 		return map[string]kube.NodeFS{"n1": {CapacityBytes: 100 << 30, AvailableBytes: (100 - usedPct) << 30}}
 	}
@@ -42,7 +42,7 @@ func TestNodeDiskFillAlert(t *testing.T) {
 	if len(events) != 1 {
 		t.Fatalf("events = %d, want 1", len(events))
 	}
-	if !strings.Contains(events[0].Title, "n1 disk 90%") || !strings.Contains(events[0].Body, "kuso-registry-data") {
+	if !strings.Contains(events[0].Title, "n1 disk 93%") || !strings.Contains(events[0].Body, "kuso-registry-data") {
 		t.Errorf("alert = %q / %q", events[0].Title, events[0].Body)
 	}
 
@@ -52,11 +52,41 @@ func TestNodeDiskFillAlert(t *testing.T) {
 		t.Fatalf("drain: events = %+v, want a resolve paired with the fire", events)
 	}
 	w.checkNodeDisks(ctx, onDisk)
-	usedPct = 90
+	usedPct = 93
 	w.checkNodeDisks(ctx, onDisk)
 	w.checkNodeDisks(ctx, onDisk)
 	if len(events) != 3 {
 		t.Fatalf("did not re-arm after the disk drained: %d events", len(events))
+	}
+}
+
+// Image cleanup starts at 85% and stops at 80%: going over and coming back
+// is silent, staying over is not, and cleanup ending it sends the all-clear.
+func TestNodeDiskAlertWaitsForCleanup(t *testing.T) {
+	t.Parallel()
+	cs := fake.NewSimpleClientset(&corev1.Node{ObjectMeta: metav1.ObjectMeta{Name: "n1"}})
+	w := New(&kube.Client{Clientset: cs}, testNS, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	var states []string
+	w.emit = func(e notify.Event) { states = append(states, e.Extra["state"]) }
+	read := func(pcts ...int64) {
+		for _, pct := range pcts {
+			w.nodeDisks = func(context.Context, []*corev1.Node) map[string]kube.NodeFS {
+				return map[string]kube.NodeFS{"n1": {CapacityBytes: 100 << 30, AvailableBytes: (100 - pct) << 30}}
+			}
+			w.checkNodeDisks(context.Background(), nil)
+		}
+	}
+	read(84, 86, 88, 87, 81, 86, 86, 86, 80)
+	if len(states) != 0 {
+		t.Fatalf("alerted while cleanup was keeping up: %q", states)
+	}
+	read(86, 87, 87, 88)
+	if len(states) != 1 {
+		t.Fatalf("events = %q, want one alert after cleanup failed", states)
+	}
+	read(81)
+	if len(states) != 2 || states[1] != "resolved" {
+		t.Fatalf("events = %q, want an all-clear", states)
 	}
 }
 

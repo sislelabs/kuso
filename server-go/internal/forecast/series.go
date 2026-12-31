@@ -57,7 +57,10 @@ func Volumes(readings []db.VolumeUsage, now time.Time) []Volume {
 	return out
 }
 
-// Nodes fits each node's disk use and memory use.
+// Nodes fits each node's memory use and reports its disk use. The disk gets
+// no "full" date: the kubelet deletes unused images once it passes 85%, so a
+// line through a week of deploys says "full in 7 days" about a disk that
+// never fills. The node disk alert (health) covers one that really does.
 func Nodes(metrics []db.NodeMetric, now time.Time) []Node {
 	groups := map[string][]db.NodeMetric{}
 	for _, m := range metrics {
@@ -78,8 +81,10 @@ func Nodes(metrics []db.NodeMetric, now time.Time) []Node {
 				mem = append(mem, Sample{At: m.Ts, Used: float64(m.MemUsedBytes)})
 			}
 		}
+		diskFit := Fit(disk, float64(last.DiskCapacityBytes), now)
+		diskFit.FullAt, diskFit.Days = nil, -1
 		out = append(out, Node{Node: name,
-			Disk:   Fit(disk, float64(last.DiskCapacityBytes), now),
+			Disk:   diskFit,
 			Memory: Fit(mem, float64(last.MemCapacityBytes), now)})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Node < out[j].Node })

@@ -91,8 +91,8 @@ type Watcher struct {
 	Logger    *slog.Logger
 	Interval  time.Duration
 
-	// DiskWarnPct is the node-disk-used % threshold above which we
-	// fire alert.fired. Default 85.
+	// DiskWarnPct is the node-disk-used % above which we fire
+	// alert.fired if it stays there (nodedisk.go). Default 85.
 	DiskWarnPct int
 
 	mu    sync.Mutex

@@ -91,7 +91,9 @@ kuso capacity --project shop
 ```
 
 A straight line through the last 7 days of readings. kuso sends an alert once
-when a database disk or a server's disk is due to fill within 7 days, and the
-item shows in `kuso needs` from 30 days out. `kuso needs` also warns when a
+when a database disk is due to fill within 7 days, and the item shows in
+`kuso needs` from 30 days out. A server's disk gets no date: unused images are
+deleted on their own from 85%, and kuso alerts only when it stays above that
+for half an hour or passes 92%. `kuso needs` also warns when a
 production service's memory has climbed toward its limit over the last day.
 Service volumes (not addons) are not forecast yet.

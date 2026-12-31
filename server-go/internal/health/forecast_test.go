@@ -14,8 +14,7 @@ import (
 )
 
 type fakeForecasts struct {
-	vols  []db.VolumeUsage
-	nodes []db.NodeMetric
+	vols []db.VolumeUsage
 }
 
 func (f *fakeForecasts) InsertVolumeUsage(_ context.Context, v db.VolumeUsage) error {
@@ -24,9 +23,6 @@ func (f *fakeForecasts) InsertVolumeUsage(_ context.Context, v db.VolumeUsage) e
 }
 func (f *fakeForecasts) ListVolumeUsageSince(context.Context, time.Time) ([]db.VolumeUsage, error) {
 	return f.vols, nil
-}
-func (f *fakeForecasts) ListNodeMetricsSince(context.Context, time.Time) ([]db.NodeMetric, error) {
-	return f.nodes, nil
 }
 
 // A database volume growing 2 GiB a day with 10 GiB left alerts once,
@@ -67,6 +63,21 @@ func TestForecastAlert_OncePerEpisode(t *testing.T) {
 	w.checkForecasts(ctx)
 	if len(events) != 3 {
 		t.Fatalf("did not re-arm after the growth stopped: %d events", len(events))
+	}
+}
+
+// A node forecast an older server left open gets its all-clear.
+func TestForecastAlert_LeftoverNodeForecastCleared(t *testing.T) {
+	t.Parallel()
+	w := New(&kube.Client{}, testNS, nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	var events []notify.Event
+	w.emit = func(e notify.Event) { events = append(events, e) }
+	w.Forecasts = &fakeForecasts{}
+	w.fired["forecast:node:n1:disk"] = true
+	w.checkForecasts(context.Background())
+	w.checkForecasts(context.Background())
+	if len(events) != 1 || events[0].Extra["state"] != "resolved" || events[0].Extra["rule_id"] != "forecast:node:n1:disk" {
+		t.Fatalf("events = %+v, want one all-clear", events)
 	}
 }
 

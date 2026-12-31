@@ -32,6 +32,7 @@ type waveMemberResult struct {
 	Phase       string // succeeded | failed | release-failed | not-serving | not-running | cancelled | superseded | not-promoted
 	Label       string
 	Envs        []string
+	URLs        []string // public URLs of Envs
 	DurationMs  int64
 	NotDeployed bool
 }
@@ -216,6 +217,7 @@ func waveSummaryCard(b *kube.KusoBuild, members []*kube.KusoBuild, results map[s
 	lines := make([]string, 0, len(members))
 	ok, replaced := 0, 0
 	var deployed, envs []string
+	var sites []waveSite
 	for _, m := range members {
 		r, seen := results[m.Name]
 		if !seen {
@@ -225,8 +227,12 @@ func waveSummaryCard(b *kube.KusoBuild, members []*kube.KusoBuild, results map[s
 		// starts on that version, so it doesn't turn the card amber.
 		if (r.Phase == "succeeded" && !r.NotDeployed) || r.Phase == "not-running" {
 			ok++
+			short := strings.TrimPrefix(m.Spec.Service, m.Spec.Project+"-")
+			for _, u := range r.URLs {
+				sites = append(sites, waveSite{service: short, url: u})
+			}
 			for _, env := range r.Envs {
-				deployed = append(deployed, strings.TrimPrefix(m.Spec.Service, m.Spec.Project+"-")+"/"+env)
+				deployed = append(deployed, short+"/"+env)
 				if !slices.Contains(envs, env) {
 					envs = append(envs, env)
 				}
@@ -275,9 +281,46 @@ func waveSummaryCard(b *kube.KusoBuild, members []*kube.KusoBuild, results map[s
 		URL:         "/projects/" + b.Spec.Project,
 		Severity:    severity,
 		Fields:      fields,
+		Links:       waveSiteLinks(sites),
 		// Which services this closes a failed build for (db.deployedLater).
 		Extra: map[string]string{"deployed": strings.Join(deployed, ",")},
 	}
+}
+
+type waveSite struct{ service, url string }
+
+// maxWaveLinks keeps the link row of a big push to one line.
+const maxWaveLinks = 4
+
+// waveSiteLinks links the sites a push deployed, labelled by host. When any
+// of them is a frontend by name, only the frontends are linked: nobody opens
+// an API or an ingest endpoint from a deploy card.
+func waveSiteLinks(sites []waveSite) []EnvelopeLink {
+	var front []waveSite
+	for _, s := range sites {
+		if isFrontendName(s.service) {
+			front = append(front, s)
+		}
+	}
+	if len(front) > 0 {
+		sites = front
+	}
+	var links []EnvelopeLink
+	for _, s := range sites[:min(len(sites), maxWaveLinks)] {
+		_, host, _ := strings.Cut(s.url, "://")
+		links = append(links, EnvelopeLink{Label: "Open " + strings.TrimSuffix(host, "/"), URL: s.url})
+	}
+	return links
+}
+
+func isFrontendName(service string) bool {
+	for _, part := range strings.Split(service, "-") {
+		switch part {
+		case "web", "frontend", "front", "site", "website", "www", "app", "landing", "ui", "client", "storefront":
+			return true
+		}
+	}
+	return false
 }
 
 // clipField keeps a card field under Discord's 1024-character limit.
@@ -328,14 +371,18 @@ func (p *Poller) waveResultFor(ctx context.Context, ns string, m *kube.KusoBuild
 	if p.Svc != nil {
 		kc, homeNS = p.Svc.Kube, p.Svc.Namespace
 	}
-	var envs []string
+	var envs, urls []string
 	for _, t := range lookupBuildTargets(ctx, kc, ns, homeNS, m) {
 		envs = append(envs, t.Env)
+		if t.URL != "" {
+			urls = append(urls, t.URL)
+		}
 	}
 	return waveMemberResult{
 		Phase:       phase,
 		Label:       serviceDisplayLabel(ctx, kc, ns, m.Spec.Service, short),
 		Envs:        envs,
+		URLs:        urls,
 		DurationMs:  buildDurationMs(m),
 		NotDeployed: notDeployed,
 	}

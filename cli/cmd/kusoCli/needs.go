@@ -448,7 +448,7 @@ var capacityCmd = &cobra.Command{
 	Use:   "capacity",
 	Short: "When database disks and servers fill up at the current growth",
 	Long: `Forecast, from the last 7 days of readings, when each database disk (and,
-for admins, each server's disk and memory) is full at its current rate of
+for admins, each server's memory) is full at its current rate of
 growth. Flat or shrinking use shows no date. kuso alerts a week ahead.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
@@ -481,7 +481,7 @@ growth. Flat or shrinking use shows no date. kuso alerts a week ahead.`,
 			requested = nodesByName()
 		}
 		for _, n := range c.Nodes {
-			t.Append([]string{"server " + n.Node + " disk", fillText(n.Disk), forecastText(n.Disk, "")})
+			t.Append([]string{"server " + n.Node + " disk", fillText(n.Disk), "unused images are cleaned up from 85%"})
 			t.Append([]string{"server " + n.Node + " memory", fillText(n.Memory), forecastText(n.Memory, "")})
 			if s, ok := requested[n.Node]; ok && s.MemAllocatableBytes > 0 {
 				left := max(s.MemAllocatableBytes-s.MemRequestedBytes, 0)

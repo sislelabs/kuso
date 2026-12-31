@@ -17,14 +17,25 @@ import (
 // Node disk fill, read from each kubelet's summary rather than from the
 // NodeMetric rows in the control-plane Postgres: the disk that fills is
 // often the one that Postgres (or its WAL) lives on. DiskPressure fires
-// only once the kubelet is already evicting; this fires at DiskWarnPct.
+// only once the kubelet is already evicting; this fires before that, when
+// the kubelet's own cleanup can't keep up. Image cleanup starts at 85% and
+// goes down to 80%, so passing DiskWarnPct is normal and staying there isn't.
 // Local-path volumes (platform PVCs, Prometheus' emptyDir, addon data)
 // grow into the node disk, so this is also where their growth shows up.
 
-// nodeDiskConfirmChecks: a node must read past the threshold on this
-// many consecutive checks before it pages, so the first check after a
-// restart or upgrade never pages on sight.
-const nodeDiskConfirmChecks = 2
+const (
+	// nodeDiskCleanupChecks: consecutive checks (volumeCheckEvery minutes
+	// apart, so half an hour) past DiskWarnPct before it pages. Cleanup has
+	// run several times by then and had too little to delete.
+	nodeDiskCleanupChecks = 4
+	// Past nodeDiskCritPct there is no time to wait for that: k3s evicts at
+	// 95%. Two checks, so the first one after a restart never pages.
+	nodeDiskCritPct    = 92
+	nodeDiskCritChecks = 2
+	// nodeDiskClearPct sits just above where cleanup stops (80%), so an
+	// alert cleanup resolves gets its all-clear.
+	nodeDiskClearPct = 83
+)
 
 func (w *Watcher) readNodeDisks(ctx context.Context, nodes []*corev1.Node) map[string]kube.NodeFS {
 	if w.nodeDisks != nil {
@@ -74,11 +85,15 @@ func (w *Watcher) checkNodeDisks(ctx context.Context, onDisk map[string][]string
 		switch {
 		case pct >= threshold:
 			w.diskOver[key]++
-			fire = !w.fired[key] && w.diskOver[key] >= nodeDiskConfirmChecks
+			need := nodeDiskCleanupChecks
+			if pct >= nodeDiskCritPct {
+				need = nodeDiskCritChecks
+			}
+			fire = !w.fired[key] && w.diskOver[key] >= need
 			if fire {
 				w.fired[key] = true
 			}
-		case pct < volumeClearPct:
+		case pct < nodeDiskClearPct:
 			delete(w.diskOver, key)
 			cleared = w.fired[key]
 			delete(w.fired, key)
@@ -91,7 +106,7 @@ func (w *Watcher) checkNodeDisks(ctx context.Context, onDisk map[string][]string
 		extra := map[string]string{"node": n.Name, "rule_id": nodeDiskRuleID(n.Name)}
 		if cleared {
 			if err := w.sendDurable(notify.AlertResolved(fmt.Sprintf("Node %s disk", n.Name),
-				fmt.Sprintf("%s of %s used on %s (%d%%), under the %d%% all-clear line.", gib(used), gib(fs.CapacityBytes), n.Name, pct, volumeClearPct),
+				fmt.Sprintf("%s of %s used on %s (%d%%), under the %d%% all-clear line.", gib(used), gib(fs.CapacityBytes), n.Name, pct, nodeDiskClearPct),
 				extra)); err != nil {
 				w.mu.Lock()
 				w.fired[key] = true
@@ -102,7 +117,7 @@ func (w *Watcher) checkNodeDisks(ctx context.Context, onDisk map[string][]string
 		if !fire {
 			continue
 		}
-		body := fmt.Sprintf("%s of %s used on %s. Kubelet starts evicting pods at its hard threshold, and Postgres stops accepting writes when its disk is full.",
+		body := fmt.Sprintf("%s of %s used on %s, and cleaning up unused images didn't bring it down. Free space or add disk: a full node evicts pods, and Postgres on it stops accepting writes.",
 			gib(used), gib(fs.CapacityBytes), n.Name)
 		if vols := onDisk[n.Name]; len(vols) > 0 {
 			sort.Strings(vols)

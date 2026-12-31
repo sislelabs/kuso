@@ -1081,35 +1081,23 @@ func (h *ProjectsHandler) needsCapacity(ctx context.Context) ([]needs.Item, erro
 			})
 			n.Memory = forecast.Result{}
 		}
-		for _, part := range []struct {
-			what   string
-			r      forecast.Result
-			impact string
-		}{
-			{"disk", n.Disk, "Once it is full the node evicts pods, and a database on it stops accepting writes."},
-			{"memory", n.Memory, "Once it is full the node kills pods to free memory."},
-		} {
-			if part.r.FullAt == nil || part.r.Days > diskShowWithin {
-				continue
-			}
-			sev := needs.Medium
-			if part.r.Days <= 1 {
-				sev = needs.Critical
-			} else if part.r.Soon() {
-				sev = needs.High
-			}
-			kind := needs.KindDiskFilling
-			if part.what == "memory" {
-				kind = needs.KindMemoryFilling
-			}
-			out = append(out, needs.Item{
-				ID: needs.ID(kind, "node", n.Node), Kind: kind, Severity: sev, Node: n.Node,
-				Title:  fmt.Sprintf("Server %s %s %s", n.Node, part.what, part.r.Text()),
-				Cause:  "Use has grown steadily over the last week.",
-				Impact: part.impact,
-				Fixes:  []needs.Fix{{Label: "See what uses it", Link: "/settings/nodes", CLI: "kuso node list"}},
-			})
+		r := n.Memory
+		if r.FullAt == nil || r.Days > diskShowWithin {
+			continue
 		}
+		sev := needs.Medium
+		if r.Days <= 1 {
+			sev = needs.Critical
+		} else if r.Soon() {
+			sev = needs.High
+		}
+		out = append(out, needs.Item{
+			ID: needs.ID(needs.KindMemoryFilling, "node", n.Node), Kind: needs.KindMemoryFilling, Severity: sev, Node: n.Node,
+			Title:  fmt.Sprintf("Server %s memory %s", n.Node, r.Text()),
+			Cause:  "Use has grown steadily over the last week.",
+			Impact: "Once it is full the node kills pods to free memory.",
+			Fixes:  []needs.Fix{{Label: "See what uses it", Link: "/settings/nodes", CLI: "kuso node list"}},
+		})
 	}
 	return out, nil
 }

@@ -15,7 +15,6 @@ import (
 type ForecastStore interface {
 	InsertVolumeUsage(ctx context.Context, v db.VolumeUsage) error
 	ListVolumeUsageSince(ctx context.Context, since time.Time) ([]db.VolumeUsage, error)
-	ListNodeMetricsSince(ctx context.Context, since time.Time) ([]db.NodeMetric, error)
 }
 
 // recordVolume stores one database volume reading for the forecast.
@@ -36,9 +35,9 @@ func (w *Watcher) recordVolume(ctx context.Context, v dataVolume, used, capacity
 	}
 }
 
-// checkForecasts alerts once when a database volume or a node's disk is
-// on course to fill within forecast.AlertWithin, and re-arms when the
-// forecast moves out past it.
+// checkForecasts alerts once when a database volume is on course to fill
+// within forecast.AlertWithin, and re-arms when the forecast moves out past
+// it. A node's disk has no forecast (forecast.Nodes says why).
 func (w *Watcher) checkForecasts(ctx context.Context) {
 	if w.Forecasts == nil {
 		return
@@ -60,29 +59,24 @@ func (w *Watcher) checkForecasts(ctx context.Context) {
 				map[string]string{"project": v.Project, "pvc": v.PVC, "namespace": v.Namespace, "kind": "capacity.forecast"})
 		}
 	}
-	nodes, nerr := w.Forecasts.ListNodeMetricsSince(ctx, since)
-	if nerr == nil {
-		for _, n := range forecast.Nodes(nodes, now) {
-			key := "forecast:node:" + n.Node + ":disk"
-			seen[key] = true
-			w.forecastAlert(ctx, key, n.Disk, "Node "+n.Node+" disk",
-				"Once it is full the node evicts pods and Postgres on it stops accepting writes. Check what grows (images, logs, volumes) and free space or add disk.",
-				map[string]string{"node": n.Node, "kind": "capacity.forecast"})
-		}
-	}
-	// Nothing measured it for the whole window: it is gone or out of use.
+	// Nothing measured the volume for the whole window: it is gone or out of
+	// use. Node forecasts are left over from a server that still sent them.
 	var gone []string
 	w.mu.Lock()
 	for k := range w.fired {
-		if (verr == nil && strings.HasPrefix(k, "forecast:pvc:") || nerr == nil && strings.HasPrefix(k, "forecast:node:")) && !seen[k] {
+		if verr == nil && strings.HasPrefix(k, "forecast:pvc:") && !seen[k] || strings.HasPrefix(k, "forecast:node:") {
 			gone = append(gone, k)
 		}
 	}
 	w.mu.Unlock()
 	for _, k := range gone {
 		w.takeFired(k)
-		name := strings.TrimSuffix(strings.TrimPrefix(strings.TrimPrefix(k, "forecast:pvc:"), "forecast:node:"), ":disk")
-		w.clearAlert(ctx, k, k, "Disk of "+name, "It is no longer in use.", map[string]string{"kind": "capacity.forecast"})
+		name, body := "Disk of "+strings.TrimPrefix(k, "forecast:pvc:"), "It is no longer in use."
+		if node, ok := strings.CutPrefix(k, "forecast:node:"); ok {
+			name = "Node " + strings.TrimSuffix(node, ":disk") + " disk"
+			body = "Unused images are cleaned up on their own. kuso now alerts only when that isn't enough."
+		}
+		w.clearAlert(ctx, k, k, name, body, map[string]string{"kind": "capacity.forecast"})
 	}
 }
 
