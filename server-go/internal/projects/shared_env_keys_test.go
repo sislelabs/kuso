@@ -35,19 +35,19 @@ func TestExtractEnvOnlyOverrides(t *testing.T) {
 		{
 			name: "marked shadow overrides + net-new survive; mirrors + drifted-but-unmarked drop",
 			svc: []kube.KusoEnvVar{
-				{Name: "NEXT_PUBLIC_API_URL", Value: "https://api.gadgets.bg"},
+				{Name: "NEXT_PUBLIC_API_URL", Value: "https://api.gadgets.example"},
 				{Name: "NEXT_PUBLIC_ENVIRONMENT", Value: "production"},
 				{Name: "MIRROR_ME", Value: "same-everywhere"},
 			},
 			env: []kube.KusoEnvVar{
 				// MARKED shadow override: user staged this for staging.
-				{Name: "NEXT_PUBLIC_API_URL", Value: "https://api-staging.gadgets.bg"},
+				{Name: "NEXT_PUBLIC_API_URL", Value: "https://api-staging.gadgets.example"},
 				// MARKED shadow override.
 				{Name: "NEXT_PUBLIC_ENVIRONMENT", Value: "staging"},
 				// MIRROR: identical to svc — drop, re-stamped from svc.
 				{Name: "MIRROR_ME", Value: "same-everywhere"},
 				// PER-ENV-ONLY: net-new on this env, not on svc.
-				{Name: "NEXT_PUBLIC_SITE_URL", Value: "https://staging.gadgets.bg"},
+				{Name: "NEXT_PUBLIC_SITE_URL", Value: "https://staging.gadgets.example"},
 				{Name: "API_URL", Value: "http://gadgets-api-staging.kuso.svc.cluster.local"},
 			},
 			// NEXT_PUBLIC_SITE_URL + API_URL are subscribed shared keys with
@@ -62,15 +62,15 @@ func TestExtractEnvOnlyOverrides(t *testing.T) {
 				"NEXT_PUBLIC_SITE_URL", "API_URL",
 			},
 			wantValues: map[string]string{
-				"NEXT_PUBLIC_API_URL":     "https://api-staging.gadgets.bg",
+				"NEXT_PUBLIC_API_URL":     "https://api-staging.gadgets.example",
 				"NEXT_PUBLIC_ENVIRONMENT": "staging",
-				"NEXT_PUBLIC_SITE_URL":    "https://staging.gadgets.bg",
+				"NEXT_PUBLIC_SITE_URL":    "https://staging.gadgets.example",
 				"API_URL":                 "http://gadgets-api-staging.kuso.svc.cluster.local",
 			},
 		},
 		{
 			// THE issue-board REGRESSION. The env carries a stale
-			// inherited seed (AUTH_URL=coolify.example.com) that has
+			// inherited seed (AUTH_URL=ticketmaster.sam.org) that has
 			// drifted from the service value (web.issue-board...). It is
 			// NOT in the override set — it's a leftover from AddService
 			// seeding, never a deliberate per-env edit. It MUST drop so
@@ -80,10 +80,10 @@ func TestExtractEnvOnlyOverrides(t *testing.T) {
 			// users to the wrong host.
 			name: "drifted seed not in override set — must drop (issue-board)",
 			svc: []kube.KusoEnvVar{
-				{Name: "AUTH_URL", Value: "https://web.issue-board.kuso.sislelabs.com"},
+				{Name: "AUTH_URL", Value: "https://web.issue-board.kuso.example.com"},
 			},
 			env: []kube.KusoEnvVar{
-				{Name: "AUTH_URL", Value: "https://coolify.example.com"},
+				{Name: "AUTH_URL", Value: "https://ticketmaster.sam.org"},
 			},
 			overrides: nil, // no deliberate override recorded
 			wantNames: nil, // drops; service value wins
@@ -147,12 +147,12 @@ func TestExtractEnvOnlyOverrides(t *testing.T) {
 			// needing to be in the marker set (net-new is always kept).
 			name:      "literal env override for subscribed-only key (net-new)",
 			svc:       nil,
-			env:       []kube.KusoEnvVar{{Name: "API_URL", Value: "https://api-staging.gadgets.bg"}},
+			env:       []kube.KusoEnvVar{{Name: "API_URL", Value: "https://api-staging.gadgets.example"}},
 			overrides: nil,
 			shared:    map[string]bool{"API_URL": true},
 			wantNames: []string{"API_URL"},
 			wantValues: map[string]string{
-				"API_URL": "https://api-staging.gadgets.bg",
+				"API_URL": "https://api-staging.gadgets.example",
 			},
 		},
 		{
@@ -220,13 +220,13 @@ func TestMergeExplicitOverrides(t *testing.T) {
 	t.Parallel()
 
 	base := []kube.KusoEnvVar{
-		{Name: "NEXT_PUBLIC_API_URL", Value: "https://api.gadgets.bg"}, // svc-level default
-		{Name: "NEXT_PUBLIC_ENVIRONMENT", Value: "production"},         // svc-level default
-		{Name: "DATABASE_URL", Value: "subscribed"},                    // subscribed
+		{Name: "NEXT_PUBLIC_API_URL", Value: "https://api.gadgets.example"}, // svc-level default
+		{Name: "NEXT_PUBLIC_ENVIRONMENT", Value: "production"},              // svc-level default
+		{Name: "DATABASE_URL", Value: "subscribed"},                         // subscribed
 	}
 	overrides := []kube.KusoEnvVar{
-		{Name: "NEXT_PUBLIC_API_URL", Value: "https://api-staging.gadgets.bg"}, // per-env override
-		{Name: "NEXT_PUBLIC_SITE_URL", Value: "https://staging.gadgets.bg"},    // per-env-only
+		{Name: "NEXT_PUBLIC_API_URL", Value: "https://api-staging.gadgets.example"}, // per-env override
+		{Name: "NEXT_PUBLIC_SITE_URL", Value: "https://staging.gadgets.example"},    // per-env-only
 	}
 	got := mergeExplicitOverrides(base, overrides)
 
@@ -236,7 +236,7 @@ func TestMergeExplicitOverrides(t *testing.T) {
 	for _, e := range got {
 		byName[e.Name] = e.Value
 	}
-	if v := byName["NEXT_PUBLIC_API_URL"]; v != "https://api-staging.gadgets.bg" {
+	if v := byName["NEXT_PUBLIC_API_URL"]; v != "https://api-staging.gadgets.example" {
 		t.Errorf("NEXT_PUBLIC_API_URL = %q, want staging override", v)
 	}
 	if v := byName["NEXT_PUBLIC_ENVIRONMENT"]; v != "production" {
@@ -245,7 +245,7 @@ func TestMergeExplicitOverrides(t *testing.T) {
 	if v := byName["DATABASE_URL"]; v != "subscribed" {
 		t.Errorf("DATABASE_URL = %q, want subscribed (no override)", v)
 	}
-	if v := byName["NEXT_PUBLIC_SITE_URL"]; v != "https://staging.gadgets.bg" {
+	if v := byName["NEXT_PUBLIC_SITE_URL"]; v != "https://staging.gadgets.example" {
 		t.Errorf("NEXT_PUBLIC_SITE_URL = %q, want per-env-only", v)
 	}
 	if len(got) != 4 {

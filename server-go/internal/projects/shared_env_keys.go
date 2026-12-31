@@ -169,8 +169,8 @@ func pruneSharedSecretsFromEnvFrom(project string, envFromSecrets []string) []st
 //
 // Precedence on name collision (last wins): subscribed shared-secret
 // keys < service-level explicit envVars < env-level explicit overrides.
-// A per-env NEXT_PUBLIC_API_URL=api-staging.gadgets.bg wins over the
-// service-level NEXT_PUBLIC_API_URL=api.gadgets.bg every time.
+// A per-env NEXT_PUBLIC_API_URL=api-staging.gadgets.example wins over the
+// service-level NEXT_PUBLIC_API_URL=api.gadgets.example every time.
 //
 // Pass envExplicitEnvVars = nil for the AddService / first-env path
 // where there's no existing env yet to preserve.

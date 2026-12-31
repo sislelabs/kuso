@@ -201,4 +201,4 @@
 
 - [ ] `make test-db` from repo root → all green (paste summary).
 - [ ] `make dry-run VERSION=v0.0.0-deps` CRD guard passes (additive).
-- [ ] Live verification is NOT part of this plan: the live instance is read-only without the user's go-ahead (memory: kuso-is-personal-dev-platform). Report what would be needed: ssh-apply `deploy/deps-egress.yaml`, ship, flip the master switch on one disposable project's repo first.
+- [ ] Live verification is NOT part of this plan: the live instance is read-only without the user's go-ahead. Report what would be needed: ssh-apply `deploy/deps-egress.yaml`, ship, flip the master switch on one disposable project's repo first.

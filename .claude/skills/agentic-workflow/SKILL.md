@@ -44,7 +44,7 @@ Bad commits to avoid:
 
 ## When you find something surprising
 
-Unfamiliar files, branches or configs are likely Sam's in-progress work. Look at what they hold before you delete or overwrite them, and ask if they aren't yours.
+Unfamiliar files, branches or configs are likely the maintainer's in-progress work. Look at what they hold before you delete or overwrite them, and ask if they aren't yours.
 
 ## When to write something down
 

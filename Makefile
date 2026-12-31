@@ -85,7 +85,7 @@ dry-run:
 	@KUSO_RELEASE_ALLOW_DIRTY=1 KUSO_RELEASE_COMMIT=1 KUSO_RELEASE_GH=1 KUSO_RELEASE_CLI=1 ./hack/release.sh --dry-run $(VERSION)
 
 # `make local-roll` is the dev-only escape hatch: ssh into the test
-# cluster KUSO_RELEASE_HOST=kuso.sislelabs.com and `kubectl set image`
+# cluster named by KUSO_RELEASE_HOST (key: KUSO_RELEASE_KEY) and `kubectl set image`
 # to a tag that's already on ghcr. Almost no one should run this —
 # production clusters self-update. Useful only when iterating on the
 # updater itself (where the in-cluster path is what you're debugging).

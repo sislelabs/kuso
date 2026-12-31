@@ -186,8 +186,8 @@ export function ProjectCanvas({
       // is the visual "this service" tile, not the per-env tile.
       // Without a preference, .find() returned whichever env was
       // indexed first (staging-then-production was the observed
-      // order on gadgets), so the chip URL showed staging.gadgets.bg
-      // for a service whose canonical URL is frontend.gadgets.bg.
+      // order on gadgets), so the chip URL showed staging.gadgets.example
+      // for a service whose canonical URL is frontend.gadgets.example.
       //
       // Fallback to ANY env when there's no production one — covers
       // preview-only / staging-only setups.

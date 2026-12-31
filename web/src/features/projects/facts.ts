@@ -136,7 +136,7 @@ function customHosts(s: KusoServiceSummary, env: KusoEnvironmentSummary | undefi
   return (s.spec.domains ?? []).filter((d) => !d?.redirectTo && !d?.path).map((d) => d?.host).filter((h): h is string => !!h);
 }
 
-// Registrable domain with no subdomain ("gadgets.bg", "shop.co.uk").
+// Registrable domain with no subdomain ("gadgets.example", "shop.co.uk").
 const TWO_PART_SUFFIX = /^(co|com|org|net|ac|gov|edu)$/;
 export function isApexHost(host: string): boolean {
   const labels = host.toLowerCase().replace(/\.$/, "").split(".");
@@ -153,7 +153,7 @@ const FRONT_NAMES = new Set(["web", "frontend", "app"]);
 // The project's headline domain, the URL of its primary public service.
 // Only public production services with a port take part. Ranked by:
 //   1. one of its custom hosts is the project base domain or an apex
-//      (that host is shown, e.g. gadgets.bg over api.gadgets.bg);
+//      (that host is shown, e.g. gadgets.example over api.gadgets.example);
 //   2. its short name is the project's name, or web / frontend / app;
 //   3. it has a custom domain;
 //   4. it is live; then name.

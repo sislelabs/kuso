@@ -37,13 +37,12 @@ routes. The Dockerfile's `web-build` stage does the equivalent itself
 - Tailwind 4 + shadcn/ui (`base-nova`) + Base UI primitives
 - TanStack Query for server state
 - next-themes, sonner, lucide-react, cmdk
-- Visual reference: [acme/reference-app](https://github.com/acme/reference-app)
 
 ## Auth shim
 
 The existing Go backend issues JWTs against `/api/auth/login`. The frontend
 uses a `useSession()` hook in `src/features/auth/hooks.ts` that calls
 `/api/auth/session` + `/api/users/profile` and reshapes them into a
-Better-Auth-shaped object so reference-app components port unmodified. The session
+Better-Auth-shaped object so ported components work unmodified. The session
 lives in the HttpOnly `kuso.JWT_TOKEN` cookie the server sets on login; the
 frontend never reads or stores the JWT itself.

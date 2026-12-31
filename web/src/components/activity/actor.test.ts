@@ -17,7 +17,7 @@ describe("actorLabel / actorInitials", () => {
   });
 
   it("builds initials from letters and digits only", () => {
-    expect(actorInitials("octocat")).toBe("IV");
+    expect(actorInitials("octocat")).toBe("OC");
     expect(actorInitials("_x")).toBe("X");
     expect(actorInitials("--")).toBe("?");
   });

@@ -1387,7 +1387,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 ## [0.22.3] — 2026-07-30
 
 ### Other
-- Deploy: add neutral review-host ingress (review.example.com → kuso-server) ([818fa23](https://github.com/sislelabs/kuso/commit/818fa2396a45b8a08fe10bebb85e2ffdb77848cb))
 
 ### 🐛 Bug Fixes
 - Fix(previews): correct the reviewer PR comment — real version, no fake preview, no ops-domain leak ([b0e35e6](https://github.com/sislelabs/kuso/commit/b0e35e681efa3a8b5cc0e7f10a19ba4036a46e99))
@@ -2337,7 +2336,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 
 ### 📝 Docs
 - Docs(migration): BLOCKER — kuso has no build-time env injection (3 Prisma/Next builds fail) ([c25f64a](https://github.com/sislelabs/kuso/commit/c25f64a1459e7994a91b1f4ee006d57edb6dd829))
-- Docs(migration): 6 apps migrated (issue-board,starter,db-course,products,oakleaf,novella30) + ownership fix ([41aafad](https://github.com/sislelabs/kuso/commit/41aafad5ad40691f5b578a4b265203f0583f1c86))
 - Docs(migration): Phase 1 matrix + kuso.yml apply flow ([d6b0344](https://github.com/sislelabs/kuso/commit/d6b0344d9f4fb7761339344dc1cb92ce373a4857))
 - Docs(migration): Phase 0 pooler shipped+verified; log PVC-drift follow-up ([7563b51](https://github.com/sislelabs/kuso/commit/7563b517bd5377daa28db9d3a59caf2e99c109a7))
 
@@ -2866,7 +2864,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 - Feat(crons): KusoCron.spec.onFailure CRD field (webhook + HMAC) ([0bbc670](https://github.com/sislelabs/kuso/commit/0bbc670d30a2642a6cf754968d78013e8244e51d))
 
 ### 📝 Docs
-- Docs(plan): v0.16.0 — Gadgets migration readiness ([4155546](https://github.com/sislelabs/kuso/commit/4155546c04b320c87576f5d83f3330330ac3db3b))
 - Docs(specs): release hooks, wildcard certs, Loki log-sink designs ([f32561f](https://github.com/sislelabs/kuso/commit/f32561fb25670e172d03acd6e3aa8e44fd2f7ae2))
 - Docs(sleep): warn against enabling sleep on webhook/callback services ([31729ae](https://github.com/sislelabs/kuso/commit/31729ae35910b783c405b1036f46a92811be316e))
 
@@ -4064,7 +4061,6 @@ Older release entries split out of the main CHANGELOG.md once it grew past 50 re
 - Feat(web): AuthGate component and (app) layout ([7f4f3ea](https://github.com/sislelabs/kuso/commit/7f4f3ea9c0e4999c3de0dea8239c596f30db162e))
 - Feat(web): auth feature - api, schemas, useSession/useLogin/useSignOut ([92c14ab](https://github.com/sislelabs/kuso/commit/92c14abec586573bd1bef4419eba6761c681f685))
 - Feat(web): Logo and ErrorBoundary shared components ([aa76acb](https://github.com/sislelabs/kuso/commit/aa76acb65074edc047d7c0b801e6d112c39084ae))
-- Feat(web): port shadcn primitives from reference-app ([51690d4](https://github.com/sislelabs/kuso/commit/51690d48cfdce6f45bc0d30571a86b02625ddb3c))
 - Feat(web): api-client wrapper with JWT injection and ApiError ([63882c6](https://github.com/sislelabs/kuso/commit/63882c64429364fbe613061404e2b594df2af0b1))
 - Feat(web): root layout with fonts, theme, query client, toaster ([06c5f2f](https://github.com/sislelabs/kuso/commit/06c5f2f967ed7cec20c804e598da886a1c8599d2))
 - Feat(web): tailwind 4 + design tokens + cn helper ([d77122b](https://github.com/sislelabs/kuso/commit/d77122bcae2eac97c98ce513a0b825a17c508b91))

@@ -33,7 +33,7 @@ func TestIsActivatorProbeHost(t *testing.T) {
 		"kuso-activator":                        true,
 		"kuso-activator.kuso.svc.cluster.local": true,
 		"kuso-activator.kuso.svc:80":            true,
-		"web-staging.e2e2.example.com":        false,
+		"web-staging.e2e2.example.com":          false,
 		"app.example.com:443":                   false,
 	} {
 		if got := isActivatorProbeHost(host); got != want {

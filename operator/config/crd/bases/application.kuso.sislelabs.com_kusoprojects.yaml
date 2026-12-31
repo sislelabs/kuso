@@ -97,7 +97,7 @@ spec:
                       description: >-
                         Base domain for preview hosts. When set, previews
                         are <short>-pr-<N>.<baseDomain> (e.g.
-                        frontend-pr-35.gadgets.bg) instead of the project's
+                        frontend-pr-35.gadgets.example) instead of the project's
                         spec.baseDomain. Requires wildcard DNS for
                         *.<baseDomain> + a cert-manager HTTP-01 issuer.
                     basicAuthSecret:

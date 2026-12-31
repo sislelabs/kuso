@@ -43,12 +43,12 @@ From `.review/2026-11-30/simp/simplicity.md` and the r5/r6 UX reports, all PROVE
 - r6 L5/L10: pods named `…-staging-production-…`; env-scoped var writes on a copy skip audit and scope checks.
 - 8 places to put a config value; four CLI commands named env/environment/env-group/project env.
 
-The defect history in the memory index (env-group clone breakage, clone field drops, preview clone origin derivation,
+The defect history (env-group clone breakage, clone field drops, preview clone origin derivation,
 env-delete group-name false success, env-group delete orphans, staging isolation) is mostly the same shape: code that
 derives identity from `<svc>-<group>` or `-production` name shapes, and hand-maintained field lists that the copy path
 forgets.
 
-### 2.3 Live inventory (kuso.sislelabs.com, read-only API calls, 2026-12-02)
+### 2.3 Live inventory (one production instance, project names changed, 2026-12-02)
 
 `kuso api GET projects/<p>/env-groups` over all 30 projects, non-production groups only:
 
@@ -708,7 +708,7 @@ unchanged because the chart renders the same kinds.
    (`kuso uptime status <p>`, curl the hosts).
 5. After the soak: `--retire`.
 
-On kuso.sislelabs.com that means one real migration (lumber) and two metadata-only ones (acornshop, gadgets).
+On that instance it means one real migration (lumber) and two metadata-only ones (acornshop, gadgets).
 
 ## 10. Sandbox rehearsal
 

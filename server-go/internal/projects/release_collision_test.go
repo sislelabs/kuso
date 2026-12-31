@@ -15,26 +15,26 @@ func TestReleaseNames_ProjectAndHomeNamespaceChildren(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
 	s := fakeService(t,
-		seedProject("ja", kube.KusoProjectSpec{BaseDomain: "ja.example.com"}),
-		seedProject("ja-api", kube.KusoProjectSpec{}),
-		seedService("ja", "web", kube.KusoServiceSpec{}),
-		seedEnv("ja", "web", "production", "main", "my-web-production"),
-		seedAddon("ja", "pg", "postgres"),
-		seedCron("ja-nightly", kube.KusoCronSpec{Project: "ja"}),
+		seedProject("my", kube.KusoProjectSpec{BaseDomain: "my.example.com"}),
+		seedProject("my-api", kube.KusoProjectSpec{}),
+		seedService("my", "web", kube.KusoServiceSpec{}),
+		seedEnv("my", "web", "production", "main", "my-web-production"),
+		seedAddon("my", "pg", "postgres"),
+		seedCron("my-nightly", kube.KusoCronSpec{Project: "my"}),
 	)
-	for _, name := range []string{"my-web", "my-web-production", "ja-pg", "ja-nightly"} {
+	for _, name := range []string{"my-web", "my-web-production", "my-pg", "my-nightly"} {
 		if _, err := s.Create(ctx, CreateProjectRequest{Name: name}); !errors.Is(err, ErrConflict) {
 			t.Errorf("project %s over another project's child: %v, want ErrConflict", name, err)
 		}
 	}
-	if _, err := s.Create(ctx, CreateProjectRequest{Name: "ja-free"}); err != nil {
+	if _, err := s.Create(ctx, CreateProjectRequest{Name: "my-free"}); err != nil {
 		t.Errorf("unrelated project refused: %v", err)
 	}
-	if _, err := s.AddService(ctx, "ja", CreateServiceRequest{Name: "api", Runtime: "image",
+	if _, err := s.AddService(ctx, "my", CreateServiceRequest{Name: "api", Runtime: "image",
 		Image: &ServiceImageSpec{Repository: "nginx"}}); !errors.Is(err, ErrConflict) {
-		t.Errorf("service named like project ja-api: %v, want ErrConflict", err)
+		t.Errorf("service named like project my-api: %v, want ErrConflict", err)
 	}
-	if err := CheckReleaseNameFree(ctx, s.Kube, "kuso-other", s.Namespace, "ja-api"); err != nil {
+	if err := CheckReleaseNameFree(ctx, s.Kube, "kuso-other", s.Namespace, "my-api"); err != nil {
 		t.Errorf("a project's own namespace can reuse the name: %v", err)
 	}
 }

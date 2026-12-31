@@ -14,12 +14,12 @@ Open https://github.com/organizations/sislelabs/settings/apps/new and fill in:
 | --- | --- |
 | **GitHub App name** | `kuso-sislelabs` (or any unique name; this becomes the App's slug) |
 | **Description** | "kuso PaaS — connects repos to deploys" |
-| **Homepage URL** | `https://kuso.sislelabs.com` |
-| **Identifying and authorizing users** → **Callback URL** | `https://kuso.sislelabs.com/api/auth/github/callback` (GitHub sign-in) |
-| **Post installation** → **Setup URL (optional)** | `https://kuso.sislelabs.com/api/github/setup-callback` |
+| **Homepage URL** | `https://kuso.example.com` |
+| **Identifying and authorizing users** → **Callback URL** | `https://kuso.example.com/api/auth/github/callback` (GitHub sign-in) |
+| **Post installation** → **Setup URL (optional)** | `https://kuso.example.com/api/github/setup-callback` |
 | **Identifying and authorizing users** → **Request user authorization (OAuth) during installation** | unchecked (the manifest flow leaves it off; if checked, GitHub skips the Setup URL and kuso forwards the install redirect from the Callback URL) |
 | **Webhook** → **Active** | ✅ checked |
-| **Webhook URL** | `https://kuso.sislelabs.com/api/github/webhook` (`/api/webhooks/github` is an alias) |
+| **Webhook URL** | `https://kuso.example.com/api/github/webhook` (`/api/webhooks/github` is an alias) |
 | **Webhook secret** | Generate a random 32+ char string. Save it — you'll paste it into the kuso secret. |
 | **SSL verification** | Enabled |
 

@@ -2,15 +2,15 @@
 #
 # The reviewer URL kuso posts as a PR comment is SHARED WITH THE CLIENT, so
 # it must not expose the internal platform host (KUSO_DOMAIN, e.g.
-# kuso.sislelabs.com). This Ingress routes a neutral host —
+# kuso.example.com). This Ingress routes a neutral host —
 # review.example.com — to the same kuso-server that serves the reviewer
 # page under /r. Set KUSO_REVIEW_BASE_URL=https://review.example.com/r on
 # the kuso-server Deployment so the dispatcher builds reviewer URLs against
 # this host. (Without KUSO_REVIEW_BASE_URL set, kuso posts no reviewer URL
 # rather than leaking the ops domain.)
 #
-# DNS: review.example.com must resolve to the cluster LB IPs (already
-# does, alongside kuso.sislelabs.com). cert-manager mints the TLS cert via
+# DNS: review.example.com must resolve to the cluster LB IPs, like
+# kuso.example.com. cert-manager mints the TLS cert via
 # the same letsencrypt-prod issuer the kuso-server ingress uses.
 #
 # To rebrand per-install, change the host here + the KUSO_REVIEW_BASE_URL

@@ -247,7 +247,7 @@
                 "type": "boolean"
               },
               "baseDomain": {
-                "description": "Base domain for preview hosts. When set, previews are \u003cshort\u003e-pr-\u003cN\u003e.\u003cbaseDomain\u003e (e.g. frontend-pr-35.gadgets.bg) instead of the project's spec.baseDomain. Requires wildcard DNS for *.\u003cbaseDomain\u003e + a cert-manager HTTP-01 issuer.",
+                "description": "Base domain for preview hosts. When set, previews are \u003cshort\u003e-pr-\u003cN\u003e.\u003cbaseDomain\u003e (e.g. frontend-pr-35.gadgets.example) instead of the project's spec.baseDomain. Requires wildcard DNS for *.\u003cbaseDomain\u003e + a cert-manager HTTP-01 issuer.",
                 "type": "string"
               },
               "basicAuthSecret": {

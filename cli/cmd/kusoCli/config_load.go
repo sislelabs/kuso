@@ -12,7 +12,7 @@ package kusoCli
 // instance topology.
 //
 // We bypass viper for write paths because viper splits keys on "." and
-// our instance names (kuso.sislelabs.com) contain dots. Reads go through
+// our instance names (kuso.example.com) contain dots. Reads go through
 // viper for the credentials map (where keys are dotted instance names)
 // using a NUL key delimiter. The instance config is parsed directly with
 // yaml.v3 so dotted keys round-trip cleanly.

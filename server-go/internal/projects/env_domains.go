@@ -4,9 +4,9 @@
 //
 // Why per-env instead of service-level:
 //   - Production and staging serve different hostnames
-//     (gadgets.bg vs staging.gadgets.bg). The service-level
+//     (gadgets.example vs staging.gadgets.example). The service-level
 //     spec.domains used to mirror to every env's additionalHosts on
-//     every save, so adding gadgets.bg in the production tab would
+//     every save, so adding gadgets.example in the production tab would
 //     make staging start claiming it too → Ingress conflict.
 //   - The Networking section in the dashboard binds to the env CR's
 //     host + additionalHosts directly; CLI exposes

@@ -5,7 +5,7 @@ metadata:
   namespace: kuso
 spec:
   description: "Example project"
-  baseDomain: example.kuso.sislelabs.com
+  baseDomain: example.kuso.example.com
   defaultRepo:
     url: https://github.com/sislelabs/example
     defaultBranch: main

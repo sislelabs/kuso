@@ -953,11 +953,11 @@ func TestSwapPGCloneSecretRefsInEnvVars(t *testing.T) {
 // while only the browser-side NEXT_PUBLIC_API_URL is rewritten.
 func TestPreviewRewriteEntries_InClusterDNS(t *testing.T) {
 	t.Parallel()
-	got := previewRewriteEntries("gadgets", "api", previewTarget{pr: 36}, "kuso", "gadgets.bg", []string{"api.gadgets.bg"})
+	got := previewRewriteEntries("gadgets", "api", previewTarget{pr: 36}, "kuso", "gadgets.example", []string{"api.gadgets.example"})
 
 	// Public host (existing behaviour) preserved.
-	if got["api.gadgets.bg"] != "api-pr-36.gadgets.bg" {
-		t.Errorf("public host rewrite missing/wrong: %q", got["api.gadgets.bg"])
+	if got["api.gadgets.example"] != "api-pr-36.gadgets.example" {
+		t.Errorf("public host rewrite missing/wrong: %q", got["api.gadgets.example"])
 	}
 	// In-cluster production service DNS → preview service DNS (the fix).
 	wantInCluster := map[string]string{

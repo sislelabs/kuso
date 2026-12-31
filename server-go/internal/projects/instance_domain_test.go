@@ -24,8 +24,8 @@ func TestDefaultHost_UsesInstanceDomain(t *testing.T) {
 	}
 	// An explicit per-project base domain is used verbatim (not the
 	// instance default) — the user owns that eTLD+1.
-	if got := defaultHost("api", "alpha", "gadgets.bg"); got != "api.gadgets.bg" {
-		t.Errorf("explicit base: got %q, want api.gadgets.bg", got)
+	if got := defaultHost("api", "alpha", "gadgets.example"); got != "api.gadgets.example" {
+		t.Errorf("explicit base: got %q, want api.gadgets.example", got)
 	}
 }
 

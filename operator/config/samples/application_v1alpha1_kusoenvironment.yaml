@@ -18,7 +18,7 @@ spec:
     pullPolicy: IfNotPresent
   port: 8080
   replicaCount: 1
-  host: api.example.kuso.sislelabs.com
+  host: api.example.kuso.example.com
   tlsEnabled: true
   clusterIssuer: letsencrypt-prod
   ingressClassName: traefik

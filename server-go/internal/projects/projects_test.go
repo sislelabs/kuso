@@ -976,14 +976,14 @@ func TestUpdate_SetsPreviewsBaseDomain(t *testing.T) {
 		DefaultRepo: &kube.KusoRepoRef{URL: "x", DefaultBranch: "main"},
 		Previews:    &kube.KusoPreviewsSpec{Enabled: true, TTLDays: 7},
 	}))
-	dom := "gadgets.bg"
+	dom := "gadgets.example.com"
 	got, err := s.Update(context.Background(), "alpha", UpdateProjectRequest{
 		Previews: &UpdateProjectPreviewsSpec{BaseDomain: &dom},
 	})
 	if err != nil {
 		t.Fatalf("Update: %v", err)
 	}
-	if got.Spec.Previews == nil || got.Spec.Previews.BaseDomain != "gadgets.bg" {
+	if got.Spec.Previews == nil || got.Spec.Previews.BaseDomain != "gadgets.example.com" {
 		t.Errorf("previews baseDomain not set: %+v", got.Spec.Previews)
 	}
 	// Setting baseDomain must not clobber enabled/ttl.

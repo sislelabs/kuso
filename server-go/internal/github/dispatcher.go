@@ -1212,7 +1212,7 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	}
 	// Preview hosts default to the project's baseDomain (the kuso-managed
 	// *.example.com base), but a project can pin previews under its own
-	// custom domain via previews.baseDomain (e.g. frontend-pr-35.gadgets.bg
+	// custom domain via previews.baseDomain (e.g. frontend-pr-35.gadgets.example
 	// instead of …gadgets.example.com). This flows through to both the
 	// env's Host and buildPreviewHostRewrite below, which are parameterized
 	// on baseDomain.
@@ -1369,9 +1369,9 @@ func (d *Dispatcher) ensurePreviewEnv(ctx context.Context, proj *kube.KusoProjec
 	mergedEnvVars = addons.DropPreviewSharedRefs(mergedEnvVars, proj.Name)
 
 	// Per-preview URL rewrite (v0.17.4). The cloned envVars carry
-	// production URLs (NEXT_PUBLIC_API_URL=https://api.gadgets.bg) —
+	// production URLs (NEXT_PUBLIC_API_URL=https://api.gadgets.example) —
 	// reviewing PR-35 the browser CSP allows only the preview's own
-	// connect-src, and the API on api.gadgets.bg won't accept the
+	// connect-src, and the API on api.gadgets.example won't accept the
 	// preview's auth cookies anyway. Build a {prodHost → prHost}
 	// map from every service in the project, then rewrite literal
 	// envVar values + per-env Secret contents.
@@ -2587,13 +2587,13 @@ func (d *Dispatcher) closeReviewerSurface(ctx context.Context, project, repo str
 // KusoService spec — no service-name guessing:
 //
 //  1. spec.domains[].host — every user-configured custom domain
-//     (apex like "gadgets.bg" or subdomain like "api.gadgets.bg")
+//     (apex like "gadgets.example" or subdomain like "api.gadgets.example")
 //  2. The auto-domain "<short>.<baseDomain>" — the kuso-stamped
 //     production host for services without a custom domain
 //
 // Each production host maps to the preview's own auto-domain
 // "<short>-pr-<N>.<baseDomain>". The apex case (frontend using
-// "gadgets.bg" with no subdomain) is handled by the custom-domain
+// "gadgets.example" with no subdomain) is handled by the custom-domain
 // branch — that service has the apex on spec.domains and its
 // preview's host comes through naturally. No hardcoded "frontend"
 // / "web" / "www" assumption needed.

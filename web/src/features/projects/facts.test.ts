@@ -161,7 +161,7 @@ describe("projectPrimaryDomain", () => {
   });
 });
 
-// Real projects from the live instance (services, ports, internal flags
+// Shapes taken from real projects, names changed (services, ports, internal flags
 // and production hosts as `kuso api` reports them).
 function realCase(
   name: string,
@@ -183,27 +183,27 @@ function realCase(
   return projectPrimaryDomain(p, services, envs)?.host;
 }
 
-describe("projectPrimaryDomain on real projects", () => {
-  it("gadgets: the apex gadgets.bg, not api.gadgets.bg", () => {
+describe("projectPrimaryDomain on realistic projects", () => {
+  it("gadgets: the apex gadgets.example, not api.gadgets.example", () => {
     expect(
       realCase("gadgets", [
         { short: "worker", host: "worker.gadgets.example.com" },
-        { short: "api", host: "api.gadgets.example.com", add: ["api.gadgets.bg"] },
-        { short: "frontend", host: "frontend.gadgets.example.com", add: ["gadgets.bg"] },
-        { short: "backoffice", host: "backoffice.gadgets.example.com", add: ["app.gadgets.bg"] },
+        { short: "api", host: "api.gadgets.example.com", add: ["api.gadgets.example"] },
+        { short: "frontend", host: "frontend.gadgets.example.com", add: ["gadgets.example"] },
+        { short: "backoffice", host: "backoffice.gadgets.example.com", add: ["app.gadgets.example"] },
       ]),
-    ).toBe("gadgets.bg");
+    ).toBe("gadgets.example");
   });
 
-  it("lumber: the apex lumber.app over app.lumber.app; staging clones and internal services don't count", () => {
+  it("lumber: the apex lumber.example over app.lumber.example; staging clones and internal services don't count", () => {
     expect(
       realCase("lumber", [
         { short: "web-staging", host: "web-staging.lumber.example.com", group: "staging" },
-        { short: "web", host: "web.lumber.example.com", add: ["app.lumber.app"] },
+        { short: "web", host: "web.lumber.example.com", add: ["app.lumber.example"] },
         { short: "operator", host: "operator.lumber.example.com", internal: true },
-        { short: "site", host: "site.lumber.example.com", add: ["lumber.app", "www.lumber.app"] },
+        { short: "site", host: "site.lumber.example.com", add: ["lumber.example", "www.lumber.example"] },
       ]),
-    ).toBe("lumber.app");
+    ).toBe("lumber.example");
   });
 
   it("acornshop: the service named like the project, not internal-system", () => {

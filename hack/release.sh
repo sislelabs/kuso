@@ -67,9 +67,9 @@
 #   KUSO_RELEASE_ROLL=1       ssh + kubectl set image after publish.
 #                             Bypasses the self-update path; use only
 #                             when iterating on the updater itself.
-#   KUSO_RELEASE_HOST         ssh target for ROLL (default: kuso.sislelabs.com)
+#   KUSO_RELEASE_HOST         ssh target for ROLL (required for ROLL)
 #   KUSO_RELEASE_USER         ssh user (default: root)
-#   KUSO_RELEASE_KEY          ssh key (default: ~/.ssh/keys/example)
+#   KUSO_RELEASE_KEY          ssh key (required for ROLL)
 #   KUSO_RELEASE_NS           kube namespace (default: kuso)
 #   KUSO_RELEASE_DEPLOY       deployment name (default: kuso-server)
 #   KUSO_RELEASE_IMAGE        image repo (default: ghcr.io/sislelabs/kuso-server-go)
@@ -146,9 +146,13 @@ if [[ "$DRY_RUN" == "1" ]]; then
   printf '=================================================\033[0m\n'
 fi
 
-KUSO_RELEASE_HOST="${KUSO_RELEASE_HOST:-kuso.sislelabs.com}"
+KUSO_RELEASE_HOST="${KUSO_RELEASE_HOST:-}"
 KUSO_RELEASE_USER="${KUSO_RELEASE_USER:-root}"
-KUSO_RELEASE_KEY="${KUSO_RELEASE_KEY:-$HOME/.ssh/keys/example}"
+KUSO_RELEASE_KEY="${KUSO_RELEASE_KEY:-}"
+if [[ "${KUSO_RELEASE_ROLL:-0}" == "1" && ( -z "$KUSO_RELEASE_HOST" || -z "$KUSO_RELEASE_KEY" ) ]]; then
+  echo "error: KUSO_RELEASE_ROLL=1 needs KUSO_RELEASE_HOST and KUSO_RELEASE_KEY" >&2
+  exit 2
+fi
 KUSO_RELEASE_NS="${KUSO_RELEASE_NS:-kuso}"
 KUSO_RELEASE_DEPLOY="${KUSO_RELEASE_DEPLOY:-kuso-server}"
 KUSO_RELEASE_IMAGE="${KUSO_RELEASE_IMAGE:-ghcr.io/sislelabs/kuso-server-go}"

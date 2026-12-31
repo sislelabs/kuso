@@ -1706,7 +1706,7 @@ func (s *Service) AddEnvironment(ctx context.Context, project, service string, r
 			// own host — never the service-level custom domains.
 			// Those domains belong to production; copying them onto
 			// staging causes two harms:
-			//   1. Host collision: a request to gadgets.bg could land
+			//   1. Host collision: a request to gadgets.example could land
 			//      on the staging Deployment if its Ingress is
 			//      reconciled after production's. Routing becomes
 			//      non-deterministic.
@@ -4394,13 +4394,13 @@ func customEnvHost(service, project, env, baseDomain string) string {
 		return fmt.Sprintf("%s-%s.%s.%s", service, env, project, base)
 	}
 	// User-supplied baseDomain (the project's BaseDomain field
-	// — e.g. "gadgets.bg"). User owns the eTLD+1, so we just
+	// — e.g. "gadgets.example"). User owns the eTLD+1, so we just
 	// stamp the env-scoped subdomain on top. No project name
 	// in the host; if they wanted that they would have set
-	// baseDomain = "kuso.gadgets.bg".
-	//   service==project: <env>.<baseDomain>  e.g. staging.gadgets.bg
+	// baseDomain = "kuso.gadgets.example".
+	//   service==project: <env>.<baseDomain>  e.g. staging.gadgets.example
 	//   else:             <service>-<env>.<baseDomain>
-	//                     e.g. frontend-staging.gadgets.bg
+	//                     e.g. frontend-staging.gadgets.example
 	if service == project {
 		return fmt.Sprintf("%s.%s", env, baseDomain)
 	}

@@ -577,7 +577,7 @@ func (s *Service) writeEnvsPass(ctx context.Context, ns, project, service string
 				// Stop overwriting them from the service-level template;
 				// otherwise a Networking save on production silently
 				// clobbers staging's custom domains (or worse, makes
-				// staging start serving gadgets.bg → Ingress conflict
+				// staging start serving gadgets.example → Ingress conflict
 				// with production).
 				//
 				// The chart still reads env.Spec.AdditionalHosts as the

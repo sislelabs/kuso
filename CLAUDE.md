@@ -55,7 +55,7 @@ projects`, `kuso api POST .../builds -f branch=main`, `--jq` to filter).
 - You're debugging the CLI itself.
 - You're inspecting cluster-level state (nodes beyond `kuso node list`, ClusterRoles, namespaces, storageclasses) that has no kuso-CLI equivalent.
 
-When you do shell out to `kubectl`, run it via `ssh -i ~/.ssh/keys/example root@kuso.example.com "kubectl ..."` — the test cluster's kubeconfig isn't on the dev machine.
+When you do shell out to `kubectl`, run it over ssh on the control-plane node (`ssh -i <ssh_key> <ssh_user>@<host> "kubectl ..."`, values in `agent-target.local.json`) — the test cluster's kubeconfig isn't on the dev machine.
 
 ## Other rules
 

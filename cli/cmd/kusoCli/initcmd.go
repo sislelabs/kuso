@@ -98,7 +98,7 @@ var initCmd = &cobra.Command{
 }
 
 // renderPayloadTemplate emits a fully-wired kuso.yml for a Payload CMS /
-// Next.js app (the payload-starter shape): postgres + s3 addons, the
+// Next.js app (the Payload starter shape): postgres + s3 addons, the
 // DATABASE_URI alias varref, generate-once secrets, the publicEnv
 // sentinel list, and the pre-deploy migration release hook. The only
 // thing the user must edit is the domain.

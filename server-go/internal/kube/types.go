@@ -257,7 +257,7 @@ type KusoPreviewsSpec struct {
 	TTLDays int  `json:"ttlDays,omitempty"`
 	// BaseDomain overrides the domain used to build preview hosts.
 	// When set, previews are <short>-pr-<N>.<BaseDomain> (e.g.
-	// frontend-pr-35.gadgets.bg) instead of using the project's
+	// frontend-pr-35.gadgets.example) instead of using the project's
 	// spec.baseDomain (typically the kuso-managed *.example.com
 	// base). Lets previews live under the same custom domain
 	// production serves on. Requires wildcard DNS for *.<BaseDomain>

@@ -121,7 +121,7 @@ type Watcher struct {
 	Logger *slog.Logger
 	Config Config
 	// BaseURL is the public origin of this kuso instance (e.g.
-	// https://kuso.gadgets.bg). Used to render logsURL in the payload
+	// https://kuso.gadgets.example). Used to render logsURL in the payload
 	// so the recipient has a deep-link. Empty = omit the field.
 	BaseURL string
 	// HTTP overrides the default http.Client for webhook delivery.

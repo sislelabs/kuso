@@ -21,10 +21,10 @@ func TestAddEnvironment_HostOverrideValidatedAndConflictChecked(t *testing.T) {
 	s := fakeService(t,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
-		seedEnvWithHost("alpha", "web", "production", "alpha-web-production", "gadgets.bg"),
+		seedEnvWithHost("alpha", "web", "production", "alpha-web-production", "gadgets.example"),
 	)
 	ctx := context.Background()
-	_, err := s.AddEnvironment(ctx, "alpha", "web", CreateEnvRequest{Name: "staging", Branch: "dev", HostOverride: "Gadgets.bg", ShareAddons: true})
+	_, err := s.AddEnvironment(ctx, "alpha", "web", CreateEnvRequest{Name: "staging", Branch: "dev", HostOverride: "Gadgets.example", ShareAddons: true})
 	if !errors.Is(err, ErrConflict) {
 		t.Errorf("production host as staging --host: err = %v, want ErrConflict", err)
 	}
@@ -32,12 +32,12 @@ func TestAddEnvironment_HostOverrideValidatedAndConflictChecked(t *testing.T) {
 	if !errors.Is(err, ErrInvalid) {
 		t.Errorf("invalid --host: err = %v, want ErrInvalid", err)
 	}
-	env, err := s.AddEnvironment(ctx, "alpha", "web", CreateEnvRequest{Name: "staging", Branch: "dev", HostOverride: " Staging.Gadgets.bg ", ShareAddons: true})
+	env, err := s.AddEnvironment(ctx, "alpha", "web", CreateEnvRequest{Name: "staging", Branch: "dev", HostOverride: " Staging.Gadgets.example ", ShareAddons: true})
 	if err != nil {
 		t.Fatalf("valid --host: %v", err)
 	}
-	if env.Spec.Host != "staging.gadgets.bg" {
-		t.Errorf("host = %q, want normalised staging.gadgets.bg", env.Spec.Host)
+	if env.Spec.Host != "staging.gadgets.example" {
+		t.Errorf("host = %q, want normalised staging.gadgets.example", env.Spec.Host)
 	}
 }
 
@@ -46,9 +46,9 @@ func TestAddService_DomainConflictChecked(t *testing.T) {
 	s := fakeService(t,
 		seedProject("alpha", kube.KusoProjectSpec{}),
 		seedService("alpha", "web", kube.KusoServiceSpec{Project: "alpha"}),
-		seedEnvWithHost("alpha", "web", "production", "alpha-web-production", "gadgets.bg"),
+		seedEnvWithHost("alpha", "web", "production", "alpha-web-production", "gadgets.example"),
 	)
-	_, err := s.AddService(context.Background(), "alpha", CreateServiceRequest{Name: "api", Domains: []ServiceDomain{{Host: "gadgets.bg", TLS: true}}})
+	_, err := s.AddService(context.Background(), "alpha", CreateServiceRequest{Name: "api", Domains: []ServiceDomain{{Host: "gadgets.example", TLS: true}}})
 	if !errors.Is(err, ErrConflict) {
 		t.Fatalf("AddService err = %v, want ErrConflict", err)
 	}
